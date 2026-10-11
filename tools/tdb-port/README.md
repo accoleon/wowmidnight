@@ -133,13 +133,63 @@ change the behaviour of the whole world.  `entries` therefore:
    `creature_template.AIName = 'SmartAI'` for scripted entries, `npcflag |= 2` (QUESTGIVER) for
    queststarters, `npcflag |= 128` (VENDOR) for vendors, and
    `creature_template_difficulty.LootID = Entry` for looted entries (a loot row keyed by an entry whose
-   difficulty row has `LootID = 0` is dead weight).
+   difficulty row has `LootID = 0` is dead weight);
+7. **ports the templates** the placed entries lack, before everything else (next section).
 
 Every statement is idempotent: each `INSERT` is preceded by an exact-key `DELETE` of exactly the rows
 it inserts, and each `UPDATE … JOIN` is a no-op on a second apply.  `entries plan` prints the counts and
 the drop reasons *without writing anything*; `entries emit` refuses to write under
 `local_sql_fixes/` unless every assertion holds (block membership, no key both dropped and inserted,
 every inserted row counted, no `DELETE` outside the inserted key set).
+
+### Creature templates for entries we have no template for (`--template-spawns`, item 375)
+
+A spawn whose entry has no `creature_template` row is skipped by the engine (and by the spawn port), so
+`entries` also ports the **templates** themselves.  Run first in the emitted file (before the flag
+`UPDATE`s and the content tables, so every `AIName`/`npcflag`/`LootID` step and every `smart_scripts`
+`action_creature` check sees them).
+
+* **Which entries.** `--template-spawns placed` (default): entries our `creature` table already spawns in the
+  ported block and that have no `creature_template`.  `--template-spawns mine`: also every entry the *mine*
+  spawns on the maps - the rows the spawn port dropped for want of a template.  Measured 2026-10-10: on maps
+  2444,2601 the default finds **0** (our block has no template-less spawn: the spawn port drops them), `mine`
+  finds 27 entries of which only 1 is portable; on the six maps of item 335 `mine` finds the **845** dropped
+  rows = 177 entries, of which 82 are ported, 90 are above `0x7FFFFF` (`entry_too_large`: a creature guid
+  packs the entry into 23 bits, so those spawns can never load) and 5 have no template in the mine
+  (`no_template_in_mine`).  A `mine`-mode file is only useful applied **before** the spawn port is re-run.
+  An existing template row is never touched.
+* **Tables.** `creature_template` and its per-entry children, parents first: `_difficulty` (every
+  DifficultyID the mine has), `_model`, `_addon`, `creature_equip_template`, `_movement`, `_resistance`,
+  `_spell`, `_sparring`, `_gossip`, `_locale`.  Columns are the intersection of the two schemas
+  (`information_schema.COLUMNS`); a column only we have is omitted from the `INSERT` (it takes our
+  `DEFAULT`), a mine-only column is dropped, and `entries plan` lists both per table.  The key is our
+  primary key (`information_schema.STATISTICS`; the mine's must agree), highest `VerifiedBuild` wins.
+* **Drops (the whole entry, all its template rows; its spawns stay template-less)**, counted by reason:
+  `faction_invalid` (`FactionTemplate` DB2 + hotfixes, `CheckCreatureTemplate`), `no_model` (no
+  `creature_template_model` row left after its `CreatureDisplayInfo` check, `LoadCreatureTemplateModels`),
+  `no_template_in_mine`, `entry_too_large`.  A placed entry that loses its template also loses its content
+  rows (`kept_entries_without_template`).
+* **Row drops**: `model_display_missing`, `gossip_menu_missing` (our `gossip_menu`), `spell_missing` /
+  `spell_index_invalid`, `resistance_school_invalid`, `sparring_invalid`, `movement_invalid`,
+  `equip_id_zero` / `equip_item_missing` / `equip_appearance_unverified` (the loader also checks item
+  appearances and inventory types, which this tool cannot see - a row it cannot verify is dropped, and the
+  spawn port then falls back to equipment 0).
+* **Repairs instead of drops**: what `CheckCreatureTemplate`/`LoadCreatureTemplateAddons`/`...Difficulty` would
+  fix in memory *and log* is written pre-fixed (`unit_class`, `dmgschool`, `speed_walk`/`speed_run`, `type`,
+  `family`, `VehicleId`, `MovementType`, `RequiredExpansion`, `VignetteID`, the `flags_extra`/`unit_flags*`
+  masks, `KillCredit1/2` naming no ported or existing creature, `HealthScalingExpansion`, `GoldMax`, addon
+  mount/state/anim/emote/animkit/aura fields).  Counted as `repaired` in the plan.
+* **Flags (user decision 3).** A template-new entry ships `AIName = ''` and `ScriptName = ''` when no compiled
+  script of ours uses the name; the existing step-6 `UPDATE`s (which come after the template `INSERT`s) then set
+  `AIName = 'SmartAI'`, `npcflag |= 2/128` and `LootID` for the entries whose content is ported, exactly as for
+  an existing template.  An `AIName` that is not ported-with-scripts is never left behind.
+* **Not ported** (named so nobody assumes): `creature_onkill_reputation`, `creature_questender`,
+  `creature_summoned_data`; aura *durations* of `creature_template_addon.auras` (the loader drops timed auras
+  and logs; only unknown / duplicate spell ids are filtered here).
+* **Idempotence** is asserted before writing, as for the other tables: `check()` requires each staged
+  `_ent_t_*` table to hold exactly the planned key set (the `DELETE` is written from that same set, so the
+  `INSERT` re-inserts exactly the rows deleted), no child without a ported parent, every repair present in
+  the staged row, and no content for a dropped template.
 
 ### `smart_scripts`: the core's load-time validator, ported (`--skip-smart-scripts` opts out)
 
@@ -208,7 +258,8 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
 ## Verification of the tool itself
 
 * `tools/tdb-port/tests/selftest.sh` — the pure half (dump reshaping, quoting, the block arithmetic in
-  the generated header).
+  the generated header, the smart_scripts validator, and the template step against a fake mine/live).
+  Run it with `tools/tdb-port/tests/selftest.sh`; it ends `selftest: OK`.
 * `tools/tdb-port/tdb-port verify --map 2444` — rebuilds the plan and diffs it against the pilot's own
   frozen tables (`_newc`/`_newa`, still in the mine) column by column.  **This is only a check because
   the plan's "already spawned by us" exclusion counts our *pre-existing* rows** (`guid <

@@ -227,6 +227,140 @@ eq("log -> drop keys (ambiguous links all emitted)",
                                                   and (st is None or k[1] == st)]),
    [(55, 9, 2, 3), (88, 0, 4, 0), (88, 9, 4, 0), (1234, 0, 7, 0), (1234, 0, 7, 8)])
 
+# 9. item 375: the creature-template step (offline: a fake mine/live that answers the few query shapes it sends)
+import re as _re
+
+PKS = {"creature_template": ["entry"], "creature_template_difficulty": ["Entry", "DifficultyID"],
+       "creature_template_model": ["CreatureID", "Idx"], "creature_template_addon": ["entry"],
+       "creature_equip_template": ["CreatureID", "ID"], "creature_template_movement": ["CreatureId"],
+       "creature_template_resistance": ["CreatureID", "School"], "creature_template_spell": ["CreatureID", "Index"],
+       "creature_template_sparring": ["Entry", "NoNPCDamageBelowHealthPct"],
+       "creature_template_gossip": ["CreatureID", "MenuID"], "creature_template_locale": ["entry", "locale"]}
+TPL_DATA = {}      # table -> [row dict]
+
+
+def _cols(table, side):
+    base = list(dict.fromkeys(PKS[table] + tp.TEMPLATE_VALIDATE[table]))
+    if table == "creature_template_locale":
+        base += ["Name", "VerifiedBuild"]
+    if table == "creature_template":
+        base += ["VerifiedBuild"]
+        return base + (["OursOnly"] if side == "live" else ["MineOnly"])
+    return base
+
+
+class FakeDb:
+    def __init__(self, side):
+        self.side = side
+
+    def rows(self, sql):
+        m = _re.search(r"`TABLE_NAME` = '(\w+)'", sql)
+        if "information_schema`.`STATISTICS" in sql:
+            return [[c] for c in PKS[m.group(1)]]
+        if "information_schema`.`COLUMNS" in sql:
+            return [[c] for c in _cols(m.group(1), self.side)]
+        m = _re.search(r"FROM `(\w+)` WHERE `(\w+)` IN \(([\d,]+)\)", sql)
+        table, ecol, ids = m.group(1), m.group(2), {int(x) for x in m.group(3).split(",")}
+        cols = _re.findall(r"`(\w+)`", sql.split(" FROM ")[0])
+        return [[str(r.get(c, "0")) for c in cols] for r in TPL_DATA.get(table, []) if int(r[ecol]) in ids]
+
+
+def trow(entry, **kw):
+    r = {"entry": entry, "faction": 35, "KillCredit1": 0, "KillCredit2": 0, "unit_class": 1, "dmgschool": 0,
+         "speed_walk": 1, "speed_run": 1.14286, "type": 7, "family": 0, "VehicleId": 0, "MovementType": 0,
+         "RequiredExpansion": 0, "flags_extra": 0, "unit_flags": 0, "unit_flags2": 0, "unit_flags3": 0,
+         "VignetteID": 0, "AIName": "", "ScriptName": "", "VerifiedBuild": 1}
+    r.update(kw)
+    return r
+
+
+TPL_DATA["creature_template"] = [
+    trow(100),                                                        # clean
+    trow(101, faction=9999),                                          # no such faction template -> drop
+    trow(102, unit_class=0, speed_run=0, unit_flags=0x2002340 | 0x80000000, AIName="SmartAI",
+         ScriptName="ghost_script", KillCredit1=556, KillCredit2=100, type=99),    # repairs
+    trow(103),                                                        # every model row bad -> drop (no_model)
+    trow(104),                                                        # clean, children below
+    trow(300000000),                                                  # above the 23-bit entry space
+]
+TPL_DATA["creature_template_model"] = [
+    {"CreatureID": 100, "Idx": 0, "CreatureDisplayID": 11}, {"CreatureID": 101, "Idx": 0, "CreatureDisplayID": 11},
+    {"CreatureID": 102, "Idx": 0, "CreatureDisplayID": 11}, {"CreatureID": 103, "Idx": 0, "CreatureDisplayID": 77777},
+    {"CreatureID": 104, "Idx": 0, "CreatureDisplayID": 11}, {"CreatureID": 104, "Idx": 1, "CreatureDisplayID": 88888},
+]
+TPL_DATA["creature_template_difficulty"] = [
+    {"Entry": 100, "DifficultyID": 0, "HealthScalingExpansion": 99, "GoldMin": 5, "GoldMax": 1},
+    {"Entry": 100, "DifficultyID": 1, "HealthScalingExpansion": 0, "GoldMin": 0, "GoldMax": 0},
+    {"Entry": 101, "DifficultyID": 0, "HealthScalingExpansion": 0, "GoldMin": 0, "GoldMax": 0},
+]
+TPL_DATA["creature_template_addon"] = [
+    {"entry": 104, "mount": 5, "StandState": 12, "AnimTier": 0, "SheathState": 0, "emote": 0, "aiAnimKit": 0,
+     "movementAnimKit": 0, "meleeAnimKit": 0, "visibilityDistanceType": 0, "auras": "7 7 8 notaspell"}]
+TPL_DATA["creature_template_gossip"] = [
+    {"CreatureID": 104, "MenuID": 1}, {"CreatureID": 104, "MenuID": 2}]
+TPL_DATA["creature_equip_template"] = [
+    {"CreatureID": 104, "ID": 0, "ItemID1": 0, "AppearanceModID1": 0, "ItemID2": 0, "AppearanceModID2": 0,
+     "ItemID3": 0, "AppearanceModID3": 0},
+    {"CreatureID": 104, "ID": 1, "ItemID1": 6, "AppearanceModID1": 0, "ItemID2": 0, "AppearanceModID2": 0,
+     "ItemID3": 0, "AppearanceModID3": 0}]
+TPL_DATA["creature_template_spell"] = [{"CreatureID": 104, "Index": 9, "Spell": 7}, {"CreatureID": 104, "Index": 0, "Spell": 7}]
+
+tp_ep = object.__new__(tp.EntryPort)
+tp_ep.mine, tp_ep.live, tp_ep.maps = FakeDb("mine"), FakeDb("live"), [1]
+tp_ep.template_spawns = "placed"
+tp_ep.placed = [100, 101, 102, 103, 104, 300000000, 105, 7]          # 105: no mine template; 7: we have it
+tp_ep.kept = list(tp_ep.placed)
+tp_ep.report = {"kept_entries": len(tp_ep.kept)}
+tp_ep.refs = {"creature": {7, 555}, "faction": {35}, "display": {11}, "creature_type": {7}, "creature_family": set(),
+              "vehicle": set(), "animkit": set(), "vignette": set(), "item_db2": {6}, "emote": {0}, "spell": {7, 8},
+              "gossip_menu": {1}, "script_names": {"real_script"}}
+tp_ep._load_template_refs = lambda: None
+tp_ep._plan_templates()
+t = tp_ep.report["templates"]
+eq("tpl entries missing", t["entries_missing"], 7)
+eq("tpl entries ported", tp_ep.tpl_entries, [100, 102, 104])
+eq("tpl entries dropped by reason", t["entries_dropped"],
+   {"faction_invalid": 1, "no_model": 1, "entry_too_large": 1, "no_template_in_mine": 1})
+eq("tpl dropped entries lose their children", tp_ep.tpl_keys["creature_template_difficulty"],
+   [("100", "0"), ("100", "1")])
+eq("tpl bad display row dropped, good kept", tp_ep.tpl_keys["creature_template_model"],
+   [("100", "0"), ("102", "0"), ("104", "0")])
+eq("tpl model drop counted", t["tables"]["creature_template_model"]["dropped"],
+   {"model_display_missing": 2})
+eq("tpl content skipped for dropped placed entries", sorted(set(tp_ep.placed) - set(tp_ep.kept)), [101, 103, 105, 300000000])
+eq("tpl placed entry with no template anywhere gets no content", 105 in tp_ep.kept, False)
+fx = tp_ep.tpl_repairs["creature_template"][("102",)]
+eq("tpl core repair values", (fx["unit_class"], fx["speed_run"], fx["unit_flags"], fx["AIName"], fx["ScriptName"],
+                              fx["KillCredit1"], "KillCredit2" in fx, fx["type"]),
+   ("1", "1.14286", str(0x2002340), "", "", "0", False, "7"))
+eq("tpl difficulty repairs", tp_ep.tpl_repairs["creature_template_difficulty"][("100", "0")],
+   {"HealthScalingExpansion": "0", "GoldMax": "5"})
+eq("tpl addon repairs", {k: v for k, v in tp_ep.tpl_repairs["creature_template_addon"][("104",)].items()},
+   {"StandState": "0", "auras": "7 8"} | {"mount": "0"})
+eq("tpl gossip menu without a menu dropped", tp_ep.tpl_keys["creature_template_gossip"], [("104", "1")])
+eq("tpl equip id 0 dropped, verified row kept", tp_ep.tpl_keys["creature_equip_template"], [("104", "1")])
+eq("tpl spell index out of range dropped", tp_ep.tpl_keys["creature_template_spell"], [("104", "0")])
+eq("tpl new templates satisfy SAI action_creature", {100, 102, 104} <= tp_ep.refs["creature"], True)
+eq("tpl columns defaulted / dropped", (t["columns"]["creature_template"]["defaulted_columns"],
+                                       t["columns"]["creature_template"]["dropped_columns"]),
+   (["OursOnly"], ["MineOnly"]))
+eq("tpl shared columns omit ours-only and mine-only",
+   ("OursOnly" in tp_ep.tpl_cols["creature_template"], "MineOnly" in tp_ep.tpl_cols["creature_template"]), (False, False))
+eq("tpl primary keys come from STATISTICS", tp_ep.tpl_pk["creature_template_difficulty"], ["Entry", "DifficultyID"])
+rep_lines = tp.template_report_lines(t)
+eq("tpl report names the drops", "faction_invalid=1" in rep_lines[0] and "no_model=1" in rep_lines[0], True)
+eq("tpl report lists defaulted columns", any("OursOnly" in l for l in rep_lines), True)
+eq("tpl parents precede children", tp.TEMPLATE_TABLES[0][0], "creature_template")
+eq("tpl flags_extra mask", tp.CREATURE_FLAG_EXTRA_DB_ALLOWED, 0xFFFFFFFF & ~(0x8FC00000 | 0x10000000))
+eq("tpl stage names unique", len({s for _t, _e, s in tp.TEMPLATE_TABLES}), len(tp.TEMPLATE_TABLES))
+# a mine with no template rows for the entry set: the step is a no-op
+TPL_DATA.clear()
+tp_ep2 = object.__new__(tp.EntryPort)
+tp_ep2.mine, tp_ep2.live, tp_ep2.maps, tp_ep2.template_spawns = FakeDb("mine"), FakeDb("live"), [1], "placed"
+tp_ep2.placed, tp_ep2.kept, tp_ep2.report, tp_ep2.refs = [7], [7], {}, {"creature": {7}}
+tp_ep2._plan_templates()
+eq("tpl nothing missing -> nothing ported", (tp_ep2.report["templates"]["entries_missing"], tp_ep2.tpl_entries), (0, []))
+
 if failures:
     for f in failures:
         print("FAIL " + f)

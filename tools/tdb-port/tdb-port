@@ -724,6 +724,51 @@ ENTRY_SELECT_COLS = {
     "creature_text": ["CreatureID", "GroupID", "ID", "Emote", "Sound", "BroadcastTextId", "Type",
                       "Language", "SoundPlayType", "TextRange"],
 }
+
+# ---- the creature templates the placed entries lack (item 375) ------------------------------------------
+# (table, entry column, staging table) - parents first: creature_template must precede every child
+TEMPLATE_TABLES = [
+    ("creature_template", "entry", "_ent_t_tpl"),
+    ("creature_template_difficulty", "Entry", "_ent_t_diff"),
+    ("creature_template_model", "CreatureID", "_ent_t_model"),
+    ("creature_template_addon", "entry", "_ent_t_addon"),
+    ("creature_equip_template", "CreatureID", "_ent_t_equip"),
+    ("creature_template_movement", "CreatureId", "_ent_t_move"),
+    ("creature_template_resistance", "CreatureID", "_ent_t_resist"),
+    ("creature_template_spell", "CreatureID", "_ent_t_spell"),
+    ("creature_template_sparring", "Entry", "_ent_t_spar"),
+    ("creature_template_gossip", "CreatureID", "_ent_t_goss"),
+    ("creature_template_locale", "entry", "_ent_t_loc"),
+]
+# the columns each template validator reads besides the primary key (free text is never fetched, except
+# the two the core compares by name: AIName / ScriptName)
+TEMPLATE_VALIDATE = {
+    "creature_template": ["faction", "KillCredit1", "KillCredit2", "unit_class", "dmgschool", "speed_walk",
+                          "speed_run", "type", "family", "VehicleId", "MovementType", "RequiredExpansion",
+                          "flags_extra", "unit_flags", "unit_flags2", "unit_flags3", "VignetteID",
+                          "AIName", "ScriptName"],
+    "creature_template_difficulty": ["HealthScalingExpansion", "GoldMin", "GoldMax"],
+    "creature_template_model": ["CreatureDisplayID"],
+    "creature_template_addon": ["mount", "StandState", "AnimTier", "SheathState", "emote", "aiAnimKit",
+                                "movementAnimKit", "meleeAnimKit", "visibilityDistanceType", "auras"],
+    "creature_equip_template": ["ItemID1", "AppearanceModID1", "ItemID2", "AppearanceModID2", "ItemID3",
+                                "AppearanceModID3"],
+    "creature_template_movement": ["Chase", "Random"],
+    "creature_template_resistance": ["Resistance"],
+    "creature_template_spell": ["Spell"],
+    "creature_template_sparring": [],
+    "creature_template_gossip": ["MenuID"],
+    "creature_template_locale": [],
+}
+# ObjectMgr.cpp CheckCreatureTemplate / LoadCreatureTemplateAddons / LoadCreatureTemplateDifficulty bounds
+CREATURE_FLAG_EXTRA_DB_ALLOWED = 0x603FFFFF   # ~(UNUSED 0x8FC00000 | DUNGEON_BOSS 0x10000000), CreatureData.h:378-382
+MAX_EXPANSIONS = 12                           # SharedDefines.h: EXPANSION_MIDNIGHT = 11, then MAX_EXPANSIONS
+MAX_DB_MOTION_TYPE = 3
+MAX_SPELL_SCHOOL = 7
+MAX_CREATURE_SPELLS = 8
+CREATURE_TYPE_HUMANOID = 7
+CHASE_MOVEMENT_MAX = 3                        # CreatureChaseMovementType::Max / CreatureRandomMovementType::Max
+VISIBILITY_DISTANCE_MAX = 6                   # VisibilityDistanceType::Max
 SAI_STAGE = "_ent_sai"
 # the smart_scripts columns a row rewrite may change (target guid remap, repeat flag, kill-credit -> cast)
 SAI_REWRITE_COLS = ("target_param1", "event_flags", "action_type") + tuple(f"action_param{i}" for i in range(1, 8))
@@ -879,9 +924,10 @@ class EntryPort:
     """Ports the entry-level tables for the entries one or more spawn ports placed."""
 
     def __init__(self, mine: Db, live: Db, maps: list[int], diagnostics: bool = False,
-                 skip_sai: bool = False, drop_keys: set | None = None):
+                 skip_sai: bool = False, drop_keys: set | None = None, template_spawns: str = "placed"):
         self.mine, self.live, self.maps = mine, live, maps
         self.skip_sai = skip_sai
+        self.template_spawns = template_spawns
         self.drop_keys: set[tuple[int, int, int, int]] = drop_keys or set()
         self.report: dict = {"maps": maps}
 
@@ -1038,6 +1084,307 @@ class EntryPort:
         self._old_guid_map = {g: self.new_by_key[k] for k, g in best.items() if k in self.new_by_key}
         self.report["old_guid_map"] = len(self._old_guid_map)
 
+    # ---- creature templates the placed entries lack (item 375) ----------------------------------
+    @staticmethod
+    def _n(value, default: float = 0) -> float:
+        """A numeric column as a number (`NULL`/blank -> default)."""
+        return default if value in (None, "", "NULL", "\\N") else float(value)
+
+    def _template_schema(self) -> None:
+        """Per template table: the shared columns (the INSERT list), the columns only we have (they take our
+        DEFAULT because the INSERT omits them), the mine-only ones (dropped), and the primary key - ours, from
+        `information_schema.STATISTICS`; the mine must agree or the keys are not comparable."""
+        self.tpl_cols: dict[str, list[str]] = {}
+        self.tpl_pk: dict[str, list[str]] = {}
+        self.tpl_schema_report: dict[str, dict] = {}
+        for table, _entry_col, _stage in TEMPLATE_TABLES:
+            ours = [r[0] for r in self.live.rows(
+                "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS`"
+                f" WHERE `TABLE_SCHEMA` = 'world' AND `TABLE_NAME` = '{table}' ORDER BY `ORDINAL_POSITION`")]
+            theirs = [r[0] for r in self.mine.rows(
+                "SELECT `COLUMN_NAME` FROM `information_schema`.`COLUMNS`"
+                f" WHERE `TABLE_SCHEMA` = DATABASE() AND `TABLE_NAME` = '{table}' ORDER BY `ORDINAL_POSITION`")]
+            if not ours:
+                raise SystemExit(f"{table}: not in our world db")
+            pk_sql = ("SELECT `COLUMN_NAME` FROM `information_schema`.`STATISTICS` WHERE `TABLE_SCHEMA` = %s"
+                      f" AND `TABLE_NAME` = '{table}' AND `INDEX_NAME` = 'PRIMARY' ORDER BY `SEQ_IN_INDEX`")
+            pk = [r[0] for r in self.live.rows(pk_sql % "'world'")]
+            mine_pk = [r[0] for r in self.mine.rows(pk_sql % "DATABASE()")]
+            shared = [c for c in ours if c in set(theirs)]
+            if theirs and pk != mine_pk:
+                raise SystemExit(f"{table}: primary key differs (ours {pk}, mine {mine_pk})")
+            need = [c for c in pk + TEMPLATE_VALIDATE[table] if c not in shared]
+            if theirs and need:
+                raise SystemExit(f"{table}: column(s) {need} the port validates are absent from the mine")
+            self.tpl_cols[table] = shared if theirs else []
+            self.tpl_pk[table] = pk
+            self.tpl_schema_report[table] = {
+                "in_mine": bool(theirs),
+                "defaulted_columns": [c for c in ours if c not in set(theirs)] if theirs else [],
+                "dropped_columns": [c for c in theirs if c not in set(ours)]}
+
+    def _tpl_fetch(self, table: str, entry_col: str, entries: list[int]) -> dict[tuple, dict]:
+        """The mine's rows of `table` for `entries`, keyed by our primary key (highest VerifiedBuild wins)."""
+        if not entries or not self.tpl_cols[table]:
+            return {}
+        cols = list(dict.fromkeys(self.tpl_pk[table] + TEMPLATE_VALIDATE[table]
+                                  + (["VerifiedBuild"] if "VerifiedBuild" in self.tpl_cols[table] else [])))
+        out: dict[tuple, dict] = {}
+        for chunk in self._chunks(entries, 2000):
+            for r in self.mine.rows(f"SELECT {','.join('`' + c + '`' for c in cols)} FROM `{table}`"
+                                    f" WHERE `{entry_col}` IN ({','.join(str(e) for e in chunk)})"):
+                row = dict(zip(cols, r))
+                key = tuple(row[c] for c in self.tpl_pk[table])
+                if key in out:
+                    self.tpl_dupes[table] = self.tpl_dupes.get(table, 0) + 1
+                    if int(self._n(row.get("VerifiedBuild"))) <= int(self._n(out[key].get("VerifiedBuild"))):
+                        continue
+                out[key] = row
+        return out
+
+    def _load_template_refs(self) -> None:
+        refs = self.refs
+        for name, table, hot in (("display", "CreatureDisplayInfo", "creature_display_info"),
+                                 ("creature_type", "CreatureType", "creature_type"),
+                                 ("creature_family", "CreatureFamily", "creature_family"),
+                                 ("vehicle", "Vehicle", "vehicle"),
+                                 ("animkit", "AnimKit", "anim_kit"),
+                                 ("vignette", "Vignette", "vignette"),
+                                 ("item_db2", "Item", "item")):
+            refs[name] = _db2_ids(table) | self._hotfix_ids(hot)
+        refs["gossip_menu"] = {int(r[0]) for r in self.live.rows("SELECT DISTINCT `MenuID` FROM `gossip_menu`")}
+        refs["script_names"] = {r[0] for r in self.live.rows(
+            "SELECT DISTINCT `ScriptName` FROM `creature_template` WHERE `ScriptName` <> ''")}
+
+    def _plan_templates(self) -> None:
+        """Port the creature_template rows (and their per-entry children) for the entries that have spawns in the
+        ported block but no template of our own.  A row our core would repair-and-log is rewritten to the core's own
+        repair value (`repaired`); a missing hard reference (faction template, no usable model, ...) drops the whole
+        entry - its spawns stay template-less - counted by reason."""
+        refs = self.refs
+        have = refs["creature"]
+        maps = ",".join(str(m) for m in self.maps)
+        wanted = set(self.placed)
+        if self.template_spawns == "mine":
+            # entries the mine spawns on the maps: the spawn port drops those rows ("no template"), so they
+            # only come back when a template migration is applied before the spawn port is re-run
+            wanted |= {int(r[0]) for r in self.mine.rows(
+                f"SELECT DISTINCT `id` FROM `creature` WHERE `map` IN ({maps})")}
+        cands = sorted(e for e in wanted if e not in have)
+        self.tpl_dupes: dict[str, int] = {}
+        self._template_schema()
+        self.tpl_keys = {t: [] for t, _c, _s in TEMPLATE_TABLES}
+        self.tpl_repairs: dict[str, dict[tuple, dict[str, str]]] = {t: {} for t, _c, _s in TEMPLATE_TABLES}
+        self.tpl_entries: list[int] = []
+        tables = {t: {"mine_rows": 0, "keys_to_add": 0, "dropped": {}, "repaired": {}} for t, _c, _s in TEMPLATE_TABLES}
+        dropped_entries: dict[int, str] = {}
+        report = {"mode": self.template_spawns, "entries_missing": len(cands), "entries_ported": 0,
+                  "entries_dropped": {}, "tables": tables, "columns": self.tpl_schema_report,
+                  "kept_entries_without_template": 0}
+        self.report["templates"] = report
+        self.tpl_dropped_entries: dict[int, str] = {}
+        if not cands:
+            return
+        self._load_template_refs()
+        trows = self._tpl_fetch("creature_template", "entry", cands)
+        by_entry = {int(k[0]): r for k, r in trows.items()}
+        tables["creature_template"]["mine_rows"] = len(by_entry)
+        for e in cands:
+            if e > ENTRY_MAX:
+                dropped_entries[e] = "entry_too_large"
+            elif e not in by_entry:
+                dropped_entries[e] = "no_template_in_mine"
+            elif int(self._n(by_entry[e]["faction"])) not in refs["faction"]:
+                dropped_entries[e] = "faction_invalid"        # CheckCreatureTemplate: FactionTemplate store
+        alive = [e for e in cands if e not in dropped_entries]
+        # children
+        child_rows: dict[str, dict[tuple, dict]] = {}
+        models: dict[int, int] = {}
+        for table, entry_col, _stage in TEMPLATE_TABLES[1:]:
+            rows = self._tpl_fetch(table, entry_col, alive)
+            tables[table]["mine_rows"] = len(rows)
+            child_rows[table] = {}
+            for key, row in rows.items():
+                why, fixes = self._tpl_child_ok(table, row)
+                if why:
+                    d = tables[table]["dropped"]
+                    d[why] = d.get(why, 0) + 1
+                    continue
+                child_rows[table][key] = row
+                if fixes:
+                    self.tpl_repairs[table][key] = fixes
+                    for name in fixes.pop("_names"):
+                        tables[table]["repaired"][name] = tables[table]["repaired"].get(name, 0) + 1
+                if table == "creature_template_model":
+                    models[int(row["CreatureID"])] = models.get(int(row["CreatureID"]), 0) + 1
+        for e in alive:
+            if not models.get(e):
+                dropped_entries[e] = "no_model"               # CheckCreatureTemplate: Models.empty()
+        alive = [e for e in alive if e not in dropped_entries]
+        ported = set(alive)
+        # creature_template rows (repairs need the final ported set: KillCredit may name a sibling)
+        for e in alive:
+            row = by_entry[e]
+            fixes = self._tpl_template_fixes(row, ported)
+            key = (str(e),)
+            self.tpl_keys["creature_template"].append(key)
+            if fixes:
+                names = fixes.pop("_names")
+                self.tpl_repairs["creature_template"][key] = fixes
+                for name in names:
+                    tables["creature_template"]["repaired"][name] = tables["creature_template"]["repaired"].get(name, 0) + 1
+        for table, entry_col, _stage in TEMPLATE_TABLES[1:]:
+            ecol_idx = self.tpl_pk[table].index(entry_col)
+            for key in child_rows[table]:
+                if int(key[ecol_idx]) in ported:
+                    self.tpl_keys[table].append(key)
+                else:
+                    d = tables[table]["dropped"]
+                    d["entry_dropped"] = d.get("entry_dropped", 0) + 1
+            self.tpl_repairs[table] = {k: v for k, v in self.tpl_repairs[table].items() if int(k[ecol_idx]) in ported}
+        for t, _c, _s in TEMPLATE_TABLES:
+            tables[t]["keys_to_add"] = len(self.tpl_keys[t])
+            if self.tpl_dupes.get(t):
+                tables[t]["dropped"]["duplicate_key"] = self.tpl_dupes[t]
+        for e, why in dropped_entries.items():
+            report["entries_dropped"][why] = report["entries_dropped"].get(why, 0) + 1
+            tables["creature_template"]["dropped"][why] = tables["creature_template"]["dropped"].get(why, 0) + 1
+        self.tpl_entries = sorted(ported)
+        self.tpl_dropped_entries = dropped_entries
+        report["entries_ported"] = len(ported)
+        # an entry whose template was dropped cannot take content rows (loot/vendor/text/scripts)
+        before = len(self.kept)
+        self.kept = [e for e in self.kept if e not in dropped_entries]
+        report["kept_entries_without_template"] = before - len(self.kept)
+        self.report["kept_entries"] = len(self.kept)
+        refs["creature"] = set(refs["creature"]) | ported         # SAI `action_creature` may name a new template
+
+    def _tpl_template_fixes(self, row: dict, ported: set[int]) -> dict:
+        """The engine's own repair of one creature_template row (`CheckCreatureTemplate`), written instead of logged."""
+        refs, n = self.refs, self._n
+        fix: dict[str, str] = {}
+        names: list[str] = []
+
+        def put(name: str, col: str, value) -> None:
+            fix[col] = str(value)
+            if name not in names:
+                names.append(name)
+        if int(n(row["unit_class"])) not in (1, 2, 3, 4):
+            put("unit_class", "unit_class", 1)
+        if int(n(row["dmgschool"])) < 0 or int(n(row["dmgschool"])) >= MAX_SPELL_SCHOOL:
+            put("dmgschool", "dmgschool", 0)
+        if n(row["speed_walk"]) == 0:
+            put("speed_walk", "speed_walk", 1)
+        if n(row["speed_run"]) == 0:
+            put("speed_run", "speed_run", "1.14286")
+        if int(n(row["type"])) and int(n(row["type"])) not in refs["creature_type"]:
+            put("type", "type", CREATURE_TYPE_HUMANOID)
+        if int(n(row["family"])) and int(n(row["family"])) not in refs["creature_family"]:
+            put("family", "family", 0)
+        if int(n(row["VehicleId"])) and int(n(row["VehicleId"])) not in refs["vehicle"]:
+            put("VehicleId", "VehicleId", 0)
+        if int(n(row["MovementType"])) >= MAX_DB_MOTION_TYPE:
+            put("MovementType", "MovementType", 0)
+        if int(n(row["RequiredExpansion"])) >= MAX_EXPANSIONS:
+            put("RequiredExpansion", "RequiredExpansion", 0)
+        if int(n(row["VignetteID"])) and int(n(row["VignetteID"])) not in refs["vignette"]:
+            put("VignetteID", "VignetteID", 0)
+        for col, allowed in (("flags_extra", CREATURE_FLAG_EXTRA_DB_ALLOWED), ("unit_flags", UNIT_FLAG_ALLOWED),
+                             ("unit_flags2", UNIT_FLAG2_ALLOWED), ("unit_flags3", UNIT_FLAG3_ALLOWED)):
+            v = int(n(row[col]))
+            if v & ~allowed:
+                put(col, col, v & allowed)
+        for col in ("KillCredit1", "KillCredit2"):
+            v = int(n(row[col]))
+            if v and v not in refs["creature"] and v not in ported:
+                put("KillCredit", col, 0)
+        # AIName: only the flags step (SmartAI for entries whose smart_scripts are ported) sets it, so a template
+        # never carries an AI the core might not register or a SmartAI with no script
+        if row["AIName"] not in ("", "NULL"):
+            put("AIName_reset", "AIName", "")
+        # ScriptName: the core logs a name no compiled script owns; ours are the names some template already uses
+        if row["ScriptName"] not in ("", "NULL") and row["ScriptName"] not in refs["script_names"]:
+            put("ScriptName_cleared", "ScriptName", "")
+        if fix:
+            fix["_names"] = names
+        return fix
+
+    def _tpl_child_ok(self, table: str, row: dict) -> tuple[str | None, dict]:
+        """(drop reason | None, {column: repaired value, '_names': [...]}) for one child row."""
+        refs, n = self.refs, self._n
+        fix: dict = {}
+        names: list[str] = []
+
+        def put(name: str, col: str, value) -> None:
+            fix[col] = str(value)
+            if name not in names:
+                names.append(name)
+        if table == "creature_template_difficulty":
+            hse = int(n(row["HealthScalingExpansion"]))
+            if hse < -1 or hse >= MAX_EXPANSIONS:
+                put("HealthScalingExpansion", "HealthScalingExpansion", 0)
+            if n(row["GoldMin"]) > n(row["GoldMax"]):
+                put("GoldMax", "GoldMax", int(n(row["GoldMin"])))
+        elif table == "creature_template_model":
+            if int(n(row["CreatureDisplayID"])) not in refs["display"]:
+                return "model_display_missing", {}           # LoadCreatureTemplateModels: CreatureDisplayInfo
+        elif table == "creature_template_addon":
+            if int(n(row["mount"])) and int(n(row["mount"])) not in refs["display"]:
+                put("mount", "mount", 0)
+            if int(n(row["StandState"])) >= MAX_UNIT_STAND_STATE:
+                put("StandState", "StandState", 0)
+            if int(n(row["AnimTier"])) >= ANIM_TIER_MAX:
+                put("AnimTier", "AnimTier", 0)
+            if int(n(row["SheathState"])) >= MAX_SHEATH_STATE:
+                put("SheathState", "SheathState", 0)
+            if int(n(row["emote"])) and int(n(row["emote"])) not in refs["emote"]:
+                put("emote", "emote", 0)
+            for col in ("aiAnimKit", "movementAnimKit", "meleeAnimKit"):
+                if int(n(row[col])) and int(n(row[col])) not in refs["animkit"]:
+                    put(col, col, 0)
+            if int(n(row["visibilityDistanceType"])) >= VISIBILITY_DISTANCE_MAX:
+                put("visibilityDistanceType", "visibilityDistanceType", 0)
+            auras = [] if row["auras"] in ("", "NULL") else row["auras"].split()
+            good: list[str] = []
+            for a in auras:
+                if a.isdigit() and int(a) in refs["spell"] and a not in good:
+                    good.append(a)
+            if good != auras:
+                put("auras", "auras", " ".join(good))        # unknown / duplicate spell ids: the core drops + logs
+        elif table == "creature_equip_template":
+            # LoadEquipmentTemplates also checks inventory types and item appearances, which this tool cannot see;
+            # a row it cannot fully verify is dropped (the spawn port then falls back to equipment 0)
+            if int(n(row["ID"])) == 0:
+                return "equip_id_zero", {}
+            for i in (1, 2, 3):
+                item = int(n(row[f"ItemID{i}"]))
+                if item and item not in refs["item_db2"]:
+                    return "equip_item_missing", {}
+                if item and int(n(row[f"AppearanceModID{i}"])):
+                    return "equip_appearance_unverified", {}
+        elif table == "creature_template_movement":
+            for col in ("Chase", "Random"):
+                if row[col] not in ("", "NULL") and int(n(row[col])) >= CHASE_MOVEMENT_MAX:
+                    return "movement_invalid", {}
+        elif table == "creature_template_resistance":
+            if not 1 <= int(n(row["School"])) < MAX_SPELL_SCHOOL:
+                return "resistance_school_invalid", {}
+        elif table == "creature_template_spell":
+            if int(n(row["Index"])) >= MAX_CREATURE_SPELLS:
+                return "spell_index_invalid", {}
+            if int(n(row["Spell"])) and int(n(row["Spell"])) not in refs["spell"]:
+                return "spell_missing", {}
+        elif table == "creature_template_sparring":
+            pct = n(row["NoNPCDamageBelowHealthPct"])
+            if pct <= 0 or pct > 100:
+                return "sparring_invalid", {}
+        elif table == "creature_template_gossip":
+            if int(n(row["MenuID"])) not in refs["gossip_menu"]:
+                return "gossip_menu_missing", {}
+        if fix:
+            fix["_names"] = names
+        return None, fix
+
     # ---- smart_scripts validation ---------------------------------------------------------------
     @staticmethod
     def _ints(row: dict, prefix: str, n: int) -> list[int]:
@@ -1192,6 +1539,7 @@ class EntryPort:
         self._entry_set()
         self._load_reference()
         self._load_old_guids()
+        self._plan_templates()                   # may shrink self.kept (an entry whose template was dropped)
         inlist = ",".join(str(e) for e in self.kept) or "0"
         self.kept_keys: dict[str, list[tuple]] = {}
         self.kept_mine_keys: dict[str, list[tuple]] = {}
@@ -1445,6 +1793,7 @@ class EntryPort:
                                   for r in rows[i:i + 2000])
                 mine.sql(f"INSERT INTO `{stage}` SELECT {cols} FROM `{table}`"
                          f" WHERE ({keylist}) IN ({values});")
+        self._stage_templates(mine)
         if self.skip_sai:
             pass
         else:
@@ -1455,6 +1804,8 @@ class EntryPort:
                      f" AND `GroupID` = {int(group)} AND `ID` = {int(tid)};")
         self.report["staged"] = {stage: mine.num(f"SELECT COUNT(*) FROM `{stage}`")
                                  for _t, _k, _c, stage in ENTRY_TABLES}
+        self.report["staged"].update({stage: mine.num(f"SELECT COUNT(*) FROM `{stage}`")
+                                      for t, _e, stage in TEMPLATE_TABLES if self.tpl_cols[t]})
         if not self.skip_sai:
             self.report["staged"]["_ent_sai"] = mine.num("SELECT COUNT(*) FROM `_ent_sai`")
         return self.report
@@ -1491,6 +1842,26 @@ class EntryPort:
                                      "_ent_sai": mine.num("SELECT COUNT(*) FROM `_ent_sai`")}
         return self.report
 
+    def _stage_templates(self, mine: Db) -> None:
+        """Copy the planned template rows (shared columns only: a column only we have takes our DEFAULT) into
+        `_ent_t_*`, then apply the planned repairs."""
+        for table, _entry_col, stage in TEMPLATE_TABLES:
+            mine.sql(f"DROP TABLE IF EXISTS `{stage}`;")
+            if not self.tpl_cols[table]:
+                continue
+            cols = ",".join(f"`{c}`" for c in self.tpl_cols[table])
+            keylist = ",".join(f"`{c}`" for c in self.tpl_pk[table])
+            mine.sql(f"CREATE TABLE `{stage}` AS SELECT {cols} FROM `{table}` WHERE 1 = 0;")
+            for chunk in self._chunks(self.tpl_keys[table], 2000):
+                values = ",".join("(" + ",".join(quote_tsv_field(f) for f in k) + ")" for k in chunk)
+                mine.sql(f"INSERT INTO `{stage}` SELECT {cols} FROM `{table}` WHERE ({keylist}) IN ({values});")
+            statements = [
+                f"UPDATE `{stage}` SET " + ", ".join(f"`{c}` = {quote_tsv_field(v)}" for c, v in sorted(sets.items()))
+                + " WHERE " + " AND ".join(f"`{c}` = {quote_tsv_field(v)}" for c, v in zip(self.tpl_pk[table], key)) + ";"
+                for key, sets in self.tpl_repairs[table].items()]
+            for chunk in self._chunks(statements, 200):
+                mine.sql("\n".join(chunk))
+
     # ---- assertions -----------------------------------------------------------------------------
     def check(self) -> list[tuple[str, int]]:
         mine = self.mine
@@ -1500,6 +1871,7 @@ class EntryPort:
             want = len(self.kept_keys[_t])
             if n != want:
                 findings.append((f"staged_{stage}", want - n))
+        findings += self._check_templates()
         if not self.skip_sai:
             n = mine.num("SELECT COUNT(*) FROM `_ent_sai`")
             if n != len(self.kept_keys["smart_scripts"]):
@@ -1534,6 +1906,52 @@ class EntryPort:
                 findings.append(("sai_killcredit_caster_left", left))
         return findings
 
+    def _check_templates(self) -> list[tuple[str, int]]:
+        """The template step's assertions: what was staged is exactly the planned key set (the DELETEs are written
+        from the same set, so a second apply removes and re-inserts the same rows and no others), every child
+        belongs to a ported creature_template, every repair reached the staged row, and no key is both
+        dropped and inserted."""
+        mine, findings = self.mine, []
+        ported = {int(k[0]) for k in self.tpl_keys["creature_template"]}
+        if ported != set(self.tpl_entries) or ported & set(self.tpl_dropped_entries):
+            findings.append(("template_entry_set", len(ported ^ set(self.tpl_entries))
+                             + len(ported & set(self.tpl_dropped_entries))))
+        for table, entry_col, stage in TEMPLATE_TABLES:
+            if not self.tpl_cols[table]:
+                continue
+            pk = self.tpl_pk[table]
+            staged = [tuple(r) for r in mine.rows(f"SELECT {','.join('`' + c + '`' for c in pk)} FROM `{stage}`")]
+            planned = {tuple(str(x) for x in k) for k in self.tpl_keys[table]}
+            if len(staged) != len(planned) or {tuple(str(x) for x in k) for k in staged} != planned:
+                findings.append((f"staged_{stage}_keys", abs(len(staged) - len(planned)) or 1))
+            if len(planned) != len(self.tpl_keys[table]):
+                findings.append((f"duplicate_key_{table}", len(self.tpl_keys[table]) - len(planned)))
+            idx = pk.index(entry_col)
+            stray = sum(1 for k in planned if int(k[idx]) not in ported)
+            if stray:
+                findings.append((f"{table}_entry_not_ported", stray))
+            if self.tpl_repairs[table]:
+                cols = sorted({c for sets in self.tpl_repairs[table].values() for c in sets})
+                got = {tuple(r[:len(pk)]): dict(zip(cols, r[len(pk):])) for r in mine.rows(
+                    f"SELECT {','.join('`' + c + '`' for c in pk + cols)} FROM `{stage}`")}
+                missed = 0
+                for key, sets in self.tpl_repairs[table].items():
+                    have = got.get(tuple(key), {})
+                    for c, v in sets.items():
+                        a, b = have.get(c), v
+                        try:
+                            same = float(a) == float(b)
+                        except (TypeError, ValueError):
+                            same = (a or "") == (b or "")
+                        missed += 0 if same else 1
+                if missed:
+                    findings.append((f"template_repair_not_applied_{table}", missed))
+        # a template-new entry must not have been given content while its template was dropped
+        stray = set(self.kept) & set(self.tpl_dropped_entries)
+        if stray:
+            findings.append(("content_for_dropped_template", len(stray)))
+        return findings
+
     # ---- emission -------------------------------------------------------------------------------
     def emit(self, out_path: str, label: str) -> dict:
         self.stage()
@@ -1544,8 +1962,11 @@ class EntryPort:
                 ("_ent_quest", "creature_queststarter"), ("_ent_text", "creature_text")]
         if not self.skip_sai:
             plan.append(("_ent_sai", "smart_scripts"))
-        groups = split_dump(sh(self._dump_cmd()), {s: t for s, t in plan})
+        # the template rows go FIRST: the flag UPDATEs below and the content rows name those entries
+        tpl_plan = [(stage, table) for table, _e, stage in TEMPLATE_TABLES if self.tpl_keys[table]]
+        groups = split_dump(sh(self._dump_cmd()), {s: t for s, t in plan + tpl_plan})
         key_of = {t: k for t, k, _c, _s in ENTRY_TABLES}
+        key_of.update({t: self.tpl_pk[t] for t, _e, _s in TEMPLATE_TABLES})
         loot_entries = sorted({int(r[0]) for r in self.kept_keys["creature_loot_template"]})
         sai_entries = self.sai_entries
         vendor_entries = sorted({int(r[0]) for r in self.kept_keys["npc_vendor"]})
@@ -1555,6 +1976,16 @@ class EntryPort:
                                              "quest_entries": len(quest_entries)})
         with open(out_path, "w") as fh:
             fh.write(self.header(label))
+            for stage, table in tpl_plan:
+                rows = groups.get(table, [])
+                if not rows:
+                    raise SystemExit(f"refusing to emit: no INSERT dumped for {table} ({len(self.tpl_keys[table])} planned)")
+                fh.write(f"\n-- {table} (templates the placed entries lack)\n")
+                for chunk in self._chunks(self.tpl_keys[table], 2000):
+                    tuples = ",".join("(" + ",".join(quote_tsv_field(f) for f in r) + ")" for r in chunk)
+                    fh.write(f"DELETE FROM `{table}` WHERE"
+                             f" ({','.join('`' + k + '`' for k in key_of[table])}) IN ({tuples});\n")
+                fh.write("\n".join(rows) + "\n")
             if sai_entries:
                 fh.write("\n" + self._chunked_update("creature_template", "AIName", "'SmartAI'",
                                                      "entry", sai_entries,
@@ -1602,6 +2033,7 @@ class EntryPort:
 
     def _dump_cmd(self) -> list[str]:
         tables = ["_ent_loot", "_ent_vendor", "_ent_quest", "_ent_text"]
+        tables += [stage for table, _e, stage in TEMPLATE_TABLES if self.tpl_keys[table]]
         if not self.skip_sai:
             tables.append("_ent_sai")
         return ["docker", "exec", "-i", "-e", "MYSQL_PWD=x", self.mine.container, "mysqldump",
@@ -1637,6 +2069,10 @@ class EntryPort:
             dropped = ", ".join(f"{k}={v}" for k, v in sorted(d["dropped"].items())) or "none"
             lines.append(f"--   * `{table}`: {d['mine_rows']} rows for the kept entries ->"
                          f" {d['keys_we_lack']} inserted; dropped {dropped}.")
+        lines.append("--   * " + template_report_lines(r["templates"])[0])
+        for line in template_report_lines(r["templates"])[1:]:
+            lines.append("--   " + line)
+        lines.append("--     (the template rows come first in this file: the flag UPDATEs and the content rows below name them)")
         dropped = ", ".join(f"{k}={v}" for k, v in sorted(s["dropped"].items())) or "none"
         if s.get("skipped"):
             lines += [
@@ -1676,6 +2112,26 @@ class EntryPort:
         return "\n".join(lines) + "\n"
 
 
+def template_report_lines(t: dict) -> list[str]:
+    """The template section of the plan report (also the emitted header's derivation): entries missing / ported,
+    rows per template table, drops and repairs by reason, defaulted and dropped columns."""
+    dropped = ", ".join(f"{k}={v}" for k, v in sorted(t["entries_dropped"].items())) or "none"
+    lines = [f"creature templates ({t['mode']} spawns): {t['entries_missing']} entries without a creature_template,"
+             f" {t['entries_ported']} ported, entries dropped (their spawns stay template-less): {dropped};"
+             f" content skipped for {t['kept_entries_without_template']} placed entries whose template was dropped"]
+    for table, d in t["tables"].items():
+        cols = t["columns"][table]
+        dd = ", ".join(f"{k}={v}" for k, v in sorted(d["dropped"].items())) or "none"
+        rr = ", ".join(f"{k}={v}" for k, v in sorted(d["repaired"].items())) or "none"
+        lines.append(f"  {table}: {d['mine_rows']} rows in the mine -> {d['keys_to_add']} inserted;"
+                     f" dropped {dd}; repaired {rr}")
+        if not cols["in_mine"]:
+            lines.append(f"    (table absent from the mine: nothing ported)")
+        lines.append(f"    defaulted columns (only ours, take our DEFAULT): {', '.join(cols['defaulted_columns']) or 'none'};"
+                     f" dropped columns (only the mine's): {', '.join(cols['dropped_columns']) or 'none'}")
+    return lines
+
+
 def make_dbs(args) -> tuple[Db, Db]:
     mine = Db(mine_container(args), "root", "x", database="world")
     live = Db(args.live or os.environ.get("TDB_PORT_LIVE", "wowmidnight-db"), "trinity", "trinity",
@@ -1711,6 +2167,7 @@ def verb_entries(args) -> None:
     mine, live = make_dbs(args)
     maps = [int(m) for m in args.maps.split(",") if m.strip()]
     ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts,
+                   template_spawns=args.template_spawns,
                    drop_keys=parse_drop_keys(open(args.drop_keys).read()) if args.drop_keys else None)
     if args.action == "emit":
         if not args.out:
@@ -1729,6 +2186,8 @@ def verb_entries(args) -> None:
     for table, d in report["tables"].items():
         print(f"  {table}: {d['mine_rows']} rows in the mine, {d['keys_we_lack']} to insert,"
               f" dropped {json.dumps(d['dropped'])}")
+    for line in template_report_lines(report["templates"]):
+        print("  " + line)
     s = report["smart_scripts"]
     print(f"  smart_scripts: {s['mine_rows']} rows -> {s['keys_to_add']} inserted,"
           f" {s['templates_to_flag_smartai']} templates flagged SmartAI,"
@@ -1881,6 +2340,11 @@ def main() -> None:
     en.add_argument("--out", help="emit: path of the .sql to write")
     en.add_argument("--label", help="emit: human label for the header")
     en.add_argument("--json", action="store_true", help="plan: machine-readable report")
+    en.add_argument("--template-spawns", choices=["placed", "mine"], default="placed",
+                    help="which entries get a creature template when our DB has none: `placed` (default) = the"
+                         " entries already spawned in the ported block; `mine` = also every entry the mine spawns on"
+                         " the maps (the rows the spawn port dropped for want of a template - apply this file BEFORE"
+                         " re-running the spawn port)")
     en.add_argument("--skip-smart-scripts", action="store_true",
                     help="opt-in: emit the four content tables + the template flags only (default: also"
                          " the smart_scripts that pass the core's load-time validator)")
