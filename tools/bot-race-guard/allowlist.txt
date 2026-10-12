@@ -10,10 +10,6 @@
 # chat commands are world-thread only.
 # Seeded 2026-10-10 (item 437) from the bots tree; the trailing comment lists the writing functions.
 
-# --- BotGearMgr
-BotGearMgr::_nextScanMs  RACY: BotAI::UpdateAI -> BotGearMgr::UpdateBot (StopBot is world-thread LogoutBot)   # StopBot, UpdateBot
-BotGearMgr::_roleSets  RACY: BotAI::UpdateAI -> BotGearMgr::UpdateBot (StopBot is world-thread LogoutBot)   # StopBot, UpdateBot
-
 # --- BotGuideMgr
 
 # --- BotLfgMgr
@@ -40,14 +36,6 @@ BotMgr::_botSessions  world-thread only: World::Update -> BotMgr::Update -> BotL
 BotPoolMgr::_held  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # SetBotEnabled, SetBotHeld
 BotPoolMgr::_logins  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AttemptLogin, MarkBotLoginIssued, SetBotEnabled, WakeMember
 BotPoolMgr::_roster  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # RegisterBot, SetBotEnabled
-
-# --- BotSpecMgr
-BotSpecMgr::_bots  RACY: BotAI::UpdateAI -> BotSpecMgr::UpdateBot -> SyncBot/AssignDamageSpec -> NoteSpec   # NoteSpec
-BotSpecMgr::_counts  RACY: BotAI::UpdateAI -> BotSpecMgr::UpdateBot -> SyncBot/AssignDamageSpec -> NoteSpec   # NoteSpec
-BotSpecMgr::_nextCheckMs  RACY: BotAI::UpdateAI -> BotSpecMgr::UpdateBot -> SyncBot/AssignDamageSpec -> NoteSpec   # StopBot, UpdateBot
-
-# --- BotTalentMgr
-BotTalentMgr::_checked  RACY: BotAI::UpdateAI -> BotTalentMgr::UpdateBot (StopBot is world-thread LogoutBot)   # StopBot, UpdateBot
 
 # --- BotTravelMgr
 
