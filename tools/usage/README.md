@@ -46,3 +46,12 @@ the item, priced from that history.
 `roadmap record --commit` writes it into `item_runs` (`roadmap run list <item>`); the text line is
 unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.
+
+## Transcript audit (item 447)
+
+`tools/usage/transcript-audit [--days N | --since YYYY-MM-DD] [--top N] [--json]` reads this repo's Claude
+subagent transcripts (`$CLAUDE_CONFIG_DIR/projects/<main-checkout slug>/*/subagents/agent-*.jsonl`) and
+prints where the runs spent wall time and turns: a summary (runs, turns/run, context growth, cache-read
+tokens), tool wall time split into poll/wait loops vs other Bash vs each tool, Bash command families, and
+hook refusals by guard. It is the before/after instrument for build/test friction work; the 2026-10-11
+baseline is in the script's docstring and on roadmap item 447.

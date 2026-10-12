@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+"""transcript-audit - where Claude subagent runs spend wall time and tokens (roadmap 447). Stdlib only.
+
+Reads the subagent transcripts Claude Code keeps for this repo
+($CLAUDE_CONFIG_DIR/projects/<repo-path-slug>/*/subagents/agent-*.jsonl) and reports:
+
+  summary    runs, run-minutes, turns/run, context first->last, cache-read tokens
+  wall       tool wall time split: poll/wait loops, other Bash, each non-Bash tool
+  families   Bash command families by wall seconds (n, secs, avg, result KB, errors)
+  refusals   hook refusals by guard, plus other errored calls
+
+  transcript-audit [--days N | --since YYYY-MM-DD] [--dir DIR] [--top N] [--json]
+
+The 2026-10-11 baseline (item 447, `--days 4`): 35 runs / 510 run-min, 1,185 tool calls, poll/wait
+204 calls = 17,769 s (70% of tool wall time), 52 hook refusals (noise-guard 24, wow_tooling guard 16,
+sleep-blocked 8, wow_slice guard 4) + 48 other errors, median 50 turns, context 16k -> 59k.
+A tool call's wall time is its tool_use timestamp to its tool_result timestamp.
+"""
+
+import argparse
+import collections
+import json
+import os
+import re
+import statistics
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+POLL_RE = re.compile(r"\b(until|while|sleep|timeout)\b")
+REFUSAL_RE = re.compile(r"hook error|PreToolUse|<tool_use_error>Blocked")
+
+
+def ts(s):
+    return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+
+def main_checkout():
+    """The main checkout's path: a worktree's transcripts live under the main repo's slug."""
+    try:
+        common = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute",
+                                 "--git-common-dir"], capture_output=True, text=True, check=True).stdout.strip()
+        return Path(common).parent
+    except (OSError, subprocess.CalledProcessError):
+        return ROOT
+
+
+def default_dir():
+    cfg = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    return cfg / "projects" / re.sub(r"[^A-Za-z0-9]", "-", str(main_checkout()))
+
+
+def family(cmd):
+    c = re.sub(r'^(cd\s+("[^"]*"|\S+)\s*(&&|;)\s*)+', "", cmd.strip())
+    c = re.sub(r"^(\w+=\S+\s+)+", "", c)
+    toks = c.split()
+    if not toks:
+        return "?"
+    t0 = os.path.basename(toks[0])
+    if toks[0].startswith(("./", "tools/")) or t0 in ("git", "docker"):
+        sub = next((t for t in toks[1:] if not t.startswith("-")), "")
+        if t0 == "observe" and len(toks) > 2 and not toks[2].startswith("-"):
+            sub = toks[2]  # observe <target> <verb>: the verb, not the target
+        return f"{t0} {sub}"[:40]
+    return t0[:40]
+
+
+def refusal_key(text):
+    m = re.search(r"hook error: ([a-z-]+(?: \([a-z_]+\))?)", text)
+    if m:
+        return m.group(1)
+    if "<tool_use_error>Blocked" in text:
+        return "harness: sleep-blocked"
+    return "other-hook"
+
+
+def files_since(base, since):
+    out = []
+    for p in base.glob("*/subagents/agent-*.jsonl"):
+        try:
+            if p.stat().st_mtime >= since:
+                out.append(p)
+        except OSError:
+            pass
+    return sorted(out)
+
+
+def audit(paths):
+    fams = collections.defaultdict(lambda: [0, 0.0, 0, 0])  # n, secs, bytes, errors
+    wall = collections.defaultdict(lambda: [0, 0.0])
+    refusals, errors = collections.Counter(), 0
+    runs, calls = [], 0
+    for p in paths:
+        pend, first, last = {}, None, None
+        turns, ctx_first, ctx_last, cache_read = 0, 0, 0, 0
+        for line in open(p, encoding="utf-8", errors="replace"):
+            try:
+                r = json.loads(line)
+            except ValueError:
+                continue
+            t = r.get("timestamp")
+            if t:
+                last = ts(t)
+                first = first or last
+            m = r.get("message") or {}
+            if r.get("type") == "assistant":
+                u = m.get("usage") or {}
+                ctx = sum(u.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                 "cache_creation_input_tokens"))
+                if ctx:
+                    turns += 1
+                    ctx_first = ctx_first or ctx
+                    ctx_last = ctx
+                    cache_read += u.get("cache_read_input_tokens", 0)
+                for b in m.get("content") or []:
+                    if isinstance(b, dict) and b.get("type") == "tool_use" and t:
+                        pend[b["id"]] = (b.get("name", "?"), b.get("input") or {}, ts(t))
+            elif r.get("type") == "user" and isinstance(m.get("content"), list):
+                for b in m["content"]:
+                    if not (isinstance(b, dict) and b.get("type") == "tool_result"):
+                        continue
+                    if b.get("tool_use_id") not in pend or not t:
+                        continue
+                    name, inp, t0 = pend.pop(b["tool_use_id"])
+                    secs = (ts(t) - t0).total_seconds()
+                    c = b.get("content")
+                    text = c if isinstance(c, str) else json.dumps(c)
+                    calls += 1
+                    if name == "Bash":
+                        cmd = str(inp.get("command", ""))
+                        fam = family(cmd)
+                        bucket = "Bash poll/wait" if POLL_RE.search(cmd) else "Bash other"
+                    else:
+                        fam = bucket = name
+                    wall[bucket][0] += 1
+                    wall[bucket][1] += secs
+                    f = fams[fam]
+                    f[0] += 1
+                    f[1] += secs
+                    f[2] += len(text)
+                    if b.get("is_error"):
+                        f[3] += 1
+                        if REFUSAL_RE.search(text):
+                            refusals[refusal_key(text)] += 1
+                        else:
+                            errors += 1
+        if first and turns:
+            runs.append({"file": p.name, "minutes": (last - first).total_seconds() / 60, "turns": turns,
+                         "ctx_first": ctx_first, "ctx_last": ctx_last, "cache_read": cache_read})
+    return runs, calls, wall, fams, refusals, errors
+
+
+def med(rows, key):
+    return int(statistics.median(r[key] for r in rows)) if rows else 0
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="transcript-audit", description=__doc__.split("\n\n")[0])
+    ap.add_argument("--days", type=float, default=4, help="transcripts modified in the last N days (default 4)")
+    ap.add_argument("--since", help="YYYY-MM-DD instead of --days")
+    ap.add_argument("--dir", type=Path, help="the project transcript dir (default: derived from the repo path)")
+    ap.add_argument("--top", type=int, default=20, help="family rows to print (default 20)")
+    ap.add_argument("--json", action="store_true")
+    a = ap.parse_args()
+    base = a.dir or default_dir()
+    if not base.is_dir():
+        print(f"error: no transcript dir {base} (set CLAUDE_CONFIG_DIR or pass --dir)", file=sys.stderr)
+        return 2
+    if a.since:
+        try:
+            since = datetime.strptime(a.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+        except ValueError:
+            print(f"error: --since wants YYYY-MM-DD, got {a.since}", file=sys.stderr)
+            return 2
+    else:
+        since = time.time() - a.days * 86400
+    runs, calls, wall, fams, refusals, errors = audit(files_since(base, since))
+    if not runs:
+        print(f"no subagent transcripts under {base} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}")
+        return 1
+    summary = {
+        "runs": len(runs), "run_minutes": round(sum(r["minutes"] for r in runs)), "tool_calls": calls,
+        "turns_median": med(runs, "turns"), "turns_max": max(r["turns"] for r in runs),
+        "ctx_first_median": med(runs, "ctx_first"), "ctx_last_median": med(runs, "ctx_last"),
+        "cache_read_total": sum(r["cache_read"] for r in runs),
+        "hook_refusals": sum(refusals.values()), "other_errors": errors,
+    }
+    top = sorted(fams.items(), key=lambda kv: -kv[1][1])[: a.top]
+    if a.json:
+        json.dump({"summary": summary,
+                   "wall": {k: {"n": v[0], "secs": round(v[1])} for k, v in wall.items()},
+                   "families": [{"family": k, "n": v[0], "secs": round(v[1]), "kb": v[2] // 1024, "errors": v[3]}
+                                for k, v in top],
+                   "refusals": dict(refusals)}, sys.stdout, indent=1)
+        print()
+        return 0
+    s = summary
+    print(f"runs {s['runs']}  run-min {s['run_minutes']}  tool calls {s['tool_calls']}  "
+          f"turns median {s['turns_median']} (max {s['turns_max']})  "
+          f"ctx {s['ctx_first_median']}->{s['ctx_last_median']}  cache_read {s['cache_read_total']:,}")
+    print(f"errored calls: {s['hook_refusals']} hook refusals, {s['other_errors']} other")
+    total = sum(v[1] for v in wall.values()) or 1
+    print("\nwall by kind          n      secs    share")
+    for k, (n, secs) in sorted(wall.items(), key=lambda kv: -kv[1][1]):
+        print(f"  {k:18} {n:5} {secs:9.0f} {100 * secs / total:7.1f}%")
+    print(f"\n{'family':40} {'n':>5} {'secs':>8} {'avg':>6} {'KB':>6} {'err':>4}")
+    for k, (n, secs, b, e) in top:
+        print(f"{k:40} {n:5} {secs:8.0f} {secs / n:6.1f} {b // 1024:6} {e:4}")
+    if refusals:
+        print("\nrefusals")
+        for k, v in refusals.most_common():
+            print(f"  {v:4}  {k}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
