@@ -9,12 +9,21 @@ Reads the subagent transcripts Claude Code keeps for this repo
   families   Bash command families by wall seconds (n, secs, avg, result KB, errors)
   refusals   hook refusals by guard, plus other errored calls
 
-  transcript-audit [--days N | --since YYYY-MM-DD] [--dir DIR] [--top N] [--json]
+  transcript-audit [--days N | --since YYYY-MM-DD [--until YYYY-MM-DD]] [--stall S] [--dir DIR] [--top N] [--json]
 
 The 2026-10-11 baseline (item 447, `--days 4`): 35 runs / 510 run-min, 1,185 tool calls, poll/wait
 204 calls = 17,769 s (70% of tool wall time), 52 hook refusals (noise-guard 24, wow_tooling guard 16,
 sleep-blocked 8, wow_slice guard 4) + 48 other errors, median 50 turns, context 16k -> 59k.
-A tool call's wall time is its tool_use timestamp to its tool_result timestamp.
+Re-measured 2026-10-12 with the stall rule (`--since 2026-10-07 --until 2026-10-11`): 23 runs / 262 run-min,
+poll/wait 105 calls = 7,563 s (62%), 37 refusals, 40 hand-rolled until/while/for-sleep loops, observe wait 0.
+After the fixes (`--since 2026-10-12`, 5 wow_slice + 2 wow_tooling): 7 runs / 52 run-min, poll/wait
+27 calls = 1,271 s (61%), 3 refusals, 0 hand-rolled loops, observe wait 2.
+A tool call's wall time is its tool_use timestamp to its tool_result timestamp. A call longer than
+--stall seconds (default 900; a foreground Bash call is capped at 600) was paused or waiting on a
+prompt, not working: it is reported as `stalled` and left out of the wall split, the families and the
+run-minutes. --since is local midnight, and only records stamped inside the window are counted, so a
+transcript resumed today does not pull in yesterday's calls. --until (local midnight, exclusive) closes
+the window, so a past window can be re-measured with today's rules.
 """
 
 import argparse
@@ -26,7 +35,7 @@ import statistics
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -88,20 +97,22 @@ def files_since(base, since):
     return sorted(out)
 
 
-def audit(paths):
+def audit(paths, since=0.0, stall=900.0, until=float("inf")):
     fams = collections.defaultdict(lambda: [0, 0.0, 0, 0])  # n, secs, bytes, errors
     wall = collections.defaultdict(lambda: [0, 0.0])
     refusals, errors = collections.Counter(), 0
-    runs, calls = [], 0
+    runs, calls, stalled = [], 0, [0, 0.0]
     for p in paths:
         pend, first, last = {}, None, None
-        turns, ctx_first, ctx_last, cache_read = 0, 0, 0, 0
+        turns, ctx_first, ctx_last, cache_read, run_stall = 0, 0, 0, 0, 0.0
         for line in open(p, encoding="utf-8", errors="replace"):
             try:
                 r = json.loads(line)
             except ValueError:
                 continue
             t = r.get("timestamp")
+            if t and not since <= ts(t).timestamp() < until:
+                continue
             if t:
                 last = ts(t)
                 first = first or last
@@ -129,6 +140,11 @@ def audit(paths):
                     c = b.get("content")
                     text = c if isinstance(c, str) else json.dumps(c)
                     calls += 1
+                    if secs > stall:
+                        stalled[0] += 1
+                        stalled[1] += secs
+                        run_stall += secs
+                        continue
                     if name == "Bash":
                         cmd = str(inp.get("command", ""))
                         fam = family(cmd)
@@ -148,9 +164,9 @@ def audit(paths):
                         else:
                             errors += 1
         if first and turns:
-            runs.append({"file": p.name, "minutes": (last - first).total_seconds() / 60, "turns": turns,
+            runs.append({"file": p.name, "minutes": ((last - first).total_seconds() - run_stall) / 60, "turns": turns,
                          "ctx_first": ctx_first, "ctx_last": ctx_last, "cache_read": cache_read})
-    return runs, calls, wall, fams, refusals, errors
+    return runs, calls, wall, fams, refusals, errors, stalled
 
 
 def med(rows, key):
@@ -160,7 +176,10 @@ def med(rows, key):
 def main():
     ap = argparse.ArgumentParser(prog="transcript-audit", description=__doc__.split("\n\n")[0])
     ap.add_argument("--days", type=float, default=4, help="transcripts modified in the last N days (default 4)")
-    ap.add_argument("--since", help="YYYY-MM-DD instead of --days")
+    ap.add_argument("--since", help="YYYY-MM-DD (local midnight) instead of --days")
+    ap.add_argument("--until", help="YYYY-MM-DD (local midnight, exclusive) to close a --since window")
+    ap.add_argument("--stall", type=float, default=900,
+                    help="a call longer than S seconds is counted as stalled, not as wall (default 900)")
     ap.add_argument("--dir", type=Path, help="the project transcript dir (default: derived from the repo path)")
     ap.add_argument("--top", type=int, default=20, help="family rows to print (default 20)")
     ap.add_argument("--json", action="store_true")
@@ -169,15 +188,18 @@ def main():
     if not base.is_dir():
         print(f"error: no transcript dir {base} (set CLAUDE_CONFIG_DIR or pass --dir)", file=sys.stderr)
         return 2
+    until = float("inf")
     if a.since:
         try:
-            since = datetime.strptime(a.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()
+            since = datetime.strptime(a.since, "%Y-%m-%d").timestamp()
+            if a.until:
+                until = datetime.strptime(a.until, "%Y-%m-%d").timestamp()
         except ValueError:
-            print(f"error: --since wants YYYY-MM-DD, got {a.since}", file=sys.stderr)
+            print(f"error: --since/--until want YYYY-MM-DD, got {a.since} {a.until or ''}", file=sys.stderr)
             return 2
     else:
         since = time.time() - a.days * 86400
-    runs, calls, wall, fams, refusals, errors = audit(files_since(base, since))
+    runs, calls, wall, fams, refusals, errors, stalled = audit(files_since(base, since), since, a.stall, until)
     if not runs:
         print(f"no subagent transcripts under {base} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}")
         return 1
@@ -187,6 +209,7 @@ def main():
         "ctx_first_median": med(runs, "ctx_first"), "ctx_last_median": med(runs, "ctx_last"),
         "cache_read_total": sum(r["cache_read"] for r in runs),
         "hook_refusals": sum(refusals.values()), "other_errors": errors,
+        "stalled_calls": stalled[0], "stalled_secs": round(stalled[1]),
     }
     top = sorted(fams.items(), key=lambda kv: -kv[1][1])[: a.top]
     if a.json:
@@ -202,6 +225,8 @@ def main():
           f"turns median {s['turns_median']} (max {s['turns_max']})  "
           f"ctx {s['ctx_first_median']}->{s['ctx_last_median']}  cache_read {s['cache_read_total']:,}")
     print(f"errored calls: {s['hook_refusals']} hook refusals, {s['other_errors']} other")
+    if stalled[0]:
+        print(f"stalled calls (> {a.stall:.0f} s, left out): {stalled[0]} = {stalled[1]:.0f} s")
     total = sum(v[1] for v in wall.values()) or 1
     print("\nwall by kind          n      secs    share")
     for k, (n, secs) in sorted(wall.items(), key=lambda kv: -kv[1][1]):
