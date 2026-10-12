@@ -65,6 +65,69 @@ import sys
 
 # ObjectGuid packs the entry into 23 bits: ObjectGuid::GetEntry() = (_data[1] >> 6) & 0x7FFFFF
 ENTRY_MAX = 0x7FFFFF
+
+# `--remap-large-entries MIN_SPAWNS` (item 439): the mine's private creature entries above ENTRY_MAX are
+# re-homed into a fork range below it.  (first, last, target of `first`) - one place, deterministic.
+REMAP_BLOCKS = ((9_000_000, 9_099_999, 8_200_000),
+                (9_100_000, 9_188_607, 8_300_000))
+
+
+def remap_entry(e: int) -> int | None:
+    """The fork entry a large mine entry is re-homed to, or None when it is not remappable."""
+    for first, last, target in REMAP_BLOCKS:
+        if first <= e <= last:
+            new = e - first + target
+            assert new <= ENTRY_MAX, f"remap {e} -> {new} exceeds ENTRY_MAX"
+            return new
+    return None
+
+
+def select_remaps(counts: dict[int, int], min_spawns: int) -> dict[int, int]:
+    """{old: new} for every over-limit entry that is remappable and has >= min_spawns spawns on the maps."""
+    return {e: remap_entry(e) for e, n in sorted(counts.items())
+            if e > ENTRY_MAX and n >= min_spawns and remap_entry(e) is not None}
+
+
+def check_remap_collisions(remaps: dict[int, int], mine_have: set[int], live_have: set[int]) -> None:
+    """Refuse (SystemExit naming the ids) when a remap target is already a creature_template entry."""
+    bad_mine = sorted(set(remaps.values()) & set(mine_have))
+    bad_live = sorted(set(remaps.values()) & set(live_have))
+    if bad_mine or bad_live:
+        raise SystemExit("refusing: --remap-large-entries target(s) already exist as creature_template entries:"
+                         f" in the mine {bad_mine}, in our world db {bad_live}")
+
+
+def plan_remaps(mine: "Db", live: "Db", maps: list[int], min_spawns: int | None) -> dict[int, int]:
+    """The remap for a run ({} when the flag is absent): spawn counts of the over-limit entries on `maps`
+    (every mine creature row there), the threshold, then the collision guard against the mine and our db."""
+    if min_spawns is None:
+        return {}
+    if min_spawns < 1:
+        raise SystemExit("--remap-large-entries MIN_SPAWNS must be >= 1")
+    inmaps = ",".join(str(m) for m in maps)
+    counts = {int(r[0]): int(r[1]) for r in mine.rows(
+        f"SELECT `id`, COUNT(*) FROM `creature` WHERE `map` IN ({inmaps}) AND `id` > {ENTRY_MAX} GROUP BY `id`")}
+    remaps = select_remaps(counts, min_spawns)
+    if remaps:
+        inlist = ",".join(str(n) for n in sorted(remaps.values()))
+        sql = f"SELECT `entry` FROM `creature_template` WHERE `entry` IN ({inlist})"
+        check_remap_collisions(remaps, {int(r[0]) for r in mine.rows(sql)}, {int(r[0]) for r in live.rows(sql)})
+    return remaps
+
+
+def remap_header_lines(remaps: dict[int, int], min_spawns: int | None) -> list[str]:
+    """The emitted migration's statement of the remap rule, so a reader can trace a fork entry to its source."""
+    if min_spawns is None:
+        return []
+    lines = ["--",
+             f"-- ENTRY REMAP (--remap-large-entries {min_spawns}): a creature guid packs the entry into 23 bits"
+             f" (max {ENTRY_MAX}), so the mine's private entries above it could not load.",
+             f"--   Ambient ones (>= {min_spawns} spawns on the ported maps) are re-homed: "
+             + "; ".join(f"{a}..{b} -> {t}..{t + b - a}  (new = old - {a} + {t})" for a, b, t in REMAP_BLOCKS)
+             + ".  Single-spawn story copies stay dropped (`entry_too_large`).",
+             f"--   {len(remaps)} entries remapped (LoreWalker id -> fork id): "
+             + (", ".join(f"{o}->{n}" for o, n in sorted(remaps.items())) or "none")]
+    return lines
 # our reserved custom-guid space starts here (99 000 001 is the pit fix 2026_09_18_01)
 CUSTOM_GUID_MIN = 99_000_000
 # the imported pack's guid space in the mine
@@ -274,8 +337,8 @@ def mine_import_world(args) -> None:
 PLAN_SQL = """
 DROP TABLE IF EXISTS _base, _k1, _k2, _k3, _port_map;
 CREATE TABLE _base AS
-  SELECT guid, id, ROUND(position_x,1) rx, ROUND(position_y,1) ry, ROUND(position_z,1) rz
-  FROM creature WHERE map = {map} AND (guid >= {mine_guid_min}{low_guid});
+  SELECT guid, {id_col} id, ROUND(position_x,1) rx, ROUND(position_y,1) ry, ROUND(position_z,1) rz
+  FROM creature{remap_join} WHERE map = {map} AND (guid >= {mine_guid_min}{low_guid});
 -- 2. entry must exist in OUR creature_template (else the engine skips the spawn every boot)
 CREATE TABLE _k1 AS SELECT b.* FROM _base b
   WHERE b.id <= {entry_max} AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id){delta_filter};
@@ -395,8 +458,10 @@ CHECKS = [
 class Port:
     def __init__(self, mine: Db, live: Db, map_id: int, base: int | None, diagnostics: bool = False,
                  source: str = DEFAULT_SOURCE, source_ref: str = DEFAULT_SOURCE_REF,
-                 guid_scope: str = "hi", delta: "DeltaSource | None" = None):
+                 guid_scope: str = "hi", delta: "DeltaSource | None" = None,
+                 remap: dict[int, int] | None = None):
         self.delta = delta
+        self.remap = remap or {}          # LoreWalker entry -> fork entry (--remap-large-entries, item 439)
         self.mine, self.live, self.map = mine, live, map_id
         self.base = base
         self.source, self.source_ref = source, source_ref
@@ -484,7 +549,12 @@ class Port:
             " ORDER BY id")]
         # a delta also tests against the packs' own blocks (the live ones are the earlier port)
         self.load_reference(entries or ["0"])
-        mine.sql(PLAN_SQL.format(map=self.map, mine_guid_min=MINE_GUID_MIN, entry_max=ENTRY_MAX,
+        if self.remap:
+            mine.load("old_id int unsigned NOT NULL PRIMARY KEY, new_id int unsigned NOT NULL", "_remap",
+                      "old_id, new_id", "\n".join(f"{o}\t{n}" for o, n in sorted(self.remap.items())))
+        mine.sql(PLAN_SQL.format(map=self.map,
+                                 id_col="COALESCE(_remap.new_id, creature.id)" if self.remap else "id",
+                                 remap_join=" LEFT JOIN _remap ON _remap.old_id = creature.id" if self.remap else "", mine_guid_min=MINE_GUID_MIN, entry_max=ENTRY_MAX,
                                  base=self.base,
                                  port_guid_min=PORT_GUID_MIN if not self.delta else 2 ** 63,
                                  delta_filter="" if not self.delta else
@@ -521,6 +591,9 @@ class Port:
                     " AND EXISTS (SELECT 1 FROM _our_tpl t WHERE t.entry = b.id)"),
                 "delta_rows_entry_too_large": mine.num(
                     f"SELECT COUNT(*) FROM _base b WHERE b.id > {ENTRY_MAX}"),
+                "delta_rows_remapped": mine.num(
+                    f"SELECT COUNT(*) FROM creature WHERE map = {self.map} AND {self._scope_sql('creature')}"
+                    f" AND id IN (SELECT old_id FROM _remap)") if self.remap else 0,
             })
         return self.report
 
@@ -531,11 +604,14 @@ class Port:
         mine = self.mine
         ccols = ",".join(f"c.`{c}`" for c in CREATURE_COLS if c != "guid")
         acols = ",".join(f"a.`{c}`" for c in ADDON_COLS if c != "guid")
+        remap_update = ("UPDATE _port_c p JOIN _remap r ON r.old_id = p.id SET p.id = r.new_id;"
+                        if self.remap else "")
         mine.sql(f"""
 DROP TABLE IF EXISTS _port_c, _port_a;
 CREATE TABLE _port_c LIKE creature;
 CREATE TABLE _port_a LIKE creature_addon;
 INSERT INTO _port_c SELECT m.new_guid, {ccols} FROM creature c JOIN _port_map m ON m.old_guid = c.guid;
+{remap_update}
 INSERT INTO _port_a SELECT m.new_guid, {acols}
   FROM creature_addon a JOIN _port_map m ON m.old_guid = a.guid;
 """)
@@ -839,13 +915,14 @@ def run_delta(args, mode: str) -> dict:
     base = args.base if args.base else pick_delta_base(live_max, blocks)
     low_maps = ({int(m) for m in args.low_maps.split(",") if m.strip()}
                 if getattr(args, "low_maps", None) is not None else set(DELTA_LOW_MAPS))
+    remaps = plan_remaps(mine, live, maps, getattr(args, "remap_large_entries", None))
     delta = DeltaSource(mine, args.only_entries_from_template_sql)
     try:
         first, ports, groups = base, [], []
         for m in maps:
             p = Port(mine, live, m, base, args.diagnostics,
                      getattr(args, "source", DEFAULT_SOURCE), getattr(args, "source_ref", DEFAULT_SOURCE_REF),
-                     guid_scope="hi+low" if m in low_maps else "hi", delta=delta)
+                     guid_scope="hi+low" if m in low_maps else "hi", delta=delta, remap=remaps)
             p.plan()
             if mode != "plan":
                 p.stage()
@@ -864,7 +941,8 @@ def run_delta(args, mode: str) -> dict:
         if rows and live.num(f"SELECT COUNT(*) FROM creature WHERE guid BETWEEN {first} AND {last}"):
             raise SystemExit(f"block {first}..{last} collides with rows in our creature table")
         out = {"ports": ports, "first": first, "last": last, "rows": rows, "delta": delta,
-               "declared_blocks": len(blocks), "live_max": live_max, "groups": groups}
+               "declared_blocks": len(blocks), "live_max": live_max, "groups": groups,
+               "remaps": remaps, "remap_min": getattr(args, "remap_large_entries", None)}
         if mode == "emit":
             if not rows:
                 raise SystemExit("the delta is empty - nothing to emit")
@@ -903,6 +981,7 @@ def delta_text(args, out: dict, maps: list[int]) -> str:
     ids = [str(e) for e in delta.entries]
     for i in range(0, len(ids), 12):
         L.append("--   " + ", ".join(ids[i:i + 12]))
+    L += remap_header_lines(out["remaps"], out["remap_min"])
     L += ["--", "-- Derivation per map (regenerate with `tdb-port plan --maps ... --only-entries-from-template-sql FILE`):"]
     for p in ports:
         r = p.report
@@ -955,11 +1034,14 @@ def print_delta_plan(out: dict, as_json: bool) -> None:
     ports = out["ports"]
     if as_json:
         print(json.dumps({"first": out["first"], "last": out["last"], "rows": out["rows"],
-                          "template_entries": len(out["delta"].entries),
+                          "template_entries": len(out["delta"].entries), "remaps": out["remaps"],
                           "maps": [p.report for p in ports]}, indent=2, default=list))
         return
     print(f"delta over {len(out['delta'].entries)} template entries, guid block {out['first']}..{out['last']}"
           f" ({out['rows']} spawns)")
+    if out["remap_min"] is not None:
+        print(f"  entries_remapped: {len(out['remaps'])} (--remap-large-entries {out['remap_min']}): "
+              + (", ".join(f"{o}->{n}" for o, n in sorted(out["remaps"].items())) or "none"))
     for p in ports:
         r = p.report
         print(f"  map {r['map']} [{r['guid_scope']}]: {r['rows_base']} candidates -> {r['rows_ported']} spawns"
@@ -1217,8 +1299,11 @@ class EntryPort:
     """Ports the entry-level tables for the entries one or more spawn ports placed."""
 
     def __init__(self, mine: Db, live: Db, maps: list[int], diagnostics: bool = False,
-                 skip_sai: bool = False, drop_keys: set | None = None, template_spawns: str = "placed"):
+                 skip_sai: bool = False, drop_keys: set | None = None, template_spawns: str = "placed",
+                 remap_min: int | None = None):
         self.mine, self.live, self.maps = mine, live, maps
+        self.remap_min = remap_min
+        self.remap: dict[int, int] = {}          # LoreWalker entry -> fork entry (item 439), set by _plan_templates
         self.skip_sai = skip_sai
         self.template_spawns = template_spawns
         self.drop_keys: set[tuple[int, int, int, int]] = drop_keys or set()
@@ -1423,10 +1508,13 @@ class EntryPort:
         cols = list(dict.fromkeys(self.tpl_pk[table] + TEMPLATE_VALIDATE[table]
                                   + (["VerifiedBuild"] if "VerifiedBuild" in self.tpl_cols[table] else [])))
         out: dict[tuple, dict] = {}
+        rev = {n: o for o, n in getattr(self, "remap", {}).items()}       # fork entry -> the mine's entry
         for chunk in self._chunks(entries, 2000):
             for r in self.mine.rows(f"SELECT {','.join('`' + c + '`' for c in cols)} FROM `{table}`"
-                                    f" WHERE `{entry_col}` IN ({','.join(str(e) for e in chunk)})"):
+                                    f" WHERE `{entry_col}` IN ({','.join(str(rev.get(e, e)) for e in chunk)})"):
                 row = dict(zip(cols, r))
+                if int(row[entry_col]) in self.remap:                     # keyed by the fork entry from here on
+                    row[entry_col] = str(self.remap[int(row[entry_col])])
                 key = tuple(row[c] for c in self.tpl_pk[table])
                 if key in out:
                     self.tpl_dupes[table] = self.tpl_dupes.get(table, 0) + 1
@@ -1471,6 +1559,12 @@ class EntryPort:
             wanted |= {int(r[0]) for r in self.mine.rows(
                 f"SELECT DISTINCT `id` FROM `creature` WHERE `map` IN ({maps})")}
         cands = sorted(e for e in wanted if e not in have)
+        # item 439: over-limit entries with enough spawns are re-homed; everything downstream sees the fork entry
+        self.remap = {}
+        if getattr(self, "remap_min", None) is not None:
+            planned = plan_remaps(self.mine, self.live, self.maps, self.remap_min)
+            self.remap = {o: n for o, n in planned.items() if o in wanted}
+            cands = sorted(self.remap.get(e, e) for e in cands)
         self.tpl_dupes: dict[str, int] = {}
         self._template_schema()
         self.tpl_keys = {t: [] for t, _c, _s in TEMPLATE_TABLES}
@@ -1481,7 +1575,8 @@ class EntryPort:
         dropped_entries: dict[int, str] = {}
         report = {"mode": self.template_spawns, "entries_missing": len(cands), "entries_ported": 0,
                   "entries_dropped": {}, "tables": tables, "columns": self.tpl_schema_report,
-                  "kept_entries_without_template": 0}
+                  "kept_entries_without_template": 0, "entries_remapped": len(self.remap),
+                  "remapped": dict(sorted(self.remap.items())), "remap_min": getattr(self, "remap_min", None)}
         self.report["templates"] = report
         self.tpl_dropped_entries: dict[int, str] = {}
         if not cands:
@@ -1614,8 +1709,14 @@ class EntryPort:
             v = int(n(row[col]))
             if v & ~allowed:
                 put(col, col, v & allowed)
+        remap = getattr(self, "remap", {})
         for col in ("KillCredit1", "KillCredit2"):
             v = int(n(row[col]))
+            if v in remap:                      # names a re-homed sibling (item 439): its fork entry, if ported
+                v = remap[v]
+                if v in ported:
+                    put("KillCredit", col, v)
+                    continue
             if v and v not in refs["creature"] and v not in ported:
                 put("KillCredit", col, 0)
         # AIName: only the flags step (SmartAI for entries whose smart_scripts are ported) sets it, so a template
@@ -2175,16 +2276,22 @@ class EntryPort:
     def _stage_templates(self, mine: Db) -> None:
         """Copy the planned template rows (shared columns only: a column only we have takes our DEFAULT) into
         `_ent_t_*`, then apply the planned repairs."""
-        for table, _entry_col, stage in TEMPLATE_TABLES:
+        for table, entry_col, stage in TEMPLATE_TABLES:
             mine.sql(f"DROP TABLE IF EXISTS `{stage}`;")
             if not self.tpl_cols[table]:
                 continue
             cols = ",".join(f"`{c}`" for c in self.tpl_cols[table])
             keylist = ",".join(f"`{c}`" for c in self.tpl_pk[table])
             mine.sql(f"CREATE TABLE `{stage}` AS SELECT {cols} FROM `{table}` WHERE 1 = 0;")
+            rev = {n: o for o, n in self.remap.items()}
+            idx = self.tpl_pk[table].index(entry_col)
             for chunk in self._chunks(self.tpl_keys[table], 2000):
-                values = ",".join("(" + ",".join(quote_tsv_field(f) for f in k) + ")" for k in chunk)
+                values = ",".join("(" + ",".join(quote_tsv_field(f) for f in (
+                    k[:idx] + (str(rev[int(k[idx])]),) + k[idx + 1:] if int(k[idx]) in rev else k)) + ")"
+                    for k in chunk)
                 mine.sql(f"INSERT INTO `{stage}` SELECT {cols} FROM `{table}` WHERE ({keylist}) IN ({values});")
+            for old, new in sorted(self.remap.items()):
+                mine.sql(f"UPDATE `{stage}` SET `{entry_col}` = {new} WHERE `{entry_col}` = {old};")
             statements = [
                 f"UPDATE `{stage}` SET " + ", ".join(f"`{c}` = {quote_tsv_field(v)}" for c, v in sorted(sets.items()))
                 + " WHERE " + " AND ".join(f"`{c}` = {quote_tsv_field(v)}" for c, v in zip(self.tpl_pk[table], key)) + ";"
@@ -2403,6 +2510,9 @@ class EntryPort:
         for line in template_report_lines(r["templates"])[1:]:
             lines.append("--   " + line)
         lines.append("--     (the template rows come first in this file: the flag UPDATEs and the content rows below name them)")
+        lines += remap_header_lines(self.remap, r["templates"].get("remap_min"))
+        if r["templates"].get("remap_min") is not None:
+            lines.append("--")
         dropped = ", ".join(f"{k}={v}" for k, v in sorted(s["dropped"].items())) or "none"
         if s.get("skipped"):
             lines += [
@@ -2449,6 +2559,9 @@ def template_report_lines(t: dict) -> list[str]:
     lines = [f"creature templates ({t['mode']} spawns): {t['entries_missing']} entries without a creature_template,"
              f" {t['entries_ported']} ported, entries dropped (their spawns stay template-less): {dropped};"
              f" content skipped for {t['kept_entries_without_template']} placed entries whose template was dropped"]
+    if t.get("remap_min") is not None:
+        pairs = ", ".join(f"{o}->{n}" for o, n in t["remapped"].items()) or "none"
+        lines.append(f"  entries_remapped: {t['entries_remapped']} (--remap-large-entries {t['remap_min']}): {pairs}")
     for table, d in t["tables"].items():
         cols = t["columns"][table]
         dd = ", ".join(f"{k}={v}" for k, v in sorted(d["dropped"].items())) or "none"
@@ -2497,7 +2610,7 @@ def verb_entries(args) -> None:
     mine, live = make_dbs(args)
     maps = [int(m) for m in args.maps.split(",") if m.strip()]
     ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts,
-                   template_spawns=args.template_spawns,
+                   template_spawns=args.template_spawns, remap_min=args.remap_large_entries,
                    drop_keys=parse_drop_keys(open(args.drop_keys).read()) if args.drop_keys else None)
     if args.action == "emit":
         if not args.out:
@@ -2648,7 +2761,16 @@ def nonblank(value: str) -> str:
     return value
 
 
+def add_remap_arg(s) -> None:
+    s.add_argument("--remap-large-entries", type=int, metavar="MIN_SPAWNS", default=None,
+                   help="re-home the mine's private creature entries above 0x7FFFFF that have >= MIN_SPAWNS spawns"
+                        " on the ported maps (9000000..9099999 -> 8200000.., 9100000..9188607 -> 8300000..) instead of"
+                        " dropping them as entry_too_large; refuses when a target is already a creature_template"
+                        " entry. Absent = off. Use the same value on `entries` and the delta spawn port")
+
+
 def add_delta_args(s) -> None:
+    add_remap_arg(s)
     s.add_argument("--only-entries-from-template-sql", metavar="FILE",
                    help="DELTA mode: place only the spawns of the entries FILE (the `entries emit"
                         " --template-spawns mine` migration) creates a template for, treating those templates as"
@@ -2712,6 +2834,7 @@ def main() -> None:
                          " entries already spawned in the ported block; `mine` = also every entry the mine spawns on"
                          " the maps (the rows the spawn port dropped for want of a template - apply this file BEFORE"
                          " re-running the spawn port)")
+    add_remap_arg(en)
     en.add_argument("--skip-smart-scripts", action="store_true",
                     help="opt-in: emit the four content tables + the template flags only (default: also"
                          " the smart_scripts that pass the core's load-time validator)")

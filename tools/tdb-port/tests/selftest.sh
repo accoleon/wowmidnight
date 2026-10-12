@@ -23,6 +23,7 @@ check() { # check <label> <expr...>
 check "--help exits 0" "$tool" --help
 check "unknown verb fails" bash -c "! '$tool' frobnicate 2>/dev/null"
 check "plan/emit/check expose the delta flags" bash -c "'$tool' emit --help | grep -q only-entries-from-template-sql"
+check "entries/plan/emit/check expose --remap-large-entries" bash -c "for v in entries plan emit check; do '$tool' \$v --help | grep -q remap-large-entries || exit 1; done"
 check "emit --source rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source '' 2>/dev/null"
 check "emit --source-ref rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source-ref '   ' 2>/dev/null"
 
@@ -114,7 +115,7 @@ for label, pred, addon_pred in tp.CHECKS:
         pred.format(**consts)
     if addon_pred:
         addon_pred.format(**consts)
-tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, low_guid="", delta_filter="", port_guid_min=1)
+tp.PLAN_SQL.format(map=1, mine_guid_min=1, entry_max=1, base=1, id_col="id", remap_join="", low_guid="", delta_filter="", port_guid_min=1)
 
 # 6. the guid scope: `hi` is the pilot's rule, `hi+low` adds the low-guid rows we do not already have
 p.low_guid = False
@@ -403,6 +404,99 @@ eq("delta low-guid maps are the six hi+low packs", tp.DELTA_LOW_MAPS, (1642, 164
 class A: pass
 a = A(); a.maps = "2444, 2601"; a.map = None
 eq("delta maps parse", tp.delta_maps(a), [2444, 2601])
+
+# 8. --remap-large-entries (item 439): the pure remap, the MIN_SPAWNS split, the collision guard, the template plan
+eq("remap block 1 first", tp.remap_entry(9_000_000), 8_200_000)
+eq("remap block 1 last", tp.remap_entry(9_099_999), 8_299_999)
+eq("remap block 2 first", tp.remap_entry(9_100_000), 8_300_000)
+eq("remap block 2 last", tp.remap_entry(9_188_607), 8_388_607)
+eq("remap sample Nokhud Fighter", tp.remap_entry(9_000_004), 8_200_004)
+eq("remap sample Ascended Champion", tp.remap_entry(9_100_126), 8_300_126)
+eq("remap gap between blocks", tp.remap_entry(9_100_000 - 1 + 0) is not None, True)       # 9099999 is block 1
+eq("remap just past block 2", tp.remap_entry(9_188_608), None)
+eq("remap below block 1", tp.remap_entry(8_999_999), None)
+eq("remap 9,500,000 not remappable", tp.remap_entry(9_500_000), None)
+eq("remap 19,554,000 not remappable", tp.remap_entry(19_554_000), None)
+eq("remap leaves in-range entries alone", tp.remap_entry(1_000_000), None)
+eq("remap targets fit the guid", max(tp.remap_entry(e) for e in (9_099_999, 9_188_607)) <= tp.ENTRY_MAX, True)
+counts = {9_000_004: 42, 9_000_005: 2, 9_100_126: 3, 9_500_000: 99, 19_554_000: 50, 500: 100}
+eq("remap split at MIN_SPAWNS=3", tp.select_remaps(counts, 3), {9_000_004: 8_200_004, 9_100_126: 8_300_126})
+eq("remap split at MIN_SPAWNS=2", sorted(tp.select_remaps(counts, 2)), [9_000_004, 9_000_005, 9_100_126])
+eq("remap split at MIN_SPAWNS=43", tp.select_remaps(counts, 43), {})
+tp.check_remap_collisions({9_000_004: 8_200_004}, {8_000_001}, {1_000_003})        # no collision: no exception
+for have_mine, have_live, want in (({8_200_004}, set(), "mine [8200004], in our world db []"),
+                                   (set(), {8_200_004}, "mine [], in our world db [8200004]")):
+    try:
+        tp.check_remap_collisions({9_000_004: 8_200_004, 9_000_005: 8_200_005}, have_mine, have_live)
+        failures.append("collision guard did not refuse")
+    except SystemExit as exc:
+        eq("collision guard names the ids", want in str(exc), True)
+eq("remap header absent without the flag", tp.remap_header_lines({}, None), [])
+hdr = "\n".join(tp.remap_header_lines({9_000_004: 8_200_004}, 3))
+eq("remap header states rule and MIN_SPAWNS", ("--remap-large-entries 3" in hdr, "new = old - 9000000 + 8200000" in hdr,
+                                              "9000004->8200004" in hdr), (True, True, True))
+
+
+class RemapDb(FakeDb):
+    def __init__(self, side, counts, have):
+        super().__init__(side)
+        self.counts, self.have = counts, have
+
+    def rows(self, sql):
+        if "GROUP BY `id`" in sql:
+            return [[str(k), str(v)] for k, v in self.counts.items()]
+        if sql.startswith("SELECT `entry` FROM `creature_template` WHERE"):
+            return [[str(e)] for e in self.have]
+        return super().rows(sql)
+
+
+TPL_DATA["creature_template"] = [trow(9_000_004, KillCredit1=9_000_006, KillCredit2=9_000_005), trow(9_000_005),
+                                 trow(9_000_006), trow(9_500_000)]
+TPL_DATA["creature_template_model"] = [{"CreatureID": e, "Idx": 0, "CreatureDisplayID": 11}
+                                        for e in (9_000_004, 9_000_005, 9_000_006, 9_500_000)]
+TPL_DATA["creature_template_difficulty"] = [{"Entry": 9_000_004, "DifficultyID": 0, "HealthScalingExpansion": 0,
+                                              "GoldMin": 0, "GoldMax": 0}]
+
+
+def remap_port(min_spawns, mine_have=(), live_have=()):
+    ep = object.__new__(tp.EntryPort)
+    ep.mine = RemapDb("mine", {9_000_004: 3, 9_000_006: 5, 9_000_005: 2, 9_500_000: 9}, mine_have)
+    ep.live, ep.maps, ep.template_spawns, ep.remap_min = RemapDb("live", {}, live_have), [1], "placed", min_spawns
+    ep.placed = [9_000_004, 9_000_005, 9_000_006, 9_500_000, 7]
+    ep.kept = list(ep.placed)
+    ep.report = {"kept_entries": len(ep.kept)}
+    ep.refs = dict(tp_ep.refs)
+    ep._load_template_refs = lambda: None
+    ep._plan_templates()
+    return ep
+
+
+ep = remap_port(3)
+rt = ep.report["templates"]
+eq("remap plan pairs", ep.remap, {9_000_004: 8_200_004, 9_000_006: 8_200_006})
+eq("remap plan entries_remapped counter", (rt["entries_remapped"], rt["remap_min"]), (2, 3))
+eq("remap plan ports the fork entries", ep.tpl_entries, [8_200_004, 8_200_006])
+eq("remap plan below MIN_SPAWNS keeps entry_too_large", rt["entries_dropped"], {"entry_too_large": 2})
+eq("remap plan keys use the fork entry", ep.tpl_keys["creature_template"], [("8200004",), ("8200006",)])
+eq("remap plan children use the fork entry", ep.tpl_keys["creature_template_difficulty"], [("8200004", "0")])
+fx = ep.tpl_repairs["creature_template"][("8200004",)]
+eq("remap plan KillCredit follows the remap (dropped sibling cleared)", (fx["KillCredit1"], fx["KillCredit2"]),
+   ("8200006", "0"))
+eq("remap report lines list the pairs", any("9000004->8200004" in l for l in tp.template_report_lines(rt)), True)
+ep = remap_port(None)
+eq("no flag: unchanged (all four too large)", (ep.remap, ep.tpl_entries, ep.report["templates"]["entries_dropped"],
+                                              ep.report["templates"]["entries_remapped"]),
+   ({}, [], {"entry_too_large": 4}, 0))
+try:
+    remap_port(3, mine_have=[8_200_006])
+    failures.append("remap plan did not refuse a target present in the mine")
+except SystemExit as exc:
+    eq("remap plan guard names the id", "8200006" in str(exc), True)
+try:
+    remap_port(3, live_have=[8_200_004])
+    failures.append("remap plan did not refuse a target present in our db")
+except SystemExit as exc:
+    eq("remap plan guard (live) names the id", "8200004" in str(exc), True)
 
 if failures:
     for f in failures:

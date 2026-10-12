@@ -169,6 +169,20 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   `creature_template_model` row left after its `CreatureDisplayInfo` check, `LoadCreatureTemplateModels`),
   `no_template_in_mine`, `entry_too_large`.  A placed entry that loses its template also loses its content
   rows (`kept_entries_without_template`).
+* **Re-homing the large entries (`--remap-large-entries MIN_SPAWNS`, item 439; opt-in).** The mine's private
+  copies of retail NPCs sit at 9,000,xxx / 9,100,xxx.  With the flag, an over-limit entry that has **>= MIN_SPAWNS**
+  mine spawns on the selected maps is remapped instead of dropped: `9000000..9099999 -> 8200000..` and
+  `9100000..9188607 -> 8300000..` (`new = old - 9000000 + 8200000`, `new = old - 9100000 + 8300000`; every result is
+  <= `0x7FFFFF`; any other over-limit entry, e.g. 9,500,000 or 19,554,000, is not remappable and stays
+  `entry_too_large`).  Entries below MIN_SPAWNS keep the `entry_too_large` drop.  The `creature_template` row and
+  every child row above are emitted under the new entry, and `KillCredit1/2` naming a remapped sibling follow it
+  (cleared if that sibling is not ported).  The same value must be passed to the delta spawn port
+  (`plan|check|emit --only-entries-from-template-sql FILE --remap-large-entries N`), which rewrites the spawns'
+  `id`.  Both migration headers state the rule, MIN_SPAWNS and the old->new pairs; `entries plan` and the delta
+  `plan` print `entries_remapped` and the pairs.  **Collision guard:** the run refuses (naming the ids) if any
+  target is already a `creature_template` entry in the mine or in our world db.  Absent flag = today's behaviour.
+  Not handled: a `smart_scripts` row of a placed entry that names a remapped entry (those entries carry no content
+  rows here).
 * **Row drops**: `model_display_missing`, `gossip_menu_missing` (our `gossip_menu`), `spell_missing` /
   `spell_index_invalid`, `resistance_school_invalid`, `sparring_invalid`, `movement_invalid`,
   `equip_id_zero` / `equip_item_missing` / `equip_appearance_unverified` (the loader also checks item
