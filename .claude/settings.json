@@ -4,7 +4,7 @@
     "allow": [
       "Bash(tools/roadmap/roadmap:*)",
       "Bash(tools/traps/traps:*)",
-      "Bash(tools/status/status.sh:*)",
+      "Bash(tools/status/status:*)",
       "Bash(tools/observe/observe:*)",
       "Bash(tools/delegate/delegate:*)",
       "Bash(tools/framework/framework integration report:*)",

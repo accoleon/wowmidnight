@@ -92,11 +92,11 @@ SH_ALL=(
     # The stdlib port of the contract (tools/lib/bounded_out.py) for observe's human text, same
     # vectors as the shell/TS twins: offline, no docker, no model (roadmap 384).
     tools/tests/bounded-out-py.sh
-    # The contract on status.sh's probes: the verdict line is first, a cut keeps the elision marker
+    # The contract on status's probes: the verdict line is first, a cut keeps the elision marker
     # and names a readable full-output file - offline via STATUS_ONLY_EXTRA (roadmap 384).
     tools/tests/status-bounded.sh
     # The CLI contract (roadmap 383): every named CLI resolves from root/nested/slice-tree cwd, and
-    # status.sh reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
+    # status reports a timeout honestly - offline and ~1 s, so it runs in both tiers.
     tools/tests/cli-contract.sh
     # The shellcheck gate: severity>=warning over the root repo's tracked bash (roadmap 389), via the
     # pinned shellcheck-py wheel through uvx - ~1.3 s, in both tiers so the commit hook catches a

@@ -12,7 +12,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-TOOL="$HERE/../status.sh"
+TOOL="$HERE/../status"
 [ -f "$TOOL" ] || { echo "missing $TOOL" >&2; exit 2; }
 
 # shellcheck source-path=SCRIPTDIR source=../../tests/harness.sh

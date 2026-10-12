@@ -17,7 +17,7 @@ answer.
 | `extensions/wow_db2.ts` | client DB2 data (→ `dev-tools/wowdb2`) |
 | `extensions/wow_sql_migration.ts` | migration ids / stream safety (→ `tools/sql-migration/wow-sql-migration`) |
 | `extensions/wow_live.ts` | the LIVE stack: `db`/`console`/`logs`/`ready` |
-| `extensions/wow_status.ts` | one-call status/drift snapshot (→ `tools/status/status.sh`) |
+| `extensions/wow_status.ts` | one-call status/drift snapshot (→ `tools/status/status`) |
 | `extensions/wow_traps.ts` | the trap registry (→ `tools/traps/traps`) |
 | `extensions/lib/cli.ts` | the one repo-root resolver + 124/137 timeout mapping every `wow_*` shim uses |
 | `extensions/lib/subagent_guard.ts` | refuses the live-surface routes inside a subagent |

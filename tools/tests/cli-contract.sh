@@ -8,7 +8,7 @@
 #     directory or a slice worktree. Every CLI here must exit 0 for its read-only invocation from
 #     each of three cwds: the worktree root, `tools/hooks`, and a deep fixture path that has none of
 #     the scripts (the slice-tree shape).
-#   * `status.sh` reporting a probe failure as a bare `[exit N]` instead of an honest
+#   * `status` reporting a probe failure as a bare `[exit N]` instead of an honest
 #     `[timed out after Ns]` with a `probes: … timed out` summary. Its hidden `STATUS_EXTRA_PROBE`
 #     (with `STATUS_ONLY_EXTRA=1`) runs ONE command, so the timeout is proven without docker.
 #
@@ -44,7 +44,7 @@ CWD_LABELS=(root nested slice-tree)
 CMDS=(
     "$ROOT/tools/roadmap/roadmap list"
     "$ROOT/tools/traps/traps vocab"
-    "$ROOT/tools/status/status.sh --dry-run"
+    "$ROOT/tools/status/status --dry-run"
     "$ROOT/tools/observe/observe --help"
     "$ROOT/stack.sh --help"
     "$ROOT/client.sh --ops"
@@ -85,18 +85,18 @@ check "the shim helper resolves the same root from all three cwds" \
 check "… nested cwd resolves it too" "$ROOT" "${resolved[1]}"
 check "… slice-tree cwd resolves it too" "$ROOT" "${resolved[2]}"
 
-# ---- C. status.sh is honest about a timeout and prints a summary -------------------------------
+# ---- C. status is honest about a timeout and prints a summary -------------------------------
 run_in "$ROOT" env STATUS_TIMEOUT=1 STATUS_EXTRA_PROBE='sleep 5' STATUS_ONLY_EXTRA=1 \
-    "$ROOT/tools/status/status.sh"
-exit_is "status.sh --only-extra exits 0 (a snapshot is an answer)" 0 "$RC"
-contains "status.sh reports the probe timeout" "[timed out after 1s]" "$OUT"
-contains "status.sh ends with an honest summary" "probes: 0 ok, 0 failed, 1 timed out" "$OUT"
+    "$ROOT/tools/status/status"
+exit_is "status --only-extra exits 0 (a snapshot is an answer)" 0 "$RC"
+contains "status reports the probe timeout" "[timed out after 1s]" "$OUT"
+contains "status ends with an honest summary" "probes: 0 ok, 0 failed, 1 timed out" "$OUT"
 
 # The normal probe set, dry-run: the resolved root line is printed and no probe runs.
 for i in "${!CWDS[@]}"; do
-    run_in "${CWDS[$i]}" "$ROOT/tools/status/status.sh" --dry-run
-    exit_is "[${CWD_LABELS[$i]}] status.sh --dry-run exits 0" 0 "$RC"
-    contains "[${CWD_LABELS[$i]}] status.sh prints the resolved root" "repo=$ROOT" "$OUT"
+    run_in "${CWDS[$i]}" "$ROOT/tools/status/status" --dry-run
+    exit_is "[${CWD_LABELS[$i]}] status --dry-run exits 0" 0 "$RC"
+    contains "[${CWD_LABELS[$i]}] status prints the resolved root" "repo=$ROOT" "$OUT"
 done
 
 finish cli-contract

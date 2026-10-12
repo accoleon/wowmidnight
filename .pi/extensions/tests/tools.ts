@@ -232,7 +232,7 @@ check("the repo root holds client.sh + stack.sh", findRepoRoot(SLICE_TREE) === R
 {
   const t = await buildExt(wowStatus);
   await t.tool.execute("st1", { quick: true }, undefined, undefined, { cwd: CWD });
-  check("wow_status quick -> status.sh --quick", eq(t.calls.at(-1), { cmd: "tools/status/status.sh", args: ["--quick"] }), JSON.stringify(t.calls.at(-1)));
+  check("wow_status quick -> status --quick", eq(t.calls.at(-1), { cmd: "tools/status/status", args: ["--quick"] }), JSON.stringify(t.calls.at(-1)));
 }
 
 // ---- subagent_guard + wow_live: the live console is the main session's ------------------------

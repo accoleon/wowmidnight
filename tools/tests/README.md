@@ -25,8 +25,8 @@ in `framework/work.sh`) pass `--no-verify` themselves.
 Shell: `tools/{build,roadmap,sql-migration,stack,tdb-port}/tests/*.sh`, `framework/tests/guards-*.sh`,
 `tools/tests/{bounded-out,bounded-out-py,build-bounded,status-bounded,tool-load-smoke}.sh`.
 The bounded-output contract (roadmap 384) has twins in `tools/lib/bounded-out.sh` and
-`tools/lib/bounded-out.ts`, and the stdlib port `tools/lib/bounded_out.py` that `observe` bounds its
-human text with; `bounded-out.py` is tested through `tools/tests/bounded-out-py.sh`.
+`tools/lib/bounded-out.ts`, and the stdlib port `tools/lib/bounded_out.py` that `observe` and `status` bound their
+human text with (the `.sh` twin remains only for `build-trinitycore.sh`); `bounded-out.py` is tested through `tools/tests/bounded-out-py.sh`.
 
 `tools/tests/shellcheck.sh` (both tiers, roadmap 389) runs shellcheck over every tracked bash file
 outside `trinitycore/` and `docs/`, at `--severity=warning`, following sourced files (`-x`; the

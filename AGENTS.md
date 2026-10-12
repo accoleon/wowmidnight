@@ -100,7 +100,7 @@ live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh
 ## Current status (run these; never trust a snapshot)
 
 ```bash
-tools/status/status.sh        # one call: compose, work.sh, live --version, stacks   (human view: /wstatus)
+tools/status/status        # one call: compose, work.sh, live --version, stacks   (human view: /wstatus)
 ```
 It cannot tail a log; the info log is `logs/worldserver/Server.log` (`DBErrors.log` is capped — never
 cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM console):

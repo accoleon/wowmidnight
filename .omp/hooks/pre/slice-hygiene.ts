@@ -8,7 +8,7 @@ import { hygieneSignal } from "../../../tools/hooks/hygiene-signal.ts";
  * slice-hygiene - tell a session what the last one left behind, at session start.
  *
  * Why this exists as a mechanism instead of a rule: `framework/work.sh hygiene` prints the branch-set
- * line and `tools/status/status.sh` carries it as a probe, but a session that never runs either still
+ * line and `tools/status/status` carries it as a probe, but a session that never runs either still
  * leaves the work silently - measured 2026-10-08, when **88** `slice/*` branches had accumulated (8
  * ready, 31 stale, and 6 of the stale ones holding commits whose only copy they were) and no output any
  * session was likely to read said so. The residue is legible exactly at the START of the next session,
@@ -67,7 +67,7 @@ function scanDetached(cwd: string, pi: HookAPI): void {
       // Idle delivery appends without starting a turn; `display` renders it straight away.
       pi.sendMessage({
         customType: "slice-hygiene",
-        content: `${headline}\n${signal}\n\n\`framework/work.sh hygiene\` is the whole line and \`tools/status/status.sh\` runs it as a probe.`,
+        content: `${headline}\n${signal}\n\n\`framework/work.sh hygiene\` is the whole line and \`tools/status/status\` runs it as a probe.`,
         display: true,
       });
     } catch {

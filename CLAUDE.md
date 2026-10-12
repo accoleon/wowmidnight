@@ -5,7 +5,7 @@
 The CLIs are the tooling surface (user, 2026-10-09); the docs and skills name them directly, and every
 harness file only calls them. Call them with Bash - the hook in `.claude/settings.json` refuses the
 noisy and live-surface shapes, with the cheaper route in the reason. The main ones:
-`tools/roadmap/roadmap`, `tools/traps/traps`, `tools/status/status.sh`, `tools/usage/usage`, `tools/observe/observe`
+`tools/roadmap/roadmap`, `tools/traps/traps`, `tools/status/status`, `tools/usage/usage`, `tools/observe/observe`
 (console/db/logs/ready for a slice or live), `./stack.sh`, `./dev-loop.sh --stack`, `./client.sh`,
 `tools/framework/framework` (integration/promotion/prune/cores), `tools/sql-migration/wow-sql-migration`,
 `tools/bot-config/wow-bot-config`, `dev-tools/wowdb2/bin/wowdb2`, `tools/delegate/delegate`.

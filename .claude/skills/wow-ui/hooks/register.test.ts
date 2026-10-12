@@ -8,7 +8,7 @@ test('argument folding mirrors the pi /roadmap command', () => {
   expect(argvFor('roadmap', '--status closed')).toEqual(['tools/roadmap/roadmap', 'list', '--status', 'closed'])
   expect(argvFor('roadmap', 'search lfg')).toEqual(['tools/roadmap/roadmap', 'search', 'lfg'])
   expect(argvFor('traps', 'evidence-raw-window-R')).toEqual(['tools/traps/traps', 'show', 'evidence-raw-window-R'])
-  expect(argvFor('wstatus', '')).toEqual(['tools/status/status.sh'])
+  expect(argvFor('wstatus', '')).toEqual(['tools/status/status'])
 })
 
 test('tables stay raw markdown, other output is fenced', () => {

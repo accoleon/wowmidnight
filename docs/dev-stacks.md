@@ -253,7 +253,7 @@ item's own record says the patch was declined.  The rule exists because item 236
 `slice/lfgpending236`, indistinguishable from ready work, where an unqualified `integrate` would have
 re-landed it.
 
-`framework/work.sh hygiene` (the `slice-hygiene` block of `tools/status/status.sh`) prints the one line
+`framework/work.sh hygiene` (the `slice-hygiene` block of `tools/status/status`) prints the one line
 that keeps this honest - item 370:
 
     slices   : 5 (1 ready, 1 stale, 1 in flight, 1 integrated, 1 held)

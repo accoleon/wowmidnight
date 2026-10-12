@@ -43,7 +43,7 @@ BUNDLE_COMMIT = os.environ.get("BUNDLE_COMMIT") or "1"
 GUARDS = SCRIPT_DIR / "lib" / "guards.mjs"
 READINESS_GATE = ROOT / "tools" / "stack" / "readiness.sh"
 
-# The slice-hygiene filter: the one line tools/status/status.sh prints. Byte-for-byte the bash grep.
+# The slice-hygiene filter: the one line tools/status/status prints. Byte-for-byte the bash grep.
 _HYGIENE_RE = re.compile(r"^(slices|attention)[ \t]*:|^[ \t]+held:")
 _LIVENESS = {"check": "guards: check verdict=", "promotion": "guards: promotion verdict=",
              "integration": "guards: integration verdict="}
@@ -365,7 +365,7 @@ def _hygiene_unknown(reason):
 def cmd_hygiene(_args):
     require_repo()
     # Fail closed (item 398): a gate that did not run is NOT "no slices". The old fail-open printed
-    # nothing and exited 0, which every consumer (hygiene-signal.ts, status.sh, session-sweep.sh and the
+    # nothing and exited 0, which every consumer (hygiene-signal.ts, status, session-sweep.sh and the
     # omp hook) read as a clean set.
     try:
         rc, out, err = guards_run("integration", "--root", str(ROOT), combine=False)

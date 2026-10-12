@@ -34,7 +34,7 @@ export function argvFor(command: string, args: string): string[] {
     case 'traps':
       return ['tools/traps/traps', ...foldArgs(args, TRAPS_COMMANDS, 'list', 'show')]
     default:
-      return ['tools/status/status.sh', ...(args.trim() ? args.trim().split(/\s+/) : [])]
+      return ['tools/status/status', ...(args.trim() ? args.trim().split(/\s+/) : [])]
   }
 }
 
@@ -73,8 +73,8 @@ export const register: Register = on => {
     })
     await $.command.register({
       name: 'wstatus',
-      description: 'Live status/drift snapshot, tools/status/status.sh (not sent to the model)',
-      argumentHint: '[status.sh flags]',
+      description: 'Live status/drift snapshot, tools/status/status (not sent to the model)',
+      argumentHint: '[status flags]',
     })
     await $.command.register({
       name: 'traps',

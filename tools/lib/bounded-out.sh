@@ -7,6 +7,9 @@
 # lines, with an explicit elision marker - and, when anything was cut, a last line naming the full
 # output file. Default bound: ~3000 bytes / 40 lines total.
 #
+# This library remains only for the bash scripts (build-trinitycore.sh); Python CLIs (observe, status)
+# use the stdlib twin tools/lib/bounded_out.py.
+#
 # Authoritative `--json` output is NOT this: it stays on stdout, unbounded, separate from the human
 # text. This library bounds the human text only.
 #
