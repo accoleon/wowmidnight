@@ -146,9 +146,7 @@ builder_jobs() {
     # with BUILD_DIR=/tmp/... under the old single-glob shape, where the failure surfaced as
     # "28 / busy : division by 0" and an empty -j.
     [ "$busy" -ge 1 ] || busy=1
-    local jobs=$(( 28 / busy ))
-    if [ "$jobs" -lt 8 ]; then jobs=8; fi
-    printf '%s' "$jobs"
+    python3 "$ROOT/tools/stack/parse.py" build-jobs --busy "$busy"
 }
 STAMP="$ROOT/build/.dev-loop-stamp"
 

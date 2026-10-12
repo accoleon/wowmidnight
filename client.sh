@@ -106,27 +106,7 @@ usage() {
 # tests and recorded spots (client-actions.py --schema).  A consumer (the wow_client tool device)
 # reads THIS instead of re-listing the ops, so a new op or action is reachable without a second edit.
 ops_json() {
-    python3 - "$ROOT" "${CLIENT_OPS[@]}" <<'PY'
-import json, subprocess, sys
-
-root, rows = sys.argv[1], sys.argv[2:]
-ops = []
-for row in rows:
-    parts = (row.split("|", 2) + ["", ""])[:3]
-    ops.append({"op": parts[0], "args": parts[1], "summary": parts[2]})
-
-dsl = None
-try:
-    run = subprocess.run(
-        [sys.executable, f"{root}/tools/client-testing/client-actions.py", "--schema"],
-        capture_output=True, text=True, check=True)
-    dsl = json.loads(run.stdout)
-except Exception as exc:                                  # a consumer must still get the ops
-    dsl = {"error": f"{type(exc).__name__}: {exc}"}
-
-dsl.pop("program", None)
-print(json.dumps({"program": "client.sh", "ops": ops, "dsl": dsl}, indent=2))
-PY
+    python3 "$ROOT/tools/client/ops_json.py" "$ROOT" "${CLIENT_OPS[@]}"
 }
 
 slice="${1:-}"; shift || true
@@ -303,26 +283,7 @@ bar_capture() { # bar_capture <decoder> <out.ppm>
 # to say "wait until the bar declares 24 fields" - used to time out silently, because only `fields`
 # was searched (found 2026-10-02 while accepting item 330).
 bar_json_matches() { # bar_json_matches <name> <value> < <json>
-    python3 -c '
-import json, sys
-try:
-    doc = json.load(sys.stdin)
-except Exception:
-    sys.exit(2)
-if not isinstance(doc, dict) or doc.get("ok") is False:
-    sys.exit(2)
-v = doc.get("fields", {}).get(sys.argv[1])
-if v is None:
-    v = doc.get(sys.argv[1])
-    if isinstance(v, (dict, list)):
-        v = None
-if v is None:
-    sys.exit(1)
-try:
-    sys.exit(0 if float(v) == float(sys.argv[2]) else 1)
-except (TypeError, ValueError):
-    sys.exit(0 if str(v) == sys.argv[2] else 1)
-' "$1" "$2"
+    python3 "$ROOT/tools/client/bar_json_matches.py" "$1" "$2"
 }
 
 state() { docker inspect -f '{{.State.Status}}' "$CONTAINER" 2>/dev/null || echo missing; }
@@ -1227,27 +1188,13 @@ addon)
                 "$LUA" -e 'local f=assert(loadfile(arg[1])); local ok,t=pcall(f); if not ok then io.stderr:write(tostring(t).."\n"); os.exit(2) end; io.write(tostring(WowTestHarnessDB and WowTestHarnessDB.json or ""))' "$sv" \
                     > "$out.raw" 2>/dev/null || true
                 if [ -s "$out.raw" ]; then
-                    python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); json.dump(d, open(sys.argv[2],"w"), indent=2); print(json.dumps(d, indent=2)[:4000])' "$out.raw" "$out" \
+                    python3 "$ROOT/tools/client/json_pretty.py" "$out.raw" "$out" \
                         && rm -f "$out.raw" && info "full dump: $out" && exit 0
                     info "lua produced a dump but it did not parse as JSON; falling back to extraction"
                 fi
                 rm -f "$out.raw"
             fi
-            python3 - "$sv" "$out" <<'PY'
-import json, re, sys
-src, dst = sys.argv[1], sys.argv[2]
-text = open(src, encoding='utf-8', errors='replace').read()
-# The client's serializer writes `["json"] = "…",` (trailing comma) and may escape as \[...\].
-m = re.search(r'\["json"\]\s*=\s*"(.*?)",?\r?\n\}', text, re.S) or \
-    re.search(r'json\s*=\s*"(.*?)",?\r?\n\}', text, re.S)
-if not m:
-    sys.exit('the SavedVariables file has no json string (addon version?): ' + src)
-raw = m.group(1)
-raw = raw.replace('\\n', '\n').replace('\\r', '\r').replace('\\t', '\t').replace('\\"', '"').replace('\\\\', '\\')
-data = json.loads(raw)
-open(dst, 'w', encoding='utf-8').write(json.dumps(data, indent=2, sort_keys=False))
-print(json.dumps(data, indent=2)[:4000])
-PY
+            python3 "$ROOT/tools/client/savedvars_extract.py" "$sv" "$out"
             info "full dump: $out"
             ;;
         *) die "usage: client.sh <slice> addon install|dump" ;;

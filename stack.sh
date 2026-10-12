@@ -276,9 +276,9 @@ snapshot_client_template() {
         printf 'proton_tool=%s\n' "$PROTON_TOOL"
         printf 'client=%s\n'      "$(du -sh "$CLIENT_TEMPLATE/client" | cut -f1)"
         printf 'prefix=%s\n'      "$(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1)"
-        printf 'fs_used_delta_kib=%s\n' "$(( (after - before) / 1024 ))"
+        printf 'fs_used_delta_kib=%s\n' "$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$before" --after "$after")"
     } > "$CLIENT_TEMPLATE/REVISION"
-    info "client $(du -sh "$CLIENT_TEMPLATE/client" | cut -f1), prefix $(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1), filesystem gained $(( (after - before) / 1024 )) KiB (extents shared)"
+    info "client $(du -sh "$CLIENT_TEMPLATE/client" | cut -f1), prefix $(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1), filesystem gained $(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$before" --after "$after") KiB (extents shared)"
 }
 
 # Point a slice's client at its own stack. The client, bnetserver and worldserver share one network
@@ -392,8 +392,7 @@ wait_healthy() { # wait_healthy <name> [timeout]
 world_port() { # world_port <container> - the port its own config listens on; empty/0 when it binds none
     # A slice stack deliberately runs `WorldServerPort = 0` (cmd_slice) so concurrent slices cannot
     # clash, so the port probe in wait_world_ready simply does not apply there.
-    docker exec "$1" bash -c "grep -hoE '^WorldServerPort[[:space:]]*=[[:space:]]*[0-9]+' /configs/worldserver.conf 2>/dev/null | grep -oE '[0-9]+$'" 2>/dev/null \
-        | head -1 | tr -d '[:space:]'
+    docker exec "$1" cat /configs/worldserver.conf 2>/dev/null | python3 "$ROOT/tools/stack/parse.py" world-port
 }
 
 wait_world_ready() { # wait_world_ready <name> [timeout]
@@ -487,9 +486,11 @@ cmd_template() {
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
 
     local datadir; datadir="$(root_run du -sh /src/stacks/db-template/mysql | cut -f1)"
-    local datadir_kib; datadir_kib="$(root_run du -s -B1 /src/stacks/db-template/mysql | cut -f1)"   # bytes
-    local delta=$(( (used_after - used_before) / 1024 ))
-    local delta_pct=$(( delta * 100 / (datadir_kib / 1024) ))
+    local datadir_bytes; datadir_bytes="$(root_run du -s -B1 /src/stacks/db-template/mysql | cut -f1)"
+    local delta delta_pct shared k v
+    while IFS='=' read -r k v; do
+        case "$k" in delta_kib) delta="$v" ;; delta_pct) delta_pct="$v" ;; shared) shared="$v" ;; esac
+    done < <(python3 "$ROOT/tools/stack/parse.py" template-delta --before "$used_before" --after "$used_after" --datadir-bytes "$datadir_bytes")
     {
         printf 'source_stack=%s\n'      "${SRC_WORLD_CONTAINER}"
         printf 'captured=%s\n'          "$(date -Iseconds)"
@@ -512,7 +513,7 @@ cmd_template() {
     # without reflink - so the copy's success is the primary proof; the
     # filesystem delta is the reading, and it is small only when extents are
     # shared (unrelated writes on a busy filesystem inflate it slightly).
-    if [ "$delta" -lt $(( datadir_kib / 1024 / 4 )) ]; then
+    if [ "$shared" = 1 ]; then
         info "copy-on-write: the filesystem gained ${delta} KiB (${delta_pct}% of ${datadir}) - extents shared, not copied"
     else
         info "warning: the filesystem gained ${delta} KiB (${delta_pct}% of ${datadir}) - the clone may not be sharing extents (is $STACKS on btrfs?)"
@@ -639,7 +640,7 @@ cmd_new() {
     # The clone's CoW share is the filesystem delta / (a second helper container measuring the
     # datadir with `du`) used to say it as a percentage - a whole extra `docker run` per `new` for
     # one info line. The delta alone carries the information, and the line is measured, not guessed.
-    local clone_kib=$(( (used_after - used_before) / 1024 ))
+    local clone_kib; clone_kib="$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$used_before" --after "$used_after")"
     info "mysql: $dir/mysql (filesystem gained $(( clone_kib / 1024 )) MiB; the rest is shared with the template)"
 
     # 3. the configs: the main configs with slice-safe values
@@ -1078,7 +1079,7 @@ GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_
 guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
     dbq "$1" -N -B characters \
         -e "CHECKSUM TABLE $(IFS=,; echo "${GUIDE_TABLES[*]}");" 2>/dev/null \
-        | awk -F'\t' '{printf "%s,", $2}' || true
+        | python3 "$ROOT/tools/stack/parse.py" guide-fingerprint || true
 }
 
 # ensure_slice_guides <name> - import the compiled guides only when the slice's copies differ from
