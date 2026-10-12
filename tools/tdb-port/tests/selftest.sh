@@ -24,6 +24,7 @@ check "--help exits 0" "$tool" --help
 check "unknown verb fails" bash -c "! '$tool' frobnicate 2>/dev/null"
 check "plan/emit/check expose the delta flags" bash -c "'$tool' emit --help | grep -q only-entries-from-template-sql"
 check "entries/plan/emit/check expose --remap-large-entries" bash -c "for v in entries plan emit check; do '$tool' \$v --help | grep -q remap-large-entries || exit 1; done"
+check "entries exposes --content-entries" bash -c "'$tool' entries --help | grep -q content-entries"
 check "emit --source rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source '' 2>/dev/null"
 check "emit --source-ref rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source-ref '   ' 2>/dev/null"
 
@@ -497,6 +498,39 @@ try:
     failures.append("remap plan did not refuse a target present in our db")
 except SystemExit as exc:
     eq("remap plan guard (live) names the id", "8200004" in str(exc), True)
+
+# --content-entries (item 439): `remapped` keeps only the remap set; default `all` is unchanged
+def remap_port_content(mode, placed=None, min_spawns=3):
+    ep = object.__new__(tp.EntryPort)
+    ep.mine = RemapDb("mine", {9_000_004: 3, 9_000_006: 5, 9_000_005: 2, 9_500_000: 9}, ())
+    ep.live, ep.maps, ep.template_spawns, ep.remap_min = RemapDb("live", {}, ()), [1], "placed", min_spawns
+    ep.content_entries = mode
+    ep.placed = placed or [9_000_004, 9_000_005, 9_000_006, 9_500_000, 7]
+    ep.kept = list(ep.placed)
+    ep.report = {"kept_entries": len(ep.kept)}
+    ep.refs = dict(tp_ep.refs)
+    ep._load_template_refs = lambda: None
+    ep._plan_templates()
+    return ep
+
+
+ep_all = remap_port_content("all")
+eq("content-entries all: same plan as before", (ep_all.tpl_entries, 7 in ep_all.kept), ([8_200_004, 8_200_006], True))
+ep_rm = remap_port_content("remapped")
+eq("content-entries remapped: templates only the remap set", ep_rm.tpl_entries, [8_200_004, 8_200_006])
+eq("content-entries remapped: no live entry keeps content", ep_rm.kept, [])
+# a template-less entry outside the remap set (here: 7 is in `refs[creature]`? use a fresh one) gets no template
+ep_x = remap_port_content("remapped", placed=[9_000_004, 9_000_006, 123456])
+eq("content-entries remapped: non-remapped template-less entry suppressed", ep_x.tpl_entries, [8_200_004, 8_200_006])
+eq("content-entries remapped: report counts only the remap set", ep_x.report["templates"]["entries_missing"], 2)
+import argparse as _ap
+for flags, label in (({"remap_large_entries": None, "skip_smart_scripts": True}, "without --remap-large-entries"),
+                     ({"remap_large_entries": 3, "skip_smart_scripts": False}, "without --skip-smart-scripts")):
+    try:
+        tp.verb_entries(_ap.Namespace(action="plan", maps="1", content_entries="remapped", **flags))
+        failures.append(f"content-entries remapped {label} did not refuse")
+    except SystemExit as exc:
+        eq(f"content-entries remapped {label} refuses", "content-entries remapped" in str(exc), True)
 
 if failures:
     for f in failures:

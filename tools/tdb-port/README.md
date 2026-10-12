@@ -183,6 +183,14 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   target is already a `creature_template` entry in the mine or in our world db.  Absent flag = today's behaviour.
   Not handled: a `smart_scripts` row of a placed entry that names a remapped entry (those entries carry no content
   rows here).
+* **Only the remapped entries (`--content-entries remapped`, item 439; opt-in, default `all` = unchanged).**
+  Needs `--remap-large-entries` and `--skip-smart-scripts` (a usage error otherwise; the smart_scripts of a remapped
+  entry are not ported).  The file then carries only the remap set: templates are created for the remapped entries
+  alone (no template for any other template-less entry) and no live (already ported) entry gets any content row.
+  **The remapped entries do get content rows**: `creature_loot_template`, `npc_vendor`, `creature_queststarter`
+  and `creature_text` are fetched from the mine by the old id, keyed by the new fork id (staged copies are
+  re-keyed like the templates), and pass the same per-table drop checks as `all`; the template flag UPDATEs
+  (`npcflag`, `LootID`) follow them.  The header states `--content-entries remapped`.
 * **Row drops**: `model_display_missing`, `gossip_menu_missing` (our `gossip_menu`), `spell_missing` /
   `spell_index_invalid`, `resistance_school_invalid`, `sparring_invalid`, `movement_invalid`,
   `equip_id_zero` / `equip_item_missing` / `equip_appearance_unverified` (the loader also checks item

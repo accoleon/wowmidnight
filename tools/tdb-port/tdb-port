@@ -1300,8 +1300,9 @@ class EntryPort:
 
     def __init__(self, mine: Db, live: Db, maps: list[int], diagnostics: bool = False,
                  skip_sai: bool = False, drop_keys: set | None = None, template_spawns: str = "placed",
-                 remap_min: int | None = None):
+                 remap_min: int | None = None, content_entries: str = "all"):
         self.mine, self.live, self.maps = mine, live, maps
+        self.content_entries = content_entries   # `remapped` (item 439): only the remap set's templates and rows
         self.remap_min = remap_min
         self.remap: dict[int, int] = {}          # LoreWalker entry -> fork entry (item 439), set by _plan_templates
         self.skip_sai = skip_sai
@@ -1565,6 +1566,8 @@ class EntryPort:
             planned = plan_remaps(self.mine, self.live, self.maps, self.remap_min)
             self.remap = {o: n for o, n in planned.items() if o in wanted}
             cands = sorted(self.remap.get(e, e) for e in cands)
+        if getattr(self, "content_entries", "all") == "remapped":
+            cands = sorted(self.remap.values())            # no template for any non-remapped entry
         self.tpl_dupes: dict[str, int] = {}
         self._template_schema()
         self.tpl_keys = {t: [] for t, _c, _s in TEMPLATE_TABLES}
@@ -1652,6 +1655,8 @@ class EntryPort:
         # an entry whose template was dropped cannot take content rows (loot/vendor/text/scripts)
         before = len(self.kept)
         self.kept = [e for e in self.kept if e not in dropped_entries]
+        if getattr(self, "content_entries", "all") == "remapped":
+            self.kept = []                                        # live entries get no row (item 439)
         report["kept_entries_without_template"] = before - len(self.kept)
         self.report["kept_entries"] = len(self.kept)
         refs["creature"] = set(refs["creature"]) | ported         # SAI `action_creature` may name a new template
@@ -1970,7 +1975,14 @@ class EntryPort:
         self._load_reference()
         self._load_old_guids()
         self._plan_templates()                   # may shrink self.kept (an entry whose template was dropped)
-        inlist = ",".join(str(e) for e in self.kept) or "0"
+        remapped_only = getattr(self, "content_entries", "all") == "remapped"
+        if remapped_only:
+            # item 439: no row for an entry already live; content is the remapped entries' own, fetched by the
+            # mine's old id and keyed by the fork id
+            self.kept = []
+            self.report["kept_entries"] = 0
+        ported_old = sorted(o for o, n in self.remap.items() if n in set(self.tpl_entries)) if remapped_only else []
+        inlist = ",".join(str(e) for e in (ported_old if remapped_only else self.kept)) or "0"
         self.kept_keys: dict[str, list[tuple]] = {}
         self.kept_mine_keys: dict[str, list[tuple]] = {}
         self.text_rewrite: dict[tuple, dict] = {}
@@ -1980,6 +1992,10 @@ class EntryPort:
             cols = ENTRY_SELECT_COLS[table]
             rows = [dict(zip(cols, r)) for r in self.mine.rows(
                 f"SELECT {ENTRY_SELECT[table]} FROM `{table}` WHERE `{entry_col}` IN ({inlist})")]
+            if remapped_only:
+                for row in rows:
+                    row["_mpk"] = tuple(row[c] for c in self.mine_pk[table])
+                    row[entry_col] = str(self.remap[int(row[entry_col])])
             have = self.our_keys[table]
             dropped: dict[str, int] = {}
             kept: list[tuple] = []
@@ -2001,11 +2017,11 @@ class EntryPort:
                     dropped["duplicate_key"] = dropped.get("duplicate_key", 0) + 1
                     if vb > seen[key]:
                         seen[key] = vb
-                        kept_mine[kept.index(key)] = tuple(row[c] for c in self.mine_pk[table])
+                        kept_mine[kept.index(key)] = row.get("_mpk") or tuple(row[c] for c in self.mine_pk[table])
                     continue
                 seen[key] = vb
                 kept.append(key)
-                kept_mine.append(tuple(row[c] for c in self.mine_pk[table]))
+                kept_mine.append(row.get("_mpk") or tuple(row[c] for c in self.mine_pk[table]))
             if table == "creature_loot_template":
                 # `LootTemplate::LootGroup::Verify` logs when a group's explicit chances exceed 101%
                 # (`RawTotalChance` = the non-quest-required rows only); the core keeps the rows, so a
@@ -2224,6 +2240,9 @@ class EntryPort:
                                   for r in rows[i:i + 2000])
                 mine.sql(f"INSERT INTO `{stage}` SELECT {cols} FROM `{table}`"
                          f" WHERE ({keylist}) IN ({values});")
+            if getattr(self, "content_entries", "all") == "remapped":
+                for old, new in sorted(self.remap.items()):
+                    mine.sql(f"UPDATE `{stage}` SET `{entry_col}` = {new} WHERE `{entry_col}` = {old};")
         self._stage_templates(mine)
         if self.skip_sai:
             pass
@@ -2511,6 +2530,10 @@ class EntryPort:
             lines.append("--   " + line)
         lines.append("--     (the template rows come first in this file: the flag UPDATEs and the content rows below name them)")
         lines += remap_header_lines(self.remap, r["templates"].get("remap_min"))
+        if getattr(self, "content_entries", "all") == "remapped":
+            lines += ["--   * `--content-entries remapped`: only the remapped entries' templates and content rows are",
+                      "--     in this file (rows keyed by the fork entry); no entry already live, and no template for a",
+                      "--     non-remapped entry, is touched."]
         if r["templates"].get("remap_min") is not None:
             lines.append("--")
         dropped = ", ".join(f"{k}={v}" for k, v in sorted(s["dropped"].items())) or "none"
@@ -2607,10 +2630,16 @@ def verb_entries(args) -> None:
         return verb_drop_keys_from_log(args)
     if not args.maps:
         raise SystemExit("entries plan|emit needs --maps")
+    if args.content_entries == "remapped":
+        if args.remap_large_entries is None:
+            raise SystemExit("--content-entries remapped needs --remap-large-entries MIN_SPAWNS")
+        if not args.skip_smart_scripts:
+            raise SystemExit("--content-entries remapped needs --skip-smart-scripts"
+                             " (smart_scripts of a remapped entry are not ported)")
     mine, live = make_dbs(args)
     maps = [int(m) for m in args.maps.split(",") if m.strip()]
     ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts,
-                   template_spawns=args.template_spawns, remap_min=args.remap_large_entries,
+                   template_spawns=args.template_spawns, remap_min=args.remap_large_entries, content_entries=args.content_entries,
                    drop_keys=parse_drop_keys(open(args.drop_keys).read()) if args.drop_keys else None)
     if args.action == "emit":
         if not args.out:
@@ -2835,6 +2864,10 @@ def main() -> None:
                          " the maps (the rows the spawn port dropped for want of a template - apply this file BEFORE"
                          " re-running the spawn port)")
     add_remap_arg(en)
+    en.add_argument("--content-entries", choices=["all", "remapped"], default="all",
+                    help="`all` (default) = content and templates for every placed entry; `remapped` = only the"
+                         " --remap-large-entries set (templates and content rows, keyed by the fork entry); needs"
+                         " --remap-large-entries and --skip-smart-scripts")
     en.add_argument("--skip-smart-scripts", action="store_true",
                     help="opt-in: emit the four content tables + the template flags only (default: also"
                          " the smart_scripts that pass the core's load-time validator)")
