@@ -113,8 +113,18 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
 ];
 
 // What a source-only tooling agent never runs (`.pi/agents/wow_tooling.md` boundaries).
+// Matched in command position only (start, after `;`/`&&`/`||`/`|`/`(`/`$(`/a newline, past a
+// `sudo`/`timeout N`/`env`/`VAR=x`/`xargs` prefix), with heredoc bodies dropped first. Item 447
+// (2026-10-11): the bare-word form refused 16 tooling-agent calls in 4 days, read-only ones among
+// them - `traps show observe-console-eof-stops-worldserver` (`-` is a word boundary), a grep of
+// tools/traps/registry.jsonl, python heredocs that edit runtime-relocate.sh's `docker` lines.
 const TOOLING_FORBIDDEN =
-  /\b(?:docker|stack\.sh|client\.sh|dev-loop\.sh|build-trinitycore\.sh|work\.sh|observe)\b/;
+  /(?:^|[\n;&|(]|\$\()\s*(?:(?:sudo|nohup|time|env|xargs(?:\s+-\S+)*|timeout\s+(?:-\S+\s+)*\S+|\w+=\S*)\s+)*(?:\S*\/)?(?:docker|stack\.sh|client\.sh|dev-loop\.sh|build-trinitycore\.sh|work\.sh|observe)(?=[\s;&|)]|$)/;
+
+/** The command with every heredoc body removed (`<<EOF`, `<<-'EOF'`, `<<"EOF"` up to its terminator). */
+function withoutHeredocs(cmd: string): string {
+  return cmd.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s*(?:\n|$))/g, "<<$2");
+}
 
 // Repo-relative prefixes that are live surfaces for every subagent.
 const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|roadmap\/items\.sqlite$|local_sql_fixes\/)/;
@@ -178,7 +188,7 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
           return { deny: `subagent-guard (${agent}): ${r.why} (AGENTS.md safety contract #4). Report it to the parent instead.` };
-      if (agent === TOOLING_AGENT && TOOLING_FORBIDDEN.test(cmd))
+      if (agent === TOOLING_AGENT && TOOLING_FORBIDDEN.test(withoutHeredocs(cmd)))
         return { deny: `subagent-guard (${agent}): a source-only tooling agent runs no game stack; runtime acceptance is a wow_slice job.` };
     }
     return undefined;

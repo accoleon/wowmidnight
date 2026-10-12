@@ -58,6 +58,18 @@ check("slice: dev-loop live", bash("./dev-loop.sh", "wow_slice"), "deny");
 check("slice: stack.sh new", bash("./stack.sh new myslice --bots 2", "wow_slice"), "allow");
 check("tooling: stack.sh", bash("./stack.sh list", "wow_tooling"), "deny");
 check("tooling: bun test", bash("bun run tools/hooks/tests/claude-pretooluse.ts", "wow_tooling"), "allow");
+// item 447: command position only - the recorded false refusals stay allowed, the real verbs stay refused
+check("tooling: traps show observe-id", bash("tools/traps/traps show observe-console-eof-stops-worldserver", "wow_tooling"), "allow");
+check("tooling: grep a word", bash('grep -n "docker\\|stack.sh" tools/traps/registry.jsonl', "wow_tooling"), "allow");
+check("tooling: heredoc mentioning docker", bash("cd /x && python3 - <<'EOF'\nimport re\ns = 'docker exec x'\nEOF", "wow_tooling"), "allow");
+check("tooling: observe selftest path", bash("bash tools/observe/tests/selftest.sh", "wow_tooling"), "allow");
+check("tooling: docker ps", bash("docker ps --format x", "wow_tooling"), "deny");
+check("tooling: cd && docker exec", bash("cd /x; docker exec -e A=1 wowmidnight-db mysql", "wow_tooling"), "deny");
+check("tooling: observe live", bash("tools/observe/observe live console x", "wow_tooling"), "deny");
+check("tooling: timeout dev-loop", bash("timeout 60 ./dev-loop.sh --stack a", "wow_tooling"), "deny");
+check("tooling: piped into docker", bash("echo x | docker exec -i c sh", "wow_tooling"), "deny");
+check("tooling: subshell stack.sh", bash("r=$(./stack.sh list)", "wow_tooling"), "deny");
+check("tooling: after heredoc", bash("cat > f <<'EOF'\nx\nEOF\ndocker ps", "wow_tooling"), "deny");
 
 // write scope
 check("main: edit tools", edit(`${ROOT}/tools/observe/observe`), "allow");

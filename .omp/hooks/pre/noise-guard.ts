@@ -15,7 +15,8 @@ import { bashRefusal, bigDocHint, CHEAPER, oversizeBytes } from "../../../tools/
  * over the recorded command shapes, which is how the 2026-10-01 path-scoping fix was verified.
  *
  * Why these five (all measured on this repo):
- *   * `grep -r`/`rg` from the repo root walks `client/` (126 GB), `data/` (30 GB) and `logs/`
+ *   * `grep -r` from the repo root walks trinitycore/ (with .git) and stacks/, ~15 s (2026-10-11; the runtime
+ *     trees are symlinks since item 318, once 126 GB); `rg` from the root silently skips trinitycore/
  *     (rotated DBErrors) - gitignore does not protect a `-r`; the Server.log alone is ~160 `Bot.*`
  *     lines/min. Until 2026-10-01 `stacks/` was a fourth: 232 archived slice log dirs, 17 GB, mostly
  *     capped `DBErrors.log` rotations. Those were deleted and no new one is created (see *Slice

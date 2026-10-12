@@ -136,13 +136,17 @@ export const RULES: { test: (cmd: string) => boolean; why: string; cheaper: stri
       /\b(?:grep|egrep|fgrep)\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\b)/.test(c) &&
       !/(?:^|\s)(?:client|data|logs|stacks|trinitycore|local_sql_fixes|tools|docs|dev-tools|src)\b/.test(c) &&
       !hasExplicitPathArg(c),
-    why: "recursive grep from the repo root walks client/ (126 GB), data/ (30 GB) and logs/",
-    cheaper: "name a directory (`grep -rn <pat> trinitycore/src/server/game/Bots`, `docs/`, `.omp/skills`)",
+    // Re-measured 2026-10-11 (item 447): since item 318 the runtime trees are symlinks `grep -r` does
+    // not follow, so the walk is trinitycore/ (with its .git) and stacks/ - 14.8 s, not 126 GB.
+    why: "recursive grep from the repo root takes ~15 s (it walks trinitycore/ with its .git, and stacks/)",
+    cheaper: "`rg <pat> <dir>` (milliseconds), or name a directory: `grep -rn <pat> trinitycore/src/server/game/Bots`, `docs/`, `.omp/skills`",
   },
   {
     test: (c) => /\b(?:rg|ag)\s+(?:--hidden\s+)?(?:\.\s*)?$/.test(c) || /\brg\s+[^|]*\s\.\s*$/.test(c),
-    why: "a recursive ripgrep over the repo root walks the game client and the extracted maps",
-    cheaper: "name a directory (`rg <pat> trinitycore/src/server/game/Bots`)",
+    // rg from the root is fast (8 ms, 2026-10-11) but honours the root .gitignore, which drops
+    // trinitycore/ - a C++ search from there silently finds nothing, so the refusal stays.
+    why: "rg over the repo root skips trinitycore/ (gitignored), so a source search from there silently finds nothing",
+    cheaper: "name the directories (`rg <pat> trinitycore/src/server/game/Bots`, `rg <pat> tools docs`)",
   },
   {
     test: (c) =>

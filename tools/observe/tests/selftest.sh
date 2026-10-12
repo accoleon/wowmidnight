@@ -28,6 +28,8 @@
 #                     the last `<Ctrl-C> to stop.` marker; a cursor reads only appended bytes and
 #                     resets to 0 with a note on a rotated/truncated log; no boot marker exits 1,
 #                     a missing log exits 2
+#   wait           -> (item 447) a log reaches --count ERE matches: exit 0, timeout 1, worldserver
+#                     restart 3 (fake inspect state), --from now skips old lines, usage errors 2
 #   snapshot       -> one verdict block (readiness/binary/bots/migrations, item 386): absent
 #                     evidence is a `missing:<why>` field and the command still exits 0
 #   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
@@ -595,6 +597,54 @@ contains "a failed db query is a missing bots field" "bots: missing:" "$OUT"
 contains "a failed migration query is a missing field" "world=missing:" "$OUT"
 
 # Restore a recording fake for the parser-level tests below (the missing-evidence one exits 1).
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+exit 0
+FAKE
+
+# ------------------------------------------------------------------ wait (roadmap 447)
+# The fake docker's `inspect` prints the container state from a file, so a test can "restart" it.
+export WAIT_STATE="$TMP/wait-state"
+printf 'running 2026-10-11T00:00:00Z\n' >"$WAIT_STATE"
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+[ "$1" = inspect ] || exit 1
+[ -s "$WAIT_STATE" ] || exit 1
+cat "$WAIT_STATE"
+FAKE
+WLOG="$ROOT/stacks/active/testslice/logs/worldserver"
+mkdir -p "$WLOG"
+printf 'Bot a: step\nBot a: survey #1\nBot b: step\n' >"$WLOG/Bots.log"
+run_split testslice wait --log Bots.log --grep 'survey #1|find looted' --timeout 5 --interval 0.2
+exit_is "wait: an existing match exits 0" 0 "$RC"
+contains "wait: verdict line" "matched /survey #1|find looted/ x1" "$OUT"
+contains "wait: prints the matching line" "Bot a: survey #1" "$OUT"
+( sleep 0.6; printf 'Bot a: find looted\n' >>"$WLOG/Bots.log" ) &
+run_split testslice wait --log Bots.log --grep 'survey|looted' --count 2 --timeout 5 --interval 0.2
+wait
+exit_is "wait --count: an appended line completes the count" 0 "$RC"
+contains "wait --count: counted both" "x2" "$OUT"
+run_split testslice wait --log Bots.log --grep 'survey' --from now --timeout 1 --interval 0.2
+exit_is "wait --from now: an old line does not count (timeout = 1)" 1 "$RC"
+contains "wait timeout: verdict names the tally" "matched 0/1" "$OUT"
+( sleep 0.6; printf 'running 2026-10-11T00:05:00Z\n' >"$WAIT_STATE" ) &
+run_split testslice wait --log Bots.log --grep 'never' --timeout 5 --interval 0.2
+wait
+exit_is "wait: a worldserver restart exits 3" 3 "$RC"
+contains "wait: restart verdict" "worldserver changed" "$OUT"
+: >"$WAIT_STATE"
+run_split testslice wait --log Bots.log --grep 'survey' --timeout 2
+exit_is "wait: no container is a usage error" 2 "$RC"
+run_split testslice wait --log Bots.log --grep 'survey' --timeout 2 --no-watch
+exit_is "wait --no-watch: needs no container" 0 "$RC"
+run_split testslice wait --log ../x --grep 'a' --no-watch
+exit_is "wait: --log is a bare file name" 2 "$RC"
+run_split testslice wait --log Bots.log --grep '(' --no-watch
+exit_is "wait: an invalid ERE is a usage error" 2 "$RC"
+run_split testslice wait --log Bots.log --grep 'a' --from boot --no-watch
+exit_is "wait --from boot needs Server.log" 2 "$RC"
+: >"$DOCKER_LOG"
 fake_docker <<'FAKE'
 #!/usr/bin/env bash
 printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"

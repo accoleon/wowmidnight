@@ -8,7 +8,8 @@ each guard has a selftest that proves the guard still runs.
 | command | what it runs |
 |---|---|
 | `./check.sh` | every suite (shell + bun) |
-| `./check.sh --fast` | the ~1.8 s tier (no docker, no runtime trees) — what the pre-commit hook runs |
+| `./check.sh --fast` | the docker-free tier (no runtime trees; ~11 s parallel) — what the pre-commit hook runs |
+| `./check.sh -j N` / `--serial` | suites in parallel (default min(nproc/2, 8)), output buffered and printed in list order |
 | `./check.sh --list` | the suites, and which tier runs them |
 | `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --fast`) |
 

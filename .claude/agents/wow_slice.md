@@ -61,6 +61,11 @@ fix, then re-run the same command to prove the change.
      millions of lines in a long run; do not hand-roll a grep for a shape this can express),
      `--match tail|head|count` (`count` = one count per top-level alternative, for "how many of each"),
      `--lines N` (max 5000). `--what client|db|bnetserver` reads the container's stdout instead.
+   - **Waiting for the game** (a bot reaching a step, a dungeon run starting): `tools/observe/observe
+     <slice> wait --log Bots.log --grep '<regex>' [--count N] [--from now] --timeout 540` with the Bash
+     call's `timeout: 600000` - never a hand-written `until grep`/`sleep`/`docker inspect` loop. Exit 0
+     matched (prints the last matches), 1 timeout (prints the tally), 3 the worldserver stopped or
+     restarted (prints the Server.log tail). Over 540 s: run it with `run_in_background`.
    - `tools/observe/observe <slice> console '<one line>'` - the worldserver console (`server info`,
      `saveall`, `bots list`, `chromietime list`, ...); it returns as soon as the output goes quiet, one
      command per call. The `wow-bot-commands` skill lists what exists.

@@ -640,6 +640,91 @@ def op_ready(marker, wait):
     sys.exit(1)
 
 
+def _container_state(prefix):
+    """`<status> <StartedAt>` of the target's worldserver container, or None when docker cannot say."""
+    rc, out = run_bytes(local["docker"]["inspect", "-f", "{{.State.Status}} {{.State.StartedAt}}",
+                                         f"{prefix}-worldserver"], stderr=subprocess.DEVNULL)
+    return out.strip() if rc == 0 and out.strip() else None
+
+
+def _grep_lines(data, re_):
+    """The lines of `data` that match the ERE (grep -aE on stdin), cleaned of ANSI/CR."""
+    proc = local["grep"]["-aE", "-e", re_].popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                  stderr=subprocess.DEVNULL)
+    out, _ = proc.communicate(data)
+    _grep_error_rc(proc.returncode, re_, "<log window>", "tail")
+    return [ln for ln in clean(out).split(b"\n") if ln]
+
+
+def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch):
+    """Poll a worldserver log for `count` lines matching `grep` (item 447).
+
+    Replaces the hand-rolled `until grep -q ...; do sleep N; done` / `docker inspect` loops slices
+    wrote 204 times in four days. Only appended bytes are read each poll (complete lines only); a
+    shrunken file is a rotation and restarts at 0. Exit 0 matched, 1 timeout, 3 the worldserver
+    stopped or restarted (unless --no-watch), 2 usage.
+    """
+    rc, _ = run_bytes(local["grep"]["-E", "-e", grep],
+                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    if rc not in (0, 1):
+        die(f"invalid regex: {grep}")
+    if "/" in log or log in ("", ".", ".."):
+        die(f"--log is a file name under logs/worldserver/, got {log}")
+    path = os.path.join(os.path.dirname(target.logfile), log)
+    t0 = time.monotonic()
+    state0 = _container_state(target.prefix) if watch else None
+    if watch and state0 is None:
+        die(f"no {target.prefix}-worldserver container (start the stack, or pass --no-watch)")
+    # The log may not exist yet (a fresh boot); it is waited for like any other line.
+    size = os.path.getsize(path) if os.path.isfile(path) else 0
+    if start_from == "now":
+        offset = size
+    elif start_from == "boot":
+        if log != "Server.log":
+            die("--from boot needs the Server.log boot marker; use --from now for another log")
+        offset = (_last_marker_end(path, _BOOT_MARKER) or 0) if size else 0
+    else:
+        offset = 0
+    hits = deque(maxlen=lines)
+    seen = 0
+    while True:
+        if os.path.isfile(path):
+            size = os.path.getsize(path)
+            if size < offset:
+                _werr(b"observe: %s shrank below %d bytes (rotated/truncated); reading from 0\n"
+                      % (_b(log), offset))
+                offset = 0
+            if size > offset:
+                with open(path, "rb") as f:
+                    f.seek(offset)
+                    data = f.read(size - offset)
+                end = data.rfind(b"\n")
+                if end >= 0:
+                    found = _grep_lines(data[:end + 1], grep)
+                    seen += len(found)
+                    hits.extend(found)
+                    offset += end + 1
+        elapsed = int(time.monotonic() - t0)
+        if seen >= count:
+            _write(b"matched /%s/ x%d after %ds (%s)\n" % (_b(grep), seen, elapsed, _b(log))
+                   + b"\n".join(hits) + b"\n")
+            sys.exit(0)
+        if watch:
+            state = _container_state(target.prefix)
+            if state != state0:
+                tail = clean(run_bytes(local["tail"]["-n", "15", target.logfile])[1]) \
+                    if os.path.isfile(target.logfile) else b""
+                _write(b"worldserver changed after %ds: %s -> %s; /%s/ matched %d/%d\n"
+                       % (elapsed, state0, state or b"gone", _b(grep), seen, count)
+                       + b"--- Server.log tail\n" + tail)
+                sys.exit(3)
+        if elapsed >= timeout_s:
+            _write(b"timeout after %ds: /%s/ matched %d/%d in %s\n" % (elapsed, _b(grep), seen, count, _b(log))
+                   + b"\n".join(hits) + (b"\n" if hits else b""))
+            sys.exit(1)
+        time.sleep(min(interval, max(0.2, timeout_s - (time.monotonic() - t0))))
+
+
 def resolve_target(target):
     if target == "live":
         return Target("live", "wowmidnight", "logs/worldserver/Server.log", True)
@@ -656,8 +741,8 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot` and `ready` are
-    read-only.
+    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `ready` and `wait`
+    are read-only.
     """
     ctx.obj = resolve_target(target)
 
@@ -743,6 +828,33 @@ def ready(target, wait, marker):
     if not target.live:
         die("ready is the live gate; a slice's is ./stack.sh up / dev-loop --stack")
     op_ready(marker, wait)
+
+
+@cli.command()
+@click.option("--grep", required=True, help="POSIX ERE through grep -aE (alternation = any of)")
+@click.option("--count", type=click.IntRange(1), default=1, show_default=True,
+              help="succeed once this many matching lines have been seen")
+@click.option("--log", default="Server.log", show_default=True,
+              help="a file under the target's logs/worldserver/ (e.g. Bots.log)")
+@click.option("--from", "start_from", type=click.Choice(["file", "boot", "now"]), default="file",
+              show_default=True,
+              help="count from the file start, the last boot marker (Server.log), or only new lines")
+@click.option("--timeout", "timeout_s", type=click.IntRange(1, 3000), default=300, show_default=True,
+              help="seconds; give the Bash tool a larger timeout, or run it in the background")
+@click.option("--interval", type=click.FloatRange(0.2, 60), default=3, show_default=True)
+@click.option("--lines", type=click.IntRange(1, 200), default=10, show_default=True,
+              help="print at most the last N matching lines")
+@click.option("--watch/--no-watch", default=True, show_default=True,
+              help="exit 3 when the worldserver container stops or restarts")
+@click.pass_obj
+def wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch):
+    """Block until a log has COUNT lines matching GREP; exit 0 matched, 1 timeout, 3 server died.
+
+    The one wait loop for slices (item 447): no hand-written `until grep`/`sleep`/`docker inspect`
+    loop. Prints one verdict line and the last --lines matches (or the Server.log tail on exit 3).
+    """
+    install_stop_handlers()
+    op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch)
 
 
 def main():

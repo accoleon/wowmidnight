@@ -10,12 +10,18 @@
 # guarded, this proves the guards still run.
 #
 #   ./check.sh            every suite
-#   ./check.sh --fast     the ~1.8 s tier (no docker, no runtime trees) — what the pre-commit
+#   ./check.sh --fast     the docker-free tier (no runtime trees; ~11 s at -j8, 23 s serial,
+#                         2026-10-11 - it was ~1.8 s when written) — what the pre-commit
 #                         hook runs
 #   ./check.sh --list     print the suites and exit
+#   ./check.sh -j N       run N suites at once (default: CHECK_JOBS, else min(nproc/2, 8))
+#   ./check.sh --serial   one suite at a time (= -j 1)
 #
 # Run from anywhere; suites run with the repo root as cwd. Each suite gets a 300 s cap and the run
 # continues past a failure, so one broken suite reports all of them. Exit 1 if any suite failed.
+# Suites run in parallel (item 447, 2026-10-11: the full tier was 78 s serial on 32 cores, bounded
+# below by guards-fixes.sh at ~23 s); output is buffered per suite and printed in list order, so
+# the report reads the same as a serial run. A suite that shares state with another goes in SERIAL.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -129,7 +135,8 @@ BUN_ALL=(
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
 )
-# The fast tier: no docker, no runtime trees, ~1.8 s for the whole tier. The docker-free but
+# The fast tier: no docker, no runtime trees (~11 s at -j8 on 2026-10-11, bounded by
+# .pi/extensions/tests/task.ts at ~9 s; it was ~1.8 s when the tier was cut). The docker-free but
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
     tools/bot-config/tests/selftest.sh
@@ -180,20 +187,31 @@ BUN_FAST=(
 )
 
 fast=0
-case "${1:-}" in
-    ""|--all) ;;
-    --fast) fast=1 ;;
-    --list)
-        printf 'shell suites (%s):\n' "${#SH_ALL[@]}"
-        printf '  %s\n' "${SH_ALL[@]}"
-        printf 'bun suites (%s):\n' "${#BUN_ALL[@]}"
-        printf '  %s\n' "${BUN_ALL[@]}"
-        printf '\n--fast runs: %s\n' "${SH_FAST[*]} ${BUN_FAST[*]}"
-        exit 0
-        ;;
-    -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
-    *) printf 'error: unknown option %s (try --fast, --list, --help)\n' "$1" >&2; exit 2 ;;
-esac
+jobs="${CHECK_JOBS:-}"
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --all) ;;
+        --fast) fast=1 ;;
+        --serial) jobs=1 ;;
+        -j|--jobs) jobs="${2:-}"; shift ;;
+        -j[0-9]*) jobs="${1#-j}" ;;
+        --list)
+            printf 'shell suites (%s):\n' "${#SH_ALL[@]}"
+            printf '  %s\n' "${SH_ALL[@]}"
+            printf 'bun suites (%s):\n' "${#BUN_ALL[@]}"
+            printf '  %s\n' "${BUN_ALL[@]}"
+            printf '\n--fast runs: %s\n' "${SH_FAST[*]} ${BUN_FAST[*]}"
+            exit 0
+            ;;
+        -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
+        *) printf 'error: unknown option %s (try --fast, --list, -j N, --serial, --help)\n' "$1" >&2; exit 2 ;;
+    esac
+    shift
+done
+if [ -z "$jobs" ]; then
+    jobs=$(( $(nproc 2>/dev/null || echo 2) / 2 )); [ "$jobs" -gt 8 ] && jobs=8
+fi
+case "$jobs" in ''|*[!0-9]*|0) printf 'error: -j wants a positive integer, got %s\n' "$jobs" >&2; exit 2 ;; esac
 
 if [ "$fast" = 1 ]; then
     SH_SUITES=("${SH_FAST[@]}")
@@ -218,46 +236,74 @@ report() { # report <ok?> <name> <elapsed-ms> <tail>
     fi
 }
 
-run_suite() { # run_suite <file> <interpreter...>
-    local file="$1"; shift
-    local start ms out rc
+# Suites that must not overlap another suite (shared fixed paths or global state). Empty: the
+# 2026-10-11 audit found only per-suite fixed paths (tdb-port's /tmp/tp.sql, used by itself).
+SERIAL=()
+
+OUT="$(mktemp -d)"; trap 'rm -rf "$OUT"' EXIT
+names=(); cmds=()
+queue() { names+=("$1"); shift; cmds+=("$(printf '%q ' "$@")"); }
+
+run_suite() { # run_suite <index> <cmd-string>; leaves <index>.out/.rc/.ms in $OUT
+    local i="$1" start rc
     start="$(date +%s%N)"
-    out="$(timeout 300 "$@" 2>&1)"; rc=$?
-    ms=$(( ( $(date +%s%N) - start ) / 1000000 ))
-    local tail_line; tail_line="$(printf '%s\n' "$out" | grep -v '^$' | tail -1 | cut -c1-90)"
-    if [ "$rc" != 0 ]; then
-        printf '\n----- %s (exit %s) -----\n%s\n-----\n' "$file" "$rc" "$out"
-    fi
-    report "$([ "$rc" = 0 ] && echo 1 || echo 0)" "$file" "$ms" "$tail_line"
+    timeout 300 bash -c "$2" >"$OUT/$i.out" 2>&1; rc=$?
+    printf '%s' $(( ( $(date +%s%N) - start ) / 1000000 )) >"$OUT/$i.ms"
+    printf '%s' "$rc" >"$OUT/$i.rc"
 }
 
-printf 'guard suite (%s tier), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$ROOT"
+printf 'guard suite (%s tier, -j%s), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$jobs" "$ROOT"
 
 for f in "${SH_SUITES[@]}"; do
     case "$f" in
-        *.sh)
-            [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
-            run_suite "$f" bash "$f"
-            ;;
+        *.sh) queue "$f" bash "$f" ;;
         # A command line rather than a suite file (the docker-free python selftests). `bash -c`
         # keeps the word splitting and makes a missing interpreter/repo file a failure, never a
         # silent skip.
-        *) run_suite "$f" bash -c "$f" ;;
+        *) queue "$f" bash -c "$f" ;;
+    esac
+done
+for f in "${BUN_SUITES[@]}"; do
+    case "$f" in
+        *.test.ts) queue "$f" "${BUN:-bun-missing}" test "./$f" ;; # ./ keeps it a path: bare = a name filter that scans the runtime symlinks (OOM)
+        *)         queue "$f" "${BUN:-bun-missing}" "$f" ;;
     esac
 done
 
-if [ -z "$BUN" ]; then
-    for f in "${BUN_SUITES[@]}"; do report 0 "$f" 0 "bun not found (set BUN=…) - a suite that cannot run must not pass"; done
-else
-    for f in "${BUN_SUITES[@]}"; do
-        [ -f "$f" ] || { report 0 "$f" 0 "missing"; continue; }
-        # `.test.ts` uses `bun:test` and must go through the test runner, not `bun <file>`.
-        case "$f" in
-            *.test.ts) run_suite "$f" "$BUN" test "./$f" ;; # ./ keeps it a path: bare = a name filter that scans the runtime symlinks (OOM)
-            *)         run_suite "$f" "$BUN" "$f" ;;
-        esac
-    done
-fi
+is_serial() { local s; for s in "${SERIAL[@]}"; do [ "$s" = "$1" ] && return 0; done; return 1; }
+skip() { # a suite that cannot run fails without running
+    case "${names[$1]}" in
+        *.ts|*.mjs) [ -n "$BUN" ] || { printf 'bun not found (set BUN=…) - a suite that cannot run must not pass' >"$OUT/$1.skip"; return 0; } ;;
+    esac
+    case "${names[$1]}" in
+        *.sh|*.ts|*.mjs) [ -f "${names[$1]}" ] || { printf 'missing' >"$OUT/$1.skip"; return 0; } ;;
+    esac
+    return 1
+}
+
+running=0
+for i in "${!names[@]}"; do
+    skip "$i" && continue
+    is_serial "${names[$i]}" && continue
+    while [ "$running" -ge "$jobs" ]; do wait -n; running=$(( running - 1 )); done
+    run_suite "$i" "${cmds[$i]}" &
+    running=$(( running + 1 ))
+done
+wait
+for i in "${!names[@]}"; do
+    [ -e "$OUT/$i.skip" ] || ! is_serial "${names[$i]}" || run_suite "$i" "${cmds[$i]}"
+done
+
+for i in "${!names[@]}"; do
+    f="${names[$i]}"
+    if [ -e "$OUT/$i.skip" ]; then report 0 "$f" 0 "$(cat "$OUT/$i.skip")"; continue; fi
+    rc="$(cat "$OUT/$i.rc" 2>/dev/null || echo 125)"
+    tail_line="$(grep -v '^$' "$OUT/$i.out" | tail -1 | cut -c1-90)"
+    if [ "$rc" != 0 ]; then
+        printf '\n----- %s (exit %s) -----\n%s\n-----\n' "$f" "$rc" "$(cat "$OUT/$i.out")"
+    fi
+    report "$([ "$rc" = 0 ] && echo 1 || echo 0)" "$f" "$(cat "$OUT/$i.ms" 2>/dev/null || echo 0)" "$tail_line"
+done
 
 printf '\n%s: %d passed, %d failed\n' "$([ "$failed" = 0 ] && echo 'ALL OK' || echo 'FAILURES')" "$pass" "$failed"
 if [ "$failed" != 0 ]; then
