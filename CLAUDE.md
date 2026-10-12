@@ -39,7 +39,10 @@ The human is on Claude Pro: Claude tokens are the scarce resource, a full day of
   `git worktree add .claude/worktrees/<name> -b tooling/<name>` (then `--cwd` for delegate, or name the
   path in the Agent brief).
 - **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
-  its expected output, what not to touch. A vague brief costs a second run and a review.
+  its expected output, what not to touch. A vague brief costs a second run and a review. A port brief
+  carries the **source map** (file:line and function names in the source core, located by the main
+  session with `rg`), and a follow-up run's brief cites the previous run's `docs/evidence/<set>/NOTES.md`
+  (item 452: late source reads were 14-25% of slice context, and item 448's five runs re-read the same code).
 - **Every delegated run names its item**
   (user 2026-10-09): `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open

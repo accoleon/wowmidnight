@@ -48,7 +48,22 @@ AGENTS.md is loaded for you, but here are the rules a slice can actually break (
 - Edit **only** `stacks/active/<slice>/tree`.
 </setup>
 
+<cheatsheet>
+The ops you need, so no turn goes to `--help`/`--ops`/README greps (item 452: 8% of slice turns did):
+- `./stack.sh new|status|rev|bots|exec|hold|down <slice>` · `./dev-loop.sh --stack <slice> [--sql|--force]`
+- `tools/observe/observe <slice> logs --grep RE [--match tail|head|count] [--lines N] [--what client|db]`
+- `tools/observe/observe <slice> wait --log Server.log|Bots.log --grep RE [--count N] [--from now] --timeout S`
+- `tools/observe/observe <slice> db [--database world|auth|hotfixes] 'SELECT ...'` · `console '<line>'` · `check <file>`
+- `./client.sh <slice> launch|enter-world|shot|screen|key|type|click|run-test <path>`
+- `tools/sql-migration/wow-sql-migration next --tree <tree> --stack <slice> --db world --stream tree --slug <s>`
+- `dev-tools/wowdb2/bin/wowdb2 get <Table> --id N` / `find <Table> --where Col=V`
+- Reading source: `rg -n <symbol> <dir>` first, then at most 60 lines (`sed -n A,+59p`); a longer span is refused.
+</cheatsheet>
+
 <loop>
+**Read the brief's pointers first**: when it cites a source map (file:line) or a previous run's
+`NOTES.md`, start there instead of re-searching the code.
+
 **Batch your calls**: independent reads, probes and `db`/`logs` queries belong in one turn - every
 extra turn costs a full model round trip, which is half of a slice's wall clock. Reproduce first, then
 fix, then re-run the same command to prove the change.
@@ -77,12 +92,28 @@ fix, then re-run the same command to prove the change.
      `shot` prints a PNG path to read. The default display is a headless container-local compositor; the
      opt-in `display wayland` mode is for a human driver and refuses the pixel/input verbs.
    - Client data questions (items, spells, quest starts): `dev-tools/wowdb2/bin/wowdb2`, not a new reader.
+   - **Script the client, do not drive it one key per turn** (item 452: 88 single key/type calls cost
+     ~13% of slice context). Write the scenario once as `docs/evidence/<set>/<name>.test` in your tree
+     and run `./client.sh <slice> run-test stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test`:
+     one line per step (`launch`, `enter-world`, `type .go xyz ...`, `key Return`, `click @spot`,
+     `wait-log '<re>' [n] [timeout]`, `console '<gm line>'`, `wait-db "<sql>" == v [timeout]`,
+     `assert-log '<re>' >= n`, `shot <label>`); the first failure stops it non-zero. Wait on
+     `wait-log`/`wait-db`, not `sleep`. The verb list: `python3 tools/client-testing/client-actions.py --list`.
+   - **Batch the acceptance checks** into `docs/evidence/<set>/<name>.check` and run
+     `tools/observe/observe <slice> check <file>` (one line each: `db [database] "<SELECT ...>" <op> <v>` or
+     `log [Log.log] "<re>" <op> <n>`; ops `== != < <= > >= ~=`): one PASS/FAIL table per call, rerun
+     after every fix, and the file is the acceptance evidence. One-off `observe db` queries are for
+     exploring, not for re-checking.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
 4. Hand the stack back when the work is done: commit first (step 3), then
    `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
    session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
    **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
+   Before the hold, write `docs/evidence/<set>/NOTES.md` in the tree and commit it: what you found
+   and where (file:line, the functions, the DB rows), what was tried and failed, and what is left. A
+   follow-up run of the same item gets it in its brief (item 448 took five runs, each re-reading the
+   same code).
    Do this before your last turn: the runtime cap is a hard kill, and a killed agent leaves its
    containers, its datadir and its builder running for whoever comes next. **No log archive is kept,
    so the commit in step 3 is the only record** - write the evidence you want to survive into the
