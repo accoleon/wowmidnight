@@ -206,8 +206,16 @@ export const CHEAPER =
  */
 export const BIG_FILE_BYTES = 100 * 1024;
 
-/** The file's size when it is a local file over BIG_FILE_BYTES, else undefined. */
+/**
+ * Images are exempt (added 2026-10-11, item 233): the reader renders them visually, not as text, so the
+ * byte size is not a token cost - and a 1.2 MB client screenshot refused here left a slice blind to the
+ * game's own state.
+ */
+const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp)$/i;
+
+/** The file's size when it is a local non-image file over BIG_FILE_BYTES, else undefined. */
 export function oversizeBytes(path: string): number | undefined {
+  if (IMAGE_EXT.test(path)) return undefined;
   let size: number;
   try {
     size = statSync(path).size;

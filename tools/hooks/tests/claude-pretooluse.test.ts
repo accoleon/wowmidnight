@@ -82,3 +82,19 @@ describe("run guard (roadmap 423)", () => {
     expect(d !== undefined && "deny" in d).toBe(true);
   });
 });
+
+describe("oversize read rule", () => {
+  test("exempts images, still refuses a big text file", async () => {
+    const { mkdtempSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const { oversizeBytes } = await import("../noise-rules.ts");
+    const dir = mkdtempSync(`${tmpdir()}/noise-`);
+    const big = "x".repeat(200 * 1024);
+    for (const name of ["shot.png", "shot.JPG", "shot.jpeg", "shot.webp"]) {
+      writeFileSync(`${dir}/${name}`, big);
+      expect(oversizeBytes(`${dir}/${name}`)).toBeUndefined();
+    }
+    writeFileSync(`${dir}/log.md`, big);
+    expect(oversizeBytes(`${dir}/log.md`)).toBe(200 * 1024);
+  });
+});
