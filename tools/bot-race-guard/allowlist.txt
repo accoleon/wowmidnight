@@ -10,15 +10,6 @@
 # chat commands are world-thread only.
 # Seeded 2026-10-10 (item 437) from the bots tree; the trailing comment lists the writing functions.
 
-
-# --- BotCombatMetrics
-BotCombatMetrics::_botRun  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> BotCombatMetrics::UpdateRun/Register (EndRun via LeaveRun)   # EndRun, Register, UpdateRun
-BotCombatMetrics::_runs  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> BotCombatMetrics::UpdateRun/Register (EndRun via LeaveRun)   # EndRun, Register, UpdateRun
-
-# --- BotDungeonMgr
-BotDungeonMgr::_botRun  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> EnsureRun/LeaveRun -> EndRun   # EndRun, EnsureRun, LeaveRun
-BotDungeonMgr::_runs  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> EnsureRun/LeaveRun -> EndRun   # EndRun, EnsureRun
-
 # --- BotGearMgr
 BotGearMgr::_nextScanMs  RACY: BotAI::UpdateAI -> BotGearMgr::UpdateBot (StopBot is world-thread LogoutBot)   # StopBot, UpdateBot
 BotGearMgr::_roleSets  RACY: BotAI::UpdateAI -> BotGearMgr::UpdateBot (StopBot is world-thread LogoutBot)   # StopBot, UpdateBot
@@ -26,9 +17,9 @@ BotGearMgr::_roleSets  RACY: BotAI::UpdateAI -> BotGearMgr::UpdateBot (StopBot i
 # --- BotGuideMgr
 
 # --- BotLfgMgr
-BotLfgMgr::_assignment  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> UpdateEnding/UpdateWipe/LeaveOnHumanLeash -> BotLfgMgr::LeaveDungeonRun (item 445)   # ApplyFill, CheckStuckDungeonState, LeaveDungeonRun, PruneStaleAssignments, QueueParty, ReleaseResolvedFills, ReleaseUnheldQueueEntries, StopBot, UpdateBot
+BotLfgMgr::_assignment  world-thread only: BotMgr::Update -> BotLfgMgr::WorldTick (item 444); LeaveDungeonRun drained there from BotDungeonMgr's QueueLeaveDungeonRun (item 445)   # ApplyFill, CheckStuckDungeonState, LeaveDungeonRun, PruneStaleAssignments, QueueParty, ReleaseResolvedFills, ReleaseUnheldQueueEntries, StopBot, UpdateBot
 BotLfgMgr::_botsToSendOut  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckBotsSentOut, SendBotOutOfInstance
-BotLfgMgr::_fills  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> UpdateEnding/UpdateWipe/LeaveOnHumanLeash -> BotLfgMgr::LeaveDungeonRun (item 445)   # ApplyFill, ReleaseResolvedFills, UpdateHumanQueues
+BotLfgMgr::_fills  world-thread only: BotMgr::Update -> BotLfgMgr::WorldTick (item 444); LeaveDungeonRun drained there from BotDungeonMgr's QueueLeaveDungeonRun (item 445)   # ApplyFill, ReleaseResolvedFills, UpdateHumanQueues
 BotLfgMgr::_generationGaveUp  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AdvanceGeneration, ReleaseResolvedFills, StopBot
 BotLfgMgr::_heldBots  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # StopBot, SyncPoolHolds
 BotLfgMgr::_humanDungeonGroups  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckHumanDungeonRuns
@@ -38,7 +29,7 @@ BotLfgMgr::_refusedUntilMs  world-thread only: World::Update -> BotMgr::Update -
 BotLfgMgr::_resurrectedRuns  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckResurrectedLfgRuns
 BotLfgMgr::_reuseTried  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AdvanceGeneration, QueueGeneration, ReleaseResolvedFills, StopBot
 BotLfgMgr::_seenProposals  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AnswerProposal, OnProposalReceived, StopBot
-BotLfgMgr::_staleDungeonSinceMs  RACY: BotAI::UpdateAI -> BotDungeonMgr::UpdateBot -> UpdateEnding/UpdateWipe/LeaveOnHumanLeash -> BotLfgMgr::LeaveDungeonRun (item 445)   # CheckStuckDungeonState, LeaveDungeonRun, StopBot
+BotLfgMgr::_staleDungeonSinceMs  world-thread only: BotMgr::Update -> BotLfgMgr::WorldTick (item 444); LeaveDungeonRun drained there from BotDungeonMgr's QueueLeaveDungeonRun (item 445)   # CheckStuckDungeonState, LeaveDungeonRun, StopBot
 BotLfgMgr::_staleHumanDungeonSinceMs  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckStuckHumanState
 BotLfgMgr::_waitKeptLogged  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # ReleaseUnheldQueueEntries
 
