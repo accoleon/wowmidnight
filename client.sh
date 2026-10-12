@@ -83,7 +83,7 @@ CLIENT_OPS=(
     "move|<x> <y>|warp the seat pointer to a pixel"
     "button|<left, middle, right> <press, release>|send a bare button event at the current position"
     "client-actions|<name> [args...]|run one recorded client action (tools/client-testing/actions; --list shows them)"
-    "run-test|<name> [args...]|run a .test file of client actions line by line (tools/client-testing/tests)"
+    "run-test|<name-or-path> [args...]|run a .test file of client actions line by line (tools/client-testing/tests, or a path: a slice keeps its scenario in stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test; verbs: client-actions.py --help/--ops)"
     "addon|[install, dump]|install the test addon into this slice's client tree, or print its SavedVariables dump"
     "logs|[--which aurora,connection,general,client,launcher,all] [--grep RE] [--lines N]|read the client's own logs"
     "evidence|<label> [--grep RE]|one file: screenshot + the matched log lines + where the server-side answers live"
@@ -1468,8 +1468,12 @@ client-actions)
 run-test)
     # One .test file (tools/client-testing/tests/<name>.test), line by line: each line is a client
     # action or an assertion, and the first failure stops it with a non-zero exit.
+    # <name> may be a path (cwd-relative or absolute): a slice keeps its scenario in its own tree, e.g.
+    # stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test, and runs
+    # `./client.sh <slice> run-test <path>`.  The verbs (wait-log, console, assert-log, ...) are listed
+    # by `python3 tools/client-testing/client-actions.py --list` / `./client.sh --ops`.
     shift || true
-    [ $# -gt 0 ] || die "usage: client.sh <slice> run-test <name> [args...] [--dry-run]"
+    [ $# -gt 0 ] || die "usage: client.sh <slice> run-test <name-or-path> [args...] [--dry-run]"
     exec python3 "$ROOT/tools/client-testing/client-actions.py" --slice "$slice" test "$@"
     ;;
 

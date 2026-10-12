@@ -604,6 +604,30 @@ def _assert_log(ctx, a):
     ctx.note(f"ok assert-log {a[0]!r} -> {n} {a[1]} {a[2]}")
 
 
+@verb("wait-log", "<regex> [count] [timeout]",
+      "block until `count` (1) NEW Server.log lines match regex (timeout 60s) - observe wait --from now")
+def _wait_log(ctx, a):
+    where(a, 1, "<regex> [count] [timeout]")
+    count = int(a[1]) if len(a) > 1 else 1
+    timeout = int(float(a[2])) if len(a) > 2 else 60
+    argv = [str(ctx.root / "tools/observe/observe"), ctx.slice, "wait", "--log", "Server.log",
+            "--grep", a[0], "--count", str(count), "--from", "now", "--timeout", str(timeout)]
+    try:
+        ctx.shell(argv)
+    except Fail as exc:
+        raise Fail(f"wait-log failed: {a[0]!r} x{count} not seen within {timeout}s ({exc})")
+
+
+@verb("console", "<cmd...>", "run one GM console line on the slice's worldserver and print the answer")
+def _console(ctx, a):
+    where(a, 1, "<cmd...>")
+    argv = [str(ctx.root / "tools/observe/observe"), ctx.slice, "console", " ".join(a)]
+    try:
+        ctx.shell(argv)
+    except Fail as exc:
+        raise Fail(f"console failed: {exc}")
+
+
 @verb("sleep", "<seconds>", "wait on the host (the client keeps running)")
 def _sleep(ctx, a):
     where(a, 1, "<seconds>")
@@ -655,7 +679,15 @@ def dispatch(ctx: Ctx, tokens: list[str], args: list[str], depth: int) -> None:
 # files
 # ------------------------------------------------------------------------------------------------
 def action_path(directory: Path, name: str) -> Path:
-    """`character-select` -> actions/character-select.txt (also accepts a name that already has it)."""
+    """`character-select` -> actions/character-select.txt (also accepts a name that already has it).
+
+    A name with a '/' is a path (a slice keeps its scenario in its own tree): absolute, or relative to
+    the caller's cwd (client.sh does not cd).
+    """
+    if "/" in name:
+        for ext in ("", ".test", ".txt"):
+            if Path(f"{name}{ext}").is_file():
+                return Path(f"{name}{ext}")
     if (directory / name).exists():
         return directory / name
     for ext in (".txt", ".test"):
@@ -825,6 +857,26 @@ def selftest() -> int:
            [["stack.sh", "db", "--batch", "selftest", "USE `characters`; SELECT online FROM characters WHERE guid=8"]],
            "wait-db reads the same batch capture (its poll is a dry-run pass)")
     expect(plan(["sleep 2"], []), [["sleep", "2.0"]], "sleep is a host step")
+    expect(plan(["wait-log 'sending mail' 2 30"], []),
+           [["tools/observe/observe", "selftest", "wait", "--log", "Server.log", "--grep", "sending mail",
+             "--count", "2", "--from", "now", "--timeout", "30"]], "wait-log asks observe for NEW lines")
+    expect(plan(["wait-log foo"], []),
+           [["tools/observe/observe", "selftest", "wait", "--log", "Server.log", "--grep", "foo",
+             "--count", "1", "--from", "now", "--timeout", "60"]], "wait-log defaults to count 1, 60s")
+    expect(plan(["console server info"], []),
+           [["tools/observe/observe", "selftest", "console", "server info"]], "console is one observe line")
+    # a scenario outside tools/client-testing/tests: a path with a '/' resolves from the caller's cwd
+    (sandbox / "scn").mkdir()
+    (sandbox / "scn/mine.test").write_text("sleep 1\n")
+    here = os.getcwd()
+    os.chdir(sandbox)
+    try:
+        expect(action_path(sandbox / "tools/client-testing/tests", "scn/mine.test"), Path("scn/mine.test"),
+               "a relative path to a test outside the tests dir resolves")
+        expect(action_path(sandbox / "tools/client-testing/tests", "scn/mine"), Path("scn/mine.test"),
+               "the extension is optional on a path")
+    finally:
+        os.chdir(here)
 
     def must_fail(line: str, needle: str) -> None:
         try:
