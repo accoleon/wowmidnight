@@ -16,6 +16,7 @@
 #   ./check.sh --list     print the suites and exit
 #   ./check.sh -j N       run N suites at once (default: CHECK_JOBS, else min(nproc/2, 8))
 #   ./check.sh --serial   one suite at a time (= -j 1)
+#   ./check.sh --quiet    print only failures and the verdict (the pre-commit hook's form)
 #
 # Run from anywhere; suites run with the repo root as cwd. Each suite gets a 300 s cap and the run
 # continues past a failure, so one broken suite reports all of them. Exit 1 if any suite failed.
@@ -186,6 +187,7 @@ BUN_FAST=(
     tools/tests/bounded-out.test.ts
 )
 
+quiet=0
 fast=0
 jobs="${CHECK_JOBS:-}"
 while [ $# -gt 0 ]; do
@@ -193,6 +195,7 @@ while [ $# -gt 0 ]; do
         --all) ;;
         --fast) fast=1 ;;
         --serial) jobs=1 ;;
+        -q|--quiet) quiet=1 ;;
         -j|--jobs) jobs="${2:-}"; shift ;;
         -j[0-9]*) jobs="${1#-j}" ;;
         --list)
@@ -204,7 +207,7 @@ while [ $# -gt 0 ]; do
             exit 0
             ;;
         -h|--help) sed -n '2,/^set -uo/p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' | sed '$d'; exit 0 ;;
-        *) printf 'error: unknown option %s (try --fast, --list, -j N, --serial, --help)\n' "$1" >&2; exit 2 ;;
+        *) printf 'error: unknown option %s (try --fast, --list, -j N, --serial, --quiet, --help)\n' "$1" >&2; exit 2 ;;
     esac
     shift
 done
@@ -228,7 +231,7 @@ failed_names=()
 report() { # report <ok?> <name> <elapsed-ms> <tail>
     if [ "$1" = 1 ]; then
         pass=$(( pass + 1 ))
-        printf 'ok    %-44s %5sms  %s\n' "$2" "$3" "$4"
+        [ "$quiet" = 1 ] || printf 'ok    %-44s %5sms  %s\n' "$2" "$3" "$4"
     else
         failed=$(( failed + 1 ))
         failed_names+=("$2")
@@ -252,7 +255,7 @@ run_suite() { # run_suite <index> <cmd-string>; leaves <index>.out/.rc/.ms in $O
     printf '%s' "$rc" >"$OUT/$i.rc"
 }
 
-printf 'guard suite (%s tier, -j%s), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$jobs" "$ROOT"
+[ "$quiet" = 1 ] || printf 'guard suite (%s tier, -j%s), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$jobs" "$ROOT"
 
 for f in "${SH_SUITES[@]}"; do
     case "$f" in
@@ -305,7 +308,8 @@ for i in "${!names[@]}"; do
     report "$([ "$rc" = 0 ] && echo 1 || echo 0)" "$f" "$(cat "$OUT/$i.ms" 2>/dev/null || echo 0)" "$tail_line"
 done
 
-printf '\n%s: %d passed, %d failed\n' "$([ "$failed" = 0 ] && echo 'ALL OK' || echo 'FAILURES')" "$pass" "$failed"
+[ "$quiet" = 1 ] || echo
+printf '%s: %d passed, %d failed\n' "$([ "$failed" = 0 ] && echo 'ALL OK' || echo 'FAILURES')" "$pass" "$failed"
 if [ "$failed" != 0 ]; then
     printf 'failed: %s\n' "${failed_names[*]}"
     exit 1
