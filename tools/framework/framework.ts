@@ -4,7 +4,7 @@
  *
  *   tools/framework/framework integration report|check|integrate [--branches a,b] [--diagnostics]
  *   tools/framework/framework promotion   report|check|promote   [--diagnostics]
- *   tools/framework/framework prune       report|prune
+ *   tools/framework/framework prune       report|prune           [--branches a,b]
  *   tools/framework/framework cores       status|pull            [--core NAME]
  *
  * A host, not an implementation: it runs the same concern modules `wow_framework` runs

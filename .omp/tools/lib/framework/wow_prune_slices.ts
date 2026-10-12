@@ -16,6 +16,8 @@
  *
  *   op=report (default)  classify every `slice/*` branch + list the stale stacks
  *   op=prune             `git branch -D` the branches that passed the test
+ *   branches=[a,b]       scope either op to the named branches only (item 451): a named branch that
+ *                        did not pass is reported and never deleted, and no other branch is touched
  *
  * It never touches `bots` or `master` and never removes a stack (an exited stack's containers and datadir
  * are `./stack.sh rm <name>`'s job - this only *reports* them), and defaults to a report: nothing is
@@ -81,6 +83,10 @@ const factory: CustomToolFactory = (pi) => {
         .enum([...OPS])
         .optional()
         .describe("report (default): classify and list only · prune: delete the branches that passed"),
+      branches: pi.zod
+        .array(pi.zod.string())
+        .optional()
+        .describe("only these branches (`slice/x` or `x`); a named branch that did not pass is reported, not deleted"),
     }),
 
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
@@ -98,8 +104,21 @@ const factory: CustomToolFactory = (pi) => {
       }
       const p = g.payload;
       const lines = [`framework prune ${op}`, "", ...(p.report ?? [])];
-      const prunable = p.prunable ?? [];
+      // Scope to the named branches (item 451): before this the CLI's `--branches` was parsed and
+      // dropped, so `prune --branches slice/a` deleted every prunable branch.
+      const want = params.branches?.length
+        ? new Set(params.branches.map((b: string) => (b.startsWith("slice/") ? b : `slice/${b}`)))
+        : null;
+      const prunable = (p.prunable ?? []).filter((b) => !want || want.has(b));
       const kept = p.kept ?? [];
+      if (want) {
+        const all = new Set([...(p.prunable ?? []), ...kept]);
+        lines.push("", `scoped to: ${[...want].join(", ")}`);
+        for (const b of want) {
+          if (!all.has(b)) lines.push(`  not found: ${b}`);
+          else if (!prunable.includes(b)) lines.push(`  not prunable (kept): ${b}`);
+        }
+      }
       const deleted: string[] = [];
 
       if (op === "prune" && prunable.length) {
