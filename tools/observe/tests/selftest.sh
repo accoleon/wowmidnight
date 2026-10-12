@@ -777,6 +777,10 @@ contains "refusal names the line" "line 2" "$ERR"
 [ ! -s "$DOCKER_LOG" ] && printf 'PASS  parse error runs nothing\n' || { printf 'FAIL  parse error ran docker\n' >&2; FAILS=$((${FAILS:-0}+1)); }
 chk 'db "update t set a=1" == 1'
 exit_is "UPDATE refused" 2 "$RC"
+chk 'db "select 1; delete from t" == 1'
+exit_is "a second statement after a SELECT refused" 2 "$RC"
+chk 'db "select 1;" == 10'
+exit_is "a trailing semicolon is fine" 0 "$RC"
 chk 'db "select 1" ?? 1'
 exit_is "unknown op is a parse error" 2 "$RC"
 chk 'bogus "x" == 1'

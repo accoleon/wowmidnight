@@ -446,8 +446,8 @@ def parse_check(text):
         if kind == "db":
             if re.fullmatch(r"[A-Za-z0-9_]+", name) is None:
                 raise CheckError(lineno, f"bad database name {name!r}")
-            if not _CHECK_READONLY_RE.match(arg):
-                raise CheckError(lineno, "db lines must be SELECT/SHOW/DESCRIBE/EXPLAIN (check is read-only)")
+            if not _CHECK_READONLY_RE.match(arg) or ";" in arg.rstrip().rstrip(";"):
+                raise CheckError(lineno, "db lines must be ONE SELECT/SHOW/DESCRIBE/EXPLAIN (check is read-only)")
         else:
             if "/" in name or name in ("", ".", ".."):
                 raise CheckError(lineno, f"log is a file name under logs/worldserver/, got {name!r}")
