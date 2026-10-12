@@ -55,3 +55,8 @@ prints where the runs spent wall time and turns: a summary (runs, turns/run, con
 tokens), tool wall time split into poll/wait loops vs other Bash vs each tool, Bash command families, and
 hook refusals by guard. It is the before/after instrument for build/test friction work; the 2026-10-11
 baseline is in the script's docstring and on roadmap item 447.
+
+`--turns` (item 452) adds the turn split: each model call (records grouped by message id - a call with
+thinking and parallel tool uses is one turn, not one per record) is classed by the step it takes
+(recover, poll, build, verify, edit, commit, orient, read, say, other) and weighted by the context it
+sends, so turns x context shows which steps cost the most. `--agent wow_slice` keeps one subagent type.

@@ -44,6 +44,29 @@ run "$TOOL" --dir "$TMP/proj" --since 2026-10-11 --json
 exit_is "json exits 0" 0 "$RC"
 contains "json summary" '"hook_refusals": 1' "$OUT"
 contains "json stalled" '"stalled_calls": 1' "$OUT"
+# Item 452: one model call written as three records (thinking + two parallel tool_use) is one turn, and
+# --turns names each turn's step: orient (a read before any edit/build), recover (after an error), edit.
+D2="$TMP/p2/sess/subagents"
+mkdir -p "$D2"
+echo '{"agentType":"wow_slice"}' >"$D2/agent-y.meta.json"
+cat >"$D2/agent-y.jsonl" <<'J'
+{"type":"assistant","timestamp":"2026-10-11T10:00:00Z","message":{"id":"m1","usage":{"input_tokens":100},"content":[{"type":"thinking","thinking":""}]}}
+{"type":"assistant","timestamp":"2026-10-11T10:00:00Z","message":{"id":"m1","usage":{"input_tokens":100},"content":[{"type":"tool_use","id":"r1","name":"Read","input":{}}]}}
+{"type":"assistant","timestamp":"2026-10-11T10:00:00Z","message":{"id":"m1","usage":{"input_tokens":100},"content":[{"type":"tool_use","id":"r2","name":"Bash","input":{"command":"grep -n x f"}}]}}
+{"type":"user","timestamp":"2026-10-11T10:00:01Z","message":{"content":[{"type":"tool_result","tool_use_id":"r1","content":"x"},{"type":"tool_result","tool_use_id":"r2","is_error":true,"content":"Exit code 2"}]}}
+{"type":"assistant","timestamp":"2026-10-11T10:00:02Z","message":{"id":"m2","usage":{"input_tokens":300},"content":[{"type":"tool_use","id":"e1","name":"Edit","input":{}}]}}
+{"type":"user","timestamp":"2026-10-11T10:00:03Z","message":{"content":[{"type":"tool_result","tool_use_id":"e1","content":"ok"}]}}
+{"type":"assistant","timestamp":"2026-10-11T10:00:04Z","message":{"id":"m3","usage":{"input_tokens":600},"content":[{"type":"tool_use","id":"e2","name":"Bash","input":{"command":"sed -i s/a/b/ f"}}]}}
+{"type":"user","timestamp":"2026-10-11T10:00:05Z","message":{"content":[{"type":"tool_result","tool_use_id":"e2","content":""}]}}
+J
+run "$TOOL" --dir "$TMP/p2" --since 2026-10-11 --turns
+contains "records grouped by message id" "turns median 3 (max 3)" "$OUT"
+contains "runs keyed by agent type" "wow_slice 1 runs" "$OUT"
+contains "a read before work is orient" "  orient        1  33.3%" "$OUT"
+contains "the turn after an error is recover" "  recover       1  33.3%" "$OUT"
+contains "edit turns weighted by context" "  edit          1  33.3%        1       0.0     60.0%" "$OUT"
+run "$TOOL" --dir "$TMP/p2" --since 2026-10-11 --agent wow_tooling
+exit_is "--agent filters runs out" 1 "$RC"
 run "$TOOL" --dir "$TMP/proj" --since 2099-01-01
 exit_is "nothing in range exits 1" 1 "$RC"
 run "$TOOL" --dir "$TMP/nope"

@@ -8,8 +8,18 @@ Reads the subagent transcripts Claude Code keeps for this repo
   wall       tool wall time split: poll/wait loops, other Bash, each non-Bash tool
   families   Bash command families by wall seconds (n, secs, avg, result KB, errors)
   refusals   hook refusals by guard, plus other errored calls
+  turns      (--turns) every model call classified by the step it takes, with the context it re-reads (item 452)
 
-  transcript-audit [--days N | --since YYYY-MM-DD [--until YYYY-MM-DD]] [--stall S] [--dir DIR] [--top N] [--json]
+  transcript-audit [--days N | --since YYYY-MM-DD [--until YYYY-MM-DD]] [--stall S] [--dir DIR] [--top N]
+                   [--turns] [--agent TYPE] [--json]
+
+A turn is one model call: Claude Code writes one record per content block (thinking, each parallel
+tool_use), so records are grouped by message id - counting records inflated turns ~1.8x before item 452.
+A turn's step is taken from its tool calls, first match wins: recover (the previous turn returned an
+error or refusal), poll, build, verify (observe/client/docker/stack logs), edit, commit (git
+add/commit, stack hold/down, roadmap record), orient (a read before the run's first edit or build),
+read (a read after it), say (no tool call), other. Its cost is the context it sends (input + cache
+read + cache write), so `ctx share` is the turns x context the item's re-audit named.
 
 The 2026-10-11 baseline (item 447, `--days 4`): 35 runs / 510 run-min, 1,185 tool calls, poll/wait
 204 calls = 17,769 s (70% of tool wall time), 52 hook refusals (noise-guard 24, wow_tooling guard 16,
@@ -18,6 +28,8 @@ Re-measured 2026-10-12 with the stall rule (`--since 2026-10-07 --until 2026-10-
 poll/wait 105 calls = 7,563 s (62%), 37 refusals, 40 hand-rolled until/while/for-sleep loops, observe wait 0.
 After the fixes (`--since 2026-10-12`, 5 wow_slice + 2 wow_tooling): 7 runs / 52 run-min, poll/wait
 27 calls = 1,271 s (61%), 3 refusals, 0 hand-rolled loops, observe wait 2.
+Those turn medians counted records; per model call (item 452, wow_slice only) they are 26 (10-07..10-10),
+34 (10-11) and 46 (10-12), driven by verify, read and poll turns in the client-driven and port runs.
 A tool call's wall time is its tool_use timestamp to its tool_result timestamp. A call longer than
 --stall seconds (default 900; a foreground Bash call is capped at 600) was paused or waiting on a
 prompt, not working: it is reported as `stalled` and left out of the wall split, the families and the
@@ -86,6 +98,52 @@ def refusal_key(text):
     return "other-hook"
 
 
+STEPS = ("recover", "poll", "build", "verify", "edit", "commit", "orient", "read", "say", "other")
+BUILD_RE = re.compile(r"dev-loop\.sh|stack\.sh\s+(new|up|build|rebuild)\b|\b(cmake|make|ninja)\b|compile_dsl")
+VERIFY_RE = re.compile(r"\bobserve\b|client\.sh|\bdocker\b|stack\.sh\s+(logs|list|ps|status)\b|worldserver")
+COMMIT_RE = re.compile(r"\bgit\s+(add|commit)\b|stack\.sh\s+(hold|down|rm)\b|roadmap\s+record\b")
+EDIT_RE = re.compile(r"\bsed\s+-i|\btee\b|(^|[^0-9&])>\s*[^&/\s]|\bpatch\b|\bgit\s+apply\b|write_text")
+READ_RE = re.compile(r"^(cat|sed|head|tail|grep|rg|ls|find|wc|git|roadmap|traps|wow-bot-config|wowdb2|jq|file|stat|diff)$")
+
+
+def call_step(name, inp):
+    """The step one tool call takes; `read` is split into orient/read by the turn loop."""
+    if name in ("Read", "Grep", "Glob"):
+        return "read"
+    if name in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
+        return "edit"
+    if name != "Bash":
+        return "other"
+    cmd = str(inp.get("command", ""))
+    if POLL_RE.search(cmd) or re.search(r"\bobserve\s+\S+\s+wait\b", cmd):
+        return "poll"
+    if BUILD_RE.search(cmd):
+        return "build"
+    if COMMIT_RE.search(cmd):
+        return "commit"
+    if VERIFY_RE.search(cmd):
+        return "verify"
+    if EDIT_RE.search(cmd):
+        return "edit"
+    if READ_RE.match(family(cmd).split()[0]) or "--help" in cmd:
+        return "read"
+    return "other"
+
+
+def turn_step(steps):
+    for k in ("poll", "build", "verify", "edit", "commit", "read", "other"):
+        if k in steps:
+            return k
+    return "say"
+
+
+def agent_type(p):
+    try:
+        return json.loads(p.with_suffix(".meta.json").read_text()).get("agentType") or "?"
+    except (OSError, ValueError):
+        return "?"
+
+
 def files_since(base, since):
     out = []
     for p in base.glob("*/subagents/agent-*.jsonl"):
@@ -97,14 +155,17 @@ def files_since(base, since):
     return sorted(out)
 
 
-def audit(paths, since=0.0, stall=900.0, until=float("inf")):
+def audit(paths, since=0.0, stall=900.0, until=float("inf"), agent=None):
     fams = collections.defaultdict(lambda: [0, 0.0, 0, 0])  # n, secs, bytes, errors
     wall = collections.defaultdict(lambda: [0, 0.0])
     refusals, errors = collections.Counter(), 0
     runs, calls, stalled = [], 0, [0, 0.0]
     for p in paths:
+        if agent and agent_type(p) != agent:
+            continue
         pend, first, last = {}, None, None
         turns, ctx_first, ctx_last, cache_read, run_stall = 0, 0, 0, 0, 0.0
+        msgs, order, errored = {}, [], set()  # message id -> [ctx, steps, errored-before]
         for line in open(p, encoding="utf-8", errors="replace"):
             try:
                 r = json.loads(line)
@@ -121,18 +182,28 @@ def audit(paths, since=0.0, stall=900.0, until=float("inf")):
                 u = m.get("usage") or {}
                 ctx = sum(u.get(k, 0) for k in ("input_tokens", "cache_read_input_tokens",
                                                  "cache_creation_input_tokens"))
-                if ctx:
+                mid = m.get("id") or r.get("uuid") or len(order)
+                new = mid not in msgs
+                if new:
+                    msgs[mid] = [ctx, set(), bool(errored)]
+                    order.append(mid)
+                    errored = set()
+                if ctx and new:
                     turns += 1
                     ctx_first = ctx_first or ctx
                     ctx_last = ctx
                     cache_read += u.get("cache_read_input_tokens", 0)
                 for b in m.get("content") or []:
-                    if isinstance(b, dict) and b.get("type") == "tool_use" and t:
-                        pend[b["id"]] = (b.get("name", "?"), b.get("input") or {}, ts(t))
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        msgs[mid][1].add(call_step(b.get("name", "?"), b.get("input") or {}))
+                        if t:
+                            pend[b["id"]] = (b.get("name", "?"), b.get("input") or {}, ts(t))
             elif r.get("type") == "user" and isinstance(m.get("content"), list):
                 for b in m["content"]:
                     if not (isinstance(b, dict) and b.get("type") == "tool_result"):
                         continue
+                    if b.get("is_error"):
+                        errored.add(b.get("tool_use_id"))
                     if b.get("tool_use_id") not in pend or not t:
                         continue
                     name, inp, t0 = pend.pop(b["tool_use_id"])
@@ -164,9 +235,35 @@ def audit(paths, since=0.0, stall=900.0, until=float("inf")):
                         else:
                             errors += 1
         if first and turns:
-            runs.append({"file": p.name, "minutes": ((last - first).total_seconds() - run_stall) / 60, "turns": turns,
-                         "ctx_first": ctx_first, "ctx_last": ctx_last, "cache_read": cache_read})
+            seq, worked = [], False
+            for mid in order:
+                ctx, st, err = msgs[mid]
+                if not ctx:
+                    continue
+                k = "recover" if err else turn_step(st)
+                if k == "read" and not worked:
+                    k = "orient"
+                worked = worked or bool(st & {"edit", "build"})
+                seq.append((k, ctx))
+            runs.append({"file": p.name, "agent": agent_type(p),
+                         "minutes": ((last - first).total_seconds() - run_stall) / 60, "turns": turns,
+                         "ctx_first": ctx_first, "ctx_last": ctx_last, "cache_read": cache_read, "steps": seq})
     return runs, calls, wall, fams, refusals, errors, stalled
+
+
+def step_table(runs):
+    """Per step: turns, turn share, median turns per run, context tokens sent, context share."""
+    n = collections.Counter()
+    ctx = collections.Counter()
+    for r in runs:
+        for k, c in r["steps"]:
+            n[k] += 1
+            ctx[k] += c
+    tn, tc = sum(n.values()) or 1, sum(ctx.values()) or 1
+    return {k: {"turns": n[k], "share": round(100 * n[k] / tn, 1),
+                "per_run_median": int(statistics.median(sum(1 for s, _ in r["steps"] if s == k) for r in runs)),
+                "ctx": ctx[k], "ctx_share": round(100 * ctx[k] / tc, 1)}
+            for k in sorted(STEPS, key=lambda k: -ctx[k]) if n[k]}
 
 
 def med(rows, key):
@@ -182,6 +279,8 @@ def main():
                     help="a call longer than S seconds is counted as stalled, not as wall (default 900)")
     ap.add_argument("--dir", type=Path, help="the project transcript dir (default: derived from the repo path)")
     ap.add_argument("--top", type=int, default=20, help="family rows to print (default 20)")
+    ap.add_argument("--turns", action="store_true", help="add the per-turn step split (item 452)")
+    ap.add_argument("--agent", help="only runs of this subagent type (wow_slice, wow_tooling, ...)")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     base = a.dir or default_dir()
@@ -199,7 +298,7 @@ def main():
             return 2
     else:
         since = time.time() - a.days * 86400
-    runs, calls, wall, fams, refusals, errors, stalled = audit(files_since(base, since), since, a.stall, until)
+    runs, calls, wall, fams, refusals, errors, stalled = audit(files_since(base, since), since, a.stall, until, a.agent)
     if not runs:
         print(f"no subagent transcripts under {base} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}")
         return 1
@@ -212,12 +311,15 @@ def main():
         "stalled_calls": stalled[0], "stalled_secs": round(stalled[1]),
     }
     top = sorted(fams.items(), key=lambda kv: -kv[1][1])[: a.top]
+    steps = step_table(runs)
     if a.json:
         json.dump({"summary": summary,
                    "wall": {k: {"n": v[0], "secs": round(v[1])} for k, v in wall.items()},
                    "families": [{"family": k, "n": v[0], "secs": round(v[1]), "kb": v[2] // 1024, "errors": v[3]}
                                 for k, v in top],
-                   "refusals": dict(refusals)}, sys.stdout, indent=1)
+                   "refusals": dict(refusals),
+                   **({"steps": steps, "runs_by_agent": dict(collections.Counter(r["agent"] for r in runs))}
+                      if a.turns else {})}, sys.stdout, indent=1)
         print()
         return 0
     s = summary
@@ -238,6 +340,13 @@ def main():
         print("\nrefusals")
         for k, v in refusals.most_common():
             print(f"  {v:4}  {k}")
+    if a.turns:
+        by_agent = collections.Counter(r["agent"] for r in runs)
+        print("\nturns by step (" + ", ".join(f"{k} {v}" for k, v in by_agent.most_common()) + " runs)")
+        print(f"  {'step':8} {'turns':>6} {'share':>6} {'/run med':>8} {'ctx Mtok':>9} {'ctx share':>9}")
+        for k, v in steps.items():
+            print(f"  {k:8} {v['turns']:6} {v['share']:5.1f}% {v['per_run_median']:8} "
+                  f"{v['ctx'] / 1e6:9.1f} {v['ctx_share']:8.1f}%")
     return 0
 
 
