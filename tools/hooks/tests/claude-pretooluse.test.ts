@@ -4,6 +4,9 @@
  * `bun test tools/hooks/tests` exercises the guard directly. Run: `bun test tools/hooks/tests`.
  */
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { decide } from "../claude-pretooluse.ts";
 
@@ -96,5 +99,32 @@ describe("oversize read rule", () => {
     }
     writeFileSync(`${dir}/log.md`, big);
     expect(oversizeBytes(`${dir}/log.md`)).toBe(200 * 1024);
+  });
+});
+
+describe("big source reads (item 452)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "bigread-"));
+  const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i}`).join("\n") + "\n";
+  writeFileSync(join(dir, "big.cpp"), lines(200));
+  writeFileSync(join(dir, "small.cpp"), lines(10));
+  writeFileSync(join(dir, "notes.md"), lines(200));
+
+  test("sed -n spans over 60 lines are refused; short, piped and redirected ones pass", () => {
+    expect(verdict("sed -n 2820,2920p a.cpp")).toBe("deny");
+    expect(verdict("sed -n '2820,2920p' a.cpp")).toBe("deny");
+    expect(verdict("sed -n -e 1,40p -e 100,140p a.cpp")).toBe("deny");
+    expect(verdict("sed -n 2820,2870p a.cpp")).toBe("allow");
+    expect(verdict("sed -n 1,400p a.cpp | grep foo")).toBe("allow");
+    expect(verdict("sed -n 1,400p a.cpp > /tmp/x")).toBe("allow");
+  });
+
+  test("cat of a source file over 60 lines is refused; small, piped, non-source, variable pass", () => {
+    expect(verdict(`cat ${dir}/big.cpp`)).toBe("deny");
+    expect(verdict(`cd ${dir} && cat big.cpp`)).toBe("deny");
+    expect(verdict(`cat ${dir}/small.cpp`)).toBe("allow");
+    expect(verdict(`cat ${dir}/big.cpp | head -40`)).toBe("allow");
+    expect(verdict(`cat ${dir}/notes.md`)).toBe("allow");
+    expect(verdict("cat $X/big.cpp")).toBe("allow");
+    expect(verdict(`cat ${dir}/missing.cpp`)).toBe("allow");
   });
 });

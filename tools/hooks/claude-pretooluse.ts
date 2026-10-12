@@ -178,7 +178,7 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
 
   if (tool === "Bash") {
     const cmd = String(ti.command ?? "");
-    const rule = bashRule(cmd);
+    const rule = bashRule(cmd, cwd);
     if (rule) return { deny: `noise-guard: ${rule.why}. Cheaper: ${rule.cheaper}.` };
     const wt = isolateWorktreeRefusal(cmd);
     if (wt) return { deny: wt };

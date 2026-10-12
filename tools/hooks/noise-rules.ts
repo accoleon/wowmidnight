@@ -1,4 +1,4 @@
-import { statSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -127,10 +127,73 @@ function denoise(cmd: string): string {
 }
 
 /**
+ * Big-source-read helpers (item 452, 2026-10-12). Slice runs grew their context 17k -> 80-174k by
+ * reading 100+ line spans (`sed -n 2820,2920p SpellAuraEffects.cpp`, `cat spell_advanced_flying.cpp`)
+ * through Bash. A read whose output is piped (head/grep/wc/...), redirected to a file, or sits in a
+ * heredoc is bounded or not a read, so it is exempt.
+ */
+const SOURCE_EXT = /\.(?:cpp|cc|h|hpp|py|ts|sql|lua|dsl)$/;
+const MAX_SPAN = 60;
+
+function readIsBounded(c: string): boolean {
+  return /[|>]|<</.test(c);
+}
+
+/** Total lines the command's `sed -n A,Bp` / `A,+Np` ranges print (0 when it is no such sed). */
+function sedSpan(c: string): number {
+  if (!/\bsed\s+(?:-\S+\s+)*-[a-zA-Z]*n/.test(c) || readIsBounded(c)) return 0;
+  let total = 0;
+  for (const m of c.matchAll(/(\d+),(\+)?(\d+)p/g)) {
+    const a = Number(m[1]);
+    const b = Number(m[3]);
+    total += m[2] ? b + 1 : b - a + 1;
+  }
+  return total;
+}
+
+/** True when a bare `cat FILE` names a source file (known extension) of more than MAX_SPAN lines. */
+function catsBigSource(c: string, cwd: string): boolean {
+  if (readIsBounded(c)) return false;
+  let dir = cwd;
+  for (const seg of c.split(/&&|;/)) {
+    const t = seg.trim();
+    const cd = /^cd\s+(\S+)$/.exec(t);
+    if (cd !== null) {
+      dir = resolve(dir, expandHome(cd[1].replace(/^['"]|['"]$/g, "")));
+      continue;
+    }
+    const m = /^cat\s+(?:-\S+\s+)*(\S+)$/.exec(t);
+    if (m === null) continue;
+    const f = m[1].replace(/^['"]|['"]$/g, "");
+    if (/[$`*?{]/.test(f) || !SOURCE_EXT.test(f)) continue; // unexpandable: cannot measure, allow
+    try {
+      const path = resolve(dir, expandHome(f));
+      if (!statSync(path).isFile()) continue;
+      if (readFileSync(path, "utf8").split("\n").length > MAX_SPAN) return true;
+    } catch {
+      // cannot stat: allow
+    }
+  }
+  return false;
+}
+
+/**
  * Each rule carries its own `cheaper` route (item 385): the Claude Code adapter shows only that one,
  * not the whole `CHEAPER` paragraph, so a refusal costs one sentence of context.
  */
-export const RULES: { test: (cmd: string) => boolean; why: string; cheaper: string }[] = [
+export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string; cheaper: string }[] = [
+  {
+    test: (c) => sedSpan(c) > MAX_SPAN,
+    // item 452, 2026-10-12: see the helpers above.
+    why: "a source span over 60 lines re-enters every later turn's context",
+    cheaper: "read <=60 lines (`sed -n A,+59p`), or `rg -n <symbol> <file>` / `grep -n` to find the lines first",
+  },
+  {
+    test: (c, cwd = process.cwd()) => catsBigSource(c, cwd),
+    // item 452, 2026-10-12: whole-file `cat` of a source file over 60 lines.
+    why: "a whole source file over 60 lines re-enters every later turn's context",
+    cheaper: "`rg -n <symbol> <file>` to find the lines, then `sed -n A,+59p <file>`; or `| head -60`",
+  },
   {
     test: (c) =>
       /\b(?:grep|egrep|fgrep)\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*\b)/.test(c) &&
@@ -174,10 +237,10 @@ export const RULES: { test: (cmd: string) => boolean; why: string; cheaper: stri
 
 
 /** The first rule the (rtk-unwrapped) command trips, or undefined. */
-export function bashRule(cmd: string): (typeof RULES)[number] | undefined {
+export function bashRule(cmd: string, cwd: string = process.cwd()): (typeof RULES)[number] | undefined {
   if (!cmd) return undefined;
   const effective = denoise(cmd);
-  return RULES.find((rule) => rule.test(effective));
+  return RULES.find((rule) => rule.test(effective, cwd));
 }
 
 /** The `why` of the first rule the (rtk-unwrapped) command trips, or undefined. */
