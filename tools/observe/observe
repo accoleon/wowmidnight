@@ -6,11 +6,12 @@
 """observe - look at a running stack (a slice or the live one): console, exec, db, logs, ready.
 
 `console` and `exec` are the only mutating ops (a console line and an exec command can be
-anything); every other op is read-only. Output is bytes end to end: a Server.log carries ANSI
+anything); every other op (db, logs, snapshot, ready, wait, check) is read-only. Output is bytes end to end: a Server.log carries ANSI
 escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`, never Python
 `re`, and commands are read raw (plumbum's decoded `run()` would drop those bytes).
 """
 
+import json
 import os
 import re
 import shlex
@@ -391,7 +392,8 @@ def op_exec(prefix, args, timeout_s, max_bytes, max_lines):
         _unlink(path)
 
 
-def op_db(target, database, sql_arg):
+def db_query(target, database, sql_arg):
+    """Run one SQL string; (rc, cleaned output bytes). Shared by `db` and `check`."""
     sql = f"USE `{database}`; {sql_arg}"
     if target.live:
         cmd = local["docker"]["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore", "-e", sql]
@@ -399,8 +401,135 @@ def op_db(target, database, sql_arg):
         cmd = local["./stack.sh"]["db", target.name, sql]
     proc = cmd.popen(stderr=subprocess.STDOUT)
     out, _ = proc.communicate()
-    _write(strip_mysql_noise(clean(out or b"")))
-    sys.exit(proc.returncode)
+    return proc.returncode, strip_mysql_noise(clean(out or b""))
+
+
+def op_db(target, database, sql_arg):
+    rc, out = db_query(target, database, sql_arg)
+    _write(out)
+    sys.exit(rc)
+
+
+# ---- check: a batch of DB and log assertions in one call (item 452) -------------------------
+_CHECK_OPS = ("==", "!=", "<=", ">=", "<", ">", "~=")
+_CHECK_READONLY_RE = re.compile(r"\s*(select|show|describe|desc|explain)\b", re.I)
+
+
+class CheckError(Exception):
+    def __init__(self, lineno, msg):
+        super().__init__(f"line {lineno}: {msg}")
+
+
+def parse_check(text):
+    """Parse a check file into [{line, kind, database|log, arg, op, want}]; raise CheckError.
+
+    Pure: one assertion per line, `#` comments and blank lines skipped, shlex-split cells:
+      db [<database>] "<sql>" <op> <value>   |   log [<logname>] "<regex>" <op> <n>
+    """
+    out = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        try:
+            toks = shlex.split(raw, comments=False)
+        except ValueError as e:
+            raise CheckError(lineno, f"bad quoting: {e}")
+        if not toks or toks[0] not in ("db", "log"):
+            raise CheckError(lineno, "a line starts with db or log")
+        kind, rest = toks[0], toks[1:]
+        if len(rest) not in (3, 4):
+            raise CheckError(lineno, f'expected {kind} [<name>] "<arg>" <op> <value>')
+        name = rest[0] if len(rest) == 4 else ("characters" if kind == "db" else "Server.log")
+        arg, op, want = rest[-3:]
+        if op not in _CHECK_OPS:
+            raise CheckError(lineno, f"unknown op {op!r} (one of {' '.join(_CHECK_OPS)})")
+        if kind == "db":
+            if re.fullmatch(r"[A-Za-z0-9_]+", name) is None:
+                raise CheckError(lineno, f"bad database name {name!r}")
+            if not _CHECK_READONLY_RE.match(arg):
+                raise CheckError(lineno, "db lines must be SELECT/SHOW/DESCRIBE/EXPLAIN (check is read-only)")
+        else:
+            if "/" in name or name in ("", ".", ".."):
+                raise CheckError(lineno, f"log is a file name under logs/worldserver/, got {name!r}")
+            if op != "~=" and _as_number(want) is None:
+                raise CheckError(lineno, f"log count wants a number, got {want!r}")
+        out.append({"line": lineno, "kind": kind, "name": name, "arg": arg, "op": op, "want": want})
+    return out
+
+
+def _as_number(s):
+    try:
+        return float(s)
+    except (TypeError, ValueError):
+        return None
+
+
+def compare(got, op, want):
+    """got/want are strings; numeric compare when both parse as numbers, else string."""
+    if op == "~=":
+        try:
+            return re.search(want, got) is not None
+        except re.error:
+            return False
+    a, b = _as_number(got), _as_number(want)
+    if a is None or b is None:
+        a, b = got, want
+    return {"==": a == b, "!=": a != b, "<": a < b, "<=": a <= b, ">": a > b, ">=": a >= b}[op]
+
+
+def first_cell(out):
+    """First column of the first data row of mysql batch output (line 1 is the header)."""
+    rows = [ln for ln in out.decode("utf-8", "replace").split("\n") if ln != ""]
+    return rows[1].split("\t")[0] if len(rows) > 1 else ""
+
+
+def op_check(target, path, as_json):
+    try:
+        text = Path(path).read_text(encoding="utf-8", errors="replace")
+    except OSError as e:
+        die(f"cannot read check file {path}: {e}")
+    try:
+        items = parse_check(text)
+    except CheckError as e:
+        _werr(_b(f"observe: check: {e}\n"))
+        sys.exit(2)
+    for it in items:  # validate every log regex before anything runs
+        if it["kind"] == "log":
+            rc, _ = run_bytes(local["grep"]["-E", "-e", it["arg"]], stdin=subprocess.DEVNULL,
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            if rc not in (0, 1):
+                _werr(_b(f"observe: check: line {it['line']}: invalid regex: {it['arg']}\n"))
+                sys.exit(2)
+    logdir = os.path.dirname(target.logfile)
+    results = []
+    for it in items:
+        if it["kind"] == "db":
+            rc, out = db_query(target, it["name"], it["arg"])
+            if rc != 0:
+                got, ok = "error: " + out.decode("utf-8", "replace").strip().replace("\n", " ")[:80], False
+            else:
+                got = first_cell(out)
+                ok = compare(got, it["op"], it["want"])
+        else:
+            lp = os.path.join(logdir, it["name"])
+            if not os.path.isfile(lp):
+                got, ok = "missing", False
+            else:
+                rc, out = run_bytes(local["grep"]["-acE", "-e", it["arg"], lp])
+                got = str(int(out.strip() or 0)) if rc in (0, 1) else "error"
+                ok = rc in (0, 1) and compare(got, it["op"], it["want"])
+        results.append({"line": it["line"], "kind": it["kind"], "ok": ok, "got": got,
+                        "op": it["op"], "want": it["want"], "text": it["arg"]})
+    npass = sum(r["ok"] for r in results)
+    nfail = len(results) - npass
+    if as_json:
+        _write(_b(json.dumps([{k: v for k, v in r.items() if k != "text"} for r in results]) + "\n"))
+    else:
+        lines = [f"{'PASS' if r['ok'] else 'FAIL'}  {r['line']}  {r['kind']}  {r['got']} {r['op']} {r['want']}"
+                 f"  {r['text'][:60]}" for r in results]
+        lines.append(f"check: {npass} passed, {nfail} failed")
+        _write(_b("\n".join(lines) + "\n"))
+    sys.exit(1 if nfail else 0)
 
 
 def _bounded_logs(what, data, rc):
@@ -741,8 +870,8 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `ready` and `wait`
-    are read-only.
+    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `ready`, `wait` and
+    `check` are read-only.
     """
     ctx.obj = resolve_target(target)
 
@@ -855,6 +984,27 @@ def wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch
     """
     install_stop_handlers()
     op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch)
+
+
+@cli.command()
+@click.option("--json", "as_json", is_flag=True, default=False, help="print a list of {line, kind, ok, got, op, want}")
+@click.argument("file", type=click.Path())
+@click.pass_obj
+def check(target, as_json, file):
+    """Run a file of DB and log assertions in ONE call (read-only); exit 0 all pass, 1 any fail, 2 parse error.
+
+    One assertion per line; `#` comments and blank lines are ignored:
+
+    \b
+      db [<database>] "<sql>" <op> <value>   first cell of the result (database default: characters)
+      log [<logname>] "<regex>" <op> <n>     matching-line count (log default: Server.log)
+    \b
+    ops: == != < <= > >= ~=  (~= is a regex match on the cell; numeric compare when both sides are
+    numbers). db lines must be SELECT/SHOW/DESCRIBE/EXPLAIN. Every line runs; a parse error runs nothing.
+    A slice keeps its check file in its tree (stacks/active/<slice>/tree/docs/evidence/<set>/<name>.check)
+    and reruns it as acceptance.
+    """
+    op_check(target, file, as_json)
 
 
 def main():

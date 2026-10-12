@@ -32,6 +32,8 @@
 #                     restart 3 (fake inspect state), --from now skips old lines, usage errors 2
 #   snapshot       -> one verdict block (readiness/binary/bots/migrations, item 386): absent
 #                     evidence is a `missing:<why>` field and the command still exits 0
+#   check          -> (item 452) a file of db/log assertions in one call: parse (quoted SQL), each op,
+#                     numeric vs string, ~= regex, json, non-SELECT refused, parse error exit 2
 #   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
 #                     tty is exit 2 (a scratch root with a fake observe, no docker)
 #
@@ -727,5 +729,63 @@ run_split live exec -- --max-lines 5
 exit_is "exec after -- exits 0" 0 "$RC"
 contains "exec after -- keeps --max-lines as a command arg" \
     "ARGS:exec -i wowmidnight-worldserver --max-lines 5" "$(cat "$DOCKER_LOG")"
+
+# ------------------------------------------------------------------ check (item 452)
+# A fake docker answers every mysql call with a header + the row in $DB_ROW; the log fixture is
+# the live Server.log under the scratch root. Parsing happens before anything runs.
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'cell\tother\n%s\n' "$DB_ROW"
+FAKE
+mkdir -p "$ROOT/logs/worldserver"
+printf 'alpha one\nalpha two\nbeta\n' >"$ROOT/logs/worldserver/Server.log"
+printf 'bots a\n' >"$ROOT/logs/worldserver/Bots.log"
+export DB_ROW=$'10\tzz'
+CHK="$TMP/c.check"
+chk() { printf '%s\n' "$@" >"$CHK"; run_split live check "$CHK"; }
+
+: >"$CHK"
+run_split live check "$CHK"
+exit_is "empty check file exits 0" 0 "$RC"
+contains "empty check file verdict" "check: 0 passed, 0 failed" "$OUT"
+
+chk '# comment' '' 'db "select 1" == 10' 'db world "SELECT 1" > 9' 'db "show tables" ~= ^1' \
+    'log "alpha" == 2' 'log Bots.log "bots" >= 1' 'log "^beta$" != 0' 'db "select 1" == 10.0'
+exit_is "all-pass check exits 0" 0 "$RC"
+contains "all-pass verdict" "check: 7 passed, 0 failed" "$OUT"
+contains "numeric compare: 10 > 9 passes (string compare would not)" "PASS  4  db  10 > 9" "$OUT"
+contains "10 == 10.0 numerically" "PASS  9  db  10 == 10.0" "$OUT"
+
+chk 'db "select 1" == 11' 'log "alpha" < 2' 'log "nomatch" == 0' 'db "select 1" ~= ^2' 'db "select 1" <= 9' 'log Nope.log "x" == 0'
+exit_is "any failure exits 1" 1 "$RC"
+contains "failure verdict" "check: 1 passed, 5 failed" "$OUT"
+contains "FAIL row shows got op want" "FAIL  1  db  10 == 11" "$OUT"
+contains "missing log is a FAIL" "FAIL  6  log  missing == 0" "$OUT"
+
+DB_ROW=abc chk 'db "select 1" < abd' 'db "select 1" > abd'
+contains "string compare when not numeric" "PASS  1  db  abc < abd" "$OUT"
+contains "string compare fails the other way" "FAIL  2  db  abc > abd" "$OUT"
+
+chk 'db "select 1" == 10' 'log "alpha" == 2'
+run_split live check --json "$CHK"
+contains "json row" '"line": 1, "kind": "db", "ok": true, "got": "10", "op": "==", "want": "10"' "$OUT"
+
+: >"$DOCKER_LOG"
+chk 'db "select 1" == 10' 'db "DROP TABLE x" == 1'
+exit_is "non-SELECT db line is a parse error" 2 "$RC"
+contains "refusal names the line" "line 2" "$ERR"
+[ ! -s "$DOCKER_LOG" ] && printf 'PASS  parse error runs nothing\n' || { printf 'FAIL  parse error ran docker\n' >&2; FAILS=$((${FAILS:-0}+1)); }
+chk 'db "update t set a=1" == 1'
+exit_is "UPDATE refused" 2 "$RC"
+chk 'db "select 1" ?? 1'
+exit_is "unknown op is a parse error" 2 "$RC"
+chk 'bogus "x" == 1'
+exit_is "unknown kind is a parse error" 2 "$RC"
+chk 'db "select 1 == 1'
+exit_is "unbalanced quote is a parse error" 2 "$RC"
+chk 'log "(" == 1'
+exit_is "invalid log regex is exit 2" 2 "$RC"
+chk 'log "alpha" == many'
+exit_is "log count must be numeric" 2 "$RC"
 
 finish "observe selftest"
