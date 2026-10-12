@@ -199,7 +199,7 @@ guard: `stack.sh rm` refuses a worktree with uncommitted work, `--force` discard
 `--stale` sweep keeps such a stack rather than destroying it (docs/traps.md, *a slice must commit
 before it reaps*).
 All of them are run by one entry point, `./check.sh` (`--fast` is the tier with no docker and no
-runtime trees, ~11 s in parallel, that the installed pre-commit hook runs; `tools/tests/README.md` lists the suites). `docs/traps-index.md` is the
+runtime trees, ~6.5 s in parallel, that the installed pre-commit hook runs; `tools/tests/README.md` lists the suites). `docs/traps-index.md` is the
 generated trap -> guard -> test map.
 
 **Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and

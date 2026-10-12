@@ -10,7 +10,7 @@
 # guarded, this proves the guards still run.
 #
 #   ./check.sh            every suite
-#   ./check.sh --fast     the docker-free tier (no runtime trees; ~11 s at -j8, 23 s serial,
+#   ./check.sh --fast     the docker-free tier (no runtime trees; ~6.5 s at -j8, 23 s serial,
 #                         2026-10-11 - it was ~1.8 s when written) — what the pre-commit
 #                         hook runs
 #   ./check.sh --list     print the suites and exit
@@ -136,8 +136,8 @@ BUN_ALL=(
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
 )
-# The fast tier: no docker, no runtime trees (~11 s at -j8 on 2026-10-11, bounded by
-# .pi/extensions/tests/task.ts at ~9 s; it was ~1.8 s when the tier was cut). The docker-free but
+# The fast tier: no docker, no runtime trees (~6.5 s at -j8 on 2026-10-11, bounded by
+# usage/task.ts selftests at ~5 s each; it was ~1.8 s when the tier was cut). The docker-free but
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
     tools/bot-config/tests/selftest.sh
