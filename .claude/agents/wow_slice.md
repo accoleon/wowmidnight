@@ -98,7 +98,7 @@ fix, then re-run the same command to prove the change.
      one line per step (`launch`, `enter-world`, `type .go xyz ...`, `key Return`, `click @spot`,
      `wait-log '<re>' [n] [timeout]`, `console '<gm line>'`, `wait-db "<sql>" == v [timeout]`,
      `assert-log '<re>' >= n`, `shot <label>`); the first failure stops it non-zero. Wait on
-     `wait-log`/`wait-db`, not `sleep`. The verb list: `python3 tools/client-testing/client-actions.py --list`.
+     `wait-log`/`wait-db`, not `sleep`. The verb list: `python3 tools/client-testing/client-actions.py --schema | jq -r '.verbs[]|"\(.name) \(.args)"'`.
    - **Batch the acceptance checks** into `docs/evidence/<set>/<name>.check` and run
      `tools/observe/observe <slice> check <file>` (one line each: `db [database] "<SELECT ...>" <op> <v>` or
      `log [Log.log] "<re>" <op> <n>`; ops `== != < <= > >= ~=`): one PASS/FAIL table per call, rerun
