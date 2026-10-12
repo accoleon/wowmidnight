@@ -427,7 +427,9 @@ async function main(): Promise<void> {
 			graceMs: 30,
 			killWaitMs: 200,
 			pollMs: 5,
-			drainMs: 5000,
+			// `close` never arrives in this fixture, so the drain always runs out; 5000 cost 4.8 s of
+			// every pre-commit run (item 447, 2026-10-11).
+			drainMs: 200,
 			signal: signal as unknown as AbortSignal,
 			platform: "linux",
 			spawnFn: (() => fakeProc) as never,
