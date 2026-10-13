@@ -25,6 +25,7 @@ blockers() { "$BUN" -e 'const p=JSON.parse(require("fs").readFileSync(process.ar
 
 mkdir -p "$ROOT/framework/lib" "$ROOT/configs/bots.d" "$ROOT/trinitycore/src/server/worldserver" "$FIX/bin"
 cp "$GUARDS" "$ROOT/framework/lib/guards.mjs"
+cp "$(dirname "$GUARDS")/live-health.mjs" "$ROOT/framework/lib/live-health.mjs"
 cat > "$FIX/bin/docker" <<'EOF'
 #!/usr/bin/env bash
 case "$1 $2" in

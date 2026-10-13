@@ -66,6 +66,7 @@
  *     is given after checking each. `--check` exits non-zero when blocked.
  *
  *   promotion    [--check] [--json] [--diagnostics]
+  promotion-watch [--watch-sec 90] [--ready-timeout 240] [--json]   readiness, then restart/segfault/log-line watch of the live worldserver (read-only)
  *     Is it safe to rebuild the image from the branch tree and re-stand the LIVE stack?
  *     Refuses (each is a failure that already happened):
  *       * the framework bundle does not replay onto upstream;
@@ -129,8 +130,10 @@
 
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, realpathSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { freemem } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
 
 const DEFAULTS = {
   upstream: "origin/master",
@@ -144,6 +147,7 @@ const DEFAULTS = {
   composeFile: "docker-compose.yml",
   liveConf: "configs/worldserver.conf",
   botsConf: "configs/bots.d/bots.conf",
+  logAllowlist: "framework/promote-log-allowlist.txt",
   distConf: "trinitycore/src/server/worldserver/worldserver.conf.dist",
   sqlMigration: "tools/sql-migration/wow-sql-migration",
   roadmap: "tools/roadmap/roadmap",
@@ -1070,6 +1074,16 @@ export function renderPrune(d, cfg = DEFAULTS) {
 // promotion snapshot + guards (the conf scan, the sql scan, the drift triple, the live stack)
 // ---------------------------------------------------------------------------------------------
 
+/// The live worldserver's log directory. `logs/` is a runtime symlink that exists only in the main
+/// checkout, so a worktree resolves it through the git common dir (the main checkout's .git).
+export function liveLogsDir(root) {
+  const here = `${root}/logs/worldserver`;
+  if (existsSync(here)) return here;
+  const common = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
+  const top = (common.stdout ?? "").trim();
+  return top ? `${dirname(top)}/logs/worldserver` : here;
+}
+
 export async function promotionSnapshot(runner, cfg = runner.cfg) {
   const { run, git, gitc } = runner;
   const head = gitc(["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -1147,12 +1161,15 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
     live: lines(`${live.out}\n${live.err}`)[0] || `(no banner; docker exec exited ${live.code})`,
   };
 
-  const inspect = run("docker", ["inspect", "-f", "{{.Name}} {{.RestartCount}}", cfg.live.world, cfg.live.bnet]);
-  const restarts = lines(inspect.out).map((line) => {
-    const [name = "", count = "?"] = line.trim().split(/\s+/);
-    return { name: name.replace(/^\//, ""), count };
-  });
-  if (!restarts.length) restarts.push({ name: "(docker inspect failed)", count: inspect.err || `exit ${inspect.code}` });
+  const inspect = run("docker", ["inspect", "-f", INSPECT_FORMAT, cfg.live.world, cfg.live.bnet]);
+  const restarts = parseInspect(inspect.out);
+  if (!restarts.length) restarts.push({ name: "(docker inspect failed)", count: inspect.err || `exit ${inspect.code}`, created: "", startedAt: "", restartedSinceCreate: false });
+  // Restarted since the last promotion? Evidence for a WARNING (item 490) - never a blocker.
+  const worldRestart = restarts.find((r) => r.name === cfg.live.world);
+  const restartEvidence =
+    worldRestart && worldRestart.restartedSinceCreate
+      ? restartCause(run, worldRestart, { logFile: resolve(liveLogsDir(runner.root), "Server.log"), container: cfg.live.world })
+      : null;
 
   const ports = [...lines(run("docker", ["port", cfg.live.world]).out), ...lines(run("docker", ["port", cfg.live.bnet]).out)];
   const botsRun = run("docker", ["exec", cfg.live.db, "mysql", ...cfg.dbUser, "-N", "-B", "characters", "-e", "SELECT COUNT(*) FROM characters WHERE online=1"]);
@@ -1252,6 +1269,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       framework,
       binaries,
       restarts,
+      restartEvidence,
       ports,
       bots,
       stackRows,
@@ -1510,6 +1528,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
   );
   for (const p of d.plan) out.push(`           ${p}`);
   if (d.planError) out.push(`           plan unavailable: ${d.planError}`);
+  out.push(...renderRestartBlock(d.restarts.find((r) => r.name === cfg.live.world), d.restartEvidence).map((l) => l.replace(/^  restarts     :/, "restarts :").replace(/^ {2}(?=\S)/, "")));
 
   if (diagnostics) {
     out.push(
@@ -1668,10 +1687,10 @@ const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|prune|prom
 Exit codes: 0 ok, 1 blocked, 2 usage, 3 environment.`;
 
 function parseArgs(argv) {
-  const opts = { op: null, json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
+  const opts = { watchSec: 90, readyTimeoutSec: 240, op: null, json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "check" || a === "integration" || a === "prune" || a === "promotion") opts.op = a;
+    if (a === "check" || a === "integration" || a === "prune" || a === "promotion" || a === "promotion-watch") opts.op = a;
     else if (a === "--json") opts.json = true;
     else if (a === "--diagnostics") opts.diagnostics = true;
     else if (a === "--check") opts.check = true;
@@ -1680,6 +1699,8 @@ function parseArgs(argv) {
     else if (a === "--rebase") opts.rebase = true;
     else if (a === "--ref") opts.ref = argv[++i] ?? null;
     else if (a === "--of") opts.of = argv[++i] ?? null;
+    else if (a === "--watch-sec") opts.watchSec = Number(argv[++i]);
+    else if (a === "--ready-timeout") opts.readyTimeoutSec = Number(argv[++i]);
     else if (a === "--root") opts.root = argv[++i] ?? null;
     else if (a === "--branches") opts.branches = (argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--help" || a === "-h") return { help: true };
@@ -1916,6 +1937,7 @@ async function main(argv) {
         binaries: d.binaries,
         ports: d.ports,
         restarts: d.restarts,
+        restartEvidence: d.restartEvidence,
         bots: d.bots,
         missingConfKeys: d.conf.missing,
         conf: d.conf,
@@ -1932,6 +1954,26 @@ async function main(argv) {
       },
       text,
       guards.blockers.length && opts.check ? 1 : 0,
+    );
+  }
+
+  if (opts.op === "promotion-watch") {
+    // The post-promotion watch (item 490): the SAME implementation `wow_promotion` runs after the re-stand.
+    const allowlistFile = `${root}/${DEFAULTS.logAllowlist}`;
+    const r = await watchLive({
+      run: runner.run,
+      container: DEFAULTS.live.world,
+      logsDir: liveLogsDir(root),
+      allowlistFile,
+      watchSec: opts.watchSec,
+      readyTimeoutSec: opts.readyTimeoutSec,
+      readiness: (sec) =>
+        runner.run("bash", ["-c", 'source tools/stack/readiness.sh && wait_for_marker "$1" "$2" "$3"', "_", DEFAULTS.live.world, READY_MARKER, String(sec)]).code === 0,
+    });
+    return emit(
+      { op: "promotion-watch", verdict: r.ok ? "ok" : "blocked", blockers: r.reasons, offenders: r.offenders, notes: r.notes, stats: r.stats },
+      renderWatch(r),
+      r.ok ? 0 : 1,
     );
   }
 

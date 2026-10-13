@@ -60,6 +60,7 @@ make_root() { # make_root <dir> [with-work-sh]
     local root="$1" with_ws="${2:-0}"
     mkdir -p "$root/framework/lib" "$root/configs" "$root/stacks" "$root/tools/stack"
     cp "$GUARDS" "$root/framework/lib/guards.mjs"
+    cp "$(dirname "$GUARDS")/live-health.mjs" "$root/framework/lib/live-health.mjs"
     # `framework/work.sh` sources the shared readiness gate at its top and dies without it, so the
     # fixture root carries the real file (its functions are only *called* where this suite stubs
     # docker). Without it every integrate/publish assertion in sections B and E fails on
@@ -322,6 +323,7 @@ mkdir -p "$FIX/D/cwd space" "$FIX/D/cwd#hash" "$FIX/D/cwd%pct"
 SPACE="$FIX/D/guards space test"; HASH="$FIX/D/ha#sh"; PCT="$FIX/D/pct%dir"
 mkdir -p "$SPACE" "$HASH" "$PCT"
 cp "$GUARDS" "$SPACE/guards.mjs"; cp "$GUARDS" "$HASH/guards.mjs"; cp "$GUARDS" "$PCT/guards.mjs"
+for d in "$SPACE" "$HASH" "$PCT"; do cp "$(dirname "$GUARDS")/live-health.mjs" "$d/live-health.mjs"; done
 ln -sf "$GUARDS" "$FIX/D/guards-link.mjs"
 run_in() { # run_in <cwd> <cmd...> ; like run(), but from another directory
     local d="$1"; shift

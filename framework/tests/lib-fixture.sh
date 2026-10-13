@@ -98,6 +98,7 @@ make_root() {
     cp "${WORK_SRC:-$repo/framework/work}" "$root/framework/work"
     chmod +x "$root/framework/work"
     cp "$repo/framework/lib/guards.mjs" "$root/framework/lib/guards.mjs"
+    cp "$repo/framework/lib/live-health.mjs" "$root/framework/lib/live-health.mjs"
     # work.sh sources this at its top and dies without it (AGENTS.md: the shared readiness gate).
     cp "$repo/tools/stack/readiness.sh" "$root/tools/stack/readiness.sh"
     # The real migration tool (guards delegates to it); it reads the stub docker's empty updates table.

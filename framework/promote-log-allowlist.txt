@@ -1,0 +1,22 @@
+# Known-benign ERROR/WARN lines for the post-promotion watch (item 490).
+#
+# `framework/lib/live-health.mjs` scans Server.log (this boot) and Bots.log for lines that carry an ERROR,
+# FATAL or WARN level prefix (Appender flag 2) and fails the watch on any that match no pattern here.
+#
+# Format: one POSIX/JS extended regex per line; blank lines and lines starting with `#` are ignored.
+# A pattern is matched (unanchored unless you anchor it) against the line text AFTER the level prefix.
+# To add one: take the offending line the watch printed, strip the level prefix, replace the varying
+# numbers with [0-9]+, escape regex metacharacters, and add it with a comment saying why it is benign.
+# Keep it narrow - a broad pattern hides real regressions.
+#
+# Seeded 2026-10-13 from the boot noise in the live Server.log (before the prefix existed, so the level of
+# each was read from its TC_LOG_* call site).
+
+# AreaTrigger.cpp: TC_LOG_ERROR, client-data create properties this core has no row for.
+AreaTrigger \(AreaTriggerCreatePropertiesId: \(Id: [0-9]+, IsCustom: [0-9]+\)\) not created\. Invalid areatrigger create properties id
+# TerrainMgr.cpp: TC_LOG_WARN, map tiles without mmaps (unreleased map areas).
+^Could not load [MV]MAP name:
+# Spell script validation against the 12.x client data (SpellScript.cpp).
+^SpellScriptBase::Validate(SpellInfo|SpellEffect): Spell [0-9]+ does not
+^Spell `[0-9]+` did not pass Validate\(\) function of script
+^Spell `[0-9]+` Effect `.*` of script `[a-z_0-9]+` did not match dbc effect data

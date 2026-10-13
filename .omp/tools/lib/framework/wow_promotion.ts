@@ -23,6 +23,8 @@
  *
  *   op=report (default)   every check, nothing written
  *   op=check              the same checks, with a verdict line (non-zero when blocked)
+ *   op=watch              read-only: readiness, then 90 s of restart / segfault / un-allowlisted ERROR|WARN
+ *                         detection on the CURRENT live boot (the same watch `promote` ends with, item 490)
  *   op=promote            run the checks, refuse if any failed, then `framework/work.sh promote` and verify
  *
  * Reports are CONCISE by default; `diagnostics: true` adds the full scan (every missing key with its
@@ -38,7 +40,7 @@ import { subagentLiveRefusal } from "../subagent_guard.ts";
 import { runGuards as guardsRun } from "./guards.ts";
 
 /// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
-export const OPS = ["report", "check", "promote"] as const;
+export const OPS = ["report", "check", "watch", "promote"] as const;
 
 const WORK_SH = "./framework/work.sh";
 const LIVE_WORLDSERVER = "wowmidnight-worldserver";
@@ -56,7 +58,9 @@ type GuardPayload = {
   framework?: { tip: string; upstream: string; ahead: number; behind: number; bundle: string; bundleInSync: boolean; applies: boolean; appliesLine: string };
   tree?: { branch: string; sha: string; dirty: string[]; cherryPick?: string };
   ports?: string[];
-  restarts?: { name: string; count: string }[];
+  restarts?: { name: string; count: string; created?: string; startedAt?: string; restartedSinceCreate?: boolean }[];
+  offenders?: string[];
+  notes?: string[];
   bots?: string;
   sql?: {
     error: string | null;
@@ -105,13 +109,15 @@ const factory: CustomToolFactory = (pi) => {
       "delegated to `tools/sql-migration/wow-sql-migration check --json`, the ONE implementation, which this " +
       "gate runs and forwards. `promote` " +
       "refuses when any check fails, then runs `framework/work.sh promote` and verifies the image/live " +
-      "banner, the bots online, the RestartCount (no crash-loop) and the ports, before/after on one screen. " +
+      "banner, the bots online and the ports, before/after on one screen, then a post-promotion watch " +
+      "(readiness, 90 s of restart / kernel-segfault / un-allowlisted ERROR|WARN detection - `watch: ok` or " +
+      "`watch: FAILED - <reasons>`). `watch` runs only that watch against the current live boot. " +
       "Reports are concise by default; set `diagnostics` for the full scan.",
     parameters: pi.zod.object({
       op: pi.zod
         .enum([...OPS])
         .optional()
-        .describe("report (default): print every check, write nothing · check: the same with a verdict · promote: refuse if a check fails, then rebuild + re-stand the live stack"),
+        .describe("report (default): print every check, write nothing · check: the same with a verdict · watch: read-only readiness + 90 s health watch of the current live boot · promote: refuse if a check fails, then rebuild + re-stand the live stack, then watch"),
       diagnostics: pi.zod
         .boolean()
         .optional()
@@ -131,6 +137,22 @@ const factory: CustomToolFactory = (pi) => {
       }
 
       onUpdate?.({ content: [{ type: "text", text: `framework promotion ${op}` }], details: { phase: "scan" } });
+
+      if (op === "watch") {
+        const w = await guardsRun<GuardPayload>(pi, ["promotion-watch"], signal);
+        if (!w.payload) {
+          return {
+            content: [{ type: "text", text: `framework promotion watch: ${w.error}` }],
+            details: { op, error: w.error, stdout: w.raw, stderr: w.err },
+            isError: true,
+          };
+        }
+        return {
+          content: [{ type: "text", text: (w.payload.report ?? []).join("\n") }],
+          details: { op, verdict: w.payload.verdict, reasons: w.payload.blockers ?? [], offenders: w.payload.offenders ?? [] },
+          isError: w.payload.verdict !== "ok",
+        };
+      }
 
       const flags = ["promotion"];
       if (params.diagnostics) flags.push("--diagnostics");
@@ -227,10 +249,12 @@ const factory: CustomToolFactory = (pi) => {
         };
       }
       const a = after.payload;
-      const crashed = (a.restarts ?? []).some((r) => {
-        const before = Number((p.restarts ?? []).find((x) => x.name === r.name)?.count ?? "-1");
-        return Number(r.count) > Math.max(before, 0);
-      });
+      // `--force-recreate` resets RestartCount to 0, so the before/after count compare can never see a
+      // crash; the watch (readiness, then 90 s of restart / segfault / ERROR|WARN detection) is the check.
+      onUpdate?.({ content: [{ type: "text", text: "post-promotion watch (readiness + 90 s)" }], details: { phase: "watch" } });
+      const wr = await guardsRun<GuardPayload>(pi, ["promotion-watch"], signal);
+      const watchLines = wr.payload ? (wr.payload.report ?? []) : [`watch: FAILED - the watch could not run: ${wr.error}`];
+      const crashed = !wr.payload || wr.payload.verdict !== "ok";
       const landed = !!a.drift?.inSync;
       const portsChanged = (p.ports ?? []).join("|") !== (a.ports ?? []).join("|");
 
@@ -245,10 +269,10 @@ const factory: CustomToolFactory = (pi) => {
         `  ports        : ${portsChanged ? `CHANGED - ${(p.ports ?? []).join(" | ") || "(none)"} -> ${(a.ports ?? []).join(" | ") || "(none)"}` : `${(a.ports ?? []).join(" | ") || "(none)"}`}`,
         `  bundle       : ${a.framework?.bundle}${a.framework?.bundleInSync ? " (in sync)" : " (DRIFT - publish)"}; ${a.framework?.appliesLine}`,
       );
-      if (crashed)
-        lines.push(`  WARNING      : RestartCount climbed - a container is crash-looping (docker logs --tail 100 ${LIVE_WORLDSERVER})`);
+      if (crashed) lines.push(`  WARNING      : the post-promotion watch failed (docker logs --tail 100 ${LIVE_WORLDSERVER})`);
       if (!landed) lines.push("  WARNING      : the live binary still differs from the image's after the re-stand");
-      if (!crashed && landed) lines.push("  ok           : image == live, RestartCount unchanged, ports as before");
+      if (!crashed && landed) lines.push("  ok           : image == live, the watch passed, ports as before");
+      lines.push("", "=== post-promotion watch ===", ...watchLines, "");
       lines.push(
         `  outer repo   : ${(a.strays ?? []).length ? `${(a.strays ?? []).length} stray write(s), ${(a.liveStrays ?? []).length} live-surface` : "clean"}`,
         ...(a.warnings ?? []).map((w) => `  WARNING      : ${w}`),
@@ -264,6 +288,7 @@ const factory: CustomToolFactory = (pi) => {
         details: {
           ...details,
           verdict: run.code === 0 && landed && !crashed ? "ok" : "blocked",
+          watch: wr.payload ? { verdict: wr.payload.verdict, reasons: wr.payload.blockers ?? [], offenders: wr.payload.offenders ?? [] } : { error: wr.error },
           exitCode: run.code,
           before: {
             tip: p.framework?.tip,

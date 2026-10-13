@@ -105,6 +105,7 @@ SH_ALL=(
     # regression. (A comment line must not start with that word: shellcheck reads it as a directive.)
     tools/tests/shellcheck.sh
     framework/tests/guards-fixture.sh
+    framework/tests/live-health.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
     # The framework/work.sh parity suite (roadmap 391): every verb exercised against a disposable
@@ -173,6 +174,7 @@ SH_FAST=(
     tools/tests/cli-contract.sh
     tools/tests/shellcheck.sh
     framework/tests/guards-fixture.sh
+    framework/tests/live-health.sh
     framework/tests/guards-drift.sh
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
     "python3 tools/rotation-dsl/compile_dsl.py --check"
