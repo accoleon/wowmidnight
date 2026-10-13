@@ -48,6 +48,11 @@ check("bad regex is an error", threw, true);
 check("sinceLastBoot", H.sinceLastBoot("old\n<Ctrl-C> to stop.\nnew1\nnew2"), "new1\nnew2");
 check("linesBeforeLastBoot", H.linesBeforeLastBoot("a\nb\nc\n<Ctrl-C> to stop.\nz", 2), ["b", "c"]);
 check("no earlier boot", H.linesBeforeLastBoot("<Ctrl-C> to stop.\nz"), null);
+// the boot starts at its banner, not at the marker: a fresh Server.log holds no previous run (live 2026-10-13)
+check("fresh log is not a previous run", H.linesBeforeLastBoot("INFO  TrinityCore rev. abc (bots branch)\nINFO  <Ctrl-C> to stop.\nz"), null);
+check("previous run ends before the banner", H.linesBeforeLastBoot("x\nlast words\nTrinityCore rev. abc\nbanner art\n<Ctrl-C> to stop.\nz", 2), ["x", "last words"]);
+check("previous run read until StartedAt", (({ lines, source }) => [lines, source.includes("until StartedAt")])(H.preBootTail((cmd, args) => ({ code: args.includes("--until") ? 0 : 1, out: "a\nlast words\n", err: "" }), { logFile: "", container: "w", n: 1, startedAt: "2026-10-13T21:46:47.1Z" })), [["last words"], true]);
+check("fallback reaches the container log", H.preBootTail((cmd) => ({ code: 0, out: "old\nTrinityCore rev. a\n<Ctrl-C> to stop.\ncrash here\nTrinityCore rev. a\n<Ctrl-C> to stop.\nnow", err: "" }), { logFile: "", container: "w", n: 1 }).lines, ["crash here"]);
 
 // segfault probe, with and without journal access
 const jr = { code: 0, out: "Oct 13 kernel: worldserver[1]: segfault at 0 ip x\nOct 13 kernel: other\nOct 13 kernel: worldserver[2]: segfault at 1", err: "" };

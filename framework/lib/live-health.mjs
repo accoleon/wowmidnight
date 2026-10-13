@@ -63,11 +63,18 @@ export function kernelSegfaults(run, since) {
   return { count: hits.length, last: hits.length ? hits[hits.length - 1] : "", error: "" };
 }
 
-/** The last `n` lines before the LAST boot marker of `text`, or null when there are none. */
+/** The first line of a boot: the revision banner, printed a few lines *above* BOOT_MARKER. */
+export const BOOT_BANNER = "TrinityCore rev. ";
+
+/** The last `n` lines before the LAST boot of `text`, or null when there are none. The boot starts at the
+ *  banner that precedes the last BOOT_MARKER, not at the marker: cutting at the marker would return the
+ *  current boot's own banner as the "previous run" (seen live 2026-10-13, item 490). */
 export function linesBeforeLastBoot(text, n = 10, marker = BOOT_MARKER) {
   const all = text.split("\n");
   let idx = -1;
   for (let i = all.length - 1; i >= 0; i--) if (all[i].includes(marker)) { idx = i; break; }
+  if (idx < 0) return null;
+  for (let i = idx; i >= 0; i--) if (all[i].includes(BOOT_BANNER)) { idx = i; break; }
   if (idx <= 0) return null;
   const before = all.slice(0, idx).filter((l) => l.length);
   return before.length ? before.slice(-n) : null;
@@ -75,7 +82,17 @@ export function linesBeforeLastBoot(text, n = 10, marker = BOOT_MARKER) {
 
 /** Last ~10 lines before the latest boot: Server.log first, then the container's own (restart-retained)
  *  stdout. Appender.Server opens with mode `w`, so Server.log normally has nothing before this boot. */
-export function preBootTail(run, { logFile, container, n = 10 }) {
+export function preBootTail(run, { logFile, container, n = 10, startedAt = "" }) {
+  // The container log survives `docker restart`: the previous run ends just before StartedAt. Bounded by
+  // --since, because bot console output fills thousands of lines a minute (and `--tail` with `--until`
+  // returns nothing).
+  const until = isoMs(startedAt);
+  if (until) {
+    const since = new Date(until - 300_000).toISOString();
+    const d = run("docker", ["logs", "--since", since, "--until", new Date(until).toISOString(), container]);
+    const t = d.code === 0 ? lines(`${d.out}\n${d.err}`).filter((l) => l.length).slice(-n) : [];
+    if (t.length) return { source: `docker logs ${container} (until StartedAt)`, lines: t, note: "" };
+  }
   if (logFile && existsSync(logFile)) {
     const t = linesBeforeLastBoot(readFileSync(logFile, "utf8"), n);
     if (t) return { source: logFile, lines: t, note: "" };
@@ -97,7 +114,7 @@ export function restartCause(run, entry, { logFile, container }) {
     created: entry.created,
     startedAt: entry.startedAt,
     segfaults: kernelSegfaults(run, entry.created),
-    tail: preBootTail(run, { logFile, container }),
+    tail: preBootTail(run, { logFile, container, startedAt: entry.startedAt }),
   };
 }
 
