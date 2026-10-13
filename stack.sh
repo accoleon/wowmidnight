@@ -869,9 +869,11 @@ cmd_list() {
         [ -f "$d/.env" ] || continue
         local br state bots client created cs age hold="-"
         br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || br="-"
-        state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
+        # A missing container makes `docker inspect -f` print an empty line AND fail, so `|| echo`
+        # would yield $'\n-' and the embedded newline truncates the row when it is read back.
+        state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null)" || state=stopped
         bots="$(online_bots "wow-$n-db" 2>/dev/null || echo -)"
-        client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
+        client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null)" || client=-
         is_held "$n" && { hold="held"; held_stacks+=("$n"); }
         created="$(sed -n 's/.* at \([0-9T:+-]*\)\.$/\1/p' "$d/README.md" 2>/dev/null | tail -1)"
         age="-"
