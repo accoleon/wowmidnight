@@ -48,6 +48,8 @@ import time
 from datetime import datetime, timezone
 
 # ---- routing constants (PROVISIONAL, user 2026-10-09; tune after a week of `usage delta` data) ----
+# tools/hooks/statusline.sh mirrors the pace idea for its projected rate colouring (item 495:
+# RATE_SUSTAINABLE=90, RATE_GUARD_5H=0.10, RATE_GUARD_WK=1/7); keep the two in step.
 FILL = 65            # projected 5h % below this -> sonnet may run it on Pro quota
 RESERVE = 80         # projected 5h % at/above this -> main-only (top 20% kept for the orchestrator)
 FILL_AHEAD = 50      # weekly use is ahead of the linear pace -> be stingier

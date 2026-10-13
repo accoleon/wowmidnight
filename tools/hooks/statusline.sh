@@ -5,6 +5,14 @@
 # when the cache is older than 60 s, so a redraw never waits on docker.
 STATE=${WOW_STATE_DIR:-$HOME/.cache/wowmidnight}
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+# Rate-projection constants (item 495). The status line colours the 5h/wk percentages by the
+# projected end-of-window rate, not the current level, mirroring the pace logic in
+# tools/usage/usage (route()/decide(), ~line 505: FILL/RESERVE). RATE_SUSTAINABLE is the projected %
+# at/above which the burn is not sustainable; the RATE_GUARD_* fractions suppress projection early
+# in a window, where too little time has elapsed to extrapolate (5h: 30 min, wk: 1 day = 1/7).
+RATE_SUSTAINABLE=90
+RATE_GUARD_5H=0.10
+RATE_GUARD_WK=0.142857
 in=$(cat) # the session JSON on stdin: context window, model, cost
 cache="$STATE/statusline"
 if [ ! -f "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache") )) -gt 60 ]; then
@@ -19,10 +27,25 @@ JQDEF='
   def rs: c(0);
   def lab($t): c(2) + $t + rs;
   def pct($p): (if $p >= 80 then 31 elif $p >= 50 then 33 else 32 end) as $k | c($k) + ($p|tostring) + "%" + rs;
+  # ratepct: colour by the projected end-of-window rate. $resets_at is unix seconds (null -> level
+  # colour); $window/$guard are the window length and the early-window no-projection threshold.
+  def ratepct($p; $resets_at; $window; $guard):
+    if $resets_at == null then pct($p)
+    else (1 - (($resets_at - $now) / $window)) as $e
+      | (if $e < 0 then 0 elif $e > 1 then 1 else $e end) as $e
+      | if $e < $guard then pct($p)
+        else ($p / $e) as $proj
+          | (if ($p >= 100 or $proj >= 100) then 31
+             elif $proj > $sustain then 33 else 32 end) as $k
+          | c($k) + ($p|tostring) + "%" + rs
+            + (if $proj > $sustain then c(2) + "→~" + ($proj|floor|tostring) + "%" + rs else "" end)
+        end
+    end;
   def sep: c(2) + " | " + rs;
 '
 # context: used tokens / window and percent, from the session JSON (empty if the fields are absent)
-ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" "$JQDEF"'
+ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" \
+  --argjson sustain "$RATE_SUSTAINABLE" --argjson g5 "$RATE_GUARD_5H" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
   .context_window as $c | select($c != null) |
   (($c.current_usage // {}) | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) as $u |
   ($c.context_window_size // 0) as $w |
@@ -30,10 +53,14 @@ ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" "$JQDEF"'
   (if $u > 0 then (($u / 1000 | floor | tostring) + "k") else "?" end) as $uk |
   lab("ctx ") + pct($p) + lab(" (" + $uk + (if $w > 0 then "/" + (($w / 1000 | floor | tostring) + "k") else "" end) + ")")' 2>/dev/null)
 # subscription limits: 5-hour and weekly use + time to reset (absent for API-key sessions)
-lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" "$JQDEF"'
+lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" \
+  --argjson sustain "$RATE_SUSTAINABLE" --argjson g5 "$RATE_GUARD_5H" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
   def left: (. - $now) as $d | if $d <= 0 then "now" elif $d >= 86400 then "\($d/86400|floor)d\(($d%86400)/3600|floor)h" elif $d >= 3600 then "\($d/3600|floor)h\(($d%3600)/60|floor)m" else "\($d/60|floor)m" end;
-  def seg($k; $n): .rate_limits[$k] // empty | lab($n + " ") + pct(.used_percentage|floor) + (if .resets_at then " " + c(36) + "↻" + (.resets_at|tonumber|left) + rs else "" end);
-  [seg("five_hour"; "5h"), seg("seven_day"; "wk")] | join(c(2) + " · " + rs)' 2>/dev/null)
+  def seg($k; $n; $window; $guard): .rate_limits[$k] // empty
+    | (if .resets_at then (.resets_at|tonumber) else null end) as $ra
+    | lab($n + " ") + ratepct(.used_percentage|floor; $ra; $window; $guard)
+      + (if $ra then " " + c(36) + "↻" + ($ra|left) + rs else "" end);
+  [seg("five_hour"; "5h"; 18000; $g5), seg("seven_day"; "wk"; 604800; $gwk)] | join(c(2) + " · " + rs)' 2>/dev/null)
 mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
 # quota history (roadmap 423): one line per reading, so `usage` can price any past interval (the main-work
 # fallback); trimmed by size to roughly the last week
