@@ -164,7 +164,8 @@ async function main(argv: string[]): Promise<number> {
     },
   });
   onLine(buf);
-  log.end();
+  // Flushed before the spawnSync calls below (autohold reads the log; spawnSync blocks the event loop).
+  await new Promise<void>((resolve) => log.end(resolve));
   rmSync(promptDir, { recursive: true, force: true });
 
   const failed =
@@ -191,6 +192,12 @@ async function main(argv: string[]): Promise<number> {
   }
   const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback"], { encoding: "utf8", timeout: 10_000 });
   if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
+  // Roadmap 432: a run that ends (or is killed at the cap) without handing its stack back leaves it held.
+  if (item !== undefined) {
+    const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });
+    const out = `${ah.stdout ?? ""}${ah.stderr ?? ""}`.trim();
+    if (out) console.error(out);
+  }
   console.log(
     `\n[delegate: agent=${agentName} model=${useModel}:${useThinking} turns=${turns} tokens=${input}in/${output}out ` +
       `cost=$${cost.toFixed(4)} exit=${res.exitCode} log=${logPath}]`,

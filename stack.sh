@@ -1248,6 +1248,7 @@ reap_stale_stacks() {
 # `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>`, and leaves the stack
 # for the orchestrator, who reviews and reaps it with `./stack.sh rm <slice>`. The sweeps
 # (`rm --stale`, `new`'s pre-sweep, session-sweep.sh, the omp stack-reaper) skip a held stack.
+# An agent that never hands back is held for it: tools/stack/autohold (delegate + SubagentStop hook, item 432).
 cmd_hold() {
     local name="$1"; shift
     local reason="${*:-awaiting orchestrator review}"

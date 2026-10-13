@@ -79,6 +79,11 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/tools/usage/usage handback >/dev/null 2>&1 || true",
             "timeout": 10
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/tools/hooks/subagent-autohold.sh",
+            "timeout": 120
           }
         ]
       }

@@ -165,6 +165,12 @@ slices created on 2026-09-29..10-01 were never reaped** (37 of 117, six of them 
 `held (awaiting review)` with its reason: the sweeps skip it, and only the orchestrator's
 `./stack.sh rm <name>` reaps it - `./stack.sh release <name>` drops the hold without reaping.
 
+**Auto-hold (item 432).** An agent that is killed at the cap or ends without a hand-back still leaves its
+stack held: `tools/stack/autohold --item N --transcript FILE` holds (`item N: auto-held at agent exit`) and
+stops every stack the transcript's Bash calls created (`stack.sh new <name>`) that still exists and is not
+already held. `tools/delegate/delegate --item N` runs it after the pi child ends; the SubagentStop hook
+`tools/hooks/subagent-autohold.sh` runs it for a `wow_slice` Claude subagent. Test: `tools/stack/tests/autohold.sh`.
+
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
 `next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
 the worldserver's first boot: the slice's six guide tables (the five `bot_guide_*` / `bot_dungeon_guide`

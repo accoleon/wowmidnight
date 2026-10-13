@@ -1,0 +1,92 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = []
+# ///
+"""autohold - leave the stacks a finished (or killed) agent created HELD for review (roadmap item 432).
+
+A slice agent hands its stack back with `./stack.sh hold` + `down`; one the 50-minute cap kills never
+does, and the stale sweep then reaps the unreviewed work. This reads the run's transcript(s), takes the
+stacks it CREATED (`stack.sh new <name>` under a `command` key: a Bash tool call, never prose), and holds
+and stops each one that still exists and is not already held. Never touches a stack the run did not create.
+
+  tools/stack/autohold --item N --transcript FILE [--transcript FILE ...] [--dry-run]
+
+Handles both transcript shapes with one walk: Claude subagent JSONL (tool_use input.command) and pi
+delegate logs (toolCall arguments.command).  Exit 0 always, 2 on bad arguments.
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent.parent
+# `|` is outside the name class, so the docs' "./stack.sh new|list|rm" never matches; name may follow `cd x &&`.
+NEW_RE = re.compile(r"(?:^|[\s;&|(])(?:\./)?stack\.sh\s+new\s+([A-Za-z0-9_.][A-Za-z0-9_.-]*)")
+
+
+def commands(node):
+    if isinstance(node, dict):
+        for k, v in node.items():
+            if k == "command" and isinstance(v, str):
+                yield v
+            else:
+                yield from commands(v)
+    elif isinstance(node, list):
+        for v in node:
+            yield from commands(v)
+
+
+def created(path):
+    names = []
+    for line in Path(path).read_text(errors="replace").splitlines():
+        try:
+            obj = json.loads(line)
+        except ValueError:
+            continue
+        for cmd in commands(obj):
+            names += NEW_RE.findall(cmd)
+    return list(dict.fromkeys(names))
+
+
+def run(args):
+    r = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=110)
+    return r.returncode, (r.stdout + r.stderr).strip()
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--item", required=True)
+    ap.add_argument("--transcript", action="append", required=True)
+    ap.add_argument("--dry-run", action="store_true")
+    a = ap.parse_args()
+    names = []
+    for t in a.transcript:
+        if Path(t).is_file():
+            names += created(t)
+        else:
+            print(f"autohold: transcript {t} not found")
+    for name in dict.fromkeys(names):
+        d = ROOT / "stacks" / "active" / name
+        if not d.is_dir():
+            print(f"autohold: {name}: gone (reaped), skipped")
+        elif (d / ".hold").exists():
+            print(f"autohold: {name}: already held, skipped")
+        elif a.dry_run:
+            print(f"autohold: {name}: would hold + down")
+        else:
+            rc, out = run(["./stack.sh", "hold", name, f"item {a.item}: auto-held at agent exit"])
+            if rc == 0:
+                rc2, out2 = run(["./stack.sh", "down", name])
+                print(f"autohold: {name}: held" + ("" if rc2 == 0 else f", down failed: {out2[-200:]}"))
+            else:
+                print(f"autohold: {name}: hold failed: {out[-200:]}")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except subprocess.TimeoutExpired as e:
+        print(f"autohold: timed out: {e}")
