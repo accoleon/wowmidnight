@@ -39,7 +39,8 @@ run "$TOOL" route tooling; exit_is "no file -> 3" 3 "$RC"
 
 # ---- mark / delta
 put_input 26 9060 8 $((DAY * 3))
-run "$TOOL" mark 77 start; exit_is "mark start" 0 "$RC"
+run "$TOOL" mark 77 start --route sonnet; exit_is "mark start" 0 "$RC"
+run "$TOOL" mark 79 start; exit_is "mark start without --route refused (item 425)" 2 "$RC"
 run "$TOOL" mark 77 show; contains "mark show has h5" '"h5": 26.0' "$OUT"
 put_input 31 9060 9 $((DAY * 3))
 run "$TOOL" delta 77; check "delta text" "pro 5h 26→31% wk 8→9%" "$OUT"
@@ -51,7 +52,7 @@ run "$TOOL" delta 999; exit_is "delta without mark -> 2" 2 "$RC"
 rm -rf "$WOW_STATE_DIR/usage-marks"
 run "$TOOL" handback; exit_is "handback with no marks -> 0" 0 "$RC"; check "handback with no marks is silent" "" "$OUT"
 put_input 30 9060 8 $((DAY * 3))
-run "$TOOL" mark 78 start
+run "$TOOL" mark 78 start --route sonnet
 put_input 31 9060 8 $((DAY * 3))
 run "$TOOL" handback; contains "handback names the item" "handback 78: 5h 31%" "$OUT"
 put_input 32 9060 9 $((DAY * 3))
@@ -107,7 +108,7 @@ git -C "$R" config user.name t
 {"num": 11, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "b thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOT
 put_input 26 9060 8 $((DAY * 3))
-run "$TOOL" mark 10 start
+run "$TOOL" mark 10 start --route sonnet
 put_input 31 9060 9 $((DAY * 3))
 run "$ROADMAP" --root "$R" record 10 --append-evidence "did it" --commit; exit_is "record with mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
@@ -127,7 +128,7 @@ if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=1; else RC=0; fi; exit_i
 run "$ROADMAP" --root "$R" record 11 --append-evidence "plain" --commit; exit_is "record without mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "no delta without mark" "pro 5h" "$OUT"
-run "$TOOL" mark 11 start
+run "$TOOL" mark 11 start --route sonnet
 run "$ROADMAP" --root "$R" record 11 --append-evidence "more" --no-usage --commit; exit_is "--no-usage record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "--no-usage skips delta" "pro 5h" "$OUT"

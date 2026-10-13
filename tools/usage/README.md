@@ -6,7 +6,7 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 | command | does |
 |---|---|
 | `usage now [--json]` | 5h / weekly percent, resets, reading age (warns on stderr >120 s) |
-| `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed) |
+| `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed); `start` requires `--route` (item 425) |
 | `usage handback [<item>]` | add the run-ended snapshot to the mark (default: every open mark; none = silent exit 0) |
 | `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run"; after a handback `… (run 5h a→b% wk …, after 5h b→c% wk …)` |
 | `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason |

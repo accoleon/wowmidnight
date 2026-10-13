@@ -7,7 +7,7 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
 
   usage now [--json]                  5h / weekly percent, resets, reading age
   usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted);
-                                      start takes --route sonnet|haiku|opus|deepseek|other (default sonnet)
+                                      start requires --route sonnet|haiku|opus|deepseek|main|other (item 425)
                                       and --model/--agent, which `roadmap record` copies onto the run row (item 423);
                                       --if-absent keeps an open mark (the hook/delegate auto-marks)
   usage handback [<item>]             add the run-ended snapshot to <item>'s mark (default: every open mark)
@@ -343,6 +343,9 @@ def cmd_mark(args):
         except OSError:
             print(f"usage: no mark for {args.item}", file=sys.stderr)
             return EXIT_USAGE
+    if args.route is None and not args.from_transcript:   # item 425: an unattributed run row is unreadable later
+        print("usage: mark start needs --route " + "|".join(ROUTES), file=sys.stderr)
+        return EXIT_USAGE
     if args.from_transcript:   # the fallback for main work nobody marked: priced from the history
         transcript = args.transcript or current_transcript()
         ts = transcript_start(args.item, transcript) if transcript else None
@@ -617,7 +620,7 @@ def build_parser():
     s = sub.add_parser("mark", help="snapshot usage at the start of a run")
     s.add_argument("item")
     s.add_argument("action", choices=("start", "show"))
-    s.add_argument("--route", choices=ROUTES, default="sonnet", help="who does the run (default sonnet)")
+    s.add_argument("--route", choices=ROUTES, help="who does the run; required by start (item 425: no silent default)")
     s.add_argument("--model", help="model id of the run, for the run row")
     s.add_argument("--agent", help="agent that does the run (wow_tooling, wow_slice, main, ...), for the run row")
     s.add_argument("--if-absent", action="store_true",
