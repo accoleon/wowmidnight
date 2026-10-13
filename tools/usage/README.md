@@ -9,7 +9,8 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 | `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed); `start` requires `--route` (item 425) |
 | `usage handback [<item>]` | add the run-ended snapshot to the mark (default: every open mark; none = silent exit 0) |
 | `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run"; after a handback `… (run 5h a→b% wk …, after 5h b→c% wk …)` |
-| `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason |
+| `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason (a name's value/basis is derived, item 494) |
+| `usage estimates [--json]` | the named estimates: value, n, median, p75, max, source (`data`/`fallback`) |
 | `usage pi <session.jsonl>` | `delegate cost: $X, N calls, model M` from a pi session or event log |
 
 No `rate_limits` in the input (API-key session) -> "unavailable", exit 3.
@@ -17,6 +18,20 @@ No `rate_limits` in the input (API-key session) -> "unavailable", exit 3.
 The routing rule and its constants are provisional (top of the file): projected = 5h% + estimate;
 below 65 -> sonnet, below 80 -> deepseek, else main-only (the top 20% is the orchestrator's reserve).
 Weekly pace adjusts the fill line: ahead of the linear pace -> 50; 5h reset <60 min away and behind pace -> 75.
+
+### Derived estimates (item 494)
+
+The three named estimates are read from the roadmap master's `item_runs` (read-only, `WOW_ROADMAP_ROOT`
+honored); `usage estimates` prints each one's value, n, median, p75, max and source. Per ITEM:
+`slice` = agent `wow_slice` on `sonnet`/`opus`; `tooling` = agent `wow_tooling` on `sonnet`/`opus`;
+each is the sum of that item's Phase `run` rows for the agent PLUS its Phase `orchestration` rows (the
+review/integrate that follows a run is real quota spend). `followup` = the `main`-route rows of items
+with no delegated (non-`main`) run - main-session-only work. Rows with a NULL `pro_5h_pct`, a note
+`window reset`, or a note `time unknown` are excluded. The reported value is the p75 of the per-item
+totals (conservative: routing should not underestimate); with fewer than 3 items, or an unreadable
+master, it falls back to the hand-set constant and says `fallback`. `usage route slice` prints the
+value with that basis, e.g. `est slice 9% (p75 of n=7 items, sonnet/opus wow_slice, run+orchestration)`.
+A numeric EST is unchanged. Test: `tools/usage/tests/estimates.sh` (fixture master).
 
 Integrations: `roadmap record <id> --commit` appends the delta line (and deletes the mark) when a start
 mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints

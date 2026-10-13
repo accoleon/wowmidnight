@@ -17,7 +17,9 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       (started_at/handback_at/now, per phase: h5/wk deltas, API-equivalent usd
                                       from the status line's cost.total_cost_usd, duration_s) - roadmap writes it
                                       into item_runs
-  usage route <est%|name> [--json]    sonnet | deepseek | main-only, plus the reason
+  usage route <est%|name> [--json]    sonnet | deepseek | main-only, plus the reason; a name's
+                                      value/basis is derived from `item_runs` (item 494)
+  usage estimates [--json]            the named estimates: value, n, median, p75, max, source
   usage on-prompt | on-session-end    the UserPromptSubmit / SessionEnd hooks (hook JSON on stdin; always exit 0)
   usage pi <session.jsonl>            "delegate cost: $X, N calls, model M" from a pi session/event log
 
@@ -53,10 +55,21 @@ FILL_BEHIND = 75     # 5h window about to reset and weekly use is behind pace ->
 PACE_SLACK = 5       # percentage points of slack around the linear weekly pace
 RESET_SOON_MIN = 60  # "5h window about to reset" threshold
 STALE_S = 120        # warn when the reading is older than this
-ESTIMATES = {        # named estimates, in percent of the 5h window
-    "tooling": 5,
+ESTIMATES = {        # named estimate FALLBACKS, in percent of the 5h window (item 494)
+    "tooling": 5,    # used only when the master has <3 qualifying items
     "followup": 2,
-    "slice": 5,      # measured 2% (Sonnet, item 377, small fix + live repro); headroom for longer runs
+    "slice": 5,
+}
+# The named estimates are derived from `item_runs` (item 494): per ITEM, the sum of the agent's
+# Claude (sonnet/opus) phase=run rows plus the item's phase=orchestration rows (the review/integrate
+# that follows the run is real quota spend); the statistic is p75 (routing should not underestimate).
+NAMED = {
+    "slice": {"agent": "wow_slice", "routes": ("sonnet", "opus"),
+              "basis": "sonnet/opus wow_slice, run+orchestration"},
+    "tooling": {"agent": "wow_tooling", "routes": ("sonnet", "opus"),
+                "basis": "sonnet/opus wow_tooling, run+orchestration"},
+    # followup: main-route rows of items with no delegated (non-main) run, i.e. main-session-only work
+    "followup": {"basis": "main-route items with no delegated run"},
 }
 WEEK_S = 7 * 86400
 
@@ -197,9 +210,14 @@ def prompt_item(text, open_items):
     return next(iter(hits)) if len(hits) == 1 else None
 
 
+def roadmap_db_path(root=None):
+    """The roadmap master (item_runs lives here); WOW_ROADMAP_ROOT overrides the checkout root."""
+    return os.path.join(root or os.environ.get("WOW_ROADMAP_ROOT") or ROOT, "roadmap", "items.sqlite")
+
+
 def open_items(root=None):
     """Open item numbers of the roadmap master (read-only); empty on any error."""
-    path = os.path.join(root or os.environ.get("WOW_ROADMAP_ROOT") or ROOT, "roadmap", "items.sqlite")
+    path = roadmap_db_path(root)
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
@@ -508,7 +526,95 @@ def cmd_delta(args):
     return EXIT_OK
 
 
-def decide(h5, wk, h5_resets_at, wk_resets_at, estimate, now):
+def row_ok(pct, note):
+    """A usable quota delta: not NULL, and not across a 5h/wk window reset (meaningless delta)."""
+    if pct is None:
+        return False
+    note = note or ""
+    return "window reset" not in note and "time unknown" not in note
+
+
+def median(values):
+    v = sorted(values)
+    n = len(v)
+    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
+
+
+def percentile75(values):
+    """p75, nearest rank below (index floor((n-1)*0.75)); conservative for routing (item 494)."""
+    v = sorted(values)
+    return v[int((len(v) - 1) * 0.75)]
+
+
+def load_item_runs(root=None):
+    """All item_runs rows (read-only), or None when the master is missing/unreadable."""
+    path = roadmap_db_path(root)
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return con.execute(
+                "SELECT num, phase, route, agent, pro_5h_pct, note FROM item_runs").fetchall()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        return None
+
+
+def item_totals(name, rows):
+    """Per-item 5h totals for a named estimate, from item_runs rows (see NAMED)."""
+    by_item = {}
+    for num, phase, route, agent, pct, note in rows:
+        by_item.setdefault(num, []).append((phase, route, agent, pct, note))
+    totals = []
+    if name == "followup":
+        for rs in by_item.values():
+            if any(phase == "run" and route != "main" for phase, route, *_ in rs):
+                continue   # a delegated run: not main-session-only work
+            main = [pct for phase, route, _a, pct, note in rs if route == "main" and row_ok(pct, note)]
+            if main:
+                totals.append(sum(main))
+        return totals
+    agent, routes = NAMED[name]["agent"], NAMED[name]["routes"]
+    for rs in by_item.values():
+        run = [pct for phase, route, a, pct, note in rs
+               if phase == "run" and a == agent and route in routes and row_ok(pct, note)]
+        if not run:
+            continue
+        orch = [pct for phase, _route, _a, pct, note in rs if phase == "orchestration" and row_ok(pct, note)]
+        totals.append(sum(run) + sum(orch))
+    return totals
+
+
+def estimate_stats(name, root=None):
+    """-> value/n/median/p75/max/source/basis for a named estimate, from `item_runs`.
+    Falls back to the hand-set ESTIMATES constant when the master is unreadable or n < 3."""
+    constant = float(ESTIMATES[name])
+    rows = load_item_runs(root)
+    if rows is None:
+        return {"name": name, "value": constant, "n": 0, "median": None, "p75": None, "max": None,
+                "source": "fallback", "basis": f"fallback constant {constant:g}%, master unreadable"}
+    totals = item_totals(name, rows)
+    n = len(totals)
+    if n < 3:
+        return {"name": name, "value": constant, "n": n,
+                "median": median(totals) if totals else None, "p75": None,
+                "max": max(totals) if totals else None, "source": "fallback",
+                "basis": f"fallback constant {constant:g}%, n={n} <3"}
+    return {"name": name, "value": percentile75(totals), "n": n, "median": median(totals),
+            "p75": percentile75(totals), "max": max(totals), "source": "data",
+            "basis": f"p75 of n={n} items, {NAMED[name]['basis']}"}
+
+
+def resolve_estimate(text):
+    """-> (value, 'est ...' phrase). A name is derived from the master; a number is used as given."""
+    if text in ESTIMATES:
+        st = estimate_stats(text)
+        return st["value"], f"est {text} {st['value']:g}% ({st['basis']})"
+    value = float(text.rstrip("%"))
+    return value, f"est {value:g}%"
+
+
+def decide(h5, wk, h5_resets_at, wk_resets_at, estimate, now, est_phrase=None):
     """-> (route, reason). Pure function so the bands are testable."""
     elapsed = 1 - (wk_resets_at - now) / WEEK_S
     elapsed = min(1.0, max(0.0, elapsed))
@@ -525,27 +631,45 @@ def decide(h5, wk, h5_resets_at, wk_resets_at, estimate, now):
         route = "deepseek"
     else:
         route = "main-only"
-    return route, f"projected 5h {pct(projected)}% (now {pct(h5)}% + est {estimate:g}%) vs fill {fill}/reserve {RESERVE}{why}"
+    est = est_phrase if est_phrase is not None else f"est {estimate:g}%"
+    return route, f"projected 5h {pct(projected)}% (now {pct(h5)}% + {est}) vs fill {fill}/reserve {RESERVE}{why}"
 
 
 def parse_estimate(text):
     if text in ESTIMATES:
-        return float(ESTIMATES[text])
+        return text
     try:
-        return float(text.rstrip("%"))
+        float(text.rstrip("%"))
     except ValueError:
         raise argparse.ArgumentTypeError(f"estimate must be a number or one of {', '.join(ESTIMATES)}")
+    return text
 
 
 def cmd_route(args):
     q = read_quota()
     if q is None:
         return unavailable()
-    route, reason = decide(q["h5"], q["wk"], q["h5_resets_at"], q["wk_resets_at"], args.estimate, time.time())
+    estimate, phrase = resolve_estimate(args.estimate)
+    route, reason = decide(q["h5"], q["wk"], q["h5_resets_at"], q["wk_resets_at"], estimate, time.time(), phrase)
     if args.json:
-        print(json.dumps({"route": route, "reason": reason, "estimate": args.estimate}))
+        print(json.dumps({"route": route, "reason": reason, "estimate": estimate}))
     else:
         print(f"{route}: {reason}")
+    return EXIT_OK
+
+
+def cmd_estimates(args):
+    stats = [estimate_stats(name) for name in ESTIMATES]
+    if args.json:
+        print(json.dumps({s["name"]: {k: s[k] for k in ("value", "n", "median", "p75", "max", "source", "basis")}
+                          for s in stats}))
+        return EXIT_OK
+    print(f"{'name':<9} {'value':>5} {'n':>4} {'median':>7} {'p75':>5} {'max':>5}  source")
+    for s in stats:
+        med = "-" if s["median"] is None else f"{s['median']:g}"
+        p75 = "-" if s["p75"] is None else f"{s['p75']:g}"
+        mx = "-" if s["max"] is None else f"{s['max']:g}"
+        print(f"{s['name']:<9} {s['value']:>5g} {s['n']:>4} {med:>7} {p75:>5} {mx:>5}  {s['source']}")
     return EXIT_OK
 
 
@@ -647,6 +771,9 @@ def build_parser():
     s.add_argument("estimate", type=parse_estimate, metavar="EST", help="percent, or " + "/".join(ESTIMATES))
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_route)
+    s = sub.add_parser("estimates", help="named estimate value/n/median/p75/max and their source")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_estimates)
     s = sub.add_parser("pi", help="cost of a pi session/event JSONL")
     s.add_argument("session")
     s.set_defaults(fn=cmd_pi)

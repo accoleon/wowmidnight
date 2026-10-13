@@ -71,9 +71,12 @@ put_input 50 9000 50 $WK_HALF; route 14; check "64 -> sonnet" "sonnet" "${OUT%%:
 put_input 50 9000 50 $WK_HALF; route 15; check "65 -> deepseek" "deepseek" "${OUT%%:*}"
 put_input 50 9000 50 $WK_HALF; route 29; check "79 -> deepseek" "deepseek" "${OUT%%:*}"
 put_input 50 9000 50 $WK_HALF; route 30; check "80 -> main-only" "main-only" "${OUT%%:*}"
-put_input 10 9000 50 $WK_HALF; route tooling; contains "named estimate tooling" "est 5%" "$OUT"
-route slice; contains "named estimate slice" "est 5%" "$OUT"
-route followup; contains "named estimate followup" "est 2%" "$OUT"
+# a missing master falls back to the hand-set constants (item 494); the data path is estimates.sh
+export WOW_ROADMAP_ROOT="$TMP/no-master"
+put_input 10 9000 50 $WK_HALF; route tooling; contains "named estimate tooling fallback" "est tooling 5% (fallback constant 5%" "$OUT"
+route slice; contains "named estimate slice fallback" "est slice 5% (fallback constant 5%" "$OUT"
+route followup; contains "named estimate followup fallback" "est followup 2% (fallback constant 2%" "$OUT"
+unset WOW_ROADMAP_ROOT
 # ahead of pace (wk 70 vs 50): fill 50, so 40+20=60 -> deepseek (sonnet at fill 65)
 put_input 40 9000 70 $WK_HALF; route 20; check "ahead of pace -> fill 50" "deepseek" "${OUT%%:*}"; contains "reason names ahead" "ahead of" "$OUT"
 # behind pace + 5h reset in 30 min: fill 75, so 60+10=70 -> sonnet (deepseek at fill 65)
