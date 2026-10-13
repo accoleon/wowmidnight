@@ -8,7 +8,7 @@ ignored and a malformed line is counted, never fatal.
   bench sessions [--dir D] [--json]    one row per main session
   bench session <id-prefix> [--json]   one session + its subagents as child rows
   bench delegate [--json]              finished delegate runs recorded in the roadmap item_runs table
-  bench commands [--dir D] [--top N] [--json]   top Bash programs by tool_result bytes
+  bench commands [--dir D] [--top N] [--words W] [--json]   top Bash command shapes by tool_result bytes
 
 Metrics (all defined in README.md): wall_s, assistant_calls, tool_calls, tool_errors, retries,
 start_context_tokens, result_bytes, input_uncached, cache_read, cache_hit_pct, output_tokens, models,
@@ -60,12 +60,15 @@ def content_bytes(content):
 
 ENV_ASSIGN_RE = re.compile(r'''^[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+''')
 CD_RE = re.compile(r'''^cd\s+(?:"[^"]*"|'[^']*'|\S+?)\s*(?:&&|;|\n)\s*''')
+SUBCOMMAND_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]*$")
 
 
-def bash_program(command):
-    """Program of a shell command line: strip leading `cd ... &&` / `cd ...;` and env assignments,
-    then the first whitespace-delimited token (e.g. `tools/observe/observe`, `git`, `./stack.sh`).
-    `cd /x && FOO=1 git status` -> `git`; a command with no program -> None."""
+def bash_program(command, words=2):
+    """Normalised shape of a shell command line: strip leading `cd ... &&` / `cd ...;` and env
+    assignments, then the program token plus up to `words - 1` following subcommand-like tokens
+    (a bare word, no flag/path/quote), stopping at the first one that is not.
+    `cd /x && FOO=1 git status -s` -> `git status`; `git -C t show` -> `git`; `cat a/b` -> `cat`;
+    words=1 -> the program alone; a command with no program -> None."""
     if not isinstance(command, str):
         return None
     text = command.strip()
@@ -75,7 +78,14 @@ def bash_program(command):
             break
         text = text[match.end():].lstrip()
     tokens = text.split()
-    return tokens[0] if tokens else None
+    if not tokens:
+        return None
+    shape = [tokens[0]]
+    for token in tokens[1:max(words, 1)]:
+        if not SUBCOMMAND_RE.match(token):
+            break
+        shape.append(token)
+    return " ".join(shape)
 
 
 def all_transcript_files(directory):
@@ -89,7 +99,7 @@ def all_transcript_files(directory):
     return files
 
 
-def aggregate_commands(directory, top):
+def aggregate_commands(directory, top, words=2):
     """Per-Bash-program aggregation over main sessions and subagents: resolve each Bash tool_use to
     its tool_result by `tool_use.id`, then count / sum / max the result bytes. Sorted total desc."""
     commands = {}  # tool_use.id -> program
@@ -123,7 +133,7 @@ def aggregate_commands(directory, top):
                             continue
                         seen_ids.add(tuid)
                         inp = block.get("input")
-                        program = bash_program(inp.get("command") if isinstance(inp, dict) else None)
+                        program = bash_program(inp.get("command") if isinstance(inp, dict) else None, words)
                         if program:
                             commands[tuid] = program
                 elif kind == "user":
@@ -440,6 +450,8 @@ def main(argv):
     p_commands = sub.add_parser("commands", help="top Bash programs by tool_result bytes")
     p_commands.add_argument("--dir", default=DEFAULT_DIR)
     p_commands.add_argument("--top", type=int, default=15)
+    p_commands.add_argument("--words", type=int, default=2,
+                            help="tokens in the normalised command shape (1 = program only)")
     p_commands.add_argument("--json", action="store_true")
 
     args = parser.parse_args(argv)
@@ -475,7 +487,7 @@ def main(argv):
                 print_one(sub_row, indent="  ")
         return EXIT_OK
     if args.cmd == "commands":
-        rows = aggregate_commands(args.dir, args.top)
+        rows = aggregate_commands(args.dir, args.top, args.words)
         if args.json:
             json.dump({"commands": rows}, sys.stdout, indent=2)
             sys.stdout.write("\n")

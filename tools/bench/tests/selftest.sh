@@ -109,14 +109,31 @@ for k in sys.argv[2].split("."):
 print(d)' "$TMP/c.json" "$1"
 }
 
-check "commands top program (git)"      "git"                 "$(cget commands.0.program)"
+check "commands top shape (git status)"  "git status"          "$(cget commands.0.program)"
 check "commands top count"              "1"                   "$(cget commands.0.count)"
 check "commands top result_bytes"       "7"                   "$(cget commands.0.result_bytes)"
 check "commands top max_result_bytes"   "7"                   "$(cget commands.0.max_result_bytes)"
-check "commands 2nd program (./stack.sh)" "./stack.sh"       "$(cget commands.1.program)"
+check "commands 2nd shape (./stack.sh new)" "./stack.sh new"   "$(cget commands.1.program)"
 check "commands 2nd result_bytes"       "5"                   "$(cget commands.1.result_bytes)"
-check "commands 3rd program (observe)"  "tools/observe/observe" "$(cget commands.2.program)"
+check "commands 3rd shape (observe x)"   "tools/observe/observe x" "$(cget commands.2.program)"
 check "commands 3rd result_bytes"       "2"                   "$(cget commands.2.result_bytes)"
+
+run "$TOOL" commands --dir "$TX" --words 1 --json
+exit_is "commands --words 1 exits 0" 0 "$RC"
+printf '%s\n' "$OUT" >"$TMP/c.json"
+check "commands --words 1 top program (git)" "git"            "$(cget commands.0.program)"
+
+# shape normalisation stops at a flag or a path; words=1 is the program alone.
+shape() {
+    python3 -c 'import importlib.machinery as m,sys
+b=m.SourceFileLoader("bench",sys.argv[1]).load_module()
+print(b.bash_program(sys.argv[2],int(sys.argv[3])))' "$TOOL" "$1" "$2"
+}
+check "shape: cd + env stripped"   "git status" "$(shape 'cd /x && FOO=1 git status -s' 2)"
+check "shape: flag stops"          "git"        "$(shape 'git -C t show' 2)"
+check "shape: path stops"          "cat"        "$(shape 'cat a/b' 2)"
+check "shape: words=3"             "tools/roadmap/roadmap run list" "$(shape 'tools/roadmap/roadmap run list --json' 3)"
+check "shape: words=1"             "./stack.sh" "$(shape './stack.sh new x' 1)"
 
 run "$TOOL" commands --dir "$TX" --top 2
 exit_is "commands --top 2 exits 0" 0 "$RC"
