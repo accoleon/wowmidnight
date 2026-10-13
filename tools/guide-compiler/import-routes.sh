@@ -103,4 +103,13 @@ if [ -s "$bands" ]; then
     dbq -i "$container" "$db" < "$bands"
 fi
 
+# 5. Re-derive each selection row's kind (zone|side, item 479): the bands file
+#    re-inserts the generated rows with the default `zone`, so a levelling bot
+#    would be handed side guides (dailies, blueprints) again until this runs.
+kind="$repo/trinitycore/sql/updates/characters/master/2026_10_13_02_characters_bot_guide_map_kind.sql"
+if [ -s "$kind" ]; then
+    echo "deriving guide kinds ($(basename "$kind"))..."
+    dbq -i "$container" "$db" < "$kind"
+fi
+
 echo "done. bot_guide_step rows: $(count_rows bot_guide_step), bot_guide_map rows: $(count_rows bot_guide_map), bot_instance_route rows: $(count_rows bot_instance_route)"
