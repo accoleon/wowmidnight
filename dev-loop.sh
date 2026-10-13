@@ -672,6 +672,7 @@ migration_preflight() {
     ws_sql_src="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/home/circleci/project/sql"}}{{.Source}}{{end}}{{end}}' "$ws" 2>/dev/null || true)"
     want_sql_src="$(readlink -f "$SRC/sql" 2>/dev/null || printf '%s' "$SRC/sql")"
     if [ -z "$ws_sql_src" ]; then
+        # shellcheck disable=SC2016  # the backticks are literal quoting in the message
         printf 'error: %s has no mount at /home/circleci/project/sql, so its auto-updater reads the IMAGE'"'"'s sql/ and skips branch migrations (roadmap item 123). Add `%s:/home/circleci/project/sql:ro` to that service.\n' "$ws" "$want_sql_src" >&2
         bad=1
     elif [ "$(readlink -f "$ws_sql_src" 2>/dev/null || printf '%s' "$ws_sql_src")" != "$want_sql_src" ]; then
@@ -713,7 +714,7 @@ migration_preflight() {
             fi
         done
 
-        dups="$(ls "$SRC/sql/updates/$db/master/" | sed -E 's/^([0-9]{4}_[0-9]{2}_[0-9]{2}_[0-9]{2})_.*/\1/' | sort | uniq -d | tr '\n' ' ')"
+        dups="$(find "$SRC/sql/updates/$db/master/" -mindepth 1 -maxdepth 1 -name '[!.]*' -printf '%f\n' | sed -E 's/^([0-9]{4}_[0-9]{2}_[0-9]{2}_[0-9]{2})_.*/\1/' | sort | uniq -d | tr '\n' ' ')"
         [ -n "$dups" ] && printf 'warning: sql/updates/%s/master/ reuses the id(s): %s\n' "$db" "$dups" >&2
     done
 
@@ -898,6 +899,7 @@ if [ "${STATUS:-0}" = 1 ]; then
         STATUS_LINKER="$(detect_linker)"
         printf 'linker   : %s\n' "${STATUS_LINKER:-bfd (the builder image has neither ld.mold nor ld.lld)}"
         printf 'config   : %s\n' "$(TRINITY_PCH_FLAGS="$(trinity_pch_flags "$(bexec c++ --version 2>/dev/null | head -1)")" TRINITY_LINKER="$STATUS_LINKER" trinity_cmake_args_sha256)"
+        # shellcheck disable=SC2016  # the sh -c script expands inside the builder container
         bexec sh -c 'BIN=$(ls -1d /build/bin/*/bin 2>/dev/null | head -1); test -n "$BIN" && test -f "$BIN/worldserver" && { printf "artifact : %s/worldserver (%s)\n" "$BIN" "$(stat -c%s "$BIN/worldserver")"; stat -c "built    : %y" "$BIN/worldserver"; } || echo "artifact : none"'
     elif container_exists "$BUILDER"; then
         # The builder exists but is stopped: not its normal state since 2026-10-01 (a cycle no longer

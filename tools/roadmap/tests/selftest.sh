@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # selftest.sh - the roadmap CLI contract, offline. No docker, no network, no database server.
 #

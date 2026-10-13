@@ -3,8 +3,10 @@
 # tools/tests/shellcheck.sh — shellcheck over the root repo's tracked bash (roadmap 389).
 #
 # Scope: every tracked `*.sh` plus every tracked file whose shebang is bash/sh, minus `trinitycore/`
-# (upstream's) and `docs/` (frozen evidence/history scripts). Gate: `--severity=warning`; the
-# info/style notes are visible with `SHELLCHECK_SEVERITY=style` but do not fail (ratchet later).
+# (upstream's) and `docs/` (frozen evidence/history scripts). Gate: `--severity=style` (every
+# level; item 395 ratcheted it from `warning`). A deliberate pattern is disabled where it sits, with
+# its reason: `# shellcheck disable=SCxxxx  # <reason>` (file-wide for SC2015 in the test suites,
+# whose pass/fail reporters always return 0). `SHELLCHECK_SEVERITY` overrides the level.
 # The binary is the pinned `shellcheck-py` wheel through uvx (digest 2026-10-09: no host package,
 # the same version on every host). A missing uv or an uncached wheel with no network FAILS - a check
 # that cannot run must not look like one that passed. Files run in parallel; ~1 s wall, bounded by
@@ -15,7 +17,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 cd "$ROOT" || exit 1
 
 SHELLCHECK_PKG="shellcheck-py==0.11.0.1"
-SEVERITY="${SHELLCHECK_SEVERITY:-warning}"
+SEVERITY="${SHELLCHECK_SEVERITY:-style}"
 
 command -v uvx >/dev/null 2>&1 || { echo "FAIL shellcheck: uvx not found (install uv)"; exit 1; }
 # Resolve the cached binary once, so the parallel run below does not start one uvx per file.

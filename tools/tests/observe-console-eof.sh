@@ -107,6 +107,7 @@ source "$HERE/harness.sh"
 export WOW_RA_USER="1#1"
 export WOW_RA_PASS="secret"
 export WOW_RA_PORT="$PORT"
+# shellcheck disable=SC2329  # invoked indirectly through run_case
 obs() { PATH="$BIN:$PATH" TMPDIR="$TMPF" "$ROOT/tools/observe/observe" "$@"; }
 
 run_case() { # target expected-container line

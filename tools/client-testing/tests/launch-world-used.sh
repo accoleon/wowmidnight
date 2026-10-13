@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # launch-world-used.sh - the guard for item 366: a container's client world can only present ONCE.
 #

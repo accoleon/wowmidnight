@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # bounded-out.sh - selftest for tools/lib/bounded-out.sh, the bounded model-facing output contract
 # (roadmap item 384). Offline: no docker, no network, no model.
@@ -58,6 +59,7 @@ check "long success: full file complete" "100" "$(wc -l < "$ok_path" 2>/dev/null
 contains "long success: full file has first line" "line 1" "$(cat "$ok_path" 2>/dev/null)"
 
 # --- 3. long failure, error in the middle -----------------------------------
+# shellcheck disable=SC2016  # $1 is the inner sh -c's argument
 run_bounded long-failure -- sh -c 'cat "$1"; exit 7' _ "$TMP/fail.txt"
 exit_is "long failure: wrapped exit code" 7 "$RC"
 contains "long failure: verdict" "fail long-failure exit=7" "$OUT"
@@ -93,6 +95,7 @@ contains "merged: stderr present" "to-stderr" "$OUT"
 
 # --- 7. no directory is writable -> no path, still bounded ------------------
 : > "$TMP/blocked"   # a file, so mkdir -p of a child under it fails both candidates
+# shellcheck disable=SC2016  # $1 is the inner sh -c's argument
 OUT="$(CLAUDE_SCRATCHPAD="$TMP/blocked" XDG_RUNTIME_DIR="$TMP/blocked" bounded_run no-dir -- sh -c 'cat "$1"; exit 1' _ "$TMP/fail.txt" 2>&1)"; RC=$?
 contains "no-dir: still bounded" "lines elided" "$OUT"
 absent "no-dir: no unwritable path" "full output:" "$OUT"

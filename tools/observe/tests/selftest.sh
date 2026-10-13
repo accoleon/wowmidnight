@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # selftest.sh - the `observe <live|SLICE> console` contract, offline (no docker, no network).
 #
@@ -674,6 +675,7 @@ printf 'OBSERVE:%s\n' "$*"
 exit 0
 FAKE
 chmod +x "$SROOT/tools/observe/observe"
+# shellcheck disable=SC2329  # invoked indirectly as `run stack ...`
 stack() { ( PATH="$BIN:$PATH" bash "$SROOT/stack.sh" "$@" ); }
 
 run stack logs testslice --lines 5

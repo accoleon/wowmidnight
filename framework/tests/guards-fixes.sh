@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # End-to-end regression smokes for the framework workflow guards, the CLI entry hardening and the
 # client-routing fix (the WorkflowReview P1 findings). Disposable: every repo root it builds lives under
@@ -255,7 +256,7 @@ chmod +x "$BIN/docker"
 
 run env "PATH=$BIN:$PATH" bash -c "cd '$CR' && ./client.sh '$SLOT' evidence routecheck"
 hasnt "evidence: ENVF resolved under stacks/active (no 'no slice')" "$OUT$ERR" "no slice"
-md="$(ls "$CR/stacks/active/$SLOT/client-evidence/"*.md 2>/dev/null | head -1)"
+md="$(find "$CR/stacks/active/$SLOT/client-evidence/" -maxdepth 1 -name '*.md' 2>/dev/null | sort | head -1)"
 if [ -n "$md" ]; then ok "evidence md written under stacks/active/$SLOT/client-evidence"; else bad "evidence md written under stacks/active/$SLOT/client-evidence (rc=$RC: $(printf '%s' "$OUT$ERR" | head -2 | tr '\n' ' '))"; fi
 [ -e "$CR/stacks/$SLOT" ] && bad "nothing written to the old stacks/<slice> path" || ok "nothing written to the old stacks/<slice> path"
 if [ -n "$md" ]; then

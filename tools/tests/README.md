@@ -29,11 +29,13 @@ The bounded-output contract (roadmap 384) has twins in `tools/lib/bounded-out.sh
 human text with (the `.sh` twin remains only for `build-trinitycore.sh`); `bounded-out.py` is tested through `tools/tests/bounded-out-py.sh`.
 
 `tools/tests/shellcheck.sh` (both tiers, roadmap 389) runs shellcheck over every tracked bash file
-outside `trinitycore/` and `docs/`, at `--severity=warning`, following sourced files (`-x`; the
+outside `trinitycore/` and `docs/`, at `--severity=style` (every level; item 395 ratcheted it from
+`warning`), following sourced files (`-x`; the
 repo-root `.shellcheckrc` resolves `source` paths from the sourcing script). The binary is the pinned
 `shellcheck-py` wheel through `uvx` - no host package; `uv` is required, and the first run needs the
-network to cache it. `SHELLCHECK_SEVERITY=style tools/tests/shellcheck.sh` lists the non-gating notes.
-Silence a finding only with `# shellcheck disable=SCxxxx  # <reason>`.
+network to cache it. `SHELLCHECK_SEVERITY=warning` narrows the level for a one-off look.
+Silence a finding only with `# shellcheck disable=SCxxxx  # <reason>` on the statement; the test
+suites carry one file-wide `SC2015` disable (`test && pass || fail` - their reporters always return 0).
 Bun: `.omp/hooks/tests/*.ts`, `.omp/extensions/tests/*.ts`, `tools/traps/tests/registry.mjs`,
 `tools/tests/bounded-out.test.ts`.
 

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # compositor-liveness.sh - the guard for item 349: a DEAD compositor must not read as a healthy one,
 # and `launch` must refuse it in seconds instead of burning its whole wait.

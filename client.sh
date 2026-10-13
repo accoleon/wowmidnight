@@ -122,6 +122,7 @@ container_exists "$CONTAINER" || die "slice '$slice' has no client container (cr
 set -a
 # shellcheck disable=SC1090
 . "$ENVF"; set +a
+# shellcheck disable=SC2153  # CLIENT_DIR is assigned by the sourced env file above
 CDIR="$ROOT/${CLIENT_DIR#./}"                 # the slice's game tree, as the host sees it
 SDIR="$ROOT/${CLIENT_STATE_DIR#./}"           # launcher log + wine state
 # The record of a USED client world (item 366): written by `start_launcher`, read by `launch`.  It
@@ -360,6 +361,7 @@ processes() { cx 'ps -e -o comm= | grep -iE "^(Wow|Burralis|wineserver|sway|clie
 # ZOMBIES are dropped: a signal to one both "succeeds" and never reaps it, so counting it would make
 # "nothing is running" unreachable (pid 1 is the entrypoint script, not a reaper, so they do appear -
 # the same trap `inputd_ready` documents).
+# shellcheck disable=SC2016  # a script run inside the container; it expands there
 CLIENT_PROCS_SH='
 {
     if command -v pgrep >/dev/null 2>&1; then
@@ -1146,6 +1148,7 @@ addon)
             sv=""
             [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ] && sv="$svdir/${CLIENT_ACCOUNT_ID}#1/SavedVariables/WowTestHarness.lua"
             if [ ! -f "$sv" ]; then
+                # shellcheck disable=SC2012  # ls -t: newest by mtime; the glob is a fixed, space-free path pattern
                 sv="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
             fi
             if [ "$MODE" = sway ]; then
@@ -1166,6 +1169,7 @@ addon)
             fi
             for i in $(seq 1 120); do
                 if [ -f "$sv" ] && [ "$(stat -c %Y "$sv")" -ge "$asked_at" ]; then break; fi
+                # shellcheck disable=SC2012  # ls -t: newest by mtime; the glob is a fixed, space-free path pattern
                 cand="$(ls -t "$svdir"/*/SavedVariables/WowTestHarness.lua 2>/dev/null | head -1 || true)"
                 if [ -n "$cand" ] && [ "$(stat -c %Y "$cand")" -ge "$asked_at" ]; then sv="$cand"; break; fi
                 sleep 1

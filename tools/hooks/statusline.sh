@@ -12,6 +12,7 @@ if [ ! -f "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache") )) -gt 60 ]; 
 fi
 # Colours: labels dim, percentages green/yellow/red by load, reset times cyan. NO_COLOR=1 turns them off.
 if [ -n "${NO_COLOR:-}" ]; then nc=1; else nc=0; fi
+# shellcheck disable=SC2016  # jq source, not shell: its $vars are jq's
 JQDEF='
   def esc: "\u001b[";
   def c($n): if $nc == 1 then "" else esc + ($n|tostring) + "m" end;

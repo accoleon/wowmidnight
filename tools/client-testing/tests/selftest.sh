@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # selftest.sh - the client-testing toolbox's own guard: the pixel bridge, the client-action DSL, and
 # the one cross-file contract that ties the DSL to the CLI (client.sh's op table).

@@ -64,12 +64,15 @@ build_of() {
 
 # Addon-set delta for --check: "+<would be added> -<would be removed>". The copy mirrors the source
 # exactly, so the source's own name set is what an update produces.
+# The entry names directly under a directory (ls -1 without its word-splitting hazards); nothing if absent.
+addon_names() { find "$1" -mindepth 1 -maxdepth 1 -name '[!.]*' -printf '%f\n' 2>/dev/null; }
+
 addon_delta() { # addon_delta <src-addons> <dst-addons>
     local src="$1" dst="$2"          # LC_ALL=C so the lists and comm agree on collation
     local -x LC_ALL=C
     printf '+%s -%s' \
-        "$(comm -23 <(ls -1 "$src" 2>/dev/null | LC_ALL=C sort) <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)" \
-        "$(comm -13 <(ls -1 "$src" 2>/dev/null | LC_ALL=C sort) <(ls -1 "$dst" 2>/dev/null | LC_ALL=C sort) | wc -l)"
+        "$(comm -23 <(addon_names "$src" | LC_ALL=C sort) <(addon_names "$dst" | LC_ALL=C sort) | wc -l)" \
+        "$(comm -13 <(addon_names "$src" | LC_ALL=C sort) <(addon_names "$dst" | LC_ALL=C sort) | wc -l)"
 }
 
 # ---------------------------------------------------------------------------
@@ -94,7 +97,7 @@ if [ "$CHECK_ONLY" = 1 ]; then
         printf 'AddOns : none in source (an update removes the client copy)\n'
     else
         printf 'AddOns : %s in source, %s in client (%s)\n' \
-            "$(ls -1 "$addons_src" | wc -l)" "$(ls -1 "$addons_dst" 2>/dev/null | wc -l)" \
+            "$(addon_names "$addons_src" | wc -l)" "$(addon_names "$addons_dst" | wc -l)" \
             "$(addon_delta "$addons_src" "$addons_dst")"
     fi
     exit 0
@@ -140,7 +143,7 @@ done
 log "Result"
 printf 'client build : %s\n' "$(build_of "$DEST")"
 [ -f "$DEST/_retail_/Wow.exe" ] && printf 'Wow.exe size : %s\n' "$(stat -c '%s' "$DEST/_retail_/Wow.exe")"
-printf 'addons       : %s (replaced from the source)\n' "$(ls -1 "$addons_dst" 2>/dev/null | wc -l)"
+printf 'addons       : %s (replaced from the source)\n' "$(addon_names "$addons_dst" | wc -l)"
 echo
 btrfs filesystem du -s "$DEST/Data" 2>/dev/null || true
 echo

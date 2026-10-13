@@ -179,7 +179,7 @@ bounded_run() { # <what> [--full] [--limit N] [--bytes N] -- <cmd> [args...]
             --bytes) bytes="${2:?--bytes needs a number}"; shift 2 ;;
             --) shift; break ;;
             -*) printf 'bounded_run: unknown option %s\n' "$1" >&2; return 2 ;;
-            *) [ -z "$what" ] && what="$1" || break; shift ;;
+            *) if [ -n "$what" ]; then break; fi; what="$1"; shift ;;
         esac
     done
     [ -n "$what" ] || { printf 'bounded_run: missing <what>\n' >&2; return 2; }

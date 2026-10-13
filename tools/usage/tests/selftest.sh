@@ -91,7 +91,9 @@ not json
 {"type":"message_end","message":{"role":"assistant","model":"deepseek-flash","usage":{"cost":{"total":0.0025}}}}
 {"type":"message_update","message":{"role":"assistant","usage":{"cost":{"total":5}}}}
 EOT
-run "$TOOL" pi "$J"; check "pi cost sum" 'delegate cost: $0.0125, 2 calls, model deepseek-flash' "$OUT"
+run "$TOOL" pi "$J"
+# shellcheck disable=SC2016  # a literal dollar amount
+check "pi cost sum" 'delegate cost: $0.0125, 2 calls, model deepseek-flash' "$OUT"
 run "$TOOL" pi "$TMP/missing.jsonl"; contains "pi missing -> unavailable" "unavailable" "$OUT"
 
 # ---- roadmap record --commit hook, in a throwaway git repo with a tool-built master

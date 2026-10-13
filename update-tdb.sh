@@ -95,9 +95,11 @@ done
 
 # If the archive used different names than the image, fall back to newest on disk.
 if [ ! -f "$TDB_DIR/$world_expected" ]; then
+    # shellcheck disable=SC2012  # ls -t: newest by mtime; the glob is a fixed, space-free path pattern
     world_expected="$(ls -t "$TDB_DIR"/TDB_full_world_*.sql 2>/dev/null | head -1 | xargs -r basename || true)"
 fi
 if [ ! -f "$TDB_DIR/$hotfix_expected" ]; then
+    # shellcheck disable=SC2012  # ls -t: newest by mtime; the glob is a fixed, space-free path pattern
     hotfix_expected="$(ls -t "$TDB_DIR"/TDB_full_hotfixes_*.sql 2>/dev/null | head -1 | xargs -r basename || true)"
 fi
 

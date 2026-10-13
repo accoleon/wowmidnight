@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 # Negative fixture for the promotion distribution invariant: an unpublished commit on `bots` must make
 # promotion refuse (drift), a missing bundle must refuse, and publishing the export must clear it.
 # Fully isolated: a stub `docker` earlier in PATH means no live container or image is ever touched, so

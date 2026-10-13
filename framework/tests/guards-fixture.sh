@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 # The guard harness over framework/lib/guards.mjs. Builds a disposable root with a nested "trinitycore"
 # clone, a real bundle, slice branches and an outer repo, then asserts the decision half: check,
 # integration, the --targets gate, the pure predicates and the mutable recheck. Writes only under $BASE
@@ -305,6 +306,7 @@ check "--rebase reports a conflicting move" "$(gz rebase)" "false"
 (cd trinitycore && git checkout -q bots)
 
 echo "--- 10. pure decisions (the fixture-testable half) ---"
+# shellcheck disable=SC2016  # JS source; only $GUARDS is spliced in by the shell
 "$BUN" --input-type=module -e '
 import { classifyStrays, confScanVerdict, stackRowsFrom, worktreesFrom, cherriesFrom, stackTableSuspect, isRawWindow, topLevelStrays } from "'"$GUARDS"'";
 const assert = (c, m) => { if (!c) { console.error("FAIL " + m); process.exit(1); } };

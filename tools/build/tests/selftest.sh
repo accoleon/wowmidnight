@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# shellcheck disable=SC2015  # `test && pass || fail`: the pass/fail reporters always return 0
 #
 # selftest.sh - the source-identity and persistent-build behaviour that
 # docs/build-tooling.md promises, exercised in disposable git repositories (git

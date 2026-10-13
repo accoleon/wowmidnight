@@ -39,6 +39,7 @@ TRINITY_CCACHE_SLOPPINESS="pch_defines,time_macros"
 TRINITY_CCACHE_MAXSIZE="30G"
 # Installed binaries resolve libtrinity-core.so and libopenssl_ed25519.so out of
 # the install prefix; $ORIGIN is literal here and expanded by the loader.
+# shellcheck disable=SC2016  # $ORIGIN is for the loader, not the shell
 TRINITY_INSTALL_RPATH='$ORIGIN/../lib'
 
 # trinity_pch_flags "<compiler --version output>" - PCH reproducibility flags.
