@@ -73,6 +73,21 @@ route (M1); full design and roadmap in
   `PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME` is unset - `Player::CanNeverSee` then returns
   `true` for **every** object, so a bot could path to a creature but never select or attack it.
   `WorldSession::HandlePlayerLogin` sets the flag for `IsBotSession()`.
+- **Route history (item 485, `bot_route_history`, characters DB):** one row per guide-route exit,
+  written async by `BotQuestMgr::WriteRouteExit`. `exit_reason`: `next_chain` (Zygor `next`),
+  `reselect` (no successor, another guide chosen), `park` (nothing fits), `fatal_leave` (item 118),
+  `travel_reselect` (cross-map arrival re-selected an on-map guide), `logout` (`StopBot`),
+  `goal_change` (queued by `OnGoalChange`, written on the bot's tick by `ConsumeGoalChange`).
+  `xp_*` = total XP across levels; `active_ms` = wall time on the route minus `travel_ms`;
+  `steps_skipped` = steps passed minus `Advance()` calls. At login `EnsureStarted` seeds
+  `FinishedRoutes` from the `reselect`/`park` rows, so a *fresh* selection skips guides finished in
+  earlier sessions (a resumed cursor still wins). Rank guides:
+  ```sql
+  SELECT route_key, COUNT(*) n, ROUND(SUM(active_ms)/3.6e6,3) h, SUM(deaths) d,
+         ROUND((SUM(xp_exit)-SUM(xp_entry))/GREATEST(SUM(active_ms)/3.6e6,0.001)) xp_per_h
+  FROM bot_route_history WHERE exit_reason <> 'goal_change' GROUP BY route_key ORDER BY xp_per_h DESC;
+  ```
+  Full notes: `docs/evidence/routehist485/NOTES.md` in the `bots` tree.
 
 ### Dungeon guides (item 49's guide slice, patches 0190-0197)
 
