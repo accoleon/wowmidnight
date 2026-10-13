@@ -5,16 +5,30 @@
 # vs the `bots` tip (safety contract #1: image == live == branch tip), the active slice stacks, the
 # open roadmap items, and whether the last session sweep left something to act on (`session-report`;
 # the sweep's informational lines go to `session-info` and never raise the flag).
+#
+# Live restart facts (item 491): `r<RestartCount>` for the live commit and `up@<StartedAt epoch>` (the
+# status line renders it as a coloured uptime at print time). `promote` recreates the container, so
+# Created == the promote and RestartCount starts at 0; a start later than Created is a known event only
+# when it was acknowledged (`--ack`, which dev-loop.sh runs after it restarts the live worldserver).
+# A crash restart (RestartCount > 0) or an unacknowledged start adds `!restart`.
+#
+#   statusline-refresh.sh          refresh the cache (the status line runs it detached)
+#   statusline-refresh.sh --ack    record the live worldserver's current start as requested, then refresh
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT" || exit 0
 STATE=${WOW_STATE_DIR:-$HOME/.cache/wowmidnight}
 mkdir -p "$STATE"
+LIVE_CONTAINER=wowmidnight-worldserver
+ack_file="$STATE/live-restart-ack"
+if [ "${1:-}" = --ack ]; then
+  docker inspect -f '{{.State.StartedAt}}' "$LIVE_CONTAINER" >"$ack_file" 2>/dev/null || rm -f "$ack_file"
+fi
 exec 9>"$STATE/statusline.lock"
 flock -n 9 || exit 0
 
-live=$(timeout 5 docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null |
+live=$(timeout 5 docker exec "$LIVE_CONTAINER" /usr/local/bin/worldserver --version 2>/dev/null |
   sed -nE 's/.*rev\. ([0-9a-f]{7,}).*/\1/p' | head -1)
 tip=$(git -C trinitycore rev-parse --short=12 refs/heads/bots 2>/dev/null || true)
 if [ -z "$live" ]; then
@@ -23,6 +37,19 @@ elif [ -n "$tip" ] && [ "${tip:0:${#live}}" = "$live" ]; then
   drift="live=bots ${live:0:8}"
 else
   drift="DRIFT live ${live:0:8} != bots ${tip:0:8}"
+fi
+if [ -n "$live" ]; then
+  IFS='|' read -r rcount created started < <(timeout 5 docker inspect \
+    -f '{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}' "$LIVE_CONTAINER" 2>/dev/null)
+  c_s=$(date -d "${created:-}" +%s 2>/dev/null || echo 0)
+  s_s=$(date -d "${started:-}" +%s 2>/dev/null || echo 0)
+  if [ "$s_s" -gt 0 ]; then
+    drift="$drift r${rcount:-?} up@$s_s"
+    # 5 s: docker's own Created->Start gap (RESTART_SLACK_SEC in framework/lib/live-health.mjs)
+    known=0
+    if [ $(( s_s - c_s )) -le 5 ] || [ "$started" = "$(cat "$ack_file" 2>/dev/null)" ]; then known=1; fi
+    if [ "${rcount:-0}" != 0 ] || [ "$known" = 0 ]; then drift="$drift !restart"; fi
+  fi
 fi
 
 stacks=$(find stacks/active/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)

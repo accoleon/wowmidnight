@@ -46,12 +46,28 @@ if [ "$(stat -c %s "$hist" 2>/dev/null || echo 0)" -gt 4000000 ]; then
   tail -n 20000 "$hist" >"$hist.tmp" 2>/dev/null && mv -f "$hist.tmp" "$hist"
 fi
 line="wow: status pending…"; [ -f "$cache" ] && line=$(cat "$cache")
+# live uptime (item 491): the cache holds `up@<StartedAt epoch>`; render it now, red < 5 min, orange
+# 5-15 min, green after (a crash loop never leaves red)
+if [[ $line =~ up@([0-9]+) ]]; then
+  up=$(( $(date +%s) - BASH_REMATCH[1] )); (( up < 0 )) && up=0
+  if (( up >= 86400 )); then ut="$((up / 86400))d$((up % 86400 / 3600))h"
+  elif (( up >= 3600 )); then ut="$((up / 3600))h$((up % 3600 / 60))m"
+  else ut="$((up / 60))m"; fi
+  if [ "$nc" = 0 ]; then
+    if (( up < 300 )); then k='31'; elif (( up < 900 )); then k='38;5;208'; else k='32'; fi
+    ut=$'\033['"${k}m${ut}"$'\033[0m'
+  fi
+  line=${line/up@${BASH_REMATCH[1]}/up $ut}
+fi
 # colour the cached drift/slices/open facts at print time (the cache stays plain text)
 if [ "$nc" = 0 ]; then
   d=$'\033[2m'; r=$'\033[0m'
   line=$(printf '%s' "$line" | sed -E \
     -e "s/^(live=bots) ([0-9a-f]+)/\x1b[32m\1${r} \x1b[36m\2${r}/" \
     -e "s/^(DRIFT) (live) ([0-9a-f]+) (!=) (bots) ([0-9a-f]+)/\x1b[1;31m\1${r} ${d}\2${r} \x1b[31m\3${r} ${d}\4 \5${r} \x1b[36m\6${r}/" \
+    -e "s/ (r0) / \x1b[2m\1${r} /" \
+    -e "s/ (r[1-9][0-9]*) / \x1b[1;31m\1${r} /" \
+    -e "s/ (!restart)/ \x1b[1;31m\1${r}/" \
     -e "s/^(live:down)/\x1b[1;31m\1${r}/" \
     -e "s/\| (slices):([0-9]+)/${d}|${r} ${d}\1:${r}\x1b[36m\2${r}/" \
     -e "s/\| (open):([0-9?]+)/${d}|${r} ${d}\1:${r}\x1b[35m\2${r}/" \

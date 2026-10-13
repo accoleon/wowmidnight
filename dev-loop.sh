@@ -603,6 +603,8 @@ restart_container() {
 
     log "Restarting $container"
     docker restart "$container" >/dev/null
+    # a requested live restart: the status line's restart flag must not read it as a crash (item 491)
+    [ "$container" = wowmidnight-worldserver ] && "$ROOT/tools/hooks/statusline-refresh.sh" --ack >/dev/null 2>&1
 
     if wait_for_marker "$container" "$marker" 180; then
         printf '%s ready again after %ss\n' "$container" "$(( $(date +%s) - started ))"
