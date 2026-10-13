@@ -90,7 +90,7 @@ CLIENT_OPS=(
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
     "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, login-glue, loading, unknown)"
     "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
-    "type|<text...>|type text (opens the chat box around it, so an in-game /wth command can be run)"
+    "type|[--raw] <text...>|type text (opens the chat box around it, so an in-game /wth command can be run; --raw types into the already-focused edit box with no Return)"
     "click|<x> <y> [left, middle, right]|warp the seat pointer to a pixel and send the button"
     "move|<x> <y>|warp the seat pointer to a pixel"
     "button|<left, middle, right> <press, release>|send a bare button event at the current position"
@@ -1257,12 +1257,20 @@ key)
 
 type)
     shift || true
-    [ $# -gt 0 ] || die "usage: client.sh <slice> type <text...>"
+    raw=0; [ "${1:-}" = --raw ] && { raw=1; shift; }
+    [ $# -gt 0 ] || die "usage: client.sh <slice> type [--raw] <text...>"
     text="$*"
-    # the chat box has to be opened around the text, through keyinject; the settle before the text is
-    # deliberate - an unpaced command loses its command word
-    keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
-    echo typed
+    if [ "$raw" = 1 ]; then
+        # --raw: into the control that already has focus (an edit box the caller clicked), no Return
+        # around it - the chat wrapper below sends its first Return to that box instead (item 461)
+        keyinject_do type "$text"
+        echo typed raw
+    else
+        # the chat box has to be opened around the text, through keyinject; the settle before the text is
+        # deliberate - an unpaced command loses its command word
+        keyinject_do key k:28 sleep 600 type "$text" sleep 250 key k:28
+        echo typed
+    fi
     ;;
 
 enter-world)

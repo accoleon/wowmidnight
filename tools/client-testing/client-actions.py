@@ -385,10 +385,12 @@ def _list_pick(ctx, a):
     ctx.client(["key", "Return"])
 
 
-@verb("type", "<text...>", "type text into the focused control (opens the chat box)")
+@verb("type", "[--raw] <text...>", "type text (opens the chat box; --raw: into the focused edit box, no Return)")
 def _type(ctx, a):
-    where(a, 1, "<text...>")
-    ctx.client(["type", " ".join(a)])
+    raw = a[:1] == ["--raw"]
+    a = a[1:] if raw else a
+    where(a, 1, "[--raw] <text...>")
+    ctx.client(["type", *(["--raw"] if raw else []), " ".join(a)])
 
 
 @verb("move", "<x> <y> | @spot", "warp the seat pointer (a spot gives both axes)")
