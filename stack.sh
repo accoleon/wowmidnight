@@ -861,12 +861,14 @@ cmd_list() {
     # 2026-09-29..10-01 were never reaped (37 of 117; 6 of them by agents the 50-minute cap killed),
     # and a leftover keeps 3 containers, its datadir and its builder alive.
     local stale_hours="${STALE_HOURS:-6}" stale=() held_stacks=()
-    printf '%-18s %-28s %-10s %-5s %-7s %-10s %s\n' SLICE BRANCH STATE BOTS AGE CLIENT HOLD
+    # Rows are collected first and the widths taken from the longest value (item 434): a fixed
+    # %-28s let a long branch or slice name push every later field out from under its header.
+    local rows=("SLICE"$'\t'"BRANCH"$'\t'"STATE"$'\t'"BOTS"$'\t'"AGE"$'\t'"CLIENT"$'\t'"HOLD")
     for d in "${dirs[@]}"; do
         local n; n="$(basename "$d")"
         [ -f "$d/.env" ] || continue
         local br state bots client created cs age hold="-"
-        br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null || echo -)"
+        br="$(git -C "$d/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || br="-"
         state="$(docker inspect -f '{{.State.Status}}' "wow-$n-worldserver" 2>/dev/null || echo stopped)"
         bots="$(online_bots "wow-$n-db" 2>/dev/null || echo -)"
         client="$(docker inspect -f '{{.State.Status}}' "wow-$n-client" 2>/dev/null || echo -)"
@@ -878,7 +880,17 @@ cmd_list() {
             age="${age_h}h"
             [ "$age_h" -ge "$stale_hours" ] && [ "$hold" = "-" ] && stale+=("$n")
         fi
-        printf '%-18s %-28s %-10s %-5s %-7s %-10s %s\n' "$n" "$br" "$state" "$bots" "$age" "$client" "$hold"
+        rows+=("$n"$'\t'"${br:--}"$'\t'"${state:--}"$'\t'"${bots:--}"$'\t'"$age"$'\t'"${client:--}"$'\t'"$hold")
+    done
+    local w=(0 0 0 0 0 0) r f i cols
+    for r in "${rows[@]}"; do
+        IFS=$'\t' read -r -a cols <<<"$r"
+        for i in 0 1 2 3 4 5; do f="${cols[i]}"; [ "${#f}" -gt "${w[i]}" ] && w[i]="${#f}"; done
+    done
+    for r in "${rows[@]}"; do
+        IFS=$'\t' read -r -a cols <<<"$r"
+        printf '%-*s %-*s %-*s %-*s %-*s %-*s %s\n' "${w[0]}" "${cols[0]}" "${w[1]}" "${cols[1]}" \
+            "${w[2]}" "${cols[2]}" "${w[3]}" "${cols[3]}" "${w[4]}" "${cols[4]}" "${w[5]}" "${cols[5]}" "${cols[6]}"
     done
     if [ -d "$DB_TEMPLATE/mysql" ]; then
         # The capture date is the one datum that says whether this template still describes the
