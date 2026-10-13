@@ -35,7 +35,22 @@
       "Bash(tools/framework/framework integration integrate:*)",
       "Bash(tools/framework/framework promotion promote:*)",
       "Bash(framework/work.sh integrate:*)",
-      "Bash(framework/work.sh promote:*)"
+      "Bash(framework/work.sh promote:*)",
+      "Edit(//home/accoleon/wowmidnight-runtime/stacks/active/**)",
+      "Write(//home/accoleon/wowmidnight-runtime/stacks/active/**)",
+      "Edit(/stacks/active/**)",
+      "Write(/stacks/active/**)",
+      "Bash(git -C stacks/active/*)",
+      "Bash(git -C /home/accoleon/wowmidnight/stacks/active/*)",
+      "Bash(git -C /home/accoleon/wowmidnight-runtime/stacks/active/*)",
+      "Bash(rg *)",
+      "Bash(grep *)",
+      "Bash(sed -n *)",
+      "Bash(ls *)",
+      "Bash(cat *)",
+      "Bash(head *)",
+      "Bash(tail *)",
+      "Bash(wc *)"
     ],
     "ask": [
       "Bash(tools/framework/framework prune prune:*)",
@@ -46,6 +61,9 @@
       "Edit(/configs/**)",
       "Edit(/docker-compose.yml)",
       "Edit(/trinitycore/**)"
+    ],
+    "additionalDirectories": [
+      "/home/accoleon/wowmidnight-runtime/stacks/active"
     ]
   },
   "hooks": {
