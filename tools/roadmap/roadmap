@@ -11,13 +11,13 @@ canonical JSONL and ``import`` reads it back, so the master stays diffable throu
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
-  lifecycle  open | partial | blocked | parked | deferred | delivered | closed | gap
-  verified   yes  | no      | n/a
+  lifecycle  open | partial | blocked | parked | deferred | delivered | verified | closed | gap
+             (delivered = deployed to live; verified = the delivered item confirmed working, the end state)
   priority   1 | 2 | 3 | 4 | 5               (1 = highest; ties ordered by num)
   region     open | deferred | done          (derived from lifecycle, not stored)
 
-The status cell is the lifecycle word, plus `` v`` (ASCII) when verified == "yes", plus
-`` waits on #N`` for each dependency that is not yet delivered/closed/gap.
+The status cell is the lifecycle word, plus
+`` waits on #N`` for each dependency that is not yet delivered/verified/closed/gap.
 
 Commands:
 
@@ -29,12 +29,12 @@ Commands:
   show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
   ids       one line per record: num, lifecycle, priority - the cheapest complete index
   add       mint a new item (the one create verb): --num (default next-id), --qualifier, --lifecycle
-            (default open), --priority (default 3), --depends-on, --verified, --note, --what,
+            (default open), --priority (default 3), --depends-on, --note, --what,
             --evidence, --artifact, --date (default today), --pointer (default —); refuses a record
             that would introduce new findings
   done      mark a record delivered in the master
   record    update ONE existing record by num/alias without hand-editing the master (--lifecycle,
-            --verified, --priority, --depends-on/--no-depends-on, --note/--clear-note,
+            --priority, --depends-on/--no-depends-on, --note/--clear-note,
             --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
             --pointer, --date); --commit commits
   import    replace the master from a canonical JSONL stream (migration / recovery)
@@ -43,7 +43,7 @@ Commands:
   check     validate the master (exit 1 on findings)
   next-id   the next free item number
   stats     counts per region/lifecycle
-  vocab     the closed vocabulary (lifecycle/verified enums, record fields, table columns) as data -
+  vocab     the closed vocabulary (lifecycle enum, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
   run       `run add <num> --route R …` / `run list [<num>]`: per-run cost + wall-clock facts (item_runs)
   cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
@@ -51,10 +51,10 @@ Commands:
   backfill-runs  runs from `pro …` segments and pi sessions (dry run; --apply); migrate: schema 2 -> 3
 
 Display. `--fields a,b` projects columns - id, status, lifecycle, region, num, priority, depends_on,
-aliases, verified, note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
+aliases, note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
 L); `--fields all` is every column. `--brief` = `--fields id,status,what,L`. `--width N` caps each cell
 at N characters (0 = no cap), `--full` = `--width 0`. `--json` in `list`/`search` defaults to a compact
-projection (num, lifecycle, verified, priority, depends_on, region) with `--fields all` for every
+projection (num, lifecycle, priority, depends_on, region) with `--fields all` for every
 record field; `show --json`
 keeps every field. So the cheap reads are `list --brief`, `list --fields id,status,L`, `ids`, and
 `search <re> --brief`, while `show <key> --fields what` is the one-record view.
@@ -90,10 +90,9 @@ PROG = "roadmap"
 
 MASTER_REL = "roadmap/items.sqlite"
 
-LIFECYCLES = ("open", "partial", "blocked", "parked", "deferred", "delivered", "closed", "gap")
-VERIFIED = ("yes", "no", "n/a")
+LIFECYCLES = ("open", "partial", "blocked", "parked", "deferred", "delivered", "verified", "closed", "gap")
 OPEN_LIFECYCLES = ("open", "partial", "blocked", "parked")
-TERMINAL_LIFECYCLES = ("delivered", "closed", "gap")
+TERMINAL_LIFECYCLES = ("delivered", "verified", "closed", "gap")
 
 # region -> [(column header, record field)] - the fixed five-column shape of each region's row
 REGION_COLUMNS = {
@@ -126,7 +125,7 @@ DEFAULT_PRIORITY = 3
 
 # The record fields `dump` writes and `import` reads, in order. `id` (the display label, str(num)) and
 # `region` are derived, so neither is stored nor dumped.
-FIELDS = ("num", "qualifier", "aliases", "lifecycle", "verified", "priority", "depends_on", "note",
+FIELDS = ("num", "qualifier", "aliases", "lifecycle", "priority", "depends_on", "note",
           "what", "delivered", "artifact", "pointer", "date")
 TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", "pointer")
 
@@ -134,7 +133,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -208,8 +207,7 @@ SCHEMA_STATEMENTS = (
     " qualifier TEXT NOT NULL DEFAULT '',"
     " aliases TEXT NOT NULL DEFAULT '',"
     " lifecycle TEXT NOT NULL CHECK (lifecycle IN"
-    " ('open','partial','blocked','parked','deferred','delivered','closed','gap')),"
-    " verified TEXT NOT NULL CHECK (verified IN ('yes','no','n/a')),"
+    " ('open','partial','blocked','parked','deferred','delivered','verified','closed','gap')),"
     " priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),"
     " note TEXT NOT NULL DEFAULT '',"
     " what TEXT NOT NULL DEFAULT '',"
@@ -276,8 +274,6 @@ def status_cell(rec):
     cell = rec["lifecycle"]
     if rec.get("note"):
         cell += f" ({rec['note']})"
-    if rec["verified"] == "yes":
-        cell += " v"
     waits = rec.get("_waits") or []
     if waits and region_of(rec) != "done":
         cell += " waits on " + ", ".join(f"#{n}" for n in waits)
@@ -343,7 +339,6 @@ COLUMNS = {
     "priority":  ("P", lambda r: r["priority"]),
     "depends_on": ("waits on", lambda r: list(r.get("depends_on") or [])),
     "aliases":   ("aliases", lambda r: r.get("aliases") or ""),
-    "verified":  ("verified", lambda r: r["verified"]),
     "note":      ("note", lambda r: r["note"]),
     "qualifier": ("qualifier", lambda r: r["qualifier"]),
     "what":      ("what is left", lambda r: r["what"]),
@@ -356,7 +351,7 @@ COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps"
 DEFAULT_COLUMNS = ("id", "priority", "status", "what", "delivered", "L")
 BRIEF_COLUMNS = ("id", "priority", "status", "what", "L")
 DEFAULT_WIDTH = 120
-JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "verified", "priority", "depends_on", "region")
+JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
 # What a `pointer` addresses: `L<n>` = line n of the open index's archive, `D<n>` = line n of the
 # delivered index's archive. Both are the pre-master markdown, frozen at the seed.
@@ -542,6 +537,9 @@ def parse_stream(text, where=MASTER_REL):
             continue
         if kind is not None:
             raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
+        if "verified" in rec:   # a pre-schema-5 dump: delivered+yes is now the lifecycle `verified`
+            if rec.pop("verified") == "yes" and rec.get("lifecycle") == "delivered":
+                rec["lifecycle"] = "verified"
         extra = sorted(set(rec) - set(FIELDS))
         if extra:
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
@@ -555,14 +553,14 @@ def write_item(con, rec):
     the row first, which would cascade away this item's dependencies and trip the RESTRICT on the items
     that wait on it."""
     con.execute(
-        "INSERT INTO items (num,qualifier,aliases,lifecycle,verified,priority,note,what,delivered,"
-        "artifact,pointer,date) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)"
+        "INSERT INTO items (num,qualifier,aliases,lifecycle,priority,note,what,delivered,"
+        "artifact,pointer,date) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
         " ON CONFLICT(num) DO UPDATE SET qualifier=excluded.qualifier, aliases=excluded.aliases,"
-        " lifecycle=excluded.lifecycle, verified=excluded.verified, priority=excluded.priority,"
+        " lifecycle=excluded.lifecycle, priority=excluded.priority,"
         " note=excluded.note, what=excluded.what, delivered=excluded.delivered,"
         " artifact=excluded.artifact, pointer=excluded.pointer, date=excluded.date",
         (rec["num"], rec.get("qualifier") or "", rec.get("aliases") or "", rec["lifecycle"],
-         rec["verified"], rec.get("priority") or DEFAULT_PRIORITY, rec.get("note") or "",
+         rec.get("priority") or DEFAULT_PRIORITY, rec.get("note") or "",
          rec.get("what") or "", rec.get("delivered") or "", rec.get("artifact") or "",
          rec.get("pointer") or "", rec.get("date")))
     con.execute("DELETE FROM item_deps WHERE num = ?", (rec["num"],))
@@ -576,7 +574,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -610,18 +608,60 @@ def save_master(root, recs):
     return master_path(root)
 
 
+ITEMS_UPGRADE_5 = (
+    "DROP VIEW IF EXISTS records",
+    "CREATE TABLE items_new ("
+    " num INTEGER PRIMARY KEY CHECK (num > 0),"
+    " qualifier TEXT NOT NULL DEFAULT '',"
+    " aliases TEXT NOT NULL DEFAULT '',"
+    " lifecycle TEXT NOT NULL CHECK (lifecycle IN"
+    " ('open','partial','blocked','parked','deferred','delivered','verified','closed','gap')),"
+    " priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),"
+    " note TEXT NOT NULL DEFAULT '',"
+    " what TEXT NOT NULL DEFAULT '',"
+    " delivered TEXT NOT NULL DEFAULT '',"
+    " artifact TEXT NOT NULL DEFAULT '',"
+    " pointer TEXT NOT NULL DEFAULT '',"
+    " date TEXT)",
+    "INSERT INTO items_new (num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date)"
+    " SELECT num,qualifier,aliases,"
+    "CASE WHEN lifecycle='delivered' AND verified='yes' THEN 'verified' ELSE lifecycle END,"
+    "priority,note,what,delivered,artifact,pointer,date FROM items",
+    "DROP TABLE items",
+    "ALTER TABLE items_new RENAME TO items",
+    "CREATE VIEW records AS"
+    " SELECT i.*, CASE"
+    " WHEN i.lifecycle = 'deferred' THEN 'deferred'"
+    " WHEN i.lifecycle IN ('open','partial','blocked','parked') THEN 'open'"
+    " ELSE 'done' END AS region"
+    " FROM items i",
+)
+
+
 def ensure_schema(con):
     """Upgrade a schema-2/3 master in place to schema 4 (2: the runs tables, the rates and the cost views;
     3: the `agent` column); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3):
+    if version not in (2, 3, 4):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
-    with con:
-        for stmt in (RUNS_UPGRADE_3 if version == 3 else ()) + RUNS_STATEMENTS + RUNS_BACKFILL_4:
-            con.execute(stmt)
+    # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
+    # must be off while the parent table is swapped (the pragma is a no-op inside a transaction).
+    con.commit()
+    con.execute("PRAGMA foreign_keys = OFF")
+    try:
+        with con:
+            if version < 4:
+                for stmt in (RUNS_UPGRADE_3 if version == 3 else ()) + RUNS_STATEMENTS + RUNS_BACKFILL_4:
+                    con.execute(stmt)
+            if any(r[1] == "verified" for r in con.execute("PRAGMA table_info(items)")):
+                for stmt in ITEMS_UPGRADE_5:
+                    con.execute(stmt)
+            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+    finally:
+        con.execute("PRAGMA foreign_keys = ON")
     return version
 
 
@@ -692,7 +732,7 @@ def dump_legacy(path):
         if con.execute("PRAGMA user_version").fetchone()[0] != 1:
             return None
         rows = con.execute(
-            "SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.verified, i.note, o.rank,"
+            "SELECT i.key, n.num, i.id, i.qualifier, i.lifecycle, i.note, o.rank,"
             " i.what, i.delivered, i.artifact, i.pointer, i.date"
             " FROM items i JOIN numbers n ON n.key = i.key JOIN ordering o ON o.key = i.key"
             " ORDER BY CASE o.region WHEN 'open' THEN 0 WHEN 'deferred' THEN 1 ELSE 2 END,"
@@ -815,8 +855,6 @@ def check_records(records, archives=None):
         if lc not in LIFECYCLES:
             findings.append(f"item {label}: lifecycle {lc!r} not in {LIFECYCLES}")
             continue
-        if rec.get("verified") not in VERIFIED:
-            findings.append(f"item {label}: verified {rec.get('verified')!r} not in {VERIFIED}")
         if rec.get("priority") not in PRIORITIES or isinstance(rec.get("priority"), bool):
             findings.append(f"item {label}: priority {rec.get('priority')!r} not in 1..5")
         for alias in alias_list(rec):
@@ -1019,7 +1057,7 @@ def cmd_ids(args):
     records = load_master(_root)
     recs = select_records(records, args, default=tuple(LIFECYCLES))
     if args.json:
-        print(json.dumps([{"num": r["num"], "lifecycle": r["lifecycle"], "verified": r["verified"],
+        print(json.dumps([{"num": r["num"], "lifecycle": r["lifecycle"],
                            "priority": r["priority"]} for r in recs], ensure_ascii=False, indent=2))
         return EXIT_OK
     for r in recs:
@@ -1040,7 +1078,7 @@ def cmd_show(args):
     projected = parse_columns(spec, ()) if spec and spec != "all" else None
     width = resolve_width(args, default=0)  # `show` is the detail view: no cap unless asked
     for r in hits:
-        say(f"# {r['id']}  [{r['lifecycle']}{' verified' if r['verified'] == 'yes' else ''}]"
+        say(f"# {r['id']}  [{r['lifecycle']}]"
             f"  region={region_of(r)}  priority={r['priority']}")
         if projected:
             for c in projected:
@@ -1082,7 +1120,6 @@ def cmd_done(args):
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when):
         die_usage("--date must be YYYY-MM-DD")
     rec["lifecycle"] = "delivered"
-    rec["verified"] = args.verified if args.verified else "n/a"
     rec["delivered"] = args.evidence.strip()
     rec["artifact"] = (args.artifact or rec.get("artifact") or "—").strip()
     if args.pointer:
@@ -1119,7 +1156,7 @@ def cmd_done(args):
     return EXIT_OK
 
 
-USAGE_FINAL_LIFECYCLES = ("delivered", "closed")   # a usage mark is consumed when the item reaches one
+USAGE_FINAL_LIFECYCLES = ("delivered", "verified", "closed")   # a usage mark is consumed when the item reaches one
 
 
 def _usage_tool(*args):
@@ -1192,8 +1229,6 @@ def cmd_record(args):
     edits = {}
     if args.lifecycle is not None:
         edits["lifecycle"] = args.lifecycle
-    if args.verified is not None:
-        edits["verified"] = args.verified
     if args.clear_note:
         edits["note"] = ""
     elif args.note is not None:
@@ -1306,20 +1341,17 @@ def cmd_next_id(args):
 
 def cmd_stats(args):
     records = load_master(_root)
-    by_region, by_life, by_verified = {}, {}, {}
+    by_region, by_life = {}, {}
     for r in records:
         by_region[region_of(r)] = by_region.get(region_of(r), 0) + 1
         by_life[r["lifecycle"]] = by_life.get(r["lifecycle"], 0) + 1
-        by_verified[r["verified"]] = by_verified.get(r["verified"], 0) + 1
-    data = {"records": len(records), "by_region": by_region, "by_lifecycle": by_life,
-            "by_verified": by_verified}
+    data = {"records": len(records), "by_region": by_region, "by_lifecycle": by_life}
     if args.json:
         print(json.dumps(data, indent=2))
     else:
         say(f"records: {len(records)}")
         say("by region   : " + ", ".join(f"{k}={v}" for k, v in sorted(by_region.items())))
         say("by lifecycle: " + ", ".join(f"{k}={v}" for k, v in sorted(by_life.items())))
-        say("by verified : " + ", ".join(f"{k}={v}" for k, v in sorted(by_verified.items())))
     return EXIT_OK
 
 
@@ -1330,7 +1362,6 @@ def cmd_vocab(args):
     columns = {name: [h for h, _ in cols] for name, cols in REGION_COLUMNS.items()}
     data = {
         "lifecycle": list(LIFECYCLES),
-        "verified": list(VERIFIED),
         "priority": {"values": list(PRIORITIES), "highest": 1, "default": DEFAULT_PRIORITY,
                      "order": "region, dependencies first, priority, num"},
         "region_map": {
@@ -1350,7 +1381,7 @@ def cmd_vocab(args):
                           "percentage points; usd_amortized derived from cost_rates",
                  "rates": [k for k, _v, _n in RATE_DEFAULTS],
                  "views": ["item_cost", "route_cost"]},
-        "status_cell": "lifecycle + (<note>) + ' v' when verified == yes",
+        "status_cell": "lifecycle + (<note>) + nothing else; verified is a lifecycle",
     }
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -1359,12 +1390,11 @@ def cmd_vocab(args):
     say()
     say("lifecycle (closed): " + " | ".join(LIFECYCLES))
     say("region (derived)  : open|partial|blocked|parked -> open; deferred -> deferred; "
-        "delivered|closed|gap -> done")
-    say("verified (closed) : " + " | ".join(VERIFIED) + "   (a separate axis; `yes` adds ` v`)")
+        "delivered|verified|closed|gap -> done")
     say(f"priority          : 1..5, 1 = highest, default {DEFAULT_PRIORITY}; list order = region, "
         "dependencies first, priority, num")
     say("depends_on        : item numbers this one waits on (item_deps); `waits on #N` in the status "
-        "cell until #N is delivered/closed/gap")
+        "cell until #N is delivered/verified/closed/gap")
     say()
     say("records: " + ", ".join(FIELDS))
     say("default projection: " + ", ".join(DEFAULT_COLUMNS))
@@ -1400,7 +1430,7 @@ def cmd_add(args):
         die_usage("--date must be YYYY-MM-DD")
     rec = {
         "num": num, "qualifier": (args.qualifier or "").strip(), "aliases": "",
-        "lifecycle": lifecycle, "verified": args.verified or "n/a",
+        "lifecycle": lifecycle,
         "priority": args.priority or DEFAULT_PRIORITY,
         "depends_on": parse_nums(args.depends_on, "--depends-on"),
         "note": (args.note or "").strip(), "what": (args.what or "").strip(),
@@ -2069,7 +2099,6 @@ def build_parser():
     s.add_argument("--num", type=int, help="the item number (default: next-id)")
     s.add_argument("--qualifier", help="the parenthetical part of the id ('' for none)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="the lifecycle (default: open)")
-    s.add_argument("--verified", choices=list(VERIFIED), help="the verified axis (default: n/a)")
     s.add_argument("--note", help="short status qualifier")
     s.add_argument("--what", help="what is left to do (required for a non-terminal lifecycle)")
     s.add_argument("--evidence", help="verbatim excerpt of what shipped (sets `delivered`)")
@@ -2089,7 +2118,6 @@ def build_parser():
     s.add_argument("--date", help="YYYY-MM-DD (default: today)")
     s.add_argument("--artifact", help="patch/branch/SQL file that carries it")
     s.add_argument("--pointer", help="L<n> into the verbatim archive (default: unchanged)")
-    s.add_argument("--verified", choices=["yes", "no", "n/a"], default="")
     s.add_argument("--note", help="short status qualifier")
     s.add_argument("--commit", action="store_true",
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
@@ -2099,7 +2127,6 @@ def build_parser():
                        help="update one record's fields by number, optionally commit")
     s.add_argument("key", help="item number (or a legacy alias such as 234-first-half)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="set the lifecycle")
-    s.add_argument("--verified", choices=list(VERIFIED), help="set the verified axis")
     s.add_argument("--note", help="set the status qualifier ('' clears it)")
     s.add_argument("--clear-note", action="store_true", help="drop the status qualifier")
     s.add_argument("--evidence", help="replace `delivered` with this excerpt")
@@ -2193,7 +2220,7 @@ def build_parser():
     s.set_defaults(fn=cmd_backfill_runs)
 
     s = sub.add_parser("vocab", parents=[common],
-                       help="the closed lifecycle/verified enums, record fields and table columns")
+                       help="the closed lifecycle enum, record fields and table columns")
     s.set_defaults(fn=cmd_vocab)
 
     return p

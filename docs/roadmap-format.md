@@ -3,7 +3,7 @@
 One master, one implementation. An item is a **record** with closed fields, and every table the repo
 shows is printed from those records by `tools/roadmap/roadmap`.
 
-**The vocabulary is data, not prose.** `roadmap vocab` prints the closed `lifecycle`/`verified` sets, the
+**The vocabulary is data, not prose.** `roadmap vocab` prints the closed `lifecycle` set, the
 record fields and the five-cell column sets per region; `roadmap vocab --json` is the same document, and the
 CLI prints it as `tools/roadmap/roadmap vocab`. The **command surface** (flags, output controls, exit codes)
 is `tools/roadmap/README.md` and `roadmap --help`. This file keeps what neither carries: the pointer scheme,
@@ -63,7 +63,7 @@ several items. The seed's bare `L<n>` values were line numbers of the *delivered
 nothing anywhere became `—` are in that day's diff). A tree without the archives (a slice worktree, the
 fixtures) validates the token's shape only — the same "not gated" stance as a tree with no master.
 
-## `lifecycle` / `verified` — the closed sets, and the legacy mapping
+## `lifecycle` — the closed set, and the legacy mapping
 
 `roadmap vocab` prints the enums. A legacy **status cell** is a lifecycle's source, and prose in the row's
 text is not: the pre-master delivered index listed some rows whose outcome word says they are *not*
@@ -73,20 +73,22 @@ done index for the region its lifecycle names. The index's own header forbids th
 a row as a completion); the seed's report records every move.
 
 Regions are derived, never stored: `deferred → deferred`, `open|partial|blocked|parked → open`,
-`delivered|closed|gap → done`. The distinctions prose keeps confusing: `blocked` is actionable but gated on
+`delivered|verified|closed|gap → done`. The distinctions prose keeps confusing: `blocked` is actionable but gated on
 something outside the code (a scenario, data, the operator); `parked` is a stop the user called, kept
 visible; `deferred` is tracked as deliberately-not-work (negative controls, by-design absences).
 
-`verified` is orthogonal to `lifecycle`: `yes` prints a `v` after the lifecycle, `no` and `n/a` print
-nothing — a row is delivered and *separately* verified or not, which is why the legacy's
-`FIXED AND VERIFIED`, `PENDING-HUNK EXERCISED` and `ACCEPTANCE CAVEAT` collapse into two fields instead of
-three more spellings.
+`delivered` means deployed to live and is complete: it sits in the done region and satisfies dependencies.
+`verified` (user 2026-10-13) is the end state after it - the delivered item confirmed working; an item that
+is never confirmed (some features are hard to verify) stays `delivered`, tracked but not unfinished. There
+is no separate `verified` field (item 488 dropped the column; schema 5 turned every delivered+`yes` row into
+lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PENDING-HUNK EXERCISED` and
+`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap record N --lifecycle verified`.
 
 ## The item tables (fixed)
 
 `roadmap vocab` prints the five headers of each region; the printer gives every row exactly five cells (a
 `|` in stored text is escaped, so a printed row can never break the table), `status` = `lifecycle`, then
-`(<note>)`, then ` v` when verified, then ` waits on #N` for each dependency not yet in a terminal
+`(<note>)`, then ` waits on #N` for each dependency not yet in a terminal
 lifecycle; empty `delivered` / `artifact` / `pointer` print as `—`. `roadmap list` adds a `P` (priority)
 column and orders dependencies first (an item follows every listed item it waits on), then priority, then num; the done region is by num.
 
@@ -107,7 +109,7 @@ never be swept in), and skip the commit while the master has findings.
 ## Checking
 
 `roadmap check` exits `1` on findings, `0` otherwise (`2` usage / master unreadable). Findings: a
-`lifecycle`/`verified` outside the closed set, or a `priority` outside 1..5; a duplicate `num`; an
+`lifecycle` outside the closed set, or a `priority` outside 1..5; a duplicate `num`; an
 alias that is another item's number or another item's alias; a dependency on a missing item, on itself,
 or in a cycle; a `pointer` not shaped `L<n>` / `D<n>` / `—`, one its archive cannot resolve, or a newline inside
 a field; a terminal record with no `delivered` excerpt, or a bad `date`; an open-side record with no

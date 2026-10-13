@@ -6,7 +6,7 @@ One master, one implementation, **one mutation path**. The master is `roadmap/it
 stored, so changing a lifecycle can never collide with the order. Every mutation is a single-row upsert.
 It is a **tool-only artifact: never hand-edited**; every change goes through the CLI (`add`, `record`,
 `done`), which refuses any write that would introduce a `check` finding. The **vocabulary** (record
-fields, the `lifecycle` and `verified` enums, the per-region table columns) is `roadmap vocab`;
+fields, the `lifecycle` enum, the per-region table columns) is `roadmap vocab`;
 [`docs/roadmap-format.md`](../../docs/roadmap-format.md) is the rationale (the pointer scheme, the
 legacy-status mapping, the gates).
 
@@ -50,7 +50,7 @@ same output controls, so a caller pays only for the columns it reads.
 | `--full` | no cell cap (same as `--width 0`) |
 | `--limit N` | keep the first N rows after ranking |
 
-`--json` is always the **compact projection** (`num`, `lifecycle`, `verified`, `priority`, `depends_on`, `region`;
+`--json` is always the **compact projection** (`num`, `lifecycle`, `priority`, `depends_on`, `region`;
 `list --json --fields all` prints the whole record) — the long prose fields are opt-in so a consumer that
 only ranks and filters does not carry them. A bad field name, a negative `--width`/`--limit` and a bad
 `search` regex are usage errors (exit 2) that print nothing above the message.
@@ -63,7 +63,7 @@ record (~15 B a row) for callers that need the complete index and nothing else.
 ## Adding and editing
 
 `add` is the **only create verb**: it takes `--num` (default `next-id`), `--qualifier`, `--lifecycle`
-(default `open`), `--priority` (default 3), `--depends-on`, `--verified`, `--note`, `--what`, `--evidence`,
+(default `open`), `--priority` (default 3), `--depends-on`, `--note`, `--what`, `--evidence`,
 `--artifact`, `--pointer` (default `—`) and `--date` (default today). It refuses, before the master is
 written, any record that would introduce a finding. `record <num>` sets only the named fields of one
 record, and `done <num>` retires one (and prints the items it left with no open dependency). Both refuse a

@@ -203,7 +203,7 @@ def open_items(root=None):
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
         try:
-            return {r[0] for r in con.execute("SELECT num FROM items WHERE lifecycle NOT IN ('delivered','closed')")}
+            return {r[0] for r in con.execute("SELECT num FROM items WHERE lifecycle NOT IN ('delivered','verified','closed')")}
         finally:
             con.close()
     except sqlite3.Error:

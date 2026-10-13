@@ -18,7 +18,7 @@ tools/roadmap/roadmap search lfg              # regex over id/aliases/qualifier/
 tools/roadmap/roadmap ids                     # num, lifecycle, priority - one line each
 tools/roadmap/roadmap show 401                # one record by number (a legacy alias like 234-first-half also works)
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the ONLY create verb)
-tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253" --verified yes
+tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
 tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"   # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1 --depends-on 12            # priority 1..5; waits on #12
 tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
@@ -38,15 +38,15 @@ record, `list`/`ids`/`search` when you need the index.
 
 **Reading is token-priced.** `list` prints the fixed five-column table; `--brief` drops `delivered so
 far` and `--fields a,b,c` projects any column set (`--fields all` = the default; a bad name is exit 2).
-`--json` is a **compact projection** (`num`, `lifecycle`, `verified`, `priority`, `depends_on`, `region`) — `--json
+`--json` is a **compact projection** (`num`, `lifecycle`, `priority`, `depends_on`, `region`) — `--json
 --fields all` is the whole record — so a caller that only ranks and filters never carries the prose.
 `search <regex>` finds a delivered item too, `ids` is the cheapest complete index, and `check --quiet`
 keeps the exit code but drops the warning block. Pass `--brief` to `list` for the four short columns.
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
-`open | partial | blocked | parked | deferred | delivered | closed | gap`; `verified` ∈ `yes | no | n/a` is
-a separate axis. Region is derived: `deferred → deferred`, `open|partial|blocked|parked → open`,
-`delivered|closed|gap → done`. Rendered status = lifecycle + `(note)` + `v` when verified + `waits on #N` per unmet dependency. `pointer` is
+`open | partial | blocked | parked | deferred | delivered | verified | closed | gap`; `delivered` = deployed to live (complete), `verified` = the
+delivered item confirmed working (end state; `record N --lifecycle verified`). Region is derived: `deferred → deferred`, `open|partial|blocked|parked → open`,
+`delivered|verified|closed|gap → done`. Rendered status = lifecycle + `(note)` + `waits on #N` per unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
 `—`; `check` resolves it where the archive is present (`show` prints which archive).

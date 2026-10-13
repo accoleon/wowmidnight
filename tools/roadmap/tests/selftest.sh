@@ -52,16 +52,16 @@ source "$HERE/../../tests/harness.sh"
 # Region counts it encodes: open 4 (10,11,12,15), deferred 2 (16,20), done 4 (13,17,18,19).
 mkdir -p "$F"
 "$TOOL" --root "$F" import - >/dev/null <<'EOF'
-{"num": 10, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 2, "depends_on": [], "note": "", "what": "first thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"num": 11, "qualifier": "", "aliases": "", "lifecycle": "partial", "verified": "no", "priority": 2, "depends_on": [], "note": "", "what": "second thing", "delivered": "the logger", "artifact": "", "pointer": "—", "date": null}
-{"num": 12, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "a|b", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"num": 13, "qualifier": "", "aliases": "", "lifecycle": "delivered", "verified": "yes", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "thirteen shipped", "artifact": "patch 0001", "pointer": "—", "date": "2026-01-02"}
-{"num": 15, "qualifier": "", "aliases": "", "lifecycle": "parked", "verified": "no", "priority": 3, "depends_on": [], "note": "user call", "what": "a parked thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"num": 16, "qualifier": "", "aliases": "", "lifecycle": "deferred", "verified": "no", "priority": 3, "depends_on": [], "note": "negative control", "what": "a negative control", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"num": 17, "qualifier": "", "aliases": "", "lifecycle": "delivered", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "seventeen is delivered", "delivered": "seventeen shipped", "artifact": "patch 0017", "pointer": "—", "date": "2026-01-03"}
-{"num": 18, "qualifier": "", "aliases": "", "lifecycle": "gap", "verified": "n/a", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "eighteen is a recorded gap", "artifact": "—", "pointer": "—", "date": "2026-01-04"}
-{"num": 19, "qualifier": "", "aliases": "", "lifecycle": "closed", "verified": "no", "priority": 3, "depends_on": [], "note": "decision, not a delivery", "what": "", "delivered": "nineteen is a no-go", "artifact": "—", "pointer": "—", "date": "2026-01-05"}
-{"num": 20, "qualifier": "", "aliases": "twenty-old,20 (authoring)", "lifecycle": "deferred", "verified": "no", "priority": 3, "depends_on": [], "note": "authoring, not a port", "what": "authoring work, not a port", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 10, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 2, "depends_on": [], "note": "", "what": "first thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 11, "qualifier": "", "aliases": "", "lifecycle": "partial", "priority": 2, "depends_on": [], "note": "", "what": "second thing", "delivered": "the logger", "artifact": "", "pointer": "—", "date": null}
+{"num": 12, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 3, "depends_on": [], "note": "", "what": "a|b", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 13, "qualifier": "", "aliases": "", "lifecycle": "verified", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "thirteen shipped", "artifact": "patch 0001", "pointer": "—", "date": "2026-01-02"}
+{"num": 15, "qualifier": "", "aliases": "", "lifecycle": "parked", "priority": 3, "depends_on": [], "note": "user call", "what": "a parked thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 16, "qualifier": "", "aliases": "", "lifecycle": "deferred", "priority": 3, "depends_on": [], "note": "negative control", "what": "a negative control", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 17, "qualifier": "", "aliases": "", "lifecycle": "delivered", "priority": 3, "depends_on": [], "note": "", "what": "seventeen is delivered", "delivered": "seventeen shipped", "artifact": "patch 0017", "pointer": "—", "date": "2026-01-03"}
+{"num": 18, "qualifier": "", "aliases": "", "lifecycle": "gap", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "eighteen is a recorded gap", "artifact": "—", "pointer": "—", "date": "2026-01-04"}
+{"num": 19, "qualifier": "", "aliases": "", "lifecycle": "closed", "priority": 3, "depends_on": [], "note": "decision, not a delivery", "what": "", "delivered": "nineteen is a no-go", "artifact": "—", "pointer": "—", "date": "2026-01-05"}
+{"num": 20, "qualifier": "", "aliases": "twenty-old,20 (authoring)", "lifecycle": "deferred", "priority": 3, "depends_on": [], "note": "authoring, not a port", "what": "authoring work, not a port", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOF
 
 R=("$TOOL" --root "$F")
@@ -226,16 +226,21 @@ run "${R[@]}" add --lifecycle delivered
 exit_is "add without evidence is refused (delivered needs a excerpt)" 2 "$RC"
 
 # ------------------------------------------------------------------ done
-run "${R[@]}" "done" 12 --evidence "twelve shipped" --artifact "patch 0009" --verified yes
+run "${R[@]}" "done" 12 --evidence "twelve shipped" --artifact "patch 0009"
 exit_is "done succeeds" 0 "$RC"
 run "${R[@]}" list
 absent "done removes the row from the open region" "| 12 |" "$OUT"
 run "${R[@]}" show 12
 contains "done moved the row to the done region" "region=done" "$OUT"
-contains "done marked it verified" "[delivered verified]" "$OUT"
+contains "done sets delivered" "[delivered]" "$OUT"
 contains "done recorded today's date" "date      : $(date +%F)" "$OUT"
 contains "done row carries the evidence" "delivered : twelve shipped" "$OUT"
 contains "done row carries the artifact" "artifact  : patch 0009" "$OUT"
+run "${R[@]}" record 12 --lifecycle verified
+exit_is "record --lifecycle verified succeeds" 0 "$RC"
+run "${R[@]}" show 12
+contains "verified is a lifecycle" "[verified]" "$OUT"
+run "${R[@]}" check; exit_is "a verified item checks clean" 0 "$RC"
 run "${R[@]}" check
 exit_is "check green after done" 0 "$RC"
 MASTER="$("$TOOL" --root "$F" dump)"
@@ -322,7 +327,7 @@ contains "--no-depends-on drops one dependency" '"depends_on": [
       11
     ]' "$OUT"
 MASTER="$("$TOOL" --root "$F" dump)"
-contains "dump carries the dependency list" '"num": 21, "qualifier": "minted", "aliases": "", "lifecycle": "open", "verified": "n/a", "priority": 1, "depends_on": [11]' "$MASTER"
+contains "dump carries the dependency list" '"num": 21, "qualifier": "minted", "aliases": "", "lifecycle": "open", "priority": 1, "depends_on": [11]' "$MASTER"
 
 # ------------------------------------------------------------------ aliases: legacy labels address an item
 run "${R[@]}" show twenty-old
@@ -336,8 +341,8 @@ exit_is "an alias that is another item's number is refused" 2 "$RC"
 
 # ------------------------------------------------------------------ vocab
 run "${R[@]}" vocab
-contains "vocab prints the closed lifecycle enum" "open | partial | blocked | parked | deferred | delivered | closed | gap" "$OUT"
-contains "vocab prints the record fields" "records: num, qualifier, aliases, lifecycle, verified, priority, depends_on" "$OUT"
+contains "vocab prints the closed lifecycle enum" "open | partial | blocked | parked | deferred | delivered | verified | closed | gap" "$OUT"
+contains "vocab prints the record fields" "records: num, qualifier, aliases, lifecycle, priority, depends_on" "$OUT"
 run "${R[@]}" vocab --json
 contains "vocab --json is one document" '"lifecycle"' "$OUT"
 contains "vocab --json carries the region map" '"region_map"' "$OUT"
@@ -454,9 +459,36 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 4 after the write" "4" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 5 after the write" "5" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
+
+# schema 5 (item 488): the verified column is dropped; delivered+yes becomes lifecycle verified, closed+yes stays closed
+V4="$TMP/v4"; mkdir -p "$V4/roadmap"
+python3 - "$V4/roadmap/items.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+CREATE TABLE items (num INTEGER PRIMARY KEY, qualifier TEXT NOT NULL DEFAULT '', aliases TEXT NOT NULL DEFAULT '',
+ lifecycle TEXT NOT NULL, verified TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 3, note TEXT NOT NULL DEFAULT '',
+ what TEXT NOT NULL DEFAULT '', delivered TEXT NOT NULL DEFAULT '', artifact TEXT NOT NULL DEFAULT '',
+ pointer TEXT NOT NULL DEFAULT '', date TEXT);
+CREATE TABLE item_deps (num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,
+ depends_on INTEGER NOT NULL REFERENCES items(num) ON DELETE RESTRICT, PRIMARY KEY (num, depends_on));
+INSERT INTO items (num, lifecycle, verified, what, delivered) VALUES (1, 'delivered', 'yes', '', 'a');
+INSERT INTO items (num, lifecycle, verified, what, delivered) VALUES (2, 'delivered', 'no', '', 'b');
+INSERT INTO items (num, lifecycle, verified, what, delivered) VALUES (3, 'closed', 'yes', '', 'c');
+INSERT INTO items (num, lifecycle, verified, what) VALUES (4, 'open', 'no', 'w');
+INSERT INTO item_deps VALUES (4, 1);
+PRAGMA user_version = 4;
+""")
+c.commit()
+PY
+run "$TOOL" --root "$V4" migrate; contains "migrate upgrades schema 4" "upgraded from 4" "$OUT"
+check "migration: delivered+yes -> verified, delivered+no and closed+yes keep" "1=verified 2=delivered 3=closed 4=open" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(" ".join(f"{n}={l}" for n,l in c.execute("select num,lifecycle from items order by num")))' "$V4/roadmap/items.sqlite")"
+check "migration drops the verified column" "0" "$(python3 -c 'import sqlite3,sys; print(sum(r[1]=="verified" for r in sqlite3.connect(sys.argv[1]).execute("pragma table_info(items)")))' "$V4/roadmap/items.sqlite")"
+check "migration keeps the dependency" "1" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from item_deps").fetchone()[0])' "$V4/roadmap/items.sqlite")"
+run "$TOOL" --root "$V4" migrate; contains "schema-5 migrate is idempotent" "already current" "$OUT"
 
 # schema 4 (agent column): a schema-3 master reads with agent='' and upgrades on migrate; route=main -> agent main
 V3="$TMP/v3"; mkdir -p "$V3/roadmap"; cp "$V2/roadmap/items.sqlite" "$V3/roadmap/items.sqlite"
@@ -536,9 +568,9 @@ run "$TOOL" --root "$TMP/rt4" import "$TMP/bad2.jsonl"; contains "import refuses
 # backfill-runs: segments of the delivered field + pi sessions, matched only on an unambiguous item reference
 B="$TMP/bf"
 "$TOOL" --root "$B" import - >/dev/null <<'EOF'
-{"num": 30, "qualifier": "", "aliases": "", "lifecycle": "delivered", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "did it; pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%) [mark 2026-10-09T13:20]; later pro 5h window reset during run wk 9→10%", "artifact": "—", "pointer": "—", "date": "2026-10-09"}
-{"num": 31, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "w", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"num": 32, "qualifier": "", "aliases": "", "lifecycle": "open", "verified": "no", "priority": 3, "depends_on": [], "note": "", "what": "w", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 30, "qualifier": "", "aliases": "", "lifecycle": "delivered", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "did it; pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%) [mark 2026-10-09T13:20]; later pro 5h window reset during run wk 9→10%", "artifact": "—", "pointer": "—", "date": "2026-10-09"}
+{"num": 31, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 3, "depends_on": [], "note": "", "what": "w", "delivered": "", "artifact": "", "pointer": "—", "date": null}
+{"num": 32, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 3, "depends_on": [], "note": "", "what": "w", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOF
 SESS="$TMP/sessions/--home-accoleon-wowmidnight--"
 mkdir -p "$SESS"
