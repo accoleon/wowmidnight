@@ -879,9 +879,15 @@ detach_op() {
     tdb="wow-$target-db"; tnet="wow-${target}_trinitycore"
     [ "$ATT_DRY" = 0 ] || log "detach $slice from $target @ ${ATT_TARGET_IP:-?} (dry-run: nothing below is executed)"
     if [ "$(docker inspect -f '{{.State.Running}}' "$tdb" 2>/dev/null)" = true ]; then tdb_up=1; fi
+    # a closed client's character stays online on the target until its session times out (measured
+    # ~60 s after `close`, item 460 acceptance), so wait for the logout before refusing
     if [ "$tdb_up" = 1 ] && [ -n "$ATT_GUID" ] \
        && [ "$(aread "$tdb" characters "SELECT online FROM characters WHERE guid=$ATT_GUID")" = 1 ]; then
-        die "character $ATT_GUID is online on $target - ./client.sh $slice close (log the observer out) first"
+        [ "$ATT_DRY" = 0 ] && info "character $ATT_GUID still online on $target - waiting up to 90 s for the logout"
+        if [ "$ATT_DRY" != 0 ] \
+           || ! wait_until 90 "[ \"\$(aread $tdb characters 'SELECT online FROM characters WHERE guid=$ATT_GUID')\" = 0 ]"; then
+            die "character $ATT_GUID is online on $target - ./client.sh $slice close (log the observer out) first"
+        fi
     fi
     # reverse of attach: relay, network, target db, Config.wtf, own servers
     if [ "$ATT_FWD" = 1 ] || container_exists "$fwd"; then container_exists "$fwd" && arun docker rm -f "$fwd"; fi
