@@ -44,6 +44,18 @@
 # container's client world can only present ONCE (item 366 - see `world_used` below), a `launch` in a
 # container whose world has already been used restarts the container before it starts the launcher.
 #
+# `attach <target>` / `detach` (item 460) make THIS slice's client - an "observer" slice - play on
+# ANOTHER slice's worldserver, so one cheap observer client can watch any slice.  attach stops the
+# observer's own worldserver/bnetserver (they own 1119/8181/8185 in the observer db's netns), joins the
+# observer db container to the target's docker network, runs a relay sidecar (tools/client/
+# observer-relay.py) that forwards those three ports to the target db, points the target's
+# realmlist.localAddress at 127.0.0.1 (else bnetserver hands out the LAN address and the client sticks at
+# the realm list - WOW51900319), makes sure a second bnet account exists there and moves one character
+# onto it; then `launch --portal 127.0.0.1 --account obs@obs:obs`.  The undo data is the state file
+# stacks/active/<slice>/observer-attach.env; while it exists `status` and `enter-world` read
+# characters.online from the TARGET's db with the observer's account.  detach undoes it all in reverse
+# (the bnet account stays).  A target worldserver restart drops both clients.  docs/dev-stacks.md.
+#
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -87,6 +99,8 @@ CLIENT_OPS=(
     "addon|[install, dump]|install the test addon into this slice's client tree, or print its SavedVariables dump"
     "logs|[--which aurora,connection,general,client,launcher,all] [--grep RE] [--lines N]|read the client's own logs"
     "evidence|<label> [--grep RE]|one file: screenshot + the matched log lines + where the server-side answers live"
+    "attach|<target> [--character NAME] [--account EMAIL:PASS] [--dry-run]|make this (observer) slice's client play on slice <target>'s worldserver: stop the observer's own servers, join the target's network, relay 1119/8181/8185, set the target realmlist.localAddress to 127.0.0.1, put a character on a second bnet account (default obs@obs:obs; character: --character, else the first offline one of the target's own client account); then launch --portal 127.0.0.1 --account obs@obs:obs.  A target worldserver restart drops both clients"
+    "detach|[--dry-run]|undo attach from observer-attach.env: remove the relay, leave the target's network, restore localAddress, move the character back, restore Config.wtf, restart the observer's own servers (the bnet account stays)"
     "exec|<command...>|run a command inside the client container"
 )
 
@@ -634,10 +648,11 @@ world_socket() {
     cx "ss -tnH state established '( sport = :8185 or dport = :8185 )' 2>/dev/null | grep -c . || true"
 }
 logged_in() { [ "$(world_socket | tr -dc 0-9)" -gt 0 ] 2>/dev/null; }
-in_world() { # a character on the client's own game account is *in the world* (characters.online)
-    [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ] || return 1
-    local n
-    n="$(online_bots "wow-$slice-db" "$CLIENT_ACCOUNT_ID" 2>/dev/null | tr -dc 0-9)"
+in_world() { # a character on the observer/client account is *in the world* (characters.online); world_probe says whose db
+    local db acct n
+    read -r db acct <<<"$(world_probe)"
+    [ "${acct:-0}" != "0" ] || return 1
+    n="$(online_bots "$db" "$acct" 2>/dev/null | tr -dc 0-9)"
     [ "${n:-0}" -gt 0 ] 2>/dev/null
 }
 wait_until() { # wait_until <seconds> <shell-command> - poll a predicate
@@ -710,6 +725,190 @@ start_launcher() { # start the Burralis launcher; a stale launcher log must not 
 }
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
 
+# --- cross-slice observer (item 460): attach / detach ---------------------------------------------
+# The undo data of an attach, in the observer's own stack dir.  KEY=%q lines, sourced back by
+# attach_load.  It is written step by step, so a half-done attach can still be detached.
+ATTACH_STATE="$ACTIVE/$slice/observer-attach.env"
+ATT_DRY=0
+attach_load() { # attach_load - ATT_* from the state file (all empty without one)
+    ATT_TARGET=""; ATT_TARGET_IP=""; ATT_ACCOUNT_ID=""; ATT_EMAIL=""; ATT_STOPPED=""; ATT_NET=0; ATT_FWD=0
+    ATT_LOCALADDR=""; ATT_GUID=""; ATT_ORIG_ACCT=""; ATT_WTF_NAME=""; ATT_WTF_LIST=""
+    # shellcheck disable=SC1090
+    [ ! -f "$ATTACH_STATE" ] || . "$ATTACH_STATE"
+}
+attach_put() { # attach_put KEY VALUE - record one undo fact (a no-op in --dry-run)
+    [ "$ATT_DRY" = 0 ] || return 0
+    [ -f "$ATTACH_STATE" ] && sed -i "/^$1=/d" "$ATTACH_STATE"
+    printf '%s=%q\n' "$1" "$2" >> "$ATTACH_STATE"
+}
+arun() { # arun <command...> - run it, or in --dry-run only print it
+    if [ "$ATT_DRY" = 1 ]; then printf '  [dry-run] '; printf '%q ' "$@"; printf '\n'; else "$@"; fi
+}
+asql() { # asql <db-container> <schema|-> <sql> - a write (printed, not run, in --dry-run)
+    if [ "$ATT_DRY" = 1 ]; then info "[dry-run] SQL on $1${2:+ ($2)}: $3"; return 0; fi
+    if [ "$2" = - ]; then dbq "$1" -e "$3"; else dbq "$1" "$2" -e "$3"; fi
+}
+aread() { # aread <db-container> <schema> <sql> - a read-only SELECT, tab-separated, one trimmed row
+    dbq "$1" -N -B "$2" -e "$3" 2>/dev/null | head -1 | tr -d '\r'
+}
+attach_numchars() { # attach_numchars <db> <acct> - realmcharacters.numchars recomputed from characters
+    asql "$1" - "INSERT INTO auth.realmcharacters (realmid,acctid,numchars) SELECT r.id,$2,(SELECT COUNT(*) FROM characters.characters WHERE account=$2) FROM auth.realmlist r ON DUPLICATE KEY UPDATE numchars=VALUES(numchars)"
+}
+
+# world_probe - "<db container> <game account id>" the in-world checks poll: the TARGET's db with the
+# observer's account while attached, else this slice's own db with its own CLIENT_ACCOUNT_ID.  ONE
+# helper for in_world, status and enter-world.
+world_probe() {
+    attach_load
+    if [ -n "$ATT_TARGET" ] && [ -n "$ATT_ACCOUNT_ID" ]; then
+        printf 'wow-%s-db %s\n' "$ATT_TARGET" "$ATT_ACCOUNT_ID"
+    else
+        printf 'wow-%s-db %s\n' "$slice" "${CLIENT_ACCOUNT_ID:-0}"
+    fi
+}
+
+attach_op() {
+    local target="" want_char="" acct="obs@obs:obs" email pass wtf="$FILES/WTF/Config.wtf"
+    ATT_DRY=0
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --character) want_char="${2:?}"; shift ;;
+            --account)   acct="${2:?}"; shift ;;
+            --dry-run)   ATT_DRY=1 ;;
+            -*)          die "unknown option for attach: $1" ;;
+            *)           [ -z "$target" ] || die "attach takes one target slice (got '$target' and '$1')"; target="$1" ;;
+        esac; shift
+    done
+    [ -n "$target" ] || die "usage: client.sh <slice> attach <target> [--character NAME] [--account EMAIL:PASS] [--dry-run]"
+    IFS=: read -r email pass <<<"$acct"
+    [[ "$email" =~ ^[A-Za-z0-9@._+-]+$ && "$pass" =~ ^[A-Za-z0-9._+-]+$ ]] || die "--account wants EMAIL:PASS of plain characters (got '$acct')"
+    [ -z "$want_char" ] || [[ "$want_char" =~ ^[A-Za-z]+$ ]] || die "--character wants a character name (letters only)"
+    local tdb="wow-$target-db" tws="wow-$target-worldserver" tnet="wow-${target}_trinitycore"
+    local odb="wow-$slice-db" fwd="wow-$slice-fwd"
+    attach_load
+    [ -z "$ATT_TARGET" ] && [ ! -f "$ATTACH_STATE" ] || die "slice '$slice' is already attached to '${ATT_TARGET:-?}' ($ATTACH_STATE) - ./client.sh $slice detach first"
+    [ "$target" != "$slice" ] || die "a slice cannot observe itself (target '$target')"
+    [ -f "$(env_file "$target")" ] || die "no target slice '$target' (./stack.sh list)"
+    container_exists "$tdb" || die "target '$target' has no db container $tdb (is the stack created?)"
+    [ "$(docker inspect -f '{{.State.Running}}' "$tws" 2>/dev/null)" = true ] || die "target '$target' worldserver ($tws) is not running (./stack.sh up $target)"
+    container_exists "$odb" || die "observer '$slice' has no db container $odb"
+    container_exists "$fwd" && die "relay container $fwd already exists (a manual attach?) - docker rm -f $fwd, then retry"
+    docker network inspect "$tnet" >/dev/null 2>&1 || die "target network $tnet not found"
+    [ -f "$wtf" ] || die "no $wtf (is the client tree complete?)"
+    [ "$ATT_DRY" = 0 ] || log "attach $slice -> $target (dry-run: nothing below is executed)"
+
+    local tip tacct oacct orig_lad row guid cname orig_acct image
+    tip="$(docker inspect -f "{{(index .NetworkSettings.Networks \"$tnet\").IPAddress}}" "$tdb")"
+    [ -n "$tip" ] || die "no address for $tdb on $tnet"
+    image="$(docker inspect -f '{{.Config.Image}}' "$CONTAINER")"
+    tacct="$(sed -n 's/^CLIENT_ACCOUNT_ID=//p' "$(env_file "$target")" | tail -1)"
+
+    # --- the observer's bnet account on the target (idempotent: reused when it exists) ---
+    local acctsql="SELECT a.id FROM account a JOIN battlenet_accounts b ON a.battlenet_account=b.id WHERE LOWER(b.email)=LOWER('$email') ORDER BY a.id LIMIT 1"
+    oacct="$(aread "$tdb" auth "$acctsql")"
+    if [ -z "$oacct" ]; then
+        info "creating bnet account $email on $target (console: bnetaccount create)"
+        arun "$ROOT/tools/observe/observe" "$target" console "bnetaccount create $email $pass"
+        if [ "$ATT_DRY" = 1 ]; then oacct="<new game account id>"
+        else oacct="$(aread "$tdb" auth "$acctsql")"; [ -n "$oacct" ] || die "bnetaccount create $email left no game account on $target (observe $target console)"; fi
+    else
+        info "bnet account $email already on $target (game account $oacct) - reused"
+    fi
+
+    # --- the character: --character by name, else the first offline one of the target's own client account ---
+    local where="online=0"
+    if [ -n "$want_char" ]; then where="$where AND name='$want_char'"
+    else
+        [ -n "$tacct" ] && [ "$tacct" != 0 ] || die "target '$target' has no CLIENT_ACCOUNT_ID in its .env - pass --character NAME"
+        where="$where AND account=$tacct"
+    fi
+    row="$(aread "$tdb" characters "SELECT guid,name,account FROM characters WHERE $where ORDER BY guid LIMIT 1")"
+    [ -n "$row" ] || die "no offline character on '$target' matching: $where"
+    IFS=$'\t' read -r guid cname orig_acct <<<"$row"
+    orig_lad="$(aread "$tdb" auth "SELECT localAddress FROM realmlist ORDER BY id LIMIT 1")"
+    info "target $target db $tdb at $tip; character $cname (guid $guid, account $orig_acct) -> account $oacct"
+
+    attach_put ATT_TARGET "$target"; attach_put ATT_TARGET_IP "$tip"; attach_put ATT_EMAIL "$email"
+    attach_put ATT_ACCOUNT_ID "$oacct"
+
+    # --- 1. free 1119/8181/8185 in the observer db's netns (every slice service shares its db's netns) ---
+    local s stopped=""
+    for s in worldserver bnetserver; do
+        if [ "$(docker inspect -f '{{.State.Running}}' "wow-$slice-$s" 2>/dev/null)" = true ]; then
+            arun docker stop "wow-$slice-$s"; stopped="$stopped $s"; attach_put ATT_STOPPED "${stopped# }"
+        fi
+    done
+    # --- 2. the observer db's netns joins the target's network ---
+    if docker inspect -f '{{json .NetworkSettings.Networks}}' "$odb" | grep -q "\"$tnet\""; then
+        info "$odb is already on $tnet"
+    else
+        arun docker network connect "$tnet" "$odb"
+    fi
+    attach_put ATT_NET 1
+    # --- 3. the relay sidecar, in the observer's netns (one inside the client container dies on each launch) ---
+    arun docker run -d --name "$fwd" --network "container:$odb" --entrypoint python3 \
+        -v "$ROOT/tools/client/observer-relay.py:/relay.py:ro" "$image" -u /relay.py "$tip"
+    attach_put ATT_FWD 1
+    # --- 4. the one real blocker: bnetserver treats the relayed (observer) address as LAN and hands out localAddress ---
+    attach_put ATT_LOCALADDR "$orig_lad"
+    asql "$tdb" auth "UPDATE realmlist SET localAddress='127.0.0.1'"
+    # --- 5. the character moves onto the observer's account (realm list count + last-played row follow) ---
+    attach_put ATT_GUID "$guid"; attach_put ATT_ORIG_ACCT "$orig_acct"
+    asql "$tdb" characters "UPDATE characters SET account=$oacct WHERE guid=$guid AND online=0"
+    attach_numchars "$tdb" "$orig_acct"; attach_numchars "$tdb" "$oacct"
+    asql "$tdb" - "REPLACE INTO auth.account_last_played_character (accountId,region,battlegroup,realmId,characterName,characterGUID,lastPlayedTime) SELECT $oacct,r.Region,r.Battlegroup,r.id,'$cname',$guid,UNIX_TIMESTAMP() FROM auth.realmlist r ORDER BY r.id LIMIT 1"
+    # --- 6. the observer's Config.wtf: log in as the observer account, no remembered account list ---
+    attach_put ATT_WTF_NAME "$(grep -E '^SET accountName ' "$wtf" || true)"
+    attach_put ATT_WTF_LIST "$(grep -E '^SET accountList ' "$wtf" || true)"
+    if [ "$ATT_DRY" = 1 ]; then info "[dry-run] $wtf: SET accountName \"$email\"; drop SET accountList"
+    else wtf_set "$wtf" accountName "$email"; sed -i -E '/^SET accountList /d' "$wtf"; fi
+
+    log "$([ "$ATT_DRY" = 1 ] && echo "would attach" || echo attached) $slice -> $target"
+    info "state: $ATTACH_STATE (read by status / enter-world: they poll $tdb with game account $oacct)"
+    info "next : ./client.sh $slice launch --portal 127.0.0.1 --account $email:$pass   then   ./client.sh $slice enter-world"
+    info "undo : ./client.sh $slice detach     (a target worldserver restart drops both clients)"
+}
+
+detach_op() {
+    ATT_DRY=0
+    while [ $# -gt 0 ]; do case "$1" in --dry-run) ATT_DRY=1 ;; *) die "unknown option for detach: $1" ;; esac; shift; done
+    [ -f "$ATTACH_STATE" ] || die "slice '$slice' is not attached ($ATTACH_STATE does not exist)"
+    attach_load
+    local target="$ATT_TARGET" tdb tnet odb="wow-$slice-db" fwd="wow-$slice-fwd" wtf="$FILES/WTF/Config.wtf" s tdb_up=0
+    [ -n "$target" ] || die "$ATTACH_STATE has no ATT_TARGET - remove the file by hand if nothing was changed"
+    tdb="wow-$target-db"; tnet="wow-${target}_trinitycore"
+    [ "$ATT_DRY" = 0 ] || log "detach $slice from $target @ ${ATT_TARGET_IP:-?} (dry-run: nothing below is executed)"
+    if [ "$(docker inspect -f '{{.State.Running}}' "$tdb" 2>/dev/null)" = true ]; then tdb_up=1; fi
+    if [ "$tdb_up" = 1 ] && [ -n "$ATT_GUID" ] \
+       && [ "$(aread "$tdb" characters "SELECT online FROM characters WHERE guid=$ATT_GUID")" = 1 ]; then
+        die "character $ATT_GUID is online on $target - ./client.sh $slice close (log the observer out) first"
+    fi
+    # reverse of attach: relay, network, target db, Config.wtf, own servers
+    if [ "$ATT_FWD" = 1 ] || container_exists "$fwd"; then container_exists "$fwd" && arun docker rm -f "$fwd"; fi
+    if [ "$ATT_NET" = 1 ] && docker inspect -f '{{json .NetworkSettings.Networks}}' "$odb" 2>/dev/null | grep -q "\"$tnet\""; then
+        arun docker network disconnect "$tnet" "$odb"
+    fi
+    if [ "$tdb_up" = 1 ]; then
+        [ -z "$ATT_LOCALADDR" ] || asql "$tdb" auth "UPDATE realmlist SET localAddress='$ATT_LOCALADDR'"
+        if [ -n "$ATT_GUID" ] && [ -n "$ATT_ORIG_ACCT" ]; then
+            asql "$tdb" characters "UPDATE characters SET account=$ATT_ORIG_ACCT WHERE guid=$ATT_GUID AND online=0"
+            attach_numchars "$tdb" "$ATT_ORIG_ACCT"; [ -z "$ATT_ACCOUNT_ID" ] || attach_numchars "$tdb" "$ATT_ACCOUNT_ID"
+        fi
+        [ -z "$ATT_ACCOUNT_ID" ] || asql "$tdb" auth "DELETE FROM account_last_played_character WHERE accountId=$ATT_ACCOUNT_ID"
+    else
+        info "warning: $tdb is not running - the target's realmlist.localAddress ('${ATT_LOCALADDR}') and character $ATT_GUID (account ${ATT_ORIG_ACCT}) were NOT restored; fix them by hand"
+    fi
+    if [ "$ATT_DRY" = 1 ]; then info "[dry-run] $wtf: restore SET accountName/accountList as before attach"
+    elif [ -f "$wtf" ]; then
+        sed -i -E '/^SET (accountName|accountList) /d' "$wtf"
+        { [ -z "$ATT_WTF_NAME" ] || printf '%s\n' "$ATT_WTF_NAME"; [ -z "$ATT_WTF_LIST" ] || printf '%s\n' "$ATT_WTF_LIST"; } >> "$wtf"
+    fi
+    for s in $ATT_STOPPED; do arun docker start "wow-$slice-$s"; done
+    arun rm -f "$ATTACH_STATE"
+    log "$([ "$ATT_DRY" = 1 ] && echo "would detach" || echo detached) $slice from $target"
+    info "the bnet account ${ATT_EMAIL:-obs@obs} stays on $target (harmless); the observer's own servers are back: ${ATT_STOPPED:-none were stopped}"
+}
+
 # Ops that need the container-local compositor's pixels or synthetic input: only `sway` has them
 # (require_sway above).  Checked once here, before the dispatch, so each such op refuses identically
 # rather than failing obscurely (or reaching for the host's own compositor).
@@ -748,9 +947,10 @@ status)
         info "processes: $(processes)"
         info "sockets  : $(sockets)  (1119 bnet, 8181 LoginREST, 8185 world - a live 8185 means the character list)"
     fi
-    if [ "${CLIENT_ACCOUNT_ID:-0}" != "0" ]; then
-        online="$(online_names "wow-$slice-db" "$CLIENT_ACCOUNT_ID" "CONCAT(name,'/',level)" 2>/dev/null)"
-        info "in world : ${online:-none of account ${CLIENT_ACCOUNT_ID} is online}"
+    read -r pdb pacct <<<"$(world_probe)"
+    if [ "${pacct:-0}" != "0" ]; then
+        online="$(online_names "$pdb" "$pacct" "CONCAT(name,'/',level)" 2>/dev/null)"
+        info "in world : ${online:-none of account ${pacct} is online}$([ "$pdb" = "wow-$slice-db" ] || printf '  (observer on %s)' "$pdb")"
     fi
     info "screen   : $(screen_now)   launcher log: $SDIR/launcher.log"
     ;;
@@ -1022,8 +1222,13 @@ record)
     mkdir -p "$EDIR"
     log "Recording ${secs}s of the client display at ${fps} fps"
     # wf-recorder is grim's recording sibling (wlr-screencopy + libav); it finalizes on SIGINT, which
-    # is what `timeout -s INT` sends
-    cx "timeout -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps >/tmp/wf-recorder.log 2>&1; echo recorded"
+    # is what `timeout -s INT` sends.  -k 5 KILLs it after a grace: a recorder that ignored the INT
+    # used to hang this op forever.  A stale recorder (or clip) from an earlier take is cleared first -
+    # by exact process name inside the container (never `pkill -f`, which would match this command line).
+    cx "pkill -KILL wf-recorder || true; rm -f /tmp/rec.mp4"
+    cx "timeout -k 5 -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps >/tmp/wf-recorder.log 2>&1; echo recorded"
+    rsize="$(cx 'stat -c %s /tmp/rec.mp4 2>/dev/null || echo 0' | tr -dc 0-9)"
+    [ "${rsize:-0}" -ge 1024 ] || die "the take is missing or under 1 KB (${rsize:-0} bytes) - read /tmp/wf-recorder.log (./client.sh $slice exec cat /tmp/wf-recorder.log); a take needs screen damage (a static scene records 0 frames)"
     out="$EDIR/$(date +%Y%m%d-%H%M%S)-recording.mp4"
     docker cp "$CONTAINER:/tmp/rec.mp4" "$out" >/dev/null
     printf '%s  (%s)\n' "$out" "$(du -h "$out" | cut -f1)"
@@ -1078,7 +1283,8 @@ enter-world)
     # signal is authoritative server state instead: a character on the client's own game account is
     # online (characters.online is set when the player *enters the world*, not at the character list).
     if wait_until "$wait_s" in_world; then
-        info "in world: $(online_names "wow-$slice-db" "$CLIENT_ACCOUNT_ID" 2>/dev/null) is online"
+        read -r pdb pacct <<<"$(world_probe)"
+        info "in world: $(online_names "$pdb" "$pacct" 2>/dev/null) is online"
         info "screenshot: ./client.sh $slice shot --name in-world"
     else
         info "world entry not confirmed in ${wait_s}s - characters.online is still 0 for the client's account"
@@ -1426,6 +1632,16 @@ run-test)
     shift || true
     [ $# -gt 0 ] || die "usage: client.sh <slice> run-test <name-or-path> [args...] [--dry-run]"
     exec python3 "$ROOT/tools/client-testing/client-actions.py" --slice "$slice" test "$@"
+    ;;
+
+attach)
+    shift || true
+    attach_op "$@"
+    ;;
+
+detach)
+    shift || true
+    detach_op "$@"
     ;;
 
 exec)

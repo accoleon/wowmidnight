@@ -561,6 +561,26 @@ the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
 `Modules/Overlay.lua`) - how item 88 was settled - is in the same skill and in
 `tools/client-testing/addons/WowTestHarness/README.md`.
 
+### Cross-slice observer (attach/detach, item 460)
+
+One cheap observer slice's client can play on **another** slice's worldserver:
+`./client.sh <obs> attach <target> [--character NAME] [--account EMAIL:PASS] [--dry-run]`, then
+`./client.sh <obs> launch --portal 127.0.0.1 --account obs@obs:obs` and `enter-world`; `detach` undoes it.
+The recipe is item 454's (`trinitycore/docs/evidence/sky454/NOTES.md`), automated in order: stop the
+observer's own worldserver/bnetserver (they own 1119/8181/8185 in the observer db's netns, which every
+slice service shares); join `wow-<obs>-db` to `wow-<target>_trinitycore`; run the `wow-<obs>-fwd` relay
+sidecar (`tools/client/observer-relay.py`, 1119/8181/8185 to the target db's address); set the target's
+`realmlist.localAddress='127.0.0.1'`; create the bnet account (`bnetaccount create`, reused when it
+exists), move one character onto it (default: the first offline one of the target's own
+`CLIENT_ACCOUNT_ID`) and fix `numchars`/`account_last_played_character`; point the observer's
+`Config.wtf` `accountName` at it and drop `accountList`.
+**The localAddress trap:** without that UPDATE bnetserver treats the relayed observer as a LAN peer and
+hands out the realm's LAN address, so the client sticks at the realm list (WOW51900319).
+The undo data is `stacks/active/<obs>/observer-attach.env`; **while it exists `status` and `enter-world`
+poll the TARGET's db with the observer's game account**, not the observer's own. `detach` restores all of
+it in reverse and restarts the observer's servers; the bnet account stays on the target. A target
+worldserver restart drops both clients. `--dry-run` prints every docker command and SQL statement.
+
 ### Reading state out of the client: the encoded pixel bar (item 243)
 
 `./client.sh <slice> read` answers "what does the *client* think right now?" from pixels instead of
