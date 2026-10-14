@@ -269,3 +269,49 @@ full corpus removes 988 rows and clears 830 sentences (1 977 and 1 987 before th
 duplicate collapse); `finish()` prints the coverage line (`tip rows dropped: N`),
 the per-rule counts and the distinct wordings caught, so the blast radius is
 visible every run and a wording that is really a tactic shows up in that table.
+
+## Ahead-of-time placement of leveling steps (roadmap item 505)
+
+The compiler, not the server, turns a Zygor `|goto <zone>/<floor> x,y` into a map id and world
+position. The runtime reads the columns and does no AreaTable-name lookup.
+
+Pipeline: `(zone, floor)` -> UiMapID by Zygor's own table (`Libs-Retail/LibRover-1.0/data.lua`:
+`["Zone"] = {[floor]=UiMapID}`; the parser also takes `['Zone']`, a trailing `-- comment` and the one
+`default=<floor>` field, `Dalaran L`) -> `UiMapAssignment` + `uimap_world` (percent 0..100) ->
+`(map_id, world_x, world_y)`. Resolution order: (1) exact LibRover key; (2) the name minus one lone
+trailing capital (`Foo L` -> `Foo`) when that is a key; (3) rows of `zone-map-overrides.tsv`
+(`guide_glob zone floor uimap_id reason`, floor `*` = any). A floor the zone lacks resolves only for a
+one-floor zone. A zone nothing resolves makes the compile print a per-guide list and exit 1;
+`--allow-unresolved` continues with `loc_source='unresolved'`. Override rows no step used are printed as
+`STALE`. A numeric zone (`|goto 718 x,y`) is a bare UiMapID; the two that occur are override rows.
+
+New `bot_guide_step` columns, filled for leveling rows (dungeon rows keep their old INSERT byte for
+byte: `instance_map`, `floor`, `world_x/y`):
+
+```sql
+ALTER TABLE bot_guide_step
+  ADD COLUMN map_id INT NULL, ADD COLUMN area_id INT NULL, ADD COLUMN loc_source VARCHAR(12) NULL;
+-- world_x / world_y / floor already exist (floor = Zygor's floor index for a zone step)
+```
+
+* `map_id` the assignment's MapID; `area_id` its AreaID when non-zero else NULL. This is the
+  assignment's area, NOT the area at the point: a whole-map box has AreaID 0 and the true area of a
+  coordinate needs terrain data the compiler does not read.
+* `loc_source`: `zone` (LibRover), `manual` (override row), `inherited` (taken from the located row of
+  the SAME step: same source+guide+faction+step order; never from another step), `unresolved`; `npc` is
+  reserved and never emitted (the cross-check only reports). NULL = no point in the whole step.
+* `routes.sql` of this compiler needs that DDL first (the INSERT names the columns).
+
+**Markup in names.** Zygor directives (`|q`, `|goto`, `|scenariogoal`, `|scenariostage`, `|complete`,
+`|only`, `|count`, ...) and a leading `#N#` count never reach `npc_name`. `|q <id>[/<n>]` and `|goto`
+already have columns (`quest_id`, `objective_index`, the coordinates); when the cut text held anything
+else, the original text is kept in `guide_text`.
+
+**`--check-report`** (SELECT-only through `--db`; written to `<out>/check-report.txt`): (i) accept/turnin
+points against the nearest spawn of the quest's creature starter/ender on the converted map (median and
+counts within 5/15/50/150 yd; givers spawned only on other maps are listed, Zygor's map is kept);
+(ii) kill/talk creature or click object against its nearest spawn on that map (outliers > 150 yd,
+report only).
+
+Tests (offline; pytest + hypothesis): `uv run --script tools/guide-compiler/tests/test_item505.py`.
+Fixtures hold game facts only (UiMapAssignment numbers, spawn coordinates).
