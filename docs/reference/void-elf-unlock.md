@@ -1,0 +1,31 @@
+# Void Elf allied race unlock - retail references (items 520, 528, 529)
+
+User-provided references for rebuilding the Void Elf unlock chain retail-exact without sniffs
+(user, 2026-10-14). Use them with Zygor's walkthrough
+(`client/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/PetsMounts/ZygorMountsAllianceBFA.lua:576-620`,
+`Guides-Retail/Leveling/StartersAlliance.lua:6384-6427`) and the client/hotfix data.
+
+## Files here
+
+- `Void Elf Allied Race Questline Broadcast Text (Spoilers!) - Wowhead News.html` and `.pdf` - the Wowhead
+  article (2017-12-02) with the questline's broadcast text in scene order: Alleria tracks Umbric through the
+  Ghostlands (flashbacks 1-3), meeting Umbric in Telogrus, the Nether-Prince Durzaan encounter, combat
+  dialogue, the ending and the pledge to the Alliance, plus the datamined scenario steps. The PDF keeps the
+  section structure; the HTML body is the same text.
+
+## Video
+
+- <https://youtu.be/lDTOdlIA0bQ?t=453> - from 7:33: *The Ghostlands* (49787) turned in and *Telogrus Rift*
+  (48962) accepted. Observed (user, 2026-10-14):
+  - the rift at the top of Dawnstar Spire **opens when the third note's scene finishes** (before 49787 is
+    handed in) and **stays open** after 49787 is turned in and after 48962 is accepted;
+  - on accepting 48962, Alleria says (voiced, with text) *"We are ready to proceed. Stay on your guard,
+    $p. We do not know what we might find inside."* - BroadcastText **142599**, SoundKit **94968**;
+  - the player then clicks the rift and is teleported into the scenario.
+
+## Data notes
+
+- The dialogue's BroadcastText rows are in the **`hotfixes.broadcast_text`** table (live DB): the client's
+  `BroadcastText.db2` file only carries ~10.7k rows, so `wowdb2 find BroadcastText` misses most lines.
+  Look them up with `tools/observe/observe live db --database hotfixes "SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text WHERE Text LIKE '...%' OR Text1 LIKE '...%'"`
+  (`Text` is the male form, `Text1` the female form; one is often empty).
