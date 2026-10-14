@@ -22,4 +22,3 @@ AreaTrigger \(AreaTriggerCreatePropertiesId: \(Id: [0-9]+, IsCustom: [0-9]+\)\) 
 ^Spell `[0-9]+` Effect `.*` of script `[a-z_0-9]+` did not match dbc effect data
 # BotRotationMgr.cpp: TC_LOG_WARN, a known rotation-data gap (item 510): the native Evoker Preservation ladder has no heal rung.
 # Allowlisted ONLY so promotes can go green while the gap is tracked; remove this line when item 510 is delivered.
-^Bot rotation: healer spec 'preservation' \(class 13, spec 1468\) is seatable as the party's healer but its 'native' ladder \([0-9]+ step\(s\)\) has no heal rung
