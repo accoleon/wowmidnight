@@ -212,7 +212,7 @@ class DumpSource:
         tables = self._scan(self.SMALL)
         tables["creature_template"] = [r for r in tables["creature_template"]
                                        if r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)]
-        tables["gameobject_template"] = [r for r in tables["gameobject_template"] if r[1] in PORTAL_GO_TYPES]
+        tables["gameobject_template"] = [r for r in tables.get("gameobject_template", ()) if r[1] in PORTAL_GO_TYPES]
         ids = {"creature": {r[0] for r in tables["creature_template"]} | {r[0] for r in tables["npc_spellclick_spells"]},
                "gameobject": {r[0] for r in tables["gameobject_template"]}}
         tables.update(self._scan(self.BIG, ids))

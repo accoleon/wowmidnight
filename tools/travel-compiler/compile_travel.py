@@ -177,7 +177,7 @@ class Matcher:
         for d, (tid, extent, tm, tx, ty) in self.f.triggers.near(sm, sx, sy, radius + 60.0):
             if d > extent + r.trigger_slack + (radius if hint == "dungeon" else 0.0):
                 continue
-            if tm != dm or (not dst_unknown and dist(tx, ty, dx, dy) > r.dst):
+            if (not dst_unknown and (tm != dm or dist(tx, ty, dx, dy) > r.dst)):
                 rejected += 1
                 continue
             cands["trig"].append((d, Match(3, REF_TYPE["areatrigger"], tid, None, (tm, tx, ty), "areatrigger")))
@@ -328,8 +328,12 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         dst_unknown = bool(e.kind_hint == "dungeon" and e.dst.x == 0.0 and e.dst.y == 0.0)
         Dst = resolver.resolve(e.dst)
         if isinstance(Dst, str):
-            drop(Dst, e, e.dst.zone)
-            continue
+            if not dst_unknown:
+                drop(Dst, e, e.dst.zone)
+                continue
+            Dst = (None, 0.0, 0.0)           # a dungeon (0,0) destination comes from the areatrigger target
+        elif dst_unknown:
+            Dst = (None, 0.0, 0.0)
         zone = (e.src or e.dst).zone
         # DB cross-check
         if e.kind_hint in ("portal", "dungeon"):
