@@ -354,7 +354,7 @@ def lua_str(v):
     return m.group(1) if m else None
 
 
-def item_edges(rows, fname):
+def item_edges(rows, fname, aliases=None):
     """data_items rows -> RawEdge records (dst only; src is 'anywhere')."""
     out = []
     for n, d, code in rows:
@@ -384,6 +384,9 @@ def item_edges(rows, fname):
             out.append(RawEdge(dst=None, skip="no destination", **common))
             continue
         for dest, fac in dests:
+            if dest and dest.startswith("@!") and aliases and dest[2:] in aliases:
+                out.append(RawEdge(dst=aliases[dest[2:]], faction=fac, **common))
+                continue
             if dest is None or dest.startswith("_") or dest.startswith("@"):
                 out.append(RawEdge(dst=None, faction=fac, skip=f"dynamic destination {dest}", **common))
                 continue

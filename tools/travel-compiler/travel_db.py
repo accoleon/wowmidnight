@@ -1,0 +1,294 @@
+"""World-DB / DB2 facts for the compile-time cross-check (item 521).
+
+Two interchangeable sources of the same few world tables:
+
+* `MysqlSource`  SELECT-only through a mysql command prefix (the guide compiler's `--db` form);
+* `DumpSource`   a streaming read of a TDB `*_world_*.sql` dump (offline; no stack needed).
+
+and the DB2 side (`wowdb2`): AreaTrigger positions, item -> use-spell, UiMapXMapArt phases.
+`Facts` is the in-memory result the matcher queries.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+import shlex
+import subprocess
+from collections import defaultdict
+
+CELL = 100.0
+NPCFLAG_GOSSIP = 0x1
+NPCFLAG_SPELLCLICK = 0x1000000
+PORTAL_GO_TYPES = (10, 22)          # goober, spellcaster
+
+
+class Grid:
+    """Points bucketed by (map, 100-yard cell) for radius queries."""
+
+    def __init__(self):
+        self.cells = defaultdict(list)
+
+    def add(self, map_id, x, y, payload):
+        self.cells[(map_id, int(x // CELL), int(y // CELL))].append((x, y, payload))
+
+    def near(self, map_id, x, y, radius):
+        span = int(radius // CELL) + 1
+        cx, cy = int(x // CELL), int(y // CELL)
+        out = []
+        for gx in range(cx - span, cx + span + 1):
+            for gy in range(cy - span, cy + span + 1):
+                for px, py, payload in self.cells.get((map_id, gx, gy), ()):
+                    d = math.hypot(px - x, py - y)
+                    if d <= radius:
+                        out.append((d, payload))
+        out.sort(key=lambda t: t[0])
+        return out
+
+
+class Facts:
+    def __init__(self):
+        self.gameobjects = Grid()      # payload (entry, spell|None)
+        self.creatures = Grid()        # payload (entry, flags frozenset{'spellclick','gossip'}, spells tuple)
+        self.triggers = Grid()         # payload (trigger_id, extent, tgt_map, tgt_x, tgt_y)
+        self.spell_targets = defaultdict(list)    # spell -> [(map, x, y)]
+        self.events = {}               # description.lower() -> event id
+        self.transports = []           # (entry, name)
+        self.item_spells = {}          # item -> [spell]
+        self.counts = {}
+
+
+# --- sources ----------------------------------------------------------------------------------------
+
+def _num(v):
+    if v == "NULL" or v == "\\N":
+        return None
+    try:
+        return int(v)
+    except ValueError:
+        try:
+            return float(v)
+        except ValueError:
+            return v
+
+
+class MysqlSource:
+    def __init__(self, cmd):
+        self.cmd = shlex.split(cmd)
+
+    def query(self, sql):
+        proc = subprocess.run(self.cmd + [sql], capture_output=True, text=True)
+        if proc.returncode != 0:
+            raise RuntimeError(f"world DB query failed: {proc.stderr.strip()[:300]}")
+        return [tuple(_num(c) for c in line.split("\t")) for line in proc.stdout.splitlines() if line]
+
+    def tables(self):
+        return self
+
+    def load(self, spawn_filter_done=None):
+        t = {}
+        t["creature_template"] = self.query(
+            f"SELECT entry, npcflag FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK}")
+        t["npc_spellclick_spells"] = self.query("SELECT npc_entry, spell_id FROM npc_spellclick_spells")
+        t["gameobject_template"] = self.query(
+            f"SELECT entry, type, Data0 FROM gameobject_template WHERE type IN {PORTAL_GO_TYPES}")
+        t["areatrigger_teleport"] = self.query("SELECT ID, PortLocID FROM areatrigger_teleport")
+        t["world_safe_locs"] = self.query("SELECT ID, MapID, LocX, LocY FROM world_safe_locs")
+        t["spell_target_position"] = self.query(
+            "SELECT ID, MapID, PositionX, PositionY FROM spell_target_position")
+        t["game_event"] = self.query("SELECT eventEntry, description FROM game_event")
+        t["transports"] = self.query("SELECT entry, name FROM transports")
+        ids = sorted({r[0] for r in t["creature_template"]} | {r[0] for r in t["npc_spellclick_spells"]})
+        t["creature"] = []
+        for i in range(0, len(ids), 2000):
+            chunk = ",".join(str(x) for x in ids[i:i + 2000])
+            t["creature"] += self.query(
+                f"SELECT id, map, position_x, position_y FROM creature WHERE id IN ({chunk})")
+        gids = sorted(r[0] for r in t["gameobject_template"])
+        t["gameobject"] = []
+        for i in range(0, len(gids), 2000):
+            chunk = ",".join(str(x) for x in gids[i:i + 2000])
+            t["gameobject"] += self.query(
+                f"SELECT id, map, position_x, position_y FROM gameobject WHERE id IN ({chunk})")
+        return t
+
+
+VALUE_RE = re.compile(
+    r"\s*(?:'((?:[^'\\]|\\.|'')*)'|(NULL)|(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)|(0x[0-9A-Fa-f]+))\s*([,)])")
+ROWSTART_RE = re.compile(r"\((\d+),(\d+),")
+
+
+def parse_tuple(line, pos):
+    """Parse one `(v,v,...)` starting at line[pos]=='(' -> (values, end_pos)."""
+    pos += 1
+    vals = []
+    while True:
+        m = VALUE_RE.match(line, pos)
+        if not m:
+            raise ValueError(f"cannot parse row near {line[pos:pos + 40]!r}")
+        s, null, num, hexv, sep = m.groups()
+        if s is not None:
+            vals.append(re.sub(r"\\(.)|''", lambda g: g.group(1) or "'", s))
+        elif null:
+            vals.append(None)
+        elif num is not None:
+            vals.append(float(num) if ("." in num or "e" in num.lower()) else int(num))
+        else:
+            vals.append(int(hexv, 16))
+        pos = m.end()
+        if sep == ")":
+            return vals, pos
+
+
+def iter_rows(line):
+    pos = line.index("(")
+    n = len(line)
+    while pos < n and line[pos] == "(":
+        vals, pos = parse_tuple(line, pos)
+        yield vals
+        if pos < n and line[pos] == ",":
+            pos += 1
+
+
+class DumpSource:
+    """Stream a TDB world dump once; keep only the columns the cross-check needs."""
+
+    SMALL = {
+        "creature_template": ["entry", "npcflag"],
+        "npc_spellclick_spells": ["npc_entry", "spell_id"],
+        "gameobject_template": ["entry", "type", "Data0"],
+        "areatrigger_teleport": ["ID", "PortLocID"],
+        "world_safe_locs": ["ID", "MapID", "LocX", "LocY"],
+        "spell_target_position": ["ID", "MapID", "PositionX", "PositionY"],
+        "game_event": ["eventEntry", "description"],
+        "transports": ["entry", "name"],
+    }
+    BIG = {"creature": ["id", "map", "position_x", "position_y"],
+           "gameobject": ["id", "map", "position_x", "position_y"]}
+
+    def __init__(self, path):
+        self.path = path
+
+    def _scan(self, want, ids=None):
+        """One pass over the dump: `want` is {table: columns}; `ids` {table: id set} turns on the keyed fast path
+        (the row's 2nd value is the id, as in `creature`/`gameobject`)."""
+        schema, tables = {}, {k: [] for k in want}
+        cur_create = None
+        with open(self.path, encoding="utf-8", errors="replace", buffering=1 << 22) as fh:
+            for line in fh:
+                if line.startswith("CREATE TABLE `"):
+                    name = line[14:line.index("`", 14)]
+                    cur_create = name if name in want else None
+                    if cur_create:
+                        schema[cur_create] = []
+                    continue
+                if cur_create:
+                    if line.startswith("  `"):
+                        schema[cur_create].append(line[3:line.index("`", 3)])
+                    elif line.startswith(")"):
+                        cur_create = None
+                    continue
+                if not line.startswith("INSERT INTO `"):
+                    continue
+                name = line[13:line.index("`", 13)]
+                if name not in want:
+                    continue
+                idx = [schema[name].index(c) for c in want[name]]
+                if ids and name in ids:
+                    keep = ids[name]
+                    for m in ROWSTART_RE.finditer(line):
+                        if int(m.group(2)) in keep:
+                            try:
+                                vals, _ = parse_tuple(line, m.start())
+                            except ValueError:
+                                continue
+                            tables[name].append(tuple(vals[i] for i in idx))
+                else:
+                    for vals in iter_rows(line):
+                        tables[name].append(tuple(vals[i] for i in idx))
+        return tables
+
+    def load(self):
+        tables = self._scan(self.SMALL)
+        tables["creature_template"] = [r for r in tables["creature_template"]
+                                       if r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)]
+        tables["gameobject_template"] = [r for r in tables["gameobject_template"] if r[1] in PORTAL_GO_TYPES]
+        ids = {"creature": {r[0] for r in tables["creature_template"]} | {r[0] for r in tables["npc_spellclick_spells"]},
+               "gameobject": {r[0] for r in tables["gameobject_template"]}}
+        tables.update(self._scan(self.BIG, ids))
+        return tables
+
+
+# --- DB2 ---------------------------------------------------------------------------------------------
+
+class Db2:
+    def __init__(self, dbc_dir, repo_dev_tools):
+        import sys
+        if repo_dev_tools not in sys.path:
+            sys.path.insert(0, repo_dev_tools)
+        import wowdb2
+        self.wowdb2 = wowdb2
+        self.dir = dbc_dir
+        self._cache = {}
+
+    def table(self, name):
+        if name not in self._cache:
+            self._cache[name] = self.wowdb2.open_table(name, self.dir)
+        return self._cache[name]
+
+    def area_triggers(self):
+        for r in self.table("AreaTrigger").records:
+            extent = max(float(r.get("Radius") or 0), 0.5 * math.hypot(float(r.get("BoxLength") or 0),
+                                                                        float(r.get("BoxWidth") or 0)))
+            yield (r.id, int(r["ContinentID"]), float(r["PosX"]), float(r["PosY"]), extent)
+
+    def item_spells(self):
+        eff = {r.id: (int(r["SpellID"]), int(r["TriggerType"])) for r in self.table("ItemEffect").records}
+        out = defaultdict(list)
+        for r in self.table("ItemXItemEffect").records:
+            e = eff.get(int(r["ItemEffectID"]))
+            item = r.parent_id if hasattr(r, "parent_id") else None
+            if e and e[0] and e[1] == 0 and item:
+                out[int(item)].append(e[0])
+        return out
+
+    def mapart(self, uimap):
+        return [(int(r["PhaseID"]), int(r["UiMapArtID"]))
+                for r in self.table("UiMapXMapArt").records if int(r.parent_id) == uimap]
+
+
+def build_facts(tables, db2):
+    """world tables (dict of row lists) + DB2 -> Facts."""
+    f = Facts()
+    flags = defaultdict(set)
+    for entry, npcflag in tables["creature_template"]:
+        if int(npcflag) & NPCFLAG_SPELLCLICK:
+            flags[entry].add("spellclick")
+        if int(npcflag) & NPCFLAG_GOSSIP:
+            flags[entry].add("gossip")
+    click = defaultdict(list)
+    for npc, spell in tables["npc_spellclick_spells"]:
+        flags[npc].add("spellclick")
+        click[npc].append(int(spell))
+    for guid, mp, x, y in tables["creature"]:
+        if guid in flags:
+            f.creatures.add(int(mp), float(x), float(y),
+                            (int(guid), frozenset(flags[guid]), tuple(click.get(guid, ()))))
+    gospell = {}
+    for entry, typ, d0 in tables["gameobject_template"]:
+        gospell[entry] = int(d0) if typ == 22 and d0 else None
+    for entry, mp, x, y in tables["gameobject"]:
+        f.gameobjects.add(int(mp), float(x), float(y), (int(entry), gospell.get(entry)))
+    locs = {int(i): (int(m), float(x), float(y)) for i, m, x, y in tables["world_safe_locs"]}
+    tele = {int(i): locs.get(int(p)) for i, p in tables["areatrigger_teleport"]}
+    for tid, mp, x, y, extent in db2.area_triggers():
+        tgt = tele.get(tid)
+        if tgt:
+            f.triggers.add(mp, x, y, (tid, extent, tgt[0], tgt[1], tgt[2]))
+    for sid, mp, x, y in tables["spell_target_position"]:
+        f.spell_targets[int(sid)].append((int(mp), float(x), float(y)))
+    f.events = {str(d).lower(): int(e) for e, d in tables["game_event"]}
+    f.transports = [(int(e), str(n)) for e, n in tables["transports"]]
+    f.item_spells = dict(db2.item_spells())
+    f.counts = {k: len(v) for k, v in tables.items()}
+    return f
