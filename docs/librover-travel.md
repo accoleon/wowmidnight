@@ -337,6 +337,10 @@ declared constant):
 | `chromie_time` | num | - | the bot's Chromie Time id (0 = none) |
 | `game_event` | bool | event id | `game_event` active |
 | `area_poi` | bool | poi id | area POI / world state active |
+| `ui_map` | num | - | the bot's current UiMap id (from its area via DB2 `UiMapAssignment`) - LibRover `ZGV.CurrentMapID` (user 2026-10-14) |
+| `indoors` | bool | - | the bot is indoors (area/WMO indoor flag) - LibRover `indoors` (user 2026-10-14) |
+| `valid_dhs_map` | bool | - | the Dalaran Hearthstone is usable here and the bot owns it - LibRover `ValidDHSMap` (user 2026-10-14) |
+| `achievement_criterion` | bool | achievement, criterion | that criterion of the achievement is complete - LibRover `achieved(id, criterion)` (user 2026-10-14) |
 
 Declared constants (v1): toys (`PlayerHasToy`), covenant/covenant network, Legion Remix/`IsLegionOn`, garrison,
 Vindicaar, Wintergrasp control, warfront/invasion phases, `Cantrips:Ready`. `ZGV.InPhase` is compiled as the
