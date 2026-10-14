@@ -2369,7 +2369,7 @@ def unresolved_report(unresolved):
 
 # --- Roadmap item 505: Zygor markup in a name -------------------------------------------------
 
-ZYP_NAME_COUNT_RE = re.compile(r"^(?:\s*#\d+#)+\s*")
+ZYP_NAME_COUNT_RE = re.compile(r"\s*#\d+#\s*")
 # What the `|q` and `|goto` directives already carry in their own columns.
 ZYP_NAME_COVERED_RE = re.compile(r"\|q\s+\d+(?:/\d+)?|\|goto\s+[^|]*")
 ZYP_BARE_Q_RE = re.compile(r"\|q\s+(\d+)(?!\s*/)")
@@ -2378,7 +2378,7 @@ ZYP_BARE_Q_RE = re.compile(r"\|q\s+(\d+)(?!\s*/)")
 def split_zygor_name(raw):
     """`(name, leftover)` for a name field that may carry Zygor markup.
 
-    `name` is the text before the first directive with a leading `#N#` count removed (None if
+    `name` is the text before the first directive with its `#N#` counts removed (`the #4# Demons` -> `the Demons`) (None if
     nothing real remains). `leftover` is the original text when it holds a datum no column
     keeps - `|scenariogoal`, `|scenariostage`, `|complete`, `|only`, `|count`, `#N#`, ... (the
     caller files it in `guide_text`); None when `|q`/`|goto` were all that was cut, because
@@ -2387,8 +2387,8 @@ def split_zygor_name(raw):
     if raw is None:
         return None, None
     head, sep, tail = raw.partition("|")
-    counted = ZYP_NAME_COUNT_RE.match(head) is not None
-    name = ZYP_NAME_COUNT_RE.sub("", head).strip()
+    counted = ZYP_NAME_COUNT_RE.search(head) is not None
+    name = ZYP_NAME_COUNT_RE.sub(" ", head).strip()
     uncovered = bool(sep) and ZYP_NAME_COVERED_RE.sub("", sep + tail).strip() != ""
     return (name or None), (raw if (uncovered or counted) else None)
 

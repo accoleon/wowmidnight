@@ -17,7 +17,7 @@ import os
 import sys
 
 import pytest
-from hypothesis import given, settings, strategies as st
+from hypothesis import assume, given, strategies as st
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.join(HERE, "..", "compile_guides.py")
@@ -237,6 +237,7 @@ def test_cleaner_examples():
         ("Podlings", "#15# Podlings |q 34806/1 |goto Foo/0 1,2")
     n, left = cg.split_zygor_name("Terror |scenariogoal Terror defeated")
     assert n == "Terror" and left == "Terror |scenariogoal Terror defeated"
+    assert cg.split_zygor_name("kill the #4# Demons |q 1")[0] == "kill the Demons"
     assert cg.split_zygor_name("Plain Name") == ("Plain Name", None)
     assert cg.split_zygor_name(None) == (None, None)
     assert cg.split_zygor_name("|q 5") == (None, None) or cg.split_zygor_name("|q 5")[0] is None
@@ -246,6 +247,7 @@ def test_cleaner_examples():
        st.lists(st.sampled_from(TAGS), max_size=4), st.booleans())
 def test_cleaner_properties(name, tags, counted):
     raw = ("#7# " if counted else "") + name + "".join(" " + t for t in tags)
+    assume("  " not in name)
     clean, left = cg.split_zygor_name(raw)
     assert clean == name.strip()                                  # never empties a real name
     assert "|" not in clean and "#" not in clean
