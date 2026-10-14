@@ -86,3 +86,9 @@ coordinates, the Wowhead text and the video (item 530's timeline). Use them with
   Durzaan's arrival 141052 starts chain 14247 -> 14248 -> ... The world DB has **no `conversation_template`**
   for any of these first lines yet. The cube "explodes" (a void wave) at the same moment the tracker shows
   Stage 3 - i.e. right after the "Look out!" line ends.
+- **Stage 3 "Revelations"** (user, video; timeline 9:16-10:26): Durzaan starts *"At last... the future I
+  foresaw..."* (141052) and Alleria answers *"Show yourself! Who are you?"* (141053). It is a **combat**
+  stage: 3-4 hostiles stand between the arrival point and an **already-open void portal/rift** a short
+  distance away - **Netherguard Transmogrifier** (126493, 1-2 of them) and **Netherguard Phaseblade**
+  (126491); Alleria fights alongside the player. Objective **"0/1 Use the void portal."** (ScenarioStep 3490,
+  tree 62874). Full line/stage timing for stages 3-9: `void-elf-telogrus-timeline.md`.
