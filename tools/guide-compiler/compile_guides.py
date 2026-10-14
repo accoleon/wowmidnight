@@ -30,12 +30,14 @@ Output:
 from __future__ import annotations
 
 import glob
+import fnmatch
 import json
 import math
 import os
 import re
 import shlex
 import shutil
+import statistics
 import subprocess
 import sys
 from collections import Counter, defaultdict
@@ -908,10 +910,22 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 rec["item_id"] = hash_id
             elif verb in ("accept", "turnin", "turn-in"):
                 rec["npc_name"] = name
+            if rec["npc_name"] is not None:
+                # Item 505: the directives Zygor writes into the name never reach `npc_name`;
+                # what no column keeps stays in `guide_text`.
+                rec["npc_name"], leftover = split_zygor_name(rec["npc_name"])
+                if leftover:
+                    rec["guide_text"] = leftover
             # Drop pure-prose "objective" steps that carry no quest, target or map.
             # A `click` step is never dropped here: its object is its target.
             if action == "objective" and not (qid or coords or rec["npc_id"]):
                 continue
+            if qid is None and verb not in ("accept", "turnin", "turn-in"):
+                # Item 505: `|q 60917` with no objective index still names the quest. Filled
+                # only on a row that is kept anyway, so no row appears or disappears.
+                bq = ZYP_BARE_Q_RE.search(s)
+                if bq:
+                    rec["quest_id"] = int(bq.group(1))
             records.append(rec)
     return records
 
@@ -1089,6 +1103,11 @@ def load_uimap_index(dbc_dir):
     # which is why it compiled right by accident.
     by_uid_map = {}
     by_map = defaultdict(set)
+    # Item 505: the assignment's `AreaID` (0 = a whole-map box), first row wins like the
+    # rectangle above. Kept beside `by_id`, not inside its tuple, so the dungeon path's
+    # unpacking is untouched.
+    area_by_id = {}
+    area_by_uid_map = {}
     for row in assignment.records:
         uid = int(row.get("UiMapID") or 0)
         if not uid:
@@ -1105,6 +1124,8 @@ def load_uimap_index(dbc_dir):
         # takes the first match too. Across MapIDs they do not.
         by_id.setdefault(uid, a)
         by_uid_map.setdefault((uid, a[0]), a)
+        area_by_id.setdefault(uid, int(row.get("AreaID") or 0))
+        area_by_uid_map.setdefault((uid, a[0]), int(row.get("AreaID") or 0))
         by_map[a[0]].add(uid)
 
     # The *instance* map of a dungeon, by the name the guide calls it: the client's
@@ -1141,6 +1162,7 @@ def load_uimap_index(dbc_dir):
 
     return {"by_name": dict(by_name), "by_id": by_id,
             "by_uid_map": by_uid_map,
+            "area_by_id": area_by_id, "area_by_uid_map": area_by_uid_map,
             "by_map": {map_id: sorted(uids) for map_id, uids in by_map.items()},
             "lfg_by_name": {name: value[0] for name, value in lfg_by_name.items()},
             "lfg_by_id": {row_id: value[0] for row_id, value in lfg_by_id.items()}}
@@ -1741,6 +1763,13 @@ def main():
                     help="which addon to parse (default: zygor; RestedXP guides are "
                          "speed-runner routes and are not used by the bots)")
     ap.add_argument("--limit", type=int, default=0, help="limit guides parsed (debug)")
+    ap.add_argument("--allow-unresolved", action="store_true",
+                    help="keep going when a leveling step's zone/floor resolves to no UiMap: those "
+                         "rows are emitted unlocated with loc_source='unresolved' (default: list "
+                         "them per guide and exit non-zero)")
+    ap.add_argument("--check-report", action="store_true",
+                    help="cross-check the converted positions against the world DB's spawns "
+                         "(SELECT-only through --db) and print/write the report")
     args = ap.parse_args()
 
     addons = os.path.join(args.client, "Interface", "AddOns")
@@ -1798,11 +1827,12 @@ def main():
     # The client's UiMap floors and their world rectangles: what turns a dungeon
     # guide's `|goto Gnomeregan/2 83.90,45.50` into a point the runtime can walk
     # to. Only the dungeon half needs it.
-    uimap_index = load_uimap_index(args.dbc) if dungeon_enabled and args.source != "rxp" else None
-    if dungeon_enabled and args.source != "rxp":
+    # Item 505: the leveling steps need it too (zone/floor -> UiMap -> world position).
+    uimap_index = load_uimap_index(args.dbc) if args.source != "rxp" else None
+    if args.source != "rxp":
         print("uimap index:", f"{len(uimap_index['by_id'])} UiMap assignment(s), "
               f"{len(uimap_index['by_name'])} named map(s)" if uimap_index
-              else "unavailable (dungeon guides cannot be keyed to an instance map)")
+              else "unavailable (steps cannot be located, dungeon guides cannot be keyed to an instance map)")
 
     def add(recs):
         nonlocal guide_count
@@ -1855,7 +1885,7 @@ def main():
                     guide, steps = parse_rxp_block(block, path)
                     add(parse_rxp_steps(guide, steps))
                     if args.limit and guide_count >= args.limit:
-                        return finish(args, records, guide_count, stats)
+                        return finish(args, records, guide_count, stats, uimap_index=uimap_index)
 
     # Zygor
     if args.source in ("zygor", "all"):
@@ -1883,9 +1913,9 @@ def main():
                         # it had before the dungeon parser existed.
                         add(parse_zygor_steps(guide, body, go_index, stats))
                     if args.limit and guide_count >= args.limit:
-                        return finish(args, records, guide_count, stats, dungeon_guides)
+                        return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
-    return finish(args, records, guide_count, stats, dungeon_guides)
+    return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
 
 # ---------------------------------------------------------------------------
@@ -2117,7 +2147,463 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
     return rows
 
 
-def finish(args, records, guide_count, stats=None, dungeon_guides=None):
+# ---------------------------------------------------------------------------
+# Roadmap item 505: resolve every leveling step's place ahead of time.
+#
+# A Zygor `|goto <zone>/<floor> x,y` is a zone *name* and a map percentage. The server used to look
+# the name up in AreaTable at runtime, which is wrong for ambiguous names and cannot convert a
+# whole-map box. The compiler does it once: Zygor's own LibRover table turns `(zone, floor)` into a
+# UiMapID, `UiMapAssignment` turns the UiMapID + percentage into `(map, world x, world y)`, and the
+# runtime reads the answer. `loc_source` says how a row got its place:
+#
+#   zone        LibRover (exact key, or the key with one lone trailing capital stripped)
+#   manual      a row of zone-map-overrides.tsv
+#   inherited   no point of its own; the located row of the SAME step's point
+#   unresolved  a point whose zone/floor nothing resolved (only with --allow-unresolved)
+#   npc         reserved for a spawn-derived place; this compiler never emits it (the cross-check
+#               only reports against spawns, it does not move steps)
+#
+# NULL loc_source = a row with no point of its own in a step that has none at all.
+# ---------------------------------------------------------------------------
+
+# `["Zone"] = {[0]=1, [1]=2, },` - also `['Zone']`, a trailing `-- comment`, and the one
+# `default=10` field (`Dalaran L`) that names the floor a goto without one means.
+LIBROVER_ZONE_RE = re.compile(r"""^\s*\[(["'])(.+?)\1\]\s*=\s*\{(.*)\}\s*,?\s*(?:--.*)?$""")
+LIBROVER_PAIR_RE = re.compile(r"\[(\d+)\]\s*=\s*(\d+)|\bdefault\s*=\s*(\d+)")
+LIBROVER_REL = os.path.join("Interface", "AddOns", "ZygorGuidesViewer", "Libs-Retail",
+                            "LibRover-1.0", "data.lua")
+ZONE_OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "zone-map-overrides.tsv")
+LONE_CAPITAL_RE = re.compile(r"^(.*\S) [A-Z]$")
+
+
+def parse_librover_line(line):
+    """`(zone, {floor: UiMapID})` for a `["Zone"] = {[0]=1, [1]=2, },` line, else None.
+
+    The file holds other tables of different shapes; a line counts only when its body is
+    nothing but `[n]=digits` pairs.
+    """
+    m = LIBROVER_ZONE_RE.match(line)
+    if not m:
+        return None
+    body = m.group(3)
+    found = list(LIBROVER_PAIR_RE.finditer(body))
+    if not found or LIBROVER_PAIR_RE.sub("", body).replace(",", "").strip():
+        return None
+    floors = {int(f.group(1)): int(f.group(2)) for f in found if f.group(1) is not None}
+    if not floors:
+        return None
+    for f in found:
+        if f.group(3) is not None:
+            floors["default"] = int(f.group(3))
+    return m.group(2), floors
+
+
+def parse_librover(lines):
+    """`{zone: {floor: UiMapID}}`; the first line of a repeated zone wins."""
+    zones = {}
+    for line in lines:
+        got = parse_librover_line(line)
+        if got:
+            zones.setdefault(got[0], got[1])
+    return zones
+
+
+def load_librover(client_dir):
+    """The client's LibRover zone table, or None when the file is not there."""
+    path = os.path.join(client_dir, LIBROVER_REL)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            return parse_librover(fh)
+    except OSError:
+        return None
+
+
+def load_zone_overrides(path=ZONE_OVERRIDES_FILE):
+    """`[(guide_glob, zone, floor|None, uimap_id, reason)]` from the manual file (floor `*` = None)."""
+    rows = []
+    try:
+        fh = open(path, encoding="utf-8")
+    except OSError:
+        return rows
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) < 4:
+                raise SystemExit(f"{path}:{n}: want guide_glob<TAB>zone<TAB>floor<TAB>uimap_id<TAB>reason")
+            floor = None if cols[2].strip() == "*" else int(cols[2])
+            rows.append((cols[0].strip(), cols[1].strip(), floor, int(cols[3]),
+                         cols[4].strip() if len(cols) > 4 else ""))
+    return rows
+
+
+def strip_lone_capital(zone):
+    """`Dalaran L` -> `Dalaran` (one lone trailing capital), else None. `ARA` / `Foo Bar` stay."""
+    m = LONE_CAPITAL_RE.match(zone)
+    return m.group(1) if m else None
+
+
+def pick_floor(floors, floor):
+    """The UiMapID for a floor, or None. A missing floor falls back only for a one-floor zone."""
+    if floor is None:
+        floor = floors.get("default", 0)
+    if floor in floors:
+        return floors[floor]
+    real = [v for k, v in floors.items() if k != "default"]
+    return real[0] if len(real) == 1 else None
+
+
+def resolve_zone(zone, floor, guide, librover, overrides, used=None):
+    """`(UiMapID, 'zone'|'manual')` for a step's zone/floor, or `(None, None)`.
+
+    Order: exact LibRover key; the key with one lone trailing capital stripped; the manual
+    rows. The first key that *exists* decides the zone's floors - a floor it cannot give goes on
+    to the manual rows rather than to a lesser key. `used` collects the override indexes hit.
+    """
+    floors = (librover or {}).get(zone)
+    if floors is None:
+        stripped = strip_lone_capital(zone)
+        floors = (librover or {}).get(stripped) if stripped else None
+    if floors is not None:
+        ui = pick_floor(floors, floor)
+        if ui is not None:
+            return ui, "zone"
+    want = 0 if floor is None else floor
+    for i, (glob_, ozone, ofloor, ui, _reason) in enumerate(overrides):
+        if ozone == zone and (ofloor is None or ofloor == want) and fnmatch.fnmatchcase(guide, glob_):
+            if used is not None:
+                used.add(i)
+            return ui, "manual"
+    return None, None
+
+
+def uimap_area(uimap_index, uimap_id, map_id):
+    """The assignment's AreaID for a UiMap on a map, or None when it is 0 (a whole-map box).
+
+    This is NOT the area at the point: a continent map assigns AreaID 0 and the true area of a
+    coordinate needs terrain data the compiler does not read.
+    """
+    area = uimap_index.get("area_by_uid_map", {}).get((uimap_id, map_id))
+    if area is None:
+        area = uimap_index.get("area_by_id", {}).get(uimap_id)
+    return area or None
+
+
+def is_leveling_step(rec):
+    return rec.get("instance_map") is None
+
+
+def locate_records(records, uimap_index, librover, overrides):
+    """Give every leveling row that has a zone-frame point its map and world position.
+
+    Sets `map_id, area_id, world_x, world_y, floor, loc_source, loc_uimap` on a resolved row and
+    `loc_source='unresolved'` on one nothing resolved. Dungeon rows (they carry `instance_map`) are
+    left exactly as the dungeon parser made them. Returns `(counts, unresolved, used_overrides)`
+    where `unresolved` maps `(guide, zone, floor)` to the number of rows.
+    """
+    counts = Counter()
+    unresolved = Counter()
+    used = set()
+    for rec in records:
+        coords = rec.get("coords")
+        if not is_leveling_step(rec) or not coords or coords.get("frame") != "zone":
+            continue
+        zone, floor = coords["zone"], coords.get("map_hint")
+        ui, how = resolve_zone(zone, floor, rec["guide"], librover, overrides, used)
+        world = uimap_world(uimap_index, ui, coords["x"], coords["y"]) if ui is not None else None
+        if world is None:
+            rec["loc_source"] = "unresolved"
+            unresolved[(rec["guide"], zone, floor)] += 1
+            counts["unresolved"] += 1
+            continue
+        map_id, wx, wy = world
+        rec.update({"map_id": map_id, "area_id": uimap_area(uimap_index, ui, map_id),
+                    "world_x": round(wx, 3), "world_y": round(wy, 3),
+                    "floor": 0 if floor is None else floor,
+                    "loc_source": how, "loc_uimap": ui})
+        counts[how] += 1
+    return counts, unresolved, used
+
+
+def stale_overrides(overrides, used):
+    """The override rows no step used - the file can shrink by these."""
+    return [row for i, row in enumerate(overrides) if i not in used]
+
+
+def inherit_locations(records):
+    """A row without a point takes the place of the same step's first located row.
+
+    A step is `(source, guide, faction, step order)`; nothing crosses a step. Deterministic (the
+    first located row in record order) and idempotent (an inherited row is never a donor).
+    Returns `(rows still unlocated, rows that inherited, distinct steps still unlocated)`.
+    """
+    donors = {}
+    for rec in records:
+        if is_leveling_step(rec) and rec.get("loc_source") in ("zone", "manual", "npc"):
+            donors.setdefault((rec["source"], rec["guide"], rec.get("faction"), rec["order"]), rec)
+    inherited = unlocated = 0
+    open_steps = set()
+    for rec in records:
+        if not is_leveling_step(rec) or rec.get("loc_source") is not None:
+            continue
+        donor = donors.get((rec["source"], rec["guide"], rec.get("faction"), rec["order"]))
+        if donor is None:
+            unlocated += 1
+            open_steps.add((rec["source"], rec["guide"], rec.get("faction"), rec["order"]))
+            continue
+        rec.update({"map_id": donor["map_id"], "area_id": donor["area_id"],
+                    "world_x": donor["world_x"], "world_y": donor["world_y"],
+                    "floor": donor["floor"], "loc_source": "inherited"})
+        inherited += 1
+    return unlocated, inherited, len(open_steps)
+
+
+def unresolved_report(unresolved):
+    """Printable lines: per guide, each unresolved (zone, floor) and its row count."""
+    by_guide = defaultdict(list)
+    for (guide, zone, floor), n in sorted(unresolved.items(), key=lambda kv: (kv[0][0], kv[0][1], -1 if kv[0][2] is None else kv[0][2])):
+        by_guide[guide].append(f"{zone}/{'-' if floor is None else floor} x{n}")
+    return [f"  {guide}: {', '.join(items)}" for guide, items in sorted(by_guide.items())]
+
+
+# --- Roadmap item 505: Zygor markup in a name -------------------------------------------------
+
+ZYP_NAME_COUNT_RE = re.compile(r"\s*#\d+#\s*")
+# What the `|q` and `|goto` directives already carry in their own columns.
+ZYP_NAME_COVERED_RE = re.compile(r"\|q\s+\d+(?:/\d+)?|\|goto\s+[^|]*")
+ZYP_BARE_Q_RE = re.compile(r"\|q\s+(\d+)(?!\s*/)")
+
+
+def split_zygor_name(raw):
+    """`(name, leftover)` for a name field that may carry Zygor markup.
+
+    `name` is the text before the first directive with its `#N#` counts removed (`the #4# Demons` -> `the Demons`) (None if
+    nothing real remains). `leftover` is the original text when it holds a datum no column
+    keeps - `|scenariogoal`, `|scenariostage`, `|complete`, `|only`, `|count`, `#N#`, ... (the
+    caller files it in `guide_text`); None when `|q`/`|goto` were all that was cut, because
+    the quest, objective and point have columns of their own.
+    """
+    if raw is None:
+        return None, None
+    head, sep, tail = raw.partition("|")
+    counted = ZYP_NAME_COUNT_RE.search(head) is not None
+    name = ZYP_NAME_COUNT_RE.sub(" ", head).strip()
+    uncovered = bool(sep) and ZYP_NAME_COVERED_RE.sub("", sep + tail).strip() != ""
+    return (name or None), (raw if (uncovered or counted) else None)
+
+
+# --- Roadmap item 505: cross-checks against the world's spawns --------------------------------
+
+CHECK_THRESHOLDS = (5, 15, 50, 150)
+CHECK_OUTLIER_YARDS = 150.0
+
+
+def _chunks(items, size=1500):
+    items = sorted(items)
+    for i in range(0, len(items), size):
+        yield items[i:i + size]
+
+
+def _db_rows(db_cmd, sql, width):
+    try:
+        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    rows = []
+    for line in out.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) == width:
+            rows.append(parts)
+    return rows
+
+
+def load_quest_givers(db_cmd, quests):
+    """`{quest: {'S': {creature ids}, 'E': {creature ids}}}` (starters / enders), or None."""
+    givers = defaultdict(lambda: {"S": set(), "E": set()})
+    for chunk in _chunks(quests):
+        lst = ",".join(str(q) for q in chunk)
+        rows = _db_rows(db_cmd, "SELECT 'S', quest, id FROM creature_queststarter WHERE quest IN (%s) "
+                                "UNION ALL SELECT 'E', quest, id FROM creature_questender "
+                                "WHERE quest IN (%s);" % (lst, lst), 3)
+        if rows is None:
+            return None
+        for kind, quest, entry in rows:
+            if kind in ("S", "E") and quest.isdigit() and entry.isdigit():
+                givers[int(quest)][kind].add(int(entry))
+    return dict(givers)
+
+
+def load_object_spawns(db_cmd, entries):
+    """`entry -> [(map, x, y)]` from `world.gameobject`, or None."""
+    spawns = defaultdict(list)
+    for chunk in _chunks(entries):
+        rows = _db_rows(db_cmd, "SELECT id, map, position_x, position_y FROM gameobject "
+                                "WHERE id IN (%s);" % ",".join(str(e) for e in chunk), 4)
+        if rows is None:
+            return None
+        for a, b, c, d in rows:
+            try:
+                spawns[int(a)].append((int(b), float(c), float(d)))
+            except ValueError:
+                continue
+    return dict(spawns)
+
+
+def load_creature_spawns_chunked(db_cmd, entries):
+    spawns = {}
+    for chunk in _chunks(entries):
+        got = load_creature_spawns(db_cmd, chunk)
+        if got is None:
+            return None
+        spawns.update(got)
+    return spawns
+
+
+def nearest_on_map(spawns, map_id, x, y):
+    """Distance in yards to the nearest `(map, x, y)` spawn on `map_id`, or None."""
+    best = None
+    for m, sx, sy in spawns:
+        if m == map_id:
+            d = math.hypot(x - sx, y - sy)
+            if best is None or d < best:
+                best = d
+    return best
+
+
+def check_giver_positions(records, givers, creature_spawns):
+    """Cross-check (i): accept/turnin points against the quest giver's nearest spawn on the map.
+
+    Returns `{'compared', 'median', 'within': {5: n, ...}, 'other_map': [rec...], 'no_spawn': n,
+    'no_giver': n}`. A giver that spawns only on other maps is listed, not moved (user decision:
+    Zygor's map stays).
+    """
+    dists, other_map = [], []
+    no_spawn = no_giver = 0
+    for rec in records:
+        if rec.get("action") not in ("accept", "turnin") or not rec.get("quest_id"):
+            continue
+        if rec.get("loc_source") not in ("zone", "manual") or rec.get("map_id") is None:
+            continue
+        entry = givers.get(rec["quest_id"])
+        ids = entry["S" if rec["action"] == "accept" else "E"] if entry else set()
+        if not ids:
+            no_giver += 1
+            continue
+        cands = [s for i in ids for s in creature_spawns.get(i, ())]
+        if not cands:
+            no_spawn += 1
+            continue
+        d = nearest_on_map(cands, rec["map_id"], rec["world_x"], rec["world_y"])
+        if d is None:
+            other_map.append(rec)
+        else:
+            dists.append(d)
+    dists.sort()
+    n = len(dists)
+    return {"compared": n, "median": statistics.median(dists) if n else None,
+            "within": {t: sum(d <= t for d in dists) for t in CHECK_THRESHOLDS},
+            "other_map": other_map, "no_spawn": no_spawn, "no_giver": no_giver}
+
+
+def check_target_positions(records, creature_spawns, object_spawns):
+    """Cross-check (ii): a kill/talk row's creature, or a click row's object, against its nearest
+    spawn on the converted map. Returns `{'checked', 'outliers': [(rec, yards)], 'unchecked': n}`;
+    a row with neither anchor, or no spawn on the map, is unchecked (it stays converted)."""
+    checked, unchecked, outliers = 0, 0, []
+    for rec in records:
+        if rec.get("loc_source") not in ("zone", "manual") or rec.get("map_id") is None:
+            continue
+        if rec.get("npc_id"):
+            spawns = creature_spawns.get(rec["npc_id"], ())
+        elif rec.get("gameobject_id"):
+            spawns = object_spawns.get(rec["gameobject_id"], ())
+        else:
+            unchecked += 1
+            continue
+        d = nearest_on_map(spawns, rec["map_id"], rec["world_x"], rec["world_y"])
+        if d is None:
+            unchecked += 1
+            continue
+        checked += 1
+        if d > CHECK_OUTLIER_YARDS:
+            outliers.append((rec, d))
+    return {"checked": checked, "unchecked": unchecked, "outliers": outliers}
+
+
+def check_report(records, db_cmd):
+    """The `--check-report` text, or a one-line reason when the world DB is unreachable."""
+    located = [r for r in records if is_leveling_step(r) and r.get("map_id") is not None]
+    quests = {r["quest_id"] for r in located if r.get("action") in ("accept", "turnin") and r.get("quest_id")}
+    givers = load_quest_givers(db_cmd, quests)
+    if givers is None:
+        return "check-report: world DB unreachable (givers); skipped\n"
+    npcs = {i for g in givers.values() for k in g.values() for i in k}
+    npcs |= {r["npc_id"] for r in located if r.get("npc_id")}
+    cspawns = load_creature_spawns_chunked(db_cmd, npcs)
+    ospawns = load_object_spawns(db_cmd, {r["gameobject_id"] for r in located if r.get("gameobject_id")})
+    if cspawns is None or ospawns is None:
+        return "check-report: world DB unreachable (spawns); skipped\n"
+    g = check_giver_positions(located, givers, cspawns)
+    t = check_target_positions(located, cspawns, ospawns)
+    lines = ["-- check-report (item 505) --",
+             f"(i) accept/turnin vs the quest giver's nearest spawn on the converted map: "
+             f"{g['compared']} compared, {g['no_giver']} quests with no giver row, "
+             f"{g['no_spawn']} givers unspawned in the DB, {len(g['other_map'])} givers spawned only on other maps"]
+    if g["compared"]:
+        lines.append(f"    median {g['median']:.1f} yd; " + ", ".join(
+            f"<= {t_} yd: {n} ({100.0 * n / g['compared']:.1f}%)" for t_, n in g["within"].items()))
+    lines.append("    steps whose giver spawns only on other maps (Zygor's map kept):")
+    for r in g["other_map"]:
+        lines.append(f"      {r['guide']} | step {r['order']} | {r['action']} quest {r['quest_id']} "
+                     f"| zone map {r['map_id']}")
+    lines.append(f"(ii) kill/talk creature or click object vs nearest spawn on the converted map: "
+                 f"{t['checked']} checked, {t['unchecked']} unchecked (no anchor or no spawn on the map), "
+                 f"{len(t['outliers'])} outliers > {CHECK_OUTLIER_YARDS:g} yd")
+    for r, d in sorted(t["outliers"], key=lambda x: -x[1]):
+        lines.append(f"      {r['guide']} | step {r['order']} | {r['action']} "
+                     f"{'npc ' + str(r['npc_id']) if r.get('npc_id') else 'object ' + str(r['gameobject_id'])} "
+                     f"| map {r['map_id']} | {d:.0f} yd")
+    return "\n".join(lines) + "\n"
+
+
+def apply_locations(args, records, uimap_index):
+    """Item 505: locate every leveling row, print the outcome, fail loudly on unresolved zones."""
+    librover = load_librover(args.client)
+    overrides = load_zone_overrides()
+    counts, unresolved, used = locate_records(records, uimap_index, librover, overrides)
+    unlocated, inherited, open_steps = inherit_locations(records)
+    print("located steps by loc_source:",
+          ", ".join(f"{k}={counts[k]}" for k in ("zone", "manual", "unresolved")),
+          f"inherited={inherited}",
+          "(LibRover: %s)" % (f"{len(librover)} zones" if librover else "MISSING"))
+    print(f"steps still unlocated after inheritance: {open_steps} step(s), {unlocated} row(s) "
+          f"(no point of their own and no located row in their step)")
+    for row in stale_overrides(overrides, used):
+        print(f"STALE zone-map override (matched no step): {row[0]}\t{row[1]}\t"
+              f"{'*' if row[2] is None else row[2]}\t{row[3]}")
+    if unresolved:
+        names = Counter()
+        for (_guide, zone, floor), n in unresolved.items():
+            names[(zone, floor)] += n
+        print(f"UNRESOLVED zone/floor: {len(names)} name(s), {sum(names.values())} row(s) in "
+              f"{len({g for g, _z, _f in unresolved})} guide(s)")
+        for (zone, floor), n in sorted(names.items(), key=lambda kv: (-kv[1], kv[0][0], -1 if kv[0][1] is None else kv[0][1])):
+            print(f"  {zone}/{'-' if floor is None else floor}: {n} row(s)")
+        print("per guide:")
+        print("\n".join(unresolved_report(unresolved)))
+        if not args.allow_unresolved:
+            print("compile_guides: unresolved zone/floor names (add a row to "
+                  "tools/guide-compiler/zone-map-overrides.tsv, or pass --allow-unresolved)",
+                  file=sys.stderr)
+            sys.exit(1)
+
+
+def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
+    if args.source != "rxp":
+        apply_locations(args, records, uimap_index)
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
@@ -2207,6 +2693,11 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
               f" {stats['click_stale']} stale id(s) and {stats['click_no_id']} line(s) without one"
               f" (kept as objective steps, or dropped when they carried nothing else)")
 
+    if args.check_report:
+        text = check_report(records, args.db)
+        atomic_write(os.path.join(args.out, "check-report.txt"), text)
+        print(text, end="")
+
     if args.coverage:
         rep = coverage_report(args.db, records, os.path.join(args.out, "coverage.txt"))
         print(rep)
@@ -2228,96 +2719,112 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
             print(f"instance route rows: {len(route_rows)} over "
                   f"{len({r[0] for r in route_rows})} instance map(s)")
 
-        def sql_lines():
-            yield "-- generated by tools/guide-compiler/compile_guides.py\n"
-            # Empty the tables first so routes.sql is safe to re-import (the
-            # explicit `id` values would otherwise collide on a second run).
-            yield "TRUNCATE TABLE bot_guide_step;\n"
-            yield "TRUNCATE TABLE bot_guide_next;\n"
-            yield "TRUNCATE TABLE bot_dungeon_guide;\n"
-            yield "TRUNCATE TABLE bot_guide_class;\n"
-            yield "TRUNCATE TABLE bot_instance_route;\n"
-            seen_next = set()
-            for i, r in enumerate(records):
-                coords = r.get("coords") or {}
-                yield (
-                    "INSERT INTO bot_guide_step (id,source,guide,faction,level_min,level_max,"
-                    "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
-                    "coord_frame,coord_map,x,y,no_walk,in_vehicle,"
-                    "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id,guide_text) "
-                    "VALUES (%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,"
-                    "%s,%s,%s,%s,%s,%s,%s,%s,%s);\n"
-                    % (
-                        i,
-                        sqlq(r["source"]), sqlq(r["guide"]), sqlq(r.get("faction")),
-                        sqlq(r.get("level_min")), sqlq(r.get("level_max")),
-                        r["order"], sqlq(r["action"]),
-                        sqlq(r.get("quest_id")), sqlq(r.get("objective_index")),
-                        sqlq(r.get("item_id")), sqlq(r.get("gameobject_id")),
-                        sqlq(r.get("npc_id")), sqlq(r.get("npc_name")),
-                        sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
-                        sqlq(coords.get("x")), sqlq(coords.get("y")),
-                        1 if r.get("no_walk") else 0,
-                        1 if r.get("in_vehicle") else 0,
-                        # The dungeon half (roadmap item 49's guide slice). A
-                        # leveling step carries none of it.
-                        sqlq(r.get("instance_map")), sqlq(r.get("floor")),
-                        sqlq(r.get("world_x")), sqlq(r.get("world_y")),
-                        sqlq(r.get("arrive_radius")), sqlq(r.get("role")),
-                        sqlq(r.get("tip")), sqlq(r.get("outcome_id")),
-                        # The guide's own words on the row, directives stripped:
-                        # what the run's chat voice can say to the party.
-                        sqlq(r.get("guide_text")),
-                    )
-                )
-            # The instance-map key: which guide belongs to which instance map.
-            for row in (dungeon_guides or {}).values():
-                yield (
-                    "INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,"
-                    "faction,level_min,level_max,boss_count) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
-                    "ON DUPLICATE KEY UPDATE map_name=VALUES(map_name), ui_maps=VALUES(ui_maps), "
-                    "floors=VALUES(floors), faction=VALUES(faction), level_min=VALUES(level_min), "
-                    "level_max=VALUES(level_max), boss_count=VALUES(boss_count);\n"
-                    % (
-                        sqlq(row["instance_map"]), sqlq(row["source"]), sqlq(row["guide"]),
-                        sqlq(row["map_name"]), sqlq(row["ui_maps"]), sqlq(row["floors"]),
-                        sqlq(row["faction"]), sqlq(row["level_min"]), sqlq(row["level_max"]),
-                        sqlq(row["boss_count"]),
-                    )
-                )
-            # Roadmap item 49: the instance route skeleton, one waypoint list per
-            # instance map - the map's entrance anchor, the guide's own positioned
-            # steps and each boss it names at that boss's spawn on the map.
-            for mp, ordinal, x, y, radius, label, source in route_rows:
-                yield (
-                    "INSERT INTO bot_instance_route (instance_map,ordinal,world_x,world_y,"
-                    "arrive_radius,label,source) VALUES (%s,%s,%s,%s,%s,%s,%s);\n"
-                    % (sqlq(mp), sqlq(ordinal), sqlq(x), sqlq(y), sqlq(radius),
-                       sqlq(label), sqlq(source))
-                )
-            # One guide -> next-guide row per guide (a guide name can be
-            # registered more than once, e.g. Leveling vs Trial files, with the
-            # same or a slightly different `next`; keep the first).
-            # Item 250: the class each guide is locked to, if any (the rule at the top of this module).
-            for guide, cls, marker in class_rows:
-                yield (
-                    "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
-                    % (sqlq(guide), cls, sqlq(marker))
-                )
-            for r in records:
-                next_guide = r.get("next")
-                if not next_guide or next_guide == r["guide"]:
-                    continue
-                key = (r["source"], r["guide"])
-                if key in seen_next:
-                    continue
-                seen_next.add(key)
-                yield (
-                    "INSERT INTO bot_guide_next (source,guide,next_guide) VALUES (%s,%s,%s);\n"
-                    % (sqlq(r["source"]), sqlq(r["guide"]), sqlq(next_guide))
-                )
-        atomic_write(sql_path, sql_lines())
+        atomic_write(sql_path, routes_sql_lines(records, dungeon_guides, route_rows, class_rows))
         print(f"wrote {sql_path}")
+
+
+def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
+    """Every line of routes.sql: the TRUNCATEs, one INSERT per record, the dungeon/route/class/next rows."""
+    yield "-- generated by tools/guide-compiler/compile_guides.py\n"
+    # Empty the tables first so routes.sql is safe to re-import (the
+    # explicit `id` values would otherwise collide on a second run).
+    yield "TRUNCATE TABLE bot_guide_step;\n"
+    yield "TRUNCATE TABLE bot_guide_next;\n"
+    yield "TRUNCATE TABLE bot_dungeon_guide;\n"
+    yield "TRUNCATE TABLE bot_guide_class;\n"
+    yield "TRUNCATE TABLE bot_instance_route;\n"
+    seen_next = set()
+    for i, r in enumerate(records):
+        yield step_insert_sql(i, r)
+    # The instance-map key: which guide belongs to which instance map.
+    for row in (dungeon_guides or {}).values():
+        yield (
+            "INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,"
+            "faction,level_min,level_max,boss_count) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+            "ON DUPLICATE KEY UPDATE map_name=VALUES(map_name), ui_maps=VALUES(ui_maps), "
+            "floors=VALUES(floors), faction=VALUES(faction), level_min=VALUES(level_min), "
+            "level_max=VALUES(level_max), boss_count=VALUES(boss_count);\n"
+            % (
+                sqlq(row["instance_map"]), sqlq(row["source"]), sqlq(row["guide"]),
+                sqlq(row["map_name"]), sqlq(row["ui_maps"]), sqlq(row["floors"]),
+                sqlq(row["faction"]), sqlq(row["level_min"]), sqlq(row["level_max"]),
+                sqlq(row["boss_count"]),
+            )
+        )
+    # Roadmap item 49: the instance route skeleton, one waypoint list per
+    # instance map - the map's entrance anchor, the guide's own positioned
+    # steps and each boss it names at that boss's spawn on the map.
+    for mp, ordinal, x, y, radius, label, source in route_rows:
+        yield (
+            "INSERT INTO bot_instance_route (instance_map,ordinal,world_x,world_y,"
+            "arrive_radius,label,source) VALUES (%s,%s,%s,%s,%s,%s,%s);\n"
+            % (sqlq(mp), sqlq(ordinal), sqlq(x), sqlq(y), sqlq(radius),
+               sqlq(label), sqlq(source))
+        )
+    # One guide -> next-guide row per guide (a guide name can be
+    # registered more than once, e.g. Leveling vs Trial files, with the
+    # same or a slightly different `next`; keep the first).
+    # Item 250: the class each guide is locked to, if any (the rule at the top of this module).
+    for guide, cls, marker in class_rows:
+        yield (
+            "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
+            % (sqlq(guide), cls, sqlq(marker))
+        )
+    for r in records:
+        next_guide = r.get("next")
+        if not next_guide or next_guide == r["guide"]:
+            continue
+        key = (r["source"], r["guide"])
+        if key in seen_next:
+            continue
+        seen_next.add(key)
+        yield (
+            "INSERT INTO bot_guide_next (source,guide,next_guide) VALUES (%s,%s,%s);\n"
+            % (sqlq(r["source"]), sqlq(r["guide"]), sqlq(next_guide))
+        )
+
+
+def step_insert_sql(i, r):
+    """One `bot_guide_step` INSERT.
+
+    A leveling row (no `instance_map`) also carries item 505's resolved place - `map_id`,
+    `area_id`, `loc_source` beside the existing `floor`/`world_x`/`world_y`. A dungeon row keeps the
+    statement it always had, byte for byte: its place is `instance_map` + `floor` + `world_x/y`.
+    """
+    coords = r.get("coords") or {}
+    cols = ("id,source,guide,faction,level_min,level_max,"
+            "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
+            "coord_frame,coord_map,x,y,no_walk,in_vehicle,"
+            "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id,guide_text")
+    fmt = ("%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,"
+           "%s,%s,%s,%s,%s,%s,%s,%s,%s")
+    vals = (
+        i,
+        sqlq(r["source"]), sqlq(r["guide"]), sqlq(r.get("faction")),
+        sqlq(r.get("level_min")), sqlq(r.get("level_max")),
+        r["order"], sqlq(r["action"]),
+        sqlq(r.get("quest_id")), sqlq(r.get("objective_index")),
+        sqlq(r.get("item_id")), sqlq(r.get("gameobject_id")),
+        sqlq(r.get("npc_id")), sqlq(r.get("npc_name")),
+        sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
+        sqlq(coords.get("x")), sqlq(coords.get("y")),
+        1 if r.get("no_walk") else 0,
+        1 if r.get("in_vehicle") else 0,
+        # The dungeon half (roadmap item 49's guide slice). A leveling step's world
+        # position is item 505's (`locate_records`), in the same two columns.
+        sqlq(r.get("instance_map")), sqlq(r.get("floor")),
+        sqlq(r.get("world_x")), sqlq(r.get("world_y")),
+        sqlq(r.get("arrive_radius")), sqlq(r.get("role")),
+        sqlq(r.get("tip")), sqlq(r.get("outcome_id")),
+        # The guide's own words on the row, directives stripped:
+        # what the run's chat voice can say to the party.
+        sqlq(r.get("guide_text")),
+    )
+    if r.get("instance_map") is None:
+        cols += ",map_id,area_id,loc_source"
+        fmt += ",%s,%s,%s"
+        vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")))
+    return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
 def sqlq(v):

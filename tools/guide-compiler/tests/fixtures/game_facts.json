@@ -1,0 +1,17 @@
+{
+  "_comment": "Game facts only (DB2 UiMapAssignment numbers, world.creature spawns). No guide rows.",
+  "assignments": {
+    "1602": {"map": 2297, "area": 0, "box": [0.0, 0.0, 1.0, 1.0, 410.2919921875, -2271.55029296875, 605.7990112304688, -1978.289794921875]},
+    "23":   {"map": 0, "area": 139, "box": [0.0, 0.0, 1.0, 1.0, 1016.6699829101562, -6318.75, 3704.169921875, -2287.5]},
+    "2102": {"map": 2444, "area": 0, "box": [0.0, 0.0, 1.0, 1.0, 5675.0, -3643.75, 6400.0, -2556.25]},
+    "2373": {"map": 2785, "area": 0, "box": [0.0, 0.0, 1.0, 1.0, 5675.0, -3643.75, 6400.0, -2556.25]}
+  },
+  "points": [
+    {"name": "The Lich King (npc 163016) on The Frozen Throne", "uimap": 1602, "x": 49.51, "y": 90.71,
+     "spawn": {"map": 2297, "x": 426.432, "y": -2123.81}, "max_yards": 2.5},
+    {"name": "Highlord Darion Mograine (npc 161709) on The Frozen Throne", "uimap": 1602, "x": 50.7, "y": 71.16,
+     "spawn": {"map": 2297, "x": 466.701, "y": -2127.08}, "max_yards": 0.5},
+    {"name": "Eastern Plaguelands golden point (current implementation, AreaTable area 139)", "uimap": 23, "x": 71.35, "y": 48.13,
+     "golden": {"map": 0, "x": 2410.676, "y": -5163.797}}
+  ]
+}
