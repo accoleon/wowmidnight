@@ -104,8 +104,10 @@ class StoreDiscoveryTest(unittest.TestCase):
     """
 
     def test_every_declared_store_with_a_file_is_covered(self):
-        stores = os.path.join(REPO, "trinitycore", "src", "server", "game", "DataStores",
-                              "DB2Stores.cpp")
+        stores = os.path.join(
+            os.environ.get("WOWDB2_DATASTORES_DIR") or os.path.join(
+                REPO, "trinitycore", "src", "server", "game", "DataStores"),
+            "DB2Stores.cpp")
         with open(stores) as handle:
             text = handle.read()
         import re
