@@ -92,3 +92,8 @@ coordinates, the Wowhead text and the video (item 530's timeline). Use them with
   distance away - **Netherguard Transmogrifier** (126493, 1-2 of them) and **Netherguard Phaseblade**
   (126491); Alleria fights alongside the player. Objective **"0/1 Use the void portal."** (ScenarioStep 3490,
   tree 62874). Full line/stage timing for stages 3-9: `void-elf-telogrus-timeline.md`.
+- **Follower names are per viewer** (user, retail, 2026-10-14): *other players* see the summoned follower under
+  its generic template name **"High Elf Ranger"** (130919); the quest-holder sees **"Alleria Windrunner"**.
+  Same on other quest lines (e.g. Arator). On relog with the quest still active, "High Elf Ranger" can show for
+  a few seconds before it is replaced by the proper name - i.e. an owner-only object/swap appears after login,
+  not a template rename. (TrinityCore's zone_ghostlands.cpp already uses `SummonPersonalClone` for her.)
