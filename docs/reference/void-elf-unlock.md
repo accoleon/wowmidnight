@@ -37,3 +37,15 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
   ScenarioStep 3519 (OrderIndex 0, criteria tree 60800) of scenario 1410, rendered by the client from DB2
   once the server sends the scenario state (SMSG_SCENARIO_STATE) on entering map 1622. Its appearance is the
   first acceptance check that the instance scenario is attached and running.
+- Stage 1 on retail (video): the player arrives and runs to **Magister Umbric**, who stands in front of an
+  animated round rift; **Alleria walks** to him at the same time (Wowhead order: her line *"There, up ahead.
+  That must be Umbric."* - BroadcastText 143640, SoundKit 94936 - belongs to this approach).
+  Talking to Umbric opens a gossip window: *"We've been working for years to comprehend the powers the void
+  might provide. Now, we are on the cusp of understanding."* (BroadcastText **136658**; npc_text **32740**
+  already exists in the world DB but no gossip menu ties it to Umbric 126646) with the option **"What is this
+  place?"** (BroadcastText **136659**; menus 13105/13713/14510 already use it as option 0 - check whether one
+  is Umbric's retail menu). Choosing it completes stage 1 at once.
+- Stage 2: the tracker switches to **"Stage 2" / "A Walk in Shadow" / "Walk with Umbric and Alleria"**
+  (ScenarioStep 3675, criteria tree 63712), and Alleria immediately says, voiced, *"Magister Umbric! I am
+  Alleria Windrunner."* (BroadcastText **143641**, SoundKit 94937), opening the meeting dialogue in the
+  Wowhead text ("Alleria Windrunner!? How did... My, what an unexpected honor!" ...).
