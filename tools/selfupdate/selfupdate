@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# selfupdate - the one orchestrator for a WoW client-patch / TrinityCore core update (item 534).
+#
+# Usage:
+#   tools/selfupdate/selfupdate [--dry-run] [--stop-live] [--force-extract]
+#
+# Runs, in order, each step idempotently and prints one `ok|skip|do` line per step:
+#   1 client           ./client vs the Steam client build      do -> ./update-client.sh
+#   2 vanilla image    trinitycore/trinitycore:upstream-<build> is origin/master
+#                      do -> ./build-trinitycore.sh --no-framework --tag ...
+#   3 extract          data/BUILD vs the client build          do -> ./extract-client-data.sh
+#                      (reflink snapshot data.pre-<old>, jdupes -B dedupe, fs delta reported)
+#   4 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
+# then prints the manual remainder: the bots rebase (a wow_slice job - a brief skeleton is printed),
+# update-client.sh --check for the build-specific constants, and promotion.
+#
+#   --dry-run       print the plan (the same lines, `do` meaning "would run") and change nothing
+#   --stop-live     let the extract step stop wowmidnight-worldserver when it mounts data/
+#   --force-extract re-extract even when data/BUILD matches
+#
+# Re-running after success prints four `skip` lines. The DB template is NOT refreshed here
+# (`./stack.sh template` stays explicit - it quiesces the live stack).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+# shellcheck source=tools/stack/lib.sh
+source "$ROOT/tools/stack/lib.sh"
+
+DRY=0 STOP_LIVE=() FORCE_EXTRACT=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+        -h|--help) usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
+        --dry-run|-n) DRY=1 ;;
+        --stop-live) STOP_LIVE=(--stop-live) ;;
+        --force-extract) FORCE_EXTRACT=(--force) ;;
+        *) die "unknown argument: $1 (try --help)" ;;
+    esac; shift
+done
+
+CLIENT="$(tree_path "$ROOT" client)"
+PREFIX_ID="${PREFIX_ID:-3138993175}"
+STEAM="${WOW_CLIENT_SRC:-$HOME/.steam/steam/steamapps/compatdata/$PREFIX_ID/pfx/drive_c/Program Files (x86)/World of Warcraft}"
+num() { printf '%s' "${1##*.}"; }
+
+# step <name> <skip-reason|""> <command...>: "" means do.
+step() {
+    local name="$1" reason="$2"; shift 2
+    if [ -n "$reason" ]; then printf 'skip  %-16s %s\n' "$name" "$reason"; return 0; fi
+    if [ "$DRY" = 1 ]; then printf 'do    %-16s would run: %s\n' "$name" "$*"; return 0; fi
+    printf 'do    %-16s %s\n' "$name" "$*"
+    "$@"
+    printf 'ok    %-16s done\n' "$name"
+}
+
+steam_build="$(num "$(client_build "$STEAM")")"
+client_build_n="$(num "$(client_build "$CLIENT")")"
+[ "$steam_build" != '?' ] || die "no Steam client at $STEAM (set WOW_CLIENT_SRC)"
+
+# 1 client
+reason=""; [ "$steam_build" != "$client_build_n" ] || reason="./client already at build $client_build_n"
+step client "$reason" "$ROOT/update-client.sh"
+build="$steam_build"
+[ "$DRY" = 1 ] || build="$(num "$(client_build "$CLIENT")")"
+
+# 2 vanilla image
+if out="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build" --check 2>&1)"; then
+    case "$out" in skip:*) reason="${out#skip: }" ;; *) reason="" ;; esac
+else reason=""; fi
+step "vanilla image" "$reason" "$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build"
+
+# 3 extract
+data_build="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
+reason=""; [ ${#FORCE_EXTRACT[@]} -gt 0 ] || [ "$data_build" != "$build" ] || reason="data/ already extracted for build $build"
+step extract "$reason" "$ROOT/extract-client-data.sh" "${STOP_LIVE[@]}" "${FORCE_EXTRACT[@]}"
+
+# 4 client template
+ct="$(tree_path "$ROOT" stacks/client-template)"
+ct_build="$(num "$(client_build "$ct/client")")"
+reason=""; [ "$ct_build" != "$build" ] || reason="client-template already at build $build"
+step "client template" "$reason" "$ROOT/stack.sh" template --client-only
+
+cat <<MSG
+
+Remaining manual steps (not automated - they need judgement):
+  - bots rebase: a wow_slice job, not the main checkout (update-trinitycore.sh --rebase-bots rebases in
+    place with no conflict handling). Brief skeleton:
+      "item <N>: rebase the bots branch onto origin/master ($(git -C "$(tree_path "$ROOT" trinitycore)" rev-parse --short=12 origin/master 2>/dev/null || echo '?')) for client build $build.
+       Read docs/evidence/rebase459/NOTES.md and docs/evidence/rebase533/NOTES.md first (conflict
+       classes, resolutions, the verification run). Commit early; evidence under docs/evidence/rebase<N>/;
+       acceptance: worldserver --version == the rebased tip, the startcheck/ready gate, a bot login."
+  - after the rebase: python3 dev-tools/wowdb2/gen_tables.py ; ./update-client.sh --check (shows the
+    constants that still lag: WowTestHarness Interface, wowdb2 tables, data/BUILD, client-template)
+  - promotion (tools/framework/framework promote), then ./stack.sh template to refresh the DB template.
+MSG

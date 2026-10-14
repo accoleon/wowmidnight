@@ -18,7 +18,9 @@
 # Usage:
 #   ./update-client.sh                 # auto-detect the Steam prefix client
 #   ./update-client.sh "/path/to/WoW"  # explicit source client root
-#   ./update-client.sh --check         # report versions, change nothing
+#   ./update-client.sh --check         # report versions, change nothing: client vs source build, addons,
+#                                      data/BUILD, the client-template build, and the build-specific
+#                                      constants that lag (WowTestHarness Interface, wowdb2 tables)
 #   ./update-client.sh --test          # ... and smoke-test CASC after updating
 #
 # What is refreshed: Data/, _retail_/Interface/AddOns/ and the executables below, each reflinked
@@ -33,7 +35,6 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DEST="$ROOT/client"
 PREFIX_ID="${PREFIX_ID:-3138993175}"
 DEFAULT_SRC="$HOME/.steam/steam/steamapps/compatdata/$PREFIX_ID/pfx/drive_c/Program Files (x86)/World of Warcraft"
 IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
@@ -41,6 +42,7 @@ IMAGE="${IMAGE:-trinitycore/trinitycore:local}"
 # snapshot path makes the same copies).
 # shellcheck source=tools/stack/lib.sh
 source "$ROOT/tools/stack/lib.sh"
+DEST="$(tree_path "$ROOT" client)"
 
 SRC="${WOW_CLIENT_SRC:-$DEFAULT_SRC}"
 CHECK_ONLY=0
@@ -99,6 +101,40 @@ if [ "$CHECK_ONLY" = 1 ]; then
         printf 'AddOns : %s in source, %s in client (%s)\n' \
             "$(addon_names "$addons_src" | wc -l)" "$(addon_names "$addons_dst" | wc -l)" \
             "$(addon_delta "$addons_src" "$addons_dst")"
+    fi
+
+    # --- what else lags the client build (read-only; the realmlist gamebuild needs the live DB and
+    # is left out: tools/observe/observe live db "SELECT gamebuild FROM auth.realmlist") ----------
+    num() { printf '%s' "${1##*.}"; }
+    cb="$(num "$dst_build")"
+    lag() { printf '%-22s: %s\n' "$1" "$2"; }
+    data_dir="$(tree_path "$ROOT" data)"
+    data_build="$(stamp_get "$data_dir/BUILD" build)"
+    if [ -z "$data_build" ]; then lag "data/BUILD" "none -> extract needed (./extract-client-data.sh)"
+    elif [ "$data_build" = "$cb" ]; then lag "data/BUILD" "$data_build (matches client $cb)"
+    else lag "data/BUILD" "$data_build LAGS client $cb -> ./extract-client-data.sh"; fi
+    ct="$(tree_path "$ROOT" stacks/client-template)"
+    ct_build="$(num "$(build_of "$ct/client")")"
+    if [ "$ct_build" = "$cb" ]; then lag "client-template" "$ct_build (matches client)"
+    else lag "client-template" "$ct_build LAGS client $cb -> ./stack.sh template --client-only"; fi
+    # Newest Interface number the live client's own addons declare (a toc may list several).
+    iface_dir="$addons_src"; [ -d "$iface_dir" ] || iface_dir="$addons_dst"
+    newest="$(grep -rhs --include='*.toc' -m1 -E '^## Interface(-[A-Za-z]+)?:' "$iface_dir" 2>/dev/null \
+        | sed 's/^[^:]*://' | tr -c '0-9\n' ' ' | tr ' ' '\n' | grep -E '^[0-9]{6}$' | sort -n | tail -1 || true)"
+    harness="$(sed -n 's/^## Interface: *//p' "$ROOT/tools/client-testing/addons/WowTestHarness/WowTestHarness.toc" | head -1)"
+    if [ -z "$newest" ]; then lag "WowTestHarness" "Interface $harness (no client tocs to compare)"
+    elif [ "$newest" = "$harness" ]; then lag "WowTestHarness" "Interface $harness (matches newest client toc)"
+    else lag "WowTestHarness" "Interface $harness LAGS client tocs $newest -> toc + Core.lua + README"; fi
+    # gen_tables --check reads the core's headers + the extracted dbc dir and writes nothing.
+    if [ -x "$ROOT/dev-tools/wowdb2/gen_tables.py" ] || [ -f "$ROOT/dev-tools/wowdb2/gen_tables.py" ]; then
+        tcds="$(tree_path "$ROOT" trinitycore)/src/server/game/DataStores"
+        if [ -d "$tcds" ]; then
+            if out="$(WOWDB2_DATASTORES_DIR="$tcds" WOWDB2_DATA_DIR="$data_dir/dbc/enUS" python3 -I "$ROOT/dev-tools/wowdb2/gen_tables.py" --check 2>&1)"; then
+                lag "wowdb2 tables" "$(printf '%s' "$out" | tail -1 | sed "s|$ROOT/||")"
+            else
+                lag "wowdb2 tables" "STALE or unreadable: $(printf '%s' "$out" | tail -1 | sed "s|$ROOT/||") -> python3 dev-tools/wowdb2/gen_tables.py after the rebase"
+            fi
+        else lag "wowdb2 tables" "skipped (no $tcds)"; fi
     fi
     exit 0
 fi
