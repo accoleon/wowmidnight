@@ -66,6 +66,7 @@ SH_ALL=(
     tools/tests/observe-console-eof.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
+    tools/startcheck/tests/selftest.sh
     tools/stack/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
     tools/stack/tests/list-align.sh
