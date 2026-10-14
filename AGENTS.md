@@ -31,7 +31,7 @@ detail lives. The long-form version it replaced is verbatim in
 
 Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/skills/`): `wow-bot-framework`, `wow-bot-config`,
 `wow-bot-commands`, `wow-bot-goals-questing`, `wow-packaging`, `wow-self-updating`, `wow-sql-fixes`,
-`wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`, `wow-patch-review`, `wow-roadmap`.
+`wow-history-issues`, `wow-client-slice`, `wow-rotation-dsl`, `wow-patch-review`, `wow-roadmap`, `wow-video-recon`.
 
 **`bot_rotations_dsl/` is the authored source of the rotations** (user steering 2026-09-30): one
 `<strategy>/<spec>_<slug>.dsl` per `bot_rotation_strategies` row; the grammar is the executable

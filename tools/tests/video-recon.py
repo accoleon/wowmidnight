@@ -163,6 +163,199 @@ class MergeTest(unittest.TestCase):
                       vr.BroadcastIndex(ROWS), None, 0.0, None, 0.62, None, ())
         self.assertEqual((ev[0]["flag"], ev[0]["match"]), ("unmatched", None))
 
+rl = vr.reconlib
+
+# DB2 ConversationLine fixture: the Telogrus meeting chain 15183..15189 (shortened) and a second unrelated chain
+CONV = [
+    {"ID": 15183, "BroadcastTextID": 143641, "NextConversationLineID": 15184, "AdditionalDuration": 1000, "SpeechType": 0},
+    {"ID": 15184, "BroadcastTextID": 143642, "NextConversationLineID": 15432, "AdditionalDuration": 1000, "SpeechType": 0},
+    {"ID": 15432, "BroadcastTextID": 143647, "NextConversationLineID": 15189, "AdditionalDuration": 1000, "SpeechType": 0},
+    {"ID": 15189, "BroadcastTextID": 135512, "NextConversationLineID": 0, "AdditionalDuration": 1000, "SpeechType": 1},
+    {"ID": 900, "BroadcastTextID": 54489, "NextConversationLineID": 0, "AdditionalDuration": 0, "SpeechType": 0},
+]
+LOOK_ROWS = ROWS + [
+    {"ID": 143641, "Text": "", "Text1": "Magister Umbric! I am Alleria Windrunner.", "SoundKitID1": 0, "SoundKitID2": 94936},
+    {"ID": 143642, "Text": "Alleria Windrunner! How did you find us in this place?", "Text1": "", "SoundKitID1": 94640, "SoundKitID2": 0},
+    {"ID": 135512, "Text": "Look out!", "Text1": "", "SoundKitID1": 0, "SoundKitID2": 0},
+    {"ID": 14999, "Text": "Look out!", "Text1": "", "SoundKitID1": 0, "SoundKitID2": 0},
+    {"ID": 54489, "Text": "Look out!", "Text1": "", "SoundKitID1": 0, "SoundKitID2": 0},
+]
+
+
+def chat(t, who, text):
+    return {"t": t, "kind": "chat", "clock": "20:00:%02d" % int(t), "speaker": who, "verb": "says", "text": "x", "line": text}
+
+
+def telogrus_events():
+    idx = vr.BroadcastIndex(LOOK_ROWS)
+    oc = [chat(10.0, "Alleria Windrunner", "Magister Umbric! I am Alleria Windrunner."),
+          chat(14.0, "Magister Umbric", "Alleria Windrunner! How did you find us in this place?"),
+          chat(20.0, "Alleria Windrunner", "Careful, Umbric. Answers to such mysteries often come at a price."),
+          chat(23.0, "Alleria Windrunner", "Look out!")]
+    return vr.merge([], oc, idx, None, 0.0, None, 0.62, None, ())
+
+
+class ChainTest(unittest.TestCase):
+    def test_look_out_resolves_by_chain_adjacency_without_seed(self):
+        ev = telogrus_events()
+        look = [e for e in ev if e["text"].startswith("Look out")][0]
+        self.assertGreater(len({c["id"] for c in look["match"]["cands"]}), 1)  # genuinely ambiguous before
+        fixed = rl.disambiguate(ev, rl.ChainIndex(CONV))
+        self.assertEqual(fixed, 1)
+        self.assertEqual(look["match"]["id"], 135512)
+        d = look["match"]["disambiguation"]
+        self.assertIn("ConversationLine 15189 is next of 15432", d["reason"])
+        # the unambiguous lines keep their ids
+        self.assertEqual([e["match"]["id"] for e in ev[:3]], [143641, 143642, 143647])
+
+    def test_no_evidence_keeps_the_matchers_pick(self):
+        ev = telogrus_events()
+        look = [e for e in ev if e["text"].startswith("Look out")][0]
+        pick = look["match"]["id"]
+        rl.disambiguate(ev, rl.ChainIndex([]))
+        self.assertEqual(look["match"]["id"], pick)
+        self.assertIn("no distinguishing evidence", look["match"]["disambiguation"]["reason"])
+
+    def test_creature_text_owner_and_speaker(self):
+        ev = telogrus_events()
+        look = [e for e in ev if e["text"].startswith("Look out")][0]
+        rl.disambiguate(ev, rl.ChainIndex([]), creature_text={14999: {1}, 54489: {2}}, names={1: "Alleria Windrunner", 2: "Sylvanas"})
+        self.assertEqual(look["match"]["id"], 14999)
+
+    def test_chain_walk(self):
+        c = rl.ChainIndex(CONV)
+        self.assertEqual(c.chain(c.head(15189)), [15183, 15184, 15432, 15189])
+
+
+def build_spec_fixture():
+    ev = telogrus_events()
+    rl.disambiguate(ev, rl.ChainIndex(CONV))
+    ev.insert(0, {"t": 0.0, "kind": "zone", "source": "ocr-zone", "text": "Somewhere", "match": None, "confidence": 0.0})
+    ev.insert(1, {"t": 8.0, "kind": "gossip", "source": "ocr-gossip", "text": "What is this place?", "match": None,
+                  "confidence": 0.0, "option_matches": [{"line": "What is this place?", "match": {"id": 136659}}]})
+    ev.insert(2, {"t": 9.5, "kind": "stage", "source": "ocr-tracker", "text": "Stage 2 / A Walk in Shadow / Walk with Umbric",
+                  "match": {"step_id": 7, "stage": 2}, "confidence": 0.9})
+    return ev, rl.ChainIndex(CONV)
+
+
+class SpecTest(unittest.TestCase):
+    def test_triggers_units_and_delay(self):
+        ev, chains = build_spec_fixture()
+        spec = rl.build_spec(ev, chains, "demo")
+        by = {e["broadcast_text_id"]: e for e in spec["events"] if e["kind"] == "line"}
+        self.assertEqual(by[143641]["chain_head"], 15183)
+        self.assertEqual(by[135512]["conversation_line_id"], 15189)
+        self.assertEqual(by[143642]["trigger"]["guess"], "timed")
+        stage = [e for e in spec["events"] if e["kind"] == "stage"][0]
+        self.assertEqual(stage["trigger"]["guess"], "gossip_select")
+        self.assertIsNone(stage["confirmed"])
+        self.assertEqual(by[143642]["delay_from_prev_ms"], 4000)
+        self.assertEqual(len(spec["units"]), 1)
+        self.assertEqual(spec["units"][0]["chain_head"], 15183)
+        self.assertEqual([c["line"] for c in spec["chains"]["15183"]], [15183, 15184, 15432, 15189])
+        self.assertEqual(spec["actors"]["Alleria Windrunner"]["idx"], 0)
+
+    def test_quest_accept_from_system_chat_even_when_it_lags(self):
+        ev, chains = build_spec_fixture()
+        ev.append({"t": 30.0, "kind": "line", "source": "speech", "text": "Look out!", "speaker": None,
+                   "match": {"id": 143641, "text": "x", "column": "Text1", "sound1": 0, "sound2": 0, "alts": []}, "confidence": 0.9})
+        ev.append({"t": 30.3, "kind": "system", "source": "ocr-chat", "text": "Quest accepted: Demo", "match": None, "confidence": 0.0})
+        ev.sort(key=lambda e: e["t"])
+        spec = rl.build_spec(ev, chains, "demo")
+        last = [e for e in spec["events"] if e["kind"] == "line"][-1]
+        self.assertEqual(last["trigger"]["guess"], "quest_accept")
+
+    def test_rerun_preserves_review(self):
+        ev, chains = build_spec_fixture()
+        first = rl.build_spec(ev, chains, "demo")
+        stage = [e for e in first["events"] if e["kind"] == "stage"][0]
+        stage["confirmed"] = True
+        stage["trigger"] = {"guess": "arrival", "evidence": "reviewer", "confidence": 1.0}
+        line = [e for e in first["events"] if e.get("broadcast_text_id") == 143642][0]
+        line["note"] = "check timing"
+        first["actors"]["Alleria Windrunner"]["creature_id"] = 126646
+        for e in ev:  # a re-run shifts every timestamp by half a second
+            e["t"] = e["t"] + 0.5
+        again = rl.merge_spec(rl.build_spec(ev, chains, "demo"), first)
+        stage2 = [e for e in again["events"] if e["kind"] == "stage"][0]
+        self.assertEqual((stage2["confirmed"], stage2["trigger"]["guess"]), (True, "arrival"))
+        self.assertEqual([e for e in again["events"] if e.get("broadcast_text_id") == 143642][0]["note"], "check timing")
+        self.assertEqual(again["actors"]["Alleria Windrunner"]["creature_id"], 126646)
+        # an unreviewed guess is refreshed, and a reviewed event that vanished is kept as orphaned
+        ev2 = [e for e in ev if e["kind"] != "stage"]
+        gone = rl.merge_spec(rl.build_spec(ev2, chains, "demo"), again)
+        self.assertEqual([o["kind"] for o in gone["orphaned"]], ["stage"])
+
+
+class DraftsTest(unittest.TestCase):
+    def test_shape(self):
+        ev, chains = build_spec_fixture()
+        spec = rl.build_spec(ev, chains, "demo")
+        spec["events"][[e["kind"] for e in spec["events"]].index("stage")]["confirmed"] = None
+        files = rl.render_drafts(spec)
+        sql = files["conversation.sql"]
+        self.assertIn("SET @CONV_BASE := 0;", sql)
+        self.assertIn("(@CONV_BASE+0, 15183, 0, 0, '', 0)", sql)
+        # every chain line, ActorIdx by speaker (Alleria 0, Umbric 1), ChatType = SpeechType (the yell)
+        self.assertIn("(15183, 0, 0, 0, 0, 0)", sql)
+        self.assertIn("(15184, 0, 1, 0, 0, 0)", sql)
+        self.assertIn("(15432, 0, 0, 0, 0, 0)", sql)
+        self.assertIn("(15189, 0, 0, 0, 1, 0)", sql)
+        self.assertIn("-- TRIGGER UNCONFIRMED guess", sql)
+        self.assertIn("-- (needs creature_id/guid) INSERT INTO `conversation_actors`", sql)
+        self.assertNotIn("\nINSERT INTO `conversation_actors`", sql)
+        self.assertNotIn("creature_text.sql", files)
+
+    def test_confirmed_actor_row_is_live_and_low_confidence_is_skipped(self):
+        ev, chains = build_spec_fixture()
+        spec = rl.build_spec(ev, chains, "demo")
+        spec["actors"]["Alleria Windrunner"]["creature_id"] = 130919
+        lone = {"key": "line:1#1", "t": 99.0, "kind": "line", "text": "A lone line here", "db_text": "A lone line here.",
+                "broadcast_text_id": 4242, "confidence": 0.9, "speaker": "Alleria Windrunner", "sound_kit_ids": [94968],
+                "trigger": {"guess": "quest_accept", "evidence": "e", "confidence": 0.8}, "confirmed": True}
+        weak = dict(lone, key="line:2#1", broadcast_text_id=4343, confidence=0.7, confirmed=None)
+        spec["events"] += [lone, weak]
+        spec["units"] = rl.build_units(spec["events"], spec["chains"])
+        files = rl.render_drafts(spec)
+        self.assertIn("INSERT INTO `conversation_actors` (", files["conversation.sql"])
+        self.assertIn("130919", files["conversation.sql"])
+        ct = files["creature_text.sql"]
+        self.assertIn("4242", ct)
+        self.assertIn("-- TRIGGER (confirmed): quest_accept", ct)
+        self.assertNotIn("4343", ct)
+        self.assertIn("match confidence 0.70", files["skipped.sql"])
+
+
+class FetchTest(unittest.TestCase):
+    def test_idempotent_fetch_with_fake_yt_dlp(self):
+        calls = []
+
+        def runner(cmd, **kw):
+            calls.append(cmd[0])
+            class R:
+                returncode, stderr = 0, ""
+                stdout = ""
+            r = R()
+            if cmd[0] == "yt-dlp" and "--print" in cmd:
+                r.stdout = "abc_DEF-123\n"
+            elif cmd[0] == "yt-dlp":
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"video")
+            elif cmd[0] == "ffprobe":
+                r.stdout = "12.5\n"
+            return r
+
+        with tempfile.TemporaryDirectory() as d:
+            m = rl.fetch("https://youtu.be/x", "demo", media_dir=d, runner=runner)
+            self.assertEqual(Path(m["file"]).name, "demo-abc_DEF-123.mp4")
+            self.assertFalse(m["skipped"])
+            self.assertEqual(m["duration"], 12.5)
+            n = calls.count("yt-dlp")
+            m2 = rl.fetch("https://youtu.be/x", "demo", media_dir=d, runner=runner)
+            self.assertTrue(m2["skipped"])
+            self.assertEqual(calls.count("yt-dlp"), n + 1)  # only the id lookup
+            self.assertEqual(m["sha256"], m2["sha256"])
+            self.assertIn(m["sha256"], rl.manifest_row(m))
+
 
 if __name__ == "__main__":
     unittest.main()

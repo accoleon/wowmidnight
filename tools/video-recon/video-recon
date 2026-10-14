@@ -36,6 +36,9 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import reconlib  # noqa: E402  (sibling module: chains, disambiguation, spec, drafts)
+
 ROOT = Path(__file__).resolve().parents[2]
 WOWDB2 = ROOT / "dev-tools" / "wowdb2" / "bin" / "wowdb2"
 
@@ -96,6 +99,7 @@ class BroadcastIndex:
     def __init__(self, rows):
         self.entries = []  # (id, column, raw, normalised, sound1, sound2)
         self.by_token = defaultdict(list)
+        self.by_norm = defaultdict(list)
         for r in rows:
             for col, female in (("Text", False), ("Text1", True)):
                 raw = r.get(col) or ""
@@ -104,6 +108,7 @@ class BroadcastIndex:
                     continue
                 i = len(self.entries)
                 self.entries.append((r["ID"], col, raw, n, r.get("SoundKitID1", 0), r.get("SoundKitID2", 0)))
+                self.by_norm[n].append(i)
                 for tok in set(n.split()):
                     self.by_token[tok].append(i)
 
@@ -157,10 +162,15 @@ class BroadcastIndex:
         alts = sorted({self.entries[x[5]][0] for x in scored[1:] if x[1] >= top[1] - 0.01 and x[5] != top[5]
                        and self.entries[x[5]][0] != self.entries[top[5]][0]})[:6]
         bid, col, raw, _, s1, s2 = self.entries[top[5]]
+        # every row that ties with the pick (same text under other ids), for chain/speaker disambiguation
+        tied = {x[5] for x in scored if x[1] >= top[1] - 0.01} | set(self.by_norm.get(self.entries[top[5]][3], ()))
+        cands = [{"id": self.entries[i][0], "column": self.entries[i][1], "text": self.entries[i][2],
+                  "sound1": self.entries[i][4], "sound2": self.entries[i][5]}
+                 for i in sorted(tied, key=lambda i: self.entries[i][0])][:80]
         in_seed = bool(id_range and id_range[0] <= bid <= id_range[1])
         return {"id": bid, "column": col, "text": raw, "sound1": s1, "sound2": s2,
                 "confidence": round(top[1], 3), "kind": top[2], "scope": "seed" if in_seed else "full",
-                "alts": alts}
+                "alts": alts, "cands": cands, "pick": bid}
 
 
 def parse_seed(spec):
@@ -727,7 +737,15 @@ def main():
     @opts(window[2:])
     @opts(matching)
     @click.option("--title", default="Reconstruction timeline")
-    def merge_cmd(out_dir, broadcast_dump, broadcast_sql, seed_ids, threshold, player_name, scenario_id, steps_json, dbc, title):
+    @click.option("--conversation-json", type=click.Path(exists=True),
+                  help="`wowdb2 --json find ConversationLine --limit 1000000` output (default: call wowdb2 on --dbc)")
+    @click.option("--creature-text-dump", type=click.Path(exists=True), help="TSV CreatureID,GroupID,BroadcastTextId (world.creature_text)")
+    @click.option("--names", type=click.Path(exists=True), help="TSV CreatureID,Name (world.creature_template entry,name)")
+    @click.option("--quest", type=int, default=0, help="quest id: scopes disambiguation with --quest-bt-dump")
+    @click.option("--quest-bt-dump", type=click.Path(exists=True), help="TSV QuestID,BroadcastTextID of the quest's text rows")
+    @click.option("--no-chains", is_flag=True, help="skip ConversationLine disambiguation")
+    def merge_cmd(out_dir, broadcast_dump, broadcast_sql, seed_ids, threshold, player_name, scenario_id, steps_json, dbc, title,
+                  conversation_json, creature_text_dump, names, quest, quest_bt_dump, no_chains):
         """Match speech.json + ocr.json against the game rows and write timeline.json / timeline.md."""
         seed = parse_seed(seed_ids)
         sp = json.loads((out_dir / "speech.json").read_text()) if (out_dir / "speech.json").exists() else None
@@ -752,11 +770,99 @@ def main():
         speech_start = sp["start"] if sp else 0.0
         segs = sp["segments"] if sp else []
         events = merge(segs, ocr_events, index, None, speech_start, seed, threshold, None, tuple(player_name))
+        chains = None
+        if not no_chains:
+            try:
+                chains = reconlib.ChainIndex(reconlib.load_conversation_lines(conversation_json, dbc, WOWDB2))
+            except (OSError, subprocess.CalledProcessError, ValueError) as e:
+                click.echo("video-recon: no ConversationLine (%s); skipping chain disambiguation" % e, err=True)
+        n_fixed = reconlib.disambiguate(
+            events, chains,
+            reconlib.load_creature_text(creature_text_dump) if creature_text_dump else None,
+            reconlib.load_names(names) if names else None,
+            reconlib.load_quest_bt(quest_bt_dump, quest) if quest_bt_dump else None) if chains else 0
+        for ev in events:  # candidate lists are working data, not output
+            if ev.get("match"):
+                ev["match"].pop("cands", None)
+                ev["match"].pop("pick", None)
+            for o in ev.get("option_matches", []):
+                o["match"].pop("cands", None)
+                o["match"].pop("pick", None)
         (out_dir / "timeline.json").write_text(json.dumps(events, indent=1))
         (out_dir / "timeline.md").write_text(to_markdown(events, title))
-        click.echo("merge: %d events (%d lines, %d matched) -> %s" % (
+        click.echo("merge: %d events (%d lines, %d matched, %d re-picked by chain/speaker evidence) -> %s" % (
             len(events), sum(e["kind"] == "line" for e in events),
-            sum(e["kind"] == "line" and bool(e["match"]) for e in events), out_dir / "timeline.md"))
+            sum(e["kind"] == "line" and bool(e["match"]) for e in events), n_fixed, out_dir / "timeline.md"))
+
+    @cli.command()
+    @click.argument("url")
+    @click.option("--name", required=True, help="short name; the file is <name>-<videoid>.mp4")
+    @click.option("--start", type=float, default=0.0, help="download only from this second (timestamps then shift)")
+    @click.option("--end", type=float, default=0.0)
+    @click.option("--media-dir", type=click.Path(path_type=Path), default=reconlib.MEDIA_DIR, show_default=True)
+    def fetch(url, name, start, end, media_dir):
+        """yt-dlp a video (1080p mp4) into the runtime reference-media dir; prints the media.md manifest row."""
+        try:
+            m = reconlib.fetch(url, name, start, end, media_dir)
+        except (RuntimeError, OSError) as e:
+            die(str(e))
+        click.echo(("fetch: %s already present, sha matches" if m["skipped"] else "fetch: downloaded %s") % m["file"])
+        click.echo("\nPaste into docs/reference/%s/media.md:\n" % name)
+        click.echo(reconlib.MEDIA_HEADER)
+        click.echo(reconlib.manifest_row(m))
+
+    @cli.command("spec")
+    @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True, help="dir with timeline.json (build/video-recon/<name>)")
+    @click.option("--name", help="scene name (default: the out dir name)")
+    @click.option("--scenario-id", type=int, default=0)
+    @click.option("--quest", type=int, default=0)
+    @click.option("--source", help="video url / media file for the record")
+    @click.option("--conversation-json", type=click.Path(exists=True))
+    @click.option("--creature-text-dump", type=click.Path(exists=True))
+    @click.option("--names", type=click.Path(exists=True))
+    @click.option("--dbc")
+    @click.option("--from", "t_from", type=float, default=0.0, help="video seconds: keep events from here")
+    @click.option("--to", "t_to", type=float, default=0.0, help="video seconds: keep events up to here (0 = all)")
+    def spec_cmd(out_dir, name, scenario_id, quest, source, conversation_json, creature_text_dump, names, dbc, t_from, t_to):
+        """timeline.json -> spec.json (scenes/events with trigger guesses). Re-running keeps the reviewer's edits."""
+        tl = out_dir / "timeline.json"
+        if not tl.exists():
+            die("no timeline.json in %s (run `merge` first)" % out_dir)
+        events = json.loads(tl.read_text())
+        events = [e for e in events if e["t"] >= t_from and (not t_to or e["t"] <= t_to)]
+        try:
+            chains = reconlib.ChainIndex(reconlib.load_conversation_lines(conversation_json, dbc, WOWDB2))
+        except (OSError, subprocess.CalledProcessError, ValueError) as e:
+            die("no ConversationLine data (%s); pass --conversation-json or --dbc" % e)
+        new = reconlib.build_spec(events, chains, name or out_dir.name,
+                                  {"scenario_id": scenario_id or None, "quest_id": quest or None, "source": source},
+                                  reconlib.load_creature_text(creature_text_dump) if creature_text_dump else None,
+                                  reconlib.load_names(names) if names else None)
+        path = out_dir / "spec.json"
+        old = json.loads(path.read_text()) if path.exists() else None
+        spec = reconlib.merge_spec(new, old)
+        path.write_text(json.dumps(spec, indent=1))
+        ev = spec["events"]
+        trig = [e for e in ev if e.get("trigger")]
+        click.echo("spec: %d events, %d units, %d trigger guesses (%d confirmed)%s -> %s" % (
+            len(ev), len(spec["units"]), len(trig), sum(e.get("confirmed") is not None for e in trig),
+            ", %d orphaned" % len(spec["orphaned"]) if spec.get("orphaned") else "", path))
+
+    @cli.command()
+    @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True, help="dir with spec.json")
+    def drafts(out_dir):
+        """spec.json -> <out>/drafts/*.sql (conversation + creature_text drafts; placeholders, never applied)."""
+        path = out_dir / "spec.json"
+        if not path.exists():
+            die("no spec.json in %s (run `spec` first)" % out_dir)
+        files = reconlib.render_drafts(json.loads(path.read_text()))
+        d = out_dir / "drafts"
+        d.mkdir(exist_ok=True)
+        for old in d.glob("*.sql"):
+            old.unlink()
+        for fn, text in files.items():
+            (d / fn).write_text(text)
+        click.echo("drafts: %s -> %s" % (", ".join(files) or "nothing to write", d))
 
     @cli.command("run")
     @click.argument("video", type=click.Path(exists=True, path_type=Path))
