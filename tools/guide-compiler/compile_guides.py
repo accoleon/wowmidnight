@@ -1973,7 +1973,14 @@ HOME_MAP_SCOPE = "Leveling Guides\\Starter Guides\\"
 # Earthen Starter's NPCs spawn only on map 0, so the spawns cannot name 2739.
 HOME_MAP_OVERRIDES = {
     "Leveling Guides\\Starter Guides\\Earthen Starter (10-11)": 2739,
+    # The Forbidden Reach: its NPCs are spread over the Dragon Isles maps.
+    "Leveling Guides\\Starter Guides\\Dracthyr Starter (10-15)": 2570,
 }
+# A capital city a start guide's own steps are mostly placed in. The Horde allied
+# races start in Orgrimmar but their guides name Alliance-only or remote NPCs (Chromie
+# is spawned only in Stormwind), so the spawn vote ties on the wrong maps; a majority
+# of the guide's steps in one of these zones names the map instead.
+HOME_ZONE_MAPS = {"Orgrimmar": 1, "Stormwind City": 0}
 ZONE_SUFFIX_RE = re.compile(r"^(.*\S) [A-Z]$")
 
 
@@ -2004,10 +2011,16 @@ def derive_guide_home_maps(records, db_cmd, spawns=None):
     Majority of spawn maps over the guide's npc ids (one vote per NPC; a tie goes to
     the map with more total spawns, then the lower map id); HOME_MAP_OVERRIDES win.
     """
+    zones = defaultdict(Counter)
+    for r in records:
+        z = (r.get("coords") or {}).get("zone")
+        if z and r["guide"].startswith(HOME_MAP_SCOPE):
+            zones[(r["source"], r["guide"])][strip_zone_suffix(z)] += 1
     guide_npcs = defaultdict(set)
     for r in records:
+        key = (r["source"], r["guide"])
         if r.get("npc_id") and r["guide"].startswith(HOME_MAP_SCOPE):
-            guide_npcs[(r["source"], r["guide"])].add(int(r["npc_id"]))
+            guide_npcs[key].add(int(r["npc_id"]))
     if spawns is None:
         entries = set().union(*guide_npcs.values()) if guide_npcs else set()
         spawns = load_creature_spawns(db_cmd, entries) or {}
@@ -2024,6 +2037,11 @@ def derive_guide_home_maps(records, db_cmd, spawns=None):
             npc_votes[min(maps, key=lambda m: (-maps[m], m))] += 1
         if npc_votes:
             rows[key] = min(npc_votes, key=lambda m: (-npc_votes[m], -total[m], m))
+    for key, zc in zones.items():
+        # most common zone, ties to the lexically first name (determinism)
+        top = min(zc, key=lambda z: (-zc[z], z))
+        if top in HOME_ZONE_MAPS and 2 * zc[top] >= sum(zc.values()):
+            rows[key] = HOME_ZONE_MAPS[top]
     for key in {(r["source"], r["guide"]) for r in records}:
         if key[1] in HOME_MAP_OVERRIDES:
             rows[key] = HOME_MAP_OVERRIDES[key[1]]
