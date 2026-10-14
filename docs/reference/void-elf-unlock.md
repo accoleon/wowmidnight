@@ -1,7 +1,13 @@
 # Void Elf allied race unlock - retail references (items 520, 528, 529)
 
 User-provided references for rebuilding the Void Elf unlock chain retail-exact without sniffs
-(user, 2026-10-14). Use them with Zygor's walkthrough
+(user, 2026-10-14).
+
+Why there are no sniffs (user, 2026-10-14): an allied race unlock can be done **once per account
+(warband)**. Capturing it needs a brand-new account with a level-40+ character (levelled or a paid boost),
+and that account gets exactly one chance; once done it cannot be redone. So this content is reconstructed
+from the client's own data (ScenarioStep, CriteriaTree, ConversationLine, hotfixes.broadcast_text), Zygor's
+coordinates, the Wowhead text and the video (item 530's timeline). Use them with Zygor's walkthrough
 (`client/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/PetsMounts/ZygorMountsAllianceBFA.lua:576-620`,
 `Guides-Retail/Leveling/StartersAlliance.lua:6384-6427`) and the client/hotfix data.
 
