@@ -3,7 +3,7 @@
 # session-sweep.sh - the session-start sweep, harness-neutral: reap stale slice stacks and scan the
 # slice branches, prune rotated worldserver logs older than 5 days, then write what a human must act
 # on to the report file and what was merely done to the info file (only the report raises the
-# status line's `⚠ sweep report`; the session start shows both). Run DETACHED by
+# status line's `⚠ <cause> → <action>` segments, via sweep-attn.sh; the session start shows both). Run DETACHED by
 # `claude-sessionstart.sh` (a sweep can take minutes; a session start must not wait for it); the
 # NEXT session start shows the report. The omp hooks `stack-reaper.ts` / `slice-hygiene.ts` are the
 # same two steps for that harness, and their headers are the rationale (2 h = far past the 50-min

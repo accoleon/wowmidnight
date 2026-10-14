@@ -3,8 +3,8 @@
 # statusline-refresh.sh - compute the status-line facts and cache them (the status line itself only
 # reads the cache: it redraws often and `docker exec` costs ~0.5 s). Facts: the live worldserver's rev
 # vs the `bots` tip (safety contract #1: image == live == branch tip), the active slice stacks, the
-# open roadmap items, and whether the last session sweep left something to act on (`session-report`;
-# the sweep's informational lines go to `session-info` and never raise the flag).
+# open roadmap items, and what the last session sweep left to act on (`session-report`, each cause
+# named with its action by sweep-attn.sh; the informational lines go to `session-info` and never raise it).
 #
 # Live restart facts (item 491): `r<RestartCount>` for the live commit and `up@<StartedAt epoch>` (the
 # status line renders it as a coloured uptime at print time). `promote` recreates the container, so
@@ -54,8 +54,8 @@ fi
 
 stacks=$(find stacks/active/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 open=$(tools/roadmap/roadmap stats 2>/dev/null | sed -nE 's/^by region *:.*open=([0-9]+).*/\1/p')
-attn=""
-[ -s "$STATE/session-report" ] && attn=" | ⚠ sweep report"
+# the sweep's open causes, each with its action; resolved held stacks drop out (item 523)
+attn=$(tools/hooks/sweep-attn.sh 2>/dev/null || true)
 
 tmp=$(mktemp "$STATE/statusline.XXXXXX")
 printf '%s | slices:%s | open:%s%s\n' "$drift" "$stacks" "${open:-?}" "$attn" >"$tmp"
