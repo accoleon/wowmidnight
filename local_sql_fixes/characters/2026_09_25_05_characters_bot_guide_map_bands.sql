@@ -48,11 +48,40 @@ PREPARE bot_guide_map_stmt FROM @bot_guide_map_alter;
 EXECUTE bot_guide_map_stmt;
 DEALLOCATE PREPARE bot_guide_map_stmt;
 
-DELETE FROM `bot_guide_map` WHERE `race` = 0;
+-- Items 505/508 (2026-10-13): this file is re-applied as a whole (by import-routes.sh and when the
+-- updater re-runs it), so every statement below is idempotent:
+--   * the `Leveling Guides\Starter Guides\*` rows belong to the guide compiler (routes.sql deletes and
+--     re-inserts all of them, race 0 included: Death Knight, Demon Hunter, Exile's Reach), so the
+--     DELETE spares that prefix;
+--   * Earthen Exploration is the Earthen race's own guide: it is written for races 85 (Alliance) and
+--     84 (Horde) instead of race 0, and its old 84/85 rows are part of what the DELETE clears;
+--   * `kind` (2026_10_13_02_characters_bot_guide_map_kind.sql, a later migration that does not
+--     re-run with this file) is kept across the DELETE + INSERT: saved per (source, guide) when the
+--     column exists, put back after. A guide new since the last kind derivation stays 'zone' until
+--     import-routes.sh's kind step runs.
+SET @earthen := 'Leveling Guides\\Allied Races\\Earthen Exploration Leveling (10-71)';
+SET @bot_guide_map_has_kind := (SELECT COUNT(*) FROM information_schema.columns
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'bot_guide_map' AND COLUMN_NAME = 'kind');
+
+DROP TEMPORARY TABLE IF EXISTS `bot_guide_map_kind_keep`;
+SET @bot_guide_map_keep := IF(@bot_guide_map_has_kind > 0,
+  'CREATE TEMPORARY TABLE `bot_guide_map_kind_keep` (PRIMARY KEY (`source`, `guide`))
+     SELECT `source`, `guide`, MIN(`kind`) AS `kind` FROM `bot_guide_map`
+      WHERE (`race` = 0 OR `guide` = @earthen)
+        AND `guide` NOT LIKE ''Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%''
+      GROUP BY `source`, `guide`',
+  'DO 0');
+PREPARE bot_guide_map_stmt FROM @bot_guide_map_keep;
+EXECUTE bot_guide_map_stmt;
+DEALLOCATE PREPARE bot_guide_map_stmt;
+
+DELETE FROM `bot_guide_map`
+ WHERE (`race` = 0 OR `guide` = @earthen)
+   AND `guide` NOT LIKE 'Leveling Guides\\\\Starter Guides\\\\%';
 
 INSERT INTO `bot_guide_map`
     (`race`, `class`, `faction`, `min_level`, `max_level`, `source`, `guide`, `priority`, `enabled`)
-SELECT 0, 0,
+SELECT locked.race, 0,
        banded.faction,
        COALESCE(banded.leaf_min, banded.step_min, 1)   AS min_level,
        COALESCE(banded.leaf_max, banded.step_max, 120) AS max_level,
@@ -95,8 +124,22 @@ SELECT 0, 0,
                        END AS faction
                   FROM `bot_guide_step` s
                  WHERE s.guide LIKE 'Leveling Guides\\\\%'
-                   -- the starter guides are race-specific and hand-authored above
+                   -- the starter guides are race-specific; the guide compiler owns their rows (routes.sql)
                    AND s.guide NOT LIKE 'Leveling Guides\\\\Starter Guides\\\\%'
                  GROUP BY s.source, s.guide
                ) guide_rows
-       ) banded;
+       ) banded
+  JOIN (SELECT 0 AS race UNION ALL SELECT 85 UNION ALL SELECT 84) locked
+    ON (banded.guide = @earthen AND locked.race IN (84, 85))
+    OR (banded.guide <> @earthen AND locked.race = 0);
+
+SET @bot_guide_map_restore := IF(@bot_guide_map_has_kind > 0,
+  'UPDATE `bot_guide_map` m
+     JOIN `bot_guide_map_kind_keep` k ON k.`source` = m.`source` AND k.`guide` = m.`guide`
+      SET m.`kind` = k.`kind`
+    WHERE m.`guide` NOT LIKE ''Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%''',
+  'DO 0');
+PREPARE bot_guide_map_stmt FROM @bot_guide_map_restore;
+EXECUTE bot_guide_map_stmt;
+DEALLOCATE PREPARE bot_guide_map_stmt;
+DROP TEMPORARY TABLE IF EXISTS `bot_guide_map_kind_keep`;

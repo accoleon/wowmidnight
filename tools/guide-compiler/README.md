@@ -367,10 +367,10 @@ as `conditions` on each record. The DDL is the server side's.
 'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (15 hand-authored, pinned
 by a test, + 35 added (incl. the Horde twins 70/84/91): allied races, Earthen, Haranir, Dracthyr, the Death Knight / Demon Hunter starters,
 Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
-lets `bot_guide_class` win over the column an import rewrites). The bands file's `DELETE ... WHERE race = 0`
-would take the race-0 starters and re-emits `Earthen Exploration Leveling (10-71)` as race 0, so the compile
-also writes `post-bands.sql` (the starters again + the Earthen lock to races 85/84) and `import-routes.sh`
-applies it right after the bands file. The bands file itself is a released migration and is not edited.
+lets `bot_guide_class` win over the column an import rewrites). The bands file
+(`local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql`, re-applied whole and
+idempotent) spares that prefix in its race-0 DELETE, writes `Earthen Exploration Leveling (10-71)` for races
+85 and 84 instead of race 0, and keeps each generated row's `kind` across its DELETE + INSERT.
 
 **Markup in names.** Zygor directives (`|q`, `|goto`, `|scenariogoal`, `|scenariostage`, `|complete`,
 `|only`, `|count`, ...) and a leading `#N#` count never reach `npc_name`. `|q <id>[/<n>]` and `|goto`

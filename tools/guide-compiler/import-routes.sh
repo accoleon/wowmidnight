@@ -103,16 +103,6 @@ if [ -s "$bands" ]; then
     dbq -i "$container" "$db" < "$bands"
 fi
 
-# 4b. The compiler owns the starter guides' selection rows and the Earthen lock (item 505 D3). routes.sql
-#    inserted the starters, but the bands file's `DELETE FROM bot_guide_map WHERE race = 0` just took the
-#    race-0 ones (Death Knight, Demon Hunter, Exile's Reach) and re-emitted the Earthen guide as race 0, so
-#    post-bands.sql applies both again.
-postbands="$out/post-bands.sql"
-if [ -s "$postbands" ]; then
-    echo "applying starter rows + Earthen lock ($(basename "$postbands"))..."
-    dbq -i "$container" "$db" < "$postbands"
-fi
-
 # 5. Re-derive each selection row's kind (zone|side, item 479): the bands file
 #    re-inserts the generated rows with the default `zone`, so a levelling bot
 #    would be handed side guides (dailies, blueprints) again until this runs.

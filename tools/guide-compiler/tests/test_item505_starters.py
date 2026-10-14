@@ -107,23 +107,46 @@ def test_a_derived_class_row_is_not_duplicated():
     assert (P + "Death Knight Starter", 6, "meta") in out and len(out) == 4
 
 
-def test_post_bands_reapplies_the_starters_and_locks_earthen():
-    lines = list(cg.post_bands_sql_lines())
-    body = "".join(lines)
-    assert lines[0].startswith("-- generated") and lines[1].startswith("DELETE FROM bot_guide_map WHERE guide LIKE")
-    assert sum(l.startswith("INSERT INTO bot_guide_map") and "VALUES" in l for l in lines) == 50
-    g = "'Leveling Guides\\\\Allied Races\\\\Earthen Exploration Leveling (10-71)'"
-    assert "DELETE FROM bot_guide_map WHERE guide = %s AND race IN (85,84);\n" % g in lines
-    assert "UPDATE bot_guide_map SET race = 85 WHERE guide = %s AND race = 0;\n" % g in lines
-    twin = [l for l in lines if "SELECT 84," in l]
-    assert len(twin) == 1 and "AND race = 85" in twin[0] and "NOT EXISTS" in twin[0]
-    # the lock comes after the starters, and nothing here touches another guide's rows
-    assert body.index("UPDATE bot_guide_map") > body.rindex("VALUES (")
+BANDS = os.path.join(HERE, "..", "..", "..", "local_sql_fixes", "characters",
+                     "2026_09_25_05_characters_bot_guide_map_bands.sql")
 
 
-def test_import_script_applies_post_bands_between_bands_and_kind():
+def _bands_sql():
+    """The bands file's statements, comment lines dropped."""
+    return "\n".join(l for l in open(BANDS).read().splitlines() if not l.lstrip().startswith("--"))
+
+
+def test_bands_delete_spares_the_compiler_owned_starters():
+    sql = _bands_sql()
+    delete = sql[sql.index("DELETE FROM `bot_guide_map`"):]
+    delete = delete[:delete.index(";")]
+    assert "`race` = 0 OR `guide` = @earthen" in delete
+    assert "NOT LIKE 'Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%'" in delete
+
+
+def test_bands_locks_earthen_to_its_two_races():
+    sql = _bands_sql()
+    assert "SET @earthen := 'Leveling Guides\\\\Allied Races\\\\Earthen Exploration Leveling (10-71)';" in sql
+    assert "@earthen" in sql and "SELECT 0 AS race UNION ALL SELECT 85 UNION ALL SELECT 84" in sql
+    assert "banded.guide = @earthen AND locked.race IN (84, 85)" in sql
+    assert "banded.guide <> @earthen AND locked.race = 0" in sql
+    assert cg.EARTHEN_RACES == (85, 84)
+
+
+def test_bands_keeps_kind_across_a_standalone_rerun():
+    sql = _bands_sql()
+    keep, delete, restore = (sql.index(s) for s in (
+        "CREATE TEMPORARY TABLE `bot_guide_map_kind_keep`", "DELETE FROM `bot_guide_map`", "SET m.`kind` = k.`kind`"))
+    assert keep < delete < restore
+    # both halves only run when the column exists (the bands file predates the kind migration)
+    assert sql.count("IF(@bot_guide_map_has_kind > 0,") == 2
+    assert sql.rstrip().endswith("DROP TEMPORARY TABLE IF EXISTS `bot_guide_map_kind_keep`;")
+
+
+def test_import_script_runs_bands_then_kind_and_no_post_bands():
     sh = open(os.path.join(HERE, "..", "import-routes.sh")).read()
-    assert sh.index("2026_09_25_05_characters_bot_guide_map_bands.sql") < sh.index("post-bands.sql") < sh.index("bot_guide_map_kind.sql")
+    assert "post-bands" not in sh
+    assert sh.index("2026_09_25_05_characters_bot_guide_map_bands.sql") < sh.index("bot_guide_map_kind.sql")
 
 
 if __name__ == "__main__":
