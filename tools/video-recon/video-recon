@@ -131,25 +131,36 @@ class BroadcastIndex:
         return out
 
     def match(self, text, drop=(), threshold=0.62, id_range=None):
-        """Best row for `text`: seed range first, then the whole table. None when under threshold."""
+        """Best row for `text` over the whole table; rows inside the seed range get a +0.05 tie-break
+        bonus (a seed hint, never a reason to accept a poor match). Equal-scoring rows (the same line is
+        often repeated under several ids) are reported in `alts`; the pick prefers the seed range, then
+        a row that has a SoundKit, then the lowest id. None when under threshold."""
         q = norm(text, drop)
-        if len(q) < 4:
+        if len(q) < 8:
+            return None  # "There" / "Look out" level text matches a hundred rows
+        need = threshold if len(q) >= 20 else max(threshold, 0.8)  # short lines must be near exact
+        cand = set(self.candidates(q))
+        if id_range:
+            cand |= set(self.candidates(q, id_range=id_range))
+        scored = []
+        for i in cand:
+            sc, kind = score(q, self.entries[i][3])
+            e = self.entries[i]
+            bonus = 0.05 if id_range and id_range[0] <= e[0] <= id_range[1] else 0.0
+            scored.append((sc + bonus, sc, kind, bool(e[4] or e[5]), -e[0], i))
+        if not scored:
             return None
-        need = threshold if len(q) >= 14 else max(threshold, 0.9)  # short lines must be near exact
-        for scope, rng in (("seed", id_range), ("full", None)):
-            if scope == "seed" and not rng:
-                continue
-            best = None
-            for i in self.candidates(q, id_range=rng):
-                s, kind = score(q, self.entries[i][3])
-                if best is None or s > best[0]:
-                    best = (s, kind, i)
-            if best and best[0] >= need:
-                s, kind, i = best
-                bid, col, raw, _, s1, s2 = self.entries[i]
-                return {"id": bid, "column": col, "text": raw, "sound1": s1, "sound2": s2,
-                        "confidence": round(s, 3), "kind": kind, "scope": scope}
-        return None
+        scored.sort(reverse=True)
+        top = scored[0]
+        if top[1] < need:
+            return None
+        alts = sorted({self.entries[x[5]][0] for x in scored[1:] if x[1] >= top[1] - 0.01 and x[5] != top[5]
+                       and self.entries[x[5]][0] != self.entries[top[5]][0]})[:6]
+        bid, col, raw, _, s1, s2 = self.entries[top[5]]
+        in_seed = bool(id_range and id_range[0] <= bid <= id_range[1])
+        return {"id": bid, "column": col, "text": raw, "sound1": s1, "sound2": s2,
+                "confidence": round(top[1], 3), "kind": top[2], "scope": "seed" if in_seed else "full",
+                "alts": alts}
 
 
 def parse_seed(spec):
@@ -174,6 +185,39 @@ def load_dump(path):
         txt = lambda v: "" if v == "NULL" else unescape_mysql(v)
         rows.append({"ID": int(f[0]), "Text": txt(f[1]), "Text1": txt(f[2]),
                      "SoundKitID1": int(f[3] or 0), "SoundKitID2": int(f[4] or 0)})
+    return rows
+
+
+SQL_TOKEN = re.compile(r"'((?:[^'\\]|\\.|'')*)'|(-?\d+(?:\.\d+)?)|(NULL)|([(),;])")
+SQL_ESC = {"n": "\n", "r": "\r", "t": "\t", "0": "\0", "Z": "\x1a"}
+
+
+def load_sql(path):
+    """Offline fallback: the `INSERT INTO `broadcast_text` VALUES (...)` lines of a TDB hotfixes dump
+    (columns: Text, Text1, ID, LanguageID, ConditionID, EmotesID, Flags, ChatBubbleDurationMs,
+    VoiceOverPriorityID, SoundKitID1, SoundKitID2, ...). It is the shipped TDB, not the live DB."""
+    rows, seen = [], set()
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for line in f:
+            if not line.startswith("INSERT INTO `broadcast_text` VALUES"):
+                continue
+            vals, tup = [], []
+            for m in SQL_TOKEN.finditer(line, line.index("VALUES") + 6):
+                if m.group(1) is not None:
+                    tup.append(re.sub(r"\\(.)|''", lambda e: SQL_ESC.get(e.group(1), e.group(1)) if e.group(1) else "'",
+                                      m.group(1)))
+                elif m.group(2) is not None:
+                    tup.append(int(float(m.group(2))))
+                elif m.group(3):
+                    tup.append("")
+                elif m.group(4) == ")":
+                    vals.append(tup)
+                    tup = []
+            for t in vals:
+                if len(t) < 11 or (t[2], t[0], t[1]) in seen:
+                    continue
+                seen.add((t[2], t[0], t[1]))
+                rows.append({"ID": t[2], "Text": t[0], "Text1": t[1], "SoundKitID1": t[9], "SoundKitID2": t[10]})
     return rows
 
 
@@ -224,7 +268,7 @@ def load_steps(scenario_id, steps_json, dbc):
 
 CHAT_RE = re.compile(r"^\W{0,3}(\d\d)[:.](\d\d)[:.](\d\d)\W{0,2}\s*(.*)$")
 # OCR drops or moves punctuation around the verb: "Magister. Umbric says:", "Alleria Windrunner: says:".
-SAY_RE = re.compile(r"^(?P<who>[A-Z][\w' -]{1,40}?)[.:,;]?\s+(?P<verb>says|yells|whispers)\W{0,2}\s*(?P<text>.*)$")
+SAY_RE = re.compile(r"^(?P<who>[A-Z][\w'. -]{1,40}?)[.:,;]?\s+(?P<verb>says|yells|whispers)\W{0,2}\s*(?P<text>.*)$")
 CLOCK_MID = re.compile(r"\s(?=\[?\d\d:\d\d:\d\d\]?\s)")
 
 
@@ -267,6 +311,12 @@ def clean_zone(text):
     while toks and len(toks[-1]) < 3:
         toks.pop()
     return " ".join(toks)
+
+
+def clean_option(line):
+    """Gossip option OCR carries the bullet glyph at the front and scrollbar debris at the end."""
+    line = re.sub(r"^[^A-Za-z]*[A-Za-z]?[_|\[\]]+\s*", "", line.strip())
+    return re.sub(r"(\s+\S{1,2})+$", lambda m: "" if len(m.group(0).split()) <= 2 else m.group(0), line)
 
 
 def split_speaker(text):
@@ -468,7 +518,7 @@ def derive_events(ocr, steps):
         m = SAY_RE.match(v["raw"])
         e = {"t": v["t"], "clock": v["clock"], "text": v["raw"]}
         if m:
-            e.update(kind="chat", speaker=m["who"], verb=m["verb"], line=m["text"])
+            e.update(kind="chat", speaker=m["who"].replace(". ", " ").strip(), verb=m["verb"], line=m["text"])
         else:
             words = [w for w in re.findall(r"[A-Za-z]{3,}", v["raw"])]
             if len(words) < 2 or sum(c.isalnum() or c.isspace() for c in v["raw"]) < 0.7 * len(v["raw"]):
@@ -480,11 +530,34 @@ def derive_events(ocr, steps):
 
 # ----------------------------------------------------------------------------- merge
 
+def join_segments(segs, index, drop, threshold, seed, max_span=4, max_gap=3.0):
+    """whisper splits one voiced row into sentences: take the longest run of adjacent segments whose
+    joined text is a whole-row match (>= 0.85) as one segment, else keep the segments as they are."""
+    if not index:
+        return segs
+    out, i = [], 0
+    while i < len(segs):
+        take = 1
+        for n in range(min(max_span, len(segs) - i), 1, -1):
+            run = segs[i:i + n]
+            if any(run[k + 1]["start"] - run[k]["end"] > max_gap for k in range(n - 1)):
+                continue
+            m = index.match(" ".join(x["text"] for x in run), drop, threshold, seed)
+            if m and m["kind"] == "full" and m["confidence"] >= 0.85:
+                take = n
+                break
+        run = segs[i:i + take]
+        out.append({"start": run[0]["start"], "end": run[-1]["end"], "text": " ".join(x["text"] for x in run),
+                    "words": [w for x in run for w in x.get("words", [])]})
+        i += take
+    return out
+
+
 def merge(speech, ocr_events, index, steps_note, start_offset, seed, threshold, player, drop):
     """One time-ordered list. Speech segments carry voice time; a chat line with the same row id within
     20 s is folded into the speech event (chat_t, speaker), otherwise it stands as its own event."""
     events = []
-    for seg in speech:
+    for seg in join_segments(speech, index, drop, threshold, seed):
         m = index.match(seg["text"], drop, threshold, seed) if index else None
         events.append({"t": round(start_offset + seg["start"], 2), "end": round(start_offset + seg["end"], 2),
                        "kind": "line", "source": "speech", "text": seg["text"], "match": m,
@@ -502,7 +575,8 @@ def merge(speech, ocr_events, index, steps_note, start_offset, seed, threshold, 
             whole = index.match(" ".join(lines), drop, threshold, seed) if index else None
             opts = []
             for ln in lines:
-                m = index.match(ln, drop, max(threshold, 0.85), seed) if index and len(norm(ln)) >= 6 else None
+                ln = clean_option(ln)
+                m = index.match(ln, drop, max(threshold, 0.8), seed) if index and len(norm(ln)) >= 8 else None
                 if m and (not whole or m["id"] != whole["id"]):
                     opts.append({"line": ln, "match": m})
             events.append({"t": e["t"], "kind": e["kind"], "source": "ocr-" + e["kind"], "text": e["text"],
@@ -516,24 +590,32 @@ def merge(speech, ocr_events, index, steps_note, start_offset, seed, threshold, 
                            "confidence": 0.0, "clock": e["clock"]})
     for e, m in chat_lines:
         fold = None
-        if m:
-            for ev in events:
-                if (ev["kind"] == "line" and ev["match"] and ev["match"]["id"] == m["id"]
-                        and abs(ev["t"] - e["t"]) <= 20 and "chat_t" not in ev):
-                    fold = ev
-                    break
+        near = [ev for ev in events if ev["kind"] == "line" and ev["source"] == "speech" and "chat_t" not in ev
+                and -3 <= e["t"] - ev["t"] <= 25]
+        same = [ev for ev in near if m and ev["match"] and ev["match"]["id"] == m["id"]]
+        like = [ev for ev in near if similar(ev["text"], e["line"]) > 0.6]
+        for group in (same, like):
+            if group:
+                fold = min(group, key=lambda ev: abs(ev["t"] - e["t"]))
+                break
+        if not fold and m and any(ev["kind"] == "line" and ev["match"] and ev["match"]["id"] == m["id"]
+                                  and abs(ev["t"] - e["t"]) <= 6 for ev in events):
+            continue  # an OCR variant of a line already on the list
         if fold:
             fold.update(chat_t=e["t"], speaker=e["speaker"], clock=e["clock"], chat_text=e["line"])
-            if m["confidence"] > fold["confidence"]:
+            if m and m["confidence"] > fold["confidence"]:
                 fold["match"], fold["confidence"] = m, m["confidence"]
+                fold.pop("flag", None)
         else:
             events.append({"t": e["t"], "kind": "line", "source": "chat", "speaker": e["speaker"],
                            "clock": e["clock"], "text": e["line"], "match": m,
                            "confidence": m["confidence"] if m else 0.0})
-    # speech-only gaps stay flagged
+    # unmatched speech stays flagged; chat already on screen when the window opened belongs to the previous scene
     for ev in events:
         if ev["kind"] == "line" and not ev["match"]:
             ev["flag"] = "unmatched"
+        if ev["source"] == "chat" and ev["t"] - start_offset < 1.0:
+            ev["flag"] = "visible-at-window-start"
     return sorted(events, key=lambda e: e["t"])
 
 
@@ -551,7 +633,8 @@ def to_markdown(events, title):
         if e["kind"] == "stage" and m:
             ident, col, snd = "step %s" % m["step_id"], "", ""
         elif m:
-            ident, col, snd = str(m["id"]), m["column"], "/".join(str(x) for x in (m["sound1"], m["sound2"]) if x)
+            ident = str(m["id"]) + (" (alt %s)" % ",".join(map(str, m["alts"])) if m.get("alts") else "")
+            col, snd = m["column"], "/".join(str(x) for x in (m["sound1"], m["sound2"]) if x)
         else:
             ident = col = snd = ""
         flag = " (%s)" % e["flag"] if e.get("flag") else ""
@@ -582,6 +665,8 @@ def main():
     ]
     matching = [
         click.option("--broadcast-dump", type=click.Path(exists=True), help="mysql -N dump of broadcast_text"),
+        click.option("--broadcast-sql", type=click.Path(exists=True),
+                     help="a TDB hotfixes .sql file (offline fallback for the live table)"),
         click.option("--seed-ids", help="candidate id range tried before the full table, e.g. 143630-143700"),
         click.option("--threshold", type=float, default=0.62, show_default=True),
         click.option("--player-name", multiple=True, help="the narrator's character name (dropped before matching)"),
@@ -640,7 +725,7 @@ def main():
     @opts(window[2:])
     @opts(matching)
     @click.option("--title", default="Reconstruction timeline")
-    def merge_cmd(out_dir, broadcast_dump, seed_ids, threshold, player_name, scenario_id, steps_json, dbc, title):
+    def merge_cmd(out_dir, broadcast_dump, broadcast_sql, seed_ids, threshold, player_name, scenario_id, steps_json, dbc, title):
         """Match speech.json + ocr.json against the game rows and write timeline.json / timeline.md."""
         seed = parse_seed(seed_ids)
         sp = json.loads((out_dir / "speech.json").read_text()) if (out_dir / "speech.json").exists() else None
@@ -649,7 +734,12 @@ def main():
             die("no speech.json or ocr.json in %s (run `speech`/`ocr` first)" % out_dir)
         index = None
         try:
-            rows = load_dump(broadcast_dump) if broadcast_dump else fetch_dump(seed, out_dir / "broadcast.tsv")
+            if broadcast_dump:
+                rows = load_dump(broadcast_dump)
+            elif broadcast_sql:
+                rows = load_sql(broadcast_sql)
+            else:
+                rows = fetch_dump(seed, out_dir / "broadcast.tsv")
             index = BroadcastIndex(rows)
         except (OSError, subprocess.CalledProcessError, FileNotFoundError) as e:
             click.echo("video-recon: no broadcast_text (%s); lines stay unmatched. Pass --broadcast-dump <tsv>" % e, err=True)

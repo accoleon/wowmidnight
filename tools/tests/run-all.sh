@@ -129,6 +129,8 @@ SH_ALL=(
     # dungeon-scout's pure kickable/ranking helpers on fixture rows (roadmap 429): stdlib only,
     # no DB, no DB2 - the tool's CLI frameworks are imported lazily for exactly this test.
     "python3 tools/tests/dungeon-scout.py"
+    # video-recon's matcher/parsers on tiny fixtures (roadmap 530): stdlib only, no video/GPU/DB.
+    "python3 tools/tests/video-recon.py"
 )
 BUN_ALL=(
     .omp/tools/tests/wow_prune_slices.ts
@@ -191,6 +193,7 @@ SH_FAST=(
     "python3 tools/rotation-dsl/compile_dsl.py --check"
     "python3 tools/voidspark-compiler/contradictions.py"
     "python3 tools/tests/dungeon-scout.py"
+    "python3 tools/tests/video-recon.py"
 )
 BUN_FAST=(
     .omp/tools/tests/wow_prune_slices.ts
