@@ -22,3 +22,8 @@ AreaTrigger \(AreaTriggerCreatePropertiesId: \(Id: [0-9]+, IsCustom: [0-9]+\)\) 
 ^Spell `[0-9]+` Effect `.*` of script `[a-z_0-9]+` did not match dbc effect data
 # BotRotationMgr.cpp: TC_LOG_WARN, a known rotation-data gap (item 510): the native Evoker Preservation ladder has no heal rung.
 # Allowlisted ONLY so promotes can go green while the gap is tracked; remove this line when item 510 is delivered.
+
+# Item 521 (2026-10-14): the travel planner warns once at load for each gate predicate the engine does not
+# evaluate yet (ui_map, area_poi, valid_dhs_map, achievement_criterion); such gates evaluate false by design
+# until the predicate gets an accessor. Benign; names are the closed v1 vocabulary (docs/librover-travel.md 6.2).
+BotTravelMgr: planner predicate '(ui_map|area_poi|valid_dhs_map|achievement_criterion)' is unsupported; it evaluates false
