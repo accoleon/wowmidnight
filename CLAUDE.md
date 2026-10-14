@@ -21,7 +21,9 @@ active slices, open items). Do not re-run those for the human; fetch single reco
 
 ## Cost routing (user, 2026-10-08: "Cost effectiveness is paramount")
 
-The human is on Claude Pro: Claude tokens are the scarce resource, a full day of work is the goal.
+The human is on Claude Max 5x (user, 2026-10-13: upgraded from Pro): Claude tokens are still the budget, a
+full day of work is the goal. `usage` percentages are of the current plan's windows; the per-run 5h figures
+recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run costs now).
 
 - **Route by quota left and burn rate** (user, 2026-10-10, replacing the deepseek-first default): before
   every delegation or model choice, read `tools/usage/usage now` (5h % + reset, weekly % + reset) and
@@ -53,7 +55,8 @@ The human is on Claude Pro: Claude tokens are the scarce resource, a full day of
   marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id> --commit` rewrites the item's
   `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
-- **One slice at a time** unless the user asks for parallel work.
+- **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
+  quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
 - **Read narrow**: `roadmap show <id>` not `list`, `observe … --match count` before a log dump,
   `offset/limit` on the big docs, `--help`/`--ops` instead of reading `stack.sh`/`client.sh`/`dev-loop.sh`
   (80+ KB each).

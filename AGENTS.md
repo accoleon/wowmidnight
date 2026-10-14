@@ -109,7 +109,7 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 ## Work routing
 
 - **A task that needs a real server run is a slice job.** Hand it to the `wow_slice` agent through
-  the Claude `wow_slice` subagent while the Pro quota and its burn rate allow, or
+  the Claude `wow_slice` subagent while the Claude plan quota and its burn rate allow, or
   `tools/delegate/delegate wow_slice "<brief>"` (pi on DeepSeek) when they would hit the limit
   (`CLAUDE.md` *Cost routing*); it owns the stack, worktree, build, run, commit and teardown. For a
   delegate run, keep the default `low` thinking; `--thinking high` only for a debugging brief. The main session may *inspect* a slice (`./stack.sh logs`,
