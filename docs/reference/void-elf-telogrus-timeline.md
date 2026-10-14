@@ -1,6 +1,15 @@
 # Telogrus Rift - reconstructed retail timeline (item 530 -> 529)
 
-Generated 2026-10-14 by `tools/video-recon/video-recon merge` from the reference video (see the media manifest in `void-elf-unlock.md`), 7:33 to the end, matched against the LIVE `hotfixes.broadcast_text` table. Times are video timestamps (m:ss); 'chat' is the in-game chat-log time. Short/one-word lines (e.g. 'Look out!') are text-ambiguous - prefer the DB2 ConversationLine chain (Look out! = 135512, chain 15189). Regenerate rather than edit.
+Generated 2026-10-14 by `tools/video-recon/video-recon merge` from the reference video (see the media manifest in `void-elf-unlock.md`), 7:33 to the end, matched against the LIVE `hotfixes.broadcast_text` table. Times are video timestamps (m:ss); 'chat' is the in-game chat-log time. Regenerate rather than edit.
+
+Reading notes (user, 2026-10-14):
+- A line **absent** from the video is not proof it never plays: the player in the video runs straight to Umbric
+  and picks the gossip before Alleria gets to say *"There, up ahead. That must be Umbric."* (143640, its own
+  one-line conversation 15152). Keep it, triggered by Alleria's approach; the gossip-started meeting
+  conversation (15183...) simply supersedes it when the player is fast.
+- Short lines are **text-ambiguous**, not wrong: the matcher's pick for "Look out!" (54489) is one of many rows
+  with that text; the DB2 ConversationLine chain gives the one used here (135512, line 15189, end of the
+  meeting chain). Resolve short lines by their chain/context.
 
 # Reconstruction timeline
 
