@@ -131,6 +131,8 @@ SH_ALL=(
     "python3 tools/tests/dungeon-scout.py"
     # video-recon's matcher/parsers on tiny fixtures (roadmap 530): stdlib only, no video/GPU/DB.
     "python3 tools/tests/video-recon.py"
+    # mmapbench corpus pick / perf CSV / cmp helpers on fixtures (roadmap 535): stdlib only.
+    "python3 tools/tests/mmapbench.py"
 )
 BUN_ALL=(
     .omp/tools/tests/wow_prune_slices.ts
@@ -194,6 +196,7 @@ SH_FAST=(
     "python3 tools/voidspark-compiler/contradictions.py"
     "python3 tools/tests/dungeon-scout.py"
     "python3 tools/tests/video-recon.py"
+    "python3 tools/tests/mmapbench.py"
 )
 BUN_FAST=(
     .omp/tools/tests/wow_prune_slices.ts

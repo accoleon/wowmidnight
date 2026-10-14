@@ -1,0 +1,455 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""mmapbench - benchmark/profiling harness for TrinityCore's mmaps_generator (roadmap item 535).
+
+Builds `mmaps_generator` and the experiment copy `mmaps_generator_fast` (tools-only, in the builder
+container), runs both on a small fixed corpus with the same arguments, and byte-compares every
+produced .mmtile/.mmap against the golden `data/mmaps`. Host side only: it never touches the live
+stack or `data/`; the experiment source is mounted read-only.
+
+  mmapbench build <variant>      base | prof | znver5 | znver5lto
+  mmapbench corpus [--dry-run]   pick the corpus from the golden mmaps -> corpus.json
+  mmapbench run                  time (wait4 rusage: wall/user/sys/max RSS), --perf-stat, --perf-record
+  mmapbench compare              cmp outputs against golden and fast vs original
+  mmapbench report               one markdown table -> report.md
+
+click and plumbum are imported lazily so tools/tests/mmapbench.py can load the pure helpers with the
+standard library alone.
+"""
+import hashlib
+import json
+import os
+import re
+import shutil
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HOME = Path.home()
+RT = Path(os.environ.get("MMAPBENCH_ROOT", HOME / "wowmidnight-runtime" / "mmapbench"))
+SRC = Path(os.environ.get("MMAPBENCH_SRC", RT / "tc"))
+DATA = Path(os.environ.get("MMAPBENCH_DATA", HOME / "wowmidnight" / "data"))
+IMAGE = "trinitycore/circle-ci:debian-13-builder-mold"
+BINS = {"original": "mmaps_generator", "fast": "mmaps_generator_fast"}
+# MapBuilder::isContinentMap
+CONTINENTS = {0, 1, 530, 571, 870, 1116, 1220, 1642, 1643, 2222}
+TILE_RE = re.compile(r"^(\d{4})_(\d{2})_(\d{2})\.mmtile$")
+
+# variant -> (extra C/C++ flags, prefer lld over mold). The flags are part of the build stamp.
+VARIANTS = {
+    "base": ("", False),
+    "prof": ("-g -gdwarf-4 -fno-omit-frame-pointer", False),
+    "znver5": ("-march=znver5", False),
+    # mold needs the LLVM gold plugin for thin LTO; lld is the native clang partner, used when present
+    "znver5lto": ("-march=znver5 -flto=thin", True),
+}
+PCH_FLAGS = "-Xclang -fno-pch-timestamp"  # tools/build/cmake-common.sh: reproducible PCH for ccache
+
+# ---- pure helpers (unit-tested) -------------------------------------------------------------
+
+
+def scan_mmaps(mmaps: Path):
+    """{(map, x, y): size} for every MMMM_XX_YY.mmtile in the directory."""
+    tiles = {}
+    for e in os.scandir(mmaps):
+        m = TILE_RE.match(e.name)
+        if m and e.is_file():
+            tiles[(int(m[1]), int(m[2]), int(m[3]))] = e.stat().st_size
+    return tiles
+
+
+def pick_corpus(tiles, min_bytes=2048, small_lo=10, small_hi=60, small_target=30):
+    """Four cases from a {(map,x,y): size} dict. Deterministic: ties break on (map, x, y)."""
+    if not tiles:
+        raise ValueError("no .mmtile files found")
+    order = sorted(tiles.items(), key=lambda kv: (kv[1], kv[0]))
+    cases = []
+
+    def tile_case(name, kind, key, why):
+        cases.append({"name": name, "kind": kind, "map": key[0], "tile": [key[1], key[2]],
+                      "bytes": tiles[key], "threads": 1, "why": why})
+
+    tile_case("dense", "tile", order[-1][0], "largest .mmtile overall")
+    terr = [kv for kv in order if kv[0][0] in (0, 1)]
+    if terr:
+        tile_case("terrain", "tile", terr[len(terr) // 2][0], f"median of {len(terr)} tiles on maps 0/1")
+    cont = [kv for kv in order if kv[0][0] in CONTINENTS and kv[1] >= min_bytes]
+    if cont:
+        tile_case("coast", "tile", cont[0][0], f"smallest continent tile >= {min_bytes} bytes")
+    per_map = {}
+    for (mp, _, _), size in tiles.items():
+        n, tot = per_map.get(mp, (0, 0))
+        per_map[mp] = (n + 1, tot + size)
+    small = [(abs(n - small_target), mp, n, tot) for mp, (n, tot) in per_map.items()
+             if small_lo <= n <= small_hi and mp not in CONTINENTS]
+    if small:
+        _, mp, n, tot = min(small)
+        cases.append({"name": "smallmap", "kind": "map", "map": mp, "tile": None, "bytes": tot,
+                      "threads": 32, "tiles": n, "why": f"{n} tiles, nearest to {small_target} in "
+                      f"[{small_lo},{small_hi}] (non-continent)"})
+    return cases
+
+
+def case_args(case, data: Path, out: Path):
+    args = [str(case["map"])]
+    if case["kind"] == "tile":
+        args += ["--tile", f"{case['tile'][0]},{case['tile'][1]}"]
+    return args + ["--input", str(data), "--output", str(out), "--threads", str(case["threads"]),
+                   "--silent"]
+
+
+def parse_perf_stat(text):
+    """`perf stat -x,` CSV -> {event: count}; ipc added when both counters are present."""
+    ev = {}
+    for line in text.splitlines():
+        f = line.split(",")
+        if len(f) > 2 and f[0].strip().isdigit():
+            ev[f[2].split(":")[0]] = int(f[0])
+    if ev.get("cycles") and ev.get("instructions"):
+        ev["ipc"] = ev["instructions"] / ev["cycles"]
+    return ev
+
+
+def compare_dirs(out_mmaps: Path, ref_mmaps: Path):
+    """cmp every file of out_mmaps against the same name in ref_mmaps."""
+    res = {"identical": 0, "different": [], "missing_in_ref": [], "files": 0}
+    if not out_mmaps.is_dir():
+        return res
+    for e in sorted(os.scandir(out_mmaps), key=lambda e: e.name):
+        if not e.is_file():
+            continue
+        res["files"] += 1
+        ref = ref_mmaps / e.name
+        if not ref.is_file():
+            res["missing_in_ref"].append(e.name)
+        elif filecmp_bytes(Path(e.path), ref):
+            res["identical"] += 1
+        else:
+            res["different"].append(e.name)
+    return res
+
+
+def filecmp_bytes(a: Path, b: Path):
+    if a.stat().st_size != b.stat().st_size:
+        return False
+    with open(a, "rb") as fa, open(b, "rb") as fb:
+        while True:
+            x, y = fa.read(1 << 20), fb.read(1 << 20)
+            if x != y:
+                return False
+            if not x:
+                return True
+
+
+def fmt_table(rows):
+    hdr = ["case", "variant", "bin", "wall s", "speedup", "IPC", "identical"]
+    out = ["| " + " | ".join(hdr) + " |", "|" + "|".join("---" for _ in hdr) + "|"]
+    out += ["| " + " | ".join(str(c) for c in r) + " |" for r in rows]
+    return "\n".join(out)
+
+
+# ---- side-effecting helpers -----------------------------------------------------------------
+
+
+class Fail(Exception):
+    pass
+
+
+def need(tool, hint):
+    if not shutil.which(tool):
+        raise Fail(f"{tool} not found on the host: {hint}")
+
+
+def source_rev(src: Path):
+    """HEAD plus a hash of any uncommitted change, so an edited tree rebuilds."""
+    def git(*a):
+        r = subprocess.run(["git", "-C", str(src), *a], capture_output=True, text=True)
+        return r.stdout if r.returncode == 0 else ""
+    head = git("rev-parse", "HEAD").strip() or "nogit"
+    dirty = hashlib.sha256((git("diff", "HEAD") + git("ls-files", "-o", "--exclude-standard")).encode()).hexdigest()[:12]
+    return f"{head}+{dirty}"
+
+
+# runs inside the builder container; $VARIANT_FLAGS / $PREFER_LLD / $PCH come from the env
+CONTAINER_SCRIPT = r'''
+set -euo pipefail
+export HOME=/tmp CCACHE_DIR=/work/ccache
+CC=$(command -v clang-19 || command -v clang); CXX=$(command -v clang++-19 || command -v clang++)
+export CC CXX
+LD=mold; if [ "$PREFER_LLD" = 1 ] && command -v ld.lld >/dev/null; then LD=lld; fi
+command -v ld.$LD >/dev/null || { echo "mmapbench: linker $LD missing in the builder image" >&2; exit 3; }
+GEN=(); command -v ninja >/dev/null && GEN=(-G Ninja)
+LAUNCH=(); command -v ccache >/dev/null && LAUNCH=(-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache)
+FLAGS="$PCH $VARIANT_FLAGS"
+cmake -S /src -B /work/b "${GEN[@]}" "${LAUNCH[@]}" \
+  -DSERVERS=0 -DTOOLS=1 -DSCRIPTS=none -DWITH_WARNINGS=0 -DUSE_COREPCH=1 -DCMAKE_BUILD_TYPE=Release \
+  "-DCMAKE_C_FLAGS=$FLAGS" "-DCMAKE_CXX_FLAGS=$FLAGS" \
+  "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=$LD $VARIANT_FLAGS" "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=$LD"
+cmake --build /work/b --target mmaps_generator mmaps_generator_fast -j"$(nproc)"
+rm -rf /work/bin /work/lib; mkdir -p /work/bin /work/lib
+for t in mmaps_generator mmaps_generator_fast; do
+  f=$(find /work/b -type f -name $t -perm -u+x | head -1); [ -n "$f" ] || { echo "mmapbench: $t not built" >&2; exit 4; }
+  cp "$f" /work/bin/
+  # non-glibc shared libs the binary needs: copied so the host does not need Debian's packages
+  ldd "$f" | awk '/=> \//{print $3}' | grep -Ev '/(libc|libm|libdl|libpthread|librt|libresolv|libutil|libgcc_s|libstdc\+\+)\.so' | while read -r l; do cp -n "$l" /work/lib/; done || true
+done
+ldd /work/bin/mmaps_generator_fast | grep -i 'not found' && exit 5 || true
+'''
+
+
+def build_stamp(variant):
+    flags, lld = VARIANTS[variant]
+    return {"rev": source_rev(SRC), "variant": variant, "flags": flags, "lld": lld, "image": IMAGE,
+            "script": hashlib.sha256(CONTAINER_SCRIPT.encode()).hexdigest()[:12]}
+
+
+def do_build(variant, force):
+    need("docker", "install docker")
+    bdir = RT / "build" / variant
+    stamp_f = bdir / "stamp.json"
+    stamp = build_stamp(variant)
+    have = all((bdir / "bin" / b).is_file() for b in BINS.values())
+    if have and not force and stamp_f.is_file() and json.loads(stamp_f.read_text()) == stamp:
+        print(f"build {variant}: up to date ({stamp['rev']})")
+        return
+    (bdir / "ccache").mkdir(parents=True, exist_ok=True)
+    from plumbum import local
+    flags, lld = VARIANTS[variant]
+    cmd = local["docker"]["run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+                          "-v", f"{SRC}:/src:ro", "-v", f"{bdir}:/work",
+                          "-e", f"VARIANT_FLAGS={flags}", "-e", f"PREFER_LLD={int(lld)}", "-e", f"PCH={PCH_FLAGS}",
+                          IMAGE, "bash", "-c", CONTAINER_SCRIPT]
+    print(f"build {variant}: {' '.join(str(a) for a in cmd.formulate()[:8])} ... (log: {bdir}/build.log)")
+    with open(bdir / "build.log", "wb") as log:
+        proc = cmd.popen(stdout=log, stderr=subprocess.STDOUT)
+        rc = proc.wait()
+    if rc != 0:
+        tail = (bdir / "build.log").read_text(errors="replace").splitlines()[-25:]
+        raise Fail(f"build {variant} failed (rc {rc}); log tail:\n" + "\n".join(tail))
+    stamp_f.write_text(json.dumps(stamp, indent=1))
+    print(f"build {variant}: ok -> {bdir}/bin")
+
+
+def bin_env(variant):
+    env = dict(os.environ)
+    lib = str(RT / "build" / variant / "lib")
+    env["LD_LIBRARY_PATH"] = lib + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
+    return env
+
+
+def timed(argv, env):
+    """Run argv with output discarded; (wall, user, sys, max_rss_kb, rc) from wait4's rusage."""
+    t0 = time.monotonic()
+    p = subprocess.Popen(argv, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL)
+    _, status, ru = os.wait4(p.pid, 0)
+    wall = time.monotonic() - t0
+    return wall, ru.ru_utime, ru.ru_stime, ru.ru_maxrss, os.waitstatus_to_exitcode(status)
+
+
+def fresh(out: Path):
+    shutil.rmtree(out, ignore_errors=True)  # the tool skips tiles already present, so every run starts clean
+    out.mkdir(parents=True)
+
+
+def load_corpus():
+    f = RT / "corpus.json"
+    if not f.is_file():
+        raise Fail(f"{f} missing: run `mmapbench corpus` first")
+    return json.loads(f.read_text())["cases"]
+
+
+def cell(variant, bn, case):
+    return RT / "out" / variant / bn / case["name"]
+
+
+def result_f(variant, bn, case, ext):
+    return RT / "results" / variant / bn / f"{case['name']}.{ext}"
+
+
+def do_run(variants, bins, repeat, perf_stat, perf_record, force, only):
+    cases = [c for c in load_corpus() if not only or c["name"] in only]
+    if perf_stat or perf_record:
+        need("perf", "install host perf: `sudo pacman -S perf hyperfine` (user-space counters use :u, perf_event_paranoid=2)")
+    for variant in variants:
+        for bn in bins:
+            exe = RT / "build" / variant / "bin" / BINS[bn]
+            if not exe.is_file():
+                raise Fail(f"{exe} missing: run `mmapbench build {variant}` first")
+            env = bin_env(variant)
+            for case in cases:
+                out = cell(variant, bn, case)
+                argv = [str(exe), *case_args(case, DATA, out)]
+                rj = result_f(variant, bn, case, "json")
+                rj.parent.mkdir(parents=True, exist_ok=True)
+                if force or not rj.is_file():
+                    runs = []
+                    for _ in range(repeat):
+                        fresh(out)
+                        runs.append(timed(argv, env))
+                    bad = [r for r in runs if r[4] != 0]
+                    res = {"variant": variant, "bin": bn, "case": case["name"], "argv": argv,
+                           "wall": [r[0] for r in runs], "user": [r[1] for r in runs],
+                           "sys": [r[2] for r in runs], "max_rss_kb": max(r[3] for r in runs),
+                           "rc": [r[4] for r in runs]}
+                    rj.write_text(json.dumps(res, indent=1))
+                    print(f"{variant}/{bn}/{case['name']}: wall {statistics.median(res['wall']):.2f}s "
+                          f"user {statistics.median(res['user']):.1f}s rss {res['max_rss_kb'] // 1024} MB"
+                          + (f"  (!! nonzero exit {bad[0][4]})" if bad else ""))
+                else:
+                    print(f"{variant}/{bn}/{case['name']}: result exists (use --force)")
+                if perf_stat:
+                    pj = result_f(variant, bn, case, "perfstat.json")
+                    if force or not pj.is_file():
+                        fresh(out)
+                        evs = "cycles:u,instructions:u,cache-misses:u,branch-misses:u"
+                        txt = pj.with_suffix(".csv")
+                        subprocess.run(["perf", "stat", "-x,", "-e", evs, "-o", str(txt), "--", *argv],
+                                       env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL)
+                        pj.write_text(json.dumps(parse_perf_stat(txt.read_text())))
+                        print(f"  perf stat: {pj.read_text()}")
+                if perf_record:
+                    if variant != "prof":
+                        print("  perf record: skipped (use --variant prof for symbols)")
+                    elif case["kind"] != "tile":
+                        print("  perf record: skipped for whole-map cases (dwarf data of 32 threads is huge)")
+                    else:
+                        data = result_f(variant, bn, case, "perf.data")
+                        rep = result_f(variant, bn, case, "perf-report.txt")
+                        if force or not rep.is_file():
+                            fresh(out)
+                            subprocess.run(["perf", "record", "--call-graph", "dwarf", "-F", "999", "-o", str(data),
+                                            "--", *argv], env=env, stdin=subprocess.DEVNULL,
+                                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+                            with open(rep, "wb") as fh:
+                                subprocess.run(["perf", "report", "-i", str(data), "--stdio", "--no-children",
+                                                "--percent-limit", "1"], env=env, stdout=fh,
+                                               stderr=subprocess.DEVNULL, check=True)
+                            print(f"  perf report: {rep}")
+
+
+def do_compare():
+    golden = DATA / "mmaps"
+    if not golden.is_dir():
+        raise Fail(f"golden {golden} missing")
+    res = {"cells": {}, "fast_vs_original": {}}
+    out_root = RT / "out"
+    for vdir in sorted(p for p in out_root.glob("*") if p.is_dir()) if out_root.is_dir() else []:
+        for bdir in sorted(p for p in vdir.glob("*") if p.is_dir()):
+            for cdir in sorted(p for p in bdir.glob("*") if p.is_dir()):
+                key = f"{vdir.name}/{bdir.name}/{cdir.name}"
+                res["cells"][key] = compare_dirs(cdir / "mmaps", golden)
+        for cdir in sorted(p for p in (vdir / "original").glob("*") if p.is_dir()) if (vdir / "original").is_dir() else []:
+            fast = vdir / "fast" / cdir.name / "mmaps"
+            if fast.is_dir():
+                res["fast_vs_original"][f"{vdir.name}/{cdir.name}"] = compare_dirs(fast, cdir / "mmaps")
+    (RT / "compare.json").write_text(json.dumps(res, indent=1))
+    ok = True
+    for title, group in (("vs golden data/mmaps", res["cells"]), ("fast vs original", res["fast_vs_original"])):
+        print(f"== {title}")
+        for k, r in group.items():
+            bad = len(r["different"]) + len(r["missing_in_ref"])
+            ok &= bad == 0 and r["files"] > 0
+            print(f"{k:40} files {r['files']:4} identical {r['identical']:4} different {len(r['different'])} "
+                  f"not-in-reference {len(r['missing_in_ref'])}" + (f"  e.g. {(r['different'] + r['missing_in_ref'])[:3]}" if bad else ""))
+    print("RESULT:", "all byte-identical" if ok else "DIFFERENCES (see above)")
+    return ok
+
+
+def do_report():
+    cases = load_corpus()
+    cmpf = RT / "compare.json"
+    cmpd = json.loads(cmpf.read_text())["cells"] if cmpf.is_file() else {}
+    walls = {}
+    for rj in (RT / "results").glob("*/*/*.json") if (RT / "results").is_dir() else []:
+        if rj.name.endswith(".perfstat.json"):
+            continue
+        r = json.loads(rj.read_text())
+        walls[(r["case"], r["variant"], r["bin"])] = (statistics.median(r["wall"]), rj)
+    rows = []
+    for c in cases:
+        base = walls.get((c["name"], "base", "original"), (None,))[0]
+        for (cn, variant, bn), (w, rj) in sorted(walls.items()):
+            if cn != c["name"]:
+                continue
+            ps = rj.with_name(f"{c['name']}.perfstat.json")
+            ipc = f"{json.loads(ps.read_text()).get('ipc', 0):.2f}" if ps.is_file() else "-"
+            cr = cmpd.get(f"{variant}/{bn}/{cn}")
+            ident = "-" if cr is None else ("yes" if not cr["different"] and not cr["missing_in_ref"] and cr["files"] else "NO")
+            rows.append((cn, variant, bn, f"{w:.2f}", f"{base / w:.2f}x" if base else "-", ipc, ident))
+    md = ("# mmapbench report\n\nspeedup is vs `base`/`original` of the same case; identical = byte-equal to golden data/mmaps "
+          "(run `mmapbench compare` first).\n\n" + fmt_table(rows) + "\n")
+    (RT / "report.md").write_text(md)
+    print(md)
+
+
+# ---- CLI --------------------------------------------------------------------------------------
+
+
+def cli():
+    import click
+
+    @click.group(help=__doc__.split("\n\n")[0] + "\n\nWork root: " + str(RT))
+    def group():
+        pass
+
+    @group.command("build", help="Tools-only build of the experiment tree in the builder image (skipped when the source rev + flags stamp is unchanged).")
+    @click.argument("variant", type=click.Choice(list(VARIANTS)))
+    @click.option("--force", is_flag=True, help="Rebuild even if the stamp matches.")
+    def build_cmd(variant, force):
+        do_build(variant, force)
+
+    @group.command("corpus", help="Pick the benchmark corpus from the golden data/mmaps and write corpus.json.")
+    @click.option("--dry-run", is_flag=True, help="Print the picks only; write nothing.")
+    @click.option("--min-bytes", default=2048, show_default=True, help="'non-empty' threshold for the coast tile.")
+    def corpus_cmd(dry_run, min_bytes):
+        tiles = scan_mmaps(DATA / "mmaps")
+        cases = pick_corpus(tiles, min_bytes=min_bytes)
+        print(f"{len(tiles)} tiles on {len({k[0] for k in tiles})} maps in {DATA / 'mmaps'}")
+        for c in cases:
+            t = "whole map" if c["kind"] == "map" else f"tile {c['tile'][0]},{c['tile'][1]}"
+            print(f"  {c['name']:9} map {c['map']:4} {t:14} {c['bytes']:>9} B  threads {c['threads']:2}  ({c['why']})")
+        if not dry_run:
+            RT.mkdir(parents=True, exist_ok=True)
+            (RT / "corpus.json").write_text(json.dumps({"data": str(DATA), "cases": cases}, indent=1))
+            print(f"wrote {RT / 'corpus.json'}")
+
+    @group.command("run", help="Run the corpus. One timing per --repeat (clean output dir each time); a result JSON that exists is skipped.")
+    @click.option("--variant", "variants", multiple=True, type=click.Choice(list(VARIANTS)), help="Repeatable; default base.")
+    @click.option("--bin", "bin_", default="both", type=click.Choice(["original", "fast", "both"]), show_default=True)
+    @click.option("--repeat", default=3, show_default=True, type=click.IntRange(1, 50))
+    @click.option("--case", "only", multiple=True, help="Only these corpus case names.")
+    @click.option("--perf-stat", is_flag=True, help="Extra single run under `perf stat -e cycles:u,instructions:u,...` (IPC).")
+    @click.option("--perf-record", is_flag=True, help="prof variant, tile cases: perf record --call-graph dwarf -F 999 + report text.")
+    @click.option("--force", is_flag=True, help="Redo results that exist.")
+    def run_cmd(variants, bin_, repeat, only, perf_stat, perf_record, force):
+        do_run(variants or ("base",), ["original", "fast"] if bin_ == "both" else [bin_], repeat,
+               perf_stat, perf_record, force, set(only))
+
+    @group.command("compare", help="cmp every produced .mmtile/.mmap against data/mmaps and fast against original. Exit 1 on any difference.")
+    def compare_cmd():
+        sys.exit(0 if do_compare() else 1)
+
+    @group.command("report", help="Write and print report.md (case x variant x bin).")
+    def report_cmd():
+        do_report()
+
+    return group
+
+
+def main():
+    try:
+        cli()(standalone_mode=True)
+    except Fail as e:
+        print(f"mmapbench: {e}", file=sys.stderr)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
