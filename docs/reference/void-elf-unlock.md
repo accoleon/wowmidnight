@@ -52,3 +52,7 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
   Umbric answers, voiced: *"Alleria Windrunner!? How did... My, what an unexpected honor!"* (BroadcastText
   **143642**, SoundKit 94645). The consecutive ids 143640-143642 suggest the meeting dialogue is one block of
   BroadcastText rows (likely a Conversation in DB2/hotfixes) - look up the following lines from 143643 on.
+- During that exchange **both NPCs walk past the player** toward the next objective point (stage 2 is
+  literally "Walk with Umbric and Alleria"). Zygor's path for it (UiMap "Void Elf Scenario"):
+  `49.59,73.87` -> `49.91,75.43` -> `49.33,76.66` (the stage-2 goal point), then `50.15,74.91` and the void
+  portal at `48.97,72.91` for stage 3 ("Use the void portal").
