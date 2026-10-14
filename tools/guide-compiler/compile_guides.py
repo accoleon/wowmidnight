@@ -3600,6 +3600,107 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
 
         atomic_write(sql_path, routes_sql_lines(records, dungeon_guides, route_rows, class_rows))
         print(f"wrote {sql_path}")
+        post_path = os.path.join(args.out, "post-bands.sql")
+        atomic_write(post_path, post_bands_sql_lines())
+        print(f"wrote {post_path}")
+        known = {r["guide"] for r in records}
+        absent = sorted({starter_guide(row) for row in STARTER_ROWS} - known)
+        print(f"starter map rows: {len(STARTER_ROWS)} ({len(STARTER_ORIGINAL)} hand-authored + "
+              f"{len(STARTER_ADDED)} added); Earthen lock: race {'/'.join(map(str, EARTHEN_RACES))}")
+        for guide in absent:
+            print(f"WARNING starter map row names a guide this compile did not produce: {guide}", file=sys.stderr)
+
+
+# --- Roadmap item 505 D3: the starter guides' `bot_guide_map` rows --------------------------------
+#
+# The compiler owns EVERY `bot_guide_map` row whose guide starts `Leveling Guides\Starter Guides\`: the
+# routes.sql DELETEs them and INSERTs them from the table below. The bands generator
+# (local_sql_fixes/characters/2026_09_25_05_..._bands.sql) skips the starter guides, and an import
+# applies `post-bands.sql` (the same statements again) after it, because the bands file's
+# `DELETE FROM bot_guide_map WHERE race = 0` would otherwise take the race-0 starters (Death Knight,
+# Demon Hunter, Exile's Reach) with the generated rows.
+#
+# Row = (race, class, faction, min_level, max_level, guide leaf, priority); 0 = any. A race-specific
+# starter sits in its own priority tier (100000) so it wins the levels it is for; a class-gated starter
+# one above (100001) so it beats the plain race starter; Exile's Reach is lowest (50) so it only wins
+# on its own map. The class gate also lives in `bot_guide_class` (the loader lets that win over the
+# row's column, BotGuideMgr.cpp:394-399, because an import rewrites `bot_guide_map.class`).
+STARTER_PREFIX = "Leveling Guides\\Starter Guides\\"
+STARTER_LIKE = r"Leveling Guides\\\\Starter Guides\\\\%"     # the LIKE pattern: each backslash twice, then SQL-quoted
+# The rows that were hand-authored (2026_09_24_02): a test pins them byte for byte.
+STARTER_ORIGINAL = (
+    (1, 0, 0, 1, 10, "Human Starter", 100000), (2, 0, 0, 1, 10, "Orc Starter", 100000),
+    (3, 0, 0, 1, 10, "Dwarf Starter", 100000), (4, 0, 0, 1, 10, "Night Elf Starter", 100000),
+    (5, 0, 0, 1, 10, "Undead Starter", 100000), (6, 0, 0, 1, 10, "Tauren Starter", 100000),
+    (7, 0, 0, 1, 10, "Gnome Starter", 100000), (8, 0, 0, 1, 10, "Troll Starter", 100000),
+    (9, 0, 0, 1, 10, "Goblin Starter", 100000), (10, 0, 0, 1, 10, "Blood Elf Starter", 100000),
+    (11, 0, 0, 1, 10, "Draenei Starter", 100000), (22, 0, 0, 1, 10, "Worgen Starter", 100000),
+    (24, 0, 0, 1, 15, "Pandaren (1-15)", 100000), (25, 0, 0, 1, 15, "Pandaren (1-15)", 100000),
+    (26, 0, 0, 1, 15, "Pandaren (1-15)", 100),
+)
+# Allied race -> its starter guide (ChrRaces ids; level 10 starts).
+STARTER_ALLIED = {27: "Nightborne", 28: "Highmountain Tauren", 29: "Void Elf", 30: "Lightforged Draenei",
+                  31: "Zandalari Troll", 32: "Kul Tiran", 34: "Dark Iron Dwarf", 35: "Vulpera",
+                  36: "Mag'har Orc", 37: "Mechagnome"}
+CLASS_EVOKER, CLASS_DEATH_KNIGHT, CLASS_DEMON_HUNTER = 13, 6, 12
+STARTER_ADDED = (
+    tuple((race, 0, 0, 10, 10, name + " Starter", 100000) for race, name in STARTER_ALLIED.items())
+    + ((85, 0, 0, 10, 11, "Earthen Starter (10-11)", 100000),
+       (86, 0, 0, 10, 10, "Haranir Starter", 100000),
+       (52, CLASS_EVOKER, 0, 10, 15, "Dracthyr Starter (10-15)", 100001),
+       (52, 0, 0, 10, 10, "Non-Evoker Dracthyr Starter", 100000))
+    # a Pandaren or allied-race Death Knight: the allied-race guide beats the original race's
+    + tuple((race, CLASS_DEATH_KNIGHT, 0, 10, 10, "Allied Race Death Knight Starter", 100001)
+            for race in (24, 25, 26) + tuple(STARTER_ALLIED))
+    + ((0, CLASS_DEATH_KNIGHT, 0, 8, 10, "Death Knight Starter", 100000),
+       (0, CLASS_DEMON_HUNTER, 0, 8, 10, "Demon Hunter Starter", 100000),
+       (0, 0, 1, 1, 10, "Exile's Reach", 50),
+       (0, 0, 2, 1, 10, "Exile's Reach (1-10)", 50)))
+STARTER_ROWS = STARTER_ORIGINAL + STARTER_ADDED
+# `Earthen Exploration Leveling (10-71)` is Earthen-only: Alliance 85 and Horde 84 (ChrRaces.db2), applied
+# after the bands generator, which emits it as race 0 (user 2026-10-13: lock it to the Earthen).
+EARTHEN_GUIDE = "Leveling Guides\\Allied Races\\Earthen Exploration Leveling (10-71)"
+EARTHEN_RACES = (85, 84)
+
+
+def starter_guide(row):
+    return STARTER_PREFIX + row[5]
+
+
+def starter_sql_lines():
+    """The starter rows' statements: the DELETE of everything under the prefix, then one INSERT per row."""
+    yield "DELETE FROM bot_guide_map WHERE guide LIKE '%s';\n" % STARTER_LIKE
+    for race, cls, faction, lo, hi, leaf, prio in STARTER_ROWS:
+        yield ("INSERT INTO bot_guide_map (race,class,faction,min_level,max_level,source,guide,priority,enabled) "
+               "VALUES (%d,%d,%d,%d,%d,'zygor',%s,%d,1);\n"
+               % (race, cls, faction, lo, hi, sqlq(STARTER_PREFIX + leaf), prio))
+
+
+def starter_class_rows(class_rows):
+    """`class_rows` plus a `bot_guide_class` row for every class-gated starter guide the derivation missed."""
+    have = {g for g, _c, _m in class_rows}
+    extra = {}
+    for row in STARTER_ROWS:
+        if row[1] and starter_guide(row) not in have:
+            extra[starter_guide(row)] = (starter_guide(row), row[1], "starter")
+    return list(class_rows) + [extra[g] for g in sorted(extra)]
+
+
+def post_bands_sql_lines():
+    """What an import applies AFTER the bands generator (import-routes.sh): the starters again (its
+    `DELETE ... WHERE race = 0` takes the race-0 ones) and the Earthen lock (it emits that guide as race 0)."""
+    yield "-- generated by tools/guide-compiler/compile_guides.py: applied after 2026_09_25_05 (bands)\n"
+    yield from starter_sql_lines()
+    first, rest = EARTHEN_RACES[0], EARTHEN_RACES[1:]
+    g = sqlq(EARTHEN_GUIDE)
+    # the bands file deletes only race 0, so a previous import's locked rows are cleared here first
+    yield "DELETE FROM bot_guide_map WHERE guide = %s AND race IN (%s);\n" % (g, ",".join(map(str, EARTHEN_RACES)))
+    yield "UPDATE bot_guide_map SET race = %d WHERE guide = %s AND race = 0;\n" % (first, g)
+    for race in rest:
+        yield ("INSERT INTO bot_guide_map (race,class,faction,min_level,max_level,source,guide,priority,enabled) "
+               "SELECT %d,class,faction,min_level,max_level,source,guide,priority,enabled FROM bot_guide_map "
+               "WHERE guide = %s AND race = %d AND NOT EXISTS (SELECT 1 FROM bot_guide_map twin "
+               "WHERE twin.guide = %s AND twin.race = %d);\n" % (race, g, first, g, race))
 
 
 def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
@@ -3649,7 +3750,7 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     # registered more than once, e.g. Leveling vs Trial files, with the
     # same or a slightly different `next`; keep the first).
     # Item 250: the class each guide is locked to, if any (the rule at the top of this module).
-    for guide, cls, marker in class_rows:
+    for guide, cls, marker in starter_class_rows(class_rows):
         yield (
             "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
             % (sqlq(guide), cls, sqlq(marker))
@@ -3666,6 +3767,8 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
             "INSERT INTO bot_guide_next (source,guide,next_guide) VALUES (%s,%s,%s);\n"
             % (sqlq(r["source"]), sqlq(r["guide"]), sqlq(next_guide))
         )
+    # Item 505 D3: the starter guides' selection rows (the compiler owns every row under the prefix).
+    yield from starter_sql_lines()
 
 
 def step_insert_sql(i, r):

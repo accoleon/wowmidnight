@@ -3,5 +3,6 @@
 set -euo pipefail
 here="$(dirname "$0")"
 uv run --quiet --script "$here/test_item505.py" "$@"
+uv run --quiet --script "$here/test_item505_starters.py" "$@"
 uv run --quiet --script "$here/test_item508_typings.py" "$@"
 exec uv run --quiet --script "$here/test_item508.py" "$@"

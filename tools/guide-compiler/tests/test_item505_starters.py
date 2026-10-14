@@ -1,0 +1,125 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pytest>=8,<10", "hypothesis>=6,<7"]
+# ///
+"""Item 505 D3 offline tests: the compiler-owned starter rows of `bot_guide_map` and the Earthen lock.
+
+Run: `uv run --script tools/guide-compiler/tests/test_item505_starters.py`. No DB, no client, no model call.
+"""
+
+import importlib.util
+import os
+import re
+import sys
+
+import pytest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location("compile_guides", os.path.join(HERE, "..", "compile_guides.py"))
+cg = importlib.util.module_from_spec(spec)
+sys.modules["compile_guides"] = cg
+spec.loader.exec_module(cg)
+
+P = "Leveling Guides\\Starter Guides\\"
+# The 15 rows live on 2026-10-13 (SELECT race,class,faction,min_level,max_level,source,guide,kind,priority,enabled
+# FROM characters.bot_guide_map WHERE guide LIKE 'Leveling Guides\\\\Starter Guides\\\\%'), ids 31537..31551.
+LIVE = [
+    (1, 0, 0, 1, 10, "Human Starter", 100000), (2, 0, 0, 1, 10, "Orc Starter", 100000),
+    (3, 0, 0, 1, 10, "Dwarf Starter", 100000), (4, 0, 0, 1, 10, "Night Elf Starter", 100000),
+    (5, 0, 0, 1, 10, "Undead Starter", 100000), (6, 0, 0, 1, 10, "Tauren Starter", 100000),
+    (7, 0, 0, 1, 10, "Gnome Starter", 100000), (8, 0, 0, 1, 10, "Troll Starter", 100000),
+    (9, 0, 0, 1, 10, "Goblin Starter", 100000), (10, 0, 0, 1, 10, "Blood Elf Starter", 100000),
+    (11, 0, 0, 1, 10, "Draenei Starter", 100000), (22, 0, 0, 1, 10, "Worgen Starter", 100000),
+    (24, 0, 0, 1, 15, "Pandaren (1-15)", 100000), (25, 0, 0, 1, 15, "Pandaren (1-15)", 100000),
+    (26, 0, 0, 1, 15, "Pandaren (1-15)", 100),
+]
+
+
+def inserts():
+    return [l for l in cg.starter_sql_lines() if l.startswith("INSERT")]
+
+
+def test_the_live_rows_come_out_identical_and_first():
+    want = ["INSERT INTO bot_guide_map (race,class,faction,min_level,max_level,source,guide,priority,enabled) "
+            "VALUES (%d,%d,%d,%d,%d,'zygor','%s',%d,1);\n" % (r, c, f, lo, hi, (P + leaf).replace("\\", "\\\\"), pr)
+            for r, c, f, lo, hi, leaf, pr in LIVE]
+    assert inserts()[:15] == want
+    assert len(cg.STARTER_ORIGINAL) == 15
+
+
+def test_all_rows_and_no_duplicates():
+    rows = cg.STARTER_ROWS
+    assert len(rows) == 46 and len(inserts()) == 46
+    keys = [(r[0], r[1], r[5]) for r in rows]
+    assert len(set(keys)) == len(keys)
+    assert all(re.search(r"VALUES \(\d+,\d+,\d+,\d+,\d+,'zygor','Leveling Guides\\\\Starter Guides\\\\", l) for l in inserts())
+
+
+def test_delete_first_with_the_doubled_like_pattern():
+    lines = list(cg.starter_sql_lines())
+    assert lines[0] == "DELETE FROM bot_guide_map WHERE guide LIKE 'Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%';\n"
+    assert all(l.startswith("INSERT") for l in lines[1:])
+
+
+def test_the_added_rows():
+    by = {(r[0], r[1], r[5]): r for r in cg.STARTER_ADDED}
+    assert len(cg.STARTER_ADDED) == 31
+    assert by[(52, 13, "Dracthyr Starter (10-15)")][6] == 100001          # Evoker beats the plain Dracthyr
+    assert by[(52, 0, "Non-Evoker Dracthyr Starter")][6] == 100000
+    assert by[(85, 0, "Earthen Starter (10-11)")][3:5] == (10, 11)
+    assert by[(86, 0, "Haranir Starter")][0] == 86
+    assert by[(0, 6, "Death Knight Starter")][3:5] == (8, 10)
+    assert by[(0, 12, "Demon Hunter Starter")][6] == 100000
+    assert by[(0, 0, "Exile's Reach")][2] == 1 and by[(0, 0, "Exile's Reach (1-10)")][2] == 2
+    assert by[(0, 0, "Exile's Reach")][6] == 50
+    # every allied race and the three Pandaren ids have the allied-race Death Knight tier above their race starter
+    dk = {r[0] for r in cg.STARTER_ADDED if r[5] == "Allied Race Death Knight Starter"}
+    assert dk == {24, 25, 26} | set(cg.STARTER_ALLIED) and len(dk) == 13
+    assert all(r[6] == 100001 for r in cg.STARTER_ADDED if r[5] == "Allied Race Death Knight Starter")
+
+
+def test_routes_sql_carries_the_starters_after_the_next_rows_and_class_gates():
+    rec = {"source": "zygor", "guide": P + "Human Starter", "order": 0, "action": "talk", "next": P + "Orc Starter",
+           "instance_map": None, "coords": None}
+    lines = list(cg.routes_sql_lines([rec], {}, [], []))
+    nxt = max(i for i, l in enumerate(lines) if l.startswith("INSERT INTO bot_guide_next"))
+    dele = [i for i, l in enumerate(lines) if l.startswith("DELETE FROM bot_guide_map")]
+    assert dele == [nxt + 1] and lines[dele[0] + 1].startswith("INSERT INTO bot_guide_map")
+    classes = {l for l in lines if l.startswith("INSERT INTO bot_guide_class")}
+    # the gate survives an import: bot_guide_class (not the column an import rewrites) names each gated guide
+    for guide, cls in (("Dracthyr Starter (10-15)", 13), ("Allied Race Death Knight Starter", 6),
+                       ("Death Knight Starter", 6), ("Demon Hunter Starter", 12)):
+        assert ("INSERT INTO bot_guide_class (guide, class, source) VALUES ('%s',%d,'starter');\n"
+                % ((P + guide).replace("\\", "\\\\"), cls)) in classes
+    assert len(classes) == 4
+
+
+def test_a_derived_class_row_is_not_duplicated():
+    have = [(P + "Death Knight Starter", 6, "meta")]
+    out = cg.starter_class_rows(have)
+    assert [g for g, _c, _m in out].count(P + "Death Knight Starter") == 1
+    assert (P + "Death Knight Starter", 6, "meta") in out and len(out) == 4
+
+
+def test_post_bands_reapplies_the_starters_and_locks_earthen():
+    lines = list(cg.post_bands_sql_lines())
+    body = "".join(lines)
+    assert lines[0].startswith("-- generated") and lines[1].startswith("DELETE FROM bot_guide_map WHERE guide LIKE")
+    assert sum(l.startswith("INSERT INTO bot_guide_map") and "VALUES" in l for l in lines) == 46
+    g = "'Leveling Guides\\\\Allied Races\\\\Earthen Exploration Leveling (10-71)'"
+    assert "DELETE FROM bot_guide_map WHERE guide = %s AND race IN (85,84);\n" % g in lines
+    assert "UPDATE bot_guide_map SET race = 85 WHERE guide = %s AND race = 0;\n" % g in lines
+    twin = [l for l in lines if "SELECT 84," in l]
+    assert len(twin) == 1 and "AND race = 85" in twin[0] and "NOT EXISTS" in twin[0]
+    # the lock comes after the starters, and nothing here touches another guide's rows
+    assert body.index("UPDATE bot_guide_map") > body.rindex("VALUES (")
+
+
+def test_import_script_applies_post_bands_between_bands_and_kind():
+    sh = open(os.path.join(HERE, "..", "import-routes.sh")).read()
+    assert sh.index("2026_09_25_05_characters_bot_guide_map_bands.sql") < sh.index("post-bands.sql") < sh.index("bot_guide_map_kind.sql")
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
