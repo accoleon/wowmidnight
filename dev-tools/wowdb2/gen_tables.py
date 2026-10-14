@@ -34,11 +34,15 @@ import re
 import sys
 
 REPO = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-DEFAULT_METADATA = os.path.join(REPO, "trinitycore", "src", "server", "game", "DataStores", "DB2Metadata.h")
-DEFAULT_LOADINFO = os.path.join(REPO, "trinitycore", "src", "server", "game", "DataStores", "DB2LoadInfo.h")
-DEFAULT_STORES = os.path.join(REPO, "trinitycore", "src", "server", "game", "DataStores", "DB2Stores.cpp")
+# WOWDB2_DATASTORES_DIR points at a directory holding the three files (a worktree has no
+# trinitycore/ checkout; extract them with `git -C trinitycore show bots:<path>`)
+DATASTORES_DIR = os.environ.get("WOWDB2_DATASTORES_DIR") or os.path.join(
+    REPO, "trinitycore", "src", "server", "game", "DataStores")
+DEFAULT_METADATA = os.path.join(DATASTORES_DIR, "DB2Metadata.h")
+DEFAULT_LOADINFO = os.path.join(DATASTORES_DIR, "DB2LoadInfo.h")
+DEFAULT_STORES = os.path.join(DATASTORES_DIR, "DB2Stores.cpp")
 DEFAULT_OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "wowdb2", "tables.py")
-DEFAULT_DATA_DIR = os.path.join(REPO, "data", "dbc", "enUS")
+DEFAULT_DATA_DIR = os.environ.get("WOWDB2_DATA_DIR") or os.path.join(REPO, "data", "dbc", "enUS")
 
 # Which tables to ship is discovered from the core, not listed here: the store
 # declarations in DB2Stores.cpp are the only place where a *file name* is tied
@@ -193,9 +197,11 @@ def render(tables, metadata_path, loadinfo_path, stores_path):
         "GENERATED FILE - do not edit by hand.  Run `python3 dev-tools/wowdb2/gen_tables.py`",
         "to regenerate it from:",
         "",
-        "    %s" % os.path.relpath(metadata_path, REPO),
-        "    %s" % os.path.relpath(loadinfo_path, REPO),
-        "    %s     (which file uses which metadata)" % os.path.relpath(stores_path, REPO),
+        # fixed text, not the --metadata paths: the output must not depend on where
+        # the headers were read from (a worktree has no trinitycore/ checkout)
+        "    trinitycore/src/server/game/DataStores/DB2Metadata.h",
+        "    trinitycore/src/server/game/DataStores/DB2LoadInfo.h",
+        "    trinitycore/src/server/game/DataStores/DB2Stores.cpp     (which file uses which metadata)",
         "",
         "`Field` mirrors DB2MetaField (type, ArraySize, IsSigned) and the matching",
         "DB2FieldMeta name; `Table` mirrors the DB2Meta Instance (IndexField,",
