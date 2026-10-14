@@ -14,8 +14,10 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 
 /// `promote` does `docker compose up -d --force-recreate`, so Created == promotion time; a manual
-/// `docker restart` shows only as StartedAt later than Created. Docker's own Created->Start gap is < 2 s.
-export const RESTART_SLACK_SEC = 5;
+/// `docker restart` shows only as StartedAt later than Created. The Created->Start gap is not docker's alone:
+/// `--force-recreate` waits for the service's dependencies, 6.2 s on the 2026-10-14 promote (item 491), so the
+/// slack is a minute. A crash still shows (RestartCount > 0); a manual restart is minutes later, not seconds.
+export const RESTART_SLACK_SEC = 60;
 /// The line both observe (`ready`) and the readiness gate wait for.
 export const READY_MARKER = "World initialized";
 /// Printed once per Banner::Show - the start of this boot in Server.log (same constant as tools/observe).
