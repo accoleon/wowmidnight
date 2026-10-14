@@ -45,9 +45,9 @@ if [ -n "$live" ]; then
   s_s=$(date -d "${started:-}" +%s 2>/dev/null || echo 0)
   if [ "$s_s" -gt 0 ]; then
     drift="$drift r${rcount:-?} up@$s_s"
-    # 5 s: docker's own Created->Start gap (RESTART_SLACK_SEC in framework/lib/live-health.mjs)
+    # 60 s: the Created->Start gap of a promote's --force-recreate (RESTART_SLACK_SEC in framework/lib/live-health.mjs)
     known=0
-    if [ $(( s_s - c_s )) -le 5 ] || [ "$started" = "$(cat "$ack_file" 2>/dev/null)" ]; then known=1; fi
+    if [ $(( s_s - c_s )) -le 60 ] || [ "$started" = "$(cat "$ack_file" 2>/dev/null)" ]; then known=1; fi
     if [ "${rcount:-0}" != 0 ] || [ "$known" = 0 ]; then drift="$drift !restart"; fi
   fi
 fi

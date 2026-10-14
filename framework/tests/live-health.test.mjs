@@ -12,7 +12,8 @@ const check = (name, got, want) => {
 // restart detection
 check("fresh: no restart", H.restartedSinceCreate("0", "2026-10-13T21:23:57.0Z", "2026-10-13T21:23:59.3Z"), false);
 check("RestartCount>0 restarts", H.restartedSinceCreate("2", "2026-10-13T21:23:57Z", "2026-10-13T21:23:59Z"), true);
-check("StartedAt > Created+5s restarts", H.restartedSinceCreate("0", "2026-10-13T21:23:57Z", "2026-10-13T21:30:00Z"), true);
+check("StartedAt > Created+60s restarts", H.restartedSinceCreate("0", "2026-10-13T21:23:57Z", "2026-10-13T21:30:00Z"), true);
+check("a 6.2 s compose create->start gap is the promote, not a restart (item 491)", H.restartedSinceCreate("0", "2026-10-14T07:02:14.196Z", "2026-10-14T07:02:20.412Z"), false);
 check("bad timestamps are not a restart", H.restartedSinceCreate("0", "", "x"), false);
 const ins = H.parseInspect("/wowmidnight-worldserver|0|2026-10-13T21:23:57Z|2026-10-13T22:00:00Z\n");
 check("parseInspect", [ins[0].name, ins[0].restartedSinceCreate], ["wowmidnight-worldserver", true]);
