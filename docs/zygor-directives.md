@@ -349,7 +349,7 @@ or use-name column, so most conditions are invisible to the runtime.
 
 | directive | server |
 |---|---|
-| quest completion (`completedq`, `haveq`, `q`) | server evaluates it: `bot->GetQuestStatus` / `IsQuestRewarded` (`BotQuestMgr.cpp:1157`, `:1176`, `:1353`) |
+| quest completion (`completedq`, `haveq`, `q`) | server evaluates it: `bot->GetQuestStatus` / `IsQuestRewarded` (`BotQuestMgr.cpp:1176`, `:1353`; the earlier `:1157` cite was only a status-name string) |
 | `sticky` / step active | server evaluates the effect through its step cursor, not a column (`BotQuestMgr.cpp:1718` conditional flattening) |
 | `invehicle` | server evaluates it: `step.InVehicle` causes a skip (`BotQuestMgr.cpp:4258`; field `BotGuideMgr.h:101`, load `BotGuideMgr.cpp:617`) |
 | `scenariogoal`/`scenariostage` | server loads `OutcomeId` (`BotGuideMgr.cpp:615`) but never reads it: **no equivalent** |
