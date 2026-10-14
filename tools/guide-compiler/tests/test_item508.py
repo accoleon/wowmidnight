@@ -43,15 +43,15 @@ def rows(text):
     ("KulTiran", [(0, "race", 32, None, None, 0, None)]),
     ("Rogue", [(0, "class", 4, None, None, 0, None)]),
     ("DemonHunter", [(0, "class", 12, None, None, 0, None)]),
-    ("walking", [(0, "unparsed", None, None, None, 0, "walking")]),
+    ("walking", [(0, "walking", None, None, None, 0, None)]),
     ("ditto", [(0, "unparsed", None, None, None, 0, "ditto")]),
     ("default", [(0, "unparsed", None, None, None, 0, "default")]),
     ("hasmount(7)", [(0, "unparsed", None, None, None, 0, "hasmount(7)")]),
     ("haspet(7)", [(0, "unparsed", None, None, None, 0, "haspet(7)")]),
-    ("achieved(1,2)", [(0, "unparsed", None, None, None, 0, "achieved(1,2)")]),
-    ("not achieved(9)", [(0, "unparsed", None, None, None, 1, "achieved(9)")]),
+    ("achieved(1,2)", [(0, "achievement", 1, 2, None, 0, None)]),
+    ("not achieved(9)", [(0, "achievement", 9, None, None, 1, None)]),
     ("questpossible", [(0, "unparsed", None, None, None, 0, "questpossible")]),
-    ("factionrenown(2503) >= 5", [(0, "unparsed", None, None, None, 0, "factionrenown(2503) >= 5")]),
+    ("factionrenown(2503) >= 5", [(0, "renown", 2503, 5, ">=", 0, None)]),
     ("scenariostage(2)", [(0, "unparsed", None, None, None, 0, "scenariostage(2)")]),
     ("itemcount(1,2) >= 3", [(0, "unparsed", None, None, None, 0, "itemcount(1,2) >= 3")]),
     ("haveq(5/2)", [(0, "unparsed", None, None, None, 0, "haveq(5/2)")]),
@@ -152,10 +152,10 @@ def test_sql_truncate_and_inserts_for_one_step():
     steps = [i for i, l in enumerate(lines) if l.startswith("INSERT INTO bot_guide_step ")]
     conds = [i for i, l in enumerate(lines) if l.startswith("INSERT INTO bot_guide_step_condition")]
     assert conds and min(conds) > max(steps)
-    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,op,negate,raw) "
-            "VALUES (0,'only',0,'quest_active',9,NULL,NULL,0,NULL);\n") in lines
-    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,op,negate,raw) "
-            "VALUES (1,'only',0,'unparsed',NULL,NULL,NULL,0,'walking');\n") in lines
+    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,arg3,op,negate,raw) "
+            "VALUES (0,'only',0,'quest_active',9,NULL,NULL,NULL,0,NULL);\n") in lines
+    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,arg3,op,negate,raw) "
+            "VALUES (1,'only',0,'walking',NULL,NULL,NULL,NULL,0,NULL);\n") in lines
 
 
 def test_dungeon_rows_get_no_condition_inserts():

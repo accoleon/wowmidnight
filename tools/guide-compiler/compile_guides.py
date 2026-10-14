@@ -800,8 +800,12 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
         block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
         # Item 508: a line that is only `only if <expr>` gates the whole step block.
         block_only = [m.group(1).strip() for m in map(ZYP_STANDALONE_ONLY_RE.match, lines) if m]
+        # Item 508: `ditto`/`default` expanded per line, and the `|sticky` flag (a standalone `|sticky` line
+        # marks every record of its block).
+        line_only = effective_only(lines)
+        block_sticky = any(l.startswith("|") and ZYP_STICKY_RE.match(l) for l in lines)
 
-        for s in lines:
+        for line_no, s in enumerate(lines):
             # structured directives start with a known keyword
             m = re.match(r"(\w+)\s+(.*)", s)
             if not m:
@@ -929,7 +933,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 if bq:
                     rec["quest_id"] = int(bq.group(1))
             # Item 508: the line's own `|only if` / `|complete` / `|future` (plus the block's).
-            rec["conditions"] = line_conditions(s, block_only)
+            rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no])
+            rec["sticky"] = 1 if (block_sticky or ZYP_STICKY_RE.search(s)) else 0
             records.append(rec)
     return records
 
@@ -1840,6 +1845,16 @@ def main():
               f"{len(uimap_index['by_name'])} named map(s)" if uimap_index
               else "unavailable (steps cannot be located, dungeon guides cannot be keyed to an instance map)")
 
+    # Item 508 (typings): condition names (zone, faction, skill, spec ...) resolve to ids from the same tables.
+    DEFAULT_TEXTS.clear()
+    DEFAULT_OVER_CAP.clear()
+    set_cond_resolver(None)
+    if args.source != "rxp":
+        resolver = load_cond_resolver(args.dbc, uimap_index, load_librover(args.client))
+        set_cond_resolver(resolver)
+        print("condition name resolver:", "AreaTable/Faction/SkillLine/ChrSpecialization + %d manual row(s)"
+              % len(resolver.overrides) if resolver else "unavailable (name tests stay unparsed)")
+
     def add(recs):
         nonlocal guide_count
         if recs:
@@ -2411,7 +2426,10 @@ COND_MAX_ALTS = 16
 COND_TOKEN_RE = re.compile(
     r"""\s*(?:(?P<cmp>>=|<=|==|~=|>|<)|(?P<range>\d+-\d+)|(?P<num>\d+(?:\.\d+)?)"""
     r"""|(?P<str>"[^"]*"|'[^']*')|(?P<word>[A-Za-z_][A-Za-z0-9_.:]*)|(?P<p>[(),/]))""")
-ZYP_STANDALONE_ONLY_RE = re.compile(r"^only if\s+([^|]+)$")
+# A line that is only `only if <expr>` (Zygor writes it `|only if <expr>` - Parser.lua:2335-2343, a chunk with no
+# goal before it, chunkcount==1, gates the STEP; the pipe-less spelling is accepted too). Item 508 shipped the
+# pipe-less form only, which matched 1 of the 5128 such lines in the leveling guides.
+ZYP_STANDALONE_ONLY_RE = re.compile(r"^\|?\s*only if\s+([^|]+?)\s*$")
 ZYP_INLINE_COND_RE = re.compile(r"\|\s*(only if|complete)\s+([^|]*)")
 ZYP_FUTURE_RE = re.compile(r"\|\s*future\b")
 # Alliance=0 / Horde=1 is ChrRaces.Alliance (checked in ChrRaces.db2) and TeamId.
@@ -2427,11 +2445,39 @@ COND_RACES = {
     "zandalaritroll": (31,), "kultiran": (32,), "darkirondwarf": (34,), "vulpera": (35,),
     "magharorc": (36,), "mechagnome": (37,), "dracthyr": (52, 70), "earthen": (84, 85),
     "haranir": (86, 91),
+    # Parser.lua:433 race_aliases (the addon's short spellings)
+    "lfdraenei": (30,), "hmtauren": (28,), "ztroll": (31,), "didwarf": (34,), "mhorc": (36,),
+    "kthuman": (32,), "mgnome": (37,), "mechagnome": (37,), "earthendwarf": (84, 85),
 }
 # Parser.lua:593 completedq / :664 haveq / :647 readyq: several arguments are an OR of each id.
 COND_QUEST_FNS = {"completedq": "quest_completed", "haveq": "quest_active", "readyq": "quest_ready"}
 # Parser.lua:798 curcount(currencyId) and :776 itemcount(...itemIds) (summed; one id only here).
 COND_COUNT_FNS = {"curcount": "currency", "itemcount": "item"}
+
+# --- Roadmap item 508 (typings): the names and numbers the new condition kinds need --------------
+#
+# Parser.lua:429 Faction.lua:422-430 standingnums: the standard reputation ladder (the addon's own
+# table is per reputation type and the names collide - Faction.lua:428 "too many conflicts" - so the
+# standard 8-step ladder wins: Neutral=4, Friendly=5, ...; a friendship faction's own 5-step ladder
+# is not modelled).
+COND_STANDING = {"hated": 1, "hostile": 2, "unfriendly": 3, "neutral": 4, "friendly": 5,
+                 "honored": 6, "revered": 7, "exalted": 8}
+# Parser.lua:386 ChromieTime: UnitChromieTimeID -> the literal the guides compare with.
+COND_CHROMIE = {"cata": 5, "tbc": 6, "wotlk": 7, "mop": 8, "wod": 9, "leg": 10, "sha": 14,
+                "bfa": 15, "df": 16}
+# Words that are never true for a bot: no covenant, garrison, follower or torghast state exists on the
+# server (user 2026-10-13). Parser.lua:1203 covenantfeature, :1276 torghast, :862-876 hasbuilding/
+# hasfollower/hasblueprint/garrisonlvl; Parser.lua:458-470 the covenant textureKit literals.
+COND_NEVER_FNS = {"covenantfeature", "hasfollower", "torghast", "garrisonlvl", "hasbuilding", "hasblueprint"}
+COND_NEVER_WORDS = {"nightfae", "kyrian", "venthyr", "necrolord", "false"}
+# ZygorGuidesViewer.lua:5944-5980 InPhase: a map-art phase is `C_Map.GetMapArtID(uimap) == art`.
+COND_PHASE_ART = {
+    "olddarnassus": (62, 67), "oldsilithus": (81, 86), "oldsilithius": (81, 86),
+    "oldblastedlands": (17, 18), "newblastedlands": (17, 628), "oldarathi": (14, 15),
+    "newarathi": (14, 1137), "olddustwallow": (70, 75), "newdustwallow": (70, 498),
+}
+# ZygorGuidesViewer.lua:5957-5987: the phases the addon decides with quest flags -> quest rows.
+COND_PHASE_QUESTS = {"olddarkshore": 54411, "olduldum": 50659}
 
 
 class CondError(Exception):
@@ -2507,9 +2553,16 @@ class _CondParser:
         if t[0] != "word" or t[1].lower() in ("and", "or", "not"):
             raise CondError("unexpected token")
         self.i += 1
-        end, args = t[3], None
+        end, args, name = t[3], None, t[1]
         nxt = self.peek()
-        if nxt is not None and nxt[0] == "p" and nxt[1] == "(":
+        if nxt is not None and nxt[0] == "word" and nxt[1].lower() not in ("and", "or", "not"):
+            # "Troll Monk": adjacent bare words are one compound atom (race+class, spec+class)
+            while nxt is not None and nxt[0] == "word" and nxt[1].lower() not in ("and", "or", "not"):
+                name += " " + nxt[1]
+                end = nxt[3]
+                self.i += 1
+                nxt = self.peek()
+        elif nxt is not None and nxt[0] == "p" and nxt[1] == "(":
             self.i += 1
             args, cur = [], []
             while True:
@@ -2536,58 +2589,382 @@ class _CondParser:
                 raise CondError("bad comparison")
             self.i += 1
             cmp_op, end = c[1], rhs[3]
-        return ("atom", self.text[t[2]:end].strip(), t[1], args, cmp_op, rhs)
+        return ("atom", self.text[t[2]:end].strip(), name, args, cmp_op, rhs)
 
 
-def _test(kind, arg1=None, arg2=None, op=None, raw=None):
-    return {"kind": kind, "arg1": arg1, "arg2": arg2, "op": op, "negate": 0, "raw": raw}
+def _test(kind, arg1=None, arg2=None, op=None, raw=None, arg3=None):
+    return {"kind": kind, "arg1": arg1, "arg2": arg2, "arg3": arg3, "op": op, "negate": 0, "raw": raw}
 
 
-def _atom_tests(node):
-    """The tests an atom stands for, ORed. Anything the server cannot evaluate is one 'unparsed'."""
+# --- name resolution (item 508 typings) -----------------------------------------------------------
+#
+# A name in a condition (`zone("Dalaran L")`, `rep('The Aldor')`, `skill("Fishing")`) is resolved to an id
+# HERE, from the client's DB2 tables, so the server never matches text. A name that does not resolve is
+# reported and (without --allow-unresolved) fails the compile, like an unresolved zone; the manual rows
+# for such a name live in condition-name-overrides.tsv beside this file.
+
+NAME_OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "condition-name-overrides.tsv")
+COND_NAME_KINDS = ("zone", "subzone", "faction", "skill")
+
+
+def norm_name(name):
+    """Case/space/apostrophe-insensitive key for a DB2 or guide name."""
+    return re.sub(r"\s+", " ", (name or "").replace("’", "'")).strip().lower()
+
+
+def norm_word(name):
+    """The spec spelling the addon registers as a literal (Parser.lua:441 strips space . , - ')."""
+    return re.sub(r"[ .,\-']", "", name or "").lower()
+
+
+def load_name_overrides(path=NAME_OVERRIDES_FILE):
+    """`[(kind, name, [ids], reason)]` from the manual file."""
+    rows = []
+    try:
+        fh = open(path, encoding="utf-8")
+    except OSError:
+        return rows
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) < 3 or cols[0] not in COND_NAME_KINDS or not re.fullmatch(r"(\d+(,\d+)*|none)", cols[2].strip()):
+                raise SystemExit(f"{path}:{n}: want kind({'|'.join(COND_NAME_KINDS)})<TAB>name<TAB>id[,id..]|none<TAB>reason")
+            rows.append((cols[0], cols[1].strip(), [] if cols[2].strip() == "none" else [int(x) for x in cols[2].split(",")],
+                         cols[3].strip() if len(cols) > 3 else ""))
+    return rows
+
+
+class CondResolver:
+    """Names -> ids for the condition parser. Built from plain dicts so a test needs no client data.
+
+    * `zones` / `subzones`: normalised name -> [AreaTable ids]; `zone_fn(name)` may answer first (the
+      LibRover/UiMap path that already places `|goto` zones). A zone or subzone name matches every area of
+      that name, exactly the addon's text compare (Parser.lua:1340 `GetMinimapZoneText() == name`, :1345 the
+      UiMap name), so it is an OR of them. A name with no area at all is unresolved unless a manual row
+      says an id or `none` (= stays an `unparsed` row, on purpose).
+    * `factions` / `skills`: normalised name -> [ids]; ambiguous = unresolved (manual row decides).
+    * `specs`: normalised word -> [(ChrSpecialization id, class id)]; `Frost` is the OR of every Frost
+      spec, which is the addon's own meaning (the literal is true for the player's one spec of that name,
+      Parser.lua:494-496), and `<Spec> <Class>` is narrowed by the class.
+    """
+
+    def __init__(self, zones=None, subzones=None, factions=None, skills=None, specs=None,
+                 overrides=(), zone_fn=None):
+        self.zones, self.subzones = zones or {}, subzones or {}
+        self.factions, self.skills, self.specs = factions or {}, skills or {}, specs or {}
+        self.zone_fn = zone_fn
+        self.overrides = list(overrides)
+        self.used = set()
+        self.missing = Counter()   # (kind, name) -> uses that did not resolve
+
+    def _override(self, kind, name):
+        key = norm_name(name)
+        for i, (k, n, ids, _r) in enumerate(self.overrides):
+            if k == kind and norm_name(n) == key:
+                self.used.add(i)
+                return list(ids)
+        return None
+
+    def _miss(self, kind, name):
+        self.missing[(kind, name)] += 1
+        return None
+
+    def _unique(self, kind, table, name):
+        ov = self._override(kind, name)
+        if ov is not None:
+            return ov
+        ids = sorted(set(table.get(norm_name(name), ())))
+        return ids if len(ids) == 1 else self._miss(kind, name)
+
+    def zone(self, name):
+        """AreaTable ids for `zone("X")`: the addon compares the player's UiMap name (Parser.lua:1345), so
+        every top-level area of that name counts (an OR); LibRover's own UiMap path narrows it first."""
+        ov = self._override("zone", name)
+        if ov is not None:
+            return ov
+        fn = sorted(set(self.zone_fn(name) or ())) if self.zone_fn else []
+        if len(fn) == 1:
+            return fn
+        cands = sorted(set(self.zones.get(norm_name(name), ())))
+        if cands:
+            both = [c for c in cands if c in fn]
+            return both if len(both) == 1 else cands
+        stripped = strip_lone_capital(name)     # `Dalaran L`: a lone capital marks the expansion, not the area
+        cands = sorted(set(self.zones.get(norm_name(stripped), ()))) if stripped else []
+        return cands if len(cands) == 1 else self._miss("zone", name)
+
+    def subzone(self, name):
+        ov = self._override("subzone", name)
+        if ov is not None:
+            return ov
+        ids = sorted(set(self.subzones.get(norm_name(name), ())))
+        return ids if ids else self._miss("subzone", name)
+
+    def faction(self, name):
+        return self._unique("faction", self.factions, name)
+
+    def skill(self, name):
+        return self._unique("skill", self.skills, name)
+
+    def spec(self, word, class_id=None):
+        """`[ChrSpecialization id]` for a spec word (never a miss: an unknown word is just not a spec)."""
+        return sorted({sid for sid, cid in self.specs.get(norm_word(word), ()) if class_id in (None, cid)})
+
+    def stale(self):
+        return [row for i, row in enumerate(self.overrides) if i not in self.used]
+
+
+COND_RESOLVER = None      # set by main() for a real compile; tests pass a CondResolver in
+DEFAULT_OVER_CAP = Counter()   # `default` expansions that overflowed COND_MAX_ALTS (reported)
+
+
+def set_cond_resolver(resolver):
+    global COND_RESOLVER
+    COND_RESOLVER = resolver
+
+
+def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=()):
+    """A CondResolver over the client DB2 tables (dev-tools/wowdb2), or None when they cannot be read."""
+    repo = str(repo_root())
+    reader = os.path.join(repo, "dev-tools", "wowdb2")
+    if not os.path.isdir(reader) or not os.path.isdir(dbc_dir):
+        return None
+    if reader not in sys.path:
+        sys.path.insert(0, reader)
+    try:
+        import wowdb2
+        area = wowdb2.open_table("AreaTable")
+        faction = wowdb2.open_table("Faction")
+        spec = wowdb2.open_table("ChrSpecialization")
+        skill = wowdb2.open_table("SkillLine")
+    except (ImportError, OSError, KeyError):
+        return None
+    zones, subs, factions, skills, specs = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
+    for aid, row in area.by_id.items():
+        nm = norm_name(row.get("AreaName"))
+        if not nm:
+            continue
+        subs[nm].append(int(aid))
+        if not int(row.get("ParentAreaID") or 0):
+            zones[nm].append(int(aid))
+    for fid, row in faction.by_id.items():
+        if row.get("Name"):
+            factions[norm_name(row.get("Name"))].append(int(fid))
+    for sid, row in skill.by_id.items():
+        if row.get("DisplayName"):
+            skills[norm_name(row.get("DisplayName"))].append(int(sid))
+    for pid, row in spec.by_id.items():
+        if row.get("Name"):
+            specs[norm_word(row.get("Name"))].append((int(pid), int(row.get("ClassID") or 0)))
+
+    def zone_fn(name):
+        # The LibRover/UiMap path that places `|goto` zones: a zone name -> its UiMaps -> their AreaIDs.
+        if not librover or not uimap_index:
+            return None
+        floors = librover.get(name)
+        if floors is None:
+            stripped = strip_lone_capital(name)
+            floors = librover.get(stripped) if stripped else None
+        if not floors:
+            return None
+        ids = {uimap_index.get("area_by_id", {}).get(ui) for k, ui in floors.items() if k != "default"}
+        ids.discard(0)
+        ids.discard(None)
+        return sorted(ids)
+
+    return CondResolver(zones, subs, factions, skills, specs, load_name_overrides(), zone_fn)
+
+
+# --- the atom -> test tree -------------------------------------------------------------------------
+
+def _unparsed(raw):
+    return ("test", _test("unparsed", raw=raw))
+
+
+def _or(nodes):
+    return nodes[0] if len(nodes) == 1 else ("or", nodes)
+
+
+def _and(nodes):
+    return nodes[0] if len(nodes) == 1 else ("and", nodes)
+
+
+def _leaf(kind, a1=None, a2=None, op=None, raw=None, a3=None):
+    return ("test", _test(kind, a1, a2, op, raw, a3))
+
+
+def _argv(a):
+    """One argument -> ('n', int) | ('s', text) | None."""
+    if len(a) != 1:
+        return None
+    if a[0][0] == "num" and a[0][1].isdigit():
+        return ("n", int(a[0][1]))
+    if a[0][0] == "str":
+        return ("s", a[0][1][1:-1])
+    return None
+
+
+def _rhs_num(rhs):
+    if rhs is not None and rhs[0] == "num":
+        return int(rhs[1]) if rhs[1].isdigit() else float(rhs[1])
+    return None
+
+
+def _phase_node(name, raw):
+    key = re.sub(r"\s+", "", name).lower()
+    if key in COND_PHASE_ART:
+        ui, art = COND_PHASE_ART[key]
+        return _leaf("world_phase", ui, art)
+    if key in COND_PHASE_QUESTS:
+        return _leaf("quest_completed", COND_PHASE_QUESTS[key])
+    q = lambda i: _leaf("quest_completed", i)
+    if key == "oldundercity":      # :5960 not started BFA, or timetravels after the destruction
+        return _or([("not", _or([q(51443), q(60361), q(46727), q(58983)])), q(52758)])
+    if key == "undercityooze":     # :5962
+        return _and([_or([q(51443), q(60361), q(46727), q(58983)]),
+                     ("not", _or([q(65655), q(65656)])), ("not", q(52758))])
+    if key == "undercitycharred":  # :5964
+        return _and([_or([q(65655), q(65656)]), ("not", q(52758))])
+    if key == "bfa":               # :5947-5954 the faction's BFA war-campaign quest, done or in the log
+        return _or([_and([_leaf("faction", 1), _or([q(50769), _leaf("quest_active", 50769)])]),
+                    _and([_leaf("faction", 0), _or([q(46728), _leaf("quest_active", 46728)])])])
+    return _unparsed(raw)
+
+
+def _atom_node(node, ctx=None):
+    """The test tree an atom stands for. Anything the server cannot evaluate is one 'unparsed'."""
     _t, raw, name, args, cmp_op, rhs = node
     low = name.lower()
-    unparsed = [_test("unparsed", raw=raw)]
+    R = COND_RESOLVER
+    ctx = ctx or {}
+    bad = _unparsed(raw)
+    num = _rhs_num(rhs)
     if args is None and cmp_op is None:
+        words = low.split()
+        if len(words) == 2:     # "Troll Monk" / "Augmentation Evoker": split the compound word
+            w1, w2 = words
+            cls = CLASS_BY_SEGMENT_LOWER.get(w2)
+            if cls is None:
+                return bad
+            if w1 in COND_RACES:
+                return _and([_or([_leaf("race", r) for r in COND_RACES[w1]]), _leaf("class", cls)])
+            specs = R.spec(w1, cls) if R else []
+            return _and([_leaf("class", cls), _or([_leaf("spec", s) for s in specs])]) if specs else bad
         if low in CLASS_BY_SEGMENT_LOWER:
-            return [_test("class", CLASS_BY_SEGMENT_LOWER[low])]
+            return _leaf("class", CLASS_BY_SEGMENT_LOWER[low])
         if low in COND_FACTIONS:
-            return [_test("faction", COND_FACTIONS[low])]
+            return _leaf("faction", COND_FACTIONS[low])
         if low in COND_RACES:
-            return [_test("race", rid) for rid in COND_RACES[low]]
-        return unparsed
+            return _or([_leaf("race", rid) for rid in COND_RACES[low]])
+        if low in ("walking", "iswalking"):      # Parser.lua:490/927 not IsFlying
+            return _leaf("walking")
+        if low in ("indoors", "isindoors"):      # Parser.lua:772
+            return _leaf("indoors")
+        if low in COND_NEVER_WORDS:
+            return _leaf("never", raw=raw)
+        if low == "questpossible":
+            return _leaf("quest_active", ctx["quest_id"]) if ctx.get("quest_id") else bad
+        specs = R.spec(low) if R else []
+        if specs:   # a bare spec word: the player's spec is one of the specs of that name
+            return _or([_leaf("spec", s) for s in specs])
+        return bad
     if args is None:
-        return unparsed
-    ids = []
-    for a in args:
-        if len(a) != 1 or a[0][0] != "num" or not a[0][1].isdigit():
-            return unparsed
-        ids.append(int(a[0][1]))
-    if not ids:
-        return unparsed
-    if low in COND_QUEST_FNS and cmp_op is None:
-        return [_test(COND_QUEST_FNS[low], i) for i in ids]
-    if low in COND_COUNT_FNS and len(ids) == 1:
+        if low in ("level", "intlevel") and num is not None and rhs[1].isdigit():   # Parser.lua:487
+            return _leaf("level", None, num, cmp_op)
+        return bad
+    # ---- a call: argument values
+    vals = [_argv(a) for a in args]
+    if low in COND_NEVER_FNS:
+        return _leaf("never", raw=raw)
+    if not args:
+        if low in ("invehicle",) and cmp_op is None:     # Parser.lua:1227 (no id: any vehicle)
+            return _leaf("in_vehicle")
+        if low in ("iswalking", "walking") and cmp_op is None:
+            return _leaf("walking")
+        if low in ("indoors", "isindoors") and cmp_op is None:
+            return _leaf("indoors")
+        if low == "unitsex" and cmp_op in ("==", "~=") and num in (2, 3):
+            t = _leaf("gender", num)
+            return ("not", t) if cmp_op == "~=" else t
+        if low == "chromietime":                          # Parser.lua:1223
+            if cmp_op is None:
+                return _leaf("chromie_time")
+            if cmp_op in ("==", "~=") and rhs[0] == "word" and rhs[1].lower() in COND_CHROMIE:
+                t = _leaf("chromie_time", COND_CHROMIE[rhs[1].lower()])
+                return ("not", t) if cmp_op == "~=" else t
+        if low == "questpossible" and cmp_op is None:
+            return _leaf("quest_active", ctx["quest_id"]) if ctx.get("quest_id") else bad
+        return bad
+    if any(v is None for v in vals):
+        return bad
+    ints = [v[1] for v in vals if v[0] == "n"]
+    all_int = len(ints) == len(vals)
+    if low == "zgv.inphase" and len(vals) == 1 and vals[0][0] == "s" and cmp_op is None:
+        return _phase_node(vals[0][1], raw)
+    if low in ("zone", "subzone") and len(vals) == 1 and vals[0][0] == "s" and cmp_op is None:
+        ids = None if R is None else (R.zone(vals[0][1]) if low == "zone" else R.subzone(vals[0][1]))
+        return _or([_leaf("area_zone" if low == "zone" else "area_sub", i) for i in ids]) if ids else bad
+    if low in ("hasbuff", "havebuff") and cmp_op is None and len(vals) in (1, 2):   # Parser.lua:544
+        v = vals[0]
+        spell = v[1] if v[0] == "n" else (int(m.group(1)) if (m := re.fullmatch(r"(?:spell:)?(\d+)", v[1].strip())) else None)
+        if spell is None:
+            return bad
+        if len(vals) == 2:
+            return _leaf("aura", spell, vals[1][1], ">=") if vals[1][0] == "n" else bad
+        return _leaf("aura", spell)
+    if low == "completedallq" and cmp_op is None and all_int:   # Parser.lua:623 every id
+        return _and([_leaf("quest_completed", i) for i in ints])
+    if low in COND_QUEST_FNS and cmp_op is None and all_int:
+        return _or([_leaf(COND_QUEST_FNS[low], i) for i in ints])
+    if low in COND_COUNT_FNS and len(ints) == 1 and all_int:
         if cmp_op is None:
-            return [_test(COND_COUNT_FNS[low], ids[0], 0, ">")]
-        if rhs[0] == "num" and rhs[1].isdigit():
-            return [_test(COND_COUNT_FNS[low], ids[0], int(rhs[1]), cmp_op)]
-    return unparsed
+            return _leaf(COND_COUNT_FNS[low], ints[0], 0, ">")
+        if num is not None and rhs[1].isdigit():
+            return _leaf(COND_COUNT_FNS[low], ints[0], int(rhs[1]), cmp_op)
+    if low == "questpossible" and cmp_op is None and len(ints) == 1 and all_int:
+        return _leaf("quest_active", ints[0])
+    if low == "achieved" and cmp_op is None and all_int and len(ints) in (1, 2):   # Parser.lua:700
+        return _leaf("achievement", ints[0], ints[1] if len(ints) == 2 else None)
+    if low == "countremains" and all_int and len(ints) == 2 and num is not None and rhs[1].isdigit():  # :586
+        return _leaf("objective_remaining", ints[0], ints[1], cmp_op, a3=int(rhs[1]))
+    if low == "curmax" and len(ints) == 1 and all_int and num is not None and rhs[1].isdigit():   # :802
+        return _leaf("currency_max", ints[0], int(rhs[1]), cmp_op)
+    if low == "factionrenown" and len(ints) == 1 and all_int and num is not None and rhs[1].isdigit():   # :1216
+        return _leaf("renown", ints[0], int(rhs[1]), cmp_op)
+    if low == "friendrep" and len(ints) == 1 and all_int and num is not None and rhs[1].isdigit():
+        # `ZGV:GetReputation(id).friendRep` is the friendship-reputation POINTS (Faction.lua:489)
+        return _leaf("reputation_value", ints[0], int(rhs[1]), cmp_op)
+    if low == "rep" and len(vals) == 1 and vals[0][0] == "s" and rhs is not None and rhs[0] == "word" \
+            and rhs[1].lower() in COND_STANDING and cmp_op in (">=", ">", "<=", "<", "==", "~="):
+        ids = R.faction(vals[0][1]) if R else None      # Parser.lua:506: rank by name (COND_STANDING)
+        return _leaf("reputation_rank", ids[0], COND_STANDING[rhs[1].lower()], cmp_op) if ids else bad
+    if low == "skill" and len(vals) == 1 and vals[0][0] == "s" and num is not None and rhs[1].isdigit():  # :526
+        ids = R.skill(vals[0][1]) if R else None
+        return _leaf("skill", ids[0], int(rhs[1]), cmp_op) if ids else bad
+    if low == "hasprof" and cmp_op is None and vals[0][0] == "s" and len(vals) in (1, 2):   # :537
+        ids = R.skill(vals[0][1]) if R else None
+        if not ids:
+            return bad
+        if len(vals) == 2:
+            return _leaf("skill", ids[0], vals[1][1], ">=") if vals[1][0] == "n" else bad
+        return _leaf("skill", ids[0], 0, ">")
+    return bad
 
 
 CLASS_BY_SEGMENT_LOWER = {k.lower(): v for k, v in CLASS_BY_SEGMENT.items()}
 
 
-def _dnf(node, neg):
+def _dnf(node, neg, ctx=None):
     kind = node[0]
     if kind == "not":
-        return _dnf(node[1], not neg)
+        return _dnf(node[1], not neg, ctx)
     if kind == "atom":
-        tests = _atom_tests(node)
-        if neg:   # not (a or b) == not a and not b
-            return [[dict(t, negate=1) for t in tests]]
-        return [[t] for t in tests]
-    parts = [_dnf(c, neg) for c in node[1]]
+        return _dnf(_atom_node(node, ctx), neg, ctx)
+    if kind == "test":
+        return [[dict(node[1], negate=(node[1]["negate"] ^ 1) if neg else node[1]["negate"])]]
+    parts = [_dnf(c, neg, ctx) for c in node[1]]
     if (kind == "and") != neg:
         acc = [[]]
         for part in parts:
@@ -2601,28 +2978,42 @@ def _dnf(node, neg):
     return acc
 
 
-def parse_condition(text):
-    """Compile a Zygor condition string to rows `{alt, kind, arg1, arg2, op, negate, raw}`.
+# Lua spellings the tokenizer has no characters for -> the call the parser knows (the atom text shown in
+# an `unparsed` row is the normalised one).
+COND_LUA_REWRITES = (
+    (re.compile(r"_G\s*(?:\[\s*['\"]UnitSex['\"]\s*\]|\.UnitSex)\s*\(\s*['\"]player['\"]\s*\)"), "unitsex()"),
+    (re.compile(r"_G\s*\.\s*IsIndoors\s*\(\s*\)"), "indoors()"),
+    (re.compile(r"ZGV\s*:\s*GetReputation\s*\(\s*(\d+)\s*\)\s*\.\s*friendRep"), r"friendrep(\1)"),
+)
+
+
+def parse_condition(text, ctx=None):
+    """Compile a Zygor condition string to rows `{alt, kind, arg1, arg2, arg3, op, negate, raw}`.
 
     OR-of-ANDs: rows of one `alt` are ANDed, the alts are ORed. `not` is pushed onto the tests
     (`negate`). A token outside the grammar, an over-deep nesting or a DNF over COND_MAX_ALTS
     alternatives turns the WHOLE expression into one `unparsed` row holding the text. Never raises.
+    `ctx` carries the record's own `quest_id` for a bare `questpossible`. Names resolve through
+    COND_RESOLVER (set_cond_resolver); without one a name test is `unparsed`.
     """
     text = (text or "").strip()
     if not text:
         return []
     try:
-        toks = tokenize_condition(text)
+        norm = text
+        for rx, rep in COND_LUA_REWRITES:
+            norm = rx.sub(rep, norm)
+        toks = tokenize_condition(norm)
         if not toks:
             raise CondError("untokenizable")
-        alts = _dnf(_CondParser(text, toks).parse(), False)
+        alts = _dnf(_CondParser(norm, toks).parse(), False, ctx)
     except (CondError, RecursionError):
         return [dict(_test("unparsed", raw=text), alt=0)]
     rows, seen = [], set()
     for alt in alts:
         key, tests = [], []
         for t in alt:
-            k = (t["kind"], t["arg1"], t["arg2"], t["op"], t["negate"], t["raw"])
+            k = (t["kind"], t["arg1"], t["arg2"], t["arg3"], t["op"], t["negate"], t["raw"])
             if k not in key:
                 key.append(k)
                 tests.append(t)
@@ -2638,16 +3029,82 @@ def _and_text(exprs):
     return exprs[0] if len(exprs) == 1 else " and ".join("(%s)" % e for e in exprs)
 
 
-def line_conditions(line, block_only=()):
-    """The condition rows of one record: its line's directives plus the block's standalone `only if`."""
-    only, complete, future = list(block_only), [], False
+# A line that is not a goal of its own (Goal.lua numbers goals; these set up the step instead).
+ZYP_NON_GOAL_RE = re.compile(
+    r"^(\||only if\b|label\b|next\b|step\b|stickystart\b|stickystop\b|sticky\b|stickyif\b|condition_|"
+    r"leechsteps|title\b|map\b|path\b)")
+# `|sticky`, `|sticky saved`, `|sticky only` (Parser.lua:2121-2147, :2420); not `stickystart`.
+ZYP_STICKY_RE = re.compile(r"\|\s*sticky(?![A-Za-z0-9_])")
+DEFAULT_TEXTS = set()   # the `not (...)` texts built for a `default`, to tell an overflow from any other
+
+
+def _paren(e):
+    return "(%s)" % e
+
+
+def effective_only(lines):
+    """Per line: its `|only if` expression texts with `ditto` and `default` expanded.
+
+    Goal.lua:3536-3545: `ditto` shows the goal when the goal above (`goals[num-1]`, a goal line, not a
+    `|tip` or the step's `only if`) is visible - so it IS that goal's condition, recursively (no condition
+    above = always visible = no rows). `default` shows the goal only when no sibling goal that has a
+    condition (other than `default`/`ditto` themselves) is visible - `not (c1 or c2 or ...)` over the
+    siblings' own `only if` texts; no such sibling = always visible.
+    """
+    inline = [[e.strip() for r, e in ZYP_INLINE_COND_RE.findall(l) if r == "only if" and e.strip()] for l in lines]
+    goals = [i for i, l in enumerate(lines) if not ZYP_NON_GOAL_RE.match(l)]
+    memo = {}
+
+    def eff(i):
+        if i in memo:
+            return memo[i]
+        memo[i] = list(inline[i])        # cycle guard (a ditto cannot look forward, so none in practice)
+        out = []
+        for e in inline[i]:
+            if e == "ditto":
+                prev = [g for g in goals if g < i]
+                if not prev:
+                    out.append(e)
+                else:
+                    pe = eff(prev[-1])
+                    if pe:
+                        out.append(_and_text(pe))
+            elif e == "default":
+                sib = [_and_text(inline[g]) for g in goals
+                       if g != i and inline[g] and inline[g] not in (["default"], ["ditto"])]
+                if sib:
+                    t = "not (%s)" % " or ".join(map(_paren, sib))
+                    DEFAULT_TEXTS.add(t)
+                    out.append(t)
+            else:
+                out.append(e)
+        memo[i] = out
+        return out
+
+    return [eff(i) for i in range(len(lines))]
+
+
+def line_conditions(line, block_only=(), ctx=None, only=None):
+    """The condition rows of one record: its line's directives plus the block's standalone `only if`.
+
+    `only` replaces the line's own `|only if` texts (the `ditto`/`default` expansion, effective_only).
+    """
+    complete = []
+    own = []
     for role, expr in ZYP_INLINE_COND_RE.findall(line):
-        (only if role == "only if" else complete).append(expr.strip())
+        (own if role == "only if" else complete).append(expr.strip())
+    only = list(block_only) + (own if only is None else only)
     future = ZYP_FUTURE_RE.search(line) is not None
     rows = []
     for role, exprs in (("only", [e for e in only if e]), ("complete", [e for e in complete if e])):
         if exprs:
-            rows += [dict(r, role=role) for r in parse_condition(_and_text(exprs))]
+            text = _and_text(exprs)
+            got = parse_condition(text, ctx)
+            if role == "only" and len(got) == 1 and got[0]["kind"] == "unparsed" and got[0]["raw"] == text \
+                    and any(d in text for d in DEFAULT_TEXTS):
+                DEFAULT_OVER_CAP["default"] += 1       # a `default` too wide for the DNF: unparsed + reported
+                got = [dict(got[0], raw="default")]
+            rows += [dict(r, role=role) for r in got]
     if future:
         rows.append(dict(_test("future"), role="future", alt=0))
     return rows
@@ -2656,10 +3113,10 @@ def line_conditions(line, block_only=()):
 def condition_insert_sql(i, r):
     """The `bot_guide_step_condition` INSERTs of one leveling step row (id `i`)."""
     for c in r.get("conditions") or ():
-        yield ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,op,negate,raw) "
-               "VALUES (%d,%s,%d,%s,%s,%s,%s,%d,%s);\n"
+        yield ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,arg3,op,negate,raw) "
+               "VALUES (%d,%s,%d,%s,%s,%s,%s,%s,%d,%s);\n"
                % (i, sqlq(c["role"]), c["alt"], sqlq(c["kind"]), sqlq(c["arg1"]), sqlq(c["arg2"]),
-                  sqlq(c["op"]), c["negate"], sqlq(c["raw"])))
+                  sqlq(c.get("arg3")), sqlq(c["op"]), c["negate"], sqlq(c["raw"])))
 
 
 def condition_name(raw):
@@ -2678,6 +3135,10 @@ def condition_report(records):
                 names[condition_name(c["raw"])] += 1
     lines = ["condition rows by role/kind: " + (", ".join(f"{a}/{b}={n}" for (a, b), n in sorted(by_rk.items())) or "none")]
     lines.append("top unparsed: " + ", ".join(f"{k}={n}" for k, n in names.most_common(15)))
+    lines.append("unparsed: %d row(s), %d distinct text(s); sticky records: %d; `default` over the DNF cap: %d"
+                 % (sum(names.values()), len({c["raw"] for r in records for c in r.get("conditions") or ()
+                                              if c["kind"] == "unparsed"}),
+                    sum(1 for r in records if r.get("sticky")), DEFAULT_OVER_CAP["default"]))
     return lines
 
 
@@ -2997,9 +3458,27 @@ def apply_locations(args, records, uimap_index):
             sys.exit(1)
 
 
+def report_condition_names(args):
+    """Item 508 (typings): a condition name nothing resolved fails the compile like an unresolved zone."""
+    resolver = COND_RESOLVER
+    if resolver is None:
+        return
+    for kind, name, ids, _reason in resolver.stale():
+        print(f"STALE condition-name override (matched no condition): {kind}\t{name}\t{','.join(map(str, ids))}")
+    if resolver.missing:
+        print(f"UNRESOLVED condition names: {len(resolver.missing)} name(s), {sum(resolver.missing.values())} use(s)")
+        for (kind, name), n in sorted(resolver.missing.items(), key=lambda kv: (-kv[1], kv[0])):
+            print(f"  {kind}({name!r}): {n} use(s)")
+        if not args.allow_unresolved:
+            print("compile_guides: unresolved condition names (add a row to "
+                  "tools/guide-compiler/condition-name-overrides.tsv, or pass --allow-unresolved)", file=sys.stderr)
+            sys.exit(1)
+
+
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
     if args.source != "rxp":
         apply_locations(args, records, uimap_index)
+        report_condition_names(args)
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
@@ -3226,9 +3705,10 @@ def step_insert_sql(i, r):
         sqlq(r.get("guide_text")),
     )
     if r.get("instance_map") is None:
-        cols += ",map_id,area_id,loc_source"
-        fmt += ",%s,%s,%s"
-        vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")))
+        cols += ",map_id,area_id,loc_source,sticky"
+        fmt += ",%s,%s,%s,%d"
+        vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
+                 1 if r.get("sticky") else 0)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
