@@ -1,0 +1,690 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1", "faster-whisper>=1.1", "numpy", "nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
+# ///
+"""video-recon - turn a retail gameplay video into a reconstruction timeline (roadmap item 530).
+
+A reconstruction "in lieu of sniffs": when did each voiced line, scenario stage, gossip window and
+zone change happen, and which game rows do they correspond to.
+
+  speech   audio window -> faster-whisper (word timestamps) -> speech.json   (GPU, large-v3)
+  ocr      sampled frames -> tesseract on fixed regions -> ocr.json (changes only)
+  merge    speech.json + ocr.json + hotfixes.broadcast_text + ScenarioStep -> timeline.json/.md
+  run      all three
+
+Three text sources feed the "line" events, best first: the chat log region (exact text, in-game
+clock, speaker), the NPC dialogue box / gossip window, and the whisper transcript (voice start).
+A retail UI shows `Name says: <text>` in the chat frame, so the OCR is usually a better text
+source than the speech recogniser; the speech gives the voice-over timing and catches lines the UI
+did not show. Each is fuzzy-matched to `hotfixes.broadcast_text` (Text = male form, Text1 = female).
+
+The matcher (normalisation, placeholders, scoring) is stdlib only and is exercised by
+tools/tests/video-recon.py; click, whisper and the DB access are imported lazily.
+Regions are for a 1920x1080 retail UI (default layout, as in the reference video); `--regions`
+overrides them with a JSON file.
+"""
+
+import difflib
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+import sys
+from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+WOWDB2 = ROOT / "dev-tools" / "wowdb2" / "bin" / "wowdb2"
+
+# name: (x, y, w, h) in 1920x1080 pixels; tesseract page-segmentation mode; upscale factor.
+REGIONS = {
+    "tracker": {"box": [1575, 245, 330, 190], "psm": 6, "scale": 2},
+    "zone": {"box": [1680, 30, 215, 32], "psm": 7, "scale": 3},
+    "chat": {"box": [45, 885, 570, 170], "psm": 6, "scale": 2},
+    "npcbox": {"box": [780, 755, 530, 100], "psm": 6, "scale": 2},
+    "gossip": {"box": [22, 225, 395, 520], "psm": 6, "scale": 2},
+}
+
+PLACEHOLDER = "\x00"
+
+
+# ----------------------------------------------------------------------------- matcher (stdlib)
+
+def expand_placeholders(text, female=False):
+    """`$gmale:female;` picks a form; `$p $n $r $c` (player, race, class) become a marker; `$b` a space."""
+    def gender(m):
+        return m.group(2) if female else m.group(1)
+
+    text = re.sub(r"\$[gG]([^:;$]*):([^:;]*)[;:]", gender, text)
+    text = re.sub(r"\$[bB]", " ", text)
+    return re.sub(r"\$[pPnNrRcCaAsS]", PLACEHOLDER, text)
+
+
+def norm(text, drop=()):
+    """Lowercase letters and digits only, single spaces; placeholders and `drop` words vanish."""
+    t = text.replace("\u2019", "'").lower()
+    for word in drop:
+        t = re.sub(r"\b%s\b" % re.escape(word.lower()), " ", t)
+    t = re.sub(r"<[^>]*>", " ", t)  # stage directions / emotes in angle brackets
+    t = t.replace(PLACEHOLDER, " ").replace("'", "")
+    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9]+", " ", t)).strip()
+
+
+def score(query, cand):
+    """(score, kind). Whole-string similarity; a long fragment of a longer row (or a merged
+    transcript segment containing a whole row) scores 0.9 x its coverage, so it can never beat a
+    genuinely whole match."""
+    if not query or not cand:
+        return 0.0, "none"
+    sm = difflib.SequenceMatcher(None, query, cand, autojunk=False)
+    whole = sm.ratio()
+    best, kind = whole, "full"
+    short, other = (query, cand) if len(query) <= len(cand) else (cand, query)
+    if len(short) >= 20 and len(short) < 0.8 * len(other):
+        covered = sum(b.size for b in sm.get_matching_blocks()) / len(short)
+        if 0.9 * covered > best:
+            best, kind = 0.9 * covered, "partial"
+    return best, kind
+
+
+class BroadcastIndex:
+    """broadcast_text rows -> one entry per non-empty text column, with a token inverted index."""
+
+    def __init__(self, rows):
+        self.entries = []  # (id, column, raw, normalised, sound1, sound2)
+        self.by_token = defaultdict(list)
+        for r in rows:
+            for col, female in (("Text", False), ("Text1", True)):
+                raw = r.get(col) or ""
+                n = norm(expand_placeholders(raw, female))
+                if len(n) < 3:
+                    continue
+                i = len(self.entries)
+                self.entries.append((r["ID"], col, raw, n, r.get("SoundKitID1", 0), r.get("SoundKitID2", 0)))
+                for tok in set(n.split()):
+                    self.by_token[tok].append(i)
+
+    def __len__(self):
+        return len(self.entries)
+
+    def candidates(self, query, limit=40, id_range=None):
+        qtok = set(query.split())
+        counts = defaultdict(float)
+        for tok in qtok:
+            posting = self.by_token.get(tok)
+            if not posting or len(posting) > max(2000, len(self.entries) // 20):
+                continue
+            w = 1.0 / (1 + len(posting) / 50)
+            for i in posting:
+                counts[i] += w
+        scored = sorted(counts, key=lambda i: -counts[i] / (len(self.entries[i][3].split()) ** 0.5))
+        out = []
+        for i in scored:
+            if id_range and not id_range[0] <= self.entries[i][0] <= id_range[1]:
+                continue
+            out.append(i)
+            if len(out) >= limit:
+                break
+        return out
+
+    def match(self, text, drop=(), threshold=0.62, id_range=None):
+        """Best row for `text`: seed range first, then the whole table. None when under threshold."""
+        q = norm(text, drop)
+        if len(q) < 4:
+            return None
+        need = threshold if len(q) >= 14 else max(threshold, 0.9)  # short lines must be near exact
+        for scope, rng in (("seed", id_range), ("full", None)):
+            if scope == "seed" and not rng:
+                continue
+            best = None
+            for i in self.candidates(q, id_range=rng):
+                s, kind = score(q, self.entries[i][3])
+                if best is None or s > best[0]:
+                    best = (s, kind, i)
+            if best and best[0] >= need:
+                s, kind, i = best
+                bid, col, raw, _, s1, s2 = self.entries[i]
+                return {"id": bid, "column": col, "text": raw, "sound1": s1, "sound2": s2,
+                        "confidence": round(s, 3), "kind": kind, "scope": scope}
+        return None
+
+
+def parse_seed(spec):
+    if not spec:
+        return None
+    lo, _, hi = spec.partition("-")
+    return int(lo), int(hi or lo)
+
+
+def unescape_mysql(s):
+    return re.sub(r"\\([nt\\0r])", lambda m: {"n": "\n", "t": "\t", "\\": "\\", "0": "\0", "r": "\r"}[m.group(1)], s)
+
+
+def load_dump(path):
+    """`mysql -N` output of `SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text`."""
+    rows = []
+    for line in Path(path).read_text(encoding="utf-8", errors="replace").splitlines():
+        f = line.split("\t")
+        if len(f) < 3 or not f[0].isdigit():
+            continue
+        f += ["0"] * (5 - len(f))
+        txt = lambda v: "" if v == "NULL" else unescape_mysql(v)
+        rows.append({"ID": int(f[0]), "Text": txt(f[1]), "Text1": txt(f[2]),
+                     "SoundKitID1": int(f[3] or 0), "SoundKitID2": int(f[4] or 0)})
+    return rows
+
+
+BROADCAST_SQL = "SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text WHERE (Text<>'' OR Text1<>'')"
+
+
+def fetch_dump(seed, out_path):
+    """Read-only docker query (the same as `--broadcast-dump` would hold)."""
+    sql = BROADCAST_SQL + (" AND ID BETWEEN %d AND %d" % seed if seed else "")
+    cmd = ["docker", "exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore", "hotfixes", "-N", "-e", sql]
+    with open(out_path, "wb") as f:
+        subprocess.run(cmd, stdout=f, check=True)
+    return load_dump(out_path)
+
+
+# ----------------------------------------------------------------------------- scenario steps
+
+class StepIndex:
+    def __init__(self, steps):
+        self.steps = steps
+        self.keys = [(norm(s["Title"]), norm(s["Description"]), s) for s in steps]
+
+    def match(self, title, desc, threshold=0.7):
+        best = None
+        qt, qd = norm(title), norm(desc)
+        for t, d, s in self.keys:
+            st = score(qt, t)[0] if qt else 0.0
+            sd = score(qd, d)[0] if qd else 0.0
+            sc = (st + sd) / 2 if qt and qd else max(st, sd) * 0.9
+            if best is None or sc > best[0]:
+                best = (sc, s)
+        if best and best[0] >= threshold:
+            s = best[1]
+            return {"step_id": s["ID"], "stage": s.get("OrderIndex", 0) + 1, "title": s["Title"],
+                    "description": s["Description"], "confidence": round(best[0], 3)}
+        return None
+
+
+def load_steps(scenario_id, steps_json, dbc):
+    if steps_json:
+        return json.loads(Path(steps_json).read_text())
+    cmd = [str(WOWDB2)] + (["--dbc", dbc] if dbc else []) + ["--json", "find", "ScenarioStep",
+                                                              "--where", "ScenarioID=%d" % scenario_id]
+    return json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True).stdout)
+
+
+# ----------------------------------------------------------------------------- chat / tracker parsing
+
+CHAT_RE = re.compile(r"^\W{0,3}(\d\d)[:.](\d\d)[:.](\d\d)\W{0,2}\s*(.*)$")
+# OCR drops or moves punctuation around the verb: "Magister. Umbric says:", "Alleria Windrunner: says:".
+SAY_RE = re.compile(r"^(?P<who>[A-Z][\w' -]{1,40}?)[.:,;]?\s+(?P<verb>says|yells|whispers)\W{0,2}\s*(?P<text>.*)$")
+CLOCK_MID = re.compile(r"\s(?=\[?\d\d:\d\d:\d\d\]?\s)")
+
+
+def parse_chat(text):
+    """Chat OCR -> [(clock, line)] with wrapped continuation lines joined to their timestamp line."""
+    entries = []
+    lines = [part for ln in text.splitlines() for part in CLOCK_MID.split(ln)]  # two entries merged on one OCR line
+    for raw in lines:
+        raw = raw.strip()
+        if not raw:
+            continue
+        m = CHAT_RE.match(raw)
+        if m:
+            entries.append(["%s:%s:%s" % m.groups()[:3], m.group(4).strip()])
+        elif entries:
+            entries[-1][1] += " " + raw
+    return [(c, t) for c, t in entries]
+
+
+def parse_tracker(text):
+    """Tracker OCR -> (stage_number|None, title, description). Lines: Scenario / Stage N / title / 0/1 objective."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    stage = title = desc = None
+    for i, ln in enumerate(lines):
+        m = re.search(r"(?:^|\W)\S{0,3}age\s+([0-9Il]+)\b", ln, re.I)  # "Stage 1" renders as "8tAGE 2" etc.
+        if m:
+            stage = int(m.group(1).replace("I", "1").replace("l", "1")) if m.group(1).isdigit() else 1
+            title = lines[i + 1] if i + 1 < len(lines) else ""
+            rest = [x for x in lines[i + 2:] if not x.lower().startswith("quests")]
+            desc = re.sub(r"^\W*\d+\s*/\s*\d+\s*", "", rest[0]) if rest else ""
+            break
+    return stage, title or "", desc or ""
+
+
+def clean_zone(text):
+    """Zone text OCR picks up minimap frame glyphs around the name: trim leading/trailing short tokens."""
+    toks = re.sub(r"[^A-Za-z' -]+", " ", text).split()
+    while toks and len(toks[0]) < 3:
+        toks.pop(0)
+    while toks and len(toks[-1]) < 3:
+        toks.pop()
+    return " ".join(toks)
+
+
+def split_speaker(text):
+    """NPC dialogue box OCR: first line is the small-caps speaker, the rest the spoken text. A frame
+    whose first line is not mostly capitals (a unit frame, a health bar) is not a dialogue box."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    head = re.sub(r"[^A-Za-z]", "", lines[0])
+    if len(head) < 5 or sum(c.isupper() for c in head) / len(head) < 0.6:
+        return None
+    return lines[0], " ".join(lines[1:])
+
+
+def similar(a, b):
+    return difflib.SequenceMatcher(None, norm(a), norm(b), autojunk=False).ratio()
+
+
+# ----------------------------------------------------------------------------- speech
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, check=True, **kw)
+
+
+def extract_audio(video, start, end, wav):
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", str(start)]
+    if end:
+        cmd += ["-t", str(end - start)]
+    run(cmd + ["-i", str(video), "-vn", "-ac", "1", "-ar", "16000", str(wav)])
+
+
+def transcribe(wav, model_name, prompt, device):
+    """faster-whisper (CTranslate2) with word timestamps. The `whisper` CLI's torch has no CUDA on this
+    host; faster-whisper's wheels do, once the pip cuBLAS/cuDNN libs are preloaded (LD_LIBRARY_PATH
+    is only read at process start, so ctypes-preload them by path)."""
+    import ctypes
+    import glob
+    import wave
+
+    import numpy as np
+
+    if device == "cuda":
+        import nvidia.cublas.lib as cublas
+        import nvidia.cudnn.lib as cudnn
+
+        for mod in (cublas, cudnn):
+            for p in sorted(glob.glob(str(Path(list(mod.__path__)[0]) / "lib*.so*"))):
+                try:
+                    ctypes.CDLL(p, mode=ctypes.RTLD_GLOBAL)
+                except OSError:
+                    pass
+    from faster_whisper import WhisperModel
+
+    # numpy array, not a path: faster-whisper's PyAV decode path fails on the host's av build.
+    with wave.open(str(wav)) as w:
+        audio = np.frombuffer(w.readframes(w.getnframes()), dtype=np.int16).astype(np.float32) / 32768
+    model = WhisperModel(model_name, device=device, compute_type="float16" if device == "cuda" else "int8")
+    segs, _ = model.transcribe(audio, language="en", word_timestamps=True, vad_filter=True,
+                               initial_prompt=prompt or None, condition_on_previous_text=False)
+    out = []
+    for s in segs:
+        out.append({"start": round(s.start, 2), "end": round(s.end, 2), "text": s.text.strip(),
+                    "words": [{"w": w.word.strip(), "start": round(w.start, 2), "end": round(w.end, 2),
+                               "p": round(w.probability, 3)} for w in (s.words or [])]})
+    return out
+
+
+# ----------------------------------------------------------------------------- ocr
+
+def extract_regions(video, start, end, fps, regions, frames):
+    """One ffmpeg pass: per region a crop + grayscale + upscale PNG sequence at `fps`."""
+    frames.mkdir(parents=True, exist_ok=True)
+    names = list(regions)
+    split = "[v]split=%d%s" % (len(names), "".join("[s%d]" % i for i in range(len(names))))
+    chains = [split]
+    for i, name in enumerate(names):
+        x, y, w, h = regions[name]["box"]
+        chains.append("[s%d]fps=%s,crop=%d:%d:%d:%d,scale=iw*%d:ih*%d:flags=lanczos,format=gray[o%d]"
+                      % (i, fps, w, h, x, y, regions[name]["scale"], regions[name]["scale"], i))
+    cmd = ["ffmpeg", "-v", "error", "-y", "-ss", str(start)]
+    if end:
+        cmd += ["-t", str(end - start)]
+    cmd += ["-i", str(video), "-filter_complex", ";".join(["[0:v]null[v]"] + chains)]
+    for i, name in enumerate(names):
+        (frames / name).mkdir(exist_ok=True)
+        cmd += ["-map", "[o%d]" % i, str(frames / name / "%05d.png")]
+    run(cmd)
+
+
+TESSDATA_URL = "https://github.com/tesseract-ocr/tessdata_best/raw/main/eng.traineddata"
+TESSDATA_CACHE = Path.home() / ".cache" / "video-recon" / "tessdata"
+
+
+def tessdata_env():
+    """The host's tesseract package ships no `eng` model (only afr/osd): fetch tessdata_best once into
+    ~/.cache/video-recon/tessdata unless TESSDATA_PREFIX or a system model already provides it."""
+    import os
+    import urllib.request
+
+    env = dict(os.environ, OMP_THREAD_LIMIT="1")  # one thread per tesseract; many processes
+    if "TESSDATA_PREFIX" in env or Path("/usr/share/tessdata/eng.traineddata").exists():
+        return env
+    if not (TESSDATA_CACHE / "eng.traineddata").exists():
+        TESSDATA_CACHE.mkdir(parents=True, exist_ok=True)
+        sys.stderr.write("video-recon: fetching eng.traineddata -> %s\n" % TESSDATA_CACHE)
+        urllib.request.urlretrieve(TESSDATA_URL, TESSDATA_CACHE / "eng.traineddata")
+    env["TESSDATA_PREFIX"] = str(TESSDATA_CACHE)
+    return env
+
+
+def tesseract(png, psm, env):
+    r = subprocess.run(["tesseract", str(png), "-", "--psm", str(psm), "-l", "eng"],
+                       capture_output=True, text=True, env=env)
+    return r.stdout
+
+
+def ocr_all(frames, regions, fps, start, jobs):
+    """{region: [(t, text)]}; frames identical to the previous one reuse its OCR text."""
+    result = {}
+    env = tessdata_env()
+    for name, cfg in regions.items():
+        files = sorted((frames / name).glob("*.png"))
+        digests, todo, texts = {}, [], {}
+        for f in files:
+            d = hashlib.md5(f.read_bytes()).hexdigest()
+            digests[f] = d
+            if d not in texts and d not in {t[0] for t in todo}:
+                todo.append((d, f))
+        with ThreadPoolExecutor(jobs) as pool:
+            for (d, _), txt in zip(todo, pool.map(lambda t: tesseract(t[1], cfg["psm"], env), todo)):
+                texts[d] = txt
+        result[name] = [(round(start + i / fps, 2), texts[digests[f]]) for i, f in enumerate(files)]
+    return result
+
+
+def derive_events(ocr, steps):
+    """Raw per-sample OCR -> change events (tracker stage, zone, gossip, npc box, chat lines)."""
+    ev = []
+    # tracker: a stage must be seen on 2 consecutive samples before it counts
+    last, pending = None, None
+    for t, text in ocr.get("tracker", []):
+        stage, title, desc = parse_tracker(text)
+        if not title:
+            continue
+        step = steps.match(title, desc) if steps else None
+        if steps and not step:
+            continue  # a half-read tracker frame; the next sample is whole
+        key = step["step_id"] if step else (stage, norm(title))
+        if key == last:
+            pending = None
+            continue
+        if pending and pending[0] == key:
+            ev.append({"t": pending[1], "kind": "stage", "text": "Stage %s / %s / %s" % (stage, title, desc),
+                       "step": step, "ocr_stage": stage})
+            last, pending = key, None
+        else:
+            pending = (key, t)
+    # zone text: change events, ignoring empty/garbage
+    last = None
+    for t, text in ocr.get("zone", []):
+        z = clean_zone(text)
+        if len(z) >= 4 and (last is None or similar(z, last) < 0.8):
+            ev.append({"t": t, "kind": "zone", "text": z})
+            last = z
+    # gossip / npc box: emit when the (normalised) text changes materially, stays for 2 samples
+    for region, kind in (("gossip", "gossip"), ("npcbox", "npcbox")):
+        last, pending = "", None
+        for t, text in ocr.get(region, []):
+            z = "\n".join(ln.strip() for ln in text.splitlines() if ln.strip())
+            if region == "npcbox":
+                sp = split_speaker(z)
+                z = "%s\n%s" % sp if sp else ""
+            n = norm(z)
+            if len(n) < 12:
+                if len(n) < 4:
+                    last = ""
+                pending = None
+                continue
+            if last and similar(z, last) > 0.8:
+                pending = None
+                continue
+            if pending and similar(z, pending[0]) > 0.8:
+                ev.append({"t": pending[1], "kind": kind, "text": pending[0]})
+                last, pending = pending[0], None
+            else:
+                pending = (z, t)
+    # chat: key a line by its in-game clock; keep the first sample time and the best (longest) text
+    seen = {}
+    for t, text in ocr.get("chat", []):
+        for clock, line in parse_chat(text):
+            for k in seen:
+                if k[0] == clock and similar(seen[k]["raw"], line) > 0.5:
+                    if len(line) > len(seen[k]["raw"]):
+                        seen[k]["raw"] = line
+                    break
+            else:
+                seen[(clock, len(seen))] = {"t": t, "clock": clock, "raw": line}
+    for k, v in seen.items():
+        m = SAY_RE.match(v["raw"])
+        e = {"t": v["t"], "clock": v["clock"], "text": v["raw"]}
+        if m:
+            e.update(kind="chat", speaker=m["who"], verb=m["verb"], line=m["text"])
+        else:
+            words = [w for w in re.findall(r"[A-Za-z]{3,}", v["raw"])]
+            if len(words) < 2 or sum(c.isalnum() or c.isspace() for c in v["raw"]) < 0.7 * len(v["raw"]):
+                continue  # OCR debris
+            e.update(kind="system")
+        ev.append(e)
+    return sorted(ev, key=lambda e: e["t"])
+
+
+# ----------------------------------------------------------------------------- merge
+
+def merge(speech, ocr_events, index, steps_note, start_offset, seed, threshold, player, drop):
+    """One time-ordered list. Speech segments carry voice time; a chat line with the same row id within
+    20 s is folded into the speech event (chat_t, speaker), otherwise it stands as its own event."""
+    events = []
+    for seg in speech:
+        m = index.match(seg["text"], drop, threshold, seed) if index else None
+        events.append({"t": round(start_offset + seg["start"], 2), "end": round(start_offset + seg["end"], 2),
+                       "kind": "line", "source": "speech", "text": seg["text"], "match": m,
+                       "confidence": m["confidence"] if m else 0.0})
+    chat_lines = []
+    for e in ocr_events:
+        if e["kind"] == "chat":
+            m = index.match(e["line"], drop, threshold, seed) if index else None
+            chat_lines.append((e, m))
+        elif e["kind"] == "stage":
+            events.append({"t": e["t"], "kind": "stage", "source": "ocr-tracker", "text": e["text"],
+                           "match": e.get("step"), "confidence": e["step"]["confidence"] if e.get("step") else 0.0})
+        elif e["kind"] in ("gossip", "npcbox"):
+            lines = [ln for ln in e["text"].splitlines() if ln.strip()]
+            whole = index.match(" ".join(lines), drop, threshold, seed) if index else None
+            opts = []
+            for ln in lines:
+                m = index.match(ln, drop, max(threshold, 0.85), seed) if index and len(norm(ln)) >= 6 else None
+                if m and (not whole or m["id"] != whole["id"]):
+                    opts.append({"line": ln, "match": m})
+            events.append({"t": e["t"], "kind": e["kind"], "source": "ocr-" + e["kind"], "text": e["text"],
+                           "match": whole, "option_matches": opts,
+                           "confidence": whole["confidence"] if whole else 0.0})
+        elif e["kind"] == "zone":
+            events.append({"t": e["t"], "kind": "zone", "source": "ocr-zone", "text": e["text"], "match": None,
+                           "confidence": 0.0})
+        elif e["kind"] == "system":
+            events.append({"t": e["t"], "kind": "system", "source": "ocr-chat", "text": e["text"], "match": None,
+                           "confidence": 0.0, "clock": e["clock"]})
+    for e, m in chat_lines:
+        fold = None
+        if m:
+            for ev in events:
+                if (ev["kind"] == "line" and ev["match"] and ev["match"]["id"] == m["id"]
+                        and abs(ev["t"] - e["t"]) <= 20 and "chat_t" not in ev):
+                    fold = ev
+                    break
+        if fold:
+            fold.update(chat_t=e["t"], speaker=e["speaker"], clock=e["clock"], chat_text=e["line"])
+            if m["confidence"] > fold["confidence"]:
+                fold["match"], fold["confidence"] = m, m["confidence"]
+        else:
+            events.append({"t": e["t"], "kind": "line", "source": "chat", "speaker": e["speaker"],
+                           "clock": e["clock"], "text": e["line"], "match": m,
+                           "confidence": m["confidence"] if m else 0.0})
+    # speech-only gaps stay flagged
+    for ev in events:
+        if ev["kind"] == "line" and not ev["match"]:
+            ev["flag"] = "unmatched"
+    return sorted(events, key=lambda e: e["t"])
+
+
+def fmt_t(t):
+    return "%d:%05.2f" % (int(t // 60), t % 60)
+
+
+def to_markdown(events, title):
+    rows = ["# %s" % title, "", "| t | kind | source | text | id | col | sound | conf |", "|---|---|---|---|---|---|---|---|"]
+    for e in events:
+        m = e.get("match") or {}
+        text = e["text"].replace("|", "\\|").replace("\n", " / ")
+        if e.get("speaker"):
+            text = "**%s**: %s" % (e["speaker"], text)
+        if e["kind"] == "stage" and m:
+            ident, col, snd = "step %s" % m["step_id"], "", ""
+        elif m:
+            ident, col, snd = str(m["id"]), m["column"], "/".join(str(x) for x in (m["sound1"], m["sound2"]) if x)
+        else:
+            ident = col = snd = ""
+        flag = " (%s)" % e["flag"] if e.get("flag") else ""
+        extra = ""
+        for o in e.get("option_matches", []):
+            extra += " [option %r = %s]" % (o["line"], o["match"]["id"])
+        rows.append("| %s | %s | %s | %s%s%s | %s | %s | %s | %s |" % (
+            fmt_t(e["t"]), e["kind"], e["source"], text, extra.replace("|", "\\|"), flag, ident, col, snd,
+            ("%.2f" % e["confidence"]) if e["confidence"] else ""))
+    return "\n".join(rows) + "\n"
+
+
+# ----------------------------------------------------------------------------- CLI
+
+def die(msg):
+    sys.stderr.write("video-recon: %s\n" % msg)
+    sys.exit(2)
+
+
+def main():
+    import click
+
+    window = [
+        click.option("--start", type=float, default=0.0, show_default=True, help="video seconds"),
+        click.option("--end", type=float, default=0.0, help="video seconds; 0 = to the end"),
+        click.option("--out", "out_dir", type=click.Path(path_type=Path), default=ROOT / "build" / "video-recon",
+                     show_default=True, help="output dir (git-ignored build/ by default)"),
+    ]
+    matching = [
+        click.option("--broadcast-dump", type=click.Path(exists=True), help="mysql -N dump of broadcast_text"),
+        click.option("--seed-ids", help="candidate id range tried before the full table, e.g. 143630-143700"),
+        click.option("--threshold", type=float, default=0.62, show_default=True),
+        click.option("--player-name", multiple=True, help="the narrator's character name (dropped before matching)"),
+        click.option("--scenario-id", type=int, default=0, help="ScenarioStep.ScenarioID for tracker mapping"),
+        click.option("--steps-json", type=click.Path(exists=True), help="wowdb2 --json find ScenarioStep output"),
+        click.option("--dbc", help="DB2 dir for wowdb2 (default data/dbc/enUS of this checkout)"),
+    ]
+
+    def opts(fns):
+        def deco(f):
+            for o in reversed(fns):
+                f = o(f)
+            return f
+        return deco
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """Retail gameplay video -> reconstruction timeline (speech + on-screen text)."""
+
+    @cli.command()
+    @click.argument("video", type=click.Path(exists=True, path_type=Path))
+    @opts(window)
+    @click.option("--model", default="large-v3", show_default=True)
+    @click.option("--device", type=click.Choice(["cuda", "cpu"]), default="cuda", show_default=True)
+    @click.option("--prompt", default="", help="whisper initial prompt: lore names bias the spelling")
+    def speech(video, start, end, out_dir, model, device, prompt):
+        """Extract the audio window and transcribe it (speech.json, times relative to --start)."""
+        out_dir.mkdir(parents=True, exist_ok=True)
+        wav = out_dir / "audio.wav"
+        extract_audio(video, start, end, wav)
+        segs = transcribe(wav, model, prompt, device)
+        (out_dir / "speech.json").write_text(json.dumps({"start": start, "model": model, "segments": segs}, indent=1))
+        click.echo("speech: %d segments -> %s" % (len(segs), out_dir / "speech.json"))
+
+    @cli.command()
+    @click.argument("video", type=click.Path(exists=True, path_type=Path))
+    @opts(window)
+    @click.option("--fps", type=float, default=1.0, show_default=True)
+    @click.option("--regions", "regions_file", type=click.Path(exists=True), help="JSON overriding REGIONS")
+    @click.option("--jobs", type=int, default=16, show_default=True)
+    @click.option("--keep-frames", is_flag=True)
+    def ocr(video, start, end, out_dir, fps, regions_file, jobs, keep_frames):
+        """OCR the fixed UI regions of sampled frames (ocr.json: raw samples, changes derived on merge)."""
+        regions = json.loads(Path(regions_file).read_text()) if regions_file else REGIONS
+        out_dir.mkdir(parents=True, exist_ok=True)
+        frames = out_dir / "frames"
+        shutil.rmtree(frames, ignore_errors=True)
+        extract_regions(video, start, end, fps, regions, frames)
+        raw = ocr_all(frames, regions, fps, start, jobs)
+        if not keep_frames:
+            shutil.rmtree(frames, ignore_errors=True)
+        (out_dir / "ocr.json").write_text(json.dumps({"start": start, "fps": fps, "samples": raw}))
+        click.echo("ocr: %s -> %s" % ({k: len(v) for k, v in raw.items()}, out_dir / "ocr.json"))
+
+    @cli.command("merge")
+    @opts(window[2:])
+    @opts(matching)
+    @click.option("--title", default="Reconstruction timeline")
+    def merge_cmd(out_dir, broadcast_dump, seed_ids, threshold, player_name, scenario_id, steps_json, dbc, title):
+        """Match speech.json + ocr.json against the game rows and write timeline.json / timeline.md."""
+        seed = parse_seed(seed_ids)
+        sp = json.loads((out_dir / "speech.json").read_text()) if (out_dir / "speech.json").exists() else None
+        oc = json.loads((out_dir / "ocr.json").read_text()) if (out_dir / "ocr.json").exists() else None
+        if not sp and not oc:
+            die("no speech.json or ocr.json in %s (run `speech`/`ocr` first)" % out_dir)
+        index = None
+        try:
+            rows = load_dump(broadcast_dump) if broadcast_dump else fetch_dump(seed, out_dir / "broadcast.tsv")
+            index = BroadcastIndex(rows)
+        except (OSError, subprocess.CalledProcessError, FileNotFoundError) as e:
+            click.echo("video-recon: no broadcast_text (%s); lines stay unmatched. Pass --broadcast-dump <tsv>" % e, err=True)
+        steps = None
+        if scenario_id or steps_json:
+            steps = StepIndex(load_steps(scenario_id, steps_json, dbc))
+        ocr_events = derive_events({k: [tuple(x) for x in v] for k, v in oc["samples"].items()}, steps) if oc else []
+        speech_start = sp["start"] if sp else 0.0
+        segs = sp["segments"] if sp else []
+        events = merge(segs, ocr_events, index, None, speech_start, seed, threshold, None, tuple(player_name))
+        (out_dir / "timeline.json").write_text(json.dumps(events, indent=1))
+        (out_dir / "timeline.md").write_text(to_markdown(events, title))
+        click.echo("merge: %d events (%d lines, %d matched) -> %s" % (
+            len(events), sum(e["kind"] == "line" for e in events),
+            sum(e["kind"] == "line" and bool(e["match"]) for e in events), out_dir / "timeline.md"))
+
+    @cli.command("run")
+    @click.argument("video", type=click.Path(exists=True, path_type=Path))
+    @opts(window)
+    @opts(matching)
+    @click.option("--model", default="large-v3", show_default=True)
+    @click.option("--device", type=click.Choice(["cuda", "cpu"]), default="cuda")
+    @click.option("--prompt", default="")
+    @click.option("--fps", type=float, default=1.0)
+    @click.option("--title", default="Reconstruction timeline")
+    @click.pass_context
+    def run_cmd(ctx, video, start, end, out_dir, model, device, prompt, fps, title, **m):
+        """speech + ocr + merge in one go."""
+        ctx.invoke(speech, video=video, start=start, end=end, out_dir=out_dir, model=model, device=device, prompt=prompt)
+        ctx.invoke(ocr, video=video, start=start, end=end, out_dir=out_dir, fps=fps, regions_file=None, jobs=16,
+                   keep_frames=False)
+        ctx.invoke(merge_cmd, out_dir=out_dir, title=title, **m)
+
+    cli()
+
+
+if __name__ == "__main__":
+    main()
