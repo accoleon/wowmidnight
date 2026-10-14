@@ -56,3 +56,9 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
   literally "Walk with Umbric and Alleria"). Zygor's path for it (UiMap "Void Elf Scenario"):
   `49.59,73.87` -> `49.91,75.43` -> `49.33,76.66` (the stage-2 goal point), then `50.15,74.91` and the void
   portal at `48.97,72.91` for stage 3 ("Use the void portal").
+
+## Media manifest (not in git; item 530)
+
+| file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
+|---|---|---|---|
+| `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp, 2026-10-14) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
