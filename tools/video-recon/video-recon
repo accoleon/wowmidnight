@@ -576,7 +576,9 @@ def merge(speech, ocr_events, index, steps_note, start_offset, seed, threshold, 
             opts = []
             for ln in lines:
                 ln = clean_option(ln)
-                m = index.match(ln, drop, max(threshold, 0.8), seed) if index and len(norm(ln)) >= 8 else None
+                # an option row sits next to its gossip text row: seed the search there
+                near = (whole["id"] - 5, whole["id"] + 5) if whole else seed
+                m = index.match(ln, drop, max(threshold, 0.8), near) if index and len(norm(ln)) >= 8 else None
                 if m and (not whole or m["id"] != whole["id"]):
                     opts.append({"line": ln, "match": m})
             events.append({"t": e["t"], "kind": e["kind"], "source": "ocr-" + e["kind"], "text": e["text"],
