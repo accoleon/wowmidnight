@@ -75,7 +75,10 @@ if [ "$do_compile" = 1 ]; then
         --client "$repo/client/_retail_" \
         --dbc "${DBC_DIR:-$repo/data/dbc/enUS}" \
         --kind routes \
+        --db "docker exec $container mysql -uroot -ptrinitycore world -N -e" \
         --out "$out" --coverage --sql
+    # `--db` is passed explicitly on purpose (item 505): compile_guides runs the unlocated-step
+    # fallback (npc spawn -> quest POI -> stand) only when --db is on its command line.
 fi
 
 if [ ! -s "$routes" ]; then
