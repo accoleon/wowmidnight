@@ -20,6 +20,11 @@ Outputs go to `--out` (default `build/video-recon/`, git-ignored): `audio.wav`, 
 | `ocr VIDEO --start S --end E --fps 1` | one ffmpeg pass cuts 5 regions, tesseract per sample (identical frames reuse their text) | ~100 s |
 | `merge` | derive changes from the OCR, match to the game rows, write the timeline; re-run it freely (no video, no GPU) | ~10-20 s with a TDB dump |
 | `run` | all three | |
+| `fetch URL --name N [--start --end]` | yt-dlp 1080p mp4 -> `/home/accoleon/wowmidnight-runtime/reference-media/N-<id>.mp4`; prints a `media.md` manifest row; skipped when the file and its `.sha256` sidecar match | network |
+| `spec --out DIR` | `timeline.json` -> `spec.json`: events with chain/ConversationLine ids, delays, trigger guesses (+evidence, alternatives), `confirmed: null`; re-running keeps reviewer edits | ~3 s |
+| `drafts --out DIR` | reviewed `spec.json` -> `DIR/drafts/{conversation,creature_text,skipped}.sql` (placeholders, triggers as comments) | instant |
+
+The workflow for agents (review, adoption, Phase B plan) is the skill `.omp/skills/wow-video-recon/SKILL.md`.
 
 ## The game rows (the matcher's side)
 
@@ -49,6 +54,15 @@ tracker to `ScenarioStep` ids; `--dbc` points `dev-tools/wowdb2` at a DB2 dir (a
 Whisper segments are joined when adjacent sentences together match one row better (whisper splits a row).
 A chat line is folded into the speech event it matches (`chat_t`, `speaker`); otherwise it stands alone.
 Speech with no row stays in the output flagged `unmatched` (commentary, music, the YouTuber's voice).
+
+## Disambiguation (`merge`, item 530 phase A)
+
+When several ids carry the same text, `merge` loads the client `ConversationLine` table (`wowdb2`, or
+`--conversation-json`) and re-picks with evidence: chain adjacency to neighbouring matched lines (+3, same chain
++1.5), speaker consistency (OCR'd speaker vs chain-mates / `--creature-text-dump` + `--names` owners), SoundKit
+cluster of the speaker's other lines, `--quest N --quest-bt-dump` scope. The matcher's pick needs a margin of 1.0 to
+be replaced; every re-pick records `match.disambiguation.reason`. Void Elf video: "Look out!" 54489 -> 135512
+(ConversationLine 15189, next of 15432 = 143647), the other ambiguous lines are listed in the evidence notes.
 
 ## Matching
 
