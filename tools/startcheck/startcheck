@@ -1,0 +1,316 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""startcheck - does the starter guide for a race/class land where it should? (roadmap item 506)
+
+Creates ONE bot with `.bots create`, logs it in, polls `.bots position` and passes as soon as the
+bot stands on --expect-map within --radius yards (2D) of --near; fails after --within seconds with the
+last position and the bot's guide lines from the server log. Everything goes through
+`tools/observe/observe` (a docker-exec RA console, one line per call, so calls are strictly sequential).
+Exit 0 pass, 1 fail, 2 usage/infra error. Never deletes a character (logout only, unless --keep).
+"""
+
+import json
+import math
+import os
+import random
+import re
+import string
+import sys
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import click
+from plumbum import local
+
+OBSERVE = Path(os.environ.get("STARTCHECK_OBSERVE") or Path(__file__).resolve().parents[1] / "observe" / "observe")
+
+# BotCommands.cpp HandleBotsPositionCommand (branch bots):
+#   "Bot '%s' is %s at (%.1f, %.1f, %.1f) map %u, orientation %.2f."   (%s = online|parked)
+_POS_RE = re.compile(
+    r"Bot '(?P<name>[^']+)' is (?P<state>online|parked) at \((?P<x>-?\d+\.\d), (?P<y>-?\d+\.\d), "
+    r"(?P<z>-?\d+\.\d)\) map (?P<map>\d+), orientation"
+)
+# HandleBotsCreateCommand: "Created bot '{}' (guid {}) on game account {}." / "Bot '{}' already exists ..."
+_CREATED_RE = re.compile(r"Created bot '[^']+' \(guid ")
+
+
+class InfraError(Exception):
+    """Exit 2: the console is unreachable, the create failed, the arguments are unusable."""
+
+
+@dataclass(frozen=True)
+class Pos:
+    name: str
+    online: bool
+    x: float
+    y: float
+    z: float
+    map: int
+
+
+def parse_position(text):
+    """The `.bots position` reply -> Pos, or None (bot unknown / error text / empty reply)."""
+    m = _POS_RE.search(text)
+    if m is None:
+        return None
+    return Pos(m["name"], m["state"] == "online", float(m["x"]), float(m["y"]), float(m["z"]), int(m["map"]))
+
+
+def parse_near(text):
+    m = re.fullmatch(r"\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*", text)
+    if m is None:
+        raise click.BadParameter(f"{text!r} is not X,Y")
+    return float(m[1]), float(m[2])
+
+
+def make_name(race, cls, rng, used):
+    """Letters-only, <=12 chars, never repeated within `used` (a WoW name has no digits)."""
+    tag = "".join(chr(ord("a") + int(d)) for d in f"{race}{cls}")  # digits -> letters
+    while True:
+        name = ("sc" + tag + "".join(rng.choice(string.ascii_lowercase) for _ in range(6)))[:12].capitalize()
+        if name not in used:
+            used.add(name)
+            return name
+
+
+_USED_NAMES = set()
+
+
+@dataclass
+class Case:
+    target: str
+    race: int
+    cls: int
+    expect_map: int
+    near: tuple
+    radius: float = 120.0
+    within: float = 120.0
+    poll: float = 10.0
+    name: str | None = None
+    quest: int | None = None
+    keep: bool = False
+    label: str = ""
+
+
+@dataclass
+class Result:
+    label: str
+    ok: bool
+    name: str = ""
+    elapsed: float = 0.0
+    last: Pos | None = None
+    reason: str = ""
+    quest_done: bool | None = None
+    guide_lines: list = field(default_factory=list)
+
+    def as_json(self):
+        p = self.last
+        return json.dumps({
+            "label": self.label, "ok": self.ok, "bot": self.name, "elapsed_s": round(self.elapsed, 1),
+            "reason": self.reason, "quest_rewarded": self.quest_done,
+            "last": None if p is None else {"online": p.online, "x": p.x, "y": p.y, "z": p.z, "map": p.map},
+            "guide_lines": self.guide_lines,
+        })
+
+
+class Observe:
+    """The runner seam: `__call__(*args) -> (rc, text)`. Tests inject a fake with the same shape."""
+
+    def __init__(self, target, exe=None):
+        self.target, self.exe = target, str(exe or OBSERVE)
+
+    def __call__(self, *args):
+        rc, out, err = local[self.exe][self.target, *args].run(retcode=None)
+        return rc, out + err
+
+
+def _console(obs, line, wait=20):
+    rc, text = obs("console", "--wait", str(wait), line)
+    return rc, text.strip()
+
+
+def _quest_rewarded(obs, name, quest):
+    sql = (f"select count(*) from character_queststatus_rewarded q join characters c on c.guid = q.guid "
+           f"where c.name = '{name}' and q.quest = {int(quest)}")
+    rc, text = obs("db", sql)
+    if rc != 0:
+        raise InfraError(f"quest query failed (rc {rc}): {text.strip()}")
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    return bool(lines) and lines[-1].strip().isdigit() and int(lines[-1].strip()) > 0
+
+
+def _guide_lines(obs, name):
+    rc, text = obs("logs", "--grep", f"'{name}'", "--lines", "40")
+    return [ln.rstrip() for ln in text.splitlines() if ln.strip()] if rc == 0 else [f"(log read failed rc {rc})"]
+
+
+def run_case(case, obs, clock=time.monotonic, sleep=time.sleep, rng=None):
+    """Run one case against `obs`; returns Result (raises InfraError for exit-2 conditions)."""
+    name = case.name or make_name(case.race, case.cls, rng or random.Random(), _USED_NAMES)
+    rc, text = _console(obs, f".bots create {name} {case.race} {case.cls}")
+    if rc != 0 or _CREATED_RE.search(text) is None:
+        raise InfraError(f"create failed (rc {rc}): {text}")
+    res = Result(case.label or f"{case.race}/{case.cls}", False, name)
+    try:
+        rc, text = _console(obs, f".bots login {name}")
+        if rc != 0:
+            raise InfraError(f"login failed (rc {rc}): {text}")
+        start = clock()
+        while True:
+            rc, text = _console(obs, f".bots position {name}")
+            if rc != 0 and not text:
+                raise InfraError(f"console unreachable (rc {rc})")
+            pos = parse_position(text)
+            if pos is not None:
+                res.last = pos
+            res.elapsed = clock() - start
+            if pos and pos.online and pos.map == case.expect_map and \
+                    math.hypot(pos.x - case.near[0], pos.y - case.near[1]) <= case.radius:
+                res.ok, res.reason = True, "on target"
+                if case.quest is not None:
+                    res.quest_done = _quest_rewarded(obs, name, case.quest)
+                    if not res.quest_done:
+                        # the position is right but the quest chain is not done yet: keep polling
+                        res.ok, res.reason = False, f"quest {case.quest} not rewarded"
+                if res.ok:
+                    break
+            elif pos is None:
+                res.reason = f"no position reply: {text[:200]}"
+            else:
+                res.reason = f"at map {pos.map} ({pos.x:.1f}, {pos.y:.1f}), {'online' if pos.online else 'parked'}"
+            if res.elapsed + case.poll > case.within:
+                break
+            sleep(case.poll)
+        if not res.ok:
+            res.guide_lines = _guide_lines(obs, name)
+    finally:
+        if not case.keep:
+            _console(obs, f".bots logout {name}")
+    return res
+
+
+def report(res):
+    p = res.last
+    where = "no position" if p is None else f"map {p.map} ({p.x:.1f}, {p.y:.1f}, {p.z:.1f}) {'online' if p.online else 'parked'}"
+    click.echo(f"{'PASS' if res.ok else 'FAIL'} {res.label} bot {res.name} after {res.elapsed:.0f}s: {where}")
+    if not res.ok:
+        click.echo(f"  reason: {res.reason}")
+        for ln in res.guide_lines:
+            click.echo(f"  | {ln}")
+
+
+_common = [
+    click.option("--poll", type=click.FloatRange(0.1), default=10, show_default=True, help="seconds between position polls"),
+    click.option("--keep", is_flag=True, help="leave the bot logged in (default: .bots logout; never deletes)"),
+    click.option("--json", "as_json", is_flag=True, help="print one JSON result line per case"),
+]
+
+
+def _apply(opts):
+    def deco(fn):
+        for o in reversed(opts):
+            fn = o(fn)
+        return fn
+    return deco
+
+
+class _Default(click.Group):
+    """`startcheck TARGET --race ...` is the default command; `matrix` is the one named subcommand."""
+
+    def parse_args(self, ctx, args):
+        if args and args[0] not in self.commands and args[0] not in ("-h", "--help"):
+            args = ["check", *args]
+        return super().parse_args(ctx, args)
+
+
+@click.group(cls=_Default, context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """startcheck - create one bot, let it follow its starter guide, check where it lands.
+
+    \b
+    startcheck TARGET --race N --class N --expect-map M --near X,Y [--radius 120] [--within 120]
+               [--name NAME] [--poll 10] [--quest ID] [--keep] [--json]      (options: `check --help`)
+    startcheck matrix TARGET cases.tsv [--poll 10] [--keep] [--json]
+
+    TARGET is `live` or a slice name (as for tools/observe/observe). Exit 0 pass, 1 fail, 2 infra/usage.
+    Example (void elf death knight lands in Stormwind): startcheck mySlice --race 34 --class 6
+    --expect-map 0 --near -8800,630
+    """
+
+
+@cli.command("check")
+@click.argument("target")
+@click.option("--race", type=int, required=True)
+@click.option("--class", "cls", type=int, required=True)
+@click.option("--expect-map", type=int, required=True, help="map id the bot must be on")
+@click.option("--near", required=True, help="X,Y the bot must be near (2D)")
+@click.option("--radius", type=float, default=120, show_default=True, help="yards (2D) from --near")
+@click.option("--within", type=float, default=120, show_default=True, help="seconds before FAIL")
+@click.option("--name", default=None, help="bot name (default: sc<race><class><random letters>)")
+@click.option("--quest", type=int, default=None, help="also require this quest rewarded (character_queststatus_rewarded)")
+@_apply(_common)
+def check(target, race, cls, expect_map, near, radius, within, name, quest, poll, keep, as_json):
+    """Create a bot of RACE/CLASS on TARGET and wait for it to land (default command)."""
+    case = Case(target, race, cls, expect_map, parse_near(near), radius, within, poll, name, quest, keep)
+    sys.exit(_run_cases([case], Observe(target), as_json))
+
+
+def parse_matrix(text, target, poll=10.0, keep=False):
+    """TSV: race class expect-map near [radius [within [label]]]; `#` comments and blank lines skipped."""
+    cases = []
+    for n, raw in enumerate(text.splitlines(), 1):
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        f = [c.strip() for c in raw.split("\t")]
+        if len(f) < 4:
+            raise click.UsageError(f"matrix line {n}: need race, class, expect-map, near (tab separated)")
+        f += [""] * (7 - len(f))
+        try:
+            cases.append(Case(target, int(f[0]), int(f[1]), int(f[2]), parse_near(f[3]),
+                              float(f[4] or 120), float(f[5] or 120), poll, None, None, keep,
+                              f[6] or f"{f[0]}/{f[1]}"))
+        except ValueError as e:
+            raise click.UsageError(f"matrix line {n}: {e}") from None
+    return cases
+
+
+@cli.command("matrix")
+@click.argument("target")
+@click.argument("tsv", type=click.Path(exists=True, dir_okay=False))
+@_apply(_common)
+def matrix(target, tsv, poll, keep, as_json):
+    """Run every case in TSV (race, class, expect-map, near, radius, within, label) one after another.
+
+    Columns are tab separated; radius/within/label may be omitted or empty; `#` lines are comments.
+    Exit 1 if any case fails (2 on an infra error, which aborts the run).
+    """
+    cases = parse_matrix(Path(tsv).read_text(), target, poll, keep)
+    if not cases:
+        raise click.UsageError("no cases in the matrix file")
+    sys.exit(_run_cases(cases, Observe(target), as_json))
+
+
+def _run_cases(cases, obs, as_json, **kw):
+    results = []
+    try:
+        for c in cases:
+            res = run_case(c, obs, **kw)
+            results.append(res)
+            click.echo(res.as_json()) if as_json else report(res)
+    except InfraError as e:
+        click.echo(f"startcheck: {e}", err=True)
+        return 2
+    if len(results) > 1 and not as_json:
+        click.echo(f"{'label':<24} {'result':<6} {'secs':>5}  bot")
+        for r in results:
+            click.echo(f"{r.label:<24} {'PASS' if r.ok else 'FAIL':<6} {r.elapsed:>5.0f}  {r.name}")
+        click.echo(f"{sum(not r.ok for r in results)} of {len(results)} failed")
+    return 1 if any(not r.ok for r in results) else 0
+
+
+if __name__ == "__main__":
+    cli()
