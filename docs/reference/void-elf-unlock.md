@@ -62,3 +62,13 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
 | file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
 |---|---|---|---|
 | `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp, 2026-10-14) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
+- Stage 2 continued (user, video): the player walks **with** Umbric and Alleria along a short, non-straight
+  path to a **cube** (an object with an animation). There Umbric says *"Take this cube, for instance..."*
+  (**143646**) and Alleria *"Careful, Umbric. Answers to such mysteries often come at a price."* (**143647**),
+  then Alleria **yells** (red chat text) *"Look out!"* - several female-voice "Look out!" rows exist
+  (135512 SoundKit 87492, 136326, 136327, 137387 SoundKit 97570); the right one is still to be pinned (the
+  sound kit heard in the video, or the creature_text/Conversation row that uses it).
+- Then the tracker shows **"Stage 3" / "Revelations" / "Use the void portal"** (ScenarioStep 3490, criteria
+  tree 62874) - speech-to-text timing (item 530) gives the exact moment - and **Nether-Prince Durzaan** says
+  *"At last... the future I foresaw has come to pass. Thank you for opening the way."* (**141052**,
+  SoundKit 94328).
