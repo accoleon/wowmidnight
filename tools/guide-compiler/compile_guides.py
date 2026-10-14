@@ -798,6 +798,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
     for order, lines in blocks:
         # A `click` line borrows these from the block's own objective lines.
         block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
+        # Item 508: a line that is only `only if <expr>` gates the whole step block.
+        block_only = [m.group(1).strip() for m in map(ZYP_STANDALONE_ONLY_RE.match, lines) if m]
 
         for s in lines:
             # structured directives start with a known keyword
@@ -926,6 +928,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 bq = ZYP_BARE_Q_RE.search(s)
                 if bq:
                     rec["quest_id"] = int(bq.group(1))
+            # Item 508: the line's own `|only if` / `|complete` / `|future` (plus the block's).
+            rec["conditions"] = line_conditions(s, block_only)
             records.append(rec)
     return records
 
@@ -1771,6 +1775,8 @@ def main():
                     help="cross-check the converted positions against the world DB's spawns "
                          "(SELECT-only through --db) and print/write the report")
     args = ap.parse_args()
+    # Item 508: the location fallback queries the world DB only when --db was given on the command line.
+    args.db_given = any(a == "--db" or a.startswith("--db=") for a in sys.argv[1:])
 
     addons = os.path.join(args.client, "Interface", "AddOns")
     # `dungeons` has to scan *every* guide file: the dungeon bodies live in the
@@ -2393,6 +2399,388 @@ def split_zygor_name(raw):
     return (name or None), (raw if (uncovered or counted) else None)
 
 
+# --- Roadmap item 508: step conditions (side table bot_guide_step_condition) ------------------
+#
+# A Zygor line carries `|only if <expr>`, `|complete <expr>` and `|future`. The expression is Lua
+# (Parser.lua:1513 MakeCondition); the server has no Lua, so it is compiled here to a tiny typed
+# predicate: an OR of ANDs. Rows with the same (step_id, role, alt) are ANDed, the alts of one
+# (step_id, role) are ORed. A test the server cannot evaluate is kept as kind='unparsed' with its
+# text in `raw` - never dropped, never a compile failure.
+
+COND_MAX_ALTS = 16
+COND_TOKEN_RE = re.compile(
+    r"""\s*(?:(?P<cmp>>=|<=|==|~=|>|<)|(?P<range>\d+-\d+)|(?P<num>\d+(?:\.\d+)?)"""
+    r"""|(?P<str>"[^"]*"|'[^']*')|(?P<word>[A-Za-z_][A-Za-z0-9_.:]*)|(?P<p>[(),/]))""")
+ZYP_STANDALONE_ONLY_RE = re.compile(r"^only if\s+([^|]+)$")
+ZYP_INLINE_COND_RE = re.compile(r"\|\s*(only if|complete)\s+([^|]*)")
+ZYP_FUTURE_RE = re.compile(r"\|\s*future\b")
+# Alliance=0 / Horde=1 is ChrRaces.Alliance (checked in ChrRaces.db2) and TeamId.
+COND_FACTIONS = {"alliance": 0, "horde": 1}
+# word -> ChrRaces ids (ChrRaces.db2 via wowdb2; a race with a faction variant lists both, which
+# parse_condition expands to an OR). Ids: 24/25/26 Pandaren, 52/70 Dracthyr, 84/85 Earthen,
+# 86/91 Haranir.
+COND_RACES = {
+    "human": (1,), "orc": (2,), "dwarf": (3,), "nightelf": (4,), "undead": (5,), "scourge": (5,),
+    "tauren": (6,), "gnome": (7,), "troll": (8,), "goblin": (9,), "bloodelf": (10,),
+    "draenei": (11,), "worgen": (22,), "pandaren": (24, 25, 26), "nightborne": (27,),
+    "highmountaintauren": (28,), "voidelf": (29,), "lightforgeddraenei": (30,),
+    "zandalaritroll": (31,), "kultiran": (32,), "darkirondwarf": (34,), "vulpera": (35,),
+    "magharorc": (36,), "mechagnome": (37,), "dracthyr": (52, 70), "earthen": (84, 85),
+    "haranir": (86, 91),
+}
+# Parser.lua:593 completedq / :664 haveq / :647 readyq: several arguments are an OR of each id.
+COND_QUEST_FNS = {"completedq": "quest_completed", "haveq": "quest_active", "readyq": "quest_ready"}
+# Parser.lua:798 curcount(currencyId) and :776 itemcount(...itemIds) (summed; one id only here).
+COND_COUNT_FNS = {"curcount": "currency", "itemcount": "item"}
+
+
+class CondError(Exception):
+    pass
+
+
+def tokenize_condition(text):
+    """`[(kind, text, start, end)]` or None when a character is outside the grammar. Never raises."""
+    toks, pos, n = [], 0, len(text)
+    while True:
+        m = COND_TOKEN_RE.match(text, pos)
+        if not m:
+            return toks if not text[pos:].strip() else None
+        kind = m.lastgroup
+        toks.append((kind, m.group(kind), m.start(kind), m.end(kind)))
+        pos = m.end()
+        if pos >= n and not text[pos:].strip():
+            return toks
+
+
+class _CondParser:
+    def __init__(self, text, toks):
+        self.text, self.toks, self.i = text, toks, 0
+
+    def peek(self):
+        return self.toks[self.i] if self.i < len(self.toks) else None
+
+    def word_is(self, t, w):
+        return t is not None and t[0] == "word" and t[1].lower() == w
+
+    def expect(self, kind, val=None):
+        t = self.peek()
+        if t is None or t[0] != kind or (val is not None and t[1] != val):
+            raise CondError("expected " + (val or kind))
+        self.i += 1
+        return t
+
+    def parse(self):
+        node = self.expr()
+        if self.peek() is not None:
+            raise CondError("trailing tokens")
+        return node
+
+    def expr(self):
+        parts = [self.conj()]
+        while self.word_is(self.peek(), "or"):
+            self.i += 1
+            parts.append(self.conj())
+        return parts[0] if len(parts) == 1 else ("or", parts)
+
+    def conj(self):
+        parts = [self.neg()]
+        while self.word_is(self.peek(), "and"):
+            self.i += 1
+            parts.append(self.neg())
+        return parts[0] if len(parts) == 1 else ("and", parts)
+
+    def neg(self):
+        if self.word_is(self.peek(), "not"):
+            self.i += 1
+            return ("not", self.neg())
+        return self.atom()
+
+    def atom(self):
+        t = self.peek()
+        if t is None:
+            raise CondError("unexpected end")
+        if t[0] == "p" and t[1] == "(":
+            self.i += 1
+            node = self.expr()
+            self.expect("p", ")")
+            return node
+        if t[0] != "word" or t[1].lower() in ("and", "or", "not"):
+            raise CondError("unexpected token")
+        self.i += 1
+        end, args = t[3], None
+        nxt = self.peek()
+        if nxt is not None and nxt[0] == "p" and nxt[1] == "(":
+            self.i += 1
+            args, cur = [], []
+            while True:
+                a = self.peek()
+                if a is None or (a[0] == "p" and a[1] == "(") or a[0] == "cmp":
+                    raise CondError("bad argument list")
+                self.i += 1
+                end = a[3]
+                if a[0] == "p" and a[1] == ")":
+                    if cur or args:
+                        args.append(cur)
+                    break
+                if a[0] == "p" and a[1] == ",":
+                    args.append(cur)
+                    cur = []
+                else:
+                    cur.append(a)
+        cmp_op = rhs = None
+        c = self.peek()
+        if c is not None and c[0] == "cmp":
+            self.i += 1
+            rhs = self.peek()
+            if rhs is None or rhs[0] not in ("num", "word", "str"):
+                raise CondError("bad comparison")
+            self.i += 1
+            cmp_op, end = c[1], rhs[3]
+        return ("atom", self.text[t[2]:end].strip(), t[1], args, cmp_op, rhs)
+
+
+def _test(kind, arg1=None, arg2=None, op=None, raw=None):
+    return {"kind": kind, "arg1": arg1, "arg2": arg2, "op": op, "negate": 0, "raw": raw}
+
+
+def _atom_tests(node):
+    """The tests an atom stands for, ORed. Anything the server cannot evaluate is one 'unparsed'."""
+    _t, raw, name, args, cmp_op, rhs = node
+    low = name.lower()
+    unparsed = [_test("unparsed", raw=raw)]
+    if args is None and cmp_op is None:
+        if low in CLASS_BY_SEGMENT_LOWER:
+            return [_test("class", CLASS_BY_SEGMENT_LOWER[low])]
+        if low in COND_FACTIONS:
+            return [_test("faction", COND_FACTIONS[low])]
+        if low in COND_RACES:
+            return [_test("race", rid) for rid in COND_RACES[low]]
+        return unparsed
+    if args is None:
+        return unparsed
+    ids = []
+    for a in args:
+        if len(a) != 1 or a[0][0] != "num" or not a[0][1].isdigit():
+            return unparsed
+        ids.append(int(a[0][1]))
+    if not ids:
+        return unparsed
+    if low in COND_QUEST_FNS and cmp_op is None:
+        return [_test(COND_QUEST_FNS[low], i) for i in ids]
+    if low in COND_COUNT_FNS and len(ids) == 1:
+        if cmp_op is None:
+            return [_test(COND_COUNT_FNS[low], ids[0], 0, ">")]
+        if rhs[0] == "num" and rhs[1].isdigit():
+            return [_test(COND_COUNT_FNS[low], ids[0], int(rhs[1]), cmp_op)]
+    return unparsed
+
+
+CLASS_BY_SEGMENT_LOWER = {k.lower(): v for k, v in CLASS_BY_SEGMENT.items()}
+
+
+def _dnf(node, neg):
+    kind = node[0]
+    if kind == "not":
+        return _dnf(node[1], not neg)
+    if kind == "atom":
+        tests = _atom_tests(node)
+        if neg:   # not (a or b) == not a and not b
+            return [[dict(t, negate=1) for t in tests]]
+        return [[t] for t in tests]
+    parts = [_dnf(c, neg) for c in node[1]]
+    if (kind == "and") != neg:
+        acc = [[]]
+        for part in parts:
+            acc = [a + b for a in acc for b in part]
+            if len(acc) > COND_MAX_ALTS:
+                raise CondError("too many alternatives")
+        return acc
+    acc = [alt for part in parts for alt in part]
+    if len(acc) > COND_MAX_ALTS:
+        raise CondError("too many alternatives")
+    return acc
+
+
+def parse_condition(text):
+    """Compile a Zygor condition string to rows `{alt, kind, arg1, arg2, op, negate, raw}`.
+
+    OR-of-ANDs: rows of one `alt` are ANDed, the alts are ORed. `not` is pushed onto the tests
+    (`negate`). A token outside the grammar, an over-deep nesting or a DNF over COND_MAX_ALTS
+    alternatives turns the WHOLE expression into one `unparsed` row holding the text. Never raises.
+    """
+    text = (text or "").strip()
+    if not text:
+        return []
+    try:
+        toks = tokenize_condition(text)
+        if not toks:
+            raise CondError("untokenizable")
+        alts = _dnf(_CondParser(text, toks).parse(), False)
+    except (CondError, RecursionError):
+        return [dict(_test("unparsed", raw=text), alt=0)]
+    rows, seen = [], set()
+    for alt in alts:
+        key, tests = [], []
+        for t in alt:
+            k = (t["kind"], t["arg1"], t["arg2"], t["op"], t["negate"], t["raw"])
+            if k not in key:
+                key.append(k)
+                tests.append(t)
+        if tuple(key) in seen:
+            continue
+        seen.add(tuple(key))
+        for t in tests:
+            rows.append(dict(t, alt=len(seen) - 1))
+    return rows
+
+
+def _and_text(exprs):
+    return exprs[0] if len(exprs) == 1 else " and ".join("(%s)" % e for e in exprs)
+
+
+def line_conditions(line, block_only=()):
+    """The condition rows of one record: its line's directives plus the block's standalone `only if`."""
+    only, complete, future = list(block_only), [], False
+    for role, expr in ZYP_INLINE_COND_RE.findall(line):
+        (only if role == "only if" else complete).append(expr.strip())
+    future = ZYP_FUTURE_RE.search(line) is not None
+    rows = []
+    for role, exprs in (("only", [e for e in only if e]), ("complete", [e for e in complete if e])):
+        if exprs:
+            rows += [dict(r, role=role) for r in parse_condition(_and_text(exprs))]
+    if future:
+        rows.append(dict(_test("future"), role="future", alt=0))
+    return rows
+
+
+def condition_insert_sql(i, r):
+    """The `bot_guide_step_condition` INSERTs of one leveling step row (id `i`)."""
+    for c in r.get("conditions") or ():
+        yield ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,op,negate,raw) "
+               "VALUES (%d,%s,%d,%s,%s,%s,%s,%d,%s);\n"
+               % (i, sqlq(c["role"]), c["alt"], sqlq(c["kind"]), sqlq(c["arg1"]), sqlq(c["arg2"]),
+                  sqlq(c["op"]), c["negate"], sqlq(c["raw"])))
+
+
+def condition_name(raw):
+    """The function or word an unparsed row is about (for the census)."""
+    m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_.:]*)", raw or "")
+    return m.group(1).lower() if m else (raw or "")
+
+
+def condition_report(records):
+    """Printable lines: condition rows by role x kind, and the top unparsed names."""
+    by_rk, names = Counter(), Counter()
+    for r in records:
+        for c in r.get("conditions") or ():
+            by_rk[(c["role"], c["kind"])] += 1
+            if c["kind"] == "unparsed":
+                names[condition_name(c["raw"])] += 1
+    lines = ["condition rows by role/kind: " + (", ".join(f"{a}/{b}={n}" for (a, b), n in sorted(by_rk.items())) or "none")]
+    lines.append("top unparsed: " + ", ".join(f"{k}={n}" for k, n in names.most_common(15)))
+    return lines
+
+
+# --- Roadmap item 508: location fallback for steps no zone point reached ----------------------
+#
+# After inherit_locations, a leveling row still at loc_source NULL/'unresolved' is placed, in order,
+# (a) 'npc' at a spawn of its npc (or the quest's giver/ender for accept/turnin), (b) 'poi' at the
+# centroid of the quest's POI blob, (c) 'stand' with no point at all (act where the bot stands).
+
+def _placed(rec):
+    return rec.get("loc_source") in ("zone", "manual", "inherited") and rec.get("map_id") is not None
+
+
+def _pick_spawn(spawns, anchor):
+    """`(map, x, y)` from `spawns`: nearest to the anchor on its map, else the only map's first."""
+    if not spawns:
+        return None
+    if anchor is not None:
+        same = [s for s in spawns if s[0] == anchor[0]]
+        if same:
+            return min(same, key=lambda s: (math.hypot(s[1] - anchor[1], s[2] - anchor[2]), s))
+    if len({s[0] for s in spawns}) == 1:
+        return min(spawns)
+    return None
+
+
+def fallback_locations(records, givers, creature_spawns, pois):
+    """Place the still-unlocated leveling rows (module note above); returns a Counter by loc_source.
+
+    `givers` is `load_quest_givers`'s dict, `creature_spawns` `entry -> [(map, x, y)]`, `pois`
+    `quest -> {objective index (the DB's, 0-based; -1 = the quest-wide blob) -> [(idx, map, x, y)]}`.
+    A row's anchor is the nearest-by-step-order located row of the same guide.
+    """
+    by_guide = defaultdict(list)
+    for r in records:
+        if is_leveling_step(r) and _placed(r):
+            by_guide[(r["source"], r["guide"], r.get("faction"))].append(r)
+    counts = Counter()
+    for rec in records:
+        if not is_leveling_step(rec) or rec.get("loc_source") not in (None, "unresolved"):
+            continue
+        near = by_guide.get((rec["source"], rec["guide"], rec.get("faction"))) or []
+        donor = min(near, key=lambda d: (abs(d["order"] - rec["order"]), d["order"]), default=None)
+        anchor = (donor["map_id"], donor["world_x"], donor["world_y"]) if donor else None
+        quest = rec.get("quest_id")
+        ids = [rec["npc_id"]] if rec.get("npc_id") else []
+        if not any(creature_spawns.get(i) for i in ids) and quest and rec.get("action") in ("accept", "turnin"):
+            ids = sorted((givers.get(quest) or {}).get("S" if rec["action"] == "accept" else "E", ()))
+        place, how = _pick_spawn([s for i in ids for s in creature_spawns.get(i, ())], anchor), "npc"
+        if place is None and quest:
+            obj = rec.get("objective_index")
+            cands = []
+            for key in ([obj - 1] if obj else []) + [-1]:
+                cands = (pois.get(quest) or {}).get(key) or []
+                if cands:
+                    break
+            on_map = [c for c in cands if anchor and c[1] == anchor[0]]
+            pick = (on_map or sorted(cands))[0] if cands else None
+            place, how = (pick[1:] if pick else None), "poi"
+        if place is None:
+            rec["loc_source"] = how = "stand"
+        else:
+            rec.update({"map_id": place[0], "area_id": None, "world_x": round(place[1], 3),
+                        "world_y": round(place[2], 3), "floor": 0, "loc_source": how})
+        counts[how] += 1
+    return counts
+
+
+def load_quest_pois(db_cmd, quests):
+    """`quest -> {ObjectiveIndex -> [(Idx1, MapID, x, y)]}`, one centroid (mean of the points) per blob."""
+    pois = defaultdict(lambda: defaultdict(list))
+    for chunk in _chunks(quests):
+        rows = _db_rows(db_cmd, "SELECT p.QuestID, p.ObjectiveIndex, p.Idx1, p.MapID, AVG(q.X), AVG(q.Y) "
+                                "FROM quest_poi p JOIN quest_poi_points q ON q.QuestID=p.QuestID AND q.Idx1=p.Idx1 "
+                                "WHERE p.QuestID IN (%s) GROUP BY p.QuestID, p.ObjectiveIndex, p.Idx1, p.MapID;"
+                                % ",".join(str(q) for q in chunk), 6)
+        if rows is None:
+            return None
+        for a, b, c, d, e, f in rows:
+            try:
+                pois[int(a)][int(b)].append((int(c), int(d), float(e), float(f)))
+            except ValueError:
+                continue
+    return {q: dict(v) for q, v in pois.items()}
+
+
+def load_fallback_data(db_cmd, records):
+    """`(givers, creature_spawns, pois)` for the unlocated rows, or None when a query failed."""
+    rows = [r for r in records if is_leveling_step(r) and r.get("loc_source") in (None, "unresolved")]
+    quests = {r["quest_id"] for r in rows if r.get("quest_id")}
+    givers = load_quest_givers(db_cmd, quests) if quests else {}
+    if givers is None:
+        return None
+    npcs = {r["npc_id"] for r in rows if r.get("npc_id")}
+    for g in givers.values():
+        npcs |= g["S"] | g["E"]
+    spawns = load_creature_spawns_chunked(db_cmd, npcs) if npcs else {}
+    pois = load_quest_pois(db_cmd, quests) if quests else {}
+    if spawns is None or pois is None:
+        return None
+    return givers, spawns, pois
+
+
 # --- Roadmap item 505: cross-checks against the world's spawns --------------------------------
 
 CHECK_THRESHOLDS = (5, 15, 50, 150)
@@ -2575,9 +2963,17 @@ def apply_locations(args, records, uimap_index):
     overrides = load_zone_overrides()
     counts, unresolved, used = locate_records(records, uimap_index, librover, overrides)
     unlocated, inherited, open_steps = inherit_locations(records)
+    fallback = Counter()
+    if getattr(args, "db_given", False):
+        data = load_fallback_data(args.db, records)
+        if data is None:
+            print("location fallback skipped: a --db query failed", file=sys.stderr)
+        else:
+            fallback = fallback_locations(records, *data)
     print("located steps by loc_source:",
           ", ".join(f"{k}={counts[k]}" for k in ("zone", "manual", "unresolved")),
           f"inherited={inherited}",
+          ", ".join(f"{k}={fallback[k]}" for k in ("npc", "poi", "stand")),
           "(LibRover: %s)" % (f"{len(librover)} zones" if librover else "MISSING"))
     print(f"steps still unlocated after inheritance: {open_steps} step(s), {unlocated} row(s) "
           f"(no point of their own and no located row in their step)")
@@ -2693,6 +3089,10 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" {stats['click_stale']} stale id(s) and {stats['click_no_id']} line(s) without one"
               f" (kept as objective steps, or dropped when they carried nothing else)")
 
+    if args.source != "rxp":
+        for line in condition_report(records):
+            print(line)
+
     if args.check_report:
         text = check_report(records, args.db)
         atomic_write(os.path.join(args.out, "check-report.txt"), text)
@@ -2733,9 +3133,14 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     yield "TRUNCATE TABLE bot_dungeon_guide;\n"
     yield "TRUNCATE TABLE bot_guide_class;\n"
     yield "TRUNCATE TABLE bot_instance_route;\n"
+    yield "TRUNCATE TABLE bot_guide_step_condition;\n"
     seen_next = set()
     for i, r in enumerate(records):
         yield step_insert_sql(i, r)
+    # Item 508: the leveling steps' conditions (a side table keyed by the step row's id).
+    for i, r in enumerate(records):
+        if r.get("instance_map") is None:
+            yield from condition_insert_sql(i, r)
     # The instance-map key: which guide belongs to which instance map.
     for row in (dungeon_guides or {}).values():
         yield (

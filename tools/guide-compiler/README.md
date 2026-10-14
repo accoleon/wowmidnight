@@ -298,8 +298,44 @@ ALTER TABLE bot_guide_step
   assignment's area, NOT the area at the point: a whole-map box has AreaID 0 and the true area of a
   coordinate needs terrain data the compiler does not read.
 * `loc_source`: `zone` (LibRover), `manual` (override row), `inherited` (taken from the located row of
-  the SAME step: same source+guide+faction+step order; never from another step), `unresolved`; `npc` is
-  reserved and never emitted (the cross-check only reports). NULL = no point in the whole step.
+  the SAME step: same source+guide+faction+step order; never from another step), `unresolved`.
+  NULL = no point in the whole step, unless the item 508 fallback below ran.
+
+**Location fallback (item 508, `--db` given on the command line only).** A leveling row still at
+`loc_source` NULL/`unresolved` after inheritance is placed in this order, and a compile without `--db`
+keeps NULL/`unresolved` as before:
+
+1. `npc`: a spawn of the row's `npc_id`; else, for accept/turnin, of the quest's `creature_queststarter`
+   / `creature_questender` creatures. The spawn nearest the row's anchor (the nearest-by-step-order
+   located row of the same guide) on the anchor's map; with no anchor, the first spawn when the NPC has
+   exactly one map. `area_id` stays NULL.
+2. `poi`: `quest_poi` + `quest_poi_points` of the quest: objective `objective_index - 1` (the DB is
+   0-based), else the quest-wide blob (`ObjectiveIndex` -1); the centroid is the mean of the blob's
+   points, the map is `quest_poi.MapID`; a blob on the anchor's map wins.
+3. `stand`: no coordinates at all; the bot acts where it stands.
+
+The compile prints the counts (`npc=, poi=, stand=`) beside the existing `zone/manual/unresolved/inherited`.
+
+**Step conditions (item 508).** `routes.sql` adds the side table `bot_guide_step_condition
+(step_id, role, alt, kind, arg1, arg2, op, negate, raw)` (`TRUNCATE` with the others, INSERTs after the
+step INSERTs; `step_id` = the `bot_guide_step.id`). Leveling rows only; routes.jsonl carries the same rows
+as `conditions` on each record. The DDL is the server side's.
+
+* `role`: `only` (`|only if`, or a line that is only `only if ...`, which gates every record of its step
+  block), `complete` (`|complete`), `future` (`|future`). An inline directive attaches to its own line's
+  record; several `only if` on one record are ANDed.
+* `alt` / shape: OR of ANDs. Rows sharing (step_id, role, alt) are ANDed, the alts of a (step_id, role)
+  ORed. `not` is pushed onto the tests (`negate=1`); `not (a or b)` is one alt of two negated tests.
+* `kind`: `quest_completed`/`quest_active`/`quest_ready` (`completedq`/`haveq`/`readyq`, arg1 = quest;
+  several ids are an OR, Parser.lua:593/647/664), `currency` / `item` (`curcount` / `itemcount`, arg1 = id,
+  op + arg2 = count; a bare call means `> 0`; a multi-id `itemcount` is unparsed), `faction` (arg1 0 =
+  Alliance, 1 = Horde), `race` (arg1 = ChrRaces id; a faction-split race is an OR of its ids), `class`
+  (arg1 = class id), `future`, `unparsed`.
+* `unparsed`: whatever the server cannot evaluate (`walking`, `ditto`, `default`, `achieved`, `hasmount`,
+  `haspet`, `questpossible`, `factionrenown`, `scenariostage`, `subzone`, ...): the row keeps the atom's text
+  in `raw`. An expression that does not tokenize/parse, or whose DNF passes 16 alternatives, is ONE
+  unparsed row holding the whole text. Nothing is dropped and the compile never fails on a condition.
+  The compile prints the role x kind counts and the top unparsed names.
 * `routes.sql` of this compiler needs that DDL first (the INSERT names the columns).
 
 **Markup in names.** Zygor directives (`|q`, `|goto`, `|scenariogoal`, `|scenariostage`, `|complete`,
@@ -313,5 +349,6 @@ counts within 5/15/50/150 yd; givers spawned only on other maps are listed, Zygo
 (ii) kill/talk creature or click object against its nearest spawn on that map (outliers > 150 yd,
 report only).
 
-Tests (offline; pytest + hypothesis): `uv run --script tools/guide-compiler/tests/test_item505.py`.
+Tests (offline; pytest + hypothesis): `tools/guide-compiler/tests/selftest.sh` (runs `test_item505.py` and
+`test_item508.py`; each also runs alone with `uv run --script`).
 Fixtures hold game facts only (UiMapAssignment numbers, spawn coordinates).
