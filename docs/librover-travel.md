@@ -258,3 +258,92 @@ that all edge kinds are one graph; the current `CanTravelTo` is a two-line speci
    records, a new `bot_travel_edge` table (local SQL fix), or a conf-adjacent file?
 8. **Toy hearthstones.** Do bots own toys (collections)? The hearth family is the cheapest big gain (25 items) but only if
    a bot can hold them; `B:2228` supports item 6948 only.
+
+## 6. Agreed design (user, 2026-10-14 - the contract both tracks build against)
+
+The answers to section 5 and the follow-ups are verbatim in roadmap item 521. In short: **a full multi-hop
+planner** (Dijkstra) in `BotTravelMgr` that replaces `EstimateTravelTime`/`CanTravelTo`/`PriceTeleport` behind
+`Bot.Travel.Planner` (default 0; the old single-hop path is the rollback) and **replans at every hop**. The edges are
+**compiled from LibRover** (approach (a)), **cross-checked at compile time against the world DB** (no matching
+creature/gameobject/spell/areatrigger -> dropped and counted). The conditions become a **typed expression tree
+evaluated in C++ per bot**; an undeclared predicate **fails the compile**, and a predicate may be **declared
+constant** with a reason. Every instant travel is in (cross-map teleports, hearth, class spells, racials, portkey
+items); **toys are out of v1**; **dungeon/raid entrances are edges** (the entrance audit is item 524). Cost: the
+engine's own data first (transport timetables, taxi paths, `SpellInfo` cast/cooldown, `bot_travel_hop` measured
+hops), LibRover `{cost}` second, distance / run speed last; a cooldown is priced as its remaining time.
+
+### 6.1 Tables (`characters`; the CREATE TABLE ships in the tree with planner slice 1)
+
+```sql
+CREATE TABLE IF NOT EXISTS `bot_travel_gate` (
+  `id`       INT UNSIGNED NOT NULL,          -- compiler-assigned, stable per distinct expr
+  `expr`     JSON NOT NULL,                  -- the typed tree, 6.2
+  `src_text` TEXT NOT NULL,                  -- the LibRover Lua it came from (debug only)
+  PRIMARY KEY (`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE IF NOT EXISTS `bot_travel_edge` (
+  `id`          INT UNSIGNED NOT NULL,       -- compiler-assigned
+  `kind`        TINYINT UNSIGNED NOT NULL,   -- 6.3
+  `src_map`     SMALLINT UNSIGNED NULL,      -- NULL = instant travel usable anywhere (spell/item/hearth)
+  `src_x` FLOAT NULL, `src_y` FLOAT NULL, `src_z` FLOAT NULL,   -- z NULL = engine snaps to ground
+  `dst_map`     SMALLINT UNSIGNED NOT NULL,
+  `dst_x` FLOAT NOT NULL, `dst_y` FLOAT NOT NULL, `dst_z` FLOAT NULL,
+  `two_way`     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `faction`     TINYINT UNSIGNED NOT NULL DEFAULT 0,   -- 0 both, 1 Alliance, 2 Horde
+  `gate_id`     INT UNSIGNED NULL,           -- -> bot_travel_gate.id; NULL = ungated
+  `db_ref_type` TINYINT UNSIGNED NOT NULL,   -- 1 creature, 2 gameobject, 3 spell, 4 areatrigger, 5 item
+  `db_ref_id`   INT UNSIGNED NOT NULL,       -- the world-DB fact the compile check matched
+  `spell_id`    INT UNSIGNED NULL,           -- the cast/click spell, when there is one
+  `cost_s`      FLOAT NULL,                  -- LibRover {cost}; the engine's own price wins when it has one
+  `title`       VARCHAR(255) NOT NULL DEFAULT '',
+  `src_line`    VARCHAR(64) NOT NULL,        -- e.g. data_transit.lua:1234
+  PRIMARY KEY (`id`),
+  KEY `idx_src_map` (`src_map`),
+  KEY `idx_gate` (`gate_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+The compiler emits the data as one generated `characters` migration (`DELETE FROM` both tables + `INSERT`s; a
+regenerate is a **new** migration id, newer than the schema migration). Nodes are **not** stored: the engine
+clusters edge endpoints at load, together with its existing taxi/transport/portal/teleport nodes, and links nodes on
+one map by walking cost.
+
+### 6.2 Gate expression (JSON)
+
+```
+node := {"and": [node, ...]} | {"or": [node, ...]} | {"not": node}
+      | {"const": true|false, "why": "<reason>"}
+      | {"p": "<predicate>", "a": [int, ...]}                          -- boolean predicate
+      | {"cmp": "==|!=|<|<=|>|>=", "p": "<predicate>", "a": [int, ...], "v": int}   -- numeric predicate
+```
+
+Predicate vocabulary v1 (the engine implements exactly these; the compiler fails on anything else that is not a
+declared constant):
+
+| predicate | kind | args | engine meaning |
+|---|---|---|---|
+| `quest_done` | bool | quest | rewarded |
+| `quest_active` | bool | quest | in the log |
+| `quest_active_or_done` | bool | quest | either |
+| `level` | num | - | `GetLevel()` |
+| `class` | num | - | class id |
+| `race` | num | - | race id |
+| `faction` | num | - | 1 Alliance, 2 Horde |
+| `spell_known` | bool | spell | `HasSpell` |
+| `achievement` | bool | achievement | completed (character) |
+| `has_aura` | bool | spell | `HasAura` |
+| `in_phase` | bool | phase id | the bot's `PhaseShift` has it (map-art phases via `UiMapXMapArt`) |
+| `chromie_time` | num | - | the bot's Chromie Time id (0 = none) |
+| `game_event` | bool | event id | `game_event` active |
+| `area_poi` | bool | poi id | area POI / world state active |
+
+Declared constants (v1): toys (`PlayerHasToy`), covenant/covenant network, Legion Remix/`IsLegionOn`, garrison,
+Vindicaar, Wintergrasp control, warfront/invasion phases, `Cantrips:Ready`. `ZGV.InPhase` is compiled as the
+hybrid: map-art phases -> `in_phase` (negated for the "Old X" names), quest/POI phases -> their expanded
+predicates, warfront/invasion -> constants.
+
+### 6.3 Edge kinds
+
+`1` portal (gameobject/creature, walk-in or click), `2` spellclick, `3` areatrigger, `4` gossip,
+`5` ship, `6` zeppelin, `7` tram, `8` teleport spell, `9` item (portkey/hearth), `10` dungeon/raid entrance.
