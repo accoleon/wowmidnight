@@ -1,0 +1,9 @@
+# Manual (zone, floor) -> UiMapID rows for Zygor zone names LibRover cannot resolve (item 505).
+# Columns, tab-separated: guide_glob  zone  floor  uimap_id  reason
+#   guide_glob  fnmatch pattern over the guide key (backslashes literal), e.g. Leveling Guides\*
+#   floor       the number after `/` in the goto, or * for any
+# Resolution order: exact LibRover key, then the key minus one lone trailing capital, then these rows.
+# A row that matches no step in a compile is reported STALE so the file can shrink.
+*	Orgrimmar	0	85	goto omits the floor; LibRover has only floors 1 and 2, and floor 1 (UiMap 85) is the city map
+*	718	0	718	zone field is a bare UiMapID (718 = Dreadscar Rift, the id LibRover gives "Dreadscar Rift Warlock Intro")
+*	1156	0	1156	zone field is a bare UiMapID (1156 = The Great Sea, the War Campaign boat leg)
