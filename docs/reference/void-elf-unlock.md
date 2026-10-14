@@ -49,3 +49,6 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
   (ScenarioStep 3675, criteria tree 63712), and Alleria immediately says, voiced, *"Magister Umbric! I am
   Alleria Windrunner."* (BroadcastText **143641**, SoundKit 94937), opening the meeting dialogue in the
   Wowhead text ("Alleria Windrunner!? How did... My, what an unexpected honor!" ...).
+  Umbric answers, voiced: *"Alleria Windrunner!? How did... My, what an unexpected honor!"* (BroadcastText
+  **143642**, SoundKit 94645). The consecutive ids 143640-143642 suggest the meeting dialogue is one block of
+  BroadcastText rows (likely a Conversation in DB2/hotfixes) - look up the following lines from 143643 on.
