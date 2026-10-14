@@ -341,7 +341,7 @@ as `conditions` on each record. The DDL is the server side's.
     ... Exalted=8) and `reputation_value` (`ZGV:GetReputation(id).friendRep` = the friendship points).
   * where/what state: `area_zone` / `area_sub` (AreaTable id, resolved from the name; a name shared by
     several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),
-    `in_vehicle`, `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any),
+    `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any),
     `achievement` (arg1, arg2 = criteria or NULL), `world_phase` (arg1 = UiMap, arg2 = the map art id
     `C_Map.GetMapArtID(uimap)` must equal; the quest-defined phases expand to `quest_*` rows).
   * `never`: a state a bot cannot have (`covenantfeature`, `hasfollower`, `torghast`, `garrisonlvl`,
@@ -355,7 +355,7 @@ as `conditions` on each record. The DDL is the server side's.
   `only if` `)` (Goal.lua:3536-3545); a `default` too wide for the 16-alt DNF is one `unparsed` row `default`
   and is counted. `|sticky` (any form) is the step column `sticky` (a standalone `|sticky` line marks its
   whole block); it is not a condition. A standalone step gate is the line `|only if <expr>` (Parser.lua:2335).
-* `unparsed`: whatever the server cannot evaluate (`inscenario`, `questactive`, `knowspell`, `dist`,
+* `unparsed`: whatever the server cannot evaluate (`questactive` - task-quest availability, Parser.lua:1089, not `haveq`'s in-log test, Parser.lua:664 -, `knowspell`, `dist`,
   `goaltype`, `questonmap`, a quoted `completedq("q/obj")`, ...): the row keeps the atom's text
   in `raw`. An expression that does not tokenize/parse, or whose DNF passes 16 alternatives, is ONE
   unparsed row holding the whole text. Nothing is dropped and the compile never fails on a condition.
@@ -365,7 +365,7 @@ as `conditions` on each record. The DDL is the server side's.
 **Starter guides' selection rows (item 505 D3).** The compiler owns every `bot_guide_map` row whose guide starts
 `Leveling Guides\\Starter Guides\\`: `routes.sql` ends with `DELETE FROM bot_guide_map WHERE guide LIKE
 'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (15 hand-authored, pinned
-by a test, + 31 added: allied races, Earthen, Haranir, Dracthyr, the Death Knight / Demon Hunter starters,
+by a test, + 35 added (incl. the Horde twins 70/84/91): allied races, Earthen, Haranir, Dracthyr, the Death Knight / Demon Hunter starters,
 Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
 lets `bot_guide_class` win over the column an import rewrites). The bands file's `DELETE ... WHERE race = 0`
 would take the race-0 starters and re-emits `Earthen Exploration Leveling (10-71)` as race 0, so the compile

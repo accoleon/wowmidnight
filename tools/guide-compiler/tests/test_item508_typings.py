@@ -85,6 +85,10 @@ def rows(text, ctx=None):
                        (1, "race", 25, None, None, None, 0, None), (1, "class", 10, None, None, None, 0, None),
                        (2, "race", 26, None, None, None, 0, None), (2, "class", 10, None, None, None, 0, None)]),
     ("DIDwarf", [(0, "race", 34, None, None, None, 0, None)]),
+    ("inscenario", [(0, "in_scenario", None, None, None, None, 0, None)]),
+    ("inscenario(1234)", [(0, "in_scenario", 1234, None, None, None, 0, None)]),
+    ("not inscenario", [(0, "in_scenario", None, None, None, None, 1, None)]),
+    ("questactive(5)", [(0, "unparsed", None, None, None, None, 0, "questactive(5)")]),   # task-quest availability, not haveq
     ("Blood", [(0, "spec", 250, None, None, None, 0, None)]),
     ("Frost", [(0, "spec", 64, None, None, None, 0, None), (1, "spec", 251, None, None, None, 0, None)]),
     ("Augmentation Evoker", [(0, "class", 13, None, None, None, 0, None), (0, "spec", 1473, None, None, None, 0, None)]),

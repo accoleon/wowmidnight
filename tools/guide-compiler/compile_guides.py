@@ -2866,6 +2866,8 @@ def _atom_node(node, ctx=None):
             return _leaf("never", raw=raw)
         if low == "questpossible":
             return _leaf("quest_active", ctx["quest_id"]) if ctx.get("quest_id") else bad
+        if low == "inscenario":      # Parser.lua:964: in a scenario (not an always-on open-world one); no id = any
+            return _leaf("in_scenario")
         specs = R.spec(low) if R else []
         if specs:   # a bare spec word: the player's spec is one of the specs of that name
             return _or([_leaf("spec", s) for s in specs])
@@ -2896,6 +2898,8 @@ def _atom_node(node, ctx=None):
                 return ("not", t) if cmp_op == "~=" else t
         if low == "questpossible" and cmp_op is None:
             return _leaf("quest_active", ctx["quest_id"]) if ctx.get("quest_id") else bad
+        if low == "inscenario" and cmp_op is None:
+            return _leaf("in_scenario")
         return bad
     if any(v is None for v in vals):
         return bad
@@ -2923,6 +2927,8 @@ def _atom_node(node, ctx=None):
             return _leaf(COND_COUNT_FNS[low], ints[0], 0, ">")
         if num is not None and rhs[1].isdigit():
             return _leaf(COND_COUNT_FNS[low], ints[0], int(rhs[1]), cmp_op)
+    if low == "inscenario" and cmp_op is None and len(ints) == 1 and all_int:   # Parser.lua:964 scenarioID
+        return _leaf("in_scenario", ints[0])
     if low == "questpossible" and cmp_op is None and len(ints) == 1 and all_int:
         return _leaf("quest_active", ints[0])
     if low == "achieved" and cmp_op is None and all_int and len(ints) in (1, 2):   # Parser.lua:700
