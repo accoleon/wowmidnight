@@ -99,6 +99,27 @@ click/objective counts (`gameobject index: N entries`); without it the
 ids are carried as Zygor wrote them and the runtime's own `GetGameObjectTemplate`
 check is the only one.
 
+## Home map per start-map guide (roadmap item 505)
+
+The server derives a guide's map as the majority zone name of its steps, which is
+wrong for start-map guides. With `--sql` (or `--coverage`) the compiler therefore
+derives an explicit **home map** for each guide under `Leveling Guides\Starter Guides\`:
+the majority of the spawn maps of the guide's resolved `npc_id`s in `world.creature`
+(one vote per NPC; tie -> more total spawns -> lower map id), with
+`HOME_MAP_OVERRIDES` for a guide whose NPCs cannot name it (Earthen Starter: 2739).
+`routes.sql` carries `TRUNCATE TABLE bot_guide_home;` and
+`INSERT INTO bot_guide_home (source,guide,map_id) VALUES (...)`, and a
+`guide home maps:` line lists them. The intended DDL (the table itself is the loader
+change's, not this compiler's):
+
+```sql
+bot_guide_home(source VARCHAR(16), guide VARCHAR(255), map_id INT UNSIGNED, PRIMARY KEY(source,guide))
+```
+
+Starter guides also lose Zygor's lone trailing capital zone suffix
+(`Mardum, the Shattered Abyss C` -> `Mardum, the Shattered Abyss`), which matched no
+AreaTable name; other guides keep their zone names unchanged.
+
 ## Importing into the server
 
 The compiled route is loaded into the live `characters` database, where the runtime

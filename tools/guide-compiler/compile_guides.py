@@ -1959,6 +1959,96 @@ def derive_guide_classes(records):
 
 
 # ---------------------------------------------------------------------------
+# Roadmap item 505: the explicit per-guide HOME MAP (`bot_guide_home`).
+#
+# The server derives a guide's map as the majority zone name of its steps'
+# coord_map, which is wrong for start-map guides: Zygor spells a variant zone
+# `Mardum, the Shattered Abyss C` (a lone trailing capital) and names zones that
+# exist on several maps (`The Frozen Throne`, `The War Creche`, `Hall of
+# Awakening`). The home map is derived here from where the guide's NPCs spawn,
+# plus a small override table where the spawns cannot name it.
+# ---------------------------------------------------------------------------
+
+HOME_MAP_SCOPE = "Leveling Guides\\Starter Guides\\"
+# Earthen Starter's NPCs spawn only on map 0, so the spawns cannot name 2739.
+HOME_MAP_OVERRIDES = {
+    "Leveling Guides\\Starter Guides\\Earthen Starter (10-11)": 2739,
+    # The Forbidden Reach: its NPCs are spread over the Dragon Isles maps.
+    "Leveling Guides\\Starter Guides\\Dracthyr Starter (10-15)": 2570,
+}
+# A capital city a start guide's own steps are mostly placed in. The Horde allied
+# races start in Orgrimmar but their guides name Alliance-only or remote NPCs (Chromie
+# is spawned only in Stormwind), so the spawn vote ties on the wrong maps; a majority
+# of the guide's steps in one of these zones names the map instead.
+HOME_ZONE_MAPS = {"Orgrimmar": 1, "Stormwind City": 0}
+ZONE_SUFFIX_RE = re.compile(r"^(.*\S) [A-Z]$")
+
+
+def strip_zone_suffix(zone):
+    """`Mardum, the Shattered Abyss C` -> `Mardum, the Shattered Abyss` (lone trailing capital)."""
+    m = ZONE_SUFFIX_RE.match(zone or "")
+    return m.group(1) if m else zone
+
+
+def fix_starter_zone_suffixes(records):
+    """Strip the suffix from the zone of every step of a starter guide; returns the row count."""
+    n = 0
+    for r in records:
+        if not r["guide"].startswith(HOME_MAP_SCOPE):
+            continue
+        c = r.get("coords")
+        if c and c.get("zone"):
+            z = strip_zone_suffix(c["zone"])
+            if z != c["zone"]:
+                c["zone"] = z
+                n += 1
+    return n
+
+
+def derive_guide_home_maps(records, db_cmd, spawns=None):
+    """{(source, guide): map_id} for the guides under HOME_MAP_SCOPE.
+
+    Majority of spawn maps over the guide's npc ids (one vote per NPC; a tie goes to
+    the map with more total spawns, then the lower map id); HOME_MAP_OVERRIDES win.
+    """
+    zones = defaultdict(Counter)
+    for r in records:
+        z = (r.get("coords") or {}).get("zone")
+        if z and r["guide"].startswith(HOME_MAP_SCOPE):
+            zones[(r["source"], r["guide"])][strip_zone_suffix(z)] += 1
+    guide_npcs = defaultdict(set)
+    for r in records:
+        key = (r["source"], r["guide"])
+        if r.get("npc_id") and r["guide"].startswith(HOME_MAP_SCOPE):
+            guide_npcs[key].add(int(r["npc_id"]))
+    if spawns is None:
+        entries = set().union(*guide_npcs.values()) if guide_npcs else set()
+        spawns = load_creature_spawns(db_cmd, entries) or {}
+    rows = {}
+    for key, npcs in guide_npcs.items():
+        npc_votes, total = Counter(), Counter()
+        for npc in npcs:
+            maps = Counter(m for m, _x, _y in spawns.get(npc, ()))
+            if not maps:
+                continue
+            for m, n in maps.items():
+                total[m] += n
+            # the NPC's own home is its most-spawned map (tie: lower id)
+            npc_votes[min(maps, key=lambda m: (-maps[m], m))] += 1
+        if npc_votes:
+            rows[key] = min(npc_votes, key=lambda m: (-npc_votes[m], -total[m], m))
+    for key, zc in zones.items():
+        # most common zone, ties to the lexically first name (determinism)
+        top = min(zc, key=lambda z: (-zc[z], z))
+        if top in HOME_ZONE_MAPS and 2 * zc[top] >= sum(zc.values()):
+            rows[key] = HOME_ZONE_MAPS[top]
+    for key in {(r["source"], r["guide"]) for r in records}:
+        if key[1] in HOME_MAP_OVERRIDES:
+            rows[key] = HOME_MAP_OVERRIDES[key[1]]
+    return rows
+
+
+# ---------------------------------------------------------------------------
 # Roadmap item 49: the authored instance route skeleton (`bot_instance_route`).
 #
 # The compiled guide gives a run a boss order and the points its own blocks name.
@@ -2211,6 +2301,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
         rep = coverage_report(args.db, records, os.path.join(args.out, "coverage.txt"))
         print(rep)
 
+    fixed = fix_starter_zone_suffixes(records)
+    if fixed:
+        print(f"starter zone suffix: {fixed} step(s) lost a lone trailing capital from their zone name")
     class_rows = derive_guide_classes(records)
     if class_rows:
         by_marker = Counter(row[2] for row in class_rows)
@@ -2218,6 +2311,14 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
               f"{len(class_rows)} guide(s) locked to a class"
               f" ({', '.join(f'{n} {m}' for m, n in by_marker.most_common())});"
               f" every other guide stays open to all classes")
+
+    home_rows = {}
+    if args.sql or args.coverage:
+        home_rows = derive_guide_home_maps(records, args.db)
+        starters = {(r["source"], r["guide"]) for r in records if r["guide"].startswith(HOME_MAP_SCOPE)}
+        print(f"guide home maps: {len(home_rows)} of {len(starters)} starter guide(s) have a home map")
+        for (_src, guide), mp in sorted(home_rows.items()):
+            print(f"  home {mp:>5}  {guide}")
 
     if args.sql:
         sql_path = os.path.join(args.out, "routes.sql")
@@ -2237,6 +2338,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
             yield "TRUNCATE TABLE bot_dungeon_guide;\n"
             yield "TRUNCATE TABLE bot_guide_class;\n"
             yield "TRUNCATE TABLE bot_instance_route;\n"
+            yield "TRUNCATE TABLE bot_guide_home;\n"
             seen_next = set()
             for i, r in enumerate(records):
                 coords = r.get("coords") or {}
@@ -2303,6 +2405,12 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None):
                 yield (
                     "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
                     % (sqlq(guide), cls, sqlq(marker))
+                )
+            # Item 505: the explicit home map per starter guide.
+            for (src, guide), mp in sorted(home_rows.items()):
+                yield (
+                    "INSERT INTO bot_guide_home (source,guide,map_id) VALUES (%s,%s,%d);\n"
+                    % (sqlq(src), sqlq(guide), mp)
                 )
             for r in records:
                 next_guide = r.get("next")
