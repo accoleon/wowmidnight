@@ -320,8 +320,8 @@ class Translator:
             vals = [self.value(a) for a in args]
             if len(vals) == 1 and isinstance(vals[0], int):
                 return {"p": "achievement", "a": [vals[0]]}
-            if len(vals) == 2:
-                return self.const("achieved/2", V.CONSTANTS["achieved/2"][0])
+            if len(vals) == 2 and all(isinstance(v, int) for v in vals):
+                return {"p": "achievement_criterion", "a": vals}
             return self.fail("achieved() arguments")
         if name == "C_Garrison.GetGarrisonInfo":
             return self.const(name, V.CONSTANTS[name][0])
@@ -332,7 +332,7 @@ class Translator:
                 return NumPred(pred, strmap)
             vals = self.intargs(name, args, nargs)
             return {"p": pred, "a": vals} if vals is not None else False
-        if name in V.CONSTANTS and name != "achieved/2":
+        if name in V.CONSTANTS:
             for a in args:
                 self.value(a)
             return self.const(name, V.CONSTANTS[name][0])

@@ -30,6 +30,10 @@ PREDICATES = {
     "chromie_time": ("num", 0),
     "game_event": ("bool", 1),
     "area_poi": ("bool", 1),
+    "ui_map": ("num", 0),                      # user 2026-10-14 (docs 6.2): LibRover ZGV.CurrentMapID
+    "indoors": ("bool", 0),                    # LibRover indoors()
+    "valid_dhs_map": ("bool", 0),              # LibRover ValidDHSMap()
+    "achievement_criterion": ("bool", 2),      # LibRover achieved(id, criterion)
 }
 
 CLASS_IDS = {
@@ -66,9 +70,11 @@ EVALUATED = {
     "UnitFactionGroup": ("faction", FACTION_IDS),
     "IsPOIActive": ("area_poi", None),
     "areapoi": ("area_poi", None),
+    "indoors": ("indoors", None),
+    "ValidDHSMap": ("valid_dhs_map", None),
 }
 # bare identifiers (`c.level` in an item `cond=function() ... end`)
-EVALUATED_IDENTS = {"level": "level"}
+EVALUATED_IDENTS = {"level": "level", "CurrentMapID": "ui_map"}
 
 # --- constants: name -> (value, why).  bool or number; folded at compile time, edge gate shrinks or dies ---
 TOY = "toys (PlayerHasToy) are out of v1 (docs/librover-travel.md 6.2)"
@@ -83,18 +89,14 @@ CONSTANTS = {
     "IsVindicaarIn": (False, "the Vindicaar's position is not modelled in v1"),
     "IsWintergraspControlled": (False, "Wintergrasp control is not modelled in v1"),
     "Cantrips:Ready": (False, "LibRover cantrip cooldown tracker is not modelled in v1"),
-    "ValidDHSMap": (False, "Dalaran hearthstone is a toy (out of v1)"),
-    "indoors": (False, "assumed outdoors: the planner starts a hop from the edge's own source point"),
     "skill": (0, "profession skill is not modelled in v1"),
-    "CurrentMapID": (-1, "the bot's map is implied by the edge source; a map-gated edge is treated as 'elsewhere'"),
     "Necrolord": (False, "covenants are out of v1"),
     "Kyrian": (False, "covenants are out of v1"),
     "Venthyr": (False, "covenants are out of v1"),
     "NightFae": (False, "covenants are out of v1"),
-    "achieved/2": (False, "a per-criterion achievement check (achieved(id, criterion)) is not evaluable in v1"),
 }
-# bare identifiers (no call) that are constants: CurrentMapID, Necrolord, Kyrian, Venthyr, NightFae
-CONSTANT_IDENTS = {"CurrentMapID", "Necrolord", "Kyrian", "Venthyr", "NightFae"}
+# bare identifiers (no call) that are constants: Necrolord, Kyrian, Venthyr, NightFae
+CONSTANT_IDENTS = {"Necrolord", "Kyrian", "Venthyr", "NightFae"}
 
 # --- ZGV.InPhase -----------------------------------------------------------------------------------------
 # Port of ZygorGuidesViewer.lua:5931-6021.  Keys are the lower-cased, space-stripped phase name.

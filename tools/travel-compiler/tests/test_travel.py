@@ -106,16 +106,23 @@ def test_constants_fold():
     assert gate is False and used == {"covenantnetwork", "covenant"}
 
 
-def test_current_map_is_elsewhere():
-    assert tr().translate("ZGV.CurrentMapID~=942")[0] is True
-    assert tr().translate("local m=ZGV.CurrentMapID return m==942 or m==1543")[0] is False
+def test_ui_map_indoors_dhs_criterion_are_predicates():
+    assert tr().translate("ZGV.CurrentMapID==942")[0] == {"cmp": "==", "p": "ui_map", "a": [], "v": 942}
+    assert tr().translate("ZGV.CurrentMapID~=942")[0] == {"cmp": "!=", "p": "ui_map", "a": [], "v": 942}
+    g, used = tr().translate("local m=ZGV.CurrentMapID return m==942 or m==1543")
+    assert g == {"or": [{"cmp": "==", "p": "ui_map", "a": [], "v": 942}, {"cmp": "==", "p": "ui_map", "a": [], "v": 1543}]}
+    assert used == set() and valid(g)
+    g, _ = tr().translate("not ZGV.Parser.ConditionEnv.indoors() and IsQuestFlaggedCompleted(53601)")
+    assert g == {"and": [{"not": {"p": "indoors", "a": []}}, {"p": "quest_done", "a": [53601]}]} and valid(g)
+    g, _ = tr().translate("LibRover:ValidDHSMap() and PlayerCompletedQuest(44184)")
+    assert g["and"][0] == {"p": "valid_dhs_map", "a": []} and valid(g)
+    g, used = tr().translate("ZGV.Parser.ConditionEnv.achieved(41806,3)")
+    assert g == {"p": "achievement_criterion", "a": [41806, 3]} and used == set() and valid(g)
 
 
 def test_item_cond_function_body():
     gate, used = tr().translate("local c = ZGV.Parser.ConditionEnv return c.skill('Northrend Engineering')>=40 and c.level>=24")
     assert gate is False and used == {"skill"}
-    assert tr().translate("not ZGV.Parser.ConditionEnv.indoors() and IsQuestFlaggedCompleted(53601)")[0] == {
-        "p": "quest_done", "a": [53601]}
 
 
 def test_garrison_string_glue():
