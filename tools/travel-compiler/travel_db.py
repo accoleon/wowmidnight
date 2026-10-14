@@ -20,7 +20,18 @@ from collections import defaultdict
 CELL = 100.0
 NPCFLAG_GOSSIP = 0x1
 NPCFLAG_SPELLCLICK = 0x1000000
-PORTAL_GO_TYPES = (10, 22)          # goober, spellcaster
+PORTAL_GO_TYPES = (10, 22)          # goober, spellcaster: always a portal candidate
+# Other types are portals only by name: TDB has 'Portal to X' / 'Instance Portal' as generic (5), door (0), etc.
+# (measured 2026-10-14: 105 type-5 and 13 type-0 templates named like portals; a bare 'Gate' door is NOT one).
+PORTAL_NAME_TYPES = (0, 1, 2, 3, 5, 8, 30, 43)
+PORTAL_NAME_RE = re.compile(r"portal|teleporter|waygate|gateway|beacon|\brift\b|rootway|mole machine|translocat",
+                            re.I)
+
+
+def is_portal_template(typ, name):
+    if typ in PORTAL_GO_TYPES:
+        return True
+    return typ in PORTAL_NAME_TYPES and bool(PORTAL_NAME_RE.search(str(name or "")))
 
 
 class Grid:
@@ -91,7 +102,8 @@ class MysqlSource:
             f"SELECT entry, npcflag FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK}")
         t["npc_spellclick_spells"] = self.query("SELECT npc_entry, spell_id FROM npc_spellclick_spells")
         t["gameobject_template"] = self.query(
-            f"SELECT entry, type, Data0 FROM gameobject_template WHERE type IN {PORTAL_GO_TYPES}")
+            f"SELECT entry, type, Data0, name FROM gameobject_template WHERE type IN {PORTAL_GO_TYPES + PORTAL_NAME_TYPES}")
+        t["gameobject_template"] = [r for r in t["gameobject_template"] if is_portal_template(r[1], r[3])]
         t["areatrigger_teleport"] = self.query("SELECT ID, PortLocID FROM areatrigger_teleport")
         t["world_safe_locs"] = self.query("SELECT ID, MapID, LocX, LocY FROM world_safe_locs")
         t["spell_target_position"] = self.query(
@@ -156,7 +168,7 @@ class DumpSource:
     SMALL = {
         "creature_template": ["entry", "npcflag"],
         "npc_spellclick_spells": ["npc_entry", "spell_id"],
-        "gameobject_template": ["entry", "type", "Data0"],
+        "gameobject_template": ["entry", "type", "Data0", "name"],
         "areatrigger_teleport": ["ID", "PortLocID"],
         "world_safe_locs": ["ID", "MapID", "LocX", "LocY"],
         "spell_target_position": ["ID", "MapID", "PositionX", "PositionY"],
@@ -212,11 +224,26 @@ class DumpSource:
         tables = self._scan(self.SMALL)
         tables["creature_template"] = [r for r in tables["creature_template"]
                                        if r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)]
-        tables["gameobject_template"] = [r for r in tables.get("gameobject_template", ()) if r[1] in PORTAL_GO_TYPES]
+        tables["gameobject_template"] = [r for r in tables.get("gameobject_template", ()) if is_portal_template(r[1], r[3])]
         ids = {"creature": {r[0] for r in tables["creature_template"]} | {r[0] for r in tables["npc_spellclick_spells"]},
                "gameobject": {r[0] for r in tables["gameobject_template"]}}
         tables.update(self._scan(self.BIG, ids))
         return tables
+
+
+def load_diag(path):
+    """--diagnose (TDB dump only): every gameobject/creature spawn with its name, for 'nearest fact of any kind'."""
+    src = DumpSource(path)
+    gt = {r[0]: (r[1], r[2]) for r in src._scan({"gameobject_template": ["entry", "type", "name"]})["gameobject_template"]}
+    ct = {r[0]: (r[1], r[2]) for r in src._scan({"creature_template": ["entry", "name", "npcflag"]})["creature_template"]}
+    got = src._scan({"gameobject": ["id", "map", "position_x", "position_y"],
+                     "creature": ["id", "map", "position_x", "position_y"]}, {"gameobject": set(gt), "creature": set(ct)})
+    grid = Grid()
+    for i, m, x, y in got["gameobject"]:
+        grid.add(int(m), float(x), float(y), ("go", i, gt[i][1], f"type {gt[i][0]}"))
+    for i, m, x, y in got["creature"]:
+        grid.add(int(m), float(x), float(y), ("cr", i, ct[i][0], f"npcflag {ct[i][1]}"))
+    return grid
 
 
 # --- DB2 ---------------------------------------------------------------------------------------------
@@ -252,6 +279,12 @@ class Db2:
                 out[int(item)].append(e[0])
         return out
 
+    def all_triggers(self):
+        g = Grid()
+        for tid, mp, x, y, extent in self.area_triggers():
+            g.add(mp, x, y, ("at", tid, "", f"extent {extent:.0f}"))
+        return g
+
     def mapart(self, uimap):
         return [(int(r["PhaseID"]), int(r["UiMapArtID"]))
                 for r in self.table("UiMapXMapArt").records if int(r.parent_id) == uimap]
@@ -275,7 +308,7 @@ def build_facts(tables, db2):
             f.creatures.add(int(mp), float(x), float(y),
                             (int(guid), frozenset(flags[guid]), tuple(click.get(guid, ()))))
     gospell = {}
-    for entry, typ, d0 in tables["gameobject_template"]:
+    for entry, typ, d0, _name in tables["gameobject_template"]:
         gospell[entry] = int(d0) if typ == 22 and d0 else None
     for entry, mp, x, y in tables["gameobject"]:
         f.gameobjects.add(int(mp), float(x), float(y), (int(entry), gospell.get(entry)))

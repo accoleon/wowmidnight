@@ -327,7 +327,7 @@ def test_mysql_source_with_fake_client(tmp_path):
         elif "FROM creature WHERE" in sql:
             print("143567\\t2081\\t1683.99\\t483.58")
         elif "FROM gameobject_template" in sql:
-            print("1\\t22\\t10059")
+            print("1\\t22\\t10059\\tPortal to Stormwind")
         elif "FROM gameobject WHERE" in sql:
             print("1\\t0\\t-9000\\t900")
         elif "FROM game_event" in sql:
@@ -341,6 +341,28 @@ def test_mysql_source_with_fake_client(tmp_path):
     t = src.load()
     assert t["creature"] == [(143567, 2081, 1683.99, 483.58)]
     assert t["gameobject"] == [(1, 0, -9000, 900)] and t["game_event"] == [(8, "Love is in the Air")]
+
+
+def test_portal_templates_by_type_or_name():
+    # TDB names generic (5) / door (0) objects 'Portal to X' / 'Instance Portal'; a bare 'Gate' door is not one
+    assert DB.is_portal_template(22, "anything") and DB.is_portal_template(10, "x")
+    assert DB.is_portal_template(5, "Instance Portal") and DB.is_portal_template(5, "Portal to Inner Maraudon")
+    assert DB.is_portal_template(0, "Alliance Teleporter") and DB.is_portal_template(43, "Legion Gateway")
+    assert not DB.is_portal_template(0, "Gate") and not DB.is_portal_template(5, "G_Pumpkin_01")
+    assert not DB.is_portal_template(7, "Portal chair")
+
+
+def test_dump_keeps_named_generic_portals(tmp_path):
+    dump = tmp_path / "w.sql"
+    dump.write_text("CREATE TABLE `gameobject_template` (\n  `entry` int NOT NULL,\n  `type` tinyint NOT NULL,\n"
+                    "  `Data0` int NOT NULL,\n  `name` varchar(100) DEFAULT NULL\n) ENGINE=InnoDB;\n"
+                    "INSERT INTO `gameobject_template` VALUES (1,5,0,'Instance Portal'),(2,5,0,'G_Pumpkin_01'),(3,22,9,'x');\n")
+    src = DB.DumpSource(str(dump))
+    src.SMALL = {"gameobject_template": ["entry", "type", "Data0", "name"], "creature_template": ["entry", "npcflag"],
+                 "npc_spellclick_spells": ["npc_entry", "spell_id"]}
+    src.BIG = {}
+    t = src.load()
+    assert [r[0] for r in t["gameobject_template"]] == [1, 3]
 
 
 # --- matcher ------------------------------------------------------------------------------------------

@@ -301,12 +301,12 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
     const_hits = defaultdict(lambda: Counter())   # name -> {'killed': n, 'touched': n}
     basis = Counter()
 
-    def drop(reason, e, zone=""):
-        drops.append((reason, e.kind_hint, zone, e.src_line, e.title))
+    def drop(reason, e, zone="", S=None):
+        drops.append((reason, e.kind_hint, zone, e.src_line, e.title, S))
 
     for i, e in enumerate(edges):
         if e.skip:
-            drops.append(("skipped: " + e.skip, e.kind_hint, "", e.src_line, e.title))
+            drops.append(("skipped: " + e.skip, e.kind_hint, "", e.src_line, e.title, None))
             continue
         stats["parsed:" + e.kind_hint] += 1
         gate = gates[i]
@@ -347,7 +347,7 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         else:
             m = matcher.item(e.item, Dst)
         if isinstance(m, str):
-            drop(m, e, zone)
+            drop(m, e, zone, S)
             continue
         kind = 10 if e.kind_hint == "dungeon" else m.kind
         if e.kind_hint == "item" and e.spell and not e.item:
@@ -474,7 +474,18 @@ def const_why(name):
     return V.CONSTANTS.get(name, (None, ""))[1]
 
 
-def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print):
+def nearest_text(grids, S, limit=600.0):
+    """'go 252248 Instance Portal type 5 @57yd | cr ... | at ...' - the nearest fact of each kind, any filter."""
+    if not S or S[0] is None:
+        return ""
+    out = []
+    for g in grids:
+        hit = g.near(S[0], S[1], S[2], limit)[:1]
+        out.append("; ".join(f"{p[0]} {p[1]} {p[2]} {p[3]} @{d:.0f}yd" for d, p in hit) or "-")
+    return "\t".join(out)
+
+
+def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print, diag_grid=None):
     """The whole pipeline. Returns the exit code."""
     os.environ["WOWDB2_DATA_DIR"] = str(dbc_dir)      # compile_guides' UiMap reader resolves its dir this way
     cg = load_guide_compiler()
@@ -543,9 +554,13 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     }
     (outdir / "report.md").write_text(report_text(summary), encoding="utf-8")
     with open(outdir / "dropped.tsv", "w", encoding="utf-8") as fh:
-        fh.write("reason\tkind\tzone\tsrc_line\ttitle\n")
+        fh.write("reason\tkind\tzone\tsrc_line\ttitle\tsrc_map\tsrc_x\tsrc_y\tnearest_spawn_any_kind\tnearest_areatrigger\n")
+        trig_grid = db2.all_triggers() if diag_grid is not None else None
         for d in drops:
-            fh.write("\t".join(x.replace("\t", " ") for x in d) + "\n")
+            S = d[5]
+            pos = f"{S[0]}\t{S[1]:.1f}\t{S[2]:.1f}" if S else "\t\t"
+            near = nearest_text([diag_grid, trig_grid], S) if diag_grid is not None and S else "\t"
+            fh.write("\t".join(x.replace("\t", " ") for x in d[:5]) + "\t" + pos + "\t" + near + "\n")
     keep_log(report_text(summary).split("## Dropped by kind")[0])
     click.echo(f"wrote {outdir}/" + ("" if no_db else "characters_bot_travel_edges.sql, ") + "report.md, dropped.tsv")
     return 0
@@ -572,6 +587,8 @@ def _check_events(facts):
 @click.option("--tdb", type=click.Path(exists=True), default=None, help="read the world facts from a TDB world SQL dump")
 @click.option("--db", default="docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e", show_default=True,
               help="mysql command prefix (SELECT only); used when --tdb is not given")
+@click.option("--diagnose", is_flag=True, help="with --tdb: add the nearest spawn of ANY kind/filter and the nearest "
+              "areatrigger to dropped.tsv (why a 'no fact near source' drop is a gap or a filter)")
 @click.option("--no-db", is_flag=True, help="skip the DB cross-check: report-only run (undeclared-predicate gate, "
               "counts); writes NO sql")
 @click.option("--radius-src", default=25.0, show_default=True, help="yards: gameobject/creature near the source point")
@@ -579,7 +596,7 @@ def _check_events(facts):
 @click.option("--radius-dungeon", default=80.0, show_default=True, help="yards: entrance fact near a dungeon source")
 @click.option("--radius-spell", default=150.0, show_default=True, help="yards: spell_target_position vs destination")
 @click.option("--radius-item", default=300.0, show_default=True, help="yards: item use-spell target vs destination")
-def main(client, librover_dir, dbc, out, tdb, db, no_db, radius_src, radius_dst, radius_dungeon, radius_spell,
+def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, radius_src, radius_dst, radius_dungeon, radius_spell,
          radius_item):
     """Compile LibRover travel data to the bot_travel_edge / bot_travel_gate migration."""
     root = runtime_root()
@@ -592,7 +609,8 @@ def main(client, librover_dir, dbc, out, tdb, db, no_db, radius_src, radius_dst,
                   item_dst=radius_item)
     source = None if no_db else (DB.DumpSource(tdb) if tdb else DB.MysqlSource(db))
     # LibRover lives in the _retail_ dir the guide compiler wants
-    rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db)
+    diag = DB.load_diag(tdb) if (diagnose and tdb) else None
+    rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db, diag_grid=diag)
     sys.exit(rc)
 
 
