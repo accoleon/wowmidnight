@@ -317,8 +317,8 @@ keeps NULL/`unresolved` as before:
 The compile prints the counts (`npc=, poi=, stand=`) beside the existing `zone/manual/unresolved/inherited`.
 
 **Step conditions (item 508).** `routes.sql` adds the side table `bot_guide_step_condition
-(step_id, role, alt, kind, arg1, arg2, op, negate, raw)` (`TRUNCATE` with the others, INSERTs after the
-step INSERTs; `step_id` = the `bot_guide_step.id`). Leveling rows only; routes.jsonl carries the same rows
+(step_id, role, alt, kind, arg1, arg2, arg3, op, negate, raw)` (`TRUNCATE` with the others, INSERTs after the
+step INSERTs; `step_id` = the `bot_guide_step.id`). Leveling rows only (they also carry the `sticky` column); routes.jsonl carries the same rows
 as `conditions` on each record. The DDL is the server side's.
 
 * `role`: `only` (`|only if`, or a line that is only `only if ...`, which gates every record of its step
@@ -326,17 +326,51 @@ as `conditions` on each record. The DDL is the server side's.
   record; several `only if` on one record are ANDed.
 * `alt` / shape: OR of ANDs. Rows sharing (step_id, role, alt) are ANDed, the alts of a (step_id, role)
   ORed. `not` is pushed onto the tests (`negate=1`); `not (a or b)` is one alt of two negated tests.
-* `kind`: `quest_completed`/`quest_active`/`quest_ready` (`completedq`/`haveq`/`readyq`, arg1 = quest;
-  several ids are an OR, Parser.lua:593/647/664), `currency` / `item` (`curcount` / `itemcount`, arg1 = id,
-  op + arg2 = count; a bare call means `> 0`; a multi-id `itemcount` is unparsed), `faction` (arg1 0 =
-  Alliance, 1 = Horde), `race` (arg1 = ChrRaces id; a faction-split race is an OR of its ids), `class`
-  (arg1 = class id), `future`, `unparsed`.
-* `unparsed`: whatever the server cannot evaluate (`walking`, `ditto`, `default`, `achieved`, `hasmount`,
-  `haspet`, `questpossible`, `factionrenown`, `scenariostage`, `subzone`, ...): the row keeps the atom's text
+* `kind` (one row = one test; `arg1/arg2/arg3/op`; `negate` as written):
+  * quests and counts: `quest_completed`/`quest_active`/`quest_ready` (`completedq`/`haveq`/`readyq`, arg1 =
+    quest; several ids are an OR, Parser.lua:593/647/664; `completedallq(a,b)` is an AND inside one alt;
+    `questpossible(q)` / bare `questpossible` (the record's own quest) = `quest_active`), `currency` / `item`
+    (`curcount` / `itemcount`, arg1 = id, op + arg2 = count; a bare call means `> 0`; a multi-id `itemcount`
+    is unparsed), `currency_max` (`curmax(c) OP n`), `objective_remaining` (`countremains(q,obj) OP n`:
+    arg1 = quest, arg2 = objective index, **arg3 = n**, op), `renown` (`factionrenown(f) OP n`).
+  * who: `faction` (0 = Alliance, 1 = Horde), `race` (ChrRaces id; a faction-split race is an OR of its
+    ids), `class`, `spec` (ChrSpecialization id; a bare `Frost` is the OR of every Frost spec, which is
+    the addon's meaning, `Augmentation Evoker` is spec AND class), `gender` (arg1 = 2 male / 3 female),
+    `level` (op + arg2), `skill` (SkillLine id, op, arg2; `hasprof(p[,n])` = `>= n`, bare `> 0`),
+    `reputation_rank` (arg1 = Faction id, op, arg2 = the standard ladder Hated=1 ... Neutral=4, Friendly=5
+    ... Exalted=8) and `reputation_value` (`ZGV:GetReputation(id).friendRep` = the friendship points).
+  * where/what state: `area_zone` / `area_sub` (AreaTable id, resolved from the name; a name shared by
+    several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),
+    `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any),
+    `achievement` (arg1, arg2 = criteria or NULL), `world_phase` (arg1 = UiMap, arg2 = the map art id
+    `C_Map.GetMapArtID(uimap)` must equal; the quest-defined phases expand to `quest_*` rows).
+  * `never`: a state a bot cannot have (`covenantfeature`, `hasfollower`, `torghast`, `garrisonlvl`,
+    `hasbuilding`, `hasblueprint`, the covenant words, literal `false`); `raw` keeps the text.
+  * `future`, `unparsed`.
+* Names resolve at compile time from AreaTable / Faction / SkillLine / ChrSpecialization (zones through
+  LibRover first, like `|goto`). A name nothing resolves is listed and fails the compile (unless
+  `--allow-unresolved`); `condition-name-overrides.tsv` gives it ids by hand, or `none` (= stays an
+  `unparsed` row on purpose); a row no condition used is reported STALE.
+* `ditto` = the goal above's `only if` (recursively), `default` = `not (` every conditioned sibling goal's
+  `only if` `)` (Goal.lua:3536-3545); a `default` too wide for the 16-alt DNF is one `unparsed` row `default`
+  and is counted. `|sticky` (any form) is the step column `sticky` (a standalone `|sticky` line marks its
+  whole block); it is not a condition. A standalone step gate is the line `|only if <expr>` (Parser.lua:2335).
+* `unparsed`: whatever the server cannot evaluate (`questactive` - task-quest availability, Parser.lua:1089, not `haveq`'s in-log test, Parser.lua:664 -, `knowspell`, `dist`,
+  `goaltype`, `questonmap`, a quoted `completedq("q/obj")`, ...): the row keeps the atom's text
   in `raw`. An expression that does not tokenize/parse, or whose DNF passes 16 alternatives, is ONE
   unparsed row holding the whole text. Nothing is dropped and the compile never fails on a condition.
   The compile prints the role x kind counts and the top unparsed names.
 * `routes.sql` of this compiler needs that DDL first (the INSERT names the columns).
+
+**Starter guides' selection rows (item 505 D3).** The compiler owns every `bot_guide_map` row whose guide starts
+`Leveling Guides\\Starter Guides\\`: `routes.sql` ends with `DELETE FROM bot_guide_map WHERE guide LIKE
+'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (15 hand-authored, pinned
+by a test, + 35 added (incl. the Horde twins 70/84/91): allied races, Earthen, Haranir, Dracthyr, the Death Knight / Demon Hunter starters,
+Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
+lets `bot_guide_class` win over the column an import rewrites). The bands file
+(`local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql`, re-applied whole and
+idempotent) spares that prefix in its race-0 DELETE, writes `Earthen Exploration Leveling (10-71)` for races
+85 and 84 instead of race 0, and keeps each generated row's `kind` across its DELETE + INSERT.
 
 **Markup in names.** Zygor directives (`|q`, `|goto`, `|scenariogoal`, `|scenariostage`, `|complete`,
 `|only`, `|count`, ...) and a leading `#N#` count never reach `npc_name`. `|q <id>[/<n>]` and `|goto`
