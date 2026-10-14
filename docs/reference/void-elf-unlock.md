@@ -72,3 +72,11 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
   tree 62874) - speech-to-text timing (item 530) gives the exact moment - and **Nether-Prince Durzaan** says
   *"At last... the future I foresaw has come to pass. Thank you for opening the way."* (**141052**,
   SoundKit 94328).
+- **Pinned via client DB2 `ConversationLine`** (the conversation chains are in the client data, with per-line
+  `AdditionalDuration` timing and speech type): the meeting is ONE chain
+  `15183 (143641 Alleria) -> 15184 (143642) -> 15185 (143643) -> 15186 (143644) -> 15187 (143645) ->
+  15188 (143646 cube) -> 15432 (143647) -> 15189 (135512 "Look out!", SpeechType 1 = yell, SoundKit 87492)`.
+  "There, up ahead..." (143640) is the single-line conversation 15152; Alleria's spire line 143639 is 15129;
+  Durzaan's arrival 141052 starts chain 14247 -> 14248 -> ... The world DB has **no `conversation_template`**
+  for any of these first lines yet. The cube "explodes" (a void wave) at the same moment the tracker shows
+  Stage 3 - i.e. right after the "Look out!" line ends.
