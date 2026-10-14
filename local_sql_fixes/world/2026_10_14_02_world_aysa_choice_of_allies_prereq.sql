@@ -1,0 +1,11 @@
+-- Item 520 (2026-10-14): the Aysa Cloudsinger allied-race unlock chain is unreachable.
+--
+-- 49929 'The Call for Allies' is QUEST_FLAGS_DEPRECATED (retired by Blizzard; Wowhead: obsolete) and has no
+-- starter, and the core refuses a deprecated quest (Player.cpp IsUnavailable()). 50239 'A Choice of Allies'
+-- (started and ended by Aysa Cloudsinger 126332, Stormwind Embassy) still names it as PrevQuestID, so 50239 is
+-- never offered - and 49698 The Lightforged, 49787 The Ghostlands and 51813 Blackrock Depths (PrevQuestID 50239)
+-- are blocked behind it. Neither upstream TrinityCore nor RoleplayCore/stefalwow/Voidspark fixes it (2026-10-14).
+--
+-- Fix: 50239 no longer requires the retired quest; Aysa offers it directly. 49929 stays retired.
+-- Idempotent: an UPDATE to a fixed value.
+UPDATE `quest_template_addon` SET `PrevQuestID` = 0 WHERE `ID` = 50239 AND `PrevQuestID` = 49929;
