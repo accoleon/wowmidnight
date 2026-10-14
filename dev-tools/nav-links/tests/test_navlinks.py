@@ -22,6 +22,13 @@ from navlinks import candidates, mesh  # noqa: E402
 from navlinks.cli import main  # noqa: E402
 
 MMAPS = REPO_ROOT / "data" / "mmaps"
+# The runtime tree (`data/`) is a gitignored symlink: a worktree or slice checkout has no
+# mmaps, and these tests exist to read the real files. Skip (with the reason) instead of
+# failing, like the Voidspark reference SQL below; the main checkout still runs them in full.
+needs_mmaps = unittest.skipUnless(
+    (MMAPS / "0033.mmap").is_file(),
+    f"{MMAPS} is the runtime tree (gitignored); run these from the main checkout",
+)
 SFK = 33  # Shadowfang Keep: 23 tiles, the smallest useful instance map
 LINKS_SQL = (
     REPO_ROOT
@@ -50,6 +57,7 @@ ROUTES_SAMPLE = (
 )
 
 
+@needs_mmaps
 class TileLayoutTest(unittest.TestCase):
     def test_shipped_tile_has_the_documented_layout(self):
         tiles = sorted((MMAPS).glob(f"{SFK:04d}_*.mmtile"))
@@ -99,6 +107,7 @@ class TileLayoutTest(unittest.TestCase):
         self.assertEqual(mesh.payload_size(header), 16644)
 
 
+@needs_mmaps
 class AxisTransformTest(unittest.TestCase):
     def test_shipped_link_mouth_lands_inside_a_polygon(self):
         """Proves recast = (worldY, worldZ, worldX) against shipped authored data."""
@@ -131,6 +140,7 @@ class AxisTransformTest(unittest.TestCase):
         self.assertEqual(containing, [])
 
 
+@needs_mmaps
 class ValidatePairTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -267,6 +277,7 @@ class ValidatePairTest(unittest.TestCase):
         self.assertEqual(verdict.portals_unresolved, 0)
 
 
+@needs_mmaps
 class CandidatesTest(unittest.TestCase):
     def test_reads_shipped_link_rows(self):
         if not LINKS_SQL.exists():
@@ -321,6 +332,7 @@ class CandidatesTest(unittest.TestCase):
         self.assertFalse(pairs[1].end_z_known)
 
 
+@needs_mmaps
 class WriteSetTest(unittest.TestCase):
     """`--write` (item 224's authoring half): a set is written whole, or not at all."""
 
@@ -476,6 +488,7 @@ class WriteSetTest(unittest.TestCase):
             self.assertIn(", 10, 1, 'climb',", text)
 
 
+@needs_mmaps
 class ReportWritesNothingTest(unittest.TestCase):
     def test_report_mode_creates_no_file(self):
         if not LINKS_SQL.exists():
