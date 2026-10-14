@@ -83,6 +83,7 @@ SH_ALL=(
     tools/usage/tests/transcript-audit.sh
     tools/usage/tests/estimates.sh
     tools/hooks/tests/statusline.sh
+    tools/hooks/tests/sweep-attn.sh
     # The item-437 guard (trap bot-mgr-shared-container-race): no bot-framework manager singleton's
     # std::map/set is written on the runtime path without a lock or a reasoned allowlist entry; the
     # fixture test is offline (~0.2 s), the guard line scans the live Bots tree when it is present.
@@ -164,6 +165,7 @@ SH_FAST=(
     tools/usage/tests/transcript-audit.sh
     tools/usage/tests/estimates.sh
     tools/hooks/tests/statusline.sh
+    tools/hooks/tests/sweep-attn.sh
     # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
     # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh

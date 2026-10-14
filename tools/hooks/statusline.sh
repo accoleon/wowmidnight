@@ -98,7 +98,7 @@ if [ "$nc" = 0 ]; then
     -e "s/^(live:down)/\x1b[1;31m\1${r}/" \
     -e "s/\| (slices):([0-9]+)/${d}|${r} ${d}\1:${r}\x1b[36m\2${r}/" \
     -e "s/\| (open):([0-9?]+)/${d}|${r} ${d}\1:${r}\x1b[35m\2${r}/" \
-    -e "s/(⚠ sweep report)/\x1b[1;33m\1${r}/")
+    -e "s/(⚠ [^|]*)/\x1b[1;33m\1${r}/g")
 fi
 if [ "$nc" = 0 ]; then sep=$'\033[2m | \033[0m'; else sep=" | "; fi
 out="$ctx"
