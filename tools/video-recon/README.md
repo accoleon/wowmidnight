@@ -1,0 +1,72 @@
+# video-recon
+
+A retail gameplay video -> a time-ordered **reconstruction timeline** (roadmap item 530; "a reconstruction in
+lieu of sniffs"): when each voiced line, scenario stage, gossip window and zone change happened, and which
+`hotfixes.broadcast_text` / `ScenarioStep` rows they are.
+
+```bash
+V=/home/accoleon/wowmidnight-runtime/reference-media/void-elf-unlock-lDTOdlIA0bQ.mp4
+tools/video-recon/video-recon run $V --start 453 --scenario-id 1410 --seed-ids 143630-143700 \
+    --player-name Stivenlol --broadcast-dump /path/broadcast_text.tsv \
+    --prompt "Alleria Windrunner, Magister Umbric, Nether-Prince Durzaan, Nhr'ghesh, Telogrus"
+```
+
+Outputs go to `--out` (default `build/video-recon/`, git-ignored): `audio.wav`, `speech.json`, `ocr.json`
+(raw per-sample OCR, 1 fps), `timeline.json`, `timeline.md`. Never put media in the repo.
+
+| command | does | cost (17:42 video, 609 s window) |
+|---|---|---|
+| `speech VIDEO --start S --end E` | ffmpeg audio -> faster-whisper `large-v3`, word timestamps | ~20 s on the RTX 3090 |
+| `ocr VIDEO --start S --end E --fps 1` | one ffmpeg pass cuts 5 regions, tesseract per sample (identical frames reuse their text) | ~100 s |
+| `merge` | derive changes from the OCR, match to the game rows, write the timeline; re-run it freely (no video, no GPU) | ~10-20 s with a TDB dump |
+| `run` | all three | |
+
+## The game rows (the matcher's side)
+
+One of, in order:
+
+- `--broadcast-dump FILE`: `mysql -N` output of
+  `SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text WHERE Text<>'' OR Text1<>''`
+  (live: `docker exec wowmidnight-db mysql -uroot -ptrinitycore hotfixes -N -e "..." > FILE`; a session
+  that may not call docker asks the main session for the file).
+- `--broadcast-sql FILE`: a TDB hotfixes dump (`tdb/TDB_full_hotfixes_*.sql`), offline. It is the shipped TDB,
+  **not** the live table; rows the fork added to the live DB are missing.
+- neither: the tool tries the same read-only `docker exec` itself and otherwise leaves lines unmatched.
+
+`--scenario-id N` (or `--steps-json` from `wowdb2 --json find ScenarioStep --where ScenarioID=N`) maps the
+tracker to `ScenarioStep` ids; `--dbc` points `dev-tools/wowdb2` at a DB2 dir (a worktree has no `data/`).
+
+## What it reads from a frame (1920x1080, default retail UI; `--regions FILE` overrides)
+
+| region | event | notes |
+|---|---|---|
+| `tracker` (right, "Scenario / Stage N / title / objective") | `stage` | a stage counts after 2 consecutive samples; fuzzy-matched to ScenarioStep title+description |
+| `chat` (bottom-left) | `line` (source `chat`) | exact text + in-game clock + speaker; the most reliable text source |
+| `npcbox` (portrait dialogue box) | `npcbox` | small-caps speaker + text; unit-frame noise is dropped |
+| `gossip` (left panel) | `gossip` | npc text; option lines are matched separately (`option_matches`) |
+| `zone` (above the minimap) | `zone` | changes only |
+
+Whisper segments are joined when adjacent sentences together match one row better (whisper splits a row).
+A chat line is folded into the speech event it matches (`chat_t`, `speaker`); otherwise it stands alone.
+Speech with no row stays in the output flagged `unmatched` (commentary, music, the YouTuber's voice).
+
+## Matching
+
+`norm` lowercases and strips to letters/digits; `$p $n $r $c` vanish, `$gMale:Female;` takes the column's
+form (`Text` male, `Text1` female), `<stage directions>` and `--player-name` words vanish. Score is
+`difflib` character similarity; a fragment of a longer row scores 0.9 x its coverage so it cannot beat a
+whole match. Threshold 0.62 (0.8 under 20 characters, refused under 8). Rows inside `--seed-ids` get a +0.05
+tie-break only. The same sentence often exists under several ids: the pick prefers the seed range, then a
+row with a SoundKit, then the lowest id, and the others are listed as `alts` - **check alts before trusting an id**.
+`confidence` is the raw score.
+
+## Host notes
+
+- The host `whisper` CLI's torch has no CUDA; the tool uses **faster-whisper** (PEP 723 dep, with the pip
+  cuBLAS/cuDNN wheels ctypes-preloaded) and hands it a numpy array (its PyAV decode path is broken here).
+- The host tesseract has no `eng` model: the tool fetches `tessdata_best/eng.traineddata` once into
+  `~/.cache/video-recon/tessdata` (or set `TESSDATA_PREFIX`).
+- Limits: OCR region boxes assume the reference video's UI layout; 1 fps samples give +-1 s; voice-over timing
+  comes from whisper (`start` of the segment), chat time is the first sample that showed the line.
+
+Tests: `python3 tools/tests/video-recon.py` (in `./check.sh`), stdlib only, tiny fixtures.
