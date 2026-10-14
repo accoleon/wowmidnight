@@ -29,3 +29,11 @@ User-provided references for rebuilding the Void Elf unlock chain retail-exact w
   `BroadcastText.db2` file only carries ~10.7k rows, so `wowdb2 find BroadcastText` misses most lines.
   Look them up with `tools/observe/observe live db --database hotfixes "SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text WHERE Text LIKE '...%' OR Text1 LIKE '...%'"`
   (`Text` is the male form, `Text1` the female form; one is often empty).
+
+## Inside the scenario (user, 2026-10-14, retail)
+
+- On arrival the client shows the scenario overlay in the objective tracker (scenario-specific, not the
+  quest list): **"Stage 1"**, under it **"Telogrus Rift"**, under that **"Speak with Umbric."** - that is
+  ScenarioStep 3519 (OrderIndex 0, criteria tree 60800) of scenario 1410, rendered by the client from DB2
+  once the server sends the scenario state (SMSG_SCENARIO_STATE) on entering map 1622. Its appearance is the
+  first acceptance check that the instance scenario is attached and running.
