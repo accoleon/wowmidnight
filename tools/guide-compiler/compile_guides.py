@@ -3648,7 +3648,12 @@ STARTER_ADDED = (
     + ((85, 0, 0, 10, 11, "Earthen Starter (10-11)", 100000),
        (86, 0, 0, 10, 10, "Haranir Starter", 100000),
        (52, CLASS_EVOKER, 0, 10, 15, "Dracthyr Starter (10-15)", 100001),
-       (52, 0, 0, 10, 10, "Non-Evoker Dracthyr Starter", 100000))
+       (52, 0, 0, 10, 10, "Non-Evoker Dracthyr Starter", 100000),
+       # the Horde twins (ChrRaces.db2 Alliance=1): Dracthyr 70, Earthen 84, Haranir 91
+       (84, 0, 0, 10, 11, "Earthen Starter (10-11)", 100000),
+       (91, 0, 0, 10, 10, "Haranir Starter", 100000),
+       (70, CLASS_EVOKER, 0, 10, 15, "Dracthyr Starter (10-15)", 100001),
+       (70, 0, 0, 10, 10, "Non-Evoker Dracthyr Starter", 100000))
     # a Pandaren or allied-race Death Knight: the allied-race guide beats the original race's
     + tuple((race, CLASS_DEATH_KNIGHT, 0, 10, 10, "Allied Race Death Knight Starter", 100001)
             for race in (24, 25, 26) + tuple(STARTER_ALLIED))

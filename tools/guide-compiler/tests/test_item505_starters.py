@@ -50,7 +50,7 @@ def test_the_live_rows_come_out_identical_and_first():
 
 def test_all_rows_and_no_duplicates():
     rows = cg.STARTER_ROWS
-    assert len(rows) == 46 and len(inserts()) == 46
+    assert len(rows) == 50 and len(inserts()) == 50
     keys = [(r[0], r[1], r[5]) for r in rows]
     assert len(set(keys)) == len(keys)
     assert all(re.search(r"VALUES \(\d+,\d+,\d+,\d+,\d+,'zygor','Leveling Guides\\\\Starter Guides\\\\", l) for l in inserts())
@@ -64,11 +64,16 @@ def test_delete_first_with_the_doubled_like_pattern():
 
 def test_the_added_rows():
     by = {(r[0], r[1], r[5]): r for r in cg.STARTER_ADDED}
-    assert len(cg.STARTER_ADDED) == 31
+    assert len(cg.STARTER_ADDED) == 35
     assert by[(52, 13, "Dracthyr Starter (10-15)")][6] == 100001          # Evoker beats the plain Dracthyr
     assert by[(52, 0, "Non-Evoker Dracthyr Starter")][6] == 100000
     assert by[(85, 0, "Earthen Starter (10-11)")][3:5] == (10, 11)
     assert by[(86, 0, "Haranir Starter")][0] == 86
+    # the Horde twins mirror their Alliance rows
+    for alli, horde in ((85, 84), (86, 91), (52, 70)):
+        for k, r in list(by.items()):
+            if k[0] == alli:
+                assert by[(horde,) + k[1:]][1:] == r[1:]
     assert by[(0, 6, "Death Knight Starter")][3:5] == (8, 10)
     assert by[(0, 12, "Demon Hunter Starter")][6] == 100000
     assert by[(0, 0, "Exile's Reach")][2] == 1 and by[(0, 0, "Exile's Reach (1-10)")][2] == 2
@@ -106,7 +111,7 @@ def test_post_bands_reapplies_the_starters_and_locks_earthen():
     lines = list(cg.post_bands_sql_lines())
     body = "".join(lines)
     assert lines[0].startswith("-- generated") and lines[1].startswith("DELETE FROM bot_guide_map WHERE guide LIKE")
-    assert sum(l.startswith("INSERT INTO bot_guide_map") and "VALUES" in l for l in lines) == 46
+    assert sum(l.startswith("INSERT INTO bot_guide_map") and "VALUES" in l for l in lines) == 50
     g = "'Leveling Guides\\\\Allied Races\\\\Earthen Exploration Leveling (10-71)'"
     assert "DELETE FROM bot_guide_map WHERE guide = %s AND race IN (85,84);\n" % g in lines
     assert "UPDATE bot_guide_map SET race = 85 WHERE guide = %s AND race = 0;\n" % g in lines
