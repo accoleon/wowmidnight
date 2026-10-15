@@ -21,9 +21,11 @@ contains "hooks path -> the cross-cutting shellcheck" "tools/tests/shellcheck.sh
 absent "hooks path does not run the usage suites" "tools/usage/tests" "$(sel tools/hooks/statusline.sh)"
 
 # Every suite the map names must exist in a tier (a typo would error at commit time, never skip).
-for n in $(grep -v '^#' "$HERE/precommit-map.txt" | grep -o '[A-Za-z0-9_./-]*\.\(sh\|ts\|mjs\)' | sort -u); do
-    grep -qF "$n" "$HERE/run-all.sh" && [ -f "$ROOT/$n" ] || { printf 'FAIL  map names unknown suite %s\n' "$n" >&2; FAILED=1; }
-done
+while IFS= read -r n; do
+    if ! grep -qF "$n" "$HERE/run-all.sh" || [ ! -f "$ROOT/$n" ]; then
+        printf 'FAIL  map names unknown suite %s\n' "$n" >&2; FAILED=1
+    fi
+done < <(grep -v '^#' "$HERE/precommit-map.txt" | grep -o '[A-Za-z0-9_./-]*\.\(sh\|ts\|mjs\)' | sort -u)
 printf 'PASS  every mapped suite exists\n'
 
 # --staged end to end in a scratch repo copy is covered by the real hook; here: the roadmap CLI refusal.
@@ -37,7 +39,7 @@ printf 'x' >"$R/seed"; git -C "$R" add seed; git -C "$R" commit -q --no-verify -
 {"num": 10, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 2, "depends_on": [], "note": "", "what": "first", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOF
 run "$ROOT/tools/roadmap/roadmap" --root "$R" add --num 11 --what "w" --commit
-[ "$RC" != 0 ] && printf 'PASS  refused commit exits non-zero\n' || { printf 'FAIL  refused commit exited 0\n' >&2; FAILED=1; }
+if [ "$RC" != 0 ]; then printf 'PASS  refused commit exits non-zero\n'; else printf 'FAIL  refused commit exited 0\n' >&2; FAILED=1; fi
 contains "refusal is named" "COMMIT REFUSED" "$OUT"
 contains "refusal carries the hook output" "hook says: suite X failed" "$OUT"
 absent "no success-looking line" "committed:" "$OUT"
