@@ -11,7 +11,9 @@ Reads the subagent transcripts Claude Code keeps for this repo
   turns      (--turns) every model call classified by the step it takes, with the context it re-reads (item 452)
 
   transcript-audit [--days N | --since YYYY-MM-DD [--until YYYY-MM-DD]] [--stall S] [--dir DIR] [--top N]
-                   [--turns] [--agent TYPE] [--json]
+                   [--turns] [--agent TYPE | --main] [--json]
+
+--main reads the main-session transcripts (<dir>/*.jsonl) with the same rules (item 458).
 
 A turn is one model call: Claude Code writes one record per content block (thinking, each parallel
 tool_use), so records are grouped by message id - counting records inflated turns ~1.8x before item 452.
@@ -98,9 +100,13 @@ def refusal_key(text):
     return "other-hook"
 
 
-STEPS = ("recover", "poll", "build", "verify", "edit", "commit", "orient", "read", "say", "other")
+STEPS = ("recover", "poll", "build", "verify", "edit", "commit", "land", "delegate", "ask", "bookkeep", "orient", "read", "say", "other")
 BUILD_RE = re.compile(r"dev-loop\.sh|stack\.sh\s+(new|up|build|rebuild)\b|\b(cmake|make|ninja)\b|compile_dsl")
 VERIFY_RE = re.compile(r"\bobserve\b|client\.sh|\bdocker\b|stack\.sh\s+(logs|list|ps|status)\b|worldserver")
+# main-session steps (item 458): roadmap/usage/traps lookups, and handing work to a delegate or a slice
+BOOKKEEP_RE = re.compile(r"\broadmap\s+(show|list|search|ids|stats|cost|run|next-id|vocab)\b|tools/usage/usage\b|\btraps\s+(show|search|list)\b")
+DELEGATE_RE = re.compile(r"\bdelegate\b|stack\.sh\s+(rm|hold)\b|isolate\s+(create|remove)|git\s+worktree\s+add")
+LAND_RE = re.compile(r"\bframework\s+(integration|promotion|prune|cores)\b|work\.sh\s+(integrate|promote|publish)\b")
 COMMIT_RE = re.compile(r"\bgit\s+(add|commit)\b|stack\.sh\s+(hold|down|rm)\b|roadmap\s+record\b")
 EDIT_RE = re.compile(r"\bsed\s+-i|\btee\b|(^|[^0-9&])>\s*[^&/\s]|\bpatch\b|\bgit\s+apply\b|write_text")
 READ_RE = re.compile(r"^(cat|sed|head|tail|grep|rg|ls|find|wc|git|roadmap|traps|wow-bot-config|wowdb2|jq|file|stat|diff)$")
@@ -112,6 +118,10 @@ def call_step(name, inp):
         return "read"
     if name in ("Edit", "Write", "NotebookEdit", "MultiEdit"):
         return "edit"
+    if name == "AskUserQuestion":
+        return "ask"
+    if name in ("Agent", "SendMessage", "TaskStop", "ListAgents"):
+        return "delegate"
     if name != "Bash":
         return "other"
     cmd = str(inp.get("command", ""))
@@ -123,6 +133,12 @@ def call_step(name, inp):
         return "commit"
     if VERIFY_RE.search(cmd):
         return "verify"
+    if LAND_RE.search(cmd):
+        return "land"
+    if BOOKKEEP_RE.search(cmd):
+        return "bookkeep"
+    if DELEGATE_RE.search(cmd):
+        return "delegate"
     if EDIT_RE.search(cmd):
         return "edit"
     if READ_RE.match(family(cmd).split()[0]) or "--help" in cmd:
@@ -131,7 +147,7 @@ def call_step(name, inp):
 
 
 def turn_step(steps):
-    for k in ("poll", "build", "verify", "edit", "commit", "read", "other"):
+    for k in ("poll", "build", "verify", "edit", "commit", "land", "delegate", "ask", "bookkeep", "read", "other"):
         if k in steps:
             return k
     return "say"
@@ -144,9 +160,9 @@ def agent_type(p):
         return "?"
 
 
-def files_since(base, since):
+def files_since(base, since, main=False):
     out = []
-    for p in base.glob("*/subagents/agent-*.jsonl"):
+    for p in base.glob("*.jsonl" if main else "*/subagents/agent-*.jsonl"):
         try:
             if p.stat().st_mtime >= since:
                 out.append(p)
@@ -281,6 +297,9 @@ def main():
     ap.add_argument("--top", type=int, default=20, help="family rows to print (default 20)")
     ap.add_argument("--turns", action="store_true", help="add the per-turn step split (item 452)")
     ap.add_argument("--agent", help="only runs of this subagent type (wow_slice, wow_tooling, ...)")
+    ap.add_argument("--main", action="store_true",
+                    help="audit the main-session transcripts (<dir>/*.jsonl) instead of the subagents' (item 458); "
+                         "run-minutes then include the human's think time, so read the turn/context split")
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args()
     base = a.dir or default_dir()
@@ -298,9 +317,10 @@ def main():
             return 2
     else:
         since = time.time() - a.days * 86400
-    runs, calls, wall, fams, refusals, errors, stalled = audit(files_since(base, since), since, a.stall, until, a.agent)
+    runs, calls, wall, fams, refusals, errors, stalled = audit(files_since(base, since, a.main), since, a.stall, until,
+                                                                    None if a.main else a.agent)
     if not runs:
-        print(f"no subagent transcripts under {base} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}")
+        print(f"no {'main-session' if a.main else 'subagent'} transcripts under {base} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}")
         return 1
     summary = {
         "runs": len(runs), "run_minutes": round(sum(r["minutes"] for r in runs)), "tool_calls": calls,
