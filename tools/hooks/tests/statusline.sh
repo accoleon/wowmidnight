@@ -78,4 +78,42 @@ contains "NO_COLOR still prints the percentages" "59%" "$OUT"
 contains "NO_COLOR still prints the reset time" "↻45m" "$OUT"
 absent "NO_COLOR emits no escapes" "${ESC}[" "$OUT"
 
+
+# ---- stale cache (item 539): past 120 s the cached facts carry "(Nm ago)"; a fresh one never does.
+# WOW_REFRESH_CMD records the detached refresh instead of running docker.
+printf '#!/bin/sh\ntouch "%s/refreshed"\n' "$TMP" >"$TMP/refresh-stub"; chmod +x "$TMP/refresh-stub"
+export WOW_REFRESH_CMD="$TMP/refresh-stub"
+stale() { # age_seconds -> $OUT
+    printf 'live=bots abcdef12 | slices:0 | open:1' >"$CACHE"
+    touch -d "@$((NOW - $1))" "$CACHE"; rm -f "$TMP/refreshed"
+    OUT="$(printf '{}' | NO_COLOR=1 "$TOOL" 2>&1)"
+}
+stale 30
+absent "30 s cache is not marked" "ago)" "$OUT"
+stale 90
+absent "90 s cache (TTL + one redraw) is not marked" "ago)" "$OUT"
+stale 300
+contains "5 min cache is marked" "open:1 (5m ago)" "$OUT"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$TMP/refreshed" ] && break; sleep 0.1; done
+contains "a stale cache launches the refresh" "yes" "$([ -f "$TMP/refreshed" ] && echo yes)"
+stale 7300
+contains "2 h cache is marked in hours" "(2h ago)" "$OUT"
+printf 'live=bots abcdef12' >"$CACHE"; touch -d "@$((NOW - 300))" "$CACHE"
+OUT="$(printf '{}' | "$TOOL" 2>&1)"
+contains "colour mode dims the marker" "${ESC}[2m(5m ago)${ESC}[0m" "$OUT"
+
+# ---- the PostToolUse hook refreshes after live-changing commands only
+HOOK="$HERE/../statusline-posttool.sh"
+posttool() { # command -> yes/no (did it refresh)
+    rm -f "$TMP/refreshed"
+    jq -nc --arg c "$1" '{tool_name:"Bash",tool_input:{command:$c}}' | "$HOOK"
+    [ -f "$TMP/refreshed" ] && echo yes || echo no
+}
+contains "docker stop refreshes" "yes" "$(posttool 'docker stop wowmidnight-worldserver')"
+contains "stack.sh refreshes" "yes" "$(posttool './stack.sh down foo')"
+contains "promotion refreshes" "yes" "$(posttool 'tools/framework/framework promotion promote')"
+contains "extract --stop-live refreshes" "yes" "$(posttool './extract-client-data.sh --stop-live')"
+contains "git status does not" "no" "$(posttool 'git status --short')"
+exit_is "hook exits 0 on an empty stdin" 0 "$(: | "$HOOK"; echo $?)"
+unset WOW_REFRESH_CMD
 finish statusline

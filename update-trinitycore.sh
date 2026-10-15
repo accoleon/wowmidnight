@@ -224,6 +224,7 @@ if [ "$RESTART" = 1 ]; then
     # Docker Compose only tracks the image *tag*, so a rebuilt image is not picked
     # up by a plain `up`; force-recreate the two server containers.
     (cd "$ROOT" && docker compose up -d --force-recreate worldserver bnetserver)
+    "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # item 539
     echo "Watch: docker logs -f wowmidnight-worldserver"
 else
     echo

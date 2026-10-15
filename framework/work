@@ -585,6 +585,11 @@ def cmd_promote(args):
     rc, out, _ = local["docker"]["exec", "wowmidnight-worldserver", "/usr/local/bin/worldserver",
                        "--version"].run(retcode=None, stderr=subprocess.DEVNULL)
     info(f"binary now   : {out.splitlines()[0] if out.strip() else ''}")
+    # The re-stood live shows on the status line now, not after its 60 s cache (item 539).
+    # Best effort: a fixture ROOT (framework/tests/work-sh.sh) has no tools/hooks.
+    refresh = ROOT / "tools/hooks/statusline-refresh.sh"
+    if refresh.is_file():
+        local[str(refresh)].run(retcode=None)
     ports = ""
     for container in ("wowmidnight-worldserver", "wowmidnight-bnetserver"):
         rc, out, _ = local["docker"]["port", container].run(retcode=None, stderr=subprocess.DEVNULL)

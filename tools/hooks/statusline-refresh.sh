@@ -12,8 +12,12 @@
 # when it was acknowledged (`--ack`, which dev-loop.sh runs after it restarts the live worldserver).
 # A crash restart (RestartCount > 0) or an unacknowledged start adds `!restart`.
 #
-#   statusline-refresh.sh          refresh the cache (the status line runs it detached)
-#   statusline-refresh.sh --ack    record the live worldserver's current start as requested, then refresh
+#   statusline-refresh.sh            refresh the cache now, waiting up to 10 s for a refresh already
+#                                    running (the call after a live state change: stack.sh, promote,
+#                                    extract --stop-live, the PostToolUse hook - item 539)
+#   statusline-refresh.sh --if-idle  refresh unless one is already running (the detached callers:
+#                                    the status line's 60 s TTL and SessionStart)
+#   statusline-refresh.sh --ack      record the live worldserver's current start as requested, then refresh
 set -uo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -26,7 +30,8 @@ if [ "${1:-}" = --ack ]; then
   docker inspect -f '{{.State.StartedAt}}' "$LIVE_CONTAINER" >"$ack_file" 2>/dev/null || rm -f "$ack_file"
 fi
 exec 9>"$STATE/statusline.lock"
-flock -n 9 || exit 0
+# A forced refresh must not lose to one that read docker before the state changed: wait it out.
+if [ "${1:-}" = --if-idle ]; then flock -n 9 || exit 0; else flock -w 10 9 || exit 0; fi
 
 live=$(timeout 5 docker exec "$LIVE_CONTAINER" /usr/local/bin/worldserver --version 2>/dev/null |
   sed -nE 's/.*rev\. ([0-9a-f]{7,}).*/\1/p' | head -1)

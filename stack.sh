@@ -489,6 +489,7 @@ cmd_template() {
             sleep 2
         done
         docker start "$SRC_WORLD_CONTAINER" >/dev/null 2>&1 || true
+        "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # the status line shows live back up (item 539)
     }
     trap cleanup_source EXIT
 
@@ -500,6 +501,7 @@ cmd_template() {
     log "Quiescing the source stack ($quiesce)"
     docker stop "$SRC_WORLD_CONTAINER" >/dev/null 2>&1 || true
     [ "$with_db_stop" = 1 ] && docker stop "$DB_NAME" >/dev/null
+    "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # live:down on the status line now, not a minute later (item 539)
 
     log "Reflink-cloning mysql -> stacks/db-template/mysql"
     rm -rf "$DB_TEMPLATE/mysql"

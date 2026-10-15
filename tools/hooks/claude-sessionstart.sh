@@ -14,5 +14,5 @@ if [ -n "$msg" ]; then
 fi
 
 setsid "$ROOT/tools/hooks/session-sweep.sh" </dev/null >/dev/null 2>&1 &
-setsid "$ROOT/tools/hooks/statusline-refresh.sh" </dev/null >/dev/null 2>&1 &
+setsid "$ROOT/tools/hooks/statusline-refresh.sh" --if-idle </dev/null >/dev/null 2>&1 &
 exit 0

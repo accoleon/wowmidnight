@@ -17,8 +17,14 @@ in=$(cat) # the session JSON on stdin: context window, model, cost
 # One clock read per redraw; WOW_NOW pins it (tools/hooks/tests/statusline.sh, item 525).
 now=${WOW_NOW:-$(date +%s)}
 cache="$STATE/statusline"
-if [ ! -f "$cache" ] || [ $(( now - $(stat -c %Y "$cache") )) -gt 60 ]; then
-  setsid "$ROOT/tools/hooks/statusline-refresh.sh" </dev/null >/dev/null 2>&1 &
+# Cache age (item 539). Past STALE_SEC the cached facts get a dim "(4m ago)": the redraw that finds a
+# stale cache prints it before the detached refresh lands, and a refresh that keeps failing must not
+# look current. 120 s = the 60 s TTL + the 30 s refreshInterval + slack, so a healthy bar never shows it.
+STALE_SEC=120
+age=0; [ -f "$cache" ] && age=$(( now - $(stat -c %Y "$cache") ))
+if [ ! -f "$cache" ] || [ "$age" -gt 60 ]; then
+  # WOW_REFRESH_CMD stands in for the refresh in tools/hooks/tests/statusline.sh (no docker there)
+  setsid "${WOW_REFRESH_CMD:-$ROOT/tools/hooks/statusline-refresh.sh}" --if-idle </dev/null >/dev/null 2>&1 &
 fi
 # Colours: labels dim, percentages green/yellow/red by load, reset times cyan. NO_COLOR=1 turns them off.
 if [ -n "${NO_COLOR:-}" ]; then nc=1; else nc=0; fi
@@ -101,6 +107,10 @@ if [ "$nc" = 0 ]; then
     -e "s/\| (slices):([0-9]+)/${d}|${r} ${d}\1:${r}\x1b[36m\2${r}/" \
     -e "s/\| (open):([0-9?]+)/${d}|${r} ${d}\1:${r}\x1b[35m\2${r}/" \
     -e "s/(⚠ [^|]*)/\x1b[1;33m\1${r}/g")
+fi
+if [ "$age" -gt "$STALE_SEC" ]; then
+  if (( age >= 3600 )); then at="$((age / 3600))h"; else at="$((age / 60))m"; fi
+  if [ "$nc" = 0 ]; then line="$line"$' \033[2m'"($at ago)"$'\033[0m'; else line="$line ($at ago)"; fi
 fi
 if [ "$nc" = 0 ]; then sep=$'\033[2m | \033[0m'; else sep=" | "; fi
 out="$ctx"

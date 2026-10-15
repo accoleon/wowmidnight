@@ -155,6 +155,7 @@ if [ -n "$mounters" ]; then
     if [ "$STOP_LIVE" = 1 ] && [ "$mounters" = "$LIVE_WORLD" ]; then
         log "Stopping $LIVE_WORLD (it mounts data/)"
         docker stop "$LIVE_WORLD" >/dev/null
+        "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # live:down on the status line now (item 539)
     else
         die "container(s) mount data/: $(echo "$mounters" | tr '\n' ' ')- stop them, or pass --stop-live (stops $LIVE_WORLD only)"
     fi

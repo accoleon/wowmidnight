@@ -118,6 +118,7 @@ if [ "$RESET_DB" = 1 ]; then
     [ "$ans" = "RESET" ] || { echo "Aborted."; exit 1; }
     log "Stopping stack"
     (cd "$ROOT" && docker compose down)
+    "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # item 539
     # `runtime_dir`, not `$ROOT/mysql`: after the relocation that path is a *symlink*, so `mv` would
     # rename the link - `./mysql` would then be absent, `docker compose` would create an empty
     # directory for it, and the live DB would boot empty while the datadir sat orphaned beside the
@@ -127,6 +128,7 @@ if [ "$RESET_DB" = 1 ]; then
     mv "$(runtime_dir "$ROOT" mysql)" "$backup"
     log "Starting stack (auto-populating from new TDB)"
     (cd "$ROOT" && docker compose up -d)
+    "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # item 539
     echo "Watch: docker logs -f wowmidnight-worldserver"
 else
     echo
