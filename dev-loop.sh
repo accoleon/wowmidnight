@@ -479,13 +479,13 @@ configure_if_needed() {
     local -a cmake_args=()
     mapfile -t cmake_args < <(trinity_cmake_args)
     bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
-    # Written from inside the container, by the same host-user `bexec` that ran cmake (until item
-    # 538's follow-up the builder ran as root and the host user could read a marker but not rewrite one).
-    # Only the reads are on the per-cycle path; these two writes happen on a configure. Each file is
-    # the guard's own key=value stamp (tools/build/build-guard.sh), so the decision reads it exactly
-    # as release-build.sh reads its .build-identity.
-    bexec sh -c "printf '%s\n' 'source-files-sha256=$fingerprint' > /build/.dev-loop-source-files"
-    bexec sh -c "printf '%s\n' 'cmake-args-sha256=$ARGV_SHA' > /build/.dev-loop-argv-sha"
+    # Written on the host: the build directory is this user's (bexec runs as the host user and
+    # ensure_builder re-owns a pre-item-538 root-owned tree). Only the reads are on the per-cycle
+    # path; these two writes happen on a configure. Each file is the guard's own key=value stamp
+    # (tools/build/build-guard.sh), so the decision reads it exactly as release-build.sh reads its
+    # .build-identity.
+    printf '%s\n' "source-files-sha256=$fingerprint" > "$BUILD_DIR/.dev-loop-source-files"
+    printf '%s\n' "cmake-args-sha256=$ARGV_SHA" > "$BUILD_DIR/.dev-loop-argv-sha"
 
     # A (re)configure means the build directory was just created, or its objects were wiped - either
     # way nothing in it can answer the "no source change since the last cycle" question any more.
