@@ -57,7 +57,9 @@ The ops you need, so no turn goes to `--help`/`--ops`/README greps (item 452: 8%
 - `./client.sh <slice> launch|enter-world|shot|screen|key|type|click|run-test <path>`
 - `tools/sql-migration/wow-sql-migration next --tree <tree> --stack <slice> --db world --stream tree --slug <s>`
 - `dev-tools/wowdb2/bin/wowdb2 get <Table> --id N` / `find <Table> --where Col=V`
-- Reading source: `rg -n <symbol> <dir>` first, then at most 60 lines (`sed -n A,+59p`); a longer span is refused.
+- Reading source: `rg -n <symbol> <dir>` first, then at most 60 lines, **always written relative**:
+  `sed -n A,+59p`, never an absolute `A,B` (item 457: 82 refusals, 57 of them `A,B` spans of 61-80 lines,
+  each a wasted turn). Need more? Read the next `+59` window.
 </cheatsheet>
 
 <loop>
