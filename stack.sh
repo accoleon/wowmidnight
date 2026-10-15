@@ -998,7 +998,10 @@ cmd_list() {
         printf '\nunregistered stack directories (no .env - no command could address these):\n'
         local n size c
         while IFS= read -r n; do
-            size="$(du -sh "$ACTIVE/$n" 2>/dev/null | cut -f1)"
+            # du exits 1 on a slice's uid-999 mysql datadir (Permission denied) while still printing the
+            # total; under pipefail + set -e that killed `list` after the header, and every consumer
+            # (status, promotion check, prune) then failed closed (item 536 F2).
+            size="$(du -sh "$ACTIVE/$n" 2>/dev/null | cut -f1 || true)"
             c="$(docker ps -a --filter "name=^wow-$n-" --format '{{.Names}}' 2>/dev/null | tr '\n' ' ')"
             printf '  %-20s %-6s containers: %s\n' "$n" "${size:-?}" "${c:-none}"
             printf '  %-20s reap: ./stack.sh rm -- %s\n' "" "$n"
