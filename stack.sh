@@ -5,6 +5,9 @@
 #   ./stack.sh template [--with-db-stop] [--with-client]
 #                                          snapshot the DB datadir (btrfs reflink); --with-client
 #                                          also snapshots the game client + Wine prefix
+#   ./stack.sh template --client-only [--force]
+#                                          refresh ONLY stacks/client-template/client from ./client
+#                                          (reflink; skipped when the build already matches; no DB, no stop)
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --no-wait --launch --reuse --fresh --no-sweep
@@ -274,11 +277,44 @@ snapshot_client_template() {
         printf 'client_src=%s\n'  "$CLIENT_SRC"
         printf 'prefix_src=%s\n'  "$CLIENT_PREFIX_SRC"
         printf 'proton_tool=%s\n' "$PROTON_TOOL"
+        printf 'build=%s\n'       "$(client_build "$CLIENT_TEMPLATE/client")"
         printf 'client=%s\n'      "$(du -sh "$CLIENT_TEMPLATE/client" | cut -f1)"
         printf 'prefix=%s\n'      "$(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1)"
         printf 'fs_used_delta_kib=%s\n' "$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$before" --after "$after")"
     } > "$CLIENT_TEMPLATE/REVISION"
     info "client $(du -sh "$CLIENT_TEMPLATE/client" | cut -f1), prefix $(du -sh "$CLIENT_TEMPLATE/prefix" | cut -f1), filesystem gained $(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$before" --after "$after") KiB (extents shared)"
+}
+
+# template --client-only (item 534): refresh stacks/client-template/client from ./client by reflink and
+# nothing else - no DB re-clone, no live quiesce, the Wine prefix untouched. Idempotent: skipped when the
+# template's build equals ./client's (the build is read from .build.info; REVISION records it as build=).
+refresh_client_template_only() {
+    local force="${1:-0}" src_build tmpl_build before after
+    [ -d "$CLIENT_SRC/_retail_" ] || die "no game client at $CLIENT_SRC (run ./update-client.sh)"
+    client_template_ready || die "no client template yet (run ./stack.sh template --with-client once)"
+    src_build="$(client_build "$CLIENT_SRC")"
+    tmpl_build="$(client_build "$CLIENT_TEMPLATE/client")"
+    if [ "$force" = 0 ] && [ "$src_build" = "$tmpl_build" ]; then
+        echo "skip: client-template already at build $src_build"
+        return 0
+    fi
+    log "Reflink-refreshing the client template (build $tmpl_build -> $src_build)"
+    before="$(df --output=used -B1 "$ROOT" | tail -1)"
+    reflink_dir "$CLIENT_SRC" "$CLIENT_TEMPLATE/client"
+    after="$(df --output=used -B1 "$ROOT" | tail -1)"
+    local rev="$CLIENT_TEMPLATE/REVISION" delta
+    delta="$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$before" --after "$after")"
+    touch "$rev"
+    sed -i -E '/^(captured|client_src|build|client|fs_used_delta_kib|note)=/d' "$rev"
+    {
+        printf 'captured=%s\n'   "$(date -Iseconds)"
+        printf 'client_src=%s\n' "$CLIENT_SRC"
+        printf 'build=%s\n'      "$src_build"
+        printf 'client=%s\n'     "$(du -sh "$CLIENT_TEMPLATE/client" | cut -f1)"
+        printf 'fs_used_delta_kib=%s\n' "$delta"
+        printf 'note=client-only refresh from build %s\n' "$tmpl_build"
+    } >> "$rev"
+    echo "ok: client-template refreshed to build $src_build (filesystem gained $delta KiB, extents shared)"
 }
 
 # Point a slice's client at its own stack. The client, bnetserver and worldserver share one network
@@ -439,14 +475,22 @@ wait_world_ready() { # wait_world_ready <name> [timeout]
 # template: a btrfs reflink snapshot of the live DB datadir
 # ---------------------------------------------------------------------------
 cmd_template() {
-    local with_db_stop=0 with_client=0
+    local with_db_stop=0 with_client=0 client_only=0 force=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --with-db-stop) with_db_stop=1 ;;
             --with-client)  with_client=1 ;;
+            --client-only)  client_only=1 ;;
+            --force)        force=1 ;;
             *) die "unknown option for template: $1" ;;
         esac; shift
     done
+    # --client-only: only the client template (no DB clone, no live quiesce); --force re-copies it.
+    if [ "$client_only" = 1 ]; then
+        [ "$with_client$with_db_stop" = 00 ] || die "--client-only cannot be combined with --with-client/--with-db-stop"
+        refresh_client_template_only "$force"
+        return 0
+    fi
 
     [ -d "$ROOT/mysql" ] || die "$ROOT/mysql does not exist (run the live stack once)"
     [ "$(stat -f -c %T "$ROOT")" = "btrfs" ] || \
@@ -904,6 +948,18 @@ cmd_list() {
             "$(sed -n 's/^datadir=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)" \
             "$(sed -n 's/^captured=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)" \
             "$(sed -n 's/^fs_used_delta_kib=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)"
+        # Staleness (item 534): the snapshot only ever refreshes on an explicit `template`, so say when
+        # it is old, and when the client template lags ./client. Notes only; nothing is refreshed here.
+        local t_cap t_days t_cb c_cb
+        t_cap="$(sed -n 's/^captured=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null)"
+        if [ -n "$t_cap" ] && t_cap="$(date -d "$t_cap" +%s 2>/dev/null)"; then
+            t_days=$(( ( $(date +%s) - t_cap ) / 86400 ))
+            [ "$t_days" -lt 7 ] || printf 'note: db template is %sd old - a fresh slice carries every migration and guide table since then; refresh: ./stack.sh template\n' "$t_days"
+        fi
+        if [ -d "$CLIENT_TEMPLATE/client/_retail_" ]; then
+            t_cb="$(client_build "$CLIENT_TEMPLATE/client")"; c_cb="$(client_build "$CLIENT_SRC")"
+            [ "$t_cb" = "$c_cb" ] || printf 'note: client template is build %s, ./client is %s; refresh: ./stack.sh template --client-only\n' "$t_cb" "$c_cb"
+        fi
     else
         printf '\ntemplate: none (./stack.sh template)\n'
     fi

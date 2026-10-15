@@ -79,6 +79,40 @@ reflink_file() { # reflink_file <src> <dst>
     mv -fT -- "$tmp" "$dst"
 }
 
+# --- self-update vocabulary (item 534) ----------------------------------------------------------
+# tree_path <root> <rel> - where a runtime tree (client, data, stacks/client-template, trinitycore...)
+# is read from: the checkout's own path when it exists, else the same path in the MAIN checkout (a
+# `git worktree` carries no runtime symlinks, so a tooling worktree's read-only `--check`/`--dry-run`
+# would otherwise see nothing). In the main checkout the first branch always applies.
+tree_path() {
+    local base="$1" rel="$2" common main
+    if [ -e "$base/$rel" ] || [ -L "$base/$rel" ]; then printf '%s/%s' "$base" "$rel"; return; fi
+    common="$(git -C "$base" rev-parse --path-format=absolute --git-common-dir 2>/dev/null || true)"
+    main="${common%/.git}"
+    if [ -n "$common" ] && [ "$main" != "$base" ] && { [ -e "$main/$rel" ] || [ -L "$main/$rel" ]; }; then
+        printf '%s/%s' "$main" "$rel"
+    else
+        printf '%s/%s' "$base" "$rel"
+    fi
+}
+
+# client_build <client-dir> - the build number in <client-dir>/.build.info (Version, field 13 of 15
+# -> the last-but-two column); `?` when the file is absent.
+client_build() {
+    local f="$1/.build.info"
+    [ -f "$f" ] || { echo '?'; return; }
+    awk -F'|' 'NR==2 { n = split($(NF-2), v, "."); print v[n] }' "$f"
+}
+
+# stamp_get <file> <key> - a `key=value` line of a stamp/REVISION file. A stamp written by hand as a
+# bare build number (`echo 70391 > data/BUILD`) reads as build=<number>.
+stamp_get() {
+    local f="$1" k="$2"
+    [ -f "$f" ] || return 0
+    if [ "$k" = build ] && grep -qE '^[0-9]+$' "$f"; then head -1 "$f"; return; fi
+    sed -n "s/^${k}=//p" "$f" | head -1
+}
+
 # --- slice vocabulary --------------------------------------------------------------------------
 # stack.sh's reference copy of the words every slice command shares; client.sh calls the same
 # functions. They read the caller's $ACTIVE/$STACKS/$ROOT, which both scripts set before sourcing.

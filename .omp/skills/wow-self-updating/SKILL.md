@@ -5,7 +5,15 @@ description: Self-updating scripts — TrinityCore code/image, image build, TDB 
 
 ## Self-updating
 
-Four idempotent streams; none touch `data/`.
+Four idempotent streams; only the client-patch stream touches `data/` (item 534: snapshot + stamp).
+
+**One command for a client patch / core update: `tools/selfupdate/selfupdate [--dry-run] [--stop-live]`** - one
+`ok|skip|do` line per step, safe to re-run: client refresh (skip when `./client` == the Steam build) -> vanilla
+extractor image (`trinitycore/trinitycore:upstream-<build>` == origin/master, else `build-trinitycore.sh
+--no-framework`) -> extract (reflink snapshot `data.pre-<old build>`, `jdupes -B` dedupe, fs delta) ->
+`stack.sh template --client-only`. It then prints the manual remainder: the bots rebase is a `wow_slice` job (a
+brief skeleton citing `docs/evidence/rebase459`/`rebase533` NOTES), `./update-client.sh --check` for lagging
+constants, promotion, and an explicit `./stack.sh template` for the DB template.
 
 ### 1. TrinityCore code + image — `./update-trinitycore.sh`
 
@@ -58,9 +66,12 @@ in a Steam Proton prefix (app id `3138993175`, `"World of Warcraft: Battle.net"`
 read `./client`, a **writable** btrfs reflink copy, because CascLib opens `.build.info` `O_RDWR`.
 
 ```bash
-./update-client.sh --check          # live vs ./client build + addon drift, change nothing
+./update-client.sh --check          # live vs ./client build + addon drift, plus data/BUILD, the client-template
+                                    # build, WowTestHarness Interface, wowdb2 tables; changes nothing
 ./update-client.sh --test           # reflink Data/ + AddOns/ + Wow.exe, smoke-test CASC
-./extract-client-data.sh            # re-extract dbc/maps/vmaps, regenerate mmaps
+./extract-client-data.sh            # skip when data/BUILD == the client build; else snapshot, extract, dedupe
+./extract-client-data.sh --help     # --image --no-snapshot --no-dedupe --force --stop-live --dry-run
+./stack.sh template --client-only   # refresh only the client template (reflink; skip when the build matches)
 ```
 
 `update-client.sh` reflinks (`cp -a --reflink=always`) `Data/`, `_retail_/Interface/AddOns/`,
@@ -81,3 +92,10 @@ account/saved-variables state survives a refresh. It prints `btrfs filesystem du
 sample.
 
 ---
+
+**`data/BUILD` stamp** (written by `extract-client-data.sh` on success; `key=value`, only `build=` is read, a bare
+number works too): `build=70391`, `previous_build=`, `extractor_image=`, `extracted=`, `snapshot=`. Write one by
+hand with `printf 'build=70391\n' > data/BUILD`. The default extractor image is the vanilla `upstream-<build>`
+one (the framework `:local` image is the old core after a core update). Extraction refuses while a container
+mounts `data/` unless `--stop-live` (stops `wowmidnight-worldserver` only). Per-stage stamps
+`data/.stage.<build>.<n>` let a re-run resume; `--force` redoes everything.
