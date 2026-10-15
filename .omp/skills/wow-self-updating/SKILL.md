@@ -96,10 +96,22 @@ sample.
 ---
 
 **`data/BUILD` stamp** (written by `extract-client-data.sh` on success; `key=value`, only `build=` is read, a bare
-number works too): `build=70391`, `previous_build=`, `extractor_image=`, `extractor_image_id=`, `extractor_rev=`, `extractor_tools=`,
+number works too): `build=70391`, `previous_build=`, `extractor_image=`, `extractor_image_id=`, `extractor_rev=`, `extractor_base=` (upstream sha the extractor source sits on), `extractor_tools=`,
 `mmaps_mode=` (incremental|full|stock), `mmaps_prev=`, `mmaps_incremental=reused=N built=M`, `layout_gate=`, `extracted=`, `snapshot=`. Write one by
 hand with `printf 'build=70391\n' > data/BUILD`. The default extractor image is `extract-<build>`
 (`vanilla-image.sh [--ref REF] [--vanilla]`; the framework `:local` image is the old core after a core update).
+**Base rule (item 534 gap 11):** the extract ref must sit on the current `origin/master` (a core update changes
+map_extractor + the DB2 structures). When `merge-base <ref> origin/master` != origin/master, the image build rebases the ref's
+own commits onto origin/master in a scratch worktree (`$REBASE_SCRATCH`, default `<runtime>/mmapbench/rebase-<ref>-<up>`;
+the trinitycore checkout, its HEAD and `bots` are never touched) and builds from the result. Decision: the original ref stays
+untouched; the result is the NEW branch `<ref>-on-<upstream short>` (reused while the ref sha is unchanged, so the image
+check stays idempotent) and the fork push command is printed, never run (`GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519
+-o IdentitiesOnly=yes' git -C trinitycore push git@github.com:accoleon/TrinityCore.git <branch>`). A conflict aborts the
+rebase, removes the scratch worktree, lists the conflicting paths and exits 1: rebase the ref by hand / in a slice.
+`--check` / `--print-rev` rebase nothing and report `base: current | needs rebase onto <sha> | rebased -> <sha>`
+(`needs rebase` counts as not current, so `selfupdate` plans the image step).
+`extract-client-data.sh --dry-run` predicts `mmaps=` from what the snapshot will contain (data/mmaps/.inputs.tsv when the
+snapshot is taken now, the existing snapshot's sidecar when it is kept), matching the real run.
 Stage 1 clears `dbc/ gt/ cameras/` first (upstream never overwrites them); stage 4 `--incremental` digests cover changed
 Map.db2/LiquidType rows, parent maps, .map/.vmtile/.vmo (G9), so changed maps regenerate; `--full` forces a full build.
 After stage 1 `wowdb2 check` over `data/dbc/enUS` gates the stamp (it covers the tables in `tables.py`, not every store;

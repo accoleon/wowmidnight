@@ -94,9 +94,15 @@ data_mounters() {
 }
 
 if [ "$DRY" = 1 ]; then
-    mm="incremental from $(basename "$PRE")"
+    # Predict from what the snapshot WILL contain: the one taken now is a copy of data/ (so its sidecar is
+    # data/mmaps/.inputs.tsv); an existing snapshot is kept as is (its own sidecar).
+    prev_from="$(basename "$PRE")" prev_sidecar="$PRE/mmaps/.inputs.tsv"
+    if [ ! -e "$PRE" ] && [ "$SNAPSHOT" = 1 ] && [ -d "$DATA_REAL" ]; then
+        prev_sidecar="$DATA_REAL/mmaps/.inputs.tsv"; prev_from="$(basename "$PRE") (snapshot of data/)"
+    fi
+    mm="incremental from $prev_from"
     if [ "$FULL" = 1 ]; then mm="full"
-    elif [ ! -f "$PRE/mmaps/.inputs.tsv" ]; then mm="full (no $(basename "$PRE")/mmaps/.inputs.tsv)"; fi
+    elif [ ! -f "$prev_sidecar" ]; then mm="full (no ${prev_from%% *}/mmaps/.inputs.tsv)"; fi
     echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE)"
     exit 0
 fi
@@ -242,13 +248,16 @@ if [ "$DEDUPE" = 1 ] && [ -d "$PRE" ]; then
     info "dedupe reclaimed $(numfmt --to=iec -- "$((used_pre - used_post))"); net vs start $(numfmt --to=iec -- "$((used_post - used_start))")"
 fi
 
+xrev="$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identity 2>/dev/null | sed -n 's/^revision=//p' | head -1)"
 {
     printf 'build=%s\n' "$BUILD"
     printf 'previous_build=%s\n' "${OLD_BUILD:-none}"
     printf 'extractor_image=%s\n' "$IMAGE"
     printf 'extractor_image_id=%s\n' "$(docker image inspect -f '{{.Id}}' "$IMAGE" | cut -c8-19)"
     # the source revision the extract image was built from (build-trinitycore.sh's identity stamp)
-    printf 'extractor_rev=%s\n' "$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identity 2>/dev/null | sed -n 's/^revision=//p' | head -1)"
+    printf 'extractor_rev=%s\n' "$xrev"
+    # the upstream commit the extractor source sits on (merge-base of extractor_rev with origin/master)
+    printf 'extractor_base=%s\n' "$(git -C "$(tree_path "$ROOT" trinitycore)" merge-base "$xrev" origin/master 2>/dev/null | cut -c1-12)"
     printf 'extractor_tools=%s,%s\n' "$MAPEX" "$MMGEN"
     printf 'mmaps_mode=%s\n' "$MM_MODE"
     [ "$MM_MODE" != incremental ] || printf 'mmaps_prev=%s\n' "$PRE"

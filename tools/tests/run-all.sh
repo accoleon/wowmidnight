@@ -97,6 +97,7 @@ SH_ALL=(
     "python3 tools/bot-race-guard/bot-race-guard --if-present"
     tools/tests/arg-guard.sh
     tools/selfupdate/tests/idempotence.sh
+    tools/selfupdate/tests/rebase.sh
     tools/tests/tool-load-smoke.sh
     # The bounded model-facing output contract (roadmap 384): same vectors for the shell and TS libs.
     tools/tests/bounded-out.sh
@@ -191,6 +192,7 @@ SH_FAST=(
     "python3 tools/bot-race-guard/bot-race-guard --if-present"
     tools/tests/arg-guard.sh
     tools/selfupdate/tests/idempotence.sh
+    tools/selfupdate/tests/rebase.sh
     tools/tests/tool-load-smoke.sh
     tools/tests/bounded-out.sh
     tools/tests/build-bounded.sh
