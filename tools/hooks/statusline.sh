@@ -14,8 +14,10 @@ RATE_SUSTAINABLE=90
 RATE_GUARD_5H=0.10
 RATE_GUARD_WK=0.142857
 in=$(cat) # the session JSON on stdin: context window, model, cost
+# One clock read per redraw; WOW_NOW pins it (tools/hooks/tests/statusline.sh, item 525).
+now=${WOW_NOW:-$(date +%s)}
 cache="$STATE/statusline"
-if [ ! -f "$cache" ] || [ $(( $(date +%s) - $(stat -c %Y "$cache") )) -gt 60 ]; then
+if [ ! -f "$cache" ] || [ $(( now - $(stat -c %Y "$cache") )) -gt 60 ]; then
   setsid "$ROOT/tools/hooks/statusline-refresh.sh" </dev/null >/dev/null 2>&1 &
 fi
 # Colours: labels dim, percentages green/yellow/red by load, reset times cyan. NO_COLOR=1 turns them off.
@@ -44,7 +46,7 @@ JQDEF='
   def sep: c(2) + " | " + rs;
 '
 # context: used tokens / window and percent, from the session JSON (empty if the fields are absent)
-ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" \
+ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$now" \
   --argjson sustain "$RATE_SUSTAINABLE" --argjson g5 "$RATE_GUARD_5H" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
   .context_window as $c | select($c != null) |
   (($c.current_usage // {}) | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) as $u |
@@ -53,7 +55,7 @@ ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" \
   (if $u > 0 then (($u / 1000 | floor | tostring) + "k") else "?" end) as $uk |
   lab("ctx ") + pct($p) + lab(" (" + $uk + (if $w > 0 then "/" + (($w / 1000 | floor | tostring) + "k") else "" end) + ")")' 2>/dev/null)
 # subscription limits: 5-hour and weekly use + time to reset (absent for API-key sessions)
-lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$(date +%s)" \
+lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$now" \
   --argjson sustain "$RATE_SUSTAINABLE" --argjson g5 "$RATE_GUARD_5H" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
   def left: (. - $now) as $d | if $d <= 0 then "now" elif $d >= 86400 then "\($d/86400|floor)d\(($d%86400)/3600|floor)h" elif $d >= 3600 then "\($d/3600|floor)h\(($d%3600)/60|floor)m" else "\($d/60|floor)m" end;
   def seg($k; $n; $window; $guard): .rate_limits[$k] // empty
@@ -65,7 +67,7 @@ mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null
 # quota history (roadmap 423): one line per reading, so `usage` can price any past interval (the main-work
 # fallback); trimmed by size to roughly the last week
 hist="$STATE/usage-history.jsonl"
-printf '%s' "$in" | jq -c --argjson now "$(date +%s)" 'select(.rate_limits.five_hour and .rate_limits.seven_day) |
+printf '%s' "$in" | jq -c --argjson now "$now" 'select(.rate_limits.five_hour and .rate_limits.seven_day) |
   {ts: $now, h5: .rate_limits.five_hour.used_percentage, wk: .rate_limits.seven_day.used_percentage,
    h5_resets_at: (.rate_limits.five_hour.resets_at|tonumber), wk_resets_at: (.rate_limits.seven_day.resets_at|tonumber),
    usd: .cost.total_cost_usd, session_id, model: (.model.id // "")}' >>"$hist" 2>/dev/null
@@ -76,7 +78,7 @@ line="wow: status pending…"; [ -f "$cache" ] && line=$(cat "$cache")
 # live uptime (item 491): the cache holds `up@<StartedAt epoch>`; render it now, red < 5 min, orange
 # 5-15 min, green after (a crash loop never leaves red)
 if [[ $line =~ up@([0-9]+) ]]; then
-  up=$(( $(date +%s) - BASH_REMATCH[1] )); (( up < 0 )) && up=0
+  up=$(( now - BASH_REMATCH[1] )); (( up < 0 )) && up=0
   if (( up >= 86400 )); then ut="$((up / 86400))d$((up % 86400 / 3600))h"
   elif (( up >= 3600 )); then ut="$((up / 3600))h$((up % 3600 / 60))m"
   else ut="$((up / 60))m"; fi
