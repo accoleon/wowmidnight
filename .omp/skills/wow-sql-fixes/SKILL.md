@@ -86,26 +86,29 @@ the `wow-packaging` skill.
 
 ### Passenger mounts (vendor passengers)
 
-All four are load-bearing (`vehicle_template_accessory`; Tundra Mammoth, Expedition Yak, Gilded Brutosaur):
+Since item 550 (core, `bots` 9206d929e620) the **accessory installer seats the passengers itself** - no SmartAI
+board, no non-ride spellclick trick. A vehicle mount (Tundra Mammoth, Expedition Yak, Gilded Brutosaur) needs:
 
 1. `creature_template.<vehicle>.VehicleId` = the kit the client mount aura names
    (`dev-tools/wowdb2 get Vehicle --id <kit>`; the spell's `EffectMiscValue1` is the mount creature).
-2. a `npc_spellclick_spells` row **whose spell is *not* a ride aura** (use the mount's own
-   `SPELL_AURA_MOUNTED`): it must *fail* `Vehicle::InstallAccessory`'s `Unit::HandleSpellClick` board so the
-   passenger AI boards — a control-vehicle aura seats them wrongly as ground-mounted NPCs. Before patch
-   0083 that failure logged the error-level
-   `Spell N specified in npc_spellclick_spells is not a valid vehicle enter aura!`, now debug.
-3. `creature_template.ainame = 'SmartAI'` per passenger + one row each: `SMART_EVENT_UPDATE (60, 1s)` ->
-   `SMART_ACTION_ENTER_VEHICLE (155, seat)` -> `SMART_TARGET_OWNER_OR_SUMMONER (23)`, seat from the NPC's
-   accessory row (else `SmartAIMgr: Creature entry N is not using SmartAI, skipped loading`).
-4. accessory rows with `minion = 1` — vehicle uninstall removes the passenger on dismount.
+2. a `npc_spellclick_spells` row whose spell **is** a ride aura (`SPELL_AURA_CONTROL_VEHICLE`; TDB's 61424 /
+   122729, or the hardcoded 46598).
+3. accessory rows with `minion = 1` - vehicle uninstall removes the passenger on dismount.
 
-**Never add a second board**: re-boarding a seated accessory drives `Unit::_EnterVehicle`'s "reenter in a
-new seat" path, and an incomplete join is aborted by `VehicleJoinEvent::Abort`, which **unsummons** the
-accessory (a passenger vanishing mid-ride — Hakmud).
+The core part (why the old ride-aura data drew passengers on the ground): `Unit::Mount` used to seat them
+before the client acked `SMSG_MOVE_SET_VEHICLE_REC_ID`; now `WorldSession::HandleMoveSetVehicleRecAck` installs
+them, login re-sends the rec id from `Player::SendInitialPacketsAfterAddToMap`, a base leaving the world unsummons
+its accessories at once, and a player base unsummons an accessory whose board never started (else
+`summontype 6` keeps it in the world forever). Bots never ack, so a bot session installs directly (fork-only).
 
-`local_sql_fixes/world/2026_09_26_03_world_brutosaur_vehicle.sql` (vehicle 305) and
-`..._2026_09_26_05_world_mount_passenger_ai_seating.sql` (32633/32640/62809); roadmap items 63, 65.
+**Never add a second board** (an AI `ENTER_VEHICLE` on top of the installer): re-boarding a seated accessory
+drives `Unit::_EnterVehicle`'s "reenter in a new seat" path, and an incomplete join is aborted by
+`VehicleJoinEvent::Abort`, which **unsummons** the accessory (a passenger vanishing mid-ride - Hakmud).
+
+History: `local_sql_fixes/world/2026_09_26_03_world_brutosaur_vehicle.sql` and `..._05_..._ai_seating.sql`
+(items 63, 65) were the workaround; they stay applied (editing re-runs them) and the `bots` migration
+`2026_10_15_01_world_vendor_mount_ride_spellclick.sql` overrides their spellclick/SmartAI rows. Evidence:
+`trinitycore/docs/evidence/vmount550/NOTES.md`. Open: the seat-enter "jump" on summon (item 551).
 
 ### LFG teleport diagnostics: `Result: 6` is a *skipped* teleport, not a failure
 
