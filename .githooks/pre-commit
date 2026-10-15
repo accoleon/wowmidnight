@@ -9,4 +9,6 @@
 # Fast tier = ~6.5 s in parallel (2026-10-11), no docker and no runtime trees; --quiet prints only
 # failures and the verdict, so a commit costs the transcript one line. A missing `bun` fails the tier rather
 # than passing it (tools/tests/run-all.sh).
-exec "$(git rev-parse --show-toplevel)/check.sh" --fast --quiet
+# --staged scopes the tier to the suites tools/tests/precommit-map.txt maps the staged paths to (a
+# roadmap-only commit runs `roadmap check`; an unmapped path runs the whole tier). item 536 F4.
+exec "$(git rev-parse --show-toplevel)/check.sh" --fast --quiet --staged

@@ -17,6 +17,9 @@
 #   ./check.sh -j N       run N suites at once (default: CHECK_JOBS, else min(nproc/2, 8))
 #   ./check.sh --serial   one suite at a time (= -j 1)
 #   ./check.sh --quiet    print only failures and the verdict (the pre-commit hook's form)
+#   ./check.sh --staged   with --fast: run only the suites tools/tests/precommit-map.txt maps the staged
+#                         paths to (unmapped path = the whole tier; nothing staged = the whole tier)
+#   ./check.sh --select PATH...   print what --staged would run for those paths and exit
 #
 # Run from anywhere; suites run with the repo root as cwd. Each suite gets a 300 s cap and the run
 # continues past a failure, so one broken suite reports all of them. Exit 1 if any suite failed.
@@ -34,6 +37,8 @@ cd "$ROOT" || exit 1
 # index and hands it to the hook) and sometimes GIT_DIR/GIT_WORK_TREE; leaked into `git init`/`commit`
 # in a scratch root they corrupt it - measured 2026-10-03: the hook failed with `invalid object 100755
 # <sha> for '.githooks/pre-commit'` and guards-fixture.sh lost 6 assertions. Scrub before any suite.
+# --staged reads the index the commit will use, so capture it BEFORE the scrub below drops GIT_INDEX_FILE.
+STAGED_LIST="$(git diff --cached --name-only --no-renames 2>/dev/null || true)"
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES \
       GIT_COMMON_DIR GIT_PREFIX GIT_CEILING_DIRECTORIES
 
@@ -111,6 +116,8 @@ SH_ALL=(
     # pinned shellcheck-py wheel through uvx - ~1.3 s, in both tiers so the commit hook catches a
     # regression. (A comment line must not start with that word: shellcheck reads it as a directive.)
     tools/tests/shellcheck.sh
+    # Staged-path scoping of the pre-commit tier + the roadmap CLI's hook-refusal message (item 536 F4).
+    tools/tests/precommit-scope.sh
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
     framework/tests/guards-drift.sh
@@ -190,6 +197,8 @@ SH_FAST=(
     tools/tests/status-bounded.sh
     tools/tests/cli-contract.sh
     tools/tests/shellcheck.sh
+    # Staged-path scoping of the pre-commit tier + the roadmap CLI's hook-refusal message (item 536 F4).
+    tools/tests/precommit-scope.sh
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
     framework/tests/guards-drift.sh
@@ -217,12 +226,17 @@ BUN_FAST=(
 
 quiet=0
 fast=0
+staged=0
+select_only=0
+sel_paths=()
 jobs="${CHECK_JOBS:-}"
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) ;;
         --fast) fast=1 ;;
         --serial) jobs=1 ;;
+        --staged) staged=1 ;;
+        --select) select_only=1; shift; sel_paths=("$@"); set --; break ;;
         -q|--quiet) quiet=1 ;;
         -j|--jobs) jobs="${2:-}"; shift ;;
         -j[0-9]*) jobs="${1#-j}" ;;
@@ -250,6 +264,66 @@ if [ "$fast" = 1 ]; then
 else
     SH_SUITES=("${SH_ALL[@]}")
     BUN_SUITES=("${BUN_ALL[@]}")
+fi
+
+# ---- --staged: map the staged paths to suites (tools/tests/precommit-map.txt). Sets SEL_MODE=full|list
+# and SEL_NAMES (exact suite names, plus @roadmap-check). Any unmapped path -> full (fail safe).
+MAP_FILE="$HERE/precommit-map.txt"
+SEL_MODE=full; SEL_NAMES=()
+select_suites() { # select_suites <path>...
+    local -A groups=(); local -a rules_g=() rules_s=() out=()
+    local line g rest p i s hit
+    [ "$#" -gt 0 ] || return 0
+    while IFS= read -r line; do
+        line="${line%%#*}"; line="${line#"${line%%[![:space:]]*}"}"; [ -n "$line" ] || continue
+        if [[ $line == @*=* ]]; then
+            g="${line%%=*}"; g="${g%"${g##*[![:space:]]}"}"; groups[$g]="${line#*=}"
+        elif [[ $line == *'|'* ]]; then
+            g="${line%%|*}"; g="${g%"${g##*[![:space:]]}"}"
+            rules_g+=("$g"); rules_s+=("${line#*|}")
+        fi
+    done <"$MAP_FILE"
+    for p in "$@"; do
+        hit=0
+        for i in "${!rules_g[@]}"; do
+            # shellcheck disable=SC2254  # the rule's glob is the pattern, by design
+            case "$p" in ${rules_g[$i]}) hit=1; break ;; esac
+        done
+        [ "$hit" = 1 ] || { SEL_MODE=full; SEL_NAMES=(); return 0; }
+        rest="${rules_s[$i]}"
+        while IFS= read -r s; do
+            s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; [ -n "$s" ] || continue
+            if [[ $s == @cross ]]; then
+                while IFS= read -r s; do s="${s#"${s%%[![:space:]]*}"}"; s="${s%"${s##*[![:space:]]}"}"; [ -n "$s" ] && out+=("$s"); done < <(printf '%s\n' "${groups[@cross]//;/$'\n'}")
+            elif [ "$s" != - ]; then out+=("$s"); fi
+        done < <(printf '%s\n' "${rest//;/$'\n'}")
+    done
+    SEL_MODE=list
+    mapfile -t SEL_NAMES < <(printf '%s\n' "${out[@]}" | awk 'NF && !seen[$0]++')
+}
+
+if [ "$select_only" = 1 ]; then
+    select_suites "${sel_paths[@]}"
+    if [ "$SEL_MODE" = full ]; then echo "full fast tier"; else printf 'select: %s\n' "${#SEL_NAMES[@]}"; printf '  %s\n' "${SEL_NAMES[@]}"; fi
+    exit 0
+fi
+
+if [ "$staged" = 1 ] && [ "$fast" = 1 ]; then
+    mapfile -t _staged < <(printf '%s\n' "$STAGED_LIST" | awk 'NF')
+    select_suites "${_staged[@]}"
+    if [ "$SEL_MODE" = list ]; then
+        _sh=(); _bun=(); _roadmap=0
+        for _n in "${SEL_NAMES[@]}"; do
+            if [ "$_n" = @roadmap-check ]; then _roadmap=1; continue; fi
+            _found=0
+            for _x in "${SH_ALL[@]}" "${SH_FAST[@]}"; do [ "$_x" = "$_n" ] && { _sh+=("$_n"); _found=1; break; }; done
+            [ "$_found" = 1 ] && continue
+            for _x in "${BUN_ALL[@]}" "${BUN_FAST[@]}"; do [ "$_x" = "$_n" ] && { _bun+=("$_n"); _found=1; break; }; done
+            [ "$_found" = 1 ] || { printf 'error: %s names unknown suite %s\n' "$MAP_FILE" "$_n" >&2; exit 2; }
+        done
+        SH_SUITES=("${_sh[@]}"); BUN_SUITES=("${_bun[@]}")
+        [ "$quiet" = 1 ] || printf 'staged-scoped: %s suite(s) for %s staged path(s)\n' "$(( ${#_sh[@]} + ${#_bun[@]} + _roadmap ))" "${#_staged[@]}"
+    fi
 fi
 
 pass=0
@@ -285,6 +359,7 @@ run_suite() { # run_suite <index> <cmd-string>; leaves <index>.out/.rc/.ms in $O
 
 [ "$quiet" = 1 ] || printf 'guard suite (%s tier, -j%s), repo=%s\n' "$([ "$fast" = 1 ] && echo fast || echo full)" "$jobs" "$ROOT"
 
+[ "${_roadmap:-0}" = 1 ] && queue "roadmap check" tools/roadmap/roadmap check
 for f in "${SH_SUITES[@]}"; do
     case "$f" in
         *.sh) queue "$f" bash "$f" ;;
