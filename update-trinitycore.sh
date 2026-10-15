@@ -17,7 +17,7 @@
 #   ./update-trinitycore.sh --restart    # ... then `docker compose up -d`
 #   ./update-trinitycore.sh --skip-build # only fetch source, don't rebuild
 #   ./update-trinitycore.sh --no-framework # build vanilla upstream instead of the framework branch
-#   ./update-trinitycore.sh --rebase-bots # also rebase the local dev branch
+#   ./update-trinitycore.sh --rebase-bots # write a wow_slice brief to rebase the dev branch (never rebases here)
 #   ./update-trinitycore.sh --help        # show this help
 #
 # Env overrides:
@@ -94,7 +94,7 @@ printf 'source HEAD   : %s\n' "$head_rev"
 
 # The local C++ work also lives on a `bots` branch (see framework/README.md and
 # work.sh). master just moved, so that branch is now behind it: report it here,
-# and optionally rebase it with --rebase-bots. The published bundle is unaffected
+# and --rebase-bots writes the wow_slice brief that rebases it (never here). The published bundle is unaffected
 # either way; this only keeps the development branch current.
 BOTS_BRANCH="${BOTS_BRANCH:-bots}"
 if git -C "$SRC" show-ref --verify --quiet "refs/heads/$BOTS_BRANCH"; then
@@ -103,17 +103,57 @@ if git -C "$SRC" show-ref --verify --quiet "refs/heads/$BOTS_BRANCH"; then
     printf 'branch %-6s: %s commit(s) ahead, %s behind origin/%s\n' "$BOTS_BRANCH" "$ahead" "$behind" "$BRANCH"
     if [ "$behind" != 0 ]; then
         if [ "$REBASE_BOTS" = 1 ]; then
-            log "Rebasing $BOTS_BRANCH onto origin/$BRANCH"
-            current="$(git -C "$SRC" symbolic-ref -q --short HEAD || true)"
-            if [ "$current" = "$BOTS_BRANCH" ]; then
-                echo "(the checkout is the branch being rebased; do it from a clean tree instead: ./framework/work.sh rebase)" >&2
-            else
-                git -C "$SRC" rebase --autostash "$BOTS_BRANCH" >/dev/null 2>&1 \
-                    && echo "rebased; run ./framework/work.sh status (and ./framework/work.sh publish if the bundle should follow)" \
-                    || echo "rebase of '$BOTS_BRANCH' needs attention: ./framework/work.sh rebase"
-            fi
+            # Never rebase in the main checkout (item 534 gap 4): a 600-700 commit rebase, its build and
+            # its boot are a slice's job (rebase459 and rebase533 did exactly this). Emit the brief.
+            up_full="$(git -C "$SRC" rev-parse "origin/$BRANCH")"
+            up10="${up_full:0:10}"
+            bots_tip="$(git -C "$SRC" rev-parse --short=12 "$BOTS_BRANCH")"
+            up_subject="$(git -C "$SRC" log -1 --format=%s "origin/$BRANCH")"
+            brief_dir="${REBASE_BRIEF_DIR:-${TMPDIR:-/tmp}}"
+            brief="$brief_dir/rebase-brief-$up10.md"
+            mkdir -p "$brief_dir"
+            cat > "$brief" <<BRIEF
+# wow_slice brief: rebase $BOTS_BRANCH onto upstream $up10
+
+Upstream: origin/$BRANCH = $up_full ("$up_subject").
+Branch $BOTS_BRANCH (tip $bots_tip) is $ahead commit(s) ahead and $behind behind origin/$BRANCH.
+Slice name: rebase$up10 (stack.sh needs a lowercase name). Reference runs: trinitycore/docs/evidence/rebase459/NOTES.md and
+rebase533/NOTES.md (what conflicted, what the build and boot looked like).
+
+Goal: $BOTS_BRANCH rebased onto $up_full in the slice branch, built, booted and checked. Do NOT rebase in the
+main checkout, touch live configs/trinitycore/, or promote. Commit before teardown, then hold the stack
+(./stack.sh hold rebase$up10 "item N: bots rebased on $up10" + ./stack.sh down rebase$up10).
+
+Steps
+1. Client data: the new core expects the client build its newest sql/updates/auth build_info row names.
+   ./stack.sh new refuses a data/BUILD mismatch (--allow-build-mismatch opts out). Create the slice with
+   ./stack.sh new rebase$up10 --no-start so a stale data/ cannot crash-loop a boot you wait for.
+2. In the slice tree (stacks/active/rebase$up10/tree, branch slice/rebase$up10, from $BOTS_BRANCH):
+   git fetch origin $BRANCH && git rebase origin/$BRANCH. On a conflict keep upstream's change and re-apply the
+   framework's addition (459: WorldSession.h, MailHandler.cpp), git rebase --continue; never skip or empty a
+   commit. Record every stop (file, framework commit, resolution) in NOTES.md.
+3. Verify the rebase: git rev-list --count origin/$BRANCH..HEAD (expect $ahead), git merge-base --is-ancestor
+   origin/$BRANCH HEAD = 0, and git diff <old base> HEAD --stat equal to the old base..$bots_tip stat.
+4. Migration ids: a fork file whose id is not newer than upstream's newest in that stream is re-homed (upstream's
+   id wins): tools/sql-migration/wow-sql-migration check --stack rebase$up10, then next for a free id. The
+   fork's file gets a NEW id; never edit an applied one (safety contract 2).
+5. If the client build moved, the main session re-extracts (./extract-client-data.sh stages in data.new and
+   swaps atomically; a slice does not run it). If DB2Metadata.h changed, regenerate the wowdb2 tables
+   (python3 dev-tools/wowdb2/gen_tables.py is a root-repo tools write: report it, do not write it from the slice).
+6. Build and boot: ./dev-loop.sh --stack rebase$up10 --force (--build-only first if data/ is not ready).
+   Startcheck: the worldserver reports ready; ./stack.sh rev rebase$up10 ok; Server.log counts of
+   "Incorrect layout hash", "Unknown column", "Missing name", SIGSEGV/Assertion are 0
+   (tools/observe/observe rebase$up10 logs --match count); wow-sql-migration check verdict ok, pending 0;
+   ./stack.sh bots rebase$up10 shows a bot online.
+7. Evidence: docs/evidence/rebase$up10/NOTES.md (tree-relative) in the 459/533 shape: Result (commit count,
+   ancestor check), Conflicts, Hazards reviewed (DB2 layouts, opcode renumbering, SQL ids), Build/boot,
+   State. Commit it with the rebase. Runtime cap 50 minutes: commit early.
+BRIEF
+            log "Rebase brief for a wow_slice (nothing was rebased here): $brief"
+            cat "$brief"
+            echo "-> hand it to the wow_slice agent as is (CLAUDE.md Cost routing picks Claude vs delegate)."
         else
-            echo "  -> the development branch is behind: ./framework/work.sh rebase (or --rebase-bots)"
+            echo "  -> the development branch is behind: ./framework/work.sh rebase (or --rebase-bots for a wow_slice brief)"
         fi
     fi
 fi

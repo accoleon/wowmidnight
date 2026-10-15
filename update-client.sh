@@ -103,8 +103,8 @@ if [ "$CHECK_ONLY" = 1 ]; then
             "$(addon_delta "$addons_src" "$addons_dst")"
     fi
 
-    # --- what else lags the client build (read-only; the realmlist gamebuild needs the live DB and
-    # is left out: tools/observe/observe live db "SELECT gamebuild FROM auth.realmlist") ----------
+    # --- what else lags the client build (read-only; the realmlist gamebuild is one
+    # SELECT through tools/observe/observe live db, "unknown" when the live db is down) -----------
     num() { printf '%s' "${1##*.}"; }
     cb="$(num "$dst_build")"
     lag() { printf '%-22s: %s\n' "$1" "$2"; }
@@ -113,6 +113,13 @@ if [ "$CHECK_ONLY" = 1 ]; then
     if [ -z "$data_build" ]; then lag "data/BUILD" "none -> extract needed (./extract-client-data.sh)"
     elif [ "$data_build" = "$cb" ]; then lag "data/BUILD" "$data_build (matches client $cb)"
     else lag "data/BUILD" "$data_build LAGS client $cb -> ./extract-client-data.sh"; fi
+    # realmlist.gamebuild is what the bnetserver offers the client; a build that differs from the client's
+    # makes the login refuse. Only a SELECT, bounded; an unreachable db is a report, never a failure.
+    rl_raw="$(timeout 20 "${OBSERVE:-$ROOT/tools/observe/observe}" live db --database auth "SELECT gamebuild FROM realmlist" 2>/dev/null)" || rl_raw=""
+    rl_builds="$(printf '%s\n' "$rl_raw" | grep -oE '[0-9]{4,}' | sort -u | tr '\n' ' ' | sed 's/ $//' || true)"
+    if [ -z "$rl_builds" ]; then lag "realmlist" "unknown (live db not reachable)"
+    elif [ "$rl_builds" = "$cb" ]; then lag "realmlist" "$rl_builds (matches client $cb)"
+    else lag "realmlist" "gamebuild $rl_builds MISMATCHES client $cb -> UPDATE auth.realmlist after the promote that lands build $cb"; fi
     ct="$(tree_path "$ROOT" stacks/client-template)"
     ct_build="$(num "$(build_of "$ct/client")")"
     if [ "$ct_build" = "$cb" ]; then lag "client-template" "$ct_build (matches client)"
