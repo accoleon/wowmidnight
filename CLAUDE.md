@@ -57,6 +57,11 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
 - **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
   quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
+- **One item per main session** (user, 2026-10-15, item 458: "Fresh session per item"): every turn
+  re-sends the whole conversation, and turns at >=250k context were 29% of main turns but 57% of main
+  context (`tools/usage/transcript-audit --main --turns`). When an item lands, end the session and start
+  the next item fresh; the roadmap record is the hand-off. Work still running in the background (a slice
+  awaiting review/promote) is the exception - finish it first, then say the session should end.
 - **Read narrow**: `roadmap show <id>` not `list`, `observe … --match count` before a log dump,
   `offset/limit` on the big docs, `--help`/`--ops` instead of reading `stack.sh`/`client.sh`/`dev-loop.sh`
   (80+ KB each).
