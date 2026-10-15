@@ -4,7 +4,7 @@
 # opens .build.info with O_RDWR and fails on a read-only bind mount.
 #
 # Usage:
-#   ./extract-client-data.sh [--image IMG] [--no-snapshot] [--no-dedupe] [--force] [--full]
+#   ./extract-client-data.sh [--image IMG] [--no-snapshot] [--no-dedupe] [--force|--resume] [--full]
 #                            [--skip-layout-gate] [--stop-live] [--dry-run]
 #
 #   --image IMG    extractor image (default: IMAGE env, else the extract image of the client build,
@@ -21,6 +21,8 @@
 #                  files the new extraction left identical) and report the filesystem delta; --no-dedupe
 #   --force        extract even when data/BUILD already equals the client build (also re-runs stages,
 #                  and removes a stale data.new left by a failed run)
+#   --resume       keep a stale data.new from a failed run and skip its finished stages (stamped for
+#                  this build) - the re-run after fixing a layout-gate failure
 #   --stop-live    stop wowmidnight-worldserver if it mounts data/ (default: refuse while any
 #                  container mounts it; checked at the start and again right before the swap)
 #   --dry-run      print the plan (one ok/skip/do line, names the data.new staging) and change nothing
@@ -59,7 +61,7 @@ LIVE_WORLD="${SRC_WORLD_CONTAINER:-wowmidnight-worldserver}"
 
 # Argument guard: without it an unrecognized flag (including `--help`) would silently launch the
 # whole 4-stage extraction (~30+ min) against the shared data/ tree.
-IMAGE="${IMAGE:-}" SNAPSHOT=1 DEDUPE=1 FORCE=0 STOP_LIVE=0 DRY=0 FULL=0 GATE=1
+IMAGE="${IMAGE:-}" SNAPSHOT=1 DEDUPE=1 FORCE=0 RESUME=0 STOP_LIVE=0 DRY=0 FULL=0 GATE=1
 WOWDB2="${WOWDB2:-$ROOT/dev-tools/wowdb2/bin/wowdb2}"
 MAPEX_THREADS="${MAPEX_THREADS:-8}"
 while [ $# -gt 0 ]; do
@@ -71,6 +73,7 @@ while [ $# -gt 0 ]; do
         --dedupe) DEDUPE=1 ;;
         --no-dedupe) DEDUPE=0 ;;
         --force) FORCE=1 ;;
+        --resume) RESUME=1 ;;
         --full) FULL=1 ;;
         --skip-layout-gate) GATE=0 ;;
         --stop-live) STOP_LIVE=1 ;;
@@ -114,16 +117,25 @@ if [ "$DRY" = 1 ]; then
     mm="incremental from $prev_from"
     if [ "$FULL" = 1 ]; then mm="full"
     elif [ ! -f "$prev_sidecar" ]; then mm="full (no ${prev_from%% *}/mmaps/.inputs.tsv)"; fi
-    stale=""; [ ! -e "$W" ] || stale=" [REFUSES: stale $(basename "$W") exists - remove it or pass --force]"
+    stale=""; [ ! -e "$W" ] || stale=" [stale $(basename "$W") exists: $( [ "$RESUME" = 1 ] && echo "resumes its finished stages" || echo "REFUSES - --resume keeps it, --force drops it")]"
     echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE; stage into $(basename "$W"), swap into data/ only after the gate + BUILD stamp)$stale"
     exit 0
 fi
 
-# A data.new left by a failed run is evidence, not scratch: refuse unless --force says to drop it.
+# A data.new left by a failed run is evidence, not scratch: refuse unless --resume keeps it (its stage
+# stamps skip the finished stages, e.g. after a layout-gate failure fixed with gen_tables.py) or
+# --force drops it.
+[ "$FORCE" = 0 ] || [ "$RESUME" = 0 ] || die "--force and --resume contradict (--force re-runs every stage)"
+KEPT=0
 if [ -e "$W" ]; then
-    [ "$FORCE" = 1 ] || die "stale staging tree $W from a failed run (data/ is untouched) - inspect it, then remove it or pass --force"
-    log "--force: removing stale $(basename "$W")"
-    rm -rf -- "$W"
+    if [ "$RESUME" = 1 ]; then
+        log "--resume: continuing in $(basename "$W") (stages stamped for build $BUILD are skipped)"
+        KEPT=1
+    else
+        [ "$FORCE" = 1 ] || die "stale staging tree $W from a failed run (data/ is untouched) - inspect it, then --resume (keep its finished stages), remove it, or pass --force"
+        log "--force: removing stale $(basename "$W")"
+        rm -rf -- "$W"
+    fi
 fi
 
 # Ensure the default extractor image exists and is current; an explicit --image/IMAGE is used as given.
@@ -162,7 +174,9 @@ if [ "$SNAPSHOT" = 1 ] && [ -d "$DATA_REAL" ]; then
     fi
 fi
 # The staging tree: a reflink copy of data/ (incremental tiles and untouched stores stay shared extents).
-if [ -d "$DATA_REAL" ]; then
+if [ "$KEPT" = 1 ]; then
+    :
+elif [ -d "$DATA_REAL" ]; then
     log "Staging: reflink data/ -> $(basename "$W")"
     cp -RH --preserve=all --reflink="$REFLINK" "$DATA_REAL" "$W.tmp.$$" \
         || { rm -rf "$W.tmp.$$"; die "reflink staging copy failed (is data/ on btrfs?); data/ untouched"; }
@@ -214,7 +228,7 @@ if [ "$GATE" = 1 ]; then
     gate_fail="$(printf '%s\n' "$gate_out" | grep -E ' FAIL ' || true)"
     if [ "$gate_rc" != 0 ] || [ -n "$gate_fail" ]; then
         printf '%s\n' "${gate_fail:-$gate_out}" >&2
-        die "DB2 layout gate failed (rc=$gate_rc): data/ NOT swapped, BUILD not written. After a core update run: python3 dev-tools/wowdb2/gen_tables.py (needs the rebased DB2Metadata.h), then re-run (stage stamps resume); --skip-layout-gate overrides"
+        die "DB2 layout gate failed (rc=$gate_rc): data/ NOT swapped, BUILD not written. After a core update run: python3 dev-tools/wowdb2/gen_tables.py (needs the rebased DB2Metadata.h), then re-run with --resume (keeps the finished stages); --skip-layout-gate overrides"
     fi
     GATE_TABLES="$(printf '%s\n' "$gate_out" | grep -c ' ok ' || true)"
     info "layout gate: $GATE_TABLES tables ok"

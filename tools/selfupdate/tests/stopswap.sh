@@ -71,10 +71,20 @@ ck "refusal keeps data/ untouched" "$(bld)" "70000"
 before="$(cd "$R" && find . | sort | md5sum)"
 out="$(cd "$R" && ./extract-client-data.sh --image fake:img --dry-run 2>&1)"
 has "dry-run names the data.new plan" "$out" "stage into data.new"
-has "dry-run flags the stale data.new" "$out" "REFUSES: stale data.new"
+has "dry-run flags the stale data.new" "$out" "REFUSES - --resume keeps it"
 ck "dry-run wrote nothing" "$(cd "$R" && find . | sort | md5sum)" "$before"
 out="$(run --force)"; rc=$?
 ck "--force replaces the stale data.new and succeeds" "$rc $(bld) $([ -e "$R/data.new" ] && echo left)" "0 70391 "
+
+# --resume: after a gate failure is fixed, the re-run keeps data.new and skips the stamped stage 1
+reset; FAKE_GATE=fail run >/dev/null; : > "$FAKE_LOG"
+out="$(run --resume)"; rc=$?
+ck "--resume after a gate failure succeeds" "$rc $(bld) $([ -e "$R/data.new" ] && echo left)" "0 70391 "
+grep -q -- "--name wow-vmapassembler" "$FAKE_LOG" || { echo "FAIL  --resume did not run stage 3"; fail=1; }
+grep -q -- "--name wow-mapextractor" "$FAKE_LOG" && { echo "FAIL  --resume re-ran stage 1"; fail=1; } || echo "ok    --resume skipped the finished stage 1"
+has "--resume says it continues" "$out" "--resume: continuing in data.new"
+out="$(run --resume --force)"; rc=$?
+ck "--resume with --force is refused" "$([ "$rc" != 0 ] && echo yes)" "yes"
 
 # a container that mounts data/: refused (not stopped); --stop-live only stops the live worldserver
 reset; export FAKE_MOUNT=some-other-container
