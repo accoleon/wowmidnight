@@ -129,7 +129,7 @@ def compare_dirs(out_mmaps: Path, ref_mmaps: Path):
     if not out_mmaps.is_dir():
         return res
     for e in sorted(os.scandir(out_mmaps), key=lambda e: e.name):
-        if not e.is_file():
+        if not e.is_file() or e.name.startswith("."):
             continue
         res["files"] += 1
         ref = ref_mmaps / e.name
@@ -150,7 +150,9 @@ def compare_full(out_mmaps: Path, ref_mmaps: Path):
     """compare_dirs plus the reverse file-list check: names in ref_mmaps that the run did not produce."""
     res = compare_dirs(out_mmaps, ref_mmaps)
     have = {e.name for e in os.scandir(out_mmaps) if e.is_file()} if out_mmaps.is_dir() else set()
-    res["missing_in_out"] = sorted(e.name for e in os.scandir(ref_mmaps) if e.is_file() and e.name not in have)
+    # dotfiles are metadata, not tiles (data/mmaps/.inputs.tsv is the incremental sidecar, item 535 G9)
+    res["missing_in_out"] = sorted(e.name for e in os.scandir(ref_mmaps)
+                                   if e.is_file() and not e.name.startswith(".") and e.name not in have)
     return res
 
 
