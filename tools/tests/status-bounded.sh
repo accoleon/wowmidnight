@@ -50,6 +50,7 @@ exit_is "a failing probe still exits 0" 0 "$RC"
 first="$(printf '%s\n' "$OUT" | head -1)"
 check "a failing probe flips the verdict" "fail status exit=1" "$first"
 contains "the failing probe's verdict names it" "fail status-extra exit=3" "$OUT"
+contains "item 536 F3: the failure names its first error line" "[exit 3] boom: it broke" "$(STATUS_ONLY_EXTRA=1 STATUS_EXTRA_PROBE='echo boom: it broke >&2; exit 3' "$TOOL" 2>&1)"
 contains "the failing probe is counted" "probes: 0 ok, 1 failed, 0 timed out" "$OUT"
 
 # --- a timed-out probe: the verdict is fail -----------------------------------------------------

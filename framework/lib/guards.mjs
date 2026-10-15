@@ -129,7 +129,8 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { freemem } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -216,6 +217,7 @@ export function makeRunner(root, cfg = DEFAULTS) {
       cwd: opts.cwd ?? root,
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
+      input: opts.input,
     });
     return {
       code: r.status ?? 127,
@@ -548,6 +550,81 @@ export function renderFrameworkCheck(check, cfg = DEFAULTS) {
 // integration snapshot + guards
 // ---------------------------------------------------------------------------------------------
 
+/** A commit touching more files than this is never patch-id'd by content (see `patchIdsFor`). */
+export const BIG_COMMIT_FILES = 5000;
+
+/**
+ * sha -> patch-id for `shas` (non-merge commits), with a persistent cache. This is the engine of
+ * `git cherry`: a branch commit is "already in bots" iff its patch-id is in the bots-side set.
+ * A patch-id is immutable per commit, so the cache (`<git-common-dir>/wow-patch-id-cache`, tsv
+ * `sha<TAB>id`) is never invalidated; a commit with no diff is cached as `-`.
+ *
+ * Exclusion rule: a commit that touches more than BIG_COMMIT_FILES files (the 24M-line `sql/old`
+ * deletion = 13.5 s of `git patch-id` each time) is NOT content-hashed; its id is `raw:` + sha1 of its
+ * `diff-tree -r` raw lines (paths, modes, old/new blob ids). Two commits with the same raw diff have the
+ * same patch, so a rebased copy of the deletion still matches by id exactly as under `git cherry`, and
+ * no 5000-file commit can falsely match a different one. That costs a tree walk, not blob reads.
+ */
+export function patchIdsFor(runner, shas) {
+  const ids = new Map();
+  const gc = runner.gitc(["rev-parse", "--path-format=absolute", "--git-common-dir"]);
+  const cacheFile = gc.code === 0 && gc.out ? `${gc.out.trim()}/wow-patch-id-cache` : null;
+  if (cacheFile && existsSync(cacheFile)) {
+    for (const l of readFileSync(cacheFile, "utf8").split("\n")) {
+      const t = l.indexOf("\t");
+      if (t > 0) ids.set(l.slice(0, t), l.slice(t + 1));
+    }
+  }
+  const missing = [...new Set(shas)].filter((s) => !ids.has(s));
+  if (!missing.length) return ids;
+  const fresh = new Map();
+  // Raw pass: file count per commit; big ones get their raw-diff hash.
+  const raw = runner.gitc(["diff-tree", "--stdin", "-r", "--no-renames", "--raw", "--no-abbrev"], { input: missing.join("\n") + "\n" });
+  const per = new Map();
+  let cur = null;
+  for (const l of raw.out.split("\n")) {
+    if (/^[0-9a-f]{40}$/.test(l)) { cur = []; per.set(l, cur); }
+    else if (l && cur) cur.push(l);
+  }
+  const small = [];
+  for (const sha of missing) {
+    const rows = per.get(sha) ?? [];
+    if (rows.length > BIG_COMMIT_FILES) fresh.set(sha, "raw:" + createHash("sha1").update(rows.join("\n")).digest("hex"));
+    else if (rows.length === 0) fresh.set(sha, "-");
+    else small.push(sha);
+  }
+  if (small.length) {
+    const r = runner.run("sh", ["-c", 'git -C "$1" diff-tree --stdin -p -r --no-renames | git patch-id --stable', "sh", resolve(runner.root, runner.cfg.tree)], { input: small.join("\n") + "\n" });
+    for (const l of r.out.split("\n")) {
+      const [id, sha] = l.split(" ");
+      if (id && sha) fresh.set(sha, id);
+    }
+    for (const sha of small) if (!fresh.has(sha)) fresh.set(sha, "-");
+  }
+  if (cacheFile) {
+    try { appendFileSync(cacheFile, [...fresh].map(([k, v]) => `${k}\t${v}`).join("\n") + "\n"); } catch { /* cache is optional */ }
+  }
+  for (const [k, v] of fresh) ids.set(k, v);
+  return ids;
+}
+
+/** `git cherry -v <upstream> <branch>` rebuilt on `patchIdsFor` (same `+ sha subject` / `- sha subject` rows). */
+export function cherryRows(runner, upstream, names) {
+  const per = names.map((name) => {
+    const mine = lines(runner.gitc(["log", "--no-merges", "--reverse", "--format=%H\t%s", name, `^${upstream}`]).out).map((l) => l.split("\t"));
+    const theirs = lines(runner.gitc(["rev-list", "--no-merges", upstream, `^${name}`]).out);
+    return { mine, theirs };
+  });
+  const ids = patchIdsFor(runner, per.flatMap((p) => [...p.mine.map((m) => m[0]), ...p.theirs]));
+  return per.map(({ mine, theirs }) => {
+    const set = new Set(theirs.map((s) => ids.get(s)).filter((v) => v && v !== "-"));
+    return mine.map(([sha, ...subj]) => {
+      const id = ids.get(sha);
+      return `${id && id !== "-" && set.has(id) ? "-" : "+"} ${sha} ${subj.join("\t")}`;
+    }).join("\n");
+  });
+}
+
 /** How many `git cherry` calls to overlap. The work is one core per call but the OUTPUT is the branch's
  *  whole divergence buffered in memory (measured 2026-10-02: 4.8 GB for the largest stale branch), so
  *  the bound that matters is memory, not cores. */
@@ -619,9 +696,9 @@ export async function integrationSnapshot(runner) {
   // diff each. Sequentially that is 483 s of one core per snapshot (the 2026-10-02 8-minute stall, paid
   // by `report`, `check` and every `integration --targets` the integrator runs); the fan-out makes it one
   // wave. `cherriesFrom` and its verdicts are untouched.
-  const cherries = await mapPool(names, cherryConcurrency(), async (name) =>
-    cherriesFrom((await runner.gitcAsync(["cherry", "-v", cfg.branch, name])).out),
-  );
+  // Item 536 F1: `git cherry` x18 re-hashed the 24M-line `sql/old` deletion each time (28 s per branch).
+  // `cherryRows` computes the same verdict from cached per-commit patch-ids, once per snapshot.
+  const cherries = cherryRows(runner, cfg.branch, names).map(cherriesFrom);
   for (const [i, name] of names.entries()) {
     const short = name.startsWith(cfg.slicePrefix) ? name.slice(cfg.slicePrefix.length) : name;
     const cherry = cherries[i];
