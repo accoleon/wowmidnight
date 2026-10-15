@@ -38,17 +38,20 @@ contains "5h project 40% is green" "${ESC}[32m20%" "$OUT"
 contains "wk project 26% is green" "${ESC}[32m11%" "$OUT"
 absent "green has no projection marker" "→~" "$OUT"
 
-# ---- yellow: projected 90 < p < 100 (48/0.5 = 96; 46/0.5 = 92)
-sl "$(json 48 "$((NOW + 9000))" 46 "$((NOW + 302400))")"
+# The tool reads its own clock a moment after NOW, so every expected value sits mid-integer (a reset
+# offset that makes the projection or the minutes land exactly on a boundary flaked ~1 run in 3 when
+# the second ticked between the two reads; item 536 F4).
+# ---- yellow: projected 90 < p < 100 (48/0.4967 = 96.6; 46/0.4970 = 92.5)
+sl "$(json 48 "$((NOW + 9060))" 46 "$((NOW + 304200))")"
 contains "5h project 96% is yellow" "${ESC}[33m48%" "$OUT"
 contains "5h yellow shows the projection" "→~96%" "$OUT"
 contains "wk project 92% is yellow" "${ESC}[33m46%" "$OUT"
 contains "wk yellow shows the projection" "→~92%" "$OUT"
 
-# ---- red: projected >= 100 (75/0.5 = 150; 70/0.5 = 140); the level threshold would not be red yet
-sl "$(json 75 "$((NOW + 9000))" 70 "$((NOW + 302400))")"
-contains "5h project 150% is red" "${ESC}[31m75%" "$OUT"
-contains "5h red shows the projection" "→~150%" "$OUT"
+# ---- red: projected >= 100 (75/0.495 = 151.5; 70/0.4970 = 140.8); the level threshold would not be red yet
+sl "$(json 75 "$((NOW + 9090))" 70 "$((NOW + 304200))")"
+contains "5h project 151% is red" "${ESC}[31m75%" "$OUT"
+contains "5h red shows the projection" "→~151%" "$OUT"
 contains "wk project 140% is red" "${ESC}[31m70%" "$OUT"
 contains "wk red shows the projection" "→~140%" "$OUT"
 
@@ -68,7 +71,7 @@ absent "no resets_at appends no projection marker" "→~" "$OUT"
 
 # ---- NO_COLOR: no escape codes at all
 export NO_COLOR=1
-sl "$(json 59 "$((NOW + 2700))" 36 "$((NOW + WK - 504000))")"
+sl "$(json 59 "$((NOW + 2730))" 36 "$((NOW + WK - 504000))")"
 unset NO_COLOR
 contains "NO_COLOR still prints the percentages" "59%" "$OUT"
 contains "NO_COLOR still prints the reset time" "↻45m" "$OUT"

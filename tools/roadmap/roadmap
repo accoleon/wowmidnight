@@ -784,7 +784,12 @@ def commit_roadmap(root, message):
             raise UsageError(f"git diff failed: {diff.stderr.strip() or diff.stdout.strip()}")
     proc = _git(root, "commit", "-m", message, "--", *COMMIT_PATHS)
     if proc.returncode != 0:
-        raise UsageError(f"git commit failed: {proc.stderr.strip() or proc.stdout.strip()}")
+        # A pre-commit hook refusal leaves roadmap/ staged but uncommitted (the record itself is written):
+        # say so, with the hook's own output and the way out, instead of a bare git failure.
+        detail = (proc.stdout.strip() + "\n" + proc.stderr.strip()).strip()
+        raise UsageError(f"COMMIT REFUSED (the record IS written to roadmap/ and staged, NOT committed): "
+                         f"{detail}\nfix the failure and rerun the same command (idempotent), or commit "
+                         f"by hand: git commit -m '<msg>' -- roadmap/")
     out = (proc.stdout or "").strip().splitlines()
     return "committed: " + (out[0] if out else message)
 
