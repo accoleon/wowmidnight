@@ -479,8 +479,8 @@ configure_if_needed() {
     local -a cmake_args=()
     mapfile -t cmake_args < <(trinity_cmake_args)
     bexec cmake -S /src -B /build "${cmake_args[@]}" >/dev/null
-    # Written from inside the container on purpose: the build directory's contents are root-owned
-    # (cmake runs as root in the builder), so the host user can read a marker but not rewrite one.
+    # Written from inside the container, by the same host-user `bexec` that ran cmake (until item
+    # 538's follow-up the builder ran as root and the host user could read a marker but not rewrite one).
     # Only the reads are on the per-cycle path; these two writes happen on a configure. Each file is
     # the guard's own key=value stamp (tools/build/build-guard.sh), so the decision reads it exactly
     # as release-build.sh reads its .build-identity.
@@ -925,8 +925,9 @@ fi
 if [ "${RESET:-0}" = 1 ]; then
     log "Resetting the dev loop"
     docker rm -f "$BUILDER" >/dev/null 2>&1 || true
-    # The build directory is the dev loop's own state and goes with --reset. It is root-owned (the
-    # builder execs as root), so it is emptied through a throwaway container rather than as this user.
+    # The build directory is the dev loop's own state and goes with --reset. Since item 538's follow-up
+    # `bexec` writes it as this user, but a build dir from before then is root-owned and --reset runs
+    # before ensure_builder's one-time re-own, so it is emptied through a throwaway container.
     # The ccache is NOT removed: this script's own comments say it "stays shared on purpose" so a
     # slice's first build is warm, and it is measured at 6.8 GB / 326k cached calls. Dropping it costs
     # every slice a cold first build, so it needs an explicit second flag rather than riding along on

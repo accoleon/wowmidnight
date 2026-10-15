@@ -62,7 +62,8 @@ never close it (a closed pipe sends a ^D and the server stops - item 431).
 * **A slice stack is disposable.** Inject whatever test state you need (parked bots, route cursors,
   quest rows) — nothing here is shared. `./stack.sh rm <slice>` removes it all; the branch survives
   until it is integrated, then `rm` deletes it.
-* **`mysql/` is owned by uid 999** (the container's mysql user) and its subdirectories are mode 700, so
-  the host user cannot read it: use `./stack.sh db`, `./stack.sh status` (which queries the container)
-  or a root helper container rather than `du`/`ls` on the host.
+* **Every service runs as the host user** (item 538: `user: ${HOST_UID}:${HOST_GID}` in the compose
+  file), so `mysql/`, `logs/` and the rest of a stack are plain user-owned trees - `du`/`ls` work on
+  the host, and no root helper container or `sudo` is needed to read or remove them. A file that is
+  not this user's is a regression to report, not something to chown around.
 * Full guide, including the subagent workflow and the pitfalls: [`docs/dev-stacks.md`](../docs/dev-stacks.md).
