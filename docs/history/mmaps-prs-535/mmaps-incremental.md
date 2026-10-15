@@ -1,6 +1,6 @@
 # Tools/mmaps_generator: Add incremental regeneration of mmaps
 
-Branch `pr/mmaps-incremental` (G9), commit `f346a91668`, base master (independent of the others; it hooks the same
+Branch `pr/mmaps-incremental` (G9), commit `892a6e625a`, base master (independent of the others; it hooks the same
 functions, see README). Files: new `src/common/mmaps_common/Generator/Incremental.{h,cpp}`, `TileBuilder.cpp`,
 `src/tools/mmaps_generator/{MapBuilder.cpp,PathGenerator.cpp,Info/readme.txt}`.
 

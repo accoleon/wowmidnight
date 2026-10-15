@@ -15,8 +15,8 @@ style. They change the real files (`src/common/mmaps_common/Generator/*`, `src/t
 | `pr/mmaps-map-decode-cache` ([mmaps-map-decode-cache.md](mmaps-map-decode-cache.md)) | G5 | master | `bc8919d5b1` | TerrainBuilder.{h,cpp}, mmaps_generator/PathGenerator.cpp (opt-in switch) |
 | `pr/mmaps-schedule` ([mmaps-schedule.md](mmaps-schedule.md)) | G8 + G6 | master | `dc30b35bb7` | MapBuilder.{h,cpp} |
 | `pr/mapextractor-parallel-adt` ([mapextractor-parallel-adt.md](mapextractor-parallel-adt.md)) | G7 | master | `1e7162fd43` | map_extractor/System.cpp |
-| `pr/mmaps-incremental` ([mmaps-incremental.md](mmaps-incremental.md)) | G9 | master | `f346a91668` | new Generator/Incremental.{h,cpp}; TileBuilder.cpp, MapBuilder.cpp, PathGenerator.cpp, Info/readme.txt |
-| `pr/mmaps-all` | all of the above | merge of every branch | `b779437381` | union |
+| `pr/mmaps-incremental` ([mmaps-incremental.md](mmaps-incremental.md)) | G9 | master | `892a6e625a` | new Generator/Incremental.{h,cpp}; TileBuilder.cpp, MapBuilder.cpp, PathGenerator.cpp, Info/readme.txt |
+| `pr/mmaps-all` | all of the above | merge of every branch | `aa100bb48f` | union |
 
 G4, G5, G8+G6, G7 and G9 apply to master on their own (G5's `TerrainBuilder.h` hunk was adapted: the context
 line it sat next to belongs to G4, see its description). They are textually independent but touch neighbouring
