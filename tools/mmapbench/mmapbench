@@ -11,14 +11,19 @@ produced .mmtile/.mmap against the golden `data/mmaps`. Host side only: it never
 stack or `data/`; the experiment source is mounted read-only.
 
   mmapbench build <variant>      base | prof | znver5 | znver5lto | znver5fp | znver5fplto
+                                 [--src DIR --tag NAME: build any tree (e.g. an upstream PR branch worktree) into
+                                 build/<variant>-<NAME>/; the *_fast tools are built only if the tree has them]
   mmapbench corpus [--dry-run]   pick the corpus from the golden mmaps -> corpus.json
-  mmapbench run                  time (wait4 rusage: wall/user/sys/max RSS), --perf-stat, --perf-record
+  mmapbench run                  time (wait4 rusage: wall/user/sys/max RSS), --perf-stat, --perf-record, --tag
+  mmapbench full                 full all-maps generation with one build's mmaps_generator, then byte-compare
+                                 every file against data/mmaps (and the file lists both ways)
   mmapbench compare              cmp outputs against golden and fast vs original
   mmapbench report               one markdown table -> report.md
 
 click and plumbum are imported lazily so tools/tests/mmapbench.py can load the pure helpers with the
 standard library alone.
 """
+import filecmp
 import hashlib
 import json
 import os
@@ -138,15 +143,33 @@ def compare_dirs(out_mmaps: Path, ref_mmaps: Path):
 
 
 def filecmp_bytes(a: Path, b: Path):
-    if a.stat().st_size != b.stat().st_size:
-        return False
-    with open(a, "rb") as fa, open(b, "rb") as fb:
-        while True:
-            x, y = fa.read(1 << 20), fb.read(1 << 20)
-            if x != y:
-                return False
-            if not x:
-                return True
+    return filecmp.cmp(a, b, shallow=False)  # full content compare, never the stat signature
+
+
+def compare_full(out_mmaps: Path, ref_mmaps: Path):
+    """compare_dirs plus the reverse file-list check: names in ref_mmaps that the run did not produce."""
+    res = compare_dirs(out_mmaps, ref_mmaps)
+    have = {e.name for e in os.scandir(out_mmaps) if e.is_file()} if out_mmaps.is_dir() else set()
+    res["missing_in_out"] = sorted(e.name for e in os.scandir(ref_mmaps) if e.is_file() and e.name not in have)
+    return res
+
+
+def full_ok(res):
+    return bool(res["files"]) and not (res["different"] or res["missing_in_ref"] or res["missing_in_out"])
+
+
+def build_label(variant, tag=None):
+    return f"{variant}-{tag}" if tag else variant
+
+
+def build_targets(src: Path):
+    """CMake targets to build for a source tree: the stock tools are required, the *_fast copies optional."""
+    targets = ["mmaps_generator", "mapextractor"]
+    if (src / "src" / "tools" / "mmaps_generator_fast").is_dir():
+        targets.append("mmaps_generator_fast")
+    if (src / "src" / "tools" / "map_extractor_fast").is_dir():
+        targets.append("mapextractor_fast")
+    return targets
 
 
 def fmt_table(rows):
@@ -193,54 +216,59 @@ cmake -S /src -B /work/b "${GEN[@]}" "${LAUNCH[@]}" \
   -DSERVERS=0 -DTOOLS=1 -DSCRIPTS=none -DWITH_WARNINGS=0 -DUSE_COREPCH=1 -DCMAKE_BUILD_TYPE=Release \
   "-DCMAKE_C_FLAGS=$FLAGS" "-DCMAKE_CXX_FLAGS=$FLAGS" \
   "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=$LD $VARIANT_FLAGS" "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=$LD"
-cmake --build /work/b --target mmaps_generator mmaps_generator_fast mapextractor mapextractor_fast -j"$(nproc)"
+cmake --build /work/b --target $TARGETS -j"$(nproc)"
 rm -rf /work/bin /work/lib; mkdir -p /work/bin /work/lib
-for t in mmaps_generator mmaps_generator_fast mapextractor mapextractor_fast; do
+for t in $TARGETS; do
   f=$(find /work/b -type f -name $t -perm -u+x | head -1); [ -n "$f" ] || { echo "mmapbench: $t not built" >&2; exit 4; }
   cp "$f" /work/bin/
   # non-glibc shared libs the binary needs: copied so the host does not need Debian's packages
   ldd "$f" | awk '/=> \//{print $3}' | grep -Ev '/(libc|libm|libdl|libpthread|librt|libresolv|libutil|libgcc_s|libstdc\+\+)\.so' | while read -r l; do cp -n "$l" /work/lib/; done || true
 done
-ldd /work/bin/mmaps_generator_fast | grep -i 'not found' && exit 5 || true
+ldd /work/bin/mmaps_generator | grep -i 'not found' && exit 5 || true
 '''
 
 
-def build_stamp(variant):
+def build_stamp(variant, src, targets):
     flags, lld = VARIANTS[variant]
-    return {"rev": source_rev(SRC), "variant": variant, "flags": flags, "lld": lld, "image": IMAGE,
-            "script": hashlib.sha256(CONTAINER_SCRIPT.encode()).hexdigest()[:12]}
+    return {"rev": source_rev(src), "src": str(src), "targets": targets, "variant": variant, "flags": flags,
+            "lld": lld, "image": IMAGE, "script": hashlib.sha256(CONTAINER_SCRIPT.encode()).hexdigest()[:12]}
 
 
-def do_build(variant, force):
+def do_build(variant, force, src=None, tag=None):
     need("docker", "install docker")
-    bdir = RT / "build" / variant
+    src = Path(src).resolve() if src else SRC
+    if not (src / "src" / "tools" / "mmaps_generator").is_dir():
+        raise Fail(f"{src} is not a TrinityCore tree (no src/tools/mmaps_generator)")
+    label = build_label(variant, tag)
+    targets = build_targets(src)
+    bdir = RT / "build" / label
     stamp_f = bdir / "stamp.json"
-    stamp = build_stamp(variant)
-    have = all((bdir / "bin" / b).is_file() for b in BINS.values())
+    stamp = build_stamp(variant, src, targets)
+    have = all((bdir / "bin" / t).is_file() for t in targets)
     if have and not force and stamp_f.is_file() and json.loads(stamp_f.read_text()) == stamp:
-        print(f"build {variant}: up to date ({stamp['rev']})")
+        print(f"build {label}: up to date ({stamp['rev']})")
         return
     (bdir / "ccache").mkdir(parents=True, exist_ok=True)
     from plumbum import local
     flags, lld = VARIANTS[variant]
     cmd = local["docker"]["run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-                          "-v", f"{SRC}:/src:ro", "-v", f"{bdir}:/work",
-                          "-e", f"VARIANT_FLAGS={flags}", "-e", f"PREFER_LLD={int(lld)}", "-e", f"PCH={PCH_FLAGS}",
+                          "-v", f"{src}:/src:ro", "-v", f"{bdir}:/work",
+                          "-e", f"VARIANT_FLAGS={flags}", "-e", f"PREFER_LLD={int(lld)}", "-e", f"PCH={PCH_FLAGS}", "-e", f"TARGETS={' '.join(targets)}",
                           IMAGE, "bash", "-c", CONTAINER_SCRIPT]
-    print(f"build {variant}: {' '.join(str(a) for a in cmd.formulate()[:8])} ... (log: {bdir}/build.log)")
+    print(f"build {label}: {' '.join(str(a) for a in cmd.formulate()[:8])} ... (log: {bdir}/build.log)")
     with open(bdir / "build.log", "wb") as log:
         proc = cmd.popen(stdout=log, stderr=subprocess.STDOUT)
         rc = proc.wait()
     if rc != 0:
         tail = (bdir / "build.log").read_text(errors="replace").splitlines()[-25:]
-        raise Fail(f"build {variant} failed (rc {rc}); log tail:\n" + "\n".join(tail))
+        raise Fail(f"build {label} failed (rc {rc}); log tail:\n" + "\n".join(tail))
     stamp_f.write_text(json.dumps(stamp, indent=1))
-    print(f"build {variant}: ok -> {bdir}/bin")
+    print(f"build {label}: ok ({' '.join(targets)}) -> {bdir}/bin")
 
 
-def bin_env(variant):
+def bin_env(label):
     env = dict(os.environ)
-    lib = str(RT / "build" / variant / "lib")
+    lib = str(RT / "build" / label / "lib")
     env["LD_LIBRARY_PATH"] = lib + (":" + env["LD_LIBRARY_PATH"] if env.get("LD_LIBRARY_PATH") else "")
     return env
 
@@ -275,15 +303,19 @@ def result_f(variant, bn, case, ext):
     return RT / "results" / variant / bn / f"{case['name']}.{ext}"
 
 
-def do_run(variants, bins, repeat, perf_stat, perf_record, force, only):
+def do_run(variants, bins, repeat, perf_stat, perf_record, force, only, tag=None):
     cases = [c for c in load_corpus() if not only or c["name"] in only]
     if perf_stat or perf_record:
         need("perf", "install host perf: `sudo pacman -S perf hyperfine` (user-space counters use :u, perf_event_paranoid=2)")
-    for variant in variants:
+    for base_variant in variants:
+        variant = build_label(base_variant, tag)  # results/out/compare key a tagged build by its label
         for bn in bins:
             exe = RT / "build" / variant / "bin" / BINS[bn]
             if not exe.is_file():
-                raise Fail(f"{exe} missing: run `mmapbench build {variant}` first")
+                if bn == "fast" and len(bins) > 1 and (RT / "build" / variant / "bin" / BINS["original"]).is_file():
+                    print(f"{variant}/fast: no {BINS[bn]} in this build, skipped")
+                    continue
+                raise Fail(f"{exe} missing: run `mmapbench build {base_variant}" + (f" --src DIR --tag {tag}" if tag else "") + "` first")
             env = bin_env(variant)
             for case in cases:
                 out = cell(variant, bn, case)
@@ -318,7 +350,7 @@ def do_run(variants, bins, repeat, perf_stat, perf_record, force, only):
                         pj.write_text(json.dumps(parse_perf_stat(txt.read_text())))
                         print(f"  perf stat: {pj.read_text()}")
                 if perf_record:
-                    if variant != "prof":
+                    if base_variant != "prof":
                         print("  perf record: skipped (use --variant prof for symbols)")
                     elif case["kind"] != "tile":
                         print("  perf record: skipped for whole-map cases (dwarf data of 32 threads is huge)")
@@ -335,6 +367,41 @@ def do_run(variants, bins, repeat, perf_stat, perf_record, force, only):
                                                 "--percent-limit", "1"], env=env, stdout=fh,
                                                stderr=subprocess.DEVNULL, check=True)
                             print(f"  perf report: {rep}")
+
+
+def do_full(label, bn, threads, out_dir, extra):
+    """Full all-maps generation with one build's binary, then compare every output file to the golden data/mmaps."""
+    golden = DATA / "mmaps"
+    if not golden.is_dir():
+        raise Fail(f"golden {golden} missing")
+    exe = RT / "build" / label / "bin" / BINS[bn]
+    if not exe.is_file():
+        raise Fail(f"{exe} missing: run `mmapbench build <variant> --src DIR --tag <name>` first")
+    out = Path(out_dir) if out_dir else RT / "out" / label / bn / "full"
+    fresh(out)  # a stale output would be skipped by the tool's resume check and fake an identical result
+    argv = [str(exe), "--input", str(DATA), "--output", str(out), "--threads", str(threads), "--silent", *extra]
+    print(f"full {label}/{bn}: {' '.join(argv)}", flush=True)
+    wall, user, sys_, rss, rc = timed(argv, bin_env(label))
+    res = compare_full(out / "mmaps", golden)
+    ok = rc == 0 and full_ok(res)
+    summary = {"label": label, "bin": bn, "argv": argv, "threads": threads, "wall": wall, "user": user, "sys": sys_,
+               "max_rss_kb": rss, "rc": rc, "files": res["files"], "identical": res["identical"],
+               "different": res["different"][:50], "n_different": len(res["different"]),
+               "missing_in_ref": res["missing_in_ref"][:50], "missing_in_out": res["missing_in_out"][:50],
+               "n_missing_in_out": len(res["missing_in_out"]), "ok": ok}
+    rj = result_f(label, bn, {"name": "full"}, "json")
+    rj.parent.mkdir(parents=True, exist_ok=True)
+    rj.write_text(json.dumps(summary, indent=1))
+    print(f"full {label}/{bn}: exit {rc}, wall {wall:.0f}s ({wall / 60:.1f} min) user {user:.0f}s rss {rss // 1024} MB")
+    print(f"  files {res['files']} identical {res['identical']} different {len(res['different'])} "
+          f"not-in-golden {len(res['missing_in_ref'])} missing-from-run {len(res['missing_in_out'])}")
+    for title, names in (("different", res["different"]), ("not in golden", res["missing_in_ref"]),
+                         ("missing from run", res["missing_in_out"])):
+        if names:
+            print(f"  {title}: {names[:5]}")
+    print("RESULT:", "all byte-identical to data/mmaps, same file list" if ok else "FAILED (see above)")
+    print(f"  result: {rj}")
+    return ok
 
 
 def do_compare():
@@ -371,7 +438,7 @@ def do_report():
     cmpd = json.loads(cmpf.read_text())["cells"] if cmpf.is_file() else {}
     walls = {}
     for rj in (RT / "results").glob("*/*/*.json") if (RT / "results").is_dir() else []:
-        if rj.name.endswith(".perfstat.json"):
+        if rj.name.endswith(".perfstat.json") or rj.name == "full.json":  # full runs have their own summary
             continue
         r = json.loads(rj.read_text())
         walls[(r["case"], r["variant"], r["bin"])] = (statistics.median(r["wall"]), rj)
@@ -405,8 +472,10 @@ def cli():
     @group.command("build", help="Tools-only build of the experiment tree in the builder image (skipped when the source rev + flags stamp is unchanged).")
     @click.argument("variant", type=click.Choice(list(VARIANTS)))
     @click.option("--force", is_flag=True, help="Rebuild even if the stamp matches.")
-    def build_cmd(variant, force):
-        do_build(variant, force)
+    @click.option("--src", type=click.Path(file_okay=False, exists=True), help="TrinityCore tree to build (default: $MMAPBENCH_SRC).")
+    @click.option("--tag", help="Build into build/<variant>-<tag>/ (use with --src); `run --tag`/`full --build` address it.")
+    def build_cmd(variant, force, src, tag):
+        do_build(variant, force, src, tag)
 
     @group.command("corpus", help="Pick the benchmark corpus from the golden data/mmaps and write corpus.json.")
     @click.option("--dry-run", is_flag=True, help="Print the picks only; write nothing.")
@@ -431,9 +500,19 @@ def cli():
     @click.option("--perf-stat", is_flag=True, help="Extra single run under `perf stat -e cycles:u,instructions:u,...` (IPC).")
     @click.option("--perf-record", is_flag=True, help="prof variant, tile cases: perf record --call-graph dwarf -F 999 + report text.")
     @click.option("--force", is_flag=True, help="Redo results that exist.")
-    def run_cmd(variants, bin_, repeat, only, perf_stat, perf_record, force):
+    @click.option("--tag", help="Run the builds made with `build --tag` (build/<variant>-<tag>/); a missing *_fast binary is skipped.")
+    def run_cmd(variants, bin_, repeat, only, perf_stat, perf_record, force, tag):
         do_run(variants or ("base",), ["original", "fast"] if bin_ == "both" else [bin_], repeat,
-               perf_stat, perf_record, force, set(only))
+               perf_stat, perf_record, force, set(only), tag)
+
+    @group.command("full", help="Full all-maps generation with one build's mmaps_generator (a long run: ~1 h stock), then byte-compare every output file to data/mmaps with filecmp. Exit 1 on any difference or missing file.")
+    @click.option("--build", "label", default="base", show_default=True, help="Build label: <variant> or <variant>-<tag> (see `build --tag`).")
+    @click.option("--bin", "bn", default="original", type=click.Choice(["original", "fast"]), show_default=True, help="original = the stock mmaps_generator.")
+    @click.option("--threads", default=os.cpu_count() or 1, show_default=True, type=click.IntRange(1, 512))
+    @click.option("--out", "out_dir", type=click.Path(file_okay=False), help="Output dir (default: <root>/out/<label>/<bin>/full); wiped first.")
+    @click.argument("extra", nargs=-1, type=click.UNPROCESSED)
+    def full_cmd(label, bn, threads, out_dir, extra):
+        sys.exit(0 if do_full(label, bn, threads, out_dir, list(extra)) else 1)
 
     @group.command("compare", help="cmp every produced .mmtile/.mmap against data/mmaps and fast against original. Exit 1 on any difference.")
     def compare_cmd():
