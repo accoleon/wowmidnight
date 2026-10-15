@@ -10,7 +10,7 @@ container), runs both on a small fixed corpus with the same arguments, and byte-
 produced .mmtile/.mmap against the golden `data/mmaps`. Host side only: it never touches the live
 stack or `data/`; the experiment source is mounted read-only.
 
-  mmapbench build <variant>      base | prof | znver5 | znver5lto | znver5fp | znver5fplto
+  mmapbench build <variant>      base | prof | znver5 | znver5lto | znver5fp | znver5fplto | tsan
                                  [--src DIR --tag NAME: build any tree (e.g. an upstream PR branch worktree) into
                                  build/<variant>-<NAME>/; the *_fast tools are built only if the tree has them]
   mmapbench corpus [--dry-run]   pick the corpus from the golden mmaps -> corpus.json
@@ -55,6 +55,8 @@ VARIANTS = {
     # FMA contraction is what made znver5 output differ (item 535); this keeps AVX-512 but not FMA fusion
     "znver5fp": ("-march=znver5 -ffp-contract=off", False),
     "znver5fplto": ("-march=znver5 -ffp-contract=off -flto=thin", True),
+    # data-race check for the threaded changes (G4/G5/G6/G8/G9); slow, never for timing
+    "tsan": ("-fsanitize=thread -g -O1 -fno-omit-frame-pointer", False),
 }
 PCH_FLAGS = "-Xclang -fno-pch-timestamp"  # tools/build/cmake-common.sh: reproducible PCH for ccache
 
