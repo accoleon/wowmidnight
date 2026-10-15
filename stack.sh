@@ -107,8 +107,7 @@
 # data, not source: since roadmap item 318 they live in RUNTIME_ROOT, outside the checkout, and the
 # paths named above are symlinks into it, so a copy of this repository carries links instead of
 # ~285 GB. `tools/stack/runtime-relocate.sh --check|--apply|--undo` moves them and verifies it; the
-# two places this file has to honour are `root_run` and the `-RH` in the copiers, both annotated
-# below.
+# one place this file has to honour is the `-RH` in the copiers, annotated below.
 #
 # stacks/active/ is the cleanup boundary: `rm`, `rm --all` and the unregistered-skeleton sweep only
 # ever look inside it. The templates (`stacks/db-template`, `stacks/client-template`) and the one
@@ -143,11 +142,9 @@ SRC_WORLD_CONTAINER="${SRC_WORLD_CONTAINER:-wowmidnight-worldserver}"
 
 # --- runtime trees behind symlinks (roadmap item 318) -----------------------------------------
 # Where they live and how a *replacer* reaches one is runtime-trees.sh's business (one definition,
-# three callers). This file has to honour the other two consequences, both annotated where they
-# apply: a copy whose SOURCE is one of the names must dereference it (`-RH`, not `-a`, or the *link*
-# is copied - which would have made `stacks/db-template/mysql` an alias of the live datadir), and
-# the root helper sees the repository at /src, where an absolute link points at /home/... - a path it
-# only has if the runtime root is mounted there too (`root_run`).
+# three callers). This file has to honour the other consequence, annotated where it applies: a copy
+# whose SOURCE is one of the names must dereference it (`-RH`, not `-a`, or the *link* is copied -
+# which would have made `stacks/db-template/mysql` an alias of the live datadir).
 # shellcheck source=tools/stack/runtime-trees.sh
 source "$ROOT/tools/stack/runtime-trees.sh"
 RUNTIME_ROOT="$(runtime_root "$ROOT")"
@@ -182,32 +179,12 @@ source "$STACK_LIB"
 # shellcheck source=tools/stack/readiness.sh
 source "$ROOT/tools/stack/readiness.sh"
 
-# The MySQL datadir is owned by the container's mysql user (uid 999, and its
-# subdirectories are mode 700), so the host user cannot read it: every operation
-# on a datadir therefore runs as root inside a throwaway container that sees the
-# same btrfs filesystem through the bind mount. `cp --reflink=always` is an
-# ioctl, so it still shares the extents with the source (copy-on-write) instead
-# of copying bytes.
-COPY_IMAGE="${COPY_IMAGE:-trinitycore/circle-ci:debian-13-runner}"
-require_copy_image() {
-    image_exists "$COPY_IMAGE" || die \
-        "helper image '$COPY_IMAGE' is missing (it is built by ./build-trinitycore.sh); set COPY_IMAGE=<a Debian-based image with GNU cp>"
-}
-root_run() {
-    local -a mounts=(-v "$ROOT:/src")
-    # The runtime names are symlinks into RUNTIME_ROOT, and inside the container `/src/..` is its own
-    # root - so the runtime root has to be mounted at the same absolute path or every one of them
-    # dangles. Only when it exists: before the relocation, or after an `--undo`, there is nothing to
-    # mount (an `if`, not `[ … ] && …`, because this file runs under `set -e`).
-    if [ -d "$RUNTIME_ROOT" ]; then mounts+=(-v "$RUNTIME_ROOT:$RUNTIME_ROOT"); fi
-    docker run --rm --user 0:0 "${mounts[@]}" -w / "$COPY_IMAGE" "$@"
-}
-# `-RH --preserve=all`, not `-a`: `-a` carries `-d`, so a symlinked source would be copied *as a
-# link*. `-H` dereferences the source named on the command line and keeps links found inside it (a
-# datadir's own links are its business). `-L` would dereference those too - and the host's `cp` is
-# uutils, whose `-a -L` silently drops recursion ("cp: -r not specified; omitting directory").
-copy_reflink() { root_run cp -RH --preserve=all --reflink=always "/src/$1" "/src/$2"; }
-root_rm()    { root_run rm -rf "$1"; }
+# Every service runs as the host user (`user: ${HOST_UID}:${HOST_GID}` in docker-compose.yml, roadmap
+# item 538), so a MySQL datadir is this user's own tree: it is copied, measured and removed with plain
+# commands. Until 2026-10-15 the datadir was uid 999 (mode 700 subdirectories) and each of these went
+# through a root helper container. `reflink_copy` (tools/stack/lib.sh) is the
+# `-RH --preserve=all` + `--reflink=always` copy: a btrfs ioctl, so the clone shares the extents.
+copy_reflink() { reflink_copy "$ROOT/$1" "$ROOT/$2"; }
 # The snapshot's binary logs are dead weight: the live datadir carries ~3 GB of them
 # (`binlog_expire_logs_seconds` defaults to 30 days, so they never age out during development) and
 # they were 2.9 GB of the template's 7.0 GB. Nothing reads a binlog (no replica, no point-in-time
@@ -218,7 +195,7 @@ root_rm()    { root_run rm -rf "$1"; }
 # here, in the same window as the copy, keeps the template honest (7.0 GB -> 4.1 GB measured) and
 # stops every slice's clone from carrying the extents and the 26 extra inodes.
 prune_template_binlogs() {
-    root_run sh -c "rm -f /src/stacks/db-template/mysql/binlog.*"
+    rm -f "$DB_TEMPLATE"/mysql/binlog.*
 }
 
 # report_template_age <base-rev> - what the snapshot this slice clones carries, and whether it
@@ -501,7 +478,6 @@ cmd_template() {
     [ -d "$ROOT/mysql" ] || die "$ROOT/mysql does not exist (run the live stack once)"
     [ "$(stat -f -c %T "$ROOT")" = "btrfs" ] || \
         printf 'warning: %s is not btrfs; reflink cloning will copy every byte\n' "$ROOT" >&2
-    require_copy_image
 
     # Whatever happens below (including a failed copy), the source stack must be
     # running again when this function returns - the live stack is shared with
@@ -526,7 +502,7 @@ cmd_template() {
     [ "$with_db_stop" = 1 ] && docker stop "$DB_NAME" >/dev/null
 
     log "Reflink-cloning mysql -> stacks/db-template/mysql"
-    root_rm /src/stacks/db-template/mysql
+    rm -rf "$DB_TEMPLATE/mysql"
     mkdir -p "$DB_TEMPLATE"
     local used_before used_after
     used_before="$(df --output=used -B1 "$ROOT" | tail -1)"
@@ -535,8 +511,8 @@ cmd_template() {
     prune_template_binlogs
     used_after="$(df --output=used -B1 "$ROOT" | tail -1)"
 
-    local datadir; datadir="$(root_run du -sh /src/stacks/db-template/mysql | cut -f1)"
-    local datadir_bytes; datadir_bytes="$(root_run du -s -B1 /src/stacks/db-template/mysql | cut -f1)"
+    local datadir; datadir="$(du -sh "$DB_TEMPLATE/mysql" | cut -f1)"
+    local datadir_bytes; datadir_bytes="$(du -s -B1 "$DB_TEMPLATE/mysql" | cut -f1)"
     local delta delta_pct shared k v
     while IFS='=' read -r k v; do
         case "$k" in delta_kib) delta="$v" ;; delta_pct) delta_pct="$v" ;; shared) shared="$v" ;; esac
@@ -640,7 +616,6 @@ cmd_new() {
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
     report_template_age "$from"
-    require_copy_image
     # The build gate (item 534 gap 8): a core that expects client build X against a data/ extracted for
     # build Y crash-loops at "Initialize data stores" (rebase533, 2026-10-14) - after the worktree, the
     # DB clone and a boot were paid for. Compare before anything is created.
@@ -684,11 +659,11 @@ cmd_new() {
 
     local dir; dir="$(stack_dir "$name")"
     log "Creating stack '$name' under $dir"
-    mkdir -p "$dir/logs/worldserver" "$dir/deploy" "$dir/tree"
-    chmod -R 777 "$dir/logs" 2>/dev/null || true   # the container runs as uid 1001; Appender.Server must be able to create Server.log
+    # Every bind-mount source exists before compose runs: the daemon would create a missing one as
+    # root, which the services (running as this user, item 538) could not write.
+    mkdir -p "$dir/logs/worldserver" "$dir/logs/bnetserver" "$dir/deploy" "$dir/tree"
     if [ "$with_client" = 1 ]; then
-        # The client container runs as *this* host user, so these stay host-owned (no chmod dance).
-        mkdir -p "$dir/client-evidence" "$dir/client-state/home" "$dir/client-state/xdg" "$dir/logs/bnetserver"
+        mkdir -p "$dir/client-evidence" "$dir/client-state/home" "$dir/client-state/xdg"
     fi
 
     # 1. the code: a worktree on its own branch, so the slice can edit and
@@ -788,6 +763,8 @@ DATA_DIR=$data_dir
 DB_BUFFER_POOL=512M
 COMPOSE_PROFILES=$profiles
 # --- headless game client (only used when the client profile is on) ---
+HOST_UID=$(id -u)
+HOST_GID=$(id -g)
 CLIENT_UID=$(id -u)
 CLIENT_GID=$(id -g)
 CLIENT_RESOLUTION=$CLIENT_RESOLUTION
@@ -1028,7 +1005,7 @@ cmd_list() {
         printf '\nunregistered stack directories (no .env - no command could address these):\n'
         local n size c
         while IFS= read -r n; do
-            # du exits 1 on a slice's uid-999 mysql datadir (Permission denied) while still printing the
+            # du exits 1 on a tree this user cannot read (a pre-item-538 uid-999 datadir: Permission denied) while still printing the
             # total; under pipefail + set -e that killed `list` after the header, and every consumer
             # (status, promotion check, prune) then failed closed (item 536 F2).
             size="$(du -sh "$ACTIVE/$n" 2>/dev/null | cut -f1 || true)"
@@ -1457,7 +1434,7 @@ cmd_rm() {
         fi
     fi
 
-    [ "$keep_db" = 1 ] || root_rm "/src/stacks/active/$name/mysql"
+    [ "$keep_db" = 1 ] || rm -rf "$dir/mysql"
     # The 126 GB reflinked tree, the Wine prefix and the stack's own logs/client screenshots are all
     # disposable: they leave with the stack directory at the bottom of this function.
     rm -rf "$dir/client" "$dir/client-prefix" "$dir/client-state"
@@ -1465,15 +1442,10 @@ cmd_rm() {
     # NO LOG ARCHIVE (user decision, 2026-10-01): nothing here moves `$dir/logs` to a
     # `stacks/<name>-logs-<stamp>/` that outlives the stack. A restored old archive is still
     # protected from `list`/`rm --all` by the name patterns in orphan_stack_dirs.
-    # The daemon creates a stack's bind-mount targets (configs/, logs/, mysql/) as root, so a
-    # skeleton is not always removable as this user. Retry through the helper container, and if even
-    # that fails, fail: reporting a stack removed while its directory survives is how a leftover
-    # becomes invisible in the first place.
+    # `new` creates every bind-mount source before compose sees it (the daemon would create a missing
+    # one as root), so the whole stack is this user's. If it still survives, fail: reporting a stack
+    # removed while its directory survives is how a leftover becomes invisible.
     rm -rf "$dir" 2>/dev/null || true
-    if [ -d "$dir" ]; then
-        info "removing $dir with the helper container (root-owned)"
-        root_rm "/src/stacks/active/$name" || true
-    fi
     if [ -d "$dir" ]; then
         printf "error: %s survived the teardown - remove it with:\n    sudo rm -rf '%s'\n" \
             "$dir" "$dir" >&2

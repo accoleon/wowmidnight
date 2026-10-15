@@ -34,7 +34,7 @@ db container).
 
 Consequences a caller has to honour - see tools/stack/runtime-trees.sh and stack.sh:
   * a COPY whose source is one of these names must dereference it (`cp -RH`, not `cp -a`);
-  * the root helper container needs the runtime root mounted at the same path (stack.sh root_run);
+  * a helper container needs the runtime root mounted at the same path (as this file's helper does);
   * a REPLACER (`mv`, `rm -rf`) must target runtime_dir, never the checkout path.
 """
 import argparse
@@ -49,8 +49,8 @@ from datetime import datetime
 NAMES = ["client", "data", "mysql", "tdb", "logs"]
 STACK_NAMES = ["active", "db-template", "client-template"]
 
-# The helper the repository already uses for anything the host user may not touch (stack.sh's
-# root_run): a Debian image with GNU coreutils, run as root, with the repository at /src.
+# The helper for anything the host user may not touch (a pre-item-538 uid-999 datadir; stack.sh
+# itself needs none since every service runs as the host user): a Debian image with GNU coreutils, run as root, with the repository at /src.
 COPY_IMAGE = os.environ.get("COPY_IMAGE", "trinitycore/circle-ci:debian-13-runner")
 
 
@@ -177,7 +177,7 @@ class Relocator:
             f.write("undo=./tools/stack/runtime-relocate.sh --undo\n")
         log("Done (%d moved, %d already in place). A running container keeps its mount; the" % (moved, skipped))
         info("next create resolves the link.")
-        info("the container-side requirements (root_run's mount, cp -RH, runtime_dir) are in stack.sh,")
+        info("the container-side requirements (cp -RH, runtime_dir) are in stack.sh,")
         info("tools/stack/runtime-trees.sh and update-tdb.sh - see those files.")
 
     def undo(self):

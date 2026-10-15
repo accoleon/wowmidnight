@@ -92,8 +92,8 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   InnoDB wrote `Page … log sequence number … is in the future!`, the live mysqld died, the worldserver
   lost its DB (`Lost connection to MySQL server`) and every bot froze; the mysqld that started next then
   wrote on the **unlinked** live datadir under a new name while the checkout path held a fresh empty
-  directory (that copy+delete of a uid-999 dir succeeds only because the helper runs as real root -
-  `docker info`'s Security Options has no `rootless` here). Recovery is `FLUSH TABLES` before any
+  directory (the datadir was uid 999 then and the copy+delete ran through a root helper container; since item
+  538 every service runs as the host user and the datadirs are plain user-owned trees). Recovery is `FLUSH TABLES` before any
   shutdown, then a restart: the data was intact (`mysqlcheck` OK, `creature_template` 227633).
   Rule: **`cp -RH --preserve=all --reflink=always`** - reflink (cheap), `-H` dereferences the *source*
   link (`-L` would instead flatten the *inner* links), `--preserve=all` keeps ownership, which is why a

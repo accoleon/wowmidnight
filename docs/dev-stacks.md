@@ -46,7 +46,7 @@ while a stack is up, and asserts that every move kept the moved tree's **own** i
 anything that touches these names:
 
 * **Reading or writing *through* the checkout path is always right** - the shell, `docker`,
-  `docker compose` and the root helper all follow the link. A *running* container keeps its bind mount
+  `docker compose` and a helper container all follow the link. A *running* container keeps its bind mount
   across `--apply`/`--undo`, because a mount holds the inode and not the name; the next container create
   resolves the link, so **no restart is needed**.
 * **Replacing a whole tree must target the real path** - `runtime_dir` in

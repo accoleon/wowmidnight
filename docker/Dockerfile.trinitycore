@@ -194,6 +194,10 @@ RUN set -eux; \
 FROM trinitycore/circle-ci:debian-13-runner
 
 WORKDIR /home/circleci
+# The services run as the host user (`user:` in docker-compose.yml, item 538), not circleci: the
+# runner image's home is mode 700, which would hide SourceDirectory (/home/circleci/project/sql, the
+# DB updater's migrations) and the TDB mounts from any other uid.
+RUN chmod 0755 /home/circleci
 
 COPY --from=builder /home/circleci/project/install/README.md /README.md
 COPY --from=builder /home/circleci/project/install/sql /home/circleci/project/sql

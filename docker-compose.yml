@@ -39,6 +39,9 @@ x-trinitycore-build: &trinitycore-build
 services:
   db:
     image: mysql:8.0
+    # The host user, not the image's (mysql 999 / circleci 1001): every bind-mounted tree - the
+    # datadirs, logs/ - is then this user's own, and stack.sh needs no root helper (item 538).
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     container_name: wowmidnight-db
     restart: unless-stopped
     # 2026-10-01 (user decision): a host-side limit with swap *disabled* for this container. Without
@@ -110,6 +113,9 @@ services:
     <<: *trinitycore-image
     build: *trinitycore-build
     container_name: wowmidnight-worldserver
+    # The host user, not the image's (mysql 999 / circleci 1001): every bind-mounted tree - the
+    # datadirs, logs/ - is then this user's own, and stack.sh needs no root helper (item 538).
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     restart: always
     entrypoint: worldserver
     # `--config-dir`, never the short `-cd`: boost::program_options parses `-cd` as `-c d` (sticky short
@@ -151,6 +157,9 @@ services:
     <<: *trinitycore-image
     pull_policy: never
     container_name: wowmidnight-bnetserver
+    # The host user, not the image's (mysql 999 / circleci 1001): every bind-mounted tree - the
+    # datadirs, logs/ - is then this user's own, and stack.sh needs no root helper (item 538).
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
     restart: always
     entrypoint: bnetserver
     command: ["-c", "/configs/bnetserver.conf"]
