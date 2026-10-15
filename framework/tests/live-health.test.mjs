@@ -96,5 +96,34 @@ check("segfault fails the watch", [res.ok, /segfault/.test(res.reasons.join())],
 const many = Array.from({ length: 30 }, (_, k) => `ERROR bad ${k}`);
 check("offender cap", H.renderWatch({ ok: false, reasons: ["x"], offenders: many, notes: [], stats: {} }).length, 1 + 20 + 1);
 
+// the one-shot health verdict (item 542)
+const READY_LOG = "old\n<Ctrl-C> to stop.\nINFO  fine\nINFO  World initialized\n";
+const hRun = ({ ins = S(0, "2026-10-13T21:24:00Z"), seg = "", segCode = 0, ver = "TrinityCore rev. 1a2b3c4d5e6f (bots branch)" } = {}) => (file, args) =>
+  file === "docker" ? (args[0] === "inspect" ? { code: 0, out: ins, err: "" } : { code: 0, out: ver, err: "" })
+    : { code: segCode, out: seg, err: segCode ? "not permitted" : "" };
+const hBase = { label: "live", container: "wowmidnight-worldserver", logsDir: `${tmp}/logs`, allowlistFile: `${repo}/framework/promote-log-allowlist.txt`, tip: () => "1a2b3c4d5e6f7890" };
+write(READY_LOG, "");
+let h = H.healthCheck({ ...hBase, run: hRun() });
+check("health ok", [h.ok, h.line], [true, "health live: ok | restarts 0 | segfaults 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip"]);
+h = H.healthCheck({ ...hBase, run: hRun({ ins: S(2, "2026-10-13T21:24:00Z") }) });
+check("health restart", [h.ok, /FAILED \(restarts/.test(h.line)], [false, true]);
+h = H.healthCheck({ ...hBase, run: hRun({ seg: "Oct 15 kernel: worldserver[7]: segfault at 7f00 ip 0000aa11 sp 1 error 4" }) });
+check("health segfault shows the address", [h.ok, /segfaults 1 @ at 7f00 ip 0000aa11/.test(h.line), /FAILED \(segfaults 1\)/.test(h.line)], [false, true, true]);
+write("<Ctrl-C> to stop.\nINFO  loading\n", "");
+h = H.healthCheck({ ...hBase, run: hRun() });
+check("health not ready", [h.ok, /FAILED \(not ready\)/.test(h.line), /NOT ready/.test(h.line)], [false, true, true]);
+write(READY_LOG + "ERROR brand new failure\n", "");
+h = H.healthCheck({ ...hBase, run: hRun() });
+check("health un-allowlisted ERROR", [h.ok, /warn\/error 1 un-allowlisted/.test(h.line), /FAILED \(warn\/error 1/.test(h.line)], [false, true, true]);
+write(READY_LOG, "");
+h = H.healthCheck({ ...hBase, run: hRun(), tip: () => "ffffffffffff0000" });
+check("health rev drift", [h.ok, /FAILED \(rev drift\)/.test(h.line), /rev 1a2b3c4 != bots tip ffffffffffff/.test(h.line).toString() === "false" ? /!= bots tip ffffff/.test(h.line) : true], [false, true, true]);
+h = H.healthCheck({ ...hBase, run: hRun({ segCode: 1 }) });
+check("health journal error is a skipped note, still ok", [h.ok, /skipped: segfault check skipped/.test(h.line)], [true, true]);
+h = H.healthCheck({ ...hBase, run: hRun(), since: "2026-10-13T21:20:00Z" });
+check("health --since before StartedAt is a restart", [h.ok, /FAILED \(restarts/.test(h.line)], [false, true]);
+h = H.healthCheck({ ...hBase, run: hRun(), since: "2026-10-14T00:00:00Z" });
+check("health --since after StartedAt is ok", h.ok, true);
+
 console.log(`\nlive-health: ${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

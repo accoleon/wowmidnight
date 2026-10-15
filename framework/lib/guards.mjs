@@ -66,6 +66,7 @@
  *     is given after checking each. `--check` exits non-zero when blocked.
  *
  *   promotion    [--check] [--json] [--diagnostics]
+  health --target live|<slice> [--since ISO] [--json]   one-shot verdict line: restarts, segfaults, ready, un-allowlisted WARN/ERROR, rev vs tip (exit 1 = unhealthy)
   promotion-watch [--watch-sec 90] [--ready-timeout 240] [--json]   readiness, then restart/segfault/log-line watch of the live worldserver (read-only)
  *     Is it safe to rebuild the image from the branch tree and re-stand the LIVE stack?
  *     Refuses (each is a failure that already happened):
@@ -134,7 +135,7 @@ import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { freemem, tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
+import { healthCheck, INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
 
 const DEFAULTS = {
   upstream: "origin/master",
@@ -1217,6 +1218,43 @@ export function renderPrune(d, cfg = DEFAULTS) {
 
 /// The live worldserver's log directory. `logs/` is a runtime symlink that exists only in the main
 /// checkout, so a worktree resolves it through the git common dir (the main checkout's .git).
+/// `<root>/<rel>` when it exists, else the same path under the main checkout (a worktree has no runtime symlinks).
+function mainPath(root, rel) {
+  if (existsSync(`${root}/${rel}`)) return `${root}/${rel}`;
+  const common = spawnSync("git", ["-C", root, "rev-parse", "--path-format=absolute", "--git-common-dir"], { encoding: "utf8" });
+  const top = (common.stdout ?? "").trim();
+  return top ? `${dirname(top)}/${rel}` : `${root}/${rel}`;
+}
+
+/// `health --target live|<slice>`: the one-shot verdict (item 542); exit 1 = unhealthy, 2 = usage.
+function runHealth(opts, runner, root, emit) {
+  const t = opts.target;
+  if (!t || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(t)) {
+    process.stderr.write("guards: health needs --target live|<slice>\n");
+    return 2;
+  }
+  if (opts.since && Number.isNaN(Date.parse(opts.since))) {
+    process.stderr.write(`guards: --since '${opts.since}' is not a timestamp\n`);
+    return 2;
+  }
+  const live = t === "live";
+  const git = (dir, ref) => () => {
+    const r = runner.run("git", ["-C", dir, "rev-parse", ref]);
+    return r.code === 0 ? r.out.trim() : "";
+  };
+  const r = healthCheck({
+    run: runner.run,
+    label: t,
+    container: live ? DEFAULTS.live.world : `wow-${t}-worldserver`,
+    logsDir: live ? liveLogsDir(root) : mainPath(root, `stacks/active/${t}/logs/worldserver`),
+    allowlistFile: `${root}/${DEFAULTS.logAllowlist}`,
+    since: opts.since,
+    tipName: live ? "bots tip" : "tree HEAD",
+    tip: live ? git(mainPath(root, DEFAULTS.tree), `refs/heads/${DEFAULTS.branch}`) : git(mainPath(root, `stacks/active/${t}/tree`), "HEAD"),
+  });
+  return emit({ op: "health", target: t, verdict: r.ok ? "ok" : "unhealthy", blockers: r.reasons, offenders: r.offenders, notes: r.notes, fields: r.fields, line: r.line }, [r.line], r.ok ? 0 : 1);
+}
+
 export function liveLogsDir(root) {
   const here = `${root}/logs/worldserver`;
   if (existsSync(here)) return here;
@@ -1834,10 +1872,10 @@ const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|prune|prom
 Exit codes: 0 ok, 1 blocked, 2 usage, 3 environment.`;
 
 function parseArgs(argv) {
-  const opts = { watchSec: 90, readyTimeoutSec: 240, op: null, json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
+  const opts = { watchSec: 90, readyTimeoutSec: 240, op: null, target: null, since: "", json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
-    if (a === "check" || a === "integration" || a === "prune" || a === "promotion" || a === "promotion-watch") opts.op = a;
+    if (a === "check" || a === "integration" || a === "prune" || a === "promotion" || a === "promotion-watch" || a === "health") opts.op = a;
     else if (a === "--json") opts.json = true;
     else if (a === "--diagnostics") opts.diagnostics = true;
     else if (a === "--check") opts.check = true;
@@ -1848,6 +1886,8 @@ function parseArgs(argv) {
     else if (a === "--of") opts.of = argv[++i] ?? null;
     else if (a === "--watch-sec") opts.watchSec = Number(argv[++i]);
     else if (a === "--ready-timeout") opts.readyTimeoutSec = Number(argv[++i]);
+    else if (a === "--target") opts.target = argv[++i] ?? null;
+    else if (a === "--since") opts.since = argv[++i] ?? "";
     else if (a === "--root") opts.root = argv[++i] ?? null;
     else if (a === "--branches") opts.branches = (argv[++i] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     else if (a === "--help" || a === "-h") return { help: true };
@@ -2117,12 +2157,24 @@ async function main(argv) {
       readiness: (sec) =>
         runner.run("bash", ["-c", 'source tools/stack/readiness.sh && wait_for_marker "$1" "$2" "$3"', "_", DEFAULTS.live.world, READY_MARKER, String(sec)]).code === 0,
     });
+    let healthLine = "";
+    try {
+      healthLine = healthCheck({
+        run: runner.run, label: "live", container: DEFAULTS.live.world, logsDir: liveLogsDir(root), allowlistFile,
+        tipName: "bots tip",
+        tip: () => { const g = runner.run("git", ["-C", mainPath(root, DEFAULTS.tree), "rev-parse", `refs/heads/${DEFAULTS.branch}`]); return g.code === 0 ? g.out.trim() : ""; },
+      }).line;
+    } catch (e) {
+      healthLine = `health live: skipped (${e.message})`;
+    }
     return emit(
-      { op: "promotion-watch", verdict: r.ok ? "ok" : "blocked", blockers: r.reasons, offenders: r.offenders, notes: r.notes, stats: r.stats },
-      renderWatch(r),
+      { op: "promotion-watch", verdict: r.ok ? "ok" : "blocked", blockers: r.reasons, offenders: r.offenders, notes: r.notes, stats: r.stats, health: healthLine },
+      [...renderWatch(r), healthLine],
       r.ok ? 0 : 1,
     );
   }
+
+  if (opts.op === "health") return runHealth(opts, runner, root, emit);
 
   process.stderr.write(`guards: unknown op '${opts.op}'\n${USAGE}\n`);
   return 2;

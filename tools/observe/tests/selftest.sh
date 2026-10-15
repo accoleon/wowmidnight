@@ -33,6 +33,8 @@
 #                     restart 3 (fake inspect state), --from now skips old lines, usage errors 2
 #   snapshot       -> one verdict block (readiness/binary/bots/migrations, item 386): absent
 #                     evidence is a `missing:<why>` field and the command still exits 0
+#   health         -> (item 542) shells to `bun framework/lib/guards.mjs health --target <t>` and passes
+#                     stdout + the exit code through (a fake bun); a bad slice name is exit 2
 #   check          -> (item 452) a file of db/log assertions in one call: parse (quoted SQL), each op,
 #                     numeric vs string, ~= regex, json, non-SELECT refused, parse error exit 2
 #   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
@@ -793,5 +795,24 @@ chk 'log "(" == 1'
 exit_is "invalid log regex is exit 2" 2 "$RC"
 chk 'log "alpha" == many'
 exit_is "log count must be numeric" 2 "$RC"
+
+# ------------------------------------------------------------------ health (item 542)
+cat >"$BIN/bun" <<'FAKE'
+#!/usr/bin/env bash
+printf 'BUN:%s\n' "$*" >>"$DOCKER_LOG"
+echo "health fake: FAILED (segfaults 1)"
+exit "${FAKE_BUN_RC:-1}"
+FAKE
+chmod +x "$BIN/bun"
+: >"$DOCKER_LOG"
+run_split live health --since 2026-10-15T00:00:00Z
+exit_is "health passes the guards exit code through" 1 "$RC"
+contains "health passes stdout through" "health fake: FAILED (segfaults 1)" "$OUT"
+contains "health calls guards.mjs health for live" "framework/lib/guards.mjs health --root $ROOT --target live --since 2026-10-15T00:00:00Z" "$(cat "$DOCKER_LOG")"
+FAKE_BUN_RC=0 run_split live health --json
+exit_is "health exit 0 passes through" 0 "$RC"
+contains "health --json is forwarded" "--target live --json" "$(cat "$DOCKER_LOG")"
+run_split bad/slice health
+exit_is "health on a bad slice name is exit 2" 2 "$RC"
 
 finish "observe selftest"

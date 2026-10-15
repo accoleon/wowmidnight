@@ -306,3 +306,104 @@ export function renderWatch(r, max = MAX_OFFENDERS) {
   for (const n of r.notes ?? []) out.push(`  note: ${n}`);
   return out;
 }
+
+// ---------------------------------------------------------------------------------------------
+// The one-shot health verdict (item 542): `observe <live|slice> health`
+// ---------------------------------------------------------------------------------------------
+
+/** `rev. <hex>` from a `worldserver --version` banner. */
+const bannerHex = (banner) => /rev\.\s*([0-9a-f]{7,40})/.exec(banner ?? "")?.[1] ?? null;
+
+/** `segfault at <addr> ip <ip>` out of a kernel line; the whole (trimmed) line when it has another shape. */
+export function segfaultWhere(line) {
+  const m = /segfault at (\S+) ip (\S+)/.exec(line ?? "");
+  return m ? `at ${m[1]} ip ${m[2]}` : (line ?? "").replace(/^.*?kernel:\s*/, "").slice(0, 120);
+}
+
+/**
+ * One-shot health of a worldserver container. No waiting. Inputs (all injectable):
+ *   run, label ("live"|slice), container, logsDir, allowlistFile, since (ISO or ""), tipName,
+ *   tip() -> full hash or "" (the branch tip the running revision must equal).
+ * Window: without `since`, the current boot (StartedAt) for restart/segfault scope; with it, journal
+ * `--since`, restart = RestartCount>0 or StartedAt > since. The log scan is always since the last boot.
+ * Returns `{ok, reasons, notes, offenders, line, fields}`; a probe that cannot run is a note, never a fail.
+ */
+export function healthCheck(opts) {
+  const { run, label, container, logsDir, allowlistFile, since = "", tipName = "bots tip", tip } = opts;
+  const reasons = [];
+  const notes = [];
+  const f = { restartCount: "?", restarted: false, segfaults: 0, segfaultWhere: "", ready: false, offenders: 0, rev: "", tip: "", revMatch: null };
+
+  // restarts
+  const ins = parseInspect(run("docker", ["inspect", "-f", INSPECT_FORMAT, container]).out)[0];
+  if (!ins) {
+    reasons.push(`cannot inspect ${container}`);
+  } else {
+    f.restartCount = ins.count;
+    const sinceMs = isoMs(since);
+    if (sinceMs !== null) {
+      const st = isoMs(ins.startedAt);
+      f.restarted = Number(ins.count) > 0 || (st !== null && st > sinceMs);
+    } else f.restarted = ins.restartedSinceCreate;
+    if (f.restarted) reasons.push(`restarts (RestartCount ${ins.count}, StartedAt ${ins.startedAt})`);
+  }
+
+  // kernel segfaults
+  const segFrom = since || ins?.startedAt || "";
+  if (!segFrom) notes.push("segfault check skipped: no StartedAt");
+  else {
+    const seg = kernelSegfaults(run, segFrom);
+    if (seg.error) notes.push(`segfault check skipped: ${seg.error}`);
+    else {
+      f.segfaults = seg.count;
+      if (seg.count) { f.segfaultWhere = segfaultWhere(seg.last); reasons.push(`segfaults ${seg.count}`); }
+    }
+  }
+
+  // readiness + log scan (since the last boot)
+  const serverLog = readIfFile(`${logsDir}/Server.log`);
+  if (serverLog === null) {
+    notes.push(`Server.log not readable under ${logsDir}`);
+    reasons.push("not ready (no Server.log)");
+  } else {
+    const boot = sinceLastBoot(serverLog);
+    f.ready = boot.includes(READY_MARKER);
+    if (!f.ready) reasons.push("not ready");
+    if (since && ins && isoMs(ins.startedAt) !== null && isoMs(ins.startedAt) > isoMs(since)) notes.push(`--since ${since} predates the current boot (${ins.startedAt}); log scan covers the current boot only`);
+  }
+  let allow = [];
+  try { allow = loadAllowlist(allowlistFile); } catch (e) { reasons.push(`allowlist unusable: ${e.message}`); }
+  const offenders = [];
+  for (const [name, bootScoped] of [["Server.log", true], ["Bots.log", false]]) {
+    const text = name === "Server.log" ? serverLog : readIfFile(`${logsDir}/${name}`);
+    if (text === null) { if (name !== "Server.log") notes.push(`${name} not readable under ${logsDir}`); continue; }
+    for (const l of scanLog(bootScoped ? sinceLastBoot(text) : text, allow).offenders) offenders.push(`${name}: ${l}`);
+  }
+  f.offenders = offenders.length;
+  if (offenders.length) reasons.push(`warn/error ${offenders.length} un-allowlisted`);
+
+  // revision vs tip
+  const v = run("docker", ["exec", container, "/usr/local/bin/worldserver", "--version"]);
+  const rev = bannerHex(`${v.out}\n${v.err}`);
+  const tipFull = (tip?.() ?? "").trim();
+  f.rev = rev ?? "";
+  f.tip = tipFull;
+  if (!rev) reasons.push("rev unknown (no worldserver --version banner)");
+  else if (!tipFull) notes.push(`rev check skipped: cannot read ${tipName}`);
+  else {
+    f.revMatch = tipFull.startsWith(rev) || rev.startsWith(tipFull);
+    if (!f.revMatch) reasons.push("rev drift");
+  }
+
+  const ok = reasons.length === 0;
+  const parts = [
+    `restarts ${f.restartCount}`,
+    f.segfaults ? `segfaults ${f.segfaults} @ ${f.segfaultWhere}` : "segfaults 0",
+    f.ready ? "ready" : "NOT ready",
+    `warn/error ${f.offenders} un-allowlisted`,
+    f.revMatch === null ? `rev ${rev ? rev.slice(0, 7) : "?"} (tip unchecked)` : `rev ${rev.slice(0, 7)} ${f.revMatch ? "==" : "!="} ${tipName}${f.revMatch ? "" : ` ${tipFull.slice(0, 7)}`}`,
+  ];
+  for (const n of notes) parts.push(`skipped: ${n}`);
+  const head = ok ? "ok" : `FAILED (${reasons.join(", ")})`;
+  return { ok, reasons, notes, offenders, fields: f, line: `health ${label}: ${head} | ${parts.join(" | ")}` };
+}

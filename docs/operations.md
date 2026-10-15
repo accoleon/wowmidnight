@@ -133,6 +133,14 @@ traps:
   writes. Only the interactive `./stack.sh console <name>` (no line) still attaches - keep `^D` and
   a closed pipe away from it.
 
+**One-line health verdict** (item 542): `tools/observe/observe <live|slice> health [--since ISO] [--json]`
+prints e.g. `health live: ok | restarts 0 | segfaults 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip`;
+the exit status is the verdict (0 healthy, 1 unhealthy, 2 cannot run). Restarts, kernel segfaults
+(with the address), readiness, un-allowlisted WARN/ERROR (`framework/promote-log-allowlist.txt`) and the
+running revision against `refs/heads/bots` (slice: the tree's HEAD) are scoped to the current boot unless
+`--since` is given. It is the same code as the post-promote watch (`framework/lib/live-health.mjs`), and
+`framework promotion watch` / `promote` print the same line at the end.
+
 ## Ports and accounts (static)
 
 Ports (remapped 2026-09-21 to coexist with the AzerothCore stack at

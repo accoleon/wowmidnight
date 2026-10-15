@@ -6,7 +6,7 @@
 """observe - look at a running stack (a slice or the live one): console, exec, db, logs, ready.
 
 `console` and `exec` are the only mutating ops (a console line and an exec command can be
-anything); every other op (db, logs, snapshot, ready, wait, check) is read-only. Output is bytes end to end: a Server.log carries ANSI
+anything); every other op (db, logs, snapshot, health, ready, wait, check) is read-only. Output is bytes end to end: a Server.log carries ANSI
 escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`, never Python
 `re`, and commands are read raw (plumbum's decoded `run()` would drop those bytes).
 """
@@ -15,6 +15,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -870,8 +871,8 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `ready`, `wait` and
-    `check` are read-only.
+    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `health`, `ready`, `wait`
+    and `check` are read-only.
     """
     ctx.obj = resolve_target(target)
 
@@ -946,6 +947,28 @@ def snapshot(target):
     Every field reports `missing:<why>` when its evidence is absent; the command still exits 0.
     """
     op_snapshot(target)
+
+
+@cli.command()
+@click.option("--since", default=None, help="ISO timestamp; default is the current boot (container StartedAt)")
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.pass_obj
+def health(target, since, as_json):
+    """One-line health verdict, exit status = verdict (0 healthy, 1 unhealthy, 2 cannot run).
+
+    Restarts, kernel segfaults (with the address), readiness, un-allowlisted WARN/ERROR and the running
+    revision against the branch tip. One implementation: `framework/lib/guards.mjs health` (live-health.mjs).
+    """
+    bun = shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun")
+    if not os.path.exists(bun):
+        die("bun not found (needed for framework/lib/guards.mjs)")
+    argv = [bun, "framework/lib/guards.mjs", "health", "--root", str(ROOT), "--target", target.name]
+    if since:
+        argv += ["--since", since]
+    if as_json:
+        argv.append("--json")
+    sys.stdout.flush()
+    sys.exit(subprocess.call(argv, cwd=str(ROOT)))
 
 
 @cli.command()
