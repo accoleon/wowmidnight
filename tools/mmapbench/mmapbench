@@ -10,7 +10,7 @@ container), runs both on a small fixed corpus with the same arguments, and byte-
 produced .mmtile/.mmap against the golden `data/mmaps`. Host side only: it never touches the live
 stack or `data/`; the experiment source is mounted read-only.
 
-  mmapbench build <variant>      base | prof | znver5 | znver5lto
+  mmapbench build <variant>      base | prof | znver5 | znver5lto | znver5fp | znver5fplto
   mmapbench corpus [--dry-run]   pick the corpus from the golden mmaps -> corpus.json
   mmapbench run                  time (wait4 rusage: wall/user/sys/max RSS), --perf-stat, --perf-record
   mmapbench compare              cmp outputs against golden and fast vs original
@@ -47,6 +47,9 @@ VARIANTS = {
     "znver5": ("-march=znver5", False),
     # mold needs the LLVM gold plugin for thin LTO; lld is the native clang partner, used when present
     "znver5lto": ("-march=znver5 -flto=thin", True),
+    # FMA contraction is what made znver5 output differ (item 535); this keeps AVX-512 but not FMA fusion
+    "znver5fp": ("-march=znver5 -ffp-contract=off", False),
+    "znver5fplto": ("-march=znver5 -ffp-contract=off -flto=thin", True),
 }
 PCH_FLAGS = "-Xclang -fno-pch-timestamp"  # tools/build/cmake-common.sh: reproducible PCH for ccache
 
