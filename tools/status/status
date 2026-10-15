@@ -61,6 +61,20 @@ PROBES: list[tuple[str, str]] = [
 ]
 
 
+PROBE_TIMEOUT = {"slice-hygiene": "30"}
+
+
+def first_error_line(data: bytes) -> str:
+    """First non-empty output line of a failed probe (stderr is merged into stdout), prefer one that
+    looks like an error; capped at 200 chars."""
+    lines = [l.strip() for l in data.decode("utf-8", "replace").splitlines() if l.strip()]
+    for l in lines:
+        low = l.lower()
+        if any(w in low for w in ("error", "fail", "cannot", "refus", "not found", "denied", "blocker")):
+            return l[:200]
+    return lines[0][:200] if lines else ""
+
+
 def die(msg: str) -> None:
     sys.stderr.write(msg + "\n")
     sys.exit(2)
@@ -111,7 +125,9 @@ def main(argv: list[str]) -> int:
             continue
         selected.append((name, cmd))
 
-    timeout = os.environ.get("STATUS_TIMEOUT") or "60"
+    # STATUS_TIMEOUT overrides every probe; otherwise 60 s, and hygiene 30 s (item 536 F1: it takes ~2 s
+    # cold / <1 s warm now, so 30 s is a cap that still catches a regression to the 84 s walk).
+    env_timeout = os.environ.get("STATUS_TIMEOUT")
     # The old STATUS_LINE_CAP cut with no way back; it now overrides the bounded render's line bound.
     limit = int(os.environ.get("STATUS_LINE_CAP") or os.environ.get("BOUNDED_OUT_LIMIT") or bounded_out.LIMIT)
 
@@ -124,6 +140,7 @@ def main(argv: list[str]) -> int:
     ok = failed = timed = 0
     report = bytearray()
     for label, cmd in selected:
+        timeout = env_timeout or PROBE_TIMEOUT.get(label, "60")
         p = subprocess.run(
             ["timeout", timeout, "bash", "-c", cmd],
             stdout=subprocess.PIPE,
@@ -139,7 +156,8 @@ def main(argv: list[str]) -> int:
             report += f"[timed out after {timeout}s]\n".encode()
             timed += 1
         elif rc != 0:
-            report += f"[exit {rc}]\n".encode()
+            first = first_error_line(data)
+            report += f"[exit {rc}]{(' ' + first) if first else ''}\n".encode()
             failed += 1
         else:
             ok += 1

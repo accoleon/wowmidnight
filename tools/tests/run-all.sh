@@ -120,6 +120,7 @@ SH_ALL=(
     tools/tests/precommit-scope.sh
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
+    framework/tests/patch-id-cache.sh
     framework/tests/guards-drift.sh
     framework/tests/guards-fixes.sh
     # The framework/work.sh parity suite (roadmap 391): every verb exercised against a disposable
@@ -201,6 +202,7 @@ SH_FAST=(
     tools/tests/precommit-scope.sh
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
+    framework/tests/patch-id-cache.sh
     framework/tests/guards-drift.sh
     "python3 tools/rotation-dsl/dslcheck.py --check-engine"
     "python3 tools/rotation-dsl/compile_dsl.py --check"
