@@ -67,5 +67,32 @@ class PickTest(unittest.TestCase):
             self.assertEqual((r["identical"], r["different"], r["missing_in_ref"]), (1, ["y.mmtile"], ["z.mmtile"]))
 
 
+class FullTest(unittest.TestCase):
+    def test_compare_full_both_ways(self):
+        with tempfile.TemporaryDirectory() as d:
+            out, ref = Path(d, "out"), Path(d, "ref")
+            out.mkdir(), ref.mkdir()
+            for n, a, b in (("0001.mmap", b"m", b"m"), ("0001_01_01.mmtile", b"t", b"t")):
+                (out / n).write_bytes(a), (ref / n).write_bytes(b)
+            (ref / "0002.mmap").write_bytes(b"gone")  # golden has it, the run did not produce it
+            r = mb.compare_full(out, ref)
+            self.assertEqual((r["identical"], r["missing_in_out"], mb.full_ok(r)), (2, ["0002.mmap"], False))
+            (out / "0002.mmap").write_bytes(b"gone")
+            self.assertTrue(mb.full_ok(mb.compare_full(out, ref)))
+            (out / "0002.mmap").write_bytes(b"gonX")  # same size, different content: filecmp must see it
+            self.assertEqual(mb.compare_full(out, ref)["different"], ["0002.mmap"])
+            self.assertFalse(mb.full_ok(mb.compare_full(Path(d, "nope"), ref)))
+
+    def test_labels_and_targets(self):
+        self.assertEqual((mb.build_label("base"), mb.build_label("base", "pr1")), ("base", "base-pr1"))
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d)
+            (src / "src/tools/mmaps_generator").mkdir(parents=True)
+            self.assertEqual(mb.build_targets(src), ["mmaps_generator", "mapextractor"])
+            (src / "src/tools/mmaps_generator_fast").mkdir()
+            (src / "src/tools/map_extractor_fast").mkdir()
+            self.assertEqual(mb.build_targets(src), ["mmaps_generator", "mapextractor", "mmaps_generator_fast", "mapextractor_fast"])
+
+
 if __name__ == "__main__":
     unittest.main()
