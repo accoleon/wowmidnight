@@ -14,6 +14,9 @@ export WOW_STATE_DIR="$TMP/state"
 mkdir -p "$WOW_STATE_DIR"
 CACHE="$WOW_STATE_DIR/statusline"
 NOW="$(date +%s)"
+# The tool reads WOW_NOW instead of its own clock (item 525): every projection and reset time below
+# is computed against exactly NOW, however slow the run or wherever a minute boundary falls.
+export WOW_NOW="$NOW"
 ESC=$'\033'
 H5=18000   # five_hour window, seconds
 WK=604800  # seven_day window, seconds
@@ -38,9 +41,7 @@ contains "5h project 40% is green" "${ESC}[32m20%" "$OUT"
 contains "wk project 26% is green" "${ESC}[32m11%" "$OUT"
 absent "green has no projection marker" "→~" "$OUT"
 
-# The tool reads its own clock a moment after NOW, so every expected value sits mid-integer (a reset
-# offset that makes the projection or the minutes land exactly on a boundary flaked ~1 run in 3 when
-# the second ticked between the two reads; item 536 F4).
+# The expected values still sit mid-integer (item 536 F4), now as margin rather than the only guard.
 # ---- yellow: projected 90 < p < 100 (48/0.4967 = 96.6; 46/0.4970 = 92.5)
 sl "$(json 48 "$((NOW + 9060))" 46 "$((NOW + 304200))")"
 contains "5h project 96% is yellow" "${ESC}[33m48%" "$OUT"
