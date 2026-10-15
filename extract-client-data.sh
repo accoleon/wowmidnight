@@ -19,10 +19,19 @@
 #                  already exists, so a re-run never overwrites the rollback copy); --no-snapshot
 #   --dedupe       (default) after extraction `jdupes -B -r data data.pre-<old>` (reflink-dedupe the
 #                  files the new extraction left identical) and report the filesystem delta; --no-dedupe
-#   --force        extract even when data/BUILD already equals the client build (also re-runs stages)
+#   --force        extract even when data/BUILD already equals the client build (also re-runs stages,
+#                  and removes a stale data.new left by a failed run)
 #   --stop-live    stop wowmidnight-worldserver if it mounts data/ (default: refuse while any
-#                  container mounts it)
-#   --dry-run      print the plan (one ok/skip/do line) and change nothing
+#                  container mounts it; checked at the start and again right before the swap)
+#   --dry-run      print the plan (one ok/skip/do line, names the data.new staging) and change nothing
+#
+# Staging (item 534, 2026-10-15): every stage and the layout gate run against data.new, a sibling reflink
+# copy of data/ (so the incremental mmaps still reuse tiles); data/ itself is never written. Only when
+# the gate passed and data.new/BUILD is stamped does the script swap: data -> data.old.<pid>,
+# data.new -> data (mv -T, same filesystem), then data.old.<pid> is removed (data.pre-<old build>
+# stays the rollback). On any failure data/ is untouched and data.new stays for inspection; a stale
+# data.new makes the next run refuse unless --force (which removes it). Containers mount data/ by
+# path, so the swap needs no mounter (same refusal / --stop-live as before, re-checked at the swap).
 #
 # Stage 1 first removes dbc/, gt/, cameras/ (upstream map_extractor never overwrites existing files
 # there; they are in the reflink snapshot). Stage 4 `--incremental` reads the pre-extract snapshot
@@ -81,6 +90,8 @@ DEFAULT_IMAGE=0
 [ -n "$IMAGE" ] || { DEFAULT_IMAGE=1; IMAGE="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$BUILD" --print-tag)"; }
 DATA_REAL="$(realpath "$DATA" 2>/dev/null || echo "$DATA")"
 PRE="${DATA_REAL}.pre-${OLD_BUILD:-unstamped}"
+W="${DATA_REAL}.new"   # the staging tree: every stage writes here, never into data/
+REFLINK="${EXTRACT_REFLINK:-always}"   # test seam: --reflink=always needs btrfs
 
 # The containers that mount data/ (by the checkout path or the real path behind it).
 data_mounters() {
@@ -103,8 +114,16 @@ if [ "$DRY" = 1 ]; then
     mm="incremental from $prev_from"
     if [ "$FULL" = 1 ]; then mm="full"
     elif [ ! -f "$prev_sidecar" ]; then mm="full (no ${prev_from%% *}/mmaps/.inputs.tsv)"; fi
-    echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE)"
+    stale=""; [ ! -e "$W" ] || stale=" [REFUSES: stale $(basename "$W") exists - remove it or pass --force]"
+    echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE; stage into $(basename "$W"), swap into data/ only after the gate + BUILD stamp)$stale"
     exit 0
+fi
+
+# A data.new left by a failed run is evidence, not scratch: refuse unless --force says to drop it.
+if [ -e "$W" ]; then
+    [ "$FORCE" = 1 ] || die "stale staging tree $W from a failed run (data/ is untouched) - inspect it, then remove it or pass --force"
+    log "--force: removing stale $(basename "$W")"
+    rm -rf -- "$W"
 fi
 
 # Ensure the default extractor image exists and is current; an explicit --image/IMAGE is used as given.
@@ -137,18 +156,28 @@ if [ "$SNAPSHOT" = 1 ] && [ -d "$DATA_REAL" ]; then
     else
         log "Snapshot: reflink data/ -> $(basename "$PRE")"
         # -RH --preserve=all --reflink=always, never cp -a (the source may be a symlink; docs/traps.md)
-        cp -RH --preserve=all --reflink=always "$DATA_REAL" "$PRE.tmp.$$" \
+        cp -RH --preserve=all --reflink="$REFLINK" "$DATA_REAL" "$PRE.tmp.$$" \
             || { rm -rf "$PRE.tmp.$$"; die "reflink snapshot failed (is data/ on btrfs?)"; }
         mv -T "$PRE.tmp.$$" "$PRE"
     fi
 fi
-mkdir -p "$DATA"
+# The staging tree: a reflink copy of data/ (incremental tiles and untouched stores stay shared extents).
+if [ -d "$DATA_REAL" ]; then
+    log "Staging: reflink data/ -> $(basename "$W")"
+    cp -RH --preserve=all --reflink="$REFLINK" "$DATA_REAL" "$W.tmp.$$" \
+        || { rm -rf "$W.tmp.$$"; die "reflink staging copy failed (is data/ on btrfs?); data/ untouched"; }
+    mv -T "$W.tmp.$$" "$W"
+else
+    mkdir -p "$W"
+fi
+on_fail() { [ "$?" = 0 ] || echo "FAILED: data/ is untouched; the partial extraction is in $W (re-run with --force to drop it and start over)" >&2; }
+trap on_fail EXIT
 
-stage_done() { [ "$FORCE" = 0 ] && [ -e "$DATA/.stage.$BUILD.$1" ]; }
-stage_mark() { : > "$DATA/.stage.$BUILD.$1"; }
+stage_done() { [ "$FORCE" = 0 ] && [ -e "$W/.stage.$BUILD.$1" ]; }
+stage_mark() { : > "$W/.stage.$BUILD.$1"; }
 # A stage stamp of another build is stale; this build's stamps let a re-run resume after a failure.
-find "$DATA" -maxdepth 1 -name '.stage.*' ! -name ".stage.$BUILD.*" -delete
-[ "$FORCE" = 0 ] || find "$DATA" -maxdepth 1 -name '.stage.*' -delete
+find "$W" -maxdepth 1 -name '.stage.*' ! -name ".stage.$BUILD.*" -delete
+[ "$FORCE" = 0 ] || find "$W" -maxdepth 1 -name '.stage.*' -delete
 
 run_stage() { # run_stage <n> <label> <docker run args...> - skipped when this build's stamp exists
     local n="$1" label="$2"; shift 2
@@ -165,11 +194,11 @@ run_stage() { # run_stage <n> <label> <docker run args...> - skipped when this b
 
 # Upstream map_extractor never overwrites an existing dbc/gt/camera file (534 gap 10): clear them (the
 # reflink snapshot keeps the old ones) so a patched DB2 cannot survive the run.
-if ! stage_done 1; then rm -rf "$DATA/dbc" "$DATA/gt" "$DATA/cameras"; fi
+if ! stage_done 1; then rm -rf "$W/dbc" "$W/gt" "$W/cameras"; fi
 run_stage 1 "$MAPEX (dbc + maps + cameras + gt)" --name wow-mapextractor \
   --user "$(id -u):$(id -g)" \
   -v "$CLIENT":/wowclient \
-  -v "$DATA":/trinity/data \
+  -v "$W":/trinity/data \
   -w /trinity/data \
   --entrypoint "$MAPEX" \
   "$IMAGE" \
@@ -180,37 +209,37 @@ run_stage 1 "$MAPEX (dbc + maps + cameras + gt)" --name wow-mapextractor \
 # for (not every store the core loads); a table outside its list is not checked. Runs on every
 # invocation (not stage-stamped), so a refused run is retried after regenerating the tables.
 if [ "$GATE" = 1 ]; then
-    log "Layout gate: wowdb2 check over data/dbc/enUS"
-    gate_out="$("$WOWDB2" --dbc "$DATA/dbc/enUS" check 2>&1)" && gate_rc=0 || gate_rc=$?
+    log "Layout gate: wowdb2 check over $(basename "$W")/dbc/enUS"
+    gate_out="$("$WOWDB2" --dbc "$W/dbc/enUS" check 2>&1)" && gate_rc=0 || gate_rc=$?
     gate_fail="$(printf '%s\n' "$gate_out" | grep -E ' FAIL ' || true)"
     if [ "$gate_rc" != 0 ] || [ -n "$gate_fail" ]; then
         printf '%s\n' "${gate_fail:-$gate_out}" >&2
-        die "DB2 layout gate failed (rc=$gate_rc): data/BUILD NOT written. After a core update run: python3 dev-tools/wowdb2/gen_tables.py (needs the rebased DB2Metadata.h), then re-run (stage stamps resume); --skip-layout-gate overrides"
+        die "DB2 layout gate failed (rc=$gate_rc): data/ NOT swapped, BUILD not written. After a core update run: python3 dev-tools/wowdb2/gen_tables.py (needs the rebased DB2Metadata.h), then re-run (stage stamps resume); --skip-layout-gate overrides"
     fi
     GATE_TABLES="$(printf '%s\n' "$gate_out" | grep -c ' ok ' || true)"
     info "layout gate: $GATE_TABLES tables ok"
 else GATE_TABLES=skipped; fi
 
-if ! stage_done 2; then rm -rf "$DATA/Buildings"; fi
+if ! stage_done 2; then rm -rf "$W/Buildings"; fi
 run_stage 2 "vmap4extractor" --name wow-vmapextractor \
   --user "$(id -u):$(id -g)" \
   -v "$CLIENT":/wowclient \
-  -v "$DATA":/trinity/data \
+  -v "$W":/trinity/data \
   -w /trinity/data \
   --entrypoint vmap4extractor \
   "$IMAGE" \
   -d /wowclient -p wow
 
-if ! stage_done 3; then rm -rf "$DATA/vmaps"; fi
+if ! stage_done 3; then rm -rf "$W/vmaps"; fi
 run_stage 3 "vmap4assembler" --name wow-vmapassembler \
   --user "$(id -u):$(id -g)" \
-  -v "$DATA":/trinity/data \
+  -v "$W":/trinity/data \
   -w /trinity/data \
   --entrypoint vmap4assembler \
   "$IMAGE" \
   /trinity/data/Buildings /trinity/data/vmaps
 
-if ! stage_done 4; then rm -rf "$DATA/mmaps"; fi
+if ! stage_done 4; then rm -rf "$W/mmaps"; fi
 # Stage 4: the fast generator reuses unchanged tiles from the pre-extract snapshot (mounted read-only)
 # and always leaves mmaps/.inputs.tsv; --full or a missing sidecar builds everything.
 MM_ARGS=() MM_MOUNT=() MM_MODE=stock
@@ -223,10 +252,10 @@ if [ "$MMGEN" = mmaps_generator_fast ]; then
     fi
 fi
 info "stage 4: $MMGEN mode=$MM_MODE$([ "$MM_MODE" = incremental ] && echo " prev=$(basename "$PRE")")"
-STAGE_LOG="$DATA/.stage.$BUILD.4.log"
+STAGE_LOG="$W/.stage.$BUILD.4.log"
 run_stage 4 "$MMGEN ($MM_MODE; long unless incremental)" --name wow-mmapgen \
   --user "$(id -u):$(id -g)" \
-  -v "$DATA":/trinity/data \
+  -v "$W":/trinity/data \
   "${MM_MOUNT[@]}" \
   -w /trinity/data \
   --entrypoint "$MMGEN" \
@@ -240,9 +269,9 @@ echo "### [$(date -Is)] Extraction complete ###"
 # byte-identical across a patch, so the snapshot then costs only the files that really changed.
 if [ "$DEDUPE" = 1 ] && [ -d "$PRE" ]; then
     command -v jdupes >/dev/null || die "jdupes not installed (rerun with --no-dedupe, or install it)"
-    log "Dedupe: jdupes -B -r $(basename "$DATA_REAL") $(basename "$PRE")"
+    log "Dedupe: jdupes -B -r $(basename "$W") $(basename "$PRE")"
     used_pre="$(used)"
-    jdupes -B -r "$DATA_REAL" "$PRE" | tail -3 || true
+    jdupes -B -r "$W" "$PRE" | tail -3 || true
     used_post="$(used)"
     info "fs used: start $(numfmt --to=iec "$used_start"), after extract $(numfmt --to=iec "$used_pre"), after dedupe $(numfmt --to=iec "$used_post")"
     info "dedupe reclaimed $(numfmt --to=iec -- "$((used_pre - used_post))"); net vs start $(numfmt --to=iec -- "$((used_post - used_start))")"
@@ -261,9 +290,24 @@ xrev="$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identit
     printf 'extractor_tools=%s,%s\n' "$MAPEX" "$MMGEN"
     printf 'mmaps_mode=%s\n' "$MM_MODE"
     [ "$MM_MODE" != incremental ] || printf 'mmaps_prev=%s\n' "$PRE"
-    printf 'mmaps_incremental=%s\n' "$(sed -n 's/.*incremental: \([0-9]*\) tiles reused from prev, \([0-9]*\) built or empty.*/reused=\1 built=\2/p' "$DATA/.stage.$BUILD.4.log" 2>/dev/null | tail -1)"
+    printf 'mmaps_incremental=%s\n' "$(sed -n 's/.*incremental: \([0-9]*\) tiles reused from prev, \([0-9]*\) built or empty.*/reused=\1 built=\2/p' "$W/.stage.$BUILD.4.log" 2>/dev/null | tail -1)"
     printf 'layout_gate=%s\n' "$GATE_TABLES"
     printf 'extracted=%s\n' "$(date -Iseconds)"
     [ ! -d "$PRE" ] || printf 'snapshot=%s\n' "$PRE"
-} > "$DATA/BUILD"
-echo "ok: data/BUILD written (build=$BUILD)"
+} > "$W/BUILD"
+[ "$(stamp_get "$W/BUILD" build)" = "$BUILD" ] || die "BUILD stamp in $W is not build $BUILD - not swapping (data/ untouched)"
+
+# The swap. Containers mount data/ by path, so nothing may hold it open: re-check (the live stack may
+# have been started during the extraction). Both renames are on one filesystem; data/ is replaced by a
+# single rename and data.old.<pid> removed afterwards (data.pre-<old build> remains the rollback).
+mounters="$(data_mounters || true)"
+[ -z "$mounters" ] || die "container(s) mount data/ again: $(echo "$mounters" | tr '\n' ' ')- not swapping; $W is complete, stop them and swap by hand (mv -T) or re-run"
+OLDD="${DATA_REAL}.old.$$"
+log "Swap: $(basename "$W") -> data/"
+if [ -e "$DATA_REAL" ]; then mv -T "$DATA_REAL" "$OLDD" || die "swap failed (data/ untouched)"; fi
+if ! mv -T "$W" "$DATA_REAL"; then
+    [ ! -e "$OLDD" ] || mv -T "$OLDD" "$DATA_REAL"
+    die "swap failed - data/ restored"
+fi
+rm -rf -- "$OLDD"
+echo "ok: data/BUILD written (build=$BUILD); swapped $(basename "$W") into data/"

@@ -10,7 +10,7 @@
 #                                          (reflink; skipped when the build already matches; no DB, no stop)
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
-#                   --no-wait --launch --reuse --fresh --no-sweep
+#                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch
 #                   --bots N          how many bots the slice runs (default 2): sets
 #                                     Bot.AutoLogin.Min, and Bot.AutoLogin.Max too unless --max
 #                                     overrides it. The pool's online count is Min/Max-independent:
@@ -31,6 +31,12 @@
 #                                     Saves the 12 s boot gate of a `new` whose slice is about to be
 #                                     rebuilt anyway: `./dev-loop.sh --stack <name>` boots it again at
 #                                     the end of that build, and that boot is the real gate
+#                   --no-start        create the worktree, DB clone, configs and .env, but start no
+#                                     container (./stack.sh up <name> does that later)
+#                   --allow-build-mismatch  `new` refuses when the client build the slice's core
+#                                     expects (newest build_info row in its sql/updates/auth) is not
+#                                     the build in data/BUILD - the worldserver would crash-loop on
+#                                     the DB2 layouts (item 534 gap 8). This opts out.
 #                   --launch          launch the slice's client in this same call, as one
 #                                     `./stack.sh new` instead of a second `./client.sh <name> launch`.
 #                                     Requires --with-client, and is explicit so it always launches.
@@ -575,7 +581,7 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--launch] [--reuse|--fresh] [--no-sweep]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
@@ -583,7 +589,7 @@ cmd_new() {
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
     local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
-    local fresh=0 do_sweep=1
+    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -594,6 +600,8 @@ cmd_new() {
             --with-bnetserver) with_bnet=1 ;;
             --with-client)     with_client=1 ;;
             --no-wait)         no_wait=1 ;;
+            --no-start)        no_start=1 ;;
+            --allow-build-mismatch) allow_mismatch=1 ;;
             --launch)          launch=1 ;;
             --reuse)           fresh=0 ;;   # the default; accepted for symmetry with --fresh
             --fresh)           fresh=1 ;;
@@ -633,6 +641,24 @@ cmd_new() {
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
     report_template_age "$from"
     require_copy_image
+    # The build gate (item 534 gap 8): a core that expects client build X against a data/ extracted for
+    # build Y crash-loops at "Initialize data stores" (rebase533, 2026-10-14) - after the worktree, the
+    # DB clone and a boot were paid for. Compare before anything is created.
+    local want_build have_build chk_ref="$from"
+    git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch" && chk_ref="$branch"
+    want_build="$(rev_expected_build "$TREE" "$chk_ref")"
+    have_build="$(stamp_get "$ROOT/data/BUILD" build)"
+    if [ -z "$want_build" ] || [ -z "$have_build" ]; then
+        info "build check: skipped (core at $chk_ref expects '${want_build:-?}', data/BUILD says '${have_build:-none}')"
+    elif [ "$want_build" != "$have_build" ]; then
+        if [ "$allow_mismatch" = 1 ]; then
+            info "warning: core at $chk_ref expects client build $want_build but data/BUILD is $have_build (--allow-build-mismatch)"
+        else
+            die "client build mismatch: the core at '$chk_ref' expects build $want_build (newest build_info in sql/updates/auth) but data/BUILD is build $have_build - its worldserver would not load the DB2 stores. Re-extract (./extract-client-data.sh), pick a --from that matches, or pass --allow-build-mismatch"
+        fi
+    else
+        info "build check: core at $chk_ref and data/BUILD agree on build $have_build"
+    fi
     # A name is one-shot per branch, and `rm` keeps a branch whose work never reached `bots` - so a
     # second slice under the same name used to die here (26 of 117 `new` calls, 22%, measured
     # 2026-10-01), costing a second spawn plus a hand `git branch -D`. Now:
@@ -789,6 +815,10 @@ no published ports. Manage it with \`./stack.sh\` from the repo root; the subage
 \`docs/dev-stacks.md\`. Built by \`stack.sh new\` at $(date -Iseconds).
 EOF
 
+    if [ "$no_start" = 1 ]; then
+        info "stack '$name' created, not started (--no-start): worktree $dir/tree - start it with ./stack.sh up $name"
+        return 0
+    fi
     log "Starting the stack"
     if [ "$with_client" = 1 ]; then
         # The client container mounts this shared file at /etc/machine-id, and docker turns a *missing*

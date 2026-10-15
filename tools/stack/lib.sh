@@ -104,6 +104,17 @@ client_build() {
     awk -F'|' 'NR==2 { n = split($(NF-2), v, "."); print v[n] }' "$f"
 }
 
+# rev_expected_build <repo> <rev> - the newest client build the core at <rev> knows: the highest
+# `(build,major,minor,bugfix,...` row any sql/updates/auth file inserts into `build_info` (upstream's
+# "Core: Update to ..." commits add it). Empty when the rev has none / is not a ref.
+rev_expected_build() {
+    local repo="$1" rev="$2" f
+    # shellcheck disable=SC2016  # the backticks are the SQL identifier quotes being grepped for
+    git -C "$repo" grep -l 'INSERT INTO `build_info`' "$rev" -- sql/updates/auth 2>/dev/null | while IFS= read -r f; do
+        git -C "$repo" show "$f" 2>/dev/null | grep -oE '^\(([0-9]+),[0-9]+,[0-9]+,[0-9]+,' | tr -dc '0-9\n,' | cut -d, -f1
+    done | sort -n | tail -1
+}
+
 # stamp_get <file> <key> - a `key=value` line of a stamp/REVISION file. A stamp written by hand as a
 # bare build number (`echo 70391 > data/BUILD`) reads as build=<number>.
 stamp_get() {

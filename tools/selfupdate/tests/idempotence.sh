@@ -49,9 +49,9 @@ if [ "${FAKE_GATE:-ok}" = ok ]; then echo "Item                 ok   10 rows"; e
 echo "Spell                FAIL layout hash mismatch"; echo "Item                 ok   10 rows"; exit 1
 FAKE
 chmod +x "$T/bin/docker" "$T/bin/wowdb2"
-export PATH="$T/bin:$PATH" FAKE_LOG="$T/docker.log" WOWDB2="$T/bin/wowdb2"
+export PATH="$T/bin:$PATH" FAKE_LOG="$T/docker.log" WOWDB2="$T/bin/wowdb2" EXTRACT_REFLINK=auto
 # only the tools' stage commands matter here: skip the snapshot/dedupe machinery and the image build
-reset_run() { rm -rf "$T/data" "$T/data.pre-70000"; mkdir -p "$T/data" "$T/data.pre-70000/mmaps"; : > "$FAKE_LOG"
+reset_run() { rm -rf "$T/data" "$T/data.new" "$T/data.pre-70000"; mkdir -p "$T/data" "$T/data.pre-70000/mmaps"; : > "$FAKE_LOG"
               printf 'build=70000\n' > "$T/data/BUILD"; mkdir -p "$T/data/dbc" "$T/data/gt"; : > "$T/data/dbc/stale"; }
 run() { (cd "$T" && ./extract-client-data.sh --image fake:img --no-dedupe "$@" 2>&1); }
 
