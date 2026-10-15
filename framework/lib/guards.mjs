@@ -129,10 +129,10 @@
  */
 
 import { spawn, spawnSync } from "node:child_process";
-import { appendFileSync, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { freemem } from "node:os";
+import { freemem, tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
 
@@ -154,6 +154,9 @@ const DEFAULTS = {
   roadmap: "tools/roadmap/roadmap",
   roadmapMaster: "roadmap/items.sqlite",
   python: "python3",
+  wowdb2Gen: "dev-tools/wowdb2/gen_tables.py",
+  wowdb2Headers: "src/server/game/DataStores",
+  wowdb2Data: "data/dbc/enUS",
   live: { world: "wowmidnight-worldserver", bnet: "wowmidnight-bnetserver", db: "wowmidnight-db" },
   dbUser: ["-uroot", "-ptrinitycore"],
   image: "trinitycore/trinitycore:local",
@@ -218,6 +221,7 @@ export function makeRunner(root, cfg = DEFAULTS) {
       encoding: "utf8",
       maxBuffer: 256 * 1024 * 1024,
       input: opts.input,
+      env: opts.env ? { ...process.env, ...opts.env } : undefined,
     });
     return {
       code: r.status ?? 127,
@@ -268,6 +272,60 @@ export function makeRunner(root, cfg = DEFAULTS) {
   const gitAsync = (args, opts) => runAsync("git", args, opts);
   const gitcAsync = (args, opts) => runAsync("git", ["-C", cfg.tree, ...args], opts);
   return { root, cfg, run, runAsync, git, gitAsync, gitc, gitcAsync, commands };
+}
+
+/**
+ * The wowdb2 `tables.py` drift check (item 507): `dev-tools/wowdb2/gen_tables.py --check` against the
+ * DataStores headers of the framework BRANCH (not the working tree), so a bots commit that adds a DB2
+ * store is noticed in the root repo. Returns `{status: "ok"|"drift"|"skipped", detail}`; "skipped" (no
+ * tree, no headers on the branch, no DB2 data dir, no tool) is never a failure.
+ */
+export function wowdb2DriftCheck(runner) {
+  const cfg = runner.cfg;
+  const files = ["DB2Metadata.h", "DB2LoadInfo.h", "DB2Stores.cpp"];
+  if (!existsSync(`${runner.root}/${cfg.wowdb2Gen}`))
+    return { status: "skipped", detail: `${cfg.wowdb2Gen} is not in this tree` };
+  const dataDir = process.env.WOWDB2_DATA_DIR || `${runner.root}/${cfg.wowdb2Data}`;
+  if (!existsSync(dataDir)) return { status: "skipped", detail: `the DB2 data dir ${dataDir} does not exist` };
+  const tmp = mkdtempSync(`${tmpdir()}/wowdb2-gate-`);
+  try {
+    for (const f of files) {
+      const show = runner.gitc(["show", `${cfg.branch}:${cfg.wowdb2Headers}/${f}`]);
+      if (show.code !== 0)
+        return { status: "skipped", detail: `cannot read ${cfg.branch}:${cfg.wowdb2Headers}/${f} (${show.err.split("\n")[0] || show.code})` };
+      writeFileSync(`${tmp}/${f}`, show.out + "\n");
+    }
+    const r = runner.run(cfg.python, [cfg.wowdb2Gen, "--check"], {
+      env: { WOWDB2_DATASTORES_DIR: tmp, WOWDB2_DATA_DIR: dataDir },
+    });
+    const detail = (r.out || r.err).split("\n").filter(Boolean).pop() || `exit ${r.code}`;
+    return { status: r.code === 0 ? "ok" : "drift", detail };
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+/** The shared remedy text for a drifted tables.py. */
+function wowdb2Fix(cfg) {
+  return `regenerate with \`python3 ${cfg.wowdb2Gen}\` (from the root repo), then commit dev-tools/wowdb2/wowdb2/tables.py`;
+}
+
+/** One gate line for the wowdb2 check: `[blocker|warning, text]` or null when ok. */
+function wowdb2Finding(w, cfg, asBlocker) {
+  if (!w || w.status === "ok") return null;
+  if (w.status === "skipped") return ["warning", `wowdb2 tables.py: check skipped - ${w.detail}`];
+  return [
+    asBlocker ? "blocker" : "warning",
+    `wowdb2 tables.py is stale against ${cfg.branch}'s DataStores headers (${w.detail}) - ${wowdb2Fix(cfg)}`,
+  ];
+}
+
+function wowdb2Section(w, cfg) {
+  return [
+    "",
+    `=== wowdb2 tables.py (gen_tables --check vs ${cfg.branch}) ===`,
+    `  ${w ? `${w.status}: ${w.detail}` : "(not run)"}`,
+  ];
 }
 
 const lines = (s) => (Array.isArray(s) ? s.filter(Boolean) : s ? s.split("\n").filter(Boolean) : []);
@@ -767,10 +825,11 @@ export async function integrationSnapshot(runner) {
   framework.check = check;
 
   const strays = classifyStrays(runner.git(["status", "--porcelain"]).out, cfg);
+  const wowdb2 = wowdb2DriftCheck(runner);
 
   return {
     error: null,
-    snapshot: { slices, framework, strays, tree, stackRows, stackError },
+    snapshot: { slices, framework, strays, tree, stackRows, stackError, wowdb2 },
   };
 }
 
@@ -907,6 +966,9 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
         .join(", ")}${d.tree.topStrays.length > 6 ? ", …" : ""}) - only ${cfg.treeExtraTop.join(", ")} belongs there (the tree's evidence home): each is an evidence stray from a landing or a direct commit, so land it at its real path or archive it under \`stacks/evidence-archive-<date>/\`, never delete it`,
     );
 
+  const wf = wowdb2Finding(d.wowdb2, cfg, false);
+  if (wf) (wf[0] === "blocker" ? blockers : warnings).push(wf[1]);
+
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
     warnings.push(
@@ -1027,6 +1089,8 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
       `  stacks      : ${d.stackError ? `${cfg.stackSh} list failed: ${d.stackError}` : d.stackRows.filter((r) => r.state === "running").length ? d.stackRows.filter((r) => r.state === "running").map((r) => `${r.slice} (${r.branch})`).join(", ") : "none running"}`,
     );
   }
+
+  out.push(...wowdb2Section(d.wowdb2, cfg));
 
   out.push(
     "",
@@ -1356,6 +1420,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       sql,
       sqlMounts,
       roadmap,
+      wowdb2: wowdb2DriftCheck(runner),
       plan,
       planJson,
       planError,
@@ -1551,6 +1616,9 @@ export function promotionGuards(d, cfg = DEFAULTS) {
       `${cfg.composeFile} does not mount ./${cfg.tree}/sql at /home/circleci/project/sql - the live updater would read the image's stale copy`,
     );
 
+  const wf = wowdb2Finding(d.wowdb2, cfg, true);
+  if (wf) (wf[0] === "blocker" ? blockers : warnings).push(wf[1]);
+
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
     warnings.push(
@@ -1736,6 +1804,8 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     if (d.restarts.some((r) => Number(r.count) > 0))
       out.push("  … a non-zero RestartCount is a container that has already crash-looped - check its log before promoting");
   }
+
+  out.push(...wowdb2Section(d.wowdb2, cfg));
 
   out.push(
     "",

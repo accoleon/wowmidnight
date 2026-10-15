@@ -15,6 +15,7 @@
 #   D. the guards CLI runs (and still fails) from a path with spaces, `#`, `%`, through a symlink, and
 #      from a cwd holding those characters; a bare import executes nothing.
 #   E. the liveness protocol is fail-closed: with the module's output suppressed, the gates fail.
+#   G. the wowdb2 tables.py drift gate (item 507): ok / drift (promotion blocker, integration warning) / skipped.
 #   F. the migration delegation: guards spawns `tools/sql-migration/wow-sql-migration check --json` (cwd =
 #      the root) and forwards its document prefixed `migrations: `. The document is parsed FIRST, so a tool
 #      that exits 2 WITH a document still lands its blockers; only an unparseable stdout is a refusal, and
@@ -500,6 +501,65 @@ run fp --check --json
 check "exit 2 with no document exits 1" "$RC" "1"
 jok "the refusal names the check that could not run" "p.blockers.some(b=>b.includes('the migration check could not run'))"
 jok "nothing is forwarded as if a document had arrived" "!p.blockers.some(b=>b.startsWith('migrations: '))"
+
+echo
+echo "================ G. the wowdb2 tables.py drift gate (item 507) ================"
+# guards extracts DB2Metadata.h / DB2LoadInfo.h / DB2Stores.cpp of the BRANCH with `git show`, runs
+# `dev-tools/wowdb2/gen_tables.py --check` against them (WOWDB2_DATASTORES_DIR), and turns drift into a
+# promotion blocker / integration warning; a missing DB2 data dir is "skipped", never a failure.
+GR="$FIX/G/root"; make_root "$GR"
+GD="src/server/game/DataStores"
+mkdir -p "$GR/dev-tools/wowdb2/wowdb2" "$FIX/G/data" "$GR/trinitycore/$GD"
+cp "$REPO/dev-tools/wowdb2/gen_tables.py" "$GR/dev-tools/wowdb2/gen_tables.py"
+: > "$FIX/G/data/Foo.db2"; : > "$FIX/G/data/Bar.db2"
+write_hdrs() { # write_hdrs <with-bar 0|1>: synthetic headers, Foo always, Bar when asked
+    local d="$GR/trinitycore/$GD" n
+    : > "$d/DB2Metadata.h"; : > "$d/DB2LoadInfo.h"; : > "$d/DB2Stores.cpp"
+    for n in Foo Bar; do
+        [ "$n" = Bar ] && [ "$1" != 1 ] && continue
+        printf 'struct %sMeta\n{\n    static constexpr DB2MetaField Fields[] = {\n        { .Type = FT_INT, .ArraySize = 1, .IsSigned = true },\n    };\n    static constexpr DB2Meta Instance = { .FileDataId = 1, .IndexField = -1, .ParentIndexField = -1, .FieldCount = 1, .FileFieldCount = 1, .LayoutHash = 0xABCD1234, .Fields = Fields };\n};\n' "$n" >> "$d/DB2Metadata.h"
+        printf 'struct %sLoadInfo\n{\n    static constexpr DB2FieldMeta Fields[] = {\n        { .IsSigned = false, .Type = FT_INT, .Name = "ID" },\n        { .IsSigned = true, .Type = FT_INT, .Name = "Value" },\n    };\n    static constexpr DB2LoadInfo Instance = { &%sMeta::Instance, Fields };\n};\n' "$n" "$n" >> "$d/DB2LoadInfo.h"
+        printf 'DB2Storage<%sEntry> s%sStore("%s.db2", &%sLoadInfo::Instance);\n' "$n" "$n" "$n" "$n" >> "$d/DB2Stores.cpp"
+    done
+    git -C "$GR/trinitycore" add -A >/dev/null && git -C "$GR/trinitycore" commit -qm "headers $1"
+}
+write_hdrs 0
+git -C "$GR/trinitycore" checkout -q bots 2>/dev/null
+gen() { WOWDB2_DATASTORES_DIR="$GR/trinitycore/$GD" WOWDB2_DATA_DIR="$FIX/G/data" python3 "$GR/dev-tools/wowdb2/gen_tables.py" >/dev/null 2>&1; }
+gp() { timeout 60 "$BUN" "$GUARDS" promotion --root "$GR" "$@"; }
+gi() { timeout 60 "$BUN" "$GUARDS" integration --root "$GR" "$@"; }
+jokg() { printf '%s' "$OUT" > "$FIX/G/out.json"; if "$BUN" -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/G/out.json"; then ok "$1"; else bad "$1 (payload: $(printf '%s' "$OUT" | tr '\n' ' ' | cut -c1-240))"; fi; }
+
+echo "--- G1. skipped: no DB2 data dir -> a warning, never a blocker ---"
+gen
+WOWDB2_DATA_DIR="$FIX/G/nodata" run gp --check --json
+jokg "skipped is a warning" "p.warnings.some(w=>w.includes('wowdb2 tables.py: check skipped'))"
+jokg "skipped is not a blocker" "!p.blockers.some(b=>b.includes('wowdb2'))"
+
+echo "--- G2. up to date -> ok, no wowdb2 finding ---"
+export WOWDB2_DATA_DIR="$FIX/G/data"
+run gp --check
+has "promotion renders the section" "$OUT" "=== wowdb2 tables.py (gen_tables --check vs bots) ==="
+has "the section says ok" "$OUT" "ok: "
+hasnt "no wowdb2 blocker" "$OUT" "wowdb2 tables.py is stale"
+run gi --check
+has "integration renders the section" "$OUT" "=== wowdb2 tables.py (gen_tables --check vs bots) ==="
+hasnt "integration has no wowdb2 warning" "$OUT" "wowdb2 tables.py is stale"
+
+echo "--- G3. a store added on the branch after tables.py was generated -> drift ---"
+write_hdrs 1
+run gp --check --json
+jokg "promotion: drift is a blocker" "p.blockers.some(b=>b.includes('wowdb2 tables.py is stale against bots'))"
+jokg "the blocker names the fix" "p.blockers.some(b=>b.includes('python3 dev-tools/wowdb2/gen_tables.py')&&b.includes('tables.py'))"
+run gp --check
+has "promotion section says drift" "$OUT" "drift: "
+run gi --check
+has "integration: drift is only a warning" "$OUT" "warning  : wowdb2 tables.py is stale against bots"
+hasnt "integration: drift does not block" "$OUT" "BLOCKED"
+gen
+run gp --check
+hasnt "regenerated -> the blocker is gone" "$OUT" "wowdb2 tables.py is stale"
+unset WOWDB2_DATA_DIR
 
 echo
 echo "=== $pass passed, $fail failed (fixture $FIX) ==="

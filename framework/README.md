@@ -100,6 +100,8 @@ three consumers run *it* rather than a copy:
   adapters that run it as a subprocess and render its verdict),
 - a human or agent typing `bun framework/lib/guards.mjs <check|integration|promotion>`. The migration classes are delegated the same way: ids not newer than the newest applied row, duplicate filenames, edited applied files and orphaned rows are implemented once in `tools/sql-migration/wow-sql-migration`, and the promotion gate runs its `check --json` instead of re-scanning.
 
+The wowdb2 `tables.py` is checked the same way (`wowdb2DriftCheck`): the three DataStores headers of `bots` (`git show bots:src/server/game/DataStores/…`) are extracted to a temp dir and `dev-tools/wowdb2/gen_tables.py --check` runs against them. Drift is a **promotion blocker** and an **integration warning**; the fix is `python3 dev-tools/wowdb2/gen_tables.py`, then commit `dev-tools/wowdb2/wowdb2/tables.py`. With no tree, no headers on the branch or no `data/dbc/enUS` (a worktree, a fixture) the check is *skipped* with a warning line, never a failure.
+
 It imports nothing from omp and never mutates anything: it reads, decides and
 reports, and `work.sh` re-runs the mutable half of the gates immediately before
 it writes. What it refuses, on both entry points:
