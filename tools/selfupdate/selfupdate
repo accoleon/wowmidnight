@@ -6,10 +6,12 @@
 #
 # Runs, in order, each step idempotently and prints one `ok|skip|do` line per step:
 #   1 client           ./client vs the Steam client build      do -> ./update-client.sh
-#   2 vanilla image    trinitycore/trinitycore:upstream-<build> is origin/master
-#                      do -> ./build-trinitycore.sh --no-framework --tag ...
+#   2 extract image    trinitycore/trinitycore:extract-<build> is the extract ref (default
+#                      exp/mmapsfast535; EXTRACT_REF) - upstream + mapextractor_fast/mmaps_generator_fast
+#                      do -> ./build-trinitycore.sh --no-framework --rev <sha> --tag ...
 #   3 extract          data/BUILD vs the client build          do -> ./extract-client-data.sh
-#                      (reflink snapshot data.pre-<old>, jdupes -B dedupe, fs delta reported)
+#                      (reflink snapshot data.pre-<old>, fast extractors, incremental mmaps from the
+#                      snapshot, DB2 layout gate, jdupes -B dedupe, fs delta reported)
 #   4 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
 # then prints the manual remainder: the bots rebase (a wow_slice job - a brief skeleton is printed),
 # update-client.sh --check for the build-specific constants, and promotion.
@@ -62,11 +64,11 @@ step client "$reason" "$ROOT/update-client.sh"
 build="$steam_build"
 [ "$DRY" = 1 ] || build="$(num "$(client_build "$CLIENT")")"
 
-# 2 vanilla image
+# 2 extract image
 if out="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build" --check 2>&1)"; then
     case "$out" in skip:*) reason="${out#skip: }" ;; *) reason="" ;; esac
 else reason=""; fi
-step "vanilla image" "$reason" "$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build"
+step "extract image" "$reason" "$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build"
 
 # 3 extract
 data_build="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"

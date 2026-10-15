@@ -4,12 +4,17 @@
 # opens .build.info with O_RDWR and fails on a read-only bind mount.
 #
 # Usage:
-#   ./extract-client-data.sh [--image IMG] [--no-snapshot] [--no-dedupe] [--force] [--stop-live] [--dry-run]
+#   ./extract-client-data.sh [--image IMG] [--no-snapshot] [--no-dedupe] [--force] [--full]
+#                            [--skip-layout-gate] [--stop-live] [--dry-run]
 #
-#   --image IMG    extractor image (default: IMAGE env, else the vanilla image of the client build,
-#                  trinitycore/trinitycore:upstream-<build>, built by tools/selfupdate/vanilla-image.sh
-#                  when missing or not origin/master; the framework :local image is the OLD core
-#                  after a core update, so it is never the default)
+#   --image IMG    extractor image (default: IMAGE env, else the extract image of the client build,
+#                  trinitycore/trinitycore:extract-<build> = upstream + the fast tools, built by
+#                  tools/selfupdate/vanilla-image.sh when missing or stale; the framework :local image
+#                  is the OLD core after a core update, so it is never the default). Tools used when
+#                  the image has them: mapextractor_fast -t 8 (stage 1), mmaps_generator_fast
+#                  --incremental (stage 4); otherwise the stock mapextractor / mmaps_generator
+#   --full         stage 4 builds every mmap tile (no --incremental); a sidecar is still written
+#   --skip-layout-gate  stamp even when a data/dbc/enUS DB2 layout does not match the wowdb2 tables
 #   --snapshot     (default) reflink-copy data/ to data.pre-<old build> before writing (kept when it
 #                  already exists, so a re-run never overwrites the rollback copy); --no-snapshot
 #   --dedupe       (default) after extraction `jdupes -B -r data data.pre-<old>` (reflink-dedupe the
@@ -18,6 +23,15 @@
 #   --stop-live    stop wowmidnight-worldserver if it mounts data/ (default: refuse while any
 #                  container mounts it)
 #   --dry-run      print the plan (one ok/skip/do line) and change nothing
+#
+# Stage 1 first removes dbc/, gt/, cameras/ (upstream map_extractor never overwrites existing files
+# there; they are in the reflink snapshot). Stage 4 `--incremental` reads the pre-extract snapshot
+# data.pre-<old build> (its mmaps/.inputs.tsv sidecar) and reuses every tile whose input digest is
+# unchanged - the digest covers .map + neighbours, .vmtile/.vmo, Map.db2/LiquidType rows and parent
+# maps (item 535 G9), so the "regenerate changed maps" rule of item 534 is the digest's job. Every run
+# writes a fresh sidecar (--write-inputs). No sidecar in the snapshot (or no snapshot) = a full build.
+# After stage 1 a DB2 layout gate (dev-tools/wowdb2 check against data/dbc/enUS) must pass before
+# data/BUILD is written; regenerate wowdb2 tables first after a core update (gen_tables.py).
 #
 # Stamp: data/BUILD, `key=value` lines (build=70391 is the one that matters; a bare number also
 # reads). Written on success; it is what makes a re-run print `skip: data/ already extracted for
@@ -36,7 +50,9 @@ LIVE_WORLD="${SRC_WORLD_CONTAINER:-wowmidnight-worldserver}"
 
 # Argument guard: without it an unrecognized flag (including `--help`) would silently launch the
 # whole 4-stage extraction (~30+ min) against the shared data/ tree.
-IMAGE="${IMAGE:-}" SNAPSHOT=1 DEDUPE=1 FORCE=0 STOP_LIVE=0 DRY=0
+IMAGE="${IMAGE:-}" SNAPSHOT=1 DEDUPE=1 FORCE=0 STOP_LIVE=0 DRY=0 FULL=0 GATE=1
+WOWDB2="${WOWDB2:-$ROOT/dev-tools/wowdb2/bin/wowdb2}"
+MAPEX_THREADS="${MAPEX_THREADS:-8}"
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -46,6 +62,8 @@ while [ $# -gt 0 ]; do
         --dedupe) DEDUPE=1 ;;
         --no-dedupe) DEDUPE=0 ;;
         --force) FORCE=1 ;;
+        --full) FULL=1 ;;
+        --skip-layout-gate) GATE=0 ;;
         --stop-live) STOP_LIVE=1 ;;
         --dry-run|-n) DRY=1 ;;
         *) die "unknown argument: $1 (try --help)" ;;
@@ -76,14 +94,24 @@ data_mounters() {
 }
 
 if [ "$DRY" = 1 ]; then
-    echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE)"
+    mm="incremental from $(basename "$PRE")"
+    if [ "$FULL" = 1 ]; then mm="full"
+    elif [ ! -f "$PRE/mmaps/.inputs.tsv" ]; then mm="full (no $(basename "$PRE")/mmaps/.inputs.tsv)"; fi
+    echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE)"
     exit 0
 fi
 
 # Ensure the default extractor image exists and is current; an explicit --image/IMAGE is used as given.
 if [ "$DEFAULT_IMAGE" = 1 ]; then "$ROOT/tools/selfupdate/vanilla-image.sh" --build "$BUILD"; fi
 image_exists "$IMAGE" \
-  || die "Docker image '$IMAGE' not found. Build it first with ./build-trinitycore.sh"
+  || die "Docker image '$IMAGE' not found. Build it first (tools/selfupdate/vanilla-image.sh, or ./build-trinitycore.sh)"
+# The fast tools are used when the image carries them (the extract image does; upstream-<build> does not).
+image_has() { docker run --rm --entrypoint sh "$IMAGE" -c "command -v $1" >/dev/null 2>&1; }
+MAPEX=mapextractor MAPEX_ARGS=()
+if image_has mapextractor_fast; then MAPEX=mapextractor_fast MAPEX_ARGS=(-t "$MAPEX_THREADS"); fi
+MMGEN=mmaps_generator
+image_has mmaps_generator_fast && MMGEN=mmaps_generator_fast
+info "extractor tools: $MAPEX ${MAPEX_ARGS[*]:-} / $MMGEN"
 
 mounters="$(data_mounters || true)"
 if [ -n "$mounters" ]; then
@@ -120,18 +148,42 @@ run_stage() { # run_stage <n> <label> <docker run args...> - skipped when this b
     local n="$1" label="$2"; shift 2
     if stage_done "$n"; then echo "### stage $n/4 ($label): skip (stamp for build $BUILD)"; return; fi
     echo "### [$(date -Is)] Stage $n/4: $label ###"
-    docker run --rm "$@"
+    if [ -n "${STAGE_LOG:-}" ]; then   # keep the tool's output (stage 4: the incremental reuse counts)
+        docker run --rm "$@" 2>&1 | tee "$STAGE_LOG"
+        [ "${PIPESTATUS[0]}" = 0 ] || die "stage $n ($label) failed (log: $STAGE_LOG)"
+    else
+        docker run --rm "$@"
+    fi
     stage_mark "$n"
 }
 
-run_stage 1 "mapextractor (dbc + maps + cameras + gt)" --name wow-mapextractor \
+# Upstream map_extractor never overwrites an existing dbc/gt/camera file (534 gap 10): clear them (the
+# reflink snapshot keeps the old ones) so a patched DB2 cannot survive the run.
+if ! stage_done 1; then rm -rf "$DATA/dbc" "$DATA/gt" "$DATA/cameras"; fi
+run_stage 1 "$MAPEX (dbc + maps + cameras + gt)" --name wow-mapextractor \
   --user "$(id -u):$(id -g)" \
   -v "$CLIENT":/wowclient \
   -v "$DATA":/trinity/data \
   -w /trinity/data \
-  --entrypoint mapextractor \
+  --entrypoint "$MAPEX" \
   "$IMAGE" \
-  -i /wowclient -o /trinity/data -e 15
+  "${MAPEX_ARGS[@]}" -i /wowclient -o /trinity/data -e 15
+
+# DB2 layout gate (534 gap 10): every extracted DB2 must match the layout hash/field count the wowdb2
+# tables (generated from the framework's DB2Metadata.h) expect. wowdb2 covers the tables it has layouts
+# for (not every store the core loads); a table outside its list is not checked. Runs on every
+# invocation (not stage-stamped), so a refused run is retried after regenerating the tables.
+if [ "$GATE" = 1 ]; then
+    log "Layout gate: wowdb2 check over data/dbc/enUS"
+    gate_out="$("$WOWDB2" --dbc "$DATA/dbc/enUS" check 2>&1)" && gate_rc=0 || gate_rc=$?
+    gate_fail="$(printf '%s\n' "$gate_out" | grep -E ' FAIL ' || true)"
+    if [ "$gate_rc" != 0 ] || [ -n "$gate_fail" ]; then
+        printf '%s\n' "${gate_fail:-$gate_out}" >&2
+        die "DB2 layout gate failed (rc=$gate_rc): data/BUILD NOT written. After a core update run: python3 dev-tools/wowdb2/gen_tables.py (needs the rebased DB2Metadata.h), then re-run (stage stamps resume); --skip-layout-gate overrides"
+    fi
+    GATE_TABLES="$(printf '%s\n' "$gate_out" | grep -c ' ok ' || true)"
+    info "layout gate: $GATE_TABLES tables ok"
+else GATE_TABLES=skipped; fi
 
 if ! stage_done 2; then rm -rf "$DATA/Buildings"; fi
 run_stage 2 "vmap4extractor" --name wow-vmapextractor \
@@ -153,13 +205,28 @@ run_stage 3 "vmap4assembler" --name wow-vmapassembler \
   /trinity/data/Buildings /trinity/data/vmaps
 
 if ! stage_done 4; then rm -rf "$DATA/mmaps"; fi
-run_stage 4 "mmaps_generator (long)" --name wow-mmapgen \
+# Stage 4: the fast generator reuses unchanged tiles from the pre-extract snapshot (mounted read-only)
+# and always leaves mmaps/.inputs.tsv; --full or a missing sidecar builds everything.
+MM_ARGS=() MM_MOUNT=() MM_MODE=stock
+if [ "$MMGEN" = mmaps_generator_fast ]; then
+    MM_MODE=full MM_ARGS=(--write-inputs)
+    if [ "$FULL" = 0 ] && [ -d "$PRE" ] && [ -f "$PRE/mmaps/.inputs.tsv" ]; then
+        MM_MODE=incremental
+        MM_MOUNT=(-v "$PRE":/trinity/prev:ro)
+        MM_ARGS=(--incremental /trinity/prev)
+    fi
+fi
+info "stage 4: $MMGEN mode=$MM_MODE$([ "$MM_MODE" = incremental ] && echo " prev=$(basename "$PRE")")"
+STAGE_LOG="$DATA/.stage.$BUILD.4.log"
+run_stage 4 "$MMGEN ($MM_MODE; long unless incremental)" --name wow-mmapgen \
   --user "$(id -u):$(id -g)" \
   -v "$DATA":/trinity/data \
+  "${MM_MOUNT[@]}" \
   -w /trinity/data \
-  --entrypoint mmaps_generator \
+  --entrypoint "$MMGEN" \
   "$IMAGE" \
-  --input /trinity/data --output /trinity/data --threads "$THREADS"
+  --input /trinity/data --output /trinity/data --threads "$THREADS" "${MM_ARGS[@]}"
+STAGE_LOG=""
 
 echo "### [$(date -Is)] Extraction complete ###"
 
@@ -180,6 +247,13 @@ fi
     printf 'previous_build=%s\n' "${OLD_BUILD:-none}"
     printf 'extractor_image=%s\n' "$IMAGE"
     printf 'extractor_image_id=%s\n' "$(docker image inspect -f '{{.Id}}' "$IMAGE" | cut -c8-19)"
+    # the source revision the extract image was built from (build-trinitycore.sh's identity stamp)
+    printf 'extractor_rev=%s\n' "$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identity 2>/dev/null | sed -n 's/^revision=//p' | head -1)"
+    printf 'extractor_tools=%s,%s\n' "$MAPEX" "$MMGEN"
+    printf 'mmaps_mode=%s\n' "$MM_MODE"
+    [ "$MM_MODE" != incremental ] || printf 'mmaps_prev=%s\n' "$PRE"
+    printf 'mmaps_incremental=%s\n' "$(sed -n 's/.*incremental: \([0-9]*\) tiles reused from prev, \([0-9]*\) built or empty.*/reused=\1 built=\2/p' "$DATA/.stage.$BUILD.4.log" 2>/dev/null | tail -1)"
+    printf 'layout_gate=%s\n' "$GATE_TABLES"
     printf 'extracted=%s\n' "$(date -Iseconds)"
     [ ! -d "$PRE" ] || printf 'snapshot=%s\n' "$PRE"
 } > "$DATA/BUILD"
