@@ -193,9 +193,9 @@ cmake -S /src -B /work/b "${GEN[@]}" "${LAUNCH[@]}" \
   -DSERVERS=0 -DTOOLS=1 -DSCRIPTS=none -DWITH_WARNINGS=0 -DUSE_COREPCH=1 -DCMAKE_BUILD_TYPE=Release \
   "-DCMAKE_C_FLAGS=$FLAGS" "-DCMAKE_CXX_FLAGS=$FLAGS" \
   "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=$LD $VARIANT_FLAGS" "-DCMAKE_SHARED_LINKER_FLAGS=-fuse-ld=$LD"
-cmake --build /work/b --target mmaps_generator mmaps_generator_fast -j"$(nproc)"
+cmake --build /work/b --target mmaps_generator mmaps_generator_fast mapextractor mapextractor_fast -j"$(nproc)"
 rm -rf /work/bin /work/lib; mkdir -p /work/bin /work/lib
-for t in mmaps_generator mmaps_generator_fast; do
+for t in mmaps_generator mmaps_generator_fast mapextractor mapextractor_fast; do
   f=$(find /work/b -type f -name $t -perm -u+x | head -1); [ -n "$f" ] || { echo "mmapbench: $t not built" >&2; exit 4; }
   cp "$f" /work/bin/
   # non-glibc shared libs the binary needs: copied so the host does not need Debian's packages
