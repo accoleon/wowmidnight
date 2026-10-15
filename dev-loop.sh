@@ -90,6 +90,7 @@ BUILDER_IMAGE="${BUILDER_IMAGE:-trinitycore/circle-ci:debian-13-builder-mold}"
 # other piece of slice state does. `stack.sh rm` therefore has no volume to remove.
 BUILD_DIR="${BUILD_DIR:-$ROOT/build/dev-loop}"
 CCACHE_VOLUME="${CCACHE_VOLUME:-wowmidnight-builder-ccache}"
+BUILDER_USER="$(id -u):$(id -g)"
 # Every builder container is created with a cpuset that leaves the last 8 hyperthreads to the live
 # stack (user decision 2026-10-01). The builder runs at the default cgroup weight, so a `-j28` compile
 # used to compete 1:1 with the worldserver's own threads and perturb whatever a live A/B arm was
@@ -332,9 +333,12 @@ git_extra_mount() {
     (cd "$(dirname "$(dirname "$gitdir")")" 2>/dev/null && pwd)
 }
 
-# The build/ccache volumes are root-owned, so exec as root: the builders only
-# ever touch /build and /ccache, never the (read-only) source mount.
-bexec() { docker exec -u 0 -w / "$BUILDER" "$@"; }
+# Exec as the host user (item 538 follow-up): every file the build writes under /build lands in a
+# host directory (build/dev-loop, stacks/active/<slice>/build), and a root-owned tree there is one
+# this user cannot delete or reflink. HOME=/tmp because the uid has no passwd entry in the image.
+# The builders only ever touch /build and /ccache, never the (read-only) source mount, and since the
+# source is owned by this same uid, git needs no safe.directory entry.
+bexec() { docker exec -u "$BUILDER_USER" -e HOME=/tmp -w / "$BUILDER" "$@"; }
 
 # "mold" when the builder image provides it, else "lld", else empty (the upstream base image has bfd
 # only; docker/Dockerfile.builder adds mold). Probed rather than assumed, so an image built before
@@ -350,7 +354,7 @@ detect_linker() {
 }
 
 # The builder container's id: the identity the per-container caches in the build directory are keyed
-# on (`safe.directory`'s git config and the compiler's PCH flags both live *inside* the container, so
+# on (the /build+/ccache ownership hand-over and the compiler's PCH flags both belong to the container, so
 # a recreated builder invalidates them). One `docker inspect`, on the configure path only.
 builder_id() { docker inspect -f '{{.Id}}' "$BUILDER" 2>/dev/null; }
 
@@ -404,16 +408,14 @@ configure_if_needed() {
     # build directory against that id.
     local container_id; container_id="$(builder_id)"
 
-    # `safe.directory` lives in the container's /root/.gitconfig, so it is per container: keyed on the
-    # id, this pair of execs runs once per builder instead of twice per cycle. A worktree also needs
-    # the main repository's .git registered, since that is where its commondir lives.
-    if [ "$(cat "$BUILD_DIR/.dev-loop-safe-dirs" 2>/dev/null || true)" != "$container_id" ]; then
-        local d; for d in /src $(git_extra_mount); do
-            [ -n "$d" ] || continue
-            bexec git config --global --get-all safe.directory 2>/dev/null | grep -qx "$d" \
-                || bexec git config --global --add safe.directory "$d"
-        done
-        printf '%s\n' "$container_id" > "$BUILD_DIR/.dev-loop-safe-dirs" 2>/dev/null || true
+    # Ownership hand-over, once per container: a build dir or ccache written by the old root builder
+    # (or a fresh ccache volume, whose root is root-owned) is re-owned to the host user before the
+    # first unprivileged exec - the only root exec left. A no-op `find` on an already-owned tree.
+    if [ "$(cat "$BUILD_DIR/.dev-loop-owner" 2>/dev/null || true)" != "$container_id $BUILDER_USER" ]; then
+        docker exec -u 0 "$BUILDER" find /build /ccache ! -user "${BUILDER_USER%%:*}" \
+            -exec chown -h "$BUILDER_USER" {} + \
+            || die "could not hand /build and /ccache in $BUILDER to $BUILDER_USER"
+        printf '%s\n' "$container_id $BUILDER_USER" > "$BUILD_DIR/.dev-loop-owner"
     fi
 
     # The configure identity: the PCH flags come from the compiler *inside* the container, and both
@@ -930,7 +932,7 @@ if [ "${RESET:-0}" = 1 ]; then
     # every slice a cold first build, so it needs an explicit second flag rather than riding along on
     # a routine reset.
     if [ -d "$BUILD_DIR" ]; then
-        # `--user 0`: every file under /build was written by `bexec` (`docker exec -u 0`), so a
+        # `--user 0`: a build dir from before item 538's follow-up was written by a root `bexec`, so a
         # throwaway container running as the image's default user (circleci, uid 1001) cannot delete
         # one of them. Measured 2026-10-01 (A/B on a build dir with root-owned contents): without it
         # the `find -delete` and the `rmdir` both failed, both were swallowed, and `--reset` reported
