@@ -1,6 +1,6 @@
 # Tools/mmaps_generator: Reuse one VMapManager per worker thread and map
 
-Branch `pr/mmaps-vmap-manager-reuse` (G4), commit `dbfb09cdf1`, base master (independent). Files:
+Branch `pr/mmaps-vmap-manager-reuse` (G4), commit `594ee395d8`, base master (independent). Files:
 `src/common/mmaps_common/Generator/TerrainBuilder.{h,cpp}`, `TileBuilder.{h,cpp}`.
 
 ## Problem
@@ -11,7 +11,7 @@ by the tile was read and parsed again even when the previous tile of the same ma
 `TileBuilder` keeps one `VMapManager` (it is per worker thread and never shared) for the map it is building and
 recreates it on a map change. `VMapManager` only holds weak references to loaded models, which expire when a tile is
 unloaded, so `TerrainBuilder::loadVMap` pins the models of loaded tiles in a small per-worker cache
-(`m_modelCache`; cleared on map change and when it exceeds 4096 models). The protected model pointer of a
+(`m_modelCache`, opt-in via `setModelPinning`, off by default and enabled only by the 4-argument `buildMoveMapTile` that owns the manager; cleared on map change and when it exceeds 4096 models). The protected model pointer of a
 `ModelInstance` is reached through the member-pointer-through-derived-class idiom (no library change). The manager
 member is declared before the terrain builder so the pins are released first on destruction.
 
@@ -25,6 +25,8 @@ the same immutable parsed data, only their lifetime changes.
 
 ## Risk
 Medium on memory/threading, none on output. Per worker at most 4096 pinned models (a `WorldModel` of a big WMO can be
-large, so peak RSS rises; the stack's full run peaked at 4.4 GB at 32 threads together with G5). The worldserver's
-`DynamicTileBuilder` creates its own `VMapManager` per request and calls the `buildMoveMapTile` overload that takes
-mesh data, so it is not affected. A TSAN/helgrind pass is still open.
+large, so peak RSS rises; the stack's full run peaked at 4.4 GB at 32 threads together with G5). Worldserver: behaviourally
+identical. `DynamicTileBuilder` calls the mesh-data overload and creates its own `VMapManager` per request; pinning is
+off there (a pinned model must not outlive its manager, which the server destroys per request, so enabling it for the
+server would be unsafe: it is enabled only where the long-lived per-worker manager is created). A TSAN/helgrind pass is
+still open.

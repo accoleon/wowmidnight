@@ -11,12 +11,12 @@ style. They change the real files (`src/common/mmaps_common/Generator/*`, `src/t
 | `pr/mmaps-flags-once` ([mmaps-flags-once.md](mmaps-flags-once.md)) | G1 | master | `d8435e4c31` | TileBuilder.cpp |
 | `pr/mmaps-subtile-binning` ([mmaps-subtile-binning.md](mmaps-subtile-binning.md)) | G2 | G1 branch | `975df93503` | TileBuilder.cpp |
 | `pr/mmaps-skip-empty-subtiles` ([mmaps-skip-empty-subtiles.md](mmaps-skip-empty-subtiles.md)) | G3 | G2 branch | `bc249c0ead` | TileBuilder.cpp |
-| `pr/mmaps-vmap-manager-reuse` ([mmaps-vmap-manager-reuse.md](mmaps-vmap-manager-reuse.md)) | G4 | master | `dbfb09cdf1` | TerrainBuilder.{h,cpp}, TileBuilder.{h,cpp} |
-| `pr/mmaps-map-decode-cache` ([mmaps-map-decode-cache.md](mmaps-map-decode-cache.md)) | G5 | master | `b5a52d7b25` | TerrainBuilder.{h,cpp} |
+| `pr/mmaps-vmap-manager-reuse` ([mmaps-vmap-manager-reuse.md](mmaps-vmap-manager-reuse.md)) | G4 | master | `594ee395d8` | TerrainBuilder.{h,cpp}, TileBuilder.{h,cpp} |
+| `pr/mmaps-map-decode-cache` ([mmaps-map-decode-cache.md](mmaps-map-decode-cache.md)) | G5 | master | `bc8919d5b1` | TerrainBuilder.{h,cpp}, mmaps_generator/PathGenerator.cpp (opt-in switch) |
 | `pr/mmaps-schedule` ([mmaps-schedule.md](mmaps-schedule.md)) | G8 + G6 | master | `dc30b35bb7` | MapBuilder.{h,cpp} |
 | `pr/mapextractor-parallel-adt` ([mapextractor-parallel-adt.md](mapextractor-parallel-adt.md)) | G7 | master | `1e7162fd43` | map_extractor/System.cpp |
 | `pr/mmaps-incremental` ([mmaps-incremental.md](mmaps-incremental.md)) | G9 | master | `f346a91668` | new Generator/Incremental.{h,cpp}; TileBuilder.cpp, MapBuilder.cpp, PathGenerator.cpp, Info/readme.txt |
-| `pr/mmaps-all` | all of the above | merge of every branch | `bd3b99afdc` | union |
+| `pr/mmaps-all` | all of the above | merge of every branch | `b779437381` | union |
 
 G4, G5, G8+G6, G7 and G9 apply to master on their own (G5's `TerrainBuilder.h` hunk was adapted: the context
 line it sat next to belongs to G4, see its description). They are textually independent but touch neighbouring
@@ -84,3 +84,9 @@ Host-side checks done for this packaging: the merged tree's Generator, MapBuilde
 diffed against `exp/mmapsfast535` (equal except the Recast-internal hooks and comment/include-order cleanup);
 `tools/tests/mmapbench.py` passes. Nothing here has been compiled (no builds were allowed in this task and the host
 has no boost): the first compile is the build in step 1.
+
+Worldserver note: the `DynamicMMapTileBuilder` path (mesh-data overload of `buildMoveMapTile`, `TerrainBuilder::loadMap/loadVMap`)
+is behaviourally unchanged by G1-G5. G5's decode cache and G4's model pinning are both opt-in and off by default
+(`TerrainBuilder::EnableDecodedMapTileCache`, enabled only by `mmaps_generator`; `setModelPinning`, enabled only by the
+4-argument `buildMoveMapTile` that owns the long-lived per-worker `VMapManager`). Pinned models must not outlive their
+`VMapManager`, which the server destroys per request, so pinning had to stay out of the server path.

@@ -29,3 +29,5 @@ required, not only the corpus.
 Medium-low. It encodes what `rcBuildPolyMesh` derives for an empty contour set (bounds, `cs`, `ch`, `nvp`, border
 size); a future Recast change to those header fields would need the stub updated. Covered by the byte-identity proof
 on the current Recast.
+
+Worldserver: behaviourally identical on the mesh-data overload of `buildMoveMapTile` that `DynamicTileBuilder` calls (same output, only faster).

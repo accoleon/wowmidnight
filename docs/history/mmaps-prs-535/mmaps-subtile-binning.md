@@ -29,3 +29,5 @@ Low-medium; a mistake here would be silent, which is why the identity run matter
 drift from the `rcCreateHeightfield` bounds (e.g. a later change to the border size) triangles would be dropped.
 Both now read the same arrays. Memory: one index/area vector per sub-tile, reused. Also speeds up
 `DynamicMMapTileBuilder`.
+
+Worldserver: behaviourally identical on the mesh-data overload of `buildMoveMapTile` that `DynamicTileBuilder` calls (same output, only faster).
