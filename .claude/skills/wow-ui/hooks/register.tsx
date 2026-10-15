@@ -51,8 +51,9 @@ export function asMarkdown(argv: string[], body: string): string {
 async function run($: EngineInterface, command: string, argv: string[]): Promise<string> {
   let body: string
   try {
-    // The repo root, so the relative CLI paths hold wherever the session was started.
-    const cwd = (await $.session.repo())?.root
+    // The project root, so the relative CLI paths hold wherever the shell has wandered: repo()
+    // follows the cwd, and a `cd trinitycore` (its own git repo) once made it answer the clone.
+    const cwd = await $.session.root()
     const res = await $.process.run(argv, { cwd, timeoutMs: 120_000 })
     const out = [res.stdout, res.stderr].map((s: string) => s.trim()).filter(Boolean).join('\n')
     body = `${out || '(no output)'}${res.exitCode !== 0 ? `\n[exit ${res.exitCode}]` : ''}`
