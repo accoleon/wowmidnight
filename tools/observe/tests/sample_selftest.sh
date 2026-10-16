@@ -105,7 +105,7 @@ import json,sys; r=json.load(sys.stdin); s=r['segments']
 assert len(s)==2 and [x['rows'] for x in s]==[61,61]
 assert abs(s[0]['rss_slope_gib_h']-0.5)<1e-6 and abs(s[1]['rss_slope_gib_h']+0.2)<1e-6
 assert s[1]['restart_delta']==0 and s[0]['bot_login_queued']==61
-assert [v['verdict'] for v in r['verdicts']]==['growing 0.500 GiB/h','growing -0.200 GiB/h'], r['verdicts']"
+assert [v['verdict'] for v in r['verdicts']]==['growing 0.500 GiB/h','shrinking -0.200 GiB/h'], r['verdicts']"
 t "sample-report: two segments, slope signs, verdicts (--json)" $?
 TBL="$(obs sample-report "$F")"
 [ "$(printf '%s\n' "$TBL" | grep -c '^verdict')" = 2 ] && [ "$(printf '%s\n' "$TBL" | wc -l)" = 5 ]

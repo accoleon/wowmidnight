@@ -1128,7 +1128,8 @@ def summarize_segment(rows):
     span = hrs[-1]
     rss = [None if r.get("ws_rss_bytes") is None else r["ws_rss_bytes"] / G for r in rows]
     tail = [i for i, h in enumerate(hrs) if h >= span / 3]     # skip the warm-up third
-    slope = _slope([hrs[i] for i in tail], [rss[i] for i in tail])
+    # under 1 h the fit is warm-up noise (a 10 s span read -16 GiB/h)
+    slope = _slope([hrs[i] for i in tail], [rss[i] for i in tail]) if span >= 1 else None
     rss_v = [x for x in rss if x is not None]
     cpu = [r.get("ws_cpu_cores") for r in rows]
     diff = [r.get("update_diff_ms") for r in rows]
@@ -1190,7 +1191,7 @@ def op_sample_report(file, as_json):
     for s in summ:
         if s["span_h"] >= 6 and s["rss_slope_gib_h"] is not None:
             sl = s["rss_slope_gib_h"]
-            verdicts.append((s["start"], "plateau" if abs(sl) < 0.05 else f"growing {sl:.3f} GiB/h"))
+            verdicts.append((s["start"], "plateau" if abs(sl) < 0.05 else f"{'growing' if sl > 0 else 'shrinking'} {sl:.3f} GiB/h"))
     if as_json:
         print(json.dumps({"segments": summ, "verdicts": [{"start": a, "verdict": b} for a, b in verdicts]},
                          indent=1))
