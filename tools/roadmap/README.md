@@ -15,6 +15,7 @@ tools/roadmap/roadmap list                 # the actionable items (open + partia
 tools/roadmap/roadmap list --brief         # the 4 short columns; --fields id,status,L for your own set
 tools/roadmap/roadmap list --all           # adds parked + deferred
 tools/roadmap/roadmap list --status closed # any lifecycle subset
+tools/roadmap/roadmap list --reverse       # bottom-up: the top-ranked rows print last (the Claude Code /roadmap view)
 tools/roadmap/roadmap search lfg           # regex over key/id/what/delivered/artifact, ALL regions
 tools/roadmap/roadmap ids                  # num, lifecycle, priority - one line each; the cheapest complete index
 tools/roadmap/roadmap show 417             # one record by number (a legacy alias like 234-first-half also works)

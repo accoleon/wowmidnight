@@ -1077,14 +1077,20 @@ def cmd_list(args):
     records = load_master(_root)
     attach_dispatch(_root, records)
     recs = select_records(records, args)
+    # --reverse flips the ranked rows (after --limit) so the top of the ranking prints last, next to a
+    # terminal prompt - the human's /roadmap view (item 584)
+    if args.reverse:
+        recs = recs[::-1]
     if args.json:
         emit_json(recs, args, JSON_DEFAULT_COLUMNS, json_all)
         return EXIT_OK
     if not recs:
         say("(no items)")
         return EXIT_OK
+    order = ("reversed: highest-ranked last" if args.reverse
+             else "dependencies first (then priority)")
     emit_table(recs, args,
-               f"{len(recs)} open item(s), dependencies first (then priority) "
+               f"{len(recs)} open item(s), {order} "
                f"(lifecycle: open + partial unless overridden)")
     say("")
     say("detail: `roadmap show <#>`   ·   vocabulary: docs/roadmap-format.md")
@@ -2876,6 +2882,8 @@ def build_parser():
 
     s = sub.add_parser("list", parents=[common, select, display, brief],
                        help="the ranked open items (default: open + partial)")
+    s.add_argument("--reverse", action="store_true",
+                   help="print the ranking bottom-up: highest priority / ready / oldest last")
     s.set_defaults(fn=cmd_list)
 
     s = sub.add_parser("search", parents=[common, select, display, brief],

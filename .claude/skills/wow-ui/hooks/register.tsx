@@ -19,7 +19,8 @@ const ROADMAP_COMMANDS = new Set([
 ])
 const TRAPS_COMMANDS = new Set(['list', 'search', 'show', 'vocab', 'check', 'render'])
 
-/** `/roadmap` → `list`; `/roadmap 234` → `show 234`; `/roadmap --status closed` → `list --status closed`. */
+/** `/roadmap` → `list`; `/roadmap 234` → `show 234`; `/roadmap --status closed` → `list --status closed`
+ * (`argvFor` then adds `--reverse` to a roadmap `list`). */
 export function foldArgs(args: string, known: Set<string>, bare: string, other: string): string[] {
   const argv = args.trim() ? args.trim().split(/\s+/) : [bare]
   if (argv[0].startsWith('-')) argv.unshift(bare)
@@ -29,8 +30,12 @@ export function foldArgs(args: string, known: Set<string>, bare: string, other: 
 
 export function argvFor(command: string, args: string): string[] {
   switch (command) {
-    case 'roadmap':
-      return ['tools/roadmap/roadmap', ...foldArgs(args, ROADMAP_COMMANDS, 'list', 'show')]
+    case 'roadmap': {
+      // the human reads `list` in a terminal: reversed, the top-ranked rows land next to the prompt (item 584)
+      const argv = foldArgs(args, ROADMAP_COMMANDS, 'list', 'show')
+      if (argv[0] === 'list' && !argv.includes('--reverse')) argv.splice(1, 0, '--reverse')
+      return ['tools/roadmap/roadmap', ...argv]
+    }
     case 'dispatch': {
       // `/dispatch` → status; `/dispatch status …` passes through; `/dispatch N [--force]` → launch N
       const argv = args.trim() ? args.trim().split(/\s+/) : ['status']
