@@ -11,6 +11,9 @@ escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`
 `re`, and commands are read raw (plumbum's decoded `run()` would drop those bytes).
 """
 
+import contextlib
+import datetime
+import io
 import json
 import os
 import re
@@ -855,6 +858,370 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
         time.sleep(min(interval, max(0.2, timeout_s - (time.monotonic() - t0))))
 
 
+# ---- sample / sample-report: a load series for a long live run (item 546) ---------------------
+_LOG_FAMILIES = ("Bots", "SqlDetail", "Server")
+_UPTIME_UNITS = {"day": 86400, "hour": 3600, "minute": 60, "second": 1}
+
+
+def parse_server_info(text):
+    """online / online_max / uptime_s / update_diff_ms out of a `server info` answer (None if absent)."""
+    r = {"online": None, "online_max": None, "uptime_s": None, "update_diff_ms": None}
+    m = re.search(r"Online players:\s*(\d+)\s*\(max:\s*(\d+)\)", text)
+    if m:
+        r["online"], r["online_max"] = int(m.group(1)), int(m.group(2))
+    m = re.search(r"Server uptime:\s*(.+)", text)
+    if m:
+        parts = re.findall(r"(\d+)\s*(Day|Hour|Minute|Second)s?", m.group(1), re.I)
+        if parts:
+            r["uptime_s"] = sum(int(n) * _UPTIME_UNITS[u.lower()] for n, u in parts)
+    m = re.search(r"Update time diff:\s*(\d+)", text)
+    if m:
+        r["update_diff_ms"] = int(m.group(1))
+    return r
+
+
+def _count_in_file(path, offset, needle, limit=None):
+    """Occurrences of `needle` (bytes) in lines of path[offset:limit], streamed."""
+    n = 0
+    with open(path, "rb") as f:
+        f.seek(offset)
+        left = None if limit is None else max(0, limit - offset)
+        for line in f:
+            if left is not None:
+                left -= len(line)
+                if left < 0:
+                    break
+            if needle in line:
+                n += 1
+    return n
+
+
+class Sampler:
+    """One process, one loop: offsets and previous cpu_times live in memory only."""
+
+    def __init__(self, target):
+        self.target = target
+        self.logdir = Path(target.logfile).parent
+        self.prev_cpu = {}     # role -> (pid, cpu seconds, monotonic)
+        self.prev_log = {}     # family -> (inode, offset)
+        self.prev_ts = None
+        self.cgroup_root = Path(os.environ.get("OBSERVE_CGROUP_ROOT", "/sys/fs/cgroup/system.slice"))
+
+    def _inspect(self, name, errors, role):
+        rc, out = run_bytes(local["docker"]["inspect", "-f",
+                            "{{.State.StartedAt}} {{.RestartCount}} {{.State.Pid}} {{.Id}}", name],
+                            stderr=subprocess.DEVNULL)
+        f = out.decode("utf-8", "replace").split()
+        if rc != 0 or len(f) != 4:
+            errors.append(f"{role}: docker inspect {name} failed")
+            return None
+        return f[0], int(f[1]), int(f[2]), f[3]
+
+    def _cgroup_mem(self, cid, errors, role):
+        # cgroup v2 memory.current minus inactive_file (what `docker stats` calls MemUsage), read
+        # from the container's scope directly: no extra docker call.
+        d = self.cgroup_root / f"docker-{cid}.scope"
+        try:
+            cur = int((d / "memory.current").read_text())
+            inactive = 0
+            for line in (d / "memory.stat").read_text().splitlines():
+                if line.startswith("inactive_file "):
+                    inactive = int(line.split()[1])
+            return cur - inactive
+        except (OSError, ValueError):
+            errors.append(f"{role}: cgroup memory unreadable")
+            return None
+
+    def _proc(self, role, pid, now, errors):
+        """(cpu_cores, rss_bytes) of the host pid incl. children; cpu None on a first row/pid change."""
+        try:
+            p = psutil.Process(pid)
+            t = p.cpu_times()
+            cpu = t.user + t.system + t.children_user + t.children_system
+            rss = p.memory_info().rss
+        except (psutil.Error, OSError):
+            errors.append(f"{role}: psutil pid {pid} unreadable")
+            self.prev_cpu.pop(role, None)
+            return None, None
+        prev = self.prev_cpu.get(role)
+        self.prev_cpu[role] = (pid, cpu, now)
+        cores = None
+        if prev and prev[0] == pid and now > prev[2]:
+            cores = round((cpu - prev[1]) / (now - prev[2]), 4)
+        return cores, rss
+
+    def _container(self, row, role, name, errors, now):
+        info = self._inspect(name, errors, role)
+        keys = (f"{role}_cpu_cores", f"{role}_rss_bytes", f"{role}_cgroup_mem_bytes")
+        if info is None or info[2] <= 0:
+            if info is not None:
+                errors.append(f"{role}: container not running")
+            self.prev_cpu.pop(role, None)
+            for k in keys:
+                row[k] = None
+            return info
+        row[keys[0]], row[keys[1]] = self._proc(role, info[2], now, errors)
+        row[keys[2]] = self._cgroup_mem(info[3], errors, role)
+        return info
+
+    def _console(self, errors):
+        buf = io.BytesIO()
+        out = io.TextIOWrapper(buf, write_through=True)
+        err = io.TextIOWrapper(io.BytesIO(), write_through=True)
+        try:
+            with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                op_console(self.target.prefix, "server info", 8, 65536, 500)
+        except SystemExit as e:
+            if e.code not in (0, None):
+                errors.append(f"console: server info exit {e.code}")
+        except Exception as e:  # a failed probe never kills the loop
+            errors.append(f"console: {type(e).__name__}: {e}")
+        text = buf.getvalue().decode("utf-8", "replace")
+        r = parse_server_info(text)
+        if r["online"] is None and not any(e.startswith("console") for e in errors):
+            errors.append("console: server info unparsable")
+        return r
+
+    def _logs(self, row, errors):
+        """Per-family size/rotations/appended bytes; returns the new Bots.log bytes' login-queued count."""
+        queued = 0
+        for fam in _LOG_FAMILIES:
+            cur = self.logdir / f"{fam}.log"
+            row[f"{fam}_bytes"] = row[f"{fam}_rotated"] = row[f"{fam}_written"] = None
+            try:
+                st = cur.stat()
+                row[f"{fam}_bytes"] = st.st_size
+                rotated = list(self.logdir.glob(f"{fam}.log.*"))
+                row[f"{fam}_rotated"] = len(rotated)
+                prev = self.prev_log.get(fam)
+                written, q = 0, 0
+                if prev is None:
+                    written = None
+                elif prev[0] == st.st_ino and st.st_size >= prev[1]:
+                    written = st.st_size - prev[1]
+                    if fam == "Bots":
+                        q = _count_in_file(cur, prev[1], b"login holder queued")
+                elif prev[0] == st.st_ino:      # truncated in place
+                    written = st.st_size
+                    if fam == "Bots":
+                        q = _count_in_file(cur, 0, b"login holder queued")
+                else:                           # rotated: the old inode's tail + the new file
+                    old = [p for p in rotated if _ino(p) == prev[0]]
+                    if not old and rotated:
+                        old = [max(rotated, key=lambda p: _mtime(p))]
+                    tail = 0
+                    if old:
+                        osz = old[0].stat().st_size
+                        tail = max(0, osz - prev[1])
+                        if fam == "Bots":
+                            q += _count_in_file(old[0], prev[1], b"login holder queued")
+                    written = tail + st.st_size
+                    if fam == "Bots":
+                        q += _count_in_file(cur, 0, b"login holder queued")
+                self.prev_log[fam] = (st.st_ino, st.st_size)
+                row[f"{fam}_written"] = written
+                if fam == "Bots":
+                    queued = q
+            except OSError as e:
+                errors.append(f"logs: {fam}.log: {e.strerror or e}")
+                self.prev_log.pop(fam, None)
+        row["bot_login_queued"] = queued
+        return
+
+    def _segfaults(self, since, errors):
+        rc, out = run_bytes(local["journalctl"]["-k", "-q", f"--since={since}"],
+                            stderr=subprocess.DEVNULL)
+        if rc != 0:
+            errors.append("segfaults: journalctl failed")
+            return None
+        return sum(1 for ln in out.decode("utf-8", "replace").splitlines()
+                   if "segfault" in ln and "worldserver" in ln)
+
+    def sample(self):
+        errors = []
+        now = time.monotonic()
+        ts = datetime.datetime.now(datetime.timezone.utc)
+        row = {"ts": ts.strftime("%Y-%m-%dT%H:%M:%SZ"), "target": self.target.name}
+        ws = self._container(row, "ws", f"{self.target.prefix}-worldserver", errors, now)
+        row["ws_started_at"] = ws[0] if ws else None
+        row["ws_restart_count"] = ws[1] if ws else None
+        row["ws_pid"] = ws[2] if ws and ws[2] > 0 else None
+        db_name = ("wowmidnight-db" if self.target.live else f"{self.target.prefix}-db")
+        self._container(row, "db", db_name, errors, now)
+        row.update(self._console(errors))
+        self._logs(row, errors)
+        since = self.prev_ts or (ws[0] if ws else None)
+        row["segfaults"] = self._segfaults(since, errors) if since else None
+        if since is None:
+            errors.append("segfaults: no since timestamp")
+        self.prev_ts = row["ts"]
+        row["errors"] = errors
+        return row
+
+
+def _ino(p):
+    try:
+        return p.stat().st_ino
+    except OSError:
+        return None
+
+
+def _mtime(p):
+    try:
+        return p.stat().st_mtime
+    except OSError:
+        return 0
+
+
+def op_sample(target, out, interval, count, once):
+    if not once and not out:
+        die("sample needs --out FILE (or --once)")
+    install_stop_handlers()
+    s = Sampler(target)
+    n = 0
+    try:
+        while True:
+            t0 = time.monotonic()
+            line = json.dumps(s.sample(), separators=(",", ":"))
+            if once:
+                print(line)
+                return
+            with open(out, "a") as f:
+                f.write(line + "\n")
+            n += 1
+            if count and n >= count:
+                return
+            time.sleep(max(0.0, interval - (time.monotonic() - t0)))
+    except _Stop:
+        return      # SIGTERM/SIGINT: the current row is already written
+
+
+def _pct(vals, q):
+    v = sorted(x for x in vals if x is not None)
+    if not v:
+        return None
+    k = (len(v) - 1) * q
+    lo = int(k)
+    hi = min(lo + 1, len(v) - 1)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+def _slope(xs, ys):
+    """Least-squares slope of ys over xs (hours); None under 2 points or no x spread."""
+    pts = [(x, y) for x, y in zip(xs, ys) if y is not None]
+    if len(pts) < 2:
+        return None
+    mx = sum(p[0] for p in pts) / len(pts)
+    my = sum(p[1] for p in pts) / len(pts)
+    den = sum((p[0] - mx) ** 2 for p in pts)
+    return None if den == 0 else sum((p[0] - mx) * (p[1] - my) for p in pts) / den
+
+
+def _parse_ts(s):
+    return datetime.datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+
+
+def summarize_segment(rows):
+    G = 1024 ** 3
+    t0 = _parse_ts(rows[0]["ts"])
+    hrs = [(_parse_ts(r["ts"]) - t0) / 3600 for r in rows]
+    span = hrs[-1]
+    rss = [None if r.get("ws_rss_bytes") is None else r["ws_rss_bytes"] / G for r in rows]
+    tail = [i for i, h in enumerate(hrs) if h >= span / 3]     # skip the warm-up third
+    slope = _slope([hrs[i] for i in tail], [rss[i] for i in tail])
+    rss_v = [x for x in rss if x is not None]
+    cpu = [r.get("ws_cpu_cores") for r in rows]
+    diff = [r.get("update_diff_ms") for r in rows]
+    online = [r["online"] for r in rows if r.get("online") is not None]
+    db_cpu = [r.get("db_cpu_cores") for r in rows]
+    db_mem = [r["db_cgroup_mem_bytes"] for r in rows if r.get("db_cgroup_mem_bytes") is not None]
+
+    def per_h(key):
+        vals = [r.get(key) for r in rows[1:] if r.get(key) is not None]
+        return sum(vals) / span if vals and span > 0 else None
+
+    def stat(v):
+        return {"p50": _pct(v, .5), "p95": _pct(v, .95),
+                "max": max((x for x in v if x is not None), default=None)}
+
+    rc = [r["ws_restart_count"] for r in rows if r.get("ws_restart_count") is not None]
+    rot = [r["Bots_rotated"] for r in rows if r.get("Bots_rotated") is not None]
+    rot2 = [r["SqlDetail_rotated"] for r in rows if r.get("SqlDetail_rotated") is not None]
+    return {
+        "start": rows[0].get("ws_started_at"), "rows": len(rows), "span_h": span,
+        "rss_gib": {"first": rss_v[0] if rss_v else None, "last": rss_v[-1] if rss_v else None,
+                    "max": max(rss_v) if rss_v else None},
+        "rss_slope_gib_h": slope,
+        "cpu_cores": stat(cpu), "update_diff_ms": stat(diff),
+        "online": {"min": min(online) if online else None, "max": max(online) if online else None},
+        "db_cpu_p50": _pct(db_cpu, .5),
+        "db_mem_last_gib": db_mem[-1] / G if db_mem else None,
+        "bots_mib_h": None if per_h("Bots_written") is None else per_h("Bots_written") / 2 ** 20,
+        "sqldetail_mib_h": None if per_h("SqlDetail_written") is None else per_h("SqlDetail_written") / 2 ** 20,
+        "bots_rot_h": (rot[-1] - rot[0]) / span if len(rot) > 1 and span > 0 else None,
+        "sqldetail_rot_h": (rot2[-1] - rot2[0]) / span if len(rot2) > 1 and span > 0 else None,
+        "bot_login_queued": sum(r.get("bot_login_queued") or 0 for r in rows),
+        "segfaults": sum(r.get("segfaults") or 0 for r in rows),
+        "restart_delta": rc[-1] - rc[0] if rc else None,
+    }
+
+
+def op_sample_report(file, as_json):
+    segs, order = {}, []
+    try:
+        with open(file) as f:
+            for ln in f:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                try:
+                    r = json.loads(ln)
+                except ValueError:
+                    continue
+                k = r.get("ws_started_at")
+                if k not in segs:
+                    segs[k] = []
+                    order.append(k)
+                segs[k].append(r)
+    except OSError as e:
+        die(f"cannot read {file}: {e.strerror}")
+    summ = [summarize_segment(segs[k]) for k in order if segs[k]]
+    verdicts = []
+    for s in summ:
+        if s["span_h"] >= 6 and s["rss_slope_gib_h"] is not None:
+            sl = s["rss_slope_gib_h"]
+            verdicts.append((s["start"], "plateau" if abs(sl) < 0.05 else f"growing {sl:.3f} GiB/h"))
+    if as_json:
+        print(json.dumps({"segments": summ, "verdicts": [{"start": a, "verdict": b} for a, b in verdicts]},
+                         indent=1))
+        return
+
+    def f(x, p=2):
+        return "-" if x is None else f"{x:.{p}f}"
+
+    hdr = ("start(UTC)", "rows", "span_h", "rss f/l/max GiB", "slope GiB/h", "cpu p50/p95/max",
+           "diff p50/p95/max", "online", "db cpu p50 / mem GiB", "Bots,Sql MiB/h", "rot/h B,S",
+           "queued", "segf", "restarts")
+    lines = [hdr]
+    for s in summ:
+        c, d, r = s["cpu_cores"], s["update_diff_ms"], s["rss_gib"]
+        lines.append((
+            str(s["start"]), str(s["rows"]), f(s["span_h"]),
+            f"{f(r['first'])}/{f(r['last'])}/{f(r['max'])}", f(s["rss_slope_gib_h"], 3),
+            f"{f(c['p50'])}/{f(c['p95'])}/{f(c['max'])}",
+            f"{f(d['p50'], 0)}/{f(d['p95'], 0)}/{f(d['max'], 0)}",
+            f"{s['online']['min']}-{s['online']['max']}",
+            f"{f(s['db_cpu_p50'])} / {f(s['db_mem_last_gib'])}",
+            f"{f(s['bots_mib_h'], 1)},{f(s['sqldetail_mib_h'], 1)}",
+            f"{f(s['bots_rot_h'], 1)},{f(s['sqldetail_rot_h'], 1)}",
+            str(s["bot_login_queued"]), str(s["segfaults"]), str(s["restart_delta"])))
+    w = [max(len(row[i]) for row in lines) for i in range(len(hdr))]
+    for row in lines:
+        print("  ".join(c.ljust(w[i]) for i, c in enumerate(row)).rstrip())
+    for start, v in verdicts:
+        print(f"verdict {start}: {v}")
+
+
 def resolve_target(target):
     if target == "live":
         return Target("live", "wowmidnight", "logs/worldserver/Server.log", True)
@@ -950,6 +1317,35 @@ def snapshot(target):
 
 
 @cli.command()
+@click.option("--out", type=click.Path(), default=None, help="JSONL file to append one row per interval to")
+@click.option("--interval", type=click.FloatRange(1), default=60, show_default=True, help="seconds between rows")
+@click.option("--count", type=click.IntRange(1), default=None, help="stop after this many rows (default: until killed)")
+@click.option("--once", is_flag=True, default=False, help="one row to stdout, no FILE needed")
+@click.pass_obj
+def sample(target, out, interval, count, once):
+    """Append one JSON load row per interval (CPU/RSS/memory, players, log growth, segfaults); read-only.
+
+    Runs in the foreground until killed or --count rows; SIGTERM ends it after the current row. A
+    failed probe gives null + an `errors` entry, never an exit. Only console line sent: `server info`.
+
+    \b
+    Detach: systemd-run --user --unit=wow-sample-546 tools/observe/observe live sample --out /tmp/s.jsonl
+    """
+    op_sample(target, out, interval, count, once)
+
+
+@cli.command(name="sample-report")
+@click.option("--json", "as_json", is_flag=True, default=False)
+@click.argument("file", type=click.Path())
+def sample_report(as_json, file):
+    """Per-restart-segment table (+ plateau/growing verdict for segments >= 6 h) from a sample JSONL.
+
+    Target-independent: `observe sample-report FILE` works (main() supplies the dummy target).
+    """
+    op_sample_report(file, as_json)
+
+
+@cli.command()
 @click.option("--since", default=None, help="ISO timestamp; default is the current boot (container StartedAt)")
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_obj
@@ -1031,6 +1427,8 @@ def check(target, as_json, file):
 
 
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "sample-report":
+        sys.argv.insert(1, "live")      # target-independent: the group wants a target first
     try:
         cli()
     except _Stop:
