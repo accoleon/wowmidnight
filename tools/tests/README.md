@@ -11,6 +11,8 @@ each guard has a selftest that proves the guard still runs.
 | `./check.sh --fast` | the docker-free tier (no runtime trees; ~6.5 s parallel) — what the pre-commit hook runs |
 | `./check.sh -j N` / `--serial` | suites in parallel (default min(nproc/2, 8)), output buffered and printed in list order |
 | `./check.sh --list` | the suites, and which tier runs them |
+| `tools/tests/hooks-path.sh` | `core.hooksPath` is the relative `.githooks`, so each worktree runs its own hook + check.sh (item 536 F8) |
+| `tools/tests/doc-recipes.sh` | no tracked doc runs a multi-word command from `$VAR` (zsh does not word-split it; item 536 F5) |
 | `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --fast`) |
 
 A suite that cannot run (missing `bun`) **fails**; it never passes silently. The run continues past a

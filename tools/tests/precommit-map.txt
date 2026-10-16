@@ -9,7 +9,7 @@
 # (the master's record + run-table validation, 0.05 s), `@cross` = the cross-cutting group below.
 # A manual `./check.sh --fast` ignores this file and runs the full tier.
 
-@cross = tools/tests/shellcheck.sh ; tools/tests/cli-contract.sh ; tools/tests/tool-load-smoke.sh ; tools/tests/arg-guard.sh
+@cross = tools/tests/shellcheck.sh ; tools/tests/cli-contract.sh ; tools/tests/tool-load-smoke.sh ; tools/tests/arg-guard.sh ; tools/tests/hooks-path.sh ; tools/tests/doc-recipes.sh
 
 # roadmap/ holds the master (roadmap/items.sqlite) and its report: `roadmap record|add --commit` stages
 # only this. The suites under tools/roadmap/tests test the CLI, not the data; `roadmap check` is the data gate.

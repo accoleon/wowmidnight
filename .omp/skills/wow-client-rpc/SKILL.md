@@ -52,11 +52,11 @@ with the carrier. Every `.wth` request is an action in the human's session on li
 ## The round trip
 
 ```bash
-O="tools/observe/observe <s>"
-out=$($O console ".wth get <char> target")                # -> "wth req=17 -> Andra (target)"
+o() { tools/observe/observe <s> "$@"; }                 # a function, not O="...": zsh never word-splits $O
+out=$(o console ".wth get <char> target")                # -> "wth req=17 -> Andra (target)"
 REQ=$(sed -n 's/.*wth req=\([0-9]*\) ->.*/\1/p' <<<"$out")
 [ -n "$REQ" ] || { echo "refused: $out"; exit 1; }      # a refusal is the reason, verbatim
-$O wait --grep "WTH reply req=$REQ " --from boot --timeout 30
+o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 ```
 - `--from boot`, not `file`: ids restart at 1 when the worldserver restarts, so an older boot's
   `req=17` is still in Server.log. Not `now` either: the reply can land before the wait starts.

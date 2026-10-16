@@ -119,6 +119,9 @@ SH_ALL=(
     tools/tests/shellcheck.sh
     # Staged-path scoping of the pre-commit tier + the roadmap CLI's hook-refusal message (item 536 F4).
     tools/tests/precommit-scope.sh
+    # Per-worktree hooksPath (F8) and no zsh-unsplittable `$CMD` doc recipes (F5), item 536.
+    tools/tests/hooks-path.sh
+    tools/tests/doc-recipes.sh
     framework/tests/guards-fixture.sh
     framework/tests/live-health.sh
     framework/tests/patch-id-cache.sh
