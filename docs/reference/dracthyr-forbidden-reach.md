@@ -13,10 +13,14 @@ needs to be playable, and what the retail video shows, in quest order. Sources:
   `.../StartersHorde.lua:4800` / `StartersAlliance.lua:4523` (*Non-Evoker Dracthyr Starter*).
 - **Live DB** (read-only, `tools/observe/observe live db`), `bot_guide_step` (characters) and the upstream
   script `trinitycore/src/server/scripts/DragonIsles/zone_the_forbidden_reach.cpp`.
-- **Wowhead** [guide](https://www.wowhead.com/guide/classes/evoker/forbidden-reach-starting-zone): **not
-  read**. curl gets a CloudFront 403, WebFetch gets only the page chrome (the body is JS-rendered), and the
-  Chrome extension was not connected. Zygor carries the same quest/NPC/coordinate sequence; if the Wowhead
-  text is wanted, save the page (html + pdf) into `docs/reference/dracthyr/`, as was done for the Void Elf one.
+- **Wowhead** [guide](https://www.wowhead.com/guide/classes/evoker/forbidden-reach-starting-zone)
+  (RenataKane, written for 2023, so its levels are stale: it says Evokers start at 58, and they now start at
+  10 per Zygor's *10-15*). The user saved it as a PDF (2026-10-16). It is 41 pages / 31 MB, so it is kept in
+  `reference-media/dracthyr-wowhead-guide.pdf` (sha256 `a69b2f9c06f5a0370ffc5bdcd41852e10751b6ffa3becc969ff8bba577503dad`),
+  not the repo. Text extract: `pdftotext -layout`. It adds these points beyond Zygor: the
+  skyriding quests give a **Try Again** action item that restarts a ring course; the Soar Enhancer is a purple pad that
+  casts *Enhanced Soar* (65075/65057); in the last chapter (Run! → Final Orders) the player **cannot Soar or
+  mount** (Glide only); and Alliance ends at Stormwind Keep, Horde at the Valley of Wisdom.
 
 ## 1. The two failures (item 505 matrix, `docs/evidence/guide505/` on `bots`)
 

@@ -15,3 +15,7 @@ in-zone lines `zone-lines.tsv`, the ConversationLine chains `chains.tsv`, DB sna
 `db-npcs.tsv`. Re-create with `tools/video-recon/video-recon run <file> --out build/video-recon/dracthyr/pN
 --broadcast-dump bt.tsv` then `merge ... --creature-text-dump ct.tsv --names names.tsv --seed-ids 214000-227000
 --dbc data/dbc/enUS`.
+
+Wowhead walkthrough (user-saved PDF, 2026-10-16): `reference-media/dracthyr-wowhead-guide.pdf`, 41 pages,
+sha256 `a69b2f9c06f5a0370ffc5bdcd41852e10751b6ffa3becc969ff8bba577503dad`, source
+<https://www.wowhead.com/guide/classes/evoker/forbidden-reach-starting-zone>.
