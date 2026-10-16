@@ -37,6 +37,9 @@ describe("worktree guard", () => {
     expect(verdict('bash -c "git worktree remove .claude/worktrees/foo"')).toBe("deny");
     expect(verdict("bash <<EOF\ngit worktree remove .claude/worktrees/foo\nEOF")).toBe("deny");
     expect(verdict("git branch -D 'tooling/foo'")).toBe("deny");
+    // An unbalanced quote never masks the text after it (fails closed).
+    expect(verdict("bash <<EOF\necho don't\ngit worktree remove .claude/worktrees/foo\nEOF")).toBe("deny");
+    expect(verdict("echo it's; git worktree remove .claude/worktrees/foo")).toBe("deny");
   });
 
   test("allows other git commands, slice/* branches and the isolate CLI", () => {

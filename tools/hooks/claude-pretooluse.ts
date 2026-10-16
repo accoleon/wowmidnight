@@ -132,7 +132,7 @@ const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|roadmap\/
 /**
  * The parts of a Bash command a shell would execute: heredoc bodies are dropped (unless the heredoc feeds
  * a shell: bash/sh/zsh/eval/source/.), and quoted spans become a placeholder (unless they are the argument
- * of `bash -c` / `sh -c` / `zsh -c` / `eval`, whose text runs). Roadmap 575.
+ * of `bash -c` / `sh -c` / `zsh -c` / `eval`, whose text runs); an unterminated quote masks nothing. Roadmap 575.
  */
 export function executableText(cmd: string): string {
   // (a) heredoc bodies
@@ -170,6 +170,11 @@ export function executableText(cmd: string): string {
     }
     let j = i + 1;
     while (j < text.length && text[j] !== c) j += c === '"' && text[j] === "\\" ? 2 : 1;
+    if (j >= text.length) {
+      // Unterminated quote (an apostrophe in a shell-fed heredoc, say): keep the rest, fail closed.
+      res += text.slice(i);
+      break;
+    }
     const body = text.slice(i + 1, Math.min(j, text.length));
     const runs = /(?:\b(?:bash|sh|zsh)\s+(?:-\w+\s+)*-c|\beval)\s*$/.test(res);
     res += runs ? body : "__Q__";
