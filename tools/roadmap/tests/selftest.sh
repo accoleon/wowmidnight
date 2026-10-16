@@ -863,6 +863,24 @@ check "prompt-context is silent on garbage" "0 " "$RC $(cat "$TMP/pc.out")"
 printf '%s' '{"prompt": "no item here"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
 check "prompt-context is silent without an item" "" "$(cat "$TMP/pc.out")"
 
+# dependency gate (item 595): ready and launch refuse while a dependency is open; --force does not lift it
+DG="$TMP/dg"; mkdir -p "$DG"; "$TOOL" --root "$DG" import "$TMP/dfix.jsonl" >/dev/null
+"$TOOL" --root "$DG" record 12 --depends-on 11 >/dev/null
+"$TOOL" --root "$DG" brief set 12 --file "$GOOD" >/dev/null
+G=("$TOOL" --root "$DG" dispatch)
+run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready with an open dependency is refused" 2 "$RC"
+contains "ready names the open dependency" "waits on #11 (open)" "$OUT"
+"$TOOL" --root "$DG" record 11 --lifecycle delivered --evidence "shipped" >/dev/null
+run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready once the dependency is delivered" 0 "$RC"
+"$TOOL" --root "$DG" record 11 --lifecycle open >/dev/null
+run "${G[@]}" launch 12 --force; exit_is "launch with a reopened dependency is refused, even with --force" 2 "$RC"
+contains "launch names the open dependency" "waits on #11 (open)" "$OUT"
+check "the refused launch started nothing" "ready:12" "$("${G[@]}" status --line)"
+"$TOOL" --root "$DG" record 11 --lifecycle delivered --evidence "shipped" >/dev/null
+export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
+run "${G[@]}" launch 12; exit_is "launch once the dependency is delivered" 0 "$RC"
+D=("${G[@]}"); kill_run 12
+
 # wow_tooling: a worktree i<N> on tooling/i<N> from the repo's HEAD, passed as --cwd
 GR="$TMP/gr"; mkdir -p "$GR"; "$TOOL" --root "$GR" import "$TMP/dfix.jsonl" >/dev/null
 git -C "$GR" init -q -b main && git -C "$GR" -c user.email=t@t -c user.name=t add -A && git -C "$GR" -c user.email=t@t -c user.name=t commit -q -m base

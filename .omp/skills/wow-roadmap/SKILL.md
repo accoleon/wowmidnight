@@ -38,7 +38,8 @@ The UserPromptSubmit hook prints one `[roadmap] item N: dispatch=…` line when 
 1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
    `roadmap brief set N --file F`, gate `roadmap brief check N`). Never delegate writing the brief.
 2. **Brief passes, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
-   (records the brief rev and the quota reading; a later `brief set|edit` un-readies it).
+   (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
+   `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
 3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
    You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 run at once.
 4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.

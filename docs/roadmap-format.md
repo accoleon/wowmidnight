@@ -194,9 +194,10 @@ inside) the lifecycle: `num` (PK, FK), `state` (`ready` | `running` | `review` |
 was readied at), `agent` (`wow_tooling` | `wow_slice`), `model`, `pid` / `pid_start` (field 22 of `/proc/<pid>/stat`),
 `log`, `worktree`, `ready_at` / `started_at` / `ended_at` (UTC), `exit_code`, `error`, `usage_reading` (the
 `usage now` line at ready time). Transitions: `dispatch ready N --agent A --model M` (non-terminal item, passing
-`brief check`; from `failed` only after a new non-`handback` brief rev) -> `ready`; a `brief set|edit` on a `ready`
+`brief check`, no dependency still open - item 595; from `failed` only after a new non-`handback` brief rev) -> `ready`; a `brief set|edit` on a `ready`
 item deletes the row; `dispatch launch N [--force]` (the human's `/dispatch N`; refused unless `ready` at the
-current rev, with 3 rows already `running`, or when `usage route --json` says `deepseek` and not `--force`) ->
+current rev, with 3 rows already `running`, while a `depends_on` item is not
+terminal (`waits on #N (open)`; `--force` does not lift it, item 595), or when `usage route --json` says `deepseek` and not `--force`) ->
 `running` with a detached `delegate --route claude` (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
 `delegate` calls `dispatch end N --exit CODE` when the run ends -> `review` (0) | `failed`, with a `notify-send`
 popup; every read (`dispatch status`, `launch`, `list`, `prompt-context`) turns a `running` row whose pid is gone

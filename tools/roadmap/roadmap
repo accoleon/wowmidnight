@@ -2435,6 +2435,7 @@ def _cmd_dispatch(args):
         rec = next(r for r in load_master(_root) if r["num"] == num)
         if rec["lifecycle"] in TERMINAL_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
+        _dependency_gate(num)
         brief, errors = _brief_state(num)
         if brief is None:
             die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
@@ -2497,12 +2498,24 @@ def _cmd_dispatch(args):
     return EXIT_USAGE
 
 
+def _dependency_gate(num):
+    """Refuse (exit 2) while any of the item's dependencies is still open (item 595); --force does not lift it."""
+    recs = load_master(_root)
+    by_num = {r["num"]: r for r in recs}
+    waits = next(r for r in recs if r["num"] == num)["_waits"]
+    if waits:
+        die_usage(f"item {num} waits on " + ", ".join(
+            f"#{d} ({by_num[d]['lifecycle'] if d in by_num else 'missing'})" for d in waits)
+            + "; land the dependencies first")
+
+
 def _dispatch_launch(num, force):
     rows = dispatch_rows(_root)
     row = next((d for d in rows if d["num"] == num), None)
     if row is None or row["state"] != "ready":
         die_usage(f"item {num} is not ready (dispatch={row['state'] if row else 'none'}); "
                   f"`roadmap dispatch ready {num} --agent A --model M` first")
+    _dependency_gate(num)
     brief, _errors = _brief_state(num)
     if brief is None or brief["rev"] != row["brief_rev"]:
         die_usage(f"item {num}: brief changed since ready (ready at rev {row['brief_rev']}, now "
@@ -3069,7 +3082,7 @@ def build_parser():
     r.set_defaults(fn=cmd_dispatch)
     r = dsub.add_parser("launch", parents=[common], help="start a ready item detached (what /dispatch N runs)")
     r.add_argument("num", type=int)
-    r.add_argument("--force", action="store_true", help="launch past the quota gate (never past the 3-run cap)")
+    r.add_argument("--force", action="store_true", help="launch past the quota gate (never past the 3-run cap or an open dependency)")
     r.set_defaults(fn=cmd_dispatch)
     r = dsub.add_parser("end", parents=[common], help="a run's end: running -> review (exit 0) | failed (called by delegate)")
     r.add_argument("num", type=int)
