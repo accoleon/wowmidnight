@@ -518,7 +518,7 @@ def span(a, b):
     """`5h a→b% wk c→d%` between two snapshots; a window that reset in between is named, never subtracted."""
     parts = []
     for key, label in (("h5", "5h"), ("wk", "wk")):
-        if a.get(f"{key}_resets_at") != b.get(f"{key}_resets_at"):
+        if window_reset(a, b, key):
             parts.append(f"{label} window reset during run")
         else:
             parts.append(f"{label} {pct(a[key])}→{pct(b[key])}%")
@@ -529,9 +529,16 @@ def iso(ts):
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+def window_reset(a, b, key):
+    """True when the 5h/wk window `key` reset between snapshots a and b: its resets_at moved, or its
+    percentage fell - use never falls inside one window, and an early reset (the 2026-10-14 plan change:
+    wk 45->0) keeps the old resets_at (item 583)."""
+    return a.get(f"{key}_resets_at") != b.get(f"{key}_resets_at") or b[key] < a[key]
+
+
 def pct_delta(a, b, key):
     """b - a of one quota percentage, None when its window reset in between (never subtracted)."""
-    if a.get(f"{key}_resets_at") != b.get(f"{key}_resets_at"):
+    if window_reset(a, b, key):
         return None
     return round(b[key] - a[key], 2)
 

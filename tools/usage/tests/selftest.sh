@@ -51,6 +51,13 @@ put_input 31 9060 9 $((DAY * 3))
 run "$TOOL" delta 77; check "delta text" "pro 5h 26→31% wk 8→9%" "$OUT"
 put_input 3 18000 9 $((DAY * 3))
 run "$TOOL" delta 77; contains "5h reset handled" "5h window reset during run" "$OUT"; absent "no negative delta" "→3%" "$OUT"
+# an early reset keeps resets_at (2026-10-14 plan change: wk 45->0 at an unchanged wk_resets_at): a drop is a reset (item 583)
+put_input 50 9060 44 $((DAY * 3)); run "$TOOL" mark 76 start --route sonnet
+put_input 2 9060 1 $((DAY * 3))
+run "$TOOL" delta 76; check "mid-phase reset at unchanged resets_at: both named" "pro 5h window reset during run wk window reset during run" "$OUT"
+run "$TOOL" delta 76 --json
+check "mid-phase reset at unchanged resets_at: h5 and wk null" "None None" \
+  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; t=json.load(sys.stdin)["total"]; print(t["h5"], t["wk"])')"
 run "$TOOL" delta 999; exit_is "delta without mark -> 2" 2 "$RC"
 
 # ---- handback: the run/after split, on the finishing run's own mark only (item 582)
