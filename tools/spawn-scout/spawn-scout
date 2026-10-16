@@ -1,0 +1,586 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""spawn-scout - find guide quests whose ender/starter NPC or object has no spawn anywhere, pair the
+guide step's point with wowhead's spawn coords, classify each quest, and write candidate spawn SQL.
+
+Read-only: world/characters data through `tools/observe/observe live db` (SELECT/SHOW), client data
+through `dev-tools/wowdb2`, wowhead through a paced on-disk cache. It never writes a DB; the SQL file
+is for review (guid left as `@GUID+n`, item 483 and later pick rows from it).
+
+`click` and `plumbum` are imported lazily so the pure helpers (mapper-data parse, zone% -> world,
+classifier, SQL rendering) can be exercised by tests/ with the standard library alone.
+"""
+
+import gzip
+import json
+import math
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def shared_root():
+    """The checkout that owns the runtime symlinks (data/, trinitycore/): a worktree has none."""
+    if (ROOT / "data").exists():
+        return ROOT
+    parts = ROOT.parts
+    if ".claude" in parts and "worktrees" in parts:
+        return Path(*parts[: parts.index(".claude")])
+    return ROOT
+
+
+SHARED = shared_root()
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+DB2_DIR = SHARED / "data" / "dbc" / "enUS"
+SCRIPTS_DIR = SHARED / "trinitycore" / "src" / "server" / "scripts"
+CACHE = Path("/home/accoleon/wowmidnight-runtime/cache/wowhead")
+PACE_SECONDS = 2.0
+GUIDE_DISAGREE_YD = 40.0
+NEAR_YD = 50.0
+
+QUEST_FLAGS_AUTO_COMPLETE = 0x00010000  # QuestDef.h:230
+QUEST_FLAGS_AUTO_ACCEPT = 0x00080000    # QuestDef.h:233
+QUEST_SPECIAL_FLAGS_AUTO_ACCEPT = 0x004  # QuestDef.h:322 (quest_template_addon.SpecialFlags)
+# QuestDef.h has no named QuestType autocomplete value (GetQuestType is a plain uint8), so none is used.
+
+CLASSES = ["auto_complete", "summoned_scripted", "no_wowhead_spawn", "phased", "disagree", "missing"]
+SETS = {
+    "enders": {"action": "turnin", "ctable": "creature_questender", "gtable": "gameobject_questender"},
+    "starters": {"action": "accept", "ctable": "creature_queststarter", "gtable": "gameobject_queststarter"},
+}
+
+
+def die(reason, code=2):
+    sys.stderr.write("spawn-scout: %s\n" % reason)
+    sys.exit(code)
+
+
+# ---------------------------------------------------------------------------
+# Pure helpers
+# ---------------------------------------------------------------------------
+
+def parse_mapper_data(html):
+    """wowhead `g_mapperData` -> [{"uiMapId", "uiMapName", "coords": [(x%, y%)...]}], [] if none."""
+    m = re.search(r"g_mapperData\s*=\s*", html)
+    if not m:
+        return []
+    try:
+        data, _ = json.JSONDecoder().raw_decode(html, m.end())
+    except ValueError:
+        return []
+    out = []
+    if not isinstance(data, dict):
+        return out
+    for _area, entries in data.items():
+        for e in entries if isinstance(entries, list) else []:
+            coords = [(float(c[0]), float(c[1])) for c in e.get("coords", []) if len(c) >= 2]
+            if coords and e.get("uiMapId"):
+                out.append({"uiMapId": int(e["uiMapId"]), "uiMapName": e.get("uiMapName", ""),
+                            "coords": coords})
+    return out
+
+
+def uimap_world(index, uimap_id, xpct, ypct, map_id=None):
+    """A UiMap 0..100 percentage -> (map, world x, world y); the inverse of
+    DB2Manager::GetUiMapPosition (copied from tools/guide-compiler/compile_guides.py uimap_world)."""
+    if not index:
+        return None
+    a = index["by_uid_map"].get((uimap_id, map_id)) if map_id is not None else None
+    if not a:
+        a = index["by_id"].get(uimap_id)
+    if not a:
+        return None
+    mid, ui_min_x, ui_min_y, ui_max_x, ui_max_y, r0x, r0y, r1x, r1y = a
+    ui_x, ui_y = xpct / 100.0, ypct / 100.0
+    denom_y = ui_min_y - ui_max_y
+    rel_x = (ui_y - ui_max_y) / denom_y if denom_y else 0.5
+    denom_x = ui_min_x - ui_max_x
+    rel_y = (ui_x - ui_max_x) / denom_x if denom_x else 0.5
+    return mid, r0x + rel_x * (r1x - r0x), r0y + rel_y * (r1y - r0y)
+
+
+def wowhead_points(mapper, index):
+    """All wowhead spawn points as world (map, x, y, uiMapId)."""
+    pts = []
+    for e in mapper:
+        for x, y in e["coords"]:
+            w = uimap_world(index, e["uiMapId"], x, y)
+            if w:
+                pts.append((w[0], w[1], w[2], e["uiMapId"]))
+    return pts
+
+
+def dist2(a, b):
+    return math.hypot(a[0] - b[0], a[1] - b[1])
+
+
+def nearest_wowhead(points, guide):
+    """The wowhead point nearest the guide point (same map first); first point without a guide."""
+    if not points:
+        return None
+    if not guide:
+        return points[0]
+    same = [p for p in points if p[0] == guide[0]]
+    pool = same or points
+    return min(pool, key=lambda p: dist2((p[1], p[2]), (guide[1], guide[2])))
+
+
+def auto_flag(set_name, flags, special_flags):
+    if set_name == "enders":
+        return bool(flags & QUEST_FLAGS_AUTO_COMPLETE)
+    return bool(flags & QUEST_FLAGS_AUTO_ACCEPT) or bool(special_flags & QUEST_SPECIAL_FLAGS_AUTO_ACCEPT)
+
+
+def classify(auto, summon_sources, cached, wh, guide, near):
+    """One class per quest, first match wins.
+
+    wh: nearest wowhead point (map, x, y, ...) or None; guide: (map, x, y) or None;
+    near: spawns within NEAR_YD of wh as [(dist, phase_id, phase_group)]. cached False => 'uncached'.
+    """
+    if auto:
+        return "auto_complete"
+    if summon_sources:
+        return "summoned_scripted"
+    if not cached:
+        return "uncached"
+    if wh is None:
+        return "no_wowhead_spawn"
+    if near and all(pid or pg for _d, pid, pg in near):
+        return "phased"
+    if guide and (guide[0] != wh[0] or dist2((guide[1], guide[2]), (wh[1], wh[2])) > GUIDE_DISAGREE_YD):
+        return "disagree"
+    return "missing"
+
+
+class SpawnGrid:
+    """Nearest-spawn lookups on one map: 100-yd cells over (kind, guid, x, y, z, phase_id, phase_group)."""
+
+    CELL = 100.0
+
+    def __init__(self, spawns):
+        self.cells = defaultdict(list)
+        for s in spawns:
+            self.cells[(int(s[2] // self.CELL), int(s[3] // self.CELL))].append(s)
+
+    def within(self, x, y, radius):
+        cx, cy = int(x // self.CELL), int(y // self.CELL)
+        r = int(radius // self.CELL) + 1
+        out = []
+        for i in range(cx - r, cx + r + 1):
+            for j in range(cy - r, cy + r + 1):
+                for s in self.cells.get((i, j), ()):
+                    d = math.hypot(s[2] - x, s[3] - y)
+                    if d <= radius:
+                        out.append((d, s))
+        return sorted(out, key=lambda t: t[0])
+
+    def nearest(self, x, y, max_radius=1600.0):
+        radius = self.CELL
+        while radius <= max_radius * 2:
+            hits = self.within(x, y, radius)
+            if hits:
+                return hits[0]
+            radius *= 2
+        return None
+
+
+def render_sql(rows, columns):
+    """INSERT candidates (missing + phased). rows: dicts; columns: {"creature": set, "gameobject": set}."""
+    out = ["-- spawn-scout candidate spawns: REVIEW ONLY, never applied by the tool.",
+           "-- Set @GUID to a free guid base before use; each row is @GUID+n.",
+           "SET @GUID := ?;", ""]
+    n = 0
+    for r in rows:
+        kind = r["kind"]
+        cols = columns[kind]
+        vals = [("guid", "@GUID+%d" % n), ("id", r["id"]), ("map", r["wh"][0]),
+                ("position_x", "%.4f" % r["wh"][1]), ("position_y", "%.4f" % r["wh"][2]),
+                ("position_z", "%.4f" % r["z"]), ("orientation", 0),
+                ("spawnDifficulties", "'0'"), ("PhaseId", r["phase_id"]), ("PhaseGroup", r["phase_group"])]
+        if kind == "gameobject":
+            vals += [("rotation0", 0), ("rotation1", 0), ("rotation2", 0), ("rotation3", 1),
+                     ("spawntimesecs", 300), ("state", 1)]
+        vals = [(k, v) for k, v in vals if k in cols]
+        note = "-- quest %d (%s) %s, z from %s" % (r["quest"], r["set"], r["class"], r["zsrc"])
+        if r["flags"]:
+            note += ", " + ", ".join(r["flags"])
+        out.append(note)
+        out.append("INSERT INTO `%s` (%s) VALUES (%s);" % (
+            kind, ", ".join("`%s`" % k for k, _ in vals), ", ".join(str(v) for _, v in vals)))
+        n += 1
+    return "\n".join(out) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# DB access (observe, SELECT/SHOW only)
+# ---------------------------------------------------------------------------
+
+def _unescape(v):
+    return v.replace("\\t", "\t").replace("\\n", "\n").replace("\\0", "\0").replace("\\\\", "\\")
+
+
+def parse_rows(data):
+    lines = data.decode("utf-8", "replace").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    if not lines:
+        return []
+    header = lines[0].split("\t")
+    return [dict(zip(header, (_unescape(v) for v in line.split("\t")))) for line in lines[1:]]
+
+
+def query(sql):
+    from plumbum import local  # lazy
+    proc = local[str(OBSERVE)]["live", "db", sql].popen(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out, _ = proc.communicate()
+    if proc.returncode != 0:
+        tail = (out or b"").decode("utf-8", "replace").strip().splitlines()
+        die("SQL failed (exit %d): %s | %s" % (proc.returncode, tail[-1] if tail else "no output", sql[:120]))
+    return parse_rows(out or b"")
+
+
+def quest_set_sql(set_name):
+    s = SETS[set_name]
+    return (
+        "SELECT DISTINCT st.quest_id FROM bot_guide_step st WHERE st.action='%(a)s' "
+        "AND (EXISTS(SELECT 1 FROM world.%(c)s r WHERE r.quest=st.quest_id) "
+        "OR EXISTS(SELECT 1 FROM world.%(g)s r WHERE r.quest=st.quest_id)) "
+        "AND NOT EXISTS(SELECT 1 FROM world.%(c)s r JOIN world.creature c ON c.id=r.id WHERE r.quest=st.quest_id) "
+        "AND NOT EXISTS(SELECT 1 FROM world.%(g)s r JOIN world.gameobject o ON o.id=r.id WHERE r.quest=st.quest_id)"
+        % {"a": s["action"], "c": s["ctable"], "g": s["gtable"]})
+
+
+def load_set(set_name):
+    """quest -> {"entities": [(kind, id, name)], "steps": [(npc_id, map, x, y)], "flags", "special"}."""
+    s = SETS[set_name]
+    sub = quest_set_sql(set_name)
+    quests = {}
+    for r in query(sub + " ORDER BY quest_id"):
+        quests[int(r["quest_id"])] = {"entities": [], "steps": [], "flags": 0, "special": 0}
+    for r in query(
+            "SELECT 'creature' AS kind, r.quest, r.id, t.name FROM world.%s r "
+            "LEFT JOIN world.creature_template t ON t.entry=r.id WHERE r.quest IN (%s) UNION ALL "
+            "SELECT 'gameobject', r.quest, r.id, t.name FROM world.%s r "
+            "LEFT JOIN world.gameobject_template t ON t.entry=r.id WHERE r.quest IN (%s)"
+            % (s["ctable"], sub,
+               s["gtable"], sub)):
+        q = quests.get(int(r["quest"]))
+        if q is not None:
+            q["entities"].append((r["kind"], int(r["id"]), r["name"]))
+    for r in query(
+            "SELECT quest_id, npc_id, map_id, world_x, world_y FROM bot_guide_step WHERE action='%s' "
+            "AND loc_source<>'unresolved' AND world_x IS NOT NULL AND quest_id IN (%s)" % (s["action"], sub)):
+        q = quests.get(int(r["quest_id"]))
+        if q is not None and r["map_id"] not in ("", "NULL"):
+            q["steps"].append((int(r["npc_id"] if r["npc_id"] not in ("", "NULL") else 0), int(r["map_id"]), float(r["world_x"]), float(r["world_y"])))
+    for r in query(
+            "SELECT t.ID, t.Flags, IFNULL(a.SpecialFlags,0) AS special FROM world.quest_template t "
+            "LEFT JOIN world.quest_template_addon a ON a.ID=t.ID WHERE t.ID IN (%s)" % sub):
+        q = quests.get(int(r["ID"]))
+        if q is not None:
+            q["flags"], q["special"] = int(r["Flags"]), int(r["special"])
+    return quests
+
+
+def pick(q):
+    """(kind, id, name, guide) for a quest: the step whose npc_id is an entity, else the first."""
+    ents = q["entities"]
+    if not ents:
+        return None
+    ents = sorted(ents, key=lambda e: (e[0] != "creature", e[1]))
+    chosen, step = None, None
+    for st in q["steps"]:
+        hit = next((e for e in ents if e[1] == st[0]), None)
+        if hit:
+            chosen, step = hit, st
+            break
+    if chosen is None:
+        chosen = ents[0]
+        step = q["steps"][0] if q["steps"] else None
+    return chosen[0], chosen[1], chosen[2], ((step[1], step[2], step[3]) if step else None)
+
+
+def build_work(set_names, limit=None, quests_filter=None):
+    work = []
+    for sn in set_names:
+        for qid, q in sorted(load_set(sn).items()):
+            if quests_filter and qid not in quests_filter:
+                continue
+            p = pick(q)
+            if p:
+                work.append({"quest": qid, "set": sn, "kind": p[0], "id": p[1], "name": p[2],
+                             "guide": p[3], "flags_raw": (q["flags"], q["special"])})
+    return work[:limit] if limit else work
+
+
+def summon_evidence(ids):
+    """id -> sorted source names: smart_scripts(12), creature_summon_groups, SpellEffect(28), scripts."""
+    ev = defaultdict(set)
+    for r in query("SELECT DISTINCT action_param1 AS e FROM world.smart_scripts WHERE action_type=12"):
+        ev[int(r["e"])].add("smart_scripts")
+    for r in query("SELECT DISTINCT entry AS e FROM world.creature_summon_groups"):
+        ev[int(r["e"])].add("creature_summon_groups")
+    try:
+        sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+        import wowdb2
+        eff = wowdb2.open_table("SpellEffect", directory=str(DB2_DIR))
+        for row in eff.find(Effect=28):
+            ev[int(row.get("EffectMiscValue1") or 0)].add("spell_effect")
+    except (ImportError, OSError, KeyError) as e:
+        sys.stderr.write("spawn-scout: SpellEffect summon scan skipped (%s)\n" % e)
+    if SCRIPTS_DIR.is_dir() and ids:
+        with tempfile.NamedTemporaryFile("w", suffix=".pat") as f:
+            f.write("\n".join(str(i) for i in sorted(ids)) + "\n")
+            f.flush()
+            proc = subprocess.run(["rg", "-ohw", "-F", "-f", f.name, str(SCRIPTS_DIR)],
+                                  capture_output=True, text=True)
+        for tok in set(proc.stdout.split()):
+            if tok.isdigit():
+                ev[int(tok)].add("scripts")
+    return {k: sorted(v) for k, v in ev.items() if k in ids}
+
+
+def load_uimap_index():
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    import wowdb2
+    by_id, by_uid_map = {}, {}
+    for row in wowdb2.open_table("UiMapAssignment", directory=str(DB2_DIR)).records:
+        uid = int(row.get("UiMapID") or 0)
+        if not uid:
+            continue
+        a = (int(row.get("MapID") or 0),
+             float(row.get("UiMinX") or 0.0), float(row.get("UiMinY") or 0.0),
+             float(row.get("UiMaxX") or 0.0), float(row.get("UiMaxY") or 0.0),
+             float(row.get("Region1X") or 0.0), float(row.get("Region1Y") or 0.0),
+             float(row.get("Region2X") or 0.0), float(row.get("Region2Y") or 0.0))
+        by_id.setdefault(uid, a)
+        by_uid_map.setdefault((uid, a[0]), a)
+    return {"by_id": by_id, "by_uid_map": by_uid_map}
+
+
+def table_columns(table):
+    return {r["Field"] for r in query("SHOW COLUMNS FROM world.%s" % table)}
+
+
+def map_spawns(map_id, ccols, gcols):
+    """(kind, guid, x, y, z, phase_id, phase_group) for every creature/GO on a map."""
+    out = []
+    for kind, cols in (("creature", ccols), ("gameobject", gcols)):
+        pid = "PhaseId" if "PhaseId" in cols else "0"
+        pg = "PhaseGroup" if "PhaseGroup" in cols else "0"
+        for r in query("SELECT guid, position_x AS x, position_y AS y, position_z AS z, %s AS pid, %s AS pg "
+                       "FROM world.%s WHERE map=%d" % (pid, pg, kind, map_id)):
+            out.append((kind, int(r["guid"]), float(r["x"]), float(r["y"]), float(r["z"]),
+                        int(r["pid"]), int(r["pg"])))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Wowhead cache
+# ---------------------------------------------------------------------------
+
+def cache_path(kind, eid, cache=CACHE):
+    sub = "npc" if kind == "creature" else "object"
+    for ext in (".html", ".html.gz"):
+        p = Path(cache) / sub / ("%d%s" % (eid, ext))
+        if p.exists():
+            return p
+    return Path(cache) / sub / ("%d.html.gz" % eid)
+
+
+def read_cached(kind, eid, cache=CACHE):
+    p = cache_path(kind, eid, cache)
+    if not p.exists():
+        return None
+    return gzip.decompress(p.read_bytes()).decode("utf-8", "replace") if p.suffix == ".gz" \
+        else p.read_text("utf-8", "replace")
+
+
+_last_fetch = [0.0]
+
+
+def fetch(kind, eid, cache=CACHE):
+    """Fetch one page into the cache, >= PACE_SECONDS after the previous live fetch."""
+    wait = _last_fetch[0] + PACE_SECONDS - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_fetch[0] = time.monotonic()
+    url = "https://www.wowhead.com/%s=%d" % ("npc" if kind == "creature" else "object", eid)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        if e.code in (404, 410):
+            body = b""
+        else:
+            die("wowhead refused (%d)" % e.code)
+    except urllib.error.URLError as e:
+        die("wowhead unreachable (%s)" % e.reason)
+    if b"Just a moment" in body[:4000] or b"cf-challenge" in body[:20000]:
+        die("wowhead refused (cloudflare challenge)")
+    p = Path(cache) / ("npc" if kind == "creature" else "object") / ("%d.html.gz" % eid)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(gzip.compress(body))
+
+
+# ---------------------------------------------------------------------------
+# Scan
+# ---------------------------------------------------------------------------
+
+def scan(set_names, limit=None, zone=None, offline=False, quests_filter=None, with_fetch=False):
+    work = build_work(set_names, limit, quests_filter)
+    if with_fetch:
+        for w in work:
+            if read_cached(w["kind"], w["id"]) is None:
+                fetch(w["kind"], w["id"])
+    index = load_uimap_index()
+    cdb = [w["id"] for w in work if w["kind"] == "creature"]
+    ev = summon_evidence(set(cdb)) if cdb else {}
+    ccols, gcols = table_columns("creature"), table_columns("gameobject")
+    grids = {}
+
+    def grid(m):
+        if m not in grids:
+            grids[m] = SpawnGrid(map_spawns(m, ccols, gcols))
+        return grids[m]
+
+    rows = []
+    for w in work:
+        auto = auto_flag(w["set"], *w["flags_raw"])
+        summon = ev.get(w["id"], []) if w["kind"] == "creature" else []
+        html = read_cached(w["kind"], w["id"])
+        pts = wowhead_points(parse_mapper_data(html), index) if html is not None else []
+        wh = nearest_wowhead(pts, w["guide"])
+        if zone and not any(p[3] == zone for p in pts):
+            continue
+        near, z, zsrc, fl = [], None, "", []
+        early = auto or summon or html is None or wh is None
+        if not early:
+            g = grid(wh[0])
+            near = [(d, s[5], s[6]) for d, s in g.within(wh[1], wh[2], NEAR_YD)]
+            hit = g.nearest(wh[1], wh[2])
+            if hit:
+                d, s = hit
+                z, zsrc = s[4], "%s guid %d at %.0f yd" % (s[0], s[1], d)
+                if d > NEAR_YD:
+                    fl.append("far-z")
+            else:
+                z, zsrc = 0.0, "none"
+                fl.append("no-z")
+        cls = classify(auto, summon, html is not None, None if early else wh, w["guide"], near)
+        if not w["guide"]:
+            fl.append("no-guide")
+        phase = near[0] if near and cls == "phased" else None
+        row = dict(w, **{"class": cls, "summon": summon, "wh": wh, "z": z, "zsrc": zsrc, "flags": fl,
+                         "distance": (dist2((w["guide"][1], w["guide"][2]), (wh[1], wh[2]))
+                                      if w["guide"] and wh and w["guide"][0] == wh[0] else None),
+                         "phase_id": phase[1] if phase else 0, "phase_group": phase[2] if phase else 0})
+        row["class"] = cls
+        rows.append(row)
+    return rows
+
+
+def summarize(rows):
+    out = {}
+    for r in rows:
+        out.setdefault(r["set"], defaultdict(int))[r["class"]] += 1
+    go = defaultdict(int)
+    for r in rows:
+        go[r["set"]] += r["kind"] == "gameobject"
+    return {s: dict(c, total=sum(c.values()), gameobject_quests=go[s], creature_quests=sum(c.values()) - go[s])
+            for s, c in out.items()}
+
+
+def fmt_row(r):
+    g = "%d %.0f,%.0f" % r["guide"] if r["guide"] else "-"
+    wh = "%d %.0f,%.0f" % r["wh"][:3] if r["wh"] else "-"
+    d = "%.0f" % r["distance"] if r["distance"] is not None else "-"
+    return "%-6d %-8s %-10s %-7d %-28.28s %-18s guide[%s] wh[%s] d=%s z[%s] %s%s" % (
+        r["quest"], r["set"], r["kind"], r["id"], r["name"] or "?", r["class"], g, wh, d,
+        r["zsrc"] or "-", ",".join(r["flags"]), (" summon=" + "+".join(r["summon"])) if r["summon"] else "")
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def main():
+    import click
+
+    def common(f):
+        for deco in (
+            click.option("--set", "set_", type=click.Choice(["enders", "starters", "both"]), default="both"),
+            click.option("--limit", type=click.IntRange(min=1), default=None, help="first N quests"),
+            click.option("--zone", type=int, default=None, help="only quests with a wowhead point on this uiMapId"),
+            click.option("--quest", "quests", type=int, multiple=True, help="only these quest ids"),
+            click.option("--offline", is_flag=True, help="never fetch; an uncached id is class 'uncached'"),
+        ):
+            f = deco(f)
+        return f
+
+    def names(set_):
+        return ["enders", "starters"] if set_ == "both" else [set_]
+
+    @click.group(help="Missing quest-NPC spawns from guide coords + wowhead (read-only; see README.md).")
+    def cli():
+        pass
+
+    @cli.command("scan", help="Classify every quest with a spawnless ender/starter.")
+    @common
+    @click.option("--json", "as_json", is_flag=True, help="JSON lines; the last line is the count summary")
+    def scan_cmd(set_, limit, zone, quests, offline, as_json):
+        rows = scan(names(set_), limit, zone, offline, set(quests) or None, with_fetch=not offline)
+        summary = summarize(rows)
+        if as_json:
+            for r in rows:
+                click.echo(json.dumps({k: v for k, v in r.items() if k != "flags_raw"}))
+            click.echo(json.dumps({"summary": summary}))
+            return
+        for r in rows:
+            click.echo(fmt_row(r))
+        for s, c in summary.items():
+            click.echo("%s: %s" % (s, ", ".join("%s=%d" % kv for kv in sorted(c.items()))))
+
+    @cli.command("sql", help="Write INSERT candidates for the missing + phased rows to FILE.")
+    @common
+    @click.option("--out", required=True, type=click.Path(dir_okay=False))
+    def sql_cmd(set_, limit, zone, quests, offline, out):
+        rows = scan(names(set_), limit, zone, offline, set(quests) or None, with_fetch=not offline)
+        keep = [r for r in rows if r["class"] in ("missing", "phased")]
+        cols = {"creature": table_columns("creature"), "gameobject": table_columns("gameobject")}
+        Path(out).write_text(render_sql(keep, cols))
+        click.echo("wrote %d candidate rows to %s" % (len(keep), out))
+
+    @cli.command("fetch", help="Fill the wowhead cache only (paced 1 request / 2 s).")
+    @click.option("--set", "set_", type=click.Choice(["enders", "starters", "both"]), default="both")
+    @click.option("--limit", type=click.IntRange(min=1), default=None, help="first N quests (as scan)")
+    @click.option("--quest", "quests", type=int, multiple=True)
+    @click.option("--npc", "npcs", type=int, multiple=True, help="fetch these creature ids directly")
+    def fetch_cmd(set_, limit, quests, npcs):
+        targets = [("creature", n) for n in npcs]
+        if not npcs or quests or limit:
+            targets += [(w["kind"], w["id"]) for w in build_work(names(set_), limit, set(quests) or None)]
+        n = 0
+        for kind, eid in dict.fromkeys(targets):
+            if read_cached(kind, eid) is None:
+                fetch(kind, eid)
+                n += 1
+        click.echo("fetched %d, %d already cached" % (n, len(set(targets)) - n))
+
+    cli()
+
+
+if __name__ == "__main__":
+    main()

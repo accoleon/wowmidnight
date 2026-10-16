@@ -28,6 +28,7 @@ detail lives. The long-form version it replaced is verbatim in
 | Python CLI tooling (uv/PEP 723, plumbum/psutil/click house style) | [`docs/python-tooling.md`](docs/python-tooling.md) |
 | dungeon kickable-caster ranking / tuning audit | `tools/dungeon-scout/dungeon-scout` (`casters`, `tuning`; `--help`) over `tools/observe/observe <target> db` + `dev-tools/wowdb2` |
 | bot-ledger quest prerequisite heads (breadcrumb classify + fix SQL) | `tools/quest-prereqs/quest-prereqs <target> classify` / `emit-sql` (`--help`) over `tools/observe/observe <target> db` |
+| quest NPCs/objects with no spawn: classify + candidate spawn SQL (guide coords vs wowhead) | `tools/spawn-scout/spawn-scout` (`scan`, `sql`, `fetch`; [README](tools/spawn-scout/README.md)) |
 | client input isolation | [`docs/client-input-isolation.md`](docs/client-input-isolation.md) |
 
 Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/skills/`): `wow-bot-framework`, `wow-bot-config`,
