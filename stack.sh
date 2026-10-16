@@ -1153,10 +1153,12 @@ cmd_client() { # cmd_client <name> <op...>
 # boot applies because the repo tree is at the tip), and tuning one is a `bot_rotations_dsl/` edit
 # compiled by `tools/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
 # the `bot_rotation`/`bot_rotation_condition` tables it wrote.
-# The six tables the guide compiler writes. `CHECKSUM TABLE` over all six is one statement and
+# The seven tables the guide compiler writes. `CHECKSUM TABLE` over all of them is one statement and
 # 0.23 s on this host's DB (measured 2026-10-01) - exact, and cheap enough to run on both sides of
 # every `new`. Row counts alone would miss a recompile that changed coordinates in place.
-GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class bot_instance_route)
+# `bot_guide_step_condition` joined with the item 505 import (2026_10_14_02, item 527).
+GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class bot_instance_route
+              bot_guide_step_condition)
 
 guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
     dbq "$1" -N -B characters \
@@ -1190,8 +1192,8 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
     # silently use the proximity pack finder.
     have="$(dbq "$db" -N -B characters \
         -e "SHOW TABLES LIKE 'bot_guide%'; SHOW TABLES LIKE 'bot_dungeon%'; SHOW TABLES LIKE 'bot_instance_route'" 2>/dev/null | wc -l | tr -d ' ')"
-    if [ "${have:-0}" -lt 6 ]; then
-        info "WARNING: the slice's characters DB has ${have:-0}/6 guide tables - the worldserver's updater"
+    if [ "${have:-0}" -lt "${#GUIDE_TABLES[@]}" ]; then
+        info "WARNING: the slice's characters DB has ${have:-0}/${#GUIDE_TABLES[@]} guide tables - the worldserver's updater"
         info "WARNING:   creates them at boot, so this import has to run after one: ./stack.sh up $name, then"
         info "WARNING:   re-run it.  Until then a run in this slice uses the proximity pack finder, not the guide."
         return 1
@@ -1203,10 +1205,20 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
         info "WARNING:   without it a run in this slice silently uses the proximity pack finder (recipe: AGENTS.md)"
         return 1
     fi
-    if docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --insert-ignore \
-            --single-transaction characters bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_step \
-            bot_guide_class bot_instance_route \
-            | dbq -i "$db" characters; then
+    # Replace, never merge: the slice already holds the template's rows, and the `--insert-ignore`
+    # this used to pass kept every one whose key matched - so a re-import that changed rows in place
+    # (item 505's map_id/area_id) never landed and the slice routed from map_id NULL while live had
+    # 149096 located steps (item 527). The DELETEs, the inserts and the COMMIT are one transaction
+    # (`--skip-add-locks`: a LOCK TABLES would commit the DELETEs early); `--complete-insert` names
+    # the columns, so a slice whose schema differs fails loudly instead of shifting values.
+    if { echo "SET autocommit=0; SET foreign_key_checks=0;"
+         # shellcheck disable=SC2016  # the backticks are SQL identifier quotes, not a command substitution
+         printf 'DELETE FROM `%s`;\n' "${GUIDE_TABLES[@]}"
+         docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --complete-insert \
+             --skip-add-locks --single-transaction characters "${GUIDE_TABLES[@]}" \
+             || { echo "ROLLBACK;"; exit 1; } # a failed dump must not commit the DELETEs
+         echo "COMMIT;"
+       } | dbq -i "$db" characters; then
         info "guides imported from the live DB ($guides live bot_guide_step rows)"
     else
         info "WARNING: guide import FAILED - runs in this slice would fall back to the proximity pack finder"
