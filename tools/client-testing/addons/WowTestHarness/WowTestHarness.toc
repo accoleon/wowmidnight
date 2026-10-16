@@ -13,3 +13,4 @@ Modules/Overlay.lua
 Modules/UIFrame.lua
 Modules/Mail.lua
 Modules/Screen.lua
+Modules/RPC.lua

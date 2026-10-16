@@ -267,6 +267,25 @@ client's own file: `WTF/Account/<ACCT>/<realm>/<char>/macros-cache.txt` (`VER 3 
 "<icon>"`, then the body lines, then `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`,
 written while the client is stopped.
 
+## The addon-message RPC (`Modules/RPC.lua`, roadmap item 560)
+
+Read client state with no screenshot, OCR, typing or `/reload`: the GM command `.wth` (RBAC 1021,
+console allowed) whispers the client an addon message, this module answers, and the worldserver
+writes one Server.log line per reply.
+
+```bash
+tools/observe/observe <target> console ".wth get <char> target"   # -> wth req=<id> -> <char> (target)
+tools/observe/observe <target> wait --grep 'WTH reply req=<id> ' --from now
+# INFO WTH reply req=<id> player=<char> ok=1 json={...}
+```
+
+Queries: `ping`, `target`, `questlog`, `lfg`; `.wth eval <char> <lua>` runs Lua under pcall and returns
+`{"results":[...]}` (or `ok=0` with the error). Request prefix `WTHQ` (server -> client, `<id>\t<verb>\t<payload>`,
+<= 255 bytes; the server drops a client-sent `WTHQ`), reply prefix `WTHR` (`<id>\t<seq>/<total>\t<chunk>`,
+240-byte chunks at 50 ms; the server reassembles up to 64 chunks within 30 s and accepts only ids it
+issued to that player). Secret values are encoded as `"<secret>"`. The worked example and the 8-case
+acceptance script are in the `bots` tree, `docs/evidence/wth-rpc-560/roundtrip.sh`.
+
 ## Robustness notes
 
 * No protected API; every call is `pcall`-guarded, a missing one shows as

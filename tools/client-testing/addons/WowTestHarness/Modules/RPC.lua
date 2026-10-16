@@ -1,0 +1,204 @@
+-------------------------------------------------------------------------------
+-- WowTestHarness / Modules/RPC.lua  (roadmap item 560)
+--
+-- The addon half of the server's `.wth get|eval <player> ...` GM-console bridge. The worldserver
+-- whispers an addon message (prefix WTHQ, text "<id>\t<verb>\t<payload>") to this character; this
+-- module answers with chunked WTHR addon messages ("<id>\t<seq>/<total>\t<chunk>") that the server
+-- reassembles into one `WTH reply req=<id> player=<name> ok=<0|1> json=<json>` Server.log line.
+-- The reassembled body is "1"|"0" (ok) followed by the compact JSON.
+-- READ operations only.
+-------------------------------------------------------------------------------
+local ADDON_NAME, WTH = ...
+
+local REQ, REP = "WTHQ", "WTHR"
+local CHUNK = 240
+local PACE = 0.05
+local RETRY = 0.5
+local MAX_RETRIES = 40
+
+local stats = { requests = 0, chunksSent = 0, throttled = 0, retries = 0, replies = 0, rejected = 0 }
+_G.WowTestHarnessRPC = stats
+
+local function secret(v)
+	return issecretvalue and issecretvalue(v) or false
+end
+
+-- a secret value is encoded as "<secret>", never compared or added
+local function safe(v)
+	if secret(v) then return "<secret>" end
+	return v
+end
+
+local function ownName()
+	local n = UnitName and UnitName("player")
+	if secret(n) then return nil end
+	return n
+end
+
+local function sameChar(sender)
+	local me = ownName()
+	if not me or type(sender) ~= "string" or secret(sender) then return false end
+	return sender == me or sender:match("^([^%-]+)") == me
+end
+
+local function sendRaw(text)
+	local r = C_ChatInfo.SendAddonMessage(REP, text, "WHISPER", ownName())
+	return r
+end
+
+local function isThrottle(r)
+	local E = Enum and Enum.SendAddonMessageResult
+	if E and r == E.AddonMessageThrottle then return true end
+	return false
+end
+
+local function isOk(r)
+	local E = Enum and Enum.SendAddonMessageResult
+	if r == true or r == 0 then return true end
+	if E and r == E.Success then return true end
+	return false
+end
+
+local function sendChunks(id, ok, json)
+	local body = (ok and "1" or "0") .. json
+	local total = math.max(1, math.ceil(#body / CHUNK))
+	local seq, tries = 1, 0
+	local function step()
+		if seq > total then return end
+		local piece = string.sub(body, (seq - 1) * CHUNK + 1, seq * CHUNK)
+		local r = sendRaw(id .. "\t" .. seq .. "/" .. total .. "\t" .. piece)
+		if isThrottle(r) then
+			stats.throttled = stats.throttled + 1
+			tries = tries + 1
+			if tries > MAX_RETRIES then return end
+			stats.retries = stats.retries + 1
+			C_Timer.After(RETRY, step)
+			return
+		end
+		tries = 0
+		stats.chunksSent = stats.chunksSent + 1
+		seq = seq + 1
+		if seq <= total then C_Timer.After(PACE, step) end
+	end
+	step()
+end
+
+-------------------------------------------------------------------------------
+-- queries
+-------------------------------------------------------------------------------
+local Q = {}
+
+function Q.ping()
+	local version, build = GetBuildInfo()
+	return { pong = true, time = GetTime and safe(GetTime()) or nil, build = safe(build), version = safe(version) }
+end
+
+function Q.target()
+	if not UnitExists("target") then return { exists = false } end
+	return {
+		exists = true,
+		name = safe(UnitName("target")),
+		guid = safe(UnitGUID("target")),
+		level = safe(UnitLevel("target")),
+		health = safe(UnitHealth("target")),
+		healthMax = safe(UnitHealthMax("target")),
+		reaction = safe(UnitReaction("player", "target")),
+		classification = safe(UnitClassification("target")),
+		isPlayer = safe(UnitIsPlayer("target")),
+	}
+end
+
+function Q.questlog()
+	local out = {}
+	local n = C_QuestLog.GetNumQuestLogEntries and C_QuestLog.GetNumQuestLogEntries() or 0
+	for i = 1, n do
+		local info = C_QuestLog.GetInfo(i)
+		if info and not info.isHeader and info.questID then
+			local q = {
+				questID = info.questID,
+				title = safe(info.title),
+				isComplete = (C_QuestLog.IsComplete and safe(C_QuestLog.IsComplete(info.questID))) or false,
+				objectives = {},
+			}
+			local objs = C_QuestLog.GetQuestObjectives and C_QuestLog.GetQuestObjectives(info.questID) or {}
+			for _, o in ipairs(objs) do
+				q.objectives[#q.objectives + 1] = {
+					text = safe(o.text), finished = safe(o.finished),
+					numFulfilled = safe(o.numFulfilled), numRequired = safe(o.numRequired),
+				}
+			end
+			out[#out + 1] = q
+		end
+	end
+	return out
+end
+
+function Q.lfg()
+	local L = WTH.LFG
+	if not L then return { available = false } end
+	local r = { available = true }
+	for _, k in ipairs({ "Proposal", "Queued", "Members" }) do
+		local fn = L["Probe" .. k]
+		if fn then
+			local ok, v = pcall(fn)
+			r[string.lower(k)] = ok and v or { error = tostring(v) }
+		end
+	end
+	return r
+end
+
+local function sanitize(v, depth)
+	if secret(v) then return "<secret>" end
+	if type(v) == "table" and depth < 6 then
+		local t = {}
+		for k, x in pairs(v) do t[k] = sanitize(x, depth + 1) end
+		return t
+	end
+	if type(v) == "function" or type(v) == "userdata" or type(v) == "thread" then return "<" .. type(v) .. ">" end
+	return v
+end
+
+local function evalLua(src)
+	local fn, err = loadstring(src, "wth-eval")
+	if not fn then return false, { err = tostring(err) } end
+	local packed = { pcall(fn) }
+	if not packed[1] then return false, { err = tostring(packed[2]) } end
+	local results = {}
+	for i = 2, #packed do results[#results + 1] = sanitize(packed[i], 0) end
+	if #packed == 1 then results = {} end
+	return true, { results = results }
+end
+
+local function handle(id, verb, payload)
+	stats.requests = stats.requests + 1
+	local ok, res
+	if verb == "eval" then
+		ok, res = evalLua(payload)
+	elseif Q[verb] then
+		local s, v = pcall(Q[verb], payload)
+		ok, res = s, s and v or { err = tostring(v) }
+	else
+		ok, res = false, { err = "unknown query " .. tostring(verb) }
+	end
+	local json = WTH.JSON.Encode(res)
+	stats.replies = stats.replies + 1
+	sendChunks(id, ok, json)
+end
+
+local function onAddon(_, prefix, text, channel, sender)
+	if prefix ~= REQ then return end
+	if not sameChar(sender) then stats.rejected = stats.rejected + 1 return end
+	local id, verb, payload = string.match(text, "^(%d+)\t([^\t]*)\t?(.*)$")
+	if not id then stats.rejected = stats.rejected + 1 return end
+	handle(id, verb, payload)
+end
+
+local function register()
+	if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
+		C_ChatInfo.RegisterAddonMessagePrefix(REQ)
+		C_ChatInfo.RegisterAddonMessagePrefix(REP)
+	end
+end
+register()
+WTH.AddHandler("CHAT_MSG_ADDON", onAddon)
+WTH.AddHandler("PLAYER_LOGIN", register)
