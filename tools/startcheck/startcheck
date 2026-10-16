@@ -237,8 +237,8 @@ def cli():
     startcheck matrix TARGET cases.tsv [--poll 10] [--keep] [--json]
 
     TARGET is `live` or a slice name (as for tools/observe/observe). Exit 0 pass, 1 fail, 2 infra/usage.
-    Example (void elf death knight lands in Stormwind): startcheck mySlice --race 34 --class 6
-    --expect-map 0 --near -8800,630
+    Example (void elf death knight lands in Stormwind): startcheck mySlice --race 29 --class 6
+    --expect-map 0 --near -8196,745 --quest 58902
     """
 
 
