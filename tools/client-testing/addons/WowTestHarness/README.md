@@ -279,6 +279,12 @@ tools/observe/observe <target> wait --grep 'WTH reply req=<id> ' --from now
 # INFO WTH reply req=<id> player=<char> ok=1 json={...}
 ```
 
+Secure fixed actions (slice clients only - `addon install --secure` + `launch --mods Interface`, which
+load `tools/client-testing/secure/WthSecure.lua` untainted inside a copy of a Blizzard file):
+`.wth do <char> target <unitOrName>|cleartarget` (prefix `WTHS`, reply carries `"secure":true`). There is
+no secure eval: `loadstring`/`RunScript` taint even there (measured, item 560), so a new protected
+action is a new fixed verb in `WthSecure.lua` + the server's `.wth do` list.
+
 Queries: `ping`, `target`, `questlog`, `lfg`; `.wth eval <char> <lua>` runs Lua under pcall and returns
 `{"results":[...]}` (or `ok=0` with the error). Request prefix `WTHQ` (server -> client, `<id>\t<verb>\t<payload>`,
 <= 255 bytes; the server drops a client-sent `WTHQ`), reply prefix `WTHR` (`<id>\t<seq>/<total>\t<chunk>`,
