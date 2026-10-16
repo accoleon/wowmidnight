@@ -26,7 +26,7 @@
  * frontmatter, else sonnet). It needs `--item N` and takes NO task argument: the task is the item's brief
  * (`roadmap brief`), which must pass `roadmap brief check N` first (exit 2 otherwise, nothing launched); the
  * run is told to read it and to save a hand-back brief (`roadmap brief set N --source handback`). The
- * run row is billed to the model's route (sonnet|haiku|opus), with no $ - the roadmap amortizes it from quota.
+ * run row is billed to the model's route (sonnet|haiku|opus) and carries the API-equivalent $ (`--usd`, item 576); the amortized $ still comes from quota.
  * The run uses `--permission-mode bypassPermissions` (user 2026-10-16: an allow-list miss in `-p` is a silent
  * denial the orchestrator never sees); the project PreToolUse hook still refuses what the safety contract
  * forbids, and a `wow_tooling` run is refused unless `--cwd` is a linked git worktree, so it cannot edit
@@ -132,7 +132,7 @@ export function claudeMarkArgs(item: number, agent: string, model: string): stri
 export function claudeRunAddArgs(
   item: number,
   r: { agent: string; model: string; startedMs: number; endedMs: number; turns: number; tokens: number; log: string;
-    modelId?: string; models?: ModelRow[]; denials?: number },
+    modelId?: string; models?: ModelRow[]; denials?: number; usd?: number; note?: string },
 ): string[] {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   const a = [
@@ -143,17 +143,21 @@ export function claudeRunAddArgs(
   if (r.modelId) a.push("--model-id", r.modelId);
   if (r.models?.length) a.push("--models", JSON.stringify(r.models));
   if (r.denials !== undefined) a.push("--denials", String(r.denials));
+  if (r.usd !== undefined && Number.isFinite(r.usd)) a.push("--usd", r.usd.toFixed(6));
+  if (r.note) a.push("--note", r.note);
   return a;
 }
 
 /** One `item_run_models` row (roadmap schema 7). */
 export type ModelRow = {
-  model_id: string; input_tokens: number; output_tokens: number; cache_read: number; cache_create: number; usd_api: number;
+  model_id: string; input_tokens: number; output_tokens: number; cache_read: number; cache_create: number; usd_api?: number;
 };
 export type Denial = { tool: string; input: string };
 export type ClaudeResult = {
   final: string; turns: number; tokens: number; cost: number; isError: boolean; seen: boolean;
   initModel: string; models: ModelRow[]; denials: Denial[];
+  /** No `result` event (timed out / killed): folded from deduped assistant events; tokens only, no $ (item 576). */
+  partial: boolean;
 };
 
 /** The primary model id: the split's most-output row, else the init event's model. */
@@ -168,7 +172,8 @@ export function denialLines(d: Denial[]): string[] {
 
 /** Fold stream-json lines into the final `result` event's facts (the last result wins). */
 export function parseClaudeStream(lines: Iterable<string>): ClaudeResult {
-  const out: ClaudeResult = { final: "", turns: 0, tokens: 0, cost: 0, isError: false, seen: false, initModel: "", models: [], denials: [] };
+  const out: ClaudeResult = { final: "", turns: 0, tokens: 0, cost: 0, isError: false, seen: false, initModel: "", models: [], denials: [], partial: false };
+  const asst = new Map<string, any>();
   for (const line of lines) {
     if (!line.trim()) continue;
     let ev: any;
@@ -178,6 +183,7 @@ export function parseClaudeStream(lines: Iterable<string>): ClaudeResult {
       continue;
     }
     if (ev?.type === "system" && ev.subtype === "init" && typeof ev.model === "string") out.initModel = ev.model;
+    if (ev?.type === "assistant" && typeof ev.message?.id === "string") asst.set(ev.message.id, ev.message);
     if (ev?.type !== "result") continue;
     out.seen = true;
     out.final = typeof ev.result === "string" ? ev.result : "";
@@ -200,6 +206,22 @@ export function parseClaudeStream(lines: Iterable<string>): ClaudeResult {
       tool: String(d?.tool_name ?? "?"),
       input: JSON.stringify(d?.tool_input ?? {}),
     }));
+  }
+  if (!out.seen && asst.size > 0) {
+    out.partial = true;
+    out.turns = asst.size;
+    const by = new Map<string, ModelRow>();
+    for (const m of asst.values()) {
+      const id = typeof m.model === "string" ? m.model : "unknown";
+      const row = by.get(id) ?? { model_id: id, input_tokens: 0, output_tokens: 0, cache_read: 0, cache_create: 0 };
+      row.input_tokens += Number(m.usage?.input_tokens ?? 0);
+      row.output_tokens += Number(m.usage?.output_tokens ?? 0);
+      row.cache_read += Number(m.usage?.cache_read_input_tokens ?? 0);
+      row.cache_create += Number(m.usage?.cache_creation_input_tokens ?? 0);
+      by.set(id, row);
+    }
+    out.models = [...by.values()].sort((a, b) => b.output_tokens - a.output_tokens || a.model_id.localeCompare(b.model_id));
+    out.tokens = out.models.reduce((n, m) => n + m.input_tokens + m.output_tokens, 0);
   }
   return out;
 }
@@ -291,17 +313,22 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);
   }
   console.log(
-    r.seen
+    r.partial
+      ? `\ndelegate cost: partial, $ unavailable, ${r.turns} turns, ${r.tokens} tokens`
+      : r.seen
       ? `\ndelegate cost: $${r.cost.toFixed(4)} API-equivalent, ${r.turns} turns, model ${modelId || useModel}` +
           (r.models.length > 1 ? ` (+ ${r.models.slice(1).map((m) => m.model_id).join(", ")})` : "")
       : "\ndelegate cost: unavailable",
   );
-  if (r.seen && r.turns > 0) {
+  if ((r.seen || r.partial) && r.turns > 0) {
     const ra = spawnSync(
       join(ROOT, "tools/roadmap/roadmap"),
       claudeRunAddArgs(item, {
         agent: agentName, model: useModel, startedMs, endedMs: Date.now(), turns: r.turns, tokens: r.tokens, log: logPath,
         modelId, models: r.models, denials: r.denials.length,
+        ...(r.partial
+          ? { note: "partial: no result event" }
+          : { usd: r.cost > 0 ? r.cost : r.models.reduce((n, m) => n + (m.usd_api ?? 0), 0) }),
       }),
       { encoding: "utf8", timeout: 15_000 },
     );
