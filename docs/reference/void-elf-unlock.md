@@ -68,6 +68,7 @@ coordinates, the Wowhead text and the video (item 530's timeline). Use them with
 | file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
 |---|---|---|---|
 | `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp, 2026-10-14) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
+| `void-elf-unlock-9-sogHGbDw4.mkv` | https://www.youtube.com/watch?v=9-sogHGbDw4 (downloaded by the user, 2026-10-15; yt-dlp got 403 without a PO token) | `00cd7abc02c4debb0479b59d8e43fe8694786cb28ce933070065def9f5277917` | 1920x1080, 20:22; level 90 Midnight run, minimap coordinates + chat timestamps; 8:22-16:47 analysed in `void-elf-telogrus-video2.md` (item 564) |
 - Stage 2 continued (user, video): the player walks **with** Umbric and Alleria along a short, non-straight
   path to a **cube** (an object with an animation). There Umbric says *"Take this cube, for instance..."*
   (**143646**) and Alleria *"Careful, Umbric. Answers to such mysteries often come at a price."* (**143647**),
