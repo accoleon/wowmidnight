@@ -1,0 +1,25 @@
+# Stops the live compose stack in depends_on order before docker.service stops, and
+# restarts what was running at boot. Install:
+#   sudo install -m644 tools/stack/wowmidnight-compose.service /etc/systemd/system/ \
+#     && sudo systemctl daemon-reload && sudo systemctl enable --now wowmidnight-compose.service
+[Unit]
+Description=wowmidnight compose stack: graceful stop before Docker shuts down
+Requires=docker.service
+# Ordered after docker.service, so at shutdown this unit's ExecStop runs first.
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=accoleon
+Group=docker
+StateDirectory=wowmidnight-compose
+ExecStart=/home/accoleon/wowmidnight/tools/stack/compose-shutdown.sh start
+ExecStop=/home/accoleon/wowmidnight/tools/stack/compose-shutdown.sh stop
+Environment=STOP_TIMEOUT=120
+TimeoutStartSec=300
+TimeoutStopSec=300
+
+[Install]
+WantedBy=multi-user.target
