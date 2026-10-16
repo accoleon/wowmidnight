@@ -82,7 +82,7 @@ CLIENT_OPS=(
     "down||stop the client container"
     "restart||restart the client container"
     "display|[sway, wayland]|show or switch how the client is displayed (sway: container-local, agent-only; wayland: a window on your own compositor, opt-in per run)"
-    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket"
+    "launch|[--portal HOST] [--account EMAIL:PASS] [--wait SECS] [--no-wait] [--no-harness] [--keep-existing] [--mods Interface, Replace, Add, Full]|close any client already running in the container (replace; --keep-existing skips it) and restart the container when its client world has already been used (item 366), then start the launcher (auto-login) and wait until the client holds the world socket; --mods passes the Burralis custom-file mode (default: the launcher's own Disable) - _retail_/mappings/*.txt (fileId;path) + _retail_/files/ in the slice client tree (item 560)"
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
@@ -96,7 +96,7 @@ CLIENT_OPS=(
     "button|<left, middle, right> <press, release>|send a bare button event at the current position"
     "client-actions|<name> [args...]|run one recorded client action (tools/client-testing/actions; --list shows them)"
     "run-test|<name-or-path> [args...]|run a .test file of client actions line by line (tools/client-testing/tests, or a path: a slice keeps its scenario in stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test; verbs: client-actions.py --help/--ops)"
-    "addon|[install, dump]|install the test addon into this slice's client tree, or print its SavedVariables dump"
+    "addon|[install [--from DIR], dump]|install the test addon into this slice's client tree (--from DIR: a working copy laid out like tools/client-testing/addons, e.g. a slice's stacks/active/<slice>/addon-wip - item 560), or print its SavedVariables dump"
     "logs|[--which aurora,connection,general,client,launcher,all] [--grep RE] [--lines N]|read the client's own logs"
     "evidence|<label> [--grep RE]|one file: screenshot + the matched log lines + where the server-side answers live"
     "attach|<target> [--character NAME] [--account EMAIL:PASS] [--dry-run]|make this (observer) slice's client play on slice <target>'s worldserver: stop the observer's own servers, join the target's network, relay 1119/8181/8185, set the target realmlist.localAddress to 127.0.0.1, put a character on a second bnet account (default obs@obs:obs; character: --character, else the first offline one of the target's own client account); then launch --portal 127.0.0.1 --account obs@obs:obs.  A target worldserver restart drops both clients"
@@ -721,7 +721,7 @@ start_launcher() { # start the Burralis launcher; a stale launcher log must not 
     # marker must already be set by then.
     mkdir -p "$SDIR"; : > "$WORLD_USED"
     cx "cd /game/_retail_ && nohup ${launch_as} $PROTON_BIN/wine \
-        'Burralis Game Launcher.exe' --portal $portal </dev/null >/state/launcher.log 2>&1 & echo started"
+        'Burralis Game Launcher.exe' --portal $portal ${mods:+--mods $mods} </dev/null >/state/launcher.log 2>&1 & echo started"
 }
 screen_now() { [ -f "$LOGS/General.log" ] && grep -oE 'Switching to screen="[^"]+"' "$LOGS/General.log" | tail -1 || true; }
 
@@ -1040,7 +1040,7 @@ display)
 
 launch)
     shift || true
-    portal="$PORTAL"; wait_s=150; harness=on; replace=1
+    portal="$PORTAL"; wait_s=150; harness=on; replace=1; mods=""
     while [ $# -gt 0 ]; do
         case "$1" in
             --portal)  portal="${2:?}"; shift ;;
@@ -1049,6 +1049,13 @@ launch)
             --no-wait) wait_s=0 ;;
             --no-harness) harness=off ;;
             --keep-existing) replace=0 ;;
+            --mods)
+                # The Burralis custom-file mode (Commandline Usage.txt); Disable is its default, so
+                # omitting the flag is the normal launch.  Interface replaces Blizzard's own interface
+                # files listed in _retail_/mappings/*.txt with _retail_/files/<path> (item 560).
+                mods="${2:?}"; shift
+                case "$mods" in Disable|Replace|Add|Basic|Interface|Full) ;;
+                    *) die "--mods takes Disable|Replace|Add|Basic|Interface|Full, not '$mods'" ;; esac ;;
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
@@ -1100,7 +1107,7 @@ launch)
         fi
     fi
     log "Launching the game client -> $portal"
-    info "starting: wine 'Burralis Game Launcher.exe' --portal $portal   (uid CLIENT_UID, display: $MODE, harness: $harness)"
+    info "starting: wine 'Burralis Game Launcher.exe' --portal $portal${mods:+ --mods $mods}   (uid CLIENT_UID, display: $MODE, harness: $harness)"
     wtf_set "$FILES/WTF/Config.wtf" portal "$portal"
     # The window must be *maximized*: with `gxWindow 1` and maximize off, WoW asks Wine for a captioned
     # window and Wine paints its own nonclient caption **inside** the toplevel (measured 2026-09-29: a
@@ -1347,9 +1354,13 @@ addon)
     shift || true
     case "${1:-}" in
         install)
-            cp -a "$ROOT/tools/client-testing/addons/." "$FILES/Interface/AddOns/" \
-                || die "no test addons at tools/client-testing/addons"
-            log "AddOns installed into $FILES/Interface/AddOns"
+            # --from DIR (item 560): a slice cannot write root tools/**, so it iterates on a working
+            # copy in its own stack dir; the orchestrator copies the reviewed copy back into tools/.
+            src="$ROOT/tools/client-testing/addons"
+            [ "${2:-}" = --from ] && { src="${3:?addon install --from DIR}"; src="${src%/}"; }
+            [ -d "$src/WowTestHarness" ] || die "no WowTestHarness/ under $src"
+            cp -a "$src/." "$FILES/Interface/AddOns/" || die "could not copy $src into the client AddOns"
+            log "AddOns installed into $FILES/Interface/AddOns (from $src)"
             find "$FILES/Interface/AddOns" -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -iE 'WowTestHarness|test' | /usr/bin/sed 's/^/  /' || true
             ;;
         dump)
@@ -1421,7 +1432,7 @@ addon)
             python3 "$ROOT/tools/client/savedvars_extract.py" "$sv" "$out"
             info "full dump: $out"
             ;;
-        *) die "usage: client.sh <slice> addon install|dump" ;;
+        *) die "usage: client.sh <slice> addon install [--from DIR]|dump" ;;
     esac
     ;;
 
