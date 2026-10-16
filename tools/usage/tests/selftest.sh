@@ -35,7 +35,11 @@ run "$TOOL" now --json; contains "json carries h5" '"h5": 26.0' "$OUT"
 
 echo '{"model":{}}' >"$IN"
 run "$TOOL" now; exit_is "no rate_limits -> 3" 3 "$RC"; contains "says unavailable" "unavailable" "$OUT"
-rm -f "$IN"
+printf '{"ts":%s,"h5":12,"wk":40,"h5_resets_at":%s,"wk_resets_at":%s,"usd":1.5,"session_id":"s","model":"m"}\n' \
+    "$((NOW - 20))" "$((NOW + 9060))" "$((NOW + WK_HALF))" >"$WOW_STATE_DIR/usage-history.jsonl"
+run "$TOOL" now; exit_is "no rate_limits, history present -> 0 (item 574)" 0 "$RC"
+contains "falls back to the newest history row" "5h 12% (resets 2h" "$OUT"
+rm -f "$IN" "$WOW_STATE_DIR/usage-history.jsonl"
 run "$TOOL" route tooling; exit_is "no file -> 3" 3 "$RC"
 
 # ---- mark / delta

@@ -119,8 +119,12 @@ def read_quota(now=None):
         out = {"h5": float(h5["used_percentage"]), "wk": float(wk["used_percentage"]),
                "h5_resets_at": int(h5["resets_at"]), "wk_resets_at": int(wk["resets_at"]),
                "age_s": age}
-    except (OSError, ValueError, KeyError, TypeError):
-        return None
+    except (KeyError, TypeError):
+        # A status-line tick without rate_limits (a fresh session before its first reply, a window that
+        # just reset) overwrites the snapshot; the history keeps the last real reading (item 574).
+        return last_history_reading(now)
+    except (OSError, ValueError):
+        return last_history_reading(now)
     # cost.total_cost_usd is per Claude Code SESSION, so it is only subtractable inside one session_id.
     try:
         out["usd"] = float(data["cost"]["total_cost_usd"])
@@ -130,6 +134,29 @@ def read_quota(now=None):
     model = data.get("model")
     out["model"] = model.get("id") if isinstance(model, dict) and isinstance(model.get("id"), str) else ""
     return out
+
+
+def last_history_reading(now):
+    """-> read_quota's dict from the newest usage-history.jsonl row (age from its ts), or None."""
+    try:
+        with open(history_path(), "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - 4096))
+            tail = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(tail):
+        try:
+            r = json.loads(line)
+            out = {"h5": float(r["h5"]), "wk": float(r["wk"]), "h5_resets_at": int(r["h5_resets_at"]),
+                   "wk_resets_at": int(r["wk_resets_at"]), "age_s": max(0, now - float(r["ts"]))}
+        except (ValueError, KeyError, TypeError):
+            continue
+        out["usd"] = r.get("usd") if isinstance(r.get("usd"), (int, float)) else None
+        out["session_id"] = r.get("session_id") if isinstance(r.get("session_id"), str) else None
+        out["model"] = r.get("model") if isinstance(r.get("model"), str) else ""
+        return out
+    return None
 
 
 def unavailable():
