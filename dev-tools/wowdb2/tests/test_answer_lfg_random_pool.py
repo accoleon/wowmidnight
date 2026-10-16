@@ -33,13 +33,14 @@ import wowdb2  # noqa: E402
 CLI = os.path.join(PACKAGE_DIR, "bin", "wowdb2")
 DATA_DIR = os.path.join(REPO, "data", "dbc", "enUS")
 TYPE_RANDOM = 6
-TYPE_HISTOGRAM = {0: 4, 1: 1521, 2: 155, 4: 59, 6: 67}
+# data extracted from client build 70391 (2026-10-14); the random pool (TypeID 6) is unchanged
+TYPE_HISTOGRAM = {0: 4, 1: 1525, 2: 158, 4: 59, 6: 67}
 
 
 class LfgRandomPoolTest(unittest.TestCase):
     def test_type_id_histogram_and_map_id(self):
         db2 = wowdb2.open_table("LFGDungeons")
-        self.assertEqual(len(db2.records), 1806)
+        self.assertEqual(len(db2.records), 1813)
         histogram = collections.Counter(record["TypeID"] for record in db2.records)
         self.assertEqual(dict(histogram), TYPE_HISTOGRAM)
 

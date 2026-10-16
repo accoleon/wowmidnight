@@ -30,7 +30,7 @@ GEAR_LUA = os.path.join(REPO, "client", "_retail_", "Interface", "AddOns", "Zygo
                         "Data-Retail")
 
 # values the pre-re-point reader produced (see wowdb2 tests/test_answer_*.py)
-SPELL_LEVELS_COUNT = 34356
+SPELL_LEVELS_COUNT = 34409  # client build 70391 data (2026-10-14)
 SPELL_LEVELS = {1464: 1, 6343: 0, 6552: 7, 23922: 3, 30455: 10, 32379: 14}
 SPEC_CLASS_COUNT = 60
 SPEC_CLASSES = {62: 8, 63: 8, 64: 8, 70: 2, 71: 1, 72: 1, 1467: 13, 258: 5}

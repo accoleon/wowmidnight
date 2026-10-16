@@ -234,9 +234,22 @@ class ValidatePairTest(unittest.TestCase):
         map_mesh = mesh.MapMesh(str(MMAPS), SFK)
         tile = map_mesh.tile(1, 0)
         assert tile is not None
-        # tile(1,0) poly 454, edge 1 faces tile(2,0)
-        self.assertTrue(tile.polys[454][1][1] & mesh.DT_EXT_LINK)
-        targets, by_direction = map_mesh._portal_targets(tile, 454, 1, 0)
+        # The polygon index changes with every mmaps extraction (454 before build
+        # 70391, 409 after), so locate the border edge whose exact key is absent
+        # from the neighbour tile instead of pinning it.
+        found = None
+        for poly_index, (verts, neis, _area, _ptype) in enumerate(tile.polys):
+            for edge, neighbour in enumerate(neis):
+                if not neighbour & mesh.DT_EXT_LINK:
+                    continue
+                dx, dy = mesh.TILE_DIRS[neighbour & 0xFF]
+                other = map_mesh.tile(tile.ref.x + dx, tile.ref.y + dy)
+                a = tile.verts[verts[edge]]
+                b = tile.verts[verts[(edge + 1) % len(verts)]]
+                if other is not None and mesh._edge_key(a, b) not in other.edges:
+                    found = (poly_index, edge, neighbour & 0xFF)
+        self.assertIsNotNone(found, "tile(1,0) has no split border edge to test")
+        targets, by_direction = map_mesh._portal_targets(tile, *found)
         self.assertTrue(targets, "the split border portal did not resolve")
         self.assertTrue(by_direction)
 
