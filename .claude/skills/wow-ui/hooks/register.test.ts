@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { argvFor, asMarkdown } from './register'
+import { argvFor, asMarkdown, cellWidth } from './register'
 
 test('argument folding mirrors the pi /roadmap command', () => {
   expect(argvFor('roadmap', '')).toEqual(['tools/roadmap/roadmap', 'list', '--reverse'])
@@ -16,6 +16,17 @@ test('argument folding mirrors the pi /roadmap command', () => {
   expect(argvFor('roadmap', 'dispatch ready 574')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'ready', '574'])
   expect(argvFor('roadmap', 'brief show 574')).toEqual(['tools/roadmap/roadmap', 'brief', 'show', '574'])
   expect(argvFor('wstatus', '')).toEqual(['tools/status/status'])
+})
+
+test('roadmap tables are capped to the terminal width', () => {
+  expect(cellWidth(120)).toBe(58)
+  expect(cellWidth(80)).toBe(30)
+  expect(cellWidth(300)).toBe(120)
+  expect(argvFor('roadmap', '', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--width', '58', '--reverse'])
+  expect(argvFor('roadmap', 'search lfg', 120)).toEqual(['tools/roadmap/roadmap', 'search', '--width', '58', 'lfg'])
+  expect(argvFor('roadmap', '--width 60', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--reverse', '--width', '60'])
+  expect(argvFor('roadmap', '--full', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--reverse', '--full'])
+  expect(argvFor('roadmap', '234', 120)).toEqual(['tools/roadmap/roadmap', 'show', '234'])
 })
 
 test('tables stay raw markdown, other output is fenced', () => {

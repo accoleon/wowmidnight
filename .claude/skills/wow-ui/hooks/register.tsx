@@ -28,12 +28,24 @@ export function foldArgs(args: string, known: Set<string>, bare: string, other: 
   return argv
 }
 
-export function argvFor(command: string, args: string): string[] {
+/** The cell cap a roadmap table gets in a terminal `columns` wide: the five short columns and the
+ * borders take ~62 cells, and `what`/`delivered` share the rest at about two wrapped lines each. Too
+ * wide and Claude Code draws the table as stacked cards instead (item 584). */
+export function cellWidth(columns: number): number {
+  return Math.max(30, Math.min(120, columns - 62))
+}
+
+export function argvFor(command: string, args: string, columns?: number): string[] {
   switch (command) {
     case 'roadmap': {
       // the human reads `list` in a terminal: reversed, the top-ranked rows land next to the prompt (item 584)
       const argv = foldArgs(args, ROADMAP_COMMANDS, 'list', 'show')
       if (argv[0] === 'list' && !argv.includes('--reverse')) argv.splice(1, 0, '--reverse')
+      // a table fitted to the terminal, unless the person sized it themselves
+      if ((argv[0] === 'list' || argv[0] === 'search') && columns
+          && !argv.some(a => a === '--full' || a.startsWith('--width'))) {
+        argv.splice(1, 0, '--width', String(cellWidth(columns)))
+      }
       return ['tools/roadmap/roadmap', ...argv]
     }
     case 'dispatch': {
@@ -102,7 +114,9 @@ export const register: Register = on => {
 
   // Literal matchers, one per command, so the engine reads each as answering its own command.
   for (const command of ['roadmap', 'dispatch', 'wstatus', 'traps']) {
-    on('command.run', { command }, async ($, e) => ({ text: await run($, command, argvFor(command, e.args)) }))
+    on('command.run', { command }, async ($, e) => ({
+      text: await run($, command, argvFor(command, e.args, e.presentation?.columns)),
+    }))
     on('ui.render', { component: 'CommandOutput', props: { command } }, async ($, e, next) => {
       const text = shown.get(command)
       if (!text) return next(e)
