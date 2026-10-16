@@ -10,7 +10,7 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       start requires --route sonnet|haiku|opus|deepseek|main|other (item 425)
                                       and --model/--agent, which `roadmap record` copies onto the run row (item 423);
                                       --if-absent keeps an open mark (the hook/delegate auto-marks)
-  usage handback [<item>]             add the run-ended snapshot to <item>'s mark (default: every open mark)
+  usage handback <item> | --hook      add the run-ended snapshot to that run's own mark only (item 582)
   usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; after a handback the split is appended:
                                       "pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%)";
                                       --consume deletes the mark afterwards; --json prints the same split as data
@@ -28,14 +28,15 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       session?}] and prints {key: [models]} (the roadmap backfill)
 
 `handback` is automatic: the SubagentStop hook (.claude/settings.json) and tools/delegate/delegate run
-`usage handback` when a run ends, so `run` = start..last run end and `after` = the orchestration that
-follows (review, integrate, promote, records). The reading is the status line's (<=30 s old).
+`usage handback --hook`/`--run-end <item>` when a run ends - on that run's own mark only (item 582), so
+`run` = start..last run end and `after` = the orchestration that follows (review, integrate, promote,
+records). The reading is the status line's (<=30 s old).
 
 Main-session-only work (user 2026-10-09) is marked with no manual step. A `--route main` mark holds
 `segments` ([{start, end}], end null while open): the UserPromptSubmit hook (`on-prompt`) opens or resumes
 one when a prompt names exactly one open item (`item N`, `#N`, `roadmap N`, `work on N`, or a bare 3-digit
 open item number) and closes this session's other open main segments; the SessionEnd hook
-(`on-session-end`) closes this session's. A plain `handback` (SubagentStop, delegate) never touches a main
+(`on-session-end`) closes this session's. A run-end `handback --hook`/`--run-end` (SubagentStop, delegate) never touches a main
 mark. Fallback: the status line appends every reading to $STATE/usage-history.jsonl, so
 `mark <item> start --route main --from-transcript` (run by `roadmap record --commit` when no mark exists)
 opens the mark at the first prompt of this session's transcript naming the item, priced from the history.
@@ -428,9 +429,41 @@ def cmd_mark(args):
     return EXIT_OK
 
 
+def hook_item(payload):
+    """The item a SubagentStop payload's run was for: its .meta.json description, else the first user
+    message (`item N`/`#N`) - the same lookup as tools/hooks/subagent-autohold.sh. None when unnamed."""
+    tr = payload.get("agent_transcript_path") or ""
+    pat = re.compile(r"(?:\bitem |#)(\d+)", re.I)
+    try:
+        with open(tr[:-len(".jsonl")] + ".meta.json" if tr.endswith(".jsonl") else tr + ".meta.json") as f:
+            r = pat.search(json.load(f).get("description") or "")
+        if r:
+            return r.group(1)
+    except (OSError, ValueError, AttributeError):
+        pass
+    try:
+        with open(tr, errors="replace") as f:
+            for line in f:
+                try:
+                    o = json.loads(line)
+                except ValueError:
+                    continue
+                m = o.get("message") or {}
+                if o.get("type") == "user" or m.get("role") == "user":
+                    c = m.get("content")
+                    if isinstance(c, list):
+                        c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
+                    r = pat.search(c or "")
+                    return r.group(1) if r else None
+    except OSError:
+        pass
+    return None
+
+
 def cmd_handback(args):
-    """Record the run-ended snapshot on open marks; the latest run end wins. Hook-safe: no mark is exit 0."""
-    marks = os.path.join(state_dir(), "usage-marks")
+    """Record the run-ended snapshot on the finishing run's own mark (item 582: never on other items').
+    `--hook` (SubagentStop) and `--run-end` (delegate) are hook-safe: no item, no mark or a main mark is
+    exit 0 with nothing touched. A bare `handback <item>` on a main mark closes its open segment."""
     if args.main:
         q = read_quota()
         if q is None:
@@ -438,40 +471,46 @@ def cmd_handback(args):
         for item in close_main_segments(snapshot(q), session_id=args.session):
             print(f"handback {item}: main segment closed at 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
         return EXIT_OK
-    if args.item:
-        paths = [mark_path(args.item)]
-        if not os.path.exists(paths[0]):
-            print(f"usage: no mark for {args.item}", file=sys.stderr)
-            return EXIT_USAGE
-    else:
+    item = args.item
+    if args.hook:
         try:
-            paths = sorted(os.path.join(marks, n) for n in os.listdir(marks) if n.endswith(".json"))
-        except OSError:
-            paths = []
-    if not paths:
+            item = hook_item(json.load(sys.stdin))
+        except (ValueError, AttributeError):
+            item = None
+        if item is None:
+            return EXIT_OK
+    elif not item:
+        print("usage: handback needs <item> (or --hook / --main)", file=sys.stderr)
+        return EXIT_USAGE
+    run_end = args.hook or args.run_end
+    path = mark_path(item)
+    try:
+        with open(path) as f:
+            m = json.load(f)
+    except OSError:
+        if run_end:
+            return EXIT_OK
+        print(f"usage: no mark for {item}", file=sys.stderr)
+        return EXIT_USAGE
+    except ValueError:
+        return EXIT_OK
+    if m.get("route") == "main" and run_end:   # a main mark ends at a prompt switch / session end
         return EXIT_OK
     q = read_quota()
     if q is None:
         return unavailable()
-    for path in paths:
-        try:
-            with open(path) as f:
-                m = json.load(f)
-        except (OSError, ValueError):
-            continue
-        if m.get("route") == "main":   # a main mark ends at a prompt switch / session end, not a run end
-            if args.item:
-                segs = m.get("segments") or []
-                if segs and segs[-1].get("end") is None:
-                    segs[-1]["end"] = snapshot(q)
-                    with open(path, "w") as f:
-                        json.dump(m, f)
-                    print(f"handback {args.item}: main segment closed")
-            continue
-        m["handback"] = snapshot(q)
-        with open(path, "w") as f:
-            json.dump(m, f)
-        print(f"handback {os.path.basename(path)[:-5]}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
+    if m.get("route") == "main":
+        segs = m.get("segments") or []
+        if segs and segs[-1].get("end") is None:
+            segs[-1]["end"] = snapshot(q)
+            with open(path, "w") as f:
+                json.dump(m, f)
+            print(f"handback {item}: main segment closed")
+        return EXIT_OK
+    m["handback"] = snapshot(q)
+    with open(path, "w") as f:
+        json.dump(m, f)
+    print(f"handback {item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
     return EXIT_OK
 
 
@@ -965,8 +1004,12 @@ def build_parser():
                    help="main work: open the mark at the first transcript prompt naming the item (history-priced)")
     s.add_argument("--transcript", help="with --from-transcript: this transcript (default: the session's)")
     s.set_defaults(fn=cmd_mark)
-    s = sub.add_parser("handback", help="snapshot the end of a run onto open marks (hooks call it)")
-    s.add_argument("item", nargs="?", help="one item's mark (default: every open non-main mark)")
+    s = sub.add_parser("handback", help="snapshot the end of a run onto its item's mark (hooks call it)")
+    s.add_argument("item", nargs="?", help="the finishing run's item (required unless --hook/--main)")
+    s.add_argument("--hook", action="store_true",
+                   help="SubagentStop: read the payload on stdin, item from the agent's description")
+    s.add_argument("--run-end", action="store_true",
+                   help="a run ended (delegate): no mark or a main mark is a silent exit 0")
     s.add_argument("--main", action="store_true", help="close the open main segments instead")
     s.add_argument("--session", help="with --main: only this session's")
     s.set_defaults(fn=cmd_handback)
