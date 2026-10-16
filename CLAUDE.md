@@ -44,7 +44,11 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   `item_briefs`; `brief set N --file F`, `edit`, `log`). `brief check N` is the hard gate - Goal, Files,
   Acceptance (a command + its expected output), Do not touch; warns without Source map / Prior
   evidence - and delegate refuses to launch (exit 2) while it fails. The run saves its hand-back as
-  the next rev (`--source handback`); read that, not the transcript, to brief the follow-up.
+  the next rev (`--source handback`); read that, not the transcript, to brief the follow-up. It runs
+  with `bypassPermissions` (user 2026-10-16: an allow-list miss in `-p` stalls silently); the PreToolUse
+  hook still enforces the contract, `wow_tooling` is refused without a worktree `--cwd`, and any denial
+  heads the report and lands in `item_runs.denials`. The row records the exact `model_id` and the
+  per-model split (`roadmap cost --by-model`).
 - **A tooling change gets its own worktree first**, for either route:
   `git worktree add .claude/worktrees/<name> -b tooling/<name>` (then `--cwd` for delegate, or name the
   path in the Agent brief).

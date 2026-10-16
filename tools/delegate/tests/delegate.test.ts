@@ -1,12 +1,12 @@
 /** bun-test cases for delegate's --route claude helpers (roadmap 572). Offline: no claude, no pi, no model. */
 import { describe, expect, test } from "bun:test";
 
-import { claudeArgs, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, parseClaudeStream } from "../delegate.ts";
+import { claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, parseClaudeStream, primaryModel } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
     const a = claudeArgs("wow_tooling", "haiku", 572);
-    expect(a.slice(0, 9)).toEqual(["-p", "--agent", "wow_tooling", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--model"]);
+    expect(a.slice(0, 9)).toEqual(["-p", "--agent", "wow_tooling", "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions", "--model"]);
     expect(a[9]).toBe("haiku");
     expect(a[a.length - 1]).toBe(claudePrompt(572));
     expect(claudeArgs("wow_slice", undefined, 1)).not.toContain("--model");
@@ -17,18 +17,49 @@ describe("claude route", () => {
     expect(p).toContain("roadmap brief show 572");
     expect(p).toContain("--source handback");
     expect(p).toContain("roadmap brief set 572 --file");
+    expect(claudePrompt(572, "/main/tools/roadmap/roadmap")).toContain("`/main/tools/roadmap/roadmap brief show 572`");
   });
 
   test("stream-json result parser", () => {
     const lines = [
-      JSON.stringify({ type: "system", subtype: "init" }),
+      JSON.stringify({ type: "system", subtype: "init", model: "claude-sonnet-5-5" }),
       "not json",
       JSON.stringify({ type: "assistant", message: {} }),
       JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "done: all green", num_turns: 14, total_cost_usd: 0.42, usage: { input_tokens: 1000, output_tokens: 250, cache_read_input_tokens: 9 } }),
     ];
-    expect(parseClaudeStream(lines)).toEqual({ final: "done: all green", turns: 14, tokens: 1250, cost: 0.42, isError: false, seen: true });
+    expect(parseClaudeStream(lines)).toEqual({ final: "done: all green", turns: 14, tokens: 1250, cost: 0.42, isError: false, seen: true, initModel: "claude-sonnet-5-5", models: [], denials: [] });
     expect(parseClaudeStream([JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true })]).isError).toBe(true);
     expect(parseClaudeStream(["{}"]).seen).toBe(false);
+  });
+
+  test("modelUsage split, primary model and denials", () => {
+    const r = parseClaudeStream([
+      JSON.stringify({ type: "system", subtype: "init", model: "claude-sonnet-5-5" }),
+      JSON.stringify({
+        type: "result", subtype: "success", result: "ok", num_turns: 3,
+        modelUsage: {
+          "claude-haiku-5-5": { inputTokens: 50, outputTokens: 20, cacheReadInputTokens: 5, cacheCreationInputTokens: 1, costUSD: 0.001 },
+          "claude-sonnet-5-5": { inputTokens: 9, outputTokens: 800, cacheReadInputTokens: 4000, cacheCreationInputTokens: 300, costUSD: 0.3 },
+        },
+        permission_denials: [{ tool_name: "Bash", tool_use_id: "t1", tool_input: { command: "docker compose up" } }],
+      }),
+    ]);
+    expect(r.models.map((m) => m.model_id)).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(r.models[0]).toEqual({ model_id: "claude-sonnet-5-5", input_tokens: 9, output_tokens: 800, cache_read: 4000, cache_create: 300, usd_api: 0.3 });
+    expect(primaryModel(r)).toBe("claude-sonnet-5-5");
+    expect(primaryModel(parseClaudeStream([JSON.stringify({ type: "system", subtype: "init", model: "claude-haiku-5-5" })]))).toBe("claude-haiku-5-5");
+    expect(denialLines(r.denials)).toEqual(['- Bash: {"command":"docker compose up"}']);
+    const ra = claudeRunAddArgs(572, { agent: "wow_tooling", model: "sonnet", startedMs: 0, endedMs: 1000, turns: 3, tokens: 1, log: "l.jsonl", modelId: primaryModel(r), models: r.models, denials: 1 });
+    expect(ra.slice(ra.indexOf("--model-id"), ra.indexOf("--model-id") + 2)).toEqual(["--model-id", "claude-sonnet-5-5"]);
+    expect(JSON.parse(ra[ra.indexOf("--models") + 1])).toEqual(r.models);
+    expect(ra.slice(-2)).toEqual(["--denials", "1"]);
+  });
+
+  test("wow_tooling is refused outside a linked worktree", () => {
+    expect(claudeCwdError("wow_tooling", "/r/.git", "/r/.git")).toContain("shared checkout");
+    expect(claudeCwdError("wow_tooling", undefined, undefined)).toContain("git worktree");
+    expect(claudeCwdError("wow_tooling", "/r/.git/worktrees/x", "/r/.git")).toBeUndefined();
+    expect(claudeCwdError("wow_slice", "/r/.git", "/r/.git")).toBeUndefined();
   });
 
   test("run-add argv: claude model class as route, no --usd", () => {

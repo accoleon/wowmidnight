@@ -62,6 +62,20 @@ the item, priced from that history.
 unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.
 
+## Per-model tokens (item 572)
+
+`delta --json` attaches `models` (`[{model_id, input_tokens, output_tokens, cache_read, cache_create, calls,
+partial_calls}]`, most output first) to every phase, read from the Claude Code transcripts under
+`<config>/projects/<this checkout's slug>*` (`CLAUDE_CONFIG_DIR`, `~/.claude-personal`, `~/.claude`;
+`WOW_TRANSCRIPT_ROOTS` overrides, `""` = none - the selftests set it). A main segment / orchestration phase is
+its `session_id`'s own transcript in the window (sidechain entries excluded); an Agent-tool run is every
+`*/subagents/*.jsonl` whose first prompt names the item. A message is counted once (the last entry of its id).
+Subagent entries are written at stream start (`stop_reason` null), so their `output_tokens` is a lower bound
+(`partial_calls`); input and cache counts are exact. A `delegate --route claude` run is a top-level session
+matched by neither - its split is the stream's `result.modelUsage` on the delegate row. `usage models --rows
+FILE|-` answers a batch of windows (`[{key, item, kind: main|sub, since, until, session?}]` -> `{key:
+[models]}`); `roadmap run backfill-models` uses it.
+
 ## Transcript audit (item 447)
 
 `tools/usage/transcript-audit [--days N | --since YYYY-MM-DD] [--top N] [--json]` reads this repo's Claude

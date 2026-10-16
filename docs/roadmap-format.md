@@ -131,10 +131,13 @@ cost and time are two groups of columns of the same row.
 **`item_runs`** — one row per stretch of work on an item: `num` (FK, cascade), `phase` (`run` = the delegated
 work, `orchestration` = what the main session spends after it: review, integrate, promote, records), `route`
 (`deepseek|sonnet|haiku|opus|main|other`, the billing class), `model` (the resolved id: `claude-haiku-5-5`,
-`deepseek-flash`, …), `agent` (schema 4, user 2026-10-09: who ran it - `wow_tooling`, `wow_slice`, `main`,
+`deepseek-flash`, …; for a Claude run it is what was *asked for*, often an alias), `model_id` (schema 7: the exact
+id that did the most output, e.g. `claude-sonnet-5-5`), `agent` (schema 4, user 2026-10-09: who ran it - `wow_tooling`, `wow_slice`, `main`,
 `Explore`, `fork`, …; free text, `''` on rows from before it), `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL =
 still open), `duration_s` (wall clock; `check` requires it to agree with the timestamps within a second),
-`tool_calls`, `tokens`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`, `source`, `note`. `source` says where the row came
+`tool_calls`, `tokens` (input + output), `cache_read` / `cache_create` (schema 7: the cache input tokens, kept
+apart so `tokens` means the same on old rows), `usd_api`, `pro_5h_pct`, `pro_wk_pct`, `denials` (schema 7: tool
+calls the run was refused - `result.permission_denials` of a `--route claude` run), `source`, `note`. `source` says where the row came
 from — `mark:<start>` (a `usage mark`, written by `record --commit`), `delegate:<log>` (written by
 `delegate --item N`), `backfill:<file|segment>` or `manual` — and a repeated non-manual source for the same
 `(num, phase)` **rewrites its row in place**, which is what keeps `record --commit`, `delegate` and
@@ -151,8 +154,9 @@ contributes its real `usd_api` to the amortized figure, since that money was act
 
 **Views.** `item_cost` (per item: `runs`, `run_s`, `orch_s`, `total_s`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`,
 `usd_amortized`, `usd_api_per_hour` = `usd_api / (total_s / 3600)`, NULL when no duration) and `route_cost`
-(the same aggregates per `route` and `phase`, for steering) and `agent_cost` (per `agent`, `model`, `phase`).
-`roadmap cost [<num>] [--by-route|--by-agent]` prints them,
+(the same aggregates per `route` and `phase`, for steering), `agent_cost` (per `agent`, `model`, `phase`) and
+`model_cost` (schema 7: tokens per exact `model_id`, `agent`, `phase` from `item_run_models`).
+`roadmap cost [<num>] [--by-route|--by-agent|--by-model]` prints them,
 `roadmap show <num>` ends with a one-line summary when the item has runs.
 
 **The metric is cost *and* time**: dollars per hour of wall clock (`usd_api_per_hour`) next to quota points per
@@ -172,10 +176,24 @@ primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the ra
 command AND the word "expected") and `## Do not touch`; it only warns without `## Source map` or
 `## Prior evidence` (or a `docs/evidence/` reference). `delegate --route claude --item N` runs the gate first.
 
-**Migration.** A schema-2..5 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+**`item_run_models`** (schema 7, item 572; user 2026-10-16: "having a model-version number of what the
+delegate ran would definitely help with analyzing usage values") — the per-model split of one run: `run_id` (FK
+to `item_runs.id`, cascade), `model_id`, `input_tokens`, `output_tokens`, `cache_read`, `cache_create`, `usd_api`
+(API-equivalent; only a `claude -p` stream reports it); primary key `(run_id, model_id)`. Sources: a `--route claude`
+run's `result.modelUsage` (exact, incl. side models such as Haiku); a mark row's transcripts (`usage delta --json`:
+a main phase = its session's own transcript in the window, sidechain entries excluded; an Agent-tool run = every
+`subagents/*.jsonl` whose first prompt names the item). **Subagent transcripts write `output_tokens` at stream
+start** (no `stop_reason`), so a split from them is a lower bound on output - the row's note says how many
+messages; input and cache counts are exact. `dump` carries the split as a `models` list on the run line (most
+output first; `id` is never dumped). `roadmap run add --model-id/--cache-read/--cache-create/--denials/--models
+<json>` writes them; `roadmap run backfill-models [<num>] [--dry-run]` fills rows that have no split from the
+transcripts still on disk (idempotent; 2026-10-16: 158 of 173 Claude rows matched).
+
+**Migration.** A schema-2..6 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
 migrate`) upgrades it in place — 2: the new tables, the seeded rates and the views; 3: the `agent` column
 (rows with route `main` get agent `main`) and the `agent_cost` view; 4: `items` rebuilt without `verified`;
-5: the `item_briefs` table. Nothing else.
+5: the `item_briefs` table; 6: the `model_id`/`cache_read`/`cache_create`/`denials` columns, `item_run_models` and
+`model_cost`. Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming

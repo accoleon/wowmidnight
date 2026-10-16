@@ -42,6 +42,7 @@ TOOL="$HERE/../roadmap"
 [ -f "$TOOL" ] || { echo "missing $TOOL" >&2; exit 2; }
 
 TMP="$(mktemp -d)"
+export WOW_TRANSCRIPT_ROOTS=""   # item 572: never scan the real transcripts
 trap 'rm -rf "$TMP"' EXIT
 F="$TMP/fixture"
 
@@ -459,7 +460,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 6 after the write" "6" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 7 after the write" "7" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -496,7 +497,7 @@ python3 - "$V3/roadmap/items.sqlite" <<'PY'
 import sqlite3, sys
 c = sqlite3.connect(sys.argv[1])
 c.executescript("""
-DROP VIEW agent_cost; DROP VIEW item_cost; DROP VIEW route_cost;
+DROP VIEW agent_cost; DROP VIEW item_cost; DROP VIEW route_cost; DROP VIEW model_cost;
 ALTER TABLE item_runs DROP COLUMN agent;
 INSERT INTO item_runs (num, phase, route, model, started_at, source) VALUES (7, 'orchestration', 'main', 'm', '2026-10-09T12:00:00Z', 'mark:x');
 PRAGMA user_version = 3;
@@ -509,7 +510,7 @@ run "$TOOL" --root "$V3" migrate; contains "migrate upgrades 3 -> 4" "upgraded f
 run "$TOOL" --root "$V3" run list 7 --json
 check "3 -> 4 backfills agent main on route main" "main" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print([x for x in json.load(sys.stdin) if x["route"]=="main"][0]["agent"])')"
 run "$TOOL" --root "$V3" run add 7 --route haiku --agent wow_tooling --model claude-haiku-5-5 --started 2026-10-09T13:00:00Z --duration 60 --pro-wk 1
-contains "run add --agent echoes the agent" "haiku wow_tooling inserted" "$OUT"
+contains "run add --agent echoes the agent" "haiku wow_tooling claude-haiku-5-5 inserted" "$OUT"
 run "$TOOL" --root "$V3" cost --by-agent; contains "cost --by-agent groups by agent and model" "| wow_tooling | claude-haiku-5-5 | run | 1 |" "$OUT"
 
 # cost view math: sonnet run 1h $1.50 wk 2%, orchestration 30m $0.50 wk 1%, deepseek 1h real $0.25
@@ -630,7 +631,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 6" "6 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 7" "7 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -700,5 +701,38 @@ run "$TOOL" --root "$BR" brief check 10 --file "$TMP/warn.md"; exit_is "warnings
 contains "warns without Source map" "Source map" "$OUT"; contains "warns without Prior evidence" "Prior evidence" "$OUT"
 run "$TOOL" --root "$BR" brief set 10 --file "$GOOD" >/dev/null
 run "$TOOL" --root "$BR" brief check 10; exit_is "check N reads the latest rev" 0 "$RC"
+
+# schema 7 (item 572): exact model id, cache tokens, denials, per-model split
+M7="$TMP/m7"; mkdir -p "$M7/roadmap"; cp "$BR/roadmap/items.sqlite" "$M7/roadmap/items.sqlite"
+python3 - "$M7/roadmap/items.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1])
+c.executescript("""
+DROP VIEW model_cost; DROP TABLE item_run_models; DELETE FROM item_briefs;
+ALTER TABLE item_runs DROP COLUMN model_id; ALTER TABLE item_runs DROP COLUMN cache_read;
+ALTER TABLE item_runs DROP COLUMN cache_create; ALTER TABLE item_runs DROP COLUMN denials;
+PRAGMA user_version = 6;
+""")
+c.commit()
+PY
+run "$TOOL" --root "$M7" run list --json; exit_is "a schema-6 master still lists runs" 0 "$RC"
+run "$TOOL" --root "$M7" cost --by-model; contains "cost --by-model on schema 6 says to migrate" "pre-schema-7" "$OUT"
+run "$TOOL" --root "$M7" migrate; contains "migrate upgrades 6 -> 7" "upgraded from 6" "$OUT"
+MODELS='[{"model_id":"claude-haiku-5-5","input_tokens":10,"output_tokens":5,"cache_read":100,"cache_create":7,"usd_api":0.01},{"model_id":"claude-sonnet-5-5","input_tokens":20,"output_tokens":900,"cache_read":4000,"cache_create":300,"usd_api":0.5}]'
+run "$TOOL" --root "$M7" run add 10 --route sonnet --agent wow_tooling --model sonnet --started 2026-10-16T10:00:00Z --duration 60 --denials 2 --source delegate:x.jsonl --models "$MODELS"
+contains "run add names the primary model id" "wow_tooling claude-sonnet-5-5 " "$OUT"
+run "$TOOL" --root "$M7" run list 10 --json
+check "primary = most output, cache summed, denials kept" "claude-sonnet-5-5 4100 307 2 2" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["source"]=="delegate:x.jsonl"][0]; print(r["model_id"], r["cache_read"], r["cache_create"], r["denials"], len(r["models"]))')"
+run "$TOOL" --root "$M7" run add 10 --route sonnet --agent wow_tooling --model sonnet --started 2026-10-16T10:00:00Z --duration 60 --source delegate:x.jsonl --models '[{"model_id":"claude-sonnet-5-5","output_tokens":1}]'
+check "a re-add replaces the split" "1" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("select count(*) from item_run_models").fetchone()[0])' "$M7/roadmap/items.sqlite")"
+run "$TOOL" --root "$M7" run add 10 --route sonnet --source delegate:x.jsonl --started 2026-10-16T10:00:00Z --models '[{"output_tokens":1}]'
+exit_is "a models row without model_id is refused" 2 "$RC"
+run "$TOOL" --root "$M7" run add 10 --route haiku --source delegate:y.jsonl --started 2026-10-16T11:00:00Z --models "$MODELS" >/dev/null
+run "$TOOL" --root "$M7" cost --by-model; contains "cost --by-model lists the exact ids" "claude-haiku-5-5" "$OUT"
+run "$TOOL" --root "$M7" dump; contains "dump carries the split" '"models": [{"model_id": "claude-sonnet-5-5"' "$OUT"
+printf '%s' "$OUT" >"$TMP/m7.jsonl"
+M7B="$TMP/m7b"; mkdir -p "$M7B/roadmap"
+run "$TOOL" --root "$M7B" import "$TMP/m7.jsonl"; exit_is "the split imports" 0 "$RC"
+run "$TOOL" --root "$M7B" dump; check "dump -> import -> dump is stable" "$(cat "$TMP/m7.jsonl")" "$OUT"
 
 finish "selftest"

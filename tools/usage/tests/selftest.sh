@@ -9,6 +9,7 @@ source "$HERE/../../tests/harness.sh"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 export WOW_STATE_DIR="$TMP/state"
+export WOW_TRANSCRIPT_ROOTS="$TMP/projects"   # item 572: never scan the real transcripts
 mkdir -p "$WOW_STATE_DIR"
 IN="$WOW_STATE_DIR/statusline-input.json"
 NOW="$(date +%s)"
@@ -276,5 +277,37 @@ i = m.pi_session_info(sys.argv[2])
 print(i["first_user"], i["tokens"], i["first_ts"], i["last_ts"], sep="|")
 PY
 )"
+
+# ---- item 572: per-model tokens from transcripts (main = the session's own file, sub = subagents naming the item)
+PJ="$TMP/projects"; mkdir -p "$PJ/s1/subagents"
+python3 - "$PJ" <<'PY'
+import json, sys
+pj = sys.argv[1]
+def a(mid, model, ts, out, stop="end_turn", side=False, cr=100):
+    return json.dumps({"type": "assistant", "timestamp": ts, "isSidechain": side, "message": {"id": mid, "model": model,
+        "stop_reason": stop, "usage": {"input_tokens": 3, "output_tokens": out, "cache_read_input_tokens": cr,
+        "cache_creation_input_tokens": 10}}})
+with open(f"{pj}/s1.jsonl", "w") as f:
+    f.write("\n".join([json.dumps({"type": "user", "message": {"content": "work on item 77"}}),
+        a("m1", "claude-opus-5-5", "2026-10-16T10:00:00Z", 50), a("m1", "claude-opus-5-5", "2026-10-16T10:00:00Z", 50),
+        a("m2", "claude-haiku-5-5", "2026-10-16T10:01:00Z", 5), a("m3", "claude-opus-5-5", "2026-10-16T12:00:00Z", 999),
+        a("m4", "claude-opus-5-5", "2026-10-16T10:02:00Z", 7, side=True)]) + "\n")
+with open(f"{pj}/s1/subagents/agent-x.jsonl", "w") as f:
+    f.write("\n".join([json.dumps({"type": "user", "message": {"content": "Roadmap item 77: do it"}}),
+        a("s1", "claude-sonnet-5-5", "2026-10-16T10:05:00Z", 16, stop=None),
+        a("s2", "claude-sonnet-5-5", "2026-10-16T10:06:00Z", 40)]) + "\n")
+with open(f"{pj}/s1/subagents/agent-y.jsonl", "w") as f:
+    f.write("\n".join([json.dumps({"type": "user", "message": {"content": "Roadmap item 78"}}),
+        a("y1", "claude-sonnet-5-5", "2026-10-16T10:05:00Z", 1000)]) + "\n")
+PY
+touch -d '2026-10-16 13:00 UTC' "$PJ/s1.jsonl" "$PJ"/s1/subagents/*.jsonl
+printf '%s' '[{"key":"m","item":77,"kind":"main","session":"s1","since":"2026-10-16T09:59:00Z","until":"2026-10-16T11:00:00Z"},{"key":"b","item":77,"kind":"main","since":"2026-10-16T09:59:00Z","until":"2026-10-16T11:00:00Z"},{"key":"s","item":77,"kind":"sub","since":"2026-10-16T09:59:00Z"}]' >"$TMP/rows.json"
+run "$TOOL" models --rows "$TMP/rows.json"; exit_is "models --rows" 0 "$RC"
+check "main: window, dedup by message id, sidechain excluded, most output first" \
+  "claude-opus-5-5:50:100:1 claude-haiku-5-5:5:100:1" \
+  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(" ".join(f"{m["model_id"]}:{m["output_tokens"]}:{m["cache_read"]}:{m["calls"]}" for m in d["m"]))')"
+check "main without a session: a transcript naming the item" "2" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["b"]))')"
+check "sub: only the subagent naming the item; partial output flagged" "claude-sonnet-5-5:56:2:1" \
+  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)["s"]; print(" ".join(f"{m["model_id"]}:{m["output_tokens"]}:{m["calls"]}:{m["partial_calls"]}" for m in d))')"
 
 finish usage
