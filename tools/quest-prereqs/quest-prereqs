@@ -1,0 +1,257 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""quest-prereqs - classify the bot quest ledger's prerequisite-failure heads, emit breadcrumb-fix SQL.
+
+Read-only. The DB is read ONLY through `tools/observe/observe <target> db` (SELECT only); the SQL
+`emit-sql` prints is for review and a later slice to adopt, this tool applies nothing (item 499).
+
+Heads are `characters.bot_problematic_quests` rows with reason prereq_missing/quest_declined, fixed=0,
+minus cascades ("already gave up on") and "exclusive group" rows. The core gates quest Q on (a) the
+abs of Q's quest_template_addon.PrevQuestID and (b) every quest P whose addon NextQuestID = Q, so a
+prerequisite P arrives `via` prev or next. Per (Q,P) the first matching class wins:
+
+  breadcrumb     P's addon BreadcrumbForQuestId>0, or P's title starts "Hero's Call"/"Warchief's Command"
+  class_gated    P has AllowableClasses<>0
+  upstream_fail  P is a step of the same guide and has an unfixed ledger row
+  unexplained    P is a step of the same guide with no ledger row (item 585's set)
+  other_guide    P is a step of some other guide
+  unguided       P is in no guide
+
+`click` and `plumbum` are imported lazily so the pure classify/SQL helpers load under the offline
+test (tools/tests/quest-prereqs.py) with only the standard library.
+"""
+
+import json
+import subprocess
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+
+CLASSES = ["breadcrumb", "class_gated", "upstream_fail", "unexplained", "other_guide", "unguided"]
+
+# One row per (head Q, prerequisite P, via) with every flag the classifier needs.
+SQL = """
+WITH heads AS (
+  SELECT quest_id, SUM(occurrences) occ, MAX(guide_key) gk
+  FROM characters.bot_problematic_quests
+  WHERE reason IN ('prereq_missing','quest_declined') AND fixed=0
+    AND detail NOT LIKE '%already gave up on%' AND detail NOT LIKE 'exclusive group%'
+  GROUP BY quest_id),
+pre AS (
+  SELECT h.quest_id, h.occ, h.gk, ABS(a.PrevQuestID) p, 'prev' via
+  FROM heads h JOIN world.quest_template_addon a ON a.ID=h.quest_id AND a.PrevQuestID<>0
+  UNION ALL
+  SELECT h.quest_id, h.occ, h.gk, n.ID, 'next'
+  FROM heads h JOIN world.quest_template_addon n ON n.NextQuestID=h.quest_id)
+SELECT pre.quest_id AS q, COALESCE((SELECT t.LogTitle FROM world.quest_template t WHERE t.ID=pre.quest_id),'') AS q_title,
+  pre.p AS p, COALESCE((SELECT t.LogTitle FROM world.quest_template t WHERE t.ID=pre.p),'') AS p_title,
+  pre.via AS via, pre.occ AS occ,
+  COALESCE((SELECT b.BreadcrumbForQuestId FROM world.quest_template_addon b WHERE b.ID=pre.p),0) AS p_breadcrumb,
+  COALESCE((SELECT t.LogTitle REGEXP '^(Hero''s Call|Warchief''s Command)' FROM world.quest_template t WHERE t.ID=pre.p),0) AS p_board,
+  COALESCE((SELECT b.AllowableClasses FROM world.quest_template_addon b WHERE b.ID=pre.p),0) AS p_classes,
+  EXISTS(SELECT 1 FROM characters.bot_guide_step g WHERE g.quest_id=pre.p AND g.guide=pre.gk) AS in_same,
+  EXISTS(SELECT 1 FROM characters.bot_guide_step g WHERE g.quest_id=pre.p) AS in_any,
+  EXISTS(SELECT 1 FROM characters.bot_problematic_quests l WHERE l.quest_id=pre.p AND l.fixed=0) AS p_ledgered
+FROM pre ORDER BY pre.quest_id, pre.p, pre.via
+"""
+
+
+def die(reason):
+    sys.stderr.write("quest-prereqs: %s\n" % reason)
+    sys.exit(2)
+
+
+def parse_rows(data):
+    """mysql batch output: a tab-separated header line, then tab-separated rows."""
+    lines = data.decode("utf-8", "replace").split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    if not lines:
+        return []
+    header = lines[0].split("\t")
+
+    def un(v):
+        return v.replace("\\t", "\t").replace("\\n", "\n").replace("\\0", "\0").replace("\\\\", "\\")
+
+    return [dict(zip(header, (un(v) for v in line.split("\t")))) for line in lines[1:]]
+
+
+def fetch(target):
+    from plumbum import local  # lazy: keeps the pure helpers importable without deps
+
+    cmd = local[str(OBSERVE)][str(target), "db", SQL]
+    proc = cmd.popen(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out, _ = proc.communicate()
+    out = out or b""
+    if proc.returncode != 0:
+        tail = out.decode("utf-8", "replace").strip().splitlines()
+        die("observe db failed (exit %d): %s" % (proc.returncode, tail[-1] if tail else "no output"))
+    return parse_rows(out)
+
+
+def _i(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
+
+
+def classify_row(r):
+    """Class of one (Q,P) row; first match wins."""
+    if _i(r["p_breadcrumb"]) > 0 or _i(r["p_board"]):
+        return "breadcrumb"
+    if _i(r["p_classes"]) != 0:
+        return "class_gated"
+    if _i(r["in_same"]):
+        return "upstream_fail" if _i(r["p_ledgered"]) else "unexplained"
+    if _i(r["in_any"]):
+        return "other_guide"
+    return "unguided"
+
+
+def classify(rows):
+    """Rows with typed fields and a `cls`."""
+    out = []
+    for r in rows:
+        out.append({"q": _i(r["q"]), "q_title": r["q_title"], "p": _i(r["p"]), "p_title": r["p_title"],
+                    "via": r["via"], "occ": _i(r["occ"]), "cls": classify_row(r),
+                    "p_breadcrumb": _i(r["p_breadcrumb"])})
+    return out
+
+
+def summarize(items):
+    """[(via, cls, distinct quests, occurrences)] with occurrences summed once per distinct Q."""
+    seen = defaultdict(dict)
+    for it in items:
+        seen[(it["via"], it["cls"])][it["q"]] = it["occ"]
+    order = {c: i for i, c in enumerate(CLASSES)}
+    keys = sorted(seen, key=lambda k: (order[k[1]], k[0]))
+    return [(v, c, len(seen[(v, c)]), sum(seen[(v, c)].values())) for v, c in keys]
+
+
+def class_totals(items):
+    """Each distinct Q counted once, under its first class in CLASSES order (its most fixable blocker)."""
+    best = {}
+    for it in items:
+        cur = best.get(it["q"])
+        if cur is None or CLASSES.index(it["cls"]) < CLASSES.index(cur[0]):
+            best[it["q"]] = (it["cls"], it["occ"])
+    out = {}
+    for cls, occ in best.values():
+        n, o = out.get(cls, (0, 0))
+        out[cls] = (n + 1, o + occ)
+    return {c: out[c] for c in CLASSES if c in out}
+
+
+def emit_sql(items):
+    """Idempotent world SQL for the breadcrumb class (UPDATE / ON DUPLICATE forms only)."""
+    bc = sorted((it for it in items if it["cls"] == "breadcrumb"), key=lambda i: (i["q"], i["p"], i["via"]))
+    heads_of = defaultdict(set)
+    for it in bc:
+        heads_of[it["p"]].add(it["q"])
+    out = [
+        "-- item 499: clear the quest-prerequisite gates a breadcrumb quest puts on its head quest.",
+        "-- Generated by tools/quest-prereqs/quest-prereqs emit-sql; review before adopting, not applied anywhere.",
+        "-- Every statement is idempotent (UPDATE ... WHERE <old value> / INSERT ... ON DUPLICATE KEY UPDATE).",
+        "",
+    ]
+    done = set()
+    for it in bc:
+        q, p, via = it["q"], it["p"], it["via"]
+        if (q, p, via) in done:
+            continue
+        done.add((q, p, via))
+        out.append("-- Q %d '%s' <- breadcrumb P %d '%s' (via %s, %d occurrences)" % (
+            q, it["q_title"], p, it["p_title"], via, it["occ"]))
+        if via == "prev":
+            out.append("UPDATE quest_template_addon SET PrevQuestID=0 WHERE ID=%d AND PrevQuestID IN (%d,-%d);" % (q, p, p))
+        else:
+            out.append("UPDATE quest_template_addon SET NextQuestID=0 WHERE ID=%d AND NextQuestID=%d;" % (p, q))
+        heads = sorted(heads_of[p])
+        if it["p_breadcrumb"] == 0 and len(heads) == 1:
+            out.append("INSERT INTO quest_template_addon (ID, BreadcrumbForQuestId) VALUES (%d,%d) "
+                       "ON DUPLICATE KEY UPDATE BreadcrumbForQuestId=%d;" % (p, q, q))
+        elif it["p_breadcrumb"] != 0:
+            out.append("-- REVIEW: P %d already has BreadcrumbForQuestId=%d; not changed." % (p, it["p_breadcrumb"]))
+        else:
+            out.append("-- REVIEW: P %d gates several heads (%s); BreadcrumbForQuestId not set." % (
+                p, ", ".join(str(h) for h in heads)))
+        out.append("")
+    return "\n".join(out)
+
+
+def op_classify(target, list_class, as_json):
+    items = classify(fetch(target))
+    if list_class:
+        sel = [it for it in items if it["cls"] == list_class]
+        if as_json:
+            print(json.dumps(sel, indent=1))
+            return
+        for it in sorted(sel, key=lambda i: (i["q"], i["p"])):
+            print("%d\t%s\t%d\t%s\t%s\t%d" % (it["q"], it["q_title"], it["p"], it["p_title"], it["via"], it["occ"]))
+        return
+    rows = summarize(items)
+    if as_json:
+        print(json.dumps({"by_via": [dict(zip(("via", "class", "quests", "occurrences"), r)) for r in rows],
+                          "totals": {c: {"quests": n, "occurrences": o} for c, (n, o) in class_totals(items).items()}},
+                         indent=1))
+        return
+    print("%-6s %-14s %8s %12s" % ("via", "class", "quests", "occurrences"))
+    for v, c, n, o in rows:
+        print("%-6s %-14s %8d %12d" % (v, c, n, o))
+    print("\ndistinct quests, each under its first class (a quest with several prerequisites counts once)")
+    for c, (n, o) in class_totals(items).items():
+        print("%-14s %8d %12d" % (c, n, o))
+
+
+def op_emit(target, output):
+    text = emit_sql(classify(fetch(target))) + "\n"
+    if output:
+        Path(output).write_text(text)
+    else:
+        sys.stdout.write(text)
+
+
+def main():
+    import click  # lazy
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    @click.argument("target")
+    @click.pass_context
+    def cli(ctx, target):
+        """quest-prereqs TARGET COMMAND - classify bot-ledger prerequisite heads, emit breadcrumb SQL (item 499).
+
+        TARGET is an observe target: 'live' or a slice name.
+        """
+        ctx.obj = target
+
+    @cli.command()
+    @click.option("--list", "list_class", type=click.Choice(CLASSES), default=None,
+                  help="one line per (Q, Q title, P, P title, via, occurrences) of this class")
+    @click.option("--json", "as_json", is_flag=True, help="emit JSON")
+    @click.pass_obj
+    def classify(target, list_class, as_json):
+        """Table of via x class (distinct quests, occurrences)."""
+        op_classify(target, list_class, as_json)
+
+    @cli.command("emit-sql")
+    @click.option("-o", "--output", default=None, help="write the SQL here (default stdout)")
+    @click.pass_obj
+    def emit_cmd(target, output):
+        """Emit idempotent world SQL clearing the breadcrumb-class gates (not applied)."""
+        op_emit(target, output)
+
+    try:
+        cli()
+    except Exception as e:
+        die("%s: %s" % (type(e).__name__, e))
+
+
+if __name__ == "__main__":
+    main()
