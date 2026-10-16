@@ -29,6 +29,16 @@ describe("worktree guard", () => {
     expect(verdict("git branch -D refs/heads/tooling/foo")).toBe("deny");
   });
 
+  test("ignores text that only mentions a removal; still refuses executed ones (item 575)", () => {
+    expect(verdict("cat > /tmp/x <<'EOF'\ngit worktree remove .claude/worktrees/foo\nEOF")).toBe("allow");
+    expect(verdict('tools/roadmap/roadmap add --what "the git worktree remove .claude/worktrees/ guard misfires"')).toBe("allow");
+    expect(verdict("echo 'git branch -D tooling/foo'")).toBe("allow");
+    expect(verdict('git worktree remove ".claude/worktrees/foo"')).toBe("deny");
+    expect(verdict('bash -c "git worktree remove .claude/worktrees/foo"')).toBe("deny");
+    expect(verdict("bash <<EOF\ngit worktree remove .claude/worktrees/foo\nEOF")).toBe("deny");
+    expect(verdict("git branch -D 'tooling/foo'")).toBe("deny");
+  });
+
   test("allows other git commands, slice/* branches and the isolate CLI", () => {
     expect(verdict("git branch -D slice/foo")).toBe("allow");
     expect(verdict("git worktree list")).toBe("allow");

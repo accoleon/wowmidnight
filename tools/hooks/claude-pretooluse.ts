@@ -130,6 +130,55 @@ function withoutHeredocs(cmd: string): string {
 const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|roadmap\/items\.sqlite$|local_sql_fixes\/)/;
 
 /**
+ * The parts of a Bash command a shell would execute: heredoc bodies are dropped (unless the heredoc feeds
+ * a shell: bash/sh/zsh/eval/source/.), and quoted spans become a placeholder (unless they are the argument
+ * of `bash -c` / `sh -c` / `zsh -c` / `eval`, whose text runs). Roadmap 575.
+ */
+export function executableText(cmd: string): string {
+  // (a) heredoc bodies
+  const lines = cmd.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i]!;
+    out.push(line);
+    const m = /<<-?\s*(['"]?)(\w+)\1/.exec(line);
+    if (!m) continue;
+    const word = m[2]!;
+    const feedsShell = /(?:^|[\s;&|(])(?:bash|sh|zsh|eval|source)\b|(?:^|[\s;&|(])\.\s/.test(line.slice(0, m.index));
+    let j = i + 1;
+    while (j < lines.length && lines[j]!.trim() !== word) j++;
+    if (feedsShell) {
+      for (let k = i + 1; k < Math.min(j + 1, lines.length); k++) out.push(lines[k]!);
+    }
+    i = j; // terminator (or end of input) consumed
+  }
+  const text = out.join("\n");
+
+  // (b) quoted spans
+  let res = "";
+  for (let i = 0; i < text.length; ) {
+    const c = text[i]!;
+    if (c === "\\" && i + 1 < text.length) {
+      res += c + text[i + 1];
+      i += 2;
+      continue;
+    }
+    if (c !== "'" && c !== '"') {
+      res += c;
+      i++;
+      continue;
+    }
+    let j = i + 1;
+    while (j < text.length && text[j] !== c) j += c === '"' && text[j] === "\\" ? 2 : 1;
+    const body = text.slice(i + 1, Math.min(j, text.length));
+    const runs = /(?:\b(?:bash|sh|zsh)\s+(?:-\w+\s+)*-c|\beval)\s*$/.test(res);
+    res += runs ? body : "__Q__";
+    i = j + 1;
+  }
+  return res;
+}
+
+/**
  * Worktree-guard: a raw `git worktree remove` on a `.claude/worktrees/` or `.omp/worktrees/` path,
  * or a forcing `git branch` delete of a `tooling/*` / `isolate/*` branch, is refused. Those trees and
  * branches belong to `tools/isolate/isolate`, whose `remove` refuses unintegrated commits (and whose
@@ -145,13 +194,14 @@ export function isolateWorktreeRefusal(cmd: string): string | undefined {
     "use `tools/isolate/isolate remove <name>` or `hold <name>`.";
 
   // `git worktree remove` naming one of the two isolation layouts (relative or absolute).
-  if (/\bgit\b[^|;&]*\bworktree\s+remove\b/.test(cmd) && /(?:\.claude|\.omp)\/worktrees\//.test(cmd)) {
+  const exe = executableText(cmd);
+  if (/\bgit\b[^|;&]*\bworktree\s+remove\b/.test(exe) && /(?:\.claude|\.omp)\/worktrees\//.test(cmd)) {
     return why;
   }
 
   // `git branch` in a delete/force form naming an owned branch (`tooling/*` or `isolate/*`).
-  if (/\bgit\b[^|;&]*\bbranch\b/.test(cmd)) {
-    const deleting = /(?:^|\s)(?:-D\b|-d\b|--delete\b|--force\b)/.test(cmd);
+  if (/\bgit\b[^|;&]*\bbranch\b/.test(exe)) {
+    const deleting = /(?:^|\s)(?:-D\b|-d\b|--delete\b|--force\b)/.test(exe);
     const owned = /(?:^|[\s"'`])(?:refs\/heads\/)?(?:tooling|isolate)\/[A-Za-z0-9._-]+/.test(cmd);
     if (deleting && owned) return why;
   }
