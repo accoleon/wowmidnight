@@ -1,0 +1,190 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""log-retention - keep the rotated worldserver logs under a fixed size (roadmap item 596).
+
+Over `<logdir>/<name>.log.<stamp>` copies, in order: gzip those older than a day, delete those older
+than 5 days, then delete the oldest by mtime while the total is over the cap. An active `<name>.log`,
+a name without a `.log.` infix and a subdirectory are never touched. One run at a time (flock).
+"""
+
+import fcntl
+import gzip
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+import click
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+UNITS = ("wow-log-retention.service", "wow-log-retention.timer")
+UNIT_DIR = Path(__file__).resolve().parent / "systemd"
+USER_DIR = Path.home() / ".config" / "systemd" / "user"
+DAY = 86400
+GZ_RATIO = 10  # dry-run estimate of a .gz: plain size / 10
+
+
+class Fail(Exception):
+    pass
+
+
+def rotated(logdir: Path):
+    """[(path, size, mtime)] of the rotated copies: regular files with a `.log.` infix."""
+    out = []
+    for e in os.scandir(logdir):
+        if ".log." not in e.name or e.name.endswith(".tmp") or not e.is_file(follow_symlinks=False):
+            continue
+        st = e.stat(follow_symlinks=False)
+        out.append([Path(e.path), st.st_size, st.st_mtime])
+    return out
+
+
+def compress(path: Path) -> int:
+    """gzip path to path.gz atomically (temp in the same dir, fsync, mtime copied); returns the gz size."""
+    final = path.with_name(path.name + ".gz")
+    tmp = path.with_name(path.name + ".gz.tmp")
+    st = path.stat()
+    try:
+        with open(path, "rb") as src, open(tmp, "wb") as raw:
+            with gzip.GzipFile(filename="", fileobj=raw, mode="wb", mtime=int(st.st_mtime)) as gz:
+                shutil.copyfileobj(src, gz, 1 << 20)
+            raw.flush()
+            os.fsync(raw.fileno())
+        os.utime(tmp, ns=(st.st_atime_ns, st.st_mtime_ns))
+        os.rename(tmp, final)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
+    size = final.stat().st_size
+    path.unlink()
+    return size
+
+
+def sweep(logdir: Path, compress_days: float, max_age_days: float, cap: int, dry: bool, now: float) -> dict:
+    files = rotated(logdir)
+    names = {f[0].name for f in files}
+    r = dict(compressed=0, plain_bytes=0, gz_bytes=0, deleted_age=0, deleted_cap=0)
+    # Age first in the plan: a file about to be deleted is not worth compressing.
+    kept = []
+    for f in files:
+        if now - f[2] > max_age_days * DAY:
+            r["deleted_age"] += 1
+            if not dry:
+                f[0].unlink(missing_ok=True)
+        else:
+            kept.append(f)
+    for f in kept:
+        p = f[0]
+        if p.name.endswith(".gz") or now - f[2] <= compress_days * DAY or p.name + ".gz" in names:
+            continue
+        old = f[1]
+        new = max(old // GZ_RATIO, 1) if dry else compress(p)
+        if not dry:
+            f[0] = p.with_name(p.name + ".gz")
+        r["compressed"] += 1
+        r["plain_bytes"] += old
+        r["gz_bytes"] += new
+        f[1] = new
+    total = sum(f[1] for f in kept)
+    for f in sorted(kept, key=lambda f: f[2]):
+        if total <= cap:
+            break
+        total -= f[1]
+        r["deleted_cap"] += 1
+        if not dry:
+            f[0].unlink(missing_ok=True)
+    r["rotated_total_bytes"] = total
+    return r
+
+
+def summary(r: dict) -> str:
+    return (f"log-retention: compressed {r['compressed']} ({r['plain_bytes']} -> {r['gz_bytes']} bytes), "
+            f"deleted-age {r['deleted_age']}, deleted-cap {r['deleted_cap']}, "
+            f"rotated total {r['rotated_total_bytes']} bytes")
+
+
+@click.group()
+def cli():
+    """Compress, age out and cap the rotated worldserver logs."""
+
+
+@cli.command()
+@click.option("--logdir", type=click.Path(file_okay=False), default=None, help="default: <repo>/logs/worldserver")
+@click.option("--dry-run", is_flag=True, help="change nothing; print the summary the run would have")
+@click.option("--json", "as_json", is_flag=True, help="the summary as one JSON object")
+@click.option("--compress-after-days", type=float, default=1, show_default=True)
+@click.option("--max-age-days", type=float, default=5, show_default=True)
+@click.option("--cap-bytes", type=int, default=10737418240, show_default=True)
+def run(logdir, dry_run, as_json, compress_after_days, max_age_days, cap_bytes):
+    """Compress (>1 d), delete (>5 d), then cap the total of the rotated copies."""
+    d = Path(os.path.realpath(logdir or ROOT / "logs" / "worldserver"))
+    if not d.is_dir():
+        raise Fail(f"no such log directory: {d}")
+    with open(d / ".log-retention.lock", "a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            click.echo("log-retention: another run holds the lock")
+            return
+        r = sweep(d, compress_after_days, max_age_days, cap_bytes, dry_run, time.time())
+    click.echo(json.dumps(r) if as_json else summary(r))
+
+
+@cli.command()
+def install():
+    """Symlink the committed units into ~/.config/systemd/user and enable the hourly timer."""
+    USER_DIR.mkdir(parents=True, exist_ok=True)
+    for u in UNITS:
+        link = USER_DIR / u
+        link.unlink(missing_ok=True)
+        link.symlink_to(UNIT_DIR / u)
+    sc = local["systemctl"]
+    sc["--user", "daemon-reload"].run()
+    sc["--user", "enable", "--now", "wow-log-retention.timer"].run()
+    click.echo("log-retention: timer installed")
+
+
+@cli.command()
+def uninstall():
+    """Disable the timer and remove the unit links."""
+    sc = local["systemctl"]
+    sc["--user", "disable", "--now", "wow-log-retention.timer"].run(retcode=None)
+    for u in UNITS:
+        (USER_DIR / u).unlink(missing_ok=True)
+    sc["--user", "daemon-reload"].run(retcode=None)
+    click.echo("log-retention: timer uninstalled")
+
+
+@cli.command()
+def status():
+    """The timer's state, its next run and the last run's summary."""
+    sc = local["systemctl"]
+    _, active, _ = sc["--user", "is-active", "wow-log-retention.timer"].run(retcode=None)
+    _, nxt, _ = sc["--user", "show", "wow-log-retention.timer", "-p", "NextElapseUSecRealtime", "--value"].run(retcode=None)
+    _, last, _ = local["journalctl"]["--user", "-u", "wow-log-retention.service", "-n", "1", "-o", "cat"].run(retcode=None)
+    click.echo(f"timer: {active.strip() or 'unknown'}")
+    click.echo(f"next run: {nxt.strip() or 'none'}")
+    click.echo(f"last run: {last.strip() or 'none'}")
+
+
+def main():
+    try:
+        cli(standalone_mode=False)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except (Fail, OSError) as e:
+        click.echo(f"log-retention: {e}", err=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

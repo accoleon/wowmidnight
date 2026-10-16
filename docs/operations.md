@@ -41,6 +41,10 @@ tail -f logs/worldserver/DBErrors.log                          # world-data warn
 # slice's own logs, or a hand-run:
 tools/log-retention/prune-logs.sh --dry-run                     # what would go
 tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
+# Rotated worldserver logs (`<name>.log.<stamp>`, item 596): `tools/log-retention/log-retention run` gzips
+# copies older than 1 day, deletes those older than 5 days, then deletes the oldest until the rotated
+# total is <= 10 GiB; an active `<name>.log` is never touched. The session sweep and an hourly systemd
+# user timer run it (`log-retention install` once; `log-retention status` = timer state + last summary).
 tail -f logs/bnetserver/Bnet.log
 tail -f logs/extraction.log                                # the extractor's own log
 # worldserver console. One-shot lines go through the Remote Access listener (item 431):

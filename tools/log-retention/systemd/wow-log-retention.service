@@ -1,0 +1,7 @@
+[Unit]
+Description=Compress, age out and cap the rotated worldserver logs
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/accoleon/wowmidnight
+ExecStart=/home/accoleon/wowmidnight/tools/log-retention/log-retention run
