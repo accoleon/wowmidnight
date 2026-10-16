@@ -2224,6 +2224,19 @@ def notify(root, num, state, what=None):
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
     except (OSError, ValueError, subprocess.SubprocessError, SystemExit):
         pass
+    refresh_statusline(root)
+
+
+def refresh_statusline(root):
+    """Re-cache the status-line facts now, detached, so `run:`/`review:` changes with the popup instead of
+    after the status line's 60 s TTL (item 574). A missing script or a failure is ignored."""
+    import shlex
+    try:
+        cmd = shlex.split(os.environ.get("WOW_REFRESH_CMD") or os.path.join(root, "tools/hooks/statusline-refresh.sh"))
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+    except (OSError, ValueError):
+        pass
 
 
 def dispatch_rows(root, reconcile=True):
@@ -2377,6 +2390,13 @@ def _prompt_context(root):
 
 
 def cmd_dispatch(args):
+    rc = _cmd_dispatch(args)
+    if args.dispatch_cmd in ("ready", "clear", "launch"):   # `end` refreshes through notify()
+        refresh_statusline(_root)
+    return rc
+
+
+def _cmd_dispatch(args):
     op = args.dispatch_cmd
     if op == "prompt-context":   # a hook: never fails, silent on any error
         try:

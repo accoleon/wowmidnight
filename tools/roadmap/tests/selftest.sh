@@ -784,7 +784,9 @@ cat >"$TMP/delegate-hang" <<'SH'
 sleep 60
 SH
 chmod +x "$TMP"/usage-stub "$TMP"/notify-stub "$TMP"/delegate-ok "$TMP"/delegate-hang
+printf '#!/usr/bin/env bash\necho refresh >>"%s"\n' "$TMP/refresh.log" >"$TMP/refresh-stub"; chmod +x "$TMP/refresh-stub"
 export ROUTE_JSON="$TMP/route.json" NOTIFY_LOG="$TMP/notify.log" WOW_USAGE_CMD="$TMP/usage-stub" WOW_NOTIFY_CMD="$TMP/notify-stub"
+export WOW_REFRESH_CMD="$TMP/refresh-stub"
 : >"$NOTIFY_LOG"
 echo '{"route": "sonnet", "reason": "fits", "estimate": 9.0}' >"$ROUTE_JSON"
 
@@ -805,6 +807,8 @@ for _ in $(seq 1 40); do [ "$("${D[@]}" status --line)" = "review:10" ] && break
 check "the stub's dispatch end made it review" "review:10" "$("${D[@]}" status --line)"
 contains "the delegate was launched with the item, model and agent" "--route claude --item 10 --model sonnet wow_slice" "$(cat "$TMP/delegate-args.log")"
 contains "the stub notify was called" "item 10: review" "$(cat "$NOTIFY_LOG")"
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/refresh.log" ] && break; sleep 0.2; done
+contains "dispatch changes refresh the status line now (item 574)" "refresh" "$(cat "$TMP/refresh.log" 2>/dev/null)"
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready from review is refused" 2 "$RC"
 printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
 contains "prompt-context for review" "dispatch=review -> read hand-back (brief show 10)" "$(cat "$TMP/pc.out")"
