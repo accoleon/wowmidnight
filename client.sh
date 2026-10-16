@@ -96,7 +96,7 @@ CLIENT_OPS=(
     "button|<left, middle, right> <press, release>|send a bare button event at the current position"
     "client-actions|<name> [args...]|run one recorded client action (tools/client-testing/actions; --list shows them)"
     "run-test|<name-or-path> [args...]|run a .test file of client actions line by line (tools/client-testing/tests, or a path: a slice keeps its scenario in stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test; verbs: client-actions.py --help/--ops)"
-    "addon|[install [--from DIR], dump]|install the test addon into this slice's client tree (--from DIR: a working copy laid out like tools/client-testing/addons, e.g. a slice's stacks/active/<slice>/addon-wip - item 560), or print its SavedVariables dump"
+    "addon|[install [--from DIR] [--secure] [--block FILE], dump]|install the test addon into this slice's client tree (--from DIR: a working copy laid out like tools/client-testing/addons, e.g. a slice's stacks/active/<slice>/addon-wip; --secure: also the item 560 secure carrier - the Blizzard file at this client's build from wow-ui-source + tools/client-testing/secure/WthSecure.lua or --block FILE, loaded by launch --mods Interface), or print its SavedVariables dump"
     "logs|[--which aurora,connection,general,client,launcher,all] [--grep RE] [--lines N]|read the client's own logs"
     "evidence|<label> [--grep RE]|one file: screenshot + the matched log lines + where the server-side answers live"
     "attach|<target> [--character NAME] [--account EMAIL:PASS] [--dry-run]|make this (observer) slice's client play on slice <target>'s worldserver: stop the observer's own servers, join the target's network, relay 1119/8181/8185, set the target realmlist.localAddress to 127.0.0.1, put a character on a second bnet account (default obs@obs:obs; character: --character, else the first offline one of the target's own client account); then launch --portal 127.0.0.1 --account obs@obs:obs.  A target worldserver restart drops both clients"
@@ -1059,6 +1059,12 @@ launch)
             *) die "unknown option for launch: $1" ;;
         esac; shift
     done
+    # The item 560 secure carrier shadows a real Blizzard file: never launch a copy built for another
+    # client build into the mode that loads it.
+    if [ "$mods" = Interface ] || [ "$mods" = Full ]; then
+        rc=0; "$ROOT/tools/client-testing/secure/wth-carrier" check "$FILES" >/dev/null || rc=$?
+        [ "$rc" = 1 ] && die "$("$ROOT/tools/client-testing/secure/wth-carrier" check "$FILES" || true)"
+    fi
     fresh=0
     # A slice whose deploy dir is still the HOST build (seeded by `new`, never rebuilt) would be
     # watched running other code than its tree holds - the launch is when that matters most, so say so
@@ -1356,11 +1362,26 @@ addon)
         install)
             # --from DIR (item 560): a slice cannot write root tools/**, so it iterates on a working
             # copy in its own stack dir; the orchestrator copies the reviewed copy back into tools/.
-            src="$ROOT/tools/client-testing/addons"
-            [ "${2:-}" = --from ] && { src="${3:?addon install --from DIR}"; src="${src%/}"; }
+            src="$ROOT/tools/client-testing/addons"; secure=0; block=""
+            shift
+            while [ $# -gt 0 ]; do
+                case "$1" in
+                    --from)   src="${2:?addon install --from DIR}"; src="${src%/}"; shift ;;
+                    # --secure (item 560): the Blizzard carrier file at this client's build + the
+                    # secure block, loaded untainted only by `launch --mods Interface`.
+                    --secure) secure=1 ;;
+                    --block)  block="${2:?addon install --block FILE}"; secure=1; shift ;;
+                    *) die "unknown option for addon install: $1" ;;
+                esac; shift
+            done
             [ -d "$src/WowTestHarness" ] || die "no WowTestHarness/ under $src"
             cp -a "$src/." "$FILES/Interface/AddOns/" || die "could not copy $src into the client AddOns"
             log "AddOns installed into $FILES/Interface/AddOns (from $src)"
+            if [ "$secure" = 1 ]; then
+                "$ROOT/tools/client-testing/secure/wth-carrier" build "$FILES" ${block:+--block "$block"} \
+                    || die "could not build the secure carrier"
+                log "secure carrier installed: launch with --mods Interface to load it"
+            fi
             find "$FILES/Interface/AddOns" -mindepth 1 -maxdepth 1 -printf '%f\n' | grep -iE 'WowTestHarness|test' | /usr/bin/sed 's/^/  /' || true
             ;;
         dump)
@@ -1432,7 +1453,7 @@ addon)
             python3 "$ROOT/tools/client/savedvars_extract.py" "$sv" "$out"
             info "full dump: $out"
             ;;
-        *) die "usage: client.sh <slice> addon install [--from DIR]|dump" ;;
+        *) die "usage: client.sh <slice> addon install [--from DIR] [--secure] [--block FILE]|dump" ;;
     esac
     ;;
 

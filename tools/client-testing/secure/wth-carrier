@@ -1,0 +1,114 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""wth-carrier - build the SECURE carrier file for a slice client (item 560).
+
+Code in a loose Blizzard interface file, loaded through the Burralis launcher's `--mods Interface`,
+runs untainted (probe: slice wthprobe560, trinitycore docs/evidence/wth-probe-560). The carrier is
+the client's own Blizzard file at the client's exact build, fetched from Gethe/wow-ui-source, with
+the WowTestHarness secure block appended. Blizzard source is never committed: it is fetched per build
+into a cache, and the installed file carries a build stamp that `client.sh launch` checks, so a
+patched client never runs a stale copy that shadows its real file.
+
+    wth-carrier version  <retail-dir>                    the client build (.build.info)
+    wth-carrier build    <retail-dir> [--block FILE]     write the carrier + its stamp
+    wth-carrier check    <retail-dir>                    exit 0 when installed and current, 1 stale, 2 absent
+"""
+from __future__ import annotations
+
+import sys
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+CARRIER = "Interface/AddOns/Blizzard_SharedXMLBase/Flags.lua"   # in the TOC, loads at login (probe)
+UPSTREAM = "https://raw.githubusercontent.com/Gethe/wow-ui-source/{tag}/{path}"
+CACHE = Path.home() / ".cache" / "wowmidnight" / "wow-ui-source"
+MARK = "-- ==== WowTestHarness secure block (item 560) ===="
+
+
+def client_version(retail: Path) -> str:
+    """The active wow row's Version column of <client>/.build.info (one level above _retail_)."""
+    info = retail.parent / ".build.info"
+    if not info.is_file():
+        raise click.ClickException(f"no {info}")
+    lines = info.read_text(errors="replace").splitlines()
+    cols = [c.split("!", 1)[0] for c in lines[0].split("|")]
+    for line in lines[1:]:
+        row = dict(zip(cols, line.split("|")))
+        if row.get("Active") == "1" and row.get("Product", "wow") == "wow" and row.get("Version"):
+            return row["Version"]
+    raise click.ClickException(f"no active wow row with a Version in {info}")
+
+
+def fetch(tag: str, path: str) -> str:
+    cached = CACHE / tag / path
+    if cached.is_file():
+        return cached.read_text()
+    url = UPSTREAM.format(tag=tag, path=path)
+    try:
+        with urllib.request.urlopen(url, timeout=30) as r:
+            text = r.read().decode()
+    except urllib.error.HTTPError as e:
+        raise click.ClickException(f"{url}: HTTP {e.code} (no wow-ui-source tag {tag} yet?)") from e
+    cached.parent.mkdir(parents=True, exist_ok=True)
+    cached.write_text(text)
+    return text
+
+
+def stamp_of(out: Path) -> Path:
+    return out.with_name(out.name + ".wth-build")
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli() -> None:
+    """Build/check the item 560 secure carrier in a slice client's _retail_ dir."""
+
+
+@cli.command()
+@click.argument("retail", type=click.Path(file_okay=False, path_type=Path))
+def version(retail: Path) -> None:
+    """Print the client build."""
+    click.echo(client_version(retail))
+
+
+@cli.command()
+@click.argument("retail", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("--block", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              default=HERE / "WthSecure.lua", show_default=True, help="the secure Lua block to append")
+def build(retail: Path, block: Path) -> None:
+    """Fetch the carrier at the client's build, append BLOCK, install it with a build stamp."""
+    ver = client_version(retail)
+    tag = ver.rsplit(".", 1)[0]                     # 12.1.5.70391 -> wow-ui-source tag 12.1.5
+    original = fetch(tag, CARRIER)
+    out = retail / CARRIER
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(f"{original.rstrip()}\n\n{MARK}\n-- carrier {CARRIER} @ wow-ui-source {tag}, client {ver}\n"
+                   f"{block.read_text()}")
+    stamp_of(out).write_text(ver + "\n")
+    click.echo(f"carrier: {out} (client {ver}, wow-ui-source {tag}, block {block})")
+
+
+@cli.command()
+@click.argument("retail", type=click.Path(exists=True, file_okay=False, path_type=Path))
+def check(retail: Path) -> None:
+    """Exit 0 = installed for this build, 1 = stale (rebuild), 2 = not installed."""
+    out = retail / CARRIER
+    st = stamp_of(out)
+    if not out.is_file() or not st.is_file():
+        click.echo("carrier: absent")
+        sys.exit(2)
+    have, want = st.read_text().strip(), client_version(retail)
+    if have != want:
+        click.echo(f"carrier: STALE - built for {have}, client is {want}; rerun: client.sh <slice> addon install --secure")
+        sys.exit(1)
+    click.echo(f"carrier: ok ({have})")
+
+
+if __name__ == "__main__":
+    cli()

@@ -30,6 +30,7 @@ its ops:
 ./client.sh <name> launch --no-harness # launch with the WowTestHarness overlay parked (clean shots)
 ./client.sh <name> launch --mods Interface # Burralis custom files: _retail_/mappings/*.txt (fileId;path) + _retail_/files/<path> replace Blizzard interface files (item 560)
 ./client.sh <name> addon install --from stacks/active/<name>/addon-wip # install a slice-local working copy of the addons (a slice cannot write tools/**; item 560)
+./client.sh <name> addon install --secure [--block FILE] # + the SECURE carrier (Blizzard_SharedXMLBase/Flags.lua at the client's build from wow-ui-source + tools/client-testing/secure/WthSecure.lua); loaded untainted only by launch --mods Interface, which refuses a stale carrier (tools/client-testing/secure/wth-carrier check) - slices only, never the human's live client (item 560)
 ./client.sh <name> read # decode the addon's encoded state bar (30x1 at 0,0) -> JSON (item 243)
 ./client.sh <name> read --wait-for lfg_role_drawn=3 # poll the bar until that field reads 3
 ./client.sh <obs> attach <target> [--dry-run] | detach # observer client plays on another slice's server; recipe, the realmlist.localAddress trap, and 'enter-world polls the TARGET db when attached': docs/dev-stacks.md -> Cross-slice observer
