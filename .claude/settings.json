@@ -108,7 +108,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/tools/usage/usage handback >/dev/null 2>&1 || true",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/tools/usage/usage handback --hook >/dev/null 2>&1 || true",
             "timeout": 10
           },
           {

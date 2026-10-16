@@ -307,7 +307,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     );
     console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
   }
-  const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback"], { encoding: "utf8", timeout: 10_000 });
+  const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback", "--run-end", String(item)], { encoding: "utf8", timeout: 10_000 });
   if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
   const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });
   const out = `${ah.stdout ?? ""}${ah.stderr ?? ""}`.trim();
@@ -437,8 +437,9 @@ async function main(argv: string[]): Promise<number> {
   console.log(
     turns > 0 ? `\ndelegate cost: $${cost.toFixed(4)}, ${turns} calls, model ${useModel}` : "\ndelegate cost: unavailable",
   );
-  // `usage handback` marks the run's end on every open quota mark, so `roadmap record --commit` splits the
-  // Pro delta into the run and the orchestration after it. Fail-soft: no mark or no reading is no line.
+  // `usage handback --run-end N` marks the run's end on item N's quota mark only (item 582), so
+  // `roadmap record --commit` splits the Pro delta into the run and the orchestration after it.
+  // Fail-soft: no mark, a main mark or no reading is no line.
   if (item !== undefined && turns > 0) {
     const ra = spawnSync(
       join(ROOT, "tools/roadmap/roadmap"),
@@ -447,8 +448,10 @@ async function main(argv: string[]): Promise<number> {
     );
     console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
   }
-  const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback"], { encoding: "utf8", timeout: 10_000 });
-  if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
+  if (item !== undefined) {
+    const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback", "--run-end", String(item)], { encoding: "utf8", timeout: 10_000 });
+    if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
+  }
   // Roadmap 432: a run that ends (or is killed at the cap) without handing its stack back leaves it held.
   if (item !== undefined) {
     const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });

@@ -53,19 +53,35 @@ put_input 3 18000 9 $((DAY * 3))
 run "$TOOL" delta 77; contains "5h reset handled" "5h window reset during run" "$OUT"; absent "no negative delta" "→3%" "$OUT"
 run "$TOOL" delta 999; exit_is "delta without mark -> 2" 2 "$RC"
 
-# ---- handback: the run/after split (hooks run `usage handback` with no item)
+# ---- handback: the run/after split, on the finishing run's own mark only (item 582)
 rm -rf "$WOW_STATE_DIR/usage-marks"
-run "$TOOL" handback; exit_is "handback with no marks -> 0" 0 "$RC"; check "handback with no marks is silent" "" "$OUT"
+run "$TOOL" handback; exit_is "handback without an item -> 2 (item 582)" 2 "$RC"
+run "$TOOL" handback --run-end 78; exit_is "run-end handback with no mark -> 0" 0 "$RC"; check "run-end handback with no mark is silent" "" "$OUT"
 put_input 30 9060 8 $((DAY * 3))
 run "$TOOL" mark 78 start --route sonnet
+run "$TOOL" mark 88 start --route sonnet
 put_input 31 9060 8 $((DAY * 3))
-run "$TOOL" handback; contains "handback names the item" "handback 78: 5h 31%" "$OUT"
+run "$TOOL" handback 78; check "handback names only its item" "handback 78: 5h 31% wk 8%" "$OUT"
+run "$TOOL" mark 88 show; absent "another open mark is untouched (item 582)" '"handback"' "$OUT"
 put_input 32 9060 9 $((DAY * 3))
-run "$TOOL" handback; exit_is "second handback" 0 "$RC"
+run "$TOOL" handback --run-end 78; exit_is "second handback" 0 "$RC"
 put_input 34 9060 9 $((DAY * 3))
 run "$TOOL" delta 78
 check "delta split" "pro 5h 30→34% wk 8→9% (run 5h 30→32% wk 8→9%, after 5h 32→34% wk 9→9%)" "$OUT"
 run "$TOOL" handback 999; exit_is "handback unknown item -> 2" 2 "$RC"
+# --hook: the item comes from the SubagentStop payload's agent .meta.json description, else its first prompt
+mkdir -p "$TMP/sub"
+printf '{"description":"wow_tooling item 88: x"}' >"$TMP/sub/a1.meta.json"; : >"$TMP/sub/a1.jsonl"
+printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a1.jsonl" | { run "$TOOL" handback --hook; printf '%s' "$OUT" >"$TMP/hook.out"; }
+check "hook handback stamps the described item" "handback 88: 5h 34% wk 9%" "$(cat "$TMP/hook.out")"
+run "$TOOL" delta 78; contains "hook handback for 88 leaves 78's run end" "(run 5h 30→32%" "$OUT"
+printf '{"type":"user","message":{"role":"user","content":"brief for #78"}}\n' >"$TMP/sub/a2.jsonl"
+printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a2.jsonl" | { run "$TOOL" handback --hook; printf '%s' "$OUT" >"$TMP/hook.out"; }
+check "hook falls back to the first prompt" "handback 78: 5h 34% wk 9%" "$(cat "$TMP/hook.out")"
+printf '{"type":"user","message":{"role":"user","content":"no number"}}\n' >"$TMP/sub/a3.jsonl"
+printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a3.jsonl" | { run "$TOOL" handback --hook; printf '%s:%s' "$RC" "$OUT" >"$TMP/hook.out"; }
+check "hook with no item is a silent 0" "0:" "$(cat "$TMP/hook.out")"
+rm -f "$WOW_STATE_DIR/usage-marks/88.json"
 rm -f "$WOW_STATE_DIR/usage-marks/78.json"
 
 # ---- route bands (on pace unless wk is changed)
@@ -122,7 +138,7 @@ run "$ROADMAP" --root "$R" record 10 --append-evidence "did it" --commit; exit_i
 run "$ROADMAP" --root "$R" show 10 --fields delivered
 contains "evidence has delta" "did it; pro 5h 26→31% wk 8→9% [mark " "$OUT"
 if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=0; else RC=1; fi; exit_is "open item keeps the mark" 0 "$RC"
-run "$TOOL" handback
+run "$TOOL" handback 10
 put_input 33 9060 9 $((DAY * 3))
 run "$ROADMAP" --root "$R" record 10 --append-evidence "landed" --commit; exit_is "second record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
@@ -233,9 +249,9 @@ put_full 62 20 7.50 s1 claude-opus-5
 hook "now #16" on-prompt
 run "$TOOL" delta 150 --json
 check "switch closes the old main segment" "1,True,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["segments"]; print(len(s), s[0]["ended_at"] is not None, s[0]["h5"], sep=",")')"
-run "$TOOL" handback
+run "$TOOL" handback --run-end 16
 run "$TOOL" delta 16 --json
-check "a plain handback (SubagentStop) leaves a main segment open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
+check "a run-end handback (SubagentStop, delegate) leaves a main segment open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
 put_full 63 20 7.75 s1 claude-opus-5
 hook "back to 150" on-prompt
 run "$TOOL" delta 150 --json

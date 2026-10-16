@@ -7,7 +7,7 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 |---|---|
 | `usage now [--json]` | 5h / weekly percent, resets, reading age (warns on stderr >120 s) |
 | `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed); `start` requires `--route` (item 425) |
-| `usage handback [<item>]` | add the run-ended snapshot to the mark (default: every open mark; none = silent exit 0) |
+| `usage handback <item>` | add the run-ended snapshot to that item's mark only (item 582; no item = exit 2). `--hook` reads the SubagentStop payload (item from the agent's `.meta.json` description, else its first prompt), `--run-end` is delegate's form; both exit 0 silently on no item, no mark or a main mark |
 | `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run"; after a handback `… (run 5h a→b% wk …, after 5h b→c% wk …)` |
 | `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason (a name's value/basis is derived, item 494) |
 | `usage estimates [--json]` | the named estimates: value, n, median, p75, max, source (`data`/`fallback`) |
@@ -37,8 +37,9 @@ Integrations: `roadmap record <id> --commit` appends the delta line (and deletes
 mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints
 `delegate cost: ...` from its own event stream (pi runs `--no-session`, so there is no session file).
 The handback is automatic: the `SubagentStop` hook in `.claude/settings.json` and `tools/delegate/delegate`
-run `usage handback` when a run ends, so the recorded delta splits the run (start..last run end) from the
-orchestration after it (review, integrate, promote, records). The last run end wins; the reading is the
+run `usage handback --hook`/`--run-end <item>` when a run ends - on that run's own mark only, never
+another open item's (item 582) - so the recorded delta splits the run (start..last run end) from the
+orchestration after it (review, integrate, promote, records). The item's last run end wins; the reading is the
 status line's, up to 30 s old.
 
 Test: `tools/usage/tests/selftest.sh`.
@@ -54,7 +55,7 @@ is null. `--if-absent` keeps an open mark: `delegate --item N` and the PreToolUs
 Main-session-only work needs no manual mark either (user 2026-10-09): `usage on-prompt` (UserPromptSubmit)
 opens/resumes a `--route main` mark's segment when a prompt names one open item and closes the session's
 other open main segments; `usage on-session-end` (SessionEnd) closes the session's; `handback --main
-[--session S]` does it by hand; a plain `handback` never touches a main mark. The status line appends each
+[--session S]` does it by hand; a run-end `handback --hook`/`--run-end` never touches a main mark. The status line appends each
 reading to `$STATE/usage-history.jsonl` (~1 week), and `mark <item> start --from-transcript [--transcript P]`
 (run by `roadmap record --commit` when no mark exists) opens the mark at the first transcript prompt naming
 the item, priced from that history.
