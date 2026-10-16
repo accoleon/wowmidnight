@@ -1,14 +1,17 @@
 /**
  * wow_update_third_party_cores - refresh the wowmidnight reference mines from their upstreams.
  *
- * This repository keeps five read-only third-party checkouts for reading, each a clone of
+ * This repository keeps seven read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
  *
  *   third-party-cores/RoleplayCore             github.com/KamiliaBlow/RoleplayCore           master
  *   third-party-cores/Voidspark                github.com/Nasris8583/Voidspark              main
  *   third-party-cores/stefalwow                github.com/stevebone/StefalWoW               master, depth-1
+ *   third-party-cores/LrdPsychoChains-WOW-HUB  github.com/psychochaingang/LrdPsychoChains-WOW-HUB  main, depth-1
  *   third-party-cores/azerothcore-wotlk        github.com/mod-playerbots/azerothcore-wotlk  Playerbot, depth-1
  *     └── modules/mod-playerbots               github.com/mod-playerbots/mod-playerbots     master, depth-1
+ *   third-party-cores/RoleplayCore-12.1-ulatek (no remote)  port/urlatek-12.1 - FROZEN: a local snapshot with
+ *                                              nothing to fetch; listed (branch, head, dirt), never fetched or pulled
  *
  * They are gitignored and never built; refreshing one is a `git fetch` plus an update of the
  * branch, and doing that by hand, session after session, is how a one-off script gets written
@@ -18,6 +21,13 @@
  *
  *   op=pull (default)    fetch every core, then update the clean, expected ones that are behind
  *   op=status            that fetch and report only - nothing is written
+ *   op=mine              per core, the range of its last pull (or `since`..HEAD): the commits whose
+ *                        subject is not in trinitycore's `bots`/`origin/master` (merges dropped), one
+ *                        line each with its shortstat; `stat` adds the per-file stat. Read-only.
+ *
+ * Every pull that moves a HEAD appends `{date, name, from, to}` (full shas) to the gitignored ledger
+ * `third-party-cores/.pull-log.jsonl`; `mine` reads each core's last entry from it (item 568, user
+ * 2026-10-16: a ledger, not ORIG_HEAD, which any later merge/reset in the checkout moves).
  *
  * The update is `git merge --ff-only @{u}`, with one fallback: a depth-1 mirror cannot always
  * prove the ancestry a fast-forward needs (the fetch may bring the new tip alone), and the three
@@ -37,14 +47,19 @@
  * they were read at - so an update reports which of those documents still name the old sha.
  */
 
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import type { CustomToolFactory } from "@oh-my-pi/pi-coding-agent";
 
 /// This concern's op vocabulary; `wow_framework.ts` derives its `<concern>.<verb>` list from it.
-export const OPS = ["pull", "status"] as const;
+export const OPS = ["pull", "status", "mine"] as const;
 
 /// The project's cores, as this repository knows them: path, upstream URL and branch.
-/// `depth1` is how the three mirrors were cloned (a depth-1 clone cannot fast-forward).
-const CORES = [
+/// `depth1` is how the mirrors were cloned (a depth-1 clone cannot fast-forward). `frozen` is a
+/// checkout with no remote at all: reported, never fetched, pulled or mined.
+type Core = { name: string; dir: string; url: string; branch: string; depth1: boolean; frozen?: boolean };
+const CORES: readonly Core[] = [
   {
     name: "RoleplayCore",
     dir: "third-party-cores/RoleplayCore",
@@ -66,6 +81,13 @@ const CORES = [
     branch: "master",
     depth1: true,
   },
+  {
+    name: "LrdPsychoChains-WOW-HUB",
+    dir: "third-party-cores/LrdPsychoChains-WOW-HUB",
+    url: "https://github.com/psychochaingang/LrdPsychoChains-WOW-HUB.git",
+    branch: "main",
+    depth1: true,
+  },
 
   {
     name: "azerothcore-wotlk",
@@ -81,12 +103,27 @@ const CORES = [
     branch: "master",
     depth1: true,
   },
-] as const;
+  {
+    name: "RoleplayCore-12.1-ulatek",
+    dir: "third-party-cores/RoleplayCore-12.1-ulatek",
+    url: "",
+    branch: "port/urlatek-12.1",
+    depth1: false,
+    frozen: true,
+  },
+];
 
 /// Where the findings live, so an update can name the documents that pin the old HEAD.
 const FINDINGS_DIR = "docs/history";
 const MAX_SUBJECTS = 5;
 const MAX_DIRTY_PATHS = 3;
+/// The pull ledger `mine` reads its ranges from (gitignored with the cores).
+const LEDGER = "third-party-cores/.pull-log.jsonl";
+/// Where "already ours" is decided: subjects reachable from these refs of the framework clone.
+const OURS_DIR = "trinitycore";
+const OURS_REFS = ["bots", "origin/master"];
+
+type LedgerEntry = { date: string; name: string; from: string; to: string };
 
 type Report = {
   name: string;
@@ -106,6 +143,7 @@ type Report = {
   updated: string;
   subjects: string[];
   pinnedIn: string[];
+  frozen: boolean;
 };
 
 const factory: CustomToolFactory = (pi) => {
@@ -120,34 +158,140 @@ const factory: CustomToolFactory = (pi) => {
     };
   }
 
+  /// Each core's newest ledger entry (the pull ledger is append-only, so the last line wins).
+  function lastPulls(): Map<string, LedgerEntry> {
+    const last = new Map<string, LedgerEntry>();
+    const path = join(pi.cwd, LEDGER);
+    if (!existsSync(path)) return last;
+    for (const line of readFileSync(path, "utf8").split("\n")) {
+      try {
+        const e = JSON.parse(line) as LedgerEntry;
+        if (e?.name && e.from && e.to) last.set(e.name, e);
+      } catch {
+        // a torn or hand-edited line is skipped, not fatal
+      }
+    }
+    return last;
+  }
+
+  /// op=mine: per core, the commits of its range whose subject is not already ours, with a shortstat.
+  async function mine(wanted: readonly Core[], since: string | undefined, stat: boolean, signal?: AbortSignal) {
+    const text = (t: string) => ({ content: [{ type: "text" as const, text: t }], details: { op: "mine", cores: [] } });
+    const minable = wanted.filter((c) => !c.frozen);
+    if (since && minable.length !== 1) return text("framework cores mine: --since needs --core naming exactly one core");
+    if (!minable.length) return text(`framework cores mine: ${wanted.map((c) => c.name).join(", ")} is frozen (no remote) - nothing to mine`);
+
+    const oursLog = await pi.exec("git", ["-C", OURS_DIR, "log", "--format=%s", ...OURS_REFS], { cwd: pi.cwd, signal });
+    if (oursLog.code !== 0) return text(`framework cores mine: cannot read ${OURS_DIR} ${OURS_REFS.join(" ")}: ${oursLog.stderr.trim()}`);
+    const ours = new Set(oursLog.stdout.split("\n").filter(Boolean));
+
+    const pulls = lastPulls();
+    const lines: string[] = [];
+    let total = 0;
+    const unrecorded: string[] = [];
+    for (const core of minable) {
+      const entry = pulls.get(core.name);
+      const from = since || entry?.from;
+      const to = since ? "HEAD" : entry?.to;
+      if (!from || !to) {
+        unrecorded.push(core.name);
+        continue;
+      }
+      const range = `${from}..${to}`;
+      const short = (sha: string) => (/^[0-9a-f]{40}$/.test(sha) ? sha.slice(0, 10) : sha);
+      const label = `${short(from)}..${short(to)}${since ? "" : ` (pull ${entry!.date.slice(0, 10)})`}`;
+      if ((await git(core.dir, ["merge-base", "--is-ancestor", from, to], signal)).code !== 0) {
+        lines.push(`${core.name}  ${label}  range not connected (a depth-1 refresh dropped the history) - read ${short(to)} by hand`);
+        continue;
+      }
+      const SEP = "\u001e";
+      const log = await git(
+        core.dir,
+        ["log", "--no-merges", `--format=${SEP}%h\t%s`, stat ? "--stat=100" : "--shortstat", range],
+        signal,
+      );
+      if (log.code !== 0) {
+        lines.push(`${core.name}  ${label}  git log failed: ${log.err}`);
+        continue;
+      }
+      const commits = log.out
+        .split(SEP)
+        .filter((c) => c.trim())
+        .map((c) => {
+          const [head, ...body] = c.split("\n");
+          const [sha, ...subj] = head.split("\t");
+          return { sha, subject: subj.join("\t"), body: body.map((l) => l.trimEnd()).filter(Boolean) };
+        });
+      const fork = commits.filter((c) => !ours.has(c.subject));
+      total += fork.length;
+      lines.push(`${core.name}  ${label}  ${commits.length} commit(s), ${fork.length} fork-only, ${commits.length - fork.length} already in ${OURS_REFS.join("/")}`);
+      for (const c of fork) {
+        if (stat) {
+          lines.push(`  ${c.sha} ${c.subject}`);
+          for (const l of c.body) lines.push(`      ${l.trim()}`);
+        } else {
+          const ss = (c.body.at(-1) ?? "")
+            .replace(/ files? changed/, "f")
+            .replace(/ insertions?\(\+\)/, "+")
+            .replace(/ deletions?\(-\)/, "-")
+            .replace(/,/g, "")
+            .trim();
+          lines.push(`  ${c.sha} ${c.subject}${ss ? `  (${ss})` : ""}`);
+        }
+      }
+    }
+    if (unrecorded.length) {
+      lines.push(`no pull recorded in ${LEDGER}: ${unrecorded.join(", ")} (--core NAME --since <sha> mines one by hand)`);
+    }
+    lines.push("", `${minable.length - unrecorded.length} core(s) mined: ${total} fork-only commit(s)`);
+    return text(lines.join("\n"));
+  }
+
   return {
     name: "wow_update_third_party_cores",
     label: "Update third-party cores",
     description:
-      "Update wowmidnight's five read-only third-party reference checkouts - " +
-      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,azerothcore-wotlk} and the playerbots " +
-      "module checked out under that fork's modules/ - instead of hand-rolling git in a session. " +
+      "Update wowmidnight's read-only third-party reference checkouts - " +
+      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,LrdPsychoChains-WOW-HUB,azerothcore-wotlk}, the playerbots " +
+      "module checked out under that fork's modules/, and the frozen (no remote, listed only) " +
+      "RoleplayCore-12.1-ulatek - instead of hand-rolling git in a session. " +
       "It fetches every checkout and reports branch, upstream, behind/ahead, worktree dirt and " +
       "whether the checkout is still the one this project expects; `pull` (the default) then " +
       "updates the clean, expected ones that are behind (fast-forward, or a depth-1 mirror " +
       "refresh on the three shallow clones), `status` stops after the report and writes nothing. " +
       "Anything dirty or diverged is reported, never discarded. `core` narrows the run to one of " +
-      "them. Not for `trinitycore/` (use ./update-trinitycore.sh).",
+      "them. `mine` lists, per core, the commits of its last pull whose subject is not already in " +
+      "trinitycore's bots/origin/master (the fork-only work worth reading). " +
+      "Not for `trinitycore/` (use ./update-trinitycore.sh).",
     parameters: pi.zod.object({
       op: pi.zod
         .enum([...OPS])
         .optional()
-        .describe("pull (default): fetch, then update what is behind, clean and expected · status: fetch and report only"),
+        .describe(
+          "pull (default): fetch, then update what is behind, clean and expected · status: fetch and report only · " +
+            "mine: the fork-only commits of each core's last pull",
+        ),
       core: pi.zod
         .string()
         .optional()
-        .describe("Only this checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, azerothcore-wotlk, mod-playerbots)"),
+        .describe(
+          "Only this checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, LrdPsychoChains-WOW-HUB, " +
+            "azerothcore-wotlk, mod-playerbots, RoleplayCore-12.1-ulatek)",
+        ),
+      since: pi.zod
+        .string()
+        .optional()
+        .describe("mine only, with `core` naming one checkout: mine <since>..HEAD instead of the ledger's last pull"),
+      stat: pi.zod.boolean().optional().describe("mine only: add each commit's per-file stat"),
     }),
 
     async execute(toolCallId, params, onUpdate, _ctx, signal) {
       const op = params.op ?? "pull";
       const only = params.core?.trim().toLowerCase();
-      const wanted = CORES.filter((c) => !only || c.name.toLowerCase().includes(only) || c.dir.includes(only));
+      const exact = CORES.filter((c) => c.name.toLowerCase() === only);
+      const wanted = exact.length
+        ? exact
+        : CORES.filter((c) => !only || c.name.toLowerCase().includes(only) || c.dir.includes(only));
 
       if (!wanted.length) {
         return {
@@ -160,6 +304,8 @@ const factory: CustomToolFactory = (pi) => {
           details: { op, cores: [] },
         };
       }
+
+      if (op === "mine") return mine(wanted, params.since?.trim(), !!params.stat, signal);
 
       onUpdate?.({ content: [{ type: "text", text: `framework cores ${op}` }], details: { phase: "fetch" } });
 
@@ -183,11 +329,14 @@ const factory: CustomToolFactory = (pi) => {
           updated: "",
           subjects: [],
           pinnedIn: [],
+          frozen: !!core.frozen,
         };
         reports.push(report);
 
         if ((await git(core.dir, ["rev-parse", "--git-dir"], signal)).code !== 0) {
-          report.problem = `not cloned here - git clone ${core.depth1 ? "--depth 1 " : ""}${core.url} ${core.dir}`;
+          report.problem = core.frozen
+            ? "not here (a frozen local snapshot - no remote to clone it from)"
+            : `not cloned here - git clone ${core.depth1 ? "--depth 1 " : ""}${core.url} ${core.dir}`;
           continue;
         }
 
@@ -195,6 +344,10 @@ const factory: CustomToolFactory = (pi) => {
         report.branch = (await git(core.dir, ["rev-parse", "--abbrev-ref", "HEAD"], signal)).out || "?";
         report.head = (await git(core.dir, ["rev-parse", "--short", "HEAD"], signal)).out || "?";
         report.oldHead = report.head;
+        report.dirty = (await git(core.dir, ["status", "--porcelain"], signal)).out.split("\n").filter(Boolean);
+        // No remote: nothing to fetch or pull (user 2026-10-16) - the snapshot is listed, not checked.
+        if (core.frozen) continue;
+        const oldFull = (await git(core.dir, ["rev-parse", "HEAD"], signal)).out;
 
         const remote = (await git(core.dir, ["remote", "get-url", "origin"], signal)).out;
         report.remoteOk = remote === core.url;
@@ -205,7 +358,6 @@ const factory: CustomToolFactory = (pi) => {
             : `on branch '${report.branch}', expected '${core.branch}'`;
         }
 
-        report.dirty = (await git(core.dir, ["status", "--porcelain"], signal)).out.split("\n").filter(Boolean);
         report.shallow = (await git(core.dir, ["rev-parse", "--is-shallow-repository"], signal)).out === "true";
 
         // Fetch even for a checkout that failed the identity check: the report is about the
@@ -259,6 +411,15 @@ const factory: CustomToolFactory = (pi) => {
               .filter(Boolean);
             report.behind = 0;
 
+            // The ledger `mine` reads its range from; a write failure must not undo the pull.
+            const newFull = (await git(core.dir, ["rev-parse", "HEAD"], signal)).out;
+            const entry: LedgerEntry = { date: new Date().toISOString(), name: core.name, from: oldFull, to: newFull };
+            try {
+              appendFileSync(join(pi.cwd, LEDGER), `${JSON.stringify(entry)}\n`);
+            } catch (e) {
+              report.updated += ` (ledger not written: ${(e as Error).message})`;
+            }
+
             // The findings quote the HEAD they were read at; name the documents that pin it.
             const grep = await pi.exec("grep", ["-rl", report.oldHead, FINDINGS_DIR], { cwd: pi.cwd, signal });
             report.pinnedIn = grep.stdout.split("\n").filter(Boolean);
@@ -274,6 +435,13 @@ const factory: CustomToolFactory = (pi) => {
       for (const r of reports) {
         if (!r.present) {
           lines.push(`${r.name}  ${r.dir}  absent: ${r.problem}`);
+          continue;
+        }
+        if (r.frozen) {
+          lines.push(
+            `${r.name}  ${r.dir}  ${r.branch} @${r.head}  frozen (no remote)` +
+              (r.dirty.length ? `  DIRTY ${r.dirty.length} file(s)` : "  clean"),
+          );
           continue;
         }
         lines.push(
@@ -294,7 +462,9 @@ const factory: CustomToolFactory = (pi) => {
 
       const updated = reports.filter((r) => r.head !== r.oldHead).length;
       const behind = reports.filter((r) => r.behind > 0).length;
-      const problems = reports.filter((r) => !r.present || !r.remoteOk || !!r.problem || !!r.fetchError).length;
+      const problems = reports.filter(
+        (r) => !r.present || (!r.frozen && (!r.remoteOk || !!r.problem || !!r.fetchError)),
+      ).length;
       lines.push(
         "",
         `${reports.length} core(s): ${updated} updated, ${behind} still behind, ${problems} needing attention` +

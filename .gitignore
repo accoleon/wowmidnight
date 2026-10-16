@@ -67,6 +67,8 @@ __pycache__/
 # The LrdPsychoChains-WOW-HUB superproject - MidnightBotAI's home, read 2026-10-01
 # (docs/third-party-cores/midnightbotai-findings.md).
 /third-party-cores/LrdPsychoChains-WOW-HUB/
+# The `framework cores pull` ledger `cores mine` reads its ranges from (item 568).
+/third-party-cores/.pull-log.jsonl
 # The BalticCore 12.1.0.69587 Windows repack - no source of its own, and its only SQL is a MySQL 8.2
 # datadir under UniServerZ/core/mysql/data/, read 2026-10-03 by mounting a copy in mysql:8.2
 # (docs/third-party-cores/balticcore-findings.md). Globbed because the directory carries the client build.

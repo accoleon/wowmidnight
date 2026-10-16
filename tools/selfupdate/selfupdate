@@ -13,7 +13,9 @@
 #                      (reflink snapshot data.pre-<old>, fast extractors, incremental mmaps from the
 #                      snapshot, DB2 layout gate, jdupes -B dedupe, fs delta reported)
 #   4 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
-# then prints the manual remainder: the bots rebase (a wow_slice job - a brief skeleton is printed),
+# Step 2 skips whenever step 3 will (the image only serves an extract). Then prints the manual remainder:
+# the bots rebase (a wow_slice job - a brief skeleton is printed; `no rebase due` when
+# merge-base bots origin/master is already origin/master),
 # update-client.sh --check for the build-specific constants, and promotion.
 #
 #   --dry-run       print the plan (the same lines, `do` meaning "would run") and change nothing
@@ -64,16 +66,20 @@ step client "$reason" "$ROOT/update-client.sh"
 build="$steam_build"
 [ "$DRY" = 1 ] || build="$(num "$(client_build "$CLIENT")")"
 
+# 3 decides 2: the extract image only serves an extract (item 568 - it was built for nothing when
+# data/ already matched)
+data_build="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
+extract_skip=""; [ ${#FORCE_EXTRACT[@]} -gt 0 ] || [ "$data_build" != "$build" ] || extract_skip="data/ already extracted for build $build"
+
 # 2 extract image
-if out="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build" --check 2>&1)"; then
+if [ -n "$extract_skip" ]; then reason="no extract due (data/ at build $build; --force-extract to rebuild)"
+elif out="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build" --check 2>&1)"; then
     case "$out" in skip:*) reason="${out#skip: }" ;; *) reason="" ;; esac
 else reason=""; fi
 step "extract image" "$reason" "$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build"
 
 # 3 extract
-data_build="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
-reason=""; [ ${#FORCE_EXTRACT[@]} -gt 0 ] || [ "$data_build" != "$build" ] || reason="data/ already extracted for build $build"
-step extract "$reason" "$ROOT/extract-client-data.sh" "${STOP_LIVE[@]}" "${FORCE_EXTRACT[@]}"
+step extract "$extract_skip" "$ROOT/extract-client-data.sh" "${STOP_LIVE[@]}" "${FORCE_EXTRACT[@]}"
 
 # 4 client template
 ct="$(tree_path "$ROOT" stacks/client-template)"
@@ -81,15 +87,26 @@ ct_build="$(num "$(client_build "$ct/client")")"
 reason=""; [ "$ct_build" != "$build" ] || reason="client-template already at build $build"
 step "client template" "$reason" "$ROOT/stack.sh" template --client-only
 
-cat <<MSG
+# The rebase is due only when bots does not already sit on origin/master (item 568).
+tc="$(tree_path "$ROOT" trinitycore)"
+upstream="$(git -C "$tc" rev-parse origin/master 2>/dev/null || true)"
+base="$(git -C "$tc" merge-base bots origin/master 2>/dev/null || true)"
+upshort="$(git -C "$tc" rev-parse --short=12 origin/master 2>/dev/null || echo '?')"
 
-Remaining manual steps (not automated - they need judgement):
+printf '\nRemaining manual steps (not automated - they need judgement):\n'
+if [ -n "$upstream" ] && [ "$base" = "$upstream" ]; then
+    printf '  - bots: on origin/master (%s), no rebase due\n' "$upshort"
+else
+cat <<MSG
   - bots rebase: a wow_slice job, not the main checkout (update-trinitycore.sh --rebase-bots rebases in
     place with no conflict handling). Brief skeleton:
-      "item <N>: rebase the bots branch onto origin/master ($(git -C "$(tree_path "$ROOT" trinitycore)" rev-parse --short=12 origin/master 2>/dev/null || echo '?')) for client build $build.
+      "item <N>: rebase the bots branch onto origin/master ($upshort) for client build $build.
        Read docs/evidence/rebase459/NOTES.md and docs/evidence/rebase533/NOTES.md first (conflict
        classes, resolutions, the verification run). Commit early; evidence under docs/evidence/rebase<N>/;
        acceptance: worldserver --version == the rebased tip, the startcheck/ready gate, a bot login."
+MSG
+fi
+cat <<MSG
   - after the rebase: python3 dev-tools/wowdb2/gen_tables.py ; ./update-client.sh --check (shows the
     constants that still lag: WowTestHarness Interface, wowdb2 tables, data/BUILD, client-template)
   - promotion (tools/framework/framework promote), then ./stack.sh template to refresh the DB template.

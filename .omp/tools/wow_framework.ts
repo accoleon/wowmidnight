@@ -17,7 +17,7 @@ export default cliTool({
   description:
     "The framework hand-off workflow via `tools/framework/framework`: " +
     "`integration report|check|integrate`, `promotion report|check|promote`, `prune report|prune`, " +
-    "`cores pull|status`. Pass the CLI's argv in `args` (the concern then the verb). Every gate is " +
+    "`cores pull|status|mine`. Pass the CLI's argv in `args` (the concern then the verb). Every gate is " +
     "implemented once in `framework/lib/guards.mjs`, so the CLI and `framework/work.sh` refuse exactly " +
     "the same things. Integration/promotion/prune mutate the live surface and belong to the MAIN " +
     "session; a subagent gets a refusal. `tools/framework/framework --help` lists the verbs; " +

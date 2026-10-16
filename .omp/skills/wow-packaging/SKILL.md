@@ -126,7 +126,7 @@ wowmidnight/
 │   │            #   gm-commands-vendored-upstream.md)
 │   └── reference/ # audit notes (azure-vault-audit.md, follower-dungeons.md)
 ├── third-party-cores/ # read-only reference checkouts (gitignored; never built or shipped; the
-│                     #  tools/framework/framework cores pull fetches/updates all five)
+│                     #  tools/framework/framework cores pull fetches/updates them; cores mine lists fork-only commits)
 │   ├── RoleplayCore/ # same upstream base
 │   ├── Voidspark/ # Playerbot V2 port
 │   ├── stefalwow/ # Chromie Time port source

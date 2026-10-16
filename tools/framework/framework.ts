@@ -5,7 +5,7 @@
  *   tools/framework/framework integration report|check|integrate [--branches a,b] [--diagnostics]
  *   tools/framework/framework promotion   report|check|promote   [--diagnostics]
  *   tools/framework/framework prune       report|prune           [--branches a,b]
- *   tools/framework/framework cores       status|pull            [--core NAME]
+ *   tools/framework/framework cores       status|pull|mine       [--core NAME] [--since SHA] [--stat]
  *
  * A host, not an implementation: it runs the same concern modules `wow_framework` runs
  * (`.omp/tools/lib/framework/*.ts`, whose gates are `framework/lib/guards.mjs`), with a real process
@@ -57,6 +57,8 @@ async function main(argv: string[]): Promise<number> {
     const a = rest[i];
     if (a === "--diagnostics") params.diagnostics = true;
     else if (a === "--core") params.core = rest[++i];
+    else if (a === "--since") params.since = rest[++i];
+    else if (a === "--stat") params.stat = true;
     else if (a === "--branches") params.branches = String(rest[++i]).split(",").filter(Boolean);
     else usage(2);
   }
