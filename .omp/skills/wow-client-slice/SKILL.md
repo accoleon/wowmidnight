@@ -10,6 +10,10 @@ headless-only Wayland compositor with no window anywhere - X-free, agent-only; t
 mode instead puts the client on the human's own compositor; its own Wine/Proton prefix, a reflinked
 126 GB tree, its own bnetserver/worldserver): describe a bug, then *observe* it.
 
+**Reading the client's state? Use `.wth` first** (the `wow-client-rpc` skill, item 560): the console
+asks the in-world client and Server.log gets one JSON line - no shot, OCR, typing or /reload. Keep
+shots/records for pixels and motion, and keyinject for the glue screens.
+
 ## Create and drive
 
 The op list is `client.sh`'s own usage block - `./client.sh <name> --help` is the contract; these are

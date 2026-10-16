@@ -1,0 +1,140 @@
+---
+name: wow-client-rpc
+description: Read a real game client's state (target, quest log, LFG, scenario, anything addon Lua can see) and run secure fixed actions from the GM console via `.wth`, with the answer as one JSON line in Server.log - no screenshot, OCR, typing or /reload. Read before any client-side acceptance, any check of "what does the client see", or before adding a new client query or protected action.
+---
+
+# `.wth` - asking the client directly (item 560)
+
+A worldserver GM command sends the client an addon message, the WowTestHarness `RPC.lua` module (or,
+for protected actions, the secure carrier) answers, and the worldserver writes **one** line:
+
+```
+INFO WTH reply req=<id> player=<char> ok=<0|1> json=<compact json>
+```
+
+That line is the evidence. A script asserts on it and exits non-zero on a mismatch; an agent reports
+**the exit status and the reply lines**, never its own reading of a picture (the reason item 559 exists:
+subagents misread and misreported screenshot results). Measured design + taint findings:
+`docs/history/client-rpc-559-2026-10-15.md`, roadmap 560, and the 13-case acceptance script
+`docs/evidence/wth-rpc-560/roundtrip.sh` in the `bots` tree (the worked example for everything below).
+
+## Which tool for which question
+
+| question | use |
+|---|---|
+| what the **server** holds (rows, positions, quest status, currency) | `tools/observe/observe <t> db` / `console` - not the client |
+| what the **client** sees or believes (UI state, quest log as shown, scenario stage, target, LFG popup, tooltip, bags, visible units) | `.wth get` / `.wth eval` |
+| a **protected** action without a keypress (targeting) | `.wth do` (slice + `--mods Interface` only) |
+| login/realm/character screens (not in world) | `client.sh` keyinject + the action DSL (`wow-client-slice`); `.wth` needs an in-world client |
+| pixels, rendering, layout, a cutscene's look | `client.sh shot` / `record` - the only case left for images |
+
+A client-server desync bug is the strongest use: read the DB **and** `.wth` for the same fact and compare.
+
+## Setup
+
+Slice (agent-only client):
+```bash
+./stack.sh new <s> --bots 0 --with-client
+./client.sh <s> addon install            # BEFORE launch, so no /reload is ever needed
+#   ... --secure                          # + the secure carrier, only if you need `.wth do`
+./client.sh <s> launch                   # ... --mods Interface   to load the carrier
+./client.sh <s> enter-world
+tools/observe/observe <s> db "SELECT name FROM characters WHERE online=1"   # the <char> to address
+```
+A slice iterating on the addon itself installs a working copy: `addon install --from
+stacks/active/<s>/addon-wip [--block <WthSecure.lua copy>]` (a slice cannot write `tools/**`).
+
+Live: the commands exist (RBAC 1021, GM level 3), but they answer only for a client running
+`RPC.lua` - the human's own client needs the current `tools/client-testing/addons/WowTestHarness` in its
+`Interface/AddOns`. `.wth do` is **slices only** (user, 2026-10-15): the human's client never launches
+with the carrier. Every `.wth` request is an action in the human's session on live, so ask first.
+
+## The round trip
+
+```bash
+O="tools/observe/observe <s>"
+out=$($O console ".wth get <char> target")                # -> "wth req=17 -> Andra (target)"
+REQ=$(sed -n 's/.*wth req=\([0-9]*\) ->.*/\1/p' <<<"$out")
+[ -n "$REQ" ] || { echo "refused: $out"; exit 1; }      # a refusal is the reason, verbatim
+$O wait --grep "WTH reply req=$REQ " --from boot --timeout 30
+```
+- `--from boot`, not `file`: ids restart at 1 when the worldserver restarts, so an older boot's
+  `req=17` is still in Server.log. Not `now` either: the reply can land before the wait starts.
+  (`roundtrip.sh` instead arms a `--from now` wait before sending - also correct.)
+- Keep the trailing space in the grep (`req=1 ` must not match `req=17`).
+- Parse with `python3 -I`: `re.search(r"ok=(\d) json=(.*)$", line)` then `json.loads`.
+- Refusals printed by the console (no request was sent): `player '<x>' is not online`;
+  `... has not registered the WTHQ addon prefix (WowTestHarness RPC module not loaded)` (install the
+  addon, relaunch); `secure carrier not loaded - launch --mods Interface`; `request text is N bytes,
+  the chat limit is 255`.
+
+## Verbs
+
+| verb | returns |
+|---|---|
+| `.wth get <char> ping` | `{pong, time, build, version}` - the cheap "is the bridge up" check |
+| `.wth get <char> target` | `{exists, name, guid, level, health, healthMax, reaction, classification, isPlayer}` |
+| `.wth get <char> questlog` | `[{questID, title, isComplete, objectives:[{text, finished, numFulfilled, numRequired}]}]` |
+| `.wth get <char> lfg` | `{available, proposal, queued, members}` from `Modules/LFG.lua` |
+| `.wth eval <char> <lua>` | `{results:[...]}` (`ok=1`) or `{err}` (`ok=0`) |
+| `.wth do <char> target <unitOrName>` / `cleartarget` | `{action, arg, exists, isSelf, name, secure:true}` |
+
+### Writing `eval`s that work
+
+- The whole request is <= 255 bytes (`<id>\teval\t<lua>`): about 240 characters of Lua. For a longer
+  probe, build it up in globals over several evals (`WTHX = {}` ... `return WTHX`) - the client's Lua
+  state persists until a reload or relaunch.
+- **Return one table**, not a list of values: `return {zone=GetZoneText(), sub=GetSubZoneText()}`.
+  A `nil` among several return values truncates the list.
+- Filter in Lua; a reply is capped at 64 chunks of 240 bytes (~15 KB) and must complete within 30 s.
+  Past that the server drops it with a WARN and no `WTH reply` line ever appears (the wait times out).
+- A tab inside Lua source is `string.char(9)`; a console line cannot carry one.
+- Useful reads: `C_QuestLog.*` (`IsQuestFlaggedCompleted`, `GetQuestObjectives`),
+  `C_ScenarioInfo.GetScenarioInfo()` / `GetCriteriaInfo(i)`, `C_GossipInfo.GetAvailableQuests()` /
+  `GetOptions()` (while a dialog is open), `GetZoneText()`, `C_Map.GetBestMapForUnit("player")`,
+  `UnitAura`/`C_UnitAuras`, `C_Container.*`, `GetInboxNumItems()`, `GameTooltipTextLeft1:GetText()`,
+  `C_NamePlate.GetNamePlates()` for "which units does the client see".
+
+## What the client will not tell you (measured, 12.1.5)
+
+- **Secret values.** 12.x marks values such as `UnitHealth`/`UnitPower` (even the player's, even out
+  of combat) as secret to addon code: `.wth get` encodes them as `"<secret>"`, and arithmetic on one in
+  `eval` fails (`ok=0`, `attempt to perform arithmetic on a secret number value`). Only a fixed verb in
+  the secure carrier can read one.
+- **Protected actions from `eval`.** `eval` is tainted (`return issecure()` -> `[false]`): a protected
+  call raises ADDON_ACTION_FORBIDDEN, which `pcall` does **not** catch and which can put Blizzard's
+  "blocked" popup on screen. Never call a protected function through `eval`; use `.wth do`.
+- **There is no secure eval.** `loadstring`, `RunScript` and `securecallfunction` of a loaded chunk
+  taint execution even inside the carrier (`*** ForceTaint_Strong ***`), so a `seval` verb was built,
+  measured and removed (user, 2026-10-15). Every protected action is a reviewed fixed verb.
+- **Not in world, no answer.** Glue screens (login, realm, character list) have no addon channel.
+
+## Adding a query or an action
+
+- **A read** (a new `get` verb): add a function to the `Q` table in
+  `tools/client-testing/addons/WowTestHarness/Modules/RPC.lua` (root tooling - a slice edits its
+  `addon-wip` copy and hands the diff back). Encode secrets via the module's `sanitize`/`secret` helpers.
+  Prefer this over a long `eval` once two items need the same read.
+- **A protected action** (a new `do` verb): add it to `tools/client-testing/secure/WthSecure.lua`
+  **and** to the server's allow-list in `HandleWthDoCommand` (`src/server/game/Bots/BotCommands.cpp`,
+  a slice C++ change), then prove it in a slice with the effect read back by a separate `get`. Carrier
+  rules: capture every API as a local at file load; never read a global an addon can write; never call
+  WowTestHarness code; never `loadstring`; reply with `"secure": issecure()`.
+- The carrier is Blizzard's `Blizzard_SharedXMLBase/Flags.lua` at the client's own build, fetched from
+  wow-ui-source by `tools/client-testing/secure/wth-carrier` (cached under `~/.cache/wowmidnight`, never
+  committed) plus `WthSecure.lua`. After a client patch: `addon install --secure` again; `launch --mods
+  Interface` refuses a stale one (`wth-carrier check`: 0 ok, 1 stale, 2 absent). Only the loose file
+  under `_retail_/Interface/AddOns/` works; the launcher's `mappings/` route does not apply.
+
+## Known noise
+
+- Every `.wth do` reply reaches the server twice; the second copy is dropped as
+  `WARN WTH dropped reply req=<n> ... not issued` (cause open on item 560; one hypothesis is that
+  Flags.lua is listed in two Blizzard TOCs, so the carrier loads twice). Do not treat that WARN as a failure.
+- A worldserver restart drops the client: `launch` + `enter-world` again (the addon stays installed).
+
+## Reporting a client acceptance
+
+State the command, the req id and the verbatim `WTH reply` line (or the script's exit status + the path
+of its output file). "The screenshot shows ..." is not evidence when a `.wth` read could answer the
+question. Item 563 turns this into `.test` `expect` steps.
