@@ -79,11 +79,12 @@ the Zygor and video-1 sources they came from. Both retail videos share the same 
 
 ## Visual details (frames 503-1000 s)
 
-- Portal 1 (8:41-9:50) is a dark void **sphere** at ground level with purple tendrils. That matches creature
-  127018.
-- The **exit portal is a large, floating, vertical dark ring with a blue/purple rim**, standing behind Umbric
-  and Alleria at the ending spot. It is a different, much larger object than the stage-3 sphere, so our exit
-  (127018 Void Rift via `SpawnPortal`) has the wrong look; the right entry or display is still to be found.
+- Portal 1 (8:41-9:50) and the exit are both void rifts. **User, 2026-10-15 (verbatim): "The rift portal in
+  Telogrus Rift actually looks correct. It is a large floating void ring object, so 127018 is the correct
+  creature. Additionally, the castbar/spell for Teleport used in Telogrus rift actually looks like the Teleport
+  spell used in The Ghostlands upon clicking the Teleportation Console - it has the same gear spell id."**
+  The exit look is therefore not a delta. The Teleport cast (1325707, item 553 hotfix) should match the
+  Ghostlands Teleportation Console's teleport spell (same gear icon).
 - The scenario ends with the quest tracker reading "Speak with Aysa Cloudsinger in Stormwind to hear the end of
   this tale". Our quest 48962 ender is already Aysa 126332. Video 1 is an older patch, so its Anduin/Embassy
   scene is not the Midnight turn-in.
@@ -100,5 +101,5 @@ the Zygor and video-1 sources they came from. Both retail videos share the same 
 6. Arrival-triggered lines: 142674 on the portal 1 landing, "This void storm..." on the portal 2 landing, and
    "There! Durzaan is..." on the portal 3 landing; check what our script fires and where.
 7. Forge guards (Coruscating Void* mobs at each forge) and the "Stop the Transformation" banner and "Nether-Walker" objective.
-8. Exit portal look: the large ring, not 127018.
+8. ~~Exit portal look~~: 127018 is correct (user). Instead, the Teleport cast should match the Ghostlands Teleportation Console spell (gear icon).
 9. Stormwind exit: retail lands at about -8178.5, 791.3 (43 yd from Aysa); ours lands beside her.
