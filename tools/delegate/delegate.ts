@@ -7,6 +7,7 @@
  *
  *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--cwd DIR] [--item N] "<task>"
  *   tools/delegate/delegate <agent> … -            (the task on stdin)
+ *   tools/delegate/delegate --route claude --item N <agent>   (no task argument: the task is `roadmap brief show N`)
  *
  * The agent is `.pi/agents/<agent>.md` (frontmatter `model`, `thinkingLevel`, `tools`; body = the
  * appended system prompt). Model fallback: the agent's, else `deepseek/deepseek-flash`; thinking: the
@@ -19,6 +20,13 @@
  * agent, model, wall-clock start/end, calls, tokens and the real $ (source `delegate:<log>`; fail-soft), and
  * opens the item's quota mark itself (`usage mark N start --if-absent`), so `roadmap record --commit` gets
  * its run/orchestration split with no manual step. The PreToolUse hook refuses a delegate call without it.
+ *
+ * `--route claude` (roadmap 572) runs the agent as a background `claude -p` on the claude-personal config dir
+ * (`CLAUDE_CONFIG_DIR=~/.claude-personal`, agent `.claude/agents/<agent>.md`, model: `--model`, else the agent's
+ * frontmatter, else sonnet). It needs `--item N` and takes NO task argument: the task is the item's brief
+ * (`roadmap brief`), which must pass `roadmap brief check N` first (exit 2 otherwise, nothing launched); the
+ * run is told to read it and to save a hand-back brief (`roadmap brief set N --source handback`). The
+ * run row is billed to the model's route (sonnet|haiku|opus), with no $ - the roadmap amortizes it from quota.
  *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
  */
@@ -72,15 +80,164 @@ export function runAddArgs(
   ];
 }
 
+// ---- --route claude (roadmap 572): pure helpers, so the tests never launch a model
+
+export const CLAUDE_CONFIG_SUBDIR = ".claude-personal";
+
+/** The FIXED prompt of a claude-route run: the task lives in the brief, never on the command line. */
+export function claudePrompt(n: number): string {
+  return (
+    `You are running roadmap item ${n}. Run \`tools/roadmap/roadmap brief show ${n}\` and do exactly what that brief says. ` +
+    `When finished, write a hand-back brief for the next run to a file and save it with ` +
+    `\`tools/roadmap/roadmap brief set ${n} --file <file> --source handback\` ` +
+    `(sections: Goal, Files, Acceptance, Do not touch, Prior evidence - what was done, what is left, the evidence paths). ` +
+    `End with a concise report.`
+  );
+}
+
+/** The billing route of a Claude model alias or id (item_runs.route is a closed set). */
+export function claudeRoute(model: string): string {
+  const m = /sonnet|haiku|opus/.exec(model.toLowerCase());
+  return m ? m[0] : "other";
+}
+
+/** `claude -p` argv for one background run (the prompt is the last argument). */
+export function claudeArgs(agent: string, model: string | undefined, item: number): string[] {
+  const a = ["-p", "--agent", agent, "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"];
+  if (model) a.push("--model", model);
+  a.push(claudePrompt(item));
+  return a;
+}
+
+export function claudeMarkArgs(item: number, agent: string, model: string): string[] {
+  return ["mark", String(item), "start", "--if-absent", "--route", claudeRoute(model), "--model", model, "--agent", agent];
+}
+
+export function claudeRunAddArgs(
+  item: number,
+  r: { agent: string; model: string; startedMs: number; endedMs: number; turns: number; tokens: number; log: string },
+): string[] {
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+  return [
+    "run", "add", String(item), "--phase", "run", "--route", claudeRoute(r.model), "--model", r.model, "--agent", r.agent,
+    "--started", iso(r.startedMs), "--ended", iso(r.endedMs), "--calls", String(r.turns), "--tokens", String(r.tokens),
+    "--source", `delegate:${basename(r.log)}`,
+  ];
+}
+
+export type ClaudeResult = { final: string; turns: number; tokens: number; cost: number; isError: boolean; seen: boolean };
+
+/** Fold stream-json lines into the final `result` event's facts (the last result wins). */
+export function parseClaudeStream(lines: Iterable<string>): ClaudeResult {
+  const out: ClaudeResult = { final: "", turns: 0, tokens: 0, cost: 0, isError: false, seen: false };
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let ev: any;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev?.type !== "result") continue;
+    out.seen = true;
+    out.final = typeof ev.result === "string" ? ev.result : "";
+    out.turns = Number(ev.num_turns ?? 0);
+    out.cost = Number(ev.total_cost_usd ?? 0);
+    out.tokens = Number(ev.usage?.input_tokens ?? 0) + Number(ev.usage?.output_tokens ?? 0);
+    out.isError = !!ev.is_error || (typeof ev.subtype === "string" && ev.subtype !== "success");
+  }
+  return out;
+}
+
+/** A usage error message for the claude route's argument shape, else undefined. */
+export function claudeUsageError(item: number | undefined, positional: string[]): string | undefined {
+  if (item === undefined) return "--route claude needs --item N (the task is that item's brief)";
+  if (positional.length !== 1) return "--route claude takes <agent> only (no task argument: the task is `roadmap brief show N`)";
+  return undefined;
+}
+
 function usage(code: number): never {
-  const head = readFileSync(new URL(import.meta.url).pathname, "utf8").split("\n").slice(2, 8);
+  const head = readFileSync(new URL(import.meta.url).pathname, "utf8").split("\n").slice(2, 10);
   (code ? console.error : console.log)(head.map((l) => l.replace(/^ \* ?/, "")).join("\n"));
   process.exit(code);
 }
 
+async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, timeoutMin: number): Promise<number> {
+  const file = join(ROOT, ".claude/agents", `${agentName}.md`);
+  if (!existsSync(file)) {
+    console.error(`delegate: no agent ${file}`);
+    return 2;
+  }
+  const bc = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "check", String(item)], { encoding: "utf8", timeout: 15_000 });
+  if (bc.status !== 0) {
+    console.error(`${bc.stdout ?? ""}${bc.stderr ?? ""}`.trim());
+    console.error(`delegate: item ${item} has no passing brief (roadmap brief set/check ${item}); nothing launched`);
+    return 2;
+  }
+  if (bc.stdout?.trim()) console.log(bc.stdout.trim());
+  const agent = parseAgent(agentName, readFileSync(file, "utf8"));
+  const useModel = model ?? agent.model ?? "sonnet";
+
+  const logDir = join(process.env.WOW_STATE_DIR ?? join(homedir(), ".cache/wowmidnight"), "delegate");
+  mkdirSync(logDir, { recursive: true });
+  const logPath = join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${agentName}.jsonl`);
+  const log = createWriteStream(logPath);
+  const mk = spawnSync(join(ROOT, "tools/usage/usage"), claudeMarkArgs(item, agentName, useModel), { encoding: "utf8", timeout: 10_000 });
+  if (mk.status === 0 && mk.stdout?.trim()) console.log(mk.stdout.trim());
+
+  const lines: string[] = [];
+  let buf = "", stderr = "";
+  const startedMs = Date.now();
+  const res = await superviseProcess({
+    command: "claude",
+    args: claudeArgs(agentName, useModel, item),
+    cwd,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName },
+    timeoutMs: timeoutMin * 60_000,
+    onStdout: (chunk) => {
+      log.write(chunk);
+      buf += chunk;
+      const parts = buf.split("\n");
+      buf = parts.pop() ?? "";
+      lines.push(...parts);
+    },
+    onStderr: (chunk) => {
+      stderr += chunk;
+    },
+  });
+  lines.push(buf);
+  await new Promise<void>((resolve) => log.end(resolve));
+  const r = parseClaudeStream(lines);
+  const failed = res.exitCode !== 0 || res.timedOut || res.aborted || !!res.spawnError || r.isError || !r.seen;
+  console.log(r.final || "(no final report)");
+  if (failed) {
+    const why = res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : stderr.trim().split("\n").slice(-3).join(" | "));
+    console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);
+  }
+  console.log(r.seen ? `\ndelegate cost: $${r.cost.toFixed(4)} API-equivalent, ${r.turns} turns, model ${useModel}` : "\ndelegate cost: unavailable");
+  if (r.seen && r.turns > 0) {
+    const ra = spawnSync(
+      join(ROOT, "tools/roadmap/roadmap"),
+      claudeRunAddArgs(item, { agent: agentName, model: useModel, startedMs, endedMs: Date.now(), turns: r.turns, tokens: r.tokens, log: logPath }),
+      { encoding: "utf8", timeout: 15_000 },
+    );
+    console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
+  }
+  const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback"], { encoding: "utf8", timeout: 10_000 });
+  if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
+  const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });
+  const out = `${ah.stdout ?? ""}${ah.stderr ?? ""}`.trim();
+  if (out) console.error(out);
+  console.log(
+    `\n[delegate: route=claude agent=${agentName} model=${useModel} turns=${r.turns} tokens=${r.tokens} ` +
+      `cost=$${r.cost.toFixed(4)} exit=${res.exitCode} log=${logPath}]`,
+  );
+  return failed ? 1 : 0;
+}
+
 async function main(argv: string[]): Promise<number> {
   let model: string | undefined, thinking: string | undefined, cwd = ROOT, timeoutMin = DEFAULT_TIMEOUT_MIN;
-  let item: number | undefined;
+  let item: number | undefined, route = "pi";
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -90,7 +247,17 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--cwd") cwd = resolve(argv[++i]);
     else if (a === "--timeout-min") timeoutMin = Number(argv[++i]);
     else if (a === "--item") item = Number(argv[++i]);
+    else if (a === "--route") route = argv[++i];
     else pos.push(a);
+  }
+  if (route !== "pi" && route !== "claude") usage(2);
+  if (route === "claude") {
+    const bad = claudeUsageError(item, pos);
+    if (bad || !Number.isInteger(item) || (item as number) <= 0 || !(timeoutMin > 0)) {
+      console.error(`delegate: ${bad ?? "bad --item / --timeout-min"}`);
+      return 2;
+    }
+    return mainClaude(pos[0], item as number, model, cwd, timeoutMin);
   }
   if (pos.length !== 2 || !(timeoutMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
   const [agentName, taskArg] = pos;

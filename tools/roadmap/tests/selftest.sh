@@ -459,7 +459,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 5 after the write" "5" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 6 after the write" "6" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -602,5 +602,103 @@ check "segment pcts: run 5h delta 5, after 5h delta 2" "5.0,2.0" "$(printf '%s' 
 run "$TOOL" --root "$B" run list 31 --json
 check "session row: deepseek, 45 minutes from the timestamps" "deepseek,2700,165" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; x=json.load(sys.stdin)[0]; print(x["route"], x["duration_s"], x["tokens"], sep=",")')"
 run "$TOOL" --root "$B" check; exit_is "check green after backfill" 0 "$RC"
+
+# ------------------------------------------------------------------ schema 6: item_briefs (item 572)
+GOOD="$TMP/good.md"
+cat >"$GOOD" <<'MD'
+## Goal
+Do the thing.
+
+## Source map
+- tools/x:10 fn
+
+## Files
+- tools/x
+
+## Acceptance
+```
+bash tools/x/test.sh    # expected: 0 failed
+```
+
+## Do not touch
+roadmap/items.sqlite
+
+## Prior evidence
+docs/evidence/foo/NOTES.md
+MD
+BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/items.sqlite"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
+run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
+run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
+check "migration creates item_briefs at version 6" "6 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
+
+run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
+run "$TOOL" --root "$BR" brief set 10 --file "$GOOD"; exit_is "brief set" 0 "$RC"; contains "set names rev 1" "rev 1 (main)" "$OUT"
+printf '%s\n' "## Goal" "second" | "$TOOL" --root "$BR" brief set 10 --file - --source handback >/dev/null
+run "$TOOL" --root "$BR" brief show 10; contains "show defaults to the latest rev" "second" "$OUT"
+run "$TOOL" --root "$BR" brief show 10 --rev 1; contains "show --rev 1" "Do the thing." "$OUT"
+run "$TOOL" --root "$BR" brief show 10 --rev 9; exit_is "show an absent rev" 2 "$RC"
+run "$TOOL" --root "$BR" brief show 10 --json
+check "show --json fields" "10 2 handback" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["body"] and d["created_at"]; print(d["num"], d["rev"], d["source"])')"
+run "$TOOL" --root "$BR" brief log 10; contains "log lists rev 1" "rev 1 " "$OUT"; contains "log lists the handback source" "handback" "$OUT"
+printf '' | "$TOOL" --root "$BR" brief set 10 --file - >/dev/null 2>&1 && printf 'FAIL  empty brief accepted\n' >&2 && FAILED=1 || printf 'PASS  empty brief refused\n'
+run "$TOOL" --root "$BR" brief set 999 --file "$GOOD"; exit_is "brief set on a missing item" 2 "$RC"
+EDT="$TMP/ed.sh"
+# shellcheck disable=SC2016  # the editor stub body is single-quoted on purpose
+printf '#!/bin/sh\nprintf "## Goal\\nedited\\n" >"$1"\n' >"$EDT"; chmod +x "$EDT"
+EDITOR="$EDT" "$TOOL" --root "$BR" brief edit 10 >/dev/null
+run "$TOOL" --root "$BR" brief show 10; contains "edit saves a new rev" "edited" "$OUT"
+check "three revs after edit" "3" "$("$TOOL" --root "$BR" brief log 10 | grep -c '^rev ')"
+
+"$TOOL" --root "$BR" dump >"$TMP/b1.jsonl"
+contains "dump carries brief rows" '"kind": "brief"' "$(cat "$TMP/b1.jsonl")"
+"$TOOL" --root "$TMP/brt" import "$TMP/b1.jsonl" >/dev/null
+"$TOOL" --root "$TMP/brt" dump >"$TMP/b2.jsonl"
+check "dump/import round-trips briefs byte for byte" "$(cat "$TMP/b1.jsonl")" "$(cat "$TMP/b2.jsonl")"
+run "$TOOL" --root "$BR" check; exit_is "check green with briefs" 0 "$RC"
+run "$TOOL" --root "$BR" vocab; contains "vocab lists item_briefs" "item_briefs" "$OUT"
+
+# orphan row / non-contiguous revs: check refuses
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("insert into item_briefs values (999,1,\"x\",\"2026-01-01T00:00:00Z\",\"\")"); c.commit()' "$BR/roadmap/items.sqlite"
+run "$TOOL" --root "$BR" check; exit_is "check refuses an orphan brief" 1 "$RC"; contains "orphan named" "brief #999" "$OUT"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("delete from item_briefs where num=999"); c.execute("delete from item_briefs where num=10 and rev=2"); c.commit()' "$BR/roadmap/items.sqlite"
+run "$TOOL" --root "$BR" check; exit_is "check refuses a rev gap" 1 "$RC"; contains "gap named" "contiguous" "$OUT"
+printf '%s\n' '{"kind": "brief", "num": 999, "rev": 1, "created_at": "x", "source": "", "body": "b"}' >>"$TMP/b1.jsonl"
+run "$TOOL" --root "$TMP/brt2" import "$TMP/b1.jsonl"; exit_is "import refuses an orphan brief" 2 "$RC"
+
+# brief check: the hard gate and the warnings
+run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; exit_is "good brief passes" 0 "$RC"; absent "good brief: no warning" "warning" "$OUT"
+for sec in Goal Files Acceptance "Do not touch"; do
+    python3 - "$GOOD" "$TMP/bad.md" "$sec" <<'PY'
+import re, sys
+body = open(sys.argv[1]).read()
+parts = re.split(r"(?m)^(?=## )", body)
+open(sys.argv[2], "w").write("".join(p for p in parts if not p.startswith("## " + sys.argv[3])))
+PY
+    run "$TOOL" --root "$BR" brief check 10 --file "$TMP/bad.md"
+    exit_is "missing $sec fails" 1 "$RC"; contains "names $sec" "## $sec" "$OUT"
+done
+sed 's/expected/result/' "$GOOD" >"$TMP/bad.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/bad.md"; exit_is "Acceptance without expected fails" 1 "$RC"; contains "names expected" "expected" "$OUT"
+python3 - "$GOOD" "$TMP/bad.md" <<'PY'
+import re, sys
+b = open(sys.argv[1]).read()
+open(sys.argv[2], "w").write(re.sub(r"(?s)```.*?```", "run it, expected: ok", b))
+PY
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/bad.md"; exit_is "Acceptance without a command fails" 1 "$RC"; contains "names the command" "no command" "$OUT"
+sed 's/^## Do not touch/## Do-not-touch/' "$GOOD" >"$TMP/alt.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/alt.md"; exit_is "Do-not-touch spelling accepted" 0 "$RC"
+python3 - "$GOOD" "$TMP/warn.md" <<'PY'
+import re, sys
+b = open(sys.argv[1]).read()
+b = re.sub(r"(?s)## Source map.*?(?=## )", "", b)
+b = re.sub(r"(?s)## Prior evidence.*", "", b)
+open(sys.argv[2], "w").write(b)
+PY
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/warn.md"; exit_is "warnings do not fail" 0 "$RC"
+contains "warns without Source map" "Source map" "$OUT"; contains "warns without Prior evidence" "Prior evidence" "$OUT"
+run "$TOOL" --root "$BR" brief set 10 --file "$GOOD" >/dev/null
+run "$TOOL" --root "$BR" brief check 10; exit_is "check N reads the latest rev" 0 "$RC"
 
 finish "selftest"

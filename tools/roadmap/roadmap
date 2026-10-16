@@ -45,6 +45,9 @@ Commands:
   stats     counts per region/lifecycle
   vocab     the closed vocabulary (lifecycle enum, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
+  brief     `brief show|set|edit|check|log <num>`: the versioned task brief (item_briefs, schema 6) a
+            delegated run reads; `brief check` is the hard format gate (Goal, Files, Acceptance with a
+            command and an "expected", Do not touch; warns without Source map / Prior evidence)
   run       `run add <num> --route R …` / `run list [<num>]`: per-run cost + wall-clock facts (item_runs)
   cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
   rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
@@ -133,10 +136,11 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
+BRIEF_FIELDS = ("num", "rev", "created_at", "source", "body")
 RUN_FIELDS = ("num", "phase", "route", "model", "agent", "started_at", "ended_at", "duration_s", "tool_calls",
               "tokens", "usd_api", "pro_5h_pct", "pro_wk_pct", "source", "note")
 RATE_DEFAULTS = (
@@ -191,7 +195,19 @@ RUNS_STATEMENTS = (
     " FROM item_runs GROUP BY agent, model, phase",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
+# Schema 6 (item 572): the versioned brief - the task text a delegated run reads; rev is max+1 per item.
+BRIEFS_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_briefs ("
+    " num INTEGER NOT NULL REFERENCES items(num),"
+    " rev INTEGER NOT NULL,"
+    " body TEXT NOT NULL,"
+    " created_at TEXT NOT NULL,"
+    " source TEXT NOT NULL DEFAULT '',"
+    " PRIMARY KEY (num, rev))",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
 SCHEMA_STATEMENTS = (
+    "DROP TABLE IF EXISTS item_briefs",
     "DROP VIEW IF EXISTS agent_cost",
     "DROP VIEW IF EXISTS item_cost",
     "DROP VIEW IF EXISTS route_cost",
@@ -227,7 +243,7 @@ SCHEMA_STATEMENTS = (
     " WHEN i.lifecycle IN ('open','partial','blocked','parked') THEN 'open'"
     " ELSE 'done' END AS region"
     " FROM items i",
-) + RUNS_STATEMENTS
+) + RUNS_STATEMENTS + BRIEFS_STATEMENTS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -488,7 +504,7 @@ def run_sort_key(r):
     return (r["num"], r.get("started_at") or "", r.get("phase") or "", r.get("source") or "")
 
 
-def jsonl_text(records, runs=(), rates=()):
+def jsonl_text(records, runs=(), rates=(), briefs=()):
     """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
     the git textconv. Schema 3 appends the run facts and the cost rates as extra kinds AFTER the items
     (`{"kind":"run",...}` sorted by num/started_at/phase/source, then `{"kind":"rate",...}` by key), so an
@@ -499,6 +515,8 @@ def jsonl_text(records, runs=(), rates=()):
               for r in sorted(runs, key=run_sort_key)]
     lines += [json.dumps({"kind": "rate", "key": r["key"], "value": r["value"], "note": r.get("note") or ""},
                          ensure_ascii=False) for r in sorted(rates, key=lambda r: r["key"])]
+    lines += [json.dumps({"kind": "brief", **{k: b.get(k) for k in BRIEF_FIELDS}}, ensure_ascii=False)
+              for b in sorted(briefs, key=lambda b: (b["num"], b["rev"]))]
     return ("\n".join(lines) + "\n") if lines else ""
 
 
@@ -508,11 +526,11 @@ def parse_jsonl(text, where=MASTER_REL):
 
 
 def parse_stream(text, where=MASTER_REL):
-    """JSONL -> (records, runs, rates), the reader `import` uses: one record per non-empty line, every
+    """JSONL -> (records, runs, rates, briefs), the reader `import` uses: one record per non-empty line, every
     field defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a
     stale stream is refused instead of silently losing its ordering. Lines with a `kind` of `run` or
     `rate` are the schema-3 cost facts."""
-    records, runs, rates = [], [], []
+    records, runs, rates, briefs = [], [], [], []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -535,6 +553,11 @@ def parse_stream(text, where=MASTER_REL):
                 raise UsageError(f"{where}:{n}: a rate line is {{key, value, note}}")
             rates.append({"key": rec["key"], "value": rec["value"], "note": rec.get("note") or ""})
             continue
+        if kind == "brief":
+            if set(rec) != set(BRIEF_FIELDS):
+                raise UsageError(f"{where}:{n}: a brief line is {{{', '.join(BRIEF_FIELDS)}}}")
+            briefs.append({k: rec[k] for k in BRIEF_FIELDS})
+            continue
         if kind is not None:
             raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
         if "verified" in rec:   # a pre-schema-5 dump: delivered+yes is now the lifecycle `verified`
@@ -545,7 +568,7 @@ def parse_stream(text, where=MASTER_REL):
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
                              f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return canonical_records(records), runs, rates
+    return canonical_records(records), runs, rates, briefs
 
 
 def write_item(con, rec):
@@ -574,7 +597,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -639,12 +662,12 @@ ITEMS_UPGRADE_5 = (
 
 
 def ensure_schema(con):
-    """Upgrade a schema-2/3 master in place to schema 4 (2: the runs tables, the rates and the cost views;
-    3: the `agent` column); refuse any other version. Returns the version it upgraded from, or None."""
+    """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
+    views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4):
+    if version not in (2, 3, 4, 5):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -659,7 +682,8 @@ def ensure_schema(con):
             if any(r[1] == "verified" for r in con.execute("PRAGMA table_info(items)")):
                 for stmt in ITEMS_UPGRADE_5:
                     con.execute(stmt)
-            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+            for stmt in BRIEFS_STATEMENTS:   # 5 -> 6: item_briefs (also sets user_version)
+                con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
     return version
@@ -694,7 +718,21 @@ def read_cost_tables(root):
     return runs, rates
 
 
-def create_master(root, records, runs=(), rates=()):
+def read_briefs(root):
+    """The brief rows of the master, by (num, rev); [] for a pre-schema-6 master."""
+    con = connect_db(db_path(root))
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 6:
+            return []
+        return [dict(r) for r in con.execute(
+            "SELECT " + ",".join(BRIEF_FIELDS) + " FROM item_briefs ORDER BY num, rev")]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+
+
+def create_master(root, records, runs=(), rates=(), briefs=()):
     """`import`: rebuild the database from scratch (the schema drops and recreates every table). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
     recs = canonical_records(records)
@@ -713,6 +751,9 @@ def create_master(root, records, runs=(), rates=()):
                             [(r["num"], d) for r in recs for d in r.get("depends_on") or []])
             for run in sorted(runs, key=run_sort_key):
                 insert_run(con, run)
+            for b in sorted(briefs, key=lambda b: (b["num"], b["rev"])):
+                con.execute("INSERT INTO item_briefs (" + ",".join(BRIEF_FIELDS) + ") VALUES (?,?,?,?,?)",
+                            [b[k] for k in BRIEF_FIELDS])
             for rate in rates:
                 con.execute("INSERT OR REPLACE INTO cost_rates (key, value, note) VALUES (?, ?, ?)",
                             (rate["key"], rate["value"], rate.get("note") or ""))
@@ -1314,6 +1355,7 @@ def cmd_check(args):
     records = load_master(_root)
     findings, warnings = check_records(records, load_archives(_root))
     findings += check_runs(read_cost_tables(_root)[0], {r["num"] for r in records})
+    findings += check_briefs_rows(read_briefs(_root), {r["num"] for r in records})
     if args.json:
         print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
@@ -1386,6 +1428,8 @@ def cmd_vocab(args):
                           "percentage points; usd_amortized derived from cost_rates",
                  "rates": [k for k, _v, _n in RATE_DEFAULTS],
                  "views": ["item_cost", "route_cost"]},
+        "briefs": {"table": "item_briefs", "fields": list(BRIEF_FIELDS), "rev": "1..n per item, set = max+1",
+                   "hard_sections": list(BRIEF_HARD), "warn_sections": list(BRIEF_WARN)},
         "status_cell": "lifecycle + (<note>) + nothing else; verified is a lifecycle",
     }
     if args.json:
@@ -1415,6 +1459,9 @@ def cmd_vocab(args):
         + "   rates: " + ", ".join(k for k, _v, _n in RATE_DEFAULTS))
     say("  usd_api = real $ (deepseek) / API-equivalent $ (Claude); pro_*_pct = quota points; "
         "views item_cost, route_cost")
+    say()
+    say("briefs (item_briefs): " + ", ".join(BRIEF_FIELDS) + "   rev 1..n per item; `roadmap brief check` gate: "
+        + ", ".join(BRIEF_HARD))
     say()
     say("pointer: " + "   ".join(f"{k}<n> = {v}" for k, v in ARCHIVE_REL.items())
         + "   — = no archived line")
@@ -1480,15 +1527,16 @@ def cmd_import(args):
         except OSError as exc:
             die_usage(f"cannot read {src}: {exc}")
         where = src
-    records, runs, rates = parse_stream(text, where)
+    records, runs, rates, briefs = parse_stream(text, where)
     if not records:
         die_usage(f"{where}: no records")
     findings, _warnings = check_records(records, load_archives(_root))
     findings += check_runs(runs, {r["num"] for r in records})
+    findings += check_briefs_rows(briefs, {r["num"] for r in records})
     if findings:
         die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
-    create_master(_root, records, runs, rates)
-    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s) from {where} -> {MASTER_REL}")
+    create_master(_root, records, runs, rates, briefs)
+    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s) from {where} -> {MASTER_REL}")
     if args.json:
         print(json.dumps({"ok": True, "records": len(records), "master": MASTER_REL}, indent=2))
     return EXIT_OK
@@ -1504,7 +1552,7 @@ def cmd_dump(args):
         runs, rates = read_cost_tables(_root)
         # a default rate is implied (import seeds it), so only an edited one is a dump line
         rates = [r for r in rates if (r["key"], r["value"], r["note"]) not in RATE_DEFAULTS]
-        sys.stdout.write(jsonl_text(load_master(_root), runs, rates))
+        sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root)))
     return EXIT_OK
 
 
@@ -1607,6 +1655,22 @@ def upsert_run(con, run):
             return "updated"
     insert_run(con, run)
     return "inserted"
+
+
+def check_briefs_rows(briefs, known):
+    """Findings for brief rows: each names an existing item, revs are 1..n contiguous per item."""
+    findings, revs = [], {}
+    for b in briefs:
+        if b["num"] not in known:
+            findings.append(f"brief #{b['num']} rev {b['rev']}: no such item")
+        if not isinstance(b["rev"], int) or isinstance(b["rev"], bool) or b["rev"] < 1:
+            findings.append(f"brief #{b['num']}: rev {b['rev']!r} is not a positive integer")
+            continue
+        revs.setdefault(b["num"], []).append(b["rev"])
+    for num, rs in sorted(revs.items()):
+        if sorted(rs) != list(range(1, len(rs) + 1)):
+            findings.append(f"brief #{num}: revs {sorted(rs)} are not 1..{len(rs)} contiguous")
+    return findings
 
 
 def check_runs(runs, known):
@@ -1793,6 +1857,166 @@ def cmd_rate(args):
     else:
         print_rows(rates, ["key", "value", "note"])
     return EXIT_OK
+
+
+# ---------------------------------------------------------------- briefs (item_briefs)
+
+BRIEF_HARD = ("Goal", "Files", "Acceptance", "Do not touch")
+BRIEF_WARN = ("Source map", "Prior evidence")
+
+
+def _norm_heading(text):
+    return re.sub(r"\s+", " ", re.sub(r"[-_:]+", " ", text.lower())).strip()
+
+
+def brief_sections(body):
+    """{normalized heading: section text} of the `## ` sections of a markdown brief (headings inside a
+    fenced code block do not count)."""
+    sections, cur, fenced = {}, None, False
+    for line in body.splitlines():
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        m = None if fenced else re.match(r"##\s+(.+?)\s*#*\s*$", line)
+        if m:
+            cur = _norm_heading(m.group(1))
+            sections.setdefault(cur, [])
+        elif cur is not None:
+            sections[cur].append(line)
+    return {k: "\n".join(v) for k, v in sections.items()}
+
+
+def brief_check(body):
+    """THE brief format rule (delegate reuses it through `roadmap brief check N`'s exit status).
+    Returns (errors, warnings). HARD: sections Goal, Files, Acceptance, Do not touch; Acceptance must
+    carry a command (a fenced block or a backticked span) and the word "expected". WARN: Source map,
+    Prior evidence (or a docs/evidence/ reference)."""
+    secs = brief_sections(body)
+
+    def find(name):
+        key = _norm_heading(name)
+        return next((t for h, t in secs.items() if h == key or h.startswith(key + " ")), None)
+
+    errors, warnings = [], []
+    for name in BRIEF_HARD:
+        text = find(name)
+        if text is None:
+            errors.append(f"missing section `## {name}`")
+        elif not text.strip():
+            errors.append(f"section `## {name}` is empty")
+        elif name == "Acceptance":
+            if "```" not in text and not re.search(r"`[^`\n]+`", text):
+                errors.append("`## Acceptance` has no command (a fenced block or a `backticked` line)")
+            if "expected" not in text.lower():
+                errors.append("`## Acceptance` has no \"expected\" output statement")
+    if find("Source map") is None:
+        warnings.append("no `## Source map` section (file:line and function names for the executor)")
+    if find("Prior evidence") is None and "docs/evidence/" not in body:
+        warnings.append("no `## Prior evidence` section and no docs/evidence/ reference")
+    return errors, warnings
+
+
+def _brief_rows(num):
+    return [b for b in read_briefs(_root) if b["num"] == num]
+
+
+def _brief_body_arg(path):
+    if path == "-":
+        return sys.stdin.read()
+    try:
+        with open(path, encoding="utf-8") as fh:
+            return fh.read()
+    except OSError as exc:
+        die_usage(f"cannot read {path}: {exc}")
+
+
+def _brief_append(num, body, source):
+    if not body.strip():
+        die_usage("refusing an empty brief")
+    con = open_rw(_root)
+    try:
+        with con:
+            rev = (con.execute("SELECT MAX(rev) FROM item_briefs WHERE num = ?", (num,)).fetchone()[0] or 0) + 1
+            con.execute("INSERT INTO item_briefs (num, rev, body, created_at, source) VALUES (?,?,?,?,?)",
+                        (num, rev, body, now_ts(), source))
+    except sqlite3.IntegrityError as exc:
+        raise UsageError(f"refusing an inconsistent brief: {exc}")
+    finally:
+        con.close()
+    return rev
+
+
+def cmd_brief(args):
+    op, num = args.brief_cmd, args.num
+    require_item(_root, num)
+    rows = _brief_rows(num)
+    if op == "show":
+        if not rows:
+            die_usage(f"item {num} has no brief")
+        if args.rev is None:
+            row = rows[-1]
+        else:
+            row = next((b for b in rows if b["rev"] == args.rev), None)
+            if row is None:
+                die_usage(f"item {num} has no brief rev {args.rev}")
+        if args.json:
+            print(json.dumps({k: row[k] for k in ("num", "rev", "created_at", "source", "body")},
+                             ensure_ascii=False, indent=2))
+        else:
+            sys.stdout.write(row["body"] if row["body"].endswith("\n") else row["body"] + "\n")
+        return EXIT_OK
+    if op == "set":
+        rev = _brief_append(num, _brief_body_arg(args.file), args.source)
+        say(f"brief: item {num} rev {rev} ({args.source})")
+        return EXIT_OK
+    if op == "edit":
+        import shlex
+        import tempfile
+        old = rows[-1]["body"] if rows else ""
+        editor = shlex.split(os.environ.get("EDITOR") or os.environ.get("VISUAL") or "vi")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, f"brief-{num}.md")
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write(old)
+            if subprocess.run(editor + [path]).returncode != 0:
+                die_usage("editor exited non-zero; brief unchanged")
+            with open(path, encoding="utf-8") as fh:
+                new = fh.read()
+        if new == old:
+            say(f"brief: item {num} unchanged")
+            return EXIT_OK
+        rev = _brief_append(num, new, args.source)
+        say(f"brief: item {num} rev {rev} ({args.source})")
+        return EXIT_OK
+    if op == "check":
+        if args.file:
+            body = _brief_body_arg(args.file)
+        elif rows:
+            body = rows[-1]["body"]
+        else:
+            die_usage(f"item {num} has no brief")
+        errors, warnings = brief_check(body)
+        if args.json:
+            print(json.dumps({"ok": not errors, "errors": errors, "warnings": warnings}, indent=2))
+            return EXIT_OK if not errors else EXIT_FINDINGS
+        for w in warnings:
+            say(f"warning: {w}")
+        if errors:
+            say(f"brief #{num}: {len(errors)} finding(s):")
+            for e in errors:
+                say(f"  - {e}")
+            return EXIT_FINDINGS
+        say(f"ok: brief #{num}" + (f", {len(warnings)} warning(s)" if warnings else ""))
+        return EXIT_OK
+    if op == "log":
+        if args.json:
+            print(json.dumps([{"rev": b["rev"], "created_at": b["created_at"], "source": b["source"],
+                               "bytes": len(b["body"].encode())} for b in rows], indent=2))
+            return EXIT_OK
+        for b in rows:
+            first = next((ln.strip() for ln in b["body"].splitlines() if ln.strip()), "")
+            say(f"rev {b['rev']}  {b['created_at']}  {b['source'] or '-'}  {len(b['body'].encode())} B  {first[:60]}")
+        return EXIT_OK
+    return EXIT_USAGE
 
 
 def cmd_migrate(args):
@@ -2215,7 +2439,31 @@ def build_parser():
     r.add_argument("--note")
     r.set_defaults(fn=cmd_rate)
 
-    s = sub.add_parser("migrate", parents=[common], help="upgrade a schema-2 master to schema 3 in place")
+    s = sub.add_parser("brief", parents=[common], help="the versioned task brief a delegated run reads (item_briefs)")
+    bsub = s.add_subparsers(dest="brief_cmd", required=True)
+    r = bsub.add_parser("show", parents=[common], help="print the latest (or --rev R) brief body")
+    r.add_argument("num", type=int)
+    r.add_argument("--rev", type=int)
+    r.set_defaults(fn=cmd_brief)
+    r = bsub.add_parser("set", parents=[common], help="save a new rev (max+1) from --file (- = stdin)")
+    r.add_argument("num", type=int)
+    r.add_argument("--file", required=True)
+    r.add_argument("--source", default="main", help="who wrote it: main (default) | handback | …")
+    r.set_defaults(fn=cmd_brief)
+    r = bsub.add_parser("edit", parents=[common], help="open the latest body in $EDITOR; a change is a new rev")
+    r.add_argument("num", type=int)
+    r.add_argument("--source", default="main")
+    r.set_defaults(fn=cmd_brief)
+    r = bsub.add_parser("check", parents=[common],
+                        help="the format gate: exit 1 without Goal/Files/Acceptance(command+expected)/Do not touch")
+    r.add_argument("num", type=int)
+    r.add_argument("--file", help="check this file (- = stdin) instead of the latest rev")
+    r.set_defaults(fn=cmd_brief)
+    r = bsub.add_parser("log", parents=[common], help="one line per rev")
+    r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_brief)
+
+    s = sub.add_parser("migrate", parents=[common], help="upgrade an older master (schema 2-5) to the current schema in place")
     s.set_defaults(fn=cmd_migrate)
 
     s = sub.add_parser("backfill-runs", parents=[common],

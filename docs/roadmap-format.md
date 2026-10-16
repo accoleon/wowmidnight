@@ -164,9 +164,18 @@ phase, so "cheap but slow" and "fast but burns the week" are both visible.
 line (import seeds it), so a mutation's textconv diff is still its own line. `import` reads them back and
 refuses a run on a missing item, a bad closed value or an inconsistent duration.
 
-**Migration.** A schema-2/3 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+**`item_briefs`** (schema 6, item 572) — the versioned task text a delegated run reads: `num` (FK), `rev`
+(1..n per item, a `set` is max+1), `body` (markdown), `created_at`, `source` (`main` | `handback` | …);
+primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the rates, `import` reads them back,
+`check` refuses a brief on a missing item or a rev gap. `roadmap brief show|set|edit|check|log <num>`; the
+**gate** (`brief check`, exit 1) needs `## Goal`, `## Files`, `## Acceptance` (a fenced block or backticked
+command AND the word "expected") and `## Do not touch`; it only warns without `## Source map` or
+`## Prior evidence` (or a `docs/evidence/` reference). `delegate --route claude --item N` runs the gate first.
+
+**Migration.** A schema-2..5 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
 migrate`) upgrades it in place — 2: the new tables, the seeded rates and the views; 3: the `agent` column
-(rows with route `main` get agent `main`) and the `agent_cost` view. Nothing else.
+(rows with route `main` get agent `main`) and the `agent_cost` view; 4: `items` rebuilt without `verified`;
+5: the `item_briefs` table. Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming

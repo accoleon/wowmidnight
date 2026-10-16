@@ -22,6 +22,8 @@ tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
 tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"   # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1 --depends-on 12            # priority 1..5; waits on #12
 tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
+tools/roadmap/roadmap brief set 572 --file b.md   # the versioned task brief a delegated run reads (new rev); show|edit|log|check
+tools/roadmap/roadmap brief check 572         # hard gate: Goal, Files, Acceptance (command + expected), Do not touch
 tools/roadmap/roadmap next-id                 # next free item number
 tools/roadmap/roadmap stats                   # counts per region / lifecycle
 tools/roadmap/roadmap vocab                   # the closed enums, record fields and columns, as data

@@ -129,8 +129,17 @@ tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase
 tools/roadmap/roadmap rate list            # pro_usd_per_month, weeks_per_month
 tools/roadmap/roadmap rate set pro_usd_per_month 100
 tools/roadmap/roadmap backfill-runs        # dry run: rows from `pro …` segments and pi sessions; --apply writes
-tools/roadmap/roadmap migrate              # schema 2/3 -> 4 (any write does this itself)
+tools/roadmap/roadmap migrate              # schema 2-5 -> 6 (any write does this itself)
 ```
+
+## Briefs (schema 6, item 572)
+
+`item_briefs` holds the versioned task text a delegated run reads. `roadmap brief set N --file F|-
+[--source S]` saves a new rev, `show N [--rev R] [--json]`, `edit N` ($EDITOR), `log N`, and
+`check N [--file F]` - the hard gate (exit 1) for `## Goal`, `## Files`, `## Acceptance` (a command and
+"expected") and `## Do not touch`; warnings for no `## Source map` / `## Prior evidence`.
+`tools/delegate/delegate --route claude --item N <agent>` runs the gate, then a background `claude -p`
+that reads the brief and writes a hand-back rev (`--source handback`).
 
 `record --commit` mirrors an open `usage mark` into the item's `run` + `orchestration` rows;
 `delegate --item N` writes the pi run. A repeated source rewrites its row, so both are idempotent.

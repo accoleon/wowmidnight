@@ -37,6 +37,14 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   `deepseek/deepseek-flash` (~$0.001/turn, billed outside Claude). Run it with Bash
   `run_in_background: true` and `timeout` unset; you are notified when it ends and read only its
   report. `--thinking high` for a debugging brief; `--model` to pick another pi model.
+- **The Claude background route** (item 572): `tools/delegate/delegate --route claude --item N <agent>` -
+  a background `claude -p` on `~/.claude-personal` (agent `.claude/agents/<agent>.md`, model = `--model`,
+  else the agent's, else sonnet), billed to the Max plan, run with `run_in_background: true`. It takes
+  **no task text**: the task is the item's brief, `tools/roadmap/roadmap brief show N` (versioned in
+  `item_briefs`; `brief set N --file F`, `edit`, `log`). `brief check N` is the hard gate - Goal, Files,
+  Acceptance (a command + its expected output), Do not touch; warns without Source map / Prior
+  evidence - and delegate refuses to launch (exit 2) while it fails. The run saves its hand-back as
+  the next rev (`--source handback`); read that, not the transcript, to brief the follow-up.
 - **A tooling change gets its own worktree first**, for either route:
   `git worktree add .claude/worktrees/<name> -b tooling/<name>` (then `--cwd` for delegate, or name the
   path in the Agent brief).
