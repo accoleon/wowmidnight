@@ -27,7 +27,7 @@ describe("claude route", () => {
       JSON.stringify({ type: "assistant", message: {} }),
       JSON.stringify({ type: "result", subtype: "success", is_error: false, result: "done: all green", num_turns: 14, total_cost_usd: 0.42, usage: { input_tokens: 1000, output_tokens: 250, cache_read_input_tokens: 9 } }),
     ];
-    expect(parseClaudeStream(lines)).toEqual({ final: "done: all green", turns: 14, tokens: 1250, cost: 0.42, isError: false, seen: true, initModel: "claude-sonnet-5-5", models: [], denials: [] });
+    expect(parseClaudeStream(lines)).toEqual({ final: "done: all green", turns: 14, tokens: 1250, cost: 0.42, isError: false, seen: true, initModel: "claude-sonnet-5-5", models: [], denials: [], partial: false });
     expect(parseClaudeStream([JSON.stringify({ type: "result", subtype: "error_max_turns", is_error: true })]).isError).toBe(true);
     expect(parseClaudeStream(["{}"]).seen).toBe(false);
   });
@@ -62,12 +62,14 @@ describe("claude route", () => {
     expect(claudeCwdError("wow_slice", "/r/.git", "/r/.git")).toBeUndefined();
   });
 
-  test("run-add argv: claude model class as route, no --usd", () => {
+  test("run-add argv: claude model class as route, --usd only when given", () => {
     const ra = claudeRunAddArgs(572, { agent: "wow_tooling", model: "sonnet", startedMs: Date.UTC(2026, 9, 16, 1, 2, 3, 400), endedMs: Date.UTC(2026, 9, 16, 1, 30, 0), turns: 14, tokens: 1250, log: "/x/delegate/2026-wow_tooling.jsonl" });
     expect(ra.join(" ")).toBe(
       "run add 572 --phase run --route sonnet --model sonnet --agent wow_tooling --started 2026-10-16T01:02:03Z --ended 2026-10-16T01:30:00Z --calls 14 --tokens 1250 --source delegate:2026-wow_tooling.jsonl",
     );
     expect(ra).not.toContain("--usd");
+    const rb = claudeRunAddArgs(576, { agent: "a", model: "sonnet", startedMs: 0, endedMs: 1000, turns: 1, tokens: 1, log: "l", usd: 0.123456789, note: "partial: no result event" });
+    expect(rb.slice(-4)).toEqual(["--usd", "0.123457", "--note", "partial: no result event"]);
     expect(claudeRoute("claude-opus-4-1")).toBe("opus");
     expect(claudeRoute("weird")).toBe("other");
   });
@@ -83,6 +85,35 @@ describe("claude route", () => {
     const p = Bun.spawnSync(["bun", new URL("../delegate.ts", import.meta.url).pathname, "--route", "claude", "wow_tooling"]);
     expect(p.exitCode).toBe(2);
     expect(p.stderr.toString()).toContain("--item");
+  });
+});
+
+describe("partial transcript (item 576)", () => {
+  const asst = (id: string, i: number, o: number, cr = 0, cc = 0) =>
+    JSON.stringify({ type: "assistant", message: { id, model: "claude-sonnet-5-5", usage: { input_tokens: i, output_tokens: o, cache_read_input_tokens: cr, cache_creation_input_tokens: cc } } });
+  test("dedupes by message.id, no $", () => {
+    const r = parseClaudeStream([asst("m1", 2, 10, 100, 5), asst("m1", 2, 10, 100, 5), asst("m2", 3, 20, 200, 6)]);
+    expect(r.partial).toBe(true);
+    expect(r.seen).toBe(false);
+    expect(r.turns).toBe(2);
+    expect(r.tokens).toBe(35);
+    expect(r.models).toEqual([{ model_id: "claude-sonnet-5-5", input_tokens: 5, output_tokens: 30, cache_read: 300, cache_create: 11 }]);
+    expect(JSON.parse(JSON.stringify(r.models))[0].usd_api).toBeUndefined();
+  });
+  test("a result event wins", () => {
+    const r = parseClaudeStream([asst("m1", 2, 10), JSON.stringify({ type: "result", subtype: "success", num_turns: 7, total_cost_usd: 1, usage: { input_tokens: 4, output_tokens: 6 } })]);
+    expect(r.partial).toBe(false);
+    expect(r.turns).toBe(7);
+    expect(r.tokens).toBe(10);
+  });
+  test("fixture", () => {
+    const lines = require("fs").readFileSync(new URL("./fixtures/partial-claude.jsonl", import.meta.url).pathname, "utf8").split("\n");
+    const r = parseClaudeStream(lines);
+    expect(r.partial).toBe(true);
+    expect(r.turns).toBe(3);
+    expect(r.tokens).toBe(72);
+    expect(r.models[0].cache_read).toBe(600);
+    expect(r.models[0].cache_create).toBe(30);
   });
 });
 
