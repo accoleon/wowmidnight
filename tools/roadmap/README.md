@@ -129,7 +129,7 @@ tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase
 tools/roadmap/roadmap rate list            # pro_usd_per_month, weeks_per_month
 tools/roadmap/roadmap rate set pro_usd_per_month 100
 tools/roadmap/roadmap backfill-runs        # dry run: rows from `pro …` segments and pi sessions; --apply writes
-tools/roadmap/roadmap migrate              # schema 2-5 -> 6 (any write does this itself)
+tools/roadmap/roadmap migrate              # schema 2-7 -> 8 (any write does this itself)
 ```
 
 ## Briefs (schema 6, item 572)
@@ -140,6 +140,14 @@ tools/roadmap/roadmap migrate              # schema 2-5 -> 6 (any write does thi
 "expected") and `## Do not touch`; warnings for no `## Source map` / `## Prior evidence`.
 `tools/delegate/delegate --route claude --item N <agent>` runs the gate, then a background `claude -p`
 that reads the brief and writes a hand-back rev (`--source handback`).
+
+## Dispatch (schema 8, item 574)
+
+`item_dispatch` is the fire-and-forget state beside the lifecycle (`docs/roadmap-format.md`). The commands:
+`dispatch ready N --agent {wow_tooling,wow_slice} --model M` (needs a passing brief), `dispatch status [N] [--json|--line]`,
+`dispatch launch N [--force]` (what the human's `/dispatch N` runs; detached, returns at once), `dispatch end N --exit CODE
+[--error T]` (called by `delegate`), `dispatch clear N`, `dispatch prompt-context` (the UserPromptSubmit hook line).
+`list` has a `dispatch` column. Test overrides: `WOW_DISPATCH_DELEGATE`, `WOW_USAGE_CMD`, `WOW_NOTIFY_CMD`, `WOW_STATE_DIR`.
 
 `record --commit` mirrors an open `usage mark` into the item's `run` + `orchestration` rows;
 `delegate --item N` writes the pi run. A repeated source rewrites its row, so both are idempotent.

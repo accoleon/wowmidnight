@@ -119,6 +119,9 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   hold and flags stale stacks, `./stack.sh rm --stale <hours>` sweeps them (bots online = kept, held =
   skipped); the session-start hook (2 h) and `stack.sh new` (3 h) sweep too. Leftovers each hold a
   datadir and three containers.
+- **A readied item is dispatched by the human** (item 574): `roadmap dispatch ready N` after the brief passes,
+  the user runs `/dispatch N`, the run comes back as `review`/`failed`; the main session reads the hand-back,
+  integrates, records and `dispatch clear`s (`.omp/skills/wow-roadmap/SKILL.md`, `docs/roadmap-format.md`).
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
   session owns it, and a slice cannot write it.
 - **A tooling landing is not done until the roadmap says so** (user, 2026-10-09: otherwise the roadmap

@@ -31,6 +31,26 @@ tools/roadmap/roadmap dump                    # the master as canonical JSONL (t
 tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (migration/recovery)
 ```
 
+### The item flow: brief -> ready -> `/dispatch` -> review (item 574)
+
+The UserPromptSubmit hook prints one `[roadmap] item N: dispatch=…` line when a prompt names one open item; act on it.
+
+1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
+   `roadmap brief set N --file F`, gate `roadmap brief check N`). Never delegate writing the brief.
+2. **Brief passes, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
+   (records the brief rev and the quota reading; a later `brief set|edit` un-readies it).
+3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
+   You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 run at once.
+4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.
+5. **`dispatch=review`** (popup + status-line `review:N`): read the hand-back (`roadmap brief show N`, the newest rev)
+   and `git show --stat` of the branch (`tooling/i<N>` worktree `.claude/worktrees/i<N>`, or the slice), integrate
+   (`tools/isolate/isolate remove i<N>` for tooling, `work.sh` for slices), `roadmap record N --commit`, then
+   `roadmap dispatch clear N`.
+6. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
+   (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
+
+`roadmap dispatch status [N] [--json|--line]` shows the rows. The rules live in the CLI (`docs/roadmap-format.md`).
+
 The human's zero-token view of the same CLI is `/roadmap` (the `wow-ui` mod); the model calls the CLI.
 
 `/roadmap` in the composer is the **human's** view: the extension prints the same tables into the

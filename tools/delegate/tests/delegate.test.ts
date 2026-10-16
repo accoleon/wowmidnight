@@ -1,7 +1,7 @@
 /** bun-test cases for delegate's --route claude helpers (roadmap 572). Offline: no claude, no pi, no model. */
 import { describe, expect, test } from "bun:test";
 
-import { claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, parseClaudeStream, primaryModel } from "../delegate.ts";
+import { claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, parseClaudeStream, primaryModel } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -83,5 +83,17 @@ describe("claude route", () => {
     const p = Bun.spawnSync(["bun", new URL("../delegate.ts", import.meta.url).pathname, "--route", "claude", "wow_tooling"]);
     expect(p.exitCode).toBe(2);
     expect(p.stderr.toString()).toContain("--item");
+  });
+});
+
+describe("dispatch end (item 574)", () => {
+  test("only a dispatched run reports its end", () => {
+    expect(dispatchEndArgs({}, 574, false)).toBeUndefined();
+    expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "575" }, 574, false)).toBeUndefined();
+  });
+  test("argv for a clean and a failed run", () => {
+    expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "574" }, 574, false)).toEqual(["dispatch", "end", "574", "--exit", "0"]);
+    expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "574" }, 574, true, "timed out")).toEqual(["dispatch", "end", "574", "--exit", "1", "--error", "timed out"]);
+    expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "574" }, 574, true)).toEqual(["dispatch", "end", "574", "--exit", "1"]);
   });
 });

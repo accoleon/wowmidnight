@@ -48,6 +48,9 @@ Commands:
   brief     `brief show|set|edit|check|log <num>`: the versioned task brief (item_briefs, schema 6) a
             delegated run reads; `brief check` is the hard format gate (Goal, Files, Acceptance with a
             command and an "expected", Do not touch; warns without Source map / Prior evidence)
+  dispatch  `dispatch ready|status|launch|end|clear|prompt-context` (item_dispatch, schema 8): fire-and-forget
+            runs - a readied item (passing brief) is launched by the human's `/dispatch N`, runs detached as
+            `delegate --route claude`, and returns as review | failed (popup + status-line mark)
   run       `run add <num> --route R …` / `run list [<num>]`: per-run cost + wall-clock facts (item_runs)
   cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
   rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
@@ -136,7 +139,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -215,6 +218,20 @@ BRIEFS_STATEMENTS = (
 # Schema 7 (item 572): the exact model of a run and its per-model split. `model` stays what was asked for
 # (an alias or the agent's default), `model_id` is the id that did the most output; `tokens` stays
 # input+output, the cache tokens are their own columns; `denials` counts the tool calls a run was refused.
+# Schema 8 (item 574): one dispatch row per item - the CURRENT state of a fire-and-forget run, beside (never
+# inside) the roadmap lifecycle: ready -> running -> review | failed; `dispatch clear` drops the row.
+DISPATCH_STATES = ("ready", "running", "review", "failed")
+DISPATCH_FIELDS = ("num", "state", "brief_rev", "agent", "model", "pid", "pid_start", "log", "worktree",
+                   "ready_at", "started_at", "ended_at", "exit_code", "error", "usage_reading")
+DISPATCH_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_dispatch ("
+    " num INTEGER PRIMARY KEY REFERENCES items(num),"
+    " state TEXT NOT NULL CHECK (state IN ('ready','running','review','failed')),"
+    " brief_rev INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL,"
+    " pid INTEGER, pid_start INTEGER, log TEXT, worktree TEXT,"
+    " ready_at TEXT, started_at TEXT, ended_at TEXT, exit_code INTEGER, error TEXT, usage_reading TEXT)",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
 RUNS_UPGRADE_7 = tuple(f"ALTER TABLE item_runs ADD COLUMN {c}" for c in (
     "model_id TEXT NOT NULL DEFAULT ''", "cache_read INTEGER", "cache_create INTEGER", "denials INTEGER"))
 RUN_MODELS_STATEMENTS = (
@@ -230,6 +247,7 @@ RUN_MODELS_STATEMENTS = (
     " FROM item_run_models m JOIN item_runs r ON r.id = m.run_id GROUP BY m.model_id, r.agent, r.phase",
 )
 SCHEMA_STATEMENTS = (
+    "DROP TABLE IF EXISTS item_dispatch",
     "DROP VIEW IF EXISTS model_cost",
     "DROP TABLE IF EXISTS item_run_models",
     "DROP TABLE IF EXISTS item_briefs",
@@ -268,7 +286,7 @@ SCHEMA_STATEMENTS = (
     " WHEN i.lifecycle IN ('open','partial','blocked','parked') THEN 'open'"
     " ELSE 'done' END AS region"
     " FROM items i",
-) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS
+) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -387,10 +405,11 @@ COLUMNS = {
     "artifact":  ("artifact", lambda r: r["artifact"]),
     "L":         ("L", lambda r: r["pointer"]),
     "date":      ("date", lambda r: r["date"]),
+    "dispatch":  ("dispatch", lambda r: r.get("_dispatch") or ""),
 }
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
-DEFAULT_COLUMNS = ("id", "priority", "status", "what", "delivered", "L")
-BRIEF_COLUMNS = ("id", "priority", "status", "what", "L")
+DEFAULT_COLUMNS = ("id", "priority", "status", "dispatch", "what", "delivered", "L")
+BRIEF_COLUMNS = ("id", "priority", "status", "dispatch", "what", "L")
 DEFAULT_WIDTH = 120
 JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
@@ -529,7 +548,7 @@ def run_sort_key(r):
     return (r["num"], r.get("started_at") or "", r.get("phase") or "", r.get("source") or "")
 
 
-def jsonl_text(records, runs=(), rates=(), briefs=()):
+def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=()):
     """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
     the git textconv. Schema 3 appends the run facts and the cost rates as extra kinds AFTER the items
     (`{"kind":"run",...}` sorted by num/started_at/phase/source, then `{"kind":"rate",...}` by key), so an
@@ -543,6 +562,8 @@ def jsonl_text(records, runs=(), rates=(), briefs=()):
                          ensure_ascii=False) for r in sorted(rates, key=lambda r: r["key"])]
     lines += [json.dumps({"kind": "brief", **{k: b.get(k) for k in BRIEF_FIELDS}}, ensure_ascii=False)
               for b in sorted(briefs, key=lambda b: (b["num"], b["rev"]))]
+    lines += [json.dumps({"kind": "dispatch", **{k: d.get(k) for k in DISPATCH_FIELDS}}, ensure_ascii=False)
+              for d in sorted(dispatch, key=lambda d: d["num"])]
     return ("\n".join(lines) + "\n") if lines else ""
 
 
@@ -552,11 +573,11 @@ def parse_jsonl(text, where=MASTER_REL):
 
 
 def parse_stream(text, where=MASTER_REL):
-    """JSONL -> (records, runs, rates, briefs), the reader `import` uses: one record per non-empty line, every
+    """JSONL -> (records, runs, rates, briefs, dispatch), the reader `import` uses: one record per non-empty line, every
     field defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a
     stale stream is refused instead of silently losing its ordering. Lines with a `kind` of `run` or
     `rate` are the schema-3 cost facts."""
-    records, runs, rates, briefs = [], [], [], []
+    records, runs, rates, briefs, dispatch = [], [], [], [], []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -584,6 +605,13 @@ def parse_stream(text, where=MASTER_REL):
                 raise UsageError(f"{where}:{n}: a brief line is {{{', '.join(BRIEF_FIELDS)}}}")
             briefs.append({k: rec[k] for k in BRIEF_FIELDS})
             continue
+        if kind == "dispatch":
+            if set(rec) != set(DISPATCH_FIELDS):
+                raise UsageError(f"{where}:{n}: a dispatch line is {{{', '.join(DISPATCH_FIELDS)}}}")
+            if rec["state"] not in DISPATCH_STATES:
+                raise UsageError(f"{where}:{n}: dispatch state {rec['state']!r} not in {', '.join(DISPATCH_STATES)}")
+            dispatch.append({k: rec[k] for k in DISPATCH_FIELDS})
+            continue
         if kind is not None:
             raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
         if "verified" in rec:   # a pre-schema-5 dump: delivered+yes is now the lifecycle `verified`
@@ -594,7 +622,7 @@ def parse_stream(text, where=MASTER_REL):
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
                              f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return canonical_records(records), runs, rates, briefs
+    return canonical_records(records), runs, rates, briefs, dispatch
 
 
 def write_item(con, rec):
@@ -623,7 +651,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -690,11 +718,11 @@ ITEMS_UPGRADE_5 = (
 def ensure_schema(con):
     """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
-    columns and `item_run_models`); refuse any other version. Returns the version it upgraded from, or None."""
+    columns and `item_run_models`; 7: `item_dispatch`); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6):
+    if version not in (2, 3, 4, 5, 6, 7):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -716,6 +744,8 @@ def ensure_schema(con):
             for stmt in RUN_MODELS_STATEMENTS:
                 con.execute(stmt)
             for stmt in BRIEFS_STATEMENTS:   # 5 -> 6: item_briefs (also sets user_version)
+                con.execute(stmt)
+            for stmt in DISPATCH_STATEMENTS:   # 7 -> 8: item_dispatch (also sets user_version)
                 con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
@@ -775,7 +805,7 @@ def read_briefs(root):
         con.close()
 
 
-def create_master(root, records, runs=(), rates=(), briefs=()):
+def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=()):
     """`import`: rebuild the database from scratch (the schema drops and recreates every table). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
     recs = canonical_records(records)
@@ -797,6 +827,9 @@ def create_master(root, records, runs=(), rates=(), briefs=()):
             for b in sorted(briefs, key=lambda b: (b["num"], b["rev"])):
                 con.execute("INSERT INTO item_briefs (" + ",".join(BRIEF_FIELDS) + ") VALUES (?,?,?,?,?)",
                             [b[k] for k in BRIEF_FIELDS])
+            for d in sorted(dispatch, key=lambda d: d["num"]):
+                con.execute("INSERT INTO item_dispatch (" + ",".join(DISPATCH_FIELDS) + ") VALUES ("
+                            + ",".join("?" * len(DISPATCH_FIELDS)) + ")", [d[k] for k in DISPATCH_FIELDS])
             for rate in rates:
                 con.execute("INSERT OR REPLACE INTO cost_rates (key, value, note) VALUES (?, ?, ?)",
                             (rate["key"], rate["value"], rate.get("note") or ""))
@@ -1042,6 +1075,7 @@ def resolve_one(records, want):
 
 def cmd_list(args):
     records = load_master(_root)
+    attach_dispatch(_root, records)
     recs = select_records(records, args)
     if args.json:
         emit_json(recs, args, JSON_DEFAULT_COLUMNS, json_all)
@@ -1123,6 +1157,7 @@ def cmd_search(args):
     findable too. The alternative this replaces was dumping the table, or grepping items.jsonl (whose
     every hit is a whole record, mean 419 B, up to 3.7 KB)."""
     records = load_master(_root)
+    attach_dispatch(_root, records)
     try:
         rx = re.compile(args.pattern, re.IGNORECASE)
     except re.error as exc:
@@ -1474,6 +1509,9 @@ def cmd_vocab(args):
                  "views": ["item_cost", "route_cost"]},
         "briefs": {"table": "item_briefs", "fields": list(BRIEF_FIELDS), "rev": "1..n per item, set = max+1",
                    "hard_sections": list(BRIEF_HARD), "warn_sections": list(BRIEF_WARN)},
+        "dispatch": {"table": "item_dispatch", "fields": list(DISPATCH_FIELDS), "states": list(DISPATCH_STATES),
+                     "transitions": "ready -> running (launch) -> review | failed (end / pid gone); clear drops the row",
+                     "max_running": MAX_RUNNING},
         "status_cell": "lifecycle + (<note>) + nothing else; verified is a lifecycle",
     }
     if args.json:
@@ -1506,6 +1544,8 @@ def cmd_vocab(args):
     say()
     say("briefs (item_briefs): " + ", ".join(BRIEF_FIELDS) + "   rev 1..n per item; `roadmap brief check` gate: "
         + ", ".join(BRIEF_HARD))
+    say()
+    say("dispatch (item_dispatch): " + ", ".join(DISPATCH_FIELDS) + "   states " + " | ".join(DISPATCH_STATES))
     say()
     say("pointer: " + "   ".join(f"{k}<n> = {v}" for k, v in ARCHIVE_REL.items())
         + "   — = no archived line")
@@ -1571,16 +1611,17 @@ def cmd_import(args):
         except OSError as exc:
             die_usage(f"cannot read {src}: {exc}")
         where = src
-    records, runs, rates, briefs = parse_stream(text, where)
+    records, runs, rates, briefs, dispatch = parse_stream(text, where)
     if not records:
         die_usage(f"{where}: no records")
     findings, _warnings = check_records(records, load_archives(_root))
     findings += check_runs(runs, {r["num"] for r in records})
     findings += check_briefs_rows(briefs, {r["num"] for r in records})
+    findings += [f"dispatch row for missing item #{d['num']}" for d in dispatch if d["num"] not in {r["num"] for r in records}]
     if findings:
         die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
-    create_master(_root, records, runs, rates, briefs)
-    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s) from {where} -> {MASTER_REL}")
+    create_master(_root, records, runs, rates, briefs, dispatch)
+    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s), {len(dispatch)} dispatch row(s) from {where} -> {MASTER_REL}")
     if args.json:
         print(json.dumps({"ok": True, "records": len(records), "master": MASTER_REL}, indent=2))
     return EXIT_OK
@@ -1596,7 +1637,7 @@ def cmd_dump(args):
         runs, rates = read_cost_tables(_root)
         # a default rate is implied (import seeds it), so only an edited one is a dump line
         rates = [r for r in rates if (r["key"], r["value"], r["note"]) not in RATE_DEFAULTS]
-        sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root)))
+        sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root), read_dispatch(_root)))
     return EXIT_OK
 
 
@@ -2040,6 +2081,8 @@ def _brief_append(num, body, source):
             rev = (con.execute("SELECT MAX(rev) FROM item_briefs WHERE num = ?", (num,)).fetchone()[0] or 0) + 1
             con.execute("INSERT INTO item_briefs (num, rev, body, created_at, source) VALUES (?,?,?,?,?)",
                         (num, rev, body, now_ts(), source))
+            if con.execute("DELETE FROM item_dispatch WHERE num = ? AND state = 'ready'", (num,)).rowcount:
+                say(f"dispatch: item {num} un-readied (a new brief rev); `dispatch ready {num}` again")
     except sqlite3.IntegrityError as exc:
         raise UsageError(f"refusing an inconsistent brief: {exc}")
     finally:
@@ -2119,6 +2162,360 @@ def cmd_brief(args):
             say(f"rev {b['rev']}  {b['created_at']}  {b['source'] or '-'}  {len(b['body'].encode())} B  {first[:60]}")
         return EXIT_OK
     return EXIT_USAGE
+
+
+# ---------------------------------------------------------------- dispatch (item_dispatch, schema 8)
+# Fire-and-forget runs (item 574): a readied item is launched from the human's `/dispatch N`, runs detached as
+# `delegate --route claude`, and comes back as review | failed. Every rule is here; the mod only shells out.
+
+MAX_RUNNING = 3
+DISPATCH_AGENTS = ("wow_tooling", "wow_slice")
+
+
+def _repo_root():
+    return _script_repo_root()
+
+
+def _proc_start(pid):
+    """Field 22 of /proc/<pid>/stat (start time in ticks); None when the process is gone or a zombie."""
+    try:
+        with open(f"/proc/{int(pid)}/stat") as fh:
+            stat = fh.read()
+        rest = stat[stat.rindex(")") + 2:].split()
+        return None if rest[0] in ("Z", "X") else int(rest[19])
+    except (OSError, ValueError, IndexError, TypeError):
+        return None
+
+
+def _pid_alive(row):
+    if not row.get("pid"):
+        return False
+    start = _proc_start(row["pid"])
+    return start is not None and (row.get("pid_start") is None or start == row["pid_start"])
+
+
+def read_dispatch(root):
+    """The dispatch rows by num; [] for a pre-schema-8 master."""
+    con = connect_db(db_path(root))
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 8:
+            return []
+        return [dict(r) for r in con.execute(
+            "SELECT " + ",".join(DISPATCH_FIELDS) + " FROM item_dispatch ORDER BY num")]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+
+
+def _item_what(root, num):
+    rec = next((r for r in load_master(root) if r["num"] == num), None)
+    return " ".join((rec["what"] if rec else "").split())[:80]
+
+
+def notify(root, num, state, what=None):
+    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored."""
+    import shlex
+    try:
+        if what is None:
+            what = _item_what(root, num)
+        cmd = shlex.split(os.environ.get("WOW_NOTIFY_CMD") or "notify-send")
+        subprocess.run(cmd + ["-a", "wowmidnight", f"item {num}: {state}", what[:80]], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+    except (OSError, ValueError, subprocess.SubprocessError, SystemExit):
+        pass
+
+
+def dispatch_rows(root, reconcile=True):
+    """The rows, with a `running` row whose process is gone turned into `failed` (and the popup fired). A read
+    path that cannot write shows the row as `failed?` instead."""
+    rows = read_dispatch(root)
+    dead = [r for r in rows if r["state"] == "running" and not _pid_alive(r)]
+    if not (reconcile and dead):
+        return rows
+    for r in dead:
+        r["error"] = f"run process gone (pid {r['pid']})"
+        r["ended_at"] = now_ts()
+    fired = []
+    try:
+        con = open_rw(root)
+        try:
+            with con:
+                for r in dead:
+                    cur = con.execute("UPDATE item_dispatch SET state='failed', error=?, ended_at=?"
+                                      " WHERE num=? AND state='running'", (r["error"], r["ended_at"], r["num"]))
+                    if cur.rowcount:
+                        fired.append(r["num"])
+                    r["state"] = "failed"
+        finally:
+            con.close()
+    except (sqlite3.Error, OSError, SystemExit):
+        for r in dead:
+            r["state"] = "failed?"
+        return rows
+    for num in fired:
+        notify(root, num, "failed")
+    return rows
+
+
+def attach_dispatch(root, records):
+    """Fill `_dispatch` (the `dispatch` column) on the records; never fails a read."""
+    try:
+        state = {d["num"]: d["state"] for d in dispatch_rows(root)}
+    except (SystemExit, sqlite3.Error, OSError):
+        state = {}
+    for r in records:
+        r["_dispatch"] = state.get(r["num"], "")
+
+
+def _dispatch_row(root, num):
+    return next((d for d in dispatch_rows(root) if d["num"] == num), None)
+
+
+def _tool_cmd(env_name, default_rel):
+    import shlex
+    env = os.environ.get(env_name)
+    return shlex.split(env) if env else [os.path.join(_repo_root(), default_rel)]
+
+
+def _usage_reading():
+    try:
+        p = subprocess.run(_tool_cmd("WOW_USAGE_CMD", "tools/usage/usage") + ["now"], capture_output=True,
+                           text=True, timeout=20)
+        return p.stdout.strip().splitlines()[0] if p.returncode == 0 and p.stdout.strip() else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def _quota_route(agent):
+    """-> (route, reason) from `usage route --json <tooling|slice>`; (None, why) when unreadable."""
+    kind = "slice" if agent == "wow_slice" else "tooling"
+    try:
+        p = subprocess.run(_tool_cmd("WOW_USAGE_CMD", "tools/usage/usage") + ["route", "--json", kind],
+                           capture_output=True, text=True, timeout=30)
+        data = json.loads(p.stdout)
+        return data.get("route"), str(data.get("reason") or "")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, "usage route unreadable"
+
+
+def _brief_state(num):
+    """-> (latest row or None, check errors)."""
+    rows = _brief_rows(num)
+    if not rows:
+        return None, []
+    return rows[-1], brief_check(rows[-1]["body"])[0]
+
+
+def _dispatch_worktree(root, num):
+    path = os.path.join(root, ".claude", "worktrees", f"i{num}")
+    if os.path.isdir(path):
+        return path
+    branch = f"tooling/i{num}"
+    have = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
+    args = ("worktree", "add", path, branch) if have else ("worktree", "add", path, "-b", branch, "HEAD")
+    proc = _git(root, *args)
+    if proc.returncode != 0:
+        die_usage(f"cannot create worktree {path}: {(proc.stderr or proc.stdout).strip().splitlines()[-1:]}")
+    return path
+
+
+def _dispatch_line(d):
+    bits = [f"item {d['num']}: {d['state']}", f"brief rev {d['brief_rev']}", d["agent"], d["model"]]
+    if d["state"] in ("running",) and d.get("pid"):
+        bits.append(f"pid {d['pid']}")
+    if d.get("exit_code") is not None:
+        bits.append(f"exit {d['exit_code']}")
+    if d.get("error"):
+        bits.append(f"error: {d['error'][:100]}")
+    return "  ".join(bits)
+
+
+def _dispatch_statusline(rows):
+    return " ".join(("run" if d["state"] == "running" else d["state"].rstrip("?")) + f":{d['num']}" for d in rows)
+
+
+def _prompt_item(text, open_items):
+    phrase_re = re.compile(r"\b(?:item|roadmap|work(?:ing)? on)\s+#?(\d{2,4})\b|(?:^|[\s(])#(\d{2,4})\b", re.I)
+    bare_re = re.compile(r"(?<![\w.#/:-])(\d{3})(?![\w%/:-]|\.\d)")
+    phrase = {int(a or b) for a, b in phrase_re.findall(text or "")}
+    bare = {int(n) for n in bare_re.findall(text or "")}
+    hits = (phrase | bare) & set(open_items)
+    return next(iter(hits)) if len(hits) == 1 else None
+
+
+def _prompt_context(root):
+    """The one-line `[roadmap] item N: …` context for a prompt that names exactly one open item; "" otherwise."""
+    try:
+        text = json.loads(sys.stdin.read()).get("prompt") or ""
+    except (ValueError, AttributeError):
+        return ""
+    recs = load_master(root)
+    num = _prompt_item(text, {r["num"] for r in recs if r["lifecycle"] not in TERMINAL_LIFECYCLES})
+    if num is None:
+        return ""
+    d = _dispatch_row(root, num)
+    brief, errors = _brief_state(num)
+    head = f"[roadmap] item {num}: "
+    if d and d["state"] == "ready":
+        return head + (f"dispatch=ready (brief rev {d['brief_rev']}, check pass) -> tell the user "
+                       f"/dispatch {num} and stop")
+    if d and d["state"] == "running":
+        return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
+    if d and d["state"] == "review":
+        return head + (f"dispatch=review -> read hand-back (brief show {num}) + git show --stat, integrate, record, "
+                       f"dispatch clear {num}")
+    if d:
+        return head + (f"dispatch={d['state'].rstrip('?')} ({(d.get('error') or '')[:80]}) -> revise the brief (new rev), "
+                       f"then dispatch ready {num}")
+    if brief is None:
+        return head + "no brief -> grill + write the brief"
+    if errors:
+        return head + f"dispatch=none, brief rev {brief['rev']} check FAIL ({errors[0]}) -> grill + write the brief"
+    return head + (f"dispatch=none, brief rev {brief['rev']} check pass -> confirm with the user, then "
+                   f"roadmap dispatch ready {num} --agent wow_tooling|wow_slice --model M")
+
+
+def cmd_dispatch(args):
+    op = args.dispatch_cmd
+    if op == "prompt-context":   # a hook: never fails, silent on any error
+        try:
+            line = _prompt_context(_root)
+        except (Exception, SystemExit):
+            line = ""
+        if line:
+            print(line)
+        return EXIT_OK
+    if op == "status":
+        rows = dispatch_rows(_root)
+        if args.num is not None:
+            rows = [d for d in rows if d["num"] == args.num]
+        if args.line:
+            line = _dispatch_statusline(rows)
+            if line:
+                print(line)
+            return EXIT_OK
+        if getattr(args, "json", False):
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        if not rows:
+            say("(no dispatch rows)" if args.num is None else f"item {args.num}: dispatch=none")
+        for d in rows:
+            say(_dispatch_line(d))
+        return EXIT_OK
+    num = args.num
+    require_item(_root, num)
+    if op == "ready":
+        rec = next(r for r in load_master(_root) if r["num"] == num)
+        if rec["lifecycle"] in TERMINAL_LIFECYCLES:
+            die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
+        brief, errors = _brief_state(num)
+        if brief is None:
+            die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
+        if errors:
+            die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
+        row = _dispatch_row(_root, num)
+        if row and row["state"] in ("running", "review"):
+            die_usage(f"item {num} is dispatch={row['state']}"
+                      + (" (wait for it)" if row["state"] == "running" else f" (integrate, record, then `dispatch clear {num}`)"))
+        if row and row["state"] in ("failed", "failed?"):
+            if brief["rev"] <= row["brief_rev"] or brief["source"] == "handback":
+                die_usage(f"item {num} failed at brief rev {row['brief_rev']}: revise the brief first "
+                          f"(a new rev by a session, not the run's hand-back; latest is rev {brief['rev']} "
+                          f"from {brief['source'] or '-'})")
+        con = open_rw(_root)
+        try:
+            with con:
+                con.execute("DELETE FROM item_dispatch WHERE num = ?", (num,))
+                con.execute("INSERT INTO item_dispatch (num,state,brief_rev,agent,model,ready_at,usage_reading)"
+                            " VALUES (?,?,?,?,?,?,?)",
+                            (num, "ready", brief["rev"], args.agent, args.model, now_ts(), _usage_reading()))
+        finally:
+            con.close()
+        say(f"dispatch: item {num} ready (brief rev {brief['rev']}, {args.agent}, {args.model}) -> /dispatch {num}")
+        return EXIT_OK
+    if op == "clear":
+        row = _dispatch_row(_root, num)
+        if row is None:
+            say(f"dispatch: item {num} has no row")
+            return EXIT_OK
+        if row["state"] == "running":
+            die_usage(f"item {num} is running (pid {row['pid']}); kill it first or wait")
+        con = open_rw(_root)
+        try:
+            with con:
+                con.execute("DELETE FROM item_dispatch WHERE num = ?", (num,))
+        finally:
+            con.close()
+        say(f"dispatch: item {num} cleared (was {row['state']})")
+        return EXIT_OK
+    if op == "end":
+        con = open_rw(_root)
+        try:
+            row = con.execute("SELECT state FROM item_dispatch WHERE num = ?", (num,)).fetchone()
+            if row is None or row["state"] != "running":
+                say(f"dispatch: item {num} is {row['state'] if row else 'not dispatched'}; end ignored")
+                return EXIT_OK
+            state = "review" if args.exit == 0 else "failed"
+            error = args.error or (None if args.exit == 0 else f"exit code {args.exit}")
+            with con:
+                con.execute("UPDATE item_dispatch SET state=?, ended_at=?, exit_code=?, error=? WHERE num=?",
+                            (state, now_ts(), args.exit, error, num))
+        finally:
+            con.close()
+        notify(_root, num, state)
+        say(f"dispatch: item {num} {state}")
+        return EXIT_OK
+    if op == "launch":
+        return _dispatch_launch(num, args.force)
+    return EXIT_USAGE
+
+
+def _dispatch_launch(num, force):
+    rows = dispatch_rows(_root)
+    row = next((d for d in rows if d["num"] == num), None)
+    if row is None or row["state"] != "ready":
+        die_usage(f"item {num} is not ready (dispatch={row['state'] if row else 'none'}); "
+                  f"`roadmap dispatch ready {num} --agent A --model M` first")
+    brief, _errors = _brief_state(num)
+    if brief is None or brief["rev"] != row["brief_rev"]:
+        die_usage(f"item {num}: brief changed since ready (ready at rev {row['brief_rev']}, now "
+                  f"{brief['rev'] if brief else 'none'}); ready it again")
+    running = [d["num"] for d in rows if d["state"] == "running"]
+    if len(running) >= MAX_RUNNING:
+        die_usage(f"{len(running)} dispatched runs already running (#{', #'.join(map(str, running))}); "
+                  f"the cap is {MAX_RUNNING}")
+    route, reason = _quota_route(row["agent"])
+    if (route == "deepseek" or route is None) and not force:
+        die_usage(f"quota gate: route={route or 'unknown'} - {reason} (use --force to launch anyway)")
+    worktree = _dispatch_worktree(_root, num) if row["agent"] == "wow_tooling" else None
+    state_dir = os.environ.get("WOW_STATE_DIR") or os.path.expanduser("~/.cache/wowmidnight")
+    log_dir = os.path.join(state_dir, "dispatch")
+    os.makedirs(log_dir, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    log = os.path.join(log_dir, f"i{num}-{stamp}.log")
+    cmd = _tool_cmd("WOW_DISPATCH_DELEGATE", "tools/delegate/delegate") + [
+        "--route", "claude", "--item", str(num), "--model", row["model"], row["agent"]]
+    if worktree:
+        cmd += ["--cwd", worktree]
+    env = dict(os.environ, WOW_DISPATCH_ITEM=str(num), ROADMAP_ROOT=_root)
+    with open(log, "ab") as out:
+        try:
+            proc = subprocess.Popen(cmd, cwd=_root, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
+                                    start_new_session=True)
+        except OSError as exc:
+            die_usage(f"cannot launch {cmd[0]}: {exc}")
+    con = open_rw(_root)
+    try:
+        with con:
+            con.execute("UPDATE item_dispatch SET state='running', pid=?, pid_start=?, log=?, worktree=?,"
+                        " started_at=?, ended_at=NULL, exit_code=NULL, error=NULL WHERE num=? AND state='ready'",
+                        (proc.pid, _proc_start(proc.pid), log, worktree, now_ts(), num))
+    finally:
+        con.close()
+    say(f"dispatch: item {num} running (pid {proc.pid}, {row['agent']} {row['model']}"
+        + (f", worktree {worktree}" if worktree else "") + f") log {log}")
+    return EXIT_OK
 
 
 def cmd_migrate(args):
@@ -2629,6 +3026,33 @@ def build_parser():
     r = bsub.add_parser("log", parents=[common], help="one line per rev")
     r.add_argument("num", type=int)
     r.set_defaults(fn=cmd_brief)
+
+    s = sub.add_parser("dispatch", parents=[common],
+                       help="fire-and-forget runs: ready|status|launch|end|clear|prompt-context (item_dispatch)")
+    dsub = s.add_subparsers(dest="dispatch_cmd", required=True)
+    r = dsub.add_parser("ready", parents=[common], help="mark an item with a passing brief launchable")
+    r.add_argument("num", type=int)
+    r.add_argument("--agent", required=True, choices=DISPATCH_AGENTS)
+    r.add_argument("--model", required=True)
+    r.set_defaults(fn=cmd_dispatch)
+    r = dsub.add_parser("status", parents=[common], help="one item's dispatch row, or every row")
+    r.add_argument("num", nargs="?", type=int)
+    r.add_argument("--line", action="store_true", help="compact status-line form: run:574 review:575")
+    r.set_defaults(fn=cmd_dispatch)
+    r = dsub.add_parser("launch", parents=[common], help="start a ready item detached (what /dispatch N runs)")
+    r.add_argument("num", type=int)
+    r.add_argument("--force", action="store_true", help="launch past the quota gate (never past the 3-run cap)")
+    r.set_defaults(fn=cmd_dispatch)
+    r = dsub.add_parser("end", parents=[common], help="a run's end: running -> review (exit 0) | failed (called by delegate)")
+    r.add_argument("num", type=int)
+    r.add_argument("--exit", type=int, required=True)
+    r.add_argument("--error")
+    r.set_defaults(fn=cmd_dispatch)
+    r = dsub.add_parser("clear", parents=[common], help="drop the row (after integrate + record, or to abandon a ready)")
+    r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_dispatch)
+    r = dsub.add_parser("prompt-context", parents=[common], help="UserPromptSubmit hook: one context line (stdin JSON)")
+    r.set_defaults(fn=cmd_dispatch)
 
     s = sub.add_parser("migrate", parents=[common], help="upgrade an older master (schema 2-5) to the current schema in place")
     s.set_defaults(fn=cmd_migrate)

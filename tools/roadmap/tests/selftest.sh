@@ -33,7 +33,7 @@
 #   render/import-legacy -> gone: unknown subcommands, exit 2
 #   pointers             -> L<n>/D<n> resolve; an archive line that names nothing is a check finding
 #   --root before and after the subcommand -> both resolve (regression: subparser default clobber)
-#   the list table escapes a stored pipe, and its row still has exactly six cells
+#   the list table escapes a stored pipe, and its row still has exactly seven cells
 #
 set -euo pipefail
 
@@ -120,7 +120,7 @@ exit_is "an unknown lifecycle is a usage error" 2 "$RC"
 
 # ------------------------------------------------------------------ display: --brief / --fields / --width
 run "${R[@]}" list --brief
-contains "--brief drops the delivered column" "| # | P | status | what is left | L |" "$OUT"
+contains "--brief drops the delivered column" "| # | P | status | dispatch | what is left | L |" "$OUT"
 absent "--brief has no delivered header" "delivered so far" "$OUT"
 
 run "${R[@]}" list --fields id,status,L
@@ -128,7 +128,7 @@ contains "--fields projects the header" "| # | status | L |" "$OUT"
 absent "--fields drops the unasked columns" "delivered so far" "$OUT"
 
 run "${R[@]}" list --fields all
-contains "--fields all is the default set" "| # | P | status | what is left | delivered so far | L |" "$OUT"
+contains "--fields all is the default set" "| # | P | status | dispatch | what is left | delivered so far | L |" "$OUT"
 
 run "${R[@]}" list --fields nope
 exit_is "an unknown field is a usage error" 2 "$RC"
@@ -163,7 +163,7 @@ run "${R[@]}" search '('
 exit_is "a bad regex is a usage error" 2 "$RC"
 
 run "${R[@]}" search 'first thing' --brief
-contains "search takes --brief" "| # | P | status | what is left | L |" "$OUT"
+contains "search takes --brief" "| # | P | status | dispatch | what is left | L |" "$OUT"
 
 # `$(...)` strips the trailing newline, so count with grep -c '' rather than wc -l.
 run "${R[@]}" ids
@@ -201,7 +201,7 @@ run "${R[@]}" list
 ROW="$(printf '%s\n' "$OUT" | grep -m1 '^| 12 ')"
 contains "the table escapes the stored pipe" 'a\|b' "$ROW"
 CELLS="$(printf '%s' "$ROW" | sed 's/\\|//g' | tr -cd '|' | wc -c)"
-check "the rendered row has six cells" "7" "$CELLS"
+check "the rendered row has seven cells" "8" "$CELLS"
 
 # ------------------------------------------------------------------ add: the one create verb
 run "${R[@]}" add --what "a minted item" --qualifier "minted"
@@ -460,7 +460,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 7 after the write" "7" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 8 after the write" "8" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -631,7 +631,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 7" "7 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 8" "8 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -734,5 +734,142 @@ printf '%s' "$OUT" >"$TMP/m7.jsonl"
 M7B="$TMP/m7b"; mkdir -p "$M7B/roadmap"
 run "$TOOL" --root "$M7B" import "$TMP/m7.jsonl"; exit_is "the split imports" 0 "$RC"
 run "$TOOL" --root "$M7B" dump; check "dump -> import -> dump is stable" "$(cat "$TMP/m7.jsonl")" "$OUT"
+
+# ------------------------------------------------------------------ schema 8: dispatch (item 574)
+# Fully offline: a stub delegate / usage / notify-send, a temp state dir, and temp roots - never the real master.
+python3 - >"$TMP/dfix.jsonl" <<'PY'
+import json
+for n, lc in ((10, "open"), (11, "open"), (12, "open"), (13, "verified"), (15, "parked"), (16, "deferred")):
+    print(json.dumps({"num": n, "qualifier": "", "aliases": "", "lifecycle": lc, "priority": 3, "depends_on": [], "note": "",
+                      "what": f"dispatch fixture {n}", "delivered": "shipped" if n == 13 else "", "artifact": "", "pointer": "—", "date": None}))
+PY
+DR="$TMP/dr"; mkdir -p "$DR"; "$TOOL" --root "$DR" import "$TMP/dfix.jsonl" >/dev/null
+export WOW_STATE_DIR="$TMP/state"
+python3 - "$DR/roadmap/items.sqlite" <<'PY'
+import sqlite3, sys
+c = sqlite3.connect(sys.argv[1]); c.execute("DROP TABLE item_dispatch"); c.execute("PRAGMA user_version = 7"); c.commit()
+PY
+SUM7="$(md5sum "$DR/roadmap/items.sqlite")"
+run "$TOOL" --root "$DR" list >/dev/null; run "$TOOL" --root "$DR" dispatch status; exit_is "dispatch status on a schema-7 master" 0 "$RC"
+check "reading a schema-7 master does not write it" "$SUM7" "$(md5sum "$DR/roadmap/items.sqlite")"
+run "$TOOL" --root "$DR" migrate; contains "migrate upgrades 7 -> 8" "upgraded from 7" "$OUT"
+check "migration creates item_dispatch at version 8" "8 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
+run "$TOOL" --root "$DR" dispatch --help
+for v in ready status launch end clear prompt-context; do contains "dispatch --help lists $v" "$v" "$OUT"; done
+
+D=("$TOOL" --root "$DR" dispatch)
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready without a brief is refused" 2 "$RC"; contains "names the missing brief" "no brief" "$OUT"
+printf '%s\n' "## Goal" "only a goal" | "$TOOL" --root "$DR" brief set 10 --file - >/dev/null
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready with a failing brief is refused" 2 "$RC"; contains "names the check failure" "fails \`brief check\`" "$OUT"
+run "${D[@]}" ready 13 --agent wow_slice --model sonnet; exit_is "ready on a terminal item is refused" 2 "$RC"
+for n in 10 11 12 15 16; do "$TOOL" --root "$DR" brief set "$n" --file "$GOOD" >/dev/null; done
+
+# stubs: usage (route from $TMP/route.json), notify-send (appends its argv), delegate (a script per case)
+cat >"$TMP/usage-stub" <<'SH'
+#!/usr/bin/env bash
+if [ "$1" = now ]; then echo "5h 1% (resets 1h) · wk 2% (resets 3d) · reading 1s old"; else cat "$ROUTE_JSON"; fi
+SH
+cat >"$TMP/notify-stub" <<'SH'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >>"$NOTIFY_LOG"
+SH
+cat >"$TMP/delegate-ok" <<SH
+#!/usr/bin/env bash
+printf '%s\n' "\$*" >>"$TMP/delegate-args.log"
+sleep 1
+"$TOOL" dispatch end "\$WOW_DISPATCH_ITEM" --exit 0
+SH
+cat >"$TMP/delegate-hang" <<'SH'
+#!/usr/bin/env bash
+sleep 60
+SH
+chmod +x "$TMP"/usage-stub "$TMP"/notify-stub "$TMP"/delegate-ok "$TMP"/delegate-hang
+export ROUTE_JSON="$TMP/route.json" NOTIFY_LOG="$TMP/notify.log" WOW_USAGE_CMD="$TMP/usage-stub" WOW_NOTIFY_CMD="$TMP/notify-stub"
+: >"$NOTIFY_LOG"
+echo '{"route": "sonnet", "reason": "fits", "estimate": 9.0}' >"$ROUTE_JSON"
+
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready with a passing brief" 0 "$RC"
+run "$TOOL" --root "$DR" list; contains "list shows the dispatch state" "| open | ready |" "$OUT"
+run "${D[@]}" status --json; contains "status --json carries the usage reading" "5h 1%" "$OUT"
+check "status --line for a ready row" "ready:10" "$("${D[@]}" status --line)"
+run "$TOOL" --root "$DR" brief set 10 --file "$GOOD"; contains "a new brief rev un-readies" "un-readied" "$OUT"
+check "the un-readied row is gone" "" "$("${D[@]}" status --line)"
+run "${D[@]}" launch 10; exit_is "launch without a ready row is refused" 2 "$RC"
+
+# ready -> running -> review through the stub delegate (which calls `dispatch end`)
+export WOW_DISPATCH_DELEGATE="$TMP/delegate-ok"
+"${D[@]}" ready 10 --agent wow_slice --model sonnet >/dev/null
+run "${D[@]}" launch 10; exit_is "launch" 0 "$RC"; contains "launch prints running" "running" "$OUT"
+check "status --line while running" "run:10" "$("${D[@]}" status --line)"
+for _ in $(seq 1 40); do [ "$("${D[@]}" status --line)" = "review:10" ] && break; sleep 0.25; done
+check "the stub's dispatch end made it review" "review:10" "$("${D[@]}" status --line)"
+contains "the delegate was launched with the item, model and agent" "--route claude --item 10 --model sonnet wow_slice" "$(cat "$TMP/delegate-args.log")"
+contains "the stub notify was called" "item 10: review" "$(cat "$NOTIFY_LOG")"
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready from review is refused" 2 "$RC"
+printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+contains "prompt-context for review" "dispatch=review -> read hand-back (brief show 10)" "$(cat "$TMP/pc.out")"
+"$TOOL" --root "$DR" dump >"$TMP/dd1.jsonl"
+contains "dump carries the dispatch row" '"kind": "dispatch"' "$(cat "$TMP/dd1.jsonl")"
+DR2="$TMP/dr2"; mkdir -p "$DR2"; "$TOOL" --root "$DR2" import "$TMP/dd1.jsonl" >/dev/null
+"$TOOL" --root "$DR2" dump >"$TMP/dd2.jsonl"
+check "dispatch row round-trips dump -> import -> dump" "$(cat "$TMP/dd1.jsonl")" "$(cat "$TMP/dd2.jsonl")"
+run "${D[@]}" clear 10; exit_is "clear" 0 "$RC"; check "cleared" "" "$("${D[@]}" status --line)"
+
+# a killed run -> failed through the pid check
+kill_run() { local pid; pid="$("${D[@]}" status "$1" --json | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["pid"])')"; kill -9 -- "-$pid" 2>/dev/null || kill -9 "$pid" 2>/dev/null || true; sleep 0.3; }
+export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
+"${D[@]}" ready 10 --agent wow_slice --model sonnet >/dev/null; "${D[@]}" launch 10 >/dev/null
+kill_run 10
+run "${D[@]}" status 10; contains "a killed run is failed" "failed" "$OUT"; contains "with the pid-gone error" "run process gone" "$OUT"
+contains "failed fired the notify" "item 10: failed" "$(cat "$NOTIFY_LOG")"
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "re-ready from failed needs a new rev" 2 "$RC"; contains "says revise" "revise the brief" "$OUT"
+"$TOOL" --root "$DR" brief set 10 --file "$GOOD" --source handback >/dev/null
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "a hand-back rev does not re-ready" 2 "$RC"
+"$TOOL" --root "$DR" brief set 10 --file "$GOOD" >/dev/null
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "a session-revised brief re-readies a failed run" 0 "$RC"
+
+# quota gate
+echo '{"route": "deepseek", "reason": "projected 5h over the fill line", "estimate": 9.0}' >"$ROUTE_JSON"
+run "${D[@]}" launch 10; exit_is "quota gate refuses a deepseek route" 2 "$RC"; contains "prints the reason" "projected 5h over the fill line" "$OUT"
+run "${D[@]}" launch 10 --force; exit_is "--force passes the quota gate" 0 "$RC"
+echo '{"route": "sonnet", "reason": "fits", "estimate": 9.0}' >"$ROUTE_JSON"
+
+# the cap: three running, a fourth refused (even with --force)
+for n in 11 12; do "${D[@]}" ready "$n" --agent wow_slice --model sonnet >/dev/null; "${D[@]}" launch "$n" >/dev/null; done
+"${D[@]}" ready 16 --agent wow_slice --model sonnet >/dev/null
+run "${D[@]}" launch 16; exit_is "a 4th concurrent launch is refused" 2 "$RC"; contains "names the cap" "cap is 3" "$OUT"
+run "${D[@]}" launch 16 --force; exit_is "--force does not lift the cap" 2 "$RC"
+check "status --line shape" "run:10 run:11 run:12 ready:16" "$("${D[@]}" status --line)"
+for n in 10 11 12; do kill_run "$n"; done
+check "status --line after the kills" "failed:10 failed:11 failed:12 ready:16" "$("${D[@]}" status --line)"
+
+# prompt-context: ready / none (no brief, failing brief)
+printf '%s' '{"prompt": "work on 16"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+contains "prompt-context for ready" "dispatch=ready (brief rev 1, check pass) -> tell the user /dispatch 16 and stop" "$(cat "$TMP/pc.out")"
+printf '%s' '{"prompt": "#15 please"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+contains "prompt-context for none with a passing brief" "dispatch=none, brief rev 1 check pass" "$(cat "$TMP/pc.out")"
+printf '%s\n' "## Goal" "x" | "$TOOL" --root "$DR" brief set 15 --file - >/dev/null
+printf '%s' '{"prompt": "#15 please"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+contains "prompt-context for none with a failing brief" "check FAIL (missing section \`## Files\`) -> grill + write the brief" "$(cat "$TMP/pc.out")"
+NB="$TMP/nb"; mkdir -p "$NB"; "$TOOL" --root "$NB" import "$TMP/dfix.jsonl" >/dev/null
+"$TOOL" --root "$NB" dispatch prompt-context <<<'{"prompt": "work on 12"}' >"$TMP/pc.out"
+contains "prompt-context for no brief" "item 12: no brief -> grill + write the brief" "$(cat "$TMP/pc.out")"
+printf '%s' 'not json' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"; RC=$?
+check "prompt-context is silent on garbage" "0 " "$RC $(cat "$TMP/pc.out")"
+printf '%s' '{"prompt": "no item here"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+check "prompt-context is silent without an item" "" "$(cat "$TMP/pc.out")"
+
+# wow_tooling: a worktree i<N> on tooling/i<N> from the repo's HEAD, passed as --cwd
+GR="$TMP/gr"; mkdir -p "$GR"; "$TOOL" --root "$GR" import "$TMP/dfix.jsonl" >/dev/null
+git -C "$GR" init -q -b main && git -C "$GR" -c user.email=t@t -c user.name=t add -A && git -C "$GR" -c user.email=t@t -c user.name=t commit -q -m base
+"$TOOL" --root "$GR" brief set 12 --file "$GOOD" >/dev/null
+export WOW_DISPATCH_DELEGATE="$TMP/delegate-ok"; : >"$TMP/delegate-args.log"
+sed -i "s|\"$TOOL\" dispatch end|ROADMAP_ROOT=\"\$ROADMAP_ROOT\" \"$TOOL\" dispatch end|" "$TMP/delegate-ok"
+"$TOOL" --root "$GR" dispatch ready 12 --agent wow_tooling --model sonnet >/dev/null
+run "$TOOL" --root "$GR" dispatch launch 12; exit_is "wow_tooling launch" 0 "$RC"
+[ -d "$GR/.claude/worktrees/i12" ] && printf 'PASS  worktree i12 created\n' || { printf 'FAIL  worktree i12 missing\n' >&2; FAILED=1; }
+check "worktree branch" "tooling/i12" "$(git -C "$GR/.claude/worktrees/i12" rev-parse --abbrev-ref HEAD)"
+contains "delegate got --cwd the worktree" "--cwd $GR/.claude/worktrees/i12" "$(cat "$TMP/delegate-args.log")"
+sleep 2
 
 finish "selftest"

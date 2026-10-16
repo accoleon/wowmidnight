@@ -15,7 +15,7 @@ import type { EngineInterface, Register } from 'claude-code'
 // The roadmap CLI's subcommands; any other first word that is not a flag reads as `show <key>`.
 const ROADMAP_COMMANDS = new Set([
   'list', 'search', 'ids', 'show', 'add', 'done', 'record', 'import', 'dump', 'check',
-  'next-id', 'stats', 'vocab', 'setup-git',
+  'next-id', 'stats', 'vocab', 'setup-git', 'dispatch', 'brief',
 ])
 const TRAPS_COMMANDS = new Set(['list', 'search', 'show', 'vocab', 'check', 'render'])
 
@@ -31,6 +31,11 @@ export function argvFor(command: string, args: string): string[] {
   switch (command) {
     case 'roadmap':
       return ['tools/roadmap/roadmap', ...foldArgs(args, ROADMAP_COMMANDS, 'list', 'show')]
+    case 'dispatch': {
+      // `/dispatch` → status; `/dispatch status …` passes through; `/dispatch N [--force]` → launch N
+      const argv = args.trim() ? args.trim().split(/\s+/) : ['status']
+      return ['tools/roadmap/roadmap', 'dispatch', ...(argv[0] === 'status' ? argv : ['launch', ...argv])]
+    }
     case 'traps':
       return ['tools/traps/traps', ...foldArgs(args, TRAPS_COMMANDS, 'list', 'show')]
     default:
@@ -73,6 +78,11 @@ export const register: Register = on => {
       argumentHint: '[list|search <re>|show <key>|<num>|--status …]',
     })
     await $.command.register({
+      name: 'dispatch',
+      description: 'Launch a readied roadmap item detached (not sent to the model): <N> [--force] | status',
+      argumentHint: '[<num> [--force]|status [N]]',
+    })
+    await $.command.register({
       name: 'wstatus',
       description: 'Live status/drift snapshot, tools/status/status (not sent to the model)',
       argumentHint: '[status flags]',
@@ -86,7 +96,7 @@ export const register: Register = on => {
   })
 
   // Literal matchers, one per command, so the engine reads each as answering its own command.
-  for (const command of ['roadmap', 'wstatus', 'traps']) {
+  for (const command of ['roadmap', 'dispatch', 'wstatus', 'traps']) {
     on('command.run', { command }, async ($, e) => ({ text: await run($, command, argvFor(command, e.args)) }))
     on('ui.render', { component: 'CommandOutput', props: { command } }, async ($, e, next) => {
       const text = shown.get(command)

@@ -62,6 +62,10 @@ open=$(tools/roadmap/roadmap stats 2>/dev/null | sed -nE 's/^by region *:.*open=
 # the sweep's open causes, each with its action; resolved held stacks drop out (item 523)
 attn=$(tools/hooks/sweep-attn.sh 2>/dev/null || true)
 
+# fire-and-forget runs (item 574): run:574 review:575 failed:580, empty when there are none
+disp=$(tools/roadmap/roadmap dispatch status --line 2>/dev/null || true)
+[ -n "$disp" ] && disp=" | $disp"
+
 tmp=$(mktemp "$STATE/statusline.XXXXXX")
-printf '%s | slices:%s | open:%s%s\n' "$drift" "$stacks" "${open:-?}" "$attn" >"$tmp"
+printf '%s | slices:%s | open:%s%s%s\n' "$drift" "$stacks" "${open:-?}" "$attn" "$disp" >"$tmp"
 mv -f "$tmp" "$STATE/statusline"

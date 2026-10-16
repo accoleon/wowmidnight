@@ -8,6 +8,12 @@ test('argument folding mirrors the pi /roadmap command', () => {
   expect(argvFor('roadmap', '--status closed')).toEqual(['tools/roadmap/roadmap', 'list', '--status', 'closed'])
   expect(argvFor('roadmap', 'search lfg')).toEqual(['tools/roadmap/roadmap', 'search', 'lfg'])
   expect(argvFor('traps', 'evidence-raw-window-R')).toEqual(['tools/traps/traps', 'show', 'evidence-raw-window-R'])
+  expect(argvFor('dispatch', '574')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'launch', '574'])
+  expect(argvFor('dispatch', '574 --force')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'launch', '574', '--force'])
+  expect(argvFor('dispatch', '')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'status'])
+  expect(argvFor('dispatch', 'status 574 --json')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'status', '574', '--json'])
+  expect(argvFor('roadmap', 'dispatch ready 574')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'ready', '574'])
+  expect(argvFor('roadmap', 'brief show 574')).toEqual(['tools/roadmap/roadmap', 'brief', 'show', '574'])
   expect(argvFor('wstatus', '')).toEqual(['tools/status/status'])
 })
 

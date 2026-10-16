@@ -116,6 +116,15 @@ export function claudeArgs(agent: string, model: string | undefined, item: numbe
   return a;
 }
 
+/** The `roadmap dispatch end` argv a fire-and-forget run (WOW_DISPATCH_ITEM == its item) reports its end with
+ * (item 574); undefined when this run was not dispatched. */
+export function dispatchEndArgs(env: Record<string, string | undefined>, item: number, failed: boolean, why?: string): string[] | undefined {
+  if (env.WOW_DISPATCH_ITEM !== String(item)) return undefined;
+  const a = ["dispatch", "end", String(item), "--exit", failed ? "1" : "0"];
+  if (failed && why) a.push("--error", why.slice(0, 300));
+  return a;
+}
+
 export function claudeMarkArgs(item: number, agent: string, model: string): string[] {
   return ["mark", String(item), "start", "--if-absent", "--route", claudeRoute(model), "--model", model, "--agent", agent];
 }
@@ -303,6 +312,11 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });
   const out = `${ah.stdout ?? ""}${ah.stderr ?? ""}`.trim();
   if (out) console.error(out);
+  const de = dispatchEndArgs(process.env, item, failed, failed ? (res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : stderr.trim().split("\n").slice(-1)[0] || `exit ${res.exitCode}`)) : undefined);
+  if (de) {
+    const dr = spawnSync(join(ROOT, "tools/roadmap/roadmap"), de, { encoding: "utf8", timeout: 15_000 });
+    console.log(dr.status === 0 ? `\n${dr.stdout.trim()}` : `\n[delegate: dispatch end for item ${item} not recorded: ${(dr.stderr || "").trim().split("\n").pop()}]`);
+  }
   console.log(
     `\n[delegate: route=claude agent=${agentName} model=${modelId || useModel} turns=${r.turns} tokens=${r.tokens} ` +
       `denials=${r.denials.length} ` +

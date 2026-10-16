@@ -189,11 +189,27 @@ output first; `id` is never dumped). `roadmap run add --model-id/--cache-read/--
 <json>` writes them; `roadmap run backfill-models [<num>] [--dry-run]` fills rows that have no split from the
 transcripts still on disk (idempotent; 2026-10-16: 158 of 173 Claude rows matched).
 
-**Migration.** A schema-2..6 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+**`item_dispatch`** (schema 8, item 574) — the CURRENT dispatch state of an item, one row per item beside (never
+inside) the lifecycle: `num` (PK, FK), `state` (`ready` | `running` | `review` | `failed`), `brief_rev` (the rev it
+was readied at), `agent` (`wow_tooling` | `wow_slice`), `model`, `pid` / `pid_start` (field 22 of `/proc/<pid>/stat`),
+`log`, `worktree`, `ready_at` / `started_at` / `ended_at` (UTC), `exit_code`, `error`, `usage_reading` (the
+`usage now` line at ready time). Transitions: `dispatch ready N --agent A --model M` (non-terminal item, passing
+`brief check`; from `failed` only after a new non-`handback` brief rev) -> `ready`; a `brief set|edit` on a `ready`
+item deletes the row; `dispatch launch N [--force]` (the human's `/dispatch N`; refused unless `ready` at the
+current rev, with 3 rows already `running`, or when `usage route --json` says `deepseek` and not `--force`) ->
+`running` with a detached `delegate --route claude` (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
+`delegate` calls `dispatch end N --exit CODE` when the run ends -> `review` (0) | `failed`, with a `notify-send`
+popup; every read (`dispatch status`, `launch`, `list`, `prompt-context`) turns a `running` row whose pid is gone
+into `failed` (`run process gone (pid N)`; a read that cannot write shows `failed?`); `dispatch clear N` drops the
+row after the review is integrated and recorded. `dispatch status --line` is the status-line form
+(`run:574 review:575 failed:580`); `dispatch prompt-context` is the UserPromptSubmit hook line. `dump` emits
+`{"kind":"dispatch",…}` lines after the briefs; `list` has a `dispatch` column.
+
+**Migration.** A schema-2..7 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
 migrate`) upgrades it in place — 2: the new tables, the seeded rates and the views; 3: the `agent` column
 (rows with route `main` get agent `main`) and the `agent_cost` view; 4: `items` rebuilt without `verified`;
 5: the `item_briefs` table; 6: the `model_id`/`cache_read`/`cache_create`/`denials` columns, `item_run_models` and
-`model_cost`. Nothing else.
+`model_cost`; 7: the `item_dispatch` table. Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
