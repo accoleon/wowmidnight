@@ -34,7 +34,7 @@ expr  := ternary / or / and / not / cmp / add / mul / atom      # see the file f
 atom  := '(' expr ')' | gate | number | symbol
 gate  := NAME [ '(' expr {',' expr} ')' ]        # args are expressions: kick_target(in_battleground or in_arena, 5)
 quant := ('any' | 'count' | 'first') '(' set ',' expr ')'   # `first` returns the matching element (a unit)
-action:= 'cast' id [target] | 'pet_cast' id [target] | 'cast_at' id 'at' target
+action:= 'cast' id [target] [empower N] | 'pet_cast' id [target] | 'cast_at' id 'at' target [empower N]
        | 'start_attack' target ('else' target)*
 target:= victim | current_target | untaunted | interruptible | kick | lowest_ally
        | lowest_mana_ally | group_tank | attacker | nearby_enemy | self | focus | party_member

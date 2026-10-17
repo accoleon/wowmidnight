@@ -38,8 +38,11 @@ rotation at the next boot (measured 2026-09-30).
                                                            # constant table can carry it - the
                                                            # engine resolves it per bot at eval time
     id      := number | derived
-    action  := 'cast' id [target] | 'pet_cast' id [target]
-             | 'cast_at' id 'at' target
+    action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
+             | 'cast_at' id 'at' target [empower]
+    empower := 'empower' number                         # item 516: release an empower spell at
+                                                        # rank N (omitted = max); the engine checks
+                                                        # the spell is an empower and N is in range
              | 'start_attack' target ('else' target)*
              | 'noop'                                   # fire nothing (an explicit idle rung)
              | 'cancel_cast'                            # interrupt the bot's in-flight cast;
@@ -461,11 +464,29 @@ class _Parser:
                                          and self.text() in ENGINE_DERIVED_SPELLS):
             raise SyntaxError(f"{verb} needs a spell id (a number, or a derived spell such as "
                               f"'taunt'), got {self.text()!r}")
+        literal = self.kind() == "num"
         self.take()
         if verb == "cast_at":
-            self.take("at"); self.target(); return
-        if not self.at_end():
+            self.take("at"); self.target()
+        elif not self.at_end() and self.text() != "empower":
             self.target()
+        self.empower(verb, literal)
+
+    def empower(self, verb, literal):
+        # Item 516: the optional trailing `empower N` - the rank an empower spell is released at.
+        # The spell-side checks (is an empower spell, N within its stage count) need DB2, so the
+        # engine's `ParseEmpower` makes them at load; the syntax is checked here.
+        if self.at_end() or self.text() != "empower":
+            return
+        if verb == "pet_cast":
+            raise SyntaxError("'empower' is only valid on cast and cast_at")
+        if not literal:
+            raise SyntaxError("'empower' needs a literal spell id")
+        self.take()
+        if self.kind() != "num":
+            raise SyntaxError(f"'empower' needs a rank number, got {self.text()!r}")
+        if int(self.take()[1]) < 1:
+            raise SyntaxError("'empower' rank must be >= 1")
 
     def target(self):
         if self.kind() != "name":

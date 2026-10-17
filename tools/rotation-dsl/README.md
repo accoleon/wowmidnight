@@ -33,13 +33,17 @@ atom    := '(' expr ')' | gate | number | symbol
 gate    := NAME [ '(' expr {',' expr} ')' ]        # args are expressions, not only numbers
 quant   := ('any' | 'count' | 'first') '(' set ',' expr ')'
                                                    # `first` returns the first matching element (a unit)
-action  := 'cast' id [target] | 'pet_cast' id [target]
-         | 'cast_at' id 'at' target                 # the position form; the evaluator
+action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
+         | 'cast_at' id 'at' target [empower]       # the position form; the evaluator
                                                     # falls back to 'cast' with no position
          | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
          | 'noop'                                    # fire nothing (an explicit idle rung)
          | 'cancel_cast'                             # interrupt the bot's in-flight cast
                                                      # (no id, no target)
+empower := 'empower' number                         # item 516: release an empower spell at
+                                                     # rank N (omitted = max); literal id only;
+                                                     # the engine refuses a non-empower spell or
+                                                     # N outside its stage count at load
 target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
          | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
          | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
