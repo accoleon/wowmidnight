@@ -104,8 +104,11 @@ MASTER_REL = "roadmap/items.sqlite"
 WORK_LIFECYCLES = ("open", "in-progress", "ready-for-dispatch", "running", "ready-for-review", "reviewing",
                    "integrating", "integrated", "promoting")
 LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verified", "closed", "gap")
-OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked",)
-TERMINAL_LIFECYCLES = ("delivered", "verified", "closed", "gap")
+# delivered stays on the open list until the user verifies it or settles it on purpose (closed/gap): a
+# dependency is met only by a SETTLED item, so an item gated on live QA waits for it (user 2026-10-16).
+OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered")
+TERMINAL_LIFECYCLES = ("delivered", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
+SETTLED_LIFECYCLES = ("verified", "closed", "gap")
 TRANSIT_LIFECYCLES = ("integrating", "promoting")   # held by a live process (item_transit); reverted when it dies
 LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) | ready-for-dispatch (dispatch ready) -> running (launch) -> "
                   "ready-for-review (run ends, ok or failed) -> reviewing (`work on N`) -> integrating -> integrated "
@@ -154,7 +157,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -408,12 +411,12 @@ def parse_nums(spec, flag):
 
 def annotate(records):
     """Fill the derived fields every view reads: `id` (str(num)), `_waits` (the dependencies not yet
-    in a terminal lifecycle) and `_blocks` (the items that wait on this one)."""
+    settled - verified, closed or gap) and `_blocks` (the items that wait on this one)."""
     by_num = {r["num"]: r for r in records}
     for r in records:
         r["id"] = str(r["num"])
         r["_waits"] = [d for d in r.get("depends_on") or []
-                       if d not in by_num or by_num[d]["lifecycle"] not in TERMINAL_LIFECYCLES]
+                       if d not in by_num or by_num[d]["lifecycle"] not in SETTLED_LIFECYCLES]
         r["_blocks"] = []
     for r in records:
         for d in r.get("depends_on") or []:
@@ -458,7 +461,7 @@ COLUMNS = {
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
 DEFAULT_COLUMNS = ("id", "priority", "status", "waits", "what", "delivered", "L")
 BRIEF_COLUMNS = ("id", "priority", "status", "waits", "what", "L")
-ACTIVE_LIFECYCLES = WORK_LIFECYCLES   # `list`'s default: the open region without `parked`
+ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered",)   # `list`'s default: the open region without `parked`
 DEFAULT_WIDTH = 120
 JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
@@ -700,7 +703,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -767,11 +770,11 @@ ITEMS_UPGRADE_5 = (
 def ensure_schema(con):
     """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
-    columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`); refuse any other version. Returns the version it upgraded from, or None."""
+    columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -799,6 +802,9 @@ def ensure_schema(con):
             if version < 9:
                 for stmt in ITEMS_UPGRADE_9 + TRANSIT_STATEMENTS:   # 8 -> 9: the work-stage lifecycles
                     con.execute(stmt)
+            for stmt in ("DROP VIEW IF EXISTS records", RECORDS_VIEW_SQL,   # 9 -> 10: delivered is open
+                         f"PRAGMA user_version = {SCHEMA_VERSION}"):
+                con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
     return version
@@ -1313,11 +1319,7 @@ def cmd_done(args):
     save_master(_root, [rec])
     annotate(records)
     say(f"done: {rec['id']} -> delivered ({when}); master written to {MASTER_REL}")
-    if rec["_blocks"]:
-        ready = [n for n in rec["_blocks"]
-                 if not next(r for r in records if r["num"] == n)["_waits"]]
-        if ready:
-            say("now ready (no open dependency left): " + ", ".join(f"#{n}" for n in ready))
+    say_unblocked(rec, records)
     findings, _warnings = check_records(records)
     commit = None
     if args.commit:
@@ -1387,6 +1389,15 @@ def usage_consume(item_id):
         os.remove(_usage_mark_path(item_id))
     except OSError:
         pass
+
+
+def say_unblocked(rec, records):
+    """Name the items `rec` was the last unsettled dependency of (run after `annotate`)."""
+    if rec["lifecycle"] not in SETTLED_LIFECYCLES:
+        return
+    ready = [n for n in rec["_blocks"] if not next(r for r in records if r["num"] == n)["_waits"]]
+    if ready:
+        say("now ready (no open dependency left): " + ", ".join(f"#{n}" for n in ready))
 
 
 def cmd_record(args):
@@ -1478,6 +1489,8 @@ def cmd_record(args):
                         for f, v in changes.items())
     say(f"record: {rec['id']} <- {summary}")
     say(f"master written to {MASTER_REL}")
+    if "lifecycle" in changes:
+        say_unblocked(rec, records)
     commit = None
     if args.commit:
         commit = commit_roadmap(_root, f"roadmap: record {rec['id']} ({one_line(summary)})")
@@ -1556,7 +1569,7 @@ def cmd_vocab(args):
         "region_map": {
             "open": list(OPEN_LIFECYCLES),
             "deferred": ["deferred"],
-            "done": list(TERMINAL_LIFECYCLES),
+            "done": list(SETTLED_LIFECYCLES),
         },
         "fields": list(FIELDS),
         "default_projection": list(DEFAULT_COLUMNS),
@@ -1587,11 +1600,11 @@ def cmd_vocab(args):
     say("lifecycle (closed): " + " | ".join(LIFECYCLES))
     say("work flow         : " + LIFECYCLE_FLOW)
     say("region (derived)  : " + "|".join(OPEN_LIFECYCLES) + " -> open; deferred -> deferred; "
-        "delivered|verified|closed|gap -> done")
+        + "|".join(SETTLED_LIFECYCLES) + " -> done")
     say(f"priority          : 1..5, 1 = highest, default {DEFAULT_PRIORITY}; list order = region, "
         "dependencies first, priority, num")
     say("depends_on        : item numbers this one waits on (item_deps); `#N` in the `waits` column "
-        "until #N is delivered/verified/closed/gap")
+        "until #N is verified/closed/gap (delivered still waits on the user's QA)")
     say()
     say("records: " + ", ".join(FIELDS))
     say("default projection: " + ", ".join(DEFAULT_COLUMNS))

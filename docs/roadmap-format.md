@@ -94,13 +94,15 @@ integrate/promote puts its items back where they were: `transit end --fail`, or 
 `list` / `transit status` / `transit begin` finds the pid gone and reverts it (`check` reports it meanwhile).
 `partial` and `blocked` are gone (schema 9 folded them into `open`): a blocked item is an `item_deps` row.
 
-Regions are derived, never stored: `deferred → deferred`, the work stages and `parked → open`,
-`delivered|verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
+Regions are derived, never stored: `deferred → deferred`, the work stages, `parked` and `delivered → open`,
+`verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
 as deliberately-not-work (negative controls, by-design absences).
 
-`delivered` means deployed to live and is complete: it sits in the done region and satisfies dependencies.
-`verified` (user 2026-10-13) is the end state after it - the delivered item confirmed working; an item that
-is never confirmed (some features are hard to verify) stays `delivered`, tracked but not unfinished. There
+`delivered` means deployed to live and awaiting the user's QA: it stays in the open region (and on the default
+`list`) and does **not** satisfy a dependency (user 2026-10-16: "verification cannot happen until delivery").
+`verified` (user 2026-10-13) is the end state after it - the delivered item confirmed working. A dependency is
+met only by `verified|closed|gap`; an item that will never be confirmed leaves the list on purpose, through
+`closed` or `gap`, never by staying `delivered`. There
 is no separate `verified` field (item 488 dropped the column; schema 5 turned every delivered+`yes` row into
 lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PENDING-HUNK EXERCISED` and
 `ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap record N --lifecycle verified`.

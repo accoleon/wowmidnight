@@ -81,13 +81,13 @@ contains "dump prints canonical JSONL" '"num": 10, "qualifier"' "$(cat "$TMP/d1.
 run "${R[@]}" stats --json
 contains "stats is one JSON document" '"records"' "$OUT"
 STATS="$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["records"], d["by_region"]["open"], d["by_region"]["deferred"], d["by_region"]["done"])')"
-check "record/region counts" "10 4 2 4" "$STATS"
+check "record/region counts" "10 5 2 3" "$STATS"
 
 # The region is derived, not stored: a gap/closed row lands in `done`, and the counts say so.
 run "${R[@]}" stats
-contains "stats counts the open region" "open=4" "$OUT"
+contains "stats counts the open region (delivered is open)" "open=5" "$OUT"
 contains "stats counts the deferred region" "deferred=2" "$OUT"
-contains "stats counts the done region" "done=4" "$OUT"
+contains "stats counts the done region" "done=3" "$OUT"
 
 run "${R[@]}" check
 exit_is "check green on the imported master" 0 "$RC"
@@ -99,11 +99,11 @@ contains "list default shows an in-progress row" "| 11 | 2 | in-progress |" "$OU
 absent "list default hides parked" "| 15 |" "$OUT"
 absent "list default hides deferred" "| 16 |" "$OUT"
 N="$(printf '%s' "$OUT" | grep -c '^| [0-9]')"
-check "list default row count" "3" "$N"
+check "list default row count (delivered is listed)" "4" "$N"
 
 run "${R[@]}" list --all --json
 N="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
-check "--all row count" "6" "$N"
+check "--all row count" "7" "$N"
 contains "--json records carry the num" '"num"' "$OUT"
 
 run "${R[@]}" list --status promoting
@@ -230,9 +230,9 @@ exit_is "add without evidence is refused (delivered needs a excerpt)" 2 "$RC"
 run "${R[@]}" "done" 12 --evidence "twelve shipped" --artifact "patch 0009"
 exit_is "done succeeds" 0 "$RC"
 run "${R[@]}" list
-absent "done removes the row from the open region" "| 12 |" "$OUT"
+contains "a delivered row stays on the list until verified" "| 12 |" "$OUT"
 run "${R[@]}" show 12
-contains "done moved the row to the done region" "region=done" "$OUT"
+contains "done keeps the row in the open region" "region=open" "$OUT"
 contains "done sets delivered" "[delivered]" "$OUT"
 contains "done recorded today's date" "date      : $(date +%F)" "$OUT"
 contains "done row carries the evidence" "delivered : twelve shipped" "$OUT"
@@ -322,7 +322,13 @@ run "${R[@]}" "done" 10 --evidence "ten shipped"
 contains "done does not report a still-waiting item ready" "done: 10" "$OUT"
 absent "21 still waits on 11" "now ready" "$OUT"
 run "${R[@]}" "done" 11 --evidence "eleven shipped"
-contains "done reports the item it unblocked" "now ready (no open dependency left): #21" "$OUT"
+absent "delivered does not meet a dependency" "now ready" "$OUT"
+run "${R[@]}" show 21 --fields waits
+contains "a delivered dependency still waits" "#11" "$OUT"
+run "${R[@]}" record 10 --lifecycle verified
+absent "verifying 10 leaves 21 waiting on 11" "now ready" "$OUT"
+run "${R[@]}" record 11 --lifecycle verified
+contains "verifying the last dependency reports the item ready" "now ready (no open dependency left): #21" "$OUT"
 run "${R[@]}" show 21 --fields waits
 absent "a met dependency leaves the waits column" "#1" "$OUT"
 run "${R[@]}" record 21 --no-depends-on 10
@@ -463,7 +469,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 9 after the write" "9" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 10 after the write" "10" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -634,7 +640,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 9" "9 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 10" "10 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -756,7 +762,7 @@ SUM7="$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" list >/dev/null; run "$TOOL" --root "$DR" dispatch status; exit_is "dispatch status on a schema-7 master" 0 "$RC"
 check "reading a schema-7 master does not write it" "$SUM7" "$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" migrate; contains "migrate upgrades 7 -> 8" "upgraded from 7" "$OUT"
-check "migration creates item_dispatch at version 9" "9 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
+check "migration creates item_dispatch at version 10" "10 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" dispatch --help
 for v in ready status launch end clear prompt-context; do contains "dispatch --help lists $v" "$v" "$OUT"; done
 
@@ -900,14 +906,17 @@ G=("$TOOL" --root "$DG" dispatch)
 run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready with an open dependency is refused" 2 "$RC"
 contains "ready names the open dependency" "waits on #11 (open)" "$OUT"
 "$TOOL" --root "$DG" record 11 --lifecycle delivered --evidence "shipped" >/dev/null
-run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready once the dependency is delivered" 0 "$RC"
+run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready while the dependency is only delivered is refused" 2 "$RC"
+contains "ready names the delivered dependency" "waits on #11 (delivered)" "$OUT"
+"$TOOL" --root "$DG" record 11 --lifecycle verified >/dev/null
+run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready once the dependency is verified" 0 "$RC"
 "$TOOL" --root "$DG" record 11 --lifecycle open >/dev/null
 run "${G[@]}" launch 12 --force; exit_is "launch with a reopened dependency is refused, even with --force" 2 "$RC"
 contains "launch names the open dependency" "waits on #11 (open)" "$OUT"
 check "the refused launch started nothing" "ready:12" "$("${G[@]}" status --line)"
-"$TOOL" --root "$DG" record 11 --lifecycle delivered --evidence "shipped" >/dev/null
+"$TOOL" --root "$DG" record 11 --lifecycle verified --evidence "shipped" >/dev/null
 export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
-run "${G[@]}" launch 12; exit_is "launch once the dependency is delivered" 0 "$RC"
+run "${G[@]}" launch 12; exit_is "launch once the dependency is verified" 0 "$RC"
 D=("${G[@]}"); kill_run 12
 
 # wow_tooling: a worktree i<N> on tooling/i<N> from the repo's HEAD, passed as --cwd
