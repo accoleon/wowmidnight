@@ -15,6 +15,9 @@ test('argument folding mirrors the pi /roadmap command', () => {
   expect(argvFor('dispatch', 'status 574 --json')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'status', '574', '--json'])
   expect(argvFor('roadmap', 'dispatch ready 574')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'ready', '574'])
   expect(argvFor('roadmap', 'brief show 574')).toEqual(['tools/roadmap/roadmap', 'brief', 'show', '574'])
+  expect(argvFor('roadmap', 'verify 127')).toEqual(['tools/roadmap/roadmap', 'verify', '127', '--commit'])
+  expect(argvFor('roadmap', 'verify 127 483 -- seen on live')).toEqual(['tools/roadmap/roadmap', 'verify', '127', '483', '-m', 'seen on live', '--commit'])
+  expect(argvFor('roadmap', 'verify 127 --force --')).toEqual(['tools/roadmap/roadmap', 'verify', '127', '--force', '--commit'])
   expect(argvFor('wstatus', '')).toEqual(['tools/status/status'])
 })
 

@@ -15,7 +15,7 @@ import type { EngineInterface, Register } from 'claude-code'
 // The roadmap CLI's subcommands; any other first word that is not a flag reads as `show <key>`.
 const ROADMAP_COMMANDS = new Set([
   'list', 'search', 'ids', 'show', 'add', 'done', 'record', 'import', 'dump', 'check',
-  'next-id', 'stats', 'vocab', 'setup-git', 'dispatch', 'brief',
+  'next-id', 'stats', 'vocab', 'setup-git', 'dispatch', 'brief', 'verify',
 ])
 const TRAPS_COMMANDS = new Set(['list', 'search', 'show', 'vocab', 'check', 'render'])
 
@@ -41,6 +41,12 @@ export function argvFor(command: string, args: string, columns?: number): string
       // the human reads `list` in a terminal: reversed, the top-ranked rows land next to the prompt (item 584)
       const argv = foldArgs(args, ROADMAP_COMMANDS, 'list', 'show')
       if (argv[0] === 'list' && !argv.includes('--reverse')) argv.splice(1, 0, '--reverse')
+      // `/roadmap verify 127 483 -- seen on live` -> `verify 127 483 -m "seen on live" --commit` (item 606)
+      if (argv[0] === 'verify') {
+        const sep = argv.indexOf('--')
+        if (sep >= 0) argv.splice(sep, argv.length - sep, ...(sep + 1 < argv.length ? ['-m', argv.slice(sep + 1).join(' ')] : []))
+        if (!argv.includes('--commit')) argv.push('--commit')
+      }
       // a table fitted to the terminal, unless the person sized it themselves
       if ((argv[0] === 'list' || argv[0] === 'search') && columns
           && !argv.some(a => a === '--full' || a.startsWith('--width'))) {
@@ -91,8 +97,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
       name: 'roadmap',
-      description: 'Roadmap index (not sent to the model): list | search <re> | ids | show <key> | stats | <num>',
-      argumentHint: '[list|search <re>|show <key>|<num>|--status …]',
+      description: 'Roadmap index (not sent to the model): list | search <re> | ids | show <key> | stats | verify <num>… [-- note] | <num>',
+      argumentHint: '[list|search <re>|show <key>|verify <num>…|<num>|--status …]',
     })
     await $.command.register({
       name: 'dispatch',

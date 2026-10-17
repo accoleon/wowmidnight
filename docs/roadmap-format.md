@@ -105,7 +105,9 @@ met only by `verified|closed|gap`; an item that will never be confirmed leaves t
 `closed` or `gap`, never by staying `delivered`. There
 is no separate `verified` field (item 488 dropped the column; schema 5 turned every delivered+`yes` row into
 lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PENDING-HUNK EXERCISED` and
-`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap record N --lifecycle verified`.
+`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap verify N… [--force] [-m note] --commit` (item 606:
+delivered only unless `--force`, all or nothing, stamps `verified DATE (user)`, one commit, no usage segment, drops
+an open usage mark; the human's form is `/roadmap verify N… [-- note]`), or `record N --lifecycle verified`.
 
 ## The item tables (fixed)
 

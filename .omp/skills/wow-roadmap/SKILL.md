@@ -75,7 +75,7 @@ keeps the exit code but drops the warning block. Pass `--brief` to `list` for th
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
 parked | deferred | delivered | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete), `verified` = the
-delivered item confirmed working (end state; `record N --lifecycle verified`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
+delivered item confirmed working (end state; `verify N… --commit`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
 `delivered|verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
