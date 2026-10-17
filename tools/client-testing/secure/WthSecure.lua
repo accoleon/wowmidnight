@@ -4,6 +4,10 @@
 -- MEASURED: this code is untainted (issecure() true, TargetUnit works), but ANY dynamic code (loadstring,
 -- RunScript, securecallfunction of a loaded chunk) taints execution, so there is no secure eval and this
 -- block never calls loadstring. Only fixed verbs are secure.
+-- Flags.lua is listed in two Blizzard TOCs, so this block runs twice; the second run returns here
+-- instead of registering a second frame (one reply per request). WTH_SECURE is the one global read:
+-- Blizzard_SharedXMLBase loads before any addon, so no addon can set it first.
+if WTH_SECURE then return end
 local TargetUnit, ClearTarget, UnitExists, UnitName, UnitIsUnit = TargetUnit, ClearTarget, UnitExists, UnitName, UnitIsUnit
 local SendAddonMessage = C_ChatInfo.SendAddonMessage
 local RegisterPrefix = C_ChatInfo.RegisterAddonMessagePrefix
