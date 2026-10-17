@@ -67,6 +67,10 @@ def compress(path: Path) -> int:
 
 
 def sweep(logdir: Path, compress_days: float, max_age_days: float, cap: int, dry: bool, now: float) -> dict:
+    # A killed run (the session sweep's `timeout -s KILL`) leaves its temp; rotated() never sees it.
+    if not dry:
+        for t in logdir.glob("*.log.*.gz.tmp"):
+            t.unlink(missing_ok=True)
     files = rotated(logdir)
     names = {f[0].name for f in files}
     r = dict(compressed=0, plain_bytes=0, gz_bytes=0, deleted_age=0, deleted_cap=0)

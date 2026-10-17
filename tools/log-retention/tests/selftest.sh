@@ -26,6 +26,7 @@ out=$("$T" run --logdir "$D" --cap-bytes 450000); echo "$out"
 [ -e "$D/Bots.log.two.gz" ] && [ ! -e "$D/Bots.log.two" ] || fail "2d not compressed"
 [ "$(stat -c %Y "$D/Bots.log.two.gz" 2>/dev/null || echo "$two_m")" = "$two_m" ] || fail "mtime lost"
 gzip -t "$D"/*.gz || fail "gzip -t"
+: >"$D/Bots.log.x.gz.tmp"; "$T" run --logdir "$D" --cap-bytes 450000 >/dev/null; [ ! -e "$D/Bots.log.x.gz.tmp" ] || fail "stale tmp kept"
 [ -e "$D/Bots.log" ] && [ -e "$D/Server.log" ] && [ -e "$D/sub/x.log.1" ] || fail "untouched files gone"
 total=$(find "$D" -maxdepth 1 -type f -name '*.log.*' -printf '%s\n' | awk "{s+=\$1} END{print s+0}")
 [ "$total" -le 450000 ] || fail "total $total over cap"
