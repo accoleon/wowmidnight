@@ -116,6 +116,9 @@ GATES: dict[str, tuple[str, int]] = {
     "poison_class_up": ("bool", 1),           # DefaultGateResult::PoisonAlreadyUp
     "heal_not_needed": ("bool", 1),           # DefaultGateResult::HealNotNeeded (>= 90 % hp)
     "dot_still_running": ("bool", 1),         # DefaultGateResult::DotStillRunning
+    # item 513: the self-tuning daring learner (BotFightMgr::Line); 0 when Bot.Daring.Enable=0
+    "daring": ("int", 0),                     # R[b] for the bot's current attacker-pressure bucket (hp %)
+    "retreat_line": ("int", 1),               # R[k], k = pressure bucket 1..5 (hp %)
     # pvp
     "in_battleground": ("bool", 0),
     "in_arena": ("bool", 0),
