@@ -129,7 +129,8 @@ export function wantFor(before: string): Want | undefined {
     if (command === 'dispatch') return { kind: 'item', status: ITEM_STATUS.dispatchable, taken: [] }
     return undefined
   }
-  if (!numeric || command !== 'roadmap') return undefined
+  // an empty word is a number not yet typed: taking `verify ` from the rows lists the items at once
+  if (!/^\d*$/.test(word) || command !== 'roadmap') return undefined
   // after `--` the words are the verify note, not numbers
   if (prior[0] === 'verify' && !prior.includes('--')) {
     return { kind: 'item', status: ITEM_STATUS.delivered, taken: prior.slice(1) }
