@@ -25,6 +25,10 @@ GATES: dict[str, tuple[str, int]] = {
     "is_alive": ("bool", 0),
     "self_hp_pct": ("int", 0),
     "is_moving": ("bool", 0),
+    # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (health under
+    # Bot.Questing.EngageHealthPct). Lets a recovery rung tell "mounted, holding before a fight"
+    # (recover) from "mounted, travelling" (natural regen is enough).
+    "resting": ("bool", 0),
     "has_pet": ("bool", 0),
     # Item 344: the body reads `Args[0]` as a core `DispelType` and narrows the scan to it
     # (`HasDebuffOfType(bot, type)`) - the family filters its own *harmful* auras by type, so a bare
