@@ -17,6 +17,7 @@ describe("claude route", () => {
     expect(p).toContain("roadmap brief show 572");
     expect(p).toContain("--source handback");
     expect(p).toContain("roadmap brief set 572 --file");
+    expect(p).toContain("roadmap vplan show 572");
     expect(claudePrompt(572, "/main/tools/roadmap/roadmap")).toContain("`/main/tools/roadmap/roadmap brief show 572`");
   });
 

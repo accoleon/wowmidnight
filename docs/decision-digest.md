@@ -79,3 +79,12 @@ invocation, and loop only when it exceeds four questions. The answers come back 
 (each question's selected labels, plus any notes), so a round survives compaction in the transcript. When the host has no UI (non-interactive run), the tool is absent and the digest falls
 back to the batched text form this file describes.
 
+
+## The live-verification plan question (item 611, 2026-10-16)
+
+Every grilling that ends in `dispatch ready` carries one more question: the item's **whole live-verification
+plan** (user 2026-10-16: "Full plan asked"). The drafted plan - each step, its command, its expected output - goes
+in the `preview` of the options; the options are the verdicts: `auto` (an agent verifies alone: status, observe
+db/console/logs, startcheck, `.wth`) and `human` (needs the user in a client), recommended first, with *Other* for a
+corrected plan. The confirmed plan is saved with `roadmap vplan set N --verdict auto|human --file F` and the answer
+recorded verbatim like any other (`docs/roadmap-format.md`, `item_verify_plans`).

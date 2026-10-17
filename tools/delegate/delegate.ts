@@ -95,6 +95,8 @@ export const CLAUDE_CONFIG_SUBDIR = ".claude-personal";
 export function claudePrompt(n: number, roadmap = "tools/roadmap/roadmap"): string {
   return (
     `You are running roadmap item ${n}. Run \`${roadmap} brief show ${n}\` and do exactly what that brief says. ` +
+    `\`${roadmap} vplan show ${n}\` is the live verification run after delivery: make your acceptance prove the same ` +
+    `expected output in the slice. ` +
     `When finished, write a hand-back brief for the next run to a file and save it with ` +
     `\`${roadmap} brief set ${n} --file <file> --source handback\` ` +
     `(sections: Goal, Files, Acceptance, Do not touch, Prior evidence - what was done, what is left, the evidence paths). ` +

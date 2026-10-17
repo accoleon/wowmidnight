@@ -351,7 +351,7 @@ exit_is "an alias that is another item's number is refused" 2 "$RC"
 
 # ------------------------------------------------------------------ vocab
 run "${R[@]}" vocab
-contains "vocab prints the closed lifecycle enum" "open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting | parked | deferred | delivered | verified | closed | gap" "$OUT"
+contains "vocab prints the closed lifecycle enum" "open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting | parked | deferred | delivered | verifying | verified | closed | gap" "$OUT"
 contains "vocab prints the record fields" "records: num, qualifier, aliases, lifecycle, priority, depends_on" "$OUT"
 run "${R[@]}" vocab --json
 contains "vocab --json is one document" '"lifecycle"' "$OUT"
@@ -469,7 +469,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 10 after the write" "10" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 11 after the write" "11" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -615,6 +615,9 @@ run "$TOOL" --root "$B" check; exit_is "check green after backfill" 0 "$RC"
 
 # ------------------------------------------------------------------ schema 6: item_briefs (item 572)
 GOOD="$TMP/good.md"
+PLAN="$TMP/plan.md"   # a live-verification plan (item 611): an agent runs the command, the expected is stated
+# shellcheck disable=SC2016  # the backticks are literal markdown
+printf '%s\n' 'Run `tools/status/status`' 'expected: live --version == bots tip' >"$PLAN"
 cat >"$GOOD" <<'MD'
 ## Goal
 Do the thing.
@@ -640,7 +643,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 10" "10 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 11" "11 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -678,6 +681,9 @@ printf '%s\n' '{"kind": "brief", "num": 999, "rev": 1, "created_at": "x", "sourc
 run "$TOOL" --root "$TMP/brt2" import "$TMP/b1.jsonl"; exit_is "import refuses an orphan brief" 2 "$RC"
 
 # brief check: the hard gate and the warnings
+run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; exit_is "good brief passes without a plan" 0 "$RC"
+contains "brief check warns without a verification plan" "no live-verification plan" "$OUT"
+"$TOOL" --root "$BR" vplan set 10 --verdict auto --file "$PLAN" >/dev/null
 run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; exit_is "good brief passes" 0 "$RC"; absent "good brief: no warning" "warning" "$OUT"
 for sec in Goal Files Acceptance "Do not touch"; do
     python3 - "$GOOD" "$TMP/bad.md" "$sec" <<'PY'
@@ -762,7 +768,7 @@ SUM7="$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" list >/dev/null; run "$TOOL" --root "$DR" dispatch status; exit_is "dispatch status on a schema-7 master" 0 "$RC"
 check "reading a schema-7 master does not write it" "$SUM7" "$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" migrate; contains "migrate upgrades 7 -> 8" "upgraded from 7" "$OUT"
-check "migration creates item_dispatch at version 10" "10 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
+check "migration creates item_dispatch at version 11" "11 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" dispatch --help
 for v in ready status launch end clear prompt-context; do contains "dispatch --help lists $v" "$v" "$OUT"; done
 
@@ -772,6 +778,9 @@ printf '%s\n' "## Goal" "only a goal" | "$TOOL" --root "$DR" brief set 10 --file
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready with a failing brief is refused" 2 "$RC"; contains "names the check failure" "fails \`brief check\`" "$OUT"
 run "${D[@]}" ready 13 --agent wow_slice --model sonnet; exit_is "ready on a terminal item is refused" 2 "$RC"
 for n in 10 11 12 15 16; do "$TOOL" --root "$DR" brief set "$n" --file "$GOOD" >/dev/null; done
+run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready without a verification plan is refused (item 611)" 2 "$RC"
+contains "names the missing plan" "no live-verification plan" "$OUT"
+for n in 10 11 12 15 16; do "$TOOL" --root "$DR" vplan set "$n" --verdict human --file "$PLAN" >/dev/null; done
 
 # stubs: usage (route from $TMP/route.json), notify-send (appends its argv), delegate (a script per case)
 cat >"$TMP/usage-stub" <<'SH'
@@ -902,6 +911,7 @@ check "prompt-context is silent without an item" "" "$(cat "$TMP/pc.out")"
 DG="$TMP/dg"; mkdir -p "$DG"; "$TOOL" --root "$DG" import "$TMP/dfix.jsonl" >/dev/null
 "$TOOL" --root "$DG" record 12 --depends-on 11 >/dev/null
 "$TOOL" --root "$DG" brief set 12 --file "$GOOD" >/dev/null
+"$TOOL" --root "$DG" vplan set 12 --verdict human --file "$PLAN" >/dev/null
 G=("$TOOL" --root "$DG" dispatch)
 run "${G[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "ready with an open dependency is refused" 2 "$RC"
 contains "ready names the open dependency" "waits on #11 (open)" "$OUT"
@@ -923,6 +933,7 @@ D=("${G[@]}"); kill_run 12
 GR="$TMP/gr"; mkdir -p "$GR"; "$TOOL" --root "$GR" import "$TMP/dfix.jsonl" >/dev/null
 git -C "$GR" init -q -b main && git -C "$GR" -c user.email=t@t -c user.name=t add -A && git -C "$GR" -c user.email=t@t -c user.name=t commit -q -m base
 "$TOOL" --root "$GR" brief set 12 --file "$GOOD" >/dev/null
+"$TOOL" --root "$GR" vplan set 12 --verdict human --file "$PLAN" >/dev/null
 export WOW_DISPATCH_DELEGATE="$TMP/delegate-ok"; : >"$TMP/delegate-args.log"
 sed -i "s|\"$TOOL\" dispatch end|ROADMAP_ROOT=\"\$ROADMAP_ROOT\" \"$TOOL\" dispatch end|" "$TMP/delegate-ok"
 "$TOOL" --root "$GR" dispatch ready 12 --agent wow_tooling --model sonnet >/dev/null
@@ -951,6 +962,46 @@ contains "verify stamps the evidence" "seventeen shipped; verified $(date +%F) (
 run "$TOOL" --root "$V" verify 10 --force
 exit_is "verify --force accepts any lifecycle" 0 "$RC"
 run "$TOOL" --root "$V" check; exit_is "a verified batch checks clean" 0 "$RC"
+
+# ------------------------------------------------------------------ verifying (item 611)
+# Plans: versioned, verdict-gated format; every entry to delivered sends an auto item to verifying;
+# verify --auto passes it, --fail reopens it; each attempt is a row; dump/import carries both tables.
+VF="$TMP/vf"; "$TOOL" --root "$VF" import "$TMP/d1.jsonl" >/dev/null
+printf '%s\n' 'log in Marvin, take the quest' >"$TMP/noexp.md"
+run "$TOOL" --root "$VF" vplan set 10 --verdict human --file "$TMP/noexp.md"; exit_is "a plan without expected is refused" 2 "$RC"
+printf '%s\n' 'log in Marvin; expected: the quest completes' >"$TMP/human.md"
+run "$TOOL" --root "$VF" vplan set 10 --verdict auto --file "$TMP/human.md"; exit_is "an auto plan without a command is refused" 2 "$RC"
+run "$TOOL" --root "$VF" vplan set 10 --verdict human --file "$TMP/human.md"; exit_is "a human plan needs no command" 0 "$RC"
+run "$TOOL" --root "$VF" vplan set 10 --verdict auto --file "$PLAN"; exit_is "plan rev 2" 0 "$RC"; contains "rev is max+1" "rev 2 (auto" "$OUT"
+run "$TOOL" --root "$VF" vplan show 10; contains "show prints the latest verdict" "plan rev 2, verdict auto" "$OUT"
+run "$TOOL" --root "$VF" vplan check 10; exit_is "vplan check on a good plan" 0 "$RC"
+run "$TOOL" --root "$VF" "done" 10 --evidence "ten shipped"; contains "done on an auto item enters verifying" "-> verifying" "$OUT"
+contains "verifying prints how to run it" "roadmap vplan show 10" "$OUT"
+run "$TOOL" --root "$VF" list; contains "verifying stays on the default list" "| verifying |" "$OUT"
+run "$TOOL" --root "$VF" verify 10 --auto; exit_is "verify --auto needs evidence" 2 "$RC"
+run "$TOOL" --root "$VF" verify 10 --auto --fail -m "drift"; exit_is "verify --fail" 0 "$RC"
+run "$TOOL" --root "$VF" show 10; contains "a failed verification reopens the item" "[open]" "$OUT"
+contains "the failure is stamped" "verify failed $(date +%F) (auto): drift" "$OUT"
+"$TOOL" --root "$VF" record 10 --lifecycle delivered >/dev/null
+run "$TOOL" --root "$VF" show 10; contains "record --lifecycle delivered follows the plan" "[verifying]" "$OUT"
+run "$TOOL" --root "$VF" verify 10 --auto -m "status ok"; exit_is "verify --auto passes" 0 "$RC"
+run "$TOOL" --root "$VF" show 10; contains "an auto pass verifies" "verified $(date +%F) (auto): status ok" "$OUT"
+run "$TOOL" --root "$VF" vplan log 10; contains "attempts are logged" "fail  auto  plan rev 2  drift" "$OUT"
+contains "the pass is logged" "pass  auto  plan rev 2  status ok" "$OUT"
+run "$TOOL" --root "$VF" show 17; contains "a delivered item without a plan says so" "verify    : no plan" "$OUT"
+run "$TOOL" --root "$VF" vplan set 17 --verdict auto --file "$PLAN"; contains "a backfilled auto plan moves delivered -> verifying" "#17 delivered -> verifying" "$OUT"
+run "$TOOL" --root "$VF" vplan set 17 --verdict human --file "$TMP/human.md"; contains "a human rev moves it back" "#17 verifying -> delivered" "$OUT"
+# transit: promote of an auto item lands in verifying
+"$TOOL" --root "$VF" vplan set 11 --verdict auto --file "$PLAN" >/dev/null
+sleep 300 & HOLD2=$!
+"$TOOL" --root "$VF" transit begin 11 --to promoting --pid "$HOLD2" >/dev/null
+run "$TOOL" --root "$VF" transit end 11 --ok; contains "promote of an auto item ends in verifying" "#11 promoting -> verifying" "$OUT"
+kill "$HOLD2" 2>/dev/null || true
+"$TOOL" --root "$VF" dump >"$TMP/vf.jsonl"
+grep -q '"kind": "vplan"' "$TMP/vf.jsonl" && grep -q '"kind": "vrun"' "$TMP/vf.jsonl" && printf 'PASS  dump carries plans and attempts\n' || { printf 'FAIL  dump lacks vplan/vrun\n' >&2; FAILED=1; }
+"$TOOL" --root "$TMP/vf2" import "$TMP/vf.jsonl" >/dev/null
+check "plans + attempts round-trip" "$(cat "$TMP/vf.jsonl")" "$("$TOOL" --root "$TMP/vf2" dump)"
+run "$TOOL" --root "$VF" check; exit_is "the verifying master checks clean" 0 "$RC"
 unset WOW_STATE_DIR
 
 finish "selftest"

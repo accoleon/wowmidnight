@@ -52,6 +52,9 @@ Commands:
   brief     `brief show|set|edit|check|log <num>`: the versioned task brief (item_briefs, schema 6) a
             delegated run reads; `brief check` is the hard format gate (Goal, Files, Acceptance with a
             command and an "expected", Do not touch; warns without Source map / Prior evidence)
+  vplan     `vplan show|set|check|log <num>` (item_verify_plans/_runs, schema 11): the live-verification plan
+            (steps, commands, expected, verdict auto|human); `dispatch ready` refuses without one, and an auto item
+            enters `verifying` instead of delivered; `verify N --auto|--fail -m` records the attempt
   dispatch  `dispatch ready|status|launch|end|clear|prompt-context` (item_dispatch, schema 8): fire-and-forget
             runs - a readied item (passing brief) is launched by the human's `/dispatch N`, runs detached as
             `delegate --route claude`, and returns as review | failed (popup + status-line mark)
@@ -103,18 +106,23 @@ MASTER_REL = "roadmap/items.sqlite"
 # Schema 9 (item 602): the lifecycle carries the work stage, so sessions coordinating through the roadmap see
 # what is in flight: open -> in-progress | ready-for-dispatch -> running -> ready-for-review -> reviewing ->
 # integrating -> integrated -> promoting -> delivered -> verified; a stage that does not apply is skipped.
+# Schema 11 (item 611): `verifying` sits between delivered and verified - an item whose latest verification
+# plan (item_verify_plans) says `auto` enters it instead of delivered, and the main session runs the plan.
 WORK_LIFECYCLES = ("open", "in-progress", "ready-for-dispatch", "running", "ready-for-review", "reviewing",
                    "integrating", "integrated", "promoting")
-LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verified", "closed", "gap")
+LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verifying", "verified", "closed", "gap")
 # delivered stays on the open list until the user verifies it or settles it on purpose (closed/gap): a
 # dependency is met only by a SETTLED item, so an item gated on live QA waits for it (user 2026-10-16).
-OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered")
-TERMINAL_LIFECYCLES = ("delivered", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
+OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered", "verifying")
+TERMINAL_LIFECYCLES = ("delivered", "verifying", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
 SETTLED_LIFECYCLES = ("verified", "closed", "gap")
 TRANSIT_LIFECYCLES = ("integrating", "promoting")   # held by a live process (item_transit); reverted when it dies
 LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) | ready-for-dispatch (dispatch ready) -> running (launch) -> "
                   "ready-for-review (run ends, ok or failed) -> reviewing (`work on N`) -> integrating -> integrated "
-                  "(framework integrate --item N) -> promoting -> delivered (framework promote --item N) -> verified")
+                  "(framework integrate --item N) -> promoting -> delivered (framework promote --item N; verifying when the "
+                  "item's plan is auto) -> verified (verify N)")
+VERDICTS = ("auto", "human")   # who can run an item's live verification plan: an agent alone, or the user in a client
+VRUN_RESULTS = ("pass", "fail")
 
 
 def _sql_in(values):
@@ -159,7 +167,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -276,6 +284,31 @@ ITEMS_TABLE_SQL = (
     " pointer TEXT NOT NULL DEFAULT '',"
     " date TEXT)"
 )
+# Schema 11 (item 611): the live-verification plan per item, versioned like the brief (rev = max+1), with the
+# verdict as a column so `dispatch ready` and the delivery move read it without parsing; and one row per
+# verification attempt (pass | fail, who ran it, which plan rev, the evidence).
+VPLAN_FIELDS = ("num", "rev", "verdict", "created_at", "source", "body")
+VRUN_FIELDS = ("num", "at", "result", "runner", "plan_rev", "evidence")
+VERIFY_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_verify_plans ("
+    " num INTEGER NOT NULL REFERENCES items(num),"
+    " rev INTEGER NOT NULL,"
+    f" verdict TEXT NOT NULL CHECK (verdict IN {_sql_in(VERDICTS)}),"
+    " body TEXT NOT NULL,"
+    " created_at TEXT NOT NULL,"
+    " source TEXT NOT NULL DEFAULT '',"
+    " PRIMARY KEY (num, rev))",
+    "CREATE TABLE IF NOT EXISTS item_verify_runs ("
+    " id INTEGER PRIMARY KEY,"
+    " num INTEGER NOT NULL REFERENCES items(num),"
+    " at TEXT NOT NULL,"
+    f" result TEXT NOT NULL CHECK (result IN {_sql_in(VRUN_RESULTS)}),"
+    " runner TEXT NOT NULL DEFAULT '',"
+    " plan_rev INTEGER,"
+    " evidence TEXT NOT NULL DEFAULT '')",
+    "CREATE INDEX IF NOT EXISTS item_verify_runs_num ON item_verify_runs(num)",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
 RECORDS_VIEW_SQL = (
     "CREATE VIEW records AS"
     " SELECT i.*, CASE"
@@ -302,6 +335,18 @@ ITEMS_UPGRADE_9 = (
     "PRAGMA legacy_alter_table = OFF",
     RECORDS_VIEW_SQL,
 )
+# 10 -> 11: the lifecycle CHECK gains `verifying`; the rows copy across unchanged.
+ITEMS_UPGRADE_11 = (
+    "PRAGMA legacy_alter_table = ON",
+    "DROP VIEW IF EXISTS records",
+    ITEMS_TABLE_SQL.format(name="items_new"),
+    "INSERT INTO items_new (num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date)"
+    " SELECT num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date FROM items",
+    "DROP TABLE items",
+    "ALTER TABLE items_new RENAME TO items",
+    "PRAGMA legacy_alter_table = OFF",
+    RECORDS_VIEW_SQL,
+)
 RUNS_UPGRADE_7 = tuple(f"ALTER TABLE item_runs ADD COLUMN {c}" for c in (
     "model_id TEXT NOT NULL DEFAULT ''", "cache_read INTEGER", "cache_create INTEGER", "denials INTEGER"))
 RUN_MODELS_STATEMENTS = (
@@ -317,6 +362,8 @@ RUN_MODELS_STATEMENTS = (
     " FROM item_run_models m JOIN item_runs r ON r.id = m.run_id GROUP BY m.model_id, r.agent, r.phase",
 )
 SCHEMA_STATEMENTS = (
+    "DROP TABLE IF EXISTS item_verify_runs",
+    "DROP TABLE IF EXISTS item_verify_plans",
     "DROP TABLE IF EXISTS item_dispatch",
     "DROP VIEW IF EXISTS model_cost",
     "DROP TABLE IF EXISTS item_run_models",
@@ -339,7 +386,8 @@ SCHEMA_STATEMENTS = (
     " CHECK (num <> depends_on))",
     "CREATE INDEX item_deps_depends_on ON item_deps(depends_on)",
     RECORDS_VIEW_SQL,
-) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS + TRANSIT_STATEMENTS
+) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS + TRANSIT_STATEMENTS \
+    + VERIFY_STATEMENTS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -463,7 +511,7 @@ COLUMNS = {
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
 DEFAULT_COLUMNS = ("id", "priority", "status", "waits", "what", "delivered", "L")
 BRIEF_COLUMNS = ("id", "priority", "status", "waits", "what", "L")
-ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered",)   # `list`'s default: the open region without `parked`
+ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered", "verifying")   # `list`'s default: the open region without `parked`
 DEFAULT_WIDTH = 120
 JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
@@ -602,7 +650,7 @@ def run_sort_key(r):
     return (r["num"], r.get("started_at") or "", r.get("phase") or "", r.get("source") or "")
 
 
-def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=()):
+def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=()):
     """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
     the git textconv. Schema 3 appends the run facts and the cost rates as extra kinds AFTER the items
     (`{"kind":"run",...}` sorted by num/started_at/phase/source, then `{"kind":"rate",...}` by key), so an
@@ -618,7 +666,15 @@ def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=()):
               for b in sorted(briefs, key=lambda b: (b["num"], b["rev"]))]
     lines += [json.dumps({"kind": "dispatch", **{k: d.get(k) for k in DISPATCH_FIELDS}}, ensure_ascii=False)
               for d in sorted(dispatch, key=lambda d: d["num"])]
+    lines += [json.dumps({"kind": "vplan", **{k: v.get(k) for k in VPLAN_FIELDS}}, ensure_ascii=False)
+              for v in sorted(vplans, key=lambda v: (v["num"], v["rev"]))]
+    lines += [json.dumps({"kind": "vrun", **{k: v.get(k) for k in VRUN_FIELDS}}, ensure_ascii=False)
+              for v in sorted(vruns, key=vrun_sort_key)]
     return ("\n".join(lines) + "\n") if lines else ""
+
+
+def vrun_sort_key(v):
+    return (v["num"], v.get("at") or "", v.get("result") or "", v.get("evidence") or "")
 
 
 def parse_jsonl(text, where=MASTER_REL):
@@ -627,11 +683,11 @@ def parse_jsonl(text, where=MASTER_REL):
 
 
 def parse_stream(text, where=MASTER_REL):
-    """JSONL -> (records, runs, rates, briefs, dispatch), the reader `import` uses: one record per non-empty line, every
+    """JSONL -> (records, runs, rates, briefs, dispatch, vplans, vruns), the reader `import` uses: one record per non-empty line, every
     field defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a
     stale stream is refused instead of silently losing its ordering. Lines with a `kind` of `run` or
     `rate` are the schema-3 cost facts."""
-    records, runs, rates, briefs, dispatch = [], [], [], [], []
+    records, runs, rates, briefs, dispatch, vplans, vruns = [], [], [], [], [], [], []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -666,6 +722,15 @@ def parse_stream(text, where=MASTER_REL):
                 raise UsageError(f"{where}:{n}: dispatch state {rec['state']!r} not in {', '.join(DISPATCH_STATES)}")
             dispatch.append({k: rec[k] for k in DISPATCH_FIELDS})
             continue
+        if kind in ("vplan", "vrun"):
+            fields, enum, key = ((VPLAN_FIELDS, VERDICTS, "verdict") if kind == "vplan"
+                                 else (VRUN_FIELDS, VRUN_RESULTS, "result"))
+            if set(rec) != set(fields):
+                raise UsageError(f"{where}:{n}: a {kind} line is {{{', '.join(fields)}}}")
+            if rec[key] not in enum:
+                raise UsageError(f"{where}:{n}: {kind} {key} {rec[key]!r} not in {', '.join(enum)}")
+            (vplans if kind == "vplan" else vruns).append({k: rec[k] for k in fields})
+            continue
         if kind is not None:
             raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
         if "verified" in rec:   # a pre-schema-5 dump: delivered+yes is now the lifecycle `verified`
@@ -676,7 +741,7 @@ def parse_stream(text, where=MASTER_REL):
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
                              f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return canonical_records(records), runs, rates, briefs, dispatch
+    return canonical_records(records), runs, rates, briefs, dispatch, vplans, vruns
 
 
 def write_item(con, rec):
@@ -705,7 +770,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -772,11 +837,12 @@ ITEMS_UPGRADE_5 = (
 def ensure_schema(con):
     """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
-    columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region); refuse any other version. Returns the version it upgraded from, or None."""
+    columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
+    10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -804,8 +870,12 @@ def ensure_schema(con):
             if version < 9:
                 for stmt in ITEMS_UPGRADE_9 + TRANSIT_STATEMENTS:   # 8 -> 9: the work-stage lifecycles
                     con.execute(stmt)
-            for stmt in ("DROP VIEW IF EXISTS records", RECORDS_VIEW_SQL,   # 9 -> 10: delivered is open
-                         f"PRAGMA user_version = {SCHEMA_VERSION}"):
+            for stmt in ("DROP VIEW IF EXISTS records", RECORDS_VIEW_SQL):   # 9 -> 10: delivered is open
+                con.execute(stmt)
+            if 9 <= version < 11:   # (< 9 was rebuilt above with the current CHECK already)
+                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying
+                    con.execute(stmt)
+            for stmt in VERIFY_STATEMENTS:   # 10 -> 11: the plans and the attempts (also sets user_version)
                 con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
@@ -865,7 +935,24 @@ def read_briefs(root):
         con.close()
 
 
-def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=()):
+def read_verify(root):
+    """(plans, attempts) of the master; ([], []) for a pre-schema-11 master."""
+    con = connect_db(db_path(root))
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 11:
+            return [], []
+        plans = [dict(r) for r in con.execute(
+            "SELECT " + ",".join(VPLAN_FIELDS) + " FROM item_verify_plans ORDER BY num, rev")]
+        runs = [dict(r) for r in con.execute(
+            "SELECT " + ",".join(VRUN_FIELDS) + " FROM item_verify_runs ORDER BY num, at, id")]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+    return plans, runs
+
+
+def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=()):
     """`import`: rebuild the database from scratch (the schema drops and recreates every table). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
     recs = canonical_records(records)
@@ -890,6 +977,12 @@ def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=()):
             for d in sorted(dispatch, key=lambda d: d["num"]):
                 con.execute("INSERT INTO item_dispatch (" + ",".join(DISPATCH_FIELDS) + ") VALUES ("
                             + ",".join("?" * len(DISPATCH_FIELDS)) + ")", [d[k] for k in DISPATCH_FIELDS])
+            for v in sorted(vplans, key=lambda v: (v["num"], v["rev"])):
+                con.execute("INSERT INTO item_verify_plans (" + ",".join(VPLAN_FIELDS) + ") VALUES ("
+                            + ",".join("?" * len(VPLAN_FIELDS)) + ")", [v[k] for k in VPLAN_FIELDS])
+            for v in sorted(vruns, key=vrun_sort_key):
+                con.execute("INSERT INTO item_verify_runs (" + ",".join(VRUN_FIELDS) + ") VALUES ("
+                            + ",".join("?" * len(VRUN_FIELDS)) + ")", [v[k] for k in VRUN_FIELDS])
             for rate in rates:
                 con.execute("INSERT OR REPLACE INTO cost_rates (key, value, note) VALUES (?, ?, ?)",
                             (rate["key"], rate["value"], rate.get("note") or ""))
@@ -1296,6 +1389,7 @@ def cmd_show(args):
             cost = cost_summary(_root, r["num"])
             if cost:
                 say(f"  cost      : {cost}   (`roadmap cost {r['num']}`)")
+            say(f"  verify    : {vplan_summary(r['num'])}")
         say("")
     return EXIT_OK
 
@@ -1310,7 +1404,7 @@ def cmd_done(args):
     when = args.date or _date.today().isoformat()
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", when):
         die_usage("--date must be YYYY-MM-DD")
-    rec["lifecycle"] = "delivered"
+    rec["lifecycle"] = delivery_lifecycle(rec["num"])
     rec["delivered"] = args.evidence.strip()
     rec["artifact"] = (args.artifact or rec.get("artifact") or "—").strip()
     if args.pointer:
@@ -1320,7 +1414,9 @@ def cmd_done(args):
         rec["note"] = args.note
     save_master(_root, [rec])
     annotate(records)
-    say(f"done: {rec['id']} -> delivered ({when}); master written to {MASTER_REL}")
+    say(f"done: {rec['id']} -> {rec['lifecycle']} ({when}); master written to {MASTER_REL}")
+    if rec["lifecycle"] == "verifying":
+        say_verifying(rec["num"])
     say_unblocked(rec, records)
     findings, _warnings = check_records(records)
     commit = None
@@ -1344,28 +1440,47 @@ def cmd_done(args):
 
 
 def cmd_verify(args):
-    """The human's live confirmation (item 606): delivered -> verified for every key, all or nothing. A
-    dated `(user)` stamp, one commit, no usage segment: an open mark is dropped unpriced."""
+    """The live confirmation (item 606), all or nothing: delivered|verifying -> verified, a dated `(user)` stamp -
+    or `(auto)` with --auto, the agent that ran the item's plan (item 611). --fail records a failed attempt and
+    reopens the item (user 2026-10-16: "Back to open, no retry"). Every key gets an item_verify_runs row; one
+    commit, no usage segment: a pass drops an open mark unpriced, a fail keeps it for the rework."""
     records = load_master(_root)
     recs = []
     for key in args.keys:
         rec = resolve_one(records, key)
         if rec not in recs:
             recs.append(rec)
-    bad = [r for r in recs if r["lifecycle"] != "delivered"]
+    bad = [r for r in recs if r["lifecycle"] not in ("delivered", "verifying")]
     if bad and not args.force:
-        die_usage("verify takes delivered items only (--force for any): "
+        die_usage("verify takes delivered/verifying items only (--force for any): "
                   + ", ".join(f"{r['id']} is {r['lifecycle']}" for r in bad) + "; nothing written")
+    note = (args.message or "").strip()
+    if (args.auto or args.fail) and not note:
+        die_usage("--auto/--fail need -m (the evidence lines, or what failed)")
     when = _date.today().isoformat()
-    stamp = f"verified {when} (user)" + (f": {args.message.strip()}" if args.message and args.message.strip() else "")
-    for rec in recs:
-        rec["lifecycle"] = "verified"
-        rec["delivered"] = "; ".join(p for p in (str(rec.get("delivered") or "").strip(), stamp) if p)
-    save_master(_root, recs)
+    runner = "auto" if args.auto else "user"
+    stamp = (f"verify failed {when} ({runner})" if args.fail else f"verified {when} ({runner})") \
+        + (f": {note}" if note else "")
+    con = open_rw(_root)
+    try:
+        with con:
+            for rec in recs:
+                plan = latest_vplan(con, rec["num"])
+                rec["lifecycle"] = "open" if args.fail else "verified"
+                rec["delivered"] = "; ".join(p for p in (str(rec.get("delivered") or "").strip(), stamp) if p)
+                write_item(con, rec)
+                con.execute("INSERT INTO item_verify_runs (num, at, result, runner, plan_rev, evidence)"
+                            " VALUES (?,?,?,?,?,?)", (rec["num"], now_ts(), "fail" if args.fail else "pass",
+                                                      runner, plan["rev"] if plan else None, note))
+    except sqlite3.IntegrityError as exc:
+        raise UsageError(f"refusing an inconsistent master: {exc}")
+    finally:
+        con.close()
     annotate(records)
     for rec in recs:
-        usage_consume(rec["id"])
-        say(f"verify: {rec['id']} -> verified ({when})")
+        if not args.fail:
+            usage_consume(rec["id"])
+        say(f"verify: {rec['id']} -> {rec['lifecycle']} ({when}, {runner}{', failed' if args.fail else ''})")
         say_unblocked(rec, records)
     findings, _warnings = check_records(records)
     commit = None
@@ -1373,8 +1488,10 @@ def cmd_verify(args):
         if findings:
             say("commit skipped: the master has findings (fix them, then commit by hand)")
         else:
-            commit = commit_roadmap(_root, "roadmap: verify " + ", ".join(r["id"] for r in recs))
+            commit = commit_roadmap(_root, ("roadmap: verify failed " if args.fail else "roadmap: verify ")
+                                    + ", ".join(r["id"] for r in recs))
             say(commit)
+    refresh_statusline(_root)
     if args.json:
         print(json.dumps({"ok": not findings, "nums": [r["num"] for r in recs], "commit": commit,
                           "findings": findings}, ensure_ascii=False, indent=2))
@@ -1385,7 +1502,7 @@ def cmd_verify(args):
     return EXIT_OK
 
 
-USAGE_FINAL_LIFECYCLES = ("delivered", "verified", "closed")   # a usage mark is consumed when the item reaches one
+USAGE_FINAL_LIFECYCLES = ("delivered", "verifying", "verified", "closed")   # a usage mark is consumed when the item reaches one
 
 
 def _usage_tool(*args, input=None, timeout=30):
@@ -1467,7 +1584,7 @@ def cmd_record(args):
 
     edits = {}
     if args.lifecycle is not None:
-        edits["lifecycle"] = args.lifecycle
+        edits["lifecycle"] = delivery_lifecycle(rec["num"]) if args.lifecycle == "delivered" else args.lifecycle
     if args.clear_note:
         edits["note"] = ""
     elif args.note is not None:
@@ -1535,6 +1652,8 @@ def cmd_record(args):
     say(f"master written to {MASTER_REL}")
     if "lifecycle" in changes:
         say_unblocked(rec, records)
+        if rec["lifecycle"] == "verifying":
+            say_verifying(rec["num"])
     commit = None
     if args.commit:
         commit = commit_roadmap(_root, f"roadmap: record {rec['id']} ({one_line(summary)})")
@@ -1734,17 +1853,20 @@ def cmd_import(args):
         except OSError as exc:
             die_usage(f"cannot read {src}: {exc}")
         where = src
-    records, runs, rates, briefs, dispatch = parse_stream(text, where)
+    records, runs, rates, briefs, dispatch, vplans, vruns = parse_stream(text, where)
     if not records:
         die_usage(f"{where}: no records")
     findings, _warnings = check_records(records, load_archives(_root))
     findings += check_runs(runs, {r["num"] for r in records})
     findings += check_briefs_rows(briefs, {r["num"] for r in records})
     findings += [f"dispatch row for missing item #{d['num']}" for d in dispatch if d["num"] not in {r["num"] for r in records}]
+    findings += [f"{kind} row for missing item #{v['num']}" for kind, rows in (("vplan", vplans), ("vrun", vruns))
+                 for v in rows if v["num"] not in {r["num"] for r in records}]
     if findings:
         die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
-    create_master(_root, records, runs, rates, briefs, dispatch)
-    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s), {len(dispatch)} dispatch row(s) from {where} -> {MASTER_REL}")
+    create_master(_root, records, runs, rates, briefs, dispatch, vplans, vruns)
+    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s), "
+        f"{len(dispatch)} dispatch row(s), {len(vplans)} plan(s), {len(vruns)} attempt(s) from {where} -> {MASTER_REL}")
     if args.json:
         print(json.dumps({"ok": True, "records": len(records), "master": MASTER_REL}, indent=2))
     return EXIT_OK
@@ -1760,7 +1882,8 @@ def cmd_dump(args):
         runs, rates = read_cost_tables(_root)
         # a default rate is implied (import seeds it), so only an edited one is a dump line
         rates = [r for r in rates if (r["key"], r["value"], r["note"]) not in RATE_DEFAULTS]
-        sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root), read_dispatch(_root)))
+        sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root), read_dispatch(_root),
+                                    *read_verify(_root)))
     return EXIT_OK
 
 
@@ -2264,6 +2387,9 @@ def cmd_brief(args):
         else:
             die_usage(f"item {num} has no brief")
         errors, warnings = brief_check(body)
+        if not _vplan_rows(num):
+            warnings.append(f"no live-verification plan: `dispatch ready` refuses until "
+                            f"`roadmap vplan set {num} --verdict auto|human --file F`")
         if args.json:
             print(json.dumps({"ok": not errors, "errors": errors, "warnings": warnings}, indent=2))
             return EXIT_OK if not errors else EXIT_FINDINGS
@@ -2284,6 +2410,150 @@ def cmd_brief(args):
         for b in rows:
             first = next((ln.strip() for ln in b["body"].splitlines() if ln.strip()), "")
             say(f"rev {b['rev']}  {b['created_at']}  {b['source'] or '-'}  {len(b['body'].encode())} B  {first[:60]}")
+        return EXIT_OK
+    return EXIT_USAGE
+
+
+# ---------------------------------------------------------------- verification plans (item 611, schema 11)
+# The live-verification plan an item carries from its grilling (user 2026-10-16: "Own table", "Versioned +
+# results table", "Full plan asked"): the steps run on live after delivery, their expected output, and the
+# verdict - `auto` (an agent runs it alone: startcheck, observe db/console/logs, .wth client-rpc) or `human`
+# (the user in a client). `dispatch ready` refuses an item without one ("Hard at dispatch ready"); EVERY move to
+# delivered sends an item whose latest plan is `auto` to `verifying` instead ("Yes, any entry to delivered");
+# the main session runs it ("Promote prints, main runs") and records `verify N --auto | --fail`.
+
+def vplan_check(body, verdict):
+    """THE plan format rule: an "expected" statement always; an `auto` plan also needs a command (a fenced
+    block or a backticked span) - an agent runs it. A `human` plan may be client steps alone."""
+    errors = []
+    if not body.strip():
+        errors.append("the plan is empty")
+    if "expected" not in body.lower():
+        errors.append("the plan has no \"expected\" output statement")
+    if verdict == "auto" and "```" not in body and not re.search(r"`[^`\n]+`", body):
+        errors.append("an auto plan has no command (a fenced block or a `backticked` line)")
+    return errors
+
+
+def _vplan_rows(num):
+    return [v for v in read_verify(_root)[0] if v["num"] == num]
+
+
+def latest_vplan(con, num):
+    """The item's latest plan row on an open connection; None without one (or on a pre-schema-11 master)."""
+    try:
+        row = con.execute("SELECT " + ",".join(VPLAN_FIELDS) + " FROM item_verify_plans WHERE num = ?"
+                          " ORDER BY rev DESC LIMIT 1", (num,)).fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return dict(row) if row else None
+
+
+def delivery_lifecycle(num, con=None):
+    """What `delivered` means for this item: `verifying` when its latest plan is auto, else `delivered`."""
+    own = con is None
+    con = con or connect_db(db_path(_root))
+    try:
+        plan = latest_vplan(con, num)
+    finally:
+        if own:
+            con.close()
+    return "verifying" if plan and plan["verdict"] == "auto" else "delivered"
+
+
+def say_verifying(num):
+    say(f"verify: #{num} has an auto plan -> verifying. Run it (`roadmap vplan show {num}`; after the live watch "
+        f"when it was promoted), then `roadmap verify {num} --auto -m \"<evidence>\" --commit` on a pass or "
+        f"`roadmap verify {num} --auto --fail -m \"<what failed>\" --commit` (back to open)")
+
+
+def vplan_summary(num):
+    plans, runs = read_verify(_root)
+    plan = next((v for v in reversed(plans) if v["num"] == num), None)
+    if plan is None:
+        return "no plan (`roadmap vplan set N --verdict auto|human --file F`)"
+    tries = [v for v in runs if v["num"] == num]
+    last = f"; last attempt {tries[-1]['result']} {tries[-1]['at']} ({tries[-1]['runner']})" if tries else ""
+    return f"{plan['verdict']} (plan rev {plan['rev']}, `roadmap vplan show {num}`){last}"
+
+
+def cmd_vplan(args):
+    op, num = args.vplan_cmd, args.num
+    require_item(_root, num)
+    rows = _vplan_rows(num)
+    if op == "show":
+        if not rows:
+            die_usage(f"item {num} has no verification plan")
+        row = rows[-1] if args.rev is None else next((v for v in rows if v["rev"] == args.rev), None)
+        if row is None:
+            die_usage(f"item {num} has no plan rev {args.rev}")
+        if args.json:
+            print(json.dumps({k: row[k] for k in VPLAN_FIELDS}, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        say(f"# item {num} live verification - plan rev {row['rev']}, verdict {row['verdict']}"
+            f" ({row['created_at']}, {row['source'] or '-'})")
+        sys.stdout.write(row["body"] if row["body"].endswith("\n") else row["body"] + "\n")
+        return EXIT_OK
+    if op == "set":
+        body = _brief_body_arg(args.file)
+        errors = vplan_check(body, args.verdict)
+        if errors:
+            die_usage(f"refusing the plan: " + "; ".join(errors))
+        rec = next(r for r in load_master(_root) if r["num"] == num)
+        con = open_rw(_root)
+        try:
+            with con:
+                rev = (con.execute("SELECT MAX(rev) FROM item_verify_plans WHERE num = ?", (num,)).fetchone()[0] or 0) + 1
+                con.execute("INSERT INTO item_verify_plans (" + ",".join(VPLAN_FIELDS) + ") VALUES (?,?,?,?,?,?)",
+                            (num, rev, args.verdict, now_ts(), args.source, body))
+                # a plan set after delivery (the backfill) moves the item at once: delivered <-> verifying
+                to = delivery_lifecycle(num, con)
+                moved = rec["lifecycle"] != to and set_lifecycle(con, num, to, ("delivered", "verifying"))
+        except sqlite3.IntegrityError as exc:
+            raise UsageError(f"refusing an inconsistent plan: {exc}")
+        finally:
+            con.close()
+        say(f"vplan: item {num} rev {rev} ({args.verdict}, {args.source})")
+        if moved:
+            say(f"vplan: #{num} {rec['lifecycle']} -> {to}")
+            if to == "verifying":
+                say_verifying(num)
+        if args.commit:
+            say(commit_roadmap(_root, f"roadmap: plan {num} rev {rev} ({args.verdict})"))
+        refresh_statusline(_root)
+        return EXIT_OK
+    if op == "check":
+        if args.file:
+            body, verdict = _brief_body_arg(args.file), args.verdict
+            if verdict is None:
+                die_usage("check --file needs --verdict auto|human")
+        elif rows:
+            body, verdict = rows[-1]["body"], rows[-1]["verdict"]
+        else:
+            die_usage(f"item {num} has no verification plan")
+        errors = vplan_check(body, verdict)
+        if args.json:
+            print(json.dumps({"ok": not errors, "errors": errors}, indent=2))
+        elif errors:
+            say(f"plan #{num}: {len(errors)} finding(s):")
+            for e in errors:
+                say(f"  - {e}")
+        else:
+            say(f"ok: plan #{num} ({verdict})")
+        return EXIT_FINDINGS if errors else EXIT_OK
+    if op == "log":
+        tries = [v for v in read_verify(_root)[1] if v["num"] == num]
+        if args.json:
+            print(json.dumps({"plans": [{k: v[k] for k in VPLAN_FIELDS if k != "body"} for v in rows],
+                              "attempts": tries}, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        for v in rows:
+            first = next((ln.strip() for ln in v["body"].splitlines() if ln.strip()), "")
+            say(f"rev {v['rev']}  {v['created_at']}  {v['verdict']}  {v['source'] or '-'}  {first[:60]}")
+        for t in tries:
+            say(f"attempt {t['at']}  {t['result']}  {t['runner']}  plan rev {t['plan_rev'] or '-'}  {one_line(t['evidence'], 60)}")
+        if not rows and not tries:
+            say(f"item {num}: no plan, no attempt")
         return EXIT_OK
     return EXIT_USAGE
 
@@ -2602,6 +2872,13 @@ def _cmd_dispatch(args):
             die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
         if errors:
             die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
+        plan = (_vplan_rows(num) or [None])[-1]
+        if plan is None:
+            die_usage(f"item {num} has no live-verification plan (grill it, then "
+                      f"`roadmap vplan set {num} --verdict auto|human --file F`)")
+        perrors = vplan_check(plan["body"], plan["verdict"])
+        if perrors:
+            die_usage(f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors))
         row = _dispatch_row(_root, num)
         if rec["lifecycle"] in TRANSIT_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; wait for it to finish")
@@ -2807,6 +3084,8 @@ def cmd_transit(args):
                 h = held[n]
                 if args.ok:
                     to = TRANSIT_DONE[h["lifecycle"]]
+                    if to == "delivered":
+                        to = delivery_lifecycle(n, con)
                     rec = by_num[n]
                     line = f"{to} {stamp}" + (f" ({args.evidence})" if args.evidence else "")
                     old = str(rec.get("delivered") or "").strip()
@@ -2818,6 +3097,8 @@ def cmd_transit(args):
                     set_lifecycle(con, n, to, (h["lifecycle"],))
                 con.execute("DELETE FROM item_transit WHERE num=?", (n,))
                 say(f"transit: #{n} {h['lifecycle']} -> {to}")
+                if to == "verifying":
+                    say_verifying(n)
     finally:
         con.close()
     if args.commit:
@@ -3216,9 +3497,13 @@ def build_parser():
     s.set_defaults(fn=cmd_done)
 
     s = sub.add_parser("verify", parents=[common],
-                       help="delivered -> verified (the user's live confirmation), all or nothing")
+                       help="delivered|verifying -> verified (live confirmation; --fail reopens), all or nothing")
     s.add_argument("keys", nargs="+", metavar="key", help="item numbers (or legacy aliases)")
-    s.add_argument("--force", action="store_true", help="accept any lifecycle, not only delivered")
+    s.add_argument("--force", action="store_true", help="accept any lifecycle, not only delivered/verifying")
+    s.add_argument("--auto", action="store_true",
+                   help="an agent ran the item's plan: stamp `(auto)` instead of `(user)` (needs -m evidence)")
+    s.add_argument("--fail", action="store_true",
+                   help="the verification failed: back to open, stamp `verify failed DATE (...)` (needs -m)")
     s.add_argument("-m", "--message", help="appended to the stamp: `verified DATE (user): MESSAGE`")
     s.add_argument("--commit", action="store_true",
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
@@ -3366,6 +3651,32 @@ def build_parser():
     r = bsub.add_parser("log", parents=[common], help="one line per rev")
     r.add_argument("num", type=int)
     r.set_defaults(fn=cmd_brief)
+
+    s = sub.add_parser("vplan", parents=[common],
+                       help="the versioned live-verification plan + attempts (item_verify_plans/_runs, item 611)")
+    vsub = s.add_subparsers(dest="vplan_cmd", required=True)
+    r = vsub.add_parser("show", parents=[common], help="print the latest (or --rev R) plan with its verdict")
+    r.add_argument("num", type=int)
+    r.add_argument("--rev", type=int)
+    r.set_defaults(fn=cmd_vplan)
+    r = vsub.add_parser("set", parents=[common],
+                        help="save a new rev from --file (- = stdin); a delivered/verifying item follows the verdict")
+    r.add_argument("num", type=int)
+    r.add_argument("--verdict", required=True, choices=VERDICTS,
+                   help="auto: an agent verifies alone (startcheck, observe, .wth); human: the user in a client")
+    r.add_argument("--file", required=True)
+    r.add_argument("--source", default="main", help="who wrote it: main (default) | backfill | …")
+    r.add_argument("--commit", action="store_true", help="commit roadmap/ (pathspec)")
+    r.set_defaults(fn=cmd_vplan)
+    r = vsub.add_parser("check", parents=[common],
+                        help="the format gate: exit 1 without an \"expected\" (auto: and a command)")
+    r.add_argument("num", type=int)
+    r.add_argument("--file", help="check this file (- = stdin) instead of the latest rev")
+    r.add_argument("--verdict", choices=VERDICTS, help="with --file: the verdict to check it as")
+    r.set_defaults(fn=cmd_vplan)
+    r = vsub.add_parser("log", parents=[common], help="one line per plan rev, then one per attempt")
+    r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_vplan)
 
     s = sub.add_parser("dispatch", parents=[common],
                        help="fire-and-forget runs: ready|status|launch|end|clear|prompt-context (item_dispatch)")

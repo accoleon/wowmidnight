@@ -12,8 +12,8 @@
  * runner in place of the harness. `integrate` and `promote` change the live surface and are the main
  * session's (AGENTS.md safety contract #4; the Claude Code permission rules ask before them).
  * `integrate`/`promote` need `--item` (item 602): the roadmap items they land go integrating -> integrated /
- * promoting -> delivered (`roadmap transit`), so other sessions see the landing in flight and cannot start
- * it twice; a failure puts the items back where they were. `--item none` lands without touching the roadmap.
+ * promoting -> delivered, or verifying for an item with an auto plan (`roadmap transit`, item 611), so other
+ * sessions see the landing in flight and cannot start it twice; a failure puts the items back where they were. `--item none` lands without touching the roadmap.
  * Exit: 0 ok, 1 the concern reported an error, 2 usage (or the roadmap refused: an item already in transit).
  */
 import { z } from "zod";

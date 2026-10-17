@@ -34,14 +34,20 @@ tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonica
 ### The item flow: brief -> ready -> `/dispatch` -> review (item 574)
 
 The lifecycle IS the stage (item 602): `open → in-progress | ready-for-dispatch → running → ready-for-review →
-reviewing → integrating → integrated → promoting → delivered → verified`; the tools below move it, so other sessions
+reviewing → integrating → integrated → promoting → delivered | verifying → verified`; the tools below move it, so other sessions
 see what is taken. The UserPromptSubmit hook prints one `[roadmap] item N: …` line when a prompt names one open item;
 act on it. `work on N` **claims** the item (`open → in-progress`, `ready-for-review → reviewing`); a line saying the
 item is `held` means another session may own it - ask the user before touching it.
 
 1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
    `roadmap brief set N --file F`, gate `roadmap brief check N`). Never delegate writing the brief.
-2. **Brief passes, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
+   The same grilling produces the **live-verification plan** (item 611; user 2026-10-16: "Full plan asked"): draft
+   the steps run on live after delivery - each command, its expected output - and the verdict `auto` (an agent
+   alone: `tools/status/status`, `observe live db|console|logs`, startcheck, `.wth` client-rpc) or `human` (the
+   user in a client), and put the **whole plan** to the user as a digest question (draft in the option preview)
+   before saving it: `roadmap vplan set N --verdict auto|human --file F` (`vplan check N` is its gate: an
+   "expected" always, a command for `auto`). `dispatch ready` refuses without one.
+2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
    (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
    `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
 3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
@@ -53,7 +59,13 @@ item is `held` means another session may own it - ask the user before touching i
    `tools/framework/framework integration integrate --item N` then `promotion promote --item N` for slices - they
    set integrating → integrated → promoting → delivered and refuse an item another session holds),
    `roadmap record N --commit`, then `roadmap dispatch clear N`.
-6. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
+6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
+   `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
+   after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and
+   record it: `roadmap verify N --auto -m "<evidence lines>" --commit` on a pass (→ verified), or
+   `roadmap verify N --auto --fail -m "<what failed>" --commit` (→ open, no retry; the item is rework). A `human`
+   item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
+7. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
    (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
 
 `roadmap dispatch status [N] [--json|--line]` shows the rows. The rules live in the CLI (`docs/roadmap-format.md`).
@@ -74,9 +86,10 @@ keeps the exit code but drops the warning block. Pass `--brief` to `list` for th
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
-parked | deferred | delivered | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete), `verified` = the
+parked | deferred | delivered | verifying | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete),
+`verifying` = delivered with an `auto` plan the main session still has to run, `verified` = the
 delivered item confirmed working (end state; `verify N… --commit`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
-`delivered|verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
+`delivered|verifying → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
 `—`; `check` resolves it where the archive is present (`show` prints which archive).

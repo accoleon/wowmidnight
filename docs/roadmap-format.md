@@ -87,6 +87,7 @@ roadmap, so it shows what is in flight and nobody stomps on it). The tools move 
 | `integrated` | the same command, on success | on the `bots` branch, not live |
 | `promoting` | `framework promotion promote --item N` while it runs | held by that process |
 | `delivered` | the same command, on success; `done`/`record` for work that is not promoted | deployed to live |
+| `verifying` | instead of `delivered`, by any of those, when the item's latest plan is `auto` (item 611) | the main session runs the plan |
 
 A stage that does not apply is skipped (a tooling item goes `open → in-progress → delivered` with
 `record --lifecycle delivered` at the merge). `record --lifecycle` sets any value by hand. A failed or killed
@@ -94,7 +95,7 @@ integrate/promote puts its items back where they were: `transit end --fail`, or 
 `list` / `transit status` / `transit begin` finds the pid gone and reverts it (`check` reports it meanwhile).
 `partial` and `blocked` are gone (schema 9 folded them into `open`): a blocked item is an `item_deps` row.
 
-Regions are derived, never stored: `deferred → deferred`, the work stages, `parked` and `delivered → open`,
+Regions are derived, never stored: `deferred → deferred`, the work stages, `parked`, `delivered` and `verifying → open`,
 `verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
 as deliberately-not-work (negative controls, by-design absences).
 
@@ -108,6 +109,16 @@ lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PEND
 `ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap verify N… [--force] [-m note] --commit` (item 606:
 delivered only unless `--force`, all or nothing, stamps `verified DATE (user)`, one commit, no usage segment, drops
 an open usage mark; the human's form is `/roadmap verify N… [-- note]`), or `record N --lifecycle verified`.
+
+`verifying` (item 611, user 2026-10-16) is `delivered` for an item whose **live-verification plan** says `auto`:
+deployed, and an agent can confirm it alone. Every route into delivered (`transit end --ok` from `promoting`,
+`done`, `record --lifecycle delivered`, and `vplan set` on an already-delivered item) checks the latest plan and
+lands in `verifying` instead, printing the run line; the status line shows `verify:N`. The main session ("Promote
+prints, main runs") runs `vplan show N` - after the post-promote live watch - and records it: `verify N --auto -m
+"<evidence>"` → `verified`, stamped `verified DATE (auto): …`; `verify N --auto --fail -m "<what failed>"` →
+`open`, stamped `verify failed DATE (auto): …` ("Back to open, no retry"; a fail keeps the usage mark, the item is
+rework). A `human` plan, or no plan, leaves the item `delivered` for the user. `verifying` is open-region and on
+the default `list`, and like `delivered` it does not satisfy a dependency.
 
 ## The item tables (fixed)
 
@@ -241,13 +252,25 @@ begin N[,M] --to integrating|promoting --pid P` refuses an item another live pro
 `tools/framework/framework` calls both around `integrate` / `promote`, which require `--item N[,M]` (`--item none`
 lands without touching the roadmap). `transit status` lists the rows. The table is not dumped (transient).
 
-**Migration.** A schema-2..8 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+**`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the
+live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
+steps, each command, its expected output), `created_at`, `source`. Written in the grilling before
+`ready-for-dispatch` - the **whole plan** is put to the user ("Full plan asked") - with `vplan set N --verdict V
+--file F [--commit]`; `vplan check` is the format rule (an "expected" always; `auto` also needs a command, fenced
+or backticked); `vplan show [--rev R]`, `vplan log` (revs + attempts). `dispatch ready` refuses an item without a
+passing plan ("Hard at dispatch ready"); `brief check` warns; an item finished by hand may have none (= human).
+The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
+**`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
+`user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.
+
+**Migration.** A schema-2..10 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
 migrate`) upgrades it in place — 2: the new tables, the seeded rates and the views; 3: the `agent` column
 (rows with route `main` get agent `main`) and the `agent_cost` view; 4: `items` rebuilt without `verified`;
 5: the `item_briefs` table; 6: the `model_id`/`cache_read`/`cache_create`/`denials` columns, `item_run_models` and
 `model_cost`; 7: the `item_dispatch` table; 8: `items` rebuilt with the schema-9 lifecycle set (`partial`/`blocked`
 -> `open`, or the dispatch row's stage: ready -> `ready-for-dispatch`, running -> `running`, review|failed ->
-`ready-for-review`) and the `item_transit` table. Nothing else.
+`ready-for-review`) and the `item_transit` table; 9: the `records` view puts delivered in the open region; 10: `items`
+rebuilt with `verifying` in the lifecycle CHECK, and the `item_verify_plans`/`item_verify_runs` tables. Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
