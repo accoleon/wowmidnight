@@ -10,7 +10,7 @@
  * Pure shell-outs: every rule lives in the CLI (the ONE implementation), this module owns only the
  * invocation and the argument folding.
  */
-import type { EngineInterface, Register } from 'claude-code'
+import type { EngineInterface, PromptAutocompleteSuggestion, Register } from 'claude-code'
 
 // The roadmap CLI's subcommands; any other first word that is not a flag reads as `show <key>`.
 const ROADMAP_COMMANDS = new Set([
@@ -93,6 +93,99 @@ async function run($: EngineInterface, command: string, argv: string[]): Promise
   return `/${command}: output shown to the user only`
 }
 
+/** What `/<command> <sub>` completes to, with the dim line beside each row (item 609). */
+const SUBCOMMANDS: Record<string, Record<string, string>> = {
+  roadmap: {
+    list: 'ranked open items', search: '<re> across all regions', ids: 'num, lifecycle, priority',
+    show: '<key>', stats: 'counts per region/lifecycle', verify: '<num>… [-- note]  delivered -> verified',
+    dispatch: 'ready|status|launch|end|clear', brief: 'show|set|edit|log|check <num>',
+    'next-id': 'the next free item number', check: 'validate the master', vocab: 'the field vocabulary',
+  },
+  traps: { list: 'every trap', search: '<re>', show: '<id>', vocab: 'the subsystem vocabulary' },
+  dispatch: { status: '[num]  the dispatch queue' },
+}
+
+/** The item numbers a word offers, as `roadmap ids --status`; '' is the CLI's default (the open items). */
+const ITEM_STATUS = { open: '', delivered: 'delivered', dispatchable: 'ready-for-dispatch' } as const
+
+export type Want =
+  | { kind: 'sub'; command: string }
+  | { kind: 'item'; status: string; taken: string[] }
+
+/** What the word at the cursor completes to, from the draft up to the cursor: a subcommand, an item
+ * number of a lifecycle (`/roadmap verify 12` -> delivered, `/roadmap 6` or `show 6` -> open,
+ * `/dispatch 6` -> ready-for-dispatch), or nothing. */
+export function wantFor(before: string): Want | undefined {
+  const m = /^\/(roadmap|traps|dispatch)\s+([\s\S]*)$/.exec(before)
+  if (!m) return undefined
+  const command = m[1] ?? ''
+  const words = (m[2] ?? '').split(/\s+/)
+  const prior = words.slice(0, -1)
+  const word = words[words.length - 1] ?? ''
+  const numeric = /^\d+$/.test(word)
+  if (prior.length === 0) {
+    if (!numeric) return { kind: 'sub', command }
+    if (command === 'roadmap') return { kind: 'item', status: ITEM_STATUS.open, taken: [] }
+    if (command === 'dispatch') return { kind: 'item', status: ITEM_STATUS.dispatchable, taken: [] }
+    return undefined
+  }
+  if (!numeric || command !== 'roadmap') return undefined
+  // after `--` the words are the verify note, not numbers
+  if (prior[0] === 'verify' && !prior.includes('--')) {
+    return { kind: 'item', status: ITEM_STATUS.delivered, taken: prior.slice(1) }
+  }
+  if (prior[0] === 'show' && prior.length === 1) return { kind: 'item', status: ITEM_STATUS.open, taken: [] }
+  return undefined
+}
+
+export type Item = { num: string; lifecycle: string; priority: string }
+
+/** `roadmap ids` lines: `<num>\t<lifecycle>\tP<n>`. */
+export function parseIds(stdout: string): Item[] {
+  return stdout.split('\n').map(l => l.split('\t')).filter(f => /^\d+$/.test(f[0] ?? ''))
+    .map(([num, lifecycle, priority]) => ({ num: num ?? '', lifecycle: lifecycle ?? '', priority: priority ?? '' }))
+}
+
+const MAX_ROWS = 12
+
+/** The rows for `token`: the subcommands it prefixes, or the item numbers it prefixes, newest first,
+ * less the ones already typed. Taking a row writes it with a space, so the next word is asked at once. */
+export function suggestionsFor(want: Want, token: string, items: Item[] = []): PromptAutocompleteSuggestion[] {
+  if (want.kind === 'sub') {
+    return Object.entries(SUBCOMMANDS[want.command] ?? {})
+      .filter(([sub]) => sub.startsWith(token) && sub !== token)
+      .map(([sub, description]) => ({ text: sub + ' ', label: sub, description }))
+  }
+  return items.filter(i => i.num.startsWith(token) && !want.taken.includes(i.num))
+    .sort((a, b) => Number(b.num) - Number(a.num))
+    .slice(0, MAX_ROWS)
+    .map(i => ({ text: i.num + ' ', label: i.num, description: `${i.lifecycle} ${i.priority}` }))
+}
+
+/** The `ids` answer per lifecycle, shared by every keystroke inside the TTL: the hook fires per
+ * keystroke, so one ~65 ms CLI call serves a whole burst of typing (the debounce), and a burst that
+ * lands while it runs awaits the same promise. A roadmap or dispatch command run drops it, so a
+ * `/roadmap verify` is not offered again. */
+const ITEMS_TTL_MS = 15_000
+const itemCache = new Map<string, { at: number; items: Promise<Item[]> }>()
+
+function itemsFor($: EngineInterface, status: string): Promise<Item[]> {
+  const hit = itemCache.get(status)
+  if (hit && Date.now() - hit.at < ITEMS_TTL_MS) return hit.items
+  const items = (async () => {
+    try {
+      const cwd = await $.session.root()
+      const res = await $.process.run(
+        ['tools/roadmap/roadmap', 'ids', ...(status ? ['--status', status] : [])], { cwd, timeoutMs: 5_000 })
+      return res.exitCode === 0 ? parseIds(res.stdout) : []
+    } catch {
+      return []
+    }
+  })()
+  itemCache.set(status, { at: Date.now(), items })
+  return items
+}
+
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({
@@ -118,11 +211,22 @@ export const register: Register = on => {
     return next(e)
   })
 
+  // `/roadmap ver` -> verify, `/roadmap verify 6` -> the delivered items 6…, under the engine's own rows
+  on('prompt.autocomplete', async ($, e, next) => {
+    const want = wantFor(e.text.slice(0, e.cursor))
+    if (!want) return next(e)
+    const items = want.kind === 'item' ? await itemsFor($, want.status) : []
+    const mine = suggestionsFor(want, e.token, items)
+    const { suggestions } = await next(e)
+    return { suggestions: [...suggestions, ...mine] }
+  })
+
   // Literal matchers, one per command, so the engine reads each as answering its own command.
   for (const command of ['roadmap', 'dispatch', 'wstatus', 'traps']) {
-    on('command.run', { command }, async ($, e) => ({
-      text: await run($, command, argvFor(command, e.args, e.presentation?.columns)),
-    }))
+    on('command.run', { command }, async ($, e) => {
+      itemCache.clear()
+      return { text: await run($, command, argvFor(command, e.args, e.presentation?.columns)) }
+    })
     on('ui.render', { component: 'CommandOutput', props: { command } }, async ($, e, next) => {
       const text = shown.get(command)
       if (!text) return next(e)
