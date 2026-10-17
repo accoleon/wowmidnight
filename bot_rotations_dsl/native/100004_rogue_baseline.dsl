@@ -11,6 +11,8 @@ out_of_melee_ladder 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
+include _shared/recovery.dsl
+
 # step 0: 315496 Slice and Dice
 when knows(315496) and self_level >= 9 and ready(315496) and in_combat and not own_aura_up(315496) and not weapon_imbued(315496) and not poison_class_up(315496) and not heal_not_needed(315496) and not dot_still_running(315496) -> cast 315496
 # step 1: 8676 Ambush

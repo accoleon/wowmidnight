@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Hover (cast-while-moving)
 when (((in_combat and knows(358267)) and ready(358267)) and not has_aura(358267)) and is_moving -> cast 358267
 # Obsidian Scales (<=50%)

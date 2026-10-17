@@ -11,6 +11,8 @@ out_of_melee_ladder 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
+include _shared/recovery.dsl
+
 # step 0: 21562 Power Word: Fortitude
 when knows(21562) and self_level >= 6 and ready(21562) and not has_aura(21562) -> cast 21562 self
 # step 1: 585 Smite

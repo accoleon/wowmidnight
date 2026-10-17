@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Cancel heal — swap to lower target
 when 0 -> cancel_cast
 # Rebirth (battle rez)

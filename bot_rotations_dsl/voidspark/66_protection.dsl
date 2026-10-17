@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Devotion Aura
 when knows(465) and not has_aura(465) -> cast 465
 # Lay on Hands (<=15%)

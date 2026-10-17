@@ -283,6 +283,15 @@ including the importers' "where this came from, and now this file is the source"
 into the DB row. Backslashes, quotes and newlines are escaped for the server's default `sql_mode`
 (`\\`, `\'`, `\n`), which is what `--check`'s read-back undoes.
 
+## Shared blocks (`include`)
+
+`include _shared/<name>.dsl` (roadmap item 471) is the one compile-time directive: the compiler
+turns the line into a `# include ...` comment, keeps every refusal's line number, and splices the
+block's lines (comments kept) after it. The block lives under a `_`-prefixed directory of
+`bot_rotations_dsl/` (the walk skips those), holds rules only (a directive or a nested include is
+refused) and is checked with `dslcheck.parse`. `dslcheck.py` run alone on a spec file does not
+expand it and reports the `include` line; `compile_dsl.py` is the check for a file that includes.
+
 ## What this tool deliberately does not do
 
 * **It never talks to MySQL.** It emits SQL text; applying it is the updater's job. The `--check`

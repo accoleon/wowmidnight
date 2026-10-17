@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Unending Resolve (<=30%)
 when ((in_combat and knows(104773)) and ready(104773)) and self_hp_pct <= 30 -> cast 104773
 # Drain Life (emergency)

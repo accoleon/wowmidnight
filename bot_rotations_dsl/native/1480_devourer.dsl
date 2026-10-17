@@ -11,6 +11,8 @@ out_of_melee_ladder 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
+include _shared/recovery.dsl
+
 # step 0: 183752 Disrupt
 when knows(183752) and self_level >= 19 and ready(183752) and victim and in_combat and interruptible_caster -> cast 183752 victim
 # step 1: 198589 Blur

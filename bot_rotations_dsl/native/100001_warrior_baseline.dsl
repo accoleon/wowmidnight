@@ -11,6 +11,8 @@ out_of_melee_ladder 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
+include _shared/recovery.dsl
+
 # step 0: 34428 Victory Rush
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather

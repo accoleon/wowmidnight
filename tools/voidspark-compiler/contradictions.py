@@ -144,6 +144,10 @@ def scan_file(path):
     _directives, rules, _errors = dslcheck.split_document(Path(path).read_text())
     out = []
     for lineno, line in rules:
+        # `include _shared/<name>.dsl` is compile_dsl's directive, not a rule; the shared block is
+        # a `.dsl` under the same tree, so its own rules are scanned where they are written.
+        if line.split(None, 1)[0] == "include":
+            continue
         total, witnesses = contradictions_in_rule(line)
         if not witnesses:
             continue

@@ -11,6 +11,8 @@ out_of_melee_ladder 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
 # overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
 
+include _shared/recovery.dsl
+
 # step 0: 147362 Counter Shot
 when knows(147362) and self_level >= 18 and ready(147362) and victim and in_combat and interruptible_caster -> cast 147362 victim
 # step 1: 109304 Exhilaration

@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Fortifying Brew (<=30%)
 when ((in_combat and knows(115203)) and ready(115203)) and self_hp_pct <= 30 -> cast 115203
 # Celestial Brew (<=65% absorb)

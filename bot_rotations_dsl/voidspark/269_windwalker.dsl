@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Touch of Karma (<=50%)
 when ((in_combat and knows(122470)) and ready(122470)) and self_hp_pct <= 50 -> cast 122470 victim
 # Fortifying Brew (<=30%)

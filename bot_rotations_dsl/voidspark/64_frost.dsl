@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Ice Block (panic <=20% / <=40% PvP)
 when ((in_combat and knows(45438)) and ready(45438)) and self_hp_pct <= (under_player_attack ? 40 : 20) -> cast 45438
 # Cold Snap (reset Ice Block)

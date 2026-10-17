@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Torment (taunt)
 when ((in_combat and knows(185245)) and ready(185245)) and untaunted_enemy -> cast 185245 untaunted
 # Sigil of Chains (4+)

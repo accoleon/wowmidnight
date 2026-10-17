@@ -22,7 +22,15 @@ bot framework core/engine, unless functionality that is not present is required.
 bot_rotations_dsl/
   <strategy>/                  # the `bot_rotation_strategies.name` - `native`, `voidspark`, ...
     <spec_id>_<slug>.dsl       # one row; `spec_id` 0 is that strategy's "any" row
+  _shared/                     # shared blocks (rules only), never a strategy
+    recovery.dsl               # out-of-combat recovery (item 471): Recuperate below 80 %
 ```
+
+A line `include _shared/<name>.dsl` in a spec file splices that block's rules into the row at that
+line (compile time - the SQL row carries them, preceded by a `# include ...` comment). Every native
+and voidspark spec row includes `_shared/recovery.dsl` as its first rung; the `0_any` rows and the
+rule-less demon hunter baseline do not, so a spec a strategy does not cover still plays nothing.
+A shared-block edit changes every including row: recompile and ship them all.
 
 The directory name and the file's `strategy` directive must agree, and the filename's leading number
 must equal the `spec` directive — the compiler refuses a file that disagrees with its own name,

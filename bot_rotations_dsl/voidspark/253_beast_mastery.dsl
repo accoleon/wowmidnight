@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Revive Pet
 when ((pet_guid and not has_pet) and knows(982)) and ready(982) -> cast 982
 # Mend Pet (<=50%)

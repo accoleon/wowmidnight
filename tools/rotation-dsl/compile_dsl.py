@@ -63,6 +63,13 @@ SPEC_MAX = 0xFFFFFFFF
 
 _FILENAME_RE = re.compile(r"^(\d+)_(.+)\.dsl$")
 
+# Roadmap item 471: `include _shared/<name>.dsl` splices a shared block (bare rules, no header,
+# no nested include) into the row at that line. The splice happens here, so the SQL row carries the
+# expanded rules and the engine never learns the directive. A directory whose name starts with `_`
+# holds shared blocks, never a strategy, so the walk skips it.
+_INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)\s*$")
+_SHARED_PREFIX = "_"
+
 _GRAMMAR_FIX = ("fix: correct the rule; the grammar is tools/rotation-dsl/README.md "
                 "(dslcheck.py is the executable reference)")
 _ABSENT_FIX = "fix: add the directive to the header, or drop the line if it was not meant"
@@ -130,7 +137,36 @@ class _Problems(list):
                 print(f"    {line}")
 
 
-def _load_file(path, problems):
+def _include_block(srcdir, path, lineno, line, rel, mine):
+    """The rule lines of one shared block (comments kept), or None with a refusal in `mine`."""
+    target = os.path.normpath(os.path.join(srcdir, rel))
+    if (not rel.startswith(_SHARED_PREFIX) or os.path.dirname(target) == srcdir
+            or not target.startswith(srcdir + os.sep) or not target.endswith(".dsl")):
+        mine.add(path, lineno, line, f"include must name a .dsl under a `{_SHARED_PREFIX}*/` "
+                 f"directory of {_rel(srcdir)}/ (fix: e.g. `include _shared/recovery.dsl`)")
+        return None
+    if not os.path.isfile(target):
+        mine.add(path, lineno, line, f"no such shared block: {_rel(target)} (fix: create it or "
+                 f"correct the path)")
+        return None
+    with open(target, encoding="utf-8") as fh:
+        shared = fh.read()
+    block = []
+    for n, raw in enumerate(shared.splitlines(), 1):
+        stripped = raw.strip()
+        if not stripped:
+            continue
+        if _INCLUDE_RE.match(stripped) or stripped.split(None, 1)[0] in dslcheck.DIRECTIVES:
+            mine.add(target, n, stripped, "a shared block holds rules only - no directive, no "
+                     "nested include (fix: move it to the including file)")
+            continue
+        block.append(stripped)
+    for _n, bad, error in dslcheck.parse("\n".join(block)):
+        mine.add(target, 0, bad, f"{error} (in the shared block; {_GRAMMAR_FIX})")
+    return block
+
+
+def _load_file(path, problems, srcdir):
     """One `.dsl` file -> a row, or its refusals appended to `problems` (never a partial row).
 
     The file's own refusals are collected separately: an earlier file's problem must not stop
@@ -139,6 +175,17 @@ def _load_file(path, problems):
     mine = _Problems()
     with open(path, encoding="utf-8") as fh:
         text = fh.read()
+
+    # An `include` line becomes a same-line comment marker before the grammar sees the file, so
+    # every refusal keeps its own line number; the block is spliced in after the marker below.
+    includes, lines = {}, text.splitlines()
+    for i, raw in enumerate(lines):
+        match = _INCLUDE_RE.match(raw)
+        if match:
+            marker = f"# include {match.group(1)}"
+            includes[marker] = _include_block(srcdir, path, i + 1, raw.strip(), match.group(1), mine)
+            lines[i] = marker
+    text = "\n".join(lines) + "\n"
 
     directives, errors = dslcheck.parse_document(text)
     for lineno, line, error in errors:
@@ -188,7 +235,10 @@ def _load_file(path, problems):
                      f"{column} {value}", f"{column} is {len(value)} characters, the column is "
                      f"varchar({MAX_LEN[column]}) (fix: shorten it)")
 
-    ladder = _ladder_lines(text)
+    ladder = []
+    for line in _ladder_lines(text):
+        ladder.append(line)
+        ladder.extend(includes.get(line) or ())
     rules = [line for line in ladder if not line.startswith("#")]
     problems.extend(mine)
     if mine:
@@ -364,13 +414,14 @@ def main(argv=None):
     problems = _Problems()
     paths = sorted(os.path.join(root, name)
                    for root, _dirs, files in os.walk(srcdir)
+                   if not os.path.relpath(root, srcdir).startswith(_SHARED_PREFIX)
                    for name in files if name.endswith(".dsl"))
     if not paths:
         sys.exit(f"no .dsl files under {_rel(srcdir)}/ - nothing to compile")
 
     rows, seen = [], {}
     for path in paths:
-        row = _load_file(path, problems)
+        row = _load_file(path, problems, srcdir)
         if row is None:
             continue
         key = (row["name"], row["spec"])

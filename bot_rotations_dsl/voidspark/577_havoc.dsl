@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Netherwalk (<=20%)
 when ((in_combat and knows(196555)) and ready(196555)) and self_hp_pct <= (under_player_attack ? 40 : 20) -> cast 196555
 # Blur (<=50%)

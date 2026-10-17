@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Cloak of Shadows (magic emergency)
 when ((in_combat and knows(31224)) and ready(31224)) and any(own_auras, is_harmful and dispel_type == 1) -> cast 31224
 # Vanish (panic <=25%)

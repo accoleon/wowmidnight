@@ -11,6 +11,8 @@ out_of_melee_ladder 1
 # directly, then run the DSL compiler to regenerate the SQL. Re-import only when
 # third-party-cores/Voidspark is updated.
 
+include _shared/recovery.dsl
+
 # Berserker Rage (anti-fear)
 when (knows(18499) and ready(18499)) and (((has_mechanic(5) or has_mechanic(2)) or has_mechanic(24)) or has_mechanic(30)) -> cast 18499
 # Shield Wall (<=25%)
