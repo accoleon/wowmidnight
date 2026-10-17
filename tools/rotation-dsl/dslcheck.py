@@ -210,8 +210,16 @@ _GATE_ENTRY_RE = re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*G_[A-Za-z0-9_]+\s*,\s
 
 
 def _resolve_engine_table(path=None):
-    """The `BotRotationMgr.cpp` to read: the caller's path, else the repo root's live tree."""
-    return path or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
+    """The `BotRotationMgr.cpp` to read: the caller's path, else `$DSL_ENGINE_CPP`, else the repo
+    root's live tree. The variable is how a slice validates a ladder against the engine in its own
+    tree before that engine is integrated (roadmap item 471: a new gate and its first rung ship in
+    the same slice)."""
+    override = os.environ.get("DSL_ENGINE_CPP")
+    if not path and override and not os.path.isfile(override):
+        # An absent default tree means "no engine to check against"; a named one that is absent is
+        # a typo, and skipping the check would pass the very ladder the variable was set to test.
+        raise SystemExit(f"DSL_ENGINE_CPP={override}: no such file")
+    return path or override or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))), _ENGINE_TABLE)
 
 
