@@ -149,14 +149,15 @@ export function renderRestartBlock(world, cause) {
 // ---------------------------------------------------------------------------------------------
 
 /// TrinityCore Appender::write with APPENDER_FLAGS_PREFIX_LOGLEVEL (flag 0x02) prefixes the level name
-/// padded to 5 columns: `INFO  `, `WARN  `, `ERROR `, `FATAL `, `DEBUG `. The level comes first on the
-/// line (a PREFIX_TIMESTAMP flag, 0x01, would put a time before it - not set on any live appender).
-export const LEVEL_PREFIX_RE = /^(FATAL|ERROR|WARN|INFO|DEBUG|TRACE) {1,5}/;
+/// padded to 5 columns with no separator: `INFO `, `WARN `, but `ERRORtext`, `FATALtext`, `DEBUGtext`
+/// (item 623 find: requiring a space hid every ERROR/FATAL line from the watch). The level comes first on
+/// the line (a PREFIX_TIMESTAMP flag, 0x01, would put a time before it - not set on any live appender).
+export const LEVEL_PREFIX_RE = /^(?:(FATAL|ERROR|DEBUG|TRACE) *|(WARN|INFO) +)/;
 
 /** `{level, text}` for a line: `level` is "" when the line carries no level prefix. */
 export function splitLevel(line) {
   const m = LEVEL_PREFIX_RE.exec(line);
-  return m ? { level: m[1], text: line.slice(m[0].length) } : { level: "", text: line };
+  return m ? { level: m[1] || m[2], text: line.slice(m[0].length) } : { level: "", text: line };
 }
 
 /** Parse the allowlist: one ERE per line, `#` comments and blank lines ignored. Throws on a bad regex. */

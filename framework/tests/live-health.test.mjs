@@ -21,6 +21,9 @@ check("parseInspect", [ins[0].name, ins[0].restartedSinceCreate], ["wowmidnight-
 // level prefix (Appender.cpp: level name padded to 5 columns)
 check("WARN pad", H.splitLevel("WARN  Could not load MMAP"), { level: "WARN", text: "Could not load MMAP" });
 check("ERROR pad", H.splitLevel("ERROR boom").level, "ERROR");
+check("ERROR unpadded (the real Appender form)", H.splitLevel("ERRORSpell 5 does not exist"), { level: "ERROR", text: "Spell 5 does not exist" });
+check("FATAL unpadded", H.splitLevel("FATALWorldObject::x").level, "FATAL");
+check("WARN needs its pad", H.splitLevel("WARNx").level, "");
 check("INFO pad", H.splitLevel("INFO  hi").level, "INFO");
 check("no prefix", H.splitLevel("Bot a: step").level, "");
 check("a word starting like a level is not one", H.splitLevel("WARNING x").level, "");
