@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { argvFor, asMarkdown, cellWidth } from './register'
+import { argvFor, asMarkdown, cellWidth, parseIds, suggestionsFor, wantFor } from './register'
 
 test('argument folding mirrors the pi /roadmap command', () => {
   expect(argvFor('roadmap', '')).toEqual(['tools/roadmap/roadmap', 'list', '--reverse'])
@@ -35,4 +35,28 @@ test('roadmap tables are capped to the terminal width', () => {
 test('tables stay raw markdown, other output is fenced', () => {
   expect(asMarkdown(['x'], '| a | b |\n|---|---|\n| 1 | 2 |')).not.toContain('```')
   expect(asMarkdown(['x'], 'plain  text')).toContain('```\nplain  text\n```')
+})
+
+test('typeahead: subcommands, then the item numbers each word takes (item 609)', () => {
+  expect(wantFor('/roadmap ver')).toEqual({ kind: 'sub', command: 'roadmap' })
+  expect(suggestionsFor({ kind: 'sub', command: 'roadmap' }, 'ver').map(s => s.text)).toEqual(['verify '])
+  expect(suggestionsFor({ kind: 'sub', command: 'roadmap' }, 'verify')).toEqual([])
+  expect(suggestionsFor({ kind: 'sub', command: 'traps' }, 's').map(s => s.label)).toEqual(['search', 'show'])
+  expect(wantFor('/roadmap verify 6')).toEqual({ kind: 'item', status: 'delivered', taken: [] })
+  expect(wantFor('/roadmap verify 606 48')).toEqual({ kind: 'item', status: 'delivered', taken: ['606'] })
+  expect(wantFor('/roadmap verify 606 -- seen 4')).toBeUndefined()
+  expect(wantFor('/roadmap 60')).toEqual({ kind: 'item', status: '', taken: [] })
+  expect(wantFor('/roadmap show 60')).toEqual({ kind: 'item', status: '', taken: [] })
+  expect(wantFor('/dispatch 6')).toEqual({ kind: 'item', status: 'ready-for-dispatch', taken: [] })
+  expect(wantFor('/roadmap search 60')).toBeUndefined()
+  expect(wantFor('/wstatus x')).toBeUndefined()
+  expect(wantFor('/roadmap')).toBeUndefined()
+  expect(wantFor('fix /roadmap ver')).toBeUndefined()
+})
+
+test('typeahead item rows: prefix, newest first, minus the typed ones', () => {
+  const items = parseIds('481\tdelivered\tP3\n606\tdelivered\tP3\n608\tdelivered\tP2\nnoise\n')
+  expect(items.map(i => i.num)).toEqual(['481', '606', '608'])
+  const want = { kind: 'item', status: 'delivered', taken: ['606'] } as const
+  expect(suggestionsFor(want, '6', items)).toEqual([{ text: '608 ', label: '608', description: 'delivered P2' }])
 })
