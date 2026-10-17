@@ -41,10 +41,6 @@ BotTravelMgr: planner predicate '(ui_map|area_poi|valid_dhs_map|achievement_crit
 # Bots.log problem ledger, logged on purpose (read with the bot problem tooling, not by the watch).
 ^Quest defect \(quest [0-9]+, reason [a-z_]+, kind
 ^Bot '[^']+' \[stuck\] 
-# TEMPORARY - item 623 deletes the 22 placeholder map-2444 spawn-pack rows (z 7200, huge wander_distance)
-# that produce this, and removes this pattern in the same landing. Do not widen it.
-^WorldObject::MovePositionToFirstCollision invalid coordinates Src: X: [0-9.]+ Y: [0-9.]+ Z: 7200 O: [0-9.]+,
-
 # TEMPORARY - item 659 (item 625 follow-up): MoveSpline.cpp TC_LOG_ERROR, a spline launched to the unit's own
 # position (1 live hit at the 2026-10-17 boot). NOT benign: item 659 finds the caller and REMOVES this line.
 MoveSpline::init_spline: zero length spline, wrong input data\?
