@@ -11,17 +11,19 @@ canonical JSONL and ``import`` reads it back, so the master stays diffable throu
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
-  lifecycle  open | partial | blocked | parked | deferred | delivered | verified | closed | gap
-             (delivered = deployed to live; verified = the delivered item confirmed working, the end state)
+  lifecycle  open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating |
+             integrated | promoting | parked | deferred | delivered | verified | closed | gap
+             (the work stages are set by the tools - dispatch, `work on N`, framework integrate/promote --item;
+             delivered = deployed to live; verified = the delivered item confirmed working, the end state)
   priority   1 | 2 | 3 | 4 | 5               (1 = highest; ties ordered by num)
   region     open | deferred | done          (derived from lifecycle, not stored)
 
-The status cell is the lifecycle word, plus
-`` waits on #N`` for each dependency that is not yet delivered/verified/closed/gap.
+The status cell is the lifecycle word alone; the `waits` column names each dependency that is not yet
+delivered/verified/closed/gap.
 
 Commands:
 
-  list      the open items by priority (default: lifecycle open + partial); within a priority the
+  list      the open items by priority (default: the open region less parked); within a priority the
             ready items precede the waiting ones, then by num; every cell is capped at --width
             characters (default 120) so the table stays an index - `show` carries the text
   search    every record whose id/aliases/qualifier/what/delivered/artifact matches a regex, across
@@ -96,9 +98,22 @@ PROG = "roadmap"
 
 MASTER_REL = "roadmap/items.sqlite"
 
-LIFECYCLES = ("open", "partial", "blocked", "parked", "deferred", "delivered", "verified", "closed", "gap")
-OPEN_LIFECYCLES = ("open", "partial", "blocked", "parked")
+# Schema 9 (item 602): the lifecycle carries the work stage, so sessions coordinating through the roadmap see
+# what is in flight: open -> in-progress | ready-for-dispatch -> running -> ready-for-review -> reviewing ->
+# integrating -> integrated -> promoting -> delivered -> verified; a stage that does not apply is skipped.
+WORK_LIFECYCLES = ("open", "in-progress", "ready-for-dispatch", "running", "ready-for-review", "reviewing",
+                   "integrating", "integrated", "promoting")
+LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verified", "closed", "gap")
+OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked",)
 TERMINAL_LIFECYCLES = ("delivered", "verified", "closed", "gap")
+TRANSIT_LIFECYCLES = ("integrating", "promoting")   # held by a live process (item_transit); reverted when it dies
+LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) | ready-for-dispatch (dispatch ready) -> running (launch) -> "
+                  "ready-for-review (run ends, ok or failed) -> reviewing (`work on N`) -> integrating -> integrated "
+                  "(framework integrate --item N) -> promoting -> delivered (framework promote --item N) -> verified")
+
+
+def _sql_in(values):
+    return "(" + ",".join(f"'{v}'" for v in values) + ")"
 
 # region -> [(column header, record field)] - the fixed five-column shape of each region's row
 REGION_COLUMNS = {
@@ -139,7 +154,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -232,6 +247,56 @@ DISPATCH_STATEMENTS = (
     " ready_at TEXT, started_at TEXT, ended_at TEXT, exit_code INTEGER, error TEXT, usage_reading TEXT)",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
+# Schema 9 (item 602): an item in integrating/promoting is held by the process doing it; the row keeps the
+# lifecycle to restore when that process fails or dies (`transit end --fail`, or a read finding the pid gone).
+TRANSIT_FIELDS = ("num", "lifecycle", "prev", "pid", "pid_start", "started_at")
+TRANSIT_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_transit ("
+    " num INTEGER PRIMARY KEY REFERENCES items(num),"
+    f" lifecycle TEXT NOT NULL CHECK (lifecycle IN {_sql_in(TRANSIT_LIFECYCLES)}),"
+    " prev TEXT NOT NULL, pid INTEGER NOT NULL, pid_start INTEGER, started_at TEXT NOT NULL)",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
+ITEMS_TABLE_SQL = (
+    "CREATE TABLE {name} ("
+    " num INTEGER PRIMARY KEY CHECK (num > 0),"
+    " qualifier TEXT NOT NULL DEFAULT '',"
+    " aliases TEXT NOT NULL DEFAULT '',"
+    f" lifecycle TEXT NOT NULL CHECK (lifecycle IN {_sql_in(LIFECYCLES)}),"
+    " priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),"
+    " note TEXT NOT NULL DEFAULT '',"
+    " what TEXT NOT NULL DEFAULT '',"
+    " delivered TEXT NOT NULL DEFAULT '',"
+    " artifact TEXT NOT NULL DEFAULT '',"
+    " pointer TEXT NOT NULL DEFAULT '',"
+    " date TEXT)"
+)
+RECORDS_VIEW_SQL = (
+    "CREATE VIEW records AS"
+    " SELECT i.*, CASE"
+    " WHEN i.lifecycle = 'deferred' THEN 'deferred'"
+    f" WHEN i.lifecycle IN {_sql_in(OPEN_LIFECYCLES)} THEN 'open'"
+    " ELSE 'done' END AS region"
+    " FROM items i"
+)
+# 8 -> 9: the new lifecycle CHECK; partial/blocked fold into open (item_deps carries "blocked"), and a
+# dispatch row's state becomes the item's lifecycle (ready -> ready-for-dispatch, review|failed -> ready-for-review).
+ITEMS_UPGRADE_9 = (
+    "PRAGMA legacy_alter_table = ON",   # the rename must not re-validate the cost views (a partial old master)
+    "DROP VIEW IF EXISTS records",
+    ITEMS_TABLE_SQL.format(name="items_new"),
+    "INSERT INTO items_new (num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date)"
+    " SELECT i.num,i.qualifier,i.aliases,CASE"
+    " WHEN i.lifecycle IN ('partial','blocked','open') THEN COALESCE((SELECT CASE d.state"
+    " WHEN 'ready' THEN 'ready-for-dispatch' WHEN 'running' THEN 'running' ELSE 'ready-for-review' END"
+    " FROM item_dispatch d WHERE d.num = i.num), 'open')"
+    " ELSE i.lifecycle END,"
+    "i.priority,i.note,i.what,i.delivered,i.artifact,i.pointer,i.date FROM items i",
+    "DROP TABLE items",
+    "ALTER TABLE items_new RENAME TO items",
+    "PRAGMA legacy_alter_table = OFF",
+    RECORDS_VIEW_SQL,
+)
 RUNS_UPGRADE_7 = tuple(f"ALTER TABLE item_runs ADD COLUMN {c}" for c in (
     "model_id TEXT NOT NULL DEFAULT ''", "cache_read INTEGER", "cache_create INTEGER", "denials INTEGER"))
 RUN_MODELS_STATEMENTS = (
@@ -261,32 +326,15 @@ SCHEMA_STATEMENTS = (
     "DROP TABLE IF EXISTS ordering",
     "DROP TABLE IF EXISTS numbers",
     "DROP TABLE IF EXISTS items",
-    "CREATE TABLE items ("
-    " num INTEGER PRIMARY KEY CHECK (num > 0),"
-    " qualifier TEXT NOT NULL DEFAULT '',"
-    " aliases TEXT NOT NULL DEFAULT '',"
-    " lifecycle TEXT NOT NULL CHECK (lifecycle IN"
-    " ('open','partial','blocked','parked','deferred','delivered','verified','closed','gap')),"
-    " priority INTEGER NOT NULL DEFAULT 3 CHECK (priority BETWEEN 1 AND 5),"
-    " note TEXT NOT NULL DEFAULT '',"
-    " what TEXT NOT NULL DEFAULT '',"
-    " delivered TEXT NOT NULL DEFAULT '',"
-    " artifact TEXT NOT NULL DEFAULT '',"
-    " pointer TEXT NOT NULL DEFAULT '',"
-    " date TEXT)",
+    ITEMS_TABLE_SQL.format(name="items"),
     "CREATE TABLE item_deps ("
     " num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,"
     " depends_on INTEGER NOT NULL REFERENCES items(num) ON DELETE RESTRICT,"
     " PRIMARY KEY (num, depends_on),"
     " CHECK (num <> depends_on))",
     "CREATE INDEX item_deps_depends_on ON item_deps(depends_on)",
-    "CREATE VIEW records AS"
-    " SELECT i.*, CASE"
-    " WHEN i.lifecycle = 'deferred' THEN 'deferred'"
-    " WHEN i.lifecycle IN ('open','partial','blocked','parked') THEN 'open'"
-    " ELSE 'done' END AS region"
-    " FROM items i",
-) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS
+    RECORDS_VIEW_SQL,
+) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS + TRANSIT_STATEMENTS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -330,13 +378,12 @@ def region_of(rec):
 
 
 def status_cell(rec):
-    cell = rec["lifecycle"]
-    if rec.get("note"):
-        cell += f" ({rec['note']})"
-    waits = rec.get("_waits") or []
-    if waits and region_of(rec) != "done":
-        cell += " waits on " + ", ".join(f"#{n}" for n in waits)
-    return cell
+    """The lifecycle word alone (item 602): the note is in `show`, the open dependencies in the `waits` column."""
+    return rec["lifecycle"]
+
+
+def waits_cell(rec):
+    return ", ".join(f"#{n}" for n in rec.get("_waits") or []) if region_of(rec) != "done" else ""
 
 
 def alias_list(rec):
@@ -406,10 +453,12 @@ COLUMNS = {
     "L":         ("L", lambda r: r["pointer"]),
     "date":      ("date", lambda r: r["date"]),
     "dispatch":  ("dispatch", lambda r: r.get("_dispatch") or ""),
+    "waits":     ("waits on", waits_cell),
 }
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
-DEFAULT_COLUMNS = ("id", "priority", "status", "dispatch", "what", "delivered", "L")
-BRIEF_COLUMNS = ("id", "priority", "status", "dispatch", "what", "L")
+DEFAULT_COLUMNS = ("id", "priority", "status", "waits", "what", "delivered", "L")
+BRIEF_COLUMNS = ("id", "priority", "status", "waits", "what", "L")
+ACTIVE_LIFECYCLES = WORK_LIFECYCLES   # `list`'s default: the open region without `parked`
 DEFAULT_WIDTH = 120
 JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
@@ -651,7 +700,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -718,11 +767,11 @@ ITEMS_UPGRADE_5 = (
 def ensure_schema(con):
     """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
-    columns and `item_run_models`; 7: `item_dispatch`); refuse any other version. Returns the version it upgraded from, or None."""
+    columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7):
+    if version not in (2, 3, 4, 5, 6, 7, 8):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -747,6 +796,9 @@ def ensure_schema(con):
                 con.execute(stmt)
             for stmt in DISPATCH_STATEMENTS:   # 7 -> 8: item_dispatch (also sets user_version)
                 con.execute(stmt)
+            if version < 9:
+                for stmt in ITEMS_UPGRADE_9 + TRANSIT_STATEMENTS:   # 8 -> 9: the work-stage lifecycles
+                    con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
     return version
@@ -1074,6 +1126,7 @@ def resolve_one(records, want):
 
 
 def cmd_list(args):
+    transit_rows(_root)   # a dead integrate/promote puts its items back before they are shown
     records = load_master(_root)
     attach_dispatch(_root, records)
     recs = select_records(records, args)
@@ -1091,7 +1144,7 @@ def cmd_list(args):
              else "dependencies first (then priority)")
     emit_table(recs, args,
                f"{len(recs)} open item(s), {order} "
-               f"(lifecycle: open + partial unless overridden)")
+               f"(lifecycle: open .. promoting unless overridden)")
     say("")
     say("detail: `roadmap show <#>`   ·   vocabulary: docs/roadmap-format.md")
     return EXIT_OK
@@ -1134,7 +1187,7 @@ def dependency_order(recs):
     return out
 
 
-def select_records(records, args, default=("open", "partial")):
+def select_records(records, args, default=ACTIVE_LIFECYCLES):
     """The shared row filter: --status, else --all, else `default`; then --part, then --limit."""
     if getattr(args, "status", None):
         want = [s.strip() for s in args.status.split(",") if s.strip()]
@@ -1441,6 +1494,10 @@ def cmd_check(args):
     findings, warnings = check_records(records, load_archives(_root))
     findings += check_runs(read_cost_tables(_root)[0], {r["num"] for r in records})
     findings += check_briefs_rows(read_briefs(_root), {r["num"] for r in records})
+    live = {t["num"] for t in transit_rows(_root, reconcile=False) if _pid_alive(t)}
+    findings += [f"item {r['num']}: {r['lifecycle']} with no live process holding it "
+                 f"(`roadmap transit status` puts it back)"
+                 for r in records if r["lifecycle"] in TRANSIT_LIFECYCLES and r["num"] not in live]
     if args.json:
         print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
@@ -1518,7 +1575,9 @@ def cmd_vocab(args):
         "dispatch": {"table": "item_dispatch", "fields": list(DISPATCH_FIELDS), "states": list(DISPATCH_STATES),
                      "transitions": "ready -> running (launch) -> review | failed (end / pid gone); clear drops the row",
                      "max_running": MAX_RUNNING},
-        "status_cell": "lifecycle + (<note>) + nothing else; verified is a lifecycle",
+        "transit": {"table": "item_transit", "fields": list(TRANSIT_FIELDS), "lifecycles": list(TRANSIT_LIFECYCLES),
+                    "transitions": LIFECYCLE_FLOW},
+        "status_cell": "the lifecycle word alone; open dependencies are the `waits` column",
     }
     if args.json:
         print(json.dumps(data, ensure_ascii=False, indent=2))
@@ -1526,12 +1585,13 @@ def cmd_vocab(args):
     say("roadmap vocabulary - the closed sets (docs/roadmap-format.md is the rationale)")
     say()
     say("lifecycle (closed): " + " | ".join(LIFECYCLES))
-    say("region (derived)  : open|partial|blocked|parked -> open; deferred -> deferred; "
+    say("work flow         : " + LIFECYCLE_FLOW)
+    say("region (derived)  : " + "|".join(OPEN_LIFECYCLES) + " -> open; deferred -> deferred; "
         "delivered|verified|closed|gap -> done")
     say(f"priority          : 1..5, 1 = highest, default {DEFAULT_PRIORITY}; list order = region, "
         "dependencies first, priority, num")
-    say("depends_on        : item numbers this one waits on (item_deps); `waits on #N` in the status "
-        "cell until #N is delivered/verified/closed/gap")
+    say("depends_on        : item numbers this one waits on (item_deps); `#N` in the `waits` column "
+        "until #N is delivered/verified/closed/gap")
     say()
     say("records: " + ", ".join(FIELDS))
     say("default projection: " + ", ".join(DEFAULT_COLUMNS))
@@ -2088,6 +2148,7 @@ def _brief_append(num, body, source):
             con.execute("INSERT INTO item_briefs (num, rev, body, created_at, source) VALUES (?,?,?,?,?)",
                         (num, rev, body, now_ts(), source))
             if con.execute("DELETE FROM item_dispatch WHERE num = ? AND state = 'ready'", (num,)).rowcount:
+                set_lifecycle(con, num, "open", ("ready-for-dispatch",))
                 say(f"dispatch: item {num} un-readied (a new brief rev); `dispatch ready {num}` again")
     except sqlite3.IntegrityError as exc:
         raise UsageError(f"refusing an inconsistent brief: {exc}")
@@ -2245,6 +2306,16 @@ def refresh_statusline(root):
         pass
 
 
+def set_lifecycle(con, num, to, only_from=None):
+    """The tool-driven lifecycle move (item 602), inside the caller's transaction; `only_from` limits it to an
+    item still in one of those lifecycles. Returns whether the row changed."""
+    sql, params = "UPDATE items SET lifecycle=? WHERE num=?", [to, num]
+    if only_from:
+        sql += " AND lifecycle IN (" + ",".join("?" * len(only_from)) + ")"
+        params += list(only_from)
+    return con.execute(sql, params).rowcount > 0
+
+
 def dispatch_rows(root, reconcile=True):
     """The rows, with a `running` row whose process is gone turned into `failed` (and the popup fired). A read
     path that cannot write shows the row as `failed?` instead."""
@@ -2265,6 +2336,7 @@ def dispatch_rows(root, reconcile=True):
                                       " WHERE num=? AND state='running'", (r["error"], r["ended_at"], r["num"]))
                     if cur.rowcount:
                         fired.append(r["num"])
+                        set_lifecycle(con, r["num"], "ready-for-review", ("running",))
                     r["state"] = "failed"
         finally:
             con.close()
@@ -2363,6 +2435,24 @@ def _prompt_item(text, open_items):
     return next(iter(hits)) if len(hits) == 1 else None
 
 
+CLAIMS = {"open": "in-progress", "ready-for-review": "reviewing"}   # `work on N` (item 602)
+CLAIMED_LIFECYCLES = ("in-progress", "reviewing") + TRANSIT_LIFECYCLES
+
+
+def _claim(root, num, lifecycle):
+    """`work on N` takes an open item (in-progress) or a returned run (reviewing); -> the new lifecycle or None."""
+    to = CLAIMS.get(lifecycle)
+    if to is None:
+        return None
+    con = open_rw(root)
+    try:
+        with con:
+            moved = set_lifecycle(con, num, to, (lifecycle,))
+    finally:
+        con.close()
+    return to if moved else None
+
+
 def _prompt_context(root):
     """The one-line `[roadmap] item N: …` context for a prompt that names exactly one open item; "" otherwise."""
     try:
@@ -2373,22 +2463,36 @@ def _prompt_context(root):
     num = _prompt_item(text, {r["num"] for r in recs if r["lifecycle"] not in TERMINAL_LIFECYCLES})
     if num is None:
         return ""
+    lifecycle = next(r["lifecycle"] for r in recs if r["num"] == num)
+    claimed = _claim(root, num, lifecycle) if re.search(rf"\bwork(?:ing)? on\s+#?{num}\b", text, re.I) else None
+    if claimed:
+        head = f"[roadmap] item {num}: lifecycle {lifecycle} -> {claimed} (claimed for this session); "
+    elif lifecycle in CLAIMED_LIFECYCLES:
+        head = (f"[roadmap] item {num}: lifecycle {lifecycle} (held - unless this session took it, another "
+                f"session holds it: ask the user before touching it); ")
+    else:
+        head = f"[roadmap] item {num}: "
+    lifecycle = claimed or lifecycle
+    if lifecycle in TRANSIT_LIFECYCLES:
+        return head + "a framework integrate/promote is running on it -> wait; do not integrate or promote it"
+    if lifecycle == "integrated":
+        return head + f"on the bots branch, not live -> tools/framework/framework promotion promote --item {num}"
     d = _dispatch_row(root, num)
     brief, errors = _brief_state(num)
-    head = f"[roadmap] item {num}: "
     if d and d["state"] == "ready":
         return head + (f"dispatch=ready (brief rev {d['brief_rev']}, check pass) -> tell the user "
                        f"/dispatch {num} and stop")
     if d and d["state"] == "running":
         return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
     if d and d["state"] == "review":
-        return head + (f"dispatch=review -> read hand-back (brief show {num}) + git show --stat, integrate, record, "
-                       f"dispatch clear {num}")
+        return head + (f"dispatch=review -> read hand-back (brief show {num}) + git show --stat, integrate "
+                       f"(framework integration integrate --item {num}), record, dispatch clear {num}")
     if d:
         return head + (f"dispatch={d['state'].rstrip('?')} ({(d.get('error') or '')[:80]}) -> revise the brief (new rev), "
                        f"then dispatch ready {num}")
     if brief is None:
-        return head + "no brief -> grill + write the brief"
+        return head + ("no brief: being built in a session; a brief is only needed to dispatch it"
+                       if lifecycle == "in-progress" else "no brief -> grill + write the brief")
     if errors:
         return head + f"dispatch=none, brief rev {brief['rev']} check FAIL ({errors[0]}) -> grill + write the brief"
     return head + (f"dispatch=none, brief rev {brief['rev']} check pass -> confirm with the user, then "
@@ -2442,6 +2546,8 @@ def _cmd_dispatch(args):
         if errors:
             die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
         row = _dispatch_row(_root, num)
+        if rec["lifecycle"] in TRANSIT_LIFECYCLES:
+            die_usage(f"item {num} is {rec['lifecycle']}; wait for it to finish")
         if row and row["state"] in ("running", "review"):
             die_usage(f"item {num} is dispatch={row['state']}"
                       + (" (wait for it)" if row["state"] == "running" else f" (integrate, record, then `dispatch clear {num}`)"))
@@ -2457,6 +2563,7 @@ def _cmd_dispatch(args):
                 con.execute("INSERT INTO item_dispatch (num,state,brief_rev,agent,model,ready_at,usage_reading)"
                             " VALUES (?,?,?,?,?,?,?)",
                             (num, "ready", brief["rev"], args.agent, args.model, now_ts(), _usage_reading()))
+                set_lifecycle(con, num, "ready-for-dispatch")
         finally:
             con.close()
         say(f"dispatch: item {num} ready (brief rev {brief['rev']}, {args.agent}, {args.model}) -> /dispatch {num}")
@@ -2472,6 +2579,7 @@ def _cmd_dispatch(args):
         try:
             with con:
                 con.execute("DELETE FROM item_dispatch WHERE num = ?", (num,))
+                set_lifecycle(con, num, "open", ("ready-for-dispatch",))   # an un-launched ready row withdrawn
         finally:
             con.close()
         say(f"dispatch: item {num} cleared (was {row['state']})")
@@ -2488,6 +2596,7 @@ def _cmd_dispatch(args):
             with con:
                 con.execute("UPDATE item_dispatch SET state=?, ended_at=?, exit_code=?, error=? WHERE num=?",
                             (state, now_ts(), args.exit, error, num))
+                set_lifecycle(con, num, "ready-for-review", ("running",))
         finally:
             con.close()
         notify(_root, num, state)
@@ -2550,10 +2659,114 @@ def _dispatch_launch(num, force):
             con.execute("UPDATE item_dispatch SET state='running', pid=?, pid_start=?, log=?, worktree=?,"
                         " started_at=?, ended_at=NULL, exit_code=NULL, error=NULL WHERE num=? AND state='ready'",
                         (proc.pid, _proc_start(proc.pid), log, worktree, now_ts(), num))
+            set_lifecycle(con, num, "running")
     finally:
         con.close()
     say(f"dispatch: item {num} running (pid {proc.pid}, {row['agent']} {row['model']}"
         + (f", worktree {worktree}" if worktree else "") + f") log {log}")
+    return EXIT_OK
+
+
+TRANSIT_DONE = {"integrating": "integrated", "promoting": "delivered"}
+
+
+def transit_rows(root, reconcile=True):
+    """The item_transit rows; a row whose process is gone is reverted (its item back to `prev`) and dropped,
+    with a stderr line naming it. [] for a pre-schema-9 master."""
+    con = connect_db(db_path(root))
+    try:
+        if con.execute("PRAGMA user_version").fetchone()[0] < 9:
+            return []
+        rows = [dict(r) for r in con.execute("SELECT " + ",".join(TRANSIT_FIELDS) + " FROM item_transit ORDER BY num")]
+    finally:
+        con.close()
+    dead = [r for r in rows if not _pid_alive(r)]
+    if not (reconcile and dead):
+        return rows
+    con = open_rw(root)
+    try:
+        with con:
+            for r in dead:
+                set_lifecycle(con, r["num"], r["prev"], (r["lifecycle"],))
+                con.execute("DELETE FROM item_transit WHERE num=?", (r["num"],))
+    finally:
+        con.close()
+    for r in dead:
+        print(f"roadmap: item {r['num']} {r['lifecycle']} process gone (pid {r['pid']}); back to {r['prev']}",
+              file=sys.stderr)
+    return [r for r in rows if r not in dead]
+
+
+def cmd_transit(args):
+    """integrating/promoting held by a live process (item 602): `begin` takes the items, `end --ok` moves them on
+    (integrated / delivered), `end --fail` puts them back where they were. The framework CLI calls these."""
+    if args.transit_cmd == "status":
+        rows = transit_rows(_root)
+        if getattr(args, "json", False):
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+        for r in [] if getattr(args, "json", False) else rows:
+            say(f"item {r['num']}: {r['lifecycle']} (pid {r['pid']}, since {r['started_at']}, back to {r['prev']} on failure)")
+        if not rows and not getattr(args, "json", False):
+            say("(no item in transit)")
+        return EXIT_OK
+    nums = parse_nums(args.nums, "N")
+    if not nums:
+        die_usage("transit needs at least one item number")
+    held = {r["num"]: r for r in transit_rows(_root)}
+    by_num = {r["num"]: r for r in load_master(_root)}
+    if args.transit_cmd == "begin":
+        for n in nums:
+            if n not in by_num:
+                die_usage(f"no item {n}")
+            if n in held:
+                h = held[n]
+                die_usage(f"item {n} is already {h['lifecycle']} (pid {h['pid']}, since {h['started_at']}); "
+                          f"another session is on it - wait, or ask the user")
+            if by_num[n]["lifecycle"] in TERMINAL_LIFECYCLES + ("deferred",):
+                die_usage(f"item {n} is {by_num[n]['lifecycle']}; only an open item can be {args.to}")
+        pid = args.pid or os.getppid()
+        con = open_rw(_root)
+        try:
+            with con:
+                for n in nums:
+                    con.execute("INSERT INTO item_transit (num,lifecycle,prev,pid,pid_start,started_at) VALUES (?,?,?,?,?,?)",
+                                (n, args.to, by_num[n]["lifecycle"], pid, _proc_start(pid), now_ts()))
+                    set_lifecycle(con, n, args.to)
+        finally:
+            con.close()
+        say(f"transit: {', '.join(f'#{n}' for n in nums)} {args.to} (pid {pid})")
+        refresh_statusline(_root)
+        return EXIT_OK
+    # end
+    missing = [n for n in nums if n not in held]
+    if missing:
+        die_usage(f"no transit row for {', '.join(f'#{n}' for n in missing)} (begin was never run, or the process died "
+                  f"and the item was already put back)")
+    stamp = now_ts()
+    con = open_rw(_root)
+    try:
+        with con:
+            for n in nums:
+                h = held[n]
+                if args.ok:
+                    to = TRANSIT_DONE[h["lifecycle"]]
+                    rec = by_num[n]
+                    line = f"{to} {stamp}" + (f" ({args.evidence})" if args.evidence else "")
+                    old = str(rec.get("delivered") or "").strip()
+                    con.execute("UPDATE items SET lifecycle=?, delivered=?, date=COALESCE(?, date) WHERE num=?",
+                                (to, f"{old}; {line}" if old else line,
+                                 _date.today().isoformat() if to in TERMINAL_LIFECYCLES else None, n))
+                else:
+                    to = h["prev"]
+                    set_lifecycle(con, n, to, (h["lifecycle"],))
+                con.execute("DELETE FROM item_transit WHERE num=?", (n,))
+                say(f"transit: #{n} {h['lifecycle']} -> {to}")
+    finally:
+        con.close()
+    if args.commit:
+        say(commit_roadmap(_root, f"roadmap: {'ok' if args.ok else 'revert'} "
+                                  + ", ".join(f"#{n}" for n in nums) + f" ({held[nums[0]]['lifecycle']})"))
+    refresh_statusline(_root)
     return EXIT_OK
 
 
@@ -2894,7 +3107,7 @@ def build_parser():
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("list", parents=[common, select, display, brief],
-                       help="the ranked open items (default: open + partial)")
+                       help="the ranked open items (default: open .. promoting)")
     s.add_argument("--reverse", action="store_true",
                    help="print the ranking bottom-up: highest priority / ready / oldest last")
     s.set_defaults(fn=cmd_list)
@@ -3043,6 +3256,26 @@ def build_parser():
     r.add_argument("value")
     r.add_argument("--note")
     r.set_defaults(fn=cmd_rate)
+
+    s = sub.add_parser("transit", parents=[common],
+                       help="integrating/promoting held by a live process: begin|end|status (item_transit)")
+    tsub = s.add_subparsers(dest="transit_cmd", required=True)
+    r = tsub.add_parser("begin", parents=[common], help="set the items integrating|promoting, held by --pid")
+    r.add_argument("nums", help="item numbers, e.g. 12,40")
+    r.add_argument("--to", required=True, choices=list(TRANSIT_LIFECYCLES))
+    r.add_argument("--pid", type=int, help="the process holding them (default: the caller's parent)")
+    r.set_defaults(fn=cmd_transit)
+    r = tsub.add_parser("end", parents=[common],
+                        help="--ok: integrating -> integrated, promoting -> delivered; --fail: back to the prior lifecycle")
+    r.add_argument("nums")
+    g = r.add_mutually_exclusive_group(required=True)
+    g.add_argument("--ok", action="store_true")
+    g.add_argument("--fail", action="store_true")
+    r.add_argument("--evidence", help="appended to `delivered` with the stamp on --ok (e.g. the bots rev)")
+    r.add_argument("--commit", action="store_true", help="commit roadmap/ (pathspec)")
+    r.set_defaults(fn=cmd_transit)
+    r = tsub.add_parser("status", parents=[common], help="the items in transit (a dead holder is reverted first)")
+    r.set_defaults(fn=cmd_transit)
 
     s = sub.add_parser("brief", parents=[common], help="the versioned task brief a delegated run reads (item_briefs)")
     bsub = s.add_subparsers(dest="brief_cmd", required=True)

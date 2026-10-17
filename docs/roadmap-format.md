@@ -42,7 +42,7 @@ intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
 `#` column (`id` is its display string); `qualifier` is a short descriptor; `aliases` (comma-separated)
 are the legacy labels an item answered to under schema 1 (`234-first-half`, `2 / 40`), and they still
 address it (`show 234-first-half`); `priority` orders the open and deferred regions (dependencies first, then 1 first,
-then num); `depends_on` lists the items it waits on; `note` prints beside the lifecycle;
+then num); `depends_on` lists the items it waits on; `note` is a short provenance line `show` prints (not the status cell);
 `what` / `delivered` are the open regions' two text cells (on a done row `delivered` is the excerpt);
 `artifact` is what carries it; `date` is `YYYY-MM-DD` (required on `done`, informational otherwise).
 
@@ -68,14 +68,35 @@ fixtures) validates the token's shape only — the same "not gated" stance as a 
 `roadmap vocab` prints the enums. A legacy **status cell** is a lifecycle's source, and prose in the row's
 text is not: the pre-master delivered index listed some rows whose outcome word says they are *not*
 completions, and the seed maps those spellings to the lifecycle they name (`no-go` → `closed`,
-`recorded gap` → `gap`, `read half` → `partial`, `refuted` → `closed`) and keeps it, so the row leaves the
+`recorded gap` → `gap`, `read half` → `partial` (open since schema 9), `refuted` → `closed`) and keeps it, so the row leaves the
 done index for the region its lifecycle names. The index's own header forbids the alternative (reading such
 a row as a completion); the seed's report records every move.
 
-Regions are derived, never stored: `deferred → deferred`, `open|partial|blocked|parked → open`,
-`delivered|verified|closed|gap → done`. The distinctions prose keeps confusing: `blocked` is actionable but gated on
-something outside the code (a scenario, data, the operator); `parked` is a stop the user called, kept
-visible; `deferred` is tracked as deliberately-not-work (negative controls, by-design absences).
+**The work stages are lifecycles** (item 602, user 2026-10-16: several Claude sessions coordinate through the
+roadmap, so it shows what is in flight and nobody stomps on it). The tools move an item; any session may:
+
+| lifecycle | set by | means |
+|---|---|---|
+| `open` | `add`; `dispatch clear` / a new brief rev on an un-launched ready item | nobody is on it |
+| `in-progress` | the prompt hook on `work on N` (from `open`) | a session is building it by hand |
+| `ready-for-dispatch` | `dispatch ready N` (passing brief) | the user can `/dispatch N` |
+| `running` | `dispatch launch` | a background run owns the item and its worktree |
+| `ready-for-review` | `dispatch end` (ok **or** failed), or a read finding the run's pid gone | the run handed back |
+| `reviewing` | the prompt hook on `work on N` (from `ready-for-review`) | a session is reviewing the hand-back |
+| `integrating` | `framework integration integrate --item N` while it runs | held by that process (`item_transit`) |
+| `integrated` | the same command, on success | on the `bots` branch, not live |
+| `promoting` | `framework promotion promote --item N` while it runs | held by that process |
+| `delivered` | the same command, on success; `done`/`record` for work that is not promoted | deployed to live |
+
+A stage that does not apply is skipped (a tooling item goes `open → in-progress → delivered` with
+`record --lifecycle delivered` at the merge). `record --lifecycle` sets any value by hand. A failed or killed
+integrate/promote puts its items back where they were: `transit end --fail`, or - the process died - the next
+`list` / `transit status` / `transit begin` finds the pid gone and reverts it (`check` reports it meanwhile).
+`partial` and `blocked` are gone (schema 9 folded them into `open`): a blocked item is an `item_deps` row.
+
+Regions are derived, never stored: `deferred → deferred`, the work stages and `parked → open`,
+`delivered|verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
+as deliberately-not-work (negative controls, by-design absences).
 
 `delivered` means deployed to live and is complete: it sits in the done region and satisfies dependencies.
 `verified` (user 2026-10-13) is the end state after it - the delivered item confirmed working; an item that
@@ -87,8 +108,8 @@ lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PEND
 ## The item tables (fixed)
 
 `roadmap vocab` prints the five headers of each region; the printer gives every row exactly five cells (a
-`|` in stored text is escaped, so a printed row can never break the table), `status` = `lifecycle`, then
-`(<note>)`, then ` waits on #N` for each dependency not yet in a terminal
+`|` in stored text is escaped, so a printed row can never break the table), `status` = the `lifecycle` word
+alone (item 602: no note, no dependency); `list`'s `waits on` column names each dependency not yet in a terminal
 lifecycle; empty `delivered` / `artifact` / `pointer` print as `—`. `roadmap list` adds a `P` (priority)
 column and orders dependencies first (an item follows every listed item it waits on), then priority, then num; the done region is by num.
 
@@ -204,13 +225,25 @@ popup; every read (`dispatch status`, `launch`, `list`, `prompt-context`) turns 
 into `failed` (`run process gone (pid N)`; a read that cannot write shows `failed?`); `dispatch clear N` drops the
 row after the review is integrated and recorded. `dispatch status --line` is the status-line form
 (`run:574 review:575 failed:580`); `dispatch prompt-context` is the UserPromptSubmit hook line. `dump` emits
-`{"kind":"dispatch",…}` lines after the briefs; `list` has a `dispatch` column.
+`{"kind":"dispatch",…}` lines after the briefs. Since schema 9 each transition also moves the item's lifecycle
+(ready -> `ready-for-dispatch`, launch -> `running`, review|failed -> `ready-for-review`), so `list` shows the
+stage in the status cell; `--fields …,dispatch` still prints the row's own state.
 
-**Migration.** A schema-2..7 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
+**`item_transit`** (schema 9, item 602) — the items an integrate/promote holds: `num` (PK), `lifecycle`
+(`integrating` | `promoting`), `prev` (restored on failure), `pid` / `pid_start`, `started_at`. `roadmap transit
+begin N[,M] --to integrating|promoting --pid P` refuses an item another live process holds (the collision guard);
+`transit end N[,M] --ok [--evidence T] [--commit]` moves them on (`integrated` / `delivered`, appending
+`<lifecycle> <UTC stamp> (<T>)` to `delivered`; delivered also sets `date`); `--fail` restores `prev`.
+`tools/framework/framework` calls both around `integrate` / `promote`, which require `--item N[,M]` (`--item none`
+lands without touching the roadmap). `transit status` lists the rows. The table is not dumped (transient).
+
+**Migration.** A schema-2..8 master still reads (`list`, `check`, `dump`…); its first *write* (or `roadmap
 migrate`) upgrades it in place — 2: the new tables, the seeded rates and the views; 3: the `agent` column
 (rows with route `main` get agent `main`) and the `agent_cost` view; 4: `items` rebuilt without `verified`;
 5: the `item_briefs` table; 6: the `model_id`/`cache_read`/`cache_create`/`denials` columns, `item_run_models` and
-`model_cost`; 7: the `item_dispatch` table. Nothing else.
+`model_cost`; 7: the `item_dispatch` table; 8: `items` rebuilt with the schema-9 lifecycle set (`partial`/`blocked`
+-> `open`, or the dispatch row's stage: ready -> `ready-for-dispatch`, running -> `running`, review|failed ->
+`ready-for-review`) and the `item_transit` table. Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming

@@ -2,8 +2,8 @@
 /**
  * framework - the framework hand-off workflow from a plain shell: one command per concern verb.
  *
- *   tools/framework/framework integration report|check|integrate [--branches a,b] [--diagnostics]
- *   tools/framework/framework promotion   report|check|promote   [--diagnostics]
+ *   tools/framework/framework integration report|check|integrate [--branches a,b] [--diagnostics] [--item N[,M]|none]
+ *   tools/framework/framework promotion   report|check|promote   [--diagnostics] [--item N[,M]|none]
  *   tools/framework/framework prune       report|prune           [--branches a,b]
  *   tools/framework/framework cores       status|pull|mine       [--core NAME] [--since SHA] [--stat]
  *
@@ -11,7 +11,10 @@
  * (`.omp/tools/lib/framework/*.ts`, whose gates are `framework/lib/guards.mjs`), with a real process
  * runner in place of the harness. `integrate` and `promote` change the live surface and are the main
  * session's (AGENTS.md safety contract #4; the Claude Code permission rules ask before them).
- * Exit: 0 ok, 1 the concern reported an error, 2 usage.
+ * `integrate`/`promote` need `--item` (item 602): the roadmap items they land go integrating -> integrated /
+ * promoting -> delivered (`roadmap transit`), so other sessions see the landing in flight and cannot start
+ * it twice; a failure puts the items back where they were. `--item none` lands without touching the roadmap.
+ * Exit: 0 ok, 1 the concern reported an error, 2 usage (or the roadmap refused: an item already in transit).
  */
 import { z } from "zod";
 
@@ -41,6 +44,15 @@ export const host = {
   },
 };
 
+const ROADMAP = `${ROOT}/tools/roadmap/roadmap`;
+const TRANSIT: Record<string, string> = { integrate: "integrating", promote: "promoting" };
+
+/** `roadmap transit …`; its own output is passed through (the item lines are short). */
+function transit(args: string[]): number {
+  const p = Bun.spawnSync([process.env.WOW_ROADMAP_CMD ?? ROADMAP, "transit", ...args], { cwd: ROOT, stdout: "inherit", stderr: "inherit" });
+  return p.exitCode ?? 1;
+}
+
 function usage(code: number): never {
   const text = (code ? console.error : console.log);
   text(Object.entries(CONCERNS).map(([k, c]) => `  tools/framework/framework ${k} ${c.ops.join("|")}`).join("\n"));
@@ -53,6 +65,7 @@ async function main(argv: string[]): Promise<number> {
   const c = CONCERNS[concern ?? ""];
   if (!c || !verb || !c.ops.includes(verb)) usage(2);
   const params: Record<string, unknown> = { op: verb };
+  let items = "";
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
     if (a === "--diagnostics") params.diagnostics = true;
@@ -60,12 +73,27 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--since") params.since = rest[++i];
     else if (a === "--stat") params.stat = true;
     else if (a === "--branches") params.branches = String(rest[++i]).split(",").filter(Boolean);
+    else if (a === "--item") items = String(rest[++i] ?? "");
     else usage(2);
   }
+  const stage = TRANSIT[verb];
+  if (stage && !items) {
+    console.error(`framework ${concern} ${verb}: --item N[,M] is required (the roadmap items it lands; --item none for none)`);
+    return 2;
+  }
+  const held = stage && items !== "none" ? items : "";
+  if (held && transit(["begin", held, "--to", stage, "--pid", String(process.pid)]) !== 0) return 2;
   const tool = c.tool(host);
-  const res = await tool.execute("cli", params, undefined, undefined, undefined);
+  let res: any;
+  try {
+    res = await tool.execute("cli", params, undefined, undefined, undefined);
+  } catch (err) {
+    if (held) transit(["end", held, "--fail", "--commit"]);
+    throw err;
+  }
   const text = (res?.content ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");
   const code = res?.isError || res?.error ? 1 : 0;
+  if (held) transit(["end", held, code ? "--fail" : "--ok", "--commit", ...(code ? [] : ["--evidence", `framework ${concern} ${verb}`])]);
   // The bounded contract (roadmap item 384): verdict, first error + tail, full-output path when
   // cut. stdout and stderr are merged into the human text so the model's Bash result stays small.
   const merged = [text, res?.error].filter((p): p is string => Boolean(p)).join("\n");

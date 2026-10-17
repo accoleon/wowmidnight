@@ -18,7 +18,7 @@ export default cliTool({
   description:
     "The roadmap item index, from the ONE implementation (`tools/roadmap/roadmap`, master " +
     "`roadmap/items.sqlite`, a tool-only SQLite database). Pass the CLI's argv in `args`: " +
-    "`list` (default: open + partial, by priority), `search <regex>`, `ids`, `show <num>`, `add`, " +
+    "`list` (default: open .. promoting, by priority), `search <regex>`, `ids`, `show <num>`, `add`, " +
     "`done <num> --evidence …`, `record <num> --<field> …`, `import`, `dump`, `check`, `next-id`, " +
     "`stats`, `vocab`. `tools/roadmap/roadmap --help` lists every flag (`--json`, `--fields`, " +
     "`--brief`, `--status`, `--all`, `--limit`, …). Exit 1 from `check` is a findings answer, not a " +

@@ -11,7 +11,7 @@ fields, the `lifecycle` enum, the per-region table columns) is `roadmap vocab`;
 legacy-status mapping, the gates).
 
 ```bash
-tools/roadmap/roadmap list                 # the actionable items (open + partial) by priority
+tools/roadmap/roadmap list                 # the actionable items (open .. promoting) by priority
 tools/roadmap/roadmap list --brief         # the 4 short columns; --fields id,status,L for your own set
 tools/roadmap/roadmap list --all           # adds parked + deferred
 tools/roadmap/roadmap list --status closed # any lifecycle subset
@@ -22,7 +22,7 @@ tools/roadmap/roadmap show 417             # one record by number (a legacy alia
 tools/roadmap/roadmap show 234 --fields what,delivered
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor" --priority 2 --depends-on 375   # mint an item
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
-tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"  # edit ONE record's fields
+tools/roadmap/roadmap record 234 --lifecycle reviewing  # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
 tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on #12 and #40, no longer on #7
 tools/roadmap/roadmap check                # validate the master
@@ -148,7 +148,8 @@ that reads the brief and writes a hand-back rev (`--source handback`).
 `dispatch ready N --agent {wow_tooling,wow_slice} --model M` (needs a passing brief), `dispatch status [N] [--json|--line]`,
 `dispatch launch N [--force]` (what the human's `/dispatch N` runs; detached, returns at once), `dispatch end N --exit CODE
 [--error T]` (called by `delegate`), `dispatch clear N`, `dispatch prompt-context` (the UserPromptSubmit hook line).
-`list` has a `dispatch` column. Test overrides: `WOW_DISPATCH_DELEGATE`, `WOW_USAGE_CMD`, `WOW_NOTIFY_CMD`, `WOW_STATE_DIR`.
+Each transition also moves the lifecycle (item 602); `--fields …,dispatch` prints the row's state.
+`transit begin|end|status` (`item_transit`) holds integrating/promoting for `tools/framework/framework … --item N`. Test overrides: `WOW_DISPATCH_DELEGATE`, `WOW_USAGE_CMD`, `WOW_NOTIFY_CMD`, `WOW_STATE_DIR`.
 
 `record --commit` mirrors an open `usage mark` into the item's `run` + `orchestration` rows;
 `delegate --item N` writes the pi run. A repeated source rewrites its row, so both are idempotent.

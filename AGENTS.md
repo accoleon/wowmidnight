@@ -130,8 +130,10 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 - **A tooling landing is not done until the roadmap says so** (user, 2026-10-09: otherwise the roadmap
   goes stale). Merge, `tools/isolate/isolate remove <name>` and `tools/roadmap/roadmap record <id> --commit`
   are one step, taken without being asked: append the evidence and artifacts, set `--what` to what is
-  left, and change the lifecycle only on the user's word. `--what` *replaces* the field, so carry the
-  original "Done when" text forward in it.
+  left, and move the lifecycle to the stage the work reached (`delivered` once it is merged/live). The
+  lifecycle carries the work stage (in-progress … integrating, integrated, promoting, delivered) so the
+  sessions coordinating through the roadmap see what is in flight (item 602, `docs/roadmap-format.md`);
+  `--what` *replaces* the field, so carry the original "Done when" text forward in it.
 - **A branch an item deliberately left un-integrated is renamed `hold/<name>`, never left in `slice/*`
   and never deleted.** The classifier lists it but keeps it out of the ready set (2026-10-08: item 236's
   closed patch sat in `slice/lfgpending236` for a day, so an unqualified `integrate` would have re-landed

@@ -14,7 +14,7 @@
 #   dump / import        -> round-trips byte for byte; the git textconv reads the same JSONL
 #   stats --json         -> one JSON document with the expected region counts
 #   check                -> exit 0 on a clean master; --quiet drops the warning block
-#   list                 -> default = open + partial only; --all adds parked/deferred
+#   list                 -> default = the work lifecycles (open .. promoting); --all adds parked/deferred
 #   list --brief/--fields/--width/--full/--limit -> column projection, cell cap, row cap
 #   search               -> matches id/aliases/qualifier/what/delivered/artifact across ALL regions
 #   ids                  -> one line per record: num, lifecycle, priority
@@ -54,7 +54,7 @@ source "$HERE/../../tests/harness.sh"
 mkdir -p "$F"
 "$TOOL" --root "$F" import - >/dev/null <<'EOF'
 {"num": 10, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 2, "depends_on": [], "note": "", "what": "first thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
-{"num": 11, "qualifier": "", "aliases": "", "lifecycle": "partial", "priority": 2, "depends_on": [], "note": "", "what": "second thing", "delivered": "the logger", "artifact": "", "pointer": "—", "date": null}
+{"num": 11, "qualifier": "", "aliases": "", "lifecycle": "in-progress", "priority": 2, "depends_on": [], "note": "", "what": "second thing", "delivered": "the logger", "artifact": "", "pointer": "—", "date": null}
 {"num": 12, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 3, "depends_on": [], "note": "", "what": "a|b", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 {"num": 13, "qualifier": "", "aliases": "", "lifecycle": "verified", "priority": 3, "depends_on": [], "note": "", "what": "", "delivered": "thirteen shipped", "artifact": "patch 0001", "pointer": "—", "date": "2026-01-02"}
 {"num": 15, "qualifier": "", "aliases": "", "lifecycle": "parked", "priority": 3, "depends_on": [], "note": "user call", "what": "a parked thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
@@ -95,7 +95,7 @@ exit_is "check green on the imported master" 0 "$RC"
 # ------------------------------------------------------------------ list
 run "${R[@]}" list
 contains "list default shows an open row" "| 10 | 2 | open |" "$OUT"
-contains "list default shows a partial row" "| 11 | 2 | partial |" "$OUT"
+contains "list default shows an in-progress row" "| 11 | 2 | in-progress |" "$OUT"
 absent "list default hides parked" "| 15 |" "$OUT"
 absent "list default hides deferred" "| 16 |" "$OUT"
 N="$(printf '%s' "$OUT" | grep -c '^| [0-9]')"
@@ -106,7 +106,7 @@ N="$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.s
 check "--all row count" "6" "$N"
 contains "--json records carry the num" '"num"' "$OUT"
 
-run "${R[@]}" list --status blocked
+run "${R[@]}" list --status promoting
 exit_is "unknown-but-valid status is not an error" 0 "$RC"
 contains "empty status prints (no items)" "(no items)" "$OUT"
 
@@ -120,7 +120,7 @@ exit_is "an unknown lifecycle is a usage error" 2 "$RC"
 
 # ------------------------------------------------------------------ display: --brief / --fields / --width
 run "${R[@]}" list --brief
-contains "--brief drops the delivered column" "| # | P | status | dispatch | what is left | L |" "$OUT"
+contains "--brief drops the delivered column" "| # | P | status | waits on | what is left | L |" "$OUT"
 absent "--brief has no delivered header" "delivered so far" "$OUT"
 
 run "${R[@]}" list --fields id,status,L
@@ -128,7 +128,7 @@ contains "--fields projects the header" "| # | status | L |" "$OUT"
 absent "--fields drops the unasked columns" "delivered so far" "$OUT"
 
 run "${R[@]}" list --fields all
-contains "--fields all is the default set" "| # | P | status | dispatch | what is left | delivered so far | L |" "$OUT"
+contains "--fields all is the default set" "| # | P | status | waits on | what is left | delivered so far | L |" "$OUT"
 
 run "${R[@]}" list --fields nope
 exit_is "an unknown field is a usage error" 2 "$RC"
@@ -163,14 +163,14 @@ run "${R[@]}" search '('
 exit_is "a bad regex is a usage error" 2 "$RC"
 
 run "${R[@]}" search 'first thing' --brief
-contains "search takes --brief" "| # | P | status | dispatch | what is left | L |" "$OUT"
+contains "search takes --brief" "| # | P | status | waits on | what is left | L |" "$OUT"
 
 # `$(...)` strips the trailing newline, so count with grep -c '' rather than wc -l.
 run "${R[@]}" ids
 N="$(printf '%s' "$OUT" | grep -c '')"
 check "ids lists every record" "10" "$N"
 contains "ids is tab separated" "$(printf '10\topen\tP2')" "$OUT"
-run "${R[@]}" ids --status partial
+run "${R[@]}" ids --status in-progress
 N="$(printf '%s' "$OUT" | grep -c '')"
 check "ids takes --status" "1" "$N"
 
@@ -263,10 +263,11 @@ MAX="$(printf '%s' "$MASTER" | python3 -c 'import json,sys; print(max(json.loads
 check "next-id is max+1" "$(( MAX + 1 ))" "$OUT"
 
 # ------------------------------------------------------------------ record: named fields only
-run "${R[@]}" record 10 --lifecycle partial --note "in review"
+run "${R[@]}" record 10 --lifecycle reviewing --note "in review"
 exit_is "record edits a record" 0 "$RC"
 run "${R[@]}" show 10 --fields status
-contains "record set the lifecycle" "status    : partial (in review)" "$OUT"
+contains "record set the lifecycle" "status    : reviewing" "$OUT"
+absent "the status cell carries no note (item 602)" "in review" "$OUT"
 run "${R[@]}" record 10
 exit_is "record with no field flag is a usage error" 2 "$RC"
 run "${R[@]}" record 10 --rank 20
@@ -282,8 +283,8 @@ run "${R[@]}" record 11 --lifecycle open --clear-evidence
 exit_is "reopening needs no ordering flag" 0 "$RC"
 run "${R[@]}" record 11 --lifecycle deferred
 exit_is "deferring needs no ordering flag" 0 "$RC"
-run "${R[@]}" record 11 --lifecycle partial
-exit_is "and back to partial" 0 "$RC"
+run "${R[@]}" record 11 --lifecycle in-progress
+exit_is "and back to in-progress" 0 "$RC"
 run "${R[@]}" show 11
 contains "the priority survived every region change" "priority=2" "$OUT"
 
@@ -297,8 +298,10 @@ FIRST="$(printf '%s\n' "$OUT" | grep -m1 '^| [0-9]')"
 check "priority 1 lists first" "| 21 |" "$FIRST"
 run "${R[@]}" record 21 --depends-on 10,11
 exit_is "record adds dependencies" 0 "$RC"
+run "${R[@]}" show 21 --fields waits
+contains "the waits column names what it waits on" "#10, #11" "$OUT"
 run "${R[@]}" show 21 --fields status
-contains "the status cell names what it waits on" "waits on #10, #11" "$OUT"
+absent "the status cell carries no dependency (item 602)" "#10" "$OUT"
 # 10 and 11 are both priority 2; by num 10 lists first, but a waiting 10 lists after the ready 11, and
 # priority-1 item 21 (waits on 10 and 11) lists after both: dependencies outrank priority.
 run "${R[@]}" record 10 --depends-on 11
@@ -320,8 +323,8 @@ contains "done does not report a still-waiting item ready" "done: 10" "$OUT"
 absent "21 still waits on 11" "now ready" "$OUT"
 run "${R[@]}" "done" 11 --evidence "eleven shipped"
 contains "done reports the item it unblocked" "now ready (no open dependency left): #21" "$OUT"
-run "${R[@]}" show 21 --fields status
-absent "a met dependency leaves the status cell" "waits on" "$OUT"
+run "${R[@]}" show 21 --fields waits
+absent "a met dependency leaves the waits column" "#1" "$OUT"
 run "${R[@]}" record 21 --no-depends-on 10
 run "${R[@]}" show 21 --json
 contains "--no-depends-on drops one dependency" '"depends_on": [
@@ -342,7 +345,7 @@ exit_is "an alias that is another item's number is refused" 2 "$RC"
 
 # ------------------------------------------------------------------ vocab
 run "${R[@]}" vocab
-contains "vocab prints the closed lifecycle enum" "open | partial | blocked | parked | deferred | delivered | verified | closed | gap" "$OUT"
+contains "vocab prints the closed lifecycle enum" "open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting | parked | deferred | delivered | verified | closed | gap" "$OUT"
 contains "vocab prints the record fields" "records: num, qualifier, aliases, lifecycle, priority, depends_on" "$OUT"
 run "${R[@]}" vocab --json
 contains "vocab --json is one document" '"lifecycle"' "$OUT"
@@ -460,7 +463,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 8 after the write" "8" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 9 after the write" "9" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -631,7 +634,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 8" "8 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 9" "9 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -753,7 +756,7 @@ SUM7="$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" list >/dev/null; run "$TOOL" --root "$DR" dispatch status; exit_is "dispatch status on a schema-7 master" 0 "$RC"
 check "reading a schema-7 master does not write it" "$SUM7" "$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" migrate; contains "migrate upgrades 7 -> 8" "upgraded from 7" "$OUT"
-check "migration creates item_dispatch at version 8" "8 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
+check "migration creates item_dispatch at version 9" "9 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" dispatch --help
 for v in ready status launch end clear prompt-context; do contains "dispatch --help lists $v" "$v" "$OUT"; done
 
@@ -791,10 +794,11 @@ export WOW_REFRESH_CMD="$TMP/refresh-stub"
 echo '{"route": "sonnet", "reason": "fits", "estimate": 9.0}' >"$ROUTE_JSON"
 
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready with a passing brief" 0 "$RC"
-run "$TOOL" --root "$DR" list; contains "list shows the dispatch state" "| open | ready |" "$OUT"
+run "$TOOL" --root "$DR" list; contains "dispatch ready sets the lifecycle (item 602)" "| ready-for-dispatch |" "$OUT"
 run "${D[@]}" status --json; contains "status --json carries the usage reading" "5h 1%" "$OUT"
 check "status --line for a ready row" "ready:10" "$("${D[@]}" status --line)"
 run "$TOOL" --root "$DR" brief set 10 --file "$GOOD"; contains "a new brief rev un-readies" "un-readied" "$OUT"
+check "un-readied goes back to open" "open" "$("$TOOL" --root "$DR" show 10 --fields lifecycle --width 0 | awk '/lifecycle/{print $3}')"
 check "the un-readied row is gone" "" "$("${D[@]}" status --line)"
 run "${D[@]}" launch 10; exit_is "launch without a ready row is refused" 2 "$RC"
 
@@ -846,6 +850,7 @@ run "${D[@]}" launch 16 --force; exit_is "--force does not lift the cap" 2 "$RC"
 check "status --line shape" "run:10 run:11 run:12 ready:16" "$("${D[@]}" status --line)"
 for n in 10 11 12; do kill_run "$n"; done
 check "status --line after the kills" "failed:10 failed:11 failed:12 ready:16" "$("${D[@]}" status --line)"
+check "a failed run is ready-for-review (item 602)" "ready-for-review" "$("$TOOL" --root "$DR" show 11 --fields lifecycle --width 0 | awk '/lifecycle/{print $3}')"
 
 # prompt-context: ready / none (no brief, failing brief)
 printf '%s' '{"prompt": "work on 16"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
@@ -856,8 +861,32 @@ printf '%s\n' "## Goal" "x" | "$TOOL" --root "$DR" brief set 15 --file - >/dev/n
 printf '%s' '{"prompt": "#15 please"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
 contains "prompt-context for none with a failing brief" "check FAIL (missing section \`## Files\`) -> grill + write the brief" "$(cat "$TMP/pc.out")"
 NB="$TMP/nb"; mkdir -p "$NB"; "$TOOL" --root "$NB" import "$TMP/dfix.jsonl" >/dev/null
-"$TOOL" --root "$NB" dispatch prompt-context <<<'{"prompt": "work on 12"}' >"$TMP/pc.out"
+"$TOOL" --root "$NB" dispatch prompt-context <<<'{"prompt": "look at item 12"}' >"$TMP/pc.out"
 contains "prompt-context for no brief" "item 12: no brief -> grill + write the brief" "$(cat "$TMP/pc.out")"
+"$TOOL" --root "$NB" dispatch prompt-context <<<'{"prompt": "work on 12"}' >"$TMP/pc.out"
+contains "work on N claims an open item (item 602)" "item 12: lifecycle open -> in-progress (claimed" "$(cat "$TMP/pc.out")"
+"$TOOL" --root "$NB" dispatch prompt-context <<<'{"prompt": "work on 12"}' >"$TMP/pc.out"
+contains "a second work on N says it is held" "lifecycle in-progress (held" "$(cat "$TMP/pc.out")"
+
+# transit (item 602): integrating/promoting held by a live pid; collision refused, --fail reverts, a dead holder reverts
+sleep 600 & HOLD=$!
+run "$TOOL" --root "$NB" transit begin 12 --to integrating --pid "$HOLD"; exit_is "transit begin" 0 "$RC"
+run "$TOOL" --root "$NB" transit begin 12 --to integrating --pid "$HOLD"; exit_is "a second begin is refused" 2 "$RC"
+contains "the refusal names the holder" "already integrating (pid $HOLD" "$OUT"
+run "$TOOL" --root "$NB" transit end 12 --fail; contains "--fail puts it back" "#12 integrating -> in-progress" "$OUT"
+"$TOOL" --root "$NB" transit begin 12 --to integrating --pid "$HOLD" >/dev/null
+run "$TOOL" --root "$NB" transit end 12 --ok --evidence "bots abc"; contains "--ok integrates" "#12 integrating -> integrated" "$OUT"
+"$TOOL" --root "$NB" transit begin 12 --to promoting --pid "$HOLD" >/dev/null
+kill "$HOLD"; wait "$HOLD" 2>/dev/null || true
+run "$TOOL" --root "$NB" check; exit_is "check flags a promoting item with no live holder" 1 "$RC"
+run "$TOOL" --root "$NB" transit status; contains "a read reverts the dead holder" "(no item in transit)" "$OUT"
+check "back to integrated" "integrated" "$("$TOOL" --root "$NB" show 12 --fields lifecycle --width 0 | awk '/lifecycle/{print $3}')"
+sleep 600 & HOLD=$!
+"$TOOL" --root "$NB" transit begin 12 --to promoting --pid "$HOLD" >/dev/null
+run "$TOOL" --root "$NB" transit end 12 --ok; contains "--ok promotes to delivered" "#12 promoting -> delivered" "$OUT"
+kill "$HOLD"; wait "$HOLD" 2>/dev/null || true
+run "$TOOL" --root "$NB" show 12 --fields delivered --width 0; contains "the stamps land in delivered" "integrated 20" "$OUT"
+run "$TOOL" --root "$NB" check; exit_is "a promoted item passes check (date + excerpt)" 0 "$RC"
 printf '%s' 'not json' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"; RC=$?
 check "prompt-context is silent on garbage" "0 " "$RC $(cat "$TMP/pc.out")"
 printf '%s' '{"prompt": "no item here"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"

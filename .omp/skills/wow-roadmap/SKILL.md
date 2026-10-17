@@ -12,14 +12,14 @@ markdown anywhere and **nothing to hand-edit**: every change goes through `tools
 is derived from the lifecycle, never stored. The CLI prints every view on demand.
 
 ```bash
-tools/roadmap/roadmap list                    # actionable items (open + partial) by priority, ready first
+tools/roadmap/roadmap list                    # actionable items (open .. promoting) by priority, ready first
 tools/roadmap/roadmap list --all              # adds parked + deferred
 tools/roadmap/roadmap search lfg              # regex over id/aliases/qualifier/what/delivered/artifact, ALL lifecycles
 tools/roadmap/roadmap ids                     # num, lifecycle, priority - one line each
 tools/roadmap/roadmap show 401                # one record by number (a legacy alias like 234-first-half also works)
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the ONLY create verb)
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
-tools/roadmap/roadmap record 234 --lifecycle partial --note "in review"   # edit ONE record's fields
+tools/roadmap/roadmap record 234 --lifecycle delivered --append-evidence "…"   # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1 --depends-on 12            # priority 1..5; waits on #12
 tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
 tools/roadmap/roadmap brief set 572 --file b.md   # the versioned task brief a delegated run reads (new rev); show|edit|log|check
@@ -33,7 +33,11 @@ tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonica
 
 ### The item flow: brief -> ready -> `/dispatch` -> review (item 574)
 
-The UserPromptSubmit hook prints one `[roadmap] item N: dispatch=…` line when a prompt names one open item; act on it.
+The lifecycle IS the stage (item 602): `open → in-progress | ready-for-dispatch → running → ready-for-review →
+reviewing → integrating → integrated → promoting → delivered → verified`; the tools below move it, so other sessions
+see what is taken. The UserPromptSubmit hook prints one `[roadmap] item N: …` line when a prompt names one open item;
+act on it. `work on N` **claims** the item (`open → in-progress`, `ready-for-review → reviewing`); a line saying the
+item is `held` means another session may own it - ask the user before touching it.
 
 1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
    `roadmap brief set N --file F`, gate `roadmap brief check N`). Never delegate writing the brief.
@@ -45,8 +49,10 @@ The UserPromptSubmit hook prints one `[roadmap] item N: dispatch=…` line when 
 4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.
 5. **`dispatch=review`** (popup + status-line `review:N`): read the hand-back (`roadmap brief show N`, the newest rev)
    and `git show --stat` of the branch (`tooling/i<N>` worktree `.claude/worktrees/i<N>`, or the slice), integrate
-   (`tools/isolate/isolate remove i<N>` for tooling, `work.sh` for slices), `roadmap record N --commit`, then
-   `roadmap dispatch clear N`.
+   (`tools/isolate/isolate remove i<N>` + `record N --lifecycle delivered` for tooling;
+   `tools/framework/framework integration integrate --item N` then `promotion promote --item N` for slices - they
+   set integrating → integrated → promoting → delivered and refuse an item another session holds),
+   `roadmap record N --commit`, then `roadmap dispatch clear N`.
 6. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
    (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
 
@@ -67,9 +73,10 @@ far` and `--fields a,b,c` projects any column set (`--fields all` = the default;
 keeps the exit code but drops the warning block. Pass `--brief` to `list` for the four short columns.
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
-`open | partial | blocked | parked | deferred | delivered | verified | closed | gap`; `delivered` = deployed to live (complete), `verified` = the
-delivered item confirmed working (end state; `record N --lifecycle verified`). Region is derived: `deferred → deferred`, `open|partial|blocked|parked → open`,
-`delivered|verified|closed|gap → done`. Rendered status = lifecycle + `(note)` + `waits on #N` per unmet dependency. `pointer` is
+`open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
+parked | deferred | delivered | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete), `verified` = the
+delivered item confirmed working (end state; `record N --lifecycle verified`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
+`delivered|verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
 `—`; `check` resolves it where the archive is present (`show` prints which archive).
