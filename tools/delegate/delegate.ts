@@ -257,7 +257,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     console.error(`delegate: no agent ${file}`);
     return 2;
   }
-  const bc = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "check", String(item)], { encoding: "utf8", timeout: 15_000 });
+  const bc = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "check", String(item), "--agent", agentName], { encoding: "utf8", timeout: 15_000 });
   if (bc.status !== 0) {
     console.error(`${bc.stdout ?? ""}${bc.stderr ?? ""}`.trim());
     console.error(`delegate: item ${item} has no passing brief (roadmap brief set/check ${item}); nothing launched`);

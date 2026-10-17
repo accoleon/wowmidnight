@@ -633,6 +633,13 @@ Do the thing.
 bash tools/x/test.sh    # expected: 0 failed
 ```
 
+## Staging
+budget: 20 min
+```
+.go xyz -100 200 50 0
+.bots tele Marvin
+```
+
 ## Do not touch
 roadmap/items.sqlite
 
@@ -684,7 +691,8 @@ run "$TOOL" --root "$TMP/brt2" import "$TMP/b1.jsonl"; exit_is "import refuses a
 run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; exit_is "good brief passes without a plan" 0 "$RC"
 contains "brief check warns without a verification plan" "no live-verification plan" "$OUT"
 "$TOOL" --root "$BR" vplan set 10 --verdict auto --file "$PLAN" >/dev/null
-run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; exit_is "good brief passes" 0 "$RC"; absent "good brief: no warning" "warning" "$OUT"
+run "$TOOL" --root "$BR" brief check 10 --file "$GOOD" --agent wow_slice; exit_is "good brief passes" 0 "$RC"; absent "good brief: no warning" "warning" "$OUT"
+run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; contains "no --agent warns the staging gate was skipped" "staging gate" "$OUT"
 for sec in Goal Files Acceptance "Do not touch"; do
     python3 - "$GOOD" "$TMP/bad.md" "$sec" <<'PY'
 import re, sys
@@ -716,6 +724,35 @@ run "$TOOL" --root "$BR" brief check 10 --file "$TMP/warn.md"; exit_is "warnings
 contains "warns without Source map" "Source map" "$OUT"; contains "warns without Prior evidence" "Prior evidence" "$OUT"
 run "$TOOL" --root "$BR" brief set 10 --file "$GOOD" >/dev/null
 run "$TOOL" --root "$BR" brief check 10; exit_is "check N reads the latest rev" 0 "$RC"
+
+# the staging gate (item 626): a wow_slice brief is staged by GM, budgeted, and has no long window
+python3 - "$GOOD" "$TMP/nostage.md" <<'PY'
+import re, sys
+b = open(sys.argv[1]).read()
+open(sys.argv[2], "w").write(re.sub(r"(?s)## Staging.*?(?=## )", "", b))
+PY
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nostage.md" --agent wow_tooling; exit_is "no Staging is fine for wow_tooling" 0 "$RC"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nostage.md" --agent wow_slice; exit_is "wow_slice without Staging fails" 1 "$RC"; contains "names Staging" "## Staging" "$OUT"
+sed 's/^budget: 20 min$/budget: 40 min/' "$GOOD" >"$TMP/over.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/over.md" --agent wow_slice; exit_is "budget over 35 fails" 1 "$RC"; contains "names the budget" "budget 40 min is over 35" "$OUT"
+sed 's/^budget: 20 min$/budget: 35 min/' "$GOOD" >"$TMP/edge.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/edge.md" --agent wow_slice; exit_is "budget of exactly 35 passes" 0 "$RC"
+sed '/^budget: 20 min$/d' "$GOOD" >"$TMP/nobudget.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nobudget.md" --agent wow_slice; exit_is "Staging without budget fails" 1 "$RC"; contains "names budget" "budget: N min" "$OUT"
+python3 - "$GOOD" "$TMP/nofence.md" <<'PY'
+import sys
+b = open(sys.argv[1]).read()
+open(sys.argv[2], "w").write(b.replace("```\n.go xyz -100 200 50 0\n.bots tele Marvin\n```", "teleport the bot with `.go xyz`"))
+PY
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nofence.md" --agent wow_slice; exit_is "Staging without a fenced GM block fails" 1 "$RC"; contains "names the fence" "no fenced block of GM commands" "$OUT"
+sed 's/^Do the thing.$/Do the thing. Window A ~25 min, window B 20-25 min./' "$GOOD" >"$TMP/window.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/window.md" --agent wow_slice; exit_is "a 25-min window anywhere fails" 1 "$RC"; contains "names the window" "25-min window/watch is over 10" "$OUT"
+# shellcheck disable=SC2016  # the backticks are literal markdown
+sed 's/^Do the thing.$/Do the thing; watch 3 min, then `tools\/observe\/observe s logs --since 30 min`./' "$GOOD" >"$TMP/short.md"
+run "$TOOL" --root "$BR" brief check 10 --file "$TMP/short.md" --agent wow_slice; exit_is "a 3-min watch and an observe path pass" 0 "$RC"
+"$TOOL" --root "$BR" brief set 10 --file "$TMP/nostage.md" >/dev/null
+run "$TOOL" --root "$BR" brief check 10 --agent wow_slice; exit_is "check N --agent gates the latest rev" 1 "$RC"
+"$TOOL" --root "$BR" brief set 10 --file "$GOOD" >/dev/null
 
 # schema 7 (item 572): exact model id, cache tokens, denials, per-model split
 M7="$TMP/m7"; mkdir -p "$M7/roadmap"; cp "$BR/roadmap/items.sqlite" "$M7/roadmap/items.sqlite"

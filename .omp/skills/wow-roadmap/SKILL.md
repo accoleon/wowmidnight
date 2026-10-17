@@ -40,7 +40,15 @@ act on it. `work on N` **claims** the item (`open → in-progress`, `ready-for-r
 item is `held` means another session may own it - ask the user before touching it.
 
 1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
-   `roadmap brief set N --file F`, gate `roadmap brief check N`). Never delegate writing the brief.
+   `roadmap brief set N --file F`, gate `roadmap brief check N --agent A`). Never delegate writing the brief.
+   A **slice** item's grilling always asks these four (item 626; user 2026-10-16: "The observable, The staged
+   state, The counterfactual, Time budget"): **the observable** - the exact log/console/db line that proves it;
+   **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the line
+   fires within minutes; **the counterfactual** - the same staging with one toggle that must *not* produce the
+   line; **the time budget** - minutes of live run. Acceptance is staged by GM by default ("Staged by GM"):
+   state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
+   become `## Staging` - a fenced block of the GM commands and `budget: N min` - and `brief check --agent
+   wow_slice` refuses a brief without them, a budget over 35 min, or any window/watch over 10 min.
    The same grilling produces the **live-verification plan** (item 611; user 2026-10-16: "Full plan asked"): draft
    the steps run on live after delivery - each command, its expected output - and the verdict `auto` (an agent
    alone: `tools/status/status`, `observe live db|console|logs`, startcheck, `.wth` client-rpc) or `human` (the

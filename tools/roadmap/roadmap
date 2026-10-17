@@ -51,7 +51,8 @@ Commands:
             the cheap read that lets docs/roadmap-format.md carry only the rationale
   brief     `brief show|set|edit|check|log <num>`: the versioned task brief (item_briefs, schema 6) a
             delegated run reads; `brief check` is the hard format gate (Goal, Files, Acceptance with a
-            command and an "expected", Do not touch; warns without Source map / Prior evidence)
+            command and an "expected", Do not touch; warns without Source map / Prior evidence;
+            `--agent wow_slice` adds ## Staging: a fenced GM block, `budget: N min` <= 35, no window > 10 min)
   vplan     `vplan show|set|check|log <num>` (item_verify_plans/_runs, schema 11): the live-verification plan
             (steps, commands, expected, verdict auto|human); `dispatch ready` refuses without one, and an auto item
             enters `verifying` instead of delivered; `verify N --auto|--fail -m` records the attempt
@@ -2252,6 +2253,16 @@ def cmd_rate(args):
 
 BRIEF_HARD = ("Goal", "Files", "Acceptance", "Do not touch")
 BRIEF_WARN = ("Source map", "Prior evidence")
+# Item 626 (user 2026-10-16): a slice run's acceptance is staged by GM - set the state, trigger, read the line
+# within minutes - not watched organically. A brief for one of these agents needs `## Staging` with a fenced
+# block of GM commands and `budget: N min` (N <= SLICE_BUDGET_MAX, leaving the 50-min cap room to build and
+# commit), and no observation window anywhere in the brief may run over SLICE_WINDOW_MAX minutes.
+STAGED_AGENTS = ("wow_slice",)
+SLICE_BUDGET_MAX = 35
+SLICE_WINDOW_MAX = 10
+_WINDOW_WORD = re.compile(r"\bwindows?\b|\bwatch\w*|\bobserv\w*", re.I)
+_MINUTES = re.compile(r"(\d+)(?:\s*[-\u2013]\s*(\d+))?\s*-?\s*min(?:ute)?s?\b", re.I)
+_BUDGET = re.compile(r"\bbudget:\s*~?\s*(\d+)\s*min", re.I)
 
 
 def _norm_heading(text):
@@ -2274,10 +2285,41 @@ def brief_sections(body):
     return {k: "\n".join(v) for k, v in sections.items()}
 
 
-def brief_check(body):
-    """THE brief format rule (delegate reuses it through `roadmap brief check N`'s exit status).
+def _staging_errors(body, find):
+    """The item-626 gate for a STAGED_AGENTS brief: `## Staging` with a fenced block holding a GM command
+    (a `.command` line), `budget: N min` in it with N <= SLICE_BUDGET_MAX, and no line that names a
+    window/watch/observation with a duration over SLICE_WINDOW_MAX minutes (backticked spans skipped)."""
+    errors = []
+    text = find("Staging")
+    if text is None:
+        errors.append("missing section `## Staging` (the GM commands that set the state; item 626)")
+    else:
+        fences = re.findall(r"```[^\n]*\n(.*?)```", text, re.S)
+        if not any(re.search(r"(?:^|[\s\"'])\.[a-z]", f, re.M) for f in fences):
+            errors.append("`## Staging` has no fenced block of GM commands (a ``` block with a `.command` line)")
+        m = _BUDGET.search(text)
+        if m is None:
+            errors.append("`## Staging` has no `budget: N min` line")
+        elif int(m.group(1)) > SLICE_BUDGET_MAX:
+            errors.append(f"budget {m.group(1)} min is over {SLICE_BUDGET_MAX} min (stage it; statistical "
+                          "claims go to the live vplan)")
+    for n, line in enumerate(body.splitlines(), 1):
+        # a duration inside a `command` span (`observe ... --since 30 min`) or the budget line is not a window
+        line = _BUDGET.sub("", re.sub(r"\S*/observe\S*", "", re.sub(r"`[^`\n]*`", "", line)))
+        if not _WINDOW_WORD.search(line):
+            continue
+        mins = [int(x) for m in _MINUTES.finditer(line) for x in m.groups() if x]
+        if mins and max(mins) > SLICE_WINDOW_MAX:
+            errors.append(f"line {n}: a {max(mins)}-min window/watch is over {SLICE_WINDOW_MAX} min "
+                          "(stage the state with GM commands instead of waiting for it)")
+    return errors
+
+
+def brief_check(body, agent=None):
+    """THE brief format rule (delegate reuses it through `roadmap brief check N --agent A`'s exit status).
     Returns (errors, warnings). HARD: sections Goal, Files, Acceptance, Do not touch; Acceptance must
-    carry a command (a fenced block or a backticked span) and the word "expected". WARN: Source map,
+    carry a command (a fenced block or a backticked span) and the word "expected"; for an agent in
+    STAGED_AGENTS, the item-626 Staging/budget/window rules (`_staging_errors`). WARN: Source map,
     Prior evidence (or a docs/evidence/ reference)."""
     secs = brief_sections(body)
 
@@ -2301,6 +2343,10 @@ def brief_check(body):
         warnings.append("no `## Source map` section (file:line and function names for the executor)")
     if find("Prior evidence") is None and "docs/evidence/" not in body:
         warnings.append("no `## Prior evidence` section and no docs/evidence/ reference")
+    if agent in STAGED_AGENTS:
+        errors.extend(_staging_errors(body, find))
+    elif not agent:
+        warnings.append("no --agent: the staging gate (" + ", ".join(STAGED_AGENTS) + ") was not checked")
     return errors, warnings
 
 
@@ -2386,7 +2432,11 @@ def cmd_brief(args):
             body = rows[-1]["body"]
         else:
             die_usage(f"item {num} has no brief")
-        errors, warnings = brief_check(body)
+        agent = args.agent
+        if agent is None:
+            d = _dispatch_row(_root, num)
+            agent = d["agent"] if d else None
+        errors, warnings = brief_check(body, agent)
         if not _vplan_rows(num):
             warnings.append(f"no live-verification plan: `dispatch ready` refuses until "
                             f"`roadmap vplan set {num} --verdict auto|human --file F`")
@@ -2717,12 +2767,12 @@ def _quota_route(agent):
         return None, "usage route unreadable"
 
 
-def _brief_state(num):
-    """-> (latest row or None, check errors)."""
+def _brief_state(num, agent=None):
+    """-> (latest row or None, check errors for `agent`)."""
     rows = _brief_rows(num)
     if not rows:
         return None, []
-    return rows[-1], brief_check(rows[-1]["body"])[0]
+    return rows[-1], brief_check(rows[-1]["body"], agent)[0]
 
 
 def _dispatch_worktree(root, num):
@@ -2805,7 +2855,7 @@ def _prompt_context(root):
     if lifecycle == "integrated":
         return head + f"on the bots branch, not live -> tools/framework/framework promotion promote --item {num}"
     d = _dispatch_row(root, num)
-    brief, errors = _brief_state(num)
+    brief, errors = _brief_state(num, d["agent"] if d else None)
     if d and d["state"] == "ready":
         return head + (f"dispatch=ready (brief rev {d['brief_rev']}, check pass) -> tell the user "
                        f"/dispatch {num} and stop")
@@ -2867,7 +2917,7 @@ def _cmd_dispatch(args):
         if rec["lifecycle"] in TERMINAL_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
         _dependency_gate(num)
-        brief, errors = _brief_state(num)
+        brief, errors = _brief_state(num, args.agent)
         if brief is None:
             die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
         if errors:
@@ -2959,7 +3009,7 @@ def _dispatch_launch(num, force):
         die_usage(f"item {num} is not ready (dispatch={row['state'] if row else 'none'}); "
                   f"`roadmap dispatch ready {num} --agent A --model M` first")
     _dependency_gate(num)
-    brief, _errors = _brief_state(num)
+    brief, _errors = _brief_state(num, row["agent"])
     if brief is None or brief["rev"] != row["brief_rev"]:
         die_usage(f"item {num}: brief changed since ready (ready at rev {row['brief_rev']}, now "
                   f"{brief['rev'] if brief else 'none'}); ready it again")
@@ -3644,9 +3694,12 @@ def build_parser():
     r.add_argument("--source", default="main")
     r.set_defaults(fn=cmd_brief)
     r = bsub.add_parser("check", parents=[common],
-                        help="the format gate: exit 1 without Goal/Files/Acceptance(command+expected)/Do not touch")
+                        help="the format gate: exit 1 without Goal/Files/Acceptance(command+expected)/Do not touch "
+                             "(+ Staging/budget/short windows for --agent wow_slice)")
     r.add_argument("num", type=int)
     r.add_argument("--file", help="check this file (- = stdin) instead of the latest rev")
+    r.add_argument("--agent", help="the agent that will run it (wow_slice adds the item-626 Staging gate); "
+                                   "default: the item's dispatch row's agent")
     r.set_defaults(fn=cmd_brief)
     r = bsub.add_parser("log", parents=[common], help="one line per rev")
     r.add_argument("num", type=int)

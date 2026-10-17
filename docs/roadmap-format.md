@@ -211,6 +211,10 @@ primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the ra
 **gate** (`brief check`, exit 1) needs `## Goal`, `## Files`, `## Acceptance` (a fenced block or backticked
 command AND the word "expected") and `## Do not touch`; it only warns without `## Source map` or
 `## Prior evidence` (or a `docs/evidence/` reference). `delegate --route claude --item N` runs the gate first.
+With `--agent wow_slice` (passed by `dispatch ready --agent`, `delegate`, and read from the item's dispatch row
+by a bare `brief check N`; item 626, user 2026-10-16: "Staged by GM", "Hard gate in brief check") it also needs
+`## Staging` with a fenced block of GM commands and `budget: N min` (N <= 35), and refuses any line naming a
+window/watch/observation over 10 min (backticked spans skipped); without an agent it warns that it skipped this.
 
 **`item_run_models`** (schema 7, item 572; user 2026-10-16: "having a model-version number of what the
 delegate ran would definitely help with analyzing usage values") — the per-model split of one run: `run_id` (FK
