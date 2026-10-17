@@ -26,7 +26,7 @@ WTH.addonName = ADDON_NAME
 WTH.version = "1.0.0"
 WTH.schema = "wowtestharness/1"
 WTH.svName = "WowTestHarnessDB"
-WTH.interface = 120105 -- retail 12.1.5.70391
+WTH.interface = 120107 -- retail 12.1.5.70448
 
 -- Recording caps, shared with the modules: a full event record is a few KB,
 -- so keep the journal inside a size SavedVariables can write quickly.

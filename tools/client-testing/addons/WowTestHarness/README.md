@@ -36,8 +36,8 @@ Directory, `.toc` and SavedVariables names are all `WowTestHarness`; the client 
 `.../SavedVariables/WowTestHarness.lua`, the file `client.sh ... addon dump` reads. Enable it in the
 client's AddOns list (a fresh copy is on by default); `/wth status` proves it is loaded.
 
-`## Interface: 120105` — what this client accepts; build `12.1.5.70391` (`.build.info`
-`Version!STRING`) ships third-party TOCs on `120105`; the addon does too.
+`## Interface: 120107` — what this client accepts; build `12.1.5.70448` (`.build.info`
+`Version!STRING`) ships third-party TOCs on `120107`; the addon does too.
 
 ## Slash commands
 
