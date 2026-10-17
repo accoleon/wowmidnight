@@ -932,4 +932,25 @@ check "worktree branch" "tooling/i12" "$(git -C "$GR/.claude/worktrees/i12" rev-
 contains "delegate got --cwd the worktree" "--cwd $GR/.claude/worktrees/i12" "$(cat "$TMP/delegate-args.log")"
 sleep 2
 
+# ------------------------------------------------------------------ verify (item 606)
+# A fresh master from the pristine dump: 17 delivered, 10 open, 13 already verified.
+V="$TMP/verify"; "$TOOL" --root "$V" import "$TMP/d1.jsonl" >/dev/null
+export WOW_STATE_DIR="$TMP/state"; mkdir -p "$WOW_STATE_DIR/usage-marks"
+run "$TOOL" --root "$V" verify 17 10
+exit_is "verify with a non-delivered key is refused" 2 "$RC"
+contains "the refusal names the offender" "10 is open" "$OUT"
+run "$TOOL" --root "$V" show 17
+contains "a refused batch writes nothing" "[delivered]" "$OUT"
+echo '{"ts": 0}' >"$WOW_STATE_DIR/usage-marks/17.json"
+run "$TOOL" --root "$V" verify 17 -m "seen on live"
+exit_is "verify on a delivered item succeeds" 0 "$RC"
+run "$TOOL" --root "$V" show 17
+contains "verify sets the lifecycle" "[verified]" "$OUT"
+contains "verify stamps the evidence" "seventeen shipped; verified $(date +%F) (user): seen on live" "$OUT"
+[ -e "$WOW_STATE_DIR/usage-marks/17.json" ] && { printf 'FAIL  verify left the usage mark\n' >&2; FAILED=1; } || printf 'PASS  verify drops the usage mark\n'
+run "$TOOL" --root "$V" verify 10 --force
+exit_is "verify --force accepts any lifecycle" 0 "$RC"
+run "$TOOL" --root "$V" check; exit_is "a verified batch checks clean" 0 "$RC"
+unset WOW_STATE_DIR
+
 finish "selftest"

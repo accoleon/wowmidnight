@@ -5,7 +5,8 @@
 PRIMARY KEY``) with a ``priority`` attribute (1 = highest .. 5), and ``item_deps`` - the many-to-many
 "waits on" relation between items. The region (open/deferred/done) is a function of the lifecycle and
 is never stored, so a lifecycle change can never collide with the order. The CLI prints views of the
-master; the mutations are ``add``, ``done`` and ``record``, each a single-row write. ``dump`` prints the
+master; the mutations are ``add``, ``done``, ``record`` and ``verify`` (delivered -> verified, a batch), each a
+single-row write except ``verify``. ``dump`` prints the
 canonical JSONL and ``import`` reads it back, so the master stays diffable through
 ``tools/roadmap/sqlite-textconv`` (the ``diff.sqlite.textconv`` driver ``setup-git`` installs).
 
@@ -35,6 +36,7 @@ Commands:
             --evidence, --artifact, --date (default today), --pointer (default —); refuses a record
             that would introduce new findings
   done      mark a record delivered in the master
+  verify    delivered -> verified for N.. (all or nothing; --force, -m note; no usage segment)
   record    update ONE existing record by num/alias without hand-editing the master (--lifecycle,
             --priority, --depends-on/--no-depends-on, --note/--clear-note,
             --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
@@ -1333,6 +1335,48 @@ def cmd_done(args):
     if args.json:
         print(json.dumps({"ok": not findings, "item": json_all(rec), "num": rec["num"],
                           "region": region_of(rec), "date": rec["date"], "commit": commit,
+                          "findings": findings}, ensure_ascii=False, indent=2))
+    if findings:
+        for f in findings:
+            say(f"  finding: {f}")
+        return EXIT_FINDINGS
+    return EXIT_OK
+
+
+def cmd_verify(args):
+    """The human's live confirmation (item 606): delivered -> verified for every key, all or nothing. A
+    dated `(user)` stamp, one commit, no usage segment: an open mark is dropped unpriced."""
+    records = load_master(_root)
+    recs = []
+    for key in args.keys:
+        rec = resolve_one(records, key)
+        if rec not in recs:
+            recs.append(rec)
+    bad = [r for r in recs if r["lifecycle"] != "delivered"]
+    if bad and not args.force:
+        die_usage("verify takes delivered items only (--force for any): "
+                  + ", ".join(f"{r['id']} is {r['lifecycle']}" for r in bad) + "; nothing written")
+    when = _date.today().isoformat()
+    stamp = f"verified {when} (user)" + (f": {args.message.strip()}" if args.message and args.message.strip() else "")
+    for rec in recs:
+        rec["lifecycle"] = "verified"
+        rec["delivered"] = "; ".join(p for p in (str(rec.get("delivered") or "").strip(), stamp) if p)
+    save_master(_root, recs)
+    annotate(records)
+    for rec in recs:
+        usage_consume(rec["id"])
+        say(f"verify: {rec['id']} -> verified ({when})")
+        say_unblocked(rec, records)
+    findings, _warnings = check_records(records)
+    commit = None
+    if args.commit:
+        if findings:
+            say("commit skipped: the master has findings (fix them, then commit by hand)")
+        else:
+            commit = commit_roadmap(_root, "roadmap: verify " + ", ".join(r["id"] for r in recs))
+            say(commit)
+    if args.json:
+        print(json.dumps({"ok": not findings, "nums": [r["num"] for r in recs], "commit": commit,
                           "findings": findings}, ensure_ascii=False, indent=2))
     if findings:
         for f in findings:
@@ -3170,6 +3214,15 @@ def build_parser():
     s.add_argument("--commit", action="store_true",
                    help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_done)
+
+    s = sub.add_parser("verify", parents=[common],
+                       help="delivered -> verified (the user's live confirmation), all or nothing")
+    s.add_argument("keys", nargs="+", metavar="key", help="item numbers (or legacy aliases)")
+    s.add_argument("--force", action="store_true", help="accept any lifecycle, not only delivered")
+    s.add_argument("-m", "--message", help="appended to the stamp: `verified DATE (user): MESSAGE`")
+    s.add_argument("--commit", action="store_true",
+                   help="commit roadmap/ (pathspec; no-op when unchanged)")
+    s.set_defaults(fn=cmd_verify)
 
     s = sub.add_parser("record", parents=[common, gone_rank],
                        help="update one record's fields by number, optionally commit")
