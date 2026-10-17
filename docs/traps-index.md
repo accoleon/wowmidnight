@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-75 records: 15 guard, 5 obsolete, 31 advisory, 24 enforced.
+76 records: 15 guard, 5 obsolete, 32 advisory, 24 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -78,6 +78,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
 | `dberrors-one-boot` | Reading server state, logs and character rows | advisory | — | — |
 | `position-z-oracle-roofs-and-drift` | Reading server state, logs and character rows | advisory | — | — |
+| `reload-config-truncates-logs` | Reading server state, logs and character rows | advisory | — | — |
 | `stack-db-no-schema-no-machine-output` | Reading server state, logs and character rows | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .omp and stub hosts | advisory | — | — |
