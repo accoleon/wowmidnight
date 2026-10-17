@@ -38,3 +38,5 @@ subzone	The Molten Core	none	AreaTable has "Molten Core" (2717, the raid) only; 
 subzone	The Vault of Lights	none	no AreaTable row is named it
 subzone	Throat of Xibala	none	no AreaTable row is named it
 subzone	Throne of Kor'gall	none	no AreaTable row is named it (AreaTable has "Kor'gall's Hovel")
+faction	August Celestials	1341	Faction 1341 is "The August Celestials"; the MoP dailies drop the article (item 486)
+skill	Zandalari Skinning	2557	SkillLine 2557 HordeDisplayName (Kul Tiran Skinning for Alliance); BfA dailies (item 486)

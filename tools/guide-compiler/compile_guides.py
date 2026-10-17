@@ -1795,6 +1795,11 @@ def main():
     leveling_zygor_dirs = [
         os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Leveling"),
     ]
+    # Item 486: the post-cap ladder's first rung. A max-level bot's `Daily Guides\...`
+    # routes join the runtime corpus; the other Zygor categories are item 604.
+    postcap_zygor_dirs = [
+        os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Dailies"),
+    ]
     all_zygor_dir = os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail")
 
     # `(directory, parse its non-dungeon guides)` - a directory is scanned for
@@ -1810,9 +1815,10 @@ def main():
         zygor_scan = [(all_zygor_dir, False)]
     elif args.kind == "routes":
         # The bot runtime's own corpus: the leveling routes it has always had,
-        # plus every dungeon body.
+        # the post-cap daily routes, plus every dungeon body.
         rxp_dirs = leveling_rxp_dirs
-        zygor_scan = [(d, True) for d in leveling_zygor_dirs] + [(all_zygor_dir, False)]
+        zygor_scan = ([(d, True) for d in leveling_zygor_dirs + postcap_zygor_dirs]
+                      + [(all_zygor_dir, False)])
     else:
         rxp_dirs = [os.path.join(addons, "RXPGuides", "Guides", "Retail")]
         zygor_scan = [(all_zygor_dir, True)]

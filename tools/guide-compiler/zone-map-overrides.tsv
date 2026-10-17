@@ -7,3 +7,4 @@
 *	Orgrimmar	0	85	goto omits the floor; LibRover has only floors 1 and 2, and floor 1 (UiMap 85) is the city map
 *	718	0	718	zone field is a bare UiMapID (718 = Dreadscar Rift, the id LibRover gives "Dreadscar Rift Warlock Intro")
 *	1156	0	1156	zone field is a bare UiMapID (1156 = The Great Sea, the War Campaign boat leg)
+Daily Guides\*Dalaran*	Dalaran	*	125	goto names bare "Dalaran" (Wrath dailies, item 486); UiMap 125 = Dalaran city floor 1 under Crystalsong Forest (127)
