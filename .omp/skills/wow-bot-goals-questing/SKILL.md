@@ -85,8 +85,10 @@ route (M1); full design and roadmap in
   ```sql
   SELECT route_key, COUNT(*) n, ROUND(SUM(active_ms)/3.6e6,3) h, SUM(deaths) d,
          ROUND((SUM(xp_exit)-SUM(xp_entry))/GREATEST(SUM(active_ms)/3.6e6,0.001)) xp_per_h
-  FROM bot_route_history WHERE exit_reason <> 'goal_change' GROUP BY route_key ORDER BY xp_per_h DESC;
+  FROM bot_route_history WHERE exit_reason <> 'goal_change' GROUP BY route_key
+  HAVING h >= 0.5 ORDER BY xp_per_h DESC;
   ```
+  The `HAVING` floor matters: a route with seconds of `active_ms` divides into millions of xp/h.
   Full notes: `docs/evidence/routehist485/NOTES.md` in the `bots` tree.
 
 ### Dungeon guides (item 49's guide slice, patches 0190-0197)
