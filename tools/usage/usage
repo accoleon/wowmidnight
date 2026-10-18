@@ -245,9 +245,29 @@ def prompt_item(text, open_items):
     return next(iter(hits)) if len(hits) == 1 else None
 
 
+def main_checkout(tree=ROOT):
+    """The main checkout of `tree`: a linked worktree's `.git` file names <main>/.git/worktrees/<name>
+    (read here, not via git, since the hooks call this on every turn)."""
+    try:
+        with open(os.path.join(tree, ".git")) as f:
+            gitdir = f.read().strip().removeprefix("gitdir: ")
+    except OSError:
+        return tree   # the main checkout (.git is a directory) or no checkout
+    head, sep, _ = gitdir.partition("/.git/worktrees/")
+    return head if sep else tree
+
+
 def roadmap_db_path(root=None):
-    """The roadmap master (item_runs lives here); WOW_ROADMAP_ROOT overrides the checkout root."""
-    return os.path.join(root or os.environ.get("WOW_ROADMAP_ROOT") or ROOT, "roadmap", "items.sqlite")
+    """The roadmap master (item_runs lives here), resolved as `roadmap where` does (item 721): an explicit root
+    or WOW_ROADMAP_ROOT (fixtures) > $ROADMAP_DB > $RUNTIME_ROOT/roadmap/items.sqlite, the runtime root being
+    dirname(<main checkout>)/wowmidnight-runtime unless $RUNTIME_ROOT is set - the same file from every worktree."""
+    root = root or os.environ.get("WOW_ROADMAP_ROOT")
+    if root:
+        return os.path.join(root, "roadmap", "items.sqlite")
+    if os.environ.get("ROADMAP_DB"):
+        return os.path.abspath(os.environ["ROADMAP_DB"])
+    rr = os.environ.get("RUNTIME_ROOT") or os.path.join(os.path.dirname(main_checkout()), "wowmidnight-runtime")
+    return os.path.join(rr, "roadmap", "items.sqlite")
 
 
 def open_items(root=None):

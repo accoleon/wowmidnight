@@ -101,6 +101,29 @@ class Relocate(unittest.TestCase):
         self.assertFalse((self.root / "logs").exists())
         self.assertFalse((self.rr / "logs").exists())
 
+    def test_file_links_check_restore_never_moved(self):
+        run(self.root, "--apply", *self.args)
+        (self.rr / "roadmap").mkdir()
+        (self.rr / "roadmap" / "items.sqlite").write_text("db")
+        rc, out, _ = run(self.root, "--check", *self.args)
+        self.assertIn("link missing", out)
+        self.assertIn("All 8 relocated", out)  # the file links are reported, not counted
+        rc, out, _ = run(self.root, "--restore", *self.args)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("1 relinked, 8 already", out)
+        self.assertIn("framework/bots.bundle", out)  # absent from the runtime root: skipped, not an error
+        self.assertEqual(os.readlink(self.root / "roadmap" / "items.sqlite"), str(self.rr / "roadmap" / "items.sqlite"))
+        rc, out, _ = run(self.root, "--undo", *self.args)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual((self.rr / "roadmap" / "items.sqlite").read_text(), "db")  # --undo leaves it
+        (self.root / "framework").mkdir()
+        (self.root / "framework" / "bots.bundle").write_text("real")
+        (self.rr / "framework").mkdir()
+        (self.rr / "framework" / "bots.bundle").write_text("b")
+        rc, out, _ = run(self.root, "--restore", *self.args)
+        self.assertNotEqual(rc, 0)
+        self.assertIn("CONFLICT: a real file", out)
+
     def test_exdev_fails_loudly_and_keeps_source(self):
         def boom(*a, **k):
             raise OSError(errno.EXDEV, "Invalid cross-device link")

@@ -48,6 +48,10 @@ from datetime import datetime
 
 NAMES = ["client", "data", "mysql", "tdb", "logs"]
 STACK_NAMES = ["active", "db-template", "client-template"]
+# File links (item 721): untracked masters that live in the runtime root by design. `roadmap relocate` moved
+# them; this tool only reports (--check) and relinks (--restore) them - --apply/--undo never move them, since
+# the roadmap CLI resolves $RUNTIME_ROOT/roadmap/items.sqlite whether or not the checkout link exists.
+FILE_NAMES = ["roadmap/items.sqlite", "framework/bots.bundle"]
 
 # The helper for anything the host user may not touch (a pre-item-538 uid-999 datadir; stack.sh
 # itself needs none since every service runs as the host user): a Debian image with GNU coreutils, run as root, with the repository at /src.
@@ -96,6 +100,9 @@ class Relocator:
         t = [(os.path.join(self.root, n), os.path.join(self.rr, n)) for n in NAMES]
         t += [(os.path.join(self.root, "stacks", n), os.path.join(self.rr, "stacks", n)) for n in STACK_NAMES]
         return t
+
+    def file_targets(self):
+        return [(os.path.join(self.root, n), os.path.join(self.rr, n)) for n in FILE_NAMES]
 
     # move_tree <src> <dst> - rename, through the helper when the host user may not rename it.
     # Host fact: `mysql/` is uid 999 mode 755, and renaming a directory into a new parent rewrites its
@@ -239,6 +246,21 @@ class Relocator:
                 os.symlink(dst, src)
                 info("%-28s relinked -> %s" % (self.rel(src), dst))
                 relinked += 1
+        for src, dst in self.file_targets():
+            if os.path.islink(src) and os.readlink(src) == dst:
+                info("%-28s already linked" % self.rel(src))
+                ok += 1
+            elif os.path.lexists(src):
+                what = "a link to " + os.readlink(src) if os.path.islink(src) else "a real file"
+                info("%-28s CONFLICT: %s - left alone" % (self.rel(src), what))
+                bad += 1
+            elif not os.path.isfile(dst):
+                info("%-28s not in the runtime root - skipped" % self.rel(src))
+            else:
+                os.makedirs(os.path.dirname(src), exist_ok=True)
+                os.symlink(dst, src)
+                info("%-28s relinked -> %s" % (self.rel(src), dst))
+                relinked += 1
         log("Done (%d relinked, %d already linked, %d need attention)." % (relinked, ok, bad))
         if bad:
             raise Die("%d name(s) could not be restored" % bad)
@@ -262,6 +284,17 @@ class Relocator:
             log("Not relocated: the runtime trees are inside the checkout (%d names)" % n)
         else:
             log("PARTIAL: %d of %d relocated - finish with --apply, or put them back with --undo" % (linked, n))
+        for src, dst in self.file_targets():
+            if os.path.islink(src) and os.readlink(src) == dst:
+                info("%-28s -> %s" % (self.rel(src), dst))
+            elif os.path.islink(src):
+                info("%-28s -> %s (NOT the runtime root)" % (self.rel(src), os.readlink(src)))
+            elif os.path.exists(src):
+                info("%-28s a real file in the checkout (`roadmap relocate` moves the roadmap master)" % self.rel(src))
+            elif os.path.isfile(dst):
+                info("%-28s link missing (--restore relinks it)" % self.rel(src))
+            else:
+                info("%-28s missing" % self.rel(src))
         # What a running container looks like until it is recreated: its mount still names the old path.
         if shutil.which("docker"):
             mounts = []
