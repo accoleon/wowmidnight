@@ -284,10 +284,15 @@ endpoints within 25 yards - walk/fly hops between them are ignored, and (c) `tot
 `lua`~`client`). Cutover gate (round 3): >= 98% of >= 500 cases on both oracle pairs and every mismatch explained.
 Ratchet (round 7): each slice's recorded pass rate may not drop; the baseline is recorded on item 678 by slice 689.
 
-**Mismatch ledger** - `tools/librover-harness/ledger.jsonl`, one JSON object per line:
-`{"case_id": str, "oracle_pair": "lua~cpp"|"client~cpp"|"lua~client", "verdict": "mismatch"|"match", "cause":
-"router-bug"|"librover-bug"|"db-gap"|"accepted", "evidence": str, "overlay_ref": str|null}`. `cause` is required for a
-mismatch; `evidence` is a path or a command + its output line; `overlay_ref` is set when `cause` is `librover-bug`.
+**Mismatch ledger** - `tools/librover-harness/ledger.jsonl`, mismatch rows only (a match row is never written), keyed
+`case_id@oracle_pair`, one JSON object per line (`schemas/ledger.schema.json`, validated by `harness diff` and `ledger explain`):
+`{"case_id": str, "oracle_pair": "lua~cpp"|"client~cpp"|"lua~client"|"lua~lua", "verdict": "mismatch", "cause":
+"unexplained"|"router-bug"|"librover-bug"|"db-gap"|"accepted", "evidence": str, "overlay_ref": str|null, "clause":
+"a"|"b"|"c"|"missing-left"|"missing-right", "first_seen": ts, "last_seen": ts, "status": "open"|"resolved"}`.
+`unexplained` is set by `harness diff` on a new mismatch (an existing row keeps its cause and gets a new `last_seen`; a
+ledgered case that now matches becomes `resolved`); `harness ledger explain` replaces it with a real cause. The cutover gate
+requires zero open `unexplained` rows. `evidence` is a path or a command + its output line; `overlay_ref` is set (required)
+when `cause` is `librover-bug`. `lua~lua` is the self-diff pair (harness self-check only, not a cutover pair).
 
 **Overlay** (round 8, "Overlay fix, ledgered") - `tools/travel-compiler/overlay.jsonl`, one row per LibRover
 correction, applied by the compiler after it reads the pinned Zygor data and before it writes the migration:
@@ -378,8 +383,9 @@ Copied from `tools/roadmap/roadmap show N` (2026-10-17); each slice's *Done when
    expressed. Extend the schema when the first such edge is in the case set.
 7. **Time of day / holiday source** for `world.time_utc`: the harness resolves `isevent()` from `world.active_events`
    only; `time_utc` is currently informational.
-8. **Ledger and overlay location**: the paths in section 7 (`tools/librover-harness/ledger.jsonl`,
-   `tools/travel-compiler/overlay.jsonl`) are this document's proposal; 683 and 685 own the files.
+8. **Ledger and overlay location**: **Decided for the ledger (item 683, user 2026-10-17: 'Append as unexplained (Recommended)')** -
+   `tools/librover-harness/ledger.jsonl`, created by the first mismatch; the overlay path (`tools/travel-compiler/overlay.jsonl`)
+   is still this document's proposal, 685 owns it.
 9. **Acceptance count.** The brief's `grep -c "grilling round"` on `roadmap show 617` prints 1 because `show` puts the whole
    *delivered* field on one line; `grep -o "grilling round" | wc -l` prints 8, matching section 1.
 10. **Stub count.** The brief says ~120 distinct functions; the recount in section 4 finds ~190 distinct call names, ~120

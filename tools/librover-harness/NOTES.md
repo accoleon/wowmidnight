@@ -151,3 +151,17 @@ Counterfactual (case 1 with `active_events` flipped to `[]`, then restored):
 - `harness smoke` expectations are a Lua-oracle contract; 683 should run the same `.expect.json` against the C++ route (`found`, `must_use`,
   `must_not_use` are oracle-independent).
 - `HBDragons.lua` shim not loaded; `C_Map.GetMapGroupID/GetMapGroupMembersInfo` nil; `MapCoords.lua` fix-ups not replicated.
+
+## 683 (oracle diff)
+
+Selftest (`harness diff --selftest`, ~8 s):
+
+    selftest: seeds smoke-01-jf-sw-lita=c smoke-02-jf-sw-no-event=b smoke-03-sw-jf-lita=a, control smoke-04-sw-jf-no-event matches
+    selftest: ok
+
+- The Lua routes carry no `content_key` (null), so the b-seed moves a portal hop's `dst` 100 yd; a key on only one side falls back to endpoints.
+- Match is by `case_id`, not filename. Only the first failed clause (a, then b, then c) is reported/ledgered per case.
+- `ledger.jsonl` does not exist until the first real mismatch.
+
+Left for 689: run each `.expect.json` (`found`, `must_use`, `must_not_use` are oracle-independent) against the cpp oracle's routes, produce
+cpp route JSONs, and run the first real `lua~cpp` diff, recording the baseline pass rate on item 678.

@@ -11,15 +11,21 @@ Runs LibRover's real engine + data in-process under lupa's bundled LuaJIT with t
   harness route <case.json>      one route JSON on stdout, diagnostics on stderr
   harness validate <route.json>  validate a route against schemas/route.schema.json
   harness smoke [DIR]            route every case in DIR (default cases/smoke), check its invariants (item 681)
+  harness route-all DIR -o OUT   route every case in DIR into OUT/<case_id>.json (item 683)
+  harness diff L R --pair P      apply the section 7 match rule to two route sets, keep the mismatch ledger (item 683)
+  harness ledger explain|list    fill in / print ledger rows
 
 Exit status is the verdict: 0 found a route / valid, 1 no route or an UNSTUBBED hit / invalid, 2 usage or runtime error.
 """
 import json
 import os
 import re
+import copy
 import subprocess
 import sys
+import tempfile
 import time
+from datetime import datetime, timezone
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -324,6 +330,312 @@ def smoke(directory: Path):
             click.echo(f"PASS {case['id']} found={str(route['found']).lower()} hops={len(route['hops'])} total={route['total_cost_s']:.1f}")
     click.echo(f"smoke: {passed}/{len(files)} pass")
     sys.exit(0 if passed == len(files) else 1)
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# item 683: route-all, the oracle diff (section 7 match rule) and the mismatch ledger
+
+PAIRS = ("lua~cpp", "client~cpp", "lua~client", "lua~lua")
+LEDGER = HERE / "ledger.jsonl"
+COARSE = {"gossip": "portal", "areatrigger": "portal", "spellclick": "portal", "entrance": "portal"}
+CAUSES = ("router-bug", "librover-bug", "db-gap", "accepted")
+
+
+def case_files(directory: Path) -> list[Path]:
+    return sorted(p for p in directory.glob("*.json") if not p.name.endswith(".expect.json"))
+
+
+def route_dir(cases: Path, out: Path, log=lambda s: None) -> int:
+    """Route every case in `cases` into out/<case_id>.json (schema-checked). Returns the count."""
+    out.mkdir(parents=True, exist_ok=True)
+    n = 0
+    for f in case_files(cases):
+        case = json.loads(f.read_text())
+        doc = run_case(case, log)
+        doc["oracle"], doc["case_id"] = "lua", case["id"]
+        problems = schema_check(doc)
+        if problems:
+            raise RuntimeError(f"{case['id']}: route does not match route.schema.json: " + "; ".join(problems))
+        (out / f"{case['id']}.json").write_text(json.dumps(doc, indent=2) + "\n")
+        n += 1
+    return n
+
+
+@cli.command("route-all")
+@click.argument("cases_dir", type=click.Path(exists=True, file_okay=False, path_type=Path))
+@click.option("-o", "--out", "out_dir", required=True, type=click.Path(file_okay=False, path_type=Path), help="output directory")
+@click.option("--oracle", type=click.Choice(["lua"]), default="lua", show_default=True)
+def route_all(cases_dir: Path, out_dir: Path, oracle: str):
+    """Route every *.json case (not *.expect.json) in CASES_DIR into OUT/<case_id>.json. A case with no route
+    writes found:false. Exit 0 all written, 2 on an error."""
+    try:
+        n = route_dir(cases_dir, out_dir)
+    except Exception as e:
+        click.echo(f"harness: error: {e}", err=True)
+        sys.exit(2)
+    click.echo(f"route-all: {n} routes -> {out_dir}")
+
+
+def load_routes(spec: str, tmp: Path, tag: str) -> dict[str, dict]:
+    """`lua:<cases dir>` routes that dir live; anything else is a dir of route JSONs. Keyed by case_id."""
+    if spec.startswith("lua:"):
+        cases = Path(spec[4:])
+        if not cases.is_dir():
+            raise click.UsageError(f"{spec}: not a directory")
+        d = tmp / tag
+        route_dir(cases, d)
+    else:
+        d = Path(spec)
+        if not d.is_dir():
+            raise click.UsageError(f"{spec}: not a directory")
+    out = {}
+    for f in case_files(d):
+        doc = json.loads(f.read_text())
+        out[doc["case_id"]] = doc
+    return out
+
+
+def hop_pts_close(a: dict, b: dict) -> bool:
+    if a["map"] != b["map"]:
+        return False
+    dx, dy, dz = a["x"] - b["x"], a["y"] - b["y"], a["z"] - b["z"]
+    if a["z"] == 0 or b["z"] == 0:
+        dz = 0.0
+    return (dx * dx + dy * dy + dz * dz) ** 0.5 <= 25.0
+
+
+def hops_equal(a: dict, b: dict) -> bool:
+    if COARSE.get(a["kind"], a["kind"]) != COARSE.get(b["kind"], b["kind"]):
+        return False
+    if a.get("content_key") and b.get("content_key"):
+        return a["content_key"] == b["content_key"]
+    return hop_pts_close(a["src"], b["src"]) and hop_pts_close(a["dst"], b["dst"])
+
+
+def compare(l: dict, r: dict) -> tuple[str, str] | None:
+    """Section 7 match rule. None = match, else (clause, detail) for the first failed clause."""
+    if l["found"] != r["found"]:
+        return "a", f"found {str(l['found']).lower()} vs {str(r['found']).lower()}"
+    lh = [h for h in l["hops"] if h["kind"] not in ("walk", "fly")]
+    rh = [h for h in r["hops"] if h["kind"] not in ("walk", "fly")]
+    for i in range(max(len(lh), len(rh))):
+        if i >= len(lh) or i >= len(rh) or not hops_equal(lh[i], rh[i]):
+            def d(h):
+                return f"{h['kind']} '{h['title']}' {h['src']['map']}->{h['dst']['map']}" if h else "<none>"
+            return "b", f"hop {i}: {d(lh[i] if i < len(lh) else None)} vs {d(rh[i] if i < len(rh) else None)} ({len(lh)} vs {len(rh)} hops)"
+    if l["found"] or r["found"]:
+        a, b = l["total_cost_s"], r["total_cost_s"]
+        if abs(a - b) > 0.15 * max(a, b):
+            return "c", f"total_cost_s {a:.1f} vs {b:.1f} ({abs(a - b) / max(a, b) * 100:.1f}% > 15%)"
+    return None
+
+
+def diff_sets(left: dict, right: dict) -> tuple[int, list[dict]]:
+    mism = []
+    ids = sorted(set(left) | set(right))
+    for cid in ids:
+        if cid not in right:
+            mism.append({"case_id": cid, "clause": "missing-right", "detail": "case only on the left"})
+        elif cid not in left:
+            mism.append({"case_id": cid, "clause": "missing-left", "detail": "case only on the right"})
+        else:
+            res = compare(left[cid], right[cid])
+            if res:
+                mism.append({"case_id": cid, "clause": res[0], "detail": res[1]})
+    return len(ids), mism
+
+
+def now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def read_ledger(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+
+
+def ledger_check(rows: list[dict]):
+    schema = json.loads((HERE / "schemas" / "ledger.schema.json").read_text())
+    v = Draft202012Validator(schema)
+    for r in rows:
+        errs = [e.message for e in v.iter_errors(r)]
+        if errs:
+            raise RuntimeError(f"ledger row {r.get('case_id')}@{r.get('oracle_pair')} invalid: " + "; ".join(errs))
+
+
+def write_ledger(path: Path, rows: list[dict]):
+    ledger_check(rows)
+    path.write_text("".join(json.dumps(r) + "\n" for r in rows))
+
+
+def update_ledger(path: Path, pair: str, ids: list[str], mism: list[dict]):
+    """New mismatch -> appended `unexplained`; known one -> last_seen (cause kept, reopened if resolved);
+    a ledgered case of this diff that now matches -> resolved."""
+    rows = read_ledger(path)
+    ts = now_iso()
+    by = {(r["case_id"], r["oracle_pair"]): r for r in rows}
+    bad = {m["case_id"]: m for m in mism}
+    for cid, m in bad.items():
+        row = by.get((cid, pair))
+        if row:
+            row["last_seen"], row["clause"], row["status"] = ts, m["clause"], "open"
+        else:
+            rows.append({"case_id": cid, "oracle_pair": pair, "verdict": "mismatch", "cause": "unexplained", "evidence": "",
+                         "overlay_ref": None, "clause": m["clause"], "first_seen": ts, "last_seen": ts, "status": "open"})
+    for cid in ids:
+        row = by.get((cid, pair))
+        if row and cid not in bad and row["status"] == "open":
+            row["status"], row["last_seen"] = "resolved", ts
+    if rows or path.exists():
+        write_ledger(path, rows)
+
+
+@cli.command()
+@click.argument("left", required=False)
+@click.argument("right", required=False)
+@click.option("--pair", type=click.Choice(PAIRS))
+@click.option("--ledger", "ledger_path", type=click.Path(dir_okay=False, path_type=Path), default=LEDGER, show_default=True)
+@click.option("--no-ledger", is_flag=True, help="write no ledger")
+@click.option("--json", "as_json", is_flag=True, help="print {pair,n,matched,pass_rate,mismatches} instead")
+@click.option("--selftest", is_flag=True, help="seeded self-check on cases/smoke with a temp ledger")
+def diff(left, right, pair, ledger_path: Path, no_ledger: bool, as_json: bool, selftest: bool):
+    """Apply the section 7 match rule to LEFT and RIGHT: a dir of route JSONs, or `lua:<cases dir>` (route it live).
+
+    Prints `MISMATCH <case_id> <clause> <detail>` per mismatch, then `diff <pair>: <m>/<n> match (<pct>%)`.
+    Clauses: a found, b non-walk hops, c total_cost_s, missing-left / missing-right. Exit 0 all match, 1 any mismatch, 2 error."""
+    try:
+        if selftest:
+            sys.exit(run_selftest())
+        if not (left and right and pair):
+            raise click.UsageError("LEFT, RIGHT and --pair are required (or --selftest)")
+        with tempfile.TemporaryDirectory(prefix="harness-diff-") as t:
+            tmp = Path(t)
+            lr = load_routes(left, tmp, "left")
+            rr = load_routes(right, tmp, "right")
+        n, mism = diff_sets(lr, rr)
+        if not no_ledger:
+            update_ledger(ledger_path, pair, sorted(set(lr) | set(rr)), [{**m} for m in mism])
+    except click.UsageError:
+        raise
+    except Exception as e:
+        click.echo(f"harness: error: {e}", err=True)
+        sys.exit(2)
+    matched = n - len(mism)
+    rate = (100.0 * matched / n) if n else 100.0
+    if as_json:
+        click.echo(json.dumps({"pair": pair, "n": n, "matched": matched, "pass_rate": round(rate, 1), "mismatches": mism}, indent=2))
+    else:
+        for m in mism:
+            click.echo(f"MISMATCH {m['case_id']} {m['clause']} {m['detail']}")
+        click.echo(f"diff {pair}: {matched}/{n} match ({rate:.1f}%)")
+    sys.exit(0 if not mism else 1)
+
+
+def run_selftest() -> int:
+    smoke = HERE / "cases" / "smoke"
+    with tempfile.TemporaryDirectory(prefix="harness-selftest-") as t:
+        tmp = Path(t)
+        base = tmp / "base"
+        n = route_dir(smoke, base)
+        routes = load_routes(str(base), tmp, "x")
+        sn, sm = diff_sets(routes, routes)
+        if sm or sn != n or n != 10:
+            click.echo(f"selftest: FAIL self-diff {sn - len(sm)}/{sn} (want 10/10) {sm}")
+            return 1
+        cp = tmp / "mut"
+        cp.mkdir()
+        docs = {cid: copy.deepcopy(d) for cid, d in routes.items()}
+        ids = sorted(docs)
+        seed_c = "smoke-01-jf-sw-lita"
+        if seed_c not in docs:
+            click.echo(f"selftest: FAIL seed case {seed_c} missing")
+            return 1
+        docs[seed_c]["total_cost_s"] *= 1.20
+        rest = [i for i in ids if i != seed_c and docs[i]["found"]]
+        seed_b = next((i for i in rest if any(h["kind"] not in ("walk", "fly") for h in docs[i]["hops"])), None)
+        rest = [i for i in rest if i != seed_b]
+        if not seed_b or len(rest) < 2:
+            click.echo("selftest: FAIL not enough found cases with a portal hop to seed")
+            return 1
+        hop = next(h for h in docs[seed_b]["hops"] if h["kind"] not in ("walk", "fly"))
+        if hop.get("content_key"):
+            hop["content_key"] = "seeded:x"
+        else:
+            hop["dst"]["x"] += 100.0
+        seed_a, control = rest[0], rest[1]
+        docs[seed_a]["found"], docs[seed_a]["hops"] = False, []
+        docs[control]["total_cost_s"] *= 1.10
+        for cid, d in docs.items():
+            (cp / f"{cid}.json").write_text(json.dumps(d))
+        led = tmp / "ledger.jsonl"
+        cn, cm = diff_sets(routes, load_routes(str(cp), tmp, "y"))
+        update_ledger(led, "lua~lua", sorted(docs), cm)
+        rows = read_ledger(led)
+        got = {r["case_id"]: (r["clause"], r["cause"], r["status"]) for r in rows}
+        want = {seed_c: ("c", "unexplained", "open"), seed_b: ("b", "unexplained", "open"), seed_a: ("a", "unexplained", "open")}
+        if got != want:
+            click.echo(f"selftest: FAIL ledger rows {got} want {want} (control {control})")
+            return 1
+        if len(cm) != 3:
+            click.echo(f"selftest: FAIL {len(cm)} mismatches, want 3")
+            return 1
+        # re-diff: known rows keep their cause, then a clean diff resolves them
+        update_ledger(led, "lua~lua", sorted(docs), cm)
+        if any(r["cause"] != "unexplained" or r["status"] != "open" for r in read_ledger(led)) or len(read_ledger(led)) != 3:
+            click.echo("selftest: FAIL re-diff changed or duplicated rows")
+            return 1
+        update_ledger(led, "lua~lua", sorted(docs), [])
+        if any(r["status"] != "resolved" for r in read_ledger(led)):
+            click.echo("selftest: FAIL clean diff did not resolve rows")
+            return 1
+    click.echo(f"selftest: seeds {seed_c}=c {seed_b}=b {seed_a}=a, control {control} matches")
+    click.echo("selftest: ok")
+    return 0
+
+
+@cli.group()
+def ledger():
+    """The mismatch ledger (tools/librover-harness/ledger.jsonl)."""
+
+
+@ledger.command("explain")
+@click.argument("key")
+@click.option("--cause", required=True, type=click.Choice(CAUSES))
+@click.option("--evidence", required=True)
+@click.option("--overlay-ref", default=None)
+@click.option("--ledger", "ledger_path", type=click.Path(dir_okay=False, path_type=Path), default=LEDGER, show_default=True)
+def ledger_explain(key: str, cause: str, evidence: str, overlay_ref, ledger_path: Path):
+    """Set cause/evidence on the row KEY (`<case_id>@<pair>`). `librover-bug` requires --overlay-ref."""
+    if cause == "librover-bug" and not overlay_ref:
+        raise click.UsageError("--cause librover-bug requires --overlay-ref")
+    cid, _, pair = key.partition("@")
+    try:
+        rows = read_ledger(ledger_path)
+        row = next((r for r in rows if r["case_id"] == cid and r["oracle_pair"] == pair), None)
+        if not row:
+            click.echo(f"harness: no ledger row {key}", err=True)
+            sys.exit(2)
+        row.update(cause=cause, evidence=evidence, overlay_ref=overlay_ref)
+        write_ledger(ledger_path, rows)
+    except SystemExit:
+        raise
+    except Exception as e:
+        click.echo(f"harness: error: {e}", err=True)
+        sys.exit(2)
+    click.echo(f"explained {key}: {cause}")
+
+
+@ledger.command("list")
+@click.option("--open", "only_open", is_flag=True)
+@click.option("--unexplained", is_flag=True)
+@click.option("--ledger", "ledger_path", type=click.Path(dir_okay=False, path_type=Path), default=LEDGER, show_default=True)
+def ledger_list(only_open: bool, unexplained: bool, ledger_path: Path):
+    """Print the rows: `<case_id>@<pair> <status> <cause> clause=<c> <last_seen>`."""
+    for r in read_ledger(ledger_path):
+        if (only_open and r["status"] != "open") or (unexplained and r["cause"] != "unexplained"):
+            continue
+        click.echo(f"{r['case_id']}@{r['oracle_pair']} {r['status']} {r['cause']} clause={r['clause']} {r['last_seen']}")
 
 
 if __name__ == "__main__":
