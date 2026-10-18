@@ -1,0 +1,44 @@
+## landed
+# The cast-sampler selftest's recorded log (item 702): `## <case>` starts a case, `# press` starts the
+# Server.log lines one key press releases.  Lines are in the `spells.cast` logger's contract; WTH and
+# unrelated lines are interleaved as they are in a real Server.log.  Replace a case with a real excerpt
+# from the item 702 slice acceptance run once one is recorded.
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+DEBUGHammer of Light 427453 hit: caster Andra target Training Dummy (entry 153292) damage 22430
+# press
+INFO spells.cast GO caster=Bryn spell=35395 target=Training Dummy
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO WTH reply req=4 player=Andra ok=1 json={"exists":true}
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+
+## refused
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO spells.cast FAIL caster=Andra spell=35395 result=33
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+
+## silent
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO WTH reply req=5 player=Andra ok=1 json={"exists":true}
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+
+## override
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=407480 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy

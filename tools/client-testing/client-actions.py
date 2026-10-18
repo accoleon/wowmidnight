@@ -35,6 +35,8 @@ one token:
                                                   # needs another schema says `USE world;` itself)
     wait-db "SELECT online FROM characters WHERE guid=8" == 0 60   # poll the server instead of sleeping
     assert-log 'sending mail to' '>' 0            # the slice's Server.log, counted
+    cast-sample "Crusader Strike" 10 --target "Training Dummy"   # each cast must log spells.cast GO
+                                                  # (cast-sampler.py; aborts on the first miss)
     action realm-select         # compose: run actions/realm-select.txt with no arguments
     $1, $2, ...                 # the arguments `client-actions`/`run-test` were given
 
@@ -628,6 +630,17 @@ def _console(ctx, a):
         ctx.shell(argv)
     except Fail as exc:
         raise Fail(f"console failed: {exc}")
+
+
+@verb("cast-sample", "<spell> <n> [--target NAME] [--char NAME] [--timeout S] [--gap S]",
+      "cast a spell n times from the action bar; each cast must log spells.cast GO (cast-sampler.py)")
+def _cast_sample(ctx, a):
+    where(a, 2, "<spell> <n> [--target NAME] [--char NAME] [--timeout S] [--gap S]")
+    argv = [sys.executable, str(ctx.root / "tools/client-testing/cast-sampler.py"), ctx.slice] + a
+    try:
+        ctx.shell(argv)
+    except Fail as exc:
+        raise Fail(f"cast-sample failed: {exc}")
 
 
 @verb("sleep", "<seconds>", "wait on the host (the client keeps running)")

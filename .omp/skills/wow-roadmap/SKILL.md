@@ -49,6 +49,10 @@ item is `held` means another session may own it - ask the user before touching i
    state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
    become `## Staging` - a fenced block of the GM commands and `budget: N min` - and `brief check --agent
    wow_slice` refuses a brief without them, a budget over 35 min, or any window/watch over 10 min.
+   A trigger that **casts from a client** names the cast sampler (item 702), never a raw `client.sh key` loop:
+   `tools/client-testing/cast-sampler.py <slice> <spell> <N> [--target NAME]` (or `cast-sample <spell> <N>` in a
+   `.test`) judges every cast by its `spells.cast GO|FAIL` Server.log line and exits 1 on the first miss; the
+   slice's own `configs/worldserver.conf` needs `Logger.spells.cast=3,Server`.
    The same grilling produces the **live-verification plan** (item 611; user 2026-10-16: "Full plan asked"): draft
    the steps run on live after delivery - each command, its expected output - and the verdict `auto` (an agent
    alone: `tools/status/status`, `observe live db|console|logs`, startcheck, `.wth` client-rpc) or `human` (the

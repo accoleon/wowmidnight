@@ -42,6 +42,20 @@ out="$(python3 tools/client-testing/read-state.py --selftest 2>&1)"; rc=$?
 [ $rc -eq 0 ] && note "read-state.py --selftest (the encoder/decoder pair)" \
               || { bad "read-state.py --selftest"; printf '%s\n' "$out" | tail -20; }
 
+# The cast sampler (item 702) over its recorded log: N landed casts, then each kind of deliberate miss
+# (a FAIL verdict, silence, an override's other id) must abort at that cast with no further key press.
+out="$(python3 tools/client-testing/cast-sampler.py --selftest 2>&1)"; rc=$?
+[ $rc -eq 0 ] && note "cast-sampler.py --selftest ($(printf '%s' "$out" | grep -c '^ok  ') assertions over the recorded log)" \
+              || { bad "cast-sampler.py --selftest"; printf '%s\n' "$out" | grep '^FAIL' | head -5; }
+castt="$(mktemp --suffix=.test)"; printf '%s\n' "cast-sample 35395 3 --target 'Training Dummy'" >"$castt"
+if out="$(python3 tools/client-testing/client-actions.py --slice selftest --dry-run test "$castt" 2>&1)" \
+   && grep -qF -- "cast-sampler.py selftest 35395 3 --target 'Training Dummy'" <<<"$out"; then
+    note "cast-sample DSL verb expands to cast-sampler.py"
+else
+    bad "cast-sample DSL verb"; printf '%s\n' "$out" | tail -5
+fi
+rm -f "$castt"
+
 # The screen-state classifier over its labelled fixture: the ring vote, the list's Back button and
 # the loading frame's letterbox, each against the labels a human gave one frame at a time.
 out="$(python3 tools/client-testing/screen-state.py --selftest 2>&1)"; rc=$?
