@@ -2901,11 +2901,11 @@ def _item_what(root, num):
 
 
 def notify(root, num, state, what=None):
-    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored. A CLI run from a linked
-    worktree never pops one (item 673: a pre-commit check in a tooling worktree fired a false popup); it reads
-    and reconciles the same shared master (item 721), so the main checkout's own reads raise the popup."""
+    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored. A linked worktree root
+    never pops one (item 673: a pre-commit check in a tooling worktree fired a false popup), even though it now
+    reads and reconciles the same shared master (item 721)."""
     import shlex
-    if _linked_worktree(_script_repo_root()) or _linked_worktree(root):
+    if _linked_worktree(root):
         return
     try:
         if what is None:
