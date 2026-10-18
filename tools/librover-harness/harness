@@ -1,0 +1,271 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "jsonschema>=4.21,<5", "lupa>=2.2,<3"]
+# ///
+"""LibRover Lua harness (item 680, umbrella 678, contract docs/librover-port.md).
+
+Runs LibRover's real engine + data in-process under lupa's bundled LuaJIT with the WoW API stubbed
+(lua/loader.lua, lua/stubs.lua) and answers one case file with a route JSON (oracle "lua").
+
+  harness route <case.json>      one route JSON on stdout, diagnostics on stderr
+  harness validate <route.json>  validate a route against schemas/route.schema.json
+
+Exit status is the verdict: 0 found a route / valid, 1 no route or an UNSTUBBED hit / invalid, 2 usage or runtime error.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+import click
+from jsonschema import Draft202012Validator
+
+HERE = Path(__file__).resolve().parent
+ADDON_REL = "client/_retail_/Interface/AddOns/ZygorGuidesViewer"
+ADDON_NAME = "ZygorGuidesViewer"
+
+
+class Unstubbed(Exception):
+    pass
+
+
+def roots() -> list[Path]:
+    """The worktree, then the main checkout: client/ and data/ symlinks may only exist in the latter."""
+    top = Path(subprocess.check_output(["git", "-C", str(HERE), "rev-parse", "--show-toplevel"], text=True).strip())
+    common = Path(subprocess.check_output(["git", "-C", str(HERE), "rev-parse", "--git-common-dir"], text=True).strip())
+    if not common.is_absolute():
+        common = (top / common).resolve()
+    out = [top]
+    if common.parent != top:
+        out.append(common.parent)
+    return out
+
+
+def find_root(rel: str) -> Path:
+    for r in roots():
+        if (r / rel).exists():
+            return r
+    raise click.ClickException(f"{rel} not found under {[str(r) for r in roots()]}")
+
+
+def ci_resolve(base: Path, rel: str) -> Path:
+    """Resolve a Windows-style, case-insensitive relative path (as in the addon's .xml files)."""
+    cur = base
+    for part in rel.replace("\\", "/").split("/"):
+        if part in ("", "."):
+            continue
+        if part == "..":
+            cur = cur.parent
+            continue
+        nxt = cur / part
+        if not nxt.exists():
+            m = [c for c in cur.iterdir() if c.name.lower() == part.lower()]
+            if not m:
+                raise click.ClickException(f"missing addon file: {cur / part}")
+            nxt = m[0]
+        cur = nxt
+    return cur
+
+
+def expand_xml(xml_path: Path, out: list) -> None:
+    """Flatten a lib.xml / Libs.xml into [('file', Path) | ('code', text)] in load order."""
+    root = ET.parse(xml_path).getroot()
+    for el in root:
+        tag = el.tag.split("}")[-1]
+        if tag == "Script":
+            if el.get("file"):
+                out.append(("file", ci_resolve(xml_path.parent, el.get("file"))))
+            elif (el.text or "").strip():
+                out.append(("code", el.text))
+        elif tag == "Include":
+            p = ci_resolve(xml_path.parent, el.get("file"))
+            if p.suffix.lower() == ".xml":
+                expand_xml(p, out)
+            else:
+                out.append(("file", p))
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+# DB2 -> plain tables for the Lua stubs (via wowdb2's reader module; no new DB2 parser)
+
+def load_db2(root: Path) -> dict:
+    sys.path.insert(0, str(root / "dev-tools" / "wowdb2"))
+    os.environ.setdefault("WOWDB2_DATA_DIR", str(root / "data" / "dbc" / "enUS"))
+    import wowdb2
+    uimap, assign, children = {}, {}, {}
+    for r in wowdb2.open_table("UiMap").records:
+        d = r.as_dict()
+        uimap[r.id] = {"name": d["Name"], "parent": d["ParentUiMapID"], "type": d["Type"], "system": d["System"], "flags": d["Flags"], "ct": d["ContentTuningID"]}
+    tuning = {r.id: (r["MinLevel"], r["MaxLevel"]) for r in wowdb2.open_table("ContentTuning").records}
+    for i, u in uimap.items():
+        if u["ct"] in tuning and tuning[u["ct"]][0] > 0:
+            u["minlevel"], u["maxlevel"] = tuning[u["ct"]]
+    for r in wowdb2.open_table("UiMapAssignment").records:
+        d = r.as_dict()
+        assign.setdefault(d["UiMapID"], []).append({
+            "map": d["MapID"], "order": d["OrderIndex"], "area": d["AreaID"], "wmo": d["WmoGroupID"],
+            "umin_x": d["UiMinX"], "umin_y": d["UiMinY"], "umax_x": d["UiMaxX"], "umax_y": d["UiMaxY"],
+            "rmin_x": min(d["Region1X"], d["Region2X"]), "rmax_x": max(d["Region1X"], d["Region2X"]),
+            "rmin_y": min(d["Region1Y"], d["Region2Y"]), "rmax_y": max(d["Region1Y"], d["Region2Y"]),
+        })
+    for k in assign:
+        assign[k].sort(key=lambda a: (a["order"], a["wmo"]))
+    for i, u in uimap.items():
+        children.setdefault(u["parent"], []).append(i)
+    maps = {}
+    for r in wowdb2.open_table("Map").records:
+        d = r.as_dict()
+        maps[r.id] = {"name": d["MapName"], "instance_type": d["InstanceType"], "parent": d["ParentMapID"]}
+    taxi = {}
+    for r in wowdb2.open_table("TaxiNodes").records:
+        d = r.as_dict()
+        taxi[r.id] = {"name": d["Name"], "x": d["PosX"], "y": d["PosY"], "z": d["PosZ"], "continent": d["ContinentID"], "flags": d["Flags"]}
+    return {"uimap": uimap, "assign": assign, "children": children, "maps": maps, "taxi": taxi}
+
+
+def to_lua(lua, v):
+    if isinstance(v, dict):
+        return lua.table_from({k: to_lua(lua, x) for k, x in v.items()})
+    if isinstance(v, (list, tuple)):
+        return lua.table_from([to_lua(lua, x) for x in v])
+    return v
+
+
+# ---------------------------------------------------------------------------------------------------------------------
+
+def run_case(case: dict, log, raw_instances: bool = False) -> dict:
+    from lupa.luajit21 import LuaRuntime
+
+    root = find_root(ADDON_REL)
+    addon = root / ADDON_REL
+    t0 = time.time()
+    db = load_db2(find_root("data/dbc/enUS"))
+    log(f"db2 loaded {time.time() - t0:.1f}s")
+
+    lua = LuaRuntime(unpack_returned_tuples=True, encoding="utf-8")
+    H = lua.table_from({
+        "log": lambda s: log(f"[lua] {s}"),
+        "now_utc": int(time.time()),
+        "discover": bool(os.environ.get("HARNESS_DISCOVER")),
+        "raw_instances": raw_instances,
+    })
+    for k, v in db.items():
+        H[k] = to_lua(lua, v)
+    boot = lua.eval("function(src, name) return assert(loadstring(src, name)) end")
+    loader = boot((HERE / "lua" / "loader.lua").read_text(), "@loader.lua")
+    api = loader(H, str(HERE / "lua" / "stubs.lua"))
+    api.install(to_lua(lua, case))
+
+    E = api.E
+    zgv = E.ZygorGuidesViewer
+    plan: list = []
+    libs = addon / "Libs"
+    # Libs/Libs.xml order, restricted to the real libraries the engine needs (the rest of that file is UI/Ace);
+    # then Libs-Retail/Libs.xml (LibTaxi data + LibTaxi, LibRover data, caches, engine) exactly as the xml gives it.
+    plan += [("file", libs / "LibStub" / "LibStub.lua"), ("hook", "stub_libs")]
+    expand_xml(libs / "CallbackHandler-1.0" / "CallbackHandler-1.0.xml", plan)
+    plan += [("hook", "before_hbd"), ("file", libs / "HereBeDragons" / "HereBeDragons-2.0.lua"), ("hook", "after_hbd")]
+    expand_xml(addon / "Libs-Retail" / "Libs.xml", plan)
+    t1 = time.time()
+    for kind, item in plan:
+        try:
+            if kind == "hook":
+                api.hooks[item]()
+            elif kind == "file":
+                api.load_file(str(item), ADDON_NAME, zgv)
+            else:
+                api.load_text(item, "inline", ADDON_NAME, zgv)
+        except Exception as e:
+            raise_unstubbed(e, f"loading {item}")
+    log(f"addon files loaded {time.time() - t1:.1f}s ({len(plan)} chunks)")
+    t2 = time.time()
+    try:
+        result = api.drive(case)
+    except Exception as e:
+        raise_unstubbed(e, "driving startup/search")
+    finally:
+        if any(True for _ in api.unstubbed.items()):
+            log("UNSTUBBED hit: " + ", ".join(f"{k}x{v}" for k, v in api.unstubbed.items()))
+    log(f"startup+search {time.time() - t2:.1f}s")
+    out = from_lua(result)
+    out["hops"] = out.get("hops") or []
+    for h in out["hops"]:
+        h.setdefault("content_key", None)   # s10 item 3: the key comes from compiler output later
+    return out
+
+
+def from_lua(v):
+    """Lua table -> dict / list (a table with keys 1..n is a list)."""
+    if not hasattr(v, "items"):
+        return v
+    items = list(v.items())
+    if items and all(isinstance(k, int) for k, _ in items) and sorted(k for k, _ in items) == list(range(1, len(items) + 1)):
+        return [from_lua(x) for _, x in sorted(items)]
+    return {str(k): from_lua(x) for k, x in items}
+
+
+def raise_unstubbed(e: Exception, where: str):
+    msg = str(e)
+    m = re.search(r"UNSTUBBED: [\w.:\[\]\"' -]+", msg)
+    if m:
+        raise Unstubbed(f"{m.group(0)} ({where})\n{msg[:1500]}")
+    raise RuntimeError(f"{where}: {msg[:3000]}")
+
+
+def schema_check(doc: dict) -> list[str]:
+    schema = json.loads((HERE / "schemas" / "route.schema.json").read_text())
+    return [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in Draft202012Validator(schema).iter_errors(doc)]
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """LibRover Lua harness: route a case file under the real engine with a stubbed WoW API."""
+
+
+@cli.command()
+@click.argument("case_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("-q", "--quiet", is_flag=True, help="no diagnostics on stderr")
+@click.option("--raw-instances", is_flag=True, help="keep every hop inside an instance map (default: one hop entrance -> exit)")
+def route(case_file: Path, quiet: bool, raw_instances: bool):
+    """Print one route JSON (oracle "lua") for CASE_FILE. Exit 0 route found, 1 none / UNSTUBBED, 2 error."""
+    log = (lambda s: None) if quiet else (lambda s: click.echo(s, err=True))
+    try:
+        case = json.loads(case_file.read_text())
+        t0 = time.time()
+        out = run_case(case, log, raw_instances)
+    except Unstubbed as e:
+        click.echo(f"harness: {e}", err=True)
+        sys.exit(1)
+    except Exception as e:  # runtime error in the harness or the engine
+        click.echo(f"harness: error: {e}", err=True)
+        sys.exit(2)
+    out["oracle"] = "lua"
+    out["case_id"] = case["id"]
+    problems = schema_check(out)
+    if problems:
+        click.echo("harness: route does not match route.schema.json:\n  " + "\n  ".join(problems), err=True)
+        sys.exit(2)
+    log(f"total {time.time() - t0:.1f}s")
+    click.echo(json.dumps(out, indent=2))
+    sys.exit(0 if out["found"] else 1)
+
+
+@cli.command()
+@click.argument("route_file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def validate(route_file: Path):
+    """Validate ROUTE_FILE against schemas/route.schema.json; prints `route ok: found=<bool> hops=<n>`."""
+    doc = json.loads(route_file.read_text())
+    problems = schema_check(doc)
+    if problems:
+        click.echo("route INVALID:\n  " + "\n  ".join(problems), err=True)
+        sys.exit(1)
+    click.echo(f"route ok: found={str(doc['found']).lower()} hops={len(doc['hops'])}")
+
+
+if __name__ == "__main__":
+    cli()

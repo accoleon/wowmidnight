@@ -89,8 +89,24 @@ def check_refs(doc: Path, problems: list[str]) -> tuple[int, int]:
 
 
 @click.command()
-@click.argument("doc", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-def main(doc: Path) -> None:
+@click.argument("doc", required=False, type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--route", "route_file", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="validate one route file (e.g. harness output) against schemas/route.schema.json; prints `route ok: found=<bool> hops=<n>`")
+def main(doc: Path | None, route_file: Path | None) -> None:
+    if route_file:
+        route = json.loads(route_file.read_text())
+        schema = json.loads((HERE / "schemas" / "route.schema.json").read_text())
+        errs = [f"{'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}" for e in Draft202012Validator(schema).iter_errors(route)]
+        if errs:
+            click.echo("route INVALID", err=True)
+            for e in errs:
+                click.echo(f"  {e}", err=True)
+            sys.exit(1)
+        click.echo(f"route ok: found={str(route['found']).lower()} hops={len(route['hops'])}")
+        if not doc:
+            return
+    if not doc:
+        raise click.UsageError("give a DOC to check, or --route FILE")
     problems: list[str] = []
     nc, nr = check_schemas(problems)
     ok, total = check_refs(doc, problems)
