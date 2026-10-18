@@ -3704,6 +3704,22 @@ def starter_sql_lines():
                % (race, cls, faction, lo, hi, sqlq(STARTER_PREFIX + leaf), prio))
 
 
+# Item 616: starters whose RegisterGuide carries no `next`, so a bot that finishes one parks. Zygor gives
+# the Death Knight, Mechagnome and Lightforged starters `next="...Chromie Time"`; the Demon Hunter starter
+# (both faction copies) names none (user 2026-10-18: "Compiler override -> Chromie Time"). A guide's own
+# `next` wins over this table.
+NEXT_OVERRIDES = {
+    STARTER_PREFIX + "Demon Hunter Starter": STARTER_PREFIX + "Chromie Time",
+}
+
+
+def guide_next(record):
+    """The guide's successor: its own `next`, else the NEXT_OVERRIDES entry for a zygor guide."""
+    if record.get("next"):
+        return record["next"]
+    return NEXT_OVERRIDES.get(record["guide"]) if record["source"] == "zygor" else None
+
+
 def starter_class_rows(class_rows):
     """`class_rows` plus a `bot_guide_class` row for every class-gated starter guide the derivation missed."""
     have = {g for g, _c, _m in class_rows}
@@ -3712,6 +3728,24 @@ def starter_class_rows(class_rows):
         if row[1] and starter_guide(row) not in have:
             extra[starter_guide(row)] = (starter_guide(row), row[1], "starter")
     return list(class_rows) + [extra[g] for g in sorted(extra)]
+
+
+def next_sql_lines(records):
+    """One `bot_guide_next` INSERT per (source, guide) with a successor (a guide name can be registered
+    more than once, e.g. Leveling vs Trial files, with the same or a slightly different `next`; keep the first)."""
+    seen_next = set()
+    for r in records:
+        next_guide = guide_next(r)
+        if not next_guide or next_guide == r["guide"]:
+            continue
+        key = (r["source"], r["guide"])
+        if key in seen_next:
+            continue
+        seen_next.add(key)
+        yield (
+            "INSERT INTO bot_guide_next (source,guide,next_guide) VALUES (%s,%s,%s);\n"
+            % (sqlq(r["source"]), sqlq(r["guide"]), sqlq(next_guide))
+        )
 
 
 def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
@@ -3725,7 +3759,6 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     yield "TRUNCATE TABLE bot_guide_class;\n"
     yield "TRUNCATE TABLE bot_instance_route;\n"
     yield "TRUNCATE TABLE bot_guide_step_condition;\n"
-    seen_next = set()
     for i, r in enumerate(records):
         yield step_insert_sql(i, r)
     # Item 508: the leveling steps' conditions (a side table keyed by the step row's id).
@@ -3757,27 +3790,13 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
             % (sqlq(mp), sqlq(ordinal), sqlq(x), sqlq(y), sqlq(radius),
                sqlq(label), sqlq(source))
         )
-    # One guide -> next-guide row per guide (a guide name can be
-    # registered more than once, e.g. Leveling vs Trial files, with the
-    # same or a slightly different `next`; keep the first).
     # Item 250: the class each guide is locked to, if any (the rule at the top of this module).
     for guide, cls, marker in starter_class_rows(class_rows):
         yield (
             "INSERT INTO bot_guide_class (guide, class, source) VALUES (%s,%d,%s);\n"
             % (sqlq(guide), cls, sqlq(marker))
         )
-    for r in records:
-        next_guide = r.get("next")
-        if not next_guide or next_guide == r["guide"]:
-            continue
-        key = (r["source"], r["guide"])
-        if key in seen_next:
-            continue
-        seen_next.add(key)
-        yield (
-            "INSERT INTO bot_guide_next (source,guide,next_guide) VALUES (%s,%s,%s);\n"
-            % (sqlq(r["source"]), sqlq(r["guide"]), sqlq(next_guide))
-        )
+    yield from next_sql_lines(records)
     # Item 505 D3: the starter guides' selection rows (the compiler owns every row under the prefix).
     yield from starter_sql_lines()
 
