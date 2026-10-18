@@ -1,7 +1,7 @@
 /**
  * `wow_roadmap` — the roadmap item index, answered by the ONE implementation, as a model tool.
  *
- * `roadmap/items.sqlite` is the master: a SQLite database (`items` keyed by the item number, with a 1..5
+ * `$RUNTIME_ROOT/roadmap/items.sqlite` (outside git, item 721) is the master: a SQLite database (`items` keyed by the item number, with a 1..5
  * priority; `item_deps` the waits-on relation) and the ONLY roadmap artifact - no markdown copy of it
  * exists, so "show me the open items" is the *same table every time*. It is TOOL-ONLY: every change
  * goes through this CLI (`add`, `record`, `done`), never a hand-edit; `dump` prints the canonical JSONL.
@@ -138,7 +138,6 @@ const PARAMS = Type.Object({
     Type.String({ description: "import: the canonical JSONL file to read (default: stdin)" }),
   ),
   clearNote: Type.Optional(Type.Boolean({ description: "record: drop the status qualifier" })),
-  commit: Type.Optional(Type.Boolean({ description: "record: commit `roadmap/`" })),
   pointer: Type.Optional(
     Type.String({ description: "done/record: L<n> / D<n> / — into the frozen verbatim archive" }),
   ),
@@ -164,7 +163,7 @@ export default function wowRoadmapExtension(pi: ExtensionAPI): void {
     label: "WoW roadmap",
     description:
       "The roadmap item index, from the ONE implementation (`tools/roadmap/roadmap`, master " +
-      "`roadmap/items.sqlite`, a tool-only SQLite database). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
+      "`$RUNTIME_ROOT/roadmap/items.sqlite`, a tool-only SQLite database outside git). Ops: `list` (default: the actionable items - lifecycle open + partial - " +
       "by priority (1 first, ready before waiting, then num); the four short columns unless `brief:false`; `--all` adds parked/deferred, `--status` any " +
       "lifecycle subset, `--limit`, `--json`) · `search <pattern>` (regex over id/aliases/qualifier/what/delivered/" +
       "artifact, across every record, so a delivered item is findable) · `ids` (num, lifecycle, priority - one " +
@@ -175,7 +174,7 @@ export default function wowRoadmapExtension(pi: ExtensionAPI): void {
       "(marks an item delivered: the row leaves the open index and joins the delivered index; " +
       "--evidence is required) · `record <num> [--lifecycle …] [--verified …] " +
       "[--note …] [--evidence …] [--append-evidence …] [--qualifier …] [--what …] [--artifact …] [--priority 1-5] [--depends-on N,M] [--no-depends-on N] " +
-      "[--date …] [--commit]` (edit ONE existing record's named fields by number; a lifecycle change never needs an ordering flag; " +
+      "[--date …]` (edit ONE existing record's named fields by number; a lifecycle change never needs an ordering flag; " +
       "no --evidence required) · `import [file]` (rebuild the master from canonical JSONL - migration/" +
       "recovery) · `dump` (the master as canonical JSONL) · `check` (validate the master; exit 1 = " +
       "findings) · `next-id` · `stats`. " +

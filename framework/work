@@ -16,8 +16,8 @@ Environment:
   SRC        TrinityCore checkout (default: <repo>/trinitycore)
   BRANCH     Working branch name (default: bots)
   UPSTREAM   Upstream ref to rebase onto (default: origin/master)
-  BUNDLE     Published bundle (default: <this dir>/bots.bundle)
-  BUNDLE_COMMIT=0  publish/integrate/promote export without committing the re-export
+  BUNDLE     Published bundle (default: <this dir>/bots.bundle - an ignored symlink into
+             $RUNTIME_ROOT/framework/, item 721; publish writes through it, nothing is committed)
 """
 
 import os
@@ -39,7 +39,6 @@ SRC = Path(os.environ.get("SRC") or ROOT / "trinitycore")
 BRANCH = os.environ.get("BRANCH") or "bots"
 UPSTREAM = os.environ.get("UPSTREAM") or "origin/master"
 BUNDLE = Path(os.environ.get("BUNDLE") or SCRIPT_DIR / "bots.bundle")
-BUNDLE_COMMIT = os.environ.get("BUNDLE_COMMIT") or "1"
 GUARDS = SCRIPT_DIR / "lib" / "guards.mjs"
 READINESS_GATE = ROOT / "tools" / "stack" / "readiness.sh"
 
@@ -251,32 +250,6 @@ def seed_branch():
         die(f"could not create '{BRANCH}'")
 
 
-# The re-export commit: only framework/bots.bundle is ever staged, and the commit is PATH-SCOPED, so
-# a concurrently staged edit can never ride along. `--no-verify` skips the root pre-commit hook: this
-# is an automated re-export of a generated artifact, not a hand-made commit.
-def commit_bundle(root=None):
-    root = Path(root) if root else ROOT
-    if BUNDLE_COMMIT in ("0", "false", "no", "off"):
-        info(f"not committing the re-export (BUNDLE_COMMIT={BUNDLE_COMMIT})")
-        return
-    rc, _, _ = git_at(root, "rev-parse", "--git-dir", retcode=None, stderr=subprocess.DEVNULL)
-    if rc != 0:
-        info(f"no git repo at {root}; the re-export is not committed")
-        return
-    git_at(root, "add", "--", "framework/bots.bundle")
-    rc, _, _ = git_at(root, "diff", "--cached", "--quiet", "--", "framework/bots.bundle", retcode=None)
-    if rc == 0:
-        info(f"{root.name}: framework/bots.bundle already matches HEAD; nothing to commit")
-        return
-    sha = bundle_head()
-    if not sha:
-        die(f"the bundle at {BUNDLE} carries no refs/heads/ line to name the commit with")
-    sha = sha[:12]
-    git_at(root, "commit", "-q", "--no-verify",
-           "-m", f"framework: re-export bots.bundle @ {sha}", "--", "framework/bots.bundle")
-    info(f"{root.name}: committed framework/bots.bundle @ {sha}")
-
-
 # --- verbs --------------------------------------------------------------------------------------
 
 def cmd_start(args):
@@ -431,7 +404,6 @@ def cmd_rebase(args):
 def cmd_publish(args):
     require_repo()
     dry = "--dry-run" in args
-    do_commit = "--no-commit" not in args and not dry
     if not has_branch():
         die(f"no '{BRANCH}' branch to publish (run: ./work.sh start)")
     branch_head = gitc("rev-parse", BRANCH).strip()
@@ -442,8 +414,6 @@ def cmd_publish(args):
 
     if bundle_in_sync():
         log(f"Bundle already up to date ({count} commit(s), tip {short12(branch_head)})")
-        if do_commit:
-            commit_bundle()
         return
     if dry:
         log(f"Dry run: would write {BUNDLE.name} for {count} commit(s) (tip {short12(branch_head)})")
@@ -455,7 +425,11 @@ def cmd_publish(args):
         die(f"the branch does not contain {UPSTREAM} - run ./framework/work.sh rebase, then publish")
 
     log(f"Exporting {UPSTREAM}..{BRANCH} ({count} commit(s)) to {BUNDLE.name}")
-    tmpdir = tempfile.mkdtemp()
+    # BUNDLE is a symlink into the runtime dir (item 721): the new file goes beside the REAL path and is renamed
+    # onto it, so the link survives and the rename stays on one filesystem (atomic).
+    target = BUNDLE.resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmpdir = tempfile.mkdtemp(dir=target.parent, prefix=".bots.bundle.")
     try:
         tmp_bundle = Path(tmpdir) / "bots.bundle"
         rc, _, err = gitc("bundle", "create", str(tmp_bundle), f"{UPSTREAM}..{BRANCH}", retcode=None)
@@ -468,7 +442,7 @@ def cmd_publish(args):
         if rc != 0:
             sys.stderr.write(err)
             die("the new bundle failed its own verify")
-        shutil.move(str(tmp_bundle), str(BUNDLE))
+        os.replace(tmp_bundle, target)
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 
@@ -479,8 +453,6 @@ def cmd_publish(args):
     size = local["du"]["-h", str(BUNDLE)]().split("\t")[0]
     info(f"published {BUNDLE.name}: {size}, tip {short12(branch_head)}")
     info(f"base        : {UPSTREAM} {short12(UPSTREAM)}")
-    if do_commit:
-        commit_bundle()
     info("next: ./build-trinitycore.sh")
 
 
@@ -536,8 +508,6 @@ def cmd_integrate(args):
 
     log("Publishing the bundle")
     cmd_publish([])
-    # publish commits the re-export already; this covers the early exits (an in-sync bundle).
-    commit_bundle()
     info("next: ./work.sh promote   (rebuild the image + re-stand the live stack;")
     info("      slice stacks keep running their own binaries and are unaffected)")
 
@@ -602,9 +572,6 @@ def cmd_promote(args):
     live_bots = out.rstrip("\n")
     info(f"live bots    : {live_bots} online")
 
-    # The revision is now live: the tracked export names it too.
-    commit_bundle()
-
     log("Pruning the log directories")
     rc = run_fg(local[str(ROOT / "tools/log-retention/prune-logs.sh")])
     if rc != 0:
@@ -649,8 +616,8 @@ def cli(ctx):
     Work on a local `bots` branch, rebase it onto the upstream ref, and publish it as the thin git
     bundle the image build fetches. The gates live in the shared guards module.
 
-    Environment: SRC (the checkout), BRANCH (bots), UPSTREAM (origin/master), BUNDLE (this dir),
-    BUNDLE_COMMIT=0 (skip the re-export commit).
+    Environment: SRC (the checkout), BRANCH (bots), UPSTREAM (origin/master), BUNDLE (this dir; a symlink into
+    $RUNTIME_ROOT/framework/ - the export is a runtime artifact, never committed).
     """
     if ctx.invoked_subcommand is None:
         click.echo(ctx.get_help())
@@ -696,7 +663,7 @@ def _rebase(args):
     cmd_rebase(list(args))
 
 
-@cli.command(name="publish", help="Re-export bots.bundle from the branch and commit the re-export.",
+@cli.command(name="publish", help="Re-export bots.bundle (the runtime-dir file behind the link) from the branch; nothing is committed.",
              context_settings=_PASSTHROUGH)
 @_ARG
 def _publish(args):

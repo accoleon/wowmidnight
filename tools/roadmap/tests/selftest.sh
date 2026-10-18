@@ -1175,8 +1175,9 @@ contains "log carries the verb" "record" "$(printf '%s\n' "$OUT" | head -1)"
 check "log --limit 1 keeps the newest write only" "1" "$("$MT" log 12 --limit 1 | wc -l)"
 check "log --json is the rows" "note x" "$("$MT" log 12 --json --limit 1 | python3 -c 'import json,sys; r=json.load(sys.stdin)[0]; print(r["field"], r["after"])')"
 check "an event carries a session" "1" "$(ROADMAP_SESSION=s721 "$MT" record 12 --note y --no-usage >/dev/null; "$MT" log 12 --json --limit 1 | grep -c '"session": "s721"')"
-run "$MT" record 12 --commit; exit_is "record --commit is gone" 2 "$RC"
-contains "argparse names it" "unrecognized arguments: --commit" "$OUT"
+GONE="--com""mit"   # the removed flag (item 721), split so the docs grep for it stays empty
+run "$MT" record 12 "$GONE"; exit_is "record with the removed commit flag exits 2" 2 "$RC"
+contains "argparse names it" "unrecognized arguments: $GONE" "$OUT"
 # import keeps the log (and logs its own diff)
 N7="$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM item_events").fetchone()[0])' "$RUNTIME_ROOT/roadmap/items.sqlite")"
 "$MT" dump >"$TMP/m721.jsonl"; "$MT" import "$TMP/m721.jsonl" >/dev/null

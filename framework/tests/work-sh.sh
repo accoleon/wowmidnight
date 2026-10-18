@@ -55,7 +55,7 @@ OUT=""; ERR=""; RC=0
 run() { "$@" >"$FIX/last.out" 2>"$FIX/last.err"; RC=$?; OUT="$(<"$FIX/last.out")"; ERR="$(<"$FIX/last.err")"; }
 
 # wsh <root> <work.sh args...>: run the fixture's work.sh copy from its repo root, with the fixture
-# env. WSH_ENV carries extra env (e.g. BUNDLE_COMMIT=0) for one call.
+# env. WSH_ENV carries extra env (e.g. BUNDLE=...) for one call.
 WSH_ENV=()
 wsh() {
     local r="$1"; shift
@@ -106,7 +106,8 @@ check "help -> exit 0" "$RC" "0"
 has   "help prints the usage" "$OUT" "Usage:"
 has   "help lists start" "$OUT" "start"
 has   "help lists promote" "$OUT" "promote"
-has   "help lists the environment" "$OUT" "BUNDLE_COMMIT=0"
+has   "help lists the environment" "$OUT" "BUNDLE (this dir; a symlink"
+hasnt "help names no bundle commit (item 721)" "$OUT" "BUNDLE_COMMIT"
 hasnt "help runs no command" "$OUT" "=== trinitycore/ status ==="
 run wsh "$R" -h
 check "-h -> exit 0" "$RC" "0"
@@ -275,7 +276,6 @@ PB="$FIX/publish/root"; make_root "$REPO" "$PB" "$BIN"
 run wsh "$PB" publish
 check "publish <no change> -> exit 0" "$RC" "0"
 has   "publish reports an up-to-date bundle" "$OUT" "Bundle already up to date (1 commit(s), tip <SHA>)"
-has   "publish reports nothing to commit" "$OUT" "already matches HEAD"
 printf 'd\n' > "$PB/trinitycore/docs/dry.txt"
 git -C "$PB/trinitycore" add -A
 git -C "$PB/trinitycore" commit -qm "bots: dry"
@@ -291,43 +291,31 @@ git -C "$PB/trinitycore" add -A
 git -C "$PB/trinitycore" commit -qm "bots: pub"
 printf 'staged\n' > "$PB/added.txt"
 git -C "$PB" add added.txt
-printf 'modified\n' >> "$PB/notes.txt"
 HEAD_BEFORE="$(git -C "$PB" rev-parse HEAD)"
 run wsh "$PB" publish
 check "publish <export> -> exit 0" "$RC" "0"
 has   "publish announces the export" "$OUT" "Exporting origin/master..bots"
 has   "publish reports the published file" "$OUT" "published bots.bundle:"
-has   "publish commits the re-export" "$OUT" "committed framework/bots.bundle @ <SHA>"
-check "publish advanced the root repo" "$([ "$(git -C "$PB" rev-parse HEAD)" != "$HEAD_BEFORE" ] && echo yes || echo no)" "yes"
-check "the publish commit touched ONLY the bundle" "$(git -C "$PB" diff-tree --no-commit-id --name-only -r HEAD | tr '\n' ' ')" "framework/bots.bundle "
+hasnt "publish commits nothing (item 721: a runtime artifact)" "$OUT" "committed framework/bots.bundle"
+check "publish leaves the root repo HEAD alone" "$(git -C "$PB" rev-parse HEAD)" "$HEAD_BEFORE"
 check "an unrelated staged file stays staged" "$(git -C "$PB" diff --cached --name-only)" "added.txt"
-check "an unrelated staged file is not committed" "$(git -C "$PB" diff-tree --no-commit-id --name-only -r HEAD | grep -c added.txt || true)" "0"
-check "an unrelated modification stays unstaged" "$(git -C "$PB" status --porcelain -- notes.txt)" " M notes.txt"
 check "the bundle names the new branch tip" "$(git -C "$PB/trinitycore" bundle list-heads "$PB/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$PB/trinitycore" rev-parse bots)"
 run wsh "$PB" publish
 check "a second publish -> exit 0" "$RC" "0"
 has   "a second publish is a no-op" "$OUT" "Bundle already up to date"
-has   "a second publish finds nothing to commit" "$OUT" "already matches HEAD"
-printf 'n\n' > "$PB/trinitycore/docs/nc.txt"
-git -C "$PB/trinitycore" add -A
-git -C "$PB/trinitycore" commit -qm "bots: nc"
-HEAD_BEFORE="$(git -C "$PB" rev-parse HEAD)"
-run wsh "$PB" publish --no-commit
-check "publish --no-commit -> exit 0" "$RC" "0"
-has   "publish --no-commit still exports" "$OUT" "published bots.bundle:"
-check "publish --no-commit made no commit" "$(git -C "$PB" rev-parse HEAD)" "$HEAD_BEFORE"
-check "publish --no-commit leaves the bundle modified" "$(git -C "$PB" status --porcelain -- framework/bots.bundle)" " M framework/bots.bundle"
+# item 721: BUNDLE is an absolute symlink into the runtime dir; publish writes THROUGH it (the link stays a link)
+mkdir -p "$FIX/publish/runtime/framework"
+mv "$PB/framework/bots.bundle" "$FIX/publish/runtime/framework/bots.bundle"
+ln -s "$FIX/publish/runtime/framework/bots.bundle" "$PB/framework/bots.bundle"
 printf 'z\n' > "$PB/trinitycore/docs/bc.txt"
 git -C "$PB/trinitycore" add -A
 git -C "$PB/trinitycore" commit -qm "bots: bc"
-HEAD_BEFORE="$(git -C "$PB" rev-parse HEAD)"
-WSH_ENV=(BUNDLE_COMMIT=0)
 run wsh "$PB" publish
-WSH_ENV=()
-check "BUNDLE_COMMIT=0 -> exit 0" "$RC" "0"
-has   "BUNDLE_COMMIT=0 still exports" "$OUT" "published bots.bundle:"
-hasnt "BUNDLE_COMMIT=0 commits nothing" "$OUT" "committed framework/bots.bundle"
-check "BUNDLE_COMMIT=0 made no commit" "$(git -C "$PB" rev-parse HEAD)" "$HEAD_BEFORE"
+check "publish through a symlinked BUNDLE -> exit 0" "$RC" "0"
+check "the bundle path is still a symlink" "$([ -L "$PB/framework/bots.bundle" ] && echo link || echo file)" "link"
+check "the link still names the runtime file" "$(readlink "$PB/framework/bots.bundle")" "$FIX/publish/runtime/framework/bots.bundle"
+check "the runtime file names the new branch tip" "$(git -C "$PB/trinitycore" bundle list-heads "$FIX/publish/runtime/framework/bots.bundle" | awk '/refs\/heads\/bots/ {print $1}')" "$(git -C "$PB/trinitycore" rev-parse bots)"
+check "publish leaves no temp file beside the runtime file" "$(find "$FIX/publish/runtime/framework" -mindepth 1 -name '.bots.bundle.*' | wc -l | tr -d ' ')" "0"
 
 echo "================ integrate ================"
 IN="$FIX/integrate/root"; make_root "$REPO" "$IN" "$BIN"
@@ -429,15 +417,13 @@ check "promote --check <dirty tree> -> exit 1" "$RC" "1"
 has   "promote --check names the failed gate" "$ERR" "the promotion checks failed"
 has   "promote --check reports the dirty tree" "$OUT" "uncommitted change"
 git -C "$PR/trinitycore" checkout -q -- src/keep.cpp
-# A bundle in sync but not yet committed in the outer repo (exactly the state promote commits).
+# A bundle in sync (item 721: published, never committed - promote commits nothing either).
 printf 'p\n' > "$PR/trinitycore/docs/promote.txt"
 git -C "$PR/trinitycore" add -A
 git -C "$PR/trinitycore" commit -qm "bots: promote"
-WSH_ENV=(BUNDLE_COMMIT=0)
 run wsh "$PR" publish
-WSH_ENV=()
-check "the pre-promote publish (uncommitted) -> exit 0" "$RC" "0"
-check "the bundle is in sync but uncommitted" "$(git -C "$PR" status --porcelain -- framework/bots.bundle)" " M framework/bots.bundle"
+check "the pre-promote publish -> exit 0" "$RC" "0"
+HEAD_BEFORE="$(git -C "$PR" rev-parse HEAD)"
 : > "$FIX/calls.log"
 run wsh "$PR" promote
 check "promote <full> -> exit 0" "$RC" "0"
@@ -445,7 +431,7 @@ has   "promote rebuilds the image" "$OUT" "Rebuilding the local image from the c
 has   "promote re-stands the live stack" "$OUT" "Re-standing the live stack"
 has   "promote waits for the boot marker" "$OUT" "ok (boot line"
 has   "promote reports the live binary" "$OUT" "binary now   :"
-has   "promote commits the re-export" "$OUT" "committed framework/bots.bundle @ <SHA>"
+hasnt "promote commits no re-export" "$OUT" "committed framework/bots.bundle"
 has   "promote prunes the logs" "$OUT" "Pruning the log directories"
 BUILD_IDX="$(grep -n 'build-trinitycore.sh $' "$FIX/calls.log" | head -1 | cut -d: -f1)"
 COMPOSE_IDX="$(grep -n 'up -d --force-recreate worldserver bnetserver' "$FIX/calls.log" | head -1 | cut -d: -f1)"
@@ -455,8 +441,7 @@ check "promote re-stood before the readiness read" "$([ -n "$COMPOSE_IDX" ] && [
 check "promote called the exact compose command" "$(grep -c "docker compose -f $PR/docker-compose.yml up -d --force-recreate worldserver bnetserver" "$FIX/calls.log" || true)" "1"
 check "promote called prune-logs" "$(grep -c 'prune-logs.sh' "$FIX/calls.log" || true)" "1"
 check "prune-logs is the LAST recorded call" "$(tail -1 "$FIX/calls.log" | grep -c 'prune-logs.sh' || true)" "1"
-check "the promote commit touched ONLY the bundle" "$(git -C "$PR" diff-tree --no-commit-id --name-only -r HEAD | tr '\n' ' ')" "framework/bots.bundle "
-check "the re-export is committed and clean" "$(git -C "$PR" status --porcelain -- framework/bots.bundle)" ""
+check "promote leaves the root repo HEAD alone" "$(git -C "$PR" rev-parse HEAD)" "$HEAD_BEFORE"
 touch "$PR/build-fail"
 : > "$FIX/calls.log"
 run wsh "$PR" promote

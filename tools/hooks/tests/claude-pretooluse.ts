@@ -79,7 +79,8 @@ check("slice: edit live conf", edit(`${ROOT}/configs/worldserver.conf`, "wow_sli
 check("slice: scratch outside repo", edit("/tmp/x/notes.md", "wow_slice"), "allow");
 check("tooling: edit tools", edit(`${ROOT}/tools/observe/observe`, "wow_tooling"), "allow");
 check("tooling: edit trinitycore", edit(`${ROOT}/trinitycore/src/a.cpp`, "wow_tooling"), "deny");
-check("tooling: roadmap master", edit(`${ROOT}/roadmap/items.sqlite`, "wow_tooling"), "deny");
+// item 721: roadmap/items.sqlite is no longer a live surface (the master left git; the CLI gates worktree writes)
+check("tooling: roadmap path is not a live surface", edit(`${ROOT}/roadmap/items.sqlite`, "wow_tooling"), "allow");
 
 // reads
 check("read small file", { tool_name: "Read", tool_input: { file_path: `${ROOT}/check.sh` } }, "allow");

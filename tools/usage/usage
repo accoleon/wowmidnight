@@ -38,7 +38,7 @@ one when a prompt names exactly one open item (`item N`, `#N`, `roadmap N`, `wor
 open item number) and closes this session's other open main segments; the SessionEnd hook
 (`on-session-end`) closes this session's. A run-end `handback --hook`/`--run-end` (SubagentStop, delegate) never touches a main
 mark. Fallback: the status line appends every reading to $STATE/usage-history.jsonl, so
-`mark <item> start --route main --from-transcript` (run by `roadmap record --commit` when no mark exists)
+`mark <item> start --route main --from-transcript` (run by `roadmap record` when no mark exists)
 opens the mark at the first prompt of this session's transcript naming the item, priced from the history.
 
 Exit: 0 ok, 2 usage/no mark, 3 quota data unavailable.

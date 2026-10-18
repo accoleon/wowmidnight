@@ -18,7 +18,7 @@
  *
  * `--item N` (roadmap 423) also writes the run to the master: `roadmap run add N --route deepseek …` with the
  * agent, model, wall-clock start/end, calls, tokens and the real $ (source `delegate:<log>`; fail-soft), and
- * opens the item's quota mark itself (`usage mark N start --if-absent`), so `roadmap record --commit` gets
+ * opens the item's quota mark itself (`usage mark N start --if-absent`), so `roadmap record` gets
  * its run/orchestration split with no manual step. The PreToolUse hook refuses a delegate call without it.
  *
  * `--route claude` (roadmap 572) runs the agent as a background `claude -p` on the claude-personal config dir
@@ -695,7 +695,7 @@ async function main(argv: string[]): Promise<number> {
     turns > 0 ? `\ndelegate cost: $${cost.toFixed(4)}, ${turns} calls, model ${useModel}` : "\ndelegate cost: unavailable",
   );
   // `usage handback --run-end N` marks the run's end on item N's quota mark only (item 582), so
-  // `roadmap record --commit` splits the Pro delta into the run and the orchestration after it.
+  // `roadmap record` splits the Pro delta into the run and the orchestration after it.
   // Fail-soft: no mark, a main mark or no reading is no line.
   if (item !== undefined && turns > 0) {
     const ra = spawnSync(

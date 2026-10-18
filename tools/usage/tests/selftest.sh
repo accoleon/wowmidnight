@@ -128,7 +128,7 @@ run "$TOOL" pi "$J"
 check "pi cost sum" 'delegate cost: $0.0125, 2 calls, model deepseek-flash' "$OUT"
 run "$TOOL" pi "$TMP/missing.jsonl"; contains "pi missing -> unavailable" "unavailable" "$OUT"
 
-# ---- roadmap record --commit hook, in a throwaway git repo with a tool-built master
+# ---- roadmap record's usage step (every record, item 721), in a throwaway git repo with a tool-built master
 R="$TMP/repo"
 mkdir -p "$R"
 git -C "$R" init -q
@@ -141,31 +141,31 @@ EOT
 put_input 26 9060 8 $((DAY * 3))
 run "$TOOL" mark 10 start --route sonnet
 put_input 31 9060 9 $((DAY * 3))
-run "$ROADMAP" --root "$R" record 10 --append-evidence "did it" --commit; exit_is "record with mark" 0 "$RC"
+run "$ROADMAP" --root "$R" record 10 --append-evidence "did it"; exit_is "record with mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
 contains "evidence has delta" "did it; pro 5h 26→31% wk 8→9% [mark " "$OUT"
 if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=0; else RC=1; fi; exit_is "open item keeps the mark" 0 "$RC"
 run "$TOOL" handback 10
 put_input 33 9060 9 $((DAY * 3))
-run "$ROADMAP" --root "$R" record 10 --append-evidence "landed" --commit; exit_is "second record" 0 "$RC"
+run "$ROADMAP" --root "$R" record 10 --append-evidence "landed"; exit_is "second record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
 contains "segment rewritten in place" "did it; pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%) [mark " "$OUT"
 check "one segment per mark" "1" "$(grep -o 'pro 5h' <<<"$OUT" | wc -l | tr -d ' ')"
 put_input 34 9060 9 $((DAY * 3))
-run "$ROADMAP" --root "$R" record 10 --lifecycle delivered --commit; exit_is "delivering record" 0 "$RC"
+run "$ROADMAP" --root "$R" record 10 --lifecycle delivered; exit_is "delivering record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
 contains "final segment" "pro 5h 26→34%" "$OUT"
 if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=1; else RC=0; fi; exit_is "delivered consumes the mark" 0 "$RC"
-run "$ROADMAP" --root "$R" record 11 --append-evidence "plain" --commit; exit_is "record without mark" 0 "$RC"
+run "$ROADMAP" --root "$R" record 11 --append-evidence "plain"; exit_is "record without mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "no delta without mark" "pro 5h" "$OUT"
 run "$TOOL" mark 11 start --route sonnet
-run "$ROADMAP" --root "$R" record 11 --append-evidence "more" --no-usage --commit; exit_is "--no-usage record" 0 "$RC"
+run "$ROADMAP" --root "$R" record 11 --append-evidence "more" --no-usage; exit_is "--no-usage record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "--no-usage skips delta" "pro 5h" "$OUT"
 if [ -e "$WOW_STATE_DIR/usage-marks/11.json" ]; then RC=0; else RC=1; fi; exit_is "--no-usage keeps mark" 0 "$RC"
 rm -f "$IN"
-run "$ROADMAP" --root "$R" record 11 --append-evidence "nodata" --commit; exit_is "record with mark but no data" 0 "$RC"
+run "$ROADMAP" --root "$R" record 11 --append-evidence "nodata"; exit_is "record with mark but no data" 0 "$RC"
 
 # ---- item 423: usage delta --json, session-scoped usd, and the mark mirrored into item_runs
 # put_full <h5%> <wk%> <usd> <session_id> <model>: a status-line input with cost and session
@@ -202,21 +202,21 @@ run "$TOOL" delta 12 --json
 check "usd is NULL when the session changed" "None" "$(printf '%s' "$OUT" | jget after.usd)"
 check "and says why" "session changed" "$(printf '%s' "$OUT" | jget after.note)"
 
-# roadmap record --commit writes both rows, keyed by the mark, and a repeat rewrites them in place
+# roadmap record writes both rows, keyed by the mark, and a repeat rewrites them in place
 put_full 43 11 1.80 s1 claude-opus-5
-run "$ROADMAP" --root "$R" record 12 --append-evidence "first" --commit; exit_is "record 12" 0 "$RC"
+run "$ROADMAP" --root "$R" record 12 --append-evidence "first"; exit_is "record 12" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 12 --json
 check "two rows: run + orchestration" "orchestration,run" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(r["phase"] for r in json.load(sys.stdin))))')"
 check "run row carries the route, model, usd, pct" "sonnet,claude-sonnet-5-5,0.5,0.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="run"][0]; print(r["route"],r["model"],r["usd_api"],r["pro_wk_pct"],sep=",")')"
 check "orchestration row is main on the status-line model" "main,claude-opus-5,0.3,1.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="orchestration"][0]; print(r["route"],r["model"],r["usd_api"],r["pro_wk_pct"],sep=",")')"
 check "source is keyed by the mark" "1" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len({r["source"] for r in json.load(sys.stdin)}))')"
 put_full 45 12 2.30 s1 claude-opus-5
-run "$ROADMAP" --root "$R" record 12 --append-evidence "second" --commit; exit_is "record 12 again" 0 "$RC"
+run "$ROADMAP" --root "$R" record 12 --append-evidence "second"; exit_is "record 12 again" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 12 --json
 check "idempotent: still two rows" "2" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
 check "orchestration rewritten in place" "0.8,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="orchestration"][0]; print(r["usd_api"],r["pro_wk_pct"],sep=",")')"
 put_full 45 12 0.10 s9 claude-opus-5
-run "$ROADMAP" --root "$R" record 12 --append-evidence "third" --commit; exit_is "record after a session change" 0 "$RC"
+run "$ROADMAP" --root "$R" record 12 --append-evidence "third"; exit_is "record after a session change" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 12 --json
 check "session change: usd NULL, noted, still two rows" "2,None,session changed" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=[x for x in d if x["phase"]=="orchestration"][0]; print(len(d),r["usd_api"],r["note"],sep=",")')"
 run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 2 |" "$OUT"
@@ -225,7 +225,7 @@ run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 2 |" "$
 put_full 50 12 5.00 s1 claude-opus-5
 run "$TOOL" mark 13 start --route deepseek --model deepseek-flash
 put_full 51 12 5.25 s1 claude-opus-5
-run "$ROADMAP" --root "$R" record 13 --append-evidence "no handback" --commit; exit_is "record 13" 0 "$RC"
+run "$ROADMAP" --root "$R" record 13 --append-evidence "no handback"; exit_is "record 13" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 13 --json
 check "no handback: one open run row, deepseek usd left to the delegate row" "1,run,None,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d),d[0]["phase"],d[0]["ended_at"],d[0]["usd_api"],sep=",")')"
 contains "main-session \$ during a deepseek run is noted as overlap" "main session overlapped (\$0.25 api-equiv)" "$OUT"
@@ -236,7 +236,7 @@ run "$TOOL" mark 14 start --route deepseek --model deepseek-flash --agent wow_to
 DS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 "$ROADMAP" --root "$R" run add 14 --route deepseek --model deepseek-flash --agent wow_tooling --started "$DS" --duration 300 --usd 0.09 --calls 41 --source delegate:t.jsonl >/dev/null
 run "$TOOL" handback 14
-run "$ROADMAP" --root "$R" record 14 --append-evidence "ds" --commit; exit_is "record 14" 0 "$RC"
+run "$ROADMAP" --root "$R" record 14 --append-evidence "ds"; exit_is "record 14" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 14 --json
 check "deepseek: mark row timed, delegate row keeps \$ with no duration" "True,None,0.09,True" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=[x for x in d if x["phase"]=="run" and x["source"].startswith("mark:")][0]; g=[x for x in d if x["source"].startswith("delegate:")][0]; print(m["duration_s"] is not None, g["duration_s"], g["usd_api"], "pi wall clock 300s" in g["note"], sep=",")')"
 # main-session work (user 2026-10-09): the prompt hook opens/switches/resumes main segments, SessionEnd closes
@@ -266,7 +266,7 @@ check "returning resumes: a second segment" "2" "$(printf '%s' "$OUT" | python3 
 hook "" on-session-end
 run "$TOOL" delta 150 --json
 check "SessionEnd closes the open segment" "False" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"] is None)')"
-run "$ROADMAP" --root "$R" record 150 --append-evidence "main" --commit; exit_is "record 150" 0 "$RC"
+run "$ROADMAP" --root "$R" record 150 --append-evidence "main"; exit_is "record 150" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 150 --json
 check "one main run row per segment" "2,main,main" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d), d[0]["route"], d[0]["agent"], sep=",")')"
 # the fallback: no mark, a transcript prompt naming the item, a history reading before it
@@ -286,7 +286,7 @@ run "$TOOL" mark 15 start --from-transcript --transcript "$TR"; contains "from-t
 rm -f "$WOW_STATE_DIR/usage-marks/15.json"
 printf '{"session_id":"s2","transcript_path":"%s","model":{"id":"claude-opus-5"},"cost":{"total_cost_usd":1.4},"rate_limits":{"five_hour":{"used_percentage":53,"resets_at":%s},"seven_day":{"used_percentage":20,"resets_at":%s}}}' \
     "$TR" "$((NOW + 9060))" "$((NOW + DAY * 3))" >"$IN"
-run "$ROADMAP" --root "$R" record 15 --append-evidence "fallback" --commit; exit_is "record 15" 0 "$RC"
+run "$ROADMAP" --root "$R" record 15 --append-evidence "fallback"; exit_is "record 15" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 15 --json
 check "record with no mark falls back to the transcript + history" "main,3.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)[0]; print(d["route"], d["pro_5h_pct"], sep=",")')"
 unset WOW_ROADMAP_ROOT

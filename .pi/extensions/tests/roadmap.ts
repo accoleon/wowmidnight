@@ -203,7 +203,7 @@ check(
 );
 check(
   "record edits named fields",
-  argsOf({ command: "record", key: "234", priority: 2, dependsOn: "12,40", commit: true }) === "record 234 --priority 2 --depends-on 12,40 --commit",
+  argsOf({ command: "record", key: "234", priority: 2, dependsOn: "12,40" }) === "record 234 --priority 2 --depends-on 12,40",
   argsOf({ command: "record", key: "234", priority: 2, dependsOn: "12,40", commit: true }),
 );
 check("json/root are global", argsOf({ command: "stats", json: true, root: "/x" }) === "stats --json --root /x", argsOf({ command: "stats", json: true, root: "/x" }));

@@ -3,7 +3,7 @@
  *   - `.pi/extensions/roadmap.ts`     — the `/roadmap` command (human view);
  *   - `.pi/extensions/wow_roadmap.ts` — the `wow_roadmap` model tool.
  *
- * `tools/roadmap/roadmap` is the ONE implementation (master `roadmap/items.sqlite`, tool-only;
+ * `tools/roadmap/roadmap` is the ONE implementation (master `$RUNTIME_ROOT/roadmap/items.sqlite`, outside git since item 721, tool-only;
  * `docs/roadmap-format.md`). This module owns no roadmap rule — it only locates that CLI and turns
  * a structured request into its argv, so the command, the tool, the pre-commit gate and any script
  * read the same answer.
@@ -86,7 +86,6 @@ export interface RoadmapParams {
   num?: number;
   source?: string;
   clearNote?: boolean;
-  commit?: boolean;
   pointer?: string;
   json?: boolean;
   root?: string;
@@ -155,7 +154,6 @@ export function buildRoadmapArgs(params: RoadmapParams): string[] {
     if (params.priority !== undefined) args.push("--priority", String(params.priority));
     if (params.dependsOn) args.push("--depends-on", params.dependsOn);
     if (params.date) args.push("--date", params.date);
-    if (params.commit) args.push("--commit");
   }
   if (params.command === "done") {
     if (!params.evidence) throw new Error("wow_roadmap done: `evidence` is required");
@@ -182,7 +180,6 @@ export function buildRoadmapArgs(params: RoadmapParams): string[] {
     if (params.noDependsOn) args.push("--no-depends-on", params.noDependsOn);
     if (params.pointer) args.push("--pointer", params.pointer);
     if (params.date) args.push("--date", params.date);
-    if (params.commit) args.push("--commit");
   }
   return args;
 }
