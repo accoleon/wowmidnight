@@ -31,12 +31,13 @@ local _date = date or (os and os.date)
 local KEEP_JOBS = 8
 
 -------------------------------------------------------------------------------
--- world <-> UiMap. The harness' world coordinates are TrinityCore order {x north, y west}. The client's
--- C_Map vector is (x = TC y, y = TC x) (HereBeDragons: UnitPosition returns y,x and the vector is x,y);
--- ALL of the swapping lives in these two functions, so 687's first live run has one place to correct.
+-- world <-> UiMap. The harness' world coordinates are TrinityCore order {x north, y west}, and so is the client's
+-- C_Map world vector (x = TC x, y = TC y). Item 687 run 5 measured it live: the swapped order this file first
+-- assumed put every override destination mirrored across x=y (staged hop dst (4943.31,-3649.6) for the Shadow
+-- Labyrinth portal at TC (-3649.6,4943.31); EK 67,41 for a dest at EK 43,77). All world<->UiMap order lives here.
 -------------------------------------------------------------------------------
-local function toVec(tx, ty) return CreateVector2D(ty, tx) end
-local function fromVec(vec) return vec.y, vec.x end
+local function toVec(tx, ty) return CreateVector2D(tx, ty) end
+local function fromVec(vec) return vec.x, vec.y end
 
 local function worldToUi(map, x, y)
 	local ui, pos = C_Map.GetMapPosFromWorldPos(map, toVec(x, y))

@@ -114,13 +114,13 @@ _G.C_ChatInfo = {
 local UIOF = { [0] = 1, [870] = 2, [1] = 3 }
 local MAPOF = { [1] = 0, [2] = 870, [3] = 1 }
 _G.C_Map = {
-	-- the client's vector is (x = TC y, y = TC x); u runs with TC x, v with TC y
+	-- the client's vector is TC order (x = TC x, y = TC y; item 687 run 5); u runs with TC x, v with TC y
 	GetMapPosFromWorldPos = function(map, vec)
-		local tcx, tcy = vec.y, vec.x
+		local tcx, tcy = vec.x, vec.y
 		return UIOF[map], { x = (tcx + 10000) / 20000, y = (tcy + 10000) / 20000 }
 	end,
 	GetWorldPosFromMapPos = function(ui, vec)
-		return MAPOF[ui], { x = vec.y * 20000 - 10000, y = vec.x * 20000 - 10000 }
+		return MAPOF[ui], { x = vec.x * 20000 - 10000, y = vec.y * 20000 - 10000 }
 	end,
 	GetMapInfo = function(ui) return { mapID = ui, mapType = ui == 3 and 4 or 3 } end,
 	GetPlayerMapPosition = function() return { x = 0.99, y = 0.99 } end,
@@ -299,7 +299,7 @@ do
 	check(ok and r.state == "running" and r.job == "1", "route returns {job, state:running} at once", r.state)
 	check(Lib.searches == 1 and Lib.lastArgs[1] == 0 and Lib.lastArgs[7] == true and Lib.lastArgs[8] == true,
 		"FindPath(0,..., force_new, quiet) was called once with the player-position sentinel")
-	local ui, upos = C_Map.GetMapPosFromWorldPos(0, CreateVector2D(871.5, -8343.3))
+	local ui, upos = C_Map.GetMapPosFromWorldPos(0, CreateVector2D(-8343.3, 871.5))
 	local u, v = upos.x, upos.y
 	check(Lib.lastArgs[4] == ui and math.abs(Lib.lastArgs[5] - u) < 1e-9 and math.abs(Lib.lastArgs[6] - v) < 1e-9,
 		"the destination is the case's dest through C_Map.GetMapPosFromWorldPos")
@@ -330,7 +330,7 @@ do
 	local gu, gv, gm = Lib:GetPlayerPosition()
 	local pos = C_Map.GetPlayerMapPosition(2, "player")
 	local mu, mv = GetPlayerMapPosition("player")
-	local eui, eu, ev = C_Map.GetMapPosFromWorldPos(870, CreateVector2D(-1608.7, 1709.9)) -- the start, in the client's vector order
+	local eui, eu, ev = C_Map.GetMapPosFromWorldPos(870, CreateVector2D(1709.9, -1608.7)) -- the start
 	check(px == 1709.9 and py == -1608.7 and pz == 200.0 and pm == 870, "UnitPosition = start (TC order)")
 	check(gm == eui and gu == eu.x and gv == eu.y and pos.x == eu.x and pos.y == eu.y and mu == eu.x and mv == eu.y
 		and C_Map.GetBestMapForUnit("player") == eui, "all five position APIs plus Lib:GetPlayerPosition = start in UiMap terms")
@@ -366,7 +366,7 @@ do
 		tostring = tostring, math = math, table = table, string = string }
 	function API.ui_to_world(m, uu, vv)
 		local map, vec = C_Map.GetWorldPosFromMapPos(m, CreateVector2D(uu, vv))
-		return map, vec.y, vec.x
+		return map, vec.x, vec.y
 	end
 	local fn = assert(loadstring(text:sub(a, b), "@stubs.lua:encode_route"))
 	setfenv(fn, env)
