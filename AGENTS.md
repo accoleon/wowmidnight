@@ -27,7 +27,7 @@ detail lives. The long-form version it replaced is verbatim in
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
 | Python CLI tooling (uv/PEP 723, plumbum/psutil/click house style) | [`docs/python-tooling.md`](docs/python-tooling.md) |
 | dungeon kickable-caster ranking / tuning audit | `tools/dungeon-scout/dungeon-scout` (`casters`, `tuning`; `--help`) over `tools/observe/observe <target> db` + `dev-tools/wowdb2` |
-| bot-ledger quest prerequisite heads (breadcrumb classify + fix SQL) | `tools/quest-prereqs/quest-prereqs <target> classify` / `emit-sql` (`--help`) over `tools/observe/observe <target> db` |
+| bot-ledger quest prerequisite heads (breadcrumb + exclusive-group-sibling classify + fix SQL) | `tools/quest-prereqs/quest-prereqs <target> classify` / `siblings` / `emit-sql` (`--help`) over `tools/observe/observe <target> db` |
 | quest NPCs/objects with no spawn: classify + candidate spawn SQL (guide coords vs wowhead) | `tools/spawn-scout/spawn-scout` (`scan`, `sql`, `fetch`; [README](tools/spawn-scout/README.md)) |
 | rotated worldserver log retention (gzip >1 d, delete >5 d, 10 GiB cap; hourly timer) | tools/log-retention/log-retention (run/install/status; --help) |
 | client input isolation | [`docs/client-input-isolation.md`](docs/client-input-isolation.md) |

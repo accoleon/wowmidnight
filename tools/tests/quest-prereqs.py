@@ -82,5 +82,39 @@ class EmitTest(unittest.TestCase):
         self.assertEqual(self.stmts(self.sql(row(1, 2, in_same=1)), "UPDATE"), [])
 
 
+def sib(q, p, via="next", guided=1, **kw):
+    r = {"q": str(q), "q_title": "Q%d" % q, "p": str(p), "p_title": "P%d" % p, "via": via,
+         "p_breadcrumb": "0", "b": "28558", "guided": str(guided)}
+    r.update({k: str(v) for k, v in kw.items()})
+    return r
+
+
+class SiblingTest(unittest.TestCase):
+    """Item 612: a sibling of a cleared breadcrumb in the same ExclusiveGroup still gates Q."""
+
+    def test_ledger_class_after_breadcrumb(self):
+        self.assertEqual(qp.classify_row(row(27210, 26702, via="next", p_sibling=1, in_same=1)), "exclusive_sibling")
+        self.assertEqual(qp.classify_row(row(1, 2, p_board=1, p_sibling=1)), "breadcrumb")
+
+    def test_scan_filters_unguided(self):
+        rows = [sib(27003, 28295), sib(1699, 1698, via="prev", guided=0)]
+        self.assertEqual([s["q"] for s in qp.siblings(rows)], [27003])
+        self.assertEqual([s["q"] for s in qp.siblings(rows, all_heads=True)], [27003, 1699])
+
+    def test_emit_siblings(self):
+        items = qp.merge(qp.classify([row(27210, 26702, via="next", p_sibling=1)]),
+                         qp.siblings([sib(27210, 26702), sib(27003, 28295), sib(27003, 28296),
+                                      sib(1699, 1698, via="prev", p_breadcrumb=1699)], all_heads=True))
+        self.assertEqual(len(items), 4)
+        s = qp.emit_sql(items)
+        for p in (28295, 28296):
+            self.assertIn("SET NextQuestID=0 WHERE ID=%d AND NextQuestID=27003;" % p, s)
+            self.assertIn("VALUES (%d,27003) ON DUPLICATE KEY UPDATE BreadcrumbForQuestId=27003;" % p, s)
+        self.assertIn("SET NextQuestID=0 WHERE ID=26702 AND NextQuestID=27210;", s)
+        self.assertIn("SET PrevQuestID=0 WHERE ID=1699 AND PrevQuestID IN (1698,-1698);", s)
+        self.assertIn("exclusive-group sibling P 28295 'P28295' of breadcrumb 28558", s)
+        self.assertNotIn("-- REVIEW", s)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -14,11 +14,17 @@ abs of Q's quest_template_addon.PrevQuestID and (b) every quest P whose addon Ne
 prerequisite P arrives `via` prev or next. Per (Q,P) the first matching class wins:
 
   breadcrumb     P's addon BreadcrumbForQuestId>0, or P's title starts "Hero's Call"/"Warchief's Command"
+  exclusive_sibling  P shares a positive ExclusiveGroup with a breadcrumb B for Q: taking B locks P out,
+                 so Q is gated forever once B's own gate is cleared (item 612)
   class_gated    P has AllowableClasses<>0
   upstream_fail  P is a step of the same guide and has an unfixed ledger row
   unexplained    P is a step of the same guide with no ledger row (item 585's set)
   other_guide    P is a step of some other guide
   unguided       P is in no guide
+
+`siblings` is the same exclusive_sibling shape found from world data alone, ledger or not: a breadcrumb
+B (BreadcrumbForQuestId=Q, ExclusiveGroup G>0, NextQuestID<>Q) with a sibling S in G that still has
+NextQuestID=Q (via next) or is Q's PrevQuestID (via prev). `emit-sql` fixes both sets (item 612).
 
 `click` and `plumbum` are imported lazily so the pure classify/SQL helpers load under the offline
 test (tools/tests/quest-prereqs.py) with only the standard library.
@@ -33,7 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 
-CLASSES = ["breadcrumb", "class_gated", "upstream_fail", "unexplained", "other_guide", "unguided"]
+CLASSES = ["breadcrumb", "exclusive_sibling", "class_gated", "upstream_fail", "unexplained", "other_guide", "unguided"]
 
 # One row per (head Q, prerequisite P, via) with every flag the classifier needs.
 SQL = """
@@ -55,10 +61,31 @@ SELECT pre.quest_id AS q, COALESCE((SELECT t.LogTitle FROM world.quest_template 
   COALESCE((SELECT b.BreadcrumbForQuestId FROM world.quest_template_addon b WHERE b.ID=pre.p),0) AS p_breadcrumb,
   COALESCE((SELECT t.LogTitle REGEXP '^(Hero''s Call|Warchief''s Command)' FROM world.quest_template t WHERE t.ID=pre.p),0) AS p_board,
   COALESCE((SELECT b.AllowableClasses FROM world.quest_template_addon b WHERE b.ID=pre.p),0) AS p_classes,
+  EXISTS(SELECT 1 FROM world.quest_template_addon s JOIN world.quest_template_addon b
+    ON b.ExclusiveGroup=s.ExclusiveGroup AND b.ID<>s.ID
+    WHERE s.ID=pre.p AND s.ExclusiveGroup>0 AND b.BreadcrumbForQuestId=pre.quest_id) AS p_sibling,
   EXISTS(SELECT 1 FROM characters.bot_guide_step g WHERE g.quest_id=pre.p AND g.guide=pre.gk) AS in_same,
   EXISTS(SELECT 1 FROM characters.bot_guide_step g WHERE g.quest_id=pre.p) AS in_any,
   EXISTS(SELECT 1 FROM characters.bot_problematic_quests l WHERE l.quest_id=pre.p AND l.fixed=0) AS p_ledgered
 FROM pre ORDER BY pre.quest_id, pre.p, pre.via
+"""
+
+# One row per (head Q, gating sibling S, via) from world data alone; `b` lists the breadcrumbs that lock S out.
+SIBLINGS_SQL = """
+SELECT b.BreadcrumbForQuestId AS q, COALESCE(qt.LogTitle,'') AS q_title, s.ID AS p, COALESCE(st.LogTitle,'') AS p_title,
+  IF(s.NextQuestID=b.BreadcrumbForQuestId,'next','prev') AS via, s.BreadcrumbForQuestId AS p_breadcrumb,
+  GROUP_CONCAT(DISTINCT b.ID ORDER BY b.ID) AS b,
+  EXISTS(SELECT 1 FROM characters.bot_guide_step g WHERE g.quest_id=b.BreadcrumbForQuestId) AS guided
+FROM world.quest_template_addon b
+JOIN world.quest_template_addon s ON s.ExclusiveGroup=b.ExclusiveGroup AND s.ID<>b.ID
+LEFT JOIN world.quest_template_addon qa ON qa.ID=b.BreadcrumbForQuestId
+LEFT JOIN world.quest_template qt ON qt.ID=b.BreadcrumbForQuestId
+LEFT JOIN world.quest_template st ON st.ID=s.ID
+WHERE b.BreadcrumbForQuestId>0 AND b.ExclusiveGroup>0
+  AND ((s.NextQuestID=b.BreadcrumbForQuestId AND b.NextQuestID<>b.BreadcrumbForQuestId)
+       OR s.ID=ABS(COALESCE(qa.PrevQuestID,0)))
+GROUP BY q, q_title, p, p_title, via, p_breadcrumb, guided
+ORDER BY q, p
 """
 
 
@@ -82,10 +109,10 @@ def parse_rows(data):
     return [dict(zip(header, (un(v) for v in line.split("\t")))) for line in lines[1:]]
 
 
-def fetch(target):
+def fetch(target, sql=SQL):
     from plumbum import local  # lazy: keeps the pure helpers importable without deps
 
-    cmd = local[str(OBSERVE)][str(target), "db", SQL]
+    cmd = local[str(OBSERVE)][str(target), "db", sql]
     proc = cmd.popen(stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     out, _ = proc.communicate()
     out = out or b""
@@ -106,6 +133,8 @@ def classify_row(r):
     """Class of one (Q,P) row; first match wins."""
     if _i(r["p_breadcrumb"]) > 0 or _i(r["p_board"]):
         return "breadcrumb"
+    if _i(r.get("p_sibling")):
+        return "exclusive_sibling"
     if _i(r["p_classes"]) != 0:
         return "class_gated"
     if _i(r["in_same"]):
@@ -123,6 +152,24 @@ def classify(rows):
                     "via": r["via"], "occ": _i(r["occ"]), "cls": classify_row(r),
                     "p_breadcrumb": _i(r["p_breadcrumb"])})
     return out
+
+
+def siblings(rows, all_heads=False):
+    """World-scan rows as classify() items (cls exclusive_sibling, occ 0); unguided heads only with all_heads."""
+    out = []
+    for r in rows:
+        if not all_heads and not _i(r["guided"]):
+            continue
+        out.append({"q": _i(r["q"]), "q_title": r["q_title"], "p": _i(r["p"]), "p_title": r["p_title"],
+                    "via": r["via"], "occ": 0, "cls": "exclusive_sibling", "p_breadcrumb": _i(r["p_breadcrumb"]),
+                    "b": r["b"], "guided": _i(r["guided"])})
+    return out
+
+
+def merge(items, sibs):
+    """Ledger items plus the world-scan siblings they do not already carry."""
+    have = {(it["q"], it["p"], it["via"]) for it in items}
+    return items + [s for s in sibs if (s["q"], s["p"], s["via"]) not in have]
 
 
 def summarize(items):
@@ -150,13 +197,14 @@ def class_totals(items):
 
 
 def emit_sql(items):
-    """Idempotent world SQL for the breadcrumb class (UPDATE / ON DUPLICATE forms only)."""
-    bc = sorted((it for it in items if it["cls"] == "breadcrumb"), key=lambda i: (i["q"], i["p"], i["via"]))
+    """Idempotent world SQL for the breadcrumb + exclusive_sibling classes (UPDATE / ON DUPLICATE forms only)."""
+    bc = sorted((it for it in items if it["cls"] in ("breadcrumb", "exclusive_sibling")),
+                key=lambda i: (i["q"], i["p"], i["via"]))
     heads_of = defaultdict(set)
     for it in bc:
         heads_of[it["p"]].add(it["q"])
     out = [
-        "-- item 499: clear the quest-prerequisite gates a breadcrumb quest puts on its head quest.",
+        "-- items 499, 612: clear the quest-prerequisite gates a breadcrumb (or its exclusive-group sibling) puts on its head quest.",
         "-- Generated by tools/quest-prereqs/quest-prereqs emit-sql; review before adopting, not applied anywhere.",
         "-- Every statement is idempotent (UPDATE ... WHERE <old value> / INSERT ... ON DUPLICATE KEY UPDATE).",
         "",
@@ -167,8 +215,12 @@ def emit_sql(items):
         if (q, p, via) in done:
             continue
         done.add((q, p, via))
-        out.append("-- Q %d '%s' <- breadcrumb P %d '%s' (via %s, %d occurrences)" % (
-            q, it["q_title"], p, it["p_title"], via, it["occ"]))
+        if it["cls"] == "exclusive_sibling":
+            out.append("-- Q %d '%s' <- exclusive-group sibling P %d '%s' of breadcrumb %s (via %s, %d occurrences)" % (
+                q, it["q_title"], p, it["p_title"], it.get("b") or "?", via, it["occ"]))
+        else:
+            out.append("-- Q %d '%s' <- breadcrumb P %d '%s' (via %s, %d occurrences)" % (
+                q, it["q_title"], p, it["p_title"], via, it["occ"]))
         if via == "prev":
             out.append("UPDATE quest_template_addon SET PrevQuestID=0 WHERE ID=%d AND PrevQuestID IN (%d,-%d);" % (q, p, p))
         else:
@@ -177,6 +229,8 @@ def emit_sql(items):
         if it["p_breadcrumb"] == 0 and len(heads) == 1:
             out.append("INSERT INTO quest_template_addon (ID, BreadcrumbForQuestId) VALUES (%d,%d) "
                        "ON DUPLICATE KEY UPDATE BreadcrumbForQuestId=%d;" % (p, q, q))
+        elif it["p_breadcrumb"] == q:
+            pass
         elif it["p_breadcrumb"] != 0:
             out.append("-- REVIEW: P %d already has BreadcrumbForQuestId=%d; not changed." % (p, it["p_breadcrumb"]))
         else:
@@ -202,16 +256,29 @@ def op_classify(target, list_class, as_json):
                           "totals": {c: {"quests": n, "occurrences": o} for c, (n, o) in class_totals(items).items()}},
                          indent=1))
         return
-    print("%-6s %-14s %8s %12s" % ("via", "class", "quests", "occurrences"))
+    print("%-6s %-17s %8s %12s" % ("via", "class", "quests", "occurrences"))
     for v, c, n, o in rows:
-        print("%-6s %-14s %8d %12d" % (v, c, n, o))
+        print("%-6s %-17s %8d %12d" % (v, c, n, o))
     print("\ndistinct quests, each under its first class (a quest with several prerequisites counts once)")
     for c, (n, o) in class_totals(items).items():
-        print("%-14s %8d %12d" % (c, n, o))
+        print("%-17s %8d %12d" % (c, n, o))
 
 
-def op_emit(target, output):
-    text = emit_sql(classify(fetch(target))) + "\n"
+def op_siblings(target, all_heads, as_json):
+    sel = siblings(fetch(target, SIBLINGS_SQL), all_heads)
+    if as_json:
+        print(json.dumps(sel, indent=1))
+        return
+    for it in sel:
+        print("%d\t%s\t%d\t%s\t%s\tb=%s%s" % (it["q"], it["q_title"], it["p"], it["p_title"], it["via"], it["b"],
+                                             "" if it["guided"] else "\tunguided"))
+
+
+def op_emit(target, output, no_siblings, all_heads):
+    items = classify(fetch(target))
+    if not no_siblings:
+        items = merge(items, siblings(fetch(target, SIBLINGS_SQL), all_heads))
+    text = emit_sql(items) + "\n"
     if output:
         Path(output).write_text(text)
     else:
@@ -225,7 +292,7 @@ def main():
     @click.argument("target")
     @click.pass_context
     def cli(ctx, target):
-        """quest-prereqs TARGET COMMAND - classify bot-ledger prerequisite heads, emit breadcrumb SQL (item 499).
+        """quest-prereqs TARGET COMMAND - classify bot-ledger prerequisite heads, emit breadcrumb SQL (items 499, 612).
 
         TARGET is an observe target: 'live' or a slice name.
         """
@@ -240,12 +307,22 @@ def main():
         """Table of via x class (distinct quests, occurrences)."""
         op_classify(target, list_class, as_json)
 
+    @cli.command("siblings")
+    @click.option("--all", "all_heads", is_flag=True, help="include heads no bot guide reaches")
+    @click.option("--json", "as_json", is_flag=True, help="emit JSON")
+    @click.pass_obj
+    def siblings_cmd(target, all_heads, as_json):
+        """World scan: exclusive-group siblings still gating a breadcrumb's head (Q, P, via, breadcrumbs)."""
+        op_siblings(target, all_heads, as_json)
+
     @cli.command("emit-sql")
     @click.option("-o", "--output", default=None, help="write the SQL here (default stdout)")
+    @click.option("--no-siblings", is_flag=True, help="ledger heads only; skip the world-scan siblings")
+    @click.option("--all", "all_heads", is_flag=True, help="world-scan siblings of unguided heads too")
     @click.pass_obj
-    def emit_cmd(target, output):
-        """Emit idempotent world SQL clearing the breadcrumb-class gates (not applied)."""
-        op_emit(target, output)
+    def emit_cmd(target, output, no_siblings, all_heads):
+        """Emit idempotent world SQL clearing the breadcrumb + exclusive-sibling gates (not applied)."""
+        op_emit(target, output, no_siblings, all_heads)
 
     try:
         cli()
