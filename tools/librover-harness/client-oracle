@@ -21,6 +21,7 @@ it prints the console command sequence per case and checks that every request te
 import json
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -182,6 +183,11 @@ def case_sequence(char: str, case_id: str) -> list[str]:
     return [console_line(char, "rcases"), console_line(char, "route", case_id), console_line(char, "rpoll", "<job>")]
 
 
+def stage_line(template: str, target: str, char: str, case: dict) -> str:
+    st = case["start"]
+    return template.format(char=char, case_id=case["id"], target=target, map=st["map"], x=st["x"], y=st["y"], z=st["z"])
+
+
 def observe(slice_: str, *args: str, timeout: int = 60) -> str:
     r = subprocess.run([str(OBSERVE), slice_, *args], capture_output=True, text=True, timeout=timeout)
     if r.returncode not in (0, 1):
@@ -257,18 +263,42 @@ def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force):
 @click.option("--target", required=True, help="the slice (observe target)")
 @click.option("--char", required=True, help="the online character running the client")
 @click.option("-o", "--out", "out_dir", required=True, type=click.Path(path_type=Path))
+@click.option("--ids", "ids_file", type=click.Path(exists=True, path_type=Path), help="run only these case ids (one per line, # comments)")
+@click.option("--staged", is_flag=True, help="`route <id> staged`: no player-state/position/taxi overrides; the character is staged with GM commands (item 687)")
+@click.option("--before", "before_cmds", multiple=True, help="staging step before each case; `{char}` `{case_id}` `{target}` `{map}` `{x}` `{y}` `{z}` substituted. A console line, "
+              "or `!` + a host command (repeatable, run in order), e.g. `!./client.sh {target} type \".go xyz {x} {y} {z} {map}\"`")
+@click.option("--settle", type=float, default=5.0, show_default=True, help="seconds to wait after --before")
+@click.option("--resume", is_flag=True, help="skip cases whose OUT_DIR/<case_id>.json exists; append to the jsonl files")
 @faction_opt
 @dry_opt
-def run(cases_dir: Path, target, char, out_dir: Path, faction, dry_run):
+def run(cases_dir: Path, target, char, out_dir: Path, ids_file, staged, before_cmds, settle, resume, faction, dry_run):
     """Route every case on the slice client through .wth get route / rpoll into OUT_DIR/<case_id>.json."""
     cases = load_cases(cases_dir, faction)
+    if ids_file:
+        want = [l.split("#")[0].strip() for l in ids_file.read_text().splitlines()]
+        want = {w for w in want if w}
+        missing = want - {c["id"] for c in load_cases(cases_dir, None)}
+        if missing:
+            raise click.ClickException(f"--ids not in {cases_dir}: {sorted(missing)}")
+        cases = [c for c in cases if c["id"] in want]
+    if resume and not dry_run:
+        cases = [c for c in cases if not (out_dir / f"{c['id']}.json").exists()]
+        click.echo(f"resume: {len(cases)} case(s) left")
+        if not cases:
+            return
+    mode = " staged" if staged else ""
     if not cases:
         raise click.ClickException("no cases to run")
     if dry_run:
         over = 0
         for c in cases:
             click.echo(f"# {c['id']}")
-            for line in case_sequence(char, c["id"]):
+            for b in before_cmds:
+                line = stage_line(b, target, char, c)
+                click.echo(f"  {line[1:]}" if line.startswith("!") else f"  observe {target} console '{line}'")
+            if before_cmds:
+                click.echo(f"  (+{settle}s)")
+            for line in case_sequence(char, c["id"] + mode):
                 click.echo(f"  observe {target} console '{line}'")
                 bad = len(request_text(line.split()[3], " ".join(line.split()[4:])).encode()) > LIMIT
                 over += bad
@@ -283,14 +313,26 @@ def run(cases_dir: Path, target, char, out_dir: Path, faction, dry_run):
     mine = pre["json"].get("faction")
     click.echo(f"rcases: {pre['json']}")
     done = skipped = failed = 0
-    with (out_dir / "skipped.jsonl").open("w") as sk, (out_dir / "errors.jsonl").open("w") as er:
+    fm = "a" if resume else "w"
+    with (out_dir / "skipped.jsonl").open(fm) as sk, (out_dir / "errors.jsonl").open(fm) as er, \
+            (out_dir / "staged.jsonl").open(fm) if staged else open(os.devnull, "w") as st:
         for c in cases:
             cid = c["id"]
             if mine and c["player"]["faction"][:1].upper() != mine:
                 sk.write(json.dumps({"case_id": cid, "reason": "faction_mismatch", "char_faction": mine}) + "\n")
                 skipped += 1
                 continue
-            res = send(target, char, "route", cid)
+            if before_cmds:
+                for b in before_cmds:
+                    line = stage_line(b, target, char, c)
+                    if line.startswith("!"):
+                        r = subprocess.run(shlex.split(line[1:]), capture_output=True, text=True, timeout=120, cwd=ROOT)
+                        if r.returncode:
+                            raise click.ClickException(f"--before failed rc={r.returncode}: {line[1:]}: {r.stderr.strip()[:200]}")
+                    else:
+                        observe(target, "console", line)
+                time.sleep(settle)
+            res = send(target, char, "route", cid + mode)
             if not res["ok"]:
                 er.write(json.dumps({"case_id": cid, "err": res["json"].get("err")}) + "\n")
                 failed += 1
@@ -303,6 +345,9 @@ def run(cases_dir: Path, target, char, out_dir: Path, faction, dry_run):
                     break
             if poll and poll.get("state") == "done" and poll.get("route"):
                 (out_dir / f"{cid}.json").write_text(json.dumps(poll["route"], indent=1) + "\n")
+                if staged:
+                    st.write(json.dumps({"case_id": cid, "real": poll.get("real"), "start": c["start"], "level": c["player"]["level"],
+                                         "elapsed_s": poll.get("elapsed_s")}) + "\n")
                 done += 1
                 click.echo(f"{cid}: done found={poll['route'].get('found')} hops={len(poll['route'].get('hops', []))}")
             else:

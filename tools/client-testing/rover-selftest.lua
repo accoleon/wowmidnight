@@ -446,6 +446,27 @@ do
 	check(ok and r.state == "done", "a late timeout does not overwrite a finished job", r.state)
 end
 
+-- (f) staged (item 687): player state, position and taxi are the real character's; config and world still override
+do
+	local realLevel, realPos, realSpell, realBind = UnitLevel, UnitPosition, IsSpellKnown, GetBindLocation
+	local realCE = ZGV.Parser.ConditionEnv.questactive
+	local ok, r = rpc("route", "t-01 staged")
+	check(ok and r.state == "running" and r.staged == true and type(r.real) == "table", "route <id> staged: running, reports the real start (UnitPosition + UnitLevel)", r.state)
+	check(UnitLevel == realLevel and UnitPosition == realPos and IsSpellKnown == realSpell and GetBindLocation == realBind
+		and ZGV.Parser.ConditionEnv.questactive == realCE, "staged: player state, position and conditions are not overridden")
+	local k = taxiKnown()
+	check(k[1] == knownBefore[1] and k[2] == knownBefore[2] and k[3] == knownBefore[3], "staged: taxi .known untouched")
+	check(Lib:GetCFG("use_hearth") == false and ZGV.InPhase("Gala") == true and UnitOnTaxi() == false
+		and GetServerTime() == os.time({ year = 2026, month = 10, day = 17, hour = 12, min = 0, sec = 0 }), "staged: config, world and on-ground defaults still apply")
+	local job = r.job
+	Lib:OnUpdate(0.016)
+	ok, r = rpc("rpoll", job)
+	check(ok and r.state == "done" and r.staged == true and r.route and r.route.case_id == "t-01", "staged rpoll: done, marked staged", r.state)
+	check(select(1, sameIdentity(before, snapshot())), "staged: originals restored")
+	ok, r = rpc("route", "t-01 bogus")
+	check(ok == false and r.err:find("usage"), "an unknown route mode is refused")
+end
+
 if fails > 0 then
 	print("rover-selftest: FAIL (" .. fails .. " of " .. asserts .. " assertions)")
 	os.exit(1)
