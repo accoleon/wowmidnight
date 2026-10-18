@@ -87,6 +87,8 @@ end
 -- queries
 -------------------------------------------------------------------------------
 local Q = {}
+-- other modules add verbs here (Modules/Rover.lua, item 686); the built-in verbs are unchanged
+WTH.RPC = { Q = Q, Register = function(verb, fn) Q[verb] = fn end }
 
 function Q.ping()
 	local version, build = GetBuildInfo()
@@ -177,6 +179,8 @@ local function handle(id, verb, payload)
 	elseif Q[verb] then
 		local s, v = pcall(Q[verb], payload)
 		ok, res = s, s and v or { err = tostring(v) }
+		-- a verb may answer {ok = false, err = ...}: ok=0 on the wire (item 686)
+		if s and type(v) == "table" and v.ok == false then ok, res = false, { err = v.err } end
 	else
 		ok, res = false, { err = "unknown query " .. tostring(verb) }
 	end

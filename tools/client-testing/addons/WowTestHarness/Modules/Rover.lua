@@ -1,0 +1,444 @@
+-------------------------------------------------------------------------------
+-- WowTestHarness / Modules/Rover.lua  (roadmap item 686, LibRover port T3a)
+--
+-- Makes the REAL in-client LibRover answer a case from tools/librover-harness/cases/** as a
+-- route.schema object with oracle:"client". Three RPC verbs ride the item-560 `.wth get` bridge:
+--
+--   route <case_id>   start an async job, reply at once {"job":"<n>","state":"running"}
+--   rpoll <job>       {"job","state":"running|done|error","route":{...},"err":...,"elapsed_s"}
+--   rcases            {"count":N,"set":"<name>","faction":"A|H"}
+--
+-- The case profile is NEVER in a request (the .wth request limit is 255 bytes); it is read from the
+-- SavedVariables table WowTestHarnessRover.cases[case_id], preloaded by
+-- tools/librover-harness/client-oracle preload.
+--
+-- For one job's lifetime every docs/librover-port.md section 4a player-state API answers from the
+-- case profile; the originals are restored when the job reaches done or error, and on any Lua error.
+-- Known limits (file-local captures that cannot be overridden): GetFactionInfoByID
+-- (LibRover-1.0.lua:49) and GetAchievementInfo (:4774); see tools/librover-harness/NOTES.md.
+-------------------------------------------------------------------------------
+local ADDON_NAME, WTH = ...
+
+local Rover = {}
+WTH.Rover = Rover
+Rover.TIMEOUT = 60
+
+local _time = time or (os and os.time)
+local _date = date or (os and os.date)
+local KEEP_JOBS = 8
+
+-------------------------------------------------------------------------------
+-- world <-> UiMap. The harness' world coordinates are TrinityCore order {x north, y west}. The client's
+-- C_Map vector is (x = TC y, y = TC x) (HereBeDragons: UnitPosition returns y,x and the vector is x,y);
+-- ALL of the swapping lives in these two functions, so 687's first live run has one place to correct.
+-------------------------------------------------------------------------------
+local function toVec(tx, ty) return CreateVector2D(ty, tx) end
+local function fromVec(vec) return vec.y, vec.x end
+
+local function worldToUi(map, x, y)
+	local ui, pos = C_Map.GetMapPosFromWorldPos(map, toVec(x, y))
+	if not ui or not pos then return nil end
+	return ui, pos.x, pos.y
+end
+
+local function uiToWorld(ui, u, v)
+	local map, vec = C_Map.GetWorldPosFromMapPos(ui, CreateVector2D(u, v))
+	if not map or not vec then return nil end
+	local x, y = fromVec(vec)
+	return map, x, y
+end
+
+-------------------------------------------------------------------------------
+-- route encoding: API.encode_route of tools/librover-harness/lua/stubs.lua:440-481, unchanged apart from
+-- oracle:"client" (the schema field is set by the caller) and the client's own C_Map for ui_to_world.
+-------------------------------------------------------------------------------
+local KIND = { walk = "walk", fly = "fly", swim = "walk", portal = "portal", courtesy = "portal", teleport = "portal", mole = "portal",
+	ship = "ship", ferry = "ship", zeppelin = "zeppelin", tram = "tram", taxi = "taxi",
+	spell = "spell", astralrecall = "spell", mageteleport = "spell",
+	useitem = "item", ghearth = "item", dhearth = "item", whistle = "item", hearth = "hearth" }
+
+local function clean(text)
+	text = tostring(text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("\n", " / "):gsub("\r", "")
+	return text
+end
+
+local function isInterior(ui)
+	local info = C_Map.GetMapInfo and C_Map.GetMapInfo(ui)
+	return info and (info.mapType == 4 or info.mapType == 6) or false
+end
+
+function Rover.EncodeRoute(case, outcome, results)
+	if outcome ~= "success" then
+		return { found = false, total_cost_s = 0, hops = WTH.Arr and WTH.Arr({}, 0) or {} } -- [] not {} in JSON
+	end
+	local function pos(node, i)
+		if i == 1 then return { map = case.start.map, x = case.start.x, y = case.start.y, z = case.start.z } end
+		if i == #results then return { map = case.dest.map, x = case.dest.x, y = case.dest.y, z = case.dest.z } end
+		local m, x, y = uiToWorld(node.m, node.x, node.y)
+		if not m then error("node " .. i .. " has no world position (UiMap " .. tostring(node.m) .. ")", 0) end
+		return { map = m, x = x, y = y, z = 0 }
+	end
+	local hops = {}
+	for i = 2, #results do
+		local node, prev = results[i], results[i - 1]
+		local mode = node.link and node.link.mode
+		local kind = KIND[mode]
+		if not kind then error("UNMAPPED link mode '" .. tostring(mode) .. "' at node " .. i .. " (" .. clean(node.text) .. ")", 0) end
+		hops[#hops + 1] = { kind = kind, content_key = nil, title = clean(node.text), src = pos(prev, i - 1), dst = pos(node, i),
+			cost_s = math.max(0, (node.cost or 0) - (prev.cost or 0)), interior = isInterior(node.m) }
+	end
+	local merged, i = {}, 1
+	while i <= #hops do
+		local h = hops[i]
+		if h.interior then
+			local j = i
+			while j < #hops and hops[j].interior do j = j + 1 end
+			local last = hops[j]
+			local cost = 0
+			for k = i, j do cost = cost + hops[k].cost_s end
+			merged[#merged + 1] = { kind = h.kind, content_key = nil, title = h.title, src = h.src, dst = last.dst, cost_s = cost }
+			i = j + 1
+		else
+			merged[#merged + 1] = h
+			i = i + 1
+		end
+	end
+	hops = merged
+	for _, h in ipairs(hops) do h.interior = nil end
+	return { found = true, total_cost_s = results[#results].cost or 0, hops = hops }
+end
+
+-------------------------------------------------------------------------------
+-- the override layer
+-------------------------------------------------------------------------------
+-- a patch list: {tbl, key, original}; Install sets, Restore puts every original back (identity).
+local function patcher()
+	local list = {}
+	local P = {}
+	-- set tbl[key] = fn, only when the client really has tbl[key] (an API that is absent is never called)
+	function P.set(tbl, key, fn, always)
+		if type(tbl) ~= "table" then return end
+		local orig = tbl[key]
+		if orig == nil and not always then return end
+		list[#list + 1] = { tbl, key, orig }
+		tbl[key] = fn
+	end
+	function P.restore()
+		for i = #list, 1, -1 do
+			local e = list[i]
+			e[1][e[2]] = e[3]
+		end
+		list = {}
+	end
+	return P
+end
+
+local function listHas(list, id)
+	id = tonumber(id)
+	for _, v in ipairs(list or {}) do if tonumber(v) == id then return true end end
+	return false
+end
+
+local function taxiMatch(Lib, profile)
+	local known, byname = {}, {}
+	for _, id in ipairs(profile.known_taxi_nodes or {}) do
+		known[id] = true
+		local info = C_TaxiMap and C_TaxiMap.GetTaxiNodeInfo and C_TaxiMap.GetTaxiNodeInfo(id)
+		local nm = info and info.name
+		if nm then byname[(nm:match("^([^,]+)") or nm):lower()] = true end
+	end
+	return known, byname
+end
+
+local function parseUtc(s)
+	local Y, M, D, h, mi, sec = tostring(s or ""):match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+	if not Y then return nil end
+	return _time({ year = tonumber(Y), month = tonumber(M), day = tonumber(D), hour = tonumber(h), min = tonumber(mi), sec = tonumber(sec) })
+end
+
+-- Install the override for `case`; returns the restore function. `Lib` is the LibRover library.
+function Rover.Install(case, Lib, ZGV)
+	local P = patcher()
+	local p, w, cfg = case.player, case.world or {}, case.config or {}
+	local cooldowns, items = p.cooldowns or {}, p.items or {}
+	local start = case.start
+	local ui, u, v = worldToUi(start.map, start.x, start.y) -- before any patch: reads the real API
+
+	local function count(id) return tonumber(items[tostring(id)]) or 0 end
+	local function questDone(id) return listHas(p.completed_quests, id) end
+	local function questOn(id) return listHas(p.active_quests, id) end
+	local function hasAura(id) return listHas(p.auras, id) end
+	local function remaining(id) return tonumber(cooldowns[tostring(id)]) or 0 end
+	local function spellCd(id)
+		local r = remaining(id)
+		if r > 0 then return { startTime = GetTime(), duration = r, isEnabled = true, modRate = 1 } end
+		return { startTime = 0, duration = 0, isEnabled = true, modRate = 1 }
+	end
+	local no = function() return false end
+
+	-- level, faction, race, class
+	P.set(_G, "UnitLevel", function() return p.level end)
+	if ZGV then P.set(ZGV, "GetPlayerPreciseLevel", function() return p.level end, true) end
+	P.set(_G, "UnitFactionGroup", function() return p.faction end)
+	P.set(_G, "UnitRace", function() return p.race, p.race end)
+	P.set(_G, "UnitClass", function() return p.class, string.upper(p.class) end)
+	if ZGV and ZGV.RaceClassMatch then
+		P.set(ZGV, "RaceClassMatch", function(self, fit)
+			if type(fit) == "table" then
+				for _, f in ipairs(fit) do if ZGV:RaceClassMatch(f) then return true end end
+				return false
+			end
+			fit = fit:upper()
+			local neg = fit:sub(1, 1) == "!"
+			if neg then fit = fit:sub(2) end
+			fit = fit:gsub("UNDEAD", "SCOURGE"):gsub("LFDRAENEI", "LIGHTFORGEDDRAENEI"):gsub("HMTAUREN", "HIGHMOUNTAINTAUREN"):gsub("ZTROLL", "ZANDALARITROLL")
+			local race, class, faction = p.race:upper(), p.class:upper(), p.faction:upper()
+			local ret = race == fit or class == fit or faction == fit or race .. " " .. class == fit
+			if neg then return not ret end
+			return ret
+		end)
+	end
+	-- known spells, items, toys
+	P.set(_G, "IsSpellKnown", function(id) return listHas(p.known_spells, id) end)
+	P.set(C_Item, "GetItemCount", count)
+	P.set(C_Item, "IsUsableItem", function(id) return count(id) > 0 end)
+	P.set(_G, "PlayerHasToy", function(id) return count(id) > 0 end)
+	-- quests
+	P.set(C_QuestLog, "IsQuestFlaggedCompleted", questDone)
+	P.set(_G, "IsQuestFlaggedCompleted", questDone)
+	P.set(C_QuestLog, "IsOnQuest", questOn)
+	-- cooldowns
+	P.set(_G, "GetSpellCooldown", function(id) local c = spellCd(id) return c.startTime, c.duration, 1 end)
+	if C_Spell then P.set(C_Spell, "GetSpellCooldown", spellCd) end
+	if C_Container then
+		P.set(C_Container, "GetItemCooldown", function(id)
+			local r = remaining(id)
+			if r > 0 then return GetTime(), r, 1 end
+			return 0, 0, 1
+		end)
+	end
+	-- bind
+	-- like the harness: the nearest inn node on the bind's map names the bind location
+	P.set(_G, "GetBindLocation", function()
+		local best, bd
+		for _, node in ipairs(Lib.nodes and Lib.nodes.inn or {}) do
+			if not node.garrlevel then
+				local m, wx, wy = uiToWorld(node.m, node.x, node.y)
+				if m == p.bind.map then
+					local d = (wx - p.bind.x) ^ 2 + (wy - p.bind.y) ^ 2
+					if not bd or d < bd then best, bd = node, d end
+				end
+			end
+		end
+		return best and best.name or "Unknown"
+	end)
+	-- auras
+	if C_UnitAuras then
+		P.set(C_UnitAuras, "GetPlayerAuraBySpellID", function(id) if hasAura(id) then return { spellId = tonumber(id) } end end)
+	end
+	P.set(_G, "UnitBuff", function(_, name)
+		for _, a in ipairs(p.auras or {}) do
+			local n = GetSpellInfo and GetSpellInfo(a)
+			if n == name then return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, a end
+		end
+	end)
+	-- position (start): world coords from the case, UiMap fractions through the client's own transform
+	P.set(_G, "UnitPosition", function() return start.x, start.y, start.z, start.map end)
+	P.set(_G, "GetPlayerMapPosition", function() return u, v end)
+	P.set(_G, "GetCurrentPlayerPosition", function() return ui, 0, u, v end)
+	P.set(C_Map, "GetPlayerMapPosition", function() return CreateVector2D(u, v) end)
+	P.set(C_Map, "GetBestMapForUnit", function() return ui end)
+	P.set(Lib, "GetPlayerPosition", function() return u, v, ui end)
+	-- fixed defaults: on the ground, not on a taxi, nothing mounted (docs/librover-port.md section 10)
+	P.set(_G, "UnitOnTaxi", no)
+	P.set(_G, "IsFlying", no)
+	P.set(_G, "IsSwimming", no)
+	P.set(_G, "IsSubmerged", no)
+	P.set(_G, "IsIndoors", no)
+	P.set(_G, "GetUnitSpeed", function() return 0, 7, 7, 4.72 end)
+	P.set(_G, "HasFlyingMount", no)
+	-- config: GetCFG answers the case's keys (LibRover-1.0.lua:2213-2217, 3101-3105)
+	local origGetCFG = Lib.GetCFG
+	P.set(Lib, "GetCFG", function(self, field)
+		if cfg[field] ~= nil then return cfg[field] end
+		return origGetCFG(self, field)
+	end)
+	-- conditions in data: hasbuff / questactive / haveq / isevent read the same profile
+	local CE = ZGV and ZGV.Parser and ZGV.Parser.ConditionEnv
+	if CE then
+		P.set(CE, "hasbuff", hasAura)
+		P.set(CE, "questactive", questOn)
+		P.set(CE, "haveq", function(...)
+			for i = 1, select("#", ...) do if questOn((select(i, ...))) then return true end end
+			return false
+		end)
+	end
+	if ZGV then
+		P.set(ZGV, "InPhase", function(name)
+			for _, ph in ipairs(w.phases or {}) do if ph == name then return true end end
+			return false
+		end)
+	end
+	-- events: world.active_events as running HOLIDAY events around world.time_utc (NOTES.md profile map)
+	local events = w.active_events or {}
+	local now = parseUtc(w.time_utc)
+	if now and C_DateAndTime and C_Calendar then
+		local function caltime(t)
+			local d = _date("*t", t)
+			return { year = d.year, month = d.month, monthDay = d.day, hour = d.hour, minute = d.min, weekday = d.wday }
+		end
+		local ids = {}
+		if ZGV and ZGV.WorldEventIDs then for id, nm in pairs(ZGV.WorldEventIDs) do ids[nm] = id end end
+		P.set(_G, "GetServerTime", function() return now end)
+		P.set(C_DateAndTime, "GetCurrentCalendarTime", function() return caltime(now) end)
+		P.set(C_Calendar, "GetNumDayEvents", function() return #events end)
+		P.set(C_Calendar, "GetDayEvent", function(_, _, i)
+			local name = events[i]
+			return { calendarType = "HOLIDAY", title = name, eventID = ids[name:upper()],
+				startTime = caltime(now - 86400), endTime = caltime(now + 86400) }
+		end)
+	end
+	-- taxi knowledge: node.known = true on the profile's nodes; the previous value is restored
+	local savedKnown = {}
+	local known, byname = taxiMatch(Lib, p)
+	for _, node in ipairs(Lib.nodes and Lib.nodes.taxi or {}) do
+		if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then
+			savedKnown[#savedKnown + 1] = { node, node.known }
+			node.known = true
+		end
+	end
+	return function()
+		P.restore()
+		for i = #savedKnown, 1, -1 do savedKnown[i][1].known = savedKnown[i][2] end
+		savedKnown = {}
+	end, ui
+end
+
+-------------------------------------------------------------------------------
+-- jobs
+-------------------------------------------------------------------------------
+local jobs, nextJob, active = {}, 0, nil
+
+local function getLib()
+	local ZGV = _G.ZygorGuidesViewer
+	local Lib = ZGV and ZGV.LibRover
+	if not Lib and LibStub then Lib = LibStub("LibRover-1.0", true) end
+	return Lib, ZGV
+end
+
+local function now() return GetTime() end
+
+local function finish(job, state, route, err)
+	if job.state ~= "running" then return end
+	job.state, job.route, job.err = state, route, err
+	job.elapsed = now() - job.t0
+	if job.restore then
+		local r = job.restore
+		job.restore = nil
+		r()
+	end
+	if active == job then active = nil end
+end
+
+local function myFaction()
+	local f = UnitFactionGroup("player") -- the REAL one: no job is active when this is asked
+	return f == "Alliance" and "A" or f == "Horde" and "H" or nil
+end
+
+local function casesTable()
+	local sv = _G.WowTestHarnessRover
+	return sv and sv.cases
+end
+
+function Rover.Start(caseId)
+	local cases = casesTable()
+	if not cases then return nil, "no_preload" end
+	local case = cases[caseId]
+	if not case then return nil, "unknown_case" end
+	if active then return nil, "busy" end
+	local mine = UnitFactionGroup("player")
+	if case.player.faction ~= mine then return nil, "faction_mismatch" end
+	local Lib, ZGV = getLib()
+	if not Lib then return nil, "no_librover" end
+	if not (Lib.ready or Lib.ready == nil) then return nil, "librover_not_ready" end
+
+	nextJob = nextJob + 1
+	local job = { id = tostring(nextJob), case = case, state = "running", t0 = now() }
+	jobs[job.id] = job
+	jobs[tostring(nextJob - KEEP_JOBS)] = nil
+	active = job
+
+	local ok, err = pcall(function()
+		local restore, ui = Rover.Install(case, Lib, ZGV)
+		job.restore = restore
+		local bui, bu, bv = worldToUi(case.dest.map, case.dest.x, case.dest.y)
+		if not bui then error("dest has no UiMap: " .. tostring(case.dest.map), 0) end
+		if Lib.calculating then Lib:Abort("rover job") end
+		local started = Lib:FindPath(0, 0, 0, bui, bu, bv, function(code, res, _, why)
+			if code ~= "success" and code ~= "failure" then return end
+			local eok, route = pcall(Rover.EncodeRoute, case, code, res)
+			if eok then
+				route.case_id, route.oracle = case.id, "client"
+				finish(job, "done", route)
+			else
+				finish(job, "error", nil, tostring(route))
+			end
+		end, {}, true, true)
+		if started == false and job.state == "running" then error("findpath_refused", 0) end
+	end)
+	if not ok then
+		finish(job, "error", nil, tostring(err))
+		return nil, tostring(err)
+	end
+	if job.state == "running" then
+		C_Timer.After(Rover.TIMEOUT, function()
+			if job.state == "running" then
+				local L = getLib()
+				if L and L.Abort then pcall(L.Abort, L, "rover timeout", true) end
+				finish(job, "error", nil, "timeout")
+			end
+		end)
+	end
+	return job
+end
+
+-------------------------------------------------------------------------------
+-- verbs
+-------------------------------------------------------------------------------
+local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
+
+local function verbRoute(payload)
+	local id = trim(payload)
+	if id == "" then return { ok = false, err = "usage: route <case_id>" } end
+	local job, err = Rover.Start(id)
+	if not job then return { ok = false, err = err } end
+	return { job = job.id, state = job.state }
+end
+
+local function verbRpoll(payload)
+	local id = trim(payload):match("^(%S+)")
+	local job = id and jobs[id]
+	if not job then return { ok = false, err = "unknown_job" } end
+	local r = { job = job.id, state = job.state, elapsed_s = job.elapsed or (now() - job.t0) }
+	if job.route then r.route = job.route end
+	if job.err then r.err = job.err end
+	return r
+end
+
+local function verbRcases()
+	local sv = _G.WowTestHarnessRover
+	local n = 0
+	for _ in pairs(sv and sv.cases or {}) do n = n + 1 end
+	return { count = n, set = sv and sv.set or nil, faction = myFaction() }
+end
+
+-- a verb returns {ok = false, err = ...} to answer ok=0 (RPC.lua turns it into the 0 prefix)
+local function wrap(fn) return fn end
+
+if WTH.RPC and WTH.RPC.Register then
+	WTH.RPC.Register("route", wrap(verbRoute))
+	WTH.RPC.Register("rpoll", wrap(verbRpoll))
+	WTH.RPC.Register("rcases", wrap(verbRcases))
+end
+Rover.verbs = { route = verbRoute, rpoll = verbRpoll, rcases = verbRcases }
+Rover.jobs = function() return jobs end

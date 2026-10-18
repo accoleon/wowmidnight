@@ -1,0 +1,316 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "lupa>=2.2,<3", "psutil>=7.2,<8"]
+# ///
+"""LibRover client oracle driver (item 686, umbrella 678; contract docs/librover-port.md).
+
+The host half of the in-client oracle: the addon module WowTestHarness/Modules/Rover.lua answers a case
+with a route.schema JSON (oracle "client"); this tool preloads the cases into the client's SavedVariables
+and drives the `route` / `rpoll` / `rcases` verbs through the worldserver console (`.wth get`).
+
+  client-oracle preload CASES_DIR --sv FILE [--faction A|H] [--dry-run]
+  client-oracle run CASES_DIR --target SLICE --char NAME -o OUT_DIR [--faction A|H] [--dry-run]
+
+CASES_DIR is a directory of case JSONs or one case file. `run` writes OUT_DIR/<case_id>.json (the layout of
+`harness route-all`, so `harness diff lua:<cases> OUT_DIR --pair lua~client` works), faction-mismatched
+cases to OUT_DIR/skipped.jsonl and failures to OUT_DIR/errors.jsonl. `--dry-run` writes and sends nothing:
+it prints the console command sequence per case and checks that every request text fits the 255-byte
+`.wth` limit (BotWth.cpp:79) and that the SavedVariables blob round-trips.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+OBSERVE = ROOT / "tools/observe/observe"
+LIMIT = 255
+POLL_S = 1.5          # between rpoll rounds
+JOB_TIMEOUT_S = 90    # the addon times out at 60 s
+REPLY_TIMEOUT_S = 20  # for one WTH reply line
+VAR = "WowTestHarnessRover"
+
+
+# ---------------------------------------------------------------------------------------------- cases
+def case_files(path: Path) -> list[Path]:
+    if path.is_file():
+        return [path]
+    if not path.is_dir():
+        raise click.UsageError(f"{path}: not a case file or directory")
+    return sorted(f for f in path.glob("*.json") if not f.name.endswith(".expect.json") and f.name != "manifest.json")
+
+
+def load_cases(path: Path, faction: str | None) -> list[dict]:
+    cases = []
+    for f in case_files(path):
+        doc = json.loads(f.read_text())
+        if not isinstance(doc, dict) or "id" not in doc or "player" not in doc:
+            continue                       # not a case (a manifest, a sidecar)
+        if faction and doc["player"]["faction"][:1].upper() != faction:
+            continue
+        cases.append(doc)
+    return cases
+
+
+# ------------------------------------------------------------------------------------- Lua serialising
+_ESC = {"\\": "\\\\", '"': '\\"', "\n": "\\n", "\r": "\\r", "\t": "\\t", "\0": "\\0"}
+
+
+def lua_str(s: str) -> str:
+    return '"' + "".join(_ESC.get(c, c) if ord(c) >= 32 or c in _ESC else f"\\{ord(c):03d}" for c in s) + '"'
+
+
+def lua_val(v) -> str:
+    if v is None:
+        return "nil"
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return repr(v)
+    if isinstance(v, str):
+        return lua_str(v)
+    if isinstance(v, list):
+        return "{" + ",".join(lua_val(x) for x in v) + "}"
+    if isinstance(v, dict):
+        return "{" + ",".join(f"[{lua_str(str(k))}]={lua_val(x)}" for k, x in v.items() if x is not None) + "}"
+    raise TypeError(f"cannot serialise {type(v)}")
+
+
+def sv_assignment(set_name: str, cases: list[dict]) -> str:
+    body = ",".join(f"[{lua_str(c['id'])}]={lua_val(c)}" for c in cases)
+    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"cases\"]={{{body}}}}}\n"
+
+
+def from_lua(v):
+    """A lupa table back to JSON-shaped Python: 1..n keys -> list, else dict; {} is []/{} alike."""
+    if hasattr(v, "items"):
+        items = list(v.items())
+        if items and all(isinstance(k, (int, float)) for k, _ in items):
+            keys = sorted(int(k) for k, _ in items)
+            if keys == list(range(1, len(keys) + 1)):
+                return [from_lua(x) for _, x in sorted(items, key=lambda kv: kv[0])]
+        return {str(k): from_lua(x) for k, x in items}
+    if isinstance(v, float) and v == int(v) and abs(v) < 1e15:
+        return int(v)
+    return v
+
+
+def norm(v):
+    """JSON value -> comparable: floats that are whole become ints, an empty list equals an empty dict."""
+    if isinstance(v, dict):
+        return {k: norm(x) for k, x in v.items() if x is not None} or []
+    if isinstance(v, list):
+        return [norm(x) for x in v]
+    if isinstance(v, float) and v == int(v):
+        return int(v)
+    return v
+
+
+def round_trip(blob: str, set_name: str, cases: list[dict]) -> None:
+    from lupa import LuaRuntime
+    lua = LuaRuntime(unpack_returned_tuples=True)
+    lua.execute(blob)
+    sv = from_lua(lua.globals()[VAR])
+    if sv.get("set") != set_name:
+        raise click.ClickException(f"round trip: set {sv.get('set')!r} != {set_name!r}")
+    back = sv["cases"]
+    for c in cases:
+        if norm(back.get(c["id"])) != norm(c):
+            raise click.ClickException(f"round trip: case {c['id']} differs after Lua -> parsed back")
+    if len(back) != len(cases):
+        raise click.ClickException(f"round trip: {len(back)} cases back, {len(cases)} written")
+
+
+# ------------------------------------------------------------------------------------------ SV file
+def replace_assignment(text: str, assignment: str) -> str:
+    """Replace only the top-level `WowTestHarnessRover = ...` statement; everything else (WowTestHarnessDB) stays.
+    The statement ends at the next top-level `name = ` line (the client writes one assignment per block, strings
+    escaped on one line) or EOF."""
+    lines = text.splitlines(keepends=True)
+    start = next((i for i, ln in enumerate(lines) if ln.startswith(f"{VAR} =")), None)
+    if start is None:
+        sep = "" if not text or text.endswith("\n") else "\n"
+        return text + sep + assignment
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if re.match(r"[A-Za-z_]\w* *=", lines[j]):
+            end = j
+            break
+    return "".join(lines[:start]) + assignment + "".join(lines[end:])
+
+
+def client_running(sv: Path) -> str | None:
+    """A Wow process whose command line or cwd is under the client dir that owns `sv` (the dir above WTF/).
+    A scratch file outside any WTF/ tree has no owner: nothing to refuse."""
+    import psutil
+    wtf = next((p for p in sv.resolve().parents if p.name == "WTF"), None)
+    if wtf is None:
+        return None
+    root = str(wtf.parent)
+    for proc in psutil.process_iter(["name", "cmdline", "cwd"]):
+        try:
+            info = proc.info
+            blob = " ".join(info.get("cmdline") or [])
+            if root in blob or (info.get("cwd") or "").startswith(root):
+                if re.search(r"wow", (info.get("name") or "") + blob, re.I):
+                    return f"pid {proc.pid} {info.get('name')}"
+        except (psutil.NoSuchProcess, psutil.AccessDenied):
+            continue
+    return None
+
+
+# ----------------------------------------------------------------------------------------- the wire
+def request_text(verb: str, payload: str) -> str:
+    """The text the server sends: `<id>\\t<verb>\\t<payload>`, id up to 10 digits (BotWth.cpp:76-79)."""
+    return f"{'9' * 10}\t{verb}\t{payload}"
+
+
+def console_line(char: str, verb: str, payload: str = "") -> str:
+    return f".wth get {char} {verb}" + (f" {payload}" if payload else "")
+
+
+def case_sequence(char: str, case_id: str) -> list[str]:
+    return [console_line(char, "rcases"), console_line(char, "route", case_id), console_line(char, "rpoll", "<job>")]
+
+
+def observe(slice_: str, *args: str, timeout: int = 60) -> str:
+    r = subprocess.run([str(OBSERVE), slice_, *args], capture_output=True, text=True, timeout=timeout)
+    if r.returncode not in (0, 1):
+        raise click.ClickException(f"observe {' '.join(args[:2])} failed rc={r.returncode}: {r.stderr.strip()[:200]}")
+    return r.stdout
+
+
+def send(slice_: str, char: str, verb: str, payload: str = "") -> dict:
+    """Send one `.wth get`, read the server's reply line (WTH reply req=N) from Server.log, return {ok, json}."""
+    text = request_text(verb, payload)
+    if len(text.encode()) > LIMIT:
+        raise click.ClickException(f"request for {verb} is {len(text.encode())} bytes (> {LIMIT})")
+    out = observe(slice_, "console", console_line(char, verb, payload))
+    m = re.search(r"wth req=(\d+)", out)
+    if not m:
+        raise click.ClickException(f"console refused: {out.strip()[:200]}")
+    req = m.group(1)
+    deadline = time.monotonic() + REPLY_TIMEOUT_S
+    while time.monotonic() < deadline:
+        log = observe(slice_, "logs", "--grep", f"WTH reply req={req} ", "--match", "tail", "--lines", "1")
+        m = re.search(rf"WTH reply req={req} player=\S+ ok=([01]) json=(.*)$", log, re.M)
+        if m:
+            return {"ok": m.group(1) == "1", "json": json.loads(m.group(2))}
+        time.sleep(0.5)
+    raise click.ClickException(f"no WTH reply for req={req} ({verb}) in {REPLY_TIMEOUT_S}s")
+
+
+# --------------------------------------------------------------------------------------------- CLI
+@click.group()
+def cli():
+    """LibRover client oracle driver (item 686)."""
+
+
+faction_opt = click.option("--faction", type=click.Choice(["A", "H"]), help="keep only the cases of this faction")
+dry_opt = click.option("--dry-run", is_flag=True, help="write nothing, send nothing; print the command sequence and check the limits")
+
+
+@cli.command()
+@click.argument("cases_dir", type=click.Path(exists=True, path_type=Path))
+@click.option("--sv", "sv_path", required=True, type=click.Path(path_type=Path), help="the client's WowTestHarness.lua SavedVariables file")
+@faction_opt
+@dry_opt
+@click.option("--force", is_flag=True, help="skip the client-running check")
+def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force):
+    """Write WowTestHarnessRover = {set=..., cases={...}} into the SavedVariables file (keeps WowTestHarnessDB)."""
+    cases = load_cases(cases_dir, faction)
+    if not cases:
+        raise click.ClickException("no cases to preload")
+    set_name = (cases_dir if cases_dir.is_dir() else cases_dir.parent).name
+    blob = sv_assignment(set_name, cases)
+    round_trip(blob, set_name, cases)
+    over = 0
+    for c in cases:
+        seq = case_sequence("Char", c["id"])
+        click.echo(f"{c['id']}: " + " ; ".join(seq))
+        over += any(len(request_text(s.split()[3], " ".join(s.split()[4:])).encode()) > LIMIT for s in seq)
+    click.echo(f"blob: {len(blob)} bytes, {len(cases)} cases, set={set_name}, round-trip ok")
+    if over:
+        raise click.ClickException(f"{over} case(s) have a request over {LIMIT} bytes")
+    if dry_run:
+        click.echo(f"dry-run: {len(cases)} case(s), 0 over {LIMIT} bytes, nothing written")
+        return
+    if not force and (who := client_running(sv_path)):
+        raise click.ClickException(f"the client is running ({who}); it rewrites {sv_path.name} at logout. Log out first (or --force)")
+    sv_path.parent.mkdir(parents=True, exist_ok=True)
+    text = sv_path.read_text() if sv_path.exists() else ""
+    sv_path.write_text(replace_assignment(text, blob))
+    click.echo(f"preload: {len(cases)} cases -> {sv_path}")
+
+
+@cli.command()
+@click.argument("cases_dir", type=click.Path(exists=True, path_type=Path))
+@click.option("--target", required=True, help="the slice (observe target)")
+@click.option("--char", required=True, help="the online character running the client")
+@click.option("-o", "--out", "out_dir", required=True, type=click.Path(path_type=Path))
+@faction_opt
+@dry_opt
+def run(cases_dir: Path, target, char, out_dir: Path, faction, dry_run):
+    """Route every case on the slice client through .wth get route / rpoll into OUT_DIR/<case_id>.json."""
+    cases = load_cases(cases_dir, faction)
+    if not cases:
+        raise click.ClickException("no cases to run")
+    if dry_run:
+        over = 0
+        for c in cases:
+            click.echo(f"# {c['id']}")
+            for line in case_sequence(char, c["id"]):
+                click.echo(f"  observe {target} console '{line}'")
+                bad = len(request_text(line.split()[3], " ".join(line.split()[4:])).encode()) > LIMIT
+                over += bad
+        click.echo(f"dry-run: {len(cases)} case(s), {over} over {LIMIT} bytes")
+        if over:
+            sys.exit(1)
+        return
+    out_dir.mkdir(parents=True, exist_ok=True)
+    pre = send(target, char, "rcases")
+    if not pre["ok"] or pre["json"].get("count", 0) == 0:
+        raise click.ClickException(f"preload check failed: {pre['json']} (run `client-oracle preload`, then log in)")
+    mine = pre["json"].get("faction")
+    click.echo(f"rcases: {pre['json']}")
+    done = skipped = failed = 0
+    with (out_dir / "skipped.jsonl").open("w") as sk, (out_dir / "errors.jsonl").open("w") as er:
+        for c in cases:
+            cid = c["id"]
+            if mine and c["player"]["faction"][:1].upper() != mine:
+                sk.write(json.dumps({"case_id": cid, "reason": "faction_mismatch", "char_faction": mine}) + "\n")
+                skipped += 1
+                continue
+            res = send(target, char, "route", cid)
+            if not res["ok"]:
+                er.write(json.dumps({"case_id": cid, "err": res["json"].get("err")}) + "\n")
+                failed += 1
+                continue
+            job, t0, poll = res["json"]["job"], time.monotonic(), None
+            while time.monotonic() - t0 < JOB_TIMEOUT_S:
+                time.sleep(POLL_S)
+                poll = send(target, char, "rpoll", job)["json"]
+                if poll.get("state") != "running":
+                    break
+            if poll and poll.get("state") == "done" and poll.get("route"):
+                (out_dir / f"{cid}.json").write_text(json.dumps(poll["route"], indent=1) + "\n")
+                done += 1
+                click.echo(f"{cid}: done found={poll['route'].get('found')} hops={len(poll['route'].get('hops', []))}")
+            else:
+                er.write(json.dumps({"case_id": cid, "err": (poll or {}).get("err", "no_answer"), "state": (poll or {}).get("state")}) + "\n")
+                failed += 1
+    click.echo(f"run: {done} routes, {skipped} skipped, {failed} failed -> {out_dir}")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    cli()

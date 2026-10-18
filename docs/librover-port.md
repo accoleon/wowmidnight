@@ -160,7 +160,8 @@ The recount finds ~190 distinct names; about 120 are real WoW API / Zygor-servic
 own methods such as `GetNeigh`, `GetTitle`, `GetWidth`, which are not stubs).
 
 **4a. Player state - overridden from the case profile** (`PlayerState` reads; in the client oracle these are the
-override layer of item 686, in the harness the profile drives the stub):
+override layer of item 686 - `tools/client-testing/addons/WowTestHarness/Modules/Rover.lua`, coverage and limits in
+`tools/librover-harness/NOTES.md` "686" - in the harness the profile drives the stub):
 
 | API | calls | profile field |
 |---|---|---|

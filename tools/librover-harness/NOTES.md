@@ -188,3 +188,29 @@ Selftest (`harness diff --selftest`, ~8 s):
 
 Left for 689: run each `.expect.json` (`found`, `must_use`, `must_not_use` are oracle-independent) against the cpp oracle's routes, produce
 cpp route JSONs, and run the first real `lua~cpp` diff, recording the baseline pass rate on item 678.
+
+## 686 (client oracle: addon verbs + override layer + host driver)
+
+Source-only; the live round trip is item 687. Pieces: `tools/client-testing/addons/WowTestHarness/Modules/Rover.lua`
+(verbs `route <case_id>`, `rpoll <job>`, `rcases` over the `.wth get` RPC; README section "The LibRover oracle verbs"),
+`tools/client-testing/rover-selftest.lua` (offline, fake `Lib`, in `tests/selftest.sh`) and `client-oracle`
+(`preload` / `run`, both with `--dry-run`).
+
+Override coverage (section 4a, all from the case profile for one job, restored after): `UnitLevel`, `ZGV:GetPlayerPreciseLevel`,
+`UnitFactionGroup/Race/Class`, `ZGV:RaceClassMatch`, `IsSpellKnown`, `C_Item.GetItemCount/IsUsableItem`, `PlayerHasToy`,
+`(C_QuestLog.)IsQuestFlaggedCompleted`, `C_QuestLog.IsOnQuest`, ConditionEnv `questactive/haveq/hasbuff`, `GetSpellCooldown`,
+`C_Spell.GetSpellCooldown`, `C_Container.GetItemCooldown`, `GetBindLocation` (nearest inn on the bind's map, as the harness),
+`C_UnitAuras.GetPlayerAuraBySpellID`, `UnitBuff`, the five position APIs + `Lib:GetPlayerPosition`, the on-ground defaults,
+`Lib:GetCFG` for the case's `config{}` keys, `C_Calendar`/`C_DateAndTime`/`GetServerTime` from `world.active_events`/`time_utc`,
+`ZGV.InPhase`, taxi `node.known` (saved and restored). The search is `Lib:FindPath(0,0,0,bm,bx,by,handler,{},true,true)`
+after a `Lib:Abort` when `Lib.calculating`; the real `Lib:OnUpdate` drives it.
+
+Known limits: `GetFactionInfoByID` (LibRover-1.0.lua:49) and `GetAchievementInfo` (:4774) are file-local captures taken at load and
+cannot be overridden (reputation/achievement conds read the real character); LibRover's faction (`myfac`, :777-778) is fixed at
+load, hence the per-faction character and `faction_mismatch`; a user Zygor travel mid-search is aborted; taxi name matching
+("before the comma") needs a node-name source the client does not expose by id, so the client oracle marks taxi nodes by
+`taxinodeID` only; `z` of intermediate hop points is 0 as in the harness.
+
+Left for 687: the C_Map world vector order (`toVec/fromVec` in Rover.lua assumes `x = TC y, y = TC x`; confirm live, it is the one
+place to flip); the real `C_Map.GetMapPosFromWorldPos` picking the UiMap the harness' `world_to_ui` heuristic picked; reply paging
+if a route exceeds the cap; running set-v1 and diffing `lua~client`.

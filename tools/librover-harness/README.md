@@ -25,3 +25,12 @@ Oracle diff (item 683):
 - Ledger: new mismatches append as `unexplained`; known ones update `last_seen`; a ledgered case that now matches becomes `resolved`.
   `harness ledger list [--open] [--unexplained]`; `harness ledger explain <case_id>@<pair> --cause router-bug|librover-bug|db-gap|accepted --evidence E [--overlay-ref R]` (`librover-bug` needs `--overlay-ref`).
 - `harness diff --selftest`: self-diff of cases/smoke (10/10) plus three seeded mutations in a temp ledger; prints `selftest: ok`.
+
+## client-oracle (item 686)
+
+`client-oracle preload CASES_DIR --sv <WTF/Account/<acct>/SavedVariables/WowTestHarness.lua> [--faction A|H]` writes the
+`WowTestHarnessRover = {set, cases}` assignment (keeps `WowTestHarnessDB`; refuses while the client runs). `client-oracle run
+CASES_DIR --target <slice> --char <name> -o OUT_DIR` drives `.wth get <char> route|rpoll|rcases` through `observe <slice> console`
+and reads the `WTH reply` lines with a narrow `observe ... logs --grep`; `OUT_DIR/<case_id>.json` is the `route-all` layout, so
+`harness diff lua:<cases> OUT_DIR --pair lua~client` works. `--dry-run` prints the command sequence and checks the 255-byte limit
+and the Lua round trip. Details, override coverage and limits: NOTES.md "686".
