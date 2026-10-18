@@ -128,9 +128,10 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 
 ## Known noise
 
-- Every `.wth do` reply reaches the server twice; the second copy is dropped as
-  `WARN WTH dropped reply req=<n> ... not issued` (cause open on item 560; one hypothesis is that
-  Flags.lua is listed in two Blizzard TOCs, so the carrier loads twice). Do not treat that WARN as a failure.
+- Every `.wth do` reply reaches the server twice: the secure carrier is loaded in two separate Lua
+  states (item 560, measured by per-load env tokens; no Lua-side discriminator found). The server drops
+  the repeat of a just-completed id (30 s) at DEBUG only, so a `WARN WTH dropped reply ... not issued`
+  now means a genuinely unissued id.
 - A worldserver restart drops the client: `launch` + `enter-world` again (the addon stays installed).
 
 ## Reporting a client acceptance
