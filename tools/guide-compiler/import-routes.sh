@@ -115,4 +115,13 @@ if [ -s "$kind" ]; then
     dbq -i "$container" "$db" < "$kind"
 fi
 
+# 6. Re-derive the post-cap `daily` rows (item 486): one per `Daily Guides\...`
+#    guide, re-inserted from the steps with kind `daily`, after step 5 so the
+#    kind file cannot reclassify them.
+postcap="$repo/trinitycore/sql/updates/characters/master/2026_10_17_03_characters_bot_guide_map_postcap.sql"
+if [ -s "$postcap" ]; then
+    echo "deriving post-cap daily rows ($(basename "$postcap"))..."
+    dbq -i "$container" "$db" < "$postcap"
+fi
+
 echo "done. bot_guide_step rows: $(count_rows bot_guide_step), bot_guide_map rows: $(count_rows bot_guide_map), bot_instance_route rows: $(count_rows bot_instance_route)"
