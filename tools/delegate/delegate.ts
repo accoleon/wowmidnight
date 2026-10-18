@@ -120,9 +120,9 @@ export function claudeArgs(agent: string, model: string | undefined, item: numbe
 
 /** The `roadmap dispatch end` argv a fire-and-forget run (WOW_DISPATCH_ITEM == its item) reports its end with
  * (item 574); undefined when this run was not dispatched. */
-export function dispatchEndArgs(env: Record<string, string | undefined>, item: number, failed: boolean, why?: string): string[] | undefined {
+export function dispatchEndArgs(env: Record<string, string | undefined>, item: number, failed: boolean, why?: string, exitCode = 1): string[] | undefined {
   if (env.WOW_DISPATCH_ITEM !== String(item)) return undefined;
-  const a = ["dispatch", "end", String(item), "--exit", failed ? "1" : "0"];
+  const a = ["dispatch", "end", String(item), "--exit", failed ? String(exitCode) : "0"];
   if (failed && why) a.push("--error", why.slice(0, 300));
   return a;
 }
@@ -251,17 +251,25 @@ function usage(code: number): never {
   process.exit(code);
 }
 
+/** An early refusal (before the run starts): record the real reason on a dispatched row (item 673), return 2. */
+function refuseEarly(item: number, why: string): number {
+  const de = dispatchEndArgs(process.env, item, true, why.split("\n").filter((l) => l.trim()).slice(-1)[0] ?? why, 2);
+  if (de) spawnSync(join(ROOT, "tools/roadmap/roadmap"), de, { encoding: "utf8", timeout: 15_000 });
+  return 2;
+}
+
 async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, timeoutMin: number): Promise<number> {
   const file = join(ROOT, ".claude/agents", `${agentName}.md`);
   if (!existsSync(file)) {
     console.error(`delegate: no agent ${file}`);
-    return 2;
+    return refuseEarly(item, `delegate: no agent ${file}`);
   }
   const bc = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "check", String(item), "--agent", agentName], { encoding: "utf8", timeout: 15_000 });
   if (bc.status !== 0) {
     console.error(`${bc.stdout ?? ""}${bc.stderr ?? ""}`.trim());
     console.error(`delegate: item ${item} has no passing brief (roadmap brief set/check ${item}); nothing launched`);
-    return 2;
+    const found = `${bc.stdout ?? ""}${bc.stderr ?? ""}`.trim().replace(/\s*\n\s*/g, "; ");
+    return refuseEarly(item, `brief check failed: ${found || "no passing brief"}`.slice(0, 280));
   }
   if (bc.stdout?.trim()) console.log(bc.stdout.trim());
   const git = (arg: string) => {
@@ -271,7 +279,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   const cwdBad = claudeCwdError(agentName, git("--git-dir"), git("--git-common-dir"));
   if (cwdBad) {
     console.error(`delegate: ${cwdBad}; nothing launched`);
-    return 2;
+    return refuseEarly(item, cwdBad);
   }
   const agent = parseAgent(agentName, readFileSync(file, "utf8"));
   const useModel = model ?? agent.model ?? "sonnet";
@@ -384,7 +392,7 @@ async function main(argv: string[]): Promise<number> {
   const file = join(ROOT, ".pi/agents", `${agentName}.md`);
   if (!existsSync(file)) {
     console.error(`delegate: no agent ${file}`);
-    return 2;
+    return refuseEarly(item, `delegate: no agent ${file}`);
   }
   const agent = parseAgent(agentName, readFileSync(file, "utf8"));
   const useModel = model ?? agent.model ?? DEFAULT_MODEL;

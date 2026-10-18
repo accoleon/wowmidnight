@@ -2693,6 +2693,16 @@ def set_lifecycle(con, num, to, only_from=None):
     return con.execute(sql, params).rowcount > 0
 
 
+def _log_tail(path):
+    """`: <last non-empty line of the run's log>` (<=200 chars), else '' (item 673)."""
+    try:
+        with open(path, "rb") as fh:
+            lines = [l.strip() for l in fh.read().decode("utf-8", "replace").splitlines() if l.strip()]
+    except (OSError, TypeError):
+        return ""
+    return ": " + lines[-1][:200] if lines else ""
+
+
 def dispatch_rows(root, reconcile=True):
     """The rows, with a `running` row whose process is gone turned into `failed` (and the popup fired). A read
     path that cannot write shows the row as `failed?` instead."""
@@ -2701,7 +2711,7 @@ def dispatch_rows(root, reconcile=True):
     if not (reconcile and dead):
         return rows
     for r in dead:
-        r["error"] = f"run process gone (pid {r['pid']})"
+        r["error"] = f"run process gone (pid {r['pid']})" + _log_tail(r.get("log"))
         r["ended_at"] = now_ts()
     fired = []
     try:
@@ -2917,18 +2927,7 @@ def _cmd_dispatch(args):
         if rec["lifecycle"] in TERMINAL_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
         _dependency_gate(num)
-        brief, errors = _brief_state(num, args.agent)
-        if brief is None:
-            die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
-        if errors:
-            die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
-        plan = (_vplan_rows(num) or [None])[-1]
-        if plan is None:
-            die_usage(f"item {num} has no live-verification plan (grill it, then "
-                      f"`roadmap vplan set {num} --verdict auto|human --file F`)")
-        perrors = vplan_check(plan["body"], plan["verdict"])
-        if perrors:
-            die_usage(f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors))
+        brief = _dispatch_gate(num, args.agent)
         row = _dispatch_row(_root, num)
         if rec["lifecycle"] in TRANSIT_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; wait for it to finish")
@@ -3002,6 +3001,24 @@ def _dependency_gate(num):
             + "; land the dependencies first")
 
 
+def _dispatch_gate(num, agent):
+    """The ready-time gates, shared by `dispatch ready` and `dispatch launch` (item 673): the brief passes
+    `brief check` for the agent and the latest vplan passes `vplan check`. Exits 2 with the findings; returns the brief."""
+    brief, errors = _brief_state(num, agent)
+    if brief is None:
+        die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
+    if errors:
+        die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
+    plan = (_vplan_rows(num) or [None])[-1]
+    if plan is None:
+        die_usage(f"item {num} has no live-verification plan (grill it, then "
+                  f"`roadmap vplan set {num} --verdict auto|human --file F`)")
+    perrors = vplan_check(plan["body"], plan["verdict"])
+    if perrors:
+        die_usage(f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors))
+    return brief
+
+
 def _dispatch_launch(num, force):
     rows = dispatch_rows(_root)
     row = next((d for d in rows if d["num"] == num), None)
@@ -3009,10 +3026,10 @@ def _dispatch_launch(num, force):
         die_usage(f"item {num} is not ready (dispatch={row['state'] if row else 'none'}); "
                   f"`roadmap dispatch ready {num} --agent A --model M` first")
     _dependency_gate(num)
-    brief, _errors = _brief_state(num, row["agent"])
-    if brief is None or brief["rev"] != row["brief_rev"]:
+    brief = _dispatch_gate(num, row["agent"])
+    if brief["rev"] != row["brief_rev"]:
         die_usage(f"item {num}: brief changed since ready (ready at rev {row['brief_rev']}, now "
-                  f"{brief['rev'] if brief else 'none'}); ready it again")
+                  f"{brief['rev']}); ready it again")
     running = [d["num"] for d in rows if d["state"] == "running"]
     if len(running) >= MAX_RUNNING:
         die_usage(f"{len(running)} dispatched runs already running (#{', #'.join(map(str, running))}); "

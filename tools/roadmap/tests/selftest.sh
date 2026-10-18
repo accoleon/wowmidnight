@@ -966,6 +966,24 @@ export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
 run "${G[@]}" launch 12; exit_is "launch once the dependency is verified" 0 "$RC"
 D=("${G[@]}"); kill_run 12
 
+# launch re-checks the gates (item 673): a brief/vplan that fails after ready is refused, nothing spawned
+GL="$TMP/gl"; mkdir -p "$GL"; "$TOOL" --root "$GL" import "$TMP/dfix.jsonl" >/dev/null
+"$TOOL" --root "$GL" brief set 12 --file "$GOOD" >/dev/null
+"$TOOL" --root "$GL" vplan set 12 --verdict human --file "$PLAN" >/dev/null
+L=("$TOOL" --root "$GL" dispatch)
+"${L[@]}" ready 12 --agent wow_slice --model sonnet >/dev/null
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM item_verify_plans"); c.commit()' "$GL/roadmap/items.sqlite"
+export WOW_STATE_DIR="$TMP/state673"; export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
+run "${L[@]}" launch 12; exit_is "launch re-checks the vplan gate" 2 "$RC"
+contains "launch names the finding" "no live-verification plan" "$OUT"
+check "the refused launch left the row ready" "ready:12" "$("${L[@]}" status --line)"
+[ -e "$WOW_STATE_DIR/dispatch" ] && { printf 'FAIL  refused launch made a log dir\n' >&2; FAILED=1; } || printf 'PASS  refused launch made no log\n'
+# reconcile backstop: a dead running row carries the last log line
+printf 'first\n\ndelegate: item 12 has no passing brief; nothing launched\n\n' >"$TMP/dead673.log"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE item_dispatch SET state=\"running\", pid=999999, pid_start=1, log=? WHERE num=12", (sys.argv[2],)); c.commit()' "$GL/roadmap/items.sqlite" "$TMP/dead673.log"
+run "${L[@]}" status 12
+contains "reconcile keeps the pid-gone text" "run process gone (pid 999999): delegate: item 12 has no passing brief; nothing launched" "$OUT"
+
 # wow_tooling: a worktree i<N> on tooling/i<N> from the repo's HEAD, passed as --cwd
 GR="$TMP/gr"; mkdir -p "$GR"; "$TOOL" --root "$GR" import "$TMP/dfix.jsonl" >/dev/null
 git -C "$GR" init -q -b main && git -C "$GR" -c user.email=t@t -c user.name=t add -A && git -C "$GR" -c user.email=t@t -c user.name=t commit -q -m base
