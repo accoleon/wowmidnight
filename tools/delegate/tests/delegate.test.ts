@@ -3,7 +3,8 @@ import { describe, expect, test } from "bun:test";
 
 import { readFileSync } from "node:fs";
 
-import { claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
+import { superviseProcess } from "../../../.pi/extensions/task/supervisor.ts";
+import { ACCEPTANCE_NOTE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -171,4 +172,57 @@ describe("partial hand-back on a timeout kill (item 698)", () => {
     expect(skip).toContain("slice tree skipped");
     expect(skip).not.toContain("git status");
   });
+});
+
+describe("run-waste guards (item 722)", () => {
+  const fixture = readFileSync(new URL("./fixtures/timeout-slice-claude.jsonl", import.meta.url).pathname, "utf8").split("\n").filter(Boolean);
+
+  test("hand-back acceptance line in the prompt and the partial hand-back", () => {
+    expect(claudePrompt(722)).toContain("acceptance: pass|fail|not-run");
+    expect(ACCEPTANCE_NOTE).toContain("acceptance:");
+    const body = partialHandbackText({ item: 1, minutes: 50, why: "x", treeLabel: "t", status: "", gitLog: "", texts: [], denials: [], log: "l" });
+    expect(body).toContain("acceptance: not-run");
+  });
+
+  test("timeline from the timeout fixture: 5 slowest calls, no categories", () => {
+    const t0 = Date.parse("2026-10-18T10:00:00Z");
+    const entries = fixture.map((line, i) => ({ t: t0 + i * 60_000 * (i === 4 ? 12 : 1), line }));   // a 12 min gap before line 4
+    const tl = buildTimeline(entries, t0, t0 + 60 * 60_000);
+    expect(tl).toContain("## Run timeline");
+    expect(tl).toContain("start: 2026-10-18T10:00:00Z");
+    expect(tl).toMatch(/idle gaps over 2 min:\n- 2026-10-18T10:03:00Z -> /);
+    const calls = tl.split("slowest tool calls:\n")[1]!.split("\n").filter((l) => l.startsWith("- "));
+    expect(calls.length).toBeGreaterThanOrEqual(1);
+    expect(calls.length).toBeLessThanOrEqual(5);
+    expect(calls[0]).toContain("Bash ./stack.sh new slice-i698");
+    expect(tl.toLowerCase()).not.toMatch(/categor/);
+  });
+
+  test("timeline pairs tool_use with tool_result and keeps the 5 slowest", () => {
+    const e: { t: number; line: string }[] = [];
+    for (let i = 0; i < 7; i++) {
+      e.push({ t: i * 600_000, line: JSON.stringify({ type: "assistant", message: { id: `m${i}`, content: [{ type: "tool_use", id: `u${i}`, name: "Bash", input: { command: `cmd ${i} ${"x".repeat(100)}` } }] } }) });
+      e.push({ t: i * 600_000 + (i + 1) * 60_000, line: JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: `u${i}` }] } }) });
+    }
+    const tl = buildTimeline(e, 0, 7 * 600_000);
+    const calls = tl.split("slowest tool calls:\n")[1]!.split("\n").filter((l) => l.startsWith("- "));
+    expect(calls.length).toBe(5);
+    expect(calls[0]).toContain("7.0 min Bash cmd 6");
+    expect(calls[0]!.length).toBeLessThan(150);
+  });
+
+  test("idle kill: no stdout for idleMs terminates the group with the idle reason", async () => {
+    const res = await superviseProcess({ command: "sh", args: ["-c", "echo hi; sleep 30"], cwd: "/tmp", env: process.env, timeoutMs: 20_000, idleMs: 300, graceMs: 200 });
+    expect(res.idled).toBe(true);
+    expect(res.timedOut).toBe(false);
+    expect(res.exitCode).not.toBe(0);
+    expect(killReason(res, 50)).toBe("idle: no tool event for 10 min; run long commands in the background and poll");
+    expect(idleReason(10)).toContain("idle: no tool event for 10 min");
+  }, 10_000);
+
+  test("idle kill is off by default and chatter resets it", async () => {
+    const res = await superviseProcess({ command: "sh", args: ["-c", "for i in 1 2 3 4; do echo $i; sleep 0.2; done"], cwd: "/tmp", env: process.env, timeoutMs: 20_000, idleMs: 600 });
+    expect(res.idled).toBeUndefined();
+    expect(res.exitCode).toBe(0);
+  }, 10_000);
 });

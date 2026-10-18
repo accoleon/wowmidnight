@@ -85,6 +85,11 @@ item is `held` means another session may own it - ask the user before touching i
    item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
 7. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
    (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
+   **Run gate (item 722)**: `roadmap run status N` shows `runs`, `last_acceptance` (the hand-back's `acceptance:` line) and
+   `locked` (2 non-pass runs since the last pass or the last new `## Root cause`). A re-run's brief needs `## Prior run`
+   citing a hand-back rev's `YYYY-MM-DDTHH:MM`; a locked item needs a new `## Root cause` (what failed, the evidence line,
+   why the next run differs). `dispatch ready N --force` skips only the lock and is the user's (`! <command>`; the hook
+   refuses it from you). A run idle 10 min is killed; its hand-back ends with a `## Run timeline`.
 
 `roadmap dispatch status [N] [--json|--line]` shows the rows. The rules live in the CLI (`docs/roadmap-format.md`).
 

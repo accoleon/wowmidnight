@@ -42,6 +42,8 @@ export interface SuperviseOptions {
 	env: NodeJS.ProcessEnv;
 	/** Hard runtime cap. Fires a group SIGTERM, then SIGKILL after `graceMs`. */
 	timeoutMs: number;
+	/** Optional idle cap (item 722): no stdout chunk for this long terminates the group like the timeout. Default off. */
+	idleMs?: number;
 	/** Grace between SIGTERM and SIGKILL. Production default 5000 ms. */
 	graceMs?: number;
 	/** How long to keep polling for a group to disappear after SIGKILL. Default 1000 ms. */
@@ -67,6 +69,8 @@ export interface SuperviseOptions {
 export interface SuperviseResult {
 	exitCode: number;
 	timedOut: boolean;
+	/** True when `idleMs` elapsed with no stdout (the run was terminated for idling). */
+	idled?: boolean;
 	aborted: boolean;
 	spawnError?: string;
 	/** Set when SIGTERM/SIGKILL could not be delivered (e.g. EPERM); the child may still be alive. */
@@ -89,7 +93,7 @@ function isNoSuchProcess(err: unknown): boolean {
 }
 
 export function superviseProcess(options: SuperviseOptions): Promise<SuperviseResult> {
-	const { command, args, cwd, env, timeoutMs, signal, onStdout, onStderr } = options;
+	const { command, args, cwd, env, timeoutMs, idleMs, signal, onStdout, onStderr } = options;
 	const platform = options.platform ?? process.platform;
 	const isWindows = platform === "win32";
 	const spawnFn = options.spawnFn ?? nodeSpawn;
@@ -118,6 +122,8 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 		let streamsClosed = false;
 		let terminating = false;
 		let timedOut = false;
+		let idled = false;
+		let idleTimer: NodeJS.Timeout | undefined;
 		let aborted = false;
 		let exitCode = 0;
 		let spawnError: string | undefined;
@@ -134,6 +140,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 		};
 
 		const clearTimers = (): void => {
+			if (idleTimer) clearTimeout(idleTimer);
 			for (const timer of timers) clearTimeout(timer);
 			timers.clear();
 		};
@@ -169,8 +176,8 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			}
 			// A timeout/cancel is a supervised failure even when the leader exited 0 (a child that
 			// traps SIGTERM and exits cleanly must not read as success).
-			if ((timedOut || aborted) && exitCode === 0) exitCode = 1;
-			resolve({ exitCode, timedOut, aborted, spawnError, terminationError });
+			if ((timedOut || aborted || idled) && exitCode === 0) exitCode = 1;
+			resolve({ exitCode, timedOut, idled: idled || undefined, aborted, spawnError, terminationError });
 		};
 
 		// Process-group scope: on POSIX the leader is detached into its own group, so
@@ -255,11 +262,12 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			addTimer(poll, pollMs);
 		};
 
-		const terminate = (kind: "abort" | "timeout"): void => {
+		const terminate = (kind: "abort" | "timeout" | "idle"): void => {
 			if (settled || terminating) return;
 			terminating = true;
 			if (kind === "timeout") timedOut = true;
 			if (kind === "abort") aborted = true;
+			if (kind === "idle") idled = true;
 			signalGroup("SIGTERM");
 			if (!groupAlive()) {
 				drainThenFinish();
@@ -314,7 +322,15 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			finish();
 		};
 
-		const onStdoutData = (data: Buffer | string): void => onStdout?.(data.toString());
+		const armIdle = (): void => {
+			if (!idleMs || idleMs <= 0 || settled || terminating) return;
+			if (idleTimer) clearTimeout(idleTimer);
+			idleTimer = setTimeout(() => terminate("idle"), idleMs);
+		};
+		const onStdoutData = (data: Buffer | string): void => {
+			armIdle();
+			onStdout?.(data.toString());
+		};
 		const onStderrData = (data: Buffer | string): void => onStderr?.(data.toString());
 
 		try {
@@ -332,6 +348,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			return;
 		}
 
+		armIdle();
 		proc.stdout?.on("data", onStdoutData);
 		proc.stderr?.on("data", onStderrData);
 		proc.on("error", onError);

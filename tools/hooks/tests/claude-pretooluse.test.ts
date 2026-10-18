@@ -64,7 +64,8 @@ describe("worktree guard", () => {
 
 describe("run guard (roadmap 423)", () => {
   const root = process.cwd();
-  const agent = (ti: Record<string, unknown>) => decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root);
+  const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined = () => 0) =>
+    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs);
 
   test("refuses a delegate call without --item; allows one with it, --help and a path mention", () => {
     expect(verdict('tools/delegate/delegate wow_tooling --cwd x "brief"')).toBe("deny");
@@ -141,5 +142,38 @@ describe("big source reads (item 452)", () => {
     expect(verdict(`cat ${dir}/notes.md`)).toBe("allow");
     expect(verdict("cat $X/big.cpp")).toBe("allow");
     expect(verdict(`cat ${dir}/missing.cpp`)).toBe("allow");
+  });
+});
+
+describe("run waste guards (item 722)", () => {
+  const root = process.cwd();
+  const bash = (command: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root);
+  const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined) =>
+    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs);
+
+  test("dispatch ready --force from a model Bash call is refused with the ! reason", () => {
+    for (const cmd of [
+      "roadmap dispatch ready 9 --agent wow_slice --model sonnet --force",
+      "tools/roadmap/roadmap dispatch ready 9 --force --agent wow_slice --model sonnet",
+      "cd /r && tools/roadmap/roadmap --root x dispatch ready 9 --agent wow_slice --model sonnet --force",
+    ]) {
+      const d = bash(cmd);
+      expect(d !== undefined && "deny" in d ? d.deny : "").toContain('ask them to run it with "! <command>"');
+    }
+  });
+
+  test("the same command without --force, launch --force and a mere mention are allowed", () => {
+    expect(bash("tools/roadmap/roadmap dispatch ready 9 --agent wow_slice --model sonnet")).toBeUndefined();
+    expect(bash("tools/roadmap/roadmap dispatch launch 9 --force")).toBeUndefined();
+    expect(bash('grep -n "dispatch ready --force" docs/roadmap-format.md')).toBeUndefined();
+  });
+
+  test("a wow_* Agent call for an item with runs>=1 is refused; 0 runs and a failing call are not", () => {
+    const ti = { subagent_type: "wow_slice", description: "item 471 rerun", prompt: "x" };
+    const d = agent(ti, () => 7);
+    expect(d !== undefined && "deny" in d ? d.deny : "").toContain("item 471 already has a delegate run; re-runs go through dispatch ready (the run gate)");
+    expect(agent(ti, () => 0) && "mark" in (agent(ti, () => 0) as object)).toBe(true);
+    expect(agent(ti, () => undefined)).toHaveProperty("mark");
+    expect(agent({ subagent_type: "general-purpose", description: "item 471 research", prompt: "x" }, () => 7)).toHaveProperty("mark");
   });
 });

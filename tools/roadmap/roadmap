@@ -59,7 +59,7 @@ Commands:
   dispatch  `dispatch ready|status|launch|end|clear|prompt-context` (item_dispatch, schema 8): fire-and-forget
             runs - a readied item (passing brief) is launched by the human's `/dispatch N`, runs detached as
             `delegate --route claude`, and returns as review | failed (popup + status-line mark)
-  run       `run add <num> --route R …` / `run list [<num>]`: per-run cost + wall-clock facts (item_runs)
+  run       `run add <num> --route R …` / `run list [<num>]` / `run status <num>`: per-run cost + wall-clock facts (item_runs); status = run count + lock
   cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
   rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
   backfill-runs  runs from `pro …` segments and pi sessions (dry run; --apply); migrate: schema 2 -> 3
@@ -2165,6 +2165,89 @@ def cmd_run_list(args):
     return EXIT_OK
 
 
+# ---- run waste guards (item 722): the run count, acceptance history and the lock behind `dispatch ready`
+
+RUN_LOCK_AT = 2
+_ACCEPT_RE = re.compile(r"^\s*acceptance:\s*(pass|fail|not-run)\s*$", re.I | re.M)
+_ISO_MIN_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d")
+
+
+def acceptance_of(body):
+    """The `acceptance: pass|fail|not-run` line of a hand-back (the last one); a missing or garbled line is not-run."""
+    found = _ACCEPT_RE.findall(body or "")
+    return found[-1].lower() if found else "not-run"
+
+
+def run_status(num):
+    """The item's slice/tooling run history -> dict(runs, last_acceptance, nonpass_since_reset, reset, locked, reason).
+    A run = a `delegate:` item_runs row (phase run, agent != main) or a `mark:` row of a wow_* agent with no delegate row at the
+    same started_at (an in-session Agent run). Each run pairs with the first `handback` brief rev saved at or after its start
+    and before the next run's; none, or no `acceptance: pass` in it, is non-pass. The count resets at a pass or at a brief rev
+    whose `## Root cause` text is new or changed."""
+    rows = [r for r in read_cost_tables(_root)[0]
+            if r["num"] == num and r["phase"] == "run" and (r["agent"] or "main") != "main"]
+    src = lambda r: r["source"] or ""
+    delegate_at = {r["started_at"] for r in rows if src(r).startswith("delegate:")}
+    starts = sorted({r["started_at"] for r in rows if src(r).startswith("delegate:")}
+                    | {r["started_at"] for r in rows if src(r).startswith("mark:") and (r["agent"] or "").startswith("wow_")
+                       and r["started_at"] not in delegate_at})
+    briefs = _brief_rows(num)
+    handbacks = [b for b in briefs if b["source"] == "handback"]
+    verdicts = []   # (started_at, acceptance)
+    for i, st in enumerate(starts):
+        end = starts[i + 1] if i + 1 < len(starts) else None
+        hb = next((b for b in handbacks if b["created_at"] >= st and (end is None or b["created_at"] < end)), None)
+        verdicts.append((st, acceptance_of(hb["body"]) if hb else "not-run"))
+    reset, prev = None, ""
+    for b in briefs:
+        if b["source"] == "handback":
+            continue
+        cur = brief_sections(b["body"]).get("root cause", "").strip()
+        if cur and cur != prev:
+            reset = b["created_at"]
+            prev = cur
+    last_pass = max((st for st, a in verdicts if a == "pass"), default=None)
+    since = max([x for x in (reset, last_pass) if x], default=None)
+    nonpass = sum(1 for st, a in verdicts if a != "pass" and (since is None or st > since))
+    locked = nonpass >= RUN_LOCK_AT
+    where = since or "the first run"
+    return {"runs": len(starts), "last_acceptance": verdicts[-1][1] if verdicts else "none",
+            "nonpass_since_reset": nonpass, "reset": since, "locked": locked,
+            "reason": (f"{nonpass} non-pass runs since {where}" if locked else f"{nonpass} non-pass run(s) since {where} (lock at {RUN_LOCK_AT})")}
+
+
+def cmd_run_status(args):
+    require_item(_root, args.num)
+    st = run_status(args.num)
+    if args.json:
+        print(json.dumps(st, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    say(f"runs: {st['runs']}")
+    say(f"last_acceptance: {st['last_acceptance']}")
+    say(f"nonpass_since_reset: {st['nonpass_since_reset']}")
+    say(f"locked: {'yes' if st['locked'] else 'no'} ({st['reason']})")
+    return EXIT_OK
+
+
+def _run_gate(num, brief, force):
+    """The `dispatch ready` run gate (item 722): a locked item needs a new `## Root cause` (or the user's --force);
+    a re-run needs `## Prior run` citing a hand-back rev's ISO timestamp (never skipped)."""
+    st = run_status(num)
+    if st["runs"] < 1:
+        return
+    if st["locked"] and not force:
+        die_usage(f"item {num} locked: {st['reason']}; write a new ## Root cause in the brief (what failed, the evidence "
+                  "line, why the next run differs) or ask the user to run the dispatch with --force")
+    prior = brief_sections(brief["body"]).get("prior run")
+    if prior is None:
+        die_usage(f"item {num} has {st['runs']} earlier run(s): the brief needs a `## Prior run` section citing a hand-back "
+                  "rev's timestamp (YYYY-MM-DDTHH:MM, `roadmap brief log %d`)" % num)
+    stamps = {b["created_at"][:16] for b in _brief_rows(num) if b["source"] == "handback"}
+    if not any(t in stamps for t in _ISO_MIN_RE.findall(prior)):
+        die_usage(f"item {num}: `## Prior run` must cite the timestamp (YYYY-MM-DDTHH:MM) of a hand-back rev of this item "
+                  f"({', '.join(sorted(stamps)[-3:]) or 'none saved yet'}; `roadmap brief log {num}`)")
+
+
 def cmd_cost(args):
     con = connect_db(db_path(_root))
     try:
@@ -3017,6 +3100,7 @@ def _cmd_dispatch(args):
             die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
         _dependency_gate(num)
         brief = _dispatch_gate(num, args.agent)
+        _run_gate(num, brief, getattr(args, "force", False))
         row = _dispatch_row(_root, num)
         if rec["lifecycle"] in TRANSIT_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; wait for it to finish")
@@ -3756,6 +3840,9 @@ def build_parser():
     r = rsub.add_parser("list", parents=[common], help="the run rows (all, or one item's)")
     r.add_argument("num", nargs="?", type=int)
     r.set_defaults(fn=cmd_run_list)
+    r = rsub.add_parser("status", parents=[common], help="the item's run count, last acceptance and the run lock (read-only)")
+    r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_run_status)
 
     s = sub.add_parser("cost", parents=[common], help="item_cost / route_cost: $ and time per item or route")
     s.add_argument("num", nargs="?", type=int, help="one item (default: all)")
@@ -3854,6 +3941,7 @@ def build_parser():
     r.add_argument("num", type=int)
     r.add_argument("--agent", required=True, choices=DISPATCH_AGENTS)
     r.add_argument("--model", required=True)
+    r.add_argument("--force", action="store_true", help="skip only the run lock (the user's, via `! `; never the ## Prior run check)")
     r.set_defaults(fn=cmd_dispatch)
     r = dsub.add_parser("status", parents=[common], help="one item's dispatch row, or every row")
     r.add_argument("num", nargs="?", type=int)

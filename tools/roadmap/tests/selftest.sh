@@ -1024,6 +1024,54 @@ contains "a worktree copy shows the dead row as failed?" "failed?" "$OUT"
 check "a worktree copy is not written" "running" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT state FROM item_dispatch WHERE num=12").fetchone()[0])' "$WC")"
 check "a worktree copy fires no popup" "" "$(cat "$NOTIFY_LOG")"
 
+# ------------------------------------------------------------------ run waste guards (item 722)
+RG="$TMP/rg"; mkdir -p "$RG"; "$TOOL" --root "$RG" import "$TMP/dfix.jsonl" >/dev/null
+"$TOOL" --root "$RG" vplan set 12 --verdict human --file "$PLAN" >/dev/null
+RGD=("$TOOL" --root "$RG" dispatch)
+REV=0
+# bset TIME SOURCE FILE: a brief rev stamped TIME (the stamp is what pairs a hand-back with its run)
+bset() { "$TOOL" --root "$RG" brief set 12 --file "$3" --source "$2" >/dev/null; REV=$((REV+1))
+  python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE item_briefs SET created_at=? WHERE num=12 AND rev=?", (sys.argv[2], int(sys.argv[3]))); c.commit()' "$RG/roadmap/items.sqlite" "$1" "$REV"; }
+radd() { "$TOOL" --root "$RG" run add 12 --phase run --route sonnet --model sonnet --agent wow_slice --started "$1" --source "delegate:$1" >/dev/null; }
+HB0="$TMP/hb0.md"; printf '# hand-back\nnothing about acceptance here\n' >"$HB0"
+HBP="$TMP/hbp.md"; printf '# hand-back\nacceptance: pass\n' >"$HBP"
+run "$TOOL" --root "$RG" run status 12; contains "no runs: runs 0" "runs: 0" "$OUT"; contains "no runs: unlocked" "locked: no" "$OUT"
+bset 2026-01-01T00:00:00Z test "$GOOD"
+radd 2026-01-01T01:00:00Z; bset 2026-01-01T01:30:00Z handback "$HB0"; bset 2026-01-01T01:40:00Z test "$GOOD"
+run "${RGD[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "runs>=1 without ## Prior run is refused" 2 "$RC"
+contains "the refusal names ## Prior run" "## Prior run" "$OUT"
+radd 2026-01-01T02:00:00Z; bset 2026-01-01T02:30:00Z handback "$HB0"; bset 2026-01-01T02:40:00Z test "$GOOD"
+run "$TOOL" --root "$RG" run status 12; contains "2 no-acceptance hand-backs lock" "locked: yes" "$OUT"
+contains "status counts the runs" "runs: 2" "$OUT"
+run "${RGD[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "a locked item is refused" 2 "$RC"
+contains "the lock names itself" "item 12 locked: 2 non-pass runs since" "$OUT"
+# a new ## Root cause unlocks
+RC1="$TMP/rc1.md"; { cat "$GOOD"; printf '\n## Root cause\nthe build idled; run it in the background.\n\n## Prior run\nhand-back 2026-01-01T02:30 had no acceptance line.\n'; } >"$RC1"
+bset 2026-01-02T00:00:00Z test "$RC1"
+run "$TOOL" --root "$RG" run status 12; contains "a new root cause unlocks" "locked: no" "$OUT"
+run "${RGD[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "unlocked with a cited ## Prior run: ready" 0 "$RC"
+"${RGD[@]}" clear 12 >/dev/null
+radd 2026-01-03T01:00:00Z; bset 2026-01-03T01:30:00Z handback "$HB0"
+radd 2026-01-03T02:00:00Z; bset 2026-01-03T02:30:00Z handback "$HB0"
+run "$TOOL" --root "$RG" run status 12; contains "2 more non-pass runs lock again" "locked: yes" "$OUT"
+# --force skips the lock only
+bset 2026-01-04T00:00:00Z test "$RC1"
+run "${RGD[@]}" ready 12 --agent wow_slice --model sonnet; exit_is "locked again: refused" 2 "$RC"
+run "${RGD[@]}" ready 12 --agent wow_slice --model sonnet --force; exit_is "--force readies past the lock (## Prior run 2026-01-01T02:30 is a hand-back stamp)" 0 "$RC"
+"${RGD[@]}" clear 12 >/dev/null
+bset 2026-01-04T01:00:00Z test "$GOOD"
+run "${RGD[@]}" ready 12 --agent wow_slice --model sonnet --force; exit_is "--force does not skip a missing ## Prior run" 2 "$RC"
+contains "the force refusal names ## Prior run" "## Prior run" "$OUT"
+# a pass resets the count
+radd 2026-01-05T01:00:00Z; bset 2026-01-05T01:30:00Z handback "$HBP"
+run "$TOOL" --root "$RG" run status 12; contains "a pass resets the count" "nonpass_since_reset: 0" "$OUT"
+contains "last acceptance is the pass" "last_acceptance: pass" "$OUT"
+check "--json runs" "5" "$("$TOOL" --root "$RG" run status 12 --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["runs"])')"
+# an in-session Agent run (a wow_* mark row) counts once; one paired with a delegate row does not double
+"$TOOL" --root "$RG" run add 12 --phase run --route sonnet --model sonnet --agent wow_slice --started 2026-01-06T01:00:00Z --source "mark:2026-01-06T01:00:00Z" >/dev/null
+"$TOOL" --root "$RG" run add 12 --phase run --route sonnet --model sonnet --agent wow_slice --started 2026-01-05T01:00:00Z --source "mark:2026-01-05T01:00:00Z" >/dev/null
+check "mark rows: the unpaired one counts, the paired one does not" "6" "$("$TOOL" --root "$RG" run status 12 --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["runs"])')"
+
 # ------------------------------------------------------------------ verify (item 606)
 # A fresh master from the pristine dump: 17 delivered, 10 open, 13 already verified.
 V="$TMP/verify"; "$TOOL" --root "$V" import "$TMP/d1.jsonl" >/dev/null

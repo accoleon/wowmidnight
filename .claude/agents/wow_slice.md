@@ -203,3 +203,6 @@ fix, then re-run the same command to prove the change.
   ## Blockers
   What did not work, the exact error, and what it needs. Omit when nothing is blocked.
 </critical>
+
+## Hand-back and long commands (item 722)
+Your hand-back brief must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands); a missing line reads as `not-run`. A command that takes over a few minutes (a build) runs in the background (`run_in_background`) and you poll it: 10 min with no tool event kills the run (delegate's idle kill; the 50 min cap stays).

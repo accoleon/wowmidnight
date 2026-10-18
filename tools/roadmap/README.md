@@ -126,6 +126,7 @@ Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*
 ```bash
 tools/roadmap/roadmap run add 423 --phase run --route deepseek --model deepseek-flash --agent wow_tooling --started 2026-10-09T10:00:00Z --ended 2026-10-09T10:40:00Z --usd 0.03 --calls 80
 tools/roadmap/roadmap run list 423         # the rows (all items without a number)
+tools/roadmap/roadmap run status 423       # run count, last acceptance, the run lock (item 722; read-only, --json)
 tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, quota points, usd_amortized, $/h
 tools/roadmap/roadmap cost --by-route      # route_cost per route+phase (add a number for one item)
 tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase

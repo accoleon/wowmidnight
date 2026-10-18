@@ -5,7 +5,7 @@
  * through Bash (`run_in_background: true`), so the agent's ~150 model calls are billed to the pi
  * provider and the calling session reads one report, not the transcript.
  *
- *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--cwd DIR] [--item N] "<task>"
+ *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--idle-min N] [--cwd DIR] [--item N] "<task>"
  *   tools/delegate/delegate <agent> … -            (the task on stdin)
  *   tools/delegate/delegate --route claude --item N <agent>   (no task argument: the task is `roadmap brief show N`)
  *
@@ -33,6 +33,12 @@
  * the shared checkout. The row records the exact model id and the per-model split (`result.modelUsage`),
  * the cache tokens and the denials; every denial is printed at the top of the report.
  *
+ * Run-waste guards (item 722), both routes: a run whose stdout is silent for `IDLE_KILL_MIN` (10) minutes (`--idle-min N`) is
+ * terminated like the timeout, with the reason `idle: no tool event for 10 min; run long commands in the background and
+ * poll`; the 50 min hard cap stays. Every run ends with a `## Run timeline` (start/end, idle gaps over 2 min, the 5
+ * slowest tool calls) appended to the hand-back rev it saved (a new rev), or put in the partial one delegate saves when
+ * it saved none; a hand-back carries one `acceptance: pass|fail|not-run` line (the partial one says `not-run`).
+ *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
  */
 import { spawnSync } from "node:child_process";
@@ -46,6 +52,83 @@ const ROOT = resolve(import.meta.dir, "../..");
 const DEFAULT_MODEL = "deepseek/deepseek-flash";
 const DEFAULT_THINKING = "low";
 const DEFAULT_TIMEOUT_MIN = 50;
+export const IDLE_KILL_MIN = 10;
+export const IDLE_GAP_MIN = 2;
+export const ACCEPTANCE_NOTE =
+  "The hand-back must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands). ";
+
+/** The reason a run killed for idling reports (partial hand-back, dispatch end, report). */
+export function idleReason(idleMin = IDLE_KILL_MIN): string {
+  return `idle: no tool event for ${idleMin} min; run long commands in the background and poll`;
+}
+
+/** Why a supervised run was killed, else undefined. */
+export function killReason(res: { timedOut?: boolean; idled?: boolean; aborted?: boolean }, timeoutMin: number, idleMin = IDLE_KILL_MIN): string | undefined {
+  if (res.idled) return idleReason(idleMin);
+  if (res.timedOut) return `timed out after ${timeoutMin} min`;
+  if (res.aborted) return "aborted";
+  return undefined;
+}
+
+export type StreamEntry = { t: number; line: string };
+
+/** The `## Run timeline` section (item 722): start/end, every idle gap over 2 min between consecutive stream events,
+ * and the 5 slowest tool calls. Computed from the lines delegate kept, each with its arrival time. No categories. */
+export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: number): string {
+  const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
+  const min = (ms: number) => (ms / 60_000).toFixed(1);
+  const gaps: string[] = [];
+  let prev = startMs;
+  for (const e of [...entries, { t: endMs, line: "" }]) {
+    if (e.t - prev > IDLE_GAP_MIN * 60_000) gaps.push(`- ${iso(prev)} -> ${iso(e.t)} (${min(e.t - prev)} min)`);
+    prev = Math.max(prev, e.t);
+  }
+  const open = new Map<string, { t: number; text: string }>();
+  const calls: { t: number; ms: number; text: string }[] = [];
+  const text = (name: string, input: unknown) => {
+    const raw = typeof (input as any)?.command === "string" ? (input as any).command : typeof input === "string" ? input : JSON.stringify(input ?? {});
+    return `${name} ${raw}`.replace(/\s+/g, " ").trim();
+  };
+  const close = (id: string, t: number) => {
+    const o = open.get(id);
+    if (!o) return;
+    open.delete(id);
+    calls.push({ t: o.t, ms: t - o.t, text: o.text });
+  };
+  for (const [ei, e] of entries.entries()) {
+    let ev: any;
+    try {
+      ev = JSON.parse(e.line);
+    } catch {
+      continue;
+    }
+    if (ev?.type === "assistant" && Array.isArray(ev.message?.content)) {
+      for (const b of ev.message.content) {
+        if (b?.type !== "tool_use") continue;
+        const entry = { t: e.t, text: text(String(b.name ?? "?"), b.input) };
+        if (typeof b.id === "string") {
+          if (!open.has(b.id)) open.set(b.id, entry);
+        } else calls.push({ ...entry, ms: (entries[ei + 1]?.t ?? endMs) - e.t });   // no id: until the next event
+      }
+    } else if (ev?.type === "user" && Array.isArray(ev.message?.content)) {
+      for (const b of ev.message.content) if (b?.type === "tool_result" && typeof b.tool_use_id === "string") close(b.tool_use_id, e.t);
+    } else if (ev?.type === "tool_execution_start" && typeof ev.toolCallId === "string") {
+      open.set(ev.toolCallId, { t: e.t, text: text(String(ev.toolName ?? "?"), ev.args) });
+    } else if (ev?.type === "tool_execution_end" && typeof ev.toolCallId === "string") close(ev.toolCallId, e.t);
+  }
+  for (const [id] of [...open]) close(id, endMs);   // still running when the stream stopped
+  const slow = calls.sort((a, b) => b.ms - a.ms || a.t - b.t).slice(0, 5);
+  return [
+    "## Run timeline",
+    `start: ${iso(startMs)}`,
+    `end: ${iso(endMs)} (${min(endMs - startMs)} min)`,
+    `idle gaps over ${IDLE_GAP_MIN} min:`,
+    ...(gaps.length ? gaps : ["(none)"]),
+    "slowest tool calls:",
+    ...(slow.length ? slow.map((c) => `- ${iso(c.t)} ${min(c.ms)} min ${c.text.slice(0, 80)}`) : ["(none)"]),
+    "",
+  ].join("\n");
+}
 
 export type AgentDef = { name: string; model?: string; thinking?: string; tools?: string[]; prompt: string };
 
@@ -100,6 +183,7 @@ export function claudePrompt(n: number, roadmap = "tools/roadmap/roadmap"): stri
     `When finished, write a hand-back brief for the next run to a file and save it with ` +
     `\`${roadmap} brief set ${n} --file <file> --source handback\` ` +
     `(sections: Goal, Files, Acceptance, Do not touch, Prior evidence - what was done, what is left, the evidence paths). ` +
+    ACCEPTANCE_NOTE +
     `End with a concise report.`
   );
 }
@@ -280,10 +364,11 @@ export function handbackSavedSince(logText: string, startedMs: number): boolean 
 /** The brief body saved when a run is killed before it wrote its own hand-back (item 698). */
 export function partialHandbackText(o: {
   item: number; minutes: number; why: string; treeLabel: string; status: string; gitLog: string;
-  texts: string[]; denials: Denial[]; skipped?: string; log: string;
+  texts: string[]; denials: Denial[]; skipped?: string; log: string; timeline?: string;
 }): string {
   return [
     `PARTIAL hand-back: run killed at ${o.minutes} min (${o.why})`,
+    "acceptance: not-run",
     "",
     `# Item ${o.item}: partial hand-back (written by delegate, not by the run)`,
     "",
@@ -298,30 +383,44 @@ export function partialHandbackText(o: {
     "",
     `Transcript: ${o.log}`,
     "",
+    ...(o.timeline ? [o.timeline] : []),
   ].join("\n");
 }
 
-/** Save the partial hand-back for a killed claude-route run unless the run already saved one. Returns a one-line note. */
-function savePartialHandback(item: number, agentName: string, cwd: string, lines: string[], r: ClaudeResult, startedMs: number, why: string, logPath: string): string {
+/** Hand-back + timeline (item 722): append `## Run timeline` to the hand-back rev the run saved (a new rev), else save a
+ * partial one carrying it. `why` is why the run ended without its own hand-back. Returns a one-line note. */
+function finalizeHandback(item: number, agentName: string, cwd: string, lines: string[], r: ClaudeResult, startedMs: number, why: string, logPath: string, timeline: string, piRoute = false): string {
   const roadmap = join(ROOT, "tools/roadmap/roadmap");
   const bl = spawnSync(roadmap, ["brief", "log", String(item)], { encoding: "utf8", timeout: 15_000 });
-  if (bl.status === 0 && handbackSavedSince(bl.stdout ?? "", startedMs)) return "partial hand-back: the run already saved its own, kept";
-  const slice = agentName === "wow_slice" ? sliceFromStream(lines) : undefined;
+  const setBrief = (body: string) => {
+    const f = join(tmpdir(), `delegate-handback-${item}-${Date.now()}.md`);
+    writeFileSync(f, body);
+    const set = spawnSync(roadmap, ["brief", "set", String(item), "--file", f, "--source", "handback"], { encoding: "utf8", timeout: 15_000 });
+    rmSync(f, { force: true });
+    return set;
+  };
+  if (bl.status === 0 && handbackSavedSince(bl.stdout ?? "", startedMs)) {
+    const cur = spawnSync(roadmap, ["brief", "show", String(item)], { encoding: "utf8", timeout: 15_000 });
+    if (cur.status !== 0) return "hand-back kept; timeline NOT appended (brief show failed)";
+    if (cur.stdout.includes("## Run timeline")) return "hand-back kept (already has a timeline)";
+    const set = setBrief(`${cur.stdout.replace(/\n+$/, "")}\n\n${timeline}`);
+    return set.status === 0 ? "run timeline appended to the hand-back as the next brief rev" : `run timeline NOT appended: ${(set.stderr || "").trim().split("\n").pop()}`;
+  }
+  const slice = agentName === "wow_slice" && !piRoute ? sliceFromStream(lines) : undefined;
   const tree = slice ? join(ROOT, "stacks/active", slice, "tree") : cwd;
   const g = (a: string[]) => {
     const x = spawnSync("git", ["-C", tree, ...a], { encoding: "utf8", timeout: 15_000 });
     return x.status === 0 ? (x.stdout ?? "") : `(git ${a[0]} failed: ${(x.stderr ?? "").trim().slice(0, 120)})`;
   };
-  const skipped = agentName === "wow_slice" && !slice ? "slice tree skipped: no `./stack.sh new <name>` call in the stream, so the slice name is unknown." : undefined;
+  const skipped = piRoute
+    ? "tree skipped: pi route."
+    : agentName === "wow_slice" && !slice ? "slice tree skipped: no `./stack.sh new <name>` call in the stream, so the slice name is unknown." : undefined;
   const body = partialHandbackText({
     item, minutes: Math.round((Date.now() - startedMs) / 60_000), why, treeLabel: skipped ? "(unknown slice)" : tree,
     status: skipped ? "" : g(["status", "--short"]), gitLog: skipped ? "" : g(["log", "--oneline", "-5"]),
-    texts: lastAssistantTexts(lines, 5), denials: r.denials, skipped, log: logPath,
+    texts: lastAssistantTexts(lines, 5), denials: r.denials, skipped, log: logPath, timeline,
   });
-  const f = join(tmpdir(), `delegate-partial-handback-${item}-${Date.now()}.md`);
-  writeFileSync(f, body);
-  const set = spawnSync(roadmap, ["brief", "set", String(item), "--file", f, "--source", "handback"], { encoding: "utf8", timeout: 15_000 });
-  rmSync(f, { force: true });
+  const set = setBrief(body);
   return set.status === 0 ? `partial hand-back saved as the next brief rev (${why})` : `partial hand-back NOT saved: ${(set.stderr || "").trim().split("\n").pop()}`;
 }
 
@@ -342,6 +441,12 @@ export function claudeUsageError(item: number | undefined, positional: string[])
   return undefined;
 }
 
+/** True when item N's brief log shows a hand-back saved since `startedMs` (the pi route appends a timeline only then). */
+function existsHandback(item: number, startedMs: number): boolean {
+  const bl = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "log", String(item)], { encoding: "utf8", timeout: 15_000 });
+  return bl.status === 0 && handbackSavedSince(bl.stdout ?? "", startedMs);
+}
+
 function usage(code: number): never {
   const head = readFileSync(new URL(import.meta.url).pathname, "utf8").split("\n").slice(2, 10);
   (code ? console.error : console.log)(head.map((l) => l.replace(/^ \* ?/, "")).join("\n"));
@@ -355,7 +460,7 @@ function refuseEarly(item: number, why: string): number {
   return 2;
 }
 
-async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, timeoutMin: number): Promise<number> {
+async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, timeoutMin: number, idleMin: number): Promise<number> {
   const file = join(ROOT, ".claude/agents", `${agentName}.md`);
   if (!existsSync(file)) {
     console.error(`delegate: no agent ${file}`);
@@ -389,6 +494,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   if (mk.status === 0 && mk.stdout?.trim()) console.log(mk.stdout.trim());
 
   const lines: string[] = [];
+  const entries: StreamEntry[] = [];
   let buf = "", stderr = "";
   const startedMs = Date.now();
   const res = await superviseProcess({
@@ -397,26 +503,31 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     cwd,
     env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName, WOW_ITEM: String(item) },
     timeoutMs: timeoutMin * 60_000,
+    idleMs: idleMin * 60_000,
     onStdout: (chunk) => {
       log.write(chunk);
       buf += chunk;
       const parts = buf.split("\n");
       buf = parts.pop() ?? "";
       lines.push(...parts);
+      const t = Date.now();
+      for (const line of parts) entries.push({ t, line });
     },
     onStderr: (chunk) => {
       stderr += chunk;
     },
   });
   lines.push(buf);
+  if (buf.trim()) entries.push({ t: Date.now(), line: buf });
   await new Promise<void>((resolve) => log.end(resolve));
   const r = parseClaudeStream(lines);
-  const failed = res.exitCode !== 0 || res.timedOut || res.aborted || !!res.spawnError || r.isError || !r.seen;
+  const killed = killReason(res, timeoutMin, idleMin);
+  const failed = res.exitCode !== 0 || res.timedOut || res.idled || res.aborted || !!res.spawnError || r.isError || !r.seen;
   const modelId = primaryModel(r);
   if (r.denials.length) console.log(`[delegate: ${r.denials.length} tool call(s) DENIED in this run]\n${denialLines(r.denials).join("\n")}\n`);
   console.log(r.final || "(no final report)");
   if (failed) {
-    const why = res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : stderr.trim().split("\n").slice(-3).join(" | "));
+    const why = res.spawnError ?? killed ?? stderr.trim().split("\n").slice(-3).join(" | ");
     console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);
   }
   console.log(
@@ -441,16 +552,14 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     );
     console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
   }
-  if (res.timedOut || res.aborted) {
-    const why = res.timedOut ? `timed out after ${timeoutMin} min` : "aborted";
-    console.log(`\n[delegate: ${savePartialHandback(item, agentName, cwd, lines, r, startedMs, why, logPath)}]`);
-  }
+  const endedMs = Date.now();
+  console.log(`\n[delegate: ${finalizeHandback(item, agentName, cwd, lines, r, startedMs, killed ?? "ended without a hand-back", logPath, buildTimeline(entries, startedMs, endedMs))}]`);
   const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback", "--run-end", String(item)], { encoding: "utf8", timeout: 10_000 });
   if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
   const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });
   const out = `${ah.stdout ?? ""}${ah.stderr ?? ""}`.trim();
   if (out) console.error(out);
-  const de = dispatchEndArgs(process.env, item, failed, failed ? (res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : stderr.trim().split("\n").slice(-1)[0] || `exit ${res.exitCode}`)) : undefined);
+  const de = dispatchEndArgs(process.env, item, failed, failed ? (res.spawnError ?? killed ?? (stderr.trim().split("\n").slice(-1)[0] || `exit ${res.exitCode}`)) : undefined);
   if (de) {
     const dr = spawnSync(join(ROOT, "tools/roadmap/roadmap"), de, { encoding: "utf8", timeout: 15_000 });
     console.log(dr.status === 0 ? `\n${dr.stdout.trim()}` : `\n[delegate: dispatch end for item ${item} not recorded: ${(dr.stderr || "").trim().split("\n").pop()}]`);
@@ -465,7 +574,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
 
 async function main(argv: string[]): Promise<number> {
   let model: string | undefined, thinking: string | undefined, cwd = ROOT, timeoutMin = DEFAULT_TIMEOUT_MIN;
-  let item: number | undefined, route = "pi";
+  let item: number | undefined, route = "pi", idleMin = IDLE_KILL_MIN;
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -474,6 +583,7 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--thinking") thinking = argv[++i];
     else if (a === "--cwd") cwd = resolve(argv[++i]);
     else if (a === "--timeout-min") timeoutMin = Number(argv[++i]);
+    else if (a === "--idle-min") idleMin = Number(argv[++i]);
     else if (a === "--item") item = Number(argv[++i]);
     else if (a === "--route") route = argv[++i];
     else pos.push(a);
@@ -481,13 +591,13 @@ async function main(argv: string[]): Promise<number> {
   if (route !== "pi" && route !== "claude") usage(2);
   if (route === "claude") {
     const bad = claudeUsageError(item, pos);
-    if (bad || !Number.isInteger(item) || (item as number) <= 0 || !(timeoutMin > 0)) {
+    if (bad || !Number.isInteger(item) || (item as number) <= 0 || !(timeoutMin > 0) || !(idleMin > 0)) {
       console.error(`delegate: ${bad ?? "bad --item / --timeout-min"}`);
       return 2;
     }
-    return mainClaude(pos[0], item as number, model, cwd, timeoutMin);
+    return mainClaude(pos[0], item as number, model, cwd, timeoutMin, idleMin);
   }
-  if (pos.length !== 2 || !(timeoutMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
+  if (pos.length !== 2 || !(timeoutMin > 0) || !(idleMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
   const [agentName, taskArg] = pos;
   const task = taskArg === "-" ? await Bun.stdin.text() : taskArg;
   const file = join(ROOT, ".pi/agents", `${agentName}.md`);
@@ -506,7 +616,7 @@ async function main(argv: string[]): Promise<number> {
 
   const args = ["--mode", "json", "-p", "--no-session", "--model", useModel, "--thinking", useThinking];
   if (agent.tools?.length) args.push("--tools", agent.tools.join(","));
-  args.push("--append-system-prompt", promptFile, `Task: ${task}`);
+  args.push("--append-system-prompt", promptFile, `Task: ${task}${item !== undefined ? `\n\n${ACCEPTANCE_NOTE}` : ""}`);
 
   const logDir = join(process.env.WOW_STATE_DIR ?? join(homedir(), ".cache/wowmidnight"), "delegate");
   mkdirSync(logDir, { recursive: true });
@@ -540,6 +650,8 @@ async function main(argv: string[]): Promise<number> {
   };
 
   let stderr = "";
+  const piLines: string[] = [];
+  const entries: StreamEntry[] = [];
   const startedMs = Date.now();
   const res = await superviseProcess({
     command: "pi",
@@ -547,11 +659,17 @@ async function main(argv: string[]): Promise<number> {
     cwd,
     env: { ...process.env, WOW_SUBAGENT: agentName, ...(item !== undefined ? { WOW_ITEM: String(item) } : {}) },
     timeoutMs: timeoutMin * 60_000,
+    idleMs: idleMin * 60_000,
     onStdout: (chunk) => {
       log.write(chunk);
       buf += chunk;
       const lines = buf.split("\n");
       buf = lines.pop() ?? "";
+      const t = Date.now();
+      for (const line of lines) {
+        entries.push({ t, line });
+        piLines.push(line);
+      }
       lines.forEach(onLine);
     },
     onStderr: (chunk) => {
@@ -563,11 +681,12 @@ async function main(argv: string[]): Promise<number> {
   await new Promise<void>((resolve) => log.end(resolve));
   rmSync(promptDir, { recursive: true, force: true });
 
+  const killed = killReason(res, timeoutMin, idleMin);
   const failed =
-    res.exitCode !== 0 || res.timedOut || res.aborted || !!res.spawnError || stopReason === "error" || stopReason === "aborted";
+    res.exitCode !== 0 || res.timedOut || res.idled || res.aborted || !!res.spawnError || stopReason === "error" || stopReason === "aborted";
   console.log(final || "(no final report)");
   if (failed) {
-    const why = res.spawnError ?? (res.timedOut ? `timed out after ${timeoutMin} min` : errorMessage || stderr.trim().split("\n").slice(-3).join(" | "));
+    const why = res.spawnError ?? killed ?? (errorMessage || stderr.trim().split("\n").slice(-3).join(" | "));
     console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);
   }
   // Roadmap 400: the pi child runs --no-session (no session JSONL exists), so the cost comes from the
@@ -585,6 +704,10 @@ async function main(argv: string[]): Promise<number> {
       { encoding: "utf8", timeout: 15_000 },
     );
     console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
+  }
+  if (item !== undefined && (killed || existsHandback(item, startedMs))) {
+    const empty: ClaudeResult = { final, turns, tokens: 0, cost, isError: false, seen: false, initModel: "", models: [], denials: [], partial: false };
+    console.log(`\n[delegate: ${finalizeHandback(item, agentName, cwd, piLines, empty, startedMs, killed ?? "ended without a hand-back", logPath, buildTimeline(entries, startedMs, Date.now()), true)}]`);
   }
   if (item !== undefined) {
     const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback", "--run-end", String(item)], { encoding: "utf8", timeout: 10_000 });

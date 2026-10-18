@@ -72,8 +72,26 @@ function agentFileModel(root: string, type: string): string | undefined {
   return v && v !== "inherit" ? v : undefined;
 }
 
-/** The run guard for an Agent call: refuse an unattributed wow_* run; mark an attributed one. */
-export function agentRunDecision(ti: Record<string, unknown>, root: string): Decision {
+/** The item's slice/tooling run count (`roadmap run status N --json`); undefined when the call fails (the guard fails open). */
+export function runsOf(item: number, root: string): number | undefined {
+  try {
+    const p = spawnSync(join(root, "tools/roadmap/roadmap"), ["run", "status", String(item), "--json"], { encoding: "utf8", timeout: 10_000 });
+    if (p.status !== 0) return undefined;
+    const n = Number(JSON.parse(p.stdout).runs);
+    return Number.isFinite(n) ? n : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `roadmap dispatch ready … --force` as a command (item 722): --force there is the user's, via `! <command>`. */
+export function dispatchForceRefusal(cmd: string): string | undefined {
+  if (!/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s[^;&|\n]*\bdispatch\s+ready\b[^;&|\n]*\s--force\b/.test(cmd)) return undefined;
+  return 'run-guard: --force on dispatch ready is the user\'s: ask them to run it with "! <command>".';
+}
+
+/** The run guard for an Agent call: refuse an unattributed wow_* run (or a re-run of an item that has one); mark an attributed one. */
+export function agentRunDecision(ti: Record<string, unknown>, root: string, runs: (item: number, root: string) => number | undefined = runsOf): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
   const item = itemOf(String(ti.description ?? "")) ?? itemOf(String(ti.prompt ?? ""));
   if (item === undefined) {
@@ -85,6 +103,8 @@ export function agentRunDecision(ti: Record<string, unknown>, root: string): Dec
       };
     return undefined;
   }
+  if (type.startsWith("wow_") && (runs(item, root) ?? 0) >= 1)
+    return { deny: `run-guard: item ${item} already has a delegate run; re-runs go through dispatch ready (the run gate).` };
   const alias = String(ti.model ?? "") || (type === "fork" ? "" : agentFileModel(root, type)) || MAIN_MODEL;
   const route = alias in MODEL_IDS && alias !== "fable" ? alias : "other";
   return { mark: ["mark", String(item), "start", "--if-absent", "--route", route, "--model", MODEL_IDS[alias] ?? alias, "--agent", type] };
@@ -229,7 +249,7 @@ function inRepo(path: string, root: string, cwd: string): string | undefined {
   return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel;
 }
 
-export function decide(input: HookInput, root = repoRoot()): Decision {
+export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const agent = input.agent_type;
@@ -243,6 +263,8 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     if (wt) return { deny: wt };
     const dr = delegateRefusal(cmd);
     if (dr) return { deny: dr };
+    const fr = dispatchForceRefusal(cmd);
+    if (fr) return { deny: fr };
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
@@ -257,7 +279,7 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
     return undefined;
   }
 
-  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root);
+  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root, runs);
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     if (!agent) return undefined;
