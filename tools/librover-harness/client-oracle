@@ -15,7 +15,8 @@ and drives the `route` / `rpoll` / `rcases` verbs through the worldserver consol
 CASES_DIR is a directory of case JSONs or one case file. `run` writes OUT_DIR/<case_id>.json (the layout of
 `harness route-all`, so `harness diff lua:<cases> OUT_DIR --pair lua~client` works), faction-mismatched
 cases to OUT_DIR/skipped.jsonl and failures to OUT_DIR/errors.jsonl, and per case LibRover's failure `why` plus the dispatched calls it made
-to OUT_DIR/trace.jsonl (item 687). `--dry-run` writes and sends nothing:
+to OUT_DIR/trace.jsonl (item 687; `preload --trace-max N --trace-skip NAME` raise the 80-call cap and leave a
+flooding dispatcher out, `trace_dropped` counts what the cap cut). `--dry-run` writes and sends nothing:
 it prints the console command sequence per case and checks that every request text fits the 255-byte
 `.wth` limit (BotWth.cpp:79) and that the SavedVariables blob round-trips.
 """
@@ -90,12 +91,16 @@ def lua_val(v) -> str:
 DISPATCHERS = ("UnitLevel", "IsSpellKnown", "IsQuestFlaggedCompleted", "GetSpellCooldown")
 
 
-def sv_assignment(set_name: str, cases: list[dict], dispatch: tuple[str, ...] = ()) -> str:
+def sv_assignment(set_name: str, cases: list[dict], dispatch: tuple[str, ...] = (),
+                  trace_max: int | None = None, trace_skip: tuple[str, ...] = ()) -> str:
     body = ",".join(f"[{lua_str(c['id'])}]={lua_val(c)}" for c in cases)
     # dispatch: Rover.lua installs its early dispatchers so the overrides reach LibRover's file-locals (item 687);
     # true = all four, a list = only those (to isolate one)
     disp = lua_val(list(dispatch)) if dispatch else "true"
-    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"dispatch\"]={disp},[\"cases\"]={{{body}}}}}\n"
+    # trace: Rover.lua's per-job trace cap and the names left out of it (still dispatched), so calls past a flood show
+    trace = {"max": trace_max, "skip": list(trace_skip) or None}
+    tr = f",[\"trace\"]={lua_val(trace)}" if trace_max is not None or trace_skip else ""
+    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"dispatch\"]={disp}{tr},[\"cases\"]={{{body}}}}}\n"
 
 
 def from_lua(v):
@@ -240,20 +245,24 @@ dry_opt = click.option("--dry-run", is_flag=True, help="write nothing, send noth
 @click.option("--force", is_flag=True, help="skip the client-running check")
 @click.option("--dispatch", "dispatch", multiple=True, type=click.Choice(DISPATCHERS),
               help="wrap only these early dispatchers (repeatable; default all four) - to isolate which one gates a route")
-def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch):
+@click.option("--trace-max", type=click.IntRange(1, 2000), help="per-case trace cap (distinct calls; Rover.lua default 80)")
+@click.option("--trace-skip", multiple=True, type=click.Choice(DISPATCHERS),
+              help="leave this dispatcher's calls out of the trace (repeatable; still dispatched) - to see calls past its flood")
+def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch, trace_max, trace_skip):
     """Write WowTestHarnessRover = {set=..., cases={...}} into the SavedVariables file (keeps WowTestHarnessDB)."""
     cases = load_cases(cases_dir, faction)
     if not cases:
         raise click.ClickException("no cases to preload")
     set_name = (cases_dir if cases_dir.is_dir() else cases_dir.parent).name
-    blob = sv_assignment(set_name, cases, tuple(dispatch))
+    blob = sv_assignment(set_name, cases, tuple(dispatch), trace_max, tuple(trace_skip))
     round_trip(blob, set_name, cases)
     over = 0
     for c in cases:
         seq = case_sequence("Char", c["id"])
         click.echo(f"{c['id']}: " + " ; ".join(seq))
         over += any(len(request_text(s.split()[3], " ".join(s.split()[4:])).encode()) > LIMIT for s in seq)
-    click.echo(f"blob: {len(blob)} bytes, {len(cases)} cases, set={set_name}, dispatch={','.join(dispatch) or 'all'}, round-trip ok")
+    click.echo(f"blob: {len(blob)} bytes, {len(cases)} cases, set={set_name}, dispatch={','.join(dispatch) or 'all'}, "
+               f"trace max={trace_max or 'default'} skip={','.join(trace_skip) or '-'}, round-trip ok")
     if over:
         raise click.ClickException(f"{over} case(s) have a request over {LIMIT} bytes")
     if dry_run:
@@ -360,7 +369,7 @@ def run(cases_dir: Path, target, char, out_dir: Path, ids_file, staged, before_c
             if poll and (poll.get("why") or poll.get("trace")):
                 # LibRover's failure reason and the overridden calls it made through the dispatchers (item 687)
                 tr.write(json.dumps({"case_id": cid, "found": (poll.get("route") or {}).get("found"), "why": poll.get("why"),
-                                     "trace": poll.get("trace") or []}) + "\n")
+                                     "trace": poll.get("trace") or [], "trace_dropped": poll.get("trace_dropped", 0)}) + "\n")
             if poll and poll.get("state") == "done" and poll.get("route"):
                 (out_dir / f"{cid}.json").write_text(json.dumps(poll["route"], indent=1) + "\n")
                 if staged:

@@ -494,6 +494,25 @@ do
 	check(#r.dispatched >= 3 and r.dispatched[1] == "UnitLevel", "dispatch: rcases lists the wrapped names", table.concat(r.dispatched or {}, ","))
 end
 
+-- (i) item 687: WowTestHarnessRover.trace caps the trace and leaves names out of it (still dispatched)
+do
+	_G.WowTestHarnessRover.trace = { max = 1, skip = { "UnitLevel" } }
+	local capLevel, capKnown = UnitLevel, IsSpellKnown   -- the wrappers, as LibRover captured them
+	local ok, r = rpc("route", "t-01")
+	check(ok and r.state == "running", "trace cfg: route running", r.state)
+	check(capLevel() == 70, "trace cfg: a skipped name is still dispatched")
+	capKnown(3561); capKnown(1)   -- two distinct traced calls: the cap keeps one, drops one
+	Lib:OnUpdate(0.016)
+	ok, r = rpc("rpoll", r.job)
+	local joined = table.concat(r.trace or {}, " ")
+	check(ok and #(r.trace or {}) == 1 and not joined:find("UnitLevel"), "trace cfg: max 1, UnitLevel skipped", joined)
+	check((r.trace_dropped or 0) >= 1, "trace cfg: rpoll counts the calls the cap cut", r.trace_dropped)
+	ok, r = rpc("rcases", "")
+	check(ok and r.trace_max == 1 and r.trace_skip and r.trace_skip[1] == "UnitLevel", "trace cfg: rcases reports it",
+		tostring(r.trace_max))
+	_G.WowTestHarnessRover.trace = nil
+end
+
 if fails > 0 then
 	print("rover-selftest: FAIL (" .. fails .. " of " .. asserts .. " assertions)")
 	os.exit(1)
