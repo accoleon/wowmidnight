@@ -1,0 +1,13 @@
+{
+  "found": true,
+  "must_not_use": [
+    {
+      "title_re": "Honor Hold|Dark Portal"
+    },
+    {
+      "kind": "portal",
+      "dst_map": 0,
+      "title_re": "Blasted Lands"
+    }
+  ]
+}

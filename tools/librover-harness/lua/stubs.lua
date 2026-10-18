@@ -118,7 +118,12 @@ function G.player()
   E.C_Item = loud("C_Item", {GetItemCount = count, IsUsableItem = function(id) return count(id) > 0 end,
                              GetItemInfo = function(id) return "item" .. tostring(id) end})
   E.PlayerHasToy = function(id) return count(id) > 0 end   -- profile: a toy is an item with a count
-  E.C_Container = loud("C_Container", {GetItemCooldown = function() return 0, 0, 1 end})
+  -- player.cooldowns (id -> remaining s) drives the item cooldown; {start, duration, enabled} as C_Container returns them
+  E.C_Container = loud("C_Container", {GetItemCooldown = function(id)
+    local r = tonumber(p.cooldowns[tostring(id)]) or 0
+    if r > 0 then return E.GetTime(), r, 1 end
+    return 0, 0, 1
+  end})
   E.C_Traits = loud("C_Traits", {GetConfigIDByTreeID = function() return nil end})   -- no talent trees in the profile
   local function start_ui()
     local m, u, v = API.world_to_ui(ctx.start.map, ctx.start.x, ctx.start.y)
@@ -152,15 +157,26 @@ function G.player()
   -- ZGV.Parser.ConditionEnv: the data conds' helper functions. Covenants are not in the profile: all false.
   local CE = E.ZygorGuidesViewer.Parser.ConditionEnv
   CE.hasbuff = has_aura
-  CE.questactive = function(id) for _, q in ipairs(p.active_quests) do if q == id then return true end end return false end
-  local function find_event(self_or_name, maybe)
-    local name = maybe or self_or_name      -- ZGV:FindEvent(name) and CE.isevent(name)
-    name = name:upper()
-    for _, e in ipairs(ctx.world.active_events) do if e:upper() == name then return true end end
+  CE.haveq = function(...)   -- Parser.lua:664: quest in the log (profile active_quests); ids only, no ranges
+    for i = 1, select("#", ...) do local id = tonumber((select(i, ...))) for _, q in ipairs(p.active_quests) do if q == id then return true end end end
     return false
   end
-  ZGV.FindEvent = find_event
-  CE.isevent = find_event
+  -- ZygorGuidesViewer.lua:3098 without the cache: race / class / faction / "race class" token compare, "!" negates
+  ZGV.RaceClassMatch = function(self, fit)
+    if type(fit) == "table" then for _, v in ipairs(fit) do if ZGV:RaceClassMatch(v) then return true end end return false end
+    fit = fit:upper()
+    local neg = fit:sub(1, 1) == "!"
+    if neg then fit = fit:sub(2) end
+    fit = fit:gsub("UNDEAD", "SCOURGE"):gsub("LFDRAENEI", "LIGHTFORGEDDRAENEI"):gsub("HMTAUREN", "HIGHMOUNTAINTAUREN"):gsub("ZTROLL", "ZANDALARITROLL")
+    local race, class, faction = p.race:upper(), p.class:upper(), p.faction:upper()
+    local ret = race == fit or class == fit or faction == fit or race .. " " .. class == fit
+    if neg then return not ret end
+    return ret
+  end
+  CE.questactive = function(id) for _, q in ipairs(p.active_quests) do if q == id then return true end end return false end
+  -- ZGV:FindEvent / ZGV.WorldEventIDs / ZGV.F.GetSecondsFromTime are the addon's own source, extracted and compiled
+  -- unchanged (see G.world, load_addon_source); isevent is Parser.lua:583 verbatim in meaning
+  CE.isevent = function(eventname) return ZGV:FindEvent(eventname) end
   ZGV.GetReputation = function() return {standing = 0} end   -- reputation is not in the profile: never reached
   E.UnitChromieTimeID = function() return 0 end
   -- Parser.lua completedq / completedallq, numeric ids only (data conds use no objective ids); anything else is loud
@@ -179,6 +195,7 @@ function G.player()
             isHeaderWithRep = false, isWatched = false, isChild = false, factionID = id, hasBonusRepGain = false}
   end})
   CE.indoors = function() return false end
+  CE.covenantfeature = function() return 0 end              -- covenant feature rank (Transport Network): no covenant in the profile
   for _, c in ipairs{"NightFae", "Venthyr", "Necrolord", "Kyrian"} do CE[c] = false end
   E.GetInstanceInfo = function() return "", "none", 0, "", 0, 0, false, ctx.start.map end
   E.UnitName = function() return "Harness" end
@@ -189,14 +206,63 @@ function G.player()
   E.IsSpellKnown = function(id) for _, s in ipairs(p.known_spells) do if s == id then return true end end return false end
   E.C_QuestLog = loud("C_QuestLog", {
     IsQuestFlaggedCompleted = function(id) for _, q in ipairs(p.completed_quests) do if q == id then return true end end return false end,
+    IsOnQuest = function(id) for _, q in ipairs(p.active_quests) do if q == id then return true end end return false end,   -- LibRover PlayerIsOnQuest
   })
   E.IsQuestFlaggedCompleted = E.C_QuestLog.IsQuestFlaggedCompleted
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
+-- compile one top-level declaration of an addon source file, unchanged, into E (pattern = start of the declaration,
+-- terminator = the line that closes it)
+local function load_addon_source(file, start_pat, end_pat)
+  local text = H.read_addon_file(file)
+  local a = assert(text:find(start_pat), "addon source not found: " .. start_pat)
+  local _, b = assert(text:find(end_pat, a))
+  local chunk = assert(loadstring(text:sub(a, b), "@" .. file .. ":" .. start_pat))
+  setfenv(chunk, E)
+  chunk()
+end
+
 function G.world()
+  local ZGV = E.ZygorGuidesViewer
+  local w = ctx.world
+  local p = ctx.player
+  -- world.time_utc drives the calendar and GetServerTime. os.time/os.date use one local zone on both sides, so the
+  -- start/end offsets FindEvent compares are exact whatever the host zone is.
+  local Y, M, D, h, mi, s = w.time_utc:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+  local now_tbl = {year = tonumber(Y), month = tonumber(M), day = tonumber(D), hour = tonumber(h), min = tonumber(mi), sec = tonumber(s)}
+  local now_s = os.time(now_tbl)
+  E.GetServerTime = function() return now_s end
+  local function caltime(t)   -- a C_DateAndTime / calendar time table (what ZGV.F.GetSecondsFromTime reads)
+    local d = os.date("*t", t)
+    return {year = d.year, month = d.month, monthDay = d.day, hour = d.hour, minute = d.min, weekday = d.wday}
+  end
+  E.C_DateAndTime = loud("C_DateAndTime", {GetCurrentCalendarTime = function() return caltime(now_s) end})
+  -- every world.active_events name is a running HOLIDAY event from a day ago to a day ahead; events are NOT derived
+  -- from game_event dates or the DB (item 681 decision)
+  local ids = {}
+  load_addon_source("ZygorGuidesViewer.lua", "ZGV%.WorldEventIDs *= *{", "\n}")
+  for id, nm in pairs(ZGV.WorldEventIDs) do ids[nm] = id end
+  E.C_Calendar = loud("C_Calendar", {
+    GetNumDayEvents = function() return #w.active_events end,
+    GetDayEvent = function(_, _, i)
+      local name = w.active_events[i]
+      return {calendarType = "HOLIDAY", title = name, eventID = ids[name:upper()],
+              startTime = caltime(now_s - 86400), endTime = caltime(now_s + 86400)}
+    end,
+  })
+  ZGV.F = rawget(ZGV, "F") or loud("ZGV.F", {})
+  load_addon_source("Functions.lua", "function ZGV%.F%.GetSecondsFromTime", "\nend")
+  ZGV.IsSecret = function() return false end                    -- Functions.lua:2563 guards retail secret values: none here
+  load_addon_source("ZygorGuidesViewer.lua", "function ZGV:FindEvent", "\nend")
+  -- cooldowns: player.cooldowns (spell or item-spell id -> remaining seconds); remaining 0/absent = ready
+  local function cooldown(id)
+    local r = tonumber(p.cooldowns[tostring(id)]) or 0
+    if r > 0 then return {startTime = E.GetTime(), duration = r, isEnabled = true, modRate = 1} end
+    return {startTime = 0, duration = 0, isEnabled = true, modRate = 1}
+  end
   E.C_Spell = loud("C_Spell", {
-    GetSpellCooldown = function() return {startTime = 0, duration = 0, isEnabled = true, modRate = 1} end,
+    GetSpellCooldown = cooldown,
     GetSpellInfo = function(id) return {name = "spell" .. tostring(id), spellID = id, iconID = 0} end,
   })
   E.GetAchievementInfo = function(id) return id, "achievement" .. tostring(id), 0, false end   -- not in the profile: never earned
@@ -446,6 +512,21 @@ function API.drive(case)
     frames = frames + 1
     if frames > 200000 then error("startup did not finish", 0) end
   end
+  -- player.known_taxi_nodes (TaxiNodes ids): a taxi node's .known is what LibRover_Node:IsTaxiKnown reads (Node.lua:346).
+  -- LibTaxi's own source of it is a scan of the open taxi map (not run here), so the harness sets known=true on the listed
+  -- ids' nodes (LibTaxi data taxinodeID) and leaves every other node unscanned (nil = "maybe", as a fresh character).
+  -- A node matches by taxinodeID (set in LibTaxi data for some) or, failing that, by the name before the comma of the
+  -- DB2 TaxiNodes row ("Stormwind, Elwynn" -> "Stormwind"): a heuristic, as LibTaxi's own matching (LibTaxi.lua:899) is.
+  local known, byname, marked = {}, {}, 0
+  for _, id in ipairs(ctx.player.known_taxi_nodes) do
+    known[id] = true
+    local row = H.taxi[id]
+    if row and row.name then byname[(row.name:match("^([^,]+)")):lower()] = true end
+  end
+  for _, node in ipairs(Lib.nodes.taxi) do
+    if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then node.known = true marked = marked + 1 end
+  end
+  H.log("known taxi nodes marked " .. marked .. "/" .. #ctx.player.known_taxi_nodes)
   H.log("startup frames " .. frames .. " ready=" .. tostring(Lib.ready))
 
   local bm, bu, bv = API.world_to_ui(case.dest.map, case.dest.x, case.dest.y)

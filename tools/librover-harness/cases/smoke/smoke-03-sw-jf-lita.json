@@ -1,0 +1,61 @@
+{
+  "id": "smoke-03-sw-jf-lita",
+  "purpose": "Alliance Stormwind to Jade Forest with Love is in the Air: the Scenic Getaway portal (data_transit.lua:671) must be used.",
+  "start": {
+    "map": 0,
+    "x": -8343.3,
+    "y": 871.5,
+    "z": 95.0
+  },
+  "dest": {
+    "map": 870,
+    "x": 1709.9,
+    "y": -1608.7,
+    "z": 200.0
+  },
+  "player": {
+    "level": 70,
+    "faction": "Alliance",
+    "race": "Human",
+    "class": "Warrior",
+    "known_spells": [],
+    "items": {},
+    "completed_quests": [],
+    "active_quests": [],
+    "known_taxi_nodes": [],
+    "cooldowns": {},
+    "bind": {
+      "map": 0,
+      "x": -8842.1,
+      "y": 626.0,
+      "z": 94.1
+    },
+    "auras": []
+  },
+  "world": {
+    "active_events": [
+      "Love is in the Air"
+    ],
+    "phases": [],
+    "time_utc": "2026-10-17T12:00:00Z"
+  },
+  "config": {
+    "forcedirect": false,
+    "pathfinding_comfort": 0,
+    "avoid_portals": false,
+    "avoid_highlevel_zones": true,
+    "frown_on_portals": false,
+    "prefer_taxi": false,
+    "use_taxi": true,
+    "use_hearth": false,
+    "use_item_teleports": true,
+    "use_whistle": true,
+    "use_spells": true,
+    "use_astral_recall": true,
+    "use_mage_teleport": true,
+    "use_last_resort": false,
+    "remove_hairpins": true,
+    "remove_standing": true
+  },
+  "pricing": "librover"
+}

@@ -7,7 +7,7 @@ Offline oracle tooling for the LibRover C++ port (umbrella 678, contract `docs/l
 | `schemas/case.schema.json`, `schemas/route.schema.json` | the case profile and route result every oracle shares | 679 |
 | `examples/` | three hand-written cases + routes (shape illustrations, not oracle output) | 679 |
 | `check-contract <doc>` | validates the examples against the schemas and resolves every `path:line` in the doc; exit 0 = ok | 679 |
-| `harness route <case>` / `harness validate <route>` | the Lua harness: real LibRover engine + data under lupa/LuaJIT, WoW API stubbed (`lua/`, [NOTES.md](NOTES.md)); prints one route JSON, `oracle: lua` | 680 (case-profile-driven stubs: 681) |
+| `harness route <case>` / `harness validate <route>` / `harness smoke [DIR]` (routes `cases/smoke/*.json`, checks each `.expect.json` invariants, `smoke: N/10 pass`) | the Lua harness: real LibRover engine + data under lupa/LuaJIT, WoW API stubbed (`lua/`, [NOTES.md](NOTES.md)); prints one route JSON, `oracle: lua` | 680, 681 |
 | the case-set generator (>=500 cases + coverage) | 682 |
 | `diff` (match rule, mismatch ledger, pass rate) | 683 |
 

@@ -84,25 +84,70 @@ isevent` + `ZGV:FindEvent` (case `world.active_events`, upper-cased like `Parser
 (UiMap, UiMapAssignment, ContentTuning min/max level), `ZGV.GetMapInfo/GetMapContinent/GetMapNameByID`,
 `ZGV.MapCoords.Mdist/MAPDATA`.
 Defaulted ("false/zero", s4a last rows): on ground (`UnitOnTaxi/IsFlying/IsSwimming/IsSubmerged/IsIndoors` false,
-`GetUnitSpeed` 0,7,7,4.72), `C_PlayerInfo.GetGlidingInfo` false, `C_Spell.GetSpellCooldown` {0,0}, `C_Container.
-GetItemCooldown` 0, reputation zero (`C_Reputation.GetFactionDataByID`, `ZGV:GetReputation`), `GetAchievementInfo`
+`GetUnitSpeed` 0,7,7,4.72), `C_PlayerInfo.GetGlidingInfo` false, reputation zero (`C_Reputation.GetFactionDataByID`, `ZGV:GetReputation`), `GetAchievementInfo`
 not earned, covenants false, `C_Traits.GetConfigIDByTreeID` nil, no house (`C_Housing`, `C_HousingNeighborhood`,
 `ZGV.Modules.Housing.House` nil), `C_Garrison` absent.
 
-## Left for 681 (UNSTUBBED / not profile-driven)
+## What 681 did (profile drives the stubs; smoke cases)
 
-Nothing raised UNSTUBBED on cases a, b or c (strict mode, exit 0). Not yet covered, so a case that reaches them gets the
-default above or raises UNSTUBBED:
-- profile fields not read yet: `player.cooldowns` (spell/item cooldowns -> `C_Spell.GetSpellCooldown`,
-  `GetCooldownWithoutGCD`, `C_Container.GetItemCooldown`), `player.known_taxi_nodes` (`IsTaxiKnown`, LibTaxi's known
-  set; the `taxi` stub group is empty and `LibTaxi` is the real library fed nothing), `world.time_utc` (no calendar:
-  `C_DateAndTime`, `C_Calendar` are not stubbed, `FindEvent` ignores dates), `player.bind` exact (nearest-inn heuristic);
-- unstubbed names (s4b): `C_TaxiMap.GetTaxiNodesForMap/GetAllTaxiNodes`, `GetTaxiTripTime`-side calls into the taxi UI,
-  `C_WorldMap.GetMapLandmarkInfo`, `GetMapLandmarkInfo`, `GetNumMapLandmarks`, `C_Scenario.IsInScenario`,
-  `IsWintergraspControlled`, `IsVindicaarIn`, `GetVindicaarPosition`, `GetMoleLocation`, `HasFlyingMount`,
-  `C_MountJournal.*`, `HasAchievement`, `GetGlyphSocketInfo`, `C_Garrison.GetGarrisonInfo`, `C_Map.GetMapRectOnMap`,
-  `GetMapZones/GetMapContinents/GetFloorByMapID`, `ZGV.GetCurrentMapID`, `ZGV.IsLegionRemix`, ConditionEnv `skill`,
-  `covenantfeature`, `LibRover.Housing/Cantrips` runtime state;
-- `HBDragons.lua` shim not loaded; `C_Map.GetMapGroupID/GetMapGroupMembersInfo` return nil (no UiMapGroup read);
-  `MapCoords.lua` fix-ups (continent overrides, `InstanceMapsRev` rows) are not replicated;
-- `wowdb2` gap: none blocking. `UiMapAssignment` floats are split by wowdb2 into `Region1X..Region2Z`, used as min/max.
+`harness smoke [DIR]` (default `cases/smoke`) routes every `<case>.json`, validates the route against `route.schema.json`,
+checks `<case>.expect.json` and prints `PASS <id> found=<b> hops=<n> total=<s>` / `FAIL <id> <matcher>` then
+`smoke: N/10 pass` (exit 0 only when all pass; ~8 s for 10 cases). `case.schema.json` has `additionalProperties:false`, so the
+expectations are **sidecar** files. Vocabulary: `found`; `must_use` / `must_not_use` = lists of hop matchers
+`{kind?, title_re?, src_map?, dst_map?}` (all given fields must hold on one hop; `title_re` is a regex search over the
+cleaned hop title; maps are MapIDs, so **all of Pandaria is 870** - a matcher cannot say "from Jade Forest" by `src_map`,
+it says it by the unique title).
+
+Profile field -> stub map (nothing below reads a hard-coded value):
+
+| profile field | stub that reads it |
+|---|---|
+| `player.level` | `UnitLevel`, `ZGV.GetPlayerPreciseLevel` |
+| `player.faction/race/class` | `UnitFactionGroup/UnitRace/UnitClass`, `ZGV.RaceClassMatch` (new) |
+| `player.known_spells` | `IsSpellKnown` |
+| `player.items` | `C_Item.GetItemCount/IsUsableItem`, `PlayerHasToy` |
+| `player.completed_quests` | `C_QuestLog.IsQuestFlaggedCompleted`, ConditionEnv `completedq/completedallq` |
+| `player.active_quests` | `C_QuestLog.IsOnQuest` (new), ConditionEnv `questactive`, `haveq` (new) |
+| `player.auras` | `C_UnitAuras.GetPlayerAuraBySpellID`, ConditionEnv `hasbuff` |
+| `player.cooldowns` | `C_Spell.GetSpellCooldown` (also feeds `Lib:GetCooldownWithoutGCD`, which LibRover calls at :2225/:2338), `C_Container.GetItemCooldown`; remaining s > 0 -> `{startTime = now, duration = remaining}` |
+| `player.known_taxi_nodes` | `Node.known = true` on the matching `LibRover.nodes.taxi` after startup (`API.drive`); by `taxinodeID` or, for nodes without one, by the DB2 TaxiNodes name before the comma (heuristic). Unlisted nodes stay `nil` ("maybe"), not `false`: LibTaxi's own source is a scan of the open taxi map, which the harness never runs. Verified: ids 2,6,7 mark 3/3 nodes (case_b route unchanged) |
+| `player.bind` | **still the nearest-inn heuristic** (`GetBindLocation` -> nearest `LibRover.nodes.inn` on the bind's map); an exact read needs the hearth-binding inn named per profile, not cheap |
+| `world.active_events`, `world.time_utc` | `C_DateAndTime.GetCurrentCalendarTime` (= `time_utc`), `C_Calendar.GetNumDayEvents/GetDayEvent` (every name = a running `HOLIDAY` event, start `time_utc - 1 d`, end `+ 1 d`, `eventID` reverse-looked from `ZGV.WorldEventIDs`), `GetServerTime`. **`ZGV:FindEvent`, `ZGV.WorldEventIDs` and `ZGV.F.GetSecondsFromTime` are the addon's own source text** (`ZygorGuidesViewer.lua:3342/3358`, `Functions.lua:2189`) extracted and compiled unchanged (`load_addon_source`); `isevent` is Parser.lua:583 as written; `ZGV.IsSecret` is false. The 680 case-name-compare `FindEvent` stub is gone |
+| `world.phases` | `ZGV.InPhase` (exact name compare) |
+| `start`, `dest` | `UnitPosition`, `GetBestMapForUnit`, `GetPlayerMapPosition`, `GetInstanceInfo`, `FindPath` target |
+
+New minimal stubs for names a smoke case reached (each commented in `stubs.lua`): ConditionEnv `haveq`, `covenantfeature`
+(0 = no covenant network), `ZGV.RaceClassMatch`, `C_QuestLog.IsOnQuest`. Strict mode still raises for the rest. Still unstubbed and
+**not reached** by any of the 10 cases: `C_TaxiMap.*`, landmarks, `C_Scenario`, `HasFlyingMount`, `C_MountJournal`,
+`C_Map.GetMapRectOnMap`, ConditionEnv `skill`, the `HBDragons.lua` shim.
+
+### Smoke cases (`cases/smoke/`, start/dest from `data_transit.lua`'s zone %-coords through the harness's own UiMap transform)
+
+All Alliance human warrior (Horde orc warrior), level 70, bind in the faction capital, `use_hearth:false` (a hearth to a capital
+bind would otherwise trivialise 1, 2, 7-10; recorded per the brief), except 5/6 (Dwarf priest, `use_hearth:true` as `case_b`).
+Cases 7 and 10 set `completed_quests:[67030]` (the Valdrakken portals' `PlayerCompletedQuest(67030)` cond). Case 1-4 and 8-9
+differ only in `world.active_events`.
+
+Choices where the first matcher was too loose (the invariant was made *more precise*, never weaker):
+- case 2: `src_map:870` is the whole of Pandaria; the no-event route legitimately uses the Vale of Eternal Blossoms mage-tower
+  portal, titled "Click the Portal to Stormwind City". The event portal's title is exactly "Click the Portal to Stormwind", so the
+  matcher is `Scenic Getaway|Portal to Stormwind$`.
+- case 9: the permanent Horde exit (data_transit.lua:2025) is used (walk hop titled "Click the Portal to Orgrimmar", then a portal
+  hop "Arrive at Orgrimmar"), so the matcher also requires `kind:portal`; case 8 (event on) has the same matcher satisfied.
+- case 5: L20 and L60 (case 6) return the **same route** (12 hops, 1005.0 s, Deeprun Tram): the Honor Hold mage portal (:1619) is also
+  gated by `chromie 6` (`UnitChromieTimeID` = 0), so level alone does not open it. Case 6 therefore only guards `found`.
+
+Counterfactual (case 1 with `active_events` flipped to `[]`, then restored):
+
+    FAIL smoke-01-jf-sw-lita must_use {"kind": "portal", "title_re": "Click the Portal to Stormwind$", "src_map": 870, "dst_map": 0}
+    smoke: 9/10 pass
+
+## Left for 683 (C++ diff) and later
+
+- `GetBindLocation` is still a heuristic; `world_to_ui` is still the box heuristic (a profile UiMap hint would remove it).
+- Taxi "unknown" (`known == false`) is never set, only `true`; a case that needs a *known-absent* taxi cannot be written yet.
+- Instance-transit collapse (see Route mapping) still needs the C++ side's decision. Hop `z` of intermediate nodes is 0.
+- Not profile-driven: reputation, achievements, covenants, housing, garrison, mounts/flying (`IsFlying`, `GetUnitSpeed`: ground), `Chromie` time (0).
+- `harness smoke` expectations are a Lua-oracle contract; 683 should run the same `.expect.json` against the C++ route (`found`, `must_use`,
+  `must_not_use` are oracle-independent).
+- `HBDragons.lua` shim not loaded; `C_Map.GetMapGroupID/GetMapGroupMembersInfo` nil; `MapCoords.lua` fix-ups not replicated.

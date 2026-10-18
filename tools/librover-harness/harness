@@ -10,6 +10,7 @@ Runs LibRover's real engine + data in-process under lupa's bundled LuaJIT with t
 
   harness route <case.json>      one route JSON on stdout, diagnostics on stderr
   harness validate <route.json>  validate a route against schemas/route.schema.json
+  harness smoke [DIR]            route every case in DIR (default cases/smoke), check its invariants (item 681)
 
 Exit status is the verdict: 0 found a route / valid, 1 no route or an UNSTUBBED hit / invalid, 2 usage or runtime error.
 """
@@ -153,6 +154,7 @@ def run_case(case: dict, log, raw_instances: bool = False) -> dict:
         "now_utc": int(time.time()),
         "discover": bool(os.environ.get("HARNESS_DISCOVER")),
         "raw_instances": raw_instances,
+        "read_addon_file": lambda rel: (addon / rel).read_text(encoding="utf-8", errors="replace"),
     })
     for k, v in db.items():
         H[k] = to_lua(lua, v)
@@ -265,6 +267,63 @@ def validate(route_file: Path):
         click.echo("route INVALID:\n  " + "\n  ".join(problems), err=True)
         sys.exit(1)
     click.echo(f"route ok: found={str(doc['found']).lower()} hops={len(doc['hops'])}")
+
+
+def match_hop(hop: dict, m: dict) -> bool:
+    """A hop matcher {kind?, title_re?, src_map?, dst_map?}: every given field must hold."""
+    if "kind" in m and hop["kind"] != m["kind"]:
+        return False
+    if "title_re" in m and not re.search(m["title_re"], hop["title"]):
+        return False
+    if "src_map" in m and hop["src"]["map"] != m["src_map"]:
+        return False
+    if "dst_map" in m and hop["dst"]["map"] != m["dst_map"]:
+        return False
+    return True
+
+
+def check_expect(route: dict, expect: dict) -> list[str]:
+    """Invariants over a route: found, must_use (each matcher hits some hop), must_not_use (no hop hits it)."""
+    bad = []
+    if "found" in expect and route["found"] != expect["found"]:
+        bad.append(f"found={str(route['found']).lower()} want {str(expect['found']).lower()}")
+    for m in expect.get("must_use", []):
+        if not any(match_hop(h, m) for h in route["hops"]):
+            bad.append(f"must_use {json.dumps(m)}")
+    for m in expect.get("must_not_use", []):
+        hit = next((h for h in route["hops"] if match_hop(h, m)), None)
+        if hit:
+            bad.append(f"must_not_use {json.dumps(m)} hit '{hit['title']}'")
+    return bad
+
+
+@cli.command()
+@click.argument("directory", type=click.Path(exists=True, file_okay=False, path_type=Path), default=HERE / "cases" / "smoke")
+def smoke(directory: Path):
+    """Route every case in DIRECTORY (default cases/smoke) and check its `<case>.expect.json` invariants.
+
+    Expect vocabulary: found (bool); must_use / must_not_use: lists of hop matchers {kind?, title_re?, src_map?, dst_map?}.
+    Prints PASS/FAIL per case then `smoke: N/M pass`; exit 0 only when every case passes."""
+    files = sorted(p for p in directory.glob("*.json") if not p.name.endswith(".expect.json"))
+    passed = 0
+    for f in files:
+        case = json.loads(f.read_text())
+        exp_file = f.with_name(f.stem + ".expect.json")
+        expect = json.loads(exp_file.read_text()) if exp_file.exists() else {"found": True}
+        try:
+            route = run_case(case, lambda s: None)
+            route["oracle"], route["case_id"] = "lua", case["id"]
+            problems = schema_check(route)
+            bad = [f"route schema: {p}" for p in problems] or check_expect(route, expect)
+        except Exception as e:
+            route, bad = {"found": False, "hops": [], "total_cost_s": 0}, [f"error: {str(e).splitlines()[0][:200]}"]
+        if bad:
+            click.echo(f"FAIL {case['id']} " + "; ".join(bad))
+        else:
+            passed += 1
+            click.echo(f"PASS {case['id']} found={str(route['found']).lower()} hops={len(route['hops'])} total={route['total_cost_s']:.1f}")
+    click.echo(f"smoke: {passed}/{len(files)} pass")
+    sys.exit(0 if passed == len(files) else 1)
 
 
 if __name__ == "__main__":

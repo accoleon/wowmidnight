@@ -1,0 +1,11 @@
+{
+  "found": true,
+  "must_use": [
+    {
+      "kind": "portal",
+      "title_re": "Click the Portal to Stormwind$",
+      "src_map": 870,
+      "dst_map": 0
+    }
+  ]
+}
