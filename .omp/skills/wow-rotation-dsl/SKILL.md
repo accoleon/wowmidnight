@@ -77,6 +77,8 @@ python3 tools/rotation-dsl/compile_dsl.py --check     # validate the tree + is t
 python3 tools/rotation-dsl/compile_dsl.py --write     # render build/rotation/bot_rotation_strategies.sql
 python3 tools/rotation-dsl/dslcheck.py bot_rotations_dsl/native/73_protection.dsl   # one file
 python3 tools/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
+tools/rotation-dsl/dslview.py --class paladin          # each ladder as a priority list: Rebuke > Avenging Wrath > ...
+tools/rotation-dsl/dslview.py native/70 --rules         # per rule: action, target, condition (spell ids by name)
 ```
 
 Apply the SQL through the normal migration path (a slice's tree migration, or `local_sql_fixes/` when

@@ -159,6 +159,9 @@ python3 tools/rotation-dsl/compile_dsl.py --dir DIR --out FILE [--quiet]
 
 python3 tools/rotation-dsl/dslcheck.py FILE.dsl [FILE.dsl ...]   # one file, or an importer's draft ladder
 python3 tools/rotation-dsl/dslcheck.py --check-engine [BotRotationMgr.cpp]
+
+tools/rotation-dsl/dslview.py [native|native/70|voidspark/retribution|FILE] [--class paladin]   # priority list per ladder (item 675)
+tools/rotation-dsl/dslview.py native/70 --rules [--ids] [--repeats]                               # one line per rule, names from DB2
 ```
 
 | flag | meaning |
