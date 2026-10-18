@@ -1,0 +1,15 @@
+{
+  "found": true,
+  "must_use": [
+    {
+      "kind": "portal",
+      "title_re": "Portal to Orgrimmar",
+      "src_map": 2444
+    }
+  ],
+  "must_not_use": [
+    {
+      "title_re": "Portal to Stormwind"
+    }
+  ]
+}

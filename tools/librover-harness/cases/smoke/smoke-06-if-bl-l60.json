@@ -1,0 +1,59 @@
+{
+  "id": "smoke-06-if-bl-l60",
+  "purpose": "Alliance L60 Ironforge to Blasted Lands: must still be found (the route may differ from the L20 one).",
+  "start": {
+    "map": 0,
+    "x": -4606.0,
+    "y": -929.0,
+    "z": 501.0
+  },
+  "dest": {
+    "map": 0,
+    "x": -11038.0,
+    "y": -3445.0,
+    "z": 10.0
+  },
+  "player": {
+    "level": 60,
+    "faction": "Alliance",
+    "race": "Dwarf",
+    "class": "Priest",
+    "known_spells": [],
+    "items": {},
+    "completed_quests": [],
+    "active_quests": [],
+    "known_taxi_nodes": [],
+    "cooldowns": {},
+    "bind": {
+      "map": 0,
+      "x": -8842.1,
+      "y": 626.0,
+      "z": 94.1
+    },
+    "auras": []
+  },
+  "world": {
+    "active_events": [],
+    "phases": [],
+    "time_utc": "2026-10-17T12:00:00Z"
+  },
+  "config": {
+    "forcedirect": false,
+    "pathfinding_comfort": 0,
+    "avoid_portals": false,
+    "avoid_highlevel_zones": true,
+    "frown_on_portals": false,
+    "prefer_taxi": false,
+    "use_taxi": true,
+    "use_hearth": true,
+    "use_item_teleports": true,
+    "use_whistle": true,
+    "use_spells": true,
+    "use_astral_recall": true,
+    "use_mage_teleport": true,
+    "use_last_resort": false,
+    "remove_hairpins": true,
+    "remove_standing": true
+  },
+  "pricing": "librover"
+}
