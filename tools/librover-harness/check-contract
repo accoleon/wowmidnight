@@ -1,0 +1,107 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9", "jsonschema>=4.21,<5"]
+# ///
+"""Contract checker for the LibRover port (item 679).
+
+Validates every examples/case_*.json and route_*.json against schemas/, and resolves each path:line
+reference in the given doc (E:/T:/D:/C: prefixes expanded; file exists, line within its length).
+Exit status is the verdict: 0 ok, 1 contract broken, 2 usage/runtime error.
+"""
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import click
+from jsonschema import Draft202012Validator
+
+HERE = Path(__file__).resolve().parent
+ADDONS = "client/_retail_/Interface/AddOns/ZygorGuidesViewer"
+PREFIX = {
+    "E": f"{ADDONS}/Libs/LibRover-1.0/",
+    "T": f"{ADDONS}/Libs/LibTaxi-1.0/",
+    "D": f"{ADDONS}/Libs-Retail/LibRover-1.0/",
+    "C": "trinitycore/src/server/game/Bots/",
+}
+# optional prefix letter, a file name or repo path with a known extension, :line or :line-line
+REF = re.compile(r"(?<![\w/.-])(?:([ETDC]):)?([\w][\w./-]*\.(?:lua|cpp|h|md|py|sh|json|sql)):(\d+)(?:-(\d+))?")
+
+
+def roots() -> list[Path]:
+    """The worktree, then the main checkout: client/ and trinitycore/ only exist in the latter."""
+    top = Path(subprocess.check_output(["git", "-C", str(HERE), "rev-parse", "--show-toplevel"], text=True).strip())
+    common = Path(subprocess.check_output(["git", "-C", str(HERE), "rev-parse", "--git-common-dir"], text=True).strip())
+    if not common.is_absolute():
+        common = (top / common).resolve()
+    out = [top]
+    if common.parent != top:
+        out.append(common.parent)
+    return out
+
+
+def line_count(path: Path) -> int:
+    with path.open("rb") as f:
+        return sum(1 for _ in f)
+
+
+def check_schemas(problems: list[str]) -> tuple[int, int]:
+    schemas = {k: json.loads((HERE / "schemas" / f"{k}.schema.json").read_text()) for k in ("case", "route")}
+    for k, s in schemas.items():
+        Draft202012Validator.check_schema(s)
+    counts = {"case": 0, "route": 0}
+    docs: dict[str, dict] = {}
+    for kind in ("case", "route"):
+        for p in sorted((HERE / "examples").glob(f"{kind}_*.json")):
+            doc = json.loads(p.read_text())
+            docs[p.name] = doc
+            counts[kind] += 1
+            for e in Draft202012Validator(schemas[kind]).iter_errors(doc):
+                problems.append(f"{p.name}: {'/'.join(map(str, e.absolute_path)) or '<root>'}: {e.message}")
+    cases = {d["id"] for n, d in docs.items() if n.startswith("case_")}
+    for n, d in docs.items():
+        if n.startswith("route_") and d.get("case_id") not in cases:
+            problems.append(f"{n}: case_id {d.get('case_id')!r} matches no example case")
+    return counts["case"], counts["route"]
+
+
+def check_refs(doc: Path, problems: list[str]) -> tuple[int, int]:
+    base = roots()
+    seen: set[tuple[str, str, int, int]] = set()
+    ok = 0
+    for m in REF.finditer(doc.read_text()):
+        pre, name, a, b = m.group(1), m.group(2), int(m.group(3)), int(m.group(4) or m.group(3))
+        rel = PREFIX[pre] + name if pre else name
+        key = (pre or "", name, a, b)
+        if key in seen:
+            continue
+        seen.add(key)
+        found = next((r / rel for r in base if (r / rel).is_file()), None)
+        if found is None:
+            problems.append(f"ref {m.group(0)}: {rel} not found")
+        elif not 1 <= a <= b <= line_count(found):
+            problems.append(f"ref {m.group(0)}: line outside {rel} ({line_count(found)} lines)")
+        else:
+            ok += 1
+    return ok, len(seen)
+
+
+@click.command()
+@click.argument("doc", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+def main(doc: Path) -> None:
+    problems: list[str] = []
+    nc, nr = check_schemas(problems)
+    ok, total = check_refs(doc, problems)
+    click.echo(f"schemas ok: {nc} case(s), {nr} route(s)" if not any(
+        not p.startswith("ref ") for p in problems) else "schemas FAILED")
+    click.echo(f"source refs ok: {ok}/{total}")
+    for p in problems:
+        click.echo(f"  {p}", err=True)
+    if problems or nc < 3 or nr < 3 or total < 40:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

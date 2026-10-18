@@ -1,0 +1,81 @@
+{
+  "case_id": "ex-b-ironforge-blasted-lands-l20",
+  "oracle": "lua",
+  "found": true,
+  "total_cost_s": 405.0,
+  "hops": [
+    {
+      "kind": "tram",
+      "content_key": null,
+      "title": "Deeprun Tram to Stormwind",
+      "src": {
+        "map": 0,
+        "x": -4606.0,
+        "y": -929.0,
+        "z": 501.0
+      },
+      "dst": {
+        "map": 0,
+        "x": -8365.0,
+        "y": 521.0,
+        "z": 10.0
+      },
+      "cost_s": 300.0
+    },
+    {
+      "kind": "walk",
+      "content_key": null,
+      "title": "Walk to the Stormwind mage tower",
+      "src": {
+        "map": 0,
+        "x": -8365.0,
+        "y": 521.0,
+        "z": 10.0
+      },
+      "dst": {
+        "map": 0,
+        "x": -9007.0,
+        "y": 884.0,
+        "z": 148.0
+      },
+      "cost_s": 70.0
+    },
+    {
+      "kind": "portal",
+      "content_key": "portal:stormwind-magetower-blastedlands",
+      "title": "Click the Portal to Blasted Lands",
+      "src": {
+        "map": 0,
+        "x": -9007.0,
+        "y": 884.0,
+        "z": 148.0
+      },
+      "dst": {
+        "map": 0,
+        "x": -11100.0,
+        "y": -3300.0,
+        "z": 10.0
+      },
+      "cost_s": 10.0
+    },
+    {
+      "kind": "walk",
+      "content_key": null,
+      "title": "Walk to the destination",
+      "src": {
+        "map": 0,
+        "x": -11100.0,
+        "y": -3300.0,
+        "z": 10.0
+      },
+      "dst": {
+        "map": 0,
+        "x": -11038.0,
+        "y": -3445.0,
+        "z": 10.0
+      },
+      "cost_s": 25.0
+    }
+  ],
+  "explain": "illustrative: the Ironforge portal object is not an edge for a level 20 player"
+}

@@ -1,0 +1,81 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://wowmidnight/librover-harness/case.schema.json",
+  "title": "LibRover port case profile",
+  "description": "One routing question plus the whole player/world state it is asked under. Shared by the Lua harness, the in-client oracle and the C++ '.bots travel plan' command (docs/librover-port.md section 5).",
+  "type": "object",
+  "required": ["id", "purpose", "start", "dest", "player", "world", "pricing"],
+  "additionalProperties": false,
+  "$defs": {
+    "pos": {
+      "type": "object",
+      "description": "World position: continent/instance map id (MapID, not UiMapID) and world coordinates in yards.",
+      "required": ["map", "x", "y", "z"],
+      "additionalProperties": false,
+      "properties": {
+        "map": {"type": "integer", "minimum": 0},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "z": {"type": "number"}
+      }
+    },
+    "idlist": {"type": "array", "items": {"type": "integer", "minimum": 0}, "uniqueItems": true}
+  },
+  "properties": {
+    "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
+    "purpose": {"type": "string", "minLength": 1},
+    "start": {"$ref": "#/$defs/pos"},
+    "dest": {"$ref": "#/$defs/pos"},
+    "player": {
+      "type": "object",
+      "required": ["level", "faction", "race", "class", "known_spells", "items", "completed_quests",
+                   "active_quests", "known_taxi_nodes", "cooldowns", "bind", "auras"],
+      "additionalProperties": false,
+      "properties": {
+        "level": {"type": "integer", "minimum": 1, "maximum": 90},
+        "faction": {"enum": ["Alliance", "Horde"]},
+        "race": {"type": "string", "minLength": 1},
+        "class": {"type": "string", "minLength": 1},
+        "known_spells": {"$ref": "#/$defs/idlist"},
+        "items": {
+          "type": "object",
+          "description": "item id (decimal string) -> count",
+          "patternProperties": {"^[0-9]+$": {"type": "integer", "minimum": 1}},
+          "additionalProperties": false
+        },
+        "completed_quests": {"$ref": "#/$defs/idlist"},
+        "active_quests": {"$ref": "#/$defs/idlist"},
+        "known_taxi_nodes": {"$ref": "#/$defs/idlist"},
+        "cooldowns": {
+          "type": "object",
+          "description": "spell or item-spell id (decimal string) -> remaining seconds",
+          "patternProperties": {"^[0-9]+$": {"type": "number", "minimum": 0}},
+          "additionalProperties": false
+        },
+        "bind": {"$ref": "#/$defs/pos"},
+        "auras": {"$ref": "#/$defs/idlist"}
+      }
+    },
+    "world": {
+      "type": "object",
+      "required": ["active_events", "phases", "time_utc"],
+      "additionalProperties": false,
+      "properties": {
+        "active_events": {
+          "type": "array",
+          "description": "Holiday/event names as LibRover isevent() spells them, e.g. 'Love is in the Air'.",
+          "items": {"type": "string"},
+          "uniqueItems": true
+        },
+        "phases": {
+          "type": "array",
+          "description": "Phase names as ZGV.InPhase() spells them, e.g. 'Old Blasted Lands'.",
+          "items": {"type": "string"},
+          "uniqueItems": true
+        },
+        "time_utc": {"type": "string", "format": "date-time"}
+      }
+    },
+    "pricing": {"enum": ["librover", "engine"]}
+  }
+}

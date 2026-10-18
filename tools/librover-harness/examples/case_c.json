@@ -1,0 +1,43 @@
+{
+  "id": "ex-c-valdrakken-stormwind-l70",
+  "purpose": "Alliance L70 in Valdrakken to Stormwind.",
+  "start": {
+    "map": 2444,
+    "x": -1006.0,
+    "y": 5680.0,
+    "z": 200.0
+  },
+  "dest": {
+    "map": 0,
+    "x": -8842.1,
+    "y": 626.0,
+    "z": 94.1
+  },
+  "player": {
+    "level": 70,
+    "faction": "Alliance",
+    "race": "Human",
+    "class": "Evoker",
+    "known_spells": [
+      93433
+    ],
+    "items": {},
+    "completed_quests": [],
+    "active_quests": [],
+    "known_taxi_nodes": [],
+    "cooldowns": {},
+    "bind": {
+      "map": 0,
+      "x": -8842.1,
+      "y": 626.0,
+      "z": 94.1
+    },
+    "auras": []
+  },
+  "world": {
+    "active_events": [],
+    "phases": [],
+    "time_utc": "2026-10-17T12:00:00Z"
+  },
+  "pricing": "librover"
+}

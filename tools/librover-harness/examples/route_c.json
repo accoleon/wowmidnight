@@ -1,0 +1,45 @@
+{
+  "case_id": "ex-c-valdrakken-stormwind-l70",
+  "oracle": "lua",
+  "found": true,
+  "total_cost_s": 25.0,
+  "hops": [
+    {
+      "kind": "walk",
+      "content_key": null,
+      "title": "Walk to the Valdrakken portal",
+      "src": {
+        "map": 2444,
+        "x": -1006.0,
+        "y": 5680.0,
+        "z": 200.0
+      },
+      "dst": {
+        "map": 2444,
+        "x": -1020.0,
+        "y": 5700.0,
+        "z": 200.0
+      },
+      "cost_s": 15.0
+    },
+    {
+      "kind": "portal",
+      "content_key": "portal:valdrakken-stormwind",
+      "title": "Click the Portal to Stormwind",
+      "src": {
+        "map": 2444,
+        "x": -1020.0,
+        "y": 5700.0,
+        "z": 200.0
+      },
+      "dst": {
+        "map": 0,
+        "x": -8842.1,
+        "y": 626.0,
+        "z": 94.1
+      },
+      "cost_s": 10.0
+    }
+  ],
+  "explain": "illustrative"
+}
