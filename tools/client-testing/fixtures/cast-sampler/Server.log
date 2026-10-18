@@ -1,8 +1,9 @@
 ## landed
 # The cast-sampler selftest's recorded log (item 702): `## <case>` starts a case, `# press` starts the
 # Server.log lines one key press releases.  Lines are in the `spells.cast` logger's contract; WTH and
-# unrelated lines are interleaved as they are in a real Server.log.  Replace a case with a real excerpt
-# from the item 702 slice acceptance run once one is recorded.
+# unrelated lines are interleaved as they are in a real Server.log.  The `recorded*` cases are verbatim
+# lines from the item 702 slice acceptance run (slice-cast702 docs/evidence/cast-sampler-702/excerpt.log:
+# Holy Andra, Crusader Strike 35395 overridden to Holy Shock 20473, Stormwind dummy guid 850239).
 # press
 INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
 DEBUGHammer of Light 427453 hit: caster Andra target Training Dummy (entry 153292) damage 22430
@@ -42,3 +43,19 @@ INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
 INFO spells.cast GO caster=Andra spell=407480 target=Training Dummy
 # press
 INFO spells.cast GO caster=Andra spell=35395 target=Training Dummy
+
+## recorded
+# press
+INFO spells.cast GO caster=Andra spell=20473 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=20473 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=20473 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=20473 target=Training Dummy
+# press
+INFO spells.cast GO caster=Andra spell=20473 target=Training Dummy
+
+## recorded-fail
+# press
+INFO spells.cast FAIL caster=Andra spell=20473 result=157

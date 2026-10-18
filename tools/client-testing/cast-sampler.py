@@ -315,6 +315,16 @@ def selftest() -> int:
             check(needle in str(exc) and str(exc).startswith(f"cast {at}/{n}") and len(d.pressed) == at,
                   f"{case}: the miss at cast {at} aborts with '{needle}' and no further press")
 
+    d = ReplayDriver(cases["recorded"])
+    got = sample(d, caster=caster, spell=20473, key="3", n=5, timeout=2, gap=1.5, say=quiet)
+    check(len(got) == 5 and d.pressed == ["3"] * 5, "recorded (item 702 slice run): 5 Holy Shock casts landed")
+    d = ReplayDriver(cases["recorded-fail"])
+    try:
+        sample(d, caster=caster, spell=20473, key="3", n=1, timeout=2, gap=1.5, say=quiet)
+        check(False, "recorded-fail: the real FAIL result=157 aborts")
+    except Miss as exc:
+        check("result=157" in str(exc), "recorded-fail: the real FAIL result=157 aborts")
+
     other = ["INFO spells.cast GO caster=Bryn spell=35395 target=Training Dummy"]
     check(judge(other, caster, spell) is None, "another caster's GO is not this caster's verdict")
     check(wth_reply(['INFO WTH reply req=17 player=Andra ok=1 json={"results":[{"id":35395}]}'], 17)
