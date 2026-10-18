@@ -34,6 +34,8 @@ import psutil
 from plumbum import CommandNotFound, local
 
 ROOT = Path(__file__).resolve().parents[2]
+# systemd-coredump's journal MESSAGE_ID (SD_MESSAGE_COREDUMP); live-health.mjs has the same constant.
+COREDUMP_MESSAGE_ID = "fc2e22bc6ee647b6b90729ab34a250b1"
 os.chdir(ROOT)
 
 # The bounded model-facing output contract (roadmap item 384), the stdlib port. observe sets ROOT
@@ -1144,14 +1146,27 @@ class Sampler:
         row["bot_login_queued"] = queued
         return
 
-    def _segfaults(self, since, errors):
-        rc, out = run_bytes(local["journalctl"]["-k", "-q", f"--since={since}"],
+    def _segfaults(self, since, cid, errors):
+        # Cores dumped inside THIS worldserver's container (item 658; same attribution as
+        # framework/lib/live-health.mjs containerCrashes): the kernel's segfault lines name only a
+        # process, so every slice's worldserver used to count against every target.
+        rc, out = run_bytes(local["journalctl"]["-q", "--utc", "-o", "json",
+                                                "--output-fields=COREDUMP_CGROUP,COREDUMP_UNIT",
+                                                f"--since={since}", f"MESSAGE_ID={COREDUMP_MESSAGE_ID}"],
                             stderr=subprocess.DEVNULL)
         if rc != 0:
             errors.append("segfaults: journalctl failed")
             return None
-        return sum(1 for ln in out.decode("utf-8", "replace").splitlines()
-                   if "segfault" in ln and "worldserver" in ln)
+        scope = f"docker-{cid}.scope"
+        n = 0
+        for ln in out.decode("utf-8", "replace").splitlines():
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            if scope in str(e.get("COREDUMP_CGROUP", "")) or scope in str(e.get("COREDUMP_UNIT", "")):
+                n += 1
+        return n
 
     def sample(self):
         errors = []
@@ -1167,9 +1182,9 @@ class Sampler:
         row.update(self._console(errors))
         self._logs(row, errors)
         since = self.prev_ts or (ws[0] if ws else None)
-        row["segfaults"] = self._segfaults(since, errors) if since else None
-        if since is None:
-            errors.append("segfaults: no since timestamp")
+        row["segfaults"] = self._segfaults(since, ws[3], errors) if since and ws else None
+        if since is None or not ws:
+            errors.append("segfaults: no since timestamp" if since is None else "segfaults: no container id")
         self.prev_ts = row["ts"]
         row["errors"] = errors
         return row
@@ -1466,14 +1481,15 @@ def sample_report(as_json, file):
 
 
 @cli.command()
-@click.option("--since", default=None, help="ISO timestamp; default is the current boot (container StartedAt)")
+@click.option("--since", default=None, help="ISO timestamp; default: crashes since the container was created, restarts vs Created")
 @click.option("--json", "as_json", is_flag=True, default=False)
 @click.pass_obj
 def health(target, since, as_json):
     """One-line health verdict, exit status = verdict (0 healthy, 1 unhealthy, 2 cannot run).
 
-    Restarts, kernel segfaults (with the address), readiness, un-allowlisted WARN/ERROR and the running
-    revision against the branch tip. One implementation: `framework/lib/guards.mjs health` (live-health.mjs).
+    Crashes of THIS container only (its cores, with signal/time/fault address), restarts (an operator
+    restart is a note, a crash or unplanned exit fails), readiness, un-allowlisted WARN/ERROR and the
+    running revision against the branch tip. One implementation: `framework/lib/guards.mjs health` (live-health.mjs).
     """
     bun = shutil.which("bun") or os.path.expanduser("~/.bun/bin/bun")
     if not os.path.exists(bun):

@@ -4,11 +4,15 @@
  *   * the PRE-promote check (`promotion` report/check/plan): has the live worldserver restarted since the
  *     last promotion? A WARNING only - never a blocker (item 490, user decision);
  *   * the POST-promote watch (`promotion-watch`, run by wow_promotion.ts after `work.sh promote`):
- *     readiness, then 90 s of restart / kernel-segfault / un-allowlisted ERROR|WARN detection.
+ *     readiness, then 90 s of restart / crash / un-allowlisted ERROR|WARN detection.
+ *
+ * A crash is attributed to ONE container (item 658): a systemd-coredump journal entry whose cgroup is that
+ * container's `docker-<id>.scope`. The kernel's fault lines name only a process, so every slice's
+ * worldserver - and the host's own sway - used to count against whichever target was asked about.
  *
  * Pure helpers take their inputs; the probes take an injected `run(file, args) -> {code,out,err}` (the
  * runner guards.mjs already has), so every decision is unit-testable on fixtures and nothing here talks to
- * a model or needs a live stack. Read-only: `docker inspect/logs`, `journalctl -k`, file reads.
+ * a model or needs a live stack. Read-only: `docker inspect/logs`, `journalctl`, file reads.
  */
 
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -38,31 +42,102 @@ export function restartedSinceCreate(count, created, startedAt, slackSec = RESTA
   return c !== null && s !== null && s - c > slackSec * 1000;
 }
 
-/** `docker inspect -f '{{.Name}}|{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}'` lines -> entries. */
+/** `docker inspect -f INSPECT_FORMAT` lines -> entries (`id` is the full container id; "" from an old format). */
 export function parseInspect(text) {
   return lines(text).map((line) => {
-    const [name = "", count = "?", created = "", startedAt = ""] = line.trim().split("|");
+    const [name = "", count = "?", created = "", startedAt = "", id = ""] = line.trim().split("|");
     return {
       name: name.replace(/^\//, ""),
       count,
       created,
       startedAt,
+      id,
       restartedSinceCreate: restartedSinceCreate(count, created, startedAt),
     };
   });
 }
 
-export const INSPECT_FORMAT = "{{.Name}}|{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}";
+export const INSPECT_FORMAT = "{{.Name}}|{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}|{{.Id}}";
 
-/** Kernel segfault lines since `since` (an ISO timestamp). Tolerates no journal access: `error` is set. */
-export function kernelSegfaults(run, since) {
+/// systemd-coredump's journal MESSAGE_ID (SD_MESSAGE_COREDUMP); core_pattern pipes every core to it.
+export const COREDUMP_MESSAGE_ID = "fc2e22bc6ee647b6b90729ab34a250b1";
+const CORE_FIELDS = "COREDUMP_CGROUP,COREDUMP_UNIT,COREDUMP_PID,COREDUMP_TID,COREDUMP_SIGNAL_NAME,COREDUMP_SIGNAL,COREDUMP_TIMESTAMP,COREDUMP_COMM";
+
+const journalStamp = (ms) => `${new Date(ms).toISOString().replace("T", " ").replace(/\..*/, "")} UTC`;
+const unavailable = (what, r) => `${what} unavailable (exit ${r.code}${r.err ? `: ${r.err.split("\n")[0]}` : ""})`;
+
+/** A kernel fault line -> where it hit: `segfault at <addr> ip <ip>` or `general protection ip <ip>` (the
+ *  item-656 crash was a GPF, which a /segfault/ match never saw); the trimmed line for another shape. */
+export function faultWhere(line) {
+  const sf = /segfault at (\S+) ip (\S+)/.exec(line ?? "");
+  if (sf) return `at ${sf[1]} ip ${sf[2]}`;
+  const gp = /general protection(?: fault)? ip:?\s*(\S+)/.exec(line ?? "");
+  if (gp) return `general protection ip ${gp[1]}`;
+  return (line ?? "").replace(/^.*?kernel:\s*/, "").slice(0, 120);
+}
+
+/**
+ * The cores dumped by processes of ONE container since `since` (ISO): systemd-coredump entries whose
+ * COREDUMP_CGROUP/UNIT is `docker-<id>.scope`. The id survives `docker restart` and changes on a recreate
+ * (promote), so a window from Created covers exactly this container's life. Each crash carries its signal,
+ * time and - from the kernel line of the same TID/PID, when there is one - where it faulted.
+ * Returns `{crashes: [{pid, tid, comm, signal, at, where}], error}`; no journal access sets `error`.
+ */
+export function containerCrashes(run, id, since) {
+  if (!id) return { crashes: [], error: "no container id" };
   const ms = isoMs(since);
-  if (ms === null) return { count: 0, last: "", error: "no Created timestamp" };
-  const stamp = new Date(ms).toISOString().replace("T", " ").replace(/\..*/, "");
-  const r = run("journalctl", ["-k", "--no-pager", "-q", "--utc", "--since", `${stamp} UTC`]);
-  if (r.code !== 0 && !r.out) return { count: 0, last: "", error: `journalctl -k unavailable (exit ${r.code}${r.err ? `: ${r.err.split("\n")[0]}` : ""})` };
-  const hits = lines(r.out).filter((l) => /segfault/i.test(l));
-  return { count: hits.length, last: hits.length ? hits[hits.length - 1] : "", error: "" };
+  if (ms === null) return { crashes: [], error: "no window start" };
+  const r = run("journalctl", ["--no-pager", "-q", "--utc", "-o", "json", `--output-fields=${CORE_FIELDS}`, "--since", journalStamp(ms), `MESSAGE_ID=${COREDUMP_MESSAGE_ID}`]);
+  if (r.code !== 0 && !r.out) return { crashes: [], error: unavailable("coredump journal", r) };
+  const scope = `docker-${id}.scope`;
+  const crashes = [];
+  for (const l of lines(r.out)) {
+    let e;
+    try { e = JSON.parse(l); } catch { continue; }
+    const field = (k) => (e[k] === undefined || e[k] === null ? "" : String(e[k]));
+    if (!field("COREDUMP_CGROUP").includes(scope) && !field("COREDUMP_UNIT").includes(scope)) continue;
+    const us = Number(field("COREDUMP_TIMESTAMP") || field("__REALTIME_TIMESTAMP"));
+    crashes.push({
+      pid: field("COREDUMP_PID"),
+      tid: field("COREDUMP_TID"),
+      comm: field("COREDUMP_COMM"),
+      signal: field("COREDUMP_SIGNAL_NAME") || `signal ${field("COREDUMP_SIGNAL") || "?"}`,
+      at: Number.isFinite(us) && us > 0 ? new Date(us / 1000).toISOString().replace(/\.\d+Z$/, "Z") : "",
+      where: "",
+    });
+  }
+  if (crashes.length) {
+    // The kernel prints the faulting thread's host TID; match it (or the PID) to the core.
+    const k = run("journalctl", ["-k", "--no-pager", "-q", "--utc", "--since", journalStamp(ms)]);
+    const faults = k.code === 0 || k.out ? lines(k.out).filter((x) => /segfault|general protection|traps:/i.test(x)) : [];
+    for (const c of crashes) {
+      const hit = faults.find((x) => (c.tid && x.includes(`[${c.tid}]`)) || (c.pid && x.includes(`[${c.pid}]`)));
+      if (hit) c.where = faultWhere(hit);
+    }
+  }
+  return { crashes, error: "" };
+}
+
+/** One crash as text: `SIGSEGV 2026-10-17T19:27:50Z (general protection ip 5635...)`. */
+export const crashText = (c) => `${c.signal} ${c.at || "?"}${c.where ? ` (${c.where})` : ""}`;
+
+/**
+ * Why the container's current run started, judged against `since` (or Created + RESTART_SLACK_SEC):
+ *   "crash"     - a core of this container in the window (whatever restarted it);
+ *   "unplanned" - RestartCount > 0 and no core: it exited by itself and docker's restart policy restarted it;
+ *   "operator"  - StartedAt moved, RestartCount 0, no core: `docker restart`, a deliberate re-stand;
+ *   "recreated" - `since` predates Created and the run began with the container (a promote / re-stand);
+ *   "none"      - the run began with the container (or before `since`).
+ * Only the first two are failures; an operator restart is information (item 658).
+ */
+export function classifyRestart(entry, crashes, since = "") {
+  if (crashes.length) return "crash";
+  if (!entry) return "none";
+  if (Number(entry.count) > 0) return "unplanned";
+  const sinceMs = isoMs(since);
+  const st = isoMs(entry.startedAt);
+  if (sinceMs === null || st === null || st <= sinceMs) return sinceMs === null && entry.restartedSinceCreate ? "operator" : "none";
+  return entry.restartedSinceCreate ? "operator" : "recreated";
 }
 
 /** The first line of a boot: the revision banner, printed a few lines *above* BOOT_MARKER. */
@@ -115,7 +190,7 @@ export function restartCause(run, entry, { logFile, container }) {
     restartCount: entry.count,
     created: entry.created,
     startedAt: entry.startedAt,
-    segfaults: kernelSegfaults(run, entry.created),
+    crashes: containerCrashes(run, entry.id, entry.created),
     tail: preBootTail(run, { logFile, container, startedAt: entry.startedAt }),
   };
 }
@@ -125,16 +200,19 @@ export function renderRestartBlock(world, cause) {
   if (!world) return [];
   if (!world.restartedSinceCreate)
     return [`  restarts     : none - ${world.name} has not restarted since promotion (Created ${world.created || "?"}, RestartCount ${world.count})`];
+  const kind = cause && !cause.crashes.error ? classifyRestart(world, cause.crashes.crashes) : "";
   const out = [
-    `  restarts     : WARNING - ${world.name} HAS RESTARTED since the last promotion (a warning, not a blocker)`,
+    kind === "operator"
+      ? `  restarts     : note - ${world.name} was restarted since the last promotion by an operator (RestartCount 0, no core)`
+      : `  restarts     : WARNING - ${world.name} HAS RESTARTED since the last promotion${kind === "crash" ? " (CRASH)" : ""} (a warning, not a blocker)`,
     `    RestartCount ${world.count}; Created ${world.created}; StartedAt ${world.startedAt}`,
   ];
   if (cause) {
-    const sg = cause.segfaults;
+    const cr = cause.crashes;
     out.push(
-      sg.error
-        ? `    segfaults  : unknown - ${sg.error}`
-        : `    segfaults  : ${sg.count} kernel segfault line(s) since Created${sg.last ? `; last: ${sg.last.slice(0, 200)}` : ""}`,
+      cr.error
+        ? `    crashes    : unknown - ${cr.error}`
+        : `    crashes    : ${cr.crashes.length} core(s) of this container since Created${cr.crashes.length ? `; last: ${crashText(cr.crashes[cr.crashes.length - 1])}` : ""}`,
     );
     if (cause.tail.lines.length) {
       out.push(`    last ${cause.tail.lines.length} line(s) before the latest boot (${cause.tail.source}):`);
@@ -269,10 +347,10 @@ export async function watchLive(opts) {
     notes.push(`watched ${watchSec}s after ready`);
   }
 
-  // 3. segfaults since Created, and the log scan.
-  const seg = kernelSegfaults(run, base.created);
-  if (seg.error) notes.push(`segfault check skipped: ${seg.error}`);
-  else if (seg.count) reasons.push(`${seg.count} kernel segfault line(s) since Created; last: ${seg.last.slice(0, 200)}`);
+  // 3. this container's crashes since Created, and the log scan.
+  const cr = containerCrashes(run, base.id, base.created);
+  if (cr.error) notes.push(`crash check skipped: ${cr.error}`);
+  else if (cr.crashes.length) reasons.push(`${cr.crashes.length} crash(es) since Created; last: ${crashText(cr.crashes[cr.crashes.length - 1])}`);
 
   let allow = [];
   try {
@@ -315,50 +393,38 @@ export function renderWatch(r, max = MAX_OFFENDERS) {
 /** `rev. <hex>` from a `worldserver --version` banner. */
 const bannerHex = (banner) => /rev\.\s*([0-9a-f]{7,40})/.exec(banner ?? "")?.[1] ?? null;
 
-/** `segfault at <addr> ip <ip>` out of a kernel line; the whole (trimmed) line when it has another shape. */
-export function segfaultWhere(line) {
-  const m = /segfault at (\S+) ip (\S+)/.exec(line ?? "");
-  return m ? `at ${m[1]} ip ${m[2]}` : (line ?? "").replace(/^.*?kernel:\s*/, "").slice(0, 120);
-}
-
 /**
  * One-shot health of a worldserver container. No waiting. Inputs (all injectable):
  *   run, label ("live"|slice), container, logsDir, allowlistFile, since (ISO or ""), tipName,
  *   tip() -> full hash or "" (the branch tip the running revision must equal).
- * Window: without `since`, the current boot (StartedAt) for restart/segfault scope; with it, journal
- * `--since`, restart = RestartCount>0 or StartedAt > since. The log scan is always since the last boot.
+ * Window: crashes since `since`, else since Created (the container's life - the same id across restarts);
+ * restarts classified by classifyRestart (an operator restart is a note, a crash/unplanned exit a failure).
+ * The log scan is always since the last boot.
  * Returns `{ok, reasons, notes, offenders, line, fields}`; a probe that cannot run is a note, never a fail.
  */
 export function healthCheck(opts) {
   const { run, label, container, logsDir, allowlistFile, since = "", tipName = "bots tip", tip } = opts;
   const reasons = [];
   const notes = [];
-  const f = { restartCount: "?", restarted: false, segfaults: 0, segfaultWhere: "", ready: false, offenders: 0, rev: "", tip: "", revMatch: null };
+  const f = { restartCount: "?", restart: "none", startedAt: "", crashes: [], ready: false, offenders: 0, rev: "", tip: "", revMatch: null };
 
-  // restarts
+  // this container's crashes (cores in its cgroup), then how its current run began
   const ins = parseInspect(run("docker", ["inspect", "-f", INSPECT_FORMAT, container]).out)[0];
+  let crashProbed = false;
   if (!ins) {
     reasons.push(`cannot inspect ${container}`);
   } else {
     f.restartCount = ins.count;
-    const sinceMs = isoMs(since);
-    if (sinceMs !== null) {
-      const st = isoMs(ins.startedAt);
-      f.restarted = Number(ins.count) > 0 || (st !== null && st > sinceMs);
-    } else f.restarted = ins.restartedSinceCreate;
-    if (f.restarted) reasons.push(`restarts (RestartCount ${ins.count}, StartedAt ${ins.startedAt})`);
-  }
-
-  // kernel segfaults
-  const segFrom = since || ins?.startedAt || "";
-  if (!segFrom) notes.push("segfault check skipped: no StartedAt");
-  else {
-    const seg = kernelSegfaults(run, segFrom);
-    if (seg.error) notes.push(`segfault check skipped: ${seg.error}`);
-    else {
-      f.segfaults = seg.count;
-      if (seg.count) { f.segfaultWhere = segfaultWhere(seg.last); reasons.push(`segfaults ${seg.count}`); }
-    }
+    f.startedAt = ins.startedAt;
+    const cr = containerCrashes(run, ins.id, since || ins.created);
+    if (cr.error) notes.push(`crash check skipped: ${cr.error}`);
+    else crashProbed = true;
+    f.crashes = cr.crashes;
+    if (since && isoMs(ins.created) !== null && isoMs(ins.created) > isoMs(since))
+      notes.push(`--since ${since} predates this container (Created ${ins.created}): an earlier container's crashes and logs are not covered`);
+    f.restart = classifyRestart(ins, f.crashes, since);
+    if (f.restart === "crash") reasons.push(`crash ${f.crashes.length} (${crashText(f.crashes[f.crashes.length - 1])})`);
+    else if (f.restart === "unplanned") reasons.push(`unplanned restart (RestartCount ${ins.count}, ${crashProbed ? "no core" : "core unchecked"}, StartedAt ${ins.startedAt})`);
   }
 
   // readiness + log scan (since the last boot)
@@ -370,7 +436,7 @@ export function healthCheck(opts) {
     const boot = sinceLastBoot(serverLog);
     f.ready = boot.includes(READY_MARKER);
     if (!f.ready) reasons.push("not ready");
-    if (since && ins && isoMs(ins.startedAt) !== null && isoMs(ins.startedAt) > isoMs(since)) notes.push(`--since ${since} predates the current boot (${ins.startedAt}); log scan covers the current boot only`);
+    if (since && ins && isoMs(ins.startedAt) !== null && isoMs(ins.startedAt) > isoMs(since) && !(isoMs(ins.created) > isoMs(since))) notes.push(`--since ${since} predates the current boot (${ins.startedAt}); log scan covers the current boot only`);
   }
   let allow = [];
   try { allow = loadAllowlist(allowlistFile); } catch (e) { reasons.push(`allowlist unusable: ${e.message}`); }
@@ -397,9 +463,14 @@ export function healthCheck(opts) {
   }
 
   const ok = reasons.length === 0;
+  const restartPart =
+    f.restart === "operator" ? `restarted ${f.startedAt} (operator: RestartCount 0, no core)`
+      : f.restart === "recreated" ? `restarts 0 (recreated ${ins.created})`
+      : f.restart === "unplanned" ? `restarts ${f.restartCount} (unplanned)`
+        : `restarts ${f.restartCount}`;
   const parts = [
-    `restarts ${f.restartCount}`,
-    f.segfaults ? `segfaults ${f.segfaults} @ ${f.segfaultWhere}` : "segfaults 0",
+    restartPart,
+    f.crashes.length ? `crashes ${f.crashes.length}: ${f.crashes.slice(-3).map(crashText).join(", ")}` : crashProbed ? "crashes 0" : "crashes ?",
     f.ready ? "ready" : "NOT ready",
     `warn/error ${f.offenders} un-allowlisted`,
     f.revMatch === null ? `rev ${rev ? rev.slice(0, 7) : "?"} (tip unchecked)` : `rev ${rev.slice(0, 7)} ${f.revMatch ? "==" : "!="} ${tipName}${f.revMatch ? "" : ` ${tipFull.slice(0, 7)}`}`,

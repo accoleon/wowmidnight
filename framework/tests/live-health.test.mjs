@@ -15,8 +15,8 @@ check("RestartCount>0 restarts", H.restartedSinceCreate("2", "2026-10-13T21:23:5
 check("StartedAt > Created+60s restarts", H.restartedSinceCreate("0", "2026-10-13T21:23:57Z", "2026-10-13T21:30:00Z"), true);
 check("a 6.2 s compose create->start gap is the promote, not a restart (item 491)", H.restartedSinceCreate("0", "2026-10-14T07:02:14.196Z", "2026-10-14T07:02:20.412Z"), false);
 check("bad timestamps are not a restart", H.restartedSinceCreate("0", "", "x"), false);
-const ins = H.parseInspect("/wowmidnight-worldserver|0|2026-10-13T21:23:57Z|2026-10-13T22:00:00Z\n");
-check("parseInspect", [ins[0].name, ins[0].restartedSinceCreate], ["wowmidnight-worldserver", true]);
+const ins = H.parseInspect("/wowmidnight-worldserver|0|2026-10-13T21:23:57Z|2026-10-13T22:00:00Z|abc123\n");
+check("parseInspect", [ins[0].name, ins[0].restartedSinceCreate, ins[0].id], ["wowmidnight-worldserver", true, "abc123"]);
 
 // level prefix (Appender.cpp: level name padded to 5 columns)
 check("WARN pad", H.splitLevel("WARN  Could not load MMAP"), { level: "WARN", text: "Could not load MMAP" });
@@ -58,27 +58,59 @@ check("previous run ends before the banner", H.linesBeforeLastBoot("x\nlast word
 check("previous run read until StartedAt", (({ lines, source }) => [lines, source.includes("until StartedAt")])(H.preBootTail((cmd, args) => ({ code: args.includes("--until") ? 0 : 1, out: "a\nlast words\n", err: "" }), { logFile: "", container: "w", n: 1, startedAt: "2026-10-13T21:46:47.1Z" })), [["last words"], true]);
 check("fallback reaches the container log", H.preBootTail((cmd) => ({ code: 0, out: "old\nTrinityCore rev. a\n<Ctrl-C> to stop.\ncrash here\nTrinityCore rev. a\n<Ctrl-C> to stop.\nnow", err: "" }), { logFile: "", container: "w", n: 1 }).lines, ["crash here"]);
 
-// segfault probe, with and without journal access
-const jr = { code: 0, out: "Oct 13 kernel: worldserver[1]: segfault at 0 ip x\nOct 13 kernel: other\nOct 13 kernel: worldserver[2]: segfault at 1", err: "" };
-check("segfault count+last", (({ count, last }) => [count, last.endsWith("segfault at 1")])(H.kernelSegfaults(() => jr, "2026-10-13T21:23:57Z")), [2, true]);
-check("no journal access tolerated", H.kernelSegfaults(() => ({ code: 1, out: "", err: "not permitted" }), "2026-10-13T21:23:57Z").error.includes("unavailable"), true);
+// crash attribution (item 658): a core counts only for the container whose cgroup dumped it
+const LIVE_ID = "a".repeat(64), SLICE_ID = "b".repeat(64);
+const core = (id, pid, tid, iso, sig = "SIGSEGV") => JSON.stringify({
+  COREDUMP_CGROUP: `/system.slice/docker-${id}.scope`, COREDUMP_PID: String(pid), COREDUMP_TID: String(tid),
+  COREDUMP_SIGNAL_NAME: sig, COREDUMP_SIGNAL: "11", COREDUMP_COMM: "worldserver", COREDUMP_TIMESTAMP: String(Date.parse(iso) * 1000),
+});
+const swayCore = JSON.stringify({ COREDUMP_CGROUP: "/user.slice/user-1000.slice/session-2.scope", COREDUMP_PID: "102372", COREDUMP_TID: "102372", COREDUMP_SIGNAL_NAME: "SIGSEGV", COREDUMP_COMM: "sway", COREDUMP_TIMESTAMP: "1792354116000000" });
+// the item-656 reference: live's 2nd hit, a kernel GPF (no "segfault" in the line), core in live's cgroup
+const REF_CORE = core(LIVE_ID, 1200100, 1200177, "2026-10-17T19:27:50Z");
+const REF_KERNEL = "Oct 17 19:27:50 cachyos-north kernel: traps: MapUpdater[1200177] general protection fault ip:56355245b8a5 sp:7f2a1c3fd9a0 error:0 in worldserver[1f4a5b8a5,563551000000+3e00000]";
+const SWAY_KERNEL = "Oct 18 20:08:36 cachyos-north kernel: sway[102372]: segfault at 1c8 ip 00005619d9960660 sp 00007ffdf91cc060 error 4 in sway[2f660,5619d9947000+57000]";
+const SLICE_CORE = core(SLICE_ID, 3300, 3301, "2026-10-17T19:05:00Z");
+const SLICE_KERNEL = "Oct 17 19:05:00 cachyos-north kernel: worldserver[3301]: segfault at 0 ip 0000aa11 sp 1 error 4";
+const jrun = ({ cores = [], kernel = [], code = 0 } = {}) => (file, args) =>
+  file !== "journalctl" ? { code: 1, out: "", err: "" }
+    : code ? { code, out: "", err: "not permitted" }
+      : { code: 0, out: (args.includes("-k") ? kernel : cores).join("\n"), err: "" };
+const ALL = { cores: [swayCore, SLICE_CORE, REF_CORE], kernel: [SLICE_KERNEL, REF_KERNEL, SWAY_KERNEL] };
+let cr = H.containerCrashes(jrun(ALL), LIVE_ID, "2026-10-17T19:00:00Z");
+check("live: only its own core, GPF located", cr.crashes.map(H.crashText), ["SIGSEGV 2026-10-17T19:27:50Z (general protection ip 56355245b8a5)"]);
+cr = H.containerCrashes(jrun(ALL), SLICE_ID, "2026-10-17T19:00:00Z");
+check("slice: only its own core", cr.crashes.map(H.crashText), ["SIGSEGV 2026-10-17T19:05:00Z (at 0 ip 0000aa11)"]);
+check("host sway / other slices never count", H.containerCrashes(jrun({ cores: [swayCore, SLICE_CORE], kernel: [SWAY_KERNEL, SLICE_KERNEL] }), LIVE_ID, "2026-10-17T19:00:00Z").crashes, []);
+check("no journal access tolerated", H.containerCrashes(jrun({ code: 1 }), LIVE_ID, "2026-10-17T19:00:00Z").error.includes("unavailable"), true);
+check("no container id is an error, not a count", H.containerCrashes(jrun(ALL), "", "2026-10-17T19:00:00Z").error, "no container id");
+check("faultWhere GPF", H.faultWhere(REF_KERNEL), "general protection ip 56355245b8a5");
+check("classify: operator restart", H.classifyRestart({ count: "0", restartedSinceCreate: true, startedAt: "x" }, []), "operator");
+check("classify: unplanned (exited, policy restarted it)", H.classifyRestart({ count: "1", restartedSinceCreate: true }, []), "unplanned");
+check("classify: a core is a crash", H.classifyRestart({ count: "0", restartedSinceCreate: false }, [{}]), "crash");
+check("classify: fresh", H.classifyRestart({ count: "0", restartedSinceCreate: false }, []), "none");
+check("classify: --since before a recreate (promote) is not a restart", H.classifyRestart({ count: "0", restartedSinceCreate: false, startedAt: "2026-10-18T20:01:12Z" }, [], "2026-10-18T05:00:00Z"), "recreated");
+check("classify: --since after the start is none", H.classifyRestart({ count: "0", restartedSinceCreate: true, startedAt: "2026-10-18T20:01:12Z" }, [], "2026-10-18T21:00:00Z"), "none");
 
 // the pre-promote block
 const w = { name: "wowmidnight-worldserver", count: "1", created: "C", startedAt: "S", restartedSinceCreate: true };
-const block = H.renderRestartBlock(w, { segfaults: { count: 1, last: "segfault at 0", error: "" }, tail: { source: "Server.log", lines: ["l1", "l2"], note: "" } }).join("\n");
-check("restart block shows cause", [/WARNING/.test(block), /Created C/.test(block), /1 kernel segfault/.test(block), /l2/.test(block)], [true, true, true, true]);
+const refCrash = { pid: "1", tid: "2", comm: "worldserver", signal: "SIGSEGV", at: "2026-10-17T19:27:50Z", where: "general protection ip 56355245b8a5" };
+const block = H.renderRestartBlock(w, { crashes: { crashes: [refCrash], error: "" }, tail: { source: "Server.log", lines: ["l1", "l2"], note: "" } }).join("\n");
+check("restart block shows cause", [/WARNING.*CRASH/.test(block), /Created C/.test(block), /1 core\(s\).*SIGSEGV 2026-10-17T19:27:50Z/.test(block), /l2/.test(block)], [true, true, true, true]);
+const opBlock = H.renderRestartBlock({ ...w, count: "0" }, { crashes: { crashes: [], error: "" }, tail: { source: "", lines: [], note: "n" } })[0];
+check("operator restart block is a note", [/note - .*by an operator/.test(opBlock), /WARNING/.test(opBlock)], [true, false]);
 check("clean block", /none/.test(H.renderRestartBlock({ ...w, count: "0", restartedSinceCreate: false }, null)[0]), true);
 
 // the watch, on a fake clock and fake docker
 mkdirSync(`${tmp}/logs`, { recursive: true });
 const write = (srv, bots) => { writeFileSync(`${tmp}/logs/Server.log`, srv); writeFileSync(`${tmp}/logs/Bots.log`, bots); };
-const mkRun = (states, seg = "") => {
+const mkRun = (states, journal = {}) => {
   let i = 0;
-  return (file) => file === "docker"
+  const j = jrun(journal);
+  return (file, args) => file === "docker"
     ? { code: 0, out: states[Math.min(i++, states.length - 1)], err: "" }
-    : { code: 0, out: seg, err: "" };
+    : j(file, args);
 };
-const S = (count, started) => `/wowmidnight-worldserver|${count}|2026-10-13T21:23:57Z|${started}`;
+const S = (count, started, created = "2026-10-13T21:23:57Z", id = LIVE_ID) => `/wowmidnight-worldserver|${count}|${created}|${started}|${id}`;
 const base = { container: "wowmidnight-worldserver", logsDir: `${tmp}/logs`, allowlistFile: `${repo}/framework/promote-log-allowlist.txt`, watchSec: 0.02, pollSec: 0.01, readyTimeoutSec: 2, wait: () => new Promise((r) => setTimeout(r, 10)) };
 write("old boot\n<Ctrl-C> to stop.\nINFO  fine\nWARN  Could not load MMAP name:x", "INFO  bots\n");
 let res = await H.watchLive({ ...base, run: mkRun([S(0, "A")]), readiness: () => true });
@@ -94,24 +126,41 @@ res = await H.watchLive({ ...base, run: mkRun([S(0, "A"), S(1, "A")]), readiness
 check("restart before readiness", [res.ok, /restarted before readiness/.test(res.reasons.join())], [false, true]);
 res = await H.watchLive({ ...base, readyTimeoutSec: 0.05, run: mkRun([S(0, "A")]), readiness: () => false });
 check("readiness timeout", /no 'World initialized'/.test(res.reasons.join()), true);
-res = await H.watchLive({ ...base, run: mkRun([S(0, "A")], "kernel: worldserver[9]: segfault at 0"), readiness: () => true });
-check("segfault fails the watch", [res.ok, /segfault/.test(res.reasons.join())], [false, true]);
+res = await H.watchLive({ ...base, run: mkRun([S(0, "A", "2026-10-17T19:00:00Z")], ALL), readiness: () => true });
+check("a live core fails the watch", [res.ok, /1 crash\(es\) since Created; last: SIGSEGV 2026-10-17T19:27:50Z/.test(res.reasons.join())], [false, true]);
+res = await H.watchLive({ ...base, run: mkRun([S(0, "A", "2026-10-17T19:00:00Z")], { cores: [swayCore, SLICE_CORE], kernel: [SLICE_KERNEL, SWAY_KERNEL] }), readiness: () => true });
+check("a slice / sway crash does not fail the live watch", res.ok, true);
 const many = Array.from({ length: 30 }, (_, k) => `ERROR bad ${k}`);
 check("offender cap", H.renderWatch({ ok: false, reasons: ["x"], offenders: many, notes: [], stats: {} }).length, 1 + 20 + 1);
 
 // the one-shot health verdict (item 542)
 const READY_LOG = "old\n<Ctrl-C> to stop.\nINFO  fine\nINFO  World initialized\n";
-const hRun = ({ ins = S(0, "2026-10-13T21:24:00Z"), seg = "", segCode = 0, ver = "TrinityCore rev. 1a2b3c4d5e6f (bots branch)" } = {}) => (file, args) =>
-  file === "docker" ? (args[0] === "inspect" ? { code: 0, out: ins, err: "" } : { code: 0, out: ver, err: "" })
-    : { code: segCode, out: seg, err: segCode ? "not permitted" : "" };
+const hRun = ({ ins = S(0, "2026-10-13T21:24:00Z"), journal = {}, ver = "TrinityCore rev. 1a2b3c4d5e6f (bots branch)" } = {}) => {
+  const j = jrun(journal);
+  return (file, args) =>
+    file === "docker" ? (args[0] === "inspect" ? { code: 0, out: ins, err: "" } : { code: 0, out: ver, err: "" }) : j(file, args);
+};
 const hBase = { label: "live", container: "wowmidnight-worldserver", logsDir: `${tmp}/logs`, allowlistFile: `${repo}/framework/promote-log-allowlist.txt`, tip: () => "1a2b3c4d5e6f7890" };
 write(READY_LOG, "");
 let h = H.healthCheck({ ...hBase, run: hRun() });
-check("health ok", [h.ok, h.line], [true, "health live: ok | restarts 0 | segfaults 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip"]);
+check("health ok", [h.ok, h.line], [true, "health live: ok | restarts 0 | crashes 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip"]);
 h = H.healthCheck({ ...hBase, run: hRun({ ins: S(2, "2026-10-13T21:24:00Z") }) });
-check("health restart", [h.ok, /FAILED \(restarts/.test(h.line)], [false, true]);
-h = H.healthCheck({ ...hBase, run: hRun({ seg: "Oct 15 kernel: worldserver[7]: segfault at 7f00 ip 0000aa11 sp 1 error 4" }) });
-check("health segfault shows the address", [h.ok, /segfaults 1 @ at 7f00 ip 0000aa11/.test(h.line), /FAILED \(segfaults 1\)/.test(h.line)], [false, true, true]);
+check("health unplanned restart (RestartCount, no core)", [h.ok, /FAILED \(unplanned restart \(RestartCount 2, no core/.test(h.line), /restarts 2 \(unplanned\)/.test(h.line)], [false, true, true]);
+// the three acceptance cases (item 658), live + slices running, every fault in the journal at once
+// (1) the item-656 reference crash: live crashed at 19:27:50Z, docker restarted it at 19:28:23Z
+h = H.healthCheck({ ...hBase, run: hRun({ ins: S(1, "2026-10-17T19:28:23Z", "2026-10-17T19:22:40Z"), journal: ALL }) });
+check("656 reference: health says crash, with signal + time + where", [h.ok, h.reasons[0]],
+  [false, "crash 1 (SIGSEGV 2026-10-17T19:27:50Z (general protection ip 56355245b8a5))"]);
+check("656 reference: crash in the line, counted once", /\| crashes 1: SIGSEGV 2026-10-17T19:27:50Z/.test(h.line), true);
+// (2) the item-657 deliberate `docker restart` at 19:02:34Z: healthy, restart noted
+h = H.healthCheck({ ...hBase, run: hRun({ ins: S(0, "2026-10-17T19:02:34Z", "2026-10-17T18:50:00Z"), journal: { cores: [swayCore, SLICE_CORE], kernel: [SLICE_KERNEL, SWAY_KERNEL] } }) });
+check("657 operator restart reads healthy, restart noted", [h.ok, h.line.split(" | ").slice(0, 3)],
+  [true, ["health live: ok", "restarted 2026-10-17T19:02:34Z (operator: RestartCount 0, no core)", "crashes 0"]]);
+// (3) a staged slice crash: live's verdict unchanged, the slice's own verdict sees it
+h = H.healthCheck({ ...hBase, run: hRun({ ins: S(0, "2026-10-17T18:50:05Z", "2026-10-17T18:50:00Z"), journal: { cores: [SLICE_CORE], kernel: [SLICE_KERNEL] } }) });
+check("slice crash leaves live ok", [h.ok, /crashes 0/.test(h.line)], [true, true]);
+h = H.healthCheck({ ...hBase, label: "s1", container: "wow-s1-worldserver", run: hRun({ ins: S(1, "2026-10-17T19:05:30Z", "2026-10-17T18:50:00Z", SLICE_ID), journal: ALL }) });
+check("the slice's own health sees its crash", [h.ok, h.reasons[0]], [false, "crash 1 (SIGSEGV 2026-10-17T19:05:00Z (at 0 ip 0000aa11))"]);
 write("<Ctrl-C> to stop.\nINFO  loading\n", "");
 h = H.healthCheck({ ...hBase, run: hRun() });
 check("health not ready", [h.ok, /FAILED \(not ready\)/.test(h.line), /NOT ready/.test(h.line)], [false, true, true]);
@@ -121,10 +170,12 @@ check("health un-allowlisted ERROR", [h.ok, /warn\/error 1 un-allowlisted/.test(
 write(READY_LOG, "");
 h = H.healthCheck({ ...hBase, run: hRun(), tip: () => "ffffffffffff0000" });
 check("health rev drift", [h.ok, /FAILED \(rev drift\)/.test(h.line), /rev 1a2b3c4 != bots tip ffffffffffff/.test(h.line).toString() === "false" ? /!= bots tip ffffff/.test(h.line) : true], [false, true, true]);
-h = H.healthCheck({ ...hBase, run: hRun({ segCode: 1 }) });
-check("health journal error is a skipped note, still ok", [h.ok, /skipped: segfault check skipped/.test(h.line)], [true, true]);
-h = H.healthCheck({ ...hBase, run: hRun(), since: "2026-10-13T21:20:00Z" });
-check("health --since before StartedAt is a restart", [h.ok, /FAILED \(restarts/.test(h.line)], [false, true]);
+h = H.healthCheck({ ...hBase, run: hRun({ journal: { code: 1 } }) });
+check("health journal error is a skipped note, still ok", [h.ok, /crashes \?/.test(h.line), /skipped: crash check skipped/.test(h.line)], [true, true, true]);
+h = H.healthCheck({ ...hBase, run: hRun({ ins: S(0, "2026-10-13T21:40:00Z") }), since: "2026-10-13T21:30:00Z" });
+check("health --since before a later StartedAt, no core: an operator restart, ok", [h.ok, /restarted 2026-10-13T21:40:00Z \(operator/.test(h.line)], [true, true]);
+h = H.healthCheck({ ...hBase, run: hRun(), since: "2026-10-13T21:00:00Z" });
+check("health --since before Created: recreated, one note", [h.ok, /restarts 0 \(recreated 2026-10-13T21:23:57Z\)/.test(h.line), (h.line.match(/predates/g) || []).length], [true, true, 1]);
 h = H.healthCheck({ ...hBase, run: hRun(), since: "2026-10-14T00:00:00Z" });
 check("health --since after StartedAt is ok", h.ok, true);
 

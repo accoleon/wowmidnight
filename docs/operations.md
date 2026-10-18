@@ -141,11 +141,16 @@ traps:
   a closed pipe away from it.
 
 **One-line health verdict** (item 542): `tools/observe/observe <live|slice> health [--since ISO] [--json]`
-prints e.g. `health live: ok | restarts 0 | segfaults 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip`;
-the exit status is the verdict (0 healthy, 1 unhealthy, 2 cannot run). Restarts, kernel segfaults
-(with the address), readiness, un-allowlisted WARN/ERROR (`framework/promote-log-allowlist.txt`) and the
-running revision against `refs/heads/bots` (slice: the tree's HEAD) are scoped to the current boot unless
-`--since` is given. It is the same code as the post-promote watch (`framework/lib/live-health.mjs`), and
+prints e.g. `health live: ok | restarts 0 | crashes 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip`;
+the exit status is the verdict (0 healthy, 1 unhealthy, 2 cannot run). A **crash** is a systemd-coredump
+entry whose cgroup is *this* container's `docker-<id>.scope` (signal, time, and the kernel fault address
+of the same TID - segfault or general-protection), so a slice's crash or the host's sway never counts
+against live (item 658). Restarts are classified: a core = crash, `RestartCount > 0` without one =
+unplanned exit (both fail); a moved `StartedAt` with neither is an operator restart (`docker restart`),
+printed as `restarted <time> (operator ...)` and still healthy. Crashes are counted since the container's
+Created (the id survives restarts, a promote recreates it) or `--since`; readiness and un-allowlisted
+WARN/ERROR (`framework/promote-log-allowlist.txt`) cover the current boot; the running revision is checked
+against `refs/heads/bots` (slice: the tree's HEAD). It is the same code as the post-promote watch (`framework/lib/live-health.mjs`), and
 `framework promotion watch` / `promote` print the same line at the end.
 
 ## Ports and accounts (static)

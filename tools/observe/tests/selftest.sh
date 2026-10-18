@@ -854,14 +854,14 @@ exit_is "log count must be numeric" 2 "$RC"
 cat >"$BIN/bun" <<'FAKE'
 #!/usr/bin/env bash
 printf 'BUN:%s\n' "$*" >>"$DOCKER_LOG"
-echo "health fake: FAILED (segfaults 1)"
+echo "health fake: FAILED (crash 1)"
 exit "${FAKE_BUN_RC:-1}"
 FAKE
 chmod +x "$BIN/bun"
 : >"$DOCKER_LOG"
 run_split live health --since 2026-10-15T00:00:00Z
 exit_is "health passes the guards exit code through" 1 "$RC"
-contains "health passes stdout through" "health fake: FAILED (segfaults 1)" "$OUT"
+contains "health passes stdout through" "health fake: FAILED (crash 1)" "$OUT"
 contains "health calls guards.mjs health for live" "framework/lib/guards.mjs health --root $ROOT --target live --since 2026-10-15T00:00:00Z" "$(cat "$DOCKER_LOG")"
 FAKE_BUN_RC=0 run_split live health --json
 exit_is "health exit 0 passes through" 0 "$RC"
