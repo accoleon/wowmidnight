@@ -4096,10 +4096,14 @@ def cmd_relocate(args):
             say(f"{pre}: (d) would move {bsrc} -> {bdst} and leave a symlink")
         else:
             os.makedirs(os.path.dirname(bdst), exist_ok=True)
+            how = None
             if os.stat(os.path.dirname(bsrc)).st_dev == os.stat(os.path.dirname(bdst)).st_dev:
-                os.rename(bsrc, bdst)
-                how = "mv"
-            else:
+                try:
+                    os.rename(bsrc, bdst)
+                    how = "mv"
+                except OSError:   # EXDEV (e.g. btrfs subvolumes): copy instead
+                    pass
+            if how is None:
                 shutil.copy2(bsrc, bdst + ".part")
                 if not filecmp.cmp(bsrc, bdst + ".part", shallow=False):
                     os.remove(bdst + ".part")
