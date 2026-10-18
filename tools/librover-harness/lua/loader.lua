@@ -13,6 +13,7 @@ for _, n in ipairs{
   "GetFactionInfoByID", "PlayerGetTimerunningSeasonID", "ZGV_LOADED", "WOW_PROJECT_CLASSIC", "WOW_PROJECT_BURNING_CRUSADE_CLASSIC",
   "WOW_PROJECT_WRATH_CLASSIC", "WOW_PROJECT_CATACLYSM_CLASSIC", "WOW_PROJECT_MISTS_CLASSIC", "GetSpellCooldown",
   "LibStub", "LIBSTUB", "DEBUG_MATCHING", "C_Garrison", "DEBUG_DOLINKAGE", "LibRoverFrame", "ZygorGuidesViewerPointerOverlay", "LibRover", "LibTaxi", "LibRover_Node", "LibRover_NodeSet", "LibRover_NodeSetHeap", "LibRover_Region",
+  "GetSpellInfo",   -- removed in retail; LibRover-1.0.lua:19 tests it and falls back to C_Spell.GetSpellInfo (item 687)
 } do NIL_OK[n] = true end
 E.__NIL_OK = NIL_OK
 

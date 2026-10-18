@@ -206,7 +206,9 @@ Override coverage (section 4a, all from the case profile for one job, restored a
 after a `Lib:Abort` when `Lib.calculating`; the real `Lib:OnUpdate` drives it.
 
 Known limits: `GetFactionInfoByID` (LibRover-1.0.lua:49) and `GetAchievementInfo` (:4774) are file-local captures taken at load and
-cannot be overridden (reputation/achievement conds read the real character); LibRover's faction (`myfac`, :777-778) is fixed at
+cannot be overridden (reputation/achievement conds read the real character); `IsSpellKnown`/`UnitLevel`/`C_QuestLog.IsQuestFlaggedCompleted`/`C_Spell.GetSpellCooldown` (:71-72) are
+captured too and reach the overrides only through Rover.lua's early dispatchers, installed on WowTestHarness's ADDON_LOADED when
+the preload sets `WowTestHarnessRover.dispatch` (`rcases` reports `dispatch`; an override `run` refuses anything but `early`, item 687); LibRover's faction (`myfac`, :777-778) is fixed at
 load, hence the per-faction character and `faction_mismatch`; a user Zygor travel mid-search is aborted; taxi name matching
 ("before the comma") needs a node-name source the client does not expose by id, so the client oracle marks taxi nodes by
 `taxinodeID` only; `z` of intermediate hop points is 0 as in the harness.

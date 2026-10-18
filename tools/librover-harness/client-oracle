@@ -88,7 +88,8 @@ def lua_val(v) -> str:
 
 def sv_assignment(set_name: str, cases: list[dict]) -> str:
     body = ",".join(f"[{lua_str(c['id'])}]={lua_val(c)}" for c in cases)
-    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"cases\"]={{{body}}}}}\n"
+    # dispatch: Rover.lua installs its early dispatchers so the overrides reach LibRover's file-locals (item 687)
+    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"dispatch\"]=true,[\"cases\"]={{{body}}}}}\n"
 
 
 def from_lua(v):
@@ -312,6 +313,10 @@ def run(cases_dir: Path, target, char, out_dir: Path, ids_file, staged, before_c
         raise click.ClickException(f"preload check failed: {pre['json']} (run `client-oracle preload`, then log in)")
     mine = pre["json"].get("faction")
     click.echo(f"rcases: {pre['json']}")
+    # an override run with no early dispatchers routes at the real character's level/spells/quests (item 687)
+    if not staged and pre["json"].get("dispatch") != "early":
+        raise click.ClickException(f"dispatch={pre['json'].get('dispatch')!r}, not 'early': the overrides would not reach "
+                                   "LibRover's file-locals (re-run `client-oracle preload` with the client down, then log in)")
     done = skipped = failed = 0
     fm = "a" if resume else "w"
     with (out_dir / "skipped.jsonl").open(fm) as sk, (out_dir / "errors.jsonl").open(fm) as er, \

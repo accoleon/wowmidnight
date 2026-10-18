@@ -16,6 +16,9 @@
 -- case profile; the originals are restored when the job reaches done or error, and on any Lua error.
 -- Known limits (file-local captures that cannot be overridden): GetFactionInfoByID
 -- (LibRover-1.0.lua:49) and GetAchievementInfo (:4774); see tools/librover-harness/NOTES.md.
+-- IsSpellKnown, UnitLevel, C_QuestLog.IsQuestFlaggedCompleted and C_Spell.GetSpellCooldown are file-locals
+-- too (LibRover-1.0.lua:71-72); with WowTestHarnessRover.dispatch set they reach it through the early
+-- dispatchers below (item 687).
 -------------------------------------------------------------------------------
 local ADDON_NAME, WTH = ...
 
@@ -111,6 +114,36 @@ end
 -------------------------------------------------------------------------------
 -- the override layer
 -------------------------------------------------------------------------------
+-- Early dispatchers (item 687). LibRover captures these as file-locals when Zygor loads, so a later _G patch
+-- never reaches it, and the client has no debug.setupvalue. WowTestHarness loads before ZygorGuidesViewer
+-- (alphabetical, no dependencies): on our own ADDON_LOADED, when the preloaded SavedVariables opt in
+-- (WowTestHarnessRover.dispatch, written by `client-oracle preload`), each is wrapped once and LibRover captures
+-- the wrapper; P.set then fills the wrapper's slot. Off by default: the insecure wrappers taint whatever Blizzard
+-- code reads them, so an ordinary session never gets them.
+local dispatch = {}   -- wrapper -> slot {orig, fn}
+Rover.dispatch = "off"  -- off | early (installed before Zygor loaded) | late (Zygor already captured the originals)
+local function installDispatchers()
+	local zygor = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("ZygorGuidesViewer")
+	for _, e in ipairs({ { _G, "UnitLevel" }, { _G, "IsSpellKnown" }, { C_QuestLog, "IsQuestFlaggedCompleted" }, { C_Spell, "GetSpellCooldown" } }) do
+		local tbl, key = e[1], e[2]
+		local orig = type(tbl) == "table" and tbl[key]
+		if type(orig) == "function" then
+			local slot = { orig = orig }
+			local w = function(...) return (slot.fn or slot.orig)(...) end
+			dispatch[w] = slot
+			tbl[key] = w
+		end
+	end
+	Rover.dispatch = zygor and "late" or "early"
+end
+if WTH.AddHandler then
+	WTH.AddHandler("ADDON_LOADED", function(_, loadedAddon)
+		if loadedAddon ~= ADDON_NAME or Rover.dispatch ~= "off" then return end
+		local sv = _G.WowTestHarnessRover
+		if type(sv) == "table" and sv.dispatch then installDispatchers() end
+	end)
+end
+
 -- a patch list: {tbl, key, original}; Install sets, Restore puts every original back (identity).
 local function patcher()
 	local list = {}
@@ -122,6 +155,11 @@ local function patcher()
 		if orig == nil and not always then return end
 		list[#list + 1] = { tbl, key, orig }
 		tbl[key] = fn
+		local slot = dispatch[orig]
+		if slot then
+			list[#list + 1] = { slot, "fn", slot.fn }
+			slot.fn = fn
+		end
 	end
 	function P.restore()
 		for i = #list, 1, -1 do
@@ -442,7 +480,7 @@ local function verbRcases()
 	local sv = _G.WowTestHarnessRover
 	local n = 0
 	for _ in pairs(sv and sv.cases or {}) do n = n + 1 end
-	return { count = n, set = sv and sv.set or nil, faction = myFaction() }
+	return { count = n, set = sv and sv.set or nil, faction = myFaction(), dispatch = Rover.dispatch }
 end
 
 -- a verb returns {ok = false, err = ...} to answer ok=0 (RPC.lua turns it into the 0 prefix)
