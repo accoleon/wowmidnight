@@ -18,10 +18,14 @@ docs/history/* | -
 
 tools/roadmap/* | @roadmap-check ; .omp/extensions/tests/roadmap.ts ; .pi/extensions/tests/roadmap.ts ; @cross
 tools/usage/* | tools/usage/tests/selftest.sh ; tools/usage/tests/transcript-audit.sh ; tools/usage/tests/estimates.sh ; @cross
-tools/hooks/* | tools/hooks/tests/statusline.sh ; tools/hooks/tests/sweep-attn.sh ; tools/hooks/tests/claude-pretooluse.ts ; @cross
+tools/hooks/* | tools/hooks/tests/statusline.sh ; tools/hooks/tests/sweep-attn.sh ; tools/hooks/tests/claude-pretooluse.ts ; tools/hooks/tests/slice-rules.ts ; @cross
 tools/traps/* | tools/traps/tests/selftest.sh ; tools/traps/tests/registry.mjs ; @cross
 tools/bot-config/* | tools/bot-config/tests/selftest.sh ; @cross
 tools/status/* | tools/status/tests/selftest.sh ; tools/tests/status-bounded.sh ; @cross
+tools/agents/* | tools/agents/tests/selftest.sh ; @cross
+.omp/agents/* | tools/agents/tests/selftest.sh ; @cross
+.claude/agents/* | tools/agents/tests/selftest.sh ; @cross
+.pi/agents/* | tools/agents/tests/selftest.sh ; @cross
 tools/delegate/* | tools/delegate/tests/delegate.ts ; @cross
 tools/stack/* | tools/stack/tests/rm-guard.sh ; tools/stack/tests/list-align.sh ; tools/stack/tests/relocate-selftest.sh ; tools/stack/tests/slice-rev-guard.sh ; tools/stack/tests/parse-selftest.sh ; @cross
 tools/tdb-port/* | tools/tdb-port/tests/selftest.sh ; @cross

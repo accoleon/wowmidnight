@@ -1,0 +1,9 @@
+{"type": "system", "subtype": "init", "model": "claude-sonnet-5-5"}
+{"type": "assistant", "message": {"id": "m1", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "Standing up the slice."}, {"type": "tool_use", "name": "Bash", "input": {"command": "./stack.sh new slice-i698 --bots 2 --no-wait"}}]}}
+{"type": "assistant", "message": {"id": "m1", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "Standing up the slice."}, {"type": "tool_use", "name": "Bash", "input": {"command": "./stack.sh new slice-i698 --bots 2 --no-wait"}}]}}
+{"type": "assistant", "message": {"id": "m2", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "step 2"}]}}
+{"type": "assistant", "message": {"id": "m3", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "step 3"}]}}
+{"type": "assistant", "message": {"id": "m4", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "step 4"}]}}
+{"type": "assistant", "message": {"id": "m5", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "step 5"}]}}
+{"type": "assistant", "message": {"id": "m6", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "step 6"}]}}
+{"type": "assistant", "message": {"id": "m7", "model": "claude-sonnet-5-5", "usage": {"input_tokens": 2, "output_tokens": 10}, "content": [{"type": "text", "text": "step 7"}]}}

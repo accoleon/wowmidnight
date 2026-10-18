@@ -86,6 +86,13 @@ check("read small file", { tool_name: "Read", tool_input: { file_path: `${ROOT}/
 check("read big doc whole", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md` } }, "context");
 check("read big doc ranged", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md`, offset: 1, limit: 50 } }, "allow");
 
+// slice guard (item 698; full rule matrix in tests/slice-rules.ts)
+const SLICE_DB = 'tools/observe/observe s1 db "INSERT INTO characters.character_spell VALUES (1,204019,1,0)"';
+check("slice-guard: wow_slice characters INSERT", bash(SLICE_DB, "wow_slice"), "deny");
+check("slice-guard: main session same command", bash(SLICE_DB), "allow");
+check("slice-guard: wow_slice sleep 90", bash("sleep 90", "wow_slice"), "deny");
+check("slice-guard: wow_slice sleep 30", bash("sleep 30", "wow_slice"), "allow");
+
 // output shape
 const out = JSON.parse(render({ deny: "x" }));
 if (out.hookSpecificOutput?.permissionDecision !== "deny") {

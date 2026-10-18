@@ -11,6 +11,9 @@
  *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, AGENTS.md safety contract #3/#4):
  *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
+ *   * the slice guard (`slice-rules.ts`, item 698): the wow_slice `<engine>` rules as refusals - no
+ *     characters-DB writes, no `.learn`/`.aura`-style staging outside the brief's `## Staging`, no bot
+ *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
  *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
  *   * the run guard (roadmap 423, user 2026-10-09): every delegated run is attributed to a roadmap item.
@@ -23,6 +26,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { bashRule, bigDocHint, oversizeBytes } from "./noise-rules.ts";
@@ -243,6 +247,10 @@ export function decide(input: HookInput, root = repoRoot()): Decision {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
           return { deny: `subagent-guard (${agent}): ${r.why} (AGENTS.md safety contract #4). Report it to the parent instead.` };
+      if (agent === SLICE_AGENT) {
+        const sr = sliceRule(cmd);
+        if (sr) return { deny: refusalText(sr) };
+      }
       if (agent === TOOLING_AGENT && TOOLING_FORBIDDEN.test(withoutHeredocs(cmd)))
         return { deny: `subagent-guard (${agent}): a source-only tooling agent runs no game stack; runtime acceptance is a wow_slice job.` };
     }

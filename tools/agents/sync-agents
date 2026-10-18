@@ -1,0 +1,50 @@
+#!/usr/bin/env python3
+"""sync-agents - keep the shared agent blocks identical across the three wow_slice agent files.
+
+A block is the text between ``<!-- shared:NAME -->`` and ``<!-- /shared:NAME -->`` in
+``.claude/agents/wow_slice.md``, ``.omp/agents/wow_slice.md`` and ``.pi/agents/wow_slice.md``; its one
+source is ``.omp/agents/shared/NAME.md`` (edit that, then run this). ``--check`` writes nothing, names
+each drifting file and block, and exits 1.
+
+Python stdlib (like tools/traps/traps): it is a text substitution, so the uv/plumbum stack would add
+start-up cost and a dependency for nothing.
+"""
+import re
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FILES = [".claude/agents/wow_slice.md", ".omp/agents/wow_slice.md", ".pi/agents/wow_slice.md"]
+SHARED = ROOT / ".omp/agents/shared"
+BLOCK = re.compile(r"(<!-- shared:([\w.-]+) -->\n)(.*?)(\n<!-- /shared:\2 -->)", re.S)
+
+
+def main(argv):
+    check = "--check" in argv
+    if set(argv) - {"--check"}:
+        print(__doc__)
+        return 0 if {"-h", "--help"} & set(argv) else 2
+    drift = []
+    for rel in FILES:
+        path = ROOT / rel
+        text = path.read_text()
+
+        def sub(m):
+            src = SHARED / f"{m.group(2)}.md"
+            want = src.read_text().rstrip("\n")
+            if m.group(3) != want:
+                drift.append((rel, m.group(2)))
+            return m.group(1) + want + m.group(4)
+
+        new = BLOCK.sub(sub, text)
+        if not BLOCK.search(text):
+            print(f"sync-agents: {rel}: no shared block markers", file=sys.stderr)
+            return 1
+        if new != text and not check:
+            path.write_text(new)
+    for rel, name in drift:
+        print(f"sync-agents: {rel}: block {name} {'differs from' if check else 'updated from'} .omp/agents/shared/{name}.md")
+    return 1 if (check and drift) else 0
+
+
+sys.exit(main(sys.argv[1:]))

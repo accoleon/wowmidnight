@@ -693,6 +693,17 @@ contains "brief check warns without a verification plan" "no live-verification p
 "$TOOL" --root "$BR" vplan set 10 --verdict auto --file "$PLAN" >/dev/null
 run "$TOOL" --root "$BR" brief check 10 --file "$GOOD" --agent wow_slice; exit_is "good brief passes" 0 "$RC"; absent "good brief: no warning" "warning" "$OUT"
 run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; contains "no --agent warns the staging gate was skipped" "staging gate" "$OUT"
+# brief check: a cited NOTES.md with a characters-DB write is a WARNING naming the set and line (item 698)
+NR="$TMP/notes-repo"; mkdir -p "$NR/docs/evidence/badset" "$NR/docs/evidence/goodset"
+# shellcheck disable=SC2016  # literal markdown backticks in the fixture
+printf 'staged it\nthen `UPDATE characters SET primarySpecialization=66` for Andra\n' >"$NR/docs/evidence/badset/NOTES.md"
+printf 'played the rotation at a dummy\n' >"$NR/docs/evidence/goodset/NOTES.md"
+git -C "$NR" init -q -b bots && git -C "$NR" add -A && git -C "$NR" -c user.email=t@t -c user.name=t commit -qm notes
+{ cat "$GOOD"; printf '\nPrior evidence: docs/evidence/badset/NOTES.md, docs/evidence/goodset/NOTES.md, nosuch123\n'; } >"$TMP/cites.md"
+ROADMAP_NOTES_REPO="$NR" run "$TOOL" --root "$BR" brief check 10 --file "$TMP/cites.md" --agent wow_slice; exit_is "a cited bad recipe is a warning, not an error" 0 "$RC"
+contains "the warning names the set and line" "docs/evidence/badset/NOTES.md:2" "$OUT"
+contains "the warning says why" "staging recipe the <engine> rules forbid" "$OUT"
+absent "a clean NOTES draws no warning" "goodset/NOTES.md:" "$OUT"
 for sec in Goal Files Acceptance "Do not touch"; do
     python3 - "$GOOD" "$TMP/bad.md" "$sec" <<'PY'
 import re, sys
