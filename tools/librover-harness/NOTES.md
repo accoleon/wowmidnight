@@ -213,8 +213,8 @@ load, hence the per-faction character and `faction_mismatch`; a user Zygor trave
 ("before the comma") needs a node-name source the client does not expose by id, so the client oracle marks taxi nodes by
 `taxinodeID` only; `z` of intermediate hop points is 0 as in the harness.
 
-Left for 687: the C_Map world vector order (`toVec/fromVec` in Rover.lua assumes `x = TC y, y = TC x`; confirm live, it is the one
-place to flip); the real `C_Map.GetMapPosFromWorldPos` picking the UiMap the harness' `world_to_ui` heuristic picked; reply paging
+Left for 687: the C_Map world vector order (resolved 2026-10-18, item 687 run 5: it is TC order `x = TC x, y = TC y`; the swapped
+assumption mirrored every override destination across x=y, so no-riding cases came back 'Destination unreachable'); the real `C_Map.GetMapPosFromWorldPos` picking the UiMap the harness' `world_to_ui` heuristic picked; reply paging
 if a route exceeds the cap; running set-v1 and diffing `lua~client`.
 
 ## 713 (taxi oracle: LibTaxi:Startup runs)
