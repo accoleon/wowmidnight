@@ -26,6 +26,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import re
 import os
 import subprocess
 import sys
@@ -40,10 +41,11 @@ sys.path.insert(0, str(HERE))
 import travel_cond as C          # noqa: E402
 import travel_data as D          # noqa: E402
 import travel_db as DB           # noqa: E402
+import travel_meta as M          # noqa: E402
 
 KIND_NAMES = {1: "portal", 2: "spellclick", 3: "areatrigger", 4: "gossip", 5: "ship", 6: "zeppelin", 7: "tram",
-              8: "teleport spell", 9: "item", 10: "dungeon/raid entrance"}
-HINT_KIND = {"portal": 1, "ship": 5, "zeppelin": 6, "tram": 7, "spell": 8, "item": 9, "dungeon": 10}
+              8: "teleport spell", 9: "item", 10: "dungeon/raid entrance", 11: "taxi"}
+HINT_KIND = {"portal": 1, "ship": 5, "zeppelin": 6, "tram": 7, "spell": 8, "item": 9, "dungeon": 10, "taxi": 11}
 REF_TYPE = {"creature": 1, "gameobject": 2, "spell": 3, "areatrigger": 4, "item": 5}
 LIBROVER_SUB = Path("Interface/AddOns/ZygorGuidesViewer/Libs-Retail/LibRover-1.0")
 TALK_WORDS = ("talk", "tell", "choose", "gossip", "speak")
@@ -111,7 +113,8 @@ def dist(ax, ay, bx, by):
 
 class Radii:
     def __init__(self, src=25.0, dst=400.0, trigger_slack=15.0, dungeon_src=80.0, spell_dst=150.0,
-                 item_dst=300.0):
+                 item_dst=300.0, taxi_src=200.0, taxi_match=100.0):
+        self.taxi_src, self.taxi_match = taxi_src, taxi_match
         self.src, self.dst, self.trigger_slack = src, dst, trigger_slack
         self.dungeon_src, self.spell_dst, self.item_dst = dungeon_src, spell_dst, item_dst
 
@@ -244,7 +247,7 @@ class Matcher:
 class Row:
     """One emitted edge."""
     __slots__ = ("kind", "src", "dst", "two_way", "faction", "gate", "ref_type", "ref_id", "spell", "cost",
-                 "title", "src_line", "gate_id")
+                 "title", "src_line", "gate_id", "content_key", "taxi_src", "taxi_dst", "key_text", "gate_src")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -259,7 +262,7 @@ def gate_id_for(canonical, taken):
     return gid
 
 
-def load_edges(libdir):
+def load_edges(libdir, overlay=None, applied=None, overlay_errors=None):
     aliases, errors, parsed = {}, [], []
     hold_t, hold_d = {}, {}
     for fname, hold in (("data_transit.lua", hold_t), ("data_dungeons.lua", hold_d)):
@@ -268,7 +271,52 @@ def load_edges(libdir):
     for fname, rows in parsed:
         edges += D.build_edges(rows, fname, aliases)
     edges += D.item_edges(D.parse_items(str(libdir / "data_items.lua"), errors), "data_items.lua", aliases)
+    if overlay:
+        edges = apply_overlay(edges, aliases, overlay, applied if applied is not None else [],
+                              overlay_errors if overlay_errors is not None else [])
     return edges, errors
+
+
+def apply_overlay(edges, aliases, overlay, applied, errors):
+    """Overlay rows (travel_meta.load_overlay) applied after parse, before match/emit.  `expect` guards drop/replace."""
+    for n, r in enumerate(overlay, 1):
+        where = r.get("_where", r["id"])
+        fname, _, ln = r["target"].rpartition(":")
+        line = int(ln)
+        hits = [e for e in edges if e.file == fname and e.line == line]
+        op = r["op"]
+        if op in ("drop", "replace"):
+            if not hits:
+                errors.append(f"{where}: {r['target']} is not a compiled row in the pinned data (stale overlay)")
+                continue
+            if M.text_hash(hits[0].text) != r["expect"]:
+                errors.append(f"{where}: {r['target']} text no longer equals the row `{r['id']}` expects "
+                              f"(sha256 {M.text_hash(hits[0].text)[:12]}, expected {r['expect'][:12]}); stale overlay")
+                continue
+        if op in ("replace", "add") and fname == "data_items.lua":
+            errors.append(f"{where}: replace/add supports DSL files only (data_transit/data_dungeons), not {fname}")
+            continue
+        new = []
+        if op in ("replace", "add"):
+            try:
+                nodes, dop, opts = D.parse_row(r["row"])
+            except ValueError as exc:
+                errors.append(f"{where}: row does not parse: {exc}")
+                continue
+            efile, eline = (fname, line) if op == "replace" else ("overlay", n)
+            new = D.build_edges([(eline, r["row"], nodes, dop, opts)], efile, aliases)
+            if not new:
+                errors.append(f"{where}: row yields no edge")
+                continue
+        if op in ("drop", "replace"):
+            ids = {id(h) for h in hits}
+            pos = next(i for i, e in enumerate(edges) if id(e) in ids)
+            edges = [e for e in edges if id(e) not in ids]
+            edges[pos:pos] = new
+        else:
+            edges = edges + new
+        applied.append((r["id"], r["op"], r["target"], r["reason"], r["ledger"]))
+    return edges
 
 
 def translate_all(edges, translator):
@@ -301,12 +349,16 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
     const_hits = defaultdict(lambda: Counter())   # name -> {'killed': n, 'touched': n}
     basis = Counter()
 
+    def gap_of(e):
+        zones = " ".join(n.zone for n in (e.src, e.dst) if n is not None)
+        return M.gap_class(e.title, zones, e.text, e.spell)
+
     def drop(reason, e, zone="", S=None):
-        drops.append((reason, e.kind_hint, zone, e.src_line, e.title, S))
+        drops.append((reason, e.kind_hint, zone, e.src_line, e.title, S, gap_of(e)))
 
     for i, e in enumerate(edges):
         if e.skip:
-            drops.append(("skipped: " + e.skip, e.kind_hint, "", e.src_line, e.title, None))
+            drops.append(("skipped: " + e.skip, e.kind_hint, "", e.src_line, e.title, None, gap_of(e)))
             continue
         stats["parsed:" + e.kind_hint] += 1
         gate = gates[i]
@@ -369,15 +421,137 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         basis[m.basis] += 1
         rows.append(Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
                         ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
-                        cost=e.cost, title=e.title, src_line=e.src_line))
+                        cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text))
         stats["emitted_kind:%d" % kind] += 1
     return rows, drops, stats, const_hits, basis
+
+
+TAXI_FILE = "LibTaxi/data.lua"
+
+
+def taxi_cond_gate(tp, translator):
+    """The taxipoints row's gate: quest=/questKnown= -> quest_done, a cond_fun literal through the translator.
+    Returns (gate, why-dropped|None)."""
+    parts = []
+    for key in ("quest", "questKnown"):
+        q = tp.num(key)
+        if q:
+            parts.append({"p": "quest_done", "a": [q]})
+    cf = tp.f.get("cond_fun")
+    if cf:
+        m = re.fullmatch(r"function\(\)\s*(.*?)\s*end", cf, re.S)
+        if not m:
+            return None, "taxi cond_fun is not a function literal"
+        try:
+            g, _used = translator.translate(m.group(1))
+        except C.Undeclared as exc:
+            return None, "taxi cond_fun not translatable: " + ", ".join(exc.items)[:80]
+        except Exception as exc:                       # a Lua shape the cond parser does not know
+            return None, f"taxi cond_fun not translatable: {str(exc)[:60]}"
+        if g is False:
+            return None, "gate is constant false: taxi cond_fun"
+        parts.append(g)
+    return C.mk_and(parts), None
+
+
+def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, translator):
+    """LibTaxi flightcost -> kind 11 rows.  Returns (rows, drops, stats)."""
+    rows, drops, stats = [], [], Counter()
+    by_id = {tp.node_id: tp for tp in points if tp.node_id is not None}
+    grid, tp_pos = DB.Grid(), {}
+    for tp in points:
+        try:
+            x, y = float(tp.f["x"]), float(tp.f["y"])
+        except (KeyError, ValueError):
+            tp_pos[id(tp)] = f"taxipoints row has no x/y: {tp.name}"
+            continue
+        S = resolver.resolve(D.Node(tp.zone, None, None, x, y))
+        tp_pos[id(tp)] = S
+        if not isinstance(S, str) and tp.node_id is None:
+            grid.add(S[0], S[1], S[2], tp)
+    sources_cache = {}
+
+    def node_pos(nid):
+        if nid < 0:
+            tp = by_id.get(nid)
+            return tp_pos.get(id(tp)) if tp is not None else f"custom taxi node {nid} has no taxipoints row"
+        n = nodes.get(nid)
+        return (n[0], n[1], n[2]) if n else f"TaxiNodes {nid} not in DB2"
+
+    def sources(nid):
+        """[(taxipoints row, position)] for a source node, or a reason string."""
+        if nid in sources_cache:
+            return sources_cache[nid]
+        out = f"no LibTaxi flight-master row for node {nid}"
+        if nid < 0:
+            tp = by_id.get(nid)
+            pos = node_pos(nid)
+            out = pos if isinstance(pos, str) else [(tp, pos)]
+        else:
+            pos = node_pos(nid)
+            if not isinstance(pos, str):
+                name = nodes[nid][4].lower()
+                cands = [(d, tp) for d, tp in grid.near(pos[0], pos[1], pos[2], radii.taxi_match)]
+                named = [(d, tp) for d, tp in cands if tp.name.lower() and tp.name.lower() in name]
+                pool = named or [(d, tp) for d, tp in cands if d <= 40.0]
+                best = {}
+                for d, tp in pool:
+                    if tp.faction not in best:
+                        best[tp.faction] = tp
+                out = [(tp, pos) for tp in best.values()] or out
+            else:
+                out = pos
+        sources_cache[nid] = out
+        return out
+
+    for fe in flights:
+        stats["parsed:taxi"] += 1
+        sline = f"{TAXI_FILE}:{fe.line}"
+        title = f"{fe.src_name} -> {fe.dst}"
+        src_nodes = sources(fe.src)
+
+        def drop(reason, S=None, tp=None):
+            zone = tp.zone if tp is not None else ""
+            drops.append((reason, "taxi", zone, sline, title, S, M.gap_class(title, zone, "", None)))
+
+        if isinstance(src_nodes, str):
+            drop(src_nodes)
+            continue
+        D2 = node_pos(fe.dst)
+        for tp, S in src_nodes:
+            if isinstance(D2, str):
+                drop(D2, S, tp)
+                continue
+            gate, why = taxi_cond_gate(tp, translator)
+            if why:
+                drop(why, S, tp)
+                continue
+            npc = tp.num("npcid")
+            if npc is None:
+                drop("flight master row has no npcid", S, tp)
+                continue
+            if not permissive:
+                spawns = facts.taxi_spawns.get(npc)
+                if not spawns:
+                    drop("flight master has no spawn in the world DB", S, tp)
+                    continue
+                if not any(m == S[0] and dist(x, y, S[1], S[2]) <= radii.taxi_src for m, x, y in spawns):
+                    drop("flight master spawn far from the taxi node", S, tp)
+                    continue
+            ktext = f"flightcost {fe.src} -> {fe.dst}|{M.normalize(tp.text)}"
+            rows.append(Row(kind=11, src=S, dst=D2, two_way=False, faction=tp.faction, gate=gate, ref_type=1,
+                            ref_id=npc, spell=None, cost=fe.cost, title=title, src_line=sline,
+                            taxi_src=fe.src, taxi_dst=fe.dst, key_text=ktext,
+                            gate_src=(f"{TAXI_FILE}:{tp.line} (taxipoints gate)" if gate is not True else "")))
+            stats["emitted_kind:11"] += 1
+    return rows, drops, stats
 
 
 def dedupe(rows):
     seen, out, dup = set(), [], 0
     for r in rows:
-        key = (r.kind, r.src, r.dst, r.two_way, r.faction, C.canonical_json(r.gate), r.ref_type, r.ref_id, r.spell)
+        key = (r.kind, r.src, r.dst, r.two_way, r.faction, C.canonical_json(r.gate), r.ref_type, r.ref_id, r.spell,
+               r.taxi_src, r.taxi_dst)
         if key in seen:
             dup += 1
             continue
@@ -413,19 +587,31 @@ def emit_sql(rows, gate_texts, path):
         vals = ",\n".join("(%d,%s,%s)" % (gid, sql_value(js), sql_value(src)) for js, (gid, src) in gates[i:i + 100])
         lines.append("INSERT INTO `bot_travel_gate` (`id`,`expr`,`src_text`) VALUES\n" + vals + ";")
     cols = ("`id`,`kind`,`src_map`,`src_x`,`src_y`,`src_z`,`dst_map`,`dst_x`,`dst_y`,`dst_z`,`two_way`,`faction`,"
-            "`gate_id`,`db_ref_type`,`db_ref_id`,`spell_id`,`cost_s`,`title`,`src_line`")
+            "`gate_id`,`db_ref_type`,`db_ref_id`,`spell_id`,`cost_s`,`title`,`src_line`,`content_key`,`taxi_src_node`,"
+            "`taxi_dst_node`")
     for i in range(0, len(rows), 100):
         chunk = []
         for n, r in enumerate(rows[i:i + 100], i + 1):
             s = r.src
-            chunk.append("(%d,%d,%s,%s,%s,NULL,%d,%s,%s,NULL,%d,%d,%s,%d,%d,%s,%s,%s,%s)" % (
+            chunk.append("(%d,%d,%s,%s,%s,NULL,%d,%s,%s,NULL,%d,%d,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s)" % (
                 n, r.kind,
                 sql_value(s[0]) if s else "NULL", sql_value(s[1]) if s else "NULL", sql_value(s[2]) if s else "NULL",
                 r.dst[0], sql_value(r.dst[1]), sql_value(r.dst[2]), int(r.two_way), r.faction,
                 sql_value(r.gate_id), r.ref_type, r.ref_id, sql_value(r.spell), sql_value(r.cost),
-                sql_value(r.title), sql_value(r.src_line)))
+                sql_value(r.title), sql_value(r.src_line), sql_value(r.content_key), sql_value(r.taxi_src),
+                sql_value(r.taxi_dst)))
         lines.append("INSERT INTO `bot_travel_edge` (%s) VALUES\n%s;" % (cols, ",\n".join(chunk)))
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+SCHEMA_SQL = """-- GENERATED by tools/travel-compiler/compile_travel.py (item 685): the columns the data SQL's INSERT needs.
+-- The consuming slice (688) turns this into a migration; apply it before characters_bot_travel_edges.sql.
+ALTER TABLE `bot_travel_edge`
+  ADD COLUMN `content_key` CHAR(16) NOT NULL DEFAULT '',
+  ADD COLUMN `taxi_src_node` INT NULL,
+  ADD COLUMN `taxi_dst_node` INT NULL,
+  ADD KEY `idx_content_key` (`content_key`);
+"""
 
 
 def report_text(summary):
@@ -440,7 +626,7 @@ def report_text(summary):
     out.append("## By kind (parsed hint -> emitted kind)")
     out.append("| kind | parsed (by LibRover mode) | emitted |")
     out.append("|---|---|---|")
-    for k in range(1, 11):
+    for k in range(1, 12):
         out.append(f"| {k} {KIND_NAMES[k]} | {s['parsed_by_kind'].get(k, 0)} | {s['emitted_by_kind'].get(k, 0)} |")
     out.append("")
     out.append("## Match basis (emitted)")
@@ -450,6 +636,27 @@ def report_text(summary):
     out.append("## Dropped / skipped, by reason")
     for r, n in s["drop_reasons"].most_common():
         out.append(f"- {n}  {r}")
+    out.append("")
+    out.append("## World-DB gaps by class")
+    out.append("| class | dropped |")
+    out.append("|---|---|")
+    for cls, n in sorted(s["gap_classes"].items()):
+        out.append(f"| {cls} | {n} |")
+    out.append("")
+    out.append("## Overlay rows applied")
+    out += [f"- `{i}` {op} {tgt}: {why} (ledger {led})" for i, op, tgt, why, led in s["overlay_applied"]] or ["- none"]
+    out.append("")
+    out.append("## Zygor pin")
+    out.append(f"- {s['pin_line']}")
+    out.append("")
+    out.append("## Content keys")
+    out.append(f"- content_key collisions: {len(s['collisions'])}")
+    for key, lines in s["collisions"].items():
+        out.append(f"  - {key}: {', '.join(lines)}")
+    out.append(f"- keys shared by the faction variants of ONE source row (same src_line, not a collision): "
+               f"{len(s['shared_keys'])}")
+    for key, line in s["shared_keys"].items():
+        out.append(f"  - {key}: {line}")
     out.append("")
     out.append("## Dropped by kind and zone (top 40)")
     for (k, z), n in s["drop_kz"].most_common(40):
@@ -485,11 +692,45 @@ def nearest_text(grids, S, limit=600.0):
     return "\t".join(out)
 
 
-def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print, diag_grid=None):
+def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print, diag_grid=None,
+                pin_path=M.PIN_FILE, repin=False, overlay_path=M.OVERLAY_FILE, ledger_path=None):
     """The whole pipeline. Returns the exit code."""
+    addon_dir = Path(client_dir) / M.ADDON_SUB
+    pin_line = "pin check skipped"
+    if pin_path is not None:
+        explicit_lib = None if Path(libdir) == addon_dir / "Libs-Retail" / "LibRover-1.0" else libdir
+        if repin:
+            pin = M.write_pin(pin_path, addon_dir, explicit_lib)
+            click.echo(f"compile_travel: --repin rewrote {pin_path} (toc {pin['toc_version']}, nodes_version "
+                       f"{pin['nodes_version']}, {len(pin['files'])} files)", err=True)
+        bad = M.check_pin(pin_path, addon_dir, explicit_lib)
+        if bad:
+            click.echo("compile_travel: Zygor data does not match the pin (zygor-pin.json); review the data change, "
+                       "then rerun with --repin:", err=True)
+            for b in bad:
+                click.echo("  " + b, err=True)
+            return 1
+        pinned = json.loads(Path(pin_path).read_text(encoding="utf-8"))
+        pin_line = f"pinned: Zygor toc {pinned['toc_version']}, nodes_version {pinned['nodes_version']}, {len(pinned['files'])} files match"
+    if ledger_path is None:
+        ledger_path = repo_root() / "tools" / "librover-harness" / "ledger.jsonl"
+    overlay, ov_errors = M.load_overlay(overlay_path, ledger_path) if overlay_path else ([], [])
+    if ov_errors:
+        click.echo("compile_travel: overlay.jsonl invalid:", err=True)
+        for e in ov_errors:
+            click.echo("  " + e, err=True)
+        return 1
     os.environ["WOWDB2_DATA_DIR"] = str(dbc_dir)      # compile_guides' UiMap reader resolves its dir this way
     cg = load_guide_compiler()
-    edges, parse_errors = load_edges(libdir)
+    applied = []
+    edges, parse_errors = load_edges(libdir, overlay, applied, ov_errors)
+    if ov_errors:
+        click.echo("compile_travel: overlay does not apply to the pinned data:", err=True)
+        for e in ov_errors:
+            click.echo("  " + e, err=True)
+        return 1
+    taxi_file = addon_dir / "Libs-Retail" / "LibTaxi-1.0" / "data.lua"
+    taxi_points, taxi_flights = D.parse_taxipoints(str(taxi_file)), D.parse_flightcost(str(taxi_file))
     resolver_error = None
     db2 = None
     try:
@@ -511,13 +752,26 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     if no_db:
         facts = DB.Facts()
     else:
-        tables = source.load()
+        tables = source.load(taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")})
         facts = DB.build_facts(tables, db2)
         _check_events(facts)
     matcher = Matcher(facts, radii, cg, permissive=no_db)
     rows, drops, stats, const_hits, basis = compile_edges(edges, gates, used, resolver, matcher, cg)
+    taxi_rows, taxi_drops, taxi_stats = compile_taxi(taxi_points, taxi_flights, db2.taxi_nodes(), resolver, facts,
+                                                     radii, no_db, translator)
+    rows += taxi_rows
+    drops += taxi_drops
+    stats.update(taxi_stats)
     rows, dup = dedupe(rows)
-    gate_texts, taken = {}, {}
+    by_key = defaultdict(list)
+    for r in rows:
+        r.content_key = M.content_key(r.key_text, r.ref_type, r.ref_id)
+        by_key[r.content_key].append(r.src_line)
+    # A key is the SOURCE ROW's identity (a source-row change changes it): the faction variants of one row
+    # (destA/destH of a data_items row) share it by design; two different src_lines with one key are a collision.
+    collisions = {k: sorted(set(v)) for k, v in by_key.items() if len(set(v)) > 1}
+    shared = {k: v[0] for k, v in by_key.items() if len(v) > 1 and len(set(v)) == 1}
+    gate_texts, taken, taxi_src_text = {}, {}, {}
     for r in rows:
         if r.gate is True:
             r.gate_id = None
@@ -526,6 +780,8 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         if js not in gate_texts:
             gate_texts[js] = (gate_id_for(js, taken), "")
         r.gate_id = gate_texts[js][0]
+        if r.gate_src:
+            taxi_src_text.setdefault(js, r.gate_src)
     # src_text: the first edge's Lua cond per canonical gate
     src_for = {}
     for js in gate_texts:
@@ -535,11 +791,17 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         g = gates.get(i)
         if g not in (None, True, False) and e.cond:
             src_for[C.canonical_json(g)] = e.cond.strip()
+    src_for = {**taxi_src_text, **src_for}
     gate_texts = {js: (gid, src_for.get(js, "")) for js, (gid, _) in gate_texts.items()}
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     if not no_db:
         emit_sql(rows, gate_texts, outdir / "characters_bot_travel_edges.sql")
+        (outdir / "characters_bot_travel_schema.sql").write_text(SCHEMA_SQL, encoding="utf-8")
+        with open(outdir / "content_keys.tsv", "w", encoding="utf-8") as fh:
+            fh.write("src_line\tkind\tcontent_key\tdb_ref_type\tdb_ref_id\n")
+            for r in rows:
+                fh.write(f"{r.src_line}\t{r.kind}\t{r.content_key}\t{r.ref_type}\t{r.ref_id}\n")
     drop_reasons = Counter(re_group(d[0]) for d in drops)
     summary = {
         "parsed": sum(v for k, v in stats.items() if k.startswith("parsed:")),
@@ -550,24 +812,35 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         "parsed_by_kind": Counter({HINT_KIND[k[7:]]: v for k, v in stats.items() if k.startswith("parsed:")}),
         "emitted_by_kind": Counter(r.kind for r in rows), "basis": basis, "drop_reasons": drop_reasons,
         "drop_kz": Counter((d[1], d[2]) for d in drops if not d[0].startswith("skipped")),
+        "gap_classes": Counter(d[6] for d in drops), "overlay_applied": applied,
+        "pin_line": pin_line, "collisions": collisions, "shared_keys": shared,
         "const_hits": const_hits, "const_why": {n: const_why(n) for n in const_hits},
     }
     (outdir / "report.md").write_text(report_text(summary), encoding="utf-8")
     with open(outdir / "dropped.tsv", "w", encoding="utf-8") as fh:
-        fh.write("reason\tkind\tzone\tsrc_line\ttitle\tsrc_map\tsrc_x\tsrc_y\tnearest_spawn_any_kind\tnearest_areatrigger\n")
+        fh.write("reason\tgap_class\tkind\tzone\tsrc_line\ttitle\tsrc_map\tsrc_x\tsrc_y\tnearest_spawn_any_kind\tnearest_areatrigger\n")
         trig_grid = db2.all_triggers() if diag_grid is not None else None
         for d in drops:
             S = d[5]
             pos = f"{S[0]}\t{S[1]:.1f}\t{S[2]:.1f}" if S else "\t\t"
             near = nearest_text([diag_grid, trig_grid], S) if diag_grid is not None and S else "\t"
-            fh.write("\t".join(x.replace("\t", " ") for x in d[:5]) + "\t" + pos + "\t" + near + "\n")
+            cols = (d[0], d[6], d[1], d[2], d[3], d[4])
+            fh.write("\t".join(str(x).replace("\t", " ") for x in cols) + "\t" + pos + "\t" + near + "\n")
     keep_log(report_text(summary).split("## Dropped by kind")[0])
-    click.echo(f"wrote {outdir}/" + ("" if no_db else "characters_bot_travel_edges.sql, ") + "report.md, dropped.tsv")
+    click.echo(f"wrote {outdir}/" + ("" if no_db else "characters_bot_travel_edges.sql, content_keys.tsv, ") +
+               "report.md, dropped.tsv")
+    if collisions:
+        click.echo(f"compile_travel: {len(collisions)} content_key collision(s) (a contract change, not a suffix):",
+                   err=True)
+        for k, v in collisions.items():
+            click.echo(f"  {k}: {', '.join(v)}", err=True)
+        return 1
     return 0
 
 
 def re_group(reason):
     """Group per-zone reasons (`zone unresolved: X/1`) under one heading."""
+    reason = re.sub(r"(for node|TaxiNodes|custom taxi node|taxi node) -?\d+", r"\1 N", reason)
     return reason.split(":")[0] + (":" + reason.split(":", 1)[1] if reason.startswith(("skipped", "gate is constant")) else "")
 
 
@@ -591,12 +864,16 @@ def _check_events(facts):
               "areatrigger to dropped.tsv (why a 'no fact near source' drop is a gap or a filter)")
 @click.option("--no-db", is_flag=True, help="skip the DB cross-check: report-only run (undeclared-predicate gate, "
               "counts); writes NO sql")
+@click.option("--repin", is_flag=True, help="rewrite zygor-pin.json from the current Zygor data (a deliberate refresh)")
+@click.option("--no-pin", is_flag=True, help="skip the Zygor pin check (fixtures/tests only)")
+@click.option("--pin", "pin_file", type=click.Path(), default=str(M.PIN_FILE), show_default=True)
+@click.option("--overlay", "overlay_file", type=click.Path(), default=str(M.OVERLAY_FILE), show_default=True)
 @click.option("--radius-src", default=25.0, show_default=True, help="yards: gameobject/creature near the source point")
 @click.option("--radius-dst", default=400.0, show_default=True, help="yards: DB teleport target vs LibRover destination")
 @click.option("--radius-dungeon", default=80.0, show_default=True, help="yards: entrance fact near a dungeon source")
 @click.option("--radius-spell", default=150.0, show_default=True, help="yards: spell_target_position vs destination")
 @click.option("--radius-item", default=300.0, show_default=True, help="yards: item use-spell target vs destination")
-def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, radius_src, radius_dst, radius_dungeon, radius_spell,
+def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin, pin_file, overlay_file, radius_src, radius_dst, radius_dungeon, radius_spell,
          radius_item):
     """Compile LibRover travel data to the bot_travel_edge / bot_travel_gate migration."""
     root = runtime_root()
@@ -610,7 +887,8 @@ def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, radius_src, r
     source = None if no_db else (DB.DumpSource(tdb) if tdb else DB.MysqlSource(db))
     # LibRover lives in the _retail_ dir the guide compiler wants
     diag = DB.load_diag(tdb) if (diagnose and tdb) else None
-    rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db, diag_grid=diag)
+    rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db, diag_grid=diag, pin_path=None if no_pin else pin_file, repin=repin,
+                     overlay_path=overlay_file)
     sys.exit(rc)
 
 

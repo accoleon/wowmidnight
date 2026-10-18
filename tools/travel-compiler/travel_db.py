@@ -66,6 +66,7 @@ class Facts:
         self.events = {}               # description.lower() -> event id
         self.transports = []           # (entry, name)
         self.item_spells = {}          # item -> [spell]
+        self.taxi_spawns = defaultdict(list)      # flight master npc entry -> [(map, x, y)]
         self.counts = {}
 
 
@@ -96,7 +97,7 @@ class MysqlSource:
     def tables(self):
         return self
 
-    def load(self, spawn_filter_done=None):
+    def load(self, taxi_ids=()):
         t = {}
         t["creature_template"] = self.query(
             f"SELECT entry, npcflag FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK}")
@@ -122,6 +123,12 @@ class MysqlSource:
             chunk = ",".join(str(x) for x in gids[i:i + 2000])
             t["gameobject"] += self.query(
                 f"SELECT id, map, position_x, position_y FROM gameobject WHERE id IN ({chunk})")
+        t["taxi_creature"] = []
+        tids = sorted(set(int(i) for i in taxi_ids))
+        for i in range(0, len(tids), 2000):
+            chunk = ",".join(str(x) for x in tids[i:i + 2000])
+            t["taxi_creature"] += self.query(
+                f"SELECT id, map, position_x, position_y FROM creature WHERE id IN ({chunk})")
         return t
 
 
@@ -220,7 +227,7 @@ class DumpSource:
                         tables[name].append(tuple(vals[i] for i in idx))
         return tables
 
-    def load(self):
+    def load(self, taxi_ids=()):
         tables = self._scan(self.SMALL)
         tables["creature_template"] = [r for r in tables["creature_template"]
                                        if r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)]
@@ -228,6 +235,10 @@ class DumpSource:
         ids = {"creature": {r[0] for r in tables["creature_template"]} | {r[0] for r in tables["npc_spellclick_spells"]},
                "gameobject": {r[0] for r in tables["gameobject_template"]}}
         tables.update(self._scan(self.BIG, ids))
+        tables["taxi_creature"] = []
+        if taxi_ids:
+            tables["taxi_creature"] = self._scan({"creature": self.BIG["creature"]},
+                                                 {"creature": set(int(i) for i in taxi_ids)})["creature"]
         return tables
 
 
@@ -285,6 +296,11 @@ class Db2:
             g.add(mp, x, y, ("at", tid, "", f"extent {extent:.0f}"))
         return g
 
+    def taxi_nodes(self):
+        """TaxiNodes DB2 -> {id: (ContinentID, PosX, PosY, PosZ, Name)}."""
+        return {int(r.id): (int(r["ContinentID"]), float(r["PosX"]), float(r["PosY"]), float(r["PosZ"]),
+                            str(r["Name"])) for r in self.table("TaxiNodes").records}
+
     def mapart(self, uimap):
         return [(int(r["PhaseID"]), int(r["UiMapArtID"]))
                 for r in self.table("UiMapXMapArt").records if int(r.parent_id) == uimap]
@@ -320,6 +336,8 @@ def build_facts(tables, db2):
             f.triggers.add(mp, x, y, (tid, extent, tgt[0], tgt[1], tgt[2]))
     for sid, mp, x, y in tables["spell_target_position"]:
         f.spell_targets[int(sid)].append((int(mp), float(x), float(y)))
+    for entry, mp, x, y in tables.get("taxi_creature", ()):
+        f.taxi_spawns[int(entry)].append((int(mp), float(x), float(y)))
     f.events = {str(d).lower(): int(e) for e, d in tables["game_event"]}
     f.transports = [(int(e), str(n)) for e, n in tables["transports"]]
     f.item_spells = dict(db2.item_spells())

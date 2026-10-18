@@ -455,10 +455,216 @@ def test_injected_undeclared_predicate_exits_nonzero(tmp_path):
                                           encoding="utf-8")
     proc = subprocess.run([sys.executable, "-c",
                            "import sys; sys.path.insert(0, %r); import compile_travel as T; T.main()" % TOOL,
-                           "--no-db", "--librover-dir", str(inj), "--out", str(tmp_path / "out")],
+                           "--no-db", "--no-pin", "--librover-dir", str(inj), "--out", str(tmp_path / "out")],
                           capture_output=True, text=True)
     assert proc.returncode == 1, proc.stdout + proc.stderr
     assert "BrandNewPredicate" in proc.stderr and "data_transit.lua:" in proc.stderr
+
+
+# --- item 685: LibTaxi, content_key, pin, overlay, gap classes -------------------------------------------------
+
+import compile_travel as CT   # noqa: E402
+import travel_meta as M       # noqa: E402
+
+TAXI_LUA = """local name,addon = ...
+data.taxipoints = {}
+data.taxipoints[12]={
+	['Ashenvale']={
+		{name="Astranaar",faction="A",npc="Daelyshia",npcid=4267,x=34.41,y=47.99,quest=52062},
+		{name="Astranaar",faction="A",npc="Sentinel Luara",npcid=33454,x=34.75,y=48.53,taxioperator="nightsaber",taxinodeID=-11,questKnown=13646}, -- to maestra
+		{name="Maestra's Post",faction="H",npc="Sentinel Avana",npcid=33445,x=26.80,y=35.99,taxioperator="nightsaber",taxinodeID=-12},
+	},
+}
+data.flightcost = {}
+data.flightcost[12]={
+	{
+		nodeID = -11,
+		name = "Astranaar",
+		neighbors = {
+			[-12] = 49, -- Maestra
+		},
+	},
+	{
+		tag = "462:603",
+		nodeID = 28,
+		name = "Astranaar, Ashenvale",
+		neighbors = {
+			[26] = 205, -- Lor'danel
+			[167] = 135,
+		},
+	},
+}
+"""
+
+
+def test_flightcost_and_taxipoints_parse(tmp_path):
+    f = tmp_path / "data.lua"
+    f.write_text(TAXI_LUA)
+    fc = D.parse_flightcost(str(f))
+    assert [(e.src, e.dst, e.cost) for e in fc] == [(-11, -12, 49.0), (28, 26, 205.0), (28, 167, 135.0)]
+    assert fc[0].line == 16 and fc[1].line == 24
+    tp = D.parse_taxipoints(str(f))
+    assert [t.num("npcid") for t in tp] == [4267, 33454, 33445]
+    assert tp[0].node_id is None and tp[1].node_id == -11 and tp[2].faction == 2
+    assert tp[0].num("quest") == 52062 and tp[1].num("questKnown") == 13646
+    assert "--" not in tp[1].text
+
+
+def test_content_key_normalization():
+    a = M.content_key('  "A  -to-   B{title:Click the\nthing}"  ', 1, 7)
+    b = M.content_key('"A -to- B"', 1, 7)
+    assert a == b and len(a) == 16
+    assert M.content_key('"A -to- B"', 1, 8) != b          # the db_ref is part of the key
+    assert M.content_key('"A -to- C"', 1, 7) != b
+    assert M.normalize(" x {title:t}  y ") == "x y"
+
+
+def _pin_tree(tmp_path, ver="9.6", nodes=728):
+    addon = tmp_path / "Interface/AddOns/ZygorGuidesViewer"
+    (addon / "Libs-Retail/LibRover-1.0").mkdir(parents=True)
+    (addon / "Libs-Retail/LibTaxi-1.0").mkdir(parents=True)
+    (addon / "ZygorGuidesViewer.toc").write_text(f"## Title: Z\n## Version: {ver}\n")
+    (addon / "Libs-Retail/LibRover-1.0/data.lua").write_text(f"data.version={{\n nodes_version = {nodes},\n}}\n")
+    for n in ("data_transit.lua", "data_dungeons.lua", "data_items.lua"):
+        (addon / "Libs-Retail/LibRover-1.0" / n).write_text("-- " + n)
+    (addon / "Libs-Retail/LibTaxi-1.0/data.lua").write_text(TAXI_LUA)
+    return addon
+
+
+def test_pin_roundtrip_and_mismatch(tmp_path):
+    addon = _pin_tree(tmp_path)
+    pin = tmp_path / "pin.json"
+    got = M.write_pin(pin, addon)
+    assert got["toc_version"] == "9.6" and got["nodes_version"] == 728 and len(got["files"]) == 6
+    assert M.check_pin(pin, addon) == []
+    (addon / "Libs-Retail/LibTaxi-1.0/data.lua").write_text(TAXI_LUA + "-- changed\n")
+    bad = M.check_pin(pin, addon)
+    assert len(bad) == 1 and "Libs-Retail/LibTaxi-1.0/data.lua" in bad[0]
+    (addon / "ZygorGuidesViewer.toc").write_text("## Version: 9.7\n")
+    assert any("ZygorGuidesViewer.toc" in b and "9.7" in b for b in M.check_pin(pin, addon))
+    assert all(len(h) == 64 for h in json.loads(pin.read_text())["files"].values())
+
+
+def _row(**kw):
+    base = {"id": "o1", "target": "data_transit.lua:10", "op": "drop", "row": None, "reason": "r",
+            "ledger": "case1@lua~cpp", "expect": "0" * 64}
+    base.update(kw)
+    return base
+
+
+def _write_overlay(tmp_path, rows):
+    p = tmp_path / "overlay.jsonl"
+    p.write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    return p
+
+
+def test_overlay_validation(tmp_path):
+    ok, err = M.load_overlay(_write_overlay(tmp_path, [_row()]))
+    assert not err and len(ok) == 1
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(ledger="")]))
+    assert any("ledger" in e for e in err)
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(ledger="nocase")]))
+    assert any("ledger" in e for e in err)
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(), _row()]))
+    assert any("duplicate id" in e for e in err)
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(op="replace", row=None)]))
+    assert any("needs a row" in e for e in err)
+    led = tmp_path / "ledger.jsonl"
+    led.write_text(json.dumps({"case_id": "other", "oracle_pair": "lua~cpp"}) + "\n")
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row()]), led)
+    assert any("names no row in ledger.jsonl" in e for e in err)
+    led.write_text(json.dumps({"case_id": "case1", "oracle_pair": "lua~cpp"}) + "\n")
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row()]), led)
+    assert not err
+
+
+ROW_A = '"Stormwind City/0 49.74,10.67 -to- Shadowforge City/0 61.44,24.35 {fac:A} {mode:PORTAL} {title:Click}"'
+
+
+def _edges():
+    nodes, op, opts = D.parse_row("Stormwind City/0 49.74,10.67 -to- Shadowforge City/0 61.44,24.35 {fac:A} {mode:PORTAL}")
+    text = "Stormwind City/0 49.74,10.67 -to- Shadowforge City/0 61.44,24.35 {fac:A} {mode:PORTAL}"
+    return D.build_edges([(10, text, nodes, op, opts)], "data_transit.lua", {}), text
+
+
+def test_overlay_drop_replace_and_stale_target(tmp_path):
+    edges, text = _edges()
+    h = M.text_hash(text)
+    new_row = "Stormwind City/0 49.74,10.67 -to- Ironforge/0 10.0,20.0 {fac:A} {mode:PORTAL}"
+    applied, errs = [], []
+    out = CT.apply_overlay(list(edges), {}, [_row(expect=h)], applied, errs)
+    assert not errs and out == [] and applied[0][0] == "o1"
+    applied, errs = [], []
+    out = CT.apply_overlay(list(edges), {}, [_row(op="replace", row=new_row, expect=h)], applied, errs)
+    assert not errs and len(out) == 1 and out[0].dst.zone == "Ironforge" and out[0].src_line == "data_transit.lua:10"
+    applied, errs = [], []
+    out = CT.apply_overlay(list(edges), {}, [_row(op="add", row=new_row, target="data_transit.lua:99", expect=None)],
+                           applied, errs)
+    assert not errs and len(out) == 2 and out[1].src_line == "overlay:1"
+    # a stale target: the pinned text no longer equals what the row expects -> error (the compile exits 1)
+    applied, errs = [], []
+    CT.apply_overlay(list(edges), {}, [_row(expect="f" * 64)], applied, errs)
+    assert errs and "stale overlay" in errs[0]
+    errs = []
+    CT.apply_overlay(list(edges), {}, [_row(target="data_transit.lua:11", expect=h)], [], errs)
+    assert errs and "not a compiled row" in errs[0]
+
+
+def test_gap_classes():
+    assert M.gap_class("Use your Mole Machine and select X", "", "", None) == "mole-machine"
+    assert M.gap_class("", "Stormwind", "", 265225) == "mole-machine"
+    assert M.gap_class("", "Mechagon Island", "", None) == "mechagon"
+    assert M.gap_class("Dalaran", "Dalaran", "", None) == "unclassified"
+
+
+def test_compile_taxi_two_nodes(tmp_path):
+    f = tmp_path / "data.lua"
+    f.write_text(TAXI_LUA)
+    points, flights = D.parse_taxipoints(str(f)), D.parse_flightcost(str(f))
+
+    class Res:
+        def resolve(self, node):
+            return (1, node.x * 10.0, node.y * 10.0)
+
+    facts = DB.Facts()
+    facts.taxi_spawns[33454].append((1, 347.5, 485.3))
+    facts.taxi_spawns[4267].append((1, 344.1, 479.9))
+    nodes = {28: (1, 344.0, 480.0, 0.0, "Astranaar, Ashenvale"), 26: (1, 0.0, 0.0, 0.0, "Lor'danel"),
+             167: (1, 900.0, 900.0, 0.0, "Forest Song")}
+    rows, drops, stats = CT.compile_taxi(points, flights, nodes, Res(), facts, CT.Radii(), False,
+                                         C.Translator(mapart=lambda u: None))
+    # -11 -> -12 (custom operator, spawn present, questKnown gate); 28 -> 26/167 (node 28 has the A flight master)
+    kinds = {(r.taxi_src, r.taxi_dst): r for r in rows}
+    assert set(kinds) == {(-11, -12), (28, 26), (28, 167)}
+    r = kinds[(-11, -12)]
+    assert r.kind == 11 and r.ref_type == 1 and r.ref_id == 33454 and r.cost == 49.0 and r.faction == 1
+    assert r.gate == {"p": "quest_done", "a": [13646]}
+    assert r.key_text.startswith("flightcost -11 -> -12|{name=")
+    assert kinds[(28, 26)].ref_id == 4267 and kinds[(28, 26)].gate == {"p": "quest_done", "a": [52062]}
+    # drop: no world-DB spawn for the flight master
+    facts.taxi_spawns.pop(33454)
+    rows, drops, stats = CT.compile_taxi(points, flights, nodes, Res(), facts, CT.Radii(), False,
+                                         C.Translator(mapart=lambda u: None))
+    assert (-11, -12) not in {(r.taxi_src, r.taxi_dst) for r in rows}
+    assert any("no spawn in the world DB" in d[0] and d[1] == "taxi" for d in drops)
+
+
+def test_cli_pin_mismatch_and_bad_overlay_exit_1(tmp_path):
+    """The real CLI: a pin mismatch names the file (exit 1); an overlay row with no ledger exits 1."""
+    root = T.runtime_root()
+    client = root / "client" / "_retail_"
+    if not (client / T.LIBROVER_SUB / "data_transit.lua").exists():
+        pytest.skip("client data not on this host")
+    pin = tmp_path / "pin.json"
+    pin.write_text(json.dumps({"toc_version": "0.0", "nodes_version": 1, "files": {}}))
+    cmd = [sys.executable, "-c", "import sys; sys.path.insert(0, %r); import compile_travel as T; T.main()" % TOOL,
+           "--no-db", "--pin", str(pin), "--out", str(tmp_path / "out")]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    assert proc.returncode == 1 and "Libs-Retail/LibTaxi-1.0/data.lua" in proc.stderr and "--repin" in proc.stderr
+    ov = _write_overlay(tmp_path, [_row(ledger="")])
+    proc = subprocess.run(cmd[:-4] + ["--no-pin", "--overlay", str(ov), "--out", str(tmp_path / "out")],
+                          capture_output=True, text=True)
+    assert proc.returncode == 1 and "ledger" in proc.stderr
 
 
 if __name__ == "__main__":
