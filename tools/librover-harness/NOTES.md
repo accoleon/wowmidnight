@@ -174,3 +174,17 @@ Rules as built:
 - **s3g**: 12 per faction x band (10-29..80-90) from guides whose level range overlaps the band; "Both" guides go to a faction by a stable hash. Dest = first step of another usable guide in a different (map, area).
 
 For 683: the set is oracle-neutral (no expectations, no route); a case's `purpose` names what it is meant to exercise. `known_taxi_nodes` for s1/s2 are the real node ids, which the harness marks `known=true` only. s2/s1 dest z = 0.0 and several starts are indoors/instance positions (maps 369, 609, 646...), so expect UNSTUBBED or no-route outcomes there.
+
+## 683 (oracle diff)
+
+Selftest (`harness diff --selftest`, ~8 s):
+
+    selftest: seeds smoke-01-jf-sw-lita=c smoke-02-jf-sw-no-event=b smoke-03-sw-jf-lita=a, control smoke-04-sw-jf-no-event matches
+    selftest: ok
+
+- The Lua routes carry no `content_key` (null), so the b-seed moves a portal hop's `dst` 100 yd; a key on only one side falls back to endpoints.
+- Match is by `case_id`, not filename. Only the first failed clause (a, then b, then c) is reported/ledgered per case.
+- `ledger.jsonl` does not exist until the first real mismatch.
+
+Left for 689: run each `.expect.json` (`found`, `must_use`, `must_not_use` are oracle-independent) against the cpp oracle's routes, produce
+cpp route JSONs, and run the first real `lua~cpp` diff, recording the baseline pass rate on item 678.
