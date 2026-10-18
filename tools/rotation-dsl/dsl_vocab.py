@@ -23,6 +23,9 @@ GATES: dict[str, tuple[str, int]] = {
     "in_combat": ("bool", 0),
     "is_alive": ("bool", 0),
     "self_hp_pct": ("int", 0),
+    # Item 666: the bot's mana as a percent of its maximum, so a drink or mana-potion rung reads the
+    # same scale as `self_hp_pct`; 100 for a bot without a mana pool, so those rungs never fire.
+    "self_mana_pct": ("int", 0),
     "is_moving": ("bool", 0),
     # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (a target
     # block's `rest <pct>`, item 810). Lets a recovery rung tell "mounted, holding before a fight"

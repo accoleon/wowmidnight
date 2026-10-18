@@ -106,7 +106,10 @@ def split_rule(line: str) -> tuple[str, str, str, str]:
     cond = cond.strip().removeprefix("when").strip()
     match = ACTION_RE.match(action.strip())
     if not match:
-        return action.strip().split()[0], "", action.strip(), cond   # start_attack ...
+        words = action.split()
+        if words[0] == "use_item":                                  # item 666: `use_item <category>`
+            return words[0], "", words[1], cond
+        return words[0], "", action.strip(), cond                   # start_attack ...
     verb, spell, rest = match.groups()
     return verb, spell, rest.strip().removeprefix("at ").strip(), cond
 
@@ -145,13 +148,17 @@ def main(argv: list[str] | None = None) -> int:
             print(f"== {head}  ({path})")
             for n, (verb, spell, target, cond) in enumerate(parsed, 1):
                 what = f"{verb} {label(names, spell, True)}" if spell else verb
+                if verb == "use_item":
+                    what, target = f"{verb} {target}", ""
                 cond = GATE_ID_RE.sub(lambda m: f"{m[1]}({names.spell(m[2])}", cond)
                 print(f"{n:3}. {what}{f' @ {target}' if target else ''}  when {cond}")
             continue
         seen: set[str] = set()
         order = []
-        for _verb, spell, _target, _cond in parsed:
+        for verb, spell, target, _cond in parsed:
             shown = label(names, spell, args.ids) if spell else ""
+            if verb == "use_item":
+                shown = f"Use {target}"
             if shown and (args.repeats or shown not in seen):
                 seen.add(shown)
                 order.append(shown)
