@@ -4,7 +4,7 @@
   "title": "LibRover port case profile",
   "description": "One routing question plus the whole player/world state it is asked under. Shared by the Lua harness, the in-client oracle and the C++ '.bots travel plan' command (docs/librover-port.md section 5).",
   "type": "object",
-  "required": ["id", "purpose", "start", "dest", "player", "world", "pricing"],
+  "required": ["id", "purpose", "start", "dest", "player", "world", "config", "pricing"],
   "additionalProperties": false,
   "$defs": {
     "pos": {
@@ -74,6 +74,30 @@
           "uniqueItems": true
         },
         "time_utc": {"type": "string", "format": "date-time"}
+      }
+    },
+    "config": {
+      "type": "object",
+      "description": "LibRover Lib.cfg as GetCFG() reads it (E:LibRover-1.0.lua:196-212, presets E:LibRover-1.0.lua:450-499). The examples carry the retail default, travelmode 3. Every oracle runs the case under exactly this set (docs/librover-port.md section 5).",
+      "required": ["forcedirect", "pathfinding_comfort", "avoid_portals", "avoid_highlevel_zones", "frown_on_portals", "prefer_taxi", "use_taxi", "use_hearth", "use_item_teleports", "use_whistle", "use_spells", "use_astral_recall", "use_mage_teleport", "use_last_resort", "remove_hairpins", "remove_standing"],
+      "additionalProperties": false,
+      "properties": {
+        "forcedirect": {"type": "boolean"},
+        "pathfinding_comfort": {"enum": [0, 1]},
+        "avoid_portals": {"type": "boolean"},
+        "avoid_highlevel_zones": {"type": "boolean"},
+        "frown_on_portals": {"type": "boolean"},
+        "prefer_taxi": {"type": "boolean"},
+        "use_taxi": {"type": "boolean"},
+        "use_hearth": {"type": "boolean"},
+        "use_item_teleports": {"type": "boolean"},
+        "use_whistle": {"type": "boolean"},
+        "use_spells": {"type": "boolean"},
+        "use_astral_recall": {"type": "boolean"},
+        "use_mage_teleport": {"type": "boolean"},
+        "use_last_resort": {"type": "boolean"},
+        "remove_hairpins": {"type": "boolean"},
+        "remove_standing": {"type": "boolean"}
       }
     },
     "pricing": {"enum": ["librover", "engine"]}

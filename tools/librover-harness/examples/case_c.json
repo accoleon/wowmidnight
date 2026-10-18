@@ -39,5 +39,23 @@
     "phases": [],
     "time_utc": "2026-10-17T12:00:00Z"
   },
+  "config": {
+    "forcedirect": false,
+    "pathfinding_comfort": 0,
+    "avoid_portals": false,
+    "avoid_highlevel_zones": true,
+    "frown_on_portals": false,
+    "prefer_taxi": false,
+    "use_taxi": true,
+    "use_hearth": true,
+    "use_item_teleports": true,
+    "use_whistle": true,
+    "use_spells": true,
+    "use_astral_recall": true,
+    "use_mage_teleport": true,
+    "use_last_resort": false,
+    "remove_hairpins": true,
+    "remove_standing": true
+  },
   "pricing": "librover"
 }
