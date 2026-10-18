@@ -75,6 +75,15 @@ to Suramar |invehicle`) becomes `in_vehicle`. Both are `bot_guide_step` columns 
 runtime reads: the controller refuses the walk mode for a `|noway` hop and *skips* an
 `|invehicle` step outright, because the framework drives no vehicle and runs no scene.
 
+**`fpath <node>` is carried as its own `fpath` step (roadmap item 684).** Zygor's
+flight-path discovery line (`fpath Thelsamar |goto Loch Modan/0 33.9,50.9`) used to
+compile as a plain `objective` walk, so no bot ever learned the node; it is now the
+`fpath` action at the flight master's point (the block's `talk <flight master>##<id>`
+row precedes it), and a line with no `|goto` is kept rather than dropped as prose. The
+node name stays in `routes.jsonl` as `fpath_name` (not a column); `summary.json` counts
+`fpath_steps` / `fpath_no_coords`. The runtime has no handler yet (item 692): it logs
+`no handler for step action` and advances.
+
 **`click <gameobject>##<id>` is carried as its own step (roadmap item 103).** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature
 form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads

@@ -831,6 +831,12 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 # Zygor's gameobject click: `click Kurzen Cage##4154`. `clicknpc`
                 # above is the creature form and stays a `talk`.
                 action = "click"
+            elif verb in ("fpath",):
+                # Zygor's flight-path discovery: `fpath Thelsamar |goto Loch Modan/0 33.9,50.9`
+                # (item 684, the LibRover port's "fpath steps compiled"): talk to the flight
+                # master at the point and learn the node. Before this it compiled as a plain
+                # `objective` walk and the runtime never learned the node.
+                action = "fpath"
             else:
                 # a step may still carry |q <quest>/<n> and |goto without a verb
                 action = "objective"
@@ -901,6 +907,14 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 # compilation for the controller to tell the two apart.
                 "in_vehicle": 1 if "|invehicle" in s else 0,
             })
+            if action == "fpath":
+                # Not a column: the flight-path node Zygor names (`Thelsamar`), kept in
+                # routes.jsonl so a compile can be audited against TaxiNodes; the step
+                # point is the flight master's.
+                rec["fpath_name"] = split_zygor_name(name)[0] if name else None
+                stats["fpath_steps"] += 1
+                if coords is None:
+                    stats["fpath_no_coords"] += 1
             if gameobject_name is not None:
                 # Not a column: the name Zygor gave the object, kept in routes.jsonl
                 # so a compile can be audited against the world data.
