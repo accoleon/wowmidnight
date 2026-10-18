@@ -195,7 +195,8 @@ override layer of item 686, in the harness the profile drives the stub):
 `GetCFG` options the harness and router pin (comfort mode, `use_hearth`, `use_item_teleports`, `use_spells`,
 `use_taxi`, `use_astral_recall`, `use_whistle`, `prefer_taxi`, `forcedirect`, `avoid_highlevel_zones`,
 `pathfinding_comfort`) are read at `E:LibRover-1.0.lua:2213-2217` and `E:LibRover-1.0.lua:3101-3105`; the values are
-part of the contract: section 10 asks the user to fix them, and until then the harness uses the addon defaults.
+part of the contract and travel in the case's `config{}` (section 5; user 2026-10-17, section 10 item 5). The stub
+`GetCFG` returns the case's value; it never reads `ZGV.db`.
 Data conds call mostly `IsQuestFlaggedCompleted` (34), `ZGV.Parser.ConditionEnv.indoors` (30), `skill` (16),
 `C_UnitAuras.GetPlayerAuraBySpellID` (5), `C_QuestLog.GetLogIndexForQuestID` (3) and a few service calls
 (`LibRover.Housing:CanArrive` 2, `LibRover.Cantrips:Ready`, `LibRover:ValidDHSMap`, `ZGV.IsLegionRemix`).
@@ -217,6 +218,12 @@ Love is in the Air portal), `case_b` / `route_b` (Ironforge -> Blasted Lands at 
   `bind {map,x,y,z}`, `auras[]` (spell ids);
 - `world`: `active_events[]` (names as `isevent()` spells them), `phases[]` (names as `ZGV.InPhase()` spells them),
   `time_utc` (ISO 8601);
+- `config`: LibRover's `Lib.cfg` as `GetCFG()` reads it (`E:LibRover-1.0.lua:196-212`), every key required:
+  `forcedirect`, `pathfinding_comfort` (0|1), `avoid_portals`, `avoid_highlevel_zones`, `frown_on_portals`, `prefer_taxi`,
+  `use_taxi`, `use_hearth`, `use_item_teleports`, `use_whistle`, `use_spells`, `use_astral_recall`, `use_mage_teleport`,
+  `use_last_resort`, `remove_hairpins`, `remove_standing`. The examples carry the retail default (`ZGV.db.global.travelmode`
+  3, the custom branch of `Lib:UpdateConfig`, `E:LibRover-1.0.lua:450-499`; `prefer_taxi` false on retail). The Lua
+  harness's `GetCFG` stub, the client oracle (which sets `Lib.cfg` before the query) and the C++ router all read it;
 - `pricing`: `"librover"` | `"engine"` (section 6).
 
 **Route** (what one oracle answered):
@@ -227,8 +234,8 @@ Love is in the Air portal), `case_b` / `route_b` (Ironforge -> Blasted Lands at 
   `{map,x,y,z}`, `cost_s`. When `found` is false `hops` is empty.
 
 Kind mapping from the engine's link `mode`: `walk`/`fly` as is; `portal` = portal and `gossip`/`areatrigger`/
-`spellclick`/`entrance` = the compiled edge kinds that LibRover collapses into `portal` (the oracle fills the finer kind
-from the matched edge); `ship`/`zeppelin`/`tram`/`taxi` as is; `spell` = class/racial spell teleport, `item` =
+`spellclick`/`entrance` = the compiled edge kinds that LibRover collapses into `portal` (an oracle may report the finer
+kind as detail; the match rule compares the coarse kind, section 7); `ship`/`zeppelin`/`tram`/`taxi` as is; `spell` = class/racial spell teleport, `item` =
 `useitem`/`ghearth`/`dhearth`/`whistle` item teleports, `hearth` = the hearthstone. Coordinates: the engine uses UiMap
 coordinates (`map`, floor, x/y fractions); the contract is always **world yards**, converted by the harness from UiMap
 data (item 680) and by the client oracle with `HBD:GetWorldCoordinatesFromZone`.
@@ -270,7 +277,8 @@ diffed against LibRover; its regression gate is "`librover`-mode diff unchanged"
 ## 7. Match rule, mismatch ledger, overlay
 
 **Match rule** (round 3): two routes for the same case match when (a) `found` is equal, (b) the ordered list of
-**non-walk hops** is equal - same `kind` and same `content_key` where both have one, else same `src`/`dst` maps and
+**non-walk hops** is equal - same **coarse** `kind` (`gossip`/`areatrigger`/`spellclick`/`entrance` compare as `portal`;
+user 2026-10-17, section 10 item 2) and same `content_key` where both have one, else same `src`/`dst` maps and
 endpoints within 25 yards - walk/fly hops between them are ignored, and (c) `total_cost_s` differs by at most 15%
 (`|a-b| <= 0.15 * max(a,b)`). Pass rate = matching cases / cases, per oracle pair (`lua`~`cpp`, `client`~`cpp`,
 `lua`~`client`). Cutover gate (round 3): >= 98% of >= 500 cases on both oracle pairs and every mismatch explained.
@@ -345,23 +353,23 @@ Copied from `tools/roadmap/roadmap show N` (2026-10-17); each slice's *Done when
 | 695 | #687, #694 | #617, #677, #678, #696 | S5 live cutover. Gate: >=98% of >=500 cases on both oracles, every mismatch explained. | 617 (online bots with no bot_fight row in 24 h < 92/152; zero gated/out-of-event hops; zero 'no spawned portal'; 0 parked on map 870) and 677 (Meixiang/Nus/Etash/Loc past Blasted Lands steps 36/45) accepted on live. |
 | 696 | #695 | #678 | S6 delete the old travel code: EstimateTravelTime, PickTravelMode, CanTravelTo, PriceTeleport, _portals/LoadPortals, LoadTeleports edges, LoadTransit edge part, the old planner and its synthetic edges. wow_slice sonnet. | build passes, rg finds none of the deleted symbols, ratchet holds, after a live soak. |
 
-## 10. Open questions (the source or the brief leaves these open; nothing here is decided)
+## 10. Open questions (the source or the brief leaves these open; items marked Decided were answered 2026-10-17, the rest are open)
 
-1. **Walk pricing in `librover` mode.** Round 2 says "Navmesh, LibRover's costs". The engine prices walk as straight-line
-   `getdist / speed` (`E:LibRover-1.0.lua:3436-3451`). Section 6 assumes `librover` mode keeps straight-line walk
-   pricing (so the Lua harness, which has no navmesh, can be the oracle) and `engine` mode uses navmesh length. Confirm.
-2. **Engine kinds vs compiled kinds.** LibRover has modes `portal`/`taxi`/`ship`/... but no `gossip`, `areatrigger`,
+1. **Decided (user 2026-10-17: 'Split by mode (Recommended)').** **Walk pricing in `librover` mode.** Round 2 says "Navmesh, LibRover's costs". The engine prices walk as straight-line
+   `getdist / speed` (`E:LibRover-1.0.lua:3436-3451`). Section 6: `librover` mode keeps straight-line walk
+   pricing (so the Lua harness, which has no navmesh, can be the oracle) and `engine` mode uses navmesh length.
+2. **Decided (user 2026-10-17: 'Compare coarse kind (Recommended)').** **Engine kinds vs compiled kinds.** LibRover has modes `portal`/`taxi`/`ship`/... but no `gossip`, `areatrigger`,
    `spellclick`, `entrance` (those are compiled edge kinds of `docs/librover-travel.md:350`, collapsed into `portal` by the
    engine). The Lua and client oracles can only report `portal` for them unless the harness maps the matched data row
-   to the compiled kind. The match rule (section 7) therefore compares finer kinds only when both sides have one.
-3. **`content_key` in the Lua / client oracles.** The key hashes the normalized source text plus a `db_ref`; the `db_ref`
-   comes from the compiler's world-DB cross-check, which the engine never sees. Proposal: the harness gets the key from
-   the compiler's output keyed by `data_*.lua:line`; until 685 lands a hop is matched on endpoints. Confirm.
+   to the compiled kind. The match rule (section 7) therefore compares the coarse kind; a finer kind is report detail only.
+3. **Decided (user 2026-10-17: 'From compiler output (Recommended)').** **`content_key` in the Lua / client oracles.** The key hashes the normalized source text plus a `db_ref`; the `db_ref`
+   comes from the compiler's world-DB cross-check, which the engine never sees. The harness gets the key from
+   the compiler's output keyed by `data_*.lua:line`; until 685 lands a hop is matched on endpoints.
 4. **Cast-result classification.** The brief names 172 (condition refusal), 128 (spell unavailable), 75 (moving), 126
    (in progress); item 617 also records result 129 for the Valdrakken portal clicks (420909/420910, ~100 events/26 bots)
    without classifying it. The mapping to the client's `SpellCastResult` enum is to be confirmed by slice 690 before 129
    is treated as deterministic.
-5. **`GetCFG` values** (comfort, `use_*` switches, `avoid_highlevel_zones`, `prefer_taxi`): the addon defaults vs a fixed
+5. **Decided (user 2026-10-17: 'Add config{} to schema (Recommended)').** **`GetCFG` values** (comfort, `use_*` switches, `avoid_highlevel_zones`, `prefer_taxi`): the addon defaults vs a fixed
    profile. They change costs, so both oracles must run the same set; the case schema has no field for them. Add
    `config{}` to the schema (a schema rev) or pin them in the harness?
 6. **Player state not in the profile**: flying/dragonriding mount, swimming, on-taxi, achievements (Khaz Algar flight
