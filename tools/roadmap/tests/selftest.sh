@@ -997,6 +997,14 @@ run "$TOOL" --root "$GR" dispatch launch 12; exit_is "wow_tooling launch" 0 "$RC
 check "worktree branch" "tooling/i12" "$(git -C "$GR/.claude/worktrees/i12" rev-parse --abbrev-ref HEAD)"
 contains "delegate got --cwd the worktree" "--cwd $GR/.claude/worktrees/i12" "$(cat "$TMP/delegate-args.log")"
 sleep 2
+# a linked worktree's snapshot copy is never reconciled and never pops (item 673: false 'item 560: failed')
+WC="$GR/.claude/worktrees/i12/roadmap/items.sqlite"; cp "$GR/roadmap/items.sqlite" "$WC"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE item_dispatch SET state=\"running\", pid=999999, pid_start=1 WHERE num=12"); c.commit()' "$WC"
+: >"$NOTIFY_LOG"
+run "$TOOL" --root "$GR/.claude/worktrees/i12" dispatch status 12
+contains "a worktree copy shows the dead row as failed?" "failed?" "$OUT"
+check "a worktree copy is not written" "running" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT state FROM item_dispatch WHERE num=12").fetchone()[0])' "$WC")"
+check "a worktree copy fires no popup" "" "$(cat "$NOTIFY_LOG")"
 
 # ------------------------------------------------------------------ verify (item 606)
 # A fresh master from the pristine dump: 17 delivered, 10 open, 13 already verified.
