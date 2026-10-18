@@ -1,11 +1,11 @@
 ---
 name: wow-roadmap
-description: The roadmap item index — `roadmap/items.sqlite` is the single master (tool-only) and the only artifact. Read before listing open work, minting an item, marking one done, or recording any roadmap change.
+description: The roadmap item index — `$RUNTIME_ROOT/roadmap/items.sqlite` (outside git) is the single master (tool-only) and the only artifact. Read before listing open work, minting an item, marking one done, or recording any roadmap change.
 ---
 
 ### The roadmap index: one master, no rendered markdown
 
-**`roadmap/items.sqlite` is the single artifact** — a tool-only SQLite database, with no generated
+**`$RUNTIME_ROOT/roadmap/items.sqlite` is the single artifact** (outside git since item 721; `roadmap --where`; every write in `roadmap log N`; hourly `roadmap backup`, `roadmap restore <stamp>`; a linked worktree writes only `dispatch end`/`run add`/`brief set --source handback`) — a tool-only SQLite database, with no generated
 markdown anywhere and **nothing to hand-edit**: every change goes through `tools/roadmap/roadmap`
 (`tools/roadmap/README.md`, `docs/roadmap-format.md`). One row per item, keyed by its
 **number** (`num`), with a `priority` 1..5 (1 = highest) and `item_deps`, the "waits on" relation. The region
@@ -76,12 +76,12 @@ item is `held` means another session may own it - ask the user before touching i
    (`tools/isolate/isolate remove i<N>` + `record N --lifecycle delivered` for tooling;
    `tools/framework/framework integration integrate --item N` then `promotion promote --item N` for slices - they
    set integrating → integrated → promoting → delivered and refuse an item another session holds),
-   `roadmap record N --commit`, then `roadmap dispatch clear N`.
+   `roadmap record N`, then `roadmap dispatch clear N`.
 6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
    after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and
-   record it: `roadmap verify N --auto -m "<evidence lines>" --commit` on a pass (→ verified), or
-   `roadmap verify N --auto --fail -m "<what failed>" --commit` (→ open, no retry; the item is rework). A `human`
+   record it: `roadmap verify N --auto -m "<evidence lines>"` on a pass (→ verified), or
+   `roadmap verify N --auto --fail -m "<what failed>"` (→ open, no retry; the item is rework). A `human`
    item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
 7. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
    (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
@@ -111,7 +111,7 @@ keeps the exit code but drops the warning block. Pass `--brief` to `list` for th
 `open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
 parked | deferred | delivered | verifying | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete),
 `verifying` = delivered with an `auto` plan the main session still has to run, `verified` = the
-delivered item confirmed working (end state; `verify N… --commit`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
+delivered item confirmed working (end state; `verify N…`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
 `delivered|verifying → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
@@ -125,8 +125,8 @@ delivered item confirmed working (end state; `verify N… --commit`, the human's
 | only some columns | `roadmap list`/`show` `--fields a,b,c` (`--brief` = the four short columns) |
 | one item in full | `roadmap show <num>` (shows what it waits on and what it blocks) |
 | **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `num` from `next-id` (`--priority`, default 3; `--depends-on 12,40`), and refuses a finding. Never hand-edit the master |
-| retire an item | `roadmap done <num> --evidence "verbatim excerpt"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required; `--commit` stages only `roadmap/` and is skipped while findings exist |
-| edit an existing item | `roadmap record <num> --lifecycle <l> --priority N --depends-on 12 --note "…"` — sets only the named fields (a lifecycle change never needs an ordering flag; `--rank` is gone), refuses a change that would introduce a finding; `--commit` stages only `roadmap/` |
+| retire an item | `roadmap done <num> --evidence "verbatim excerpt"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required |
+| edit an existing item | `roadmap record <num> --lifecycle <l> --priority N --depends-on 12 --note "…"` — sets only the named fields (a lifecycle change never needs an ordering flag; `--rank` is gone), refuses a change that would introduce a finding |
 | before committing a roadmap change | `roadmap check` (exit 1 = fix it) |
 
 **Rules that bite.** `num` is the address and it is unique. The 21 schema-1 rows that shared a number
@@ -142,7 +142,7 @@ database print that JSONL.
 
 **Legacy provenance.** The pre-master markdown (68 open rows with 22 status spellings, 36 already
 delivered, 6 rows breaking their own table with an unescaped `|`) was seeded once into the master; every
-drop/move/re-join is in `roadmap/migration-report.md`. The pre-master text is frozen in
+drop/move/re-join is in `docs/history/roadmap-migration-report-2026-10-02.md`. The pre-master text is frozen in
 `docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`, which
 is what the `L<n>` / `D<n>` pointers still resolve against. Most seeded terminal rows carry no date
 (warning only; `check` prints the count) — new deliveries always do.

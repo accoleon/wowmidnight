@@ -1,5 +1,6 @@
 #!/bin/sh
-# git textconv for the roadmap master (roadmap/items.sqlite).
+# git textconv for the roadmap master's OLD blobs (roadmap/items.sqlite in history; kept until the
+# item-721 history rewrite - the master itself is $RUNTIME_ROOT/roadmap/items.sqlite, outside git).
 #
 # Renders the committed database blob as the canonical JSONL that `roadmap dump` prints, so
 # `git diff` / `git log -p` on the master stay human-reviewable even though the file is binary.

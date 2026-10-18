@@ -10,8 +10,9 @@ authority is the clone's **committed `refs/heads/bots`** — an image is built f
 revision, never from the working tree. `trinitycore/` is a nested clone this repo ignores
 (`.gitignore: /trinitycore/`) whose only remote is upstream, so a branch there cannot be pushed or
 backed up; `framework/work.sh publish` therefore exports the branch as the thin git bundle
-`framework/bots.bundle` (`origin/master..bots`), which carries it
-in *this* repo's history. The bundle is **distribution and recovery only** — a bare build never reads it,
+`framework/bots.bundle` (`origin/master..bots`), which carries it outside git: since item 721 the
+file is `$RUNTIME_ROOT/framework/bots.bundle` and `framework/bots.bundle` is an ignored absolute symlink to
+it (the item-318 pattern; publish writes through the link, nothing commits it). The bundle is **distribution and recovery only** — a bare build never reads it,
 a lagging bundle is *reported* (`bundle_sync: behind`) rather than refused, and no `publish` is needed to
 build an already-committed revision. **Thin** = it needs the `origin/master` commit it was exported
 against, so any host holding an upstream clone can fetch it and nothing else is required.
@@ -108,13 +109,13 @@ wowmidnight/
 ├── stack.sh # per-slice stacks (docs/dev-stacks.md)
 ├── stacks/ # per-slice state: active/<name> (gitignored except compose.slice.yml); templates + evidence-archive-20260930 stay here
 ├── AGENTS.md
-├── roadmap/ # items.sqlite — the roadmap master (tool-only; views via tools/roadmap/roadmap)
+├── roadmap/ # ignored: on main a symlink to $RUNTIME_ROOT/roadmap/items.sqlite, the master (tool-only, item 721)
 ├── configs/ # bnetserver.conf, worldserver.conf
 ├── data/ # dbc, maps, vmaps, mmaps, cameras, gt
 ├── initdb/01-create-databases.sh # mysql first-boot init (DBs + trinity user)
 ├── mysql/ # MySQL data (persistent)
 ├── tdb/ # TDB_full_{world,hotfixes}_1210.26091_*.sql
-├── framework/ # work.sh, bots.bundle, patch-map.tsv, README.md (the publishing machinery)
+├── framework/ # work.sh, bots.bundle (ignored link into $RUNTIME_ROOT/framework/), patch-map.tsv, README.md
 ├── local_sql_fixes/ # DB fixes (world/characters) - the framework no longer lives here
 ├── tools/ # 15 dirs - build, client-testing, gear-compiler, guide-compiler, log-retention, roadmap,
 │          #   rotation-compiler, rotation-dsl, sql-migration, stack, talent-compiler, tdb-port,

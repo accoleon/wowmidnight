@@ -13,9 +13,9 @@ detail lives. The long-form version it replaced is verbatim in
 
 | need | read |
 |---|---|
-|open work + the decisions waiting on you|`tools/roadmap/roadmap list` (the human's zero-token view is `/roadmap`) — the master is `roadmap/items.sqlite` (tool-only; `roadmap dump` is its JSONL)|
+|open work + the decisions waiting on you|`tools/roadmap/roadmap list` (the human's zero-token view is `/roadmap`) — the master is `$RUNTIME_ROOT/roadmap/items.sqlite`, outside git (tool-only; `roadmap dump` is its JSONL, `roadmap log N` its event log)|
 | delivered items (same item numbers) | `tools/roadmap/roadmap search <re>` / `show <id>` |
-|the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `roadmap/items.sqlite` (tool-only), `tools/roadmap/`|
+|the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `$RUNTIME_ROOT/roadmap/items.sqlite` (tool-only, outside git), `tools/roadmap/`|
 | how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the root repo's evidence sets, and why the raw-window rule is the tree's only | [`docs/evidence/README.md`](docs/evidence/README.md) |
@@ -65,8 +65,8 @@ live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh
    build an already-committed revision, and a lagging bundle is *reported* (`bundle_sync: behind`),
    never refused. `framework/work.sh status` reports the branch/bundle/upstream state; `check` is the bundle integrity/ancestry preflight (`check --rebase` is the distinct replay check). The live
    stack must report the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver
-   --version`). `integrate` and `promote` stage and commit the re-export themselves (pathspec-scoped;
-   `BUNDLE_COMMIT=0` opts out). Image == live == branch tip, or the drift is fixed before anything is
+   --version`). `integrate` and `promote` write the re-export themselves - the runtime-dir bundle
+   (`$RUNTIME_ROOT/framework/bots.bundle`, behind the ignored `framework/bots.bundle` link; item 721), no commit. Image == live == branch tip, or the drift is fixed before anything is
    measured.
 2. **Migrations.** An id must be **free and newer** than the newest applied row; a non-newer id is
    skipped *silently* and the server crash-loops. This binds ids **this fork authors** (an upstream-inherited
@@ -129,7 +129,7 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
   session owns it, and a slice cannot write it.
 - **A tooling landing is not done until the roadmap says so** (user, 2026-10-09: otherwise the roadmap
-  goes stale). Merge, `tools/isolate/isolate remove <name>` and `tools/roadmap/roadmap record <id> --commit`
+  goes stale). Merge, `tools/isolate/isolate remove <name>` and `tools/roadmap/roadmap record <id>`
   are one step, taken without being asked: append the evidence and artifacts, set `--what` to what is
   left, and move the lifecycle to the stage the work reached (`delivered` once it is merged/live). The
   lifecycle carries the work stage (in-progress … integrating, integrated, promoting, delivered) so the

@@ -107,7 +107,7 @@ has   "help prints the usage" "$OUT" "Usage:"
 has   "help lists start" "$OUT" "start"
 has   "help lists promote" "$OUT" "promote"
 has   "help lists the environment" "$OUT" "BUNDLE (this dir; a symlink"
-hasnt "help names no bundle commit (item 721)" "$OUT" "BUNDLE_COMMIT"
+hasnt "help names no bundle commit (item 721)" "$OUT" "BUNDLE_COM""MIT"
 hasnt "help runs no command" "$OUT" "=== trinitycore/ status ==="
 run wsh "$R" -h
 check "-h -> exit 0" "$RC" "0"
