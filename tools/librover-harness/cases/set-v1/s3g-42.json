@@ -1,0 +1,59 @@
+{
+ "id": "s3g-42",
+ "purpose": "guide start point: first step of Daily Guides\\\\Dragonflight (10-70)\\\\The Emerald Dream World Quests to the first step of Leveling Guides\\\\Shadowlands (50-70)\\\\Kyrian Covenant\\\\Path of Ascension\\\\Blueprint: Vesper of Calling (Alliance L74, band 70-79)",
+ "start": {
+  "map": 2548,
+  "x": -1215.02,
+  "y": 6647.69,
+  "z": 0.0
+ },
+ "dest": {
+  "map": 2222,
+  "x": -1578.0,
+  "y": -5625.0,
+  "z": 0.0
+ },
+ "player": {
+  "level": 74,
+  "faction": "Alliance",
+  "race": "Human",
+  "class": "Warrior",
+  "known_spells": [],
+  "items": {},
+  "completed_quests": [],
+  "active_quests": [],
+  "known_taxi_nodes": [],
+  "cooldowns": {},
+  "bind": {
+   "map": 0,
+   "x": -8842.1,
+   "y": 626.0,
+   "z": 94.1
+  },
+  "auras": []
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-18T06:42:10Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}

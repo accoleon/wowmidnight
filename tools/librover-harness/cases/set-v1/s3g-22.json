@@ -1,0 +1,59 @@
+{
+ "id": "s3g-22",
+ "purpose": "guide start point: first step of Daily Guides\\\\Mists of Pandaria Dailies\\\\The Anglers Dailies to the first step of Leveling Guides\\\\Legion (10-70)\\\\Death Knight\\\\Death Knight Order Hall Quests (Alliance L44, band 30-59)",
+ "start": {
+  "map": 870,
+  "x": -1522.92,
+  "y": -234.892,
+  "z": 0.0
+ },
+ "dest": {
+  "map": 1220,
+  "x": -1507.31,
+  "y": 1048.2,
+  "z": 0.0
+ },
+ "player": {
+  "level": 44,
+  "faction": "Alliance",
+  "race": "Human",
+  "class": "Warrior",
+  "known_spells": [],
+  "items": {},
+  "completed_quests": [],
+  "active_quests": [],
+  "known_taxi_nodes": [],
+  "cooldowns": {},
+  "bind": {
+   "map": 0,
+   "x": -8842.1,
+   "y": 626.0,
+   "z": 94.1
+  },
+  "auras": []
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-18T06:42:10Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}
