@@ -122,27 +122,44 @@ end
 -- code reads them, so an ordinary session never gets them.
 -- WowTestHarnessRover.dispatch is true (all four) or a list of the names to wrap, so one dispatcher can be
 -- isolated; while a job runs, every overridden call through a wrapper is logged once per distinct call into
--- job.trace (rpoll "trace", "Name(arg)=result"), to show which gate LibRover hit.
+-- job.trace (rpoll "trace", "Name(arg)=result"), to show which gate LibRover hit. WowTestHarnessRover.trace
+-- {max=N, skip={names}} raises the cap and leaves names out of the trace (still dispatched), so the calls past a
+-- flood of one name show; rpoll "trace_dropped" counts the distinct calls the cap cut.
 local dispatch = {}   -- wrapper -> slot {orig, fn}
 Rover.dispatch = "off"  -- off | early (installed before Zygor loaded) | late (Zygor already captured the originals)
 Rover.dispatched = {}   -- the wrapped names, in install order
-local TRACE_MAX = 80
-local trace           -- the running job's {n, seen, list}, nil when no job runs
+local TRACE_MAX = 80   -- the default cap; WowTestHarnessRover.trace.max overrides it
+local traceMax, traceSkip = TRACE_MAX, {}
+local trace           -- the running job's {n, seen, list, dropped}, nil when no job runs
 
 local function traceRet(v)
 	if type(v) == "table" then return "{dur=" .. tostring(v.duration) .. "}" end
 	return tostring(v)
 end
 local function record(key, a1, ...)
-	if trace and trace.n < TRACE_MAX then
+	if trace and not traceSkip[key] then
 		local k = key .. "(" .. tostring(a1) .. ")=" .. traceRet((...))
 		if not trace.seen[k] then
 			trace.seen[k] = true
-			trace.n = trace.n + 1
-			trace.list[trace.n] = k
+			if trace.n < traceMax then
+				trace.n = trace.n + 1
+				trace.list[trace.n] = k
+			else
+				trace.dropped = trace.dropped + 1
+			end
 		end
 	end
 	return ...
+end
+
+-- read at each job start, so a test (or a later preload) can change it without reinstalling the dispatchers
+local function loadTraceConfig()
+	local sv = _G.WowTestHarnessRover
+	local t = type(sv) == "table" and sv.trace
+	traceMax, traceSkip = TRACE_MAX, {}
+	if type(t) ~= "table" then return end
+	if tonumber(t.max) then traceMax = tonumber(t.max) end
+	for _, name in ipairs(type(t.skip) == "table" and t.skip or {}) do traceSkip[name] = true end
 end
 
 local function installDispatchers(want)
@@ -451,7 +468,8 @@ function Rover.Start(caseId, staged)
 	jobs[job.id] = job
 	jobs[tostring(nextJob - KEEP_JOBS)] = nil
 	active = job
-	job.trace = { n = 0, seen = {}, list = {} }
+	loadTraceConfig()
+	job.trace = { n = 0, seen = {}, list = {}, dropped = 0 }
 	trace = job.trace
 
 	local ok, err = pcall(function()
@@ -513,6 +531,7 @@ local function verbRpoll(payload)
 	if job.state ~= "running" and job.trace and job.trace.n > 0 then
 		r.trace = WTH.Arr and WTH.Arr(job.trace.list, job.trace.n) or job.trace.list
 	end
+	if job.state ~= "running" and job.trace and job.trace.dropped > 0 then r.trace_dropped = job.trace.dropped end
 	if job.staged then r.staged, r.real = true, job.real end
 	return r
 end
@@ -521,8 +540,13 @@ local function verbRcases()
 	local sv = _G.WowTestHarnessRover
 	local n = 0
 	for _ in pairs(sv and sv.cases or {}) do n = n + 1 end
-	return { count = n, set = sv and sv.set or nil, faction = myFaction(), dispatch = Rover.dispatch,
-		dispatched = WTH.Arr and WTH.Arr(Rover.dispatched, #Rover.dispatched) or Rover.dispatched }
+	local r = { count = n, set = sv and sv.set or nil, faction = myFaction(), dispatch = Rover.dispatch,
+		dispatched = WTH.Arr and WTH.Arr(Rover.dispatched, #Rover.dispatched) or Rover.dispatched, trace_max = traceMax }
+	local skipped = {}
+	for name in pairs(traceSkip) do skipped[#skipped + 1] = name end
+	table.sort(skipped)
+	if #skipped > 0 then r.trace_skip = WTH.Arr and WTH.Arr(skipped, #skipped) or skipped end
+	return r
 end
 
 -- a verb returns {ok = false, err = ...} to answer ok=0 (RPC.lua turns it into the 0 prefix)
