@@ -55,6 +55,9 @@ item is `held` means another session may own it - ask the user before touching i
    user in a client). A bot line (`INFO Bot '...'`) lives in `Bots.log`, not `Server.log`: count it with
    `observe live logs --log Bots.log --since-boot --match count --grep RE` or a `check --since-boot` file
    (both span the rotated copies since boot, item 665) - a plan that counts bot lines in Server.log reads 0.
+   `Bot.Debug.*` lines (`spellhit:`, `empower-*`) are bot lines too. A restart never wipes `Bots.log`, it
+   renames it to `Bots.log.<UTC stamp>`, so a plan whose teardown restarts live counts **before** that restart:
+   after it, `--since-boot` no longer sees the run (item 628 read "0 after" from the fresh file).
    Put the **whole plan** to the user as a digest question (draft in the option preview)
    before saving it: `roadmap vplan set N --verdict auto|human --file F` (`vplan check N` is its gate: an
    "expected" always, a command for `auto`). `dispatch ready` refuses without one.

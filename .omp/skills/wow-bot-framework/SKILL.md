@@ -39,7 +39,8 @@ the builder checks out the committed `bots` revision on a clean tree. The retire
 `framework/patch-map.tsv`; bot logs: `Logger.bots` writes `logs/worldserver/Bots.log` (rotated by size,
 10 MiB per file), so read it through `tools/observe/observe <t> logs --log Bots.log --since-boot --grep
 'rotation|resurrected|repaired|hazard'` - `--since-boot` spans this boot's rotated copies (item 665); a
-plain grep of `Bots.log` misses every line before the last rotation.
+plain grep of `Bots.log` misses every line before the last rotation. A restart renames the file too
+(`Bots.log.<UTC stamp>`, nothing is wiped): a previous boot's lines are in the copy stamped at that restart.
 
 | Area | What is there |
 |---|---|
