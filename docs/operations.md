@@ -33,6 +33,9 @@ docker logs -f wowmidnight-worldserver 2>&1 | grep -i bot     # bounded windows 
 tail -f logs/worldserver/Server.log                            # the server's own story
 tail -f logs/worldserver/Bots.log | grep -i bot                # bot detail (Logger.bots' own rotating file;
                                                                # it wrote into Server.log until 2026-10-01)
+tools/observe/observe live logs --log Bots.log --since-boot --match count --grep 'rest ended:'
+                                                               # this boot's count across Bots.log's rotated
+                                                               # copies (item 665; also check/wait --log)
 tail -f logs/worldserver/DBErrors.log                          # world-data warnings (10 MB per file; never cat it)
 # The "capped 10 MB" in older notes means PER FILE, not in total: that appender rotates at
 # 10 MB, so `logs/worldserver/` had 603 rotations / 6.0 GB on 2026-10-01

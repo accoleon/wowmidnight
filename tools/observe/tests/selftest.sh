@@ -561,6 +561,60 @@ run_split live logs --what db --since-boot
 exit_is "--since-boot on a container is exit 2" 2 "$RC"
 contains "--since-boot on a container is explained" "worldserver log only" "$ERR"
 
+# ------------------------------------------- --log Bots.log --since-boot across rotations (item 665)
+# The boot is Server.log's birth; a rotated copy belongs to this run iff it was last written at or
+# after it. The previous run's copies (incl. a gzipped one) carry an older mtime and are left out.
+LD="$ROOT/logs/worldserver"
+rm -f "$LD"/*
+printf 'prev-run rest ended: a\n' >"$LD/Bots.log.2026-10-17_00-00-00"
+printf 'prev-run rest ended: gz\n' | gzip >"$LD/Bots.log.2026-10-16_00-00-00.gz"
+touch -d '-1 hour' "$LD/Bots.log.2026-10-17_00-00-00" "$LD/Bots.log.2026-10-16_00-00-00.gz"
+printf 'TrinityCore rev. x\n<Ctrl-C> to stop.\n' >"$LD/Server.log"
+printf 'run rest ended: rot1\n' >"$LD/Bots.log.2026-10-18_00-00-01"
+printf 'run rest ended: rot2\n' | gzip >"$LD/Bots.log.2026-10-18_00-00-02.gz"
+printf 'run rest ended: cur\nrun other line\n' >"$LD/Bots.log"
+touch -d '+1 second' "$LD/Bots.log.2026-10-18_00-00-02.gz"
+touch -d '+2 seconds' "$LD/Bots.log"
+if [ "$(stat -c %W "$LD/Server.log")" != 0 ]; then
+  run_split live logs --log Bots.log --since-boot --match count --grep 'rest ended:'
+  exit_is "--log Bots.log --since-boot exits 0" 0 "$RC"
+  contains "--since-boot counts the current file + this run's rotated copies (gz too)" "3	rest ended:" "$OUT"
+  contains "--since-boot names the files it spanned" "3 files (2 rotated)" "$ERR"
+  run_split live logs --log Bots.log --since-boot --grep 'rest ended:' --lines 10
+  contains "--since-boot reads a gzipped copy" "run rest ended: rot2" "$OUT"
+  absent "--since-boot drops the previous run's copy" "prev-run" "$OUT"
+  run_split live logs --log Bots.log --match count --grep 'rest ended:'
+  contains "--log without --since-boot reads the current file only" "1	rest ended:" "$OUT"
+  printf 'log Bots.log "rest ended:" == 3\nlog Bots.log "prev-run" == 0\nlog "rest ended:" == 0\n' >"$TMP/b665.check"
+  run_split live check --since-boot "$TMP/b665.check"
+  exit_is "check --since-boot: rotated counts pass" 0 "$RC"
+  contains "check --since-boot: the tally" "check: 3 passed, 0 failed" "$OUT"
+  run_split live check "$TMP/b665.check"
+  exit_is "check without --since-boot reads the current file only (fails == 3)" 1 "$RC"
+  run_split live wait --log Bots.log --from boot --grep 'rest ended:' --count 3 --timeout 3 --interval 0.2 --no-watch
+  exit_is "wait --log Bots.log --from boot counts the rotated copies" 0 "$RC"
+  contains "wait --from boot: verdict" "x3" "$OUT"
+  # A size rotation mid-wait: the old inode's unread tail still counts, then the new file from 0.
+  ( sleep 0.6; printf 'run rest ended: tail\n' >>"$LD/Bots.log"; mv "$LD/Bots.log" "$LD/Bots.log.2026-10-18_00-00-03"
+    printf 'run rest ended: new\n' >"$LD/Bots.log" ) &
+  run_split live wait --log Bots.log --grep 'rest ended:' --from now --count 2 --timeout 5 --interval 0.4 --no-watch
+  wait
+  exit_is "wait: a rotation mid-wait keeps the old file's tail" 0 "$RC"
+  contains "wait: the tail line counted" "run rest ended: tail" "$OUT"
+  contains "wait: the rotation is reported" "rotated; reading the new file from 0" "$ERR"
+else
+  printf 'SKIP  rotated-log tests: no birth time on %s\n' "$LD"
+fi
+run_split live logs --log Bots.log --since-boot --cursor "$TMP/c665"
+exit_is "--since-boot + --cursor on a rotated log is a usage error" 2 "$RC"
+run_split live logs --log ../x
+exit_is "--log is a bare file name" 2 "$RC"
+rm -f "$LD/Server.log"
+run_split live logs --log Bots.log --since-boot
+exit_is "no Server.log = no boot anchor, exit 1" 1 "$RC"
+contains "no boot anchor is reported" "no boot anchor for Bots.log" "$ERR"
+rm -f "$LD"/*
+
 # --------------------------------------------------------------- snapshot (roadmap 386)
 # A fake docker: a version banner, one bots count and a migration row per db.
 fake_docker <<'FAKE'
@@ -648,7 +702,7 @@ exit_is "wait: --log is a bare file name" 2 "$RC"
 run_split testslice wait --log Bots.log --grep '(' --no-watch
 exit_is "wait: an invalid ERE is a usage error" 2 "$RC"
 run_split testslice wait --log Bots.log --grep 'a' --from boot --no-watch
-exit_is "wait --from boot needs Server.log" 2 "$RC"
+exit_is "wait --from boot on Bots.log needs a Server.log boot anchor" 2 "$RC"
 : >"$DOCKER_LOG"
 fake_docker <<'FAKE'
 #!/usr/bin/env bash

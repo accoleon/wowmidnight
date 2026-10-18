@@ -13,6 +13,7 @@ escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`
 
 import contextlib
 import datetime
+import gzip
 import io
 import json
 import os
@@ -487,7 +488,7 @@ def first_cell(out):
     return rows[1].split("\t")[0] if len(rows) > 1 else ""
 
 
-def op_check(target, path, as_json):
+def op_check(target, path, as_json, since_boot=False):
     try:
         text = Path(path).read_text(encoding="utf-8", errors="replace")
     except OSError as e:
@@ -516,12 +517,23 @@ def op_check(target, path, as_json):
                 ok = compare(got, it["op"], it["want"])
         else:
             lp = os.path.join(logdir, it["name"])
+            tmp = None
             if not os.path.isfile(lp):
                 got, ok = "missing", False
             else:
-                rc, out = run_bytes(local["grep"]["-acE", "-e", it["arg"], lp])
-                got = str(int(out.strip() or 0)) if rc in (0, 1) else "error"
-                ok = rc in (0, 1) and compare(got, it["op"], it["want"])
+                if since_boot:
+                    tmp, notes, status = _since_boot_file(logdir, it["name"])
+                    _werr(notes)
+                if since_boot and tmp is None:
+                    got, ok = status, False
+                else:
+                    try:
+                        rc, out = run_bytes(local["grep"]["-acE", "-e", it["arg"], tmp or lp])
+                    finally:
+                        if tmp:
+                            _unlink(tmp)
+                    got = str(int(out.strip() or 0)) if rc in (0, 1) else "error"
+                    ok = rc in (0, 1) and compare(got, it["op"], it["want"])
         results.append({"line": it["line"], "kind": it["kind"], "ok": ok, "got": got,
                         "op": it["op"], "want": it["want"], "text": it["arg"]})
     npass = sum(r["ok"] for r in results)
@@ -588,13 +600,88 @@ def _write_cursor(path, offset):
         die(f"cannot write cursor {path}: {e}")
 
 
-def _window_file(target, since_boot, cursor_path):
-    """Slice the worldserver log into a temp file. Returns (path|None, notes, status).
+def _birth_ns(path):
+    """A file's birth time in ns (statx via `stat -c %.9W`), or None where the filesystem keeps none."""
+    rc, out = run_bytes(local["stat"]["-c", "%.9W", path], stderr=subprocess.DEVNULL)
+    sec, _, frac = out.strip().partition(b".")
+    if rc != 0 or not sec.isdigit() or int(sec) == 0:
+        return None
+    return int(sec) * 10**9 + int((frac + b"000000000")[:9] or b"0")
 
-    status is "ok" (path is set) or "no-boot-marker" (the restart boundary is absent, exit 1). A
-    rotated/truncated log (size < cursor offset) resets the cursor to 0 with a note.
+
+def _run_files(logdir, log):
+    """This boot's files of a size-rotated log, oldest first: [path], or None (no boot anchor).
+
+    Item 665: Bots.log rotates by size (Appender.Bots MaxFileSize) into `<log>.<stamp>[.gz]`, and the
+    boot itself renames the previous run's file to one more such copy (flag 16). The boot is the
+    birth of Server.log (opened fresh at boot, never size-rotated); a copy belongs to this run iff it
+    was last written at or after that - the previous run's copy was last written before it died.
     """
-    path = target.logfile
+    boot = _birth_ns(os.path.join(logdir, "Server.log"))
+    if boot is None:
+        return None
+    files = []
+    for e in os.scandir(logdir):
+        if e.is_file() and (e.name == log or e.name.startswith(log + ".")):
+            mt = e.stat().st_mtime_ns
+            if e.name == log or mt >= boot:
+                files.append((mt, e.name != log, e.path))
+    return [path for _, _, path in sorted(files)]
+
+
+def _read_log(path):
+    if path.endswith(".gz"):
+        with gzip.open(path, "rb") as f:
+            return f.read()
+    with open(path, "rb") as f:
+        return f.read()
+
+
+def _since_boot_file(logdir, log):
+    """Spool `log` since the last boot into a temp file. Returns (path|None, notes, status).
+
+    Server.log: the bytes after its last boot marker. Any other log: this boot's rotated copies plus
+    the current file, oldest first (`_run_files`). status is "ok", "no-boot-marker" or "no-boot-anchor".
+    """
+    path = os.path.join(logdir, log)
+    notes = b""
+    if log == "Server.log":
+        boot_end = _last_marker_end(path, _BOOT_MARKER)
+        if boot_end is None:
+            return None, notes, "no-boot-marker"
+        with open(path, "rb") as f:
+            f.seek(boot_end)
+            data = f.read()
+    else:
+        files = _run_files(logdir, log)
+        if files is None:
+            return None, notes, "no-boot-anchor"
+        if len(files) > 1:
+            notes += b"observe: %s since boot = %d files (%d rotated)\n" % (_b(log), len(files), len(files) - 1)
+        data = b"".join(_read_log(p) for p in files)
+    fd, tmp = tempfile.mkstemp(prefix="observe-window.")
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return tmp, notes, "ok"
+
+
+def _boot_refusal(status, logdir, log):
+    if status == "no-boot-marker":
+        return b"observe: no boot marker in " + _b(os.path.join(logdir, log)) + b"\n"
+    return (b"observe: no boot anchor for " + _b(log) + b" (Server.log missing, or no birth time on "
+            b"this filesystem)\n")
+
+
+def _window_file(path, since_boot, cursor_path):
+    """Slice a worldserver log into a temp file. Returns (path|None, notes, status).
+
+    status is "ok" (path is set), "no-boot-marker" or "no-boot-anchor" (the restart boundary is
+    absent, exit 1). A rotated/truncated log (size < cursor offset) resets the cursor to 0 with a note.
+    Another log than Server.log takes --since-boot (across its rotated copies) or --cursor, not both.
+    """
+    logdir, log = os.path.dirname(path), os.path.basename(path)
+    if since_boot and log != "Server.log":
+        return _since_boot_file(logdir, log)
     size = os.path.getsize(path)
     start, notes = 0, b""
     if cursor_path:
@@ -620,10 +707,14 @@ def _window_file(target, since_boot, cursor_path):
     return tmp, notes, "ok"
 
 
-def op_logs(target, what, grep, lines, match, window, since_boot=False, cursor=None):
+def op_logs(target, what, grep, lines, match, window, since_boot=False, cursor=None, log="Server.log"):
     lines = lines or (50 if target.live else 200)
-    if (since_boot or cursor) and what != "worldserver":
-        die("--since-boot/--cursor apply to the worldserver log only")
+    if (since_boot or cursor or log != "Server.log") and what != "worldserver":
+        die("--since-boot/--cursor/--log apply to the worldserver log only")
+    if "/" in log or log in ("", ".", ".."):
+        die(f"--log is a file name under logs/worldserver/, got {log}")
+    if since_boot and cursor and log != "Server.log":
+        die("--since-boot spans the rotated copies of a log; --cursor reads one file - pick one")
     if match == "count" and not grep:
         grep = "^"  # a bare count is the line count, not a silently ignored flag
     if grep:
@@ -633,14 +724,15 @@ def op_logs(target, what, grep, lines, match, window, since_boot=False, cursor=N
         if rc not in (0, 1):
             die(f"invalid regex: {grep}")
     if what == "worldserver":
-        if not os.path.isfile(target.logfile):
-            die(f"no log at {target.logfile}")
-        src, tmp = target.logfile, None
+        logpath = os.path.join(os.path.dirname(target.logfile), log)
+        if not os.path.isfile(logpath):
+            die(f"no log at {logpath}")
+        src, tmp = logpath, None
         if since_boot or cursor:
-            tmp, notes, status = _window_file(target, since_boot, cursor)
+            tmp, notes, status = _window_file(logpath, since_boot, cursor)
             _werr(notes)
-            if status == "no-boot-marker":
-                _werr(b"observe: no boot marker in " + _b(target.logfile) + b"\n")
+            if status != "ok":
+                _werr(_boot_refusal(status, os.path.dirname(logpath), log))
                 sys.exit(1)
             src = tmp
         try:
@@ -810,23 +902,47 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
         die(f"no {target.prefix}-worldserver container (start the stack, or pass --no-watch)")
     # The log may not exist yet (a fresh boot); it is waited for like any other line.
     size = os.path.getsize(path) if os.path.isfile(path) else 0
-    if start_from == "now":
-        offset = size
-    elif start_from == "boot":
-        if log != "Server.log":
-            die("--from boot needs the Server.log boot marker; use --from now for another log")
-        offset = (_last_marker_end(path, _BOOT_MARKER) or 0) if size else 0
-    else:
-        offset = 0
     hits = deque(maxlen=lines)
     seen = 0
+    if start_from == "now":
+        offset = size
+    elif start_from == "boot" and log == "Server.log":
+        offset = (_last_marker_end(path, _BOOT_MARKER) or 0) if size else 0
+    elif start_from == "boot":
+        # Item 665: a size-rotated log's boot starts in its rotated copies; count those up front.
+        files = _run_files(os.path.dirname(path), log)
+        if files is None:
+            die(f"--from boot: no boot anchor for {log} (Server.log missing, or no birth time)")
+        for p in files:
+            if p != path:
+                found = _grep_lines(_read_log(p), grep)
+                seen += len(found)
+                hits.extend(found)
+        offset = 0
+    else:
+        offset = 0
+    ino = _ino(Path(path)) if size else None
     while True:
         if os.path.isfile(path):
             size = os.path.getsize(path)
-            if size < offset:
+            cur_ino = _ino(Path(path))
+            if ino is not None and cur_ino != ino:
+                # Renamed away (a size rotation): finish the old inode's tail, then the new file from 0.
+                old = [e.path for e in os.scandir(os.path.dirname(path))
+                       if e.name.startswith(log + ".") and e.inode() == ino]
+                if old:
+                    with open(old[0], "rb") as f:
+                        f.seek(offset)
+                        found = _grep_lines(f.read(), grep)
+                    seen += len(found)
+                    hits.extend(found)
+                _werr(b"observe: %s rotated; reading the new file from 0\n" % _b(log))
+                offset = 0
+            elif size < offset:
                 _werr(b"observe: %s shrank below %d bytes (rotated/truncated); reading from 0\n"
                       % (_b(log), offset))
                 offset = 0
+            ino = cur_ino
             if size > offset:
                 with open(path, "rb") as f:
                     f.seek(offset)
@@ -1297,14 +1413,17 @@ def db(target, database, sql):
 @click.option("--match", type=click.Choice(["tail", "head", "count"]), default="tail", show_default=True)
 @click.option("--window", type=click.IntRange(1, 1000000), default=100000, show_default=True,
               help="container read filters the last N lines")
+@click.option("--log", "log", default="Server.log", show_default=True,
+              help="worldserver only: a file name under logs/worldserver/ (e.g. Bots.log)")
 @click.option("--since-boot", is_flag=True, default=False,
-              help="worldserver only: only lines after the last server start marker in Server.log")
+              help="worldserver only: only this boot's lines - after the last start marker in Server.log; "
+                   "for another --log, its rotated copies written since the boot plus the current file")
 @click.option("--cursor", type=click.Path(), default=None,
               help="worldserver only: print only lines after the byte offset in FILE, then save it")
 @click.pass_obj
-def logs(target, what, grep, lines, match, window, since_boot, cursor):
-    """Scan logs: the target's whole Server.log, or a container's last --window lines."""
-    op_logs(target, what, grep or None, lines, match, window, since_boot, cursor)
+def logs(target, what, grep, lines, match, window, log, since_boot, cursor):
+    """Scan logs: the target's whole Server.log (or --log), or a container's last --window lines."""
+    op_logs(target, what, grep or None, lines, match, window, since_boot, cursor, log)
 
 
 @cli.command()
@@ -1387,7 +1506,8 @@ def ready(target, wait, marker):
               help="a file under the target's logs/worldserver/ (e.g. Bots.log)")
 @click.option("--from", "start_from", type=click.Choice(["file", "boot", "now"]), default="file",
               show_default=True,
-              help="count from the file start, the last boot marker (Server.log), or only new lines")
+              help="count from the file start, this boot (Server.log: its last marker; another log: its rotated "
+                   "copies since the boot too), or only new lines")
 @click.option("--timeout", "timeout_s", type=click.IntRange(1, 3000), default=300, show_default=True,
               help="seconds; give the Bash tool a larger timeout, or run it in the background")
 @click.option("--interval", type=click.FloatRange(0.2, 60), default=3, show_default=True)
@@ -1408,9 +1528,11 @@ def wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch
 
 @cli.command()
 @click.option("--json", "as_json", is_flag=True, default=False, help="print a list of {line, kind, ok, got, op, want}")
+@click.option("--since-boot", is_flag=True, default=False,
+              help="log lines count this boot only (as `logs --since-boot`: rotated copies included)")
 @click.argument("file", type=click.Path())
 @click.pass_obj
-def check(target, as_json, file):
+def check(target, as_json, since_boot, file):
     """Run a file of DB and log assertions in ONE call (read-only); exit 0 all pass, 1 any fail, 2 parse error.
 
     One assertion per line; `#` comments and blank lines are ignored:
@@ -1422,9 +1544,10 @@ def check(target, as_json, file):
     ops: == != < <= > >= ~=  (~= is a regex match on the cell; numeric compare when both sides are
     numbers). db lines must be SELECT/SHOW/DESCRIBE/EXPLAIN. Every line runs; a parse error runs nothing.
     A slice keeps its check file in its tree (stacks/active/<slice>/tree/docs/evidence/<set>/<name>.check)
-    and reruns it as acceptance.
+    and reruns it as acceptance. --since-boot scopes every log line to this boot (a log with no boot
+    boundary fails with got=no-boot-marker|no-boot-anchor).
     """
-    op_check(target, file, as_json)
+    op_check(target, file, as_json, since_boot)
 
 
 def main():
