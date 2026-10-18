@@ -5,8 +5,8 @@
 -- route.schema object with oracle:"client". Three RPC verbs ride the item-560 `.wth get` bridge:
 --
 --   route <case_id>   start an async job, reply at once {"job":"<n>","state":"running"}
---   rpoll <job>       {"job","state":"running|done|error","route":{...},"err":...,"elapsed_s"}
---   rcases            {"count":N,"set":"<name>","faction":"A|H"}
+--   rpoll <job>       {"job","state":"running|done|error","route":{...},"err":...,"elapsed_s","why":...,"trace":[...]}
+--   rcases            {"count":N,"set":"<name>","faction":"A|H","dispatch":"off|early|late","dispatched":[...]}
 --
 -- The case profile is NEVER in a request (the .wth request limit is 255 bytes); it is read from the
 -- SavedVariables table WowTestHarnessRover.cases[case_id], preloaded by
@@ -120,18 +120,51 @@ end
 -- (WowTestHarnessRover.dispatch, written by `client-oracle preload`), each is wrapped once and LibRover captures
 -- the wrapper; P.set then fills the wrapper's slot. Off by default: the insecure wrappers taint whatever Blizzard
 -- code reads them, so an ordinary session never gets them.
+-- WowTestHarnessRover.dispatch is true (all four) or a list of the names to wrap, so one dispatcher can be
+-- isolated; while a job runs, every overridden call through a wrapper is logged once per distinct call into
+-- job.trace (rpoll "trace", "Name(arg)=result"), to show which gate LibRover hit.
 local dispatch = {}   -- wrapper -> slot {orig, fn}
 Rover.dispatch = "off"  -- off | early (installed before Zygor loaded) | late (Zygor already captured the originals)
-local function installDispatchers()
+Rover.dispatched = {}   -- the wrapped names, in install order
+local TRACE_MAX = 80
+local trace           -- the running job's {n, seen, list}, nil when no job runs
+
+local function traceRet(v)
+	if type(v) == "table" then return "{dur=" .. tostring(v.duration) .. "}" end
+	return tostring(v)
+end
+local function record(key, a1, ...)
+	if trace and trace.n < TRACE_MAX then
+		local k = key .. "(" .. tostring(a1) .. ")=" .. traceRet((...))
+		if not trace.seen[k] then
+			trace.seen[k] = true
+			trace.n = trace.n + 1
+			trace.list[trace.n] = k
+		end
+	end
+	return ...
+end
+
+local function installDispatchers(want)
 	local zygor = C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("ZygorGuidesViewer")
+	local only
+	if type(want) == "table" then
+		only = {}
+		for _, name in ipairs(want) do only[name] = true end
+	end
 	for _, e in ipairs({ { _G, "UnitLevel" }, { _G, "IsSpellKnown" }, { C_QuestLog, "IsQuestFlaggedCompleted" }, { C_Spell, "GetSpellCooldown" } }) do
 		local tbl, key = e[1], e[2]
 		local orig = type(tbl) == "table" and tbl[key]
-		if type(orig) == "function" then
+		if type(orig) == "function" and (not only or only[key]) then
 			local slot = { orig = orig }
-			local w = function(...) return (slot.fn or slot.orig)(...) end
+			local w = function(...)
+				local fn = slot.fn
+				if fn and trace then return record(key, (...), fn(...)) end
+				return (fn or slot.orig)(...)
+			end
 			dispatch[w] = slot
 			tbl[key] = w
+			Rover.dispatched[#Rover.dispatched + 1] = key
 		end
 	end
 	Rover.dispatch = zygor and "late" or "early"
@@ -140,7 +173,7 @@ if WTH.AddHandler then
 	WTH.AddHandler("ADDON_LOADED", function(_, loadedAddon)
 		if loadedAddon ~= ADDON_NAME or Rover.dispatch ~= "off" then return end
 		local sv = _G.WowTestHarnessRover
-		if type(sv) == "table" and sv.dispatch then installDispatchers() end
+		if type(sv) == "table" and sv.dispatch then installDispatchers(sv.dispatch) end
 	end)
 end
 
@@ -378,6 +411,7 @@ local function finish(job, state, route, err)
 	if job.state ~= "running" then return end
 	job.state, job.route, job.err = state, route, err
 	job.elapsed = now() - job.t0
+	if trace == job.trace then trace = nil end
 	if job.restore then
 		local r = job.restore
 		job.restore = nil
@@ -417,6 +451,8 @@ function Rover.Start(caseId, staged)
 	jobs[job.id] = job
 	jobs[tostring(nextJob - KEEP_JOBS)] = nil
 	active = job
+	job.trace = { n = 0, seen = {}, list = {} }
+	trace = job.trace
 
 	local ok, err = pcall(function()
 		local restore, ui = Rover.Install(case, Lib, ZGV, staged)
@@ -426,6 +462,7 @@ function Rover.Start(caseId, staged)
 		if Lib.calculating then Lib:Abort("rover job") end
 		local started = Lib:FindPath(0, 0, 0, bui, bu, bv, function(code, res, _, why)
 			if code ~= "success" and code ~= "failure" then return end
+			if why ~= nil then job.why = tostring(why) end
 			local eok, route = pcall(Rover.EncodeRoute, case, code, res)
 			if eok then
 				route.case_id, route.oracle = case.id, "client"
@@ -472,6 +509,10 @@ local function verbRpoll(payload)
 	local r = { job = job.id, state = job.state, elapsed_s = job.elapsed or (now() - job.t0) }
 	if job.route then r.route = job.route end
 	if job.err then r.err = job.err end
+	if job.why then r.why = job.why end
+	if job.state ~= "running" and job.trace and job.trace.n > 0 then
+		r.trace = WTH.Arr and WTH.Arr(job.trace.list, job.trace.n) or job.trace.list
+	end
 	if job.staged then r.staged, r.real = true, job.real end
 	return r
 end
@@ -480,7 +521,8 @@ local function verbRcases()
 	local sv = _G.WowTestHarnessRover
 	local n = 0
 	for _ in pairs(sv and sv.cases or {}) do n = n + 1 end
-	return { count = n, set = sv and sv.set or nil, faction = myFaction(), dispatch = Rover.dispatch }
+	return { count = n, set = sv and sv.set or nil, faction = myFaction(), dispatch = Rover.dispatch,
+		dispatched = WTH.Arr and WTH.Arr(Rover.dispatched, #Rover.dispatched) or Rover.dispatched }
 end
 
 -- a verb returns {ok = false, err = ...} to answer ok=0 (RPC.lua turns it into the 0 prefix)
