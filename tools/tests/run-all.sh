@@ -90,6 +90,7 @@ SH_ALL=(
     tools/usage/tests/estimates.sh
     tools/hooks/tests/statusline.sh
     tools/hooks/tests/sweep-attn.sh
+    tools/agents/tests/selftest.sh
     # The item-437 guard (trap bot-mgr-shared-container-race): no bot-framework manager singleton's
     # std::map/set is written on the runtime path without a lock or a reasoned allowlist entry; the
     # fixture test is offline (~0.2 s), the guard line scans the live Bots tree when it is present.
@@ -154,6 +155,7 @@ BUN_ALL=(
     .omp/tools/tests/wow_client_surface.ts
     .omp/hooks/tests/noise-guard.ts
     tools/hooks/tests/claude-pretooluse.ts
+    tools/hooks/tests/slice-rules.ts
     tools/delegate/tests/delegate.ts
     .omp/hooks/tests/stack-reaper.ts
     .omp/hooks/tests/wt-reaper.ts
@@ -186,6 +188,7 @@ SH_FAST=(
     tools/usage/tests/estimates.sh
     tools/hooks/tests/statusline.sh
     tools/hooks/tests/sweep-attn.sh
+    tools/agents/tests/selftest.sh
     # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
     # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh
@@ -224,6 +227,7 @@ BUN_FAST=(
     .omp/tools/tests/wow_client_surface.ts
     .omp/hooks/tests/noise-guard.ts
     tools/hooks/tests/claude-pretooluse.ts
+    tools/hooks/tests/slice-rules.ts
     tools/delegate/tests/delegate.ts
     .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts

@@ -1,7 +1,9 @@
 /** bun-test cases for delegate's --route claude helpers (roadmap 572). Offline: no claude, no pi, no model. */
 import { describe, expect, test } from "bun:test";
 
-import { claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, parseClaudeStream, primaryModel } from "../delegate.ts";
+import { readFileSync } from "node:fs";
+
+import { claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -132,5 +134,41 @@ describe("dispatch end (item 574)", () => {
     expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "673" }, 673, true, "brief check failed: missing section ## Staging", 2))
       .toEqual(["dispatch", "end", "673", "--exit", "2", "--error", "brief check failed: missing section ## Staging"]);
     expect(dispatchEndArgs({}, 673, true, "x", 2)).toBeUndefined();
+  });
+});
+
+describe("partial hand-back on a timeout kill (item 698)", () => {
+  const lines = readFileSync(new URL("./fixtures/timeout-slice-claude.jsonl", import.meta.url), "utf8").split("\n");
+
+  test("last 5 assistant texts, deduped, oldest first", () => {
+    expect(lastAssistantTexts(lines, 5)).toEqual(["step 3", "step 4", "step 5", "step 6", "step 7"]);
+    expect(lastAssistantTexts(lines, 20)[0]).toBe("Standing up the slice.");
+  });
+
+  test("slice name from the stack.sh new call", () => {
+    expect(sliceFromStream(lines)).toBe("slice-i698");
+    expect(sliceFromStream(readFileSync(new URL("./fixtures/partial-claude.jsonl", import.meta.url), "utf8").split("\n"))).toBeUndefined();
+  });
+
+  test("a hand-back the run saved itself is detected by rev source and time", () => {
+    const log = "rev 1  2026-10-18T01:00:00Z  main  100 B  # x\nrev 2  2026-10-18T02:00:30Z  handback  100 B  # y\n";
+    expect(handbackSavedSince(log, Date.parse("2026-10-18T02:00:00Z"))).toBe(true);
+    expect(handbackSavedSince(log, Date.parse("2026-10-18T02:01:00Z"))).toBe(false);
+    expect(handbackSavedSince("rev 1  2026-10-18T03:00:00Z  main  1 B  # x\n", 0)).toBe(false);
+  });
+
+  test("body: header, tree state, texts, denials", () => {
+    const body = partialHandbackText({
+      item: 698, minutes: 50, why: "timed out after 50 min", treeLabel: "/t", status: " M a.ts\n", gitLog: "abc123 fix\n",
+      texts: ["step 7"], denials: [{ tool: "Bash", input: "{}" }], log: "/l.jsonl",
+    });
+    expect(body.startsWith("PARTIAL hand-back: run killed at 50 min")).toBe(true);
+    expect(body).toContain(" M a.ts");
+    expect(body).toContain("abc123 fix");
+    expect(body).toContain("1. step 7");
+    expect(body).toContain("- Bash: {}");
+    const skip = partialHandbackText({ item: 1, minutes: 5, why: "w", treeLabel: "(unknown slice)", status: "", gitLog: "", texts: [], denials: [], skipped: "slice tree skipped: no `./stack.sh new <name>` call in the stream, so the slice name is unknown.", log: "l" });
+    expect(skip).toContain("slice tree skipped");
+    expect(skip).not.toContain("git status");
   });
 });

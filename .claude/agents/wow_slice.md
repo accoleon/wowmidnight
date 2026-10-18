@@ -38,7 +38,9 @@ AGENTS.md is loaded for you, but here are the rules a slice can actually break (
   `tree/docs/evidence/README.md`.
 </contract>
 
+<!-- shared:wow_slice-engine -->
 <engine>
+*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s and looped `/dev/null` client output below; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
 **This is a live MMO server with a real client attached, not a database with a viewer.** The
 worldserver keeps every online character in memory and writes it back on its own schedule (logout, the
 periodic save, `.save`/`saveall`). Breaking these rules has cost 50-minute runs and given evidence the
@@ -73,6 +75,7 @@ switching specs".
   taken - each its own commit in the worktree. At **35 minutes** in, commit, write NOTES.md and hand back
   whatever exists: the 50-minute cap is a hard kill that loses the report.
 </engine>
+<!-- /shared:wow_slice-engine -->
 
 
 <setup>

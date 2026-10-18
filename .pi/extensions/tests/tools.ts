@@ -270,5 +270,26 @@ check("the repo root holds client.sh + stack.sh", findRepoRoot(SLICE_TREE) === R
   else process.env.WOW_SUBAGENT = saved;
 }
 
+// ---- slice_guard: the pi `tool_call` interception (item 698) ----------------------------------
+{
+  const saved = process.env.WOW_SUBAGENT;
+  const sliceGuard = (await import("../slice_guard.ts")).default;
+  let handler: ((e: unknown) => Promise<{ block?: boolean; reason?: string } | undefined>) | undefined;
+  sliceGuard({ on: (_ev: string, h: typeof handler) => (handler = h) } as never);
+  const call = (toolName: string, input: Record<string, unknown>) => handler!({ type: "tool_call", toolName, input });
+  process.env.WOW_SUBAGENT = "wow_slice";
+  const b = await call("bash", { command: "sleep 90" });
+  check("slice_guard: wow_slice bash sleep 90 is blocked", b?.block === true && String(b.reason).startsWith("slice-guard (wow_slice):"));
+  check("slice_guard: wow_slice bash sleep 30 passes", (await call("bash", { command: "sleep 30" })) === undefined);
+  const w = await call("wow_stack", { args: ["db", "s1", "UPDATE characters.characters SET level=80"] });
+  check("slice_guard: wow_stack characters write is blocked", w?.block === true);
+  check("slice_guard: wow_stack read passes", (await call("wow_stack", { args: ["db", "s1", "SELECT 1"] })) === undefined);
+  process.env.WOW_SUBAGENT = "wow_tooling";
+  check("slice_guard: another subagent is not guarded", (await call("bash", { command: "sleep 90" })) === undefined);
+  delete process.env.WOW_SUBAGENT;
+  check("slice_guard: the main session is never refused", (await call("bash", { command: "sleep 90" })) === undefined);
+  if (saved !== undefined) process.env.WOW_SUBAGENT = saved;
+}
+
 console.log(failures ? `\n${failures} check(s) failed` : "\nall checks passed");
 process.exit(failures ? 1 : 0);

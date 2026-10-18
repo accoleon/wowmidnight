@@ -228,6 +228,103 @@ export function parseClaudeStream(lines: Iterable<string>): ClaudeResult {
   return out;
 }
 
+/** The last `n` assistant text blocks of a stream-json transcript, oldest first (deduped by message id + block index). */
+export function lastAssistantTexts(lines: Iterable<string>, n = 5): string[] {
+  const seen = new Map<string, string>();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let ev: any;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev?.type !== "assistant" || !Array.isArray(ev.message?.content)) continue;
+    ev.message.content.forEach((b: any, i: number) => {
+      if (b?.type === "text" && typeof b.text === "string" && b.text.trim()) seen.set(`${ev.message.id ?? seen.size}:${i}`, b.text.trim());
+    });
+  }
+  return [...seen.values()].slice(-n);
+}
+
+/** The slice a wow_slice run created: the name in its (last) `./stack.sh new <name>` Bash call / wow_stack `new` args. */
+export function sliceFromStream(lines: Iterable<string>): string | undefined {
+  let slice: string | undefined;
+  for (const line of lines) {
+    if (!line.includes("new")) continue;
+    let ev: any;
+    try {
+      ev = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (ev?.type !== "assistant" || !Array.isArray(ev.message?.content)) continue;
+    for (const b of ev.message.content) {
+      if (b?.type !== "tool_use") continue;
+      const m = /\bstack\.sh\s+new\s+([\w.-]+)/.exec(String(b.input?.command ?? ""));
+      if (m) slice = m[1];
+    }
+  }
+  return slice;
+}
+
+/** True when `roadmap brief log N` shows a `handback` rev saved at or after `startedMs` (second resolution). */
+export function handbackSavedSince(logText: string, startedMs: number): boolean {
+  for (const l of logText.split("\n")) {
+    const m = /^rev\s+\d+\s+(\S+)\s+handback\b/.exec(l);
+    if (m && Date.parse(m[1]!) >= Math.floor(startedMs / 1000) * 1000) return true;
+  }
+  return false;
+}
+
+/** The brief body saved when a run is killed before it wrote its own hand-back (item 698). */
+export function partialHandbackText(o: {
+  item: number; minutes: number; why: string; treeLabel: string; status: string; gitLog: string;
+  texts: string[]; denials: Denial[]; skipped?: string; log: string;
+}): string {
+  return [
+    `PARTIAL hand-back: run killed at ${o.minutes} min (${o.why})`,
+    "",
+    `# Item ${o.item}: partial hand-back (written by delegate, not by the run)`,
+    "",
+    `## Tree: ${o.treeLabel}`,
+    o.skipped ? o.skipped : `git status --short:\n\`\`\`\n${o.status.replace(/\n+$/, "") || "(clean)"}\n\`\`\`\ngit log --oneline -5:\n\`\`\`\n${o.gitLog.trim() || "(none)"}\n\`\`\``,
+    "",
+    "## Last assistant messages",
+    ...(o.texts.length ? o.texts.map((t, i) => `${i + 1}. ${t.length > 1500 ? `${t.slice(0, 1497)}...` : t}`) : ["(none in the stream)"]),
+    "",
+    "## Denials",
+    ...(o.denials.length ? denialLines(o.denials) : ["(none)"]),
+    "",
+    `Transcript: ${o.log}`,
+    "",
+  ].join("\n");
+}
+
+/** Save the partial hand-back for a killed claude-route run unless the run already saved one. Returns a one-line note. */
+function savePartialHandback(item: number, agentName: string, cwd: string, lines: string[], r: ClaudeResult, startedMs: number, why: string, logPath: string): string {
+  const roadmap = join(ROOT, "tools/roadmap/roadmap");
+  const bl = spawnSync(roadmap, ["brief", "log", String(item)], { encoding: "utf8", timeout: 15_000 });
+  if (bl.status === 0 && handbackSavedSince(bl.stdout ?? "", startedMs)) return "partial hand-back: the run already saved its own, kept";
+  const slice = agentName === "wow_slice" ? sliceFromStream(lines) : undefined;
+  const tree = slice ? join(ROOT, "stacks/active", slice, "tree") : cwd;
+  const g = (a: string[]) => {
+    const x = spawnSync("git", ["-C", tree, ...a], { encoding: "utf8", timeout: 15_000 });
+    return x.status === 0 ? (x.stdout ?? "") : `(git ${a[0]} failed: ${(x.stderr ?? "").trim().slice(0, 120)})`;
+  };
+  const skipped = agentName === "wow_slice" && !slice ? "slice tree skipped: no `./stack.sh new <name>` call in the stream, so the slice name is unknown." : undefined;
+  const body = partialHandbackText({
+    item, minutes: Math.round((Date.now() - startedMs) / 60_000), why, treeLabel: skipped ? "(unknown slice)" : tree,
+    status: skipped ? "" : g(["status", "--short"]), gitLog: skipped ? "" : g(["log", "--oneline", "-5"]),
+    texts: lastAssistantTexts(lines, 5), denials: r.denials, skipped, log: logPath,
+  });
+  const f = join(tmpdir(), `delegate-partial-handback-${item}-${Date.now()}.md`);
+  writeFileSync(f, body);
+  const set = spawnSync(roadmap, ["brief", "set", String(item), "--file", f, "--source", "handback"], { encoding: "utf8", timeout: 15_000 });
+  rmSync(f, { force: true });
+  return set.status === 0 ? `partial hand-back saved as the next brief rev (${why})` : `partial hand-back NOT saved: ${(set.stderr || "").trim().split("\n").pop()}`;
+}
+
 /** A usage error message for the claude route's argument shape, else undefined. */
 /** A wow_tooling run must not run in the shared checkout: its cwd must be a linked git worktree. */
 export function claudeCwdError(agent: string, gitDir: string | undefined, commonDir: string | undefined): string | undefined {
@@ -298,7 +395,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     command: "claude",
     args: claudeArgs(agentName, useModel, item, join(ROOT, "tools/roadmap/roadmap")),
     cwd,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName },
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName, WOW_ITEM: String(item) },
     timeoutMs: timeoutMin * 60_000,
     onStdout: (chunk) => {
       log.write(chunk);
@@ -343,6 +440,10 @@ async function mainClaude(agentName: string, item: number, model: string | undef
       { encoding: "utf8", timeout: 15_000 },
     );
     console.log(ra.status === 0 ? `\n${ra.stdout.trim()}` : `\n[delegate: run row for item ${item} not written: ${(ra.stderr || "").trim().split("\n").pop()}]`);
+  }
+  if (res.timedOut || res.aborted) {
+    const why = res.timedOut ? `timed out after ${timeoutMin} min` : "aborted";
+    console.log(`\n[delegate: ${savePartialHandback(item, agentName, cwd, lines, r, startedMs, why, logPath)}]`);
   }
   const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback", "--run-end", String(item)], { encoding: "utf8", timeout: 10_000 });
   if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
@@ -444,7 +545,7 @@ async function main(argv: string[]): Promise<number> {
     command: "pi",
     args,
     cwd,
-    env: { ...process.env, WOW_SUBAGENT: agentName },
+    env: { ...process.env, WOW_SUBAGENT: agentName, ...(item !== undefined ? { WOW_ITEM: String(item) } : {}) },
     timeoutMs: timeoutMin * 60_000,
     onStdout: (chunk) => {
       log.write(chunk);

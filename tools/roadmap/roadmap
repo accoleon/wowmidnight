@@ -2315,6 +2315,53 @@ def _staging_errors(body, find):
     return errors
 
 
+_NOTES_WRITE = re.compile(r"\b(?:INSERT|UPDATE|DELETE|REPLACE)\b.*(?:\bcharacter_|\bcharacters\b)|(?:\bcharacter_|\bcharacters\b).*\b(?:INSERT|UPDATE|DELETE|REPLACE)\b", re.I)
+_NOTES_GM = re.compile(r"(?<![\w])\.(?:learn|aura)\s")
+_NOTES_REF = re.compile(r"docs/evidence/([\w.-]+)|\b([a-z]+\d{3,4})\b")
+
+
+def _notes_repo():
+    """The clone whose committed `bots` branch holds docs/evidence (env ROADMAP_NOTES_REPO; else ./trinitycore
+    of the root, else the main checkout's, for a worktree)."""
+    cands = [os.environ.get("ROADMAP_NOTES_REPO"), os.path.join(_root, "trinitycore")]
+    try:
+        common = subprocess.run(["git", "-C", _root, "rev-parse", "--git-common-dir"], capture_output=True, text=True, timeout=10).stdout.strip()
+        if common:
+            cands.append(os.path.join(os.path.dirname(os.path.abspath(os.path.join(_root, common))), "trinitycore"))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return next((c for c in cands if c and os.path.isdir(c)), None)
+
+
+def _notes_warnings(body):
+    """Warn for each cited evidence set whose NOTES.md (committed `bots` branch) records a characters-DB
+    write or .learn/.aura staging: the <engine> rules forbid that recipe (item 698). Missing = skip."""
+    sets = []
+    for m in _NOTES_REF.finditer(body):
+        name = m.group(1) or m.group(2)
+        name = re.sub(r"/NOTES\.md$", "", name or "")
+        if name and name not in sets:
+            sets.append(name)
+    repo = _notes_repo() if sets else None
+    out = []
+    for name in sets[:40]:
+        if not repo:
+            break
+        try:
+            r = subprocess.run(["git", "-C", repo, "show", f"bots:docs/evidence/{name}/NOTES.md"],
+                               capture_output=True, text=True, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if r.returncode != 0:
+            continue
+        for n, line in enumerate(r.stdout.splitlines(), 1):
+            if _NOTES_WRITE.search(line) or _NOTES_GM.search(line):
+                out.append(f"docs/evidence/{name}/NOTES.md:{n}: this NOTES records a staging recipe the <engine> rules "
+                           "forbid; do not cite it as a how-to")
+                break
+    return out
+
+
 def brief_check(body, agent=None):
     """THE brief format rule (delegate reuses it through `roadmap brief check N --agent A`'s exit status).
     Returns (errors, warnings). HARD: sections Goal, Files, Acceptance, Do not touch; Acceptance must
@@ -2343,6 +2390,7 @@ def brief_check(body, agent=None):
         warnings.append("no `## Source map` section (file:line and function names for the executor)")
     if find("Prior evidence") is None and "docs/evidence/" not in body:
         warnings.append("no `## Prior evidence` section and no docs/evidence/ reference")
+    warnings.extend(_notes_warnings(body))
     if agent in STAGED_AGENTS:
         errors.extend(_staging_errors(body, find))
     elif not agent:
