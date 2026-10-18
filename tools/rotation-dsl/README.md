@@ -40,6 +40,8 @@ action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
          | 'noop'                                    # fire nothing (an explicit idle rung)
          | 'cancel_cast'                             # interrupt the bot's in-flight cast
                                                      # (no id, no target)
+         | 'use_item' category                       # item 666: drink|food|heal_potion|
+                                                     # mana_potion|healthstone, on the bot itself
 empower := 'empower' number                         # item 516: release an empower spell at
                                                      # rank N (omitted = max); literal id only;
                                                      # the engine refuses a non-empower spell or
@@ -100,6 +102,12 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   (`DoCancelHealForSwap` in 7 specs: Disc/Holy Priest, Mistweaver, Holy Paladin, Resto Druid, …).
   The engine implements it as `ActionKind::CancelCast` (an engine-slice addition, exactly like
   `noop`'s `ActionKind::Noop`); the declared side lives here.
+* **`use_item <category>`** (item 666, 471 Phase 2) uses the strongest usable item of a consumable
+  category (`drink`, `food`, `heal_potion`, `mana_potion`, `healthstone`; `ITEM_CATEGORIES` in
+  `dslcheck.py`) from the bot's bags on the bot itself, and falls through to the next rule when none
+  is usable (empty bags, item cooldown, its aura already up). No item id and no target: the engine
+  picks the item, so vendor stock (Phase 3) needs no DSL change. The rules are in
+  `_shared/recovery.dsl`; `self_mana_pct` (100 for a bot without mana) is its companion gate.
 * **A pointer gate is a target.** A gate `dsl_vocab.GATES` declares `kind == 'ptr'` is both an
   expression atom (its truthiness, e.g. `lowest_friend`) and a valid action target - `cast 774
   lowest_friend` is the same production as `cast 774 victim`. The parser derives the target set

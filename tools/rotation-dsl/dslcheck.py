@@ -45,6 +45,10 @@ rotation at the next boot (measured 2026-09-30).
                                                         # the spell is an empower and N is in range
              | 'start_attack' target ('else' target)*
              | 'noop'                                   # fire nothing (an explicit idle rung)
+             | 'use_item' category                      # item 666: use the strongest usable
+                                                        # bag item of the category on the bot
+                                                        # itself; falls through when none is
+                                                        # usable (empty bags, cooldown)
              | 'cancel_cast'                            # interrupt the bot's in-flight cast;
                                                         # an engine verb (no id, no target)
     target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
@@ -103,7 +107,11 @@ TARGETS = frozenset((
 # (its truthiness) and an action target. `dsl_vocab.GATES` is the single source: a new pointer
 # gate is added once and both positions accept it. One rule, no per-token list.
 POINTER_GATES = frozenset(name for name, (kind, _arity) in GATES.items() if kind == "ptr")
-ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "cancel_cast"))
+ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "cancel_cast",
+                     "use_item"))
+# Item 666: the consumable categories `use_item` takes; the engine picks the strongest usable item
+# of the category in the bot's bags (user 2026-10-16 'Best the vendor sells').
+ITEM_CATEGORIES = frozenset(("drink", "food", "heal_potion", "mana_potion", "healthstone"))
 # The aggregate forms: `any` / `count` reduce to a bool / an int, while `first` *returns* the first
 # element of the set matching the expr (a unit) - which is why it is legal in target position too.
 QUANTIFIERS = frozenset(("any", "count", "first"))
@@ -452,6 +460,13 @@ class _Parser:
         if verb in ("noop", "cancel_cast"):
             # Both are no-argument verbs: `noop` fires nothing (an explicit idle rung), and
             # `cancel_cast` interrupts the bot's in-flight cast - neither takes an id or a target.
+            return
+        if verb == "use_item":
+            # Item 666: one category name, no target - the item is always used on the bot itself.
+            if self.kind() != "name" or self.text() not in ITEM_CATEGORIES:
+                raise SyntaxError(f"use_item needs a category (one of {sorted(ITEM_CATEGORIES)}), "
+                                  f"got {self.text()!r}")
+            self.take()
             return
         if verb == "start_attack":
             self.target()
