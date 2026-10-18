@@ -399,3 +399,107 @@ def item_edges(rows, fname, aliases=None):
                         float(m.group("y")))
             out.append(RawEdge(dst=node, faction=fac, **common))
     return out
+
+
+# --- LibTaxi data.lua (item 685) ------------------------------------------------------------------------
+
+TP_ZONE_RE = re.compile(r"^\s*\[\s*(['\"])(.+?)\1\s*\]\s*=\s*\{")
+TP_CONT_RE = re.compile(r"^\s*data\.taxipoints\[(\d+)\]\s*=\s*\{")
+FC_CONT_RE = re.compile(r"^\s*data\.flightcost\[(\d+)\]\s*=\s*\{")
+
+
+@dataclass
+class TaxiPoint:
+    cont: int
+    zone: str
+    line: int
+    text: str                       # the row as written (comment stripped, trimmed)
+    f: dict = field(default_factory=dict)
+
+    @property
+    def node_id(self):
+        v = self.f.get("taxinodeID")
+        return int(v) if v is not None and re.fullmatch(r"-?\d+", v) else None
+
+    def num(self, key):
+        v = self.f.get(key)
+        return int(v) if v is not None and re.fullmatch(r"-?\d+", v) else None
+
+    @property
+    def name(self):
+        return lua_str(self.f.get("name")) or ""
+
+    @property
+    def faction(self):
+        return FAC.get((lua_str(self.f.get("faction")) or "B")[:1].upper(), 0)
+
+
+def parse_taxipoints(path):
+    """`data.taxipoints[cont]['Zone'] = { {name=..,npcid=..,x=..,y=..}, ... }` -> [TaxiPoint]."""
+    out, cont, zone = [], None, None
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for n, raw in enumerate(fh, 1):
+            code = strip_comment(raw).strip()
+            m = TP_CONT_RE.match(code)
+            if m:
+                cont, zone = int(m.group(1)), None
+                continue
+            if code.startswith("data.flightcost"):
+                break
+            m = TP_ZONE_RE.match(code)
+            if m and cont is not None:
+                zone = m.group(2)
+                continue
+            if cont is not None and zone is not None and code.startswith("{") and "name=" in code:
+                j = code.rfind("}")
+                f = {}
+                for part in split_top_level(code[1:j]):
+                    k, eq, v = part.partition("=")
+                    if eq:
+                        f[k.strip()] = v.strip()
+                out.append(TaxiPoint(cont, zone, n, code.rstrip(","), f))
+    return out
+
+
+@dataclass
+class FlightEdge:
+    cont: int
+    src: int
+    dst: int
+    cost: float
+    line: int                       # the `[dst] = cost` line
+    src_name: str = ""
+
+
+def parse_flightcost(path):
+    """`data.flightcost[cont] = { {nodeID=, name=, neighbors={[dst]=cost,...}}, ... }` -> [FlightEdge]."""
+    out, cont, node, name, in_nb = [], None, None, "", False
+    seen = False
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for n, raw in enumerate(fh, 1):
+            code = strip_comment(raw).strip()
+            m = FC_CONT_RE.match(code)
+            if m:
+                cont, seen = int(m.group(1)), True
+                continue
+            if not seen:
+                continue
+            if in_nb:
+                if code.startswith("}"):
+                    in_nb = False
+                    continue
+                m = re.match(r"\[\s*(-?\d+)\s*\]\s*=\s*(-?\d+(?:\.\d+)?)\s*,?$", code)
+                if m and node is not None:
+                    out.append(FlightEdge(cont, node, int(m.group(1)), float(m.group(2)), n, name))
+                continue
+            m = re.match(r"nodeID\s*=\s*(-?\d+)\s*,", code)
+            if m:
+                node, name = int(m.group(1)), ""
+                continue
+            m = re.match(r"name\s*=\s*(['\"])(.*)\1\s*,", code)
+            if m:
+                name = m.group(2)
+                continue
+            if re.match(r"neighbors\s*=\s*\{", code):
+                in_nb = not code.endswith("}") and not code.endswith("},")
+    return out
