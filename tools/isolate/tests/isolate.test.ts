@@ -2,7 +2,7 @@
  * Offline selftest for the isolate CLI (roadmap 380). Every fixture is a throwaway git repo in a temp
  * dir; cwd is the fixture, never the real repository. Run:
  *
- *     bun test tools/isolate/tests
+ *     bun test ./tools/isolate/tests
  *
  * The acceptance is the safety rule: `remove` must never delete unintegrated committed work just
  * because the worktree is clean, and `--force` (dirty files) and `--discard-unintegrated <tip>`

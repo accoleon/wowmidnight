@@ -1,7 +1,9 @@
 /**
  * Bun-test surface for the Claude Code PreToolUse worktree guard (roadmap 380). The full selftest is
  * `tools/hooks/tests/claude-pretooluse.ts` (run by `tools/tests/run-all.sh`); this file exists so
- * `bun test tools/hooks/tests` exercises the guard directly. Run: `bun test tools/hooks/tests`.
+ * `bun test ./tools/hooks/tests` exercises the guard directly. Run: `bun test ./tools/hooks/tests`
+ * (the `./` matters: a bare path is a name filter, so bun scans the whole checkout, runtime symlinks
+ * included, and hangs).
  */
 import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";

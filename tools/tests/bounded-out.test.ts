@@ -3,7 +3,7 @@
  * model-facing output contract (roadmap item 384). Same vectors as tools/tests/bounded-out.sh;
  * offline, no docker, no model.
  *
- *   bun test tools/tests/bounded-out.test.ts
+ *   bun test ./tools/tests/bounded-out.test.ts
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
