@@ -46,6 +46,43 @@ AGENTS.md is loaded for you, but here are the rules a slice can actually break:
   `tree/docs/evidence/README.md`.
 </contract>
 
+<engine>
+**This is a live MMO server with a real client attached, not a database with a viewer.** The
+worldserver keeps every online character in memory and writes it back on its own schedule (logout, the
+periodic save, `.save`/`saveall`). Breaking these rules has cost 50-minute runs and given evidence the
+user rejected (items 549, 636, 662, 664). The user, 2026-10-18: agents keep "breaking the game engine by
+attempting to use gm commands to do things that are _easily_ fixed by actually selecting talents or
+switching specs".
+- **Never write the `characters` database to change a character's state.** An `UPDATE`/`INSERT` to
+  `characters`, `character_spell`, `character_aura`, `character_talent`, `primarySpecialization`, ... while
+  the character is online is **overwritten by the next save**, and offline it skips whatever the core does
+  to reach that state (talent trees, spec spells, aura owners), so the spell may never be castable. A
+  `characters` read is a snapshot too: `saveall` first. `observe db` on `characters` is **read-only**.
+- **Get the state the way a player does.** Spec: switch it in the client. Talents: pick them in the
+  client (talent UI or the `C_ClassTalents`/`C_Traits` Lua API through `.wth eval`). A spell the
+  character should know: get it through its talent/spec/trainer. Stacks, procs, resources: play the normal
+  rotation at a training dummy. **Never** `.learn`, `.aura`, `.cast`, `.unaura`, `.modify power`, a DB spell or
+  aura row, or a bot strategy to stand in for that, and never put a test character under bot control
+  (`bots login`/`bots strategy`) when the brief says the client drives it.
+- **GM is setup outside the mechanic only**: `.go xyz`/teleport, `.npc add` a dummy or mobs, `.revive`,
+  `.cheat god`, `.modify hp`, `.cooldown` when the brief asks for it, `saveall`, `.levelup`. A world-DB change
+  (`spell_script_names`, `spell_proc`, creature rows) takes effect **only after a worldserver restart** (or
+  the matching `.reload`); never expect it to appear in a running server.
+- **Prove each setup step worked before you depend on it.** The game answers in milliseconds: after each
+  step, read it back from the client (`.wth eval <char> return IsPlayerSpell(N), UnitIsDead('player'),
+  UnitName('target'), GetSpecialization()`) or from a server log line. **Never send `./client.sh` output to
+  `/dev/null` in a loop that has not first passed 3 checked iterations**; a loop of N casts checks every
+  cast landed (a server log line per cast, or a client read) and aborts on the first miss.
+- **When the brief's method cannot be done, stop.** Commit what exists, write NOTES.md (what failed, the
+  exact read that shows it), hold the stack and hand back with **Blockers** filled in. Never switch to
+  another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
+  brief did not name is rejected and costs a second run.
+- **Check the clock and commit at milestones**: fix written, build green, counterfactual taken, sample
+  taken - each its own commit in the worktree. At **35 minutes** in, commit, write NOTES.md and hand back
+  whatever exists: the 50-minute cap is a hard kill that loses the report.
+</engine>
+
+
 <setup>
 - The task names a slice, or you create one: `wow_stack` with `op=new`, `slice=slice-<task>`, `bots=2`
   (add `withClient=true` only when the task needs the game client). `bots=N` is how many bots the

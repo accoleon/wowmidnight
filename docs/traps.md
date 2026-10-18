@@ -266,6 +266,18 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   live coordinates; otherwise `tools/observe/observe live console saveall`) and read the row after
   that.
 
+- **Never stage a character by writing the `characters` database or by GM shortcuts (items 549, 636, 662, 664).**
+  An online character lives in the worldserver's memory; an `UPDATE`/`INSERT` to `characters`,
+  `character_spell`, `character_aura` or `primarySpecialization` is overwritten by the next save (above),
+  and written offline it bypasses what the core does to reach that state - item 664's `INSERT
+  character_spell (4,204019)` for the talent spell Blessed Hammer was gone by the next read, so 80
+  client casts of it did nothing and the run timed out. `.learn`/`.aura`/`.cast` of the mechanic under
+  test bypass the same paths (item 662: 60x `.aura` to stage stacks, two timed-out runs). Spec and
+  talents are chosen **in the client**; stacks/procs come from the normal rotation at a dummy; GM is
+  only for setup outside the mechanic (teleport, spawn, revive, god mode). A world-DB row
+  (`spell_script_names`, `spell_proc`) binds at startup: restart (or `.reload`) after changing it.
+  Rule text: the `<engine>` block of `.claude/agents/wow_slice.md` (same in `.omp/`, `.pi/`).
+
 - **Never let a console line reach the worldserver's stdin: `feof(stdin)` halts the whole server
   (item 431).** `CliRunnable` stops the world on `else if (feof(stdin))
   World::StopNow(SHUTDOWN_EXIT_CODE)` (`trinitycore/src/server/worldserver/CommandLine/CliRunnable.cpp:174-176`).
