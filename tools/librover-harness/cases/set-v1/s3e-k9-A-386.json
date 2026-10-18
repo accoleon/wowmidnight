@@ -1,0 +1,61 @@
+{
+ "id": "s3e-k9-A-386",
+ "purpose": "edge 386 kind 9 (item) '' for Alliance (edge faction 0)",
+ "start": {
+  "map": 0,
+  "x": -8842.1,
+  "y": 626.0,
+  "z": 94.1
+ },
+ "dest": {
+  "map": 571,
+  "x": 5807.82,
+  "y": 588.366,
+  "z": 0.0
+ },
+ "player": {
+  "level": 90,
+  "faction": "Alliance",
+  "race": "Human",
+  "class": "Warrior",
+  "known_spells": [],
+  "items": {
+   "40585": 1
+  },
+  "completed_quests": [],
+  "active_quests": [],
+  "known_taxi_nodes": [],
+  "cooldowns": {},
+  "bind": {
+   "map": 0,
+   "x": -8842.1,
+   "y": 626.0,
+   "z": 94.1
+  },
+  "auras": []
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-18T06:42:10Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}

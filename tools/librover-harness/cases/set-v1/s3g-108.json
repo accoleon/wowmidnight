@@ -1,0 +1,59 @@
+{
+ "id": "s3g-108",
+ "purpose": "guide start point: first step of Leveling Guides\\\\Starter Guides\\\\Zandalari Troll Starter to the first step of Leveling Guides\\\\Dragonflight (10-70)\\\\The Coalition of Flames (Horde L74, band 70-79)",
+ "start": {
+  "map": 1642,
+  "x": -1137.22,
+  "y": 805.097,
+  "z": 0.0
+ },
+ "dest": {
+  "map": 2444,
+  "x": -1192.55,
+  "y": 5409.03,
+  "z": 0.0
+ },
+ "player": {
+  "level": 74,
+  "faction": "Horde",
+  "race": "Orc",
+  "class": "Warrior",
+  "known_spells": [],
+  "items": {},
+  "completed_quests": [],
+  "active_quests": [],
+  "known_taxi_nodes": [],
+  "cooldowns": {},
+  "bind": {
+   "map": 1,
+   "x": 1630.0,
+   "y": -4400.0,
+   "z": 20.0
+  },
+  "auras": []
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-18T06:42:10Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}

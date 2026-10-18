@@ -151,3 +151,26 @@ Counterfactual (case 1 with `active_events` flipped to `[]`, then restored):
 - `harness smoke` expectations are a Lua-oracle contract; 683 should run the same `.expect.json` against the C++ route (`found`, `must_use`,
   `must_not_use` are oracle-independent).
 - `HBDragons.lua` shim not loaded; `C_Map.GetMapGroupID/GetMapGroupMembersInfo` nil; `MapCoords.lua` fix-ups not replicated.
+
+## 682 case set (`gen-cases`, `cases/set-v1/`)
+
+Frozen set: 510 cases (s1 57, s2 297, s3g 120, s3e 36), 3.0 MB, built from the main-session snapshot of 2026-10-18 06:42:10 UTC
+(`stacks/evidence-archive-2026-10-17/i682-snapshot`, not committed; `gen-cases snapshot --target live --out DIR` reproduces the layout
+from `snapshot-queries.tsv` and is the main session's to run) with seed 682. `gen-cases build` is deterministic (rebuild = empty `git status`);
+`gen-cases check` schema-validates and prints `set-v1: N/N schema-valid` + one `coverage:` line. `manifest.json` has per case
+`source` (s1/s2/s3g/s3e), `class` (A/B/C/D/677/other, bot-next-step, guide-start, k<kind>), `faction`, `band`, `cross_map`
+(+ `hop` / `edge`). `coverage.md` has the tables, the edge-kind x faction matrix (one miss: kind 6 zeppelin has no Alliance edge) and the fill note.
+
+Rules as built:
+- **Player state**: s1/s2 from the snapshot tables (spells with `disabled=0`, items summed by entry over all bags, rewarded quests `active=1`,
+  all `character_queststatus` rows as active, taxi nodes = bit `i` of byte `j` of `taximask` -> node `8j+i+1`, cooldown remaining = `time` - snapshot unix, expired dropped,
+  homebind, auras). Race -> faction table in the tool (ChrRaces `Alliance` field: 0 Alliance, 1 Horde); 145 of the 146 bots are Alliance, so s1/s2 are almost all Alliance.
+  s3: Human/Orc Warrior, empty state, bind Stormwind inn (case_b) / Orgrimmar (smoke-08), level = band midpoint (or the guide's `level_min` when higher); edge cases L90
+  (the edge `gate_id` is an opaque hash, so a lower-level gate is not decoded). Edge kind 8 puts `db_ref_id` (the spell) in `known_spells`, kind 9 with `db_ref_type` 5 puts the item in `items`; the start is the faction bind. Other edges start 30 yd (+x) from `src_*`.
+- **s2**: guide = `route_key` of the bot's latest `bot_route_history` row, steps with `world_x` (faction rows = bot faction, else Both), anchor = nearest same-map step (else lowest `step_order`), the next 2 steps >200 yd from the previously chosen one or on another map. z of every guide-step destination is 0.0.
+  Fill: 469 cases came out of the rules, so 41 third-step `s2-<bot>-3` cases top the set up to 510.
+- **s1**: 272 distinct (bot, hop) pairs, classified A (entries 411616/414929), B (420909/420910), D (293894), other; sampled one bot first. Hop dest map = `bot_travel_edge.dst_map` for hop ids < 2^31, else from the title (Stormwind 0, Orgrimmar 1, Hellfire 530); the dest is the next guide step on that map. Class C (no cross-map log lines exist) = bots on a Deepholm/Thaldraszus guide, dest = the guide's first step. 677 = the four Ironforge bots x Blasted Lands steps 36/45 (Alliance rows).
+  Class B/other coverage is small because the log's biggest B-like hits (420913, 420982...) are in `other`.
+- **s3g**: 12 per faction x band (10-29..80-90) from guides whose level range overlaps the band; "Both" guides go to a faction by a stable hash. Dest = first step of another usable guide in a different (map, area).
+
+For 683: the set is oracle-neutral (no expectations, no route); a case's `purpose` names what it is meant to exercise. `known_taxi_nodes` for s1/s2 are the real node ids, which the harness marks `known=true` only. s2/s1 dest z = 0.0 and several starts are indoors/instance positions (maps 369, 609, 646...), so expect UNSTUBBED or no-route outcomes there.

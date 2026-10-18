@@ -1,0 +1,59 @@
+{
+ "id": "s3g-91",
+ "purpose": "guide start point: first step of Leveling Guides\\\\Draenor (10-70)\\\\Garrisons\\\\Garrison Buildings\\\\Medium Buildings\\\\Gladiator's Sanctum to the first step of Leveling Guides\\\\The War Within (70-80)\\\\Story Campaigns\\\\The War Within Campaign (Horde L64, band 60-69)",
+ "start": {
+  "map": 1116,
+  "x": 5530.0,
+  "y": 4564.0,
+  "z": 0.0
+ },
+ "dest": {
+  "map": 2552,
+  "x": 2678.26,
+  "y": -2528.52,
+  "z": 0.0
+ },
+ "player": {
+  "level": 64,
+  "faction": "Horde",
+  "race": "Orc",
+  "class": "Warrior",
+  "known_spells": [],
+  "items": {},
+  "completed_quests": [],
+  "active_quests": [],
+  "known_taxi_nodes": [],
+  "cooldowns": {},
+  "bind": {
+   "map": 1,
+   "x": 1630.0,
+   "y": -4400.0,
+   "z": 20.0
+  },
+  "auras": []
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-18T06:42:10Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}

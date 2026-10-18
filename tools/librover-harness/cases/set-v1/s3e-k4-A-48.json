@@ -1,0 +1,59 @@
+{
+ "id": "s3e-k4-A-48",
+ "purpose": "edge 48 kind 4 (gossip) 'Talk to Pathscribe Roh-Avonavi Tell him 'I need to get back ' for Alliance (edge faction 0)",
+ "start": {
+  "map": 2222,
+  "x": -1875.84,
+  "y": 1210.5,
+  "z": 0.0
+ },
+ "dest": {
+  "map": 2222,
+  "x": -5215.21,
+  "y": -536.164,
+  "z": 0.0
+ },
+ "player": {
+  "level": 90,
+  "faction": "Alliance",
+  "race": "Human",
+  "class": "Warrior",
+  "known_spells": [],
+  "items": {},
+  "completed_quests": [],
+  "active_quests": [],
+  "known_taxi_nodes": [],
+  "cooldowns": {},
+  "bind": {
+   "map": 0,
+   "x": -8842.1,
+   "y": 626.0,
+   "z": 94.1
+  },
+  "auras": []
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-18T06:42:10Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}
