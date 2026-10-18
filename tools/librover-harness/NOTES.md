@@ -29,7 +29,7 @@ The engine starts from the baked neighbourhood cache (version 728 == data versio
 
 Every global not stubbed raises `UNSTUBBED: <name>` (metatable `__index` on the env, on `ZGV`, `ZGV.db*`, `ZGV.Parser.*`,
 `ZGV.MapCoords`, `ZGV.Localizers`, `C_*` tables). Names the engine only tests for existence are in `NIL_OK`
-(`loader.lua`; incl. `LibStub`, `C_Garrison`, `DEBUG_MATCHING`, `PlayerGetTimerunningSeasonID`).
+(`loader.lua`; incl. `LibStub`, `DEBUG_MATCHING`, `PlayerGetTimerunningSeasonID`).
 
 Driving: `_StartupThread` is stepped with `Lib:StartupStep(50)` until the thread dies (12 steps); the search is
 `Lib:FindPath(0,..)` (am=0 = "the player", via the `GetBestMapForUnit`/`GetPlayerMapPosition`/`UnitPosition` stubs on
@@ -86,7 +86,7 @@ isevent` + `ZGV:FindEvent` (case `world.active_events`, upper-cased like `Parser
 Defaulted ("false/zero", s4a last rows): on ground (`UnitOnTaxi/IsFlying/IsSwimming/IsSubmerged/IsIndoors` false,
 `GetUnitSpeed` 0,7,7,4.72), `C_PlayerInfo.GetGlidingInfo` false, reputation zero (`C_Reputation.GetFactionDataByID`, `ZGV:GetReputation`), `GetAchievementInfo`
 not earned, covenants false, `C_Traits.GetConfigIDByTreeID` nil, no house (`C_Housing`, `C_HousingNeighborhood`,
-`ZGV.Modules.Housing.House` nil), `C_Garrison` absent.
+`ZGV.Modules.Housing.House` nil), `C_Garrison.GetGarrisonInfo` nil (no garrison; item 713, was the whole table absent).
 
 ## What 681 did (profile drives the stubs; smoke cases)
 
@@ -216,3 +216,22 @@ load, hence the per-faction character and `faction_mismatch`; a user Zygor trave
 Left for 687: the C_Map world vector order (`toVec/fromVec` in Rover.lua assumes `x = TC y, y = TC x`; confirm live, it is the one
 place to flip); the real `C_Map.GetMapPosFromWorldPos` picking the UiMap the harness' `world_to_ui` heuristic picked; reply paging
 if a route exceeds the cap; running set-v1 and diffing `lua~client`.
+
+## 713 (taxi oracle: LibTaxi:Startup runs)
+
+Before 713 the harness never ran `LibTaxi:Startup` (`LibTaxi-1.0.lua:131-183`, called at `ZygorGuidesViewer.lua:824`), so
+`MergeData` never gave a node `taxicosts` (`:927`) and LibRover's `InitializeTaxis` (`LibRover-1.0.lua:1197-1201`) linked
+0 of 620 taxi nodes: every set-v1 route had 0 taxi hops. Its `ZGV.CoroPairs` stub was also `pairs(t)`, which ignores the
+`IterateCZNN` iterator MergeData walks; it is now the real coroutine iterator (`Functions.lua:655-663`).
+
+`API.drive` now runs the real `Startup({})` before `Lib:DoStartup()` (the order the addon runs them in; Startup also sets
+the file's `ZGV`/`LibRover` locals, so its steps cannot be called alone). Its UI-only steps are no-ops:
+`ImportTaxiDataFromGame` (open taxi map scan), `HookMapChange`, `HookTaxiAborts`, `HookTakeTaxiNode`. New stubs it needs:
+`ZGV.AddMessageHandler`, `ZGV.DIR`, `ZGV.db.global.taxitimes`, `ZGV.Pointer:SanitizePhase` (identity, as the real one).
+The save is empty, so `MarkKnownTaxis` leaves `known` nil; `player.known_taxi_nodes` is applied after startup as before,
+now also matching the `taxinodeID`s MergeData filled in. The log line `taxi nodes N taxi links L with-taxicosts C` is the
+diagnostic: s1-A-Jethro-12 gives `620 / 2898 / 617` (live `bot_travel_edge` kind 11 = 2923), known marked 222/225.
+
+Set-v1 route-all after 713 (2026-10-18, 8m27s): 510 routes, 372 found / 138 not (was 370/140), 205 routes with a taxi
+hop, 574 taxi hops (was 0); other hops walk 1346, portal 272, zeppelin 18, hearth 17, ship 15, fly 10, item 3; 0 UNSTUBBED.
+A taxi-linked route reached the Lunarfall portal `{cond:}` (data_transit.lua:2094), so `C_Garrison` is a stub, not NIL_OK.

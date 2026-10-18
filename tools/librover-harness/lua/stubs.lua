@@ -53,7 +53,7 @@ function G.plumbing()
        debug_librover_flightpandaria = true, debug_librover_flightdraenor = true, debug_librover_flightlegion = true,
        debug_librover_flightbfa = true, debug_librover_flightsl = true, debug_librover_dragonriding = true}),
     char = {},                                   -- SavedVariables: a fresh character (no BakedCache, no house, no cantrip spots)
-    global = loud("ZGV.db.global", {travelmode = 3}),
+    global = loud("ZGV.db.global", {travelmode = 3, taxitimes = {}}),   -- taxitimes: LibTaxi:Startup (LibTaxi-1.0.lua:176)
   })
   ZGV.startups = {}
   ZGV.Modules = {Housing = {}}                 -- Housing.House == nil: the character owns no house
@@ -64,7 +64,10 @@ function G.plumbing()
   ZGV.Debug = function() end
   ZGV.ShowWaypoints = function() end
   ZGV.SendMessage = function() end
-  ZGV.Pointer = loud("ZGV.Pointer", {PathFoundHandler = function() end, phasedMaps = {}, GetDefaultStepDist = function() return 5 end})
+  ZGV.Pointer = loud("ZGV.Pointer", {PathFoundHandler = function() end, phasedMaps = {}, GetDefaultStepDist = function() return 5 end,
+    SanitizePhase = function(_, map) return map end})   -- the real one returns map first (Pointer.lua:629-630)
+  ZGV.AddMessageHandler = function() end   -- LibTaxi:Startup registers a gossip handler (LibTaxi-1.0.lua:149); no gossip here
+  ZGV.DIR = "Interface\\AddOns\\ZygorGuidesViewer"   -- only builds a chat logo string (LibTaxi-1.0.lua:174)
   ZGV.Parser = loud("ZGV.Parser", {
     apply_colours = function(s) return s end,
     ConditionEnv = loud("ZGV.Parser.ConditionEnv", {}),
@@ -85,8 +88,13 @@ function G.plumbing()
   end
   ZGV.TableKeys = function(t) local o = {} for k in pairs(t) do o[#o + 1] = k end return o end
   ZGV.ChainCall = function(obj) return setmetatable({}, {__index = function(_, k) return function(_, ...) obj[k](obj, ...) return _ end end}) end
-  ZGV.CoroPairs = function(t, ...) return pairs(t) end
+  -- the real one (Functions.lua:655-663): iterate T through corofun's yields (LibTaxi's IterateCZNN yields c,z,n,node)
+  local function CoroNext(w) local ok, a, b, c, d, e, f, g, h = coroutine.resume(w.coro, w.T) if not ok then return nil end return a, b, c, d, e, f, g, h end
+  ZGV.CoroPairs = function(T, corofun) return CoroNext, {T = T, coro = coroutine.create(corofun)}, nil end
   E.C_Housing = loud("C_Housing", {GetVisitCooldownInfo = function() return nil end})   -- data_items.lua:258 captures it; no house in the profile
+  -- no garrison in the profile: GetGarrisonInfo is nil as for a character without one (LibRover-1.0.lua:2172, and the
+  -- Lunarfall portal {cond:} at data_transit.lua:2094 a taxi-linked route reaches since 713)
+  E.C_Garrison = loud("C_Garrison", {GetGarrisonInfo = function() return nil end})
   E.C_HousingNeighborhood = loud("C_HousingNeighborhood", {GetNeighborhoodMapData = function() return {} end})   -- owns no plot
   E.BASE_MOVEMENT_SPEED = 7
   E.ERR_NEWTAXIPATH = "You have learned a new flight path."
@@ -520,6 +528,14 @@ end
 function API.drive(case)
   local Lib = E.LibRover
   Lib.UpdateConfig = function(self) for k, v in pairs(ctx.config) do self.cfg[k] = v end end
+  -- LibTaxi:Startup (LibTaxi-1.0.lua:131-183), which the addon runs before LibRover's startup thread reaches
+  -- InitializeTaxis (ZygorGuidesViewer.lua:824): its MergeData gives each taxi node its taxinodeID and taxicosts (:927),
+  -- the neighbour table LibRover links taxis by (LibRover-1.0.lua:1197-1201). The real Startup runs (it also sets the
+  -- file's ZGV/LibRover locals); its UI-only steps (open-map import, map/taxi hooks) are no-ops here. The save starts
+  -- empty (a fresh SavedVariables), so MarkKnownTaxis leaves known nil; known ids are marked below.
+  local LT = E.LibStub("LibTaxi-1.0")
+  for _, m in ipairs{"ImportTaxiDataFromGame", "HookMapChange", "HookTaxiAborts", "HookTakeTaxiNode"} do LT[m] = function() end end
+  LT:Startup({})
   Lib:DoStartup()
   local frames = 0
   while Lib.startup_thread do
@@ -542,6 +558,12 @@ function API.drive(case)
     if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then node.known = true marked = marked + 1 end
   end
   H.log("known taxi nodes marked " .. marked .. "/" .. #ctx.player.known_taxi_nodes)
+  local tlinks, tcosts = 0, 0
+  for _, node in ipairs(Lib.nodes.taxi) do
+    if node.taxicosts then tcosts = tcosts + 1 end
+    for _, np in ipairs(node.n or {}) do if np[2] and np[2].mode == "taxi" then tlinks = tlinks + 1 end end
+  end
+  H.log("taxi nodes " .. #Lib.nodes.taxi .. " taxi links " .. tlinks .. " with-taxicosts " .. tcosts)
   H.log("startup frames " .. frames .. " ready=" .. tostring(Lib.ready))
 
   local bm, bu, bv = API.world_to_ui(case.dest.map, case.dest.x, case.dest.y)
