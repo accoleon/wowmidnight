@@ -827,6 +827,10 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
 - **Bots are ordinary saved characters** with their own game account (`<bnetId>#1`, `#2`, … under the
   shared `Bot.Test.Email` bnet account; `EnsureBotGameAccount` reuses an existing/empty one), so they
   survive restarts; only the in-memory sessions are recreated when `Bot.Enabled` starts.
+- **A bot's route cursor is cached in memory**: `ResumeRouteCursor` reads `BotMgr::_botRoutes`, not
+  `character_bot_route`, so a `DELETE` of the row alone does not reset a route - the bot resumes the old
+  route and can ping-pong (item 522: hearthed back to the start map). Clear it with
+  `sBotMgr->SaveBotRoute(guid, "", 0, "")`; `TryStartFastForward` (item 519) still only deletes the row.
 
 ## Log-reading guardrails and work.sh integration
 
