@@ -2875,11 +2875,21 @@ def _dispatch_line(d):
         bits.append(f"exit {d['exit_code']}")
     if d.get("error"):
         bits.append(f"error: {d['error'][:100]}")
+    if d["state"] == "ready":
+        _, gate = _gate_errors(d["num"], d["agent"])
+        if gate:
+            bits.append(f"STALE (launch will refuse): {gate[0][:140]}")
     return "  ".join(bits)
 
 
 def _dispatch_statusline(rows):
-    return " ".join(("run" if d["state"] == "running" else d["state"].rstrip("?")) + f":{d['num']}" for d in rows)
+    def label(d):
+        if d["state"] == "running":
+            return "run"
+        if d["state"] == "ready" and _gate_errors(d["num"], d["agent"])[1]:
+            return "stale"   # item 571: readied before a gate tightened; launch refuses it
+        return d["state"].rstrip("?")
+    return " ".join(f"{label(d)}:{d['num']}" for d in rows)
 
 
 def _prompt_item(text, open_items):
@@ -2936,7 +2946,14 @@ def _prompt_context(root):
     d = _dispatch_row(root, num)
     brief, errors = _brief_state(num, d["agent"] if d else None)
     if d and d["state"] == "ready":
-        return head + (f"dispatch=ready (brief rev {d['brief_rev']}, check pass) -> tell the user "
+        _, gate = _gate_errors(num, d["agent"])
+        if gate:
+            return head + (f"dispatch=ready but STALE - launch will refuse: {gate[0][:160]} -> fix it (new brief rev / "
+                           f"vplan set), then dispatch ready {num} again; do NOT tell the user /dispatch {num}")
+        if brief["rev"] != d["brief_rev"]:
+            return head + (f"dispatch=ready but STALE - brief is rev {brief['rev']}, readied at rev {d['brief_rev']} "
+                           f"-> dispatch ready {num} again; do NOT tell the user /dispatch {num}")
+        return head + (f"dispatch=ready (brief rev {d['brief_rev']}, brief + vplan gates pass now) -> tell the user "
                        f"/dispatch {num} and stop")
     if d and d["state"] == "running":
         return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
@@ -2951,7 +2968,10 @@ def _prompt_context(root):
                        if lifecycle == "in-progress" else "no brief -> grill + write the brief")
     if errors:
         return head + f"dispatch=none, brief rev {brief['rev']} check FAIL ({errors[0]}) -> grill + write the brief"
-    return head + (f"dispatch=none, brief rev {brief['rev']} check pass -> confirm with the user, then "
+    if not _vplan_rows(num):
+        return head + (f"dispatch=none, brief rev {brief['rev']} check pass (no --agent gate), no vplan -> grill the "
+                       f"plan, roadmap vplan set {num}, then dispatch ready {num} --agent A --model M")
+    return head + (f"dispatch=none, brief rev {brief['rev']} check pass (no --agent gate) -> confirm with the user, then "
                    f"roadmap dispatch ready {num} --agent wow_tooling|wow_slice --model M")
 
 
@@ -3070,21 +3090,31 @@ def _dependency_gate(num):
             + "; land the dependencies first")
 
 
-def _dispatch_gate(num, agent):
-    """The ready-time gates, shared by `dispatch ready` and `dispatch launch` (item 673): the brief passes
-    `brief check` for the agent and the latest vplan passes `vplan check`. Exits 2 with the findings; returns the brief."""
+def _gate_errors(num, agent):
+    """The ready-time gates as data: -> (brief or None, [finding]). The brief passes `brief check` for the
+    agent and the latest vplan passes `vplan check`. Re-run on every read of a ready row (item 571: a row
+    readied before a gate tightened kept reporting "check pass" while launch refused it)."""
     brief, errors = _brief_state(num, agent)
     if brief is None:
-        die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
+        return None, [f"item {num} has no brief (write one: roadmap brief set {num} --file F)"]
     if errors:
-        die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
+        return brief, [f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors)]
     plan = (_vplan_rows(num) or [None])[-1]
     if plan is None:
-        die_usage(f"item {num} has no live-verification plan (grill it, then "
-                  f"`roadmap vplan set {num} --verdict auto|human --file F`)")
+        return brief, [f"item {num} has no live-verification plan (grill it, then "
+                       f"`roadmap vplan set {num} --verdict auto|human --file F`)"]
     perrors = vplan_check(plan["body"], plan["verdict"])
     if perrors:
-        die_usage(f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors))
+        return brief, [f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors)]
+    return brief, []
+
+
+def _dispatch_gate(num, agent):
+    """The ready-time gates, shared by `dispatch ready` and `dispatch launch` (item 673). Exits 2 with the
+    findings; returns the brief."""
+    brief, errors = _gate_errors(num, agent)
+    if errors:
+        die_usage(errors[0])
     return brief
 
 

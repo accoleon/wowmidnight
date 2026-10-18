@@ -917,7 +917,14 @@ check "a failed run is ready-for-review (item 602)" "ready-for-review" "$("$TOOL
 
 # prompt-context: ready / none (no brief, failing brief)
 printf '%s' '{"prompt": "work on 16"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
-contains "prompt-context for ready" "dispatch=ready (brief rev 1, check pass) -> tell the user /dispatch 16 and stop" "$(cat "$TMP/pc.out")"
+contains "prompt-context for ready" "dispatch=ready (brief rev 1, brief + vplan gates pass now) -> tell the user /dispatch 16 and stop" "$(cat "$TMP/pc.out")"
+# item 571: a row readied before a gate tightened (here: its plan gone) is reported STALE, never "pass"
+sqlite3 "$DR/roadmap/items.sqlite" "CREATE TABLE vp16 AS SELECT * FROM item_verify_plans WHERE num=16; DELETE FROM item_verify_plans WHERE num=16"
+printf '%s' '{"prompt": "item 16"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+contains "prompt-context for a stale ready row" "dispatch=ready but STALE - launch will refuse: item 16 has no live-verification plan" "$(cat "$TMP/pc.out")"
+contains "a stale ready row is never sent to /dispatch" "do NOT tell the user /dispatch 16" "$(cat "$TMP/pc.out")"
+contains "status flags a stale ready row" "STALE (launch will refuse)" "$("${D[@]}" status 16)"
+sqlite3 "$DR/roadmap/items.sqlite" "INSERT INTO item_verify_plans SELECT * FROM vp16; DROP TABLE vp16"
 printf '%s' '{"prompt": "#15 please"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
 contains "prompt-context for none with a passing brief" "dispatch=none, brief rev 1 check pass" "$(cat "$TMP/pc.out")"
 printf '%s\n' "## Goal" "x" | "$TOOL" --root "$DR" brief set 15 --file - >/dev/null
@@ -987,7 +994,7 @@ python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELET
 export WOW_STATE_DIR="$TMP/state673"; export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
 run "${L[@]}" launch 12; exit_is "launch re-checks the vplan gate" 2 "$RC"
 contains "launch names the finding" "no live-verification plan" "$OUT"
-check "the refused launch left the row ready" "ready:12" "$("${L[@]}" status --line)"
+check "the refused launch left the row ready, shown stale (item 571)" "stale:12" "$("${L[@]}" status --line)"
 [ -e "$WOW_STATE_DIR/dispatch" ] && { printf 'FAIL  refused launch made a log dir\n' >&2; FAILED=1; } || printf 'PASS  refused launch made no log\n'
 # reconcile backstop: a dead running row carries the last log line
 printf 'first\n\ndelegate: item 12 has no passing brief; nothing launched\n\n' >"$TMP/dead673.log"
