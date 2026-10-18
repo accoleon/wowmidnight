@@ -41,7 +41,7 @@ TOKEN_RE = re.compile(r"""\s*(?:
 )""", re.X)
 
 KEYWORDS = {"and", "or", "not"}
-PREFIXES = ("ZGV.Parser.ConditionEnv.", "ZGV:", "ZGV.", "LibRover:", "LibRover.", "ConditionEnv.", "C_QuestLog.")
+PREFIXES = ("ZGV.Parser.ConditionEnv.", "ZGV:", "ZGV.", "LibRover:", "LibRover.", "ConditionEnv.", "C_QuestLog.", "C_UnitAuras.")
 GARRISON_RE = re.compile(r"C_Garrison\.GetGarrisonInfo\(.*?\)\s*==\s*\d+")
 LOCAL_C_RE = re.compile(r"\blocal\s+(\w+)\s*=\s*ZGV\.Parser\.ConditionEnv\b\s*")
 LOCAL_M_RE = re.compile(r"\blocal\s+(\w+)\s*=\s*ZGV\.CurrentMapID\b\s*")

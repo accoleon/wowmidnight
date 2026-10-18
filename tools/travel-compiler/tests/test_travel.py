@@ -25,6 +25,7 @@ import travel_data as D      # noqa: E402
 import travel_db as DB       # noqa: E402
 import travel_vocab as V     # noqa: E402
 import compile_travel as T   # noqa: E402
+import travel_meta as M      # noqa: E402
 
 # UiMapXMapArt rows (PhaseID, UiMapArtID) the real DB2 has for UiMap 62 (Darkshore) and 17 (Blasted Lands)
 MAPART = {62: [(0, 67), (12608, 1176)], 81: [(0, 86), (9491, 962)], 17: [(0, 18), (2801, 628), (3146, 628), (4193, 628)]}
@@ -525,7 +526,8 @@ def _pin_tree(tmp_path, ver="9.6", nodes=728):
     (addon / "Libs-Retail/LibTaxi-1.0").mkdir(parents=True)
     (addon / "ZygorGuidesViewer.toc").write_text(f"## Title: Z\n## Version: {ver}\n")
     (addon / "Libs-Retail/LibRover-1.0/data.lua").write_text(f"data.version={{\n nodes_version = {nodes},\n}}\n")
-    for n in ("data_transit.lua", "data_dungeons.lua", "data_items.lua"):
+    for n in ("data_transit.lua", "data_dungeons.lua", "data_items.lua", "data_borders.lua", "data_floorcrossings.lua",
+              "data_indoors.lua", "data_inns.lua", "data_advanced.lua"):
         (addon / "Libs-Retail/LibRover-1.0" / n).write_text("-- " + n)
     (addon / "Libs-Retail/LibTaxi-1.0/data.lua").write_text(TAXI_LUA)
     return addon
@@ -535,7 +537,7 @@ def test_pin_roundtrip_and_mismatch(tmp_path):
     addon = _pin_tree(tmp_path)
     pin = tmp_path / "pin.json"
     got = M.write_pin(pin, addon)
-    assert got["toc_version"] == "9.6" and got["nodes_version"] == 728 and len(got["files"]) == 6
+    assert got["toc_version"] == "9.6" and got["nodes_version"] == 728 and len(got["files"]) == 11
     assert M.check_pin(pin, addon) == []
     (addon / "Libs-Retail/LibTaxi-1.0/data.lua").write_text(TAXI_LUA + "-- changed\n")
     bad = M.check_pin(pin, addon)
@@ -665,6 +667,357 @@ def test_cli_pin_mismatch_and_bad_overlay_exit_1(tmp_path):
     proc = subprocess.run(cmd[:-4] + ["--no-pin", "--overlay", str(ov), "--out", str(tmp_path / "out")],
                           capture_output=True, text=True)
     assert proc.returncode == 1 and "ledger" in proc.stderr
+
+
+# --- item 701: the walk graph ------------------------------------------------------------------------------
+
+WALK_LUA = textwrap.dedent("""\
+    data.basenodes.borders = {
+        "Ashenvale 20.7,15.8 <radius:5> -x- Darkshore 38.8,96.4 <radius:7> {title_atob:Go on} {title_btoa:Come back} {fac:A}",
+        --"Commented 1,1 -x- Commented 2,2",
+        --[[
+        "Blocked 1,1 -x- Blocked 2,2",
+        --]]
+        "Dalaran/1 10,10 @dal -x- Dalaran/2 20,20 {cond:ZGV.IsLegionOn()}",
+        "@dal -x- Dalaran/2 30,30 <radius:9> {title:Both ways} {mode:FLY}",
+        "Elwynn Forest 5,5", "@+ -x- Westfall 6,6",
+    }
+    """)
+
+
+def _walk(tmp_path, text=WALK_LUA, name="data_borders.lua"):
+    f = tmp_path / name
+    f.write_text(text)
+    errs = []
+    pairs, seen = D.parse_walk_file(str(f), {}, errs)
+    assert errs == []
+    return pairs, seen
+
+
+def test_walk_pairs_parse_borders(tmp_path):
+    pairs, seen = _walk(tmp_path)
+    assert seen == 4 and len(pairs) == 4 and all(p.kind == 12 and p.two_way for p in pairs)   # comment + block skipped
+    a = pairs[0]
+    assert (a.src.zone, a.dst.zone) == ("Ashenvale", "Darkshore") and a.faction == 1
+    assert (a.src.opts.get("radius"), a.dst.opts.get("radius")) == ("5", "7")        # <radius> stays per endpoint
+    assert a.title == "Go on" and a.title_btoa == "Come back" and a.cond is None
+    b, c, d = pairs[1], pairs[2], pairs[3]
+    assert b.cond == "ZGV.IsLegionOn()" and b.src.floor == 1 and b.dst.floor == 2
+    assert c.src.zone == "Dalaran" and c.mode == "FLY" and c.title == "Both ways" and c.title_btoa is None
+    assert d.src.zone == "Elwynn Forest" and d.dst.zone == "Westfall"                  # `@+` chains the previous node
+
+
+def test_walk_pairs_floorcrossing_zone_index_and_continuation(tmp_path):
+    lua = textwrap.dedent("""\
+        data.basenodes.FloorCrossings = {
+            ["The Coiled Isle"] = {
+                "The Coiled Isle/0 45.48,75.78 <radius:10> -x- Crypt of the Denied/0 69.16,18.00 <radius:7>"..
+                    "{title_atob:Enter the crypt} {title_btoa:Leave the crypt}",
+            },
+        }
+        """)
+    pairs, seen = _walk(tmp_path, lua, "data_floorcrossings.lua")
+    assert seen == 1 and pairs[0].kind == 13 and pairs[0].title_btoa == "Leave the crypt"
+    assert pairs[0].dst.opts["radius"] == "7"
+    empty, n = _walk(tmp_path, "data.basenodes.indoorzones = {\n}\n", "data_indoors.lua")
+    assert (empty, n) == ([], 0)                                                       # parsed as kind 13, none today
+
+
+REGION_LUA = textwrap.dedent("""\
+    data.basenodes.advanced = {
+        {"REGION",name="a",center="Orgrimmar/2 50,51.34",radius=80},
+        --{"REGION",name="commented",center="X 1,1",radius=1},
+        --[[
+        {"REGION",name="blocked",center="X 1,1",radius=1},
+        --]]
+        {"REGION",name="b",mapzone=125,zonematch="*/*/*/The Underbelly",nofly=1,greenborders={{"Dalaran",2}}, weird=7, polygon={{1,2},{3,4}}},
+    }
+    """)
+
+
+def test_region_rows_parse_with_unknown_keys_kept(tmp_path):
+    f = tmp_path / "data_advanced.lua"
+    f.write_text(REGION_LUA)
+    errs = []
+    rows = D.parse_regions(str(f), errs)
+    assert errs == [] and [r.fields["name"] for r in rows] == ["a", "b"]
+    b = rows[1].fields
+    assert b["weird"] == 7 and b["mapzone"] == 125 and b["nofly"] == 1
+    assert D.lua_json(b["polygon"]) == [[1, 2], [3, 4]] and D.lua_json(b["greenborders"]) == [["Dalaran", 2]]
+
+
+def test_greenborder_rows_pairs_oneway_and_cond(tmp_path):
+    f = tmp_path / "data.lua"
+    f.write_text(textwrap.dedent("""\
+        data.greenborders = {
+            {"A/0","B/0"},
+            {"A/0","B/1","C/0"}, -- group
+            {"Tazavesh/0","K'aresh/0", cond=function() return not C_UnitAuras.GetPlayerAuraBySpellID(1214374) end},
+            {"X/0","Y/0","oneway"},
+        }
+        data.walls = {
+        }
+        """))
+    errs = []
+    rows = D.parse_greenborders(str(f), errs)
+    assert errs == [] and [r.names for r in rows] == [["A/0", "B/0"], ["A/0", "B/1", "C/0"], ["Tazavesh/0", "K'aresh/0"],
+                                                       ["X/0", "Y/0"]]
+    assert rows[2].cond == "not C_UnitAuras.GetPlayerAuraBySpellID(1214374)" and rows[3].oneway and not rows[0].oneway
+
+
+def test_wall_rows_karesh_aura_cond_compiles_to_a_gate(tmp_path):
+    f = tmp_path / "data.lua"
+    f.write_text(textwrap.dedent("""\
+        data.walls = {
+            ["Tirisfal Glades"] = {
+                { 48.8,50.9, 50.8,50.7, 51.0,56.1, "loop" },
+            },
+            ["K'aresh"] = {
+                { 00.00,12.00, 51.27,33.02, cond=function() return C_UnitAuras.GetPlayerAuraBySpellID(1214374) end }, -- x
+            },
+        }
+        """))
+    errs = []
+    walls = D.parse_walls(str(f), errs)
+    assert errs == [] and [(w.zone, len(w.points), w.loop) for w in walls] == [("Tirisfal Glades", 3, True),
+                                                                                ("K'aresh", 2, False)]
+    gate, _used = tr().translate(walls[1].cond)
+    assert gate == {"p": "has_aura", "a": [1214374]} and V.PREDICATES["has_aura"] == ("bool", 1)
+    assert tr().translate("not " + walls[1].cond)[0] == {"not": {"p": "has_aura", "a": [1214374]}}
+    with pytest.raises(C.Undeclared):                                   # an undeclared form still fails the compile
+        tr().translate("C_UnitAuras.GetPlayerAuraByWhatever(1)")
+
+
+def test_zonemeta_inns_and_mapids_parse(tmp_path):
+    f = tmp_path / "data.lua"
+    f.write_text(textwrap.dedent("""\
+        data.MapIDsByName = {
+        ["Player House"] =	{[0]=8001,c=12, instance=2783  },
+        ["Dalaran"] = {[1]=125, [2]=126, default=2},
+        }
+        data.ZoneMeta = {
+            ["ALL_MICROS"] = {hostile=true},
+            ["Dalaran/1"] = {flyable=false, ms={125,126}, runspeed=1.5, extra="x"},
+            [647] = {hostile=false}, -- c
+        } -- Gets numberized
+        """))
+    errs = []
+    maps, lines = D.parse_mapids(str(f), errs)
+    assert maps == {"Player House": {0: 8001}, "Dalaran": {1: 125, 2: 126, "default": 2}} and errs == []
+    zm = D.parse_zonemeta(str(f), errs)
+    assert [z.key for z in zm] == ["ALL_MICROS", "Dalaran/1", 647] and zm[0].fields == {"hostile": True}
+    assert D.lua_json(zm[1].fields["ms"]) == [125, 126] and zm[1].fields["runspeed"] == 1.5
+    g = tmp_path / "data_inns.lua"
+    g.write_text(textwrap.dedent("""\
+        data.basenodes.inns = {
+            ["Zul\\'Drak"]={
+                {name="The Argent Stand",faction="B",npc="Innkeeper Z",npcid=123,x=1.5,y=2.5},
+                {name="No keeper",faction="A",x=3,y=4}, -- no innkeeper npc
+            },
+        }
+        """))
+    inns = D.parse_inns(str(g), errs)
+    assert [(i.zone, i.fields["name"]) for i in inns] == [("Zul'Drak", "The Argent Stand"), ("Zul'Drak", "No keeper")]
+    assert inns[0].fields["npcid"] == 123 and "npcid" not in inns[1].fields
+
+
+class _FakeCg:
+    @staticmethod
+    def uimap_world(index, ui, x, y):
+        return (1, x * 10.0, y * 10.0)
+
+
+class _FakeResolver:
+    """zone name -> uimap; world = (1, 10x, 10y); floors by uimap."""
+    UI = {"Ashenvale": 100, "Darkshore": 101, "Dalaran": 125, "Orgrimmar": 86, "K'aresh": 2371, "Tazavesh": 2372,
+          "Tirisfal Glades": 18, "Eversong": 90}
+    FLOORS = {100: 0, 101: 0, 125: 1, 86: 0, 2371: 0, 2372: 0, 18: 0, 90: 0}
+    cg = _FakeCg()
+    index = {}
+    librover = {nm: {0: ui} for nm, ui in UI.items()}
+    map_lines = {nm: 10 + i for i, nm in enumerate(UI)}
+
+    def zone_ui(self, zone, floor=None):
+        return self.UI.get(zone)
+
+    def resolve_ui(self, node, lua=False):
+        ui = node.ui or self.UI.get(node.zone)
+        if ui is None:
+            return f"zone unresolved: {node.zone}/{node.floor if node.floor is not None else '-'}"
+        return (1, node.x * 10.0, node.y * 10.0, ui)
+
+    def resolve(self, node):
+        got = self.resolve_ui(node)
+        return got if isinstance(got, str) else got[:3]
+
+    def floor_of(self, ui):
+        return self.FLOORS.get(ui)
+
+
+def test_compile_walk_rows_have_uimap_floor_and_no_db_ref(tmp_path):
+    pairs, _ = _walk(tmp_path, textwrap.dedent("""\
+        data.basenodes.borders = {
+            "Ashenvale 20,15 <radius:5> -x- Darkshore 38,96 <radius:7> {title_atob:Go} {title_btoa:Back} {fac:H}",
+            "Ashenvale 1,1 -x- Nowhere 2,2",
+            "Ashenvale 3,3 -x- Darkshore 4,4 {cond:ZGV.IsLegionOn()}",
+        }
+        """))
+    gates, used, bad = T.translate_all(pairs, tr())
+    assert bad == []
+    rows, drops, stats = T.compile_walk(pairs, gates, used, 0, _FakeResolver(), T.defaultdict(lambda: T.Counter()))
+    assert len(rows) == 1 and stats["walk_emitted:border"] == 1 and stats["walk_dropped:border"] == 2
+    r = rows[0]
+    assert (r.kind, r.ref_type, r.ref_id, r.two_way, r.faction) == (12, 0, 0, True, 2)
+    assert (r.src_ui, r.src_floor, r.dst_ui, r.dst_floor) == (100, 0, 101, 0)
+    assert (r.src_radius, r.dst_radius, r.title, r.title_btoa) == (5.0, 7.0, "Go", "Back")
+    reasons = sorted(d[0] for d in drops)
+    assert reasons[0].startswith("gate is constant false") and reasons[1].startswith("zone unresolved: Nowhere")
+    assert {d[6] for d in drops} == {"walk-gate", "walk-zone"}                 # counted with a gap_class
+
+
+def _side(tmp_path, lua_data, extra_inn="", spawns=None, advanced=REGION_LUA):
+    lib = tmp_path / "lib"
+    lib.mkdir(exist_ok=True)
+    (lib / "data.lua").write_text(lua_data)
+    (lib / "data_advanced.lua").write_text(advanced)
+    (lib / "data_dungeons.lua").write_text("")
+    (lib / "data_inns.lua").write_text(textwrap.dedent("""\
+        data.basenodes.inns = {
+            ["Eversong"]={
+                {name="Inn",faction="H",npc="Keeper",npcid=77,x=5,y=6},
+                %s
+            },
+        }
+        """) % extra_inn)
+    facts = DB.Facts()
+    for npc, pts in (spawns or {}).items():
+        facts.taxi_spawns[npc] += pts
+    errs = []
+    greens = D.parse_greenborders(str(lib / "data.lua"), errs)
+    walls = D.parse_walls(str(lib / "data.lua"), errs)
+    gates = {}
+    for it in [T.CondItem(f"data.lua:{g.line}", g.cond) for g in greens] + \
+              [T.CondItem(f"data.lua:{w.line}", w.cond) for w in walls]:
+        gates[it.src_line] = tr().translate(it.cond)[0] if it.cond else True
+    res = T.compile_side_tables(lib, lib, _FakeResolver(), greens, walls, lambda line: gates[line], T.Radii(),
+                                facts, False, errs)
+    return res, errs
+
+
+SIDE_DATA = textwrap.dedent("""\
+    data.greenborders = {
+        {"Ashenvale/0","Darkshore/0"},
+        {"Ashenvale/0","Darkshore/0"},
+        {"Dalaran/0","Eversong/0","oneway"},
+        {"Tazavesh/0","K'aresh/0", cond=function() return not C_UnitAuras.GetPlayerAuraBySpellID(1214374) end},
+    }
+    data.walls = {
+        ["K'aresh"] = {
+            { 10,12, 51,33, cond=function() return C_UnitAuras.GetPlayerAuraBySpellID(1214374) end },
+        },
+    }
+    data.ZoneMeta = {
+        ["ALL_MICROS"] = {hostile=true},
+        ["Ashenvale/0"] = {flyable=false, vashjir=true},
+        [647] = {hostile=false},
+    }
+    """)
+
+
+def test_side_tables_regions_greenborders_walls_meta_inns(tmp_path):
+    (T_, drops, stats, zm_errors), errs = _side(tmp_path, SIDE_DATA, spawns={77: [(1, 50.0, 60.0)]})
+    assert zm_errors == [] and errs == []
+    reg = {r["name"]: r for r in T_["bot_travel_region"]}
+    assert reg["a"]["center_uimap"] == 86 and reg["a"]["radius"] == 80.0 and reg["a"]["center_map"] == 1
+    assert reg["b"]["nofly"] == 1 and reg["b"]["mapzone_uimap"] == 125 and json.loads(reg["b"]["greenborders"]) == [125]
+    assert json.loads(reg["b"]["extra"])["weird"] == 7 and json.loads(reg["b"]["polygon"]) == [[1, 2], [3, 4]]
+    gb = T_["bot_travel_greenborder"]
+    assert stats["side_dup:greenborder"] == 1 and len(gb) == 3                 # the repeated pair is merged
+    assert [(g["uimap_a"], g["uimap_b"], g["two_way"]) for g in gb[:2]] == [(100, 101, 1), (125, 90, 0)]  # one-way row
+    assert gb[2]["gate"] == {"not": {"p": "has_aura", "a": [1214374]}}
+    wall = T_["bot_travel_wall"][0]
+    assert wall["uimap"] == 2371 and wall["gate"] == {"p": "has_aura", "a": [1214374]} and wall["is_loop"] == 0
+    assert json.loads(wall["points"])[0] == [10, 12, 100.0, 120.0]               # zone % and world x,y
+    zm = {(z["scope"], z["uimap"]): z for z in T_["bot_travel_zone_meta"]}
+    assert zm[("all_micros", 0)]["hostile"] == 1 and zm[("zone", 100)]["flyable"] == 0
+    assert json.loads(zm[("zone", 100)]["raw"]) == {"vashjir": True} and zm[("zone", 647)]["hostile"] == 0
+    inn = T_["bot_travel_inn"][0]
+    assert (inn["uimap"], inn["npcid"], inn["faction"], inn["spawn_found"]) == (90, 77, 2, 1)
+    assert len(T_["bot_travel_floor"]) == len(_FakeResolver.UI)
+
+
+def test_inn_without_a_spawn_is_emitted_with_spawn_found_0(tmp_path):
+    (T_, _d, _s, _e), _ = _side(tmp_path, SIDE_DATA, extra_inn='{name="Far",faction="A",npc="K",npcid=88,x=7,y=8},',
+                                spawns={88: [(1, 9999.0, 9999.0)]})
+    assert [(i["name"], i["spawn_found"]) for i in T_["bot_travel_inn"]] == [("Inn", 0), ("Far", 0)]
+
+
+def test_zonemeta_bad_name_is_reported_for_exit_1(tmp_path):
+    bad = SIDE_DATA.replace('["Ashenvale/0"]', '["No Such Place/3"]')
+    (_T, _drops, _stats, zm_errors), _ = _side(tmp_path, bad)
+    assert len(zm_errors) == 1 and "No Such Place/3" in zm_errors[0] and "data.lua:" in zm_errors[0]
+
+
+def test_content_key_for_walk_and_side_rows_distinguish_kinds():
+    k12 = M.content_key("walk12 A -x- B", 0, 0)
+    k13 = M.content_key("walk13 A -x- B", 0, 0)
+    assert k12 != k13 and len(k12) == 16
+
+
+def test_check_routes_reports_unresolved_endpoints(tmp_path):
+    rows = [T.Row(kind=12, src=(870, 100.0, 100.0), dst=(870, 300.0, 100.0))]
+    side = {"bot_travel_inn": [{"map": 870, "x": 500.0, "y": 100.0}]}
+    route = {"case_id": "c1", "hops": [
+        {"kind": "walk", "src": {"map": 870, "x": 0, "y": 0}, "dst": {"map": 870, "x": 110.0, "y": 100.0}},   # near row src
+        {"kind": "portal", "src": {"map": 870, "x": 9, "y": 9}, "dst": {"map": 870, "x": 9, "y": 9}},          # not walk/fly
+        {"kind": "fly", "src": {"map": 870, "x": 495.0, "y": 100.0}, "dst": {"map": 870, "x": 900.0, "y": 100.0}},
+        {"kind": "walk", "src": {"map": 870, "x": 1, "y": 1}, "dst": {"map": 870, "x": 777.0, "y": 100.0}}]}   # last dst = end
+    (tmp_path / "c1.json").write_text(json.dumps(route))
+    ok, total, lines = T.check_routes(str(tmp_path), rows, side)
+    assert (ok, total) == (2, 4)                    # hop0 dst, hop2 src (inn) ok; hop2 dst + hop3 src unresolved
+    assert lines == ["UNRESOLVED c1 hop2 dst 870 900.0 100.0 nearest=400yd", "UNRESOLVED c1 hop3 src 870 1.0 1.0 nearest=140yd"]
+
+
+def test_taxi_rows_carry_src_z_from_db2_and_null_for_operator_nodes(tmp_path):
+    f = tmp_path / "data.lua"
+    f.write_text(TAXI_LUA)
+    points, flights = D.parse_taxipoints(str(f)), D.parse_flightcost(str(f))
+
+    class Res:
+        def resolve(self, node):
+            return (1, node.x * 10.0, node.y * 10.0)
+
+    facts = DB.Facts()
+    facts.taxi_spawns[33454].append((1, 347.5, 485.3))
+    facts.taxi_spawns[4267].append((1, 344.1, 479.9))
+    nodes = {28: (1, 344.0, 480.0, 12.5, "Astranaar, Ashenvale"), 26: (1, 0.0, 0.0, 7.25, "Lor'danel"),
+             167: (1, 900.0, 900.0, 3.0, "Forest Song")}
+    rows, _d, _s = T.compile_taxi(points, flights, nodes, Res(), facts, T.Radii(), False, C.Translator(mapart=lambda u: None))
+    by = {(r.taxi_src, r.taxi_dst): r for r in rows}
+    assert (by[(28, 26)].src_z, by[(28, 26)].dst_z) == (12.5, 7.25)
+    assert (by[(-11, -12)].src_z, by[(-11, -12)].dst_z) == (None, None)
+
+
+def test_cli_bad_zonemeta_name_exits_1_listing_it(tmp_path):
+    """End to end on the real client data: a ZoneMeta `Name/floor` key LibRover cannot place exits 1 naming it."""
+    root = T.runtime_root()
+    lib = root / "client" / "_retail_" / T.LIBROVER_SUB
+    if not (lib / "data.lua").exists():
+        pytest.skip("client data not on this host")
+    import shutil
+    d = tmp_path / "lib"
+    d.mkdir()
+    for f in lib.glob("*.lua"):
+        shutil.copy(f, d / f.name)
+    text = (d / "data.lua").read_text(encoding="utf-8", errors="replace")
+    assert '["ALL_MICROS"] = {hostile=true},' in text
+    (d / "data.lua").write_text(text.replace('["ALL_MICROS"] = {hostile=true},',
+                                             '["ALL_MICROS"] = {hostile=true},\n\t["No Such Place/9"] = {dark=1},', 1),
+                                encoding="utf-8")
+    cmd = [sys.executable, "-c", "import sys; sys.path.insert(0, %r); import compile_travel as T; T.main()" % TOOL,
+           "--no-db", "--no-pin", "--librover-dir", str(d), "--out", str(tmp_path / "out")]
+    proc = subprocess.run(cmd, capture_output=True, text=True)
+    assert proc.returncode == 1 and "No Such Place/9" in proc.stderr and "ZoneMeta" in proc.stderr
 
 
 if __name__ == "__main__":

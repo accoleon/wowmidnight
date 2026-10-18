@@ -44,8 +44,10 @@ import travel_db as DB           # noqa: E402
 import travel_meta as M          # noqa: E402
 
 KIND_NAMES = {1: "portal", 2: "spellclick", 3: "areatrigger", 4: "gossip", 5: "ship", 6: "zeppelin", 7: "tram",
-              8: "teleport spell", 9: "item", 10: "dungeon/raid entrance", 11: "taxi"}
-HINT_KIND = {"portal": 1, "ship": 5, "zeppelin": 6, "tram": 7, "spell": 8, "item": 9, "dungeon": 10, "taxi": 11}
+              8: "teleport spell", 9: "item", 10: "dungeon/raid entrance", 11: "taxi",
+              12: "border", 13: "floorcrossing"}
+HINT_KIND = {"portal": 1, "ship": 5, "zeppelin": 6, "tram": 7, "spell": 8, "item": 9, "dungeon": 10, "taxi": 11,
+             "border": 12, "floorcrossing": 13}
 REF_TYPE = {"creature": 1, "gameobject": 2, "spell": 3, "areatrigger": 4, "item": 5}
 LIBROVER_SUB = Path("Interface/AddOns/ZygorGuidesViewer/Libs-Retail/LibRover-1.0")
 TALK_WORDS = ("talk", "tell", "choose", "gossip", "speak")
@@ -87,22 +89,77 @@ class Resolver:
         self.librover = cg.load_librover(client_dir)
         if not self.librover:
             raise click.ClickException(f"LibRover data.lua zone table not found under {client_dir}")
+        # the guide compiler's reader misses rows that carry extra fields (`c=`, `instance=`: Player House): add them
+        own, self.map_lines = D.parse_mapids(os.path.join(client_dir, cg.LIBROVER_REL), [])
+        for nm, floors in own.items():
+            have = self.librover.setdefault(nm, {})
+            for k, v in floors.items():
+                have.setdefault(k, v)
         self.overrides = cg.load_zone_overrides()
         self.index = cg.load_uimap_index(dbc_dir)
         if not self.index:
             raise click.ClickException(f"UiMap index unavailable (DB2 dir {dbc_dir})")
+        # LibRover data.FloorByID: UiMap id -> floor number (the `Name/floor` the engine keys a node by)
+        self.floor_by_id = {ui: fl for floors in self.librover.values() for fl, ui in floors.items() if fl != "default"}
+        self._at = {}
 
-    def resolve(self, node):
-        """(map, x, y) or an error string."""
+    def resolve_ui(self, node, lua=False):
+        """(map, x, y, uimap) or an error string.  `lua=True` reads a floor-less name the way LibRover does (the
+        name's `default` floor, else its lowest), as the walk-graph rows must; the default keeps the guide compiler's."""
         ui = node.ui
-        if ui is None:
+        if ui is None and lua:
+            ui = self.zone_ui(node.zone, node.floor)
+        elif ui is None:
             ui, _how = self.cg.resolve_zone(node.zone, node.floor, "", self.librover, self.overrides)
         if ui is None:
             return f"zone unresolved: {node.zone}/{node.floor if node.floor is not None else '-'}"
         got = self.cg.uimap_world(self.index, ui, node.x, node.y)
         if not got:
             return f"UiMap {ui} has no world rectangle ({node.zone})"
-        return got
+        return (got[0], got[1], got[2], ui)
+
+    def resolve(self, node):
+        """(map, x, y) or an error string."""
+        got = self.resolve_ui(node)
+        return got if isinstance(got, str) else got[:3]
+
+    def zone_ui(self, zone, floor=None):
+        """UiMap id of a LibRover `Name` / `Name/floor`, or None.  A floor-less name takes its `default` floor, else its
+        lowest (the comment above data.MapIDsByName); a zone the table lacks falls to the guide compiler's rules."""
+        floors = self.librover.get(zone)
+        if floors is None:
+            stripped = self.cg.strip_lone_capital(zone)
+            floors = self.librover.get(stripped) if stripped else None
+        if floors:
+            real = {k: v for k, v in floors.items() if k != "default"}
+            f = floor if floor is not None else floors.get("default", min(real) if real else None)
+            if f in real:
+                return real[f]
+        ui, _how = self.cg.resolve_zone(zone, floor, "", self.librover, self.overrides)
+        return ui
+
+    def uimap_at(self, map_id, x, y):
+        """The UiMap whose world rectangle holds (map, x, y): the smallest one that is a LibRover floor, else the
+        smallest of any.  None when the map has no UiMap assignment there.  The guide compiler offers no reverse
+        lookup, so this walks its `by_map` / `by_uid_map` index."""
+        key = (map_id, round(x, 1), round(y, 1))
+        if key in self._at:
+            return self._at[key]
+        best = None
+        for ui in self.index["by_map"].get(map_id, ()):
+            a = self.index["by_uid_map"].get((ui, map_id))
+            if not a:
+                continue
+            _m, _a, _b, _c, _d, r0x, r0y, r1x, r1y = a
+            if min(r0x, r1x) <= x <= max(r0x, r1x) and min(r0y, r1y) <= y <= max(r0y, r1y):
+                cand = (0 if ui in self.floor_by_id else 1, abs((r1x - r0x) * (r1y - r0y)), ui)
+                if best is None or cand < best:
+                    best = cand
+        self._at[key] = best[2] if best else None
+        return self._at[key]
+
+    def floor_of(self, ui):
+        return self.floor_by_id.get(ui) if ui is not None else None
 
 
 def dist(ax, ay, bx, by):
@@ -247,7 +304,10 @@ class Matcher:
 class Row:
     """One emitted edge."""
     __slots__ = ("kind", "src", "dst", "two_way", "faction", "gate", "ref_type", "ref_id", "spell", "cost",
-                 "title", "src_line", "gate_id", "content_key", "taxi_src", "taxi_dst", "key_text", "gate_src")
+                 "title", "src_line", "gate_id", "content_key", "taxi_src", "taxi_dst", "key_text", "gate_src",
+                 "src_ui", "src_floor", "dst_ui", "dst_floor", "src_z", "dst_z", "title_btoa", "src_radius",
+                 "dst_radius", "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode",
+                 "region_tag", "walk_extra")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -262,8 +322,8 @@ def gate_id_for(canonical, taken):
     return gid
 
 
-def load_edges(libdir, overlay=None, applied=None, overlay_errors=None):
-    aliases, errors, parsed = {}, [], []
+def load_edges(libdir, overlay=None, applied=None, overlay_errors=None, aliases=None):
+    aliases, errors, parsed = ({} if aliases is None else aliases), [], []
     hold_t, hold_d = {}, {}
     for fname, hold in (("data_transit.lua", hold_t), ("data_dungeons.lua", hold_d)):
         parsed.append((fname, D.parse_dsl_file(str(libdir / fname), None, aliases, hold, errors)))
@@ -343,6 +403,22 @@ def translate_all(edges, translator):
     return gates, used, bad
 
 
+def annotate_ends(r, resolver, src_node=None, dst_node=None):
+    """src_ui/src_floor/dst_ui/dst_floor of an emitted row (item 701): the UiMap the source row names, else the one
+    that holds the world point (Resolver.uimap_at).  Left None when neither gives one."""
+    for side, node, pt in (("src", src_node, r.src), ("dst", dst_node, r.dst)):
+        if pt is None or pt[0] is None:
+            continue
+        ui = None
+        if node is not None and hasattr(resolver, "resolve_ui"):
+            got = resolver.resolve_ui(node)
+            ui = None if isinstance(got, str) else got[3]
+        if ui is None and hasattr(resolver, "uimap_at"):
+            ui = resolver.uimap_at(pt[0], pt[1], pt[2])
+        setattr(r, side + "_ui", ui)
+        setattr(r, side + "_floor", resolver.floor_of(ui) if hasattr(resolver, "floor_of") else None)
+
+
 def compile_edges(edges, gates, used, resolver, matcher, cg):
     rows, drops = [], []         # drops: (reason, kind_hint, zone, src_line, title)
     stats = Counter()
@@ -419,9 +495,11 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         if kind == 8 and (e.spell or spell):
             g = C.mk_and([{"p": "spell_known", "a": [e.spell or spell]}, g])
         basis[m.basis] += 1
-        rows.append(Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
-                        ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
-                        cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text))
+        row = Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
+                  ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
+                  cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text)
+        annotate_ends(row, resolver, e.src, None if (dst_unknown or m.dst) else e.dst)
+        rows.append(row)
         stats["emitted_kind:%d" % kind] += 1
     return rows, drops, stats, const_hits, basis
 
@@ -477,6 +555,27 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
             return tp_pos.get(id(tp)) if tp is not None else f"custom taxi node {nid} has no taxipoints row"
         n = nodes.get(nid)
         return (n[0], n[1], n[2]) if n else f"TaxiNodes {nid} not in DB2"
+
+    def ui_of(nid):
+        """UiMap of a taxi node: a negative node's taxipoints zone, a DB2 node's world point (item 701)."""
+        if nid < 0:
+            t = by_id.get(nid)
+            if t is None or not hasattr(resolver, "resolve_ui"):
+                return None
+            try:
+                got = resolver.resolve_ui(D.Node(t.zone, None, None, float(t.f["x"]), float(t.f["y"])))
+            except (KeyError, ValueError):
+                return None
+            return None if isinstance(got, str) else got[3]
+        p = node_pos(nid)
+        if isinstance(p, str) or not hasattr(resolver, "uimap_at"):
+            return None
+        return resolver.uimap_at(*p)
+
+    def z_of(nid):
+        """DB2 TaxiNodes PosZ of a positive node; None for a negative (taxioperator=) node."""
+        n = nodes.get(nid) if nid > 0 else None
+        return round(float(n[3]), 3) if n is not None and len(n) > 3 else None
 
     def sources(nid):
         """[(taxipoints row, position)] for a source node, or a reason string."""
@@ -542,9 +641,314 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
             rows.append(Row(kind=11, src=S, dst=D2, two_way=False, faction=tp.faction, gate=gate, ref_type=1,
                             ref_id=npc, spell=None, cost=fe.cost, title=title, src_line=sline,
                             taxi_src=fe.src, taxi_dst=fe.dst, key_text=ktext,
-                            gate_src=(f"{TAXI_FILE}:{tp.line} (taxipoints gate)" if gate is not True else "")))
+                            gate_src=(f"{TAXI_FILE}:{tp.line} (taxipoints gate)" if gate is not True else ""),
+                            src_z=z_of(fe.src), dst_z=z_of(fe.dst)))
+            trow = rows[-1]
+            trow.src_ui, trow.dst_ui = ui_of(fe.src), ui_of(fe.dst)
+            if hasattr(resolver, "floor_of"):
+                trow.src_floor, trow.dst_floor = resolver.floor_of(trow.src_ui), resolver.floor_of(trow.dst_ui)
             stats["emitted_kind:11"] += 1
     return rows, drops, stats
+
+
+# --- item 701: the walk graph ---------------------------------------------------------------------------------
+
+class CondItem:
+    """A cond-bearing source row outside the edge list (green border / wall): what `translate_all` reads."""
+
+    def __init__(self, src_line, cond):
+        self.src_line, self.cond, self.skip = src_line, cond, None
+
+
+def _flag(v):
+    if v is None:
+        return None
+    return 1 if (v is True or v == 1) else 0
+
+
+def _node_radius(node, key):
+    v = D.to_num(node.opts.get(key)) if node is not None else None
+    return v
+
+
+def compile_walk(pairs, gates, used, base, resolver, const_hits):
+    """data_borders / data_floorcrossings / data_indoors / data_advanced `-x-` pairs -> kind 12/13 rows.
+    `gates`/`used` are translate_all's maps, this list starting at index `base`.  Returns (rows, drops, stats)."""
+    rows, drops, stats = [], [], Counter()
+    for i, p in enumerate(pairs):
+        hint = "border" if p.kind == 12 else "floorcrossing"
+        stats["parsed:" + hint] += 1
+        stats["walk_parsed:" + ("indoorzones" if p.file == "data_indoors.lua" else hint)] += 1
+        zone = p.src.zone if p.src is not None else ""
+
+        def drop(reason, gap, S=None):
+            drops.append((reason, hint, zone, p.src_line, p.title, S, gap))
+            stats["walk_dropped:" + ("indoorzones" if p.file == "data_indoors.lua" else hint)] += 1
+
+        if p.skip:
+            drop("skipped: " + p.skip, "walk-alias")
+            continue
+        gate = gates[base + i]
+        for name in used[base + i]:
+            const_hits[name]["touched"] += 1
+        if gate is False:
+            for name in used[base + i]:
+                const_hits[name]["killed"] += 1
+            drop("gate is constant false: " + (",".join(sorted(used[base + i])) or "condition"), "walk-gate")
+            continue
+        S = resolver.resolve_ui(p.src, lua=True)
+        if isinstance(S, str):
+            drop(S, "walk-zone")
+            continue
+        Dd = resolver.resolve_ui(p.dst, lua=True)
+        if isinstance(Dd, str):
+            drop(Dd, "walk-zone", S[:3])
+            continue
+        key_text = f"walk{p.kind} {p.text}"                 # the same row text in borders and floor crossings is two rows
+        if "@" in p.text:                                  # an alias row: the resolved ends make the key unique
+            key_text += f"|{p.src.key()}->{p.dst.key()}"
+        row = Row(kind=p.kind, src=S[:3], dst=Dd[:3], two_way=p.two_way, faction=p.faction, gate=gate, ref_type=0,
+                  ref_id=0, spell=None, cost=p.cost, title=p.title, src_line=p.src_line, key_text=key_text,
+                  src_ui=S[3], dst_ui=Dd[3], src_floor=resolver.floor_of(S[3]), dst_floor=resolver.floor_of(Dd[3]),
+                  title_btoa=p.title_btoa, src_radius=_node_radius(p.src, "radius"),
+                  dst_radius=_node_radius(p.dst, "radius"),
+                  src_indoors=_flag(D.to_num(p.src.opts.get("indoors"))), dst_indoors=_flag(D.to_num(p.dst.opts.get("indoors"))),
+                  src_regionradius=_node_radius(p.src, "regionradius"),
+                  dst_regionradius=_node_radius(p.dst, "regionradius"), walk_mode=p.mode, region_tag=p.region_tag,
+                  walk_extra=json.dumps(p.extra, sort_keys=True) if p.extra else None)
+        rows.append(row)
+        stats["emitted_kind:%d" % p.kind] += 1
+        stats["walk_emitted:" + ("indoorzones" if p.file == "data_indoors.lua" else hint)] += 1
+    return rows, drops, stats
+
+
+def zone_name_floor(text):
+    """`Dazar'alor/1` -> ("Dazar'alor", 1); `Dalaran` -> ("Dalaran", None)."""
+    m = re.fullmatch(r"(.+?)/(-?\d+)", text.strip())
+    return (m.group(1), int(m.group(2))) if m else (text.strip(), None)
+
+
+def compile_side_tables(libdir, addon_libdir, resolver, green_rows, wall_rows, gate_of, radii, facts, no_db,
+                        parse_errors):
+    """The six side tables.  Returns ({table: [row dict]}, drops, stats, zone_meta_errors).  A row dict carries
+    `src_line`, `key_text`, `ref` (db ref type, id) and the table's columns."""
+    from collections import OrderedDict
+    T = OrderedDict((t, []) for t in ("bot_travel_region", "bot_travel_greenborder", "bot_travel_wall",
+                                      "bot_travel_zone_meta", "bot_travel_floor", "bot_travel_inn"))
+    drops, stats, zm_errors = [], Counter(), []
+    data_lua = str(addon_libdir / "data.lua")
+
+    def drop(cls, reason, gap, line, title="", zone=""):
+        drops.append((reason, cls, zone, line, title, None, gap))
+        stats["side_dropped:" + cls] += 1
+
+    # --- regions (data_advanced.lua + data_dungeons.lua)
+    for fname in ("data_advanced.lua", "data_dungeons.lua"):
+        for rr in D.parse_regions(str(libdir / fname), parse_errors):
+            stats["side_parsed:region"] += 1
+            f = dict(rr.fields)
+            name = f.pop("name", None)
+            if not isinstance(name, str) or not name:
+                drop("region", "REGION row has no name", "walk-region", rr.src_line)
+                continue
+            row = dict(src_line=rr.src_line, key_text=rr.text, ref=(0, 0), name=name, center_uimap=None,
+                       center_floor=None, center_map=None, center_x=None, center_y=None, mapzone_uimap=None)
+            c = f.pop("center", None)
+            if c is not None:
+                m = D.NODE_RE.match(str(c))
+                if not m:
+                    drop("region", f"center unreadable: {c!r}", "walk-region", rr.src_line, name)
+                    continue
+                node = D.Node(m.group("zone").strip(), int(m.group("floor")) if m.group("floor") else None, None,
+                              float(m.group("x")), float(m.group("y")))
+                got = resolver.resolve_ui(node, lua=True)
+                if isinstance(got, str):
+                    drop("region", got, "walk-zone", rr.src_line, name, node.zone)
+                    continue
+                row.update(center_map=got[0], center_x=round(got[1], 3), center_y=round(got[2], 3),
+                           center_uimap=got[3], center_floor=resolver.floor_of(got[3]))
+            mz = f.pop("mapzone", None)
+            if mz is not None:
+                if isinstance(mz, (int, float)):
+                    row["mapzone_uimap"] = int(mz)
+                else:
+                    zn, zf = zone_name_floor(str(mz))
+                    ui = resolver.zone_ui(zn, zf)
+                    if ui is None:
+                        drop("region", f"mapzone unresolved: {mz}", "walk-zone", rr.src_line, name, str(mz))
+                        continue
+                    row["mapzone_uimap"] = ui
+            r = f.pop("radius", None)
+            row["radius"] = float(r) if isinstance(r, (int, float)) else None
+            row["zonematch"] = f.pop("zonematch", None)
+            row["minimapzone"] = f.pop("minimapzone", None)
+            poly = f.pop("polygon", None)
+            row["polygon"] = json.dumps(D.lua_json(poly)) if poly is not None else None
+            for flag in ("nofly", "dark", "in_flight", "indoors"):
+                row[flag] = _flag(f.pop(flag, None))
+            gb = f.pop("greenborders", None)
+            ids = None
+            if gb is not None:
+                ids = []
+                for g in (gb.pos if isinstance(gb, D.LuaTable) else [gb]):
+                    nm, fl = (g.pos[0], g.pos[1]) if isinstance(g, D.LuaTable) else (g, None)
+                    z, zf = zone_name_floor(str(nm))
+                    ui = resolver.zone_ui(z, zf)
+                    if ui is None:
+                        drop("region", f"greenborders zone unresolved: {nm}", "walk-zone", rr.src_line, name, str(nm))
+                        ids = None
+                        break
+                    ids.append(ui)
+                if ids is None:
+                    continue
+            row["greenborders"] = json.dumps(ids) if ids is not None else None
+            if gb is not None and any(isinstance(g, D.LuaTable) for g in gb.pos):
+                f["greenborders_raw"] = gb            # a `{"Dalaran",2}` entry: keep the written form
+            row["extra"] = json.dumps({k: D.lua_json(v) for k, v in sorted(f.items())}) if f else None
+            T["bot_travel_region"].append(row)
+            stats["side_emitted:region"] += 1
+
+    # --- green borders
+    seen_pairs = set()
+    for gr in green_rows:
+        stats["side_parsed:greenborder"] += 1
+        line = f"data.lua:{gr.line}"
+        gate = gate_of(line) if gr.cond else True
+        if gate is False:
+            drop("greenborder", "gate is constant false", "walk-gate", line, " / ".join(gr.names))
+            continue
+        uis = []
+        for nm in gr.names:
+            z, zf = zone_name_floor(nm)
+            ui = resolver.zone_ui(z, zf)
+            if ui is None:
+                break
+            uis.append(ui)
+        else:
+            for a in range(len(uis) - 1):
+                for b in range(a + 1, len(uis)):
+                    k = (uis[a], uis[b], not gr.oneway, str(gate))
+                    if k in seen_pairs:
+                        stats["side_dup:greenborder"] += 1
+                        continue
+                    seen_pairs.add(k)
+                    T["bot_travel_greenborder"].append(dict(
+                        src_line=line, key_text=f"{gr.text}|{uis[a]}>{uis[b]}", ref=(0, 0), uimap_a=uis[a],
+                        uimap_b=uis[b], two_way=0 if gr.oneway else 1, gate=gate))
+                    stats["side_emitted:greenborder"] += 1
+            continue
+        drop("greenborder", f"zone unresolved: {gr.names}", "walk-zone", line, " / ".join(gr.names))
+
+    # --- walls
+    for wr in wall_rows:
+        stats["side_parsed:wall"] += 1
+        line = f"data.lua:{wr.line}"
+        gate = gate_of(line) if wr.cond else True
+        if gate is False:
+            drop("wall", "gate is constant false", "walk-gate", line, wr.zone)
+            continue
+        ui = resolver.zone_ui(wr.zone, None)
+        if ui is None:
+            drop("wall", f"zone unresolved: {wr.zone}", "walk-zone", line, wr.zone, wr.zone)
+            continue
+        pts, mapid = [], None
+        for x, y in wr.points:
+            got = resolver.cg.uimap_world(resolver.index, ui, x, y)
+            if not got:
+                pts = None
+                break
+            mapid = got[0]
+            pts.append([x, y, round(got[1], 3), round(got[2], 3)])
+        if pts is None:
+            drop("wall", f"UiMap {ui} has no world rectangle ({wr.zone})", "walk-zone", line, wr.zone, wr.zone)
+            continue
+        T["bot_travel_wall"].append(dict(src_line=line, key_text=f"{wr.zone}|{wr.text}", ref=(0, 0), uimap=ui,
+                                         map=mapid, points=json.dumps(pts), is_loop=int(wr.loop), gate=gate))
+        stats["side_emitted:wall"] += 1
+
+    # --- zone meta
+    for zr in D.parse_zonemeta(data_lua, parse_errors):
+        stats["side_parsed:zone_meta"] += 1
+        line = f"data.lua:{zr.line}"
+        f = dict(zr.fields)
+        row = dict(src_line=line, key_text=zr.text, ref=(0, 0), scope="zone", uimap=None)
+        if zr.key == "ALL_MICROS":
+            row.update(scope="all_micros", uimap=0)
+        elif isinstance(zr.key, int):
+            row["uimap"] = zr.key
+        else:
+            zn, zf = zone_name_floor(zr.key)
+            ui = resolver.zone_ui(zn, zf)
+            if ui is None and "/" not in zr.key:
+                # LibRover only converts `Name/floor` keys (LibRover-1.0.lua:1370); a plain name it cannot place is inert
+                drop("zone_meta", f"plain name is not a map: {zr.key}", "walk-zone", line, zr.key, zr.key)
+                continue
+            if ui is None:
+                zm_errors.append(f"{line}: Wrong zone name in LibRover.data.ZoneMeta: {zr.key}")
+                continue
+            row["uimap"] = ui
+        row["dark"], row["flyable"], row["hostile"] = (_flag(f.pop(k, None)) for k in ("dark", "flyable", "hostile"))
+        ms = f.pop("ms", None)
+        if ms is not None:
+            ids = []
+            for v in (ms.pos if isinstance(ms, D.LuaTable) else [ms]):
+                if isinstance(v, (int, float)):
+                    ids.append(int(v))
+                else:
+                    zn, zf = zone_name_floor(str(v))
+                    ui = resolver.zone_ui(zn, zf)
+                    if ui is None:
+                        zm_errors.append(f"{line}: Wrong zone name in LibRover.data.ZoneMeta ms: {v}")
+                        break
+                    ids.append(ui)
+            row["ms"] = json.dumps(ids)
+        else:
+            row["ms"] = None
+        row["runspeed"] = f.pop("runspeed", None)
+        row["flyspeed"] = f.pop("flyspeed", None)
+        row["raw"] = json.dumps({k: D.lua_json(v) for k, v in sorted(f.items())}) if f else None
+        T["bot_travel_zone_meta"].append(row)
+        stats["side_emitted:zone_meta"] += 1
+
+    # --- floors (data.MapIDsByName / FloorByID)
+    names = {nm: (ln, "") for nm, ln in resolver.map_lines.items()}
+    for nm, floors in resolver.librover.items():
+        real = {fl: ui for fl, ui in floors.items() if fl != "default"}
+        default = floors.get("default", min(real) if real else None)
+        for fl, ui in sorted(real.items()):
+            stats["side_parsed:floor"] += 1
+            ln, txt = names.get(nm, (0, ""))
+            T["bot_travel_floor"].append(dict(src_line=f"data.lua:{ln}", key_text=f"{nm}/{fl}={ui}|{txt}", ref=(0, 0),
+                                              uimap=ui, name=nm, floor=fl, is_default=int(fl == default)))
+            stats["side_emitted:floor"] += 1
+
+    # --- inns
+    for ir in D.parse_inns(str(libdir / "data_inns.lua"), parse_errors):
+        stats["side_parsed:inn"] += 1
+        line = f"data_inns.lua:{ir.line}"
+        f = ir.fields
+        zn, zf = zone_name_floor(ir.zone)
+        try:
+            node = D.Node(zn, zf, None, float(f["x"]), float(f["y"]))
+        except (KeyError, TypeError, ValueError):
+            drop("inn", "inn row lacks x/y", "walk-inn", line, str(f.get("name", "")), ir.zone)
+            continue
+        npcid = f.get("npcid") if isinstance(f.get("npcid"), int) else 0       # 0 = "no innkeeper npc" in the source
+        got = resolver.resolve_ui(node, lua=True)
+        if isinstance(got, str):
+            drop("inn", got, "walk-zone", line, str(f.get("name", "")), ir.zone)
+            continue
+        wx, wy = round(got[1], 3), round(got[2], 3)
+        spawn = None
+        if not no_db:
+            spawn = int(npcid > 0 and any(m == got[0] and dist(x, y, got[1], got[2]) <= radii.src
+                            for m, x, y in facts.taxi_spawns.get(npcid, ())))
+        T["bot_travel_inn"].append(dict(
+            src_line=line, key_text=f"{ir.text}|{ir.zone}", ref=(0, 0), uimap=got[3],
+            floor=resolver.floor_of(got[3]), map=got[0], x=wx, y=wy, faction=D.FAC.get(str(f.get("faction", "B"))[:1], 0),
+            npcid=npcid, name=str(f.get("name", ""))[:128], npc=str(f.get("npc", ""))[:128], spawn_found=spawn))
+        stats["side_emitted:inn"] += 1
+    return T, drops, stats, zm_errors
 
 
 def dedupe(rows):
@@ -573,11 +977,31 @@ def sql_value(v):
     return "'" + str(v).replace("\\", "\\\\").replace("'", "''") + "'"
 
 
-def emit_sql(rows, gate_texts, path):
-    """gate_texts: {canonical json: (id, src_text)}"""
+SIDE_COLS = {
+    "bot_travel_region": ("name", "center_uimap", "center_floor", "center_map", "center_x", "center_y", "radius",
+                          "minimapzone", "mapzone_uimap", "zonematch", "polygon", "nofly", "dark", "in_flight", "indoors",
+                          "greenborders", "extra"),
+    "bot_travel_greenborder": ("uimap_a", "uimap_b", "two_way", "gate_id"),
+    "bot_travel_wall": ("uimap", "map", "points", "is_loop", "gate_id"),
+    "bot_travel_zone_meta": ("scope", "uimap", "dark", "flyable", "hostile", "ms", "runspeed", "flyspeed", "raw"),
+    "bot_travel_floor": ("uimap", "name", "floor", "is_default"),
+    "bot_travel_inn": ("uimap", "floor", "map", "x", "y", "faction", "npcid", "name", "npc", "spawn_found"),
+}
+WALK_EDGE_COLS = ("src_uimap", "src_floor", "dst_uimap", "dst_floor", "title_btoa", "src_radius", "dst_radius",
+                  "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode", "region_tag",
+                  "walk_extra")
+
+
+def emit_sql(rows, gate_texts, path, side=None):
+    """gate_texts: {canonical json: (id, src_text)}; side: {table: [row dict]} (item 701)."""
+    side = side or {}
     lines = [
         "-- GENERATED by tools/travel-compiler/compile_travel.py (item 521): do not edit; regenerate.",
         "-- Source: Zygor LibRover travel data cross-checked against the world DB. Contract: docs/librover-travel.md 6.",
+    ]
+    for t in reversed(list(SIDE_COLS)):
+        lines.append("DELETE FROM `%s`;" % t)
+    lines += [
         "DELETE FROM `bot_travel_edge`;",
         "DELETE FROM `bot_travel_gate`;",
         "",
@@ -588,30 +1012,136 @@ def emit_sql(rows, gate_texts, path):
         lines.append("INSERT INTO `bot_travel_gate` (`id`,`expr`,`src_text`) VALUES\n" + vals + ";")
     cols = ("`id`,`kind`,`src_map`,`src_x`,`src_y`,`src_z`,`dst_map`,`dst_x`,`dst_y`,`dst_z`,`two_way`,`faction`,"
             "`gate_id`,`db_ref_type`,`db_ref_id`,`spell_id`,`cost_s`,`title`,`src_line`,`content_key`,`taxi_src_node`,"
-            "`taxi_dst_node`")
+            "`taxi_dst_node`," + ",".join("`%s`" % c for c in WALK_EDGE_COLS))
     for i in range(0, len(rows), 100):
         chunk = []
         for n, r in enumerate(rows[i:i + 100], i + 1):
             s = r.src
-            chunk.append("(%d,%d,%s,%s,%s,NULL,%d,%s,%s,NULL,%d,%d,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s)" % (
+            extra = (r.src_ui, r.src_floor, r.dst_ui, r.dst_floor, r.title_btoa, r.src_radius, r.dst_radius,
+                     r.src_indoors, r.dst_indoors, r.src_regionradius, r.dst_regionradius, r.walk_mode, r.region_tag,
+                     r.walk_extra)
+            chunk.append("(%d,%d,%s,%s,%s,%s,%d,%s,%s,%s,%d,%d,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s,%s)" % (
                 n, r.kind,
                 sql_value(s[0]) if s else "NULL", sql_value(s[1]) if s else "NULL", sql_value(s[2]) if s else "NULL",
-                r.dst[0], sql_value(r.dst[1]), sql_value(r.dst[2]), int(r.two_way), r.faction,
+                sql_value(r.src_z),
+                r.dst[0], sql_value(r.dst[1]), sql_value(r.dst[2]), sql_value(r.dst_z), int(r.two_way), r.faction,
                 sql_value(r.gate_id), r.ref_type, r.ref_id, sql_value(r.spell), sql_value(r.cost),
                 sql_value(r.title), sql_value(r.src_line), sql_value(r.content_key), sql_value(r.taxi_src),
-                sql_value(r.taxi_dst)))
+                sql_value(r.taxi_dst), ",".join(sql_value(v) for v in extra)))
         lines.append("INSERT INTO `bot_travel_edge` (%s) VALUES\n%s;" % (cols, ",\n".join(chunk)))
+    for table, tcols in SIDE_COLS.items():
+        trows = side.get(table, [])
+        allc = ("`id`," + ",".join("`%s`" % c for c in tcols) + ",`content_key`,`src_line`")
+        for i in range(0, len(trows), 100):
+            chunk = []
+            for n, r in enumerate(trows[i:i + 100], i + 1):
+                vals = [sql_value(r.get(c)) for c in tcols] + [sql_value(r["content_key"]), sql_value(r["src_line"])]
+                chunk.append("(%d,%s)" % (n, ",".join(vals)))
+            lines.append("INSERT INTO `%s` (%s) VALUES\n%s;" % (table, allc, ",\n".join(chunk)))
     Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-SCHEMA_SQL = """-- GENERATED by tools/travel-compiler/compile_travel.py (item 685): the columns the data SQL's INSERT needs.
+SCHEMA_SQL = """-- GENERATED by tools/travel-compiler/compile_travel.py (items 685, 701): the columns and tables the data SQL's INSERTs need.
 -- The consuming slice (688) turns this into a migration; apply it before characters_bot_travel_edges.sql.
 ALTER TABLE `bot_travel_edge`
   ADD COLUMN `content_key` CHAR(16) NOT NULL DEFAULT '',
   ADD COLUMN `taxi_src_node` INT NULL,
   ADD COLUMN `taxi_dst_node` INT NULL,
   ADD KEY `idx_content_key` (`content_key`);
+
+-- item 701: UiMap id + LibRover floor of every emitted endpoint (NULL = no zone and no UiMap holds the point),
+-- the second walk title, per-endpoint radius / indoors / regionradius, and the raw leftovers of the source row.
+-- kinds 12 (border) and 13 (floorcrossing) have db_ref_type 0 / db_ref_id 0 (no world-DB fact backs a walk pair).
+ALTER TABLE `bot_travel_edge`
+  ADD COLUMN `src_uimap` INT NULL,
+  ADD COLUMN `src_floor` TINYINT NULL,
+  ADD COLUMN `dst_uimap` INT NULL,
+  ADD COLUMN `dst_floor` TINYINT NULL,
+  ADD COLUMN `title_btoa` VARCHAR(255) NULL,
+  ADD COLUMN `src_radius` FLOAT NULL,
+  ADD COLUMN `dst_radius` FLOAT NULL,
+  ADD COLUMN `src_indoors` TINYINT NULL,
+  ADD COLUMN `dst_indoors` TINYINT NULL,
+  ADD COLUMN `src_regionradius` FLOAT NULL,
+  ADD COLUMN `dst_regionradius` FLOAT NULL,
+  ADD COLUMN `walk_mode` VARCHAR(16) NULL,
+  ADD COLUMN `region_tag` VARCHAR(64) NULL,
+  ADD COLUMN `walk_extra` TEXT NULL;
+
+-- LibRover basenodes.advanced REGION rows (Region.lua New/Contains/HasGreenBorder); polygon/greenborders/extra are JSON text.
+CREATE TABLE IF NOT EXISTS `bot_travel_region` (
+  `id` INT NOT NULL, `name` VARCHAR(64) NOT NULL,
+  `center_uimap` INT NULL, `center_floor` TINYINT NULL, `center_map` INT NULL, `center_x` FLOAT NULL, `center_y` FLOAT NULL,
+  `radius` FLOAT NULL, `minimapzone` VARCHAR(128) NULL, `mapzone_uimap` INT NULL, `zonematch` VARCHAR(255) NULL,
+  `polygon` TEXT NULL, `nofly` TINYINT NULL, `dark` TINYINT NULL, `in_flight` TINYINT NULL, `indoors` TINYINT NULL,
+  `greenborders` TEXT NULL, `extra` TEXT NULL, `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_content_key` (`content_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- data.greenborders pairs: uimap_a -> uimap_b always crosses (when gate_id passes); b -> a only when two_way = 1.
+CREATE TABLE IF NOT EXISTS `bot_travel_greenborder` (
+  `id` INT NOT NULL, `uimap_a` INT NOT NULL, `uimap_b` INT NOT NULL, `two_way` TINYINT NOT NULL, `gate_id` INT NULL,
+  `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_content_key` (`content_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- data.walls: one polyline per row, points = JSON [[zone% x, zone% y, world x, world y], ...]; the wall blocks a
+-- segment only while gate_id passes (NULL = always) - LibRover IsSegmentWalled.
+CREATE TABLE IF NOT EXISTS `bot_travel_wall` (
+  `id` INT NOT NULL, `uimap` INT NOT NULL, `map` INT NOT NULL, `points` TEXT NOT NULL, `is_loop` TINYINT NOT NULL,
+  `gate_id` INT NULL, `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_content_key` (`content_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- data.ZoneMeta: scope 'zone' (uimap) or 'all_micros' (the ALL_MICROS pseudo-key, uimap 0); ms = JSON uimap ids.
+CREATE TABLE IF NOT EXISTS `bot_travel_zone_meta` (
+  `id` INT NOT NULL, `scope` VARCHAR(16) NOT NULL, `uimap` INT NOT NULL, `dark` TINYINT NULL, `flyable` TINYINT NULL,
+  `hostile` TINYINT NULL, `ms` TEXT NULL, `runspeed` FLOAT NULL, `flyspeed` FLOAT NULL, `raw` TEXT NULL,
+  `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_content_key` (`content_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- data.FloorByID / MapIDsByName: UiMap id -> LibRover `name/floor`; is_default = the name's default floor.
+CREATE TABLE IF NOT EXISTS `bot_travel_floor` (
+  `id` INT NOT NULL, `uimap` INT NOT NULL, `name` VARCHAR(128) NOT NULL, `floor` SMALLINT NOT NULL, `is_default` TINYINT NOT NULL,
+  `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_uimap` (`uimap`), KEY `idx_content_key` (`content_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- data_inns.lua: spawn_found = an innkeeper `creature` spawn of npcid within the source radius of the world point.
+CREATE TABLE IF NOT EXISTS `bot_travel_inn` (
+  `id` INT NOT NULL, `uimap` INT NOT NULL, `floor` SMALLINT NULL, `map` INT NOT NULL, `x` FLOAT NOT NULL, `y` FLOAT NOT NULL,
+  `faction` TINYINT NOT NULL, `npcid` INT NOT NULL, `name` VARCHAR(128) NOT NULL, `npc` VARCHAR(128) NOT NULL,
+  `spawn_found` TINYINT NULL, `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
+  PRIMARY KEY (`id`), KEY `idx_uimap` (`uimap`), KEY `idx_content_key` (`content_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 """
+
+
+WALK_CLASSES = ("border", "floorcrossing", "indoorzones", "region", "greenborder", "wall", "zone_meta", "floor", "inn")
+
+
+def walk_summary(stats, rows, side, no_db):
+    """Counts for the report's `## Walk graph` section."""
+    cls = {}
+    for c in WALK_CLASSES:
+        if c in ("border", "floorcrossing", "indoorzones"):
+            parsed, emitted, dropped = (stats["walk_parsed:" + c], stats["walk_emitted:" + c],
+                                        stats["walk_dropped:" + c])
+        else:
+            parsed, emitted, dropped = (stats["side_parsed:" + c], stats["side_emitted:" + c],
+                                        stats["side_dropped:" + c])
+        cls[c] = (parsed, emitted, dropped)
+    taxi = [r for r in rows if r.kind == 11]
+    pos = [r for r in taxi if r.taxi_src is not None and r.taxi_src > 0]
+    return {
+        "classes": cls,
+        "null_endpoints": sum((r.src is not None and r.src[0] is not None and r.src_ui is None) +
+                              (r.dst is not None and r.dst[0] is not None and r.dst_ui is None) for r in rows),
+        "endpoints": sum((r.src is not None and r.src[0] is not None) + (r.dst is not None and r.dst[0] is not None)
+                         for r in rows),
+        "taxi": len(taxi), "taxi_pos": len(pos), "taxi_src_z": sum(1 for r in taxi if r.src_z is not None),
+        "taxi_pos_src_z": sum(1 for r in pos if r.src_z is not None),
+        "taxi_neg_null": sum(1 for r in taxi if r.taxi_src is not None and r.taxi_src < 0),
+        "inn_no_spawn": sum(1 for r in side["bot_travel_inn"] if r.get("spawn_found") == 0),
+        "inn_checked": (not no_db),
+        "greenborder_dup": stats["side_dup:greenborder"],
+    }
 
 
 def report_text(summary):
@@ -626,8 +1156,23 @@ def report_text(summary):
     out.append("## By kind (parsed hint -> emitted kind)")
     out.append("| kind | parsed (by LibRover mode) | emitted |")
     out.append("|---|---|---|")
-    for k in range(1, 12):
+    for k in range(1, 14):
         out.append(f"| {k} {KIND_NAMES[k]} | {s['parsed_by_kind'].get(k, 0)} | {s['emitted_by_kind'].get(k, 0)} |")
+    out.append("")
+    w = s["walk"]
+    out.append("## Walk graph")
+    out.append("| class | parsed | emitted | dropped |")
+    out.append("|---|---|---|---|")
+    for c in WALK_CLASSES:
+        p_, e_, d_ = w["classes"][c]
+        out.append(f"| {c} | {p_} | {e_} | {d_} |")
+    out.append(f"- greenborder: parsed = source rows, emitted = uimap pairs ({w['greenborder_dup']} duplicate pairs merged)")
+    out.append(f"- edge endpoints with NULL uimap: {w['null_endpoints']} of {w['endpoints']}")
+    out.append(f"- taxi rows with src_z set: {w['taxi_src_z']} of {w['taxi']} (positive-node taxi rows: "
+               f"{w['taxi_pos']}, of which src_z set: {w['taxi_pos_src_z']}; negative-node rows keeping NULL: "
+               f"{w['taxi_neg_null']})")
+    out.append("- inns without an innkeeper spawn in the world DB: " +
+               (str(w["inn_no_spawn"]) if w["inn_checked"] else "n/a (--no-db)"))
     out.append("")
     out.append("## Match basis (emitted)")
     for b, n in s["basis"].most_common():
@@ -693,7 +1238,7 @@ def nearest_text(grids, S, limit=600.0):
 
 
 def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print, diag_grid=None,
-                pin_path=M.PIN_FILE, repin=False, overlay_path=M.OVERLAY_FILE, ledger_path=None):
+                pin_path=M.PIN_FILE, repin=False, overlay_path=M.OVERLAY_FILE, ledger_path=None, check_routes_dir=None):
     """The whole pipeline. Returns the exit code."""
     addon_dir = Path(client_dir) / M.ADDON_SUB
     pin_line = "pin check skipped"
@@ -723,7 +1268,8 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     os.environ["WOWDB2_DATA_DIR"] = str(dbc_dir)      # compile_guides' UiMap reader resolves its dir this way
     cg = load_guide_compiler()
     applied = []
-    edges, parse_errors = load_edges(libdir, overlay, applied, ov_errors)
+    shared_aliases = {}
+    edges, parse_errors = load_edges(libdir, overlay, applied, ov_errors, shared_aliases)
     if ov_errors:
         click.echo("compile_travel: overlay does not apply to the pinned data:", err=True)
         for e in ov_errors:
@@ -738,7 +1284,18 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     except Exception as exc:             # DB2 reader is mandatory for map-art phases and triggers
         raise click.ClickException(f"cannot open DB2 ({dbc_dir}): {exc}")
     translator = C.Translator(mapart=db2.mapart)
-    gates, used, bad = translate_all(edges, translator)
+    # item 701: the walk graph sources (their conds go through the same translator, an undeclared one exits 1)
+    walk_pairs, walk_aliases = [], dict(shared_aliases)
+    for wname in D.WALK_FILES:
+        if (Path(libdir) / wname).exists():
+            got, _seen = D.parse_walk_file(str(Path(libdir) / wname), walk_aliases, parse_errors)
+            walk_pairs += got
+    data_lua = Path(libdir) / "data.lua"
+    green_rows = D.parse_greenborders(str(data_lua), parse_errors) if data_lua.exists() else []
+    wall_rows = D.parse_walls(str(data_lua), parse_errors) if data_lua.exists() else []
+    cond_items = [CondItem(f"data.lua:{g.line}", g.cond) for g in green_rows] + \
+                 [CondItem(f"data.lua:{w.line}", w.cond) for w in wall_rows]
+    gates, used, bad = translate_all(edges + walk_pairs + cond_items, translator)
     if bad:
         click.echo(f"compile_travel: {len(bad)} edge(s) use undeclared predicates/identifiers "
                    f"(declare them in travel_vocab.py):", err=True)
@@ -752,21 +1309,45 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     if no_db:
         facts = DB.Facts()
     else:
-        tables = source.load(taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")})
+        inn_path = Path(libdir) / "data_inns.lua"
+        inn_ids = {int(r.fields["npcid"]) for r in D.parse_inns(str(inn_path), []) if isinstance(r.fields.get("npcid"), int)} \
+            if inn_path.exists() else set()
+        tables = source.load(taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")} | inn_ids)
         facts = DB.build_facts(tables, db2)
         _check_events(facts)
     matcher = Matcher(facts, radii, cg, permissive=no_db)
     rows, drops, stats, const_hits, basis = compile_edges(edges, gates, used, resolver, matcher, cg)
+    base = len(edges)
+    walk_rows, walk_drops, walk_stats = compile_walk(walk_pairs, gates, used, base, resolver, const_hits)
+    side_gate = {it.src_line: gates[base + len(walk_pairs) + k] for k, it in enumerate(cond_items)}
+    side, side_drops, side_stats, zm_errors = compile_side_tables(
+        Path(libdir), Path(libdir), resolver, green_rows, wall_rows, lambda line: side_gate[line], radii, facts, no_db,
+        parse_errors)
+    if zm_errors:
+        click.echo(f"compile_travel: {len(zm_errors)} wrong zone name(s) in LibRover data.ZoneMeta:", err=True)
+        for e in zm_errors:
+            click.echo("  " + e, err=True)
+        return 1
     taxi_rows, taxi_drops, taxi_stats = compile_taxi(taxi_points, taxi_flights, db2.taxi_nodes(), resolver, facts,
                                                      radii, no_db, translator)
     rows += taxi_rows
-    drops += taxi_drops
+    rows += walk_rows
+    drops += taxi_drops + walk_drops + side_drops
     stats.update(taxi_stats)
+    stats.update(walk_stats)
+    stats.update(side_stats)
     rows, dup = dedupe(rows)
     by_key = defaultdict(list)
+    key_rows = []                                   # (src_line, table, kind, key, ref_type, ref_id)
     for r in rows:
         r.content_key = M.content_key(r.key_text, r.ref_type, r.ref_id)
         by_key[r.content_key].append(r.src_line)
+        key_rows.append((r.src_line, "bot_travel_edge", r.kind, r.content_key, r.ref_type, r.ref_id))
+    for table, trows in side.items():
+        for tr in trows:
+            tr["content_key"] = M.content_key(tr["key_text"], *tr["ref"])
+            by_key[tr["content_key"]].append(tr["src_line"])
+            key_rows.append((tr["src_line"], table, 0, tr["content_key"], *tr["ref"]))
     # A key is the SOURCE ROW's identity (a source-row change changes it): the faction variants of one row
     # (destA/destH of a data_items row) share it by design; two different src_lines with one key are a collision.
     collisions = {k: sorted(set(v)) for k, v in by_key.items() if len(set(v)) > 1}
@@ -782,26 +1363,40 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         r.gate_id = gate_texts[js][0]
         if r.gate_src:
             taxi_src_text.setdefault(js, r.gate_src)
+    for trows in (side["bot_travel_greenborder"], side["bot_travel_wall"]):
+        for tr in trows:
+            g = tr.pop("gate")
+            if g is True:
+                tr["gate_id"] = None
+                continue
+            js = C.canonical_json(g)
+            if js not in gate_texts:
+                gate_texts[js] = (gate_id_for(js, taken), "")
+            tr["gate_id"] = gate_texts[js][0]
     # src_text: the first edge's Lua cond per canonical gate
     src_for = {}
     for js in gate_texts:
         if '"spell_known"' in js:
             src_for[js] = "(implicit) the spell must be known"
-    for i, e in enumerate(edges):
+    for i, e in enumerate(edges + walk_pairs + cond_items):
         g = gates.get(i)
         if g not in (None, True, False) and e.cond:
-            src_for[C.canonical_json(g)] = e.cond.strip()
+            if i < len(edges):
+                src_for[C.canonical_json(g)] = e.cond.strip()
+            else:
+                src_for.setdefault(C.canonical_json(g), e.cond.strip())
     src_for = {**taxi_src_text, **src_for}
     gate_texts = {js: (gid, src_for.get(js, "")) for js, (gid, _) in gate_texts.items()}
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     if not no_db:
-        emit_sql(rows, gate_texts, outdir / "characters_bot_travel_edges.sql")
+        emit_sql(rows, gate_texts, outdir / "characters_bot_travel_edges.sql", side)
         (outdir / "characters_bot_travel_schema.sql").write_text(SCHEMA_SQL, encoding="utf-8")
         with open(outdir / "content_keys.tsv", "w", encoding="utf-8") as fh:
-            fh.write("src_line\tkind\tcontent_key\tdb_ref_type\tdb_ref_id\n")
-            for r in rows:
-                fh.write(f"{r.src_line}\t{r.kind}\t{r.content_key}\t{r.ref_type}\t{r.ref_id}\n")
+            # one file for every table; `table` is the last column (side-table rows have kind 0)
+            fh.write("src_line\tkind\tcontent_key\tdb_ref_type\tdb_ref_id\ttable\n")
+            for line, table, kind, key, rt, rid in key_rows:
+                fh.write(f"{line}\t{kind}\t{key}\t{rt}\t{rid}\t{table}\n")
     drop_reasons = Counter(re_group(d[0]) for d in drops)
     summary = {
         "parsed": sum(v for k, v in stats.items() if k.startswith("parsed:")),
@@ -815,6 +1410,7 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         "gap_classes": Counter(d[6] for d in drops), "overlay_applied": applied,
         "pin_line": pin_line, "collisions": collisions, "shared_keys": shared,
         "const_hits": const_hits, "const_why": {n: const_why(n) for n in const_hits},
+        "walk": walk_summary(stats, rows, side, no_db),
     }
     (outdir / "report.md").write_text(report_text(summary), encoding="utf-8")
     with open(outdir / "dropped.tsv", "w", encoding="utf-8") as fh:
@@ -829,6 +1425,15 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     keep_log(report_text(summary).split("## Dropped by kind")[0])
     click.echo(f"wrote {outdir}/" + ("" if no_db else "characters_bot_travel_edges.sql, content_keys.tsv, ") +
                "report.md, dropped.tsv")
+    if check_routes_dir:
+        ok, total, lines = check_routes(check_routes_dir, rows, side)
+        click.echo(f"check-routes: {ok}/{total} walk endpoints within {ROUTE_RADIUS:.0f} yd")
+        for ln in lines:
+            click.echo(ln)
+        if ok != total:
+            if collisions:
+                click.echo(f"compile_travel: {len(collisions)} content_key collision(s)", err=True)
+            return 1
     if collisions:
         click.echo(f"compile_travel: {len(collisions)} content_key collision(s) (a contract change, not a suffix):",
                    err=True)
@@ -836,6 +1441,52 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
             click.echo(f"  {k}: {', '.join(v)}", err=True)
         return 1
     return 0
+
+
+ROUTE_WALK_KINDS = ("walk", "fly")
+ROUTE_RADIUS = 25.0
+
+
+def check_routes(route_dir, rows, side, radius=ROUTE_RADIUS):
+    """--check-routes (item 701): every `*.json` harness route in `route_dir`; each walk/fly hop endpoint that is not the
+    case's own start (first hop src) or end (last hop dst) must lie within `radius` yd of an emitted node on its map (any
+    emitted edge endpoint of kinds 1-13 and every inn; region centers are not nodes).  Returns (resolved, total, lines)."""
+    by_map = defaultdict(list)
+    for r in rows:
+        for pt in (r.src, r.dst):
+            if pt is not None and pt[0] is not None:
+                by_map[pt[0]].append((pt[1], pt[2]))
+    for inn in side.get("bot_travel_inn", ()):
+        by_map[inn["map"]].append((inn["x"], inn["y"]))
+    resolved, total, lines = 0, 0, []
+    for path in sorted(Path(route_dir).glob("*.json")):
+        try:
+            route = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            lines.append(f"UNREADABLE {path.name} {exc}")
+            total += 1
+            continue
+        hops = route.get("hops") or []
+        case_id = route.get("case_id") or path.stem
+        for i, hop in enumerate(hops):
+            if hop.get("kind") not in ROUTE_WALK_KINDS:
+                continue
+            for side_name in ("src", "dst"):
+                if (i == 0 and side_name == "src") or (i == len(hops) - 1 and side_name == "dst"):
+                    continue
+                pt = hop.get(side_name) or {}
+                try:
+                    m, x, y = int(pt["map"]), float(pt["x"]), float(pt["y"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                total += 1
+                best = min((dist(x, y, nx, ny) for nx, ny in by_map.get(m, ())), default=None)
+                if best is not None and best <= radius:
+                    resolved += 1
+                else:
+                    lines.append(f"UNRESOLVED {case_id} hop{i} {side_name} {m} {x:.1f} {y:.1f} nearest="
+                                 + ("none" if best is None else f"{best:.0f}") + "yd")
+    return resolved, total, lines
 
 
 def re_group(reason):
@@ -868,12 +1519,15 @@ def _check_events(facts):
 @click.option("--no-pin", is_flag=True, help="skip the Zygor pin check (fixtures/tests only)")
 @click.option("--pin", "pin_file", type=click.Path(), default=str(M.PIN_FILE), show_default=True)
 @click.option("--overlay", "overlay_file", type=click.Path(), default=str(M.OVERLAY_FILE), show_default=True)
+@click.option("--check-routes", "check_routes_dir", type=click.Path(exists=True, file_okay=False), default=None,
+              help="dir of harness route JSONs: every walk/fly hop endpoint (not the case's own start/end) must be within "
+              "25 yd of an emitted node; prints `check-routes: N/M ...`, exit 1 on a miss")
 @click.option("--radius-src", default=25.0, show_default=True, help="yards: gameobject/creature near the source point")
 @click.option("--radius-dst", default=400.0, show_default=True, help="yards: DB teleport target vs LibRover destination")
 @click.option("--radius-dungeon", default=80.0, show_default=True, help="yards: entrance fact near a dungeon source")
 @click.option("--radius-spell", default=150.0, show_default=True, help="yards: spell_target_position vs destination")
 @click.option("--radius-item", default=300.0, show_default=True, help="yards: item use-spell target vs destination")
-def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin, pin_file, overlay_file, radius_src, radius_dst, radius_dungeon, radius_spell,
+def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin, pin_file, overlay_file, check_routes_dir, radius_src, radius_dst, radius_dungeon, radius_spell,
          radius_item):
     """Compile LibRover travel data to the bot_travel_edge / bot_travel_gate migration."""
     root = runtime_root()
@@ -888,7 +1542,7 @@ def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin
     # LibRover lives in the _retail_ dir the guide compiler wants
     diag = DB.load_diag(tdb) if (diagnose and tdb) else None
     rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db, diag_grid=diag, pin_path=None if no_pin else pin_file, repin=repin,
-                     overlay_path=overlay_file)
+                     overlay_path=overlay_file, check_routes_dir=check_routes_dir)
     sys.exit(rc)
 
 

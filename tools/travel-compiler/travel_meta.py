@@ -17,7 +17,11 @@ OVERLAY_FILE = HERE / "overlay.jsonl"
 ADDON_SUB = Path("Interface/AddOns/ZygorGuidesViewer")
 # every input the compiler reads, relative to the addon dir
 PIN_FILES = ("Libs-Retail/LibRover-1.0/data_transit.lua", "Libs-Retail/LibRover-1.0/data_dungeons.lua",
-             "Libs-Retail/LibRover-1.0/data_items.lua", "Libs-Retail/LibTaxi-1.0/data.lua")
+             "Libs-Retail/LibRover-1.0/data_items.lua", "Libs-Retail/LibTaxi-1.0/data.lua",
+             # item 701: the walk graph
+             "Libs-Retail/LibRover-1.0/data_borders.lua", "Libs-Retail/LibRover-1.0/data_floorcrossings.lua",
+             "Libs-Retail/LibRover-1.0/data_indoors.lua", "Libs-Retail/LibRover-1.0/data_inns.lua",
+             "Libs-Retail/LibRover-1.0/data_advanced.lua")
 TOC_FILE = "ZygorGuidesViewer.toc"
 NODES_FILE = "Libs-Retail/LibRover-1.0/data.lua"
 LEDGER_RE = re.compile(r"^([^@\s]+)@(lua~cpp|client~cpp|lua~client)$")

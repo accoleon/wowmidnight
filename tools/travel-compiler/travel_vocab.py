@@ -72,6 +72,8 @@ EVALUATED = {
     "areapoi": ("area_poi", None),
     "indoors": ("indoors", None),
     "ValidDHSMap": ("valid_dhs_map", None),
+    # item 701: the K'aresh phase-dive walls / green border: player has aura <spell> (C_UnitAuras prefix stripped)
+    "GetPlayerAuraBySpellID": ("has_aura", None),
 }
 # bare identifiers (`c.level` in an item `cond=function() ... end`)
 EVALUATED_IDENTS = {"level": "level", "CurrentMapID": "ui_map"}
