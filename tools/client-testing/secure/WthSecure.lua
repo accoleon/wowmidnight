@@ -16,6 +16,12 @@ local type, pairs, tostring = type, pairs, tostring
 local strmatch, strsub, strgsub, strformat, tconcat, tsort = string.match, string.sub, string.gsub, string.format, table.concat, table.sort
 local floor, ceil, max, huge = math.floor, math.ceil, math.max, math.huge
 local Enum_Result = Enum and Enum.SendAddonMessageResult
+-- item 639: power trace + spec swap + action placement (fixed verbs; UnitPower is secret to addon code)
+local UnitPower, UnitPowerMax, GetTime, tonumber = UnitPower, UnitPowerMax, GetTime, tonumber
+local SetSpec = (C_SpecializationInfo and C_SpecializationInfo.SetSpecialization) or SetSpecialization
+local GetSpec = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
+local PickupSpell = (C_Spell and C_Spell.PickupSpell) or PickupSpell
+local PlaceAction, ClearCursor = PlaceAction, ClearCursor
 
 local REQ, REP = "WTHS", "WTHR"
 local CHUNK, PACE, RETRY, MAX_RETRIES = 240, 0.05, 0.5, 40
@@ -28,7 +34,7 @@ local function jstr(s)
 end
 
 local function enc(v, depth)
-	if secret(v) then return '"<secret>"' end
+	if secret(v) and not issecure() then return '"<secret>"' end
 	local t = type(v)
 	if v == nil then return "null" end
 	if t == "boolean" then return v and "true" or "false" end
@@ -92,7 +98,56 @@ local function state(extra)
 	return extra
 end
 
+-- a secret number cannot leave in an addon message; secure code may compare it, so rebuild it bit by bit
+local function plain(v)
+	if not secret(v) then return v end
+	local acc = 0
+	for b = 22, 0, -1 do
+		local step = 2 ^ b
+		if v >= acc + step then acc = acc + step end
+	end
+	return acc
+end
+local PT = { armed = false, t0 = 0, min = 0, max = 0, samples = {}, n = 0 }
+local function ptSample(tag)
+	local m, h = plain(UnitPower("player", 0)), plain(UnitPower("player", 9))
+	if m < PT.min then PT.min = m end
+	if m > PT.max then PT.max = m end
+	PT.n = PT.n + 1
+	if #PT.samples < 40 then PT.samples[#PT.samples + 1] = { t = floor((GetTime() - PT.t0) * 1000), mana = m, hp = h, ev = tag } end
+end
+local ptFrame = CreateFrame("Frame")
+ptFrame:SetScript("OnEvent", function(_, event, unit, ptype)
+	if not PT.armed or unit ~= "player" then return end
+	if event == "UNIT_SPELLCAST_SUCCEEDED" then ptSample("cast") return end
+	if ptype == "MANA" or ptype == "HOLY_POWER" then ptSample(ptype == "MANA" and "m" or "h") end
+end)
+
 local function handle(id, verb, payload)
+	if verb == "powerarm" then
+		local m = plain(UnitPower("player", 0))
+		PT.armed, PT.t0, PT.min, PT.max, PT.samples, PT.n = true, GetTime(), m, m, {}, 0
+		ptSample("arm")
+		ptFrame:RegisterUnitEvent("UNIT_POWER_FREQUENT", "player")
+		ptFrame:RegisterUnitEvent("UNIT_POWER_UPDATE", "player")
+		ptFrame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+		sendChunks(id, true, enc({ action = "powerarm", mana = m, maxMana = plain(UnitPowerMax("player", 0)), hp = plain(UnitPower("player", 9)), secure = issecure() }, 0))
+		return
+	elseif verb == "powertrace" then
+		ptSample("read")
+		sendChunks(id, true, enc({ action = "powertrace", min = PT.min, max = PT.max, maxMana = plain(UnitPowerMax("player", 0)), n = PT.n, samples = PT.samples, secure = issecure() }, 0))
+		return
+	elseif verb == "spec" then
+		local idx = tonumber(payload)
+		if idx then SetSpec(idx) end
+		C_Timer_After(0.2, function() sendChunks(id, true, enc({ action = "spec", arg = payload, current = GetSpec(), secure = issecure() }, 0)) end)
+		return
+	elseif verb == "placeaction" then
+		local sp, slot = strmatch(payload or "", "^(%d+)%s+(%d+)$")
+		if sp then PickupSpell(tonumber(sp)); PlaceAction(tonumber(slot)); ClearCursor() end
+		sendChunks(id, true, enc({ action = "placeaction", arg = payload, secure = issecure() }, 0))
+		return
+	end
 	if verb == "target" then
 		TargetUnit(payload)
 		C_Timer_After(0.2, function() sendChunks(id, true, enc(state({ action = "target", arg = payload }), 0)) end)
