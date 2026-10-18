@@ -45,3 +45,46 @@ counted in `report.md` / `dropped.tsv`.
   `tools/librover-harness/ledger.jsonl` exists - a ledger ref that names no row in it. Applied rows are listed in `report.md`.
 - **Gap classes**: `dropped.tsv` has a `gap_class` column (after `reason`); `report.md` has "World-DB gaps by class".
   The table is `travel_meta.GAP_CLASSES` (`mole-machine`, `mechagon`; everything else `unclassified`).
+
+## Item 701 additions
+
+The LibRover **walk graph** (what BotRouter, item 688, needs to link walk legs like `Node:CanWalkTo` / `AddNode`). Run it as above;
+the new tables are in the same `characters_bot_travel_edges.sql` (data) and `characters_bot_travel_schema.sql` (DDL).
+
+- **Kinds 12 `border` and 13 `floorcrossing`** in `bot_travel_edge`: every `A -x- B` row of `data_borders.lua` / `data_advanced.lua`
+  (kind 12) and `data_floorcrossings.lua` / `data_indoors.lua` (kind 13; indoorzones is empty today, parsed anyway) is ONE
+  `two_way=1` row (`-to-` rows are `two_way=0`). No world-DB fact backs them: `db_ref_type 0`, `db_ref_id 0`; they drop only on a
+  parse/zone-resolve failure or a constant-false gate, counted in `dropped.tsv` with a `gap_class` (`walk-zone`, `walk-gate`,
+  `walk-alias`). `{fac:}`/`{cond:}` use the existing faction/gate path. Block comments (`--[[ .. ]]`) are honoured (Lua does not load them).
+  Their `content_key` text is `walk<kind> <row text>` (the same string in borders and floor crossings is two rows; an
+  alias row also carries its resolved ends).
+- **New `bot_travel_edge` columns** (all nullable): `src_uimap src_floor dst_uimap dst_floor` (every kind 1-13; floor =
+  LibRover `FloorByID`; a DB-placed endpoint gets the smallest LibRover-floor UiMap whose world rectangle holds the point,
+  `Resolver.uimap_at`), `src_z dst_z` (taxi, positive nodes: DB2 `TaxiNodes` PosZ; `taxioperator=` nodes keep NULL),
+  `title_btoa` (`{title_btoa}`; NULL = the same title both ways), `src_radius dst_radius` (`<radius:N>` per endpoint),
+  `src_indoors dst_indoors src_regionradius dst_regionradius` (inputs only; no source row carries them today), `walk_mode`
+  (`{mode:FLY|PORTAL|..}`: borders hold some non-walk rows), `region_tag` (`<region:name>`), `walk_extra` (JSON of every other option).
+- **Side tables** (DDL in the schema file; each row has `content_key CHAR(16)` and `src_line`; ids are 1.. in emit order):
+  `bot_travel_region` (active `{"REGION",..}` rows of `data_advanced.lua` + `data_dungeons.lua`: name, centre uimap/floor/map/x/y,
+  radius, minimapzone, mapzone_uimap, zonematch, polygon JSON, nofly/dark/in_flight/indoors, greenborders JSON uimap list,
+  `extra` JSON for every other key), `bot_travel_greenborder` (`uimap_a -> uimap_b` always, `b -> a` when `two_way`; N-way
+  rows expand to all pairs; `gate_id`), `bot_travel_wall` (one polyline per row: `points` JSON `[[zone% x, y, world x, y]..]`,
+  `is_loop`, `gate_id` - the wall blocks while the gate passes), `bot_travel_zone_meta` (`scope` `zone`|`all_micros` (uimap 0),
+  dark/flyable/hostile, `ms` JSON, run/flyspeed, `raw`), `bot_travel_floor` (`uimap name floor is_default`),
+  `bot_travel_inn` (uimap, floor, map, world x/y, faction, npcid, name, `spawn_found` = an innkeeper spawn within `--radius-src`;
+  emitted regardless). Runtime-derived regions (auto-indoor, `selfregion_*`) are not materialised.
+- A ZoneMeta `Name/floor` key LibRover cannot place exits 1 listing it (the Lua `error`s); a plain-name key (LibRover never
+  converts those) that is not a map is counted as dropped.
+- **Vocabulary**: `GetPlayerAuraBySpellID` (`C_UnitAuras.` prefix) -> evaluated `has_aura` (player has aura `<spell>`); the K'aresh
+  walls / green border gates use it.
+- **`content_keys.tsv`** gains a last column `table` (`bot_travel_edge` or the side table; side rows have kind `0`). Two different
+  `src_line`s with one key are a collision (exit 1).
+- **`report.md`** has `## Walk graph`: parsed / emitted / dropped for border, floorcrossing, indoorzones, region, greenborder
+  (parsed = source rows, emitted = uimap pairs), wall, zone_meta, floor, inn; endpoints with NULL uimap; taxi rows with `src_z`;
+  inns without a spawn. By-kind table is now 1..13.
+- **`--check-routes DIR`**: reads every `*.json` harness route in DIR; every walk/fly hop endpoint except the case's own start
+  (first hop src) and end (last hop dst) must be within 25 yd of an emitted node on the same map (edge endpoints of kinds 1-13 and
+  inns; region centres excluded). Prints `check-routes: N/M walk endpoints within 25 yd` and one
+  `UNRESOLVED <case_id> hop<i> <src|dst> map x y nearest=<d>yd` per miss; exit 1 on any miss. A miss at a portal's source is
+  usually that portal edge having been dropped for want of a world-DB fact (see `dropped.tsv`).
+- The Zygor pin now also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.

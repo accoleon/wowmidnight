@@ -31,6 +31,7 @@ class Node:
     x: float
     y: float
     alias: str | None = None
+    opts: dict = field(default_factory=dict, compare=False)      # the `<..>`/`{..}` options written after THIS node
 
     def key(self):
         return (self.zone, self.floor, self.ui, self.x, self.y)
@@ -192,6 +193,8 @@ def parse_row(text):
         if s[pos] in "{<":
             o, _, pos = parse_opts_node(s, pos)
             opts.update(o)
+            if nodes and isinstance(nodes[-1], Node):
+                nodes[-1].opts.update(o)
             continue
         if s[pos] == "@":
             m = ALIAS_RE.match(s, pos)
@@ -208,6 +211,7 @@ def parse_row(text):
         nodes.append(node)
         o, alias, pos = parse_opts_node(s, pos)
         opts.update(o)
+        node.opts.update(o)
         if alias:
             node.alias = alias
     return nodes, op, opts
@@ -503,3 +507,429 @@ def parse_flightcost(path):
             if re.match(r"neighbors\s*=\s*\{", code):
                 in_nb = not code.endswith("}") and not code.endswith("},")
     return out
+
+
+# --- item 701: the walk graph (borders, floor crossings, regions, green borders, walls, zone meta, inns) ---------
+
+WALK_FILES = {"data_borders.lua": 12, "data_floorcrossings.lua": 13, "data_indoors.lua": 13,
+              "data_advanced.lua": 12}          # file -> bot_travel_edge kind of its `-x-` rows
+
+
+def code_lines(path):
+    """Yield `(line_no, code)` with `--` comments and `--[[ .. ]]` block comments (also `--]]`) blanked out.
+    A `--` inside a string literal stays code."""
+    in_block = False
+    with open(path, encoding="utf-8", errors="replace") as fh:
+        for n, raw in enumerate(fh, 1):
+            out, i = [], 0
+            while i < len(raw):
+                if in_block:
+                    j = raw.find("]]", i)
+                    if j < 0:
+                        i = len(raw)
+                    else:
+                        in_block, i = False, j + 2
+                    continue
+                c = raw[i]
+                if c == '"':
+                    j = i + 1
+                    while j < len(raw) and raw[j] != '"':
+                        j += 2 if raw[j] == "\\" else 1
+                    out.append(raw[i:j + 1])
+                    i = j + 1
+                elif raw.startswith("--", i):
+                    if raw.startswith("--[[", i):
+                        j = raw.find("]]", i + 4)
+                        if j < 0:
+                            in_block = True
+                            break
+                        i = j + 2
+                        continue
+                    break
+                else:
+                    out.append(c)
+                    i += 1
+            yield n, "".join(out).rstrip("\r\n")
+
+
+def walk_records(path):
+    """Like `logical_records`, but block-comment aware: `(first_line_no, text)` per `"..."` row string
+    (`"a".."b"` continuations joined).  A line may hold several comma-separated strings (`"x", "@+ -x- y"`)."""
+    pending, start = None, 0
+    for n, code in code_lines(path):
+        stripped = code.strip()
+        if pending is None and not stripped.startswith('"'):
+            continue
+        frags = [unescape(m.group(1)) for m in STR_RE.finditer(code)]
+        if pending is None:
+            pending, start = [], n
+        # `"a", "b"` on one line: the commas between strings split the rows unless a `..` joins them
+        if stripped.endswith(".."):
+            pending.append("".join(frags))
+            continue
+        if len(frags) > 1 and ".." not in re.sub(STR_RE, "", code):
+            cur = "".join(pending)
+            pending = None
+            if cur:
+                yield start, cur + frags[0]
+            else:
+                yield n, frags[0]
+            for f in frags[1:]:
+                yield n, f
+            continue
+        pending.append("".join(frags))
+        text = "".join(pending)
+        pending = None
+        if text.strip():
+            yield start, text
+
+
+@dataclass
+class WalkPair:
+    file: str
+    line: int
+    kind: int                      # 12 border | 13 floorcrossing
+    src: Node
+    dst: Node
+    two_way: bool
+    faction: int
+    cond: str | None
+    title: str                     # {title} / {title_atob}
+    title_btoa: str | None
+    cost: float | None
+    mode: str | None               # {mode:PORTAL|FLY|...} when the row names one
+    region_tag: str | None         # <region:name>
+    extra: dict                    # every other option, kept raw
+    text: str
+    skip: str | None = None
+
+    @property
+    def src_line(self):
+        return f"{self.file}:{self.line}"
+
+
+WALK_KNOWN = {"title", "title_atob", "title_btoa", "cond", "fac", "faction", "cost", "mode", "region", "radius"}
+
+
+def parse_walk_file(path, aliases, errors):
+    """`-x-` / `-to-` rows of data_borders/data_floorcrossings/data_indoors/data_advanced -> [WalkPair] and the number of
+    row strings seen.  Alias references (`@name`, `@+`) are resolved against `aliases` (filled in as nodes define them)."""
+    import copy
+    fname = path.rsplit("/", 1)[-1]
+    kind = WALK_FILES[fname]
+    hold, pairs, seen = {}, [], 0
+    for line, text in walk_records(path):
+        try:
+            nodes, op, opts = parse_row(text)
+        except ValueError as exc:
+            errors.append(f"{fname}:{line}: {exc}: {text[:80]!r}")
+            continue
+        for n in nodes:
+            if isinstance(n, Node) and n.alias:
+                aliases.setdefault(n.alias, n)
+        res = []
+        for n in nodes:
+            if n == "@+":
+                n = hold.get("last")
+            elif isinstance(n, str):
+                n = aliases.get(n.lstrip("@"))
+            res.append(copy.copy(n) if isinstance(n, Node) else n)
+        real = [n for n in res if n is not None]
+        if real and isinstance(real[-1], Node):
+            hold["last"] = real[-1]
+        if op is None:
+            continue
+        seen += 1
+        fac = FAC.get((opts.get("fac") or opts.get("faction") or "B")[:1].upper(), 0)
+        title = clean_title(opts)
+        btoa = opts.get("title_btoa")
+        btoa = re.sub(r"\s+", " ", COLOR_RE.sub("", btoa)).strip()[:255] if btoa else None
+        extra = {k: v for k, v in opts.items() if k not in WALK_KNOWN}
+        skip = None
+        if len(res) != 2 or any(not isinstance(n, Node) for n in res):
+            skip = "unresolved alias reference"
+        pairs.append(WalkPair(file=fname, line=line, kind=kind, src=res[0] if res else None,
+                              dst=res[1] if len(res) > 1 else None, two_way=(op == "-x-"), faction=fac,
+                              cond=opts.get("cond"), title=title, title_btoa=btoa, cost=to_num(opts.get("cost")),
+                              mode=opts.get("mode"), region_tag=opts.get("region"), extra=extra, text=text, skip=skip))
+    return pairs, seen
+
+
+# --- a small Lua table reader (regions, inns, zone meta) ---------------------------------------------------------
+
+class LuaTable:
+    def __init__(self):
+        self.pos, self.named = [], {}
+
+
+_NUM = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+_IDENT = re.compile(r"[A-Za-z_]\w*")
+
+
+def lua_value(s, i=0):
+    """One Lua literal at s[i:] -> (value, next index): string, number, true/false/nil, `{..}` -> LuaTable."""
+    n = len(s)
+    while i < n and s[i] in " \t\r\n":
+        i += 1
+    if i >= n:
+        raise ValueError("unexpected end")
+    c = s[i]
+    if c in "\"'":
+        j = i + 1
+        while j < n and s[j] != c:
+            j += 2 if s[j] == "\\" else 1
+        if j >= n:
+            raise ValueError("unterminated string")
+        return unescape(s[i + 1:j]), j + 1
+    if c == "{":
+        t, i = LuaTable(), i + 1
+        while True:
+            while i < n and s[i] in " \t\r\n,;":
+                i += 1
+            if i >= n:
+                raise ValueError("unterminated table")
+            if s[i] == "}":
+                return t, i + 1
+            m = _IDENT.match(s, i)
+            m2 = re.compile(r"\s*=(?!=)").match(s, m.end()) if m else None
+            if m and m2:
+                v, i = lua_value(s, m2.end())
+                t.named[m.group(0)] = v
+                continue
+            if s[i] == "[":
+                j = s.index("]", i)
+                k, _ = lua_value(s[i + 1:j], 0)
+                m3 = re.compile(r"\s*=").match(s, j + 1)
+                if not m3:
+                    raise ValueError("bad table key")
+                v, i = lua_value(s, m3.end())
+                t.named[k] = v
+                continue
+            v, i = lua_value(s, i)
+            t.pos.append(v)
+    m = _NUM.match(s, i)
+    if m:
+        f = float(m.group(0))
+        return (int(f) if f == int(f) and "." not in m.group(0) and "e" not in m.group(0).lower() else f), m.end()
+    m = _IDENT.match(s, i)
+    if m and m.group(0) in ("true", "false", "nil"):
+        return {"true": True, "false": False, "nil": None}[m.group(0)], m.end()
+    raise ValueError(f"cannot read Lua value near {s[i:i + 30]!r}")
+
+
+def lua_json(v):
+    """A LuaTable/scalar as plain JSON-able data (positional items -> list; a named-only table -> dict)."""
+    if isinstance(v, LuaTable):
+        if v.named and not v.pos:
+            return {str(k): lua_json(x) for k, x in v.named.items()}
+        if v.named:
+            return {"_pos": [lua_json(x) for x in v.pos], **{str(k): lua_json(x) for k, x in v.named.items()}}
+        return [lua_json(x) for x in v.pos]
+    return v
+
+
+def _table_rows(path, start_re, prefix=""):
+    """`(line, code)` of the lines after the one matching `start_re` until the table closes (brace depth 0)."""
+    depth, on = 0, False
+    for n, code in code_lines(path):
+        if not on:
+            if re.search(start_re, code):
+                on = True
+                depth = code.count("{") - code.count("}")
+                rest = code.split("{", 1)[1] if "{" in code else ""
+                if rest.strip():
+                    yield n, rest
+                if depth <= 0:
+                    return
+            continue
+        depth += code.count("{") - code.count("}")
+        if depth <= 0:
+            tail = code.rsplit("}", 1)[0]
+            if tail.strip():
+                yield n, tail
+            return
+        yield n, code
+
+
+@dataclass
+class RegionRow:
+    file: str
+    line: int
+    text: str
+    fields: dict
+    error: str | None = None
+
+    @property
+    def src_line(self):
+        return f"{self.file}:{self.line}"
+
+
+def parse_regions(path, errors):
+    """Every active `{"REGION", ...}` row of a data file (comments / block comments skipped)."""
+    fname = path.rsplit("/", 1)[-1]
+    out = []
+    for n, code in code_lines(path):
+        k = code.find('{"REGION"')
+        if k < 0:
+            continue
+        end = find_close(code, k)
+        if end < 0:
+            errors.append(f"{fname}:{n}: unbalanced REGION row")
+            continue
+        text = code[k:end + 1]
+        try:
+            t, _ = lua_value(text, 0)
+        except ValueError as exc:
+            errors.append(f"{fname}:{n}: {exc}: {text[:80]!r}")
+            continue
+        out.append(RegionRow(fname, n, text, dict(t.named)))
+    return out
+
+
+@dataclass
+class GreenRow:
+    line: int
+    names: list
+    oneway: bool
+    cond: str | None
+    text: str
+
+
+def parse_greenborders(path, errors):
+    """`data.greenborders` rows: `{"A/f","B/f"[, "C/f"...][, "oneway"][, cond=function() .. end]}`."""
+    out = []
+    for n, code in _table_rows(path, r"^\s*data\.greenborders\s*="):
+        s = code.strip().rstrip(",").strip()
+        if not s.startswith("{"):
+            if s:
+                errors.append(f"data.lua:{n}: unreadable greenborders row {s[:60]!r}")
+            continue
+        cond = None
+        m = re.search(r",?\s*cond\s*=\s*function\(\)\s*(.*?)\s*end\s*\}$", s)
+        body = s
+        if m:
+            cond = re.sub(r"^return\s+", "", m.group(1)).strip()
+            body = s[:m.start()] + "}"
+        strs = [unescape(x.group(1)) for x in STR_RE.finditer(body)]
+        oneway = bool(strs) and strs[-1] == "oneway"
+        names = strs[:-1] if oneway else strs
+        if len(names) < 2:
+            errors.append(f"data.lua:{n}: greenborders row has < 2 zones: {s[:60]!r}")
+            continue
+        out.append(GreenRow(n, names, oneway, cond, s))
+    return out
+
+
+@dataclass
+class WallRow:
+    line: int
+    zone: str
+    points: list                   # [(x, y)] zone percentages
+    loop: bool
+    cond: str | None
+    text: str
+
+
+def parse_walls(path, errors):
+    out, zone = [], None
+    for n, code in _table_rows(path, r"^\s*data\.walls\s*="):
+        s = code.strip().rstrip(",").strip()
+        m = re.match(r'^\[\s*"([^"]+)"\s*\]\s*=\s*\{$', s)
+        if m:
+            zone = m.group(1)
+            continue
+        if s in ("}", ""):
+            continue
+        if not s.startswith("{") or zone is None:
+            errors.append(f"data.lua:{n}: unreadable walls row {s[:60]!r}")
+            continue
+        cond = None
+        m = re.search(r",?\s*cond\s*=\s*function\(\)\s*(.*?)\s*end\s*\}$", s)
+        body = s
+        if m:
+            cond = re.sub(r"^return\s+", "", m.group(1)).strip()
+            body = s[:m.start()] + "}"
+        loop = '"loop"' in body
+        nums = [float(x) for x in _NUM.findall(re.sub(STR_RE, "", body))]
+        if len(nums) < 4 or len(nums) % 2:
+            errors.append(f"data.lua:{n}: walls row needs an even count >= 4 of coordinates: {s[:60]!r}")
+            continue
+        out.append(WallRow(n, zone, list(zip(nums[0::2], nums[1::2])), loop, cond, s))
+    return out
+
+
+@dataclass
+class ZoneMetaRow:
+    line: int
+    key: object                    # "Name/floor" | "Name" | int uimap id
+    fields: dict
+    text: str
+
+
+def parse_zonemeta(path, errors):
+    out = []
+    for n, code in _table_rows(path, r"^\s*data\.ZoneMeta\s*="):
+        s = code.strip().rstrip(",").strip()
+        if not s:
+            continue
+        m = re.match(r'^\[\s*(?:"([^"]+)"|(\d+))\s*\]\s*=\s*(\{.*\})$', s)
+        if not m:
+            errors.append(f"data.lua:{n}: unreadable ZoneMeta row {s[:60]!r}")
+            continue
+        try:
+            t, _ = lua_value(m.group(3), 0)
+        except ValueError as exc:
+            errors.append(f"data.lua:{n}: {exc}: {s[:60]!r}")
+            continue
+        out.append(ZoneMetaRow(n, m.group(1) if m.group(1) is not None else int(m.group(2)), dict(t.named), s))
+    return out
+
+
+@dataclass
+class InnRow:
+    line: int
+    zone: str
+    fields: dict
+    text: str
+
+
+def parse_inns(path, errors):
+    out, zone = [], None
+    for n, code in code_lines(path):
+        s = code.strip()
+        m = re.match(r'^\[\s*"((?:[^"\\]|\\.)+)"\s*\]\s*=\s*\{', s)
+        if m:
+            zone = unescape(m.group(1))
+            continue
+        k = s.find("{name=")
+        if k < 0 or zone is None:
+            continue
+        end = find_close(s, k)
+        try:
+            t, _ = lua_value(s[k:end + 1], 0)
+        except ValueError as exc:
+            errors.append(f"data_inns.lua:{n}: {exc}: {s[:60]!r}")
+            continue
+        out.append(InnRow(n, zone, dict(t.named), s[k:end + 1]))
+    return out
+
+
+def parse_mapids(path, errors):
+    """`data.MapIDsByName` -> {name: {floor: uimap, "default": floor, "c": .., "instance": ..}} (every row, including the
+    ones with `c=`/`instance=` fields), with the first line each name appears on: ({name: floors}, {name: line})."""
+    out, lines = {}, {}
+    for n, code in _table_rows(path, r"^\s*data\.MapIDsByName\s*="):
+        m = re.match(r'^\s*\[\s*"([^"]+)"\s*\]\s*=\s*(\{.*\})\s*,?\s*$', code)
+        if not m:
+            continue
+        try:
+            t, _ = lua_value(m.group(2), 0)
+        except ValueError as exc:
+            errors.append(f"data.lua:{n}: {exc}: {code.strip()[:60]!r}")
+            continue
+        floors = {k: v for k, v in t.named.items() if isinstance(k, int) and isinstance(v, int)}
+        if "default" in t.named:
+            floors["default"] = t.named["default"]
+        out[m.group(1)] = floors
+        lines.setdefault(m.group(1), n)
+    return out, lines
