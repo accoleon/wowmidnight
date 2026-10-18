@@ -86,5 +86,11 @@ the new tables are in the same `characters_bot_travel_edges.sql` (data) and `cha
   (first hop src) and end (last hop dst) must be within 25 yd of an emitted node on the same map (edge endpoints of kinds 1-13 and
   inns; region centres excluded). Prints `check-routes: N/M walk endpoints within 25 yd` and one
   `UNRESOLVED <case_id> hop<i> <src|dst> map x y nearest=<d>yd` per miss; exit 1 on any miss. A miss at a portal's source is
-  usually that portal edge having been dropped for want of a world-DB fact (see `dropped.tsv`).
+  usually that portal edge having been dropped for want of a world-DB fact (see `dropped.tsv`). A miss within 25 yd of a dropped
+  edge's source whose `gap_class` is not `unclassified` prints `KNOWN-GAP <case_id> hop<i> <side> map x y <class> <src_line>`
+  instead, is counted as `, K at a classified world-DB gap`, and does not fail the run (item 703; the gap has its own item).
+- **Areatrigger chain** (item 703): a trigger near the source that lands on a non-continent map (Map.db2 `MapType != 1`, e.g.
+  the Deeprun Tram's 369) backs the edge when another trigger of that map is the destination (its target near Dst, or Dst on
+  that map near the trigger itself); the ref is the source trigger, basis `areatrigger chain`. A continent is never crossed,
+  so the tram's reverse is demoted to one-way. Gap class `missing-spawn`: the Vale shrines' capital portals (item 704).
 - The Zygor pin now also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.

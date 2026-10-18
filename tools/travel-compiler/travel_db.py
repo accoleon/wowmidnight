@@ -62,6 +62,8 @@ class Facts:
         self.gameobjects = Grid()      # payload (entry, spell|None)
         self.creatures = Grid()        # payload (entry, flags frozenset{'spellclick','gossip'}, spells tuple)
         self.triggers = Grid()         # payload (trigger_id, extent, tgt_map, tgt_x, tgt_y)
+        self.trigger_exits = defaultdict(list)    # map -> [(trigger_id, x, y, tgt_map, tgt_x, tgt_y)]: a chain's exit
+        self.crossable_maps = set()    # Map.db2 MapType != 1 (not a continent): a trigger chain may cross one
         self.spell_targets = defaultdict(list)    # spell -> [(map, x, y)]
         self.events = {}               # description.lower() -> event id
         self.transports = []           # (entry, name)
@@ -280,6 +282,9 @@ class Db2:
                                                                         float(r.get("BoxWidth") or 0)))
             yield (r.id, int(r["ContinentID"]), float(r["PosX"]), float(r["PosY"]), extent)
 
+    def crossable_maps(self):
+        return {int(r.id) for r in self.table("Map").records if int(r["MapType"]) != 1}
+
     def item_spells(self):
         eff = {r.id: (int(r["SpellID"]), int(r["TriggerType"])) for r in self.table("ItemEffect").records}
         out = defaultdict(list)
@@ -334,6 +339,8 @@ def build_facts(tables, db2):
         tgt = tele.get(tid)
         if tgt:
             f.triggers.add(mp, x, y, (tid, extent, tgt[0], tgt[1], tgt[2]))
+            f.trigger_exits[mp].append((tid, x, y, tgt[0], tgt[1], tgt[2]))
+    f.crossable_maps = db2.crossable_maps()
     for sid, mp, x, y in tables["spell_target_position"]:
         f.spell_targets[int(sid)].append((int(mp), float(x), float(y)))
     for entry, mp, x, y in tables.get("taxi_creature", ()):

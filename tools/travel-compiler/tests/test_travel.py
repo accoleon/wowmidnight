@@ -412,6 +412,32 @@ def test_matcher_portal_spellclick_trigger():
     assert isinstance(m.portal("portal", "Walk onto the Mole", (2081, 1684.0, 483.0), (0, -8195.0, 776.0)), str)
 
 
+def test_matcher_trigger_chain_through_an_intermediate_map():
+    # item 703: Ironforge trigger 2175 -> tram map 369; 369's trigger 2171 -> Stormwind (LibRover's dst)
+    f = DB.Facts()
+    for mp, x, y, payload in ((0, -4840.3, -1330.5, (2175, 10.0, 369, 69.2, 10.4)),
+                              (369, 80.2, 2490.9, (2171, 10.0, 0, -8359.3, 517.6)),
+                              (369, 76.0, 10.5, (2166, 10.6, 0, -4839.5, -1317.7))):
+        f.triggers.add(mp, x, y, payload)
+        f.trigger_exits[mp].append((payload[0], x, y) + payload[2:])
+    f.crossable_maps = {369}
+    m = T.Matcher(f, T.Radii(), FakeCG)
+    got = m.portal("portal", "Enter Ironforge Deeprun Tram portal", (0, -4839.6, -1321.8), (0, -8356.2, 513.3))
+    assert (got.kind, got.ref_type, got.ref_id, got.basis) == (3, 4, 2175, "areatrigger chain")
+    # a chain whose exit lands back at the source is no edge (an instance's own exit trigger)
+    msg = m.portal("portal", "Enter", (0, -4839.6, -1321.8), (0, -4600.0, -1300.0))   # 2166 is 240 yd from it
+    assert isinstance(msg, str) and "elsewhere" in msg
+    # the compiler's own dst for `Deeprun Tram/1`: on the tram map, at the far exit trigger 2171
+    got = m.portal("portal", "Enter Ironforge Deeprun Tram portal", (0, -4839.6, -1321.8), (369, 69.6, 2480.7))
+    assert (got.ref_id, got.basis) == (2175, "areatrigger chain")
+    # ...but not a dst on the tram map back at the landing's own exit (2166): that is the direct match's job
+    assert isinstance(m.portal("portal", "Enter", (0, -4839.6, -1321.8), (369, 470.0, 10.5)), str)   # 401 yd from landing, 394 from 2166
+    # the reverse crosses Eastern Kingdoms (a continent), so it is no chain: the two-way edge is demoted
+    assert isinstance(m.portal("portal", "Enter", (369, 69.6, 2480.7), (0, -4839.6, -1321.8)), str)
+    f.crossable_maps = set()
+    assert isinstance(m.portal("portal", "Enter", (0, -4839.6, -1321.8), (369, 69.6, 2480.7)), str)
+
+
 def test_matcher_dungeon_destination_from_trigger():
     m = T.Matcher(facts(), T.Radii(), FakeCG)
     got = m.portal("dungeon", "", (0, -8100.0, 700.0), (None, 0.0, 0.0), dst_unknown=True)
@@ -617,6 +643,10 @@ def test_gap_classes():
     assert M.gap_class("", "Stormwind", "", 265225) == "mole-machine"
     assert M.gap_class("", "Mechagon Island", "", None) == "mechagon"
     assert M.gap_class("Dalaran", "Dalaran", "", None) == "unclassified"
+    assert M.gap_class("", "Shrine of Seven Stars", '"Shrine of Seven Stars/2 1,2 -to- @sw_tp_dst {mode:PORTAL}"',
+                       None) == "missing-spawn"
+    assert M.gap_class("", "Vale of Eternal Blossoms New", '"... -to- @org_tp_dst {mode:PORTAL}"', None) == "missing-spawn"
+    assert M.gap_class("", "Vale of Eternal Blossoms New", '"... -to- Vale Vision/0"', None) == "unclassified"
 
 
 def test_compile_taxi_two_nodes(tmp_path):
@@ -973,9 +1003,18 @@ def test_check_routes_reports_unresolved_endpoints(tmp_path):
         {"kind": "fly", "src": {"map": 870, "x": 495.0, "y": 100.0}, "dst": {"map": 870, "x": 900.0, "y": 100.0}},
         {"kind": "walk", "src": {"map": 870, "x": 1, "y": 1}, "dst": {"map": 870, "x": 777.0, "y": 100.0}}]}   # last dst = end
     (tmp_path / "c1.json").write_text(json.dumps(route))
-    ok, total, lines = T.check_routes(str(tmp_path), rows, side)
-    assert (ok, total) == (2, 4)                    # hop0 dst, hop2 src (inn) ok; hop2 dst + hop3 src unresolved
+    ok, known, total, lines = T.check_routes(str(tmp_path), rows, side)
+    assert (ok, known, total) == (2, 0, 4)          # hop0 dst, hop2 src (inn) ok; hop2 dst + hop3 src unresolved
     assert lines == ["UNRESOLVED c1 hop2 dst 870 900.0 100.0 nearest=400yd", "UNRESOLVED c1 hop3 src 870 1.0 1.0 nearest=140yd"]
+    # a miss at a classified drop's source is a known gap; an unclassified drop there changes nothing (item 703)
+    drops = [("no gameobject/creature/areatrigger near source", "portal", "Z", "data_transit.lua:9", "",
+              (870, 905.0, 100.0), "missing-spawn"),
+             ("no gameobject/creature/areatrigger near source", "portal", "Z", "data_transit.lua:8", "",
+              (870, 1.0, 1.0), "unclassified")]
+    ok, known, total, lines = T.check_routes(str(tmp_path), rows, side, drops)
+    assert (ok, known, total) == (2, 1, 4)
+    assert lines == ["KNOWN-GAP c1 hop2 dst 870 900.0 100.0 missing-spawn data_transit.lua:9",
+                     "UNRESOLVED c1 hop3 src 870 1.0 1.0 nearest=140yd"]
 
 
 def test_taxi_rows_carry_src_z_from_db2_and_null_for_operator_nodes(tmp_path):

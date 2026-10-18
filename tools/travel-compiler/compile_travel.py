@@ -238,7 +238,10 @@ class Matcher:
             if d > extent + r.trigger_slack + (radius if hint == "dungeon" else 0.0):
                 continue
             if (not dst_unknown and (tm != dm or dist(tx, ty, dx, dy) > r.dst)):
-                rejected += 1
+                if self.trigger_chain(tm, (tx, ty), S, Dst) is None:
+                    rejected += 1
+                    continue
+                cands["trig"].append((d, Match(3, REF_TYPE["areatrigger"], tid, None, None, "areatrigger chain")))
                 continue
             cands["trig"].append((d, Match(3, REF_TYPE["areatrigger"], tid, None, (tm, tx, ty), "areatrigger")))
         if any(w in tl for w in WALK_WORDS):
@@ -255,6 +258,25 @@ class Matcher:
         if rejected:
             return "portal fact near source, but its teleport target is elsewhere"
         return "no gameobject/creature/areatrigger near source"
+
+    def trigger_chain(self, mid, landing, S, Dst):
+        """Item 703: a trigger into an intermediate map `mid` (the Deeprun Tram's 369), landing at `landing`, that is
+        crossed to another of `mid`'s exit triggers: Dst is within the dst radius of that exit's target (and the target is
+        not back at the source), or Dst is on `mid` within the dst radius of the exit itself (LibRover's `Deeprun Tram/1`)
+        and the exit is not at the landing.  Only a map that is not a continent is crossed (Map.db2 MapType != 1), so the
+        reverse - a trigger onto Eastern Kingdoms and a walk to the tram's Ironforge trigger - is no chain.  Returns that
+        exit trigger's id, or None."""
+        sm, sx, sy = S
+        dm, dx, dy = Dst
+        if mid == sm or mid not in self.f.crossable_maps:
+            return None
+        r = self.r.dst
+        for tid, ex, ey, tm, tx, ty in self.f.trigger_exits.get(mid, ()):
+            if mid != dm and tm == dm and dist(tx, ty, dx, dy) <= r and not (tm == sm and dist(tx, ty, sx, sy) <= r):
+                return tid
+            if mid == dm and dist(ex, ey, dx, dy) <= r and dist(ex, ey, *landing) > r:
+                return tid
+        return None
 
     def transport(self, hint, src_zone, dst_zone):
         a, b = zone_key(src_zone, self.cg), zone_key(dst_zone, self.cg)
@@ -1426,11 +1448,12 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     click.echo(f"wrote {outdir}/" + ("" if no_db else "characters_bot_travel_edges.sql, content_keys.tsv, ") +
                "report.md, dropped.tsv")
     if check_routes_dir:
-        ok, total, lines = check_routes(check_routes_dir, rows, side)
-        click.echo(f"check-routes: {ok}/{total} walk endpoints within {ROUTE_RADIUS:.0f} yd")
+        ok, known, total, lines = check_routes(check_routes_dir, rows, side, drops)
+        click.echo(f"check-routes: {ok}/{total} walk endpoints within {ROUTE_RADIUS:.0f} yd"
+                   + (f", {known} at a classified world-DB gap" if known else ""))
         for ln in lines:
             click.echo(ln)
-        if ok != total:
+        if ok + known != total:
             if collisions:
                 click.echo(f"compile_travel: {len(collisions)} content_key collision(s)", err=True)
             return 1
@@ -1447,10 +1470,16 @@ ROUTE_WALK_KINDS = ("walk", "fly")
 ROUTE_RADIUS = 25.0
 
 
-def check_routes(route_dir, rows, side, radius=ROUTE_RADIUS):
+def check_routes(route_dir, rows, side, drops=(), radius=ROUTE_RADIUS):
     """--check-routes (item 701): every `*.json` harness route in `route_dir`; each walk/fly hop endpoint that is not the
     case's own start (first hop src) or end (last hop dst) must lie within `radius` yd of an emitted node on its map (any
-    emitted edge endpoint of kinds 1-13 and every inn; region centers are not nodes).  Returns (resolved, total, lines)."""
+    emitted edge endpoint of kinds 1-13 and every inn; region centers are not nodes).  A miss within `radius` of a dropped
+    edge's source whose gap class is not `unclassified` is a known gap (item 703: filed as its own item), not a failure.
+    Returns (resolved, known, total, lines)."""
+    gaps = defaultdict(list)
+    for d in drops:
+        if d[5] and d[6] != "unclassified":
+            gaps[d[5][0]].append((d[5][1], d[5][2], d[6], d[3]))
     by_map = defaultdict(list)
     for r in rows:
         for pt in (r.src, r.dst):
@@ -1458,7 +1487,7 @@ def check_routes(route_dir, rows, side, radius=ROUTE_RADIUS):
                 by_map[pt[0]].append((pt[1], pt[2]))
     for inn in side.get("bot_travel_inn", ()):
         by_map[inn["map"]].append((inn["x"], inn["y"]))
-    resolved, total, lines = 0, 0, []
+    resolved, known, total, lines = 0, 0, 0, []
     for path in sorted(Path(route_dir).glob("*.json")):
         try:
             route = json.loads(path.read_text(encoding="utf-8"))
@@ -1481,12 +1510,16 @@ def check_routes(route_dir, rows, side, radius=ROUTE_RADIUS):
                     continue
                 total += 1
                 best = min((dist(x, y, nx, ny) for nx, ny in by_map.get(m, ())), default=None)
+                gap = next((g for g in gaps.get(m, ()) if dist(x, y, g[0], g[1]) <= radius), None)
                 if best is not None and best <= radius:
                     resolved += 1
+                elif gap:
+                    known += 1
+                    lines.append(f"KNOWN-GAP {case_id} hop{i} {side_name} {m} {x:.1f} {y:.1f} {gap[2]} {gap[3]}")
                 else:
                     lines.append(f"UNRESOLVED {case_id} hop{i} {side_name} {m} {x:.1f} {y:.1f} nearest="
                                  + ("none" if best is None else f"{best:.0f}") + "yd")
-    return resolved, total, lines
+    return resolved, known, total, lines
 
 
 def re_group(reason):

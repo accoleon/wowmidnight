@@ -171,6 +171,10 @@ def load_overlay(path, ledger_path=None):
 GAP_CLASSES = (
     ("mole-machine", lambda t, z, x, sp: sp == 265225 or "mole machine" in t or "mole machine" in x),
     ("mechagon", lambda t, z, x, sp: "mechagon" in t or "mechagon" in z or "mechagon" in x),
+    # item 703: the Vale shrines' capital portals have no spawn in the world DB (template 259031 unspawned); item 704
+    ("missing-spawn", lambda t, z, x, sp: any(s in z for s in ("shrine of seven stars", "shrine of two moons",
+                                                               "vale of eternal blossoms new"))
+                                         and ("@sw_tp_dst" in x or "@org_tp_dst" in x)),
 )
 
 
