@@ -43,6 +43,9 @@ TOOL="$HERE/../roadmap"
 
 TMP="$(mktemp -d)"
 export WOW_TRANSCRIPT_ROOTS=""   # item 572: never scan the real transcripts
+# item 721: never the real shared master, runtime dir or usage marks (every `record` runs the usage step now)
+unset ROADMAP_ROOT ROADMAP_DB
+export RUNTIME_ROOT="$TMP/runtime" WOW_STATE_DIR="$TMP/state0"
 trap 'rm -rf "$TMP"' EXIT
 F="$TMP/fixture"
 
@@ -469,7 +472,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 11 after the write" "11" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 12 after the write" "12" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -650,7 +653,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 11" "11 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 12" "12 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -816,7 +819,7 @@ SUM7="$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" list >/dev/null; run "$TOOL" --root "$DR" dispatch status; exit_is "dispatch status on a schema-7 master" 0 "$RC"
 check "reading a schema-7 master does not write it" "$SUM7" "$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" migrate; contains "migrate upgrades 7 -> 8" "upgraded from 7" "$OUT"
-check "migration creates item_dispatch at version 11" "11 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
+check "migration creates item_dispatch at version 12" "12 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" dispatch --help
 for v in ready status launch end clear prompt-context; do contains "dispatch --help lists $v" "$v" "$OUT"; done
 
@@ -1015,14 +1018,14 @@ run "$TOOL" --root "$GR" dispatch launch 12; exit_is "wow_tooling launch" 0 "$RC
 check "worktree branch" "tooling/i12" "$(git -C "$GR/.claude/worktrees/i12" rev-parse --abbrev-ref HEAD)"
 contains "delegate got --cwd the worktree" "--cwd $GR/.claude/worktrees/i12" "$(cat "$TMP/delegate-args.log")"
 sleep 2
-# a linked worktree's snapshot copy is never reconciled and never pops (item 673: false 'item 560: failed')
-WC="$GR/.claude/worktrees/i12/roadmap/items.sqlite"; cp "$GR/roadmap/items.sqlite" "$WC"
+# a linked worktree reads (and reconciles) the same master but never pops (item 673: false 'item 560: failed';
+# item 721: there is no snapshot copy any more, so the dead row is really failed)
+WC="$GR/.claude/worktrees/i12/roadmap/items.sqlite"; mkdir -p "${WC%/*}"; cp "$GR/roadmap/items.sqlite" "$WC"
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE item_dispatch SET state=\"running\", pid=999999, pid_start=1 WHERE num=12"); c.commit()' "$WC"
 : >"$NOTIFY_LOG"
 run "$TOOL" --root "$GR/.claude/worktrees/i12" dispatch status 12
-contains "a worktree copy shows the dead row as failed?" "failed?" "$OUT"
-check "a worktree copy is not written" "running" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT state FROM item_dispatch WHERE num=12").fetchone()[0])' "$WC")"
-check "a worktree copy fires no popup" "" "$(cat "$NOTIFY_LOG")"
+check "a linked worktree reconciles the dead row" "failed" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT state FROM item_dispatch WHERE num=12").fetchone()[0])' "$WC")"
+check "a linked worktree fires no popup" "" "$(cat "$NOTIFY_LOG")"
 
 # ------------------------------------------------------------------ run waste guards (item 722)
 RG="$TMP/rg"; mkdir -p "$RG"; "$TOOL" --root "$RG" import "$TMP/dfix.jsonl" >/dev/null
@@ -1131,6 +1134,123 @@ grep -q '"kind": "vplan"' "$TMP/vf.jsonl" && grep -q '"kind": "vrun"' "$TMP/vf.j
 "$TOOL" --root "$TMP/vf2" import "$TMP/vf.jsonl" >/dev/null
 check "plans + attempts round-trip" "$(cat "$TMP/vf.jsonl")" "$("$TOOL" --root "$TMP/vf2" dump)"
 run "$TOOL" --root "$VF" check; exit_is "the verifying master checks clean" 0 "$RC"
-unset WOW_STATE_DIR
+export WOW_STATE_DIR="$TMP/state0"
+
+# ------------------------------------------------------------------ item 721: one shared master outside git
+# A scratch repo carrying a copy of the tool, one linked worktree, RUNTIME_ROOT a scratch dir, no --root/ROADMAP_DB:
+# both trees resolve $RUNTIME_ROOT/roadmap/items.sqlite; the worktree reads it and writes only the three verbs.
+M7="$TMP/m721"; mkdir -p "$M7/tools/roadmap"; cp "$TOOL" "$M7/tools/roadmap/roadmap"; cp -R "$HERE/../systemd" "$M7/tools/roadmap/"
+git -C "$M7" init -q -b main && git -C "$M7" add -A && git -C "$M7" -c user.email=t@t -c user.name=t commit -q -m base
+git -C "$M7" worktree add -q "$M7/wt" -b wt 2>/dev/null
+export RUNTIME_ROOT="$TMP/rt721" WOW_STATE_DIR="$TMP/state721"
+MT="$M7/tools/roadmap/roadmap"; WT="$M7/wt/tools/roadmap/roadmap"
+"$MT" import "$TMP/dfix.jsonl" >/dev/null
+check "main resolves the runtime master" "$RUNTIME_ROOT/roadmap/items.sqlite" "$("$MT" --where)"
+check "the linked worktree resolves the same master" "$("$MT" --where)" "$("$WT" --where)"
+check "check --json names the same path" "$RUNTIME_ROOT/roadmap/items.sqlite" \
+    "$("$WT" check --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["path"])')"
+run "$WT" show 12; exit_is "a read from the linked worktree works" 0 "$RC"
+contains "the worktree reads the shared row" "dispatch fixture 12" "$OUT"
+run "$WT" record 12 --note x; exit_is "record from a linked worktree is refused" 2 "$RC"
+contains "the refusal names the main checkout" "linked worktree: roadmap writes go through the main checkout" "$OUT"
+run "$WT" add --what nope; exit_is "add from a linked worktree is refused" 2 "$RC"
+run "$WT" brief set 12 --file "$GOOD"; exit_is "brief set (main source) from a linked worktree is refused" 2 "$RC"
+run "$WT" brief set 12 --file "$GOOD" --source handback; exit_is "brief set --source handback from a linked worktree" 0 "$RC"
+run "$WT" run add 12 --route opus --agent wow_tooling --duration 5; exit_is "run add from a linked worktree" 0 "$RC"
+sleep 300 & HOLD7=$!
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("INSERT INTO item_dispatch (num,state,brief_rev,agent,model,pid) VALUES (12,\"running\",1,\"wow_tooling\",\"opus\",?)", (int(sys.argv[2]),)); c.commit()' "$RUNTIME_ROOT/roadmap/items.sqlite" "$HOLD7"
+B7="$("$MT" backup --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["stamp"])')"
+run "$MT" restore "$B7"; exit_is "restore is refused while a dispatch row runs" 2 "$RC"
+contains "the restore refusal names the item" "dispatch running for item(s) 12" "$OUT"
+run "$WT" dispatch end 12 --exit 0; exit_is "dispatch end from a linked worktree" 0 "$RC"
+contains "dispatch end landed" "dispatch: item 12 review" "$OUT"
+kill "$HOLD7" 2>/dev/null || true
+# the event log: one row per changed field, newest write first
+"$MT" record 12 --note x --no-usage >/dev/null
+run "$MT" log 12; exit_is "log exits 0" 0 "$RC"
+contains "log shows the note with before/after" "note: '' -> 'x'" "$OUT"
+contains "log shows the dispatch end" "dispatch.state: 'running' -> 'review'" "$OUT"
+contains "log shows the handback brief rev" "brief: ∅ -> 'rev 1 (handback)'" "$OUT"
+contains "log carries the verb" "record" "$(printf '%s\n' "$OUT" | head -1)"
+check "log --limit 1 keeps the newest write only" "1" "$("$MT" log 12 --limit 1 | wc -l)"
+check "log --json is the rows" "note x" "$("$MT" log 12 --json --limit 1 | python3 -c 'import json,sys; r=json.load(sys.stdin)[0]; print(r["field"], r["after"])')"
+check "an event carries a session" "1" "$(ROADMAP_SESSION=s721 "$MT" record 12 --note y --no-usage >/dev/null; "$MT" log 12 --json --limit 1 | grep -c '"session": "s721"')"
+GONE="--com""mit"   # the removed flag (item 721), split so the docs grep for it stays empty
+run "$MT" record 12 "$GONE"; exit_is "record with the removed commit flag exits 2" 2 "$RC"
+contains "argparse names it" "unrecognized arguments: $GONE" "$OUT"
+# import keeps the log (and logs its own diff)
+N7="$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM item_events").fetchone()[0])' "$RUNTIME_ROOT/roadmap/items.sqlite")"
+"$MT" dump >"$TMP/m721.jsonl"; "$MT" import "$TMP/m721.jsonl" >/dev/null
+check "import keeps item_events" "$N7" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM item_events").fetchone()[0])' "$RUNTIME_ROOT/roadmap/items.sqlite")"
+# backup x3, restore the first: the dump equals the first backup's dump; the log stays append-only
+S1="$("$MT" backup --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["stamp"])')"
+"$MT" dump >"$TMP/b1.jsonl"
+"$MT" record 12 --note after1 --no-usage >/dev/null; "$MT" backup >/dev/null
+"$MT" record 12 --note after2 --no-usage >/dev/null; "$MT" backup >/dev/null
+run "$MT" restore "$S1" --dry-run; exit_is "restore --dry-run" 0 "$RC"
+contains "restore --dry-run writes nothing" "note      : after2" "$("$MT" show 12 --fields note)"
+run "$MT" restore "$S1"; exit_is "restore exits 0" 0 "$RC"
+contains "restore prints both stamps" "restored $S1" "$OUT"
+contains "restore saved the current master first" "saved the current master as 2" "$OUT"
+check "restore round-trips the first backup" "$(cat "$TMP/b1.jsonl")" "$("$MT" dump)"
+check "the first backup dumps the same" "$(cat "$TMP/b1.jsonl")" "$("$MT" --db "$RUNTIME_ROOT/roadmap/backups/items-$S1.sqlite" dump)"
+contains "restore keeps the later events" "'after1' -> 'after2'" "$("$MT" log 12)"
+# pruning: 60 stamps over 20 days -> the newest 48 + the newest of each of the newest 14 days, once each
+export RUNTIME_ROOT="$TMP/rtprune"; mkdir -p "$RUNTIME_ROOT/roadmap/backups"
+python3 - "$RUNTIME_ROOT/roadmap/backups" >"$TMP/prune-expected" <<'PY'
+import os, sys
+from datetime import datetime, timedelta
+base = datetime(2026, 9, 1)
+stamps = [base + timedelta(days=19, hours=h) for h in range(24)] + [base + timedelta(days=18, hours=h) for h in range(3, 24)]
+stamps += [base + timedelta(days=d, hours=12) for d in range(3, 18)]
+assert len(stamps) == 60 and len({s.date() for s in stamps}) == 17
+names = sorted((s.strftime("%Y%m%dT%H%M%SZ") for s in stamps), reverse=True)
+for n in names:
+    open(os.path.join(sys.argv[1], f"items-{n}.sqlite"), "w").close()
+keep = set(names[:48])
+days = {}
+for n in names:
+    days.setdefault(n[:8], n)
+keep |= {days[d] for d in sorted(days, reverse=True)[:14]}
+print(" ".join(sorted(keep, reverse=True)))
+PY
+check "the expected kept set is 48 hourly + 9 older daily" "57" "$(wc -w <"$TMP/prune-expected")"
+check "prune keeps exactly that set" "$(cat "$TMP/prune-expected")" \
+    "$("$MT" backup --prune-only --json | python3 -c 'import json,sys; print(" ".join(json.load(sys.stdin)["kept"]))')"
+check "prune removed the rest from disk" "57" "$(find "$RUNTIME_ROOT/roadmap/backups" -name "items-*.sqlite" | wc -l)"
+export RUNTIME_ROOT="$TMP/rt721"
+# two concurrent writers, 20 records each: all 40 land as events, nothing hits `database is locked`
+E0="$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM item_events WHERE item=10 AND field=\"note\"").fetchone()[0])' "$RUNTIME_ROOT/roadmap/items.sqlite")"
+for w in a b; do
+    ( for i in $(seq 1 20); do "$MT" record 10 --note "$w$i" --no-usage >/dev/null 2>>"$TMP/conc-$w.err" || echo "rc$?" >>"$TMP/conc-$w.err"; done ) &
+done
+wait
+check "40 concurrent writes = 40 note events" "$((E0 + 40))" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT COUNT(*) FROM item_events WHERE item=10 AND field=\"note\"").fetchone()[0])' "$RUNTIME_ROOT/roadmap/items.sqlite")"
+check "no writer failed (no database is locked)" "" "$(cat "$TMP"/conc-*.err 2>/dev/null)"
+# the timer units: install copies them with the main checkout's path; status/uninstall go through systemctl
+export ROADMAP_SYSTEMCTL="$TMP/fake-systemctl" ROADMAP_SYSTEMD_USER_DIR="$TMP/units"
+printf '#!/bin/sh\necho "$*" >>"%s/systemctl.log"\n' "$TMP" >"$ROADMAP_SYSTEMCTL"; chmod +x "$ROADMAP_SYSTEMCTL"
+run "$MT" backup --install; exit_is "backup --install" 0 "$RC"
+contains "the service runs the main checkout's CLI" "ExecStart=$(cd "$M7" && pwd -P)/tools/roadmap/roadmap backup" "$(cat "$TMP/units/wow-roadmap-backup.service" 2>/dev/null)"
+contains "the timer is hourly and persistent" "Persistent=true" "$(cat "$TMP/units/wow-roadmap-backup.timer" 2>/dev/null)"
+contains "install enables the timer" "--user enable --now wow-roadmap-backup.timer" "$(cat "$TMP/systemctl.log")"
+run "$MT" backup --uninstall; exit_is "backup --uninstall" 0 "$RC"
+[ -e "$TMP/units/wow-roadmap-backup.timer" ] && { printf 'FAIL  uninstall left the timer unit\n' >&2; FAILED=1; } || printf 'PASS  uninstall removes the units\n'
+unset ROADMAP_SYSTEMCTL ROADMAP_SYSTEMD_USER_DIR
+# relocate (the cutover) on a scratch checkout: master + bundle move to RUNTIME_ROOT behind absolute links
+RL="$TMP/rl"; mkdir -p "$RL/roadmap" "$RL/framework"; cp "$TMP/rt721/roadmap/items.sqlite" "$RL/roadmap/items.sqlite"
+head -c 4096 /dev/urandom >"$RL/framework/bots.bundle"; cp "$RL/framework/bots.bundle" "$TMP/bundle.orig"
+export RUNTIME_ROOT="$TMP/rtrl"
+run "$MT" relocate --main "$RL" --dry-run; exit_is "relocate --dry-run" 0 "$RC"
+[ -L "$RL/roadmap/items.sqlite" ] && { printf 'FAIL  dry run linked the master\n' >&2; FAILED=1; } || printf 'PASS  dry run moves nothing\n'
+run "$MT" relocate --main "$RL" --no-install; exit_is "relocate" 0 "$RC"
+check "the master is an absolute link" "$RUNTIME_ROOT/roadmap/items.sqlite" "$(readlink "$RL/roadmap/items.sqlite")"
+check "the bundle is an absolute link" "$RUNTIME_ROOT/framework/bots.bundle" "$(readlink "$RL/framework/bots.bundle")"
+cmp -s "$TMP/bundle.orig" "$RUNTIME_ROOT/framework/bots.bundle" && printf 'PASS  the bundle moved intact\n' || { printf 'FAIL  bundle differs\n' >&2; FAILED=1; }
+check "the relocated master dumps the same" "$("$MT" --db "$TMP/rt721/roadmap/items.sqlite" dump)" "$("$MT" --db "$RUNTIME_ROOT/roadmap/items.sqlite" dump)"
+check "relocate took the first backup" "1" "$(find "$RUNTIME_ROOT/roadmap/backups" -name "items-*.sqlite" | wc -l)"
+run "$MT" relocate --main "$RL" --no-install; exit_is "relocate is idempotent" 0 "$RC"
+contains "a second relocate says it is done" "is already a link" "$OUT"
+export RUNTIME_ROOT="$TMP/runtime" WOW_STATE_DIR="$TMP/state0"
 
 finish "selftest"

@@ -1413,17 +1413,28 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
   }
 
   // ---- the roadmap master (the ONE implementation is tools/roadmap) ----
-  // `roadmap/items.sqlite` is the single roadmap artifact (tool-only; `dump` is its text projection);
-  // the class runs `tools/roadmap/roadmap check
+  // The master is the single roadmap artifact (tool-only; `dump` is its text projection). Since item 721 it
+  // lives outside git ($RUNTIME_ROOT/roadmap/items.sqlite; the main checkout's `roadmap/items.sqlite` is a
+  // symlink to it): the class runs `tools/roadmap/roadmap check
   // --json`, whose findings mean the master itself is inconsistent (a rank used twice, a dangling
-  // depends-on, an unknown vocab term). The class is APPLICABLE only where the tool and the master both
-  // exist - a guard fixture, a slice worktree or any tree without the roadmap is not gated on it - and
+  // depends-on, an unknown vocab term). The class is APPLICABLE only where the tool exists AND resolves a
+  // master - `<root>/roadmap/items.sqlite` (checked with --root), else the file `roadmap where` names (a
+  // linked worktree reads the shared one) - so a guard fixture, a slice worktree or any tree without the
+  // roadmap is not gated on it - and
   // where it is applicable a document that cannot be parsed is a blocker, exactly like the migration
   // class (a gate that did not run must not look like one that passed).
   const roadmap = { applicable: false, verdict: "ok", records: null, findings: [], warnings: [], error: null };
-  if (existsSync(`${runner.root}/${cfg.roadmap}`) && existsSync(`${runner.root}/${cfg.roadmapMaster}`)) {
+  let rmArgs = null;
+  if (existsSync(`${runner.root}/${cfg.roadmap}`)) {
+    if (existsSync(`${runner.root}/${cfg.roadmapMaster}`)) rmArgs = ["check", "--json", "--root", runner.root];
+    else {
+      const where = run(cfg.python, [cfg.roadmap, "where"]).out.trim();
+      if (where && where.startsWith("/") && existsSync(where)) rmArgs = ["check", "--json"];
+    }
+  }
+  if (rmArgs) {
     roadmap.applicable = true;
-    const rmRun = run(cfg.python, [cfg.roadmap, "check", "--json", "--root", runner.root]);
+    const rmRun = run(cfg.python, [cfg.roadmap, ...rmArgs]);
     // Parse first, gate on the document, not on the exit code: `check` exits 1 on findings *with* its
     // full document on stdout, and the findings it printed are the whole verdict.
     try {
@@ -1619,7 +1630,7 @@ export function promotionGuards(d, cfg = DEFAULTS) {
     );
   for (const b of d.sql.blockers) blockers.push(`migrations: ${b}`);
   for (const w of d.sql.warnings) warnings.push(`migrations: ${w}`);
-  // The roadmap class: `roadmap/items.sqlite` (the master) via `tools/roadmap/roadmap check --json`.
+  // The roadmap class: the master (item 721: the shared runtime file) via `tools/roadmap/roadmap check --json`.
   // Its findings are blockers (a release that cites an inconsistent index is a record defect); its
   // warnings are the legacy import's undated deliveries - one line, not 210.
   if (d.roadmap.applicable) {
@@ -1813,7 +1824,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
     );
     if (!d.roadmap.applicable)
       out.push(
-        `  not gated: this tree has no ${cfg.roadmap} + ${cfg.roadmapMaster} pair (a guard fixture, a slice worktree)`,
+        `  not gated: this tree has no ${cfg.roadmap} resolving a master (a guard fixture, a slice worktree)`,
       );
     else if (d.roadmap.error) out.push(`  the check could not run: ${d.roadmap.error}`);
     else if (!d.roadmap.findings.length)

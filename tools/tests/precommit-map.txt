@@ -11,9 +11,8 @@
 
 @cross = tools/tests/shellcheck.sh ; tools/tests/cli-contract.sh ; tools/tests/tool-load-smoke.sh ; tools/tests/arg-guard.sh ; tools/tests/hooks-path.sh ; tools/tests/doc-recipes.sh
 
-# roadmap/ holds the master (roadmap/items.sqlite) and its report: `roadmap record|add --commit` stages
-# only this. The suites under tools/roadmap/tests test the CLI, not the data; `roadmap check` is the data gate.
-roadmap/* | @roadmap-check
+# The suites under tools/roadmap/tests test the CLI, not the data; `roadmap check` is the data gate. (The master
+# itself left git in item 721 - $RUNTIME_ROOT/roadmap/items.sqlite - so roadmap/ has no row.)
 docs/history/* | -
 
 tools/roadmap/* | @roadmap-check ; .omp/extensions/tests/roadmap.ts ; .pi/extensions/tests/roadmap.ts ; @cross

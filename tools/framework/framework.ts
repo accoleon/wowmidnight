@@ -88,12 +88,12 @@ async function main(argv: string[]): Promise<number> {
   try {
     res = await tool.execute("cli", params, undefined, undefined, undefined);
   } catch (err) {
-    if (held) transit(["end", held, "--fail", "--commit"]);
+    if (held) transit(["end", held, "--fail"]);
     throw err;
   }
   const text = (res?.content ?? []).map((p: { text?: string }) => p.text ?? "").join("\n");
   const code = res?.isError || res?.error ? 1 : 0;
-  if (held) transit(["end", held, code ? "--fail" : "--ok", "--commit", ...(code ? [] : ["--evidence", `framework ${concern} ${verb}`])]);
+  if (held) transit(["end", held, code ? "--fail" : "--ok", ...(code ? [] : ["--evidence", `framework ${concern} ${verb}`])]);
   // The bounded contract (roadmap item 384): verdict, first error + tail, full-output path when
   // cut. stdout and stderr are merged into the human text so the model's Bash result stays small.
   const merged = [text, res?.error].filter((p): p is string => Boolean(p)).join("\n");

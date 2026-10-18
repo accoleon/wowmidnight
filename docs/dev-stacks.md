@@ -113,7 +113,7 @@ Integration stays **serial** (the framework is a linear sequence of commits); on
 parallel:
 
 ```
-slice worktrees  ──framework/work.sh integrate──▶  bots  ──framework/work.sh publish──▶  bots.bundle  ──▶ commit to main
+slice worktrees  ──framework/work.sh integrate──▶  bots  ──framework/work.sh publish──▶  bots.bundle  (runtime dir, item 721)
                                                                                        │
                                                                       framework/work.sh promote├─▶ rebuild image
                                                                                        └─▶ re-stand live stack

@@ -33,7 +33,7 @@ master, it falls back to the hand-set constant and says `fallback`. `usage route
 value with that basis, e.g. `est slice 9% (p75 of n=7 items, sonnet/opus wow_slice, run+orchestration)`.
 A numeric EST is unchanged. Test: `tools/usage/tests/estimates.sh` (fixture master).
 
-Integrations: `roadmap record <id> --commit` appends the delta line (and deletes the mark) when a start
+Integrations: every `roadmap record <id>` appends the delta line (and deletes the mark) when a start
 mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints
 `delegate cost: ...` from its own event stream (pi runs `--no-session`, so there is no session file).
 The handback is automatic: the `SubagentStop` hook in `.claude/settings.json` and `tools/delegate/delegate`
@@ -57,9 +57,9 @@ opens/resumes a `--route main` mark's segment when a prompt names one open item 
 other open main segments; `usage on-session-end` (SessionEnd) closes the session's; `handback --main
 [--session S]` does it by hand; a run-end `handback --hook`/`--run-end` never touches a main mark. The status line appends each
 reading to `$STATE/usage-history.jsonl` (~1 week), and `mark <item> start --from-transcript [--transcript P]`
-(run by `roadmap record --commit` when no mark exists) opens the mark at the first transcript prompt naming
+(run by `roadmap record` when no mark exists) opens the mark at the first transcript prompt naming
 the item, priced from that history.
-`roadmap record --commit` writes it into `item_runs` (`roadmap run list <item>`); the text line is
+`roadmap record` writes it into `item_runs` (`roadmap run list <item>`); the text line is
 unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.
 

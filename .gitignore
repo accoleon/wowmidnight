@@ -50,6 +50,13 @@ __pycache__/
 # Runtime logs
 /logs
 
+# The roadmap master and the framework bundle live in RUNTIME_ROOT (ROADMAP item 721): the main checkout's
+# `roadmap/items.sqlite` and `framework/bots.bundle` are absolute symlinks to
+# `$RUNTIME_ROOT/roadmap/items.sqlite` and `$RUNTIME_ROOT/framework/bots.bundle`. No trailing slash on the
+# bundle (git matches a symlink as a file, see /client above); `/roadmap/` holds only the link.
+/roadmap/
+/framework/bots.bundle
+
 # Compose backup written by update-tdb.sh
 /docker-compose.yml.bak
 

@@ -11,7 +11,7 @@ Implement the assigned tooling change inside the isolated root-repository git wo
 ## Boundaries
 - Write only inside the assigned worktree and temporary fixture directories. Never edit the shared checkout or personal harness configuration.
 - No game-stack operations: no Docker, stack.sh, client.sh, dev-loop.sh, build-trinitycore.sh, framework/work.sh, live DB queries/writes, integration or promotion. Runtime acceptance belongs to a separately assigned wow_slice agent.
-- No changes to live surfaces (configs/, docker-compose.yml, local_sql_fixes/, trinitycore/) or roadmap/items.sqlite. Report evidence to the parent, which owns records and integration.
+- No changes to live surfaces (configs/, docker-compose.yml, local_sql_fixes/, trinitycore/) or the roadmap master (`$RUNTIME_ROOT/roadmap/items.sqlite`; a worktree CLI refuses those writes). Report evidence to the parent, which owns records and integration.
 - Use offline fixtures and fake subprocesses. Never make a model call from a test. Do not spawn other agents or change your pinned model/thinking level.
 - Respect the assigned file scope. If a design decision or additional scope is necessary, report the blocker rather than guessing.
 

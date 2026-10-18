@@ -20,7 +20,7 @@
  *     A `tools/delegate/delegate` call without `--item N` and a `wow_*` Agent call whose description (or,
  *     failing that, prompt) names no `item N`/`#N` are refused; an Agent call that names one opens the
  *     item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
- *     `roadmap record --commit` writes the run/orchestration rows with no manual step.
+ *     `roadmap record` writes the run/orchestration rows with no manual step.
  *
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
@@ -151,7 +151,7 @@ function withoutHeredocs(cmd: string): string {
 }
 
 // Repo-relative prefixes that are live surfaces for every subagent.
-const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|roadmap\/items\.sqlite$|local_sql_fixes\/)/;
+const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|local_sql_fixes\/)/;   // item 721: the roadmap master left git (the CLI gates worktree writes)
 
 /**
  * The parts of a Bash command a shell would execute: heredoc bodies are dropped (unless the heredoc feeds

@@ -11,7 +11,7 @@ the legacy-status mapping, and the gates.
 
 | surface | what it is |
 |---|---|
-| `roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` keyed by `num`, `item_deps`); the only artifact, and never hand-edited |
+| `$RUNTIME_ROOT/roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` keyed by `num`, `item_deps`) outside git (item 721; `roadmap --where`, the event log `roadmap log N`, hourly backups); the only artifact, and never hand-edited |
 | `tools/roadmap/roadmap` | the one implementation every other surface shells out to |
 | `tools/roadmap/roadmap` from Bash | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
 | `/roadmap` (`.omp/extensions/roadmap.ts`) | the **human's** path: prints the tables into the transcript, and a `context` hook strips them from every provider request (zero model tokens) |
@@ -106,7 +106,7 @@ met only by `verified|closed|gap`; an item that will never be confirmed leaves t
 `closed` or `gap`, never by staying `delivered`. There
 is no separate `verified` field (item 488 dropped the column; schema 5 turned every delivered+`yes` row into
 lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PENDING-HUNK EXERCISED` and
-`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap verify N… [--force] [-m note] --commit` (item 606:
+`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap verify N… [--force] [-m note]` (item 606:
 delivered only unless `--force`, all or nothing, stamps `verified DATE (user)`, one commit, no usage segment, drops
 an open usage mark; the human's form is `/roadmap verify N… [-- note]`), or `record N --lifecycle verified`.
 
@@ -138,9 +138,11 @@ and a date and removes the row from the open index in the same operation — the
 second place to forget, and it prints the items it left with no open dependency; `record` changes only
 the named fields (`--priority`, `--depends-on` adds, `--no-depends-on` removes). A lifecycle change never
 needs an ordering flag. `--rank` is refused and the error names `--priority`. All three refuse **before** the master
-is written if the change would introduce new `check` findings. `add --commit` / `done --commit` /
-`record --commit` `git add` exactly `roadmap/` (a pathspec, so a concurrent agent's staged edits can
-never be swept in), and skip the commit while the master has findings.
+is written if the change would introduce new `check` findings. Nothing is committed: the master is not in git
+(item 721, `$RUNTIME_ROOT/roadmap/items.sqlite`, `roadmap --where`); every write logs one `item_events` row
+per changed field (`roadmap log N`), the hourly `roadmap backup` timer keeps 48 hourly + 14 daily copies
+(`roadmap restore <stamp>`), and a linked worktree may write only `dispatch end`, `run add` and
+`brief set --source handback`.
 
 ## Checking
 
@@ -154,8 +156,8 @@ a field; a terminal record with no `delivered` excerpt, or a bad `date`; an open
 `check --json` prints the one document every other consumer reads (`ok`, `records`, `findings`,
 `warnings`). One gate runs it against the same document: **`framework/lib/guards.mjs promotion`** (a
 `roadmap:` blocker refuses a promote; an unparseable document *while the master and the tool are present*
-fails closed — a gate that did not run must not look like one that passed; a tree without
-`roadmap/items.sqlite` is not gated, so the fixtures and slice worktrees are unaffected). The pre-commit
+fails closed — a gate that did not run must not look like one that passed; a tree whose tool
+resolves no master is not gated, so the fixtures and slice worktrees are unaffected). The pre-commit
 hook `.omp/hooks/pre/roadmap-drift.ts` was removed with the generated regions on 2026-10-04.
 
 ## Schema 3 — run cost and time (item 423, 2026-10-09)
@@ -174,9 +176,9 @@ still open), `duration_s` (wall clock; `check` requires it to agree with the tim
 `tool_calls`, `tokens` (input + output), `cache_read` / `cache_create` (schema 7: the cache input tokens, kept
 apart so `tokens` means the same on old rows), `usd_api`, `pro_5h_pct`, `pro_wk_pct`, `denials` (schema 7: tool
 calls the run was refused - `result.permission_denials` of a `--route claude` run), `source`, `note`. `source` says where the row came
-from — `mark:<start>` (a `usage mark`, written by `record --commit`), `delegate:<log>` (written by
+from — `mark:<start>` (a `usage mark`, written by every `record`), `delegate:<log>` (written by
 `delegate --item N`), `backfill:<file|segment>` or `manual` — and a repeated non-manual source for the same
-`(num, phase)` **rewrites its row in place**, which is what keeps `record --commit`, `delegate` and
+`(num, phase)` **rewrites its row in place**, which is what keeps `record`, `delegate` and
 `backfill-runs --apply` idempotent.
 
 **Units.** `usd_api` is *real* dollars for a `deepseek` row (pi's own `cost.total`) and the
@@ -251,7 +253,7 @@ stage in the status cell; `--fields …,dispatch` still prints the row's own sta
 **`item_transit`** (schema 9, item 602) — the items an integrate/promote holds: `num` (PK), `lifecycle`
 (`integrating` | `promoting`), `prev` (restored on failure), `pid` / `pid_start`, `started_at`. `roadmap transit
 begin N[,M] --to integrating|promoting --pid P` refuses an item another live process holds (the collision guard);
-`transit end N[,M] --ok [--evidence T] [--commit]` moves them on (`integrated` / `delivered`, appending
+`transit end N[,M] --ok [--evidence T]` moves them on (`integrated` / `delivered`, appending
 `<lifecycle> <UTC stamp> (<T>)` to `delivered`; delivered also sets `date`); `--fail` restores `prev`.
 `tools/framework/framework` calls both around `integrate` / `promote`, which require `--item N[,M]` (`--item none`
 lands without touching the roadmap). `transit status` lists the rows. The table is not dumped (transient).
@@ -260,7 +262,7 @@ lands without touching the roadmap). `transit status` lists the rows. The table 
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
 steps, each command, its expected output), `created_at`, `source`. Written in the grilling before
 `ready-for-dispatch` - the **whole plan** is put to the user ("Full plan asked") - with `vplan set N --verdict V
---file F [--commit]`; `vplan check` is the format rule (an "expected" always; `auto` also needs a command, fenced
+--file F`; `vplan check` is the format rule (an "expected" always; `auto` also needs a command, fenced
 or backticked); `vplan show [--rev R]`, `vplan log` (revs + attempts). `dispatch ready` refuses an item without a
 passing plan ("Hard at dispatch ready"); `brief check` warns; an item finished by hand may have none (= human).
 The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
@@ -281,15 +283,15 @@ is automatic for every delegated run: `delegate --item N` and the PreToolUse hoo
 `item N`/`#N` open it with `--if-absent` (an open mark is kept), and the hook refuses a `delegate` without
 `--item` or a `wow_*` Agent call without an item (user 2026-10-09). Main-session-only work: a `main` mark
 holds segments - the UserPromptSubmit hook opens/resumes one when a prompt names exactly one open item and
-closes the session's other open segments, SessionEnd closes the session's, and `record --commit` with no
+closes the session's other open segments, SessionEnd closes the session's, and `record` with no
 mark opens one at the transcript's first prompt naming the item (priced from `usage-history.jsonl`, which
-the status line appends); each segment is a `run` row, route/agent `main`, source `mark:<start>#<i>`; `record --commit` mirrors the
+the status line appends); each segment is a `run` row, route/agent `main`, source `mark:<start>#<i>`; `record` mirrors the
 mark's `pro …` segment into a `run` row (mark → handback) and an `orchestration` row (handback → now, route
 `main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
 is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's); when that cost grew by
 $0.01 or more during the run, the row's note says `main session overlapped ($X api-equiv); quota % includes it`
 (user 2026-10-09: note it, do not split it). One deepseek run has two clocks; the **mark row's** (main-session
-hand-off -> take-back) is the run's time (user 2026-10-09), so on `record --commit` the delegate row inside the
+hand-off -> take-back) is the run's time (user 2026-10-09), so on `record` the delegate row inside the
 mark window keeps `usd_api`/calls/tokens, drops `ended_at`/`duration_s` and notes `pi wall clock Ns`. `delegate --item N`
 writes the pi run itself. Both are fail-soft.
 

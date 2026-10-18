@@ -67,8 +67,8 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
   work is marked too: a prompt naming one open item (`item N`/`#N`/`work on N`/a bare open number) opens or
   resumes its `main` segment and closes the session's other ones (UserPromptSubmit hook), SessionEnd
-  closes them, and `record --commit` with no mark rebuilds one from the transcript + quota history. The run's end is
-  marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id> --commit` rewrites the item's
+  closes them, and `record` with no mark rebuilds one from the transcript + quota history. The run's end is
+  marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id>` rewrites the item's
   `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
 - **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the

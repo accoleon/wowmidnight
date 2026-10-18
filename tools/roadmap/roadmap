@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """roadmap - the ONE implementation of this repo's roadmap item rules.
 
-``roadmap/items.sqlite`` is the roadmap's master: ``items`` keyed by the item number (``num INTEGER
+``$RUNTIME_ROOT/roadmap/items.sqlite`` (outside git, item 721) is the roadmap's master: ``items`` keyed by the item number (``num INTEGER
 PRIMARY KEY``) with a ``priority`` attribute (1 = highest .. 5), and ``item_deps`` - the many-to-many
 "waits on" relation between items. The region (open/deferred/done) is a function of the lifecycle and
 is never stored, so a lifecycle change can never collide with the order. The CLI prints views of the
 master; the mutations are ``add``, ``done``, ``record`` and ``verify`` (delivered -> verified, a batch), each a
 single-row write except ``verify``. ``dump`` prints the
-canonical JSONL and ``import`` reads it back, so the master stays diffable through
-``tools/roadmap/sqlite-textconv`` (the ``diff.sqlite.textconv`` driver ``setup-git`` installs).
+canonical JSONL and ``import`` reads it back; ``tools/roadmap/sqlite-textconv`` (the ``diff.sqlite.textconv``
+driver ``setup-git`` installs) renders the master's old git blobs until the item-721 history rewrite.
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
@@ -40,10 +40,16 @@ Commands:
   record    update ONE existing record by num/alias without hand-editing the master (--lifecycle,
             --priority, --depends-on/--no-depends-on, --note/--clear-note,
             --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
-            --pointer, --date); --commit commits
+            --pointer, --date); every record rewrites the item's usage segment (--no-usage: not)
   import    replace the master from a canonical JSONL stream (migration / recovery)
   dump      the master as canonical JSONL (the pre-migration format; also the git textconv)
-  setup-git install the `diff.sqlite.textconv` git driver so the master diffs as JSONL
+  setup-git install the `diff.sqlite.textconv` git driver so the master's OLD git blobs diff as JSONL
+            (until the item-721 history rewrite: the master is no longer tracked)
+  log       `log N [--limit K]`: item N's item_events (one row per changed field), newest write first
+  backup    an online sqlite backup to $RUNTIME_ROOT/roadmap/backups/ (keeps 48 hourly + 14 daily);
+            --install|--uninstall|--status: the hourly systemd --user timer wow-roadmap-backup.timer
+  restore   `restore <stamp> [--dry-run]`: back up the current master, then restore that backup
+  relocate  the item-721 cutover: the main checkout's tracked master + bots.bundle -> the runtime dir
   check     validate the master (exit 1 on findings)
   next-id   the next free item number
   stats     counts per region/lifecycle
@@ -80,10 +86,12 @@ or a backticked mention - a decision-prose line names several items). `show` pri
 token. A tree without the archives checks the pointer's shape only, so the slices and the fixtures are not
 gated on them.
 
-Committing. `done --commit` and `record --commit` stage exactly `roadmap/` in the repo root (`git add`,
-then `git commit` with that pathspec so a concurrent agent's staged edits can never be swept in) and
-commit only when the staged set differs from HEAD - otherwise they print why nothing was committed. Both
-skip the commit when the master has findings.
+The master (item 721). It is NOT in git: one file, $RUNTIME_ROOT/roadmap/items.sqlite (RUNTIME_ROOT as in
+tools/stack/runtime-trees.sh; `--where` prints it), shared by the main checkout and every linked worktree.
+Resolution: --db > $ROADMAP_DB > <root>/roadmap/items.sqlite when --root/$ROADMAP_ROOT was given (fixtures) >
+the runtime file. Every write logs one `item_events` row per changed field (`log N`); `backup` (hourly timer,
+`backup --install`) keeps 48 hourly + 14 daily copies and `restore <stamp>` rolls back. From a linked
+worktree only `dispatch end`, `run add` and `brief set --source handback` may write the shared master.
 
 Exit codes: 0 ok, 1 check found findings, 2 usage / master unreadable.
 """
@@ -168,7 +176,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12   # 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -404,7 +412,37 @@ def _script_repo_root():
     ``master not found: roadmap/items.sqlite`` anywhere but the root.
     """
     return os.path.abspath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
-_master_file = None   # `--db`: read this database instead of <root>/roadmap/items.sqlite
+_master_file = None   # `--db`: read this database instead of the resolved master
+_explicit_root = False   # `--root`/$ROADMAP_ROOT given: the master is <root>/roadmap/items.sqlite (fixtures)
+
+
+def main_checkout(start=None):
+    """The main checkout: dirname(git-common-dir) of `start` (default: this script's tree), so every linked
+    worktree names the same one; the tree itself when it is not a git checkout."""
+    start = start or _script_repo_root()
+    try:
+        out = subprocess.run(["git", "-C", start, "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=10)
+        if out.returncode == 0 and out.stdout.strip():
+            return os.path.dirname(os.path.realpath(out.stdout.strip()))
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return start
+
+
+def runtime_root():
+    """`tools/stack/runtime-trees.sh` `runtime_root`: $RUNTIME_ROOT, else dirname(<main checkout>)/wowmidnight-runtime."""
+    return os.environ.get("RUNTIME_ROOT") or os.path.join(os.path.dirname(main_checkout()), "wowmidnight-runtime")
+
+
+def default_master():
+    """The one shared master (item 721): $RUNTIME_ROOT/roadmap/items.sqlite - outside git, the same file from
+    the main checkout and from every linked worktree."""
+    return os.path.join(runtime_root(), MASTER_REL)
+
+
+def backup_dir():
+    return os.path.join(runtime_root(), "roadmap", "backups")
 
 
 class UsageError(Exception):
@@ -616,23 +654,144 @@ def emit_json(recs, args, default_columns, legacy):
 
 
 def master_path(root):
-    return os.path.join(root, MASTER_REL)
+    """The master this invocation reads and writes (item 721, the ONE resolution): `--db` > $ROADMAP_DB >
+    <root>/roadmap/items.sqlite when --root/$ROADMAP_ROOT was given (fixtures) > $RUNTIME_ROOT/roadmap/items.sqlite."""
+    if _master_file:
+        return _master_file
+    if os.environ.get("ROADMAP_DB"):
+        return os.path.abspath(os.environ["ROADMAP_DB"])
+    if _explicit_root:
+        return os.path.join(root, MASTER_REL)
+    return default_master()
 
 
 def db_path(root):
-    """The master database: `--db` if given, else <root>/roadmap/items.sqlite."""
-    return _master_file or master_path(root)
+    return master_path(root)
 
 
-def connect_db(path):
+def connect_db(path, factory=sqlite3.Connection):
     if not os.path.exists(path):
-        die_usage(f"master not found: {MASTER_REL} "
-                  f"(rebuild it with `roadmap import <file>`, or restore it from git history)")
-    con = sqlite3.connect(path)
+        die_usage(f"master not found: {path} "
+                  f"(rebuild it with `roadmap import <file>`, or `roadmap restore <stamp>` from {backup_dir()})")
+    con = sqlite3.connect(path, timeout=10, factory=factory)   # busy_timeout 10 s: concurrent writers wait
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA foreign_keys = ON")
-    con.execute("PRAGMA journal_mode = DELETE")   # no -wal/-shm sidecar files to commit
+    con.execute("PRAGMA journal_mode = DELETE")   # concurrent writers rely on sqlite's file locking
     return con
+
+
+# ---------------------------------------------------------------- the event log (schema 12, item 721)
+#
+# `item_events` is append-only: one row per changed field of every write, taken at the one write chokepoint -
+# a connection from `open_rw` snapshots the tracked state when its `with con:` transaction begins (BEGIN
+# IMMEDIATE, so no other writer interleaves) and diffs it before the commit. Never updated or deleted from;
+# `import` and `restore` keep it.
+EVENTS_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_events ("
+    " id INTEGER PRIMARY KEY, at TEXT, session TEXT, verb TEXT, item INTEGER,"
+    " field TEXT, before TEXT, after TEXT)",
+    "CREATE INDEX IF NOT EXISTS item_events_item ON item_events(item, id)",
+)
+EVENT_FIELDS = ("id", "at", "session", "verb", "item", "field", "before", "after")
+_verb = ""   # the invoking verb (`record`, `dispatch end`, ...), set by main
+
+
+def event_session():
+    """The harness session id when the environment carries one, else `pid:<ppid>`."""
+    for name in ("ROADMAP_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "PI_SESSION_ID"):
+        if os.environ.get(name):
+            return os.environ[name]
+    return f"pid:{os.getppid()}"
+
+
+def _has_table(con, name):
+    return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
+
+
+def event_snapshot(con):
+    """The tracked state: items (+ depends_on), dispatch rows, the newest brief/plan rev, the run ids."""
+    snap = {"items": {}, "dispatch": {}, "brief": {}, "vplan": {}, "runs": set()}
+    if _has_table(con, "items"):
+        cols = [r[1] for r in con.execute("PRAGMA table_info(items)")]
+        for row in con.execute("SELECT * FROM items"):
+            snap["items"][row[0]] = {c: row[i] for i, c in enumerate(cols) if c != "num"}
+        if _has_table(con, "item_deps"):
+            deps = {}
+            for num, dep in con.execute("SELECT num, depends_on FROM item_deps ORDER BY num, depends_on"):
+                deps.setdefault(num, []).append(str(dep))
+            for num, rec in snap["items"].items():
+                rec["depends_on"] = ",".join(deps.get(num, []))
+    if _has_table(con, "item_dispatch"):
+        for row in con.execute("SELECT " + ",".join(DISPATCH_FIELDS) + " FROM item_dispatch"):
+            snap["dispatch"][row[0]] = dict(zip(DISPATCH_FIELDS[1:], tuple(row)[1:]))
+    for key, table in (("brief", "item_briefs"), ("vplan", "item_verify_plans")):
+        if _has_table(con, table):
+            for num, rev, source in con.execute(
+                    f"SELECT num, rev, source FROM {table} t WHERE rev = (SELECT MAX(rev) FROM {table} WHERE num = t.num)"):
+                snap[key][num] = (rev, source)
+    if _has_table(con, "item_runs"):
+        snap["runs"] = {(r[0], r[1], r[2]) for r in con.execute("SELECT id, num, route FROM item_runs")}
+    return snap
+
+
+def _ev(value):
+    return None if value is None else str(value)
+
+
+def event_diff(before, after):
+    """(item, field, before, after) for every tracked change between two snapshots."""
+    out = []
+    for num in sorted(set(before["items"]) | set(after["items"])):
+        b, a = before["items"].get(num), after["items"].get(num)
+        for field in sorted(set(b or {}) | set(a or {})):
+            bv, av = _ev((b or {}).get(field)), _ev((a or {}).get(field))
+            if bv != av and not (b is None and av in (None, "")):
+                out.append((num, field, bv, av))
+    for num in sorted(set(before["dispatch"]) | set(after["dispatch"])):
+        b, a = before["dispatch"].get(num), after["dispatch"].get(num)
+        if a is None:
+            out.append((num, "dispatch.state", _ev(b["state"]), None))
+            continue
+        for field in DISPATCH_FIELDS[1:]:
+            bv, av = _ev((b or {}).get(field)), _ev(a.get(field))
+            if bv != av:
+                out.append((num, f"dispatch.{field}", bv, av))
+    for key in ("brief", "vplan"):
+        for num in sorted(set(after[key])):
+            b, a = before[key].get(num), after[key][num]
+            if b != a:
+                out.append((num, key, f"rev {b[0]} ({b[1]})" if b else None, f"rev {a[0]} ({a[1]})"))
+    for rid, num, route in sorted(after["runs"] - before["runs"]):
+        out.append((num, "run", None, f"run {rid} ({route})"))
+    return out
+
+
+def write_events(con, changes):
+    at, session = now_ts(), event_session()
+    con.executemany("INSERT INTO item_events (at, session, verb, item, field, before, after) VALUES (?,?,?,?,?,?,?)",
+                    [(at, session, _verb, num, field, b, a) for num, field, b, a in changes])
+
+
+class EventConnection(sqlite3.Connection):
+    """A write connection whose `with con:` is one IMMEDIATE transaction that logs its own changes."""
+    track = False
+    _snap = None
+
+    def __enter__(self):
+        if self.track and not self.in_transaction:
+            self.execute("BEGIN IMMEDIATE")
+            self._snap = event_snapshot(self)
+        return super().__enter__()
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is None and self._snap is not None:
+            try:
+                write_events(self, event_diff(self._snap, event_snapshot(self)))
+            finally:
+                self._snap = None
+        else:
+            self._snap = None
+        return super().__exit__(exc_type, exc, tb)
 
 
 def canonical_records(records):
@@ -771,7 +930,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -839,11 +998,11 @@ def ensure_schema(con):
     """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
     columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
-    10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`); refuse any other version. Returns the version it upgraded from, or None."""
+    10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -878,19 +1037,23 @@ def ensure_schema(con):
                     con.execute(stmt)
             for stmt in VERIFY_STATEMENTS:   # 10 -> 11: the plans and the attempts (also sets user_version)
                 con.execute(stmt)
+            for stmt in EVENTS_STATEMENTS:   # 11 -> 12: the append-only event log (item 721)
+                con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
     return version
 
 
 def open_rw(root):
-    """The master opened for a write: upgraded to the current schema first (automatic on open-for-write)."""
-    con = connect_db(db_path(root))
+    """The master opened for a write: upgraded to the current schema first (automatic on open-for-write); its
+    `with con:` blocks log every change to `item_events` (EventConnection)."""
+    con = connect_db(db_path(root), factory=EventConnection)
     try:
         ensure_schema(con)
     except sqlite3.DatabaseError as exc:
         con.close()
         die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    con.track = True
     return con
 
 
@@ -954,17 +1117,23 @@ def read_verify(root):
 
 
 def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=()):
-    """`import`: rebuild the database from scratch (the schema drops and recreates every table). Items
+    """`import`: rebuild the database from scratch (the schema drops and recreates every table but the
+    append-only `item_events`, which gets the import's diff). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
     recs = canonical_records(records)
     path = master_path(root)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    con = sqlite3.connect(path)
+    con = sqlite3.connect(path, timeout=10)
     con.execute("PRAGMA journal_mode = DELETE")
     con.execute("PRAGMA foreign_keys = ON")
     try:
         with con:
-            for stmt in SCHEMA_STATEMENTS:
+            con.execute("BEGIN IMMEDIATE")
+            try:
+                before = event_snapshot(con)
+            except sqlite3.DatabaseError:
+                before = event_snapshot(sqlite3.connect(":memory:"))
+            for stmt in SCHEMA_STATEMENTS + EVENTS_STATEMENTS:   # item_events is never dropped: import keeps it
                 con.execute(stmt)
             for rec in recs:
                 write_item(con, dict(rec, depends_on=[]))
@@ -987,6 +1156,7 @@ def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vpla
             for rate in rates:
                 con.execute("INSERT OR REPLACE INTO cost_rates (key, value, note) VALUES (?, ?, ?)",
                             (rate["key"], rate["value"], rate.get("note") or ""))
+            write_events(con, event_diff(before, event_snapshot(con)))
         con.execute("VACUUM")
     except sqlite3.DatabaseError as exc:
         raise UsageError(f"cannot write {MASTER_REL}: {exc}")
@@ -1021,48 +1191,16 @@ def escape_cell(text):
     return str(text).replace("|", "\\|").replace("\n", " ").strip()
 
 
-# ---------------------------------------------------------------- commit
-#
-# The one path a roadmap commit owns, always as an explicit pathspec: a bare `git commit` would
-# sweep a concurrent agent's staged edits into this commit.
-COMMIT_PATHS = ("roadmap/",)
-
+# ---------------------------------------------------------------- helpers
 
 def _git(root, *args):
     return subprocess.run(("git", "-C", root, *args), capture_output=True, text=True)
 
 
 def one_line(text, limit=60):
-    """A commit-subject-safe single line from arbitrary record text."""
+    """A single summary line from arbitrary record text."""
     flat = " ".join(str(text or "").split())
     return flat if len(flat) <= limit else flat[:limit].rstrip() + "…"
-
-
-def commit_roadmap(root, message):
-    """Stage exactly the roadmap paths and commit IFF they differ from HEAD.
-
-    Returns the one-line outcome: the new commit's subject, or why nothing was committed. A git failure
-    raises UsageError carrying git's own stderr - never a silent success.
-    """
-    proc = _git(root, "add", "--", *COMMIT_PATHS)
-    if proc.returncode != 0:
-        raise UsageError(f"git add failed: {proc.stderr.strip() or proc.stdout.strip()}")
-    if _git(root, "rev-parse", "--verify", "--quiet", "HEAD").returncode == 0:
-        diff = _git(root, "diff", "--cached", "--quiet", "HEAD", "--", *COMMIT_PATHS)
-        if diff.returncode == 0:
-            return f"no-op: nothing under {' '.join(COMMIT_PATHS)} differs from HEAD"
-        if diff.returncode != 1:
-            raise UsageError(f"git diff failed: {diff.stderr.strip() or diff.stdout.strip()}")
-    proc = _git(root, "commit", "-m", message, "--", *COMMIT_PATHS)
-    if proc.returncode != 0:
-        # A pre-commit hook refusal leaves roadmap/ staged but uncommitted (the record itself is written):
-        # say so, with the hook's own output and the way out, instead of a bare git failure.
-        detail = (proc.stdout.strip() + "\n" + proc.stderr.strip()).strip()
-        raise UsageError(f"COMMIT REFUSED (the record IS written to roadmap/ and staged, NOT committed): "
-                         f"{detail}\nfix the failure and rerun the same command (idempotent), or commit "
-                         f"by hand: git commit -m '<msg>' -- roadmap/")
-    out = (proc.stdout or "").strip().splitlines()
-    return "committed: " + (out[0] if out else message)
 
 
 # ---------------------------------------------------------------- check
@@ -1420,18 +1558,9 @@ def cmd_done(args):
         say_verifying(rec["num"])
     say_unblocked(rec, records)
     findings, _warnings = check_records(records)
-    commit = None
-    if args.commit:
-        if findings:
-            say("commit skipped: the master has findings (fix them, then commit by hand)")
-        else:
-            commit = commit_roadmap(
-                _root,
-                f"roadmap: item {rec['id']} -> done ({one_line(args.note or rec['delivered'])})")
-            say(commit)
     if args.json:
         print(json.dumps({"ok": not findings, "item": json_all(rec), "num": rec["num"],
-                          "region": region_of(rec), "date": rec["date"], "commit": commit,
+                          "region": region_of(rec), "date": rec["date"],
                           "findings": findings}, ensure_ascii=False, indent=2))
     if findings:
         for f in findings:
@@ -1444,7 +1573,7 @@ def cmd_verify(args):
     """The live confirmation (item 606), all or nothing: delivered|verifying -> verified, a dated `(user)` stamp -
     or `(auto)` with --auto, the agent that ran the item's plan (item 611). --fail records a failed attempt and
     reopens the item (user 2026-10-16: "Back to open, no retry"). Every key gets an item_verify_runs row; one
-    commit, no usage segment: a pass drops an open mark unpriced, a fail keeps it for the rework."""
+    transaction, no usage segment: a pass drops an open mark unpriced, a fail keeps it for the rework."""
     records = load_master(_root)
     recs = []
     for key in args.keys:
@@ -1484,17 +1613,9 @@ def cmd_verify(args):
         say(f"verify: {rec['id']} -> {rec['lifecycle']} ({when}, {runner}{', failed' if args.fail else ''})")
         say_unblocked(rec, records)
     findings, _warnings = check_records(records)
-    commit = None
-    if args.commit:
-        if findings:
-            say("commit skipped: the master has findings (fix them, then commit by hand)")
-        else:
-            commit = commit_roadmap(_root, ("roadmap: verify failed " if args.fail else "roadmap: verify ")
-                                    + ", ".join(r["id"] for r in recs))
-            say(commit)
     refresh_statusline(_root)
     if args.json:
-        print(json.dumps({"ok": not findings, "nums": [r["num"] for r in recs], "commit": commit,
+        print(json.dumps({"ok": not findings, "nums": [r["num"] for r in recs],
                           "findings": findings}, ensure_ascii=False, indent=2))
     if findings:
         for f in findings:
@@ -1563,13 +1684,13 @@ def say_unblocked(rec, records):
 
 
 def cmd_record(args):
-    """Update ONE existing record by key/id - "edit the master -> commit" as one call.
+    """Update ONE existing record by key/id without hand-editing the master.
 
     Only the fields named on the command line change. A mutation that would introduce *new* `check`
     findings is refused before anything is written (so `--lifecycle delivered` on a record with no
     delivered excerpt fails loudly instead of corrupting the master). `--evidence` replaces `delivered`
     (the same field `done --evidence` writes); `--append-evidence` extends it, joined with "; "; an
-    empty string clears a text field. `--commit` stages exactly roadmap/.
+    empty string clears a text field. Every record also rewrites the item's usage segment (`--no-usage` opts out).
     """
     records = load_master(_root)
     rec = resolve_one(records, args.key)
@@ -1620,7 +1741,7 @@ def cmd_record(args):
         say(f"record: {rec['id']} unchanged (nothing to write)")
         if args.json:
             print(json.dumps({"ok": True, "record": json_all(rec), "changed": {},
-                              "commit": None, "written": False}, ensure_ascii=False, indent=2))
+                              "written": False}, ensure_ascii=False, indent=2))
         return EXIT_OK
     archives = load_archives(_root)
     baseline = set(check_records(records, archives)[0])
@@ -1633,7 +1754,7 @@ def cmd_record(args):
     # The Pro delta since `usage mark <id> start`, kept current: every record rewrites the mark's own
     # segment, and the mark is consumed only when the item lands, so integrate/promote/close count too.
     usage_line = None
-    if args.commit and not args.no_usage:
+    if not args.no_usage:
         if not os.path.exists(_usage_mark_path(rec["id"])):
             # main work nobody marked (user 2026-10-09): open the mark at the first prompt of this session's
             # transcript naming the item, priced from the quota history (fail-soft: no prompt, no mark)
@@ -1650,19 +1771,15 @@ def cmd_record(args):
     summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
                         for f, v in changes.items())
     say(f"record: {rec['id']} <- {summary}")
-    say(f"master written to {MASTER_REL}")
+    say(f"master written to {master_path(_root)}")
     if "lifecycle" in changes:
         say_unblocked(rec, records)
         if rec["lifecycle"] == "verifying":
             say_verifying(rec["num"])
-    commit = None
-    if args.commit:
-        commit = commit_roadmap(_root, f"roadmap: record {rec['id']} ({one_line(summary)})")
-        say(commit)
     if args.json:
         print(json.dumps({"ok": True, "record": json_all(rec),
                           "changed": {f: rec.get(f) for f in changes},
-                          "commit": commit, "written": True}, ensure_ascii=False, indent=2))
+                          "written": True}, ensure_ascii=False, indent=2))
     return EXIT_OK
 
 
@@ -1676,7 +1793,8 @@ def cmd_check(args):
                  f"(`roadmap transit status` puts it back)"
                  for r in records if r["lifecycle"] in TRANSIT_LIFECYCLES and r["num"] not in live]
     if args.json:
-        print(json.dumps({"ok": not findings, "records": len(records), "findings": findings, "warnings": warnings},
+        print(json.dumps({"ok": not findings, "records": len(records), "path": master_path(_root),
+                          "findings": findings, "warnings": warnings},
                          ensure_ascii=False, indent=2))
         return EXIT_OK if not findings else EXIT_FINDINGS
     if findings:
@@ -1830,13 +1948,9 @@ def cmd_add(args):
     say(f"add: {rec['id']} [{lifecycle}] priority={rec['priority']}"
         + (f" waits on {', '.join(f'#{d}' for d in rec['depends_on'])}" if rec["depends_on"] else "")
         + f" -> {MASTER_REL}")
-    commit = None
-    if args.commit:
-        commit = commit_roadmap(_root, f"roadmap: add {rec['id']} ({one_line(rec['what'] or rec['id'])})")
-        say(commit)
     if args.json:
-        print(json.dumps({"ok": True, "item": json_all(rec), "num": num, "region": region_of(rec),
-                          "commit": commit}, ensure_ascii=False, indent=2))
+        print(json.dumps({"ok": True, "item": json_all(rec), "num": num, "region": region_of(rec)},
+                         ensure_ascii=False, indent=2))
     return EXIT_OK
 
 
@@ -2012,7 +2126,7 @@ def insert_run(con, run):
 
 def upsert_run(con, run):
     """Insert, or rewrite in place the row with the same (num, phase, source) - the key that makes a
-    repeated `record --commit`, a re-run `delegate` and a re-applied backfill idempotent. A row with no
+    repeated `record`, a re-run `delegate` and a re-applied backfill idempotent. A row with no
     source (or `manual`) is always a new fact. Returns "inserted" | "updated"."""
     run = normalize_run(run)
     if run["source"] and run["source"] != "manual":
@@ -2644,8 +2758,8 @@ def delivery_lifecycle(num, con=None):
 
 def say_verifying(num):
     say(f"verify: #{num} has an auto plan -> verifying. Run it (`roadmap vplan show {num}`; after the live watch "
-        f"when it was promoted), then `roadmap verify {num} --auto -m \"<evidence>\" --commit` on a pass or "
-        f"`roadmap verify {num} --auto --fail -m \"<what failed>\" --commit` (back to open)")
+        f"when it was promoted), then `roadmap verify {num} --auto -m \"<evidence>\"` on a pass or "
+        f"`roadmap verify {num} --auto --fail -m \"<what failed>\"` (back to open)")
 
 
 def vplan_summary(num):
@@ -2699,8 +2813,6 @@ def cmd_vplan(args):
             say(f"vplan: #{num} {rec['lifecycle']} -> {to}")
             if to == "verifying":
                 say_verifying(num)
-        if args.commit:
-            say(commit_roadmap(_root, f"roadmap: plan {num} rev {rev} ({args.verdict})"))
         refresh_statusline(_root)
         return EXIT_OK
     if op == "check":
@@ -2789,8 +2901,9 @@ def _item_what(root, num):
 
 
 def notify(root, num, state, what=None):
-    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored. A linked worktree's copy
-    never pops one (item 673)."""
+    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored. A linked worktree root
+    never pops one (item 673: a pre-commit check in a tooling worktree fired a false popup), even though it now
+    reads and reconciles the same shared master (item 721)."""
     import shlex
     if _linked_worktree(root):
         return
@@ -2838,8 +2951,8 @@ def _log_tail(path):
 
 
 def _linked_worktree(root):
-    """Whether `root` is a linked git worktree (git-dir != git-common-dir), whose roadmap/items.sqlite is a
-    committed snapshot, not the master (item 673); a non-git root or a git failure is not one."""
+    """Whether `root` is a linked git worktree (git-dir != git-common-dir); its CLI reads the shared master and
+    writes it only through the WORKTREE_WRITES verbs (item 721). A non-git root or a git failure is not one."""
     try:
         out = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-dir",
                               "--git-common-dir"], capture_output=True, text=True, timeout=10)
@@ -2851,13 +2964,13 @@ def _linked_worktree(root):
 
 def dispatch_rows(root, reconcile=True):
     """The rows, with a `running` row whose process is gone turned into `failed` (and the popup fired). A read
-    path that cannot write shows the row as `failed?` instead, and so does a linked worktree's snapshot copy,
-    which is never reconciled (item 673: a pre-commit check in a tooling worktree fired a false popup)."""
+    path that cannot write shows the row as `failed?` instead. Every tree reads the one shared master (item
+    721), so a linked worktree reconciles it too; `notify` keeps its popup quiet there."""
     rows = read_dispatch(root)
     dead = [r for r in rows if r["state"] == "running" and not _pid_alive(r)]
     if not dead:
         return rows
-    if not reconcile or _linked_worktree(root):
+    if not reconcile:
         if reconcile:
             for r in dead:
                 r["state"] = "failed?"
@@ -3351,9 +3464,6 @@ def cmd_transit(args):
                     say_verifying(n)
     finally:
         con.close()
-    if args.commit:
-        say(commit_roadmap(_root, f"roadmap: {'ok' if args.ok else 'revert'} "
-                                  + ", ".join(f"#{n}" for n in nums) + f" ({held[nums[0]]['lifecycle']})"))
     refresh_statusline(_root)
     return EXIT_OK
 
@@ -3526,7 +3636,7 @@ def cmd_backfill_runs(args):
     return EXIT_OK
 
 
-# ---- capture: `roadmap record --commit` mirrors the `pro …` segment into item_runs
+# ---- capture: `roadmap record` mirrors the `pro …` segment into item_runs
 
 def models_note(models):
     """The note bit of a transcript-derived split whose output counts are partly stream-start lower bounds."""
@@ -3656,6 +3766,412 @@ def record_runs_from_usage(num):
         return 0
 
 
+# ---------------------------------------------------------------- log, backup, restore, relocate (item 721)
+
+def cmd_log(args):
+    """`log N` - item N's item_events, newest write first; --limit K keeps the K newest writes (a write = one
+    invocation: the same at/session/verb)."""
+    con = connect_db(db_path(_root))
+    try:
+        if not _has_table(con, "item_events"):
+            rows = []
+        else:
+            rows = [dict(r) for r in con.execute(
+                "SELECT " + ",".join(EVENT_FIELDS) + " FROM item_events WHERE item = ? ORDER BY id DESC", (args.num,))]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+    if args.limit is not None:
+        kept, writes = [], []
+        for r in rows:
+            key = (r["at"], r["session"], r["verb"])
+            if key not in writes:
+                if len(writes) >= args.limit:
+                    break
+                writes.append(key)
+            kept.append(r)
+        rows = kept
+    if args.json:
+        print(json.dumps(rows, ensure_ascii=False, indent=2))
+        return EXIT_OK
+    if not rows:
+        say(f"log: no events for item {args.num}")
+    for r in rows:
+        def v(x):
+            return "∅" if x is None else repr(one_line(x, 60))
+        say(f"{r['at']}  {r['verb'] or '-'}  {r['session']}  {r['field']}: {v(r['before'])} -> {v(r['after'])}")
+    return EXIT_OK
+
+
+BACKUP_RE = re.compile(r"^items-(\d{8}T\d{6}Z)\.sqlite$")
+BACKUP_HOURLY, BACKUP_DAILY = 48, 14
+BACKUP_UNITS = ("wow-roadmap-backup.service", "wow-roadmap-backup.timer")
+BACKUP_TIMER = "wow-roadmap-backup.timer"
+
+
+def backup_stamps():
+    try:
+        names = os.listdir(backup_dir())
+    except OSError:
+        return []
+    return sorted((m.group(1) for m in map(BACKUP_RE.match, names) if m), reverse=True)
+
+
+def backup_file(stamp):
+    return os.path.join(backup_dir(), f"items-{stamp}.sqlite")
+
+
+def prune_keep(stamps):
+    """The stamps a prune keeps: the newest BACKUP_HOURLY, plus the newest of each of the newest BACKUP_DAILY
+    UTC days (the two sets overlap; a stamp is kept once)."""
+    stamps = sorted(stamps, reverse=True)
+    keep = set(stamps[:BACKUP_HOURLY])
+    days = {}
+    for s in stamps:
+        days.setdefault(s[:8], s)   # newest first: the first stamp seen of a day is its newest
+    for day in sorted(days, reverse=True)[:BACKUP_DAILY]:
+        keep.add(days[day])
+    return keep
+
+
+def prune_backups():
+    stamps = backup_stamps()
+    keep = prune_keep(stamps)
+    gone = [s for s in stamps if s not in keep]
+    for s in gone:
+        try:
+            os.remove(backup_file(s))
+        except OSError:
+            pass
+    return sorted(keep, reverse=True), gone
+
+
+def sqlite_backup(src_path, dst_path):
+    """The sqlite3 online backup API (consistent under concurrent writers; never a file copy)."""
+    src = sqlite3.connect(f"file:{src_path}?mode=ro", uri=True, timeout=10)
+    try:
+        dst = sqlite3.connect(dst_path, timeout=10)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+    finally:
+        src.close()
+
+
+def take_backup(src=None):
+    """One backup of the master (or `src`) -> its stamp; the stamp is the UTC second, so a second backup in the
+    same second waits for the next one."""
+    import time
+    src = src or db_path(_root)
+    if not os.path.exists(src):
+        die_usage(f"master not found: {src}")
+    os.makedirs(backup_dir(), exist_ok=True)
+    for _ in range(5):
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        path = backup_file(stamp)
+        if not os.path.exists(path):
+            break
+        time.sleep(1.05 - (time.time() % 1))
+    else:
+        die_usage(f"cannot pick a free backup stamp in {backup_dir()}")
+    tmp = path + ".part"
+    sqlite_backup(src, tmp)
+    os.replace(tmp, path)
+    return stamp
+
+
+def _systemctl(*args):
+    import shlex
+    cmd = shlex.split(os.environ.get("ROADMAP_SYSTEMCTL") or "systemctl")
+    try:
+        return subprocess.run(cmd + ["--user", *args], capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return subprocess.CompletedProcess(cmd, 1, "", str(exc))
+
+
+def _unit_dir():
+    return os.environ.get("ROADMAP_SYSTEMD_USER_DIR") or os.path.join(
+        os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config"), "systemd", "user")
+
+
+def backup_install():
+    """Copy the units (tools/roadmap/systemd/) into the user unit dir with ExecStart on the MAIN checkout's CLI -
+    a copy, not a link: a worktree's link would dangle once the worktree is removed - and enable the timer."""
+    src_dir = os.path.join(os.path.dirname(os.path.realpath(__file__)), "systemd")
+    main = main_checkout()
+    os.makedirs(_unit_dir(), exist_ok=True)
+    for u in BACKUP_UNITS:
+        with open(os.path.join(src_dir, u), encoding="utf-8") as fh:
+            text = fh.read().replace("/home/accoleon/wowmidnight", main)
+        dst = os.path.join(_unit_dir(), u)
+        if os.path.islink(dst):
+            os.remove(dst)
+        with open(dst, "w", encoding="utf-8") as fh:
+            fh.write(text)
+    for step in (("daemon-reload",), ("enable", "--now", BACKUP_TIMER)):
+        proc = _systemctl(*step)
+        if proc.returncode != 0:
+            die_usage(f"systemctl --user {' '.join(step)} failed: {(proc.stderr or proc.stdout).strip()}")
+    say(f"backup: timer installed ({BACKUP_TIMER}, hourly, Persistent=true; units in {_unit_dir()})")
+
+
+def backup_uninstall():
+    _systemctl("disable", "--now", BACKUP_TIMER)
+    for u in BACKUP_UNITS:
+        try:
+            os.remove(os.path.join(_unit_dir(), u))
+        except OSError:
+            pass
+    _systemctl("daemon-reload")
+    say("backup: timer uninstalled")
+
+
+def backup_status():
+    active = _systemctl("is-active", BACKUP_TIMER).stdout.strip() or "unknown"
+    nxt = _systemctl("show", BACKUP_TIMER, "-p", "NextElapseUSecRealtime", "--value").stdout.strip()
+    stamps = backup_stamps()
+    info = {"timer": active, "next": nxt, "dir": backup_dir(), "backups": len(stamps),
+            "newest": stamps[0] if stamps else None, "oldest": stamps[-1] if stamps else None}
+    if _json:
+        print(json.dumps(info, indent=2))
+    else:
+        for k, v in info.items():
+            say(f"{k}: {v if v not in (None, '') else '-'}")
+    return EXIT_OK
+
+
+def cmd_backup(args):
+    if args.install:
+        backup_install()
+        return EXIT_OK
+    if args.uninstall:
+        backup_uninstall()
+        return EXIT_OK
+    if args.status:
+        return backup_status()
+    stamp = None if args.prune_only else take_backup()
+    keep, gone = prune_backups()
+    if args.json:
+        print(json.dumps({"ok": True, "stamp": stamp, "kept": keep, "pruned": gone, "dir": backup_dir()}, indent=2))
+    else:
+        if stamp:
+            say(f"backup: {backup_file(stamp)}")
+        say(f"backup: {len(keep)} kept, {len(gone)} pruned ({BACKUP_HOURLY} hourly + {BACKUP_DAILY} daily)")
+    return EXIT_OK
+
+
+def _resolve_stamp(text):
+    m = BACKUP_RE.match(os.path.basename(text))
+    stamp = m.group(1) if m else text
+    if not os.path.exists(backup_file(stamp)):
+        die_usage(f"no backup {stamp} in {backup_dir()} (`roadmap backup --status`; newest: "
+                  + ", ".join(backup_stamps()[:3]) + ")")
+    return stamp
+
+
+def cmd_restore(args):
+    """`restore <stamp>` - back up the current master, then restore the backup over it (the online backup API).
+    Refused while a dispatch row is running. The event log stays append-only: the events written after the
+    restored backup are carried over, plus one `restore` event."""
+    stamp = _resolve_stamp(args.stamp)
+    path = db_path(_root)
+    running = [d["num"] for d in read_dispatch(_root) if d["state"] == "running"] if os.path.exists(path) else []
+    if running:
+        die_usage("restore refused: dispatch running for item(s) " + ", ".join(map(str, running))
+                  + " (wait for it, or `dispatch end`)")
+    if args.dry_run:
+        say(f"restore (dry run): would save {path} as a new backup, then restore {backup_file(stamp)}")
+        return EXIT_OK
+    pre = take_backup()
+    sqlite_backup(backup_file(stamp), path)
+    con = sqlite3.connect(path, timeout=10)
+    try:
+        with con:
+            for stmt in EVENTS_STATEMENTS:
+                con.execute(stmt)
+        old = sqlite3.connect(f"file:{backup_file(pre)}?mode=ro", uri=True)
+        try:
+            carried = old.execute("SELECT " + ",".join(EVENT_FIELDS) + " FROM item_events ORDER BY id").fetchall() \
+                if _has_table(old, "item_events") else []
+        finally:
+            old.close()
+        with con:
+            top = con.execute("SELECT COALESCE(MAX(id), 0) FROM item_events").fetchone()[0]
+            con.executemany("INSERT INTO item_events (" + ",".join(EVENT_FIELDS) + ") VALUES (?,?,?,?,?,?,?,?)",
+                            [r for r in carried if r[0] > top])
+            con.execute("INSERT INTO item_events (at, session, verb, item, field, before, after) VALUES (?,?,?,?,?,?,?)",
+                        (now_ts(), event_session(), "restore", None, "master", pre, stamp))
+    finally:
+        con.close()
+    say(f"restore: saved the current master as {pre}; restored {stamp}")
+    if args.json:
+        print(json.dumps({"ok": True, "saved": pre, "restored": stamp}, indent=2))
+    return EXIT_OK
+
+
+def _item_count(path):
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=10)
+    try:
+        return con.execute("SELECT COUNT(*) FROM items").fetchone()[0]
+    finally:
+        con.close()
+
+
+def cmd_relocate(args):
+    """The item-721 cutover, idempotent, in order: (a) refuse while a dispatch row other than item 721 runs;
+    (b) sqlite-backup <main>/roadmap/items.sqlite to $RUNTIME_ROOT/roadmap/items.sqlite (refused if it exists)
+    + integrity_check + item count; (c) <main>/roadmap/items.sqlite -> an absolute symlink to it; (d) move
+    <main>/framework/bots.bundle to $RUNTIME_ROOT/framework/bots.bundle and leave an absolute symlink; (e) the
+    first backup, then `backup --install`."""
+    import filecmp
+    import shutil
+    main = os.path.realpath(args.main) if args.main else main_checkout()
+    rt = runtime_root()
+    src, dst = os.path.join(main, MASTER_REL), os.path.join(rt, MASTER_REL)
+    bsrc, bdst = os.path.join(main, "framework", "bots.bundle"), os.path.join(rt, "framework", "bots.bundle")
+    dry = args.dry_run
+    pre = "relocate (dry run)" if dry else "relocate"
+    master_done = os.path.islink(src) and os.path.realpath(src) == os.path.realpath(dst)
+    bundle_done = os.path.islink(bsrc) and os.path.realpath(bsrc) == os.path.realpath(bdst)
+    # (a)
+    probe = dst if master_done else src
+    if not os.path.exists(probe):
+        die_usage(f"relocate: no master at {probe}")
+    con = sqlite3.connect(f"file:{probe}?mode=ro", uri=True, timeout=10)
+    try:
+        running = [r[0] for r in con.execute("SELECT num FROM item_dispatch WHERE state='running'")] \
+            if _has_table(con, "item_dispatch") else []
+    finally:
+        con.close()
+    others = [n for n in running if n != 721]
+    if others:
+        die_usage("relocate refused: dispatch running for item(s) " + ", ".join(map(str, others)))
+    say(f"{pre}: (a) no other dispatch running" + (f" (721 is)" if 721 in running else ""))
+    # (b) + (c)
+    if master_done:
+        say(f"{pre}: (b,c) {src} is already a link to {dst}")
+    else:
+        if os.path.lexists(dst):
+            die_usage(f"relocate refused: {dst} exists and {src} is not a link to it")
+        if dry:
+            say(f"{pre}: (b) would sqlite-backup {src} -> {dst}; (c) would link {src} -> {dst}")
+        else:
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            for attempt in range(3):
+                st = os.stat(src)
+                tmp = dst + ".part"
+                sqlite_backup(src, tmp)
+                chk = sqlite3.connect(tmp)
+                try:
+                    integrity = chk.execute("PRAGMA integrity_check").fetchone()[0]
+                finally:
+                    chk.close()
+                n_src, n_dst = _item_count(src), _item_count(tmp)
+                if integrity != "ok" or n_src != n_dst:
+                    os.remove(tmp)
+                    die_usage(f"relocate: the copy failed its check (integrity {integrity}, items {n_src} vs {n_dst})")
+                after = os.stat(src)
+                if (after.st_mtime_ns, after.st_size) == (st.st_mtime_ns, st.st_size):
+                    break
+                os.remove(tmp)   # a writer landed during the copy: take it again
+            else:
+                die_usage(f"relocate: {src} kept changing during the copy; retry")
+            os.replace(tmp, dst)
+            say(f"{pre}: (b) {src} -> {dst} (integrity ok, {n_dst} items)")
+            link = src + ".721-link"
+            os.symlink(dst, link)
+            os.replace(link, src)
+            say(f"{pre}: (c) {src} -> symlink {dst}")
+    # (d)
+    if bundle_done:
+        say(f"{pre}: (d) {bsrc} is already a link to {bdst}")
+    elif not os.path.exists(bsrc):
+        say(f"{pre}: (d) no {bsrc}; skipped")
+    else:
+        if os.path.lexists(bdst):
+            die_usage(f"relocate refused: {bdst} exists and {bsrc} is not a link to it")
+        if dry:
+            say(f"{pre}: (d) would move {bsrc} -> {bdst} and leave a symlink")
+        else:
+            os.makedirs(os.path.dirname(bdst), exist_ok=True)
+            how = None
+            if os.stat(os.path.dirname(bsrc)).st_dev == os.stat(os.path.dirname(bdst)).st_dev:
+                try:
+                    os.rename(bsrc, bdst)
+                    how = "mv"
+                except OSError:   # EXDEV (e.g. btrfs subvolumes): copy instead
+                    pass
+            if how is None:
+                shutil.copy2(bsrc, bdst + ".part")
+                if not filecmp.cmp(bsrc, bdst + ".part", shallow=False):
+                    os.remove(bdst + ".part")
+                    die_usage(f"relocate: the bundle copy differs from {bsrc}; nothing moved")
+                os.replace(bdst + ".part", bdst)
+                os.remove(bsrc)
+                how = "cp+cmp+rm"
+            os.symlink(bdst, bsrc)
+            say(f"{pre}: (d) {bsrc} -> {bdst} ({how}), symlink left")
+    # (e)
+    if dry:
+        say(f"{pre}: (e) would take the first backup into {backup_dir()} and install {BACKUP_TIMER}")
+        return EXIT_OK
+    stamp = take_backup(dst)
+    say(f"{pre}: (e) backup {backup_file(stamp)}")
+    if args.no_install:
+        say(f"{pre}: (e) --no-install: timer not installed")
+    else:
+        backup_install()
+    return EXIT_OK
+
+
+def cmd_where(args):
+    print(master_path(_root))
+    return EXIT_OK
+
+
+# Writes allowed from a linked worktree (item 721): what delegate calls from inside a run.
+WORKTREE_GATE_MSG = ("linked worktree: roadmap writes go through the main checkout "
+                     "(allowed here: dispatch end, run add, brief set --source handback)")
+
+
+def is_write(args):
+    """Whether this invocation writes the master (the linked-worktree gate's verb list)."""
+    cmd = args.cmd
+    if cmd in ("add", "done", "verify", "record", "import", "migrate", "restore"):
+        return True
+    if cmd == "backfill-runs":
+        return bool(args.apply)
+    sub = {"run": "run_cmd", "rate": "rate_cmd", "transit": "transit_cmd", "brief": "brief_cmd",
+           "vplan": "vplan_cmd", "dispatch": "dispatch_cmd"}.get(cmd)
+    op = getattr(args, sub, None) if sub else None
+    return (cmd, op) in {("run", "add"), ("rate", "set"), ("transit", "begin"), ("transit", "end"),
+                         ("brief", "set"), ("brief", "edit"), ("vplan", "set"), ("dispatch", "ready"),
+                         ("dispatch", "launch"), ("dispatch", "end"), ("dispatch", "clear")} \
+        or ((cmd, op) == ("run", "backfill-models") and not args.dry_run)
+
+
+def worktree_allowed(args):
+    op = getattr(args, {"dispatch": "dispatch_cmd", "run": "run_cmd", "brief": "brief_cmd"}.get(args.cmd, "-"), None)
+    return ((args.cmd, op) in (("dispatch", "end"), ("run", "add"))
+            or ((args.cmd, op) == ("brief", "set") and getattr(args, "source", "") == "handback"))
+
+
+def shared_master(path):
+    """Whether `path` is the shared master (the runtime file, or the main checkout's link to it)."""
+    real = os.path.realpath(path)
+    return real in {os.path.realpath(default_master()), os.path.realpath(os.path.join(main_checkout(), MASTER_REL))}
+
+
+def worktree_gate(args):
+    if not is_write(args) or worktree_allowed(args):
+        return
+    if not _linked_worktree(_script_repo_root()) or not shared_master(master_path(_root)):
+        return   # the main checkout, or an explicit fixture master (--root/--db/ROADMAP_DB elsewhere)
+    raise UsageError(WORKTREE_GATE_MSG)
+
+
 # ---------------------------------------------------------------- main
 
 class _GoneRank(argparse.Action):
@@ -3688,9 +4204,10 @@ def build_parser():
     brief = argparse.ArgumentParser(add_help=False)
     brief.add_argument("--brief", action="store_true", help="short columns: " + ",".join(BRIEF_COLUMNS))
     p.add_argument("--root", default=None,
-                   help="repo root (default: $ROADMAP_ROOT or the repo root resolved from this script)")
+                   help="repo root (default: $ROADMAP_ROOT or the repo root resolved from this script); "
+                        "an explicit root reads <root>/roadmap/items.sqlite")
     p.add_argument("--db", default=None,
-                   help="read this database instead of <root>/roadmap/items.sqlite (for `dump`/textconv)")
+                   help="read this database instead of the resolved master (for `dump`/textconv)")
     p.add_argument("--json", action="store_true", help="machine-readable output")
     sub = p.add_subparsers(dest="cmd", required=True)
 
@@ -3731,8 +4248,6 @@ def build_parser():
                    help=f"1 (highest) .. 5 (default: {DEFAULT_PRIORITY})")
     s.add_argument("--depends-on", help="item numbers this one waits on, e.g. 12,40")
     s.add_argument("--date", help="YYYY-MM-DD (default: today)")
-    s.add_argument("--commit", action="store_true",
-                   help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_add)
 
     s = sub.add_parser("done", parents=[common], help="mark an item delivered in the master")
@@ -3742,8 +4257,6 @@ def build_parser():
     s.add_argument("--artifact", help="patch/branch/SQL file that carries it")
     s.add_argument("--pointer", help="L<n> into the verbatim archive (default: unchanged)")
     s.add_argument("--note", help="short status qualifier")
-    s.add_argument("--commit", action="store_true",
-                   help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_done)
 
     s = sub.add_parser("verify", parents=[common],
@@ -3755,12 +4268,10 @@ def build_parser():
     s.add_argument("--fail", action="store_true",
                    help="the verification failed: back to open, stamp `verify failed DATE (...)` (needs -m)")
     s.add_argument("-m", "--message", help="appended to the stamp: `verified DATE (user): MESSAGE`")
-    s.add_argument("--commit", action="store_true",
-                   help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.set_defaults(fn=cmd_verify)
 
     s = sub.add_parser("record", parents=[common, gone_rank],
-                       help="update one record's fields by number, optionally commit")
+                       help="update one record's fields by number")
     s.add_argument("key", help="item number (or a legacy alias such as 234-first-half)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="set the lifecycle")
     s.add_argument("--note", help="set the status qualifier ('' clears it)")
@@ -3777,10 +4288,8 @@ def build_parser():
     s.add_argument("--no-depends-on", help="remove dependencies, e.g. 12")
     s.add_argument("--aliases", help="set the legacy labels (comma-separated)")
     s.add_argument("--date", help="set YYYY-MM-DD")
-    s.add_argument("--commit", action="store_true",
-                   help="commit roadmap/ (pathspec; no-op when unchanged)")
     s.add_argument("--no-usage", action="store_true",
-                   help="with --commit: leave the `usage delta` segment from a start mark untouched")
+                   help="leave the `usage delta` segment from a start mark untouched (and capture no runs)")
     s.set_defaults(fn=cmd_record)
 
     s = sub.add_parser("import", parents=[common],
@@ -3793,7 +4302,7 @@ def build_parser():
     s.set_defaults(fn=cmd_dump)
 
     s = sub.add_parser("setup-git", parents=[common],
-                       help="install the diff.sqlite.textconv git driver (readable master diffs)")
+                       help="install the diff.sqlite.textconv git driver (old master blobs; until the item-721 history rewrite)")
     s.set_defaults(fn=cmd_setup_git)
 
     s = sub.add_parser("check", parents=[common], help="validate the master")
@@ -3876,7 +4385,6 @@ def build_parser():
     g.add_argument("--ok", action="store_true")
     g.add_argument("--fail", action="store_true")
     r.add_argument("--evidence", help="appended to `delivered` with the stamp on --ok (e.g. the bots rev)")
-    r.add_argument("--commit", action="store_true", help="commit roadmap/ (pathspec)")
     r.set_defaults(fn=cmd_transit)
     r = tsub.add_parser("status", parents=[common], help="the items in transit (a dead holder is reverted first)")
     r.set_defaults(fn=cmd_transit)
@@ -3922,7 +4430,6 @@ def build_parser():
                    help="auto: an agent verifies alone (startcheck, observe, .wth); human: the user in a client")
     r.add_argument("--file", required=True)
     r.add_argument("--source", default="main", help="who wrote it: main (default) | backfill | …")
-    r.add_argument("--commit", action="store_true", help="commit roadmap/ (pathspec)")
     r.set_defaults(fn=cmd_vplan)
     r = vsub.add_parser("check", parents=[common],
                         help="the format gate: exit 1 without an \"expected\" (auto: and a command)")
@@ -3975,22 +4482,60 @@ def build_parser():
                        help="the closed lifecycle enum, record fields and table columns")
     s.set_defaults(fn=cmd_vocab)
 
+    s = sub.add_parser("where", parents=[common], help="print the master this invocation resolves (also --where)")
+    s.set_defaults(fn=cmd_where)
+
+    s = sub.add_parser("log", parents=[common], help="an item's item_events (one row per changed field), newest first")
+    s.add_argument("num", type=int)
+    s.add_argument("--limit", type=int, help="the K newest writes (one write = one invocation)")
+    s.set_defaults(fn=cmd_log)
+
+    s = sub.add_parser("backup", parents=[common],
+                       help="online backup to $RUNTIME_ROOT/roadmap/backups (48 hourly + 14 daily kept); timer control")
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--install", action="store_true", help=f"install + enable {BACKUP_TIMER} (systemd --user, hourly)")
+    g.add_argument("--uninstall", action="store_true", help="disable the timer and remove its units")
+    g.add_argument("--status", action="store_true", help="the timer state and the backup count")
+    g.add_argument("--prune-only", action="store_true", help=argparse.SUPPRESS)
+    s.set_defaults(fn=cmd_backup)
+
+    s = sub.add_parser("restore", parents=[common],
+                       help="back up the current master, then restore a backup (refused while a dispatch runs)")
+    s.add_argument("stamp", help="YYYYmmddTHHMMSSZ (or the backup's file name)")
+    s.add_argument("--dry-run", action="store_true")
+    s.set_defaults(fn=cmd_restore)
+
+    s = sub.add_parser("relocate", parents=[common],
+                       help="item-721 cutover: the main checkout's master + bots.bundle -> $RUNTIME_ROOT, symlinks left")
+    s.add_argument("--dry-run", action="store_true")
+    s.add_argument("--main", help=argparse.SUPPRESS)   # tests: the checkout to act on (default: the main checkout)
+    s.add_argument("--no-install", action="store_true", help=argparse.SUPPRESS)   # tests: skip the timer install
+    s.set_defaults(fn=cmd_relocate)
+
     return p
 
 
 def main(argv=None):
-    global _json, _root, _master_file
+    global _json, _root, _master_file, _explicit_root, _verb
     try:
         signal.signal(signal.SIGPIPE, signal.SIG_DFL)
     except (AttributeError, ValueError):  # no SIGPIPE on some platforms
         pass
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if "--where" in argv:
+        argv[argv.index("--where")] = "where"
     args = build_parser().parse_args(argv)
     _json = bool(getattr(args, "json", False))
-    root = getattr(args, "root", None) or os.environ.get("ROADMAP_ROOT") or _script_repo_root()
-    _root = os.path.abspath(root)
+    explicit = getattr(args, "root", None) or os.environ.get("ROADMAP_ROOT")
+    _explicit_root = bool(explicit)
+    _root = os.path.abspath(explicit or _script_repo_root())
     db = getattr(args, "db", None)
     _master_file = os.path.abspath(db) if db else None
+    op = next((getattr(args, k) for k in ("run_cmd", "rate_cmd", "transit_cmd", "brief_cmd", "vplan_cmd",
+                                         "dispatch_cmd") if getattr(args, k, None)), None)
+    _verb = args.cmd + (f" {op}" if op else "")
     try:
+        worktree_gate(args)
         return args.fn(args)
     except UsageError as exc:
         print(f"{PROG}: {exc}", file=sys.stderr)
