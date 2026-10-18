@@ -37,6 +37,9 @@ BotPoolMgr::_held  world-thread only: World::Update -> BotMgr::Update -> BotLfgM
 BotPoolMgr::_logins  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # AttemptLogin, MarkBotLoginIssued, SetBotEnabled, WakeMember
 BotPoolMgr::_roster  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # RegisterBot, SetBotEnabled
 
+# --- BotRouter
+BotRouter::_byMap@AddNode  world-thread only: BotMgr::Initialize -> BotRouter::Load -> LoadTables -> AddNode (startup, item 688); read-only afterwards   # AddNode
+
 # --- BotTravelMgr
 
 # --- BotWedgeMgr
