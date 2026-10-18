@@ -51,8 +51,8 @@ AGENTS.md is loaded for you, but here are the rules a slice can actually break (
 <cheatsheet>
 The ops you need, so no turn goes to `--help`/`--ops`/README greps (item 452: 8% of slice turns did):
 - `./stack.sh new|status|rev|bots|exec|hold|down <slice>` · `./dev-loop.sh --stack <slice> [--sql|--force]`
-- `tools/observe/observe <slice> logs --grep RE [--match tail|head|count] [--lines N] [--what client|db]`
-- `tools/observe/observe <slice> wait --log Server.log|Bots.log --grep RE [--count N] [--from now] --timeout S`
+- `tools/observe/observe <slice> logs [--log Bots.log] [--since-boot] --grep RE [--match tail|head|count] [--lines N] [--what client|db]`
+- `tools/observe/observe <slice> wait --log Server.log|Bots.log --grep RE [--count N] [--from now|boot] --timeout S`
 - `tools/observe/observe <slice> db [--database world|auth|hotfixes] 'SELECT ...'` · `console '<line>'` · `check <file>`
 - `./client.sh <slice> launch|enter-world|shot|screen|key|type|click|run-test <path>`
 - `tools/sql-migration/wow-sql-migration next --tree <tree> --stack <slice> --db world --stream tree --slug <s>`
@@ -78,6 +78,10 @@ fix, then re-run the same command to prove the change.
      millions of lines in a long run; do not hand-roll a grep for a shape this can express),
      `--match tail|head|count` (`count` = one count per top-level alternative, for "how many of each"),
      `--lines N` (max 5000). `--what client|db|bnetserver` reads the container's stdout instead.
+   - **Bot lines are in `Bots.log`** (`INFO Bot '...'`: rests, casts, attacking, steps), which rotates
+     every ~10 MiB: `logs --log Bots.log --since-boot ...` counts this boot across the rotated copies;
+     `check --since-boot <file>` does the same for every `log Bots.log` line (item 665). A plain
+     `logs --log Bots.log` reads only the current file.
    - **Waiting for the game** (a bot reaching a step, a dungeon run starting): `tools/observe/observe
      <slice> wait --log Bots.log --grep '<regex>' [--count N] [--from now] --timeout 540` with the Bash
      call's `timeout: 600000` - never a hand-written `until grep`/`sleep`/`docker inspect` loop. Exit 0

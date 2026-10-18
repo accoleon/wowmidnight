@@ -52,7 +52,10 @@ item is `held` means another session may own it - ask the user before touching i
    The same grilling produces the **live-verification plan** (item 611; user 2026-10-16: "Full plan asked"): draft
    the steps run on live after delivery - each command, its expected output - and the verdict `auto` (an agent
    alone: `tools/status/status`, `observe live db|console|logs`, startcheck, `.wth` client-rpc) or `human` (the
-   user in a client), and put the **whole plan** to the user as a digest question (draft in the option preview)
+   user in a client). A bot line (`INFO Bot '...'`) lives in `Bots.log`, not `Server.log`: count it with
+   `observe live logs --log Bots.log --since-boot --match count --grep RE` or a `check --since-boot` file
+   (both span the rotated copies since boot, item 665) - a plan that counts bot lines in Server.log reads 0.
+   Put the **whole plan** to the user as a digest question (draft in the option preview)
    before saving it: `roadmap vplan set N --verdict auto|human --file F` (`vplan check N` is its gate: an
    "expected" always, a command for `auto`). `dispatch ready` refuses without one.
 2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`

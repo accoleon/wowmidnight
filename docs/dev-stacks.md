@@ -217,7 +217,8 @@ halted the server. `./stack.sh console <slice>` with no line is the interactive 
    artifact deploy, container restart). The worktree is a read-only mount for the builder, so the loop can never dirty
    your tree. `docker compose` is not involved and the image is never rebuilt.
 3. **Monitor behaviour.** `./stack.sh logs slice-<task>` (or
-   `grep -h '<pattern>' stacks/active/slice-<task>/logs/worldserver/Server.log`), `./stack.sh bots`, and
+   `tools/observe/observe slice-<task> logs --grep '<pattern>'`; bot lines: `--log Bots.log --since-boot`,
+   which spans its size-rotated copies, item 665), `./stack.sh bots`, and
    `./stack.sh db` for `characters.*`. Each stack's `worldserver --version` banner identifies the
    binary it is running — check it when evidence must map to a commit.
 4. **Verify, then record the evidence** in the roadmap item the way the live-stack work does

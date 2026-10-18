@@ -36,8 +36,10 @@ evidence: `docs/history/`. If a patch number and a roadmap item disagree, the ro
 `edabc454d0`). Local `master` `edabc454d0` is level with `origin/master`; image/worldserver print
 `TrinityCore rev. 5fe36f9f6ae8 ... (bots branch)` — the `+` dirty marker no longer appears, because
 the builder checks out the committed `bots` revision on a clean tree. The retired `patch NNNN` numbering is frozen in
-`framework/patch-map.tsv`; bot logs: `logs/worldserver/Server.log` with
-`grep -iE 'rotation|resurrected|repaired|hazard'`.
+`framework/patch-map.tsv`; bot logs: `Logger.bots` writes `logs/worldserver/Bots.log` (rotated by size,
+10 MiB per file), so read it through `tools/observe/observe <t> logs --log Bots.log --since-boot --grep
+'rotation|resurrected|repaired|hazard'` - `--since-boot` spans this boot's rotated copies (item 665); a
+plain grep of `Bots.log` misses every line before the last rotation.
 
 | Area | What is there |
 |---|---|
