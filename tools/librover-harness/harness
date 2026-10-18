@@ -342,7 +342,7 @@ CAUSES = ("router-bug", "librover-bug", "db-gap", "accepted")
 
 
 def case_files(directory: Path) -> list[Path]:
-    return sorted(p for p in directory.glob("*.json") if not p.name.endswith(".expect.json"))
+    return sorted(p for p in directory.glob("*.json") if not p.name.endswith(".expect.json") and p.name != "manifest.json")
 
 
 def route_dir(cases: Path, out: Path, log=lambda s: None) -> int:

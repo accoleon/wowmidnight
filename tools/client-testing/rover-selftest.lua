@@ -467,6 +467,28 @@ do
 	check(ok == false and r.err:find("usage"), "an unknown route mode is refused")
 end
 
+-- (h) item 687: the early dispatchers reach a file-local captured at Zygor's load (LibRover-1.0.lua:71-72)
+do
+	check(Rover.dispatch == "off", "dispatch: off without the SavedVariables opt-in")
+	local origLevel, origKnown, origQf = UnitLevel, IsSpellKnown, C_QuestLog.IsQuestFlaggedCompleted
+	_G.WowTestHarnessRover.dispatch = true
+	handlers.ADDON_LOADED(nil, "WowTestHarness")
+	check(Rover.dispatch == "early" and UnitLevel ~= origLevel and IsSpellKnown ~= origKnown
+		and C_QuestLog.IsQuestFlaggedCompleted ~= origQf, "dispatch: opt-in wraps before Zygor loads", Rover.dispatch)
+	local capLevel, capKnown, capQf = UnitLevel, IsSpellKnown, C_QuestLog.IsQuestFlaggedCompleted   -- what LibRover captures
+	check(capLevel() == "original lvl" and capKnown(3561) == "original spell", "dispatch: idle wrappers answer the originals")
+	local ok, r = rpc("route", "t-01")
+	check(ok and r.state == "running", "dispatch: route running", r.state)
+	check(capLevel() == 70 and capKnown(3561) == true and capKnown(1) == false, "dispatch: the captured locals answer the case profile")
+	Lib:OnUpdate(0.016)
+	ok, r = rpc("rpoll", r.job)
+	check(ok and r.state == "done", "dispatch: rpoll done", r.state)
+	check(capLevel() == "original lvl" and UnitLevel == capLevel and IsSpellKnown == capKnown
+		and C_QuestLog.IsQuestFlaggedCompleted == capQf, "dispatch: restore leaves the wrappers idle and in place")
+	ok, r = rpc("rcases", "")
+	check(ok and r.dispatch == "early", "dispatch: rcases reports it", r and r.dispatch)
+end
+
 if fails > 0 then
 	print("rover-selftest: FAIL (" .. fails .. " of " .. asserts .. " assertions)")
 	os.exit(1)

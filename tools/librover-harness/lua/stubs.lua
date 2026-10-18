@@ -47,7 +47,8 @@ function G.plumbing()
   E.ZygorGuidesViewer = ZGV
   E.ZGV = ZGV
   ZGV.db = loud("ZGV.db", {
-    profile = loud("ZGV.db.profile", {pathfinding = true, pathfinding_speed = 1, debug = false, debug_display = false, force_travel_cache = false, travel_do_full_linking_at_startup = false, debug_fake_darkiron = false},
+    profile = loud("ZGV.db.profile", {pathfinding = true, pathfinding_speed = 1, debug = false, debug_display = false, force_travel_cache = false, travel_do_full_linking_at_startup = false, debug_fake_darkiron = false,
+      disable_travel_updates = true},   -- no live re-route while the harness ticks a finished search (item 687)
       {debug_librover_maxspeed = true, debug_librover_flightazeroth = true, debug_librover_flightnorthrend = true,
        debug_librover_flightpandaria = true, debug_librover_flightdraenor = true, debug_librover_flightlegion = true,
        debug_librover_flightbfa = true, debug_librover_flightsl = true, debug_librover_dragonriding = true}),
@@ -188,7 +189,10 @@ function G.player()
   CE.completedallq = function(...) for i = 1, select("#", ...) do if not qdone((select(i, ...))) then return false end end return true end
   CE.readyq = function() return false end
   CE.achieved = function() return false end                 -- achievements are not in the profile
+  CE.vaultextrataxis = function() return false end           -- Parser.lua:1490 = traitknown(...): no talent trees in the profile
   ZGV.IsLegionBoatLock = function() return false end
+  ZGV.IsLegionOn = function() return qdone(44663) or p.level >= 50 end   -- ZygorGuidesViewer.lua:5905, verbatim logic
+  ZGV.IsPOIActive = function() return false end   -- ZygorGuidesViewer.lua:5752 reads area POIs: none in the profile (item 687)
   E.C_Reputation = loud("C_Reputation", {GetFactionDataByID = function(id)   -- reputation is not in the profile: every faction at zero standing
     return {name = "faction" .. tostring(id), description = "", reaction = 0, currentReactionThreshold = 0, nextReactionThreshold = 0,
             currentStanding = 0, atWarWith = false, canToggleAtWar = false, isHeader = false, isCollapsed = false,
@@ -291,18 +295,27 @@ API.ui_to_world = ui_to_world
 -- 1. drop a candidate whose box contains every other candidate's (the Great Sea, a continent-sized background zone);
 -- 2. if some candidate's box lies inside another's (Ironforge inside Dun Morogh) only those inner ones stay;
 -- 3. the candidate whose box centre is nearest (as a fraction of its size) wins (Blasted Lands over Swamp of Sorrows).
+-- 4. no zone/dungeon terrain box holds the point (item 687): fall back, in order, to an orphan-type map's box (Mardum
+--    672 on map 1481), a zone/dungeon WMO-group box (Oribos 1670, assigned only by WMO), then a continent's box.
 function API.world_to_ui(map, x, y)
-  local cands = {}
-  for id, list in pairs(H.assign) do
-    local u = H.uimap[id]
-    if u and u.system == 0 and (u.type == 3 or u.type == 4) then
-      for _, a in ipairs(list) do
-        if a.map == map and a.wmo == 0 and x >= a.rmin_x and x <= a.rmax_x and y >= a.rmin_y and y <= a.rmax_y then
-          cands[#cands + 1] = {id = id, a = a}
+  local function collect(types, wmo)
+    local out = {}
+    for id, list in pairs(H.assign) do
+      local u = H.uimap[id]
+      if u and u.system == 0 and types[u.type] then
+        for _, a in ipairs(list) do
+          if a.map == map and (a.wmo == 0) ~= (wmo or false) and x >= a.rmin_x and x <= a.rmax_x and y >= a.rmin_y and y <= a.rmax_y then
+            out[#out + 1] = {id = id, a = a}
+          end
         end
       end
     end
+    return out
   end
+  local cands = collect({[3] = true, [4] = true})
+  if #cands == 0 then cands = collect({[6] = true}) end
+  if #cands == 0 then cands = collect({[3] = true, [4] = true}, true) end
+  if #cands == 0 then cands = collect({[2] = true}) end
   if #cands == 0 then return nil end
   local function contains(o, i)
     return o.a.rmin_x <= i.a.rmin_x and o.a.rmax_x >= i.a.rmax_x and o.a.rmin_y <= i.a.rmin_y and o.a.rmax_y >= i.a.rmax_y
@@ -376,6 +389,8 @@ end
 -- ---------------------------------------------------------------------------------------------------------------
 function G.maps2()
   local ZGV = E.ZygorGuidesViewer
+  ZGV.CurrentMapID = (start_ui_map())   -- the addon keeps it at the player's best map; port conds read it (item 687)
+  ZGV.GetCurrentMapID = function() return (start_ui_map()) or 0 end   -- MapCoords.lua:229
   local cache = {}
   ZGV.GetMapInfo = function(id)
     if not id then return end
@@ -531,6 +546,12 @@ function API.drive(case)
 
   local bm, bu, bv = API.world_to_ui(case.dest.map, case.dest.x, case.dest.y)
   if not bm then error("dest has no UiMap: " .. case.dest.map .. " " .. case.dest.x .. "," .. case.dest.y, 0) end
+  -- a start with no UiMap is FindPath's own "no start location" failure (the client reports it and returns too):
+  -- found:false, not a crash in its C_Scenario/GetPlayerFacing report path (item 687)
+  if not API.world_to_ui(case.start.map, case.start.x, case.start.y) then
+    H.log("start has no UiMap: " .. case.start.map .. " " .. case.start.x .. "," .. case.start.y .. " -> found:false")
+    return API.encode_route(case, "failure")
+  end
   local outcome, results, reason
   Lib:FindPath(0, 0, 0, bm, bu, bv, function(code, res, data, why)
     if code == "success" or code == "failure" then outcome, results, reason = code, res, why end
