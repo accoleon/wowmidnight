@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# post-checkout - give a NEW worktree the main checkout's `data/` link (item 675).
+#
+# `data/` (DB2 tables, maps) is git-ignored and lives in the runtime root (item 318), so a fresh
+# `git worktree add` (by hand, `tools/isolate/isolate`, the Agent tool, `delegate`) had none and
+# `wowdb2` / `dslview.py` failed there. The tree is read-only reference data, so a symlink to the
+# same runtime path costs nothing and never goes stale. Only `data/`: `mysql/`, `logs/`, `client/`
+# and `stacks/` are live state a worktree must never share by accident (`docs/traps.md`, cp -a).
+#
+# git passes <old-ref> <new-ref> <branch-flag>; a worktree's first checkout has an all-zero old ref.
+old="$1"
+[ "${old//0/}" = "" ] || exit 0
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")
+[ "$top" != "$main" ] && [ -e "$main/data" ] && [ ! -e "$top/data" ] && [ ! -L "$top/data" ] || exit 0
+ln -s "$(readlink -f "$main/data")" "$top/data" && echo "post-checkout: linked data -> $(readlink -f "$main/data")"
+exit 0
