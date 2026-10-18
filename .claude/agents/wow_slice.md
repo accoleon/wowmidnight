@@ -66,7 +66,8 @@ switching specs".
   step, read it back from the client (`.wth eval <char> return IsPlayerSpell(N), UnitIsDead('player'),
   UnitName('target'), GetSpecialization()`) or from a server log line. **Never send `./client.sh` output to
   `/dev/null` in a loop that has not first passed 3 checked iterations**; a loop of N casts checks every
-  cast landed (a server log line per cast, or a client read) and aborts on the first miss.
+  cast landed (a server log line per cast, or a client read) and aborts on the first miss: use `tools/client-testing/cast-sampler.py <slice> <spell> <n> --char C [--target T]`
+  (or the `cast-sample` DSL verb), which does exactly that over the `spells.cast` GO/FAIL lines (item 702).
 - **When the brief's method cannot be done, stop.** Commit what exists, write NOTES.md (what failed, the
   exact read that shows it), hold the stack and hand back with **Blockers** filled in. Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
