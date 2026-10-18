@@ -238,7 +238,7 @@ was readied at), `agent` (`wow_tooling` | `wow_slice`), `model`, `pid` / `pid_st
 item deletes the row; `dispatch launch N [--force]` (the human's `/dispatch N`; refused unless `ready` at the
 current rev, with 3 rows already `running`, while a `depends_on` item is not
 terminal (`waits on #N (open)`; `--force` does not lift it, item 595), or when `usage route --json` says `deepseek` and not `--force`) ->
-`running` with a detached `delegate --route claude` (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
+`running` with a detached `delegate --route claude` (launch re-runs `ready`'s brief and vplan gates first and refuses with their findings, item 673; delegate's early refusals call `dispatch end --exit 2 --error <reason>`; a pid-gone row appends the last line of its log; a linked worktree's snapshot copy is never reconciled and never pops) (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
 `delegate` calls `dispatch end N --exit CODE` when the run ends -> `review` (0) | `failed`, with a `notify-send`
 popup; every read (`dispatch status`, `launch`, `list`, `prompt-context`) turns a `running` row whose pid is gone
 into `failed` (`run process gone (pid N)`; a read that cannot write shows `failed?`); `dispatch clear N` drops the

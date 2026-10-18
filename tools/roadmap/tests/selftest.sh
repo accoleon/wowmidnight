@@ -966,6 +966,24 @@ export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
 run "${G[@]}" launch 12; exit_is "launch once the dependency is verified" 0 "$RC"
 D=("${G[@]}"); kill_run 12
 
+# launch re-checks the gates (item 673): a brief/vplan that fails after ready is refused, nothing spawned
+GL="$TMP/gl"; mkdir -p "$GL"; "$TOOL" --root "$GL" import "$TMP/dfix.jsonl" >/dev/null
+"$TOOL" --root "$GL" brief set 12 --file "$GOOD" >/dev/null
+"$TOOL" --root "$GL" vplan set 12 --verdict human --file "$PLAN" >/dev/null
+L=("$TOOL" --root "$GL" dispatch)
+"${L[@]}" ready 12 --agent wow_slice --model sonnet >/dev/null
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("DELETE FROM item_verify_plans"); c.commit()' "$GL/roadmap/items.sqlite"
+export WOW_STATE_DIR="$TMP/state673"; export WOW_DISPATCH_DELEGATE="$TMP/delegate-hang"
+run "${L[@]}" launch 12; exit_is "launch re-checks the vplan gate" 2 "$RC"
+contains "launch names the finding" "no live-verification plan" "$OUT"
+check "the refused launch left the row ready" "ready:12" "$("${L[@]}" status --line)"
+[ -e "$WOW_STATE_DIR/dispatch" ] && { printf 'FAIL  refused launch made a log dir\n' >&2; FAILED=1; } || printf 'PASS  refused launch made no log\n'
+# reconcile backstop: a dead running row carries the last log line
+printf 'first\n\ndelegate: item 12 has no passing brief; nothing launched\n\n' >"$TMP/dead673.log"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE item_dispatch SET state=\"running\", pid=999999, pid_start=1, log=? WHERE num=12", (sys.argv[2],)); c.commit()' "$GL/roadmap/items.sqlite" "$TMP/dead673.log"
+run "${L[@]}" status 12
+contains "reconcile keeps the pid-gone text" "run process gone (pid 999999): delegate: item 12 has no passing brief; nothing launched" "$OUT"
+
 # wow_tooling: a worktree i<N> on tooling/i<N> from the repo's HEAD, passed as --cwd
 GR="$TMP/gr"; mkdir -p "$GR"; "$TOOL" --root "$GR" import "$TMP/dfix.jsonl" >/dev/null
 git -C "$GR" init -q -b main && git -C "$GR" -c user.email=t@t -c user.name=t add -A && git -C "$GR" -c user.email=t@t -c user.name=t commit -q -m base
@@ -979,6 +997,14 @@ run "$TOOL" --root "$GR" dispatch launch 12; exit_is "wow_tooling launch" 0 "$RC
 check "worktree branch" "tooling/i12" "$(git -C "$GR/.claude/worktrees/i12" rev-parse --abbrev-ref HEAD)"
 contains "delegate got --cwd the worktree" "--cwd $GR/.claude/worktrees/i12" "$(cat "$TMP/delegate-args.log")"
 sleep 2
+# a linked worktree's snapshot copy is never reconciled and never pops (item 673: false 'item 560: failed')
+WC="$GR/.claude/worktrees/i12/roadmap/items.sqlite"; cp "$GR/roadmap/items.sqlite" "$WC"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("UPDATE item_dispatch SET state=\"running\", pid=999999, pid_start=1 WHERE num=12"); c.commit()' "$WC"
+: >"$NOTIFY_LOG"
+run "$TOOL" --root "$GR/.claude/worktrees/i12" dispatch status 12
+contains "a worktree copy shows the dead row as failed?" "failed?" "$OUT"
+check "a worktree copy is not written" "running" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("SELECT state FROM item_dispatch WHERE num=12").fetchone()[0])' "$WC")"
+check "a worktree copy fires no popup" "" "$(cat "$NOTIFY_LOG")"
 
 # ------------------------------------------------------------------ verify (item 606)
 # A fresh master from the pristine dump: 17 delivered, 10 open, 13 already verified.

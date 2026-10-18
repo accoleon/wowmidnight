@@ -128,4 +128,9 @@ describe("dispatch end (item 574)", () => {
     expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "574" }, 574, true, "timed out")).toEqual(["dispatch", "end", "574", "--exit", "1", "--error", "timed out"]);
     expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "574" }, 574, true)).toEqual(["dispatch", "end", "574", "--exit", "1"]);
   });
+  test("an early refusal ends the row with exit 2 and the reason (item 673)", () => {
+    expect(dispatchEndArgs({ WOW_DISPATCH_ITEM: "673" }, 673, true, "brief check failed: missing section ## Staging", 2))
+      .toEqual(["dispatch", "end", "673", "--exit", "2", "--error", "brief check failed: missing section ## Staging"]);
+    expect(dispatchEndArgs({}, 673, true, "x", 2)).toBeUndefined();
+  });
 });

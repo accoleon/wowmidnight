@@ -2658,8 +2658,11 @@ def _item_what(root, num):
 
 
 def notify(root, num, state, what=None):
-    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored."""
+    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored. A linked worktree's copy
+    never pops one (item 673)."""
     import shlex
+    if _linked_worktree(root):
+        return
     try:
         if what is None:
             what = _item_what(root, num)
@@ -2693,15 +2696,43 @@ def set_lifecycle(con, num, to, only_from=None):
     return con.execute(sql, params).rowcount > 0
 
 
+def _log_tail(path):
+    """`: <last non-empty line of the run's log>` (<=200 chars), else '' (item 673)."""
+    try:
+        with open(path, "rb") as fh:
+            lines = [l.strip() for l in fh.read().decode("utf-8", "replace").splitlines() if l.strip()]
+    except (OSError, TypeError):
+        return ""
+    return ": " + lines[-1][:200] if lines else ""
+
+
+def _linked_worktree(root):
+    """Whether `root` is a linked git worktree (git-dir != git-common-dir), whose roadmap/items.sqlite is a
+    committed snapshot, not the master (item 673); a non-git root or a git failure is not one."""
+    try:
+        out = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-dir",
+                              "--git-common-dir"], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    dirs = out.stdout.split()
+    return out.returncode == 0 and len(dirs) == 2 and os.path.realpath(dirs[0]) != os.path.realpath(dirs[1])
+
+
 def dispatch_rows(root, reconcile=True):
     """The rows, with a `running` row whose process is gone turned into `failed` (and the popup fired). A read
-    path that cannot write shows the row as `failed?` instead."""
+    path that cannot write shows the row as `failed?` instead, and so does a linked worktree's snapshot copy,
+    which is never reconciled (item 673: a pre-commit check in a tooling worktree fired a false popup)."""
     rows = read_dispatch(root)
     dead = [r for r in rows if r["state"] == "running" and not _pid_alive(r)]
-    if not (reconcile and dead):
+    if not dead:
+        return rows
+    if not reconcile or _linked_worktree(root):
+        if reconcile:
+            for r in dead:
+                r["state"] = "failed?"
         return rows
     for r in dead:
-        r["error"] = f"run process gone (pid {r['pid']})"
+        r["error"] = f"run process gone (pid {r['pid']})" + _log_tail(r.get("log"))
         r["ended_at"] = now_ts()
     fired = []
     try:
@@ -2917,18 +2948,7 @@ def _cmd_dispatch(args):
         if rec["lifecycle"] in TERMINAL_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
         _dependency_gate(num)
-        brief, errors = _brief_state(num, args.agent)
-        if brief is None:
-            die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
-        if errors:
-            die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
-        plan = (_vplan_rows(num) or [None])[-1]
-        if plan is None:
-            die_usage(f"item {num} has no live-verification plan (grill it, then "
-                      f"`roadmap vplan set {num} --verdict auto|human --file F`)")
-        perrors = vplan_check(plan["body"], plan["verdict"])
-        if perrors:
-            die_usage(f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors))
+        brief = _dispatch_gate(num, args.agent)
         row = _dispatch_row(_root, num)
         if rec["lifecycle"] in TRANSIT_LIFECYCLES:
             die_usage(f"item {num} is {rec['lifecycle']}; wait for it to finish")
@@ -3002,6 +3022,24 @@ def _dependency_gate(num):
             + "; land the dependencies first")
 
 
+def _dispatch_gate(num, agent):
+    """The ready-time gates, shared by `dispatch ready` and `dispatch launch` (item 673): the brief passes
+    `brief check` for the agent and the latest vplan passes `vplan check`. Exits 2 with the findings; returns the brief."""
+    brief, errors = _brief_state(num, agent)
+    if brief is None:
+        die_usage(f"item {num} has no brief (write one: roadmap brief set {num} --file F)")
+    if errors:
+        die_usage(f"item {num}: brief rev {brief['rev']} fails `brief check`: " + "; ".join(errors))
+    plan = (_vplan_rows(num) or [None])[-1]
+    if plan is None:
+        die_usage(f"item {num} has no live-verification plan (grill it, then "
+                  f"`roadmap vplan set {num} --verdict auto|human --file F`)")
+    perrors = vplan_check(plan["body"], plan["verdict"])
+    if perrors:
+        die_usage(f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors))
+    return brief
+
+
 def _dispatch_launch(num, force):
     rows = dispatch_rows(_root)
     row = next((d for d in rows if d["num"] == num), None)
@@ -3009,10 +3047,10 @@ def _dispatch_launch(num, force):
         die_usage(f"item {num} is not ready (dispatch={row['state'] if row else 'none'}); "
                   f"`roadmap dispatch ready {num} --agent A --model M` first")
     _dependency_gate(num)
-    brief, _errors = _brief_state(num, row["agent"])
-    if brief is None or brief["rev"] != row["brief_rev"]:
+    brief = _dispatch_gate(num, row["agent"])
+    if brief["rev"] != row["brief_rev"]:
         die_usage(f"item {num}: brief changed since ready (ready at rev {row['brief_rev']}, now "
-                  f"{brief['rev'] if brief else 'none'}); ready it again")
+                  f"{brief['rev']}); ready it again")
     running = [d["num"] for d in rows if d["state"] == "running"]
     if len(running) >= MAX_RUNNING:
         die_usage(f"{len(running)} dispatched runs already running (#{', #'.join(map(str, running))}); "
