@@ -337,4 +337,17 @@ check "main without a session: a transcript naming the item" "2" "$(printf '%s' 
 check "sub: only the subagent naming the item; partial output flagged" "claude-sonnet-5-5:56:2:1" \
   "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)["s"]; print(" ".join(f"{m["model_id"]}:{m["output_tokens"]}:{m["calls"]}:{m["partial_calls"]}" for m in d))')"
 
+# item 721: the master resolves like `roadmap where` - a linked worktree's .git file names the main checkout
+mkdir -p "$TMP/wt/main/.git/worktrees/x" "$TMP/wt/linked"
+printf 'gitdir: %s\n' "$TMP/wt/main/.git/worktrees/x" > "$TMP/wt/linked/.git"
+pyusage() { python3 -c 'import importlib.machinery as m,importlib.util as u,sys
+l=m.SourceFileLoader("usage",sys.argv[1]); s=u.spec_from_loader("usage",l); mod=u.module_from_spec(s); l.exec_module(mod)
+print(eval(sys.argv[2], {"mod": mod, "a": sys.argv[3:]}))' "$TOOL" "$@"; }
+check "main_checkout from a linked worktree and from main" "$TMP/wt/main $TMP/wt/main" \
+  "$(pyusage 'mod.main_checkout(a[0]) + " " + mod.main_checkout(a[1])' "$TMP/wt/linked" "$TMP/wt/main")"
+check "ROADMAP_DB wins when no root is named" "$TMP/x.sqlite" \
+  "$(env -u WOW_ROADMAP_ROOT ROADMAP_DB="$TMP/x.sqlite" bash -c "$(declare -f pyusage); TOOL='$TOOL'; pyusage 'mod.roadmap_db_path()'")"
+check "RUNTIME_ROOT names the shared master" "$TMP/rt/roadmap/items.sqlite" \
+  "$(env -u WOW_ROADMAP_ROOT -u ROADMAP_DB RUNTIME_ROOT="$TMP/rt" bash -c "$(declare -f pyusage); TOOL='$TOOL'; pyusage 'mod.roadmap_db_path()'")"
+
 finish usage
