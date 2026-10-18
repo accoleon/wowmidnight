@@ -34,3 +34,9 @@ CASES_DIR --target <slice> --char <name> -o OUT_DIR` drives `.wth get <char> rou
 and reads the `WTH reply` lines with a narrow `observe ... logs --grep`; `OUT_DIR/<case_id>.json` is the `route-all` layout, so
 `harness diff lua:<cases> OUT_DIR --pair lua~client` works. `--dry-run` prints the command sequence and checks the 255-byte limit
 and the Lua round trip. Details, override coverage and limits: NOTES.md "686".
+
+`run` options (item 687): `--ids FILE` (one case id per line), `--resume` (skip cases whose output exists, append the jsonl files),
+`--staged` (`route <id> staged`, writes `staged.jsonl` with the real start per case), `--before T` (repeatable staging step per case:
+a console line, or `!` + a host command; `{target} {char} {case_id} {map} {x} {y} {z}` substituted) + `--settle S`. The staged set is
+`staged-687.txt`; a staging recipe, e.g. `--before '!./client.sh {target} type ".go xyz {x} {y} {z} {map}"' --before '!./client.sh {target} type ".go xyz {x} {y}"'`
+(the second snaps a z=0 start to the ground).

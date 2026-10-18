@@ -303,6 +303,7 @@ Three more `.wth get <char> <verb>` queries, registered through `WTH.RPC.Registe
 | query | reply |
 |---|---|
 | `route <case_id>` | `{"job":"<n>","state":"running"}` at once (async), or `ok=0` with `err`: `no_preload`, `unknown_case`, `busy`, `faction_mismatch`, `no_librover`, or the Lua error |
+| `route <case_id> staged` | the same with only the config, world and on-ground overrides: level, race/class, spells, items, quests, auras, cooldowns, bind, position and taxi knowledge are the real character's (GM-staged, item 687); the reply and every `rpoll` carry `"staged":true` and `real` = `UnitPosition` + `UnitLevel` at the start |
 | `rpoll <job>` | `{"job","state":"running\|done\|error","route":{...},"err":...,"elapsed_s"}`; `err:"timeout"` after 60 s |
 | `rcases` | `{"count":N,"set":"<name>","faction":"A\|H"}` - check the preload before running |
 

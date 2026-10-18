@@ -157,7 +157,9 @@ local function parseUtc(s)
 end
 
 -- Install the override for `case`; returns the restore function. `Lib` is the LibRover library.
-function Rover.Install(case, Lib, ZGV)
+-- `staged` keeps only config, world (phases, events, time) and the on-ground defaults: player state,
+-- position and taxi knowledge are the real character's, set up with GM commands (item 687).
+function Rover.Install(case, Lib, ZGV, staged)
 	local P = patcher()
 	local p, w, cfg = case.player, case.world or {}, case.config or {}
 	local cooldowns, items = p.cooldowns or {}, p.items or {}
@@ -176,79 +178,81 @@ function Rover.Install(case, Lib, ZGV)
 	end
 	local no = function() return false end
 
-	-- level, faction, race, class
-	P.set(_G, "UnitLevel", function() return p.level end)
-	if ZGV then P.set(ZGV, "GetPlayerPreciseLevel", function() return p.level end, true) end
-	P.set(_G, "UnitFactionGroup", function() return p.faction end)
-	P.set(_G, "UnitRace", function() return p.race, p.race end)
-	P.set(_G, "UnitClass", function() return p.class, string.upper(p.class) end)
-	if ZGV and ZGV.RaceClassMatch then
-		P.set(ZGV, "RaceClassMatch", function(self, fit)
-			if type(fit) == "table" then
-				for _, f in ipairs(fit) do if ZGV:RaceClassMatch(f) then return true end end
-				return false
-			end
-			fit = fit:upper()
-			local neg = fit:sub(1, 1) == "!"
-			if neg then fit = fit:sub(2) end
-			fit = fit:gsub("UNDEAD", "SCOURGE"):gsub("LFDRAENEI", "LIGHTFORGEDDRAENEI"):gsub("HMTAUREN", "HIGHMOUNTAINTAUREN"):gsub("ZTROLL", "ZANDALARITROLL")
-			local race, class, faction = p.race:upper(), p.class:upper(), p.faction:upper()
-			local ret = race == fit or class == fit or faction == fit or race .. " " .. class == fit
-			if neg then return not ret end
-			return ret
-		end)
-	end
-	-- known spells, items, toys
-	P.set(_G, "IsSpellKnown", function(id) return listHas(p.known_spells, id) end)
-	P.set(C_Item, "GetItemCount", count)
-	P.set(C_Item, "IsUsableItem", function(id) return count(id) > 0 end)
-	P.set(_G, "PlayerHasToy", function(id) return count(id) > 0 end)
-	-- quests
-	P.set(C_QuestLog, "IsQuestFlaggedCompleted", questDone)
-	P.set(_G, "IsQuestFlaggedCompleted", questDone)
-	P.set(C_QuestLog, "IsOnQuest", questOn)
-	-- cooldowns
-	P.set(_G, "GetSpellCooldown", function(id) local c = spellCd(id) return c.startTime, c.duration, 1 end)
-	if C_Spell then P.set(C_Spell, "GetSpellCooldown", spellCd) end
-	if C_Container then
-		P.set(C_Container, "GetItemCooldown", function(id)
-			local r = remaining(id)
-			if r > 0 then return GetTime(), r, 1 end
-			return 0, 0, 1
-		end)
-	end
-	-- bind
-	-- like the harness: the nearest inn node on the bind's map names the bind location
-	P.set(_G, "GetBindLocation", function()
-		local best, bd
-		for _, node in ipairs(Lib.nodes and Lib.nodes.inn or {}) do
-			if not node.garrlevel then
-				local m, wx, wy = uiToWorld(node.m, node.x, node.y)
-				if m == p.bind.map then
-					local d = (wx - p.bind.x) ^ 2 + (wy - p.bind.y) ^ 2
-					if not bd or d < bd then best, bd = node, d end
+	if not staged then -- staged: the character really has this state (item 687)
+		-- level, faction, race, class
+		P.set(_G, "UnitLevel", function() return p.level end)
+		if ZGV then P.set(ZGV, "GetPlayerPreciseLevel", function() return p.level end, true) end
+		P.set(_G, "UnitFactionGroup", function() return p.faction end)
+		P.set(_G, "UnitRace", function() return p.race, p.race end)
+		P.set(_G, "UnitClass", function() return p.class, string.upper(p.class) end)
+		if ZGV and ZGV.RaceClassMatch then
+			P.set(ZGV, "RaceClassMatch", function(self, fit)
+				if type(fit) == "table" then
+					for _, f in ipairs(fit) do if ZGV:RaceClassMatch(f) then return true end end
+					return false
+				end
+				fit = fit:upper()
+				local neg = fit:sub(1, 1) == "!"
+				if neg then fit = fit:sub(2) end
+				fit = fit:gsub("UNDEAD", "SCOURGE"):gsub("LFDRAENEI", "LIGHTFORGEDDRAENEI"):gsub("HMTAUREN", "HIGHMOUNTAINTAUREN"):gsub("ZTROLL", "ZANDALARITROLL")
+				local race, class, faction = p.race:upper(), p.class:upper(), p.faction:upper()
+				local ret = race == fit or class == fit or faction == fit or race .. " " .. class == fit
+				if neg then return not ret end
+				return ret
+			end)
+		end
+		-- known spells, items, toys
+		P.set(_G, "IsSpellKnown", function(id) return listHas(p.known_spells, id) end)
+		P.set(C_Item, "GetItemCount", count)
+		P.set(C_Item, "IsUsableItem", function(id) return count(id) > 0 end)
+		P.set(_G, "PlayerHasToy", function(id) return count(id) > 0 end)
+		-- quests
+		P.set(C_QuestLog, "IsQuestFlaggedCompleted", questDone)
+		P.set(_G, "IsQuestFlaggedCompleted", questDone)
+		P.set(C_QuestLog, "IsOnQuest", questOn)
+		-- cooldowns
+		P.set(_G, "GetSpellCooldown", function(id) local c = spellCd(id) return c.startTime, c.duration, 1 end)
+		if C_Spell then P.set(C_Spell, "GetSpellCooldown", spellCd) end
+		if C_Container then
+			P.set(C_Container, "GetItemCooldown", function(id)
+				local r = remaining(id)
+				if r > 0 then return GetTime(), r, 1 end
+				return 0, 0, 1
+			end)
+		end
+		-- bind
+		-- like the harness: the nearest inn node on the bind's map names the bind location
+		P.set(_G, "GetBindLocation", function()
+			local best, bd
+			for _, node in ipairs(Lib.nodes and Lib.nodes.inn or {}) do
+				if not node.garrlevel then
+					local m, wx, wy = uiToWorld(node.m, node.x, node.y)
+					if m == p.bind.map then
+						local d = (wx - p.bind.x) ^ 2 + (wy - p.bind.y) ^ 2
+						if not bd or d < bd then best, bd = node, d end
+					end
 				end
 			end
+			return best and best.name or "Unknown"
+		end)
+		-- auras
+		if C_UnitAuras then
+			P.set(C_UnitAuras, "GetPlayerAuraBySpellID", function(id) if hasAura(id) then return { spellId = tonumber(id) } end end)
 		end
-		return best and best.name or "Unknown"
-	end)
-	-- auras
-	if C_UnitAuras then
-		P.set(C_UnitAuras, "GetPlayerAuraBySpellID", function(id) if hasAura(id) then return { spellId = tonumber(id) } end end)
+		P.set(_G, "UnitBuff", function(_, name)
+			for _, a in ipairs(p.auras or {}) do
+				local n = GetSpellInfo and GetSpellInfo(a)
+				if n == name then return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, a end
+			end
+		end)
+		-- position (start): world coords from the case, UiMap fractions through the client's own transform
+		P.set(_G, "UnitPosition", function() return start.x, start.y, start.z, start.map end)
+		P.set(_G, "GetPlayerMapPosition", function() return u, v end)
+		P.set(_G, "GetCurrentPlayerPosition", function() return ui, 0, u, v end)
+		P.set(C_Map, "GetPlayerMapPosition", function() return CreateVector2D(u, v) end)
+		P.set(C_Map, "GetBestMapForUnit", function() return ui end)
+		P.set(Lib, "GetPlayerPosition", function() return u, v, ui end)
 	end
-	P.set(_G, "UnitBuff", function(_, name)
-		for _, a in ipairs(p.auras or {}) do
-			local n = GetSpellInfo and GetSpellInfo(a)
-			if n == name then return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, a end
-		end
-	end)
-	-- position (start): world coords from the case, UiMap fractions through the client's own transform
-	P.set(_G, "UnitPosition", function() return start.x, start.y, start.z, start.map end)
-	P.set(_G, "GetPlayerMapPosition", function() return u, v end)
-	P.set(_G, "GetCurrentPlayerPosition", function() return ui, 0, u, v end)
-	P.set(C_Map, "GetPlayerMapPosition", function() return CreateVector2D(u, v) end)
-	P.set(C_Map, "GetBestMapForUnit", function() return ui end)
-	P.set(Lib, "GetPlayerPosition", function() return u, v, ui end)
 	-- fixed defaults: on the ground, not on a taxi, nothing mounted (docs/librover-port.md section 10)
 	P.set(_G, "UnitOnTaxi", no)
 	P.set(_G, "IsFlying", no)
@@ -264,14 +268,16 @@ function Rover.Install(case, Lib, ZGV)
 		return origGetCFG(self, field)
 	end)
 	-- conditions in data: hasbuff / questactive / haveq / isevent read the same profile
-	local CE = ZGV and ZGV.Parser and ZGV.Parser.ConditionEnv
-	if CE then
-		P.set(CE, "hasbuff", hasAura)
-		P.set(CE, "questactive", questOn)
-		P.set(CE, "haveq", function(...)
-			for i = 1, select("#", ...) do if questOn((select(i, ...))) then return true end end
-			return false
-		end)
+	if not staged then
+		local CE = ZGV and ZGV.Parser and ZGV.Parser.ConditionEnv
+		if CE then
+			P.set(CE, "hasbuff", hasAura)
+			P.set(CE, "questactive", questOn)
+			P.set(CE, "haveq", function(...)
+				for i = 1, select("#", ...) do if questOn((select(i, ...))) then return true end end
+				return false
+			end)
+		end
 	end
 	if ZGV then
 		P.set(ZGV, "InPhase", function(name)
@@ -301,10 +307,12 @@ function Rover.Install(case, Lib, ZGV)
 	-- taxi knowledge: node.known = true on the profile's nodes; the previous value is restored
 	local savedKnown = {}
 	local known, byname = taxiMatch(Lib, p)
-	for _, node in ipairs(Lib.nodes and Lib.nodes.taxi or {}) do
-		if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then
-			savedKnown[#savedKnown + 1] = { node, node.known }
-			node.known = true
+	if not staged then
+		for _, node in ipairs(Lib.nodes and Lib.nodes.taxi or {}) do
+			if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then
+				savedKnown[#savedKnown + 1] = { node, node.known }
+				node.known = true
+			end
 		end
 	end
 	return function()
@@ -350,7 +358,7 @@ local function casesTable()
 	return sv and sv.cases
 end
 
-function Rover.Start(caseId)
+function Rover.Start(caseId, staged)
 	local cases = casesTable()
 	if not cases then return nil, "no_preload" end
 	local case = cases[caseId]
@@ -363,13 +371,17 @@ function Rover.Start(caseId)
 	if not (Lib.ready or Lib.ready == nil) then return nil, "librover_not_ready" end
 
 	nextJob = nextJob + 1
-	local job = { id = tostring(nextJob), case = case, state = "running", t0 = now() }
+	local job = { id = tostring(nextJob), case = case, state = "running", t0 = now(), staged = staged or nil }
+	if staged then
+		local x, y, z, m = UnitPosition("player")
+		job.real = { map = m, x = x, y = y, z = z, level = UnitLevel("player") }
+	end
 	jobs[job.id] = job
 	jobs[tostring(nextJob - KEEP_JOBS)] = nil
 	active = job
 
 	local ok, err = pcall(function()
-		local restore, ui = Rover.Install(case, Lib, ZGV)
+		local restore, ui = Rover.Install(case, Lib, ZGV, staged)
 		job.restore = restore
 		local bui, bu, bv = worldToUi(case.dest.map, case.dest.x, case.dest.y)
 		if not bui then error("dest has no UiMap: " .. tostring(case.dest.map), 0) end
@@ -408,11 +420,11 @@ end
 local function trim(s) return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", "")) end
 
 local function verbRoute(payload)
-	local id = trim(payload)
-	if id == "" then return { ok = false, err = "usage: route <case_id>" } end
-	local job, err = Rover.Start(id)
+	local id, mode = trim(payload):match("^(%S*)%s*(%S*)")
+	if id == "" or (mode ~= "" and mode ~= "staged") then return { ok = false, err = "usage: route <case_id> [staged]" } end
+	local job, err = Rover.Start(id, mode == "staged")
 	if not job then return { ok = false, err = err } end
-	return { job = job.id, state = job.state }
+	return { job = job.id, state = job.state, staged = job.staged, real = job.real }
 end
 
 local function verbRpoll(payload)
@@ -422,6 +434,7 @@ local function verbRpoll(payload)
 	local r = { job = job.id, state = job.state, elapsed_s = job.elapsed or (now() - job.t0) }
 	if job.route then r.route = job.route end
 	if job.err then r.err = job.err end
+	if job.staged then r.staged, r.real = true, job.real end
 	return r
 end
 
