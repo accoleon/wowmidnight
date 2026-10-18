@@ -483,10 +483,15 @@ do
 	Lib:OnUpdate(0.016)
 	ok, r = rpc("rpoll", r.job)
 	check(ok and r.state == "done", "dispatch: rpoll done", r.state)
+	local seen = {}
+	for _, t in ipairs(r.trace or {}) do seen[t] = true end
+	check(seen["UnitLevel(nil)=70"] and seen["IsSpellKnown(3561)=true"] and seen["IsSpellKnown(1)=false"],
+		"dispatch: rpoll trace lists the overridden calls", table.concat(r.trace or {}, " "))
 	check(capLevel() == "original lvl" and UnitLevel == capLevel and IsSpellKnown == capKnown
 		and C_QuestLog.IsQuestFlaggedCompleted == capQf, "dispatch: restore leaves the wrappers idle and in place")
 	ok, r = rpc("rcases", "")
 	check(ok and r.dispatch == "early", "dispatch: rcases reports it", r and r.dispatch)
+	check(#r.dispatched >= 3 and r.dispatched[1] == "UnitLevel", "dispatch: rcases lists the wrapped names", table.concat(r.dispatched or {}, ","))
 end
 
 if fails > 0 then
