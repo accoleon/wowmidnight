@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-78 records: 15 guard, 5 obsolete, 34 advisory, 24 enforced.
+79 records: 16 guard, 5 obsolete, 34 advisory, 24 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -39,6 +39,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
 | `client-input-isolation` | Client slice input and rendering | guard | `docker-compose.yml` | — |
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
+| `stack-sweep-resumed-stack` | Container, stack and agent lifecycle | guard | `stack.sh` | — |
 | `evidence-archive-predicate` | Evidence archive and reap predicates | guard | `stack.sh:orphan_stack_dirs` | — |
 | `extraction-mask` | Extraction masks and tile ids | guard | `extract-client-data.sh` | — |
 | `conf-dir-recursive` | Framework config and RBAC | guard | `framework/lib/guards.mjs:confScanVerdict` | — |

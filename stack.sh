@@ -1291,7 +1291,7 @@ reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
-    local d n created cs age_h reaped=0 kept=0 held=0 online
+    local d n created cs age_h reaped=0 kept=0 held=0 online started ss
     for d in "${sdirs[@]}"; do
         n="$(basename "$d")"
         case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
@@ -1308,6 +1308,15 @@ reap_stale_stacks() {
         online="$(online_bots "wow-$n-db" 2>/dev/null || echo 0)"
         if [ "${online:-0}" != "0" ]; then
             info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
+            kept=$(( kept + 1 )); continue
+        fi
+        # A resumed stack is as fresh as its last start, not its `new` stamp: item 702 run 3 released
+        # an 11h-old held stack and ran `up`, and another session's `new` reaped it while the
+        # worldserver booted with 0 bots online.
+        started="$(docker inspect -f '{{if .State.Running}}{{.State.StartedAt}}{{end}}' "wow-$n-worldserver" 2>/dev/null || true)"
+        if [ -n "$started" ] && ss="$(date -d "$started" +%s 2>/dev/null)" \
+                && [ $(( ( $(date +%s) - ss ) / 3600 )) -lt "$stale_h" ]; then
+            info "keeping '$n' (${age_h}h old, but its worldserver started $(( ( $(date +%s) - ss ) / 60 ))m ago) - ./stack.sh rm $n when the run is over"
             kept=$(( kept + 1 )); continue
         fi
         if worktree_dirty "$d"; then
@@ -1347,6 +1356,7 @@ cmd_release() {
     if [ -f "$dir/.hold" ]; then
         rm -f "$dir/.hold"
         info "released '$name' - the sweeps will reap it again once it is stale (or ./stack.sh rm $name)"
+        info "  to resume it, ./stack.sh up $name needs no release; a held stack is never swept"
     else
         info "'$name' was not held"
     fi
