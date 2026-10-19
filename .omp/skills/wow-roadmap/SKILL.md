@@ -109,7 +109,11 @@ item is `held` means another session may own it - ask the user before touching i
    they ran through; check each claimed count against the raw lines (does every claimed effect follow its cause?);
    re-check the comparison's **baseline** and whether the run **changed its own acceptance** after seeing results
    (a widened bound, a dropped assert); and say plainly what the run settled or did not **against the item's
-   Done-when** - a correct fix that does not move Done-when is said to be so. (c) **The user approves, never you**:
+   Done-when** - a correct fix that does not move Done-when is said to be so. **Check the item, not just the run**
+   (user 2026-10-19, item 687: ten runs before a stale baseline and plan surfaced): re-read the item's Done-when,
+   `roadmap vplan show N` and the baseline the runs compare against, and test each against every invalid/refuted/
+   superseded finding in the item's record; a conflict goes to the user as its own question, ahead of the run
+   verdict, and is fixed (`record --what`, `vplan set`) before the next brief. (c) **The user approves, never you**:
    one AskUserQuestion naming `item N` - the findings in the question, options `Approve…` / `Hold` / `Re-brief`
    (recommended first), plus any landing choice (a migration squash, say). Record the answers verbatim
    (`record N --append-evidence`). (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>` - the
