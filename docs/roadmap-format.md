@@ -268,7 +268,7 @@ hand-back is `acceptance: pass`, `run status` is not locked, the branch exists a
 the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - user 2026-10-18: a dispatched run
 is reviewed before it can land), and for `--auto` the latest vplan verdict is `auto`; it touches `$RUNTIME_ROOT/locks/queue.trigger`), `queue status
 [--all] [--json]`, `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
-never enqueues: the reviewing session's `queue add` is the approval. `tools/queue/drain` lands the queue (`docs/operations.md`).
+never enqueues: the reviewing session's `queue add` records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item, item 664). `tools/queue/drain` lands the queue (`docs/operations.md`).
 
 **`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the

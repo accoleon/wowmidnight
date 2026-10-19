@@ -26,6 +26,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { type Approval, approvalsFile } from "./approval-record.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
@@ -36,6 +37,7 @@ export type HookInput = {
   tool_input?: Record<string, unknown>;
   agent_type?: string;
   cwd?: string;
+  session_id?: string;
 };
 
 export type Decision =
@@ -88,6 +90,36 @@ export function runsOf(item: number, root: string): number | undefined {
 export function dispatchForceRefusal(cmd: string): string | undefined {
   if (!/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s[^;&|\n]*\bdispatch\s+ready\b[^;&|\n]*\s--force\b/.test(cmd)) return undefined;
   return 'run-guard: --force on dispatch ready is the user\'s: ask them to run it with "! <command>".';
+}
+
+/** Every recorded answer (approval-record.ts), or [] when there is none yet. */
+function readApprovals(root: string): Approval[] {
+  try {
+    return readFileSync(approvalsFile(root), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as Approval);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * `roadmap queue add N` (item 664): the approval is the USER's. It is refused unless an AskUserQuestion answer
+ * recorded in THIS session names item N and starts with "Approve" - the review digest (findings against the
+ * item's Done-when, then approve / hold / re-brief) comes first, `queue add` after the answer.
+ */
+export function queueApprovalRefusal(cmd: string, session: string | undefined, root: string, approvals: (root: string) => Approval[] = readApprovals): string | undefined {
+  const m = cmd.match(/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s+queue\s+add\s+(?:--?\S+\s+(?:\S+\s+)?)*?(\d+)\b/);
+  if (!m) return undefined;
+  const item = Number(m[1]);
+  const ok = approvals(root).some((a) => a.item === item && (!session || a.session_id === session) && /^\s*approve/i.test(a.answer));
+  if (ok) return undefined;
+  return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": what the run settled or did not against Done-when, any self-changed criteria or baseline issue; options Approve… / Hold / Re-brief), then queue on an "Approve…" answer (wow-roadmap skill, step 5).`;
+}
+
+/** The approvals ledger is the hook's to write, never the model's. */
+export function approvalsWriteRefusal(cmd: string): string | undefined {
+  if (/approvals\.jsonl/.test(cmd) && /(>|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\btruncate\b|write)/.test(cmd))
+    return "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664).";
+  return undefined;
 }
 
 /** The run guard for an Agent call: refuse an unattributed wow_* run (or a re-run of an item that has one); mark an attributed one. */
@@ -249,7 +281,7 @@ function inRepo(path: string, root: string, cwd: string): string | undefined {
   return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel;
 }
 
-export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined): Decision {
+export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const agent = input.agent_type;
@@ -265,6 +297,10 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (dr) return { deny: dr };
     const fr = dispatchForceRefusal(cmd);
     if (fr) return { deny: fr };
+    const aw = approvalsWriteRefusal(cmd);
+    if (aw) return { deny: aw };
+    const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader);
+    if (qa) return { deny: qa };
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
@@ -282,8 +318,9 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
   if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root, runs);
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
-    if (!agent) return undefined;
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
+    if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664)." };
+    if (!agent) return undefined;
     if (!path) return undefined;
     const rel = inRepo(path, root, cwd);
     if (rel === undefined) return undefined;

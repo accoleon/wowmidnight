@@ -1279,6 +1279,14 @@ worktree_dirty() { # worktree_dirty <stack-dir>
 # the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
 # the stack and the marker with it.
 is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
+# held_landed <stack-dir> - the held stack's branch has no commit left outside `bots` (by patch-id): the
+# review approved it and the merge queue landed it, so the hold has nothing left to protect (item 664).
+held_landed() {
+    local br; br="$(git -C "$1/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+    case "$br" in slice/*|hold/*) ;; *) return 1 ;; esac
+    git -C "$1/tree" rev-parse -q --verify refs/heads/bots >/dev/null || return 1
+    ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
+}
 hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
@@ -1286,7 +1294,7 @@ hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
 # same datum `list` prints. A stack with bots online is somebody's live run (the 50-minute agent cap
 # bounds how long that can be) - it is reported and skipped, never destroyed; a held stack is the
-# orchestrator's to review - skipped too (roadmap item 430).
+# orchestrator's to review - skipped too (roadmap item 430), until its branch has landed in `bots` (item 664).
 reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
@@ -1301,7 +1309,9 @@ reap_stale_stacks() {
         cs="$(date -d "$created" +%s 2>/dev/null)" || continue
         age_h=$(( ( $(date +%s) - cs ) / 3600 ))
         [ "$age_h" -lt "$stale_h" ] && continue
-        if is_held "$n"; then
+        if is_held "$n" && held_landed "$d"; then
+            info "'$n' is held but its branch is in bots (landed) - reaping"
+        elif is_held "$n"; then
             info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"
             held=$(( held + 1 )); continue
         fi

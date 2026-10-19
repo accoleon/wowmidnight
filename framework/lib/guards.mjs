@@ -408,7 +408,9 @@ export function stackRowsFrom(out) {
   const rows = [];
   for (const line of lines(out)) {
     const cols = line.trim().split(/\s+/);
-    if (cols.length >= 3 && STACK_STATES.has(cols[2])) rows.push({ slice: cols[0], branch: cols[1], state: cols[2] });
+    // The last column is HOLD (`held` = `./stack.sh hold`: the slice handed back and awaits review).
+    if (cols.length >= 3 && STACK_STATES.has(cols[2]))
+      rows.push({ slice: cols[0], branch: cols[1], state: cols[2], held: cols.length >= 7 && cols[cols.length - 1] === "held" });
   }
   return rows;
 }
@@ -775,11 +777,17 @@ export async function integrationSnapshot(runner) {
       stackRows.find((r) => r.branch === name) ?? stackRows.find((r) => r.slice === short) ?? null;
     const stack = row ? row.slice : null;
     const running = row?.state === "running";
+    // A held, stopped stack with a clean worktree is a FINISHED slice awaiting review (`stack.sh hold`): its
+    // branch is final, so a run that names it may replay it without a reap first (item 664: the queue's
+    // drain failed on exactly this, and 40 session transcripts show the same retry). It stays out of the
+    // unqualified ready set - held means not yet approved.
+    const heldStack = Boolean(worktree && row?.held && !running && !worktreeDirty);
 
     let state = "ready";
     let why = `${pending} commit(s) ahead of ${cfg.branch}`;
     if (worktree && running)
       why = `worktree ${worktree}${worktreeDirty ? " (dirty: a slice still committing)" : ""} + stack ${stack} running`;
+    else if (heldStack) why = `checked out in ${worktree}, stack ${stack} held + stopped (finished; replays when named)`;
     else if (worktree)
       why = `checked out in ${worktree}${worktreeDirty ? " (dirty: a slice still committing)" : " (a slice in flight)"}`;
     else if (running) why = `stack ${stack} is running`;
@@ -804,7 +812,7 @@ export async function integrationSnapshot(runner) {
     // Did any commit this branch carries never reach `bots` under any sha? That is the difference between
     // "prune it" (content is in, the ref is a leftover) and "the branch is the only copy".
     const unlanded = cherry.subjects.filter((s) => !botsSubjects.has(s)).length;
-    slices.push({ name, short, pending, alreadyPresent, unlanded, held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, state, why });
+    slices.push({ name, short, pending, alreadyPresent, unlanded, held: name.startsWith(cfg.holdPrefix), subjects: cherry.subjects, worktree, worktreeDirty, stack, heldStack, state, why });
   }
 
   const framework = {
@@ -905,7 +913,8 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
       blockers.push(
         `${s.name}'s worktree ${s.worktree} has uncommitted changes - a slice is still working there (let it commit and \`./stack.sh rm ${s.short}\`)`,
       );
-    else if (s.state === "in-flight") blockers.push(`${s.name} is in flight: ${s.why}`);
+    else if (s.state === "in-flight" && !(s.heldStack && s.pending > 0 && !s.alreadyPresent))
+      blockers.push(`${s.name} is in flight: ${s.why}`);
     else if (s.state === "integrated")
       // `work.sh integrate`'s own per-branch guard is `git rev-list bots..<branch>`, which stays non-empty
       // after a cherry-pick - it would re-apply commits already in `bots`, stop on the first empty pick and

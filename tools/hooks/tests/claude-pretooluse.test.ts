@@ -177,3 +177,32 @@ describe("run waste guards (item 722)", () => {
     expect(agent({ subagent_type: "general-purpose", description: "item 471 research", prompt: "x" }, () => 7)).toHaveProperty("mark");
   });
 });
+
+describe("queue add approval guard (item 664)", () => {
+  const root = process.cwd();
+  const row = (item: number, answer: string, session = "s1") => ({ ts: "t", session_id: session, item, question: `Approve item ${item}?`, answer });
+  const bash = (command: string, rows: ReturnType<typeof row>[], session = "s1") =>
+    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, undefined, () => rows);
+  const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
+
+  test("queue add without the user's approval is refused", () => {
+    expect(denied(bash("tools/roadmap/roadmap queue add 664 --sha abc", []))).toContain("approval-guard");
+    expect(denied(bash("tools/roadmap/roadmap queue add 664", [row(664, "Hold, don't land")]))).toContain("approval-guard");
+    expect(denied(bash("tools/roadmap/roadmap queue add 664", [row(665, "Approve, reap, re-queue")]))).toContain("approval-guard");
+    expect(denied(bash("tools/roadmap/roadmap queue add 664", [row(664, "Approve", "other")]))).toContain("approval-guard");
+    expect(denied(bash("cd /r && roadmap queue add --kind slice 664", []))).toContain("approval-guard");
+  });
+
+  test("an Approve answer for the item in this session lets it through; other verbs are untouched", () => {
+    expect(bash("tools/roadmap/roadmap queue add 664 --sha abc --branch slice/x", [row(664, "Approve, reap, re-queue (Recommended)")])).toBeUndefined();
+    expect(bash("tools/roadmap/roadmap queue status", [])).toBeUndefined();
+    expect(bash('rg -n "queue add" docs/', [])).toBeUndefined();
+  });
+
+  test("the approvals ledger is not the model's to write", () => {
+    expect(denied(bash("echo x >> /r/roadmap/approvals.jsonl", []))).toContain("approval-guard");
+    expect(bash("tail -3 /r/roadmap/approvals.jsonl", [])).toBeUndefined();
+    const w = decide({ cwd: root, tool_name: "Write", tool_input: { file_path: "/r/roadmap/approvals.jsonl", content: "" } }, root);
+    expect(denied(w)).toContain("approval-guard");
+  });
+});
