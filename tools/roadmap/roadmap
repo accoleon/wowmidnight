@@ -525,8 +525,20 @@ def status_cell(rec):
     return rec["lifecycle"]
 
 
+def num_runs(nums):
+    """[555, 556, 557, 558, 600] -> `#555–558, #600`: consecutive items as one range, so a long waits
+    list keeps the `list` table narrow enough to draw as a table (item 584)."""
+    runs = []
+    for n in sorted(set(nums)):
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    return ", ".join(f"#{a}" if a == b else f"#{a}–{b}" for a, b in runs)
+
+
 def waits_cell(rec):
-    return ", ".join(f"#{n}" for n in rec.get("_waits") or []) if region_of(rec) != "done" else ""
+    return num_runs(rec.get("_waits") or []) if region_of(rec) != "done" else ""
 
 
 def alias_list(rec):

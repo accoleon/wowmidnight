@@ -206,3 +206,9 @@ def test_canonical_records_defaults_every_field():
     out = rm.canonical_records([{"num": 2, "lifecycle": "open"}, {"num": 1, "lifecycle": "open"}])
     assert [r["num"] for r in out] == [1, 2]
     assert out[0]["priority"] == 3 and out[0]["depends_on"] == [] and out[0]["what"] == "" and out[0]["date"] is None
+
+
+@pytest.mark.parametrize("nums,want", [([], ""), ([7], "#7"), ([558, 555, 556, 557], "#555–558"),
+                                       ([555, 556, 600], "#555–556, #600"), ([3, 5], "#3, #5")])
+def test_num_runs_folds_consecutive_items_into_a_range(nums, want):
+    assert rm.num_runs(nums) == want

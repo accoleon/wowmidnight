@@ -22,11 +22,11 @@ test('argument folding mirrors the pi /roadmap command', () => {
 })
 
 test('roadmap tables are capped to the terminal width', () => {
-  expect(cellWidth(120)).toBe(58)
+  expect(cellWidth(120)).toBe(54)
   expect(cellWidth(80)).toBe(30)
   expect(cellWidth(300)).toBe(120)
-  expect(argvFor('roadmap', '', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--width', '58', '--reverse'])
-  expect(argvFor('roadmap', 'search lfg', 120)).toEqual(['tools/roadmap/roadmap', 'search', '--width', '58', 'lfg'])
+  expect(argvFor('roadmap', '', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--width', '54', '--reverse'])
+  expect(argvFor('roadmap', 'search lfg', 120)).toEqual(['tools/roadmap/roadmap', 'search', '--width', '54', 'lfg'])
   expect(argvFor('roadmap', '--width 60', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--reverse', '--width', '60'])
   expect(argvFor('roadmap', '--full', 120)).toEqual(['tools/roadmap/roadmap', 'list', '--reverse', '--full'])
   expect(argvFor('roadmap', '234', 120)).toEqual(['tools/roadmap/roadmap', 'show', '234'])

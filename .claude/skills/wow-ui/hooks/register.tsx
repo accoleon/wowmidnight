@@ -29,10 +29,10 @@ export function foldArgs(args: string, known: Set<string>, bare: string, other: 
 }
 
 /** The cell cap a roadmap table gets in a terminal `columns` wide: the five short columns and the
- * borders take ~62 cells, and `what`/`delivered` share the rest at about two wrapped lines each. Too
+ * borders take ~66 cells (`ready-for-dispatch`, a `#555–558, #600` waits cell), and `what`/`delivered` share the rest at about two wrapped lines each. Too
  * wide and Claude Code draws the table as stacked cards instead (item 584). */
 export function cellWidth(columns: number): number {
-  return Math.max(30, Math.min(120, columns - 62))
+  return Math.max(30, Math.min(120, columns - 66))
 }
 
 export function argvFor(command: string, args: string, columns?: number): string[] {
