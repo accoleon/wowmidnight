@@ -83,9 +83,10 @@ item is `held` means another session may own it - ask the user before touching i
    record it: `roadmap verify N --auto -m "<evidence lines>"` on a pass (→ verified), or
    `roadmap verify N --auto --fail -m "<what failed>"` (→ open, no retry; the item is rework). A `human`
    item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
-   **Landing through the queue (item 720)**: an item whose run ends as `review` with an `auto` vplan is enqueued
-   automatically (mechanical gate: `acceptance: pass`, not locked, branch tip = the approved SHA); any other approved
-   item goes in with `roadmap queue add N [--sha S]`. The drainer (`tools/queue/drain`, a systemd `.path` unit on the
+   **Landing through the queue (item 720)**: nothing is enqueued automatically (user 2026-10-18: a dispatched run is
+   reviewed before it can land). A run that ends as `review` waits at `ready-for-review`; the session that claims it
+   (lifecycle `reviewing`) reviews it and approves with `roadmap queue add N --sha <reviewed tip>` (refused while the
+   item is still `ready-for-dispatch`/`running`/`ready-for-review`, or without `acceptance: pass`, or when the tip moved). The drainer (`tools/queue/drain`, a systemd `.path` unit on the
    trigger file) lands the queue under the one landing lock - batched promote, bisect on a build failure, retag-and-reset
    rollback on a failed live watch, then the auto verification - so a queued item needs no manual integrate/record;
    `roadmap queue status|log N|drop N` to look or withdraw.

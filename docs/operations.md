@@ -169,8 +169,8 @@ snapshot of everything above in [`docs/history/agents-state-2026-09-30.md`](hist
 Every landing - `framework/work integrate|promote`, `tools/isolate/isolate remove`, the drainer - takes one flock,
 `$RUNTIME_ROOT/locks/landing.lock` (helper `tools/lib/landing_lock.py`; the holder's pid/what/since sit in
 `landing.lock.holder`). A manual landing blocks, printing `waiting for the landing lock (held by pid P: <what>)`;
-`--no-wait` exits 3. Approved heads go through `roadmap queue add N` (auto-vplan items are enqueued when their run
-ends as `review`); the systemd `--user` path unit `wow-merge-queue.path` fires `tools/queue/drain run` on the trigger
+`--no-wait` exits 3. Approved heads go through `roadmap queue add N`, run by the session that reviewed the item (nothing is
+enqueued automatically; an item still at `ready-for-review` is refused); the systemd `--user` path unit `wow-merge-queue.path` fires `tools/queue/drain run` on the trigger
 file. One drain: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
 batch (a build failure bisects the batch), `:local` tagged `:prev` first and retagged + `bots` reset to the recorded
 SHA when the live watch fails (the log names the migrations that stay applied), then the plan of each auto-vplan head

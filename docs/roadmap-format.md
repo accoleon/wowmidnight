@@ -265,10 +265,10 @@ the framework clone, `tooling` = a `.claude/worktrees` branch), `branch`, `sha` 
 withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verbs: `roadmap queue add N [--sha S]
 [--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the latest
 hand-back is `acceptance: pass`, `run status` is not locked, the branch exists and its tip is `--sha`/the current tip,
-and for `--auto` the latest vplan verdict is `auto`; it touches `$RUNTIME_ROOT/locks/queue.trigger`), `queue status
-[--all] [--json]`, `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). A claude-route
-`dispatch end` that lands as `review` enqueues an item whose latest vplan is `auto` through the same code; a refusal
-is appended to the item's `note`. `tools/queue/drain` lands the queue (`docs/operations.md`).
+the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - user 2026-10-18: a dispatched run
+is reviewed before it can land), and for `--auto` the latest vplan verdict is `auto`; it touches `$RUNTIME_ROOT/locks/queue.trigger`), `queue status
+[--all] [--json]`, `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
+never enqueues: the reviewing session's `queue add` is the approval. `tools/queue/drain` lands the queue (`docs/operations.md`).
 
 **`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the

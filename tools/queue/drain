@@ -5,7 +5,7 @@
 # ///
 """drain - the local merge queue's zero-token drainer (roadmap item 720).
 
-`roadmap queue add N` (or the auto-vplan hook at `dispatch end`) approves a head and touches the trigger file; the
+`roadmap queue add N` (run by the reviewing session; nothing is enqueued automatically) approves a head and touches the trigger file; the
 systemd `.path` unit runs `drain run` once. One drain holds the landing lock (`tools/lib/landing_lock.py`, the same
 flock `framework/work integrate|promote` and `isolate remove` take) for its whole run and:
 

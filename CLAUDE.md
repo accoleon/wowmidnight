@@ -51,8 +51,8 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   per-model split (`roadmap cost --by-model`).
 - **Fire-and-forget dispatch** (item 574): grill + write the brief in the main session, `roadmap dispatch ready N
   --agent A --model M` once the user confirms, then tell them `/dispatch N` and stop - the run is detached
-  (`roadmap dispatch launch`, quota-gated, 3 at once) and returns as `review`/`failed` with a popup (a review-passed `auto`-vplan item lands through the merge queue,
-  `tools/queue/drain`); flow in
+  (`roadmap dispatch launch`, quota-gated, 3 at once) and returns as `review`/`failed` with a popup (the reviewing session approves it with `roadmap queue add N`, then the
+  merge queue `tools/queue/drain` lands it; nothing is enqueued unreviewed); flow in
   `.omp/skills/wow-roadmap/SKILL.md`.
 - **A tooling change gets its own worktree first**, for either route:
   `git worktree add .claude/worktrees/<name> -b tooling/<name>` (then `--cwd` for delegate, or name the

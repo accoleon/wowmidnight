@@ -112,9 +112,9 @@ class Scenario:
         self.git("commit", "-qm", f"head {name}")
         self.git("checkout", "-q", "bots")
 
-    def item(self, num, branch_files, plan=None, verdict="auto", accept="pass"):
-        """A ready-for-review item with a slice head, a wow_slice run and a hand-back."""
-        self.rm("add", "--num", str(num), "--lifecycle", "ready-for-review", "--what", f"item {num}")
+    def item(self, num, branch_files, plan=None, verdict="auto", accept="pass", lifecycle="reviewing"):
+        """An item a session has claimed for review (default) with a slice head, a wow_slice run and a hand-back."""
+        self.rm("add", "--num", str(num), "--lifecycle", lifecycle, "--what", f"item {num}")
         if branch_files is not None:
             self.branch(f"slice/i{num}", branch_files)
         self.rm("run", "add", str(num), "--route", "sonnet", "--agent", "wow_slice", "--started", "2026-10-01T00:00:00Z",
@@ -161,10 +161,13 @@ def two_sessions():
     s = Scenario("two")
     s.item(1, {"a.txt": "a\n"})
     s.item(2, {"b.txt": "b\n"})
-    # gates: no hand-back pass, wrong sha, non-auto --auto are all refusals (exit 2, one line)
+    # gates: unreviewed, no hand-back pass, wrong sha, non-auto --auto are all refusals (exit 2, one line)
     s.item(9, {"z.txt": "z\n"}, accept="fail")
     r = s.add(9)
     expect(r.returncode == 2 and "acceptance" in r.stderr, f"non-pass hand-back not refused: {r.returncode} {r.stderr}")
+    s.item(8, {"y.txt": "y\n"}, lifecycle="ready-for-review")   # a dispatched run nobody has claimed for review
+    r = s.add(8)
+    expect(r.returncode == 2 and "nobody has reviewed it" in r.stderr, f"unreviewed item not refused: {r.stderr}")
     r = s.add(1, "--sha", "deadbeef")
     expect(r.returncode == 2 and "tip" in r.stderr, f"wrong sha not refused: {r.stderr}")
     r = s.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False)

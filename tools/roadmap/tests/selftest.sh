@@ -1258,6 +1258,10 @@ export WOW_QUEUE_TRIGGER="$TMP/qtrigger"
 run "${R[@]}" queue status; exit_is "queue status on a fresh master" 0 "$RC"; contains "an empty queue says so" "(queue empty)" "$OUT"
 run "${R[@]}" queue add 10; exit_is "queue add without a hand-back is refused" 2 "$RC"; contains "the refusal names the gate" "acceptance" "$OUT"
 run "${R[@]}" queue drop 10; exit_is "queue drop of a head that is not queued is refused" 2 "$RC"
+LC10=$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("select lifecycle from items where num=10").fetchone()[0])' "$F/roadmap/items.sqlite")
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("update items set lifecycle=? where num=10", (sys.argv[2],)); c.commit()' "$F/roadmap/items.sqlite" ready-for-review
+run "${R[@]}" queue add 10; exit_is "queue add of an unreviewed (ready-for-review) item is refused" 2 "$RC"; contains "the refusal says nobody reviewed it" "nobody has reviewed it" "$OUT"
+python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("update items set lifecycle=? where num=10", (sys.argv[2],)); c.commit()' "$F/roadmap/items.sqlite" "$LC10"
 run "${R[@]}" queue log 10; exit_is "queue log of an item with no row is refused" 2 "$RC"
 check "item_queue exists at schema 13" "13 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_queue").fetchone()[0])' "$F/roadmap/items.sqlite")"
 [ -e "$TMP/qtrigger" ] && { printf 'FAIL  a refused add touched the trigger\n' >&2; FAILED=1; } || printf 'PASS  a refused add leaves the trigger alone\n'
