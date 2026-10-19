@@ -1080,6 +1080,13 @@ check "--json runs" "5" "$("$TOOL" --root "$RG" run status 12 --json | python3 -
 "$TOOL" --root "$RG" run add 12 --phase run --route sonnet --model sonnet --agent wow_slice --started 2026-01-06T01:00:00Z --source "mark:2026-01-06T01:00:00Z" >/dev/null
 "$TOOL" --root "$RG" run add 12 --phase run --route sonnet --model sonnet --agent wow_slice --started 2026-01-05T01:00:00Z --source "mark:2026-01-05T01:00:00Z" >/dev/null
 check "mark rows: the unpaired one counts, the paired one does not" "6" "$("$TOOL" --root "$RG" run status 12 --json | python3 -c 'import json,sys;print(json.load(sys.stdin)["runs"])')"
+# a suffixed heading is still the root cause section (item 571: `## Root cause (review of run 21)` never reset the lock)
+radd 2026-01-07T01:00:00Z; bset 2026-01-07T01:30:00Z handback "$HB0"
+radd 2026-01-07T02:00:00Z; bset 2026-01-07T02:30:00Z handback "$HB0"
+run "$TOOL" --root "$RG" run status 12; contains "locked before the suffixed root cause" "locked: yes" "$OUT"
+RC2="$TMP/rc2.md"; { cat "$GOOD"; printf '\n## Root cause (review of run 7)\nthe staging was undone at login.\n'; } >"$RC2"
+bset 2026-01-08T00:00:00Z test "$RC2"
+run "$TOOL" --root "$RG" run status 12; contains "a suffixed ## Root cause heading unlocks" "locked: no" "$OUT"
 
 # ------------------------------------------------------------------ verify (item 606)
 # A fresh master from the pristine dump: 17 delivered, 10 open, 13 already verified.
