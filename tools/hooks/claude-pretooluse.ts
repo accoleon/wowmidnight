@@ -14,6 +14,8 @@
  *   * the slice guard (`slice-rules.ts`, item 698): the wow_slice `<engine>` rules as refusals - no
  *     characters-DB writes, no `.learn`/`.aura`-style staging outside the brief's `## Staging`, no bot
  *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
+ *   * the prose guard (`slice-rules.ts` proseFileRule/proseWriteRule, item 732), for every writer incl. the
+ *     main session: no NOTES.md and no markdown under docs/evidence/ (README.md, RAW-WINDOWS.md excepted).
  *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
  *   * the run guard (roadmap 423, user 2026-10-09): every delegated run is attributed to a roadmap item.
@@ -27,7 +29,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { type Approval, approvalsFile } from "./approval-record.ts";
-import { refusalText, sliceRule } from "./slice-rules.ts";
+import { proseFileRule, proseWriteRule, refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { bashRule, bigDocHint, oversizeBytes } from "./noise-rules.ts";
@@ -302,6 +304,8 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (aw) return { deny: aw };
     const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader);
     if (qa) return { deny: qa };
+    const pw = proseWriteRule(cmd);
+    if (pw) return { deny: `prose-guard: ${pw.why}. Route: ${pw.route}.` };
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
@@ -321,10 +325,12 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
     if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664)." };
-    if (!agent) return undefined;
     if (!path) return undefined;
     const rel = inRepo(path, root, cwd);
     if (rel === undefined) return undefined;
+    const pf = proseFileRule(rel);
+    if (pf) return { deny: `prose-guard: ${pf.why}. Route: ${pf.route}.` };
+    if (!agent) return undefined;
     if (LIVE_SURFACE.test(rel))
       return { deny: `subagent-guard (${agent}): ${rel} is a live surface (AGENTS.md safety contract #3).` };
     // A slice owns stacks/active/<slice>/ and nothing else in the shared checkout.

@@ -16,7 +16,7 @@
 -- For one job's lifetime every docs/librover-port.md section 4a player-state API answers from the
 -- case profile; the originals are restored when the job reaches done or error, and on any Lua error.
 -- Known limits (file-local captures that cannot be overridden): GetFactionInfoByID
--- (LibRover-1.0.lua:49) and GetAchievementInfo (:4774); see tools/librover-harness/NOTES.md.
+-- (LibRover-1.0.lua:49) and GetAchievementInfo (:4774); see tools/librover-harness/README.md (Client oracle limits).
 -- IsSpellKnown, UnitLevel, C_QuestLog.IsQuestFlaggedCompleted and C_Spell.GetSpellCooldown are file-locals
 -- too (LibRover-1.0.lua:71-72); with WowTestHarnessRover.dispatch set they reach it through the early
 -- dispatchers below (item 687).
@@ -433,7 +433,7 @@ function Rover.Install(case, Lib, ZGV, staged)
 			return false
 		end)
 	end
-	-- events: world.active_events as running HOLIDAY events around world.time_utc (NOTES.md profile map)
+	-- events: world.active_events as running HOLIDAY events around world.time_utc (README.md Stubs)
 	local events = w.active_events or {}
 	local now = parseUtc(w.time_utc)
 	if now and C_DateAndTime and C_Calendar then

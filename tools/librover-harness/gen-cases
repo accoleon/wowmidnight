@@ -9,7 +9,7 @@
   gen-cases build --snapshot DIR --seed 682 --out DIR   deterministic: same snapshot + seed -> byte-identical set
   gen-cases check DIR                           schema-validate every case; exit 0 only when all valid and N >= 500
 
-Rules as built are in NOTES.md ("682 case set") and in the generated coverage.md.
+Rules as built are in README.md ("Case set") and in the generated coverage.md.
 """
 import csv
 import json

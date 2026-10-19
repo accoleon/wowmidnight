@@ -7,7 +7,7 @@ Offline oracle tooling for the LibRover C++ port (umbrella 678, contract `docs/l
 | `schemas/case.schema.json`, `schemas/route.schema.json` | the case profile and route result every oracle shares | 679 |
 | `examples/` | three hand-written cases + routes (shape illustrations, not oracle output) | 679 |
 | `check-contract <doc>` | validates the examples against the schemas and resolves every `path:line` in the doc; exit 0 = ok | 679 |
-| `harness route <case>` / `harness validate <route>` / `harness smoke [DIR]` (routes `cases/smoke/*.json`, checks each `.expect.json` invariants, `smoke: N/10 pass`) | the Lua harness: real LibRover engine + data under lupa/LuaJIT, WoW API stubbed (`lua/`, [NOTES.md](NOTES.md)); prints one route JSON, `oracle: lua` | 680, 681 |
+| `harness route <case>` / `harness validate <route>` / `harness smoke [DIR]` (routes `cases/smoke/*.json`, checks each `.expect.json` invariants, `smoke: N/10 pass`) | the Lua harness: real LibRover engine + data under lupa/LuaJIT, WoW API stubbed (`lua/`, Internals below); prints one route JSON, `oracle: lua` | 680, 681 |
 | `gen-cases snapshot\|build\|check` + `snapshot-queries.tsv` + `cases/set-v1/` (510 frozen cases, `manifest.json`, `coverage.md`); `check DIR` -> `set-v1: N/N schema-valid`, exit 0 only when all valid and N >= 500 | 682 |
 | `harness route-all` / `diff` / `ledger` (section 7 match rule, mismatch ledger `ledger.jsonl`, `schemas/ledger.schema.json`) | 683 |
 
@@ -33,7 +33,7 @@ Oracle diff (item 683):
 CASES_DIR --target <slice> --char <name> -o OUT_DIR` drives `.wth get <char> route|rpoll|rcases` through `observe <slice> console`
 and reads the `WTH reply` lines with a narrow `observe ... logs --grep`; `OUT_DIR/<case_id>.json` is the `route-all` layout, so
 `harness diff lua:<cases> OUT_DIR --pair lua~client` works. `--dry-run` prints the command sequence and checks the 255-byte limit
-and the Lua round trip. Details, override coverage and limits: NOTES.md "686".
+and the Lua round trip. Limits: Internals, "Client oracle limits".
 
 Startup profile (item 687 run 8): LibRover keeps the walk *or* the fly variant of its baked graph, chosen once at its startup
 from the riding spells (LibRover-1.0.lua:1413, :1774-1779). `preload --startup auto|CASE_ID|none` (default `auto`, the
@@ -62,3 +62,61 @@ entry answers `""` on both sides.
 into `{case_id: {start, dest}}`. `harness` reads every `uimaps-*.json` here (`HARNESS_UIMAPS=FILE` adds one,
 `HARNESS_NO_UIMAPS=1` keeps the box heuristic of `stubs.lua` `API.world_to_ui`) and answers those two points on the
 client's UiMap; any other point, and a case with no entry, keeps the heuristic.
+
+## Internals
+
+**Loading.** `harness` (Python, DB2 -> Lua tables via `dev-tools/wowdb2`) runs LibRover's engine and data under lupa's
+bundled LuaJIT (`lupa.luajit21`); `lua/loader.lua` is the stub environment + file loader, `lua/stubs.lua` one function per
+stub group. Load order is the xml's: `Libs/LibStub`, `CallbackHandler-1.0`, `HereBeDragons-2.0.lua` (Zygor fork
+`HereBeDragons-ZGV`), then `Libs-Retail/Libs.xml` (LibTaxi data + LibTaxi, LibRover data, the baked
+`Data-Retail/LibRoverCache_<faction>.lua`, `baked_neutral.lua`, then the engine `Libs/LibRover-1.0/lib.xml`). `HBDragons.lua`
+is not loaded; HBD's `mapData` feeds `ZGV.MapCoords.MAPDATA`/`Mdist`. Stubbed libraries: `AceTimer-3.0` (no-op),
+`LibBabble-SubZone-3.0` (identity), frames, events. Every global not stubbed raises `UNSTUBBED: <name>`; names the engine
+only tests for existence are `NIL_OK` in `loader.lua`. `HARNESS_DISCOVER=1` logs an UNSTUBBED read and returns a permissive
+ghost instead, to list every gap in one run (that route is never an oracle answer). `data_transit.lua:592` has `\<`, which
+LuaJIT rejects: `loader.lua` retries a failing chunk with the backslash dropped from odd-length runs before a non-escape.
+
+**Driving.** `LibTaxi:Startup({})` (UI-only steps no-op) then `Lib:DoStartup()`; `_StartupThread` is stepped with
+`Lib:StartupStep(50)` until it dies; the search is `Lib:FindPath(0,..)` (the player, via the position stubs on `case.start`)
+then `Lib:OnUpdate(1/60)` until `success`/`failure`. The clock is fake: it starts at 1000 s (CheckMaxSpeeds,
+`LibRover-1.0.lua:4785`) and advances 0.5 ms per call. `Lib.UpdateConfig` copies `case.config` into `Lib.cfg`.
+`player.known_taxi_nodes` marks `node.known = true` after startup (by `taxinodeID`, else the TaxiNodes name before the comma);
+unlisted nodes stay `nil`, never `false`.
+
+**Coordinates.** World `{map,x,y,z}` is TrinityCore order (x north, y west) = `UnitPosition` = HBD's world vector. UiMap ->
+world uses the map's primary `UiMapAssignment` (lowest `OrderIndex`). World -> UiMap: the client's UiMap from a `uimaps-*.json`
+sidecar (above), else the box heuristic `API.world_to_ui` (`stubs.lua`): drop a box that holds every other candidate, keep
+inner boxes, then the nearest box centre as a fraction of box size. Intermediate hop `z` is 0.
+
+**Route mapping.** hop i = node i-1 -> node i, `kind` from node i's `link.mode`: swim->walk, portal/courtesy/teleport/mole->portal,
+ship/ferry->ship, spell/astralrecall/mageteleport->spell, useitem/ghearth/dhearth/whistle->item, the rest as named; an unmapped
+mode exits 2. `cost_s` = node.cost delta, `title` = node text without colour codes, `content_key` null. Instance transits are
+collapsed into one hop (the entering link's kind, dst = the exit); `--raw-instances` keeps every hop.
+
+**Stubs.** Profile-driven (nothing hard-coded): `player.level` -> `UnitLevel`, `ZGV.GetPlayerPreciseLevel`;
+`faction/race/class` -> `UnitFactionGroup/Race/Class`, `ZGV.RaceClassMatch`; `known_spells` -> `IsSpellKnown`; `items` ->
+`C_Item.GetItemCount/IsUsableItem`, `PlayerHasToy`; `completed_quests` -> `IsQuestFlaggedCompleted`, `completedq/completedallq`;
+`active_quests` -> `C_QuestLog.IsOnQuest`, `questactive`, `haveq`; `auras` -> `GetPlayerAuraBySpellID`, `hasbuff`; `cooldowns`
+-> `C_Spell.GetSpellCooldown`, `C_Container.GetItemCooldown`; `bind` -> `GetBindLocation` (nearest inn on the bind's map,
+a heuristic); `world.active_events`/`time_utc` -> `C_Calendar`/`C_DateAndTime`/`GetServerTime`, with `ZGV:FindEvent`,
+`ZGV.WorldEventIDs`, `ZGV.F.GetSecondsFromTime` compiled from the addon's own source; `world.phases` -> `ZGV.InPhase`;
+`zones` (sidecar) -> the four zone-text APIs. Defaulted: on ground (`IsFlying`/`IsSwimming`/`IsIndoors` false, `GetUnitSpeed`
+0,7,7,4.72), reputation **neutral** (`ZGV:GetReputation`, `C_Reputation.GetFactionDataByID` reaction 4), achievements not
+earned, covenants false, no house, no garrison, Chromie time 0.
+
+**Smoke expectations** (`cases/smoke/<case>.expect.json`, sidecars because `case.schema.json` has
+`additionalProperties:false`): `found`, `must_use` / `must_not_use` = hop matchers `{kind?, title_re?, src_map?, dst_map?}`,
+all given fields on one hop. Maps are MapIDs (all of Pandaria is 870), so a matcher names a place by its unique title.
+
+**Case set** (`gen-cases`, `cases/set-v1/`, seed 682, frozen 2026-10-18): s1/s2 from a live snapshot (`gen-cases snapshot
+--target live --out DIR`, the main session's; queries in `snapshot-queries.tsv`): spells `disabled=0`, items summed over
+bags, rewarded quests, all `character_queststatus` rows as active, taxi node = bit i of byte j of `taximask` -> `8j+i+1`,
+live cooldowns, homebind, auras. s2: the bot's latest `bot_route_history` guide, anchor = nearest same-map step, then the
+next steps >200 yd away or on another map (dest z 0). s1: (bot, cross-map hop) pairs by class. s3g/s3e are synthetic
+empty-state profiles (out of scope for item 687). `manifest.json` has per case `source`, `class`, `faction`, `band`, `cross_map`.
+
+**Client oracle limits.** `GetFactionInfoByID` (`LibRover-1.0.lua:49`) and `GetAchievementInfo` (:4774) are file-local
+captures, so reputation/achievement conds read the real character; `IsSpellKnown`/`UnitLevel`/`IsQuestFlaggedCompleted`/
+`C_Spell.GetSpellCooldown` (:71-72) reach the overrides only through Rover.lua's early dispatchers (`rcases` reports
+`dispatch`; an override `run` refuses anything but `early`); LibRover's faction (`myfac`, :777-778) is fixed at load, hence
+one character per faction and `faction_mismatch`; taxi nodes are marked by `taxinodeID` only.

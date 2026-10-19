@@ -102,7 +102,7 @@ E.GetServerTime = function() return H.now_utc end
 -- file loading ---------------------------------------------------------------------------------------------------
 local API = {E = E, unstubbed = unstubbed}
 -- WoW runs PUC Lua 5.1, where an unknown escape (`\<`) is just the character; LuaJIT 2.1 rejects it. On that error
--- only, drop the backslash of every odd-length run before a character that is not a valid escape (see NOTES.md).
+-- only, drop the backslash of every odd-length run before a character that is not a valid escape (data_transit.lua:592 `\<`).
 local VALID_ESC = "abfnrtvxz0123456789\"'\n\r"
 local function fix_escapes(text)
   return (text:gsub("(\\+)([^\\])", function(run, ch)
