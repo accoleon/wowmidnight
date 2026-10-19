@@ -77,6 +77,14 @@ item is `held` means another session may own it - ask the user before touching i
    `tools/framework/framework integration integrate --item N` then `promotion promote --item N` for slices - they
    set integrating → integrated → promoting → delivered and refuse an item another session holds),
    `roadmap record N`, then `roadmap dispatch clear N`.
+   **A review is analysis, not a read of the hand-back** (user 2026-10-18, item 687 audit: "the main session was
+   not reviewing anything" - six reruns were approved from file counts and diff lines). Before briefing a rerun:
+   (a) open the run's own outputs (the failing cases' traces, routes, logs) and the code they ran through, and say
+   what the run settled or did not against the hypothesis it was sent to test; (b) test the next hypothesis by the
+   cheapest route first (offline harness, a DB/DB2 query, reading the source) - a rerun is briefed only for what
+   that cannot answer; (c) a brief after a failed gate contains the gate plus an analysis step, never a batch or a
+   diff that depends on it, and never forbids the executor from explaining what it sees; (d) when a run is long,
+   rebuild its timeline from the transcript and check the model was working, not waiting on a script.
 6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
    after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and
