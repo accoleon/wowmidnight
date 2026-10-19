@@ -19,6 +19,17 @@ Human-only views (never in the model's context): `/roadmap`, `/wstatus`, `/traps
 `.claude/skills/wow-ui` mod) and the status line (`tools/hooks/statusline.sh`: live-vs-`bots` drift,
 active slices, open items). Do not re-run those for the human; fetch single records on demand instead.
 
+## Reporting and corrections
+
+- **Times to the user are local, labelled PDT** (user 2026-10-13); the live DB's `NOW()` and every roadmap
+  stamp are UTC - convert (UTC-7).
+- **A correction lands where it governs, never in Claude Code's memory** (user 2026-10-19: "why are you
+  storing specification for roadmap items in there instead of the roadmap item?"; item 664: "I keep telling
+  you to update the skills but it does not seem to happen?"). An item's facts go in the item (`record`,
+  `brief`); a rule for slice runs goes in the `<engine>` block of `.claude/agents/wow_slice.md` (and the
+  `.omp/`/`.pi/` copies) plus a trap record; a workflow rule goes in its skill or doc - in the same session.
+  Memory (`~/.claude-personal/.../memory/`) reaches no subagent, tool or other harness.
+
 ## Cost routing (user, 2026-10-10: "prefer to use a claude subagent if there is usage remaining, and when the the estimated rate of usage will allow for efficient use before reset. use deepseek only when the estimated usage/rate of usage will hit claude usage limits.")
 
 The human is on Claude Max 5x (user, 2026-10-13: upgraded from Pro): Claude tokens are still the budget, a

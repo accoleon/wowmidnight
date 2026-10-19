@@ -66,6 +66,10 @@ after 5); `Bots.log` and `DBErrors.log` roll over at 10 MiB. Search them, don't 
   and `tools/roadmap/roadmap record <id>` are one step, taken without being asked (what `record` sets:
   [`docs/roadmap-format.md`](docs/roadmap-format.md)).
 - **Park a branch an item deliberately leaves un-integrated as `hold/<name>`** (the `wow-packaging` skill).
+- **Restart live to apply a landed fix** (user, 2026-10-14: "I am the only developer and the only person on
+  live"): when a merged fix needs a restart, restart (pre-restart check + the ready+90s watch) rather than a
+  non-persistent GM workaround or waiting for the next restart. This lifts only the don't-disturb-players
+  hesitation; the safety contract still holds.
 - **Simplicity and consistency of the workflow come first** (user, 2026-10-18: "simplicity and consistency
   of the workflow is paramount, since complex tooling fails far more easily"): prefer the simpler rule or
   tool over a new mechanism.

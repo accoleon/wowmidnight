@@ -107,6 +107,13 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   never deleted. The classifier lists it but keeps it out of the ready set (an unqualified `integrate` would
   otherwise re-land it), `prune` never touches it, and only `--branches hold/<name>` replays it. A `slice/*`
   branch that can neither be replayed nor pruned is the leak `work.sh hygiene` surfaces.
+* **Upstream PR branches** (`pr/*` on accoleon/TrinityCore, opened against TrinityCore/TrinityCore; user
+  2026-10-16, item 566: "my contributions and attribution are separate. The previous PRs did not have that"):
+  the commit is minimal - no added code comments, an upstream-style title (plus at most one line), and **no
+  `Co-Authored-By` trailer**; fork-internal commits (`bots`, the root repo) keep it. Push only on the user's word,
+  and only with the user's key - the default key authenticates as another GitHub account (user 2026-10-14, item
+  535: "I told you previously that the key to use is id_ed25519"):
+  `GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes' git -C trinitycore push git@github.com:accoleon/TrinityCore.git <branch>`.
 
 ## Repository layout
 

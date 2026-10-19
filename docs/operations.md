@@ -163,6 +163,11 @@ GM level 3. Live config: `configs/bots.d/bots.conf` (the framework's `Bot.*` key
 `configs/worldserver.conf` for upstream's) — key lists in the `wow-bot-config` skill, and the dated
 snapshot of everything above in [`docs/history/agents-state-2026-09-30.md`](history/agents-state-2026-09-30.md).
 
+**Root steps** (a systemd unit, an `/etc` edit): a model session cannot run them - `! sudo` in Claude Code
+cannot prompt for the password and `sudo -n` fails (user 2026-10-16). Prepare and check the files as the user,
+hand over one copy-pasteable `sudo` line for the user to run in a separate terminal, then verify the result
+yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
+
 
 ## Landing through the queue (item 720)
 

@@ -11,6 +11,12 @@ Offline oracle tooling for the LibRover C++ port (umbrella 678, contract `docs/l
 | `gen-cases snapshot\|build\|check` + `snapshot-queries.tsv` + `cases/set-v1/` (510 frozen cases, `manifest.json`, `coverage.md`); `check DIR` -> `set-v1: N/N schema-valid`, exit 0 only when all valid and N >= 500 | 682 |
 | `harness route-all` / `diff` / `ledger` (section 7 match rule, mismatch ledger `ledger.jsonl`, `schemas/ledger.schema.json`) | 683 |
 
+**Cases must be states a real bot can be in.** Two oracles fed the same impossible profile agree and prove
+nothing, or disagree and eat runs: item 687 found 77 `gen-cases synth()` profiles no character has, and item 735
+found every level>=10 case missing Skyriding 376777, which every bot knows (so all diffs were ground-only). Before
+debugging a failing case, check its profile against reality; an invalid case goes to the user as a case-set
+defect, never a stub to fix or a row to ledger.
+
 Run: `tools/librover-harness/check-contract docs/librover-port.md`.
 
 Route one case: `tools/librover-harness/harness route tools/librover-harness/examples/case_b.json > /tmp/r.json` (exit 0 found, 1 none/UNSTUBBED, 2 error),
@@ -24,7 +30,7 @@ Oracle diff (item 683):
   `missing-left|right`; hop index is within the non-walk/fly list), then `diff <pair>: m/n match (pct%)`. Exit 0 all match, 1 mismatch, 2 error.
 - Ledger: new mismatches append as `unexplained`; known ones update `last_seen`; a ledgered case that now matches becomes `resolved`.
   `harness ledger list [--open] [--unexplained]`; `harness ledger explain <case_id>@<pair> --cause router-bug|librover-bug|db-gap|accepted --evidence E [--overlay-ref R]` (`librover-bug` needs `--overlay-ref`).
-- `harness diff --selftest`: self-diff of cases/smoke (10/10) plus three seeded mutations in a temp ledger; prints `selftest: ok`.
+- `harness diff --selftest`: self-diff of cases/smoke (10/10) plus three seeded mutations in a temp ledger and the item-710 fold seed (smoke-05's tram hop split 0->369->0 still matches; with 369 marked a continent it fails clause b); prints `selftest: ok`.
 
 ## client-oracle (item 686)
 

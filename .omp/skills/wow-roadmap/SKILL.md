@@ -55,7 +55,10 @@ item is `held` means another session may own it - ask the user before touching i
    fires within minutes; **the counterfactual** - the same staging with one toggle that must *not* produce the
    line; **the time budget** - minutes of live run. Acceptance is staged by GM by default ("Staged by GM"):
    state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
-   go into the brief.
+   go into the brief. **Pick the test target from data, never by trial runs** (item 355, user 2026-10-09: "why
+   can't you query the sql to find possible dungeons"): query smart_scripts/creature/creature_template_difficulty
+   and DB2 (`dev-tools/wowdb2/bin/wowdb2`, `tools/dungeon-scout`) and put the chosen target and its query evidence
+   in the brief.
    A trigger that **casts from a client** names the cast sampler (item 702), never a raw `client.sh key` loop:
    `tools/client-testing/cast-sampler.py <slice> <spell> <N> [--target NAME]` (or `cast-sample <spell> <N>` in a
    `.test`) judges every cast by its `spells.cast GO|FAIL` Server.log line and exits 1 on the first miss; the
@@ -109,7 +112,15 @@ item is `held` means another session may own it - ask the user before touching i
    (user 2026-10-19, item 687: ten runs before a stale baseline and plan surfaced): re-read the item's Done-when,
    `roadmap vplan show N` and the baseline the runs compare against, and test each against every invalid/refuted/
    superseded finding in the item's record; a conflict goes to the user as its own question, ahead of the run
-   verdict, and is fixed (`record --what`, `vplan set`) before the next brief. (c) **The user approves, never you**:
+   verdict, and is fixed (`record --what`, `vplan set`) before the next brief. **Check the inputs are real**
+   (user 2026-10-19, items 687/735: "We have wasted more than 10 runs trying to do things that do not work, cannot
+   work, and does not happen."): before debugging a failing or unreachable case, ask whether a real character
+   (or bot) could be in that state - two oracles fed the same impossible input agree and prove nothing. An
+   invalid case is a case-set defect put to the user as its own question, never a stub to fix or a gap to ledger;
+   the same check applies when generating or approving a test set. **A misbehaving bot is a framework defect**
+   (user 2026-10-19, item 571: "there are no 'broken' bots"): each unexpected bot behaviour in the run's logs gets
+   its cause from the code + log lines and its owning item (`roadmap search`; reopen one closed without the fix,
+   or propose a new one), in (c)'s question, before anything is re-run. (c) **The user approves, never you**:
    one AskUserQuestion naming `item N` - the findings in the question, options `Approve…` / `Hold` / `Re-brief`
    (recommended first), plus any landing choice (a migration squash, say). Record the decision as one line
    (`record N --append-evidence`). (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>` - the
