@@ -24,12 +24,11 @@ The shape:
   sentence of context with the measured evidence, and **2-5 concrete options** whose descriptions
   carry the tradeoff, the cost and the reference. **Mark the recommended option.**
 * The UI's *Other (type your own)* is the escape hatch — the user often replaces an option list with
-  their own design. **Record a typed answer verbatim**, and when it opens a design question (as
+  their own design. When a typed answer opens a design question (as
   "turn Voidspark's tank ladders into a `VoidSparkStrategy`" did) scope it with follow-up questions in
   the next round instead of guessing at the implementation.
-* **Record every answer immediately and verbatim** in a durable place — the running ledger during the
-  session, then the roadmap master (`$RUNTIME_ROOT/roadmap/items.sqlite`, outside git, tool-only, via `roadmap add`/`record`/`done`) and the matching
-  `docs/history/` narrative when the round closes. Stopping mid-loop must never lose what was already
+* **Record each decision immediately** - one line per decision, the choice itself, not a transcript - in the
+  roadmap master (`$RUNTIME_ROOT/roadmap/items.sqlite`, outside git, tool-only, via `roadmap add`/`record`/`done`). Stopping mid-loop must never lose what was already
   chosen; a deferred item stays in the digest with its reason attached.
 * Ask **after** the current work item is finished (or when it is genuinely blocked on the answer), not
   mid-implementation, and never ask for anything the repo, the config or the tools can answer.
@@ -73,7 +72,7 @@ The schema is the digest one-to-one:
 | multiple checkbox | `multiSelect: true` |
 | richer context (mockup, diff, config) | `options[].preview` (markdown, single-select only) |
 
-Rules that still bind: **record every answer verbatim immediately**; a deferred choice stays in the
+Rules that still bind: **record each decision immediately** (one line, the choice); a deferred choice stays in the
 next round with its reason attached; **do not stack back-to-back calls** — group the round into one
 invocation, and loop only when it exceeds four questions. The answers come back as structured data
 (each question's selected labels, plus any notes), so a round survives compaction in the transcript. When the host has no UI (non-interactive run), the tool is absent and the digest falls
@@ -86,5 +85,5 @@ Every grilling that ends in `dispatch ready` carries one more question: the item
 plan** (user 2026-10-16: "Full plan asked"). The drafted plan - each step, its command, its expected output - goes
 in the `preview` of the options; the options are the verdicts: `auto` (an agent verifies alone: status, observe
 db/console/logs, startcheck, `.wth`) and `human` (needs the user in a client), recommended first, with *Other* for a
-corrected plan. The confirmed plan is saved with `roadmap vplan set N --verdict auto|human --file F` and the answer
-recorded verbatim like any other (`docs/roadmap-format.md`, `item_verify_plans`).
+corrected plan. The confirmed plan is saved with `roadmap vplan set N --verdict auto|human --file F` and the decision
+recorded like any other (`docs/roadmap-format.md`, `item_verify_plans`).

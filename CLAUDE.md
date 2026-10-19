@@ -2,7 +2,7 @@
 
 # Claude Code layer
 
-The CLIs are the tooling surface (user, 2026-10-09); the docs and skills name them directly, and every
+The CLIs are the tooling surface; the docs and skills name them directly, and every
 harness file only calls them. Call them with Bash - the hook in `.claude/settings.json` refuses the
 noisy and live-surface shapes, with the cheaper route in the reason. The main ones:
 `tools/roadmap/roadmap`, `tools/traps/traps`, `tools/status/status`, `tools/usage/usage`, `tools/observe/observe`
@@ -19,7 +19,7 @@ Human-only views (never in the model's context): `/roadmap`, `/wstatus`, `/traps
 `.claude/skills/wow-ui` mod) and the status line (`tools/hooks/statusline.sh`: live-vs-`bots` drift,
 active slices, open items). Do not re-run those for the human; fetch single records on demand instead.
 
-## Cost routing (user, 2026-10-08: "Cost effectiveness is paramount")
+## Cost routing (user, 2026-10-09: "it's really for reducing cost"; deepseek "has been very economical, but if the tasks can be done within the claude pro subscription, it might be cheaper")
 
 The human is on Claude Max 5x (user, 2026-10-13: upgraded from Pro): Claude tokens are still the budget, a
 full day of work is the goal. `usage` percentages are of the current plan's windows; the per-run 5h figures
@@ -64,8 +64,7 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   carries the **source map** (file:line and function names in the source core, located by the main
   session with `rg`), and a follow-up run's brief cites the previous run's `docs/evidence/<set>/NOTES.md`
   (item 452: late source reads were 14-25% of slice context, and item 448's five runs re-read the same code).
-- **Every delegated run names its item**
-  (user 2026-10-09): `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
+- **Every delegated run names its item**: `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
   the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
   work is marked too: a prompt naming one open item (`item N`/`#N`/`work on N`/a bare open number) opens or

@@ -115,7 +115,7 @@ item is `held` means another session may own it - ask the user before touching i
    superseded finding in the item's record; a conflict goes to the user as its own question, ahead of the run
    verdict, and is fixed (`record --what`, `vplan set`) before the next brief. (c) **The user approves, never you**:
    one AskUserQuestion naming `item N` - the findings in the question, options `Approve…` / `Hold` / `Re-brief`
-   (recommended first), plus any landing choice (a migration squash, say). Record the answers verbatim
+   (recommended first), plus any landing choice (a migration squash, say). Record the decision as one line
    (`record N --append-evidence`). (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>` - the
    PreToolUse hook refuses `queue add N` without that answer in this session (`tools/hooks/approval-record.ts`
    records it). The drainer integrates, promotes, watches and verifies; **no manual integrate/promote, no record of

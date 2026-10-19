@@ -24,7 +24,7 @@ subagents misread and misreported screenshot results). Measured design + taint f
 |---|---|
 | what the **server** holds (rows, positions, quest status, currency) | `tools/observe/observe <t> db` / `console` - not the client |
 | what the **client** sees or believes (UI state, quest log as shown, scenario stage, target, LFG popup, tooltip, bags, visible units) | `.wth get` / `.wth eval` |
-| a **protected** action without a keypress (targeting) | `.wth do` (slice + `--mods Interface` only) |
+| a **protected** action without a keypress (targeting) | `.wth do` (a client launched with `--mods Interface`) |
 | login/realm/character screens (not in world) | `client.sh` keyinject + the action DSL (`wow-client-slice`); `.wth` needs an in-world client |
 | pixels, rendering, layout, a cutscene's look | `client.sh shot` / `record` - the only case left for images |
 
@@ -46,8 +46,9 @@ stacks/active/<s>/addon-wip [--block <WthSecure.lua copy>]` (a slice cannot writ
 
 Live: the commands exist (RBAC 1021, GM level 3), but they answer only for a client running
 `RPC.lua` - the human's own client needs the current `tools/client-testing/addons/WowTestHarness` in its
-`Interface/AddOns`. `.wth do` is **slices only** (user, 2026-10-15): the human's client never launches
-with the carrier. Every `.wth` request is an action in the human's session on live, so ask first.
+`Interface/AddOns`. The RPC harness may drive slice clients and the human's live GM client (user, 2026-10-16: "slice + live (GM),
+since my client meant for trinitycore _is_ specific for trinitycore development"); `.wth do` needs the secure
+carrier, which a client has only when launched with `--mods Interface`. Every `.wth` request is an action in the human's session on live, so ask first.
 
 ## The round trip
 
