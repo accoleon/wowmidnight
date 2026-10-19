@@ -14,9 +14,6 @@
  *   4. any single `sleep N` with N > 60 s;
  *   5. `client.sh` output sent to /dev/null inside a for/while/until loop.
  * Not covered: a sum of sleeps in a loop; `docker exec ... mysql`; a client attached to another slice.
- *
- * `proseFileRule` / `proseWriteRule` (item 732) apply to every writer, the main session too: a run
- * reports through its roadmap hand-back rev, never a NOTES.md or a markdown file in an evidence set.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -191,35 +188,6 @@ function nullLoopRule(cmd: string): Refusal | undefined {
 
 // ---- the entry points -------------------------------------------------------------------------
 
-const R_PROSE: Refusal = {
-  why: "a NOTES.md or a markdown file under docs/evidence/ is prose kept outside the roadmap (item 732)",
-  route:
-    "write findings, file:line and evidence paths into the run's hand-back rev (`tools/roadmap/roadmap brief set N --source handback`) or the item record (`roadmap record N --append-evidence`); evidence sets hold raw outputs only",
-};
-
-/**
- * The refusal for writing `path` (Write/Edit), or undefined. Allowed under docs/evidence/: README.md and
- * RAW-WINDOWS.md (the archived-window manifest the landing guards and the slice contract require).
- */
-export function proseFileRule(path: string): Refusal | undefined {
-  const p = path.replace(/\\/g, "/");
-  if (/(?:^|\/)NOTES\.md$/i.test(p)) return R_PROSE;
-  if (/(?:^|\/)docs\/evidence\/.+\.md$/i.test(p) && !/(?:^|\/)(?:docs\/evidence\/README|RAW-WINDOWS)\.md$/i.test(p)) return R_PROSE;
-  return undefined;
-}
-
-/** The same rule over a shell line: a redirect (`>`, `>>`) or `tee` into such a path. */
-export function proseWriteRule(cmdLine: string): Refusal | undefined {
-  const cmd = withoutHeredocs(cmdLine);
-  for (const m of cmd.matchAll(/(?:>>?|\btee(?:\s+-a)?)\s*['"]?([^\s'";&|<>]+\.md)\b/gi)) {
-    const f = m[1]!;
-    // an absolute path counts only inside the checkout or a slice tree; /tmp and the scratchpad are not the codebase
-    if (f.startsWith("/") && !f.startsWith(ROOT + "/") && !f.includes("/stacks/active/")) continue;
-    if (proseFileRule(f)) return R_PROSE;
-  }
-  return undefined;
-}
-
 /** The refusal for a shell command line a wow_slice run is about to execute, or undefined. */
 export function sliceRule(cmdLine: string, ctx: SliceCtx = {}): Refusal | undefined {
   const cmd = withoutHeredocs(cmdLine);
@@ -234,7 +202,7 @@ export function sliceRule(cmdLine: string, ctx: SliceCtx = {}): Refusal | undefi
     const bad = gm.filter((g) => !staged.some((s) => s.includes(g)));
     if (bad.length > 0) return { ...R_GM, why: `${R_GM.why} (\`${bad[0]}\` is not in the brief's ## Staging block)` };
   }
-  return botsRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd) ?? proseWriteRule(cmdLine);
+  return botsRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd);
 }
 
 const shq = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);

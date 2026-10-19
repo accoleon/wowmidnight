@@ -218,8 +218,7 @@ is a *popup over the client's `AccountLogin` screen* - its own `General.log` say
 `Switching to screen="AccountLogin"`, i.e. the picker is not a screen of its own - and the realm
 dialog is `Switching to screen="RealmListUI"`.  `screen-state.py` names either `login-glue` (the
 account-login painting lights the frame's left margin; the Warband list's gold tab bar excludes the
-list).  Two measured facts change the driving (slice `glue-cap`, 2026-10-06,
-item 348): **the picker draws when the client's battlenet account has more than one
+list).  Two measured facts change the driving: **the picker draws when the client's battlenet account has more than one
 licence** - the template's `TEST@TEST` has one, so every slice cloned from it logs straight past, and
 adding a second `auth.account` row (`1#2`) made it draw with no `Config.wtf` edit and no bnetserver
 restart; and **the realm dialog draws only while the realm is OFFLINE** (`realmlist.flag = 2`) - with
@@ -361,7 +360,7 @@ override of the per-member `Roles`/flag bytes (one byte per seat) pinned the byt
 The seat pointer works (item 328), so "click the control" is a real option - what was missing was
 knowing *where* the control is and whether a click can do anything.  Both are now one read (measured
 end to end on slice `347-mail`, 2026-10-06 - the rect table, the bar-vs-fact-line agreement and the
-mail send are on item 347: `tools/roadmap/roadmap show 347`):
+mail send):
 
 ```bash
 ./client.sh <name> type '/wth ui select <frame name>'   # pin it (or /wth ui mouse: follow the cursor)

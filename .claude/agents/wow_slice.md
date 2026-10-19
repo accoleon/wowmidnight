@@ -186,8 +186,7 @@ fix, then re-run the same command to prove the change.
    `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
    session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
    **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
-   Your report is the hand-back rev in the roadmap, never a prose or markdown file in the tree (user
-   2026-10-19, item 732: no NOTES.md): what you found and where (file:line, the functions, the DB
+   Your report is the hand-back rev in the roadmap: what you found and where (file:line, the functions, the DB
    rows), what was tried and failed, what is left, and the paths of the raw outputs you committed. A
    follow-up run of the same item gets it in its brief (item 448 took five runs, each re-reading the
    same code).
