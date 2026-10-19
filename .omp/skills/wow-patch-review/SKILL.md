@@ -17,9 +17,9 @@ whose acceptance evidence is already live and cited.
 
 **After (item 720).** A review that passes ends in the merge queue, not a manual integrate: `roadmap queue add N
 --sha <the reviewed tip>` is the approval (refused unless the hand-back is `acceptance: pass` and the tip still
-equals that SHA), and `tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing
-lock. An item whose plan is `auto` was queued at `dispatch end` already - review it before the drain lands it, or
-`roadmap queue drop N` to withhold it. A failing review is not enqueued; brief the follow-up instead.
+equals that SHA, and while the item is still `ready-for-review` - claim it first), and `tools/queue/drain` replays,
+builds, promotes, watches and verifies it under the landing lock. Nothing is enqueued without this step, `auto`
+vplan or not. A failing review is not enqueued; brief the follow-up instead.
 
 **How to spawn it.** `task` with `agent: "reviewer"` (read-only, no slice needed), one item per branch:
 

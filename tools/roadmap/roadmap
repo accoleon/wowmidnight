@@ -3291,8 +3291,8 @@ def _cmd_dispatch(args):
             con.close()
         notify(_root, num, state)
         say(f"dispatch: item {num} {state}")
-        if state == "review":
-            _queue_auto(num)
+        if state == "review":   # never auto-enqueued (user 2026-10-18): a reviewing session approves with `queue add`
+            say(f"queue: item {num} awaits review - `roadmap queue add {num} --sha <reviewed tip>` once it passes")
         return EXIT_OK
     if op == "launch":
         return _dispatch_launch(num, args.force)
@@ -3532,9 +3532,20 @@ def _queue_repo(kind):
     return os.environ.get("WOW_QUEUE_REPO") or main_checkout()
 
 
+UNREVIEWED_LIFECYCLES = ("ready-for-dispatch", "running", "ready-for-review")
+
+
+def _item_lifecycle(num):
+    return next((r.get("lifecycle") for r in load_master(_root) if r["num"] == num), None)
+
+
 def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal)."""
     require_item(_root, num)
+    lc = _item_lifecycle(num)
+    if lc in UNREVIEWED_LIFECYCLES:   # user 2026-10-18: a dispatched run is reviewed before it can land
+        return None, (f"item {num}: lifecycle is {lc} - nobody has reviewed it; claim it (a session prompt naming item "
+                      f"{num} moves it to reviewing), review, then queue add")
     st = run_status(num)
     if st["last_acceptance"] != "pass":
         return None, f"item {num}: the latest hand-back is not `acceptance: pass` (it is {st['last_acceptance']})"
@@ -3571,30 +3582,6 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     except OSError:
         pass
     return next(r for r in _queue_rows() if r["id"] == rid), None
-
-
-def _queue_auto(num):
-    """The dispatch-end hook: a review-passed item whose latest vplan is `auto` is enqueued; a refusal is noted on
-    the item (never an error)."""
-    try:
-        plan = (_vplan_rows(num) or [None])[-1]
-        if not (plan and plan["verdict"] == "auto"):
-            return
-        row, why = queue_add(num, auto=True, by="auto")
-        if row:
-            say(f"queue: item {num} enqueued (auto, {row['kind']} {row['branch']} @ {row['sha'][:12]})")
-            return
-        note = f"queue: not auto-enqueued - {why}"
-        con = open_rw(_root)
-        try:
-            with con:
-                old = con.execute("SELECT note FROM items WHERE num=?", (num,)).fetchone()["note"]
-                con.execute("UPDATE items SET note=? WHERE num=?", ("; ".join(p for p in (old, note) if p), num))
-        finally:
-            con.close()
-        say(note)
-    except (UsageError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
-        say(f"queue: auto-enqueue of item {num} skipped ({exc})")
 
 
 def cmd_queue(args):
