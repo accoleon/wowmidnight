@@ -189,7 +189,7 @@ function G.player()
   -- ZGV:FindEvent / ZGV.WorldEventIDs / ZGV.F.GetSecondsFromTime are the addon's own source, extracted and compiled
   -- unchanged (see G.world, load_addon_source); isevent is Parser.lua:583 verbatim in meaning
   CE.isevent = function(eventname) return ZGV:FindEvent(eventname) end
-  ZGV.GetReputation = function() return {standing = 0} end   -- reputation is not in the profile: never reached
+  ZGV.GetReputation = function() return {standing = 4} end   -- reputation is not in the profile: neutral, a new character's standing (Node.lua:351 gates on >=3; item 687)
   E.UnitChromieTimeID = function() return 0 end
   -- Parser.lua completedq / completedallq, numeric ids only (data conds use no objective ids); anything else is loud
   local function qdone(id)
@@ -204,8 +204,8 @@ function G.player()
   ZGV.IsLegionBoatLock = function() return false end
   ZGV.IsLegionOn = function() return qdone(44663) or p.level >= 50 end   -- ZygorGuidesViewer.lua:5905, verbatim logic
   ZGV.IsPOIActive = function() return false end   -- ZygorGuidesViewer.lua:5752 reads area POIs: none in the profile (item 687)
-  E.C_Reputation = loud("C_Reputation", {GetFactionDataByID = function(id)   -- reputation is not in the profile: every faction at zero standing
-    return {name = "faction" .. tostring(id), description = "", reaction = 0, currentReactionThreshold = 0, nextReactionThreshold = 0,
+  E.C_Reputation = loud("C_Reputation", {GetFactionDataByID = function(id)   -- reputation is not in the profile: every faction neutral, as a new character
+    return {name = "faction" .. tostring(id), description = "", reaction = 4, currentReactionThreshold = 0, nextReactionThreshold = 0,
             currentStanding = 0, atWarWith = false, canToggleAtWar = false, isHeader = false, isCollapsed = false,
             isHeaderWithRep = false, isWatched = false, isChild = false, factionID = id, hasBonusRepGain = false}
   end})
