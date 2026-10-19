@@ -366,9 +366,11 @@ def run(cases_dir: Path, target, char, out_dir: Path, ids_file, staged, before_c
                 poll = send(target, char, "rpoll", job)["json"]
                 if poll.get("state") != "running":
                     break
-            if poll and (poll.get("why") or poll.get("trace")):
-                # LibRover's failure reason and the overridden calls it made through the dispatchers (item 687)
+            if poll and (poll.get("why") or poll.get("trace") or poll.get("ui")):
+                # LibRover's failure reason, the start/dest UiMap the client chose and the overridden calls it made
+                # through the dispatchers (item 687)
                 tr.write(json.dumps({"case_id": cid, "found": (poll.get("route") or {}).get("found"), "why": poll.get("why"),
+                                     "ui": poll.get("ui"),
                                      "trace": poll.get("trace") or [], "trace_dropped": poll.get("trace_dropped", 0)}) + "\n")
             if poll and poll.get("state") == "done" and poll.get("route"):
                 (out_dir / f"{cid}.json").write_text(json.dumps(poll["route"], indent=1) + "\n")

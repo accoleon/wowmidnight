@@ -351,6 +351,8 @@ do
 	ok, r = rpc("rpoll", "1")
 	check(ok and r.state == "done" and r.route and r.route.oracle == "client" and r.route.case_id == "t-01" and r.route.found == true and #r.route.hops == 3,
 		"rpoll: done after OnUpdate, route.oracle == client", r.state)
+	check(r.ui and r.ui.dest and r.ui.dest.m == ui and math.abs(r.ui.dest.u - u) < 1e-4 and r.ui.start and r.ui.start.m ~= nil,
+		"rpoll ui: the start/dest UiMap + fractions the client chose (item 687)")
 	local same, why = sameIdentity(before, snapshot())
 	check(same, "done: every original restored (identity)", why)
 	local k2 = taxiKnown()

@@ -408,7 +408,7 @@ function Rover.Install(case, Lib, ZGV, staged)
 		P.restore()
 		for i = #savedKnown, 1, -1 do savedKnown[i][1].known = savedKnown[i][2] end
 		savedKnown = {}
-	end, ui
+	end, ui, u, v
 end
 
 -------------------------------------------------------------------------------
@@ -474,9 +474,12 @@ function Rover.Start(caseId, staged)
 	trace = job.trace
 
 	local ok, err = pcall(function()
-		local restore, ui = Rover.Install(case, Lib, ZGV, staged)
+		local restore, ui, su, sv = Rover.Install(case, Lib, ZGV, staged)
 		job.restore = restore
 		local bui, bu, bv = worldToUi(case.dest.map, case.dest.x, case.dest.y)
+		-- the UiMap + fractions the client's transform chose for start and dest, for the offline comparison (item 687)
+		local function at(m, a, b) return m and { m = m, u = a and tonumber(string.format("%.4f", a)), v = b and tonumber(string.format("%.4f", b)) } or false end
+		job.ui = { start = at(ui, su, sv), dest = at(bui, bu, bv) }
 		if not bui then error("dest has no UiMap: " .. tostring(case.dest.map), 0) end
 		if Lib.calculating then Lib:Abort("rover job") end
 		local started = Lib:FindPath(0, 0, 0, bui, bu, bv, function(code, res, _, why)
@@ -529,6 +532,7 @@ local function verbRpoll(payload)
 	if job.route then r.route = job.route end
 	if job.err then r.err = job.err end
 	if job.why then r.why = job.why end
+	if job.ui then r.ui = job.ui end
 	if job.state ~= "running" and job.trace and job.trace.n > 0 then
 		r.trace = WTH.Arr and WTH.Arr(job.trace.list, job.trace.n) or job.trace.list
 	end
