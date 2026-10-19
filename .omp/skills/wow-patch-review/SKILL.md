@@ -15,6 +15,12 @@ bounded, read-only pass over one branch's diff.
 hand back, when the change touches the four classes below. Not for docs-only work, not for a branch
 whose acceptance evidence is already live and cited.
 
+**After (item 720).** A review that passes ends in the merge queue, not a manual integrate: `roadmap queue add N
+--sha <the reviewed tip>` is the approval (refused unless the hand-back is `acceptance: pass` and the tip still
+equals that SHA), and `tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing
+lock. An item whose plan is `auto` was queued at `dispatch end` already - review it before the drain lands it, or
+`roadmap queue drop N` to withhold it. A failing review is not enqueued; brief the follow-up instead.
+
 **How to spawn it.** `task` with `agent: "reviewer"` (read-only, no slice needed), one item per branch:
 
 ```json

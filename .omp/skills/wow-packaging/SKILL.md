@@ -45,6 +45,14 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   *live-surface* stray writes refuse** - `configs/*.conf` (bound into the live worldserver),
   `docker-compose.yml`, a dirty `trinitycore/` tree; a new tool file, a doc edit or a scratch file is
   warned and listed, never a refusal.
+- **Landing normally goes through the merge queue (item 720)**, and the tools above are its manual fallback:
+  `roadmap queue add N` approves a head, `tools/queue/drain` (systemd `wow-merge-queue.path`) replays every
+  queued slice head, builds once (bisecting a failed build), runs `work promote --no-build` + `promotion watch`,
+  and on a failed watch retags `trinitycore:local` from `:prev` and resets `bots` (applied migrations stay
+  applied). Tooling heads merge into `main` + `isolate remove`. `work integrate|promote`, `isolate remove` and
+  the drainer share ONE flock (`$RUNTIME_ROOT/locks/landing.lock`): a manual landing during a drain prints
+  `waiting for the landing lock (held by pid P: …)` and blocks; `--no-wait` exits 3; `promote --check` takes no
+  lock. `tools/queue/drain status` names the holder; `roadmap queue status|log N|drop N` show or withdraw heads.
 - **`patch NNNN` is a frozen vocabulary, not a live file layout.** Citations in docs and skills
   identify the *retired* numbering; `framework/patch-map.tsv` is the frozen map
   (`number`, `old_file`, `subject`, `old_sha`, `new_sha`, `note`; 312 rows) that resolves them, with
