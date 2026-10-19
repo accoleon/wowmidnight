@@ -107,8 +107,8 @@ drives `Unit::_EnterVehicle`'s "reenter in a new seat" path, and an incomplete j
 
 History: `local_sql_fixes/world/2026_09_26_03_world_brutosaur_vehicle.sql` and `..._05_..._ai_seating.sql`
 (items 63, 65) were the workaround; they stay applied (editing re-runs them) and the `bots` migration
-`2026_10_15_01_world_vendor_mount_ride_spellclick.sql` overrides their spellclick/SmartAI rows. Evidence:
-`trinitycore/docs/evidence/vmount550/NOTES.md`. Open: the seat-enter "jump" on summon (item 551).
+`2026_10_15_01_world_vendor_mount_ride_spellclick.sql` overrides their spellclick/SmartAI rows.
+Open: the seat-enter "jump" on summon (item 551).
 
 ### LFG teleport diagnostics: `Result: 6` is a *skipped* teleport, not a failure
 

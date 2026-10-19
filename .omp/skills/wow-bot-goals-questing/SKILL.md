@@ -89,7 +89,6 @@ route (M1); full design and roadmap in
   HAVING h >= 0.5 ORDER BY xp_per_h DESC;
   ```
   The `HAVING` floor matters: a route with seconds of `active_ms` divides into millions of xp/h.
-  Full notes: `docs/evidence/routehist485/NOTES.md` in the `bots` tree.
 
 ### Dungeon guides (item 49's guide slice, patches 0190-0197)
 

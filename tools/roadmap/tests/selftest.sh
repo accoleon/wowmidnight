@@ -660,7 +660,7 @@ budget: 20 min
 roadmap/items.sqlite
 
 ## Prior evidence
-docs/evidence/foo/NOTES.md
+hand-back rev 1
 MD
 BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/items.sqlite"
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
