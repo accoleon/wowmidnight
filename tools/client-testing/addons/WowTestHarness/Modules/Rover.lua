@@ -5,8 +5,8 @@
 -- route.schema object with oracle:"client". Three RPC verbs ride the item-560 `.wth get` bridge:
 --
 --   route <case_id>   start an async job, reply at once {"job":"<n>","state":"running"}
---   rpoll <job>       {"job","state":"running|done|error","route":{...},"err":...,"elapsed_s","why":...,"trace":[...]}
---   rcases            {"count":N,"set":"<name>","faction":"A|H","dispatch":"off|early|late","dispatched":[...]}
+--   rpoll <job>       {"job","state":"running|done|error","route":{...},"err":...,"elapsed_s","why":...,"trace":[...],"speeds":{match,startup,case}}
+--   rcases            {"count":N,"set":"<name>","faction":"A|H","dispatch":"off|early|late","dispatched":[...],"startup":"<case_id>"}
 --   rzone             {"zone","realzone","subzone","minizone","indoors","map","x","y","z"} - the REAL character's (item 687)
 --
 -- The case profile is NEVER in a request (the .wth request limit is 255 bytes); it is read from the
@@ -130,6 +130,8 @@ end
 local dispatch = {}   -- wrapper -> slot {orig, fn}
 Rover.dispatch = "off"  -- off | early (installed before Zygor loaded) | late (Zygor already captured the originals)
 Rover.dispatched = {}   -- the wrapped names, in install order
+Rover.startup = nil     -- the startup profile's case id (client-oracle preload --startup), nil = the real character
+Rover.startupSpeeds = nil  -- LibRover's walk/fly graph key as the first job found it (built at LibRover's startup)
 local TRACE_MAX = 80   -- the default cap; WowTestHarnessRover.trace.max overrides it
 local traceMax, traceSkip = TRACE_MAX, {}
 local trace           -- the running job's {n, seen, list, dropped}, nil when no job runs
@@ -175,7 +177,7 @@ local function installDispatchers(want)
 		local tbl, key = e[1], e[2]
 		local orig = type(tbl) == "table" and tbl[key]
 		if type(orig) == "function" and (not only or only[key]) then
-			local slot = { orig = orig }
+			local slot = { orig = orig, key = key }
 			local w = function(...)
 				local fn = slot.fn
 				if fn and trace then return record(key, (...), fn(...)) end
@@ -188,12 +190,46 @@ local function installDispatchers(want)
 	end
 	Rover.dispatch = zygor and "late" or "early"
 end
+-- LibRover picks the walk or fly variant of its baked graph once, at startup (LibRover-1.0.lua:1413, :1774-1779), from
+-- IsSpellKnown/UnitLevel/IsQuestFlaggedCompleted; outside a job the dispatchers answer the startup profile, so that graph
+-- is the cases' and not the character's (item 687 run 8: Master Riding built a fly graph a no-riding job searched at fly 0)
+local function applyStartup(st)
+	local function has(list, id)
+		id = tonumber(id)
+		for _, v in ipairs(list or {}) do if tonumber(v) == id then return true end end
+		return false
+	end
+	local answer = {
+		UnitLevel = function() return st.level end,
+		IsSpellKnown = function(id) return has(st.known_spells, id) end,
+		IsQuestFlaggedCompleted = function(id) return has(st.completed_quests, id) end,
+	}
+	for _, slot in pairs(dispatch) do
+		if answer[slot.key] then slot.fn = answer[slot.key] end
+	end
+	Rover.startup = st.case or "?"
+end
+Rover.ApplyStartup = applyStartup
 if WTH.AddHandler then
 	WTH.AddHandler("ADDON_LOADED", function(_, loadedAddon)
 		if loadedAddon ~= ADDON_NAME or Rover.dispatch ~= "off" then return end
 		local sv = _G.WowTestHarnessRover
-		if type(sv) == "table" and sv.dispatch then installDispatchers(sv.dispatch) end
+		if type(sv) == "table" and sv.dispatch then
+			installDispatchers(sv.dispatch)
+			if type(sv.startup) == "table" then applyStartup(sv.startup) end
+		end
 	end)
+end
+
+-- "Azeroth=fly,Draenor=walk,..." - the same test as LibRover's cache-variant choice (LibRover-1.0.lua:1777)
+local function speedsKey(Lib)
+	if type(Lib.speeds) ~= "table" then return nil end
+	local parts = {}
+	for world, sp in pairs(Lib.speeds) do
+		if type(sp) == "table" then parts[#parts + 1] = world .. "=" .. (((sp[2] or 0) > 1) and "fly" or "walk") end
+	end
+	table.sort(parts)
+	return table.concat(parts, ",")
 end
 
 -- a patch list: {tbl, key, original}; Install sets, Restore puts every original back (identity).
@@ -483,6 +519,9 @@ function Rover.Start(caseId, staged)
 	job.trace = { n = 0, seen = {}, list = {}, dropped = 0 }
 	trace = job.trace
 
+	-- no job has run yet, so Lib.speeds is still the startup's (or an outside-job update under the same answers)
+	if Rover.startupSpeeds == nil then Rover.startupSpeeds = speedsKey(Lib) or false end
+
 	local ok, err = pcall(function()
 		local restore, ui, su, sv = Rover.Install(case, Lib, ZGV, staged)
 		job.restore = restore
@@ -504,6 +543,11 @@ function Rover.Start(caseId, staged)
 			end
 		end, {}, true, true)
 		if started == false and job.state == "running" then error("findpath_refused", 0) end
+		-- FindPath ran CheckMaxSpeeds under the case's answers (LibRover-1.0.lua:2725): does the startup graph fit them?
+		local mine = speedsKey(Lib)
+		if mine and Rover.startupSpeeds then
+			job.speeds = { match = mine == Rover.startupSpeeds, startup = Rover.startupSpeeds, case = mine }
+		end
 	end)
 	if not ok then
 		finish(job, "error", nil, tostring(err))
@@ -543,6 +587,7 @@ local function verbRpoll(payload)
 	if job.err then r.err = job.err end
 	if job.why then r.why = job.why end
 	if job.ui then r.ui = job.ui end
+	if job.speeds then r.speeds = job.speeds end
 	if job.state ~= "running" and job.trace and job.trace.n > 0 then
 		r.trace = WTH.Arr and WTH.Arr(job.trace.list, job.trace.n) or job.trace.list
 	end
@@ -556,7 +601,8 @@ local function verbRcases()
 	local n = 0
 	for _ in pairs(sv and sv.cases or {}) do n = n + 1 end
 	local r = { count = n, set = sv and sv.set or nil, faction = myFaction(), dispatch = Rover.dispatch,
-		dispatched = WTH.Arr and WTH.Arr(Rover.dispatched, #Rover.dispatched) or Rover.dispatched, trace_max = traceMax }
+		dispatched = WTH.Arr and WTH.Arr(Rover.dispatched, #Rover.dispatched) or Rover.dispatched, trace_max = traceMax,
+		startup = Rover.startup, startup_speeds = Rover.startupSpeeds or nil }
 	local skipped = {}
 	for name in pairs(traceSkip) do skipped[#skipped + 1] = name end
 	table.sort(skipped)
