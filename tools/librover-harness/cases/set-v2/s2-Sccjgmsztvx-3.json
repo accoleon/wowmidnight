@@ -1,0 +1,123 @@
+{
+ "id": "s2-Sccjgmsztvx-3",
+ "purpose": "Sccjgmsztvx (L10 VoidElf DeathKnight) from its live position to guide step 6 of Leveling Guides\\\\Battle for Azeroth (10-70)\\\\Kul Tiras\\\\Tiragarde Sound (10-70) (fill step)",
+ "start": {
+  "map": 0,
+  "x": -8284.72,
+  "y": 684.272,
+  "z": 140.729,
+  "ui": {
+   "area": 1519,
+   "m": 84,
+   "x": 0.5978,
+   "y": 0.2494
+  }
+ },
+ "dest": {
+  "map": 1643,
+  "x": 726.446,
+  "y": -442.831,
+  "z": 0.0,
+  "ui": {
+   "area": 8568,
+   "m": 1161,
+   "x": 0.6557,
+   "y": 0.5075
+  }
+ },
+ "player": {
+  "level": 10,
+  "faction": "Alliance",
+  "race": "VoidElf",
+  "class": "DeathKnight",
+  "known_spells": [
+   42650,
+   47528,
+   55090,
+   77575,
+   130092,
+   207317,
+   343294,
+   376777,
+   1233448,
+   1247378
+  ],
+  "items": {
+   "6948": 1,
+   "38145": 4,
+   "38661": 1,
+   "38662": 1,
+   "38663": 1,
+   "38664": 1,
+   "38665": 1,
+   "38666": 1,
+   "38667": 1,
+   "38668": 1,
+   "38669": 1,
+   "38670": 1,
+   "38671": 1,
+   "38672": 1,
+   "38674": 1,
+   "38675": 1,
+   "210343": 1,
+   "240161": 4
+  },
+  "completed_quests": [
+   58877,
+   58902
+  ],
+  "active_quests": [],
+  "known_taxi_nodes": [
+   2,
+   6,
+   26,
+   27,
+   49,
+   94,
+   100,
+   456,
+   457,
+   582,
+   589,
+   619,
+   620,
+   624
+  ],
+  "cooldowns": {},
+  "bind": {
+   "map": 0,
+   "x": -8868.1,
+   "y": 675.82,
+   "z": 97.9
+  },
+  "auras": [
+   130092,
+   132334,
+   406095
+  ]
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-19T22:52:14Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}
