@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-79 records: 16 guard, 5 obsolete, 34 advisory, 24 enforced.
+80 records: 16 guard, 5 obsolete, 35 advisory, 24 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -77,6 +77,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `pch-blast-radius` | Image builds, recreate and rebuild cost | advisory | — | — |
 | `bot-postcast-check` | Measuring the bot's rotation from a live run | advisory | — | — |
 | `cpp-comments-stale-paths` | Packaging and retired path vocabulary | advisory | — | — |
+| `bot-test-teleport-off-route` | Reading server state, logs and character rows | advisory | — | — |
 | `character-staging-db-gm` | Reading server state, logs and character rows | advisory | — | — |
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
 | `dberrors-one-boot` | Reading server state, logs and character rows | advisory | — | — |
