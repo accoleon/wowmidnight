@@ -24,7 +24,7 @@ The vocabulary is the user's (2026-10-06):
 the corpus was a Warband list, because the template client's battle.net account carries a single
 licence and the launcher fills the credentials from the slice's login.txt.  A slice that adds a
 *second* licence to the client's account makes the picker draw (slice `glue-cap`,
-`docs/evidence/glue-cap/` on branch `slice/glue-cap`), and the realm dialog draws while the realm is
+item 348), and the realm dialog draws while the realm is
 OFFLINE - the three `login-glue` frames below are those screens, their state named by the client's
 own `Logs/General.log` (`Switching to screen="AccountLogin"` covers the picker, which is a popup and
 not a screen of its own; `"RealmListUI"` is the realm dialog).

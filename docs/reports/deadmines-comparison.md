@@ -7,7 +7,7 @@ client build (12.1.0.69933) and the same in-dungeon cap (30 minutes). Sides:
   `25400a6c90`), on our core (`bots` @ `27b67ddceb`), a real player character led by an agent plus
   four player-bots filled by the LFG manager.
 - **FSB** — the standalone stefalwow stack (`docker/Dockerfile.stefalwow`,
-  `docker-compose.stefalwow.yml`), evidence `docs/evidence/stefalwow-fsb-deadmines.md`: a player
+  `docker-compose.stefalwow.yml`), evidence `docs/reports/stefalwow-fsb-deadmines.md`: a player
   owner plus four *creature* hirelings hired by gossip.
 
 ## Not apples-to-apples, and why it still compares

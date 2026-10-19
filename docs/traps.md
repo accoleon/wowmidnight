@@ -157,7 +157,7 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   `44425 Arcane Barrage` (instant, Speed 24, `SPELL_EFFECT_SCHOOL_DAMAGE`) at 14-35 yd gives 583-1450 ms
   of travel. Three spells and four sessions went into that one line; the delivered pair is
   `MBI-327-LAND3-EVIDENCE.txt`, raised out of the `bots` tree to the root repo's
-  `docs/evidence/mbai-h2h/` on 2026-10-08 (item 373).
+  `docs/reports/mbai-h2h/` on 2026-10-08 (item 373).
 - **A ladder's `cast <id> victim` skips *silently* when the bot has no victim, and `.bots teleport` is
   what empties it (2026-10-08, item 327).** The action's target is resolved **before** its guard
   (`BotRotationMgr.cpp:5096-5105`) and an empty `bot->GetVictim()` takes a plain `continue` — no refusal
@@ -669,9 +669,7 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   exit, and the account's own saved variables carry `["Contrast"] = "60"` — one consistent origin.  Treat a
   raised `Contrast` as drift a *running* client can re-acquire (a slice is immune: its launch parks
   third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`
-  and the set `docs/evidence/state-bar-contrast/` — raised out of the release tree's top level on
-  2026-10-08 (item 373); its original branch `slice/bargamma` is pruned, and the 30×1 PPM strips the set
-  names were reaped with the stack, so its sha256 table is their record.
+  (item 330).
 
 - **The client container has no `/etc/machine-id`** — the Burralis launcher reads it as its machine
   identity and exits before drawing anything, and the client image ships none (there is no systemd
@@ -747,8 +745,7 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   one, so every slice cloned from it logs straight past — one `auth.account` row (`1#2`) made it draw,
   with no `Config.wtf` edit and no bnetserver restart, which falsified "the cached licence suppresses
   it"), and the **realm dialog draws only while the realm is OFFLINE** — with the worldserver up the
-  client goes `login` → `charselect` and never shows it (item 348; evidence `docs/evidence/glue-cap/`
-  of branch `slice/glue-cap`).  That is the **converse of the bullet above** (`client-launch-precedes-ui`,
+  client goes `login` → `charselect` and never shows it (item 348, slice `glue-cap`).  That is the **converse of the bullet above** (`client-launch-precedes-ui`,
   where the socket opens and the screens are drawn only afterwards): there the wait is right and the
   click is early; here the wait can never be satisfied, and the frame is the only clock.
 

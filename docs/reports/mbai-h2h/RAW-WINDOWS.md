@@ -9,8 +9,8 @@ top level (`trinitycore/MBI-ARTEFACTS/`, item 373)
 
 | name the EVIDENCE.md uses | archived path | md5 | lines | bytes |
 |---|---|---|---|---|
-| `artefacts/module-boot.log` | `stacks/evidence-archive-20261008-treedocs/docs/evidence/mbai-h2h/artefacts/module-boot.log` | `9feaba74e2ced5288976b2c1a8ff76d5` | 6 | 503 |
-| `artefacts/server-ai-window.log` | `stacks/evidence-archive-20261008-treedocs/docs/evidence/mbai-h2h/artefacts/server-ai-window.log` | `edbcfe71456c67573ab8b3daa7644773` | 400 | 23456 |
+| `artefacts/module-boot.log` | `stacks/evidence-archive-20261008-treedocs/docs/reports/mbai-h2h/artefacts/module-boot.log` | `9feaba74e2ced5288976b2c1a8ff76d5` | 6 | 503 |
+| `artefacts/server-ai-window.log` | `stacks/evidence-archive-20261008-treedocs/docs/reports/mbai-h2h/artefacts/server-ai-window.log` | `edbcfe71456c67573ab8b3daa7644773` | 400 | 23456 |
 
 Two more files that travelled with them are **not** archived because no copy was needed:
 `MBI-SHOTS/CAPTIONS.md` and `MBI-SHOTS/SCENE.md` were byte-identical to this set's own

@@ -94,7 +94,7 @@ reason its top level must keep the no-`.env`/`configs`/`mysql` shape.
 opened by item 371 for the 226 windows / 183 MB the TREE's own `docs/evidence/` still carried, and item
 373 added three more files on 2026-10-08: the two `*.log` of the MBI probe's artefacts and item 328's
 367 KB addon dump, each cited from a `RAW-WINDOWS.md` in the set that owns it (the root repo's
-`docs/evidence/mbai-h2h/` and `docs/evidence/simpcli-verify/`).
+`docs/reports/mbai-h2h/` and `docs/evidence/simpcli-verify/`).
 
 ## Topology
 
@@ -510,8 +510,8 @@ commands with no stack) run them.  The numbers in those tables are **measurement
 provenance in a `# reads:` header**, not guesses: a wrong one is fixed by re-measuring on a live
 client, and an unrecorded coordinate raises rather than resolving to the screen's top edge.
 
-Three rules the recorded flows encode, all measured 2026-10-06 (slice `347-mail`, evidence
-`docs/evidence/347-mail/EVIDENCE.md` of its branch, and slice `347-verify`): which login flow a client
+Three rules the recorded flows encode, all measured 2026-10-06 (item 347, slices `347-mail`
+and `347-verify`): which login flow a client
 shows is a property of its **prefix**, so `enters-world` (the template's: character list only) and
 `first-login` (a fresh prefix's: licence picker + realm dialog) are separate tests - the picker's `key
 Down` on a client that never draws it moves the *character* selection; **a click is a request, not an
@@ -528,8 +528,7 @@ its verdict is the server's, `assert-db ... characters.online`: the harness cann
 that must wait for a login screen has no bar to read, so it waited on `launch`'s bound or on a
 `sleep`; `screen-state.py` now names the account-login screens too - the licence picker (a popup over
 the client's `AccountLogin` state, so the same painting) and the realm dialog (`RealmListUI`) - from
-the frame.  Measured on slice `glue-cap` (2026-10-06, `docs/evidence/glue-cap/` of branch
-`slice/glue-cap`): the picker draws as soon as the client's battlenet account carries a **second
+the frame.  Measured on slice `glue-cap` (2026-10-06, item 348): the picker draws as soon as the client's battlenet account carries a **second
 licence** (the template's `TEST@TEST` has one, so slices cloned from it log straight past; one
 `auth.account` row was enough, no `Config.wtf` edit), and the realm dialog draws only while the realm
 is **OFFLINE** (`realmlist.flag = 2`; with the worldserver up the client goes `login` -> `charselect`

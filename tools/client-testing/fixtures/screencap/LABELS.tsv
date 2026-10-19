@@ -13,7 +13,7 @@ fixtures/screencap/11-glue-licence-picker.jpg	login-glue	the battle.net licence 
 fixtures/screencap/12-glue-licence-picker-row2.jpg	login-glue	the same picker after one Down, the selection bar on row 2
 fixtures/screencap/13-glue-realm.jpg	login-glue	the Realm Selection dialog (RealmListUI), drawn while the realm is OFFLINE
 fixtures/screencap/14-list-fresh-prefix.jpg	character-list	the Warband list of the fresh prefix that drew the glue frames - the control
-../../docs/evidence/mbai-h2h/ours-01-both-bots-at-camp.png	in-world	mbai-h2h cave/snow frame (the older corpus)
-../../docs/evidence/mbai-h2h/ours-02-owner-and-bots.png	in-world	mbai-h2h cave/snow frame (the older corpus)
-../../docs/evidence/mbai-h2h/ours-03-loot-and-talents.png	in-world	mbai-h2h cave/snow frame (the older corpus)
+../../docs/reports/mbai-h2h/ours-01-both-bots-at-camp.png	in-world	mbai-h2h cave/snow frame (the older corpus)
+../../docs/reports/mbai-h2h/ours-02-owner-and-bots.png	in-world	mbai-h2h cave/snow frame (the older corpus)
+../../docs/reports/mbai-h2h/ours-03-loot-and-talents.png	in-world	mbai-h2h cave/snow frame (the older corpus)
 fixtures/screencap/00-not-mapped-black.jpg	unknown	SYNTHETIC: pure black, the window-not-mapped case
