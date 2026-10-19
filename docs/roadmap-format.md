@@ -294,7 +294,7 @@ rebuilt with `verifying` in the lifecycle CHECK, and the `item_verify_plans`/`it
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
 `item N`/`#N` open it with `--if-absent` (an open mark is kept), and the hook refuses a `delegate` without
-`--item` or a `wow_*` Agent call without an item (user 2026-10-09). Main-session-only work: a `main` mark
+`--item` or a `wow_*` Agent call without an item. Main-session-only work: a `main` mark
 holds segments - the UserPromptSubmit hook opens/resumes one when a prompt names exactly one open item and
 closes the session's other open segments, SessionEnd closes the session's, and `record` with no
 mark opens one at the transcript's first prompt naming the item (priced from `usage-history.jsonl`, which
@@ -304,7 +304,7 @@ mark's `pro …` segment into a `run` row (mark → handback) and an `orchestrat
 is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's); when that cost grew by
 $0.01 or more during the run, the row's note says `main session overlapped ($X api-equiv); quota % includes it`
 (user 2026-10-09: note it, do not split it). One deepseek run has two clocks; the **mark row's** (main-session
-hand-off -> take-back) is the run's time (user 2026-10-09), so on `record` the delegate row inside the
+hand-off -> take-back) is the run's time, so on `record` the delegate row inside the
 mark window keeps `usd_api`/calls/tokens, drops `ended_at`/`duration_s` and notes `pi wall clock Ns`. `delegate --item N`
 writes the pi run itself. Both are fail-soft.
 

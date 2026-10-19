@@ -76,12 +76,12 @@ switching specs".
   `/dev/null` in a loop that has not first passed 3 checked iterations**; a loop of N casts checks every
   cast landed (a server log line per cast, or a client read) and aborts on the first miss: use `tools/client-testing/cast-sampler.py <slice> <spell> <n> --char C [--target T]`
   (or the `cast-sample` DSL verb), which does exactly that over the `spells.cast` GO/FAIL lines (item 702).
-- **A bot-behaviour test watches the bot where it already is** (user 2026-10-18, item 571 run 1). Stage the
-  *state* the mechanic reacts to (take away the items it should buy, set the money) and leave the bot on its
-  own route and goal: no `.bots teleport`, `.go`, `.bots goal` or inserted spawn to bring the bot to a place
-  you picked. Pick the bots by a query of where their routes already go, and wait on the mechanic's line for
-  **any** target (`Bot '<n>' vendor [0-9]+`), never one NPC you chose. Read the bot's own route lines while you
-  wait: a matching line at another NPC is the pass, not noise. Item 571 run 1 teleported a level-38 bot to a
+- **A bot-behaviour test counts the bot's real outcome** (user 2026-10-19, item 571 run 1). GM staging -
+  `.bots teleport`, `.go`, `.bots goal`, a spawn, taking items or setting money - is the normal way to reach the
+  state in minutes (user 2026-10-17: "an agent can teleport bots around, set them up in specific locations"), but
+  stage a state the bot's own goal leads to (a place that fits its level and route), and wait on the mechanic's
+  line for **any** target (`Bot '<n>' vendor [0-9]+`), never only the NPC you chose. Read the bot's own route lines
+  while you wait: a matching line at another NPC is the pass, not noise. Item 571 run 1 teleported a level-38 bot to a
   level 1-10 zone because its vendor sold everything, waited only for that vendor, and ignored three real
   buys at the vendors the bot passed on its way back - 27 of 50 minutes in timed-out waits.
   **A bot that misbehaves is a framework defect, never a bot to avoid or patch** (user 2026-10-19, item 571:

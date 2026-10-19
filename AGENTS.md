@@ -133,16 +133,20 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   are one step, taken without being asked: append the evidence and artifacts, set `--what` to what is
   left, and move the lifecycle to the stage the work reached (`delivered` once it is merged/live). The
   lifecycle carries the work stage (in-progress … integrating, integrated, promoting, delivered) so the
-  sessions coordinating through the roadmap see what is in flight (item 602, `docs/roadmap-format.md`);
-  `--what` *replaces* the field, so carry the original "Done when" text forward in it.
+  sessions coordinating through the roadmap see what is in flight (item 602, `docs/roadmap-format.md`).
+  `--what` is the item's current goal and next step: rewrite it from what is true now, re-checked against
+  the record (a baseline or plan the record marks invalid is not carried), never copied forward unread.
 - **A branch an item deliberately left un-integrated is renamed `hold/<name>`, never left in `slice/*`
   and never deleted.** The classifier lists it but keeps it out of the ready set (2026-10-08: item 236's
   closed patch sat in `slice/lfgpending236` for a day, so an unqualified `integrate` would have re-landed
   it), and `prune` never touches it; only `--branches hold/<name>` replays it. `slice/*` branches that
   can neither be replayed nor pruned are the leak `work.sh hygiene` now surfaces.
+- **Simplicity and consistency of the workflow come first** (user, 2026-10-18: "simplicity and consistency
+  of the workflow is paramount, since complex tooling fails far more easily"): prefer the simpler rule or
+  tool over a new mechanism.
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
   digest (4 per round — one AskUserQuestion call, its maximum — options with the tradeoff,
-  recommended marked, answers recorded **verbatim** immediately), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
+  recommended marked, each decision recorded immediately as one line), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
 - **Always ask for clarifications, never assume** (user preference, 2026-10-08): when a task is
   ambiguous or a choice exists, pose it in the digest **through AskUserQuestion** (see
   [`docs/decision-digest.md`](docs/decision-digest.md)) before acting; a guess that needs
