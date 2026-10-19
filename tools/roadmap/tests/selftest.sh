@@ -690,82 +690,9 @@ run "$TOOL" --root "$BR" check; exit_is "check refuses a rev gap" 1 "$RC"; conta
 printf '%s\n' '{"kind": "brief", "num": 999, "rev": 1, "created_at": "x", "source": "", "body": "b"}' >>"$TMP/b1.jsonl"
 run "$TOOL" --root "$TMP/brt2" import "$TMP/b1.jsonl"; exit_is "import refuses an orphan brief" 2 "$RC"
 
-# brief check: the hard gate and the warnings
-run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; exit_is "good brief passes without a plan" 0 "$RC"
-contains "brief check warns without a verification plan" "no live-verification plan" "$OUT"
 "$TOOL" --root "$BR" vplan set 10 --verdict auto --file "$PLAN" >/dev/null
-run "$TOOL" --root "$BR" brief check 10 --file "$GOOD" --agent wow_slice; exit_is "good brief passes" 0 "$RC"; absent "good brief: no warning" "warning" "$OUT"
-run "$TOOL" --root "$BR" brief check 10 --file "$GOOD"; contains "no --agent warns the staging gate was skipped" "staging gate" "$OUT"
-# brief check: a cited NOTES.md with a characters-DB write is a WARNING naming the set and line (item 698)
-NR="$TMP/notes-repo"; mkdir -p "$NR/docs/evidence/badset" "$NR/docs/evidence/goodset"
-# shellcheck disable=SC2016  # literal markdown backticks in the fixture
-printf 'staged it\nthen `UPDATE characters SET primarySpecialization=66` for Andra\n' >"$NR/docs/evidence/badset/NOTES.md"
-printf 'played the rotation at a dummy\n' >"$NR/docs/evidence/goodset/NOTES.md"
-git -C "$NR" init -q -b bots && git -C "$NR" add -A && git -C "$NR" -c user.email=t@t -c user.name=t commit -qm notes
-{ cat "$GOOD"; printf '\nPrior evidence: docs/evidence/badset/NOTES.md, docs/evidence/goodset/NOTES.md, nosuch123\n'; } >"$TMP/cites.md"
-ROADMAP_NOTES_REPO="$NR" run "$TOOL" --root "$BR" brief check 10 --file "$TMP/cites.md" --agent wow_slice; exit_is "a cited bad recipe is a warning, not an error" 0 "$RC"
-contains "the warning names the set and line" "docs/evidence/badset/NOTES.md:2" "$OUT"
-contains "the warning says why" "staging recipe the <engine> rules forbid" "$OUT"
-absent "a clean NOTES draws no warning" "goodset/NOTES.md:" "$OUT"
-for sec in Goal Files Acceptance "Do not touch"; do
-    python3 - "$GOOD" "$TMP/bad.md" "$sec" <<'PY'
-import re, sys
-body = open(sys.argv[1]).read()
-parts = re.split(r"(?m)^(?=## )", body)
-open(sys.argv[2], "w").write("".join(p for p in parts if not p.startswith("## " + sys.argv[3])))
-PY
-    run "$TOOL" --root "$BR" brief check 10 --file "$TMP/bad.md"
-    exit_is "missing $sec fails" 1 "$RC"; contains "names $sec" "## $sec" "$OUT"
-done
-sed 's/expected/result/' "$GOOD" >"$TMP/bad.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/bad.md"; exit_is "Acceptance without expected fails" 1 "$RC"; contains "names expected" "expected" "$OUT"
-python3 - "$GOOD" "$TMP/bad.md" <<'PY'
-import re, sys
-b = open(sys.argv[1]).read()
-open(sys.argv[2], "w").write(re.sub(r"(?s)```.*?```", "run it, expected: ok", b))
-PY
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/bad.md"; exit_is "Acceptance without a command fails" 1 "$RC"; contains "names the command" "no command" "$OUT"
-sed 's/^## Do not touch/## Do-not-touch/' "$GOOD" >"$TMP/alt.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/alt.md"; exit_is "Do-not-touch spelling accepted" 0 "$RC"
-python3 - "$GOOD" "$TMP/warn.md" <<'PY'
-import re, sys
-b = open(sys.argv[1]).read()
-b = re.sub(r"(?s)## Source map.*?(?=## )", "", b)
-b = re.sub(r"(?s)## Prior evidence.*", "", b)
-open(sys.argv[2], "w").write(b)
-PY
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/warn.md"; exit_is "warnings do not fail" 0 "$RC"
-contains "warns without Source map" "Source map" "$OUT"; contains "warns without Prior evidence" "Prior evidence" "$OUT"
 run "$TOOL" --root "$BR" brief set 10 --file "$GOOD" >/dev/null
-run "$TOOL" --root "$BR" brief check 10; exit_is "check N reads the latest rev" 0 "$RC"
-
-# the staging gate (item 626): a wow_slice brief is staged by GM, budgeted, and has no long window
-python3 - "$GOOD" "$TMP/nostage.md" <<'PY'
-import re, sys
-b = open(sys.argv[1]).read()
-open(sys.argv[2], "w").write(re.sub(r"(?s)## Staging.*?(?=## )", "", b))
-PY
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nostage.md" --agent wow_tooling; exit_is "no Staging is fine for wow_tooling" 0 "$RC"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nostage.md" --agent wow_slice; exit_is "wow_slice without Staging fails" 1 "$RC"; contains "names Staging" "## Staging" "$OUT"
-sed 's/^budget: 20 min$/budget: 40 min/' "$GOOD" >"$TMP/over.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/over.md" --agent wow_slice; exit_is "budget over 35 fails" 1 "$RC"; contains "names the budget" "budget 40 min is over 35" "$OUT"
-sed 's/^budget: 20 min$/budget: 35 min/' "$GOOD" >"$TMP/edge.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/edge.md" --agent wow_slice; exit_is "budget of exactly 35 passes" 0 "$RC"
-sed '/^budget: 20 min$/d' "$GOOD" >"$TMP/nobudget.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nobudget.md" --agent wow_slice; exit_is "Staging without budget fails" 1 "$RC"; contains "names budget" "budget: N min" "$OUT"
-python3 - "$GOOD" "$TMP/nofence.md" <<'PY'
-import sys
-b = open(sys.argv[1]).read()
-open(sys.argv[2], "w").write(b.replace("```\n.go xyz -100 200 50 0\n.bots tele Marvin\n```", "teleport the bot with `.go xyz`"))
-PY
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/nofence.md" --agent wow_slice; exit_is "Staging without a fenced GM block fails" 1 "$RC"; contains "names the fence" "no fenced block of GM commands" "$OUT"
-sed 's/^Do the thing.$/Do the thing. Window A ~25 min, window B 20-25 min./' "$GOOD" >"$TMP/window.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/window.md" --agent wow_slice; exit_is "a 25-min window anywhere fails" 1 "$RC"; contains "names the window" "25-min window/watch is over 10" "$OUT"
-# shellcheck disable=SC2016  # the backticks are literal markdown
-sed 's/^Do the thing.$/Do the thing; watch 3 min, then `tools\/observe\/observe s logs --since 30 min`./' "$GOOD" >"$TMP/short.md"
-run "$TOOL" --root "$BR" brief check 10 --file "$TMP/short.md" --agent wow_slice; exit_is "a 3-min watch and an observe path pass" 0 "$RC"
-"$TOOL" --root "$BR" brief set 10 --file "$TMP/nostage.md" >/dev/null
-run "$TOOL" --root "$BR" brief check 10 --agent wow_slice; exit_is "check N --agent gates the latest rev" 1 "$RC"
+printf '%s\n' "## Goal" "another rev" | "$TOOL" --root "$BR" brief set 10 --file - >/dev/null
 "$TOOL" --root "$BR" brief set 10 --file "$GOOD" >/dev/null
 
 # schema 7 (item 572): exact model id, cache tokens, denials, per-model split
@@ -826,7 +753,6 @@ for v in ready status launch end clear prompt-context; do contains "dispatch --h
 D=("$TOOL" --root "$DR" dispatch)
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready without a brief is refused" 2 "$RC"; contains "names the missing brief" "no brief" "$OUT"
 printf '%s\n' "## Goal" "only a goal" | "$TOOL" --root "$DR" brief set 10 --file - >/dev/null
-run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready with a failing brief is refused" 2 "$RC"; contains "names the check failure" "fails \`brief check\`" "$OUT"
 run "${D[@]}" ready 13 --agent wow_slice --model sonnet; exit_is "ready on a terminal item is refused" 2 "$RC"
 for n in 10 11 12 15 16; do "$TOOL" --root "$DR" brief set "$n" --file "$GOOD" >/dev/null; done
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready without a verification plan is refused (item 611)" 2 "$RC"
@@ -882,12 +808,6 @@ contains "dispatch changes refresh the status line now (item 574)" "refresh" "$(
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready from review is refused" 2 "$RC"
 printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
 contains "prompt-context for review" "ASK the user (AskUserQuestion naming item 10" "$(cat "$TMP/pc.out")"
-contains "prompt-context for review without an audit (item 724)" "audit: none (run tools/review-audit/review-audit item 10 --save first)" "$(cat "$TMP/pc.out")"
-mkdir -p "$RUNTIME_ROOT/roadmap/audits"
-printf '%s' '{"headline": "audit: waits 79% (36.4/45.8 min), 2 UNTRACED claims, 1 acceptance edits"}' >"$RUNTIME_ROOT/roadmap/audits/10.json"
-printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
-contains "prompt-context carries the audit headline (item 724)" "dispatch=review -> audit: waits 79% (36.4/45.8 min), 2 UNTRACED claims" "$(cat "$TMP/pc.out")"
-rm -f "$RUNTIME_ROOT/roadmap/audits/10.json"
 "$TOOL" --root "$DR" dump >"$TMP/dd1.jsonl"
 contains "dump carries the dispatch row" '"kind": "dispatch"' "$(cat "$TMP/dd1.jsonl")"
 DR2="$TMP/dr2"; mkdir -p "$DR2"; "$TOOL" --root "$DR2" import "$TMP/dd1.jsonl" >/dev/null
@@ -926,7 +846,7 @@ check "a failed run is ready-for-review (item 602)" "ready-for-review" "$("$TOOL
 
 # prompt-context: ready / none (no brief, failing brief)
 printf '%s' '{"prompt": "work on 16"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
-contains "prompt-context for ready" "dispatch=ready (brief rev 1, brief + vplan gates pass now) -> tell the user /dispatch 16 and stop" "$(cat "$TMP/pc.out")"
+contains "prompt-context for ready" "dispatch=ready (brief rev 1, vplan gate passes now) -> tell the user /dispatch 16 and stop" "$(cat "$TMP/pc.out")"
 # item 571: a row readied before a gate tightened (here: its plan gone) is reported STALE, never "pass"
 sqlite3 "$DR/roadmap/items.sqlite" "CREATE TABLE vp16 AS SELECT * FROM item_verify_plans WHERE num=16; DELETE FROM item_verify_plans WHERE num=16"
 printf '%s' '{"prompt": "item 16"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
@@ -935,10 +855,7 @@ contains "a stale ready row is never sent to /dispatch" "do NOT tell the user /d
 contains "status flags a stale ready row" "STALE (launch will refuse)" "$("${D[@]}" status 16)"
 sqlite3 "$DR/roadmap/items.sqlite" "INSERT INTO item_verify_plans SELECT * FROM vp16; DROP TABLE vp16"
 printf '%s' '{"prompt": "#15 please"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
-contains "prompt-context for none with a passing brief" "dispatch=none, brief rev 1 check pass" "$(cat "$TMP/pc.out")"
-printf '%s\n' "## Goal" "x" | "$TOOL" --root "$DR" brief set 15 --file - >/dev/null
-printf '%s' '{"prompt": "#15 please"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
-contains "prompt-context for none with a failing brief" "check FAIL (missing section \`## Files\`) -> grill + write the brief" "$(cat "$TMP/pc.out")"
+contains "prompt-context for none with a brief" "dispatch=none, brief rev 1 -> confirm with the user" "$(cat "$TMP/pc.out")"
 NB="$TMP/nb"; mkdir -p "$NB"; "$TOOL" --root "$NB" import "$TMP/dfix.jsonl" >/dev/null
 "$TOOL" --root "$NB" dispatch prompt-context <<<'{"prompt": "look at item 12"}' >"$TMP/pc.out"
 contains "prompt-context for no brief" "item 12: no brief -> grill + write the brief" "$(cat "$TMP/pc.out")"

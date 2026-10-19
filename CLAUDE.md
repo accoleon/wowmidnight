@@ -19,7 +19,7 @@ Human-only views (never in the model's context): `/roadmap`, `/wstatus`, `/traps
 `.claude/skills/wow-ui` mod) and the status line (`tools/hooks/statusline.sh`: live-vs-`bots` drift,
 active slices, open items). Do not re-run those for the human; fetch single records on demand instead.
 
-## Cost routing (user, 2026-10-09: "it's really for reducing cost"; deepseek "has been very economical, but if the tasks can be done within the claude pro subscription, it might be cheaper")
+## Cost routing (user, 2026-10-10: "prefer to use a claude subagent if there is usage remaining, and when the the estimated rate of usage will allow for efficient use before reset. use deepseek only when the estimated usage/rate of usage will hit claude usage limits.")
 
 The human is on Claude Max 5x (user, 2026-10-13: upgraded from Pro): Claude tokens are still the budget, a
 full day of work is the goal. `usage` percentages are of the current plan's windows; the per-run 5h figures
@@ -31,8 +31,7 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   the choice in one line. **Default to a Claude subagent** (`wow_slice`, `wow_tooling`; sonnet when the
   task needs judgement) whenever quota is left and the projected rate of use fits before the reset;
   quota that resets unused is wasted. **Use deepseek only when** the projection (current % + the queued
-  work's estimate) would hit the 5h or weekly limit before it resets. Never fan out
-  Explore/general-purpose agents for a search Grep/Glob answers directly.
+  work's estimate) would hit the 5h or weekly limit before it resets.
 - **The deepseek route** (the overflow valve): `tools/delegate/delegate <agent> "<brief>"` - pi on
   `deepseek/deepseek-flash` (~$0.001/turn, billed outside Claude). Run it with Bash
   `run_in_background: true` and `timeout` unset; you are notified when it ends and read only its
@@ -41,9 +40,8 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   a background `claude -p` on `~/.claude-personal` (agent `.claude/agents/<agent>.md`, model = `--model`,
   else the agent's, else sonnet), billed to the Max plan, run with `run_in_background: true`. It takes
   **no task text**: the task is the item's brief, `tools/roadmap/roadmap brief show N` (versioned in
-  `item_briefs`; `brief set N --file F`, `edit`, `log`). `brief check N` is the hard gate - Goal, Files,
-  Acceptance (a command + its expected output), Do not touch; warns without Source map / Prior
-  evidence - and delegate refuses to launch (exit 2) while it fails. The run saves its hand-back as
+  `item_briefs`; `brief set N --file F`, `edit`, `log`); delegate refuses to launch (exit 2) without
+  one. The run saves its hand-back as
   the next rev (`--source handback`); read that, not the transcript, to brief the follow-up. It runs
   with `bypassPermissions` (user 2026-10-16: an allow-list miss in `-p` stalls silently); the PreToolUse
   hook still enforces the contract, `wow_tooling` is refused without a worktree `--cwd`, and any denial
@@ -56,14 +54,15 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   otherwise; the merge queue `tools/queue/drain` lands it with the slice's stack still held - no reap, no manual
   integrate; nothing is enqueued unreviewed); flow in
   `.omp/skills/wow-roadmap/SKILL.md`.
-- **A tooling change gets its own worktree first**, for either route:
-  `git worktree add .claude/worktrees/<name> -b tooling/<name>` (then `--cwd` for delegate, or name the
-  path in the Agent brief).
 - **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
   its expected output, what not to touch. A vague brief costs a second run and a review. A port brief
   carries the **source map** (file:line and function names in the source core, located by the main
   session with `rg`), and a follow-up run's brief cites the previous run's `docs/evidence/<set>/NOTES.md`
   (item 452: late source reads were 14-25% of slice context, and item 448's five runs re-read the same code).
+  A **re-brief** states what the previous run actually did (from its transcript, the slice's logs and the
+  diff, not its hand-back) and what the new brief changes because of it (user 2026-10-19, replacing the
+  `brief check` gate: 571 and 687 went through 29 and 34 brief revs, re-sent without anyone looking at
+  what the runs did).
 - **Every delegated run names its item**: `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
   the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
@@ -92,9 +91,7 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   `Server.log`/`Bots.log` (`tools/observe/observe <slice> logs --match count --grep RE`), and the branch's
   code (`git show`). A number in the evidence that no tool output in the transcript produced is fabricated
   until shown otherwise, and the review says so; a run that mostly waited is reported as such, whatever its
-  hand-back says. The first pass is mechanical (item 724): `## Review audit` in the hand-back /
-  `tools/review-audit/review-audit item N` lists the waits, the untraced claims (Uk) and the edits to
-  pre-existing acceptance files (Ak); the approval question names each one or `queue add` is refused.
+  hand-back says.
 - **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
   quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
 - **One item per main session** (user, 2026-10-15, item 458: "Fresh session per item"): every turn
@@ -102,9 +99,6 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   context (`tools/usage/transcript-audit --main --turns`). When an item lands, end the session and start
   the next item fresh; the roadmap record is the hand-off. Work still running in the background (a slice
   awaiting review/promote) is the exception - finish it first, then say the session should end.
-- **Read narrow**: `roadmap show <id>` not `list`, `observe … --match count` before a log dump,
-  `offset/limit` on the big docs, `--help`/`--ops` instead of reading `stack.sh`/`client.sh`/`dev-loop.sh`
-  (80+ KB each).
 - **Verify a command by exit status and a grep**, not by reading whole outputs back. That rule is for
   *your own* commands, never a substitute for **reviewing a delegate's run** (user 2026-10-18, item 687:
   six runs were approved from counts while the comparison's baseline had been invalid since run 2, and the

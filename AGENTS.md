@@ -97,9 +97,10 @@ live mysqld once; `docs/traps.md`). Relocation: `tools/stack/runtime-relocate.sh
    (kernel-global, follows the *host's* focus) and `wtype` is no substitute. The one exception is the opt-in
    `./client.sh <slice> display wayland` mode (binds the compositor socket, never a device). Mechanism:
    [`docs/client-input-isolation.md`](docs/client-input-isolation.md).
-6. **One slice per item owns its acceptance** (user, 2026-09-30): the live acceptance run ships inside
-   the same slice that writes the code, never as a later verification pass. A slice agent's runtime cap
-   is 50 minutes and it is a hard kill — commit early, keep evidence in a file inside the slice.
+6. **A slice agent's runtime is capped at 50 minutes**, because slices sat idle without observing anything:
+   many in-game states are only visible in the logs, and the agent either never enabled the relevant
+   logging or watched for events that were never logged. Commit early and keep the evidence in a file
+   inside the slice.
 
 ## Current status (run these; never trust a snapshot)
 
@@ -123,7 +124,7 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   hold and flags stale stacks, `./stack.sh rm --stale <hours>` sweeps them (bots online = kept, held =
   skipped); the session-start hook (2 h) and `stack.sh new` (3 h) sweep too. Leftovers each hold a
   datadir and three containers.
-- **A readied item is dispatched by the human** (item 574): `roadmap dispatch ready N` after the brief passes,
+- **A readied item is dispatched by the human** (item 574): `roadmap dispatch ready N` once the brief is written,
   the user runs `/dispatch N`, the run comes back as `review`/`failed`; the main session reads the hand-back,
   integrates, records and `dispatch clear`s (`.omp/skills/wow-roadmap/SKILL.md`, `docs/roadmap-format.md`).
 - **Root-repo tooling is not slice work** (`tools/**`, `dev-tools/**`, `docs/**`, `.omp/**`) — the main
@@ -146,11 +147,7 @@ cat it). Full set (build/deploy, DB, bot state, the quest-defect ledger, GM cons
   tool over a new mechanism.
 - **Ask the user with the decision digest**: every choice needing their call is a batched question
   digest (4 per round — one AskUserQuestion call, its maximum — options with the tradeoff,
-  recommended marked, each decision recorded immediately as one line), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
-- **Always ask for clarifications, never assume** (user preference, 2026-10-08): when a task is
-  ambiguous or a choice exists, pose it in the digest **through AskUserQuestion** (see
-  [`docs/decision-digest.md`](docs/decision-digest.md)) before acting; a guess that needs
-  reversing is more expensive than the question.
-- **Reading order for a new task:** this contract → `tools/roadmap/roadmap list` for
-  what is open → the skill for the subsystem → `docs/operations.md` / `docs/traps.md` when running or
-  debugging.
+  recommended marked), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
+- **Ask before implementing** (user, 2026-10-08: "always ask me for clarifications, decisions, and scope
+  out the task before actually implementing"): pose them in the digest **through AskUserQuestion** (see
+  [`docs/decision-digest.md`](docs/decision-digest.md)).

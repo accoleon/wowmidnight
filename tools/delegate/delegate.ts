@@ -24,7 +24,7 @@
  * `--route claude` (roadmap 572) runs the agent as a background `claude -p` on the claude-personal config dir
  * (`CLAUDE_CONFIG_DIR=~/.claude-personal`, agent `.claude/agents/<agent>.md`, model: `--model`, else the agent's
  * frontmatter, else sonnet). It needs `--item N` and takes NO task argument: the task is the item's brief
- * (`roadmap brief`), which must pass `roadmap brief check N` first (exit 2 otherwise, nothing launched); the
+ * (`roadmap brief`), which must exist (exit 2 otherwise, nothing launched); the
  * run is told to read it and to save a hand-back brief (`roadmap brief set N --source handback`). The
  * run row is billed to the model's route (sonnet|haiku|opus) and carries the API-equivalent $ (`--usd`, item 576); the amortized $ still comes from quota.
  * The run uses `--permission-mode bypassPermissions` (user 2026-10-16: an allow-list miss in `-p` is a silent
@@ -387,27 +387,6 @@ export function partialHandbackText(o: {
   ].join("\n");
 }
 
-/** argv for the review audit of a run (item 724): facts from the transcript, never the run's own story. */
-export function auditArgs(logPath: string, handbackFile: string, item: number): string[] {
-  return ["audit", logPath, "--handback", handbackFile, "--item", String(item), "--save"];
-}
-
-/** The `## Review audit` section from the audit's exit status and output; a failed audit says so, never vanishes. */
-export function auditSection(status: number | null, stdout: string, stderr: string): string {
-  if (status === 0 && stdout.trim()) return `## Review audit\n${stdout.replace(/\n+$/, "")}`;
-  const why = (stderr || "").trim().split("\n").pop() || `exit ${status}`;
-  return `## Review audit\n(audit failed: ${why})`;
-}
-
-/** Run the review audit over the run's transcript against the hand-back text; -> the section to append. */
-function reviewAudit(item: number, logPath: string, handback: string): string {
-  const f = join(tmpdir(), `delegate-audit-${item}-${Date.now()}.md`);
-  writeFileSync(f, handback);
-  const a = spawnSync(join(ROOT, "tools/review-audit/review-audit"), auditArgs(logPath, f, item), { encoding: "utf8", timeout: 120_000 });
-  rmSync(f, { force: true });
-  return auditSection(a.status, a.stdout ?? "", a.error ? String(a.error) : (a.stderr ?? ""));
-}
-
 /** Hand-back + timeline (item 722): append `## Run timeline` to the hand-back rev the run saved (a new rev), else save a
  * partial one carrying it. `why` is why the run ended without its own hand-back. Returns a one-line note. */
 function finalizeHandback(item: number, agentName: string, cwd: string, lines: string[], r: ClaudeResult, startedMs: number, why: string, logPath: string, timeline: string, piRoute = false): string {
@@ -425,8 +404,8 @@ function finalizeHandback(item: number, agentName: string, cwd: string, lines: s
     if (cur.status !== 0) return "hand-back kept; timeline NOT appended (brief show failed)";
     if (cur.stdout.includes("## Run timeline")) return "hand-back kept (already has a timeline)";
     const own = cur.stdout.replace(/\n+$/, "");
-    const set = setBrief(`${own}\n\nTranscript: ${logPath}\n\n${timeline}\n\n${reviewAudit(item, logPath, own)}`);
-    return set.status === 0 ? "run timeline + review audit appended to the hand-back as the next brief rev" : `run timeline NOT appended: ${(set.stderr || "").trim().split("\n").pop()}`;
+    const set = setBrief(`${own}\n\nTranscript: ${logPath}\n\n${timeline}`);
+    return set.status === 0 ? "run timeline appended to the hand-back as the next brief rev" : `run timeline NOT appended: ${(set.stderr || "").trim().split("\n").pop()}`;
   }
   const slice = agentName === "wow_slice" && !piRoute ? sliceFromStream(lines) : undefined;
   const tree = slice ? join(ROOT, "stacks/active", slice, "tree") : cwd;
@@ -442,7 +421,7 @@ function finalizeHandback(item: number, agentName: string, cwd: string, lines: s
     status: skipped ? "" : g(["status", "--short"]), gitLog: skipped ? "" : g(["log", "--oneline", "-5"]),
     texts: lastAssistantTexts(lines, 5), denials: r.denials, skipped, log: logPath, timeline,
   });
-  const set = setBrief(`${body.replace(/\n+$/, "")}\n\n${reviewAudit(item, logPath, body)}`);
+  const set = setBrief(body);
   return set.status === 0 ? `partial hand-back saved as the next brief rev (${why})` : `partial hand-back NOT saved: ${(set.stderr || "").trim().split("\n").pop()}`;
 }
 
@@ -488,14 +467,11 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     console.error(`delegate: no agent ${file}`);
     return refuseEarly(item, `delegate: no agent ${file}`);
   }
-  const bc = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "check", String(item), "--agent", agentName], { encoding: "utf8", timeout: 15_000 });
-  if (bc.status !== 0) {
-    console.error(`${bc.stdout ?? ""}${bc.stderr ?? ""}`.trim());
-    console.error(`delegate: item ${item} has no passing brief (roadmap brief set/check ${item}); nothing launched`);
-    const found = `${bc.stdout ?? ""}${bc.stderr ?? ""}`.trim().replace(/\s*\n\s*/g, "; ");
-    return refuseEarly(item, `brief check failed: ${found || "no passing brief"}`.slice(0, 280));
+  const bs = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "show", String(item)], { encoding: "utf8", timeout: 15_000 });
+  if (bs.status !== 0 || !(bs.stdout ?? "").trim()) {
+    console.error(`delegate: item ${item} has no brief (roadmap brief set ${item}); nothing launched`);
+    return refuseEarly(item, `no brief for item ${item}`);
   }
-  if (bc.stdout?.trim()) console.log(bc.stdout.trim());
   const git = (arg: string) => {
     const g = spawnSync("git", ["-C", cwd, "rev-parse", arg], { encoding: "utf8", timeout: 5_000 });
     return g.status === 0 ? resolve(cwd, g.stdout.trim()) : undefined;

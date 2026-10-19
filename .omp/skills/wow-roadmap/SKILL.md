@@ -22,8 +22,7 @@ tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
 tools/roadmap/roadmap record 234 --lifecycle delivered --append-evidence "…"   # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1 --depends-on 12            # priority 1..5; waits on #12
 tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
-tools/roadmap/roadmap brief set 572 --file b.md   # the versioned task brief a delegated run reads (new rev); show|edit|log|check
-tools/roadmap/roadmap brief check 572         # hard gate: Goal, Files, Acceptance (command + expected), Do not touch
+tools/roadmap/roadmap brief set 572 --file b.md   # the versioned task brief a delegated run reads (new rev); show|edit|log
 tools/roadmap/roadmap next-id                 # next free item number
 tools/roadmap/roadmap stats                   # counts per region / lifecycle
 tools/roadmap/roadmap vocab                   # the closed enums, record fields and columns, as data
@@ -39,8 +38,8 @@ see what is taken. The UserPromptSubmit hook prints one `[roadmap] item N: …` 
 act on it. `work on N` **claims** the item (`open → in-progress`, `ready-for-review → reviewing`); a line saying the
 item is `held` means another session may own it - ask the user before touching it.
 
-1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
-   `roadmap brief set N --file F`, gate `roadmap brief check N --agent A`). Never delegate writing the brief.
+1. **No brief, or a weak one**: grill the user, write the brief (always the main session:
+   `roadmap brief set N --file F`). Never delegate writing the brief.
    **Dependencies come first** (item 571, user 2026-10-19: "i asked to be grilled so why this simple workflow
    issue was never detected?"). Before any design question, name every subsystem the acceptance *uses*, not
    only the one it changes: travel/routing (a bot that walks anywhere), death recovery, goals/guide selection,
@@ -56,8 +55,7 @@ item is `held` means another session may own it - ask the user before touching i
    fires within minutes; **the counterfactual** - the same staging with one toggle that must *not* produce the
    line; **the time budget** - minutes of live run. Acceptance is staged by GM by default ("Staged by GM"):
    state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
-   become `## Staging` - a fenced block of the GM commands and `budget: N min` - and `brief check --agent
-   wow_slice` refuses a brief without them, a budget over 35 min, or any window/watch over 10 min.
+   go into the brief.
    A trigger that **casts from a client** names the cast sampler (item 702), never a raw `client.sh key` loop:
    `tools/client-testing/cast-sampler.py <slice> <spell> <N> [--target NAME]` (or `cast-sample <spell> <N>` in a
    `.test`) judges every cast by its `spells.cast GO|FAIL` Server.log line and exits 1 on the first miss; the
@@ -98,10 +96,6 @@ item is `held` means another session may own it - ask the user before touching i
    hand-back says. Every evidence number must match a tool output in the transcript or a raw log line you counted
    yourself; one that matches neither is reported as **fabricated**. A run whose timeline is mostly waiting is
    reported as idle, and its re-brief targets why (a script it waited on, a missing staging step), not the code.
-   **Start from `## Review audit`** (item 724; `tools/review-audit/review-audit item N` re-runs it): the waits,
-   each claim traced to a tool-output line or `Uk UNTRACED`, and each `Ak` edit to a pre-existing acceptance file.
-   Check every Uk/Ak yourself (the transcript, the raw log) and name each one, with what you found, in the
-   approval question; the hook refuses `queue add` until every label is named (`tools/review-audit/README.md`).
    (a) Read the hand-back (`roadmap brief show N`, the newest rev) and `git show --stat` of the branch - where the
    review starts, not what it is. (b) **A review is analysis** (user 2026-10-18, item 687: "the main session was
    not reviewing anything"; item 664: "it needs to be a competent reviewer, all work from dispatches need to be

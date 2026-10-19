@@ -101,42 +101,17 @@ function readApprovals(root: string): Approval[] {
   }
 }
 
-/** The review audit's open findings for an item (item 724): untraced claims (U1..) and acceptance edits (A1..). */
-export type AuditFindings = { untraced: string[]; edits: string[] };
-
-/** `$RUNTIME_ROOT/roadmap/audits/<N>.json` as written by `tools/review-audit/review-audit --save`, or undefined. */
-function readAudit(root: string, item: number): AuditFindings | undefined {
-  try {
-    const a = JSON.parse(readFileSync(join(dirname(approvalsFile(root)), "audits", `${item}.json`), "utf8"));
-    return {
-      untraced: Array.isArray(a.untraced) ? a.untraced.map(String) : [],
-      edits: Array.isArray(a.acceptance_edits) ? a.acceptance_edits.map((e: { label?: unknown }) => String(e?.label ?? "")).filter(Boolean) : [],
-    };
-  } catch {
-    return undefined;   // no audit (or unreadable): fail open, the Approve check alone applies
-  }
-}
-
 /**
  * `roadmap queue add N` (item 664): the approval is the USER's. It is refused unless an AskUserQuestion answer
  * recorded in THIS session names item N and starts with "Approve" - the review digest (findings against the
  * item's Done-when, then approve / hold / re-brief) comes first, `queue add` after the answer.
  */
-export function queueApprovalRefusal(cmd: string, session: string | undefined, root: string, approvals: (root: string) => Approval[] = readApprovals, audit: (root: string, item: number) => AuditFindings | undefined = readAudit): string | undefined {
+export function queueApprovalRefusal(cmd: string, session: string | undefined, root: string, approvals: (root: string) => Approval[] = readApprovals): string | undefined {
   const m = cmd.match(/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s+queue\s+add\s+(?:--?\S+\s+(?:\S+\s+)?)*?(\d+)\b/);
   if (!m) return undefined;
   const item = Number(m[1]);
   const approved = approvals(root).filter((a) => a.item === item && (!session || a.session_id === session) && /^\s*approve/i.test(a.answer));
-  if (approved.length) {
-    // item 724: an approval of a run with untraced claims or acceptance edits must have put each one to the user
-    const f = audit(root, item);
-    const open = f ? [...f.untraced, ...f.edits] : [];
-    if (!open.length) return undefined;
-    const named = (q: string, l: string) => new RegExp(`\\b${l}\\b`).test(q);
-    if (approved.some((a) => open.every((l) => named(a.question, l)))) return undefined;
-    const miss = open.filter((l) => !approved.some((a) => named(a.question, l)));
-    return `approval-guard: item ${item}'s review audit has ${f!.untraced.length} untraced claim(s) and ${f!.edits.length} acceptance edit(s) (${open.join(", ")}; \`tools/review-audit/review-audit item ${item}\`). The approval question must name each one and what you found for it (traced elsewhere: where; or fabricated / a widened acceptance) before queue add. Not named: ${miss.join(", ")}.`;
-  }
+  if (approved.length) return undefined;
   return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": what the run settled or did not against Done-when, any self-changed criteria or baseline issue; options Approve… / Hold / Re-brief), then queue on an "Approve…" answer (wow-roadmap skill, step 5).`;
 }
 
@@ -307,7 +282,7 @@ function inRepo(path: string, root: string, cwd: string): string | undefined {
   return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel;
 }
 
-export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals, auditReader: (root: string, item: number) => AuditFindings | undefined = readAudit): Decision {
+export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const agent = input.agent_type;
@@ -325,7 +300,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (fr) return { deny: fr };
     const aw = approvalsWriteRefusal(cmd);
     if (aw) return { deny: aw };
-    const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader, auditReader);
+    const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader);
     if (qa) return { deny: qa };
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)

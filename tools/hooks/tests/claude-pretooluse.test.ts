@@ -209,30 +209,3 @@ describe("queue add approval guard (item 664)", () => {
     expect(denied(w)).toContain("approval-guard");
   });
 });
-
-describe("queue add needs the review audit's findings named (item 724)", () => {
-  const root = process.cwd();
-  const row = (question: string) => ({ ts: "t", session_id: "s1", item: 664, question, answer: "Approve (Recommended)" });
-  const bash = (rows: ReturnType<typeof row>[], audit: { untraced: string[]; edits: string[] } | undefined) =>
-    decide({ cwd: root, tool_name: "Bash", tool_input: { command: "tools/roadmap/roadmap queue add 664 --sha abc" }, session_id: "s1" },
-      root, undefined, () => rows, () => audit);
-  const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
-  const two = { untraced: ["U1", "U2"], edits: [] };
-
-  test("an approval naming only some untraced claims is refused, naming the rest", () => {
-    const d = denied(bash([row("item 664: U1 traced at 01:53 PASS line. Approve?")], two));
-    expect(d).toContain("approval-guard: item 664's review audit has 2 untraced claim(s)");
-    expect(d).toContain("Not named: U2.");
-    expect(denied(bash([row("item 664: U12 fabricated. Approve?")], two))).toContain("Not named: U1, U2.");   // U12 is not U1
-  });
-  test("an approval naming every finding passes; a blanket dismissal does not", () => {
-    expect(bash([row("item 664: U1 traced (PASS line), U2 fabricated -> noted. Approve?")], two)).toBeUndefined();
-    expect(bash([row("item 664: A1 widened the bound 3000->6000 ms. Approve?")], { untraced: [], edits: ["A1"] })).toBeUndefined();
-    expect(denied(bash([row("item 664 UNTRACED: none valid (all prose). Approve?")], two))).toContain("Not named: U1, U2.");
-  });
-  test("acceptance edits are required too; no audit or a clean one fails open", () => {
-    expect(denied(bash([row("item 664: U1, U2 checked. Approve?")], { untraced: ["U1", "U2"], edits: ["A1"] }))).toContain("Not named: A1.");
-    expect(bash([row("item 664 Approve?")], undefined)).toBeUndefined();
-    expect(bash([row("item 664 Approve?")], { untraced: [], edits: [] })).toBeUndefined();
-  });
-});

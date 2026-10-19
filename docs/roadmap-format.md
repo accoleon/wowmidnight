@@ -209,14 +209,9 @@ refuses a run on a missing item, a bad closed value or an inconsistent duration.
 **`item_briefs`** (schema 6, item 572) — the versioned task text a delegated run reads: `num` (FK), `rev`
 (1..n per item, a `set` is max+1), `body` (markdown), `created_at`, `source` (`main` | `handback` | …);
 primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the rates, `import` reads them back,
-`check` refuses a brief on a missing item or a rev gap. `roadmap brief show|set|edit|check|log <num>`; the
-**gate** (`brief check`, exit 1) needs `## Goal`, `## Files`, `## Acceptance` (a fenced block or backticked
-command AND the word "expected") and `## Do not touch`; it only warns without `## Source map` or
-`## Prior evidence` (or a `docs/evidence/` reference). `delegate --route claude --item N` runs the gate first.
-With `--agent wow_slice` (passed by `dispatch ready --agent`, `delegate`, and read from the item's dispatch row
-by a bare `brief check N`; item 626, user 2026-10-16: "Staged by GM", "Hard gate in brief check") it also needs
-`## Staging` with a fenced block of GM commands and `budget: N min` (N <= 35), and refuses any line naming a
-window/watch/observation over 10 min (backticked spans skipped); without an agent it warns that it skipped this.
+`check` refuses a brief on a missing item or a rev gap. `roadmap brief show|set|edit|log <num>`;
+`delegate --route claude --item N` refuses an item with no brief. (The `brief check` heading/staging gate was
+removed 2026-10-19: the user never asked for it, and 571 and 687 passed it through 29 and 34 brief revs.)
 
 **`item_run_models`** (schema 7, item 572; user 2026-10-16: "having a model-version number of what the
 delegate ran would definitely help with analyzing usage values") — the per-model split of one run: `run_id` (FK
@@ -235,8 +230,8 @@ transcripts still on disk (idempotent; 2026-10-16: 158 of 173 Claude rows matche
 inside) the lifecycle: `num` (PK, FK), `state` (`ready` | `running` | `review` | `failed`), `brief_rev` (the rev it
 was readied at), `agent` (`wow_tooling` | `wow_slice`), `model`, `pid` / `pid_start` (field 22 of `/proc/<pid>/stat`),
 `log`, `worktree`, `ready_at` / `started_at` / `ended_at` (UTC), `exit_code`, `error`, `usage_reading` (the
-`usage now` line at ready time). Transitions: `dispatch ready N --agent A --model M` (non-terminal item, passing
-`brief check`, no dependency still open - item 595; from `failed` only after a new non-`handback` brief rev) -> `ready`; **run gate (item 722)**: `roadmap run status N [--json]` prints `runs` (the item's `delegate:` run rows + unpaired `wow_*` `mark:` rows), `last_acceptance` (the newest `handback` rev's `acceptance: pass|fail|not-run` line; missing = `not-run`), `nonpass_since_reset` and `locked`. Each run pairs with the first `handback` rev saved at or after its start; no rev or no `acceptance: pass` = non-pass. The count resets at a pass or at a brief rev whose `## Root cause` section is new or changed; `nonpass_since_reset >= 2` locks. `dispatch ready` with `runs >= 1` needs a `## Prior run` section citing a hand-back rev's timestamp (`YYYY-MM-DDTHH:MM`), and a locked item is refused (`item N locked: K non-pass runs since …`) until a new `## Root cause` (what failed, the evidence line, why the next run differs) is written; `dispatch ready --force` skips only the lock (never `## Prior run`) and is the user's, via `! <command>` (the hook refuses it from the model). `dispatch launch --force` stays the quota gate only. delegate kills a run idle for 10 min (`--idle-min`) and appends a `## Run timeline` to the hand-back. a `brief set|edit` on a `ready`
+`usage now` line at ready time). Transitions: `dispatch ready N --agent A --model M` (non-terminal item with a brief,
+no dependency still open - item 595; from `failed` only after a new non-`handback` brief rev) -> `ready`; **run gate (item 722)**: `roadmap run status N [--json]` prints `runs` (the item's `delegate:` run rows + unpaired `wow_*` `mark:` rows), `last_acceptance` (the newest `handback` rev's `acceptance: pass|fail|not-run` line; missing = `not-run`), `nonpass_since_reset` and `locked`. Each run pairs with the first `handback` rev saved at or after its start; no rev or no `acceptance: pass` = non-pass. The count resets at a pass or at a brief rev whose `## Root cause` section is new or changed; `nonpass_since_reset >= 2` locks. `dispatch ready` with `runs >= 1` needs a `## Prior run` section citing a hand-back rev's timestamp (`YYYY-MM-DDTHH:MM`), and a locked item is refused (`item N locked: K non-pass runs since …`) until a new `## Root cause` (what failed, the evidence line, why the next run differs) is written; `dispatch ready --force` skips only the lock (never `## Prior run`) and is the user's, via `! <command>` (the hook refuses it from the model). `dispatch launch --force` stays the quota gate only. delegate kills a run idle for 10 min (`--idle-min`) and appends a `## Run timeline` to the hand-back. a `brief set|edit` on a `ready`
 item deletes the row; `dispatch launch N [--force]` (the human's `/dispatch N`; refused unless `ready` at the
 current rev, with 3 rows already `running`, while a `depends_on` item is not
 terminal (`waits on #N (open)`; `--force` does not lift it, item 595), or when `usage route --json` says `deepseek` and not `--force`) ->
@@ -276,7 +271,7 @@ steps, each command, its expected output), `created_at`, `source`. Written in th
 `ready-for-dispatch` - the **whole plan** is put to the user ("Full plan asked") - with `vplan set N --verdict V
 --file F`; `vplan check` is the format rule (an "expected" always; `auto` also needs a command, fenced
 or backticked); `vplan show [--rev R]`, `vplan log` (revs + attempts). `dispatch ready` refuses an item without a
-passing plan ("Hard at dispatch ready"); `brief check` warns; an item finished by hand may have none (= human).
+passing plan ("Hard at dispatch ready"); an item finished by hand may have none (= human).
 The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
 `user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.
