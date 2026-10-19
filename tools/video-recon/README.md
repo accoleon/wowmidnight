@@ -62,7 +62,7 @@ When several ids carry the same text, `merge` loads the client `ConversationLine
 +1.5), speaker consistency (OCR'd speaker vs chain-mates / `--creature-text-dump` + `--names` owners), SoundKit
 cluster of the speaker's other lines, `--quest N --quest-bt-dump` scope. The matcher's pick needs a margin of 1.0 to
 be replaced; every re-pick records `match.disambiguation.reason`. Void Elf video: "Look out!" 54489 -> 135512
-(ConversationLine 15189, next of 15432 = 143647), the other ambiguous lines are listed in the evidence notes.
+(ConversationLine 15189, next of 15432 = 143647).
 
 ## Matching
 
