@@ -176,8 +176,11 @@ Every landing - `framework/work integrate|promote`, `tools/isolate/isolate remov
 `landing.lock.holder`). A manual landing blocks, printing `waiting for the landing lock (held by pid P: <what>)`;
 `--no-wait` exits 3. Approved heads go through `roadmap queue add N`, run by the session that reviewed the item once the user answered
 `Approve…` (item 664: the PreToolUse hook refuses it otherwise; a held, stopped, clean slice stack is replayed as is - no reap first) (nothing is
-enqueued automatically; an item still at `ready-for-review` is refused); the systemd `--user` path unit `wow-merge-queue.path` fires `tools/queue/drain run` on the trigger
-file. One drain: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
+enqueued automatically; an item still at `ready-for-review` is refused); `queue add` is a client of the one queue daemon
+(`tools/queue/drain serve`, item 736: an abstract unix socket; `add` starts it detached when none listens, it runs the
+gate - review, acceptance, tip, a slice head's integration guards - synchronously, lands batches until nothing is
+queued and exits 120 s later; its output is `$RUNTIME_ROOT/queue/daemon.log`, `drain status` says whether it is up).
+One batch: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
 batch (a build failure bisects the batch), `:local` tagged `:prev` first and retagged + `bots` reset to the recorded
 SHA when the live watch fails (the log names the migrations that stay applied), then the plan of each auto-vplan head
 is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one quota-gated headless judge).

@@ -2,9 +2,10 @@
 """Offline scenarios for the merge-queue drainer (item 720). `tools/queue/drain selftest` runs this.
 
 Each scenario builds its own temp tree: a framework-clone-like git repo (branch `bots` + `slice/iN` heads), a temp
-roadmap master (`ROADMAP_ROOT`), a temp landing lock/trigger, and fake `docker`/`build`/`promote`/`watch`/`claude`/
+roadmap master (`ROADMAP_ROOT`), a temp landing lock, a per-scenario daemon socket name, and fake `guard`/`docker`/`build`/`promote`/`watch`/`claude`/
 `notify-send`/`usage` commands that append to one calls file. Nothing touches the real clone, stack or master and no
-model is called. Last line: `selftest: K/5 ok`.
+model is called. Last line: `selftest: K/6 ok`. Every scenario but `daemon` enqueues in-process (WOW_QUEUE_DIRECT)
+and drains with `drain run`; `daemon` goes through `roadmap queue add` -> the on-demand `drain serve` (item 736).
 """
 import json
 import os
@@ -45,6 +46,7 @@ if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; 
     "docker": '#!/bin/bash\necho "docker $*" >> "$CALLS"\n',
     "claude": '#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\necho PASS\n',
     "notify": '#!/bin/bash\necho "notify $*" >> "$NOTIFY"\n',
+    "guard": '#!/bin/bash\nif [ -e "$T/guardfail" ]; then echo "${@: -1} is in flight: a fake stack is up" >&2; exit 1; fi\necho "${@: -1}"\n',
     "usage": '#!/bin/bash\necho \'{"route": "sonnet", "reason": "fake"}\'\n',
 }
 
@@ -66,7 +68,8 @@ class Scenario:
             os.environ, T=str(t), SRC=str(self.src), BRANCH="bots", CALLS=str(self.calls), NOTIFY=str(t / "notify.log"),
             ROADMAP_ROOT=str(t / "rm"), RUNTIME_ROOT=str(t / "runtime"), WOW_STATE_DIR=str(t / "state"),
             WOW_TRANSCRIPT_ROOTS="", WOW_LANDING_LOCK=str(t / "runtime/locks/landing.lock"),
-            WOW_QUEUE_TRIGGER=str(t / "runtime/locks/queue.trigger"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
+            WOW_QUEUE_DIRECT="1", WOW_QUEUE_SOCKET=f"wow-queue-selftest-{t.name}", WOW_QUEUE_GRACE="2",
+            WOW_QUEUE_DAEMON_CMD=f"{DRAIN} serve", WOW_QUEUE_GUARD_CMD=str(t / "bin/guard"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
             WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"), WOW_QUEUE_PUBLISH_CMD=str(t / "bin/publish"),
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"),
             WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
@@ -177,7 +180,6 @@ def two_sessions():
     for p in procs:
         out, err = p.communicate()
         expect(p.returncode == 0, f"queue add failed: {out}{err}")
-    expect(Path(s.env["WOW_QUEUE_TRIGGER"]).exists(), "queue add did not touch the trigger")
     queued = [f"slice/i{r['num']}" for r in sorted(json.loads(s.rm("--json", "queue", "status").stdout), key=lambda r: r["id"])]
     expect(sorted(queued) == ["slice/i1", "slice/i2"], queued)
     s.drain()
@@ -306,8 +308,59 @@ def rollback_bisect():
     s.done()
 
 
+def daemon():
+    """Item 736: `queue add` starts the daemon, gets the gate's refusal back synchronously, an add during a landing
+    lands in the next batch, an orphaned `landing` row is failed, and the daemon exits after its grace."""
+    s = Scenario("daemon")
+    s.env.pop("WOW_QUEUE_DIRECT")
+    env = dict(s.env, FAKE_BUILD_SLEEP="3")   # the daemon inherits the first client's env
+    for n, f in ((1, "a"), (2, "b"), (3, "c"), (4, "d")):
+        s.item(n, {f"{f}.txt": f"{f}\n"})
+
+    def add(n, **kw):
+        return subprocess.run([str(ROADMAP), "queue", "add", str(n), "--kind", "slice"], env=dict(env, **kw),
+                              capture_output=True, text=True)
+
+    def wait(cond, what, secs=30):
+        end = time.time() + secs
+        while time.time() < end:
+            if cond():
+                return
+            time.sleep(0.2)
+        raise AssertionError(f"timed out waiting for {what}; daemon log:\n" + log())
+
+    def log():
+        p = s.t / "runtime/queue/daemon.log"
+        return p.read_text() if p.exists() else "(no daemon log)"
+
+    def up():
+        return "not running" not in subprocess.run([str(DRAIN), "status"], env=env, capture_output=True, text=True).stdout
+
+    (s.t / "guardfail").touch()
+    r = add(1)
+    expect(r.returncode == 2 and "in flight" in r.stderr, f"guard refusal not synchronous: {r.returncode} {r.stderr}")
+    expect(s.qstate(1) is None, "a refused head was inserted")
+    expect(up(), "queue add did not start the daemon")
+    (s.t / "guardfail").unlink()
+    r = add(1)
+    expect(r.returncode == 0 and "enqueued" in r.stdout, f"add 1: {r.stdout}{r.stderr}")
+    wait(lambda: s.lines("build"), "batch 1 to start building")
+    r = add(2)   # batch 1 is mid-build: this one must not be dropped
+    expect(r.returncode == 0, f"add 2 during a landing: {r.stdout}{r.stderr}")
+    wait(lambda: s.qstate(1) == "landed" and s.qstate(2) == "landed", "items 1 and 2 to land")
+    expect(len(s.lines("promote")) == 2, f"expected two batches, got promotes {s.lines('promote')}")
+    wait(lambda: not up(), "the daemon to exit after its grace", secs=15)
+    s.rm("queue", "add", "3", "--kind", "slice", "--direct")   # an orphan: a lander that died mid-landing
+    s.rm("queue", "set", "3", "--state", "landing", "--batch-id", "dead")
+    expect(add(4).returncode == 0, "add 4 (respawn) failed")
+    wait(lambda: s.qstate(4) == "landed", "item 4 to land after a respawn")
+    expect(s.qstate(3) == "failed" and s.lifecycle(3) == "ready-for-review", (s.qstate(3), s.lifecycle(3)))
+    wait(lambda: not up(), "the second daemon to exit", secs=15)
+    s.done()
+
+
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("lock", lock),
-             ("rollback-bisect", rollback_bisect)]
+             ("rollback-bisect", rollback_bisect), ("daemon", daemon)]
 
 
 def main():

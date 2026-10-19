@@ -272,8 +272,11 @@ withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verb
 [--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the latest
 hand-back is `acceptance: pass`, `run status` is not locked, the branch exists and its tip is `--sha`/the current tip,
 the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - user 2026-10-18: a dispatched run
-is reviewed before it can land), and for `--auto` the latest vplan verdict is `auto`; it touches `$RUNTIME_ROOT/locks/queue.trigger`), `queue status
-[--all] [--json]`, `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
+is reviewed before it can land), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
+`work integrate` runs - item 736), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
+the queue daemon, `tools/queue/drain serve`, which `add` starts when none is listening, so a refusal is the CLI's exit 2),
+`queue status
+[--all] [--json]` (+ the daemon's state), `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
 never enqueues: the reviewing session's `queue add` records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item, item 664). `tools/queue/drain` lands the queue (`docs/operations.md`).
 
 **`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the

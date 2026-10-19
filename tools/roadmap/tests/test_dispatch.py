@@ -275,7 +275,6 @@ def test_queue_add_approves_a_reviewed_passing_head(master, root, repo, cli):
     assert rc == 0, err
     (row,) = rm._queue_rows()
     assert (row["state"], row["branch"], row["sha"]) == ("queued", "tooling/i1", repo)
-    assert (root / "locks" / "queue.trigger").exists()   # beside the fixture master, never the runtime one
     assert "already in the queue" in cli("queue", "add", 1)[2]
     assert cli("queue", "drop", 1)[0] == 0 and rm._queue_rows()[0]["state"] == "dropped"
 

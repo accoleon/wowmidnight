@@ -100,6 +100,7 @@ import argparse
 import json
 import os
 import re
+import shlex
 import signal
 import sqlite3
 import subprocess
@@ -3388,15 +3389,74 @@ def cmd_migrate(args):
 
 # ---------------------------------------------------------------- the merge queue (item_queue, schema 13, item 720)
 # Approval is a mechanical gate (no LLM review): the latest hand-back says `acceptance: pass`, the run is not locked,
-# the branch exists and its tip is the SHA being approved, and (--auto) the latest vplan verdict is `auto`.
-# `queue add` touches the trigger file a systemd .path unit watches; `tools/queue/drain` lands the queued heads.
+# the branch exists and its tip is the SHA being approved, a slice head passes the integration guards, and (--auto)
+# the latest vplan verdict is `auto`. Item 736: `queue add` is a client of the one queue daemon (`tools/queue/drain
+# serve`, started on demand, exits when the queue stays empty), which runs that gate (`queue add --direct`), inserts
+# the row and lands every queued head until none is left.
 
-def queue_trigger():
-    """$RUNTIME_ROOT/locks/queue.trigger, derived from the master's own location so a fixture master stays inside
-    its temp tree ($WOW_QUEUE_TRIGGER overrides)."""
-    if os.environ.get("WOW_QUEUE_TRIGGER"):
-        return os.environ["WOW_QUEUE_TRIGGER"]
-    return os.path.join(os.path.dirname(os.path.dirname(master_path(_root))), "locks", "queue.trigger")
+def queue_runtime():
+    """$RUNTIME_ROOT, derived from the master's own location so a fixture master's daemon log stays inside its temp tree."""
+    return os.path.dirname(os.path.dirname(master_path(_root)))
+
+
+QUEUE_SOCKET_DEFAULT = "wowmidnight-merge-queue"
+QUEUE_DAEMON_PATH = ["/.bun/bin", "/.local/bin", "/.cargo/bin"]   # item 664: a bare PATH lost bun mid-watch
+
+
+def queue_socket():
+    """The daemon's Linux abstract socket address (item 736): bind() is the singleton, the kernel frees it on exit."""
+    return "\0" + (os.environ.get("WOW_QUEUE_SOCKET") or QUEUE_SOCKET_DEFAULT)
+
+
+def _queue_call(req, timeout=600):
+    """One JSON request line -> one JSON reply, or None when no daemon is listening."""
+    import socket
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    try:
+        s.settimeout(timeout)
+        try:
+            s.connect(queue_socket())
+        except (ConnectionRefusedError, FileNotFoundError):
+            return None
+        s.sendall((json.dumps(req) + "\n").encode())
+        buf = b""
+        while not buf.endswith(b"\n"):
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            buf += chunk
+        return json.loads(buf) if buf.strip() else {"ok": False, "error": "the queue daemon closed the connection"}
+    finally:
+        s.close()
+
+
+def _queue_spawn():
+    """Start `drain serve` detached: its own session, CLAUDE_* dropped, a PATH that has bun, output to queue/daemon.log."""
+    argv = (shlex.split(os.environ["WOW_QUEUE_DAEMON_CMD"]) if os.environ.get("WOW_QUEUE_DAEMON_CMD")
+            else [os.path.join(main_checkout(), "tools", "queue", "drain"), "serve"])
+    env = {k: v for k, v in os.environ.items() if not k.startswith("CLAUDE")}
+    home = os.path.expanduser("~")
+    env["PATH"] = os.pathsep.join([home + d for d in QUEUE_DAEMON_PATH] + [env.get("PATH") or "/usr/local/bin:/usr/bin:/bin"])
+    logf = os.path.join(queue_runtime(), "queue", "daemon.log")
+    os.makedirs(os.path.dirname(logf), exist_ok=True)
+    with open(logf, "a") as log:
+        subprocess.Popen(argv, cwd=main_checkout(), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                         start_new_session=True, close_fds=True)
+
+
+def queue_rpc(req):
+    """Call the queue daemon, starting it first when none is listening (item 736) -> the reply dict."""
+    import time
+    reply = _queue_call(req)
+    if reply is not None:
+        return reply
+    _queue_spawn()
+    for delay in (0.1, 0.2, 0.4, 0.8, 1.5, 2.0, 2.0, 3.0):
+        time.sleep(delay)
+        reply = _queue_call(req)
+        if reply is not None:
+            return reply
+    return {"ok": False, "error": f"the queue daemon did not come up (see {os.path.join(queue_runtime(), 'queue', 'daemon.log')})"}
 
 
 def _queue_rows(root=None, nums=None):
@@ -3424,6 +3484,22 @@ def _item_lifecycle(num):
     return next((r.get("lifecycle") for r in load_master(_root) if r["num"] == num), None)
 
 
+def _integration_guard(branch):
+    """framework/lib/guards.mjs `integration --targets --branches B` (what `work integrate` runs) -> the refusal text or None."""
+    argv = (shlex.split(os.environ["WOW_QUEUE_GUARD_CMD"]) if os.environ.get("WOW_QUEUE_GUARD_CMD")
+            else ["bun", os.path.join(main_checkout(), "framework", "lib", "guards.mjs")]) \
+        + ["integration", "--targets", "--branches", branch]
+    try:
+        p = subprocess.run(argv, cwd=main_checkout(), capture_output=True, text=True, errors="replace", timeout=300)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"the guards did not run: {exc}"
+    if p.returncode == 0 and branch in p.stdout.split():
+        return None
+    lines = (p.stderr or p.stdout).strip().splitlines()
+    return "\n".join([ln for ln in lines if ln.startswith("guards: blocked")] or lines[-5:]
+                     or [f"exit {p.returncode}, {branch} not among the targets"])
+
+
 def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal)."""
     require_item(_root, num)
@@ -3448,6 +3524,10 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
         return None, f"item {num}: branch {branch} does not exist in {_queue_repo(kind)}"
     if sha and not tip.startswith(sha):
         return None, f"item {num}: branch {branch} tip is {tip[:12]}, not the approved {sha[:12]}"
+    if kind == "slice":   # item 736: the integrator's own gate, now at enqueue (638 failed it a minute after `add`)
+        why = _integration_guard(branch)
+        if why:
+            return None, f"item {num}: the integration guards refuse {branch}:\n{why}"
     if any(r["num"] == num and r["state"] in ("queued", "landing") for r in _queue_rows(nums={num})):
         return None, f"item {num}: already in the queue"
     stamp = now_ts()
@@ -3459,20 +3539,18 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
             rid = cur.lastrowid
     finally:
         con.close()
-    try:
-        trig = queue_trigger()
-        os.makedirs(os.path.dirname(trig), exist_ok=True)
-        with open(trig, "a"):
-            os.utime(trig, None)
-    except OSError:
-        pass
     return next(r for r in _queue_rows() if r["id"] == rid), None
 
 
 def cmd_queue(args):
     op = args.queue_cmd
     if op == "add":
-        row, why = queue_add(args.num, args.sha, args.kind, args.branch, args.auto)
+        if args.direct or os.environ.get("WOW_QUEUE_DIRECT"):   # the daemon's own call (and the unit tests')
+            row, why = queue_add(args.num, args.sha, args.kind, args.branch, args.auto, by=args.by)
+        else:   # item 736: the daemon runs the gate and inserts; the reply is synchronous
+            reply = queue_rpc({"op": "enqueue", "num": args.num, "sha": args.sha, "kind": args.kind,
+                               "branch": args.branch, "auto": args.auto})
+            row, why = reply.get("row"), (None if reply.get("ok") else reply.get("error") or "the queue daemon refused")
         if why:
             die_usage(why)
         say(f"queue: item {args.num} enqueued ({row['kind']} {row['branch']} @ {row['sha'][:12]}, "
@@ -3489,6 +3567,9 @@ def cmd_queue(args):
                 + (f" batch {r['batch_id']}" if r["batch_id"] else ""))
         if not live:
             say("(queue empty)")
+        d = _queue_call({"op": "status"}, timeout=10)   # never starts one
+        say("daemon: " + (f"pid {d['pid']}, {d['phase']}" + (f" batch {d['batch']}" if d.get("batch") else "")
+                          if d and d.get("ok") else "not running"))
         return EXIT_OK
     if op == "log":
         rows = _queue_rows(nums={args.num})
@@ -4455,6 +4536,8 @@ def build_parser():
     r.add_argument("--kind", choices=QUEUE_KINDS, help="slice (a branch of the framework clone) | tooling (a worktree branch)")
     r.add_argument("--branch", help="default slice/i<N> | tooling/i<N>")
     r.add_argument("--auto", action="store_true", help="the auto-vplan path: also needs the latest vplan verdict auto")
+    r.add_argument("--direct", action="store_true", help=argparse.SUPPRESS)   # the queue daemon's in-process gate + insert
+    r.add_argument("--by", default="main", help=argparse.SUPPRESS)
     r.set_defaults(fn=cmd_queue)
     r = qsub.add_parser("status", parents=[common], help="queued/landing heads (--all: every row)")
     r.add_argument("--all", action="store_true")

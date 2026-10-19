@@ -5,10 +5,15 @@
 # ///
 """drain - the local merge queue's zero-token drainer (roadmap item 720).
 
-`roadmap queue add N` (run by the reviewing session; nothing is enqueued automatically) approves a head and touches the trigger file; the
-systemd `.path` unit runs `drain run` once. One drain holds the landing lock (`tools/lib/landing_lock.py`, the same
-flock `framework/work integrate|promote` and `isolate remove` take) for its whole run and:
+`roadmap queue add N` (run by the reviewing session; nothing is enqueued automatically) is a client of ONE queue daemon,
+`drain serve` (item 736): the CLI connects to its abstract unix socket, starting it detached when none is listening. The
+daemon runs the gate (`roadmap queue add --direct`: review, acceptance, branch, and a slice head's integration guards)
+and inserts the row - one writer - so a refusal comes back to the CLI synchronously. It then lands batches until no
+row is `queued` and exits after WOW_QUEUE_GRACE (120 s) with nothing queued, so the next `add` runs current code.
+Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `framework/work integrate|promote` and
+`isolate remove` take) for that batch only, and:
 
+  0. fails any head still `landing` (its lander died: under the lock nobody else is landing it);
   1. takes every `queued` head in queue order; a slice head is replayed onto `bots` (`work integrate <branch>`), a
      tooling head is merged into main and its worktree removed (`isolate remove`, no promote);
   2. a replay conflict fails that head only (log saved, item back to ready-for-review, `bots` restored to before it);
@@ -27,9 +32,12 @@ so `drain selftest` runs the whole flow against a temp repo and a temp master wi
 import json
 import os
 import re
+import itertools
 import shlex
+import socketserver
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -37,9 +45,7 @@ import click
 from plumbum import local
 
 ROOT = Path(__file__).resolve().parents[2]
-UNIT_DIR = Path(__file__).resolve().parent / "systemd"
-USER_DIR = Path.home() / ".config" / "systemd" / "user"
-UNITS = ("wow-merge-queue.path", "wow-merge-queue.service")
+SOCKET_DEFAULT = "wowmidnight-merge-queue"   # the client's QUEUE_SOCKET_DEFAULT in tools/roadmap/roadmap
 IMAGE = "trinitycore/trinitycore"
 SCHEDULED_RE = re.compile(r"(>=|≥|at least)\s*24\s*h|24\s*h(ours)?\s+(later|after)|\b\d+\s*(days?|d)\s+(later|after)|next day",
                           re.I)
@@ -50,6 +56,9 @@ import landing_lock  # noqa: E402
 
 class Fail(Exception):
     pass
+
+
+_SEQ = itertools.count(1)   # a daemon lands several batches in one second under one pid
 
 
 def argv_of(env, default):
@@ -91,7 +100,7 @@ class Drain:
         self.claude = argv_of("WOW_QUEUE_CLAUDE_CMD", ["claude"])
         self.usage = argv_of("WOW_USAGE_CMD", [str(ROOT / "tools/usage/usage")])
         self.logdir = Path(os.environ.get("WOW_QUEUE_LOG_DIR") or runtime() / "queue" / "logs")
-        self.batch = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
+        self.batch = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}-{next(_SEQ)}"
         self.out = self.logdir / self.batch
         self.logs: dict[int, list[str]] = {}
         self.dirty_bots = False   # bots was reset: the bundle export is stale
@@ -420,6 +429,8 @@ class Drain:
         rc, out = self.rm("queue", "status", "--json")
         if rc != 0:
             raise Fail(f"roadmap queue status failed: {out.strip()}")
+        for h in (r for r in json.loads(out) if r["state"] == "landing"):   # called under the lock: an orphan
+            self.fail_head(h, f"its lander died mid-landing (batch {h.get('batch_id') or '?'}); re-review and re-add")
         heads = sorted((r for r in json.loads(out) if r["state"] == "queued"), key=lambda r: r["id"])
         if not heads:
             click.echo("drain: nothing queued")
@@ -478,47 +489,140 @@ def run(dry_run):
         sys.exit(d.run())
 
 
-@cli.command()
-def install():
-    """Symlink the committed units into ~/.config/systemd/user and enable the .path unit."""
-    USER_DIR.mkdir(parents=True, exist_ok=True)
-    for u in UNITS:
-        link = USER_DIR / u
-        link.unlink(missing_ok=True)
-        link.symlink_to(UNIT_DIR / u)
-    (runtime() / "locks").mkdir(parents=True, exist_ok=True)
-    (runtime() / "locks" / "queue.trigger").touch()
-    sc = local["systemctl"]
-    sc["--user", "daemon-reload"].run()
-    sc["--user", "enable", "--now", "wow-merge-queue.path"].run()
-    click.echo("drain: wow-merge-queue.path installed")
+class Daemon:
+    """The one queue daemon (item 736): socket ops on handler threads, batches on the main thread."""
+
+    def __init__(self, grace):
+        self.grace = grace
+        self.wake = threading.Event()
+        self.enqueue_lock = threading.Lock()   # one writer: the gate and the insert never interleave
+        self.inflight = 0
+        self.mutex = threading.Lock()
+        self.phase, self.batch = "idle", None
+        self.roadmap = argv_of("WOW_ROADMAP_CMD", [str(ROOT / "tools/roadmap/roadmap")])
+
+    def say(self, msg):
+        click.echo(f"[{time.strftime('%H:%M:%S')}] daemon {os.getpid()}: {msg}")
+
+    def rows(self):
+        rc, out = sh(self.roadmap + ["queue", "status", "--json"])
+        if rc != 0:
+            raise Fail(f"roadmap queue status failed: {out.strip()}")
+        return json.loads(out)
+
+    def handle(self, req):
+        op = req.get("op")
+        if op in ("ping", "status"):
+            return {"ok": True, "pid": os.getpid(), "phase": self.phase, "batch": self.batch}
+        if op != "enqueue":
+            return {"ok": False, "error": f"unknown op {op!r}"}
+        num = int(req["num"])
+        argv = ["queue", "add", str(num), "--direct", "--by", str(req.get("by") or "main")]
+        for k in ("sha", "kind", "branch"):
+            if req.get(k):
+                argv += [f"--{k}", str(req[k])]
+        if req.get("auto"):
+            argv.append("--auto")
+        with self.enqueue_lock:
+            rc, out = sh(self.roadmap + argv)
+            if rc != 0:
+                return {"ok": False, "error": re.sub(r"^roadmap: ", "", out.strip())}
+            row = [r for r in self.rows() if r["num"] == num][-1]
+        self.say(f"enqueued item {num} ({row['kind']} {row['branch']} @ {row['sha'][:12]})")
+        self.wake.set()
+        return {"ok": True, "row": row}
+
+    def land(self):
+        d = Drain()
+        with landing_lock.hold(f"queue daemon {os.getpid()}"):
+            self.phase, self.batch = "landing", d.batch
+            try:
+                d.run()
+            finally:
+                self.phase, self.batch = "idle", None
+
+    def queued(self):
+        return any(r["state"] == "queued" for r in self.rows())
+
+    def drain_until_empty(self):
+        while self.queued():
+            self.land()
+
+    def serve(self, address):
+        daemon = self
+
+        class Handler(socketserver.StreamRequestHandler):
+            def handle(self):
+                with daemon.mutex:
+                    daemon.inflight += 1
+                try:
+                    try:
+                        reply = daemon.handle(json.loads(self.rfile.readline() or b"{}"))
+                    except Exception as exc:   # a bad request must not kill the daemon
+                        reply = {"ok": False, "error": f"queue daemon: {exc!r}"}
+                    self.wfile.write((json.dumps(reply) + "\n").encode())
+                finally:
+                    with daemon.mutex:
+                        daemon.inflight -= 1
+
+        class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+            daemon_threads = True
+
+        try:
+            srv = Server(address, Handler)
+        except OSError:   # EADDRINUSE: another daemon won the bind - it serves this caller
+            return 0
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        self.say(f"listening (grace {self.grace:g}s)")
+        try:
+            while True:
+                self.wake.clear()
+                self.drain_until_empty()
+                if self.wake.wait(self.grace) or self.inflight:
+                    continue
+                srv.shutdown()   # stop accepting; a client now refused starts the next daemon
+                srv.server_close()
+                time.sleep(0.2)   # a request accepted just before shutdown finishes on its thread
+                while self.inflight:
+                    time.sleep(0.1)
+                self.drain_until_empty()
+                self.say("queue empty - exiting")
+                return 0
+        except Exception as exc:   # exit rather than spin; the next `queue add` starts a fresh daemon
+            self.say(f"stopping on {exc!r}")
+            return 1
 
 
 @cli.command()
-def uninstall():
-    """Disable the path unit and remove the unit links."""
-    sc = local["systemctl"]
-    sc["--user", "disable", "--now", "wow-merge-queue.path"].run(retcode=None)
-    for u in UNITS:
-        (USER_DIR / u).unlink(missing_ok=True)
-    sc["--user", "daemon-reload"].run(retcode=None)
-    click.echo("drain: wow-merge-queue.path uninstalled")
+@click.option("--grace", type=float, default=lambda: float(os.environ.get("WOW_QUEUE_GRACE") or 120),
+              help="seconds with nothing queued before the daemon exits (env WOW_QUEUE_GRACE)")
+def serve(grace):
+    """The queue daemon (item 736): normally started by `roadmap queue add`, not by hand."""
+    sys.exit(Daemon(grace).serve("\0" + (os.environ.get("WOW_QUEUE_SOCKET") or SOCKET_DEFAULT)))
 
 
 @cli.command()
 def status():
-    """The path unit's state and the last drain's journal line."""
-    sc = local["systemctl"]
-    _, active, _ = sc["--user", "is-active", "wow-merge-queue.path"].run(retcode=None)
-    _, last, _ = local["journalctl"]["--user", "-u", "wow-merge-queue.service", "-n", "1", "-o", "cat"].run(retcode=None)
-    click.echo(f"wow-merge-queue.path: {active.strip() or 'unknown'}")
-    click.echo(f"lock: {landing_lock.lock_path()}")
-    click.echo(f"last drain: {last.strip() or 'none'}")
+    """Whether the queue daemon is up, and what it is doing (it is never started by this)."""
+    import socket
+    s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    s.settimeout(10)
+    try:
+        s.connect("\0" + (os.environ.get("WOW_QUEUE_SOCKET") or SOCKET_DEFAULT))
+        s.sendall(b'{"op": "status"}\n')
+        d = json.loads(s.makefile().readline())
+        click.echo(f"daemon: pid {d['pid']}, {d['phase']}" + (f" batch {d['batch']}" if d.get("batch") else ""))
+    except (ConnectionRefusedError, FileNotFoundError):
+        click.echo("daemon: not running")
+    finally:
+        s.close()
+    h = landing_lock.holder()
+    click.echo(f"lock: {landing_lock.lock_path()}" + (f" (held by pid {h[0]}: {h[1]})" if h else " (free)"))
 
 
 @cli.command()
 def selftest():
-    """The five offline scenarios (temp repos + temp master + fakes)."""
+    """The six offline scenarios (temp repos + temp master + fakes)."""
     rc = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tests" / "selftest.py")]).returncode
     sys.exit(rc)
 

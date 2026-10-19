@@ -1,9 +1,0 @@
-[Unit]
-Description=Land approved queue heads when `roadmap queue add` touches the trigger (item 720)
-
-[Path]
-PathChanged=/home/accoleon/wowmidnight-runtime/locks/queue.trigger
-Unit=wow-merge-queue.service
-
-[Install]
-WantedBy=default.target

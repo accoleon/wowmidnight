@@ -45,11 +45,12 @@ def root(tmp_path, monkeypatch):
     usage tool (the record path's quota segment is the usage tool's concern, not this module's)."""
     tree = tmp_path / "fixture"
     tree.mkdir()
-    for name in ("ROADMAP_ROOT", "ROADMAP_DB", "WOW_QUEUE_TRIGGER", "WOW_DISPATCH_DELEGATE", "WOW_USAGE_CMD"):
+    for name in ("ROADMAP_ROOT", "ROADMAP_DB", "WOW_QUEUE_SOCKET", "WOW_QUEUE_GUARD_CMD", "WOW_DISPATCH_DELEGATE", "WOW_USAGE_CMD"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RUNTIME_ROOT", str(tmp_path / "runtime"))
     monkeypatch.setenv("WOW_STATE_DIR", str(tmp_path / "state"))
     monkeypatch.setenv("WOW_NOTIFY_CMD", "true")
+    monkeypatch.setenv("WOW_QUEUE_DIRECT", "1")   # queue add gates + inserts in-process; the daemon is drain's selftest
     monkeypatch.setenv("WOW_REFRESH_CMD", "true")
     monkeypatch.setenv("ROADMAP_SESSION", "test-session")
     monkeypatch.setattr(rm, "_usage_tool", lambda *a, **k: None)
