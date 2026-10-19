@@ -1320,6 +1320,13 @@ reap_stale_stacks() {
             info "keeping '$n' (${age_h}h old, but $online bot(s) online) - ./stack.sh rm $n when the run is over"
             kept=$(( kept + 1 )); continue
         fi
+        # A released stack is as fresh as its release (item 571 rerun: the run's own session-start sweep
+        # reaped it 10 s after `release`, datadir and staging included).
+        if [ -f "$d/.released" ] && ss="$(date -d "$(head -1 "$d/.released")" +%s 2>/dev/null)" \
+                && [ $(( ( $(date +%s) - ss ) / 3600 )) -lt "$stale_h" ]; then
+            info "keeping '$n' (${age_h}h old, but released $(( ( $(date +%s) - ss ) / 60 ))m ago) - ./stack.sh rm $n when the run is over"
+            kept=$(( kept + 1 )); continue
+        fi
         # A resumed stack is as fresh as its last start, not its `new` stamp: item 702 run 3 released
         # an 11h-old held stack and ran `up`, and another session's `new` reaped it while the
         # worldserver booted with 0 bots online.
@@ -1365,6 +1372,9 @@ cmd_release() {
     local dir; dir="$(stack_dir "$name")"
     if [ -f "$dir/.hold" ]; then
         rm -f "$dir/.hold"
+        # A release restarts the stale clock (item 571): the sweep ages a stack by its `new` stamp, so
+        # releasing a stack older than the session sweep's 2 h let the next sweep reap it seconds later.
+        date -Is > "$dir/.released"
         info "released '$name' - the sweeps will reap it again once it is stale (or ./stack.sh rm $name)"
         info "  to resume it, ./stack.sh up $name needs no release; a held stack is never swept"
     else
