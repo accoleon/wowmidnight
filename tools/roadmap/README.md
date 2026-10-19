@@ -119,7 +119,7 @@ fixtures) checks the token's shape only.
 | `docs/history/roadmap-migration-report-2026-10-02.md` | the frozen one-time seed report (the provenance of the master's records) |
 | `tools/roadmap/roadmap` | this CLI (Python 3, stdlib only — `sqlite3` is stdlib) |
 | `tools/roadmap/sqlite-textconv` | the git textconv that renders the master as canonical JSONL |
-| `tools/roadmap/tests/selftest.sh` | the contract, offline (no docker, no network) |
+| `tools/roadmap/tests/` | pytest unit tests of the CLI module, offline (`uv run --with pytest --with hypothesis python -m pytest -q tools/roadmap/tests`) |
 
 ## Where `check` runs by itself
 

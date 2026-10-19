@@ -1424,8 +1424,8 @@ def dependency_order(recs):
     that are in the list. Priority (1 first), then num, break ties among the items that are ready at
     the same time. Dependencies outside the list (done, filtered out) order nothing.
     Item 729: a verifying item that waits on another item also lists after every item at its priority
-    or better that waits on that one, directly or not, except the items that wait on it - read
-    reversed, it sits above its umbrella instead of among the work to do next."""
+    or better that waits on that one, directly or not, except the items that wait on a verifying item
+    like it - read reversed, it sits above its umbrella instead of among the work to do next."""
     import heapq
     out = []
     for reg in sorted({region_of(r) for r in recs}, key=REGION_ORDER.get):
@@ -1445,8 +1445,11 @@ def dependency_order(recs):
             return seen
 
         gated = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
+        # an item that waits on a gated item is ordered by that wait; pulling it in too can close a cycle
+        # (two gated items, each with the other's waiter in its chain)
+        held = set().union(*(upstream(n) for n in gated))
         extra = {n: {m for d in pending[n] for m in upstream(d)
-                     if m not in gated and m not in upstream(n)
+                     if m not in gated and m not in held
                      and group[m]["priority"] <= group[n]["priority"]}
                  for n in gated}
         for n, more in extra.items():
