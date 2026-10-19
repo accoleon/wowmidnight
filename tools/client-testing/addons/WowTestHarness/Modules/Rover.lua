@@ -40,9 +40,22 @@ local KEEP_JOBS = 8
 local function toVec(tx, ty) return CreateVector2D(tx, ty) end
 local function fromVec(vec) return vec.x, vec.y end
 
+-- GetMapPosFromWorldPos with no UiMap answers the CONTINENT (13 for Stormwind, 101 for Terokkar; item 687 run 9).
+-- LibRover links a walk only between nodes on the same UiMap (Node.lua:454-455), so a start/end on the continent is
+-- cut off from the zone's nodes ('Destination unreachable.'). Descend as far as C_Map.GetMapInfoAtPosition names a
+-- child, the way the in-game GetBestMapForUnit names the zone; no child (Darnassus on 12, 1186) keeps the parent.
 local function worldToUi(map, x, y)
-	local ui, pos = C_Map.GetMapPosFromWorldPos(map, toVec(x, y))
+	local vec = toVec(x, y)
+	local ui, pos = C_Map.GetMapPosFromWorldPos(map, vec)
 	if not ui or not pos then return nil end
+	for _ = 1, 4 do
+		local info = C_Map.GetMapInfoAtPosition(ui, pos.x, pos.y)
+		local child = info and info.mapID
+		if not child or child == ui then break end
+		local cui, cpos = C_Map.GetMapPosFromWorldPos(map, vec, child)
+		if not cpos then break end
+		ui, pos = cui or child, cpos
+	end
 	return ui, pos.x, pos.y
 end
 

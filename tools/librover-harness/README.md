@@ -56,3 +56,9 @@ the teleport missed -> `zones-<set>.errors.jsonl`, no entry). `preload` merges i
 `harness` reads every `zones-*.json` too (`HARNESS_ZONES=FILE` adds one, `HARNESS_NO_ZONES=1` ignores them). A slice cannot write
 here: it runs `zones -o docs/evidence/<set>/zones-set-v1.json` and passes that file to both; the main session copies it in after review, so both oracles answer the same texts; a case with no
 entry answers `""` on both sides.
+
+**UiMaps follow the client** (item 687, user 2026-10-19): Rover.lua's `worldToUi` descends from the continent with
+`C_Map.GetMapInfoAtPosition`, and `harness uimaps <client run>/trace.jsonl > uimaps.json` turns the client's rpoll `ui`
+into `{case_id: {start, dest}}`. `harness` reads every `uimaps-*.json` here (`HARNESS_UIMAPS=FILE` adds one,
+`HARNESS_NO_UIMAPS=1` keeps the box heuristic of `stubs.lua` `API.world_to_ui`) and answers those two points on the
+client's UiMap; any other point, and a case with no entry, keeps the heuristic.

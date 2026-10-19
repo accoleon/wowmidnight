@@ -115,10 +115,12 @@ local UIOF = { [0] = 1, [870] = 2, [1] = 3 }
 local MAPOF = { [1] = 0, [2] = 870, [3] = 1 }
 _G.C_Map = {
 	-- the client's vector is TC order (x = TC x, y = TC y; item 687 run 5); u runs with TC x, v with TC y
-	GetMapPosFromWorldPos = function(map, vec)
+	GetMapPosFromWorldPos = function(map, vec, ui)
 		local tcx, tcy = vec.x, vec.y
+		if ui == 5 then return 5, { x = (tcx + 9000) / 2000, y = (tcy - 0) / 2000 } end   -- section (k)'s child zone
 		return UIOF[map], { x = (tcx + 10000) / 20000, y = (tcy + 10000) / 20000 }
 	end,
+	GetMapInfoAtPosition = function() return nil end,   -- no child: worldToUi keeps the continent answer
 	GetWorldPosFromMapPos = function(ui, vec)
 		return MAPOF[ui], { x = vec.x * 20000 - 10000, y = vec.y * 20000 - 10000 }
 	end,
@@ -562,6 +564,32 @@ do
 	ok, r = rpc("rcases", "")
 	check(ok and r.startup == "t-01" and r.startup_speeds == "Argus=walk,Azeroth=walk", "startup: rcases reports it",
 		tostring(r.startup) .. " " .. tostring(r.startup_speeds))
+	Lib.FindPath = findPath
+end
+
+-- (k) item 687 run 9: worldToUi descends from the continent to the child GetMapInfoAtPosition names (start + dest)
+do
+	local atPos = C_Map.GetMapInfoAtPosition
+	local seen = {}
+	C_Map.GetMapInfoAtPosition = function(ui, u, v)
+		seen[#seen + 1] = ui
+		if ui == 1 then return { mapID = 5 } end   -- ui 1 (map 0) -> zone 5; zone 5 has no child
+		return nil
+	end
+	local findPath = Lib.FindPath
+	local ok, r = rpc("route", "t-01")
+	check(ok and Lib.lastArgs[4] == 5 and math.abs(Lib.lastArgs[5] - (-8343.3 + 9000) / 2000) < 1e-9
+		and math.abs(Lib.lastArgs[6] - 871.5 / 2000) < 1e-9, "descent: the dest is on the child zone, fractions from it",
+		tostring(Lib.lastArgs[4]))
+	local n = 0
+	for _, ui in ipairs(seen) do if ui == 5 then n = n + 1 end end
+	check(n >= 1, "descent: it asks the child for a grandchild and stops at nil")
+	Lib:OnUpdate(0.016)
+	rpc("rpoll", r.job)
+	C_Map.GetMapInfoAtPosition = function(ui) return { mapID = ui } end   -- a map naming itself: no loop
+	ok, r = rpc("route", "t-01")
+	check(ok and Lib.lastArgs[4] == 1, "descent: a map that names itself stays", tostring(Lib.lastArgs[4]))
+	C_Map.GetMapInfoAtPosition = atPos
 	Lib.FindPath = findPath
 end
 
