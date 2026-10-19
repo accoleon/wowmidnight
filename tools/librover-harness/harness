@@ -468,12 +468,42 @@ def hops_equal(a: dict, b: dict) -> bool:
     return hop_pts_close(a["src"], b["src"]) and hop_pts_close(a["dst"], b["dst"])
 
 
-def compare(l: dict, r: dict) -> tuple[str, str] | None:
+_MAP_TYPES: dict[int, int] = {}
+
+
+def map_types() -> dict[int, int]:
+    """Map.db2 MapType by map id (1 = continent), loaded once."""
+    if not _MAP_TYPES:
+        root = find_root("data/dbc/enUS")
+        sys.path.insert(0, str(root / "dev-tools" / "wowdb2"))
+        os.environ.setdefault("WOWDB2_DATA_DIR", str(root / "data" / "dbc" / "enUS"))
+        import wowdb2
+        _MAP_TYPES.update({r.id: r["MapType"] for r in wowdb2.open_table("Map").records})
+    return _MAP_TYPES
+
+
+def fold_hops(hops: list[dict], mt: dict[int, int]) -> list[dict]:
+    """Item 710: a hop into a non-continent map (MapType != 1) followed by its exit hop is one hop, so the
+    compiled Deeprun Tram trigger chain 0->369->0 (item 703) matches Lua's single 0->0 hop."""
+    out = []
+    for h in hops:
+        p = out[-1] if out else None
+        m = h["src"]["map"]
+        if p and p["dst"]["map"] == m != p["src"]["map"] and h["dst"]["map"] != m and mt.get(m, 1) != 1:
+            out[-1] = {**p, "content_key": None, "title": f"{p['title']} + {h['title']}", "dst": h["dst"],
+                       "cost_s": p.get("cost_s", 0) + h.get("cost_s", 0)}
+        else:
+            out.append(h)
+    return out
+
+
+def compare(l: dict, r: dict, mt: dict[int, int] | None = None) -> tuple[str, str] | None:
     """Section 7 match rule. None = match, else (clause, detail) for the first failed clause."""
     if l["found"] != r["found"]:
         return "a", f"found {str(l['found']).lower()} vs {str(r['found']).lower()}"
-    lh = [h for h in l["hops"] if h["kind"] not in ("walk", "fly")]
-    rh = [h for h in r["hops"] if h["kind"] not in ("walk", "fly")]
+    mt = map_types() if mt is None else mt
+    lh = fold_hops([h for h in l["hops"] if h["kind"] not in ("walk", "fly")], mt)
+    rh = fold_hops([h for h in r["hops"] if h["kind"] not in ("walk", "fly")], mt)
     for i in range(max(len(lh), len(rh))):
         if i >= len(lh) or i >= len(rh) or not hops_equal(lh[i], rh[i]):
             def d(h):
@@ -603,12 +633,31 @@ def run_selftest() -> int:
         cp.mkdir()
         docs = {cid: copy.deepcopy(d) for cid, d in routes.items()}
         ids = sorted(docs)
-        seed_c = "smoke-01-jf-sw-lita"
-        if seed_c not in docs:
-            click.echo(f"selftest: FAIL seed case {seed_c} missing")
-            return 1
+        seed_c, seed_f = "smoke-01-jf-sw-lita", "smoke-05-if-bl-l20"
+        for s in (seed_c, seed_f):
+            if s not in docs:
+                click.echo(f"selftest: FAIL seed case {s} missing")
+                return 1
         docs[seed_c]["total_cost_s"] *= 1.20
-        rest = [i for i in ids if i != seed_c and docs[i]["found"]]
+        # fold seed (item 710): split the Lua tram hop 0->0 into the compiled chain 0->369->0; it must still match
+        hops = docs[seed_f]["hops"]
+        ti = next((i for i, h in enumerate(hops) if h["kind"] not in ("walk", "fly")
+                   and h["src"]["map"] == h["dst"]["map"] == 0), None)
+        if ti is None:
+            click.echo(f"selftest: FAIL {seed_f} has no 0->0 tram hop to split")
+            return 1
+        t = hops[ti]
+        mid = {"map": 369, "x": 70.0, "y": 2485.0, "z": 0.0}
+        hops[ti:ti + 1] = [{**t, "content_key": "seeded:in", "dst": mid, "cost_s": 10.0},
+                           {**t, "content_key": "seeded:out", "src": dict(mid), "cost_s": 10.0}]
+        mt = map_types()
+        if compare(routes[seed_f], docs[seed_f], mt) is not None:
+            click.echo(f"selftest: FAIL fold seed {seed_f}: {compare(routes[seed_f], docs[seed_f], mt)}")
+            return 1
+        if (compare(routes[seed_f], docs[seed_f], {**mt, 369: 1}) or ("",))[0] != "b":
+            click.echo(f"selftest: FAIL fold seed {seed_f} still folds when map 369 is a continent")
+            return 1
+        rest = [i for i in ids if i not in (seed_c, seed_f) and docs[i]["found"]]
         seed_b = next((i for i in rest if any(h["kind"] not in ("walk", "fly") for h in docs[i]["hops"])), None)
         rest = [i for i in rest if i != seed_b]
         if not seed_b or len(rest) < 2:
@@ -645,7 +694,7 @@ def run_selftest() -> int:
         if any(r["status"] != "resolved" for r in read_ledger(led)):
             click.echo("selftest: FAIL clean diff did not resolve rows")
             return 1
-    click.echo(f"selftest: seeds {seed_c}=c {seed_b}=b {seed_a}=a, control {control} matches")
+    click.echo(f"selftest: seeds {seed_c}=c {seed_b}=b {seed_a}=a, control {control} and fold {seed_f} match")
     click.echo("selftest: ok")
     return 0
 

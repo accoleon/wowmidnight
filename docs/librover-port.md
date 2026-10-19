@@ -280,7 +280,9 @@ diffed against LibRover; its regression gate is "`librover`-mode diff unchanged"
 **Match rule** (round 3): two routes for the same case match when (a) `found` is equal, (b) the ordered list of
 **non-walk hops** is equal - same **coarse** `kind` (`gossip`/`areatrigger`/`spellclick`/`entrance` compare as `portal`;
 user 2026-10-17, section 10 item 2) and same `content_key` where both have one, else same `src`/`dst` maps and
-endpoints within 25 yards - walk/fly hops between them are ignored, and (c) `total_cost_s` differs by at most 15%
+endpoints within 25 yards - walk/fly hops between them are ignored, and a hop into a non-continent map (Map.db2
+`MapType != 1`) followed by its exit hop is folded into one hop with no `content_key` on both sides first (item 710:
+the compiled Deeprun Tram chain 0->369->0 is Lua's one 0->0 hop) - and (c) `total_cost_s` differs by at most 15%
 (`|a-b| <= 0.15 * max(a,b)`). Pass rate = matching cases / cases, per oracle pair (`lua`~`cpp`, `client`~`cpp`,
 `lua`~`client`). Cutover gate (round 3): >= 98% of >= 500 cases on both oracle pairs and every mismatch explained.
 Ratchet (round 7): each slice's recorded pass rate may not drop; the baseline is recorded on item 678 by slice 689.
