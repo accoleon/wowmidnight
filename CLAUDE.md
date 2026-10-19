@@ -93,7 +93,9 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   `Server.log`/`Bots.log` (`tools/observe/observe <slice> logs --match count --grep RE`), and the branch's
   code (`git show`). A number in the evidence that no tool output in the transcript produced is fabricated
   until shown otherwise, and the review says so; a run that mostly waited is reported as such, whatever its
-  hand-back says.
+  hand-back says. The first pass is mechanical (item 724): `## Review audit` in the hand-back /
+  `tools/review-audit/review-audit item N` lists the waits, the untraced claims (Uk) and the edits to
+  pre-existing acceptance files (Ak); the approval question names each one or `queue add` is refused.
 - **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
   quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
 - **One item per main session** (user, 2026-10-15, item 458: "Fresh session per item"): every turn

@@ -387,6 +387,27 @@ export function partialHandbackText(o: {
   ].join("\n");
 }
 
+/** argv for the review audit of a run (item 724): facts from the transcript, never the run's own story. */
+export function auditArgs(logPath: string, handbackFile: string, item: number): string[] {
+  return ["audit", logPath, "--handback", handbackFile, "--item", String(item), "--save"];
+}
+
+/** The `## Review audit` section from the audit's exit status and output; a failed audit says so, never vanishes. */
+export function auditSection(status: number | null, stdout: string, stderr: string): string {
+  if (status === 0 && stdout.trim()) return `## Review audit\n${stdout.replace(/\n+$/, "")}`;
+  const why = (stderr || "").trim().split("\n").pop() || `exit ${status}`;
+  return `## Review audit\n(audit failed: ${why})`;
+}
+
+/** Run the review audit over the run's transcript against the hand-back text; -> the section to append. */
+function reviewAudit(item: number, logPath: string, handback: string): string {
+  const f = join(tmpdir(), `delegate-audit-${item}-${Date.now()}.md`);
+  writeFileSync(f, handback);
+  const a = spawnSync(join(ROOT, "tools/review-audit/review-audit"), auditArgs(logPath, f, item), { encoding: "utf8", timeout: 120_000 });
+  rmSync(f, { force: true });
+  return auditSection(a.status, a.stdout ?? "", a.error ? String(a.error) : (a.stderr ?? ""));
+}
+
 /** Hand-back + timeline (item 722): append `## Run timeline` to the hand-back rev the run saved (a new rev), else save a
  * partial one carrying it. `why` is why the run ended without its own hand-back. Returns a one-line note. */
 function finalizeHandback(item: number, agentName: string, cwd: string, lines: string[], r: ClaudeResult, startedMs: number, why: string, logPath: string, timeline: string, piRoute = false): string {
@@ -403,8 +424,9 @@ function finalizeHandback(item: number, agentName: string, cwd: string, lines: s
     const cur = spawnSync(roadmap, ["brief", "show", String(item)], { encoding: "utf8", timeout: 15_000 });
     if (cur.status !== 0) return "hand-back kept; timeline NOT appended (brief show failed)";
     if (cur.stdout.includes("## Run timeline")) return "hand-back kept (already has a timeline)";
-    const set = setBrief(`${cur.stdout.replace(/\n+$/, "")}\n\n${timeline}`);
-    return set.status === 0 ? "run timeline appended to the hand-back as the next brief rev" : `run timeline NOT appended: ${(set.stderr || "").trim().split("\n").pop()}`;
+    const own = cur.stdout.replace(/\n+$/, "");
+    const set = setBrief(`${own}\n\nTranscript: ${logPath}\n\n${timeline}\n\n${reviewAudit(item, logPath, own)}`);
+    return set.status === 0 ? "run timeline + review audit appended to the hand-back as the next brief rev" : `run timeline NOT appended: ${(set.stderr || "").trim().split("\n").pop()}`;
   }
   const slice = agentName === "wow_slice" && !piRoute ? sliceFromStream(lines) : undefined;
   const tree = slice ? join(ROOT, "stacks/active", slice, "tree") : cwd;
@@ -420,7 +442,7 @@ function finalizeHandback(item: number, agentName: string, cwd: string, lines: s
     status: skipped ? "" : g(["status", "--short"]), gitLog: skipped ? "" : g(["log", "--oneline", "-5"]),
     texts: lastAssistantTexts(lines, 5), denials: r.denials, skipped, log: logPath, timeline,
   });
-  const set = setBrief(body);
+  const set = setBrief(`${body.replace(/\n+$/, "")}\n\n${reviewAudit(item, logPath, body)}`);
   return set.status === 0 ? `partial hand-back saved as the next brief rev (${why})` : `partial hand-back NOT saved: ${(set.stderr || "").trim().split("\n").pop()}`;
 }
 

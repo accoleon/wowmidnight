@@ -89,6 +89,10 @@ item is `held` means another session may own it - ask the user before touching i
    hand-back says. Every evidence number must match a tool output in the transcript or a raw log line you counted
    yourself; one that matches neither is reported as **fabricated**. A run whose timeline is mostly waiting is
    reported as idle, and its re-brief targets why (a script it waited on, a missing staging step), not the code.
+   **Start from `## Review audit`** (item 724; `tools/review-audit/review-audit item N` re-runs it): the waits,
+   each claim traced to a tool-output line or `Uk UNTRACED`, and each `Ak` edit to a pre-existing acceptance file.
+   Check every Uk/Ak yourself (the transcript, the raw log) and name each one, with what you found, in the
+   approval question; the hook refuses `queue add` until every label is named (`tools/review-audit/README.md`).
    (a) Read the hand-back (`roadmap brief show N`, the newest rev) and `git show --stat` of the branch - where the
    review starts, not what it is. (b) **A review is analysis** (user 2026-10-18, item 687: "the main session was
    not reviewing anything"; item 664: "it needs to be a competent reviewer, all work from dispatches need to be
