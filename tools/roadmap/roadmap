@@ -1423,30 +1423,34 @@ def dependency_order(recs):
     listed dependency comes before the items that wait on it, so every item follows the dependencies
     that are in the list. Priority (1 first), then num, break ties among the items that are ready at
     the same time. Dependencies outside the list (done, filtered out) order nothing.
-    Item 729: a dependency on a delivered/verifying item orders nothing either (its work is done; the
-    waits column still names it) - except a verifying item waiting on a verifying one, which still lists
-    after it (read reversed, the verification it waits for sits below it) - and a verifying item that waits on another item lists after every
-    item at its priority or better that waits on that one, directly or not - read reversed, it sits
-    above its umbrella instead of among the work to do next."""
+    Item 729: a verifying item that waits on another item also lists after every item at its priority
+    or better that waits on that one, directly or not, except the items that wait on it - read
+    reversed, it sits above its umbrella instead of among the work to do next."""
     import heapq
     out = []
     for reg in sorted({region_of(r) for r in recs}, key=REGION_ORDER.get):
         group = {r["num"]: r for r in recs if region_of(r) == reg}
         key = (lambda r: (r["num"],)) if reg == "done" else (lambda r: (r["priority"], r["num"]))
-        pending = {n: {d for d in r.get("depends_on") or []
-                       if d in group and (group[d]["lifecycle"] not in ("delivered", "verifying")
-                                          or r["lifecycle"] == group[d]["lifecycle"] == "verifying")}
-                   for n, r in group.items()}
-        gated = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
-        dependents = {n: {m for m, deps in pending.items() if n in deps and m not in gated} for n in group}
-        for n in gated:
-            stack, seen = list(pending[n]), set()
+        pending = {n: {d for d in r.get("depends_on") or [] if d in group} for n, r in group.items()}
+        waiters = {n: {m for m, deps in pending.items() if n in deps} for n in group}
+
+        def upstream(n):
+            """Every item that waits on n, directly or not."""
+            stack, seen = list(waiters[n]), set()
             while stack:
                 m = stack.pop()
                 if m not in seen:
                     seen.add(m)
-                    stack.extend(dependents[m])
-            pending[n] |= {m for m in seen if group[m]["priority"] <= group[n]["priority"]}
+                    stack.extend(waiters[m])
+            return seen
+
+        gated = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
+        extra = {n: {m for d in pending[n] for m in upstream(d)
+                     if m not in gated and m not in upstream(n)
+                     and group[m]["priority"] <= group[n]["priority"]}
+                 for n in gated}
+        for n, more in extra.items():
+            pending[n] |= more
         heap = [(key(group[n]), n) for n, deps in pending.items() if not deps]
         heapq.heapify(heap)
         while heap:
