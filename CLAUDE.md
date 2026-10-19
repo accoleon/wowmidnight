@@ -82,5 +82,11 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
 - **Read narrow**: `roadmap show <id>` not `list`, `observe … --match count` before a log dump,
   `offset/limit` on the big docs, `--help`/`--ops` instead of reading `stack.sh`/`client.sh`/`dev-loop.sh`
   (80+ KB each).
-- **Verify by exit status and a grep**, not by reading whole outputs back; review a delegate's work
-  with `git -C <tree> show --stat` and the evidence lines it reported before opening files.
+- **Verify a command by exit status and a grep**, not by reading whole outputs back. That rule is for
+  *your own* commands, never a substitute for **reviewing a delegate's run** (user 2026-10-18, item 687:
+  six runs were approved from counts while the comparison's baseline had been invalid since run 2, and the
+  roadmap record said so). A review opens the run's own outputs - the failing cases, their routes/traces/
+  logs - and re-checks the comparison's **baseline** (is the reference itself measured with today's
+  inputs and fixes?) before reading the run's conclusions or the record's framing; it tests the next
+  hypothesis offline before any rerun (`wow-roadmap` skill, review step). `git show --stat` and the
+  reported evidence lines are where a review starts, not what it is.
