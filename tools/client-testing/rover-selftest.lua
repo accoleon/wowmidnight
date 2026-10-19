@@ -533,6 +533,38 @@ do
 	_G.WowTestHarnessRover.trace = nil
 end
 
+-- (j) item 687 run 8: outside a job the dispatchers answer the startup profile (LibRover builds its walk/fly graph at
+-- startup), a job puts it back, and rpoll flags a case whose speeds pick the other graph
+do
+	local capLevel, capKnown, capCd = UnitLevel, IsSpellKnown, C_Spell.GetSpellCooldown
+	Rover.ApplyStartup({ case = "t-01", level = 12, known_spells = { 90265 }, completed_quests = {} })
+	check(capLevel() == 12 and capKnown(90265) == true and capKnown(3561) == false and capCd(1) == "original cscd",
+		"startup: idle wrappers answer the startup profile (GetSpellCooldown stays real)")
+	local findPath = Lib.FindPath
+	function Lib:FindPath(...)   -- the mock CheckMaxSpeeds: Master Riding through the captured local
+		self.speeds = { Azeroth = { 7, capKnown(90265) and 8.5 or 0 }, Argus = { 7, 0 } }
+		return findPath(self, ...)
+	end
+	Lib.speeds, Rover.startupSpeeds = { Azeroth = { 7, 8.5 }, Argus = { 7, 0 } }, nil   -- built with riding: fly
+	local ok, r = rpc("route", "t-01")   -- t-01 knows 3561 only: no riding
+	Lib:OnUpdate(0.016)
+	ok, r = rpc("rpoll", r.job)
+	check(ok and r.speeds and r.speeds.match == false and r.speeds.startup == "Argus=walk,Azeroth=fly"
+		and r.speeds.case == "Argus=walk,Azeroth=walk", "startup: rpoll flags a case the startup graph does not fit",
+		r.speeds and (r.speeds.startup .. " vs " .. r.speeds.case))
+	check(capLevel() == 12 and capKnown(90265) == true, "startup: the job puts the startup answers back")
+	Rover.ApplyStartup({ case = "t-01", level = 70, known_spells = { 3561 }, completed_quests = {} })
+	Lib.speeds, Rover.startupSpeeds = { Azeroth = { 7, 0 }, Argus = { 7, 0 } }, nil      -- built without: walk
+	ok, r = rpc("route", "t-01")
+	Lib:OnUpdate(0.016)
+	ok, r = rpc("rpoll", r.job)
+	check(ok and r.speeds and r.speeds.match == true, "startup: a case with the startup's speeds matches", r.speeds and r.speeds.case)
+	ok, r = rpc("rcases", "")
+	check(ok and r.startup == "t-01" and r.startup_speeds == "Argus=walk,Azeroth=walk", "startup: rcases reports it",
+		tostring(r.startup) .. " " .. tostring(r.startup_speeds))
+	Lib.FindPath = findPath
+end
+
 if fails > 0 then
 	print("rover-selftest: FAIL (" .. fails .. " of " .. asserts .. " assertions)")
 	os.exit(1)

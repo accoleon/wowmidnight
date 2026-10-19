@@ -17,7 +17,9 @@ CASES_DIR is a directory of case JSONs or one case file. `run` writes OUT_DIR/<c
 `harness route-all`, so `harness diff lua:<cases> OUT_DIR --pair lua~client` works), faction-mismatched
 cases to OUT_DIR/skipped.jsonl and failures to OUT_DIR/errors.jsonl, and per case LibRover's failure `why` plus the dispatched calls it made
 to OUT_DIR/trace.jsonl (item 687; `preload --trace-max N --trace-skip NAME` raise the 80-call cap and leave a
-flooding dispatcher out, `trace_dropped` counts what the cap cut). `--dry-run` writes and sends nothing:
+flooding dispatcher out, `trace_dropped` counts what the cap cut). LibRover picks the walk or fly graph once, at
+its startup, so preload also writes a startup profile (`--startup auto|CASE_ID|none`) the dispatchers answer from
+addon load, and a case whose own speeds pick the other graph is skipped as `startup_speeds_mismatch`. `--dry-run` writes and sends nothing:
 it prints the console command sequence per case and checks that every request text fits the 255-byte
 `.wth` limit (BotWth.cpp:79) and that the SavedVariables blob round-trips.
 """
@@ -91,6 +93,12 @@ def lua_val(v) -> str:
 
 
 DISPATCHERS = ("UnitLevel", "IsSpellKnown", "IsQuestFlaggedCompleted", "GetSpellCooldown")
+# the spells and quests LibRover's CheckMaxSpeeds reads (LibRover-1.0.lua:4783-4981). They pick the walk or fly variant of
+# the baked neighbourhood cache once, at LibRover's startup (:1774-1779, the other is wiped), so the client must start
+# with the cases' riding, not the character's (item 687 run 8: Rayna's Master Riding built a fly graph searched at fly 0)
+SPEED_SPELLS = frozenset({33388, 33391, 34090, 34091, 54197, 78633, 90265, 90267, 115913, 191645, 226342, 233368,
+                          278833, 281576, 376777})
+SPEED_QUESTS = frozenset({13567, 63893, 85657})
 ZONE_KEYS = ("zone", "realzone", "subzone", "minizone")
 
 
@@ -110,8 +118,32 @@ def with_zones(cases: list[dict], side: dict) -> list[dict]:
             for c in cases]
 
 
+def speed_key(c: dict) -> tuple:
+    p = c["player"]
+    return (tuple(sorted(set(p.get("known_spells") or []) & SPEED_SPELLS)),
+            tuple(sorted(set(p.get("completed_quests") or []) & SPEED_QUESTS)))
+
+
+def startup_profile(cases: list[dict], pick: str) -> tuple[dict | None, int]:
+    """The profile Rover.lua's dispatchers answer from addon load, so LibRover's startup builds the graph for it:
+    case `pick`'s, or (auto) the first case of the commonest speed key; and how many cases have another key."""
+    if pick == "none":
+        return None, 0
+    if pick == "auto":
+        key = max(sorted({speed_key(c) for c in cases}), key=lambda k: sum(speed_key(c) == k for c in cases))
+        c = next(c for c in cases if speed_key(c) == key)
+    else:
+        c = next((c for c in cases if c["id"] == pick), None)
+        if c is None:
+            raise click.ClickException(f"--startup {pick}: no such case in the preload")
+    p = c["player"]
+    prof = {"case": c["id"], "level": p["level"], "known_spells": list(p.get("known_spells") or []),
+            "completed_quests": sorted(set(p.get("completed_quests") or []) & SPEED_QUESTS)}
+    return prof, sum(speed_key(x) != speed_key(c) for x in cases)
+
+
 def sv_assignment(set_name: str, cases: list[dict], dispatch: tuple[str, ...] = (),
-                  trace_max: int | None = None, trace_skip: tuple[str, ...] = ()) -> str:
+                  trace_max: int | None = None, trace_skip: tuple[str, ...] = (), startup: dict | None = None) -> str:
     body = ",".join(f"[{lua_str(c['id'])}]={lua_val(c)}" for c in cases)
     # dispatch: Rover.lua installs its early dispatchers so the overrides reach LibRover's file-locals (item 687);
     # true = all four, a list = only those (to isolate one)
@@ -119,7 +151,9 @@ def sv_assignment(set_name: str, cases: list[dict], dispatch: tuple[str, ...] = 
     # trace: Rover.lua's per-job trace cap and the names left out of it (still dispatched), so calls past a flood show
     trace = {"max": trace_max, "skip": list(trace_skip) or None}
     tr = f",[\"trace\"]={lua_val(trace)}" if trace_max is not None or trace_skip else ""
-    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"dispatch\"]={disp}{tr},[\"cases\"]={{{body}}}}}\n"
+    # startup: the profile the dispatchers answer outside a job (startup_profile)
+    st = f",[\"startup\"]={lua_val(startup)}" if startup else ""
+    return f"{VAR} = {{[\"set\"]={lua_str(set_name)},[\"dispatch\"]={disp}{tr}{st},[\"cases\"]={{{body}}}}}\n"
 
 
 def from_lua(v):
@@ -147,7 +181,7 @@ def norm(v):
     return v
 
 
-def round_trip(blob: str, set_name: str, cases: list[dict]) -> None:
+def round_trip(blob: str, set_name: str, cases: list[dict], startup: dict | None = None) -> None:
     from lupa import LuaRuntime
     lua = LuaRuntime(unpack_returned_tuples=True)
     lua.execute(blob)
@@ -160,6 +194,8 @@ def round_trip(blob: str, set_name: str, cases: list[dict]) -> None:
             raise click.ClickException(f"round trip: case {c['id']} differs after Lua -> parsed back")
     if len(back) != len(cases):
         raise click.ClickException(f"round trip: {len(back)} cases back, {len(cases)} written")
+    if startup and norm(sv.get("startup")) != norm(startup):
+        raise click.ClickException("round trip: startup profile differs after Lua -> parsed back")
 
 
 # ------------------------------------------------------------------------------------------ SV file
@@ -285,7 +321,11 @@ dry_opt = click.option("--dry-run", is_flag=True, help="write nothing, send noth
 @click.option("--zones", "zones_file", type=click.Path(exists=True, path_type=Path),
               help="a zones sidecar outside this directory (a slice's `zones -o`), merged over the zones-*.json here")
 @click.option("--no-zones", is_flag=True, help="leave every zones sidecar out: every case's zone texts answer \"\" (pre-687)")
-def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch, trace_max, trace_skip, zones_file, no_zones):
+@click.option("--startup", "startup_pick", default="auto", show_default=True, metavar="auto|CASE_ID|none",
+              help="the profile LibRover starts with (its walk/fly graph): the commonest speed key, this case's, or the "
+                   "real character's (pre-687 run 9; every case with other speeds is then unreliable)")
+def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch, trace_max, trace_skip, zones_file, no_zones,
+            startup_pick):
     """Write WowTestHarnessRover = {set=..., cases={...}} into the SavedVariables file (keeps WowTestHarnessDB)."""
     cases = load_cases(cases_dir, faction)
     if not cases:
@@ -293,8 +333,12 @@ def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch, t
     set_name = (cases_dir if cases_dir.is_dir() else cases_dir.parent).name
     cases = with_zones(cases, {} if no_zones else zones_sidecar(zones_file))
     click.echo(f"zones: {sum('zones' in c for c in cases)}/{len(cases)} cases carry the sidecar's zone texts (the rest answer \"\")")
-    blob = sv_assignment(set_name, cases, tuple(dispatch), trace_max, tuple(trace_skip))
-    round_trip(blob, set_name, cases)
+    startup, other = startup_profile(cases, startup_pick)
+    click.echo(f"startup: {startup and startup['case']} speed key {startup and speed_key({'player': startup})}; "
+               f"{other} case(s) with other speeds (run skips them as startup_speeds_mismatch)" if startup else
+               "startup: none (LibRover starts with the character's real riding)")
+    blob = sv_assignment(set_name, cases, tuple(dispatch), trace_max, tuple(trace_skip), startup)
+    round_trip(blob, set_name, cases, startup)
     over = 0
     for c in cases:
         seq = case_sequence("Char", c["id"])
@@ -402,6 +446,12 @@ def run(cases_dir: Path, target, char, out_dir: Path, ids_file, staged, before_c
                 tr.write(json.dumps({"case_id": cid, "found": (poll.get("route") or {}).get("found"), "why": poll.get("why"),
                                      "ui": poll.get("ui"),
                                      "trace": poll.get("trace") or [], "trace_dropped": poll.get("trace_dropped", 0)}) + "\n")
+            if not staged and poll and poll.get("speeds") and not poll["speeds"].get("match"):
+                # LibRover built its graph for the startup profile's riding; this case's picks the other one (item 687)
+                sk.write(json.dumps({"case_id": cid, "reason": "startup_speeds_mismatch", "speeds": poll["speeds"]}) + "\n")
+                skipped += 1
+                click.echo(f"{cid}: skipped startup_speeds_mismatch {poll['speeds']}")
+                continue
             if poll and poll.get("state") == "done" and poll.get("route"):
                 (out_dir / f"{cid}.json").write_text(json.dumps(poll["route"], indent=1) + "\n")
                 if staged:

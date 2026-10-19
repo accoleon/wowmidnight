@@ -35,6 +35,12 @@ and reads the `WTH reply` lines with a narrow `observe ... logs --grep`; `OUT_DI
 `harness diff lua:<cases> OUT_DIR --pair lua~client` works. `--dry-run` prints the command sequence and checks the 255-byte limit
 and the Lua round trip. Details, override coverage and limits: NOTES.md "686".
 
+Startup profile (item 687 run 8): LibRover keeps the walk *or* the fly variant of its baked graph, chosen once at its startup
+from the riding spells (LibRover-1.0.lua:1413, :1774-1779). `preload --startup auto|CASE_ID|none` (default `auto`, the
+commonest speed key among the preloaded cases) makes the dispatchers answer that profile outside a job too, so the graph is
+built for the cases and not the logged-in character. Each job compares its own walk/fly key with the startup's (rpoll
+`speeds`); `run` skips a case that does not fit as `startup_speeds_mismatch` (preload a second batch with `--startup <it>`).
+
 `run` options (item 687): `--ids FILE` (one case id per line), `--resume` (skip cases whose output exists, append the jsonl files),
 `--staged` (`route <id> staged`, writes `staged.jsonl` with the real start per case), `--before T` (repeatable staging step per case:
 a console line, or `!` + a host command; `{target} {char} {case_id} {map} {x} {y} {z}` substituted) + `--settle S`. The staged set is
