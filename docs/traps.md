@@ -668,8 +668,7 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   `SetCVar("contrast", savedContrast + 14)` while its dim-lights mode is on and restores the saved value on
   exit, and the account's own saved variables carry `["Contrast"] = "60"` — one consistent origin.  Treat a
   raised `Contrast` as drift a *running* client can re-acquire (a slice is immune: its launch parks
-  third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`
-  (item 330).
+  third-party addons), never as a setting to preserve.  Evidence: `docs/history/state-bar-contrast-2026-10-02.md`.
 
 - **The client container has no `/etc/machine-id`** — the Burralis launcher reads it as its machine
   identity and exits before drawing anything, and the client image ships none (there is no systemd
@@ -745,7 +744,7 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   one, so every slice cloned from it logs straight past — one `auth.account` row (`1#2`) made it draw,
   with no `Config.wtf` edit and no bnetserver restart, which falsified "the cached licence suppresses
   it"), and the **realm dialog draws only while the realm is OFFLINE** — with the worldserver up the
-  client goes `login` → `charselect` and never shows it (item 348, slice `glue-cap`).  That is the **converse of the bullet above** (`client-launch-precedes-ui`,
+  client goes `login` → `charselect` and never shows it.  That is the **converse of the bullet above** (`client-launch-precedes-ui`,
   where the socket opens and the screens are drawn only afterwards): there the wait is right and the
   click is early; here the wait can never be satisfied, and the frame is the only clock.
 

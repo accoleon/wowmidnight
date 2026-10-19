@@ -1,10 +1,7 @@
 # docs/evidence/ — the ROOT repo's evidence sets, and why their rule differs from the tree's
 
-Each directory here is one evidence set: **raw tool output only** (logs, traces, route JSON, diffs,
-frames, scripts) plus, where windows were archived, a `RAW-WINDOWS.md` manifest. No prose: a run's
-findings are its roadmap hand-back rev, and the item record carries the conclusion (item 732, user
-2026-10-19; the prose-guard hook refuses a NOTES.md or any other `.md` here). Reports the user asked for
-(third-party comparisons, analyses meant to be read) live in `docs/reports/`, not here.
+Each directory here is one evidence set of raw tool output (logs, frames, scripts). Reports the user
+asked for are in `docs/reports/`.
 
 **One rule differs, deliberately (item 372, 2026-10-08).** The tree's rule — a raw `*.log` / `*.png`
 never lives in git, it is archived outside at `stacks/evidence-archive-<date>/` and cited by path + md5 —
