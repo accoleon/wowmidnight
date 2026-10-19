@@ -222,6 +222,7 @@ function G.player()
   E.C_QuestLog = loud("C_QuestLog", {
     IsQuestFlaggedCompleted = function(id) for _, q in ipairs(p.completed_quests) do if q == id then return true end end return false end,
     IsOnQuest = function(id) for _, q in ipairs(p.active_quests) do if q == id then return true end end return false end,   -- LibRover PlayerIsOnQuest
+    GetLogIndexForQuestID = function(id) for i, q in ipairs(p.active_quests) do if q == id then return i end end return nil end,   -- data.lua:1845 cond (item 687)
   })
   E.IsQuestFlaggedCompleted = E.C_QuestLog.IsQuestFlaggedCompleted
 end
@@ -308,7 +309,9 @@ API.ui_to_world = ui_to_world
 -- 3. the candidate whose box centre is nearest (as a fraction of its size) wins (Blasted Lands over Swamp of Sorrows).
 -- 4. no zone/dungeon terrain box holds the point (item 687): fall back, in order, to an orphan-type map's box (Mardum
 --    672 on map 1481), a zone/dungeon WMO-group box (Oribos 1670, assigned only by WMO), then a continent's box.
-function API.world_to_ui(map, x, y)
+-- 0. the case's own start/dest with a client-measured UiMap (case.uimaps, the harness' uimaps sidecar; item 687):
+--    that map, fractions from its assignment box - the harness follows the client's choice there.
+local function world_to_ui_heuristic(map, x, y)
   local function collect(types, wmo)
     local out = {}
     for id, list in pairs(H.assign) do
@@ -355,6 +358,19 @@ function API.world_to_ui(map, x, y)
   local fv = (a.rmax_x - x) / (a.rmax_x - a.rmin_x)
   local fu = (a.rmax_y - y) / (a.rmax_y - a.rmin_y)
   return best.id, a.umin_x + fu * (a.umax_x - a.umin_x), a.umin_y + fv * (a.umax_y - a.umin_y)
+end
+
+function API.world_to_ui(map, x, y)
+  local m = ctx.uimaps
+  local id = m and ((ctx.start and map == ctx.start.map and x == ctx.start.x and y == ctx.start.y and m.start)
+    or (ctx.dest and map == ctx.dest.map and x == ctx.dest.x and y == ctx.dest.y and m.dest))
+  local a = id and primary(id)
+  if a and a.map == map then
+    local fv = (a.rmax_x - x) / (a.rmax_x - a.rmin_x)
+    local fu = (a.rmax_y - y) / (a.rmax_y - a.rmin_y)
+    return id, a.umin_x + fu * (a.umax_x - a.umin_x), a.umin_y + fv * (a.umax_y - a.umin_y)
+  end
+  return world_to_ui_heuristic(map, x, y)
 end
 
 function G.maps()
