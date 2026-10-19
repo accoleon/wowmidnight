@@ -84,12 +84,11 @@ switching specs".
   wait: a matching line at another NPC is the pass, not noise. Item 571 run 1 teleported a level-38 bot to a
   level 1-10 zone because its vendor sold everything, waited only for that vendor, and ignored three real
   buys at the vendors the bot passed on its way back - 27 of 50 minutes in timed-out waits.
-  **A broken parked state is fixed, not worked around** (user 2026-10-19, item 571: "this sparky bot having
-  no goal is easily remedied by setting a goal for it"; "iraana parked in undercity is obviously an error so
-  teleport the bot to an alliance city"). A test bot whose goal is `none` gets its route goal
-  (`character_bot_goal`, 5 = questing, written while it is logged out); a bot parked where it cannot live (an
-  enemy capital, dying to guards) is moved to its **own faction's capital** (`game_tele`). Both are recorded
-  in NOTES as staging rows. Still never moved to the NPC or place the mechanic should find.
+  **A bot that misbehaves is a framework defect, never a bot to avoid or patch** (user 2026-10-19, item 571:
+  "there are no 'broken' bots"). When a bot does what the code should not let it (an L18 bot with goal `none`
+  running no steps; an Alliance bot dying again and again in Undercity), read its lines, say **why** from the
+  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in NOTES and the
+  hand-back's **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
 - **When the brief's method cannot be done, stop.** Commit what exists, write NOTES.md (what failed, the
   exact read that shows it), hold the stack and hand back with **Blockers** filled in. Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
