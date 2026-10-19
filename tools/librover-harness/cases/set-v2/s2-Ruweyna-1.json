@@ -1,28 +1,28 @@
 {
  "id": "s2-Ruweyna-1",
- "purpose": "Ruweyna (L11 Harronir Priest) from its live position to guide step 253 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Ruweyna (L11 Harronir Priest) from its live position to guide step 543 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
  "start": {
   "map": 2444,
-  "x": -4506.89,
-  "y": 4105.97,
-  "z": 8.99,
+  "x": -2836.52,
+  "y": 5901.85,
+  "z": -0.212,
   "ui": {
-   "area": 13837,
-   "m": 2024,
-   "x": 0.1275,
-   "y": 0.4932
+   "area": 14977,
+   "m": 2023,
+   "x": 0.1216,
+   "y": 0.8431
   }
  },
  "dest": {
   "map": 2444,
-  "x": -4329.06,
-  "y": 4340.76,
+  "x": -3460.97,
+  "y": -907.011,
   "z": 0.0,
   "ui": {
-   "area": 13646,
+   "area": 13892,
    "m": 2024,
-   "x": 0.1059,
-   "y": 0.4687
+   "x": 0.5879,
+   "y": 0.3491
   }
  },
  "player": {
@@ -312,13 +312,14 @@
    "z": 1332.45
   },
   "auras": [
+   21562,
    232698
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

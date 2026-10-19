@@ -3,14 +3,14 @@
  "purpose": "Zenorian (L29 Draenei Priest) from its live position to guide step 1 of Leveling Guides\\\\Classic (1-70)\\\\Eastern Kingdoms\\\\Blasted Lands (15-70)",
  "start": {
   "map": 0,
-  "x": -4637.63,
-  "y": -936.113,
-  "z": 502.767,
+  "x": -4643.09,
+  "y": -938.936,
+  "z": 501.918,
   "ui": {
    "area": 1537,
    "m": 87,
-   "x": 0.2815,
-   "y": 0.1296
+   "x": 0.285,
+   "y": 0.14
   }
  },
  "dest": {
@@ -431,7 +431,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

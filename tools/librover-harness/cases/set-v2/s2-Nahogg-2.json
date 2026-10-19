@@ -1,28 +1,28 @@
 {
  "id": "s2-Nahogg-2",
- "purpose": "Nahogg (L10 LightforgedDraenei DeathKnight) from its live position to guide step 267 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Nahogg (L10 LightforgedDraenei DeathKnight) from its live position to guide step 544 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
  "start": {
   "map": 2444,
-  "x": -3865.36,
-  "y": 4779.01,
-  "z": -37.723,
+  "x": -1308.71,
+  "y": 6937.02,
+  "z": 7.714,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.0656,
-   "y": 0.4048
+   "area": 15105,
+   "m": 2239,
+   "x": 0.5344,
+   "y": 0.4112
   }
  },
  "dest": {
   "map": 2444,
-  "x": -4137.44,
-  "y": 4661.94,
+  "x": -4139.62,
+  "y": -938.585,
   "z": 0.0,
   "ui": {
-   "area": 13886,
+   "area": 13860,
    "m": 2024,
-   "x": 0.0764,
-   "y": 0.4423
+   "x": 0.5908,
+   "y": 0.4426
   }
  },
  "player": {
@@ -316,9 +316,7 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "1249658": 46.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2297,
    "x": 481.803,
@@ -330,7 +328,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

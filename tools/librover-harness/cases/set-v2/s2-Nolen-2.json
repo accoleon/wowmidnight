@@ -1,28 +1,28 @@
 {
  "id": "s2-Nolen-2",
- "purpose": "Nolen (L36 Human Monk) from its live position to guide step 2 of Leveling Guides\\\\The Burning Crusade (10-70)\\\\Hellfire Peninsula (10-70)",
+ "purpose": "Nolen (L36 Human Monk) from its live position to guide step 34 of Leveling Guides\\\\Legion (10-70)\\\\Legion Intro",
  "start": {
   "map": 0,
-  "x": -8824.85,
-  "y": 630.203,
-  "z": 94.415,
+  "x": -7657.56,
+  "y": -1290.95,
+  "z": 387.456,
   "ui": {
-   "area": 5148,
-   "m": 84,
-   "x": 0.6289,
-   "y": 0.7157
+   "area": 252,
+   "m": 36,
+   "x": 0.2622,
+   "y": 0.3201
   }
  },
  "dest": {
-  "map": 530,
-  "x": -266.453,
-  "y": 1027.29,
+  "map": 1,
+  "x": 1599.93,
+  "y": -4369.95,
   "z": 0.0,
   "ui": {
-   "area": 3539,
-   "m": 100,
-   "x": 0.8737,
-   "y": 0.5075
+   "area": 5170,
+   "m": 85,
+   "x": 0.4965,
+   "y": 0.7647
   }
  },
  "player": {
@@ -470,15 +470,13 @@
    "z": 80.5378
   },
   "auras": [
-   130092,
-   130866,
-   406095
+   130866
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

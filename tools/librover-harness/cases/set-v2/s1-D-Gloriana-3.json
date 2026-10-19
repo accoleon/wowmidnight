@@ -3,14 +3,14 @@
  "purpose": "class D failure: bot Gloriana hop 54 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 0 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Un'Goro Crater (15-70) on hop dest map 1",
  "start": {
   "map": 1,
-  "x": 6853.34,
-  "y": -2380.69,
-  "z": 554.502,
+  "x": 6871.79,
+  "y": -2380.03,
+  "z": 556.189,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2259,
-   "y": 0.4733
+   "x": 0.2257,
+   "y": 0.4688
   }
  },
  "dest": {
@@ -634,7 +634,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

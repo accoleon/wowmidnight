@@ -3,14 +3,14 @@
  "purpose": "Devvis (L59 Dracthyr Evoker) from its live position to guide step 58 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6845.75,
-  "y": -2383.27,
-  "z": 546.737,
+  "x": 6833.4,
+  "y": -2389.64,
+  "z": 553.934,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2263,
-   "y": 0.4751
+   "x": 0.2273,
+   "y": 0.4781
   }
  },
  "dest": {
@@ -480,7 +480,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

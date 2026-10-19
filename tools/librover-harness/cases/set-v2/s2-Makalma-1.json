@@ -1,28 +1,28 @@
 {
  "id": "s2-Makalma-1",
- "purpose": "Makalma (L11 Harronir Warrior) from its live position to guide step 281 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Makalma (L11 Harronir Warrior) from its live position to guide step 8 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70)",
  "start": {
   "map": 2444,
-  "x": -3890.17,
-  "y": 4500.91,
-  "z": 28.238,
+  "x": -2676.05,
+  "y": 6083.73,
+  "z": 242.445,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.0912,
-   "y": 0.4082
+   "area": 15105,
+   "m": 2239,
+   "x": 0.7393,
+   "y": 0.9036
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -4140.35,
-  "y": 4658.68,
+  "map": 1116,
+  "x": 2402.25,
+  "y": 554.22,
   "z": 0.0,
   "ui": {
-   "area": 13886,
-   "m": 2024,
-   "x": 0.0767,
-   "y": 0.4427
+   "area": 7173,
+   "m": 539,
+   "x": 0.2559,
+   "y": 0.0578
   }
  },
  "player": {
@@ -314,13 +314,15 @@
    "z": 1332.45
   },
   "auras": [
-   6673
+   6673,
+   130092,
+   406095
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

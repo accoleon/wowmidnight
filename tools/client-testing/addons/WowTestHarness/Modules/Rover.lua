@@ -441,15 +441,16 @@ function Rover.Install(case, Lib, ZGV, staged)
 				startTime = caltime(now - 86400), endTime = caltime(now + 86400) }
 		end)
 	end
-	-- taxi knowledge: node.known = true on the profile's nodes; the previous value is restored
+	-- taxi knowledge: the profile's list is the bot's whole knowledge (its own mask + its account's warband mask), so a
+	-- listed node is known=true and every other node known=false - not the real character's own state, which is another
+	-- account's warband (Rayna; user 2026-10-19, item 687 run 15). Every previous value is restored.
 	local savedKnown = {}
 	local known, byname = taxiMatch(Lib, p)
 	if not staged then
 		for _, node in ipairs(Lib.nodes and Lib.nodes.taxi or {}) do
-			if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then
-				savedKnown[#savedKnown + 1] = { node, node.known }
-				node.known = true
-			end
+			savedKnown[#savedKnown + 1] = { node, node.known }
+			local id = node.taxinodeID   -- a real id matches by id only; the name is for id-less/negative-id nodes (stubs.lua)
+			node.known = ((id and id > 0 and known[id]) or ((not id or id <= 0) and node.name and byname[node.name:lower()])) and true or false
 		end
 	end
 	return function()

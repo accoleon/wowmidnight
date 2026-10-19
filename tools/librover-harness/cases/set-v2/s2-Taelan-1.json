@@ -3,14 +3,14 @@
  "purpose": "Taelan (L27 KulTiran Rogue) from its live position to guide step 58 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6860.67,
-  "y": -2381.51,
-  "z": 545.988,
+  "x": 6876.42,
+  "y": -2379.7,
+  "z": 553.935,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.226,
-   "y": 0.4715
+   "x": 0.2257,
+   "y": 0.4676
   }
  },
  "dest": {
@@ -413,7 +413,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

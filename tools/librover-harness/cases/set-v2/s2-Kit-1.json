@@ -1,28 +1,28 @@
 {
  "id": "s2-Kit-1",
- "purpose": "Kit (L67 Pandaren Warrior) from its live position to guide step 1 of Leveling Guides\\\\Cataclysm (10-70)\\\\Deepholm (30-70)",
+ "purpose": "Kit (L67 Pandaren Warrior) from its live position to guide step 1 of Leveling Guides\\\\The Burning Crusade (10-70)\\\\Netherstorm (25-70)",
  "start": {
   "map": 2222,
-  "x": 3846.62,
-  "y": 6860.29,
-  "z": 4774.7,
+  "x": 4131.18,
+  "y": 6342.07,
+  "z": 3988.8,
   "ui": {
-   "area": 13491,
+   "area": 11527,
    "m": 1543,
-   "x": 0.4364,
-   "y": 0.6835
+   "x": 0.5616,
+   "y": 0.5804
   }
  },
  "dest": {
-  "map": 0,
-  "x": -8216.15,
-  "y": 427.784,
+  "map": 530,
+  "x": -1863.3,
+  "y": 5430.15,
   "z": 0.0,
   "ui": {
-   "area": 5428,
-   "m": 84,
-   "x": 0.7454,
-   "y": 0.1902
+   "area": 3703,
+   "m": 111,
+   "x": 0.5398,
+   "y": 0.4471
   }
  },
  "player": {
@@ -645,11 +645,7 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "107574": 20.0,
-   "1719": 20.0,
-   "184364": 84.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 648,
    "x": 1580.93,
@@ -658,20 +654,15 @@
   },
   "auras": [
    6673,
-   52437,
-   85739,
-   184362,
-   184364,
-   262232,
-   346157,
-   404468,
-   1265406
+   86458,
+   130092,
+   404468
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

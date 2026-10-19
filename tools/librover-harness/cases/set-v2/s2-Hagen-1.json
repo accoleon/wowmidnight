@@ -1,28 +1,28 @@
 {
  "id": "s2-Hagen-1",
- "purpose": "Hagen (L28 Dwarf Hunter) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
+ "purpose": "Hagen (L28 Dwarf Hunter) from its live position to guide step 23 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": -620.145,
-  "y": 2198.62,
-  "z": 436.658,
+  "x": -2017.21,
+  "y": 4237.98,
+  "z": 528.38,
   "ui": {
-   "area": 13764,
+   "area": 13781,
    "m": 2023,
-   "x": 0.6103,
-   "y": 0.4044
+   "x": 0.3412,
+   "y": 0.6809
   }
  },
  "dest": {
   "map": 2444,
-  "x": -2166.17,
-  "y": 6151.92,
+  "x": -900.649,
+  "y": 5681.74,
   "z": 0.0,
   "ui": {
-   "area": 15126,
+   "area": 15105,
    "m": 2239,
-   "x": 0.7229,
-   "y": 0.72
+   "x": 0.8358,
+   "y": 0.2643
   }
  },
  "player": {
@@ -190,7 +190,10 @@
    71022
   ],
   "active_quests": [
-   66948,
+   66022,
+   66222,
+   66654,
+   66655,
    70174
   ],
   "known_taxi_nodes": [
@@ -456,7 +459,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

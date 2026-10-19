@@ -1,32 +1,32 @@
 {
  "id": "s2-Nerthud-1",
- "purpose": "Nerthud (L50 EarthenDwarf Priest) from its live position to guide step 47 of Leveling Guides\\\\The Burning Crusade (10-70)\\\\Nagrand (15-70)",
+ "purpose": "Nerthud (L51 EarthenDwarf Priest) from its live position to guide step 159 of Leveling Guides\\\\The Burning Crusade (10-70)\\\\Nagrand (15-70)",
  "start": {
   "map": 530,
-  "x": -2603.73,
-  "y": 8426.06,
-  "z": -12.7,
+  "x": -1521.05,
+  "y": 8457.59,
+  "z": -3.895,
   "ui": {
-   "area": 3630,
+   "area": 3622,
    "m": 107,
-   "x": 0.3384,
-   "y": 0.7182
+   "x": 0.3327,
+   "y": 0.4243
   }
  },
  "dest": {
   "map": 530,
-  "x": -2707.21,
-  "y": 8086.92,
+  "x": -972.495,
+  "y": 8210.52,
   "z": 0.0,
   "ui": {
-   "area": 3631,
+   "area": 3518,
    "m": 107,
-   "x": 0.3998,
-   "y": 0.7463
+   "x": 0.3774,
+   "y": 0.2753
   }
  },
  "player": {
-  "level": 50,
+  "level": 51,
   "faction": "Alliance",
   "race": "EarthenDwarf",
   "class": "Priest",
@@ -41,11 +41,10 @@
    "6948": 1,
    "10000": 1,
    "24421": 5,
-   "24467": 1,
    "24475": 1,
-   "24501": 1,
    "25433": 1,
-   "26043": 13,
+   "26043": 14,
+   "28030": 1,
    "29233": 1,
    "29443": 1,
    "30253": 1,
@@ -59,7 +58,6 @@
    "32569": 4,
    "32576": 1,
    "32675": 1,
-   "62979": 1,
    "62985": 1,
    "63164": 1,
    "63230": 1,
@@ -70,6 +68,7 @@
   "completed_quests": [
    9800,
    9804,
+   9805,
    9815,
    9818,
    9819,
@@ -77,6 +76,7 @@
    9835,
    9857,
    9858,
+   9859,
    9861,
    9862,
    9869,
@@ -84,6 +84,8 @@
    9913,
    9917,
    9925,
+   10109,
+   10111,
    10115,
    10184,
    10186,
@@ -238,13 +240,7 @@
    50058,
    50525
   ],
-  "active_quests": [
-   9805,
-   9849,
-   9859,
-   9918,
-   10109
-  ],
+  "active_quests": [],
   "known_taxi_nodes": [
    2,
    4,
@@ -507,7 +503,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -3,14 +3,14 @@
  "purpose": "Narsam (L37 NightElf Druid) from its live position to guide step 58 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6859.9,
-  "y": -2383.29,
-  "z": 553.495,
+  "x": 6867.94,
+  "y": -2380.08,
+  "z": 548.174,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2263,
-   "y": 0.4717
+   "x": 0.2258,
+   "y": 0.4697
   }
  },
  "dest": {
@@ -509,7 +509,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -1,28 +1,28 @@
 {
  "id": "s2-Heldin-1",
- "purpose": "Heldin (L12 EarthenDwarf Warlock) from its live position to guide step 275 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Heldin (L12 EarthenDwarf Warlock) from its live position to guide step 8 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70)",
  "start": {
   "map": 2444,
-  "x": -4085.75,
-  "y": 4473.6,
-  "z": 43.596,
+  "x": -1966.68,
+  "y": 6865.53,
+  "z": 0.0,
   "ui": {
-   "area": 13838,
-   "m": 2024,
-   "x": 0.0937,
-   "y": 0.4352
+   "area": 15115,
+   "m": 2239,
+   "x": 0.5515,
+   "y": 0.6482
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -3807.19,
-  "y": 4412.62,
+  "map": 1116,
+  "x": 2402.25,
+  "y": 554.22,
   "z": 0.0,
   "ui": {
-   "area": 13838,
-   "m": 2024,
-   "x": 0.0993,
-   "y": 0.3968
+   "area": 7173,
+   "m": 539,
+   "x": 0.2559,
+   "y": 0.0578
   }
  },
  "player": {
@@ -300,21 +300,22 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "104773": 58.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2739,
    "x": 1432.96,
    "y": -305.772,
    "z": 14.6322
   },
-  "auras": []
+  "auras": [
+   130092,
+   406095
+  ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

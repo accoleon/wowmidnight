@@ -3,14 +3,14 @@
  "purpose": "Meghan (L20 Human Warlock) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": -278.119,
-  "y": 2049.35,
-  "z": 453.454,
+  "x": -565.583,
+  "y": 2425.94,
+  "z": 452.91,
   "ui": {
    "area": 13764,
    "m": 2023,
-   "x": 0.63,
-   "y": 0.3367
+   "x": 0.5803,
+   "y": 0.3936
   }
  },
  "dest": {
@@ -173,8 +173,9 @@
    71022
   ],
   "active_quests": [
-   66017,
-   70730
+   66022,
+   66023,
+   66024
   ],
   "known_taxi_nodes": [
    2,
@@ -437,7 +438,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

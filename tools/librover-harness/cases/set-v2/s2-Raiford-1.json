@@ -3,14 +3,14 @@
  "purpose": "Raiford (L53 Human Warrior) from its live position to guide step 17 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Feralas (15-70)",
  "start": {
   "map": 1,
-  "x": 6874.16,
-  "y": -2374.2,
-  "z": 556.056,
+  "x": 6867.41,
+  "y": -2371.34,
+  "z": 555.716,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2248,
-   "y": 0.4682
+   "x": 0.2243,
+   "y": 0.4698
   }
  },
  "dest": {
@@ -565,7 +565,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

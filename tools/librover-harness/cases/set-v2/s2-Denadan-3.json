@@ -1,28 +1,28 @@
 {
  "id": "s2-Denadan-3",
- "purpose": "Denadan (L51 NightElf Warlock) from its live position to guide step 11 of Leveling Guides\\\\Legion (10-70)\\\\Legion Intro (fill step)",
+ "purpose": "Denadan (L51 NightElf Warlock) from its live position to guide step 73 of Leveling Guides\\\\Wrath of the Lich King (10-70)\\\\Icecrown (25-70) (fill step)",
  "start": {
   "map": 530,
-  "x": 7677.33,
-  "y": -5304.8,
-  "z": 35.931,
+  "x": -1856.56,
+  "y": 4338.31,
+  "z": -0.552,
   "ui": {
-   "area": 3455,
-   "m": 13,
-   "x": 0.5201,
-   "y": 0.2305
+   "area": 3519,
+   "m": 108,
+   "x": 0.5083,
+   "y": 0.2379
   }
  },
  "dest": {
-  "map": 1460,
-  "x": 507.201,
-  "y": 2075.73,
+  "map": 571,
+  "x": 7445.17,
+  "y": 1714.49,
   "z": 0.0,
   "ui": {
-   "area": 8290,
-   "m": 619,
-   "x": 0.5339,
-   "y": 0.7237
+   "area": 210,
+   "m": 118,
+   "x": 0.5947,
+   "y": 0.474
   }
  },
  "player": {
@@ -510,14 +510,12 @@
    "y": 831.463,
    "z": 1326.57
   },
-  "auras": [
-   404468
-  ]
+  "auras": []
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

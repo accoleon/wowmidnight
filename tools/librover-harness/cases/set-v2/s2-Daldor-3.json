@@ -3,14 +3,14 @@
  "purpose": "Daldor (L37 NightElf Rogue) from its live position to guide step 60 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70) (fill step)",
  "start": {
   "map": 1,
-  "x": 6842.2,
-  "y": -2387.97,
-  "z": 554.388,
+  "x": 6818.49,
+  "y": -2387.67,
+  "z": 546.939,
   "ui": {
    "area": 2246,
    "m": 83,
    "x": 0.227,
-   "y": 0.476
+   "y": 0.4818
   }
  },
  "dest": {
@@ -523,7 +523,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

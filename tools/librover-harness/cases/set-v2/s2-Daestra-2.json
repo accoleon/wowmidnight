@@ -1,28 +1,28 @@
 {
  "id": "s2-Daestra-2",
- "purpose": "Daestra (L51 VoidElf Mage) from its live position to guide step 349 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Ohn'ahran Plains (Full Zone)",
+ "purpose": "Daestra (L51 VoidElf Mage) from its live position to guide step 361 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Ohn'ahran Plains (Full Zone)",
  "start": {
-  "map": 2444,
-  "x": -587.812,
-  "y": 5127.17,
-  "z": -0.014,
-  "ui": {
-   "area": 14105,
-   "m": 2023,
-   "x": 0.2238,
-   "y": 0.398
-  }
- },
- "dest": {
   "map": 2444,
   "x": -1152.64,
   "y": 5145.35,
-  "z": 0.0,
+  "z": 21.236,
   "ui": {
    "area": 13921,
    "m": 2023,
    "x": 0.2214,
    "y": 0.5098
+  }
+ },
+ "dest": {
+  "map": 2444,
+  "x": -598.421,
+  "y": 2184.23,
+  "z": 0.0,
+  "ui": {
+   "area": 13764,
+   "m": 2023,
+   "x": 0.6122,
+   "y": 0.4001
   }
  },
  "player": {
@@ -291,7 +291,6 @@
    66022,
    66222,
    66329,
-   66337,
    66658,
    66690,
    70070,
@@ -560,7 +559,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

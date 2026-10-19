@@ -3,14 +3,14 @@
  "purpose": "Janna (L11 NightElf Mage) from its live position to guide step 110 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Darkshore (5-70)",
  "start": {
   "map": 1,
-  "x": 6904.36,
-  "y": -2325.93,
-  "z": 575.616,
+  "x": 6884.19,
+  "y": -2371.27,
+  "z": 558.505,
   "ui": {
-   "area": 618,
+   "area": 2246,
    "m": 83,
-   "x": 0.217,
-   "y": 0.4608
+   "x": 0.2243,
+   "y": 0.4657
   }
  },
  "dest": {
@@ -356,7 +356,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

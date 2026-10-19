@@ -1,28 +1,28 @@
 {
  "id": "s1-D-Snipp-4",
- "purpose": "class D failure: bot Snipp hop 111 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 60 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Intro & The Waking Shores (Full Zone) on hop dest map 1",
+ "purpose": "class D failure: bot Snipp hop 111 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 86 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Thaldraszus (Full Zone) on hop dest map 1",
  "start": {
   "map": 2444,
-  "x": -4460.89,
-  "y": 4020.99,
-  "z": 0.233,
+  "x": -3472.22,
+  "y": 2979.37,
+  "z": 181.623,
   "ui": {
-   "area": 13837,
+   "area": 13646,
    "m": 2024,
-   "x": 0.1353,
-   "y": 0.4869
+   "x": 0.2309,
+   "y": 0.3507
   }
  },
  "dest": {
-  "map": 1,
-  "x": 2046.0,
-  "y": -4273.0,
+  "map": 2444,
+  "x": -1401.65,
+  "y": -690.275,
   "z": 0.0,
   "ui": {
-   "area": 1637,
-   "m": 85,
-   "x": 0.4408,
-   "y": 0.38
+   "area": 13813,
+   "m": 2025,
+   "x": 0.3762,
+   "y": 0.8308
   }
  },
  "player": {
@@ -387,7 +387,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

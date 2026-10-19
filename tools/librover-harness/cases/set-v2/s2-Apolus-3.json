@@ -3,14 +3,14 @@
  "purpose": "Apolus (L70 Draenei Hunter) from its live position to guide step 60 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70) (fill step)",
  "start": {
   "map": 1,
-  "x": 6865.66,
-  "y": -2383.5,
-  "z": 555.6,
+  "x": 6841.24,
+  "y": -2388.1,
+  "z": 554.414,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2263,
-   "y": 0.4703
+   "x": 0.2271,
+   "y": 0.4762
   }
  },
  "dest": {
@@ -698,7 +698,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

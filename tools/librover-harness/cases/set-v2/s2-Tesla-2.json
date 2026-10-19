@@ -3,14 +3,14 @@
  "purpose": "Tesla (L63 Dwarf Paladin) from its live position to guide step 59 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6832.18,
-  "y": -2388.35,
-  "z": 552.792,
+  "x": 6869.04,
+  "y": -2379.96,
+  "z": 550.899,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2271,
-   "y": 0.4784
+   "x": 0.2257,
+   "y": 0.4694
   }
  },
  "dest": {
@@ -676,7 +676,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

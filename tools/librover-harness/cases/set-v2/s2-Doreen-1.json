@@ -1,28 +1,28 @@
 {
  "id": "s2-Doreen-1",
- "purpose": "Doreen (L24 Dwarf Rogue) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
+ "purpose": "Doreen (L24 Dwarf Rogue) from its live position to guide step 23 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": -565.583,
-  "y": 2425.94,
-  "z": 452.91,
+  "x": -1953.9,
+  "y": 4177.0,
+  "z": 525.058,
   "ui": {
-   "area": 13764,
+   "area": 13781,
    "m": 2023,
-   "x": 0.5803,
-   "y": 0.3936
+   "x": 0.3492,
+   "y": 0.6684
   }
  },
  "dest": {
   "map": 2444,
-  "x": -2166.17,
-  "y": 6151.92,
+  "x": -900.649,
+  "y": 5681.74,
   "z": 0.0,
   "ui": {
-   "area": 15126,
+   "area": 15105,
    "m": 2239,
-   "x": 0.7229,
-   "y": 0.72
+   "x": 0.8358,
+   "y": 0.2643
   }
  },
  "player": {
@@ -196,8 +196,9 @@
   ],
   "active_quests": [
    66022,
-   66023,
-   66024,
+   66222,
+   66654,
+   66655,
    70174
   ],
   "known_taxi_nodes": [
@@ -462,7 +463,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

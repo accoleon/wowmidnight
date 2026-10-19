@@ -3,14 +3,14 @@
  "purpose": "Mort (L21 Gnome Rogue) from its live position to guide step 29 of Leveling Guides\\\\Classic (1-70)\\\\Eastern Kingdoms\\\\Eastern Plaguelands (15-70)",
  "start": {
   "map": 0,
-  "x": -13113.9,
-  "y": -1525.75,
+  "x": -13103.1,
+  "y": -1526.56,
   "z": 95.353,
   "ui": {
    "area": 33,
    "m": 50,
-   "x": 0.7974,
-   "y": 0.7673
+   "x": 0.7976,
+   "y": 0.7633
   }
  },
  "dest": {
@@ -416,7 +416,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

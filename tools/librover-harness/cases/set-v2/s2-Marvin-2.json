@@ -3,14 +3,14 @@
  "purpose": "Marvin (L35 Gnome Warrior) from its live position to guide step 59 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6868.69,
-  "y": -2382.93,
-  "z": 555.676,
+  "x": 6862.78,
+  "y": -2384.05,
+  "z": 555.452,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2262,
-   "y": 0.4695
+   "x": 0.2264,
+   "y": 0.471
   }
  },
  "dest": {
@@ -510,7 +510,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

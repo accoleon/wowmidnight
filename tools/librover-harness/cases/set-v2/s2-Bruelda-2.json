@@ -1,28 +1,28 @@
 {
  "id": "s2-Bruelda-2",
- "purpose": "Bruelda (L13 EarthenDwarf Mage) from its live position to guide step 6 of Leveling Guides\\\\Legion (10-70)\\\\Suramar",
+ "purpose": "Bruelda (L13 EarthenDwarf Mage) from its live position to guide step 283 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
  "start": {
   "map": 2444,
-  "x": -4524.49,
-  "y": 4050.65,
-  "z": 9.047,
+  "x": -3429.22,
+  "y": 4718.14,
+  "z": 71.839,
   "ui": {
-   "area": 13837,
+   "area": 13646,
    "m": 2024,
-   "x": 0.1325,
-   "y": 0.4956
+   "x": 0.0712,
+   "y": 0.3447
   }
  },
  "dest": {
-  "map": 1220,
-  "x": 1407.83,
-  "y": 4666.24,
+  "map": 2444,
+  "x": -2703.2,
+  "y": 3454.52,
   "z": 0.0,
   "ui": {
-   "area": 7840,
-   "m": 680,
-   "x": 0.3588,
-   "y": 0.5505
+   "area": 13646,
+   "m": 2024,
+   "x": 0.1873,
+   "y": 0.2447
   }
  },
  "player": {
@@ -312,7 +312,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

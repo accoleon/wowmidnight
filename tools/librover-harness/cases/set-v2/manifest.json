@@ -1,7 +1,7 @@
 {
  "seed": 687,
- "snapshot_utc": "2026-10-19T22:52:14Z",
- "count": 402,
+ "snapshot_utc": "2026-10-19T23:26:09Z",
+ "count": 431,
  "cases": {
   "s2-Trailbot-1": {
    "source": "s2",
@@ -241,7 +241,21 @@
    "band": "10-29",
    "cross_map": false
   },
+  "s2-Hagen-2": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Doreen-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Doreen-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -281,16 +295,23 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Kelvar-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Eithne-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Eithne-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -302,14 +323,14 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Flannan-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Tess-1": {
    "source": "s2",
@@ -633,6 +654,13 @@
    "band": "1-9",
    "cross_map": true
   },
+  "s2-Belaquin-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Iraana-1": {
    "source": "s2",
    "class": "bot-next-step",
@@ -648,6 +676,13 @@
    "cross_map": false
   },
   "s2-Ahonan-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Ahonan-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -855,14 +890,14 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Diem-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Loc-1": {
    "source": "s2",
@@ -879,6 +914,13 @@
    "cross_map": false
   },
   "s2-Hasna-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Hasna-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -954,6 +996,13 @@
    "faction": "Alliance",
    "band": "10-29",
    "cross_map": true
+  },
+  "s2-Velendris-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
   },
   "s2-Daestra-1": {
    "source": "s2",
@@ -1116,6 +1165,13 @@
    "band": "10-29",
    "cross_map": false
   },
+  "s2-Ashton-2": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Joy-1": {
    "source": "s2",
    "class": "bot-next-step",
@@ -1142,16 +1198,23 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Apollo-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Magdelyn-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Magdelyn-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -1170,6 +1233,13 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "30-59",
+   "cross_map": false
+  },
+  "s2-Scarlet-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
    "cross_map": false
   },
   "s2-Jethro-1": {
@@ -1240,14 +1310,14 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Ooma-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Thordin-1": {
    "source": "s2",
@@ -1347,6 +1417,13 @@
    "band": "10-29",
    "cross_map": true
   },
+  "s2-Levi-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Foci-1": {
    "source": "s2",
    "class": "bot-next-step",
@@ -1403,6 +1480,27 @@
    "band": "30-59",
    "cross_map": false
   },
+  "s2-Gowganda-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Gowganda-2": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Thanfer-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Nerthud-1": {
    "source": "s2",
    "class": "bot-next-step",
@@ -1436,28 +1534,28 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Bruelda-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Heldin-1": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Heldin-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Gundas-1": {
    "source": "s2",
@@ -1478,9 +1576,30 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Makalma-2": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": true
+  },
+  "s2-Adeahoa-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Luassei-1": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Luassei-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -1506,23 +1625,16 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Hanayro-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
-  "s2-Poamuhn-1": {
-   "source": "s2",
-   "class": "bot-next-step",
-   "faction": "Alliance",
-   "band": "10-29",
-   "cross_map": false
-  },
-  "s2-Poamuhn-2": {
+  "s2-Ruikaanu-1": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -1548,14 +1660,14 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Kahkova-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Scchgzcxfvi-1": {
    "source": "s2",
@@ -1604,9 +1716,16 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Dezar-2": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": true
+  },
+  "s2-Tazen-1": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -1618,28 +1737,28 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Darke-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Nezot-1": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Nezot-2": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Alletra-1": {
    "source": "s2",
@@ -1669,7 +1788,7 @@
    "faction": "Alliance",
    "band": "10-29",
    "hop": 2147483686,
-   "cross_map": true
+   "cross_map": false
   },
   "s1-A-Tycha-5": {
    "source": "s1",
@@ -1757,7 +1876,7 @@
    "faction": "Alliance",
    "band": "10-29",
    "hop": 16,
-   "cross_map": true
+   "cross_map": false
   },
   "s1-B-Alletra-2": {
    "source": "s1",
@@ -1791,7 +1910,23 @@
    "hop": 16,
    "cross_map": false
   },
-  "s1-C-Thibault-1": {
+  "s1-B-Gowganda-6": {
+   "source": "s1",
+   "class": "B",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 16,
+   "cross_map": false
+  },
+  "s1-B-Adeahoa-7": {
+   "source": "s1",
+   "class": "B",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 16,
+   "cross_map": false
+  },
+  "s1-C-Lorcan-1": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1799,7 +1934,7 @@
    "hop": 0,
    "cross_map": false
   },
-  "s1-C-Kuthbert-2": {
+  "s1-C-Jorn-2": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1807,15 +1942,31 @@
    "hop": 0,
    "cross_map": false
   },
-  "s1-C-Khris-3": {
+  "s1-C-Levelbot-3": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
    "band": "30-59",
    "hop": 0,
-   "cross_map": true
+   "cross_map": false
   },
-  "s1-C-Furybot-4": {
+  "s1-C-Kuthbert-4": {
+   "source": "s1",
+   "class": "C",
+   "faction": "Alliance",
+   "band": "30-59",
+   "hop": 0,
+   "cross_map": false
+  },
+  "s1-C-Flannan-5": {
+   "source": "s1",
+   "class": "C",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 0,
+   "cross_map": false
+  },
+  "s1-C-Furybot-6": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1823,7 +1974,15 @@
    "hop": 0,
    "cross_map": false
   },
-  "s1-C-Levelbot-5": {
+  "s1-C-Snipp-7": {
+   "source": "s1",
+   "class": "C",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 0,
+   "cross_map": false
+  },
+  "s1-C-Thibault-8": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1831,7 +1990,7 @@
    "hop": 0,
    "cross_map": false
   },
-  "s1-C-Lorcan-6": {
+  "s1-C-Jeremiah-9": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1839,31 +1998,15 @@
    "hop": 0,
    "cross_map": false
   },
-  "s1-C-Jeremiah-7": {
+  "s1-C-Khris-10": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
    "band": "30-59",
-   "hop": 0,
-   "cross_map": false
-  },
-  "s1-C-Jonah-8": {
-   "source": "s1",
-   "class": "C",
-   "faction": "Alliance",
-   "band": "30-59",
-   "hop": 0,
-   "cross_map": false
-  },
-  "s1-C-Kit-9": {
-   "source": "s1",
-   "class": "C",
-   "faction": "Alliance",
-   "band": "60-69",
    "hop": 0,
    "cross_map": true
   },
-  "s1-C-Botwarrior-10": {
+  "s1-C-Botwarrior-11": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1871,15 +2014,7 @@
    "hop": 0,
    "cross_map": false
   },
-  "s1-C-Trailbot-11": {
-   "source": "s1",
-   "class": "C",
-   "faction": "Alliance",
-   "band": "30-59",
-   "hop": 0,
-   "cross_map": false
-  },
-  "s1-C-Jorn-12": {
+  "s1-C-Trailbot-12": {
    "source": "s1",
    "class": "C",
    "faction": "Alliance",
@@ -1901,7 +2036,7 @@
    "faction": "Alliance",
    "band": "30-59",
    "hop": 111,
-   "cross_map": false
+   "cross_map": true
   },
   "s1-D-Gloriana-3": {
    "source": "s1",
@@ -1917,7 +2052,7 @@
    "faction": "Alliance",
    "band": "10-29",
    "hop": 111,
-   "cross_map": true
+   "cross_map": false
   },
   "s1-D-Etty-5": {
    "source": "s1",
@@ -1933,25 +2068,49 @@
    "faction": "Alliance",
    "band": "10-29",
    "hop": 111,
+   "cross_map": false
+  },
+  "s1-other-Hadrian-1": {
+   "source": "s1",
+   "class": "other",
+   "faction": "Alliance",
+   "band": "60-69",
+   "hop": 17,
+   "cross_map": false
+  },
+  "s1-other-Ooma-2": {
+   "source": "s1",
+   "class": "other",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 18,
    "cross_map": true
   },
-  "s1-other-Trailbot-1": {
+  "s1-other-Daestra-3": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
    "band": "30-59",
+   "hop": 234,
+   "cross_map": false
+  },
+  "s1-other-Ahonan-4": {
+   "source": "s1",
+   "class": "other",
+   "faction": "Alliance",
+   "band": "10-29",
    "hop": 18,
    "cross_map": false
   },
-  "s1-other-Daestra-2": {
+  "s1-other-Nerthud-5": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
    "band": "30-59",
-   "hop": 18,
+   "hop": 14,
    "cross_map": false
   },
-  "s1-other-Foci-3": {
+  "s1-other-Foci-6": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
@@ -1959,47 +2118,39 @@
    "hop": 18,
    "cross_map": true
   },
-  "s1-other-Iraana-4": {
-   "source": "s1",
-   "class": "other",
-   "faction": "Alliance",
-   "band": "30-59",
-   "hop": 2147483656,
-   "cross_map": false
-  },
-  "s1-other-Prudence-5": {
-   "source": "s1",
-   "class": "other",
-   "faction": "Alliance",
-   "band": "30-59",
-   "hop": 255,
-   "cross_map": false
-  },
-  "s1-other-Rilly-6": {
-   "source": "s1",
-   "class": "other",
-   "faction": "Alliance",
-   "band": "30-59",
-   "hop": 17,
-   "cross_map": false
-  },
-  "s1-other-Darke-7": {
+  "s1-other-Angie-7": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
    "band": "10-29",
-   "hop": 112,
+   "hop": 18,
    "cross_map": false
   },
-  "s1-other-Nolen-8": {
+  "s1-other-Kynsia-8": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
-   "band": "30-59",
-   "hop": 14,
+   "band": "60-69",
+   "hop": 2147483670,
+   "cross_map": true
+  },
+  "s1-other-Meixiang-9": {
+   "source": "s1",
+   "class": "other",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 114,
    "cross_map": false
   },
-  "s1-other-Adewey-9": {
+  "s1-other-Magdelyn-10": {
+   "source": "s1",
+   "class": "other",
+   "faction": "Alliance",
+   "band": "10-29",
+   "hop": 18,
+   "cross_map": false
+  },
+  "s1-other-Kahkova-11": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
@@ -2007,12 +2158,12 @@
    "hop": 18,
    "cross_map": true
   },
-  "s1-other-Snipp-10": {
+  "s1-other-Jorn-12": {
    "source": "s1",
    "class": "other",
    "faction": "Alliance",
-   "band": "10-29",
-   "hop": 14,
+   "band": "30-59",
+   "hop": 59,
    "cross_map": false
   },
   "s1-677-Meixiang-1": {
@@ -2183,6 +2334,20 @@
    "band": "60-69",
    "cross_map": false
   },
+  "s2-Hagen-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Doreen-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Cojul-3": {
    "source": "s2",
    "class": "bot-next-step",
@@ -2202,14 +2367,21 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
+  },
+  "s2-Eithne-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
   },
   "s2-Flannan-3": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Tess-3": {
    "source": "s2",
@@ -2379,6 +2551,13 @@
    "band": "30-59",
    "cross_map": false
   },
+  "s2-Ahonan-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Khris-3": {
    "source": "s2",
    "class": "bot-next-step",
@@ -2482,9 +2661,16 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Loc-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
+  "s2-Hasna-3": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -2603,6 +2789,13 @@
    "band": "10-29",
    "cross_map": true
   },
+  "s2-Ashton-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Taelan-3": {
    "source": "s2",
    "class": "bot-next-step",
@@ -2615,7 +2808,14 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
+  },
+  "s2-Magdelyn-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
   },
   "s2-Jorn-3": {
    "source": "s2",
@@ -2657,7 +2857,7 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Thordin-3": {
    "source": "s2",
@@ -2736,6 +2936,13 @@
    "band": "30-59",
    "cross_map": false
   },
+  "s2-Gowganda-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": false
+  },
   "s2-Nerthud-3": {
    "source": "s2",
    "class": "bot-next-step",
@@ -2755,14 +2962,14 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": true
+   "cross_map": false
   },
   "s2-Heldin-3": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Gundas-3": {
    "source": "s2",
@@ -2772,6 +2979,13 @@
    "cross_map": true
   },
   "s2-Makalma-3": {
+   "source": "s2",
+   "class": "bot-next-step",
+   "faction": "Alliance",
+   "band": "10-29",
+   "cross_map": true
+  },
+  "s2-Luassei-3": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
@@ -2790,14 +3004,7 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
-  },
-  "s2-Poamuhn-3": {
-   "source": "s2",
-   "class": "bot-next-step",
-   "faction": "Alliance",
-   "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Adewey-3": {
    "source": "s2",
@@ -2811,7 +3018,7 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Scchgzcxfvi-3": {
    "source": "s2",
@@ -2839,21 +3046,21 @@
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Darke-3": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Nezot-3": {
    "source": "s2",
    "class": "bot-next-step",
    "faction": "Alliance",
    "band": "10-29",
-   "cross_map": false
+   "cross_map": true
   },
   "s2-Alletra-3": {
    "source": "s2",
