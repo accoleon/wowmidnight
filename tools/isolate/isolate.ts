@@ -22,7 +22,7 @@
  *
  *   isolate create <name> [--ref REV]   a worktree at .claude/worktrees/<name> on tooling/<name>
  *   isolate list                        every worktree of this repository, ours marked
- *   isolate remove <name> [--force] [--discard-unintegrated <tip-sha>]
+ *   isolate remove <name> [--force] [--discard-unintegrated <tip-sha>] [--no-wait]   (takes the landing lock, item 720)
  *   isolate hold <name>                 drop the worktree, keep the commits as hold/<name>
  *
  * `trinitycore/` is a different repository (the framework clone, whose `slice/*` branches are
@@ -112,7 +112,7 @@ function usageText(): string {
     "usage:",
     `  isolate create <name> [--ref REV]   worktree at ${DIR}/<name> on branch ${PREFIX}<name>`,
     "  isolate list                        every worktree of this repository",
-    `  isolate remove <name> [--force] [--discard-unintegrated <tip-sha>]`,
+    `  isolate remove <name> [--force] [--discard-unintegrated <tip-sha>] [--no-wait]`,
     `                                      refuse unless merged to ${MAIN} or explicitly discarded`,
     `  isolate hold <name>                 drop the worktree, keep the commits as ${HOLD_PREFIX}<name>`,
     "",
@@ -366,9 +366,11 @@ export function run(argv: string[], cwd: string, io: Io = defaults()): number {
   if (cmd === "remove") {
     const name = rest[0] ?? "";
     let force = false;
+    let noWait = false;
     let discard: string | undefined;
     for (let i = 1; i < rest.length; i++) {
       if (rest[i] === "--force") force = true;
+      else if (rest[i] === "--no-wait") noWait = true;
       else if (rest[i] === "--discard-unintegrated") {
         discard = rest[++i];
         if (discard === undefined) {
@@ -386,6 +388,17 @@ export function run(argv: string[], cwd: string, io: Io = defaults()): number {
       io.err("isolate remove: missing <name>");
       io.err(usageText());
       return 2;
+    }
+    // Item 720: every landing takes the one repo lock. Re-exec under it (the holder exports the held marker, so
+    // the child runs the body); --no-wait is the landing-lock flag (exit 3 when busy).
+    if (!process.env.WOW_LANDING_LOCK_HELD) {
+      const lock = resolve(import.meta.dir, "..", "lib", "landing_lock.py");
+      const lockArgv = [lock, "exec", "--what", `isolate remove ${name}`, ...(noWait ? ["--no-wait"] : []), "--",
+        process.execPath, import.meta.path, ...argv.filter((a) => a !== "--no-wait")];
+      const r = spawnSync("python3", lockArgv, { cwd, encoding: "utf8" });
+      if (r.stdout) io.out(r.stdout.replace(/\n$/, ""));
+      if (r.stderr) io.err(r.stderr.replace(/\n$/, ""));
+      return r.status ?? 1;
     }
     return removeCommand(root, name, force, discard, io);
   }

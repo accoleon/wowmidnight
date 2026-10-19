@@ -472,7 +472,7 @@ run "$TOOL" --root "$V2" check; exit_is "a schema-2 master still checks" 0 "$RC"
 run "$TOOL" --root "$V2" cost; contains "cost on schema 2 says to migrate" "schema 2" "$OUT"
 run "$TOOL" --root "$V2" run add 7 --route sonnet --started 2026-10-09T10:00:00Z --ended 2026-10-09T11:00:00Z --pro-wk 2
 exit_is "run add upgrades a schema-2 master" 0 "$RC"
-check "user_version is 12 after the write" "12" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
+check "user_version is 13 after the write" "13" "$(python3 -c 'import sqlite3,sys; print(sqlite3.connect(sys.argv[1]).execute("PRAGMA user_version").fetchone()[0])' "$V2/roadmap/items.sqlite")"
 run "$TOOL" --root "$V2" run list 7; contains "the run survived the upgrade" "| 7 | run | sonnet |" "$OUT"
 run "$TOOL" --root "$V2" migrate; contains "migrate is idempotent" "already current" "$OUT"
 
@@ -653,7 +653,7 @@ BR="$TMP/br"; mkdir -p "$BR/roadmap"; cp "$F/roadmap/items.sqlite" "$BR/roadmap/
 python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute("drop table item_briefs"); c.execute("pragma user_version = 5"); c.commit()' "$BR/roadmap/items.sqlite"
 run "$TOOL" --root "$BR" check; exit_is "a schema-5 master still checks" 0 "$RC"
 run "$TOOL" --root "$BR" migrate; contains "migrate upgrades 5 -> 6" "upgraded from 5" "$OUT"
-check "migration creates item_briefs at version 12" "12 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
+check "migration creates item_briefs at version 13" "13 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_briefs").fetchone()[0])' "$BR/roadmap/items.sqlite")"
 run "$TOOL" --root "$BR" migrate; contains "schema-6 migrate is idempotent" "already current" "$OUT"
 
 run "$TOOL" --root "$BR" brief show 10; exit_is "brief show without a brief" 2 "$RC"
@@ -819,7 +819,7 @@ SUM7="$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" list >/dev/null; run "$TOOL" --root "$DR" dispatch status; exit_is "dispatch status on a schema-7 master" 0 "$RC"
 check "reading a schema-7 master does not write it" "$SUM7" "$(md5sum "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" migrate; contains "migrate upgrades 7 -> 8" "upgraded from 7" "$OUT"
-check "migration creates item_dispatch at version 12" "12 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
+check "migration creates item_dispatch at version 13" "13 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_dispatch").fetchone()[0])' "$DR/roadmap/items.sqlite")"
 run "$TOOL" --root "$DR" dispatch --help
 for v in ready status launch end clear prompt-context; do contains "dispatch --help lists $v" "$v" "$OUT"; done
 
@@ -1252,5 +1252,15 @@ check "relocate took the first backup" "1" "$(find "$RUNTIME_ROOT/roadmap/backup
 run "$MT" relocate --main "$RL" --no-install; exit_is "relocate is idempotent" 0 "$RC"
 contains "a second relocate says it is done" "is already a link" "$OUT"
 export RUNTIME_ROOT="$TMP/runtime" WOW_STATE_DIR="$TMP/state0"
+
+# ------------------------------------------------------------------ the merge queue (item 720)
+export WOW_QUEUE_TRIGGER="$TMP/qtrigger"
+run "${R[@]}" queue status; exit_is "queue status on a fresh master" 0 "$RC"; contains "an empty queue says so" "(queue empty)" "$OUT"
+run "${R[@]}" queue add 10; exit_is "queue add without a hand-back is refused" 2 "$RC"; contains "the refusal names the gate" "acceptance" "$OUT"
+run "${R[@]}" queue drop 10; exit_is "queue drop of a head that is not queued is refused" 2 "$RC"
+run "${R[@]}" queue log 10; exit_is "queue log of an item with no row is refused" 2 "$RC"
+check "item_queue exists at schema 13" "13 0" "$(python3 -c 'import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); print(c.execute("pragma user_version").fetchone()[0], c.execute("select count(*) from item_queue").fetchone()[0])' "$F/roadmap/items.sqlite")"
+[ -e "$TMP/qtrigger" ] && { printf 'FAIL  a refused add touched the trigger\n' >&2; FAILED=1; } || printf 'PASS  a refused add leaves the trigger alone\n'
+unset WOW_QUEUE_TRIGGER
 
 finish "selftest"

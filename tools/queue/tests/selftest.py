@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Offline scenarios for the merge-queue drainer (item 720). `tools/queue/drain selftest` runs this.
+
+Each scenario builds its own temp tree: a framework-clone-like git repo (branch `bots` + `slice/iN` heads), a temp
+roadmap master (`ROADMAP_ROOT`), a temp landing lock/trigger, and fake `docker`/`build`/`promote`/`watch`/`claude`/
+`notify-send`/`usage` commands that append to one calls file. Nothing touches the real clone, stack or master and no
+model is called. Last line: `selftest: K/5 ok`.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+ROADMAP = ROOT / "tools/roadmap/roadmap"
+DRAIN = ROOT / "tools/queue/drain"
+WORK = ROOT / "framework/work"
+IMG = "trinitycore/trinitycore"
+
+FAKES = {
+    "integrate": '''#!/bin/bash
+echo "integrate $1" >> "$CALLS"
+git -C "$SRC" checkout -q "$BRANCH" || exit 1
+commits=$(git -C "$SRC" rev-list --reverse "$BRANCH..$1")
+[ -n "$commits" ] || exit 0
+git -C "$SRC" cherry-pick $commits
+''',
+    "publish": '#!/bin/bash\necho "publish $(git -C "$SRC" rev-parse bots)" >> "$CALLS"\n',
+    "build": '''#!/bin/bash
+echo "build $(date +%s.%N) $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+[ -n "$FAKE_BUILD_SLEEP" ] && sleep "$FAKE_BUILD_SLEEP"
+echo "build-end $(date +%s.%N)" >> "$CALLS"
+if [ -e "$SRC/BREAK" ]; then echo "fake compile error: BREAK present"; exit 1; fi
+exit 0
+''',
+    "promote": '#!/bin/bash\necho "promote $(git -C "$SRC" rev-parse bots)" >> "$CALLS"\n',
+    "watch": '''#!/bin/bash
+echo "watch" >> "$CALLS"
+if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; fi
+''',
+    "docker": '#!/bin/bash\necho "docker $*" >> "$CALLS"\n',
+    "claude": '#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\necho PASS\n',
+    "notify": '#!/bin/bash\necho "notify $*" >> "$NOTIFY"\n',
+    "usage": '#!/bin/bash\necho \'{"route": "sonnet", "reason": "fake"}\'\n',
+}
+
+
+class Scenario:
+    def __init__(self, name):
+        self.name = name
+        self.t = Path(tempfile.mkdtemp(prefix=f"drain-{name}-"))
+        t = self.t
+        (t / "bin").mkdir()
+        for k, body in FAKES.items():
+            f = t / "bin" / k
+            f.write_text(body)
+            f.chmod(0o755)
+        self.src = t / "clone"
+        self.calls = t / "calls.log"
+        self.calls.touch()
+        self.env = dict(
+            os.environ, T=str(t), SRC=str(self.src), BRANCH="bots", CALLS=str(self.calls), NOTIFY=str(t / "notify.log"),
+            ROADMAP_ROOT=str(t / "rm"), RUNTIME_ROOT=str(t / "runtime"), WOW_STATE_DIR=str(t / "state"),
+            WOW_TRANSCRIPT_ROOTS="", WOW_LANDING_LOCK=str(t / "runtime/locks/landing.lock"),
+            WOW_QUEUE_TRIGGER=str(t / "runtime/locks/queue.trigger"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
+            WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"), WOW_QUEUE_PUBLISH_CMD=str(t / "bin/publish"),
+            WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"),
+            WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
+            WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
+            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
+            GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
+            GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
+        self.env.pop("WOW_LANDING_LOCK_HELD", None)
+        self.env.pop("ROADMAP_DB", None)
+        self.env.pop("WOW_ROADMAP_CMD", None)
+        (t / "runtime/locks").mkdir(parents=True)
+        (t / "rm").mkdir()
+        self.rm("import", "-", input=json.dumps(
+            {"num": 900, "qualifier": "", "aliases": "", "lifecycle": "closed", "priority": 3, "depends_on": [], "note": "seed",
+             "what": "", "delivered": "seed", "artifact": "", "pointer": "—", "date": "2026-01-01"}) + "\n")
+        self.git("init", "-q", "-b", "bots", str(self.src), cwd=t)
+        (self.src / "base.txt").write_text("base\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "base")
+        self.git("branch", "base")
+
+    # ---- helpers
+    def git(self, *a, cwd=None):
+        p = subprocess.run(["git", *a] if a[0] == "init" else ["git", "-C", str(cwd or self.src), *a],
+                           capture_output=True, text=True, env=self.env, cwd=cwd if a[0] == "init" else None)
+        assert p.returncode == 0, f"git {a}: {p.stderr}"
+        return p.stdout.strip()
+
+    def rm(self, *a, input=None, check=True):
+        p = subprocess.run([str(ROADMAP), *a], capture_output=True, text=True, env=self.env, input=input)
+        if check:
+            assert p.returncode == 0, f"roadmap {a}: {p.stdout}{p.stderr}"
+        return p
+
+    def branch(self, name, files):
+        """slice/iN from `base` adding `files` {path: text}."""
+        self.git("checkout", "-q", "-b", name, "base")
+        for path, text in files.items():
+            f = self.src / path
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(text)
+        self.git("add", "-A")
+        self.git("commit", "-qm", f"head {name}")
+        self.git("checkout", "-q", "bots")
+
+    def item(self, num, branch_files, plan=None, verdict="auto", accept="pass"):
+        """A ready-for-review item with a slice head, a wow_slice run and a hand-back."""
+        self.rm("add", "--num", str(num), "--lifecycle", "ready-for-review", "--what", f"item {num}")
+        if branch_files is not None:
+            self.branch(f"slice/i{num}", branch_files)
+        self.rm("run", "add", str(num), "--route", "sonnet", "--agent", "wow_slice", "--started", "2026-10-01T00:00:00Z",
+                "--ended", "2026-10-01T00:10:00Z", "--source", f"delegate:i{num}.log")
+        hb = self.t / f"hb{num}.md"
+        hb.write_text(f"## Goal\nx\nacceptance: {accept}\n")
+        self.rm("brief", "set", str(num), "--file", str(hb), "--source", "handback")
+        if plan:
+            pf = self.t / f"plan{num}.md"
+            pf.write_text(plan)
+            self.rm("vplan", "set", str(num), "--verdict", verdict, "--file", str(pf))
+
+    def add(self, num, *extra):
+        return self.rm("queue", "add", str(num), "--kind", "slice", *extra, check=False)
+
+    def drain(self, **env):
+        p = subprocess.run([str(DRAIN), "run"], capture_output=True, text=True, env=dict(self.env, **env))
+        assert p.returncode == 0, f"drain run: {p.stdout}{p.stderr}"
+        return p.stdout
+
+    def lifecycle(self, num):
+        return self.rm("show", str(num), "--fields", "lifecycle").stdout.strip().split()[-1]
+
+    def qstate(self, num):
+        rows = [r for r in json.loads(self.rm("--json", "queue", "status", "--all").stdout) if r["num"] == num]
+        return rows[-1]["state"] if rows else None
+
+    def lines(self, prefix):
+        return [ln for ln in self.calls.read_text().splitlines() if ln.startswith(prefix)]
+
+    def bots_files(self):
+        return set(self.git("ls-tree", "-r", "--name-only", "bots").splitlines())
+
+    def done(self):
+        shutil.rmtree(self.t, ignore_errors=True)
+
+
+def expect(cond, msg):
+    if not cond:
+        raise AssertionError(msg)
+
+
+def two_sessions():
+    s = Scenario("two")
+    s.item(1, {"a.txt": "a\n"})
+    s.item(2, {"b.txt": "b\n"})
+    # gates: no hand-back pass, wrong sha, non-auto --auto are all refusals (exit 2, one line)
+    s.item(9, {"z.txt": "z\n"}, accept="fail")
+    r = s.add(9)
+    expect(r.returncode == 2 and "acceptance" in r.stderr, f"non-pass hand-back not refused: {r.returncode} {r.stderr}")
+    r = s.add(1, "--sha", "deadbeef")
+    expect(r.returncode == 2 and "tip" in r.stderr, f"wrong sha not refused: {r.stderr}")
+    r = s.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False)
+    expect(r.returncode == 2 and "auto" in r.stderr, f"--auto without an auto plan not refused: {r.stderr}")
+    procs = [subprocess.Popen([str(ROADMAP), "queue", "add", str(n), "--kind", "slice"], env=s.env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, text=True) for n in (1, 2)]
+    for p in procs:
+        out, err = p.communicate()
+        expect(p.returncode == 0, f"queue add failed: {out}{err}")
+    expect(Path(s.env["WOW_QUEUE_TRIGGER"]).exists(), "queue add did not touch the trigger")
+    queued = [f"slice/i{r['num']}" for r in sorted(json.loads(s.rm("--json", "queue", "status").stdout), key=lambda r: r["id"])]
+    expect(sorted(queued) == ["slice/i1", "slice/i2"], queued)
+    s.drain()
+    expect([ln.split()[1] for ln in s.lines("integrate")] == queued, f"order: {s.lines('integrate')} vs {queued}")
+    expect(len(s.lines("promote")) == 1, f"promote count {len(s.lines('promote'))}")
+    expect({"a.txt", "b.txt"} <= s.bots_files(), s.bots_files())
+    expect(s.lifecycle(1) == "delivered" and s.lifecycle(2) == "delivered", (s.lifecycle(1), s.lifecycle(2)))
+    expect(s.qstate(1) == "landed" and s.qstate(2) == "landed", "queue rows not landed")
+    expect(len(s.lines("docker tag")) >= 1 and f"{IMG}:local {IMG}:prev" in s.lines("docker tag")[0], s.lines("docker"))
+    expect(Path(s.env["NOTIFY"]).read_text().count("landed") == 2, "expected two landed notifications")
+    out = s.drain()
+    expect("nothing queued" in out, out)
+    s.done()
+
+
+def conflict():
+    s = Scenario("conflict")
+    s.item(1, {"shared.txt": "A\n", "a.txt": "a\n"})
+    s.item(2, {"shared.txt": "C\n"})
+    s.item(3, {"b.txt": "b\n"})
+    for n in (1, 2, 3):
+        r = s.add(n)
+        expect(r.returncode == 0, r.stderr)
+    s.drain()
+    expect(s.qstate(2) == "failed", s.qstate(2))
+    log = s.rm("queue", "log", "2").stdout
+    expect("replay" in log and "conflict" in log.lower(), log)
+    expect(s.lifecycle(2) == "ready-for-review", s.lifecycle(2))
+    expect(s.lifecycle(1) == "delivered" and s.lifecycle(3) == "delivered", (s.lifecycle(1), s.lifecycle(3)))
+    files = s.bots_files()
+    expect({"a.txt", "b.txt", "shared.txt"} <= files, files)
+    expect(s.git("show", "bots:shared.txt") == "A", "bots kept C's shared.txt")
+    expect(s.git("status", "--porcelain") == "", "clone left dirty by the aborted cherry-pick")
+    expect(len(s.lines("promote")) == 1, "promote count")
+    s.done()
+
+
+def auto_vplan():
+    s = Scenario("auto")
+    s.item(1, {"a.txt": "a\n"}, plan="1. Run `echo hello-queue`. Expected: exit 0 and `hello-queue` in the output.\n")
+    s.item(2, {"b.txt": "b\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+    for n in (1, 2):
+        r = s.rm("queue", "add", str(n), "--kind", "slice", "--auto", check=False)
+        expect(r.returncode == 0, r.stderr)
+    s.drain()
+    expect(s.lifecycle(1) == "verified", f"mechanical item is {s.lifecycle(1)}")
+    expect(s.lifecycle(2) == "verified", f"judged item is {s.lifecycle(2)}")
+    claude = s.lines("claude")
+    expect(len(claude) == 1 and "healthy status" in claude[0], f"claude calls: {claude}")
+    expect("hello-queue" not in claude[0], "the exact-match item went to the judge")
+    # a quota refusal defers the judge and leaves the item verifying
+    s2 = Scenario("auto-quota")
+    s2.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+    (s2.t / "bin/usage").write_text('#!/bin/bash\necho \'{"route": "deepseek", "reason": "5h full"}\'\n')
+    expect(s2.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s2.drain()
+    expect(s2.lifecycle(1) == "verifying", s2.lifecycle(1))
+    expect("judge deferred (quota)" in s2.rm("show", "1", "--fields", "note").stdout, "no quota note")
+    expect(not s2.lines("claude"), "claude called despite the quota gate")
+    s2.done()
+    s.done()
+
+
+def lock():
+    s = Scenario("lock")
+    s.item(1, {"a.txt": "a\n"})
+    expect(s.add(1).returncode == 0, "add")
+    env = dict(s.env, FAKE_BUILD_SLEEP="6")
+    d = subprocess.Popen([str(DRAIN), "run"], env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    deadline = time.time() + 60
+    while not s.lines("build ") and time.time() < deadline:
+        time.sleep(0.1)
+    expect(s.lines("build "), "drain never reached its build")
+    wenv = dict(env, SRC=str(s.src))
+    nw = subprocess.run([str(WORK), "integrate", "--no-wait"], env=wenv, capture_output=True, text=True)
+    expect(nw.returncode == 3, f"--no-wait rc {nw.returncode}: {nw.stdout}{nw.stderr}")
+    w = subprocess.Popen([str(WORK), "integrate", "slice/none"], env=wenv, stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    d_out, _ = d.communicate(timeout=120)
+    drain_end = time.time()
+    w_out, _ = w.communicate(timeout=120)
+    work_end = time.time()
+    expect(d.returncode == 0, f"drain rc {d.returncode}: {d_out}")
+    expect("waiting for the landing lock (held by pid" in w_out and "queue drain" in w_out, f"no waiting line: {w_out[:400]}")
+    build_end = float(s.lines("build-end")[0].split()[1])
+    expect(work_end >= build_end and work_end >= drain_end - 0.5, "manual integrate finished before the drain released")
+    expect(s.lifecycle(1) == "delivered", s.lifecycle(1))
+    s.done()
+
+
+def rollback_bisect():
+    s = Scenario("rb")
+    s.item(1, {"a.txt": "a\n"})
+    s.item(2, {"BREAK": "x\n"})
+    s.item(3, {"c.txt": "c\n"})
+    for n in (1, 2, 3):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.drain()
+    expect(s.qstate(2) == "failed" and s.qstate(1) == "landed" and s.qstate(3) == "landed",
+           [s.qstate(n) for n in (1, 2, 3)])
+    expect("fake compile error" in s.rm("queue", "log", "2").stdout, "build log not saved")
+    files = s.bots_files()
+    expect({"a.txt", "c.txt"} <= files and "BREAK" not in files, files)
+    expect(s.lifecycle(2) == "ready-for-review" and s.lifecycle(1) == "delivered", "lifecycles")
+    expect(len(s.lines("promote")) == 1, "one promote for the surviving heads")
+    # a batch whose live watch fails: retag :prev, bots back to prev_sha, every head failed with the migrations line
+    sql = "sql/updates/world/master/2026_10_18_00_world.sql"
+    s.item(4, {sql: "-- m\n", "d.txt": "d\n"})
+    s.item(5, {"e.txt": "e\n"})
+    for n in (4, 5):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    pre = s.git("rev-parse", "bots")
+    Path(s.t / "watchfail").touch()
+    s.drain()
+    expect(s.git("rev-parse", "bots") == pre, "bots not reset to the pre-batch sha")
+    rows = [r for r in json.loads(s.rm("--json", "queue", "status", "--all").stdout) if r["num"] in (4, 5)]
+    expect(all(r["state"] == "failed" and r["prev_sha"] == pre for r in rows), rows)
+    for n in (4, 5):
+        log = s.rm("queue", "log", str(n)).stdout
+        expect("migrations applied by this batch stay applied: 2026_10_18_00_world.sql" in log, log[-400:])
+        expect(s.lifecycle(n) == "ready-for-review", s.lifecycle(n))
+    tags = s.lines("docker tag")
+    expect(f"docker tag {IMG}:prev {IMG}:local" in tags, tags)
+    expect(any(ln.startswith("docker compose") and "up" in ln for ln in s.lines("docker")), "no re-stand")
+    expect(len(s.lines("promote")) == 2, "second batch promoted once")
+    s.done()
+
+
+SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("lock", lock),
+             ("rollback-bisect", rollback_bisect)]
+
+
+def main():
+    ok = 0
+    for name, fn in SCENARIOS:
+        try:
+            fn()
+            print(f"ok {name}", flush=True)
+            ok += 1
+        except Exception as exc:   # noqa: BLE001 - report every scenario
+            print(f"FAIL {name}: {exc}", flush=True)
+    print(f"selftest: {ok}/{len(SCENARIOS)} ok")
+    return 0 if ok == len(SCENARIOS) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -12,7 +12,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const CLI = resolve(import.meta.dir, "..", "isolate.ts");
 
@@ -32,7 +32,11 @@ function gitOk(cwd: string, ...args: string[]): boolean {
 }
 
 function cli(cwd: string, ...args: string[]): { code: number; out: string; err: string } {
-  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8" });
+  const lock = join(mkdtempSync(join(tmpdir(), "isolate-lock-")), "landing.lock");
+  dirs.push(dirname(lock));
+  const env = { ...process.env, WOW_LANDING_LOCK: lock };
+  delete env.WOW_LANDING_LOCK_HELD;
+  const r = spawnSync(process.execPath, [CLI, ...args], { cwd, encoding: "utf8", env });
   return { code: r.status ?? -1, out: r.stdout ?? "", err: r.stderr ?? "" };
 }
 
@@ -257,5 +261,26 @@ describe("isolate CLI", () => {
     const r = cli(fixture("trinitycore"), "list");
     expect(r.code).toBe(1);
     expect(r.err).toContain("framework clone");
+  });
+
+  test("remove takes the landing lock: --no-wait exits 3 while it is held, a plain call waits", async () => {
+    const dir = fixture();
+    git(dir, "worktree", "add", "-b", "tooling/lk", join(dir, ".claude/worktrees/lk"), "HEAD");
+    const lock = join(mkdtempSync(join(tmpdir(), "isolate-lock-")), "landing.lock");
+    dirs.push(dirname(lock));
+    const env = { ...process.env, WOW_LANDING_LOCK: lock } as Record<string, string>;
+    delete env.WOW_LANDING_LOCK_HELD;
+    const helper = resolve(import.meta.dir, "..", "..", "lib", "landing_lock.py");
+    const holder = Bun.spawn(["python3", helper, "exec", "--what", "test holder", "--", "sleep", "2"], { env });
+    await Bun.sleep(500);
+    const busy = spawnSync(process.execPath, [CLI, "remove", "lk", "--no-wait"], { cwd: dir, encoding: "utf8", env });
+    expect(busy.status).toBe(3);
+    expect(busy.stderr).toContain("test holder");
+    const t0 = Date.now();
+    const waited = spawnSync(process.execPath, [CLI, "remove", "lk"], { cwd: dir, encoding: "utf8", env });
+    expect(waited.status).toBe(0);
+    expect(waited.stdout).toContain("waiting for the landing lock (held by pid");
+    expect(Date.now() - t0).toBeGreaterThan(900);
+    await holder.exited;
   });
 });

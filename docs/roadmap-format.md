@@ -258,6 +258,18 @@ begin N[,M] --to integrating|promoting --pid P` refuses an item another live pro
 `tools/framework/framework` calls both around `integrate` / `promote`, which require `--item N[,M]` (`--item none`
 lands without touching the roadmap). `transit status` lists the rows. The table is not dumped (transient).
 
+**`item_queue`** (schema 13, item 720) — the local merge queue: `id` (queue order), `num`, `kind` (`slice` = a branch of
+the framework clone, `tooling` = a `.claude/worktrees` branch), `branch`, `sha` (the approved tip), `approved_by`
+(`auto` | `main`), `approved_at`, `state`, `batch_id`, `prev_sha` (bots before the batch, the rollback target), `log`
+(path), `updated_at`, `note`. States: `queued` -> `landing` (a drain took it) -> `landed` | `failed`; `dropped` =
+withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verbs: `roadmap queue add N [--sha S]
+[--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the latest
+hand-back is `acceptance: pass`, `run status` is not locked, the branch exists and its tip is `--sha`/the current tip,
+and for `--auto` the latest vplan verdict is `auto`; it touches `$RUNTIME_ROOT/locks/queue.trigger`), `queue status
+[--all] [--json]`, `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). A claude-route
+`dispatch end` that lands as `review` enqueues an item whose latest vplan is `auto` through the same code; a refusal
+is appended to the item's `note`. `tools/queue/drain` lands the queue (`docs/operations.md`).
+
 **`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
 steps, each command, its expected output), `created_at`, `source`. Written in the grilling before
@@ -276,7 +288,8 @@ migrate`) upgrades it in place — 2: the new tables, the seeded rates and the v
 `model_cost`; 7: the `item_dispatch` table; 8: `items` rebuilt with the schema-9 lifecycle set (`partial`/`blocked`
 -> `open`, or the dispatch row's stage: ready -> `ready-for-dispatch`, running -> `running`, review|failed ->
 `ready-for-review`) and the `item_transit` table; 9: the `records` view puts delivered in the open region; 10: `items`
-rebuilt with `verifying` in the lifecycle CHECK, and the `item_verify_plans`/`item_verify_runs` tables. Nothing else.
+rebuilt with `verifying` in the lifecycle CHECK, and the `item_verify_plans`/`item_verify_runs` tables; 12: `item_events`;
+13: `item_queue` (below). Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
