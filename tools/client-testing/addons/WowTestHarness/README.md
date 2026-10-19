@@ -306,6 +306,7 @@ Three more `.wth get <char> <verb>` queries, registered through `WTH.RPC.Registe
 | `route <case_id> staged` | the same with only the config, world and on-ground overrides: level, race/class, spells, items, quests, auras, cooldowns, bind, position and taxi knowledge are the real character's (GM-staged, item 687); the reply and every `rpoll` carry `"staged":true` and `real` = `UnitPosition` + `UnitLevel` at the start |
 | `rpoll <job>` | `{"job","state":"running\|done\|error","route":{...},"err":...,"elapsed_s"}`; `err:"timeout"` after 60 s |
 | `rcases` | `{"count":N,"set":"<name>","faction":"A\|H"}` - check the preload before running |
+| `rzone` | the REAL character's `{"zone","realzone","subzone","minizone","indoors","map","x","y","z"}` - `client-oracle zones` builds the zones sidecar from it; `busy` while a job runs. An override job answers the four zone texts from `case.zones` (`""` without it, as the offline stubs) (item 687) |
 
 The profile is **never in a request** (the `.wth` limit is 255 bytes); it is `WowTestHarnessRover.cases[case_id]`, a
 SavedVariable preloaded by `client-oracle preload` while the client is logged out. For one job's lifetime the

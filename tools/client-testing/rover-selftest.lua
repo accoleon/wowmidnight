@@ -135,6 +135,7 @@ _G.GetSpellCooldown, _G.GetBindLocation, _G.UnitBuff = orig("scd"), orig("bind")
 _G.UnitPosition, _G.GetPlayerMapPosition, _G.GetCurrentPlayerPosition = orig("upos"), orig("gpmp"), orig("gcpp")
 _G.UnitOnTaxi, _G.IsFlying, _G.IsSwimming, _G.IsSubmerged, _G.IsIndoors = orig("taxi"), orig("fly"), orig("swim"), orig("sub"), orig("indoors")
 _G.GetUnitSpeed, _G.HasFlyingMount, _G.GetServerTime = orig("speed"), orig("hfm"), orig("gst")
+_G.GetZoneText, _G.GetRealZoneText, _G.GetSubZoneText, _G.GetMinimapZoneText = orig("zone"), orig("realzone"), orig("subzone"), orig("minizone")
 _G.C_Item = { GetItemCount = orig("cnt"), IsUsableItem = orig("usable") }
 _G.C_QuestLog = { IsQuestFlaggedCompleted = orig("cqf"), IsOnQuest = orig("ioq") }
 _G.C_Spell = { GetSpellCooldown = orig("cscd") }
@@ -244,6 +245,7 @@ local function newCase(over)
 		world = { active_events = { "Love is in the Air" }, phases = { "Gala" }, time_utc = "2026-10-17T12:00:00Z" },
 		config = { use_hearth = false, use_taxi = true, pathfinding_comfort = 0 },
 		pricing = "librover",
+		zones = { zone = "Stormwind City", realzone = "Stormwind City", subzone = "Trade District", minizone = "Trade District" },
 	}
 	for k, v in pairs(over or {}) do c[k] = v end
 	return c
@@ -260,6 +262,7 @@ local TARGETS = {
 	{ _G, "UnitBuff" }, { _G, "UnitPosition" }, { _G, "GetPlayerMapPosition" }, { _G, "GetCurrentPlayerPosition" },
 	{ _G, "UnitOnTaxi" }, { _G, "IsFlying" }, { _G, "IsSwimming" }, { _G, "IsSubmerged" }, { _G, "IsIndoors" },
 	{ _G, "GetUnitSpeed" }, { _G, "HasFlyingMount" }, { _G, "GetServerTime" },
+	{ _G, "GetZoneText" }, { _G, "GetRealZoneText" }, { _G, "GetSubZoneText" }, { _G, "GetMinimapZoneText" },
 	{ C_Item, "GetItemCount" }, { C_Item, "IsUsableItem" }, { C_QuestLog, "IsQuestFlaggedCompleted" }, { C_QuestLog, "IsOnQuest" },
 	{ C_Spell, "GetSpellCooldown" }, { C_Container, "GetItemCooldown" }, { C_UnitAuras, "GetPlayerAuraBySpellID" },
 	{ C_Map, "GetPlayerMapPosition" }, { C_Map, "GetBestMapForUnit" },
@@ -334,6 +337,10 @@ do
 	check(px == 1709.9 and py == -1608.7 and pz == 200.0 and pm == 870, "UnitPosition = start (TC order)")
 	check(gm == eui and gu == eu.x and gv == eu.y and pos.x == eu.x and pos.y == eu.y and mu == eu.x and mv == eu.y
 		and C_Map.GetBestMapForUnit("player") == eui, "all five position APIs plus Lib:GetPlayerPosition = start in UiMap terms")
+	check(GetZoneText() == "Stormwind City" and GetRealZoneText() == "Stormwind City" and GetSubZoneText() == "Trade District"
+		and GetMinimapZoneText() == "Trade District", "zone texts: the case's zones sidecar, not the real character's")
+	local zok, zr = rpc("rzone")
+	check(not zok and zr.err == "busy", "rzone: refused while a job overrides the zone texts", zr and zr.err)
 	check(UnitOnTaxi() == false and IsFlying() == false and IsSwimming() == false and IsSubmerged() == false and IsIndoors() == false
 		and select(2, GetUnitSpeed("player")) == 7 and HasFlyingMount() == false, "fixed defaults: on ground, not on a taxi, no mount")
 	check(Lib:GetCFG("use_hearth") == false and Lib:GetCFG("use_taxi") == true and Lib:GetCFG("other") == "orig-other", "GetCFG: the case's keys, the library's for the rest")
@@ -357,6 +364,17 @@ do
 	check(same, "done: every original restored (identity)", why)
 	local k2 = taxiKnown()
 	check(k2[1] == knownBefore[1] and k2[2] == knownBefore[2] and k2[3] == knownBefore[3], "done: taxi .known restored")
+	ok, r = rpc("rzone")
+	check(ok and r.zone == "original zone" and r.realzone == "original realzone" and r.subzone == "original subzone"
+		and r.minizone == "original minizone" and r.indoors == true, "rzone: the real character's zone texts once no job runs", r and r.zone)
+	-- a case with no zones sidecar answers "" (the offline stubs), never the real character's zone
+	local nz = newCase()
+	nz.zones = nil
+	local restoreNz = Rover.Install(nz, Lib, ZGV, false)
+	check(GetZoneText() == "" and GetRealZoneText() == "" and GetSubZoneText() == "" and GetMinimapZoneText() == "",
+		"zone texts: no sidecar -> \"\" like stubs.lua", GetZoneText())
+	restoreNz()
+	check(select(1, sameIdentity(before, snapshot())), "no-sidecar install: originals restored")
 
 	-- (d) the encoder against the harness' own encode_route, extracted unchanged from stubs.lua
 	local text = assert(io.open(STUBS)):read("*a")
@@ -450,12 +468,12 @@ end
 
 -- (f) staged (item 687): player state, position and taxi are the real character's; config and world still override
 do
-	local realLevel, realPos, realSpell, realBind = UnitLevel, UnitPosition, IsSpellKnown, GetBindLocation
+	local realLevel, realPos, realSpell, realBind, realZone = UnitLevel, UnitPosition, IsSpellKnown, GetBindLocation, GetZoneText
 	local realCE = ZGV.Parser.ConditionEnv.questactive
 	local ok, r = rpc("route", "t-01 staged")
 	check(ok and r.state == "running" and r.staged == true and type(r.real) == "table", "route <id> staged: running, reports the real start (UnitPosition + UnitLevel)", r.state)
 	check(UnitLevel == realLevel and UnitPosition == realPos and IsSpellKnown == realSpell and GetBindLocation == realBind
-		and ZGV.Parser.ConditionEnv.questactive == realCE, "staged: player state, position and conditions are not overridden")
+		and GetZoneText == realZone and ZGV.Parser.ConditionEnv.questactive == realCE, "staged: player state, position, zone texts and conditions are not overridden")
 	local k = taxiKnown()
 	check(k[1] == knownBefore[1] and k[2] == knownBefore[2] and k[3] == knownBefore[3], "staged: taxi .known untouched")
 	check(Lib:GetCFG("use_hearth") == false and ZGV.InPhase("Gala") == true and UnitOnTaxi() == false

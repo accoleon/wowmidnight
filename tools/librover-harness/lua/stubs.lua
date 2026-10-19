@@ -108,10 +108,13 @@ function G.plumbing()
   E.GetText = function(s) return s end
   E.GetBuildInfo = function() return "12.1.0", "69933", "Oct 1 2026", 120100 end
   E.GetExpansionLevel = function() return 11 end
-  E.GetMinimapZoneText = function() return "" end
-  E.GetZoneText = function() return "" end
-  E.GetRealZoneText = function() return "" end
-  E.GetSubZoneText = function() return "" end
+  -- the start's zone texts, measured in the client (`client-oracle zones`, the zones-<set>.json sidecar merged by
+  -- harness.run_case); "" without it. LibRover's zonematch regions read them (LibRover-1.0.lua:2887-2890, item 687)
+  local function zt(k) return function() local z = ctx.zones return z and z[k] or "" end end
+  E.GetMinimapZoneText = zt("minizone")
+  E.GetZoneText = zt("zone")
+  E.GetRealZoneText = zt("realzone")
+  E.GetSubZoneText = zt("subzone")
 end
 
 -- ---------------------------------------------------------------------------------------------------------------
