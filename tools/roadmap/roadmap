@@ -117,17 +117,19 @@ MASTER_REL = "roadmap/items.sqlite"
 # plan (item_verify_plans) says `auto` enters it instead of delivered, and the main session runs the plan.
 WORK_LIFECYCLES = ("open", "in-progress", "ready-for-dispatch", "running", "ready-for-review", "reviewing",
                    "integrating", "integrated", "promoting")
-LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verifying", "verified", "closed", "gap")
+# Schema 14 (item 729): `waiting` is a verifying item with an unsettled dependency - its plan cannot run yet. The
+# ITEMS_TRIGGERS move it verifying <-> waiting as its dependencies change; no command sets it.
+LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verifying", "waiting", "verified", "closed", "gap")
 # delivered stays on the open list until the user verifies it or settles it on purpose (closed/gap): a
 # dependency is met only by a SETTLED item, so an item gated on live QA waits for it (user 2026-10-16).
-OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered", "verifying")
-TERMINAL_LIFECYCLES = ("delivered", "verifying", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
+OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered", "verifying", "waiting")
+TERMINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
 SETTLED_LIFECYCLES = ("verified", "closed", "gap")
 TRANSIT_LIFECYCLES = ("integrating", "promoting")   # held by a live process (item_transit); reverted when it dies
 LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) | ready-for-dispatch (dispatch ready) -> running (launch) -> "
                   "ready-for-review (run ends, ok or failed) -> reviewing (`work on N`) -> integrating -> integrated "
                   "(framework integrate --item N) -> promoting -> delivered (framework promote --item N; verifying when the "
-                  "item's plan is auto) -> verified (verify N)")
+                  "item's plan is auto; waiting while it has an unsettled dependency) -> verified (verify N)")
 VERDICTS = ("auto", "human")   # who can run an item's live verification plan: an agent alone, or the user in a client
 VRUN_RESULTS = ("pass", "fail")
 
@@ -174,7 +176,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 13   # 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 14   # 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -342,7 +344,7 @@ ITEMS_UPGRADE_9 = (
     "PRAGMA legacy_alter_table = OFF",
     RECORDS_VIEW_SQL,
 )
-# 10 -> 11: the lifecycle CHECK gains `verifying`; the rows copy across unchanged.
+# 10 -> 11 and 13 -> 14: the lifecycle CHECK gains `verifying` / `waiting`; the rows copy across unchanged.
 ITEMS_UPGRADE_11 = (
     "PRAGMA legacy_alter_table = ON",
     "DROP VIEW IF EXISTS records",
@@ -367,6 +369,56 @@ RUN_MODELS_STATEMENTS = (
     " SUM(m.input_tokens) AS input_tokens, SUM(m.output_tokens) AS output_tokens,"
     " SUM(m.cache_read) AS cache_read, SUM(m.cache_create) AS cache_create, SUM(m.usd_api) AS usd_api"
     " FROM item_run_models m JOIN item_runs r ON r.id = m.run_id GROUP BY m.model_id, r.agent, r.phase",
+)
+# Schema 14 (item 729): the dependency graph is a DAG and `waiting` is kept true by the database itself. An edge that
+# would close a cycle is refused; any change to an item's lifecycle or its dependencies re-derives verifying <->
+# waiting for it and for the items that wait on it.
+_UNSETTLED_DEP = ("EXISTS (SELECT 1 FROM item_deps d JOIN items x ON x.num = d.depends_on"
+                  f" WHERE d.num = items.num AND x.lifecycle NOT IN {_sql_in(SETTLED_LIFECYCLES)})")
+
+
+def _rederive_waiting(where):
+    want = f"CASE WHEN {_UNSETTLED_DEP} THEN 'waiting' ELSE 'verifying' END"
+    return (f"UPDATE items SET lifecycle = {want}"
+            f" WHERE lifecycle IN ('verifying', 'waiting') AND lifecycle <> {want} AND ({where})")
+
+
+ITEMS_TRIGGERS = (
+    "DROP TRIGGER IF EXISTS item_deps_acyclic",
+    "CREATE TRIGGER item_deps_acyclic BEFORE INSERT ON item_deps WHEN EXISTS ("
+    " WITH RECURSIVE down(n) AS (SELECT NEW.depends_on UNION SELECT d.depends_on FROM item_deps d"
+    " JOIN down ON d.num = down.n) SELECT 1 FROM down WHERE n = NEW.num)"
+    " BEGIN SELECT RAISE(ABORT, 'dependency cycle'); END",
+    "DROP TRIGGER IF EXISTS items_waiting_insert",
+    f"CREATE TRIGGER items_waiting_insert AFTER INSERT ON items BEGIN {_rederive_waiting('num = NEW.num')}; END",
+    "DROP TRIGGER IF EXISTS items_waiting_update",
+    "CREATE TRIGGER items_waiting_update AFTER UPDATE OF lifecycle ON items BEGIN "
+    + _rederive_waiting("num = NEW.num OR num IN (SELECT num FROM item_deps WHERE depends_on = NEW.num)") + "; END",
+    "DROP TRIGGER IF EXISTS item_deps_waiting_insert",
+    f"CREATE TRIGGER item_deps_waiting_insert AFTER INSERT ON item_deps BEGIN {_rederive_waiting('num = NEW.num')}; END",
+    "DROP TRIGGER IF EXISTS item_deps_waiting_delete",
+    f"CREATE TRIGGER item_deps_waiting_delete AFTER DELETE ON item_deps BEGIN {_rederive_waiting('num = OLD.num')}; END",
+    _rederive_waiting("1"),
+)
+# `list` order (item 729), one query over the `records` view: region; then, outside `done`, `waiting` rows last
+# (not work: read reversed they sit above the work); chain priority = the best priority of the item and of every
+# item that waits on it, directly or not; depth = the longest waits-on path below it; num. Only an edge inside one
+# region orders anything (a settled dependency is in `done`, a deferred one in `deferred`). Chain priority never
+# rises and depth always grows along an edge, so every row lists after what it waits on - except a waiter of a
+# `waiting` item, which lists before it.
+LIST_ORDER_SQL = (
+    "WITH RECURSIVE"
+    " edge(num, dep) AS (SELECT d.num, d.depends_on FROM item_deps d JOIN records a ON a.num = d.num"
+    "  JOIN records b ON b.num = d.depends_on WHERE a.region = b.region AND a.region <> 'done'),"
+    " walk(top, node, len) AS (SELECT num, num, 0 FROM records"
+    "  UNION SELECT w.top, e.dep, w.len + 1 FROM walk w JOIN edge e ON e.num = w.node)"
+    " SELECT r.num FROM records r ORDER BY"
+    " CASE r.region WHEN 'open' THEN 0 WHEN 'deferred' THEN 1 ELSE 2 END,"
+    " r.region <> 'done' AND r.lifecycle = 'waiting',"
+    " CASE WHEN r.region = 'done' THEN 0 ELSE (SELECT MIN(t.priority) FROM walk w JOIN records t ON t.num = w.top"
+    "  WHERE w.node = r.num) END,"
+    " CASE WHEN r.region = 'done' THEN 0 ELSE (SELECT MAX(w.len) FROM walk w WHERE w.top = r.num) END,"
+    " r.num"
 )
 SCHEMA_STATEMENTS = (
     "DROP TABLE IF EXISTS item_verify_runs",
@@ -394,7 +446,7 @@ SCHEMA_STATEMENTS = (
     "CREATE INDEX item_deps_depends_on ON item_deps(depends_on)",
     RECORDS_VIEW_SQL,
 ) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS + TRANSIT_STATEMENTS \
-    + VERIFY_STATEMENTS
+    + VERIFY_STATEMENTS + ITEMS_TRIGGERS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -548,7 +600,7 @@ COLUMNS = {
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
 DEFAULT_COLUMNS = ("id", "priority", "status", "waits", "what", "delivered", "L")
 BRIEF_COLUMNS = ("id", "priority", "status", "waits", "what", "L")
-ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered", "verifying")   # `list`'s default: the open region without `parked`
+ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered", "verifying", "waiting")   # `list`'s default: the open region without `parked`
 DEFAULT_WIDTH = 120
 JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
@@ -946,7 +998,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1014,11 +1066,12 @@ def ensure_schema(con):
     """Upgrade a schema-2..5 master in place to the current schema (2: the runs tables, the rates and the cost
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
     columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
-    10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`); refuse any other version. Returns the version it upgraded from, or None."""
+    10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`; 12: `item_queue`; 13: the
+    `waiting` lifecycle + ITEMS_TRIGGERS); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1048,14 +1101,16 @@ def ensure_schema(con):
                     con.execute(stmt)
             for stmt in ("DROP VIEW IF EXISTS records", RECORDS_VIEW_SQL):   # 9 -> 10: delivered is open
                 con.execute(stmt)
-            if 9 <= version < 11:   # (< 9 was rebuilt above with the current CHECK already)
-                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying
+            if 9 <= version < 14:   # (< 9 was rebuilt above with the current CHECK already)
+                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying; 13 -> 14: waiting
                     con.execute(stmt)
             for stmt in VERIFY_STATEMENTS:   # 10 -> 11: the plans and the attempts (also sets user_version)
                 con.execute(stmt)
             for stmt in EVENTS_STATEMENTS:   # 11 -> 12: the append-only event log (item 721)
                 con.execute(stmt)
             for stmt in QUEUE_STATEMENTS:   # 12 -> 13: the merge queue (item 720; also sets user_version)
+                con.execute(stmt)
+            for stmt in ITEMS_TRIGGERS:   # 13 -> 14: the DAG guard + `waiting` (after the rebuild, which drops them)
                 con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
@@ -1408,73 +1463,18 @@ def cmd_list(args):
     return EXIT_OK
 
 
-def sort_key(r):
-    """region, then priority (1 first), then ready before waiting, then num (the fallback; `list` uses
-    `dependency_order`). A done item's priority
-    no longer orders anything, so the done region is simply by num."""
-    reg = region_of(r)
-    if reg == "done":
-        return (REGION_ORDER[reg], 0, 0, r["num"])
-    return (REGION_ORDER[reg], r["priority"], 1 if r.get("_waits") else 0, r["num"])
-
-
 def dependency_order(recs):
-    """Sort for display: region first, then within a region a topological order - an item with no
-    listed dependency comes before the items that wait on it, so every item follows the dependencies
-    that are in the list. Priority (1 first), then num, break ties among the items that are ready at
-    the same time. Dependencies outside the list (done, filtered out) order nothing.
-    Item 729: a STUCK verifying item (verifying, and waiting on an item in the list) is not work: a waiter
-    that is not stuck itself waits instead on what the stuck item waits on, and the stuck item lists
-    after every item that waits, directly or not, on it or on what it waits on - read reversed, it sits
-    above its umbrella instead of among the work to do next. A verifying item that waits on nothing
-    orders its waiters like any other."""
-    import heapq
-    out = []
-    for reg in sorted({region_of(r) for r in recs}, key=REGION_ORDER.get):
-        group = {r["num"]: r for r in recs if region_of(r) == reg}
-        key = (lambda r: (r["num"],)) if reg == "done" else (lambda r: (r["priority"], r["num"]))
-        pending = {n: {d for d in r.get("depends_on") or [] if d in group} for n, r in group.items()}
-        waiters = {n: {m for m, deps in pending.items() if n in deps} for n in group}
-
-        def upstream(n):
-            """Every item that waits on n, directly or not."""
-            stack, seen = list(waiters[n]), set()
-            while stack:
-                m = stack.pop()
-                if m not in seen:
-                    seen.add(m)
-                    stack.extend(waiters[m])
-            return seen
-
-        stuck = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
-        # nothing that is not stuck waits for a stuck item, so pulling it after its chain closes no cycle
-        extra = {n: (upstream(n) | {m for d in pending[n] for m in upstream(d)}) - stuck for n in stuck}
-
-        def through(deps, seen=()):
-            """`deps` with each stuck item replaced by what it waits on (recursively)."""
-            out = set()
-            for d in deps:
-                out |= through(pending[d], (*seen, d)) if d in stuck and d not in seen else {d} - stuck
-            return out
-
-        for n in set(pending) - stuck:
-            pending[n] = through(pending[n])
-        for n, more in extra.items():
-            pending[n] |= more
-        heap = [(key(group[n]), n) for n, deps in pending.items() if not deps]
-        heapq.heapify(heap)
-        while heap:
-            _, n = heapq.heappop(heap)
-            out.append(group[n])
-            for m, deps in pending.items():
-                if n in deps:
-                    deps.discard(n)
-                    if not deps:
-                        heapq.heappush(heap, (key(group[m]), m))
-        # a cycle is refused by `check`; keep any leftovers visible rather than dropping them
-        out.extend(sorted((group[n] for n, deps in pending.items() if deps and group[n] not in out),
-                          key=sort_key))
-    return out
+    """`recs` in the `list` order, LIST_ORDER_SQL ranked over the whole master (a filtered list keeps the relative
+    order, so it is still a dependency order). A master too old for the query lists by region, then num."""
+    try:
+        con = connect_db(db_path(_root))
+        try:
+            rank = {row[0]: i for i, row in enumerate(con.execute(LIST_ORDER_SQL))}
+        finally:
+            con.close()
+    except sqlite3.DatabaseError:
+        rank = {}
+    return sorted(recs, key=lambda r: (rank.get(r["num"], len(rank)), REGION_ORDER[region_of(r)], r["num"]))
 
 
 def select_records(records, args, default=ACTIVE_LIFECYCLES):
@@ -1674,7 +1674,7 @@ def cmd_verify(args):
     return EXIT_OK
 
 
-USAGE_FINAL_LIFECYCLES = ("delivered", "verifying", "verified", "closed")   # a usage mark is consumed when the item reaches one
+USAGE_FINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "verified", "closed")   # a usage mark is consumed when the item reaches one
 
 
 def _usage_tool(*args, input=None, timeout=30):
@@ -1733,6 +1733,10 @@ def say_unblocked(rec, records):
         say("now ready (no open dependency left): " + ", ".join(f"#{n}" for n in ready))
 
 
+WAITING_IS_DERIVED = ("`waiting` is set by the master itself (a verifying item with an unsettled dependency); "
+                      "record the item verifying - or delivered, which an auto plan makes verifying")
+
+
 def cmd_record(args):
     """Update ONE existing record by key/id without hand-editing the master.
 
@@ -1754,6 +1758,8 @@ def cmd_record(args):
     if args.date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", args.date):
         die_usage("--date must be YYYY-MM-DD")
 
+    if args.lifecycle == "waiting":
+        die_usage(WAITING_IS_DERIVED)
     edits = {}
     if args.lifecycle is not None:
         edits["lifecycle"] = delivery_lifecycle(rec["num"]) if args.lifecycle == "delivered" else args.lifecycle
@@ -1967,6 +1973,8 @@ def cmd_add(args):
     that would introduce new `check` findings (a taken num, a dependency on a missing item, a cycle)."""
     records = load_master(_root)
     lifecycle = args.lifecycle or "open"
+    if lifecycle == "waiting":
+        die_usage(WAITING_IS_DERIVED)
     nums = [r["num"] for r in records]
     num = args.num if args.num is not None else ((max(nums) + 1) if nums else 1)
     if num in nums:

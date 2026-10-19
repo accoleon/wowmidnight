@@ -168,10 +168,11 @@ keeps the exit code but drops the warning block. Pass `--brief` to `list` for th
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
-parked | deferred | delivered | verifying | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete),
-`verifying` = delivered with an `auto` plan the main session still has to run, `verified` = the
+parked | deferred | delivered | verifying | waiting | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete),
+`verifying` = delivered with an `auto` plan the main session still has to run, `waiting` = verifying with an unsettled
+dependency (set by the master's triggers, never by hand), `verified` = the
 delivered item confirmed working (end state; `verify N…`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
-`delivered|verifying → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
+`delivered|verifying|waiting → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` is
 `L<n>` / `D<n>` — line n of the frozen open / delivered archive
 (`docs/history/roadmap-verbatim-2026-09-30.md` / `docs/history/roadmap-done-verbatim-2026-09-30.md`) — or
 `—`; `check` resolves it where the archive is present (`show` prints which archive).

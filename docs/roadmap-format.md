@@ -41,8 +41,7 @@ intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
 `roadmap vocab` prints the fields; the ones whose meaning is not self-evident: `num` is the key and the
 `#` column (`id` is its display string); `qualifier` is a short descriptor; `aliases` (comma-separated)
 are the legacy labels an item answered to under schema 1 (`234-first-half`, `2 / 40`), and they still
-address it (`show 234-first-half`); `priority` orders the open and deferred regions (dependencies first, then 1 first,
-then num); `depends_on` lists the items it waits on; `note` is a short provenance line `show` prints (not the status cell);
+address it (`show 234-first-half`); `priority` orders the open and deferred regions (see "The item tables"); `depends_on` lists the items it waits on; `note` is a short provenance line `show` prints (not the status cell);
 `what` / `delivered` are the open regions' two text cells (on a done row `delivered` is the excerpt);
 `artifact` is what carries it; `date` is `YYYY-MM-DD` (required on `done`, informational otherwise).
 
@@ -88,14 +87,16 @@ roadmap, so it shows what is in flight and nobody stomps on it). The tools move 
 | `promoting` | `framework promotion promote --item N` while it runs | held by that process |
 | `delivered` | the same command, on success; `done`/`record` for work that is not promoted | deployed to live |
 | `verifying` | instead of `delivered`, by any of those, when the item's latest plan is `auto` (item 611) | the main session runs the plan |
+| `waiting` | the master itself (schema 14, item 729): a `verifying` item with an unsettled dependency, and back to `verifying` when the last one settles | its plan cannot run yet; nothing to do on it |
 
 A stage that does not apply is skipped (a tooling item goes `open → in-progress → delivered` with
-`record --lifecycle delivered` at the merge). `record --lifecycle` sets any value by hand. A failed or killed
+`record --lifecycle delivered` at the merge). `record --lifecycle` sets any value by hand except `waiting`, which
+only the master's triggers set (`record`/`add` refuse it). A failed or killed
 integrate/promote puts its items back where they were: `transit end --fail`, or - the process died - the next
 `list` / `transit status` / `transit begin` finds the pid gone and reverts it (`check` reports it meanwhile).
 `partial` and `blocked` are gone (schema 9 folded them into `open`): a blocked item is an `item_deps` row.
 
-Regions are derived, never stored: `deferred → deferred`, the work stages, `parked`, `delivered` and `verifying → open`,
+Regions are derived, never stored: `deferred → deferred`, the work stages, `parked`, `delivered`, `verifying` and `waiting → open`,
 `verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
 as deliberately-not-work (negative controls, by-design absences).
 
@@ -126,7 +127,14 @@ the default `list`, and like `delivered` it does not satisfy a dependency.
 `|` in stored text is escaped, so a printed row can never break the table), `status` = the `lifecycle` word
 alone (item 602: no note, no dependency); `list`'s `waits on` column names each dependency not yet in a terminal
 lifecycle; empty `delivered` / `artifact` / `pointer` print as `—`. `roadmap list` adds a `P` (priority)
-column and orders dependencies first (an item follows every listed item it waits on), then priority, then num; the done region is by num.
+column and orders by one query (`LIST_ORDER_SQL`, item 729): region; in the open and deferred regions `waiting` rows
+last (read reversed, above all the work), then **chain priority** (the best priority of the item and of every item
+that waits on it, directly or not), then **depth** (the longest waits-on path below it), then num; the done region is
+by num. Only a dependency in the same region orders anything. So a row always lists after what it waits on - except a
+waiter of a `waiting` item, which lists before it - and a P1 umbrella pulls its whole chain ahead of ready P5 work.
+
+`item_deps` is a DAG, kept by the database: a trigger refuses any edge that would close a cycle, whoever writes it
+(`check` still reports a cycle in an imported stream before it reaches the database).
 
 ## Reading and mutating
 
@@ -287,7 +295,8 @@ migrate`) upgrades it in place — 2: the new tables, the seeded rates and the v
 -> `open`, or the dispatch row's stage: ready -> `ready-for-dispatch`, running -> `running`, review|failed ->
 `ready-for-review`) and the `item_transit` table; 9: the `records` view puts delivered in the open region; 10: `items`
 rebuilt with `verifying` in the lifecycle CHECK, and the `item_verify_plans`/`item_verify_runs` tables; 12: `item_events`;
-13: `item_queue` (below). Nothing else.
+13: `item_queue` (below); 14: `items` rebuilt with `waiting` in the lifecycle CHECK, and the item triggers (the DAG
+guard, and `waiting` re-derived on every lifecycle/dependency change). Nothing else.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
