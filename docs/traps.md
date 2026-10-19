@@ -254,6 +254,16 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
 
 ## Reading server state, logs and character rows
 
+- **A bot-behaviour test never moves the bot off its route** (item 571 P2 run 1, 2026-10-18). The run ranked
+  vendors by what they sell, teleported a level-38 questing bot (Thousand Needles guide) to Otonambusi on
+  Azuremyst Isle (map 530, a level 1-10 zone), and waited for `Bot 'Hadrian' vendor 18810`. The bot did
+  what the design says: it went back toward its route (Portal to Stormwind, then its hearthstone) and
+  restocked on the way - `vendor 1285 'Thurman Mullby': bought 20 drink, 20 food ... 1 bag`, `vendor 12781
+  'Master Sergeant Biggins': bought ... 5 heal potion, 5 mana potion` - but nothing matched the one-vendor
+  wait, so the run teleported it back twice more; eleven timed-out waits were 27 of its 50 minutes. Stage the
+  state the mechanic reacts to (delete the consumables, set the money), pick bots by a query of where their
+  routes already pass, leave position and goal alone, and wait on the mechanic's line for any target.
+
 - **`.reload config` truncates `Server.log` and `Bots.log` on a running server.** The reload re-runs `sLog->LoadFromConfig()` (`src/server/game/World/World.cpp:581`), which `Close()`s every appender and reopens it (`src/common/Logging/Log.cpp:390`); `Appender.Server` and `Appender.Bots` are mode `w` (`configs/worldserver.conf:4151,4160`), so both files restart empty - with no restart, no rotated copy, and the boot marker gone (`observe live` reports `readiness: unknown` until the next start). A byte offset or `--cursor` taken before a reload points past the new end, so a `tail -c +OFF | grep -c` reads nothing and scores a vacuous 0 (item 515's first live verification run, 2026-10-16). Order a staged check **enable → run → copy/grep → revert**: read the log before any later `.reload config`, and treat a file smaller than the saved offset as a void run.
 
 - **`logs/worldserver/DBErrors.log` holds exactly one boot.** `Appender.DBErrors` is mode `w` with no backup flag (`configs/worldserver.conf:4131`), so `AppenderFile::OpenFile` calls `fopen(..., "w")` at every worldserver start and truncates it (`src/common/Logging/AppenderFile.cpp:61,115`) - a count taken from it is a count **for that boot**, not a cumulative one. A 10 MiB mid-run rotation renames the part written so far to `DBErrors.log.<stamp>` and reopens fresh (`AppenderFile.cpp:89-90`), so only a whole long run spans the rotations. And a `sql.sql` line is written to **this** file, not `Server.log` (`Logger.sql.sql=2,DBErrors SqlDetail`, `configs/worldserver.conf:4166`; the appender's level 5 keeps just its errors), so a `tools/observe/observe <slice> logs --match count` of 0 for a `sql.sql` pattern is expected and proves only that `Server.log` does not carry it - when the question is "which dungeons are still locked out", the loader's own line in the newest boot is the authority.
