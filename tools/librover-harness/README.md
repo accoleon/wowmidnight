@@ -63,11 +63,14 @@ the teleport missed -> `zones-<set>.errors.jsonl`, no entry). `preload` merges i
 here: it runs `zones -o docs/evidence/<set>/zones-set-v1.json` and passes that file to both; the main session copies it in after review, so both oracles answer the same texts; a case with no
 entry answers `""` on both sides.
 
-**UiMaps follow the client** (item 687, user 2026-10-19): Rover.lua's `worldToUi` descends from the continent with
-`C_Map.GetMapInfoAtPosition`, and `harness uimaps <client run>/trace.jsonl > uimaps.json` turns the client's rpoll `ui`
-into `{case_id: {start, dest}}`. `harness` reads every `uimaps-*.json` here (`HARNESS_UIMAPS=FILE` adds one,
-`HARNESS_NO_UIMAPS=1` keeps the box heuristic of `stubs.lua` `API.world_to_ui`) and answers those two points on the
-client's UiMap; any other point, and a case with no entry, keeps the heuristic.
+**Route ends carry their UiMap** (item 687, user 2026-10-19): LibRover routes between UiMap points (a player's is
+`GetBestMapForUnit` + `GetPlayerMapPosition`), and world -> UiMap is ambiguous wherever maps overlap, so a case's `start.ui`
+/ `dest.ui` = `{area, m, x, y}` is computed once, by `uimap_at.py`, from the data the server reads: the terrain grid's area
+(`GridMap::getArea` over `data/maps`) and the game's assignment rule (`FindNearestMapAssignment`, World system; one
+deviation, an area match ranks before a whole-map box - see the module). Both oracles route from it as-is (Rover.lua `endUi`,
+`stubs.lua` `end_ui`); neither derives a UiMap from x/y. `gen-cases build` writes it, `gen-cases ui DIR` (re)writes it for
+existing cases and deletes a case with an end on no UiMap. Not ported: the indoor (vmap WMO) area, so a point inside a city
+WMO (Ironforge) takes the ground area.
 
 ## Internals
 
@@ -90,9 +93,8 @@ then `Lib:OnUpdate(1/60)` until `success`/`failure`. The clock is fake: it start
 unlisted nodes stay `nil`, never `false`.
 
 **Coordinates.** World `{map,x,y,z}` is TrinityCore order (x north, y west) = `UnitPosition` = HBD's world vector. UiMap ->
-world uses the map's primary `UiMapAssignment` (lowest `OrderIndex`). World -> UiMap: the client's UiMap from a `uimaps-*.json`
-sidecar (above), else the box heuristic `API.world_to_ui` (`stubs.lua`): drop a box that holds every other candidate, keep
-inner boxes, then the nearest box centre as a fraction of box size. Intermediate hop `z` is 0.
+world uses the map's primary `UiMapAssignment` (lowest `OrderIndex`). World -> UiMap: only a case's
+start/dest, from its `ui` (above). Intermediate hop `z` is 0.
 
 **Route mapping.** hop i = node i-1 -> node i, `kind` from node i's `link.mode`: swim->walk, portal/courtesy/teleport/mole->portal,
 ship/ferry->ship, spell/astralrecall/mageteleport->spell, useitem/ghearth/dhearth/whistle->item, the rest as named; an unmapped
@@ -118,8 +120,8 @@ all given fields on one hop. Maps are MapIDs (all of Pandaria is 870), so a matc
 --target live --out DIR`, the main session's; queries in `snapshot-queries.tsv`): spells `disabled=0`, items summed over
 bags, rewarded quests, all `character_queststatus` rows as active, taxi node = bit i of byte j of `taximask` -> `8j+i+1`,
 live cooldowns, homebind, auras. s2: the bot's latest `bot_route_history` guide, anchor = nearest same-map step, then the
-next steps >200 yd away or on another map (dest z 0). s1: (bot, cross-map hop) pairs by class. s3g/s3e are synthetic
-empty-state profiles (out of scope for item 687). `manifest.json` has per case `source`, `class`, `faction`, `band`, `cross_map`.
+next steps >200 yd away or on another map (dest z 0). s1: (bot, cross-map hop) pairs by class. No synthetic cases: the
+s3g/s3e empty-state profiles were states no real character has and were removed (user 2026-10-19, item 687). `manifest.json` has per case `source`, `class`, `faction`, `band`, `cross_map`.
 
 **Client oracle limits.** `GetFactionInfoByID` (`LibRover-1.0.lua:49`) and `GetAchievementInfo` (:4774) are file-local
 captures, so reputation/achievement conds read the real character; `IsSpellKnown`/`UnitLevel`/`IsQuestFlaggedCompleted`/

@@ -19,13 +19,37 @@
         "z": {"type": "number"}
       }
     },
+    "end": {
+      "type": "object",
+      "description": "A route end: the world position plus the UiMap point the game assigns to it - the map LibRover is handed, as GetBestMapForUnit + GetPlayerMapPosition give it for a player. Both oracles route from ui as-is; nothing re-derives it from x/y (item 687).",
+      "required": ["map", "x", "y", "z", "ui"],
+      "additionalProperties": false,
+      "properties": {
+        "map": {"type": "integer", "minimum": 0},
+        "x": {"type": "number"},
+        "y": {"type": "number"},
+        "z": {"type": "number"},
+        "ui": {
+          "type": "object",
+          "description": "area: AreaTable id at the point (terrain grid, as the server reads it); m: UiMapID (World system); x/y: fractions of that UiMap (tools/librover-harness/uimap_at.py).",
+          "required": ["area", "m", "x", "y"],
+          "additionalProperties": false,
+          "properties": {
+            "area": {"type": "integer", "minimum": 0},
+            "m": {"type": "integer", "minimum": 1},
+            "x": {"type": "number"},
+            "y": {"type": "number"}
+          }
+        }
+      }
+    },
     "idlist": {"type": "array", "items": {"type": "integer", "minimum": 0}, "uniqueItems": true}
   },
   "properties": {
     "id": {"type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"},
     "purpose": {"type": "string", "minLength": 1},
-    "start": {"$ref": "#/$defs/pos"},
-    "dest": {"$ref": "#/$defs/pos"},
+    "start": {"$ref": "#/$defs/end"},
+    "dest": {"$ref": "#/$defs/end"},
     "player": {
       "type": "object",
       "required": ["level", "faction", "race", "class", "known_spells", "items", "completed_quests",

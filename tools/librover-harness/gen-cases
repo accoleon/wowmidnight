@@ -7,6 +7,7 @@
 
   gen-cases snapshot --target live --out DIR    run snapshot-queries.tsv through tools/observe/observe + zgrep the Bots logs
   gen-cases build --snapshot DIR --seed 682 --out DIR   deterministic: same snapshot + seed -> byte-identical set
+  gen-cases ui DIR                              (re)compute start.ui/dest.ui of every case in DIR (item 687)
   gen-cases check DIR                           schema-validate every case; exit 0 only when all valid and N >= 500
 
 Rules as built are in README.md ("Case set") and in the generated coverage.md.
@@ -26,6 +27,17 @@ from jsonschema import Draft202012Validator
 from plumbum import local
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import uimap_at  # noqa: E402
+
+_DB = []
+
+
+def DB():
+    """The DB2 tables uimap_at reads, loaded once."""
+    if not _DB:
+        _DB.append(uimap_at.Db())
+    return _DB[0]
 REPO = HERE.parent.parent
 MIN_CASES = 500
 FILL_TO = 510  # build tops source 2 up to this when the other rules fall short (margin over MIN_CASES)
@@ -44,13 +56,7 @@ RACES = {1: ("Human", "Alliance"), 2: ("Orc", "Horde"), 3: ("Dwarf", "Alliance")
          35: ("Vulpera", "Horde"), 36: ("MagharOrc", "Horde"), 37: ("Mechagnome", "Alliance"),
          52: ("Dracthyr", "Alliance"), 70: ("Dracthyr", "Horde"), 85: ("EarthenDwarf", "Alliance"),
          86: ("Harronir", "Alliance")}
-BINDS = {"Alliance": {"map": 0, "x": -8842.1, "y": 626.0, "z": 94.1},   # Stormwind inn, as examples/case_b.json
-         "Horde": {"map": 1, "x": 1630.0, "y": -4400.0, "z": 20.0}}     # Orgrimmar, as cases/smoke/smoke-08
 BANDS = [("1-9", 1, 9), ("10-29", 10, 29), ("30-59", 30, 59), ("60-69", 60, 69), ("70-79", 70, 79), ("80-90", 80, 90)]
-SYN_BANDS = BANDS[1:]
-KIND_NAMES = {1: "portal", 2: "spellclick", 3: "areatrigger", 4: "gossip", 5: "ship", 6: "zeppelin", 7: "tram",
-              8: "teleport spell", 9: "item", 10: "dungeon/raid entrance"}
-FAC_ID = {"Alliance": 1, "Horde": 2}  # tools/travel-compiler/travel_vocab.py:48 FACTION_IDS; travel_data.py:21 FAC
 S1_QUOTA = {"A": 14, "B": 8, "C": 12, "D": 6, "677": 8, "other": 12}
 FAIL_RE = re.compile(r"Bot '([^']*)' planner hop (\d+) '(.*)' failed: (.*)$")
 XMAP_RE = re.compile(r"Bot '([^']*)' cross-map travel to map (\d+) failed (\d+) time\(s\) from map (\d+)")
@@ -210,16 +216,14 @@ def dest_of(s):
 
 
 def base_case(cid, purpose, start, dest, player, snap, template):
+    """None when an end has no UiMap (a saved position off every map: no player can stand there)."""
+    start = start | {"ui": uimap_at.ui_point(DB(), start["map"], start["x"], start["y"], start["z"])}
+    dest = dest | {"ui": uimap_at.ui_point(DB(), dest["map"], dest["x"], dest["y"], None)}  # guide steps carry no z
+    if not start["ui"] or not dest["ui"]:
+        return None
     return {"id": cid, "purpose": purpose, "start": start, "dest": dest, "player": player,
             "world": {"active_events": [], "phases": [], "time_utc": snap.time_utc},
             "config": template["config"], "pricing": template["pricing"]}
-
-
-def synth(faction, level, bind=None):
-    race, cls = ("Human", "Warrior") if faction == "Alliance" else ("Orc", "Warrior")
-    return {"level": level, "faction": faction, "race": race, "class": cls, "known_spells": [], "items": {},
-            "completed_quests": [], "active_quests": [], "known_taxi_nodes": [], "cooldowns": {},
-            "bind": dict(bind or BINDS[faction]), "auras": []}
 
 
 # ---------------------------------------------------------------- build
@@ -227,6 +231,9 @@ def build_set(snap, seed, template):
     cases, meta, notes = [], {}, []
 
     def add(c, source, klass, band, faction, **extra):
+        if c is None:
+            notes.append(f"{source}: a case with an end on no UiMap was skipped")
+            return
         assert c["id"] not in meta, c["id"]
         cases.append(c)
         meta[c["id"]] = {"source": source, "class": klass, "faction": faction, "band": band, **extra}
@@ -346,60 +353,6 @@ def build_set(snap, seed, template):
                 pl["faction"], cross_map=start["map"] != st["map"])
             s1_counts["677"] += 1
 
-    # ---- source 3a: guide start points
-    firsts = {k: v[0] for k, v in snap.guides.items() if v}
-    usable = defaultdict(list)  # player faction -> guides it can use
-    for (g, f), st in sorted(firsts.items()):
-        for pf in ("Alliance", "Horde"):
-            if f in (pf, "Both"):
-                usable[pf].append((g, f, st))
-    s3g = Counter()
-    n = 0
-    for pf in ("Alliance", "Horde"):
-        for bname, lo, hi in SYN_BANDS:
-            pool = [x for x in usable[pf] if (x[2]["lmin"] or 10) <= hi and (x[2]["lmax"] or 90) >= lo
-                    and (x[1] == pf or hash_pick(f"{seed}:{x[0]}") % 2 == (pf == "Alliance"))]
-            rng = random.Random(f"{seed}:s3g:{pf}:{bname}")
-            for g, f, st in rng.sample(pool, min(12, len(pool))):
-                others = [o for o in usable[pf] if o[0] != g and (o[2]["map"], o[2]["area"]) != (st["map"], st["area"])]
-                o = others[rng.randrange(len(others))]
-                lvl = max((lo + hi) // 2, int(st["lmin"] or 0))
-                n += 1
-                add(base_case(f"s3g-{n}", f"guide start point: first step of {g} to the first step of {o[0]} "
-                              f"({pf} L{lvl}, band {bname})", dest_of(st) | {"z": 0.0}, dest_of(o[2]), synth(pf, lvl),
-                              snap, template), "s3g", "guide-start", bname, pf, cross_map=st["map"] != o[2]["map"])
-                s3g[(pf, bname)] += 1
-            if len(pool) < 12:
-                notes.append(f"source 3 guide starts: {pf} band {bname} has only {len(pool)} guides (wanted 12)")
-
-    # ---- source 3b: edge kind x faction
-    matrix, misses = {}, []
-    for kind in range(1, 11):
-        for pf in ("Alliance", "Horde"):
-            cand = sorted((int(e["id"]) for e in snap.edges.values() if int(e["kind"]) == kind
-                           and int(e["faction"]) in (0, FAC_ID[pf]) and e["dst_x"] != "NULL"))
-            if not cand:
-                misses.append((kind, pf))
-                matrix[(kind, pf)] = []
-                continue
-            rng = random.Random(f"{seed}:s3e:{kind}:{pf}")
-            chosen = sorted(rng.sample(cand, min(2, len(cand))))
-            matrix[(kind, pf)] = chosen
-            for eid in chosen:
-                e = snap.edges[str(eid)] if str(eid) in snap.edges else snap.edges[eid]
-                dst = pos(e["dst_map"], e["dst_x"], e["dst_y"], num(e["dst_z"]) or 0.0)
-                pl = synth(pf, 90)
-                if e["src_x"] != "NULL":
-                    start = pos(e["src_map"], num(e["src_x"]) + 30, e["src_y"], num(e["src_z"]) or 0.0)
-                else:
-                    start = dict(BINDS[pf])
-                    if kind == 8:
-                        pl["known_spells"] = [int(e["db_ref_id"])]
-                    elif kind == 9 and e["db_ref_type"] == "5":
-                        pl["items"] = {e["db_ref_id"]: 1}
-                add(base_case(f"s3e-k{kind}-{pf[0]}-{eid}", f"edge {eid} kind {kind} ({KIND_NAMES[kind]}) "
-                              f"'{e['title'][:60]}' for {pf} (edge faction {e['faction']})", start, dst, pl, snap, template),
-                    "s3e", f"k{kind}", "80-90", pf, edge=eid, cross_map=start["map"] != dst["map"])
     fill = 0
     for guid, name, pl, start, guide, s in spare:
         if len(cases) >= FILL_TO:
@@ -409,19 +362,14 @@ def build_set(snap, seed, template):
             "s2", "bot-next-step", band_of(pl["level"]), pl["faction"], cross_map=start["map"] != s["map"])
         fill += 1
     if fill:
-        notes.append(f"fill: sources 1+2+3 gave {len(cases) - fill} cases (< {FILL_TO}); {fill} third-step source-2 cases "
+        notes.append(f"fill: sources 1+2 gave {len(cases) - fill} cases (< {FILL_TO}); {fill} third-step source-2 cases "
                      "(`s2-<bot>-3`, bots in guid order) were added, so source 2 has "
                      f"{sum(m['source'] == 's2' for m in meta.values())} cases instead of ~300")
-    return cases, meta, dict(s1=s1_counts, s3g=s3g, s2_bots=s2_bots, notes=notes, matrix=matrix, misses=misses)
-
-
-def hash_pick(s):
-    """stable (process-independent) small hash: python's hash() is salted."""
-    return sum(ord(c) * (i + 1) for i, c in enumerate(s))
+    return cases, meta, dict(s1=s1_counts, s2_bots=s2_bots, notes=notes)
 
 
 def coverage_md(snap, seed, cases, meta, info):
-    L = ["# set-v1 coverage (item 682)", "", f"- snapshot UTC: {snap.time_utc} (unix {snap.unix})", f"- seed: {seed}",
+    L = ["# case-set coverage (items 682, 687)", "", f"- snapshot UTC: {snap.time_utc} (unix {snap.unix})", f"- seed: {seed}",
          f"- cases: {len(cases)}", "- failure lines: planner-hop pairs parsed from `failure_lines.log`; "
          f"cross-map (`BotQuestMgr.cpp:4194`) lines in the snapshot: {len(snap.xmap)} (**0 cross-map lines**), "
          "so class C comes from `guide_steps.tsv`, not from a log.",
@@ -434,8 +382,8 @@ def coverage_md(snap, seed, cases, meta, info):
         L.append("")
     by = lambda f: Counter(f(meta[c["id"]], c) for c in cases)
     srcs = by(lambda m, c: m["source"])
-    target = {"s1": "~60", "s2": "~300", "s3g": "~120", "s3e": "~30"}
-    table("By source", ["source", "target", "cases"], [(s, target[s], srcs[s]) for s in ("s1", "s2", "s3g", "s3e")] +
+    target = {"s1": "~60", "s2": "~450"}
+    table("By source", ["source", "target", "cases"], [(s, target[s], srcs[s]) for s in ("s1", "s2")] +
           [("total", "", len(cases))])
     fb = by(lambda m, c: (m["source"], m["faction"]))
     table("By faction", ["source", "Alliance", "Horde"], [(s, fb[(s, "Alliance")], fb[(s, "Horde")]) for s in srcs])
@@ -446,12 +394,6 @@ def coverage_md(snap, seed, cases, meta, info):
     for key, label in (("start", "start map"), ("dest", "dest map")):
         mb = Counter(c[key]["map"] for c in cases)
         table(f"By {label}", ["map", "cases"], sorted(mb.items()))
-    mat = info["matrix"]
-    table("Edge kind x faction (intended cases, edge ids)", ["kind", "name", "Alliance", "Horde"],
-          [(k, KIND_NAMES[k], ", ".join(map(str, mat[(k, "Alliance")])) or "**MISS**",
-            ", ".join(map(str, mat[(k, "Horde")])) or "**MISS**") for k in range(1, 11)])
-    L.append("Misses (no edge of that kind usable by that faction with a destination): " +
-             (", ".join(f"kind {k} {pf}" for k, pf in info["misses"]) or "none") + ". A miss is listed, not a failure.\n")
     s1 = info["s1"]
     table("Failure classes (source 1)", ["class", "meaning", "cases"], [
         ("A", "Love-is-in-the-Air portals 411616/414929 (edge ids >= 0x80000000)", s1["A"]),
@@ -462,8 +404,7 @@ def coverage_md(snap, seed, cases, meta, info):
     L.append(f"Source 2 covers {info['s2_bots']} of {len(snap.chars)} bots, up to 2 steps each.\n")
     n1 = sum(s1.values())
     L.append("## Shortfall / fill\n")
-    L.append(f"- source 1: {n1} (target ~60); source 3 guide starts: {srcs['s3g']} (target ~120); edge kind x faction: "
-             f"{srcs['s3e']} (target ~30); source 2: {srcs['s2']} (target ~300).")
+    L.append(f"- source 1: {n1} (target ~60); source 2: {srcs['s2']} (target ~450).")
     L.extend(f"- {n}" for n in info["notes"][:40])
     return "\n".join(L) + "\n"
 
@@ -486,6 +427,40 @@ def build(snapdir, seed, out):
     (out / "manifest.json").write_text(json.dumps(man, indent=1) + "\n")
     (out / "coverage.md").write_text(coverage_md(snap, seed, cases, meta, info))
     click.echo(f"build: {len(cases)} cases -> {out}")
+
+
+@cli.command()
+@click.argument("dir", type=click.Path(exists=True, path_type=Path))
+def ui(dir):
+    """(Re)write start.ui/dest.ui of every case in DIR from its world position (uimap_at.ui_point; z 0.0 = unknown).
+
+    A case with an end on no UiMap is deleted (and dropped from DIR/manifest.json): no player stands there.
+    """
+    man_p = dir / "manifest.json"
+    man = json.loads(man_p.read_text()) if man_p.exists() else None
+    done, dropped = 0, []
+    for p in sorted(q for q in dir.glob("*.json") if q.name != "manifest.json" and not q.name.endswith(".expect.json")):
+        text = p.read_text()
+        c = json.loads(text)
+        if "start" not in c:  # a route or another non-case file
+            continue
+        line2 = text.split("\n", 2)[1]
+        indent = len(line2) - len(line2.lstrip(" "))
+        for k in ("start", "dest"):
+            e = c[k]
+            e["ui"] = uimap_at.ui_point(DB(), e["map"], e["x"], e["y"], e["z"] if e["z"] else None)
+        if not c["start"]["ui"] or not c["dest"]["ui"]:
+            dropped.append(c["id"])
+            p.unlink()
+            if man:
+                man["cases"].pop(c["id"], None)
+            continue
+        p.write_text(json.dumps(c, indent=indent) + "\n")
+        done += 1
+    if man:
+        man["count"] = len(man["cases"])
+        man_p.write_text(json.dumps(man, indent=1) + "\n")
+    click.echo(f"ui: {done} cases" + (f"; dropped (an end on no UiMap): {' '.join(dropped)}" if dropped else ""))
 
 
 @cli.command()

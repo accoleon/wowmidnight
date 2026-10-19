@@ -146,7 +146,6 @@ def to_lua(lua, v):
 # ---------------------------------------------------------------------------------------------------------------------
 
 _ZONES: dict | None = None
-_UIMAPS: dict | None = None
 
 
 def zones_sidecar() -> dict:
@@ -163,30 +162,12 @@ def zones_sidecar() -> dict:
     return _ZONES
 
 
-def uimaps_sidecar() -> dict:
-    """case_id -> {start, dest}: the UiMap the client picks for the case's start/dest (Rover.lua worldToUi, its
-    continent -> C_Map.GetMapInfoAtPosition descent), from every uimaps-*.json beside this tool, then
-    HARNESS_UIMAPS=<file>. The harness follows the client there (user 2026-10-19, item 687 [Map rule]);
-    HARNESS_NO_UIMAPS=1 keeps the box heuristic of stubs.lua API.world_to_ui."""
-    global _UIMAPS
-    if _UIMAPS is None:
-        _UIMAPS = {}
-        if not os.environ.get("HARNESS_NO_UIMAPS"):
-            extra = os.environ.get("HARNESS_UIMAPS")
-            for f in [*sorted(HERE.glob("uimaps-*.json")), *([Path(extra)] if extra else [])]:
-                _UIMAPS.update(json.loads(f.read_text()))
-    return _UIMAPS
-
-
 def run_case(case: dict, log, raw_instances: bool = False) -> dict:
     from lupa.luajit21 import LuaRuntime
 
     if "zones" not in case and (z := zones_sidecar().get(case.get("id"))):
         case = {**case, "zones": z}
         log(f"zones (sidecar): {z.get('zone')!r} / {z.get('subzone')!r}")
-    if "uimaps" not in case and (m := uimaps_sidecar().get(case.get("id"))):
-        case = {**case, "uimaps": m}
-        log(f"uimaps (sidecar): start {m.get('start')} dest {m.get('dest')}")
 
     root = find_root(ADDON_REL)
     addon = root / ADDON_REL
@@ -399,22 +380,6 @@ def route_dir(cases: Path, out: Path, log=lambda s: None) -> int:
         (out / f"{case['id']}.json").write_text(json.dumps(doc, indent=2) + "\n")
         n += 1
     return n
-
-
-@cli.command()
-@click.argument("trace", type=click.Path(exists=True, dir_okay=False, path_type=Path))
-def uimaps(trace: Path):
-    """Print the uimaps sidecar ({case_id: {start, dest}}) from a client run's TRACE (client-oracle trace.jsonl, rpoll
-    ui): save it as HARNESS_UIMAPS=<file> or uimaps-<set>.json beside this tool so the harness uses the client's
-    UiMaps (item 687)."""
-    out = {}
-    for line in trace.read_text().splitlines():
-        row = json.loads(line) if line.strip() else {}
-        ui = row.get("ui") or {}
-        m = {k: ui[k]["m"] for k in ("start", "dest") if (ui.get(k) or {}).get("m") is not None}
-        if row.get("case_id") and m:
-            out[row["case_id"]] = m
-    click.echo(json.dumps(out, indent=1, sort_keys=True))
 
 
 @cli.command("route-all")

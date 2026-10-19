@@ -213,7 +213,12 @@ Love is in the Air portal), `case_b` / `route_b` (Ironforge -> Blasted Lands at 
 
 **Case** (one routing question + the complete state it is asked under; every field required, no extras):
 - `id` (string, `[A-Za-z0-9][A-Za-z0-9_.-]*`), `purpose` (why this case exists);
-- `start`, `dest`: `{map, x, y, z}` - `map` is the MapID (continent or instance), x/y/z world yards;
+- `start`, `dest`: `{map, x, y, z, ui}` - `map` is the MapID (continent or instance), x/y/z world yards, and `ui` =
+  `{area, m, x, y}` the UiMap point the game assigns to that spot (AreaID, UiMapID, fractions). LibRover routes between UiMap
+  points, and world -> UiMap is ambiguous where maps overlap (The Exodar on Kalimdor, Emerald Dream over Ohn'ahran
+  Plains), so every oracle routes from `ui` as given and none re-derives it; `tools/librover-harness/uimap_at.py` computes
+  it from the server's data (item 687: the contract first carried world yards only, and fourteen client runs went to
+  re-guessing the map);
 - `player`: `level`, `faction` (`Alliance`|`Horde`), `race`, `class`, `known_spells[]`, `items{itemId: count}`,
   `completed_quests[]`, `active_quests[]`, `known_taxi_nodes[]` (TaxiNodes ids), `cooldowns{spellId: remaining_s}`,
   `bind {map,x,y,z}`, `auras[]` (spell ids);
@@ -238,8 +243,9 @@ Kind mapping from the engine's link `mode`: `walk`/`fly` as is; `portal` = porta
 `spellclick`/`entrance` = the compiled edge kinds that LibRover collapses into `portal` (an oracle may report the finer
 kind as detail; the match rule compares the coarse kind, section 7); `ship`/`zeppelin`/`tram`/`taxi` as is; `spell` = class/racial spell teleport, `item` =
 `useitem`/`ghearth`/`dhearth`/`whistle` item teleports, `hearth` = the hearthstone. Coordinates: the engine uses UiMap
-coordinates (`map`, floor, x/y fractions); the contract is always **world yards**, converted by the harness from UiMap
-data (item 680) and by the client oracle with `HBD:GetWorldCoordinatesFromZone`.
+coordinates (`map`, floor, x/y fractions); a route's hop `src`/`dst` are **world yards**, converted from UiMap by the harness
+(item 680) and the client oracle (`C_Map.GetWorldPosFromMapPos`) - that direction is unique. A case's ends carry both
+(`ui`, above).
 
 ## 6. Pricing modes
 

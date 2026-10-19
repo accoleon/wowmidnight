@@ -32,53 +32,20 @@ local _date = date or (os and os.date)
 local KEEP_JOBS = 8
 
 -------------------------------------------------------------------------------
--- world <-> UiMap. The harness' world coordinates are TrinityCore order {x north, y west}, and so is the client's
+-- UiMap -> world. The harness' world coordinates are TrinityCore order {x north, y west}, and so is the client's
 -- C_Map world vector (x = TC x, y = TC y). Item 687 run 5 measured it live: the swapped order this file first
 -- assumed put every override destination mirrored across x=y (staged hop dst (4943.31,-3649.6) for the Shadow
 -- Labyrinth portal at TC (-3649.6,4943.31); EK 67,41 for a dest at EK 43,77). All world<->UiMap order lives here.
 -------------------------------------------------------------------------------
-local function toVec(tx, ty) return CreateVector2D(tx, ty) end
 local function fromVec(vec) return vec.x, vec.y end
 
--- GetMapPosFromWorldPos with no UiMap answers the CONTINENT (13 for Stormwind, 101 for Terokkar; item 687 run 9).
--- LibRover links a walk only between nodes on the same UiMap (Node.lua:454-455), so a start/end on the continent is
--- cut off from the zone's nodes ('Destination unreachable.'). Descend as far as C_Map.GetMapInfoAtPosition names a
--- child, the way the in-game GetBestMapForUnit names the zone; no child (Darnassus on 12, 1186) keeps the parent.
--- A continent can name no child where a zone of another world map sits on it (The Exodar, map 530, on Kalimdor 12:
--- GetMapInfoAtPosition(12, ...) answers 12; item 687 run 13), so a continent then tries its direct children: the one
--- whose box holds the point, nearest its centre (the harness heuristic's rule 3, stubs.lua world_to_ui_heuristic).
-local function boxChild(map, vec, ui)
-	local info = C_Map.GetMapInfo(ui)
-	if not (info and info.mapType == Enum.UIMapType.Continent and C_Map.GetMapChildrenInfo) then return nil end
-	local best, bpos, bd
-	for _, c in ipairs(C_Map.GetMapChildrenInfo(ui) or {}) do
-		local cui, cpos = C_Map.GetMapPosFromWorldPos(map, vec, c.mapID)
-		if cpos and (cui or c.mapID) == c.mapID and cpos.x >= 0 and cpos.x <= 1 and cpos.y >= 0 and cpos.y <= 1 then
-			local d = math.max(math.abs(cpos.x - 0.5), math.abs(cpos.y - 0.5))
-			if not bd or d < bd or (d == bd and c.mapID < best) then best, bpos, bd = c.mapID, cpos, d end
-		end
-	end
-	return best, bpos
-end
-
-local function worldToUi(map, x, y)
-	local vec = toVec(x, y)
-	local ui, pos = C_Map.GetMapPosFromWorldPos(map, vec)
-	if not ui or not pos then return nil end
-	for _ = 1, 4 do
-		local info = C_Map.GetMapInfoAtPosition(ui, pos.x, pos.y)
-		local child = info and info.mapID
-		local cui, cpos
-		if child and child ~= ui then
-			cui, cpos = C_Map.GetMapPosFromWorldPos(map, vec, child)
-			cui = cui or child
-		else
-			cui, cpos = boxChild(map, vec, ui)
-		end
-		if not cui or not cpos then break end
-		ui, pos = cui, cpos
-	end
-	return ui, pos.x, pos.y
+-- A case end's UiMap point is the case's own `ui` (tools/librover-harness/uimap_at.py: the map the game assigns to that
+-- spot, as GetBestMapForUnit + GetPlayerMapPosition give it for a player); nothing here re-derives it from x/y, which is
+-- ambiguous wherever UiMaps overlap (item 687).
+local function endUi(e)
+	local ui = e.ui
+	if not ui then return nil end
+	return ui.m, ui.x, ui.y
 end
 
 local function uiToWorld(ui, u, v)
@@ -325,7 +292,7 @@ function Rover.Install(case, Lib, ZGV, staged)
 	local p, w, cfg = case.player, case.world or {}, case.config or {}
 	local cooldowns, items = p.cooldowns or {}, p.items or {}
 	local start = case.start
-	local ui, u, v = worldToUi(start.map, start.x, start.y) -- before any patch: reads the real API
+	local ui, u, v = endUi(start)
 
 	local function count(id) return tonumber(items[tostring(id)]) or 0 end
 	local function questDone(id) return listHas(p.completed_quests, id) end
@@ -406,7 +373,7 @@ function Rover.Install(case, Lib, ZGV, staged)
 				if n == name then return name, nil, nil, nil, nil, nil, nil, nil, nil, nil, a end
 			end
 		end)
-		-- position (start): world coords from the case, UiMap fractions through the client's own transform
+		-- position (start): world coords and the UiMap point from the case (start.ui)
 		P.set(_G, "UnitPosition", function() return start.x, start.y, start.z, start.map end)
 		P.set(_G, "GetPlayerMapPosition", function() return u, v end)
 		P.set(_G, "GetCurrentPlayerPosition", function() return ui, 0, u, v end)
@@ -560,8 +527,8 @@ function Rover.Start(caseId, staged)
 	local ok, err = pcall(function()
 		local restore, ui, su, sv = Rover.Install(case, Lib, ZGV, staged)
 		job.restore = restore
-		local bui, bu, bv = worldToUi(case.dest.map, case.dest.x, case.dest.y)
-		-- the UiMap + fractions the client's transform chose for start and dest, for the offline comparison (item 687)
+		local bui, bu, bv = endUi(case.dest)
+		-- the UiMap + fractions the job routed between (the case's own ui), reported for the trace (item 687)
 		local function at(m, a, b) return m and { m = m, u = a and tonumber(string.format("%.4f", a)), v = b and tonumber(string.format("%.4f", b)) } or false end
 		job.ui = { start = at(ui, su, sv), dest = at(bui, bu, bv) }
 		if not bui then error("dest has no UiMap: " .. tostring(case.dest.map), 0) end

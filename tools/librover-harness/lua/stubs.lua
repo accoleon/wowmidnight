@@ -12,6 +12,15 @@ API.hooks = {}
 
 local start_ui_map  -- forward (set in G.maps)
 
+-- A case end's UiMap point: the case's own `ui` (uimap_at.py - the map the game assigns to the spot, as
+-- GetBestMapForUnit + GetPlayerMapPosition give it for a player). Nothing re-derives it from x/y (item 687).
+local function end_ui(e)
+  local u = e and e.ui
+  if not u then return nil end
+  return u.m, u.x, u.y
+end
+API.end_ui = end_ui
+
 -- ---------------------------------------------------------------------------------------------------------------
 function G.plumbing()
   local clock = E.__clock
@@ -137,10 +146,7 @@ function G.player()
     return 0, 0, 1
   end})
   E.C_Traits = loud("C_Traits", {GetConfigIDByTreeID = function() return nil end})   -- no talent trees in the profile
-  local function start_ui()
-    local m, u, v = API.world_to_ui(ctx.start.map, ctx.start.x, ctx.start.y)
-    return m, u, v
-  end
+  local function start_ui() return end_ui(ctx.start) end
   -- s4a "fixed defaults" (docs/librover-port.md section 10): on the ground, not on a taxi, not flying, nothing mounted
   E.UnitOnTaxi, E.IsFlying, E.IsSubmerged, E.IsSwimming, E.IsIndoors =
     function() return false end, function() return false end, function() return false end, function() return false end, function() return false end
@@ -302,79 +308,8 @@ local function ui_to_world(uiMapID, u, v)
 end
 API.ui_to_world = ui_to_world
 
--- The UiMap a world point is "in". The real client knows by terrain area; the harness has only the assignment boxes,
--- which overlap. Rule: candidates = zone/dungeon-type maps on that map whose box holds the point;
--- 1. drop a candidate whose box contains every other candidate's (the Great Sea, a continent-sized background zone);
--- 2. if some candidate's box lies inside another's (Ironforge inside Dun Morogh) only those inner ones stay;
--- 3. the candidate whose box centre is nearest (as a fraction of its size) wins (Blasted Lands over Swamp of Sorrows).
--- 4. no zone/dungeon terrain box holds the point (item 687): fall back, in order, to an orphan-type map's box (Mardum
---    672 on map 1481), a zone/dungeon WMO-group box (Oribos 1670, assigned only by WMO), then a continent's box.
--- 0. the case's own start/dest with a client-measured UiMap (case.uimaps, the harness' uimaps sidecar; item 687):
---    that map, fractions from its assignment box - the harness follows the client's choice there.
-local function world_to_ui_heuristic(map, x, y)
-  local function collect(types, wmo)
-    local out = {}
-    for id, list in pairs(H.assign) do
-      local u = H.uimap[id]
-      if u and u.system == 0 and types[u.type] then
-        for _, a in ipairs(list) do
-          if a.map == map and (a.wmo == 0) ~= (wmo or false) and x >= a.rmin_x and x <= a.rmax_x and y >= a.rmin_y and y <= a.rmax_y then
-            out[#out + 1] = {id = id, a = a}
-          end
-        end
-      end
-    end
-    return out
-  end
-  local cands = collect({[3] = true, [4] = true})
-  if #cands == 0 then cands = collect({[6] = true}) end
-  if #cands == 0 then cands = collect({[3] = true, [4] = true}, true) end
-  if #cands == 0 then cands = collect({[2] = true}) end
-  if #cands == 0 then return nil end
-  local function contains(o, i)
-    return o.a.rmin_x <= i.a.rmin_x and o.a.rmax_x >= i.a.rmax_x and o.a.rmin_y <= i.a.rmin_y and o.a.rmax_y >= i.a.rmax_y
-  end
-  local kept = {}
-  for _, c in ipairs(cands) do
-    local all = #cands > 1
-    for _, o in ipairs(cands) do if o ~= c and not contains(c, o) then all = false break end end
-    if not all then kept[#kept + 1] = c end
-  end
-  cands = #kept > 0 and kept or cands
-  local inner = {}
-  for _, c in ipairs(cands) do
-    for _, o in ipairs(cands) do if o ~= c and contains(o, c) and not contains(c, o) then inner[#inner + 1] = c break end end
-  end
-  if #inner > 0 then cands = inner end
-  local best, bd
-  for _, c in ipairs(cands) do
-    local a = c.a
-    local fx = (x - (a.rmin_x + a.rmax_x) / 2) / (a.rmax_x - a.rmin_x)
-    local fy = (y - (a.rmin_y + a.rmax_y) / 2) / (a.rmax_y - a.rmin_y)
-    local d = math.max(math.abs(fx), math.abs(fy))
-    if not bd or d < bd or (d == bd and c.id < best.id) then best, bd = c, d end
-  end
-  local a = primary(best.id)
-  local fv = (a.rmax_x - x) / (a.rmax_x - a.rmin_x)
-  local fu = (a.rmax_y - y) / (a.rmax_y - a.rmin_y)
-  return best.id, a.umin_x + fu * (a.umax_x - a.umin_x), a.umin_y + fv * (a.umax_y - a.umin_y)
-end
-
-function API.world_to_ui(map, x, y)
-  local m = ctx.uimaps
-  local id = m and ((ctx.start and map == ctx.start.map and x == ctx.start.x and y == ctx.start.y and m.start)
-    or (ctx.dest and map == ctx.dest.map and x == ctx.dest.x and y == ctx.dest.y and m.dest))
-  local a = id and primary(id)
-  if a and a.map == map then
-    local fv = (a.rmax_x - x) / (a.rmax_x - a.rmin_x)
-    local fu = (a.rmax_y - y) / (a.rmax_y - a.rmin_y)
-    return id, a.umin_x + fu * (a.umax_x - a.umin_x), a.umin_y + fv * (a.umax_y - a.umin_y)
-  end
-  return world_to_ui_heuristic(map, x, y)
-end
-
 function G.maps()
-  start_ui_map = function() return API.world_to_ui(ctx.start.map, ctx.start.x, ctx.start.y) end
+  start_ui_map = function() return end_ui(ctx.start) end
   local function info(id)
     local u = H.uimap[id]
     if not u then return nil end
@@ -585,15 +520,15 @@ function API.drive(case)
   H.log("taxi nodes " .. #Lib.nodes.taxi .. " taxi links " .. tlinks .. " with-taxicosts " .. tcosts)
   H.log("startup frames " .. frames .. " ready=" .. tostring(Lib.ready))
 
-  local bm, bu, bv = API.world_to_ui(case.dest.map, case.dest.x, case.dest.y)
-  -- the UiMap + fractions chosen for start and dest; the client oracle reports its own as rpoll ui (item 687)
-  local sm, su, sv = API.world_to_ui(case.start.map, case.start.x, case.start.y)
+  local bm, bu, bv = end_ui(case.dest)
+  -- the UiMap + fractions routed between (the case's own ui; the client oracle reports the same as rpoll ui, item 687)
+  local sm, su, sv = end_ui(case.start)
   H.log(string.format("ui start %s %s %s dest %s %s %s", tostring(sm), su and string.format("%.4f", su) or "-", sv and string.format("%.4f", sv) or "-",
     tostring(bm), bu and string.format("%.4f", bu) or "-", bv and string.format("%.4f", bv) or "-"))
   if not bm then error("dest has no UiMap: " .. case.dest.map .. " " .. case.dest.x .. "," .. case.dest.y, 0) end
   -- a start with no UiMap is FindPath's own "no start location" failure (the client reports it and returns too):
   -- found:false, not a crash in its C_Scenario/GetPlayerFacing report path (item 687)
-  if not API.world_to_ui(case.start.map, case.start.x, case.start.y) then
+  if not sm then
     H.log("start has no UiMap: " .. case.start.map .. " " .. case.start.x .. "," .. case.start.y .. " -> found:false")
     return API.encode_route(case, "failure")
   end

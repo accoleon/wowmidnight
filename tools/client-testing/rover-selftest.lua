@@ -236,8 +236,8 @@ end
 local function newCase(over)
 	local c = {
 		id = "t-01",
-		start = { map = 870, x = 1709.9, y = -1608.7, z = 200.0 },
-		dest = { map = 0, x = -8343.3, y = 871.5, z = 95.0 },
+		start = { map = 870, x = 1709.9, y = -1608.7, z = 200.0, ui = { area = 0, m = 2, x = 0.585495, y = 0.419565 } },
+		dest = { map = 0, x = -8343.3, y = 871.5, z = 95.0, ui = { area = 0, m = 1, x = 0.082835, y = 0.543575 } },
 		player = {
 			level = 70, faction = "Alliance", race = "Human", class = "Warrior",
 			known_spells = { 3561 }, items = { ["6948"] = 1, ["64488"] = 2 },
@@ -305,10 +305,9 @@ do
 	check(ok and r.state == "running" and r.job == "1", "route returns {job, state:running} at once", r.state)
 	check(Lib.searches == 1 and Lib.lastArgs[1] == 0 and Lib.lastArgs[7] == true and Lib.lastArgs[8] == true,
 		"FindPath(0,..., force_new, quiet) was called once with the player-position sentinel")
-	local ui, upos = C_Map.GetMapPosFromWorldPos(0, CreateVector2D(-8343.3, 871.5))
-	local u, v = upos.x, upos.y
-	check(Lib.lastArgs[4] == ui and math.abs(Lib.lastArgs[5] - u) < 1e-9 and math.abs(Lib.lastArgs[6] - v) < 1e-9,
-		"the destination is the case's dest through C_Map.GetMapPosFromWorldPos")
+	local ui, u = 1, 0.082835
+	check(Lib.lastArgs[4] == 1 and Lib.lastArgs[5] == 0.082835 and Lib.lastArgs[6] == 0.543575,
+		"the destination is the case's dest.ui")
 
 	-- (a) during the job: every section-4a API answers from the profile
 	local during = snapshot()
@@ -336,7 +335,7 @@ do
 	local gu, gv, gm = Lib:GetPlayerPosition()
 	local pos = C_Map.GetPlayerMapPosition(2, "player")
 	local mu, mv = GetPlayerMapPosition("player")
-	local eui, eu, ev = C_Map.GetMapPosFromWorldPos(870, CreateVector2D(1709.9, -1608.7)) -- the start
+	local eui, eu = 2, { x = 0.585495, y = 0.419565 } -- the start's ui
 	check(px == 1709.9 and py == -1608.7 and pz == 200.0 and pm == 870, "UnitPosition = start (TC order)")
 	check(gm == eui and gu == eu.x and gv == eu.y and pos.x == eu.x and pos.y == eu.y and mu == eu.x and mv == eu.y
 		and C_Map.GetBestMapForUnit("player") == eui, "all five position APIs plus Lib:GetPlayerPosition = start in UiMap terms")
@@ -568,56 +567,28 @@ do
 	Lib.FindPath = findPath
 end
 
--- (k) item 687 run 9: worldToUi descends from the continent to the child GetMapInfoAtPosition names (start + dest)
+-- (k) item 687: start and dest are the case's own ui; the client never re-derives a UiMap from world x/y
 do
-	local atPos = C_Map.GetMapInfoAtPosition
-	local seen = {}
-	C_Map.GetMapInfoAtPosition = function(ui, u, v)
-		seen[#seen + 1] = ui
-		if ui == 1 then return { mapID = 5 } end   -- ui 1 (map 0) -> zone 5; zone 5 has no child
-		return nil
-	end
+	local posFrom, atPos = C_Map.GetMapPosFromWorldPos, C_Map.GetMapInfoAtPosition
+	local calls = 0
+	C_Map.GetMapPosFromWorldPos = function(...) calls = calls + 1 return posFrom(...) end
+	C_Map.GetMapInfoAtPosition = function() calls = calls + 1 return nil end
 	local findPath = Lib.FindPath
+	local c = _G.WowTestHarnessRover.cases["t-01"]
+	local dui = c.dest.ui
+	c.dest.ui = { area = 1519, m = 84, x = 0.62, y = 0.71 }   -- not what any geometry of map 0 gives in this fake
 	local ok, r = rpc("route", "t-01")
-	check(ok and Lib.lastArgs[4] == 5 and math.abs(Lib.lastArgs[5] - (-8343.3 + 9000) / 2000) < 1e-9
-		and math.abs(Lib.lastArgs[6] - 871.5 / 2000) < 1e-9, "descent: the dest is on the child zone, fractions from it",
+	check(ok and Lib.lastArgs[4] == 84 and Lib.lastArgs[5] == 0.62 and Lib.lastArgs[6] == 0.71, "ui: the dest is dest.ui as-is",
 		tostring(Lib.lastArgs[4]))
-	local n = 0
-	for _, ui in ipairs(seen) do if ui == 5 then n = n + 1 end end
-	check(n >= 1, "descent: it asks the child for a grandchild and stops at nil")
+	check(calls == 0, "ui: no world -> UiMap call", calls)
 	Lib:OnUpdate(0.016)
 	rpc("rpoll", r.job)
-	C_Map.GetMapInfoAtPosition = function(ui) return { mapID = ui } end   -- a map naming itself: no loop
+	c.dest.ui = nil
 	ok, r = rpc("route", "t-01")
-	check(ok and Lib.lastArgs[4] == 1, "descent: a map that names itself stays", tostring(Lib.lastArgs[4]))
-	Lib:OnUpdate(0.016)
-	rpc("rpoll", r.job)
-	C_Map.GetMapInfoAtPosition = atPos
-	Lib.FindPath = findPath
-end
-
--- (l) item 687 run 13: a continent that names no child at the point (The Exodar, map 530, on Kalimdor 12) takes the
--- direct child whose box holds it; a zone that names no child keeps itself
-do
-	local mapInfo, atPos = C_Map.GetMapInfo, C_Map.GetMapInfoAtPosition
-	C_Map.GetMapInfoAtPosition = function() return nil end
-	C_Map.GetMapInfo = function(ui) return { mapID = ui, mapType = ui == 1 and Enum.UIMapType.Continent or 3 } end
-	C_Map.GetMapChildrenInfo = function(ui)
-		if ui == 1 then return { { mapID = 6 }, { mapID = 5 } } end   -- 6: box elsewhere (its fraction > 1)
-		return {}
-	end
-	local findPath = Lib.FindPath
-	local ok, r = rpc("route", "t-01")
-	check(ok and Lib.lastArgs[4] == 5 and math.abs(Lib.lastArgs[5] - (-8343.3 + 9000) / 2000) < 1e-9,
-		"continent fallback: the dest is on the child zone whose box holds it", tostring(Lib.lastArgs[4]))
-	Lib:OnUpdate(0.016)
-	rpc("rpoll", r.job)
-	C_Map.GetMapInfo = function(ui) return { mapID = ui, mapType = 3 } end
-	ok, r = rpc("route", "t-01")
-	check(ok and Lib.lastArgs[4] == 1, "continent fallback: a zone with no named child stays", tostring(Lib.lastArgs[4]))
-	Lib:OnUpdate(0.016)
-	rpc("rpoll", r.job)
-	C_Map.GetMapInfo, C_Map.GetMapInfoAtPosition, C_Map.GetMapChildrenInfo = mapInfo, atPos, nil
+	local e = type(r) == "table" and (r.err or r.error) or r
+	check(not ok and tostring(e):find("dest has no UiMap", 1, true), "ui: a dest without ui is an error, not a guess", tostring(e))
+	c.dest.ui = dui
+	C_Map.GetMapPosFromWorldPos, C_Map.GetMapInfoAtPosition = posFrom, atPos
 	Lib.FindPath = findPath
 end
 
