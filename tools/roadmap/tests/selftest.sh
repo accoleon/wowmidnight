@@ -318,6 +318,12 @@ run "${R[@]}" record 11 --lifecycle verifying --evidence "eleven shipped" --depe
 run "${R[@]}" list --fields id
 check "a verifying dependency orders nothing; a gated verifying item lists after its gate's chain" \
     "$(printf '| 10 |\n| 21 |\n| 11 |')" "$(printf '%s\n' "$OUT" | grep -E '^\| (10|11|21) \|')"
+# a verifying item waiting on a verifying one still lists after it (485 on 614)
+run "${R[@]}" record 21 --lifecycle verifying --evidence "twenty-one shipped"
+run "${R[@]}" list --fields id
+check "a verifying item lists after the verifying item it waits on" \
+    "$(printf '| 10 |\n| 11 |\n| 21 |')" "$(printf '%s\n' "$OUT" | grep -E '^\| (10|11|21) \|')"
+run "${R[@]}" record 21 --lifecycle open
 run "${R[@]}" record 11 --lifecycle open --no-depends-on 10
 run "${R[@]}" record 10 --depends-on 21
 exit_is "a dependency cycle is refused" 2 "$RC"
