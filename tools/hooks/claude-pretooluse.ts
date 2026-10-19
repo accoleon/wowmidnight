@@ -117,7 +117,8 @@ export function queueApprovalRefusal(cmd: string, session: string | undefined, r
 
 /** The approvals ledger is the hook's to write, never the model's. */
 export function approvalsWriteRefusal(cmd: string): string | undefined {
-  if (/approvals\.jsonl/.test(cmd) && /(>|\btee\b|\bsed\s+-i|\bcp\b|\bmv\b|\brm\b|\btruncate\b|write)/.test(cmd))
+  // Only a command that WRITES the ledger: a redirect into it, or tee/sed -i/cp/mv/rm/truncate naming it.
+  if (/>>?\s*\S*approvals\.jsonl|\b(?:tee|sed\s+-i|cp|mv|rm|truncate)\b[^;&|\n]*approvals\.jsonl/.test(cmd))
     return "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664).";
   return undefined;
 }
