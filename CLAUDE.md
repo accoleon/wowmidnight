@@ -60,9 +60,7 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   session with `rg`), and a follow-up run's brief cites the previous run's `docs/evidence/<set>/NOTES.md`
   (item 452: late source reads were 14-25% of slice context, and item 448's five runs re-read the same code).
   A **re-brief** states what the previous run actually did (from its transcript, the slice's logs and the
-  diff, not its hand-back) and what the new brief changes because of it (user 2026-10-19, replacing the
-  `brief check` gate: 571 and 687 went through 29 and 34 brief revs, re-sent without anyone looking at
-  what the runs did).
+  diff, not its hand-back) and what the new brief changes because of it (user 2026-10-19).
 - **Every delegated run names its item**: `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
   the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only

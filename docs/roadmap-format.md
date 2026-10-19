@@ -210,8 +210,7 @@ refuses a run on a missing item, a bad closed value or an inconsistent duration.
 (1..n per item, a `set` is max+1), `body` (markdown), `created_at`, `source` (`main` | `handback` | …);
 primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the rates, `import` reads them back,
 `check` refuses a brief on a missing item or a rev gap. `roadmap brief show|set|edit|log <num>`;
-`delegate --route claude --item N` refuses an item with no brief. (The `brief check` heading/staging gate was
-removed 2026-10-19: the user never asked for it, and 571 and 687 passed it through 29 and 34 brief revs.)
+`delegate --route claude --item N` refuses an item with no brief.
 
 **`item_run_models`** (schema 7, item 572; user 2026-10-16: "having a model-version number of what the
 delegate ran would definitely help with analyzing usage values") — the per-model split of one run: `run_id` (FK
