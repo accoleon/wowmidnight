@@ -882,6 +882,12 @@ contains "dispatch changes refresh the status line now (item 574)" "refresh" "$(
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready from review is refused" 2 "$RC"
 printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
 contains "prompt-context for review" "ASK the user (AskUserQuestion naming item 10" "$(cat "$TMP/pc.out")"
+contains "prompt-context for review without an audit (item 724)" "audit: none (run tools/review-audit/review-audit item 10 --save first)" "$(cat "$TMP/pc.out")"
+mkdir -p "$RUNTIME_ROOT/roadmap/audits"
+printf '%s' '{"headline": "audit: waits 79% (36.4/45.8 min), 2 UNTRACED claims, 1 acceptance edits"}' >"$RUNTIME_ROOT/roadmap/audits/10.json"
+printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
+contains "prompt-context carries the audit headline (item 724)" "dispatch=review -> audit: waits 79% (36.4/45.8 min), 2 UNTRACED claims" "$(cat "$TMP/pc.out")"
+rm -f "$RUNTIME_ROOT/roadmap/audits/10.json"
 "$TOOL" --root "$DR" dump >"$TMP/dd1.jsonl"
 contains "dump carries the dispatch row" '"kind": "dispatch"' "$(cat "$TMP/dd1.jsonl")"
 DR2="$TMP/dr2"; mkdir -p "$DR2"; "$TOOL" --root "$DR2" import "$TMP/dd1.jsonl" >/dev/null

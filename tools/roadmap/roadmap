@@ -3135,6 +3135,15 @@ def _claim(root, num, lifecycle):
     return to if moved else None
 
 
+def _audit_headline(num):
+    """The review audit's headline for item N (item 724: `tools/review-audit/review-audit --save`), or how to get one."""
+    try:
+        with open(os.path.join(runtime_root(), "roadmap", "audits", f"{num}.json"), encoding="utf-8") as fh:
+            return json.load(fh)["headline"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return f"audit: none (run tools/review-audit/review-audit item {num} --save first)"
+
+
 def _prompt_context(root):
     """The one-line `[roadmap] item N: …` context for a prompt that names exactly one open item; "" otherwise."""
     try:
@@ -3174,7 +3183,8 @@ def _prompt_context(root):
     if d and d["state"] == "running":
         return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
     if d and d["state"] == "review":
-        return head + (f"dispatch=review -> you are the critical reviewer; assume nothing (not success, not failure): the "
+        return head + (f"dispatch=review -> {_audit_headline(num)} (review-audit item {num}; name each Uk/Ak in the approval). "
+                       f"You are the critical reviewer; assume nothing (not success, not failure): the "
                        f"hand-back/NOTES/acceptance are the run's claims. Rebuild what happened from its transcript (tool "
                        f"calls, real outputs, idle vs work), the slice's raw logs and the diff; an evidence number no tool "
                        f"output produced is fabricated (wow-roadmap step 5). PROVE it solved or needing better guidance "

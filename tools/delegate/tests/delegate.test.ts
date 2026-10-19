@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { superviseProcess } from "../../../.pi/extensions/task/supervisor.ts";
-import { ACCEPTANCE_NOTE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
+import { ACCEPTANCE_NOTE, auditArgs, auditSection, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -225,4 +225,15 @@ describe("run-waste guards (item 722)", () => {
     expect(res.idled).toBeUndefined();
     expect(res.exitCode).toBe(0);
   }, 10_000);
+});
+
+describe("review audit (item 724)", () => {
+  test("argv: the transcript, the hand-back text, the item, saved", () => {
+    expect(auditArgs("/x/run.jsonl", "/tmp/hb.md", 724)).toEqual(["audit", "/x/run.jsonl", "--handback", "/tmp/hb.md", "--item", "724", "--save"]);
+  });
+  test("section: the audit's output, or a failure line that never vanishes", () => {
+    expect(auditSection(0, "audit: waits 3%\n\n", "")).toBe("## Review audit\naudit: waits 3%");
+    expect(auditSection(1, "", "boom\nreview-audit: no transcript")).toBe("## Review audit\n(audit failed: review-audit: no transcript)");
+    expect(auditSection(null, "", "")).toBe("## Review audit\n(audit failed: exit null)");
+  });
 });

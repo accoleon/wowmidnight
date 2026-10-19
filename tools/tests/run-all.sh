@@ -71,6 +71,7 @@ SH_ALL=(
     # exec` (its own stdin), never `docker attach` (the server's stdin). Fake docker + fake RA
     # server, loopback-only, ~1 s, so full tier only (it also runs in the fast tier below).
     tools/tests/observe-console-eof.sh
+    tools/review-audit/tests/selftest.sh
     tools/roadmap/tests/selftest.sh
     tools/sql-migration/tests/selftest.sh
     tools/startcheck/tests/selftest.sh
