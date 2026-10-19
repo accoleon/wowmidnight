@@ -303,7 +303,7 @@ end
 API.ui_to_world = ui_to_world
 
 -- The UiMap a world point is "in". The real client knows by terrain area; the harness has only the assignment boxes,
--- which overlap. Rule (NOTES.md): candidates = zone/dungeon-type maps on that map whose box holds the point;
+-- which overlap. Rule: candidates = zone/dungeon-type maps on that map whose box holds the point;
 -- 1. drop a candidate whose box contains every other candidate's (the Great Sea, a continent-sized background zone);
 -- 2. if some candidate's box lies inside another's (Ironforge inside Dun Morogh) only those inner ones stay;
 -- 3. the candidate whose box centre is nearest (as a fraction of its size) wins (Blasted Lands over Swamp of Sorrows).
@@ -498,7 +498,7 @@ function API.encode_route(case, outcome, results)
                        cost_s = math.max(0, (node.cost or 0) - (prev.cost or 0)), interior = H.uimap[node.m] and (H.uimap[node.m].type == 4 or H.uimap[node.m].type == 6)}
   end
   -- An instance transit (Deeprun Tram: portal in, walk inside, portal out) is one hop from the entrance to the exit,
-  -- reported with the entering hop's kind, title and src. HARNESS --raw-instances keeps every hop (NOTES.md).
+  -- reported with the entering hop's kind, title and src. HARNESS --raw-instances keeps every hop.
   if not H.raw_instances then
     local merged, i = {}, 1
     while i <= #hops do

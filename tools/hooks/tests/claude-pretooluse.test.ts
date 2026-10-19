@@ -209,3 +209,33 @@ describe("queue add approval guard (item 664)", () => {
     expect(denied(w)).toContain("approval-guard");
   });
 });
+
+describe("prose guard (item 732)", () => {
+  const root = process.cwd();
+  const bash = (command: string, agent_type?: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command }, agent_type }, root);
+  const write = (file_path: string, agent_type?: string) => decide({ cwd: root, tool_name: "Write", tool_input: { file_path, content: "x" }, agent_type }, root);
+  const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
+
+  test("NOTES.md and evidence markdown are refused for the main session and every agent", () => {
+    for (const a of [undefined, "wow_slice", "wow_tooling"]) {
+      expect(denied(write(`${root}/stacks/active/s1/tree/docs/evidence/x/NOTES.md`, a))).toContain("prose-guard");
+      expect(denied(write("tools/librover-harness/NOTES.md", a))).toContain("prose-guard");
+      expect(denied(write("docs/evidence/foo/summary.md", a))).toContain("prose-guard");
+      expect(denied(bash("cat >> stacks/active/s1/tree/docs/evidence/x/NOTES.md <<'EOF'\nfound\nEOF", a))).toContain("prose-guard");
+      expect(denied(bash("echo hi | tee -a docs/evidence/a/notes.md", a))).toContain("prose-guard");
+    }
+  });
+
+  test("raw outputs, the evidence README and reads are allowed", () => {
+    expect(write("docs/evidence/README.md")).toBeUndefined();
+    expect(write("/tmp/x/NOTES.md", "wow_slice")).toBeUndefined();
+    expect(bash("echo x > /tmp/x/NOTES.md", "wow_slice")).toBeUndefined();
+    expect(denied(bash("echo x > /home/u/wowmidnight-runtime/stacks/active/s1/tree/docs/evidence/a/NOTES.md"))).toContain("prose-guard");
+    expect(write("stacks/active/s1/tree/docs/evidence/x/RAW-WINDOWS.md", "wow_slice")).toBeUndefined();
+    expect(denied(write("docs/evidence/x/EVIDENCE.md"))).toContain("prose-guard");
+    expect(write("docs/evidence/foo/diff.txt")).toBeUndefined();
+    expect(bash("harness diff a b > docs/evidence/foo/diff.txt")).toBeUndefined();
+    expect(bash("grep -n NOTES docs/evidence/foo/NOTES.md")).toBeUndefined();
+    expect(bash("git rm -q docs/evidence/foo/NOTES.md")).toBeUndefined();
+  });
+});
