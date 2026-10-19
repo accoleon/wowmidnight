@@ -1,0 +1,7 @@
+[Unit]
+Description=Drain the local merge queue once (item 720)
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/accoleon/wowmidnight
+ExecStart=/home/accoleon/wowmidnight/tools/queue/drain run

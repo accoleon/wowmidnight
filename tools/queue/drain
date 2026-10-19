@@ -1,0 +1,538 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""drain - the local merge queue's zero-token drainer (roadmap item 720).
+
+`roadmap queue add N` (or the auto-vplan hook at `dispatch end`) approves a head and touches the trigger file; the
+systemd `.path` unit runs `drain run` once. One drain holds the landing lock (`tools/lib/landing_lock.py`, the same
+flock `framework/work integrate|promote` and `isolate remove` take) for its whole run and:
+
+  1. takes every `queued` head in queue order; a slice head is replayed onto `bots` (`work integrate <branch>`), a
+     tooling head is merged into main and its worktree removed (`isolate remove`, no promote);
+  2. a replay conflict fails that head only (log saved, item back to ready-for-review, `bots` restored to before it);
+  3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
+     re-integrated and rebuilt) so only the breaking head(s) fail;
+  4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
+     re-stands the worldserver, resets `bots` to the recorded pre-batch SHA and fails the whole batch (migrations the
+     batch applied stay applied, and the log says which);
+  5. per landed head whose vplan is `auto`: run the plan's commands, judge mechanically (exact substring / exit code)
+     else with ONE headless `claude -p` (quota-gated), then `roadmap verify N --auto|--fail`.
+
+Every external command is an env-overridable argv (WOW_QUEUE_*_CMD, WOW_ROADMAP_CMD, WOW_NOTIFY_CMD, WOW_USAGE_CMD)
+so `drain selftest` runs the whole flow against a temp repo and a temp master with fakes: no docker, no model.
+"""
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import click
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+UNIT_DIR = Path(__file__).resolve().parent / "systemd"
+USER_DIR = Path.home() / ".config" / "systemd" / "user"
+UNITS = ("wow-merge-queue.path", "wow-merge-queue.service")
+IMAGE = "trinitycore/trinitycore"
+SCHEDULED_RE = re.compile(r"(>=|≥|at least)\s*24\s*h|24\s*h(ours)?\s+(later|after)|\b\d+\s*(days?|d)\s+(later|after)|next day",
+                          re.I)
+
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import landing_lock  # noqa: E402
+
+
+class Fail(Exception):
+    pass
+
+
+def argv_of(env, default):
+    """An env-overridable command: $env (shlex-split) else `default` (a list)."""
+    return shlex.split(os.environ[env]) if os.environ.get(env) else list(default)
+
+
+def runtime():
+    return landing_lock.runtime_root() if not os.environ.get("WOW_LANDING_LOCK") \
+        else Path(os.environ["WOW_LANDING_LOCK"]).parent.parent
+
+
+def sh(argv, cwd=None, env=None, timeout=None):
+    """-> (rc, combined output). Never raises on a nonzero exit or a missing command."""
+    try:
+        p = subprocess.run(argv, cwd=cwd, env=env, capture_output=True, text=True, errors="replace", timeout=timeout)
+        return p.returncode, p.stdout + p.stderr
+    except OSError as exc:
+        return 127, f"{argv[0]}: {exc}\n"
+    except subprocess.TimeoutExpired as exc:
+        return 124, f"timed out after {timeout}s: {argv}\n{exc.stdout or ''}"
+
+
+class Drain:
+    def __init__(self):
+        self.roadmap = argv_of("WOW_ROADMAP_CMD", [str(ROOT / "tools/roadmap/roadmap")])
+        self.src = Path(os.environ.get("SRC") or ROOT / "trinitycore")
+        self.branch = os.environ.get("BRANCH") or "bots"
+        self.repo = Path(os.environ.get("WOW_QUEUE_REPO") or ROOT)
+        self.work = argv_of("WOW_QUEUE_WORK_CMD", [str(ROOT / "framework/work")])
+        self.integrate_cmd = argv_of("WOW_QUEUE_INTEGRATE_CMD", self.work + ["integrate"])
+        self.publish_cmd = argv_of("WOW_QUEUE_PUBLISH_CMD", self.work + ["publish"])
+        self.promote_cmd = argv_of("WOW_QUEUE_PROMOTE_CMD", self.work + ["promote", "--no-build"])
+        self.build_cmd = argv_of("WOW_QUEUE_BUILD_CMD", [str(ROOT / "build-trinitycore.sh")])
+        self.watch_cmd = argv_of("WOW_QUEUE_WATCH_CMD", [str(ROOT / "tools/framework/framework"), "promotion", "watch"])
+        self.docker = argv_of("WOW_QUEUE_DOCKER", ["docker"])
+        self.compose_file = os.environ.get("WOW_QUEUE_COMPOSE_FILE") or str(ROOT / "docker-compose.yml")
+        self.isolate = argv_of("WOW_QUEUE_ISOLATE_CMD", [str(ROOT / "tools/isolate/isolate")])
+        self.claude = argv_of("WOW_QUEUE_CLAUDE_CMD", ["claude"])
+        self.usage = argv_of("WOW_USAGE_CMD", [str(ROOT / "tools/usage/usage")])
+        self.logdir = Path(os.environ.get("WOW_QUEUE_LOG_DIR") or runtime() / "queue" / "logs")
+        self.batch = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}"
+        self.out = self.logdir / self.batch
+        self.logs: dict[int, list[str]] = {}
+        self.dirty_bots = False   # bots was reset: the bundle export is stale
+
+    # ---- plumbing
+    def say(self, msg, num=None):
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+        click.echo(line)
+        self.logs.setdefault(num if num is not None else 0, []).append(line)
+
+    def rm(self, *args):
+        return sh(self.roadmap + list(args))
+
+    def git(self, *args, cwd=None):
+        rc, out = sh(["git", "-C", str(cwd or self.src), *args])
+        return rc, out.strip()
+
+    def tip(self, ref="HEAD", cwd=None):
+        rc, out = self.git("rev-parse", "--verify", "-q", ref, cwd=cwd)
+        return out if rc == 0 else ""
+
+    def head_log(self, num, text=None):
+        """Write (and register on the queue row) the head's log; returns the path."""
+        self.out.mkdir(parents=True, exist_ok=True)
+        path = self.out / f"i{num}.log"
+        body = "\n".join(self.logs.get(num, []))
+        path.write_text(body + ("\n" + text if text else "") + "\n")
+        self.rm("queue", "set", str(num), "--log", str(path))
+        return path
+
+    def notify(self, num, state):
+        what = ""
+        rc, out = self.rm("show", str(num), "--fields", "what")
+        if rc == 0:
+            what = " ".join(out.split())[:80]
+        sh(shlex.split(os.environ.get("WOW_NOTIFY_CMD") or "notify-send") + ["-a", "wowmidnight", f"item {num}: {state}", what])
+
+    def fail_head(self, h, reason, extra=None):
+        num = h["num"]
+        self.say(f"item {num}: FAILED - {reason}", num)
+        self.head_log(num, extra)
+        self.rm("queue", "set", str(num), "--state", "failed", "--note", reason[:300])
+        self.rm("transit", "end", str(num), "--fail")
+        self.rm("record", str(num), "--lifecycle", "ready-for-review", "--note", f"queue: {reason}"[:300])
+        self.notify(num, "failed")
+
+    def land_head(self, h, evidence):
+        num = h["num"]
+        self.say(f"item {num}: landed ({evidence})", num)
+        self.head_log(num)
+        self.rm("queue", "set", str(num), "--state", "landed", "--note", evidence[:300])
+        self.notify(num, "landed")
+
+    def restore_bots(self, sha):
+        self.git("cherry-pick", "--abort")
+        self.git("checkout", "-q", self.branch)
+        self.git("reset", "--hard", "-q", sha)
+        self.dirty_bots = True
+
+    def publish(self):
+        rc, out = sh(self.publish_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        self.say(f"bundle re-export rc={rc}")
+        return rc == 0
+
+    # ---- the slice replay / build / promote
+    def integrate_one(self, h):
+        """-> None on success, else the failure text (bots restored to before this head)."""
+        before = self.tip(self.branch)
+        rc, out = sh(self.integrate_cmd + [h["branch"]], cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        self.logs.setdefault(h["num"], []).append(out)
+        if rc != 0:
+            self.restore_bots(before)
+            return f"replay of {h['branch']} failed (rc {rc}); bots restored to {before[:12]}\n{out}"
+        return None
+
+    def build(self):
+        rc, out = sh(self.build_cmd, cwd=str(ROOT))
+        return rc == 0, out
+
+    def tag(self, src, dst):
+        return sh(self.docker + ["tag", f"{IMAGE}:{src}", f"{IMAGE}:{dst}"])[0] == 0
+
+    def settle(self, heads, base):
+        """Bisect: build `base + heads`; on failure split in halves. -> (good, [(bad head, text)], last_build_ok)."""
+        self.restore_bots(base)
+        for h in heads:
+            why = self.integrate_one(h)
+            if why:
+                return [], [(h, why)], False
+        ok, out = self.build()
+        if ok:
+            return list(heads), [], True
+        self.say(f"build failed for {[h['num'] for h in heads]}")
+        if len(heads) == 1:
+            self.restore_bots(base)
+            return [], [(heads[0], f"the build failed with this head\n{out}")], False
+        mid = len(heads) // 2
+        good_l, bad_l, ok_l = self.settle(heads[:mid], base)
+        base2 = self.tip(self.branch)
+        good_r, bad_r, ok_r = self.settle(heads[mid:], base2)
+        return good_l + good_r, bad_l + bad_r, ok_r
+
+    def migrations(self, pre, post):
+        rc, out = self.git("diff", "--name-only", "--diff-filter=A", pre, post)
+        names = [Path(p).name for p in out.splitlines() if re.search(r"(^|/)sql/", p)] if rc == 0 else []
+        return names
+
+    def rollback(self, heads, pre, post, why, wlog):
+        self.say(f"ROLLBACK: {why}")
+        migs = self.migrations(pre, post)
+        self.tag("prev", "local")
+        sh(self.docker + ["compose", "-f", self.compose_file, "up", "-d", "--force-recreate", "worldserver", "bnetserver"])
+        self.restore_bots(pre)
+        self.publish()
+        line = f"migrations applied by this batch stay applied: {', '.join(migs) if migs else '(none)'}"
+        for h in heads:
+            self.fail_head(h, f"{why}; batch rolled back to {pre[:12]}", f"{line}\n--- log ---\n{wlog}")
+
+    def land_slices(self, heads):
+        if not heads:
+            return []
+        pre = self.tip(self.branch)
+        for h in heads:
+            self.rm("queue", "set", str(h["num"]), "--prev-sha", pre)
+        integrated = []
+        for h in heads:
+            if self.tip(f"refs/heads/{h['branch']}") != h["sha"]:
+                self.fail_head(h, f"branch {h['branch']} moved after approval ({h['sha'][:12]})")
+                continue
+            self.rm("transit", "begin", str(h["num"]), "--to", "integrating", "--pid", str(os.getpid()))
+            why = self.integrate_one(h)
+            if why:
+                self.fail_head(h, "replay conflict", why)
+                continue
+            self.say(f"item {h['num']}: replayed onto {self.branch}", h["num"])
+            integrated.append(h)
+        if not integrated:
+            if self.dirty_bots:
+                self.publish()
+            return []
+        if not self.tag("local", "prev"):
+            for h in integrated:
+                self.fail_head(h, f"cannot tag {IMAGE}:local as :prev (no rollback possible); not promoted")
+            self.restore_bots(pre)
+            self.publish()
+            return []
+        ok, out = self.build()
+        good, last_ok = integrated, True
+        if not ok:
+            self.say("batch build failed - bisecting")
+            good, bad, last_ok = self.settle_split(integrated, pre)
+            for h, text in bad:
+                self.fail_head(h, "build failure (bisected)", text)
+            if good and not last_ok:
+                ok2, out2 = self.build()
+                if not ok2:   # the good set cannot be rebuilt: fail all, back to :prev
+                    for h in good:
+                        self.fail_head(h, "rebuild of the surviving heads failed", out2)
+                    self.restore_bots(pre)
+                    self.tag("prev", "local")
+                    self.publish()
+                    return []
+            if not good:
+                self.tag("prev", "local")
+        if self.dirty_bots:
+            self.publish()
+        if not good:
+            return []
+        post = self.tip(self.branch)
+        for h in good:
+            self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"bots {post[:12]}")
+            self.rm("transit", "begin", str(h["num"]), "--to", "promoting", "--pid", str(os.getpid()))
+        self.say(f"promote: {len(good)} head(s) {[h['num'] for h in good]}, bots {pre[:12]} -> {post[:12]}")
+        rc, plog = sh(self.promote_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        if rc == 0:
+            rc, plog2 = sh(self.watch_cmd, cwd=str(ROOT))
+            plog += plog2
+            why = "live watch failed"
+        else:
+            why = "promote failed"
+        if rc != 0:
+            self.rollback(good, pre, post, why, plog)
+            return []
+        for h in good:
+            self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"queue batch {self.batch}, bots {post[:12]}")
+            self.land_head(h, f"promoted, bots {post[:12]}")
+        return good
+
+    def settle_split(self, heads, pre):
+        """The batch build already failed: split in half (the whole batch is not rebuilt again)."""
+        if len(heads) == 1:
+            self.restore_bots(pre)
+            return [], [(heads[0], "the build failed with this head")], False
+        mid = len(heads) // 2
+        gl, bl, okl = self.settle(heads[:mid], pre)
+        base2 = self.tip(self.branch)
+        gr, br, okr = self.settle(heads[mid:], base2)
+        return gl + gr, bl + br, okr
+
+    # ---- tooling heads
+    def land_tooling(self, h):
+        num = h["num"]
+        name = h["branch"].split("/", 1)[-1]
+        self.rm("transit", "begin", str(num), "--to", "integrating", "--pid", str(os.getpid()))
+        if self.tip(f"refs/heads/{h['branch']}", cwd=self.repo) != h["sha"]:
+            self.fail_head(h, f"branch {h['branch']} moved after approval ({h['sha'][:12]})")
+            return False
+        rc, cur = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.repo)
+        rc2, dirty = self.git("status", "--porcelain", "--untracked-files=no", cwd=self.repo)
+        if cur != "main" or dirty:
+            self.fail_head(h, f"the tooling checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "")
+                           + "; merge needs a clean main")
+            return False
+        rc, out = self.git("merge", "--no-edit", h["branch"], cwd=self.repo)
+        if rc != 0:
+            self.git("merge", "--abort", cwd=self.repo)
+            self.fail_head(h, "merge conflict into main", out)
+            return False
+        rc, out = sh(self.isolate + ["remove", name], cwd=str(self.repo))
+        self.say(f"item {num}: merged into main; isolate remove {name} rc={rc}", num)
+        self.rm("transit", "end", str(num), "--ok", "--evidence", f"merged {h['sha'][:12]}")
+        self.rm("transit", "begin", str(num), "--to", "promoting", "--pid", str(os.getpid()))
+        self.rm("transit", "end", str(num), "--ok", "--evidence", "tooling: no promote")
+        self.land_head(h, f"merged {h['sha'][:12]}" + ("" if rc == 0 else f" (isolate remove rc {rc}: {out.strip()[:120]})"))
+        return True
+
+    # ---- the auto verification
+    def plan_steps(self, num):
+        rc, out = self.rm("vplan", "show", str(num))
+        if rc != 0:
+            return None
+        lines = out.splitlines()
+        if not lines or "verdict auto" not in lines[0]:
+            return None
+        body = "\n".join(lines[1:])
+        parts = re.split(r"(?m)^\s*(\d+)[.)]\s+", body)
+        steps = []
+        for i in range(1, len(parts) - 1, 2):
+            steps.append((int(parts[i]), parts[i + 1].strip()))
+        return steps or [(1, body.strip())]
+
+    @staticmethod
+    def split_step(text):
+        m = re.search(r"expected[:,\s]", text, re.I)
+        head, exp = (text[:m.start()], text[m.end():]) if m else (text, "")
+        fence = re.search(r"```[^\n]*\n(.*?)```", head, re.S)
+        cmd = fence.group(1).strip() if fence else (re.search(r"`([^`\n]+)`", head) or [None, None])[1]
+        return cmd, exp.strip()
+
+    @staticmethod
+    def mechanical(exp, rc, output):
+        """True only when the expected text names checkable facts and every one holds."""
+        checks = []
+        if re.search(r"\bexit(s| code)?\s*0\b", exp, re.I):
+            checks.append(rc == 0)
+        for span in re.findall(r"`([^`\n]+)`", exp):
+            checks.append(span in output or _re_hit(span, output))
+        return bool(checks) and all(checks)
+
+    def quota_ok(self):
+        rc, out = sh(self.usage + ["route", "--json", "tooling"], timeout=30)
+        try:
+            return json.loads(out).get("route") not in (None, "deepseek")
+        except ValueError:
+            return False
+
+    def judge(self, num, results):
+        prompt = ("You judge a live verification. For each step compare the output with the expected text. "
+                  "Answer with exactly one line: `PASS` or `FAIL: <what differs>`.\n\n"
+                  + "\n\n".join(f"Step {n}: ran `{cmd}` (exit {rc})\nExpected: {exp}\nOutput:\n{out[-3000:]}"
+                              for n, cmd, exp, rc, out in results))
+        env = dict(os.environ, CLAUDE_CONFIG_DIR=os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude-personal"))
+        rc, out = sh(self.claude + ["-p", "--model", "sonnet", "--output-format", "text", prompt], env=env, timeout=600)
+        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        verdict = next((ln for ln in reversed(lines) if re.match(r"(?i)(pass|fail)", ln)), "")
+        return (verdict.lower().startswith("pass"), verdict or f"judge gave no verdict (rc {rc})")
+
+    def verify(self, num):
+        steps = self.plan_steps(num)
+        if steps is None:
+            return
+        results, scheduled, evidence = [], [], []
+        for n, text in steps:
+            if SCHEDULED_RE.search(text):
+                scheduled.append(n)
+                continue
+            cmd, exp = self.split_step(text)
+            if not cmd:
+                results.append((n, "", exp, 0, ""))
+                continue
+            rc, out = sh(["bash", "-c", cmd], cwd=str(ROOT), timeout=600)
+            results.append((n, cmd, exp, rc, out))
+        need_judge = [r for r in results if not (r[1] and self.mechanical(r[2], r[3], r[4]))]
+        for n, cmd, exp, rc, out in results:
+            if (n, cmd, exp, rc, out) not in need_judge:
+                evidence.append(f"step {n} `{cmd}`: matched ({exp[:60]})")
+        verdict = True
+        if need_judge:
+            if not self.quota_ok():
+                self.say(f"item {num}: judge deferred (quota)", num)
+                self.rm("record", str(num), "--note", "queue: judge deferred (quota)")
+                self.rm("queue", "set", str(num), "--note", "queue: judge deferred (quota)")
+                return
+            verdict, text = self.judge(num, need_judge)
+            evidence.append("claude judge: " + text[:200])
+        if scheduled:
+            note = f"queue: scheduled steps {scheduled} (>= 24 h later) not run"
+            self.rm("queue", "set", str(num), "--note", note)
+            self.rm("record", str(num), "--note", note)
+            if verdict:
+                self.say(f"item {num}: steps ok, {note}; left verifying", num)
+                return
+        msg = "; ".join(evidence) or "plan ran"
+        if verdict:
+            self.rm("verify", str(num), "--auto", "-m", msg[:900])
+            self.say(f"item {num}: verified (auto)", num)
+        else:
+            self.rm("verify", str(num), "--auto", "--fail", "-m", msg[:900])
+            self.say(f"item {num}: verification FAILED", num)
+            self.notify(num, "failed")
+
+    # ---- the drain
+    def run(self):
+        rc, out = self.rm("queue", "status", "--json")
+        if rc != 0:
+            raise Fail(f"roadmap queue status failed: {out.strip()}")
+        heads = sorted((r for r in json.loads(out) if r["state"] == "queued"), key=lambda r: r["id"])
+        if not heads:
+            click.echo("drain: nothing queued")
+            return 0
+        self.say(f"drain {self.batch}: {len(heads)} head(s): {[h['num'] for h in heads]}")
+        for h in heads:
+            self.rm("queue", "set", str(h["num"]), "--state", "landing", "--batch-id", self.batch)
+        slices = [h for h in heads if h["kind"] == "slice"]
+        landed = []
+        for h in heads:   # queue order; a tooling head lands now, the slice heads share one promote
+            if h["kind"] == "tooling":
+                if self.land_tooling(h):
+                    landed.append(h)
+        landed += self.land_slices(slices)
+        for h in landed:
+            try:
+                self.verify(h["num"])
+            except Exception as exc:   # one head's verification must not strand the rest
+                self.say(f"item {h['num']}: verification error {exc!r}", h["num"])
+            self.head_log(h["num"])
+        self.out.mkdir(parents=True, exist_ok=True)
+        (self.out / "drain.log").write_text("\n".join(self.logs.get(0, [])) + "\n")
+        return 0
+
+
+def _re_hit(pattern, output):
+    try:
+        return re.search(pattern, output) is not None
+    except re.error:
+        return False
+
+
+@click.group()
+def cli():
+    """The local merge queue's drainer (item 720)."""
+
+
+@cli.command()
+@click.option("--dry-run", is_flag=True, help="print the lock path, its holder and the queued heads; change nothing")
+def run(dry_run):
+    """Land every queued head (batched promote) under the landing lock."""
+    path = landing_lock.lock_path()
+    d = Drain()
+    if dry_run:
+        click.echo(f"lock: {path}")
+        h = landing_lock.holder(path)
+        try:
+            with landing_lock.hold("drain dry-run", wait=False):
+                click.echo("lock: free")
+        except landing_lock.Busy:
+            click.echo(f"lock: busy (held by pid {h[0]}: {h[1]})" if h else "lock: busy")
+        rc, out = d.rm("queue", "status")
+        click.echo(out.rstrip())
+        return
+    with landing_lock.hold("queue drain"):
+        sys.exit(d.run())
+
+
+@cli.command()
+def install():
+    """Symlink the committed units into ~/.config/systemd/user and enable the .path unit."""
+    USER_DIR.mkdir(parents=True, exist_ok=True)
+    for u in UNITS:
+        link = USER_DIR / u
+        link.unlink(missing_ok=True)
+        link.symlink_to(UNIT_DIR / u)
+    (runtime() / "locks").mkdir(parents=True, exist_ok=True)
+    (runtime() / "locks" / "queue.trigger").touch()
+    sc = local["systemctl"]
+    sc["--user", "daemon-reload"].run()
+    sc["--user", "enable", "--now", "wow-merge-queue.path"].run()
+    click.echo("drain: wow-merge-queue.path installed")
+
+
+@cli.command()
+def uninstall():
+    """Disable the path unit and remove the unit links."""
+    sc = local["systemctl"]
+    sc["--user", "disable", "--now", "wow-merge-queue.path"].run(retcode=None)
+    for u in UNITS:
+        (USER_DIR / u).unlink(missing_ok=True)
+    sc["--user", "daemon-reload"].run(retcode=None)
+    click.echo("drain: wow-merge-queue.path uninstalled")
+
+
+@cli.command()
+def status():
+    """The path unit's state and the last drain's journal line."""
+    sc = local["systemctl"]
+    _, active, _ = sc["--user", "is-active", "wow-merge-queue.path"].run(retcode=None)
+    _, last, _ = local["journalctl"]["--user", "-u", "wow-merge-queue.service", "-n", "1", "-o", "cat"].run(retcode=None)
+    click.echo(f"wow-merge-queue.path: {active.strip() or 'unknown'}")
+    click.echo(f"lock: {landing_lock.lock_path()}")
+    click.echo(f"last drain: {last.strip() or 'none'}")
+
+
+@cli.command()
+def selftest():
+    """The five offline scenarios (temp repos + temp master + fakes)."""
+    rc = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tests" / "selftest.py")]).returncode
+    sys.exit(rc)
+
+
+def main():
+    try:
+        cli(standalone_mode=False)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except (Fail, OSError) as e:
+        click.echo(f"drain: {e}", err=True)
+        sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()

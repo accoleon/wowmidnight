@@ -176,7 +176,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 12   # 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 13   # 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -693,6 +693,24 @@ EVENTS_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS item_events_item ON item_events(item, id)",
 )
 EVENT_FIELDS = ("id", "at", "session", "verb", "item", "field", "before", "after")
+
+# ---------------------------------------------------------------- the merge queue (schema 13, item 720)
+# `item_queue`: approved heads waiting to land. Operational state like item_events: no foreign key, never dropped
+# by `import`, not in `dump`. States: queued -> landing (a drain took it) -> landed | failed; dropped = withdrawn.
+QUEUE_STATES = ("queued", "landing", "landed", "failed", "dropped")
+QUEUE_KINDS = ("slice", "tooling")
+QUEUE_FIELDS = ("id", "num", "kind", "branch", "sha", "approved_by", "approved_at", "state", "batch_id", "prev_sha",
+                "log", "updated_at", "note")
+QUEUE_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_queue ("
+    " id INTEGER PRIMARY KEY, num INTEGER NOT NULL,"
+    f" kind TEXT NOT NULL CHECK (kind IN {_sql_in(QUEUE_KINDS)}),"
+    " branch TEXT NOT NULL, sha TEXT NOT NULL, approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL,"
+    f" state TEXT NOT NULL CHECK (state IN {_sql_in(QUEUE_STATES)}),"
+    " batch_id TEXT, prev_sha TEXT, log TEXT, updated_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')",
+    "CREATE INDEX IF NOT EXISTS item_queue_num ON item_queue(num, id)",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
 _verb = ""   # the invoking verb (`record`, `dispatch end`, ...), set by main
 
 
@@ -930,7 +948,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1002,7 +1020,7 @@ def ensure_schema(con):
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1038,6 +1056,8 @@ def ensure_schema(con):
             for stmt in VERIFY_STATEMENTS:   # 10 -> 11: the plans and the attempts (also sets user_version)
                 con.execute(stmt)
             for stmt in EVENTS_STATEMENTS:   # 11 -> 12: the append-only event log (item 721)
+                con.execute(stmt)
+            for stmt in QUEUE_STATEMENTS:   # 12 -> 13: the merge queue (item 720; also sets user_version)
                 con.execute(stmt)
     finally:
         con.execute("PRAGMA foreign_keys = ON")
@@ -1133,7 +1153,7 @@ def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vpla
                 before = event_snapshot(con)
             except sqlite3.DatabaseError:
                 before = event_snapshot(sqlite3.connect(":memory:"))
-            for stmt in SCHEMA_STATEMENTS + EVENTS_STATEMENTS:   # item_events is never dropped: import keeps it
+            for stmt in SCHEMA_STATEMENTS + EVENTS_STATEMENTS + QUEUE_STATEMENTS:   # item_events/item_queue are never dropped: import keeps them
                 con.execute(stmt)
             for rec in recs:
                 write_item(con, dict(rec, depends_on=[]))
@@ -3270,6 +3290,8 @@ def _cmd_dispatch(args):
             con.close()
         notify(_root, num, state)
         say(f"dispatch: item {num} {state}")
+        if state == "review":
+            _queue_auto(num)
         return EXIT_OK
     if op == "launch":
         return _dispatch_launch(num, args.force)
@@ -3476,6 +3498,167 @@ def cmd_migrate(args):
         con.close()
     say(f"migrate: schema {SCHEMA_VERSION} " + (f"(upgraded from {upgraded})" if upgraded else "(already current)"))
     return EXIT_OK
+
+
+# ---------------------------------------------------------------- the merge queue (item_queue, schema 13, item 720)
+# Approval is a mechanical gate (no LLM review): the latest hand-back says `acceptance: pass`, the run is not locked,
+# the branch exists and its tip is the SHA being approved, and (--auto) the latest vplan verdict is `auto`.
+# `queue add` touches the trigger file a systemd .path unit watches; `tools/queue/drain` lands the queued heads.
+
+def queue_trigger():
+    """$RUNTIME_ROOT/locks/queue.trigger, derived from the master's own location so a fixture master stays inside
+    its temp tree ($WOW_QUEUE_TRIGGER overrides)."""
+    if os.environ.get("WOW_QUEUE_TRIGGER"):
+        return os.environ["WOW_QUEUE_TRIGGER"]
+    return os.path.join(os.path.dirname(os.path.dirname(master_path(_root))), "locks", "queue.trigger")
+
+
+def _queue_rows(root=None, nums=None):
+    con = connect_db(db_path(root or _root))
+    try:
+        if not _has_table(con, "item_queue"):
+            return []
+        rows = [dict(r) for r in con.execute("SELECT " + ",".join(QUEUE_FIELDS) + " FROM item_queue ORDER BY id")]
+    finally:
+        con.close()
+    return [r for r in rows if nums is None or r["num"] in nums]
+
+
+def _queue_repo(kind):
+    """The git repo a head's branch lives in: the tooling repo (main checkout) or the framework clone ($SRC)."""
+    if kind == "slice":
+        return os.environ.get("SRC") or os.path.join(main_checkout(), "trinitycore")
+    return os.environ.get("WOW_QUEUE_REPO") or main_checkout()
+
+
+def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
+    """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal)."""
+    require_item(_root, num)
+    st = run_status(num)
+    if st["last_acceptance"] != "pass":
+        return None, f"item {num}: the latest hand-back is not `acceptance: pass` (it is {st['last_acceptance']})"
+    if st["locked"]:
+        return None, f"item {num}: run status is locked ({st['reason']})"
+    drow = _dispatch_row(_root, num)
+    kind = kind or ("slice" if drow and drow["agent"] == "wow_slice" else "tooling")
+    branch = branch or (f"slice/i{num}" if kind == "slice" else f"tooling/i{num}")
+    plan = (_vplan_rows(num) or [None])[-1]
+    if auto and not (plan and plan["verdict"] == "auto"):
+        return None, f"item {num}: --auto needs the latest vplan verdict to be auto (it is {plan['verdict'] if plan else 'none'})"
+    proc = _git(_queue_repo(kind), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
+    tip = proc.stdout.strip()
+    if proc.returncode != 0 or not tip:
+        return None, f"item {num}: branch {branch} does not exist in {_queue_repo(kind)}"
+    if sha and not tip.startswith(sha):
+        return None, f"item {num}: branch {branch} tip is {tip[:12]}, not the approved {sha[:12]}"
+    if any(r["num"] == num and r["state"] in ("queued", "landing") for r in _queue_rows(nums={num})):
+        return None, f"item {num}: already in the queue"
+    stamp = now_ts()
+    con = open_rw(_root)
+    try:
+        with con:
+            cur = con.execute("INSERT INTO item_queue (num,kind,branch,sha,approved_by,approved_at,state,updated_at)"
+                              " VALUES (?,?,?,?,?,?, 'queued', ?)", (num, kind, branch, tip, "auto" if auto else by, stamp, stamp))
+            rid = cur.lastrowid
+    finally:
+        con.close()
+    try:
+        trig = queue_trigger()
+        os.makedirs(os.path.dirname(trig), exist_ok=True)
+        with open(trig, "a"):
+            os.utime(trig, None)
+    except OSError:
+        pass
+    return next(r for r in _queue_rows() if r["id"] == rid), None
+
+
+def _queue_auto(num):
+    """The dispatch-end hook: a review-passed item whose latest vplan is `auto` is enqueued; a refusal is noted on
+    the item (never an error)."""
+    try:
+        plan = (_vplan_rows(num) or [None])[-1]
+        if not (plan and plan["verdict"] == "auto"):
+            return
+        row, why = queue_add(num, auto=True, by="auto")
+        if row:
+            say(f"queue: item {num} enqueued (auto, {row['kind']} {row['branch']} @ {row['sha'][:12]})")
+            return
+        note = f"queue: not auto-enqueued - {why}"
+        con = open_rw(_root)
+        try:
+            with con:
+                old = con.execute("SELECT note FROM items WHERE num=?", (num,)).fetchone()["note"]
+                con.execute("UPDATE items SET note=? WHERE num=?", ("; ".join(p for p in (old, note) if p), num))
+        finally:
+            con.close()
+        say(note)
+    except (UsageError, OSError, sqlite3.Error, subprocess.SubprocessError) as exc:
+        say(f"queue: auto-enqueue of item {num} skipped ({exc})")
+
+
+def cmd_queue(args):
+    op = args.queue_cmd
+    if op == "add":
+        row, why = queue_add(args.num, args.sha, args.kind, args.branch, args.auto)
+        if why:
+            die_usage(why)
+        say(f"queue: item {args.num} enqueued ({row['kind']} {row['branch']} @ {row['sha'][:12]}, "
+            f"{row['approved_by']})")
+        return EXIT_OK
+    if op == "status":
+        rows = _queue_rows()
+        if args.json:
+            print(json.dumps(rows, ensure_ascii=False, indent=2))
+            return EXIT_OK
+        live = [r for r in rows if r["state"] in ("queued", "landing")]
+        for r in (live if not args.all else rows):
+            say(f"#{r['id']} item {r['num']} {r['kind']} {r['branch']}@{r['sha'][:12]} {r['state']}"
+                + (f" batch {r['batch_id']}" if r["batch_id"] else ""))
+        if not live:
+            say("(queue empty)")
+        return EXIT_OK
+    if op == "log":
+        rows = _queue_rows(nums={args.num})
+        if not rows:
+            die_usage(f"item {args.num} has no queue row")
+        r = rows[-1]
+        say(f"queue #{r['id']} item {r['num']} {r['state']}" + (f" - {r['note']}" if r["note"] else ""))
+        if r["log"] and os.path.isfile(r["log"]):
+            with open(r["log"], errors="replace") as fh:
+                sys.stdout.write(fh.read())
+        else:
+            say("(no log)")
+        return EXIT_OK
+    if op == "drop":
+        con = open_rw(_root)
+        try:
+            with con:
+                n = con.execute("UPDATE item_queue SET state='dropped', updated_at=? WHERE num=? AND state='queued'",
+                                (now_ts(), args.num)).rowcount
+        finally:
+            con.close()
+        if not n:
+            die_usage(f"item {args.num} has no queued head (landing or finished heads are not dropped)")
+        say(f"queue: item {args.num} dropped")
+        return EXIT_OK
+    if op == "set":   # the drainer's write verb
+        sets, vals = ["updated_at=?"], [now_ts()]
+        for col in ("state", "batch_id", "prev_sha", "log", "note"):
+            v = getattr(args, col, None)
+            if v is not None:
+                sets.append(f"{col}=?")
+                vals.append(v)
+        con = open_rw(_root)
+        try:
+            with con:
+                row = con.execute("SELECT id FROM item_queue WHERE num=? ORDER BY id DESC LIMIT 1", (args.num,)).fetchone()
+                if row is None:
+                    die_usage(f"item {args.num} has no queue row")
+                con.execute(f"UPDATE item_queue SET {', '.join(sets)} WHERE id=?", vals + [row["id"]])
+        finally:
+            con.close()
+        return EXIT_OK
+    return EXIT_USAGE
 
 
 # ---- backfill: runs from what already exists (user 2026-10-09: "Parse what exists")
@@ -4144,11 +4327,12 @@ def is_write(args):
     if cmd == "backfill-runs":
         return bool(args.apply)
     sub = {"run": "run_cmd", "rate": "rate_cmd", "transit": "transit_cmd", "brief": "brief_cmd",
-           "vplan": "vplan_cmd", "dispatch": "dispatch_cmd"}.get(cmd)
+           "vplan": "vplan_cmd", "dispatch": "dispatch_cmd", "queue": "queue_cmd"}.get(cmd)
     op = getattr(args, sub, None) if sub else None
     return (cmd, op) in {("run", "add"), ("rate", "set"), ("transit", "begin"), ("transit", "end"),
                          ("brief", "set"), ("brief", "edit"), ("vplan", "set"), ("dispatch", "ready"),
-                         ("dispatch", "launch"), ("dispatch", "end"), ("dispatch", "clear")} \
+                         ("dispatch", "launch"), ("dispatch", "end"), ("dispatch", "clear"),
+                         ("queue", "add"), ("queue", "drop"), ("queue", "set")} \
         or ((cmd, op) == ("run", "backfill-models") and not args.dry_run)
 
 
@@ -4389,6 +4573,34 @@ def build_parser():
     r = tsub.add_parser("status", parents=[common], help="the items in transit (a dead holder is reverted first)")
     r.set_defaults(fn=cmd_transit)
 
+    s = sub.add_parser("queue", parents=[common],
+                       help="the local merge queue of approved heads: add|status|log|drop (item_queue, item 720)")
+    qsub = s.add_subparsers(dest="queue_cmd", required=True)
+    r = qsub.add_parser("add", parents=[common], help="approve + enqueue a head (mechanical gate; exit 2 = refused)")
+    r.add_argument("num", type=int)
+    r.add_argument("--sha", help="the tip being approved (default: the branch's current tip)")
+    r.add_argument("--kind", choices=QUEUE_KINDS, help="slice (a branch of the framework clone) | tooling (a worktree branch)")
+    r.add_argument("--branch", help="default slice/i<N> | tooling/i<N>")
+    r.add_argument("--auto", action="store_true", help="the auto-vplan path: also needs the latest vplan verdict auto")
+    r.set_defaults(fn=cmd_queue)
+    r = qsub.add_parser("status", parents=[common], help="queued/landing heads (--all: every row)")
+    r.add_argument("--all", action="store_true")
+    r.set_defaults(fn=cmd_queue)
+    r = qsub.add_parser("log", parents=[common], help="the latest queue row's saved log of an item")
+    r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_queue)
+    r = qsub.add_parser("drop", parents=[common], help="withdraw a queued head")
+    r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_queue)
+    r = qsub.add_parser("set", parents=[common], help="(the drainer's) update the item's latest queue row")
+    r.add_argument("num", type=int)
+    r.add_argument("--state", choices=QUEUE_STATES)
+    r.add_argument("--batch-id", dest="batch_id")
+    r.add_argument("--prev-sha", dest="prev_sha")
+    r.add_argument("--log")
+    r.add_argument("--note")
+    r.set_defaults(fn=cmd_queue)
+
     s = sub.add_parser("brief", parents=[common], help="the versioned task brief a delegated run reads (item_briefs)")
     bsub = s.add_subparsers(dest="brief_cmd", required=True)
     r = bsub.add_parser("show", parents=[common], help="print the latest (or --rev R) brief body")
@@ -4532,7 +4744,7 @@ def main(argv=None):
     db = getattr(args, "db", None)
     _master_file = os.path.abspath(db) if db else None
     op = next((getattr(args, k) for k in ("run_cmd", "rate_cmd", "transit_cmd", "brief_cmd", "vplan_cmd",
-                                         "dispatch_cmd") if getattr(args, k, None)), None)
+                                         "dispatch_cmd", "queue_cmd") if getattr(args, k, None)), None)
     _verb = args.cmd + (f" {op}" if op else "")
     try:
         worktree_gate(args)

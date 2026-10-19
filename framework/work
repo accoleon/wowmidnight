@@ -20,6 +20,7 @@ Environment:
              $RUNTIME_ROOT/framework/, item 721; publish writes through it, nothing is committed)
 """
 
+import contextlib
 import os
 import re
 import shutil
@@ -456,7 +457,38 @@ def cmd_publish(args):
     info("next: ./build-trinitycore.sh")
 
 
+def _landing_lock(what, args):
+    """Item 720: integrate/promote/isolate remove/the queue drainer share ONE repo lock. A manual landing blocks
+    waiting (prints who holds it); `--no-wait` exits 3. Skipped when the shared helper is absent (a scratch
+    ROOT in framework/tests) - `args` loses the flag either way."""
+    nowait = "--no-wait" in args
+    args[:] = [a for a in args if a != "--no-wait"]
+    helper = ROOT / "tools" / "lib" / "landing_lock.py"
+    if not helper.is_file():
+        return contextlib.nullcontext()
+    sys.path.insert(0, str(helper.parent))
+    try:
+        import landing_lock
+    finally:
+        sys.path.pop(0)
+
+    @contextlib.contextmanager
+    def held():
+        try:
+            with landing_lock.hold(what, wait=not nowait):
+                yield
+        except landing_lock.Busy:
+            sys.exit(landing_lock.EXIT_BUSY)
+    return held()
+
+
 def cmd_integrate(args):
+    args = list(args)
+    with _landing_lock("work integrate " + " ".join(a for a in args if a != "--no-wait"), args):
+        _integrate_locked(args)
+
+
+def _integrate_locked(args):
     require_repo()
     require_clean()
     names = ",".join(args)
@@ -513,7 +545,16 @@ def cmd_integrate(args):
 
 
 def cmd_promote(args):
+    args = list(args)
+    if "--check" in args:   # a read-only report: no lock
+        return _promote_locked(args)
+    with _landing_lock("work promote", args):
+        _promote_locked(args)
+
+
+def _promote_locked(args):
     check = bool(args) and args[0] == "--check"
+    no_build = "--no-build" in args   # the queue drainer built (and bisected) the image itself
     require_repo()
 
     log("Promotion guards (the live stack is the only one that publishes ports)")
@@ -526,10 +567,13 @@ def cmd_promote(args):
     if not promote_gate("--quiet"):
         die("the promotion checks changed since the report above - fix what it names, then retry")
 
-    log("Rebuilding the local image from the current tree")
-    rc = run_fg(local[str(ROOT / "build-trinitycore.sh")])
-    if rc != 0:
-        sys.exit(rc)
+    if no_build:
+        log("Keeping the image the caller built (--no-build)")
+    else:
+        log("Rebuilding the local image from the current tree")
+        rc = run_fg(local[str(ROOT / "build-trinitycore.sh")])
+        if rc != 0:
+            sys.exit(rc)
 
     log("Re-standing the live stack")
     rc = run_fg(local["docker"]["compose", "-f", str(ROOT / "docker-compose.yml"), "up", "-d",
