@@ -6,7 +6,8 @@
  *
  * A `git worktree` of the same revision is ~30 ms / 13 MB / ~355 tracked files (measured 2026-10-01):
  * it carries the commit tree and no ignored byte, unlike omp's copy backend, which walks the ~165 GB
- * of ignored runtime trees (`client/`, `data/`, `mysql/`, `tdb/`, `logs/`, `stacks/`).
+ * of ignored runtime trees (`client/`, `data/`, `mysql/`, `tdb/`, `logs/`, `stacks/`). The repo's
+ * post-checkout hook then adds `data/` (a link) and `trinitycore/` + `client/` (reflink copies, item 723).
  *
  * Worktrees made by this tool live at `.claude/worktrees/<name>` on branch `tooling/<name>`. The
  * legacy `.omp/worktrees/<name>` / `isolate/<name>` layout is still listed, removed and held.
@@ -186,8 +187,9 @@ function createCommand(root: string, name: string, ref: string | undefined, io: 
       `  path   ${path}`,
       `  branch ${branch} @ ${rev.out.slice(0, 12)}`,
       "",
-      "Work there with that path as cwd. The ignored runtime trees (trinitycore/, client/, data/,",
-      "mysql/, tdb/, logs/, stacks/) are absent by design - the checks that need no runtime run.",
+      "Work there with that path as cwd. The post-checkout hook links data/ and reflink-copies trinitycore/",
+      "and client/ (item 723: private CoW copies, ~0 B on btrfs), so ./check.sh runs in full; mysql/, tdb/,",
+      "logs/ and stacks/ (live state) are absent by design.",
       `Reap it when the work is in: \`isolate remove ${name}\`.`,
     ].join("\n"),
   );
