@@ -88,6 +88,18 @@ switching specs".
   exact read that shows it), hold the stack and hand back with **Blockers** filled in. Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
   brief did not name is rejected and costs a second run.
+- **A run thinks about its results; it is not a script runner** (user 2026-10-18, item 687 audit: "the subagents
+  don't thinking or reading the results or code or making changes, and the main session was not reviewing
+  anything"). Item 687 runs 2-7 were 218 minutes of wall time with 1-5 minutes of model activity each: the agent
+  started a batch, slept until it ended, wrote the counts into NOTES and handed back. Nobody read a failing trace
+  against the LibRover source, and the 10-case gate (about a minute of game time) failed in every run while
+  116 minutes went to full-A batches and 61 to re-routing an unchanged offline diff side - all discarded. So:
+  run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
+  cases' traces/logs, open the code path they hit, form a hypothesis, test it with the cheapest tool (offline
+  harness, a query, one more targeted case), and hand back the hypothesis with the read that supports or kills
+  it. Never start a long batch after a failed gate, never reroute an offline side that did not change (route it
+  once with `harness route-all ... -o <dir>`, diff against that), and treat a brief line like "do not explain"
+  as a reason to ask in Blockers, not as permission to stop thinking.
 - **Check the clock and commit at milestones**: fix written, build green, counterfactual taken, sample
   taken - each its own commit in the worktree. At **35 minutes** in, commit, write NOTES.md and hand back
   whatever exists: the 50-minute cap is a hard kill that loses the report.
