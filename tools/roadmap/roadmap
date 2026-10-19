@@ -1423,9 +1423,11 @@ def dependency_order(recs):
     listed dependency comes before the items that wait on it, so every item follows the dependencies
     that are in the list. Priority (1 first), then num, break ties among the items that are ready at
     the same time. Dependencies outside the list (done, filtered out) order nothing.
-    Item 729: a verifying item that waits on another item also lists after every item at its priority
-    or better that waits on that one, directly or not, except the items that wait on a verifying item
-    like it - read reversed, it sits above its umbrella instead of among the work to do next."""
+    Item 729: a STUCK verifying item (verifying, and waiting on an item in the list) is not work: a waiter
+    that is not stuck itself waits instead on what the stuck item waits on, and the stuck item lists
+    after every item that waits, directly or not, on it or on what it waits on - read reversed, it sits
+    above its umbrella instead of among the work to do next. A verifying item that waits on nothing
+    orders its waiters like any other."""
     import heapq
     out = []
     for reg in sorted({region_of(r) for r in recs}, key=REGION_ORDER.get):
@@ -1444,14 +1446,19 @@ def dependency_order(recs):
                     stack.extend(waiters[m])
             return seen
 
-        gated = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
-        # an item that waits on a gated item is ordered by that wait; pulling it in too can close a cycle
-        # (two gated items, each with the other's waiter in its chain)
-        held = set().union(*(upstream(n) for n in gated))
-        extra = {n: {m for d in pending[n] for m in upstream(d)
-                     if m not in gated and m not in held
-                     and group[m]["priority"] <= group[n]["priority"]}
-                 for n in gated}
+        stuck = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
+        # nothing that is not stuck waits for a stuck item, so pulling it after its chain closes no cycle
+        extra = {n: (upstream(n) | {m for d in pending[n] for m in upstream(d)}) - stuck for n in stuck}
+
+        def through(deps, seen=()):
+            """`deps` with each stuck item replaced by what it waits on (recursively)."""
+            out = set()
+            for d in deps:
+                out |= through(pending[d], (*seen, d)) if d in stuck and d not in seen else {d} - stuck
+            return out
+
+        for n in set(pending) - stuck:
+            pending[n] = through(pending[n])
         for n, more in extra.items():
             pending[n] |= more
         heap = [(key(group[n]), n) for n, deps in pending.items() if not deps]

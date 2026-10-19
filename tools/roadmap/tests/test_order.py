@@ -1,9 +1,9 @@
 """`list` order (`dependency_order`) and the row filter (`select_records`).
 
 The order is a function of each item's waits-on and lifecycle: region first; inside a region every item comes
-after everything it waits on, whatever that item's lifecycle; a verifying item that waits on something also
-comes after every other item (at its priority or better) that waits on that same thing, directly or not -
-except the items that wait on the verifying item itself. Priority, then num, break ties."""
+after everything it waits on - except that a STUCK verifying item (verifying, and waiting on something in its
+region) holds back no waiter that is not stuck itself, and lists after every item that waits, directly or
+not, on it or on what it waits on. Priority, then num, break ties."""
 from types import SimpleNamespace
 
 import pytest
@@ -56,28 +56,39 @@ def test_regions_come_in_order(recs):
     assert regions == sorted(regions)
 
 
+def stuck(recs):
+    region = {r["num"]: rm.region_of(r) for r in recs}
+    return {r["num"] for r in recs if r["lifecycle"] == "verifying"
+            and any(region.get(d) == region[r["num"]] for d in r["depends_on"])}
+
+
 @settings(max_examples=400)
 @given(graphs())
-def test_an_item_lists_after_everything_it_waits_on_in_its_region(recs):
-    pos, by = positions(recs), {r["num"]: r for r in recs}
+def test_an_item_lists_after_everything_it_waits_on_or_through_a_stuck_item(recs):
+    pos, by, held = positions(recs), {r["num"]: r for r in recs}, stuck(recs)
+
+    def through(d):   # a stuck dependency stands for what it waits on, in its region
+        if d not in held:
+            return {d}
+        return set().union(*(through(x) for x in by[d]["depends_on"] if rm.region_of(by[x]) == rm.region_of(by[d])))
+
     for r in recs:
         for d in r["depends_on"]:
-            if rm.region_of(by[d]) == rm.region_of(r):
-                assert pos[d] < pos[r["num"]], (r["num"], d)
+            if rm.region_of(by[d]) != rm.region_of(r):
+                continue
+            for x in ({d} if r["num"] in held else through(d)):
+                assert pos[x] < pos[r["num"]], (r["num"], x)
 
 
 @settings(max_examples=400)
 @given(graphs())
-def test_a_waiting_verifying_item_lists_after_the_chain_of_what_it_waits_on(recs):
-    pos, by = positions(recs), {r["num"]: r for r in recs}
-    group = {n for n, r in by.items() if rm.region_of(r) == "open"}
-    gated = {r["num"] for r in recs if r["lifecycle"] == "verifying" and any(d in group for d in r["depends_on"])}
-    held = set().union(*(upstream(recs, g) for g in gated))
-    for v in gated:
-        for d in (d for d in by[v]["depends_on"] if d in group):
-            for m in upstream(recs, d) - gated - held:
-                if by[m]["priority"] <= by[v]["priority"]:
-                    assert pos[m] < pos[v], (v, m)
+def test_a_stuck_verifying_item_lists_after_its_whole_chain(recs):
+    pos, by, held = positions(recs), {r["num"]: r for r in recs}, stuck(recs)
+    for v in held:
+        chain = upstream(recs, v).union(*(upstream(recs, d) for d in by[v]["depends_on"]
+                                          if rm.region_of(by[d]) == rm.region_of(by[v])))
+        for m in chain - held:
+            assert pos[m] < pos[v], (v, m)
 
 
 def test_an_umbrella_lists_after_the_verifying_item_it_waits_on():
@@ -94,13 +105,20 @@ def test_a_stuck_verifying_item_lists_after_the_open_work_it_waits_for():
     assert [r["num"] for r in rm.dependency_order(recs)] == [692, 678, 684]
 
 
-def test_two_waiting_verifying_items_never_order_each_others_waiters_into_a_cycle():
-    # 2 and 6 verifying on 1; 12 waits on 2, 8 waits on 6: neither pulls the other's waiter in
+def test_a_stuck_verifying_item_lists_after_the_umbrellas_that_wait_on_it():
+    # 555 (verifying) waits on 629; umbrellas 529/530 wait on 555 and 556; 564 (verifying) waits on 555
+    recs = rm.annotate([rec(629, priority=1), rec(555, "verifying", priority=1, depends_on=[629]),
+                        rec(564, "verifying", priority=3, depends_on=[555]),
+                        rec(556, priority=2, depends_on=[555, 564]),
+                        rec(529, priority=1, depends_on=[555, 556]), rec(530, priority=2, depends_on=[555, 556])])
+    assert [r["num"] for r in rm.dependency_order(recs)] == [629, 556, 529, 530, 555, 564]
+
+
+def test_two_stuck_verifying_items_never_order_each_others_waiters_into_a_cycle():
     recs = rm.annotate([rec(1, priority=1), rec(2, "verifying", priority=2, depends_on=[1]),
                         rec(6, "verifying", priority=1, depends_on=[1]), rec(8, priority=1, depends_on=[6]),
                         rec(12, priority=1, depends_on=[1, 2])])
-    pos = positions(recs)
-    assert pos[1] < pos[2] < pos[12] and pos[1] < pos[6] < pos[8]
+    assert [r["num"] for r in rm.dependency_order(recs)] == [1, 8, 12, 6, 2]
 
 
 def test_a_dependency_outranks_priority():
