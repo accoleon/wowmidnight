@@ -212,13 +212,19 @@ def next_steps(steps, ai, n=2, want_map=None):
 
 
 def dest_of(s):
-    return pos(s["map"], s["x"], s["y"], 0.0)  # guide steps carry no z
+    return pos(s["map"], s["x"], s["y"], 0.0) | {"rec": num(s["area"])}  # guide steps carry no z
 
 
 def base_case(cid, purpose, start, dest, player, snap, template):
-    """None when an end has no UiMap (a saved position off every map: no player can stand there)."""
-    start = start | {"ui": uimap_at.ui_point(DB(), start["map"], start["x"], start["y"], start["z"])}
-    dest = dest | {"ui": uimap_at.ui_point(DB(), dest["map"], dest["x"], dest["y"], None)}  # guide steps carry no z
+    """None when an end has no UiMap (a saved position off every map: no player can stand there) or the dest is within
+    5 yd of the start on the same map (no route to ask; user 2026-10-19, item 687)."""
+    if start["map"] == dest["map"] and math.dist((start["x"], start["y"]), (dest["x"], dest["y"])) < 5:
+        return None
+    # rec: the area the server recorded for the end (characters.zone / bot_guide_step.area_id), uimap_at's WMO stand-in
+    start, srec = {k: v for k, v in start.items() if k != "rec"}, start.get("rec")
+    dest, drec = {k: v for k, v in dest.items() if k != "rec"}, dest.get("rec")
+    start = start | {"ui": uimap_at.ui_point(DB(), start["map"], start["x"], start["y"], start["z"], int(srec or 0))}
+    dest = dest | {"ui": uimap_at.ui_point(DB(), dest["map"], dest["x"], dest["y"], None, int(drec or 0))}  # no z
     if not start["ui"] or not dest["ui"]:
         return None
     return {"id": cid, "purpose": purpose, "start": start, "dest": dest, "player": player,
@@ -232,7 +238,7 @@ def build_set(snap, seed, template):
 
     def add(c, source, klass, band, faction, **extra):
         if c is None:
-            notes.append(f"{source}: a case with an end on no UiMap was skipped")
+            notes.append(f"{source}: skipped a case with an end on no zone/continent UiMap or a dest within 5 yd of its start")
             return
         assert c["id"] not in meta, c["id"]
         cases.append(c)
@@ -241,7 +247,7 @@ def build_set(snap, seed, template):
     def bot_context(guid):
         c = snap.chars[guid]
         pl = snap.player_facts(guid)
-        start = pos(c["map"], c["position_x"], c["position_y"], c["position_z"])
+        start = pos(c["map"], c["position_x"], c["position_y"], c["position_z"]) | {"rec": num(c["zone"])}
         guide = snap.guide_of.get(guid)
         steps = snap.steps_for(guide, pl["faction"]) if guide else []
         return pl, start, guide, steps

@@ -6,7 +6,8 @@ dest carry the UiMap point the game itself would answer, computed here once from
 
 - area: the terrain grid's area cell, `GridMap::getArea` (trinitycore/src/server/game/Maps/GridMap.cpp) over
   `data/maps/MMMM_GX_GY.map` (`TerrainInfo::GetGrid`, TerrainMgr.cpp); 0 falls back to `Map.AreaTableID`. Not ported:
-  the vmap WMO area (an indoor area overriding the ground cell), `TerrainInfo::GetAreaId`'s first branch.
+  the vmap WMO area (an indoor area overriding the ground cell), `TerrainInfo::GetAreaId`'s first branch; an area the
+  server recorded for the point (`ui_point(recorded=)`) stands in for it.
 - UiMap: `FindNearestMapAssignment` + `GetUiMapPosition(..., local=true)` (DB2Stores.cpp), the client's assignment
   rule, in the World system (`UiMap.System` 0; 1 = taxi, 2 = adventure map copies such as 2129 Ohn'ahran Plains).
 """
@@ -84,6 +85,15 @@ def area_at(db, map_id, x, y):
             ly = int(16 * (CENTER_GRID_ID - y / SIZE_OF_GRIDS)) & 15
             area = cells[lx * 16 + ly]
     return area or (db.maps.get(map_id) or {}).get("AreaTableID", 0)
+
+
+def in_chain(db, area, want):
+    """`want` is `area` or one of its parents."""
+    while area:
+        if area == want:
+            return True
+        area = db.area_parent.get(area)
+    return False
 
 
 def _status(db, x, y, z, map_id, area_id, a):
@@ -206,11 +216,20 @@ def uimap_at(db, map_id, x, y, z, area_id):
     return a["UiMapID"], u, v
 
 
-def ui_point(db, map_id, x, y, z):
-    """The case contract's `ui` for a world point: {area, m, x, y} (x/y = UiMap fractions), or None."""
+def ui_point(db, map_id, x, y, z, recorded=None):
+    """The case contract's `ui` for a world point: {area, m, x, y} (x/y = UiMap fractions), or None.
+
+    `recorded` is an area the server stored for the point (characters.zone, bot_guide_step.area_id): when the ground
+    cell's area chain does not hold it, the point is inside a WMO whose area the grid cannot see (Ironforge 1537 over
+    Dun Morogh's cell 1), and the recorded area is the server's own answer, so it is used.
+    """
     area = area_at(db, map_id, x, y)
+    if recorded and not in_chain(db, area, recorded):
+        area = recorded
     r = uimap_at(db, map_id, x, y, z, area)
     if not r:
         return None
     m, u, v = r
+    if db.uimap[m]["Type"] <= 1:  # Cosmic/World: no zone or continent holds the point, so no one stands there
+        return None
     return {"area": area, "m": m, "x": round(u, 4), "y": round(v, 4)}

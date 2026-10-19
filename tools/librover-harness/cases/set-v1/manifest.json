@@ -1,7 +1,7 @@
 {
  "seed": 682,
  "snapshot_utc": "2026-10-18T06:42:10Z",
- "count": 354,
+ "count": 349,
  "cases": {
   "s2-Trailbot-1": {
    "source": "s2",
@@ -1088,20 +1088,6 @@
    "band": "10-29",
    "cross_map": true
   },
-  "s2-Fhemdial-1": {
-   "source": "s2",
-   "class": "bot-next-step",
-   "faction": "Alliance",
-   "band": "30-59",
-   "cross_map": true
-  },
-  "s2-Fhemdial-2": {
-   "source": "s2",
-   "class": "bot-next-step",
-   "faction": "Alliance",
-   "band": "30-59",
-   "cross_map": true
-  },
   "s2-Katariin-1": {
    "source": "s2",
    "class": "bot-next-step",
@@ -1571,20 +1557,6 @@
    "band": "10-29",
    "cross_map": true
   },
-  "s2-Dervis-1": {
-   "source": "s2",
-   "class": "bot-next-step",
-   "faction": "Alliance",
-   "band": "30-59",
-   "cross_map": true
-  },
-  "s2-Dervis-2": {
-   "source": "s2",
-   "class": "bot-next-step",
-   "faction": "Alliance",
-   "band": "30-59",
-   "cross_map": true
-  },
   "s2-Roldira-1": {
    "source": "s2",
    "class": "bot-next-step",
@@ -1826,14 +1798,6 @@
    "band": "30-59",
    "hop": 2147483674,
    "cross_map": false
-  },
-  "s1-A-Dervis-5": {
-   "source": "s1",
-   "class": "A",
-   "faction": "Alliance",
-   "band": "30-59",
-   "hop": 2147483685,
-   "cross_map": true
   },
   "s1-A-Botwarrior-6": {
    "source": "s1",

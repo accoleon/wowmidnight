@@ -8,7 +8,7 @@ Offline oracle tooling for the LibRover C++ port (umbrella 678, contract `docs/l
 | `examples/` | three hand-written cases + routes (shape illustrations, not oracle output) | 679 |
 | `check-contract <doc>` | validates the examples against the schemas and resolves every `path:line` in the doc; exit 0 = ok | 679 |
 | `harness route <case>` / `harness validate <route>` / `harness smoke [DIR]` (routes `cases/smoke/*.json`, checks each `.expect.json` invariants, `smoke: N/10 pass`) | the Lua harness: real LibRover engine + data under lupa/LuaJIT, WoW API stubbed (`lua/`, Internals below); prints one route JSON, `oracle: lua` | 680, 681 |
-| `gen-cases snapshot\|build\|check` + `snapshot-queries.tsv` + `cases/set-v1/` (510 frozen cases, `manifest.json`, `coverage.md`); `check DIR` -> `set-v1: N/N schema-valid`, exit 0 only when all valid and N >= 500 | 682 |
+| `gen-cases snapshot\|build\|ui\|check` + `snapshot-queries.tsv` + `cases/set-v2/` (402 cases, `manifest.json`, `coverage.md`; `cases/set-v1/` is the superseded 2026-10-18 set); `check DIR` -> `set-v2: N/N schema-valid`, exit 0 only when all valid and N >= 500 | 682, 687 |
 | `harness route-all` / `diff` / `ledger` (section 7 match rule, mismatch ledger `ledger.jsonl`, `schemas/ledger.schema.json`) | 683 |
 
 **Cases must be states a real bot can be in.** Two oracles fed the same impossible profile agree and prove
@@ -49,8 +49,7 @@ built for the cases and not the logged-in character. Each job compares its own w
 
 `run` options (item 687): `--ids FILE` (one case id per line), `--resume` (skip cases whose output exists, append the jsonl files),
 `--staged` (`route <id> staged`, writes `staged.jsonl` with the real start per case), `--before T` (repeatable staging step per case:
-a console line, or `!` + a host command; `{target} {char} {case_id} {map} {x} {y} {z}` substituted) + `--settle S`. The staged set is
-`staged-687.txt`; a staging recipe, e.g. `--before '!./client.sh {target} type ".go xyz {x} {y} {z} {map}"' --before '!./client.sh {target} type ".go xyz {x} {y}"'`
+a console line, or `!` + a host command; `{target} {char} {case_id} {map} {x} {y} {z}` substituted) + `--settle S`. A staging recipe, e.g. `--before '!./client.sh {target} type ".go xyz {x} {y} {z} {map}"' --before '!./client.sh {target} type ".go xyz {x} {y}"'`
 (the second snaps a z=0 start to the ground).
 
 **Zone texts** (item 687): LibRover tags the start node with `GetZoneText`/`GetRealZoneText`/`GetSubZoneText`/`GetMinimapZoneText`
@@ -116,11 +115,14 @@ earned, covenants false, no house, no garrison, Chromie time 0.
 `additionalProperties:false`): `found`, `must_use` / `must_not_use` = hop matchers `{kind?, title_re?, src_map?, dst_map?}`,
 all given fields on one hop. Maps are MapIDs (all of Pandaria is 870), so a matcher names a place by its unique title.
 
-**Case set** (`gen-cases`, `cases/set-v1/`, seed 682, frozen 2026-10-18): s1/s2 from a live snapshot (`gen-cases snapshot
+**Case set** (`gen-cases`, `cases/set-v2/`, seed 687, snapshot 2026-10-19T22:52:14Z, kept outside git at
+`$RUNTIME_ROOT/librover-snapshots/set-v2/` (99 MB); `cases/set-v1/` = seed 682, 2026-10-18, superseded: its snapshot is gone, so
+its starts lack the server's recorded zone and a bot inside a city WMO (Ironforge) starts on the ground area). s1/s2 from a live snapshot (`gen-cases snapshot
 --target live --out DIR`, the main session's; queries in `snapshot-queries.tsv`): spells `disabled=0`, items summed over
 bags, rewarded quests, all `character_queststatus` rows as active, taxi node = bit i of byte j of `taximask` -> `8j+i+1`,
 live cooldowns, homebind, auras. s2: the bot's latest `bot_route_history` guide, anchor = nearest same-map step, then the
-next steps >200 yd away or on another map (dest z 0). s1: (bot, cross-map hop) pairs by class. No synthetic cases: the
+next steps >200 yd away or on another map (dest z 0). Skipped: an end on no zone/continent UiMap (a bot saved off every
+map, item 737) and a dest within 5 yd of the start. s1: (bot, cross-map hop) pairs by class. No synthetic cases: the
 s3g/s3e empty-state profiles were states no real character has and were removed (user 2026-10-19, item 687). `manifest.json` has per case `source`, `class`, `faction`, `band`, `cross_map`.
 
 **Client oracle limits.** `GetFactionInfoByID` (`LibRover-1.0.lua:49`) and `GetAchievementInfo` (:4774) are file-local

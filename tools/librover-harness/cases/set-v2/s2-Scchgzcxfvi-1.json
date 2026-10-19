@@ -1,0 +1,127 @@
+{
+ "id": "s2-Scchgzcxfvi-1",
+ "purpose": "Scchgzcxfvi (L10 Nightborne DeathKnight) from its live position to guide step 10 of Leveling Guides\\\\Battle for Azeroth (10-70)\\\\Zandalar\\\\Zuldazar (10-70)",
+ "start": {
+  "map": 1,
+  "x": 1562.47,
+  "y": -4235.43,
+  "z": 52.718,
+  "ui": {
+   "area": 5170,
+   "m": 85,
+   "x": 0.4192,
+   "y": 0.797
+  }
+ },
+ "dest": {
+  "map": 1904,
+  "x": -8684.7,
+  "y": 902.292,
+  "z": 0.0,
+  "ui": {
+   "area": 9675,
+   "m": 1013,
+   "x": 0.5272,
+   "y": 0.3888
+  }
+ },
+ "player": {
+  "level": 10,
+  "faction": "Horde",
+  "race": "Nightborne",
+  "class": "DeathKnight",
+  "known_spells": [
+   47528,
+   47568,
+   49020,
+   49143,
+   49184,
+   51271,
+   130092,
+   194913,
+   196770,
+   207230,
+   279302,
+   343294,
+   376777,
+   439843,
+   1249658
+  ],
+  "items": {
+   "6948": 1,
+   "38145": 4,
+   "38661": 1,
+   "38662": 1,
+   "38663": 1,
+   "38664": 1,
+   "38665": 1,
+   "38666": 1,
+   "38667": 1,
+   "38668": 1,
+   "38669": 1,
+   "38670": 1,
+   "38671": 1,
+   "38672": 1,
+   "38674": 1,
+   "38675": 1,
+   "210337": 1,
+   "240161": 4
+  },
+  "completed_quests": [
+   58877,
+   58903
+  ],
+  "active_quests": [],
+  "known_taxi_nodes": [
+   11,
+   22,
+   23,
+   69,
+   82,
+   99,
+   384,
+   402,
+   460,
+   536,
+   537,
+   625,
+   631
+  ],
+  "cooldowns": {},
+  "bind": {
+   "map": 1,
+   "x": 1573.18,
+   "y": -4441.62,
+   "z": 16.06
+  },
+  "auras": [
+   130092,
+   132334,
+   406095
+  ]
+ },
+ "world": {
+  "active_events": [],
+  "phases": [],
+  "time_utc": "2026-10-19T22:52:14Z"
+ },
+ "config": {
+  "forcedirect": false,
+  "pathfinding_comfort": 0,
+  "avoid_portals": false,
+  "avoid_highlevel_zones": true,
+  "frown_on_portals": false,
+  "prefer_taxi": false,
+  "use_taxi": true,
+  "use_hearth": true,
+  "use_item_teleports": true,
+  "use_whistle": true,
+  "use_spells": true,
+  "use_astral_recall": true,
+  "use_mage_teleport": true,
+  "use_last_resort": false,
+  "remove_hairpins": true,
+  "remove_standing": true
+ },
+ "pricing": "librover"
+}
