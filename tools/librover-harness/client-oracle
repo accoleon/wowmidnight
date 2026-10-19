@@ -94,11 +94,12 @@ DISPATCHERS = ("UnitLevel", "IsSpellKnown", "IsQuestFlaggedCompleted", "GetSpell
 ZONE_KEYS = ("zone", "realzone", "subzone", "minizone")
 
 
-def zones_sidecar() -> dict:
-    """case_id -> the start's zone texts (`zones` below), from every zones-*.json beside this tool; the same files
-    harness.run_case reads, so the client and the offline Lua answer LibRover's zone texts alike (item 687)."""
+def zones_sidecar(extra: Path | None = None) -> dict:
+    """case_id -> the start's zone texts (`zones` below), from every zones-*.json beside this tool, then `extra` (a slice
+    keeps its sidecar in its own tree; harness reads it through HARNESS_ZONES) - the same files harness.run_case reads,
+    so the client and the offline Lua answer LibRover's zone texts alike (item 687)."""
     out = {}
-    for f in sorted(HERE.glob("zones-*.json")):
+    for f in [*sorted(HERE.glob("zones-*.json")), *([extra] if extra else [])]:
         out.update(json.loads(f.read_text()))
     return out
 
@@ -281,14 +282,16 @@ dry_opt = click.option("--dry-run", is_flag=True, help="write nothing, send noth
 @click.option("--trace-max", type=click.IntRange(1, 2000), help="per-case trace cap (distinct calls; Rover.lua default 80)")
 @click.option("--trace-skip", multiple=True, type=click.Choice(DISPATCHERS),
               help="leave this dispatcher's calls out of the trace (repeatable; still dispatched) - to see calls past its flood")
-@click.option("--no-zones", is_flag=True, help="leave the zones-*.json sidecar out: every case's zone texts answer \"\" (pre-687)")
-def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch, trace_max, trace_skip, no_zones):
+@click.option("--zones", "zones_file", type=click.Path(exists=True, path_type=Path),
+              help="a zones sidecar outside this directory (a slice's `zones -o`), merged over the zones-*.json here")
+@click.option("--no-zones", is_flag=True, help="leave every zones sidecar out: every case's zone texts answer \"\" (pre-687)")
+def preload(cases_dir: Path, sv_path: Path, faction, dry_run, force, dispatch, trace_max, trace_skip, zones_file, no_zones):
     """Write WowTestHarnessRover = {set=..., cases={...}} into the SavedVariables file (keeps WowTestHarnessDB)."""
     cases = load_cases(cases_dir, faction)
     if not cases:
         raise click.ClickException("no cases to preload")
     set_name = (cases_dir if cases_dir.is_dir() else cases_dir.parent).name
-    cases = with_zones(cases, {} if no_zones else zones_sidecar())
+    cases = with_zones(cases, {} if no_zones else zones_sidecar(zones_file))
     click.echo(f"zones: {sum('zones' in c for c in cases)}/{len(cases)} cases carry the sidecar's zone texts (the rest answer \"\")")
     blob = sv_assignment(set_name, cases, tuple(dispatch), trace_max, tuple(trace_skip))
     round_trip(blob, set_name, cases)

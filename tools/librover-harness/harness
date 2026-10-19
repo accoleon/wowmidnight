@@ -150,12 +150,14 @@ _ZONES: dict | None = None
 
 def zones_sidecar() -> dict:
     """case_id -> the start's zone texts the client measured (`client-oracle zones`), from every zones-*.json beside
-    this tool; the cases themselves stay frozen (item 687). HARNESS_NO_ZONES=1 ignores them (the pre-687 "" answer)."""
+    this tool, then HARNESS_ZONES=<file> (a slice's own sidecar); the cases themselves stay frozen (item 687).
+    HARNESS_NO_ZONES=1 ignores them all (the pre-687 "" answer)."""
     global _ZONES
     if _ZONES is None:
         _ZONES = {}
         if not os.environ.get("HARNESS_NO_ZONES"):
-            for f in sorted(HERE.glob("zones-*.json")):
+            extra = os.environ.get("HARNESS_ZONES")
+            for f in [*sorted(HERE.glob("zones-*.json")), *([Path(extra)] if extra else [])]:
                 _ZONES.update(json.loads(f.read_text()))
     return _ZONES
 

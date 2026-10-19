@@ -46,6 +46,7 @@ a console line, or `!` + a host command; `{target} {char} {case_id} {map} {x} {y
 The cases do not carry them (frozen), so `client-oracle zones CASES_DIR --target SLICE --char GM [--ids F] [--resume]` teleports
 the GM character to each distinct start (default: the two `.go xyz` lines above), asks the `rzone` verb and writes the sidecar
 `zones-<set>.json` here (`{case_id: {zone, realzone, subzone, minizone, indoors, at}}`, rewritten after every start; a start
-the teleport missed -> `zones-<set>.errors.jsonl`, no entry). `preload` merges it as `case.zones` (`--no-zones` leaves it out) and
-`harness` reads every `zones-*.json` too (`HARNESS_NO_ZONES=1` ignores them), so both oracles answer the same texts; a case with no
+the teleport missed -> `zones-<set>.errors.jsonl`, no entry). `preload` merges it as `case.zones` (`--zones FILE` adds one from elsewhere, `--no-zones` leaves all out) and
+`harness` reads every `zones-*.json` too (`HARNESS_ZONES=FILE` adds one, `HARNESS_NO_ZONES=1` ignores them). A slice cannot write
+here: it runs `zones -o docs/evidence/<set>/zones-set-v1.json` and passes that file to both; the main session copies it in after review, so both oracles answer the same texts; a case with no
 entry answers `""` on both sides.
