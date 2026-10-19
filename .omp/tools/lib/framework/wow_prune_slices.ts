@@ -24,8 +24,8 @@
  * deleted unless asked.
  *
  * The archived `stacks/*-logs-*` directories used to be called the durable record, and this tool never
- * touched them. As of 2026-10-01 they are gone and none is created any more (see *Slice layout* in
- * AGENTS.md), so the durable record of a pruned branch is `bots`'s own log - which is exactly what this
+ * touched them. As of 2026-10-01 they are gone and none is created any more (see `docs/dev-stacks.md`),
+ * so the durable record of a pruned branch is `bots`'s own log - which is exactly what this
  * tool's prunability test reads. That is why it prunes only what is already integrated.
  */
 

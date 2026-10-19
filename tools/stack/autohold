@@ -5,7 +5,7 @@
 # ///
 """autohold - leave the stacks a finished (or killed) agent created HELD for review (roadmap item 432).
 
-A slice agent hands its stack back with `./stack.sh hold` + `down`; one the 50-minute cap kills never
+A slice agent hands its stack back with `./stack.sh hold` + `down`; one that is killed (idle) or crashes never
 does, and the stale sweep then reaps the unreviewed work. This reads the run's transcript(s), takes the
 stacks it CREATED (`stack.sh new <name>` under a `command` key: a Bash tool call, never prose), and holds
 and stops each one that still exists and is not already held. Never touches a stack the run did not create.

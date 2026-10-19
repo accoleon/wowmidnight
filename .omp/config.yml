@@ -22,7 +22,6 @@ task:
   showResolvedModelBadge: true
   agentModelOverrides:
     scout: deepseek/deepseek-flash:low
-  maxRuntimeMs: 3000000                   # 50 min: a wedged subagent must not run all night
   maxConcurrency: 10                      # every slice owns its own worldserver container + DB clone
   prewalk: true
   # Per-spawn FS isolation. Routing (decided 2026-10-01): `isolated: true` when the worker must RUN

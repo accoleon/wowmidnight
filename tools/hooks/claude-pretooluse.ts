@@ -8,7 +8,7 @@
  *   * the noise rules (`noise-rules.ts`, shared with `.omp/hooks/pre/noise-guard.ts`): a Bash command
  *     that walks the 126 GB runtime trees or streams a log is refused; a whole-file Read of a >100 KB
  *     record is refused; a whole-file Read of a big working doc gets a one-line hint.
- *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, AGENTS.md safety contract #3/#4):
+ *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, AGENTS.md safety contract #3, wow_slice.md ownership):
  *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
  *   * the slice guard (`slice-rules.ts`, item 698): the wow_slice `<engine>` rules as refusals - no
@@ -156,7 +156,7 @@ export function delegateRefusal(cmd: string): string | undefined {
 const SLICE_AGENT = "wow_slice";
 const TOOLING_AGENT = "wow_tooling";
 
-// Live-surface routes no subagent may take (safety contract #4; `wow_live console` is MAIN SESSION ONLY).
+// Live-surface routes no subagent may take (safety contract #3; `wow_live console` is MAIN SESSION ONLY).
 const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
   { re: /\bobserve\s+live\s+console\b/, why: "the live console belongs to the main session" },
   { re: /\bwork\.sh\s+(?:integrate|promote)\b/, why: "integrate/promote changes the live stack and is the main session's" },
@@ -305,7 +305,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (agent) {
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(cmd))
-          return { deny: `subagent-guard (${agent}): ${r.why} (AGENTS.md safety contract #4). Report it to the parent instead.` };
+          return { deny: `subagent-guard (${agent}): ${r.why} (AGENTS.md safety contract #3). Report it to the parent instead.` };
       if (agent === SLICE_AGENT) {
         const sr = sliceRule(cmd);
         if (sr) return { deny: refusalText(sr) };
@@ -326,7 +326,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     const rel = inRepo(path, root, cwd);
     if (rel === undefined) return undefined;
     if (LIVE_SURFACE.test(rel))
-      return { deny: `subagent-guard (${agent}): ${rel} is a live surface (AGENTS.md safety contract #3/#4).` };
+      return { deny: `subagent-guard (${agent}): ${rel} is a live surface (AGENTS.md safety contract #3).` };
     // A slice owns stacks/active/<slice>/ and nothing else in the shared checkout.
     if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/"))
       return {

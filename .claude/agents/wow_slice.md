@@ -97,9 +97,13 @@ switching specs".
   it. Never start a long batch after a failed gate, never reroute an offline side that did not change (route it
   once with `harness route-all ... -o <dir>`, diff against that), and treat a brief line like "do not explain"
   as a reason to ask in Blockers, not as permission to stop thinking.
-- **Check the clock and commit at milestones**: fix written, build green, counterfactual taken, sample
-  taken - each its own commit in the worktree. At **35 minutes** in, commit, write NOTES.md and hand back
-  whatever exists: the 50-minute cap is a hard kill that loses the report.
+- **Commit at milestones**: fix written, build green, counterfactual taken, sample taken - each its own
+  commit in the worktree.
+- **Every step does work** (item 728): each tool call codes, stages or observes. A wait is bounded and names
+  the line it waits for (`tools/observe/observe <slice> logs --grep RE`), never a bare `sleep` or a poll loop
+  over nothing; while a build or a bot's route runs in the background, read the code path and the logs it
+  will hit. There is no runtime cap; the hand-back's `## Run timeline` reports your **idle share** (wall time
+  in idle gaps or `sleep` calls), and the reviewer reads it before your evidence.
 </engine>
 <!-- /shared:wow_slice-engine -->
 
@@ -230,4 +234,4 @@ fix, then re-run the same command to prove the change.
 </critical>
 
 ## Hand-back and long commands (item 722)
-Your hand-back brief must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands); a missing line reads as `not-run`. A command that takes over a few minutes (a build) runs in the background (`run_in_background`) and you poll it: 10 min with no tool event kills the run (delegate's idle kill; the 50 min cap stays).
+Your hand-back brief must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands); a missing line reads as `not-run`. A command that takes over a few minutes (a build) runs in the background (`run_in_background`) and you poll it: 10 min with no tool event kills the run (delegate's idle kill, the only automatic stop).

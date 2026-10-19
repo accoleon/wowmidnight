@@ -16,7 +16,7 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * `git worktree`s, so `git worktree prune` never sees them.
  *
  * The threshold is deliberately far outside any spawn's lifetime: the mirror is needed while the
- * subagent runs (`task.maxRuntimeMs` caps a `wow_slice` at 50 min) and this repo's config is
+ * subagent runs (no runtime cap since item 728: a run past 2 h loses its mirror) and this repo's config is
  * `apply: false`, so the patch is already written to the session directory by then. A session that
  * wants `apply: true` must apply within the window - that is the tradeoff of a sweeper at all.
  *
@@ -31,7 +31,7 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * it started one.
  */
 
-/** Far beyond the 50-minute spawn cap; see the header. */
+/** See the header. */
 const STALE_MS = 2 * 60 * 60 * 1000;
 
 /** Stale mirrors of *this* repository. */

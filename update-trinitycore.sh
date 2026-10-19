@@ -147,7 +147,7 @@ Steps
    ./stack.sh bots rebase$up10 shows a bot online.
 7. Evidence: docs/evidence/rebase$up10/NOTES.md (tree-relative) in the 459/533 shape: Result (commit count,
    ancestor check), Conflicts, Hazards reviewed (DB2 layouts, opcode renumbering, SQL ids), Build/boot,
-   State. Commit it with the rebase. Runtime cap 50 minutes: commit early.
+   State. Commit it with the rebase.
 BRIEF
             log "Rebase brief for a wow_slice (nothing was rebased here): $brief"
             cat "$brief"

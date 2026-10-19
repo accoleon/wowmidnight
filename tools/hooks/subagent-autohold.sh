@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # subagent-autohold.sh - SubagentStop hook (roadmap item 432): a wow_slice agent that ends (or is killed
-# at the 50-minute cap) without handing its stack back leaves it HELD, so the stale sweep never reaps
+# idle) without handing its stack back leaves it HELD, so the stale sweep never reaps
 # unreviewed work. Item N comes from the sibling <transcript>.meta.json description, else the first user
 # message. Always exit 0.
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)

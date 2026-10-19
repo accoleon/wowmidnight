@@ -5,15 +5,16 @@
  * through Bash (`run_in_background: true`), so the agent's ~150 model calls are billed to the pi
  * provider and the calling session reads one report, not the transcript.
  *
- *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--timeout-min N] [--idle-min N] [--cwd DIR] [--item N] "<task>"
+ *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--idle-min N] [--cwd DIR] [--item N] "<task>"
  *   tools/delegate/delegate <agent> … -            (the task on stdin)
  *   tools/delegate/delegate --route claude --item N <agent>   (no task argument: the task is `roadmap brief show N`)
  *
  * The agent is `.pi/agents/<agent>.md` (frontmatter `model`, `thinkingLevel`, `tools`; body = the
  * appended system prompt). Model fallback: the agent's, else `deepseek/deepseek-flash`; thinking: the
  * agent's, else `low`. The child runs under `.pi/extensions/task/supervisor.ts` (roadmap 379: bounded
- * TERM->KILL of the whole process group, 50 min cap by default) with `WOW_SUBAGENT=<agent>`, which the
- * pi tools' subagent guard reads. The full JSONL event stream is kept in the log file the last line
+ * TERM->KILL of the whole process group; no runtime cap, item 728) with `WOW_SUBAGENT=<agent>`, which the
+ * pi tools' subagent guard reads, and `WOW_RUN_PID=<delegate pid>`, which `stack.sh new` records so the stale
+ * sweep never reaps a stack whose run is still alive. The full JSONL event stream is kept in the log file the last line
  * names, for when the report is not enough.
  *
  * `--item N` (roadmap 423) also writes the run to the master: `roadmap run add N --route deepseek …` with the
@@ -34,9 +35,9 @@
  * the cache tokens and the denials; every denial is printed at the top of the report.
  *
  * Run-waste guards (item 722), both routes: a run whose stdout is silent for `IDLE_KILL_MIN` (10) minutes (`--idle-min N`) is
- * terminated like the timeout, with the reason `idle: no tool event for 10 min; run long commands in the background and
- * poll`; the 50 min hard cap stays. Every run ends with a `## Run timeline` (start/end, idle gaps over 2 min, the 5
- * slowest tool calls) appended to the hand-back rev it saved (a new rev), or put in the partial one delegate saves when
+ * terminated, with the reason `idle: no tool event for 10 min; run long commands in the background and
+ * poll`; it is the only automatic stop (item 728 removed the 50 min cap). Every run ends with a `## Run timeline`
+ * (start/end, the idle share, idle gaps over 2 min, the 5 slowest tool calls) appended to the hand-back rev it saved (a new rev), or put in the partial one delegate saves when
  * it saved none; a hand-back carries one `acceptance: pass|fail|not-run` line (the partial one says `not-run`).
  *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
@@ -51,7 +52,6 @@ import { superviseProcess } from "../../.pi/extensions/task/supervisor.ts";
 const ROOT = resolve(import.meta.dir, "../..");
 const DEFAULT_MODEL = "deepseek/deepseek-flash";
 const DEFAULT_THINKING = "low";
-const DEFAULT_TIMEOUT_MIN = 50;
 export const IDLE_KILL_MIN = 10;
 export const IDLE_GAP_MIN = 2;
 export const ACCEPTANCE_NOTE =
@@ -63,24 +63,31 @@ export function idleReason(idleMin = IDLE_KILL_MIN): string {
 }
 
 /** Why a supervised run was killed, else undefined. */
-export function killReason(res: { timedOut?: boolean; idled?: boolean; aborted?: boolean }, timeoutMin: number, idleMin = IDLE_KILL_MIN): string | undefined {
+export function killReason(res: { idled?: boolean; aborted?: boolean }, idleMin = IDLE_KILL_MIN): string | undefined {
   if (res.idled) return idleReason(idleMin);
-  if (res.timedOut) return `timed out after ${timeoutMin} min`;
   if (res.aborted) return "aborted";
   return undefined;
 }
 
 export type StreamEntry = { t: number; line: string };
 
-/** The `## Run timeline` section (item 722): start/end, every idle gap over 2 min between consecutive stream events,
- * and the 5 slowest tool calls. Computed from the lines delegate kept, each with its arrival time. No categories. */
+/** A tool call that only waits: a shell command running `sleep` (item 728). */
+export const SLEEP_RE = /(^|[\s;&|(])sleep\s/;
+
+/** The `## Run timeline` section (item 722): start/end, the idle share (item 728: the wall time inside idle gaps
+ * or `sleep` calls, overlaps counted once), every idle gap over 2 min between consecutive stream events, and the
+ * 5 slowest tool calls. Computed from the lines delegate kept, each with its arrival time. No categories. */
 export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: number): string {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   const min = (ms: number) => (ms / 60_000).toFixed(1);
   const gaps: string[] = [];
+  const idle: [number, number][] = [];
   let prev = startMs;
   for (const e of [...entries, { t: endMs, line: "" }]) {
-    if (e.t - prev > IDLE_GAP_MIN * 60_000) gaps.push(`- ${iso(prev)} -> ${iso(e.t)} (${min(e.t - prev)} min)`);
+    if (e.t - prev > IDLE_GAP_MIN * 60_000) {
+      gaps.push(`- ${iso(prev)} -> ${iso(e.t)} (${min(e.t - prev)} min)`);
+      idle.push([prev, e.t]);
+    }
     prev = Math.max(prev, e.t);
   }
   const open = new Map<string, { t: number; text: string }>();
@@ -117,11 +124,19 @@ export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: nu
     } else if (ev?.type === "tool_execution_end" && typeof ev.toolCallId === "string") close(ev.toolCallId, e.t);
   }
   for (const [id] of [...open]) close(id, endMs);   // still running when the stream stopped
+  for (const c of calls) if (/^bash /i.test(c.text) && SLEEP_RE.test(c.text.slice(5))) idle.push([c.t, c.t + c.ms]);
+  let idleMs = 0, until = startMs;
+  for (const [a, b] of idle.sort((x, y) => x[0] - y[0])) {
+    if (b > until) idleMs += b - Math.max(a, until);
+    until = Math.max(until, b);
+  }
+  const wall = endMs - startMs;
   const slow = calls.sort((a, b) => b.ms - a.ms || a.t - b.t).slice(0, 5);
   return [
     "## Run timeline",
     `start: ${iso(startMs)}`,
-    `end: ${iso(endMs)} (${min(endMs - startMs)} min)`,
+    `end: ${iso(endMs)} (${min(wall)} min)`,
+    `idle share: ${wall > 0 ? Math.round((100 * idleMs) / wall) : 0}% (${min(idleMs)} of ${min(wall)} min in idle gaps or sleep calls)`,
     `idle gaps over ${IDLE_GAP_MIN} min:`,
     ...(gaps.length ? gaps : ["(none)"]),
     "slowest tool calls:",
@@ -461,7 +476,7 @@ function refuseEarly(item: number, why: string): number {
   return 2;
 }
 
-async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, timeoutMin: number, idleMin: number): Promise<number> {
+async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, idleMin: number): Promise<number> {
   const file = join(ROOT, ".claude/agents", `${agentName}.md`);
   if (!existsSync(file)) {
     console.error(`delegate: no agent ${file}`);
@@ -499,8 +514,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
     command: "claude",
     args: claudeArgs(agentName, useModel, item, join(ROOT, "tools/roadmap/roadmap")),
     cwd,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName, WOW_ITEM: String(item) },
-    timeoutMs: timeoutMin * 60_000,
+    env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName, WOW_ITEM: String(item), WOW_RUN_PID: String(process.pid) },
     idleMs: idleMin * 60_000,
     onStdout: (chunk) => {
       log.write(chunk);
@@ -519,8 +533,8 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   if (buf.trim()) entries.push({ t: Date.now(), line: buf });
   await new Promise<void>((resolve) => log.end(resolve));
   const r = parseClaudeStream(lines);
-  const killed = killReason(res, timeoutMin, idleMin);
-  const failed = res.exitCode !== 0 || res.timedOut || res.idled || res.aborted || !!res.spawnError || r.isError || !r.seen;
+  const killed = killReason(res, idleMin);
+  const failed = res.exitCode !== 0 || res.idled || res.aborted || !!res.spawnError || r.isError || !r.seen;
   const modelId = primaryModel(r);
   if (r.denials.length) console.log(`[delegate: ${r.denials.length} tool call(s) DENIED in this run]\n${denialLines(r.denials).join("\n")}\n`);
   console.log(r.final || "(no final report)");
@@ -571,7 +585,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
 }
 
 async function main(argv: string[]): Promise<number> {
-  let model: string | undefined, thinking: string | undefined, cwd = ROOT, timeoutMin = DEFAULT_TIMEOUT_MIN;
+  let model: string | undefined, thinking: string | undefined, cwd = ROOT;
   let item: number | undefined, route = "pi", idleMin = IDLE_KILL_MIN;
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -580,7 +594,6 @@ async function main(argv: string[]): Promise<number> {
     else if (a === "--model") model = argv[++i];
     else if (a === "--thinking") thinking = argv[++i];
     else if (a === "--cwd") cwd = resolve(argv[++i]);
-    else if (a === "--timeout-min") timeoutMin = Number(argv[++i]);
     else if (a === "--idle-min") idleMin = Number(argv[++i]);
     else if (a === "--item") item = Number(argv[++i]);
     else if (a === "--route") route = argv[++i];
@@ -589,13 +602,13 @@ async function main(argv: string[]): Promise<number> {
   if (route !== "pi" && route !== "claude") usage(2);
   if (route === "claude") {
     const bad = claudeUsageError(item, pos);
-    if (bad || !Number.isInteger(item) || (item as number) <= 0 || !(timeoutMin > 0) || !(idleMin > 0)) {
-      console.error(`delegate: ${bad ?? "bad --item / --timeout-min"}`);
+    if (bad || !Number.isInteger(item) || (item as number) <= 0 || !(idleMin > 0)) {
+      console.error(`delegate: ${bad ?? "bad --item / --idle-min"}`);
       return 2;
     }
-    return mainClaude(pos[0], item as number, model, cwd, timeoutMin, idleMin);
+    return mainClaude(pos[0], item as number, model, cwd, idleMin);
   }
-  if (pos.length !== 2 || !(timeoutMin > 0) || !(idleMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
+  if (pos.length !== 2 || !(idleMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
   const [agentName, taskArg] = pos;
   const task = taskArg === "-" ? await Bun.stdin.text() : taskArg;
   const file = join(ROOT, ".pi/agents", `${agentName}.md`);
@@ -655,8 +668,7 @@ async function main(argv: string[]): Promise<number> {
     command: "pi",
     args,
     cwd,
-    env: { ...process.env, WOW_SUBAGENT: agentName, ...(item !== undefined ? { WOW_ITEM: String(item) } : {}) },
-    timeoutMs: timeoutMin * 60_000,
+    env: { ...process.env, WOW_SUBAGENT: agentName, WOW_RUN_PID: String(process.pid), ...(item !== undefined ? { WOW_ITEM: String(item) } : {}) },
     idleMs: idleMin * 60_000,
     onStdout: (chunk) => {
       log.write(chunk);
@@ -679,9 +691,9 @@ async function main(argv: string[]): Promise<number> {
   await new Promise<void>((resolve) => log.end(resolve));
   rmSync(promptDir, { recursive: true, force: true });
 
-  const killed = killReason(res, timeoutMin, idleMin);
+  const killed = killReason(res, idleMin);
   const failed =
-    res.exitCode !== 0 || res.timedOut || res.idled || res.aborted || !!res.spawnError || stopReason === "error" || stopReason === "aborted";
+    res.exitCode !== 0 || res.idled || res.aborted || !!res.spawnError || stopReason === "error" || stopReason === "aborted";
   console.log(final || "(no final report)");
   if (failed) {
     const why = res.spawnError ?? killed ?? (errorMessage || stderr.trim().split("\n").slice(-3).join(" | "));
@@ -711,7 +723,7 @@ async function main(argv: string[]): Promise<number> {
     const hb = spawnSync(join(ROOT, "tools/usage/usage"), ["handback", "--run-end", String(item)], { encoding: "utf8", timeout: 10_000 });
     if (hb.status === 0 && hb.stdout?.trim()) console.log(`\n${hb.stdout.trim()}`);
   }
-  // Roadmap 432: a run that ends (or is killed at the cap) without handing its stack back leaves it held.
+  // Roadmap 432: a run that ends (or is killed idle) without handing its stack back leaves it held.
   if (item !== undefined) {
     const ah = spawnSync(join(ROOT, "tools/stack/autohold"), ["--item", String(item), "--transcript", logPath], { encoding: "utf8", timeout: 120_000 });
     const out = `${ah.stdout ?? ""}${ah.stderr ?? ""}`.trim();
