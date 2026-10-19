@@ -74,6 +74,15 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id>` rewrites the item's
   `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
+- **`work on N` on a `ready-for-review` item makes this session its critical reviewer** (user 2026-10-18:
+  "the main session is the critical reviewer that will review all relevant evidence/work/output from the
+  dispatched item, seeking to prove that the item is either solved or actually needs better guidance to
+  solve"). The claim (`reviewing`) is a review, not a hand-off: read *all* of it - the hand-back, the diff, the
+  run's own logs/traces/outputs, the evidence set, the acceptance command's real output - and drive it to one
+  of two proven verdicts against the item's Done-when: **solved** (every claim traced to raw evidence, baseline
+  valid, acceptance unchanged) -> `Approve…`, or **needs better guidance** (name what the brief missed or got
+  wrong, with the evidence that shows it) -> `Re-brief` with that guidance. "Looks fine" is not a verdict;
+  a claim you could not trace is a finding. Method: `wow-roadmap` skill, step 5.
 - **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
   quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
 - **One item per main session** (user, 2026-10-15, item 458: "Fresh session per item"): every turn

@@ -72,6 +72,11 @@ item is `held` means another session may own it - ask the user before touching i
    You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 run at once.
 4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.
 5. **`dispatch=review`** (popup + status-line `review:N`): **review, ask the user, then queue** (item 664).
+   `work on N` here makes the session the item's **critical reviewer** (user 2026-10-18: "seeking to prove that the
+   item is either solved or actually needs better guidance to solve"): read all the relevant evidence, work and
+   output, and end with one proven verdict - **solved** (each claim traced to raw evidence, baseline valid,
+   acceptance unchanged, Done-when met) or **needs better guidance** (what the brief missed or got wrong, shown by
+   the evidence, becomes the re-brief's new guidance). An untraceable claim is a finding, never a pass.
    (a) Read the hand-back (`roadmap brief show N`, the newest rev) and `git show --stat` of the branch - where the
    review starts, not what it is. (b) **A review is analysis** (user 2026-10-18, item 687: "the main session was
    not reviewing anything"; item 664: "it needs to be a competent reviewer, all work from dispatches need to be
