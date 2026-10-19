@@ -15,8 +15,9 @@ bounded, read-only pass over one branch's diff.
 hand back, when the change touches the four classes below. Not for docs-only work, not for a branch
 whose acceptance evidence is already live and cited.
 
-**After (item 720).** A review that passes ends in the merge queue, not a manual integrate: `roadmap queue add N
---sha <the reviewed tip>` is the approval (refused unless the hand-back is `acceptance: pass` and the tip still
+**After (item 720, 664).** A review that passes ends in the merge queue, not a manual integrate: the findings go
+to the user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
+`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that answer; the CLI refuses it unless the hand-back is `acceptance: pass` and the tip still
 equals that SHA, and while the item is still `ready-for-review` - claim it first), and `tools/queue/drain` replays,
 builds, promotes, watches and verifies it under the landing lock. Nothing is enqueued without this step, `auto`
 vplan or not. A failing review is not enqueued; brief the follow-up instead.

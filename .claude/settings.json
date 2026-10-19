@@ -90,6 +90,15 @@
             "timeout": 15
           }
         ]
+      },
+      {
+        "matcher": "AskUserQuestion",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "bun \"$CLAUDE_PROJECT_DIR\"/tools/hooks/approval-record.ts"
+          }
+        ]
       }
     ],
     "SessionStart": [

@@ -881,7 +881,7 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/refresh.log" ] && break; sleep 0.2;
 contains "dispatch changes refresh the status line now (item 574)" "refresh" "$(cat "$TMP/refresh.log" 2>/dev/null)"
 run "${D[@]}" ready 10 --agent wow_slice --model sonnet; exit_is "ready from review is refused" 2 "$RC"
 printf '%s' '{"prompt": "please look at item 10"}' | "$TOOL" --root "$DR" dispatch prompt-context >"$TMP/pc.out"
-contains "prompt-context for review" "dispatch=review -> read hand-back (brief show 10)" "$(cat "$TMP/pc.out")"
+contains "prompt-context for review" "ASK the user (AskUserQuestion naming item 10" "$(cat "$TMP/pc.out")"
 "$TOOL" --root "$DR" dump >"$TMP/dd1.jsonl"
 contains "dump carries the dispatch row" '"kind": "dispatch"' "$(cat "$TMP/dd1.jsonl")"
 DR2="$TMP/dr2"; mkdir -p "$DR2"; "$TOOL" --root "$DR2" import "$TMP/dd1.jsonl" >/dev/null

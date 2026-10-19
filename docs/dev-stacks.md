@@ -226,7 +226,9 @@ halted the server. `./stack.sh console <slice>` with no line is the interactive 
 5. **Commit in the worktree** (`git -C stacks/active/slice-<task>/tree add -A && git -C ... commit`) so the
    slice exists as a branch, then **hand the stack back**: `./stack.sh hold slice-<task> "item N: <one line>"`
    and `./stack.sh down slice-<task>`. The hold marks it `awaiting review` and stops the session sweeps
-   reaping it; the orchestrator reviews, then reaps with `./stack.sh rm slice-<task>`. Run `rm` yourself
+   reaping it; the orchestrator reviews and puts it to the user; on their approval the merge queue replays the
+   branch with the stack still held (item 664: the guard accepts a named branch whose stack is held, stopped and
+   clean), and the stale sweep reaps a held stack once its branch is in `bots` (or `./stack.sh rm slice-<task>`). Run `rm` yourself
    **only when the brief says "reap when done"**. The branch survives (it is not yet an ancestor of
    `bots`) and the datadir/worktree/containers are gone on the reap.
 6. **Integration is serial** and belongs to one owner: `framework/work.sh integrate` replays every

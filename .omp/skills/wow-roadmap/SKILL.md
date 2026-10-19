@@ -71,20 +71,33 @@ item is `held` means another session may own it - ask the user before touching i
 3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
    You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 run at once.
 4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.
-5. **`dispatch=review`** (popup + status-line `review:N`): read the hand-back (`roadmap brief show N`, the newest rev)
-   and `git show --stat` of the branch (`tooling/i<N>` worktree `.claude/worktrees/i<N>`, or the slice), integrate
-   (`tools/isolate/isolate remove i<N>` + `record N --lifecycle delivered` for tooling;
-   `tools/framework/framework integration integrate --item N` then `promotion promote --item N` for slices - they
-   set integrating → integrated → promoting → delivered and refuse an item another session holds),
-   `roadmap record N`, then `roadmap dispatch clear N`.
-   **A review is analysis, not a read of the hand-back** (user 2026-10-18, item 687 audit: "the main session was
-   not reviewing anything" - six reruns were approved from file counts and diff lines). Before briefing a rerun:
-   (a) open the run's own outputs (the failing cases' traces, routes, logs) and the code they ran through, and say
-   what the run settled or did not against the hypothesis it was sent to test; (b) test the next hypothesis by the
-   cheapest route first (offline harness, a DB/DB2 query, reading the source) - a rerun is briefed only for what
-   that cannot answer; (c) a brief after a failed gate contains the gate plus an analysis step, never a batch or a
-   diff that depends on it, and never forbids the executor from explaining what it sees; (d) when a run is long,
-   rebuild its timeline from the transcript and check the model was working, not waiting on a script.
+5. **`dispatch=review`** (popup + status-line `review:N`): **review, ask the user, then queue** (item 664).
+   (a) Read the hand-back (`roadmap brief show N`, the newest rev) and `git show --stat` of the branch - where the
+   review starts, not what it is. (b) **A review is analysis** (user 2026-10-18, item 687: "the main session was
+   not reviewing anything"; item 664: "it needs to be a competent reviewer, all work from dispatches need to be
+   reviewed critically"): open the run's own outputs (the slice's Server.log lines, traces, routes) and the code
+   they ran through; check each claimed count against the raw lines (does every claimed effect follow its cause?);
+   re-check the comparison's **baseline** and whether the run **changed its own acceptance** after seeing results
+   (a widened bound, a dropped assert); and say plainly what the run settled or did not **against the item's
+   Done-when** - a correct fix that does not move Done-when is said to be so. (c) **The user approves, never you**:
+   one AskUserQuestion naming `item N` - the findings in the question, options `Approve…` / `Hold` / `Re-brief`
+   (recommended first), plus any landing choice (a migration squash, say). Record the answers verbatim
+   (`record N --append-evidence`). (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>` - the
+   PreToolUse hook refuses `queue add N` without that answer in this session (`tools/hooks/approval-record.ts`
+   records it). The drainer integrates, promotes, watches and verifies; **no manual integrate/promote, no record of
+   the landing** - only when the queue cannot take it, `tools/framework/framework integration integrate --item N`
+   then `promotion promote --item N` (or `isolate remove i<N>` for tooling) are the fallback. (e) `roadmap dispatch
+   clear N`.
+   **The slice's stack:** the slice already handed it back held (`./stack.sh hold` + `down`). Leave it held: the
+   guard replays a *named* branch whose stack is held, stopped and clean, and the stale sweep reaps a held stack once
+   its branch is in `bots`. Never "leave it up for review" past the review - the review is done before `queue add`.
+   A branch the user chose to keep out of `bots` (`Hold`) is renamed `hold/<name>` and its stack reaped
+   (`./stack.sh rm <slice> --keep-branch`); a `Re-brief` reaps the stack after the rerun's brief cites its evidence.
+   **Before briefing a rerun:** test the next hypothesis by the cheapest route first (offline harness, a DB/DB2
+   query, reading the source) - a rerun is briefed only for what that cannot answer; a brief after a failed gate
+   contains the gate plus an analysis step, never a batch or a diff that depends on it, and never forbids the
+   executor from explaining what it sees; when a run is long, rebuild its timeline from the transcript and check the
+   model was working, not waiting on a script.
 6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
    after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and
@@ -93,7 +106,8 @@ item is `held` means another session may own it - ask the user before touching i
    item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
    **Landing through the queue (item 720)**: nothing is enqueued automatically (user 2026-10-18: a dispatched run is
    reviewed before it can land). A run that ends as `review` waits at `ready-for-review`; the session that claims it
-   (lifecycle `reviewing`) reviews it and approves with `roadmap queue add N --sha <reviewed tip>` (refused while the
+   (lifecycle `reviewing`) reviews it, puts the review to the user (step 5) and, on their `Approve…`, queues it with
+   `roadmap queue add N --sha <reviewed tip>` (refused while the
    item is still `ready-for-dispatch`/`running`/`ready-for-review`, or without `acceptance: pass`, or when the tip moved). The drainer (`tools/queue/drain`, a systemd `.path` unit on the
    trigger file) lands the queue under the one landing lock - batched promote, bisect on a build failure, retag-and-reset
    rollback on a failed live watch, then the auto verification - so a queued item needs no manual integrate/record;

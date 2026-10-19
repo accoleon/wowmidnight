@@ -318,6 +318,7 @@ assert(!s.find(x => x.path === "local_sql_fixes/auth/y.sql").live, "auth/ is not
 const c = confScanVerdict(new Map([["Bot.A", { key: "Bot.A" }], ["Bot.B", { key: "Bot.B" }]]), ["Bot.A", "Other"]);
 assert(c.missing.length === 1 && c.missing[0].key === "Bot.B", "conf scan: " + JSON.stringify(c));
 assert(stackRowsFrom("name branch state\nsl1 slice/x running\ntemplate: db-template\n").length === 1, "stack rows");
+assert(stackRowsFrom("SLICE BRANCH STATE BOTS AGE CLIENT HOLD\nsl1 slice/x exited - 6h exited held\nsl2 slice/y exited - 1h - -\n").map((r) => r.held).join() === "true,false", "stack rows: HOLD column (item 664)");
 const wt = worktreesFrom("worktree /a\nHEAD x\nbranch refs/heads/main\n\nworktree /b\nHEAD y\nbranch refs/heads/slice/x\n");
 assert(wt.get("slice/x") === "/b", "worktrees");
 const ch = cherriesFrom("+ abc123 subject one\n- def456 subject two\n");

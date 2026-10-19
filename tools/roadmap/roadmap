@@ -3174,9 +3174,10 @@ def _prompt_context(root):
     if d and d["state"] == "running":
         return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
     if d and d["state"] == "review":
-        return head + (f"dispatch=review -> read hand-back (brief show {num}) + git show --stat + review; approve with "
-                       f"`roadmap queue add {num} --sha <tip>` (the drainer integrates/promotes/verifies; `queue status`), "
-                       f"dispatch clear {num}. Manual integrate + record only when the queue cannot take it")
+        return head + (f"dispatch=review -> review critically (hand-back + the run's own logs/outputs vs Done-when, baseline, "
+                       f"self-changed acceptance; wow-roadmap step 5), then ASK the user (AskUserQuestion naming item {num}: "
+                       f"Approve/Hold/Re-brief); only on their Approve: `roadmap queue add {num} --sha <tip>` with the slice "
+                       f"stack left held (no reap; the drainer integrates/promotes/verifies), dispatch clear {num}")
     if d:
         return head + (f"dispatch={d['state'].rstrip('?')} ({(d.get('error') or '')[:80]}) -> revise the brief (new rev), "
                        f"then dispatch ready {num}")
