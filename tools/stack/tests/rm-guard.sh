@@ -85,6 +85,19 @@ set +e; out="$("$TMP/repo/stack.sh" rm --stale 1 2>&1)"; rc=$?; set -e
 [ -d "$TMP/repo/stacks/active/p4" ] && fail "stale sweep left the clean stale stack"
 ok "stale sweep reaps a clean stale stack"
 
+# 5b. a stale stack released within the window is kept (item 571: release + the session sweep reaped it)
+mkprobe p7 clean
+printf 'created at 2020-01-01T00:00:00+00:00.\n' > "$TMP/repo/stacks/active/p7/README.md"
+printf 'item 571\n' > "$TMP/repo/stacks/active/p7/.hold"
+"$TMP/repo/stack.sh" release p7 > /dev/null 2>&1 || fail "release p7 failed"
+set +e; out="$("$TMP/repo/stack.sh" rm --stale 1 2>&1)"; rc=$?; set -e
+[ -d "$TMP/repo/stacks/active/p7" ] || fail "stale sweep reaped a just-released stack: $out"
+printf '%s' "$out" | grep -q "released [0-9]*m ago" || fail "sweep did not say why it kept p7: $out"
+printf '2020-01-01T00:00:00+00:00\n' > "$TMP/repo/stacks/active/p7/.released"
+set +e; out="$("$TMP/repo/stack.sh" rm --stale 1 2>&1)"; rc=$?; set -e
+[ -d "$TMP/repo/stacks/active/p7" ] && fail "stale sweep kept a stack released long ago"
+ok "stale sweep keeps a just-released stack, reaps an old release"
+
 # 6. `rm --all` skips a dirty stack and still reaps the clean ones
 mkprobe p5 dirty
 mkprobe p6 clean
