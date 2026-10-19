@@ -113,6 +113,7 @@ _G.C_ChatInfo = {
 -- fake geometry: ui 1 = map 0, ui 2 = map 870, ui 3 = map 1 (a dungeon, mapType 4); 20000-yard squares
 local UIOF = { [0] = 1, [870] = 2, [1] = 3 }
 local MAPOF = { [1] = 0, [2] = 870, [3] = 1 }
+_G.Enum = { UIMapType = { Continent = 2 } }
 _G.C_Map = {
 	-- the client's vector is TC order (x = TC x, y = TC y; item 687 run 5); u runs with TC x, v with TC y
 	GetMapPosFromWorldPos = function(map, vec, ui)
@@ -589,7 +590,34 @@ do
 	C_Map.GetMapInfoAtPosition = function(ui) return { mapID = ui } end   -- a map naming itself: no loop
 	ok, r = rpc("route", "t-01")
 	check(ok and Lib.lastArgs[4] == 1, "descent: a map that names itself stays", tostring(Lib.lastArgs[4]))
+	Lib:OnUpdate(0.016)
+	rpc("rpoll", r.job)
 	C_Map.GetMapInfoAtPosition = atPos
+	Lib.FindPath = findPath
+end
+
+-- (l) item 687 run 13: a continent that names no child at the point (The Exodar, map 530, on Kalimdor 12) takes the
+-- direct child whose box holds it; a zone that names no child keeps itself
+do
+	local mapInfo, atPos = C_Map.GetMapInfo, C_Map.GetMapInfoAtPosition
+	C_Map.GetMapInfoAtPosition = function() return nil end
+	C_Map.GetMapInfo = function(ui) return { mapID = ui, mapType = ui == 1 and Enum.UIMapType.Continent or 3 } end
+	C_Map.GetMapChildrenInfo = function(ui)
+		if ui == 1 then return { { mapID = 6 }, { mapID = 5 } } end   -- 6: box elsewhere (its fraction > 1)
+		return {}
+	end
+	local findPath = Lib.FindPath
+	local ok, r = rpc("route", "t-01")
+	check(ok and Lib.lastArgs[4] == 5 and math.abs(Lib.lastArgs[5] - (-8343.3 + 9000) / 2000) < 1e-9,
+		"continent fallback: the dest is on the child zone whose box holds it", tostring(Lib.lastArgs[4]))
+	Lib:OnUpdate(0.016)
+	rpc("rpoll", r.job)
+	C_Map.GetMapInfo = function(ui) return { mapID = ui, mapType = 3 } end
+	ok, r = rpc("route", "t-01")
+	check(ok and Lib.lastArgs[4] == 1, "continent fallback: a zone with no named child stays", tostring(Lib.lastArgs[4]))
+	Lib:OnUpdate(0.016)
+	rpc("rpoll", r.job)
+	C_Map.GetMapInfo, C_Map.GetMapInfoAtPosition, C_Map.GetMapChildrenInfo = mapInfo, atPos, nil
 	Lib.FindPath = findPath
 end
 

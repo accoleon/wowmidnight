@@ -44,6 +44,23 @@ local function fromVec(vec) return vec.x, vec.y end
 -- LibRover links a walk only between nodes on the same UiMap (Node.lua:454-455), so a start/end on the continent is
 -- cut off from the zone's nodes ('Destination unreachable.'). Descend as far as C_Map.GetMapInfoAtPosition names a
 -- child, the way the in-game GetBestMapForUnit names the zone; no child (Darnassus on 12, 1186) keeps the parent.
+-- A continent can name no child where a zone of another world map sits on it (The Exodar, map 530, on Kalimdor 12:
+-- GetMapInfoAtPosition(12, ...) answers 12; item 687 run 13), so a continent then tries its direct children: the one
+-- whose box holds the point, nearest its centre (the harness heuristic's rule 3, stubs.lua world_to_ui_heuristic).
+local function boxChild(map, vec, ui)
+	local info = C_Map.GetMapInfo(ui)
+	if not (info and info.mapType == Enum.UIMapType.Continent and C_Map.GetMapChildrenInfo) then return nil end
+	local best, bpos, bd
+	for _, c in ipairs(C_Map.GetMapChildrenInfo(ui) or {}) do
+		local cui, cpos = C_Map.GetMapPosFromWorldPos(map, vec, c.mapID)
+		if cpos and (cui or c.mapID) == c.mapID and cpos.x >= 0 and cpos.x <= 1 and cpos.y >= 0 and cpos.y <= 1 then
+			local d = math.max(math.abs(cpos.x - 0.5), math.abs(cpos.y - 0.5))
+			if not bd or d < bd or (d == bd and c.mapID < best) then best, bpos, bd = c.mapID, cpos, d end
+		end
+	end
+	return best, bpos
+end
+
 local function worldToUi(map, x, y)
 	local vec = toVec(x, y)
 	local ui, pos = C_Map.GetMapPosFromWorldPos(map, vec)
@@ -51,10 +68,15 @@ local function worldToUi(map, x, y)
 	for _ = 1, 4 do
 		local info = C_Map.GetMapInfoAtPosition(ui, pos.x, pos.y)
 		local child = info and info.mapID
-		if not child or child == ui then break end
-		local cui, cpos = C_Map.GetMapPosFromWorldPos(map, vec, child)
-		if not cpos then break end
-		ui, pos = cui or child, cpos
+		local cui, cpos
+		if child and child ~= ui then
+			cui, cpos = C_Map.GetMapPosFromWorldPos(map, vec, child)
+			cui = cui or child
+		else
+			cui, cpos = boxChild(map, vec, ui)
+		end
+		if not cui or not cpos then break end
+		ui, pos = cui, cpos
 	end
 	return ui, pos.x, pos.y
 end
