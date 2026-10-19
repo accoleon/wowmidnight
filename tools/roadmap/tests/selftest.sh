@@ -312,6 +312,13 @@ run "${R[@]}" list --fields id,priority
 check "an item sorts after its dependencies, even at a better priority" \
     "$(printf '| 11 | 2 |\n| 10 | 2 |\n| 21 | 1 |')" "$(printf '%s\n' "$OUT" | grep '^| [0-9]' | head -3)"
 run "${R[@]}" record 10 --no-depends-on 11
+# item 729: 21's wait on a verifying 11 orders nothing, and 11 (verifying, waits on 10) lists after 10
+# and after 21, which waits on 10 - unchanged it would list 10, 11, 21
+run "${R[@]}" record 11 --lifecycle verifying --evidence "eleven shipped" --depends-on 10
+run "${R[@]}" list --fields id
+check "a verifying dependency orders nothing; a gated verifying item lists after its gate's chain" \
+    "$(printf '| 10 |\n| 21 |\n| 11 |')" "$(printf '%s\n' "$OUT" | grep -E '^\| (10|11|21) \|')"
+run "${R[@]}" record 11 --lifecycle open --no-depends-on 10
 run "${R[@]}" record 10 --depends-on 21
 exit_is "a dependency cycle is refused" 2 "$RC"
 contains "the refusal names the cycle" "dependency cycle" "$OUT"

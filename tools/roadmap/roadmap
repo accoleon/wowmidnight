@@ -1422,13 +1422,29 @@ def dependency_order(recs):
     """Sort for display: region first, then within a region a topological order - an item with no
     listed dependency comes before the items that wait on it, so every item follows the dependencies
     that are in the list. Priority (1 first), then num, break ties among the items that are ready at
-    the same time. Dependencies outside the list (done, filtered out) order nothing."""
+    the same time. Dependencies outside the list (done, filtered out) order nothing.
+    Item 729: a dependency on a delivered/verifying item orders nothing either (its work is done; the
+    waits column still names it), and a verifying item that waits on another item lists after every
+    item at its priority or better that waits on that one, directly or not - read reversed, it sits
+    above its umbrella instead of among the work to do next."""
     import heapq
     out = []
     for reg in sorted({region_of(r) for r in recs}, key=REGION_ORDER.get):
         group = {r["num"]: r for r in recs if region_of(r) == reg}
         key = (lambda r: (r["num"],)) if reg == "done" else (lambda r: (r["priority"], r["num"]))
-        pending = {n: {d for d in r.get("depends_on") or [] if d in group} for n, r in group.items()}
+        pending = {n: {d for d in r.get("depends_on") or []
+                       if d in group and group[d]["lifecycle"] not in ("delivered", "verifying")}
+                   for n, r in group.items()}
+        gated = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
+        dependents = {n: {m for m, deps in pending.items() if n in deps and m not in gated} for n in group}
+        for n in gated:
+            stack, seen = list(pending[n]), set()
+            while stack:
+                m = stack.pop()
+                if m not in seen:
+                    seen.add(m)
+                    stack.extend(dependents[m])
+            pending[n] |= {m for m in seen if group[m]["priority"] <= group[n]["priority"]}
         heap = [(key(group[n]), n) for n, deps in pending.items() if not deps]
         heapq.heapify(heap)
         while heap:
