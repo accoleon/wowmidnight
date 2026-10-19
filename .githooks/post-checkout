@@ -1,17 +1,41 @@
 #!/usr/bin/env bash
-# post-checkout - give a NEW worktree the main checkout's `data/` link (item 675).
+# post-checkout - give a NEW worktree the main checkout's ignored reference trees (items 675, 723).
 #
-# `data/` (DB2 tables, maps) is git-ignored and lives in the runtime root (item 318), so a fresh
-# `git worktree add` (by hand, `tools/isolate/isolate`, the Agent tool, `delegate`) had none and
-# `wowdb2` / `dslview.py` failed there. The tree is read-only reference data, so a symlink to the
-# same runtime path costs nothing and never goes stale. Only `data/`: `mysql/`, `logs/`, `client/`
-# and `stacks/` are live state a worktree must never share by accident (`docs/traps.md`, cp -a).
+# `data/`, `trinitycore/` and `client/` are git-ignored, so a fresh `git worktree add` (by hand,
+# `tools/isolate/isolate`, the Agent tool, `delegate`) had none, and `wowdb2`, `dslview.py` and
+# `./check.sh`'s wowdb2 suite (it reads trinitycore/src/.../DB2Stores.cpp and client/_retail_/Interface/
+# AddOns/ZygorGuidesViewer/) failed there - in every worktree since item 542 noted it.
+#   data/        read-only reference data: a symlink to the same runtime path (costs nothing, never stale).
+#   trinitycore/ and client/: REFLINK copies (item 723, user 2026-10-18: "my btrfs and reflinks can make
+#                those worktrees cost almost no disk space"). Measured: 0.1 s + 0.4 s, 0 B exclusive for
+#                132 GiB. A copy, never a link: the live tree and the live client are live surfaces, and a
+#                worktree's edit must never reach them (`docs/traps.md`, cp -a). `--reflink=always` only -
+#                off btrfs the copy is skipped with a line, never a full 132 GiB copy.
+# `mysql/`, `logs/`, `stacks/` stay out: live state a worktree must never share by accident.
 #
 # git passes <old-ref> <new-ref> <branch-flag>; a worktree's first checkout has an all-zero old ref.
 old="$1"
 [ "${old//0/}" = "" ] || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
 main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)")
-[ "$top" != "$main" ] && [ -e "$main/data" ] && [ ! -e "$top/data" ] && [ ! -L "$top/data" ] || exit 0
-ln -s "$(readlink -f "$main/data")" "$top/data" && echo "post-checkout: linked data -> $(readlink -f "$main/data")"
+[ "$top" != "$main" ] || exit 0
+
+if [ -e "$main/data" ] && [ ! -e "$top/data" ] && [ ! -L "$top/data" ]; then
+    ln -s "$(readlink -f "$main/data")" "$top/data" && echo "post-checkout: linked data -> $(readlink -f "$main/data")"
+fi
+
+for name in trinitycore client; do
+    src="$(readlink -f "$main/$name" 2>/dev/null)"
+    [ -n "$src" ] && [ -d "$src" ] || continue
+    [ -e "$top/$name" ] || [ -L "$top/$name" ] && continue
+    if cp -a --reflink=always "$src" "$top/$name" 2>/dev/null; then
+        # The tree's own worktree registry names the MAIN checkout's slice worktrees; a copy that kept it
+        # would list (and could prune) them as its own.
+        [ "$name" = trinitycore ] && rm -rf -- "${top:?}/${name:?}/.git/worktrees"
+        echo "post-checkout: reflinked $name/ <- $src"
+    else
+        rm -rf -- "${top:?}/${name:?}"
+        echo "post-checkout: $name/ not copied (no reflink from $src) - wowdb2/check.sh suites that read it will fail here"
+    fi
+done
 exit 0
