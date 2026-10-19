@@ -6,8 +6,8 @@
 # status line's `⚠ <cause> → <action>` segments, via sweep-attn.sh; the session start shows both). Run DETACHED by
 # `claude-sessionstart.sh` (a sweep can take minutes; a session start must not wait for it); the
 # NEXT session start shows the report. The omp hooks `stack-reaper.ts` / `slice-hygiene.ts` are the
-# same two steps for that harness, and their headers are the rationale (2 h = far past the 50-min
-# slice cap; `stack.sh rm --stale` keeps any stack with bots online and skips a held one, reported
+# same two steps for that harness, and their headers are the rationale (slice runs have no runtime
+# cap since item 728; `stack.sh rm --stale` keeps any stack whose creating run is alive or with bots online and skips a held one, reported
 # as pending review).
 #
 #   tools/hooks/session-sweep.sh          sweep and write the report

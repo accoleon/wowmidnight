@@ -31,7 +31,7 @@ the same day); the slice-worktree git recipe's path (`stacks/<slice>/tree` ->
 section) recording the C++ comments that still name the pre-move grammar paths, which no C++ edit was
 authorized to change. A **fifth** edit (2026-10-01) corrects the one trap that promised a surviving log
 archive — the *commit before you reap* bullet — because no archive is created any more and the 232
-accumulated ones were deleted (see *Slice layout* in [`AGENTS.md`](../AGENTS.md)). A **sixth** edit
+accumulated ones were deleted (see [`docs/dev-stacks.md`](dev-stacks.md)). A **sixth** edit
 (2026-10-01, the second slice-speed pass) rewrites the *slice cannot apply its own tree's SQL* bullet
 and marks its `SourceDirectory`-mirror companion obsolete: a slice now reads its **own** tree's `sql/`,
 so the updater applies what the slice authors (the measurements, the `db binlog` change and the db

@@ -103,6 +103,10 @@ against, so any host holding an upstream clone can fetch it and nothing else is 
   git operations — there is no patch numbering to protect and no way for a refactor to leave
   add-then-remove churn in the history. Adding a commit / resolving a rebase conflict / publishing:
   `framework/README.md`.
+* **A branch an item deliberately leaves un-integrated is renamed `hold/<name>`** - never left in `slice/*`,
+  never deleted. The classifier lists it but keeps it out of the ready set (an unqualified `integrate` would
+  otherwise re-land it), `prune` never touches it, and only `--branches hold/<name>` replays it. A `slice/*`
+  branch that can neither be replayed nor pruned is the leak `work.sh hygiene` surfaces.
 
 ## Repository layout
 

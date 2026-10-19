@@ -40,8 +40,8 @@ export interface SuperviseOptions {
 	args: string[];
 	cwd: string;
 	env: NodeJS.ProcessEnv;
-	/** Hard runtime cap. Fires a group SIGTERM, then SIGKILL after `graceMs`. */
-	timeoutMs: number;
+	/** Optional hard runtime cap. Fires a group SIGTERM, then SIGKILL after `graceMs`. Default off. */
+	timeoutMs?: number;
 	/** Optional idle cap (item 722): no stdout chunk for this long terminates the group like the timeout. Default off. */
 	idleMs?: number;
 	/** Grace between SIGTERM and SIGKILL. Production default 5000 ms. */
@@ -359,8 +359,8 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			signal.addEventListener("abort", onAbort, { once: true });
 			// Re-check: the signal may have aborted between the top-of-function check and attach.
 			if (signal.aborted) onAbort();
-			else addTimer(() => terminate("timeout"), timeoutMs);
-		} else {
+			else if (timeoutMs !== undefined) addTimer(() => terminate("timeout"), timeoutMs);
+		} else if (timeoutMs !== undefined) {
 			addTimer(() => terminate("timeout"), timeoutMs);
 		}
 	});

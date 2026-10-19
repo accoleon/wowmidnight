@@ -38,8 +38,6 @@ const MAX_PARALLEL_TASKS = 8;
 const MAX_CONCURRENCY = 4;
 const COLLAPSED_ITEM_COUNT = 10;
 const PER_TASK_OUTPUT_CAP = 50 * 1024;
-/** A wedged subagent must not run all night: 50 minutes, the omp `task.maxRuntimeMs` policy. */
-const DEFAULT_TIMEOUT_MS = 50 * 60 * 1000;
 
 function formatTokens(count: number): string {
 	if (count < 1000) return count.toString();
@@ -425,7 +423,7 @@ async function runSingleAgent(
 			// process marked with its agent name refuses the live-surface routes (wow_live console,
 			// integration/promotion) that belong to the main session.
 			env: { ...process.env, WOW_SUBAGENT: agent.name },
-			timeoutMs: dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+			timeoutMs: dispatchDefaults.timeoutMs,
 			signal,
 			graceMs: testTimings.graceMs,
 			killWaitMs: testTimings.killWaitMs,
@@ -457,7 +455,7 @@ async function runSingleAgent(
 		}
 		if (supervised.timedOut) {
 			currentResult.stopReason = "error";
-			const capMinutes = Math.round((dispatchDefaults.timeoutMs ?? DEFAULT_TIMEOUT_MS) / 60000);
+			const capMinutes = Math.round((dispatchDefaults.timeoutMs ?? 0) / 60000);
 			currentResult.errorMessage = supervised.terminationError
 				? `Subagent ${agent.name} exceeded its ${capMinutes}-minute runtime cap; termination was incomplete.`
 				: `Subagent ${agent.name} exceeded its ${capMinutes}-minute runtime cap and was killed.`;
@@ -516,7 +514,7 @@ const SubagentParams = Type.Object({
 	timeoutMs: Type.Optional(
 		Type.Number({
 			description:
-				"Hard runtime cap per subagent process in ms (default 3000000 = 50 min); a wedged agent is killed, not left behind",
+				"Optional hard runtime cap per subagent process in ms; default none (item 728)",
 		}),
 	),
 	cwd: Type.Optional(Type.String({ description: "Working directory for the agent process (single mode)" })),
@@ -531,8 +529,8 @@ export default function (pi: ExtensionAPI) {
 			"Modes: single (agent + task), parallel (tasks array), chain (sequential with {previous} placeholder).",
 			`Agents load from ${path.join(getAgentDir(), "agents")} and the project's ${CONFIG_DIR_NAME}/agents`,
 			"(the project's `wow_slice` owns one slice stack end to end and must be spawned with no extra effort).",
-			"The child runs as a separate `pi` process with the agent's own tools and prompt; a wedged child is",
-			"killed at the runtime cap (default 50 min).",
+			"The child runs as a separate `pi` process with the agent's own tools and prompt; there is no runtime",
+			"cap unless `timeoutMs` is given.",
 		].join(" "),
 		parameters: SubagentParams,
 		exposure: "deferred",
@@ -542,7 +540,7 @@ export default function (pi: ExtensionAPI) {
 			const dispatchDefaults: DispatchDefaults = {
 				model: ctx.model ? `${ctx.model.provider}/${ctx.model.id}` : undefined,
 				thinkingLevel: ctx.thinkingLevel,
-				timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+				timeoutMs: params.timeoutMs,
 			};
 			const discovery = discoverAgents(ctx.cwd, agentScope);
 			const agents = discovery.agents;

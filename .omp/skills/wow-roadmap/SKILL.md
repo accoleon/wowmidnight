@@ -88,7 +88,9 @@ item is `held` means another session may own it - ask the user before touching i
    the slice, not doing work, then hallucinating evidence that the reviewer does not review, simply taking it as
    truth. That needs to stop."). The dispatch state, the hand-back, `acceptance: pass`, `docs/evidence/<set>/NOTES.md`
    and their counts are claims by the model under review. **First rebuild what happened** from what it could not
-   write: (1) the transcript (`Transcript:` + `## Run timeline` in the newest hand-back rev;
+   write: (0) the `idle share:` line of the `## Run timeline` (item 728: wall time in idle gaps or `sleep` calls) -
+   the verdict opens with it, before any evidence is read, and checks it against the transcript's own waits;
+   (1) the transcript (`Transcript:` + `## Run timeline` in the newest hand-back rev;
    `~/.cache/wowmidnight/delegate/<stamp>-<agent>.jsonl`): the tool calls actually made, their real outputs, and the
    wall-time split - sleeps/polls/waits vs builds, runs and edits; (2) the slice's raw logs
    (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`): does each claimed line exist,

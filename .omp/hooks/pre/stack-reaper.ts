@@ -12,9 +12,9 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * datadir, three containers and (before 2026-10-01) a builder that shrank every other build's `-j`.
  * The rule was in the contract and still lost; the sweep belongs where it cannot be forgotten.
  *
- * The threshold is deliberately *far* outside any live slice's lifetime: a `wow_slice` agent is hard
- * capped at 50 minutes (`task.maxRuntimeMs`), so a stack older than 2 h is by definition not a run in
- * flight. `stack.sh rm --stale` adds the second guard on top - a stack with bots online is reported
+ * The threshold is deliberately *far* outside any live slice's lifetime: slice runs have no runtime cap
+ * (item 728), so `stack.sh rm --stale` keeps a stack whose creating delegate run is alive (`.run`; an
+ * omp-spawned run writes none) - a stack with bots online is reported
  * and kept, never destroyed, and a held stack (roadmap item 430) is skipped too, because the
  * orchestrator owns that reap - so the two together cannot kill work in progress.
  *
@@ -26,7 +26,7 @@ import type { HookAPI } from "@oh-my-pi/pi-coding-agent/extensibility/hooks";
  * background, only if and when the sweep actually reaped something.
  */
 
-/** Far beyond the 50-minute slice cap; see the header. */
+/** See the header. */
 const STALE_HOURS = "2";
 /** A reap is a worktree, a 5.5 GiB datadir and three containers (~4.4 s each); bounded, not tight. */
 const TIMEOUT_MS = 180_000;

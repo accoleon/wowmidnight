@@ -150,18 +150,18 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
                                     # unless it is already an ancestor of bots (or `--drop-branch`).
                                     # The orchestrator's reap; a slice runs it only on "reap when done"
 ./stack.sh rm --stale 6             # every stack whose `new` stamp is older than 6 h - the leftovers
-                                    # a 50-minute agent cap leaves; one with bots online or held is kept
+                                    # of killed runs; one whose run is alive, with bots online, or held is kept
 ```
 
 `new` also **sweeps before it creates**: stacks older than `STACK_STALE_HOURS` (3) are reaped first
-(same bots-online and hold guards; `--no-sweep` opts out), so a stack leaked *inside* a session - the
+(same live-run, bots-online and hold guards; `--no-sweep` opts out), so a stack leaked *inside* a session - the
 case the session-start reaper cannot see - is gone before the next slice needs the host.
 
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
 the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
 leftover is visible instead of silently holding a datadir, three containers and a builder - **32% of the
 slices created on 2026-09-29..10-01 were never reaped** (37 of 117, six of them by agents the
-50-minute cap killed). A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
+then 50-minute cap killed). A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
 `held (awaiting review)` with its reason: the sweeps skip it, and only the orchestrator's
 `./stack.sh rm <name>` reaps it - `./stack.sh release <name>` drops the hold without reaping.
 
@@ -728,9 +728,9 @@ the `wow-client-slice` skill. Two are not:
   literal is a key when the dist documents it, or when it is in our `Bot.*` namespace). **Known blind
   spot:** a key read from a *config table* (`.Name = "…"sv` in an array) is invisible to both passes, so
   a boot `WARN` is the only oracle for that class.
-* **The runtime cap is `task.maxRuntimeMs` = 3000000** in `.omp/config.yml` (the 50-minute hard kill):
-  the agent stops mid-sentence — commit early, and a brief that needs a full run is timeboxed and handed
-  over as a named follow-up.
+* **There is no runtime cap** (item 728): the only automatic stop is delegate's idle kill (10 min with no
+  tool event). `stack.sh new` records the creating run's pid (`WOW_RUN_PID`) in `<stack>/.run`, and the stale
+  sweeps keep a stack while that run lives.
 * **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once:
   `./stack.sh new` **31.8 s → 19.0 s** (roadmap item 238).

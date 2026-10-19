@@ -250,8 +250,8 @@ async function main(): Promise<void> {
 	});
 	check("the factory registers the `task` tool", registered?.name === "task", registered?.name);
 	check(
-		"the description names wow_slice and the runtime cap",
-		Boolean(registered?.description.includes("wow_slice") && registered?.description.includes("50 min")),
+		"the description names wow_slice and no default runtime cap",
+		Boolean(registered?.description.includes("wow_slice") && registered?.description.includes("no runtime")),
 		registered?.description,
 	);
 	check("registration alone does not shell out", calls === 0, String(calls));

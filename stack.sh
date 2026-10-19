@@ -89,7 +89,8 @@
 #   ./stack.sh rm --all                    every registered stack *and* every unregistered stack
 #                                          directory
 #   ./stack.sh rm --stale <hours>          every stack whose `new` stamp is older than <hours> -
-#                                          what an agent the 50-minute cap killed leaves behind;
+#                                          what a killed or crashed agent leaves behind;
+#                                          a stack whose creating run is alive (.run) is kept,
 #                                          a stack with bots online is reported and kept, and so is
 #                                          one whose worktree has uncommitted changes, and so is a
 #                                          held one (held (awaiting review); see `hold`)
@@ -609,10 +610,10 @@ cmd_new() {
     # host's input path is involved (/dev/input, the `input` group, seatd and uinput are all gone).
     # Headless needs nothing from the host, so there is no socket to resolve here.
 
-    # Left-overs the session-start reaper cannot catch: a slice killed at the 50-minute cap inside
+    # Left-overs the session-start reaper cannot catch: a slice killed (idle) or crashed inside
     # this session leaves its stack behind, and the next `new` in the session starts on a host that
-    # still holds it (32% of stacks leaked, measured 2026-10-03). Sweep first; a stack with bots
-    # online is a live run and is kept. STACK_STALE_HOURS tunes it, --no-sweep opts out.
+    # still holds it (32% of stacks leaked, measured 2026-10-03). Sweep first; a stack whose run is alive
+    # (.run) or with bots online is a live run and is kept. STACK_STALE_HOURS tunes it, --no-sweep opts out.
     if [ "$do_sweep" = 1 ]; then reap_stale_stacks "${STACK_STALE_HOURS:-3}" 0 0; fi
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
@@ -793,6 +794,9 @@ branch \`$branch\` (worktree \`tree/\`), own mysql datadir (reflinked), own logs
 no published ports. Manage it with \`./stack.sh\` from the repo root; the subagent workflow is in
 \`docs/dev-stacks.md\`. Built by \`stack.sh new\` at $(date -Iseconds).
 EOF
+    # The run that created it (item 728: no runtime cap, so its age says nothing): delegate exports
+    # WOW_RUN_PID, and the stale sweep keeps the stack while that process lives.
+    [ -n "${WOW_RUN_PID:-}" ] && printf '%s\n' "$WOW_RUN_PID" > "$dir/.run"
 
     if [ "$no_start" = 1 ]; then
         info "stack '$name' created, not started (--no-start): worktree $dir/tree - start it with ./stack.sh up $name"
@@ -1287,13 +1291,19 @@ held_landed() {
     git -C "$1/tree" rev-parse -q --verify refs/heads/bots >/dev/null || return 1
     ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
 }
+# run_alive <stack dir> - the delegate run recorded in <dir>/.run (WOW_RUN_PID at `new`) is still running.
+run_alive() {
+    local pid; pid="$(head -1 "$1/.run" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'delegate/delegate'
+}
 hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
 # and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
-# same datum `list` prints. A stack with bots online is somebody's live run (the 50-minute agent cap
-# bounds how long that can be) - it is reported and skipped, never destroyed; a held stack is the
+# same datum `list` prints. A stack whose creating run is alive (`.run`, item 728) or with bots online is somebody's live
+# run - it is reported and skipped, never destroyed; a held stack is the
 # orchestrator's to review - skipped too (roadmap item 430), until its branch has landed in `bots` (item 664).
 reap_stale_stacks() {
     local stale_h="$1"
@@ -1314,6 +1324,10 @@ reap_stale_stacks() {
         elif is_held "$n"; then
             info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"
             held=$(( held + 1 )); continue
+        fi
+        if run_alive "$d"; then
+            info "keeping '$n' (${age_h}h old, but the run that created it is still alive: pid $(head -1 "$d/.run"))"
+            kept=$(( kept + 1 )); continue
         fi
         online="$(online_bots "wow-$n-db" 2>/dev/null || echo 0)"
         if [ "${online:-0}" != "0" ]; then

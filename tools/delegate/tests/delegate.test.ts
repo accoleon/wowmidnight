@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { superviseProcess } from "../../../.pi/extensions/task/supervisor.ts";
-import { ACCEPTANCE_NOTE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
+import { ACCEPTANCE_NOTE, SLEEP_RE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -211,12 +211,25 @@ describe("run-waste guards (item 722)", () => {
     expect(calls[0]!.length).toBeLessThan(150);
   });
 
+  test("idle share: idle gaps and sleep calls, overlaps counted once (item 728)", () => {
+    const use = (t: number, id: string, command: string) => ({ t, line: JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } }) });
+    const res = (t: number, id: string) => ({ t, line: JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id }] } }) });
+    const m = 60_000;
+    // 0-1 build; 1-6 `sleep` (a 5 min gap too: counted once); 6-7 grep; 7-10 silent (3 min gap); 10 end.
+    const e = [use(0, "a", "make -j"), res(1 * m, "a"), use(1 * m, "b", "until grep -q X log; do sleep 50; done"), res(6 * m, "b"), use(6 * m, "c", "grep X log"), res(7 * m, "c")];
+    const tl = buildTimeline(e, 0, 10 * m);
+    expect(tl).toContain("idle share: 80% (8.0 of 10.0 min in idle gaps or sleep calls)");
+    expect(tl.indexOf("idle share:")).toBeLessThan(tl.indexOf("idle gaps over"));
+    expect(SLEEP_RE.test("sleep 30")).toBe(true);
+    expect(SLEEP_RE.test("grep sleep_mode log")).toBe(false);
+  });
+
   test("idle kill: no stdout for idleMs terminates the group with the idle reason", async () => {
     const res = await superviseProcess({ command: "sh", args: ["-c", "echo hi; sleep 30"], cwd: "/tmp", env: process.env, timeoutMs: 20_000, idleMs: 300, graceMs: 200 });
     expect(res.idled).toBe(true);
     expect(res.timedOut).toBe(false);
     expect(res.exitCode).not.toBe(0);
-    expect(killReason(res, 50)).toBe("idle: no tool event for 10 min; run long commands in the background and poll");
+    expect(killReason(res)).toBe("idle: no tool event for 10 min; run long commands in the background and poll");
     expect(idleReason(10)).toContain("idle: no tool event for 10 min");
   }, 10_000);
 

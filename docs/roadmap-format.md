@@ -136,7 +136,11 @@ column and orders dependencies first (an item follows every listed item it waits
 `pointer` to `—` and `date` to today; `--depends-on 12,40` sets its dependencies); `done` requires `--evidence` (a verbatim excerpt)
 and a date and removes the row from the open index in the same operation — there is no tombstone and no
 second place to forget, and it prints the items it left with no open dependency; `record` changes only
-the named fields (`--priority`, `--depends-on` adds, `--no-depends-on` removes). A lifecycle change never
+the named fields (`--priority`, `--depends-on` adds, `--no-depends-on` removes). At a landing, `record`
+appends the evidence and artifacts, moves the lifecycle to the stage the work reached (`delivered` once it
+is merged/live), and rewrites `--what` - the item's current goal and next step - from what is true now,
+re-checked against the record (a baseline or plan the record marks invalid is not carried), never copied
+forward unread. A lifecycle change never
 needs an ordering flag. `--rank` is refused and the error names `--priority`. All three refuse **before** the master
 is written if the change would introduce new `check` findings. Nothing is committed: the master is not in git
 (item 721, `$RUNTIME_ROOT/roadmap/items.sqlite`, `roadmap --where`); every write logs one `item_events` row
