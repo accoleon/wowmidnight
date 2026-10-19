@@ -1424,7 +1424,8 @@ def dependency_order(recs):
     that are in the list. Priority (1 first), then num, break ties among the items that are ready at
     the same time. Dependencies outside the list (done, filtered out) order nothing.
     Item 729: a dependency on a delivered/verifying item orders nothing either (its work is done; the
-    waits column still names it), and a verifying item that waits on another item lists after every
+    waits column still names it) - except a verifying item waiting on a verifying one, which still lists
+    after it (read reversed, the verification it waits for sits below it) - and a verifying item that waits on another item lists after every
     item at its priority or better that waits on that one, directly or not - read reversed, it sits
     above its umbrella instead of among the work to do next."""
     import heapq
@@ -1433,7 +1434,8 @@ def dependency_order(recs):
         group = {r["num"]: r for r in recs if region_of(r) == reg}
         key = (lambda r: (r["num"],)) if reg == "done" else (lambda r: (r["priority"], r["num"]))
         pending = {n: {d for d in r.get("depends_on") or []
-                       if d in group and group[d]["lifecycle"] not in ("delivered", "verifying")}
+                       if d in group and (group[d]["lifecycle"] not in ("delivered", "verifying")
+                                          or r["lifecycle"] == group[d]["lifecycle"] == "verifying")}
                    for n, r in group.items()}
         gated = {n for n, deps in pending.items() if deps and group[n]["lifecycle"] == "verifying"}
         dependents = {n: {m for m, deps in pending.items() if n in deps and m not in gated} for n in group}
