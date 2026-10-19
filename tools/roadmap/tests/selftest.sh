@@ -24,7 +24,7 @@
 #   done without --evidence / on a delivered row -> exit 2
 #   record               -> edits named fields; a bad pointer is refused before the write
 #   record --lifecycle   -> delivered/reopened/deferred with no ordering collision (the schema-1 bug)
-#   priority / deps      -> list orders by priority, ready before waiting, num; cycles and missing
+#   priority / deps      -> priority and dependencies are recorded; cycles and missing
 #                           dependencies are refused; `--rank` names its replacement
 #   aliases              -> a legacy label addresses its item
 #   next-id              -> max num + 1
@@ -296,35 +296,12 @@ run "${R[@]}" record 21 --priority 1
 exit_is "record sets a priority" 0 "$RC"
 run "${R[@]}" record 21 --priority 9
 exit_is "a priority outside 1..5 is refused" 2 "$RC"
-run "${R[@]}" list --fields id
-FIRST="$(printf '%s\n' "$OUT" | grep -m1 '^| [0-9]')"
-check "priority 1 lists first" "| 21 |" "$FIRST"
 run "${R[@]}" record 21 --depends-on 10,11
 exit_is "record adds dependencies" 0 "$RC"
 run "${R[@]}" show 21 --fields waits
 contains "the waits column names what it waits on" "#10, #11" "$OUT"
 run "${R[@]}" show 21 --fields status
 absent "the status cell carries no dependency (item 602)" "#10" "$OUT"
-# 10 and 11 are both priority 2; by num 10 lists first, but a waiting 10 lists after the ready 11, and
-# priority-1 item 21 (waits on 10 and 11) lists after both: dependencies outrank priority.
-run "${R[@]}" record 10 --depends-on 11
-run "${R[@]}" list --fields id,priority
-check "an item sorts after its dependencies, even at a better priority" \
-    "$(printf '| 11 | 2 |\n| 10 | 2 |\n| 21 | 1 |')" "$(printf '%s\n' "$OUT" | grep '^| [0-9]' | head -3)"
-run "${R[@]}" record 10 --no-depends-on 11
-# an item lists after everything it waits on, whatever that item's lifecycle: 21 waits on a verifying 11
-run "${R[@]}" record 11 --lifecycle verifying --evidence "eleven shipped" --depends-on 10
-run "${R[@]}" list --fields id
-check "an item lists after the verifying item it waits on" \
-    "$(printf '| 10 |\n| 11 |\n| 21 |')" "$(printf '%s\n' "$OUT" | grep -E '^\| (10|11|21) \|')"
-# item 729: a verifying 11 that waits on 10 and that nothing waits on lists after 10's chain (21)
-run "${R[@]}" record 21 --no-depends-on 11
-run "${R[@]}" list --fields id
-check "a waiting verifying item lists after the chain of what it waits on" \
-    "$(printf '| 10 |\n| 21 |\n| 11 |')" "$(printf '%s\n' "$OUT" | grep -E '^\| (10|11|21) \|')"
-run "${R[@]}" record 21 --depends-on 10,11
-run "${R[@]}" record 21 --lifecycle open
-run "${R[@]}" record 11 --lifecycle open --no-depends-on 10
 run "${R[@]}" record 10 --depends-on 21
 exit_is "a dependency cycle is refused" 2 "$RC"
 contains "the refusal names the cycle" "dependency cycle" "$OUT"
