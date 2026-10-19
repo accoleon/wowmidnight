@@ -8,7 +8,7 @@ Offline oracle tooling for the LibRover C++ port (umbrella 678, contract `docs/l
 | `examples/` | three hand-written cases + routes (shape illustrations, not oracle output) | 679 |
 | `check-contract <doc>` | validates the examples against the schemas and resolves every `path:line` in the doc; exit 0 = ok | 679 |
 | `harness route <case>` / `harness validate <route>` / `harness smoke [DIR]` (routes `cases/smoke/*.json`, checks each `.expect.json` invariants, `smoke: N/10 pass`) | the Lua harness: real LibRover engine + data under lupa/LuaJIT, WoW API stubbed (`lua/`, Internals below); prints one route JSON, `oracle: lua` | 680, 681 |
-| `gen-cases snapshot\|build\|ui\|check` + `snapshot-queries.tsv` + `cases/set-v2/` (402 cases, `manifest.json`, `coverage.md`; `cases/set-v1/` is the superseded 2026-10-18 set); `check DIR` -> `set-v2: N/N schema-valid`, exit 0 only when all valid and N >= 500 | 682, 687 |
+| `gen-cases snapshot\|build\|ui\|check` + `snapshot-queries.tsv` + `cases/set-v2/` (431 cases, `manifest.json`, `coverage.md`; `cases/set-v1/` is the superseded 2026-10-18 set); `check DIR` -> `set-v2: N/N schema-valid`, exit 0 only when all valid and N >= 500 | 682, 687 |
 | `harness route-all` / `diff` / `ledger` (section 7 match rule, mismatch ledger `ledger.jsonl`, `schemas/ledger.schema.json`) | 683 |
 
 **Cases must be states a real bot can be in.** Two oracles fed the same impossible profile agree and prove
@@ -88,8 +88,10 @@ LuaJIT rejects: `loader.lua` retries a failing chunk with the backslash dropped 
 `Lib:StartupStep(50)` until it dies; the search is `Lib:FindPath(0,..)` (the player, via the position stubs on `case.start`)
 then `Lib:OnUpdate(1/60)` until `success`/`failure`. The clock is fake: it starts at 1000 s (CheckMaxSpeeds,
 `LibRover-1.0.lua:4785`) and advances 0.5 ms per call. `Lib.UpdateConfig` copies `case.config` into `Lib.cfg`.
-`player.known_taxi_nodes` marks `node.known = true` after startup (by `taxinodeID`, else the TaxiNodes name before the comma);
-unlisted nodes stay `nil`, never `false`.
+`player.known_taxi_nodes` is the bot's whole knowledge: after startup a listed node is `known = true` and every other node
+`false` (never `nil`, which LibRover plans as "Try to Fly to"); a node with a real `taxinodeID` matches by id only, an id-less
+or negative-id LibRover node by the TaxiNodes name before the comma. The client oracle does the same, so the logged-in
+character's own flight paths (another account's warband) never leak in. The harness logs listed ids with no LibRover node.
 
 **Coordinates.** World `{map,x,y,z}` is TrinityCore order (x north, y west) = `UnitPosition` = HBD's world vector. UiMap ->
 world uses the map's primary `UiMapAssignment` (lowest `OrderIndex`). World -> UiMap: only a case's
@@ -115,11 +117,12 @@ earned, covenants false, no house, no garrison, Chromie time 0.
 `additionalProperties:false`): `found`, `must_use` / `must_not_use` = hop matchers `{kind?, title_re?, src_map?, dst_map?}`,
 all given fields on one hop. Maps are MapIDs (all of Pandaria is 870), so a matcher names a place by its unique title.
 
-**Case set** (`gen-cases`, `cases/set-v2/`, seed 687, snapshot 2026-10-19T22:52:14Z, kept outside git at
+**Case set** (`gen-cases`, `cases/set-v2/`, seed 687, snapshot 2026-10-19T23:26:09Z, kept outside git at
 `$RUNTIME_ROOT/librover-snapshots/set-v2/` (99 MB); `cases/set-v1/` = seed 682, 2026-10-18, superseded: its snapshot is gone, so
 its starts lack the server's recorded zone and a bot inside a city WMO (Ironforge) starts on the ground area). s1/s2 from a live snapshot (`gen-cases snapshot
 --target live --out DIR`, the main session's; queries in `snapshot-queries.tsv`): spells `disabled=0`, items summed over
-bags, rewarded quests, all `character_queststatus` rows as active, taxi node = bit i of byte j of `taximask` -> `8j+i+1`,
+bags, rewarded quests, all `character_queststatus` rows as active, taxi node = bit i of byte j of `taximask` -> `8j+i+1`, merged with the
+bot's battle.net account's `warband_taxi_mask` minus `NotAccountWide` nodes (what `Player::LoadFromDB` gives it at login),
 live cooldowns, homebind, auras. s2: the bot's latest `bot_route_history` guide, anchor = nearest same-map step, then the
 next steps >200 yd away or on another map (dest z 0). Skipped: an end on no zone/continent UiMap (a bot saved off every
 map, item 737) and a dest within 5 yd of the start. s1: (bot, cross-map hop) pairs by class. No synthetic cases: the
