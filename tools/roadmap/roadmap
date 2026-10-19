@@ -2483,6 +2483,9 @@ _BUDGET = re.compile(r"\bbudget:\s*~?\s*(\d+)\s*min", re.I)
 
 
 def _norm_heading(text):
+    # A trailing parenthetical is a qualifier, not part of the name: `## Root cause (review of run 21)` is
+    # the root cause section (item 571: the suffixed heading never reset the run lock).
+    text = re.sub(r"\s*\([^()]*\)\s*$", "", text)
     return re.sub(r"\s+", " ", re.sub(r"[-_:]+", " ", text.lower())).strip()
 
 
