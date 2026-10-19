@@ -567,6 +567,10 @@ function API.drive(case)
   H.log("startup frames " .. frames .. " ready=" .. tostring(Lib.ready))
 
   local bm, bu, bv = API.world_to_ui(case.dest.map, case.dest.x, case.dest.y)
+  -- the UiMap + fractions chosen for start and dest; the client oracle reports its own as rpoll ui (item 687)
+  local sm, su, sv = API.world_to_ui(case.start.map, case.start.x, case.start.y)
+  H.log(string.format("ui start %s %s %s dest %s %s %s", tostring(sm), su and string.format("%.4f", su) or "-", sv and string.format("%.4f", sv) or "-",
+    tostring(bm), bu and string.format("%.4f", bu) or "-", bv and string.format("%.4f", bv) or "-"))
   if not bm then error("dest has no UiMap: " .. case.dest.map .. " " .. case.dest.x .. "," .. case.dest.y, 0) end
   -- a start with no UiMap is FindPath's own "no start location" failure (the client reports it and returns too):
   -- found:false, not a crash in its C_Scenario/GetPlayerFacing report path (item 687)
