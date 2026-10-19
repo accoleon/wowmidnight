@@ -203,11 +203,8 @@ fix, then re-run the same command to prove the change.
    `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
    session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
    **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
-   Do this before your last turn: the 50-minute cap is a hard kill, and a killed agent leaves its
-   containers, its datadir and its builder running for whoever comes next (32% of the slices created on
-   2026-09-29..10-01 were never reaped). **No log archive is kept (2026-10-01), so the commit in step 3
-   is the only record** - write the evidence you want to survive into the commit (or the roadmap item)
-   *before* handing back.
+   **No log archive is kept, so the commit in step 3 is the only record** - commit the raw outputs and
+   write what they show into the hand-back *before* handing back.
 </loop>
 
 <evidence>

@@ -156,10 +156,8 @@ fix, then re-run the same command to prove the change.
 3. Commit inside the worktree - the slice's work is the deliverable:
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
 4. Tear down with `wow_stack` `op=rm`, `slice=<slice>` **unless the task says to keep the stack**, and do
-   it before your last turn: the runtime cap is a hard kill, and a killed agent leaves its containers,
-   its datadir and its builder running for whoever comes next. **No log archive is kept, so the commit
-   in step 3 is the only record** - write the evidence you want to survive into the commit (or the
-   roadmap item) *before* reaping.
+   it before your last turn. **No log archive is kept, so the commit in step 3 is the only record** -
+   commit the raw outputs and write what they show into the hand-back *before* reaping.
 </loop>
 
 <evidence>
