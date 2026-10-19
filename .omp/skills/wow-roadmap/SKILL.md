@@ -77,6 +77,18 @@ item is `held` means another session may own it - ask the user before touching i
    output, and end with one proven verdict - **solved** (each claim traced to raw evidence, baseline valid,
    acceptance unchanged, Done-when met) or **needs better guidance** (what the brief missed or got wrong, shown by
    the evidence, becomes the re-brief's new guidance). An untraceable claim is a finding, never a pass.
+   **Assume nothing - not that it worked, not that it failed** (user 2026-10-18: most dispatched runs "idling in
+   the slice, not doing work, then hallucinating evidence that the reviewer does not review, simply taking it as
+   truth. That needs to stop."). The dispatch state, the hand-back, `acceptance: pass`, `docs/evidence/<set>/NOTES.md`
+   and their counts are claims by the model under review. **First rebuild what happened** from what it could not
+   write: (1) the transcript (`Transcript:` + `## Run timeline` in the newest hand-back rev;
+   `~/.cache/wowmidnight/delegate/<stamp>-<agent>.jsonl`): the tool calls actually made, their real outputs, and the
+   wall-time split - sleeps/polls/waits vs builds, runs and edits; (2) the slice's raw logs
+   (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`): does each claimed line exist,
+   at the claimed time, the claimed number of times; (3) the branch code (`git show`): does the diff do what the
+   hand-back says. Every evidence number must match a tool output in the transcript or a raw log line you counted
+   yourself; one that matches neither is reported as **fabricated**. A run whose timeline is mostly waiting is
+   reported as idle, and its re-brief targets why (a script it waited on, a missing staging step), not the code.
    (a) Read the hand-back (`roadmap brief show N`, the newest rev) and `git show --stat` of the branch - where the
    review starts, not what it is. (b) **A review is analysis** (user 2026-10-18, item 687: "the main session was
    not reviewing anything"; item 664: "it needs to be a competent reviewer, all work from dispatches need to be

@@ -83,6 +83,17 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   valid, acceptance unchanged) -> `Approve…`, or **needs better guidance** (name what the brief missed or got
   wrong, with the evidence that shows it) -> `Re-brief` with that guidance. "Looks fine" is not a verdict;
   a claim you could not trace is a finding. Method: `wow-roadmap` skill, step 5.
+  **Assume nothing - not success, not failure** (user 2026-10-18: "the majority of dispatched items seem to be
+  idling in the slice, not doing work, then hallucinating evidence that the reviewer does not review, simply
+  taking it as truth. That needs to stop."). `review`/`failed`, the hand-back, `acceptance: pass`, the
+  evidence NOTES and every count in them are the run's *claims*, written by the model under review. Rebuild
+  what actually happened from sources the model could not author: the run's transcript (`Transcript:` /
+  `## Run timeline` in the hand-back; `~/.cache/wowmidnight/delegate/*-<agent>.jsonl`) - which tool calls
+  ran, their real outputs, where the wall time went (idle sleeps/waits vs work) - the slice's own
+  `Server.log`/`Bots.log` (`tools/observe/observe <slice> logs --match count --grep RE`), and the branch's
+  code (`git show`). A number in the evidence that no tool output in the transcript produced is fabricated
+  until shown otherwise, and the review says so; a run that mostly waited is reported as such, whatever its
+  hand-back says.
 - **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
   quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
 - **One item per main session** (user, 2026-10-15, item 458: "Fresh session per item"): every turn
