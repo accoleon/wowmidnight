@@ -57,7 +57,7 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
 - **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
   its expected output, what not to touch. A vague brief costs a second run and a review. A port brief
   carries the **source map** (file:line and function names in the source core, located by the main
-  session with `rg`), and a follow-up run's brief cites the previous run's `docs/evidence/<set>/NOTES.md`
+  session with `rg`), and a follow-up run's brief cites the previous run's hand-back rev (`roadmap brief show N --rev R`)
   (item 452: late source reads were 14-25% of slice context, and item 448's five runs re-read the same code).
   A **re-brief** states what the previous run actually did (from its transcript, the slice's logs and the
   diff, not its hand-back) and what the new brief changes because of it (user 2026-10-19).
@@ -81,8 +81,8 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   a claim you could not trace is a finding. Method: `wow-roadmap` skill, step 5.
   **Assume nothing - not success, not failure** (user 2026-10-18: "the majority of dispatched items seem to be
   idling in the slice, not doing work, then hallucinating evidence that the reviewer does not review, simply
-  taking it as truth. That needs to stop."). `review`/`failed`, the hand-back, `acceptance: pass`, the
-  evidence NOTES and every count in them are the run's *claims*, written by the model under review. Rebuild
+  taking it as truth. That needs to stop."). `review`/`failed`, the hand-back, `acceptance: pass` and every
+  count in them are the run's *claims*, written by the model under review. Rebuild
   what actually happened from sources the model could not author: the run's transcript (`Transcript:` /
   `## Run timeline` in the hand-back; `~/.cache/wowmidnight/delegate/*-<agent>.jsonl`) - which tool calls
   ran, their real outputs, where the wall time went (idle sleeps/waits vs work) - the slice's own

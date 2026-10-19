@@ -3036,7 +3036,7 @@ def _prompt_context(root):
         return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
     if d and d["state"] == "review":
         return head + (f"dispatch=review -> You are the critical reviewer; assume nothing (not success, not failure): the "
-                       f"hand-back/NOTES/acceptance are the run's claims. Rebuild what happened from its transcript (tool "
+                       f"hand-back/acceptance are the run's claims. Rebuild what happened from its transcript (tool "
                        f"calls, real outputs, idle vs work), the slice's raw logs and the diff; an evidence number no tool "
                        f"output produced is fabricated (wow-roadmap step 5). PROVE it solved or needing better guidance "
                        f"(name what the brief missed; a re-brief states what this run actually did and what the new brief changes "

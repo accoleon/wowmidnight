@@ -79,16 +79,16 @@ switching specs".
   **A bot that misbehaves is a framework defect, never a bot to avoid or patch** (user 2026-10-19, item 571:
   "there are no 'broken' bots"). When a bot does what the code should not let it (an L18 bot with goal `none`
   running no steps; an Alliance bot dying again and again in Undercity), read its lines, say **why** from the
-  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in NOTES and the
-  hand-back's **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
-- **When the brief's method cannot be done, stop.** Commit what exists, write NOTES.md (what failed, the
-  exact read that shows it), hold the stack and hand back with **Blockers** filled in. Never switch to
+  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in the hand-back's
+  **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
+- **When the brief's method cannot be done, stop.** Commit what exists, hold the stack and hand back with
+  **Blockers** filled in (what failed, the exact read that shows it). Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
   brief did not name is rejected and costs a second run.
 - **A run thinks about its results; it is not a script runner** (user 2026-10-18, item 687 audit: "the subagents
   don't thinking or reading the results or code or making changes, and the main session was not reviewing
   anything"). Item 687 runs 2-7 were 218 minutes of wall time with 1-5 minutes of model activity each: the agent
-  started a batch, slept until it ended, wrote the counts into NOTES and handed back. Nobody read a failing trace
+  started a batch, slept until it ended, wrote the counts into the hand-back. Nobody read a failing trace
   against the LibRover source, and the 10-case gate (about a minute of game time) failed in every run while
   116 minutes went to full-A batches and 61 to re-routing an unchanged offline diff side - all discarded. So:
   run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
@@ -134,7 +134,7 @@ The ops you need, so no turn goes to `--help`/`--ops`/README greps (item 452: 8%
 
 <loop>
 **Read the brief's pointers first**: when it cites a source map (file:line) or a previous run's
-`NOTES.md`, start there instead of re-searching the code.
+hand-back rev (`tools/roadmap/roadmap brief show N --rev R`), start there instead of re-searching the code.
 
 **Batch your calls**: independent reads, probes and `db`/`logs` queries belong in one turn - every
 extra turn costs a full model round trip, which is half of a slice's wall clock. Reproduce first, then
@@ -186,14 +186,15 @@ fix, then re-run the same command to prove the change.
    `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
    session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
    **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
-   Before the hold, write `docs/evidence/<set>/NOTES.md` in the tree and commit it: what you found
-   and where (file:line, the functions, the DB rows), what was tried and failed, and what is left. A
+   Your report is the hand-back rev in the roadmap, never a prose or markdown file in the tree (user
+   2026-10-19, item 732: no NOTES.md): what you found and where (file:line, the functions, the DB
+   rows), what was tried and failed, what is left, and the paths of the raw outputs you committed. A
    follow-up run of the same item gets it in its brief (item 448 took five runs, each re-reading the
    same code).
    Do this before your last turn: the runtime cap is a hard kill, and a killed agent leaves its
    containers, its datadir and its builder running for whoever comes next. **No log archive is kept,
-   so the commit in step 3 is the only record** - write the evidence you want to survive into the
-   commit (or the roadmap item) *before* handing back.
+   so the commit in step 3 is the only record** - commit the raw outputs and write what they show into
+   the hand-back *before* handing back.
 </loop>
 
 <evidence>

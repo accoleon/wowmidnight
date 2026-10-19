@@ -130,16 +130,16 @@ switching specs".
   **A bot that misbehaves is a framework defect, never a bot to avoid or patch** (user 2026-10-19, item 571:
   "there are no 'broken' bots"). When a bot does what the code should not let it (an L18 bot with goal `none`
   running no steps; an Alliance bot dying again and again in Undercity), read its lines, say **why** from the
-  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in NOTES and the
-  hand-back's **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
-- **When the brief's method cannot be done, stop.** Commit what exists, write NOTES.md (what failed, the
-  exact read that shows it), hold the stack and hand back with **Blockers** filled in. Never switch to
+  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in the hand-back's
+  **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
+- **When the brief's method cannot be done, stop.** Commit what exists, hold the stack and hand back with
+  **Blockers** filled in (what failed, the exact read that shows it). Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
   brief did not name is rejected and costs a second run.
 - **A run thinks about its results; it is not a script runner** (user 2026-10-18, item 687 audit: "the subagents
   don't thinking or reading the results or code or making changes, and the main session was not reviewing
   anything"). Item 687 runs 2-7 were 218 minutes of wall time with 1-5 minutes of model activity each: the agent
-  started a batch, slept until it ended, wrote the counts into NOTES and handed back. Nobody read a failing trace
+  started a batch, slept until it ended, wrote the counts into the hand-back. Nobody read a failing trace
   against the LibRover source, and the 10-case gate (about a minute of game time) failed in every run while
   116 minutes went to full-A batches and 61 to re-routing an unchanged offline diff side - all discarded. So:
   run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
