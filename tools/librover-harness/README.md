@@ -40,3 +40,12 @@ and the Lua round trip. Details, override coverage and limits: NOTES.md "686".
 a console line, or `!` + a host command; `{target} {char} {case_id} {map} {x} {y} {z}` substituted) + `--settle S`. The staged set is
 `staged-687.txt`; a staging recipe, e.g. `--before '!./client.sh {target} type ".go xyz {x} {y} {z} {map}"' --before '!./client.sh {target} type ".go xyz {x} {y}"'`
 (the second snaps a z=0 start to the ground).
+
+**Zone texts** (item 687): LibRover tags the start node with `GetZoneText`/`GetRealZoneText`/`GetSubZoneText`/`GetMinimapZoneText`
+(LibRover-1.0.lua:2887-2890) and files it into a zonematch region by them when the player cannot fly there (Region.lua:65-79).
+The cases do not carry them (frozen), so `client-oracle zones CASES_DIR --target SLICE --char GM [--ids F] [--resume]` teleports
+the GM character to each distinct start (default: the two `.go xyz` lines above), asks the `rzone` verb and writes the sidecar
+`zones-<set>.json` here (`{case_id: {zone, realzone, subzone, minizone, indoors, at}}`, rewritten after every start; a start
+the teleport missed -> `zones-<set>.errors.jsonl`, no entry). `preload` merges it as `case.zones` (`--no-zones` leaves it out) and
+`harness` reads every `zones-*.json` too (`HARNESS_NO_ZONES=1` ignores them), so both oracles answer the same texts; a case with no
+entry answers `""` on both sides.

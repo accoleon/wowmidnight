@@ -7,6 +7,7 @@
 --   route <case_id>   start an async job, reply at once {"job":"<n>","state":"running"}
 --   rpoll <job>       {"job","state":"running|done|error","route":{...},"err":...,"elapsed_s","why":...,"trace":[...]}
 --   rcases            {"count":N,"set":"<name>","faction":"A|H","dispatch":"off|early|late","dispatched":[...]}
+--   rzone             {"zone","realzone","subzone","minizone","indoors","map","x","y","z"} - the REAL character's (item 687)
 --
 -- The case profile is NEVER in a request (the .wth request limit is 255 bytes); it is read from the
 -- SavedVariables table WowTestHarnessRover.cases[case_id], preloaded by
@@ -341,6 +342,15 @@ function Rover.Install(case, Lib, ZGV, staged)
 		P.set(C_Map, "GetPlayerMapPosition", function() return CreateVector2D(u, v) end)
 		P.set(C_Map, "GetBestMapForUnit", function() return ui end)
 		P.set(Lib, "GetPlayerPosition", function() return u, v, ui end)
+		-- zone texts (item 687): LibRover tags the start node with them (LibRover-1.0.lua:2887-2890) and Region.lua:72-79
+		-- puts it in a zonematch region by them when the player cannot fly there, so the real character's zone would
+		-- pin the start into the wrong region. case.zones is the sidecar the client measured at the start (`client-oracle
+		-- zones`, merged by preload); without it "" (the offline stubs' answer, stubs.lua)
+		local z = case.zones or {}
+		P.set(_G, "GetZoneText", function() return z.zone or "" end)
+		P.set(_G, "GetRealZoneText", function() return z.realzone or "" end)
+		P.set(_G, "GetSubZoneText", function() return z.subzone or "" end)
+		P.set(_G, "GetMinimapZoneText", function() return z.minizone or "" end)
 	end
 	-- fixed defaults: on the ground, not on a taxi, nothing mounted (docs/librover-port.md section 10)
 	P.set(_G, "UnitOnTaxi", no)
@@ -554,6 +564,14 @@ local function verbRcases()
 	return r
 end
 
+-- the real character's zone texts and position, for the zones sidecar (item 687); refused while a job overrides them
+local function verbRzone()
+	if active then return { ok = false, err = "busy" } end
+	local x, y, z, m = UnitPosition("player")
+	return { zone = GetZoneText() or "", realzone = GetRealZoneText() or "", subzone = GetSubZoneText() or "",
+		minizone = GetMinimapZoneText() or "", indoors = IsIndoors() and true or false, map = m, x = x, y = y, z = z }
+end
+
 -- a verb returns {ok = false, err = ...} to answer ok=0 (RPC.lua turns it into the 0 prefix)
 local function wrap(fn) return fn end
 
@@ -561,6 +579,7 @@ if WTH.RPC and WTH.RPC.Register then
 	WTH.RPC.Register("route", wrap(verbRoute))
 	WTH.RPC.Register("rpoll", wrap(verbRpoll))
 	WTH.RPC.Register("rcases", wrap(verbRcases))
+	WTH.RPC.Register("rzone", wrap(verbRzone))
 end
-Rover.verbs = { route = verbRoute, rpoll = verbRpoll, rcases = verbRcases }
+Rover.verbs = { route = verbRoute, rpoll = verbRpoll, rcases = verbRcases, rzone = verbRzone }
 Rover.jobs = function() return jobs end

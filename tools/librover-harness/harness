@@ -145,8 +145,27 @@ def to_lua(lua, v):
 
 # ---------------------------------------------------------------------------------------------------------------------
 
+_ZONES: dict | None = None
+
+
+def zones_sidecar() -> dict:
+    """case_id -> the start's zone texts the client measured (`client-oracle zones`), from every zones-*.json beside
+    this tool; the cases themselves stay frozen (item 687). HARNESS_NO_ZONES=1 ignores them (the pre-687 "" answer)."""
+    global _ZONES
+    if _ZONES is None:
+        _ZONES = {}
+        if not os.environ.get("HARNESS_NO_ZONES"):
+            for f in sorted(HERE.glob("zones-*.json")):
+                _ZONES.update(json.loads(f.read_text()))
+    return _ZONES
+
+
 def run_case(case: dict, log, raw_instances: bool = False) -> dict:
     from lupa.luajit21 import LuaRuntime
+
+    if "zones" not in case and (z := zones_sidecar().get(case.get("id"))):
+        case = {**case, "zones": z}
+        log(f"zones (sidecar): {z.get('zone')!r} / {z.get('subzone')!r}")
 
     root = find_root(ADDON_REL)
     addon = root / ADDON_REL

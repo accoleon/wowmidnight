@@ -83,6 +83,8 @@ isevent` + `ZGV:FindEvent` (case `world.active_events`, upper-cased like `Parser
 `player.bind` on its map), `C_Map.GetMapInfo/GetMapChildrenInfo/GetWorldPosFromMapPos/GetMapWorldSize/GetMapLevels`
 (UiMap, UiMapAssignment, ContentTuning min/max level), `ZGV.GetMapInfo/GetMapContinent/GetMapNameByID`,
 `ZGV.MapCoords.Mdist/MAPDATA`.
+Zone texts (`GetZoneText/GetRealZoneText/GetSubZoneText/GetMinimapZoneText`): the case's `zones` from the
+`zones-<set>.json` sidecar the client measured (`client-oracle zones`, item 687), else `""`.
 Defaulted ("false/zero", s4a last rows): on ground (`UnitOnTaxi/IsFlying/IsSwimming/IsSubmerged/IsIndoors` false,
 `GetUnitSpeed` 0,7,7,4.72), `C_PlayerInfo.GetGlidingInfo` false, reputation zero (`C_Reputation.GetFactionDataByID`, `ZGV:GetReputation`), `GetAchievementInfo`
 not earned, covenants false, `C_Traits.GetConfigIDByTreeID` nil, no house (`C_Housing`, `C_HousingNeighborhood`,
@@ -214,7 +216,7 @@ load, hence the per-faction character and `faction_mismatch`; a user Zygor trave
 `taxinodeID` only; `z` of intermediate hop points is 0 as in the harness.
 
 Left for 687: the C_Map world vector order (resolved 2026-10-18, item 687 run 5: it is TC order `x = TC x, y = TC y`; the swapped
-assumption mirrored every override destination across x=y, so no-riding cases came back 'Destination unreachable'); the real `C_Map.GetMapPosFromWorldPos` picking the UiMap the harness' `world_to_ui` heuristic picked; reply paging
+assumption mirrored every override destination across x=y, so no-riding cases came back 'Destination unreachable'); the zone texts (found in the run 7 review: Rover.lua left the four zone-text APIs real, so a no-riding override start was filed into the zonematch region of wherever the character stood - LibRover-1.0.lua:2887-2890, Region.lua:65-79 - and came back 'Destination unreachable'; both oracles now answer the measured sidecar, item 687); the real `C_Map.GetMapPosFromWorldPos` picking the UiMap the harness' `world_to_ui` heuristic picked; reply paging
 if a route exceeds the cap; running set-v1 and diffing `lua~client`.
 
 ## 713 (taxi oracle: LibTaxi:Startup runs)
