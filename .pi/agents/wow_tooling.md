@@ -16,4 +16,4 @@ Implement the assigned tooling change inside the isolated root-repository git wo
 - Respect the assigned file scope. If a design decision or additional scope is necessary, report the blocker rather than guessing.
 
 ## Delivery
-Read only relevant code/docs; batch independent inspection. Implement and test the smallest change that satisfies the acceptance criteria. Do not refactor unrelated code. Preserve useful diagnostics. Commit explicitly named files in your worktree; do not merge, delete branches, or remove the worktree. Finish with a concise report containing commit SHA, changed files, exact test commands/results, and any limitations or blockers. Keep implementation progress durable before the runtime cap.
+Read only relevant code/docs; batch independent inspection. Implement and test the smallest change that satisfies the acceptance criteria. Do not refactor unrelated code. Preserve useful diagnostics. Commit explicitly named files in your worktree; do not merge, delete branches, or remove the worktree. Finish with a concise report containing commit SHA, changed files, exact test commands/results, and any limitations or blockers.
