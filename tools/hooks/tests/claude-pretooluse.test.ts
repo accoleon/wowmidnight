@@ -202,6 +202,9 @@ describe("queue add approval guard (item 664)", () => {
   test("the approvals ledger is not the model's to write", () => {
     expect(denied(bash("echo x >> /r/roadmap/approvals.jsonl", []))).toContain("approval-guard");
     expect(bash("tail -3 /r/roadmap/approvals.jsonl", [])).toBeUndefined();
+    expect(bash("tail -n 2 /r/roadmap/approvals.jsonl 2>&1 | cut -c1-200; tools/roadmap/roadmap record 1 --append-evidence x 2>&1", [])).toBeUndefined();
+    expect(denied(bash("tee -a /r/roadmap/approvals.jsonl < x", []))).toContain("approval-guard");
+    expect(denied(bash("rm -f /r/roadmap/approvals.jsonl", []))).toContain("approval-guard");
     const w = decide({ cwd: root, tool_name: "Write", tool_input: { file_path: "/r/roadmap/approvals.jsonl", content: "" } }, root);
     expect(denied(w)).toContain("approval-guard");
   });
