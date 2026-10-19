@@ -41,6 +41,15 @@ item is `held` means another session may own it - ask the user before touching i
 
 1. **No brief, or a weak one** (`no brief`, `check FAIL`): grill the user, write the brief (always the main session:
    `roadmap brief set N --file F`, gate `roadmap brief check N --agent A`). Never delegate writing the brief.
+   **Dependencies come first** (item 571, user 2026-10-19: "i asked to be grilled so why this simple workflow
+   issue was never detected?"). Before any design question, name every subsystem the acceptance *uses*, not
+   only the one it changes: travel/routing (a bot that walks anywhere), death recovery, goals/guide selection,
+   the pool, LFG. For each one, run `tools/roadmap/roadmap search '<subsystem re>'`, then read the open items
+   it lists and the known defects in `docs/traps.md` for it. Put every open blocker in the first
+   AskUserQuestion round ("wait on N" vs "proceed"), and on "wait" record it with `roadmap record N
+   --depends-on M` and park the item. Item 571's errand trips needed routing while 617/678/690 were open
+   and 622 had triaged the Undercity portal loop the same day. Nobody asked, and 20+ brief revs went on a
+   test that could not pass.
    A **slice** item's grilling always asks these four (item 626; user 2026-10-16: "The observable, The staged
    state, The counterfactual, Time budget"): **the observable** - the exact log/console/db line that proves it;
    **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the line
