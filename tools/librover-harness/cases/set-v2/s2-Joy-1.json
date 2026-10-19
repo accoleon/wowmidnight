@@ -3,14 +3,14 @@
  "purpose": "Joy (L30 KulTiran Hunter) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": -567.117,
-  "y": 2426.39,
-  "z": 452.736,
+  "x": -1927.53,
+  "y": 4127.0,
+  "z": 526.324,
   "ui": {
-   "area": 13764,
+   "area": 13781,
    "m": 2023,
-   "x": 0.5802,
-   "y": 0.3939
+   "x": 0.3558,
+   "y": 0.6632
   }
  },
  "dest": {
@@ -180,8 +180,8 @@
   ],
   "active_quests": [
    66022,
-   66023,
-   66024,
+   66222,
+   66655,
    70174
   ],
   "known_taxi_nodes": [
@@ -446,7 +446,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

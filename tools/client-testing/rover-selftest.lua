@@ -153,8 +153,8 @@ local Lib = {
 	nodes = {
 		taxi = {
 			{ name = "Stormwind", taxinodeID = 2, known = false },
-			{ name = "Elsewhere", taxinodeID = 99 },          -- known stays nil
-			{ name = "Orgrimmar", taxinodeID = 23, known = true },
+			{ name = "Elsewhere", taxinodeID = 99 },          -- unscanned (nil) on the real character
+			{ name = "Orgrimmar", taxinodeID = 23, known = true },   -- the real character's, not the profile's
 		},
 		inn = { { name = "Trade District Inn", m = 1, x = 0.5, y = 0.5 } },
 	},
@@ -352,7 +352,8 @@ do
 	check(C_DateAndTime.GetCurrentCalendarTime().year == 2026 and GetServerTime() == os.time({ year = 2026, month = 10, day = 17, hour = 12, min = 0, sec = 0 }),
 		"world.time_utc drives the calendar and GetServerTime")
 	local k = taxiKnown()
-	check(k[1] == true and k[2] == nil and k[3] == true, "taxi: only the profile's node is marked known during the job")
+	check(k[1] == true and k[2] == false and k[3] == false,
+		"taxi: the profile's node is known, every other node unknown (not the real character's) during the job")
 
 	ok, r = rpc("rpoll", "1")
 	check(ok and r.state == "running" and r.route == nil, "rpoll: running before the Lib answers")

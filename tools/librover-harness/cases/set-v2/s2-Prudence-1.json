@@ -3,14 +3,14 @@
  "purpose": "Prudence (L30 KulTiran Druid) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": -726.212,
-  "y": 2479.61,
-  "z": 431.072,
+  "x": 619.107,
+  "y": 1994.82,
+  "z": 348.07,
   "ui": {
-   "area": 13645,
+   "area": 13766,
    "m": 2023,
-   "x": 0.5732,
-   "y": 0.4254
+   "x": 0.6372,
+   "y": 0.1591
   }
  },
  "dest": {
@@ -55,6 +55,7 @@
    "157672": 1,
    "157673": 1,
    "157787": 1,
+   "193858": 1,
    "240161": 4
   },
   "completed_quests": [
@@ -176,8 +177,10 @@
    71022
   ],
   "active_quests": [
+   65891,
+   66022,
    70174,
-   70730
+   70721
   ],
   "known_taxi_nodes": [
    2,
@@ -434,6 +437,7 @@
   },
   "auras": [
    768,
+   1126,
    48629,
    449864
   ]
@@ -441,7 +445,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

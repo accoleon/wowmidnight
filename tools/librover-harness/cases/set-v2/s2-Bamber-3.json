@@ -3,14 +3,14 @@
  "purpose": "Bamber (L38 EarthenDwarf Paladin) from its live position to guide step 34 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Thousand Needles (15-70) (fill step)",
  "start": {
   "map": 1,
-  "x": 6870.05,
-  "y": -2380.43,
-  "z": 553.724,
+  "x": 6860.36,
+  "y": -2381.78,
+  "z": 553.615,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2258,
-   "y": 0.4692
+   "x": 0.226,
+   "y": 0.4716
   }
  },
  "dest": {
@@ -414,7 +414,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

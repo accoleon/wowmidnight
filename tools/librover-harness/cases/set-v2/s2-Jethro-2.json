@@ -3,14 +3,14 @@
  "purpose": "Jethro (L46 KulTiran Monk) from its live position to guide step 11 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70)",
  "start": {
   "map": 1643,
-  "x": 2279.44,
-  "y": -251.935,
-  "z": 74.592,
+  "x": 2760.14,
+  "y": 385.489,
+  "z": 33.157,
   "ui": {
-   "area": 9952,
+   "area": 9423,
    "m": 942,
-   "x": 0.6334,
-   "y": 0.762
+   "x": 0.5211,
+   "y": 0.635
   }
  },
  "dest": {
@@ -172,9 +172,11 @@
   ],
   "active_quests": [
    49703,
+   50157,
+   50158,
    51401,
    51490,
-   52796
+   52067
   ],
   "known_taxi_nodes": [
    2,
@@ -429,7 +431,10 @@
    3134,
    3168
   ],
-  "cooldowns": {},
+  "cooldowns": {
+   "115203": 43.0,
+   "443028": 31.0
+  },
   "bind": {
    "map": 1643,
    "x": 1072.03,
@@ -437,15 +442,14 @@
    "z": 9.70013
   },
   "auras": [
-   130092,
    130866,
-   406095
+   451297
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -1,28 +1,28 @@
 {
  "id": "s2-Alletra-1",
- "purpose": "Alletra (L12 Dracthyr Warlock) from its live position to guide step 267 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Alletra (L12 Dracthyr Warlock) from its live position to guide step 543 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
  "start": {
   "map": 2444,
-  "x": -4123.32,
-  "y": 4383.97,
-  "z": 35.136,
+  "x": -2497.15,
+  "y": 6259.94,
+  "z": -0.118,
   "ui": {
-   "area": 13838,
-   "m": 2024,
-   "x": 0.1019,
-   "y": 0.4404
+   "area": 15105,
+   "m": 2239,
+   "x": 0.697,
+   "y": 0.8392
   }
  },
  "dest": {
   "map": 2444,
-  "x": -4137.44,
-  "y": 4661.94,
+  "x": -3460.97,
+  "y": -907.011,
   "z": 0.0,
   "ui": {
-   "area": 13886,
+   "area": 13892,
    "m": 2024,
-   "x": 0.0764,
-   "y": 0.4423
+   "x": 0.5879,
+   "y": 0.3491
   }
  },
  "player": {
@@ -313,9 +313,7 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "104773": 84.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2785,
    "x": 5723.88,
@@ -329,7 +327,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

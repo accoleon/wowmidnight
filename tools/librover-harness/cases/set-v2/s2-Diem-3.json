@@ -1,28 +1,28 @@
 {
  "id": "s2-Diem-3",
- "purpose": "Diem (L13 Pandaren DeathKnight) from its live position to guide step 257 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone) (fill step)",
+ "purpose": "Diem (L13 Pandaren DeathKnight) from its live position to guide step 15 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70) (fill step)",
  "start": {
   "map": 2444,
-  "x": -4236.07,
-  "y": 4337.2,
-  "z": 18.231,
+  "x": -1967.88,
+  "y": 6864.48,
+  "z": 0.0,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.1062,
-   "y": 0.4559
+   "area": 15115,
+   "m": 2239,
+   "x": 0.5518,
+   "y": 0.6486
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -4141.07,
-  "y": 4681.54,
+  "map": 1116,
+  "x": 1907.11,
+  "y": 237.104,
   "z": 0.0,
   "ui": {
-   "area": 13886,
-   "m": 2024,
-   "x": 0.0746,
-   "y": 0.4428
+   "area": 7078,
+   "m": 582,
+   "x": 0.4518,
+   "y": 0.4045
   }
  },
  "player": {
@@ -323,23 +323,23 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "1249658": 39.0,
-   "439843": 35.0,
-   "51271": 25.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2297,
    "x": 481.803,
    "y": -2124.66,
    "z": 840.857
   },
-  "auras": []
+  "auras": [
+   130092,
+   384557,
+   406095
+  ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -1,28 +1,28 @@
 {
  "id": "s2-Eithne-1",
- "purpose": "Eithne (L20 Dwarf Mage) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
+ "purpose": "Eithne (L20 Dwarf Mage) from its live position to guide step 23 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": -567.171,
-  "y": 2426.13,
-  "z": 452.807,
+  "x": -2061.77,
+  "y": 4459.16,
+  "z": 548.143,
   "ui": {
-   "area": 13764,
+   "area": 13781,
    "m": 2023,
-   "x": 0.5803,
-   "y": 0.3939
+   "x": 0.312,
+   "y": 0.6898
   }
  },
  "dest": {
   "map": 2444,
-  "x": -2166.17,
-  "y": 6151.92,
+  "x": -900.649,
+  "y": 5681.74,
   "z": 0.0,
   "ui": {
-   "area": 15126,
+   "area": 15105,
    "m": 2239,
-   "x": 0.7229,
-   "y": 0.72
+   "x": 0.8358,
+   "y": 0.2643
   }
  },
  "player": {
@@ -56,6 +56,7 @@
    "187758": 1,
    "187759": 1,
    "187762": 1,
+   "194447": 1,
    "240161": 4
   },
   "completed_quests": [
@@ -153,8 +154,8 @@
   ],
   "active_quests": [
    66022,
-   66023,
-   66024,
+   66222,
+   66656,
    70174
   ],
   "known_taxi_nodes": [
@@ -419,7 +420,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

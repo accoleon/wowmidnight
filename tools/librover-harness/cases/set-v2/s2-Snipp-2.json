@@ -1,28 +1,28 @@
 {
  "id": "s2-Snipp-2",
- "purpose": "Snipp (L17 Gnome Warlock) from its live position to guide step 515 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Intro & The Waking Shores (Full Zone)",
+ "purpose": "Snipp (L17 Gnome Warlock) from its live position to guide step 93 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Thaldraszus (Full Zone)",
  "start": {
   "map": 2444,
-  "x": -4460.89,
-  "y": 4020.99,
-  "z": 0.233,
+  "x": -3472.22,
+  "y": 2979.37,
+  "z": 181.623,
   "ui": {
-   "area": 13837,
+   "area": 13646,
    "m": 2024,
-   "x": 0.1353,
-   "y": 0.4869
+   "x": 0.2309,
+   "y": 0.3507
   }
  },
  "dest": {
   "map": 2444,
-  "x": 1817.54,
-  "y": 485.249,
+  "x": -1454.3,
+  "y": -1020.35,
   "z": 0.0,
   "ui": {
-   "area": 13728,
-   "m": 2022,
-   "x": 0.5226,
-   "y": 0.6682
+   "area": 13813,
+   "m": 2025,
+   "x": 0.4088,
+   "y": 0.8386
   }
  },
  "player": {
@@ -387,7 +387,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

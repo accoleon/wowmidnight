@@ -1,28 +1,28 @@
 {
  "id": "s2-Dezar-2",
- "purpose": "Dezar (L13 Dracthyr Hunter) from its live position to guide step 283 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Dezar (L13 Dracthyr Hunter) from its live position to guide step 11 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70)",
  "start": {
   "map": 2444,
-  "x": -3851.26,
-  "y": 4579.26,
+  "x": -1966.99,
+  "y": 6863.15,
   "z": 0.0,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.084,
-   "y": 0.4029
+   "area": 15115,
+   "m": 2239,
+   "x": 0.5521,
+   "y": 0.6483
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -2703.2,
-  "y": 3454.52,
+  "map": 1116,
+  "x": 2012.75,
+  "y": 446.35,
   "z": 0.0,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.1873,
-   "y": 0.2447
+   "area": 7078,
+   "m": 582,
+   "x": 0.1456,
+   "y": 0.173
   }
  },
  "player": {
@@ -318,9 +318,7 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "109304": 40.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2785,
    "x": 5723.88,
@@ -328,13 +326,15 @@
    "z": 251.048
   },
   "auras": [
-   366646
+   130092,
+   366646,
+   406095
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -1,28 +1,28 @@
 {
  "id": "s1-D-Flannan-6",
- "purpose": "class D failure: bot Flannan hop 111 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 1 of Leveling Guides\\\\Classic (1-70)\\\\Eastern Kingdoms\\\\Eastern Plaguelands (15-70) on hop dest map 1",
+ "purpose": "class D failure: bot Flannan hop 111 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 4 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Thaldraszus (Full Zone) on hop dest map 1",
  "start": {
   "map": 2444,
-  "x": -74.619,
-  "y": 4005.35,
-  "z": 31.994,
+  "x": -124.723,
+  "y": -528.985,
+  "z": 784.625,
   "ui": {
-   "area": 13645,
-   "m": 2023,
-   "x": 0.3719,
-   "y": 0.2964
+   "area": 13876,
+   "m": 2025,
+   "x": 0.3603,
+   "y": 0.6416
   }
  },
  "dest": {
-  "map": 0,
-  "x": 2736.67,
-  "y": -2452.78,
+  "map": 2444,
+  "x": 309.761,
+  "y": -1044.34,
   "z": 0.0,
   "ui": {
-   "area": 2619,
-   "m": 23,
-   "x": 0.041,
-   "y": 0.36
+   "area": 14489,
+   "m": 2112,
+   "x": 0.5816,
+   "y": 0.3511
   }
  },
  "player": {
@@ -129,11 +129,7 @@
    28569,
    65436
   ],
-  "active_quests": [
-   66112,
-   69965,
-   70135
-  ],
+  "active_quests": [],
   "known_taxi_nodes": [
    2,
    4,
@@ -396,7 +392,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

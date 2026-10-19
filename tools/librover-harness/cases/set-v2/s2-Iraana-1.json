@@ -3,14 +3,14 @@
  "purpose": "Iraana (L38 Draenei Mage) from its live position to guide step 58 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6864.17,
-  "y": -2382.27,
-  "z": 553.418,
+  "x": 6844.25,
+  "y": -2387.15,
+  "z": 552.165,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2261,
-   "y": 0.4706
+   "x": 0.2269,
+   "y": 0.4755
   }
  },
  "dest": {
@@ -512,7 +512,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

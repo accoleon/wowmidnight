@@ -3,14 +3,14 @@
  "purpose": "Everard (L90 Human Mage) from its live position to guide step 5 of Leveling Guides\\\\Midnight (80-90)\\\\Full Zones (Story + Side Quests)\\\\Voidstorm (Full Zone)",
  "start": {
   "map": 0,
-  "x": 9138.89,
-  "y": -4853.6,
-  "z": 6.394,
+  "x": 9151.8,
+  "y": -4823.01,
+  "z": 4.732,
   "ui": {
    "area": 16099,
    "m": 2393,
-   "x": 0.541,
-   "y": 0.3389
+   "x": 0.5301,
+   "y": 0.332
   }
  },
  "dest": {
@@ -683,7 +683,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

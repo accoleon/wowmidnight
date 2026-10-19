@@ -3,14 +3,14 @@
  "purpose": "677 Ironforge loop: Etash at the live position to Blasted Lands step 36; gameobject 195141 at map 0 (-4606,-929,501) must not trap the route",
  "start": {
   "map": 0,
-  "x": -4647.3,
-  "y": -940.274,
-  "z": 499.101,
+  "x": -4640.8,
+  "y": -938.094,
+  "z": 502.633,
   "ui": {
-   "area": 1,
-   "m": 27,
-   "x": 0.6284,
-   "y": 0.2161
+   "area": 1537,
+   "m": 87,
+   "x": 0.284,
+   "y": 0.1356
   }
  },
  "dest": {
@@ -430,7 +430,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

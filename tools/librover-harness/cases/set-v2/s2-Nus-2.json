@@ -3,14 +3,14 @@
  "purpose": "Nus (L23 Draenei Warrior) from its live position to guide step 5 of Leveling Guides\\\\Classic (1-70)\\\\Eastern Kingdoms\\\\Blasted Lands (15-70)",
  "start": {
   "map": 0,
-  "x": -4627.46,
-  "y": -933.16,
-  "z": 500.865,
+  "x": -4625.92,
+  "y": -932.653,
+  "z": 500.448,
   "ui": {
    "area": 1,
    "m": 27,
-   "x": 0.6269,
-   "y": 0.2101
+   "x": 0.6268,
+   "y": 0.2096
   }
  },
  "dest": {
@@ -479,7 +479,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

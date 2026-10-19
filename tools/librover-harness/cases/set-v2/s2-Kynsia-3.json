@@ -1,28 +1,28 @@
 {
  "id": "s2-Kynsia-3",
- "purpose": "Kynsia (L64 NightElf Priest) from its live position to guide step 13 of Leveling Guides\\\\Wrath of the Lich King (10-70)\\\\Icecrown (25-70) (fill step)",
+ "purpose": "Kynsia (L64 NightElf Priest) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone) (fill step)",
  "start": {
   "map": 2222,
-  "x": -2901.31,
-  "y": 5648.32,
-  "z": 4064.76,
+  "x": -2575.33,
+  "y": 3383.82,
+  "z": 4805.21,
   "ui": {
-   "area": 11016,
-   "m": 1525,
-   "x": 0.6697,
-   "y": 0.6816
+   "area": 0,
+   "m": 1550,
+   "x": 0.3802,
+   "y": 0.5531
   }
  },
  "dest": {
-  "map": 571,
-  "x": 6728.92,
-  "y": 522.4,
+  "map": 2444,
+  "x": -3722.27,
+  "y": 473.524,
   "z": 0.0,
   "ui": {
-   "area": 4506,
-   "m": 118,
-   "x": 0.7848,
-   "y": 0.6453
+   "area": 13834,
+   "m": 2024,
+   "x": 0.4611,
+   "y": 0.3851
   }
  },
  "player": {
@@ -378,9 +378,7 @@
    28714,
    28749
   ],
-  "active_quests": [
-   56942
-  ],
+  "active_quests": [],
   "known_taxi_nodes": [
    2,
    4,
@@ -634,16 +632,13 @@
    "z": 1326.57
   },
   "auras": [
-   21562,
-   130092,
-   232698,
-   406095
+   404468
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -3,14 +3,14 @@
  "purpose": "Angie (L29 Gnome Hunter) from its live position to guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister",
  "start": {
   "map": 2444,
-  "x": 3582.14,
-  "y": -1457.2,
-  "z": 91.328,
+  "x": 901.699,
+  "y": 2530.95,
+  "z": 48.493,
   "ui": {
-   "area": 13939,
+   "area": 13734,
    "m": 2022,
-   "x": 0.766,
-   "y": 0.3366
+   "x": 0.2663,
+   "y": 0.8403
   }
  },
  "dest": {
@@ -189,7 +189,9 @@
    71022
   ],
   "active_quests": [
-   70123
+   66112,
+   69965,
+   70135
   ],
   "known_taxi_nodes": [
    2,
@@ -454,7 +456,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

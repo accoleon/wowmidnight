@@ -1,28 +1,28 @@
 {
  "id": "s2-Rilly-3",
- "purpose": "Rilly (L37 Gnome Mage) from its live position to guide step 397 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone) (fill step)",
+ "purpose": "Rilly (L37 Gnome Mage) from its live position to guide step 14 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Intro & The Waking Shores (Full Zone) (fill step)",
  "start": {
-  "map": 2444,
-  "x": 3533.05,
-  "y": -1466.5,
-  "z": 93.633,
+  "map": 0,
+  "x": -5250.89,
+  "y": -563.18,
+  "z": 401.414,
   "ui": {
-   "area": 13939,
-   "m": 2022,
-   "x": 0.7671,
-   "y": 0.3458
+   "area": 1,
+   "m": 27,
+   "x": 0.5514,
+   "y": 0.401
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -3165.55,
-  "y": -1659.34,
+  "map": 0,
+  "x": -8640.56,
+  "y": 1328.33,
   "z": 0.0,
   "ui": {
-   "area": 13836,
-   "m": 2024,
-   "x": 0.657,
-   "y": 0.3084
+   "area": 4411,
+   "m": 84,
+   "x": 0.2271,
+   "y": 0.5566
   }
  },
  "player": {
@@ -504,15 +504,13 @@
   },
   "auras": [
    1459,
-   80653,
-   130092,
-   406095
+   80653
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -1,28 +1,28 @@
 {
  "id": "s1-D-Rilly-2",
- "purpose": "class D failure: bot Rilly hop 111 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 380 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone) on hop dest map 1",
+ "purpose": "class D failure: bot Rilly hop 111 'Click the Portal to Darnassus' - the portal (entry 293894, spell 0) did not start a teleport (cast result 128); dest = guide step 60 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Intro & The Waking Shores (Full Zone) on hop dest map 1",
  "start": {
-  "map": 2444,
-  "x": 3533.05,
-  "y": -1466.5,
-  "z": 93.633,
+  "map": 0,
+  "x": -5250.89,
+  "y": -563.18,
+  "z": 401.414,
   "ui": {
-   "area": 13939,
-   "m": 2022,
-   "x": 0.7671,
-   "y": 0.3458
+   "area": 1,
+   "m": 27,
+   "x": 0.5514,
+   "y": 0.401
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -2084.79,
-  "y": -1625.59,
+  "map": 1,
+  "x": 2046.0,
+  "y": -4273.0,
   "z": 0.0,
   "ui": {
-   "area": 13895,
-   "m": 2024,
-   "x": 0.6539,
-   "y": 0.1595
+   "area": 1637,
+   "m": 85,
+   "x": 0.4408,
+   "y": 0.38
   }
  },
  "player": {
@@ -504,15 +504,13 @@
   },
   "auras": [
    1459,
-   80653,
-   130092,
-   406095
+   80653
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

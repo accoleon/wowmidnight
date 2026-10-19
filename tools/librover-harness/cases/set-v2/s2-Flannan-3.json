@@ -1,28 +1,28 @@
 {
  "id": "s2-Flannan-3",
- "purpose": "Flannan (L19 Dwarf Warlock) from its live position to guide step 6 of Leveling Guides\\\\Classic (1-70)\\\\Eastern Kingdoms\\\\Eastern Plaguelands (15-70) (fill step)",
+ "purpose": "Flannan (L19 Dwarf Warlock) from its live position to guide step 19 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Thaldraszus (Full Zone) (fill step)",
  "start": {
   "map": 2444,
-  "x": -74.619,
-  "y": 4005.35,
-  "z": 31.994,
+  "x": -124.723,
+  "y": -528.985,
+  "z": 784.625,
   "ui": {
-   "area": 13645,
-   "m": 2023,
-   "x": 0.3719,
-   "y": 0.2964
+   "area": 13876,
+   "m": 2025,
+   "x": 0.3603,
+   "y": 0.6416
   }
  },
  "dest": {
-  "map": 0,
-  "x": 1693.92,
-  "y": -3029.25,
+  "map": 2444,
+  "x": -127.916,
+  "y": -1026.35,
   "z": 0.0,
   "ui": {
-   "area": 5446,
-   "m": 23,
-   "x": 0.184,
-   "y": 0.748
+   "area": 13862,
+   "m": 2112,
+   "x": 0.5693,
+   "y": 0.8
   }
  },
  "player": {
@@ -129,11 +129,7 @@
    28569,
    65436
   ],
-  "active_quests": [
-   66112,
-   69965,
-   70135
-  ],
+  "active_quests": [],
   "known_taxi_nodes": [
    2,
    4,
@@ -396,7 +392,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

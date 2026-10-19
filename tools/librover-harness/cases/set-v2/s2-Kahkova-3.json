@@ -1,28 +1,28 @@
 {
  "id": "s2-Kahkova-3",
- "purpose": "Kahkova (L10 Harronir Druid) from its live position to guide step 275 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone) (fill step)",
+ "purpose": "Kahkova (L10 Harronir Druid) from its live position to guide step 15 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70) (fill step)",
  "start": {
   "map": 2444,
-  "x": -4187.6,
-  "y": 4332.0,
-  "z": 24.482,
+  "x": -1961.21,
+  "y": 6859.83,
+  "z": -0.0,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.1067,
-   "y": 0.4492
+   "area": 15115,
+   "m": 2239,
+   "x": 0.5529,
+   "y": 0.6462
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -3807.19,
-  "y": 4412.62,
+  "map": 1116,
+  "x": 1907.11,
+  "y": 237.104,
   "z": 0.0,
   "ui": {
-   "area": 13838,
-   "m": 2024,
-   "x": 0.0993,
-   "y": 0.3968
+   "area": 7078,
+   "m": 582,
+   "x": 0.4518,
+   "y": 0.4045
   }
  },
  "player": {
@@ -313,13 +313,14 @@
    "z": 1332.45
   },
   "auras": [
-   1126
+   1126,
+   24858
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

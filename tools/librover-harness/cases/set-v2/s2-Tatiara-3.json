@@ -3,14 +3,14 @@
  "purpose": "Tatiara (L73 Draenei Paladin) from its live position to guide step 9 of Leveling Guides\\\\The War Within (70-80)\\\\Full Zones (Story + Side Quests)\\\\Intro & Isle of Dorn (Full Zone) (fill step)",
  "start": {
   "map": 1,
-  "x": 6887.65,
-  "y": -2380.58,
-  "z": 558.421,
+  "x": 6888.05,
+  "y": -2380.1,
+  "z": 558.608,
   "ui": {
    "area": 2246,
    "m": 83,
    "x": 0.2258,
-   "y": 0.4649
+   "y": 0.4648
   }
  },
  "dest": {
@@ -719,7 +719,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -3,14 +3,14 @@
  "purpose": "Vyera (L26 Draenei Rogue) from its live position to guide step 59 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Dustwallow Marsh (15-70)",
  "start": {
   "map": 1,
-  "x": 6854.62,
-  "y": -2383.74,
-  "z": 552.989,
+  "x": 6873.17,
+  "y": -2380.91,
+  "z": 554.279,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2264,
-   "y": 0.473
+   "x": 0.2259,
+   "y": 0.4684
   }
  },
  "dest": {
@@ -444,7 +444,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

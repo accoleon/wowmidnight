@@ -498,8 +498,10 @@ function API.drive(case)
     if frames > 200000 then error("startup did not finish", 0) end
   end
   -- player.known_taxi_nodes (TaxiNodes ids): a taxi node's .known is what LibRover_Node:IsTaxiKnown reads (Node.lua:346).
-  -- LibTaxi's own source of it is a scan of the open taxi map (not run here), so the harness sets known=true on the listed
-  -- ids' nodes (LibTaxi data taxinodeID) and leaves every other node unscanned (nil = "maybe", as a fresh character).
+  -- LibTaxi's own source of it is the character's known list, filled in game (and refreshed at a flight master); the case's
+  -- list is the bot's whole knowledge (characters.taximask + its account's warband_taxi_mask, as the server merges them at
+  -- login), so a listed node is known=true and every other node known=false - never nil ("maybe": LibRover would plan
+  -- "Try to Fly to" an undiscovered node; item 687 run 15, s1-other-Snipp-10 / s1-other-Foci-3).
   -- A node matches by taxinodeID (set in LibTaxi data for some) or, failing that, by the name before the comma of the
   -- DB2 TaxiNodes row ("Stormwind, Elwynn" -> "Stormwind"): a heuristic, as LibTaxi's own matching (LibTaxi.lua:899) is.
   local known, byname, marked = {}, {}, 0
@@ -509,9 +511,27 @@ function API.drive(case)
     if row and row.name then byname[(row.name:match("^([^,]+)")):lower()] = true end
   end
   for _, node in ipairs(Lib.nodes.taxi) do
-    if (node.taxinodeID and known[node.taxinodeID]) or (node.name and byname[node.name:lower()]) then node.known = true marked = marked + 1 end
+    -- a node with a real TaxiNodes id matches by id only; the name is for LibRover's own id-less/negative-id nodes (a name
+    -- match on an id'd node marked Legion Dalaran 1774 known for a bot with only Northrend Dalaran 310; item 687 run 15)
+    local id = node.taxinodeID
+    if (id and id > 0 and known[id]) or ((not id or id <= 0) and node.name and byname[node.name:lower()]) then node.known = true marked = marked + 1
+    else node.known = false end
   end
   H.log("known taxi nodes marked " .. marked .. "/" .. #ctx.player.known_taxi_nodes)
+  local seen, missing = {}, {}
+  for _, node in ipairs(Lib.nodes.taxi) do
+    if node.known then
+      if node.taxinodeID then seen[node.taxinodeID] = true end
+      if node.name then seen[node.name:lower()] = true end
+    end
+  end
+  for _, id in ipairs(ctx.player.known_taxi_nodes) do
+    local row = H.taxi[id]
+    local nm = row and row.name and (row.name:match("^([^,]+)")):lower()
+    if not seen[id] and not (nm and seen[nm]) then missing[#missing + 1] = id .. "=" .. tostring(row and row.name) end
+  end
+  if #missing > 0 then H.log("known taxi nodes with no LibRover node: " .. table.concat(missing, "; ")) end
+
   local tlinks, tcosts = 0, 0
   for _, node in ipairs(Lib.nodes.taxi) do
     if node.taxicosts then tcosts = tcosts + 1 end

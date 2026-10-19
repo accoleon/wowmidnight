@@ -1,28 +1,28 @@
 {
  "id": "s2-Nezot-3",
- "purpose": "Nezot (L12 Dracthyr Mage) from its live position to guide step 288 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone) (fill step)",
+ "purpose": "Nezot (L12 Dracthyr Mage) from its live position to guide step 15 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70) (fill step)",
  "start": {
   "map": 2444,
-  "x": -3884.14,
-  "y": 4536.48,
-  "z": 2.559,
+  "x": -2174.04,
+  "y": 6599.32,
+  "z": -0.068,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.0879,
-   "y": 0.4074
+   "area": 15125,
+   "m": 2239,
+   "x": 0.6155,
+   "y": 0.7228
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -2442.62,
-  "y": 3729.98,
+  "map": 1116,
+  "x": 1907.11,
+  "y": 237.104,
   "z": 0.0,
   "ui": {
-   "area": 13852,
-   "m": 2024,
-   "x": 0.162,
-   "y": 0.2088
+   "area": 7078,
+   "m": 582,
+   "x": 0.4518,
+   "y": 0.4045
   }
  },
  "player": {
@@ -315,9 +315,7 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "153561": 32.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2785,
    "x": 5723.88,
@@ -326,14 +324,13 @@
   },
   "auras": [
    1459,
-   41425,
    366646
   ]
  },
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

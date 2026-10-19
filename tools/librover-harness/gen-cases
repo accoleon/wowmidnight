@@ -120,6 +120,10 @@ class Snap:
         self.unix = int(meta["snapshot_unix"])
         self.time_utc = self.utc.strftime("%Y-%m-%dT%H:%M:%SZ")
         self.chars = {int(r["guid"]): r for r in rows(d / "characters.tsv")}
+        # warband_taxi_mask per battle.net account: merged into a character's mask at login (Player::LoadFromDB ->
+        # PlayerTaxi::MergeAccountTaxiMask), so a bot knows its own nodes plus its account's (item 687, user 2026-10-19)
+        wb = d / "warband_taxi.tsv"
+        self.warband = {r["battlenetAccountId"]: r["taximask"] for r in rows(wb)} if wb.exists() else {}
         self.by_name = {r["name"]: g for g, r in self.chars.items()}
         self.spells, self.quests, self.active, self.auras = (defaultdict(set) for _ in range(4))
         self.items, self.cds = defaultdict(Counter), defaultdict(dict)
@@ -168,9 +172,10 @@ class Snap:
     def player_facts(self, guid):
         c = self.chars[guid]
         race, fac = RACES[int(c["race"])]
-        taxi = []
-        for j, b in enumerate(int(t) for t in c["taximask"].split()):
-            taxi += [j * 8 + i + 1 for i in range(8) if b >> i & 1]
+        taxi = set(mask_nodes(c["taximask"]))
+        if c.get("bnet") not in (None, "", "NULL") and c["bnet"] in self.warband:
+            taxi |= {n for n in mask_nodes(self.warband[c["bnet"]]) if n not in not_account_wide()}
+        taxi = sorted(taxi)
         return {"level": int(c["level"]), "faction": fac, "race": race, "class": CLASSES[int(c["class"])],
                 "known_spells": sorted(self.spells[guid]),
                 "items": {str(k): v for k, v in sorted(self.items[guid].items())},
@@ -185,6 +190,24 @@ class Snap:
             if out:
                 break
         return out
+
+
+def mask_nodes(mask):
+    """TaxiNodes ids set in a taximask string (byte j bit i -> 8j+i+1, PlayerTaxi)."""
+    out = []
+    for j, b in enumerate(int(t) for t in mask.split()):
+        out += [j * 8 + i + 1 for i in range(8) if b >> i & 1]
+    return out
+
+
+_NAW = []
+
+
+def not_account_wide():
+    """TaxiNodes ids flagged NotAccountWide (0x400, DBCEnums.h TaxiNodeFlags): MergeAccountTaxiMask skips them."""
+    if not _NAW:
+        _NAW.append({r.id for r in uimap_at._wowdb2().open_table("TaxiNodes").records if r["Flags"] & 0x400})
+    return _NAW[0]
 
 
 def pos(m, x, y, z):

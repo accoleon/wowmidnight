@@ -1,28 +1,28 @@
 {
  "id": "s2-Darke-2",
- "purpose": "Darke (L15 Dracthyr Priest) from its live position to guide step 283 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Darke (L15 Dracthyr Priest) from its live position to guide step 6 of Leveling Guides\\\\Legion (10-70)\\\\Suramar",
  "start": {
   "map": 2444,
-  "x": -3874.53,
-  "y": 4564.39,
-  "z": 2.312,
+  "x": -2094.28,
+  "y": 6683.52,
+  "z": -0.042,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.0854,
-   "y": 0.4061
+   "area": 15125,
+   "m": 2239,
+   "x": 0.5953,
+   "y": 0.6941
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -2703.2,
-  "y": 3454.52,
+  "map": 1220,
+  "x": 1407.83,
+  "y": 4666.24,
   "z": 0.0,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.1873,
-   "y": 0.2447
+   "area": 7840,
+   "m": 680,
+   "x": 0.3588,
+   "y": 0.5505
   }
  },
  "player": {
@@ -310,10 +310,7 @@
    3134,
    3168
   ],
-  "cooldowns": {
-   "19236": 78.0,
-   "263165": 10.0
-  },
+  "cooldowns": {},
   "bind": {
    "map": 2785,
    "x": 5723.88,
@@ -327,7 +324,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

@@ -1,28 +1,28 @@
 {
  "id": "s1-B-Ahonan-5",
- "purpose": "class B failure: bot Ahonan hop 16 'Click the Portal to Mount Hyjal Inside the Building' - the portal (entry 420910, spell 433018) did not start a teleport (cast result 129); dest = guide step 27 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister on hop dest map 1",
+ "purpose": "class B failure: bot Ahonan hop 16 'Click the Portal to Mount Hyjal Inside the Building' - the portal (entry 420910, spell 433018) did not start a teleport (cast result 129); dest = guide step 23 of Leveling Guides\\\\Dragonflight (10-70)\\\\Sins of the Sister on hop dest map 1",
  "start": {
   "map": 2444,
-  "x": -567.081,
-  "y": 2425.37,
-  "z": 453.016,
+  "x": -2061.67,
+  "y": 4458.88,
+  "z": 548.48,
   "ui": {
-   "area": 13764,
+   "area": 13781,
    "m": 2023,
-   "x": 0.5804,
-   "y": 0.3939
+   "x": 0.312,
+   "y": 0.6897
   }
  },
  "dest": {
   "map": 2444,
-  "x": -2166.17,
-  "y": 6151.92,
+  "x": -900.649,
+  "y": 5681.74,
   "z": 0.0,
   "ui": {
-   "area": 15126,
+   "area": 15105,
    "m": 2239,
-   "x": 0.7229,
-   "y": 0.72
+   "x": 0.8358,
+   "y": 0.2643
   }
  },
  "player": {
@@ -51,6 +51,7 @@
    "187754": 1,
    "187755": 1,
    "187756": 1,
+   "194447": 1,
    "240161": 4
   },
   "completed_quests": [
@@ -147,8 +148,8 @@
   ],
   "active_quests": [
    66022,
-   66023,
-   66024,
+   66222,
+   66656,
    70174
   ],
   "known_taxi_nodes": [
@@ -414,7 +415,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

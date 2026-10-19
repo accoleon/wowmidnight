@@ -3,14 +3,14 @@
  "purpose": "Meixiang (L22 Pandaren Rogue) from its live position to guide step 1 of Leveling Guides\\\\Classic (1-70)\\\\Eastern Kingdoms\\\\Blasted Lands (15-70)",
  "start": {
   "map": 0,
-  "x": -4619.62,
-  "y": -929.196,
+  "x": -4629.61,
+  "y": -932.774,
   "z": 502.767,
   "ui": {
    "area": 1537,
    "m": 87,
-   "x": 0.2727,
-   "y": 0.0955
+   "x": 0.2772,
+   "y": 0.1144
   }
  },
  "dest": {
@@ -420,7 +420,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

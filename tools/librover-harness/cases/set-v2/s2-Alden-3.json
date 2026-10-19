@@ -3,14 +3,14 @@
  "purpose": "Alden (L52 Human Warrior) from its live position to guide step 21 of Leveling Guides\\\\Classic (1-70)\\\\Kalimdor\\\\Feralas (15-70) (fill step)",
  "start": {
   "map": 1,
-  "x": 6837.86,
-  "y": -2358.83,
-  "z": 554.229,
+  "x": 6842.2,
+  "y": -2360.91,
+  "z": 554.177,
   "ui": {
    "area": 2246,
    "m": 83,
-   "x": 0.2223,
-   "y": 0.477
+   "x": 0.2226,
+   "y": 0.476
   }
  },
  "dest": {
@@ -609,7 +609,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,

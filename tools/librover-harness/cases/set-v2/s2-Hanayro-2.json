@@ -1,28 +1,28 @@
 {
  "id": "s2-Hanayro-2",
- "purpose": "Hanayro (L11 Harronir Shaman) from its live position to guide step 283 of Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\The Azure Span (Full Zone)",
+ "purpose": "Hanayro (L11 Harronir Shaman) from its live position to guide step 11 of Leveling Guides\\\\Draenor (10-70)\\\\Shadowmoon Valley (10-70)",
  "start": {
   "map": 2444,
-  "x": -3934.69,
-  "y": 4493.51,
-  "z": 8.682,
+  "x": -1976.18,
+  "y": 6807.82,
+  "z": -0.011,
   "ui": {
-   "area": 13838,
-   "m": 2024,
-   "x": 0.0919,
-   "y": 0.4144
+   "area": 15115,
+   "m": 2239,
+   "x": 0.5654,
+   "y": 0.6516
   }
  },
  "dest": {
-  "map": 2444,
-  "x": -2703.2,
-  "y": 3454.52,
+  "map": 1116,
+  "x": 2012.75,
+  "y": 446.35,
   "z": 0.0,
   "ui": {
-   "area": 13646,
-   "m": 2024,
-   "x": 0.1873,
-   "y": 0.2447
+   "area": 7078,
+   "m": 582,
+   "x": 0.1456,
+   "y": 0.173
   }
  },
  "player": {
@@ -325,7 +325,7 @@
  "world": {
   "active_events": [],
   "phases": [],
-  "time_utc": "2026-10-19T22:52:14Z"
+  "time_utc": "2026-10-19T23:26:09Z"
  },
  "config": {
   "forcedirect": false,
