@@ -101,8 +101,7 @@ cat <<MSG
   - bots rebase: a wow_slice job, not the main checkout (update-trinitycore.sh --rebase-bots rebases in
     place with no conflict handling). Brief skeleton:
       "item <N>: rebase the bots branch onto origin/master ($upshort) for client build $build.
-       Read docs/evidence/rebase459/NOTES.md and docs/evidence/rebase533/NOTES.md first (conflict
-       classes, resolutions, the verification run). Commit early; evidence under docs/evidence/rebase<N>/;
+       Commit early; evidence under docs/evidence/rebase<N>/;
        acceptance: worldserver --version == the rebased tip, the startcheck/ready gate, a bot login."
 MSG
 fi

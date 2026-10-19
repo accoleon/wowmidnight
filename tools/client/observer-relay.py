@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """item 454: loopback TCP relay for a cross-slice observer client (promoted from
-trinitycore docs/evidence/sky454/fwd.py; the full recipe is that set's NOTES.md, item 460 wraps it).
+trinitycore docs/evidence/sky454/fwd.py; item 460 wraps it).
 
 Run inside the OBSERVER slice's db network namespace (e.g. in its client container) after the observer
 db container joined the TARGET slice's docker network and the observer's own bnet/worldserver were

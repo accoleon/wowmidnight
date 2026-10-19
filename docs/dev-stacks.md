@@ -569,7 +569,7 @@ the prefix are deleted. The addon's on-screen readout (`/wth overlay`,
 One cheap observer slice's client can play on **another** slice's worldserver:
 `./client.sh <obs> attach <target> [--character NAME] [--account EMAIL:PASS] [--dry-run]`, then
 `./client.sh <obs> launch --portal 127.0.0.1 --account obs@obs:obs` and `enter-world`; `detach` undoes it.
-The recipe is item 454's (`trinitycore/docs/evidence/sky454/NOTES.md`), automated in order: stop the
+The recipe, automated in order: stop the
 observer's own worldserver/bnetserver (they own 1119/8181/8185 in the observer db's netns, which every
 slice service shares); join `wow-<obs>-db` to `wow-<target>_trinitycore`; run the `wow-<obs>-fwd` relay
 sidecar (`tools/client/observer-relay.py`, 1119/8181/8185 to the target db's address); set the target's

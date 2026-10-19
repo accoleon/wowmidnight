@@ -117,8 +117,7 @@ if git -C "$SRC" show-ref --verify --quiet "refs/heads/$BOTS_BRANCH"; then
 
 Upstream: origin/$BRANCH = $up_full ("$up_subject").
 Branch $BOTS_BRANCH (tip $bots_tip) is $ahead commit(s) ahead and $behind behind origin/$BRANCH.
-Slice name: rebase$up10 (stack.sh needs a lowercase name). Reference runs: trinitycore/docs/evidence/rebase459/NOTES.md and
-rebase533/NOTES.md (what conflicted, what the build and boot looked like).
+Slice name: rebase$up10 (stack.sh needs a lowercase name).
 
 Goal: $BOTS_BRANCH rebased onto $up_full in the slice branch, built, booted and checked. Do NOT rebase in the
 main checkout, touch live configs/trinitycore/, or promote. Commit before teardown, then hold the stack
@@ -131,7 +130,7 @@ Steps
 2. In the slice tree (stacks/active/rebase$up10/tree, branch slice/rebase$up10, from $BOTS_BRANCH):
    git fetch origin $BRANCH && git rebase origin/$BRANCH. On a conflict keep upstream's change and re-apply the
    framework's addition (459: WorldSession.h, MailHandler.cpp), git rebase --continue; never skip or empty a
-   commit. Record every stop (file, framework commit, resolution) in NOTES.md.
+   commit. Record every stop (file, framework commit, resolution) in the hand-back.
 3. Verify the rebase: git rev-list --count origin/$BRANCH..HEAD (expect $ahead), git merge-base --is-ancestor
    origin/$BRANCH HEAD = 0, and git diff <old base> HEAD --stat equal to the old base..$bots_tip stat.
 4. Migration ids: a fork file whose id is not newer than upstream's newest in that stream is re-homed (upstream's
@@ -145,9 +144,8 @@ Steps
    "Incorrect layout hash", "Unknown column", "Missing name", SIGSEGV/Assertion are 0
    (tools/observe/observe rebase$up10 logs --match count); wow-sql-migration check verdict ok, pending 0;
    ./stack.sh bots rebase$up10 shows a bot online.
-7. Evidence: docs/evidence/rebase$up10/NOTES.md (tree-relative) in the 459/533 shape: Result (commit count,
-   ancestor check), Conflicts, Hazards reviewed (DB2 layouts, opcode renumbering, SQL ids), Build/boot,
-   State. Commit it with the rebase.
+7. Hand-back: Result (commit count, ancestor check), Conflicts, Hazards reviewed (DB2 layouts, opcode
+   renumbering, SQL ids), Build/boot, State.
 BRIEF
             log "Rebase brief for a wow_slice (nothing was rebased here): $brief"
             cat "$brief"
