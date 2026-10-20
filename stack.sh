@@ -3,7 +3,8 @@
 # stack.sh - per-slice bot stacks (roadmap item 58). See docs/dev-stacks.md.
 #
 #   ./stack.sh template [--with-db-stop] [--with-client]
-#                                          snapshot the DB datadir (btrfs reflink); --with-client
+#                                          snapshot the DB datadir (btrfs reflink); STOPS and
+#                                          restarts the live worldserver (~20 s); --with-client
 #                                          also snapshots the game client + Wine prefix
 #   ./stack.sh template --client-only [--force]
 #                                          refresh ONLY stacks/client-template/client from ./client
