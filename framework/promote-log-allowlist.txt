@@ -53,6 +53,6 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # planner clicks it (pre-existing on 94aee43 and ff7d116). NOT benign: item 711 rebinds the edge and REMOVES these.
 ^WORLD: unknown spell id 84505 at use action for gameobject \(Entry: 209080 GoType: 22\)$
 ^CastSpell: unknown spell 84505 by caster Player-[0-9]+-[0-9A-F]+$
-# TEMPORARY - item 758 (item 744 re-queue, user 2026-10-20 'Approve + allowlist 70244'): 5-33 hits per live boot,
+# TEMPORARY - item 758 (item 744 re-queue, user 2026-10-20 "Any quest id"): one caller, 10+ quests (57381, 70244, 51490, ...),
 # pre-existing. NOT benign: item 758 finds the caller and REMOVES this line.
-^Player::GetQuestObjectiveData: Called for quest 70244 with invalid StorageIndex -1 \(objective data is not tracked\)$
+^Player::GetQuestObjectiveData: Called for quest [0-9]+ with invalid StorageIndex -1 \(objective data is not tracked\)$
