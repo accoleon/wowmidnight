@@ -283,8 +283,8 @@ never enqueues: the reviewing session's `queue add` records the user's approval 
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
 steps, each command, its expected output), `created_at`, `source`. Written in the grilling before
 `ready-for-dispatch` - the **whole plan** is put to the user ("Full plan asked") - with `vplan set N --verdict V
---file F`; `vplan check` is the format rule (an "expected" always; `auto` also needs a command, fenced
-or backticked); `vplan show [--rev R]`, `vplan log` (revs + attempts). `dispatch ready` refuses an item without a
+--file F`; `vplan check` is the format rule (an "expected" always; `auto` also needs numbered `1.` steps - the
+queue drainer's split - each with a command, fenced or backticked, item 759); `vplan show [--rev R]`, `vplan log` (revs + attempts). `dispatch ready` refuses an item without a
 passing plan ("Hard at dispatch ready"); an item finished by hand may have none (= human).
 The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |

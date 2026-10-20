@@ -338,6 +338,7 @@ class Drain:
         if not lines or "verdict auto" not in lines[0]:
             return None
         body = "\n".join(lines[1:])
+        # Same split as the roadmap CLI's VPLAN_STEP_RE, which vplan check enforces (item 759).
         parts = re.split(r"(?m)^\s*(\d+)[.)]\s+", body)
         steps = []
         for i in range(1, len(parts) - 1, 2):
