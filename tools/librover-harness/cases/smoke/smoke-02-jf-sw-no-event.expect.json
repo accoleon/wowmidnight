@@ -1,9 +1,0 @@
-{
-  "found": true,
-  "must_not_use": [
-    {
-      "title_re": "Scenic Getaway|Portal to Stormwind$",
-      "src_map": 870
-    }
-  ]
-}

@@ -3,7 +3,7 @@
 ## Notes: Records LFG proposal/role state and the drawn Dungeon-Finder ready-popup text as one JSON string in SavedVariables, and paints an encoded one-pixel state bar at the window's top-left for the pixel bridge (item 243).
 ## Author: wowmidnight client testing
 ## Version: 1.0.0
-## SavedVariables: WowTestHarnessDB, WowTestHarnessRover
+## SavedVariables: WowTestHarnessDB
 ## X-Schema: wowtestharness/1
 ## X-Install: tools/client-testing/addons/WowTestHarness -> _retail_/Interface/AddOns/WowTestHarness
 ## X-Interface: 120105 is what client 12.1.5.70448 reports (GetBuildInfo), 120107 kept for third-party-TOC parity; a mismatch makes the client mark the addon INCOMPATIBLE (item 560)
@@ -14,4 +14,3 @@ Modules/UIFrame.lua
 Modules/Mail.lua
 Modules/Screen.lua
 Modules/RPC.lua
-Modules/Rover.lua

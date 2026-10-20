@@ -1,8 +1,0 @@
-{
-  "found": true,
-  "must_not_use": [
-    {
-      "title_re": "Scenic Getaway"
-    }
-  ]
-}

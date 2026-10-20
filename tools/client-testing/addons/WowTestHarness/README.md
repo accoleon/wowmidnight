@@ -293,30 +293,6 @@ Queries: `ping`, `target`, `questlog`, `lfg`; `.wth eval <char> <lua>` runs Lua 
 issued to that player). Secret values are encoded as `"<secret>"`. The worked example and the 8-case
 acceptance script are in the `bots` tree, `docs/evidence/wth-rpc-560/roundtrip.sh`.
 
-## The LibRover oracle verbs (`Modules/Rover.lua`, roadmap item 686)
-
-Three more `.wth get <char> <verb>` queries, registered through `WTH.RPC.Register` (RPC.lua; a verb that answers
-`{ok = false, err = ...}` replies `ok=0`). They make the real in-client LibRover answer a case from
-`tools/librover-harness/cases/**` as a route.schema object (`oracle:"client"`); the host half is
-`tools/librover-harness/client-oracle`.
-
-| query | reply |
-|---|---|
-| `route <case_id>` | `{"job":"<n>","state":"running"}` at once (async), or `ok=0` with `err`: `no_preload`, `unknown_case`, `busy`, `faction_mismatch`, `no_librover`, or the Lua error |
-| `route <case_id> staged` | the same with only the config, world and on-ground overrides: level, race/class, spells, items, quests, auras, cooldowns, bind, position and taxi knowledge are the real character's (GM-staged, item 687); the reply and every `rpoll` carry `"staged":true` and `real` = `UnitPosition` + `UnitLevel` at the start |
-| `rpoll <job>` | `{"job","state":"running\|done\|error","route":{...},"err":...,"elapsed_s"}`; `err:"timeout"` after 60 s |
-| `rcases` | `{"count":N,"set":"<name>","faction":"A\|H"}` - check the preload before running |
-| `rzone` | the REAL character's `{"zone","realzone","subzone","minizone","indoors","map","x","y","z"}` - `client-oracle zones` builds the zones sidecar from it; `busy` while a job runs. An override job answers the four zone texts from `case.zones` (`""` without it, as the offline stubs) (item 687) |
-
-The profile is **never in a request** (the `.wth` limit is 255 bytes); it is `WowTestHarnessRover.cases[case_id]`, a
-SavedVariable preloaded by `client-oracle preload` while the client is logged out. For one job's lifetime the
-module replaces every `docs/librover-port.md` section 4a API with an answer from the profile (level, race/class,
-spells, items/toys, quests, cooldowns, bind, auras, position, fixed on-ground defaults, `GetCFG` keys, events/calendar,
-phases, taxi `.known` with save/restore) and puts the originals back on done, error or a thrown error.
-`rover-selftest.lua` (offline, in `tests/selftest.sh`) pins that against the real Core.lua + RPC.lua.
-**Faction** is fixed when LibRover loads, so a case for the other faction is refused (`faction_mismatch`).
-A route over the 64 x 240-byte reply cap would need `rpoll <job> <page>` paging; not built (smoke routes are ~1 KB).
-
 ## Robustness notes
 
 * No protected API; every call is `pcall`-guarded, a missing one shows as

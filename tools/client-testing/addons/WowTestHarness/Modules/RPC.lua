@@ -87,7 +87,7 @@ end
 -- queries
 -------------------------------------------------------------------------------
 local Q = {}
--- other modules add verbs here (Modules/Rover.lua, item 686); the built-in verbs are unchanged
+-- other modules add verbs here; the built-in verbs are unchanged
 WTH.RPC = { Q = Q, Register = function(verb, fn) Q[verb] = fn end }
 
 function Q.ping()

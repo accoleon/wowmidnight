@@ -41,8 +41,8 @@ counted in `report.md` / `dropped.tsv`.
 - **Overlay** `overlay.jsonl`, rows per `docs/librover-port.md` section 7 plus `expect` = sha256 of the normalized original
   row text (required for `drop`/`replace`; compute with `travel_meta.text_hash`). `target` is `<D-file>:<line>` of a
   compiled row (`add` takes a new row string; its src_line is `overlay:<n>`). `replace`/`add` cover DSL files only. Exit 1 on a
-  missing/malformed `ledger`, a duplicate `id`, a stale target (text hash differs / line absent), or - when
-  `tools/librover-harness/ledger.jsonl` exists - a ledger ref that names no row in it. Applied rows are listed in `report.md`.
+  missing `reason`, a duplicate `id` or a stale target (text hash differs / line absent). Applied rows are listed in
+  `report.md`.
 - **Gap classes**: `dropped.tsv` has a `gap_class` column (after `reason`); `report.md` has "World-DB gaps by class".
   The table is `travel_meta.GAP_CLASSES` (`mole-machine`, `mechagon`; everything else `unclassified`).
 

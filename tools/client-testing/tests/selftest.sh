@@ -29,7 +29,7 @@ python3 tools/client-testing/client-actions.py --selftest >/dev/null 2>&1 \
 # without a game client - and each one takes a path argument, which is how its own failing direction is
 # proved (`git show <rev>:<module> > /tmp/old.lua; lua5.1 <selftest>.lua /tmp/old.lua`).
 if LUA="$(command -v lua5.1 || command -v lua)"; then
-    for t in lfg-rect-selftest ui-frame-selftest rover-selftest; do
+    for t in lfg-rect-selftest ui-frame-selftest; do
         out="$("$LUA" "tools/client-testing/$t.lua" 2>&1)"; rc=$?
         [ $rc -eq 0 ] && note "$t.lua ($(printf '%s' "$out" | grep -c '^ok') assertions)" \
                       || { bad "$t.lua"; printf '%s\n' "$out" | grep '^FAIL' | head -5; }
