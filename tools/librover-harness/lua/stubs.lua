@@ -52,7 +52,9 @@ function G.plumbing()
                NewTicker = function() return {Cancel = function() end} end}
 
   -- ZGV: the Zygor addon table. Real Zygor files are not loaded; only what the engine/LibTaxi touch is stubbed.
-  local ZGV = loud("ZGV", {}, {LibRoverData = true, STARTUP_INTENSITY = true, DEV = true, FAILEDHEARTH = true})
+  -- the version flags ZygorGuidesViewer.lua:47-56 sets (retail), read by MapCoords.lua (item 687)
+  local ZGV = loud("ZGV", {IsRetail = true, IsClassic = false, IsClassicTBC = false, IsClassicWOTLK = false, IsClassicCATA = false,
+    IsClassicMOP = false}, {LibRoverData = true, STARTUP_INTENSITY = true, DEV = true, FAILEDHEARTH = true, QuestBakerRunning = true})
   E.ZygorGuidesViewer = ZGV
   E.ZGV = ZGV
   ZGV.db = loud("ZGV.db", {
