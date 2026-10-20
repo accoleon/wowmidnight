@@ -171,6 +171,10 @@ non-zero.
 character list there is no chat box, so that Return hits the screen's default button (Enter World) - a
 read-back taken with `type` there has already left the screen. Use `addon dump` (keyinject, no Return)
 or take the oracle in world.
+
+* **A dead character's `type` goes nowhere** (trap `client-dead-type-say`): the chat box opens in SAY,
+and the client sends no SAY while dead or a ghost. Put a GM command on a joined channel instead -
+`type '/1 .revive'` (General), or `/g`/`/p` - the server parses commands before any alive check.
 * **`wtype` does not work for the game**: `key2scan()` reads its renumbered keycodes - `wtype -k Up` sends key 1 = **Escape**. `keyinject` sends real evdev keycodes over the *same* protocol with the standard keymap instead (`docs/dev-stacks.md`).
 * **The client must render neutrally**: WoW's `Contrast` is **50** (the base trees carry 60). At 60 the whole frame - UI included - is a contrast expansion about mid-grey (`out = 1.0345*in - 4.20`, measured 2026-10-02 on slice `bargamma`), so `1 -> 0` and `24 -> 20`: the state bar's version byte dies (`read` answers `unknown bar version 0`) and any colour reasoning over a capture is off. `client.sh launch` forces `Contrast 50` for you; if you ever edit `Config.wtf` yourself, keep it 50. Details: `docs/traps.md`.
 * **Never inject through `/dev/uinput`** (the image used to carry `dotool` for it): a uinput device is **kernel-global**, so its keystrokes also reach the HOST's compositor and follow its **focus** - 2026-09-29 an agent's `type`/`addon dump` typed into the user's own terminal. The image no longer builds `dotool`, and `client-inputd`/`keyinject`/`grim`/`wf-recorder` are all compositor-scoped (`docs/client-input-isolation.md`).

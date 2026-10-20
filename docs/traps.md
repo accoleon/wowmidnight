@@ -827,6 +827,15 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   character that no leash holds.  A sibling hazard: `slice-stale-seeded-build` (observing another tree's
   binary).  Evidence: `docs/evidence/358-motherlode-observation/EVIDENCE.md` and the CORRECTION section
   of `docs/evidence/358-motherlode/EVIDENCE.md`.
+- **A dead character cannot `type` a GM command: the client refuses `/say` while dead (item 687,
+  2026-10-19).**  `./client.sh <slice> type '.revive'` opens the chat box in its default SAY mode, and a
+  dead or ghost player's client never sends a SAY line, so nothing reaches the server and nothing says
+  so.  The server is not the obstacle: `WorldSession::HandleChatMessage` runs `ParseCommands` before the
+  per-type `IsAlive` check (`ChatHandler.cpp` :235 vs :251), so the same text on any other chat type is
+  executed.  Type it on a channel the character is in: `type '/1 .revive'` (General; read the list with
+  `.wth eval <name> return GetChannelList()`), or `/g`/`/p` when it has a guild/group (user, 2026-10-19).
+  Item 687's probe points (mid-air, underwater) killed Rayna twice; the console `.revive Rayna` worked
+  once and then did not.
 
 ## Bot sessions and packet noise
 

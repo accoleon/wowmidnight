@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-81 records: 16 guard, 5 obsolete, 36 advisory, 24 enforced.
+82 records: 16 guard, 5 obsolete, 37 advisory, 24 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -57,6 +57,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `bot-route-cursor-cache` | Bots as saved characters | advisory | — | — |
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
 | `client-bindings-no-interacttarget` | Client slice input and rendering | advisory | — | — |
+| `client-dead-type-say` | Client slice input and rendering | advisory | — | — |
 | `client-glue-no-world-socket` | Client slice input and rendering | advisory | — | — |
 | `client-gm-go-leashed-character` | Client slice input and rendering | advisory | — | — |
 | `client-go-interaction-aim` | Client slice input and rendering | advisory | — | — |
