@@ -343,7 +343,7 @@ class Drain:
         steps = []
         for i in range(1, len(parts) - 1, 2):
             steps.append((int(parts[i]), parts[i + 1].strip()))
-        return steps or [(1, body.strip())]
+        return steps   # no numbered step = nothing to run; never a prose word as a command (item 704)
 
     @staticmethod
     def split_step(text):
@@ -384,6 +384,13 @@ class Drain:
     def verify(self, num):
         steps = self.plan_steps(num)
         if steps is None:
+            return
+        if not steps:   # left verifying for the main session, never passed or failed on a plan it cannot read
+            note = "queue: plan has no numbered steps (`vplan check`); not run"
+            self.rm("queue", "set", str(num), "--note", note)
+            self.rm("record", str(num), "--note", note)
+            self.say(f"item {num}: {note}; left verifying", num)
+            self.notify(num, "verification not run")
             return
         results, scheduled, evidence = [], [], []
         for n, text in steps:

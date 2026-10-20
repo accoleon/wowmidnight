@@ -297,3 +297,11 @@ def test_queue_add_refuses_a_wrong_or_missing_head(master, repo, cli):
     assert "does not exist" in cli("queue", "add", 1, "--branch", "nope")[2]
     master([rec(1, "reviewing")], **dict(PASSED, vplans=[dict(PLAN, verdict="human", body="expected")]))
     assert "--auto needs the latest vplan verdict to be auto" in cli("queue", "add", 1, "--auto")[2]
+
+
+def test_queue_add_refuses_a_plan_failing_vplan_check(master, repo, cli):
+    # item 704: a bullet-list auto plan (set before item 759) reached the drainer and ran `missing-spawn`
+    bullets = dict(PLAN, body="after the `missing-spawn` row is gone\n- `true` prints nothing\nExpected: exit 0")
+    master([rec(1, "reviewing")], **dict(PASSED, vplans=[bullets]))
+    rc, _, err = cli("queue", "add", 1)
+    assert rc == 2 and "fails `vplan check`" in err and "no numbered steps" in err
