@@ -56,3 +56,8 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # TEMPORARY - item 758 (item 744 re-queue, user 2026-10-20 "Any quest id"): one caller, 10+ quests (57381, 70244, 51490, ...),
 # pre-existing. NOT benign: item 758 finds the caller and REMOVES this line.
 ^Player::GetQuestObjectiveData: Called for quest [0-9]+ with invalid StorageIndex -1 \(objective data is not tracked\)$
+# TEMPORARY - item 760 (item 744 live verification, user 2026-10-20 'Also allowlist it'): MoveSpline.cpp TC_LOG_ERROR,
+# a zero-velocity spline at one Dragon Isles spot + a path-length variant; pre-existing (12 in the 94aee43 boot).
+# NOT benign: item 760 finds the caller and REMOVES these lines.
+^MoveSplineInitArgs::Validate: expression 'velocity >= 0\.01f \|\| \(flags\.Parabolic && parabolic_amplitude != 0\.0f\)' failed for 
+^MoveSplineInitArgs::Validate: expression '_checkPathLengths\(\)' failed for 
