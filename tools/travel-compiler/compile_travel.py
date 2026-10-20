@@ -397,7 +397,7 @@ def apply_overlay(edges, aliases, overlay, applied, errors):
             edges[pos:pos] = new
         else:
             edges = edges + new
-        applied.append((r["id"], r["op"], r["target"], r["reason"], r["ledger"]))
+        applied.append((r["id"], r["op"], r["target"], r["reason"]))
     return edges
 
 
@@ -1211,7 +1211,7 @@ def report_text(summary):
         out.append(f"| {cls} | {n} |")
     out.append("")
     out.append("## Overlay rows applied")
-    out += [f"- `{i}` {op} {tgt}: {why} (ledger {led})" for i, op, tgt, why, led in s["overlay_applied"]] or ["- none"]
+    out += [f"- `{i}` {op} {tgt}: {why}" for i, op, tgt, why in s["overlay_applied"]] or ["- none"]
     out.append("")
     out.append("## Zygor pin")
     out.append(f"- {s['pin_line']}")
@@ -1260,7 +1260,7 @@ def nearest_text(grids, S, limit=600.0):
 
 
 def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print, diag_grid=None,
-                pin_path=M.PIN_FILE, repin=False, overlay_path=M.OVERLAY_FILE, ledger_path=None, check_routes_dir=None):
+                pin_path=M.PIN_FILE, repin=False, overlay_path=M.OVERLAY_FILE, check_routes_dir=None):
     """The whole pipeline. Returns the exit code."""
     addon_dir = Path(client_dir) / M.ADDON_SUB
     pin_line = "pin check skipped"
@@ -1279,9 +1279,7 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
             return 1
         pinned = json.loads(Path(pin_path).read_text(encoding="utf-8"))
         pin_line = f"pinned: Zygor toc {pinned['toc_version']}, nodes_version {pinned['nodes_version']}, {len(pinned['files'])} files match"
-    if ledger_path is None:
-        ledger_path = repo_root() / "tools" / "librover-harness" / "ledger.jsonl"
-    overlay, ov_errors = M.load_overlay(overlay_path, ledger_path) if overlay_path else ([], [])
+    overlay, ov_errors = M.load_overlay(overlay_path) if overlay_path else ([], [])
     if ov_errors:
         click.echo("compile_travel: overlay.jsonl invalid:", err=True)
         for e in ov_errors:

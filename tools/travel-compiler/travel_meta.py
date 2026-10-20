@@ -24,7 +24,6 @@ PIN_FILES = ("Libs-Retail/LibRover-1.0/data_transit.lua", "Libs-Retail/LibRover-
              "Libs-Retail/LibRover-1.0/data_advanced.lua")
 TOC_FILE = "ZygorGuidesViewer.toc"
 NODES_FILE = "Libs-Retail/LibRover-1.0/data.lua"
-LEDGER_RE = re.compile(r"^([^@\s]+)@(lua~cpp|client~cpp|lua~client)$")
 TITLE_TAG_RE = re.compile(r"\{title:[^{}]*\}")
 
 
@@ -109,22 +108,12 @@ def write_pin(pin_path, addon_dir, libdir=None):
 
 # --- overlay ------------------------------------------------------------------------------------------------
 
-def load_overlay(path, ledger_path=None):
+def load_overlay(path):
     """Overlay rows from a JSONL file, validated: returns (rows, errors)."""
     rows, errors, ids = [], [], set()
     p = Path(path)
     if not p.exists():
         return rows, errors
-    ledger = None
-    if ledger_path and Path(ledger_path).exists():
-        ledger = set()
-        for ln in Path(ledger_path).read_text(encoding="utf-8").splitlines():
-            if ln.strip():
-                try:
-                    d = json.loads(ln)
-                    ledger.add((d.get("case_id"), d.get("oracle_pair")))
-                except ValueError:
-                    pass
     for n, ln in enumerate(p.read_text(encoding="utf-8").splitlines(), 1):
         if not ln.strip():
             continue
@@ -154,11 +143,6 @@ def load_overlay(path, ledger_path=None):
             errors.append(f"{where}: {r.get('op')} needs `expect` (sha256 of the normalized original row text)")
         if not isinstance(r.get("reason"), str) or not r.get("reason"):
             errors.append(f"{where}: missing reason")
-        m = LEDGER_RE.match(str(r.get("ledger") or ""))
-        if not m:
-            errors.append(f"{where}: ledger must be <case_id>@<oracle_pair>")
-        elif ledger is not None and (m.group(1), m.group(2)) not in ledger:
-            errors.append(f"{where}: ledger {r['ledger']} names no row in ledger.jsonl")
         r["_where"] = where
         rows.append(r)
     return rows, errors

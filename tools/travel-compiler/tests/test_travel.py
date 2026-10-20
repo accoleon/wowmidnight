@@ -575,7 +575,7 @@ def test_pin_roundtrip_and_mismatch(tmp_path):
 
 def _row(**kw):
     base = {"id": "o1", "target": "data_transit.lua:10", "op": "drop", "row": None, "reason": "r",
-            "ledger": "case1@lua~cpp", "expect": "0" * 64}
+            "expect": "0" * 64}
     base.update(kw)
     return base
 
@@ -589,21 +589,12 @@ def _write_overlay(tmp_path, rows):
 def test_overlay_validation(tmp_path):
     ok, err = M.load_overlay(_write_overlay(tmp_path, [_row()]))
     assert not err and len(ok) == 1
-    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(ledger="")]))
-    assert any("ledger" in e for e in err)
-    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(ledger="nocase")]))
-    assert any("ledger" in e for e in err)
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(reason="")]))
+    assert any("missing reason" in e for e in err)
     _, err = M.load_overlay(_write_overlay(tmp_path, [_row(), _row()]))
     assert any("duplicate id" in e for e in err)
     _, err = M.load_overlay(_write_overlay(tmp_path, [_row(op="replace", row=None)]))
     assert any("needs a row" in e for e in err)
-    led = tmp_path / "ledger.jsonl"
-    led.write_text(json.dumps({"case_id": "other", "oracle_pair": "lua~cpp"}) + "\n")
-    _, err = M.load_overlay(_write_overlay(tmp_path, [_row()]), led)
-    assert any("names no row in ledger.jsonl" in e for e in err)
-    led.write_text(json.dumps({"case_id": "case1", "oracle_pair": "lua~cpp"}) + "\n")
-    _, err = M.load_overlay(_write_overlay(tmp_path, [_row()]), led)
-    assert not err
 
 
 ROW_A = '"Stormwind City/0 49.74,10.67 -to- Shadowforge City/0 61.44,24.35 {fac:A} {mode:PORTAL} {title:Click}"'
@@ -682,7 +673,7 @@ def test_compile_taxi_two_nodes(tmp_path):
 
 
 def test_cli_pin_mismatch_and_bad_overlay_exit_1(tmp_path):
-    """The real CLI: a pin mismatch names the file (exit 1); an overlay row with no ledger exits 1."""
+    """The real CLI: a pin mismatch names the file (exit 1); an overlay row with no reason exits 1."""
     root = T.runtime_root()
     client = root / "client" / "_retail_"
     if not (client / T.LIBROVER_SUB / "data_transit.lua").exists():
@@ -693,10 +684,10 @@ def test_cli_pin_mismatch_and_bad_overlay_exit_1(tmp_path):
            "--no-db", "--pin", str(pin), "--out", str(tmp_path / "out")]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     assert proc.returncode == 1 and "Libs-Retail/LibTaxi-1.0/data.lua" in proc.stderr and "--repin" in proc.stderr
-    ov = _write_overlay(tmp_path, [_row(ledger="")])
+    ov = _write_overlay(tmp_path, [_row(reason="")])
     proc = subprocess.run(cmd[:-4] + ["--no-pin", "--overlay", str(ov), "--out", str(tmp_path / "out")],
                           capture_output=True, text=True)
-    assert proc.returncode == 1 and "ledger" in proc.stderr
+    assert proc.returncode == 1 and "missing reason" in proc.stderr
 
 
 # --- item 701: the walk graph ------------------------------------------------------------------------------

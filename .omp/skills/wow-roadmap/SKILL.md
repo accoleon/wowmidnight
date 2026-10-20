@@ -49,6 +49,22 @@ item is `held` means another session may own it - ask the user before touching i
    --depends-on M` and park the item. Item 571's errand trips needed routing while 617/678/690 were open
    and 622 had triaged the Undercity portal loop the same day. Nobody asked, and 20+ brief revs went on a
    test that could not pass.
+   **Framework work plugs into the framework** (item 678, user 2026-10-19: "none of your grilling previously had
+   any indication that you did not realize that it was meant to be part of the bot framework. or worse, that was
+   understood, then you created specs that went against that direction (happened multiple times in various
+   items)"). Before the first design question, and again in every brief and umbrella: (a) open the spec with
+   the user's objective in their own words, and check every slice and acceptance against it; (b) name, with
+   `file:line` from `rg`, the framework code the work extends: the call site that will use it, the compiler
+   that feeds it, the evaluator, the executor and the state it reads. Also name the behaviour of the source it
+   mirrors, read from that source: Zygor's own call path (`client/_retail_/Interface/AddOns/ZygorGuidesViewer`:
+   `Waypoints.lua`, `Pointer.lua`, `Parser.lua` `ConditionEnv`) and TrinityCore's own rules (spawns,
+   `game_event`, `conditions`, `areatrigger_teleport`); (c) the design extends that code. A parallel
+   component (a second compiler or evaluator, a substitute player state, a standalone harness, generated test
+   cases, an "oracle") is offered only when the user asks for one. Never offer it as a recommended option;
+   (d) acceptance is what real bots do on a slice or on live (Bots.log, DB). Agreement between two copies
+   of the same code is not acceptance. Item 687 spent 34 runs making two Lua copies of LibRover agree on
+   invented characters while BotRouter stayed unwired from `BotQuestMgr::UpdateRouteTravel`. In that time
+   25 live bots kept looping on the dead portals the port was minted to fix.
    A **slice** item's grilling always asks these four (item 626; user 2026-10-16: "The observable, The staged
    state, The counterfactual, Time budget"): **the observable** - the exact log/console/db line that proves it;
    **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the line
