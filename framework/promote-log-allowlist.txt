@@ -48,3 +48,8 @@ MoveSpline::init_spline: zero length spline, wrong input data\?
 # promote, 2026-10-18: landing page shipments, tradeskill NPC, currency transfer log, ResourcesService) - upstream gaps.
 Received not handled opcode \[CMSG_[A-Z0-9_]+ 
 Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
+# TEMPORARY - item 711 (item 744 promote rollback, 2026-10-20): travel edge 17 (data_transit.lua:625, Hyjal ->
+# Bel'ameth) is bound to the Cataclysm GO 209080 'Portal to Stormwind', whose spell 84505 is gone from 12.x; the
+# planner clicks it (pre-existing on 94aee43 and ff7d116). NOT benign: item 711 rebinds the edge and REMOVES these.
+^WORLD: unknown spell id 84505 at use action for gameobject \(Entry: 209080 GoType: 22\)$
+^CastSpell: unknown spell 84505 by caster Player-[0-9]+-[0-9A-F]+$
