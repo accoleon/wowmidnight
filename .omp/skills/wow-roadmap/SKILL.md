@@ -150,8 +150,9 @@ item is `held` means another session may own it - ask the user before touching i
    or propose a new one), in (c)'s question, before anything is re-run. (c) **The user approves, never you**:
    one AskUserQuestion naming `item N` - the findings in the question, options `Approve…` / `Hold` / `Re-brief`
    (recommended first), plus any landing choice (a migration squash, say). Record the decision as one line
-   (`record N --append-evidence`). (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>` - the
-   PreToolUse hook refuses `queue add N` without that answer in this session (`tools/hooks/approval-record.ts`
+   (`record N --append-evidence`). (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>` (a slice
+   not named `i<N>` needs `--kind slice --branch slice/<name>`, or the queue looks for `tooling/i<N>`; the item's
+   vplan must pass `roadmap vplan check N` - numbered steps - item 757) - the PreToolUse hook refuses `queue add N` without that answer in this session (`tools/hooks/approval-record.ts`
    records it). The drainer integrates, promotes, watches and verifies; **no manual integrate/promote, no record of
    the landing** - only when the queue cannot take it, `tools/framework/framework integration integrate --item N`
    then `promotion promote --item N` (or `isolate remove i<N>` for tooling) are the fallback. (e) `roadmap dispatch
