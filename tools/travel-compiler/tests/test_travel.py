@@ -556,6 +556,7 @@ def _pin_tree(tmp_path, ver="9.6", nodes=728):
               "data_indoors.lua", "data_inns.lua", "data_advanced.lua"):
         (addon / "Libs-Retail/LibRover-1.0" / n).write_text("-- " + n)
     (addon / "Libs-Retail/LibTaxi-1.0/data.lua").write_text(TAXI_LUA)
+    (addon / "MapCoords.lua").write_text("-- MapCoords.lua")
     return addon
 
 
@@ -563,7 +564,7 @@ def test_pin_roundtrip_and_mismatch(tmp_path):
     addon = _pin_tree(tmp_path)
     pin = tmp_path / "pin.json"
     got = M.write_pin(pin, addon)
-    assert got["toc_version"] == "9.6" and got["nodes_version"] == 728 and len(got["files"]) == 11
+    assert got["toc_version"] == "9.6" and got["nodes_version"] == 728 and len(got["files"]) == 12
     assert M.check_pin(pin, addon) == []
     (addon / "Libs-Retail/LibTaxi-1.0/data.lua").write_text(TAXI_LUA + "-- changed\n")
     bad = M.check_pin(pin, addon)
@@ -1048,6 +1049,50 @@ def test_cli_bad_zonemeta_name_exits_1_listing_it(tmp_path):
            "--no-db", "--no-pin", "--librover-dir", str(d), "--out", str(tmp_path / "out")]
     proc = subprocess.run(cmd, capture_output=True, text=True)
     assert proc.returncode == 1 and "No Such Place/9" in proc.stderr and "ZoneMeta" in proc.stderr
+
+
+MAPCOORDS_LUA = """
+local force_maptype={
+\t[2368]=Enum_Micro,
+\t[125]=Enum_Zone,[126]=Enum_Micro, -- Dalaran is a micro, not a dungeon
+}
+
+local force_parent={
+\t[2526] = 2405, -- voidlands abundance/0 is on voidstorm
+\t[2395] = 13,
+\t--[2509] = 13, -- and vault
+}
+
+local phasedmappairs = {
+\t--[390]  = {othermap=1530,cond=function() return ZGV.InPhase("oldvale") end},
+}
+"""
+
+
+def test_item746_mapcoords_corrections_parse(tmp_path):
+    p = tmp_path / "MapCoords.lua"
+    p.write_text(MAPCOORDS_LUA)
+    errors = []
+    types, parents = D.parse_mapcoords(str(p), errors)
+    assert errors == []
+    assert {k: v[0] for k, v in types.items()} == {2368: 5, 125: 3, 126: 5}
+    assert {k: v[0] for k, v in parents.items()} == {2526: 2405, 2395: 13}     # the commented 2509 is not a row
+    p.write_text(MAPCOORDS_LUA.replace("\t--[390]", "\t[390]"))
+    D.parse_mapcoords(str(p), errors)
+    assert len(errors) == 1 and "phasedmappairs" in errors[0]
+
+
+def test_item746_continent_walk():
+    # UiMap.db2 shape: {uimap: (Type, ParentUiMapID)}; 947 Azeroth (World), 13 EK, 2537 Quel'Thalas (a Continent
+    # under 13), 2395 Eversong (Zone under 2537), 2405 Voidstorm (Zone under 2537), 2526 a Micro under 2405.
+    uimaps = {947: (1, 946), 13: (2, 947), 2537: (2, 13), 2395: (3, 2537), 2405: (3, 2537), 2526: (5, 2405),
+              37: (3, 13), 300: (3, 0)}
+    got = D.uimap_continents(uimaps, {500: (13, 9)}, {}, {2395: (13, 120)})
+    assert got[2395][0] == 13 and got[2395][3] == ["parent"]     # force_parent moves Eversong onto EK
+    assert got[2405][0] == 2537 and got[2526][0] == 2537        # Voidstorm stays on Quel'Thalas
+    assert got[37][0] == 13 and got[13][0] == 13
+    assert got[300][0] == 300                                    # no continent above: the map itself
+    assert got[500][0] == 500 and got[500][1] == 4 and got[500][2] == 13   # InstanceMapsRev: a dungeon, parent c
 
 
 if __name__ == "__main__":

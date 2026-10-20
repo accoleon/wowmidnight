@@ -75,6 +75,15 @@ to Suramar |invehicle`) becomes `in_vehicle`. Both are `bot_guide_step` columns 
 runtime reads: the controller refuses the walk mode for a `|noway` hop and *skips* an
 `|invehicle` step outright, because the framework drives no vehicle and runs no scene.
 
+**Zygor's travel options survive too (roadmap item 746).** `|notravel` on a goal becomes
+`notravel` (Zygor routes such a goal as one forced start->end leg, LibRover Node.lua:146);
+the step's `|travelcfg <field>,<value>` / `|nohearth` become `travelcfg` on every row of the
+step (`use_hearth=0,use_taxi=0`; none in the shipped guides today), and the UiMap a row's
+`|goto` resolved through is kept as `loc_uimap` (inherited rows take the donor's) - the
+router's destination UiMap. Schema: `local_sql_fixes/characters/2026_10_20_01_characters_bot_guide_step_travel.sql`.
+The compile prints `|notravel: N line(s) in parsed steps, M kept on a row`; a line no row keeps
+is a prose line with no `|goto` (inline `[x,y]` coordinates), dropped like any other.
+
 **`fpath <node>` is carried as its own `fpath` step (roadmap item 684).** Zygor's
 flight-path discovery line (`fpath Thelsamar |goto Loch Modan/0 33.9,50.9`) used to
 compile as a plain `objective` walk, so no bot ever learned the node; it is now the
