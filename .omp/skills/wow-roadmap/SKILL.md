@@ -165,7 +165,7 @@ item is `held` means another session may own it - ask the user before touching i
    reviewed before it can land). A run that ends as `review` waits at `ready-for-review`; the session that claims it
    (lifecycle `reviewing`) reviews it, puts the review to the user (step 5) and, on their `Approve…`, queues it with
    `roadmap queue add N --sha <reviewed tip>` (refused while the
-   item is still `ready-for-dispatch`/`running`/`ready-for-review`, or without `acceptance: pass`, or when the tip moved, or when a slice head fails the integration guards - all
+   item is still `ready-for-dispatch`/`running`/`ready-for-review`, or when the tip moved, or when a slice head fails the integration guards - all
    synchronous, exit 2). The queue daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when the
    queue stays empty) lands the queue under the one landing lock - batched promote, bisect on a build failure, retag-and-reset
    rollback on a failed live watch, then the auto verification - so a queued item needs no manual integrate/record;

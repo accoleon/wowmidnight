@@ -164,10 +164,7 @@ def two_sessions():
     s = Scenario("two")
     s.item(1, {"a.txt": "a\n"})
     s.item(2, {"b.txt": "b\n"})
-    # gates: unreviewed, no hand-back pass, wrong sha, non-auto --auto are all refusals (exit 2, one line)
-    s.item(9, {"z.txt": "z\n"}, accept="fail")
-    r = s.add(9)
-    expect(r.returncode == 2 and "acceptance" in r.stderr, f"non-pass hand-back not refused: {r.returncode} {r.stderr}")
+    # gates: unreviewed, wrong sha, non-auto --auto are all refusals (exit 2, one line); the run's own acceptance line is not one
     s.item(8, {"y.txt": "y\n"}, lifecycle="ready-for-review")   # a dispatched run nobody has claimed for review
     r = s.add(8)
     expect(r.returncode == 2 and "nobody has reviewed it" in r.stderr, f"unreviewed item not refused: {r.stderr}")

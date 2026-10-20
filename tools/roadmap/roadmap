@@ -3519,11 +3519,8 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     if lc in UNREVIEWED_LIFECYCLES:   # user 2026-10-18: a dispatched run is reviewed before it can land
         return None, (f"item {num}: lifecycle is {lc} - nobody has reviewed it; claim it (a session prompt naming item "
                       f"{num} moves it to reviewing), review, then queue add")
-    st = run_status(num)
-    if st["last_acceptance"] != "pass":
-        return None, f"item {num}: the latest hand-back is not `acceptance: pass` (it is {st['last_acceptance']})"
-    if st["locked"]:
-        return None, f"item {num}: run status is locked ({st['reason']})"
+    # The user's review decides (the hook requires their Approve); the run's own `acceptance:` line and the run lock
+    # are claims and re-dispatch guards for that review, never the landing gate (user 2026-10-20, item 744).
     drow = _dispatch_row(_root, num)
     kind = kind or ("slice" if drow and drow["agent"] == "wow_slice" else "tooling")
     branch = branch or (f"slice/i{num}" if kind == "slice" else f"tooling/i{num}")
