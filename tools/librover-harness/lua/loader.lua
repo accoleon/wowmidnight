@@ -51,12 +51,37 @@ E._G = E
 for _, n in ipairs{"assert","error","ipairs","pairs","next","pcall","xpcall","select","tonumber","tostring","type","unpack",
   "rawget","rawset","rawequal","setmetatable","getmetatable","loadstring","setfenv","getfenv","collectgarbage","newproxy",
   "math","string","table","bit","os","coroutine"} do E[n] = R[n] end
+-- WoW's `bit` library (32-bit, unsigned results); PUC Lua 5.1 has none (LuaJIT's was passed through above). The harness
+-- runs Lua 5.1 since item 687: the client's table iteration order, which LuaJIT does not reproduce.
+if not rawget(E, "bit") then
+  local function u32(x) return x % 4294967296 end
+  local function op(a, b, f)
+    a, b = u32(a), u32(b)
+    local r, p = 0, 1
+    for _ = 1, 32 do
+      local x, y = a % 2, b % 2
+      if f(x, y) then r = r + p end
+      a, b, p = (a - x) / 2, (b - y) / 2, p * 2
+    end
+    return r
+  end
+  E.bit = {
+    band = function(a, b, ...) local r = op(a, b, function(x, y) return x == 1 and y == 1 end) if ... then return E.bit.band(r, ...) end return r end,
+    bor = function(a, b, ...) local r = op(a, b, function(x, y) return x == 1 or y == 1 end) if ... then return E.bit.bor(r, ...) end return r end,
+    bxor = function(a, b, ...) local r = op(a, b, function(x, y) return x ~= y end) if ... then return E.bit.bxor(r, ...) end return r end,
+    bnot = function(a) return 4294967295 - u32(a) end,
+    lshift = function(a, n) return u32(u32(a) * 2 ^ n) end,
+    rshift = function(a, n) return math.floor(u32(a) / 2 ^ n) end,
+    mod = math.fmod,
+  }
+end
 E.table = setmetatable({}, {__index = R.table})
 E.string = setmetatable({}, {__index = R.string})
 E.math = setmetatable({}, {__index = R.math})
 E.os = {time = R.os.time, date = R.os.date, clock = R.os.clock}
 E.floor, E.ceil, E.abs, E.max, E.min, E.sqrt, E.sin, E.cos, E.tan, E.atan, E.atan2, E.acos, E.asin, E.exp, E.log, E.log10, E.random, E.fmod, E.deg, E.rad, E.pi =
   math.floor, math.ceil, math.abs, math.max, math.min, math.sqrt, math.sin, math.cos, math.tan, math.atan, math.atan2, math.acos, math.asin, math.exp, math.log, math.log10, math.random, math.fmod, math.deg, math.rad, math.pi
+E.PI = math.pi   -- WoW's global (MapCoords.lua:10)
 E.mod = function(a, b) return a - math.floor(a / b) * b end
 E.tinsert, E.tremove, E.sort, E.concat, E.wipe = table.insert, table.remove, table.sort, table.concat,
   function(t) for k in pairs(t) do t[k] = nil end return t end

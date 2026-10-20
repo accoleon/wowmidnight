@@ -1,11 +1,11 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.5,<9", "jsonschema>=4.21,<5", "lupa>=2.2,<3"]
+# dependencies = ["click>=8.5,<9", "jsonschema>=4.21,<5", "lupa>=2.4,<3"]
 # ///
 """LibRover Lua harness (item 680, umbrella 678, contract docs/librover-port.md).
 
-Runs LibRover's real engine + data in-process under lupa's bundled LuaJIT with the WoW API stubbed
+Runs LibRover's real engine + data in-process under lupa's bundled Lua 5.1 (the client's Lua) with the WoW API stubbed
 (lua/loader.lua, lua/stubs.lua) and answers one case file with a route JSON (oracle "lua").
 
   harness route <case.json>      one route JSON on stdout, diagnostics on stderr
@@ -163,7 +163,7 @@ def zones_sidecar() -> dict:
 
 
 def run_case(case: dict, log, raw_instances: bool = False) -> dict:
-    from lupa.luajit21 import LuaRuntime
+    from lupa.lua51 import LuaRuntime   # WoW runs Lua 5.1: table iteration order (next/pairs) matches the client; LuaJIT differs (item 687)
 
     if "zones" not in case and (z := zones_sidecar().get(case.get("id"))):
         case = {**case, "zones": z}
@@ -200,6 +200,10 @@ def run_case(case: dict, log, raw_instances: bool = False) -> dict:
     expand_xml(libs / "CallbackHandler-1.0" / "CallbackHandler-1.0.xml", plan)
     plan += [("hook", "before_hbd"), ("file", libs / "HereBeDragons" / "HereBeDragons-2.0.lua"), ("hook", "after_hbd")]
     expand_xml(addon / "Libs-Retail" / "Libs.xml", plan)
+    # Zygor's own map info (item 687 run 15): ZGV.GetMapInfo / GetMapContinent with MapCoords.lua's force_maptype /
+    # force_parent / phase / instance-map corrections (Lunarfall 582 is an orphan to C_Map but a zone to Zygor, so its
+    # continent is Draenor 572, not itself) - the stubs' copy took C_Map's answer as-is
+    plan += [("file", addon / "MapCoords.lua")]
     t1 = time.time()
     for kind, item in plan:
         try:
