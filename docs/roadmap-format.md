@@ -269,8 +269,8 @@ the framework clone, `tooling` = a `.claude/worktrees` branch), `branch`, `sha` 
 (`auto` | `main`), `approved_at`, `state`, `batch_id`, `prev_sha` (bots before the batch, the rollback target), `log`
 (path), `updated_at`, `note`. States: `queued` -> `landing` (a drain took it) -> `landed` | `failed`; `dropped` =
 withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verbs: `roadmap queue add N [--sha S]
-[--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the latest
-hand-back is `acceptance: pass`, `run status` is not locked, the branch exists and its tip is `--sha`/the current tip,
+[--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the user's review
+decides, so the run's `acceptance:` line and `run status` are not gates (user 2026-10-20, item 744); the branch exists and its tip is `--sha`/the current tip,
 the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - user 2026-10-18: a dispatched run
 is reviewed before it can land), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
 `work integrate` runs - item 736), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in

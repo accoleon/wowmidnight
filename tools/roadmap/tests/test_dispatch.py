@@ -285,10 +285,13 @@ def test_queue_add_refuses_an_unreviewed_item(master, repo, cli, lc):
     assert "nobody has reviewed it" in cli("queue", "add", 1)[2]
 
 
-def test_queue_add_refuses_a_failed_wrong_or_missing_head(master, repo, cli):
+def test_queue_add_takes_a_reviewed_head_whatever_the_run_claimed(master, repo, cli):
     master([rec(1, "reviewing")], runs=PASSED["runs"], vplans=[PLAN],
            briefs=[brief(), brief(rev=2, source="handback", at="2026-01-01T02:00:00Z", body="acceptance: fail")])
-    assert "not `acceptance: pass`" in cli("queue", "add", 1)[2]
+    assert cli("queue", "add", 1, "--sha", repo[:10])[0] == 0
+
+
+def test_queue_add_refuses_a_wrong_or_missing_head(master, repo, cli):
     master([rec(1, "reviewing")], **PASSED)
     assert "not the approved" in cli("queue", "add", 1, "--sha", "0000000")[2]
     assert "does not exist" in cli("queue", "add", 1, "--branch", "nope")[2]

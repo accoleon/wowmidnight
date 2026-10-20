@@ -17,8 +17,8 @@ whose acceptance evidence is already live and cited.
 
 **After (item 720, 664).** A review that passes ends in the merge queue, not a manual integrate: the findings go
 to the user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
-`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that answer; the CLI refuses it unless the hand-back is `acceptance: pass` and the tip still
-equals that SHA, and while the item is still `ready-for-review` - claim it first), and `tools/queue/drain` replays,
+`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that answer; the CLI refuses it unless the tip still
+equals that SHA; the run's own `acceptance:` line informs the review, it does not gate the queue, and while the item is still `ready-for-review` - claim it first), and `tools/queue/drain` replays,
 builds, promotes, watches and verifies it under the landing lock. Nothing is enqueued without this step, `auto`
 vplan or not. A failing review is not enqueued; brief the follow-up instead.
 
