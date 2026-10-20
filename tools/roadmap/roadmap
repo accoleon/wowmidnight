@@ -3547,6 +3547,10 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     plan = (_vplan_rows(num) or [None])[-1]
     if auto and not (plan and plan["verdict"] == "auto"):
         return None, f"item {num}: --auto needs the latest vplan verdict to be auto (it is {plan['verdict'] if plan else 'none'})"
+    # item 704: a plan set before item 759's format rule reached the drainer, which ran a prose word as its command
+    perrors = plan and vplan_check(plan["body"], plan["verdict"])
+    if perrors:
+        return None, f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors)
     proc = _git(_queue_repo(kind), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}")
     tip = proc.stdout.strip()
     if proc.returncode != 0 or not tip:

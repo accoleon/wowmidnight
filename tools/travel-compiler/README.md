@@ -92,7 +92,7 @@ the new tables are in the same `characters_bot_travel_edges.sql` (data) and `cha
 - **Areatrigger chain** (item 703): a trigger near the source that lands on a non-continent map (Map.db2 `MapType != 1`, e.g.
   the Deeprun Tram's 369) backs the edge when another trigger of that map is the destination (its target near Dst, or Dst on
   that map near the trigger itself); the ref is the source trigger, basis `areatrigger chain`. A continent is never crossed,
-  so the tram's reverse is demoted to one-way. Gap class `missing-spawn`: the Vale shrines' capital portals (item 704).
+  so the tram's reverse is demoted to one-way. The Vale shrines' capital portals were the gap class `missing-spawn` until item 704 spawned them.
 - The Zygor pin now also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.
 
 ## Item 746 additions

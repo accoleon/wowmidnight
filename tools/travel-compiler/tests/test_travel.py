@@ -635,9 +635,9 @@ def test_gap_classes():
     assert M.gap_class("", "Stormwind", "", 265225) == "mole-machine"
     assert M.gap_class("", "Mechagon Island", "", None) == "mechagon"
     assert M.gap_class("Dalaran", "Dalaran", "", None) == "unclassified"
+    # item 704 spawned the Vale shrines' capital portals, so their edges compile and are no longer a gap class
     assert M.gap_class("", "Shrine of Seven Stars", '"Shrine of Seven Stars/2 1,2 -to- @sw_tp_dst {mode:PORTAL}"',
-                       None) == "missing-spawn"
-    assert M.gap_class("", "Vale of Eternal Blossoms New", '"... -to- @org_tp_dst {mode:PORTAL}"', None) == "missing-spawn"
+                       None) == "unclassified"
     assert M.gap_class("", "Vale of Eternal Blossoms New", '"... -to- Vale Vision/0"', None) == "unclassified"
 
 
@@ -1000,12 +1000,12 @@ def test_check_routes_reports_unresolved_endpoints(tmp_path):
     assert lines == ["UNRESOLVED c1 hop2 dst 870 900.0 100.0 nearest=400yd", "UNRESOLVED c1 hop3 src 870 1.0 1.0 nearest=140yd"]
     # a miss at a classified drop's source is a known gap; an unclassified drop there changes nothing (item 703)
     drops = [("no gameobject/creature/areatrigger near source", "portal", "Z", "data_transit.lua:9", "",
-              (870, 905.0, 100.0), "missing-spawn"),
+              (870, 905.0, 100.0), "mechagon"),
              ("no gameobject/creature/areatrigger near source", "portal", "Z", "data_transit.lua:8", "",
               (870, 1.0, 1.0), "unclassified")]
     ok, known, total, lines = T.check_routes(str(tmp_path), rows, side, drops)
     assert (ok, known, total) == (2, 1, 4)
-    assert lines == ["KNOWN-GAP c1 hop2 dst 870 900.0 100.0 missing-spawn data_transit.lua:9",
+    assert lines == ["KNOWN-GAP c1 hop2 dst 870 900.0 100.0 mechagon data_transit.lua:9",
                      "UNRESOLVED c1 hop3 src 870 1.0 1.0 nearest=140yd"]
 
 
