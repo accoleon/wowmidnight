@@ -804,6 +804,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
         # marks every record of its block).
         line_only = effective_only(lines)
         block_sticky = any(l.startswith("|") and ZYP_STICKY_RE.match(l) for l in lines)
+        # Item 757: a `home <inn>` line binds at the innkeeper the block's `talk ...##<id>`
+        # line names (`talk Trader Yula##85968` / `home Highpass |goto ...`).
+        block_talk_npc = None
 
         for line_no, s in enumerate(lines):
             # structured directives start with a known keyword
@@ -837,6 +840,11 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 # master at the point and learn the node. Before this it compiled as a plain
                 # `objective` walk and the runtime never learned the node.
                 action = "fpath"
+            elif verb in ("home",):
+                # Zygor's hearthstone bind: `home Highpass |goto Gorgrond/0 53.23,59.79`
+                # (item 757): bind at the block's innkeeper. Before this it compiled as a
+                # plain `objective` walk and the bot kept its creation homebind.
+                action = "home"
             else:
                 # a step may still carry |q <quest>/<n> and |goto without a verb
                 action = "objective"
@@ -919,6 +927,18 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 # Not a column: the name Zygor gave the object, kept in routes.jsonl
                 # so a compile can be audited against the world data.
                 rec["gameobject_name"] = gameobject_name
+            if verb in ("talk", "speak", "clicknpc") and hash_id:
+                block_talk_npc = hash_id
+            if action == "home":
+                # Not a column: the inn Zygor names (`Highpass`), kept in routes.jsonl for
+                # audits; `npc_id` is the innkeeper (None: the runtime finds one at the point).
+                rec["home_name"] = split_zygor_name(name)[0] if name else None
+                rec["npc_id"] = block_talk_npc
+                stats["home_steps"] += 1
+                if block_talk_npc is None:
+                    stats["home_no_npc"] += 1
+                if coords is None:
+                    stats["home_no_coords"] += 1
             # ##<id> means different things per verb: NPC for interaction verbs,
             # item for collect/buy, and quest for accept/turnin.
             if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay"):
