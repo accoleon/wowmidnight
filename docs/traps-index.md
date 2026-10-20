@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-82 records: 16 guard, 5 obsolete, 37 advisory, 24 enforced.
+83 records: 16 guard, 5 obsolete, 38 advisory, 24 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -69,6 +69,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |
 | `dockerd-sigkill` | Container, stack and agent lifecycle | advisory | — | — |
 | `slice-run-without-analysis` | Container, stack and agent lifecycle | advisory | — | — |
+| `trinitycore-checkout-on-master` | Container, stack and agent lifecycle | advisory | — | — |
 | `client-image-bakes-the-entrypoint` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
 | `server-log-truncated-on-restart` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
 | `staging-item-bag-slot-shirt` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
