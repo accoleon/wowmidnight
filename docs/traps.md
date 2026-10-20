@@ -7,7 +7,7 @@
 - [Obsolete SourceDirectory mirror](#obsolete-sourcedirectory-mirror) · [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates)
 - [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost) · [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise)
 - [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters) · [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration)
-- [Tool authoring in .omp and stub hosts](#tool-authoring-in-omp-and-stub-hosts)
+- [Tool authoring in .omp and stub hosts](#tool-authoring-in-omp-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
 
 Every trap here was paid for — with a crash-loop, a wrong theory or a lost session. Read the ones for
 the subsystem you are about to touch, and add one when you find a new class.
@@ -971,3 +971,12 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   `op|args|summary`, and the table and the dispatch arms are the same set in both directions) and
   `.omp/tools/tests/wow_client_surface.ts` (the device is built from the real `--ops` output).
 
+## Bot travel router and TC map lookups
+
+- **`DB2Manager::GetUiMapPosition` with a real `areaId` returns the continent, not the zone.** An
+  assignment whose `AreaID` is 0 keeps `AreaPriority = -1` and outranks one whose `AreaID` matches
+  (`DB2Stores.cpp` comparator :3183, status :3276-3291). UiMapAssignment has Dragon Isles 1978 at
+  AreaID 0 and Thaldraszus 2025 at AreaID 13647, so `bot->GetAreaId()` resolved every Thaldraszus bot
+  to 1978. The lookup does not fail, so a "nearest node if it fails" fallback never runs. BotRouter's start node
+  then failed CanLink's UiMap/region checks: every shadow plan was `found=false` in 15-23 us, against
+  744's p50 of 8071 us (item 746 run 1). Pass `areaId 0`, as `TaxiPathGraph.cpp:68` does.

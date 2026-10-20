@@ -93,6 +93,15 @@ item is `held` means another session may own it - ask the user before touching i
    "expected" always; `auto` needs numbered `1.` steps, each with its command - the drainer runs each step's
    first command, so a `-` bullet list would run its first backticked prose word, item 759). `dispatch ready`
    refuses without one.
+   **A proof checks what the change computes, against something it did not compute** (user 2026-10-20, item 746:
+   "why wasn't it discovered during the initial phase with me"). In item 746 the brief checked `dest_ui ==
+   loc_uimap`, but dest_ui *is* loc_uimap, so the check could not fail. The start UiMap it never checked was wrong on
+   every line. For each value the change derives, the proof names an independent oracle (a DB2 row, the
+   character's saved zone, the source addon's own answer) and the previous run's **baseline numbers**
+   (744's `plan_us` p50 8071 against 746's 15-23 showed the planner never expanded). A TC/DB2 call the brief
+   prescribes is read at its ranking/selection code, not just its signature (the `uimap-position-areaid-continent`
+   trap). Exact corpus counts in a Done-when are a snapshot that shifts with every Zygor update, so write
+   invariants (`= what the import printed`, `> 0`).
 2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
    (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
    `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
