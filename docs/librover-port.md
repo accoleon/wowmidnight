@@ -26,8 +26,12 @@ data_items' `cond` functions call `ZGV.Parser.ConditionEnv` (`completedq`, `achi
 `BotGuideCondition` (conditions evaluated on the real `Player`), and the call site `BotQuestMgr::UpdateRouteTravel`
 (the bot travels to the step's coords). The port plugs LibRover's engine into that, it does not build beside it:
 
-1. **Call site** (744): `UpdateRouteTravel` calls `BotRouter` on every guide goto, state = the live bot, from = its
-   position, to = the step; hops run through the existing executors. `.bots travel plan <bot>` is the debugging view.
+1. **Call sites** (744 shadow, 751 acts; re-scoped 2026-10-20): Zygor calls LibRover on every goto, so both of the
+   framework's goto sites ask `BotRouter` - `UpdateRouteTravel` (step on another map) and `LogTravelEstimate` (same
+   map, which today only picks one move: walk/mount/air/taxi/hearth/portal) - state = the live bot, from = its
+   position, to = the step. 744 makes router hops carry their `bot_travel_edge` id so the existing executors can run
+   them, searches only executable edges, and with `Bot.Travel.Router=1` logs a `router shadow` line beside the old
+   pick; 751 switches both sites to acting on the plan (and owns the Router 0-vs-1 comparison). No plan command.
 2. **One condition language** (745): LibRover `cond:` is compiled by the guide compiler and evaluated by
    `BotGuideCondition`; `travel_cond.py` and `EvalGateState` go.
 3. **Step options and map facts** (746): `|travelcfg`, `|notravel`, the step's UiMap; Zygor's map corrections applied
@@ -267,14 +271,14 @@ starting point), 689-696 are closed as superseded.
 
 | item | waits on | scope |
 |---|---|---|
-| 744 | - | Zygor's call site: `UpdateRouteTravel` -> `BotRouter` on every guide goto, live state, existing executors, `.bots travel plan <bot>`; profile/case loader deleted; Router 0 vs 1 slice comparison |
+| 744 | - | router hops carry edge id + direction, only executable edges searched; profile/case loader/case-file command deleted; `router shadow` lines at both goto sites (`UpdateRouteTravel`, `LogTravelEstimate`) with Router=1, no behaviour change |
 | 745 | 744 | one condition path: LibRover `cond:` via `parse_condition` + `BotGuideCondition`; `travel_cond.py`/`EvalGateState` deleted |
 | 746 | 744 | `|travelcfg`, `|notravel`, step UiMap; Zygor `MapCoords.lua` corrections in the compiler; LibRover continent link rule |
 | 747 | 744 | remaining cost terms: taxi, transports (Deeprun Tram), spells/items, hearth, cooldowns, skyriding |
 | 748 | 747 | executors (taxi, gossip, areatrigger, spellclick, entrance) + global ban / `bot_travel_edge_defect` |
 | 749 | 748, 684 | fpath executor + live `routes.sql` re-import |
 | 750 | 747 | plan cache, p99 <= 2 ms with 150 bots |
-| 751 | 745-750 | every other caller onto the router |
+| 751 | 745-750 | both goto sites act on the router (from 744's shadow), then every other caller; Router 0 vs 1 slice comparison |
 | 752 | 751 | live cutover on the 617/677 numbers |
 | 753 | 752 | delete the old travel code |
 
