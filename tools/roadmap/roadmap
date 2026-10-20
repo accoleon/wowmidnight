@@ -2635,16 +2635,36 @@ def cmd_brief(args):
 # delivered sends an item whose latest plan is `auto` to `verifying` instead ("Yes, any entry to delivered");
 # the main session runs it ("Promote prints, main runs") and records `verify N --auto | --fail`.
 
+# The queue drainer's step split (tools/queue/drain plan_steps) - keep the two identical (item 759).
+VPLAN_STEP_RE = re.compile(r"(?m)^\s*(\d+)[.)]\s+")
+
+
+def _has_command(text):
+    return "```" in text or bool(re.search(r"`[^`\n]+`", text))
+
+
 def vplan_check(body, verdict):
-    """THE plan format rule: an "expected" statement always; an `auto` plan also needs a command (a fenced
-    block or a backticked span) - an agent runs it. A `human` plan may be client steps alone."""
+    """THE plan format rule: an "expected" statement always; an `auto` plan also needs numbered steps
+    (`1. `, the drainer's split) each with a command (a fenced block or a backticked span) - the drainer runs
+    each step's first one, so a bullet list would run its first backticked prose word (item 759). A `human`
+    plan may be client steps alone."""
     errors = []
     if not body.strip():
         errors.append("the plan is empty")
     if "expected" not in body.lower():
         errors.append("the plan has no \"expected\" output statement")
-    if verdict == "auto" and "```" not in body and not re.search(r"`[^`\n]+`", body):
-        errors.append("an auto plan has no command (a fenced block or a `backticked` line)")
+    if verdict == "auto":
+        parts = VPLAN_STEP_RE.split(body)
+        steps = [(parts[i], parts[i + 1]) for i in range(1, len(parts) - 1, 2)]
+        if not _has_command(body):
+            errors.append("an auto plan has no command (a fenced block or a `backticked` line)")
+        elif not steps:
+            errors.append("an auto plan has no numbered steps (`1. ` at line start - the drainer runs each step's "
+                          "first command, so a bullet list runs its first backticked word)")
+        else:
+            bare = [n for n, text in steps if not _has_command(text)]
+            if bare:
+                errors.append(f"auto plan step(s) {', '.join(bare)} have no command (a fenced block or a `backticked` span)")
     return errors
 
 

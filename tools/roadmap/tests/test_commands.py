@@ -9,7 +9,7 @@ import pytest
 from conftest import items, rec, rm
 
 TODAY = datetime.date.today().isoformat()
-AUTO_PLAN = "run `tools/status/status`\nexpected: ok\n"
+AUTO_PLAN = "1. run `tools/status/status`\nexpected: ok\n"
 
 
 @pytest.fixture
@@ -192,7 +192,14 @@ def test_vplan_check_rules():
     assert rm.vplan_check("", "human") == ["the plan is empty", 'the plan has no "expected" output statement']
     assert rm.vplan_check("expected: ok", "auto") == ["an auto plan has no command (a fenced block or a `backticked` line)"]
     assert rm.vplan_check("expected: ok", "human") == []
-    assert rm.vplan_check("```\nx\n```\nexpected", "auto") == []
+    assert rm.vplan_check("1. ```\nx\n```\nexpected", "auto") == []
+    # item 759: the drainer splits on numbered steps and runs each one's first command
+    assert rm.vplan_check("```\nx\n```\nexpected", "auto")[0].startswith("an auto plan has no numbered steps")
+    assert rm.vplan_check("Router `X` stays 0.\n- `cmd` -> 0\nExpected: 0", "auto")[0].startswith(
+        "an auto plan has no numbered steps")
+    assert rm.vplan_check("1. `a` expected 0\n2. look at it, expected ok\n", "auto") == [
+        "auto plan step(s) 2 have no command (a fenced block or a `backticked` span)"]
+    assert rm.vplan_check("1. `a` expected 0\n2) `b` expected 1\n", "auto") == []
 
 
 def test_vplan_set_is_versioned_and_moves_a_delivered_item(master, root, cli, plan_file):

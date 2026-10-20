@@ -10,7 +10,7 @@ import pytest
 from conftest import items, rec, rm
 
 PLAN = {"num": 1, "rev": 1, "verdict": "auto", "created_at": "2026-01-01T00:00:00Z", "source": "main",
-        "body": "run `x`\nexpected: ok"}
+        "body": "1. run `x`\nexpected: ok"}
 def _reaped_pid():
     proc = subprocess.Popen(["true"])
     proc.wait()

@@ -90,7 +90,9 @@ item is `held` means another session may own it - ask the user before touching i
    after it, `--since-boot` no longer sees the run (item 628 read "0 after" from the fresh file).
    Put the **whole plan** to the user as a digest question (draft in the option preview)
    before saving it: `roadmap vplan set N --verdict auto|human --file F` (`vplan check N` is its gate: an
-   "expected" always, a command for `auto`). `dispatch ready` refuses without one.
+   "expected" always; `auto` needs numbered `1.` steps, each with its command - the drainer runs each step's
+   first command, so a `-` bullet list would run its first backticked prose word, item 759). `dispatch ready`
+   refuses without one.
 2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
    (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
    `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
