@@ -94,3 +94,15 @@ the new tables are in the same `characters_bot_travel_edges.sql` (data) and `cha
   that map near the trigger itself); the ref is the source trigger, basis `areatrigger chain`. A continent is never crossed,
   so the tram's reverse is demoted to one-way. Gap class `missing-spawn`: the Vale shrines' capital portals (item 704).
 - The Zygor pin now also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.
+
+## Item 746 additions
+
+**`bot_travel_uimap`**: every UiMap's continent as `ZGV.GetMapContinent` (MapCoords.lua:189) computes it - LibRover's
+`node.c`, which `Node.lua:151-156` links walk nodes by (different continents never link, except 13 <-> 2537). The walk
+goes up `ParentUiMapID` (UiMap.db2) to the first Dungeon/Orphan/Continent map, after Zygor's corrections in
+`ZygorGuidesViewer/MapCoords.lua`: `force_maptype` (:38), `force_parent` (:112, the Midnight zones onto Eastern Kingdoms)
+and `InstanceMapsRev` (data.lua's `instance=` rows become a Dungeon whose parent is `c=`); no ancestor = the map itself.
+`fix` names the corrections applied, `src_line` their line. A live `phasedmappairs` row (handlephases :132, a
+phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out today). The output is
+its own re-runnable file, `characters_bot_travel_uimap.sql` (DDL + data), landed as
+`local_sql_fixes/characters/2026_10_20_02_characters_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.

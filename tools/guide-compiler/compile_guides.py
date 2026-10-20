@@ -807,6 +807,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
         # Item 757: a `home <inn>` line binds at the innkeeper the block's `talk ...##<id>`
         # line names (`talk Trader Yula##85968` / `home Highpass |goto ...`).
         block_talk_npc = None
+        travelcfg = block_travelcfg(lines)
+        stats["notravel_lines"] += sum(1 for l in lines if ZYP_NOTRAVEL_RE.search(l))
 
         for line_no, s in enumerate(lines):
             # structured directives start with a known keyword
@@ -969,6 +971,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
             # Item 508: the line's own `|only if` / `|complete` / `|future` (plus the block's).
             rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no])
             rec["sticky"] = 1 if (block_sticky or ZYP_STICKY_RE.search(s)) else 0
+            rec["notravel"] = 1 if ZYP_NOTRAVEL_RE.search(s) else 0
+            rec["travelcfg"] = travelcfg
+            stats["notravel_kept"] += rec["notravel"]
             records.append(rec)
     return records
 
@@ -2415,7 +2420,8 @@ def inherit_locations(records):
             continue
         rec.update({"map_id": donor["map_id"], "area_id": donor["area_id"],
                     "world_x": donor["world_x"], "world_y": donor["world_y"],
-                    "floor": donor["floor"], "loc_source": "inherited"})
+                    "floor": donor["floor"], "loc_source": "inherited",
+                    "loc_uimap": donor.get("loc_uimap")})
         inherited += 1
     return unlocated, inherited, len(open_steps)
 
@@ -3081,6 +3087,26 @@ ZYP_NON_GOAL_RE = re.compile(
     r"leechsteps|title\b|map\b|path\b)")
 # `|sticky`, `|sticky saved`, `|sticky only` (Parser.lua:2121-2147, :2420); not `stickystart`.
 ZYP_STICKY_RE = re.compile(r"\|\s*sticky(?![A-Za-z0-9_])")
+# Item 746: the step's travel options. `|notravel` is the goal's (Parser.lua:2234 waypoint_notravel ->
+# Pointer.lua direct=true -> Node.lua:146 one forced start->end link); `|travelcfg <field>,<value>` and
+# `|nohearth` (= use_hearth false) are the step's (Parser.lua:2513-2520 step.travelcfg -> Waypoints.lua:226
+# LibRover cfgNodeStepOverride).
+ZYP_NOTRAVEL_RE = re.compile(r"\|\s*notravel(?![A-Za-z0-9_])")
+ZYP_TRAVELCFG_RE = re.compile(r"\|\s*(?:travelcfg\s+([^,|]+),([^|]+)|nohearth(?![A-Za-z0-9_]))")
+
+
+def block_travelcfg(lines):
+    """A step's `travelcfg` as `field=0|1` pairs sorted by field, comma-joined, or None.
+
+    The last value of a field wins, as in Parser.lua (a later `|travelcfg` overwrites the key)."""
+    cfg = {}
+    for line in lines:
+        for m in ZYP_TRAVELCFG_RE.finditer(line):
+            if m.group(1):
+                cfg[m.group(1).strip()] = m.group(2).strip().lower() == "true"
+            else:
+                cfg["use_hearth"] = False
+    return ",".join("%s=%d" % (k, v) for k, v in sorted(cfg.items())) or None
 DEFAULT_TEXTS = set()   # the `not (...)` texts built for a `default`, to tell an overflow from any other
 
 
@@ -3544,6 +3570,11 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
 
     print(f"parsed {guide_count} guides / {len(records)} steps -> {jsonl}")
     print("top actions:", ", ".join(f"{k}={v}" for k, v in by_action.most_common(12)))
+    if stats:
+        # Item 746: a `|notravel` line no row keeps is one the router never sees as direct.
+        print(f"|notravel: {stats['notravel_lines']} line(s) in parsed steps, {stats['notravel_kept']} kept on a row; "
+              f"rows {sum(1 for r in records if r.get('notravel'))} (faction copies included), "
+              f"travelcfg rows {sum(1 for r in records if r.get('travelcfg'))}")
     if dungeon_guides:
         print(f"dungeon guides: {len(dungeon_guides)} keyed to an instance map, "
               f"{stats['dungeon_tips']} tip step(s) "
@@ -3858,10 +3889,12 @@ def step_insert_sql(i, r):
         sqlq(r.get("guide_text")),
     )
     if r.get("instance_map") is None:
-        cols += ",map_id,area_id,loc_source,sticky"
-        fmt += ",%s,%s,%s,%d"
+        # Item 746: the step's resolved UiMap (the router's destination UiMap) and its travel options.
+        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg"
+        fmt += ",%s,%s,%s,%d,%s,%d,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
-                 1 if r.get("sticky") else 0)
+                 1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
+                 1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")))
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

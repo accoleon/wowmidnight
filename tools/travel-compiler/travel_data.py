@@ -933,3 +933,85 @@ def parse_mapids(path, errors):
         out[m.group(1)] = floors
         lines.setdefault(m.group(1), n)
     return out, lines
+
+
+def parse_instance_maps(path, errors):
+    """`data.InstanceMapsRev` + `InstanceMapsContinents` (data.lua's loop over MapIDsByName, item 746): a row with an
+    `instance=` field makes its floor-0 UiMap a dungeon whose parent is the row's `c=` -> {uimap: (c, line)}."""
+    out = {}
+    for n, code in _table_rows(path, r"^\s*data\.MapIDsByName\s*="):
+        m = re.match(r'^\s*\[\s*"([^"]+)"\s*\]\s*=\s*(\{.*\})\s*,?\s*$', code)
+        if not m:
+            continue
+        try:
+            t, _ = lua_value(m.group(2), 0)
+        except ValueError:
+            continue                                        # parse_mapids already reports the row
+        if t.named.get("instance") and isinstance(t.named.get(0), int):
+            c = t.named.get("c")
+            out[t.named[0]] = (c if isinstance(c, int) else None, n)
+    return out
+
+
+# Enum.UIMapType (MapCoords.lua's Enum_* locals).
+UIMAP_TYPE = {"Cosmic": 0, "World": 1, "Continent": 2, "Zone": 3, "Dungeon": 4, "Micro": 5, "Orphan": 6}
+
+
+def parse_mapcoords(path, errors):
+    """ZygorGuidesViewer MapCoords.lua's map corrections (item 746): `force_maptype` (:38) -> {uimap: (type, line)},
+    `force_parent` (:112) -> {uimap: (parent, line)}.  A live `phasedmappairs` row (:125, handlephases :132) is an
+    error: its parent switch depends on the player's phase, which a compiled table cannot hold."""
+    types, parents = {}, {}
+    for n, code in _table_rows(path, r"^\s*local\s+force_maptype\s*="):
+        for m in re.finditer(r"\[\s*(\d+)\s*\]\s*=\s*Enum_(\w+)", code):
+            if m.group(2) not in UIMAP_TYPE:
+                errors.append(f"MapCoords.lua:{n}: unknown map type Enum_{m.group(2)}")
+                continue
+            types[int(m.group(1))] = (UIMAP_TYPE[m.group(2)], n)
+    for n, code in _table_rows(path, r"^\s*local\s+force_parent\s*="):
+        for m in re.finditer(r"\[\s*(\d+)\s*\]\s*=\s*(\d+)", code):
+            parents[int(m.group(1))] = (int(m.group(2)), n)
+    for n, code in _table_rows(path, r"^\s*local\s+phasedmappairs\s*="):
+        if re.search(r"\[\s*\d+\s*\]\s*=", code):
+            errors.append(f"MapCoords.lua:{n}: phasedmappairs row (phase-dependent parent) is not compiled: "
+                          f"{code.strip()[:60]!r}")
+    return types, parents
+
+
+def uimap_continents(uimaps, instance_maps, types, parents):
+    """ZGV.GetMapContinent (MapCoords.lua:189) for every UiMap: walk GetMapInfo's parents (:163, with the
+    InstanceMapsRev / force_maptype / force_parent corrections) up to the first Dungeon, Orphan or Continent map; none
+    = the map itself (`"Unknown continent"`).  `uimaps` = {uimap: (Type, ParentUiMapID)} from UiMap.db2.
+    Returns {uimap: (continent, type, parent, fixes)} where `fixes` lists the corrections applied to that map."""
+
+    def info(ui):
+        if ui in instance_maps:
+            typ, parent, fixes = UIMAP_TYPE["Dungeon"], instance_maps[ui][0] or 0, ["instance"]
+        elif ui in uimaps:
+            (typ, parent), fixes = uimaps[ui], []
+        else:
+            return None
+        if ui in types:
+            typ = types[ui][0]
+            fixes.append("maptype")
+        if ui in parents:
+            parent = parents[ui][0]
+            fixes.append("parent")
+        return typ, parent, fixes
+
+    stop = {UIMAP_TYPE["Dungeon"], UIMAP_TYPE["Orphan"], UIMAP_TYPE["Continent"]}
+    out = {}
+    for ui in sorted(set(uimaps) | set(instance_maps)):
+        own = info(ui)
+        cur, seen, cont = ui, set(), ui
+        while cur and cur not in seen:
+            seen.add(cur)
+            got = info(cur)
+            if got is None:
+                break
+            if got[0] in stop:
+                cont = cur
+                break
+            cur = got[1]
+        out[ui] = (cont, own[0], own[1], own[2])
+    return out

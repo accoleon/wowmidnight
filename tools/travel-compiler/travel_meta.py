@@ -21,7 +21,9 @@ PIN_FILES = ("Libs-Retail/LibRover-1.0/data_transit.lua", "Libs-Retail/LibRover-
              # item 701: the walk graph
              "Libs-Retail/LibRover-1.0/data_borders.lua", "Libs-Retail/LibRover-1.0/data_floorcrossings.lua",
              "Libs-Retail/LibRover-1.0/data_indoors.lua", "Libs-Retail/LibRover-1.0/data_inns.lua",
-             "Libs-Retail/LibRover-1.0/data_advanced.lua")
+             "Libs-Retail/LibRover-1.0/data_advanced.lua",
+             # item 746: the map corrections (ZGV.GetMapContinent)
+             "MapCoords.lua")
 TOC_FILE = "ZygorGuidesViewer.toc"
 NODES_FILE = "Libs-Retail/LibRover-1.0/data.lua"
 TITLE_TAG_RE = re.compile(r"\{title:[^{}]*\}")
