@@ -834,8 +834,10 @@ old `^D`/detach-keys workaround is recorded as the shape that still halted a sli
   per-type `IsAlive` check (`ChatHandler.cpp` :235 vs :251), so the same text on any other chat type is
   executed.  Type it on a channel the character is in: `type '/1 .revive'` (General; read the list with
   `.wth eval <name> return GetChannelList()`), or `/g`/`/p` when it has a guild/group (user, 2026-10-19).
-  Item 687's probe points (mid-air, underwater) killed Rayna twice; the console `.revive Rayna` worked
-  once and then did not.
+  Item 687's probe points killed Rayna by falling through terrain the client had not loaded yet (GM.log:
+  `.go xyz -3472.22 2979.37 181.623 2444` -> `Z: -2555`, then `-4191`): a revive there succeeds and she
+  dies again at once, which is why the console `.revive Rayna` "worked once, then not".  Recover in this
+  order: `type '/1 .go xyz X Y'` (ground snap, while still dead), then `type '/1 .revive'`.
 
 ## Bot sessions and packet noise
 
