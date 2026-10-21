@@ -3,10 +3,10 @@
 # requires-python = ">=3.12"
 # dependencies = ["pytest>=8,<10", "click>=8.1,<9"]
 # ///
-"""travel-compiler offline tests (item 521): parser, cond -> JSON gate, InPhase hybrid, grammar, dedupe, matcher.
+"""travel-compiler offline tests (item 521): parser, cond -> condition rows (item 745), InPhase, dedupe, matcher.
 
 Run: `uv run --script tools/travel-compiler/tests/test_travel.py`. No DB, no model call; the one end-to-end
-test (injected undeclared predicate -> exit 1) runs only when the client data is on this host.
+test (an injected unknown predicate is listed unparsed) runs only when the client data is on this host.
 """
 
 import json
@@ -20,46 +20,38 @@ import pytest
 HERE = os.path.dirname(os.path.abspath(__file__))
 TOOL = os.path.join(HERE, "..")
 sys.path.insert(0, TOOL)
-import travel_cond as C      # noqa: E402
 import travel_data as D      # noqa: E402
 import travel_db as DB       # noqa: E402
-import travel_vocab as V     # noqa: E402
 import compile_travel as T   # noqa: E402
 import travel_meta as M      # noqa: E402
 
-# UiMapXMapArt rows (PhaseID, UiMapArtID) the real DB2 has for UiMap 62 (Darkshore) and 17 (Blasted Lands)
+# Item 745: LibRover's `cond` goes through the guide compiler's one condition parser (compile_condition).
+cg = T.load_guide_compiler()
+
+# UiMapXMapArt rows (PhaseID, UiMapArtID) the real DB2 has for UiMap 62 (Darkshore), 81 (Silithus), 17 (Blasted Lands)
 MAPART = {62: [(0, 67), (12608, 1176)], 81: [(0, 86), (9491, 962)], 17: [(0, 18), (2801, 628), (3146, 628), (4193, 628)]}
 
 
+@pytest.fixture(autouse=True)
+def resolver():
+    cg.set_cond_resolver(cg.CondResolver(mapart=MAPART, pois={5369: (52969, 6703), 6573: (77279, 0), 6574: (77280, 0), 8794: (151610, 0)}))
+    yield
+    cg.set_cond_resolver(None)
+
+
 def tr():
-    return C.Translator(mapart=lambda u: MAPART.get(u))
+    return T.CondCompiler(cg)
 
 
-# --- grammar ------------------------------------------------------------------------------------------
-
-def valid(node):
-    """docs/librover-travel.md 6.2 validator."""
-    assert isinstance(node, dict)
-    keys = set(node)
-    if keys == {"and"} or keys == {"or"}:
-        kids = node.get("and") or node.get("or")
-        assert isinstance(kids, list) and len(kids) >= 1
-        return all(valid(k) for k in kids)
-    if keys == {"not"}:
-        return valid(node["not"])
-    if keys == {"const", "why"}:
-        return isinstance(node["const"], bool) and isinstance(node["why"], str)
-    if keys == {"p", "a"} or keys == {"cmp", "p", "a", "v"}:
-        kind, nargs = V.PREDICATES[node["p"]]
-        assert len(node["a"]) == nargs and all(type(x) is int for x in node["a"])
-        if "cmp" in node:
-            assert kind == "num" and node["cmp"] in ("==", "!=", "<", "<=", ">", ">=") and type(node["v"]) is int
-        else:
-            assert kind == "bool"
-        return True
-    raise AssertionError(f"not a 6.2 node: {node}")
+def gate(text):
+    """compile_condition -> True | False | sorted (alt, kind, arg1, arg2, op, negate) tuples."""
+    g = cg.compile_condition(text)
+    if isinstance(g, bool):
+        return g
+    return sorted((r["alt"], r["kind"], r["arg1"], r["arg2"], r["op"], r["negate"]) for r in g)
 
 
+# Real LibRover conds (data_transit / data.lua / data_items / LibTaxi): every one compiles to typed rows
 REAL_CONDS = [
     "PlayerCompletedQuest(40645) and select(2,UnitClass('player'))=='WARRIOR'",
     "(PlayerCompletedQuest(1) or PlayerIsOnQuest(2)) and not PlayerCompletedQuest(3)",
@@ -71,139 +63,114 @@ REAL_CONDS = [
     "ZGV:RaceClassMatch('NIGHTBORNE') and PlayerLevel() >= 45",
     "QuestActiveOrComplete(7) and IsSpellKnown(223413) and hasbuff(12)",
     "ZGV.InPhase('OldVale')", "ZGV.InPhase('Old Silithus')", "not ZGV.InPhase('Old Undercity')",
+    "not C_UnitAuras.GetPlayerAuraBySpellID(1214374)", "C_QuestLog.GetLogIndexForQuestID(56719)",
+    "local m=ZGV.CurrentMapID return m==1543 or m==1823",
+    "return not ZGV.Parser.ConditionEnv.indoors() and IsQuestFlaggedCompleted(53601) ",
 ]
 
 
-def test_json_grammar_valid_for_real_conds():
-    t = tr()
+def test_real_conds_compile_to_typed_rows():
     for c in REAL_CONDS:
-        gate, _ = t.translate(c)
-        assert gate is not True and gate is not False, c
-        assert valid(gate), c
-        json.dumps(gate)
+        g = cg.compile_condition(c)
+        assert isinstance(g, list) and g, c
+        assert not [r for r in g if r["kind"] == "unparsed"], c
 
-
-# --- cond translation ---------------------------------------------------------------------------------
 
 def test_class_and_quest():
-    gate, used = tr().translate("PlayerCompletedQuest(40645) and select(2,UnitClass('player'))=='WARRIOR'")
-    assert gate == {"and": [{"p": "quest_done", "a": [40645]}, {"cmp": "==", "p": "class", "a": [], "v": 1}]}
-    assert used == set()
+    assert gate("PlayerCompletedQuest(40645) and select(2,UnitClass('player'))=='WARRIOR'") == [
+        (0, "class", 1, None, None, 0), (0, "quest_completed", 40645, None, None, 0)]
 
 
 def test_level_compare_and_flip():
-    assert tr().translate("PlayerLevel() >= 10")[0] == {"cmp": ">=", "p": "level", "a": [], "v": 10}
-    assert tr().translate("10 <= PlayerLevel()")[0] == {"cmp": ">=", "p": "level", "a": [], "v": 10}
+    assert gate("PlayerLevel() >= 10") == [(0, "level", None, 10, ">=", 0)]
+    assert gate("10 <= UnitLevel('player')") == [(0, "level", None, 10, ">=", 0)]
 
 
-def test_constants_fold():
-    gate, used = tr().translate("PlayerHasToy(129929) and PlayerLevel()>=40")
-    assert gate is False and used == {"PlayerHasToy"}
-    gate, used = tr().translate("PlayerCompletedQuest(5) or covenant('Kyrian')")
-    assert gate == {"p": "quest_done", "a": [5]} and used == {"covenant"}
-    gate, used = tr().translate("not ZGV.IsLegionBoatLock()")
-    assert gate is True and used == {"IsLegionBoatLock"}
-    gate, used = tr().translate("covenantnetwork() >= 2 and covenant('NightFae') and PlayerCompletedQuest(1)")
-    assert gate is False and used == {"covenantnetwork", "covenant"}
+def test_constants_fold_before_runtime():
+    assert gate("not ZGV.IsLegionBoatLock()") is True
+    assert gate("covenant('Kyrian') and covenantnetwork() == 3") is False
+    assert gate("covenantnetwork() >= 2 and PlayerCompletedQuest(1)") is False
+    assert gate("PlayerHasToy(1) or PlayerCompletedQuest(9)") == [(0, "quest_completed", 9, None, None, 0)]
+    assert gate("local c=ZGV.Parser.ConditionEnv return c.Necrolord or not (c.Kyrian or c.NightFae or c.Venthyr) or c.level < 60") is True
 
 
-def test_ui_map_indoors_dhs_criterion_are_predicates():
-    assert tr().translate("ZGV.CurrentMapID==942")[0] == {"cmp": "==", "p": "ui_map", "a": [], "v": 942}
-    assert tr().translate("ZGV.CurrentMapID~=942")[0] == {"cmp": "!=", "p": "ui_map", "a": [], "v": 942}
-    g, used = tr().translate("local m=ZGV.CurrentMapID return m==942 or m==1543")
-    assert g == {"or": [{"cmp": "==", "p": "ui_map", "a": [], "v": 942}, {"cmp": "==", "p": "ui_map", "a": [], "v": 1543}]}
-    assert used == set() and valid(g)
-    g, _ = tr().translate("not ZGV.Parser.ConditionEnv.indoors() and IsQuestFlaggedCompleted(53601)")
-    assert g == {"and": [{"not": {"p": "indoors", "a": []}}, {"p": "quest_done", "a": [53601]}]} and valid(g)
-    g, _ = tr().translate("LibRover:ValidDHSMap() and PlayerCompletedQuest(44184)")
-    assert g["and"][0] == {"p": "valid_dhs_map", "a": []} and valid(g)
-    g, used = tr().translate("ZGV.Parser.ConditionEnv.achieved(41806,3)")
-    assert g == {"p": "achievement_criterion", "a": [41806, 3]} and used == set() and valid(g)
+def test_ui_map_indoors_and_achievement_criterion():
+    assert gate("ZGV.CurrentMapID==942") == [(0, "ui_map", 942, None, None, 0)]
+    assert gate("ZGV.CurrentMapID~=942") == [(0, "ui_map", 942, None, None, 1)]
+    assert gate("local m=ZGV.CurrentMapID return m==942 or m==1543") == [
+        (0, "ui_map", 942, None, None, 0), (1, "ui_map", 1543, None, None, 0)]
+    assert gate("not ZGV.Parser.ConditionEnv.indoors() and IsQuestFlaggedCompleted(53601)") == [
+        (0, "indoors", None, None, None, 1), (0, "quest_completed", 53601, None, None, 0)]
+    assert gate("ZGV.Parser.ConditionEnv.achieved(41806,3)") == [(0, "achievement", 41806, 3, None, 0)]
 
 
-def test_item_cond_function_body():
-    gate, used = tr().translate("local c = ZGV.Parser.ConditionEnv return c.skill('Northrend Engineering')>=40 and c.level>=24")
-    assert gate is False and used == {"skill"}
+def test_events_poi_spell_aura():
+    assert gate("ZGV.Parser.ConditionEnv.isevent('Love is in the Air')") == [(0, "game_event", 8, None, None, 0)]
+    assert gate("ZGV:FindEvent('DARKMOON FAIRE')") == [(0, "game_event", 3, None, None, 0)]
+    assert gate("ZGV:IsPOIActive(5369)") == [(0, "player_condition", 52969, None, None, 0),
+                                             (0, "world_state_expression", 6703, None, None, 0)]
+    assert gate("IsSpellKnown(223413)") == [(0, "spell_known", 223413, None, None, 0)]
+    assert gate("not C_UnitAuras.GetPlayerAuraBySpellID(1214374)") == [(0, "aura", 1214374, None, None, 1)]
 
 
-def test_garrison_string_glue():
-    g, used = tr().translate('C_Garrison.GetGarrisonInfo("..(Enum.GarrisonType.Type_6_0 or 2)..") == 3')
-    assert g is False and used == {"C_Garrison.GetGarrisonInfo"}
+def test_faction_group():
+    assert gate("UnitFactionGroup('player')=='Horde'") == [(0, "faction", 1, None, None, 0)]
+    assert gate("UnitFactionGroup('player')~='Alliance'") == [(0, "faction", 0, None, None, 1)]
 
 
-def test_events_and_poi():
-    assert tr().translate("ZGV.Parser.ConditionEnv.isevent('Love is in the Air')")[0] == {"p": "game_event", "a": [8]}
-    assert tr().translate("ZGV:FindEvent('DARKMOON FAIRE')")[0] == {"p": "game_event", "a": [3]}
-    assert tr().translate("ZGV:IsPOIActive(5369)")[0] == {"p": "area_poi", "a": [5369]}
+def test_unknown_atoms_stay_unparsed_rows():
+    g = cg.compile_condition("PlayerCompletedQuest(1) and ZGV.Parser.ConditionEnv.specialtalent(1907)")
+    assert [(r["kind"], r["raw"]) for r in g] == [("quest_completed", None), ("unparsed", "ZGV.Parser.ConditionEnv.specialtalent(1907)")]
+    assert cg.compile_condition("ZGV.InPhase('Some New Phase')")[0]["kind"] == "unparsed"
 
 
-def test_undeclared_predicate_fails_naming_it():
-    with pytest.raises(C.Undeclared) as e:
-        tr().translate("PlayerCompletedQuest(1) and SomethingNew(3)")
-    assert any("SomethingNew" in i for i in e.value.items)
-    with pytest.raises(C.Undeclared) as e:
-        tr().translate("mysteryflag and PlayerLevel() > 3")
-    assert any("mysteryflag" in i for i in e.value.items)
-    with pytest.raises(C.Undeclared) as e:
-        tr().translate("ZGV.InPhase('Some New Phase')")
-    assert any("Some New Phase" in i for i in e.value.items)
-    with pytest.raises(C.Undeclared) as e:
-        tr().translate("RaceClassMatch('GOBLIN')")
-    assert any("GOBLIN" in i for i in e.value.items)
+def test_map_art_phases_resolve_to_phase_ids():
+    # Darkshore's phase-less art 67 is the default: shown while the other art's phase 12608 is not
+    assert gate("ZGV.InPhase('Old Darnassus')") == [(0, "phase", 12608, None, None, 1)]
+    assert gate("not ZGV.InPhase('Old Darnassus')") == [(0, "phase", 12608, None, None, 0)]
+    assert gate("ZGV.InPhase('NewBlastedLands')") == [(0, "phase", 2801, None, None, 0), (1, "phase", 3146, None, None, 0),
+                                                      (2, "phase", 4193, None, None, 0)]
+    cg.set_cond_resolver(None)
+    assert cg.compile_condition("ZGV.InPhase('Old Darnassus')")[0]["kind"] == "unparsed"
 
 
-# --- InPhase hybrid -----------------------------------------------------------------------------------
-
-def test_old_darnassus_is_not_the_phased_art():
-    assert tr().translate("ZGV.InPhase('Old Darnassus')")[0] == {"not": {"p": "in_phase", "a": [12608]}}
-    assert tr().translate("not ZGV.InPhase('Old Darnassus')")[0] == {"p": "in_phase", "a": [12608]}
-
-
-def test_new_art_is_the_phase_or():
-    gate, _ = tr().translate("ZGV.InPhase('NewBlastedLands')")
-    assert gate == {"or": [{"p": "in_phase", "a": [2801]}, {"p": "in_phase", "a": [3146]}, {"p": "in_phase", "a": [4193]}]}
-    assert tr().translate("ZGV.InPhase('Old Blasted Lands')")[0] == {"not": gate}
+def test_named_phases():
+    assert {r[2] for r in gate("ZGV.InPhase('UndercityOoze')")} == {51443, 60361, 46727, 58983, 65655, 65656, 52758}
+    assert gate("ZGV.InPhase('Warfront Darkshore Control')") is False
+    bfa = gate("ZGV.InPhase('BFA')")
+    assert {(r[1], r[2]) for r in bfa if r[1] == "faction"} == {("faction", 0), ("faction", 1)}
 
 
-def test_undercity_ooze_expands_to_quests():
-    gate, _ = tr().translate("ZGV.InPhase('UndercityOoze')")
-    flat = json.dumps(gate)
-    for q in ("51443", "60361", "46727", "58983", "65655", "65656", "52758"):
-        assert q in flat
-    assert "in_phase" not in flat and valid(gate)
+def test_partitioned_phases_contradiction_is_constant_false():
+    # the three Undercity phases partition the quest states: "in none of them" is never true (data_transit.lua:1387)
+    assert gate("not ZGV.InPhase('Old Undercity') and not ZGV.InPhase('UndercityCharred') "
+                "and not ZGV.InPhase('UndercityOoze')") is False
 
 
-def test_bfa_phase_is_faction_split_and_warfront_is_constant():
-    gate, _ = tr().translate("ZGV.InPhase('BFA')")
-    assert {"cmp": "==", "p": "faction", "a": [], "v": 2} in gate["or"][0]["and"]
-    assert tr().translate("ZGV.InPhase('Warfront Darkshore Control')") == (False, {"InPhase:warfrontdarkshorecontrol"})
-    gate, used = tr().translate("PlayerLevel() < 80 or not ZGV.InPhase('OldSilvermoon')")
-    assert valid(gate)
+# --- gates: AND / dedupe / ids ---------------------------------------------------------------------------
 
+def test_gate_and_with_the_implicit_spell():
+    g = cg.compile_condition("PlayerCompletedQuest(1) or PlayerCompletedQuest(2)")
+    both = T.gate_and([[T.cond_row("spell_known", 5)], g])
+    assert sorted((r["alt"], r["kind"], r["arg1"]) for r in both) == [
+        (0, "quest_completed", 1), (0, "spell_known", 5), (1, "quest_completed", 2), (1, "spell_known", 5)]
+    assert T.gate_and([True, True]) is True and T.gate_and([g, False]) is False
 
-def test_map_art_without_db2_is_undeclared():
-    with pytest.raises(C.Undeclared):
-        C.Translator(mapart=None).translate("ZGV.InPhase('Old Darnassus')")
-
-
-# --- gates: dedupe / ids ---------------------------------------------------------------------------------
 
 def test_gate_dedupe_and_stable_ids():
-    t = tr()
-    a, _ = t.translate("PlayerCompletedQuest(1) and PlayerLevel() >= 10")
-    b, _ = t.translate("PlayerCompletedQuest(1) and PlayerLevel() >= 10 ")
-    assert C.canonical_json(a) == C.canonical_json(b)
+    a = cg.compile_condition("PlayerCompletedQuest(1) and PlayerLevel() >= 10")
+    b = cg.compile_condition("PlayerCompletedQuest(1) and PlayerLevel() >= 10 ")
+    assert T.gate_key(a) == T.gate_key(b) and cg.condition_key(a) == cg.condition_key(b)
     taken = {}
-    ia = T.gate_id_for(C.canonical_json(a), taken)
-    assert T.gate_id_for(C.canonical_json(b), taken) == ia
-    assert ia == T.gate_id_for(C.canonical_json(a), {})            # stable across runs
-    c, _ = t.translate("PlayerCompletedQuest(2)")
-    assert T.gate_id_for(C.canonical_json(c), taken) != ia
+    ia = cg.condition_id(cg.condition_key(a), taken)
+    assert cg.condition_id(cg.condition_key(b), taken) == ia
+    assert ia == cg.condition_id(cg.condition_key(a), {})            # stable across runs
+    assert cg.condition_id(cg.condition_key(cg.compile_condition("PlayerCompletedQuest(2)")), taken) != ia
 
 
-def test_and_flatten_dedupes_children():
-    gate, _ = tr().translate("PlayerCompletedQuest(1) and (PlayerCompletedQuest(1) and PlayerLevel() >= 3)")
-    assert gate == {"and": [{"p": "quest_done", "a": [1]}, {"cmp": ">=", "p": "level", "a": [], "v": 3}]}
+def test_and_dedupes_repeated_tests():
+    assert gate("PlayerCompletedQuest(1) and (PlayerCompletedQuest(1) and PlayerLevel() >= 3)") == [
+        (0, "level", None, 3, ">=", 0), (0, "quest_completed", 1, None, None, 0)]
 
 
 # --- data parser --------------------------------------------------------------------------------------
@@ -458,7 +425,7 @@ def test_matcher_spell_item_transport():
     assert m.transport("zeppelin", "Foo", "Bar").ref_id == 0
 
 
-# --- end to end: an injected undeclared predicate fails the compile ------------------------------------
+# --- end to end: an injected unknown predicate is listed, its gate kept closed (item 745) ----------------
 
 def _runtime():
     root = T.runtime_root()
@@ -469,12 +436,12 @@ def _runtime():
 
 @pytest.mark.skipif(not (_runtime()[0] / "data_transit.lua").exists() or not (_runtime()[1] / "UiMap.db2").exists(),
                     reason="client data / DB2 not on this host")
-def test_injected_undeclared_predicate_exits_nonzero(tmp_path):
+def test_injected_unknown_predicate_is_listed_unparsed(tmp_path):
     lib, _ = _runtime()
     inj = tmp_path / "lib"
     inj.mkdir()
-    for name in ("data_transit.lua", "data_dungeons.lua", "data_items.lua"):
-        (inj / name).write_text((lib / name).read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
+    for f in lib.glob("*.lua"):
+        (inj / f.name).write_text(f.read_text(encoding="utf-8", errors="replace"), encoding="utf-8")
     text = (inj / "data_transit.lua").read_text(encoding="utf-8")
     needle = "{cond:PlayerLevel() >= 10}"
     assert needle in text
@@ -484,8 +451,9 @@ def test_injected_undeclared_predicate_exits_nonzero(tmp_path):
                            "import sys; sys.path.insert(0, %r); import compile_travel as T; T.main()" % TOOL,
                            "--no-db", "--no-pin", "--librover-dir", str(inj), "--out", str(tmp_path / "out")],
                           capture_output=True, text=True)
-    assert proc.returncode == 1, proc.stdout + proc.stderr
-    assert "BrandNewPredicate" in proc.stderr and "data_transit.lua:" in proc.stderr
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    report = (tmp_path / "out" / "report.md").read_text(encoding="utf-8")
+    assert "## Unparsed gate atoms" in report
 
 
 # --- item 685: LibTaxi, content_key, pin, overlay, gap classes -------------------------------------------------
@@ -656,19 +624,19 @@ def test_compile_taxi_two_nodes(tmp_path):
     nodes = {28: (1, 344.0, 480.0, 0.0, "Astranaar, Ashenvale"), 26: (1, 0.0, 0.0, 0.0, "Lor'danel"),
              167: (1, 900.0, 900.0, 0.0, "Forest Song")}
     rows, drops, stats = CT.compile_taxi(points, flights, nodes, Res(), facts, CT.Radii(), False,
-                                         C.Translator(mapart=lambda u: None))
+                                         T.CondCompiler(cg))
     # -11 -> -12 (custom operator, spawn present, questKnown gate); 28 -> 26/167 (node 28 has the A flight master)
     kinds = {(r.taxi_src, r.taxi_dst): r for r in rows}
     assert set(kinds) == {(-11, -12), (28, 26), (28, 167)}
     r = kinds[(-11, -12)]
     assert r.kind == 11 and r.ref_type == 1 and r.ref_id == 33454 and r.cost == 49.0 and r.faction == 1
-    assert r.gate == {"p": "quest_done", "a": [13646]}
+    assert r.gate == [T.cond_row("quest_completed", 13646)]
     assert r.key_text.startswith("flightcost -11 -> -12|{name=")
-    assert kinds[(28, 26)].ref_id == 4267 and kinds[(28, 26)].gate == {"p": "quest_done", "a": [52062]}
+    assert kinds[(28, 26)].ref_id == 4267 and kinds[(28, 26)].gate == [T.cond_row("quest_completed", 52062)]
     # drop: no world-DB spawn for the flight master
     facts.taxi_spawns.pop(33454)
     rows, drops, stats = CT.compile_taxi(points, flights, nodes, Res(), facts, CT.Radii(), False,
-                                         C.Translator(mapart=lambda u: None))
+                                         T.CondCompiler(cg))
     assert (-11, -12) not in {(r.taxi_src, r.taxi_dst) for r in rows}
     assert any("no spawn in the world DB" in d[0] and d[1] == "taxi" for d in drops)
 
@@ -803,11 +771,9 @@ def test_wall_rows_karesh_aura_cond_compiles_to_a_gate(tmp_path):
     walls = D.parse_walls(str(f), errs)
     assert errs == [] and [(w.zone, len(w.points), w.loop) for w in walls] == [("Tirisfal Glades", 3, True),
                                                                                 ("K'aresh", 2, False)]
-    gate, _used = tr().translate(walls[1].cond)
-    assert gate == {"p": "has_aura", "a": [1214374]} and V.PREDICATES["has_aura"] == ("bool", 1)
-    assert tr().translate("not " + walls[1].cond)[0] == {"not": {"p": "has_aura", "a": [1214374]}}
-    with pytest.raises(C.Undeclared):                                   # an undeclared form still fails the compile
-        tr().translate("C_UnitAuras.GetPlayerAuraByWhatever(1)")
+    assert gate(walls[1].cond) == [(0, "aura", 1214374, None, None, 0)]
+    assert gate("not " + walls[1].cond) == [(0, "aura", 1214374, None, None, 1)]
+    assert gate("C_UnitAuras.GetPlayerAuraByWhatever(1)")[0][1] == "unparsed"     # listed, the gate stays closed
 
 
 def test_zonemeta_inns_and_mapids_parse(tmp_path):
@@ -884,8 +850,8 @@ def test_compile_walk_rows_have_uimap_floor_and_no_db_ref(tmp_path):
             "Ashenvale 3,3 -x- Darkshore 4,4 {cond:ZGV.IsLegionOn()}",
         }
         """))
-    gates, used, bad = T.translate_all(pairs, tr())
-    assert bad == []
+    gates, used, unparsed = T.translate_all(pairs, tr())
+    assert unparsed == []
     rows, drops, stats = T.compile_walk(pairs, gates, used, 0, _FakeResolver(), T.defaultdict(lambda: T.Counter()))
     assert len(rows) == 1 and stats["walk_emitted:border"] == 1 and stats["walk_dropped:border"] == 2
     r = rows[0]
@@ -956,9 +922,9 @@ def test_side_tables_regions_greenborders_walls_meta_inns(tmp_path):
     gb = T_["bot_travel_greenborder"]
     assert stats["side_dup:greenborder"] == 1 and len(gb) == 3                 # the repeated pair is merged
     assert [(g["uimap_a"], g["uimap_b"], g["two_way"]) for g in gb[:2]] == [(100, 101, 1), (125, 90, 0)]  # one-way row
-    assert gb[2]["gate"] == {"not": {"p": "has_aura", "a": [1214374]}}
+    assert [(c["kind"], c["arg1"], c["negate"]) for c in gb[2]["gate"]] == [("aura", 1214374, 1)]
     wall = T_["bot_travel_wall"][0]
-    assert wall["uimap"] == 2371 and wall["gate"] == {"p": "has_aura", "a": [1214374]} and wall["is_loop"] == 0
+    assert wall["uimap"] == 2371 and [(c["kind"], c["arg1"], c["negate"]) for c in wall["gate"]] == [("aura", 1214374, 0)] and wall["is_loop"] == 0
     assert json.loads(wall["points"])[0] == [10, 12, 100.0, 120.0]               # zone % and world x,y
     zm = {(z["scope"], z["uimap"]): z for z in T_["bot_travel_zone_meta"]}
     assert zm[("all_micros", 0)]["hostile"] == 1 and zm[("zone", 100)]["flyable"] == 0
@@ -1023,7 +989,7 @@ def test_taxi_rows_carry_src_z_from_db2_and_null_for_operator_nodes(tmp_path):
     facts.taxi_spawns[4267].append((1, 344.1, 479.9))
     nodes = {28: (1, 344.0, 480.0, 12.5, "Astranaar, Ashenvale"), 26: (1, 0.0, 0.0, 7.25, "Lor'danel"),
              167: (1, 900.0, 900.0, 3.0, "Forest Song")}
-    rows, _d, _s = T.compile_taxi(points, flights, nodes, Res(), facts, T.Radii(), False, C.Translator(mapart=lambda u: None))
+    rows, _d, _s = T.compile_taxi(points, flights, nodes, Res(), facts, T.Radii(), False, T.CondCompiler(cg))
     by = {(r.taxi_src, r.taxi_dst): r for r in rows}
     assert (by[(28, 26)].src_z, by[(28, 26)].dst_z) == (12.5, 7.25)
     assert (by[(-11, -12)].src_z, by[(-11, -12)].dst_z) == (None, None)

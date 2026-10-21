@@ -334,10 +334,23 @@ keeps NULL/`unresolved` as before:
 
 The compile prints the counts (`npc=, poi=, stand=`) beside the existing `zone/manual/unresolved/inherited`.
 
-**Step conditions (item 508).** `routes.sql` adds the side table `bot_guide_step_condition
-(step_id, role, alt, kind, arg1, arg2, arg3, op, negate, raw)` (`TRUNCATE` with the others, INSERTs after the
-step INSERTs; `step_id` = the `bot_guide_step.id`). Leveling rows only (they also carry the `sticky` column); routes.jsonl carries the same rows
-as `conditions` on each record. The DDL is the server side's.
+**Step conditions (items 508, 745).** Every compiled condition - a step's `only` / `complete` and a travel
+edge's gate (tools/travel-compiler) - is rows of ONE table, `bot_condition (owner, cond_id, alt, kind, arg1, arg2,
+arg3, op, negate, raw)`, keyed by a content hash (`condition_key` / `condition_id`: same rows, same id, one copy).
+A leveling step names its conditions with the columns `only_cond` / `complete_cond` (NULL = none) and `future`
+(`|future`); `routes.sql` replaces only the `owner = 'guide'` rows (INSERTs after the step INSERTs). routes.jsonl
+carries the rows as `conditions` on each record (with `role`). The DDL is the server side's.
+
+**One parser for both Zygor environments (item 745).** A guide `|only if` is Lua Zygor `loadstring`s into
+`ZGV.Parser.ConditionEnv` (Parser.lua:1513 MakeCondition; a miss falls through to `_G`, :1507); a LibRover travel
+`cond` is Lua in LibRover's `cond_env` (LibRover-1.0.lua:745-765, `__index=_G`). `compile_condition` parses that
+Lua once (`_CondParser`, after Zygor's own race/spec/class-word grouping, Parser.lua:1536-1551) and types every
+call through ONE spelling table, `COND_CALLS` (ConditionEnv names, cond_env names, the WoW API both reach). All
+that is static is resolved here, before runtime, the way mmaps are generated offline: names -> ids, map-art
+phases -> PhaseIDs (UiMapXMapArt.db2), event names -> `game_event` ids (`COND_EVENTS`), named phases
+(`COND_PHASES`) -> their quest/POI/level tests, server-less features -> constants. Constants fold away (a step
+whose `only` folds false gets one `never` row; true = no row), and an alternative that holds a test and its
+negation is pruned (a contradiction folds to false). The server evaluates only live facts of the real Player.
 
 * `role`: `only` (`|only if`, or a line that is only `only if ...`, which gates every record of its step
   block), `complete` (`|complete`), `future` (`|future`). An inline directive attaches to its own line's
@@ -360,10 +373,14 @@ as `conditions` on each record. The DDL is the server side's.
   * where/what state: `area_zone` / `area_sub` (AreaTable id, resolved from the name; a name shared by
     several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),
     `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any),
-    `achievement` (arg1, arg2 = criteria or NULL), `world_phase` (arg1 = UiMap, arg2 = the map art id
-    `C_Map.GetMapArtID(uimap)` must equal; the quest-defined phases expand to `quest_*` rows).
-  * `never`: a state a bot cannot have (`covenantfeature`, `hasfollower`, `torghast`, `garrisonlvl`,
-    `hasbuilding`, `hasblueprint`, the covenant words, literal `false`); `raw` keeps the text.
+    `achievement` (arg1, arg2 = criteria or NULL), `phase` (arg1 = PhaseID: a map-art phase `C_Map.GetMapArtID(uimap)
+    == art` resolved through UiMapXMapArt; the art without a phase is NOT any of the other arts' phases; the
+    quest-defined phases expand to `quest_*` rows), `spell_known` (`knowspell` / `IsSpellKnown` / `IsPlayerSpell`),
+    `game_event` (arg1 = world.game_event eventEntry, `isevent` / `ZGV:FindEvent`), `player_condition` / `world_state_expression`
+    (arg1 = PlayerCondition / WorldStateExpression id: an AreaPOI, `IsPOIActive` / `areapoi`, is resolved to the two
+    the client shows it by, AreaPOI.db2 Field8 / Field10), `ui_map` (arg1 = the player's UiMap, `ZGV.CurrentMapID ==`).
+  * `never`: the whole condition folded to never true (`covenantfeature`, `hasfollower`, `torghast`, `garrisonlvl`,
+    `hasbuilding`, `hasblueprint`, the covenant words, literal `false`, ...); `raw` keeps the text.
   * `future`, `unparsed`.
 * Names resolve at compile time from AreaTable / Faction / SkillLine / ChrSpecialization (zones through
   LibRover first, like `|goto`). A name nothing resolves is listed and fails the compile (unless
@@ -373,8 +390,8 @@ as `conditions` on each record. The DDL is the server side's.
   `only if` `)` (Goal.lua:3536-3545); a `default` too wide for the 16-alt DNF is one `unparsed` row `default`
   and is counted. `|sticky` (any form) is the step column `sticky` (a standalone `|sticky` line marks its
   whole block); it is not a condition. A standalone step gate is the line `|only if <expr>` (Parser.lua:2335).
-* `unparsed`: whatever the server cannot evaluate (`questactive` - task-quest availability, Parser.lua:1089, not `haveq`'s in-log test, Parser.lua:664 -, `knowspell`, `dist`,
-  `goaltype`, `questonmap`, a quoted `completedq("q/obj")`, ...): the row keeps the atom's text
+* `unparsed`: whatever `COND_CALLS` does not type (`questactive` - task-quest availability, Parser.lua:1089, not `haveq`'s in-log test, Parser.lua:664 -, `dist`,
+  `goaltype`, `questonmap`, a quoted `completedq("q/obj")`, ...): the row keeps the atom's Lua text
   in `raw`. An expression that does not tokenize/parse, or whose DNF passes 16 alternatives, is ONE
   unparsed row holding the whole text. Nothing is dropped and the compile never fails on a condition.
   The compile prints the role x kind counts and the top unparsed names.

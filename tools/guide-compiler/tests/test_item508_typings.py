@@ -91,7 +91,8 @@ def rows(text, ctx=None):
     ("questactive(5)", [(0, "unparsed", None, None, None, None, 0, "questactive(5)")]),   # task-quest availability, not haveq
     ("Blood", [(0, "spec", 250, None, None, None, 0, None)]),
     ("Frost", [(0, "spec", 64, None, None, None, 0, None), (1, "spec", 251, None, None, None, 0, None)]),
-    ("Augmentation Evoker", [(0, "class", 13, None, None, None, 0, None), (0, "spec", 1473, None, None, None, 0, None)]),
+    # Parser.lua:1549: `Augmentation Evoker` is `(Augmentation and Evoker)`
+    ("Augmentation Evoker", [(0, "spec", 1473, None, None, None, 0, None), (0, "class", 13, None, None, None, 0, None)]),
 ])
 def test_new_kinds(text, want):
     assert rows(text) == want
@@ -102,10 +103,11 @@ def test_new_kinds(text, want):
     "garrisonlvl(3)", 'hasbuilding("LumberMill",3)', 'hasblueprint("Barn",3)', "NightFae", "Kyrian", "Venthyr",
     "Necrolord", "false"])
 def test_never_kinds_keep_the_raw_text(text):
+    # item 745: folded before runtime - never true is one `never` row, its negation no condition at all
     got = cg.parse_condition(text)
     assert [(r["kind"], r["raw"]) for r in got] == [("never", text)]
-    got = cg.parse_condition("not " + text)
-    assert [(r["kind"], r["negate"]) for r in got] == [("never", 1)]
+    assert cg.parse_condition("not " + text) == []
+    assert cg.compile_condition(text) is False and cg.compile_condition("not " + text) is True
 
 
 def test_questpossible_bare_uses_the_records_own_quest():
@@ -115,16 +117,33 @@ def test_questpossible_bare_uses_the_records_own_quest():
 
 
 def test_phases():
-    assert rows("ZGV.InPhase('Old Silithus')") == [(0, "world_phase", 81, 86, None, None, 0, None)]
-    assert rows('not ZGV.InPhase("Old Blasted Lands")') == [(0, "world_phase", 17, 18, None, None, 1, None)]
-    assert rows('ZGV.InPhase("New Arathi")') == [(0, "world_phase", 14, 1137, None, None, 0, None)]
+    # item 745: a map-art phase is resolved before runtime to the PhaseIDs UiMapXMapArt gives the art
+    # (no resolver here: unparsed); with one, see test_map_art_phase_resolves_to_phase_ids
+    assert rows("ZGV.InPhase('Old Silithus')")[0][1] == "unparsed"
     assert rows('ZGV.InPhase("Old Darkshore")') == [(0, "quest_completed", 54411, None, None, None, 0, None)]
     # a quest-defined phase expands to quest rows: not started BFA, or after the timetravel quest
     got = rows('ZGV.InPhase("Old Undercity")')
     assert {r[2] for r in got} == {51443, 60361, 46727, 58983, 52758}
     assert [r[0] for r in got].count(0) == 4 and all(r[6] == 1 for r in got if r[0] == 0)
-    # a phase the addon decides with something the server has no table for stays unparsed
-    assert rows('ZGV.InPhase("Old Vale")')[0][1] == "unparsed"
+    # item 745: the addon's quest/POI phases are this same language (ZygorGuidesViewer.lua InPhase)
+    # an AreaPOI resolves to the PlayerCondition / WorldStateExpression the client shows it by (no resolver: unparsed)
+    assert {r[1] for r in rows('ZGV.InPhase("Old Vale")')} == {"unparsed"}      # the whole phase
+    cg.set_cond_resolver(cg.CondResolver(pois={6573: (77279, 0), 6574: (77280, 0)}))
+    try:
+        assert {(r[1], r[2]) for r in rows('ZGV.InPhase("Old Vale")')} == {
+            ("quest_completed", 59024), ("player_condition", 77279), ("player_condition", 77280)}
+    finally:
+        cg.set_cond_resolver(None)
+
+
+def test_map_art_phase_resolves_to_phase_ids():
+    cg.set_cond_resolver(cg.CondResolver(mapart={81: [(0, 86), (9491, 87)], 62: [(12608, 67), (0, 66)]}))
+    try:
+        # the art with a phase: that phase; the phase-less (default) art: none of the other arts' phases
+        assert rows("ZGV.InPhase('Old Darnassus')") == [(0, "phase", 12608, None, None, None, 0, None)]
+        assert rows("ZGV.InPhase('Old Silithus')") == [(0, "phase", 9491, None, None, None, 1, None)]
+    finally:
+        cg.set_cond_resolver(None)
 
 
 def test_unresolved_names_are_counted_and_stay_unparsed(resolver):
@@ -273,10 +292,11 @@ def test_sql_carries_sticky_and_arg3_but_dungeon_rows_do_not():
                                 "step\ntalk A##1 |q 1 |sticky saved |complete countremains(7,2) <= 3\n")
     lines = list(cg.routes_sql_lines(recs, {}, [], []))
     step = [l for l in lines if l.startswith("INSERT INTO bot_guide_step ")][0]
-    assert ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg) VALUES" in step
-    assert step.rstrip().endswith(",NULL,NULL,NULL,1,NULL,0,NULL);")
-    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,arg3,op,negate,raw) "
-            "VALUES (0,'complete',0,'objective_remaining',7,2,3,'<=',0,NULL);\n") in lines
+    assert ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future) VALUES" in step
+    cid = recs[0]["complete_cond"]
+    assert cid and step.rstrip().endswith(",NULL,NULL,NULL,1,NULL,0,NULL,NULL,%d,0);" % cid)
+    assert ("INSERT INTO bot_condition (owner,cond_id,alt,kind,arg1,arg2,arg3,op,negate,raw) "
+            "VALUES ('guide',%d,0,'objective_remaining',7,2,3,'<=',0,NULL);\n" % cid) in lines
     d = {"source": "zygor", "guide": "Dungeon Guides\\D", "order": 0, "action": "kill", "instance_map": 90}
     ins = [l for l in cg.routes_sql_lines([d], {}, [], []) if l.startswith("INSERT INTO bot_guide_step ")][0]
     assert "sticky" not in ins

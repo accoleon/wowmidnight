@@ -17,12 +17,27 @@ e6e849963a). `client/` and `trinitycore/` are read through the root checkout onl
 the addon and is called from one place, the current guide step - `Waypoints.lua:220-243` -> `Pointer:FindTravelPath`
 -> `LibRover:QueueFindPath(0,0,0, way.m, way.x, way.y, ...)` (`Pointer.lua:5784`, `:5818`): from the player's own
 position to the step's goto (UiMap + coords), with the step's `|travelcfg` copied into `LibRover.cfgNodeStepOverride`
-(`Parser.lua:2513`) and `|notravel` honoured. LibRover's gates are guide conditions: data_transit's `{cond:...}` and
-data_items' `cond` functions call `ZGV.Parser.ConditionEnv` (`completedq`, `achieved`, `isevent`, `level`, `skill`,
-`indoors`); its map facts come from Zygor's `MapCoords.lua` corrections (`force_maptype`, `force_parent`).
+(`Parser.lua:2513`) and `|notravel` honoured. LibRover's gates are Lua in the same language as guide conditions:
+data_transit's `{cond:...}` and data_items' `cond` functions are `loadstring`ed into LibRover's own `cond_env`
+(`Libs/LibRover-1.0/LibRover-1.0.lua:745-765`: `PlayerCompletedQuest`, `QuestActiveOrComplete`, `PlayerLevel`, ...,
+misses fall through to `_G` = the WoW API), a guide `|only if` into `ZGV.Parser.ConditionEnv` (which also falls
+through to `_G`); some gates call ConditionEnv by name (`isevent`, `achieved`, `indoors`, `skill`). Its map facts
+come from Zygor's `MapCoords.lua` corrections (`force_maptype`, `force_parent`).
+
+**Compile everything static, before runtime** (user 2026-10-20: "we can compile and simplify as much as possible
+statically, pre-runtime. Just like how trinitycore itself has mmap_generation steps"; "almost everything else, maps,
+coords, quest existence, portals, npcs, monster spawns are all actually static. zygor's guide is also static"). The
+addon translates at play time (guide -> MapCoords -> LibRover -> WoW Lua API); the compilers do every hop that does
+not depend on the player once, offline, and the server loads finished tables and asks only the live Player (where it
+is, what it has done). A compiler resolves names to ids, coordinates to world positions, phases/events/constants to
+their tests, and checks the source against TrinityCore's own data (DB2, world DB) - a dead portal, a missing quest
+giver, a phase TC does not have is found and reported at compile time, not looped on at runtime. Probing parts of
+TrinityCore offline (as `wowdb2` reads its DB2 layouts) is the direction for those checks (user 2026-10-20: "we can
+build similar tools by taking parts of trinitycore in order to see if portals are spawned/quest starters/enders
+exist, right phases, etc.").
 
 **The bot framework already holds Zygor's side**: the guide compiler (`tools/guide-compiler`, guides ->
-`bot_guide_step`, Zygor conditions -> `bot_guide_step_condition` via `parse_condition`), `BotGuideMgr` and
+`bot_guide_step`, Zygor conditions -> `bot_condition` via `compile_condition`), `BotGuideMgr` and
 `BotGuideCondition` (conditions evaluated on the real `Player`), and the call site `BotQuestMgr::UpdateRouteTravel`
 (the bot travels to the step's coords). The port plugs LibRover's engine into that, it does not build beside it:
 
@@ -32,8 +47,11 @@ data_items' `cond` functions call `ZGV.Parser.ConditionEnv` (`completedq`, `achi
    position, to = the step. 744 makes router hops carry their `bot_travel_edge` id so the existing executors can run
    them, searches only executable edges, and with `Bot.Travel.Router=1` logs a `router shadow` line beside the old
    pick; 751 switches both sites to acting on the plan (and owns the Router 0-vs-1 comparison). No plan command.
-2. **One condition language** (745): LibRover `cond:` is compiled by the guide compiler and evaluated by
-   `BotGuideCondition`; `travel_cond.py` and `EvalGateState` go.
+2. **One condition language** (745): one Lua parser (`compile_guides.compile_condition`) and one spelling table
+   (`COND_CALLS`: ConditionEnv, LibRover cond_env and WoW API names) for guide steps and LibRover gates; both are
+   rows of `bot_condition` (owner `guide` / `travel`, content-hashed `cond_id`), evaluated by `BotGuideCondition` on
+   the real Player; `travel_cond.py`, `travel_vocab.py`, `bot_travel_gate`, `bot_guide_step_condition`,
+   `EvalGateState` and `BotPlayerState` go.
 3. **Step options and map facts** (746): `|travelcfg`, `|notravel`, the step's UiMap; Zygor's map corrections applied
    in the compiler.
 4. **Acceptance = what bots do**: the same bots on the same slice snapshot with `Bot.Travel.Router=0` then `=1`
@@ -153,7 +171,7 @@ Unit = the C++ file/class that ports it. All lines are in `E:LibRover-1.0.lua` u
 | `AddNode` `E:LibRover-1.0.lua:552` | registers a node, links it to neighbours | `RouterGraph::AddNode` |
 | `HandleSpellsAndItems` `E:LibRover-1.0.lua:733` | tags spell/item teleports so start-node rules can find them | `RouterGraph` (load) |
 | cond env `E:LibRover-1.0.lua:740-755` | the table conditions run in: `PlayerLevel`, `PlayerCompletedQuest`, `hasbuff`, ... | typed tree (compiler) + `PlayerState` |
-| `ParseDataCond` `E:LibRover-1.0.lua:756` | `loadstring` + `setfenv(cond_env)` | compile-time only (`travel_cond.py`) |
+| `ParseDataCond` `E:LibRover-1.0.lua:756` | `loadstring` + `setfenv(cond_env)` | compile-time only (`compile_guides.compile_condition`, item 745) |
 | `__SmartAddTextNodes` `E:LibRover-1.0.lua:785` | the edge DSL parser (`A/f x,y -to- B/f x,y {mode:..} {cond:..} {fac:..}`) | compiler (root tooling), not C++ |
 | `__SmartAddArrayNodes` `E:LibRover-1.0.lua:958` | table-form edge data | compiler |
 | `SmartAddNode` `E:LibRover-1.0.lua:1110` | picks text vs array form | compiler |
@@ -272,7 +290,7 @@ starting point), 689-696 are closed as superseded.
 | item | waits on | scope |
 |---|---|---|
 | 744 | - | router hops carry edge id + direction, only executable edges searched; profile/case loader/case-file command deleted; `router shadow` lines at both goto sites (`UpdateRouteTravel`, `LogTravelEstimate`) with Router=1, no behaviour change |
-| 745 | 744 | one condition path: LibRover `cond:` via `parse_condition` + `BotGuideCondition`; `travel_cond.py`/`EvalGateState` deleted |
+| 745 | 744 | one condition path: one Lua parser + spelling table (`compile_condition`), one table `bot_condition`, `BotGuideCondition` on Player*; `travel_cond.py`/`travel_vocab.py`/`EvalGateState`/`BotPlayerState` deleted |
 | 746 | 744 | `|travelcfg`, `|notravel`, step UiMap; Zygor `MapCoords.lua` corrections in the compiler; LibRover continent link rule |
 | 747 | 744 | remaining cost terms: taxi, transports (Deeprun Tram), spells/items, hearth, cooldowns, skyriding |
 | 748 | 747 | executors (taxi, gossip, areatrigger, spellclick, entrance) + global ban / `bot_travel_edge_defect` |
