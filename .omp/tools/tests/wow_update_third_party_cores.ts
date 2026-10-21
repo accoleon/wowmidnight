@@ -167,6 +167,8 @@ const HUB = "third-party-cores/LrdPsychoChains-WOW-HUB";
   ok("an exact name does not also pick the frozen RoleplayCore-12.1-ulatek", res.details.cores.length === 1);
   const hub = await build(stubCores({}).pi).execute("t", { op: "status", core: "LrdPsychoChains" });
   ok("LrdPsychoChains-WOW-HUB is a registered core", hub.details.cores.length === 1 && hub.content[0].text.includes(HUB));
+  const tb = await build(stubCores({}).pi).execute("t", { op: "status", core: "Trinity-Bots" });
+  ok("Trinity-Bots resolves to exactly one core, under third-party-cores/Trinity-Bots", tb.details.cores.length === 1 && tb.content[0].text.includes("third-party-cores/Trinity-Bots"));
 }
 
 {
