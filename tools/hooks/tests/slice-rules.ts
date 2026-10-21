@@ -56,7 +56,7 @@ check("bots: client not running allowed", 'observe s1 console ".bots login Dkbot
 check("bots: unreadable client state refused", 'observe broken console ".bots login Dkbot"', "deny", ctx, "could not be read");
 
 // 4 sleep
-check("sleep: 90 refused", "sleep 90", "deny", ctx, "poll a predicate");
+check("sleep: 90 refused", "sleep 90", "deny", ctx, "observe <slice> wait");
 check("sleep: in loop refused", "for i in 1 2; do ./client.sh s1 shot; sleep 120; done", "deny");
 check("sleep: 2m refused", "sleep 2m", "deny");
 check("sleep: 30 allowed", "sleep 30", "allow");

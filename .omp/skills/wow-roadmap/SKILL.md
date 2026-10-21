@@ -16,7 +16,7 @@ tools/roadmap/roadmap list                    # actionable items (open .. promot
 tools/roadmap/roadmap list --all              # adds parked + deferred
 tools/roadmap/roadmap search lfg              # regex over id/aliases/qualifier/what/delivered/artifact, ALL lifecycles
 tools/roadmap/roadmap ids                     # num, lifecycle, priority - one line each
-tools/roadmap/roadmap show N                  # one record by number (a legacy alias also works)
+tools/roadmap/roadmap show N                  # one record by number (an alias also works)
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the ONLY create verb)
 tools/roadmap/roadmap done N --evidence "…" --artifact "…"
 tools/roadmap/roadmap record N --lifecycle delivered --append-evidence "…"   # edit ONE record's fields
@@ -27,7 +27,7 @@ tools/roadmap/roadmap next-id                 # next free item number
 tools/roadmap/roadmap stats                   # counts per region / lifecycle
 tools/roadmap/roadmap vocab                   # the closed enums, record fields and columns, as data
 tools/roadmap/roadmap dump                    # the master as canonical JSONL (the text projection)
-tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (migration/recovery)
+tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (recovery)
 ```
 
 ### The item flow: brief -> ready -> `/dispatch` -> review
@@ -76,7 +76,7 @@ item is `held` means another session may own it - ask the user before touching i
    (`INFO Bot '...'`, including `Bot.Debug.*` lines like `spellhit:`, `empower-*`) lives in `Bots.log`, not
    `Server.log`: count it with `observe live logs --log Bots.log --since-boot --match count --grep RE` or a
    `check --since-boot` file (both span the rotated copies since boot). A restart renames `Bots.log` to
-   `Bots.log.<UTC stamp>` and `--since-boot` then no longer sees the run, so a plan whose teardown restarts live
+   `Bots.log.<UTC stamp>` and `--since-boot` then misses the run, so a plan whose teardown restarts live
    counts **before** that restart. Put the **whole plan** to the user as a digest question (draft in the option
    preview) before saving it: `roadmap vplan set N --verdict auto|human --file F`. `vplan check N` is its gate:
    an "expected" always; `auto` needs numbered `1.` steps, each with its command (the drainer runs each step's
@@ -188,8 +188,8 @@ parked | deferred | delivered | verifying | waiting | verified | closed | gap` (
 `verifying` = delivered with an `auto` plan the main session still has to run, `waiting` = verifying with an unsettled
 dependency (set by the master's triggers, never by hand), `verified` = the
 delivered item confirmed working (end state; `verify N…`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
-`delivered|verifying|waiting → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` (`L<n>` / `D<n>` / `—`) is a
-legacy field from the seeded markdown; its archives are gone, so `check` validates its shape only.
+`delivered|verifying|waiting → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` (`L<n>` / `D<n>` / `—`) is
+validated for shape only.
 
 | need | do |
 |---|---|
@@ -201,14 +201,13 @@ legacy field from the seeded markdown; its archives are gone, so `check` validat
 | **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `num` from `next-id` (`--priority`, default 3; `--depends-on M,K`), and refuses a finding. Never hand-edit the master |
 | retire an item | `roadmap done <num> --evidence "…"` — appends the delivery, runs `check` and reports findings. `--evidence` and a date are required |
 | edit an existing item | `roadmap record <num> --lifecycle <l> --priority N --depends-on M --note "…"` — sets only the named fields, refuses a change that would introduce a finding |
-| before committing a roadmap change | `roadmap check` (exit 1 = fix it) |
+| after a roadmap change | `roadmap check` (exit 1 = fix it) |
 
-**Rules that bite.** `num` is the address and it is unique; renumbered rows keep their old labels in `aliases`.
-A terminal (`delivered`/`closed`/`gap`) record needs a `delivered` excerpt; a new one needs a `date` too (seeded
-terminal rows without one are a warning only). The master is **tool-only** — never edit it by hand; `dump`/`import`
-are the JSONL text round trip (migration and recovery), and `setup-git` installs the `diff.sqlite.textconv` driver
-so `git diff`/`git log -p` on the database print that JSONL. `framework/lib/guards.mjs promotion` refuses a promote
-on a `roadmap:` blocker, so run `roadmap check` before committing a roadmap change.
+**Rules that bite.** `num` is the address and it is unique; `aliases` are other labels that address an item.
+A terminal (`delivered`/`closed`/`gap`) record needs a `delivered` excerpt; a new one needs a `date` too (a
+terminal row without one is a warning only). The master is **tool-only** — never edit it by hand; `dump`/`import`
+are the JSONL text round trip (recovery). `framework/lib/guards.mjs promotion` refuses a promote on a `roadmap:`
+blocker, so run `roadmap check` after a roadmap change.
 
 **What goes in a record.** The item's `what`, evidence and brief state the current goal, the Done-when and the
 facts the next session needs. A decision is recorded as the decision itself ("scope: stop on all but correct

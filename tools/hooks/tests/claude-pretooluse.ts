@@ -56,6 +56,8 @@ check("slice: restart live", bash("docker restart wowmidnight-worldserver", "wow
 check("slice: dev-loop --stack", bash("./dev-loop.sh --stack myslice", "wow_slice"), "allow");
 check("slice: dev-loop live", bash("./dev-loop.sh", "wow_slice"), "deny");
 check("slice: stack.sh new", bash("./stack.sh new myslice --bots 2", "wow_slice"), "allow");
+check("slice: stack.sh template", bash("./stack.sh template", "wow_slice"), "deny");
+check("tooling: stack.sh template", bash("./stack.sh template --with-client", "wow_tooling"), "deny");
 check("tooling: stack.sh", bash("./stack.sh list", "wow_tooling"), "deny");
 check("tooling: bun test", bash("bun run tools/hooks/tests/claude-pretooluse.ts", "wow_tooling"), "allow");
 // item 447: command position only - the recorded false refusals stay allowed, the real verbs stay refused
@@ -77,6 +79,8 @@ check("slice: edit own tree", edit(`${ROOT}/stacks/active/myslice/tree/src/a.cpp
 check("slice: edit tools", edit(`${ROOT}/tools/observe/observe`, "wow_slice"), "deny");
 check("slice: edit live conf", edit(`${ROOT}/configs/worldserver.conf`, "wow_slice"), "deny");
 check("slice: scratch outside repo", edit("/tmp/x/notes.md", "wow_slice"), "allow");
+check("slice: edit evidence archive", edit(`${ROOT}/stacks/evidence-archive-20261021/docs/evidence/s/RAW-WINDOWS.md`, "wow_slice"), "allow");
+check("slice: edit other stacks dir", edit(`${ROOT}/stacks/db-template/x`, "wow_slice"), "deny");
 check("tooling: edit tools", edit(`${ROOT}/tools/observe/observe`, "wow_tooling"), "allow");
 check("tooling: edit trinitycore", edit(`${ROOT}/trinitycore/src/a.cpp`, "wow_tooling"), "deny");
 // item 721: roadmap/items.sqlite is no longer a live surface (the master left git; the CLI gates worktree writes)

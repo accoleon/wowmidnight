@@ -1,72 +1,54 @@
 # The decision digest
 
+**Every open choice that needs the user's call is a batched question digest, asked through
+AskUserQuestion, never prose buried in a report.** A finished piece of work ends with its evidence and
+any open decisions.
 
-## Asking the user to decide (the decision-digest format)
+## When to ask
 
-**Every open choice that needs the user's call is presented as a batched question digest, never as
-prose buried in a report**. A finished piece of work therefore ends with the work's evidence **and** the next decisions.
+* **At the moment of a real ambiguity** - a task that admits more than one reasonable reading, or an
+  assumption that would have to be made - ask before acting: a guessed decision that later needs
+  reversing costs more than the question. Batch every other choice into a digest at the end of the work.
+* Never ask for anything the repo, the config or the tools can answer, and never re-ask the routine steps
+  of an approved task.
+* A choice written as a prose option list inside a report is a bug, and so is answering a counter-question
+  in prose and leaving the choice open: re-pose the choice in the question UI.
 
-The shape:
+## The shape
 
-* **4 questions per round, looping.** Answer a round, the next four arrive; the user can stop at any
-  point (and say so), and can also answer in prose.
-* Each question carries a **short chip header naming the item** (e.g. `218 · wipe policy`), one
-  sentence of context with the measured evidence, and **2-5 concrete options** whose descriptions
-  carry the tradeoff, the cost and the reference. **Mark the recommended option.**
-* The UI's *Other (type your own)* is the escape hatch — the user often replaces an option list with
-  their own design. When a typed answer opens a design question (as
-  "turn Voidspark's tank ladders into a `VoidSparkStrategy`" did) scope it with follow-up questions in
-  the next round instead of guessing at the implementation.
-* **Record each decision immediately** - one line per decision, the choice itself, not a transcript - in the
-  roadmap master (`$RUNTIME_ROOT/roadmap/items.sqlite`, outside git, tool-only, via `roadmap add`/`record`/`done`). Stopping mid-loop must never lose what was already
-  chosen; a deferred item stays in the digest with its reason attached.
-* Ask **after** the current work item is finished (or when it is genuinely blocked on the answer), not
-  mid-implementation, and never ask for anything the repo, the config or the tools can answer.
+* **4 questions per round, looping**: one AskUserQuestion call is one round; answer a round and the next
+  four arrive. Group the round into one call - no back-to-back calls. The user can stop at any point or
+  answer in prose.
+* The **question text names the item** (`item N`): the approval record (`tools/hooks/approval-record.ts`)
+  reads only the question text. The `header` is a short tag of at most 12 characters (`wipe policy`).
+* Each question carries one sentence of context with the measured evidence and **2-4 concrete options**
+  whose descriptions carry the tradeoff, the cost and the reference.
+* The UI's *Other (type your own)* is the escape hatch. When a typed answer opens a design question, scope
+  it with follow-up questions in the next round instead of guessing at the implementation.
+* **Record each decision immediately** - one line, the choice itself, not a transcript - in the roadmap
+  master through `roadmap add`/`record`/`done`. A deferred choice stays in the next round with its reason
+  attached.
 
-**Always ask for clarifications**: when a task is
-ambiguous, when an assumption would have to be made, or when more than one reasonable reading exists,
-**pose the question in the digest before acting** (delivered through AskUserQuestion —
-see below) rather than choosing silently and proceeding. A
-guessed decision that later needs reversing costs more than the question would have. This is broader
-than the end-of-work digest: it applies *during* a task, at the moment the ambiguity appears.
-
-**The digest is the channel, not a ceremony.** Every choice that needs the user's call is posed in
-the AskUserQuestion question UI (chip header, 2-4 options with the tradeoff and the
-recommendation marked) at the moment it arises or when the current work item closes — a choice written
-as a prose option list inside a report is a bug, and so is answering a counter-question in prose and
-leaving the choice open there: after a counter-question, re-pose the choice in the question UI. A deferred choice stays in the *next* round with its reason attached, and the ledger
-tracks each as presented / answered / deferred so no choice is ever restated as if still open.
-
-## Delivering the digest: AskUserQuestion
-
-The digest is delivered **interactively** by Claude Code's built-in AskUserQuestion tool (under pi it
-was `ask_user_question` from `npm:@juicesharp/rpiv-ask-user-question`, the same schema). It renders a
-terminal questionnaire; the model sends up to four questions per call.
-The schema is the digest one-to-one:
-
-| digest element | tool field |
+| digest element | AskUserQuestion field |
 |---|---|
-| the round (the "4 per round") | `questions[]`, **max 4 per call** — one call is one round |
-| chip header naming the item (`218 wipe`) | `header` (≤ 12 chars) |
-| the question text | `question` |
-| 2-5 options, each with its tradeoff | `options[]` (2-4), each an option `label` (1-5 words, ≤ 60 chars) + `description` |
-| the recommended option | make it the **first** option and append `(Recommended)` to its label |
-| *Other (type your own)* | the runtime-appended *Other* row — **never author it** |
+| the round | `questions[]`, max 4 per call |
+| the question, naming `item N` | `question` |
+| the short tag | `header` (≤ 12 chars) |
+| 2-4 options, each with its tradeoff | `options[]`, each a `label` (1-5 words, ≤ 60 chars) + `description` |
+| the recommended option | the **first** option, with `(Recommended)` appended to its label |
+| *Other (type your own)* | the runtime-appended *Other* row - never author it |
 | multiple checkbox | `multiSelect: true` |
 | richer context (mockup, diff, config) | `options[].preview` (markdown, single-select only) |
 
-Rules that still bind: **record each decision immediately** (one line, the choice); a deferred choice stays in the
-next round with its reason attached; **do not stack back-to-back calls** — group the round into one
-invocation, and loop only when it exceeds four questions. The answers come back as structured data
-(each question's selected labels, plus any notes), so a round survives compaction in the transcript. When the host has no UI (non-interactive run), the tool is absent and the digest falls
-back to the batched text form this file describes.
-
+When the host has no UI (a non-interactive run), the tool is absent and the digest is the same batched
+questions as text.
 
 ## The live-verification plan question
 
 A grilling whose change does something on live (bot behaviour, server code, SQL, config) carries one more
-question: the item's **whole live-verification plan**. Docs, skills and tooling items skip it. The drafted plan - each step, its command, its expected output - goes
-in the `preview` of the options; the options are the verdicts: `auto` (an agent verifies alone: status, observe
-db/console/logs, startcheck, `.wth`) and `human` (needs the user in a client), recommended first, with *Other* for a
-corrected plan. The confirmed plan is saved with `roadmap vplan set N --verdict auto|human --file F` and the decision
-recorded like any other (`docs/roadmap-format.md`, `item_verify_plans`).
+question: the item's **whole live-verification plan**. Docs, skills and tooling items skip it. The drafted
+plan - each step, its command, its expected output - goes in the `preview` of the options; the options are
+the verdicts: `auto` (an agent verifies alone: status, observe db/console/logs, startcheck, `.wth`) and
+`human` (needs the user in a client), recommended first, with *Other* for a corrected plan. The confirmed
+plan is saved with `roadmap vplan set N --verdict auto|human --file F` and the decision recorded like any
+other (`docs/roadmap-format.md`, `item_verify_plans`).

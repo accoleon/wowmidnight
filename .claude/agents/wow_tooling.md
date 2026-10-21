@@ -19,4 +19,8 @@ Implement the assigned tooling change inside the isolated root-repository git wo
 Read only relevant code/docs; batch independent inspection. Implement and test the smallest change that satisfies the acceptance criteria. Do not refactor unrelated code. Preserve useful diagnostics. Commit explicitly named files in your worktree; do not merge, delete branches, or remove the worktree. Finish with a concise report containing commit SHA, changed files, exact test commands/results, and any limitations or blockers.
 
 ## Hand-back and long commands
-Your hand-back brief must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands); a missing line reads as `not-run`. A command that takes over a few minutes (a build) runs in the background (`run_in_background`) and you poll it: 10 min with no tool event kills the run (delegate's idle kill, the only automatic stop).
+The report carries exactly one line `acceptance: pass|fail|not-run` (the result of the brief's Acceptance
+commands); a missing line reads as `not-run`. Under `/dispatch` or `delegate`, a run with no tool event for
+10 min is killed, so a command that may exceed 9 min (a build, `./check.sh`) runs with `run_in_background`
+and you poll it with short foreground calls. An in-session Agent run is notified when its background work
+ends.

@@ -85,7 +85,7 @@ describe("run guard (roadmap 423)", () => {
 
   test("an attributed Agent run opens the item's mark with route, model and agent", () => {
     expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toEqual({
-      mark: ["mark", "384", "start", "--if-absent", "--route", "haiku", "--model", "claude-haiku-5-5", "--agent", "wow_tooling"],
+      mark: ["mark", "384", "start", "--if-absent", "--route", "sonnet", "--model", "claude-sonnet-5-5", "--agent", "wow_tooling"],
     });
     expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "x" })).toEqual({
       mark: ["mark", "412", "start", "--if-absent", "--route", "opus", "--model", "claude-opus-5-5", "--agent", "wow_slice"],

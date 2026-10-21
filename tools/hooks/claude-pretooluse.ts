@@ -11,16 +11,17 @@
  *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, AGENTS.md safety contract #3, wow_slice.md ownership):
  *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
- *   * the slice guard (`slice-rules.ts`, item 698): the wow_slice `<engine>` rules as refusals - no
+ *   * the slice guard (`slice-rules.ts`): the wow_slice `<engine>` rules as refusals - no
  *     characters-DB writes, no `.learn`/`.aura`-style staging outside the brief's `## Staging`, no bot
  *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
  *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
- *   * the run guard (roadmap 423, user 2026-10-09): every delegated run is attributed to a roadmap item.
+ *   * the run guard: every delegated run is attributed to a roadmap item.
  *     A `tools/delegate/delegate` call without `--item N` and a `wow_*` Agent call whose description (or,
  *     failing that, prompt) names no `item N`/`#N` are refused; an Agent call that names one opens the
  *     item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
- *     `roadmap record` writes the run/orchestration rows with no manual step.
+ *     `roadmap record` writes the run/orchestration rows with no manual step. A `wow_*` Agent call for an
+ *     item that already has a run is refused: a re-run goes through `roadmap dispatch ready`.
  *
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
@@ -87,7 +88,7 @@ export function runsOf(item: number, root: string): number | undefined {
   }
 }
 
-/** `roadmap dispatch ready … --force` as a command (item 722): --force there is the user's, via `! <command>`. */
+/** `roadmap dispatch ready … --force` as a command: --force there is the user's, via `! <command>`. */
 export function dispatchForceRefusal(cmd: string): string | undefined {
   if (!/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s[^;&|\n]*\bdispatch\s+ready\b[^;&|\n]*\s--force\b/.test(cmd)) return undefined;
   return 'run-guard: --force on dispatch ready is the user\'s: ask them to run it with "! <command>".';
@@ -103,7 +104,7 @@ function readApprovals(root: string): Approval[] {
 }
 
 /**
- * `roadmap queue add N` (item 664): the approval is the USER's. It is refused unless an AskUserQuestion answer
+ * `roadmap queue add N`: the approval is the USER's. It is refused unless an AskUserQuestion answer
  * recorded in THIS session names item N and starts with "Approve" - the review digest (findings against the
  * item's Done-when, then approve / hold / re-brief) comes first, `queue add` after the answer.
  */
@@ -168,14 +169,14 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
     why: "a bare `docker compose` addresses the live compose file",
   },
   { re: /\bdev-loop\.sh\b(?![^|;&]*--stack\b)/, why: "dev-loop without --stack builds and deploys the live stack" },
+  { re: /\bstack\.sh\s+template\b/, why: "stack.sh template stops the live worldserver" },
 ];
 
 // What a source-only tooling agent never runs (`.pi/agents/wow_tooling.md` boundaries).
 // Matched in command position only (start, after `;`/`&&`/`||`/`|`/`(`/`$(`/a newline, past a
-// `sudo`/`timeout N`/`env`/`VAR=x`/`xargs` prefix), with heredoc bodies dropped first. Item 447
-// (2026-10-11): the bare-word form refused 16 tooling-agent calls in 4 days, read-only ones among
-// them - `traps show observe-console-eof-stops-worldserver` (`-` is a word boundary), a grep of
-// tools/traps/registry.jsonl, python heredocs that edit runtime-relocate.sh's `docker` lines.
+// `sudo`/`timeout N`/`env`/`VAR=x`/`xargs` prefix), with heredoc bodies dropped first: a bare-word match
+// refuses read-only calls (`traps show observe-console-eof-stops-worldserver`, a grep of the traps
+// registry, a heredoc that edits a script's `docker` lines).
 const TOOLING_FORBIDDEN =
   /(?:^|[\n;&|(]|\$\()\s*(?:(?:sudo|nohup|time|env|xargs(?:\s+-\S+)*|timeout\s+(?:-\S+\s+)*\S+|\w+=\S*)\s+)*(?:\S*\/)?(?:docker|stack\.sh|client\.sh|dev-loop\.sh|build-trinitycore\.sh|work\.sh|observe)(?=[\s;&|)]|$)/;
 
@@ -185,7 +186,7 @@ function withoutHeredocs(cmd: string): string {
 }
 
 // Repo-relative prefixes that are live surfaces for every subagent.
-const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|local_sql_fixes\/)/;   // item 721: the roadmap master left git (the CLI gates worktree writes)
+const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|local_sql_fixes\/)/;   // the roadmap master is outside git (the CLI gates worktree writes)
 
 /**
  * The parts of a Bash command a shell would execute: heredoc bodies are dropped (unless the heredoc feeds
@@ -245,8 +246,8 @@ export function executableText(cmd: string): string {
  * Worktree-guard: a raw `git worktree remove` on a `.claude/worktrees/` or `.omp/worktrees/` path,
  * or a forcing `git branch` delete of a `tooling/*` / `isolate/*` branch, is refused. Those trees and
  * branches belong to `tools/isolate/isolate`, whose `remove` refuses unintegrated commits (and whose
- * `hold` keeps them); a bare git removal can drop committed work that exists nowhere else
- * (roadmap 380). The CLI itself, `slice/*` branches and every other git command stay allowed.
+ * `hold` keeps them); a bare git removal can drop committed work that exists nowhere else.
+ * The CLI itself, `slice/*` branches and every other git command stay allowed.
  */
 export function isolateWorktreeRefusal(cmd: string): string | undefined {
   // The sanctioned route is never refused (it may run any of these git commands itself).
@@ -345,11 +346,11 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (!agent) return undefined;
     if (LIVE_SURFACE.test(rel))
       return { deny: `subagent-guard (${agent}): ${rel} is a live surface (AGENTS.md safety contract #3).` };
-    // A slice owns stacks/active/<slice>/ and nothing else in the shared checkout.
-    if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/"))
+    // A slice owns stacks/active/<slice>/ and the raw-evidence archive, nothing else in the shared checkout.
+    if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/") && !/^stacks\/evidence-archive-[^/]+\//.test(rel))
       return {
         deny:
-          `subagent-guard (${agent}): a slice owns stacks/active/<slice>/ only (AGENTS.md #3); ` +
+          `subagent-guard (${agent}): a slice owns stacks/active/<slice>/ and stacks/evidence-archive-*/ only; ` +
           `report the ${rel} change to the parent.`,
       };
     return undefined;

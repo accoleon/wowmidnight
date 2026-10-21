@@ -3028,11 +3028,9 @@ def _dispatch_statusline(rows):
 
 
 def _prompt_item(text, open_items):
+    """The one open item the prompt names (`item N`, `#N`, `work on N`); a bare number never counts."""
     phrase_re = re.compile(r"\b(?:item|roadmap|work(?:ing)? on)\s+#?(\d{2,4})\b|(?:^|[\s(])#(\d{2,4})\b", re.I)
-    bare_re = re.compile(r"(?<![\w.#/:-])(\d{3})(?![\w%/:-]|\.\d)")
-    phrase = {int(a or b) for a, b in phrase_re.findall(text or "")}
-    bare = {int(n) for n in bare_re.findall(text or "")}
-    hits = (phrase | bare) & set(open_items)
+    hits = {int(a or b) for a, b in phrase_re.findall(text or "")} & set(open_items)
     return next(iter(hits)) if len(hits) == 1 else None
 
 

@@ -1,6 +1,6 @@
 /**
  * slice-rules - the mechanical form of the `<engine>` rules in the wow_slice agent files
- * (`.omp/agents/shared/wow_slice-engine.md`, item 698). ONE implementation, shared the way
+ * (`.omp/agents/shared/wow_slice-engine.md`). ONE implementation, shared the way
  * `noise-rules.ts` is: the Claude Code adapter (`tools/hooks/claude-pretooluse.ts`), the omp pre-hook
  * (`.omp/hooks/pre/slice-guard.ts`) and the pi extension (`.pi/extensions/slice_guard.ts`) all call it,
  * and only for the wow_slice agent - the main session is never refused.
@@ -52,7 +52,7 @@ const R_GM: Refusal = {
 };
 const R_SLEEP: Refusal = {
   why: "a single sleep over 60 s",
-  route: "poll a predicate with `observe <slice> ready`/`--wait-for`, or a Monitor-style until loop ≤ 60 s per sleep",
+  route: "wait on the log line with `tools/observe/observe <slice> wait --grep RE --timeout S` (exit 0 matched, 1 timeout, 3 server died)",
 };
 const R_NULL: Refusal = {
   why: "client output is discarded to /dev/null inside a loop",

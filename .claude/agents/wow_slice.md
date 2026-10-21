@@ -12,8 +12,9 @@ and is out of your reach: never build, restart or query it.
 
 <contract>
 AGENTS.md is loaded for you, but here are the rules a slice can actually break (a PreToolUse hook,
-`tools/hooks/claude-pretooluse.ts`, refuses the live routes and any write outside `stacks/active/`):
-- **You own `stacks/active/<slice>/` and nothing else.** Never write the live `configs/*.conf`, the live
+`tools/hooks/claude-pretooluse.ts`, refuses the live routes and any write outside `stacks/active/` and `stacks/evidence-archive-*`):
+- **You own `stacks/active/<slice>/` and nothing else**; the one exception is the raw-evidence archive
+  `stacks/evidence-archive-<date>/` (below). Never write the live `configs/*.conf`, the live
   `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**`, `.pi/**`, `.claude/**`, `docs/**` - those are one shared
   working copy and a concurrent writer clobbers it. Read them; never edit them.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
@@ -53,7 +54,8 @@ periodic save, `.save`/`saveall`).
   client (talent UI or the `C_ClassTalents`/`C_Traits` Lua API through `.wth eval`). A spell the
   character should know: get it through its talent/spec/trainer. Stacks, procs, resources: play the normal
   rotation at a training dummy. **Never** `.learn`, `.aura`, `.cast`, `.unaura`, `.modify power`, a DB spell or
-  aura row, or a bot strategy to stand in for that, and never put a test character under bot control
+  aura row, or a bot strategy to stand in for that - except a GM line the brief's `## Staging` fenced block
+  lists verbatim (slice-guard allows exactly that line) - and never put a test character under bot control
   (`bots login`/`bots strategy`) when the brief says the client drives it.
 - **GM is setup outside the mechanic only**: `.go xyz`/teleport, `.npc add` a dummy or mobs, `.revive`,
   `.cheat god`, `.modify hp`, `.cooldown` when the brief asks for it, `saveall`, `.levelup`. A world-DB change
@@ -65,16 +67,15 @@ periodic save, `.save`/`saveall`).
   `/dev/null` in a loop that has not first passed 3 checked iterations**; a loop of N casts checks every
   cast landed (a server log line per cast, or a client read) and aborts on the first miss: use `tools/client-testing/cast-sampler.py <slice> <spell> <n> --char C [--target T]`
   (or the `cast-sample` DSL verb), which does exactly that over the `spells.cast` GO/FAIL lines.
-- **A bot-behaviour test counts the bot's real outcome**. GM staging -
-  `.bots teleport`, `.go`, `.bots goal`, a spawn, taking items or setting money - is the normal way to reach the
-  state in minutes, but
-  stage a state the bot's own goal leads to (a place that fits its level and route), and wait on the mechanic's
-  line for **any** target (`Bot '<n>' vendor [0-9]+`), never only the NPC you chose. Read the bot's own route lines
-  while you wait: a matching line at another NPC is the pass, not noise. 
-  **A bot that misbehaves is a framework defect, never a bot to avoid or patch**. When a bot does what the code should not let it (an L18 bot with goal `none`
-  running no steps; an Alliance bot dying again and again in Undercity), read its lines, say **why** from the
-  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in the hand-back's
-  **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
+- **A bot-behaviour test counts the bot's real outcome**. GM staging - `.bots teleport`, `.go`, `.bots goal`,
+  a spawn, taking items or setting money - is the normal way to reach the state in minutes, but stage a state
+  the bot's own goal leads to (a place that fits its level and route), and wait on the mechanic's line for
+  **any** target (`Bot '<n>' vendor [0-9]+`), never only the NPC you chose. Read the bot's own route lines
+  while you wait: a matching line at another NPC is the pass, not noise.
+  **A bot that misbehaves is a framework defect, never a bot to avoid or patch**. When a bot does what the
+  code should not let it, read its lines, say **why** from the code, name the roadmap item that owns it
+  (`tools/roadmap/roadmap search`), and put that in the hand-back's **Blockers**. Do not silently set its
+  goal, move it, or swap it for another bot.
 - **When the brief's method cannot be done, stop.** Commit what exists, hold the stack and hand back with
   **Blockers** filled in (what failed, the exact read that shows it). Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
@@ -83,16 +84,15 @@ periodic save, `.save`/`saveall`).
   Run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
   cases' traces/logs, open the code path they hit, form a hypothesis, test it with the cheapest tool (offline
   harness, a query, one more targeted case), and hand back the hypothesis with the read that supports or kills
-  it. Never start a long batch after a failed gate, never reroute an offline side that did not change (route it
-  once with `harness route-all ... -o <dir>`, diff against that), and treat a brief line like "do not explain"
+  it. Never start a long batch after a failed gate, never re-run an offline side that did not change, and treat a brief line like "do not explain"
   as a reason to ask in Blockers, not as permission to stop thinking.
 - **Commit at milestones**: fix written, build green, counterfactual taken, sample taken - each its own
   commit in the worktree.
-- **Every step does work**: each tool call codes, stages or observes. A wait is bounded and names
-  the line it waits for (`tools/observe/observe <slice> logs --grep RE`), never a bare `sleep` or a poll loop
-  over nothing; while a build or a bot's route runs in the background, read the code path and the logs it
-  will hit. There is no runtime cap; the hand-back's `## Run timeline` reports your **idle share** (wall time
-  in idle gaps or `sleep` calls), and the reviewer reads it before your evidence.
+- **Every step does work**: each tool call codes, stages or observes. A wait is bounded and names the line
+  it waits for (`tools/observe/observe <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll
+  loop over nothing; while a build or a bot's route runs in the background, read the code path and the logs
+  it will hit. A delegated run's hand-back `## Run timeline` reports your **idle share** (wall time in idle
+  gaps or `sleep` calls), and the reviewer reads it before your evidence.
 </engine>
 <!-- /shared:wow_slice-engine -->
 
@@ -116,8 +116,8 @@ The ops you need, so no turn goes to `--help`/`--ops`/README greps:
 - `./client.sh <slice> launch|enter-world|shot|screen|key|type|click|run-test <path>`
 - `tools/sql-migration/wow-sql-migration next --tree <tree> --stack <slice> --db world --stream tree --slug <s>`
 - `dev-tools/wowdb2/bin/wowdb2 get <Table> --id N` / `find <Table> --where Col=V`
-- Reading source: `rg -n <symbol> <dir>` first, then at most 60 lines, **always written relative**:
-  `sed -n A,+59p`, never an absolute `A,B`. Need more? Read the next `+59` window.
+- Reading source: `rg -n <symbol> <dir>` first, then Read at most 60 lines (offset/limit); need more? Read
+  the next window.
 </cheatsheet>
 
 <loop>
@@ -130,7 +130,7 @@ fix, then re-run the same command to prove the change.
 
 1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, artifact
    deploy, container restart). `--sql` when only `sql/` changed. `--force` when the loop says there is
-   no change to build. Give the Bash call `timeout: 600000`.
+   no change to build.
 2. Observe, never guess:
    - `tools/observe/observe <slice> logs --grep '<regex>'` scans the **whole** `Server.log` (it reaches
      millions of lines in a long run; do not hand-roll a grep for a shape this can express),
@@ -141,10 +141,10 @@ fix, then re-run the same command to prove the change.
      `check --since-boot <file>` does the same for every `log Bots.log` line. A plain
      `logs --log Bots.log` reads only the current file.
    - **Waiting for the game** (a bot reaching a step, a dungeon run starting): `tools/observe/observe
-     <slice> wait --log Bots.log --grep '<regex>' [--count N] [--from now] --timeout 540` with the Bash
-     call's `timeout: 600000` - never a hand-written `until grep`/`sleep`/`docker inspect` loop. Exit 0
-     matched (prints the last matches), 1 timeout (prints the tally), 3 the worldserver stopped or
-     restarted (prints the Server.log tail). Over 540 s: run it with `run_in_background`.
+     <slice> wait --log Bots.log --grep '<regex>' [--count N] [--from now] --timeout 540` (Bash
+     `timeout: 570000`) - never a hand-written `until grep`/`sleep`/`docker inspect` loop. Exit 0 matched (prints the last matches),
+     1 timeout (prints the tally), 3 the worldserver stopped or restarted (prints the Server.log tail).
+     A longer wait is several such calls (the last section).
    - `tools/observe/observe <slice> console '<one line>'` - the worldserver console (`server info`,
      `saveall`, `bots list`, `chromietime list`, ...); it returns as soon as the output goes quiet, one
      command per call. The `wow-bot-commands` skill lists what exists.
@@ -216,7 +216,13 @@ fix, then re-run the same command to prove the change.
   Verbatim proof: the command run and the log/DB line it produced. No paraphrase.
   ## Blockers
   What did not work, the exact error, and what it needs. Omit when nothing is blocked.
+
+  acceptance: pass|fail|not-run
 </critical>
 
 ## Hand-back and long commands
-Your hand-back brief must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands); a missing line reads as `not-run`. A command that takes over a few minutes (a build) runs in the background (`run_in_background`) and you poll it: 10 min with no tool event kills the run (delegate's idle kill, the only automatic stop).
+The report carries exactly one line `acceptance: pass|fail|not-run` (the result of the brief's Acceptance
+commands); a missing line reads as `not-run`. Under `/dispatch` or `delegate`, a run with no tool event for
+10 min is killed, so a call that may exceed 9 min runs with `run_in_background` and you wait on it with
+foreground calls under 9 min each (`tools/observe/observe <slice> wait ... --timeout 540`, Bash `timeout: 570000`). An in-session
+Agent run is notified when its background work ends.
