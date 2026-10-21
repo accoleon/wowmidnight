@@ -27,6 +27,10 @@ check("scoped recursive grep", bash('grep -rn "Foo" docs/'), "allow");
 check("tail -f log", bash("tail -f logs/worldserver/Server.log"), "deny");
 check("unbounded docker logs", bash("docker logs wowmidnight-worldserver"), "deny");
 check("bounded docker logs", bash("docker logs --tail 50 wowmidnight-worldserver"), "allow");
+check("tail -f in a quoted argument", bash('tools/roadmap/roadmap record 1 --evidence "uses observe instead of tail -f/raw mysql"'), "allow");
+check("docker logs -f in a quoted argument", bash("echo 'docker logs -f x'"), "allow");
+check("tail -f after &&", bash("cd logs && tail -f Server.log"), "deny");
+check("tail -f after then", bash("if true; then tail -f x.log; fi"), "deny");
 check("cat DBErrors", bash("cat logs/worldserver/DBErrors.log"), "deny");
 
 // worktree guard (roadmap 380): raw removals of isolation worktrees/branches are refused
@@ -67,6 +71,11 @@ check("tooling: heredoc mentioning docker", bash("cd /x && python3 - <<'EOF'\nim
 check("tooling: observe selftest path", bash("bash tools/observe/tests/selftest.sh", "wow_tooling"), "allow");
 check("tooling: docker ps", bash("docker ps --format x", "wow_tooling"), "deny");
 check("tooling: cd && docker exec", bash("cd /x; docker exec -e A=1 wowmidnight-db mysql", "wow_tooling"), "deny");
+check("tooling: observe --help", bash("tools/observe/observe --help", "wow_tooling"), "allow");
+check("tooling: observe verb --help", bash("tools/observe/observe live logs --help", "wow_tooling"), "allow");
+check("tooling: observe -h", bash("tools/observe/observe slice db -h", "wow_tooling"), "allow");
+check("tooling: help then docker", bash("observe --help; docker ps", "wow_tooling"), "deny");
+check("slice: live console --help", bash("tools/observe/observe live console --help", "wow_slice"), "allow");
 check("tooling: observe live", bash("tools/observe/observe live console x", "wow_tooling"), "deny");
 check("tooling: timeout dev-loop", bash("timeout 60 ./dev-loop.sh --stack a", "wow_tooling"), "deny");
 check("tooling: piped into docker", bash("echo x | docker exec -i c sh", "wow_tooling"), "deny");
@@ -95,7 +104,9 @@ check("guidance: dated quote", gEdit(`${ROOT}/CLAUDE.md`, "a", 'b (user 2026-10-
 check("guidance: item number in skill", gEdit(`${ROOT}/.omp/skills/wow-roadmap/SKILL.md`, "a", "as item 571 showed"), "deny");
 check("guidance: kept marker", gEdit(`${ROOT}/docs/traps.md`, "item 571 x", "item 571 y"), "allow");
 check("guidance: worktree copy", gEdit(`${ROOT}/.claude/worktrees/w/AGENTS.md`, "a", "patch 0078", "wow_tooling"), "deny");
-check("guidance: non-guidance file", gEdit(`${ROOT}/tools/roadmap/README.md`, "a", "item 571"), "allow");
+check("guidance: non-guidance file", gEdit(`${ROOT}/tools/roadmap/roadmap`, "a", "item 571"), "allow");
+check("guidance: tool README is covered", gEdit(`${ROOT}/tools/roadmap/README.md`, "a", "item 571"), "deny");
+check("guidance: evidence set exempt", gEdit(`${ROOT}/docs/evidence/x/RAW-WINDOWS.md`, "a", "item 571"), "allow");
 check("guidance: write new skill", { tool_name: "Write", tool_input: { file_path: `${ROOT}/.omp/skills/zz-new/SKILL.md`, content: "run 3 failed" } }, "deny");
 check("read small file", { tool_name: "Read", tool_input: { file_path: `${ROOT}/check.sh` } }, "allow");
 check("read big doc whole", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md` } }, "context");

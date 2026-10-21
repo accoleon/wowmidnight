@@ -535,7 +535,7 @@ this container's own:
 | memory | DB pool is `512M` per stack (the live one uses 4G) and the pool is 2–4 bots; four stacks ≈ one live stack's worth |
 | builder | one per stack, **stopped between cycles** (so ~0 CPU/RAM while idle) and counted in `JOBS` only while a build is running: `28 / builds in flight`, floor 8 |
 | ccache | shared across slices on purpose (ccache 4.x tolerates concurrent writers), so a new slice's first build starts warm |
-| db binlog | **off** (`--skip-log-bin`) and absent from the template: MySQL 8 enables `log_bin` + `sync_binlog=1` by default, which cost a slice 698 µs per commit against 46 µs without it and materialized ~1.17× its write payload as new extents; `stack.sh template` prunes the live datadir's ~2.9 GB of them from every snapshot |
+| db binlog | **off** (`--skip-log-bin`) and absent from the template: MySQL 8 enables `log_bin` + `sync_binlog=1` by default, which cost 698 µs per commit against 46 µs without it and materialized ~1.17× its write payload as new extents; `stack.sh template` prunes the live datadir's ~2.9 GB of them from every snapshot |
 | ports | none published — a slice stack is unreachable from outside the host; use `docker exec`/the console |
 
 ## Caveats

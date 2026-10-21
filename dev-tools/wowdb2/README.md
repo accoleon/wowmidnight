@@ -13,7 +13,7 @@ tables # tables + counts
 fields ItemEffect # fields/types/storage/source
 get ItemEffect --id 25501
 find SpellEffect --where Effect=150 --where EffectMiscValue1=26353 --json
-item 1357 # name/quality/class + effect spells
+item id 1357 # name/quality/class + effect spells
 quest 26353 # what starts a quest
 check # validate all layouts against its file
 ```
@@ -79,7 +79,7 @@ python3 dev-tools/wowdb2/gen_tables.py && python3 dev-tools/wowdb2/gen_tables.py
 python3 -m unittest discover -s dev-tools/wowdb2/tests -v
 ```
 
-* `test_answer_item_quest_starter.py` — item 1357 → quest 26353 via
+* `test_answer_item_quest_starter.py` — item id 1357 → quest 26353 via
   `ItemSparse.StartQuestID`; the `ItemEffect` → `SpellID` → `SpellEffect(Effect=150)` chain on
   real rows.
 * `test_answer_item_lookup.py` — item name/quality/class/subclass/inventory, cross-checked

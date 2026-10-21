@@ -1,6 +1,6 @@
 # `_fixtures/` - test strategies, applied on demand
 
-A fixture is a `bot_rotation_strategies` strategy written for one acceptance (item 662: build a stack, then
+A fixture is a `bot_rotation_strategies` strategy written for one acceptance (for example: build a stack, then
 cast the spell under test). The leading `_` keeps it out of the shipped rows - `compile_dsl.py` skips `_*`
 directories - so it reaches a DB only when someone applies it, and leaves with one DELETE.
 

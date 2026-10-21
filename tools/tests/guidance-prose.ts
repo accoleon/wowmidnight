@@ -22,22 +22,34 @@ const BAD = [
   "Item 687 runs 2-7 were 218 minutes of waiting.",
   "the queue (#720) lands it",
   "measured 2026-10-13",
+  "slice 571 wrote it",
+  "see item-571",
+  "patch 2026 landed",
+  "| 571 | the row |",
+  "see docs/history/foo.md",
 ];
 const GOOD = [
   "A misbehaving bot is a framework defect: read its lines and name the roadmap item that owns it.",
   "`roadmap show N` prints one item; `delegate --item N` names the run's item.",
   "Apply `2026_09_25_02_auth.sql` with the auto-updater.",
   "Colour `&#123;` stays literal.",
+  "`date +%F` prints `2026-10-19`; `run 1` in code stays.",
+  "| id | name |",
 ];
 for (const t of BAD) ok(markers(t).length > 0, `selftest: flags ${JSON.stringify(t.slice(0, 40))}`);
 for (const t of GOOD) ok(markers(t).length === 0, `selftest: passes ${JSON.stringify(t.slice(0, 40))}`);
 ok(addedMarkers("see item 571", "see item 571 now").length === 0, "selftest: an edit keeping a marker adds none");
 ok(addedMarkers("see item 571", "see item 571 and item 600").join() === "item 600", "selftest: an added marker is named");
 
-const files = spawnSync("git", ["ls-files", "*.md"], { encoding: "utf8" }).stdout.split("\n").filter((f) => LINTED_PATH.test(f));
+const files = spawnSync("git", ["ls-files"], { encoding: "utf8" }).stdout.split("\n").filter((f) => f && LINTED_PATH.test(f));
+const stringsOf = (v: unknown): string[] =>
+  typeof v === "string" ? [v] : Array.isArray(v) ? v.flatMap(stringsOf) : v && typeof v === "object" ? Object.values(v).flatMap(stringsOf) : [];
 let hits = 0;
 for (const f of files) {
-  readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+  const text = readFileSync(f, "utf8");
+  // A jsonl registry is scanned by string field (one record per line), so keys and punctuation never match.
+  const lines = f.endsWith(".jsonl") ? text.split("\n").map((l) => (l.trim() ? stringsOf(JSON.parse(l)).join("\n") : "")) : text.split("\n");
+  lines.forEach((line, i) => {
     const found = markers(line);
     if (found.length) {
       hits++;
@@ -45,5 +57,5 @@ for (const f of files) {
     }
   });
 }
-ok(files.length > 0 && hits === 0, `${files.length} guidance files: no dates, item/patch/run numbers or user quotes`);
+ok(files.length > 0 && hits === 0, `${files.length} guidance files: no dates, item/slice/patch/run numbers or user quotes`);
 process.exit(fail);

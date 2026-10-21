@@ -185,6 +185,17 @@ function withoutHeredocs(cmd: string): string {
   return cmd.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s*(?:\n|$))/g, "<<$2");
 }
 
+/**
+ * The command with every simple command that carries a `--help`/`-h` word dropped: asking a CLI for its usage
+ * is read-only, so the subagent guard does not refuse `observe --help` or `observe <target> <verb> --help`.
+ */
+function withoutHelpSegments(cmd: string): string {
+  return cmd
+    .split(/(?<=[;&|\n])/)
+    .filter((seg) => !/(?:^|\s)(?:--help|-h)(?=[\s;&|)]|$)/.test(seg))
+    .join("");
+}
+
 // Repo-relative prefixes that are live surfaces for every subagent.
 const LIVE_SURFACE = /^(?:configs\/|docker-compose\.yml$|trinitycore\/|local_sql_fixes\/)/;   // the roadmap master is outside git (the CLI gates worktree writes)
 
@@ -318,14 +329,15 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader);
     if (qa) return { deny: qa };
     if (agent) {
+      const live = withoutHelpSegments(cmd);
       for (const r of SUBAGENT_LIVE_ROUTES)
-        if (r.re.test(cmd))
+        if (r.re.test(live))
           return { deny: `subagent-guard (${agent}): ${r.why} (AGENTS.md safety contract #3). Report it to the parent instead.` };
       if (agent === SLICE_AGENT) {
         const sr = sliceRule(cmd);
         if (sr) return { deny: refusalText(sr) };
       }
-      if (agent === TOOLING_AGENT && TOOLING_FORBIDDEN.test(withoutHeredocs(cmd)))
+      if (agent === TOOLING_AGENT && TOOLING_FORBIDDEN.test(withoutHelpSegments(withoutHeredocs(cmd))))
         return { deny: `subagent-guard (${agent}): a source-only tooling agent runs no game stack; runtime acceptance is a wow_slice job.` };
     }
     return undefined;

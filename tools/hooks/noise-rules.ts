@@ -181,6 +181,14 @@ function catsBigSource(c: string, cwd: string): boolean {
  * Each rule carries its own `cheaper` route: the Claude Code adapter shows only that one,
  * not the whole `CHEAPER` paragraph, so a refusal costs one sentence of context.
  */
+/** The command with each quoted span replaced by a placeholder (an unterminated quote masks nothing). */
+function maskQuoted(c: string): string {
+  return c.replace(/'[^']*'|"(?:[^"\\]|\\.)*"/g, "__Q__");
+}
+
+/** A command word: at the start, or after `;`, `&&`, `||`, `|`, `(`, a newline, `then` or `do` (past `sudo`). */
+const CMD_POS = "(?:^|[;&|(\\n]|\\b(?:then|do)\\s)\\s*(?:sudo\\s+)?";
+
 export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string; cheaper: string }[] = [
   {
     test: (c) => sedSpan(c) > MAX_SPAN,
@@ -212,10 +220,16 @@ export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string;
     cheaper: "name the directories (`rg <pat> trinitycore/src/server/game/Bots`, `rg <pat> tools docs`)",
   },
   {
-    test: (c) =>
-      /\btail\s+-[a-zA-Z]*f/.test(c) ||
-      /\bdocker\s+logs\s+-f/.test(c) ||
-      (/\bdocker\s+logs\b/.test(c) && !/--since|--tail|--until/.test(c)),
+    // Command position only, quoted spans masked: a streaming verb inside a quoted argument of another
+    // command (an `--evidence "..."` sentence) is prose, not a stream.
+    test: (c) => {
+      const t = maskQuoted(c);
+      return (
+        new RegExp(`${CMD_POS}tail\\s+-[a-zA-Z]*f`).test(t) ||
+        new RegExp(`${CMD_POS}docker\\s+logs\\s+-f`).test(t) ||
+        (new RegExp(`${CMD_POS}docker\\s+logs\\b`).test(t) && !/--since|--tail|--until/.test(c))
+      );
+    },
     why: "streaming/unbounded server logs",
     cheaper: "`tools/observe/observe <live|slice> logs --grep RE [--match count]`, or `--since`/`--tail N`",
   },

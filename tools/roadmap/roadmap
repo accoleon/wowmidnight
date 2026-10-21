@@ -77,9 +77,8 @@ record field; `show --json`
 keeps every field. So the cheap reads are `list --brief`, `list --fields id,status,L`, `ids`, and
 `search <re> --brief`, while `show <key> --fields what` is the one-record view.
 
-Pointers. `L<n>` is line n of `docs/history/roadmap-verbatim-2026-09-30.md` (the frozen open index) and
-`D<n>` line n of `docs/history/roadmap-done-verbatim-2026-09-30.md` (the frozen delivered index). `check`
-resolves each one where its archive is present: the line must exist and must name the item (its own row,
+Pointers. `L<n>` is line n of the frozen open-index archive and `D<n>` line n of the frozen delivered-index
+archive (`vocab` prints the archive paths). `check` resolves each one where its archive is present: the line must exist and must name the item (its own row,
 or a backticked mention - a decision-prose line names several items). `show` prints the archive beside the
 token. A tree without the archives checks the pointer's shape only, so the slices and the fixtures are not
 gated on them.

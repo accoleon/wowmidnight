@@ -12,9 +12,6 @@ an `ask` permission prompt to the human (`.claude/settings.json`). The main ones
 `tools/bot-config/wow-bot-config`, `dev-tools/wowdb2/bin/wowdb2`, `tools/delegate/delegate`.
 
 `trinitycore/` is gitignored, so Grep/`rg` from the repo root skip it: pass a path under `trinitycore/src/...`.
-Docs written for omp/pi name its wrappers over these CLIs (`wow_stack`/`wow_live`/`wow_client`/`wow_framework`,
-`xd://`; `local://`/`artifact://` = a scratchpad file; `task`/`isolated: true` = the Agent tool with
-`isolation: "worktree"`).
 
 Human-only views (never in the model's context): `/roadmap`, `/wstatus`, `/traps` (the
 `.claude/skills/wow-ui` mod) and the status line (`tools/hooks/statusline.sh`: live-vs-`bots` drift,

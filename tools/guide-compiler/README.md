@@ -244,7 +244,7 @@ until the next import.
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
 `|grouprole`, the colour codes), a kill line's leading count and its `##` suffix,
 and keeps everything else verbatim — so `Click here to skip Bael'Gar` and a `|tip`
-payload survive (except the human-facing sentences the item-252 rule below removes,
+payload survive (except the human-facing sentences the quest-text rule below removes,
 `Follow the path` and `Press _I_ and queue for The Stockade` among them). The count
 strip is limited to the acquisition verbs on purpose: `Phase 2 will start` and
 `WAVE 3` are prose. `BotDungeonMgr::GuideChat` says it (`Bot.Dungeon.GuideChat`).

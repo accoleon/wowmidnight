@@ -50,7 +50,7 @@ the Zygor and video-1 sources they came from. Both retail videos share the same 
   141054/141055/141056, 142674 at the portal 1 landing, the vortex and void-storm lines, Nhr'ghesh, the forges,
   the boss banter, and the outro 141066-141068 and 143610-143614).
 - Stage durations line up wherever the character's level doesn't matter: video 1's meeting runs
-  7:37.75 -> 9:24.08 and video 2's runs 8:22 -> 9:56 (+29-32 s offset throughout).
+  7:37.75 -> 9:24.08 and video 2's span 8:22 -> 9:56 (+29-32 s offset throughout).
 
 ## Dialogue: differences and new details
 
