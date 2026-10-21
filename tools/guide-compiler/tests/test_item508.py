@@ -102,8 +102,8 @@ def test_tokenizer_and_parser_never_raise(text):
     cg.tokenize_condition(text)
     got = cg.parse_condition(text)
     assert isinstance(got, list)
-    if text.strip():
-        assert got and all(r["kind"] for r in got)
+    if text.strip():     # item 745: a condition that folds to true has no rows
+        assert (got or cg.compile_condition(text) is True) and all(r["kind"] for r in got)
 
 
 @given(st.lists(st.sampled_from(["haveq(1)", "walking", "Horde", "not", "and", "or", "(", ")", "itemcount(2)>=1"]), max_size=12))

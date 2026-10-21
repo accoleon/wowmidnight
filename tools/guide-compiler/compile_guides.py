@@ -2714,9 +2714,10 @@ class CondResolver:
     """
 
     def __init__(self, zones=None, subzones=None, factions=None, skills=None, specs=None,
-                 overrides=(), zone_fn=None, mapart=None):
+                 overrides=(), zone_fn=None, mapart=None, pois=None):
         self.zones, self.subzones = zones or {}, subzones or {}
         self.mapart_rows = mapart or {}     # UiMapID -> [(PhaseID, UiMapArtID)] (UiMapXMapArt.db2)
+        self.poi_rows = pois or {}          # AreaPOI id -> (PlayerConditionID, WorldStateExpressionID)
         self.factions, self.skills, self.specs = factions or {}, skills or {}, specs or {}
         self.zone_fn = zone_fn
         self.overrides = list(overrides)
@@ -2780,6 +2781,10 @@ class CondResolver:
         """`[(PhaseID, UiMapArtID)]` of a UiMap: which phase shows which map art (item 745: a map-art phase)."""
         return self.mapart_rows.get(uimap, [])
 
+    def poi(self, poi_id):
+        """`(PlayerConditionID, WorldStateExpressionID)` that decide whether an AreaPOI is shown, or None."""
+        return self.poi_rows.get(poi_id)
+
     def stale(self):
         return [row for i, row in enumerate(self.overrides) if i not in self.used]
 
@@ -2808,6 +2813,7 @@ def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=
         spec = wowdb2.open_table("ChrSpecialization")
         skill = wowdb2.open_table("SkillLine")
         xart = wowdb2.open_table("UiMapXMapArt")
+        areapoi = wowdb2.open_table("AreaPOI")
     except (ImportError, OSError, KeyError):
         return None
     zones, subs, factions, skills, specs = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
@@ -2832,6 +2838,11 @@ def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=
     for _xid, row in xart.by_id.items():
         mapart[int(row.get("UiMapID") or 0)].append((int(row.get("PhaseID") or 0), int(row.get("UiMapArtID") or 0)))
 
+    # AreaPOI.db2 has no field names in this fork's layout: Field8 is the PlayerConditionID and Field10 the
+    # WorldStateExpressionID (item 745, checked 2026-10-20: for every POI a condition uses - 6573, 6574, 7461,
+    # 8794 - Field8 is a PlayerCondition row and a nonzero Field10 a WorldStateExpression row).
+    pois = {int(pid): (int(row.get("Field8") or 0), int(row.get("Field10") or 0)) for pid, row in areapoi.by_id.items()}
+
     def zone_fn(name):
         # The LibRover/UiMap path that places `|goto` zones: a zone name -> its UiMaps -> their AreaIDs.
         if not librover or not uimap_index:
@@ -2847,7 +2858,7 @@ def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=
         ids.discard(None)
         return sorted(ids)
 
-    return CondResolver(zones, subs, factions, skills, specs, load_name_overrides(), zone_fn, dict(mapart))
+    return CondResolver(zones, subs, factions, skills, specs, load_name_overrides(), zone_fn, dict(mapart), pois)
 
 
 # --- the atom -> test tree -------------------------------------------------------------------------
@@ -2968,6 +2979,8 @@ class _CondTranslator:
             if kind == "cmp":
                 return self.compare(ast[1], self.value(ast[2]), self.value(ast[3]))
             if kind == "id":
+                if ast[1] in ("true", "false"):        # Lua literals (case-sensitive; `TRUE` is a name)
+                    return ast[1] == "true"
                 return self.ident(_cond_name(ast[1]))
             return self.call(_cond_name(ast[1]), ast[2])
         except CondError:
@@ -3005,8 +3018,6 @@ class _CondTranslator:
 
     def ident(self, name):
         R = COND_RESOLVER
-        if name in ("true", "false"):
-            return name == "true"
         if name in COND_NEVER_WORDS:
             return False
         if name in CLASS_BY_SEGMENT_LOWER:
@@ -3185,6 +3196,17 @@ def _num(kind, shape, words=None, bare=None, nargs=0):
     return fn
 
 
+def _area_poi(tr, args):
+    """An AreaPOI is active while its PlayerCondition and WorldStateExpression hold (both DB2 ids TrinityCore
+    evaluates itself: ConditionMgr::IsPlayerMeetingCondition / IsMeetingWorldStateExpression), resolved here."""
+    poi = tr.ints(args)[-1]
+    got = COND_RESOLVER.poi(poi) if COND_RESOLVER is not None else None
+    if got is None:
+        raise CondError("AreaPOI %d not resolved" % poi)
+    pc, wse = got
+    return _and([_leaf("player_condition", pc) if pc else True, _leaf("world_state_expression", wse) if wse else True])
+
+
 def _raceclass(tr, args):   # ZGV:RaceClassMatch('WARRIOR' | 'VOIDELF')
     w = tr.string(args).lower()
     if w in CLASS_BY_SEGMENT_LOWER:
@@ -3249,7 +3271,7 @@ COND_CALLS = {
     "friendrep": _num("reputation_value", "count", nargs=1),
     "countremains": _countremains,
     # the world: an area POI (LibRover ZGV:IsPOIActive(poi) / ConditionEnv areapoi(uimap, poi))
-    "zgv:ispoiactive": _one_int("area_poi"), "ispoiactive": _one_int("area_poi"), "areapoi": _one_int("area_poi"),
+    "zgv:ispoiactive": _area_poi, "ispoiactive": _area_poi, "areapoi": _area_poi,
 }
 
 

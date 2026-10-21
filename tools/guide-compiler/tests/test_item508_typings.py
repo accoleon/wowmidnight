@@ -126,7 +126,14 @@ def test_phases():
     assert {r[2] for r in got} == {51443, 60361, 46727, 58983, 52758}
     assert [r[0] for r in got].count(0) == 4 and all(r[6] == 1 for r in got if r[0] == 0)
     # item 745: the addon's quest/POI phases are this same language (ZygorGuidesViewer.lua InPhase)
-    assert {r[1] for r in rows('ZGV.InPhase("Old Vale")')} == {"quest_completed", "area_poi"}
+    # an AreaPOI resolves to the PlayerCondition / WorldStateExpression the client shows it by (no resolver: unparsed)
+    assert {r[1] for r in rows('ZGV.InPhase("Old Vale")')} == {"unparsed"}      # the whole phase
+    cg.set_cond_resolver(cg.CondResolver(pois={6573: (77279, 0), 6574: (77280, 0)}))
+    try:
+        assert {(r[1], r[2]) for r in rows('ZGV.InPhase("Old Vale")')} == {
+            ("quest_completed", 59024), ("player_condition", 77279), ("player_condition", 77280)}
+    finally:
+        cg.set_cond_resolver(None)
 
 
 def test_map_art_phase_resolves_to_phase_ids():

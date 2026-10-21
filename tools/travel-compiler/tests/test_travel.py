@@ -34,7 +34,7 @@ MAPART = {62: [(0, 67), (12608, 1176)], 81: [(0, 86), (9491, 962)], 17: [(0, 18)
 
 @pytest.fixture(autouse=True)
 def resolver():
-    cg.set_cond_resolver(cg.CondResolver(mapart=MAPART))
+    cg.set_cond_resolver(cg.CondResolver(mapart=MAPART, pois={5369: (52969, 6703), 6573: (77279, 0), 6574: (77280, 0), 8794: (151610, 0)}))
     yield
     cg.set_cond_resolver(None)
 
@@ -107,7 +107,8 @@ def test_ui_map_indoors_and_achievement_criterion():
 def test_events_poi_spell_aura():
     assert gate("ZGV.Parser.ConditionEnv.isevent('Love is in the Air')") == [(0, "game_event", 8, None, None, 0)]
     assert gate("ZGV:FindEvent('DARKMOON FAIRE')") == [(0, "game_event", 3, None, None, 0)]
-    assert gate("ZGV:IsPOIActive(5369)") == [(0, "area_poi", 5369, None, None, 0)]
+    assert gate("ZGV:IsPOIActive(5369)") == [(0, "player_condition", 52969, None, None, 0),
+                                             (0, "world_state_expression", 6703, None, None, 0)]
     assert gate("IsSpellKnown(223413)") == [(0, "spell_known", 223413, None, None, 0)]
     assert gate("not C_UnitAuras.GetPlayerAuraBySpellID(1214374)") == [(0, "aura", 1214374, None, None, 1)]
 

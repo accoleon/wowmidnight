@@ -376,8 +376,9 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
     `achievement` (arg1, arg2 = criteria or NULL), `phase` (arg1 = PhaseID: a map-art phase `C_Map.GetMapArtID(uimap)
     == art` resolved through UiMapXMapArt; the art without a phase is NOT any of the other arts' phases; the
     quest-defined phases expand to `quest_*` rows), `spell_known` (`knowspell` / `IsSpellKnown` / `IsPlayerSpell`),
-    `game_event` (arg1 = world.game_event eventEntry, `isevent` / `ZGV:FindEvent`), `area_poi` (arg1 = AreaPOI id,
-    `IsPOIActive` / `areapoi`), `ui_map` (arg1 = the player's UiMap, `ZGV.CurrentMapID ==`).
+    `game_event` (arg1 = world.game_event eventEntry, `isevent` / `ZGV:FindEvent`), `player_condition` / `world_state_expression`
+    (arg1 = PlayerCondition / WorldStateExpression id: an AreaPOI, `IsPOIActive` / `areapoi`, is resolved to the two
+    the client shows it by, AreaPOI.db2 Field8 / Field10), `ui_map` (arg1 = the player's UiMap, `ZGV.CurrentMapID ==`).
   * `never`: the whole condition folded to never true (`covenantfeature`, `hasfollower`, `torghast`, `garrisonlvl`,
     `hasbuilding`, `hasblueprint`, the covenant words, literal `false`, ...); `raw` keeps the text.
   * `future`, `unparsed`.
