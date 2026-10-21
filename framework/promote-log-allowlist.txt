@@ -69,3 +69,6 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # Conversation.cpp: core conversation data gaps (seen on live 2026-10-18 before item 757, and after).
 ^Attempted to start conversation \(Id: [0-9]+\) multiple times\.$
 ^Failed to create conversation \(Id: [0-9]+\) due to missing actor \(Idx: [0-9]+\)\.$
+# TEMPORARY (item 763): spell 88445 'Shoot' force-casts 88444, which the 12.x client data does not carry; pre-existing
+# (4x on live boot c5308c2 2026-10-21 02:10 UTC, before item 745). It failed 745's queue watch; 763 finds the caster.
+^Spell::EffectForceCast of spell 88445: triggering unknown spell id 88444\.$
