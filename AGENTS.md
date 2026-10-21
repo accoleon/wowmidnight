@@ -47,7 +47,8 @@ Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/ski
 3. **No live writes from tooling work.** Docs/tools/refactor work never touches the live stack: no
    `docker compose` against the live compose file, no writes to a live DB, no edits to applied
    migrations, and no `work.sh integrate|promote` as a side effect of another task. `configs/*.conf`,
-   `docker-compose.yml` and a dirty `trinitycore/` are **live-surface** and refused.
+   `docker-compose.yml` and a dirty `trinitycore/` are **live-surface**: the main session changes them only with the user's approval, and subagents
+   are refused.
 
 ## Writing guidance
 
@@ -64,7 +65,7 @@ state the **current** rule or mechanism, in the present tense, and nothing else:
 ## Current status (run these; never trust a snapshot)
 
 Re-run `tools/status/status` for live state (compose, work.sh, live `--version`, stacks; the human view is
-`/wstatus`); never reuse an earlier reading. Logs: `logs/worldserver/Server.log` holds the current server
+`/wstatus`) before acting on live state; never act on a reading from an earlier turn. Logs: `logs/worldserver/Server.log` holds the current server
 run only (each restart renames it with a timestamp; `log-retention` gzips it after 1 day and deletes it
 after 5); `Bots.log` and `DBErrors.log` roll over at 10 MiB. Search them, don't cat them.
 
@@ -73,8 +74,9 @@ after 5); `Bots.log` and `DBErrors.log` roll over at 10 MiB. Search them, don't 
 - **A task that needs a real server run is a slice job** (the `wow_slice` agent).
 - **A readied item is dispatched by the human** (`/dispatch N`); the main session critically reviews the
   hand-back before anything lands (the `wow-roadmap` skill).
-- **A tooling landing is not done until the roadmap says so**: merge, `tools/isolate/isolate remove <name>`
-  and `tools/roadmap/roadmap record <id>` are one step, taken without being asked (what `record` sets:
+- **A tooling landing is not done until the roadmap says so**: once it may land (a delegated run after the
+  user's `Approve…`; main-session work the user asked for at once), merge, `tools/isolate/isolate remove <name>`
+  and `tools/roadmap/roadmap record <id>` are one step, taken without asking again (what `record` sets:
   [`docs/roadmap-format.md`](docs/roadmap-format.md)).
 - **Park a branch an item deliberately leaves un-integrated as `hold/<name>`** (the `wow-packaging` skill).
 - **Restart live to apply a landed fix**: when a merged fix needs a restart, restart (pre-restart check + the ready+90s watch) rather than a
@@ -82,6 +84,6 @@ after 5); `Bots.log` and `DBErrors.log` roll over at 10 MiB. Search them, don't 
   hesitation; the safety contract still holds.
 - **Simplicity and consistency of the workflow come first**: prefer the simpler rule or
   tool over a new mechanism.
-- **Ask before implementing, through the decision digest**: every choice needing
-  the user's call is a batched AskUserQuestion digest (4 per round, options with the tradeoff, recommended
-  marked), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
+- **Choices that need the user's call go in a decision digest**: a batched AskUserQuestion (4 per round,
+  options with the tradeoff, recommended marked), never prose buried in a report; the routine steps of an
+  approved task are not asked again — [`docs/decision-digest.md`](docs/decision-digest.md).

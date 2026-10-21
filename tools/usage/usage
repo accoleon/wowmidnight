@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage - meter the Claude Pro quota and route work (roadmap 400). Stdlib only.
+"""usage - meter the Claude plan quota and route work (roadmap 400). Stdlib only.
 
 Source: the status line (tools/hooks/statusline.sh) writes Claude Code's session JSON to
 $WOW_STATE_DIR/statusline-input.json (default ~/.cache/wowmidnight) every <=30 s. `rate_limits` is
@@ -1014,7 +1014,7 @@ def cmd_models(args):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="usage", description="Claude Pro quota meter and router.")
+    p = argparse.ArgumentParser(prog="usage", description="Claude plan quota meter and router.")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("now", help="current 5h / weekly usage")
     s.add_argument("--json", action="store_true")

@@ -33,12 +33,6 @@
       "Bash(git log:*)",
       "Bash(git diff:*)",
       "Bash(git show:*)",
-      "Bash(./framework/work.sh integrate:*)",
-      "Bash(./framework/work.sh promote:*)",
-      "Bash(tools/framework/framework integration integrate:*)",
-      "Bash(tools/framework/framework promotion promote:*)",
-      "Bash(framework/work.sh integrate:*)",
-      "Bash(framework/work.sh promote:*)",
       "Edit(//home/accoleon/wowmidnight-runtime/stacks/active/**)",
       "Edit(/stacks/active/**)",
       "Bash(git -C stacks/active/*)",
@@ -61,7 +55,13 @@
       "Bash(./build-trinitycore.sh:*)",
       "Edit(/configs/**)",
       "Edit(/docker-compose.yml)",
-      "Edit(/trinitycore/**)"
+      "Edit(/trinitycore/**)",
+      "Bash(./framework/work.sh integrate:*)",
+      "Bash(./framework/work.sh promote:*)",
+      "Bash(tools/framework/framework integration integrate:*)",
+      "Bash(tools/framework/framework promotion promote:*)",
+      "Bash(framework/work.sh integrate:*)",
+      "Bash(framework/work.sh promote:*)"
     ],
     "additionalDirectories": [
       "/home/accoleon/wowmidnight-runtime/stacks/active"
