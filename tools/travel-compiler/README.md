@@ -112,3 +112,15 @@ and `InstanceMapsRev` (data.lua's `instance=` rows become a Dungeon whose parent
 phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out today). The output is
 its own re-runnable file, `characters_bot_travel_uimap.sql` (DDL + data), landed as
 `local_sql_fixes/characters/2026_10_20_02_characters_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.
+
+## Item 748 additions
+
+- **Kind 4 gossip edges carry their option**: `bot_travel_edge.gossip_menu_id`, `gossip_option_id` (both `INT UNSIGNED NULL`, after
+  `walk_extra`; NULL on every other kind; DDL in `characters_bot_travel_schema.sql`). Resolved at compile time from the world DB:
+  `creature_template_gossip` -> `gossip_menu_option` (root menus only). The option is the one equal to / containing / contained by
+  the quoted phrase of the edge title (colour codes and a `(Quest)` prefix stripped, case/punctuation/`the` normalised; last tier:
+  all content words of one side in the other); with no quote the single option, else the best word overlap with the title.
+  Accepted only with a SmartAI `event_type 62` row for `(creature, menu, option)` whose action is 62/11/85/134, or a creature
+  `ScriptName` (C++, unverifiable). Drops (counted in `dropped.tsv`; the candidate falls through to the next kind first):
+  `creature has no gossip menu`, `no matching gossip option`, `ambiguous gossip option`, `gossip option in sub-menu`,
+  `gossip option has no teleport/cast action`.

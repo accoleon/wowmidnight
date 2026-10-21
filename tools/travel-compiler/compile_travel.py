@@ -178,8 +178,90 @@ class Radii:
 
 
 class Match:
-    def __init__(self, kind, ref_type, ref_id, spell=None, dst=None, basis=""):
+    def __init__(self, kind, ref_type, ref_id, spell=None, dst=None, basis="", gossip=None):
         self.kind, self.ref_type, self.ref_id, self.spell, self.dst, self.basis = kind, ref_type, ref_id, spell, dst, basis
+        self.gossip = gossip              # kind 4: (MenuID, OptionID) the bot selects
+
+
+# --- gossip option resolution (item 748) ---------------------------------------------------------------------
+
+GOSSIP_EFFECT_ACTIONS = (62, 11, 85, 134)    # SMART_ACTION_TELEPORT, CAST, SELF_CAST, INVOKER_CAST
+GOSSIP_STOP = frozenset("a an the to of and or in on at for with by from talk tell choose gossip speak ask select take "
+                        "use go me i you your my".split())
+COLOR_RE = re.compile(r"\|c[0-9a-fA-F]{8}|\|r|\|T[^|]*\|t|\|A[^|]*\|a", re.I)
+QUEST_PREFIX_RE = re.compile(r"^\s*\((?:quest|quests|repeatable|daily|weekly|campaign)\)\s*", re.I)
+QUOTE_RES = (re.compile(r'"([^"]+)"'), re.compile(r"(?<!\w)'([^']+)'(?!\w)"))
+
+
+def gossip_norm(text):
+    t = COLOR_RE.sub("", str(text or ""))
+    t = QUEST_PREFIX_RE.sub("", t)
+    return " ".join(w for w in re.sub(r"[^0-9a-z]+", " ", t.lower()).split() if w != "the")
+
+
+def gossip_words(text):
+    return {w for w in gossip_norm(text).split() if w not in GOSSIP_STOP}
+
+
+def gossip_quote(title):
+    for rx in QUOTE_RES:
+        m = rx.search(title)
+        if m:
+            return m.group(1)
+    return None
+
+
+def gossip_hits(title, options):
+    """options: [(OptionID, OptionText, ActionMenuID)] of one menu -> the options the title names (may be several)."""
+    opts = [(o, gossip_norm(o[1])) for o in options]
+    opts = [(o, t) for o, t in opts if t]
+    if not opts:
+        return []
+    quote = gossip_quote(title)
+    if quote:
+        q, qw = gossip_norm(quote), gossip_words(quote)
+        hit = [o for o, t in opts if t == q] or [o for o, t in opts if q in t or t in q]
+        if not hit and qw:           # last tier: every content word of the quote is in the option (or the reverse)
+            hit = [o for o, t in opts if qw <= gossip_words(t) or (gossip_words(t) and gossip_words(t) <= qw)]
+        return hit
+    if len(opts) == 1:
+        return [opts[0][0]]
+    tw = gossip_words(title)
+    score = [(len(tw & gossip_words(t)), o) for o, t in opts]
+    best = max(sc for sc, _ in score)
+    return [o for sc, o in score if sc == best] if best else []
+
+
+def gossip_resolve(facts, entry, title):
+    """The (MenuID, OptionID) a bot selects on creature `entry` for an edge titled `title`, or a drop reason."""
+    menus = facts.gossip_menus.get(entry)
+    if not menus:
+        return "creature has no gossip menu"
+    scripted = entry in facts.script_names
+    reasons = []
+    found = []
+    for menu in menus:
+        hits = gossip_hits(title, facts.gossip_options.get(menu, ()))
+        if not hits:
+            # a match only in a sub-menu (<= 2 levels below the root menu) is not reachable by one select
+            sub = [a for _, _, a in facts.gossip_options.get(menu, ()) if a and a != menu]
+            sub += [a2 for a in list(sub) for _, _, a2 in facts.gossip_options.get(a, ()) if a2 and a2 != menu]
+            reasons.append("gossip option in sub-menu" if any(gossip_hits(title, facts.gossip_options.get(a, ()))
+                                                              for a in sub) else "no matching gossip option")
+            continue
+        good = [(menu, o[0]) for o in hits
+                if scripted or facts.gossip_actions.get((entry, menu, o[0]), set()) & set(GOSSIP_EFFECT_ACTIONS)]
+        if not good:
+            reasons.append("gossip option has no teleport/cast action")
+        found += good
+    if len(found) == 1:
+        return found[0]
+    if found:
+        return "ambiguous gossip option"
+    for r in ("gossip option has no teleport/cast action", "gossip option in sub-menu"):
+        if r in reasons:
+            return r
+    return reasons[0]
 
 
 def spell_reaches(facts, spell, dmap, dx, dy, radius):
@@ -210,6 +292,7 @@ class Matcher:
         tl = title.lower()
         cands = {"go": [], "click": [], "gossip": [], "trig": []}
         rejected = 0                     # facts near the source whose teleport target is elsewhere
+        gossip_why = {}                  # item 748: reason a gossip creature near the source was rejected -> distance
         for d, (entry, spell) in self.f.gameobjects.near(sm, sx, sy, radius):
             if spell:
                 ok = spell_reaches(self.f, spell, dm, dx, dy, r.dst)
@@ -234,7 +317,12 @@ class Matcher:
                 cands["click"].append((d, Match(2, REF_TYPE["creature"], entry, chosen, None,
                                                 "spellclick creature" + ("" if verified else " (click spell not in DB)"))))
             elif "gossip" in flags and any(w in tl for w in TALK_WORDS):
-                cands["gossip"].append((d, Match(4, REF_TYPE["creature"], entry, None, None, "gossip creature")))
+                g = gossip_resolve(self.f, entry, title)
+                if isinstance(g, str):
+                    gossip_why.setdefault(g, d)
+                else:
+                    cands["gossip"].append((d, Match(4, REF_TYPE["creature"], entry, None, None, "gossip creature",
+                                                     gossip=g)))
         for d, (tid, extent, tm, tx, ty) in self.f.triggers.near(sm, sx, sy, radius + 60.0):
             if d > extent + r.trigger_slack + (radius if hint == "dungeon" else 0.0):
                 continue
@@ -256,6 +344,8 @@ class Matcher:
                 return min(cands[key], key=lambda t: t[0])[1]
         if dst_unknown:
             return "no areatrigger/portal near the dungeon entrance"
+        if gossip_why:
+            return min(gossip_why, key=gossip_why.get)
         if rejected:
             return "portal fact near source, but its teleport target is elsewhere"
         return "no gameobject/creature/areatrigger near source"
@@ -330,7 +420,7 @@ class Row:
                  "title", "src_line", "gate_id", "content_key", "taxi_src", "taxi_dst", "key_text", "gate_src",
                  "src_ui", "src_floor", "dst_ui", "dst_floor", "src_z", "dst_z", "title_btoa", "src_radius",
                  "dst_radius", "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode",
-                 "region_tag", "walk_extra")
+                 "region_tag", "walk_extra", "gossip_menu_id", "gossip_option_id")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -567,6 +657,8 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         row = Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
                   ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
                   cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text)
+        if m.gossip:
+            row.gossip_menu_id, row.gossip_option_id = m.gossip
         annotate_ends(row, resolver, e.src, None if (dst_unknown or m.dst) else e.dst)
         rows.append(row)
         stats["emitted_kind:%d" % kind] += 1
@@ -1053,7 +1145,7 @@ SIDE_COLS = {
 }
 WALK_EDGE_COLS = ("src_uimap", "src_floor", "dst_uimap", "dst_floor", "title_btoa", "src_radius", "dst_radius",
                   "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode", "region_tag",
-                  "walk_extra")
+                  "walk_extra", "gossip_menu_id", "gossip_option_id")
 
 
 def emit_sql(rows, gate_rows, path, side=None):
@@ -1086,7 +1178,7 @@ def emit_sql(rows, gate_rows, path, side=None):
             s = r.src
             extra = (r.src_ui, r.src_floor, r.dst_ui, r.dst_floor, r.title_btoa, r.src_radius, r.dst_radius,
                      r.src_indoors, r.dst_indoors, r.src_regionradius, r.dst_regionradius, r.walk_mode, r.region_tag,
-                     r.walk_extra)
+                     r.walk_extra, r.gossip_menu_id, r.gossip_option_id)
             chunk.append("(%d,%d,%s,%s,%s,%s,%d,%s,%s,%s,%d,%d,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s,%s)" % (
                 n, r.kind,
                 sql_value(s[0]) if s else "NULL", sql_value(s[1]) if s else "NULL", sql_value(s[2]) if s else "NULL",
@@ -1177,6 +1269,12 @@ ALTER TABLE `bot_travel_edge`
   ADD COLUMN `walk_mode` VARCHAR(16) NULL,
   ADD COLUMN `region_tag` VARCHAR(64) NULL,
   ADD COLUMN `walk_extra` TEXT NULL;
+
+-- item 748: kind 4 (gossip) edges carry the (MenuID, OptionID) the bot selects on the NPC, resolved at compile time
+-- from creature_template_gossip + gossip_menu_option (NULL on every other kind).
+ALTER TABLE `bot_travel_edge`
+  ADD COLUMN `gossip_menu_id` INT UNSIGNED NULL AFTER `walk_extra`,
+  ADD COLUMN `gossip_option_id` INT UNSIGNED NULL AFTER `gossip_menu_id`;
 
 -- LibRover basenodes.advanced REGION rows (Region.lua New/Contains/HasGreenBorder); polygon/greenborders/extra are JSON text.
 CREATE TABLE IF NOT EXISTS `bot_travel_region` (
