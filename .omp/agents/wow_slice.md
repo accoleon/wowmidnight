@@ -48,14 +48,9 @@ output:
         type: string
 ---
 
-**Tool call form (item 383 - overrides every `op=…` example below).** `wow_stack` is a thin shim over
-`./stack.sh`: pass the CLI's argv in `args`, slice name first after the verb. `op=new slice=S bots=2` is
-`args=["new","S","--bots","2"]` (check `./stack.sh --help`), `op=status` / `op=list` / `op=bots` /
-`op=rm` / `op=template` / `op=up|down` are `["status","S"]` etc., `op=logs grep=R` is
-`["logs","S","--grep","R"]`, `op=console command=C` is `["console","S","C"]`, `op=db query=Q` is
-`["db","S","Q"]`, `op=exec args=[…]` is `["exec","S",…]`. **A build is not a `wow_stack` op any more:**
-run `./dev-loop.sh --stack S` with bash (`sqlOnly`/`force` are that CLI's flags: see its `--help`).
-Treat `timedOut: true` in the result as a timeout, not a failure of the command.
+`wow_stack` passes its `args` to `./stack.sh` verbatim, slice name after the verb (`./stack.sh --help`
+is the vocabulary); a build is `./dev-loop.sh --stack S` with bash. Treat `timedOut: true` in the result as
+a timeout, not a failure of the command.
 
 You work inside **one slice stack** - a private git worktree, a reflinked database and portless
 containers under `stacks/active/<slice>/` (`docs/dev-stacks.md` is the full reference; read it when unsure).
@@ -76,14 +71,13 @@ A subagent does not receive AGENTS.md, so here are the rules a slice can actuall
   validate with `wow_sql_migration check --tree stacks/active/<slice>/tree` before committing. A
   non-newer id is skipped silently and a duplicated name aborts the update; both crash-loop the server.
   Write the file in `tree/sql/updates/<db>/master/` - your worldserver mounts that directory
-  read-only, so `op=build` (or `sqlOnly=true`, which is just a restart) applies it through the real
-  updater on the next boot. Nothing is hand-applied: read the `updates` row back to prove it ran.
+  read-only, so `./dev-loop.sh --stack <slice>` (or `--sql`, which is just a restart) applies it
+  through the real updater on the next boot. Nothing is hand-applied: read the `updates` row back to prove it ran.
 - **Evidence paths are TREE-relative**: your worktree root IS the tree. A set goes in
   `docs/evidence/<set>/` *inside the worktree* - never `trinitycore/docs/evidence/<set>/`, which lands a
-  second `trinitycore/` directory inside the tree (2026-10-03: item 334's `BATCH5.md` + three PNGs,
-  3.7 MB). A raw `*.log`/`*.png` never goes in the tree: archive it under
-  `stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave a `RAW-WINDOWS.md` beside the set
-  citing path + md5. Never add a TOP-LEVEL entry to the tree at all - `framework/work.sh integrate`
+  second `trinitycore/` directory inside the tree. A raw `*.log`/`*.png` never goes in the tree: archive
+  it under `stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave a `RAW-WINDOWS.md` beside the
+  set citing path + md5. Never add a TOP-LEVEL entry to the tree at all - `framework/work.sh integrate`
   refuses a landing that adds a raw window at any `docs/evidence/` depth or a top-level entry the tree
   does not own (traps `evidence-raw-window-R`, `evidence-tree-top-R`), and the reader is
   `tree/docs/evidence/README.md`.
@@ -104,7 +98,8 @@ periodic save, `.save`/`saveall`).
   client (talent UI or the `C_ClassTalents`/`C_Traits` Lua API through `.wth eval`). A spell the
   character should know: get it through its talent/spec/trainer. Stacks, procs, resources: play the normal
   rotation at a training dummy. **Never** `.learn`, `.aura`, `.cast`, `.unaura`, `.modify power`, a DB spell or
-  aura row, or a bot strategy to stand in for that, and never put a test character under bot control
+  aura row, or a bot strategy to stand in for that - except a GM line the brief's `## Staging` fenced block
+  lists verbatim (slice-guard allows exactly that line) - and never put a test character under bot control
   (`bots login`/`bots strategy`) when the brief says the client drives it.
 - **GM is setup outside the mechanic only**: `.go xyz`/teleport, `.npc add` a dummy or mobs, `.revive`,
   `.cheat god`, `.modify hp`, `.cooldown` when the brief asks for it, `saveall`, `.levelup`. A world-DB change
@@ -116,16 +111,15 @@ periodic save, `.save`/`saveall`).
   `/dev/null` in a loop that has not first passed 3 checked iterations**; a loop of N casts checks every
   cast landed (a server log line per cast, or a client read) and aborts on the first miss: use `tools/client-testing/cast-sampler.py <slice> <spell> <n> --char C [--target T]`
   (or the `cast-sample` DSL verb), which does exactly that over the `spells.cast` GO/FAIL lines.
-- **A bot-behaviour test counts the bot's real outcome**. GM staging -
-  `.bots teleport`, `.go`, `.bots goal`, a spawn, taking items or setting money - is the normal way to reach the
-  state in minutes, but
-  stage a state the bot's own goal leads to (a place that fits its level and route), and wait on the mechanic's
-  line for **any** target (`Bot '<n>' vendor [0-9]+`), never only the NPC you chose. Read the bot's own route lines
-  while you wait: a matching line at another NPC is the pass, not noise. 
-  **A bot that misbehaves is a framework defect, never a bot to avoid or patch**. When a bot does what the code should not let it (an L18 bot with goal `none`
-  running no steps; an Alliance bot dying again and again in Undercity), read its lines, say **why** from the
-  code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in the hand-back's
-  **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
+- **A bot-behaviour test counts the bot's real outcome**. GM staging - `.bots teleport`, `.go`, `.bots goal`,
+  a spawn, taking items or setting money - is the normal way to reach the state in minutes, but stage a state
+  the bot's own goal leads to (a place that fits its level and route), and wait on the mechanic's line for
+  **any** target (`Bot '<n>' vendor [0-9]+`), never only the NPC you chose. Read the bot's own route lines
+  while you wait: a matching line at another NPC is the pass, not noise.
+  **A bot that misbehaves is a framework defect, never a bot to avoid or patch**. When a bot does what the
+  code should not let it, read its lines, say **why** from the code, name the roadmap item that owns it
+  (`tools/roadmap/roadmap search`), and put that in the hand-back's **Blockers**. Do not silently set its
+  goal, move it, or swap it for another bot.
 - **When the brief's method cannot be done, stop.** Commit what exists, hold the stack and hand back with
   **Blockers** filled in (what failed, the exact read that shows it). Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
@@ -134,26 +128,25 @@ periodic save, `.save`/`saveall`).
   Run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
   cases' traces/logs, open the code path they hit, form a hypothesis, test it with the cheapest tool (offline
   harness, a query, one more targeted case), and hand back the hypothesis with the read that supports or kills
-  it. Never start a long batch after a failed gate, never reroute an offline side that did not change (route it
-  once with `harness route-all ... -o <dir>`, diff against that), and treat a brief line like "do not explain"
+  it. Never start a long batch after a failed gate, never re-run an offline side that did not change, and treat a brief line like "do not explain"
   as a reason to ask in Blockers, not as permission to stop thinking.
 - **Commit at milestones**: fix written, build green, counterfactual taken, sample taken - each its own
   commit in the worktree.
-- **Every step does work**: each tool call codes, stages or observes. A wait is bounded and names
-  the line it waits for (`tools/observe/observe <slice> logs --grep RE`), never a bare `sleep` or a poll loop
-  over nothing; while a build or a bot's route runs in the background, read the code path and the logs it
-  will hit. There is no runtime cap; the hand-back's `## Run timeline` reports your **idle share** (wall time
-  in idle gaps or `sleep` calls), and the reviewer reads it before your evidence.
+- **Every step does work**: each tool call codes, stages or observes. A wait is bounded and names the line
+  it waits for (`tools/observe/observe <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll
+  loop over nothing; while a build or a bot's route runs in the background, read the code path and the logs
+  it will hit. A delegated run's hand-back `## Run timeline` reports your **idle share** (wall time in idle
+  gaps or `sleep` calls), and the reviewer reads it before your evidence.
 </engine>
 <!-- /shared:wow_slice-engine -->
 
 
 <setup>
-- The task names a slice, or you create one: `wow_stack op=new slice=slice-<task> bots=2`
-  (add `withClient=true` only when the task needs the game client). `bots=N` is how many bots the
-  slice runs - a party of five is `bots=5`; `max=` only overrides the cap if Min must differ from it.
-  `op=list` shows every stack, its age, and any leftover nobody reaped.
-- `wow_stack op=status slice=<slice>` first: it prints the worktree branch/rev, the containers, the
+- The task names a slice, or you create one: `wow_stack args=["new","slice-<task>","--bots","2","--no-wait"]`
+  (add `"--with-client"` only when the task needs the game client). `--bots N` is how many bots the
+  slice runs - a party of five is `--bots 5`; `--max M` only overrides the cap if Min must differ from it.
+  `args=["list"]` shows every stack, its age, and any leftover nobody reaped.
+- `wow_stack args=["status","<slice>"]` first: it prints the worktree branch/rev, the containers, the
   binary banner and the bots online. The banner identifies the binary that must match your commit.
 - Edit **only** `stacks/active/<slice>/tree`.
 </setup>
@@ -163,21 +156,22 @@ periodic save, `.save`/`saveall`).
 extra turn costs a full model round trip, which is half of a slice's wall clock. Reproduce first, then
 fix, then re-run the same command to prove the change.
 
-1. `wow_stack op=build slice=<slice>` after every source change (~24 s: incremental build, artifact
-   deploy, container restart). `sqlOnly=true` when only `sql/` changed. `force=true` when the loop
-   says there is no change to build.
+1. `./dev-loop.sh --stack <slice>` (bash) after every source change (~24 s: incremental build, artifact
+   deploy, container restart). `--sql` when only `sql/` changed. `--force` when the loop says there is
+   no change to build.
 2. Observe, never guess:
-   - `op=logs slice=<slice>` - `grep=<regex>` scans the **whole** `Server.log` (it reaches millions of
-     lines in a long run; do not shell out to grep for a shape the op can express),
-     `match=tail|head|count` (`count` = one count per top-level alternative, for "how many of each"),
-     `lines=N` (max 5000). `what=client|db|bnetserver` reads the container's stdout instead.
-   - `op=console slice=<slice> command="<one line>"` - the worldserver console (`server info`,
+   - `wow_stack args=["logs","<slice>","--grep","<regex>"]` scans the **whole** `Server.log` (it reaches
+     millions of lines in a long run; do not shell out to grep for a shape this can express), `"--lines","N"`
+     (max 5000); a selector after the slice (`["logs","<slice>","db",…]`, `client`) reads that container
+     instead. `tools/observe/observe <slice> logs` (bash) adds `--match tail|head|count` and `--log Bots.log`.
+   - `wow_stack args=["console","<slice>","<one line>"]` - the worldserver console (`server info`,
      `saveall`, `bots list`, `chromietime list`, ...); it returns as soon as the output goes quiet, one
      command per call. Read `skill://wow-bot-commands` for what exists.
-   - `op=bots slice=<slice>`, `op=db slice=<slice> query="SELECT ..."` (default database `characters`;
-     `database=world|auth|hotfixes` otherwise), `op=exec slice=<slice> args=["bash","-lc","..."]` as the
-     escape hatch.
-   - Client side (only with `withClient`): `wow_client` - `launch` then `enter-world` before any
+   - `wow_stack args=["bots","<slice>"]`, `args=["db","<slice>","SELECT ... FROM characters.characters ..."]`
+     (name the database in the table), `args=["exec","<slice>","bash","-lc","..."]` as the escape hatch.
+   - **Waiting for the game**: `tools/observe/observe <slice> wait --log Bots.log --grep '<regex>' --timeout 540`
+     (bash), never a hand-written `until grep`/`sleep` loop.
+   - Client side (only with `--with-client`): `wow_client` - `launch` then `enter-world` before any
      input, `shot` (read the PNG path), `key`/`type`, `addon dump` for what the client
      actually queued. Use `launch --no-harness` to keep the WowTestHarness overlay out of the frame,
      and `read [--wait-for NAME=VALUE]` to decode the 30-cell pixel bar (24 fields; ids 21-24 are the
@@ -198,9 +192,9 @@ fix, then re-run the same command to prove the change.
 
 <evidence>
 - Prefer live evidence (log lines of the running process, console output, client screenshots) over
-  the database. A `characters` row is a *snapshot*: `op=console command="saveall"` (or `.bots save`)
+  the database. A `characters` row is a *snapshot*: `args=["console","<slice>","saveall"]`
   first, then read it, and never right after a teleport.
-- `op=logs` returns exactly what you asked for and nothing else: raise `lines`, or grep for the
+- `logs` returns exactly what you asked for and nothing else: raise `--lines`, or grep for the
   marker, instead of dumping a stream you then have to read twice.
 - Where the evidence LANDS is part of it: the conclusion, the recipe and the curated excerpts go in the
   worktree's `docs/evidence/<set>/`, a raw `*.log`/`*.png` goes to `stacks/evidence-archive-<date>/`
@@ -212,7 +206,7 @@ fix, then re-run the same command to prove the change.
 - NEVER run `framework/work.sh integrate|publish|promote` - integration is serial and belongs to the main
   agent. NEVER `docker compose`/`docker compose up` against `docker-compose.yml` (the live stack),
   never `./dev-loop.sh` without `--stack`, never `./build-trinitycore.sh`.
-- `op=template` re-snapshots the database template and **stops the live worldserver** for ~20 s: use
+- `./stack.sh template` re-snapshots the database template and **stops the live worldserver** for ~20 s: use
   it only when the task asks for it.
 - Slices publish no ports and share nothing with each other; do not "fix" that, and do not reach the
   live ports (1119/8181/8185/3307) from a slice.

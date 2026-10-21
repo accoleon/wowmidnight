@@ -202,8 +202,17 @@ def test_a_rerun_brief_must_cite_a_handback_stamp(master, cli):
 
 def test_prompt_item_names_one_open_item_or_none():
     assert rm._prompt_item("work on 500 please", {500, 511}) == 500
-    assert rm._prompt_item("item #12 and 511", {12, 511}) is None
+    assert rm._prompt_item("item #12 and #511", {12, 511}) is None
+    assert rm._prompt_item("item #12 and 511", {12, 511}) == 12
+    assert rm._prompt_item("#511?", {511}) == 511
     assert rm._prompt_item("12.5% at 10:00", {12}) is None
+    assert rm._prompt_item("wait 530 s, then check 511", {511, 530}) is None   # a bare number names no item
+
+
+def test_prompt_context_is_silent_when_the_prompt_names_no_item(master, cli, monkeypatch):
+    master([rec(530)])
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO(json.dumps({"prompt": "fix the 530 timeout"})))
+    assert cli("dispatch", "prompt-context") == (0, "", "")
 
 
 def test_work_on_n_claims_an_open_item_once(master, root, cli, monkeypatch, capsys):

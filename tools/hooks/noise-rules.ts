@@ -127,7 +127,7 @@ function denoise(cmd: string): string {
 }
 
 /**
- * Big-source-read helpers (item 452, 2026-10-12). Slice runs grew their context 17k -> 80-174k by
+ * Big-source-read helpers. Slice runs grew their context 17k -> 80-174k by
  * reading 100+ line spans (`sed -n 2820,2920p SpellAuraEffects.cpp`, `cat spell_advanced_flying.cpp`)
  * through Bash. A read whose output is piped (head/grep/wc/...), redirected to a file, or sits in a
  * heredoc is bounded or not a read, so it is exempt.
@@ -178,21 +178,21 @@ function catsBigSource(c: string, cwd: string): boolean {
 }
 
 /**
- * Each rule carries its own `cheaper` route (item 385): the Claude Code adapter shows only that one,
+ * Each rule carries its own `cheaper` route: the Claude Code adapter shows only that one,
  * not the whole `CHEAPER` paragraph, so a refusal costs one sentence of context.
  */
 export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string; cheaper: string }[] = [
   {
     test: (c) => sedSpan(c) > MAX_SPAN,
-    // item 452, 2026-10-12: see the helpers above.
+    // see the big-source-read helpers above.
     why: "a source span over 60 lines re-enters every later turn's context",
-    cheaper: "read <=60 lines (`sed -n A,+59p`), or `rg -n <symbol> <file>` / `grep -n` to find the lines first",
+    cheaper: "Read with offset/limit (<=60 lines), or `rg -n <symbol> <file>` first to find the lines",
   },
   {
     test: (c, cwd = process.cwd()) => catsBigSource(c, cwd),
-    // item 452, 2026-10-12: whole-file `cat` of a source file over 60 lines.
+    // whole-file `cat` of a source file over 60 lines.
     why: "a whole source file over 60 lines re-enters every later turn's context",
-    cheaper: "`rg -n <symbol> <file>` to find the lines, then `sed -n A,+59p <file>`; or `| head -60`",
+    cheaper: "Read with offset/limit (<=60 lines), or `rg -n <symbol> <file>` first to find the lines",
   },
   {
     test: (c) =>
