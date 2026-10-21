@@ -1,87 +1,53 @@
 ---
 name: wow-bot-commands
-description: `.bots` GM/console commands + RBAC ids, quest-defect triage ledger, party/raid invites; read when operating/debugging bots from the console.
+description: `.bots` GM/console commands and their RBAC ids, the quest-defect triage ledger, party/raid invites and the Chromie Time era; read when operating/debugging bots from the console.
 ---
 
 ### GM commands (`.bots`)
 
-It is a TrinityCore `CommandScript` like
-`.ahbot`/`.server` - bots at runtime without `Bot.Enabled` edits; fourteen RBAC permissions gate the verbs:
+`.bots` is a TrinityCore `CommandScript` (`class bots_commandscript`, `botsCommandTable` in
+`trinitycore/src/server/game/Bots/BotCommands.cpp`) - bots at runtime without `Bot.Enabled` edits. The
+command table in that file is the verb list; `.help bots` prints it in game or on the console. Verbs
+are grouped into sub-tables (roster/pool, goal/rotation/gear, teleport/position/save, simulation).
 
-```
-.bots create <name|random> [race] [class] [gender]  # create a bot (own game account) offline
-.bots login  <botname>                        # enable the bot in the roster + log it in
-.bots logout <botname>                        # log the bot out and park it (roster: disabled)
-.bots invite <botname>                        # invite the bot to your group (in-game only)
-.bots goal   <botname> <goal>                 # set + persist the bot's goal (none|leveling|raiding|dungeoning|pvping)
-.bots rotation <botname> [spec]               # show / set + persist the bot's rotation (auto|fury|arms|protection|...)
-.bots gear   <botname> [<limit>]              # what the autogear advisor thinks of the items it carries
-.bots problems [open|fixed] [<limit>]         # the quest-defect ledger (work list)
-.bots problems fix <questId> <reason>         # mark a defect fixed
-.bots problems decide <questId> <reason> <decision>  # set the defect's triage decision
-.bots teleport <botname> <x> <y> [z] [map]    # put a bot at a position (online: teleport; parked: write the row)
-.bots teleport <botname> <game_tele name>     # ... or at a `game_tele` target (`.tele` names)
-.bots teleport <botname> quest <id>           # ... or at a quest's point of interest
-.bots teleport <botname> creature <entry>     # ... or at the nearest spawn of a creature entry
-.bots position <botname>                      # where the bot is NOW (live for an online bot)
-.bots save   [<botname>]                      # flush the character row, so a DB read is trustworthy
-.bots chromietime <botname> [<era|id>|off]    # the bot's Chromie Time timeline (online: applied live; parked: written)
-.bots list                                    # pool state (`active, 5 enabled of 9 rostered, 5 online`) + sessions (account, goal, rotation, frontier)
-```
+Behaviour that is not obvious from the table:
 
-Names are case-insensitive (`normalizePlayerName`). `create` = **dedicated game account** under
-`Bot.Test.Email`; `login` reuses `BotMgr::LoginBot`; `logout` **parks** the bot
-(`character_bot_roster.enabled = 0`, session removed by `World::UpdateSessions()`) until
-`.bots login`; `problems` = the ledger; `goal` persists to `character_bot_goal`.
+- Names are case-insensitive (`normalizePlayerName`).
+- `create` makes a **dedicated game account** under `Bot.Test.Email`; `login` reuses `BotMgr::LoginBot`.
+- `logout` **parks** the bot (`character_bot_roster.enabled = 0`, session removed by
+  `World::UpdateSessions()`) until `.bots login`.
+- `goal` persists to `character_bot_goal` (`wow-bot-goals-questing`); `rotation` persists to
+  `character_bot_rotation`.
+- `teleport` on an online bot teleports it; on a parked bot it writes the row. `position` reads the live
+  position for an online bot; `save` flushes the character row so a DB read is trustworthy.
+- `invite` is in-game only (`Console::No`).
 
-| Permission | Id | Command |
-|---|---|---|
-| `RBAC_PERM_COMMAND_BOTS_LOGIN` | 1000 | `.bots login` |
-| `RBAC_PERM_COMMAND_BOTS_LOGOUT` | 1001 | `.bots logout` |
-| `RBAC_PERM_COMMAND_BOTS_INVITE` | 1002 | `.bots invite` |
-| `RBAC_PERM_COMMAND_BOTS_CREATE` | 1003 | `.bots create` |
-| `RBAC_PERM_COMMAND_BOTS_LIST` | 1004 | `.bots list` |
-| `RBAC_PERM_COMMAND_BOTS_GOAL` | 1005 | `.bots goal` |
-| `RBAC_PERM_COMMAND_BOTS_ROTATION` | 1006 | `.bots rotation` |
-| `RBAC_PERM_COMMAND_BOTS_PROBLEMS` | 1007 | `.bots problems` |
-| `RBAC_PERM_COMMAND_BOTS_GEAR` | 1008 | `.bots gear` |
-| `RBAC_PERM_COMMAND_BOTS_TELEPORT` | 1009 | `.bots teleport` |
-| `RBAC_PERM_COMMAND_BOTS_POSITION` | 1010 | `.bots position` |
-| `RBAC_PERM_COMMAND_BOTS_SAVE` | 1011 | `.bots save` |
-| `RBAC_PERM_COMMAND_CHROMIE_TIME` | 1012 | `.chromietime` |
-| `RBAC_PERM_COMMAND_BOTS_CHROMIE_TIME` | 1013 | `.bots chromietime` |
-
-All fourteen link to role **192** (`administrator`) = level **3** (`SEC_ADMINISTRATOR`) via
-`rbac_default_permissions`. Installed by `sql/updates/auth/master/` `2026_09_23_01_auth.sql`
-(login/logout), `2026_09_23_02_auth.sql` (invite), `2026_09_23_03_auth.sql` (create/list),
-`2026_09_24_00_auth.sql` (goal), `2026_09_25_00_auth.sql` (rotation), `2026_09_25_01_auth.sql`
-(problems), `2026_09_25_02_auth.sql` (gear) and `2026_09_25_03_auth.sql` (teleport/position/save),
-the auto-updater applies them; GM level 3 only.
+RBAC permission ids are defined in `BotRbac.h` (appended at 1000+) and every one is linked to role
+**192** (`administrator`, level 3 `SEC_ADMINISTRATOR`) by a `sql/updates/auth/master/` migration the
+auto-updater applies; GM level 3 only.
 
 ### Quest-defect triage ledger (`bot_problematic_quests`)
 
-the triage **`Decision`** column (`VARCHAR(32) NOT NULL DEFAULT 'undecided'`,
-`sql/updates/characters/master/2026_09_26_03_characters_bot_problem_decision.sql`);
+The table carries a triage **`Decision`** column (`VARCHAR(32) NOT NULL DEFAULT 'undecided'`);
 `BotMgr::IsKnownProblemDecision` owns its vocabulary: `undecided` (default), `not_a_defect`,
 `bot_gap`, `data_gap`, `route_artifact`, `needs_recheck`, `wont_fix`. `fixed` is separate, reserved
 for a defect a shipped fix removed; a decision never touches it.
 
-`.bots problems decide …` sets one (case-insensitive, canonical).
-`.bots problems` prints the column + a `By decision:` summary beside `By reason:` (200-row cap):
-`bot_gap 9; data_gap 12; …`. Triage rules:
+`.bots problems [open|fixed] [<limit>]` prints the column + a `By decision:` summary beside `By reason:`
+(200-row cap); `.bots problems fix <questId> <reason>` marks a defect fixed;
+`.bots problems decide <questId> <reason> <decision>` sets one (case-insensitive, canonical). Triage rules:
 
-* `no_drop_source` 2 / `no_starter` 34 -> fixed (fix shipped / relation exists).
-* `not_takeable`-structural 22 -> `quest_declined`.
-* `prereq_missing` 106 -> prerequisite rewarded by >=1 character now.
-* `quest_declined` 19 + four Exile's Reach condition-gated quests -> `not_a_defect`.
-* live `reward_rejected`/`quest_item_missing` + `prereq_missing` with prerequisite COMPLETE -> `bot_gap`.
-* live `prereq_missing` -> `route_artifact` (prereq incomplete, or none but obtainable).
+* `no_drop_source` / `no_starter` -> `fixed` once the fix shipped / the relation exists.
+* `not_takeable` that is structural -> `quest_declined`; `quest_declined` and condition-gated quests -> `not_a_defect`.
+* `prereq_missing` -> fixed when a character has rewarded the prerequisite.
+* live `reward_rejected`/`quest_item_missing`, and `prereq_missing` with the prerequisite COMPLETE -> `bot_gap`.
+* live `prereq_missing` (prerequisite incomplete, or none but obtainable) -> `route_artifact`.
 * no-starter relations -> `data_gap` (stale) or `needs_recheck` (live).
-* rest left `undecided`.
+* the rest stay `undecided`.
 
 ### Party/raid invites (`Bot.AcceptInvites`)
 
-bots answer group invites clientlessly (`/invite <botname>` in-game):
+Bots answer group invites clientlessly (`/invite <botname>` in-game):
 
 - `WorldSession::HandlePartyInviteOpcode` calls `sBotMgr->HandleBotGroupInvite(...)` after sending
   `SMSG_PARTY_INVITE` to the invited player.

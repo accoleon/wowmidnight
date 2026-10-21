@@ -5,7 +5,7 @@ description: The bot rotation DSL — `bot_rotations_dsl/` is the committed sour
 
 ## The rotation DSL and its source tree
 
-**`bot_rotations_dsl/` is the source of what a bot casts.** One file per
+**`bot_rotations_dsl/` is the source of what a bot casts**. One file per
 (strategy, spec) *is* one `characters.bot_rotation_strategies` row: a header of directives (the row's
 combat policy) and then the ladder. SQL is the delivery mechanism; a tuning edit is a file edit, and
 the only C++ change a behaviour edit needs is a **new gate**.
@@ -119,9 +119,8 @@ restarts.
 * `tools/voidspark-compiler/compile_voidspark.py --dump-spell-names <tsv> --dsl …` — Voidspark's APL family
   → DSL. Rerun only when `third-party-cores/Voidspark` updates; the `--dump-spell-names` producer is the
   only supported id oracle (a raw DB2 record scan misses the WDC5 copy ids and refuses every spec).
-* the native SBA-ladder importer is **retired** (its target tables were dropped); `bot_rotations_dsl/native/*.dsl`
-  is hand-maintained now. A future importer never overwrites a hand-tuned file: it writes a `.reimport`
-  sibling and names the difference.
+* There is no native SBA-ladder importer: `bot_rotations_dsl/native/*.dsl` are hand-maintained. The old
+  importer's target tables are gone; do not resurrect it.
 
 ### Traps
 

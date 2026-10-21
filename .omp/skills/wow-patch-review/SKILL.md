@@ -1,55 +1,46 @@
 ---
 name: wow-patch-review
-description: The review gate for the framework patch series — what to check before a slice branch is integrated or a commit is promoted to the live stack, and how to spawn the reviewer for it. Read when a batch of C++/SQL work is about to land.
+description: The review gate for a `slice/*` branch before it is integrated or promoted — the four defect classes to check in its diff. Read when a batch of C++/SQL work is about to land.
 ---
 
 ### Reviewing a `slice/*` branch before it lands
 
-The repo has three gates — `tools/framework/framework integration check`, `promotion check`, and the human —
-and no *reader* of the C++ a slice commits. This skill is that reader: a
-bounded, read-only pass over one branch's diff.
+The gates are `tools/framework/framework integration check`, `promotion check` and the human; this
+skill is the *reader* between them: a bounded, read-only pass over one branch's diff.
 
-**When.** Before `op=integration.integrate` replays a batch, and before any commit that a slice will
-hand back, when the change touches the four classes below. Not for docs-only work, not for a branch
-whose acceptance evidence is already live and cited.
+**When.** Before the integration replays a batch (`tools/framework/framework integration`), and before
+any slice commit is handed back, when the change touches the four classes below. Not for docs-only work,
+and not for a branch whose acceptance evidence is already live and cited.
 
-**After.** A review that passes ends in the merge queue, not a manual integrate: the findings go
-to the user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
-`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that answer; the CLI refuses it unless the tip still
-equals that SHA; the run's own `acceptance:` line informs the review, it does not gate the queue, and while the item is still `ready-for-review` - claim it first), and `tools/queue/drain` replays,
-builds, promotes, watches and verifies it under the landing lock. Nothing is enqueued without this step, `auto`
-vplan or not. A failing review is not enqueued; brief the follow-up instead.
+**Who.** The main session is the reviewer (CLAUDE.md "Reviewing a run"); it needs no worktree and does
+not run a stack. The diff is `git -C trinitycore diff bots...slice/<name>` (`--name-only` for the file
+list). A check that needs a *running* server is a `wow_slice` job.
 
-**How to spawn it.** `task` with `agent: "reviewer"` (read-only, no slice needed), one item per branch:
+**After.** A review that passes ends in the merge queue, not a manual integrate: the findings go to the
+user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
+`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that
+answer; the CLI refuses it unless the tip still equals that SHA; the run's own `acceptance:` line informs
+the review, it does not gate the queue; the item must be claimed while `ready-for-review`), and
+`tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing lock. Nothing is
+enqueued without this step. A failing review is not enqueued; brief the follow-up instead.
 
-```json
-{"agent": "reviewer",
- "task": "Review branch slice/<name> @ <sha> in the trinitycore clone against the four classes in .omp/skills/wow-patch-review/SKILL.md. The diff is `git -C trinitycore diff bots...slice/<name>`. Report findings only.",
- "solutionSpace": "findings open; no known defect"}
-```
+### The four classes
 
-Give it the branch tip and the merge base; it needs no worktree of its own and must not run a stack. If
-a check needs a *running* server it is not a review question — that is a `wow_slice` job.
-
-### The four classes (each has already cost this repo a live failure)
-
-1. **Migrations.** The updater orders files by basename and decides per file whether to apply, so: an id
+1. **Migrations.** The updater orders files by basename and decides per file whether to apply: an id
    that is not **free and newer** than the newest applied row is skipped *silently* (then the worldserver
    crash-loops on the missing column); a basename in **two mounted streams** (`sql/updates/<db>/master/`
    and `local_sql_fixes/<db>/`) aborts the whole update; an **edited already-applied file** re-applies at
-   boot, so an edit must ship a new drop id in the same landing. Run the one implementation, do not
+   boot, so an edit ships a new drop id in the same landing. Run the one implementation, do not
    re-derive: `tools/sql-migration/wow-sql-migration check --tree trinitycore --json` (exit 1 = findings).
-2. **A `Bot.*` key the code reads must be in the conf the worldserver mounts** — `configs/worldserver.conf`
-   *and* the tree's `worldserver.conf.dist`, in the same commit. A key present but never read is also a
-   defect. `ConfigMgr::GetValueDefault` WARNs per read of an unset key, which is how this shows up live
-   (`Missing name …`), not as a crash.
+2. **Bot config keys.** A `Bot.*` key the code reads must have a line in `configs/bots.d/bots.conf`
+   (`tools/bot-config/wow-bot-config where <Key>`); a key in the conf that nothing reads is also a
+   defect. An unset key WARNs `Missing name …` on every read.
 3. **Patch identity is immutable.** A patch id/number is never renumbered, reused or edited in place —
    the fix is a **new** id. `framework/patch-map.tsv` is the frozen vocabulary; `tools/framework/framework cores status`
    and `framework/work.sh log` are the readable history.
 4. **Live-surface writes.** A slice owns `stacks/active/<name>/` and nothing else: a diff touching
    `configs/*.conf`, the live `trinitycore/` tree, an applied migration, or root-repo `tools/**`,
-   `dev-tools/**`, `.omp/**`, `docs/**` is out of scope and must be refused, not reviewed (to find them:
-   `git -C trinitycore diff bots...slice/<name> --name-only`).
+   `dev-tools/**`, `.omp/**`, `docs/**` is out of scope and must be refused, not reviewed.
 
 ### What a finding looks like
 

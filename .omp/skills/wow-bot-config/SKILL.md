@@ -6,7 +6,7 @@ description: The `Bot.*` worldserver options live in one file, `configs/bots.d/b
 ### Configuration (`Bot.*`) — the conf is the reference
 
 **There is no table of keys in this skill.** All `Bot.*` options live in **`configs/bots.d/bots.conf`**
-(124 keys), and each key carries its own comment block there: what it does, its default, and the
+and each key carries its own comment block there: what it does, its default, and the
 behaviour the value drives. Read it back per key with the one implementation,
 `tools/bot-config/wow-bot-config`:
 
@@ -19,16 +19,17 @@ behaviour the value drives. Read it back per key with the one implementation,
 
 ### The rules the conf cannot state
 
-* **Where the keys live.** `configs/bots.d/bots.conf` **only** — not `worldserver.conf.dist`, not
-  `configs/worldserver.conf` (both carry zero `Bot.*` today; the `.dist`'s `Bot.` lines are upstream's
+* **Where the keys live.** `configs/bots.d/bots.conf` **only** — not the upstream conf template, not
+  `configs/worldserver.conf` (both carry zero `Bot.*`; the template's `Bot.` lines are upstream's
   `AuctionHouseBot.*`), so the framework's keys never live in a file upstream owns. `stack.sh new` copies `configs/`, so the file travels into every slice.
 * **The file loads as an additional config *directory*.** `docker-compose.yml` passes
   `--config-dir /configs/bots.d` and `ConfigMgr::LoadAdditionalDir` merges it (`src/server/Main.cpp`).
   Its `[worldserver]` header is load-bearing: `LoadInitial` reads the file's first section only, so a
-  file without one loads **nothing** (and still prints "Loaded additional config file") (and floods `Missing name Bot.Enabled`).
+  file without one loads **nothing** (and still prints "Loaded additional config file"), flooding
+  `Missing name Bot.Enabled`.
 * **A `Bot.*` key the code reads but the conf omits floods `Missing name …` on EVERY read**, not once
-  per boot (`ConfigMgr::GetOption` logs per call); a key read on the per-bot tick writes over a hundred
-  thousand lines in minutes. Add the key with its
+  per boot (`ConfigMgr::GetOption` logs per call). A key read on the per-bot tick floods the log within
+  minutes. Add the key with its
   value to `configs/bots.d/bots.conf`; `tools/bot-config/wow-bot-config where <Key>` shows the reads.
 * **A key the code does not read must not be in the conf** — it is a claim the framework does not honor.
 * `.reload config` re-reads the file; a key read per tick takes effect on the next tick.
