@@ -1,0 +1,392 @@
+directives on travel lines: {'goto': 985, 'q': 752, 'noway': 197, 'c': 195, 'notravel': 155, 'outvehicle': 101, 'only': 71, 'or': 60, 'next': 52, 'invehicle': 41, 'complete': 37, 'n': 20, 'confirm': 20, 'walk': 15, 'scenariogoal': 14, 'scenariostart': 12, 'future': 11, 'havebuff': 10, 'loadguide': 9, 'ontaxi': 4} 
+
+ 386 click  portal     |
+       e.g. StartersAlliance.lua:4151  click Fel Portal##244466
+ 111 take   portal     |goto|q
+       e.g. GarrisonAllianceWOD.lua:6553  Take the Portal |q 34154/1 |goto Talador/0 30.92,73.15
+  77 talk   rift       |
+       e.g. ZygorLevelingAllianceBFA.lua:2405  talk Maude Rifthold##128457
+  71 click  rift       |
+       e.g. StartersAlliance.lua:6353  click Rift to Ghostlands
+  69 fly    -          |goto|notravel|outvehicle|q
+       e.g. GarrisonAllianceWOD.lua:172  Fly to Stormshield |outvehicle |goto Stormshield/0 31.23,49.26 |q 36624 |notravel
+  51 click  gateway    |
+       e.g. StartersAlliance.lua:3911  click Legion Gateway Activator##241757
+  49 click  portal     |goto
+       e.g. StartersHorde.lua:1846  click Portal to Acherus##8046 |goto Plaguelands: The Scarlet Enclave/0 56.18,80.05
+  48 use    portal     |goto|q
+       e.g. StartersAlliance.lua:4538  Use the Portal to Go to Chromie |q 84424/3 |goto The War Creche/1 43.80,81.13
+  48 use    hearth     |c|goto|next|noway|or
+       e.g. StartersAlliance.lua:6450  Use Your Hearthstone |goto Boralus/0 73.94,12.62 < 100 |c |noway |or |next "Leveling Guides\\Shadowlands (50-70)\\Shadowlands Intro & Main Story Quest
+  47 click  ship       |
+       e.g. GarrisonAllianceWOD.lua:3851  click Transport Ship##243699
+  46 enter  -          |c|goto|noway|q
+       e.g. GarrisonAllianceWOD.lua:4178  Enter the Proving Grounds |goto Proving Grounds/1 51.50,82.40 < 50 |noway |c |q 37433
+  45 talk   flight     |
+       e.g. ZygorLevelingAllianceBFA.lua:5067  talk Scroll of Flight##137318
+  40 enter  portal     |goto
+       e.g. ZygorLevelingAllianceBFA.lua:17007  Enter the portal |goto Halls of Origination S/0 50.95,93.73
+  33 click  teleport   |goto
+       e.g. ZygorLevelingAllianceBFA.lua:16070  click Teleportation Pad |goto Ulduar L/2 42.68,38.66
+  32 click  teleport   |
+       e.g. StartersAlliance.lua:6365  click Teleportation Console
+  28 fly    -          |c|goto|notravel|q
+       e.g. ZygorLevelingAllianceBFA.lua:14522  Fly to the Path of Storms |goto Stormsong Valley/0 69.57,35.82 < 7 |c |q 50784 |notravel
+  26 fly    -          |goto|noway|q
+       e.g. StartersHorde.lua:1591  Fly Up to Archerus |goto Plaguelands: The Scarlet Enclave/0 51.11,34.67 < 10 |noway |q 12706
+  26 use    teleport   |goto|q
+       e.g. ZygorLevelingAllianceBFA.lua:9000  Use Gallywix's Personal Teleporter |q 52247/2 |goto Zuldazar/0 40.42,44.30
+  24 fly    -          |c|goto|noway|q
+       e.g. StartersAlliance.lua:1470  Fly Up to Archerus |goto Plaguelands: The Scarlet Enclave/0 51.09,34.63 < 10 |noway |c |q 12706
+  24 click  translocat |
+       e.g. StartersHorde.lua:5324  click Silvermoon Translocator
+  20 click  boat       |
+       e.g. GarrisonAllianceWOD.lua:108  click Drudgeboat Salvage##231851+
+  20 fly    -          |goto|notravel|q
+       e.g. StartersHorde.lua:2642  Fly to Warchief's Lookout |goto The Lost Isles/0 37.62,43.06 < 10 |q 25023 |notravel
+  17 fly    -          |goto|q
+       e.g. ZygorLevelingAllianceCATA.lua:26442  Fly to the Explorers' League Outpost |goto Howling Fjord/0 74.68,65.31 < 20 |q 11448
+  16 use    teleport   |
+       e.g. GarrisonAllianceWOD.lua:5375  use Scroll of Mass Teleportation##112543
+  16 use    hearth     |
+       e.g. ZygorLevelingAllianceCATA.lua:6277  use the Hearthstone##6948
+  16 fly    -          |goto|notravel|only|outvehicle|q
+       e.g. ZygorLevelingAllianceWOD.lua:1911  Fly to Wildwood Wash |outvehicle |goto Gorgrond/0 64.10,57.50 |q 33533 |notravel |only if haveq(33533) or completedq(33533)
+  15 click  waystone   |
+       e.g. StartersAlliance.lua:5439  click Eroded Waystone
+  15 enter  portal     |goto|q
+       e.g. ZygorLevelingAllianceWOD.lua:51  Enter Gul'dan's Prison |q 34393/1 |goto Assault on the Dark Portal/0 54.91,46.76
+  14 walk   teleport   |goto|n
+       e.g. StartersAlliance.lua:1323  Walk onto the teleport pad |goto Plaguelands: The Scarlet Enclave/0 50.49,33.37 |n
+  14 take   flight     |invehicle|only|q
+       e.g. ZygorLevelingAllianceWOD.lua:2944  Take a Flight to Talador |invehicle |q 37183 |only if haveq(37183) or completedq(37183)
+  12 enter  portal     |goto|scenariostart
+       e.g. ZygorLevelingCommonLEGION.lua:28867  Enter the Portal |scenariostart |goto Antoran Wastes/0 72.68,65.22
+  11 use    teleport   |c|goto|noway|q
+       e.g. ZygorLevelingAllianceCATA.lua:6017  Use the Internal Bloodstone Teleporter |goto Blasted Lands/0 61.4,29.9 < 10 |noway |c |q 26172
+  11 click  translocat |goto
+       e.g. ZygorLevelingAllianceCATA.lua:19557  click Orb of Translocation |goto Terokkar Forest/0 74.17,36.47
+  10 fly    -          |outvehicle|q
+       e.g. StartersAlliance.lua:1119  Fly to the Skyfire |outvehicle |q 29548
+  10 take   teleport   |goto|q
+       e.g. StartersAlliance.lua:1208  Take the Teleporter to the Frozen Throne |q 60545/3 |goto Icecrown Citadel Intro/0 59.76,20.98
+  10 use    boat       |
+       e.g. ZygorLevelingAllianceCATA.lua:15598  use the River Boat##55121
+   9 use    ship       |
+       e.g. GarrisonAllianceWOD.lua:3835  use Ship Blueprint: Transport##127268
+   9 use    teleport   |goto
+       e.g. StartersAlliance.lua:5326  Use the Teleport Pad |goto The Maw Intro/0 28.26,19.02
+   9 use    portal     |goto|q|scenariogoal
+       e.g. StartersAlliance.lua:6393  Use the Void Portal |scenariogoal Use the void portal.##3/38503 |goto Void Elf Scenario/0 48.97,72.91 |q 48962
+   9 walk   teleport   |goto
+       e.g. StartersHorde.lua:1448  Walk onto the teleport pad |goto Plaguelands: The Scarlet Enclave/0 50.49,33.37
+   9 enter  rift       |complete|goto
+       e.g. ZygorLevelingCommonMID.lua:15574  Enter the Rift to Telogrus |complete subzone("Telogrus Rift") or completedq(48962) |goto Ghostlands/0 79.64,19.86
+   9 use    teleport   |goto|noway|q
+       e.g. ZygorLevelingHordeCATA.lua:5457  Use the Internal Bloodstone Teleporter |goto Blasted Lands/0 41.59,31.87 < 5 |noway |q 25690
+   8 talk   teleport   |goto|only|q
+       e.g. StartersAlliance.lua:4340  Talk to the Kirin Tor Emissary to Teleport You to Dalaran |q 44663/1 |goto Stormwind City/0 49.00,87.57 |only if haveq(44663) or completedq(44663)
+   8 ride   boat       |goto|havebuff|q
+       e.g. ZygorLevelingAllianceCATA.lua:15600  Ride in your River Boat |havebuff River Boat##76204 |q 28031 |goto Thousand Needles/0 79.08,74.89
+   8 click  flight     |confirm|loadguide|or
+       e.g. ZygorLevelingAllianceDRAGON.lua:127  Click Here to Load the "Uldaman: Legacy of Tyr" Dungeon Guide |confirm |loadguide "Dungeon Guides\\Dragonflight Dungeons\\Uldaman: Legacy of Tyr" |or
+   8 click  portal     |goto|walk
+       e.g. ZygorLevelingHordeCATA.lua:10159  click Frost Portal Stone |goto Azshara/0 56.05,11.93 < 3 |walk
+   7 use    gateway    |goto|q
+       e.g. GarrisonHordeWOD.lua:6856  Use the Demonic Gateway |q 34564/1 |goto Talador/0 30.94,73.19
+   7 talk   hearth     |
+       e.g. ZygorLevelingAllianceCATA.lua:769  talk Innkeeper Hearthstove##6734
+   7 fly    -          |c|goto|q
+       e.g. ZygorLevelingAllianceCATA.lua:26749  Fly to Westguard Keep |goto Howling Fjord/0 30.84,42.82 < 20 |c |q 11501
+   7 take   portal     |complete|goto
+       e.g. ZygorLevelingAllianceMOP.lua:6963  Take the Portal to Lion's Landing |complete subzone("Lion's Landing") or completedq(32382) |goto Deeprun Tram/2 69.75,26.05
+   7 take   rift       |goto|invehicle|q
+       e.g. ZygorLevelingCommonDRAGON.lua:22853  Take the Rift to Fathom's Edge |invehicle |goto Telogrus Rift/0 27.90,28.63 |q 79011
+   6 take   portal     |q
+       e.g. GarrisonAllianceWOD.lua:6560  Take the Portal |q 34154/3
+   6 take   flight     |goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:8696  Take a Flight to Val'sharah |q 39861/1 |goto Dalaran L/10 69.83,51.16
+   6 enter  portal     |complete|goto
+       e.g. ZygorLevelingCommonLEGION.lua:29045  Enter the Portal |complete subzone("Greater Invasion Point: Mistress Alluradel") |goto Antoran Wastes/0 67.47,39.81
+   5 use    portal     |
+       e.g. ZygorLevelingAllianceBFA.lua:9312  use the Portal Orb##162450
+   5 use    flight     |
+       e.g. ZygorLevelingAllianceCATA.lua:23179  use the Challenge of the Blue Flight##29101
+   5 take   flight     |goto|invehicle|q
+       e.g. ZygorLevelingAllianceWOD.lua:5590  Take a Flight to Talon Watch |invehicle |goto Spires of Arak/0 46.17,44.12 |q 34998
+   5 take   gateway    |goto|q
+       e.g. ZygorLevelingCommonMID.lua:15233  Take the Revealed Gateway |q 96229/1 |goto Eversong Woods M/0 62.61,62.76
+   4 take   zeppelin   |goto|q
+       e.g. StartersHorde.lua:1057  Take the Zeppelin to Northrend |q 60097/1 |goto Borean Tundra/0 41.62,53.99
+   4 talk   tram       |
+       e.g. ZygorLevelingAllianceBFA.lua:3966  talk Bertram##135025
+   4 jump   teleport   |goto
+       e.g. ZygorLevelingAllianceBFA.lua:17004  Jump on the Teleporter |goto Halls of Origination S/2 47.18,53.20
+   4 ride   hearth     |goto|invehicle|q
+       e.g. ZygorLevelingAllianceCATA.lua:5146  Ride the Hearthglen Mustang |invehicle |goto Western Plaguelands/0 47.52,31.83 |q 27000
+   4 click  zeppelin   |
+       e.g. ZygorLevelingAllianceCATA.lua:13536  click the Zeppelin Cargo##186450
+   4 take   flight     |goto|ontaxi|q
+       e.g. ZygorLevelingAllianceCATA.lua:17215  Take a Flight to Honor Hold |ontaxi |goto Hellfire Peninsula/0 87.36,52.42 |q 10140
+   4 click  tram       |
+       e.g. ZygorLevelingAllianceCATA.lua:17588  click Trampled Skeleton##182803+
+   4 enter  -          |c|future|goto|noway|q
+       e.g. ZygorLevelingAllianceLEGION.lua:568  Enter The Postmaster's Office |goto Dalaran L/10 39.46,41.83 < 7 |noway |c |q 46278 |future
+   4 use    teleport   |q
+       e.g. ZygorLevelingCommonDRAGON.lua:830  Use the Lost Dragonscale to Teleport to Near Wrathion's Location |q 65436/1
+   4 use    rift       |goto|q
+       e.g. ZygorLevelingCommonDRAGON.lua:19370  Use the Time Rift |q 76407/1 |goto Thaldraszus/0 65.55,80.10
+   4 take   rift       |goto|q
+       e.g. ZygorLevelingCommonDRAGON.lua:22909  Take the Rift from Telogrus Rift to Northrend |q 79013/1 |goto Telogrus Rift/0 39.66,60.62
+   4 talk   teleport   |complete|goto|only|q
+       e.g. ZygorLevelingCommonLEGION.lua:221  Talk to the Kirin Tor Emissary to Teleport You to Dalaran |complete zone("Dalaran L") |goto Stormwind City/0 49.01,87.56 |q 44663 |only if haveq(44663
+   4 fly    -          |goto|only|q
+       e.g. ZygorLevelingCommonLEGION.lua:11029  Fly to Felsoul Hold |q 39247/1 |goto Dalaran L/10 75.20,47.60 |only if haveq(39247) or completedq(39247)
+   4 use    waystone   |goto|q
+       e.g. ZygorLevelingCommonSHADOW.lua:12110  Use the Waystone |q 57125/2 |goto The Maw/0 42.38,42.16
+   4 use    rift       |
+       e.g. ZygorLevelingCommonSHADOW.lua:32476  use the Unbalanced Riftstone##187012
+   4 walk   portal     |goto
+       e.g. ZygorLevelingCommonSHADOW.lua:33100  Walk into the swirling black portal |goto Oribos/1 29.91,21.96
+   4 enter  -          |c|future|goto|noway|or|q
+       e.g. ZygorLevelingCommonSHADOW.lua:35035  Enter the Chamber of Wisdom |goto Korthia/0 54.96,29.11 < 50 |c |noway |q 63918 |future |or
+   4 click  teleport   |confirm|next|only
+       e.g. ZygorLevelingCommonSHADOW.lua:35037  Click Here to Check the Knowledge Teleporter |confirm |next "Enter_the_Chamber_of_Knowledge" |only if not (haveq(63917) or completedq(63917))
+   3 enter  portal     |goto|n
+       e.g. StartersAlliance.lua:3070  Enter the Pink Portal |goto Darnassus/0 36.90,50.40 |n
+   3 enter  rift       |complete|goto|q
+       e.g. StartersAlliance.lua:6380  Enter the Rift to Telogrus |complete subzone("Telogrus Rift") |goto Ghostlands/0 79.64,19.86 |q 48962
+   3 ride   ship       |goto|q
+       e.g. StartersHorde.lua:1574  Ride to the Scarlet Fleet Ship |goto Plaguelands: The Scarlet Enclave/0 67.81,38.67 < 10 |q 12701
+   3 ride   -          |goto|noway|q
+       e.g. StartersHorde.lua:2238  Ride with Sassy |goto Kezan/0 59.61,77.04 > 30 |noway |q 14126
+   3 take   flight     |goto|noway|q
+       e.g. StartersHorde.lua:4166  Take a Flight to Brill |goto Tirisfal Glades/0 58.89,51.94 < 10 |noway |q 25012
+   3 fly    ship       |c|goto|noway|q
+       e.g. ZygorLevelingAllianceCATA.lua:4524  Fly to Fleet Master Firallon's Ship |goto The Cape of Stranglethorn/0 36.5,65.9 < 20 |noway |c |q 26703
+   3 fly    -          |goto|notravel|offtaxi|q
+       e.g. ZygorLevelingAllianceCATA.lua:17217  Fly to Honor Hold |offtaxi |goto Hellfire Peninsula/0 54.65,62.57 |q 10140 |notravel
+   3 use    translocat |goto|q
+       e.g. ZygorLevelingAllianceCLASSHERITAGE.lua:104  Use the Auchenai Translocator |q 78073/1 |goto Terokkar Forest/0 37.35,64.75
+   3 take   portal     |goto|only|q
+       e.g. ZygorLevelingCommonMID.lua:15108  Take the Portal to Magister's Terrace |q 96224/1 |goto Silvermoon City M/0 39.05,48.88 |only if haveq(96224) or completedq(96224)
+   3 enter  portal     |
+       e.g. ZygorLevelingCommonSHADOW.lua:6433  Enter the Portal
+   3 use    portal     |q
+       e.g. ZygorLevelingCommonTWW.lua:21426  Use Xal'atath's Portal to Escape the Dark Heart |q 86820/3
+   2 enter  -          |c|complete|goto|noway
+       e.g. GarrisonAllianceWOD.lua:1490  Enter the Proving Grounds |goto Proving Grounds/1 51.50,82.40 < 50 |noway |c |complete achieved(9573) or achieved(9579) or achieved(9585)
+   2 ride   ship       |c|goto|q
+       e.g. StartersAlliance.lua:1455  Ride to the Scarlet Fleet Ship |goto Plaguelands: The Scarlet Enclave/0 67.80,38.65 < 20 |c |q 12701
+   2 click  portal     |goto|n
+       e.g. StartersAlliance.lua:1720  click Portal to Acherus##8046 |goto Plaguelands: The Scarlet Enclave/0 56.18,80.04 |n
+   2 home   ship       |goto|q
+       e.g. StartersHorde.lua:2270  home Shipwreck Shore |goto The Lost Isles/0 28.01,75.79 |q 14014
+   2 fly    ship       |goto|q
+       e.g. StartersHorde.lua:2392  Fly to the Ship |goto The Lost Isles/0 12.87,63.44 < 10 |q 14242
+   2 use    boat       |goto|q
+       e.g. ZygorLevelingAllianceBFA.lua:1095  Use the Rowboat |q 48366/1 |goto Tiragarde Sound/0 39.61,26.95
+   2 take   boat       |goto|q
+       e.g. ZygorLevelingAllianceBFA.lua:8122  Take the Rowboat to Xibala |q 51418/1 |goto Zuldazar/0 80.32,55.39
+   2 ride   boat       |c|goto|notravel|q
+       e.g. ZygorLevelingAllianceBFA.lua:8379  Ride the Boat to Shore |goto Vol'dun/0 35.28,33.16 < 7 |c |q 51170 |notravel
+   2 take   boat       |goto|notravel|q
+       e.g. ZygorLevelingAllianceBFA.lua:9401  Take the Boat to Anglepoint Wharf |q 53888/2 |goto Tiragarde Sound/0 42.16,29.85 |notravel
+   2 ride   -          |c|goto|noway|q
+       e.g. ZygorLevelingAllianceBFA.lua:17303  Ride the Elevator Down |goto BWD Scenario/0 47.37,90.03 |noway |c |q 57290
+   2 fpath  hearth     |goto
+       e.g. ZygorLevelingAllianceCATA.lua:5228  fpath Hearthglen |goto Western Plaguelands/0 44.7,18.5
+   2 click  ship       |confirm|goto|q
+       e.g. ZygorLevelingAllianceCATA.lua:15729  Click Here After You Board the Ship |confirm |goto Thousand Needles/0 88.08,73.91 |q 25661
+   2 fly    -          |nobuff|q
+       e.g. ZygorLevelingAllianceCATA.lua:20930  Fly to Razaan's Landing |nobuff Soaring##36812 |q 10675
+   2 use    translocat |goto|invehicle|q
+       e.g. ZygorLevelingAllianceCLASSHERITAGE.lua:121  Use the Auchenai Translocator |invehicle |goto Terokkar Forest/0 38.29,69.37 |q 78073
+   2 use    portal     |use
+       e.g. ZygorLevelingAllianceLEGION.lua:226  Use the Greater Legion Portal Stone to summon Vizuul the Twisted |use Greater Legion Portal Stone##132750
+   2 ride   rift       |goto|invehicle|q
+       e.g. ZygorLevelingAllianceMOP.lua:3431  Ride the Spring Drifter |invehicle |goto The Veiled Stair/0 52.03,43.08 |q 31285
+   2 take   flight     |invehicle|q
+       e.g. ZygorLevelingAllianceWOD.lua:943  Take a Flight to Embaari Village, Shadowmoon Valley |invehicle |q 34778
+   2 talk   -          |goto|q
+       e.g. ZygorLevelingAllianceWOD.lua:7265  Talk to Thann to Fly to the Iron Front |q 38581/1 |goto Tanaan Jungle/0 57.50,58.80
+   2 enter  teleport   |goto|q
+       e.g. ZygorLevelingCommonDRAGON.lua:14727  Enter the Hall of Samples Through the Nearby Teleporter |q 66173/1 |goto Thaldraszus/0 54.87,55.85
+   2 use    teleport   |goto|only|q
+       e.g. ZygorLevelingCommonDRAGON.lua:22260  Use the Teleportation Crystal |q 77408/1 |goto Stormwind City/0 77.95,37.27 |only if Alliance
+   2 take   ship       |goto|only|q
+       e.g. ZygorLevelingCommonLEGION.lua:57  Take the Ship to the Broken Shore |q 42740/1 |goto Stormwind City/0 19.90,29.44 |only if haveq(42740)
+   2 take   teleport   |goto|q|region
+       e.g. ZygorLevelingCommonLEGION.lua:8317  Take the Sanctum of Order Teleporter |q 44832/1 |goto Suramar/0 36.69,44.66 |region suramar_shalaran
+   2 take   gateway    |goto|only|q
+       e.g. ZygorLevelingCommonLEGION.lua:11326  Take the Illidari Gateway |q 44087/1 |goto Dalaran L/10 98.04,69.35 |only if haveq(44087) or completedq(44087)
+   2 use    gateway    |goto|only|q
+       e.g. ZygorLevelingCommonLEGION.lua:11519  Use the Gateway |q 42921/2 |goto Mardum, the Shattered Abyss/2 62.52,50.08 |only if haveq(42921) or completedq(42921)
+   2 cast   teleport   |q
+       e.g. ZygorLevelingCommonLEGION.lua:16511  Cast the Spell, {y}Teleport: Hall of the Guardian{} |q 42175/1
+   2 take   portal     |goto|only|q|scenarioend
+       e.g. ZygorLevelingCommonLEGION.lua:22660  Take the Portal to Dalaran |scenarioend |goto Stormwind City/0 86.94,37.30 |q 42504 |only if Alliance
+   2 click  rift       |confirm|goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:26107  Click Here to Continue |confirm |goto Dreadscar Rift/0 66.27,46.95 |q 42100
+   2 enter  rift       |goto|only|walk
+       e.g. ZygorLevelingCommonMID.lua:2124  Enter the cave |goto Harandar/0 63.21,57.59 < 15 |walk |only if not (subzone("Rift of Aln") and indoors())
+   2 talk   rift       |usename
+       e.g. ZygorLevelingCommonMID.lua:12494  talk Riftblade Astre##249130 |usename Riftblade Astre##249045
+   2 fly    flight     |goto|notravel|q
+       e.g. ZygorLevelingCommonSHADOW.lua:6597  Fly with Draven to the Flightmaster |q 57876/2 |goto Revendreth/0 70.49,80.50 |notravel
+   2 enter  portal     |goto|walk
+       e.g. ZygorLevelingCommonSHADOW.lua:14686  Enter the red portal |goto Revendreth/0 58.75,30.29 < 5 |walk
+   2 use    -          |c|goto|noway|q
+       e.g. ZygorLevelingCommonSHADOW.lua:17354  Use the Transport Pad: Zerekriss Upper Floor |goto Maldraxxus Venthyr Scenario/0 74.94,34.33 < 5 |c |noway |q 59020
+   2 enter  portal     |q
+       e.g. ZygorLevelingCommonSHADOW.lua:36089  Enter the Portal to Zereth Mortis |q 64944/2
+   2 use    waystone   |
+       e.g. ZygorLevelingCommonSHADOW.lua:36216  Use the _"Open the Waystone"_ ability
+   2 fly    -          |goto|outvehicle|q
+       e.g. ZygorLevelingCommonTWW.lua:4725  Fly to Supervisor Varric |outvehicle |goto The Ringing Deeps/0 45.44,15.39 |q 78760
+   2 talk   boat       |
+       e.g. ZygorLevelingCommonTWW.lua:18732  talk Boatswain Hardee##231405
+   2 talk   flight     |goto|q
+       e.g. ZygorLevelingCommonTWW.lua:20725  Talk to the Flight Master |q 85032/4 |goto Tazavesh/0 34.75,10.03
+   2 ride   boat       |goto|notravel|q
+       e.g. ZygorLevelingHordeBFA.lua:4699  Ride Jamboya's Boat |q 51059/1 |goto Vol'dun/0 30.28,86.36 |notravel
+   2 enter  -          |c|goto|noway|only|q
+       e.g. ZygorLevelingHordeBFA.lua:9257  Enter the Scenario |goto Baine Rescue/0 15.78,83.74 < 1000 |c |noway |q 55779 |only if haveq(55779) or completedq(55779)
+   2 enter  ship       |goto|walk
+       e.g. ZygorLevelingHordeCATA.lua:7553  Enter the ship |goto Swamp of Sorrows/0 98.73,26.65 < 5 |walk
+   2 ride   boat       |havebuff|q
+       e.g. ZygorLevelingHordeCATA.lua:15263  Ride Your Boat |havebuff River Boat##76204 |q 25596
+   2 enter  ship       |
+       e.g. ZygorLevelingHordeCATA.lua:37182  Enter the doorway on the main deck of the air ship:
+   2 fly    -          |invehicle|q
+       e.g. ZygorLevelingHordeWOD.lua:711  Fly to Wor'gol, Frostfire Ridge |invehicle |q 36314
+   2 take   flight     |goto|notravel|outvehicle|q
+       e.g. ZygorLevelingHordeWOD.lua:714  Take a Flight to Wor'gol |outvehicle |goto Frostfire Ridge/0 21.68,56.08 |q 36314 |notravel
+   2 fly    -          |goto|notravel|only|outvehicle
+       e.g. ZygorLevelingHordeWOD.lua:6839  Fly to Nagrand |outvehicle |goto Nagrand D/0 91.07,72.08 |notravel |only if haveq(34794) or completedq(34794)
+   1 fly    -          |c|goto|noway
+       e.g. GarrisonAllianceWOD.lua:6143  Fly to Fissure of Fury |goto Gorgrond/0 43.95,48.77 < 20 |noway |c
+   1 use    gateway    |q
+       e.g. GarrisonHordeWOD.lua:6862  Use the Demonic Gateway |q 34564/3
+   1 ride   boat       |goto|invehicle|q
+       e.g. ZygorLevelingAllianceCATA.lua:1905  Ride in Keeshan's Riverboat |invehicle |goto Redridge Mountains/0 34.35,45.73 |q 26616
+   1 fpath  -          |c|goto|noway|q
+       e.g. ZygorLevelingAllianceCATA.lua:2308  fpath Darkshire |goto Duskwood/0 77.59,44.38 |noway |c |q 26689
+   1 enter  teleport   |goto|n
+       e.g. ZygorLevelingAllianceCATA.lua:5448  Enter the Teleporter |goto Badlands/0 88.08,32.54 |n
+   1 click  portal     |confirm|goto|q
+       e.g. ZygorLevelingAllianceCATA.lua:9382  Click Here After You Destroy the 4 Sunhawk Portal Controllers |confirm |goto Bloodmyst Isle/0 19.95,62.91 |q 9740
+   1 fly    -          |future|goto|notravel|q
+       e.g. ZygorLevelingAllianceCATA.lua:11937  Fly to Northwatch Hold |goto Southern Barrens/0 69.2,49.1 < 20 |notravel |q 24938 |future
+   1 fly    -          |
+       e.g. ZygorLevelingAllianceCATA.lua:36358  Fly to the Guardian Flag
+   1 click  boat       |confirm|goto|q
+       e.g. ZygorLevelingAllianceCATA.lua:38173  Click Here After You Jump Onto the Boat |confirm |goto Shimmering Expanse/0 57.09,75.46 |q 26005
+   1 talk   tram       |goto
+       e.g. ZygorLevelingAllianceLEGION.lua:767  talk Bizmo's Brawlpub Bouncer##68408 |goto Deeprun Tram/2 62.20,35.00 < 5
+   1 enter  tram       |goto|walk
+       e.g. ZygorLevelingAllianceMOP.lua:6913  Enter the tunnel |goto Deeprun Tram/1 52.09,46.99 < 5 |walk
+   1 click  flight     |confirm
+       e.g. ZygorLevelingAllianceWOD.lua:1576  Click Here Once You've Left Your Garrison or if you have all the flightpaths. |confirm
+   1 talk   portal     |goto|q
+       e.g. ZygorLevelingCommonDRAGON.lua:5297  Talk to the Supply Portal |q 66493/1 |goto The Azure Span/0 45.99,38.79
+   1 click  flight     |confirm|future|loadguide|q
+       e.g. ZygorLevelingCommonDRAGON.lua:12961  Click Here to Load the "Dragon Glyphs (All Zones)" Guide |confirm |loadguide "Leveling Guides\\Dragonflight (10-70)\\Dragon Glyphs\\Dragon Glyphs (All
+   1 click  flight     |
+       e.g. ZygorLevelingCommonDRAGON.lua:16855  click Flight Master's Report
+   1 enter  -          |c|goto|noway
+       e.g. ZygorLevelingCommonDRAGON.lua:17646  Enter the Edge of Oblivion |goto Aberrus, the Shadowed Crucible/7 50.73,14.00 < 10 |c |noway
+   1 take   portal     |goto|q|scenariogoal
+       e.g. ZygorLevelingCommonDRAGON.lua:22185  Take the Portal to Tyrhold |scenariogoal 12/62716 |goto The Nighthold T/1 42.66,27.99 |q 77340
+   1 click  rift       |goto
+       e.g. ZygorLevelingCommonDRAGON.lua:23059  click Rift to Dalaran |goto Telogrus Rift/0 24.95,27.90
+   1 take   ship       |goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:269  Take the Ship to the Broken Shore |q 40518/1 |goto Durotar/0 57.77,10.49
+   1 fly    ship       |c|goto|notravel|q
+       e.g. ZygorLevelingCommonLEGION.lua:2604  Fly to Shipwreck Cove |goto Highmountain/0 41.88,10.51 < 10 |c |q 40244 |notravel
+   1 fpath  ship       |goto
+       e.g. ZygorLevelingCommonLEGION.lua:2607  fpath Shipwreck Cove |goto Highmountain/0 41.91,10.41
+   1 take   portal     |goto|q|region
+       e.g. ZygorLevelingCommonLEGION.lua:7538  Take the Portal to Lunastre Estate |q 44742/1 |goto Suramar/0 36.15,45.05 |region suramar_shalaran
+   1 enter  portal     |goto|q|region
+       e.g. ZygorLevelingCommonLEGION.lua:8532  Enter the Portal |q 44719/2 |goto Suramar/0 36.66,45.04 |region suramar_shalaran
+   1 use    teleport   |goto|q|scenariostage
+       e.g. ZygorLevelingCommonLEGION.lua:9663  Use the Scourge Teleporter within the Spire |scenariostage 4 |goto Icecrown Citadel L/3 51.86,52.90 |q 38990
+   1 take   portal     |c|goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:11922  Take the Portal |goto Suramar/0 33.09,75.14 > 200 |c |q 42754
+   1 jump   -          |c|goto|noway|q
+       e.g. ZygorLevelingCommonLEGION.lua:12813  Jump Over the Gate Nearby |goto Suramar/41 50.57,38.94 < 10 |noway |c |q 42430
+   1 take   flight     |q
+       e.g. ZygorLevelingCommonLEGION.lua:14697  Take the Eagle Spirit Flight to the Harbor |q 40385/1
+   1 take   portal     |goto|q|scenariostage
+       e.g. ZygorLevelingCommonLEGION.lua:17067  Take the Portal to the Center Ring |scenariostage 2 |goto The Oculus L/2 27.68,35.07 |q 42734
+   1 talk   teleport   |q|scenariostage
+       e.g. ZygorLevelingCommonLEGION.lua:17085  Talk to Archmage Vargoth to Teleport |scenariostage 5 |q 42734
+   1 take   flight     |q|scenarioend
+       e.g. ZygorLevelingCommonLEGION.lua:17973  Take the Flight to the Wandering Isle |scenarioend |q 42765
+   1 take   portal     |complete|q
+       e.g. ZygorLevelingCommonLEGION.lua:19453  Take the  Portal to Dalaran Crater |complete zone("Tirisfal Glades") |q 42120
+   1 use    teleport   |complete|q
+       e.g. ZygorLevelingCommonLEGION.lua:21302  Use the Nexus Teleport Scroll |complete subzone("The Nexus") |q 41628
+   1 enter  tram       |complete|goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:24036  Enter the Deeprun Tram |complete subzone("Deeprun Tram") |goto Ironforge/0 76.67,51.08 |q 46178
+   1 ride   tram       |complete|goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:24040  Ride the Deeprun Tram to Stormwind City |complete zone("Stormwind City") |goto Stormwind City/0 69.37,31.38 |q 46178
+   1 use    portal     |goto|notravel|q
+       e.g. ZygorLevelingCommonLEGION.lua:24946  Use the Firelands Portal |q 41888/1 |goto Firelands L/0 24.94,92.84 |notravel
+   1 use    portal     |goto|invehicle|q
+       e.g. ZygorLevelingCommonLEGION.lua:25500  Use the Wind Portal |invehicle |goto Throne of the Four Winds Scenario/1 61.47,52.80 |q 46792
+   1 enter  portal     |complete|goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:25694  Enter the Portal |complete subzone("Dreadscar Rift") |goto Dalaran L/11 59.73,70.19 |q 40731
+   1 talk   rift       |goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:26879  Talk to Archivist Melinda |q 46784/1 |goto Dreadscar Rift/0 55.34,40.98
+   1 jump   ship       |goto|q|scenariogoal
+       e.g. ZygorLevelingCommonLEGION.lua:28632  Jump Off the Ship to Escape |scenariogoal 9/35319 |goto Val'sharah Invasion/1 40.63,23.00 |q 45856
+   1 use    ship       |complete|goto|q
+       e.g. ZygorLevelingCommonLEGION.lua:28752  Use the Eagles to Get Off the Ship |complete zone("Highmountain") |goto Broken Isles/0 45.57,22.90 |q 46182
+   1 use    gateway    |goto|q|scenariogoal
+       e.g. ZygorLevelingCommonLEGION.lua:29178  Use the Gateway |scenariogoal 6/35551 |goto Assault on Broken Shore/0 53.32,50.37 |q 46734
+   1 use    portal     |c|goto|noway|q
+       e.g. ZygorLevelingCommonLEGION.lua:29190  Use the Portal |goto Assault on Broken Shore/0 50.57,43.15 < 10 |noway |c |q 46734
+   1 enter  gateway    |goto|q
+       e.g. ZygorLevelingCommonMID.lua:11316  Enter the Illidari Gateway |q 92505/1 |goto Voidstorm/0 53.18,70.45
+   1 fly    -          |goto|invehicle|q
+       e.g. ZygorLevelingCommonMID.lua:16268  Fly to Ve'nari's Refuge |invehicle |goto Korthia/0 65.25,23.62 |q 63855
+   1 take   portal     |only|q
+       e.g. ZygorLevelingCommonMID.lua:16309  Take the Portal to Telogrus Rift |q 85035/1 |only if zone("Stormwind City") or zone("Orgrimmar")
+   1 use    flight     |goto|q
+       e.g. ZygorLevelingCommonSHADOW.lua:11131  Use the Vesper of Veilflight |q 58792/1 |goto Redridge Mountains/0 32.44,39.69
+   1 fly    waystone   |c|goto|notravel|q
+       e.g. ZygorLevelingCommonSHADOW.lua:12106  Fly to the Waystone |goto The Maw/0 43.07,42.65 < 10 |c |q 57125 |notravel
+   1 take   gateway    |goto|q|scenariostage
+       e.g. ZygorLevelingCommonSHADOW.lua:12215  Take the Gateway to the Temple |scenariostage 6 |goto Bastion/0 24.49,22.78 |q 58846
+   1 fly    -          |goto|notravel|q|scenariogoal
+       e.g. ZygorLevelingCommonSHADOW.lua:13952  Fly to the Heart of the Forest |scenariogoal 1/48021 |goto Ardenweald/4 53.88,24.48 |q 60108 |notravel
+   1 click  gateway    |goto
+       e.g. ZygorLevelingCommonSHADOW.lua:20331  click Anima Gateway |goto Ascension Coliseum/0 66.70,28.66
+   1 use    rift       |notinsticky
+       e.g. ZygorLevelingCommonSHADOW.lua:32487  use the Unbalanced Riftstone##187012 |notinsticky
+   1 jump   portal     |goto
+       e.g. ZygorLevelingCommonSHADOW.lua:33373  Jump into the portal |goto 9.1 Skyhold/0 59.01,22.84
+   1 talk   ship       |
+       e.g. ZygorLevelingCommonTWW.lua:7800  talk Shipwright Isaebela##219702
+   1 take   flight     |goto|notravel|q
+       e.g. ZygorLevelingHordeBFA.lua:2158  Take a Flight to the Nazmir Outskirts |q 48535/1 |goto Zuldazar/0 50.93,21.49 |notravel
+   1 use    hearth     |q
+       e.g. ZygorLevelingHordeBFA.lua:9649  Use Cracked Hearthstone to Reach Tranquillien |q 57152/2
+   1 use    teleport   |future|goto|noway|q
+       e.g. ZygorLevelingHordeCATA.lua:5590  Use the Internal Bloodstone Teleporter |goto Blasted Lands/0 41.59,31.87 < 5 |noway |q 25702 |future
+   1 click  translocat |goto|only
+       e.g. ZygorLevelingHordeCATA.lua:18909  click Orb of Translocation##184500 |goto Terokkar Forest/0 73.33,34.63 < 3 |only if walking
+   1 fly    ship       |goto|noway|q
+       e.g. ZygorLevelingHordeCATA.lua:26383  Fly to the Ship |goto Howling Fjord/0 80.87,75.10 < 5 |noway |q 11567
+   1 ride   ship       |goto|notravel|q
+       e.g. ZygorLevelingHordeCATA.lua:35495  Ride the Mercenary Ship to Vashj'ir |q 25924/1 |goto Kelp'thar Forest/0 43.16,32.87 |notravel
+   1 jump   boat       |goto|noway|q
+       e.g. ZygorLevelingHordeCATA.lua:36677  Jump Up Onto the Boat |goto Shimmering Expanse/0 49.67,66.01 < 5 |noway |q 26006
+   1 ride   zeppelin   |goto
+       e.g. ZygorLevelingHordeCATA.lua:39329  Ride the zeppelin to Twilight Highlands |goto Azshara/0 50.78,73.66
+   1 use    hearth     |goto|q|scenariogoal
+       e.g. ZygorLevelingHordeCLASSHERITAGE.lua:836  Use Thrall's Hearthstone to Return to Orgrimmar |scenariogoal 5/57662 |goto Alterac Valley Heritage/0 47.42,86.74 |q 72462
+   1 use    hearth     |goto|q
+       e.g. ZygorLevelingHordeMOP.lua:6906  Use Vol'jin's Hearthstone |q 32319/1 |goto Kun-Lai Summit/0 71.63,93.20

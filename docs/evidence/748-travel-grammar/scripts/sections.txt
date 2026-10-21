@@ -1,0 +1,22 @@
+1:Common destinations
+71:Temporary events (Darkmoon etc.)
+150:Midnight
+387:Legion Remix
+415:The War Within
+601:Dragonflight
+774:Shadowlands
+1324:Kalimdor
+1585:Eastern Kingdoms
+1880:Outland
+1911:Northrend
+1971:Pandaria
+2083:Draenor
+2127:The Maelstrom
+2149:Broken Isles
+2359:Order halls
+2618:Kul Tiras
+2670:Zandalar
+2746:BfA warfronts
+2759:Allied races
+2812:Boats and zeppelins
+3048:Teleport targets/class spells

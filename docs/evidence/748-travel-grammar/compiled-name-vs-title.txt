@@ -1,0 +1,17 @@
+kind 1 NO MATCH 7
+kind 1 name matches title 98
+kind 1 untitled 35
+kind 2 NO MATCH 3
+kind 2 name matches title 2
+kind 4 name matches title 1
+
+ kind 1 | ref obj 415760 'Earthen Teleporter' | title 'Click the Spatial Rift' data_transit.lua:481
+ kind 1 | ref obj 368638 'Shipping Documents' | title 'Jump into the swirling black portal' data_transit.lua:1247
+ kind 1 | ref obj 207995 'Portal to Exodar' | title 'You must be at least 10 to enter Outland.' data_transit.lua:1367
+ kind 1 | ref obj 323853 'Portal to Shattrath' | title 'You must be at least 10 to enter Outland.' data_transit.lua:1464
+ kind 2 | ref npc 68491 'Darkmoon Strider' | title 'Click the Portal Back' data_transit.lua:1563
+ kind 2 | ref npc 68491 'Darkmoon Strider' | title 'Click the Portal Back' data_transit.lua:1602
+ kind 1 | ref obj 620472 'Portal to Shattrath' | title 'You must be at least 10 to enter Outland.' data_transit.lua:1696
+ kind 1 | ref obj 249382 'Torch' | title 'Click the Portal to Stormwind inside Greyfang Enclave' data_transit.lua:2158
+ kind 1 | ref obj 246387 'Torch' | title 'Click the Portal to Netherlight Temple upstairs inside Greyfang Enclav' data_transit.lua:2498
+ kind 2 | ref npc 35317 'Rebel Cannon' | title 'Click the Entrance Portal' data_transit.lua:2684

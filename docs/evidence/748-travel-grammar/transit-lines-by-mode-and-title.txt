@@ -1,0 +1,68 @@
+635 travel lines
+
+== mode:PORTAL   | Click <portal-like object>     |  236 lines | compiled as: {'DROPPED': 152, 'portal-obj': 81, 'spellclick': 3}
+     L196   Silvermoon                   -> Millenia's                 to  'Click the Portal to The Timeways' [DROPPED]
+     L199   Silvermoon                   -> The                        to  'Click the Portal to Magisters Terrace' [DROPPED]
+     L402   Dalaran                      -> Dalaran                    x  'Click the Portal to the Infinite Bazaar' [DROPPED]
+     L424   Twilight                     -> @sw_tp_dst                 to  'Click the Portal to Stormwind\nInside the Building' [portal-obj]
+     L431   Twilight                     -> @org_tp_dst                to  'Click the Portal to Orgrimmar\nInside the Tent' [portal-obj]
+== mode:PORTAL   | (no title)                     |  198 lines | compiled as: {'DROPPED': 141, 'portal-obj': 54, 'areatrigger': 2, 'spellclick': 1}
+     L159   Silvermoon                   -> @sw_tp_dst                 to  '' [DROPPED]
+== mode:PORTAL   | Walk/enter/jump                |   50 lines | compiled as: {'DROPPED': 46, 'portal-obj': 2, 'areatrigger': 2}
+     L508   Dornogal/0                   -> Azj-Kahet/0                x  'Walk into the Tunnel to Azj-Kahet' [DROPPED]
+     L520   Azj-Kahet/1                  -> Azj-Kahet/0                to  'Walk into the Tunnel' [DROPPED]
+     L588   Undermine/0                  -> Dornogal/0                 x  'Step on the glowing teleport pad' [DROPPED]
+     L804   Oribos/1                     -> Zereth                     to  'Walk Into the Yellow Portal' [DROPPED]
+     L840   Oribos/1                     -> The                        to  'Jump into the Soul Pillar of Light\nin the Center of the Room\nto Travel to the ' [DROPPED]
+== mode:PORTAL   | Talk to <NPC>                  |   41 lines | compiled as: {'DROPPED': 40, 'gossip': 1}
+     L572   Siren                        -> Dornogal/0                 x  'Talk to Sky-Captain Cableclamp on the airship and Choose Take me back to Dornoga' [gossip]
+     L592   Undermine/0                  -> The                        x  'Talk to Carli Joyride and choose \<Board the drill to the Ringing Deeps.>' [DROPPED]
+     L596   Undermine/0                  -> Zuldazar/0                 x  'Talk to Bigz Speedtrack and choose \<Board the drill to the Kaja'Coast.>' [DROPPED]
+     L812   Oribos/0                     -> Zereth                     to  'Talk to Tal-Inara\nTell her I am ready to go.' [DROPPED]
+     L845   Oribos/1                     -> Bastion/0                  to  'Talk to Pathscribe Roh-Avonavi\nTell him 'I need to get back to Bastion.'' [DROPPED]
+== mode:PORTAL   | Use <item/ability/object>      |   31 lines | compiled as: {'DROPPED': 31}
+     L1028  Heart                        -> Fungal                     to  'Use the Traverse to The Ring ability on-screen' [DROPPED]
+     L1032  Fungal                       -> Heart                      to  'Use the Traverse to the Heart of the Forest ability on-screen' [DROPPED]
+     L1036  Fungal                       -> Ardenweald/0               to  'Use the Traverse to Forest's Edge ability on-screen' [DROPPED]
+     L1044  Fungal                       -> Ardenweald/0               to  'Use the Traverse To the Stalks ability on-screen' [DROPPED]
+     L1052  Fungal                       -> Ardenweald/0               to  'Use the Traverse to Stillglade ability on-screen' [DROPPED]
+== mode:PORTAL   | Click <other thing>            |   23 lines | compiled as: {'DROPPED': 22, 'spellclick': 1}
+     L562   Siren                        -> The                        x  'Click the Mole Machine Transport and Choose Take me to Gundargaz.' [DROPPED]
+     L566   Siren                        -> The                        x  'Click the Singing Tablet and Choose Take me to Gundargaz.' [DROPPED]
+     L771   The                          -> The                        to  'Click the Boat\nto Iskaara' [DROPPED]
+     L808   Zereth                       -> Oribos/1                   to  'Click the Ancient Waystone' [DROPPED]
+     L910   Elysian                      -> Bastion/0                  x  'Click the Tamed Larion' [DROPPED]
+== mode:SHIP     | Talk to <NPC>                  |   16 lines | compiled as: {'ship': 16}
+     L2958  Boralus/0                    -> Zuldazar/0                 to  'Talk to Grand Admiral Jes-Tereth,\nTell her Set sail for Zuldazar.' [ship]
+     L2972  Drustvar/0                   -> Zuldazar/0                 to  'Talk to Swellthrasher,\nTell him Take us back to Zuldazar.' [ship]
+     L2975  Stormsong                    -> Zuldazar/0                 to  'Talk to Grok Seahandler,\nTell him Take me back to Zuldazar.' [ship]
+     L2979  Stormsong                    -> Zuldazar/0                 to  'Talk to Muka Stormbreaker,\nTell her Take us back to Zuldazar.' [ship]
+     L2982  Tiragarde                    -> Zuldazar/0                 to  'Talk to Erul Dawnbrook,\nTell him Take us back to Zuldazar.' [ship]
+== mode:SHIP     | (no title)                     |   10 lines | compiled as: {'ship': 10}
+     L636   Amirdrassil/0                -> Ruins                      x  '' [ship]
+== mode:-        | (no title)                     |    7 lines | compiled as: {'DROPPED': 4, 'portal-obj': 3}
+     L1367  Darnassus/0                  -> Hellfire                   to  '' [portal-obj]
+== mode:-        | Walk/enter/jump                |    6 lines | compiled as: {'DROPPED': 6}
+     L522   Azj-Kahet/0                  -> Azj-Kahet/1                x  'Walk into the Tunnel' [DROPPED]
+     L2239  Suramar/0                    -> Suramar/0                  x  'Enter the cave' [DROPPED]
+     L2282  Suramar/0                    -> Suramar/0                  x  'Follow the road' [DROPPED]
+     L2288  Suramar/0                    -> Suramar/0                  x  'Follow the path up' [DROPPED]
+     L2343  Suramar/0                    -> Suramar/0                  x  'Follow the path' [DROPPED]
+== mode:ZEPPELIN | (no title)                     |    5 lines | compiled as: {'zeppelin': 5}
+     L2827  Durotar/0                    -> The                        x  '' [zeppelin]
+== mode:SHIP     | Take/ride/board                |    5 lines | compiled as: {'ship': 5}
+     L3026  Zuldazar##862                -> Zuldazar##862              x  'Take canoe to Atal'Gral' [ship]
+     L3029  @+                           -> Zuldazar##862              x  'Take the canoe to Dreadpearl Shallows' [ship]
+     L3032  @+                           -> Dazar'alor##1165           x  'Take canoe to Zuldazar Harbor' [ship]
+     L3035  @+                           -> Zuldazar##862              x  'Take canoe to Zuldazar Arena' [ship]
+     L3038  @+                           -> Zuldazar##862              x  'Take canoe to Xibala' [ship]
+== mode:PORTAL   | other: Leave                   |    2 lines | compiled as: {'DROPPED': 2}
+     L383   Player                       -> @player_house_horde        x  'Leave your house' [DROPPED]
+== mode:_        | (no title)                     |    2 lines | compiled as: {'DROPPED': 2}
+     L2089  Tanaan                       -> Tanaan                     to  '' [DROPPED]
+== mode:PORTAL   | other: Pass                    |    1 lines | compiled as: {'DROPPED': 1}
+     L647   Ohn'ahran                    -> The                        x  'Pass through the Portal' [DROPPED]
+== mode:PORTAL   | other: Glide                   |    1 lines | compiled as: {'DROPPED': 1}
+     L2374  Dalaran                      -> Mardum,                    to  'Glide to the Floating Island and Click the Illidari Gateway' [DROPPED]
+== mode:TRAM     | (no title)                     |    1 lines | compiled as: {'tram': 1}
+     L2875  @deeprun_sw                  -> @deeprun_if                x  '' [tram]

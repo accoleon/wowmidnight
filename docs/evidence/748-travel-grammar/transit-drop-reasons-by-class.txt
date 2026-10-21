@@ -1,0 +1,37 @@
+('PORTAL', 'Click <portal-like object>') 152
+     108 no gameobject/creature/areatrigger near source
+     31 gate is constant false: condition
+     8 gossip option has no teleport/cast action
+     4 portal fact near source, but its teleport target is elsewhere
+('PORTAL', '(no title)') 141
+     104 no gameobject/creature/areatrigger near source
+     23 gate is constant false: condition
+     7 portal fact near source, but its teleport target is elsewhere
+     4 gossip option has no teleport/cast action
+('PORTAL', 'Walk/enter/jump') 46
+     36 no gameobject/creature/areatrigger near source
+     10 gate is constant false: condition
+('PORTAL', 'Talk to <NPC>') 40
+     22 no gameobject/creature/areatrigger near source
+     10 no matching gossip option
+     7 creature has no gossip menu
+     1 gate is constant false: condition
+('PORTAL', 'Use <item/ability/object>') 31
+     23 gate is constant false: condition
+     8 no gameobject/creature/areatrigger near source
+('PORTAL', 'Click <other thing>') 22
+     16 no gameobject/creature/areatrigger near source
+     5 gate is constant false: condition
+     1 (not in dropped.tsv)
+('-', 'Walk/enter/jump') 6
+     6 (not in dropped.tsv)
+('-', '(no title)') 4
+     4 no gameobject/creature/areatrigger near source
+('PORTAL', 'other: Leave') 2
+     2 UiMap N has no world rectangle (Player House)
+('_', '(no title)') 2
+     2 (not in dropped.tsv)
+('PORTAL', 'other: Pass') 1
+     1 no gameobject/creature/areatrigger near source
+('PORTAL', 'other: Glide') 1
+     1 no gameobject/creature/areatrigger near source
