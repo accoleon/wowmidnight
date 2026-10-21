@@ -93,6 +93,21 @@ node name stays in `routes.jsonl` as `fpath_name` (not a column); `summary.json`
 `fpath_steps` / `fpath_no_coords`. The runtime has no handler yet (item 692): it logs
 `no handler for step action` and advances.
 
+**A level gate is its own `ding` step, and `#include` is expanded (roadmap item 777).**
+Zygor's `Reach Level 86 |ding 86` (and a line that is `ding 50` alone) used to be dropped as
+prose; it is now a `ding` row at the line's step order with the new `bot_guide_step.ding_level`
+column = N (NULL on every other row; the column's migration and the runtime's grind-to-level
+handler are item 775's). It keeps the line's `|only if` and the step's `|goto` when the block has
+one; a `ding` row with no point is valid (the runtime grinds where the bot is). Before parsing,
+each `#include "<name>", param="value"` line in a leveling/daily route is replaced by the text
+`ZygorGuidesViewer:RegisterInclude("<name>",[[...]])` registered, `%param%` substituted, nested
+includes expanded, exactly as the viewer's `Parser.lua` does; an include file's
+`UnitFactionGroup` guard limits it to the guides of that faction's files. Expanded rows carry
+`include` (the include name) in `routes.jsonl`, not a column. An include with no definition for
+the guide file's faction leaves its line as before (dropped) and is listed in the compile
+output and `summary.json` (`include_undefined`); `summary.json` also counts `ding_steps`,
+`include_lines_expanded` and `include_rows`.
+
 **`click <gameobject>##<id>` is carried as its own step (roadmap item 103).** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature
 form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads

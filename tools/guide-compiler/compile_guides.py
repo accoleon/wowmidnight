@@ -251,6 +251,90 @@ ZYP_GUIDE_RE = re.compile(
 )
 
 
+# Item 777: Zygor's `#include "<name>", param="value", ...`. The viewer (`Parser.lua`, `do_include`)
+# replaces the directive with the text `ZygorGuidesViewer:RegisterInclude("<name>",[[...]])` registered,
+# `%param%` substituted (an absent param is ""), and repeats for nested includes. An include file opening
+# with `if UnitFactionGroup("player")~="Horde" then return end` registers only for that faction.
+ZYP_INCLUDE_DEF_RE = re.compile(r'RegisterInclude\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*\[\[(.*?)\]\]\s*\)', re.S)
+ZYP_INCLUDE_USE_RE = re.compile(r'#include\s*(.*?)\s*(?:\||$)')
+ZYP_FACTION_GUARD_RE = re.compile(r'UnitFactionGroup\("player"\)\s*~=\s*"(\w+)"')
+ZYP_INCLUDE_DEPTH = 20  # the viewer's own safety depth
+INCLUDE_MISSING = Counter()  # include name -> uses with no definition (the compile report lists them)
+
+
+def zygor_file_faction(txt):
+    """The faction a Zygor file's `UnitFactionGroup` guard restricts it to, or None (every faction)."""
+    m = ZYP_FACTION_GUARD_RE.search(txt[:400])
+    return m.group(1) if m else None
+
+
+def load_zygor_includes(root):
+    """{faction or None: {name: text}} over every `RegisterInclude` under `root` (a later file wins, as in the viewer)."""
+    includes = {}
+    for path in sorted(glob.glob(os.path.join(root, "**", "*.lua"), recursive=True)):
+        try:
+            txt = open(path, encoding="utf-8", errors="ignore").read()
+        except OSError:
+            continue
+        if "RegisterInclude" not in txt:
+            continue
+        table = includes.setdefault(zygor_file_faction(txt), {})
+        for m in ZYP_INCLUDE_DEF_RE.finditer(txt):
+            table[m.group(1)] = m.group(2)
+    return includes
+
+
+def zygor_include_call(arg):
+    """`"Name", action="talk X##1", building="Inn"` -> ("Name", {"action": ..., "building": ...}) (viewer rules)."""
+    arg = arg.replace("\\,", "##COMMA##").replace('\\"', "##QUOTE##")
+    arg = re.sub(r"\s*//.*$", "", arg)
+    arg = re.sub(r"\s*--.*$", "", arg)
+    words = arg.split(",")
+    title = re.sub(r'^"(.*?)"', r"\1", words[0].strip())
+    params = {}
+    for w in words[1:]:
+        m = re.search(r'\s*(.*?)\s*=\s*"(.*?)"', w)
+        if m:
+            params[m.group(1)] = m.group(2).replace("##COMMA##", ",").replace("##QUOTE##", '"')
+    return title, params
+
+
+def expand_zygor_includes(body, includes, faction, stats=None, _depth=0, _origin=None):
+    """Item 777: `body` with every defined `#include` expanded in place, as (lines, origins).
+
+    `origins[i]` is the include name line `i` came from (the outermost one), None for the guide's own
+    lines. An include is looked up in the guide file's faction table, then the faction-free one; an
+    undefined name leaves its line as it was (the parser drops it, as before) and is counted in
+    INCLUDE_MISSING.
+    """
+    lines, origins = [], []
+    for raw in body.splitlines():
+        m = ZYP_INCLUDE_USE_RE.search(raw) if "#include" in raw else None
+        if m is None or _depth >= ZYP_INCLUDE_DEPTH:
+            lines.append(raw)
+            origins.append(_origin)
+            continue
+        name, params = zygor_include_call(m.group(1))
+        text = includes.get(faction, {}).get(name)
+        if text is None:
+            text = includes.get(None, {}).get(name)
+        if text is None:
+            INCLUDE_MISSING[name] += 1
+            lines.append(raw)
+            origins.append(_origin)
+            continue
+        if stats is not None and _depth == 0:
+            stats["include_lines_expanded"] += 1
+        text = re.sub(r"%(\w+)%", lambda p: params.get(p.group(1), ""), text)
+        # The viewer keeps what precedes the directive and what follows its `|` terminator.
+        text = raw[:m.start()] + text + raw[m.end():]
+        sub_lines, sub_origins = expand_zygor_includes(text, includes, faction, stats, _depth + 1,
+                                                       _origin or name)
+        lines += sub_lines
+        origins += sub_origins
+    return lines, origins
+
+
 def parse_zygor_file(path):
     try:
         txt = open(path, encoding="utf-8", errors="ignore").read()
@@ -774,22 +858,26 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
             stats["dungeon_kill_marker_repointed"] += 1
 
 
-def parse_zygor_steps(guide, body, go_index=None, stats=None):
+def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
+    """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own)."""
     records = []
     stats = stats if stats is not None else Counter()
     blocks = []
     order = -1
     current = None
-    for raw in body.splitlines():
+    current_src = None
+    for line_i, raw in enumerate(body.splitlines()):
         s = raw.strip()
         if s == "step":
             order += 1
             current = []
-            blocks.append((order, current))
+            current_src = []
+            blocks.append((order, current, current_src))
             continue
         if not s or order < 0:
             continue
         current.append(s)
+        current_src.append(origins[line_i] if origins and line_i < len(origins) else None)
         for _cls in ZYP_ONLY_IF_RE.findall(s):
             if _cls in CLASS_IDS:
                 GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
@@ -798,7 +886,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
     _k = (guide["source"], guide["guide"])
     GUIDE_STEP_TOTAL[_k] = max(GUIDE_STEP_TOTAL.get(_k, 0), len(blocks))
 
-    for order, lines in blocks:
+    for order, lines, line_src in blocks:
         # A `click` line borrows these from the block's own objective lines.
         block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
         # Item 508: a line that is only `only if <expr>` gates the whole step block.
@@ -986,6 +1074,10 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
             rec["sticky"] = 1 if (block_sticky or ZYP_STICKY_RE.search(s)) else 0
             rec["notravel"] = 1 if ZYP_NOTRAVEL_RE.search(s) else 0
             rec["travelcfg"] = travelcfg
+            if line_src[line_no]:
+                # Not a column: the `#include` this line was expanded from (item 777), for audits.
+                rec["include"] = line_src[line_no]
+                stats["include_rows"] += 1
             stats["notravel_kept"] += rec["notravel"]
             records.append(rec)
     return records
@@ -1973,11 +2065,19 @@ def main():
         print("gameobject index:",
               f"{len(go_index[0])} entries" if go_index else "unavailable (ids carried unchecked)")
         seen_paths = set()
+        # Item 777: the `#include` bodies a leveling route expands before it is parsed.
+        includes = load_zygor_includes(all_zygor_dir)
+        print("zygor includes:", ", ".join(f"{k or 'any'}={len(v)}" for k, v in sorted(
+            includes.items(), key=lambda kv: kv[0] or "")))
         for d, parse_leveling in zygor_scan:
             for path in sorted(glob.glob(os.path.join(d, "**", "*.lua"), recursive=True)):
                 if path in seen_paths or skip(path, parse_leveling):
                     continue
                 seen_paths.add(path)
+                file_faction = None
+                if parse_leveling:
+                    with open(path, encoding="utf-8", errors="ignore") as fh:
+                        file_faction = zygor_file_faction(fh.read(400))
                 for guide, body in parse_zygor_file(path):
                     is_dungeon = guide["guide"].startswith(DUNGEON_PREFIX)
                     if is_dungeon and dungeon_enabled:
@@ -1990,7 +2090,8 @@ def main():
                         # A leveling route - and, under `--kind leveling`, a
                         # dungeon body found in a leveling file keeps the meaning
                         # it had before the dungeon parser existed.
-                        add(parse_zygor_steps(guide, body, go_index, stats))
+                        lines, origins = expand_zygor_includes(body, includes, file_faction, stats)
+                        add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins))
                     if args.limit and guide_count >= args.limit:
                         return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
@@ -3921,10 +4022,20 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         # compiled steps; `click_unresolved` counts the lines that named no object
         # this world has, which keep the meaning they had before (`objective`).
         "click": dict(stats or {}),
+        # Item 777: `#include` names used with no `RegisterInclude` definition -> uses.
+        "include_undefined": dict(INCLUDE_MISSING.most_common()),
     }
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
     print(f"parsed {guide_count} guides / {len(records)} steps -> {jsonl}")
+    if stats and (stats["include_lines_expanded"] or INCLUDE_MISSING):
+        # Item 777: an `#include` with no definition stays a dropped line, as before; name every one.
+        print(f"#include: {stats['include_lines_expanded']} line(s) expanded -> {stats['include_rows']} row(s); "
+              f"undefined for the guide file's faction (line left as before): "
+              f"{sum(INCLUDE_MISSING.values())} use(s) of {len(INCLUDE_MISSING)} name(s)"
+              + "".join(f"\n  {n:4} {name}" for name, n in INCLUDE_MISSING.most_common()))
+    if stats and stats["ding_steps"]:
+        print(f"ding steps (level gates): {stats['ding_steps']}")
     print("top actions:", ", ".join(f"{k}={v}" for k, v in by_action.most_common(12)))
     if stats:
         # Item 746: a `|notravel` line no row keeps is one the router never sees as direct.
