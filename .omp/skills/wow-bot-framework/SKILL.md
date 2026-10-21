@@ -1,66 +1,60 @@
 ---
 name: wow-bot-framework
-description: The server-side player-bot framework: status, first-login gotchas, the mod-playerbots comparison, login/flow architecture; bot lifecycle, sessions, framework internals.
+description: Bot framework architecture: socket-less sessions, BotMgr/pool lifecycle, the login flow, and how it differs from mod-playerbots.
 ---
 
-The **server-side player bot framework** for TrinityCore master: an **out-of-tree branch** (`bots`,
-rebased on `master` `edabc454d0`), whose release authority is the clone's **committed
-`refs/heads/bots`**; `framework/work.sh publish` exports that branch as the thin bundle
-`framework/bots.bundle` for distribution/recovery only, so `trinitycore/` stays clean on `master` and
-`./update-trinitycore.sh` fast-forwards —
-the `wow-packaging` skill, `framework/README.md`,
-`docs/dev-stacks.md`.
+The **server-side player bot framework** for TrinityCore master is an out-of-tree branch (`bots`); how it
+is built, bundled and published: the `wow-packaging` skill and `framework/README.md`. Slices: `stacks/active/<name>`;
+`./stack.sh rm <name>` keeps the branch only - no log archive, so a slice commits its evidence before it is
+reaped (`docs/dev-stacks.md`).
 
-**Slices.** `stacks/active/<name>`; `./stack.sh rm <name>` keeps the branch only - no log archive, so a slice
-commits its evidence before it is reaped (`docs/dev-stacks.md`).
+Open work: `roadmap list`; delivered: `roadmap search`/`show` (the master is tool-only, outside git). If a patch number and a roadmap item disagree, the roadmap master owns the
+*item*, `framework/patch-map.tsv` (or the `bots` log) the *patch*.
 
-Open work: `roadmap list` (master `$RUNTIME_ROOT/roadmap/items.sqlite`, outside git, tool-only); delivered:
-`roadmap search`/`show` (same item numbers). If a patch number and a roadmap item disagree, the roadmap master
-owns the *item*, `framework/patch-map.tsv` (or the `bots` log) the *patch*.
-
-### Status
-
-The branch tip, the bundle sync and the live `worldserver --version` are read with `tools/status/status` - an
+The branch tip, the bundle sync and the live `worldserver --version` are read with `tools/status/status`; an
 image prints `TrinityCore rev. <sha> ... (bots branch)` with no `+`, because the builder checks out the
-committed `bots` revision on a clean tree. The retired `patch NNNN` numbering is frozen in
-`framework/patch-map.tsv`; bot logs: `Logger.bots` writes `logs/worldserver/Bots.log` (rotated by size,
-10 MiB per file), so read it through `tools/observe/observe <t> logs --log Bots.log --since-boot --grep
-'rotation|resurrected|repaired|hazard'` - `--since-boot` spans this boot's rotated copies; a
-plain grep of `Bots.log` misses every line before the last rotation. A restart renames the file too
-(`Bots.log.<UTC stamp>`, nothing is wiped): a previous boot's lines are in the copy stamped at that restart.
+committed `bots` revision on a clean tree.
 
-| Area | What is there |
+Bot logs: `Logger.bots` writes `logs/worldserver/Bots.log` (rotated by size, 10 MiB per file), so read it
+through `tools/observe/observe <t> logs --log Bots.log --since-boot --grep 'rotation|resurrected|repaired|hazard'` -
+`--since-boot` spans this boot's rotated copies; a plain grep of `Bots.log` misses every line before the
+last rotation. A restart renames the file too (`Bots.log.<UTC stamp>`, nothing is wiped): a previous
+boot's lines are in the copy stamped at that restart.
+
+### Where the code is
+
+`src/server/game/Bots/` in the `bots` tree; one manager per concern:
+
+| Concern | Files |
 |---|---|
-| Framework core | socket-less `WorldSession` + `BotMgr` lifecycle; per-bot game accounts under the shared Battle.net account; persisted roster (`character_bot_roster`), auto-login pool (`Bot.AutoLogin.Min/Max`) |
-| Goals & routes | `BotGoal` (persisted, `character_bot_goal`); Zygor routes in `bot_guide_step` (645 guides / 147 862 steps), band+faction selection, the `next=` chain; persisted cursor (`character_bot_route`) resumed on login |
-| Questing | accept/turn-in from **creature, gameobject and item** sources (12 099 / 854 / 1 754 entries); kill + collect hunting over `creature_loot_template`/`gameobject_loot_template`; GAMEOBJECT / TALKTO / AREATRIGGER credit; quest-item use; rewind + give-up for quests the server cannot run |
-| Combat & gear | compiled SBA rotations per spec + pre-spec class baselines, `bot_rotation_condition` gates (aura, aura **stacks**, hp, power, target count, victim casting) with default gates for un-gated steps; Zygor-weight autogearing and sell-surplus; corpse recovery; free auto-repair |
-| Movement & travel | walk / mount / taxi / portal / transit / **teleport spell** / hearthstone executors over the core's own graphs, priced with measured hop times (`bot_travel_hop`); ground-hazard avoidance; rejected-spline retry |
-| World integration | **per-viewer creature level scaling**; Chromie Time per bot (`.bots chromietime`); LFG random pool restored; Dungeon Finder bot queues and human-first fill (`BotLfgMgr`); missing human-wait role/level slots generate a faction/era-compatible, level-matched bot asynchronously, preferring class diversity; Brutosaur vehicle seats (world SQL `2026_09_26_03`) |
-| Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems` with its triage `Decision` column and `.bots problems decide`; `.bots list / gear / rotation / position / teleport / save / scaling / dungeon` |
-| Tooling | `./dev-loop.sh` (fast C++ cycles, `docs/build-tooling.md`), `./stack.sh` per-slice stacks (`docs/dev-stacks.md`), `dev-tools/wowdb2` client-data queries, the guide/rotation/gear compilers |
+| Lifecycle, sessions, goals, accounts, roster | `BotMgr`, `BotPoolMgr` (auto-login pool `Bot.AutoLogin.Min/Max`) |
+| Per-bot tick | `BotAI` and the managers it calls |
+| Questing, guide routes, dungeons | `BotQuestMgr`, `BotGuideMgr`, `BotDungeonMgr` (`wow-bot-goals-questing`) |
+| Combat, rotations, gear | `BotRotationMgr`, `BotFightMgr`, `BotGearMgr`, `BotSpecMgr`, `BotTalentMgr` |
+| Movement, travel, hazards | `BotTravelMgr`, `BotRouter`, `BotHazardMgr`, `BotWedgeMgr` |
+| Dungeon Finder, loot, vendors | `BotLfgMgr`, `BotLootMgr`, `BotVendorMgr` |
+| Console commands | `BotCommands.cpp`, `BotRbac.h` (`wow-bot-commands`) |
+| Options | `configs/bots.d/bots.conf` (`wow-bot-config`) |
 
-### Gotchas: getting the first login working
+### Rules for creating and logging in a bot
 
-1. **Bot character names must be alphabetic.** The name went straight to `Player::Create`, which does
-   *not* run `ObjectMgr::CheckPlayerName`; the row was created, but `Player::LoadFromDB` rejects an
-   invalid name (sets `AT_LOGIN_RENAME`, returns false), so the login bounced. `EnsureCharacter`
-   now calls `ObjectMgr::CheckPlayerName(..., true)` first and logs a clear error; digits (e.g.
+1. **Bot character names are alphabetic.** `Player::Create` does not run `ObjectMgr::CheckPlayerName`, but
+   `Player::LoadFromDB` rejects an invalid name (sets `AT_LOGIN_RENAME`, returns false) and the login
+   bounces. `EnsureCharacter` calls `ObjectMgr::CheckPlayerName(..., true)` first; digits (e.g.
    `Botwarrior2`) are invalid.
-2. **Character insert must be committed before login.** `Player::SaveToDB(true)` commits asynchronously;
-   logging in immediately could race the insert (`LoadFromDB: not found`). `EnsureCharacter` uses
-   `CharacterDatabase.AsyncCommitTransaction(...)` and waits on `TransactionCallback::m_future`.
-3. **`DatabaseWorkerPool::DirectCommitTransaction` is not safe here.** It asserts
-   (`ASSERTION FAILED: m_mStmt`) — the free connection it grabs has not prepared the character-insert
-   statements. Use `AsyncCommitTransaction` + a future wait (the core's own path).
-4. **The creation and login sessions are different objects.** The creation session is temporary and
+2. **The character insert is committed and waited on before login.** `Player::SaveToDB(true)` commits
+   asynchronously, so an immediate login races the insert (`LoadFromDB: not found`). `EnsureCharacter`
+   uses `CharacterDatabase.AsyncCommitTransaction(...)` and waits on the future. Never
+   `DatabaseWorkerPool::DirectCommitTransaction` here: it asserts (`m_mStmt`) because the free connection
+   it grabs has not prepared the character-insert statements.
+3. **The creation and login sessions are different objects.** The creation session is temporary and
    deleted after `SaveToDB`; `LoginBot` creates a fresh socket-less session registered with the world.
 
 ### Reference: mod-playerbots vs TrinityCore
 
-Upstream: <https://github.com/mod-playerbots/mod-playerbots> (an **AzerothCore** module; 1400+ files).
-Checked out locally at `third-party-cores/azerothcore-wotlk/modules/mod-playerbots/`, inside the
-fork's own tree (`third-party-cores/azerothcore-wotlk/`, branch `Playerbot`) - refresh both with
+Upstream: <https://github.com/mod-playerbots/mod-playerbots> (an **AzerothCore** module). Checked out
+locally at `third-party-cores/azerothcore-wotlk/modules/mod-playerbots/`, inside the fork's own tree
+(`third-party-cores/azerothcore-wotlk/`, branch `Playerbot`) - refresh both with
 `tools/framework/framework cores pull`:
 
 - `src/Bot/Factory/RandomPlayerbotFactory.cpp`: accounts via `sAccountMgr->CreateAccount`, characters via
@@ -111,7 +105,8 @@ exists:
    — the roster reconcile: relog an enabled bot whose session is gone, log out a roster-disabled bot,
    tear down and retry a login that never produced a player (parking it after repeated failures) — then
    attaches a `BotAI` to every bot player in the world without one. `BotAI::UpdateAI()` runs via the
-   normal `Player::Update()` → `Unit::AIUpdateTick()` path; the goal dictates behaviour (leveling goal:
-   a grouped bot follows its group leader — the `wow-bot-goals-questing` skill; no goal, e.g. max level → idle).
-7. Every `BotAI::UpdateAI()` tick also calls `sBotRotationMgr->UpdateBot()`: keeps self buffs up out of combat and, in combat, casts the first usable spell from the
-   selected spec's `bot_rotation` list whose `bot_rotation_condition` gates pass.
+   normal `Player::Update()` → `Unit::AIUpdateTick()` path; the goal dictates behaviour
+   (`wow-bot-goals-questing`; no goal, e.g. max level → idle).
+7. Every `BotAI::UpdateAI()` tick also calls `sBotRotationMgr->UpdateBot()`: keeps self buffs up out of
+   combat and, in combat, casts the first usable spell from the selected spec's rotation whose gates
+   pass.

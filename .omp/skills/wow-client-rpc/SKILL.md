@@ -95,7 +95,7 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
   `UnitAura`/`C_UnitAuras`, `C_Container.*`, `GetInboxNumItems()`, `GameTooltipTextLeft1:GetText()`,
   `C_NamePlate.GetNamePlates()` for "which units does the client see".
 
-## What the client will not tell you (measured, 12.1.5)
+## What the client will not tell you
 
 - **Secret values.** 12.x marks values such as `UnitHealth`/`UnitPower` (even the player's, even out
   of combat) as secret to addon code: `.wth get` encodes them as `"<secret>"`, and arithmetic on one in
@@ -131,7 +131,7 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 - Every `.wth do` reply reaches the server twice: the secure carrier is loaded in two separate Lua
   states (no Lua-side discriminator exists). The server drops
   the repeat of a just-completed id (30 s) at DEBUG only, so a `WARN WTH dropped reply ... not issued`
-  now means a genuinely unissued id.
+  means a genuinely unissued id.
 - A worldserver restart drops the client: `launch` + `enter-world` again (the addon stays installed).
 
 ## Reporting a client acceptance

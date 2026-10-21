@@ -30,11 +30,10 @@ $T drafts --out $O                              # -> $O/drafts/{conversation,cre
 ```
 `run` = speech+ocr+merge. Re-run `merge`/`spec`/`drafts` freely (no video, no GPU). `--help` on each lists the flags.
 
-## Inputs the main session supplies (a slice cannot call docker)
+## Inputs the main session supplies
 
-- **broadcast_text** (live, includes fork rows): `docker exec wowmidnight-db mysql -uroot -ptrinitycore hotfixes -N -e
-  "SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text WHERE Text<>'' OR Text1<>''" > bt.tsv` ->
-  `--broadcast-dump`. Offline fallback `--broadcast-sql tdb/TDB_full_hotfixes_*.sql` (shipped TDB only).
+- **broadcast_text** (live, includes fork rows): `tools/observe/observe live db --database hotfixes
+  "SELECT ID,Text,Text1,SoundKitID1,SoundKitID2 FROM broadcast_text WHERE Text<>'' OR Text1<>''" > bt.tsv` -> `--broadcast-dump`. Offline fallback `--broadcast-sql tdb/TDB_full_hotfixes_*.sql` (shipped TDB only).
 - **creature_text / names** (optional, speaker evidence): world DB `SELECT CreatureID,GroupID,BroadcastTextId FROM creature_text`
   -> `--creature-text-dump`; `SELECT entry,name FROM creature_template` -> `--names`.
 - **quest scope** (optional): TSV `QuestID<TAB>BroadcastTextID` -> `--quest N --quest-bt-dump`.
@@ -45,7 +44,7 @@ $T drafts --out $O                              # -> $O/drafts/{conversation,cre
 ## Reading the output
 
 `timeline.md`/`timeline.json` events carry `match` {id, column, confidence, alts, sound1/2}. **confidence** is the raw
-text similarity (>= 0.85 trust, 0.62-0.8 check the text). **alts** are other ids with the same text: `merge` now re-picks
+text similarity (>= 0.85 trust, 0.62-0.8 check the text). **alts** are other ids with the same text: `merge` re-picks
 among them with evidence (`match.disambiguation` {previous, chosen, reason, scores}): ConversationLine chain adjacency
 (+3 next/previous of a neighbouring line, +1.5 same chain), speaker consistency (chain-mates seen with the same OCR'd
 speaker, creature_text owner names), SoundKit cluster of the speaker's other lines, quest scope. It only overrides the
@@ -74,8 +73,7 @@ Commit the reviewed spec: `docs/reference/<name>/spec.json` + `media.md` (url, f
 `drafts` writes `conversation.sql` (conversation_template + conversation_actors + conversation_line_template per chain
 head, ChatType = DB2 SpeechType, ActorIdx per speaker), `creature_text.sql` (non-chain lines, Sound = SoundKit),
 `skipped.sql` (match confidence < 0.8 unless confirmed, or rejected). Triggers appear as `-- TRIGGER ...` comments
-(`UNCONFIRMED` until reviewed) - the tool never bakes in a guess. The output shape matches the hand-written
-Telogrus conversation rows.
+(`UNCONFIRMED` until reviewed) - the tool never bakes in a guess.
 
 A slice adopts a draft in its **own tree**: allocate the file with `tools/sql-migration/wow-sql-migration next`, copy the
 SQL to `sql/updates/world/master/`, replace the `SET @CONV_BASE/@CID_*/@CGUID_*` placeholders (zero on purpose), wire the
@@ -84,15 +82,5 @@ draft to the live DB, never edit an applied migration.**
 
 ## Limits
 
-Positions/paths: none (Zygor + DB2). OCR is 1 fps (+-1 s) on fixed 1920x1080 default-UI regions (`--regions FILE` overrides;
-general UI detection is Phase B). Whisper start times are the voice, chat times are the first sample. `Unknown` speakers
+Positions/paths: none (Zygor + DB2). OCR is 1 fps (+-1 s) on fixed 1920x1080 default-UI regions (`--regions FILE` overrides). Whisper start times are the voice, chat times are the first sample. `Unknown` speakers
 are OCR misses. Trigger guesses are heuristics from the 25 s around an event: always review.
-
-## Phase B (not built yet)
-
-Planned so later runs extend this skill: (1) a **recon logger** in the server (`Logger.recon`, off by default, plus a per-player
-GM command to switch it on for one session) writing the real conversation/creature_text/scenario events a *slice* emits,
-so a video-derived spec can be diffed against what the slice actually does; (2) a **client audio null sink** so a slice
-client can be driven and its audio captured without the human's output; (3) **diff mode** (`video-recon diff spec.json
-<recon log>`) reporting missing/extra/misordered lines and timing deltas; (4) general UI detection (find the chat,
-tracker, gossip and subtitle panes instead of fixed regions). Until then, verification is a manual read of the slice's logs.
