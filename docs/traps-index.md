@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-85 records: 16 guard, 5 obsolete, 40 advisory, 24 enforced.
+76 records: 16 guard, 37 advisory, 23 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -34,7 +34,6 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `migration-duplicate-name` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `migration-edit-reapplies` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `migration-id-free-newer` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
-| `tool-ts-syntax-silent` | Tool authoring in .omp and stub hosts | enforced | `tools/tests/tool-load-smoke.sh` | `tools/tests/tool-load-smoke.sh` |
 | `tool-vocabulary-from-the-cli` | Tool authoring in .omp and stub hosts | enforced | `client.sh:ops_json` | `tools/client-testing/tests/selftest.sh` |
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
 | `client-input-isolation` | Client slice input and rendering | guard | `docker-compose.yml` | — |
@@ -64,7 +63,6 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-go-interaction-aim` | Client slice input and rendering | advisory | — | — |
 | `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
 | `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
-| `client-paren-keysym` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |
@@ -72,10 +70,8 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `slice-run-without-analysis` | Container, stack and agent lifecycle | advisory | — | — |
 | `trinitycore-checkout-on-master` | Container, stack and agent lifecycle | advisory | — | — |
 | `client-image-bakes-the-entrypoint` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
-| `server-log-truncated-on-restart` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
 | `staging-item-bag-slot-shirt` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
 | `tc-log-trace-compiled-out` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
-| `workflow-tool-snapshot` | Editing workflow tools | advisory | — | — |
 | `tile-name-formula` | Extraction masks and tile ids | advisory | — | — |
 | `rbac-ids-header` | Framework config and RBAC | advisory | — | — |
 | `pch-blast-radius` | Image builds, recreate and rebuild cost | advisory | — | — |
@@ -85,15 +81,10 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `character-staging-db-gm` | Reading server state, logs and character rows | advisory | — | — |
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
 | `dberrors-one-boot` | Reading server state, logs and character rows | advisory | — | — |
+| `log-renamed-on-start-and-reload` | Reading server state, logs and character rows | advisory | — | — |
 | `position-z-oracle-roofs-and-drift` | Reading server state, logs and character rows | advisory | — | — |
-| `reload-config-truncates-logs` | Reading server state, logs and character rows | advisory | — | — |
 | `stack-db-no-schema-no-machine-output` | Reading server state, logs and character rows | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `rollback-across-schema-migration` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .omp and stub hosts | advisory | — | — |
 | `tool-module-in-lib` | Tool authoring in .omp and stub hosts | advisory | — | — |
-| `bot-rotation-importer-removed` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
-| `classcodex-drafter-archived` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
-| `native-dsl-importer-archived` | Bot rotation ladders and the dungeon finder | obsolete | — | — |
-| `source-directory-mirror` | Obsolete SourceDirectory mirror | obsolete | — | — |
-| `dberrors-cumulative` | Reading server state, logs and character rows | obsolete | — | — |

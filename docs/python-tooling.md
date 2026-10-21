@@ -3,12 +3,9 @@
 The house style for this repo's Python CLIs. The pilot is `tools/observe/observe`: one
 executable file, `uv` runs it with its own pinned dependencies, no repo imports.
 
-**Why port bash at all** (reliability and ease of use, along with reduced
-token/context use, since it is more reliable): the bash bug classes (`set -e` bare-assignment aborts,
-pipefail/SIGPIPE false failures, `|| true` masking) cost debugging sessions, and a tool that fails clearly saves
-model retries and log reads. Line count is **not** the goal - the observe pilot grew from 239 bash lines to 387,
-and that was accepted. Judge a port by parity tests, clear failures and terse output; each port gets a behaviour
-suite against the bash first, then a port that must pass it unchanged.
+A bash tool is ported for reliability (no `set -e`/pipefail/`|| true` failure classes), judged by parity
+tests, clear failures and terse output — not line count: a behaviour suite against the bash first, then
+a port that must pass it unchanged.
 
 ## The header to copy
 

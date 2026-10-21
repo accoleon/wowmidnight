@@ -6,42 +6,31 @@ framework**), kept as **two artifacts that must never drift apart**:
 |Artifact|Role|
 |---|---|
 |a committed, clean **`bots` revision** in `trinitycore/`|**The release authority.** A build always names one; nothing uncommitted is built or promoted.|
-|`framework/bots.bundle`|**The export of that revision** — a *thin* git bundle of `origin/master..bots`, for distribution and recovery. Since item 721 it is a runtime artifact, not in git: the file is `$RUNTIME_ROOT/framework/bots.bundle` and `framework/bots.bundle` is an ignored absolute symlink to it (the item-318 pattern). `./framework/work.sh publish` refreshes it *through the link* (the new file is written beside the real path and renamed onto it); nothing is committed. It is not what a build reads.|
+|`framework/bots.bundle`|**The export of that revision** — a *thin* git bundle of `origin/master..bots`, for distribution and recovery. It is a runtime artifact, not in git: the file is `$RUNTIME_ROOT/framework/bots.bundle` and `framework/bots.bundle` is an ignored absolute symlink to it. `./framework/work.sh publish` refreshes it *through the link* (the new file is written beside the real path and renamed onto it); nothing is committed. It is not what a build reads.|
 
 A bare build therefore does **not** require a publish first: it selects an explicit committed `bots`
-revision. The bundle is the export/recovery artifact; `publish` re-exports it **and records the
-re-export in this repo**, so the tracked copy cannot silently lag the branch. Before 2026-10-03 that
-commit was a manual step (29 commits since 2026-09-24, 25 of them titled `framework: re-export
-bots.bundle @ <sha>`), and it is now part of the verb that produces the file.
+revision. The bundle is the export/recovery artifact.
 
 ## Why the bundle is what ships
 
 - **`trinitycore/` is not ours to store work in.** It is a plain nested clone,
   ignored by this repo (`.gitignore: /trinitycore/`) whose only remote is
   `https://github.com/TrinityCore/TrinityCore.git`. A local branch there cannot
-  be pushed anywhere and dies with a re-clone; the bundle lives in *this* repo's
-  history and is the only durable copy of that branch. There is no fork remote
-  to push `bots` to either, so the bundle is the only form of this work that can
-  be shared, reviewed or backed up.
+  be pushed anywhere and dies with a re-clone; the bundle, outside the clone, is
+  the copy that survives one. There is no fork remote to push `bots` to either,
+  so the bundle is the form of this work that can be shared or backed up.
 - **A bundle needs none of what a patch series needs, because it is a real
   branch.** `rebase`, `squash`, `drop` and `rename` are ordinary git operations
-  on it, and no change needs a stable identity. The retired 312-file series made
-  each patch number an identity, which forbade squashing and left add-then-remove
-  churn in the history: 79,320 inserted lines (38.5% of its 205,850 insertions)
-  were each offset by a later deletion of the same lines, and excising them would
-  have renumbered everything after them. The branch was rewritten on 2026-09-30
-  to drop them — 312 → 308 commits, 205,850 → 126,530 insertions — and the tip
-  tree is byte-identical (`git diff` between the old tip `ac52b2cd79ee` and the
-  new tip `5fe36f9f6ae8` is empty), so no build changed.
+  on it, and no change needs a stable identity.
 - **The bundle is thin: it needs the `origin/master` commit it was exported
   against.** That commit is the bundle's prerequisite, and it sits on the
   `origin/master` line, so every host that can clone upstream already has it and
   nothing extra is shipped. If an old clone ever lacks it, `git bundle verify`
   fails and a `git -C trinitycore fetch origin` supplies it.
-- **Any machine with this repo can reproduce the released revision**, because the
-  bundle travels with the repo and the builder can check that revision out of it;
-  `--no-framework` builds vanilla upstream for comparison. The bundle is the
-  export and the recovery path — the authority is the committed revision.
+- **A machine with the bundle can reproduce the released revision**:
+  `./framework/work.sh start` re-creates `bots` from it; `--no-framework` builds
+  vanilla upstream for comparison. The bundle is the export and the recovery
+  path — the authority is the committed revision.
 - **Upstream conflicts are caught before anything moves.** `./framework/work.sh
   check [--ref REF]` (default `origin/master`) proves two things cheaply: the
   bundle is *integral* (`git bundle verify` + `list-heads`) and its branch is
@@ -58,8 +47,7 @@ bots.bundle @ <sha>`), and it is now part of the verb that produces the file.
 The bundle is not a second source of truth, it is the branch, exported:
 `./framework/work.sh start` re-creates the branch from the bundle (`git bundle
 verify`, then `refs/heads/bots` out of the bundle) and `./framework/work.sh
-publish` writes it back *and commits it to this repo*. The direction is one-way —
-branch → bundle → commit — so
+publish` writes it back. The direction is one-way — branch → bundle — so
 re-seeding a lost branch reproduces it exactly, and the only thing a branch holds
 that the bundle does not is the commits you have not published yet.
 `./framework/work.sh status` prints the one comparison that decides whether they
@@ -69,8 +57,7 @@ have drifted: the sha of the ref the bundle carries against the branch tip (and
 Working on a branch is therefore not an alternative to the shipped form, it is
 the only way to produce it, and it is where normal git lives (`log -p`, `blame`,
 `cherry-pick`, `revert`) along with one `git rebase` for upstream churn. A
-`publish` of an unchanged branch is a no-op and says so — and it still commits the file if the copy
-this repo tracks lags behind.
+`publish` of an unchanged branch is a no-op and says so.
 
 ## Layout
 
@@ -81,14 +68,14 @@ framework/
 ├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (bun, no omp imports)
 ├── tests/             # the fixture harnesses over guards.mjs + work.sh (see "The fixtures")
 ├── patch-map.tsv      # frozen map of the retired patch numbering (see below)
-└── bots.bundle        # the shipped artifact: a thin bundle of origin/master..bots
+└── bots.bundle        # ignored symlink to the runtime-dir export: a thin bundle of origin/master..bots
 ```
 
 `./framework/work.sh help` prints the workflow and the verb list: `start`,
 `status`, `check`, `rebase`, `publish`, `integrate`, `promote`, `finish`, `log`.
 Environment overrides: `SRC` (the checkout), `BRANCH` (`bots`), `UPSTREAM`
 (`origin/master`), `BUNDLE` (`framework/bots.bundle`; a symlink into
-`$RUNTIME_ROOT/framework/`, item 721; no verb commits it).
+`$RUNTIME_ROOT/framework/`; no verb commits it).
 
 ### The guards, and why there is only one of them
 
@@ -109,7 +96,7 @@ it writes. What it refuses, on both entry points:
 |Gate|Refuses when|
 |---|---|
 |framework (all verbs)|the bundle is unusable, or its branch is not based on `origin/master` (behind or diverged)|
-|export in sync (`promotion` only)|the bundle is missing, or names a different commit than `bots` — promotion hands the framework to the live stack, so the shipped state must be recoverable from the repository alone. A bare *build* may compile a committed `bots` revision without publishing; this is the hand-off's invariant, and `publish` is the fix|
+|export in sync (`promotion` only)|the bundle is missing, or names a different commit than `bots` — promotion hands the framework to the live stack, so the shipped state must be recoverable from the export alone. A bare *build* may compile a committed `bots` revision without publishing; this is the hand-off's invariant, and `publish` is the fix|
 |tree|`trinitycore/` has uncommitted changes (the build and the merge read it)|
 |live surface|`configs/*.conf`, `docker-compose.yml`, `trinitycore/` or `local_sql_fixes/{world,characters}/` are dirty — every other stray is warned, not refused|
 |slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
@@ -118,7 +105,7 @@ it writes. What it refuses, on both entry points:
 |roadmap|the roadmap master (`roadmap --where`) has a finding (or the check cannot run) — a release that cites an inconsistent index is a record defect|
 |mount|`docker-compose.yml` does not mount `./trinitycore/sql` at `/home/circleci/project/sql`|
 
-**`bun` (2026-10-01 — it was `node`) — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —
+**`bun` — and `python3` for `promote`, whose gate spawns `tools/sql-migration/wow-sql-migration` — is therefore a hard prerequisite** of the *gated* verbs —
 `check`, `integrate`, `publish`, `promote`. `work.sh` resolves it through `PATH` and then through bun's
 own install directory (`$BUN_INSTALL/bin`, default `~/.bun/bin`), because a non-interactive shell sources
 no rc file. It is not needed by `start`, `status`,
@@ -149,31 +136,9 @@ assertion and exits non-zero on any failure:
 
 ### Reading the retired numbering
 
-`patch NNNN` is a **frozen historical vocabulary**: docs, skills and the
-framework's own source comments inside `trinitycore/` cite numbers of the
-retired series, and `patch-map.tsv` is the only reason such a citation still
-resolves. It is not generated by anything and not touched by `publish`; it is
-the record of the trim — 312 rows in the retired application order, columns
-`number`, `old_file`, `subject`, `old_sha`, `new_sha`, `note`.
-
-Four numbers are **tombstoned** — `new_sha` is `-` and the note begins
-"refactored away": **0069, 0100, 0191, 0198**. Each one added lines that a later
-patch removed again in full, so the commit had nothing left to contribute; the
-trim dropped it, and its removal patches no longer remove anything.
-
-Every other row names, in `old_sha`/`subject`, the commit that replaced the patch under the retired
-lineage. **`new_sha` is historical only** (2026-10-03): the post-trim rebase rewrote every commit
-sha, so the `new_sha` column points at commits no longer reachable from `bots` — resolve a
-`patch NNNN` citation through `old_sha`/`subject`, never `new_sha`:
-
-```bash
-# the number a doc cites -> what it was (subject) and its pre-trim sha
-awk -F'\t' '$1=="0191" {print $1"\t"$3"\t"$4}' framework/patch-map.tsv
-# a commit subject or file name back to its number (skip the header)
-awk -F'\t' 'NR>1 && tolower($0) ~ /lfgmgr/ {print $1"\t"$3}' framework/patch-map.tsv
-```
-
-New work is cited by commit subject or sha — never by a new number.
+A `patch NNNN` citation resolves through `patch-map.tsv` by its `subject` and `old_sha` columns
+(`awk -F'\t' '$1=="NNNN" {print $3"\t"$4}' framework/patch-map.tsv`; never `new_sha`). New work is
+cited by commit subject or sha — never by a new number.
 
 ## Daily loop
 
@@ -185,12 +150,11 @@ New work is cited by commit subject or sha — never by a new number.
 git -C trinitycore add -A
 git -C trinitycore commit -m "Bots: whatever changed"
 
-# export to the bundle and commit it here (clean tree required; verifies against origin/master)
+# export to the runtime-dir bundle (clean tree required; verifies against origin/master)
 ./framework/work.sh publish
 
-# build and run
+# build; live is re-stood on a new image by the merge queue's promote (docs/operations.md)
 ./build-trinitycore.sh
-docker compose up -d --force-recreate worldserver bnetserver
 
 # back to master when you want the checkout pristine (branch is kept)
 ./framework/work.sh finish
@@ -214,18 +178,20 @@ The other verbs in the loop:
 - `./framework/work.sh publish [--dry-run]` — re-export the bundle from the branch into the
   runtime-dir file behind `framework/bots.bundle` (written beside the real path, then renamed onto it, so
   the link stays a link); it prints a no-op line when the bundle already matches the branch, and commits
-  nothing (item 721). `--dry-run` reports what would be written and stops. Before it replaces the file it re-checks that the branch still contains
+  nothing. `--dry-run` reports what would be written and stops. Before it replaces the file it re-checks that the branch still contains
   `origin/master`, so a bundle built on a stale base cannot be written at all.
 - `./framework/work.sh integrate [branch...]` — replay slice branches onto `bots`
-  and publish (the runtime-dir bundle; no commit). With no names it replays the **ready** branches only (never every
+  and publish (the runtime-dir bundle; no commit); an approved head lands through the merge queue
+  (`tools/roadmap/roadmap queue add N`), which runs this. With no names it replays the **ready** branches only (never every
   `slice/*`); a named branch that is in flight, already integrated or stale is
   refused, because re-applying an integrated branch stops on the first empty pick
   and leaves the tree mid-`cherry-pick` — and a stale branch replays the whole
   pre-rebase lineage instead of its own work (rebase it onto `bots` first; the
   refusal prints the exact `git rebase --onto`).
 - `./framework/work.sh promote [--check]` — rebuild the image and re-stand the
-  live stack, after the promotion gates above pass (and re-checked immediately
-  before the rebuild (the promotion gate refuses a bundle that is out of sync with `bots`).
+  live stack, after the promotion gates above pass (re-checked immediately before
+  the rebuild; the gate refuses a bundle that is out of sync with `bots`). The merge
+  queue runs it once per batch.
 - `./framework/work.sh log [args...]` — `git log --oneline` of the framework commits.
 - `./framework/work.sh finish` — back to `master`, branch kept.
 

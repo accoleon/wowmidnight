@@ -6,7 +6,8 @@
 """work - the local TrinityCore player-bot framework workflow.
 
 Work on a local `bots` branch in the TrinityCore checkout (`$SRC`), rebase it onto `$UPSTREAM`, and
-publish it as the thin git bundle `framework/bots.bundle` the image build fetches. Every safeguard
+publish it as the thin git bundle `framework/bots.bundle`, the distribution/recovery export (a build
+never reads it; it compiles the committed `bots` revision). Every safeguard
 lives in the shared `framework/lib/guards.mjs` module (run through `bun`); this CLI invokes its gates
 and fails closed when the module's liveness line is missing.
 
@@ -17,7 +18,7 @@ Environment:
   BRANCH     Working branch name (default: bots)
   UPSTREAM   Upstream ref to rebase onto (default: origin/master)
   BUNDLE     Published bundle (default: <this dir>/bots.bundle - an ignored symlink into
-             $RUNTIME_ROOT/framework/, item 721; publish writes through it, nothing is committed)
+             $RUNTIME_ROOT/framework/; publish writes through it, nothing is committed)
 """
 
 import contextlib
@@ -658,7 +659,8 @@ def cli(ctx):
     """work - the local TrinityCore player-bot framework workflow.
 
     Work on a local `bots` branch, rebase it onto the upstream ref, and publish it as the thin git
-    bundle the image build fetches. The gates live in the shared guards module.
+    bundle - the distribution/recovery export (a build never reads it). The gates live in the shared
+    guards module.
 
     Environment: SRC (the checkout), BRANCH (bots), UPSTREAM (origin/master), BUNDLE (this dir; a symlink into
     $RUNTIME_ROOT/framework/ - the export is a runtime artifact, never committed).

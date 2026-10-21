@@ -1,8 +1,6 @@
 # Build tooling: source identity, image builds vs the dev loop
 
-Which path to use, what each one is allowed to build, and why. The timings in "Three paths"
-are wall-clock totals of the whole command, measured on this machine (Ryzen 9 9950X3D,
-32 threads, warm shared ccache) on the paths as they were then; they are history, not a promise. The identity/incremental-build work below has not been re-measured end to end.
+Which path to use, what each one is allowed to build, and why.
 
 ## Release source identity
 
@@ -81,11 +79,9 @@ is what keeps arbitrary slice binaries out of an image.
 Prerequisites that are easy to miss:
 
 * the build needs `trinitycore/` **with its git objects**: the committed branch *is* the source,
-  and `.dockerignore` keeps `trinitycore/.git` in the context (~1.2 GB) for both the selection and
-  `genrev`. The whole context is **~1.3 GB** and the tree tracks 3,520 files - `.git` is essentially
-  all of it, because the per-expansion archives that used to be 4.2 GB and 20,224 of those files
-  (`sql/old`) were **deleted from the revision** (see the `sql/old` removal below; the compiler never read
-  them anyway). A clone that never fetched upstream needs
+  and `.dockerignore` keeps `trinitycore/.git` in the context for both the selection and `genrev`;
+  `.git` is essentially the whole context. A context change changes the `COPY trinitycore/` layer
+  and so invalidates the compile `RUN` with it. A clone that never fetched upstream needs
   `git -C trinitycore fetch origin master` before a vanilla build;
 * `bun` for `framework/work.sh`'s gated commands (`check`, `publish`,
   `integrate`, `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as
@@ -96,14 +92,14 @@ Prerequisites that are easy to miss:
   default. The persistent object cache is a BuildKit cache mount; `RUN --mount=type=volume` is
   unsupported on this daemon and is not used anywhere.
 
-## Three paths (historical timings)
+## Three paths
 
-| Change | Path | Measured |
-|---|---|---|
-| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **16.6 s** (one TU: compile 1.91 s, link edges 2.44 s, deploy 0.65 s, worldserver restart 1.17 s, boot gate 11.5 s — measured phase by phase, so they do not sum to the end-to-end total; an earlier figure on this path was **24 s**: 3 s build, ~1 s deploy, 21 s worldserver restart) |
-| C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate |
-| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied; a copy would be refused as `mounted volume is marked read-only`) | **~20 s** |
-| Config only (`configs/*.conf`) | `tools/observe/observe live console "reload config"` (Remote Access via `docker exec`; needs `Ra.Enable = 1`) | instant (`Bot.AutoLogin.*` is re-read with the roster) |
+| Change | Path |
+|---|---|
+| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy, restart; the boot gate dominates a one-TU cycle |
+| C++ (release) | `./build-trinitycore.sh`, then the merge queue's promote re-stands live on the image |
+| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied) |
+| Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (`Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
 compiles the working tree (read-only mount), keeps its own build directory and ccache, and never
@@ -162,16 +158,15 @@ execution - that proves nothing about what a warm rebuild would recompile.
 `--force-run` re-executes the builder RUN by passing a fresh value to the builder
 stage's `FORCE_RUN` build arg, which changes that RUN's cache key while the `/cache`
 and ccache mounts stay intact. The RUN's own build output, the identity it writes
-and its trailing `ccache --show-stats` then show what a warm rebuild really does.
-Measured on this daemon, same revision: `0` compile units, no work to do,
-`build-action=incremental` / `build-reason=up-to-date`, ~20 s, against ~1600 compile
-units and ~120-180 s for a cold build. (The generator is **Unix Makefiles**, not
-Ninja - `CMAKE_GENERATOR` is unset and `release-build.sh` builds with `-- -j"$jobs" -k`
-- so the output says `make`, not `ninja`. The dev-loop build tree holds 1,617 `.o`
-files; the image builds more targets than the two the dev loop names.)
+and its trailing `ccache --show-stats` then show what a warm rebuild really does: on an
+unchanged revision, no compile units and `build-action=incremental` /
+`build-reason=up-to-date`. (The generator is **Unix Makefiles**, not Ninja -
+`CMAKE_GENERATOR` is unset and `release-build.sh` builds with `-- -j"$jobs" -k` - so the
+output says `make`, not `ninja`; the image builds more targets than the two the dev loop
+names.)
 
 `--no-cache` is **not** that tool, and neither is `--no-cache-filter=builder`:
-measured here, both serve the RUN's cache mounts **empty** on read (their writes do
+both serve the RUN's cache mounts **empty** on read (their writes do
 land - the next normal build reads them - but the RUN itself always starts cold), so
 either is always a cold, full build. (That is why `--force-run` perturbs the RUN
 cache key instead of using `--no-cache-filter`.) Use `--force-run` to observe
@@ -201,19 +196,10 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
 * The image is the upstream `trinitycore/circle-ci:debian-13-builder` plus mold, built from
   [`docker/Dockerfile.builder`](../docker/Dockerfile.builder) (the upstream image carries
   binutils' bfd only - no `ld.lld`, `ld.gold` or `mold` - and linking is the largest single step of a
-  one-TU cycle after the boot gate, 2.44 s of 16.6 s under bfd). Both paths link with mold through
-  `TRINITY_LINKER=mold` -> `-fuse-ld=mold` in `tools/build/cmake-common.sh`; the dev loop probes for
-  `ld.mold` then `ld.lld`, so an image built before the change keeps linking with lld or bfd.
+  one-TU cycle after the boot gate). Both paths link with mold (about twice as fast as lld here)
+  through `TRINITY_LINKER=mold` -> `-fuse-ld=mold` in `tools/build/cmake-common.sh`; the dev loop
+  probes for `ld.mold` then `ld.lld`, so a builder image without mold links with lld or bfd.
   `BUILDER_CPUSET` overrides the cpuset (empty disables it).
-
-  mold replaced lld, measured on the live dev-loop objects with the exact link commands:
-  **worldserver wall 0.087 s vs 0.180 s, bnetserver
-  0.035 s vs 0.044 s**; peak RSS 434 vs 383 MiB and 169 vs 121 MiB (mold's figure is its
-  `-Wl,--no-fork` arm - the default `--fork` makes `time` report the parent's constant ~72 MiB, not
-  the link's). The linked binaries run (`--version` reports the same revision); mold's output is ~4%
-  larger (worldserver 51.0 -> 53.0 MB) and it peaks ~13-40% higher. In a one-TU cycle the whole win
-  is ~0.1 s of 16.6 s - the case for mold is the ~2x smaller link step, not a dramatic cycle change
-  (lld had already removed bfd's 2.4 s).
 
 * The compile budget is announced, not guessed: each build writes a marker
   (`tools/build/build-marker.sh` — `<build dir>/.dev-loop-building.<pid>`, carrying the pid and its
@@ -225,17 +211,14 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
 * `configure_if_needed`'s questions are answered on the **host** where they can be (the source-file
   fingerprint, the recorded argv sha, whether a cache exists) and the two that genuinely live in the
   container — its `safe.directory` git config and its compiler's PCH flags — are cached in the build
-  directory against the container id. Measured: 9 `docker exec` round trips per build-only
-  cycle before, 3 after.
+  directory against the container id.
 * The migration preflight is memoized against its own inputs (a hash of `sql/updates` plus the
   worldserver container's id, `StartedAt` and mount sources), so a deploying cycle that cannot have
   changed the answer skips two `docker inspect` and up to four mysql client startups. A *failing*
   preflight never writes the stamp, so a refusal is always re-derived.
 * `/build` is a **host directory, not a docker named volume**: a volume lives under `/var/lib/docker`,
   a different btrfs filesystem on this host, and it does not leave with the stack directory the way
-  every other piece of slice state does, so `stack.sh rm` had to know about it. Nothing else depends
-  on it: a build template that would have let a slice skip its first compile was implemented, measured
-  four ways and removed.
+  every other piece of slice state does.
 * The configure argv is **not written in the script**: it comes from
   `tools/build/cmake-common.sh`, the same file the image builder copies and sources, so the
   release build and the dev loop cannot drift apart (the only intentional difference is
@@ -243,28 +226,22 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
   binaries). `--status` prints a `config` line with the sha256 of that argv.
 * `cmake -S /src -B /build` once, then `cmake --build /build --target worldserver bnetserver` -
   make's timestamps decide, so a one-file change compiles one TU and relinks. A slice's *first* cycle
-  pays the configure (~3.5 s) and all 1,618 compile edges plus 11 PCHs, which the shared warm ccache
-  serves in ~7-8 s; a seeded build template was tried to skip even that and removed (four measured
-  variants).
+  pays the configure and every compile edge, which the shared warm ccache serves in seconds.
 * Deploy: `docker cp` the two binaries into their own containers
   (`worldserver` → `wowmidnight-worldserver`, `bnetserver` → `wowmidnight-bnetserver`), then
-  restart the containers whose binary changed. No image, no container recreate, no 4.42 GB layer
-  export - that layer was the runtime image's `COPY …/sql`, i.e. `sql/old`, which is
-  neither in the revision nor in the image (see the `sql/old` removal below). `worldserver` is a
-  single 50.7 MB binary (48.3 MiB) and `/usr/local/lib` holds one 96 KB library.
+  restart the containers whose binary changed. No image, no container recreate.
 * `--stack <name>` points the whole loop at `stacks/active/<name>/` (worktree + containers of
   that slice; see docs/dev-stacks.md).
 * `--watch` polls for a newer file under `trinitycore/src`, `trinitycore/sql`, `trinitycore/cmake`
   and `trinitycore/CMakeLists.txt` (no `inotify-tools` on this host) and runs a cycle per change; a
-  change that only touches `sql/` takes the copy-and-restart path instead of the compiler. The last
-  two paths are the ones the gate used to miss: TrinityCore globs its targets from
-  `cmake/macros/AutoCollect.cmake`, so an edit there changes the build, and the gate answered "no
-  source change since the last cycle" before `cmake --build` could notice.
+  change that only touches `sql/` takes the restart path instead of the compiler. `cmake/` and
+  `CMakeLists.txt` are watched because TrinityCore globs its targets from
+  `cmake/macros/AutoCollect.cmake`, so an edit there changes the build.
 * `--status` reports the builder container, the cmake state, the artifact and the build directory;
   `--reset` removes the container and the build directory, and keeps the shared ccache unless
   `--reset-ccache` is also given.
 
-### Three traps this loop has to avoid (each hit once, each fixed)
+### Three traps the loop guards
 1. **RUNPATH.** A binary from the build tree has the build tree's `RUNPATH`; the image resolves
    `libopenssl_ed25519.so` out of `/usr/local/lib` through `$ORIGIN/../lib`. Deploying a build-tree
    binary without that entry makes the server exit **127 in a restart loop**
@@ -275,17 +252,16 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
 2. **Revision stamp.** cmake's `genrev.cmake` runs `git` in the source tree; with the tree mounted
    from the host (uid 1000) inside a root container, git refuses with
    `detected dubious ownership in repository at '/src'`, the stamp silently becomes
-   `unknown 1970-01-01 ... (Archived)` and `worldserver --version` no longer identifies what is
+   `unknown 1970-01-01 ... (Archived)` and `worldserver --version` does not identify what is
    running. The loop marks `/src` as a `safe.directory` before configuring, so a dev build reports
    e.g. `TrinityCore rev. 9481f13676e2 ... (bots branch)`.
-3. **A new source file links as `undefined reference` until the builder is reconfigured**
-   (it has been hit twice and hides itself well). The game target is populated by *globbing*
+3. **A new source file links as `undefined reference` until the builder is reconfigured.** The game target is populated by *globbing*
    (`cmake/macros/AutoCollect.cmake`), so a translation unit added to `src/server/game/Bots/` after
    the configure is compiled by nobody - `worldserver` links with
    `undefined reference to 'BotTalentMgr::instance()'`, and because `make` keeps going after the
    failing target the tail of the log still ends in `Built target …`, which reads like a successful
-   build. The loop now fingerprints the globbed trees (`src`, `cmake`, `CMakeLists.txt`, name set
-   only, ~25 ms) and **reconfigures by itself** when that set changes; `--configure` still forces
+   build. The loop fingerprints the globbed trees (`src`, `cmake`, `CMakeLists.txt`, name set
+   only) and **reconfigures by itself** when that set changes; `--configure` still forces
    it and `--reset` wipes the volumes. The image build has the same guard (it must: it reuses
    objects too).
 
@@ -299,7 +275,7 @@ cycle that did not change a binary's inputs neither copies nor restarts it.
 Resolution and guards only (no docker, no build):
 
 ```
-tools/build/tests/selftest.sh                        # 59 assertions: selection, staging, guard
+tools/build/tests/selftest.sh                        # selection, staging, guard
 ./build-trinitycore.sh --print-plan                  # framework: source rev == refs/heads/bots
 ./build-trinitycore.sh --print-plan --no-framework   # vanilla: origin/master, whatever HEAD is on
 ./build-trinitycore.sh --print-plan --json | python3 -m json.tool
@@ -331,114 +307,16 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
 
 ## Not implemented (ranked)
 
-0. ~~**The image's 4.42 GB `sql` layer is `sql/old`, and removing it needs a DB-side companion.**~~
-   **Delivered.** Both
-   halves shipped, and the paragraph below is kept as the reading the work started from.
-   - **Image.** `docker/Dockerfile.trinitycore` drops `install/sql/old` in a step of its **own,
-     after** the cached build RUN — the compile RUN's cache key is what a warm build rests on, so
-     editing it would invalidate the whole configure/compile/install sequence. Probe image
-     `trinitycore/trinitycore:sqlold-noarchives`, built from the commit the live stack runs
-     (`35e787d8b5fb`): `build-action=incremental`, `build-reason=up-to-date` — the compile layer was
-     a cache hit and only the new step plus the `sql` COPY re-ran (~2 min). Measured:
-     `install/sql` **4.42 GB → 2.03 MB**; image **6,477,937,138 B (6.03 GiB) → 1,132,755,558 B
-     (1.05 GiB)**, i.e. 4.98 GiB per image. **Not promoted**: `trinitycore/trinitycore:local` is
-     still the untrimmed image, so nothing was recreated.
-   - **DB.** Four tree-stream migrations, written and proven in slice `sqlold` (branch
-     `slice/sqlold`, commit `11779c0245`): `sql/updates/{world,characters,hotfixes,auth}/master/`
-     `2026_09_30_{08_world,28_characters,01_hotfixes,01_auth}_drop_sql_old_archives.sql`. Each is the
-     same idempotent pair — `DELETE FROM updates_include WHERE path LIKE '$/sql/old/%';` and
-     `DELETE FROM updates WHERE state='ARCHIVED';` — and the pair *belongs* together: with only the
-     include rows gone the 11,208 rows stay orphans the fetcher keeps warning about, and with only
-     the rows gone the 11,208 files become "available and not applied", which the updater then
-     **applies** at the next boot. The tree stream was chosen over the `local_sql_fixes/` file this
-     entry originally proposed because only `local_sql_fixes/{world,characters}` are mounted (auth
-     and hotfixes could not be reached), and because the tree stream travels with the branch.
-   - **Acceptance** (slice `sqlold`; a pristine clone of the live database — `inc=7`, `arch` =
-     9,480/203/988/537 — driven by one-off `worldserver --update-databases-only` containers):
-
-     ```
-     pattern                                    A: rows in, files out  B: migration boot  C: steady  D: files in
-     does not exist, skipped                                    28                 28           0            0
-     is missing in your update directory now                 11208              11208           0            0
-     Cleanup is disabled!                                        4                  4           0            0
-     Applying update                                             0                  4           0            0
-     ```
-
-     The census per database went 9,480/203/988/537 → **0** `ARCHIVED` rows and `updates_include`
-     9 → **2** rows; `wow-sql-migration check` stayed `verdict: ok` with `pending=0`; and the files
-     under the seven archive include directories count **9,480/203/988/537** — exactly the row counts
-     — so the DELETE removes the `sql/old` record and nothing else.
-   - **The transition boot is still noisy** (arm B): the fetcher enumerates the include directories
-     *before* it applies any file, so the boot that lands the migrations logs the same 28 + 11,208 +
-     4 lines and only the **next** boot is clean. Land the migrations while the tree still has
-     `sql/old` (as here) and never let a database that still carries the rows lose the files in the
-     same restart.
-   - **A correction to this entry's own oracle**, from the slice: `archived` is the
-     `state='ARCHIVED'` row count as predicted (9,480 → 0), but `Containing N new` is the *RELEASED*
-     applied-row count (`UpdateFetcher.cpp:181`, `:185`), so arm C prints `Containing 19 new and 0
-     archived updates` for auth — never `0 new`.
-   - A slice cannot see its own tree's `sql/` (its stack binds the root tree read-only), so the arms
-     ran the image directly with the slice's tree mounted and an empty directory bound over
-     `…/sql/old`; the mechanism, the two sanctioned routes and the stream-splitting trap are in
-     [`docs/traps.md`](traps.md).
-   - **The archives themselves are gone from the revision too** (`bots` `e05df5879dd9`:
-     20,224 files, 24,008,370 deletions). With the include rows dropped the updater never enumerates
-     that directory at all (arm D), so what remained was pure cost — the pack, the staged tree in the
-     builder cache (4.2 GB materialized and copied per cold build), the host's working copy and the
-     build context. The `sql/old` entry in `tools/build/context-excludes.txt` went with them, leaving
-     that list **empty**, so `docker/Dockerfile.trinitycore`'s skip-worktree step, `.dockerignore`'s
-     derivation and `tools/build/tests/selftest.sh`'s cases 21–23b were each taught that an empty list
-     is a legitimate state and not a build failure (21 now asserts the file exists and parses; 22/23b
-     are vacuous at zero entries; the mechanism is kept for the next path that must travel in the
-     commit but not to the daemon). Measured after: the build context is **~1.3 GB** and the tree
-     tracks **3,520** files (it was ~5.4 GB and ~24,000), an image built from `e05df5879dd9` has an
-     `install/sql` layer of **2.05 MB** and the same 1.13 GB total, `tools/build/tests/selftest.sh`
-     passes end to end, and `wow-sql-migration check` reports `files == applied` per database (world
-     116/116, characters 51/51, auth 19/19, hotfixes 3/3) with no archived-drift notes left. Every
-     deleted file stays in this repository's history (`git show <rev>:sql/old/…`).
-
-     Re-measured independently (`BuildKit --progress=plain`, tag `:ctxprobe`): the context
-     is **1.32 GB / 3,524 files**, of which **1.26 GB is `trinitycore/.git`**, and the *transfer* is
-     not the cost - **1.9 s cold, 0.0-0.1 s warm**. What the context costs is downstream: any change
-     in it changes the `COPY trinitycore/` layer and therefore invalidates the compile `RUN` with it.
-     The same run re-confirmed the other half of the claim: a re-invoked build with the layer cache
-     intact reports `build-action=incremental / build-reason=up-to-date`, **0 compile units**, in
-     **2.2 s**. (One caveat seen while measuring: the *first* build after a source-mode switch - e.g.
-     after a `--no-framework` build - reconfigures and re-walks every object,
-     `release-build: wiping /cache/build (toolchain-or-config-changed)`; 1,675 compiler invocations in
-     25 s, ~100% ccache hits. That is the reconfigure ping-pong of "Not implemented" #2 below, not a
-     regression.)
-
-   The original reading, verbatim: Measured: `docker history` on the runtime image is
-   68.8 MB (`install/bin`) + 98.3 kB (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image,
-   and 4.2 GB of that `sql` is `trinitycore/sql/old` (20,224 files of per-expansion archives).
-   Nothing reads it at runtime: `configs/worldserver.conf` sets `Updates.ArchivedRedundancy = 0`, and
-   `world.updates_include` names `$/sql/old/{6.x,7,8.x,9.x,10.x,11.x,12.x}/world` as `ARCHIVED`, so
-   `UpdateFetcher.cpp`'s `!archivedRedundancy && state==ARCHIVED && applied==ARCHIVED` arm skips
-   hashing them. **It is not a delete-the-files fix**: the updater still *enumerates* those
-   directories, and the live databases hold the matching bookkeeping rows (`world.updates` = 9,480
-   `ARCHIVED`), so absent files become orphans - one `WARN` each plus `Cleanup is disabled!`
-   (`Updates.CleanDeadRefMaxCount` is 3, far below ~11,208 orphans). That exact message was in this
-   project's own slice logs (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`, since removed
-   - the claim is a recorded measurement, not a live path). The clean change is the
-   Dockerfile plus a `local_sql_fixes/` migration dropping the `$/sql/old/*` include rows and the
-   archived rows; it needs a slice and a live acceptance run. Note `sql/old` costs the *boot*
-   essentially nothing: the whole four-database update phase is 43-55 ms.
-1. **Keep `sql/` out of the compile layer entirely.** Today a SQL-only commit still reconfigures
-   (the revision changed) and relinks; ccache spares every translation unit except the few that
-   include the regenerated `revision_data.h` (`GitRevision.cpp` and the generated
-   `ScriptLoader.cpp`), and the stamp must change to stay honest. A separate `COPY trinitycore/sql`
-   would only remove the relink. Worth doing if image builds ever become expensive again, and needs
-   a measured case. (Distinct from item 0, which is about the *context and image payload*, not the
-   link step.)
+1. **Keep `sql/` out of the compile layer entirely.** A SQL-only commit still reconfigures (the
+   revision changed) and relinks; ccache spares every translation unit except the few that include
+   the regenerated `revision_data.h` (`GitRevision.cpp` and the generated `ScriptLoader.cpp`), and the
+   stamp must change to stay honest. A separate `COPY trinitycore/sql` would only remove the relink.
+   Worth doing if image builds become expensive, and needs a measured case.
 2. **Per-revision object directories.** The persistent build directory is shared by every
-   revision, so alternating between two revisions makes the guard reconfigure each time (objects
-   of unchanged files are still reused). A cache id per revision is not expressible in a Dockerfile
-   `--mount` id; a directory per revision inside the mount would work and would remove the
-   reconfigure ping-pong at the cost of disk.
+   revision, so alternating between two revisions (or source modes) makes the guard reconfigure each
+   time (objects of unchanged files are still reused through ccache). A cache id per revision is not
+   expressible in a Dockerfile `--mount` id; a directory per revision inside the mount would work and
+   would remove the reconfigure ping-pong at the cost of disk.
 3. **`docker compose watch`** is not useful here: the services run compiled binaries, so the
    mechanism would still rebuild; the dev loop's explicit build/deploy is the same idea with a
    persistent build directory.
-4. ~~`git update-index --refresh` in the Dockerfile~~ - **removed**: the staging checkout leaves
-   the index consistent with the staged tree, so the ~12 s content comparison per build is gone and
-   the dirty marker is still correct (the staged tree is clean by construction).
