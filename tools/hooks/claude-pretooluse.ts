@@ -31,6 +31,7 @@ import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { bashRule, bigDocHint, oversizeBytes } from "./noise-rules.ts";
+import { GUIDANCE_PATH, addedMarkers, guidanceRefusal } from "./guidance-rules.ts";
 
 export type HookInput = {
   tool_name?: string;
@@ -282,6 +283,19 @@ function inRepo(path: string, root: string, cwd: string): string | undefined {
   return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel;
 }
 
+/** The history markers an Edit/Write adds to a guidance file: new text against the text it replaces. */
+function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): string[] {
+  if (tool === "Edit") return addedMarkers(String(ti.old_string ?? ""), String(ti.new_string ?? ""));
+  if (tool !== "Write") return [];
+  let before = "";
+  try {
+    before = readFileSync(abs, "utf8");
+  } catch {
+    // a new file: everything in it is added
+  }
+  return addedMarkers(before, String(ti.content ?? ""));
+}
+
 export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
@@ -321,10 +335,14 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
     if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664)." };
-    if (!agent) return undefined;
     if (!path) return undefined;
     const rel = inRepo(path, root, cwd);
     if (rel === undefined) return undefined;
+    if (GUIDANCE_PATH.test(rel.replace(/^\.(?:claude|omp)\/worktrees\/[^/]+\//, ""))) {
+      const added = guidanceAdded(tool, ti, isAbsolute(path) ? path : resolve(cwd, path));
+      if (added.length) return { deny: guidanceRefusal(rel, added) };
+    }
+    if (!agent) return undefined;
     if (LIVE_SURFACE.test(rel))
       return { deny: `subagent-guard (${agent}): ${rel} is a live surface (AGENTS.md safety contract #3).` };
     // A slice owns stacks/active/<slice>/ and nothing else in the shared checkout.
@@ -345,8 +363,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (size !== undefined)
       return {
         deny:
-          `noise-guard: ${Math.round(size / 1024)} KB record. Read a range (offset/limit) or grep it; ` +
-          `a roadmap record's L<n>/D<n> pointer names the line, docs/history/README.md is the index.`,
+          `noise-guard: ${Math.round(size / 1024)} KB file. Read a range (offset/limit) or grep it.`,
       };
     let real = abs;
     try {

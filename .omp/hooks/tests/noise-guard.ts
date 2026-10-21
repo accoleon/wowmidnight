@@ -115,9 +115,9 @@ const REFUSED: string[] = ([
 
 /** The read rule: a whole-file read of a >100 KB record is refused, a ranged one is not. */
 const READ_CASES: [string, boolean][] = [
-  ["docs/history/framework-log.md", true],
-  ["docs/history/framework-log.md:120-140", false],
-  ["docs/history/README.md", false],
+  ["local_sql_fixes/world/2026_10_04_12_world_city_of_threads_trash_loot.sql", true],
+  ["local_sql_fixes/world/2026_10_04_12_world_city_of_threads_trash_loot.sql:120-140", false],
+  ["AGENTS.md", false],
   ["skill://wow-packaging", false],
 ];
 
@@ -133,8 +133,8 @@ const READ_WARN: [string, boolean, string?][] = [
   ["docs/build-tooling.md", true, ":N-M"],
   ["docs/operations.md", true, ":N-M"],
   ["docs/traps.md:400-440", false],
-  ["docs/history/framework-log.md", false], // >100 KB: blocks, so not a warn
-  ["docs/history/README.md", false],
+  ["local_sql_fixes/world/2026_10_04_12_world_city_of_threads_trash_loot.sql", false], // >100 KB: blocks, so not a warn
+  ["AGENTS.md", false],
   ["skill://wow-packaging", false],
 ];
 

@@ -1,0 +1,49 @@
+/**
+ * guidance-prose.ts - the linted guidance files carry no history markers (tools/hooks/guidance-rules.ts).
+ *
+ *     bun run tools/tests/guidance-prose.ts
+ *
+ * A fixture self-test first, so the scanner cannot rot into always-passing; then every tracked file
+ * LINTED_PATH matches. Exit 1 on any marker.
+ */
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { LINTED_PATH, addedMarkers, markers } from "../hooks/guidance-rules.ts";
+
+let fail = 0;
+const ok = (good: boolean, msg: string) => {
+  if (!good) fail = 1;
+  console.log(`${good ? "ok   " : "FAIL "} ${msg}`);
+};
+
+const BAD = [
+  'Bots are never patched (user 2026-10-19, item 571: "there are no broken bots").',
+  "Patch 0078 adds the column.",
+  "Item 687 runs 2-7 were 218 minutes of waiting.",
+  "the queue (#720) lands it",
+  "measured 2026-10-13",
+];
+const GOOD = [
+  "A misbehaving bot is a framework defect: read its lines and name the roadmap item that owns it.",
+  "`roadmap show N` prints one item; `delegate --item N` names the run's item.",
+  "Apply `2026_09_25_02_auth.sql` with the auto-updater.",
+  "Colour `&#123;` stays literal.",
+];
+for (const t of BAD) ok(markers(t).length > 0, `selftest: flags ${JSON.stringify(t.slice(0, 40))}`);
+for (const t of GOOD) ok(markers(t).length === 0, `selftest: passes ${JSON.stringify(t.slice(0, 40))}`);
+ok(addedMarkers("see item 571", "see item 571 now").length === 0, "selftest: an edit keeping a marker adds none");
+ok(addedMarkers("see item 571", "see item 571 and item 600").join() === "item 600", "selftest: an added marker is named");
+
+const files = spawnSync("git", ["ls-files", "*.md"], { encoding: "utf8" }).stdout.split("\n").filter((f) => LINTED_PATH.test(f));
+let hits = 0;
+for (const f of files) {
+  readFileSync(f, "utf8").split("\n").forEach((line, i) => {
+    const found = markers(line);
+    if (found.length) {
+      hits++;
+      console.log(`FAIL  ${f}:${i + 1}: ${found.join(", ")}`);
+    }
+  });
+}
+ok(files.length > 0 && hits === 0, `${files.length} guidance files: no dates, item/patch/run numbers or user quotes`);
+process.exit(fail);

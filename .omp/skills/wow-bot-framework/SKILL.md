@@ -11,34 +11,21 @@ rebased on `master` `edabc454d0`), whose release authority is the clone's **comm
 the `wow-packaging` skill, `framework/README.md`,
 `docs/dev-stacks.md`.
 
-**Slices (2026-09-28; archive policy 2026-10-01).** `stacks/active/<name>`; `./stack.sh rm <name>` keeps
-the branch only — it used to leave the teardown's logs in `stacks/<name>-logs-<stamp>/`, and 232 of those
-(17 GB) were deleted on 2026-10-01 with none created since. The 2026-09-27 batch (`tankaggro`,
-`rolesmoke`, `poisonpac`, …)
-was integrated and torn down - no slice runs (only the live stack has containers). `stacks/db-template`
-re-snapshotted 2026-09-28 after the master pull (`REVISION`; prior `e0574a5767`, 183 patches).
+**Slices.** `stacks/active/<name>`; `./stack.sh rm <name>` keeps the branch only - no log archive, so a slice
+commits its evidence before it is reaped (`docs/dev-stacks.md`).
 
-Open work: `roadmap list` (master `$RUNTIME_ROOT/roadmap/items.sqlite`, outside git, tool-only); delivered: `roadmap search`/`show` (same item numbers);
-evidence: `docs/history/`. If a patch number and a roadmap item disagree, the roadmap master owns the
-*item*, `framework/patch-map.tsv` (or the `bots` log) the *patch*.
-
-> **P0 run, verified live (2026-09-24):** `skipped 21 already-satisfied step(s), now at 29/155`;
-> `attacking 'Kobold Miner' (entry 40) for item 773 of quest 47` / `looted 'Kobold Miner' (entry 40)`;
-> `completed objectives for quest 47`; `turned in quest 47`/`60`/`62`, all `status = 1`; `credited the exploration at
-> the guide point instead of its bound trigger(s) (id 88 (map 0, -9843, 127, 5, radius 10, ...))`. The
-> stuck chain then cascaded — `turned in quest 26150`
-> (`PrevQuestID` 60), then `accepted quest 106`/`85`/`88`/`76`. Rewarded quests/bot: 18/18/19/19/15.
+Open work: `roadmap list` (master `$RUNTIME_ROOT/roadmap/items.sqlite`, outside git, tool-only); delivered:
+`roadmap search`/`show` (same item numbers). If a patch number and a roadmap item disagree, the roadmap master
+owns the *item*, `framework/patch-map.tsv` (or the `bots` log) the *patch*.
 
 ### Status
 
-**308 commits** on `bots` at `5fe36f9f6ae8`, published here as the thin bundle
-`framework/bots.bundle` (in sync with the branch; it replays onto `origin/master`
-`edabc454d0`). Local `master` `edabc454d0` is level with `origin/master`; image/worldserver print
-`TrinityCore rev. 5fe36f9f6ae8 ... (bots branch)` — the `+` dirty marker no longer appears, because
-the builder checks out the committed `bots` revision on a clean tree. The retired `patch NNNN` numbering is frozen in
+The branch tip, the bundle sync and the live `worldserver --version` are read with `tools/status/status` - an
+image prints `TrinityCore rev. <sha> ... (bots branch)` with no `+`, because the builder checks out the
+committed `bots` revision on a clean tree. The retired `patch NNNN` numbering is frozen in
 `framework/patch-map.tsv`; bot logs: `Logger.bots` writes `logs/worldserver/Bots.log` (rotated by size,
 10 MiB per file), so read it through `tools/observe/observe <t> logs --log Bots.log --since-boot --grep
-'rotation|resurrected|repaired|hazard'` - `--since-boot` spans this boot's rotated copies (item 665); a
+'rotation|resurrected|repaired|hazard'` - `--since-boot` spans this boot's rotated copies; a
 plain grep of `Bots.log` misses every line before the last rotation. A restart renames the file too
 (`Bots.log.<UTC stamp>`, nothing is wiped): a previous boot's lines are in the copy stamped at that restart.
 
@@ -49,9 +36,9 @@ plain grep of `Bots.log` misses every line before the last rotation. A restart r
 | Questing | accept/turn-in from **creature, gameobject and item** sources (12 099 / 854 / 1 754 entries); kill + collect hunting over `creature_loot_template`/`gameobject_loot_template`; GAMEOBJECT / TALKTO / AREATRIGGER credit; quest-item use; rewind + give-up for quests the server cannot run |
 | Combat & gear | compiled SBA rotations per spec + pre-spec class baselines, `bot_rotation_condition` gates (aura, aura **stacks**, hp, power, target count, victim casting) with default gates for un-gated steps; Zygor-weight autogearing and sell-surplus; corpse recovery; free auto-repair |
 | Movement & travel | walk / mount / taxi / portal / transit / **teleport spell** / hearthstone executors over the core's own graphs, priced with measured hop times (`bot_travel_hop`); ground-hazard avoidance; rejected-spline retry |
-| World integration | **per-viewer creature level scaling** (0073); Chromie Time per bot (`.bots chromietime`); LFG random pool restored (0075); Dungeon Finder bot queues and human-first fill (`BotLfgMgr`, 0080/0091); missing human-wait role/level slots generate a faction/era-compatible, level-matched bot asynchronously (0173), preferring class diversity (0173/roadmap 174); Brutosaur vehicle seats (world SQL `2026_09_26_03`) |
-| Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems` with its triage `Decision` column and `.bots problems decide` (0078); `.bots list / gear / rotation / position / teleport / save / scaling / dungeon` |
-| Tooling | `./dev-loop.sh` (16.6 s C++ cycles, 2026-09-30 — `docs/build-tooling.md`), `./stack.sh` per-slice stacks (`docs/dev-stacks.md`), `dev-tools/wowdb2` client-data queries, the guide/rotation/gear compilers |
+| World integration | **per-viewer creature level scaling**; Chromie Time per bot (`.bots chromietime`); LFG random pool restored; Dungeon Finder bot queues and human-first fill (`BotLfgMgr`); missing human-wait role/level slots generate a faction/era-compatible, level-matched bot asynchronously, preferring class diversity; Brutosaur vehicle seats (world SQL `2026_09_26_03`) |
+| Ledger & observability | `bot_problematic_quests` (`problem_type`, `reward_rejected`, full gate breakdown) + `.bots problems` with its triage `Decision` column and `.bots problems decide`; `.bots list / gear / rotation / position / teleport / save / scaling / dungeon` |
+| Tooling | `./dev-loop.sh` (fast C++ cycles, `docs/build-tooling.md`), `./stack.sh` per-slice stacks (`docs/dev-stacks.md`), `dev-tools/wowdb2` client-data queries, the guide/rotation/gear compilers |
 
 ### Gotchas: getting the first login working
 
@@ -126,5 +113,5 @@ exists:
    attaches a `BotAI` to every bot player in the world without one. `BotAI::UpdateAI()` runs via the
    normal `Player::Update()` → `Unit::AIUpdateTick()` path; the goal dictates behaviour (leveling goal:
    a grouped bot follows its group leader — the `wow-bot-goals-questing` skill; no goal, e.g. max level → idle).
-7. Every `BotAI::UpdateAI()` tick also calls `sBotRotationMgr->UpdateBot()` (patch 0013): keeps self buffs up out of combat and, in combat, casts the first usable spell from the
+7. Every `BotAI::UpdateAI()` tick also calls `sBotRotationMgr->UpdateBot()`: keeps self buffs up out of combat and, in combat, casts the first usable spell from the
    selected spec's `bot_rotation` list whose `bot_rotation_condition` gates pass.

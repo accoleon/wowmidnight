@@ -6,16 +6,14 @@ description: The review gate for the framework patch series — what to check be
 ### Reviewing a `slice/*` branch before it lands
 
 The repo has three gates — `tools/framework/framework integration check`, `promotion check`, and the human —
-and no *reader*. Measured 2026-10-01 over every recorded spawn (395): `reviewer` was used **4 times**
-and `security-reviewer` **0**, while 95 `wow_slice` agents committed C++ into `slice/*` branches that
-were replayed onto `bots` with only the 1-note advisor in between. This skill is the missing reader: a
+and no *reader* of the C++ a slice commits. This skill is that reader: a
 bounded, read-only pass over one branch's diff.
 
 **When.** Before `op=integration.integrate` replays a batch, and before any commit that a slice will
 hand back, when the change touches the four classes below. Not for docs-only work, not for a branch
 whose acceptance evidence is already live and cited.
 
-**After (item 720, 664).** A review that passes ends in the merge queue, not a manual integrate: the findings go
+**After.** A review that passes ends in the merge queue, not a manual integrate: the findings go
 to the user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
 `roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that answer; the CLI refuses it unless the tip still
 equals that SHA; the run's own `acceptance:` line informs the review, it does not gate the queue, and while the item is still `ready-for-review` - claim it first), and `tools/queue/drain` replays,

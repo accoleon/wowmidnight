@@ -166,6 +166,7 @@ BUN_ALL=(
     .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
+    tools/tests/guidance-prose.ts
 )
 # The fast tier: no docker, no runtime trees (~6.5 s at -j8 on 2026-10-11, bounded by
 # usage/task.ts selftests at ~5 s each; it was ~1.8 s when the tier was cut). The docker-free but
@@ -235,6 +236,7 @@ BUN_FAST=(
     .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
+    tools/tests/guidance-prose.ts
 )
 
 quiet=0

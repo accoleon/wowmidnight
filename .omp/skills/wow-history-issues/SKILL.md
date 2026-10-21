@@ -27,16 +27,16 @@ schemas: the prompt is never reached, population is non-interactive.
 **Symptom:** the Burralis launcher (`Burralis Game Launcher.exe`, non-Steam Proton shortcut, prefix
 `compatdata/3631701727`): `Starting WoW client...` / `Refreshing client data...`, then hung at
 `Waiting for game process...` (UI: `Waiting for client initialization...`); `Wow.exe` ran but wrote no `Logs/*.log` or `Data/` files.
-**Root cause:** `Wow.exe` statically imports `Wow_loader.dll` (a matched pair); the 2026-09-20
-`update-client.sh` refresh reflinked build-69875 `Wow.exe` but not `wow_loader.dll`; the Sep 12
-(69814-era) loader stayed in `./client/_retail_/`. The mismatch hangs the client before it initialises
+**Root cause:** `Wow.exe` statically imports `Wow_loader.dll` (a matched pair); an
+`update-client.sh` refresh that reflinks a new `Wow.exe` but not `wow_loader.dll` leaves the older
+build's loader in `./client/_retail_/`. The mismatch hangs the client before it initialises
 logging.
 **Fix:** reflink the live prefix's matching `wow_loader.dll`
 (`compatdata/3138993175/.../World of Warcraft/_retail_/wow_loader.dll`, 41,009,360 bytes) into
 `./client/_retail_/`, and make `update-client.sh` reflink it alongside `Wow.exe`; then `[Version URL 1] Patching...` …
 `Done :) You can login now.`, fresh `Logs/`.
 
-### 5. Remapped ports + Enter-World hang on `SMSG_CONNECT_TO` (2026-09-21)
+### 5. Remapped ports + Enter-World hang on `SMSG_CONNECT_TO`
 **Context:** the AzerothCore stack keeps `3306`, `8081`, `8085`; `docker-compose.yml` remapped the host
 side to `3307`/`8181`/`8185`.
 **Symptom:** login and character select worked, but **Enter World** hung at ~70%:

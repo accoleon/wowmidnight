@@ -83,6 +83,16 @@ check("tooling: edit trinitycore", edit(`${ROOT}/trinitycore/src/a.cpp`, "wow_to
 check("tooling: roadmap path is not a live surface", edit(`${ROOT}/roadmap/items.sqlite`, "wow_tooling"), "allow");
 
 // reads
+// guidance guard: an edit may not add a date, item/patch/run number or user quote to a guidance file
+const gEdit = (file_path: string, old_string: string, new_string: string, agent_type?: string): HookInput =>
+  ({ tool_name: "Edit", tool_input: { file_path, old_string, new_string }, agent_type });
+check("guidance: rule text", gEdit(`${ROOT}/AGENTS.md`, "a", "Review the run critically."), "allow");
+check("guidance: dated quote", gEdit(`${ROOT}/CLAUDE.md`, "a", 'b (user 2026-10-19: "x")'), "deny");
+check("guidance: item number in skill", gEdit(`${ROOT}/.omp/skills/wow-roadmap/SKILL.md`, "a", "as item 571 showed"), "deny");
+check("guidance: kept marker", gEdit(`${ROOT}/docs/traps.md`, "item 571 x", "item 571 y"), "allow");
+check("guidance: worktree copy", gEdit(`${ROOT}/.claude/worktrees/w/AGENTS.md`, "a", "patch 0078", "wow_tooling"), "deny");
+check("guidance: non-guidance file", gEdit(`${ROOT}/tools/roadmap/README.md`, "a", "item 571"), "allow");
+check("guidance: write new skill", { tool_name: "Write", tool_input: { file_path: `${ROOT}/.omp/skills/zz-new/SKILL.md`, content: "run 3 failed" } }, "deny");
 check("read small file", { tool_name: "Read", tool_input: { file_path: `${ROOT}/check.sh` } }, "allow");
 check("read big doc whole", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md` } }, "context");
 check("read big doc ranged", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md`, offset: 1, limit: 50 } }, "allow");

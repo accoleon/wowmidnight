@@ -256,16 +256,9 @@ export const CHEAPER =
   "`--tail N` for container logs, and a file for anything bulky. Ask the user if you really need the raw stream.";
 
 /**
- * The `read` counterpart of the rules above (added 2026-10-01; until then this hook was bash-only and
- * a whole-file read of an archive was one careless call away).
- *
- * `docs/history/` is the durable record and it is a *record*: 2.1 MB over 18 files, the four big ones
- * 106 KB to 628 KB (`framework-log.md` 628 KB, `roadmap-narrative.md` 508 KB,
- * `roadmap-done-narrative.md` 336 KB, `roadmap-verbatim-2026-09-30.md` 212 KB). The reader's own cap
- * (3000 lines / 50 KB per call) bounds any single call, but a whole-file read still spends thousands
- * of tokens on pure history - and a roadmap record's `L<n>`/`D<n>` pointer names the archive line
- * that answers a question. So: over this size, read with a range (`:120-140`, `:raw:120-140`, `:-60`)
- * or grep it. The per-file index is `docs/history/README.md`.
+ * The `read` counterpart of the rules above. The reader's own cap (3000 lines / 50 KB per call) bounds
+ * any single call, but a whole-file read of a big file still spends thousands of tokens: over this size,
+ * read with a range (`:120-140`, `:raw:120-140`, `:-60`) or grep it.
  */
 export const BIG_FILE_BYTES = 100 * 1024;
 
@@ -290,7 +283,7 @@ export function oversizeBytes(path: string): number | undefined {
 
 /**
  * Whole-file reads the guard *warns* about instead of refusing (added 2026-10-03). These are working
- * documents, not the `docs/history/` record: a change may legitimately need one in full, so a block
+ * documents: a change may legitimately need one in full, so a block
  * would refuse honest work - but the four 13-53 KB `docs/*.md` guides are usually wanted one section
  * at a time. The warn is one line of `additionalContext` on the `read` tool call (the HookAPI's
  * non-blocking guidance channel); it never sets `block`.

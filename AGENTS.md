@@ -15,7 +15,7 @@ lives.
 |open work + the decisions waiting on you|`tools/roadmap/roadmap list` (the human's zero-token view is `/roadmap`) — the master is `$RUNTIME_ROOT/roadmap/items.sqlite`, outside git (tool-only; `roadmap dump` is its JSONL, `roadmap log N` its event log)|
 | delivered items (same item numbers) | `tools/roadmap/roadmap search <re>` / `show <id>` |
 |the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `$RUNTIME_ROOT/roadmap/items.sqlite` (tool-only, outside git), `tools/roadmap/`|
-| how a decision was reached — narrative, measurements, verbatim answers | [`docs/history/`](docs/history/) |
+| why a rule or change exists | its commit message (`git log -S`), the item's roadmap record |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
 | the root repo's evidence sets, and why the raw-window rule is the tree's only | [`docs/evidence/README.md`](docs/evidence/README.md) |
 | the decision-digest format (user preference), asked through AskUserQuestion | [`docs/decision-digest.md`](docs/decision-digest.md) |
@@ -48,6 +48,18 @@ Skills (the Skill tool; files `.omp/skills/*/SKILL.md`, linked from `.claude/ski
    `docker compose` against the live compose file, no writes to a live DB, no edits to applied
    migrations, and no `work.sh integrate|promote` as a side effect of another task. `configs/*.conf`,
    `docker-compose.yml` and a dirty `trinitycore/` are **live-surface** and refused.
+
+## Writing guidance
+
+CLAUDE.md, AGENTS.md, `.claude/agents/`, the skills and `docs/*.md` are loaded as instructions, so they
+state the **current** rule or mechanism, in the present tense, and nothing else:
+
+- No dates, item/patch/run numbers, user quotes or incident stories. Who asked, when and what went wrong
+  goes in the commit message and the roadmap record.
+- A user's question or complaint gets an answer or a fix, not a new rule. Add a rule only when the user
+  asks for one, worded as a rule and confirmed; change or delete an existing rule rather than stacking a
+  second one beside it.
+- `tools/tests/guidance-prose.ts` (in `./check.sh`) and the PreToolUse hook enforce the markers.
 
 ## Current status (run these; never trust a snapshot)
 

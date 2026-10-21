@@ -8,7 +8,7 @@
 # a function (`o() { tools/observe/observe s "$@"; }`) or the full command. A single-word value
 # (`T=tools/video-recon/video-recon; $T fetch`) is fine in both shells and is not flagged.
 #
-# Scans tracked *.md outside docs/history/ and docs/evidence/ (the record, never rewritten), plus a
+# Scans tracked *.md outside docs/evidence/ (the record, never rewritten), plus a
 # fixture self-test so the scanner cannot rot into always-passing.
 # shellcheck disable=SC2016  # the self-test fixtures are literal doc text: $O/$T must NOT expand
 set -uo pipefail
@@ -48,7 +48,7 @@ else printf 'ok    selftest: multi-word $VAR in command position flagged\n'; fi
 if ! scan "$fx/good.md"; then printf 'FAIL  selftest: good fixture flagged\n'; fail=1
 else printf 'ok    selftest: single-word var, function and quoted use pass\n'; fi
 
-mapfile -t docs < <(git ls-files -- '*.md' ':!docs/history/**' ':!docs/evidence/**' ':!trinitycore/**')
+mapfile -t docs < <(git ls-files -- '*.md' ':!docs/evidence/**' ':!trinitycore/**')
 if scan "${docs[@]}"; then printf 'ok    %d tracked docs: no word-split command recipes\n' "${#docs[@]}"
 else fail=1; fi
 exit "$fail"

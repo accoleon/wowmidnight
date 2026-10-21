@@ -28,7 +28,7 @@ active slices, open items). Do not re-run those for the human; fetch single reco
 
 The human is on Claude Max 5x. Claude tokens are still the budget, a
 full day of work is the goal. `usage` percentages are of the current plan's windows; the per-run 5h figures
-recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run costs now).
+recorded under the old Pro plan read about 5x larger than the same run costs now.
 
 - **Route by quota left and burn rate** : before
   every delegation or model choice, read `tools/usage/usage now` (5h % + reset, weekly % + reset) and
@@ -41,18 +41,18 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   `deepseek/deepseek-flash` (~$0.001/turn, billed outside Claude). Run it with Bash
   `run_in_background: true` and `timeout` unset; you are notified when it ends and read only its
   report. `--thinking high` for a debugging brief; `--model` to pick another pi model.
-- **The Claude background route** (item 572): `tools/delegate/delegate --route claude --item N <agent>` -
+- **The Claude background route**: `tools/delegate/delegate --route claude --item N <agent>` -
   a background `claude -p` on `~/.claude-personal` (agent `.claude/agents/<agent>.md`, model = `--model`,
   else the agent's, else sonnet), billed to the Max plan, run with `run_in_background: true`. It takes
   **no task text**: the task is the item's brief, `tools/roadmap/roadmap brief show N` (versioned in
   `item_briefs`; `brief set N --file F`, `edit`, `log`); delegate refuses to launch (exit 2) without
   one. The run saves its hand-back as
   the next rev (`--source handback`); read that, not the transcript, to brief the follow-up. It runs
-  with `bypassPermissions` (user 2026-10-16: an allow-list miss in `-p` stalls silently); the PreToolUse
+  with `bypassPermissions` (an allow-list miss in `-p` stalls silently); the PreToolUse
   hook still enforces the contract, `wow_tooling` is refused without a worktree `--cwd`, and any denial
   heads the report and lands in `item_runs.denials`. The row records the exact `model_id` and the
   per-model split (`roadmap cost --by-model`).
-- **Fire-and-forget dispatch** (item 574): grill + write the brief in the main session, `roadmap dispatch ready N
+- **Fire-and-forget dispatch**: grill + write the brief in the main session, `roadmap dispatch ready N
   --agent A --model M` once the user confirms, then tell them `/dispatch N` and stop - the run is detached
   (`roadmap dispatch launch`, quota-gated, 3 at once) and returns as `review`/`failed` with a popup (the reviewing session reviews it critically, puts the findings to the user
   in one AskUserQuestion naming the item, and only on their `Approve…` runs `roadmap queue add N` - the hook refuses it

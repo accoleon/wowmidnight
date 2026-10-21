@@ -43,10 +43,7 @@ AGENTS.md is loaded for you, but here are the rules a slice can actually break (
 *Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s and looped `/dev/null` client output below; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
 **This is a live MMO server with a real client attached, not a database with a viewer.** The
 worldserver keeps every online character in memory and writes it back on its own schedule (logout, the
-periodic save, `.save`/`saveall`). Breaking these rules has cost 50-minute runs and given evidence the
-user rejected (items 549, 636, 662, 664). The user, 2026-10-18: agents keep "breaking the game engine by
-attempting to use gm commands to do things that are _easily_ fixed by actually selecting talents or
-switching specs".
+periodic save, `.save`/`saveall`). 
 - **Never write the `characters` database to change a character's state.** An `UPDATE`/`INSERT` to
   `characters`, `character_spell`, `character_aura`, `character_talent`, `primarySpecialization`, ... while
   the character is online is **overwritten by the next save**, and offline it skips whatever the core does
@@ -67,17 +64,14 @@ switching specs".
   UnitName('target'), GetSpecialization()`) or from a server log line. **Never send `./client.sh` output to
   `/dev/null` in a loop that has not first passed 3 checked iterations**; a loop of N casts checks every
   cast landed (a server log line per cast, or a client read) and aborts on the first miss: use `tools/client-testing/cast-sampler.py <slice> <spell> <n> --char C [--target T]`
-  (or the `cast-sample` DSL verb), which does exactly that over the `spells.cast` GO/FAIL lines (item 702).
-- **A bot-behaviour test counts the bot's real outcome** (user 2026-10-19, item 571 run 1). GM staging -
+  (or the `cast-sample` DSL verb), which does exactly that over the `spells.cast` GO/FAIL lines.
+- **A bot-behaviour test counts the bot's real outcome**. GM staging -
   `.bots teleport`, `.go`, `.bots goal`, a spawn, taking items or setting money - is the normal way to reach the
-  state in minutes (user 2026-10-17: "an agent can teleport bots around, set them up in specific locations"), but
+  state in minutes, but
   stage a state the bot's own goal leads to (a place that fits its level and route), and wait on the mechanic's
   line for **any** target (`Bot '<n>' vendor [0-9]+`), never only the NPC you chose. Read the bot's own route lines
-  while you wait: a matching line at another NPC is the pass, not noise. Item 571 run 1 teleported a level-38 bot to a
-  level 1-10 zone because its vendor sold everything, waited only for that vendor, and ignored three real
-  buys at the vendors the bot passed on its way back - 27 of 50 minutes in timed-out waits.
-  **A bot that misbehaves is a framework defect, never a bot to avoid or patch** (user 2026-10-19, item 571:
-  "there are no 'broken' bots"). When a bot does what the code should not let it (an L18 bot with goal `none`
+  while you wait: a matching line at another NPC is the pass, not noise. 
+  **A bot that misbehaves is a framework defect, never a bot to avoid or patch**. When a bot does what the code should not let it (an L18 bot with goal `none`
   running no steps; an Alliance bot dying again and again in Undercity), read its lines, say **why** from the
   code, name the roadmap item that owns it (`tools/roadmap/roadmap search`), and put that in the hand-back's
   **Blockers**. Do not silently set its goal, move it, or swap it for another bot.
@@ -85,13 +79,8 @@ switching specs".
   **Blockers** filled in (what failed, the exact read that shows it). Never switch to
   another staging method, a bot, a DB write or a GM shortcut to get numbers - evidence from a method the
   brief did not name is rejected and costs a second run.
-- **A run thinks about its results; it is not a script runner** (user 2026-10-18, item 687 audit: "the subagents
-  don't thinking or reading the results or code or making changes, and the main session was not reviewing
-  anything"). Item 687 runs 2-7 were 218 minutes of wall time with 1-5 minutes of model activity each: the agent
-  started a batch, slept until it ended, wrote the counts into the hand-back. Nobody read a failing trace
-  against the LibRover source, and the 10-case gate (about a minute of game time) failed in every run while
-  116 minutes went to full-A batches and 61 to re-routing an unchanged offline diff side - all discarded. So:
-  run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
+- **A run thinks about its results; it is not a script runner**
+  Run the small validity gate **first**; when it fails, the rest of the run is **analysis** - read the failing
   cases' traces/logs, open the code path they hit, form a hypothesis, test it with the cheapest tool (offline
   harness, a query, one more targeted case), and hand back the hypothesis with the read that supports or kills
   it. Never start a long batch after a failed gate, never reroute an offline side that did not change (route it
@@ -99,7 +88,7 @@ switching specs".
   as a reason to ask in Blockers, not as permission to stop thinking.
 - **Commit at milestones**: fix written, build green, counterfactual taken, sample taken - each its own
   commit in the worktree.
-- **Every step does work** (item 728): each tool call codes, stages or observes. A wait is bounded and names
+- **Every step does work**: each tool call codes, stages or observes. A wait is bounded and names
   the line it waits for (`tools/observe/observe <slice> logs --grep RE`), never a bare `sleep` or a poll loop
   over nothing; while a build or a bot's route runs in the background, read the code path and the logs it
   will hit. There is no runtime cap; the hand-back's `## Run timeline` reports your **idle share** (wall time
@@ -119,7 +108,7 @@ switching specs".
 </setup>
 
 <cheatsheet>
-The ops you need, so no turn goes to `--help`/`--ops`/README greps (item 452: 8% of slice turns did):
+The ops you need, so no turn goes to `--help`/`--ops`/README greps:
 - `./stack.sh new|status|rev|bots|exec|hold|down <slice>` · `./dev-loop.sh --stack <slice> [--sql|--force]`
 - `tools/observe/observe <slice> logs [--log Bots.log] [--since-boot] --grep RE [--match tail|head|count] [--lines N] [--what client|db]`
 - `tools/observe/observe <slice> wait --log Server.log|Bots.log --grep RE [--count N] [--from now|boot] --timeout S`
@@ -128,8 +117,7 @@ The ops you need, so no turn goes to `--help`/`--ops`/README greps (item 452: 8%
 - `tools/sql-migration/wow-sql-migration next --tree <tree> --stack <slice> --db world --stream tree --slug <s>`
 - `dev-tools/wowdb2/bin/wowdb2 get <Table> --id N` / `find <Table> --where Col=V`
 - Reading source: `rg -n <symbol> <dir>` first, then at most 60 lines, **always written relative**:
-  `sed -n A,+59p`, never an absolute `A,B` (item 457: 82 refusals, 57 of them `A,B` spans of 61-80 lines,
-  each a wasted turn). Need more? Read the next `+59` window.
+  `sed -n A,+59p`, never an absolute `A,B`. Need more? Read the next `+59` window.
 </cheatsheet>
 
 <loop>
@@ -150,7 +138,7 @@ fix, then re-run the same command to prove the change.
      `--lines N` (max 5000). `--what client|db|bnetserver` reads the container's stdout instead.
    - **Bot lines are in `Bots.log`** (`INFO Bot '...'`: rests, casts, attacking, steps), which rotates
      every ~10 MiB: `logs --log Bots.log --since-boot ...` counts this boot across the rotated copies;
-     `check --since-boot <file>` does the same for every `log Bots.log` line (item 665). A plain
+     `check --since-boot <file>` does the same for every `log Bots.log` line. A plain
      `logs --log Bots.log` reads only the current file.
    - **Waiting for the game** (a bot reaching a step, a dungeon run starting): `tools/observe/observe
      <slice> wait --log Bots.log --grep '<regex>' [--count N] [--from now] --timeout 540` with the Bash
@@ -168,8 +156,8 @@ fix, then re-run the same command to prove the change.
      `shot` prints a PNG path to read. The default display is a headless container-local compositor; the
      opt-in `display wayland` mode is for a human driver and refuses the pixel/input verbs.
    - Client data questions (items, spells, quest starts): `dev-tools/wowdb2/bin/wowdb2`, not a new reader.
-   - **Script the client, do not drive it one key per turn** (item 452: 88 single key/type calls cost
-     ~13% of slice context). Write the scenario once as `docs/evidence/<set>/<name>.test` in your tree
+   - **Script the client, do not drive it one key per turn** (one key per
+     call costs a lot of context). Write the scenario once as `docs/evidence/<set>/<name>.test` in your tree
      and run `./client.sh <slice> run-test stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test`:
      one line per step (`launch`, `enter-world`, `type .go xyz ...`, `key Return`, `click @spot`,
      `wait-log '<re>' [n] [timeout]`, `console '<gm line>'`, `wait-db "<sql>" == v [timeout]`,
@@ -188,8 +176,7 @@ fix, then re-run the same command to prove the change.
    **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
    Your report is the hand-back rev in the roadmap: what you found and where (file:line, the functions, the DB
    rows), what was tried and failed, what is left, and the paths of the raw outputs you committed. A
-   follow-up run of the same item gets it in its brief (item 448 took five runs, each re-reading the
-   same code).
+   follow-up run of the same item gets it in its brief, so it does not re-read the same code.
    **No log archive is kept, so the commit in step 3 is the only record** - commit the raw outputs and write what they show into
    the hand-back *before* handing back.
 </loop>
@@ -231,5 +218,5 @@ fix, then re-run the same command to prove the change.
   What did not work, the exact error, and what it needs. Omit when nothing is blocked.
 </critical>
 
-## Hand-back and long commands (item 722)
+## Hand-back and long commands
 Your hand-back brief must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands); a missing line reads as `not-run`. A command that takes over a few minutes (a build) runs in the background (`run_in_background`) and you poll it: 10 min with no tool event kills the run (delegate's idle kill, the only automatic stop).

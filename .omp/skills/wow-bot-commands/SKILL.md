@@ -5,10 +5,7 @@ description: `.bots` GM/console commands + RBAC ids, quest-defect triage ledger,
 
 ### GM commands (`.bots`)
 
-Patch 0002 added the `.bots` command file as `src/server/scripts/Commands/cs_bots.cpp`; **commit
-`805a647d4b` (item 303, "the `.bots` command file moves into the framework's own directory") moved it
-to `src/server/game/Bots/BotCommands.cpp`**, where `class bots_commandscript : public CommandScript`
-and the `botsCommandTable` registered as `"bots"` now live. It is a TrinityCore `CommandScript` like
+It is a TrinityCore `CommandScript` like
 `.ahbot`/`.server` - bots at runtime without `Bot.Enabled` edits; fourteen RBAC permissions gate the verbs:
 
 ```
@@ -34,9 +31,8 @@ and the `botsCommandTable` registered as `"bots"` now live. It is a TrinityCore 
 
 Names are case-insensitive (`normalizePlayerName`). `create` = **dedicated game account** under
 `Bot.Test.Email`; `login` reuses `BotMgr::LoginBot`; `logout` **parks** the bot
-(`character_bot_roster.enabled = 0`, session removed by `World::UpdateSessions()`, patch 0003) until
-`.bots login`; `problems` = the ledger (patch 0039); `goal` persists to `character_bot_goal`
-(patch 0008).
+(`character_bot_roster.enabled = 0`, session removed by `World::UpdateSessions()`) until
+`.bots login`; `problems` = the ledger; `goal` persists to `character_bot_goal`.
 
 | Permission | Id | Command |
 |---|---|---|
@@ -62,9 +58,9 @@ All fourteen link to role **192** (`administrator`) = level **3** (`SEC_ADMINIST
 (problems), `2026_09_25_02_auth.sql` (gear) and `2026_09_25_03_auth.sql` (teleport/position/save),
 the auto-updater applies them; GM level 3 only.
 
-### Quest-defect triage ledger (`bot_problematic_quests`, patch 0078)
+### Quest-defect triage ledger (`bot_problematic_quests`)
 
-Patch 0078 adds the triage **`Decision`** column (`VARCHAR(32) NOT NULL DEFAULT 'undecided'`,
+the triage **`Decision`** column (`VARCHAR(32) NOT NULL DEFAULT 'undecided'`,
 `sql/updates/characters/master/2026_09_26_03_characters_bot_problem_decision.sql`);
 `BotMgr::IsKnownProblemDecision` owns its vocabulary: `undecided` (default), `not_a_defect`,
 `bot_gap`, `data_gap`, `route_artifact`, `needs_recheck`, `wont_fix`. `fixed` is separate, reserved
@@ -72,12 +68,10 @@ for a defect a shipped fix removed; a decision never touches it.
 
 `.bots problems decide …` sets one (case-insensitive, canonical).
 `.bots problems` prints the column + a `By decision:` summary beside `By reason:` (200-row cap):
-`bot_gap 9; data_gap 12; needs_recheck 3; not_a_defect 7; route_artifact 97; undecided 72`. Open
-after the 2026-09-26 pass: `route_artifact` 204, `undecided` 205, `data_gap` 24, `not_a_defect` 23,
-`bot_gap` 20, `needs_recheck` 6. Rules:
+`bot_gap 9; data_gap 12; …`. Triage rules:
 
 * `no_drop_source` 2 / `no_starter` 34 -> fixed (fix shipped / relation exists).
-* `not_takeable`-structural 22 -> patch 0067 gave it `quest_declined`.
+* `not_takeable`-structural 22 -> `quest_declined`.
 * `prereq_missing` 106 -> prerequisite rewarded by >=1 character now.
 * `quest_declined` 19 + four Exile's Reach condition-gated quests -> `not_a_defect`.
 * live `reward_rejected`/`quest_item_missing` + `prereq_missing` with prerequisite COMPLETE -> `bot_gap`.
@@ -87,7 +81,7 @@ after the 2026-09-26 pass: `route_artifact` 204, `undecided` 205, `data_gap` 24,
 
 ### Party/raid invites (`Bot.AcceptInvites`)
 
-Patch 0004: bots answer group invites clientlessly (`/invite <botname>` in-game):
+bots answer group invites clientlessly (`/invite <botname>` in-game):
 
 - `WorldSession::HandlePartyInviteOpcode` calls `sBotMgr->HandleBotGroupInvite(...)` after sending
   `SMSG_PARTY_INVITE` to the invited player.
@@ -95,11 +89,11 @@ Patch 0004: bots answer group invites clientlessly (`/invite <botname>` in-game)
   `CMSG_PARTY_INVITE_RESPONSE` (`Accept = true`) through `HandlePartyInviteResponseOpcode` (joins the
   group); `0` calls `Player::UninviteFromGroup()`, dropping it (retryable).
 - Only bot sessions (`IsBotSession()`); real players untouched.
-- `.bots invite <botname>` (patch 0004) wraps a `PartyInviteClient` + `HandlePartyInviteOpcode` for
+- `.bots invite <botname>` wraps a `PartyInviteClient` + `HandlePartyInviteOpcode` for
   the invoking player (group leader, group full, level checks), then accepts. In-game only
   (`Console::No`).
 
-### Dungeon Finder and the character's Chromie Time era (item 257)
+### Dungeon Finder and the character's Chromie Time era
 
 A character in Chromie Time may only queue the expansions its era's mask covers: `LFGMgr::GetLockedDungeons`
 marks every dungeon outside it `LFG_LOCKSTATUS_HAS_RESTRICTION`, the client greys it out, and the dungeon

@@ -3,7 +3,7 @@ name: wow-video-recon
 description: Reconstruct a quest/scenario/cutscene from a retail gameplay video when there is no sniff - fetch the video, transcribe the voice, OCR the UI, match lines to broadcast_text/ConversationLine, produce a reviewable scene spec (spec.json) and SQL drafts a slice adopts. Read before reconstructing or verifying any scripted retail event from video (allied race unlocks are once per account, so no sniffs).
 ---
 
-# video-recon: a video in, a scene spec + SQL drafts out (item 530)
+# video-recon: a video in, a scene spec + SQL drafts out
 
 `tools/video-recon/video-recon` (uv script; `--help` per command). It answers *what was said, by whom, in which
 order, after what* - **not** positions or paths (use Zygor guides + DB2 for those). Outputs go to
@@ -74,8 +74,8 @@ Commit the reviewed spec: `docs/reference/<name>/spec.json` + `media.md` (url, f
 `drafts` writes `conversation.sql` (conversation_template + conversation_actors + conversation_line_template per chain
 head, ChatType = DB2 SpeechType, ActorIdx per speaker), `creature_text.sql` (non-chain lines, Sound = SoundKit),
 `skipped.sql` (match confidence < 0.8 unless confirmed, or rejected). Triggers appear as `-- TRIGGER ...` comments
-(`UNCONFIRMED` until reviewed) - the tool never bakes in a guess. The shape was checked against item 529's hand-written
-Telogrus conversation rows (all 15 line rows identical).
+(`UNCONFIRMED` until reviewed) - the tool never bakes in a guess. The output shape matches the hand-written
+Telogrus conversation rows.
 
 A slice adopts a draft in its **own tree**: allocate the file with `tools/sql-migration/wow-sql-migration next`, copy the
 SQL to `sql/updates/world/master/`, replace the `SET @CONV_BASE/@CID_*/@CGUID_*` placeholders (zero on purpose), wire the

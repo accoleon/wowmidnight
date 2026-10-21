@@ -1,0 +1,54 @@
+/**
+ * Guidance files state the current rule, nothing else (AGENTS.md "Writing guidance"). Who asked for a rule,
+ * when, and which item, patch or run led to it belongs in the commit message and the roadmap record, never
+ * in a file a session loads: a dated quote reads as authority and an incident story as a pattern to match.
+ *
+ * Shared by the PreToolUse hook (refuses an edit that adds a marker to any guidance file) and
+ * tools/tests/guidance-prose.ts (the check.sh lint: no marker at all in the linted files).
+ */
+
+/** Every file a session loads as guidance. */
+export const GUIDANCE_PATH =
+  /^(?:CLAUDE\.md|AGENTS\.md|\.claude\/agents\/[^/]+\.md|\.omp\/skills\/[^/]+\/SKILL\.md|docs\/[^/]+\.md)$/;
+
+/** The guidance files the lint holds to zero markers. docs/*.md joins once it is cleaned. */
+export const LINTED_PATH = /^(?:CLAUDE\.md|AGENTS\.md|\.claude\/agents\/[^/]+\.md|\.omp\/skills\/[^/]+\/SKILL\.md)$/;
+
+const MARKERS: RegExp[] = [
+  /\b[Uu]ser(?: decision| steering)?,? \d{4}-\d{2}-\d{2}/g, // (user 2026-10-19: "...")
+  /\(user\b[,:]/g, //                                           (user: "...")
+  /\b[Ii]tems? #?\d{2,4}\b/g, //                                item 571, items 687/735
+  /(?<![\w&/-])#\d{2,4}\b/g, //                                 #571
+  /\b[Pp]atch(?:es)? 0\d{3}\b/g, //                             patch 0078
+  /\b[Rr]uns? \d+(?:-\d+)?\b/g, //                              run 1, runs 2-7
+  /\b20\d{2}-\d{2}-\d{2}\b/g, //                                any ISO date
+];
+
+/** Every history marker in `text`, in order of the patterns above. */
+export function markers(text: string): string[] {
+  const out: string[] = [];
+  for (const re of MARKERS) for (const m of text.matchAll(re)) out.push(m[0]);
+  return out;
+}
+
+/** The markers `after` has beyond those already in `before` (a multiset difference). */
+export function addedMarkers(before: string, after: string): string[] {
+  const have = new Map<string, number>();
+  for (const m of markers(before)) have.set(m, (have.get(m) ?? 0) + 1);
+  const added: string[] = [];
+  for (const m of markers(after)) {
+    const n = have.get(m) ?? 0;
+    if (n > 0) have.set(m, n - 1);
+    else added.push(m);
+  }
+  return added;
+}
+
+export function guidanceRefusal(rel: string, added: string[]): string {
+  const shown = [...new Set(added)].slice(0, 5).map((m) => `"${m}"`).join(", ");
+  return (
+    `guidance-guard: ${rel} states the current rule only; this edit adds ${shown}. Write the rule itself, ` +
+    `present tense, without the date, item/patch/run number, user quote or incident story - that history ` +
+    `goes in the commit message or the roadmap record (AGENTS.md "Writing guidance").`
+  );
+}

@@ -3,7 +3,7 @@ name: wow-bot-goals-questing
 description: `BotGoal` goals + the M1/M2 questing strategy (Zygor route tables, guide compiler, route/frontier). Read when changing bot goal routing or questing behaviour.
 ---
 
-### Bot goals (`BotGoal`, patches 0007/0008)
+### Bot goals (`BotGoal`)
 
 Every bot pursues one **overarching goal** (`enum class BotGoal`,
 `src/server/game/Bots/BotMgr.h`) that decides what its AI does:
@@ -38,9 +38,9 @@ case-insensitive), walks the group, picks live bot sessions (`WorldSession::IsBo
 (`CHAT_MSG_PARTY`/`CHAT_MSG_RAID`) reading `My current goal is <goal>.` Only bots grouped with the
 speaker answer; `.bots list` also prints each bot's goal.
 
-### Questing strategy (M1 + M2, 2026-09-24)
+### Questing strategy
 
-Patch 0009 adds `BotGoal::Questing` and a `BotQuestMgr` controller walking a hard-coded server-side
+`BotGoal::Questing` and a `BotQuestMgr` controller walking a hard-coded server-side
 route (M1); full design and roadmap in
 [`docs/bot-questing-strategy.md`](../../../docs/bot-questing-strategy.md).
 
@@ -57,13 +57,11 @@ route (M1); full design and roadmap in
 - Milestones: **M0** compiler/schema -> **M1** hand-authored Northshire route -> **M2**
   compiler-driven racial-start route -> **M3** generic objective engine + fallback -> **M4**
   travel/class combat -> **M5** group/multibox -> **M6** endgame + raiding/dungeoning/pvping goals.
-- **M1 (patch 0009):** `BotQuestMgr` drives the real quest-giver handlers with synthetic packets
+- *`BotQuestMgr` drives the real quest-giver handlers with synthetic packets
   (`CMSG_QUEST_GIVER_ACCEPT_QUEST` / `CMSG_QUEST_GIVER_CHOOSE_REWARD`), moves with `MotionMaster`,
   faces targets (`SetInFront`); the hard-coded Northshire route is 28766 -> 28774.
   `Bot.Questing.Enabled` gates it; `.bots goal <name> questing` (alias `quest`) selects it.
-- **M2 (patch 0010):** the Zygor compiler output (841 guides / 147,862 steps then; **645 guides**
-  now after a re-import collapsed variant keys, and since patch 0064 every one is selectable) is
-  imported into `characters.bot_guide_step` by
+- the Zygor compiler output is imported into `characters.bot_guide_step` by
   `local_sql_fixes/characters/2026_09_24_01_..._bot_guide_step.sql` + `...02_..._bot_guide_map.sql`
   (tables + race/class/level -> guide mapping). `BotGuideMgr` loads them, `BotQuestMgr` executes the
   route via the real handlers, skipping untakeable class/race variants. Live: Botwarrior ran
@@ -73,9 +71,9 @@ route (M1); full design and roadmap in
   `PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME` is unset - `Player::CanNeverSee` then returns
   `true` for **every** object, so a bot could path to a creature but never select or attack it.
   `WorldSession::HandlePlayerLogin` sets the flag for `IsBotSession()`.
-- **Route history (item 485, `bot_route_history`, characters DB):** one row per guide-route exit,
+- **Route history (`bot_route_history`, characters DB):** one row per guide-route exit,
   written async by `BotQuestMgr::WriteRouteExit`. `exit_reason`: `next_chain` (Zygor `next`),
-  `reselect` (no successor, another guide chosen), `park` (nothing fits), `fatal_leave` (item 118),
+  `reselect` (no successor, another guide chosen), `park` (nothing fits), `fatal_leave` (the bot left a route it cannot run),
   `travel_reselect` (cross-map arrival re-selected an on-map guide), `logout` (`StopBot`),
   `goal_change` (queued by `OnGoalChange`, written on the bot's tick by `ConsumeGoalChange`).
   `xp_*` = total XP across levels; `active_ms` = wall time on the route minus `travel_ms`;
@@ -90,7 +88,7 @@ route (M1); full design and roadmap in
   ```
   The `HAVING` floor matters: a route with seconds of `active_ms` divides into millions of xp/h.
 
-### Dungeon guides (item 49's guide slice, patches 0190-0197)
+### Dungeon guides
 
 The Zygor **dungeon** bodies (`Dungeon Guides\...`, parsed from every guide file, not a
 `Dungeons`-only one) compile into the same `bot_guide_step` table behind a new
@@ -101,7 +99,7 @@ guide by the *instance map* the party stands on, not by the leveling route; `Bot
 
 Data contract, when the compiler is next touched:
 
-- **A boss row's `npc_id` is resolved from its name where Zygor names none.** `kill 1 X##7079` carries
+- **A boss row's `npc_id` is resolved from its name where Zygor names none.** `kill 1 X##<npc>` carries
   the entry verbatim, but the outcome line `Defeat X |scenariogoal 24959` carries none and a
   summon-only event boss (Gnomeregan's `Grubbis`, 7361) has no id-bearing line at all. A NULL `npc_id`
   makes the row un-killable (`BotDungeonMgr::GuideStepDone` kill-gates only through
@@ -121,7 +119,6 @@ Data contract, when the compiler is next touched:
 
 Runtime policies that bite: `Bot.Dungeon.GuideChat` speaks the step and the role-addressed tactics
 (one speaker per role, the tank is the voice); `Bot.Dungeon.GuideWalkTimeoutSeconds` bounds a step
-with no progress; `Bot.Dungeon.MaxPackSize` decides which boss rooms can be opened at all (a room of
-5 now opens at the default 5, but a 6-14 creature room still refuses every pull - 21 984 pass-overs in
-one run at the old default 3, and the boss's step then times out at 8 yd; the cluster, not the cap, is
-roadmap item 206).
+with no progress; `Bot.Dungeon.MaxPackSize` decides which boss rooms can be opened at all (a room larger
+than the cap refuses every pull and the boss's step then times out at 8 yd - an open defect in pack
+clustering, not the cap).

@@ -6,7 +6,7 @@ import { bashRefusal, bigDocHint, CHEAPER, oversizeBytes } from "../../../tools/
  * what to run instead. Read-only posture: it only refuses; it never rewrites a command.
  *
  * Two families: the bash rules below (five of them) and the `read` rules that follow them: one
- * refuses a whole-file read of a >100 KB record (`docs/history/`'s archives) without a range, and
+ * refuses a whole-file read of a >100 KB file without a range, and
  * one warns (never blocks) on a whole-file read of a known-big working document that has a cheaper
  * entry point - `docs/{dev-stacks,traps,build-tooling,operations}.md` - see `BIG_DOC_HINTS`.
  *
@@ -52,10 +52,8 @@ export default function hook(pi: HookAPI): void {
           block: true,
           reason:
             `noise-guard: ${Math.round(size / 1024)} KB. A whole-file read of a record this size spends ` +
-            `thousands of tokens on history. Read a range (\`path:120-140\`, \`path:raw:120-140\`, ` +
-            `\`path:-60\`), grep for the fact you want, or start at \`docs/history/README.md\` - it ` +
-            `lists every file here with what it is. A roadmap record's \`L<n>\`/\`D<n>\` pointer names ` +
-            `the archive line to read (\`roadmap show <#>\`).`,
+            `thousands of tokens. Read a range (\`path:120-140\`, \`path:raw:120-140\`, ` +
+            `\`path:-60\`), or grep for the fact you want.`,
         };
       }
       // Not a record too big to read whole, but a whole-file read of a known-big *working* document

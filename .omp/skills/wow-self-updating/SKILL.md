@@ -5,16 +5,16 @@ description: Self-updating scripts — TrinityCore code/image, image build, TDB 
 
 ## Self-updating
 
-Four idempotent streams; only the client-patch stream touches `data/` (item 534: snapshot + stamp).
+Four idempotent streams; only the client-patch stream touches `data/`.
 
 **One command for a client patch / core update: `tools/selfupdate/selfupdate [--dry-run] [--stop-live]`** - one
 `ok|skip|do` line per step, safe to re-run: client refresh (skip when `./client` == the Steam build) -> extract
 image (`trinitycore/trinitycore:extract-<build>` == the source ref, default `exp/mmapsfast535` = upstream + the fast
-tools, else `build-trinitycore.sh --no-framework --rev <sha>`; item 535) -> extract (reflink snapshot
+tools, else `build-trinitycore.sh --no-framework --rev <sha>`) -> extract (reflink snapshot
 `data.pre-<old build>`, `mapextractor_fast -t 8`, incremental `mmaps_generator_fast` from the snapshot's
 `mmaps/.inputs.tsv`, DB2 layout gate, `jdupes -B` dedupe, fs delta) ->
 `stack.sh template --client-only`. It then prints the manual remainder: the bots rebase (`framework/work.sh rebase`
-in the main checkout, then `publish`, the image build and promotion - no slice, no roadmap item; user 2026-10-20), `./update-client.sh --check` for lagging
+in the main checkout, then `publish`, the image build and promotion - no slice, no roadmap item), `./update-client.sh --check` for lagging
 constants, promotion, and an explicit `./stack.sh template` for the DB template.
 
 ### 1. TrinityCore code + image — `./update-trinitycore.sh`
@@ -100,7 +100,7 @@ number works too): `build=70391`, `previous_build=`, `extractor_image=`, `extrac
 `mmaps_mode=` (incremental|full|stock), `mmaps_prev=`, `mmaps_incremental=reused=N built=M`, `layout_gate=`, `extracted=`, `snapshot=`. Write one by
 hand with `printf 'build=70391\n' > data/BUILD`. The default extractor image is `extract-<build>`
 (`vanilla-image.sh [--ref REF] [--vanilla]`; the framework `:local` image is the old core after a core update).
-**Base rule (item 534 gap 11):** the extract ref must sit on the current `origin/master` (a core update changes
+**Base rule:** the extract ref must sit on the current `origin/master` (a core update changes
 map_extractor + the DB2 structures). When `merge-base <ref> origin/master` != origin/master, the image build rebases the ref's
 own commits onto origin/master in a scratch worktree (`$REBASE_SCRATCH`, default `<runtime>/mmapbench/rebase-<ref>-<up>`;
 the trinitycore checkout, its HEAD and `bots` are never touched) and builds from the result. Decision: the original ref stays

@@ -3,7 +3,7 @@ name: wow-client-rpc
 description: Read a real game client's state (target, quest log, LFG, scenario, anything addon Lua can see) and run secure fixed actions from the GM console via `.wth`, with the answer as one JSON line in Server.log - no screenshot, OCR, typing or /reload. Read before any client-side acceptance, any check of "what does the client see", or before adding a new client query or protected action.
 ---
 
-# `.wth` - asking the client directly (item 560)
+# `.wth` - asking the client directly
 
 A worldserver GM command sends the client an addon message, the WowTestHarness `RPC.lua` module (or,
 for protected actions, the secure carrier) answers, and the worldserver writes **one** line:
@@ -13,10 +13,9 @@ INFO WTH reply req=<id> player=<char> ok=<0|1> json=<compact json>
 ```
 
 That line is the evidence. A script asserts on it and exits non-zero on a mismatch; an agent reports
-**the exit status and the reply lines**, never its own reading of a picture (the reason item 559 exists:
-subagents misread and misreported screenshot results). Measured design + taint findings:
-`docs/history/client-rpc-559-2026-10-15.md`, roadmap 560, and the 13-case acceptance script
-`docs/evidence/wth-rpc-560/roundtrip.sh` in the `bots` tree (the worked example for everything below).
+**the exit status and the reply lines**, never its own reading of a picture (a screenshot read is easy to misread and misreport). The
+acceptance script `docs/evidence/wth-rpc-560/roundtrip.sh` in the `bots` tree is the worked example for
+everything below.
 
 ## Which tool for which question
 
@@ -46,8 +45,8 @@ stacks/active/<s>/addon-wip [--block <WthSecure.lua copy>]` (a slice cannot writ
 
 Live: the commands exist (RBAC 1021, GM level 3), but they answer only for a client running
 `RPC.lua` - the human's own client needs the current `tools/client-testing/addons/WowTestHarness` in its
-`Interface/AddOns`. The RPC harness may drive slice clients and the human's live GM client (user, 2026-10-16: "slice + live (GM),
-since my client meant for trinitycore _is_ specific for trinitycore development"); `.wth do` needs the secure
+`Interface/AddOns`. The RPC harness may drive slice clients and the human's live GM client (that client is
+dedicated to TrinityCore development); `.wth do` needs the secure
 carrier, which a client has only when launched with `--mods Interface`. Every `.wth` request is an action in the human's session on live, so ask first.
 
 ## The round trip
@@ -106,8 +105,8 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
   call raises ADDON_ACTION_FORBIDDEN, which `pcall` does **not** catch and which can put Blizzard's
   "blocked" popup on screen. Never call a protected function through `eval`; use `.wth do`.
 - **There is no secure eval.** `loadstring`, `RunScript` and `securecallfunction` of a loaded chunk
-  taint execution even inside the carrier (`*** ForceTaint_Strong ***`), so a `seval` verb was built,
-  measured and removed (user, 2026-10-15). Every protected action is a reviewed fixed verb.
+  taint execution even inside the carrier (`*** ForceTaint_Strong ***`), so there is no `seval` verb.
+  Every protected action is a reviewed fixed verb.
 - **Not in world, no answer.** Glue screens (login, realm, character list) have no addon channel.
 
 ## Adding a query or an action
@@ -130,7 +129,7 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 ## Known noise
 
 - Every `.wth do` reply reaches the server twice: the secure carrier is loaded in two separate Lua
-  states (item 560, measured by per-load env tokens; no Lua-side discriminator found). The server drops
+  states (no Lua-side discriminator exists). The server drops
   the repeat of a just-completed id (30 s) at DEBUG only, so a `WARN WTH dropped reply ... not issued`
   now means a genuinely unissued id.
 - A worldserver restart drops the client: `launch` + `enter-world` again (the addon stays installed).
@@ -139,4 +138,4 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 
 State the command, the req id and the verbatim `WTH reply` line (or the script's exit status + the path
 of its output file). "The screenshot shows ..." is not evidence when a `.wth` read could answer the
-question. Item 563 turns this into `.test` `expect` steps.
+question.
