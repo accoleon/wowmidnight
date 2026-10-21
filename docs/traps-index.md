@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-76 records: 16 guard, 37 advisory, 23 enforced.
+79 records: 16 guard, 40 advisory, 23 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -52,7 +52,9 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `.omp/tools/lib/subagent_guard.ts` | — |
 | `slice-own-tree-sql` | Slice SQL mounts and the updater | guard | `dev-loop.sh` | — |
 | `dungeon-era-chromietime` | Bot rotation ladders and the dungeon finder | advisory | — | — |
+| `lfg-teleport-result-6` | Bot rotation ladders and the dungeon finder | advisory | — | — |
 | `bot-sessions-packet-noise` | Bot sessions and packet noise | advisory | — | — |
+| `clientless-human-session` | Bot sessions and packet noise | advisory | — | — |
 | `uimap-position-areaid-continent` | Bot travel router and TC map lookups | advisory | — | — |
 | `bot-route-cursor-cache` | Bots as saved characters | advisory | — | — |
 | `bots-saved-characters` | Bots as saved characters | advisory | — | — |
@@ -65,6 +67,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
+| `connect-to-advertised-port` | Container, stack and agent lifecycle | advisory | — | — |
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |
 | `dockerd-sigkill` | Container, stack and agent lifecycle | advisory | — | — |
 | `slice-run-without-analysis` | Container, stack and agent lifecycle | advisory | — | — |

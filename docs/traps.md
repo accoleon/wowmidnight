@@ -36,6 +36,9 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Bot rotation ladders and the dungeon finder
 
+- **`Result: 6` on an LFG teleport does not mean the party failed to enter.** `LFGMgr::TeleportPlayer` takes
+  its `else` branch (`LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` = 6, `SMSG_LFG_TELEPORT_DENIED reason: 6`) when
+  the member is already on the dungeon's map; a first teleport from another map logs `Result: 0`.
 - **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** Symptom:
   `Only 0/5 bots could be seated for the dungeon <id> queue: … 5 outside its era`. A Classic dungeon
   needs `cata` (record 5, mask `0x9`); `.bots chromietime <bot> classic` is refused. The era/mask
@@ -75,6 +78,9 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Container, stack and agent lifecycle
 
+- **The advertised world port must equal the published host port.** `SMSG_CONNECT_TO` sends
+  `auth.realmlist.address` + `WorldServerPort`; a remapped compose port the realmlist does not advertise
+  leaves the client stuck after character select.
 - **After a dockerd kill or restart, bnetserver can hold a dead auth pool.** Both trinitycore services
   carry `restart: always`, but the daemon restarts containers in any order, so bnetserver can reach
   MySQL before it is ready: `[2013] Lost connection to MySQL server` with no `DatabasePool 'auth' opened`
@@ -253,6 +259,11 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
 
 ## Bot sessions and packet noise
 
+- **A clientless human session needs a socket.** To test a human-side path without a client, build a
+  `WorldSession` on the public `shared_ptr<WorldSocket>` ctor over a connected loopback socket pair, register
+  it with `sWorld->AddSession`, and drive `WorldSession::HandleBotPlayerLogin(guid)`. A socket-less session
+  not flagged `IsBotSession()` is deleted by `World::UpdateSessions` on its first pass; never
+  `SetBotSession(true)` for it. It is not in `BotMgr::_botSessions`, so no `BotAI` ticks it.
 - **Bot sessions never receive packets**, so code depending on a client ack (the
   `SMSG_CONNECT_TO`/`CMSG_RESUME_COMMS` handshake) is bypassed — the login path is the post-handshake
   `HandlePlayerLogin`.
