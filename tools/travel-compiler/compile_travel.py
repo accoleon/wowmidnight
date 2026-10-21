@@ -672,12 +672,13 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         rows.append(row)
         meta[id(row)] = (e, zone, S, m)
         stats["emitted_kind:%d" % kind] += 1
-    # item 748: one object (same kind, ref, source) serving several destinations with no destination-verified spell
+    # item 748: one object (same kind, ref, source, gate and faction) serving several destinations with no destination-verified spell
     # per edge cannot choose between them: reject the unverified ones.
     groups = defaultdict(list)
     for row in rows:
         if row.kind in (1, 2) and row.ref_type in (REF_TYPE["gameobject"], REF_TYPE["creature"]):
-            groups[(row.kind, row.ref_type, row.ref_id, row.src)].append(row)
+            groups[(row.kind, row.ref_type, row.ref_id, row.src, json.dumps(row.gate, sort_keys=True, default=str),
+                    row.faction)].append(row)
     gone = set()
     for grp in groups.values():
         dsts = []

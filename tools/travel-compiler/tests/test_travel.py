@@ -1185,9 +1185,9 @@ def test_one_object_several_destinations_without_a_verified_spell_is_rejected():
         def resolve(self, node):
             return node.pt
 
-    def edge(n, dst, title="Click the Portal and enter"):
+    def edge(n, dst, title="Click the Portal and enter", faction=0):
         return NS(skip=None, kind_hint="portal", title=title, src=NS(zone="Z", pt=(0, 100.0, 100.0)),
-                  dst=NS(zone="Y", pt=dst), spell=None, item=None, two_way=False, faction=0, cost=0,
+                  dst=NS(zone="Y", pt=dst), spell=None, item=None, two_way=False, faction=faction, cost=0,
                   src_line="f:%d" % n, text="t%d" % n)
 
     f = DB.Facts()
@@ -1197,6 +1197,14 @@ def test_one_object_several_destinations_without_a_verified_spell_is_rejected():
     rows, drops = out[0], out[1]
     assert rows == [] and {d[0] for d in drops} == {"one object, several destinations, no choice"} and len(drops) == 3
     assert out[2]["emitted_kind:1"] == 0
+    # the same destinations picked by a different faction (or a different gate) are not a missing choice
+    f2 = DB.Facts()
+    f2.gameobjects.add(0, 100.0, 100.0, (244516, None))
+    fac = [edge(1, (1, 0.0, 0.0), faction=1), edge(2, (1, 5000.0, 0.0), faction=2)]
+    out = T.compile_edges(fac, [None] * 2, [()] * 2, Res(), T.Matcher(f2, T.Radii(), FakeCG), None)
+    assert len(out[0]) == 2
+    gated = T.compile_edges(edges[:2], [[("a",)], [("b",)]], [()] * 2, Res(), T.Matcher(f2, T.Radii(), FakeCG), None)
+    assert len(gated[0]) == 2
     # one destination only (two sources within 50 yd) keeps the rows; a verified spell keeps every destination
     out = T.compile_edges([edges[1], edges[2]], [None] * 2, [()] * 2, Res(), T.Matcher(f, T.Radii(), FakeCG), None)
     assert len(out[0]) == 2
