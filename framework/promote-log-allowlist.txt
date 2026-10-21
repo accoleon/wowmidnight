@@ -61,3 +61,11 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # NOT benign: item 760 finds the caller and REMOVES these lines.
 ^MoveSplineInitArgs::Validate: expression 'velocity >= 0\.01f \|\| \(flags\.Parabolic && parabolic_amplitude != 0\.0f\)' failed for 
 ^MoveSplineInitArgs::Validate: expression '_checkPathLengths\(\)' failed for 
+
+# Added 2026-10-20 (item 757 promote watch). Every hearthstone bind (innkeeper SendBindPoint -> spell 3286)
+# logs this: 3286's effect 1 triggers 368737, which the 12.x client data does not carry; effect 0 (Bind)
+# still sets the homebind. Players' binds log it too.
+^Spell::EffectTriggerSpell spell 3286 tried to trigger unknown spell 368737$
+# Conversation.cpp: core conversation data gaps (seen on live 2026-10-18 before item 757, and after).
+^Attempted to start conversation \(Id: [0-9]+\) multiple times\.$
+^Failed to create conversation \(Id: [0-9]+\) due to missing actor \(Idx: [0-9]+\)\.$
