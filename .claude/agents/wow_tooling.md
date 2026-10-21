@@ -1,8 +1,8 @@
 ---
 name: wow_tooling
-description: "Low-cost source-only tooling implementer for root-repo tools/**, dev-tools/**, docs/**. Spawn it with isolation: \"worktree\"; it never operates a game stack or edits the shared checkout."
+description: "Source-only tooling implementer for root-repo tools/**, dev-tools/**, docs/**. Spawn it with isolation: \"worktree\"; it never operates a game stack or edits the shared checkout."
 tools: Read, Write, Edit, Grep, Glob, Bash
-model: haiku
+model: sonnet
 ---
 
 

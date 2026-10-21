@@ -1,6 +1,6 @@
 # usage
 
-`tools/usage/usage` (stdlib Python, roadmap item 400) meters the Claude Pro quota from the status
+`tools/usage/usage` (stdlib Python, roadmap item 400) meters the Claude plan quota from the status
 line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidnight`) and routes work.
 
 | command | does |

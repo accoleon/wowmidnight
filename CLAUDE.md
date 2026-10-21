@@ -10,93 +10,50 @@ noisy and live-surface shapes, with the cheaper route in the reason. The main on
 `tools/framework/framework` (integration/promotion/prune/cores), `tools/sql-migration/wow-sql-migration`,
 `tools/bot-config/wow-bot-config`, `dev-tools/wowdb2/bin/wowdb2`, `tools/delegate/delegate`.
 
-A name only the history still uses: `wow_stack`/`wow_live`/`wow_client`/`wow_framework`/… are the omp/pi
-wrappers over those same CLIs, `xd://`/`local://`/`artifact://` are omp URL schemes (a scratchpad file
-here), and `task`/`isolated: true` are omp/pi delegation (here: `tools/delegate/delegate`, or the Agent
-tool with `isolation: "worktree"`).
+Docs written for the omp/pi harness name its wrappers over these same CLIs: the
+`wow_stack`/`wow_live`/`wow_client`/`wow_framework`/… devices (`xd://…`), `local://`/`artifact://` files
+(here: a scratchpad file), and `task`/`isolated: true` delegation (here: the Agent tool with
+`isolation: "worktree"`, or `/dispatch`).
 
 Human-only views (never in the model's context): `/roadmap`, `/wstatus`, `/traps` (the
 `.claude/skills/wow-ui` mod) and the status line (`tools/hooks/statusline.sh`: live-vs-`bots` drift,
-active slices, open items). Do not re-run those for the human; fetch single records on demand instead.
+active slices, open items, quota). Do not re-run those for the human; fetch single records on demand instead.
 
-## Reporting and corrections
+## Reporting
 
-- **Times to the user are local, labelled PDT**: the live DB's `NOW()` and every roadmap
-  stamp are UTC - convert (UTC-7).
+- **Times to the user are local (America/Los_Angeles), labelled PDT or PST**: the live DB's `NOW()` and
+  every roadmap stamp are UTC - convert.
 
-## Cost routing
+## Delegation and cost
 
-The human is on Claude Max 5x. Claude tokens are still the budget, a
-full day of work is the goal. `usage` percentages are of the current plan's windows; the per-run 5h figures
-recorded under the old Pro plan read about 5x larger than the same run costs now.
+The human is on Claude Max 5x: Claude tokens are the budget, a full day of work is the goal, and quota
+that resets unused is wasted. The status line shows the 5h and weekly quota; read `tools/usage/usage now`
+only when it is near a limit.
 
-- **Route by quota left and burn rate** : before
-  every delegation or model choice, read `tools/usage/usage now` (5h % + reset, weekly % + reset) and
-  `tools/usage/usage route <est>` (`tooling`, `followup`, `slice` or a percent), and say the reading and
-  the choice in one line. **Default to a Claude subagent** (`wow_slice`, `wow_tooling`; sonnet when the
-  task needs judgement) whenever quota is left and the projected rate of use fits before the reset;
-  quota that resets unused is wasted. **Use deepseek only when** the projection (current % + the queued
-  work's estimate) would hit the 5h or weekly limit before it resets.
-- **The deepseek route** (the overflow valve): `tools/delegate/delegate <agent> "<brief>"` - pi on
-  `deepseek/deepseek-flash` (~$0.001/turn, billed outside Claude). Run it with Bash
-  `run_in_background: true` and `timeout` unset; you are notified when it ends and read only its
-  report. `--thinking high` for a debugging brief; `--model` to pick another pi model.
-- **The Claude background route**: `tools/delegate/delegate --route claude --item N <agent>` -
-  a background `claude -p` on `~/.claude-personal` (agent `.claude/agents/<agent>.md`, model = `--model`,
-  else the agent's, else sonnet), billed to the Max plan, run with `run_in_background: true`. It takes
-  **no task text**: the task is the item's brief, `tools/roadmap/roadmap brief show N` (versioned in
-  `item_briefs`; `brief set N --file F`, `edit`, `log`); delegate refuses to launch (exit 2) without
-  one. The run saves its hand-back as
-  the next rev (`--source handback`); read that, not the transcript, to brief the follow-up. It runs
-  with `bypassPermissions` (an allow-list miss in `-p` stalls silently); the PreToolUse
-  hook still enforces the contract, `wow_tooling` is refused without a worktree `--cwd`, and any denial
-  heads the report and lands in `item_runs.denials`. The row records the exact `model_id` and the
-  per-model split (`roadmap cost --by-model`).
-- **Fire-and-forget dispatch**: grill + write the brief in the main session, `roadmap dispatch ready N
-  --agent A --model M` once the user confirms, then tell them `/dispatch N` and stop - the run is detached
-  (`roadmap dispatch launch`, quota-gated, 3 at once) and returns as `review`/`failed` with a popup (the reviewing session reviews it critically, puts the findings to the user
-  in one AskUserQuestion naming the item, and only on their `Approve…` runs `roadmap queue add N` - the hook refuses it
-  otherwise; the merge queue `tools/queue/drain` lands it with the slice's stack still held - no reap, no manual
-  integrate; nothing is enqueued unreviewed; the session then waits on `roadmap queue wait N` in the background and
-  reports landed/failed - the drainer itself tells no session); flow in
-  `.omp/skills/wow-roadmap/SKILL.md`.
-- **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
-  its expected output, what not to touch. A vague brief costs a second run and a review. the **source map** (file:line and function names in the source core, located by the main
-  session with `rg`)
-- **Every delegated run names its item**: `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
-  PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
-  the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
-  work is marked too: a prompt naming one open item (`item N`/`#N`/`work on N`/a bare open number) opens or
-  resumes its `main` segment and closes the session's other ones (UserPromptSubmit hook), SessionEnd
-  closes them, and `record` with no mark rebuilds one from the transcript + quota history. The run's end is
-  marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id>` rewrites the item's
-  `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
-  integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
-- **`work on N` on a `ready-for-review` item makes this session its critical reviewer**:
-  The claim (`reviewing`) is a review, not a hand-off: read *all* of it - the hand-back, the diff, the
-  run's own logs/traces/outputs, the evidence set, the acceptance command's real output - and drive it to one
-  of two proven verdicts against the item's Done-when: **solved** (every claim traced to raw evidence, baseline
-  valid, acceptance unchanged) -> `Approve…`, or **needs better guidance** (name what the brief missed or got
-  wrong, with the evidence that shows it) -> `Re-brief` with that guidance. "Looks fine" is not a verdict;
-  a claim you could not trace is a finding. Method: `wow-roadmap` skill, step 5.
-  **Assume nothing - not success, not failure**: `review`/`failed`, the hand-back, `acceptance: pass` and every
-  count in them are the run's *claims*, written by the model under review. Rebuild
-  what actually happened from sources the model could not author: the run's transcript (`Transcript:` /
-  `## Run timeline` in the hand-back; `~/.cache/wowmidnight/delegate/*-<agent>.jsonl`) - which tool calls
-  ran, their real outputs, where the wall time went (idle sleeps/waits vs work) - the slice's own
-  `Server.log`/`Bots.log` (`tools/observe/observe <slice> logs --match count --grep RE`), and the branch's
-  code (`git show`). A number in the evidence that no tool output in the transcript produced is fabricated
-  until shown otherwise, and the review says so; a run that mostly waited is reported as such, whatever its
-  hand-back says.
-- **Up to 3 slices active at once**: The quota routing above still applies to each launch, and each slice 
-  still holds a datadir and three containers.
-- **One item per main session**: every turn re-sends the whole conversation, and turns at >=250k context 
-  were 29% of main turns but 57% of main context (`tools/usage/transcript-audit --main --turns`). When an 
-  item lands, end the session and start the next item fresh; the roadmap record is the hand-off. Work still
-  running in the background (a slice awaiting review/promote) is the exception - finish it first, then say the session should end.
-- **Verify a command by exit status and a grep**, not by reading whole outputs back. That rule is for
-  *your own* commands, never a substitute for **reviewing a delegate's run**. A review opens the run's own 
-  outputs - the failing cases, their routes/traces/logs - and re-checks the comparison's **baseline** 
-  (is the reference itself measured with today's inputs and fixes?) before reading the run's conclusions
-  or the record's framing; it tests the next hypothesis offline before any rerun (`wow-roadmap` skill, review step). 
-  `git show --stat` and the reported evidence lines are where a review starts, not what it is.
+| route | when | how |
+|---|---|---|
+| Agent tool, in session | short work this session waits on: a search, a tooling change, a slice check | `Explore`, `wow_tooling` (with `isolation: "worktree"`), `wow_slice`; the model is the agent file's |
+| `/dispatch N` | a briefed item run | grill the user, write the brief, run `roadmap dispatch ready N --agent A --model M` once the user confirms, tell them to type `/dispatch N`, and stop - the human launches it (the `wow-roadmap` skill) |
+| deepseek | only when the quota would run out before it resets | `tools/delegate/delegate --item N <agent> "<brief>"` with Bash `run_in_background: true` and `timeout` unset; read only its report. `--thinking high` for a debugging brief |
+
+- **Write the brief so the executor cannot guess**: the goal, the files, the source map (file:line and
+  function names in the source core, located with `rg`), the acceptance command and its expected output,
+  and what not to touch. A vague brief costs a second run and a review.
+- **Every delegated run names its item**: `delegate --item N`, and `item N`/`#N` in a `wow_*` Agent call's
+  description; the PreToolUse hook refuses one without it. The hooks record the run's quota marks and
+  hand-back themselves.
+- **Reviewing a run** (`work on N` on a `ready-for-review` item, or a `dispatch=review` popup): this session
+  is the item's critical reviewer. The hand-back, its `acceptance: pass` and every count in it are claims by
+  the model under review; trace each one to sources it could not author - the run's transcript, the slice's
+  raw logs, the branch's code - re-check the comparison's baseline, and check whether the run changed its own
+  acceptance. A claim that cannot be traced is a finding. End with one verdict against the item's Done-when:
+  **solved** -> an `Approve…` digest question naming the item; **needs better guidance** -> `Re-brief` with
+  what the brief missed. Only on the user's `Approve…`, run `roadmap queue add N` (the hook refuses it
+  otherwise), wait on `roadmap queue wait N` in the background, and report landed/failed. Method: the
+  `wow-roadmap` skill, step 5.
+- **Verify your own commands by exit status and a grep**, not by reading whole outputs back. This never
+  replaces opening a delegate's own outputs in a review.
+- **Up to 3 slices active at once**; each holds a datadir and three containers.
+- **One item per main session**: every turn re-sends the whole conversation, so a long session makes every
+  turn dearer. When an item lands, say the session should end; the roadmap record is the hand-off. Work
+  still running in the background (a slice awaiting review/promote) is finished first.
