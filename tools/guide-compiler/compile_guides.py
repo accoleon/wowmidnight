@@ -54,6 +54,8 @@ RXP_ACTION_RE = re.compile(r"^\.([a-zA-Z][a-zA-Z0-9]*)\s*(.*)$")
 ZYP_QID_RE = re.compile(r"##\s*(\d+)")
 ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
 ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
+# Item 777: Zygor's level gate - `Reach Level 86 |ding 86`, or a line that is `ding 50` alone.
+ZYP_DING_RE = re.compile(r"\|ding\s+(\d+)\b|^ding\s+(\d+)\s*(?:\||$)")
 RXP_GOTO_RE = re.compile(r"^\.goto\s+(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
 RXP_ZONE_RE = re.compile(r"^\.zone\s+(-?\d+)")
 RXP_MOB_RE = re.compile(r"^\.mob\s+(.+)$")
@@ -959,6 +961,16 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 rec["npc_name"], leftover = split_zygor_name(rec["npc_name"])
                 if leftover:
                     rec["guide_text"] = leftover
+            # Item 777: a level gate (`Reach Level 86 |ding 86`, bare `ding 50`) is its own `ding`
+            # step - the bot grinds to `ding_level` before the next step. It keeps the step's
+            # `|goto` when the block has one; with none the runtime grinds where the bot is.
+            dm = ZYP_DING_RE.search(s) if action == "objective" else None
+            if dm:
+                action = rec["action"] = "ding"
+                rec["ding_level"] = int(dm.group(1) or dm.group(2))
+                if rec["coords"] is None:
+                    rec["coords"] = coords = block_coords
+                stats["ding_steps"] += 1
             # Drop pure-prose "objective" steps that carry no quest, target or map.
             # A `click` step is never dropped here: its object is its target.
             if action == "objective" and not (qid or coords or rec["npc_id"]):
@@ -4236,12 +4248,14 @@ def step_insert_sql(i, r):
     )
     if r.get("instance_map") is None:
         # Item 746: the step's resolved UiMap (the router's destination UiMap) and its travel options.
-        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future"
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d"
+        # Item 777: `ding_level` - the level a `ding` step grinds to (NULL on every other row).
+        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level"
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
-                 sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0)
+                 sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
+                 sqlq(r.get("ding_level")))
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

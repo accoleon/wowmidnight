@@ -289,10 +289,10 @@ def test_sql_emission():
     assert sum(l.startswith("TRUNCATE TABLE bot_guide_step;") for l in lines) == 1
     inserts = [l for l in lines if l.startswith("INSERT INTO bot_guide_step")]
     assert len(inserts) == 3
-    assert inserts[0].count("map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future) VALUES") == 1
+    assert inserts[0].count("map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level) VALUES") == 1
     assert "O''Brien" in inserts[0] or "O\\'Brien" in inserts[0]
-    assert inserts[0].rstrip().endswith("2297,NULL,'zone',0,1602,0,NULL,NULL,NULL,0);")
-    assert inserts[1].rstrip().endswith("2297,NULL,'inherited',0,1602,0,NULL,NULL,NULL,0);")
+    assert inserts[0].rstrip().endswith("2297,NULL,'zone',0,1602,0,NULL,NULL,NULL,0,NULL);")
+    assert inserts[1].rstrip().endswith("2297,NULL,'inherited',0,1602,0,NULL,NULL,NULL,0,NULL);")
     # a dungeon row is the statement it always was
     assert "map_id" not in inserts[2] and inserts[2].rstrip().endswith(");")
     assert "'Dungeon Guides\\\\X'" in inserts[2] or "Dungeon Guides" in inserts[2]
