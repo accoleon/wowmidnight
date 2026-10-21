@@ -468,10 +468,8 @@ historical record in `docs/history/framework-log.md`, under *Moved out of docs/d
 ### Driving it: `./client.sh`
 
 The ops are **the script's own table** - `./client.sh --help` prints it and
-the `wow-client-slice` skill says how to use them - because a list copied into prose rots: the
-`wow_client` device used to carry a hand-written one, and at `bf9aab8` it named 15 ops while
-`client.sh` dispatched 18 (item 328's `click`/`move`/`button` were in no place the model reads).
-`CLIENT_OPS` is now the one source: `--help` prints it, `--ops` prints it as JSON with the
+the `wow-client-slice` skill says how to use them - because a list copied into prose rots, falling
+behind the dispatch arms with nothing failing. `CLIENT_OPS` is the one source: `--help` prints it, `--ops` prints it as JSON with the
 client-action DSL's inventory attached, and the device builds its parameter *enum* from `--ops`.
 `tools/client-testing/tests/selftest.sh` checks that table against the dispatch arms in both
 directions and `.omp/tools/tests/wow_client_surface.ts` builds the device from the real `--ops`

@@ -23,9 +23,6 @@ The shape:
 * Ask **after** the current work item is finished (or when it is genuinely blocked on the answer), not
   mid-implementation, and never ask for anything the repo, the config or the tools can answer.
 
-The first use of the format is item 220's round: ledger `local://lfg220-decisions.md`, answers folded
-into the roadmap master when the round closes.
-
 **Always ask for clarifications**: when a task is
 ambiguous, when an assumption would have to be made, or when more than one reasonable reading exists,
 **pose the question in the digest before acting** (delivered through AskUserQuestion —
@@ -37,10 +34,7 @@ than the end-of-work digest: it applies *during* a task, at the moment the ambig
 the AskUserQuestion question UI (chip header, 2-4 options with the tradeoff and the
 recommendation marked) at the moment it arises or when the current work item closes — a choice written
 as a prose option list inside a report is a bug, and so is answering a counter-question in prose and
-leaving the choice open there. 2026-09-29: two
-answers were taken properly (D1, D2), but after the user's counter-question D2 sat in prose through
-several turns as "Open for your call: …" instead of being re-posed, which is exactly the loss the format
-exists to prevent. A deferred choice stays in the *next* round with its reason attached, and the ledger
+leaving the choice open there: after a counter-question, re-pose the choice in the question UI. A deferred choice stays in the *next* round with its reason attached, and the ledger
 tracks each as presented / answered / deferred so no choice is ever restated as if still open.
 
 ## Delivering the digest: AskUserQuestion
