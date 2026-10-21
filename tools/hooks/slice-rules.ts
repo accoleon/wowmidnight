@@ -56,7 +56,7 @@ const R_SLEEP: Refusal = {
 };
 const R_NULL: Refusal = {
   why: "client output is discarded to /dev/null inside a loop",
-  route: "keep each action's output and assert it; the cast sampler (item 702) is the route for repeated casts",
+  route: "keep each action's output and assert it; the cast sampler (`tools/client-testing/cast-sampler.py`) is the route for repeated casts",
 };
 const route_bots = "a client-driven character is played through ./client.sh, never bot control";
 

@@ -63,7 +63,7 @@ check("sleep: 30 allowed", "sleep 30", "allow");
 check("sleep: 60 allowed", "until x; do sleep 60; done", "allow");
 
 // 5 client output to /dev/null in a loop
-check("null: loop >/dev/null refused", "for i in $(seq 80); do ./client.sh s1 cast >/dev/null; done", "deny", ctx, "702");
+check("null: loop >/dev/null refused", "for i in $(seq 80); do ./client.sh s1 cast >/dev/null; done", "deny", ctx, "cast-sampler");
 check("null: &>/dev/null refused", "while true; do ./client.sh s1 cast &>/dev/null; done", "deny");
 check("null: 2>&1 >/dev/null refused", "for i in 1 2; do ./client.sh s1 cast 2>&1 >/dev/null; done", "deny");
 check("null: kept output allowed", "for i in 1 2 3; do ./client.sh s1 cast | tail -1; done", "allow");

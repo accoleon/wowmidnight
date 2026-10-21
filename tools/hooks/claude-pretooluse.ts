@@ -120,7 +120,7 @@ export function queueApprovalRefusal(cmd: string, session: string | undefined, r
 export function approvalsWriteRefusal(cmd: string): string | undefined {
   // Only a command that WRITES the ledger: a redirect into it, or tee/sed -i/cp/mv/rm/truncate naming it.
   if (/>>?\s*\S*approvals\.jsonl|\b(?:tee|sed\s+-i|cp|mv|rm|truncate)\b[^;&|\n]*approvals\.jsonl/.test(cmd))
-    return "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664).";
+    return "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook.";
   return undefined;
 }
 
@@ -334,7 +334,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
-    if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook (item 664)." };
+    if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook." };
     if (!path) return undefined;
     const rel = inRepo(path, root, cwd);
     if (rel === undefined) return undefined;

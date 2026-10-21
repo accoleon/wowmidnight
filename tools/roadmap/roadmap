@@ -4599,7 +4599,7 @@ def build_parser():
     r.set_defaults(fn=cmd_transit)
 
     s = sub.add_parser("queue", parents=[common],
-                       help="the local merge queue of approved heads: add|status|log|drop (item_queue, item 720)")
+                       help="the local merge queue of approved heads: add|status|log|wait|drop (item_queue)")
     qsub = s.add_subparsers(dest="queue_cmd", required=True)
     r = qsub.add_parser("add", parents=[common], help="approve + enqueue a head (mechanical gate; exit 2 = refused)")
     r.add_argument("num", type=int)
@@ -4654,7 +4654,7 @@ def build_parser():
     r.set_defaults(fn=cmd_brief)
 
     s = sub.add_parser("vplan", parents=[common],
-                       help="the versioned live-verification plan + attempts (item_verify_plans/_runs, item 611)")
+                       help="the versioned live-verification plan + attempts (item_verify_plans/_runs)")
     vsub = s.add_subparsers(dest="vplan_cmd", required=True)
     r = vsub.add_parser("show", parents=[common], help="print the latest (or --rev R) plan with its verdict")
     r.add_argument("num", type=int)

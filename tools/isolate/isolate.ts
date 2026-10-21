@@ -188,7 +188,7 @@ function createCommand(root: string, name: string, ref: string | undefined, io: 
       `  branch ${branch} @ ${rev.out.slice(0, 12)}`,
       "",
       "Work there with that path as cwd. The post-checkout hook links data/ and reflink-copies trinitycore/",
-      "and client/ (item 723: private CoW copies, ~0 B on btrfs), so ./check.sh runs in full; mysql/, tdb/,",
+      "and client/ (private CoW copies, ~0 B on btrfs), so ./check.sh runs in full; mysql/, tdb/,",
       "logs/ and stacks/ (live state) are absent by design.",
       `Reap it when the work is in: \`isolate remove ${name}\`.`,
     ].join("\n"),
