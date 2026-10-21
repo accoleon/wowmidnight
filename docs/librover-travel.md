@@ -309,7 +309,13 @@ regenerate is a **new** migration id, newer than the schema migration). Nodes ar
 clusters edge endpoints at load, together with its existing taxi/transport/portal/teleport nodes, and links nodes on
 one map by walking cost.
 
-### 6.2 Gate expression (JSON)
+### 6.2 Gate expression (JSON) - SUPERSEDED by item 745
+
+> **Item 745 (2026-10-20):** gates are no longer JSON. A LibRover `cond` is compiled by the guide compiler's one
+> condition parser (`compile_guides.compile_condition`, spelling table `COND_CALLS`) to `bot_condition` rows (owner
+> `travel`; `bot_travel_edge.gate_id` / `bot_travel_greenborder.gate_id` / `bot_travel_wall.gate_id` = `cond_id`),
+> the same rows and evaluator (`BotGuideCondition`) as a guide step's conditions; `bot_travel_gate` is dropped.
+> The kinds are listed in `tools/guide-compiler/README.md` ("Step conditions"). The JSON grammar below is history.
 
 ```
 node := {"and": [node, ...]} | {"or": [node, ...]} | {"not": node}

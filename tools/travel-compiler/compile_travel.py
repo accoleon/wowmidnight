@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["click>=8.1,<9"]
 # ///
-"""compile_travel -- LibRover travel data -> the `characters` migration for bot_travel_edge/bot_travel_gate.
+"""compile_travel -- LibRover travel data -> the `characters` migration for bot_travel_edge + its bot_condition gates.
 
 Item 521, compiler track.  Contract: docs/librover-travel.md section 6 (tables 6.1, gate JSON 6.2, kinds 6.3).
 
@@ -11,11 +11,13 @@ Item 521, compiler track.  Contract: docs/librover-travel.md section 6 (tables 6
 
 Reads data_transit.lua / data_dungeons.lua / data_items.lua from the client's LibRover-1.0 directory, converts
 UiMap percentages to world coordinates with the guide compiler's code (tools/guide-compiler/compile_guides.py),
-translates every `cond` to the typed JSON gate (an undeclared predicate FAILS the compile, exit 1), cross-checks
-each edge against the world DB (creature/gameobject/areatrigger/spell/item), and writes
+compiles every `cond` with the guide compiler's one condition parser to `bot_condition` rows (item 745; an atom it
+cannot type stays an `unparsed` row and is listed in unparsed.tsv), cross-checks each edge against the world DB
+(creature/gameobject/areatrigger/spell/item), and writes
 
-    <out>/characters_bot_travel_edges.sql   DELETE FROM both tables + INSERTs (the orchestrator lands it)
-    <out>/report.md                          counts by kind/reason/zone, constants and the edges each disables
+    <out>/characters_bot_travel_edges.sql   DELETE FROM the tables (bot_condition: owner 'travel') + INSERTs
+    <out>/report.md                          counts by kind/reason/zone, the unparsed gate atoms
+    <out>/unparsed.tsv                       gate_id, first source line, unparsed atom
     <out>/dropped.tsv                        one row per edge not emitted: reason, kind, zone, src_line, title
 
 The output is derived from licensed addon data: it goes to the git-ignored build/ tree, never into the repo.
@@ -38,7 +40,6 @@ import click
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import travel_cond as C          # noqa: E402
 import travel_data as D          # noqa: E402
 import travel_db as DB           # noqa: E402
 import travel_meta as M          # noqa: E402
@@ -336,12 +337,62 @@ class Row:
             setattr(self, k, kw.get(k))
 
 
-def gate_id_for(canonical, taken):
-    gid = zlib.crc32(canonical.encode()) & 0x7FFFFFFF or 1
-    while gid in taken and taken[gid] != canonical:
-        gid = (gid + 1) & 0x7FFFFFFF
-    taken[gid] = canonical
-    return gid
+# Item 745: a gate is True (ungated), False (dead: the edge is dropped) or `bot_condition` rows - the guide
+# compiler's one condition parser (compile_guides.compile_condition) reads LibRover's `cond`, so a travel gate
+# and a guide step's `|only if` are the same rows, evaluated by the same C++. An `unparsed` row keeps the gate
+# closed at runtime and is listed in unparsed.tsv with its source line.
+COND_COLS = ("alt", "kind", "arg1", "arg2", "arg3", "op", "negate", "raw")
+
+
+def cond_row(kind, arg1=None):
+    return {"alt": 0, "kind": kind, "arg1": arg1, "arg2": None, "arg3": None, "op": None, "negate": 0, "raw": None}
+
+
+def gate_and(parts):
+    """AND of gates: each alt of one ANDed with each alt of the next."""
+    alts = [[]]
+    for g in parts:
+        if g is False:
+            return False
+        if g is True:
+            continue
+        by = defaultdict(list)
+        for r in g:
+            by[r["alt"]].append(r)
+        alts = [a + b for a in alts for b in by.values()]
+    if alts == [[]]:
+        return True
+    out = []
+    for i, alt in enumerate(alts):
+        seen = set()
+        for r in alt:
+            k = tuple(r[c] for c in COND_COLS[1:])
+            if k not in seen:
+                seen.add(k)
+                out.append(dict(r, alt=i))
+    return out
+
+
+def gate_key(gate):
+    """A gate's canonical text (dedupe; its id is compile_guides.condition_id of the same text)."""
+    if isinstance(gate, bool):
+        return str(gate)
+    return "[" + ",".join(sorted(json.dumps([r[c] for c in COND_COLS], separators=(",", ":")) for r in gate)) + "]"
+
+
+def gate_unparsed(gate):
+    return [] if isinstance(gate, bool) else [r["raw"] for r in gate if r["kind"] == "unparsed"]
+
+
+class CondCompiler:
+    """A LibRover cond -> (gate, used) through compile_guides.compile_condition (`used` stays for the report's
+    constants table; constants now fold inside the parser)."""
+
+    def __init__(self, cg):
+        self.cg = cg
+
+    def translate(self, lua):
+        return self.cg.compile_condition(lua), set()
 
 
 def load_edges(libdir, overlay=None, applied=None, overlay_errors=None, aliases=None):
@@ -402,8 +453,9 @@ def apply_overlay(edges, aliases, overlay, applied, errors):
 
 
 def translate_all(edges, translator):
-    """Translate every non-skipped edge's cond. Returns (gate by edge index, used-consts by edge index, bad)."""
-    gates, used, bad = {}, {}, []
+    """Translate every non-skipped edge's cond. Returns (gate by edge index, used-consts by edge index,
+    unparsed: [(src_line, cond, [unparsed atom texts])])."""
+    gates, used, unparsed = {}, {}, []
     cache = {}
     for i, e in enumerate(edges):
         if e.skip:
@@ -413,16 +465,11 @@ def translate_all(edges, translator):
             gates[i], used[i] = True, set()
             continue
         if cond not in cache:
-            try:
-                cache[cond] = translator.translate(cond)
-            except C.Undeclared as exc:
-                cache[cond] = exc
-        got = cache[cond]
-        if isinstance(got, C.Undeclared):
-            bad.append((e.src_line, cond, got.items))
-        else:
-            gates[i], used[i] = got
-    return gates, used, bad
+            cache[cond] = translator.translate(cond)
+        gates[i], used[i] = cache[cond]
+        if gate_unparsed(gates[i]):
+            unparsed.append((e.src_line, cond, gate_unparsed(gates[i])))
+    return gates, used, unparsed
 
 
 def annotate_ends(r, resolver, src_node=None, dst_node=None):
@@ -515,7 +562,7 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         g = gate
         spell = m.spell
         if kind == 8 and (e.spell or spell):
-            g = C.mk_and([{"p": "spell_known", "a": [e.spell or spell]}, g])
+            g = gate_and([[cond_row("spell_known", e.spell or spell)], g])
         basis[m.basis] += 1
         row = Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
                   ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
@@ -530,28 +577,23 @@ TAXI_FILE = "LibTaxi/data.lua"
 
 
 def taxi_cond_gate(tp, translator):
-    """The taxipoints row's gate: quest=/questKnown= -> quest_done, a cond_fun literal through the translator.
+    """The taxipoints row's gate: quest=/questKnown= -> quest_completed, a cond_fun literal through the translator.
     Returns (gate, why-dropped|None)."""
     parts = []
     for key in ("quest", "questKnown"):
         q = tp.num(key)
         if q:
-            parts.append({"p": "quest_done", "a": [q]})
+            parts.append([cond_row("quest_completed", q)])
     cf = tp.f.get("cond_fun")
     if cf:
         m = re.fullmatch(r"function\(\)\s*(.*?)\s*end", cf, re.S)
         if not m:
             return None, "taxi cond_fun is not a function literal"
-        try:
-            g, _used = translator.translate(m.group(1))
-        except C.Undeclared as exc:
-            return None, "taxi cond_fun not translatable: " + ", ".join(exc.items)[:80]
-        except Exception as exc:                       # a Lua shape the cond parser does not know
-            return None, f"taxi cond_fun not translatable: {str(exc)[:60]}"
+        g, _used = translator.translate(m.group(1))
         if g is False:
             return None, "gate is constant false: taxi cond_fun"
         parts.append(g)
-    return C.mk_and(parts), None
+    return gate_and(parts), None
 
 
 def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, translator):
@@ -976,7 +1018,7 @@ def compile_side_tables(libdir, addon_libdir, resolver, green_rows, wall_rows, g
 def dedupe(rows):
     seen, out, dup = set(), [], 0
     for r in rows:
-        key = (r.kind, r.src, r.dst, r.two_way, r.faction, C.canonical_json(r.gate), r.ref_type, r.ref_id, r.spell,
+        key = (r.kind, r.src, r.dst, r.two_way, r.faction, gate_key(r.gate), r.ref_type, r.ref_id, r.spell,
                r.taxi_src, r.taxi_dst)
         if key in seen:
             dup += 1
@@ -1014,8 +1056,9 @@ WALK_EDGE_COLS = ("src_uimap", "src_floor", "dst_uimap", "dst_floor", "title_bto
                   "walk_extra")
 
 
-def emit_sql(rows, gate_texts, path, side=None):
-    """gate_texts: {canonical json: (id, src_text)}; side: {table: [row dict]} (item 701)."""
+def emit_sql(rows, gate_rows, path, side=None):
+    """gate_rows: {gate key: (id, condition rows)} -> `bot_condition` (owner 'travel', item 745);
+    side: {table: [row dict]} (item 701)."""
     side = side or {}
     lines = [
         "-- GENERATED by tools/travel-compiler/compile_travel.py (item 521): do not edit; regenerate.",
@@ -1025,13 +1068,15 @@ def emit_sql(rows, gate_texts, path, side=None):
         lines.append("DELETE FROM `%s`;" % t)
     lines += [
         "DELETE FROM `bot_travel_edge`;",
-        "DELETE FROM `bot_travel_gate`;",
+        "DELETE FROM `bot_condition` WHERE `owner` = 'travel';",
         "",
     ]
-    gates = sorted(gate_texts.items(), key=lambda kv: kv[1][0])
-    for i in range(0, len(gates), 100):
-        vals = ",\n".join("(%d,%s,%s)" % (gid, sql_value(js), sql_value(src)) for js, (gid, src) in gates[i:i + 100])
-        lines.append("INSERT INTO `bot_travel_gate` (`id`,`expr`,`src_text`) VALUES\n" + vals + ";")
+    conds = [(gid, r) for gid, g in sorted(gate_rows.values(), key=lambda v: v[0]) for r in g]
+    for i in range(0, len(conds), 200):
+        vals = ",\n".join("('travel',%d,%s)" % (gid, ",".join(sql_value(r[c]) for c in COND_COLS))
+                          for gid, r in conds[i:i + 200])
+        lines.append("INSERT INTO `bot_condition` (`owner`,`cond_id`,`alt`,`kind`,`arg1`,`arg2`,`arg3`,`op`,`negate`,`raw`) VALUES\n"
+                     + vals + ";")
     cols = ("`id`,`kind`,`src_map`,`src_x`,`src_y`,`src_z`,`dst_map`,`dst_x`,`dst_y`,`dst_z`,`two_way`,`faction`,"
             "`gate_id`,`db_ref_type`,`db_ref_id`,`spell_id`,`cost_s`,`title`,`src_line`,`content_key`,`taxi_src_node`,"
             "`taxi_dst_node`," + ",".join("`%s`" % c for c in WALK_EDGE_COLS))
@@ -1175,6 +1220,21 @@ CREATE TABLE IF NOT EXISTS `bot_travel_inn` (
   `spawn_found` TINYINT NULL, `content_key` CHAR(16) NOT NULL, `src_line` VARCHAR(64) NOT NULL,
   PRIMARY KEY (`id`), KEY `idx_uimap` (`uimap`), KEY `idx_content_key` (`content_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+-- Item 745: every compiled condition (travel gates and guide steps' only/complete), one table; a gate_id is a cond_id.
+-- Each compiler replaces only its own `owner` rows ('travel' / 'guide'). Replaces bot_travel_gate and bot_guide_step_condition.
+CREATE TABLE IF NOT EXISTS `bot_condition` (
+  `owner`   VARCHAR(8) NOT NULL,
+  `cond_id` INT UNSIGNED NOT NULL,
+  `alt`     SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+  `kind`    VARCHAR(32) NOT NULL,
+  `arg1`    INT NULL,
+  `arg2`    INT NULL,
+  `arg3`    INT NULL,
+  `op`      VARCHAR(2) NULL,
+  `negate`  TINYINT(1) NOT NULL DEFAULT 0,
+  `raw`     VARCHAR(1024) NULL,
+  KEY `idx_bot_condition_id` (`owner`, `cond_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 """
 
 
@@ -1272,23 +1332,14 @@ def report_text(summary):
     for (k, z), n in s["drop_kz"].most_common(40):
         out.append(f"- {n}  {k} / {z or '(anywhere)'}")
     out.append("")
-    out.append("## Constants (declared in travel_vocab.CONSTANTS / CONSTANT_PHASES)")
-    out.append("| constant | edges touched | edges disabled | why |")
-    out.append("|---|---|---|---|")
-    for name, c in sorted(s["const_hits"].items(), key=lambda kv: -kv[1]["killed"]):
-        out.append(f"| `{name}` | {c['touched']} | {c['killed']} | {s['const_why'].get(name, '')} |")
+    out.append(f"## Unparsed gate atoms ({s['gates_unparsed']} emitted gates; the gate stays closed at runtime)")
+    out.append("One row per atom in unparsed.tsv (gate_id, first source line, the atom's text); conds of every source row: "
+               f"{s['conds_unparsed']} carry one.")
     out.append("")
     out.append("## Parse errors")
     out += [f"- {e}" for e in s["parse_errors"]] or ["- none"]
     out.append("")
     return "\n".join(out)
-
-
-def const_why(name):
-    import travel_vocab as V
-    if name.startswith("InPhase:"):
-        return V.CONSTANT_PHASES.get(name[8:], "")
-    return V.CONSTANTS.get(name, (None, ""))[1]
 
 
 def nearest_text(grids, S, limit=600.0):
@@ -1346,8 +1397,11 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         db2 = DB.Db2(dbc_dir, str(repo_root() / "dev-tools" / "wowdb2"))
     except Exception as exc:             # DB2 reader is mandatory for map-art phases and triggers
         raise click.ClickException(f"cannot open DB2 ({dbc_dir}): {exc}")
-    translator = C.Translator(mapart=db2.mapart)
-    # item 701: the walk graph sources (their conds go through the same translator, an undeclared one exits 1)
+    # item 745: LibRover's conds go through the guide compiler's one condition parser; its resolver gives the
+    # names (zone/skill/faction) and the map-art phases (UiMapXMapArt) their ids before runtime
+    cg.set_cond_resolver(cg.load_cond_resolver(str(dbc_dir)))
+    translator = CondCompiler(cg)
+    # item 701: the walk graph sources (their conds go through the same translator)
     walk_pairs, walk_aliases = [], dict(shared_aliases)
     for wname in D.WALK_FILES:
         if (Path(libdir) / wname).exists():
@@ -1358,16 +1412,7 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     wall_rows = D.parse_walls(str(data_lua), parse_errors) if data_lua.exists() else []
     cond_items = [CondItem(f"data.lua:{g.line}", g.cond) for g in green_rows] + \
                  [CondItem(f"data.lua:{w.line}", w.cond) for w in wall_rows]
-    gates, used, bad = translate_all(edges + walk_pairs + cond_items, translator)
-    if bad:
-        click.echo(f"compile_travel: {len(bad)} edge(s) use undeclared predicates/identifiers "
-                   f"(declare them in travel_vocab.py):", err=True)
-        names = Counter()
-        for line, cond, items in bad:
-            click.echo(f"  {line}: {', '.join(items)}   <- {cond[:120]}", err=True)
-            names.update(items)
-        click.echo("undeclared: " + "; ".join(f"{k} x{v}" for k, v in names.most_common()), err=True)
-        return 1
+    gates, used, unparsed = translate_all(edges + walk_pairs + cond_items, translator)
     resolver = Resolver(cg, client_dir, dbc_dir)
     if no_db:
         facts = DB.Facts()
@@ -1377,7 +1422,7 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
             if inn_path.exists() else set()
         tables = source.load(taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")} | inn_ids)
         facts = DB.build_facts(tables, db2)
-        _check_events(facts)
+        _check_events(facts, cg)
     matcher = Matcher(facts, radii, cg, permissive=no_db)
     rows, drops, stats, const_hits, basis = compile_edges(edges, gates, used, resolver, matcher, cg)
     base = len(edges)
@@ -1421,45 +1466,29 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     # (destA/destH of a data_items row) share it by design; two different src_lines with one key are a collision.
     collisions = {k: sorted(set(v)) for k, v in by_key.items() if len(set(v)) > 1}
     shared = {k: v[0] for k, v in by_key.items() if len(v) > 1 and len(set(v)) == 1}
-    gate_texts, taken, taxi_src_text = {}, {}, {}
+    gate_rows, taken, gate_src = {}, {}, {}        # gate key -> (id, rows); id -> first source of that gate
+
+    def gate_id(g, src):
+        if g is True:
+            return None
+        key = cg.condition_key(g)
+        if key not in gate_rows:
+            gate_rows[key] = (cg.condition_id(key, taken), g)
+        gid = gate_rows[key][0]
+        if src:
+            gate_src.setdefault(gid, src)
+        return gid
     for r in rows:
-        if r.gate is True:
-            r.gate_id = None
-            continue
-        js = C.canonical_json(r.gate)
-        if js not in gate_texts:
-            gate_texts[js] = (gate_id_for(js, taken), "")
-        r.gate_id = gate_texts[js][0]
-        if r.gate_src:
-            taxi_src_text.setdefault(js, r.gate_src)
+        r.gate_id = gate_id(r.gate, r.gate_src or r.src_line)
     for trows in (side["bot_travel_greenborder"], side["bot_travel_wall"]):
         for tr in trows:
-            g = tr.pop("gate")
-            if g is True:
-                tr["gate_id"] = None
-                continue
-            js = C.canonical_json(g)
-            if js not in gate_texts:
-                gate_texts[js] = (gate_id_for(js, taken), "")
-            tr["gate_id"] = gate_texts[js][0]
-    # src_text: the first edge's Lua cond per canonical gate
-    src_for = {}
-    for js in gate_texts:
-        if '"spell_known"' in js:
-            src_for[js] = "(implicit) the spell must be known"
-    for i, e in enumerate(edges + walk_pairs + cond_items):
-        g = gates.get(i)
-        if g not in (None, True, False) and e.cond:
-            if i < len(edges):
-                src_for[C.canonical_json(g)] = e.cond.strip()
-            else:
-                src_for.setdefault(C.canonical_json(g), e.cond.strip())
-    src_for = {**taxi_src_text, **src_for}
-    gate_texts = {js: (gid, src_for.get(js, "")) for js, (gid, _) in gate_texts.items()}
+            tr["gate_id"] = gate_id(tr.pop("gate"), tr.get("src_line"))
+    unparsed_gates = [(gid, gate_src.get(gid, ""), raw) for gid, g in sorted(gate_rows.values(), key=lambda v: v[0])
+                      for raw in gate_unparsed(g)]
     outdir = Path(out)
     outdir.mkdir(parents=True, exist_ok=True)
     if not no_db:
-        emit_sql(rows, gate_texts, outdir / "characters_bot_travel_edges.sql", side)
+        emit_sql(rows, gate_rows, outdir / "characters_bot_travel_edges.sql", side)
         (outdir / "characters_bot_travel_schema.sql").write_text(SCHEMA_SQL, encoding="utf-8")
         emit_uimap_sql(uimap_rows, outdir / "characters_bot_travel_uimap.sql")
         with open(outdir / "content_keys.tsv", "w", encoding="utf-8") as fh:
@@ -1467,19 +1496,25 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
             fh.write("src_line\tkind\tcontent_key\tdb_ref_type\tdb_ref_id\ttable\n")
             for line, table, kind, key, rt, rid in key_rows:
                 fh.write(f"{line}\t{kind}\t{key}\t{rt}\t{rid}\t{table}\n")
+    with open(outdir / "unparsed.tsv", "w", encoding="utf-8") as fh:
+        # item 745: every emitted gate atom the condition table cannot type (the gate stays closed at runtime)
+        fh.write("gate_id\tsrc_line\tunparsed\n")
+        for gid, src, raw in unparsed_gates:
+            fh.write(f"{gid}\t{src}\t{raw}\n")
     drop_reasons = Counter(re_group(d[0]) for d in drops)
     summary = {
         "parsed": sum(v for k, v in stats.items() if k.startswith("parsed:")),
         "skipped": sum(1 for d in drops if d[0].startswith("skipped")),
         "parse_errors": parse_errors, "emitted": len(rows), "dup": dup,
-        "gate_refs": sum(1 for r in rows if r.gate_id), "gates_distinct": len(gate_texts),
+        "gate_refs": sum(1 for r in rows if r.gate_id), "gates_distinct": len(gate_rows),
+        "gates_unparsed": len({g for g, _s, _r in unparsed_gates}), "conds_unparsed": len(unparsed),
         "demoted": stats["two_way demoted (no reverse DB fact)"],
         "parsed_by_kind": Counter({HINT_KIND[k[7:]]: v for k, v in stats.items() if k.startswith("parsed:")}),
         "emitted_by_kind": Counter(r.kind for r in rows), "basis": basis, "drop_reasons": drop_reasons,
         "drop_kz": Counter((d[1], d[2]) for d in drops if not d[0].startswith("skipped")),
         "gap_classes": Counter(d[6] for d in drops), "overlay_applied": applied,
         "pin_line": pin_line, "collisions": collisions, "shared_keys": shared,
-        "const_hits": const_hits, "const_why": {n: const_why(n) for n in const_hits},
+        "const_hits": const_hits,
         "walk": walk_summary(stats, rows, side, no_db),
     }
     (outdir / "report.md").write_text(report_text(summary), encoding="utf-8")
@@ -1576,12 +1611,12 @@ def re_group(reason):
     return reason.split(":")[0] + (":" + reason.split(":", 1)[1] if reason.startswith(("skipped", "gate is constant")) else "")
 
 
-def _check_events(facts):
-    import travel_vocab as V
-    for name, eid in V.EVENTS.items():
+def _check_events(facts, cg):
+    """compile_guides.COND_EVENTS (calendar name -> game_event id) against the world DB it was read from."""
+    for name, eid in cg.COND_EVENTS.items():
         have = facts.events.get(name)
         if have is not None and have != eid:
-            click.echo(f"warning: EVENTS['{name}']={eid} but world.game_event has {have}", err=True)
+            click.echo(f"warning: COND_EVENTS['{name}']={eid} but world.game_event has {have}", err=True)
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -1610,7 +1645,7 @@ def _check_events(facts):
 @click.option("--radius-item", default=300.0, show_default=True, help="yards: item use-spell target vs destination")
 def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin, pin_file, overlay_file, check_routes_dir, radius_src, radius_dst, radius_dungeon, radius_spell,
          radius_item):
-    """Compile LibRover travel data to the bot_travel_edge / bot_travel_gate migration."""
+    """Compile LibRover travel data to the bot_travel_edge / bot_condition migration."""
     root = runtime_root()
     client_dir = Path(client) if client else root / "client" / "_retail_"
     libdir = Path(librover_dir) if librover_dir else client_dir / LIBROVER_SUB

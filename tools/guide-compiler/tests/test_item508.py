@@ -145,17 +145,20 @@ def test_standalone_only_attaches_to_every_record_of_its_step():
         ("complete", "item", 8, 2, ">=")]
 
 
-def test_sql_truncate_and_inserts_for_one_step():
+def test_sql_conditions_by_id_for_one_step():
+    # item 745: the step names its conditions by content-hashed id; the rows are in bot_condition (owner 'guide')
     recs = cg.parse_zygor_steps({"source": "zygor", "guide": "G\\One"}, GUIDE)
     lines = list(cg.routes_sql_lines(recs, {}, [], []))
-    assert "TRUNCATE TABLE bot_guide_step_condition;\n" in lines
+    assert "DELETE FROM bot_condition WHERE owner = 'guide';\n" in lines
     steps = [i for i, l in enumerate(lines) if l.startswith("INSERT INTO bot_guide_step ")]
-    conds = [i for i, l in enumerate(lines) if l.startswith("INSERT INTO bot_guide_step_condition")]
+    conds = [i for i, l in enumerate(lines) if l.startswith("INSERT INTO bot_condition")]
     assert conds and min(conds) > max(steps)
-    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,arg3,op,negate,raw) "
-            "VALUES (0,'only',0,'quest_active',9,NULL,NULL,NULL,0,NULL);\n") in lines
-    assert ("INSERT INTO bot_guide_step_condition (step_id,role,alt,kind,arg1,arg2,arg3,op,negate,raw) "
-            "VALUES (1,'only',0,'walking',NULL,NULL,NULL,NULL,0,NULL);\n") in lines
+    q9 = cg.condition_id(cg.condition_key([dict(alt=0, kind="quest_active", arg1=9, arg2=None, arg3=None, op=None,
+                                                 negate=0, raw=None)]), {})
+    assert recs[0]["only_cond"] == q9
+    assert ("INSERT INTO bot_condition (owner,cond_id,alt,kind,arg1,arg2,arg3,op,negate,raw) "
+            "VALUES ('guide',%d,0,'quest_active',9,NULL,NULL,NULL,0,NULL);\n" % q9) in lines
+    assert sum(1 for l in lines if ("'guide',%d," % q9) in l) == 1          # one copy however many steps share it
 
 
 def test_dungeon_rows_get_no_condition_inserts():
