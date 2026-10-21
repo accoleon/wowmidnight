@@ -10,8 +10,7 @@ per-strategy C++ added**. Patch 0215 is that seam; this compiler fills the data.
 for the DSL grammar and the stage contract.
 
 Why a compiler and not hand-authored rows: the mine ships **39 per-spec APLs (1 086 rules) plus 13
-per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**
-(`docs/history/third-party-cores-voidspark-apl-family-findings.md`). One spec by hand is one roadmap item
+per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**. One spec by hand is one roadmap item
 (~24 rotation + ~20 condition rows + spell-id verification), so the family is ~39 such items and
 degrades quadratically; the *gates* are a small enumerable vocabulary, so the mapping is per rule,
 not per file (some rules are ordinary C++ with multi-branch `if` ladders and must be **refused**).

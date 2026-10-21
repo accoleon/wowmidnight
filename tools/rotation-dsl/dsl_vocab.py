@@ -6,8 +6,7 @@ One home for the gate table both importers emit against and `dslcheck.py` valida
 every name the two sides disagree about, so this table cannot drift silently.
 
 `tools/voidspark-compiler/compile_voidspark.py` depends on this module for the Voidspark APL family;
-the native SBA rows were imported once by a tool retired on 2026-10-03 and archived under
-`docs/history/retired-rotation-compiler-2026-10-03/`. This module depends on nothing but the standard
+the native SBA rows were imported once by a tool that no longer exists. This module depends on nothing but the standard
 library, and in particular never on an importer.
 """
 
@@ -94,7 +93,7 @@ GATES: dict[str, tuple[str, int]] = {
     # ---------------------------------------------------------------------------------------
     # The `native` ladder's own surface (roadmap item 266, follow-on 2: `bot_rotation` +
     # `bot_rotation_condition` re-expressed as DSL rows).  One gate per native column - the
-    # emitter (retired 2026-10-03; archived under `docs/history/retired-rotation-compiler-2026-10-03/`)
+    # emitter
     # refused rather than emitting a predicate this table does not declare.  The comparing gates are
     # value gates: the emitter always spells the comparison out (`self_hp_pct <= 35`), never a bare
     # boolean.

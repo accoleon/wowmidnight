@@ -10,7 +10,8 @@
  * binaries. The checks, each a failure this repository has already paid for:
  *
  *   * **the drift triple** (branch tip / image binary / live binary);
- *   * **the missing-live-conf-key scan** - `configs/worldserver.conf` is bind-mounted into the live
+ *   * **the missing-live-conf-key scan** - the live conf keys are the union of `configs/worldserver.conf` and
+ *     `configs/bots.d/bots.conf` (the framework's `Bot.*` keys), both bind-mounted into the live
  *     worldserver, and `ConfigMgr::GetValueDefault` WARNs *per read* of an unset key;
  *   * **the migration classes** - ids not newer than the newest applied row (skipped silently, the
  *     missing column then crash-loops the worldserver), duplicate filenames (the updater aborts), an

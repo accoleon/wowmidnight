@@ -243,7 +243,7 @@ The applied spawn packs dropped every mine row whose entry had no `creature_temp
 * the header records the template file, the entry list, per-map counts and excluded reasons (already templated, entry
   above 0x7FFFFF, no template in the mine, origin, already spawned, dupes), the normalisation counts and the block.
 
-The full item-375 recipe (templates first, then the delta; **template migration id < delta migration id**):
+The full recipe (templates first, then the delta; **template migration id < delta migration id**):
 
 ```bash
 M=1642,1643,1220,1116,2222,870,2444,2601
@@ -261,7 +261,7 @@ booted unfiltered), so the tool applies the core's own rules:
 
 * **the item store is not `item_template`.** `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds
   `GetItemTemplate`'s store from the client's `ItemSparse` DB2 **and drops every id `Item` does not
-  also have**, so `item 2003` (in `Item.db2`, absent from `ItemSparse.db2`) made the server log
+  also have**, so item id 2003 (in `Item.db2`, absent from `ItemSparse.db2`) made the server log
   `Table 'creature_loot_template' Entry N Item M: item does not exist - skipped` for 763 loot rows.
   The filter is now `Item ∩ ItemSparse` (plus the `hotfixes` merge), which drops 878 more loot rows and
   10 more vendor rows.

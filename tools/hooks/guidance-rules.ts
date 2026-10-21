@@ -7,27 +7,42 @@
  * tools/tests/guidance-prose.ts (the check.sh lint: no marker at all in the linted files).
  */
 
-/** Every file a session loads as guidance. */
+/**
+ * Every file a session loads as guidance: any tracked markdown outside the vendored trees, the omp/pi agent
+ * files, and the traps registry. `docs/evidence/` (a set's directory name is its item id) and
+ * `local_sql_fixes/` (a live surface) are exempt.
+ */
 export const GUIDANCE_PATH =
-  /^(?:CLAUDE\.md|AGENTS\.md|\.claude\/agents\/[^/]+\.md|\.omp\/skills\/[^/]+\/SKILL\.md|docs\/[^/]+\.md)$/;
+  /^(?!(?:trinitycore|third-party-cores|client|local_sql_fixes|docs\/evidence)\/)(?:.+\.md|tools\/traps\/registry\.jsonl)$/;
 
 /** The guidance files the lint holds to zero markers: all of them. */
 export const LINTED_PATH = GUIDANCE_PATH;
+
+/** Markers checked on the text with backticked code spans removed (a quoted date or `run 1` is code, not history). */
+const PROSE_ONLY_MARKERS: RegExp[] = [
+  /\b[Rr]uns? \d+(?:-\d+)?\b/g, //                              run 1, runs 2-7
+  /\b20\d{2}-\d{2}-\d{2}\b/g, //                                any ISO date
+];
 
 const MARKERS: RegExp[] = [
   /\b[Uu]ser(?: decision| steering)?,? \d{4}-\d{2}-\d{2}/g, // (user 2026-10-19: "...")
   /\(user\b[,:]/g, //                                           (user: "...")
   /\b[Ii]tems? #?\d{2,4}\b/g, //                                item 571, items 687/735
-  /(?<![\w&/-])#\d{2,4}\b/g, //                                 #571
+  /\b[Ii]tem-\d+/g, //                                          item-571
+  /\b[Ss]lices? \d{3}\b/g, //                                   slice 571
+  /(?<![\w&/#-])#\d{2,4}\b/g, //                                 #571
   /\b[Pp]atch(?:es)? 0\d{3}\b/g, //                             patch 0078
-  /\b[Rr]uns? \d+(?:-\d+)?\b/g, //                              run 1, runs 2-7
-  /\b20\d{2}-\d{2}-\d{2}\b/g, //                                any ISO date
+  /\b[Pp]atch \d{4}\b/g, //                                     patch 2026
+  /^\|\s*\d{3}\s*\|/gm, //                                       | 571 | table cell that is an item id
+  /docs\/history\//g, //                                        the deleted history directory
 ];
 
 /** Every history marker in `text`, in order of the patterns above. */
 export function markers(text: string): string[] {
   const out: string[] = [];
   for (const re of MARKERS) for (const m of text.matchAll(re)) out.push(m[0]);
+  const prose = text.replace(/`[^`\n]*`/g, "``");
+  for (const re of PROSE_ONLY_MARKERS) for (const m of prose.matchAll(re)) out.push(m[0]);
   return out;
 }
 

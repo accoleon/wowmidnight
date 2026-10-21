@@ -74,8 +74,7 @@ TILE_DIRS: Dict[int, Tuple[int, int]] = {
 
 # `PathGenerator.h:37 #define MAX_PATH_LENGTH 74`, mirrored from the core.
 # NEVER raise this: Voidspark tried 256 and froze the world thread
-# (docs/history/third-party-cores-voidspark-findings.md §4, "Do NOT raise
-# MAX_PATH_LENGTH"). The validator refuses to run with a larger cap.
+# (the reference's "Do NOT raise MAX_PATH_LENGTH" warning). The validator refuses to run with a larger cap.
 CORE_POLY_CAP = 74
 
 # `distToStartPoly > 7.0f` in `PathGenerator.cpp:219-221` is the core's own

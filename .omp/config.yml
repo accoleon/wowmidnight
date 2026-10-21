@@ -1,8 +1,6 @@
 # Project-scoped omp settings for wowmidnight.
 #
-# Values only. The measurements, alternatives and dates that chose each one were moved verbatim to
-# `docs/history/omp-config-notes-2026-10-03.md` on 2026-10-03 (this file is the live policy; that
-# file is the why). Original policy decided 2026-09-29 (ledger `local://lfg220-decisions.md`):
+# Values only; the measurements and alternatives that chose each one are not kept here. The policy is
 # agent/subagent efficiency for a C++ game server edited through slices, a records-heavy repo, and
 # heavy parallel subagent use with long live runs.
 modelRoles:

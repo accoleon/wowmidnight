@@ -1,7 +1,7 @@
 # Watchdog notes — wowmidnight
 
 This repo already tells the executor everything in `AGENTS.md`. Your value is not restating it; it is
-the note the executor cannot write itself. Measured 2026-10-01: 559 advisor notes, 35% of the primary's
+the note the executor cannot write itself. Measured: 559 advisor notes, 35% of the primary's
 own visible text, and only ~45% drew any visible response. So: one note per update
 (`advisor.maxNotesPerUpdate`), and only when the thing below actually applies.
 

@@ -1,7 +1,7 @@
 # `.pi/` — the pi coding-agent surface
 
 This repository is driven by two harnesses: the original **oh-my-pi** (`.omp/`) and **pi**
-(`.pi/`). Item 376 ported the omp slice tooling so a pi-only session can run the same work without
+(`.pi/`). The pi tooling ports the omp slice tooling so a pi-only session can run the same work without
 falling back to raw `bash` or the omp harness. Nothing here owns a rule: every tool shells out to the
 **one implementation** the omp tool already used, so the CLI, the guards and the model read the same
 answer.

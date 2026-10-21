@@ -38,7 +38,7 @@ revision. The bundle is the export/recovery artifact.
   holds, a rebase onto REF is a no-op by construction, so no throwaway worktree
   is built). When REF has genuinely moved, `check --rebase` runs the distinct,
   expensive question in a throwaway worktree. Who runs it: `publish`, `integrate`
-  and `promote` (through their gates) and `wow_framework`'s `promotion` pre-pass. A bare build
+  and `promote` (through their gates) and `tools/framework/framework promotion`'s pre-pass. A bare build
   does **not** consult the bundle — what it compiles is its own authority — so
   `check` never gates a compile.
 
@@ -83,7 +83,7 @@ Environment overrides: `SRC` (the checkout), `BRANCH` (`bots`), `UPSTREAM`
 three consumers run *it* rather than a copy:
 
 - the direct CLI (`./framework/work.sh check|integrate|publish|promote`),
-- the `.omp` agent tool `wow_framework` (the `integration` / `promotion` / `prune` ops are thin
+- the CLI `tools/framework/framework` (the `integration` / `promotion` / `prune` ops are thin
   adapters that run it as a subprocess and render its verdict),
 - a human or agent typing `bun framework/lib/guards.mjs <check|integration|promotion>`. The migration classes are delegated the same way: ids not newer than the newest applied row, duplicate filenames, edited applied files and orphaned rows are implemented once in `tools/sql-migration/wow-sql-migration`, and the promotion gate runs its `check --json` instead of re-scanning.
 

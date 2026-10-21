@@ -44,7 +44,7 @@
  * has its own updater, `./update-trinitycore.sh` (it fast-forwards `master` and reports the `bots`
  * branch's distance from it).
  *
- * A pull moves a core's HEAD, and the findings under `docs/history/third-party-cores-*.md` quote the HEAD
+ * A pull moves a core's HEAD, and the findings documents about a core quote the HEAD
  * they were read at - so an update reports which of those documents still name the old sha.
  */
 
