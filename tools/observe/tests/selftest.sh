@@ -37,6 +37,9 @@
 #                     stdout + the exit code through (a fake bun); a bad slice name is exit 2
 #   check          -> (item 452) a file of db/log assertions in one call: parse (quoted SQL), each op,
 #                     numeric vs string, ~= regex, json, non-SELECT refused, parse error exit 2
+#   opcodes        -> (item 562) Opcode.log filtered by --account/--char/--dir exactly, --opcode ERE
+#                     in the name; no match 1, bad regex / no trace 2; stack.sh opcode-trace on/off/
+#                     status rewrites the slice conf idempotently, reloads a running slice, refuses live
 #   stack.sh       -> a flag delegates to observe logs/console/exec; console with no line and no
 #                     tty is exit 2 (a scratch root with a fake observe, no docker)
 #
@@ -717,6 +720,36 @@ run_split live logs --help
 contains "logs --help documents --since-boot" "--since-boot" "$OUT"
 contains "logs --help documents --cursor" "--cursor" "$OUT"
 
+# ------------------------------------------------------------------ opcodes (item 562)
+# The Opcode.log line contract shared with the framework's network.opcode.trace ServerScript.
+OLOG="$ROOT/stacks/active/testslice/logs/worldserver/Opcode.log"
+mkdir -p "$(dirname "$OLOG")"
+cat >"$OLOG" <<'TRACE'
+2026-10-21T05:00:00.001Z C->S [CMSG_AUTH_SESSION 0x370000 (3604480)] size=300 account=3 char=-
+2026-10-21T05:00:05.500Z C->S [CMSG_CHAT_ADDON_MESSAGE 0x2D0025 (2949157)] size=57 account=3 char=Testone
+2026-10-21T05:00:05.600Z S->C [SMSG_CHAT 0x2D0030 (2949168)] size=99 account=4 char=Other
+2026-10-21T05:00:06.000Z C->S [CMSG_QUEST_GIVER_ACCEPT_QUEST 0x2D0040 (2949184)] size=12 account=3 char=testone
+not a trace line
+TRACE
+run_split testslice opcodes
+exit_is "opcodes exits 0" 0 "$RC"
+check "opcodes drops non-trace lines" 4 "$(printf '%s\n' "$OUT" | grep -c .)"
+run_split testslice opcodes --account 3 --dir c2s
+check "opcodes --account --dir filters exactly" 3 "$(printf '%s\n' "$OUT" | grep -c 'C->S.*account=3')"
+run_split testslice opcodes --char TESTONE --opcode 'ADDON|QUEST'
+check "opcodes --char is case-insensitive and --opcode an ERE" 2 "$(printf '%s\n' "$OUT" | grep -c .)"
+run_split testslice opcodes --opcode CHAT --match count
+check "opcodes --match count counts the filtered lines" 2 "$(printf '%s\n' "$OUT" | cut -f1)"
+run_split testslice opcodes --opcode NOPE
+exit_is "opcodes with no match exits 1" 1 "$RC"
+run_split testslice opcodes --opcode '('
+exit_is "opcodes invalid --opcode exits 2" 2 "$RC"
+mv "$OLOG" "$OLOG.away"
+run_split testslice opcodes
+exit_is "opcodes without a trace exits 2" 2 "$RC"
+contains "opcodes without a trace names the switch" "stack.sh opcode-trace testslice on" "$ERR"
+mv "$OLOG.away" "$OLOG"
+
 # ------------------------------------------------------------------ stack.sh delegation
 # stack.sh is a script, not a sourceable library: run it from a scratch root that carries copies of
 # the three files it sources plus a fake observe it will exec. No docker, no real stack.
@@ -758,6 +791,31 @@ contains "stack.sh exec forwards -- and the command" "OBSERVE:testslice exec -- 
 OUT="$(bash "$SROOT/stack.sh" console testslice </dev/null 2>&1)" && RC=0 || RC=$?
 exit_is "stack.sh console with no line and no tty is exit 2" 2 "$RC"
 contains "stack.sh console hints at the observe tool" "tools/observe/observe" "$OUT"
+
+# opcode-trace (item 562): on/off rewrite the slice's own conf idempotently and reload a running
+# slice through observe console; status reads the conf; live is refused.
+mkdir -p "$SROOT/stacks/active/testslice/configs"
+SCONF="$SROOT/stacks/active/testslice/configs/worldserver.conf"
+printf 'WorldServerPort = 0\nLogger.root=5,Console Server\n' >"$SCONF"
+OTBIN="$TMP/bin-otrace"; mkdir -p "$OTBIN"
+# shellcheck disable=SC2016  # the fake docker expands FAKE_RUNNING itself
+printf '#!/usr/bin/env bash\necho "${FAKE_RUNNING:-true}"\n' >"$OTBIN/docker"; chmod +x "$OTBIN/docker"
+otrace() { ( PATH="$OTBIN:$PATH" bash "$SROOT/stack.sh" opcode-trace "$@" ); }
+OUT="$(otrace testslice on 2>&1)" && RC=0 || RC=$?
+exit_is "opcode-trace on exits 0" 0 "$RC"
+contains "opcode-trace on reloads a running slice" "opcode trace on (reloaded)" "$OUT"
+otrace testslice on >/dev/null 2>&1
+check "opcode-trace on twice keeps one logger line" 1 "$(grep -c '^Logger.network.opcode.trace=1,Opcode$' "$SCONF")"
+check "opcode-trace on writes the appender" 1 "$(grep -c '^Appender.Opcode=2,1,0,/logs/Opcode.log,a,' "$SCONF")"
+contains "opcode-trace status reads on" "opcode trace: on" "$(otrace testslice status)"
+OUT="$(FAKE_RUNNING=false otrace testslice off 2>&1)" && RC=0 || RC=$?
+exit_is "opcode-trace off exits 0" 0 "$RC"
+contains "opcode-trace off on a stopped slice does not reload" "applies at the next start" "$OUT"
+check "opcode-trace off restores the conf" "$(printf 'WorldServerPort = 0\nLogger.root=5,Console Server')" "$(cat "$SCONF")"
+contains "opcode-trace status reads off" "opcode trace: off" "$(otrace testslice status)"
+OUT="$(otrace live on 2>&1)" && RC=0 || RC=$?
+check "opcode-trace live is refused" 1 "$([ "$RC" -ne 0 ] && echo 1 || echo 0)"
+contains "opcode-trace live names the reason" "slice-only" "$OUT"
 
 # ------------------------------------------------------------------ Python port: usage + parser
 # These lock the contract the Python rewrite added to (or tightened from) the bash: the header is

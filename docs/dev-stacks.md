@@ -122,7 +122,7 @@ slice worktrees  ──framework/work.sh integrate──▶  bots  ──framewo
 ## Commands
 
 `./stack.sh --help` is the enumeration (`template`, `new`, `list`, `live`, `status`, `client`,
-`logs`, `console`, `exec`, `db`, `bots`, `up`/`down`, `rm`); the common loop:
+`logs`, `console`, `exec`, `db`, `bots`, `up`/`down`, `opcode-trace`, `rm`); the common loop:
 
 ```bash
 ./stack.sh new slice-foo --bots 2   # worktree + branch slice/slice-foo + reflinked DB + stack up
@@ -218,7 +218,8 @@ halted the server. `./stack.sh console <slice>` with no line is the interactive 
    your tree. `docker compose` is not involved and the image is never rebuilt.
 3. **Monitor behaviour.** `./stack.sh logs slice-<task>` (or
    `tools/observe/observe slice-<task> logs --grep '<pattern>'`; bot lines: `--log Bots.log --since-boot`,
-   which spans its size-rotated copies, item 665), `./stack.sh bots`, and
+   which spans its size-rotated copies, item 665), the client's packets with `./stack.sh opcode-trace
+   slice-<task> on` + `observe slice-<task> opcodes` (item 562; docs/operations.md), `./stack.sh bots`, and
    `./stack.sh db` for `characters.*`. Each stack's `worldserver --version` banner identifies the
    binary it is running — check it when evidence must map to a commit.
 4. **Verify, then record the evidence** in the roadmap item the way the live-stack work does

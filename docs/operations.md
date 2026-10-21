@@ -48,6 +48,21 @@ tools/log-retention/prune-logs.sh                               # dedupe + keep 
 # copies older than 1 day, deletes those older than 5 days, then deletes the oldest until the rotated
 # total is <= 10 GiB; an active `<name>.log` is never touched. The session sweep and an hourly systemd
 # user timer run it (`log-retention install` once; `log-retention status` = timer state + last summary).
+# Opcode trace (item 562), opt-in and per slice: the framework's ServerScript logs every client-session
+# packet (bot sessions send none) as `<UTC ts.ms> C->S|S->C [NAME 0xHEX (dec)] size=N account=A char=C|-`
+# to the logger `network.opcode.trace`. The shipped conf has no Logger line for it (falls to root =
+# Error, so it costs one ShouldLog check); the switch adds an appender to the slice's own conf copy and
+# applies it with `reload config` (no restart):
+./stack.sh opcode-trace slice-foo on                           # off / status; slices only, live refused
+tools/observe/observe slice-foo opcodes --char Name --opcode 'CHAT_ADDON|QUEST' --since-boot
+                                                               # --account N --dir c2s|s2c --match count --cursor F
+# Live is traced only by hand (configs/*.conf is live-surface for tooling): add
+#   Appender.Opcode=2,1,0,/logs/Opcode.log,a,10485760
+#   Logger.network.opcode.trace=1,Opcode
+# to configs/worldserver.conf, `reload config`, and remove both when done. The stock upstream
+# `network.opcode` TRACE lines (no size, IP before auth) stay off. Full packet captures are a separate
+# opt-in: `PacketLogFile = ""` (configs/worldserver.conf) names a binary .pkt under LogsDir when set
+# (read with WowPacketParser; read at startup, so a restart is needed - never leave it on).
 tail -f logs/bnetserver/Bnet.log
 tail -f logs/extraction.log                                # the extractor's own log
 # worldserver console. One-shot lines go through the Remote Access listener (item 431):

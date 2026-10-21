@@ -3,10 +3,10 @@
 # requires-python = ">=3.12"
 # dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
 # ///
-"""observe - look at a running stack (a slice or the live one): console, exec, db, logs, ready.
+"""observe - look at a running stack (a slice or the live one): console, exec, db, logs, opcodes, ready.
 
 `console` and `exec` are the only mutating ops (a console line and an exec command can be
-anything); every other op (db, logs, snapshot, health, ready, wait, check) is read-only. Output is bytes end to end: a Server.log carries ANSI
+anything); every other op (db, logs, opcodes, snapshot, health, ready, wait, check) is read-only. Output is bytes end to end: a Server.log carries ANSI
 escapes, CRs and invalid UTF-8, so user regexes stay POSIX ERE run by `grep -aE`, never Python
 `re`, and commands are read raw (plumbum's decoded `run()` would drop those bytes).
 """
@@ -774,6 +774,59 @@ def op_logs(target, what, grep, lines, match, window, since_boot=False, cursor=N
         _unlink(path)
 
 
+# The opcode trace (roadmap item 562): one line per client-session packet, written by the framework's
+# `network.opcode.trace` ServerScript into logs/worldserver/Opcode.log once `./stack.sh opcode-trace
+# <slice> on` added its appender. The line is the contract this parser and the C++ share:
+#   <UTC ISO ts, ms> <C->S|S->C> [<OPCODE_NAME> 0x<HEX> (<dec>)] size=<n> account=<id> char=<name|->
+# Account/character/direction are exact field matches (Python on bytes); --opcode stays a POSIX ERE run
+# by grep, confined to the opcode name.
+_OPCODE_LINE_RE = re.compile(rb" (C->S|S->C) \[[^]]*\] size=\d+ account=(\d+) char=(\S+)\s*$")
+
+
+def op_opcodes(target, account, char, opcode, direction, lines, match, since_boot, cursor):
+    logpath = os.path.join(os.path.dirname(target.logfile), "Opcode.log")
+    if not os.path.isfile(logpath):
+        hint = ("live is traced only by hand - docs/operations.md, opcode trace" if target.live
+                else f"./stack.sh opcode-trace {target.name} on")
+        die(f"no opcode trace at {logpath} ({hint})")
+    if opcode is not None:
+        rc, _ = run_bytes(local["grep"]["-E", "-e", opcode],
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if rc not in (0, 1):
+            die(f"invalid regex: {opcode}")
+    src, tmp = logpath, None
+    if since_boot or cursor:
+        tmp, notes, status = _window_file(logpath, since_boot, cursor)
+        _werr(notes)
+        if status != "ok":
+            _werr(_boot_refusal(status, os.path.dirname(logpath), "Opcode.log"))
+            sys.exit(1)
+        src = tmp
+    want_dir = {"c2s": b"C->S", "s2c": b"S->C"}.get(direction)
+    fd, kept = tempfile.mkstemp(prefix="observe-opcodes.")
+    try:
+        with open(src, "rb") as f, os.fdopen(fd, "wb") as out:
+            for line in f:
+                m = _OPCODE_LINE_RE.search(line)
+                if m is None:
+                    continue
+                if want_dir and m.group(1) != want_dir:
+                    continue
+                if account is not None and int(m.group(2)) != account:
+                    continue
+                if char is not None and m.group(3).lower() != _b(char).lower():
+                    continue
+                out.write(line)
+        re_ = f"\\[[A-Z0-9_]*({opcode})[A-Z0-9_]* 0x" if opcode else "^"
+        if match == "count":
+            sys.exit(count_matches(kept, re_))
+        sys.exit(filtered_keep(kept, re_, match, lines))
+    finally:
+        _unlink(kept)
+        if tmp:
+            _unlink(tmp)
+
+
 def _snapshot_readiness(target):
     path = target.logfile
     if not os.path.isfile(path):
@@ -1439,6 +1492,25 @@ def db(target, database, sql):
 def logs(target, what, grep, lines, match, window, log, since_boot, cursor):
     """Scan logs: the target's whole Server.log (or --log), or a container's last --window lines."""
     op_logs(target, what, grep or None, lines, match, window, since_boot, cursor, log)
+
+
+@cli.command()
+@click.option("--account", type=click.IntRange(0), help="the session's account id (exact)")
+@click.option("--char", help="the character name (exact, case-insensitive; '-' = no character yet)")
+@click.option("--opcode", help="POSIX ERE matched inside the opcode name (e.g. 'CHAT_ADDON|QUEST')")
+@click.option("--dir", "direction", type=click.Choice(["c2s", "s2c"]), help="C->S or S->C only")
+@click.option("--lines", type=click.IntRange(1, 5000), default=200, show_default=True)
+@click.option("--match", type=click.Choice(["tail", "head", "count"]), default="tail", show_default=True)
+@click.option("--since-boot", is_flag=True, default=False,
+              help="only Opcode.log lines written since this boot (its rotated copies + the current file)")
+@click.option("--cursor", type=click.Path(), default=None,
+              help="print only lines after the byte offset in FILE, then save it")
+@click.pass_obj
+def opcodes(target, account, char, opcode, direction, lines, match, since_boot, cursor):
+    """Filter the opcode trace (Opcode.log; `./stack.sh opcode-trace <slice> on`) by session/opcode."""
+    if since_boot and cursor:
+        die("--since-boot spans the rotated copies of Opcode.log; --cursor reads one file - pick one")
+    op_opcodes(target, account, char, opcode, direction, lines, match, since_boot, cursor)
 
 
 @cli.command()

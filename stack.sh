@@ -76,6 +76,11 @@
 #                                          running worldserver is not its tree's HEAD - the seeded
 #                                          host build; trap slice-stale-seeded-build)
 #   ./stack.sh rev <name>                  the running worldserver's revision vs the tree's HEAD
+#   ./stack.sh opcode-trace <name> [on|off|status]
+#                                          the slice's opt-in packet trace (item 562): logger
+#                                          network.opcode.trace -> logs/worldserver/Opcode.log, applied by
+#                                          `reload config` when the slice runs; read it with
+#                                          tools/observe/observe <name> opcodes. Slices only, never live.
 #   ./stack.sh hold  <name> [reason]       mark the stack 'awaiting review' (writes the timestamp +
 #                                          reason into <dir>/.hold): `rm --stale`, the session
 #                                          sweeps and `new`'s pre-sweep skip it and report it as
@@ -1137,6 +1142,42 @@ cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
 # test drives (a stub docker reports the revision, so both verdicts are provable without a build).
 cmd_rev()  { local n="$1"; require_stack "$n"; ensure_slice_rev "$n"; }
 
+# opcode-trace <name> [on|off|status] - the per-slice packet trace (roadmap item 562). The framework's
+# ServerScript logs every client-session packet (direction, opcode, size, account, character; bot
+# sessions send nothing) to the logger `network.opcode.trace`, which has no Logger line in the shipped
+# conf and so falls through to root (Error) and costs one ShouldLog check. `on` appends the appender +
+# logger to the slice's own copy of worldserver.conf, `off` deletes them; a running slice picks either
+# up with `reload config` (World::LoadConfigSettings(reload) re-runs sLog->LoadFromConfig()). The live
+# conf is live-surface and is never written here: to trace live, a human adds the same two lines.
+OPCODE_TRACE_LINES=(
+    '# opcode-trace on (./stack.sh opcode-trace, item 562)'
+    'Appender.Opcode=2,1,0,/logs/Opcode.log,a,10485760'
+    'Logger.network.opcode.trace=1,Opcode'
+)
+cmd_opcode_trace() { # cmd_opcode_trace <name> [on|off|status]
+    local name="$1" mode="${2:-status}" conf
+    [ "$name" = live ] && die "opcode-trace is slice-only: the live conf is live-surface (docs/operations.md, opcode trace)"
+    require_stack "$name"
+    conf="$(stack_dir "$name")/configs/worldserver.conf"
+    case "$mode" in
+        on|off)
+            sed -i -E '/^# opcode-trace on \(/d;/^Appender\.Opcode=/d;/^Logger\.network\.opcode\.trace=/d' "$conf"
+            if [ "$mode" = on ]; then printf '%s\n' "${OPCODE_TRACE_LINES[@]}" >> "$conf"; fi
+            if [ "$(docker inspect -f '{{.State.Running}}' "wow-$name-worldserver" 2>/dev/null)" = true ]; then
+                "$ROOT/tools/observe/observe" "$name" console "reload config" >/dev/null \
+                    || die "conf written but 'reload config' failed - restart the slice to apply"
+                info "opcode trace $mode (reloaded)"
+            else
+                info "opcode trace $mode (applies at the next start)"
+            fi ;;
+        status)
+            if grep -q '^Logger\.network\.opcode\.trace=' "$conf"; then echo "opcode trace: on"; else echo "opcode trace: off"; fi
+            local log; log="$(stack_dir "$name")/logs/worldserver/Opcode.log"
+            if [ -f "$log" ]; then echo "  $log: $(wc -l < "$log") lines"; fi ;;
+        *) die "usage: stack.sh opcode-trace <name> [on|off|status]" ;;
+    esac
+}
+
 # The client is driven by ./client.sh (a separate script: stack.sh owns the stack lifecycle, the
 # driver owns the client's session - launch, screenshot, input, log and addon queries).
 cmd_client() { # cmd_client <name> <op...>
@@ -1535,6 +1576,7 @@ case "${1:-}" in
     up)       shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_up "${1:?usage: stack.sh up <name>}" ;;
     down)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_down "${1:?usage: stack.sh down <name>}" ;;
     rev)      shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_rev "${1:?usage: stack.sh rev <name>}" ;;
+    opcode-trace) shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_opcode_trace "${1:?usage: stack.sh opcode-trace <name> [on|off|status]}" "${@:2}" ;;
     hold)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_hold "${1:?usage: stack.sh hold <name> [reason]}" "${@:2}" ;;
     release)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_release "${1:?usage: stack.sh release <name>}" ;;
     client)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_client "$@" ;;
