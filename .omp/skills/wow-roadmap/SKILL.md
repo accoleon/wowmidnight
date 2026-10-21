@@ -69,8 +69,9 @@ item is `held` means another session may own it - ask the user before touching i
    `tools/client-testing/cast-sampler.py <slice> <spell> <N> [--target NAME]` (or `cast-sample <spell> <N>` in a
    `.test`) judges every cast by its `spells.cast GO|FAIL` Server.log line and exits 1 on the first miss; the
    slice's own `configs/worldserver.conf` needs `Logger.spells.cast=3,Server`.
-   The same grilling produces the **live-verification plan**: the steps run on live after delivery - each
-   command, its expected output - and the verdict `auto` (an agent alone: `tools/status/status`,
+   **A live-verification plan only when the change does something on live** (bot behaviour, server code, SQL,
+   config). Docs, skills and tooling items carry none and land straight to `verified`. A plan holds the steps
+   run on live after delivery - each command, its expected output - and the verdict `auto` (an agent alone: `tools/status/status`,
    `observe live db|console|logs`, startcheck, `.wth` client-rpc) or `human` (the user in a client). A bot line
    (`INFO Bot '...'`, including `Bot.Debug.*` lines like `spellhit:`, `empower-*`) lives in `Bots.log`, not
    `Server.log`: count it with `observe live logs --log Bots.log --since-boot --match count --grep RE` or a
@@ -79,8 +80,7 @@ item is `held` means another session may own it - ask the user before touching i
    counts **before** that restart. Put the **whole plan** to the user as a digest question (draft in the option
    preview) before saving it: `roadmap vplan set N --verdict auto|human --file F`. `vplan check N` is its gate:
    an "expected" always; `auto` needs numbered `1.` steps, each with its command (the drainer runs each step's
-   first command, so a `-` bullet list would run its first backticked prose word). `dispatch ready` refuses
-   without a plan.
+   first command, so a `-` bullet list would run its first backticked prose word).
    **A proof checks what the change computes, against something it did not compute.** A check of a value
    against itself cannot fail. For each value the change derives, the proof names an independent oracle (a DB2
    row, the character's saved zone, the source addon's own answer) and the previous run's **baseline numbers**.
@@ -131,8 +131,8 @@ item is `held` means another session may own it - ask the user before touching i
    options `Approve…` / `Hold` / `Re-brief` (recommended first), plus any landing choice (a migration squash,
    say). Record the decision as one line (`record N --append-evidence`).
    (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>`. A slice not named `i<N>` needs
-   `--kind slice --branch slice/<name>` (otherwise the queue looks for `tooling/i<N>`); the item's vplan must
-   pass `roadmap vplan check N`. The PreToolUse hook refuses `queue add N` without that answer in this session
+   `--kind slice --branch slice/<name>` (otherwise the queue looks for `tooling/i<N>`); a vplan, if the item has
+   one, must pass `roadmap vplan check N`. The PreToolUse hook refuses `queue add N` without that answer in this session
    (`tools/hooks/approval-record.ts` records it), and `queue add` itself refuses (exit 2) while the item is still
    `ready-for-dispatch`/`running`/`ready-for-review`, when the tip moved, or when a slice head fails the
    integration guards. The queue daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when

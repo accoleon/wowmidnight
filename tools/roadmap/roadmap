@@ -2683,7 +2683,8 @@ def latest_vplan(con, num):
 
 
 def delivery_lifecycle(num, con=None):
-    """What `delivered` means for this item: `verifying` when its latest plan is auto, else `delivered`."""
+    """What `delivered` means for this item: `verifying` when its latest plan is auto, `delivered` (awaiting the
+    user) when it is human, `verified` when there is no plan - nothing to check on live."""
     own = con is None
     con = con or connect_db(db_path(_root))
     try:
@@ -2691,7 +2692,9 @@ def delivery_lifecycle(num, con=None):
     finally:
         if own:
             con.close()
-    return "verifying" if plan and plan["verdict"] == "auto" else "delivered"
+    if plan is None:
+        return "verified"
+    return "verifying" if plan["verdict"] == "auto" else "delivered"
 
 
 def say_verifying(num):
@@ -3231,16 +3234,15 @@ def _dependency_gate(num):
 
 
 def _gate_errors(num, agent):
-    """The ready-time gates as data: -> (brief or None, [finding]). There is a brief and the latest vplan
-    passes `vplan check`. Re-run on every read of a ready row (item 571: a row readied before a gate
+    """The ready-time gates as data: -> (brief or None, [finding]). There is a brief, and a vplan, when the item
+    has one, passes `vplan check` (an item with nothing to check on live carries none). Re-run on every read of a ready row (item 571: a row readied before a gate
     tightened kept reporting "check pass" while launch refused it)."""
     brief = _brief_state(num)
     if brief is None:
         return None, [f"item {num} has no brief (write one: roadmap brief set {num} --file F)"]
     plan = (_vplan_rows(num) or [None])[-1]
     if plan is None:
-        return brief, [f"item {num} has no live-verification plan (grill it, then "
-                       f"`roadmap vplan set {num} --verdict auto|human --file F`)"]
+        return brief, []
     perrors = vplan_check(plan["body"], plan["verdict"])
     if perrors:
         return brief, [f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors)]

@@ -113,8 +113,8 @@ an open usage mark; the human's form is `/roadmap verify N… [-- note]`), or `r
 
 `verifying` (item 611, user 2026-10-16) is `delivered` for an item whose **live-verification plan** says `auto`:
 deployed, and an agent can confirm it alone. Every route into delivered (`transit end --ok` from `promoting`,
-`done`, `record --lifecycle delivered`, and `vplan set` on an already-delivered item) checks the latest plan and
-lands in `verifying` instead, printing the run line; the status line shows `verify:N`. The main session ("Promote
+`done`, `record --lifecycle delivered`, and `vplan set` on an already-delivered item) checks the latest plan: `auto` lands in
+`verifying`, printing the run line; `human` stays `delivered`; no plan lands in `verified` (nothing to check); the status line shows `verify:N`. The main session ("Promote
 prints, main runs") runs `vplan show N` - after the post-promote live watch - and records it: `verify N --auto -m
 "<evidence>"` → `verified`, stamped `verified DATE (auto): …`; `verify N --auto --fail -m "<what failed>"` →
 `open`, stamped `verify failed DATE (auto): …` ("Back to open, no retry"; a fail keeps the usage mark, the item is
@@ -281,11 +281,11 @@ never enqueues: the reviewing session's `queue add` records the user's approval 
 
 **`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
-steps, each command, its expected output), `created_at`, `source`. Written in the grilling before
-`ready-for-dispatch` - the **whole plan** is put to the user ("Full plan asked") - with `vplan set N --verdict V
---file F`; `vplan check` is the format rule (an "expected" always; `auto` also needs numbered `1.` steps - the
-queue drainer's split - each with a command, fenced or backticked, item 759); `vplan show [--rev R]`, `vplan log` (revs + attempts). `dispatch ready` refuses an item without a
-passing plan ("Hard at dispatch ready"); an item finished by hand may have none (= human).
+steps, each command, its expected output), `created_at`, `source`. Optional: an item gets one only when its
+change does something on live; one without a plan lands straight to `verified`. Written in the grilling with
+`vplan set N --verdict V --file F` after the user confirms the whole plan; `vplan check` is the format rule (an
+"expected" always; `auto` also needs numbered `1.` steps - the queue drainer's split - each with a command, fenced
+or backticked); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
 The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
 `user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.

@@ -70,8 +70,8 @@ back to the batched text form this file describes.
 
 ## The live-verification plan question
 
-Every grilling that ends in `dispatch ready` carries one more question: the item's **whole live-verification
-plan** (user 2026-10-16: "Full plan asked"). The drafted plan - each step, its command, its expected output - goes
+A grilling whose change does something on live (bot behaviour, server code, SQL, config) carries one more
+question: the item's **whole live-verification plan**. Docs, skills and tooling items skip it. The drafted plan - each step, its command, its expected output - goes
 in the `preview` of the options; the options are the verdicts: `auto` (an agent verifies alone: status, observe
 db/console/logs, startcheck, `.wth`) and `human` (needs the user in a client), recommended first, with *Other* for a
 corrected plan. The confirmed plan is saved with `roadmap vplan set N --verdict auto|human --file F` and the decision

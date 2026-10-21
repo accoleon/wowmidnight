@@ -98,7 +98,7 @@ def test_a_cycle_through_the_cli_is_refused_by_the_check_before_the_database(mas
 
 
 def test_a_verifying_item_becomes_waiting_and_back_as_its_dependency_moves(master, root, cli):
-    master([rec(1), rec(2, "verifying", depends_on=[1])])
+    master([rec(1), rec(2, "verifying", depends_on=[1])], vplans=[{"num": 1, "rev": 1, "verdict": "human", "created_at": "t", "source": "", "body": "expected: ok"}])
     assert items(root)[2]["lifecycle"] == "waiting"
     cli("record", 1, "--lifecycle", "delivered", "--evidence", "x")
     assert items(root)[2]["lifecycle"] == "waiting"

@@ -127,13 +127,18 @@ def test_record_rewrites_its_own_usage_segment_in_place():
 
 # ---- done
 
-def test_done_delivers_with_todays_date(master, root, cli):
+def test_done_without_a_plan_is_verified_with_todays_date(master, root, cli):
     master([rec(12)])
     rc, _, _ = cli("done", 12, "--evidence", "twelve shipped", "--artifact", "patch 9")
     got = items(root)[12]
     assert rc == 0
-    assert (got["lifecycle"], got["delivered"], got["artifact"], got["date"]) == ("delivered", "twelve shipped",
+    assert (got["lifecycle"], got["delivered"], got["artifact"], got["date"]) == ("verified", "twelve shipped",
                                                                                  "patch 9", TODAY)
+
+
+def test_done_on_an_item_with_a_human_plan_stays_delivered(master, root, cli):
+    master([rec(12)], vplans=[{"num": 12, "rev": 1, "verdict": "human", "created_at": "t", "source": "", "body": "expected: ok"}])
+    assert cli("done", 12, "--evidence", "x")[0] == 0 and items(root)[12]["lifecycle"] == "delivered"
 
 
 def test_done_on_an_item_with_an_auto_plan_enters_verifying(master, root, cli):

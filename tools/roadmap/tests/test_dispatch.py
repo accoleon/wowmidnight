@@ -46,7 +46,7 @@ def test_ready_needs_a_brief_and_a_passing_plan(master, root, cli):
     assert rc == 2 and "has no brief" in err
     master([rec(1)], briefs=[brief()])
     rc, _, err = cli("dispatch", "ready", 1, "--agent", "wow_slice", "--model", "sonnet")
-    assert rc == 2 and "no live-verification plan" in err
+    assert rc == 0   # no plan: nothing to check on live, so none is required
     master([rec(1)], briefs=[brief()], vplans=[dict(PLAN, body="expected: ok")])
     rc, _, err = cli("dispatch", "ready", 1, "--agent", "wow_slice", "--model", "sonnet")
     assert rc == 2 and "fails `vplan check`" in err
@@ -147,7 +147,7 @@ def test_a_running_row_whose_process_is_gone_reads_as_failed(master, root, tmp_p
 def test_status_line_labels(master, root, cli):
     master([rec(1), rec(2)], briefs=[brief(), brief(num=2)], vplans=[PLAN],
            dispatch=[drow(), drow(num=2)])
-    assert cli("dispatch", "status", "--line")[1].strip() == "ready:1 stale:2"   # 2 has no plan: launch refuses
+    assert cli("dispatch", "status", "--line")[1].strip() == "ready:1 ready:2"   # a plan is optional
 
 
 # ---- the run lock (item 722)
@@ -240,7 +240,7 @@ def test_transit_holds_and_releases(master, root, cli):
     finally:
         me.kill()
     got = items(root)[1]
-    assert got["lifecycle"] == "delivered" and got["date"] and "delivered " in got["delivered"] and "(live abc)" in got["delivered"]
+    assert got["lifecycle"] == "verified" and got["date"] and "verified " in got["delivered"] and "(live abc)" in got["delivered"]
 
 
 def test_a_dead_holder_is_reverted_on_read(master, root, cli):
