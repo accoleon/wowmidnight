@@ -1,6 +1,6 @@
-# LibRover travel model vs `BotTravelMgr` (item 521, parts 1-3)
+# LibRover travel model vs `BotTravelMgr`
 
-Survey only; no code changed. Written 2026-10-14 on the user's words (verbatim): "research how zygor's
+Survey only; no code changed. Brief: "research how zygor's
 librover addon was doing it. It seems like librover is still more complete and generic than what we've
 implemented, and perhaps we should implement it more thoroughly/generically for our bot use cases, be it in
 the compiler level or bot engine/framework level."
@@ -11,7 +11,7 @@ Citation shorthand (all read-only):
 * `E:` = `client/_retail_/Interface/AddOns/ZygorGuidesViewer/Libs/LibRover-1.0/` (the engine: `LibRover-1.0.lua` 6,406 lines,
   `Node.lua` 760, `NodeSetHeap.lua` 149, `Region.lua` 126, `data_common.lua` 174)
 * `B:` = `git show bots:src/server/game/Bots/BotTravelMgr.cpp` (2,784 lines; `.h` 547)
-* DB counts are from the live world DB, read-only, 2026-10-14. Statements marked **(guess)** are not verified.
+* DB counts are from the live world DB, read-only. Statements marked **(guess)** are not verified.
 
 LibRover's engine is not in the `Libs-Retail` data directory; it lives in the sibling `Libs/LibRover-1.0/`
 (found with `rg -l LibRover`). Taxi points are a third library, `Libs/LibTaxi-1.0/LibTaxi-1.0.lua` (80 KB), and the
@@ -54,7 +54,7 @@ Counts below are by `rg -c` on the stated pattern and are approximate to a few r
 | **Taxi / flight points** | `Libs/LibTaxi-1.0/LibTaxi-1.0.lua` (`taxipoints`, `taxicosts`); import `E:LibRover-1.0.lua:1177-1218` `InitializeTaxis`, `:2066` `ImportTaxis` | (not counted) | known/unknown taxi nodes (`Node.lua:346` `IsTaxiKnown`); edge cost = `taxicosts` seconds, else `dist*1.2/(BASE_SPEED*4.3)` (`:3402-3410`); faction filter `enemyfac` (`:1182`); a taxi edge deletes the walk edge between the two nodes (`:1203-1210`) | per `taxicosts` pair |
 | **Teleport spells (mage etc.) as destination nodes** | `D:data_transit.lua:3048-3195` ("TELEPORT TARGETS", "CLASS SPELLS"): `"Zone x,y <spell:32271> <faction:A> [<cond:>] [<cost:>] [<title:>]"` | ~30 spell nodes (Exodar, Theramore, Shattrath, Darnassus/phase, Ironforge, Stormwind, Tol Barad, Vale, Dalaran x4, Oribos, Valdrakken `<cost:35>`, Dornogal, Silvermoon `1259190`, Moonglade `18960`, ...) | start node links to each if `IsSpellKnown(spell)` and the node `cond_fun` passes; cost = `casttime or 20` + remaining spell cooldown (`E:LibRover-1.0.lua:2335-2342`); not-known spell becomes a `courtesy` edge costing 20000 (a "someone else ports you" last resort, `:2352-2358`) | start -> node |
 | **Class and racial portals** (DK Acherus, DH Mardum, Druid Dreamway, Monk, Shaman, Warlock, ...) | `D:data_transit.lua:2359-2617` (class headers `:2363`..`:2558`) | ~50 rows **(guess from the header ranges)** | `{cond:PlayerCompletedQuest(n)}` for the class unlock quest (`40645` druid x15, `39832` DK, `42872` DH) | one-way |
-| **Racial: Mole Machine, Mechagnome teleporter** | `D:data_transit.lua:2775-2790` (the user's pair), and the item side in `D:data_items.lua:139-` | 2 + 2 transit rows; 31 `spell=265225` item rows | Mole Machine: `-to-` rows with `{fac:A}`, title "Click the Mole Machine"; Mechagon: title "Walk onto the Mechagon City Teleporter" (a walk-on trigger, not a click) | one-way |
+| **Racial: Mole Machine, Mechagnome teleporter** | `D:data_transit.lua:2775-2790` (the Mole Machine / Mechagnome pair), and the item side in `D:data_items.lua:139-` | 2 + 2 transit rows; 31 `spell=265225` item rows | Mole Machine: `-to-` rows with `{fac:A}`, title "Click the Mole Machine"; Mechagon: title "Walk onto the Mechagon City Teleporter" (a walk-on trigger, not a click) | one-way |
 | **Hearth family** (Hearthstone, ~25 toy hearthstones, Scroll of Recall x3, Astral Recall, Garrison hearth, Dalaran hearth, Flight Master's Whistle) | `D:data_items.lua:13-` `data.portkeys` (item rows `:16-62`) ; `destination="_HEARTH"`, `"_G_HEARTH"`, `"_TAXIWHISTLE"` resolved at calc time (`E:LibRover-1.0.lua:2194-2200`) | ~30 | `item=`/`spell=`, `toy=true`, `cost` (30), `mode`, `maxlevel`, covenant `cond` per covenant hearth, `is_astral` | start -> bind |
 | **Item / toy / spell teleports** (Kirin Tor rings -> `@!dala_tp_dst`, faction cloaks -> `@!sw_tp_dst`, engineering Ultrasafe/Dimensional Ripper/Wormhole Generators, Mole Machine x31, Argent/Tol Barad tabards, Timeless Isle, Arcantina key, Player Housing, ...) | `D:data_items.lua:63-262` | 126 `{item=`/`{spell=`/`{initfunc` rows total (31 are the Mole Machine) | `destination` (a point, a named `@node`, or `destA`/`destH` by faction), `cost` (15-300), `cooldown` seconds, `cond` function (skill rank, quest flag, current map, `indoors()`), `title`, `toy`, `cooldownfunc` | start -> dest |
 | **Floor crossings** (stairs, lifts, caves, crypt entrances inside a map) | `D:data_floorcrossings.lua:6-642` | 218 `-x-` | `{title_atob}`/`{title_btoa}` ("Enter the crypt"/"Leave the crypt"), `<radius:>`, indexed by zone | two-way |
@@ -149,7 +149,7 @@ cross-map reachability is `CanTravelTo` (`B:2193`): a one-hop portal or a transp
 
 | edge kind | LibRover | bots today (function) | gap |
 |---|---|---|---|
-| Walk/fly | graph of nodes + walls + dark regions + baked cache | navmesh path length `MeasurePathLength` `B:1074`; mount x multiplier `B:1160-1195`; air `TryFlyTo` `B:2601` (item 474) | none worth porting; the bots' navmesh replaces LibRover's hand-authored geometry. Hand geometry (dark regions, dungeon approach chains, walls, borders) is **not needed** |
+| Walk/fly | graph of nodes + walls + dark regions + baked cache | navmesh path length `MeasurePathLength` `B:1074`; mount x multiplier `B:1160-1195`; air `TryFlyTo` `B:2601` | none worth porting; the bots' navmesh replaces LibRover's hand-authored geometry. Hand geometry (dark regions, dungeon approach chains, walls, borders) is **not needed** |
 | Static portals, gameobject (type 22) | 632 hand-authored portal rows with titles | `LoadPortals` `B:744`: `gameobject` type 22 + `spell_target_position` (the DB path), 1,365 type-22 templates with a spell, 167 whose spell has a `spell_target_position` row; one edge per entry per map, non-phased, non-instance | server DB is the stronger source for these (it is what the core really spawns). Gaps: **no multi-hop chains** (no portal -> portal; no portal -> walk -> boat); phased spawns dropped wholesale (`phaseId != 0`), so Old-Undercity-style phase rows are never reachable; single `PORTAL_MEASURE_LIMIT 3` candidates |
 | Portals via **gossip** (Honor Hold / Thrallmar mage "I must report to the Dark Portal", Darkmoon mystic mage) | `{title:Talk to ...}` rows (`D:data_transit.lua:1437,1486,1621`) | none | DB side is `gossip_menu_option` + a script/SmartAI that casts a teleport: **unindexed** |
 | Static portals via **creature spellclick** (Dark Iron Mole Machine) | `-to-` rows, `D:data_transit.lua:2779,2784`; click titles | none. `B:744` joins only `gameobject`; `npc_spellclick_spells` (843 rows; 22 of them name a spell that has a `spell_target_position`) is never read | **Known gap 1.** In this world DB the Mole Machine creature exists (`creature_template` 143567 "Mole Machine to Stormwind", 1 spawn on map 2081 at 1683.99,483.58) but there is **no `npc_spellclick_spells` row for it and no `spell_target_position` row for 288150**; so even an engine that discovered spellclicks would find nothing for this creature until the DB is fixed. Needs a DB fact first |
@@ -157,7 +157,7 @@ cross-map reachability is `CanTravelTo` (`B:2193`): a one-hop portal or a transp
 | `areatrigger_teleport` (in-world walk-through entrances, dungeon doors) | `DungeonEntrances` / `portal_dungeon` autotype (726 rows) | none for world travel; instance-bound landings are skipped everywhere (`B:490-495`, `:802-806`) | bots cannot plan "walk into a dungeon" travel; for questing this is only needed for dungeon objectives (**out of the item's scope?** open question) |
 | Ship / zeppelin / tram | 37 hand rows, flat 240 s (tram 300) | `LoadTransit` `B:853`: every `transports` row + the core's `TransportTemplate` docks/leg timing, scheduled arrival from the real path (`B:921-960`), `EstimateDockWait` `B:1793`, measured hops `bot_travel_hop` `B:364` | **bots exceed LibRover here** (real schedule); single route only: `PriceTransit` `B:1665` boards one route, no transfer between routes and no transport -> portal chain |
 | Taxi | LibTaxi graph, knowledge-aware cost | core `TaxiPathGraph::GetCompleteNodeRoute` in `BoardTaxi` `B:1908`; node position `B:1893`; fare/known nodes bypassed (`ActivateTaxiPathTo(route, nullptr, 0)`) | parity or better; cross-map taxis (Dragonflight/Khaz Algar zeppelin-taxi hybrids) follow the core's graph |
-| **Hearth** (bind) | `_HEARTH` + ~25 toy hearths, scrolls, Astral Recall, garrison/dalaran hearth | `CanHearthTo` `B:2228` (item 6948 only, `m_homebind`), `CastHearth` `B:2240`, price 30 s | missing **toy hearths and their random variants**, Astral Recall (shaman), Dalaran/garrison hearths; cooldown is read (`GetSpellHistory()->IsReady`) but not priced, only gated |
+| **Hearth** (bind) | `_HEARTH` + ~25 toy hearths, scrolls, Astral Recall, garrison/dalaran hearth | `CanHearthTo` `B:2228` (hearthstone (entry 6948) only, `m_homebind`), `CastHearth` `B:2240`, price 30 s | missing **toy hearths and their random variants**, Astral Recall (shaman), Dalaran/garrison hearths; cooldown is read (`GetSpellHistory()->IsReady`) but not priced, only gated |
 | **Teleport spells** (mage, DK, druid, ... and item on-use spells) | ~30 `<spell:>` destination nodes + 126 `portkeys` rows with cost/cooldown | `LoadTeleports` `B:436`: **all** `spell_target_position` rows (2,515) that have a `TELEPORT_UNITS` effect and a non-instance landing; known spell **or** an inventory item whose on-use spell is indexed; `PriceTeleport` `B:611` | strong *discovery* (no per-spell data to maintain, covers every item-bound spell automatically). Gaps: (a) **same-map only** (`DifferentMap`, `B:635-641`) so a teleport can never cross a continent; (b) priced flat `TELEPORT_PRICE_SECONDS 10` with no cooldown pricing and no remaining-cooldown term, versus `casttime + coolrem` in LibRover (`E:LibRover-1.0.lua:2337-2342`); (c) no `cond` (quest unlock, level, skill rank) - gated only by "spell is in the spellbook"; (d) landing not near a *useful* point: LibRover knows the cast lands in a city room and that "you must run out of the building" (`<cost:35>` Valdrakken) |
 | **Item/toy teleports with a non-spell destination** (Kirin Tor rings, wormhole generators, engineering) | `portkeys` rows, destinations by coordinates | covered only if the item's on-use spell has a `spell_target_position` row | wormhole/ripper-style *random or menu* destinations are not teleports in the DB sense **(guess)** |
 | Class/racial portals (DK Acherus, DH Mardum, druid Dreamway, order halls) | ~50 rows gated by quest ids | the gameobject path finds them if spawned in the DB; no quest gating | **gating gap**: the bot has no `PlayerCompletedQuest(40645)` equivalent; the portal is used unconditionally and the click may not work for a bot that has not unlocked it |
@@ -172,7 +172,7 @@ cross-map reachability is `CanTravelTo` (`B:2193`): a one-hop portal or a transp
 
 Two data-integrity findings from the DB, for the parent:
 1. `npc_spellclick_spells` has **no** row for creature 143567 and `spell_target_position` has **no** row for 288150 in the
-   live world DB (queried 2026-10-14). The brief's gap 1 may be a missing-content problem, not (only) a missing engine feature.
+   live world DB (queried read-only). The brief's gap 1 may be a missing-content problem, not (only) a missing engine feature.
 2. The Mechagon teleporter's script (`areatrigger_stormwind_teleport_unit`) exists in C++ but is not bound in
    `areatrigger_template`/`areatrigger_scripts` that I could find; I did not read `areatrigger_create_properties` bindings
    in depth. Item 3 should confirm with a slice-side test before anything is built.
@@ -257,18 +257,18 @@ that all edge kinds are one graph; the current `CanTravelTo` is a two-line speci
 7. **Overlay storage.** If the compiler emits an overlay, which artifact carries it to the engine: the compiled guide
    records, a new `bot_travel_edge` table (local SQL fix), or a conf-adjacent file?
 8. **Toy hearthstones.** Do bots own toys (collections)? The hearth family is the cheapest big gain (25 items) but only if
-   a bot can hold them; `B:2228` supports item 6948 only.
+   a bot can hold them; `B:2228` supports hearthstone (entry 6948) only.
 
-## 6. Agreed design (user, 2026-10-14 - the contract both tracks build against)
+## 6. Agreed design (the contract both tracks build against)
 
-The answers to section 5 and the follow-ups are verbatim in roadmap item 521. In short: **a full multi-hop
+In short: **a full multi-hop
 planner** (Dijkstra) in `BotTravelMgr` that replaces `EstimateTravelTime`/`CanTravelTo`/`PriceTeleport` behind
 `Bot.Travel.Planner` (default 0; the old single-hop path is the rollback) and **replans at every hop**. The edges are
 **compiled from LibRover** (approach (a)), **cross-checked at compile time against the world DB** (no matching
 creature/gameobject/spell/areatrigger -> dropped and counted). The conditions become a **typed expression tree
 evaluated in C++ per bot**; an undeclared predicate **fails the compile**, and a predicate may be **declared
 constant** with a reason. Every instant travel is in (cross-map teleports, hearth, class spells, racials, portkey
-items); **toys are out of v1**; **dungeon/raid entrances are edges** (the entrance audit is item 524). Cost: the
+items); **toys are out of v1**; **dungeon/raid entrances are edges** (the entrance audit is a separate track). Cost: the
 engine's own data first (transport timetables, taxi paths, `SpellInfo` cast/cooldown, `bot_travel_hop` measured
 hops), LibRover `{cost}` second, distance / run speed last; a cooldown is priced as its remaining time.
 
@@ -309,49 +309,13 @@ regenerate is a **new** migration id, newer than the schema migration). Nodes ar
 clusters edge endpoints at load, together with its existing taxi/transport/portal/teleport nodes, and links nodes on
 one map by walking cost.
 
-### 6.2 Gate expression (JSON) - SUPERSEDED by item 745
+### 6.2 Gate expression
 
-> **Item 745 (2026-10-20):** gates are no longer JSON. A LibRover `cond` is compiled by the guide compiler's one
-> condition parser (`compile_guides.compile_condition`, spelling table `COND_CALLS`) to `bot_condition` rows (owner
-> `travel`; `bot_travel_edge.gate_id` / `bot_travel_greenborder.gate_id` / `bot_travel_wall.gate_id` = `cond_id`),
-> the same rows and evaluator (`BotGuideCondition`) as a guide step's conditions; `bot_travel_gate` is dropped.
-> The kinds are listed in `tools/guide-compiler/README.md` ("Step conditions"). The JSON grammar below is history.
-
-```
-node := {"and": [node, ...]} | {"or": [node, ...]} | {"not": node}
-      | {"const": true|false, "why": "<reason>"}
-      | {"p": "<predicate>", "a": [int, ...]}                          -- boolean predicate
-      | {"cmp": "==|!=|<|<=|>|>=", "p": "<predicate>", "a": [int, ...], "v": int}   -- numeric predicate
-```
-
-Predicate vocabulary v1 (the engine implements exactly these; the compiler fails on anything else that is not a
-declared constant):
-
-| predicate | kind | args | engine meaning |
-|---|---|---|---|
-| `quest_done` | bool | quest | rewarded |
-| `quest_active` | bool | quest | in the log |
-| `quest_active_or_done` | bool | quest | either |
-| `level` | num | - | `GetLevel()` |
-| `class` | num | - | class id |
-| `race` | num | - | race id |
-| `faction` | num | - | 1 Alliance, 2 Horde |
-| `spell_known` | bool | spell | `HasSpell` |
-| `achievement` | bool | achievement | completed (character) |
-| `has_aura` | bool | spell | `HasAura` |
-| `in_phase` | bool | phase id | the bot's `PhaseShift` has it (map-art phases via `UiMapXMapArt`) |
-| `chromie_time` | num | - | the bot's Chromie Time id (0 = none) |
-| `game_event` | bool | event id | `game_event` active |
-| `area_poi` | bool | poi id | area POI / world state active |
-| `ui_map` | num | - | the bot's current UiMap id (from its area via DB2 `UiMapAssignment`) - LibRover `ZGV.CurrentMapID` (user 2026-10-14) |
-| `indoors` | bool | - | the bot is indoors (area/WMO indoor flag) - LibRover `indoors` (user 2026-10-14) |
-| `valid_dhs_map` | bool | - | the Dalaran Hearthstone is usable here and the bot owns it - LibRover `ValidDHSMap` (user 2026-10-14) |
-| `achievement_criterion` | bool | achievement, criterion | that criterion of the achievement is complete - LibRover `achieved(id, criterion)` (user 2026-10-14) |
-
-Declared constants (v1): toys (`PlayerHasToy`), covenant/covenant network, Legion Remix/`IsLegionOn`, garrison,
-Vindicaar, Wintergrasp control, warfront/invasion phases, `Cantrips:Ready`. `ZGV.InPhase` is compiled as the
-hybrid: map-art phases -> `in_phase` (negated for the "Old X" names), quest/POI phases -> their expanded
-predicates, warfront/invasion -> constants.
+Gates are no longer JSON. A LibRover `cond` is compiled by the guide compiler's one
+condition parser (`compile_guides.compile_condition`, spelling table `COND_CALLS`) to `bot_condition` rows (owner
+`travel`; `bot_travel_edge.gate_id` / `bot_travel_greenborder.gate_id` / `bot_travel_wall.gate_id` = `cond_id`),
+the same rows and evaluator (`BotGuideCondition`) as a guide step's conditions; `bot_travel_gate` is dropped.
+The kinds are listed in `tools/guide-compiler/README.md` ("Step conditions").
 
 ### 6.3 Edge kinds
 

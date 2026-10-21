@@ -1,16 +1,15 @@
 # Bot Questing Strategy
 
-**Status:** proposal / roadmap — M1 + M2 implemented 2026-09-24 (patches 0009/0010)
+**Status:** proposal / roadmap — M1 + M2 implemented
 **Scope:** how the server-side player-bot framework (`src/server/game/Bots/`) should
 implement a real `leveling`/`questing` goal from the **RestedXP (`RXPGuides`)** and
 **Zygor (`ZygorGuidesViewer`)** route data already shipped inside the game client.
 
-> **M1 + M2 done (2026-09-24, patches 0009/0010).** Patch 0009 adds `BotGoal::Questing`, the
+> **M1 + M2 done.** M1 adds `BotGoal::Questing`, the
 > `BotQuestMgr` controller (human-warrior Northshire route) and the core bot-visibility fix
-> (§3.5a) later features depend on; patch 0010 adds `BotGuideMgr` (route per race/class/level
+> (§3.5a) later features depend on; M2 adds `BotGuideMgr` (route per race/class/level
 > from `bot_guide_map`) + the route-executing `BotQuestMgr`. RestedXP is no longer used;
-> `tools/guide-compiler/import-routes.sh [--compile]` recompiles + imports; verified runs in
-> roadmap items 13/16 (`roadmap show 13`) and `docs/history/framework-log.md`.
+> `tools/guide-compiler/import-routes.sh [--compile]` recompiles + imports.
 
 Install locations (in the extraction client):
 
@@ -194,7 +193,7 @@ updates; with no coordinate, derive one from the target NPC's spawn (`creature` 
 
 Minimal `characters` tables (local, applied by the existing `local_sql_fixes` updater):
 
-> **Implemented as `bot_guide_step` (2026-09-24)**, schema
+> **Implemented as `bot_guide_step`**, schema
 > `local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`; one denormalized
 > row per step (source, guide, faction, level band, action, quest/objective/NPC, coordinate),
 > imported by `tools/guide-compiler/import-routes.sh`. Per-bot progress
@@ -286,7 +285,7 @@ Key rules:
 | combat | `Player::Attack`, `Unit::GetVictim`, `PlayerAI`/`UnitAI` tick |
 | coordinates | `sUiMapAssignmentStore`, `DB2Manager::Zone2MapCoordinates` |
 
-### 3.5a Bot object visibility (core fix, patch 0009)
+### 3.5a Bot object visibility (core fix)
 
 A socket-less `WorldSession` never sends `CMSG_MOVE_INIT_ACTIVE_MOVER_COMPLETE`, so its
 time-sync queue stays empty; `WorldSession::HandlePlayerLogin` used that queue to set
@@ -335,9 +334,9 @@ to selection).
 
 | # | Milestone | Deliverable | Acceptance |
 |---|---|---|---|
-| **M0** | Guide compiler | `tools/guide-compiler/` + `bot_guide_step` schema + importer | ✅ 2026-09-24: `--coverage` = 97.8 % of 19 274 quests / 100 % of 20 629 NPC ids; `import-routes.sh` loads 303 771 step rows / 1 728 guides (idempotent) |
-| **M1** | One hand-authored starter route | `BotGoal::Questing`, `BotQuestMgr`; Northshire route | ✅ patch 0009 (2026-09-24): level-1 warrior ran 28766 + 28774 to level 3; `restarts=0` |
-| **M2** | Compiler-driven racial-start route | `BotGuideMgr` selects a route from `bot_guide_map` by race/class/level; `BotQuestMgr` executes accept/kill/turnin/objective | ✅ patch 0010 (2026-09-24): Zygor-only 645 guides / 152 325 steps; `Human Starter` through 28766/28774/28789/28797/28813/28823 (level 3→4). Level 10 needs M3 + M4 |
+| **M0** | Guide compiler | `tools/guide-compiler/` + `bot_guide_step` schema + importer | ✅ `--coverage` = 97.8 % of 19 274 quests / 100 % of 20 629 NPC ids; `import-routes.sh` loads 303 771 step rows / 1 728 guides (idempotent) |
+| **M1** | One hand-authored starter route | `BotGoal::Questing`, `BotQuestMgr`; Northshire route | ✅ level-1 warrior ran 28766 + 28774 to level 3; `restarts=0` |
+| **M2** | Compiler-driven racial-start route | `BotGuideMgr` selects a route from `bot_guide_map` by race/class/level; `BotQuestMgr` executes accept/kill/turnin/objective | ✅ Zygor-only 645 guides / 152 325 steps; `Human Starter` through 28766/28774/28789/28797/28813/28823 (level 3→4). Level 10 needs M3 + M4 |
 | **M3** | Generic objective engine | `quest_objectives` classification (monster/item/go/item-use/talk); fallback + grinding | 1–30 following a guide, documented % of steps auto-completed |
 | **M4** | Travel & class combat | zone transitions/portals, taxi/`.hs`, vendor/repair/train, class rotations | levels unattended for a play session |
 | **M5** | Group/multibox questing | coordinator: one leader, bots assist/accept shared quests | human + 2 bots clear a starter zone as a party |
@@ -373,12 +372,11 @@ to selection).
 
 ## 7. Immediate next steps (concrete)
 
-1-5. ✅ **Done** (patches 0009/0010): compiler (`tools/guide-compiler/`, `--coverage`),
+1-5. ✅ **Done** (M1/M2): compiler (`tools/guide-compiler/`, `--coverage`),
 `BotGoal::Questing` + `Bot.Questing.Enabled` + `.bots goal ... questing`, and M2's
 `bot_guide*` schema/importer/runtime
 (`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`,
-`...02..._bot_guide_map.sql`, `import-routes.sh --compile`); §4, roadmap items 13/16
-(`roadmap show 13`).
+`...02..._bot_guide_map.sql`, `import-routes.sh --compile`); §4.
 6. **Looting for item objectives (highest priority).** Open the corpse, auto-store quest
    items (`Player::SendLoot` + `Loot::AutoStore`, or `QUEST_OBJECTIVE_ITEM` credit);
    *Blackrock Invasion* (8× `Blackrock Orc Weapon`) stalls.
@@ -389,7 +387,7 @@ to selection).
 9. **M4: class combat + travel** — auto-attack-only today; cannot solo the level-5+
    Blackrock Invaders (see SBA).
 
-### Single Button Assistant (SBA) — investigation (2026-09-24)
+### Single Button Assistant (SBA) — investigation
 
 TrinityCore `master` (`edabc454d0`) has **no server-side SBA logic**: no
 `sAssistedCombatStore`, no `AssistedCombatEntry`/`LoadInfo` in `DB2Stores`/`DB2LoadInfo`
@@ -401,9 +399,9 @@ list), no opcode/packet (`CMSG/SMSG_…ASSISTED…`), no spell/unit/`GCD` hook, 
 speed"), so nothing server-side needs removing and bots must run the rotation themselves
 (evidence in `tools/rotation-compiler/README.md`).
 
-**M4 implemented (2026-09-25, patch 0013):** `tools/rotation-compiler/` compiles the SBA
+**M4 implemented:** `tools/rotation-compiler/` compiles the SBA
 spell priority lists into `characters.bot_rotation`, replayed by a server-side
 `BotRotationMgr`; a hand-authored `bot_rotation_condition` layer (not the client rule
 engine) gates on target, resource, target count and aura/HP thresholds. Warrior **Fury**
 ships first (`bot_rotation_spec` default; `.bots rotation <bot> <spec>` override). See
-the `wow-bot-config` skill and `docs/history/framework-log.md` (*Class ability rotations*).
+the `wow-bot-config` skill.

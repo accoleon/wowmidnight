@@ -1,17 +1,17 @@
-# LibRover C++ port - the contract (item 679, umbrella 678)
+# LibRover C++ port - the contract
 
-**Corrected 2026-10-19 (umbrella 678; read section 0 first).** The goal is that bots travel the way a Zygor user
+**Read section 0 first.** The goal is that bots travel the way a Zygor user
 does: the guide step decides *where*, LibRover decides *how*, with the character's real state. This document is the
 contract for the slices 744-753: the decisions, the architecture, the engine map, the pricing terms, the overlay,
-the ban/defect rules, the slice plan and the open questions. The first version (items 679-696) treated LibRover as a
-standalone pathfinder checked by case sets and oracles; that part is withdrawn (section 0).
+the ban/defect rules, the slice plan and the open questions. LibRover is not a
+standalone pathfinder checked by case sets and oracles; that approach is withdrawn (section 0).
 
 Reference notation: `E:` =
 `client/_retail_/Interface/AddOns/ZygorGuidesViewer/Libs/LibRover-1.0/` (engine), `T:` = `.../Libs/LibTaxi-1.0/`,
 `D:` = `.../Libs-Retail/LibRover-1.0/` (data), `C:` = `trinitycore/src/server/game/Bots/` (bots branch @
 e6e849963a). `client/` and `trinitycore/` are read through the root checkout only, never copied.
 
-## 0. The corrected plan (user 2026-10-19)
+## 0. The plan
 
 **What Zygor does** (read from the addon, `client/_retail_/Interface/AddOns/ZygorGuidesViewer/`): LibRover ships inside
 the addon and is called from one place, the current guide step - `Waypoints.lua:220-243` -> `Pointer:FindTravelPath`
@@ -24,7 +24,7 @@ misses fall through to `_G` = the WoW API), a guide `|only if` into `ZGV.Parser.
 through to `_G`); some gates call ConditionEnv by name (`isevent`, `achieved`, `indoors`, `skill`). Its map facts
 come from Zygor's `MapCoords.lua` corrections (`force_maptype`, `force_parent`).
 
-**Compile everything static, before runtime** (user 2026-10-20: "we can compile and simplify as much as possible
+**Compile everything static, before runtime** ("we can compile and simplify as much as possible
 statically, pre-runtime. Just like how trinitycore itself has mmap_generation steps"; "almost everything else, maps,
 coords, quest existence, portals, npcs, monster spawns are all actually static. zygor's guide is also static"). The
 addon translates at play time (guide -> MapCoords -> LibRover -> WoW Lua API); the compilers do every hop that does
@@ -32,7 +32,7 @@ not depend on the player once, offline, and the server loads finished tables and
 is, what it has done). A compiler resolves names to ids, coordinates to world positions, phases/events/constants to
 their tests, and checks the source against TrinityCore's own data (DB2, world DB) - a dead portal, a missing quest
 giver, a phase TC does not have is found and reported at compile time, not looped on at runtime. Probing parts of
-TrinityCore offline (as `wowdb2` reads its DB2 layouts) is the direction for those checks (user 2026-10-20: "we can
+TrinityCore offline (as `wowdb2` reads its DB2 layouts) is the direction for those checks ("we can
 build similar tools by taking parts of trinitycore in order to see if portals are spawned/quest starters/enders
 exist, right phases, etc.").
 
@@ -41,7 +41,7 @@ exist, right phases, etc.").
 `BotGuideCondition` (conditions evaluated on the real `Player`), and the call site `BotQuestMgr::UpdateRouteTravel`
 (the bot travels to the step's coords). The port plugs LibRover's engine into that, it does not build beside it:
 
-1. **Call sites** (744 shadow, 751 acts; re-scoped 2026-10-20): Zygor calls LibRover on every goto, so both of the
+1. **Call sites** (744 shadow, 751 acts): Zygor calls LibRover on every goto, so both of the
    framework's goto sites ask `BotRouter` - `UpdateRouteTravel` (step on another map) and `LogTravelEstimate` (same
    map, which today only picks one move: walk/mount/air/taxi/hearth/portal) - state = the live bot, from = its
    position, to = the step. 744 makes router hops carry their `bot_travel_edge` id so the existing executors can run
@@ -58,15 +58,15 @@ exist, right phases, etc.").
    (trips started/arrived/abandoned, dead-portal loops, parked, no-fight count from `Bots.log`), then the 617/677
    numbers on live.
 
-**Withdrawn** (user 2026-10-19, "Delete it all"): case sets, `gen-cases`, the Lua harness, the in-client oracle verb,
+**Withdrawn:** case sets, `gen-cases`, the Lua harness, the in-client oracle verb,
 the lua~client / lua~cpp diff, the mismatch ledger, the >=98%-of->=500-cases gate, the pass-rate ratchet, and
 `BotPlayerStateProfile` / `.bots travel plan <case-file>`. In section 1 this supersedes the rows Oracle, Match rule,
 Confidence, Slice order, Client state, C++ oracle, Ratchet and Diff pricing; "Conditions: compiled typed tree" now
-means the guide compiler's rows. Why it was withdrawn: item 687 (34 runs) and the 678 record.
+means the guide compiler's rows.
 
-## 1. Decisions (verbatim, item 617, user 2026-10-17)
+## 1. Decisions
 
-Source: `tools/roadmap/roadmap show 617`, field *delivered*. Each cell is the user's answer as recorded there.
+Each cell is the recorded answer.
 
 | Round | Question | Verbatim answer |
 |---|---|---|
@@ -171,7 +171,7 @@ Unit = the C++ file/class that ports it. All lines are in `E:LibRover-1.0.lua` u
 | `AddNode` `E:LibRover-1.0.lua:552` | registers a node, links it to neighbours | `RouterGraph::AddNode` |
 | `HandleSpellsAndItems` `E:LibRover-1.0.lua:733` | tags spell/item teleports so start-node rules can find them | `RouterGraph` (load) |
 | cond env `E:LibRover-1.0.lua:740-755` | the table conditions run in: `PlayerLevel`, `PlayerCompletedQuest`, `hasbuff`, ... | typed tree (compiler) + `PlayerState` |
-| `ParseDataCond` `E:LibRover-1.0.lua:756` | `loadstring` + `setfenv(cond_env)` | compile-time only (`compile_guides.compile_condition`, item 745) |
+| `ParseDataCond` `E:LibRover-1.0.lua:756` | `loadstring` + `setfenv(cond_env)` | compile-time only (`compile_guides.compile_condition`) |
 | `__SmartAddTextNodes` `E:LibRover-1.0.lua:785` | the edge DSL parser (`A/f x,y -to- B/f x,y {mode:..} {cond:..} {fac:..}`) | compiler (root tooling), not C++ |
 | `__SmartAddArrayNodes` `E:LibRover-1.0.lua:958` | table-form edge data | compiler |
 | `SmartAddNode` `E:LibRover-1.0.lua:1110` | picks text vs array form | compiler |
@@ -247,9 +247,9 @@ the section 0 slice comparison.
 **Overlay** (round 8) - `tools/travel-compiler/overlay.jsonl`, one row per LibRover
 correction, applied by the compiler after it reads the pinned Zygor data and before it writes the migration:
 `{"id": str, "target": "<D-file>:<line>" , "op": "drop"|"replace"|"add", "row": str|null, "reason": str,
-"expect": sha256}`; `reason` names the evidence (a bot's Bots.log line, a roadmap item). A `replace`/`drop` whose target
+"expect": sha256}`; `reason` names the evidence (a bot's Bots.log line, a roadmap record). A `replace`/`drop` whose target
 text no longer matches the pinned data fails the compile (the data refresh, round 3, is deliberate: regenerate on purpose,
-Zygor version pinned in the compiler, item 685).
+Zygor version pinned in the compiler).
 
 **World-DB gap** (round 8): the compiler drops the edge, counts it in the drop report, and a
 `local_sql_fixes` item is filed. Known: Mole Machine and Mechagon edges are dropped
@@ -282,7 +282,7 @@ the key, which clears the ban without a GM command.
 change (new key). Reporting: a defect row per first failure and a count increment per later event; slice 748 owns it.
 `bot_travel_edge_defect` is separate from `bot_problematic_quests` (`trinitycore/src/server/database/Database/Implementation/CharacterDatabase.cpp:921`).
 
-## 9. Slice plan 744-753 (corrected 2026-10-19)
+## 9. Slice plan
 
 The *Done when* of each is in `tools/roadmap/roadmap show N`; 679-688 are delivered (688's BotRouter core is the
 starting point), 689-696 are closed as superseded.
@@ -303,7 +303,7 @@ starting point), 689-696 are closed as superseded.
 ## 10. Open questions
 
 1. **Cast-result classification.** 172 (condition refusal), 128 (spell unavailable), 75 (moving), 126 (in progress)
-   are classified; item 617 also records result 129 for the Valdrakken portal clicks (420909/420910, ~100 events/26
+   are classified; result 129 is also seen for the Valdrakken portal clicks (420909/420910, ~100 events/26
    bots) unclassified. Slice 748 confirms the `SpellCastResult` mapping before 129 is treated as deterministic.
 
 The earlier questions 1-3 and 5-10 concerned the withdrawn oracles and case schema.

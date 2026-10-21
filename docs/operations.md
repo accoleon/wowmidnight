@@ -1,11 +1,7 @@
 # Operations — build, run, verify, GM console
 
-Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 227-292 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
-home for detail the compact contract links to. The edits are the publishing path, which moved the same
-day (`local_sql_fixes/cpp/` -> `framework/`), and (2026-10-03) the status/drift block, which now points
-at `tools/status/status`; everything else — every date, measurement and trap — is the original text.
-Exact pre-move bytes:
-[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
+The on-demand home for detail the compact contract ([`AGENTS.md`](../AGENTS.md)) links to. The live
+status/drift block is `tools/status/status`; the publishing path is `framework/`.
 
 ---
 
@@ -32,23 +28,23 @@ docker compose up -d --force-recreate worldserver bnetserver   # pick up image +
 docker logs -f wowmidnight-worldserver 2>&1 | grep -i bot     # bounded windows only (see noise-guard)
 tail -f logs/worldserver/Server.log                            # the server's own story
 tail -f logs/worldserver/Bots.log | grep -i bot                # bot detail (Logger.bots' own rotating file;
-                                                               # it wrote into Server.log until 2026-10-01)
+                                                               # it does not write into Server.log)
 tools/observe/observe live logs --log Bots.log --since-boot --match count --grep 'rest ended:'
                                                                # this boot's count across Bots.log's rotated
-                                                               # copies (item 665; also check/wait --log)
+                                                               # copies (also check/wait --log)
 tail -f logs/worldserver/DBErrors.log                          # world-data warnings (10 MB per file; never cat it)
 # The "capped 10 MB" in older notes means PER FILE, not in total: that appender rotates at
-# 10 MB, so `logs/worldserver/` had 603 rotations / 6.0 GB on 2026-10-01
-# (~500 MB/day), of which only 5 were distinct. `framework/work.sh promote` prunes as its last
-# step since 2026-10-01 (content-based dedupe + the 20 newest per log); this is for a dry run, a
+# 10 MB, so `logs/worldserver/` can reach hundreds of rotations / GBs (~500 MB/day), of which
+# few are distinct. `framework/work.sh promote` prunes as its last
+# step (content-based dedupe + the 20 newest per log); this is for a dry run, a
 # slice's own logs, or a hand-run:
 tools/log-retention/prune-logs.sh --dry-run                     # what would go
 tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
-# Rotated worldserver logs (`<name>.log.<stamp>`, item 596): `tools/log-retention/log-retention run` gzips
+# Rotated worldserver logs (`<name>.log.<stamp>`): `tools/log-retention/log-retention run` gzips
 # copies older than 1 day, deletes those older than 5 days, then deletes the oldest until the rotated
 # total is <= 10 GiB; an active `<name>.log` is never touched. The session sweep and an hourly systemd
 # user timer run it (`log-retention install` once; `log-retention status` = timer state + last summary).
-# Opcode trace (item 562), opt-in and per slice: the framework's ServerScript logs every client-session
+# Opcode trace, opt-in and per slice: the framework's ServerScript logs every client-session
 # packet (bot sessions send none) as `<UTC ts.ms> C->S|S->C [NAME 0xHEX (dec)] size=N account=A char=C|-`
 # to the logger `network.opcode.trace`. The shipped conf has no Logger line for it (falls to root =
 # Error, so it costs one ShouldLog check); the switch adds an appender to the slice's own conf copy and
@@ -65,7 +61,7 @@ tools/observe/observe slice-foo opcodes --char Name --opcode 'CHAT_ADDON|QUEST' 
 # (read with WowPacketParser; read at startup, so a restart is needed - never leave it on).
 tail -f logs/bnetserver/Bnet.log
 tail -f logs/extraction.log                                # the extractor's own log
-# worldserver console. One-shot lines go through the Remote Access listener (item 431):
+# worldserver console. One-shot lines go through the Remote Access listener:
 # `observe` runs tools/observe/ra-client.sh with `docker exec -i` - a separate process whose own
 # stdin is the client script - so the worldserver's console stdin is never touched. `configs/
 # worldserver.conf` ships Ra.Enable = 1 on Ra.IP = "127.0.0.1" (reachable only inside the container).
@@ -98,7 +94,7 @@ docker exec wowmidnight-db mysql -uroot -ptrinitycore characters -e \
 tools/observe/observe live console "chromietime list"
 
 # --- data -----------------------------------------------------------------
-python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows (item 267)
+python3 tools/rotation-dsl/compile_dsl.py --check   # the DSL tree vs the rendered rows
 tools/sql-migration/wow-sql-migration check                       # migration ids/names/drift vs the live ledger (next|ledger too)
 tools/gear-compiler/import-gear.sh --check
 tools/gear-compiler/compile_gear.py --check --coverage
@@ -119,18 +115,14 @@ value1`) — check `logs/worldserver/DBErrors.log` when a world-data row does no
 
 ---
 
-Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 712-731 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
-home for detail the compact contract links to. The only edit is the publishing path, which
-moved the same day (`local_sql_fixes/cpp/` -> `framework/`); everything else — every date,
-measurement and trap — is the original text. Exact pre-move bytes:
-[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
+The on-demand home for detail the compact contract ([`AGENTS.md`](../AGENTS.md)) links to. The
+publishing path is `framework/`.
 
 ---
 
 ## GM / console
 
-The command list is upstream (local copy [`docs/history/gm-commands-vendored-upstream.md`](history/gm-commands-vendored-upstream.md),
-fetched 2026-09-24 from `TrinityCore/tc-wiki` @ `9bc42dab`); who may call one is the `Console::Yes|No`
+The command list is upstream (`TrinityCore/tc-wiki`); who may call one is the `Console::Yes|No`
 flag in `src/server/scripts/Commands/*.cpp` plus the caller's RBAC permission. Verification here runs
 without a game client, so every console-capable check is cheaper than logging the Burralis client in.
 `.bots login|logout|create|list|goal|rotation` are console-capable, `.bots invite` is not (it needs an
@@ -150,17 +142,17 @@ traps:
   turns the closed pipe into a ^D (0x04) on the pty. One-shot lines therefore do NOT use attach:
   `tools/observe/observe <target> console "<line>"` runs tools/observe/ra-client.sh through
   `docker exec -i <container> bash -s` (a separate process) and speaks the worldserver's Remote
-  Access listener (`Ra.Enable = 1`, `Ra.IP = "127.0.0.1"`, `Ra.Port = 3443`, item 431); credentials
+  Access listener (`Ra.Enable = 1`, `Ra.IP = "127.0.0.1"`, `Ra.Port = 3443`); credentials
   come from `WOW_RA_USER`/`WOW_RA_PASS` or the git-ignored file `tools/observe/ra-credentials`
   writes. Only the interactive `./stack.sh console <name>` (no line) still attaches - keep `^D` and
   a closed pipe away from it.
 
-**One-line health verdict** (item 542): `tools/observe/observe <live|slice> health [--since ISO] [--json]`
+**One-line health verdict**: `tools/observe/observe <live|slice> health [--since ISO] [--json]`
 prints e.g. `health live: ok | restarts 0 | crashes 0 | ready | warn/error 0 un-allowlisted | rev 1a2b3c4 == bots tip`;
 the exit status is the verdict (0 healthy, 1 unhealthy, 2 cannot run). A **crash** is a systemd-coredump
 entry whose cgroup is *this* container's `docker-<id>.scope` (signal, time, and the kernel fault address
 of the same TID - segfault or general-protection), so a slice's crash or the host's sway never counts
-against live (item 658). Restarts are classified: a core = crash, `RestartCount > 0` without one =
+against live. Restarts are classified: a core = crash, `RestartCount > 0` without one =
 unplanned exit (both fail); a moved `StartedAt` with neither is an operator restart (`docker restart`),
 printed as `restarted <time> (operator ...)` and still healthy. Crashes are counted since the container's
 Created (the id survives restarts, a promote recreates it) or `--since`; readiness and un-allowlisted
@@ -170,29 +162,28 @@ against `refs/heads/bots` (slice: the tree's HEAD). It is the same code as the p
 
 ## Ports and accounts (static)
 
-Ports (remapped 2026-09-21 to coexist with the AzerothCore stack at
+Ports (remapped to coexist with the AzerothCore stack at
 `/home/accoleon/WoWWrath/azerothcore-wotlk`): **1119** bnetserver auth, **8181** LoginREST, **8185**
 worldserver, **8086** worldserver aux/metric, **3307** MySQL (3306 inside the compose network).
 AzerothCore keeps 3724/8085/3306/7878/8081/8082. Test account `test@test` / `test`, game acct `1#1`,
 GM level 3. Live config: `configs/bots.d/bots.conf` (the framework's `Bot.*` keys;
-`configs/worldserver.conf` for upstream's) — key lists in the `wow-bot-config` skill, and the dated
-snapshot of everything above in [`docs/history/agents-state-2026-09-30.md`](history/agents-state-2026-09-30.md).
+`configs/worldserver.conf` for upstream's) — key lists in the `wow-bot-config` skill.
 
 **Root steps** (a systemd unit, an `/etc` edit): a model session cannot run them - `! sudo` in Claude Code
-cannot prompt for the password and `sudo -n` fails (user 2026-10-16). Prepare and check the files as the user,
+cannot prompt for the password and `sudo -n` fails. Prepare and check the files as the user,
 hand over one copy-pasteable `sudo` line for the user to run in a separate terminal, then verify the result
 yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
 
-## Landing through the queue (item 720)
+## Landing through the queue
 
 Every landing - `framework/work integrate|promote`, `tools/isolate/isolate remove`, the drainer - takes one flock,
 `$RUNTIME_ROOT/locks/landing.lock` (helper `tools/lib/landing_lock.py`; the holder's pid/what/since sit in
 `landing.lock.holder`). A manual landing blocks, printing `waiting for the landing lock (held by pid P: <what>)`;
 `--no-wait` exits 3. Approved heads go through `roadmap queue add N`, run by the session that reviewed the item once the user answered
-`Approve…` (item 664: the PreToolUse hook refuses it otherwise; a held, stopped, clean slice stack is replayed as is - no reap first) (nothing is
+`Approve…` (the PreToolUse hook refuses it otherwise; a held, stopped, clean slice stack is replayed as is - no reap first) (nothing is
 enqueued automatically; an item still at `ready-for-review` is refused); `queue add` is a client of the one queue daemon
-(`tools/queue/drain serve`, item 736: an abstract unix socket; `add` starts it detached when none listens, it runs the
+(`tools/queue/drain serve`: an abstract unix socket; `add` starts it detached when none listens, it runs the
 gate - review, acceptance, tip, a slice head's integration guards - synchronously, lands batches until nothing is
 queued and exits 120 s later; its output is `$RUNTIME_ROOT/queue/daemon.log`, `drain status` says whether it is up).
 One batch: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
@@ -221,7 +212,7 @@ be packaged.
 the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version`) —
 image == live == branch tip, or the drift is fixed before anything is measured.
 
-### The build surface (2026-09-30)
+### The build surface
 
 `./build-trinitycore.sh` keeps its flags and gains `-r`/`--rev <sha>` (must be on `refs/heads/bots`),
 `--json` and `--force-run` (re-execute the builder step against the existing cache mounts).
@@ -264,7 +255,7 @@ generated trap -> guard -> test map.
 `cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,
 `trinitycore/**` (sources *and* `.git`, ~1.2 GB — the context is ~5.4 GB in total, because
 `trinitycore/sql` contributes ~4.2 GB and the compiler reads none of it) and `tools/build/**`. `bun`
-(2026-10-01 — it was `node`) is required only
+is required only
 by the **gated** `framework/work.sh` commands (`check` / `publish` / `integrate` / `promote`) — a bare
 build does not need it.
 

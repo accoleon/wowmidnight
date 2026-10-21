@@ -1,9 +1,6 @@
-# Client input isolation: the container owns its own seat (2026-10-01)
+# Client input isolation: the container owns its own seat
 
-The mechanism behind [`AGENTS.md`](../AGENTS.md)'s rule 5. The 2026-09-29 design round that produced it
-(seven options, the uinput incident, the host rule template) is archived verbatim in
-[`history/client-input-isolation-design-2026-09-29.md`](history/client-input-isolation-design-2026-09-29.md),
-and the measurements that closed it in [`history/client-seatless-input-2026-10-01.md`](history/client-seatless-input-2026-10-01.md).
+How a slice's game client gets keyboard and pointer input without touching the host's seat.
 
 ## The rule
 
@@ -13,8 +10,8 @@ break it, and both are gone:
 * **`/dev/uinput`** (the old `dotool`). uinput is *kernel-global* - Linux has no input namespace
   (`ls /proc/self/ns` lists `cgroup ipc mnt net pid time user uts`, no `input`) - so a device the
   container creates is read by the host's compositor too, and its keystrokes follow the *host's* focus.
-  The 2026-09-29 incident is exactly that: keys meant for the slice were typed into the user's desktop.
-* **The host's `/dev/input`** (the 2026-09-28 `sway` mode). The container's compositor was given the
+  A past incident was exactly that: keys meant for the slice were typed into the user's desktop.
+* **The host's `/dev/input`** (the earlier `sway` mode). The container's compositor was given the
   host's real keyboards and pointers through `-v /dev/input:/dev/input` + `-v /run/udev:/run/udev:ro` +
   `--device-cgroup-rule 'c 13:* rwm'` + `--group-add <input gid>` + a `seatd` session. It looked safe
   because *injection* never went through those nodes - but the human's own devices were on the seat,
@@ -37,22 +34,20 @@ compositor, never through this container, and the agent gets no pixels or input 
 * one persistent `zwp_virtual_keyboard_v1` - asserts the seat's **KEYBOARD** capability, uploads a real
   `evdev`/`pc105`/`us` keymap so wine's key handling is configured from the start, and is held for the
   whole session;
-* one persistent `zwlr_virtual_pointer_v1` (protocol `docker/wlr-virtual-pointer-unstable-v1.xml`, deleted by
-  item 328 and restored as item 343) - asserts the seat's **POINTER** capability and keeps it for the session, and
+* one persistent `zwlr_virtual_pointer_v1` (protocol `docker/wlr-virtual-pointer-unstable-v1.xml`, once deleted and since restored) - asserts the seat's **POINTER** capability and keeps it for the session, and
   serves `/state/input.fifo` for button events (the same `move`/`move_abs`/`button`/`frame` vocabulary
-  the pre-326 daemon spoke).
+  the earlier daemon spoke).
 
 Pointer motion is an **absolute seat-cursor warp** through the compositor's own IPC
 (`swaymsg seat - cursor set X Y`); a click is that warp followed by a press/release pair written into
 the daemon's fifo. `client.sh` exposes it as `click <x> <y> [left|middle|right]`, `move <x> <y>` and
 `button <left|middle|right> <press|release>`.
 
-**Mechanism correction (2026-10-04).** Item 326's "an absolute click can never land" was a property of
+**Mechanism note.** The claim "an absolute click can never land" is a property of
 the *deleted* fifo path - `zwlr_virtual_pointer_v1_motion_absolute` events reached wine as deltas - and
 **not** of the compositor. The sway warp is an absolute cursor set the compositor turns into a
 surface-local `wl_pointer.motion`, and wine adopts it to the pixel even while it holds a
-`zwp_relative_pointer_v1` (relative mode): 7/7 warps landed exactly on slice `mouse-verify`
-(2026-10-04), and clicking Enter World and the Dungeon Finder's Find Group both took effect. Evidence:
+`zwp_relative_pointer_v1` (relative mode): 7/7 warps landed exactly on slice `mouse-verify`, and clicking Enter World and the Dungeon Finder's Find Group both took effect. Evidence:
 `docs/evidence/mouse-verify/EVIDENCE.md` on branch `slice/mouse-verify`.
 
 Keys stay on `keyinject` (`docker/keyinject.c`), which is per-invocation by design: it re-uploads the
@@ -73,21 +68,20 @@ is never re-bound**. So:
 * the capability holder must outlive the game. Hence the daemon, and hence `client.sh` waiting for its
   `ready` line before treating the seat as usable.
 
-Measured on slice `clickseat` (2026-10-01, seatless: `swaymsg -t get_inputs` → `[]`, `get_seats`
+Measured on slice `clickseat` (seatless: `swaymsg -t get_inputs` → `[]`, `get_seats`
 capabilities `0`, `fuser -v /dev/input/event*` empty, `seatd` killed): with the keyboard device alive
 the seat reports the keyboard capability, wine's own `WAYLAND_DEBUG` shows `wl_seat#21.capabilities(1)`
 and never a drop, and keys enter the world (`characters.online = 1`) through the persistent keyboard +
 `keyinject`.
 
-**Measured correction (2026-10-03, slice `hub-probe`).** The absolute half of the above is wrong for
+**Measured correction (slice `hub-probe`).** The absolute half of the above is wrong for
 this image: with the holder **SIGKILLed** (`swaymsg -t get_seats` → capabilities `0`,
 `swaymsg -t get_inputs` → `[]`) a *per-invocation* `keyinject` still delivered - the typed line landed
 in chat and the client answered it.  So the capability loss was **not** permanent here; whether wine
 re-binds for every new device, or the drop simply never happened, is unresolved, and what *is* settled
 is that the daemon is not required to gate each injection.  Two hazards are what the oracles below must
 actually cover: (a) `client.sh`'s readiness check was plain `pgrep -x client-inputd`, which matches a
-SIGKILLed **zombie** - it kept reporting "ready" while injection had silently stopped (fixed
-2026-10-03: liveness is a pid whose `/proc` state is not `Z`); (b) **UI focus**, oracle 4/5.
+SIGKILLed **zombie** - it kept reporting "ready" while injection had silently stopped (liveness is a pid whose `/proc` state is not `Z`); (b) **UI focus**, oracle 4/5.
 
 ## Oracles: what to check when "the client ignores input"
 
@@ -102,10 +96,10 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 # 3. is the slice's own view of the seat ready?
 ./client.sh <slice> status                              # shows client-inputd and its ready line
 #    (and `compositor: alive|DEAD` - a segfaulted sway leaves its socket file behind, so `status`
-#     asks the compositor for an IPC round-trip instead of reading the file; item 349)
+#     asks the compositor for an IPC round-trip instead of reading the file)
 # 4. did a typed command do nothing?  Two measured traps, most likely first:
 #    (a) THE MAP-LOAD SCREEN after a teleport swallows the next `type`.  This is what silently killed a
-#        whole column of the first probe walk (2026-10-03, slice `hubwalk` re-measured it): the command
+#        whole column of the first probe walk (slice `hubwalk` re-measured it): the command
 #        sent during the post-`.go xyz` load is lost, with no error.  After every teleport, confirm the
 #        world is drawn - `./client.sh <slice> shot --name state`, then READ the png - before typing.
 #        `key` chords land even during that window; a typed string does not.
@@ -137,17 +131,14 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 ## Traps
 
 * **Never** add `/dev/uinput`, `dotool`, `ydotool`, `--device-cgroup-rule 'c 13:* rwm'`, a `/dev/input`
-  or `/run/udev` mount, or a `seatd` session back to a client service - each one re-opens the 2026-09-29
-  hole. `etc/udev/rules.d/99-wowmidnight-dotool-input.rules` (the `LIBINPUT_IGNORE_DEVICE`/`ID_SEAT`
-  template that was going to contain uinput) is deleted with this change: there is no uinput device to
+  or `/run/udev` mount, or a `seatd` session back to a client service - each one re-opens the
+  uinput hole. `etc/udev/rules.d/99-wowmidnight-dotool-input.rules` (the `LIBINPUT_IGNORE_DEVICE`/`ID_SEAT`
+  template that was going to contain uinput) is deleted: there is no uinput device to
   contain any more.
-* A host rule installed on 2026-09-29 at `/etc/udev/rules.d/99-wowmidnight-dotool-test.rules` was
-  **outside the repository** and matched a device that no longer exists. It was **removed on 2026-10-02**
+* A host rule at `/etc/udev/rules.d/99-wowmidnight-dotool-test.rules` was
+  **outside the repository** and matched a device that no longer exists. It is **removed**
   (`sudo rm … && sudo udevadm control --reload`), so `/etc/udev/rules.d/` holds no wowmidnight rule and
   the isolation described here is complete on the host as well as in the containers.
 * `wtype` is not a substitute for `keyinject`: it uploads a synthetic, positionally renumbered keymap,
   so wine's `key2scan` reads the wrong numbers.
-* A client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input - the
-  requirement and its failure mode are in
-  [`docs/history/client-slice-design-2026-10-03.md`](history/client-slice-design-2026-10-03.md) (moved
-  out of `dev-stacks.md` on 2026-10-03); the driving commands are the `wow-client-slice` skill.
+* A client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input; the driving commands are the `wow-client-slice` skill.
