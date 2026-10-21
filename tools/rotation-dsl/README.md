@@ -6,8 +6,7 @@ step**: it loads every `.dsl` under that tree, validates each file against the e
 updates one `characters.bot_rotation_strategies` row per file.
 
 It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) is the one-shot importer live
-today; the native/SBA ladders were imported once by a tool retired on 2026-10-03 and archived under
-`docs/history/retired-rotation-compiler-2026-10-03/`. From then on **a tuning edit is a `.dsl` edit**
+today; the native/SBA ladders were imported once. **A tuning edit is a `.dsl` edit**
 and this tool is what turns it into a row.
 
 ## The grammar
@@ -40,7 +39,7 @@ action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
          | 'noop'                                    # fire nothing (an explicit idle rung)
          | 'cancel_cast'                             # interrupt the bot's in-flight cast
                                                      # (no id, no target)
-empower := 'empower' number                         # item 516: release an empower spell at
+empower := 'empower' number                         # release an empower spell at
                                                      # rank N (omitted = max); literal id only;
                                                      # the engine refuses a non-empower spell or
                                                      # N outside its stage count at load
@@ -53,7 +52,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
          # per-token list, so `at <pointer-gate>` names the family's own unit picks.
 ```
 
-* **`party_member`** (added 2026-09-30 for native's `target_type = 3`) is the one target whose
+* **`party_member`** is the one target whose
   *candidate list* is filtered by the rule's own gates: the party's tank while it is inside the
   rule's band, else the lowest-health member, skipping anyone not actually hurt, already carrying
   the rule's aura-missing aura, or already the target of a heal in flight
@@ -65,7 +64,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * **Aggregates**: `any(<set>, <expr>)` and `count(<set>, <expr>)` over the family's loop shapes
   (`for (auto const& a : ctx.bot.raw().combat.attackers) if (… ) return true`), where the element's
   fields are unqualified inside the quantifier (`any(attackers, max_hp >= 5000000)`).
-  `party_members` (item 266) iterates the bot's group members **plus the bot itself**, so
+  `party_members` iterates the bot's group members **plus the bot itself**, so
   `count(party_members, hp_pct <= 60) >= 2` reads the family's `WoundedFriendCount` and
   `any(party_members, dispellable(1))` its `MagicAfflictedAllyCount`; the element carries
   `hp`/`max_hp`/`hp_pct`, `mana`/`max_mana`/`mana_pct`, `role`, `spell_id`, `is_casting`,
@@ -82,7 +81,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   case for silently reads the *bot* instead - which is how `role` (a Holy Paladin's Blessing of
   Sacrifice rung) and `is_casting` (a Shaman's Bloodlust double-cast guard) were dead in two
   published rungs, and why the cross-check is an invariant rather than a comment.
-* **`first(<set>, <expr>)`** (item 266) is the third aggregate form. Where `any` answers a bool and
+* **`first(<set>, <expr>)`** is the third aggregate form. Where `any` answers a bool and
   `count` a number, `first` **returns the first element** of the set whose expr holds - a unit, so
   it is accepted in *target* position as well as in an expression atom:
   `cast 20473 first(party_members, not has_aura(53563))` is the family's `DoBeaconOfFaith` (the
@@ -92,10 +91,10 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   `cd_remaining`/`find_pet_aura`: `pet_has_spell` closes the family's two-emitter pet idiom (two
   mutually exclusive guarded rules, one per emitter) and `charges` reads the bot's banked charges
   for that spell (the family's `BARBED_SHOT >= 2`).
-* **`noop`** (item 266) is an action that fires nothing: `when is_alive -> noop` is the family's
+* **`noop`** is an action that fires nothing: `when is_alive -> noop` is the family's
   `AlwaysAlive -> DoNothing`, kept so a ladder ends with an explicit idle rung instead of "no rule
   matched". It takes no spell id and no target.
-* **`cancel_cast`** (item 266 follow-on) is an action that interrupts the bot's in-flight cast and
+* **`cancel_cast`** is an action that interrupts the bot's in-flight cast and
   emits nothing, with no spell id and no target - the counterpart of the family's `e.cancel_cast()`
   (`DoCancelHealForSwap` in 7 specs: Disc/Holy Priest, Mistweaver, Holy Paladin, Resto Druid, …).
   The engine implements it as `ActionKind::CancelCast` (an engine-slice addition, exactly like
@@ -107,14 +106,14 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   positions accept it; `enemy_without_my_aura` was reclassified `("ptr", 1)` for exactly this.
   `first(<set>, <expr>)` is the one other non-name target (the aggregate bullet above): a fixed
   production, not a table row.
-* **… and it takes its arguments there too** (roadmap item 344). `cast 527 dispel_candidate(1)`,
+* **… and it takes its arguments there too**. `cast 527 dispel_candidate(1)`,
   `cast 96231 kick_target(in_battleground or in_arena, 5)` and `cast 8921
   enemy_without_my_aura(8921, 40)` are one production: the engine's `ParseTarget` parses the call
   with `ParseExpr`, the declared arity applies in both positions, and the *same* gate body answers
   the predicate and the cast - so the cast lands on the member the rule's predicate picked, instead
   of an argument-less alias that could only answer a coarser pick. A gate whose selection reads
   nothing (`victim`, `untaunted_enemy` with no argument) is still spelled bare.
-* **The typed dispel gates read their argument too** (roadmap item 344). `self_dispellable(1|2|3|4)`
+* **The typed dispel gates read their argument too**. `self_dispellable(1|2|3|4)`
   and `target_dispellable(1|9)` filter the *harmful*-aura scan by the core `DispelType`
   (`HasDebuffOfType`, the same predicate the family's `is_harmful && dispel_type == type` applies),
   so a rung guarded by `target_dispellable(9)` fires on an enrage rather than on any dispellable
@@ -123,7 +122,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * **A derived spell** is a bare name whose value the engine resolves off the bot itself
   (`BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, e.g. `taunt`); it is legal wherever an id is, as an
   action's id and as an expression atom (`ready(taunt)`). The Voidspark value-helper picks
-  (item 266) add one name per purpose - `corruption`, `soulstone`, `immolate`, `shadowstep`,
+  add one name per purpose - `corruption`, `soulstone`, `immolate`, `shadowstep`,
   `roll_the_bones`, `shuriken_storm`, `bloodlust`, `blade_dance`, `demon_spikes`, `fiery_brand`,
   `fel_devastation`, `sigil_of_flame`, `throw_glaive` - each resolved to the known variant, and
   where the source requires it, only while `ready`.
@@ -135,7 +134,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
   the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
   per `(strategy, spec)` — a typo that got past the parser therefore cost a spec its whole rotation
-  at the next boot (measured 2026-09-30). The declared vocabulary lives in `dslcheck.py`
+  at the next boot. The declared vocabulary lives in `dslcheck.py`
   (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `dsl_vocab.GATES` plus the mapper's derived
   names and the quantifier element fields) and
   `python3 tools/rotation-dsl/dslcheck.py --check-engine` re-reads `BotRotationMgr.cpp`'s own
@@ -160,7 +159,7 @@ python3 tools/rotation-dsl/compile_dsl.py --dir DIR --out FILE [--quiet]
 python3 tools/rotation-dsl/dslcheck.py FILE.dsl [FILE.dsl ...]   # one file, or an importer's draft ladder
 python3 tools/rotation-dsl/dslcheck.py --check-engine [BotRotationMgr.cpp]
 
-tools/rotation-dsl/dslview.py [native|native/70|voidspark/retribution|FILE] [--class paladin]   # priority list per ladder (item 675)
+tools/rotation-dsl/dslview.py [native|native/70|voidspark/retribution|FILE] [--class paladin]   # priority list per ladder
 tools/rotation-dsl/dslview.py native/70 --rules [--ids] [--repeats]                               # one line per rule, names from DB2
 ```
 
@@ -213,8 +212,7 @@ bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl
 * one file per `(strategy, spec)`: two files claiming one row refuse the build rather than the
   later one silently overwriting the earlier.
 
-The compiler used to be *told* the row by the file's name; now the name has to agree with the file
-or the run is refused, because a file that says one thing and is called another is a review trap.
+The compiler refuses a run where the file's name disagrees with the file's content, because a file that says one thing and is called another is a review trap.
 
 ## The pipeline
 
@@ -260,7 +258,7 @@ tree decides what each strategy *is*.
    nothing stale to ship) - it prints that it does not exist yet and exits 0.
 
 So `compile_dsl.py --check` in a pre-commit or CI step is what stops a `build/rotation/*.sql` that
-no longer matches `bot_rotations_dsl/` from being applied silently.
+does not match `bot_rotations_dsl/` from being applied silently.
 
 ## Refusals
 
@@ -285,14 +283,14 @@ it (`note : 1 row(s) have an empty ladder …`).
 
 The compiler **keeps** the file's `#` comment lines in the `ladder` text (in file order, next to the
 rules they annotate). A ladder's reader treats `#` as a comment and requires every other non-blank
-line to parse (`BotRotationDsl`, roadmap item 267; same rule as `dslcheck.py`), so a tuner's note -
-including the importers' "where this came from, and now this file is the source" block - survives
+line to parse (`BotRotationDsl`; same rule as `dslcheck.py`), so a tuner's note -
+including the importers' "where this came from, and this file is the source" block - survives
 into the DB row. Backslashes, quotes and newlines are escaped for the server's default `sql_mode`
 (`\\`, `\'`, `\n`), which is what `--check`'s read-back undoes.
 
 ## Shared blocks (`include`)
 
-`include _shared/<name>.dsl` (roadmap item 471) is the one compile-time directive: the compiler
+`include _shared/<name>.dsl` is the one compile-time directive: the compiler
 turns the line into a `# include ...` comment, keeps every refusal's line number, and splices the
 block's lines (comments kept) after it. The block lives under a `_`-prefixed directory of
 `bot_rotations_dsl/` (the walk skips those), holds rules only (a directive or a nested include is

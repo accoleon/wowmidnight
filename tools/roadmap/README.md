@@ -1,6 +1,6 @@
 # tools/roadmap — the roadmap item index
 
-One master, one implementation, **one mutation path**. The master is `$RUNTIME_ROOT/roadmap/items.sqlite` - outside git since item 721 (`roadmap --where` prints it) (schema 2):
+One master, one implementation, **one mutation path**. The master is `$RUNTIME_ROOT/roadmap/items.sqlite` - outside git (`roadmap --where` prints it) (schema 2):
 `items` keyed by the item number (`num INTEGER PRIMARY KEY`) with a `priority` 1..5 attribute, and
 `item_deps`, the many-to-many "waits on" relation. The region is derived from the lifecycle and never
 stored, so changing a lifecycle can never collide with the order. Every mutation is a single-row upsert.
@@ -21,11 +21,11 @@ tools/roadmap/roadmap ids                  # num, lifecycle, priority - one line
 tools/roadmap/roadmap show 417             # one record by number (a legacy alias like 234-first-half also works)
 tools/roadmap/roadmap show 234 --fields what,delivered
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor" --priority 2 --depends-on 375   # mint an item
-tools/roadmap/roadmap done 260 --evidence "…" --artifact "patch 0253"
+tools/roadmap/roadmap done 260 --evidence "…" --artifact "<what shipped>"
 tools/roadmap/roadmap record 234 --lifecycle reviewing  # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
-tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on #12 and #40, no longer on #7
-tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan (item 611)
+tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on #12 and #40, not on #7
+tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan
 tools/roadmap/roadmap verify 234 --auto -m "…"   # verifying -> verified (`--fail`: -> open, attempt recorded)
 tools/roadmap/roadmap check                # validate the master
 tools/roadmap/roadmap next-id              # the next free item number
@@ -37,12 +37,12 @@ tools/roadmap/roadmap setup-git            # install the git driver that diffs t
 ```
 
 `--root <dir>` (or `$ROADMAP_ROOT`) selects the repo root; the default is the root resolved from the script. The
-flag is accepted before or after the subcommand. The master resolves in one place (item 721): `--db <path>` >
+flag is accepted before or after the subcommand. The master resolves in one place: `--db <path>` >
 `$ROADMAP_DB` > `<root>/roadmap/items.sqlite` when `--root`/`$ROADMAP_ROOT` was given (the fixtures) >
 `$RUNTIME_ROOT/roadmap/items.sqlite` (RUNTIME_ROOT as in `tools/stack/runtime-trees.sh`: the env, else
 `dirname(<main checkout>)/wowmidnight-runtime`), so the main checkout and every linked worktree share one file.
 
-**The shared master (item 721).** Nothing commits it. Every write is one `BEGIN IMMEDIATE` transaction (sqlite
+**The shared master.** Nothing commits it. Every write is one `BEGIN IMMEDIATE` transaction (sqlite
 locking, 10 s busy timeout) that appends one `item_events` row per changed field - `roadmap log N [--limit K]
 [--json]`, newest write first. `roadmap backup` takes an online sqlite backup into
 `$RUNTIME_ROOT/roadmap/backups/items-<UTC stamp>.sqlite` and prunes to the newest 48 + the newest of each of the
@@ -91,23 +91,12 @@ pointer, or a terminal lifecycle with no `delivered` excerpt. A lifecycle change
 The master is binary, so none of it is hand-editable. `dump` prints the **canonical JSONL** (one record
 per line in `vocab`'s field order, sorted by num, so a mutation's diff is that one line), and `import`
 reads that text back. That is how the fixtures are built and how to recover. `import` refuses a stream
-with findings, or one carrying a schema-1 field (`key`, `id`, `rank`). A schema-1 blob in history still
-dumps, in its own legacy JSONL, so `git log -p` across the 2026-10-09 migration stays readable.
-
-Until the item-721 history rewrite, the master's OLD git blobs stay readable: `setup-git` installs a `diff.sqlite.textconv`
-driver pointing at `tools/roadmap/sqlite-textconv` (which runs `dump --db`), and `.gitattributes` routes
-`roadmap/items.sqlite` through it. Without the driver git shows "Binary files differ"; it never attempts
-a text merge.
+with findings, or one carrying a schema-1 field (`key`, `id`, `rank`).
 
 ## The `L` cell: `L<n>` / `D<n>`
 
-`pointer` addresses the frozen archives by line: `L<n>` = line n of
-`docs/history/roadmap-verbatim-2026-09-30.md` (the pre-master open index), `D<n>` = line n
-of `docs/history/roadmap-done-verbatim-2026-09-30.md` (the pre-master delivered index), `—` = no archived
-line. `check` resolves each pointer **where its archive is present** — the line must exist and must name the
-item (its own row, or a number of it in backticks: a line of the archives' decision prose names several
-items) — and `show` prints the archive beside the token. A tree without the archives (a slice worktree, the
-fixtures) checks the token's shape only.
+`pointer` is `L<n>` / `D<n>` (a line of an archived open / delivered index) or `—` (no archived line). `check`
+validates the token's shape; it resolves the line only where the archive file is present.
 
 ## Files
 
@@ -116,7 +105,6 @@ fixtures) checks the token's shape only.
 | `$RUNTIME_ROOT/roadmap/items.sqlite` | the master — the only artifact, tool-only (never hand-edit), outside git |
 | `$RUNTIME_ROOT/roadmap/backups/` | the hourly online backups (`roadmap backup`, `restore`) |
 | `tools/roadmap/systemd/` | `wow-roadmap-backup.{service,timer}` (`roadmap backup --install`) |
-| `docs/history/roadmap-migration-report-2026-10-02.md` | the frozen one-time seed report (the provenance of the master's records) |
 | `tools/roadmap/roadmap` | this CLI (Python 3, stdlib only — `sqlite3` is stdlib) |
 | `tools/roadmap/sqlite-textconv` | the git textconv that renders the master as canonical JSONL |
 | `tools/roadmap/tests/` | pytest unit tests of the CLI module, offline (`uv run --with pytest --with hypothesis python -m pytest -q tools/roadmap/tests`) |
@@ -131,16 +119,16 @@ fixtures) checks the token's shape only.
 
 `0` ok · `1` `check` found something · `2` usage or master unreadable.
 
-## Run cost and time (schema 4, item 423)
+## Run cost and time
 
 `item_runs` (one row per run: route, agent, model, wall-clock start/end/duration, calls, tokens, `usd_api`, quota
 percent) and `cost_rates` hold the cost facts; the views `item_cost`, `route_cost` and `agent_cost` aggregate them.
 Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*Schema 3*).
 
 ```bash
-tools/roadmap/roadmap run add 423 --phase run --route deepseek --model deepseek-flash --agent wow_tooling --started 2026-10-09T10:00:00Z --ended 2026-10-09T10:40:00Z --usd 0.03 --calls 80
+tools/roadmap/roadmap run add 423 --phase run --route deepseek --model deepseek-flash --agent wow_tooling --started <utc-ts> --ended <utc-ts> --usd 0.03 --calls 80
 tools/roadmap/roadmap run list 423         # the rows (all items without a number)
-tools/roadmap/roadmap run status 423       # run count, last acceptance, the run lock (item 722; read-only, --json)
+tools/roadmap/roadmap run status 423       # run count, last acceptance, the run lock (read-only, --json)
 tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, quota points, usd_amortized, $/h
 tools/roadmap/roadmap cost --by-route      # route_cost per route+phase (add a number for one item)
 tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase
@@ -150,7 +138,7 @@ tools/roadmap/roadmap backfill-runs        # dry run: rows from `pro …` segmen
 tools/roadmap/roadmap migrate              # schema 2-7 -> 8 (any write does this itself)
 ```
 
-## Briefs (schema 6, item 572)
+## Briefs
 
 `item_briefs` holds the versioned task text a delegated run reads. `roadmap brief set N --file F|-
 [--source S]` saves a new rev, `show N [--rev R] [--json]`, `edit N` ($EDITOR), `log N`, and
@@ -159,13 +147,13 @@ tools/roadmap/roadmap migrate              # schema 2-7 -> 8 (any write does thi
 `tools/delegate/delegate --route claude --item N <agent>` runs the gate, then a background `claude -p`
 that reads the brief and writes a hand-back rev (`--source handback`).
 
-## Dispatch (schema 8, item 574)
+## Dispatch
 
 `item_dispatch` is the fire-and-forget state beside the lifecycle (`docs/roadmap-format.md`). The commands:
 `dispatch ready N --agent {wow_tooling,wow_slice} --model M` (needs a passing brief), `dispatch status [N] [--json|--line]`,
 `dispatch launch N [--force]` (what the human's `/dispatch N` runs; detached, returns at once), `dispatch end N --exit CODE
 [--error T]` (called by `delegate`), `dispatch clear N`, `dispatch prompt-context` (the UserPromptSubmit hook line).
-Each transition also moves the lifecycle (item 602); `--fields …,dispatch` prints the row's state.
+Each transition also moves the lifecycle; `--fields …,dispatch` prints the row's state.
 `transit begin|end|status` (`item_transit`) holds integrating/promoting for `tools/framework/framework … --item N`. Test overrides: `WOW_DISPATCH_DELEGATE`, `WOW_USAGE_CMD`, `WOW_NOTIFY_CMD`, `WOW_STATE_DIR`.
 
 every `record` mirrors an open `usage mark` into the item's `run` + `orchestration` rows;

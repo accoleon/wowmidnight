@@ -64,7 +64,7 @@ python3 tools/talent-compiler/compile_talents.py # mapping report
 
 Env: `DB_CONTAINER`, `DB_NAME`, `DB_USER`, `DB_PASS`, `TALENT_OUT`, `DBC_DIR`, `ADDON_DIR`.
 
-## Coverage (2026-09-27, client 69933, 38 builds)
+## Coverage (client 69933, 38 builds)
 
 37 of 38 specs map, 3 035 purchased ranks. The refusal is Augmentation Evoker
 (`evoker_aug_leveling`): its class-tree pick `Time Spiral` at `3900,6900,2` matches no node

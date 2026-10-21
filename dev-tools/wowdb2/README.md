@@ -1,9 +1,7 @@
 # wowdb2 — the project's client-data (DB2/WDC5) reader
 
 **Owner: this repository.** One maintained reader for the client's DB2 files, so a new
-client-data question *extends* it instead of adding another minimal reader. Roadmap item 51:
-"which item starts quest 26353" was answerable only from a comment in
-`local_sql_fixes/world/2026_09_26_01_world_quest_relations.sql`.
+client-data question *extends* it instead of adding another minimal reader (e.g. "which item starts quest 26353").
 
 An unknown table goes in `gen_tables.py`'s `TABLES` list — never a hand-written reader/layout.
 

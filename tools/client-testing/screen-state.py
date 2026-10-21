@@ -20,11 +20,10 @@ The vocabulary is the user's (2026-10-06):
     loading         an entry loading screen
     unknown         anything else - including a window that is not mapped yet
 
-`login-glue` was the one state shipped with no fixture (2026-10-06): every "glue attempt" frame in
-the corpus was a Warband list, because the template client's battle.net account carries a single
-licence and the launcher fills the credentials from the slice's login.txt.  A slice that adds a
-*second* licence to the client's account makes the picker draw, and the realm dialog draws while the realm is
-OFFLINE - the three `login-glue` frames below are those screens, their state named by the client's
+`login-glue` frames need a second licence on the client's battle.net account (the template account
+carries one and the launcher fills the credentials from the slice's login.txt, so the Warband list
+draws); with two the picker draws, and the realm dialog draws while the realm is OFFLINE - the three
+`login-glue` fixture frames are those screens, their state named by the client's
 own `Logs/General.log` (`Switching to screen="AccountLogin"` covers the picker, which is a popup and
 not a screen of its own; `"RealmListUI"` is the realm dialog).
 
@@ -37,10 +36,9 @@ around almost the whole circle whatever the scene.  So the statistic is a radial
 fraction of the 360-degree arc that wins both comparisons.  It needs no scene model, no template and
 no colour.
 
-Measured 2026-10-06 (slice slice-screencap; corpus docs/evidence/slice-screencap, human-labelled one
-frame per question; the glue frames from slice glue-cap):
+Measured on the human-labelled fixture corpus:
 
-    in-world    0.51 .. 0.62    (11 further cave/snow frames, the mbai-h2h corpus: 0.67)
+    in-world    0.51 .. 0.62    (11 further cave/snow frames, fixtures/screencap/mbai/: 0.67)
     not-world   0.01 .. 0.08
 
 so VOTE_MIN = 0.30 sits in a 6x gap and is not a tuned edge.  Inside the not-world bucket the vote
@@ -59,7 +57,7 @@ stdlib-only scripts beside this one run inside the client container; this one ru
 client-actions.py).  A missing dependency is a hard error, never a wrong answer.
 
 Verification is offline: `--selftest` classifies the recorded fixture (fixtures/screencap/, its
-LABELS.tsv) and the mbai-h2h cave frames and checks every recorded label.
+LABELS.tsv) and the cave frames (fixtures/screencap/mbai/) and checks every recorded label.
 """
 
 from __future__ import annotations

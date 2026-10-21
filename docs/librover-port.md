@@ -2,14 +2,14 @@
 
 **Read section 0 first.** The goal is that bots travel the way a Zygor user
 does: the guide step decides *where*, LibRover decides *how*, with the character's real state. This document is the
-contract for the slices 744-753: the decisions, the architecture, the engine map, the pricing terms, the overlay,
-the ban/defect rules, the slice plan and the open questions. LibRover is not a
-standalone pathfinder checked by case sets and oracles; that approach is withdrawn (section 0).
+contract for the router work: the decisions, the architecture, the compiled tables, the engine map, the pricing terms,
+the overlay, the ban/defect rules and the open questions. LibRover is not a
+standalone pathfinder checked by case sets and oracles.
 
 Reference notation: `E:` =
 `client/_retail_/Interface/AddOns/ZygorGuidesViewer/Libs/LibRover-1.0/` (engine), `T:` = `.../Libs/LibTaxi-1.0/`,
-`D:` = `.../Libs-Retail/LibRover-1.0/` (data), `C:` = `trinitycore/src/server/game/Bots/` (bots branch @
-e6e849963a). `client/` and `trinitycore/` are read through the root checkout only, never copied.
+`D:` = `.../Libs-Retail/LibRover-1.0/` (data), `C:` = `trinitycore/src/server/game/Bots/` (the `bots` branch;
+line numbers drift, find a symbol with `rg -n`). `client/` and `trinitycore/` are read through the root checkout only, never copied.
 
 ## 0. The plan
 
@@ -24,90 +24,68 @@ misses fall through to `_G` = the WoW API), a guide `|only if` into `ZGV.Parser.
 through to `_G`); some gates call ConditionEnv by name (`isevent`, `achieved`, `indoors`, `skill`). Its map facts
 come from Zygor's `MapCoords.lua` corrections (`force_maptype`, `force_parent`).
 
-**Compile everything static, before runtime** ("we can compile and simplify as much as possible
-statically, pre-runtime. Just like how trinitycore itself has mmap_generation steps"; "almost everything else, maps,
-coords, quest existence, portals, npcs, monster spawns are all actually static. zygor's guide is also static"). The
+**Compile everything static, before runtime** (like TrinityCore's own mmap generation: maps, coords, quest
+existence, portals, NPCs and spawns are static, and so is Zygor's guide). The
 addon translates at play time (guide -> MapCoords -> LibRover -> WoW Lua API); the compilers do every hop that does
 not depend on the player once, offline, and the server loads finished tables and asks only the live Player (where it
 is, what it has done). A compiler resolves names to ids, coordinates to world positions, phases/events/constants to
 their tests, and checks the source against TrinityCore's own data (DB2, world DB) - a dead portal, a missing quest
 giver, a phase TC does not have is found and reported at compile time, not looped on at runtime. Probing parts of
-TrinityCore offline (as `wowdb2` reads its DB2 layouts) is the direction for those checks ("we can
-build similar tools by taking parts of trinitycore in order to see if portals are spawned/quest starters/enders
-exist, right phases, etc.").
+TrinityCore offline (as `wowdb2` reads its DB2 layouts) is the way to check portals, quest starters/enders and
+phases.
 
 **The bot framework already holds Zygor's side**: the guide compiler (`tools/guide-compiler`, guides ->
 `bot_guide_step`, Zygor conditions -> `bot_condition` via `compile_condition`), `BotGuideMgr` and
 `BotGuideCondition` (conditions evaluated on the real `Player`), and the call site `BotQuestMgr::UpdateRouteTravel`
 (the bot travels to the step's coords). The port plugs LibRover's engine into that, it does not build beside it:
 
-1. **Call sites** (744 shadow, 751 acts): Zygor calls LibRover on every goto, so both of the
+1. **Call sites** (shadow first, then acting): Zygor calls LibRover on every goto, so both of the
    framework's goto sites ask `BotRouter` - `UpdateRouteTravel` (step on another map) and `LogTravelEstimate` (same
    map, which today only picks one move: walk/mount/air/taxi/hearth/portal) - state = the live bot, from = its
-   position, to = the step. 744 makes router hops carry their `bot_travel_edge` id so the existing executors can run
-   them, searches only executable edges, and with `Bot.Travel.Router=1` logs a `router shadow` line beside the old
-   pick; 751 switches both sites to acting on the plan (and owns the Router 0-vs-1 comparison). No plan command.
-2. **One condition language** (745): one Lua parser (`compile_guides.compile_condition`) and one spelling table
+   position, to = the step. Router hops carry their `bot_travel_edge` id so the existing executors can run
+   them, the search covers only executable edges, and with `Bot.Travel.Router=1` a `router shadow` line is logged
+   beside the old pick; the last step switches both sites to acting on the plan. There is no plan command.
+2. **One condition language**: one Lua parser (`compile_guides.compile_condition`) and one spelling table
    (`COND_CALLS`: ConditionEnv, LibRover cond_env and WoW API names) for guide steps and LibRover gates; both are
    rows of `bot_condition` (owner `guide` / `travel`, content-hashed `cond_id`), evaluated by `BotGuideCondition` on
    the real Player; `travel_cond.py`, `travel_vocab.py`, `bot_travel_gate`, `bot_guide_step_condition`,
-   `EvalGateState` and `BotPlayerState` go.
-3. **Step options and map facts** (746): `|travelcfg`, `|notravel`, the step's UiMap; Zygor's map corrections applied
+   `EvalGateState` and `BotPlayerState` are replaced by it.
+3. **Step options and map facts**: `|travelcfg`, `|notravel`, the step's UiMap; Zygor's map corrections applied
    in the compiler.
 4. **Acceptance = what bots do**: the same bots on the same slice snapshot with `Bot.Travel.Router=0` then `=1`
-   (trips started/arrived/abandoned, dead-portal loops, parked, no-fight count from `Bots.log`), then the 617/677
-   numbers on live.
+   (trips started/arrived/abandoned, dead-portal loops, parked, no-fight count from `Bots.log`), then the same
+   comparison on live.
 
-**Withdrawn:** case sets, `gen-cases`, the Lua harness, the in-client oracle verb,
-the lua~client / lua~cpp diff, the mismatch ledger, the >=98%-of->=500-cases gate, the pass-rate ratchet, and
-`BotPlayerStateProfile` / `.bots travel plan <case-file>`. In section 1 this supersedes the rows Oracle, Match rule,
-Confidence, Slice order, Client state, C++ oracle, Ratchet and Diff pricing; "Conditions: compiled typed tree" now
-means the guide compiler's rows.
+**Not part of the design:** case sets, a Lua harness, an in-client oracle verb, a lua~cpp diff, a mismatch
+ledger, a pass-rate gate, `BotPlayerStateProfile` and `.bots travel plan <case-file>`. Conditions are the guide
+compiler's `bot_condition` rows.
 
 ## 1. Decisions
 
-Each cell is the recorded answer.
+| Topic | Decision |
+|---|---|
+| Fidelity | port the engine itself |
+| Edge source | LibRover only; the engine prices |
+| Cutover | behind a flag, then delete the old code |
+| Walk legs | navmesh, LibRover's costs |
+| Conditions | the guide compiler's `bot_condition` rows |
+| Bot state | the bot's real state |
+| Flight paths | compile Zygor fpath steps |
+| Data refresh | pinned, regenerate on purpose |
+| Hop failure | ban globally and report |
+| Ban trigger | deterministic failures only |
+| Ban length | persisted until cleared |
+| Report sink | `bot_travel_edge_defect` |
+| Ban key | content key; cleared by a GM command or a source change |
+| Scope | every trip |
+| Perf budget | synchronous, <= 2 ms p99, cached |
+| LibRover bug | overlay fix |
+| DB gap | drop and count, file a DB fix |
 
-| Round | Question | Verbatim answer |
-|---|---|---|
-| 0 | steering | 'Right, we need to refactor this - the BotTravelMgr is obviously wrong, and it needs to think/route/edge like LibRober, which we have items for. Thus, make these few items wait on the librover work, and ultimately the BotTravelMgr needs to be a C++ port of LibRover and its rules. There's no guarantee that librover has no bugs or mistakes, but it is used a lot by a lot more people and systems.' |
-| 1 | Fidelity | 'Port the engine itself (Recommended)' |
-| 1 | Edge source | 'LibRover only; engine prices (Recommended)' |
-| 1 | Oracle | 'Both diff against real libRover and standalone lua harness, until we get good confidence that they match.' |
-| 1 | Cutover | 'Flag, then delete old (Recommended)' |
-| 2 | Walk legs | 'Navmesh, LibRover's costs (Recommended)' |
-| 2 | Conditions | 'Compiled typed tree (Recommended)' |
-| 2 | Bot state | 'The bot's real state (Recommended)' |
-| 2 | Old items | 'Re-scope under the port (Recommended)' |
-| 3 | Flight paths | 'Compile Zygor fpath steps (Recommended)' |
-| 3 | Match rule | 'Same hops, cost within 15% (Recommended)' |
-| 3 | Confidence | '>=98% of >=500 cases (Recommended)' |
-| 3 | Data refresh | 'Pinned, regenerate on purpose (Recommended)' |
-| 4 | Slice order | 'Oracles first (Recommended)' |
-| 4 | Hop failure | 'Ban globally + report' |
-| 4 | Interim | 'Leave them (Recommended)' |
-| 4 | Priority | 'P1 (Recommended)' |
-| 5 | Ban trigger | 'Deterministic only (Recommended)' |
-| 5 | Ban length | 'Persisted until cleared' |
-| 5 | Report sink | 'New bot_travel_edge_defect (Recommended)' |
-| 5 | steering | 'Keep grilling me. ultrathink on the problem and task. Create a workable plan for sonnet subagents.' |
-| 6 | Diff pricing | 'LibRover pricing mode for diffs (Recommended)' |
-| 6 | Ban key | 'Content key; GM or source change (Recommended)' |
-| 6 | Client state | 'Overrides + a few staged (Recommended)' |
-| 6 | Item shape | 'Mint all, brief just-in-time (Recommended)' |
-| 7 | Scope | 'Every trip (Recommended)' |
-| 7 | Perf budget | 'Sync, <=2 ms p99, cached (Recommended)' |
-| 7 | C++ oracle | 'Console command on a slice (Recommended)' |
-| 7 | Ratchet | 'Pass-rate ratchet (Recommended)' |
-| 8 | LibRover bug | 'Overlay fix, ledgered (Recommended)' |
-| 8 | DB gap | 'Drop + count, file DB fixes (Recommended)' |
-| 8 | 617 metric | 'Keep it, add travel metrics (Recommended)' |
-| 8 | Wave 1 | '3 in parallel (Recommended)' |
-
-Facts recorded with the rounds: raw Zygor guides hold ~1,218 fpath steps and `bot_guide_step` has no fpath action
-(the compiler drops them); 18,514 give-ups in 24 h, ~17.45k from Love is in the Air portals 411616/414929 offered by
-the ungated synthetic `_portals` edges (`C:BotTravelMgr.cpp:3145-3160`) although the compiled edge carries gate
-`game_event 8` (`D:data_transit.lua:687`).
+Facts behind the decisions: raw Zygor guides hold ~1,218 fpath steps and `bot_guide_step` has no fpath action
+(the compiler drops them); the ungated synthetic `_portals` edges (`C:BotTravelMgr.cpp:3145-3160`) offer event
+portals (Love is in the Air 411616/414929) although the compiled edge carries gate `game_event 8`
+(`D:data_transit.lua:687`).
 
 What the answers mean for the build (derived, not new): the engine's *shape* is ported (node model, link rules, the
 Dijkstra relax and its cost terms), edges come only from the compiled LibRover tables, engine data (transport
@@ -115,13 +93,12 @@ timetables, taxi paths, `SpellInfo` cast/cooldown, measured hops) only supplies 
 
 ## 2. Architecture
 
-**Stays** (the 521 planner work, `docs/librover-travel.md` s6 at `docs/librover-travel.md:262-311`):
-- the compiled tables `bot_travel_edge` / `bot_travel_gate` (`docs/librover-travel.md:262-311`, gate JSON `docs/librover-travel.md:312-349`, edge kinds from `docs/librover-travel.md:350`) and their compiler `tools/travel-compiler/compile_travel.py`
-  (`travel_cond.py` Lua cond -> typed tree, `travel_data.py`, `travel_db.py` world-DB cross-check, `travel_vocab.py`
-  declared predicates);
-- the typed-tree evaluator `C:BotTravelMgr.cpp:3221` (`EvalGate`, declared `C:BotTravelMgr.h:610`) - until 745, which
-  replaces it and `travel_cond.py` with the guide compiler's `parse_condition` + `BotGuideCondition`;
-- the hop executors: `C:BotTravelMgr.cpp:2092` (`UsePortal`) and the dispatch shape of `C:BotTravelMgr.cpp:3543` (`ExecutePlanHop`).
+**Stays** (the compiled-edge planner work, "Compiled tables" below):
+- the compiled table `bot_travel_edge` (schema and edge kinds below) and its compiler
+  `tools/travel-compiler/compile_travel.py` (`travel_data.py`, `travel_db.py` world-DB cross-check);
+- the condition evaluator `BotGuideCondition` on the real `Player` (`C:BotGuideCondition.cpp`), fed by the guide
+  compiler's `bot_condition` rows;
+- the hop executors: `BotTravelMgr::UsePortal` and the dispatch shape of `BotTravelMgr::ExecutePlanHop` (`C:BotTravelMgr.cpp`).
 
 **New**: `BotRouter`, a C++ unit that holds
 1. the LibRover **node model** built from the compiled edges plus the engine's own taxi/transport/portal/teleport
@@ -129,21 +106,20 @@ timetables, taxi paths, `SpellInfo` cast/cooldown, measured hops) only supplies 
    `E:LibRover-1.0.lua:1110` `SmartAddNode`);
 2. the **link rules** (which nodes get walk/fly links, border nodes, same-map region rules: `E:Region.lua:14`,
    `E:Region.lua:57`, `E:Region.lua:91`; `E:LibRover-1.0.lua:1219` `RemoveUselessWalkLinks`) with walk legs priced on the
-   navmesh (round 2);
+   navmesh;
 3. the **search** (Dijkstra over an open set, `E:NodeSetHeap.lua:20`, `E:NodeSetHeap.lua:77`, `E:NodeSetHeap.lua:93`,
    relax in `E:LibRover-1.0.lua:3088`), the **cost terms** (section 6) and the **start-node rules**
    (`E:LibRover-1.0.lua:2135`);
 4. a **`PlayerState` interface**: every read of player or world state the engine and the conditions make goes through
    it, implemented by `BotPlayerStateLive` (a `Player*`: real spells, quests, taxi mask, cooldowns, bind, auras).
-   The profile implementation and the case-file command are deleted by 744.
 
-**Deleted** (slice 753, after the live soak; `C:` lines are bots @ e6e849963a):
+**Deleted** at cutover, after the live soak:
 
 | symbol | where | note |
 |---|---|---|
 | `LoadTeleports` | `C:BotTravelMgr.cpp:437` | teleport edges come from the compiled table |
 | `PriceTeleport` | `C:BotTravelMgr.cpp:612` | priced by the router |
-| `LoadPortals` (`_portals`) | `C:BotTravelMgr.cpp:745` | the ungated source of the 617 failure |
+| `LoadPortals` (`_portals`) | `C:BotTravelMgr.cpp:745` | the ungated source of event-portal give-ups |
 | `LoadTransit` edge part | `C:BotTravelMgr.cpp:854` | transport timetables stay as price data |
 | `EstimateTravelTime` | `C:BotTravelMgr.cpp:1105` | callers move to `BotRouter` |
 | `PriceTransit` | `C:BotTravelMgr.cpp:1679` | |
@@ -151,15 +127,67 @@ timetables, taxi paths, `SpellInfo` cast/cooldown, measured hops) only supplies 
 | `CanTravelTo` | `C:BotTravelMgr.cpp:2207` | |
 | `CanHearthTo` | `C:BotTravelMgr.cpp:2251` | hearth is a router start rule |
 | `LoadPlanner` | `C:BotTravelMgr.cpp:3051` | replaced by the router's table load |
-| synthetic portal edges | `C:BotTravelMgr.cpp:2830`, `C:BotTravelMgr.cpp:3145-3160` | the 617 root cause |
+| synthetic portal edges | `C:BotTravelMgr.cpp:2830`, `C:BotTravelMgr.cpp:3145-3160` | offer event portals ungated |
 | `HasPlannerExecutor` | `C:BotTravelMgr.cpp:3199` | |
 | `PlanTravel` | `C:BotTravelMgr.cpp:3315` | old planner |
 
-Callers to switch (744 for `UpdateRouteTravel`, 751 for the rest): `BotQuestMgr.cpp` (10 uses), `BotArchaeologyMgr.cpp` (3), `BotGuideMgr.cpp` (1);
+Callers to switch (`UpdateRouteTravel` first, then the rest): `BotQuestMgr.cpp` (10 uses), `BotArchaeologyMgr.cpp` (3), `BotGuideMgr.cpp` (1);
 find them with `rg -n "CanTravelTo|EstimateTravelTime|PickTravelMode" trinitycore/src/server/game/Bots`. The flag
-is `Bot.Travel.Router` (0 = old code, 1 = router); the old code is deleted only in 753.
+is `Bot.Travel.Router` (0 = old code, 1 = router); the old code is deleted only at cutover.
 The defect ledger of the old model is `bot_problematic_quests` (`CHAR_UPS_BOT_PROBLEM`, `trinitycore/src/server/database/Database/Implementation/CharacterDatabase.cpp:921`);
 the new `bot_travel_edge_defect` is separate, keyed by content key (section 8).
+
+### Compiled tables
+
+The planner design: a **multi-hop Dijkstra** in `BotTravelMgr` that replaces
+`EstimateTravelTime`/`CanTravelTo`/`PriceTeleport` behind `Bot.Travel.Planner` (the single-hop path is the
+rollback) and **replans at every hop**; `BotRouter` (`Bot.Travel.Router`) supersedes it at cutover. Edges are
+**compiled from LibRover** and **cross-checked at compile time against the world DB** (no matching
+creature/gameobject/spell/areatrigger -> dropped and counted). Every instant travel is in (cross-map teleports,
+hearth, class spells, racials, portkey items); toys are out; **dungeon/raid entrances are edges**. Cost: the
+engine's own data first (transport timetables, taxi paths, `SpellInfo` cast/cooldown, `bot_travel_hop` measured
+hops), LibRover `{cost}` second, distance / run speed last; a cooldown is priced as its remaining time.
+
+Tables (`characters`; generated by `tools/travel-compiler`):
+
+```sql
+CREATE TABLE IF NOT EXISTS `bot_travel_edge` (
+  `id`          INT UNSIGNED NOT NULL,       -- compiler-assigned
+  `kind`        TINYINT UNSIGNED NOT NULL,   -- edge kinds below
+  `src_map`     SMALLINT UNSIGNED NULL,      -- NULL = instant travel usable anywhere (spell/item/hearth)
+  `src_x` FLOAT NULL, `src_y` FLOAT NULL, `src_z` FLOAT NULL,   -- z NULL = engine snaps to ground
+  `dst_map`     SMALLINT UNSIGNED NOT NULL,
+  `dst_x` FLOAT NOT NULL, `dst_y` FLOAT NOT NULL, `dst_z` FLOAT NULL,
+  `two_way`     TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `faction`     TINYINT UNSIGNED NOT NULL DEFAULT 0,   -- 0 both, 1 Alliance, 2 Horde
+  `gate_id`     INT UNSIGNED NULL,           -- -> bot_condition.cond_id (owner `travel`); NULL = ungated
+  `db_ref_type` TINYINT UNSIGNED NOT NULL,   -- 1 creature, 2 gameobject, 3 spell, 4 areatrigger, 5 item
+  `db_ref_id`   INT UNSIGNED NOT NULL,       -- the world-DB fact the compile check matched
+  `spell_id`    INT UNSIGNED NULL,           -- the cast/click spell, when there is one
+  `cost_s`      FLOAT NULL,                  -- LibRover {cost}; the engine's own price wins when it has one
+  `title`       VARCHAR(255) NOT NULL DEFAULT '',
+  `src_line`    VARCHAR(64) NOT NULL,        -- e.g. data_transit.lua:1234
+  PRIMARY KEY (`id`),
+  KEY `idx_src_map` (`src_map`),
+  KEY `idx_gate` (`gate_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+```
+
+The compiler emits the data as one generated `characters` migration (`DELETE FROM` both tables + `INSERT`s; a
+regenerate is a **new** migration id). Nodes are **not** stored: the engine
+clusters edge endpoints at load, together with its existing taxi/transport/portal/teleport nodes, and links nodes on
+one map by walking cost.
+
+Gate expression: a LibRover `cond` is compiled by the guide compiler's one
+condition parser (`compile_guides.compile_condition`, spelling table `COND_CALLS`) to `bot_condition` rows (owner
+`travel`; `bot_travel_edge.gate_id` / `bot_travel_greenborder.gate_id` / `bot_travel_wall.gate_id` = `cond_id`),
+the same rows and evaluator (`BotGuideCondition`) as a guide step's conditions; 
+The kinds are listed in `tools/guide-compiler/README.md` ("Step conditions").
+
+Edge kinds:
+
+`1` portal (gameobject/creature, walk-in or click), `2` spellclick, `3` areatrigger, `4` gossip,
+`5` ship, `6` zeppelin, `7` tram, `8` teleport spell, `9` item (portkey/hearth), `10` dungeon/raid entrance.
 
 ## 3. LibRover engine map
 
@@ -181,7 +209,7 @@ Unit = the C++ file/class that ports it. All lines are in `E:LibRover-1.0.lua` u
 | `ProcessBakedNeighbourCache` `E:LibRover-1.0.lua:1893` | loads the baked neighbour cache (`D:baked_neutral.lua:1`) | not ported: neighbours are computed from the navmesh/regions at load |
 | `DoStartup` `E:LibRover-1.0.lua:1982` | startup driver | `BotRouter::Load` |
 | `SetupInitialQuickTravel` `E:LibRover-1.0.lua:2135` | start-node instant travel: spells, items, hearth; cooldown `coolrem` `E:LibRover-1.0.lua:2201-2245`; `link.cost = casttime + coolrem + cost` `E:LibRover-1.0.lua:2271-2288`; hearth noise `E:LibRover-1.0.lua:2272` | `RouterStartRules` |
-| `QueueFindPath` `E:LibRover-1.0.lua:2375` | async request queue | not ported (router is synchronous, round 7) |
+| `QueueFindPath` `E:LibRover-1.0.lua:2375` | async request queue | not ported (router is synchronous) |
 | `FindPath` `E:LibRover-1.0.lua:2614` | builds start/end nodes, runs the search | `BotRouter::Plan` |
 | `InitializePath__RemoveStartEnd_Threaded` `E:LibRover-1.0.lua:2778` | removes the previous start/end/temp nodes | `BotRouter::Plan` (scratch graph) |
 | `StepPath` `E:LibRover-1.0.lua:3088` | "THE WORKHORSE": pop cheapest, relax neighbours, link costs | `RouterSearch::Step` |
@@ -202,12 +230,7 @@ Data files (`D:`, line counts at the pin): `D:data_transit.lua:1` (3195 lines; t
 `D:baked_neutral.lua:1` (6). Example rows: `D:data_transit.lua:687` (Jade Forest -> Elwynn, `{fac:A}` and an
 `isevent('Love is in the Air')` cond), `D:data_transit.lua:729` (Horde twin), `D:data_transit.lua:1620` (Stormwind
 mage-tower portal to Blasted Lands), `D:data_transit.lua:1876` (Dark Portal, `PlayerLevel() >= 10 and
-ZGV.InPhase('Old Blasted Lands')`). Live: `bot_travel_edge` id 26 = `D:data_transit.lua:687`, gate 1867811471 =
-`{"p":"game_event","a":[8]}`.
-
-## 4. WoW API stub inventory - withdrawn (section 0)
-
-## 5. Case profile and route result - withdrawn (section 0)
+ZGV.InPhase('Old Blasted Lands')`). The compiled edge for `D:data_transit.lua:687` is gated on `game_event 8`.
 
 ## 6. Pricing modes
 
@@ -235,29 +258,27 @@ Both modes use the same graph and the same search; they differ only in the price
    penalty on a walk from an unknown taxi (`E:LibRover-1.0.lua:3624-3636`).
 `COST_FAILURE` 100000 (`E:LibRover-1.0.lua:153`) is "no path".
 
-**`engine` mode** (live): the same terms where the engine's own data is better, per the 521 cost order
-(`docs/librover-travel.md:262-311`): transport timetables, taxi paths, `SpellInfo` cast and cooldown, measured hops
+**`engine` mode** (live): the same terms where the engine's own data is better, per the cost order of the planner design (Compiled tables): transport timetables, taxi paths, `SpellInfo` cast and cooldown, measured hops
 (`bot_travel_hop`) first; LibRover `{cost}` second; distance / run speed last; walk legs priced from the navmesh path
-length (round 2) instead of straight-line `getdist`; a cooldown priced as its remaining time. Penalties that exist only
+length instead of straight-line `getdist`; a cooldown priced as its remaining time. Penalties that exist only
 for a human's comfort (`pathfinding_comfort`, `COST_MOUNTUP`) are zero in `engine` mode. Its regression gate is
-the section 0 slice comparison.
+the Router 0-vs-1 comparison of section 0.
 
 ## 7. Overlay and world-DB gaps
 
-**Overlay** (round 8) - `tools/travel-compiler/overlay.jsonl`, one row per LibRover
+**Overlay** - `tools/travel-compiler/overlay.jsonl`, one row per LibRover
 correction, applied by the compiler after it reads the pinned Zygor data and before it writes the migration:
 `{"id": str, "target": "<D-file>:<line>" , "op": "drop"|"replace"|"add", "row": str|null, "reason": str,
 "expect": sha256}`; `reason` names the evidence (a bot's Bots.log line, a roadmap record). A `replace`/`drop` whose target
-text no longer matches the pinned data fails the compile (the data refresh, round 3, is deliberate: regenerate on purpose,
+text does not match the pinned data fails the compile (the data refresh is deliberate: regenerate on purpose,
 Zygor version pinned in the compiler).
 
-**World-DB gap** (round 8): the compiler drops the edge, counts it in the drop report, and a
-`local_sql_fixes` item is filed. Known: Mole Machine and Mechagon edges are dropped
-(slice 685).
+**World-DB gap**: the compiler drops the edge, counts it in the drop report, and a
+`local_sql_fixes` item is filed. Known: Mole Machine and Mechagon edges are dropped.
 
 ## 8. Ban and defect
 
-A hop that fails **deterministically** is banned globally and reported (rounds 4-6); a bot-state failure is retried,
+A hop that fails **deterministically** is banned globally and reported; a bot-state failure is retried,
 never banned.
 
 | class | reasons | action |
@@ -265,12 +286,12 @@ never banned.
 | deterministic | no spawned object (gameobject/NPC absent), condition refusal (spell error 172, e.g. SourceType 17 level >= 58 on spell 65728), spell unavailable (128), no spell on the object, transport never arrives | ban the edge by content key, write `bot_travel_edge_defect`, persisted until cleared |
 | bot state | moving (75), cast in progress (126), combat, dead, mounted/in vehicle | retry later, no ban |
 
-Spell result codes are as recorded in the 617 classification (128, 129, 172, 75, 126); the router maps cast results to
+Spell result codes are 128, 129, 172, 75, 126; the router maps cast results to
 the table with an enum, and an unknown code is bot-state (never a ban) until classified (section 10).
 
-**Content key** (round 6 "Ban key"): `sha256(normalize(source_text) + "|" + db_ref_type + ":" + db_ref_id)`, hex,
+**Content key**: `sha256(normalize(source_text) + "|" + db_ref_type + ":" + db_ref_id)`, hex,
 first 16 characters, where `normalize` = trim, collapse runs of whitespace, drop the `{title:..}` tag. The key
-is a column `content_key` on `bot_travel_edge` (slice 685, stable across two regenerates). A source-row change changes
+is a column `content_key` on `bot_travel_edge` (stable across two regenerates). A source-row change changes
 the key, which clears the ban without a GM command.
 
 **`bot_travel_edge_defect`** (`characters` DB, one migration with the router's schema): `content_key CHAR(16) PK`,
@@ -279,31 +300,16 @@ the key, which clears the ban without a GM command.
 `banned TINYINT(1)`. A ban is loaded at start-up into the router's banned-link set and survives restarts.
 
 **Clear**: `.bots travel unban <key|all>` (GM command; sets `banned = 0`, keeps the row for history), or a source-row
-change (new key). Reporting: a defect row per first failure and a count increment per later event; slice 748 owns it.
+change (new key). Reporting: a defect row per first failure and a count increment per later event.
 `bot_travel_edge_defect` is separate from `bot_problematic_quests` (`trinitycore/src/server/database/Database/Implementation/CharacterDatabase.cpp:921`).
 
-## 9. Slice plan
+## 9. Order and acceptance
 
-The *Done when* of each is in `tools/roadmap/roadmap show N`; 679-688 are delivered (688's BotRouter core is the
-starting point), 689-696 are closed as superseded.
-
-| item | waits on | scope |
-|---|---|---|
-| 744 | - | router hops carry edge id + direction, only executable edges searched; profile/case loader/case-file command deleted; `router shadow` lines at both goto sites (`UpdateRouteTravel`, `LogTravelEstimate`) with Router=1, no behaviour change |
-| 745 | 744 | one condition path: one Lua parser + spelling table (`compile_condition`), one table `bot_condition`, `BotGuideCondition` on Player*; `travel_cond.py`/`travel_vocab.py`/`EvalGateState`/`BotPlayerState` deleted |
-| 746 | 744 | `|travelcfg`, `|notravel`, step UiMap; Zygor `MapCoords.lua` corrections in the compiler; LibRover continent link rule |
-| 747 | 744 | remaining cost terms: taxi, transports (Deeprun Tram), spells/items, hearth, cooldowns, skyriding |
-| 748 | 747 | executors (taxi, gossip, areatrigger, spellclick, entrance) + global ban / `bot_travel_edge_defect` |
-| 749 | 748, 684 | fpath executor + live `routes.sql` re-import |
-| 750 | 747 | plan cache, p99 <= 2 ms with 150 bots |
-| 751 | 745-750 | both goto sites act on the router (from 744's shadow), then every other caller; Router 0 vs 1 slice comparison |
-| 752 | 751 | live cutover on the 617/677 numbers |
-| 753 | 752 | delete the old travel code |
+The build order, dependencies and each part's Done-when are in the roadmap: `tools/roadmap/roadmap show 678`
+(the umbrella) and the items it lists.
 
 ## 10. Open questions
 
 1. **Cast-result classification.** 172 (condition refusal), 128 (spell unavailable), 75 (moving), 126 (in progress)
    are classified; result 129 is also seen for the Valdrakken portal clicks (420909/420910, ~100 events/26
-   bots) unclassified. Slice 748 confirms the `SpellCastResult` mapping before 129 is treated as deterministic.
-
-The earlier questions 1-3 and 5-10 concerned the withdrawn oracles and case schema.
+   bots) unclassified. The `SpellCastResult` mapping is confirmed before 129 is treated as deterministic.

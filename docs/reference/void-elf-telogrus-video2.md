@@ -1,8 +1,8 @@
-# Telogrus Rift - second retail video vs the first (item 564)
+# Telogrus Rift - second retail video vs the first
 
 Video 2: <https://youtu.be/9-sogHGbDw4?t=502>, 8:22-16:47 (level 90 Midnight character, no ID tooltips;
 bottom-left is a static image). Video 1: `lDTOdlIA0bQ` ([`void-elf-telogrus-timeline.md`](void-elf-telogrus-timeline.md)).
-Media manifest: [`void-elf-unlock.md`](void-elf-unlock.md). Generated 2026-10-15 with `tools/video-recon`
+Media manifest: [`void-elf-unlock.md`](void-elf-unlock.md). Generated with `tools/video-recon`
 (speech + ocr + merge; work dir `build/video-recon/void-elf-90/`, git-ignored) plus two extra OCR regions this
 video's UI needed: chat at `[20, 412, 420, 125]` and the **minimap coordinate readout** at `[1818, 228, 96, 26]`.
 
@@ -56,7 +56,7 @@ the Zygor and video-1 sources they came from. Both retail videos share the same 
 
 - **143640 "There, up ahead. That must be Umbric." plays in video 2**, at 01:08:42, 8 s after "We are ready to
   proceed" and as the player arrives (8:30). The player in video 1 ran to the gossip before it played. This
-  confirms the 2026-10-14 note: keep 143640, and fire it **on arrival**, not on approach.
+  confirms the first video's note: keep 143640, and fire it **on arrival**, not on approach.
 - Gossip with Umbric comes 11 s after arrival (01:08:53).
 - **Portal 1 is not used until the stage 3 conversation has finished.** The player waits at the portal from
   10:11 to 10:55 (44 s); the last line is Alleria's "Come, champion..." at 01:10:59, and the teleport is at
@@ -79,17 +79,14 @@ the Zygor and video-1 sources they came from. Both retail videos share the same 
 
 ## Visual details (frames 503-1000 s)
 
-- Portal 1 (8:41-9:50) and the exit are both void rifts. **User, 2026-10-15 (verbatim): "The rift portal in
-  Telogrus Rift actually looks correct. It is a large floating void ring object, so 127018 is the correct
-  creature. Additionally, the castbar/spell for Teleport used in Telogrus rift actually looks like the Teleport
-  spell used in The Ghostlands upon clicking the Teleportation Console - it has the same gear spell id."**
-  The exit look is therefore not a delta. The Teleport cast (1325707, item 553 hotfix) should match the
-  Ghostlands Teleportation Console's teleport spell (same gear icon).
+- Portal 1 (8:41-9:50) and the exit are both void rifts: a large floating void ring object, creature 127018,
+  which is correct as is. The Teleport cast (1325707, hotfix) should match the Ghostlands Teleportation Console's
+  teleport spell (same gear icon).
 - The scenario ends with the quest tracker reading "Speak with Aysa Cloudsinger in Stormwind to hear the end of
   this tale". Our quest 48962 ender is already Aysa 126332. Video 1 is an older patch, so its Anduin/Embassy
   scene is not the Midnight turn-in.
 
-## Follow-up deltas for our implementation (item 564)
+## Follow-up deltas for our implementation
 
 1. Portal 2 landing: `Portal2Dest` 1870.4, 3310.7 -> retail lands at about **1824.4, 3291.3** and walks
    about 50 yd to the Nhr'ghesh spot (1875, 3309). Nhr'ghesh and the mobs stay where they are.
@@ -101,5 +98,5 @@ the Zygor and video-1 sources they came from. Both retail videos share the same 
 6. Arrival-triggered lines: 142674 on the portal 1 landing, "This void storm..." on the portal 2 landing, and
    "There! Durzaan is..." on the portal 3 landing; check what our script fires and where.
 7. Forge guards (Coruscating Void* mobs at each forge) and the "Stop the Transformation" banner and "Nether-Walker" objective.
-8. ~~Exit portal look~~: 127018 is correct (user). Instead, the Teleport cast should match the Ghostlands Teleportation Console spell (gear icon).
+8. The Teleport cast should match the Ghostlands Teleportation Console spell (gear icon); the exit portal creature 127018 is correct.
 9. Stormwind exit: retail lands at about -8178.5, 791.3 (43 yd from Aysa); ours lands beside her.

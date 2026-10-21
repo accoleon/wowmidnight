@@ -6,15 +6,10 @@ combat policy) and then the ladder as DSL rules. `sql` is the delivery mechanism
 the worldserver loads the compiled rows, and the compiler in `tools/rotation-dsl/` turns these files
 into the SQL that adds or updates them.
 
-The user's framing (2026-09-30, verbatim): *"DSL (domain specific language) is like a simplified
-expression language that can represent how a bot should act. The DSL should be the specification for
-everything our bot framework can do in terms of a bot's actions. The goal was to port both our
-original native ladders/rotations/strategy, name it as strategy. Then voidspark's apl into the
-_same_ DSL. We then intend to commit the DSL into a `bot_rotations_dsl` subdir from the project
-root, and use _that_ as the source (that means the apl compiler doesn't always need to rerun, unless
-voidspark third-party-core gets updated), and tunings and refinments to a bot's rotations can be
-done directly in the DSL, then compiled into SQL rows to be applied, rather than modifying the C++
-bot framework core/engine, unless functionality that is not present is required."*
+The DSL is the specification for everything the bot framework does in a bot's actions. The native
+ladders/rotations/strategy and Voidspark's APLs share it; the committed `.dsl` is the source (the APL compiler
+reruns only when the Voidspark third-party core updates), and a tuning or refinement is a `.dsl` edit compiled
+into SQL rows, not a change to the C++ framework unless functionality is missing.
 
 ## Layout
 
@@ -23,7 +18,7 @@ bot_rotations_dsl/
   <strategy>/                  # the `bot_rotation_strategies.name` - `native`, `voidspark`, ...
     <spec_id>_<slug>.dsl       # one row; `spec_id` 0 is that strategy's "any" row
   _shared/                     # shared blocks (rules only), never a strategy
-    recovery.dsl               # out-of-combat recovery (item 471): Recuperate below 80 %
+    recovery.dsl               # out-of-combat recovery: Recuperate below 80 %
 ```
 
 A line `include _shared/<name>.dsl` in a spec file splices that block's rules into the row at that
@@ -63,7 +58,7 @@ when ((in_combat and knows(taunt)) and ready(taunt)) and untaunted_enemy -> cast
 
 Rules are one per line, first match wins, `#` starts a comment. **The grammar is
 `tools/rotation-dsl/dslcheck.py`** — an executable reference parser, not prose: the productions,
-the gate names, the target vocabulary and the action set all live there, and both the importers and
+the gate names, the target vocabulary and the action set all live there, and the importer and
 the compiler validate every file against it. It checks *names* as well as shape, so a typo'd gate,
 symbol or set is refused by `compile_dsl.py --check` instead of reaching a row the worldserver then
 refuses at load (which costs that spec its whole rotation). A new *gate* is engine surface: declare
@@ -95,7 +90,7 @@ where it cannot apply. The vocabulary is `BotRotationMgr.cpp`'s `DERIVED_SPELLS[
 already carry the temporary enchant this spell applies", so it names the spell that *carries* the
 enchant. For the two shaman imbues that is the enchant spell the core script casts (334302 Windfury /
 334294 Flametongue), not the imbue itself: 33757 and 318038 are a bare `SPELL_EFFECT_DUMMY` with no
-relation in the data to their enchant, so the ladder names it (roadmap item 269).
+relation in the data to their enchant, so the ladder names it.
 
 ## The pipeline
 
@@ -103,20 +98,13 @@ relation in the data to their enchant, so the ladder names it (roadmap item 269)
 Voidspark's APL family (third-party-cores/Voidspark/patches/…)
         │  tools/voidspark-compiler --dsl          (import; rerun only when the mine updates)
         ▼
-our SBA/native ladder + the live condition rows
-        │  tools/rotation-compiler/emit_native_dsl.py   (import, once)
-        ▼
 bot_rotations_dsl/**/*.dsl          ◄──── tuning and refinement happens HERE (a file edit)
         │  tools/rotation-dsl/compile_dsl.py            (build; validates with dslcheck)
         ▼
 bot_rotation_strategies rows (SQL)  ──► the updater applies them; BotRotationMgr::Load reads them
 ```
 
-The importers are one-shot: they exist so the DSL could start from the two real ladders (native's 575
-steps + 151 condition rows, and Voidspark's APLs) instead of from guesswork. They write into this
-directory and are not part of the routine loop. Native's import read the **live rows**, because a
-branch migration had re-authored two of its ladders after the last DB2 compile; that drift is
-reported by `emit_native_dsl.py --check`.
+The Voidspark importer is one-shot: it writes into this directory and is not part of the routine loop.
 
 ## Adding a strategy or a spec
 

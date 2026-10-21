@@ -1,7 +1,7 @@
-# bench — baseline transcript metrics (roadmap item 387)
+# bench — baseline transcript metrics
 
 `bench` is a stdlib-only Python CLI that reads Claude Code session transcripts and prints the
-baseline cost/context metrics item 387 asks for. It makes no model calls and never writes anything.
+baseline cost/context metrics. It makes no model calls and never writes anything.
 
 ## Commands
 
@@ -34,7 +34,7 @@ A line that is not valid JSON is counted in `malformed_lines` and skipped; unkno
 | `output_tokens` | sum of `output_tokens` |
 | `models` | distinct `message.model` values seen in the file |
 | `top_tools` | top 5 tool names by summed `result_bytes` (tool name resolved through its `tool_use.id`) |
-| `commands` | per-Bash-command-shape `count`, `result_bytes`, `max_result_bytes` over main sessions + subagents (item 426: evidence for noise-guard hook rules); the shape (JSON key `program`) is taken from `input.command` with leading `cd … &&`/`cd …;` and `VAR=…` assignments stripped, then the program plus up to W-1 following bare-word subcommands, stopping at the first flag/path (`git status -s` → `git status`, `git -C t show` → `git`, `cat a/b` → `cat`; `--words 1` = program only); result bytes resolved through `tool_use.id`, sorted total desc |
+| `commands` | per-Bash-command-shape `count`, `result_bytes`, `max_result_bytes` over main sessions + subagents (evidence for noise-guard hook rules); the shape (JSON key `program`) is taken from `input.command` with leading `cd … &&`/`cd …;` and `VAR=…` assignments stripped, then the program plus up to W-1 following bare-word subcommands, stopping at the first flag/path (`git status -s` → `git status`, `git -C t show` → `git`, `cat a/b` → `cat`; `--words 1` = program only); result bytes resolved through `tool_use.id`, sorted total desc |
 | `malformed_lines` | JSON lines that failed to parse (never fatal) |
 
 ## Delegate data
@@ -51,7 +51,7 @@ and exits 0. It never invents data and does not modify `delegate`.
 
 ## Not covered by this baseline pass
 
-Item 387 also names these metrics; this pass does **not** implement them:
+Not implemented:
 
 - orphan processes / stacks (live process and container accounting),
 - build-vs-model wait (how much wall time was build vs model),

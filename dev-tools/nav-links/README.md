@@ -5,12 +5,10 @@
 is written, the only question that matters: **can a unit actually walk from one
 candidate point to the next on this mesh?**
 
-The shape is the reference's (`docs/history/third-party-cores-voidspark-findings.md` §4,
-"Dungeon route generator": `tools/gen_dungeon_routes.py` + an external
+The shape is Voidspark's dungeon route generator (a generator script plus an external
 `mmap_probe.exe`): snap the mouths, chain the points, **validate every consecutive
-pair is followable**, and only then write. The decision it implements
-(`local://lfg220-decisions.md`, r15 = roadmap item 224) has two halves, both landed:
-**report mode first** — the tool prints what it would write and a verdict per pair
+pair is followable**, and only then write. It has two halves:
+**report mode** — the tool prints what it would write and a verdict per pair
 and writes **nothing** to any database, file or mmap — and then `--write`, which
 emits a *fully validated* link set as a SQL migration. A set that does not validate
 whole is written not at all.
@@ -65,7 +63,7 @@ For a **route** pair: `FOLLOWABLE`, `OVER_CAP`, `BLOCKED`, `UNANCHORED`.
 
 ## Writing a validated set (`--write`)
 
-`--write FILE` is the DB half of the item-224 decision: it renders the candidate
+`--write FILE` is the DB half: it renders the candidate
 set as a **data migration** for `characters.bot_nav_link` (the table is the schema
 migration `local_sql_fixes/characters/2026_10_07_02_characters_bot_nav_link.sql`,
 so a re-emit can never redefine it). Two rules hold:
@@ -99,8 +97,7 @@ The verdict is about **polygon topology**. The runtime has failure modes that a
 topology check cannot observe, and the reference hit all of them:
 
 * **Spline rejection.** `MoveSplineInitArgs::_checkPathLengths()` rejects a whole
-  spline over a sub-0.1y segment (`Movement/PathGenerator.h:141-145`, roadmap item
-  57) — the corridor exists, the unit still never moves.
+  spline over a sub-0.1y segment (`Movement/PathGenerator.h:141-145`) — the corridor exists, the unit still never moves.
 * **The >15y "off-mesh jump" heuristic** in the reference's stepper (its
   `gen_dungeon_routes.py` sets `MAP_STEP_OVERRIDE = {33: (12.0, 14.0)}` for
   Shadowfang Keep for exactly this reason): a *smoothed* segment longer than 15y is
@@ -110,8 +107,8 @@ topology check cannot observe, and the reference hit all of them:
 * **The poly cap must never be raised.** `PathGenerator.h:37`
   `#define MAX_PATH_LENGTH 74`; the reference tried 256 and **froze the world
   thread** (a per-node travel-graph probe at 256 polys per A* exceeded the 60s
-  freeze detector — `docs/history/third-party-cores-voidspark-findings.md` §4, "Do NOT
-  raise `MAX_PATH_LENGTH`"). This tool mirrors 74 and *refuses* a bigger cap
+  freeze detector — the reference's own warning against raising
+  `MAX_PATH_LENGTH`). This tool mirrors 74 and *refuses* a bigger cap
   instead of honouring it.
 
 So a `NORMAL` pair is "the mesh connects it", not "a bot will walk it"; a
@@ -127,10 +124,10 @@ everything else in the package calls only it. The options for what sits behind i
 |---|---|---|
 | **(a) standalone C++ probe linking Detour** (the reference's `mmap_probe.exe`) | a new CMake target inside `trinitycore/` — which is **gitignored** (`.gitignore:16`) and would be an untracked local patch to a shared fork — linking the vendored Detour at `dep/recastnavigation/` (`DT_POLYREF64` is on in this fork) plus `MMapManager`'s tile loading; then a batch protocol (stdin/stdout, mesh loaded once) for the Python side to drive | **Highest fidelity** (the real `dtNavMeshQuery`), highest cost: a C++ build (which the live A/B forbids for its CPU load), a build artifact outside version control, and a second place that must track `MMAP_VERSION`/Detour changes. Risk: a probe that loads tiles the worldserver has not can crash on half-loaded data — the reference had to wrap Detour in SEH guards (`PlayerbotMovement.h`) after it "crashed the world thread twice within minutes of boot" |
 | **(b) server-side validation** (a console/GM command, or a `dev-tools` driver asking the running server to path) | an RBAC'd command or an existing path driver; **there is none in this tree** — `PathType` is read only inside the server (`Bots/BotDungeonMgr.cpp:1064`, `Bots/BotTravelMgr.cpp:1074`) | **Most authoritative** (it *is* the world thread's own answer) but not offline: it needs a running worldserver, so it cannot gate a generator's write, and it is unusable while an A/B run holds the machine. Also serialises against the bots' own pathing |
-| **(c) log-derived candidates, no offline validation** | nothing; grep the bot logs for the failure classes | **Weakest**: our logs do not carry the coordinates a link needs (see `README` findings and the item-224 gap inventory). Cheap, but it can only ever *rank* suspicion, never validate a pair |
+| **(c) log-derived candidates, no offline validation** | nothing; grep the bot logs for the failure classes | **Weakest**: our logs do not carry the coordinates a link needs. Cheap, but it can only ever *rank* suspicion, never validate a pair |
 | **(d) this package: a pure-Python mmap reader** | ~600 lines: the header/verts/polys layout, the `neis` neighbour encoding, the border-direction table and an edge-overlap portal match | **Chosen.** No build, no server, no DB; a bounded run costs milliseconds (measured below). Risk: it is a *reimplementation*, so it must be pinned to the format by tests — and it is, including the exact payload-size identity, the Recast axis transform against shipped authored coordinates, and a border-portal resolution rate |
 
-Recommendation, stated as an option: **(d) as the report-mode access layer now,
+Chosen: **(d) as the report-mode access layer now,
 with (a) reserved for a future "authoritative yes/no" pass** if a validated route
 set ever needs to be signed off by the real Detour. Nothing above the CLI changes
 when that swap happens.
@@ -148,11 +145,11 @@ when that swap happens.
 | Recast axes are `(worldY, worldZ, worldX)`; the tile's `bmin/bmax` and grid index follow from that | `Generator/TerrainBuilder.cpp:797-799`, `Generator/TileBuilder.cpp:366-367,502-505` |
 | the cap is 74 and the far-from-poly bound is 7y | `Movement/PathGenerator.h:37`, `PathGenerator.cpp:219-221` |
 
-## Measured cost (this machine, `nice -n 19`, 2026-09-29)
+## Measured cost (`nice -n 19`)
 
 | work | wall | user CPU | notes |
 |---|---|---|---|
-| whole test suite (20 tests, maps 33/47/0) | 2.0s | — | re-measured 2026-10-07; was 1.2s at 14 tests. ~237 MB peak RSS (map 0's 844-tile index) |
+| whole test suite (20 tests, maps 33/47/0) | 2.0s | — | ~237 MB peak RSS (map 0's 844-tile index) |
 | `--report` on the 3 shipped link rows (maps 43/33/47) | 0.30s | 0.28s | 8 tiles loaded |
 | `--report` on the 3-pair route sample | 0.27s | 0.28s | 8 tiles loaded |
 | one pair on a small instance map | ~5 ms | — | index = 120 bytes read per tile; bodies lazy |
@@ -160,8 +157,7 @@ when that swap happens.
 
 A pair costs milliseconds *because* tiles load lazily; a sweep's cost scales with
 the candidate count, so a full pass over a large route set should be timed on a
-quiet machine before it is allowed to run (see the deferred sweep note at the end
-of the item-224 work).
+quiet machine before it is allowed to run.
 
 ## Findings on the shipped rows (the cross-check the tool exists for)
 
@@ -181,10 +177,10 @@ the `0003` file **refuses the whole set** (`UNANCHORED`), while the three `0005`
 rows write. Only the SFK row is committed as data —
 `local_sql_fixes/characters/2026_10_08_02_characters_bot_nav_link_sfk.sql`, its
 `verified = 1` carried from Voidspark's own in-game confirmation — because that
-is the one the first live run actually hit (item 367; see the consumer section
+is the one the first live run actually hit (see the consumer section
 below).
 
-## The runtime consumer (roadmap item 367)
+## The runtime consumer
 
 The rows this tool writes are loaded and used by the framework itself:
 `Bots/BotDungeonMgr` reads `bot_nav_link` with **`verified = 1` only**
@@ -205,9 +201,9 @@ a **chase** across a split does not fall back the way a point move does —
 (`MovementGenerators/ChaseMovementGenerator.cpp:199`), which is how a bot frozen
 in combat at a lip is reached at all. `Bot.Dungeon.NavLink.Enabled = 0` is the
 control arm: every probe is skipped and the march is byte-identical to the
-pre-item-367 behaviour. The keys' reference is `configs/bots.d/bots.conf`.
+behaviour without it. The keys' reference is `configs/bots.d/bots.conf`.
 
-Measured 2026-10-08 (slice `slice-navlink367`, SFK map 33, the one row above):
+Measured on SFK map 33 with the one row above:
 `.bots navlinks list` prints it; insert → `reload` → delete → `reload` reported
 1 → 2 → 1 loads; the live hop
 `[nav_link] Bot 'Furybot' hops link 1 (stalled) (-250.9,2131.3,81.3) -> (-256.1,2117.1,81.3)`
