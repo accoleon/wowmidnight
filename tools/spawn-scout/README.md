@@ -1,4 +1,4 @@
-# spawn-scout (item 482)
+# spawn-scout
 
 Finds guide quests whose ender (`turnin` steps) or starter (`accept` steps) has **no spawned creature
 or gameobject anywhere**, pairs the guide step's point with wowhead's spawn coords, classifies each
@@ -36,7 +36,7 @@ z comes from the nearest creature/gameobject spawn on the same map; the row comm
 (`z from creature guid G at D yd`) and adds `far-z` when it is >50 yd away, `no-z` (z=0) when the map
 has none. `sql` emits `missing` + `phased` only, one `INSERT` per row, `guid` as `@GUID+n` under a
 header `SET @GUID := ?;`, and only columns that exist in the live `creature`/`gameobject`
-(`SHOW COLUMNS`). Item 483 and later pick rows from the file.
+(`SHOW COLUMNS`).
 
 ## Cache and wowhead
 `/home/accoleon/wowmidnight-runtime/cache/wowhead/{npc,object}/<id>.html.gz` (a plain `.html` is read
@@ -45,6 +45,6 @@ too). Live fetches are paced >= 2.0 s apart; a 403/429 or Cloudflare challenge s
 Zone % -> world uses `UiMapAssignment` through `dev-tools/wowdb2` (inverse of
 `DB2Manager::GetUiMapPosition`, copied from `tools/guide-compiler/compile_guides.py`).
 
-## Decisions (user 2026-10-16)
+## Scope
 Enders + starters; cache + 1 request / 2 s; z from the nearest spawn (flag >50 yd); report + SQL file
 only (no guid allocation, no migration id, no DB writes).

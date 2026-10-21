@@ -11,7 +11,7 @@ feeds loot into.
 
 A levelling bot loots (`BotLootMgr`) and auto-sells junk, but never *wears* anything: a
 fresh bot fights to level 60 in its starting rags, so every level-appropriate mob takes far longer
-than it should and the "survives an unattended session" goal (M4) is out of reach. Deciding
+than it should and an unattended session does not survive. Deciding
 *whether* a drop is an upgrade for a class + spec is what the ZygorGuidesViewer gear advisor already
 does, and the addon ships that data inside the client we extract.
 
@@ -109,15 +109,13 @@ ignored by scoring.
 
 ## 6. Verification
 
-Verified live: the equip line `Bot 'Levelbot' equipped MACE (item <entry>) in slot 15: score 5.1 > 3.4` with
+The expected behaviour: the equip line `Bot 'Levelbot' equipped MACE (item <entry>) in slot 15: score 5.1 > 3.4` with
 `character_inventory` agreeing, refusals by type (`MAIL`/`TH_AXE` for a frost mage, `MISCARM` for a
 holy paladin) and for non-equipment, a refused agility weapon for a Frost mage (`WAND`/`TH_STAFF`
 only) and a level-20 item for a level-10 bot, and `Bot.AutoGear.Enabled = 0` leaving the equipment
 untouched.
 
-## 7. Roadmap
+## 7. Not implemented
 
-**G0–G3 delivered**: the compiled
-data, the scoring/usability C++ (`.bots gear <botname>` prints a bag item's score), the equip hooks and
-the weapon-slot rules. Open: **G4**'s greed/need half on group loot (the quest-reward half is shipped) and **G5**, the protected list — per-item/per-set protection
-(`ItemScore.ProtectedGear` equivalent) plus a per-bot opt-out.
+The greed/need half of group-loot gear decisions, and a protected list (per-item/per-set protection,
+the `ItemScore.ProtectedGear` equivalent, plus a per-bot opt-out).

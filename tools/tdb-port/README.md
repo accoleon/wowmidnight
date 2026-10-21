@@ -15,16 +15,15 @@ Both are built so the worldserver boots them with **zero new `DBErrors` lines**.
 
 Source: `coreretail6/TrinityCore` release **`RetailCoreTDP1207`**, asset **`LoreWalkerTDB.rar`**
 (206 MB → `world.sql`, a mysqldump of "TDB RetailCore", `cache_id` 22111).  The fork's `master` is
-byte-identical to upstream TrinityCore, so the DB is the whole product; the analysis, the pilot and
-the numbers are in [`docs/history/third-party-cores-coreretail6-trinitycore-findings.md`](../../docs/history/third-party-cores-coreretail6-trinitycore-findings.md).
+byte-identical to upstream TrinityCore, so the DB is the whole product.
 
 ## What a port is — and is not
 
 * **Scoped by guid, in one of two scopes.**  `--guid-scope hi` (default; the accepted Dragon Isles
   pilot) takes only the dump's `guid >= 100000000` rows, which are collision-free with our low-guid TDB
   set.  `--guid-scope hi+low` also takes its low-guid rows, minus the ones that are the very row we
-  already have (same guid + entry on that map) — measured 2026-10-08, that is ~3x the spawns
-  (225 268 vs 87 228 for the six maps named in item 335) and every guid the two DBs share on those maps
+  already have (same guid + entry on that map) — that is ~3x the spawns
+  (225 268 vs 87 228 on the six maps of the pilot) and every guid the two DBs share on those maps
   is the identical row, but the low-guid half is the mine's own TDB *snapshot*, older than ours.
   Either way a port is carved by map and dropped into an exact, self-deleting guid block
   (`local_sql_fixes/world/`'s usual stream, one file, `tools/sql-migration next` for the id).
@@ -97,9 +96,8 @@ tools/tdb-port/tdb-port entries emit --maps 2444,2601 --out /tmp/2444_2601_entri
   --label "Dragon Isles + Khaz Algar"
 ```
 
-`mine up` re-attaches an existing volume — the 2026-10-03 mine lives in
-`893c5643…` (see the findings doc §4) and is picked automatically when `tdb-port-mine` is absent, so
-the 957 MB import is done once.
+`mine up` re-attaches an existing volume (the first mine's volume, `893c5643…`) and picks it automatically
+when `tdb-port-mine` is absent, so the 957 MB import is done once.
 
 **Acceptance is a slice's job, never this tool's** (`wow_slice`, no `effort`): apply the file through
 the real updater on a fresh stack and check, on two boots — `>> Loaded N creatures` matching
@@ -142,7 +140,7 @@ the drop reasons *without writing anything*; `entries emit` refuses to write und
 `local_sql_fixes/` unless every assertion holds (block membership, no key both dropped and inserted,
 every inserted row counted, no `DELETE` outside the inserted key set).
 
-### Creature templates for entries we have no template for (`--template-spawns`, item 375)
+### Creature templates for entries we have no template for (`--template-spawns`)
 
 A spawn whose entry has no `creature_template` row is skipped by the engine (and by the spawn port), so
 `entries` also ports the **templates** themselves.  Run first in the emitted file (before the flag
@@ -151,9 +149,9 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
 
 * **Which entries.** `--template-spawns placed` (default): entries our `creature` table already spawns in the
   ported block and that have no `creature_template`.  `--template-spawns mine`: also every entry the *mine*
-  spawns on the maps - the rows the spawn port dropped for want of a template.  Measured 2026-10-10: on maps
+  spawns on the maps - the rows the spawn port dropped for want of a template.  On maps
   2444,2601 the default finds **0** (our block has no template-less spawn: the spawn port drops them), `mine`
-  finds 27 entries of which only 1 is portable; on the six maps of item 335 `mine` finds the **845** dropped
+  finds 27 entries of which only 1 is portable; on the six pilot maps `mine` finds the **845** dropped
   rows = 177 entries, of which 82 are ported, 90 are above `0x7FFFFF` (`entry_too_large`: a creature guid
   packs the entry into 23 bits, so those spawns can never load) and 5 have no template in the mine
   (`no_template_in_mine`).  A `mine`-mode file is only useful applied **before** the spawn port is re-run.
@@ -169,7 +167,7 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   `creature_template_model` row left after its `CreatureDisplayInfo` check, `LoadCreatureTemplateModels`),
   `no_template_in_mine`, `entry_too_large`.  A placed entry that loses its template also loses its content
   rows (`kept_entries_without_template`).
-* **Re-homing the large entries (`--remap-large-entries MIN_SPAWNS`, item 439; opt-in).** The mine's private
+* **Re-homing the large entries (`--remap-large-entries MIN_SPAWNS`; opt-in).** The mine's private
   copies of retail NPCs sit at 9,000,xxx / 9,100,xxx.  With the flag, an over-limit entry that has **>= MIN_SPAWNS**
   mine spawns on the selected maps is remapped instead of dropped: `9000000..9099999 -> 8200000..` and
   `9100000..9188607 -> 8300000..` (`new = old - 9000000 + 8200000`, `new = old - 9100000 + 8300000`; every result is
@@ -183,7 +181,7 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   target is already a `creature_template` entry in the mine or in our world db.  Absent flag = today's behaviour.
   Not handled: a `smart_scripts` row of a placed entry that names a remapped entry (those entries carry no content
   rows here).
-* **Only the remapped entries (`--content-entries remapped`, item 439; opt-in, default `all` = unchanged).**
+* **Only the remapped entries (`--content-entries remapped`; opt-in, default `all` = unchanged).**
   Needs `--remap-large-entries` and `--skip-smart-scripts` (a usage error otherwise; the smart_scripts of a remapped
   entry are not ported).  The file then carries only the remap set: templates are created for the remapped entries
   alone (no template for any other template-less entry) and no live (already ported) entry gets any content row.
@@ -209,7 +207,7 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   `ReportNonExistingId`) and a `LootID` naming neither a `creature_loot_template` row of ours nor one this file
   ports (`LoadLootTemplates_Creature`) is written as 0 (the step-6 `LootID = Entry` UPDATE still fills the last
   for an entry whose loot is ported).  This file ports no spellclick / skinning / pickpocketing rows.
-* **Flags (user decision 3).** A template-new entry ships `AIName = ''` and `ScriptName = ''` when no compiled
+* **Flags.** A template-new entry ships `AIName = ''` and `ScriptName = ''` when no compiled
   script of ours uses the name; the existing step-6 `UPDATE`s (which come after the template `INSERT`s) then set
   `AIName = 'SmartAI'`, `npcflag |= 2/128` and `LootID` for the entries whose content is ported, exactly as for
   an existing template.  An `AIName` that is not ported-with-scripts is never left behind.
@@ -221,7 +219,7 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   `INSERT` re-inserts exactly the rows deleted), no child without a ported parent, every repair present in
   the staged row, and no content for a dropped template.
 
-## The delta pack (`--only-entries-from-template-sql`, item 375)
+## The delta pack (`--only-entries-from-template-sql`)
 
 The applied spawn packs dropped every mine row whose entry had no `creature_template` in our DB.  Once
 `entries emit --template-spawns mine` ships templates for the portable entries, those spawns must land too,
@@ -258,10 +256,8 @@ tools/tdb-port/tdb-port emit --maps $M --only-entries-from-template-sql /tmp/tem
 
 ### `smart_scripts`: the core's load-time validator, ported (`--skip-smart-scripts` opts out)
 
-The first acceptance run (2026-10-08, `wow_slice`) booted the five-table package and falsified the
-"zero DBErrors" claim: 8 067 `SmartAIMgr` ERROR lines came from the mine's `smart_scripts` rows, which
-are written for a different validator.  Two of the families are now fixed *in the tool*, from the
-core's own source:
+The mine's `smart_scripts` rows are written for a different validator (8 067 `SmartAIMgr` ERROR lines when
+booted unfiltered), so the tool applies the core's own rules:
 
 * **the item store is not `item_template`.** `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds
   `GetItemTemplate`'s store from the client's `ItemSparse` DB2 **and drops every id `Item` does not
@@ -277,7 +273,7 @@ core's own source:
   point (`link_dangling` 7 151, `link_orphan` 22), leaving 3 832 rows — and those rows were dead
   anyway, because `SmartScript::ProcessAction` logs and skips an unresolvable link at runtime.
 
-What remained was the core's other load-time rules, now ported (item 369).  `entries` emits
+The core's other load-time rules are ported too.  `entries` emits
 `smart_scripts` **by default** (`--skip-smart-scripts` is the opt-in to leave them out); each row goes through
 `EntryPort._sai_ok`, a transcription of `SmartAIMgr::LoadSmartAIFromDB` / `IsTargetValid` / `IsEventValid` /
 `IsActionValid` (SmartScriptMgr.cpp:105-450, :556, :1219, :1630-2600), and the drops are named counters in the
@@ -297,11 +293,11 @@ plan report:
   (:2006) - the core logs these and still runs the row, so they are dropped.
 * **missing repeat** (:371-410) is *fixed*, not dropped: the core ORs `SMART_EVENT_FLAG_NOT_REPEATABLE` into the
   row in memory and logs an ERROR, so the emitted row carries the flag (`repeat_flag_added`).
-* **kill credit** (user decisions, item 369): a `SMART_ACTION_CALL_KILLEDMONSTER` (:1941, the nag at :1946)
+* **kill credit**: a `SMART_ACTION_CALL_KILLEDMONSTER` (:1941, the nag at :1946)
   whose creature has a `SPELL_EFFECT_KILL_CREDIT`/`KILL_CREDIT2` spell is **converted** to `SMART_ACTION_CAST`
   (spell = the lowest id whose kill-credit effect has `ImplicitTarget[0]` != `TARGET_UNIT_CASTER` and no
   caster-target kill-credit effect, `castFlags` = `SMARTCAST_TRIGGERED`, other params 0, event and target
-  untouched; `killcredit_converted`); with no such spell the row is **kept unchanged** (`killcredit_kept_nag`, user 2026-10-10:
+  untouched; `killcredit_converted`); with no such spell the row is **kept unchanged** (`killcredit_kept_nag`:
   the core still runs it and gives the credit), so each logs one accepted `Kill Credit: There is a killcredit
   spell` ERROR - the acceptance's 0 excludes exactly these.  A
   `SMART_ACTION_CAST` whose spell has a kill-credit effect with TargetA == `TARGET_UNIT_CASTER` is dropped
@@ -328,8 +324,7 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
 * `tools/tdb-port/tdb-port verify --map 2444` — rebuilds the plan and diffs it against the pilot's own
   frozen tables (`_newc`/`_newa`, still in the mine) column by column.  **This is only a check because
   the plan's "already spawned by us" exclusion counts our *pre-existing* rows** (`guid <
-  PORT_GUID_MIN`), not the custom-guid blocks a previous port added: the pilot has been live since
-  2026-10-03, so a filter that counted block guids would drop all 37 262 rows and report a vacuous
+  PORT_GUID_MIN`), not the custom-guid blocks a previous port added: the pilot is live, so a filter that counted block guids would drop all 37 262 rows and report a vacuous
   `diff_vs_pilot: {}` over 0 rows.  Expected: `diff_vs_pilot: {}`,
   i.e. all 28 `creature` columns × 37 262 rows and all 15 `creature_addon` columns × 4 341 rows
   identical, and the same derivation counts (115/139/408/324 → 37 262).  Also expects that

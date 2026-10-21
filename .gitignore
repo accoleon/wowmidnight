@@ -14,7 +14,7 @@ __pycache__/
 *.pyc
 
 # ---------------------------------------------------------------------------
-# Legacy isolated worktrees (`isolate/<slug>`); the tool is now tools/isolate/isolate (wow_isolate retired)
+# Isolated worktrees (`isolate/<slug>`), managed by tools/isolate/isolate
 # ---------------------------------------------------------------------------
 # One per worker: a `git worktree` of THIS repo on branch `isolate/<slug>`, 13 MB / 355 tracked
 # files, carrying no ignored tree. Reaped by the tool (`op=remove`); the rule keeps a stray one out
@@ -28,7 +28,7 @@ __pycache__/
 # with is carried by framework/bots.bundle and applied in the builder).
 /trinitycore/
 
-# Relocated behind a symlink into RUNTIME_ROOT (`tools/stack/runtime-relocate.sh`, ROADMAP item 318):
+# Relocated behind a symlink into RUNTIME_ROOT (`tools/stack/runtime-relocate.sh`):
 # the names below carry no trailing slash, because git matches a *symlink* as a file and a
 # trailing-slash pattern only matches directories - with `/client/` the six links would show up as
 # untracked and a `git clean -fd` would delete them (leaving the path to a fresh empty directory).
@@ -50,7 +50,7 @@ __pycache__/
 # Runtime logs
 /logs
 
-# The roadmap master and the framework bundle live in RUNTIME_ROOT (ROADMAP item 721): the main checkout's
+# The roadmap master and the framework bundle live in RUNTIME_ROOT: the main checkout's
 # `roadmap/items.sqlite` and `framework/bots.bundle` are absolute symlinks to
 # `$RUNTIME_ROOT/roadmap/items.sqlite` and `$RUNTIME_ROOT/framework/bots.bundle`. No trailing slash on the
 # bundle (git matches a symlink as a file, see /client above); `/roadmap/` holds only the link.
@@ -62,8 +62,7 @@ __pycache__/
 
 # Reference mines: third-party/fork source trees kept for reading only, never
 # built or shipped. They live under third-party-cores/ and are
-# gitignored; their findings are in docs/third-party-cores/ (the NokrebCore repack
-# was deleted 2026-09-29 - a prebuilt Windows binary tree with no source of its own).
+# gitignored; their findings are in docs/third-party-cores/.
 /third-party-cores/stefalwow/
 /third-party-cores/Voidspark/
 /third-party-cores/RoleplayCore/
@@ -71,20 +70,20 @@ __pycache__/
 # The AzerothCore 3.3.5a fork (superproject) and the playerbots module checked out
 # under its modules/ - the whole tree is one mine.
 /third-party-cores/azerothcore-wotlk/
-# The LrdPsychoChains-WOW-HUB superproject - MidnightBotAI's home, read 2026-10-01
+# The LrdPsychoChains-WOW-HUB superproject - MidnightBotAI's home
 # (docs/third-party-cores/midnightbotai-findings.md).
 /third-party-cores/LrdPsychoChains-WOW-HUB/
-# trickerer NPCBots for TC 3.3.5, a patch repo (NPCBots.patch + SQL), read-only - added 2026-10-20, item 765.
+# trickerer NPCBots for TC 3.3.5, a patch repo (NPCBots.patch + SQL), read-only.
 /third-party-cores/Trinity-Bots/
-# The `framework cores pull` ledger `cores mine` reads its ranges from (item 568).
+# The `framework cores pull` ledger `cores mine` reads its ranges from.
 /third-party-cores/.pull-log.jsonl
 # The BalticCore 12.1.0.69587 Windows repack - no source of its own, and its only SQL is a MySQL 8.2
-# datadir under UniServerZ/core/mysql/data/, read 2026-10-03 by mounting a copy in mysql:8.2
+# datadir under UniServerZ/core/mysql/data/, read by mounting a copy in mysql:8.2
 # (docs/third-party-cores/balticcore-findings.md). Globbed because the directory carries the client build.
 /third-party-cores/BalticCore-*/
 # The repack's upstream: coreretail6/TrinityCore, the "BalticCore" project. Its master is a byte-identical
-# copy of upstream TrinityCore master and its TDB ships as release assets, not git content - read
-# 2026-10-03 (docs/third-party-cores/coreretail6-trinitycore-findings.md).
+# copy of upstream TrinityCore master and its TDB ships as release assets, not git content
+# (docs/third-party-cores/coreretail6-trinitycore-findings.md).
 /third-party-cores/coreretail6-TrinityCore/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
@@ -94,9 +93,7 @@ __pycache__/
 /stacks/active
 /stacks/db-template
 /stacks/client-template
-# Archived slice-branch bundles. The 2026-09-30 pre-trim archive lived here until it was dropped
-# (see AGENTS.md's packaging trap); the rule stays so a future archive cannot be committed by
-# `git add -A`.
+# Archived slice-branch bundles; the rule keeps one from being committed by `git add -A`.
 /stacks/*.bundle
 
 # Claude Code: per-user settings and Agent-tool isolation worktrees

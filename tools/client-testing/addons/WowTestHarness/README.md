@@ -8,7 +8,7 @@ Self-contained, library-free World of Warcraft test addon recording, on every LF
 | queued role | `GetLFGRoles()` / `GetLFGInfoServer(category, lfgID)` (influenced by the role check) |
 | proposal role | `GetLFGProposal()` 7th return (`"TANK"`, `"HEALER"`, `"DAMAGER"`, `"NONE"`) |
 | per-member roles | `GetLFGProposalMember(i)` for `i = 1..numMembers` |
-| **drawn text** | `LFGDungeonReadyDialogRoleLabel:GetText()` — what Blizzard_GroupFinder rendered (item 88) |
+| **drawn text** | `LFGDungeonReadyDialogRoleLabel:GetText()` — what Blizzard_GroupFinder rendered |
 
 **Zero user interaction** (watching starts at load); everything leaves as **one JSON string** in
 SavedVariables:
@@ -38,7 +38,7 @@ client's AddOns list (a fresh copy is on by default); `/wth status` proves it is
 
 `## Interface: 120105, 120107` — build `12.1.5.70448` reports `120105` (`select(4, GetBuildInfo())`,
 the number its own Blizzard TOCs list); a single `120107` made the client mark the addon INCOMPATIBLE,
-so RPC never loaded and `.wth get` said WTHQ not registered (item 560). Keep the client's number in the list.
+so RPC never loaded and `.wth get` said WTHQ not registered. Keep the client's number in the list.
 
 ## Slash commands
 
@@ -50,13 +50,13 @@ so RPC never loaded and `.wth get` said WTHQ not registered (item 560). Keep the
 | `/wth clear` | empty the journal (events, probes, errors), persist |
 | `/wth status` | config, counters, registered/missing events, discovered/hooked `LFGDungeonReady*` frames, missing APIs, the role label text |
 | `/wth overlay` / `/wth overlay on\|off` | toggle the on-screen readout (`Modules/Overlay.lua`): proposal tuple, member roles, drawn label, `GetLFGRoles()`, `GetLFGInfoServer`, `GetLFGMode`; refreshes per LFG event, so a *screenshot* is self-describing |
-| `/wth bar` / `/wth bar on\|off` | toggle the encoded state bar (`Modules/Screen.lua`, item 243); on from login |
+| `/wth bar` / `/wth bar on\|off` | toggle the encoded state bar (`Modules/Screen.lua`); on from login |
 | `/wth bar once` | paint one frame now and print its cells as hex plus the fields this client could not supply |
 | `/wth bar rate <sec>` / `/wth bar info` | refresh interval (0 = only on demand) / geometry, UI scale and the last frame's gaps |
-| `/wth ui mouse\|select <name>\|clear` | the frame group (`Modules/UIFrame.lua`, item 347): follow the cursor (`GetMouseFoci()`, else `GetMouseFocus()`) / pin a widget by its `_G` name - an unknown name **clears** the pin rather than leaving the previous frame pinned, whose rect would look right / drop the pin. The bar's `ui_sel_*` cells then describe that frame - its rect in the pixels `client.sh click` takes, `IsEnabled`, mouse focus |
+| `/wth ui mouse\|select <name>\|clear` | the frame group (`Modules/UIFrame.lua`): follow the cursor (`GetMouseFoci()`, else `GetMouseFocus()`) / pin a widget by its `_G` name - an unknown name **clears** the pin rather than leaving the previous frame pinned, whose rect would look right / drop the pin. The bar's `ui_sel_*` cells then describe that frame - its rect in the pixels `client.sh click` takes, `IsEnabled`, mouse focus |
 | `/wth ui info` | the selected frame's fact line: type, text, checked/enabled/shown/protected, screen rect + centre, and the UI->screen factor it converted with |
 | `/wth ui find <substr>` / `/wth ui walk <name> [n]` | `_G` widget names containing a substring, with their fact lines / a breadth-first walk of one frame's children (default 3 levels) |
-| `/wth mail scan on\|off` / `/wth mail mark` | the mailbox locator (`Modules/Mail.lua`, item 347): one sample per tooltip change while the pointer sweeps / record one now |
+| `/wth mail scan on\|off` / `/wth mail mark` | the mailbox locator (`Modules/Mail.lua`): one sample per tooltip change while the pointer sweeps / record one now |
 | `/wth mail where` / `/wth mail open` / `/wth mail clear` | print + persist the samples / record one and report whether `MailFrame` is visible / drop them |
 | `/wth` / `/wth help` | list commands |
 
@@ -176,7 +176,7 @@ The client call chain mirrored by `Blizzard_GroupFinder`'s `LFGDungeonReadyPopup
 `role` from `GetLFGProposal()`; `if role == "NONE" then role = "DAMAGER" end`;
 `LFGDungeonReadyDialogRoleLabel:SetText(_G[role])`.
 
-## The encoded state bar (`Modules/Screen.lua`, roadmap item 243)
+## The encoded state bar (`Modules/Screen.lua`)
 
 The addon's second output path: instead of SavedVariables (which the client only writes on
 logout/reload), it **paints** thirty fields into a static, one-row bar of 36 one-pixel textures at the
@@ -192,15 +192,15 @@ the catalog, and the affine convention `value = raw * scale + offset`. `Screen.l
 `FIELDS` table; `read-state.py --selftest` loads *this* `Screen.lua` under a stubbed client and decodes
 what it paints, so the two tables drifting apart fails the test.
 
-Fields (broad telemetry, decided 2026-09-29): player health/health_max/power/power_max, position
+Fields (broad telemetry): player health/health_max/power/power_max, position
 `x`/`y`/`z`/`facing`, target health/health_max/level, aura count and seconds to the next expiry, four
 action-slot cooldowns, free/occupied bag slots, and an LFG state code (0 idle, 1 proposal up, 2
-queued, 3 in an instance).  Ids 21-24 add the ready-popup quartet (roadmap item 321): the queued role
+queued, 3 in an instance).  Ids 21-24 add the ready-popup quartet: the queued role
 mask from `GetLFGRoles()`, the popup's **drawn** "Your Role:" label (1 Tank / 2 Healer / 3 Damage -
 the assertion that the client draws the role the server sent), the 40 s proposal countdown, and the
 party's LFG id.
 
-Ids 25-30 add the **aiming** group (roadmap item 347): the screen rect of the frame the
+Ids 25-30 add the **aiming** group: the screen rect of the frame the
 `/wth ui` command selected (or of whatever holds the mouse focus), its `IsEnabled`, and whether it is
 the frame under the pointer.  The frame is the module's choice, not the reader's, so the six values
 are one snapshot taken per paint (`WTH.UIFrame.Sample()`), and a frame with no geometry, no
@@ -208,7 +208,7 @@ are one snapshot taken per paint (`WTH.UIFrame.Sample()`), and a frame with no g
 coordinate, never one 6.7% out (`WTH.PixelRect` refuses that conversion).
 
 `ui_sel_hover` additionally needs a focus API that **answers**: 12.1's `GetMouseFocus()` returns nil
-(measured on slice 347-mail, 2026-10-06 - every `/wth mail` sample recorded `focus=nil`), so the module
+(every `/wth mail` sample records `focus=nil`), so the module
 asks the plural `GetMouseFoci()` first, falls back to the singular call, and treats a cursor over a
 *child* of the selected frame (a button's own label) as hovering it.  When neither call answers, the
 cell is **absent** - not a `0`, which a driver would read as "the cursor is elsewhere" - and
@@ -235,13 +235,12 @@ Rules the encoder keeps:
 
 Read it with `./client.sh <slice> read` (see `docs/dev-stacks.md` → Client slice).
 
-## Aiming at a protected frame, and the mailbox (roadmap item 347)
+## Aiming at a protected frame, and the mailbox
 
-Four rounds of the warbound-mail acceptance (item 346) never produced a `CMSG_SEND_MAIL`, and the
-cause was never the server.  The driver could not *aim*.  Three measured facts:
+The warbound-mail acceptance needs a `CMSG_SEND_MAIL`, and the
+blocker is aiming at the frame (the server is not involved).  Three measured facts:
 
-* **`GetLeft`/`GetTop` are nil on the mail frames** - they are anchored point-to-point, so the old
-  conversion reported "no geometry" for exactly the frames the acceptance needs.
+* **`GetLeft`/`GetTop` are nil on the mail frames** - they are anchored point-to-point, so a conversion from `GetLeft`/`GetTop` reports "no geometry" for exactly the frames the acceptance needs.
   `WTH.ScreenRect` falls back to `Region:GetBoundsRect()` (`left, bottom, width, height`, bottom-up)
   and y-flips it, and it refuses to convert at all when the UI->screen factor is unreadable: a
   coordinate is either right or absent.
@@ -263,12 +262,12 @@ object to right-click.
 **Driving a protected action is a different problem from reading one.**  A macro *created by* an
 addon is tainted: the popup names the addon and the first restricted call is blocked, even though a
 hardware key press does execute the macro (`MACRO <n>` is a real binding action - `SetBinding("F9",
-"MACRO 121")` + `key F9` runs the body, measured on slice346-warbound).  The untried route is the
+"MACRO 121")` + `key F9` runs the body).  The untried route is the
 client's own file: `WTF/Account/<ACCT>/<realm>/<char>/macros-cache.txt` (`VER 3 <id> "<name>"
 "<icon>"`, then the body lines, then `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`,
 written while the client is stopped.
 
-## The addon-message RPC (`Modules/RPC.lua`, roadmap item 560)
+## The addon-message RPC (`Modules/RPC.lua`)
 
 Read client state with no screenshot, OCR, typing or `/reload`: the GM command `.wth` (RBAC 1021,
 console allowed) whispers the client an addon message, this module answers, and the worldserver
@@ -283,7 +282,7 @@ tools/observe/observe <target> wait --grep 'WTH reply req=<id> ' --from now
 Secure fixed actions (slice clients only - `addon install --secure` + `launch --mods Interface`, which
 load `tools/client-testing/secure/WthSecure.lua` untainted inside a copy of a Blizzard file):
 `.wth do <char> target <unitOrName>|cleartarget` (prefix `WTHS`, reply carries `"secure":true`). There is
-no secure eval: `loadstring`/`RunScript` taint even there (measured, item 560), so a new protected
+no secure eval: `loadstring`/`RunScript` taint even there (measured), so a new protected
 action is a new fixed verb in `WthSecure.lua` + the server's `.wth do` list.
 
 Queries: `ping`, `target`, `questlog`, `lfg`; `.wth eval <char> <lua>` runs Lua under pcall and returns

@@ -24,8 +24,7 @@ tools/guide-compiler/compile_guides.py \
 ```
 
 Only **Zygor** guides are compiled by default (`--source zygor`). RestedXP
-(`--source rxp` / `all`) is a speed-runner route set and is no longer used by the
-bots; Zygor gives explicit NPC/quest/objective ids that the runtime needs.
+(`--source rxp` / `all`) is a speed-runner route set the bots do not use; Zygor gives explicit NPC/quest/objective ids that the runtime needs.
 
 | Option | Meaning |
 |---|---|
@@ -46,10 +45,10 @@ Outputs:
   with `TRUNCATE TABLE bot_guide_step;` so it is safe to re-import. A `use` step's
   `##<id>` (`use the Milly's Fire Extinguisher##58362`) is emitted as `item_id`,
   which the runtime prefers over scanning bags; a `cast` step's `##` is a
-  *spell* id, deliberately not mapped (roadmap item 8); a `click` step's `##<id>`
+  *spell* id, deliberately not mapped; a `click` step's `##<id>`
   (`click Kurzen Cage##4154`) is `gameobject_id` — see below.
 
-Roadmap item 49's **instance route skeleton** rides in the same file: with `--sql`
+The **instance route skeleton** rides in the same file: with `--sql`
 the compiler also emits `bot_instance_route`, one ordered waypoint list per instance
 map — the map's `world_safe_locs` entrance anchor (source `entrance`), the guide's
 own positioned steps (source `compiled`) and each boss it names at that boss's spawn
@@ -68,14 +67,14 @@ order, action, quest_id, objective_index, npc_id, npc_name, item_id,
 gameobject_id, coords, no_walk, in_vehicle
 ```
 
-**Zygor's travel markers survive compilation (roadmap items 103 and 84).** `|noway`
+**Zygor's travel markers survive compilation.** `|noway`
 (the leg is a flight path, portal or boat) becomes `no_walk`, and `|invehicle` (the
 leg is a vehicle or client scene — `Begin the Mind Vision |invehicle`, `Begin Flying
 to Suramar |invehicle`) becomes `in_vehicle`. Both are `bot_guide_step` columns the
 runtime reads: the controller refuses the walk mode for a `|noway` hop and *skips* an
 `|invehicle` step outright, because the framework drives no vehicle and runs no scene.
 
-**Zygor's travel options survive too (roadmap item 746).** `|notravel` on a goal becomes
+**Zygor's travel options survive too.** `|notravel` on a goal becomes
 `notravel` (Zygor routes such a goal as one forced start->end leg, LibRover Node.lua:146);
 the step's `|travelcfg <field>,<value>` / `|nohearth` become `travelcfg` on every row of the
 step (`use_hearth=0,use_taxi=0`; none in the shipped guides today), and the UiMap a row's
@@ -84,16 +83,16 @@ router's destination UiMap. Schema: `local_sql_fixes/characters/2026_10_20_01_ch
 The compile prints `|notravel: N line(s) in parsed steps, M kept on a row`; a line no row keeps
 is a prose line with no `|goto` (inline `[x,y]` coordinates), dropped like any other.
 
-**`fpath <node>` is carried as its own `fpath` step (roadmap item 684).** Zygor's
-flight-path discovery line (`fpath Thelsamar |goto Loch Modan/0 33.9,50.9`) used to
-compile as a plain `objective` walk, so no bot ever learned the node; it is now the
+**`fpath <node>` is carried as its own `fpath` step.** Zygor's
+flight-path discovery line (`fpath Thelsamar |goto Loch Modan/0 33.9,50.9`) would
+compile as a plain `objective` walk, so no bot would learn the node; it compiles to the
 `fpath` action at the flight master's point (the block's `talk <flight master>##<id>`
 row precedes it), and a line with no `|goto` is kept rather than dropped as prose. The
 node name stays in `routes.jsonl` as `fpath_name` (not a column); `summary.json` counts
-`fpath_steps` / `fpath_no_coords`. The runtime has no handler yet (item 692): it logs
+`fpath_steps` / `fpath_no_coords`. The runtime has no handler yet: it logs
 `no handler for step action` and advances.
 
-**`click <gameobject>##<id>` is carried as its own step (roadmap item 103).** The
+**`click <gameobject>##<id>` is carried as its own step.** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature
 form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads
 (`BotGuideStep::GameObjectId` → `BotQuestMgr::DoClick`). Two details make it usable:
@@ -120,9 +119,9 @@ check is the only one.
 ## Importing into the server
 
 The compiled route is loaded into the live `characters` database, where the runtime
-`BotQuestMgr` (M2) reads it. The schema is committed
+`BotQuestMgr` reads it. The schema is committed
 (`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`, also
-applied by the worldserver auto-updater); the **data is not**. Item 49's route table
+applied by the worldserver auto-updater); the **data is not**. The instance route table
 is the exception to the script's `*characters_bot_guide*.sql` schema glob — its name
 does not match it, so `import-routes.sh` applies
 `local_sql_fixes/characters/2026_10_04_01_characters_bot_instance_route.sql`
@@ -147,23 +146,16 @@ tools/guide-compiler/import-routes.sh --compile
 
 ## Status
 
-* M0 (compiler + `bot_guide_step`/`bot_guide_map` schema + importer): **done.**
-  Against the 12.1.0.69933 client, Zygor-only parsing emits 645 guides /
-  152 325 steps, and the import loads into `characters.bot_guide_step` in ~10 s
-  (idempotent). Coverage: 17 950 of the 17 951 distinct quests exist in
-  `world.quest_template`; 100 % of the 20 629 NPC ids in `creature_template`.
-* **M2 (runtime): done (patch 0010).** `BotGuideMgr` selects a route from
-  `bot_guide_map` by race/class/level band, resolves the Zygor zone coordinates
-  and drives `BotQuestMgr` through accept/kill/turnin/talk/objective steps,
-  skipping the guide's conditional variants the bot cannot take and timing out
-  unsupported steps. Verified live: Botwarrior ran `Human Starter` through six
-  rewarded quests (level 3 -> 4).
-* **Next:** M3 - the generic objective engine (item/loot and use/gameobject
-  objectives) plus a grinding fallback; M4 - class combat and travel, which the
-  current auto-attack-only bot needs to survive higher-level mobs.
+The compiler, the `bot_guide_step`/`bot_guide_map` schema and the importer are in place. Zygor-only parsing
+emits 645 guides / 152 325 steps against the 12.1.0.69933 client, and the import loads into
+`characters.bot_guide_step` in ~10 s (idempotent). Coverage: 17 950 of the 17 951 distinct quests exist in
+`world.quest_template`; 100 % of the 20 629 NPC ids in `creature_template`. `BotGuideMgr` selects a route from
+`bot_guide_map` by race/class/level band, resolves the Zygor zone coordinates and drives `BotQuestMgr` through
+accept/kill/turnin/talk/objective steps, skipping the guide's conditional variants the bot cannot take and timing
+out unsupported steps.
 
 **A dungeon or raid body is keyed to its *instance* map from the client's own
-finder row (roadmap items 248 and 219).** `bot_dungeon_guide.instance_map` is the
+finder row.** `bot_dungeon_guide.instance_map` is the
 map the run is handed to (`GetDungeonRoute` looks up the instance map), so the
 compiler reads it from `LFGDungeons` rather than from the UI-map's world map — for
 a dungeon whose UI map hangs off a continent that world map *is* the continent
@@ -172,7 +164,7 @@ Northrend raid to 571). The lookup is: the guide's own `lfgid=` when it carries
 one, else a `_norm_lfg_name` match on the guide's display name and its `|goto`
 zone, over the finder rows that are a **place** — `TypeID = 1` (dungeon) **or
 `TypeID = 2` (raid)**, both with `MapID > 0`. Two details each fixed a measured
-defect (item 219):
+defect:
 
 * **the raid rows are admitted.** `Icecrown Citadel`'s only finder rows are
   `TypeID = 2` on 631, so excluding them left every raid guide keyed to a
@@ -187,8 +179,7 @@ defect (item 219):
 The UI-map world map is still the fallback when the finder names nothing (and the
 only source for a floor's coordinate rectangle either way).
 
-**A dungeon body's boss rows resolve their creature entry from the name (roadmap
-item 204).** The dungeon parser keeps `##<entry>` where Zygor writes it
+**A dungeon body's boss rows resolve their creature entry from the name.** The dungeon parser keeps `##<entry>` where Zygor writes it
 (`kill 1 Viscous Fallout##7079`), but the outcome line it writes after the bosses
 (`Defeat Viscous Fallout |scenariogoal 24959`) carries no id — and a summon-only
 event boss carries none anywhere (`Defeat Grubbis |scenariogoal 24958`; Gnomeregan's
@@ -219,8 +210,7 @@ several spawns share the name (the encounter markers below take precedence over
 that distance); the replaced id stays on the row as `npc_id_zygor`
 for the report. Only a *phantom* - no `creature` row on **any** map - is treated
 as stale: 143 imported rows name an entry spawned on another map, and a shared or
-scripted spawn is a real creature (that is the guide-keying question, roadmap item
-219). A row that resolves to nothing keeps its entry and is flagged
+scripted spawn is a real creature (a guide-keying question). A row that resolves to nothing keeps its entry and is flagged
 `npc_id_unspawned`, counted on stdout (`dungeon kill ids repointed off an
 unspawned entry: …`) and named in `coverage.txt` - a map-wide spawn gap
 (The Dawnbreaker's three kill rows) or a summon-only boss whose name no spawn
@@ -250,7 +240,7 @@ their live rows are patched by
 `local_sql_fixes/characters/2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql`
 until the next import.
 
-**`guide_text` is the guide's own line, for the run's chat (roadmap item 203).**
+**`guide_text` is the guide's own line, for the run's chat.**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
 `|grouprole`, the colour codes), a kill line's leading count and its `##` suffix,
 and keeps everything else verbatim — so `Click here to skip Bael'Gar` and a `|tip`
@@ -259,7 +249,7 @@ payload survive (except the human-facing sentences the item-252 rule below remov
 strip is limited to the acquisition verbs on purpose: `Phase 2 will start` and
 `WAVE 3` are prose. `BotDungeonMgr::GuideChat` says it (`Bot.Dungeon.GuideChat`).
 
-**The guide's human-facing rows are removed at compile time (roadmap item 252).**
+**The guide's human-facing rows are removed at compile time.**
 `GuideChat` says a step's `guide_text` and every `tip` row out loud, and some of
 those rows are written for a person looking at the guide addon's own UI rather than
 at the game: *"Opening the world map will display an ant trail guiding you through
@@ -267,14 +257,13 @@ the current floor"* is a **Zygor feature** (the trail is drawn by the reader's o
 Zygor install, so the sentence is addressed to that install), and *"Press _I_ and
 queue for …"* is the addon's pre-instance instruction. A bot has neither surface,
 so the sentence is removed where it is compiled — not filtered from the chat at
-runtime and not behind a switch: the data is what should not exist (user,
-2026-09-30). `human_facing_rule()` names the pattern that caught a sentence:
+runtime and not behind a switch: the data is what should not exist. `human_facing_rule()` names the pattern that caught a sentence:
 
 | rule | what it catches |
 |---|---|
 | `ant-trail` | the addon's own map overlay ("Opening the world map will display an ant trail …") |
 | `world-map`, `mini-map`, `map-look` | the map or minimap used as a place to *look for markers* ("On your minimap.", "Refer to your map to locate them.") |
-| `queue-ui` | the finder's queue/group UI — item 248's lead-in family, whose *routing* half that item dropped (`DUNGEON_LEAD_IN_RE` covers the "Press _I_ and queue" / "enter the dungeon with your group" spellings) |
+| `queue-ui` | the finder's queue/group UI — the dungeon lead-in family (`DUNGEON_LEAD_IN_RE` covers the "Press _I_ and queue" / "enter the dungeon with your group" spellings) |
 | `guide-link` | the addon's own guide window or its linked video ("use the dungeon guide", "we have a comprehensive video guide …") |
 | `path-prose` | the bare "follow the path" navigation sentence the addon's arrow carries (names no creature, spell or mechanic) |
 
@@ -282,13 +271,13 @@ A matched `tip` row is **dropped**: `action = 'tip'` carries no target, and
 `BotDungeonMgr::IsActionableGuideStep` returns false for `Tip`, so the row is only
 its sentence. A matched row the run *acts on* — an `objective` waypoint with
 coordinates, or a `kill` — keeps its row, its target and its point and only loses
-`guide_text`, because the guide walk (item 253) is not this rule's surface. The
+`guide_text`, because the guide walk is not this rule's surface. The
 full corpus removes 988 rows and clears 830 sentences (1 977 and 1 987 before the
 duplicate collapse); `finish()` prints the coverage line (`tip rows dropped: N`),
 the per-rule counts and the distinct wordings caught, so the blast radius is
 visible every run and a wording that is really a tactic shows up in that table.
 
-## Ahead-of-time placement of leveling steps (roadmap item 505)
+## Ahead-of-time placement of leveling steps
 
 The compiler, not the server, turns a Zygor `|goto <zone>/<floor> x,y` into a map id and world
 position. The runtime reads the columns and does no AreaTable-name lookup.
@@ -317,9 +306,9 @@ ALTER TABLE bot_guide_step
   coordinate needs terrain data the compiler does not read.
 * `loc_source`: `zone` (LibRover), `manual` (override row), `inherited` (taken from the located row of
   the SAME step: same source+guide+faction+step order; never from another step), `unresolved`.
-  NULL = no point in the whole step, unless the item 508 fallback below ran.
+  NULL = no point in the whole step, unless the location fallback below ran.
 
-**Location fallback (item 508, `--db` given on the command line only).** A leveling row still at
+**Location fallback.** A leveling row still at
 `loc_source` NULL/`unresolved` after inheritance is placed in this order, and a compile without `--db`
 keeps NULL/`unresolved` as before:
 
@@ -334,14 +323,14 @@ keeps NULL/`unresolved` as before:
 
 The compile prints the counts (`npc=, poi=, stand=`) beside the existing `zone/manual/unresolved/inherited`.
 
-**Step conditions (items 508, 745).** Every compiled condition - a step's `only` / `complete` and a travel
+**Step conditions.** Every compiled condition - a step's `only` / `complete` and a travel
 edge's gate (tools/travel-compiler) - is rows of ONE table, `bot_condition (owner, cond_id, alt, kind, arg1, arg2,
 arg3, op, negate, raw)`, keyed by a content hash (`condition_key` / `condition_id`: same rows, same id, one copy).
 A leveling step names its conditions with the columns `only_cond` / `complete_cond` (NULL = none) and `future`
 (`|future`); `routes.sql` replaces only the `owner = 'guide'` rows (INSERTs after the step INSERTs). routes.jsonl
 carries the rows as `conditions` on each record (with `role`). The DDL is the server side's.
 
-**One parser for both Zygor environments (item 745).** A guide `|only if` is Lua Zygor `loadstring`s into
+**One parser for both Zygor environments.** A guide `|only if` is Lua Zygor `loadstring`s into
 `ZGV.Parser.ConditionEnv` (Parser.lua:1513 MakeCondition; a miss falls through to `_G`, :1507); a LibRover travel
 `cond` is Lua in LibRover's `cond_env` (LibRover-1.0.lua:745-765, `__index=_G`). `compile_condition` parses that
 Lua once (`_CondParser`, after Zygor's own race/spec/class-word grouping, Parser.lua:1536-1551) and types every
@@ -397,7 +386,7 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
   The compile prints the role x kind counts and the top unparsed names.
 * `routes.sql` of this compiler needs that DDL first (the INSERT names the columns).
 
-**Starter guides' selection rows (item 505 D3).** The compiler owns every `bot_guide_map` row whose guide starts
+**Starter guides' selection rows.** The compiler owns every `bot_guide_map` row whose guide starts
 `Leveling Guides\\Starter Guides\\`: `routes.sql` ends with `DELETE FROM bot_guide_map WHERE guide LIKE
 'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (15 hand-authored, pinned
 by a test, + 35 added (incl. the Horde twins 70/84/91): allied races, Earthen, Haranir, Dracthyr, the Death Knight / Demon Hunter starters,

@@ -4,14 +4,10 @@ Compiles Blizzard's **Single Button Assistant** data into a **local** artifact,
 `build/rotation/rotations.sql` (plus `rotations_utility.sql`, `rotations.json`) — the DB2-side
 re-import of the ladder.
 
-It is **not** what the engine plays. Since 2026-09-30 the committed `bot_rotations_dsl/**` tree is
+It is **not** what the engine plays. The committed `bot_rotations_dsl/**` tree is
 the source and `tools/rotation-dsl/compile_dsl.py` renders the `characters.bot_rotation_strategies`
 rows the server loads; this compiler re-derives the ladder from the client data so the committed
 files can be regenerated and cross-checked. `build/` is git-ignored — the artifact is local.
-
-The two former companions of this tool — the `emit_native_dsl.py` DSL importer and the
-`compile_classcodex.py` condition drafter — are retired (their target tables were dropped) and kept
-verbatim in `docs/history/retired-rotation-compiler-2026-10-03/`; see *Retired tools* below.
 
 ## Why
 
@@ -19,7 +15,7 @@ The Single Button Assistant (SBA) is a client feature: the client reads
 `AssistedCombat.db2`, `AssistedCombatRule.db2` and `AssistedCombatStep.db2` and
 casts whatever its rule engine picks from an ordered, condition-gated spell list
 per specialization. Bots have no client, so the server has to run the rotation
-itself (`BotRotationMgr`, patch 0013).
+itself (`BotRotationMgr`,.
 
 This tool reads the `AssistedCombat` / `AssistedCombatStep` files and emits the
 ordered spell list per specialization. The rule engine is **not** ported; the
@@ -55,7 +51,7 @@ kept out of the baseline.
 ## Level gating
 
 Each emitted row carries a `min_level`. Bots must not receive an ability before a
-real character of the same class/level would have it (patch 0013's first version
+real character of the same class/level would have it's first version
 learned the whole Fury kit at level 1, which was wrong). The compiler derives it
 from the game data:
 
@@ -90,8 +86,7 @@ any filler above it was castable, and a `target_casting` gate is closed almost a
 of the time, so an interrupt at the top costs nothing when the victim is not
 casting.
 
-The steps land in `build/rotation/rotations.sql` (a **local** artifact, no longer
-imported anywhere) and their condition rows in `build/rotation/rotations_utility.sql`;
+The steps land in `build/rotation/rotations.sql` (a **local** artifact, imported nowhere) and their condition rows in `build/rotation/rotations_utility.sql`;
 the ladder the engine plays is the committed DSL, compiled by
 `tools/rotation-dsl/compile_dsl.py`. The artifact's job is regeneration and
 cross-checking: a fresh DB2 compile is compared against the committed files so drift
@@ -153,7 +148,7 @@ The DB2 files are produced by `./extract-client-data.sh` (stage 1) into
 
 ## Adding a spec
 
-The ladder is a file now. To add or change one:
+The ladder is a file. To add or change one:
 
 1. Edit (or copy the closest sibling of) the spec's `.dsl` file under
    `bot_rotations_dsl/native/` — its header directives are the combat policy, its rules are the
@@ -174,23 +169,9 @@ The compiled spell ids are derived from the game client and are **not** committe
 git-ignored; only the compiler, the schema and the hand-authored condition layer live in the
 repository.
 
-One exception, since 2026-09-30: `bot_rotations_dsl/**/*.dsl` *is* committed — it is the source
+One exception: `bot_rotations_dsl/**/*.dsl` *is* committed — it is the source
 the rows are compiled from (its own README has the layout and the pipeline), so those files are
 reviewed like any other data change, while the SQL under `build/` stays local.
-
-## Retired tools
-
-* `emit_native_dsl.py` — the one-shot importer that wrote `bot_rotations_dsl/native/*.dsl` from
-  the SBA data and the live `bot_rotation` / `bot_rotation_condition` rows, and gated them with
-  `--check`.
-* `compile_classcodex.py` — the drafter that read the ClassCodex addon's Icy Veins priorities and
-  emitted reviewable `bot_rotation_condition` drafts into `build/rotation/`.
-
-Both targeted tables that were dropped on 2026-09-30
-(`2026_09_30_25_characters_bot_rotation_tables_retired.sql`) and are archived, byte-verbatim, under
-`docs/history/retired-rotation-compiler-2026-10-03/` (with a README). Their outputs survive: the
-`.dsl` tree is the source, and the reviewed ClassCodex rows are committed under
-`local_sql_fixes/characters/`.
 
 ## Where to get the gates from
 
@@ -198,6 +179,6 @@ Blizzard's SBA lists are deliberately simple: no interrupts, defensives, racials
 talents. The client's **ClassCodex** addon
 (`Interface/AddOns/ClassCodex/Data/db_icyveins.lua`) holds, per class → spec → hero-talent
 variant → level band, an **ordered priority list written for human players** with `{spellId}`
-placeholders and prose conditions. It was the reference for filling the gate layer and the input
-of the retired `compile_classcodex.py`; the rows it produced are committed, and it stays useful as
-documentation when hand-authoring a ladder.
+placeholders and prose conditions. It is the reference for filling the gate layer and useful as
+documentation when hand-authoring a ladder; the reviewed rows are committed under
+`local_sql_fixes/characters/`.

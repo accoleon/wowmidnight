@@ -1,9 +1,7 @@
 # LibRover travel model vs `BotTravelMgr`
 
-Survey only; no code changed. Brief: "research how zygor's
-librover addon was doing it. It seems like librover is still more complete and generic than what we've
-implemented, and perhaps we should implement it more thoroughly/generically for our bot use cases, be it in
-the compiler level or bot engine/framework level."
+A read-only survey of how Zygor's LibRover models travel and where `BotTravelMgr` differs. The build
+contract is `docs/librover-port.md`.
 
 Citation shorthand (all read-only):
 
@@ -154,7 +152,7 @@ cross-map reachability is `CanTravelTo` (`B:2193`): a one-hop portal or a transp
 | Portals via **gossip** (Honor Hold / Thrallmar mage "I must report to the Dark Portal", Darkmoon mystic mage) | `{title:Talk to ...}` rows (`D:data_transit.lua:1437,1486,1621`) | none | DB side is `gossip_menu_option` + a script/SmartAI that casts a teleport: **unindexed** |
 | Static portals via **creature spellclick** (Dark Iron Mole Machine) | `-to-` rows, `D:data_transit.lua:2779,2784`; click titles | none. `B:744` joins only `gameobject`; `npc_spellclick_spells` (843 rows; 22 of them name a spell that has a `spell_target_position`) is never read | **Known gap 1.** In this world DB the Mole Machine creature exists (`creature_template` 143567 "Mole Machine to Stormwind", 1 spawn on map 2081 at 1683.99,483.58) but there is **no `npc_spellclick_spells` row for it and no `spell_target_position` row for 288150**; so even an engine that discovered spellclicks would find nothing for this creature until the DB is fixed. Needs a DB fact first |
 | **Scripted walk-on areatrigger -> spell** (Mechagnome Stormwind teleporter) | `D:data_transit.lua:2786-2790`: "Walk onto the ... Teleporter" | none. `areatrigger_teleport` (324 rows) is not read by `BotTravelMgr` at all (that table is the dungeon/instance entrance table: ids like 45 "Scarlet Monastery Entrance Target") | **Known gap 2.** The core implements this one as C++ `areatrigger_stormwind_teleport_unit : AreaTriggerAI` casting spell 312593 (`bots:src/server/scripts/World/areatrigger_scripts.cpp:393-413`, registered `:555`); `spell_target_position` for 312593 exists (map 0, -8186.72, 782.7). I found **no `areatrigger_template.ScriptName` / `areatrigger_scripts` row bound to it** (`areatrigger_scripts` entry 6: 0 rows; `areatrigger_teleport` ID 6: 0 rows), so the brief's "areatrigger 6 + script" is **not confirmed in the live DB**; if the script is unbound, the teleport does not work server-side and there is nothing to route over. The trigger's world position is also not in `spell_target_position` (that is the destination only) |
-| `areatrigger_teleport` (in-world walk-through entrances, dungeon doors) | `DungeonEntrances` / `portal_dungeon` autotype (726 rows) | none for world travel; instance-bound landings are skipped everywhere (`B:490-495`, `:802-806`) | bots cannot plan "walk into a dungeon" travel; for questing this is only needed for dungeon objectives (**out of the item's scope?** open question) |
+| `areatrigger_teleport` (in-world walk-through entrances, dungeon doors) | `DungeonEntrances` / `portal_dungeon` autotype (726 rows) | none for world travel; instance-bound landings are skipped everywhere (`B:490-495`, `:802-806`) | bots cannot plan "walk into a dungeon" travel; for questing this is only needed for dungeon objectives (not modelled) |
 | Ship / zeppelin / tram | 37 hand rows, flat 240 s (tram 300) | `LoadTransit` `B:853`: every `transports` row + the core's `TransportTemplate` docks/leg timing, scheduled arrival from the real path (`B:921-960`), `EstimateDockWait` `B:1793`, measured hops `bot_travel_hop` `B:364` | **bots exceed LibRover here** (real schedule); single route only: `PriceTransit` `B:1665` boards one route, no transfer between routes and no transport -> portal chain |
 | Taxi | LibTaxi graph, knowledge-aware cost | core `TaxiPathGraph::GetCompleteNodeRoute` in `BoardTaxi` `B:1908`; node position `B:1893`; fare/known nodes bypassed (`ActivateTaxiPathTo(route, nullptr, 0)`) | parity or better; cross-map taxis (Dragonflight/Khaz Algar zeppelin-taxi hybrids) follow the core's graph |
 | **Hearth** (bind) | `_HEARTH` + ~25 toy hearths, scrolls, Astral Recall, garrison/dalaran hearth | `CanHearthTo` `B:2228` (hearthstone (entry 6948) only, `m_homebind`), `CastHearth` `B:2240`, price 30 s | missing **toy hearths and their random variants**, Astral Recall (shaman), Dalaran/garrison hearths; cooldown is read (`GetSpellHistory()->IsReady`) but not priced, only gated |
@@ -170,154 +168,11 @@ cross-map reachability is `CanTravelTo` (`B:2193`): a one-hop portal or a transp
 | **Multi-hop planning** | Dijkstra over everything incl. mixed modes | independent single-mode estimates + one-hop reachability (`CanTravelTo`) | **the largest structural gap**: no route like walk -> boat -> portal -> teleport -> walk, no "which portal gets me nearest the destination map", no inter-continent plan beyond one hop |
 | Explainability | `Lib.debug_portkeys` + `LibRover:Explain` (`E:5463`) listing each rejection reason | `BotTravelModeEstimate::Note` per mode and `_teleportSkipReasons` | comparable; keep the rejection-reason habit |
 
-Two data-integrity findings from the DB, for the parent:
+Two data-integrity findings from the DB:
 1. `npc_spellclick_spells` has **no** row for creature 143567 and `spell_target_position` has **no** row for 288150 in the
    live world DB (queried read-only). The brief's gap 1 may be a missing-content problem, not (only) a missing engine feature.
 2. The Mechagon teleporter's script (`areatrigger_stormwind_teleport_unit`) exists in C++ but is not bound in
    `areatrigger_template`/`areatrigger_scripts` that I could find; I did not read `areatrigger_create_properties` bindings
-   in depth. Item 3 should confirm with a slice-side test before anything is built.
+   in depth. A slice-side test confirms it before anything is built on it.
 
-## 4. Where each piece could live
-
-Terms: **compiler** = `tools/guide-compiler/compile_guides.py` (already parses LibRover's zone table `data.lua:14` into UiMap/map
-ids, `compile_guides.py:2192-2237`); **engine** = `BotTravelMgr` (C++, `bots` branch), which indexes edges at load from the
-world DB (`B:328-362`).
-
-### (a) Compiler emits travel edges from LibRover data
-
-The compiler would parse `data_transit.lua`/`data_items.lua` rows into a table keyed by `(src map, src x/y) -> (dst map, dst x/y)`
-with mode, faction, cost, title and a *translated* condition.
-
-* **For:** the only source of the human-readable instruction and exact interaction point; covers gossip portals, walk-on
-  triggers, spellclicks, class unlocks the DB cannot describe; no engine release needed to add or fix a row; offline,
-  testable (the compiler already has fixtures).
-* **Against:** (1) the conditions are **Lua source**, with `ZGV.InPhase`, `isevent`, toy ownership, covenants - a translator
-  must either reject most or evaluate them offline against a bot profile; ~524 transit conds, top 25 cover most. (2) the data
-  is Retail-addon coordinates (UiMap `x,y` percent) that the compiler converts to world coordinates only for zones, and that
-  conversion is lossy (`zone-map-overrides.tsv` exists for the misses). (3) it says nothing about whether *this core* implements
-  the edge: a row can exist in Zygor's data for a portal the DB does not spawn, or a script the core never wired (Mechagon).
-  (4) Addon data is third-party and tracks Retail; the user's server is a 12.1.0 build with local content fixes.
-  (5) Licence/maintenance: it is read from the user's own client files, as the guide compiler already does.
-
-### (b) Engine discovers edges from the world DB
-
-More loaders in `BotTravelMgr` next to `LoadPortals`/`LoadTransit`/`LoadTeleports`.
-
-* **Candidate sources:** `npc_spellclick_spells` JOIN `spell_target_position` JOIN `creature` (+ `creature_template.npcflag` has
-  SPELLCLICK 0x1000000); `areatrigger_template`/`areatrigger_create_properties` with a `ScriptName` plus the registered
-  AI's cast spell (**this last part is C++ knowledge, not in the DB**); `areatrigger_teleport` (walk-in doors); gossip
-  options whose script/SmartAI cast a `TELEPORT_UNITS` spell; item `spell_target_position` already done.
-* **For:** exactly what the core implements (a spawn, a spellclick row, a target position, `phase`/`ScriptName`), self-updating
-  with every content fix (`local_sql_fixes/`), matches the pattern of the three loaders already there, no Zygor coordinates
-  conversion. The user's two known gaps are precisely cases where the DB either has the row (then the engine can use it) or
-  does not (then no travel is correct).
-* **Against:** the DB cannot say *how* to trigger it (a script's behavior lives in C++; a gossip option's effect lives in a
-  `SmartAI` row), so each new kind is a loader plus an execution routine (`UsePortal` `B:2078` is the model); the DB has no
-  titles, class/quest gating (that is in conditions tables: `conditions` source types 15, 19 for spellclick/ gossip -
-  **(guess)** worth reading), or "this spawn is only for Dark Iron dwarves" except through `npc_spellclick_spells`
-  `user_type`/`cast_flags` and the `conditions` table.
-
-### (c) Mixed - what each source is uniquely good for
-
-| fact | only LibRover knows | only the world DB knows |
-|---|---|---|
-| exact "stand here, click that" point and a human title | yes (`{title}` + coords) | the spawn position is exact, but no wording |
-| unlock quest / level / skill / event / phase, in one expression | yes (but as Lua source) | in the `conditions` table, partially |
-| whether the core really has the object / spell / script | no | **yes**: a spawn, a spellclick row, a target position, a bound script |
-| per-spell cooldown / cast time | partially (`cooldown=` in `portkeys`) | `SpellInfo` in the core (cooldown, cast time, effect) - `B:337` already reads cast time |
-| Faction/race restriction | `{fac}` only | `npc_spellclick_spells.user_type`, `conditions` |
-| which spell lands where | `destination` by coords | `spell_target_position` (exact; 2,515 rows) |
-| ferry/airship timetable | flat guess | the real `TransportTemplate` timings (already used) |
-
-A workable split **(opinion, not measurement)**: the **engine is the source of truth for "does this edge exist and where"**
-(extend `B:436-744` with spellclick and trigger loaders), the **compiler supplies an overlay** keyed to those DB facts -
-unlock quest, a human label, a "walk-on vs click vs gossip" interaction type and an extra cost - because those are
-the only things LibRover holds that the DB cannot. The overlay is small (the ~50 class/racial rows, the ~10 gossip portals, a
-handful of racials), not the 1,030 rows. A third piece, orthogonal to both: a **multi-hop planner** (Dijkstra over
-`PortalEdge`, `TransitRoute`, taxi nodes and teleports) in the engine, because LibRover's real value is not any one row but
-that all edge kinds are one graph; the current `CanTravelTo` is a two-line special case of it.
-
-## 5. Open questions for the user
-
-1. **Scope of the build.** Is the goal (i) close the two known DB gaps (Mole Machine, Mechagon) only, (ii) add a general
-   spellclick/areatrigger loader, or (iii) build a multi-hop planner that chains every mode (the largest change; it is
-   what LibRover actually is)?
-2. **Mole Machine: content or engine?** The live DB has the creature (143567) but no `npc_spellclick_spells` row and no
-   `spell_target_position` for 288150. Do we want a `local_sql_fixes` content patch to add those rows (a slice job), or is
-   the machine out of scope until the core has it?
-3. **Mechagon teleporter:** the AI exists in C++ but I found no DB binding; should an engineering slice confirm in-game
-   (walk a bot onto `Stormwind City 48.78,8.98`) before the loader is designed?
-4. **Gating.** For quest/level/race-gated edges, should the engine read the DB `conditions` table, use a compiler overlay
-   table keyed by spell/entry id (LibRover's `PlayerCompletedQuest(n)`), or leave them ungated and let a failed use mark
-   the edge bad (the way `MarkTeleportSpellBad` already retires a teleport spell that did not move the bot)?
-5. **Teleports across maps.** `PriceTeleport` is same-map only (`B:635-641`). Is cross-continent teleport travel
-   (a mage's Teleport: Stormwind from Kalimdor) wanted? It needs the multi-hop planner (teleport -> walk) to be useful.
-6. **Dungeons.** Does the bot travel model need dungeon entrances at all (LibRover's 726 rows), or are dungeons a
-   separate system (`dungeon-scout`/instance travel)?
-7. **Overlay storage.** If the compiler emits an overlay, which artifact carries it to the engine: the compiled guide
-   records, a new `bot_travel_edge` table (local SQL fix), or a conf-adjacent file?
-8. **Toy hearthstones.** Do bots own toys (collections)? The hearth family is the cheapest big gain (25 items) but only if
-   a bot can hold them; `B:2228` supports hearthstone (entry 6948) only.
-
-## 6. Agreed design (the contract both tracks build against)
-
-In short: **a full multi-hop
-planner** (Dijkstra) in `BotTravelMgr` that replaces `EstimateTravelTime`/`CanTravelTo`/`PriceTeleport` behind
-`Bot.Travel.Planner` (default 0; the old single-hop path is the rollback) and **replans at every hop**. The edges are
-**compiled from LibRover** (approach (a)), **cross-checked at compile time against the world DB** (no matching
-creature/gameobject/spell/areatrigger -> dropped and counted). The conditions become a **typed expression tree
-evaluated in C++ per bot**; an undeclared predicate **fails the compile**, and a predicate may be **declared
-constant** with a reason. Every instant travel is in (cross-map teleports, hearth, class spells, racials, portkey
-items); **toys are out of v1**; **dungeon/raid entrances are edges** (the entrance audit is a separate track). Cost: the
-engine's own data first (transport timetables, taxi paths, `SpellInfo` cast/cooldown, `bot_travel_hop` measured
-hops), LibRover `{cost}` second, distance / run speed last; a cooldown is priced as its remaining time.
-
-### 6.1 Tables (`characters`; the CREATE TABLE ships in the tree with planner slice 1)
-
-```sql
-CREATE TABLE IF NOT EXISTS `bot_travel_gate` (
-  `id`       INT UNSIGNED NOT NULL,          -- compiler-assigned, stable per distinct expr
-  `expr`     JSON NOT NULL,                  -- the typed tree, 6.2
-  `src_text` TEXT NOT NULL,                  -- the LibRover Lua it came from (debug only)
-  PRIMARY KEY (`id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-
-CREATE TABLE IF NOT EXISTS `bot_travel_edge` (
-  `id`          INT UNSIGNED NOT NULL,       -- compiler-assigned
-  `kind`        TINYINT UNSIGNED NOT NULL,   -- 6.3
-  `src_map`     SMALLINT UNSIGNED NULL,      -- NULL = instant travel usable anywhere (spell/item/hearth)
-  `src_x` FLOAT NULL, `src_y` FLOAT NULL, `src_z` FLOAT NULL,   -- z NULL = engine snaps to ground
-  `dst_map`     SMALLINT UNSIGNED NOT NULL,
-  `dst_x` FLOAT NOT NULL, `dst_y` FLOAT NOT NULL, `dst_z` FLOAT NULL,
-  `two_way`     TINYINT UNSIGNED NOT NULL DEFAULT 0,
-  `faction`     TINYINT UNSIGNED NOT NULL DEFAULT 0,   -- 0 both, 1 Alliance, 2 Horde
-  `gate_id`     INT UNSIGNED NULL,           -- -> bot_travel_gate.id; NULL = ungated
-  `db_ref_type` TINYINT UNSIGNED NOT NULL,   -- 1 creature, 2 gameobject, 3 spell, 4 areatrigger, 5 item
-  `db_ref_id`   INT UNSIGNED NOT NULL,       -- the world-DB fact the compile check matched
-  `spell_id`    INT UNSIGNED NULL,           -- the cast/click spell, when there is one
-  `cost_s`      FLOAT NULL,                  -- LibRover {cost}; the engine's own price wins when it has one
-  `title`       VARCHAR(255) NOT NULL DEFAULT '',
-  `src_line`    VARCHAR(64) NOT NULL,        -- e.g. data_transit.lua:1234
-  PRIMARY KEY (`id`),
-  KEY `idx_src_map` (`src_map`),
-  KEY `idx_gate` (`gate_id`)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-```
-
-The compiler emits the data as one generated `characters` migration (`DELETE FROM` both tables + `INSERT`s; a
-regenerate is a **new** migration id, newer than the schema migration). Nodes are **not** stored: the engine
-clusters edge endpoints at load, together with its existing taxi/transport/portal/teleport nodes, and links nodes on
-one map by walking cost.
-
-### 6.2 Gate expression
-
-Gates are no longer JSON. A LibRover `cond` is compiled by the guide compiler's one
-condition parser (`compile_guides.compile_condition`, spelling table `COND_CALLS`) to `bot_condition` rows (owner
-`travel`; `bot_travel_edge.gate_id` / `bot_travel_greenborder.gate_id` / `bot_travel_wall.gate_id` = `cond_id`),
-the same rows and evaluator (`BotGuideCondition`) as a guide step's conditions; `bot_travel_gate` is dropped.
-The kinds are listed in `tools/guide-compiler/README.md` ("Step conditions").
-
-### 6.3 Edge kinds
-
-`1` portal (gameobject/creature, walk-in or click), `2` spellclick, `3` areatrigger, `4` gossip,
-`5` ship, `6` zeppelin, `7` tram, `8` teleport spell, `9` item (portkey/hearth), `10` dungeon/raid entrance.
+The compiled-table contract that builds on this survey is `docs/librover-port.md` section 2 (Compiled tables).

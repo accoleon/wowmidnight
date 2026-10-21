@@ -1,7 +1,7 @@
-# travel-compiler (item 521, compiler track)
+# travel-compiler
 
 Compiles Zygor LibRover's instant-travel data into the `characters` migration for `bot_travel_edge` + its gates'
-`bot_condition` rows (owner `travel`; contract: `docs/librover-travel.md` section 6, conditions item 745). Output is derived from licensed addon data:
+`bot_condition` rows (owner `travel`; contract: `docs/librover-port.md` section 2, "Compiled tables"). Output is derived from licensed addon data:
 it goes to the git-ignored `build/travel-edges/`, never into the tree; landing is the orchestrator's step.
 
     tools/travel-compiler/compile_travel.py --tdb tdb/TDB_full_world_*.sql --out build/travel-edges
@@ -16,7 +16,7 @@ it goes to the git-ignored `build/travel-edges/`, never into the tree; landing i
 | `travel_db.py` | world facts (mysql SELECT or a TDB dump) + DB2 (`wowdb2`) -> `Facts` |
 | `tests/selftest.sh` | offline tests (wired into `tools/tests/run-all.sh`) |
 
-**Conditions (item 745).** A LibRover `{cond:}` / `cond=function()` is Lua that Zygor `loadstring`s into LibRover's
+**Conditions.** A LibRover `{cond:}` / `cond=function()` is Lua that Zygor `loadstring`s into LibRover's
 `cond_env` (`Libs/LibRover-1.0/LibRover-1.0.lua:745-765`, misses fall through to `_G`), exactly as a guide's `|only if` is
 Lua in `ZGV.Parser.ConditionEnv`. So both go through ONE parser, `compile_guides.compile_condition`, whose spelling table
 (`COND_CALLS`) names every function of either environment and of the WoW API they reach. Everything static is resolved
@@ -29,7 +29,7 @@ source line in `unparsed.tsv` and `report.md`; add it to `COND_CALLS` to type it
 Match radii (yards) are `--radius-*` options; each edge is dropped unless a world-DB fact backs it, and the reasons are
 counted in `report.md` / `dropped.tsv`.
 
-## Item 685 additions
+## Pin, overlay and drop report
 
 - **Taxi, kind 11** (`bot_travel_edge`): one directed row per `data.flightcost[<uimap>]` neighbour in LibTaxi `data.lua`.
   A positive node is placed from DB2 `TaxiNodes`, its flight master found in `data.taxipoints` by name + proximity
@@ -52,10 +52,10 @@ counted in `report.md` / `dropped.tsv`.
 - **Gap classes**: `dropped.tsv` has a `gap_class` column (after `reason`); `report.md` has "World-DB gaps by class".
   The table is `travel_meta.GAP_CLASSES` (`mole-machine`, `mechagon`; everything else `unclassified`).
 
-## Item 701 additions
+## Walk graph
 
-The LibRover **walk graph** (what BotRouter, item 688, needs to link walk legs like `Node:CanWalkTo` / `AddNode`). Run it as above;
-the new tables are in the same `characters_bot_travel_edges.sql` (data) and `characters_bot_travel_schema.sql` (DDL).
+The LibRover **walk graph** (what BotRouter needs to link walk legs like `Node:CanWalkTo` / `AddNode`). Run it as above;
+the tables are in the same `characters_bot_travel_edges.sql` (data) and `characters_bot_travel_schema.sql` (DDL).
 
 - **Kinds 12 `border` and 13 `floorcrossing`** in `bot_travel_edge`: every `A -x- B` row of `data_borders.lua` / `data_advanced.lua`
   (kind 12) and `data_floorcrossings.lua` / `data_indoors.lua` (kind 13; indoorzones is empty today, parsed anyway) is ONE
@@ -64,7 +64,7 @@ the new tables are in the same `characters_bot_travel_edges.sql` (data) and `cha
   `walk-alias`). `{fac:}`/`{cond:}` use the existing faction/gate path. Block comments (`--[[ .. ]]`) are honoured (Lua does not load them).
   Their `content_key` text is `walk<kind> <row text>` (the same string in borders and floor crossings is two rows; an
   alias row also carries its resolved ends).
-- **New `bot_travel_edge` columns** (all nullable): `src_uimap src_floor dst_uimap dst_floor` (every kind 1-13; floor =
+- **`bot_travel_edge` columns** (all nullable): `src_uimap src_floor dst_uimap dst_floor` (every kind 1-13; floor =
   LibRover `FloorByID`; a DB-placed endpoint gets the smallest LibRover-floor UiMap whose world rectangle holds the point,
   `Resolver.uimap_at`), `src_z dst_z` (taxi, positive nodes: DB2 `TaxiNodes` PosZ; `taxioperator=` nodes keep NULL),
   `title_btoa` (`{title_btoa}`; NULL = the same title both ways), `src_radius dst_radius` (`<radius:N>` per endpoint),
@@ -87,21 +87,21 @@ the new tables are in the same `characters_bot_travel_edges.sql` (data) and `cha
   `src_line`s with one key are a collision (exit 1).
 - **`report.md`** has `## Walk graph`: parsed / emitted / dropped for border, floorcrossing, indoorzones, region, greenborder
   (parsed = source rows, emitted = uimap pairs), wall, zone_meta, floor, inn; endpoints with NULL uimap; taxi rows with `src_z`;
-  inns without a spawn. By-kind table is now 1..13.
+  inns without a spawn. The by-kind table covers kinds 1..13.
 - **`--check-routes DIR`**: reads every `*.json` harness route in DIR; every walk/fly hop endpoint except the case's own start
   (first hop src) and end (last hop dst) must be within 25 yd of an emitted node on the same map (edge endpoints of kinds 1-13 and
   inns; region centres excluded). Prints `check-routes: N/M walk endpoints within 25 yd` and one
   `UNRESOLVED <case_id> hop<i> <src|dst> map x y nearest=<d>yd` per miss; exit 1 on any miss. A miss at a portal's source is
   usually that portal edge having been dropped for want of a world-DB fact (see `dropped.tsv`). A miss within 25 yd of a dropped
   edge's source whose `gap_class` is not `unclassified` prints `KNOWN-GAP <case_id> hop<i> <side> map x y <class> <src_line>`
-  instead, is counted as `, K at a classified world-DB gap`, and does not fail the run (item 703; the gap has its own item).
-- **Areatrigger chain** (item 703): a trigger near the source that lands on a non-continent map (Map.db2 `MapType != 1`, e.g.
+  instead, is counted as `, K at a classified world-DB gap`, and does not fail the run.
+- **Areatrigger chain**: a trigger near the source that lands on a non-continent map (Map.db2 `MapType != 1`, e.g.
   the Deeprun Tram's 369) backs the edge when another trigger of that map is the destination (its target near Dst, or Dst on
   that map near the trigger itself); the ref is the source trigger, basis `areatrigger chain`. A continent is never crossed,
-  so the tram's reverse is demoted to one-way. The Vale shrines' capital portals were the gap class `missing-spawn` until item 704 spawned them.
-- The Zygor pin now also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.
+  so the tram's reverse is demoted to one-way.
+- The Zygor pin also hashes `data_borders.lua`, `data_floorcrossings.lua`, `data_indoors.lua`, `data_inns.lua`, `data_advanced.lua`.
 
-## Item 746 additions
+## UiMap continents
 
 **`bot_travel_uimap`**: every UiMap's continent as `ZGV.GetMapContinent` (MapCoords.lua:189) computes it - LibRover's
 `node.c`, which `Node.lua:151-156` links walk nodes by (different continents never link, except 13 <-> 2537). The walk
@@ -109,6 +109,6 @@ goes up `ParentUiMapID` (UiMap.db2) to the first Dungeon/Orphan/Continent map, a
 `ZygorGuidesViewer/MapCoords.lua`: `force_maptype` (:38), `force_parent` (:112, the Midnight zones onto Eastern Kingdoms)
 and `InstanceMapsRev` (data.lua's `instance=` rows become a Dungeon whose parent is `c=`); no ancestor = the map itself.
 `fix` names the corrections applied, `src_line` their line. A live `phasedmappairs` row (handlephases :132, a
-phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out today). The output is
+phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out). The output is
 its own re-runnable file, `characters_bot_travel_uimap.sql` (DDL + data), landed as
 `local_sql_fixes/characters/2026_10_20_02_characters_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.

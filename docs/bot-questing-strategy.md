@@ -1,49 +1,15 @@
 # Bot Questing Strategy
 
-**Status:** proposal / roadmap — M1 + M2 implemented
-**Scope:** how the server-side player-bot framework (`src/server/game/Bots/`) should
-implement a real `leveling`/`questing` goal from the **RestedXP (`RXPGuides`)** and
-**Zygor (`ZygorGuidesViewer`)** route data already shipped inside the game client.
+**Scope:** how the server-side player-bot framework (`src/server/game/Bots/`) runs the
+`questing` goal from the **Zygor (`ZygorGuidesViewer`)** route data shipped inside the game client.
+`BotGoal::Questing` is run by `BotQuestMgr`; `BotGuideMgr` selects a route per race/class/level from
+`bot_guide_map`. `tools/guide-compiler/import-routes.sh [--compile]` recompiles and imports the routes.
 
-> **M1 + M2 done.** M1 adds `BotGoal::Questing`, the
-> `BotQuestMgr` controller (human-warrior Northshire route) and the core bot-visibility fix
-> (§3.5a) later features depend on; M2 adds `BotGuideMgr` (route per race/class/level
-> from `bot_guide_map`) + the route-executing `BotQuestMgr`. RestedXP is no longer used;
-> `tools/guide-compiler/import-routes.sh [--compile]` recompiles + imports.
-
-Install locations (in the extraction client):
-
-```
-client/_retail_/Interface/AddOns/RXPGuides/Guides/Retail/...      (77 MB)
-client/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/ (145 MB)
-```
+Install location (in the extraction client): `client/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/`.
 
 ---
 
-## 1. What the two addons actually provide
-
-### 1.1 RestedXP (RXPGuides)
-
-`RXPGuides.RegisterGuide([[...]])` plain-text blocks: header `#group`, `#subgroup` (the level
-band, e.g. `(1-90)`), `#name`, `#displayname`, `#next`, `#requires`, `#optional`; a line that
-is exactly `step` separates steps, `.`-lines are commands, `>>`-lines display text. Counts
-across all RestedXP retail leveling + Remix Legion + Midnight guide files:
-
-| Command | Count | Server meaning |
-|---|---:|---|
-| `.goto <uiMapId>,<x>,<y>[,<o>]` | 50 901 | move bot to point |
-| `.complete <questId>,<objIdx>` | 20 406 | objective progress check |
-| `.target <name>` | 16 822 | target/interact NPC |
-| `.turnin <questId>` | 11 160 | turn in quest |
-| `.accept <questId>` | 10 501 | accept quest |
-| `.mob <name>` | 10 456 | creature to kill |
-| `.use` | 3 658 | item use |
-| `.isOnQuest`, `.isQuestComplete` … | 3 105 / … | condition guards (skip if done) |
-| `.skipgossipid`, `.gossipoption` | 2 388 / 152 | gossip choice to accept/turn in |
-| `.zone <uiMapId>` | 940 | enter/teleport to a map |
-| `.cast`, `.collect`, `.train`, `.buy`, `.vendor`, `.hs` … | … | interactions, travel, items |
-
-### 1.2 Zygor
+## 1. What Zygor provides
 
 `ZygorGuidesViewer:RegisterGuide("<Path\\Name>", { description=…, condition_suggested=function() … end, next=… }, [[ …steps… ]])`
 Lua blocks; the path name encodes zone + level band (e.g.
@@ -72,21 +38,15 @@ turnin Murloc Mania##55122 |goto Exile's Reach/0 61.88,82.89
 Also `condition`, `next`, `stickystart`/`stickyend`, `|usable`, `|gossip`, `|complete`,
 etc. — control flow and cosmetics.
 
-### 1.3 Coverage against *this* server's world DB
+### 1.1 Coverage against *this* server's world DB
 
 | Source | Distinct quest ids | Present in `world.quest_template` | Distinct NPC ids | Present in `creature_template` |
 |---|---:|---:|---:|---:|
 | Zygor leveling | 17 951 | **17 950 (100.0 %)** | 10 203 kill NPCs | **10 200 (100.0 %)** |
-| RestedXP retail | 6 995 | 6 859 (98.1 %) | — | — |
-| **Union** | **18 791** | **18 654 (99.3 %)** | — | — |
 
-Aggregate from the prototype compiler over *all* leveling files of both addons (1 728
-guides / 303 771 steps): 19 274 distinct quests, **97.8 %** in `world.quest_template`,
-**78.3 %** with `quest_objectives` rows, **44.1 %** with a `creature_queststarter`, **60.2 %**
-with a `creature_questender`, **100 %** of the 20 629 NPC ids in `creature_template`.
+`compile_guides.py --coverage` reports the current figures.
 
-> **Conclusion:** the routes are directly usable; what remains is runtime quest execution
-> (movement, interaction, combat).
+> **Conclusion:** the routes are directly usable; the runtime executes them (movement, interaction, combat).
 
 ---
 
@@ -102,7 +62,7 @@ with a `creature_questender`, **100 %** of the 20 629 NPC ids in `creature_templ
    `AddQuest`/`RewardQuest` is the auto-accept fallback.
 
 3. **Compiled route data derives from licensed content and stays out of version control.**
-   Zygor is commercial, RestedXP paid/freemium; the compiler is in-repo and its output
+   Zygor is commercial; the compiler is in-repo and its output
    (`build/guide-routes/`) is local-only, `.gitignore`d. `local_sql_fixes/` may not embed
    raw guide text.
 
@@ -121,12 +81,12 @@ with a `creature_questender`, **100 %** of the 20 629 NPC ids in `creature_templ
 ## 3. Architecture
 
 ```
-        client AddOns (Zygor, RestedXP)          [licensed, local only]
+        client AddOn (Zygor)          [licensed, local only]
                     |
                     v
    +-------------------------------+
    | tools/guide-compiler (Python) |  offline, run by hand / update-client.sh
-   |  - parse both formats         |
+   |  - parse the guide format     |
    |  - normalise steps            |
    |  - resolve faction/level band |
    +---------------+---------------+
@@ -137,8 +97,8 @@ with a `creature_questender`, **100 %** of the 20 629 NPC ids in `creature_templ
    +---------------+---------------+
                    v
    +-----------------------------------------------------------+
-   | BotQuestMgr (singleton, new in patch series)              |
-   |  - route table (M1 hard-coded; SQL-driven from M2)        |
+   | BotQuestMgr (singleton)                                   |
+   |  - route table (SQL-driven, bot_guide_step)               |
    |  - per-bot State (route id, step cursor, attack target)   |
    |  - UpdateBot(): SELECT -> MOVE -> INTERACT -> FIGHT ->    |
    |                 LOOT -> TURNIN -> next step / fallback    |
@@ -151,8 +111,7 @@ with a `creature_questender`, **100 %** of the 20 629 NPC ids in `creature_templ
 
 ### 3.1 Offline compiler (`tools/guide-compiler/compile_guides.py`)
 
-Parses only **Zygor** guides (explicit NPC/quest/objective ids); RestedXP is no longer used.
-It:
+Parses **Zygor** guides (explicit NPC/quest/objective ids). It:
 
 * walks `ZygorGuidesViewer/Guides-Retail/Leveling`;
 * parses each guide into a header (source, group, level band, faction, `next`) + ordered
@@ -175,13 +134,9 @@ tools/guide-compiler/import-routes.sh --compile
 
 ### 3.2 Coordinate resolution
 
-Both frames resolve **server-side** from DB2 data the server already loads:
+Coordinates resolve **server-side** from DB2 data the server already loads:
 
-* **RXP** `.goto <uiMapId>,<x>,<y>`: `UiMap` ids + 0–100 percentages.
-  `sUiMapAssignmentStore` (`UiMapAssignmentEntry`: `UiMapID`, `UiMin`, `UiMax`, `Region[2]`,
-  `MapID`, `AreaID`) maps the `UiMin..UiMax` box linearly onto `Region[0]..Region[1]`
-  (`Region[].Z` = height); `DB2Manager::GetUiMapPosition(...)` is the inverse (sanity-check).
-* **Zygor** `|goto <Zone>/<n> <x>,<y>`: resolve the zone name to an `AreaTable` id and call
+* `|goto <Zone>/<n> <x>,<y>`: resolve the zone name to an `AreaTable` id and call
   `DB2Manager::Zone2MapCoordinates(areaId, x, y)`; `/n` is a map/floor hint for multi-map
   zones.
 
@@ -191,51 +146,15 @@ updates; with no coordinate, derive one from the target NPC's spawn (`creature` 
 
 ### 3.3 Route / step data model
 
-Minimal `characters` tables (local, applied by the existing `local_sql_fixes` updater):
+`characters` tables (local, applied by the `local_sql_fixes` updater):
 
-> **Implemented as `bot_guide_step`**, schema
-> `local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`; one denormalized
-> row per step (source, guide, faction, level band, action, quest/objective/NPC, coordinate),
-> imported by `tools/guide-compiler/import-routes.sh`. Per-bot progress
-> (`character_bot_quest_progress`) and the richer `bot_guide` header table below are still to
-> come.
-
-```sql
-CREATE TABLE bot_guide (
-  id            INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  source        ENUM('rxp','zygor') NOT NULL,
-  guide_key     VARCHAR(255) NOT NULL,   -- guide name/path (unique within source)
-  guide_group   VARCHAR(128) NOT NULL,
-  faction       ENUM('Alliance','Horde','Both') NOT NULL DEFAULT 'Both',
-  level_min     SMALLINT UNSIGNED NULL,
-  level_max     SMALLINT UNSIGNED NULL,
-  next_guide    VARCHAR(255) NULL,
-  step_count    INT UNSIGNED NOT NULL DEFAULT 0,
-  PRIMARY KEY (id), UNIQUE KEY (source, guide_key)
-);
-
-CREATE TABLE bot_guide_step (
-  id              INT UNSIGNED NOT NULL AUTO_INCREMENT,
-  guide_id        INT UNSIGNED NOT NULL,
-  step_order      INT UNSIGNED NOT NULL,
-  action          VARCHAR(32) NOT NULL,
-  quest_id        INT UNSIGNED NULL,
-  objective_index INT NULL,
-  npc_id          INT UNSIGNED NULL,
-  npc_name        VARCHAR(255) NULL,
-  coord_frame     ENUM('uimap','zone','world') NULL,
-  coord_map       VARCHAR(64) NULL,
-  x               FLOAT NULL,
-  y               FLOAT NULL,
-  z               FLOAT NULL,
-  conditions      JSON NULL,             -- parsed #requires/#completewith/level guards
-  PRIMARY KEY (id), KEY (guide_id, step_order), KEY (quest_id), KEY (npc_id)
-);
-```
-
-Per-bot progress lives in `characters.character_bot_quest_progress (guid, guide_id,
-step_order, updated_at)` so a bot resumes after a restart; the quest log is already
-persisted by the core.
+* `bot_guide_step`: one denormalized row per step (source, guide, faction, level band, action,
+  quest/objective/NPC/item/gameobject, coordinate, `no_walk`, `in_vehicle`), schema in
+  `local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql` and its later
+  `bot_guide_step_*` migrations, imported by `tools/guide-compiler/import-routes.sh`;
+* `bot_guide_map`: the route per race/class/level band (`2026_09_24_02_characters_bot_guide_map.sql`);
+* `character_bot_route`: the per-bot cursor, so a bot resumes after a restart; the quest log is
+  persisted by the core.
 
 ### 3.4 Runtime state machine (`BotQuestMgr`)
 
@@ -303,11 +222,8 @@ sets the flag for `IsBotSession()` at login.
 
 ### 3.6 Combat
 
-Combat is the largest new subsystem. M1 is deliberately crude (auto-attack + one filler +
-one spender, self-heal below 30 %, eat/drink when OOM) because leveling mobs die to
-auto-attack; a class rotation table can later be ported in the style of `mod-playerbots`'
-`*Strategy` files. Handle elite avoidance, corpse recovery, fleeing mobs, and joining the
-leader's fight.
+Class rotations come from the rotation DSL (`BotRotationMgr`, `characters.bot_rotation`; the
+`wow-rotation-dsl` skill), not from the client's Single Button Assistant. Looting is `BotLootMgr`.
 
 ### 3.7 Route selection
 
@@ -330,66 +246,9 @@ to selection).
 
 ---
 
-## 4. Milestones
+## Single Button Assistant (SBA)
 
-| # | Milestone | Deliverable | Acceptance |
-|---|---|---|---|
-| **M0** | Guide compiler | `tools/guide-compiler/` + `bot_guide_step` schema + importer | ✅ `--coverage` = 97.8 % of 19 274 quests / 100 % of 20 629 NPC ids; `import-routes.sh` loads 303 771 step rows / 1 728 guides (idempotent) |
-| **M1** | One hand-authored starter route | `BotGoal::Questing`, `BotQuestMgr`; Northshire route | ✅ level-1 warrior ran 28766 + 28774 to level 3; `restarts=0` |
-| **M2** | Compiler-driven racial-start route | `BotGuideMgr` selects a route from `bot_guide_map` by race/class/level; `BotQuestMgr` executes accept/kill/turnin/objective | ✅ Zygor-only 645 guides / 152 325 steps; `Human Starter` through 28766/28774/28789/28797/28813/28823 (level 3→4). Level 10 needs M3 + M4 |
-| **M3** | Generic objective engine | `quest_objectives` classification (monster/item/go/item-use/talk); fallback + grinding | 1–30 following a guide, documented % of steps auto-completed |
-| **M4** | Travel & class combat | zone transitions/portals, taxi/`.hs`, vendor/repair/train, class rotations | levels unattended for a play session |
-| **M5** | Group/multibox questing | coordinator: one leader, bots assist/accept shared quests | human + 2 bots clear a starter zone as a party |
-| **M6** | Endgame + other goals | `Raiding`/`Dungeoning`/`PvPing` reuse movement/combat/objectives | at least scripted dungeon runs |
-
----
-
-## 5. Risks and mitigations
-
-| Risk | Impact | Mitigation |
-|---|---|---|
-| Client-scripted quests (scenes, conversations, vehicles, phasing) | bot stuck | skip-if-done + timeout + fallback; per-quest "unsupported" denylist (`local_sql_fixes` scene fix) |
-| Guide data licensing | cannot redistribute | output local / `.gitignore`d; never in patches or shipped SQL |
-| Coordinate/frame drift after a client patch | bots walk to wrong places | native frame + runtime DB2 resolve; recompile after `update-client.sh`; check `creature`/`quest_poi` |
-| TDB missing ~2 % Midnight quests / givers | steps impossible | coverage report marks them; runtime skips; local SQL fixes fill gaps |
-| Combat/pathing load | server CPU with many bots | cap `Bot.Questing.MaxActive`; reuse mmaps; lower the tick rate; headless group only |
-| Bot gets stuck (geometry, evade loop, dead NPC) | stalled progression | per-step watchdog: N s without progress → re-path, abandon step, advance cursor; log `Server.log` |
-| Synthetic packets diverge from client expectations | subtle core bugs | drive the real handlers; debug-log every synthesized packet; unit-test on the worldserver console |
-
----
-
-## 6. Alternatives considered
-
-* **No guides — dynamic "quartermaster" AI**: take every quest at the nearest hub, complete
-  it, turn in, repeat. Robust and licensing-free, but unoptimized and hard to level-curve.
-  *The M3 fallback.*
-* **Pure grinding**: kill mobs in level-appropriate zones. Trivial, poor XP, ignores the
-  guide data. *Stuck-recovery only.*
-* **Teleport/hack**: move the bot to coordinates and call objective funcs. Fast, but breaks
-  scripts/phasing and "playing the game". *Debugging only.*
-
----
-
-## 7. Immediate next steps (concrete)
-
-1-5. ✅ **Done** (M1/M2): compiler (`tools/guide-compiler/`, `--coverage`),
-`BotGoal::Questing` + `Bot.Questing.Enabled` + `.bots goal ... questing`, and M2's
-`bot_guide*` schema/importer/runtime
-(`local_sql_fixes/characters/2026_09_24_01_characters_bot_guide_step.sql`,
-`...02..._bot_guide_map.sql`, `import-routes.sh --compile`); §4.
-6. **Looting for item objectives (highest priority).** Open the corpse, auto-store quest
-   items (`Player::SendLoot` + `Loot::AutoStore`, or `QUEST_OBJECTIVE_ITEM` credit);
-   *Blackrock Invasion* (8× `Blackrock Orc Weapon`) stalls.
-7. **Ground-effect avoidance.** Detect harmful dynamic objects / area auras (burning ground
-   in *Extinguishing Hope* / the Blackrock camp) and move out.
-8. **M3: generic objective engine** — `quest_objectives` classification (monster/item/go/
-   item-use/talk) + skip-if-done/grinding.
-9. **M4: class combat + travel** — auto-attack-only today; cannot solo the level-5+
-   Blackrock Invaders (see SBA).
-
-### Single Button Assistant (SBA) — investigation
-
-TrinityCore `master` (`edabc454d0`) has **no server-side SBA logic**: no
+TrinityCore `master` has **no server-side SBA logic**: no
 `sAssistedCombatStore`, no `AssistedCombatEntry`/`LoadInfo` in `DB2Stores`/`DB2LoadInfo`
 (`AssistedCombat` appears only in the generated `DB2Metadata.h` and the map extractor's file
 list), no opcode/packet (`CMSG/SMSG_…ASSISTED…`), no spell/unit/`GCD` hook, no
@@ -399,9 +258,7 @@ list), no opcode/packet (`CMSG/SMSG_…ASSISTED…`), no spell/unit/`GCD` hook, 
 speed"), so nothing server-side needs removing and bots must run the rotation themselves
 (evidence in `tools/rotation-compiler/README.md`).
 
-**M4 implemented:** `tools/rotation-compiler/` compiles the SBA
-spell priority lists into `characters.bot_rotation`, replayed by a server-side
-`BotRotationMgr`; a hand-authored `bot_rotation_condition` layer (not the client rule
-engine) gates on target, resource, target count and aura/HP thresholds. Warrior **Fury**
-ships first (`bot_rotation_spec` default; `.bots rotation <bot> <spec>` override). See
-the `wow-bot-config` skill.
+`tools/rotation-compiler/` compiles the SBA spell priority lists into `characters.bot_rotation`, replayed by
+a server-side `BotRotationMgr`; a hand-authored `bot_rotation_condition` layer (not the client rule engine)
+gates on target, resource, target count and aura/HP thresholds. See the `wow-bot-config` and
+`wow-rotation-dsl` skills.

@@ -1,7 +1,7 @@
 # video-recon
 
-A retail gameplay video -> a time-ordered **reconstruction timeline** (roadmap item 530; "a reconstruction in
-lieu of sniffs"): when each voiced line, scenario stage, gossip window and zone change happened, and which
+A retail gameplay video -> a time-ordered **reconstruction timeline** (a reconstruction in
+lieu of sniffs): when each voiced line, scenario stage, gossip window and zone change happened, and which
 `hotfixes.broadcast_text` / `ScenarioStep` rows they are.
 
 ```bash
@@ -55,7 +55,7 @@ Whisper segments are joined when adjacent sentences together match one row bette
 A chat line is folded into the speech event it matches (`chat_t`, `speaker`); otherwise it stands alone.
 Speech with no row stays in the output flagged `unmatched` (commentary, music, the YouTuber's voice).
 
-## Disambiguation (`merge`, item 530 phase A)
+## Disambiguation (`merge`)
 
 When several ids carry the same text, `merge` loads the client `ConversationLine` table (`wowdb2`, or
 `--conversation-json`) and re-picks with evidence: chain adjacency to neighbouring matched lines (+3, same chain

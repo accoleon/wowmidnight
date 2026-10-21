@@ -3,17 +3,17 @@
 A Zygor step line is `<verb> <target>##<id>` followed by zero or more `|`
 DIRECTIVES. `Parser.lua` splits the line on `|` (`Parser.lua:1895`) and dispatches
 each chunk's first word as `cmd` (`Parser.lua:1908`); the rest (`params`) is
-parsed per keyword. Nothing here is implemented — this is a survey so the
-compiler's typed columns can be designed against the real vocabulary.
+parsed per keyword. The **compiled** column of the directive table names what
+`tools/guide-compiler/compile_guides.py` makes of each directive (`no` = not
+compiled).
 
 Line references are into the client addon
 `client/_retail_/Interface/AddOns/ZygorGuidesViewer/` (`Parser.lua`, `Goal.lua`),
 read from the runtime tree. Counts (columns **rows**/**guides**) are from
-`routes.jsonl`, Leveling Guides only — see Part B for the command. The directive
-and condition tables are therefore both the catalogue and the Part B tables,
-sorted by count.
+`routes.jsonl`, Leveling Guides only (152 144 rows), counting `|keyword` and
+`name(` occurrences; both tables are sorted by count.
 
-## PART A — the addon
+## The addon
 
 ### A1. Directive keywords (`|word` options)
 
@@ -25,88 +25,88 @@ covered by A3. Two `indoors` branches exist; the first (`Parser.lua:2231`,
 waypoint flag) wins and the later one (`Parser.lua:2491`, `goal.is_indoors`) is
 dead code.
 
-| directive | Parser.lua | meaning | rows | guides |
-|---|---|---|---|---|
-| `goto`/`at`/`fly` | 2201 | set the step's map/floor + a coordinate (`Goal.lua:2603`) | 92004 | 627 |
-| `only`/`if` | 2335 | visibility condition, or a bare race/class gate | 3778 | 294 |
-| `sticky` | 2121/2420 | step/line stays active across later steps | 1188 | 1 |
-| `c` | 2399 | force the line complete now | 981 | 188 |
-| `complete`/`condition` | 2305 | custom completion condition (alias `condition`) | 975 | 216 |
-| `future` | 2425 | quest may not be in the log yet; don't fail on it | 922 | 238 |
-| `or` | 2472 | start/join an `or` group of alternative lines | 781 | 157 |
-| `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 |
-| `noway` | 2411 | no waypoint at all, even with coords | 683 | 161 |
-| `n` | 2397 | force the line not complete | 354 | 133 |
-| `region` | 2229 | waypoint region hint | 332 | 15 |
-| `next` | 2382 | jump target (label or `+N`) after this line | 266 | 75 |
-| `usename` | 2546 | display/interact name override (`ParseID`, sets `useid`) | 177 | 38 |
-| `noordinal` | 2543 | drop the counting ordinal from the text | 108 | 17 |
-| `notinsticky` | 2498 | line is excluded from sticky logic | 56 | 32 |
-| `noautoaccept` | 2533 | do not auto-accept while this line shows | 38 | 23 |
-| `instant` | 2485 | instant-complete quest; use the title | 12 | 9 |
-| `repeatable` | 2440 | quest may be repeated | 10 | 1 |
-| `script` | 2315 | run the payload as Lua when the goal is entered | 3 | 3 |
-| `tip` | 2446 | tooltip/tactic text (dungeon guides) | 2 | 2 |
-| `noobsolete` | 2429 | never treat the quest/goal as obsolete | 1 | 1 |
-| `noautogossip` | 2537 | do not auto-pick gossip | 1 | 1 |
-| `indoors` | 2231 | waypoint is indoors (dead second branch at 2491) | 1 | 1 |
-| `accountwide` | 2551 | completion check is account-wide | 0 | 0 |
-| `autoacceptany` | 2525 | auto-accept any quest in the range | 0 | 0 |
-| `autoscript`/`execute` | 2395 | run payload as a Lua action script | 0 | 0 |
-| `autoturninany` | 2527 | auto-turn-in any quest in the range | 0 | 0 |
-| `avoid` | 2286 | mobs/area to avoid on the waypoint | 0 | 0 |
-| `blizztooltip` | 2522 | use the Blizzard tooltip | 0 | 0 |
-| `blockstart`/`blockend` | 2156/2158 | named inclusion block boundaries | 0 | 0 |
-| `buttonicon` | 2321 | which action-button icon to show | 0 | 0 |
-| `countexpr` | 2324 | Lua expression supplying the count | 0 | 0 |
-| `daily` | 2437 | quest is a daily | 0 | 0 |
-| `debug` | 2507 | toggle parser debug (`on`) | 0 | 0 |
-| `delay` | 2161 | linger N seconds after completing/becoming impossible | 0 | 0 |
-| `direct` | 2415 | beeline waypoint within N yd, no travel planning | 0 | 0 |
-| `forceuse` | 2554 | force the use action | 0 | 0 |
-| `from` | 2286 | a location the waypoint avoids originating from | 0 | 0 |
-| `gotonpc` | 2211 | waypoint to a named/role NPC (`vendor`, `repair`, ...) | 0 | 0 |
-| `gotoontaxi` | 2417 | allow the goto to trigger while on a taxi | 0 | 0 |
-| `grouprole` | 2370 | line is for a group role (`TANK or HEALER`) | 0 | 0 |
-| `h`/`hide` | 2401 | hide the line once complete | 0 | 0 |
-| `image` | 2460 | embedded image (commented out in the dispatcher) | 0 | 0 |
-| `important` | 2423 | render with the important marker | 0 | 0 |
-| `killcount` | 2488 | count non-quest kills by name | 0 | 0 |
-| `label` | 2097 | name this step for `|next` jumps | 0 | 0 |
-| `leechsteps` | 1924 | copy steps out of another guide | 0 | 0 |
-| `macro` | 2319 | embedded macro body | 0 | 0 |
-| `map` | 2112 | set the step's map/floor | 0 | 0 |
-| `mapicon` | 2530 | override the map-marker icon | 0 | 0 |
-| `meta` | 2013 | Lua table attached to guide/step/goal | 0 | 0 |
-| `minizone` | 2227 | minizone waypoint hint | 0 | 0 |
-| `model` | 2464 | model display for the step | 0 | 0 |
-| `modeldisplay` | 2330 | model by display id | 0 | 0 |
-| `modelnpc` | 2327 | model by NPC id | 0 | 0 |
-| `more` | 2427 | gather more of the item than listed | 0 | 0 |
-| `nohearth` | 2518 | no hearthstone use for this step | 0 | 0 |
-| `nomodels` | 2468 | suppress model display | 0 | 0 |
-| `nomovieskip` | 2510 | don't skip the movie | 0 | 0 |
-| `nowayinzone` | 2413 | no waypoint if already in the zone | 0 | 0 |
-| `opt` | 2403 | line is optional | 0 | 0 |
-| `optional` | 2405 | skip when the optional-preference is on | 0 | 0 |
-| `ordcount` | 2501 | count ordinal flag (marked unused) | 0 | 0 |
-| `orlogic` | 2165 | Lua expression over an `or` group | 0 | 0 |
-| `outdoors` | 2494 | clear the indoors flag | 0 | 0 |
-| `override` | 2483 | line overrides the normal completion logic | 0 | 0 |
-| `path` | 2237 | authored waypoint path (`follow;loop;ants;coords`) | 0 | 0 |
-| `required` | 2407 | line is required (not skippable) | 0 | 0 |
-| `shared_origin` | 2150 | shared route-origin id | 0 | 0 |
-| `showtext` | 2443 | show the original quest/achievement text | 0 | 0 |
-| `simulate` | 2504 | simulate the payload | 0 | 0 |
-| `step` | 2051 | begin a new step block | 0 | 0 |
-| `stickystart`/`stickystop` | 2028/2039 | open/close a named sticky span | 0 | 0 |
-| `stickyif` | 2361 | sticky step gated by a condition | 0 | 0 |
-| `template` | 2153 | apply a step template | 0 | 0 |
-| `title` | 2101 | step title | 0 | 0 |
-| `travelcfg` | 2513 | per-step travel config (field,value) | 0 | 0 |
-| `travelfor` | 2118 | travel duration hint | 0 | 0 |
-| `updatescript` | 2317 | Lua run each update to supply the count | 0 | 0 |
-| `usebank` | 2540 | count banked items too | 0 | 0 |
+| directive | Parser.lua | meaning | rows | guides | compiled |
+|---|---|---|---|---|---|
+| `goto`/`at`/`fly` | 2201 | set the step's map/floor + a coordinate (`Goal.lua:2603`) | 92004 | 627 | coord columns |
+| `only`/`if` | 2335 | visibility condition, or a bare race/class gate | 3778 | 294 | condition row (`only`) |
+| `sticky` | 2121/2420 | step/line stays active across later steps | 1188 | 1 | `sticky` column |
+| `c` | 2399 | force the line complete now | 981 | 188 | no |
+| `complete`/`condition` | 2305 | custom completion condition (alias `condition`) | 975 | 216 | condition row (`complete`) |
+| `future` | 2425 | quest may not be in the log yet; don't fail on it | 922 | 238 | condition row (`future`) |
+| `or` | 2472 | start/join an `or` group of alternative lines | 781 | 157 | no |
+| `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 | no |
+| `noway` | 2411 | no waypoint at all, even with coords | 683 | 161 | `no_walk` |
+| `n` | 2397 | force the line not complete | 354 | 133 | no |
+| `region` | 2229 | waypoint region hint | 332 | 15 | no |
+| `next` | 2382 | jump target (label or `+N`) after this line | 266 | 75 | no |
+| `usename` | 2546 | display/interact name override (`ParseID`, sets `useid`) | 177 | 38 | no |
+| `noordinal` | 2543 | drop the counting ordinal from the text | 108 | 17 | no |
+| `notinsticky` | 2498 | line is excluded from sticky logic | 56 | 32 | no |
+| `noautoaccept` | 2533 | do not auto-accept while this line shows | 38 | 23 | no |
+| `instant` | 2485 | instant-complete quest; use the title | 12 | 9 | no |
+| `repeatable` | 2440 | quest may be repeated | 10 | 1 | no |
+| `script` | 2315 | run the payload as Lua when the goal is entered | 3 | 3 | no |
+| `tip` | 2446 | tooltip/tactic text (dungeon guides) | 2 | 2 | dungeon `tip` |
+| `noobsolete` | 2429 | never treat the quest/goal as obsolete | 1 | 1 | no |
+| `noautogossip` | 2537 | do not auto-pick gossip | 1 | 1 | no |
+| `indoors` | 2231 | waypoint is indoors (dead second branch at 2491) | 1 | 1 | no |
+| `accountwide` | 2551 | completion check is account-wide | 0 | 0 | no |
+| `autoacceptany` | 2525 | auto-accept any quest in the range | 0 | 0 | no |
+| `autoscript`/`execute` | 2395 | run payload as a Lua action script | 0 | 0 | no |
+| `autoturninany` | 2527 | auto-turn-in any quest in the range | 0 | 0 | no |
+| `avoid` | 2286 | mobs/area to avoid on the waypoint | 0 | 0 | no |
+| `blizztooltip` | 2522 | use the Blizzard tooltip | 0 | 0 | no |
+| `blockstart`/`blockend` | 2156/2158 | named inclusion block boundaries | 0 | 0 | no |
+| `buttonicon` | 2321 | which action-button icon to show | 0 | 0 | no |
+| `countexpr` | 2324 | Lua expression supplying the count | 0 | 0 | no |
+| `daily` | 2437 | quest is a daily | 0 | 0 | no |
+| `debug` | 2507 | toggle parser debug (`on`) | 0 | 0 | no |
+| `delay` | 2161 | linger N seconds after completing/becoming impossible | 0 | 0 | no |
+| `direct` | 2415 | beeline waypoint within N yd, no travel planning | 0 | 0 | no |
+| `forceuse` | 2554 | force the use action | 0 | 0 | no |
+| `from` | 2286 | a location the waypoint avoids originating from | 0 | 0 | no |
+| `gotonpc` | 2211 | waypoint to a named/role NPC (`vendor`, `repair`, ...) | 0 | 0 | no |
+| `gotoontaxi` | 2417 | allow the goto to trigger while on a taxi | 0 | 0 | no |
+| `grouprole` | 2370 | line is for a group role (`TANK or HEALER`) | 0 | 0 | dungeon `role` |
+| `h`/`hide` | 2401 | hide the line once complete | 0 | 0 | no |
+| `image` | 2460 | embedded image (commented out in the dispatcher) | 0 | 0 | no |
+| `important` | 2423 | render with the important marker | 0 | 0 | no |
+| `killcount` | 2488 | count non-quest kills by name | 0 | 0 | no |
+| `label` | 2097 | name this step for `|next` jumps | 0 | 0 | no |
+| `leechsteps` | 1924 | copy steps out of another guide | 0 | 0 | no |
+| `macro` | 2319 | embedded macro body | 0 | 0 | no |
+| `map` | 2112 | set the step's map/floor | 0 | 0 | no |
+| `mapicon` | 2530 | override the map-marker icon | 0 | 0 | no |
+| `meta` | 2013 | Lua table attached to guide/step/goal | 0 | 0 | no |
+| `minizone` | 2227 | minizone waypoint hint | 0 | 0 | no |
+| `model` | 2464 | model display for the step | 0 | 0 | no |
+| `modeldisplay` | 2330 | model by display id | 0 | 0 | no |
+| `modelnpc` | 2327 | model by NPC id | 0 | 0 | no |
+| `more` | 2427 | gather more of the item than listed | 0 | 0 | no |
+| `nohearth` | 2518 | no hearthstone use for this step | 0 | 0 | no |
+| `nomodels` | 2468 | suppress model display | 0 | 0 | no |
+| `nomovieskip` | 2510 | don't skip the movie | 0 | 0 | no |
+| `nowayinzone` | 2413 | no waypoint if already in the zone | 0 | 0 | no |
+| `opt` | 2403 | line is optional | 0 | 0 | no |
+| `optional` | 2405 | skip when the optional-preference is on | 0 | 0 | no |
+| `ordcount` | 2501 | count ordinal flag (marked unused) | 0 | 0 | no |
+| `orlogic` | 2165 | Lua expression over an `or` group | 0 | 0 | no |
+| `outdoors` | 2494 | clear the indoors flag | 0 | 0 | no |
+| `override` | 2483 | line overrides the normal completion logic | 0 | 0 | no |
+| `path` | 2237 | authored waypoint path (`follow;loop;ants;coords`) | 0 | 0 | no |
+| `required` | 2407 | line is required (not skippable) | 0 | 0 | no |
+| `shared_origin` | 2150 | shared route-origin id | 0 | 0 | no |
+| `showtext` | 2443 | show the original quest/achievement text | 0 | 0 | no |
+| `simulate` | 2504 | simulate the payload | 0 | 0 | no |
+| `step` | 2051 | begin a new step block | 0 | 0 | no |
+| `stickystart`/`stickystop` | 2028/2039 | open/close a named sticky span | 0 | 0 | no |
+| `stickyif` | 2361 | sticky step gated by a condition | 0 | 0 | no |
+| `template` | 2153 | apply a step template | 0 | 0 | no |
+| `title` | 2101 | step title | 0 | 0 | no |
+| `travelcfg` | 2513 | per-step travel config (field,value) | 0 | 0 | no |
+| `travelfor` | 2118 | travel duration hint | 0 | 0 | no |
+| `updatescript` | 2317 | Lua run each update to supply the count | 0 | 0 | no |
+| `usebank` | 2540 | count banked items too | 0 | 0 | no |
 
 Never observed in Leveling Guides; listed for completeness: `accountwide`,
 `autoacceptany`, `autoscript`, `autoturninany`, `avoid`, `blizztooltip`,
@@ -295,105 +295,20 @@ accept/turnin.
 `C_CurrencyInfo.GetCurrencyInfo(curid).quantity`). `curmax` (`Parser.lua:802`)
 returns the same record's `maxQuantity`.
 
-## PART B — counts from our compile output
+## What the compiler does
 
-Command (from the repo root; `-I` isolates it, no site packages):
+`compile_guides.py` turns these directives into `bot_guide_step` columns and side-table rows:
 
-```bash
-python3 -I /tmp/zygor_counts508.py /tmp/claude-1000/-home-accoleon-wowmidnight/1b4e9aa7-4fa9-4272-9ccd-4d2e5c44c85f/scratchpad/ids505/final/routes.jsonl
-```
-
-It filters `guide` to those starting with `Leveling Guides` (152 144 rows), counts
-rows and distinct guides per Part-A directive (`|keyword` word-boundary) and per
-Part-A condition function (`name(`). The two tables above are its output, sorted
-by row count; the script is scratch, not committed.
-
-Top 5 directives, rows/guides: `goto` 92004/627, `only` 3778/294, `sticky` 1188/1, `c` 981/188, `complete` 975/216.
-Top 5 conditions: `completedq` 1651/234, `haveq` 1329/161, `subzone` 421/88, `covenantfeature` 252/58, `curcount` 242/64.
-
-## PART C — what we do with each today
-
-### Compiler (`tools/guide-compiler/compile_guides.py`)
-
-The leveling parser is `parse_zygor_steps` (line 774); the dungeon parser
-`parse_zygor_dungeon_steps` (line 1366). The SQL column list is in
-`step_insert_sql` (line 2787) and `finish` (line 2604); `raw` is written only to
-`routes.jsonl`, never to SQL. The markup cleaner is `split_zygor_name`
-(line 2378) with `ZYP_NAME_COUNT_RE`/`ZYP_NAME_COVERED_RE`/`ZYP_BARE_Q_RE`.
-
-| directive | becomes | where |
-|---|---|---|
-| `goto`/`at` | `coord_frame`/`coord_map`/`x`/`y` + `map_id`/`area_id`/`loc_source` (leveling); `world_x`/`world_y`/`floor`/`instance_map` (dungeon) | `parse_zygor_goto` 309, `apply_locations`, `ZYP_GOTO_RE` 55 |
-| `only if`/`if` | a class lock in `bot_guide_class` when it names a known class, else dropped | `ZYP_ONLY_IF_RE` 1961, `derive_guide_classes` 1965 |
-| `noway` | `no_walk` column | `parse_zygor_steps` 889/1590 |
-| `invehicle` | `in_vehicle` column | 896 |
-| `tip` | dungeon `tip` + `guide_text`; leveling only via leftover | 1522, `line_tip` 1007 |
-| `grouprole` | dungeon `role` column | `line_roles` 996 |
-| `scenariogoal`/`scenariostage` | dungeon `outcome_id` only (the stage number and criteria kind are lost) | `ZYP_OUTCOME_RE` 972, `.search` 1339 |
-| `complete`/`condition` | dropped from SQL; may survive in `guide_text` if it landed in a name | `split_zygor_name` 2378 |
-| `future` | dropped (no column) | — |
-| `usename`/`useid` | dropped (no column) | — |
-| `sticky` | dropped (no column) | — |
-| `region`, `notravel`, `or`, `n`, `c`, `next`, `noordinal`, `notinsticky`, `noautoaccept`, `instant`, `repeatable`, `script`, `noobsolete`, `noautogossip`, `indoors` | dropped (no column; `next` includes only the guide-level `next=`) | — |
-| `q` | `quest_id`/`objective_index` | `ZYP_QOBJ_RE` 54, `ZYP_QID_RE` 53 |
-
-`|complete`/`|only if` payloads that are not a class/name therefore live only in
-the JSONL `raw` audit field, or in `guide_text` when `split_zygor_name` kept the
-name's leftover.
-
-### Server (`bots` branch, `git -C trinitycore grep`)
-
-`BotGuideStep` (`BotGuideMgr.h:66`) and the `CHAR_SEL_BOT_GUIDE_STEPS` SELECT
-(`CharacterDatabase.cpp:985`) carry no currency, item-count, condition, `future`
-or use-name column, so most conditions are invisible to the runtime.
-
-| directive | server |
+| directive | becomes |
 |---|---|
-| quest completion (`completedq`, `haveq`, `q`) | server evaluates it: `bot->GetQuestStatus` / `IsQuestRewarded` (`BotQuestMgr.cpp:1176`, `:1353`; the earlier `:1157` cite was only a status-name string) |
-| `sticky` / step active | server evaluates the effect through its step cursor, not a column (`BotQuestMgr.cpp:1718` conditional flattening) |
-| `invehicle` | server evaluates it: `step.InVehicle` causes a skip (`BotQuestMgr.cpp:4258`; field `BotGuideMgr.h:101`, load `BotGuideMgr.cpp:617`) |
-| `scenariogoal`/`scenariostage` | server loads `OutcomeId` (`BotGuideMgr.cpp:615`) but never reads it: **no equivalent** |
-| `complete` (currency) | no guide column; API exists but unused for gating — `Player::GetCurrencyQuantity` (`Player.cpp:7555`, used at `BotArchaeologyMgr.cpp:164`) |
-| `itemcount` | no guide column; API exists but unused for gating — `Player::GetItemCount` (`BotGearMgr.cpp:694`, `BotTravelMgr.cpp:1295`) |
-| `future` | no equivalent |
-| `usename`/`useid` | no equivalent |
-| `only if` (class) | server evaluates it: `bot_guide_class` selects the guide (`BotGuideMgr.cpp:1131`, `:1145`) |
-| `only if` (non-class) | no equivalent |
-| scenario/goal types generally | unknown beyond `OutcomeId`; no `C_Scenario` equivalent found in `src/server/game/Bots` |
+| `goto` | `coord_frame`/`coord_map`/`x`/`y` + `map_id`/`area_id`/`loc_source` (leveling); `world_x`/`world_y`/`floor`/`instance_map` (dungeon) |
+| `q` | `quest_id`/`objective_index` |
+| `only if`, `complete`, `future` | `bot_guide_step_condition` rows (an OR of ANDs per step and role; a test the server cannot evaluate is kept as `unparsed`); an `only if` naming a class also locks the guide in `bot_guide_class` |
+| `sticky` | `sticky` column |
+| `noway` | `no_walk` column |
+| `invehicle` | `in_vehicle` column |
+| `tip`, `grouprole` | dungeon `tip`/`guide_text` and `role` |
+| `scenariogoal`/`scenariostage` | dungeon `outcome_id` only |
 
-## PART D — proposal (design only)
-
-Candidate typed columns for the directives that matter by count. Types are
-`characters.bot_guide_step` DDL sketches; the "server query" is what could
-evaluate the condition against live state.
-
-| candidate column | directive(s) | type | server query | confidence |
-|---|---|---|---|---|
-| `condition_only_raw` | `only if` | `VARCHAR(255) NULL` | none generically; typed sub-columns below | high |
-| `condition_complete_raw` | `complete`/`condition` | `VARCHAR(255) NULL` | none generically | high |
-| `complete_currency_id` + `complete_currency_count` | `complete curcount(id)>=n` | `INT UNSIGNED` ×2 | `character_currency`: `SELECT quantity FROM character_currency WHERE guid=? AND currency=?` | high for `curcount` |
-| `complete_item_id` + `complete_item_count` | `complete itemcount(id)>=n` | `INT UNSIGNED` ×2 | `item_instance` joined to the owner (`owner_guid`); also banking | high |
-| `complete_quest_id` | `complete completedq/haveq/readyq` | `INT UNSIGNED NULL` | `character_queststatus_rewarded` / `character_queststatus` | high |
-| `gate_future` | `future` | `TINYINT(1) NOT NULL DEFAULT 0` | none (compile-time relaxation of "must be in log") | high |
-| `use_name` + `use_id` | `usename`/`useid` | `VARCHAR(120)` + `INT UNSIGNED` | none (display/parse override) | high |
-| `scenario_goal_id` | `scenariogoal` | `INT UNSIGNED NULL` | no server scenario state found | medium |
-| `scenario_stage` | `scenariostage` | `SMALLINT NULL` | no server scenario state found | medium |
-| `in_vehicle` (exists) | `invehicle` | `TINYINT(1)` | `UnitInVehicle`/`UnitOnTaxi` at runtime | high |
-| `only_if_class` / `only_if_race` / `only_if_faction` | `only if` | `TINYINT` ids | guide selection already does class | medium |
-| `condition_only_raw` + a tiny typed parser | remainder of `only if` | `VARCHAR` | server-side Lua is not available; needs a C++ predicate vocabulary | low (design needed) |
-
-Marked uncertain: `scenario_goal_id`/`scenario_stage` (no server-side scenario
-API located), and any generic `condition_*_raw` evaluation (the addon conditions
-are Lua; the server would need a small typed predicate language). A side table
-`bot_guide_step_condition (step_id, kind, arg1, arg2, op)` keyed to the step is
-the alternative to widening `bot_guide_step` for the condition families that do
-not fit a single column.
-
-### Unknown / open
-
-- The addon-side meaning of the `|sticky`/`|or` reach (one guide, 1188 rows) was
-  not traced into goal completion; it is a step-cursor concern, not a column.
-- `curcount` in guide data uses real currency ids, but loot-currency versus
-  honor/valor semantics are not distinguished by the addon.
-- No server path evaluates `OutcomeId` or any scenario/stage state; whether a
-  TrinityCore scenario API exists for it was not found in `src/server/game/Bots`.
+Every other directive is not compiled. The step schema and condition grammar are in
+`tools/guide-compiler/README.md`.

@@ -1,15 +1,15 @@
 # usage
 
-`tools/usage/usage` (stdlib Python, roadmap item 400) meters the Claude plan quota from the status
+`tools/usage/usage` (stdlib Python) meters the Claude plan quota from the status
 line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidnight`) and routes work.
 
 | command | does |
 |---|---|
 | `usage now [--json]` | 5h / weekly percent, resets, reading age (warns on stderr >120 s) |
-| `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed); `start` requires `--route` (item 425) |
-| `usage handback <item>` | add the run-ended snapshot to that item's mark only (item 582; no item = exit 2). `--hook` reads the SubagentStop payload (item from the agent's `.meta.json` description, else its first prompt), `--run-end` is delegate's form; both exit 0 silently on no item, no mark or a main mark |
+| `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed); `start` requires `--route` |
+| `usage handback <item>` | add the run-ended snapshot to that item's mark only (no item = exit 2). `--hook` reads the SubagentStop payload (item from the agent's `.meta.json` description, else its first prompt), `--run-end` is delegate's form; both exit 0 silently on no item, no mark or a main mark |
 | `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run"; after a handback `… (run 5h a→b% wk …, after 5h b→c% wk …)` |
-| `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason (a name's value/basis is derived, item 494) |
+| `usage route <est%\|tooling\|followup\|slice>` | `sonnet` / `deepseek` / `main-only` + reason (a name's value/basis is derived) |
 | `usage estimates [--json]` | the named estimates: value, n, median, p75, max, source (`data`/`fallback`) |
 | `usage pi <session.jsonl>` | `delegate cost: $X, N calls, model M` from a pi session or event log |
 
@@ -19,7 +19,7 @@ The routing rule and its constants are provisional (top of the file): projected 
 below 65 -> sonnet, below 80 -> deepseek, else main-only (the top 20% is the orchestrator's reserve).
 Weekly pace adjusts the fill line: ahead of the linear pace -> 50; 5h reset <60 min away and behind pace -> 75.
 
-### Derived estimates (item 494)
+### Derived estimates
 
 The three named estimates are read from the roadmap master's `item_runs` (read-only, `WOW_ROADMAP_ROOT`
 honored); `usage estimates` prints each one's value, n, median, p75, max and source. Per ITEM:
@@ -38,21 +38,21 @@ mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints
 `delegate cost: ...` from its own event stream (pi runs `--no-session`, so there is no session file).
 The handback is automatic: the `SubagentStop` hook in `.claude/settings.json` and `tools/delegate/delegate`
 run `usage handback --hook`/`--run-end <item>` when a run ends - on that run's own mark only, never
-another open item's (item 582) - so the recorded delta splits the run (start..last run end) from the
+another open item's - so the recorded delta splits the run (start..last run end) from the
 orchestration after it (review, integrate, promote, records). The item's last run end wins; the reading is the
 status line's, up to 30 s old.
 
 Test: `tools/usage/tests/selftest.sh`.
 
-## Run rows (item 423)
+## Run rows
 
 `usage mark <item> start [--route sonnet|haiku|opus|deepseek|main|other] [--model M] [--agent A] [--if-absent]` also stores the status line's
 `cost.total_cost_usd`, `session_id` and `model.id`. `usage delta <item> --json` prints the same run/after
 split as data (`started_at`, `handback_at`, `now`; per phase `h5`, `wk`, `usd`, `duration_s`, `note`) - `usd`
 is only a difference inside one `session_id` (else null, note `session changed`) and a quota window that reset
 is null. `--if-absent` keeps an open mark: `delegate --item N` and the PreToolUse hook (an Agent call naming
-`item N`/`#N`) open marks with it, so a delegated run is marked with no manual step (schema 4 adds `agent`).
-Main-session-only work needs no manual mark either (user 2026-10-09): `usage on-prompt` (UserPromptSubmit)
+`item N`/`#N`) open marks with it, so a delegated run is marked with no manual step.
+Main-session-only work needs no manual mark either: `usage on-prompt` (UserPromptSubmit)
 opens/resumes a `--route main` mark's segment when a prompt names one open item and closes the session's
 other open main segments; `usage on-session-end` (SessionEnd) closes the session's; `handback --main
 [--session S]` does it by hand; a run-end `handback --hook`/`--run-end` never touches a main mark. The status line appends each
@@ -63,7 +63,7 @@ the item, priced from that history.
 unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.
 
-## Per-model tokens (item 572)
+## Per-model tokens
 
 `delta --json` attaches `models` (`[{model_id, input_tokens, output_tokens, cache_read, cache_create, calls,
 partial_calls}]`, most output first) to every phase, read from the Claude Code transcripts under
@@ -77,16 +77,15 @@ matched by neither - its split is the stream's `result.modelUsage` on the delega
 FILE|-` answers a batch of windows (`[{key, item, kind: main|sub, since, until, session?}]` -> `{key:
 [models]}`); `roadmap run backfill-models` uses it.
 
-## Transcript audit (item 447)
+## Transcript audit
 
 `tools/usage/transcript-audit [--days N | --since YYYY-MM-DD] [--top N] [--json]` reads this repo's Claude
 subagent transcripts (`$CLAUDE_CONFIG_DIR/projects/<main-checkout slug>/*/subagents/agent-*.jsonl`) and
 prints where the runs spent wall time and turns: a summary (runs, turns/run, context growth, cache-read
 tokens), tool wall time split into poll/wait loops vs other Bash vs each tool, Bash command families, and
-hook refusals by guard. It is the before/after instrument for build/test friction work; the 2026-10-11
-baseline is in the script's docstring and on roadmap item 447.
+hook refusals by guard. It is the before/after instrument for build/test friction work; the baseline is in the script's docstring.
 
-`--turns` (item 452) adds the turn split: each model call (records grouped by message id - a call with
+`--turns` adds the turn split: each model call (records grouped by message id - a call with
 thinking and parallel tool uses is one turn, not one per record) is classed by the step it takes
 (recover, poll, build, verify, edit, commit, orient, read, say, other) and weighted by the context it
 sends, so turns x context shows which steps cost the most. `--agent wow_slice` keeps one subagent type.
