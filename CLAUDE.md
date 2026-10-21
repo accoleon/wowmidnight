@@ -21,22 +21,16 @@ active slices, open items). Do not re-run those for the human; fetch single reco
 
 ## Reporting and corrections
 
-- **Times to the user are local, labelled PDT** (user 2026-10-13); the live DB's `NOW()` and every roadmap
+- **Times to the user are local, labelled PDT**: the live DB's `NOW()` and every roadmap
   stamp are UTC - convert (UTC-7).
-- **A correction lands where it governs, never in Claude Code's memory** (user 2026-10-19: "why are you
-  storing specification for roadmap items in there instead of the roadmap item?"; item 664: "I keep telling
-  you to update the skills but it does not seem to happen?"). An item's facts go in the item (`record`,
-  `brief`); a rule for slice runs goes in the `<engine>` block of `.claude/agents/wow_slice.md` (and the
-  `.omp/`/`.pi/` copies) plus a trap record; a workflow rule goes in its skill or doc - in the same session.
-  Memory (`~/.claude-personal/.../memory/`) reaches no subagent, tool or other harness.
 
-## Cost routing (user, 2026-10-10: "prefer to use a claude subagent if there is usage remaining, and when the the estimated rate of usage will allow for efficient use before reset. use deepseek only when the estimated usage/rate of usage will hit claude usage limits.")
+## Cost routing
 
-The human is on Claude Max 5x (user, 2026-10-13: upgraded from Pro): Claude tokens are still the budget, a
+The human is on Claude Max 5x. Claude tokens are still the budget, a
 full day of work is the goal. `usage` percentages are of the current plan's windows; the per-run 5h figures
 recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run costs now).
 
-- **Route by quota left and burn rate** (user, 2026-10-10, replacing the deepseek-first default): before
+- **Route by quota left and burn rate** : before
   every delegation or model choice, read `tools/usage/usage now` (5h % + reset, weekly % + reset) and
   `tools/usage/usage route <est>` (`tooling`, `followup`, `slice` or a percent), and say the reading and
   the choice in one line. **Default to a Claude subagent** (`wow_slice`, `wow_tooling`; sonnet when the
@@ -67,12 +61,8 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   reports landed/failed - the drainer itself tells no session); flow in
   `.omp/skills/wow-roadmap/SKILL.md`.
 - **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
-  its expected output, what not to touch. A vague brief costs a second run and a review. A port brief
-  carries the **source map** (file:line and function names in the source core, located by the main
-  session with `rg`), and a follow-up run's brief cites the previous run's hand-back rev (`roadmap brief show N --rev R`)
-  (item 452: late source reads were 14-25% of slice context, and item 448's five runs re-read the same code).
-  A **re-brief** states what the previous run actually did (from its transcript, the slice's logs and the
-  diff, not its hand-back) and what the new brief changes because of it (user 2026-10-19).
+  its expected output, what not to touch. A vague brief costs a second run and a review. the **source map** (file:line and function names in the source core, located by the main
+  session with `rg`)
 - **Every delegated run names its item**: `delegate --item N`, and `item N`/`#N` in an Agent call's description - the
   PreToolUse hook refuses a `delegate` without `--item` and a `wow_*` Agent call without an item. Both open
   the item's mark themselves (`usage mark N start --if-absent --route/--model/--agent`). Main-session-only
@@ -82,18 +72,14 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   marked automatically (`usage handback`, from the `SubagentStop` hook and `delegate`), and every `roadmap record <id>` rewrites the item's
   `pro 5h a→c% … (run …, after …) [mark …]` segment, so the orchestration after the run (review,
   integrate, promote) is counted too; the mark is consumed when the item goes delivered/closed.
-- **`work on N` on a `ready-for-review` item makes this session its critical reviewer** (user 2026-10-18:
-  "the main session is the critical reviewer that will review all relevant evidence/work/output from the
-  dispatched item, seeking to prove that the item is either solved or actually needs better guidance to
-  solve"). The claim (`reviewing`) is a review, not a hand-off: read *all* of it - the hand-back, the diff, the
+- **`work on N` on a `ready-for-review` item makes this session its critical reviewer**:
+  The claim (`reviewing`) is a review, not a hand-off: read *all* of it - the hand-back, the diff, the
   run's own logs/traces/outputs, the evidence set, the acceptance command's real output - and drive it to one
   of two proven verdicts against the item's Done-when: **solved** (every claim traced to raw evidence, baseline
   valid, acceptance unchanged) -> `Approve…`, or **needs better guidance** (name what the brief missed or got
   wrong, with the evidence that shows it) -> `Re-brief` with that guidance. "Looks fine" is not a verdict;
   a claim you could not trace is a finding. Method: `wow-roadmap` skill, step 5.
-  **Assume nothing - not success, not failure** (user 2026-10-18: "the majority of dispatched items seem to be
-  idling in the slice, not doing work, then hallucinating evidence that the reviewer does not review, simply
-  taking it as truth. That needs to stop."). `review`/`failed`, the hand-back, `acceptance: pass` and every
+  **Assume nothing - not success, not failure**: `review`/`failed`, the hand-back, `acceptance: pass` and every
   count in them are the run's *claims*, written by the model under review. Rebuild
   what actually happened from sources the model could not author: the run's transcript (`Transcript:` /
   `## Run timeline` in the hand-back; `~/.cache/wowmidnight/delegate/*-<agent>.jsonl`) - which tool calls
@@ -102,18 +88,15 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   code (`git show`). A number in the evidence that no tool output in the transcript produced is fabricated
   until shown otherwise, and the review says so; a run that mostly waited is reported as such, whatever its
   hand-back says.
-- **Up to 3 slices active at once** (user, 2026-10-13: "have up to 3 slices active/concurrent"); the
-  quota routing above still applies to each launch, and each slice still holds a datadir and three containers.
-- **One item per main session** (user, 2026-10-15, item 458: "Fresh session per item"): every turn
-  re-sends the whole conversation, and turns at >=250k context were 29% of main turns but 57% of main
-  context (`tools/usage/transcript-audit --main --turns`). When an item lands, end the session and start
-  the next item fresh; the roadmap record is the hand-off. Work still running in the background (a slice
-  awaiting review/promote) is the exception - finish it first, then say the session should end.
+- **Up to 3 slices active at once**: The quota routing above still applies to each launch, and each slice 
+  still holds a datadir and three containers.
+- **One item per main session**: every turn re-sends the whole conversation, and turns at >=250k context 
+  were 29% of main turns but 57% of main context (`tools/usage/transcript-audit --main --turns`). When an 
+  item lands, end the session and start the next item fresh; the roadmap record is the hand-off. Work still
+  running in the background (a slice awaiting review/promote) is the exception - finish it first, then say the session should end.
 - **Verify a command by exit status and a grep**, not by reading whole outputs back. That rule is for
-  *your own* commands, never a substitute for **reviewing a delegate's run** (user 2026-10-18, item 687:
-  six runs were approved from counts while the comparison's baseline had been invalid since run 2, and the
-  roadmap record said so). A review opens the run's own outputs - the failing cases, their routes/traces/
-  logs - and re-checks the comparison's **baseline** (is the reference itself measured with today's
-  inputs and fixes?) before reading the run's conclusions or the record's framing; it tests the next
-  hypothesis offline before any rerun (`wow-roadmap` skill, review step). `git show --stat` and the
-  reported evidence lines are where a review starts, not what it is.
+  *your own* commands, never a substitute for **reviewing a delegate's run**. A review opens the run's own 
+  outputs - the failing cases, their routes/traces/logs - and re-checks the comparison's **baseline** 
+  (is the reference itself measured with today's inputs and fixes?) before reading the run's conclusions
+  or the record's framing; it tests the next hypothesis offline before any rerun (`wow-roadmap` skill, review step). 
+  `git show --stat` and the reported evidence lines are where a review starts, not what it is.

@@ -13,8 +13,8 @@ image (`trinitycore/trinitycore:extract-<build>` == the source ref, default `exp
 tools, else `build-trinitycore.sh --no-framework --rev <sha>`; item 535) -> extract (reflink snapshot
 `data.pre-<old build>`, `mapextractor_fast -t 8`, incremental `mmaps_generator_fast` from the snapshot's
 `mmaps/.inputs.tsv`, DB2 layout gate, `jdupes -B` dedupe, fs delta) ->
-`stack.sh template --client-only`. It then prints the manual remainder: the bots rebase is a `wow_slice` job (a
-brief skeleton), `./update-client.sh --check` for lagging
+`stack.sh template --client-only`. It then prints the manual remainder: the bots rebase (`framework/work.sh rebase`
+in the main checkout, then `publish`, the image build and promotion - no slice, no roadmap item; user 2026-10-20), `./update-client.sh --check` for lagging
 constants, promotion, and an explicit `./stack.sh template` for the DB template.
 
 ### 1. TrinityCore code + image — `./update-trinitycore.sh`

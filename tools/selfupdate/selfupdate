@@ -14,7 +14,7 @@
 #                      snapshot, DB2 layout gate, jdupes -B dedupe, fs delta reported)
 #   4 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
 # Step 2 skips whenever step 3 will (the image only serves an extract). Then prints the manual remainder:
-# the bots rebase (a wow_slice job - a brief skeleton is printed; `no rebase due` when
+# the bots rebase (framework/work.sh rebase in the main checkout; `no rebase due` when
 # merge-base bots origin/master is already origin/master),
 # update-client.sh --check for the build-specific constants, and promotion.
 #
@@ -98,11 +98,8 @@ if [ -n "$upstream" ] && [ "$base" = "$upstream" ]; then
     printf '  - bots: on origin/master (%s), no rebase due\n' "$upshort"
 else
 cat <<MSG
-  - bots rebase: a wow_slice job, not the main checkout (update-trinitycore.sh --rebase-bots rebases in
-    place with no conflict handling). Brief skeleton:
-      "item <N>: rebase the bots branch onto origin/master ($upshort) for client build $build.
-       Commit early; evidence under docs/evidence/rebase<N>/;
-       acceptance: worldserver --version == the rebased tip, the startcheck/ready gate, a bot login."
+  - bots rebase: framework/work.sh rebase (resolve any stop, --continue), framework/work.sh publish,
+    ./build-trinitycore.sh, then promote (tools/framework/framework promotion).
 MSG
 fi
 cat <<MSG

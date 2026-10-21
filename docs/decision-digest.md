@@ -1,20 +1,10 @@
-# The decision digest (user preference, recorded 2026-09-29)
+# The decision digest
 
-Extracted verbatim from the pre-compaction [`AGENTS.md`](../AGENTS.md) on 2026-09-30 (lines 63-100 of [`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md)), as the on-demand
-home for detail the compact contract links to. The only edit is the publishing path, which
-moved the same day (`local_sql_fixes/cpp/` -> `framework/`); everything else — every date,
-measurement and trap — is the original text. Exact pre-move bytes:
-[`docs/history/agents-verbatim-2026-09-30.md`](history/agents-verbatim-2026-09-30.md).
-
----
 
 ## Asking the user to decide (the decision-digest format)
 
 **Every open choice that needs the user's call is presented as a batched question digest, never as
-prose buried in a report** — the user asked for this by name (2026-09-29: *"I really like the decision
-digest presentation like this; record this as a preference for this project - all choices/questions
-requiring my decisions should be presented this way. This helps prevent necessary decisions from being
-lost."*). A finished piece of work therefore ends with the work's evidence **and** the next decisions.
+prose buried in a report**. A finished piece of work therefore ends with the work's evidence **and** the next decisions.
 
 The shape:
 
@@ -36,8 +26,7 @@ The shape:
 The first use of the format is item 220's round: ledger `local://lfg220-decisions.md`, answers folded
 into the roadmap master when the round closes.
 
-**Always ask for clarifications (user preference, recorded 2026-10-08).** The user asked by name
-(2026-10-08: *"always ask me for clarifications (note that as my preference)"*): when a task is
+**Always ask for clarifications**: when a task is
 ambiguous, when an assumption would have to be made, or when more than one reasonable reading exists,
 **pose the question in the digest before acting** (delivered through AskUserQuestion —
 see below) rather than choosing silently and proceeding. A
@@ -54,7 +43,7 @@ several turns as "Open for your call: …" instead of being re-posed, which is e
 exists to prevent. A deferred choice stays in the *next* round with its reason attached, and the ledger
 tracks each as presented / answered / deferred so no choice is ever restated as if still open.
 
-## Delivering the digest: AskUserQuestion (2026-10-08; Claude Code since 2026-10-09)
+## Delivering the digest: AskUserQuestion
 
 The digest is delivered **interactively** by Claude Code's built-in AskUserQuestion tool (under pi it
 was `ask_user_question` from `npm:@juicesharp/rpiv-ask-user-question`, the same schema). It renders a
@@ -79,7 +68,7 @@ invocation, and loop only when it exceeds four questions. The answers come back 
 back to the batched text form this file describes.
 
 
-## The live-verification plan question (item 611, 2026-10-16)
+## The live-verification plan question
 
 Every grilling that ends in `dispatch ready` carries one more question: the item's **whole live-verification
 plan** (user 2026-10-16: "Full plan asked"). The drafted plan - each step, its command, its expected output - goes

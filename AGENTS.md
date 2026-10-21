@@ -1,13 +1,12 @@
 # WoW: Midnight — TrinityCore Docker stack + player-bot framework
 
-TrinityCore **master** (12.x / Midnight, live client build **12.1.0.69933**) on Docker Compose, plus a
+TrinityCore **master** (12.x / Midnight) on Docker Compose, plus a
 server-side **player-bot framework** built from the clone's committed `bots` branch and published as the
 thin git bundle `framework/bots.bundle` (distribution/recovery — a build never needs it; `bots` is the
 development branch — the `wow-packaging` skill).
 
 This file is the **contract and the map**: the rules no session may break, and where every detail
-lives. The long-form version it replaced is verbatim in
-[`docs/history/agents-verbatim-2026-09-30.md`](docs/history/agents-verbatim-2026-09-30.md).
+lives.
 
 ## Where to read what (on demand)
 
@@ -66,14 +65,11 @@ after 5); `Bots.log` and `DBErrors.log` roll over at 10 MiB. Search them, don't 
   and `tools/roadmap/roadmap record <id>` are one step, taken without being asked (what `record` sets:
   [`docs/roadmap-format.md`](docs/roadmap-format.md)).
 - **Park a branch an item deliberately leaves un-integrated as `hold/<name>`** (the `wow-packaging` skill).
-- **Restart live to apply a landed fix** (user, 2026-10-14: "I am the only developer and the only person on
-  live"): when a merged fix needs a restart, restart (pre-restart check + the ready+90s watch) rather than a
+- **Restart live to apply a landed fix**: when a merged fix needs a restart, restart (pre-restart check + the ready+90s watch) rather than a
   non-persistent GM workaround or waiting for the next restart. This lifts only the don't-disturb-players
   hesitation; the safety contract still holds.
-- **Simplicity and consistency of the workflow come first** (user, 2026-10-18: "simplicity and consistency
-  of the workflow is paramount, since complex tooling fails far more easily"): prefer the simpler rule or
+- **Simplicity and consistency of the workflow come first**: prefer the simpler rule or
   tool over a new mechanism.
-- **Ask before implementing, through the decision digest** (user, 2026-10-08: "always ask me for
-  clarifications, decisions, and scope out the task before actually implementing"): every choice needing
+- **Ask before implementing, through the decision digest**: every choice needing
   the user's call is a batched AskUserQuestion digest (4 per round, options with the tradeoff, recommended
   marked), never prose buried in a report — [`docs/decision-digest.md`](docs/decision-digest.md).
