@@ -108,6 +108,19 @@ the guide file's faction leaves its line as before (dropped) and is listed in th
 output and `summary.json` (`include_undefined`); `summary.json` also counts `ding_steps`,
 `include_lines_expanded` and `include_rows`.
 
+**An id-less talk line gets its NPC from the block, else from the world data (roadmap item 780).**
+Zygor writes most talk interactions twice: `talk Baros Alexston##79243` names the NPC and
+`Speak with Baros to Build your Garrison |q 34586/1 |goto ...` carries the objective with no id,
+so it compiled to a `talk` row with `npc_id` NULL. Such a row now takes the block's
+`talk ...##<id>`: the only one, else the one whose name the prose contains or shares the most
+words with; a tie stays NULL (`block_ambiguous`). With `--db`, a row still NULL is resolved by
+name before the location fallback: the longest word prefix of its name or prose that
+`creature_template` carries, and among that name's entries the only one, the only one starting
+or ending a quest the step accepts/turns in, the one spawned nearest the step's point within
+300 yd, or the only one spawned on the step's map. How each row was bound is `talk_bound` in
+`routes.jsonl` (not a column); `summary.json` counts them (`talk_bound`) and lists the rows
+still without an `npc_id` (`talk_unbound`).
+
 **`click <gameobject>##<id>` is carried as its own step (roadmap item 103).** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature
 form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads

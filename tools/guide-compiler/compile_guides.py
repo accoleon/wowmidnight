@@ -433,6 +433,56 @@ def parse_zygor_block(lines):
     return qid, obj_index, coords
 
 
+ZYP_TALK_VERBS = ("talk", "speak", "clicknpc")
+# The words a talk line's prose and an NPC name are compared on: `Speak with Elder Shiao`
+# against `Elder Tsulan` / `Elder Shiao` shares one word with the first and two with the second.
+TALK_NAME_STOPWORDS = {"the", "and", "with", "for", "your", "you", "from", "into", "at", "to", "of", "in", "on"}
+
+
+def _name_words(text):
+    return {w for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower())
+            if len(w) > 1 and w not in TALK_NAME_STOPWORDS}
+
+
+def block_talk_npcs(lines):
+    """`npc_id -> name` of the block's `talk <name>##<id>` lines, in block order."""
+    found = {}
+    for s in lines:
+        m = re.match(r"(\w+)\s+(.*)", s)
+        if not m or m.group(1).lower() not in ZYP_TALK_VERBS:
+            continue
+        qm = ZYP_QID_RE.search(s)
+        if qm:
+            found.setdefault(int(qm.group(1)), split_zygor_name(m.group(2).split("##")[0].strip())[0] or "")
+    return found
+
+
+def pick_block_talk_npc(text, talk_npcs):
+    """`(npc_id, how)` an id-less talk line binds to among its block's `talk ...##<id>` lines.
+
+    Zygor writes the interaction twice: `talk Baros Alexston##79243` names the NPC and
+    `Speak with Baros to Build your Garrison |q 34586/1 |goto ...` carries the objective and
+    the point, with no id. The only id in the block is the one (`block`); among several, the
+    one whose whole name the prose contains, else the one sharing the most name words with it
+    (`block_name`). A tie or no shared word is (None, `block_ambiguous`): two same-named entries
+    (`Archmage Khadgar##78558` / `##78423`) or faction alternatives (`Speak With Your Allies`
+    beside `Exarch Yrel` / `Farseer Drek'Thar`) are not guessed at.
+    """
+    if not talk_npcs:
+        return None, None
+    if len(talk_npcs) == 1:
+        return next(iter(talk_npcs)), "block"
+    low = text.lower()
+    whole = [i for i, n in talk_npcs.items() if n and n.lower() in low]
+    if len(whole) == 1:
+        return whole[0], "block_name"
+    words = _name_words(text)
+    scored = sorted(((len(_name_words(n) & words), i) for i, n in talk_npcs.items()), reverse=True)
+    if scored[0][0] > 0 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        return scored[0][1], "block_name"
+    return None, "block_ambiguous"
+
+
 def load_gameobject_index(db_cmd):
     """(entry ids, name -> entries) of `world.gameobject_template`, or None.
 
@@ -898,6 +948,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
         # Item 757: a `home <inn>` line binds at the innkeeper the block's `talk ...##<id>`
         # line names (`talk Trader Yula##85968` / `home Highpass |goto ...`).
         block_talk_npc = None
+        # Item 780: every `talk <name>##<id>` of the block, for its id-less `Speak with ...` lines.
+        talk_npcs = block_talk_npcs(lines)
         travelcfg = block_travelcfg(lines)
         stats["notravel_lines"] += sum(1 for l in lines if ZYP_NOTRAVEL_RE.search(l))
 
@@ -1049,6 +1101,16 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
                 rec["npc_name"], leftover = split_zygor_name(rec["npc_name"])
                 if leftover:
                     rec["guide_text"] = leftover
+            if action == "talk" and rec["npc_id"] is None:
+                # Item 780: `Speak with Baros to Build your Garrison |q 34586/1` carries no id; it
+                # binds to the block's `talk Baros Alexston##79243`. `talk_bound` (not a column)
+                # says how, for audits; a row still unbound gets the world-data name pass.
+                npc, how = pick_block_talk_npc(rest.partition("|")[0], talk_npcs)
+                if npc is not None:
+                    rec["npc_id"] = npc
+                    rec["npc_name"] = talk_npcs[npc] or rec["npc_name"]
+                rec["talk_bound"] = how
+                stats["talk_by_" + (how or "none")] += 1
             # Item 777: a level gate (`Reach Level 86 |ding 86`, bare `ding 50`) is its own `ding`
             # step - the bot grinds to `ding_level` before the next step. It keeps the step's
             # `|goto` when the block has one; with none the runtime grinds where the bot is.
@@ -3851,6 +3913,112 @@ def nearest_on_map(spawns, map_id, x, y):
     return best
 
 
+# How far a same-named creature's spawn may lie from an id-less talk row's point to be the one
+# it means. Wider than the dungeon radius: an open-world `|goto` is often the approach point
+# rather than the NPC's own spot.
+TALK_NAME_SPAWN_RADIUS = 300.0
+
+
+def talk_name_candidates(raw):
+    """The `creature_template` names an id-less talk line may mean, longest first.
+
+    `talk Baine Bloodhoof` names the NPC outright. `Speak with Moz on the Second Floor |q ...`
+    names it inside prose, so every word prefix of what follows `to`/`with` (a leading `the`
+    dropped) is a candidate: `Moz on the Second Floor`, ..., `Moz` (compared case-folded).
+    """
+    m = re.match(r"(\w+)\s+(.*)", raw)
+    if not m:
+        return []
+    head = split_zygor_name(m.group(2).split("##")[0])[0] or ""
+    prose = re.match(r"(?:to|with)\s+(.*)", head, re.I)
+    if not prose:
+        return [head] if head else []
+    words = re.sub(r"^the\s+", "", prose.group(1), flags=re.I).split()
+    return [" ".join(words[:n]).rstrip(".,!") for n in range(min(len(words), 6), 0, -1)]
+
+
+def resolve_talk_npc_names(records, db_cmd):
+    """Item 780: the `npc_id` of the talk rows their block could not bind, from the world data.
+
+    The longest candidate name (`talk_name_candidates`) `creature_template` carries wins. Among
+    its entries, in this order: the only one (`name`); the only one that starts or ends a quest
+    the step accepts or turns in (`name_quest`: `talk Niya` / `turnin Recovering the
+    Animacones##60647`, Niya being one of a dozen entries); the one with a spawn on the step's
+    map nearest its point within TALK_NAME_SPAWN_RADIUS (`name_spawn`); the only one spawned on
+    that map at all (`name_map`). Otherwise (`name_ambiguous`), or with no known name
+    (`name_unknown`), the row stays NULL and is listed in `summary.json`. The point is the row's
+    own or the step's first located row's. Returns the outcome counts, or None if a query failed.
+    """
+    pending = [r for r in records if r.get("action") == "talk" and r.get("npc_id") is None]
+    if not pending:
+        return Counter()
+    step_key = lambda r: (r["source"], r["guide"], r.get("faction"), r["order"])
+    wanted = {step_key(r) for r in pending}
+    step_quests = defaultdict(set)
+    step_point = {}
+    for r in records:
+        k = step_key(r)
+        if k not in wanted:
+            continue
+        if r.get("quest_id") and r.get("action") in ("accept", "turnin", "talk"):
+            step_quests[k].add(r["quest_id"])
+        if r.get("map_id") is not None and r.get("world_x") is not None:
+            step_point.setdefault(k, (r["map_id"], r["world_x"], r["world_y"]))
+    cands = {id(r): talk_name_candidates(r["raw"]) for r in pending}
+    by_name = defaultdict(set)
+    for chunk in _chunks(sorted({c.lower() for cs in cands.values() for c in cs}), 500):
+        found = load_creature_names(db_cmd, chunk)
+        if found is None:
+            return None
+        for n, es in found.items():
+            by_name[n] |= es
+    spawns = load_creature_spawns_chunked(db_cmd, sorted({e for es in by_name.values() for e in es}))
+    givers = load_quest_givers(db_cmd, sorted({q for qs in step_quests.values() for q in qs}))
+    if spawns is None or givers is None:
+        return None
+    counts = Counter()
+    for r in pending:
+        name = next((c for c in cands[id(r)] if c.lower() in by_name), None)
+        if name is None:
+            r["talk_bound"] = "name_unknown"
+            counts["name_unknown"] += 1
+            continue
+        entries = sorted(by_name[name.lower()])
+        k = step_key(r)
+        quest_npcs = set()
+        for q in step_quests.get(k, ()):
+            quest_npcs |= givers.get(q, {}).get("S", set()) | givers.get(q, {}).get("E", set())
+        by_quest = [e for e in entries if e in quest_npcs]
+        point = step_point.get(k)
+        best = None
+        on_map = []
+        if point is not None:
+            map_id, x, y = point
+            for e in entries:
+                d = nearest_on_map(spawns.get(e, ()), map_id, x, y)
+                if d is None:
+                    continue
+                on_map.append(e)
+                if d <= TALK_NAME_SPAWN_RADIUS and (best is None or d < best[0]):
+                    best = (d, e)
+        if len(entries) == 1:
+            how, npc = "name", entries[0]
+        elif len(by_quest) == 1:
+            how, npc = "name_quest", by_quest[0]
+        elif best is not None:
+            how, npc = "name_spawn", best[1]
+        elif len(on_map) == 1:
+            how, npc = "name_map", on_map[0]
+        else:
+            how, npc = "name_ambiguous", None
+        if npc is not None:
+            r["npc_id"] = npc
+            r["npc_name"] = name
+        r["talk_bound"] = how
+        counts[how] += 1
+    return counts
+
+
 def check_giver_positions(records, givers, creature_spawns):
     """Cross-check (i): accept/turnin points against the quest giver's nearest spawn on the map.
 
@@ -3955,6 +4123,13 @@ def apply_locations(args, records, uimap_index):
     unlocated, inherited, open_steps = inherit_locations(records)
     fallback = Counter()
     if getattr(args, "db_given", False):
+        # Before the fallback: a talk row bound here can then be located at its NPC's spawn.
+        talk = resolve_talk_npc_names(records, args.db)
+        if talk is None:
+            print("talk npc name pass skipped: a --db query failed", file=sys.stderr)
+        else:
+            print("id-less talk rows by world-data name:",
+                  ", ".join(f"{k}={talk[k]}" for k in ("name", "name_quest", "name_spawn", "name_map", "name_ambiguous", "name_unknown")))
         data = load_fallback_data(args.db, records)
         if data is None:
             print("location fallback skipped: a --db query failed", file=sys.stderr)
@@ -4024,6 +4199,12 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         "click": dict(stats or {}),
         # Item 777: `#include` names used with no `RegisterInclude` definition -> uses.
         "include_undefined": dict(INCLUDE_MISSING.most_common()),
+        # Item 780: how the id-less talk rows got their `npc_id` (`talk_bound`), and the ones
+        # still without one - each would stop a bot at its step.
+        "talk_bound": dict(Counter(r["talk_bound"] for r in records if r.get("talk_bound")).most_common()),
+        "talk_unbound": [{"guide": r["guide"], "order": r["order"], "faction": r.get("faction"),
+                          "how": r.get("talk_bound"), "raw": r["raw"]}
+                         for r in records if r.get("action") == "talk" and r.get("npc_id") is None],
     }
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
@@ -4036,6 +4217,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               + "".join(f"\n  {n:4} {name}" for name, n in INCLUDE_MISSING.most_common()))
     if stats and stats["ding_steps"]:
         print(f"ding steps (level gates): {stats['ding_steps']}")
+    if summary["talk_bound"]:
+        print("id-less talk rows:", ", ".join(f"{k}={v}" for k, v in summary["talk_bound"].items()),
+              f"-> {len(summary['talk_unbound'])} still without an npc_id (summary.json talk_unbound)")
     print("top actions:", ", ".join(f"{k}={v}" for k, v in by_action.most_common(12)))
     if stats:
         # Item 746: a `|notravel` line no row keeps is one the router never sees as direct.
