@@ -1125,6 +1125,7 @@ def test_gossip_option_without_a_teleport_or_cast_action_is_rejected():
     # the rejected candidate falls through to the next kind (a spellclick creature at the same spot)
     f = gossip_facts(opts)
     f.creatures.add(0, 100.0, 101.0, (9002, frozenset({"spellclick"}), (5555,)))
+    f.spell_targets[5555] = [(1, 0.0, 0.0)]
     got = gossip_edge(f, 'Talk to X "Take me there"')
     assert (got.kind, got.ref_id, got.gossip) == (2, 9002, None)
 
@@ -1157,6 +1158,53 @@ def test_gossip_tables_reach_facts():
     f = DB.build_facts(tables, Db2())
     assert f.gossip_menus[9001] == [7000] and f.gossip_options[7000][0] == (2, "Go", 0)
     assert f.gossip_actions[(9001, 7000, 2)] == {62} and f.script_names == {9001: "npc_y"}
+
+
+def test_gossip_rejection_falls_through_only_to_destination_verified_objects():
+    # item 748 review: a choice title cannot be served by a gameobject with no spell, nor a click spell not in the DB
+    opts = {7000: [(0, "Browse", 0)]}
+    f = gossip_facts(opts)
+    f.gameobjects.add(0, 100.0, 102.0, (244516, None))
+    msg = gossip_edge(f, "Talk to Aerylia and Choose Dalaran")
+    assert msg == "gossip option has no teleport/cast action"
+    f.creatures.add(0, 100.0, 103.0, (9002, frozenset({"spellclick"}), (5555,)))      # click spell not in the DB
+    assert gossip_edge(f, "Talk to Aerylia and Choose Dalaran") == "gossip option has no teleport/cast action"
+    # a GO whose spell lands at the destination is still fine, and a non-choice title still takes the plain GO
+    f.gameobjects.add(0, 100.0, 104.0, (555, 777))
+    f.spell_targets[777] = [(1, 0.0, 0.0)]
+    assert gossip_edge(f, "Talk to Aerylia and Choose Dalaran").ref_id == 555
+    g = gossip_facts(opts)
+    g.gameobjects.add(0, 100.0, 102.0, (244516, None))
+    assert gossip_edge(g, "Click the portal").ref_id == 244516
+
+
+def test_one_object_several_destinations_without_a_verified_spell_is_rejected():
+    from types import SimpleNamespace as NS
+
+    class Res:
+        def resolve(self, node):
+            return node.pt
+
+    def edge(n, dst, title="Click the Portal and enter"):
+        return NS(skip=None, kind_hint="portal", title=title, src=NS(zone="Z", pt=(0, 100.0, 100.0)),
+                  dst=NS(zone="Y", pt=dst), spell=None, item=None, two_way=False, faction=0, cost=0,
+                  src_line="f:%d" % n, text="t%d" % n)
+
+    f = DB.Facts()
+    f.gameobjects.add(0, 100.0, 100.0, (244516, None))                       # no spell: cannot choose a destination
+    edges = [edge(1, (1, 0.0, 0.0)), edge(2, (1, 5000.0, 0.0)), edge(3, (1, 5010.0, 0.0))]
+    out = T.compile_edges(edges, [None] * 3, [()] * 3, Res(), T.Matcher(f, T.Radii(), FakeCG), None)
+    rows, drops = out[0], out[1]
+    assert rows == [] and {d[0] for d in drops} == {"one object, several destinations, no choice"} and len(drops) == 3
+    assert out[2]["emitted_kind:1"] == 0
+    # one destination only (two sources within 50 yd) keeps the rows; a verified spell keeps every destination
+    out = T.compile_edges([edges[1], edges[2]], [None] * 2, [()] * 2, Res(), T.Matcher(f, T.Radii(), FakeCG), None)
+    assert len(out[0]) == 2
+    f = DB.Facts()
+    f.gameobjects.add(0, 100.0, 100.0, (555, 777))
+    f.spell_targets[777] = [(1, 0.0, 0.0), (1, 5000.0, 0.0)]
+    out = T.compile_edges(edges[:2], [None] * 2, [()] * 2, Res(), T.Matcher(f, T.Radii(), FakeCG, ), None)
+    assert len(out[0]) == 2
 
 
 if __name__ == "__main__":

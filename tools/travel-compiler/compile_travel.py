@@ -52,6 +52,8 @@ HINT_KIND = {"portal": 1, "ship": 5, "zeppelin": 6, "tram": 7, "spell": 8, "item
 REF_TYPE = {"creature": 1, "gameobject": 2, "spell": 3, "areatrigger": 4, "item": 5}
 LIBROVER_SUB = Path("Interface/AddOns/ZygorGuidesViewer/Libs-Retail/LibRover-1.0")
 TALK_WORDS = ("talk", "tell", "choose", "gossip", "speak")
+CHOICE_WORDS = TALK_WORDS + ("select",)
+MULTI_DST_YARDS = 50.0           # item 748: destinations closer than this are one destination
 WALK_WORDS = ("walk",)
 
 
@@ -178,9 +180,10 @@ class Radii:
 
 
 class Match:
-    def __init__(self, kind, ref_type, ref_id, spell=None, dst=None, basis="", gossip=None):
+    def __init__(self, kind, ref_type, ref_id, spell=None, dst=None, basis="", gossip=None, verified=True):
         self.kind, self.ref_type, self.ref_id, self.spell, self.dst, self.basis = kind, ref_type, ref_id, spell, dst, basis
         self.gossip = gossip              # kind 4: (MenuID, OptionID) the bot selects
+        self.verified = verified          # False: a gameobject/click creature whose spell does not check the destination
 
 
 # --- gossip option resolution (item 748) ---------------------------------------------------------------------
@@ -299,7 +302,8 @@ class Matcher:
                 if ok is False:
                     rejected += 1
                     continue
-            cands["go"].append((d, Match(1, REF_TYPE["gameobject"], entry, spell, None, "gameobject")))
+            cands["go"].append((d, Match(1, REF_TYPE["gameobject"], entry, spell, None, "gameobject",
+                                         verified=bool(spell) and ok is True)))
         for d, (entry, flags, spells) in self.f.creatures.near(sm, sx, sy, radius):
             if "spellclick" in flags:
                 chosen, verified = None, False
@@ -315,7 +319,8 @@ class Matcher:
                 else:
                     chosen = spells[0] if spells else None
                 cands["click"].append((d, Match(2, REF_TYPE["creature"], entry, chosen, None,
-                                                "spellclick creature" + ("" if verified else " (click spell not in DB)"))))
+                                                "spellclick creature" + ("" if verified else " (click spell not in DB)"),
+                                                verified=verified)))
             elif "gossip" in flags and any(w in tl for w in TALK_WORDS):
                 g = gossip_resolve(self.f, entry, title)
                 if isinstance(g, str):
@@ -339,9 +344,12 @@ class Matcher:
             order = ("gossip", "click", "go", "trig")
         else:
             order = ("go", "click", "trig", "gossip")
+        # item 748: a choice title whose gossip candidate was rejected reaches only destination-verified objects
+        choice = gossip_why and any(w in tl for w in CHOICE_WORDS)
         for key in order:
-            if cands[key]:
-                return min(cands[key], key=lambda t: t[0])[1]
+            pool = [c for c in cands[key] if c[1].verified] if (choice and key in ("go", "click")) else cands[key]
+            if pool:
+                return min(pool, key=lambda t: t[0])[1]
         if dst_unknown:
             return "no areatrigger/portal near the dungeon entrance"
         if gossip_why:
@@ -583,6 +591,7 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
     stats = Counter()
     const_hits = defaultdict(lambda: Counter())   # name -> {'killed': n, 'touched': n}
     basis = Counter()
+    meta = {}                    # id(row) -> (edge, zone, S, match)
 
     def gap_of(e):
         zones = " ".join(n.zone for n in (e.src, e.dst) if n is not None)
@@ -661,7 +670,30 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
             row.gossip_menu_id, row.gossip_option_id = m.gossip
         annotate_ends(row, resolver, e.src, None if (dst_unknown or m.dst) else e.dst)
         rows.append(row)
+        meta[id(row)] = (e, zone, S, m)
         stats["emitted_kind:%d" % kind] += 1
+    # item 748: one object (same kind, ref, source) serving several destinations with no destination-verified spell
+    # per edge cannot choose between them: reject the unverified ones.
+    groups = defaultdict(list)
+    for row in rows:
+        if row.kind in (1, 2) and row.ref_type in (REF_TYPE["gameobject"], REF_TYPE["creature"]):
+            groups[(row.kind, row.ref_type, row.ref_id, row.src)].append(row)
+    gone = set()
+    for grp in groups.values():
+        dsts = []
+        for r in grp:
+            if not any(r.dst[0] == d[0] and dist(r.dst[1], r.dst[2], d[1], d[2]) <= MULTI_DST_YARDS for d in dsts):
+                dsts.append(r.dst)
+        if len(dsts) < 2:
+            continue
+        for r in grp:
+            e, zone, S, m = meta[id(r)]
+            if not m.verified:
+                drop("one object, several destinations, no choice", e, zone, S)
+                gone.add(id(r))
+                stats["emitted_kind:%d" % r.kind] -= 1
+                basis[m.basis] -= 1
+    rows = [r for r in rows if id(r) not in gone]
     return rows, drops, stats, const_hits, basis
 
 
