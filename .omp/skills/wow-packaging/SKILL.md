@@ -150,6 +150,7 @@ wowmidnight/
 │   ├── RoleplayCore/ # same upstream base
 │   ├── Voidspark/ # Playerbot V2 port
 │   ├── stefalwow/ # Chromie Time port source
+│   ├── Trinity-Bots/ # trickerer NPCBots patch repo for TC 3.3.5 (a patch, not a core tree)
 │   └── azerothcore-wotlk/ # the mod-playerbots AzerothCore 3.3.5a fork (branch Playerbot)
 │       └── modules/mod-playerbots/ # the playerbots module, checked out where the fork loads it
 ├── client/ # btrfs reflink of the 12.x client

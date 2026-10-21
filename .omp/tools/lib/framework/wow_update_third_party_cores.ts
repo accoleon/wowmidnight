@@ -1,13 +1,14 @@
 /**
  * wow_update_third_party_cores - refresh the wowmidnight reference mines from their upstreams.
  *
- * This repository keeps seven read-only third-party checkouts for reading, each a clone of
+ * This repository keeps eight read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
  *
  *   third-party-cores/RoleplayCore             github.com/KamiliaBlow/RoleplayCore           master
  *   third-party-cores/Voidspark                github.com/Nasris8583/Voidspark              main
  *   third-party-cores/stefalwow                github.com/stevebone/StefalWoW               master, depth-1
  *   third-party-cores/LrdPsychoChains-WOW-HUB  github.com/psychochaingang/LrdPsychoChains-WOW-HUB  main, depth-1
+ *   third-party-cores/Trinity-Bots             github.com/trickerer/Trinity-Bots            master, depth-1 (a patch repo)
  *   third-party-cores/azerothcore-wotlk        github.com/mod-playerbots/azerothcore-wotlk  Playerbot, depth-1
  *     └── modules/mod-playerbots               github.com/mod-playerbots/mod-playerbots     master, depth-1
  *   third-party-cores/RoleplayCore-12.1-ulatek (no remote)  port/urlatek-12.1 - FROZEN: a local snapshot with
@@ -16,7 +17,7 @@
  * They are gitignored and never built; refreshing one is a `git fetch` plus an update of the
  * branch, and doing that by hand, session after session, is how a one-off script gets written
  * instead. So this is the sanctioned entry point, and it is deliberately not a generic git
- * finder - it knows these five checkouts, their upstream URLs and their branches, checks each
+ * finder - it knows these checkouts, their upstream URLs and their branches, checks each
  * one against them, and touches nothing that does not match:
  *
  *   op=pull (default)    fetch every core, then update the clean, expected ones that are behind
@@ -30,11 +31,11 @@
  * 2026-10-16: a ledger, not ORIG_HEAD, which any later merge/reset in the checkout moves).
  *
  * The update is `git merge --ff-only @{u}`, with one fallback: a depth-1 mirror cannot always
- * prove the ancestry a fast-forward needs (the fetch may bring the new tip alone), and the three
- * shallow clones are exactly that - so there a refusal is followed by `git fetch --depth 1` +
+ * prove the ancestry a fast-forward needs (the fetch may bring the new tip alone), and the
+ * depth-1 clones are exactly that - so there a refusal is followed by `git fetch --depth 1` +
  * `git reset --hard FETCH_HEAD`, which is what a mirror is for. (A `rev-list` count on a shallow
  * clone is meaningless - it reports the whole upstream history as "behind", 46 012 on stefalwow -
- * so those three compare tips instead.) Every update requires: the worktree clean, `origin` the
+ * so the shallow ones compare tips instead.) Every update requires: the worktree clean, `origin` the
  * expected URL, the branch the expected one. A core with local commits, modifications or a
  * different remote is reported and left alone - a human put that there, and discarding it is not
  * this tool's business.
@@ -100,6 +101,13 @@ const CORES: readonly Core[] = [
     name: "mod-playerbots",
     dir: "third-party-cores/azerothcore-wotlk/modules/mod-playerbots",
     url: "https://github.com/mod-playerbots/mod-playerbots.git",
+    branch: "master",
+    depth1: true,
+  },
+  {
+    name: "Trinity-Bots",
+    dir: "third-party-cores/Trinity-Bots",
+    url: "https://github.com/trickerer/Trinity-Bots.git",
     branch: "master",
     depth1: true,
   },
@@ -252,13 +260,13 @@ const factory: CustomToolFactory = (pi) => {
     label: "Update third-party cores",
     description:
       "Update wowmidnight's read-only third-party reference checkouts - " +
-      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,LrdPsychoChains-WOW-HUB,azerothcore-wotlk}, the playerbots " +
+      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,LrdPsychoChains-WOW-HUB,Trinity-Bots,azerothcore-wotlk}, the playerbots " +
       "module checked out under that fork's modules/, and the frozen (no remote, listed only) " +
       "RoleplayCore-12.1-ulatek - instead of hand-rolling git in a session. " +
       "It fetches every checkout and reports branch, upstream, behind/ahead, worktree dirt and " +
       "whether the checkout is still the one this project expects; `pull` (the default) then " +
       "updates the clean, expected ones that are behind (fast-forward, or a depth-1 mirror " +
-      "refresh on the three shallow clones), `status` stops after the report and writes nothing. " +
+      "refresh on the four top-level shallow clones), `status` stops after the report and writes nothing. " +
       "Anything dirty or diverged is reported, never discarded. `core` narrows the run to one of " +
       "them. `mine` lists, per core, the commits of its last pull whose subject is not already in " +
       "trinitycore's bots/origin/master (the fork-only work worth reading). " +
@@ -275,7 +283,7 @@ const factory: CustomToolFactory = (pi) => {
         .string()
         .optional()
         .describe(
-          "Only this checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, LrdPsychoChains-WOW-HUB, " +
+          "Only this checkout - a name or part of one (RoleplayCore, Voidspark, stefalwow, LrdPsychoChains-WOW-HUB, Trinity-Bots, " +
             "azerothcore-wotlk, mod-playerbots, RoleplayCore-12.1-ulatek)",
         ),
       since: pi.zod
