@@ -8,12 +8,11 @@
  */
 
 /**
- * Every file a session loads as guidance: any tracked markdown outside the vendored trees, the omp/pi agent
- * files, and the traps registry. `docs/evidence/` (a set's directory name is its item id) and
- * `local_sql_fixes/` (a live surface) are exempt.
+ * Every file a session loads as guidance: any tracked markdown outside the vendored trees, the agent
+ * files, and the traps registry. `docs/evidence/` (a set's directory name is its item id) is exempt.
  */
 export const GUIDANCE_PATH =
-  /^(?!(?:trinitycore|third-party-cores|client|local_sql_fixes|docs\/evidence)\/)(?:.+\.md|tools\/traps\/registry\.jsonl)$/;
+  /^(?!(?:trinitycore|third-party-cores|client|docs\/evidence)\/)(?:.+\.md|tools\/traps\/registry\.jsonl)$/;
 
 /** The guidance files the lint holds to zero markers: all of them. */
 export const LINTED_PATH = GUIDANCE_PATH;

@@ -3,10 +3,9 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
 /**
- * noise-rules - the ONE implementation of the noise-guard rules, shared by every harness adapter:
- * `.omp/hooks/pre/noise-guard.ts` (oh-my-pi) and `tools/hooks/claude-pretooluse.ts` (Claude Code).
- * Pure functions over a command string or a path; the adapters own only the event shapes.
- * The rules' rationale and measurements are the header of `.omp/hooks/pre/noise-guard.ts`.
+ * noise-rules - the ONE implementation of the noise-guard rules, called by
+ * `tools/hooks/claude-pretooluse.ts` (Claude Code).
+ * Pure functions over a command string or a path; the adapter owns only the event shapes.
  */
 
 /**
@@ -20,7 +19,7 @@ import { join, resolve } from "node:path";
  * `cd trinitycore/src/server && grep -rn pat game/Entities/ --include=*.cpp` was refused although the
  * named path exists. **15 of the 229** recorded scope-blocks of 2026-09-29..10-01 are the two halves
  * of that: 7 named a path under the `cd` target, and 8 were `cd <dir> && grep -rn pat .` over a
- * bounded tree (an addon directory, `dev-tools/quest-ledger`, `.omp/skills`).
+ * bounded tree (an addon directory, `dev-tools/quest-ledger`, `.claude/skills`).
  *
  * A token must contain `/`, must not be absolute and must not be a flag to count; the `statSync` is
  * what separates a real path from a pattern that happens to contain a slash. A token that does not
@@ -81,49 +80,12 @@ function scopedDirs(cmd: string): string[] {
 
 /**
  * `~`/`$HOME`/`${HOME}` expanded the way a shell would, for the `cd` target the scope rule resolves.
- * Added 2026-10-03: the recorded false block was `cd "$HOME" && grep -rln rtk .omp/agent …`, refused
- * because the literal `$HOME` did not resolve and the paths after it could not either.
+ * A literal `$HOME` would not resolve, and neither would the paths after it.
  */
 function expandHome(p: string): string {
   if (p === "~") return homedir();
   if (p.startsWith("~/")) return join(homedir(), p.slice(2));
   return p.replace(/^\$\{?HOME\}?/, homedir());
-}
-
-/**
- * The *effective* command, with the user-global rtk extension's rewrite undone (added 2026-10-03).
- *
- * `~/.omp/agent/extensions/rtk.ts` ("rust token killer") is a `tool_call` handler that mutates a
- * `bash` command to an `rtk <sub>` form before this hook sees it - measured: `cat DBErrors.log`
- * arrives as `rtk read DBErrors.log` and `head -3 f` as `rtk read f --head-lines 3`. A rule keyed on
- * the reader verb (`cat|head|tail|…`) then stops matching, so the verdict depended on whether rtk was
- * installed - the same command was refused without rtk and allowed with it. Matching rules against
- * the denoised native command removes that dependence; rtk's own filtering is unaffected.
- *
- * Only a leading `rtk <sub>` is unwrapped, and only for subs whose name is the native command (rtk
- * declines to rewrite compound commands itself, and those arrive here unchanged).
- */
-function denoise(cmd: string): string {
-  const m = /^rtk\s+([a-z-]+)\s*([\s\S]*)$/.exec(cmd.trim());
-  if (m === null) return cmd;
-  const sub = m[1];
-  const rest = m[2];
-  if (sub === "read") {
-    const ranged = /^(.*?)\s*--(head|tail)-lines\s+(\d+)\s*$/.exec(rest);
-    if (ranged !== null) return `${ranged[2]} -n ${ranged[3]} ${ranged[1]}`;
-    return `cat ${rest.replace(/\s+--(?:head|tail)-lines\s+\d+/g, "").trim()}`;
-  }
-  // The wrappers whose sub name is the native command: `rtk grep -rn pat .` is `grep -rn pat .`, with
-  // rtk only filtering the output. A sub with no such native command (`rtk log`, `rtk json`) is left
-  // alone - unwrapping it would invent a command the rules could misread.
-  if (
-    /^(?:grep|egrep|fgrep|rg|ag|find|ls|tree|git|docker|wc|diff|cat|head|tail|less|more|bat|sed|awk|strings|od|xxd)$/.test(
-      sub,
-    )
-  ) {
-    return `${sub} ${rest}`.trim();
-  }
-  return cmd;
 }
 
 /**
@@ -210,7 +172,7 @@ export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string;
     // Re-measured 2026-10-11 (item 447): since item 318 the runtime trees are symlinks `grep -r` does
     // not follow, so the walk is trinitycore/ (with its .git) and stacks/ - 14.8 s, not 126 GB.
     why: "recursive grep from the repo root takes ~15 s (it walks trinitycore/ with its .git, and stacks/)",
-    cheaper: "`rg <pat> <dir>` (milliseconds), or name a directory: `grep -rn <pat> trinitycore/src/server/game/Bots`, `docs/`, `.omp/skills`",
+    cheaper: "`rg <pat> <dir>` (milliseconds), or name a directory: `grep -rn <pat> trinitycore/src/server/game/Bots`, `docs/`, `.claude/skills`",
   },
   {
     test: (c) => /\b(?:rg|ag)\s+(?:--hidden\s+)?(?:\.\s*)?$/.test(c) || /\brg\s+[^|]*\s\.\s*$/.test(c),
@@ -235,7 +197,7 @@ export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string;
   },
   {
     test: (c) =>
-      /\b(?:cat|less|more|head|tail|bat|strings|xxd|od|rtk\s+read)\b[^|]*DBErrors\.log/.test(c) &&
+      /\b(?:cat|less|more|head|tail|bat|strings|xxd|od)\b[^|]*DBErrors\.log/.test(c) &&
       // ... unless the command redirects or writes a heredoc: appending a doc block that merely
       // quotes the filename is not a read of the firehose.
       !/(?:>>?|<<)/.test(c),
@@ -250,14 +212,13 @@ export const RULES: { test: (cmd: string, cwd?: string) => boolean; why: string;
 ];
 
 
-/** The first rule the (rtk-unwrapped) command trips, or undefined. */
+/** The first rule the command trips, or undefined. */
 export function bashRule(cmd: string, cwd: string = process.cwd()): (typeof RULES)[number] | undefined {
   if (!cmd) return undefined;
-  const effective = denoise(cmd);
-  return RULES.find((rule) => rule.test(effective, cwd));
+  return RULES.find((rule) => rule.test(cmd, cwd));
 }
 
-/** The `why` of the first rule the (rtk-unwrapped) command trips, or undefined. */
+/** The `why` of the first rule the command trips, or undefined. */
 export function bashRefusal(cmd: string): string | undefined {
   return bashRule(cmd)?.why;
 }
@@ -265,7 +226,7 @@ export function bashRefusal(cmd: string): string | undefined {
 /** The cheaper-route sentence every refusal ends with (harness-neutral CLIs only). */
 export const CHEAPER =
   "Cheaper: `grep -rn <pat> <dir>` with an explicit directory (e.g. trinitycore/src/server/game/Bots, " +
-  "docs/, .omp/skills), `grep -c` for a count, `tools/observe/observe <live|slice> logs --grep RE " +
+  "docs/, .claude/skills), `grep -c` for a count, `tools/observe/observe <live|slice> logs --grep RE " +
   "[--match count]` for a whole-file log scan, `./stack.sh logs <slice>` / `--since <epoch>` / " +
   "`--tail N` for container logs, and a file for anything bulky. Ask the user if you really need the raw stream.";
 

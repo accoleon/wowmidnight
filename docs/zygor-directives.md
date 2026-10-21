@@ -34,7 +34,7 @@ dead code.
 | `complete`/`condition` | 2305 | custom completion condition (alias `condition`) | 975 | 216 | condition row (`complete`) |
 | `future` | 2425 | quest may not be in the log yet; don't fail on it | 922 | 238 | condition row (`future`) |
 | `or` | 2472 | start/join an `or` group of alternative lines | 781 | 157 | no |
-| `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 | no |
+| `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 | `notravel` column |
 | `noway` | 2411 | no waypoint at all, even with coords | 683 | 161 | `no_walk` |
 | `n` | 2397 | force the line not complete | 354 | 133 | no |
 | `region` | 2229 | waypoint region hint | 332 | 15 | no |
@@ -83,7 +83,7 @@ dead code.
 | `modeldisplay` | 2330 | model by display id | 0 | 0 | no |
 | `modelnpc` | 2327 | model by NPC id | 0 | 0 | no |
 | `more` | 2427 | gather more of the item than listed | 0 | 0 | no |
-| `nohearth` | 2518 | no hearthstone use for this step | 0 | 0 | no |
+| `nohearth` | 2518 | no hearthstone use for this step | 0 | 0 | `travelcfg` column (`use_hearth=0`) |
 | `nomodels` | 2468 | suppress model display | 0 | 0 | no |
 | `nomovieskip` | 2510 | don't skip the movie | 0 | 0 | no |
 | `nowayinzone` | 2413 | no waypoint if already in the zone | 0 | 0 | no |
@@ -103,7 +103,7 @@ dead code.
 | `stickyif` | 2361 | sticky step gated by a condition | 0 | 0 | no |
 | `template` | 2153 | apply a step template | 0 | 0 | no |
 | `title` | 2101 | step title | 0 | 0 | no |
-| `travelcfg` | 2513 | per-step travel config (field,value) | 0 | 0 | no |
+| `travelcfg` | 2513 | per-step travel config (field,value) | 0 | 0 | `travelcfg` column |
 | `travelfor` | 2118 | travel duration hint | 0 | 0 | no |
 | `updatescript` | 2317 | Lua run each update to supply the count | 0 | 0 | no |
 | `usebank` | 2540 | count banked items too | 0 | 0 | no |
@@ -303,9 +303,11 @@ returns the same record's `maxQuantity`.
 |---|---|
 | `goto` | `coord_frame`/`coord_map`/`x`/`y` + `map_id`/`area_id`/`loc_source` (leveling); `world_x`/`world_y`/`floor`/`instance_map` (dungeon) |
 | `q` | `quest_id`/`objective_index` |
-| `only if`, `complete`, `future` | `bot_guide_step_condition` rows (an OR of ANDs per step and role; a test the server cannot evaluate is kept as `unparsed`); an `only if` naming a class also locks the guide in `bot_guide_class` |
+| `only if`, `complete`, `future` | `bot_condition` rows (owner `guide`, referenced by `only_cond`/`complete_cond`/`future`) (an OR of ANDs per step and role; a test the server cannot evaluate is kept as `unparsed`); an `only if` naming a class also locks the guide in `bot_guide_class` |
 | `sticky` | `sticky` column |
 | `noway` | `no_walk` column |
+| `notravel` | `notravel` column |
+| `travelcfg`, `nohearth` | `travelcfg` column (`field=0` / `field=1` pairs; `nohearth` = `use_hearth=0`) |
 | `invehicle` | `in_vehicle` column |
 | `tip`, `grouprole` | dungeon `tip`/`guide_text` and `role` |
 | `scenariogoal`/`scenariostage` | dungeon `outcome_id` only |

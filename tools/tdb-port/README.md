@@ -256,22 +256,20 @@ tools/tdb-port/tdb-port emit --maps $M --only-entries-from-template-sql /tmp/tem
 
 ### `smart_scripts`: the core's load-time validator, ported (`--skip-smart-scripts` opts out)
 
-The mine's `smart_scripts` rows are written for a different validator (8 067 `SmartAIMgr` ERROR lines when
-booted unfiltered), so the tool applies the core's own rules:
+The mine's `smart_scripts` rows are written for a different validator, so the tool applies the core's own
+rules:
 
 * **the item store is not `item_template`.** `ObjectMgr::LoadItemTemplates` (ObjectMgr.cpp:3358) builds
   `GetItemTemplate`'s store from the client's `ItemSparse` DB2 **and drops every id `Item` does not
-  also have**, so item id 2003 (in `Item.db2`, absent from `ItemSparse.db2`) made the server log
-  `Table 'creature_loot_template' Entry N Item M: item does not exist - skipped` for 763 loot rows.
-  The filter is now `Item ∩ ItemSparse` (plus the `hotfixes` merge), which drops 878 more loot rows and
-  10 more vendor rows.
+  also have** (an id in `Item.db2` but absent from `ItemSparse.db2` logs `Table 'creature_loot_template'
+  Entry N Item M: item does not exist - skipped`). The filter is `Item ∩ ItemSparse` (plus the `hotfixes`
+  merge).
 * **a `link` must name a `SMART_EVENT_LINK` row.** `SmartAIMgr::LoadSmartAIFromDB`
   (SmartScriptMgr.cpp:435-449) logs `Link Event N not found or invalid` for every row whose `link`
   does not name a row of its own `(entryorguid, source_type)` group with `event_type = 61`
-  (`FindLinkedEvent`), and `Link Source Event not found` for a LINK row with no source.  7 196 of the
-  mine's 11 479 rows pointed at an ordinary event row; the port now prunes both directions to a fixed
-  point (`link_dangling` 7 151, `link_orphan` 22), leaving 3 832 rows — and those rows were dead
-  anyway, because `SmartScript::ProcessAction` logs and skips an unresolvable link at runtime.
+  (`FindLinkedEvent`), and `Link Source Event not found` for a LINK row with no source. The port prunes
+  both directions to a fixed point (counters `link_dangling`, `link_orphan`); those rows are dead anyway,
+  because `SmartScript::ProcessAction` logs and skips an unresolvable link at runtime.
 
 The core's other load-time rules are ported too.  `entries` emits
 `smart_scripts` **by default** (`--skip-smart-scripts` is the opt-in to leave them out); each row goes through

@@ -15,8 +15,7 @@ per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**. One 
 degrades quadratically; the *gates* are a small enumerable vocabulary, so the mapping is per rule,
 not per file (some rules are ordinary C++ with multi-branch `if` ladders and must be **refused**).
 
-The refusal-report architecture came from the now-retired
-`tools/rotation-compiler/compile_classcodex.py`: a per-spec **refusal report** (rules seen, rows
+The output is a per-spec **refusal report** (rules seen, rows
 drafted, every refusal with its reason), all-or-nothing per spec; **nothing is applied
 automatically**.
 

@@ -26,15 +26,8 @@ tools/guide-compiler/compile_guides.py \
 Only **Zygor** guides are compiled by default (`--source zygor`). RestedXP
 (`--source rxp` / `all`) is a speed-runner route set the bots do not use; Zygor gives explicit NPC/quest/objective ids that the runtime needs.
 
-| Option | Meaning |
-|---|---|
-| `--client DIR` | `_retail_` dir containing `Interface/AddOns` (default `client/_retail_`) |
-| `--out DIR` | output dir (default `build/guide-routes`) |
-| `--kind leveling\|all` | `leveling` parses only leveling routes (default); `all` parses every guide file |
-| `--coverage` | cross-check extracted quest/NPC ids against the live `world` DB |
-| `--db CMD` | mysql command prefix used by `--coverage` |
-| `--sql` | also emit an importable `routes.sql` (`bot_guide_step`, `bot_dungeon_guide`, `bot_instance_route`) |
-| `--limit N` | stop after N guides (debug) |
+`compile_guides.py --help` is the option reference (`--kind`, `--source`, `--dbc`, `--coverage`,
+`--sql`, `--allow-unresolved`, `--check-report`, ...).
 
 Outputs:
 
@@ -146,10 +139,8 @@ tools/guide-compiler/import-routes.sh --compile
 
 ## Status
 
-The compiler, the `bot_guide_step`/`bot_guide_map` schema and the importer are in place. Zygor-only parsing
-emits 645 guides / 152 325 steps against the 12.1.0.69933 client, and the import loads into
-`characters.bot_guide_step` in ~10 s (idempotent). Coverage: 17 950 of the 17 951 distinct quests exist in
-`world.quest_template`; 100 % of the 20 629 NPC ids in `creature_template`. `BotGuideMgr` selects a route from
+`import-routes.sh --check` reports the imported row counts and `--coverage` the quest/NPC coverage
+against the world DB. `BotGuideMgr` selects a route from
 `bot_guide_map` by race/class/level band, resolves the Zygor zone coordinates and drives `BotQuestMgr` through
 accept/kill/turnin/talk/objective steps, skipping the guide's conditional variants the bot cannot take and timing
 out unsupported steps.
@@ -163,8 +154,7 @@ a dungeon whose UI map hangs off a continent that world map *is* the continent
 Northrend raid to 571). The lookup is: the guide's own `lfgid=` when it carries
 one, else a `_norm_lfg_name` match on the guide's display name and its `|goto`
 zone, over the finder rows that are a **place** — `TypeID = 1` (dungeon) **or
-`TypeID = 2` (raid)**, both with `MapID > 0`. Two details each fixed a measured
-defect:
+`TypeID = 2` (raid)**, both with `MapID > 0`. Two details matter:
 
 * **the raid rows are admitted.** `Icecrown Citadel`'s only finder rows are
   `TypeID = 2` on 631, so excluding them left every raid guide keyed to a

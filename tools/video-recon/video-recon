@@ -801,13 +801,13 @@ def main():
     @click.option("--end", type=float, default=0.0)
     @click.option("--media-dir", type=click.Path(path_type=Path), default=reconlib.MEDIA_DIR, show_default=True)
     def fetch(url, name, start, end, media_dir):
-        """yt-dlp a video (1080p mp4) into the runtime reference-media dir; prints the media.md manifest row."""
+        """yt-dlp a video (1080p mp4) into the runtime reference-media dir; prints the Media manifest row."""
         try:
             m = reconlib.fetch(url, name, start, end, media_dir)
         except (RuntimeError, OSError) as e:
             die(str(e))
         click.echo(("fetch: %s already present, sha matches" if m["skipped"] else "fetch: downloaded %s") % m["file"])
-        click.echo("\nPaste into docs/reference/%s/media.md:\n" % name)
+        click.echo("\nPaste into the Media manifest table of docs/reference/%s.md:\n" % name)
         click.echo(reconlib.MEDIA_HEADER)
         click.echo(reconlib.manifest_row(m))
 

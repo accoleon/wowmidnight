@@ -1,6 +1,5 @@
 /**
- * wow-ui - the human's zero-token views over this repo's CLIs, the Claude Code port of
- * `.omp/extensions/roadmap.ts`.
+ * wow-ui - the human's zero-token views over this repo's CLIs.
  *
  * A slash command's `text` is a transcript row the model also reads, so each command here answers
  * with no `text` and posts the CLI's output as a `system` notice instead: the person sees it, the
@@ -100,7 +99,7 @@ const SUBCOMMANDS: Record<string, Record<string, string>> = {
     dispatch: 'ready|status|launch|end|clear', brief: 'show|set|edit|log|check <num>',
     'next-id': 'the next free item number', check: 'validate the master', vocab: 'the field vocabulary',
   },
-  traps: { list: 'every trap', search: '<re>', show: '<id>', vocab: 'the subsystem vocabulary' },
+  traps: { list: 'every trap', search: '<re>', show: '<id>', vocab: 'the status enum' },
   dispatch: { status: '[num]  the dispatch queue' },
 }
 

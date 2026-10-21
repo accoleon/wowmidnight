@@ -111,8 +111,7 @@ waiter of a `waiting` item, which lists before it - and a P1 umbrella pulls its 
 `--limit`, `--json` compact projection) are the README's. The mutations carry rules worth stating:
 `add` is the **only** create verb (it allocates `num` from `next-id`, defaults `priority` to 3,
 `pointer` to `—` and `date` to today; `--depends-on 12,40` sets its dependencies); `done` requires `--evidence` (a verbatim excerpt)
-and a date and removes the row from the open index in the same operation — there is no tombstone and no
-second place to forget, and it prints the items it left with no open dependency; `record` changes only
+and a date, and it prints the items it left with no open dependency; `record` changes only
 the named fields (`--priority`, `--depends-on` adds, `--no-depends-on` removes). At a landing, `record`
 appends the evidence and artifacts, moves the lifecycle to the stage the work reached (`delivered` once it
 is merged/live), and rewrites `--what` - the item's current goal and next step - from what is true now,
@@ -165,7 +164,8 @@ from — `mark:<start>` (a `usage mark`, written by every `record`), `delegate:<
 is per Claude Code *session*, so `usage` subtracts only within one `session_id` and otherwise stores NULL with
 the note `session changed`). `pro_5h_pct` / `pro_wk_pct` are **quota percentage points** of the plan's windows
 (NULL when a window reset in between). Dollars of Pro quota are derived, never stored: **`cost_rates`**
-(`pro_usd_per_month` = 20, `weeks_per_month` = 4.345; edit with `roadmap rate set <key> <value>`) turn the
+(`pro_usd_per_month`, set to the plan's monthly price with `roadmap rate set pro_usd_per_month <usd>`, and
+`weeks_per_month` = 4.345; `roadmap rate set <key> <value>` edits either) turn the
 weekly percent into `usd_amortized = pro_wk_pct / 100 * pro_usd_per_month / weeks_per_month`; a deepseek row
 contributes its real `usd_api` to the amortized figure, since that money was actually spent.
 
@@ -239,16 +239,18 @@ withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verb
 decides, so the run's `acceptance:` line and `run status` are not gates); the branch exists and its tip is `--sha`/the current tip,
 the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - a dispatched run
 is reviewed before it can land), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
-`work integrate` runs), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
+`tools/framework/framework integration integrate` runs through its backend `framework/work.sh integrate`), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
 the queue daemon, `tools/queue/drain serve`, which `add` starts when none is listening, so a refusal is the CLI's exit 2),
 `queue status
 [--all] [--json]` (+ the daemon's state), `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
 never enqueues: the reviewing session's `queue add` records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item). `tools/queue/drain` lands the queue (`docs/operations.md`).
 
 **`item_verify_plans`** — the
-live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
+live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` = an agent verifies alone: status,
+observe db/console/logs, startcheck, `.wth`; `human` = needs the user in a client), `body` (markdown: the
 steps, each command, its expected output), `created_at`, `source`. Optional: an item gets one only when its
-change does something on live; one without a plan lands straight to `verified`. Written in the grilling with
+change does something on live (bot behaviour, server code, SQL, config; docs, skills and tooling items have none);
+one without a plan lands straight to `verified`. Written in the grilling with
 `vplan set N --verdict V --file F` after the user confirms the whole plan; `vplan check` is the format rule (an
 "expected" always; `auto` also needs numbered `1.` steps - the queue drainer's split - each with a command, fenced
 or backticked); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).

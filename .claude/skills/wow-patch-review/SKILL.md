@@ -1,0 +1,55 @@
+---
+name: wow-patch-review
+description: The review gate for a `slice/*` branch before it is integrated or promoted — the four defect classes to check in its diff. Read when a batch of C++/SQL work is about to land.
+---
+
+### Reviewing a `slice/*` branch before it lands
+
+The gates are `tools/framework/framework integration check`, `promotion check` and the human; this
+skill is the *reader* between them: a bounded, read-only pass over one branch's diff.
+
+**When.** Before the integration replays a batch (`tools/framework/framework integration`), and before
+any slice commit is handed back, when the change touches the four classes below. Not for docs-only work,
+and not for a branch whose acceptance evidence is already live and cited.
+
+**Who.** The main session is the reviewer (CLAUDE.md "Reviewing a run"); it needs no worktree and does
+not run a stack. The diff is `git -C trinitycore diff bots...slice/<name>` (`--name-only` for the file
+list). A check that needs a *running* server is a `wow_slice` job.
+
+**After.** A review that passes ends in the merge queue, not a manual integrate: the findings go to the
+user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
+`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that
+answer; the CLI refuses it unless the tip still equals that SHA; the run's own `acceptance:` line informs
+the review, it does not gate the queue; the item must be claimed while `ready-for-review`), and
+`tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing lock. Nothing is
+enqueued without this step. A failing review is not enqueued; brief the follow-up instead.
+
+### The four classes
+
+1. **Migrations.** The updater orders files by basename and decides per file whether to apply: an id
+   that is not **free and newer** than the newest applied row is skipped *silently* (then the worldserver
+   crash-loops on the missing column); a basename in **two mounted streams** (`sql/updates/<db>/master/`
+   and `local_sql_fixes/<db>/`) aborts the whole update; an **edited already-applied file** re-applies at
+   boot, so an edit ships a new drop id in the same landing. Run the one implementation, do not
+   re-derive, against the slice's own worktree:
+   `tools/sql-migration/wow-sql-migration check --tree stacks/active/<name>/tree --json` (exit 1 = findings).
+2. **Bot config keys.** A `Bot.*` key the code reads must have a line in `configs/bots.d/bots.conf`
+   (`tools/bot-config/wow-bot-config where <Key>`); a key in the conf that nothing reads is also a
+   defect. An unset key WARNs `Missing name …` on every read.
+3. **Patch identity is immutable.** A patch id/number is never renumbered or reused, and no new one is
+   minted: new work is cited by commit subject or sha. `framework/patch-map.tsv` is the frozen vocabulary;
+   `framework/work.sh log` (or `git -C trinitycore log --oneline bots`) is the readable history.
+4. **Live-surface writes.** A slice owns `stacks/active/<name>/` and nothing else: a diff touching
+   `configs/*.conf`, the live `trinitycore/` tree, an applied migration, or root-repo `tools/**`,
+   `dev-tools/**`, `.claude/**`, `docs/**` is out of scope and must be refused, not reviewed. An evidence
+   set the slice commits under its own tree's `docs/evidence/<set>/` is in scope (`docs/dev-stacks.md`).
+
+### What a finding looks like
+
+One entry per finding: `path:line` (or the command) + the observed evidence, and the defect stated as
+the failure it causes. `docs/traps.md` is the subsystem index — cite the trap it matches.
+
+Not findings: style, prose, commit-message polish, naming once it resolves, a restatement of
+`AGENTS.md`, and verification the branch's own evidence already demonstrates (a `characters` row read
+after `saveall`, a log line from the run). If the review finds nothing, say so in one line — an empty
+review is a valid result and must not be padded.

@@ -1,7 +1,6 @@
 # docs/evidence/ — the ROOT repo's evidence sets, and why their rule differs from the tree's
 
-Each directory here is one evidence set of raw tool output (logs, frames, scripts). Reports the user
-asked for are in `docs/reports/`.
+Each directory here is one evidence set of raw tool output (logs, frames, scripts).
 
 **The root repo's evidence sets may commit raw windows; the tree's may not.** The tree's rule — a raw
 `*.log` / `*.png` never lives in git, it is archived outside at `stacks/evidence-archive-<date>/` and
@@ -13,6 +12,7 @@ here, and these are held on purpose:
 | set | windows | why it is kept |
 |---|---|---|
 | `357-archeology/` | png | client acceptance frames |
+| `keyparens/` | sh, lua (the probe recipes) | the client key/click-injection probes (`probe.sh`, `typetests.sh`, ..., `probe-module.lua`) against a slice client |
 | `tools/client-testing/fixtures/screencap/mbai/` | png | a labelled corpus — `tools/client-testing/fixtures/screencap/LABELS.tsv` reads these paths |
 
 The convention is **scoped to the tree, and enforced only for the tree**:

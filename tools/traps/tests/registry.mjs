@@ -126,7 +126,7 @@ const rows = [...records]
 const counts = records.reduce((a, r) => ((a[r.status] = (a[r.status] ?? 0) + 1), a), {});
 const index = `# Traps index
 
-Generated from \`tools/traps/registry.jsonl\` by \`tools/traps/tests/registry.mjs --write\` — do not edit.
+Generated from \`tools/traps/registry.jsonl\` by \`tools/traps/traps render\` — do not edit.
 The narrative for each trap is in [\`traps.md\`](traps.md); this is which guard enforces it and which
 test proves the guard (\`enforced\`), which has a guard but no test yet (\`guard\`), which has no in-repo
 signal to guard and stays prose (\`advisory\`), and which is kept only for the record (\`obsolete\`).
@@ -145,7 +145,7 @@ if (process.argv.includes("--write")) {
   writeFileSync(INDEX, index);
   console.log(`registry: wrote docs/traps-index.md (${records.length} records)`);
 } else if (!existsSync(INDEX) || readFileSync(INDEX, "utf8") !== index) {
-  bad("docs/traps-index.md is out of date — run: bun tools/traps/tests/registry.mjs --write");
+  bad("docs/traps-index.md is out of date — run: tools/traps/traps render");
 }
 
 if (errors.length > 0) {

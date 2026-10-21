@@ -115,22 +115,14 @@ So a `NORMAL` pair is "the mesh connects it", not "a bot will walk it"; a
 `REDUNDANT` link (the two shipped cases below) is exactly that situation — the
 corridor is there and the author added the row for a stepper/spline reason.
 
-## The mesh-access options (cost and risk)
+## The mesh-access layer
 
-`validate_pair` in `navlinks/mesh.py` is the **single mesh-access function**;
-everything else in the package calls only it. The options for what sits behind it:
-
-| option | what it takes | cost / risk |
-|---|---|---|
-| **(a) standalone C++ probe linking Detour** (the reference's `mmap_probe.exe`) | a new CMake target inside `trinitycore/` — which is **gitignored** (`.gitignore:16`) and would be an untracked local patch to a shared fork — linking the vendored Detour at `dep/recastnavigation/` (`DT_POLYREF64` is on in this fork) plus `MMapManager`'s tile loading; then a batch protocol (stdin/stdout, mesh loaded once) for the Python side to drive | **Highest fidelity** (the real `dtNavMeshQuery`), highest cost: a C++ build (which the live A/B forbids for its CPU load), a build artifact outside version control, and a second place that must track `MMAP_VERSION`/Detour changes. Risk: a probe that loads tiles the worldserver has not can crash on half-loaded data — the reference had to wrap Detour in SEH guards (`PlayerbotMovement.h`) after it "crashed the world thread twice within minutes of boot" |
-| **(b) server-side validation** (a console/GM command, or a `dev-tools` driver asking the running server to path) | an RBAC'd command or an existing path driver; **there is none in this tree** — `PathType` is read only inside the server (`Bots/BotDungeonMgr.cpp:1064`, `Bots/BotTravelMgr.cpp:1074`) | **Most authoritative** (it *is* the world thread's own answer) but not offline: it needs a running worldserver, so it cannot gate a generator's write, and it is unusable while an A/B run holds the machine. Also serialises against the bots' own pathing |
-| **(c) log-derived candidates, no offline validation** | nothing; grep the bot logs for the failure classes | **Weakest**: our logs do not carry the coordinates a link needs. Cheap, but it can only ever *rank* suspicion, never validate a pair |
-| **(d) this package: a pure-Python mmap reader** | ~600 lines: the header/verts/polys layout, the `neis` neighbour encoding, the border-direction table and an edge-overlap portal match | **Chosen.** No build, no server, no DB; a bounded run costs milliseconds (measured below). Risk: it is a *reimplementation*, so it must be pinned to the format by tests — and it is, including the exact payload-size identity, the Recast axis transform against shipped authored coordinates, and a border-portal resolution rate |
-
-Chosen: **(d) as the report-mode access layer now,
-with (a) reserved for a future "authoritative yes/no" pass** if a validated route
-set ever needs to be signed off by the real Detour. Nothing above the CLI changes
-when that swap happens.
+`validate_pair` in `navlinks/mesh.py` is the **single mesh-access function**; everything else in
+the package calls only it. It is a pure-Python mmap reader (the header/verts/polys layout, the `neis`
+neighbour encoding, the border-direction table and an edge-overlap portal match): no build, no
+server, no DB. Being a reimplementation, it is pinned to the format by tests: the exact payload-size
+identity, the Recast axis transform against shipped authored coordinates, and a border-portal
+resolution rate.
 
 ## Where the reader's facts come from (all in this tree)
 

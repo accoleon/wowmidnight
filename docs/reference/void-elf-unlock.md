@@ -5,7 +5,7 @@ References for rebuilding the Void Elf unlock chain retail-exact without sniffs.
 An allied race unlock can be done **once per account (warband)**: capturing it needs a brand-new account
 with a level-40+ character, and that account gets exactly one chance. So this content is reconstructed
 from the client's own data (ScenarioStep, CriteriaTree, ConversationLine, hotfixes.broadcast_text), Zygor's
-coordinates, the Wowhead text and the video (timeline in `void-elf-telogrus-timeline.md`). Use them with
+coordinates, the Wowhead text and the video. Use them with
 Zygor's walkthrough
 (`client/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/PetsMounts/ZygorMountsAllianceBFA.lua:576-620`,
 `Guides-Retail/Leveling/StartersAlliance.lua:6384-6427`) and the client/hotfix data.
@@ -65,7 +65,7 @@ Zygor's walkthrough
 | file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
 |---|---|---|---|
 | `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
-| `void-elf-unlock-9-sogHGbDw4.mkv` | https://www.youtube.com/watch?v=9-sogHGbDw4 (manual download; yt-dlp gets 403 without a PO token) | `00cd7abc02c4debb0479b59d8e43fe8694786cb28ce933070065def9f5277917` | 1920x1080, 20:22; level 90 Midnight run, minimap coordinates + chat timestamps; 8:22-16:47 analysed in `void-elf-telogrus-video2.md` |
+| `void-elf-unlock-9-sogHGbDw4.mkv` | https://www.youtube.com/watch?v=9-sogHGbDw4 (manual download; yt-dlp gets 403 without a PO token) | `00cd7abc02c4debb0479b59d8e43fe8694786cb28ce933070065def9f5277917` | 1920x1080, 20:22; level 90 Midnight run, minimap coordinates + chat timestamps |
 - Stage 2 continued (video): the player walks **with** Umbric and Alleria along a short, non-straight
   path to a **cube** (an object with an animation). There Umbric says *"Take this cube, for instance..."*
   (**143646**) and Alleria *"Careful, Umbric. Answers to such mysteries often come at a price."* (**143647**),
@@ -89,7 +89,7 @@ Zygor's walkthrough
   stage: 3-4 hostiles stand between the arrival point and an **already-open void portal/rift** a short
   distance away - **Netherguard Transmogrifier** (126493, 1-2 of them) and **Netherguard Phaseblade**
   (126491); Alleria fights alongside the player. Objective **"0/1 Use the void portal."** (ScenarioStep 3490,
-  tree 62874). Full line/stage timing for stages 3-9: `void-elf-telogrus-timeline.md`.
+  tree 62874).
 - **Follower names are per viewer** (retail): *other players* see the summoned follower under
   its generic template name **"High Elf Ranger"** (130919); the quest-holder sees **"Alleria Windrunner"**.
   Same on other quest lines (e.g. Arator). On relog with the quest still active, "High Elf Ranger" can show for

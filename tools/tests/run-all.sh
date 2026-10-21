@@ -3,7 +3,7 @@
 # run-all.sh — the ONE entry point that runs this repository's guard suite.
 #
 # Why it exists: every guard in this repo already has a selftest (readiness, sql-migration, build
-# source-identity, the `.omp` hooks, the `guards.mjs` fixtures), but nothing ran them together, so a
+# source-identity, the hooks, the `guards.mjs` fixtures), but nothing ran them together, so a
 # guard could be deleted or a fixture could go stale without anyone seeing it — measured 2026-10-03:
 # `framework/tests/guards-fixes.sh` had been failing 5 assertions since `stack.sh` gained a `lib.sh`
 # source, invisibly. This is the deterministic counterpart to `docs/traps.md`: the prose says what is
@@ -150,17 +150,12 @@ SH_ALL=(
     "python3 tools/tests/mmapbench.py"
 )
 BUN_ALL=(
-    .omp/tools/tests/wow_prune_slices.ts
-    .omp/tools/tests/wow_update_third_party_cores.ts
-    .omp/tools/tests/wow_client_surface.ts
-    .omp/hooks/tests/noise-guard.ts
+    tools/framework/tests/wow_prune_slices.ts
+    tools/framework/tests/wow_update_third_party_cores.ts
+    tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
     tools/delegate/tests/delegate.ts
-    .omp/hooks/tests/stack-reaper.ts
-    .omp/hooks/tests/wt-reaper.ts
-    .omp/hooks/tests/slice-hygiene.ts
-    .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
     .pi/extensions/tests/tools.ts
     .pi/extensions/tests/task.ts
@@ -223,14 +218,12 @@ SH_FAST=(
     "python3 tools/tests/mmapbench.py"
 )
 BUN_FAST=(
-    .omp/tools/tests/wow_prune_slices.ts
-    .omp/tools/tests/wow_update_third_party_cores.ts
-    .omp/tools/tests/wow_client_surface.ts
-    .omp/hooks/tests/noise-guard.ts
+    tools/framework/tests/wow_prune_slices.ts
+    tools/framework/tests/wow_update_third_party_cores.ts
+    tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
     tools/delegate/tests/delegate.ts
-    .omp/extensions/tests/roadmap.ts
     .pi/extensions/tests/roadmap.ts
     .pi/extensions/tests/tools.ts
     .pi/extensions/tests/task.ts

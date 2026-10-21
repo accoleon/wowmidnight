@@ -69,9 +69,8 @@ python3 dev-tools/wowdb2/gen_tables.py && python3 dev-tools/wowdb2/gen_tables.py
 
 ## Consumers
 
-* `tools/rotation-compiler/compile_rotations.py` — the SBA rotation data;
-* `tools/gear-compiler/compile_gear.py` — the Zygor stat weights' item coverage;
-* `.omp/tools/wow_db2.ts` — the oh-my-pi tool.
+Every compiler under `tools/` that resolves client data (guide, gear, talent, travel, voidspark,
+video-recon, `rotation-dsl/dslview.py`) imports it; `rg -l wowdb2 tools` is the list.
 
 ## Tests
 

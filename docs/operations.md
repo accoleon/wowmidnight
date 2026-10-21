@@ -22,7 +22,8 @@ tools/status/status  # the whole status set in one call (compose ps, work.sh sta
 ./dev-loop.sh --status              # builder container + artifact state
 ./dev-loop.sh                       # C++ cycle: incremental build, artifact deploy, restart
 ./dev-loop.sh --watch               # ... and again on every source change
-./dev-loop.sh --reset               # drop the builder container + its volumes (docs/build-tooling.md)
+./dev-loop.sh --reset               # drop the builder container + its build directory; the shared
+                                    # ccache stays unless --reset-ccache (docs/build-tooling.md)
 
 # --- logs (bounded reads only; streaming a log is refused by the noise hook) ---
 tools/observe/observe live logs --grep 'RE'                    # the server's own story (Server.log)
@@ -36,7 +37,7 @@ tools/observe/observe live wait --grep 'RE' --from now         # block until a l
 tools/observe/observe live logs --what bnetserver --grep 'RE'  # a container's last --window lines
 # A start or `.reload config` renames each file log to `<name>.log.<stamp>` and opens a new one, and a
 # file appender also rotates at its size cap (10 MB for Bots/DBErrors); `--since-boot` spans the copies.
-# `framework/work.sh promote` prunes duplicates as its last step (content-based dedupe + the 20 newest
+# A promote prunes duplicates as its last step (content-based dedupe + the 20 newest
 # per log); by hand:
 tools/log-retention/prune-logs.sh --dry-run                     # what would go
 tools/log-retention/prune-logs.sh                               # dedupe + keep the 20 newest per log
@@ -154,7 +155,9 @@ yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
 ## Landing through the queue
 
-Every landing - `framework/work integrate|promote`, `tools/isolate/isolate remove`, the drainer - takes one flock,
+Every landing - `tools/framework/framework integration|promotion` (the named surface; `--item N` moves the
+items through the roadmap's transit) and its guard backend `framework/work.sh integrate|promote`,
+`tools/isolate/isolate remove`, the drainer - takes one flock,
 `$RUNTIME_ROOT/locks/landing.lock` (helper `tools/lib/landing_lock.py`; the holder's pid/what/since sit in
 `landing.lock.holder`). A manual landing blocks, printing `waiting for the landing lock (held by pid P: <what>)`;
 `--no-wait` exits 3. Approved heads go through `roadmap queue add N`, run by the session that reviewed the item once the user answered
@@ -172,69 +175,8 @@ install|status|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|dro
 
 ## Source identity and image builds
 
-**The release authority is the clone's committed `refs/heads/bots`.** The image is built from that
-committed revision — never from the working tree — and in framework mode a dirty worktree (modified
-tracked files) is refused on the host **and** in the builder, so `docker compose build` behaves exactly
-like `./build-trinitycore.sh`. A linked worktree is refused too (slice work goes through
-`./dev-loop.sh`), and `--rev <sha>` must name a commit that is on the branch, so a slice branch can never
-be packaged.
-
-**`framework/bots.bundle` is a distribution/recovery export only.** A bare build never reads it, no
-`publish` is required to build an already-committed revision, and a lagging bundle is *reported*
-(`bundle_sync: behind`) rather than refused; `framework/work.sh check` remains the export preflight for
-`publish` / `integrate` / `promote`. Vanilla mode (`--no-framework`, or the upstream revision through
-`--rev`) takes `origin/master` whatever the checkout is on.
-
-`framework/work.sh status|check` reports the branch/bundle/upstream state, and the live stack must report
-the same commit (`docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version`) —
-image == live == branch tip, or the drift is fixed before anything is measured.
-
-### The build surface
-
-`./build-trinitycore.sh` takes `-r`/`--rev <sha>` (must be on `refs/heads/bots`),
-`--json` and `--force-run` (re-execute the builder step against the existing cache mounts).
-`--print-plan` resolves and prints the identity and the build arguments and **writes nothing**;
-`--no-framework` is the vanilla upstream revision. `./update-trinitycore.sh` is not gated on the
-bundle (it reports `bots` drift; `--rebase-bots` rebases it). `./dev-loop.sh --stack <name>` resolves
-`stacks/active/<name>/`, and `--status` prints `mode : development worktree build` plus
-`config : <configure-argv sha>`. Image tags are `:local` + `:<source-short-sha>`.
-
-**The build is persistent and incremental**, not a fresh tree per build: staged sources, objects and the
-CMake cache survive between builds, and packaging stays per build.
-
-**Oracles.** The runtime image carries `/etc/wowmidnight-build-identity`, which names what it was built
-from, and `worldserver --version` prints `<sha> … (bots branch)` with **no `+`** (the tree is clean by
-construction).
-
-**One home for the build detail.** The JSON identity keys, the cache ids and the invalidation rules, the
-flag-by-flag surface, and the non-live smoke / negative-case / isolated-build recipes live in
-[`docs/build-tooling.md`](build-tooling.md) — read it there rather than here, so the implementation
-detail cannot drift between documents.
-
-**Helpers** (root tooling, no per-slice runtime): `tools/build/release-source.sh` (host resolver — the
-authority and the refusals), `tools/build/select-source.sh` (builder-side selection + dirty policy),
-`tools/build/stage-source.sh` (timestamp-preserving staging), `tools/build/release-build.sh` (persistent
-build guard + install + identity), `tools/build/cmake-common.sh` (the shared configure),
-`tools/build/tests/selftest.sh` (git only) and `tools/stack/readiness.sh` (the one
-"wait until a container logs its startup marker" gate, used by `stack.sh`, `dev-loop.sh` and
-`framework/work.sh`, with its own `tools/stack/tests/selftest.sh` against a fake `docker`, including
-the `grep -q` + SIGPIPE trap that made a healthy container read as "not ready").
-`tools/stack/tests/rm-guard.sh` (also against a fake `docker`) holds the other stack
-guard: `stack.sh rm` refuses a worktree with uncommitted work, `--force` discards it, and the
-`--stale` sweep keeps such a stack rather than destroying it (trap `commit-before-reap`).
-All of them are run by one entry point, `./check.sh` (`--fast` is the tier with no docker and no
-runtime trees that the installed pre-commit hook runs; `tools/tests/README.md` lists the suites).
-`docs/traps-index.md` is the generated trap -> guard -> test map.
-
-**Prerequisites:** `trinitycore/` **with its git objects** — the committed branch is the source and
-`cmake/genrev.cmake` stamps the revision from `.git`; `.dockerignore` is an allowlist of **two** trees,
-`trinitycore/**` (sources *and* `.git`) and `tools/build/**`. `bun` is required only by the **gated**
-`framework/work.sh` commands (`check` / `publish` / `integrate` / `promote`) — a bare build does not
-need it.
-
-**Outcomes worth stating without the recipe:** a `--rev` naming a commit that is **not** on the branch is
-refused (a slice branch can never be packaged); a first image build reports `build-action=first-build`, and
-re-running the builder step with `--force-run` reports `incremental` (a plain rerun is a layer-cache hit,
-not a warm rebuild - see [`docs/build-tooling.md`](build-tooling.md)); and `docker compose build` reaches the
-same revision as `./build-trinitycore.sh`. The commands themselves — non-live smoke, the negative case,
-the isolated build, the two oracles — are in [`docs/build-tooling.md`](build-tooling.md).
+The release authority is the clone's committed `refs/heads/bots`: an image is built from that revision,
+never the working tree, and image == live == branch tip (`worldserver --version`, no `+`). The resolver,
+its refusals, the bundle's role, the cache model and the smoke/negative recipes are in
+[`docs/build-tooling.md`](build-tooling.md). `./check.sh` runs every guard's tests (`--fast` is the
+pre-commit tier; `tools/tests/README.md` lists the suites).

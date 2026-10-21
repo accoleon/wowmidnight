@@ -25,18 +25,8 @@ Recover #6# First Aid Kits |q 55122/1 |goto Exile's Reach/0 59.96,79.38
 turnin Murloc Mania##55122 |goto Exile's Reach/0 61.88,82.89
 ```
 
-| Directive | Example | Meaning |
-|---|---|---|
-| `accept <Name>##<npcId>` | `accept Murloc Mania##55122` | accept (id = quest) |
-| `turnin <Name>##<npcId>` | `turnin ...##55122` | turn in (id = quest) |
-| `kill <Name>##<npcId>` | `kill ...##150229` | kill list (id = creature) |
-| `collect …##<itemId> \|q <quest>/<n>` | `collect 4 Tender Boar Ribs##60496 \|q 384/1` | loot objective |
-| `talk <Name>##<npcId>` | `talk Lyssabel Dawnpetal##233063` | interact |
-| `\|goto <Zone>/<map> <x>,<y>` | `\|goto Elwynn Forest/0 53.9,50.6` | move (zone % coords) |
-| `\|q <quest>/<n>` | `\|q 384/1` | objective counter |
-
-Also `condition`, `next`, `stickystart`/`stickyend`, `|usable`, `|gossip`, `|complete`,
-etc. — control flow and cosmetics.
+Every directive and how the compiler treats it: [`docs/zygor-directives.md`](zygor-directives.md); the
+compile/import pipeline: the `wow-bot-goals-questing` skill and `tools/guide-compiler/README.md`.
 
 ### 1.1 Coverage against *this* server's world DB
 
@@ -72,9 +62,8 @@ etc. — control flow and cosmetics.
    grinds nearby mobs, then resumes — the client guide assumes client features TC does not
    model (scenes, conversations, vehicles, some phasing).
 
-5. **One new goal, not a repurposed one.** Keep `BotGoal::Leveling` = "stay with the group
-   leader"; add `BotGoal::Questing` for the route runner. (`Raiding`, `Dungeoning`, `PvPing`
-   reuse the same primitives later.)
+5. **Questing is its own goal.** `BotGoal::Leveling` is "stay with the group leader";
+   `BotGoal::Questing` is the route runner.
 
 ---
 
@@ -85,7 +74,7 @@ etc. — control flow and cosmetics.
                     |
                     v
    +-------------------------------+
-   | tools/guide-compiler (Python) |  offline, run by hand / update-client.sh
+   | tools/guide-compiler (Python) |  offline, run by hand (import-routes.sh --compile)
    |  - parse the guide format     |
    |  - normalise steps            |
    |  - resolve faction/level band |
@@ -111,7 +100,8 @@ etc. — control flow and cosmetics.
 
 ### 3.1 Offline compiler (`tools/guide-compiler/compile_guides.py`)
 
-Parses **Zygor** guides (explicit NPC/quest/objective ids). It:
+Parses **Zygor** guides (explicit NPC/quest/objective ids; RestedXP parses with `--source rxp|all` but the
+bots do not use it). It:
 
 * walks `ZygorGuidesViewer/Guides-Retail/Leveling`;
 * parses each guide into a header (source, group, level band, faction, `next`) + ordered
@@ -121,16 +111,11 @@ Parses **Zygor** guides (explicit NPC/quest/objective ids). It:
 * cross-checks ids against the live `world` DB (`--coverage`) and emits an importable
   `routes.sql` (`--sql`) for `bot_guide_step`.
 
-Run it after every `./update-client.sh` (guides update with the client), then import:
-
-```bash
-tools/guide-compiler/import-routes.sh --compile
-```
-
-`import-routes.sh` applies the committed `bot_guide_step` schema, runs the compiler with
-`--coverage --sql`, and pipes `build/guide-routes/routes.sql` into the live `characters` DB
-(it starts with `TRUNCATE TABLE bot_guide_step;`, so importing is idempotent). The raw SQL
-(licensed guide text) is never committed.
+`./update-client.sh` does not run it: after a client update changes the guides, recompile and import by
+hand with `tools/guide-compiler/import-routes.sh --compile` (it applies the guide schemas, runs the compiler
+with `--kind routes --coverage --sql`, and loads `build/guide-routes/routes.sql` into the `characters` DB of
+`DB_CONTAINER`, default `wowmidnight-db`; `routes.sql` starts with `TRUNCATE`, so a re-import is clean).
+Options and outputs: `tools/guide-compiler/README.md`. The raw SQL (licensed guide text) is never committed.
 
 ### 3.2 Coordinate resolution
 
@@ -206,24 +191,18 @@ Key rules:
 
 ### 3.5a Bot object visibility (core fix)
 
-A socket-less `WorldSession` never sends `CMSG_MOVE_INIT_ACTIVE_MOVER_COMPLETE`, so its
-time-sync queue stays empty; `WorldSession::HandlePlayerLogin` used that queue to set
-`PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME`, and `Player::CanNeverSee` returns `true`
-for every object until it is set:
-
-```cpp
-return !HasPlayerLocalFlag(PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME)
-    || WorldObject::CanNeverSee(obj, ignorePhaseShift);
-```
-
-A bot could path to a creature (`FindNearestCreature` does not check detection) but
-`IsValidAttackTarget` -> `CanSeeOrDetect` was `false`, so auto-attack never swung; the fix
-sets the flag for `IsBotSession()` at login.
+`Player::CanNeverSee` returns `true` for every object until
+`PLAYER_LOCAL_FLAG_OVERRIDE_TRANSPORT_SERVER_TIME` is set, and the core sets it from the time-sync queue that
+`CMSG_MOVE_INIT_ACTIVE_MOVER_COMPLETE` fills - which a socket-less session never sends. Without the flag a bot
+paths to a creature (`FindNearestCreature` does not check detection) but `IsValidAttackTarget` ->
+`CanSeeOrDetect` is `false` and auto-attack never swings, so the framework sets the flag for
+`IsBotSession()` at login.
 
 ### 3.6 Combat
 
-Class rotations come from the rotation DSL (`BotRotationMgr`, `characters.bot_rotation`; the
-`wow-rotation-dsl` skill), not from the client's Single Button Assistant. Looting is `BotLootMgr`.
+Class rotations come from the rotation DSL (`bot_rotations_dsl/` compiled to
+`characters.bot_rotation_strategies`, run by `BotRotationMgr`; the `wow-rotation-dsl` skill), not from the
+client's Single Button Assistant. Looting is `BotLootMgr`.
 
 ### 3.7 Route selection
 
@@ -255,10 +234,5 @@ list), no opcode/packet (`CMSG/SMSG_…ASSISTED…`), no spell/unit/`GCD` hook, 
 `worldserver.conf` option. It is a client feature: the client reads
 `data/dbc/enUS/AssistedCombat.db2` (754 B), `AssistedCombatRule.db2` (48 KB) and
 `AssistedCombatStep.db2` (11 KB) and throttles its own suggestions (the "25 % slower action
-speed"), so nothing server-side needs removing and bots must run the rotation themselves
-(evidence in `tools/rotation-compiler/README.md`).
-
-`tools/rotation-compiler/` compiles the SBA spell priority lists into `characters.bot_rotation`, replayed by
-a server-side `BotRotationMgr`; a hand-authored `bot_rotation_condition` layer (not the client rule engine)
-gates on target, resource, target count and aura/HP thresholds. See the `wow-bot-config` and
-`wow-rotation-dsl` skills.
+speed"), so nothing server-side needs removing and bots run the rotation themselves: the
+`wow-rotation-dsl` skill.

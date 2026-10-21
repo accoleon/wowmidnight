@@ -8,7 +8,7 @@
  *   tools/framework/framework cores       status|pull|mine       [--core NAME] [--since SHA] [--stat]
  *
  * A host, not an implementation: it runs the same concern modules `wow_framework` runs
- * (`.omp/tools/lib/framework/*.ts`, whose gates are `framework/lib/guards.mjs`), with a real process
+ * (`tools/framework/lib/*.ts`, whose gates are `framework/lib/guards.mjs`), with a real process
  * runner in place of the harness. `integrate` and `promote` change the live surface and are the main
  * session's (AGENTS.md safety contract #3; the Claude Code permission rules ask before them).
  * `integrate`/`promote` need `--item` (item 602): the roadmap items they land go integrating -> integrated /
@@ -18,10 +18,10 @@
  */
 import { z } from "zod";
 
-import coresConcern, { OPS as CORES_OPS } from "../../.omp/tools/lib/framework/wow_update_third_party_cores.ts";
-import integrationConcern, { OPS as INTEGRATION_OPS } from "../../.omp/tools/lib/framework/wow_integration.ts";
-import promotionConcern, { OPS as PROMOTION_OPS } from "../../.omp/tools/lib/framework/wow_promotion.ts";
-import pruneConcern, { OPS as PRUNE_OPS } from "../../.omp/tools/lib/framework/wow_prune_slices.ts";
+import coresConcern, { OPS as CORES_OPS } from "./lib/wow_update_third_party_cores.ts";
+import integrationConcern, { OPS as INTEGRATION_OPS } from "./lib/wow_integration.ts";
+import promotionConcern, { OPS as PROMOTION_OPS } from "./lib/wow_promotion.ts";
+import pruneConcern, { OPS as PRUNE_OPS } from "./lib/wow_prune_slices.ts";
 import { boundedOut } from "../lib/bounded-out.ts";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");

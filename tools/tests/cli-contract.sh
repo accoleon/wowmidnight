@@ -12,7 +12,7 @@
 #     `[timed out after Ns]` with a `probes: … timed out` summary. Its hidden `STATUS_EXTRA_PROBE`
 #     (with `STATUS_ONLY_EXTRA=1`) runs ONE command, so the timeout is proven without docker.
 #
-# It also runs the shim's root helper (`.omp/tools/tests/cli_root.ts`) from all three cwds and pins
+# It also runs the shim's root helper (`.pi/extensions/tests/cli_root.ts`) from all three cwds and pins
 # the resolved root to the same path. Docker-free and offline; ~1 s.
 #
 # Usage: tools/tests/cli-contract.sh
@@ -74,7 +74,7 @@ done
 resolved=()
 for i in "${!CWDS[@]}"; do
     dir="${CWDS[$i]}"; cwd_label="${CWD_LABELS[$i]}"
-    run_in "$dir" env EXPECTED_ROOT="$ROOT" "$BUN" "$ROOT/.omp/tools/tests/cli_root.ts"
+    run_in "$dir" env EXPECTED_ROOT="$ROOT" "$BUN" "$ROOT/.pi/extensions/tests/cli_root.ts"
     exit_is "[$cwd_label] shim root helper exits 0" 0 "$RC"
     absent "[$cwd_label] shim root helper has no FAIL" "FAIL" "$OUT"
     line="$(printf '%s\n' "$OUT" | sed -n 's/^ROOT //p' | tail -1)"

@@ -1,6 +1,6 @@
 # Client input isolation: the container owns its own seat
 
-The mechanism behind [`AGENTS.md`](../AGENTS.md)'s client-input rule.
+The mechanism behind the client-input trap ([`traps.md`](traps.md), *Client slice input and rendering*).
 
 ## The rule
 
@@ -91,7 +91,7 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 #    `client.sh read` (the state bar cannot carry x/y/z: 12.x drops secret values).  In a probe recipe
 #    pair it with `.go xyz <x> <y> <z> <mapId>` - the map id is REQUIRED from inside an instance:
 #    without it cs_go.cpp bounds-checks against the player's current map and the command silently does
-#    nothing (this is what a first reading recorded as "z omitted is a no-op").
+#    nothing.
 ```
 
 * **No capability while `client-inputd` should be running** means wine has already destroyed its

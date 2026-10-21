@@ -17,16 +17,16 @@ and is out of your reach: never build, restart or query it.
 <contract>
 AGENTS.md is loaded for you, but here are the rules a slice can actually break:
 - **You own `stacks/active/<slice>/` and nothing else.** Never write the live `configs/*.conf`, the live
-  `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.omp/**`, `.pi/**`, `docs/**` - those are one shared
+  `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.pi/**`, `.claude/**`, `docs/**` - those are one shared
   working copy and a concurrent writer clobbers it. Read them; never edit them.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
   without `--stack`, never `framework/work.sh integrate|publish|promote`, never a live DB write.
-- **A `Bot.*` key the code reads must be added to both the slice's `configs/worldserver.conf` and the
-  tree's `worldserver.conf.dist`, in the same commit** - otherwise the worldserver floods `Missing name`
-  per read. A key the code does not read must not be there.
-- **SQL**: allocate the id with `wow_sql_migration` (`command=next`, `db=<db>`, `stream=tree`,
-  `slug=<slug>`) and validate with `wow_sql_migration` (`command=check`, `tree=stacks/active/<slice>/tree`)
-  before committing. A non-newer id is skipped silently and a duplicated name aborts the update; both
+- **A `Bot.*` key the code reads goes in the slice's `configs/bots.d/bots.conf`** with its value and comment
+  block (a missing key floods `Missing name` on every read), and its `Key = value` goes in the report's
+  **Changes** - the live conf is the main session's. A key the code does not read must not be there.
+- **SQL**: allocate the id with `wow_sql_migration` (`command=next`, `tree=stacks/active/<slice>/tree`,
+  `stack=<slice>`, `db=<db>`, `stream=tree`, `slug=<slug>`) and validate with `wow_sql_migration`
+  (`command=check`, `tree=stacks/active/<slice>/tree`, `stack=<slice>`) before committing. A non-newer id is skipped silently and a duplicated name aborts the update; both
   crash-loop the server. Write the file in `tree/sql/updates/<db>/master/` - your worldserver mounts that
   directory read-only, so `./dev-loop.sh --stack <slice>` (or `--sql`, which is just a restart) applies
   it through the real updater on the next boot. Nothing is hand-applied: read the `updates` row back to prove

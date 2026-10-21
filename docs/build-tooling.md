@@ -262,7 +262,7 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
    failing target the tail of the log still ends in `Built target …`, which reads like a successful
    build. The loop fingerprints the globbed trees (`src`, `cmake`, `CMakeLists.txt`, name set
    only) and **reconfigures by itself** when that set changes; `--configure` still forces
-   it and `--reset` wipes the volumes. The image build has the same guard (it must: it reuses
+   it and `--reset` removes the builder container and the build directory. The image build has the same guard (it must: it reuses
    objects too).
 
 Also worth knowing: the loop never runs `cmake --install` (that would build every target), so the

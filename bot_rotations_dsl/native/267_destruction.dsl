@@ -4,12 +4,8 @@ comment compiled SBA ladder + the config's own combat rules
 hold_tank_swing 0
 out_of_melee_ladder 0
 
-# Imported 2026-09-30 from the live `characters.bot_rotation` / `bot_rotation_condition` rows
-# (strategy 'native': 16 step(s), 1 condition row(s)) by
-# `tools/rotation-compiler/emit_native_dsl.py --write-dsl`.
-# From here this FILE is the source: tune the rules below, then run
-# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows. The importer never
-# overwrites a file that differs from a fresh import - it writes a `.reimport` sibling.
+# Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
+# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
 

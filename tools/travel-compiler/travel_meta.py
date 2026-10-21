@@ -1,6 +1,6 @@
 """Zygor pin, overlay, content_key and gap classes for the travel compiler (item 685).
 
-Contract: docs/librover-port.md section 7 (overlay), section 8 (content key).  No addon text is stored here:
+Contract: docs/librover-port.md section 5 (overlay), section 6 (content key).  No addon text is stored here:
 the pin holds sha256 hashes only, and an overlay row's `expect` is a hash of the original row text.
 """
 
@@ -38,7 +38,7 @@ def sha256_file(path):
 
 
 def normalize(text):
-    """trim, drop the `{title:..}` tag, collapse whitespace runs to one space (docs/librover-port.md section 8)."""
+    """trim, drop the `{title:..}` tag, collapse whitespace runs to one space (docs/librover-port.md section 6)."""
     return re.sub(r"\s+", " ", TITLE_TAG_RE.sub("", text or "")).strip()
 
 

@@ -1,6 +1,6 @@
 # Traps index
 
-Generated from `tools/traps/registry.jsonl` by `tools/traps/tests/registry.mjs --write` — do not edit.
+Generated from `tools/traps/registry.jsonl` by `tools/traps/traps render` — do not edit.
 The narrative for each trap is in [`traps.md`](traps.md); this is which guard enforces it and which
 test proves the guard (`enforced`), which has a guard but no test yet (`guard`), which has no in-repo
 signal to guard and stays prose (`advisory`), and which is kept only for the record (`obsolete`).
@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-79 records: 16 guard, 40 advisory, 23 enforced.
+78 records: 16 guard, 40 advisory, 22 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -22,11 +22,10 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `evidence-raw-window-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `evidence-tree-top-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `integrate-named-integrated` | Log-reading guardrails and work.sh integration | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
-| `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `.omp/hooks/tests/noise-guard.ts` |
-| `rtk-rewrite-defeats-verb-rule` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:denoise` | `.omp/hooks/tests/noise-guard.ts` |
-| `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:expandHome` | `.omp/hooks/tests/noise-guard.ts` |
-| `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `.omp/hooks/tests/noise-guard.ts` |
-| `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `tools/hooks/noise-rules.ts:DBErrors` | `.omp/hooks/tests/noise-guard.ts` |
+| `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `tools/hooks/tests/noise-rules.ts` |
+| `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:expandHome` | `tools/hooks/tests/noise-rules.ts` |
+| `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `tools/hooks/tests/noise-rules.ts` |
+| `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `tools/hooks/noise-rules.ts:DBErrors` | `tools/hooks/tests/noise-rules.ts` |
 | `observe-console-eof-stops-worldserver` | Reading server state, logs and character rows | enforced | `tools/observe/observe:op_console` | `tools/tests/observe-console-eof.sh` |
 | `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
 | `slice-branch-before-rename` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
@@ -34,7 +33,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `migration-duplicate-name` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `migration-edit-reapplies` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `migration-id-free-newer` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
-| `tool-vocabulary-from-the-cli` | Tool authoring in .omp and stub hosts | enforced | `client.sh:ops_json` | `tools/client-testing/tests/selftest.sh` |
+| `tool-vocabulary-from-the-cli` | Tool authoring in .pi and stub hosts | enforced | `client.sh:ops_json` | `tools/client-testing/tests/selftest.sh` |
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
 | `client-input-isolation` | Client slice input and rendering | guard | `docker-compose.yml` | — |
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
@@ -49,7 +48,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `bind-mount-mv-exdev` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `git-clean-deletes-links` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `symlink-copy-H` | Runtime trees, symlinks and relocation | guard | `stack.sh:copy_reflink` | — |
-| `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `.omp/tools/lib/subagent_guard.ts` | — |
+| `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `tools/hooks/claude-pretooluse.ts` | — |
 | `slice-own-tree-sql` | Slice SQL mounts and the updater | guard | `dev-loop.sh` | — |
 | `dungeon-era-chromietime` | Bot rotation ladders and the dungeon finder | advisory | — | — |
 | `lfg-teleport-result-6` | Bot rotation ladders and the dungeon finder | advisory | — | — |
@@ -89,5 +88,5 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `stack-db-no-schema-no-machine-output` | Reading server state, logs and character rows | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `rollback-across-schema-migration` | SQL migration ids, streams and re-apply rules | advisory | — | — |
-| `stub-maxbuffer` | Tool authoring in .omp and stub hosts | advisory | — | — |
-| `tool-module-in-lib` | Tool authoring in .omp and stub hosts | advisory | — | — |
+| `stub-maxbuffer` | Tool authoring in .pi and stub hosts | advisory | — | — |
+| `tool-module-in-lib` | Tool authoring in .pi and stub hosts | advisory | — | — |

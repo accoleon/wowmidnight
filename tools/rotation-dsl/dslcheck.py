@@ -1,20 +1,16 @@
 #!/usr/bin/env python3
-"""A reference parser for the rotation DSL (roadmap item 264 / 267).
+"""A reference parser for the rotation DSL.
 
-The mapper emits DSL *text*; until this file existed nothing verified that the text it emits is
-covered by the grammar the tool documents and the C++ evaluator will implement. It was not:
-`cast_at <id> at victim_info_x` (the position form naming a struct field instead of its owner) was
-in the published spec, and the documented grammar had no production for it - a slice implementing
-the documented grammar would have failed on the artifact, not on its own code.
+The importers emit DSL *text* and the C++ evaluator reads it; this file verifies that every rule is
+covered by the grammar both sides implement.
 
-So the grammar here is **the specification**, executable: `--dsl` runs it over every rule it
+The grammar here is **the specification**, executable: `--dsl` runs it over every rule it
 publishes and refuses a spec whose text it cannot parse, and the C++ evaluator implements the same
 productions. It is strict about *shape* and about *names*: the gate, symbol and set vocabularies
 are declared below (and cross-checked against the engine's own tables by
 `engine_table_disagreements()` / `--check-engine`), so a typo'd gate is refused here rather than at
-load. It used to be permissive about names - and the engine's loader refuses an unknown gate
-all-or-nothing per `(strategy, spec)`, so a typo that passed this parser cost a spec its whole
-rotation at the next boot (measured 2026-09-30).
+load - the engine's loader refuses an unknown gate all-or-nothing per `(strategy, spec)`, so a typo
+that passed this parser would cost a spec its whole rotation at the next boot.
 
     rule    := 'when' expr '->' action
     expr    := ternary
@@ -40,7 +36,7 @@ rotation at the next boot (measured 2026-09-30).
     id      := number | derived
     action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
              | 'cast_at' id 'at' target [empower]
-    empower := 'empower' number                         # item 516: release an empower spell at
+    empower := 'empower' number                         # release an empower spell at
                                                         # rank N (omitted = max); the engine checks
                                                         # the spell is an empower and N is in range
              | 'start_attack' target ('else' target)*
@@ -57,9 +53,8 @@ rotation at the next boot (measured 2026-09-30).
              # … or any gate `dsl_vocab.GATES` declares with kind 'ptr' (`POINTER_GATES`): a
              # pointer-returning gate *names a unit selection*, so one production covers the
              # family's own picks (`lowest_friend`, `cc_target`, the `dispel_*` walks, …)
-             # 'party_member' is native's `bot_rotation_condition.target_type = 3`: the party member
-             # that most needs the step's spell - the party's *tank* whenever it is inside the
-             # rule's band, else the lowest-health member - skipping anyone not actually hurt, who
+             # 'party_member' is the party member that most needs the step's spell - the party's
+             # *tank* whenever it is inside the rule's band, else the lowest-health member - skipping anyone not actually hurt, who
              # already carries the rule's target-aura-missing aura, or who is already the target of
              # a heal in flight. Distinct from 'lowest_ally' (no tank preference, no in-flight
              # skip), and its candidate-side gates filter the *candidate list*, not one picked
@@ -73,7 +68,7 @@ absence means the column's NULL (inherit `Bot.Assist.*`) or default, never a gue
     strategy voidspark
     spec 73
     comment Voidspark tank ladder (warrior Protection)
-    peel_taunt 0
+    hold_tank_swing 0
     out_of_melee_ladder 1
     when knows(355) and ready(355) and untaunted_enemy -> cast 355 untaunted
 

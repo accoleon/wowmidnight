@@ -14,7 +14,7 @@ tools/bot-config/wow-bot-config files                    # which of conf / .dist
 ```
 
 `--root <dir>` (or `$BOT_CONFIG_ROOT`) selects the repo root; `--conf PATH` reads another file;
-`--json` is machine-readable. The omp device is `wow_bot_config` (`.omp/tools/wow_bot_config.ts`).
+`--json` is machine-readable.
 
 ## Why it exists
 

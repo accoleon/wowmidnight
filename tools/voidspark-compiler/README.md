@@ -1,8 +1,8 @@
 # voidspark-compiler — Voidspark's APL family into rotation DSL
 
 A **one-shot importer**, not a build step: it translates the pinned third-party Voidspark APL family into
-the shared rotation DSL and writes the first revision of `bot_rotations_dsl/voidspark/**`. From then on
-the committed `.dsl` is the source (a tuning edit is a `.dsl` edit, and `tools/rotation-dsl/compile_dsl.py`
+the shared rotation DSL and imports into `bot_rotations_dsl/voidspark/`. The committed `.dsl` is the
+source (a tuning edit is a `.dsl` edit, and `tools/rotation-dsl/compile_dsl.py`
 turns it into a `bot_rotation_strategies` row); re-run this tool only when the family moves.
 
 The grammar is the shared one: parser `tools/rotation-dsl/dslcheck.py`, gate vocabulary
@@ -47,7 +47,6 @@ The spell-id oracle is the server's `SpellName` DB2 **including the WDC5 copy ta
 
 ## Target row
 
-One row per (strategy, spec) in `characters.bot_rotation_strategies`: the policy knobs (`threat_ceiling`,
-`threat_ceiling_aoe`, `hold_tank_swing`, `wait_for_attack_ms`, `peel_taunt`, `out_of_melee_ladder`) plus the
-`ladder` column holding the compiled DSL. Resolution is exact `(name, spec)`, then `(name, 0)`, else refuse.
-A schema change ships as a new migration id, never an edit of an applied one.
+One row per (strategy, spec) in `characters.bot_rotation_strategies`; its columns (the policy knobs plus
+`ladder`) and how a row is built and shipped are in `tools/rotation-dsl/README.md` ("What a row is",
+"The pipeline").

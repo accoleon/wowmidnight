@@ -5,30 +5,40 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 
 | directory | command | what it does |
 |---|---|---|
+| `agents/` | `tools/agents/sync-agents --check` | keeps the shared blocks of the `wow_slice` agent files identical to their one source, `tools/agents/shared/NAME.md` |
+| `bench/` | `tools/bench/bench sessions` | baseline cost/context metrics over Claude Code session transcripts (read-only, no model calls) |
 | `bot-config/` | `tools/bot-config/wow-bot-config show Bot.AutoLogin.Max` | a `Bot.*` option from its home `configs/bots.d/bots.conf` (the key's own comment block + value); `where <Key>` finds the C++ read sites |
 | `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | image/dev-loop build plumbing: source staging, persistent build dir, build-marker protocol |
 | `client-testing/` | `python3 tools/client-testing/read-state.py` | decode the addon's encoded state bar (`window-probe.py` checks the client window geometry) |
+| `delegate/` | `tools/delegate/delegate --item N <agent> "<brief>"` | runs one project agent headless on a cheap model (pi + DeepSeek) and prints only its final report |
+| `dungeon-scout/` | `tools/dungeon-scout/dungeon-scout casters` | kickable-caster ranking and tuning audit for a slice's dungeon finders |
+| `framework/` | `tools/framework/framework integration report` | the `bots` framework landing surface: `integration`, `promotion`, `prune`, `cores` |
 | `gear-compiler/` | `tools/gear-compiler/import-gear.sh` | Zygor gear advisor stat weights -> `characters.bot_gear*` |
 | `guide-compiler/` | `tools/guide-compiler/import-routes.sh --compile` | Zygor leveling guides -> `bot_guide_step` quest routes |
+| `isolate/` | `tools/isolate/isolate create <name>` | tooling worktrees at `.claude/worktrees/<name>` on `tooling/<name>`: `create`/`list`/`remove` |
 | `log-retention/` | `tools/log-retention/log-retention run` | rotated worldserver logs: gzip after 1 day, delete after 5, 10 GiB cap (`run`/`install`/`status`; an hourly user timer); `prune-logs.sh` dedupes the runtime logs |
+| `mmapbench/` | `tools/mmapbench/mmapbench --help` | benchmark/profiling harness for `mmaps_generator` against its experiment copy |
 | `observe/` | `tools/observe/observe <live|SLICE> snapshot` | read-only stack view: `snapshot` (readiness/binary/bots/migrations, absent evidence is `missing:<why>`), boot-scoped `logs --since-boot` / byte-cursor `--cursor FILE`, plus `console`/`exec`/`db`/`ready` |
-| `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: validate, render, list, search, done, `vocab` (the closed enums as data) |
-| `rotation-compiler/` | `python3 tools/rotation-compiler/compile_rotations.py` | emits the `build/rotation/` cross-check artifact (no DB rows); the rotation rows come from `tools/rotation-dsl/compile_dsl.py` |
+| `queue/` | `tools/queue/drain status` | the local merge queue's drainer: `run` lands every queued head under the landing lock, `serve` is the daemon |
+| `quest-prereqs/` | `tools/quest-prereqs/quest-prereqs live --help` | classify bot-ledger quest prerequisite heads and emit breadcrumb SQL |
+| `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: `list`, `search`, `show`, `add`, `done`, `record`, `check`, `dispatch`, `vocab` (the closed enums as data) |
 | `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
+| `spawn-scout/` | `tools/spawn-scout/spawn-scout --help` | guide quests whose ender or starter has no spawn anywhere, with candidate spawn SQL from wowhead coords (read-only) |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
 | `status/` | `tools/status/status` | one labelled status/drift snapshot: compose ps, `work.sh status`/`check`, the live `--version`, `stack.sh list`/`live`, `dev-loop --status`; `--quick` drops the slow probes, `--probe NAME[,NAME]` runs only the named ones |
 | `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
 | `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
 | `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
+| `travel-compiler/` | `python3 tools/travel-compiler/compile_travel.py --help` | LibRover instant-travel data -> the `bot_travel_edge` + gate `bot_condition` migration |
 | `traps/` | `tools/traps/traps show <id>` | the trap registry (`registry.jsonl`) + generated `docs/traps-index.md`; query it (`list`/`search`/`show`/`vocab`) without reading `docs/traps.md`; `check`/`render` delegate to the validator `bun tools/traps/tests/registry.mjs [--write]` |
+| `usage/` | `tools/usage/usage now` | Claude plan quota meter and router (`now`, `mark`, `delta`, `route`) |
 | `video-recon/` | `tools/video-recon/video-recon run VIDEO --start 453 --broadcast-sql tdb/TDB_full_hotfixes_*.sql` | retail gameplay video -> reconstruction timeline: whisper speech + OCR of tracker/chat/gossip/zone, matched to `broadcast_text` and `ScenarioStep` |
-| `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> the first-revision rotation DSL |
+| `voidspark-compiler/` | `python3 tools/voidspark-compiler/compile_voidspark.py` | Voidspark APLs -> imports into `bot_rotations_dsl/voidspark/` |
 
 ## CLI convention
 
-Every tool here is a CLI, and the CLIs are the tooling surface (`CLAUDE.md`); the omp/pi `wow_*`
-devices are thin shims over them, not a second implementation.
+Every tool here is a CLI, and the CLIs are the tooling surface (`CLAUDE.md`).
 
 **argv.** The subcommand first, then its flags, then positional arguments: `roadmap show 383`,
 `observe <live|SLICE> logs --grep RE`, `stack.sh new <name> --with-client`. Every CLI answers `--help`

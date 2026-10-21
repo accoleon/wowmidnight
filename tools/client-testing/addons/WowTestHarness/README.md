@@ -21,7 +21,7 @@ WowTestHarnessDB = {
 
 This addon is the **read** half (`/wth ...` + the state bar); the **drive** half is the recorded
 client-action DSL - `./client.sh <slice> client-actions --list`, one verb per line, in
-`tools/client-testing/{actions,tests}/` (`skill://wow-client-slice`, `docs/dev-stacks.md`).
+`tools/client-testing/{actions,tests}/` (the wow-client-slice skill, `docs/dev-stacks.md`).
 
 ## Install / enable
 
@@ -29,7 +29,7 @@ client-action DSL - `./client.sh <slice> client-actions --list`, one verb per li
 `cp -a tools/client-testing/addons/. <files>/Interface/AddOns/`. Required layout there:
 
 ```
-`_retail_/Interface/AddOns/WowTestHarness/{WowTestHarness.toc, Core.lua, Modules/{LFG,Overlay,Screen,UIFrame,Mail}.lua, README.md (not loaded)}`
+`_retail_/Interface/AddOns/WowTestHarness/{WowTestHarness.toc, Core.lua, Modules/{LFG,Overlay,Screen,UIFrame,Mail,RPC}.lua, README.md (not loaded)}`
 ```
 
 Directory, `.toc` and SavedVariables names are all `WowTestHarness`; the client writes
@@ -37,8 +37,8 @@ Directory, `.toc` and SavedVariables names are all `WowTestHarness`; the client 
 client's AddOns list (a fresh copy is on by default); `/wth status` proves it is loaded.
 
 `## Interface: 120105, 120107` — build `12.1.5.70448` reports `120105` (`select(4, GetBuildInfo())`,
-the number its own Blizzard TOCs list); a single `120107` made the client mark the addon INCOMPATIBLE,
-so RPC never loaded and `.wth get` said WTHQ not registered. Keep the client's number in the list.
+the number its own Blizzard TOCs list); a list without it makes the client mark the addon INCOMPATIBLE,
+so RPC never loads and `.wth get` says WTHQ not registered. Keep the client's number in the list.
 
 ## Slash commands
 
@@ -275,11 +275,11 @@ writes one Server.log line per reply.
 
 ```bash
 tools/observe/observe <target> console ".wth get <char> target"   # -> wth req=<id> -> <char> (target)
-tools/observe/observe <target> wait --grep 'WTH reply req=<id> ' --from now
+tools/observe/observe <target> wait --grep 'WTH reply req=<id> ' --from boot
 # INFO WTH reply req=<id> player=<char> ok=1 json={...}
 ```
 
-Secure fixed actions (slice clients only - `addon install --secure` + `launch --mods Interface`, which
+Secure fixed actions (who may run them: the wow-client-rpc skill; `addon install --secure` + `launch --mods Interface`, which
 load `tools/client-testing/secure/WthSecure.lua` untainted inside a copy of a Blizzard file):
 `.wth do <char> target <unitOrName>|cleartarget` (prefix `WTHS`, reply carries `"secure":true`). There is
 no secure eval: `loadstring`/`RunScript` taint even there (measured), so a new protected

@@ -5,8 +5,8 @@ step**: it loads every `.dsl` under that tree, validates each file against the e
 (`tools/rotation-dsl/dslcheck.py`) *and* against its own name, and emits the SQL that adds or
 updates one `characters.bot_rotation_strategies` row per file.
 
-It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) is the one-shot importer live
-today; the native/SBA ladders were imported once. **A tuning edit is a `.dsl` edit**
+It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) is the one-shot importer; the
+native ladders are hand-maintained. **A tuning edit is a `.dsl` edit**
 and this tool is what turns it into a row.
 
 ## The grammar
@@ -77,10 +77,9 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   compares that set against the engine's `GATES[]` rows whose third column is `true` (the
   `ElementField` dispatch `Evaluate` reaches before the scalar path). The declaration is not
   cosmetic: a bare name inside `any`/`count`/`first` is read off the element **only when the
-  engine answers it there**, so a name the family read off a member but the engine has no element
-  case for silently reads the *bot* instead - which is how `role` (a Holy Paladin's Blessing of
-  Sacrifice rung) and `is_casting` (a Shaman's Bloodlust double-cast guard) were dead in two
-  published rungs, and why the cross-check is an invariant rather than a comment.
+  engine answers it there**, so a name the family reads off a member but the engine has no element
+  case for silently reads the *bot* instead - which is why the cross-check is an invariant rather
+  than a comment.
 * **`first(<set>, <expr>)`** is the third aggregate form. Where `any` answers a bool and
   `count` a number, `first` **returns the first element** of the set whose expr holds - a unit, so
   it is accepted in *target* position as well as in an expression atom:
@@ -97,13 +96,13 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * **`cancel_cast`** is an action that interrupts the bot's in-flight cast and
   emits nothing, with no spell id and no target - the counterpart of the family's `e.cancel_cast()`
   (`DoCancelHealForSwap` in 7 specs: Disc/Holy Priest, Mistweaver, Holy Paladin, Resto Druid, …).
-  The engine implements it as `ActionKind::CancelCast` (an engine-slice addition, exactly like
-  `noop`'s `ActionKind::Noop`); the declared side lives here.
+  The engine implements it as `ActionKind::CancelCast` (as `noop` is `ActionKind::Noop`); the
+  declared side lives here.
 * **A pointer gate is a target.** A gate `dsl_vocab.GATES` declares `kind == 'ptr'` is both an
   expression atom (its truthiness, e.g. `lowest_friend`) and a valid action target - `cast 774
   lowest_friend` is the same production as `cast 774 victim`. The parser derives the target set
   from the gate table (`dslcheck.POINTER_GATES`), so a new pointer gate is declared once and both
-  positions accept it; `enemy_without_my_aura` was reclassified `("ptr", 1)` for exactly this.
+  positions accept it.
   `first(<set>, <expr>)` is the one other non-name target (the aggregate bullet above): a fixed
   production, not a table row.
 * **… and it takes its arguments there too**. `cast 527 dispel_candidate(1)`,
@@ -133,7 +132,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   mapping stays with its importer (`tools/voidspark-compiler/aplmap.py`).
 * `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
   the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
-  per `(strategy, spec)` — a typo that got past the parser therefore cost a spec its whole rotation
+  per `(strategy, spec)` — a typo that got past the parser would cost a spec its whole rotation
   at the next boot. The declared vocabulary lives in `dslcheck.py`
   (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `dsl_vocab.GATES` plus the mapper's derived
   names and the quantifier element fields) and
@@ -147,6 +146,32 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   fewer — a call like `has_aura()` otherwise parses and the body answers `Args.empty() ? 0`, i.e. a
   rule that is silently always false. `--check-engine` prints how many gates declare one, so the
   state is visible instead of assumed.
+
+### Spell ids: numbers and derived names
+
+A spell id is normally the literal one the client data carries (`cast 318038`). It may instead be a
+**derived spell** — a name the engine resolves against the bot itself at evaluation time, so one rule
+line serves every class that has the ability:
+
+```
+when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+```
+
+`taunt` is the bot's own class taunt, read from its class-ability data (`SkillLineAbility` rows whose
+spell carries `SPELL_EFFECT_ATTACK_ME`, gated by the ability's own level, lowest id wins). The monk's
+Provoke is the **one documented exception**: its only effect is a bare `SPELL_EFFECT_DUMMY`, and its
+taunt effect is on the script-cast 116189, which is not a class ability — so much the worse for
+discovery, and the reason is in the C++. A derived name is legal wherever an id is: as an action's id
+and as an expression atom (`ready(taunt)`, `knows(taunt)`). A class **without** a taunt resolves it to
+`0`, which every gate (and the cast path) answers false for, so a rule like the one above is inert
+where it cannot apply. The vocabulary is `BotRotationMgr.cpp`'s `DERIVED_SPELLS[]`, and
+`dslcheck.py --check-engine` cross-checks it exactly like the gate table.
+
+**A gate's id is not always the spell its rule casts.** `weapon_imbued(<id>)` asks "does a weapon
+already carry the temporary enchant this spell applies", so it names the spell that *carries* the
+enchant. For the two shaman imbues that is the enchant spell the core script casts (334302 Windfury /
+334294 Flametongue), not the imbue itself: 33757 and 318038 are a bare `SPELL_EFFECT_DUMMY` with no
+relation in the data to their enchant, so the ladder names it.
 
 ## Usage
 
@@ -171,8 +196,8 @@ tools/rotation-dsl/dslview.py native/70 --rules [--ids] [--repeats]             
 | `--check` | compile to a temporary file, diff it against `--out`, and re-read the emitted SQL |
 | `--quiet` | no per-row listing (and no empty-ladder note); refusals and the diff still print |
 
-Exit code **1** on any refusal or on a `--check` difference; **0** otherwise. The SQL is generated
-local data (like `build/rotation/native_dsl.sql`) - it is not committed; the `.dsl` is.
+Exit code **1** on any refusal or on a `--check` difference; **0** otherwise. The `--out` file is
+local; what is committed is the `.dsl` and the migration the SQL is copied into (the pipeline).
 
 ## What a row is
 
@@ -188,16 +213,17 @@ order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are 
 | `threat_ceiling_aoe` | `threat_ceiling_aoe` | `NULL` — inherit `Bot.Assist.ThreatCeilingAoe` |
 | `hold_tank_swing` | `hold_tank_swing` | `0` (the column's `DEFAULT`) |
 | `wait_for_attack_ms` | `wait_for_attack_ms` | `NULL` — inherit `Bot.Assist.WaitForAttack` |
-| `peel_taunt` | `peel_taunt` | `0` |
 | `out_of_melee_ladder` | `out_of_melee_ladder` | `0` |
 | — | `ladder` | the file's rules, one per line; never NULL |
 
-The DDL is in `tools/voidspark-compiler/README.md` ("The target row"); the compiler itself does not
-carry a second copy. It does check the two widths the server would otherwise truncate or reject:
+The DDL is the migration
+`trinitycore/sql/updates/characters/master/2026_09_30_22_characters_bot_rotation_strategies.sql` (plus
+`2026_09_30_26_characters_bot_rotation_strategies_drop_peel_taunt.sql`); the compiler itself does not carry a second copy.
+It does check the two widths the server would otherwise truncate or reject:
 `name` ≤ 32, `comment` ≤ 255, and `spec_id` inside `int unsigned`.
 
 The emitted SQL per row is deterministic - a `DELETE` for that exact `(name, spec_id)` followed by
-the `INSERT` of all ten columns - ordered by `(name, spec_id)`, so two runs are byte-identical and a
+the `INSERT` of all nine columns - ordered by `(name, spec_id)`, so two runs are byte-identical and a
 `--check` diff is about content, not ordering.
 
 ## The naming rule
@@ -217,17 +243,21 @@ The compiler refuses a run where the file's name disagrees with the file's conte
 ## The pipeline
 
 ```
-Voidspark APLs / native SBA rows
-        │ importers (one-shot: tools/voidspark-compiler, tools/rotation-compiler)
-        ▼
+Voidspark APLs ── importer (one-shot: tools/voidspark-compiler) ──┐
+native ladders (hand-maintained) ─────────────────────────────────┤
+                                                                  ▼
 bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl     ◄── tuning and refinement happen HERE
-        │ compile_dsl.py  (validate with dslcheck.py, name <> directives, emit SQL)
+        │ compile_dsl.py --write  (validate with dslcheck.py, name <> directives, emit SQL)
         ▼
-build/rotation/bot_rotation_strategies.sql ──► the updater applies it
-                                                │
-                                                ▼
-                              BotRotationMgr::Load → one row per (name, spec_id)
+build/rotation/bot_rotation_strategies.sql  (local, git-ignored)
+        │ copied into a new trinitycore/sql/updates/characters/master/<id>_characters_bot_rotation_<slug>.sql
+        │ (id from `tools/sql-migration/wow-sql-migration next`); the worldserver updater applies it at boot
+        ▼
+BotRotationMgr::Load → one row per (name, spec_id)
 ```
+
+The compiled file carries every row of the tree, so the migration replaces them all; a tuning edit
+is live only after that migration is applied and the worldserver restarts.
 
 ## Adding a strategy or a spec
 
@@ -236,8 +266,8 @@ build/rotation/bot_rotation_strategies.sql ──► the updater applies it
    the rules.
 2. Add a `<strategy>/0_<slug>.dsl` file if the strategy should carry an "any" row: resolution walks
    exact `(name, spec)` → `(name, 0)` → refuse, so a strategy with no matching row plays nothing.
-3. Run `compile_dsl.py --check` (it must be green), then `--write`, apply the SQL, and watch the
-   worldserver's `Bot rotation manager …` line.
+3. Run `compile_dsl.py --check` (it must be green), then `--write`, ship the SQL as a new migration
+   (the pipeline above), and watch the worldserver's `Bot rotation manager …` line.
 
 `.bots strategy <bot> <name>` and `Bot.Rotation.Strategy` pick *which* strategy a bot plays; this
 tree decides what each strategy *is*.
@@ -284,7 +314,7 @@ it (`note : 1 row(s) have an empty ladder …`).
 The compiler **keeps** the file's `#` comment lines in the `ladder` text (in file order, next to the
 rules they annotate). A ladder's reader treats `#` as a comment and requires every other non-blank
 line to parse (`BotRotationDsl`; same rule as `dslcheck.py`), so a tuner's note -
-including the importers' "where this came from, and this file is the source" block - survives
+including an importer's provenance block - survives
 into the DB row. Backslashes, quotes and newlines are escaped for the server's default `sql_mode`
 (`\\`, `\'`, `\n`), which is what `--check`'s read-back undoes.
 
@@ -299,12 +329,12 @@ expand it and reports the `include` line; `compile_dsl.py` is the check for a fi
 
 ## What this tool deliberately does not do
 
-* **It never talks to MySQL.** It emits SQL text; applying it is the updater's job. The `--check`
+* **It never talks to MySQL.** It emits SQL text; applying it is a migration's job (the pipeline). The `--check`
   round-trip is over the *text*, and a scratch-database load is a manual acceptance step, not a
   build step.
 * **It never decides strategy resolution.** Exact `(name, spec_id)`, else `(name, 0)`, else refuse -
   that is `BotRotationMgr` + `bot_rotation_spec`, not this tool.
 * **It never edits or re-implements the grammar.** `dslcheck.py` is the specification and the only
   parser here; a rule it rejects is a refusal, never a fix-up.
-* **It never writes a `.dsl`.** The importers do that, once; this tool only reads them.
+* **It never writes a `.dsl`.** The Voidspark importer and hand edits do; this tool only reads them.
 * **It does not pick a strategy.** `Bot.Rotation.Strategy` / `.bots strategy` do.

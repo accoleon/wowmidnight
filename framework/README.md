@@ -64,15 +64,18 @@ the only way to produce it, and it is where normal git lives (`log -p`, `blame`,
 ```
 framework/
 ├── README.md          # this file
-├── work.sh            # branch workflow: start / status / check / rebase / publish / integrate / promote / finish / log
-├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (bun, no omp imports)
+├── work.sh            # entry point: execs ./work
+├── work               # the branch workflow (uv/click): start / status / check / rebase / publish / integrate / promote / finish / log / hygiene
+├── lib/guards.mjs     # the ONE implementation of the workflow safeguards (bun, no harness imports)
+├── lib/live-health.mjs # live worldserver restart/crash evidence: the pre-promote warning and the post-promote watch
+├── promote-log-allowlist.txt # log lines the post-promote watch tolerates
 ├── tests/             # the fixture harnesses over guards.mjs + work.sh (see "The fixtures")
 ├── patch-map.tsv      # frozen map of the retired patch numbering (see below)
 └── bots.bundle        # ignored symlink to the runtime-dir export: a thin bundle of origin/master..bots
 ```
 
 `./framework/work.sh help` prints the workflow and the verb list: `start`,
-`status`, `check`, `rebase`, `publish`, `integrate`, `promote`, `finish`, `log`.
+`status`, `check`, `rebase`, `publish`, `integrate`, `promote`, `finish`, `log`, `hygiene`.
 Environment overrides: `SRC` (the checkout), `BRANCH` (`bots`), `UPSTREAM`
 (`origin/master`), `BUNDLE` (`framework/bots.bundle`; a symlink into
 `$RUNTIME_ROOT/framework/`; no verb commits it).
@@ -89,7 +92,7 @@ three consumers run *it* rather than a copy:
 
 The wowdb2 `tables.py` is checked the same way (`wowdb2DriftCheck`): the three DataStores headers of `bots` (`git show bots:src/server/game/DataStores/…`) are extracted to a temp dir and `dev-tools/wowdb2/gen_tables.py --check` runs against them. Drift is a **promotion blocker** and an **integration warning**; the fix is `python3 dev-tools/wowdb2/gen_tables.py`, then commit `dev-tools/wowdb2/wowdb2/tables.py`. With no tree, no headers on the branch or no `data/dbc/enUS` (a worktree, a fixture) the check is *skipped* with a warning line, never a failure.
 
-It imports nothing from omp and never mutates anything: it reads, decides and
+It imports nothing from an agent harness and never mutates anything: it reads, decides and
 reports, and `work.sh` re-runs the mutable half of the gates immediately before
 it writes. What it refuses, on both entry points:
 
@@ -194,6 +197,7 @@ The other verbs in the loop:
   queue runs it once per batch.
 - `./framework/work.sh log [args...]` — `git log --oneline` of the framework commits.
 - `./framework/work.sh finish` — back to `master`, branch kept.
+- `./framework/work.sh hygiene` — the read-only slice-branch hygiene line (`tools/status/status` prints it).
 
 ### Iterating
 

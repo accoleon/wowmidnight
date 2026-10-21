@@ -1,0 +1,80 @@
+---
+name: wow-bot-commands
+description: `.bots` GM/console commands and where their RBAC ids live, the quest-defect triage ledger, party/raid invites and the Chromie Time era; read when operating/debugging bots from the console.
+---
+
+### GM commands (`.bots`)
+
+`.bots` is a TrinityCore `CommandScript` (`class bots_commandscript`, `botsCommandTable` in
+`trinitycore/src/server/game/Bots/BotCommands.cpp`) - bots at runtime without `Bot.Enabled` edits. The
+command table in that file is the verb list; `.help bots` prints it in game or on the console. Verbs
+are grouped into sub-tables (roster/pool, goal/rotation/gear, teleport/position/save, simulation).
+
+Behaviour that is not obvious from the table:
+
+- Names are case-insensitive (`normalizePlayerName`).
+- `create` makes a **dedicated game account** under `Bot.Test.Email`; `login` reuses `BotMgr::LoginBot`.
+- `logout` **parks** the bot (`character_bot_roster.enabled = 0`, session removed by
+  `World::UpdateSessions()`) until `.bots login`.
+- `goal` persists to `character_bot_goal` (`wow-bot-goals-questing`); `rotation` persists to
+  `character_bot_rotation`.
+- `teleport` on an online bot teleports it; on a parked bot it writes the row. `position` reads the live
+  position for an online bot; `save` flushes the character row so a DB read is trustworthy.
+- `invite` is in-game only (`Console::No`).
+
+RBAC permission ids are defined in `BotRbac.h` (appended at 1000+) and every one is linked to role
+**192** (`administrator`, level 3 `SEC_ADMINISTRATOR`) by a `sql/updates/auth/master/` migration the
+auto-updater applies; GM level 3 only.
+
+### Quest-defect triage ledger (`bot_problematic_quests`)
+
+The table carries a triage **`Decision`** column (`VARCHAR(32) NOT NULL DEFAULT 'undecided'`);
+`BotMgr::IsKnownProblemDecision` owns its vocabulary: `undecided` (default), `not_a_defect`,
+`bot_gap`, `data_gap`, `route_artifact`, `needs_recheck`, `wont_fix`. `fixed` is separate, reserved
+for a defect a shipped fix removed; a decision never touches it.
+
+`.bots problems [open|fixed] [<limit>]` prints the column + a `By decision:` summary beside `By reason:`
+(200-row cap); `.bots problems fix <questId> <reason>` marks a defect fixed;
+`.bots problems decide <questId> <reason> <decision>` sets one (case-insensitive, canonical). Triage rules:
+
+* `no_drop_source` / `no_starter` -> `fixed` once the fix shipped / the relation exists.
+* `not_takeable` that is structural -> `quest_declined`; `quest_declined` and condition-gated quests -> `not_a_defect`.
+* `prereq_missing` -> fixed when a character has rewarded the prerequisite.
+* live `reward_rejected`/`quest_item_missing`, and `prereq_missing` with the prerequisite COMPLETE -> `bot_gap`.
+* live `prereq_missing` (prerequisite incomplete, or none but obtainable) -> `route_artifact`.
+* no-starter relations -> `data_gap` (stale) or `needs_recheck` (live).
+* the rest stay `undecided`.
+
+### Party/raid invites (`Bot.AcceptInvites`)
+
+Bots answer group invites clientlessly (`/invite <botname>` in-game):
+
+- `WorldSession::HandlePartyInviteOpcode` calls `sBotMgr->HandleBotGroupInvite(...)` after sending
+  `SMSG_PARTY_INVITE` to the invited player.
+- Socket-less bot sessions read `Bot.AcceptInvites`: `1` (default) feeds a synthetic
+  `CMSG_PARTY_INVITE_RESPONSE` (`Accept = true`) through `HandlePartyInviteResponseOpcode` (joins the
+  group); `0` calls `Player::UninviteFromGroup()`, dropping it (retryable).
+- Only bot sessions (`IsBotSession()`); real players untouched.
+- `.bots invite <botname>` wraps a `PartyInviteClient` + `HandlePartyInviteOpcode` for
+  the invoking player (group leader, group full, level checks), then accepts. In-game only
+  (`Console::No`).
+
+### Dungeon Finder and the character's Chromie Time era
+
+A character in Chromie Time may only queue the expansions its era's mask covers: `LFGMgr::GetLockedDungeons`
+marks every dungeon outside it `LFG_LOCKSTATUS_HAS_RESTRICTION`, the client greys it out, and the dungeon
+list "will not accept a selection" - with no other symptom. The fix is an era whose record mask includes
+the dungeon's expansion, then a relog (`/camp`) so the client rebuilds the list:
+
+```
+.chromietime list                     # the timeline records + masks this client ships
+.chromietime cata                     # set it on the selected player; `off` leaves the timeline
+.bots chromietime <botname> cata      # same for a bot / pool character (RBAC 1013)
+```
+
+An era's coverage is its `ExpansionMask` (`chromietime list` prints it): in this client the Cataclysm
+record (id 5, `0x009`) is the **only** record carrying the Classic bit, so a Classic dungeon needs `cata`
+- `classic` is not a shipped record. `.chromietime` (RBAC 1012) is level-3 GM only. The worldserver also
+logs the reason: when a real player's lock list is built and their era locks dungeons, an INFO line on the
+`lfg` logger names the player, the era and the locked dungeons, and points at `.chromietime list` for the
+timeline that covers the dungeon you want.

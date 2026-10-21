@@ -1,6 +1,6 @@
 # Python tooling
 
-The house style for this repo's Python CLIs. The pilot is `tools/observe/observe`: one
+The house style for this repo's Python CLIs. The reference implementation is `tools/observe/observe`: one
 executable file, `uv` runs it with its own pinned dependencies, no repo imports.
 
 A bash tool is ported for reliability (no `set -e`/pipefail/`|| true` failure classes), judged by parity

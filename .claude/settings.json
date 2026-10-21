@@ -57,6 +57,7 @@
       "Edit(/configs/**)",
       "Edit(/docker-compose.yml)",
       "Edit(/trinitycore/**)",
+      "Edit(/local_sql_fixes/**)",
       "Bash(./framework/work.sh integrate:*)",
       "Bash(./framework/work.sh promote:*)",
       "Bash(tools/framework/framework integration integrate:*)",

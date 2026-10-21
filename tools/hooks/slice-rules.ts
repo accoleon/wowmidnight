@@ -1,8 +1,8 @@
 /**
  * slice-rules - the mechanical form of the `<engine>` rules in the wow_slice agent files
- * (`.omp/agents/shared/wow_slice-engine.md`). ONE implementation, shared the way
- * `noise-rules.ts` is: the Claude Code adapter (`tools/hooks/claude-pretooluse.ts`), the omp pre-hook
- * (`.omp/hooks/pre/slice-guard.ts`) and the pi extension (`.pi/extensions/slice_guard.ts`) all call it,
+ * (`tools/agents/shared/wow_slice-engine.md`). ONE implementation, shared the way
+ * `noise-rules.ts` is: the Claude Code adapter (`tools/hooks/claude-pretooluse.ts`) and the pi extension
+ * (`.pi/extensions/slice_guard.ts`) both call it,
  * and only for the wow_slice agent - the main session is never refused.
  *
  * Rules (each refusal reads `slice-guard (wow_slice): <why>. Route: <route>.`):
