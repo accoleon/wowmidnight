@@ -279,6 +279,43 @@ def test_queue_add_approves_a_reviewed_passing_head(master, root, repo, cli):
     assert cli("queue", "drop", 1)[0] == 0 and rm._queue_rows()[0]["state"] == "dropped"
 
 
+def _queued(master, cli, repo, state, log=None, note=""):
+    master([rec(1, "reviewing")], **PASSED)
+    assert cli("queue", "add", 1, "--sha", repo[:10])[0] == 0
+    con = rm.open_rw(rm._root)
+    with con:
+        con.execute("UPDATE item_queue SET state=?, log=?, note=?", (state, log, note))
+    con.close()
+
+
+def test_queue_wait_reports_a_landed_row(master, repo, cli):
+    _queued(master, cli, repo, "landed", note="promoted")
+    rc, out, _ = cli("queue", "wait", 1, "--poll", 0)
+    assert rc == 0 and "item 1 landed - promoted" in out
+
+
+def test_queue_wait_prints_the_failing_log_lines(master, repo, cli, tmp_path):
+    log = tmp_path / "q.log"
+    log.write_text("=== Re-standing ===\nwatch: FAILED - 1 ERROR/WARN line(s)\n  Server.log: ERRORboom\nnoise\n")
+    _queued(master, cli, repo, "failed", log=str(log), note="live watch failed")
+    rc, out, _ = cli("queue", "wait", 1, "--poll", 0)
+    assert rc == 1 and "watch: FAILED" in out and "Server.log: ERRORboom" in out and "noise" not in out
+
+
+def test_queue_wait_times_out_on_a_row_that_never_lands(master, repo, cli, monkeypatch):
+    _queued(master, cli, repo, "landing")
+    monkeypatch.setattr(rm, "_queue_call", lambda req, timeout=600: {"ok": True})
+    rc, out, _ = cli("queue", "wait", 1, "--poll", 0, "--timeout", 0)
+    assert rc == 1 and "timed out" in out
+
+
+def test_queue_wait_gives_up_when_the_daemon_is_gone(master, repo, cli, monkeypatch):
+    _queued(master, cli, repo, "queued")
+    monkeypatch.setattr(rm, "_queue_call", lambda req, timeout=600: None)
+    rc, out, _ = cli("queue", "wait", 1, "--poll", 0, "--timeout", 60)
+    assert rc == 1 and "daemon is not running" in out
+
+
 @pytest.mark.parametrize("lc", rm.UNREVIEWED_LIFECYCLES)
 def test_queue_add_refuses_an_unreviewed_item(master, repo, cli, lc):
     master([rec(1, lc)], **PASSED)

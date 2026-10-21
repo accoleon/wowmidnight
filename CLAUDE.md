@@ -63,7 +63,8 @@ recorded before 2026-10-13 are Pro-relative (about 5x larger than the same run c
   (`roadmap dispatch launch`, quota-gated, 3 at once) and returns as `review`/`failed` with a popup (the reviewing session reviews it critically, puts the findings to the user
   in one AskUserQuestion naming the item, and only on their `Approve…` runs `roadmap queue add N` - the hook refuses it
   otherwise; the merge queue `tools/queue/drain` lands it with the slice's stack still held - no reap, no manual
-  integrate; nothing is enqueued unreviewed); flow in
+  integrate; nothing is enqueued unreviewed; the session then waits on `roadmap queue wait N` in the background and
+  reports landed/failed - the drainer itself tells no session); flow in
   `.omp/skills/wow-roadmap/SKILL.md`.
 - **Write the brief so the executor cannot guess**: the goal, the files, the acceptance command and
   its expected output, what not to touch. A vague brief costs a second run and a review. A port brief

@@ -185,7 +185,7 @@ batch (a build failure bisects the batch), `:local` tagged `:prev` first and ret
 SHA when the live watch fails (the log names the migrations that stay applied), then the plan of each auto-vplan head
 is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one quota-gated headless judge).
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain
-install|status|run [--dry-run]|selftest`; `roadmap queue status|log N|drop N` to look or withdraw.
+install|status|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
 
 ## Source identity and image builds
 

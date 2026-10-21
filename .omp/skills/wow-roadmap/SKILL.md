@@ -154,7 +154,10 @@ item is `held` means another session may own it - ask the user before touching i
    not named `i<N>` needs `--kind slice --branch slice/<name>`, or the queue looks for `tooling/i<N>`; the item's
    vplan must pass `roadmap vplan check N` - numbered steps - item 757) - the PreToolUse hook refuses `queue add N` without that answer in this session (`tools/hooks/approval-record.ts`
    records it). The drainer integrates, promotes, watches and verifies; **no manual integrate/promote, no record of
-   the landing** - only when the queue cannot take it, `tools/framework/framework integration integrate --item N`
+   the landing**. The drainer reports to no session (only a desktop popup), so **right after `queue add`, start
+   `roadmap queue wait N` with Bash `run_in_background: true`** (30 s poll; exit 0 landed, 1 failed/dropped/
+   45 min timeout/daemon gone, printing the failing log lines) and, when it wakes the session, report the outcome
+   to the user; a `failed` row is back at `ready-for-review` - claim it, read the lines, decide (item 757). Only when the queue cannot take it, `tools/framework/framework integration integrate --item N`
    then `promotion promote --item N` (or `isolate remove i<N>` for tooling) are the fallback. (e) `roadmap dispatch
    clear N`.
    **The slice's stack:** the slice already handed it back held (`./stack.sh hold` + `down`). Leave it held: the
@@ -181,7 +184,7 @@ item is `held` means another session may own it - ask the user before touching i
    synchronous, exit 2). The queue daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when the
    queue stays empty) lands the queue under the one landing lock - batched promote, bisect on a build failure, retag-and-reset
    rollback on a failed live watch, then the auto verification - so a queued item needs no manual integrate/record;
-   `roadmap queue status|log N|drop N` to look or withdraw.
+   `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
 7. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
    (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
    **Run gate (item 722)**: `roadmap run status N` shows `runs`, `last_acceptance` (the hand-back's `acceptance:` line) and

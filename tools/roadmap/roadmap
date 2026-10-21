@@ -3575,6 +3575,40 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     return next(r for r in _queue_rows() if r["id"] == rid), None
 
 
+QUEUE_LOG_MARKS = re.compile(r"^(fail|health|watch|verdict)\b|FAILED|offending|^\s+(Server|Bots)\.log:|error", re.I)
+
+
+def queue_wait(num, timeout, poll):
+    """Item 757: block until the item's latest queue row is landed/failed/dropped, for a session that ran
+    `queue add` (run in the background, its exit wakes the session). 0 landed; 1 failed, dropped, timed out,
+    or the daemon gone with the row still open (twice in a row, so a respawn between batches is not one)."""
+    import time
+    rows = _queue_rows(nums={num})
+    if not rows:
+        die_usage(f"item {num} has no queue row")
+    row_id, deadline, gone = rows[-1]["id"], time.monotonic() + timeout, 0
+    while True:
+        r = next(x for x in _queue_rows(nums={num}) if x["id"] == row_id)
+        if r["state"] not in ("queued", "landing"):
+            break
+        gone = 0 if _queue_call({"op": "status"}, timeout=10) else gone + 1
+        if gone >= 2:
+            say(f"queue #{row_id} item {num} {r['state']} - the queue daemon is not running (see "
+                f"{os.path.join(queue_runtime(), 'queue', 'daemon.log')})")
+            return EXIT_FINDINGS
+        if time.monotonic() >= deadline:
+            say(f"queue #{row_id} item {num} still {r['state']} after {timeout}s - timed out (`roadmap queue status`)")
+            return EXIT_FINDINGS
+        time.sleep(poll)
+    say(f"queue #{row_id} item {num} {r['state']}" + (f" - {r['note']}" if r["note"] else ""))
+    if r["state"] != "landed" and r["log"] and os.path.isfile(r["log"]):
+        with open(r["log"], errors="replace") as fh:
+            for line in (ln.rstrip("\n") for ln in fh):
+                if QUEUE_LOG_MARKS.search(line):
+                    say(line[:300])
+    return EXIT_OK if r["state"] == "landed" else EXIT_FINDINGS
+
+
 def cmd_queue(args):
     op = args.queue_cmd
     if op == "add":
@@ -3616,6 +3650,8 @@ def cmd_queue(args):
         else:
             say("(no log)")
         return EXIT_OK
+    if op == "wait":
+        return queue_wait(args.num, args.timeout, args.poll)
     if op == "drop":
         con = open_rw(_root)
         try:
@@ -4577,6 +4613,12 @@ def build_parser():
     r.set_defaults(fn=cmd_queue)
     r = qsub.add_parser("log", parents=[common], help="the latest queue row's saved log of an item")
     r.add_argument("num", type=int)
+    r.set_defaults(fn=cmd_queue)
+    r = qsub.add_parser("wait", parents=[common],
+                        help="block until the item's latest queue row lands or fails (exit 0 landed, 1 otherwise)")
+    r.add_argument("num", type=int)
+    r.add_argument("--timeout", type=int, default=2700, help="seconds before giving up (default 2700 = 45 min)")
+    r.add_argument("--poll", type=float, default=30.0, help="seconds between reads (default 30)")
     r.set_defaults(fn=cmd_queue)
     r = qsub.add_parser("drop", parents=[common], help="withdraw a queued head")
     r.add_argument("num", type=int)
