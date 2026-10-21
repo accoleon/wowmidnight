@@ -292,9 +292,9 @@ def test_sql_carries_sticky_and_arg3_but_dungeon_rows_do_not():
                                 "step\ntalk A##1 |q 1 |sticky saved |complete countremains(7,2) <= 3\n")
     lines = list(cg.routes_sql_lines(recs, {}, [], []))
     step = [l for l in lines if l.startswith("INSERT INTO bot_guide_step ")][0]
-    assert ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future) VALUES" in step
+    assert ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level) VALUES" in step
     cid = recs[0]["complete_cond"]
-    assert cid and step.rstrip().endswith(",NULL,NULL,NULL,1,NULL,0,NULL,NULL,%d,0);" % cid)
+    assert cid and step.rstrip().endswith(",NULL,NULL,NULL,1,NULL,0,NULL,NULL,%d,0,NULL);" % cid)
     assert ("INSERT INTO bot_condition (owner,cond_id,alt,kind,arg1,arg2,arg3,op,negate,raw) "
             "VALUES ('guide',%d,0,'objective_remaining',7,2,3,'<=',0,NULL);\n" % cid) in lines
     d = {"source": "zygor", "guide": "Dungeon Guides\\D", "order": 0, "action": "kill", "instance_map": 90}

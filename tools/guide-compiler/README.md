@@ -82,8 +82,33 @@ compile as a plain `objective` walk, so no bot would learn the node; it compiles
 `fpath` action at the flight master's point (the block's `talk <flight master>##<id>`
 row precedes it), and a line with no `|goto` is kept rather than dropped as prose. The
 node name stays in `routes.jsonl` as `fpath_name` (not a column); `summary.json` counts
-`fpath_steps` / `fpath_no_coords`. The runtime has no handler yet: it logs
-`no handler for step action` and advances.
+`fpath_steps` / `fpath_no_coords`. The runtime walks it as a `goto`.
+
+**A level gate is its own `ding` step, and `#include` is expanded.**
+Zygor's `Reach Level 86 |ding 86` (and a line that is `ding 50` alone) compiles to a `ding` row at the line's step order with the new `bot_guide_step.ding_level`
+column = N (NULL on every other row; the runtime grinds the bot to that level). It keeps the line's `|only if` and the step's `|goto` when the block has
+one; a `ding` row with no point is valid (the runtime grinds where the bot is). Before parsing,
+each `#include "<name>", param="value"` line in a leveling/daily route is replaced by the text
+`ZygorGuidesViewer:RegisterInclude("<name>",[[...]])` registered, `%param%` substituted, nested
+includes expanded, exactly as the viewer's `Parser.lua` does; an include file's
+`UnitFactionGroup` guard limits it to the guides of that faction's files. Expanded rows carry
+`include` (the include name) in `routes.jsonl`, not a column. An include with no definition for
+the guide file's faction leaves its line dropped and is listed in the compile
+output and `summary.json` (`include_undefined`); `summary.json` also counts `ding_steps`,
+`include_lines_expanded` and `include_rows`.
+
+**An id-less talk line gets its NPC from the block, else from the world data.**
+Zygor writes most talk interactions twice: `talk Baros Alexston##79243` names the NPC and
+`Speak with Baros to Build your Garrison |q 34586/1 |goto ...` carries the objective with no id,
+so it would compile to a `talk` row with `npc_id` NULL. Such a row takes the block's
+`talk ...##<id>`: the only one, else the one whose name the prose contains or shares the most
+words with; a tie stays NULL (`block_ambiguous`). With `--db`, a row still NULL is resolved by
+name before the location fallback: the longest word prefix of its name or prose that
+`creature_template` carries, and among that name's entries the only one, the only one starting
+or ending a quest the step accepts/turns in, the one spawned nearest the step's point within
+300 yd, or the only one spawned on the step's map. How each row was bound is `talk_bound` in
+`routes.jsonl` (not a column); `summary.json` counts them (`talk_bound`) and lists the rows
+still without an `npc_id` (`talk_unbound`).
 
 **`click <gameobject>##<id>` is carried as its own step.** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature

@@ -54,6 +54,8 @@ RXP_ACTION_RE = re.compile(r"^\.([a-zA-Z][a-zA-Z0-9]*)\s*(.*)$")
 ZYP_QID_RE = re.compile(r"##\s*(\d+)")
 ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
 ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
+# Item 777: Zygor's level gate - `Reach Level 86 |ding 86`, or a line that is `ding 50` alone.
+ZYP_DING_RE = re.compile(r"\|ding\s+(\d+)\b|^ding\s+(\d+)\s*(?:\||$)")
 RXP_GOTO_RE = re.compile(r"^\.goto\s+(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
 RXP_ZONE_RE = re.compile(r"^\.zone\s+(-?\d+)")
 RXP_MOB_RE = re.compile(r"^\.mob\s+(.+)$")
@@ -249,6 +251,90 @@ ZYP_GUIDE_RE = re.compile(
 )
 
 
+# Item 777: Zygor's `#include "<name>", param="value", ...`. The viewer (`Parser.lua`, `do_include`)
+# replaces the directive with the text `ZygorGuidesViewer:RegisterInclude("<name>",[[...]])` registered,
+# `%param%` substituted (an absent param is ""), and repeats for nested includes. An include file opening
+# with `if UnitFactionGroup("player")~="Horde" then return end` registers only for that faction.
+ZYP_INCLUDE_DEF_RE = re.compile(r'RegisterInclude\(\s*"((?:[^"\\]|\\.)*)"\s*,\s*\[\[(.*?)\]\]\s*\)', re.S)
+ZYP_INCLUDE_USE_RE = re.compile(r'#include\s*(.*?)\s*(?:\||$)')
+ZYP_FACTION_GUARD_RE = re.compile(r'UnitFactionGroup\("player"\)\s*~=\s*"(\w+)"')
+ZYP_INCLUDE_DEPTH = 20  # the viewer's own safety depth
+INCLUDE_MISSING = Counter()  # include name -> uses with no definition (the compile report lists them)
+
+
+def zygor_file_faction(txt):
+    """The faction a Zygor file's `UnitFactionGroup` guard restricts it to, or None (every faction)."""
+    m = ZYP_FACTION_GUARD_RE.search(txt[:400])
+    return m.group(1) if m else None
+
+
+def load_zygor_includes(root):
+    """{faction or None: {name: text}} over every `RegisterInclude` under `root` (a later file wins, as in the viewer)."""
+    includes = {}
+    for path in sorted(glob.glob(os.path.join(root, "**", "*.lua"), recursive=True)):
+        try:
+            txt = open(path, encoding="utf-8", errors="ignore").read()
+        except OSError:
+            continue
+        if "RegisterInclude" not in txt:
+            continue
+        table = includes.setdefault(zygor_file_faction(txt), {})
+        for m in ZYP_INCLUDE_DEF_RE.finditer(txt):
+            table[m.group(1)] = m.group(2)
+    return includes
+
+
+def zygor_include_call(arg):
+    """`"Name", action="talk X##1", building="Inn"` -> ("Name", {"action": ..., "building": ...}) (viewer rules)."""
+    arg = arg.replace("\\,", "##COMMA##").replace('\\"', "##QUOTE##")
+    arg = re.sub(r"\s*//.*$", "", arg)
+    arg = re.sub(r"\s*--.*$", "", arg)
+    words = arg.split(",")
+    title = re.sub(r'^"(.*?)"', r"\1", words[0].strip())
+    params = {}
+    for w in words[1:]:
+        m = re.search(r'\s*(.*?)\s*=\s*"(.*?)"', w)
+        if m:
+            params[m.group(1)] = m.group(2).replace("##COMMA##", ",").replace("##QUOTE##", '"')
+    return title, params
+
+
+def expand_zygor_includes(body, includes, faction, stats=None, _depth=0, _origin=None):
+    """Item 777: `body` with every defined `#include` expanded in place, as (lines, origins).
+
+    `origins[i]` is the include name line `i` came from (the outermost one), None for the guide's own
+    lines. An include is looked up in the guide file's faction table, then the faction-free one; an
+    undefined name leaves its line as it was (the parser drops it, as before) and is counted in
+    INCLUDE_MISSING.
+    """
+    lines, origins = [], []
+    for raw in body.splitlines():
+        m = ZYP_INCLUDE_USE_RE.search(raw) if "#include" in raw else None
+        if m is None or _depth >= ZYP_INCLUDE_DEPTH:
+            lines.append(raw)
+            origins.append(_origin)
+            continue
+        name, params = zygor_include_call(m.group(1))
+        text = includes.get(faction, {}).get(name)
+        if text is None:
+            text = includes.get(None, {}).get(name)
+        if text is None:
+            INCLUDE_MISSING[name] += 1
+            lines.append(raw)
+            origins.append(_origin)
+            continue
+        if stats is not None and _depth == 0:
+            stats["include_lines_expanded"] += 1
+        text = re.sub(r"%(\w+)%", lambda p: params.get(p.group(1), ""), text)
+        # The viewer keeps what precedes the directive and what follows its `|` terminator.
+        text = raw[:m.start()] + text + raw[m.end():]
+        sub_lines, sub_origins = expand_zygor_includes(text, includes, faction, stats, _depth + 1,
+                                                       _origin or name)
+        lines += sub_lines
+        origins += sub_origins
+    return lines, origins
+
+
 def parse_zygor_file(path):
     try:
         txt = open(path, encoding="utf-8", errors="ignore").read()
@@ -345,6 +431,56 @@ def parse_zygor_block(lines):
             break
     qid, obj_index = quest or (None, None)
     return qid, obj_index, coords
+
+
+ZYP_TALK_VERBS = ("talk", "speak", "clicknpc")
+# The words a talk line's prose and an NPC name are compared on: `Speak with Elder Shiao`
+# against `Elder Tsulan` / `Elder Shiao` shares one word with the first and two with the second.
+TALK_NAME_STOPWORDS = {"the", "and", "with", "for", "your", "you", "from", "into", "at", "to", "of", "in", "on"}
+
+
+def _name_words(text):
+    return {w for w in re.findall(r"[a-z0-9'\-]+", (text or "").lower())
+            if len(w) > 1 and w not in TALK_NAME_STOPWORDS}
+
+
+def block_talk_npcs(lines):
+    """`npc_id -> name` of the block's `talk <name>##<id>` lines, in block order."""
+    found = {}
+    for s in lines:
+        m = re.match(r"(\w+)\s+(.*)", s)
+        if not m or m.group(1).lower() not in ZYP_TALK_VERBS:
+            continue
+        qm = ZYP_QID_RE.search(s)
+        if qm:
+            found.setdefault(int(qm.group(1)), split_zygor_name(m.group(2).split("##")[0].strip())[0] or "")
+    return found
+
+
+def pick_block_talk_npc(text, talk_npcs):
+    """`(npc_id, how)` an id-less talk line binds to among its block's `talk ...##<id>` lines.
+
+    Zygor writes the interaction twice: `talk Baros Alexston##79243` names the NPC and
+    `Speak with Baros to Build your Garrison |q 34586/1 |goto ...` carries the objective and
+    the point, with no id. The only id in the block is the one (`block`); among several, the
+    one whose whole name the prose contains, else the one sharing the most name words with it
+    (`block_name`). A tie or no shared word is (None, `block_ambiguous`): two same-named entries
+    (`Archmage Khadgar##78558` / `##78423`) or faction alternatives (`Speak With Your Allies`
+    beside `Exarch Yrel` / `Farseer Drek'Thar`) are not guessed at.
+    """
+    if not talk_npcs:
+        return None, None
+    if len(talk_npcs) == 1:
+        return next(iter(talk_npcs)), "block"
+    low = text.lower()
+    whole = [i for i, n in talk_npcs.items() if n and n.lower() in low]
+    if len(whole) == 1:
+        return whole[0], "block_name"
+    words = _name_words(text)
+    scored = sorted(((len(_name_words(n) & words), i) for i, n in talk_npcs.items()), reverse=True)
+    if scored[0][0] > 0 and (len(scored) == 1 or scored[1][0] < scored[0][0]):
+        return scored[0][1], "block_name"
+    return None, "block_ambiguous"
 
 
 def load_gameobject_index(db_cmd):
@@ -772,22 +908,26 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
             stats["dungeon_kill_marker_repointed"] += 1
 
 
-def parse_zygor_steps(guide, body, go_index=None, stats=None):
+def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
+    """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own)."""
     records = []
     stats = stats if stats is not None else Counter()
     blocks = []
     order = -1
     current = None
-    for raw in body.splitlines():
+    current_src = None
+    for line_i, raw in enumerate(body.splitlines()):
         s = raw.strip()
         if s == "step":
             order += 1
             current = []
-            blocks.append((order, current))
+            current_src = []
+            blocks.append((order, current, current_src))
             continue
         if not s or order < 0:
             continue
         current.append(s)
+        current_src.append(origins[line_i] if origins and line_i < len(origins) else None)
         for _cls in ZYP_ONLY_IF_RE.findall(s):
             if _cls in CLASS_IDS:
                 GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
@@ -796,7 +936,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
     _k = (guide["source"], guide["guide"])
     GUIDE_STEP_TOTAL[_k] = max(GUIDE_STEP_TOTAL.get(_k, 0), len(blocks))
 
-    for order, lines in blocks:
+    for order, lines, line_src in blocks:
         # A `click` line borrows these from the block's own objective lines.
         block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
         # Item 508: a line that is only `only if <expr>` gates the whole step block.
@@ -808,6 +948,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
         # Item 757: a `home <inn>` line binds at the innkeeper the block's `talk ...##<id>`
         # line names (`talk Trader Yula##85968` / `home Highpass |goto ...`).
         block_talk_npc = None
+        # Item 780: every `talk <name>##<id>` of the block, for its id-less `Speak with ...` lines.
+        talk_npcs = block_talk_npcs(lines)
         travelcfg = block_travelcfg(lines)
         stats["notravel_lines"] += sum(1 for l in lines if ZYP_NOTRAVEL_RE.search(l))
 
@@ -959,6 +1101,26 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
                 rec["npc_name"], leftover = split_zygor_name(rec["npc_name"])
                 if leftover:
                     rec["guide_text"] = leftover
+            if action == "talk" and rec["npc_id"] is None:
+                # Item 780: `Speak with Baros to Build your Garrison |q 34586/1` carries no id; it
+                # binds to the block's `talk Baros Alexston##79243`. `talk_bound` (not a column)
+                # says how, for audits; a row still unbound gets the world-data name pass.
+                npc, how = pick_block_talk_npc(rest.partition("|")[0], talk_npcs)
+                if npc is not None:
+                    rec["npc_id"] = npc
+                    rec["npc_name"] = talk_npcs[npc] or rec["npc_name"]
+                rec["talk_bound"] = how
+                stats["talk_by_" + (how or "none")] += 1
+            # Item 777: a level gate (`Reach Level 86 |ding 86`, bare `ding 50`) is its own `ding`
+            # step - the bot grinds to `ding_level` before the next step. It keeps the step's
+            # `|goto` when the block has one; with none the runtime grinds where the bot is.
+            dm = ZYP_DING_RE.search(s) if action == "objective" else None
+            if dm:
+                action = rec["action"] = "ding"
+                rec["ding_level"] = int(dm.group(1) or dm.group(2))
+                if rec["coords"] is None:
+                    rec["coords"] = coords = block_coords
+                stats["ding_steps"] += 1
             # Drop pure-prose "objective" steps that carry no quest, target or map.
             # A `click` step is never dropped here: its object is its target.
             if action == "objective" and not (qid or coords or rec["npc_id"]):
@@ -974,6 +1136,10 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None):
             rec["sticky"] = 1 if (block_sticky or ZYP_STICKY_RE.search(s)) else 0
             rec["notravel"] = 1 if ZYP_NOTRAVEL_RE.search(s) else 0
             rec["travelcfg"] = travelcfg
+            if line_src[line_no]:
+                # Not a column: the `#include` this line was expanded from (item 777), for audits.
+                rec["include"] = line_src[line_no]
+                stats["include_rows"] += 1
             stats["notravel_kept"] += rec["notravel"]
             records.append(rec)
     return records
@@ -1961,11 +2127,19 @@ def main():
         print("gameobject index:",
               f"{len(go_index[0])} entries" if go_index else "unavailable (ids carried unchecked)")
         seen_paths = set()
+        # Item 777: the `#include` bodies a leveling route expands before it is parsed.
+        includes = load_zygor_includes(all_zygor_dir)
+        print("zygor includes:", ", ".join(f"{k or 'any'}={len(v)}" for k, v in sorted(
+            includes.items(), key=lambda kv: kv[0] or "")))
         for d, parse_leveling in zygor_scan:
             for path in sorted(glob.glob(os.path.join(d, "**", "*.lua"), recursive=True)):
                 if path in seen_paths or skip(path, parse_leveling):
                     continue
                 seen_paths.add(path)
+                file_faction = None
+                if parse_leveling:
+                    with open(path, encoding="utf-8", errors="ignore") as fh:
+                        file_faction = zygor_file_faction(fh.read(400))
                 for guide, body in parse_zygor_file(path):
                     is_dungeon = guide["guide"].startswith(DUNGEON_PREFIX)
                     if is_dungeon and dungeon_enabled:
@@ -1978,7 +2152,8 @@ def main():
                         # A leveling route - and, under `--kind leveling`, a
                         # dungeon body found in a leveling file keeps the meaning
                         # it had before the dungeon parser existed.
-                        add(parse_zygor_steps(guide, body, go_index, stats))
+                        lines, origins = expand_zygor_includes(body, includes, file_faction, stats)
+                        add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins))
                     if args.limit and guide_count >= args.limit:
                         return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
@@ -3738,6 +3913,112 @@ def nearest_on_map(spawns, map_id, x, y):
     return best
 
 
+# How far a same-named creature's spawn may lie from an id-less talk row's point to be the one
+# it means. Wider than the dungeon radius: an open-world `|goto` is often the approach point
+# rather than the NPC's own spot.
+TALK_NAME_SPAWN_RADIUS = 300.0
+
+
+def talk_name_candidates(raw):
+    """The `creature_template` names an id-less talk line may mean, longest first.
+
+    `talk Baine Bloodhoof` names the NPC outright. `Speak with Moz on the Second Floor |q ...`
+    names it inside prose, so every word prefix of what follows `to`/`with` (a leading `the`
+    dropped) is a candidate: `Moz on the Second Floor`, ..., `Moz` (compared case-folded).
+    """
+    m = re.match(r"(\w+)\s+(.*)", raw)
+    if not m:
+        return []
+    head = split_zygor_name(m.group(2).split("##")[0])[0] or ""
+    prose = re.match(r"(?:to|with)\s+(.*)", head, re.I)
+    if not prose:
+        return [head] if head else []
+    words = re.sub(r"^the\s+", "", prose.group(1), flags=re.I).split()
+    return [" ".join(words[:n]).rstrip(".,!") for n in range(min(len(words), 6), 0, -1)]
+
+
+def resolve_talk_npc_names(records, db_cmd):
+    """Item 780: the `npc_id` of the talk rows their block could not bind, from the world data.
+
+    The longest candidate name (`talk_name_candidates`) `creature_template` carries wins. Among
+    its entries, in this order: the only one (`name`); the only one that starts or ends a quest
+    the step accepts or turns in (`name_quest`: `talk Niya` / `turnin Recovering the
+    Animacones##60647`, Niya being one of a dozen entries); the one with a spawn on the step's
+    map nearest its point within TALK_NAME_SPAWN_RADIUS (`name_spawn`); the only one spawned on
+    that map at all (`name_map`). Otherwise (`name_ambiguous`), or with no known name
+    (`name_unknown`), the row stays NULL and is listed in `summary.json`. The point is the row's
+    own or the step's first located row's. Returns the outcome counts, or None if a query failed.
+    """
+    pending = [r for r in records if r.get("action") == "talk" and r.get("npc_id") is None]
+    if not pending:
+        return Counter()
+    step_key = lambda r: (r["source"], r["guide"], r.get("faction"), r["order"])
+    wanted = {step_key(r) for r in pending}
+    step_quests = defaultdict(set)
+    step_point = {}
+    for r in records:
+        k = step_key(r)
+        if k not in wanted:
+            continue
+        if r.get("quest_id") and r.get("action") in ("accept", "turnin", "talk"):
+            step_quests[k].add(r["quest_id"])
+        if r.get("map_id") is not None and r.get("world_x") is not None:
+            step_point.setdefault(k, (r["map_id"], r["world_x"], r["world_y"]))
+    cands = {id(r): talk_name_candidates(r["raw"]) for r in pending}
+    by_name = defaultdict(set)
+    for chunk in _chunks(sorted({c.lower() for cs in cands.values() for c in cs}), 500):
+        found = load_creature_names(db_cmd, chunk)
+        if found is None:
+            return None
+        for n, es in found.items():
+            by_name[n] |= es
+    spawns = load_creature_spawns_chunked(db_cmd, sorted({e for es in by_name.values() for e in es}))
+    givers = load_quest_givers(db_cmd, sorted({q for qs in step_quests.values() for q in qs}))
+    if spawns is None or givers is None:
+        return None
+    counts = Counter()
+    for r in pending:
+        name = next((c for c in cands[id(r)] if c.lower() in by_name), None)
+        if name is None:
+            r["talk_bound"] = "name_unknown"
+            counts["name_unknown"] += 1
+            continue
+        entries = sorted(by_name[name.lower()])
+        k = step_key(r)
+        quest_npcs = set()
+        for q in step_quests.get(k, ()):
+            quest_npcs |= givers.get(q, {}).get("S", set()) | givers.get(q, {}).get("E", set())
+        by_quest = [e for e in entries if e in quest_npcs]
+        point = step_point.get(k)
+        best = None
+        on_map = []
+        if point is not None:
+            map_id, x, y = point
+            for e in entries:
+                d = nearest_on_map(spawns.get(e, ()), map_id, x, y)
+                if d is None:
+                    continue
+                on_map.append(e)
+                if d <= TALK_NAME_SPAWN_RADIUS and (best is None or d < best[0]):
+                    best = (d, e)
+        if len(entries) == 1:
+            how, npc = "name", entries[0]
+        elif len(by_quest) == 1:
+            how, npc = "name_quest", by_quest[0]
+        elif best is not None:
+            how, npc = "name_spawn", best[1]
+        elif len(on_map) == 1:
+            how, npc = "name_map", on_map[0]
+        else:
+            how, npc = "name_ambiguous", None
+        if npc is not None:
+            r["npc_id"] = npc
+            r["npc_name"] = name
+        r["talk_bound"] = how
+        counts[how] += 1
+    return counts
+
+
 def check_giver_positions(records, givers, creature_spawns):
     """Cross-check (i): accept/turnin points against the quest giver's nearest spawn on the map.
 
@@ -3842,6 +4123,13 @@ def apply_locations(args, records, uimap_index):
     unlocated, inherited, open_steps = inherit_locations(records)
     fallback = Counter()
     if getattr(args, "db_given", False):
+        # Before the fallback: a talk row bound here can then be located at its NPC's spawn.
+        talk = resolve_talk_npc_names(records, args.db)
+        if talk is None:
+            print("talk npc name pass skipped: a --db query failed", file=sys.stderr)
+        else:
+            print("id-less talk rows by world-data name:",
+                  ", ".join(f"{k}={talk[k]}" for k in ("name", "name_quest", "name_spawn", "name_map", "name_ambiguous", "name_unknown")))
         data = load_fallback_data(args.db, records)
         if data is None:
             print("location fallback skipped: a --db query failed", file=sys.stderr)
@@ -3909,10 +4197,29 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         # compiled steps; `click_unresolved` counts the lines that named no object
         # this world has, which keep the meaning they had before (`objective`).
         "click": dict(stats or {}),
+        # Item 777: `#include` names used with no `RegisterInclude` definition -> uses.
+        "include_undefined": dict(INCLUDE_MISSING.most_common()),
+        # Item 780: how the id-less talk rows got their `npc_id` (`talk_bound`), and the ones
+        # still without one - each would stop a bot at its step.
+        "talk_bound": dict(Counter(r["talk_bound"] for r in records if r.get("talk_bound")).most_common()),
+        "talk_unbound": [{"guide": r["guide"], "order": r["order"], "faction": r.get("faction"),
+                          "how": r.get("talk_bound"), "raw": r["raw"]}
+                         for r in records if r.get("action") == "talk" and r.get("npc_id") is None],
     }
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
     print(f"parsed {guide_count} guides / {len(records)} steps -> {jsonl}")
+    if stats and (stats["include_lines_expanded"] or INCLUDE_MISSING):
+        # Item 777: an `#include` with no definition stays a dropped line, as before; name every one.
+        print(f"#include: {stats['include_lines_expanded']} line(s) expanded -> {stats['include_rows']} row(s); "
+              f"undefined for the guide file's faction (line left as before): "
+              f"{sum(INCLUDE_MISSING.values())} use(s) of {len(INCLUDE_MISSING)} name(s)"
+              + "".join(f"\n  {n:4} {name}" for name, n in INCLUDE_MISSING.most_common()))
+    if stats and stats["ding_steps"]:
+        print(f"ding steps (level gates): {stats['ding_steps']}")
+    if summary["talk_bound"]:
+        print("id-less talk rows:", ", ".join(f"{k}={v}" for k, v in summary["talk_bound"].items()),
+              f"-> {len(summary['talk_unbound'])} still without an npc_id (summary.json talk_unbound)")
     print("top actions:", ", ".join(f"{k}={v}" for k, v in by_action.most_common(12)))
     if stats:
         # Item 746: a `|notravel` line no row keeps is one the router never sees as direct.
@@ -4236,12 +4543,14 @@ def step_insert_sql(i, r):
     )
     if r.get("instance_map") is None:
         # Item 746: the step's resolved UiMap (the router's destination UiMap) and its travel options.
-        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future"
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d"
+        # Item 777: `ding_level` - the level a `ding` step grinds to (NULL on every other row).
+        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level"
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
-                 sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0)
+                 sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
+                 sqlq(r.get("ding_level")))
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
