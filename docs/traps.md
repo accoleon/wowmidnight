@@ -7,7 +7,7 @@
 - [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
 - [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise) · [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters)
 - [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Diagnosing a slice test with a human at the keyboard](#diagnosing-a-slice-test-with-a-human-at-the-keyboard)
-- [Tool authoring in .omp and stub hosts](#tool-authoring-in-omp-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
+- [Tool authoring in .pi and stub hosts](#tool-authoring-in-pi-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
 
 Each trap is a rule, the symptom that betrays it, and the oracle that tells. Read the ones for the
 subsystem you are about to touch, and add one when you find a new class.
@@ -42,7 +42,7 @@ subsystem you are about to touch, and add one when you find a new class.
 - **A self-queued bot run only forms if the pool's Chromie Time era covers the dungeon's.** Symptom:
   `Only 0/5 bots could be seated for the dungeon <id> queue: … 5 outside its era`. A Classic dungeon
   needs `cata` (record 5, mask `0x9`); `.bots chromietime <bot> classic` is refused. The era/mask
-  detail is in [`dev-stacks.md`](dev-stacks.md), *The Dungeon Finder and the character's Chromie Time era*.
+  detail is in the `wow-bot-commands` skill, *Dungeon Finder and the character's Chromie Time era*.
 - **A bot-framework manager's container is shared by every map-update thread.** `BotAI::UpdateAI` runs on
   all `MapUpdate.Threads`, so an unlocked `std::map`/`set` write on the tick path of a singleton
   (`sBotRotationMgr`, `sBotQuestMgr`, …) corrupts the tree (`segfault at 20` in `_Rb_tree::…`); optimistic
@@ -70,7 +70,7 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Editing workflow tools
 
-- **After editing a `.omp/tools/*.ts` tool, load it.** A tool that does not parse vanishes from the
+- **After editing a `.pi/extensions/*.ts` extension, load it.** A tool that does not parse vanishes from the
   harness's tool list while its siblings stay, and callers fail with what reads like their own mistake.
   `tools/tests/tool-load-smoke.sh` bun-imports every module (`node --check` passes the same broken file).
 - **A harness tool is a snapshot from session start:** an edit made mid-session is invisible to that
@@ -84,7 +84,8 @@ subsystem you are about to touch, and add one when you find a new class.
 - **After a dockerd kill or restart, bnetserver can hold a dead auth pool.** Both trinitycore services
   carry `restart: always`, but the daemon restarts containers in any order, so bnetserver can reach
   MySQL before it is ready: `[2013] Lost connection to MySQL server` with no `DatabasePool 'auth' opened`
-  after it. Restarting bnetserver is a live operation (the human's); a good boot prints `Added realm "Trinity"`.
+  after it. Restart it the way AGENTS.md restarts live (the pre-restart check, then the ready+90s watch);
+  a good boot prints `Added realm "Trinity"`.
 - **A compose re-stand can race its own container removal** (`container name … is already in use`, held
   by the live container itself). A promote's check can read `bots online: 0` in that window; re-check
   the banner, the bot count and `StartedAt` after a minute.
@@ -175,7 +176,7 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Slice ownership, replays and worktree git
 
-- **`tools/`, `dev-tools/` and `.omp/` are not slice-owned.** A slice owns `stacks/active/<slice>/`; it
+- **`tools/` and `dev-tools/` are not slice-owned.** A slice owns `stacks/active/<slice>/`; it
   reads and runs the root tools, and a change there is the main session's or a handed-back diff.
 - **A slice branched before a rename re-adds the old file name at integration** (replay is creation
   order). Drop the stale file on the older branch or rebase it onto the renamer; the integration guards
@@ -209,17 +210,15 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
 
 ## Evidence archive and reap predicates
 
-- **An evidence archive survives `stack.sh rm --all` by its shape**: no top-level `.env`, `configs/` or
-  `mysql/` (`orphan_stack_dirs`). Keep that shape.
-- **A tree landing never adds a raw window or a top-level entry.** `annotateTreeAdds` refuses a heavy
-  artifact under any `docs/evidence/` path component and a new top-level tree entry; the rule is the
-  tree's — the root repo's evidence sets may commit raw windows ([`evidence/README.md`](evidence/README.md)).
+- **An evidence archive survives `stack.sh rm --all` by its shape** ([`dev-stacks.md`](dev-stacks.md), *Layout*).
+- **A tree landing never adds a raw window or a top-level entry**: the tree's rule is
+  `trinitycore/docs/evidence/README.md`; the root repo's exception is [`evidence/README.md`](evidence/README.md).
 
 ## Image builds, recreate and rebuild cost
 
 - **A recreate restores the image's binaries**, reverting a dev-loop-deployed build. Recreate first,
   then `./dev-loop.sh --force`; the `--version` banner's `+` suffix marks a dev-loop binary
-  (`./stack.sh live` and `framework/work.sh promote --check` print the drift).
+  (`./stack.sh live` and `tools/framework/framework promotion check` print the drift).
 - **PCH blast radius:** `WorldSession.h` is in `gamePCH.h`, so touching it forces a near-full rebuild.
 
 ## Client slice input and rendering
@@ -245,7 +244,8 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
   button** (`client.sh click <x> <y> right`; the mailbox locator samples tooltips). Prove the loot by
   the server's rows (`character_currency`, `character_skills`, `character_research_project`); a locked
   chest's interact is an open-lock cast, so grep `GAME_OBJ` plus `CAST_SPELL`/`LOOT`, never one opcode.
-  An opcode trace needs both `Appender.Opcode` and `Logger.network.opcode`. Retry a click ≥5 times.
+  An opcode trace is `./stack.sh opcode-trace <slice> on` + `tools/observe/observe <slice> opcodes`
+  ([`operations.md`](operations.md)). Retry a click ≥5 times.
 - **A GM teleport out of a starting-zone leash silently reverts.** Run `.gps` after every `.go` and
   read the `Map` back (`GM.log`), or use a character no leash holds.
 - **A dead character cannot `type` a GM command**: the client never sends SAY while dead, but the
@@ -301,12 +301,12 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
   (`EQUIP_ERR_NOT_EQUIPPABLE`) and mailed back. Stage into a backpack slot (from
   `INVENTORY_SLOT_ITEM_START`, 35) and read the bag/slot back.
 
-## Tool authoring in .omp and stub hosts
+## Tool authoring in .pi and stub hosts
 
 - **A stub host needs `maxBuffer`:** `node:child_process.spawnSync` under Bun caps output at 1 MiB and
   reports `exitCode`, not `status`; pass `{ maxBuffer: 64 * 1024 * 1024 }` (or use `Bun.spawn`).
-- **A tool module belongs in `.omp/tools/lib/`**: every `.ts` directly in `.omp/tools/` becomes its
-  own tool.
+- **An implementation module belongs in `.pi/extensions/lib/`**: every `.ts` directly in
+  `.pi/extensions/` becomes its own extension.
 - **A tool reads a CLI's ops from the CLI** (`./client.sh --ops`), never from a hand-copied list;
   `tools/client-testing/tests/selftest.sh` checks the table against the dispatch arms.
 

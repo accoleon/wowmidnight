@@ -29,7 +29,7 @@ that resets unused is wasted. Before choosing the deepseek route, read `tools/us
 
 | route | when | how |
 |---|---|---|
-| Agent tool, in session | short work this session waits on: a search, a tooling change, a slice check | `Explore`, `wow_tooling` (with `isolation: "worktree"`), `wow_slice`; the model is the agent file's |
+| Agent tool, in session | short work this session waits on: a search, a tooling change, a slice check | `Explore`, `wow_tooling` (with `isolation: "worktree"`), `wow_slice` (sonnet; pass opus for a debugging brief); otherwise the model is the agent file's |
 | `/dispatch N` | a briefed item run | grill the user, write the brief, run `roadmap dispatch ready N --agent A --model M` once the user confirms, tell them to type `/dispatch N`, and stop - the human launches it (the `wow-roadmap` skill) |
 | deepseek | only when the quota would run out before it resets | `tools/delegate/delegate --item N <agent> "<brief>"` with Bash `run_in_background: true` and `timeout` unset; read only its report. `--thinking high` for a debugging brief |
 
@@ -45,7 +45,8 @@ that resets unused is wasted. Before choosing the deepseek route, read `tools/us
   the raw logs and the branch's code; only the user's `Approve…` lets `roadmap queue add N` run.
 - **Verify your own commands by exit status and a grep**, not by reading whole outputs back. This never
   replaces opening a delegate's own outputs in a review.
-- **Up to 3 slices active at once**; each holds a datadir and three containers.
+- **Up to 3 slices active at once**; each holds a datadir and three containers. `roadmap dispatch` caps
+  running dispatched runs at 3 as well.
 - **One item per main session**: every turn re-sends the whole conversation, so a long session makes every
   turn dearer. When an item lands, say the session should end; the roadmap record is the hand-off. Work
   still running in the background (a slice awaiting review/promote) is finished first.

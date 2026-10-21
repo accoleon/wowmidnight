@@ -90,10 +90,11 @@ candidate per slot, the replaced item going to a free bag slot or to `SellSurplu
 so durability, enchant sockets, stats recalculation and the equipment update packet behave as for a
 human.
 
-Config: `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` (`worldserver.conf.dist`; the `Bot.*`
-reference is the `wow-bot-config` skill). `SellSurplus` sells what the *advisor* calls
-unwearable, keeping anything `Evaluate` marks an upgrade or a `FutureUpgrade` — a type-level or
-required-level gate — and never quest/key/protected items (`ITEM_CLASS_QUEST` /
+Config: `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` / `RoleSets*` (keys in
+`configs/bots.d/bots.conf`; each key's reference is `tools/bot-config/wow-bot-config show <Key>`).
+`SellSurplus` sells what the *advisor* calls unwearable, keeping anything `Evaluate` marks an upgrade or a
+`FutureUpgrade` — a type-level or required-level gate —, with `Bot.AutoGear.RoleSets` the gear another role
+the bot's class can be seated in would wear, and never quest/key/protected items (`ITEM_CLASS_QUEST` /
 `ITEM_CLASS_KEY` / `ITEM_FLAG_NO_USER_DESTROY`), heirlooms or containers; heirloom-quality items are
 ignored by scoring.
 
@@ -105,7 +106,9 @@ ignored by scoring.
 * **Item-level scaling** (heirlooms, `ItemSparse` scaling) is not modelled; template values are used
   as-is. **`caps`** (stat caps) exists only for Classic rulesets and is not compiled.
 * We score the *bag* item, so a worn low-quality item is replaced only when the candidate is strictly
-  better; no "keep a set for later" logic.
+  better. The only gear kept for later is a `FutureUpgrade` and, with `Bot.AutoGear.RoleSets`, the
+  other roles' gear (plus the generated set a Dungeon Finder seat's spec needs, capped by
+  `RoleSets.MaxQuality` / `RoleSets.LevelWindow`).
 
 ## 6. Verification
 

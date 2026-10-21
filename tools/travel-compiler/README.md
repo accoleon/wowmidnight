@@ -1,8 +1,10 @@
 # travel-compiler
 
 Compiles Zygor LibRover's instant-travel data into the `characters` migration for `bot_travel_edge` + its gates'
-`bot_condition` rows (owner `travel`; contract: `docs/librover-port.md` section 2, "Compiled tables"). Output is derived from licensed addon data:
-it goes to the git-ignored `build/travel-edges/`, never into the tree; landing is the orchestrator's step.
+`bot_condition` rows (owner `travel`; contract: `docs/librover-port.md` section 2, "Compiled tables"; the walk-graph
+columns and side tables are below). Output is derived from licensed addon data: it goes to the git-ignored
+`build/travel-edges/` and never into the TrinityCore tree (the `bots` branch); landing it as a
+`local_sql_fixes/characters/` migration is the orchestrator's step.
 
     tools/travel-compiler/compile_travel.py --tdb tdb/TDB_full_world_*.sql --out build/travel-edges
     tools/travel-compiler/compile_travel.py --db "docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e"
@@ -44,7 +46,7 @@ counted in `report.md` / `dropped.tsv`.
   are listed separately. `characters_bot_travel_schema.sql` carries the `ALTER TABLE` for the new columns.
 - **Zygor pin** `zygor-pin.json` (`toc_version`, `nodes_version`, sha256 of every input). Any mismatch exits 1 naming the
   file; `--repin` rewrites the pin (a deliberate refresh). `--no-pin` skips it (fixtures only).
-- **Overlay** `overlay.jsonl`, rows per `docs/librover-port.md` section 7 plus `expect` = sha256 of the normalized original
+- **Overlay** `overlay.jsonl`, rows per `docs/librover-port.md` section 5 plus `expect` = sha256 of the normalized original
   row text (required for `drop`/`replace`; compute with `travel_meta.text_hash`). `target` is `<D-file>:<line>` of a
   compiled row (`add` takes a new row string; its src_line is `overlay:<n>`). `replace`/`add` cover DSL files only. Exit 1 on a
   missing `reason`, a duplicate `id` or a stale target (text hash differs / line absent). Applied rows are listed in

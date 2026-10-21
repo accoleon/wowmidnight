@@ -8,7 +8,7 @@
  * caller's transcript. The child is marked `WOW_SUBAGENT=<agent>` so the live-surface guard
  * (`.pi/extensions/lib/subagent_guard.ts`) can refuse the main session's routes from inside it.
  *
- * This repo's project agent is `.pi/agents/wow_slice.md`, mirrored from `.omp/agents/wow_slice.md`:
+ * This repo's project agent is `.pi/agents/wow_slice.md` (engine block shared with `.claude/agents/wow_slice.md`):
  * it owns one `stacks/active/<slice>/` and reaches the stack through the `wow_stack`/`wow_client`
  * tools. Agent definitions are discovered fresh on every invocation, so editing an agent takes effect
  * without a restart.

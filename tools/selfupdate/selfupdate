@@ -105,5 +105,5 @@ fi
 cat <<MSG
   - after the rebase: python3 dev-tools/wowdb2/gen_tables.py ; ./update-client.sh --check (shows the
     constants that still lag: WowTestHarness Interface, wowdb2 tables, data/BUILD, client-template)
-  - promotion (tools/framework/framework promote), then ./stack.sh template to refresh the DB template.
+  - promotion (tools/framework/framework promotion promote), then ./stack.sh template to refresh the DB template.
 MSG

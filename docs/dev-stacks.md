@@ -48,20 +48,12 @@ anything that touches these names:
 
 **A reaped stack leaves no log archive**: `stack.sh rm` takes the slice's `logs/` and
 `client-evidence/` with it, so **write the evidence you want to keep into the slice's committed branch
-or the roadmap item before the reap.**
+or the hand-back report before the reap.**
 
-Where in the commit matters, and it is the one place a slice can get it wrong: a
-slice's worktree root **is** the release tree, so an evidence set is `docs/evidence/<set>/` *inside the
-worktree* — never `trinitycore/docs/evidence/<set>/`, which lands a second `trinitycore/` directory
-inside the tree. Raw `*.log`s and `*.png`s do not go in the tree at all: archive them under
-`stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave the set a `RAW-WINDOWS.md` citing path +
-md5 ([`trinitycore/docs/evidence/README.md`](../trinitycore/docs/evidence/README.md) is the rule;
-the integration guards refuse a landing that adds a window at any depth or a top-level tree entry — traps
-`evidence-raw-window-R`, `evidence-tree-top-R`).
-
-The `stacks/evidence-archive-<date>/` sets are the only copy of the raw windows committed
-`RAW-WINDOWS.md` manifests cite by path and checksum; they survive `rm --all` because their top level
-has no `.env`, `configs/` or `mysql/` (trap `evidence-archive-predicate`), so keep that shape.
+Evidence sets, raw windows and the `stacks/evidence-archive-<date>/` archive: the tree's rule is
+[`trinitycore/docs/evidence/README.md`](../trinitycore/docs/evidence/README.md); the root repo's exception is
+[`docs/evidence/README.md`](evidence/README.md). An archive survives `rm --all` because its top level has no
+`.env`, `configs/` or `mysql/` (trap `evidence-archive-predicate`); keep that shape.
 
 ## Topology
 
@@ -72,7 +64,7 @@ has no `.env`, `configs/` or `mysql/` (trap `evidence-archive-predicate`), so ke
 | updated by | the merge queue's promote (`tools/roadmap/roadmap queue add N`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
 | code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/active/<name>/tree`) on branch `slice/<name>` |
 | DB | `./mysql/` | `stacks/active/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
-| bots | the full pool (`Bot.AutoLogin.Min = 20`) | exactly what the slice asks for — `--bots N` (default 2) sets Min *and* Max, so N bots log in; the pool's own target is `min(Max, enabled roster entries)` and the clone's roster is the live one (a flat `Max = 4` would make every slice start 4 bots whatever `--bots` said) |
+| bots | the full pool (`tools/bot-config/wow-bot-config show Bot.AutoLogin.Min`) | exactly what the slice asks for — `--bots N` (default 2) sets Min *and* Max, so N bots log in; the pool's own target is `min(Max, enabled roster entries)` and the clone's roster is the live one (a flat `Max = 4` would make every slice start 4 bots whatever `--bots` said) |
 | logs | `logs/worldserver/Server.log` | `stacks/active/<name>/logs/worldserver/Server.log` |
 | shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
 
@@ -87,8 +79,7 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
 
 ## Commands
 
-`./stack.sh --help` is the enumeration (`template`, `new`, `list`, `live`, `status`, `client`,
-`logs`, `console`, `exec`, `db`, `bots`, `up`/`down`, `opcode-trace`, `rm`); the common loop:
+`./stack.sh --help` is the enumeration; the common loop:
 
 ```bash
 ./stack.sh new slice-foo --bots 2   # worktree + branch slice/slice-foo + reflinked DB + stack up
@@ -137,8 +128,8 @@ already held. `tools/delegate/delegate --item N` runs it after the pi child ends
 
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
 `next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
-the worldserver's first boot: the slice's seven guide tables (the six `bot_guide_*` / `bot_dungeon_guide`
-tables, `bot_guide_step_condition` included, and `bot_instance_route`) are compared with
+the worldserver's first boot: the slice's seven guide tables (`bot_guide_step`, `bot_guide_map`, `bot_guide_next`, `bot_guide_class`,
+`bot_dungeon_guide`, `bot_instance_route` and `bot_condition`; `GUIDE_TABLES` in `stack.sh`) are compared with
 the live DB's by `CHECKSUM TABLE` and the dump+import only runs when they differ. The import
 **replaces** the slice's rows (DELETE + insert in one transaction), so a corrected map_id/area_id
 reaches the slice.
@@ -160,8 +151,10 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    with the live DB by checksum and imports only if they drifted), and a portless stack already running.
    `--no-wait` skips the worldserver's first boot when the slice is about to be built anyway, and
    `--with-client --launch` reaches the client's character list in the same call (see *Commands*).
-   Seed the scenario you need — park/enable bots, write route cursors, insert quest rows — **freely**:
-   nothing here is shared with the live stack or with any other slice.
+   The slice is isolated (nothing is shared with the live stack or any other slice), so staging a scenario
+   is free - but stage it **through the server**: the GM commands the brief lists, `.bots`, the client. The
+   worldserver holds online characters in memory and is not synchronous with the DB, so a `characters`-DB
+   write under a running worldserver never reaches the in-game character (and the next save overwrites it).
 
    **An A/B is ONE slice, rebuilt between arms**: a client container, a reflinked client tree and the
    bots are per *slice*, not per *arm*, and a rebuild swaps an arm for far less than a second `new` +
@@ -176,8 +169,7 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    slice-<task> on` + `observe slice-<task> opcodes` (docs/operations.md), `./stack.sh bots`, and
    `./stack.sh db` for `characters.*`. Each stack's `worldserver --version` banner identifies the
    binary it is running — check it when evidence must map to a commit.
-4. **Verify, then record the evidence** in the roadmap item the way the live-stack work does
-   (verbatim log lines + the exact command).
+4. **Verify, then put the evidence in the hand-back report** (verbatim log lines + the exact command).
 5. **Commit in the worktree** (`git -C stacks/active/slice-<task>/tree add -A && git -C ... commit`) so the
    slice exists as a branch, then **hand the stack back**: `./stack.sh hold slice-<task> "item N: <one line>"`
    and `./stack.sh down slice-<task>`. The hold marks it `awaiting review` and stops the session sweeps
@@ -276,8 +268,8 @@ for the same reason.
 A `--with-client` slice therefore also runs its **bnetserver** (`COMPOSE_PROFILES=bnetserver,client`),
 and `stack.sh` writes all three values at creation (and after `--with-bnetserver` it re-reads the
 realm row into a restarted bnetserver). To point the client at the **live** stack instead,
-`./client.sh <slice> launch --portal 192.168.1.120` (the container reaches the host's published
-ports over the docker bridge; detail in the `wow-client-slice` skill).
+`./client.sh <slice> launch --portal 192.168.1.120`: the host's LAN address, an IP literal like every portal,
+through which the container reaches the live stack's published ports over the docker bridge.
 
 ### Two display modes: `sway` (default) and `wayland` (opt-in)
 
@@ -326,9 +318,8 @@ no display flag.
 
 `wayland` exists so a **client-side scenario can be tested inside a slice with no integration or
 promotion gate**: the human drives and reports, the agent reads the slice's server log and DB, and
-only a *proven* scenario is promoted.  The archaeology frame is the shape of it - the Solve
-button is the only thing that sends `ExtraCurrencyCosts`/`CraftingReagents`, and a headless client
-cannot press it.
+only a *proven* scenario is promoted.  Example: the archaeology frame's Solve button is the only thing
+that sends `ExtraCurrencyCosts`/`CraftingReagents`, and a headless client cannot press it.
 
 The division of labour is strict:
 
@@ -339,8 +330,9 @@ The division of labour is strict:
   they see.
 
 A worldserver restart drops the client's connection, so after a code deploy the human re-logs in
-(~15 s).  **SQL-only staging needs no restart at all** - currency/project rows are read live - which
-is the fast iteration path for scenarios like the archaeology one.  On the client side an addon change
+(~15 s).  **Staging through the server needs no restart at all** (GM commands, `.bots`; a `characters`-DB
+write does not reach an online character, see *Subagent workflow*), which is the fast iteration path for
+scenarios like the archaeology one.  On the client side an addon change
 is a `/reload`, and UI evidence while the human drives comes from them typing `/wth dump` while the
 agent waits for the SavedVariables file (the human-in-the-loop dump above).
 
@@ -382,10 +374,9 @@ The pointer ops are `click <x> <y> [left|middle|right]`, `move <x> <y>` and
 The ops are **the script's own table** - `./client.sh --help` prints it and
 the `wow-client-slice` skill says how to use them - because a list copied into prose rots, falling
 behind the dispatch arms with nothing failing. `CLIENT_OPS` is the one source: `--help` prints it, `--ops` prints it as JSON with the
-client-action DSL's inventory attached, and the device builds its parameter *enum* from `--ops`.
+client-action DSL's inventory attached.
 `tools/client-testing/tests/selftest.sh` checks that table against the dispatch arms in both
-directions and `.omp/tools/tests/wow_client_surface.ts` builds the device from the real `--ops`
-output; both run in `./check.sh`.
+directions; it runs in `./check.sh`.
 
 **A `launch` replaces a client that is already running.** `launch` closes the launcher and the game
 first, then starts its own, so a re-launch never leaves two clients (two windows on the human's
@@ -486,7 +477,7 @@ The bar also carries the **aiming** group (ids 25-30): the screen rect, `IsEnabl
 mouse focus of the frame `/wth ui` selected, which is how a driver aims a click at a protected
 control and knows in advance whether the click can do anything (the `wow-client-slice` skill).
 
-Two properties the two halves must keep, both learned by a check failing:
+Two properties the two halves must keep:
 * **one cell = one screen pixel whatever the UI scale is** - the bar sets `ignoreParentScale` and a
   scale of 1; a scaled frame blends neighbouring cells, and the checksum is what catches the blend;
 * the crop is a **constant**, and it is only the client area while the window is undecorated and
@@ -511,6 +502,23 @@ harness-loaded client.  `read --wait-for NAME=VALUE [--timeout S]` polls the pix
 reaches a value (e.g. the proposal's drawn role: the client draws "Damage" while the server sent
 tank/healer, so during a proposal `lfg_role_drawn` reads 3 while the server log shows `roles:
 2`/`roles: 4`).
+
+### Reading the LFG popup role on the client
+
+The popup line is `GetLFGProposal()`'s role, filled from the `Me` seat of `SMSG_LFG_PROPOSAL_UPDATE`; the
+field is the client's `PLAYER_ROLE_*` **mask** (leader 0x01, tank 0x02, healer 0x04, damage 0x08), not a
+role id.
+
+1. `.bots dungeon plan` / `status` -> the finder's role and the byte sent (`lfg` logger:
+   `SMSG_LFG_PROPOSAL_UPDATE[...] roles: finder 0x.., sent 0x..`).
+2. `./client.sh <slice> launch && ./client.sh <slice> enter-world`.
+3. Queue with the click flow above, or let a bot queue you.
+4. `addon dump` -> `GetLFGProposal()`'s roles per member beside the **drawn** fontstring text; `shot` shows
+   the popup. `/wth overlay` (`Modules/Overlay.lua`) shows the proposal tuple, every member's role string
+   and the drawn label in one screenshot.
+5. Compare queued role <-> packet byte <-> drawn string.
+
+`tools/client-testing/addons/WowTestHarness/README.md` documents the dump's JSON schema.
 
 ### Traps
 
@@ -558,16 +566,16 @@ this container's own:
   stack); `./stack.sh rm` removes the container with the stack directory, and the shared ccache
   survives. **The builder is stopped between cycles** (its normal state, and what the
   `--status` line claims) - `ensure_builder` starts it again in ~0.5 s. A builder left running would
-  pin `JOBS` (`28 / divisor`, floor 8) low on a 32-thread host, so the divisor counts **builds in flight**: `build` writes `$BUILD/.dev-loop-building` (epoch + pid)
-  while `cmake --build` runs, and a marker whose pid is gone is ignored.
+  pin `JOBS` (`28 / divisor`, floor 8) low on a 32-thread host, so the divisor counts **builds in flight** (the build marker:
+  [`build-tooling.md`](build-tooling.md)).
 * **Chaining costs wall-clock and budget**: a slice chained behind another's build waits for it to
   land before it can edit. Use a slice stack whenever two or more slices can genuinely run in
   parallel, and keep the chain only for *integration*, which is serial by construction.
 * **Integration requires the main worktree to be clean** and on `bots`; it cherry-picks slice
   commits in order, so a conflict stops it with instructions rather than half-integrating.
 * **The live stack's binary can drift from the image** if someone ran `./dev-loop.sh` (no `--stack`)
-  against it. `./stack.sh live` and `framework/work.sh promote --check` print that drift explicitly; `promote`
-  fixes it.
+  against it. `./stack.sh live` and `tools/framework/framework promotion check` print that drift explicitly;
+  a promote fixes it.
 
 ## Slice details worth knowing
 
@@ -579,32 +587,22 @@ this container's own:
   literal is a key when the dist documents it, or when it is in our `Bot.*` namespace). **Known blind
   spot:** a key read from a *config table* (`.Name = "…"sv` in an array) is invisible to both passes, so
   a boot `WARN` is the only oracle for that class.
-* **There is no runtime cap:** the only automatic stop is delegate's idle kill (10 min with no
-  tool event). `stack.sh new` records the creating run's pid (`WOW_RUN_PID`) in `<stack>/.run`, and the stale
+* **There is no runtime cap:** the only automatic stop is delegate's idle kill
+  ([`roadmap-format.md`](roadmap-format.md), `item_dispatch`). `stack.sh new` records the creating run's pid (`WOW_RUN_PID`) in `<stack>/.run`, and the stale
   sweeps keep a stack while that run lives.
 * **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once.
 
 ## The Dungeon Finder and the character's Chromie Time era
 
-A character in Chromie Time may only queue the expansions its era's mask covers: `LFGMgr::GetLockedDungeons`
-marks every dungeon outside it locked, the client greys it out, and the dungeon list "will not accept a
-selection" - no error anywhere else. Set an era whose record mask includes the dungeon's expansion and
-relog (`/camp`):
-
-    .chromietime list                 # the timeline records + masks this client ships
-    .chromietime cata                 # on the selected player; `off` leaves the timeline
-    .bots chromietime <bot> cata      # same for a bot / pool character
-
-An era's coverage is its `ExpansionMask` (`chromietime list` prints it); in this client the Cataclysm
-record (id 5, `0x009`) is the only one carrying the Classic bit, so a Classic dungeon needs `cata`.
-The worldserver also logs the reason: when a real player's lock list is built and their era locks dungeons,
-an INFO line on the `lfg` logger names the player, the era and the locked dungeons, so a slice's
-`Server.log` says why a selection was refused.
+A dungeon list that "will not accept a selection" is the character's Chromie Time era: the `wow-bot-commands`
+skill, *Dungeon Finder and the character's Chromie Time era*.
 
 ## The workflow backend (`framework/work.sh` + `framework/lib/guards.mjs`)
 
-Every gate in front of `integrate` / `publish` / `promote`, and the whole `check` op, live in **one
-implementation**, `framework/lib/guards.mjs`; `framework/work.sh` runs it and the `.omp`
-integration/promotion tools are thin adapters over it, so the CLI and the tools refuse exactly the same
-things. The command surface is [`framework/README.md`](../framework/README.md).
+The named surface is `tools/framework/framework integration|promotion` (`--item N` moves the landed items
+through the roadmap's transit; `framework/work.sh integrate|promote` does not). Every gate in front of
+`integrate` / `publish` / `promote`, and the whole `check` op, live in **one implementation**,
+`framework/lib/guards.mjs`; `framework/work.sh` is the guard backend that runs it, and
+`tools/framework/framework` drives `work.sh`, so both refuse exactly the same things. `work.sh`'s own
+commands are in [`framework/README.md`](../framework/README.md).

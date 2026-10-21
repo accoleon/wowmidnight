@@ -3,9 +3,9 @@
  * claude-pretooluse - the Claude Code PreToolUse adapter: reads the hook input on stdin, prints a
  * decision on stdout. Wired in `.claude/settings.json`; selftest `tools/hooks/tests/claude-pretooluse.ts`.
  *
- * Three families, each the Claude Code form of an omp/pi mechanism:
+ * Three families, each the Claude Code form of a pi mechanism:
  *
- *   * the noise rules (`noise-rules.ts`, shared with `.omp/hooks/pre/noise-guard.ts`): a Bash command
+ *   * the noise rules (`noise-rules.ts`): a Bash command
  *     that walks the 126 GB runtime trees or streams a log is refused; a whole-file Read of a >100 KB
  *     record is refused; a whole-file Read of a big working doc gets a one-line hint.
  *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, AGENTS.md safety contract #3, wow_slice.md ownership):
@@ -168,7 +168,11 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
     re: /\bdocker(?:-compose|\s+compose)\b(?![^|;&]*(?:stacks\/|\s-p\s+wow-|--project-name\s+wow-))/,
     why: "a bare `docker compose` addresses the live compose file",
   },
-  { re: /\bdev-loop\.sh\b(?![^|;&]*--stack\b)/, why: "dev-loop without --stack builds and deploys the live stack" },
+  // Command position only (as TOOLING_FORBIDDEN below): `rg pat stack.sh dev-loop.sh` reads the script, it does not run it.
+  {
+    re: /(?:^|[\n;&|(]|\$\()\s*(?:(?:sudo|nohup|time|env|bash|sh|exec|timeout\s+(?:-\S+\s+)*\S+|\w+=\S*)\s+)*(?:\S*\/)?dev-loop\.sh(?=[\s;&|)]|$)(?![^|;&]*--stack\b)/,
+    why: "dev-loop without --stack builds and deploys the live stack",
+  },
   { re: /\bstack\.sh\s+template\b/, why: "stack.sh template stops the live worldserver" },
 ];
 

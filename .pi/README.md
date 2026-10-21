@@ -1,18 +1,17 @@
 # `.pi/` — the pi coding-agent surface
 
-This repository is driven by two harnesses: the original **oh-my-pi** (`.omp/`) and **pi**
-(`.pi/`). The pi tooling ports the omp slice tooling so a pi-only session can run the same work without
-falling back to raw `bash` or the omp harness. Nothing here owns a rule: every tool shells out to the
-**one implementation** the omp tool already used, so the CLI, the guards and the model read the same
-answer.
+pi (`.pi/`) is the runtime of the deepseek route: `tools/delegate` runs `.pi/agents/<agent>.md` under
+`extensions/task/supervisor.ts`, and a pi session reaches the slice tooling through the `wow_*` tools
+here. Nothing here owns a rule: every tool shells out to the **one implementation** the CLIs use, so the
+CLI, the guards and the model read the same answer.
 
 ## Layout
 
 | path | what |
 |---|---|
 | `settings.json` | project pi settings: the discovered-tool list (see *Exposure* below) |
-| `extensions/wow_roadmap.ts`, `extensions/roadmap.ts` | the roadmap tool + `/roadmap` command (ported first) |
-| `extensions/wow_stack.ts` | per-slice stack: `list`/`new`/`build`/`logs`/`console`/`db`/`bots`/`exec`/`rm` (→ `stack.sh`, `dev-loop.sh --stack`) |
+| `extensions/wow_roadmap.ts`, `extensions/roadmap.ts` | the roadmap tool + `/roadmap` command |
+| `extensions/wow_stack.ts` | per-slice stack: `stack.sh` verbs passed verbatim (`list`/`new`/`logs`/`console`/`db`/`bots`/`exec`/`rm`, ...); a build is `./dev-loop.sh --stack` through `bash`, not wrapped here |
 | `extensions/wow_client.ts` | the slice's headless client; the op list is discovered from `./client.sh --ops` |
 | `extensions/wow_db2.ts` | client DB2 data (→ `dev-tools/wowdb2`) |
 | `extensions/wow_sql_migration.ts` | migration ids / stream safety (→ `tools/sql-migration/wow-sql-migration`) |
@@ -21,6 +20,7 @@ answer.
 | `extensions/wow_traps.ts` | the trap registry (→ `tools/traps/traps`) |
 | `extensions/lib/cli.ts` | the one repo-root resolver + 124/137 timeout mapping every `wow_*` shim uses |
 | `extensions/lib/subagent_guard.ts` | refuses the live-surface routes inside a subagent |
+| `extensions/slice_guard.ts` | the wow_slice engine rules (`tools/hooks/slice-rules.ts`) over pi tool calls |
 | `extensions/task/` | the `task` delegation (single/parallel/chain), from pi's subagent example |
 | `extensions/task/supervisor.ts` | the subprocess supervisor: bounded TERM->SIGKILL (process exit tracked apart from stream close), POSIX process-group kill, per-child timeout/cancel/spawn failures |
 | `agents/wow_slice.md` | the slice agent: owns `stacks/active/<slice>/` and nothing else |
@@ -32,8 +32,7 @@ answer.
 `tool_search` and the three workhorses — `task`, `wow_stack`, `wow_live` — are active at startup
 (`settings.json`). Everything occasional (`wow_roadmap`, `wow_client`, `wow_db2`, `wow_sql_migration`,
 `wow_status`, `wow_traps`) is registered `deferred`, so its schema stays out of every prompt and the
-model reaches it through `tool_search`. This mirrors omp's `xdevInlineDevices: ["wow_live", "wow_stack"]`
-policy: the two tools that replaced ~15% of main-session bash load eagerly, the rest on demand.
+model reaches it through `tool_search`: the two everyday tools load eagerly, the rest on demand.
 
 ## Delegation
 
@@ -45,7 +44,7 @@ assigned isolated worktree). The child is marked `WOW_SUBAGENT=<agent>`, which
 `lib/subagent_guard.ts` reads to refuse `wow_live console` (and any future integration/promotion
 route) from inside a slice.
 
-A child that exceeds the runtime cap (default 50 min, the omp `task.maxRuntimeMs` policy) is
+A child that exceeds the runtime cap (default 50 min) is
 terminated by `task/supervisor.ts`: a group `SIGTERM`, then a `SIGKILL` after a 5 s grace if the
 group (or, on Windows, the direct child) is **still alive after the grace** — never `proc.killed`,
 which flips on signal send. Process exit (`exit`) is tracked separately from stdio closure (`close`),
@@ -65,13 +64,10 @@ output/usage accumulated before a kill is preserved in the result. The offline s
 (TERM-ignoring child and descendant, leader-exit, aborts, malformed JSONL, mixed batches) is pinned in
 `.pi/extensions/tests/task.ts` against a fake child executable — no model or live stack.
 
-Differences from the omp agent to keep in mind:
-
-- pi's built-in tools are `read`, `write`, `edit`, `grep`, `find`, `ls`, `bash` (omp used `glob`).
-- There is no `yield` tool: the agent finishes with a final Markdown report (`## Summary`, `## Slice`,
-  `## Branch`, `## Changes`, `## Evidence`, `## Blockers`).
-- The slice contract, SQL rules and evidence-path rules are unchanged — they are the same
-  `AGENTS.md` safety contract.
+pi's built-in tools are `read`, `write`, `edit`, `grep`, `find`, `ls`, `bash`. The agent finishes with a
+final Markdown report (`## Summary`, `## Slice`, `## Branch`, `## Changes`, `## Evidence`, `## Blockers`).
+`.pi/agents/wow_slice.md` shares its engine block with `.claude/agents/wow_slice.md` through
+`tools/agents/sync-agents`; the rest of each file is kept in step by hand.
 
 ## Verify
 

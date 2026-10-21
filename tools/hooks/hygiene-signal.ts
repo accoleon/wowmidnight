@@ -1,7 +1,7 @@
 /**
  * hygiene-signal - the ONE parser of `framework/work.sh hygiene` output into the lines a human must
- * act on (null = nothing to say). Shared by `.omp/hooks/pre/slice-hygiene.ts` and
- * `tools/hooks/session-sweep.sh` (Claude Code); run directly it filters stdin.
+ * act on (null = nothing to say). Used by `tools/hooks/session-sweep.sh` (Claude Code); run
+ * directly it filters stdin.
  */
 
 /**

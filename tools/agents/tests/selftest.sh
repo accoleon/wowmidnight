@@ -6,13 +6,13 @@ fail=0
 ok() { printf 'PASS  %s\n' "$1"; }
 bad() { printf 'FAIL  %s\n' "$1" >&2; fail=1; }
 
-if tools/agents/sync-agents --check >/dev/null; then ok "the three wow_slice files match .omp/agents/shared"; else bad "wow_slice agent files drifted (run tools/agents/sync-agents)"; fi
+if tools/agents/sync-agents --check >/dev/null; then ok "the two wow_slice files match tools/agents/shared"; else bad "wow_slice agent files drifted (run tools/agents/sync-agents)"; fi
 
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
-mkdir -p "$T/tools/agents" "$T/.omp/agents/shared" "$T/.claude/agents" "$T/.pi/agents"
+mkdir -p "$T/tools/agents/shared" "$T/.claude/agents" "$T/.pi/agents"
 cp tools/agents/sync-agents "$T/tools/agents/"
-cp .omp/agents/shared/*.md "$T/.omp/agents/shared/"
-for d in .claude .omp .pi; do cp "$d/agents/wow_slice.md" "$T/$d/agents/"; done
+cp tools/agents/shared/*.md "$T/tools/agents/shared/"
+for d in .claude .pi; do cp "$d/agents/wow_slice.md" "$T/$d/agents/"; done
 sed -i 's/^- \*\*Never write the .characters. database\(.*\)/&  /' "$T/.pi/agents/wow_slice.md"
 OUT="$("$T/tools/agents/sync-agents" --check 2>&1)"; rc=$?
 if [ "$rc" = 1 ]; then ok "--check exits 1 on drift"; else bad "--check exit $rc on a drifted copy"; fi

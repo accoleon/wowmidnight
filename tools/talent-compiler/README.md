@@ -2,7 +2,7 @@
 
 Compiles the ZygorGuidesViewer leveling guides' suggested builds into the ordered per-spec
 purchase list `bot_talent_build`, replayed by `BotTalentMgr` for every bot with a real
-specialization (roadmap 94→178). Committed: the tool, the schema
+specialization. Committed: the tool, the schema
 `local_sql_fixes/characters/2026_09_28_00_characters_bot_talent_build.sql` and this README;
 nothing derived from the addon.
 
