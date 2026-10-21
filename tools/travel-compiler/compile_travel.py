@@ -5,7 +5,7 @@
 # ///
 """compile_travel -- LibRover travel data -> the `characters` migration for bot_travel_edge + its bot_condition gates.
 
-Item 521, compiler track.  Contract: docs/librover-travel.md section 6 (tables 6.1, gate JSON 6.2, kinds 6.3).
+Contract: docs/librover-port.md, "Compiled tables".
 
     tools/travel-compiler/compile_travel.py --out build/travel-edges [--tdb tdb/TDB_full_world_*.sql | --db "<mysql cmd>"]
 
