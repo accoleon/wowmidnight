@@ -11,8 +11,8 @@
 export const GUIDANCE_PATH =
   /^(?:CLAUDE\.md|AGENTS\.md|\.claude\/agents\/[^/]+\.md|\.omp\/skills\/[^/]+\/SKILL\.md|docs\/[^/]+\.md)$/;
 
-/** The guidance files the lint holds to zero markers. docs/*.md joins once it is cleaned. */
-export const LINTED_PATH = /^(?:CLAUDE\.md|AGENTS\.md|\.claude\/agents\/[^/]+\.md|\.omp\/skills\/[^/]+\/SKILL\.md)$/;
+/** The guidance files the lint holds to zero markers: all of them. */
+export const LINTED_PATH = GUIDANCE_PATH;
 
 const MARKERS: RegExp[] = [
   /\b[Uu]ser(?: decision| steering)?,? \d{4}-\d{2}-\d{2}/g, // (user 2026-10-19: "...")

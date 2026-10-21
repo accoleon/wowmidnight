@@ -1,4 +1,4 @@
-# Zygor step-line directives — catalogue (survey for item 508)
+# Zygor step-line directives — catalogue
 
 A Zygor step line is `<verb> <target>##<id>` followed by zero or more `|`
 DIRECTIVES. `Parser.lua` splits the line on `|` (`Parser.lua:1895`) and dispatches
@@ -318,7 +318,7 @@ Top 5 conditions: `completedq` 1651/234, `haveq` 1329/161, `subzone` 421/88, `co
 The leveling parser is `parse_zygor_steps` (line 774); the dungeon parser
 `parse_zygor_dungeon_steps` (line 1366). The SQL column list is in
 `step_insert_sql` (line 2787) and `finish` (line 2604); `raw` is written only to
-`routes.jsonl`, never to SQL. Item 505's markup cleaner is `split_zygor_name`
+`routes.jsonl`, never to SQL. The markup cleaner is `split_zygor_name`
 (line 2378) with `ZYP_NAME_COUNT_RE`/`ZYP_NAME_COVERED_RE`/`ZYP_BARE_Q_RE`.
 
 | directive | becomes | where |

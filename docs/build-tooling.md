@@ -2,8 +2,7 @@
 
 Which path to use, what each one is allowed to build, and why. The timings in "Three paths"
 are wall-clock totals of the whole command, measured on this machine (Ryzen 9 9950X3D,
-32 threads, warm shared ccache) on the paths as they were then, and dated per row — the bulk
-2026-09-25, the dev loop re-measured 2026-09-30; they are history, not a promise. The identity/incremental-build work below has not been re-measured end to end.
+32 threads, warm shared ccache) on the paths as they were then; they are history, not a promise. The identity/incremental-build work below has not been re-measured end to end.
 
 ## Release source identity
 
@@ -85,10 +84,10 @@ Prerequisites that are easy to miss:
   and `.dockerignore` keeps `trinitycore/.git` in the context (~1.2 GB) for both the selection and
   `genrev`. The whole context is **~1.3 GB** and the tree tracks 3,520 files - `.git` is essentially
   all of it, because the per-expansion archives that used to be 4.2 GB and 20,224 of those files
-  (`sql/old`) were **deleted from the revision** on 2026-09-30 (item 0 below; the compiler never read
+  (`sql/old`) were **deleted from the revision** (see the `sql/old` removal below; the compiler never read
   them anyway). A clone that never fetched upstream needs
   `git -C trinitycore fetch origin master` before a vanilla build;
-* `bun` (2026-10-01 - it was `node`) for `framework/work.sh`'s gated commands (`check`, `publish`,
+* `bun` for `framework/work.sh`'s gated commands (`check`, `publish`,
   `integrate`, `promote` - the guards are one implementation in `framework/lib/guards.mjs`), as well as
   `python3` for `promote` (its gate spawns `tools/sql-migration/wow-sql-migration`). `work.sh` resolves
   bun through `PATH` and then through bun's own install directory, so a non-interactive shell works too.
@@ -101,10 +100,10 @@ Prerequisites that are easy to miss:
 
 | Change | Path | Measured |
 |---|---|---|
-| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **16.6 s** (one TU, 2026-09-30: compile 1.91 s, link edges 2.44 s, deploy 0.65 s, worldserver restart 1.17 s, boot gate 11.5 s — measured phase by phase, so they do not sum to the end-to-end total; the 2026-09-25 figure on this path was **24 s**: 3 s build, ~1 s deploy, 21 s worldserver restart) |
-| C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate (2026-09-25) |
-| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied — since 2026-10-01, before which the copy was refused as `mounted volume is marked read-only`) | **~20 s** (2026-09-25) |
-| Config only (`configs/*.conf`) | `tools/observe/observe live console "reload config"` (Remote Access via `docker exec`; needs `Ra.Enable = 1`) | instant (2026-09-25; `Bot.AutoLogin.*` is re-read with the roster) |
+| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy | **16.6 s** (one TU: compile 1.91 s, link edges 2.44 s, deploy 0.65 s, worldserver restart 1.17 s, boot gate 11.5 s — measured phase by phase, so they do not sum to the end-to-end total; an earlier figure on this path was **24 s**: 3 s build, ~1 s deploy, 21 s worldserver restart) |
+| C++ (release / PR artifact) | `./build-trinitycore.sh` + `docker compose up -d --force-recreate worldserver bnetserver` | **~50 s** build (one file changed) up to ~120 s (cold ccache) + recreate |
+| SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied; a copy would be refused as `mounted volume is marked read-only`) | **~20 s** |
+| Config only (`configs/*.conf`) | `tools/observe/observe live console "reload config"` (Remote Access via `docker exec`; needs `Ra.Enable = 1`) | instant (`Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
 compiles the working tree (read-only mount), keeps its own build directory and ccache, and never
@@ -200,15 +199,15 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
 ```
 
 * The image is the upstream `trinitycore/circle-ci:debian-13-builder` plus mold, built from
-  [`docker/Dockerfile.builder`](../docker/Dockerfile.builder) (2026-10-01: the upstream image carries
+  [`docker/Dockerfile.builder`](../docker/Dockerfile.builder) (the upstream image carries
   binutils' bfd only - no `ld.lld`, `ld.gold` or `mold` - and linking is the largest single step of a
   one-TU cycle after the boot gate, 2.44 s of 16.6 s under bfd). Both paths link with mold through
   `TRINITY_LINKER=mold` -> `-fuse-ld=mold` in `tools/build/cmake-common.sh`; the dev loop probes for
   `ld.mold` then `ld.lld`, so an image built before the change keeps linking with lld or bfd.
   `BUILDER_CPUSET` overrides the cpuset (empty disables it).
 
-  mold replaced lld on 2026-10-03, measured on the live dev-loop objects with the exact link commands
-  (`docs/history/mold-linker-2026-10-03.md`): **worldserver wall 0.087 s vs 0.180 s, bnetserver
+  mold replaced lld, measured on the live dev-loop objects with the exact link commands:
+  **worldserver wall 0.087 s vs 0.180 s, bnetserver
   0.035 s vs 0.044 s**; peak RSS 434 vs 383 MiB and 169 vs 121 MiB (mold's figure is its
   `-Wl,--no-fork` arm - the default `--fork` makes `time` report the parent's constant ~72 MiB, not
   the link's). The linked binaries run (`--version` reports the same revision); mold's output is ~4%
@@ -226,7 +225,7 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
 * `configure_if_needed`'s questions are answered on the **host** where they can be (the source-file
   fingerprint, the recorded argv sha, whether a cache exists) and the two that genuinely live in the
   container — its `safe.directory` git config and its compiler's PCH flags — are cached in the build
-  directory against the container id. Measured 2026-10-01: 9 `docker exec` round trips per build-only
+  directory against the container id. Measured: 9 `docker exec` round trips per build-only
   cycle before, 3 after.
 * The migration preflight is memoized against its own inputs (a hash of `sql/updates` plus the
   worldserver container's id, `StartedAt` and mount sources), so a deploying cycle that cannot have
@@ -236,7 +235,7 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
   a different btrfs filesystem on this host, and it does not leave with the stack directory the way
   every other piece of slice state does, so `stack.sh rm` had to know about it. Nothing else depends
   on it: a build template that would have let a slice skip its first compile was implemented, measured
-  four ways and removed - see [`docs/history/slice-speed-2026-09-30.md`](history/slice-speed-2026-09-30.md).
+  four ways and removed.
 * The configure argv is **not written in the script**: it comes from
   `tools/build/cmake-common.sh`, the same file the image builder copies and sources, so the
   release build and the dev loop cannot drift apart (the only intentional difference is
@@ -246,12 +245,12 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
   make's timestamps decide, so a one-file change compiles one TU and relinks. A slice's *first* cycle
   pays the configure (~3.5 s) and all 1,618 compile edges plus 11 PCHs, which the shared warm ccache
   serves in ~7-8 s; a seeded build template was tried to skip even that and removed (four measured
-  variants, [`docs/history/slice-speed-2026-09-30.md`](history/slice-speed-2026-09-30.md)).
+  variants).
 * Deploy: `docker cp` the two binaries into their own containers
   (`worldserver` → `wowmidnight-worldserver`, `bnetserver` → `wowmidnight-bnetserver`), then
   restart the containers whose binary changed. No image, no container recreate, no 4.42 GB layer
-  export - that layer was the runtime image's `COPY …/sql`, i.e. `sql/old`, which since 2026-09-30 is
-  neither in the revision nor in the image (item 0 below). `worldserver` is a
+  export - that layer was the runtime image's `COPY …/sql`, i.e. `sql/old`, which is
+  neither in the revision nor in the image (see the `sql/old` removal below). `worldserver` is a
   single 50.7 MB binary (48.3 MiB) and `/usr/local/lib` holds one 96 KB library.
 * `--stack <name>` points the whole loop at `stacks/active/<name>/` (worktree + containers of
   that slice; see docs/dev-stacks.md).
@@ -280,7 +279,7 @@ builder container: trinitycore/circle-ci:debian-13-builder-mold, `sleep infinity
    running. The loop marks `/src` as a `safe.directory` before configuring, so a dev build reports
    e.g. `TrinityCore rev. 9481f13676e2 ... (bots branch)`.
 3. **A new source file links as `undefined reference` until the builder is reconfigured**
-   (hit 2026-09-28, twice, and it hides itself well). The game target is populated by *globbing*
+   (it has been hit twice and hides itself well). The game target is populated by *globbing*
    (`cmake/macros/AutoCollect.cmake`), so a translation unit added to `src/server/game/Bots/` after
    the configure is compiled by nobody - `worldserver` links with
    `undefined reference to 'BotTalentMgr::instance()'`, and because `make` keeps going after the
@@ -333,7 +332,7 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
 ## Not implemented (ranked)
 
 0. ~~**The image's 4.42 GB `sql` layer is `sql/old`, and removing it needs a DB-side companion.**~~
-   **Delivered 2026-09-30** (local; the `2026-10-01` stamps elsewhere in this repo are UTC). Both
+   **Delivered.** Both
    halves shipped, and the paragraph below is kept as the reading the work started from.
    - **Image.** `docker/Dockerfile.trinitycore` drops `install/sql/old` in a step of its **own,
      after** the cached build RUN — the compile RUN's cache key is what a warm build rests on, so
@@ -355,9 +354,7 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      entry originally proposed because only `local_sql_fixes/{world,characters}` are mounted (auth
      and hotfixes could not be reached), and because the tree stream travels with the branch.
    - **Acceptance** (slice `sqlold`; a pristine clone of the live database — `inc=7`, `arch` =
-     9,480/203/988/537 — driven by one-off `worldserver --update-databases-only` containers; full
-     record and raw excerpts in
-     [`docs/history/sqlold-evidence-2026-09-30.md`](history/sqlold-evidence-2026-09-30.md)):
+     9,480/203/988/537 — driven by one-off `worldserver --update-databases-only` containers):
 
      ```
      pattern                                    A: rows in, files out  B: migration boot  C: steady  D: files in
@@ -384,7 +381,7 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      ran the image directly with the slice's tree mounted and an empty directory bound over
      `…/sql/old`; the mechanism, the two sanctioned routes and the stream-splitting trap are in
      [`docs/traps.md`](traps.md).
-   - **The archives themselves are gone from the revision too** (`bots` `e05df5879dd9`, 2026-09-30:
+   - **The archives themselves are gone from the revision too** (`bots` `e05df5879dd9`:
      20,224 files, 24,008,370 deletions). With the include rows dropped the updater never enumerates
      that directory at all (arm D), so what remained was pure cost — the pack, the staged tree in the
      builder cache (4.2 GB materialized and copied per cold build), the host's working copy and the
@@ -398,10 +395,9 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      `install/sql` layer of **2.05 MB** and the same 1.13 GB total, `tools/build/tests/selftest.sh`
      passes end to end, and `wow-sql-migration check` reports `files == applied` per database (world
      116/116, characters 51/51, auth 19/19, hotfixes 3/3) with no archived-drift notes left. Every
-     deleted file stays in this repository's history (`git show <rev>:sql/old/…`), which is where the
-     `docs/history` citations of those paths now resolve.
+     deleted file stays in this repository's history (`git show <rev>:sql/old/…`).
 
-     Re-measured independently 2026-10-01 (`BuildKit --progress=plain`, tag `:ctxprobe`): the context
+     Re-measured independently (`BuildKit --progress=plain`, tag `:ctxprobe`): the context
      is **1.32 GB / 3,524 files**, of which **1.26 GB is `trinitycore/.git`**, and the *transfer* is
      not the cost - **1.9 s cold, 0.0-0.1 s warm**. What the context costs is downstream: any change
      in it changes the `COPY trinitycore/` layer and therefore invalidates the compile `RUN` with it.
@@ -413,7 +409,7 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
      25 s, ~100% ccache hits. That is the reconfigure ping-pong of "Not implemented" #2 below, not a
      regression.)
 
-   The original reading, verbatim: Measured 2026-10-01: `docker history` on the runtime image is
+   The original reading, verbatim: Measured: `docker history` on the runtime image is
    68.8 MB (`install/bin`) + 98.3 kB (`install/lib`) + **4.42 GB (`install/sql`)** of a 6.48 GB image,
    and 4.2 GB of that `sql` is `trinitycore/sql/old` (20,224 files of per-expansion archives).
    Nothing reads it at runtime: `configs/worldserver.conf` sets `Updates.ArchivedRedundancy = 0`, and
@@ -423,8 +419,8 @@ BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses 
    directories, and the live databases hold the matching bookkeeping rows (`world.updates` = 9,480
    `ARCHIVED`), so absent files become orphans - one `WARN` each plus `Cleanup is disabled!`
    (`Updates.CleanDeadRefMaxCount` is 3, far below ~11,208 orphans). That exact message was in this
-   project's own slice logs (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`, removed
-   2026-10-01 - the claim is a recorded measurement, not a live path). The clean change is the
+   project's own slice logs (`stacks/cprobe-logs-20260928-162501/worldserver/Server.log`, since removed
+   - the claim is a recorded measurement, not a live path). The clean change is the
    Dockerfile plus a `local_sql_fixes/` migration dropping the `$/sql/old/*` include rows and the
    archived rows; it needs a slice and a live acceptance run. Note `sql/old` costs the *boot*
    essentially nothing: the whole four-database update phase is 43-55 ms.

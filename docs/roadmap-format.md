@@ -11,7 +11,7 @@ the legacy-status mapping, and the gates.
 
 | surface | what it is |
 |---|---|
-| `$RUNTIME_ROOT/roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` keyed by `num`, `item_deps`) outside git (item 721; `roadmap --where`, the event log `roadmap log N`, hourly backups); the only artifact, and never hand-edited |
+| `$RUNTIME_ROOT/roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` keyed by `num`, `item_deps`) outside git (`roadmap --where`, the event log `roadmap log N`, hourly backups); the only artifact, and never hand-edited |
 | `tools/roadmap/roadmap` | the one implementation every other surface shells out to |
 | `tools/roadmap/roadmap` from Bash | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
 | `/roadmap` (`.omp/extensions/roadmap.ts`) | the **human's** path: prints the tables into the transcript, and a `context` hook strips them from every provider request (zero model tokens) |
@@ -20,7 +20,7 @@ The master is the only artifact and it is **tool-only**: the CLI's `list` / `sea
 `stats` print the tables on demand, and every change goes through the CLI (`add`, `record`, `done`) —
 nothing hand-edits the database, and each mutation refuses a change that would introduce a finding.
 
-**Schema 2 (2026-10-09, item 401).** `items` has one row per item, keyed by the item number
+**Schema 2.** `items` has one row per item, keyed by the item number
 (`num INTEGER PRIMARY KEY`), and `priority` (1 = highest .. 5, default 3) is an ordinary attribute that
 many items share. `item_deps(num, depends_on)` is the many-to-many "waits on" relation between items (both
 are foreign keys to `items`, a self-dependency is a `CHECK`, and a cycle is a `check` finding). The region
@@ -33,8 +33,7 @@ row whose legacy key was the bare number kept it, and the others got 402-422 wit
 `aliases`. It also mapped the open region's ranks onto priorities 1-5 in their existing order.
 `roadmap dump` prints the canonical JSONL (sorted by num, and the git textconv's text, which still renders
 a schema-1 blob in its own legacy JSONL); `roadmap import` reads it back (the migration and recovery
-path). The index markdown files were removed 2026-10-04; their hand-written
-intros are archived in `docs/history/roadmap-index-intros-2026-10-04.md`.
+path). The index markdown files are gone.
 
 ## The record, and where the addressing bites
 
@@ -50,16 +49,15 @@ and it can never be another item's number.
 
 ## `pointer` — the frozen archives
 
-The two pre-master markdown files are kept verbatim and addressable by line: `L<n>` = line n of
-`docs/history/roadmap-verbatim-2026-09-30.md` (the open index), `D<n>` = line n of
-`docs/history/roadmap-done-verbatim-2026-09-30.md` (the delivered index), `—` = no archived line (every
+`L<n>` = line n of the pre-master open index, `D<n>` = line n of the pre-master delivered index (both only in
+git history: `git log --all -- 'docs/history/roadmap-*verbatim-*'`), `—` = no archived line (every
 record minted after the seed).
 
 `check` resolves a pointer **where its archive is present**: the line must exist, and it must name the item
 — its own table row, or a number of it in backticks, because a line of the archives' decision prose names
 several items. The seed's bare `L<n>` values were line numbers of the *delivered* archive for 206 of the
-251 they annotated; they were disambiguated on 2026-10-02 (item 199's re-points and the two that named
-nothing anywhere became `—` are in that day's diff). A tree without the archives (a slice worktree, the
+251 they annotated; they were disambiguated (the two that named
+nothing anywhere became `—`). A tree without the archives (a slice worktree, the
 fixtures) validates the token's shape only — the same "not gated" stance as a tree with no master.
 
 ## `lifecycle` — the closed set, and the legacy mapping
@@ -71,7 +69,7 @@ completions, and the seed maps those spellings to the lifecycle they name (`no-g
 done index for the region its lifecycle names. The index's own header forbids the alternative (reading such
 a row as a completion); the seed's report records every move.
 
-**The work stages are lifecycles** (item 602, user 2026-10-16: several Claude sessions coordinate through the
+**The work stages are lifecycles** (several Claude sessions coordinate through the
 roadmap, so it shows what is in flight and nobody stomps on it). The tools move an item; any session may:
 
 | lifecycle | set by | means |
@@ -86,8 +84,8 @@ roadmap, so it shows what is in flight and nobody stomps on it). The tools move 
 | `integrated` | the same command, on success | on the `bots` branch, not live |
 | `promoting` | `framework promotion promote --item N` while it runs | held by that process |
 | `delivered` | the same command, on success; `done`/`record` for work that is not promoted | deployed to live |
-| `verifying` | instead of `delivered`, by any of those, when the item's latest plan is `auto` (item 611) | the main session runs the plan |
-| `waiting` | the master itself (schema 14, item 729): a `verifying` item with an unsettled dependency, and back to `verifying` when the last one settles | its plan cannot run yet; nothing to do on it |
+| `verifying` | instead of `delivered`, by any of those, when the item's latest plan is `auto` | the main session runs the plan |
+| `waiting` | the master itself (schema 14): a `verifying` item with an unsettled dependency, and back to `verifying` when the last one settles | its plan cannot run yet; nothing to do on it |
 
 A stage that does not apply is skipped (a tooling item goes `open → in-progress → delivered` with
 `record --lifecycle delivered` at the merge). `record --lifecycle` sets any value by hand except `waiting`, which
@@ -101,17 +99,16 @@ Regions are derived, never stored: `deferred → deferred`, the work stages, `pa
 as deliberately-not-work (negative controls, by-design absences).
 
 `delivered` means deployed to live and awaiting the user's QA: it stays in the open region (and on the default
-`list`) and does **not** satisfy a dependency (user 2026-10-16: "verification cannot happen until delivery").
-`verified` (user 2026-10-13) is the end state after it - the delivered item confirmed working. A dependency is
+`list`) and does **not** satisfy a dependency (verification cannot happen until delivery).
+`verified` is the end state after it - the delivered item confirmed working. A dependency is
 met only by `verified|closed|gap`; an item that will never be confirmed leaves the list on purpose, through
 `closed` or `gap`, never by staying `delivered`. There
-is no separate `verified` field (item 488 dropped the column; schema 5 turned every delivered+`yes` row into
+is no separate `verified` field (schema 5 dropped the column and turned every delivered+`yes` row into
 lifecycle `verified`). The legacy `FIXED AND VERIFIED` maps to `verified`; `PENDING-HUNK EXERCISED` and
-`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap verify N… [--force] [-m note]` (item 606:
-delivered only unless `--force`, all or nothing, stamps `verified DATE (user)`, one commit, no usage segment, drops
+`ACCEPTANCE CAVEAT` stay `delivered`. Set it with `roadmap verify N… [--force] [-m note]` (delivered only unless `--force`, all or nothing, stamps `verified DATE (user)`, one commit, no usage segment, drops
 an open usage mark; the human's form is `/roadmap verify N… [-- note]`), or `record N --lifecycle verified`.
 
-`verifying` (item 611, user 2026-10-16) is `delivered` for an item whose **live-verification plan** says `auto`:
+`verifying` is `delivered` for an item whose **live-verification plan** says `auto`:
 deployed, and an agent can confirm it alone. Every route into delivered (`transit end --ok` from `promoting`,
 `done`, `record --lifecycle delivered`, and `vplan set` on an already-delivered item) checks the latest plan: `auto` lands in
 `verifying`, printing the run line; `human` stays `delivered`; no plan lands in `verified` (nothing to check); the status line shows `verify:N`. The main session ("Promote
@@ -125,9 +122,9 @@ the default `list`, and like `delivered` it does not satisfy a dependency.
 
 `roadmap vocab` prints the five headers of each region; the printer gives every row exactly five cells (a
 `|` in stored text is escaped, so a printed row can never break the table), `status` = the `lifecycle` word
-alone (item 602: no note, no dependency); `list`'s `waits on` column names each dependency not yet in a terminal
+alone (no note, no dependency); `list`'s `waits on` column names each dependency not yet in a terminal
 lifecycle; empty `delivered` / `artifact` / `pointer` print as `—`. `roadmap list` adds a `P` (priority)
-column and orders by one query (`LIST_ORDER_SQL`, item 729): region; in the open and deferred regions `waiting` rows
+column and orders by one query (`LIST_ORDER_SQL`): region; in the open and deferred regions `waiting` rows
 last (read reversed, above all the work), then **chain priority** (the best priority of the item and of every item
 that waits on it, directly or not), then **depth** (the longest waits-on path below it), then num; the done region is
 by num. Only a dependency in the same region orders anything. So a row always lists after what it waits on - except a
@@ -151,7 +148,7 @@ re-checked against the record (a baseline or plan the record marks invalid is no
 forward unread. A lifecycle change never
 needs an ordering flag. `--rank` is refused and the error names `--priority`. All three refuse **before** the master
 is written if the change would introduce new `check` findings. Nothing is committed: the master is not in git
-(item 721, `$RUNTIME_ROOT/roadmap/items.sqlite`, `roadmap --where`); every write logs one `item_events` row
+(`$RUNTIME_ROOT/roadmap/items.sqlite`, `roadmap --where`); every write logs one `item_events` row
 per changed field (`roadmap log N`), the hourly `roadmap backup` timer keeps 48 hourly + 14 daily copies
 (`roadmap restore <stamp>`), and a linked worktree may write only `dispatch end`, `run add` and
 `brief set --source handback`.
@@ -170,19 +167,19 @@ a field; a terminal record with no `delivered` excerpt, or a bad `date`; an open
 `roadmap:` blocker refuses a promote; an unparseable document *while the master and the tool are present*
 fails closed — a gate that did not run must not look like one that passed; a tree whose tool
 resolves no master is not gated, so the fixtures and slice worktrees are unaffected). The pre-commit
-hook `.omp/hooks/pre/roadmap-drift.ts` was removed with the generated regions on 2026-10-04.
+hook `.omp/hooks/pre/roadmap-drift.ts` does not exist (the generated regions are gone).
 
-## Schema 3 — run cost and time (item 423, 2026-10-09)
+## Schema 3 — run cost and time
 
-User decisions (verbatim): Schema = "item_runs table"; Unit = "Both, via a rates table"; Time = "Wall clock
-per phase"; Backfill = "Parse what exists". Nothing about runs lives on `items`: a run is its own fact, so
+Schema = `item_runs` table; unit = both, via a rates table; time = wall clock per phase; backfill = parse
+what exists. Nothing about runs lives on `items`: a run is its own fact, so
 cost and time are two groups of columns of the same row.
 
 **`item_runs`** — one row per stretch of work on an item: `num` (FK, cascade), `phase` (`run` = the delegated
 work, `orchestration` = what the main session spends after it: review, integrate, promote, records), `route`
 (`deepseek|sonnet|haiku|opus|main|other`, the billing class), `model` (the resolved id: `claude-haiku-5-5`,
 `deepseek-flash`, …; for a Claude run it is what was *asked for*, often an alias), `model_id` (schema 7: the exact
-id that did the most output, e.g. `claude-sonnet-5-5`), `agent` (schema 4, user 2026-10-09: who ran it - `wow_tooling`, `wow_slice`, `main`,
+id that did the most output, e.g. `claude-sonnet-5-5`), `agent` (schema 4: who ran it - `wow_tooling`, `wow_slice`, `main`,
 `Explore`, `fork`, …; free text, `''` on rows from before it), `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL =
 still open), `duration_s` (wall clock; `check` requires it to agree with the timestamps within a second),
 `tool_calls`, `tokens` (input + output), `cache_read` / `cache_create` (schema 7: the cache input tokens, kept
@@ -218,14 +215,13 @@ phase, so "cheap but slow" and "fast but burns the week" are both visible.
 line (import seeds it), so a mutation's textconv diff is still its own line. `import` reads them back and
 refuses a run on a missing item, a bad closed value or an inconsistent duration.
 
-**`item_briefs`** (schema 6, item 572) — the versioned task text a delegated run reads: `num` (FK), `rev`
+**`item_briefs`** (schema 6) — the versioned task text a delegated run reads: `num` (FK), `rev`
 (1..n per item, a `set` is max+1), `body` (markdown), `created_at`, `source` (`main` | `handback` | …);
 primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the rates, `import` reads them back,
 `check` refuses a brief on a missing item or a rev gap. `roadmap brief show|set|edit|log <num>`;
 `delegate --route claude --item N` refuses an item with no brief.
 
-**`item_run_models`** (schema 7, item 572; user 2026-10-16: "having a model-version number of what the
-delegate ran would definitely help with analyzing usage values") — the per-model split of one run: `run_id` (FK
+**`item_run_models`** (schema 7) — the per-model split of one run: `run_id` (FK
 to `item_runs.id`, cascade), `model_id`, `input_tokens`, `output_tokens`, `cache_read`, `cache_create`, `usd_api`
 (API-equivalent; only a `claude -p` stream reports it); primary key `(run_id, model_id)`. Sources: a `--route claude`
 run's `result.modelUsage` (exact, incl. side models such as Haiku); a mark row's transcripts (`usage delta --json`:
@@ -235,18 +231,18 @@ start** (no `stop_reason`), so a split from them is a lower bound on output - th
 messages; input and cache counts are exact. `dump` carries the split as a `models` list on the run line (most
 output first; `id` is never dumped). `roadmap run add --model-id/--cache-read/--cache-create/--denials/--models
 <json>` writes them; `roadmap run backfill-models [<num>] [--dry-run]` fills rows that have no split from the
-transcripts still on disk (idempotent; 2026-10-16: 158 of 173 Claude rows matched).
+transcripts still on disk (idempotent).
 
-**`item_dispatch`** (schema 8, item 574) — the CURRENT dispatch state of an item, one row per item beside (never
+**`item_dispatch`** (schema 8) — the CURRENT dispatch state of an item, one row per item beside (never
 inside) the lifecycle: `num` (PK, FK), `state` (`ready` | `running` | `review` | `failed`), `brief_rev` (the rev it
 was readied at), `agent` (`wow_tooling` | `wow_slice`), `model`, `pid` / `pid_start` (field 22 of `/proc/<pid>/stat`),
 `log`, `worktree`, `ready_at` / `started_at` / `ended_at` (UTC), `exit_code`, `error`, `usage_reading` (the
 `usage now` line at ready time). Transitions: `dispatch ready N --agent A --model M` (non-terminal item with a brief,
-no dependency still open - item 595; from `failed` only after a new non-`handback` brief rev) -> `ready`; **run gate (item 722)**: `roadmap run status N [--json]` prints `runs` (the item's `delegate:` run rows + unpaired `wow_*` `mark:` rows), `last_acceptance` (the newest `handback` rev's `acceptance: pass|fail|not-run` line; missing = `not-run`), `nonpass_since_reset` and `locked`. Each run pairs with the first `handback` rev saved at or after its start; no rev or no `acceptance: pass` = non-pass. The count resets at a pass or at a brief rev whose `## Root cause` section is new or changed; `nonpass_since_reset >= 2` locks. `dispatch ready` with `runs >= 1` needs a `## Prior run` section citing a hand-back rev's timestamp (`YYYY-MM-DDTHH:MM`), and a locked item is refused (`item N locked: K non-pass runs since …`) until a new `## Root cause` (what failed, the evidence line, why the next run differs) is written; `dispatch ready --force` skips only the lock (never `## Prior run`) and is the user's, via `! <command>` (the hook refuses it from the model). `dispatch launch --force` stays the quota gate only. delegate kills a run idle for 10 min (`--idle-min`) and appends a `## Run timeline` to the hand-back. a `brief set|edit` on a `ready`
+no dependency still open; from `failed` only after a new non-`handback` brief rev) -> `ready`; **run gate**: `roadmap run status N [--json]` prints `runs` (the item's `delegate:` run rows + unpaired `wow_*` `mark:` rows), `last_acceptance` (the newest `handback` rev's `acceptance: pass|fail|not-run` line; missing = `not-run`), `nonpass_since_reset` and `locked`. Each run pairs with the first `handback` rev saved at or after its start; no rev or no `acceptance: pass` = non-pass. The count resets at a pass or at a brief rev whose `## Root cause` section is new or changed; `nonpass_since_reset >= 2` locks. `dispatch ready` with `runs >= 1` needs a `## Prior run` section citing a hand-back rev's timestamp (`YYYY-MM-DDTHH:MM`), and a locked item is refused (`item N locked: K non-pass runs since …`) until a new `## Root cause` (what failed, the evidence line, why the next run differs) is written; `dispatch ready --force` skips only the lock (never `## Prior run`) and is the user's, via `! <command>` (the hook refuses it from the model). `dispatch launch --force` stays the quota gate only. delegate kills a run idle for 10 min (`--idle-min`) and appends a `## Run timeline` to the hand-back. a `brief set|edit` on a `ready`
 item deletes the row; `dispatch launch N [--force]` (the human's `/dispatch N`; refused unless `ready` at the
 current rev, with 3 rows already `running`, while a `depends_on` item is not
-terminal (`waits on #N (open)`; `--force` does not lift it, item 595), or when `usage route --json` says `deepseek` and not `--force`) ->
-`running` with a detached `delegate --route claude` (launch re-runs `ready`'s brief and vplan gates first and refuses with their findings, item 673; delegate's early refusals call `dispatch end --exit 2 --error <reason>`; a pid-gone row appends the last line of its log; a linked worktree's snapshot copy is never reconciled and never pops) (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
+terminal (`waits on #N (open)`; `--force` does not lift it), or when `usage route --json` says `deepseek` and not `--force`) ->
+`running` with a detached `delegate --route claude` (launch re-runs `ready`'s brief and vplan gates first and refuses with their findings; delegate's early refusals call `dispatch end --exit 2 --error <reason>`; a pid-gone row appends the last line of its log; a linked worktree's snapshot copy is never reconciled and never pops) (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
 `delegate` calls `dispatch end N --exit CODE` when the run ends -> `review` (0) | `failed`, with a `notify-send`
 popup; every read (`dispatch status`, `launch`, `list`, `prompt-context`) turns a `running` row whose pid is gone
 into `failed` (`run process gone (pid N)`; a read that cannot write shows `failed?`); `dispatch clear N` drops the
@@ -256,7 +252,7 @@ row after the review is integrated and recorded. `dispatch status --line` is the
 (ready -> `ready-for-dispatch`, launch -> `running`, review|failed -> `ready-for-review`), so `list` shows the
 stage in the status cell; `--fields …,dispatch` still prints the row's own state.
 
-**`item_transit`** (schema 9, item 602) — the items an integrate/promote holds: `num` (PK), `lifecycle`
+**`item_transit`** (schema 9) — the items an integrate/promote holds: `num` (PK), `lifecycle`
 (`integrating` | `promoting`), `prev` (restored on failure), `pid` / `pid_start`, `started_at`. `roadmap transit
 begin N[,M] --to integrating|promoting --pid P` refuses an item another live process holds (the collision guard);
 `transit end N[,M] --ok [--evidence T]` moves them on (`integrated` / `delivered`, appending
@@ -264,22 +260,22 @@ begin N[,M] --to integrating|promoting --pid P` refuses an item another live pro
 `tools/framework/framework` calls both around `integrate` / `promote`, which require `--item N[,M]` (`--item none`
 lands without touching the roadmap). `transit status` lists the rows. The table is not dumped (transient).
 
-**`item_queue`** (schema 13, item 720) — the local merge queue: `id` (queue order), `num`, `kind` (`slice` = a branch of
+**`item_queue`** (schema 13) — the local merge queue: `id` (queue order), `num`, `kind` (`slice` = a branch of
 the framework clone, `tooling` = a `.claude/worktrees` branch), `branch`, `sha` (the approved tip), `approved_by`
 (`auto` | `main`), `approved_at`, `state`, `batch_id`, `prev_sha` (bots before the batch, the rollback target), `log`
 (path), `updated_at`, `note`. States: `queued` -> `landing` (a drain took it) -> `landed` | `failed`; `dropped` =
 withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verbs: `roadmap queue add N [--sha S]
 [--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the user's review
-decides, so the run's `acceptance:` line and `run status` are not gates (user 2026-10-20, item 744); the branch exists and its tip is `--sha`/the current tip,
-the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - user 2026-10-18: a dispatched run
+decides, so the run's `acceptance:` line and `run status` are not gates); the branch exists and its tip is `--sha`/the current tip,
+the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - a dispatched run
 is reviewed before it can land), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
-`work integrate` runs - item 736), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
+`work integrate` runs), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
 the queue daemon, `tools/queue/drain serve`, which `add` starts when none is listening, so a refusal is the CLI's exit 2),
 `queue status
 [--all] [--json]` (+ the daemon's state), `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
-never enqueues: the reviewing session's `queue add` records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item, item 664). `tools/queue/drain` lands the queue (`docs/operations.md`).
+never enqueues: the reviewing session's `queue add` records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item). `tools/queue/drain` lands the queue (`docs/operations.md`).
 
-**`item_verify_plans`** (schema 11, item 611; user 2026-10-16: "Own table", "Versioned + results table") — the
+**`item_verify_plans`** (schema 11) — the
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` | `human`), `body` (markdown: the
 steps, each command, its expected output), `created_at`, `source`. Optional: an item gets one only when its
 change does something on live; one without a plan lands straight to `verified`. Written in the grilling with
@@ -313,7 +309,7 @@ mark's `pro …` segment into a `run` row (mark → handback) and an `orchestrat
 `main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. A deepseek mark's `usd_api`
 is left to the `delegate` row (the status line's cost is the orchestrator's, not the run's); when that cost grew by
 $0.01 or more during the run, the row's note says `main session overlapped ($X api-equiv); quota % includes it`
-(user 2026-10-09: note it, do not split it). One deepseek run has two clocks; the **mark row's** (main-session
+(noted, not split). One deepseek run has two clocks; the **mark row's** (main-session
 hand-off -> take-back) is the run's time, so on `record` the delegate row inside the
 mark window keeps `usd_api`/calls/tokens, drops `ended_at`/`duration_s` and notes `pi wall clock Ns`. `delegate --item N`
 writes the pi run itself. Both are fail-soft.
