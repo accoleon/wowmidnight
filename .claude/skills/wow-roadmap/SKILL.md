@@ -57,10 +57,12 @@ item is `held` means another session may own it - ask the user before touching i
    state, a standalone harness, generated test cases, an "oracle") is offered only when the user asks for one,
    never as a recommended option; (d) acceptance is what real bots do on a slice or on live (Bots.log, DB).
    Agreement between two copies of the same code is not acceptance.
-   A **slice** item's grilling always asks these four: **the observable** - the exact log/console/db line that
+   A **slice** item's grilling always asks these three: **the observable** - the exact log/console/db line that
    proves it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot
-   where the line fires within minutes; **the counterfactual** - the same staging with one toggle that must
-   *not* produce the line; **the time budget** - minutes of live run. Acceptance is staged by GM by default:
+   where the line fires within minutes; **the time budget** - minutes of live run. A **counterfactual** (the same
+   staging with one toggle that must *not* produce the line) is asked only when the defect has no recorded
+   observation and diagnosis yet; a defect the user observed and the session traced (its log lines and cause in
+   the item's record) is already the counterfactual. Acceptance is staged by GM by default:
    state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
    go into the brief. **Pick the test target from data, never by trial runs**: query
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
