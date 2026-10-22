@@ -206,5 +206,4 @@ are the JSONL text round trip (recovery). `framework/lib/guards.mjs promotion` r
 blocker, so run `roadmap check` after a roadmap change.
 
 **What goes in a record.** The item's `what`, evidence and brief state the current goal, the Done-when and the
-facts the next session needs. A decision is recorded as the decision itself ("scope: <the chosen option>"), not as a
-transcript of the question round.
+facts the next session needs.

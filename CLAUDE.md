@@ -22,6 +22,13 @@ active slices, open items, quota). Do not re-run those for the human; fetch sing
 - **Times to the user are local (America/Los_Angeles), labelled PDT or PST**: the live DB's `NOW()` and
   every roadmap stamp are UTC - convert.
 
+## Roadmap records
+
+- **A roadmap record states facts and decisions in neutral words**: item fields, briefs, verify plans and
+  verify runs. A decision is written as the decision itself (`scope = X; acceptance = Y`), a requirement or
+  observation as a plain statement. A record never quotes the user, never carries a `verbatim` attribution or
+  a `(Recommended)` option label, and never records who picked a model, route or dispatch.
+
 ## Delegation and cost
 
 The human is on Claude Max 5x: Claude tokens are the budget, a full day of work is the goal, and quota

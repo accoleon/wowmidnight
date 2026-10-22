@@ -50,7 +50,7 @@ CLAUDE.md, AGENTS.md, `.claude/agents/`, the skills and `docs/*.md` are loaded a
 state the **current** rule or mechanism, in the present tense, and nothing else:
 
 - No dates, item/patch/run numbers, user quotes or incident stories. Who asked, when and what went wrong
-  goes in the commit message and the roadmap record.
+  goes in the commit message.
 - A user's question or complaint gets an answer or a fix, not a new rule. Add a rule only when the user
   asks for one, worded as a rule and confirmed; change or delete an existing rule rather than stacking a
   second one beside it.

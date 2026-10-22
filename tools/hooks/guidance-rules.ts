@@ -1,6 +1,6 @@
 /**
  * Guidance files state the current rule, nothing else (AGENTS.md "Writing guidance"). Who asked for a rule,
- * when, and which item, patch or run led to it belongs in the commit message and the roadmap record, never
+ * when, and which item, patch or run led to it belongs in the commit message, never
  * in a file a session loads: a dated quote reads as authority and an incident story as a pattern to match.
  *
  * Shared by the PreToolUse hook (refuses an edit that adds a marker to any guidance file) and
@@ -63,6 +63,6 @@ export function guidanceRefusal(rel: string, added: string[]): string {
   return (
     `guidance-guard: ${rel} states the current rule only; this edit adds ${shown}. Write the rule itself, ` +
     `present tense, without the date, item/patch/run number, user quote or incident story - that history ` +
-    `goes in the commit message or the roadmap record (AGENTS.md "Writing guidance").`
+    `goes in the commit message (AGENTS.md "Writing guidance").`
   );
 }
