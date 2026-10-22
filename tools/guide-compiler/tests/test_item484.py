@@ -197,13 +197,14 @@ use Thing##5
     assert recs[2]["quest_id"] == 34586
 
 
-def test_respawn_s_reaches_the_sql():
+def test_respawn_s_and_bound_reach_the_sql():
     r = parse(VINEYARD)[0]
     r["respawn_s"] = 120
     sql = cg.step_insert_sql(1, r)
-    assert ",respawn_s)" in sql and sql.rstrip().endswith(",120);")
+    assert ",respawn_s,bound)" in sql and sql.rstrip().endswith(",120,1);")
     r["respawn_s"] = None
-    assert cg.step_insert_sql(1, r).rstrip().endswith(",NULL);")
+    r["bound"] = False
+    assert cg.step_insert_sql(1, r).rstrip().endswith(",NULL,0);")
 
 
 if __name__ == "__main__":

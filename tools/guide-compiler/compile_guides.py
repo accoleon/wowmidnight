@@ -4722,13 +4722,16 @@ def step_insert_sql(i, r):
     if r.get("instance_map") is None:
         # Item 746: the step's resolved UiMap (the router's destination UiMap) and its travel options.
         # Item 777: `ding_level` - the level a `ding` step grinds to (NULL on every other row).
-        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level,respawn_s"
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s"
+        # Item 484: `respawn_s` - the bound target's respawn; `bound` - the row acts for its step's `|q`
+        # objectives, so the controller runs it until its complete_cond holds.
+        cols += (",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,"
+                 "ding_level,respawn_s,bound")
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
                  sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
-                 sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")))
+                 sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")), 1 if r.get("bound") else 0)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

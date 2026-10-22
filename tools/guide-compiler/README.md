@@ -162,6 +162,9 @@ binds them instead of emitting each line as its own row:
   entry's spawns on the row's map within 300 yd of the row's point, else over all of its
   spawns on the map. It needs `--db`; every other row, and a compile without `--db`, emits
   NULL. The column is `bot_guide_step.respawn_s INT NULL`, added by the schema migration.
+* **`bound`.** `bot_guide_step.bound` is 1 on a bound row: the controller runs the row until
+  its `complete` condition holds. It evaluates `complete` only on bound rows; the `|complete`
+  of an unbound row is compiled but not evaluated.
 
 The compile summary prints the bound rows, the dropped `|q` rows and the rows with
 `respawn_s`.
