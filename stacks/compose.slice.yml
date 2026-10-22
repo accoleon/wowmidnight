@@ -41,7 +41,6 @@ services:
       # 104857600` with the old key and without it, so the line configured nothing and only warned.
       # The default is right for a disposable slice (its whole working set is ~876 MiB of data). If a
       # capacity is ever needed, use `--innodb-redo-log-capacity`, not the old key.
-      # docs/history/db-memory-2026-10-03.md.
       # MySQL 8's default is `log_bin=ON` + `sync_binlog=1`, and the binary log exists for
       # replication and point-in-time recovery - neither of which this repo has (nothing reads one:
       # no replica, no `mysqlbinlog`, no backup). It costs a *disposable* slice database twice:
@@ -114,7 +113,7 @@ services:
       # tree for the live stack and the wrong one for a slice: a slice could not apply the SQL it
       # authored at all (`sqlOnly=true` died on `mounted volume is marked read-only`, and a slice
       # had to hand-apply its migration or point its own conf's `SourceDirectory` at a symlink
-      # mirror in `/logs` - docs/history/slice-dev-speed-2026-10-01.md). Both the live and the
+      # mirror in `/logs`). Both the live and the
       # slice stack now mount the very tree their loop builds, so `--sql` is a restart and nothing
       # is ever copied. The source is fixed at container-create time: a stack created before this
       # change keeps the live tree until it is recreated, which `dev-loop.sh`'s migration preflight

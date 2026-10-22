@@ -212,7 +212,7 @@ prune_template_binlogs() {
 # from a stale roster (`characters`), stale applied-update rows, stale compiled guides
 # (ROADMAP item 238). It says the date and revision and how to refresh; it never blocks, because an
 # older snapshot is still a valid slice - it just cannot answer a question about the live world.
-# (User decision 2026-10-01: warn on `new` - docs/history/slice-dev-speed-2026-10-01.md.)
+# (`new` warns.)
 report_template_age() {
     local base="$1" tmpl_rev tmpl_captured base_full tmpl_full
     tmpl_rev="$(sed -n 's/^revision=//p' "$DB_TEMPLATE/REVISION" 2>/dev/null || true)"
@@ -607,7 +607,7 @@ cmd_new() {
     # `--bots 2` default ran 4 bots and `--bots 1` ran 4 as well: the knob a slice agent reaches
     # for to make a slice lighter did nothing (measured 2026-10-01 on slices `binlogchk` and
     # `sqlmount`, both created with `bots=1`, both reporting `Bot pool brought 4 of 4 bot(s)
-    # online` - docs/history/slice-dev-speed-2026-10-01.md). Min keeps its own meaning (the floor
+    # online`). Min keeps its own meaning (the floor
     # at which the pool *creates* bot characters), and an explicit `--max M` still overrides the cap.
     max="${max:-$bots}"
     # `--with-client` has one display path: a container-local, X-free compositor on the *headless*

@@ -10,7 +10,7 @@
 # image keeps linking with bfd instead of failing).
 #
 # mold over lld, measured 2026-10-03 on the live dev-loop objects (same link command, 3 runs each,
-# page cache warm; `docs/history/mold-linker-2026-10-03.md`):
+# page cache warm):
 #   worldserver  wall 0.087 s vs 0.180 s   peak RSS 434 vs 383 MiB
 #   bnetserver   wall 0.035 s vs 0.044 s   peak RSS 169 vs 121 MiB
 # (mold's RSS is the `-Wl,--no-fork` arm: its default `--fork` makes `time` report the parent's
