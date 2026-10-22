@@ -201,10 +201,10 @@ def test_respawn_s_and_bound_reach_the_sql():
     r = parse(VINEYARD)[0]
     r["respawn_s"] = 120
     sql = cg.step_insert_sql(1, r)
-    assert ",respawn_s,bound)" in sql and sql.rstrip().endswith(",120,1);")
+    assert ",respawn_s,bound,sticky_orders)" in sql and sql.rstrip().endswith(",120,1,NULL);")
     r["respawn_s"] = None
     r["bound"] = False
-    assert cg.step_insert_sql(1, r).rstrip().endswith(",NULL,0);")
+    assert cg.step_insert_sql(1, r).rstrip().endswith(",NULL,0,NULL);")
 
 
 if __name__ == "__main__":

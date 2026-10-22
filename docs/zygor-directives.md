@@ -99,7 +99,7 @@ dead code.
 | `showtext` | 2443 | show the original quest/achievement text | 0 | 0 | no |
 | `simulate` | 2504 | simulate the payload | 0 | 0 | no |
 | `step` | 2051 | begin a new step block | 0 | 0 | no |
-| `stickystart`/`stickystop` | 2028/2039 | open/close a named sticky span | 0 | 0 | no |
+| `stickystart`/`stickystop` | 2028/2039 | open/close a named sticky span: each step inside it lists the later step labelled with the name (Parser.lua:2077-2085) | 0 | 0 | `sticky_orders` column (the controller kills those steps' kill targets on the way) |
 | `stickyif` | 2361 | sticky step gated by a condition | 0 | 0 | no |
 | `template` | 2153 | apply a step template | 0 | 0 | no |
 | `title` | 2101 | step title | 0 | 0 | no |

@@ -937,6 +937,12 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
     order = -1
     current = None
     current_src = None
+    # Item 798: Zygor's sticky windows (Parser.lua:2028-2085, :1763-1781). `stickystart "L"` opens L, a
+    # `step` records the labels open at its start, the step whose `label "L"` it carries closes L (and
+    # `stickystop "L"` does too). The step a window names is shown beside every step the window covers.
+    open_sticky = []
+    block_sticky_labels = {}
+    label_order = {}
     for line_i, raw in enumerate(body.splitlines()):
         s = raw.strip()
         if s == "step":
@@ -944,7 +950,21 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
             current = []
             current_src = []
             blocks.append((order, current, current_src))
+            block_sticky_labels[order] = list(open_sticky)
             continue
+        sm = ZYP_STICKY_SPAN_RE.match(s)
+        if sm:
+            label = sm.group(2).strip().strip('"').strip()
+            if sm.group(1) == "start" and label and label not in open_sticky:
+                open_sticky.append(label)
+            elif sm.group(1) == "stop" and label in open_sticky:
+                open_sticky.remove(label)
+        lm = ZYP_LABEL_LINE_RE.match(s)
+        if lm and order >= 0:
+            label = lm.group(1).strip().strip('"').strip()
+            label_order.setdefault(label, order)
+            if label in open_sticky:
+                open_sticky.remove(label)
         if not s or order < 0:
             continue
         current.append(s)
@@ -1200,6 +1220,14 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
         else:
             for r in block_recs:
                 r.pop("_dropq", None)
+        # Item 798: the later steps this step's open sticky windows name (Guide.lua:543-556 drops the
+        # step's own label; ZygorGuidesViewer.lua:2569 shows only steps after the current one).
+        sticky_orders = sorted({label_order[l] for l in block_sticky_labels.get(order, ())
+                                if l in label_order and label_order[l] > order})
+        if sticky_orders:
+            stats["sticky_window_steps"] += 1
+            for r in records[block_start:]:
+                r["sticky_orders"] = ",".join(str(o) for o in sticky_orders)
     return records
 
 
@@ -3627,6 +3655,10 @@ ZYP_NON_GOAL_RE = re.compile(
     r"leechsteps|title\b|map\b|path\b)")
 # `|sticky`, `|sticky saved`, `|sticky only` (Parser.lua:2121-2147, :2420); not `stickystart`.
 ZYP_STICKY_RE = re.compile(r"\|\s*sticky(?![A-Za-z0-9_])")
+# Item 798: `stickystart "Kobold_Diggers"` / `stickystop "L"` (Parser.lua:2028-2048; one guide line is unquoted).
+ZYP_STICKY_SPAN_RE = re.compile(r"^sticky(start|stop)\b\s*(.*)$")
+# `label "Kobold_Diggers"` - the step's label (Parser.lua:1763 assign_label_from).
+ZYP_LABEL_LINE_RE = re.compile(r"^label\s+(.+?)\s*$")
 # Item 746: the step's travel options. `|notravel` is the goal's (Parser.lua:2234 waypoint_notravel ->
 # Pointer.lua direct=true -> Node.lua:146 one forced start->end link); `|travelcfg <field>,<value>` and
 # `|nohearth` (= use_hearth false) are the step's (Parser.lua:2513-2520 step.travelcfg -> Waypoints.lua:226
@@ -4725,13 +4757,14 @@ def step_insert_sql(i, r):
         # Item 484: `respawn_s` - the bound target's respawn; `bound` - the row acts for its step's `|q`
         # objectives, so the controller runs it until its complete_cond holds.
         cols += (",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,"
-                 "ding_level,respawn_s,bound")
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d"
+                 "ding_level,respawn_s,bound,sticky_orders")
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
                  sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
-                 sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")), 1 if r.get("bound") else 0)
+                 sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")), 1 if r.get("bound") else 0,
+                 sqlq(r.get("sticky_orders")))
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
