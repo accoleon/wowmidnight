@@ -9,14 +9,11 @@ out_of_melee_ladder 0
 
 include _shared/recovery.dsl
 
+# out of combat: 30146 Summon Felguard (Legion Strike 30213 marks a felguard)
+when knows(30146) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(30146) and (not has_pet or not pet_has_spell(30213)) -> cast 30146
+
 # step 0: 104773 Unending Resolve
 when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
-# step 1: 30146 Summon Felguard
-when knows(30146) and self_level >= 10 and ready(30146) and in_combat and not own_aura_up(30146) and not weapon_imbued(30146) and not poison_class_up(30146) and not heal_not_needed(30146) and not dot_still_running(30146) -> cast 30146
-# step 2: 691 Summon Felhunter
-when knows(691) and self_level >= 23 and ready(691) and in_combat and not own_aura_up(691) and not weapon_imbued(691) and not poison_class_up(691) and not heal_not_needed(691) and not dot_still_running(691) -> cast 691
-# step 3: 688 Summon Imp
-when knows(688) and self_level >= 3 and ready(688) and in_combat and not own_aura_up(688) and not weapon_imbued(688) and not poison_class_up(688) and not heal_not_needed(688) and not dot_still_running(688) -> cast 688
 # step 4: 264119 Summon Vilefiend
 when knows(264119) and self_level >= 10 and ready(264119) and in_combat and not own_aura_up(264119) and not weapon_imbued(264119) and not poison_class_up(264119) and not heal_not_needed(264119) and not dot_still_running(264119) -> cast 264119
 # step 5: 104316 Call Dreadstalkers
