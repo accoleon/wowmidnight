@@ -9,15 +9,15 @@ out_of_melee_ladder 0
 
 include _shared/recovery.dsl
 
-# out of combat: 691 Summon Felhunter in a party with a tank (Spell Lock 19647 marks a felhunter)
-when knows(691) and self_level >= 23 and not in_combat and not is_moving and not movement_is_mounted and ready(691) and not has_aura(196099) and group_tank and not pet_has_spell(19647) -> cast 691
-# out of combat: 697 Summon Voidwalker otherwise (Suffering 17735 marks a voidwalker)
-when knows(697) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(697) and not has_aura(196099) and not (group_tank and self_level >= 23) and (not has_pet or not pet_has_spell(17735)) -> cast 697
+# out of combat: 691 Summon Felhunter in a party with a tank (pet_is_summon_of: the pet is already a felhunter)
+when knows(691) and self_level >= 23 and not in_combat and not is_moving and not movement_is_mounted and ready(691) and not has_aura(196099) and group_tank and not pet_is_summon_of(691) -> cast 691
+# out of combat: 697 Summon Voidwalker otherwise (pet_is_summon_of: the pet is already a voidwalker)
+when knows(697) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(697) and not has_aura(196099) and not (group_tank and self_level >= 23) and not pet_is_summon_of(697) -> cast 697
 
 # step 0: 104773 Unending Resolve
 when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
 # step 3: 108503 Grimoire of Sacrifice
-when knows(108503) and self_level >= 10 and ready(108503) and in_combat and not own_aura_up(108503) and not weapon_imbued(108503) and not poison_class_up(108503) and not heal_not_needed(108503) and not dot_still_running(108503) -> cast 108503
+when knows(108503) and self_level >= 10 and ready(108503) and in_combat and has_pet and not has_aura(196099) -> cast 108503
 # step 4: 980 Agony
 when knows(980) and self_level >= 10 and ready(980) and in_combat and not own_aura_up(980) and not weapon_imbued(980) and not poison_class_up(980) and not heal_not_needed(980) and not dot_still_running(980) -> cast 980
 # step 5: 27243 Seed of Corruption

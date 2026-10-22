@@ -86,10 +86,12 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   `cast 20473 first(party_members, not has_aura(53563))` is the family's `DoBeaconOfFaith` (the
   first member lacking the beacon aura). The set name is validated by the same `SETS[]` check as
   `any`/`count`.
-* **Spell-id gates.** `pet_has_spell(<spell id>)` and `charges(<spell id>)` take a spell id, like
+* **Spell-id gates.** `pet_has_spell(<spell id>)`, `pet_is_summon_of(<summon spell id>)` and `charges(<spell id>)` take a spell id, like
   `cd_remaining`/`find_pet_aura`: `pet_has_spell` closes the family's two-emitter pet idiom (two
   mutually exclusive guarded rules, one per emitter) and `charges` reads the bot's banked charges
-  for that spell (the family's `BARBED_SHOT >= 2`).
+  for that spell (the family's `BARBED_SHOT >= 2`). `pet_is_summon_of` is 1 iff the bot's pet has the
+  creature entry of that spell's `SPELL_EFFECT_SUMMON_PET` effect (the core's own same-pet test, set
+  synchronously, unlike the spellbook `pet_has_spell` reads, which a pet loads asynchronously).
 * **`noop`** is an action that fires nothing: `when is_alive -> noop` is the family's
   `AlwaysAlive -> DoNothing`, kept so a ladder ends with an explicit idle rung instead of "no rule
   matched". It takes no spell id and no target.

@@ -9,8 +9,8 @@ out_of_melee_ladder 0
 
 include _shared/recovery.dsl
 
-# out of combat: 30146 Summon Felguard (Legion Strike 30213 marks a felguard)
-when knows(30146) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(30146) and (not has_pet or not pet_has_spell(30213)) -> cast 30146
+# out of combat: 30146 Summon Felguard (pet_is_summon_of: the pet is already a felguard)
+when knows(30146) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(30146) and not pet_is_summon_of(30146) -> cast 30146
 
 # step 0: 104773 Unending Resolve
 when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
