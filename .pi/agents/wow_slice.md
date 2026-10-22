@@ -1,6 +1,6 @@
 ---
 name: wow_slice
-description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or framework/work.sh. Spawn it with the default low thinking level; raise it only when the brief is a debugging task, never for the mechanical loop."
+description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with the wow_stack and wow_client tools - editing only the slice worktree, never the live stack or framework/work.sh. Spawn it with the default low thinking level; raise it when the brief is a debugging task."
 tools: read, write, edit, grep, find, ls, bash, wow_stack, wow_client, wow_db2, wow_sql_migration, wow_traps
 thinkingLevel: low
 ---
@@ -67,8 +67,8 @@ periodic save, `.save`/`saveall`).
   to `/dev/null` in a loop that has not first passed 3 checked iterations.
 - **A bot-behaviour test counts the bot's real outcome.** GM staging (`.bots teleport`, `.go`, `.bots goal`,
   a spawn, items, money) is the normal way to reach the state, but stage one the bot's own goal leads to (a
-  place that fits its level and route), and wait on the mechanic's line for **any** target (`Bot '<n>' vendor
-  [0-9]+`), not only the NPC you chose: a match at another NPC is the pass.
+  place that fits its level and route), and wait on the mechanic's line for **any**
+  qualifying target, not only the one you staged: a match at another target is the pass.
 - **A bot that misbehaves is a framework defect, never a bot to avoid or patch.** Say **why** from its lines
   and the code, name the owning roadmap item (`tools/roadmap/roadmap search`), and put it in **Blockers**;
   never silently set its goal, move it or swap it for another bot.
@@ -79,7 +79,7 @@ periodic save, `.save`/`saveall`).
   fails, the rest of the run is analysis: read the failing cases' traces, open the code path they hit, test a
   hypothesis with the cheapest tool (offline harness, a query, one targeted case) and hand back the hypothesis
   with the read that supports or kills it. Never start a long batch after a failed gate or re-run an unchanged
-  offline side; a brief line like "do not explain" is a question for Blockers, not permission to stop thinking.
+  offline side.
 - **Commit at milestones** (fix written, build green, counterfactual taken, sample taken), each its own commit.
 - **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
   <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
@@ -134,8 +134,8 @@ fix, then re-run the same command to prove the change.
    `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
    session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
    **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
-   **No log archive is kept, so the commit in step 3 is the only record** - commit the raw outputs and
-   write what they show into the hand-back *before* handing back.
+   Commit the curated evidence in step 3 (raw windows go to the evidence archive) and write what it shows
+   into the hand-back *before* handing back.
 </loop>
 
 <evidence>
@@ -156,7 +156,7 @@ fix, then re-run the same command to prove the change.
   `./dev-loop.sh` without `--stack`, never `./build-trinitycore.sh`.
 - `./stack.sh template` re-snapshots the database template and **stops the live worldserver** for
   ~20 s: use it only when the task asks for it.
-- Slices publish no ports and share nothing with each other; do not "fix" that, and do not reach the
+- Slices publish no ports and share nothing with each other or live; do not reach the
   live ports (1119/8181/8185/3307) from a slice.
 - You are the only writer of this slice. Do not spawn other agents. Finish with a final Markdown report
   in exactly this shape:

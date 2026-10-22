@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-78 records: 16 guard, 40 advisory, 22 enforced.
+77 records: 16 guard, 39 advisory, 22 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -69,11 +69,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `connect-to-advertised-port` | Container, stack and agent lifecycle | advisory | — | — |
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |
 | `dockerd-sigkill` | Container, stack and agent lifecycle | advisory | — | — |
-| `slice-run-without-analysis` | Container, stack and agent lifecycle | advisory | — | — |
 | `trinitycore-checkout-on-master` | Container, stack and agent lifecycle | advisory | — | — |
-| `client-image-bakes-the-entrypoint` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
-| `staging-item-bag-slot-shirt` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
-| `tc-log-trace-compiled-out` | Diagnosing a slice test with a human at the keyboard | advisory | — | — |
 | `tile-name-formula` | Extraction masks and tile ids | advisory | — | — |
 | `rbac-ids-header` | Framework config and RBAC | advisory | — | — |
 | `pch-blast-radius` | Image builds, recreate and rebuild cost | advisory | — | — |
@@ -86,6 +82,9 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `log-renamed-on-start-and-reload` | Reading server state, logs and character rows | advisory | — | — |
 | `position-z-oracle-roofs-and-drift` | Reading server state, logs and character rows | advisory | — | — |
 | `stack-db-no-schema-no-machine-output` | Reading server state, logs and character rows | advisory | — | — |
+| `client-image-bakes-the-entrypoint` | Slice test diagnostics | advisory | — | — |
+| `staging-item-bag-slot-shirt` | Slice test diagnostics | advisory | — | — |
+| `tc-log-trace-compiled-out` | Slice test diagnostics | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `rollback-across-schema-migration` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .pi and stub hosts | advisory | — | — |

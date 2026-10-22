@@ -62,8 +62,8 @@ roadmap, so it shows what is in flight and nobody stomps on it). The tools move 
 | `verifying` | instead of `delivered`, by any of those, when the item's latest plan is `auto` | the main session runs the plan |
 | `waiting` | the master itself: a `verifying` item with an unsettled dependency, and back to `verifying` when the last one settles | its plan cannot run yet; nothing to do on it |
 
-A stage that does not apply is skipped (a tooling item goes `open → in-progress → delivered` with
-`record --lifecycle delivered` at the merge). `record --lifecycle` sets any value by hand except `waiting`, which
+A stage that does not apply is skipped (a tooling item goes `open → in-progress → verified`: `record --lifecycle delivered`
+at the merge, and no plan lands it in `verified`). `record --lifecycle` sets any value by hand except `waiting`, which
 only the master's triggers set (`record`/`add` refuse it). A failed or killed
 integrate/promote puts its items back where they were: `transit end --fail`, or - the process died - the next
 `list` / `transit status` / `transit begin` finds the pid gone and reverts it (`check` reports it meanwhile).
@@ -83,11 +83,10 @@ an open usage mark; the human's form is `/roadmap verify N… [-- note]`), or `r
 `verifying` is `delivered` for an item whose **live-verification plan** says `auto`:
 deployed, and an agent can confirm it alone. Every route into delivered (`transit end --ok` from `promoting`,
 `done`, `record --lifecycle delivered`, and `vplan set` on an already-delivered item) checks the latest plan: `auto` lands in
-`verifying`, printing the run line; `human` stays `delivered`; no plan lands in `verified` (nothing to check); the status line shows `verify:N`. The main session ("Promote
-prints, main runs") runs `vplan show N` - after the post-promote live watch - and records it: `verify N --auto -m
+`verifying`, printing the run line; `human` stays `delivered`; no plan lands in `verified` (nothing to check); the status line shows `verify:N`. The main session runs `vplan show N` - after the post-promote live watch - and records it: `verify N --auto -m
 "<evidence>"` → `verified`, stamped `verified DATE (auto): …`; `verify N --auto --fail -m "<what failed>"` →
-`open`, stamped `verify failed DATE (auto): …` ("Back to open, no retry"; a fail keeps the usage mark, the item is
-rework). A `human` plan, or no plan, leaves the item `delivered` for the user. `verifying` is open-region and on
+`open`, stamped `verify failed DATE (auto): …` (a fail keeps the usage mark, the item is
+rework). A `human` plan leaves the item `delivered` for the user. `verifying` is open-region and on
 the default `list`, and like `delivered` it does not satisfy a dependency.
 
 ## The item tables (fixed)
@@ -117,7 +116,7 @@ appends the evidence and artifacts, moves the lifecycle to the stage the work re
 is merged/live), and rewrites `--what` - the item's current goal and next step - from what is true now,
 re-checked against the record (a baseline or plan the record marks invalid is not carried), never copied
 forward unread. A lifecycle change never
-needs an ordering flag. `--rank` is refused and the error names `--priority`. All three refuse **before** the master
+needs an ordering flag. All three refuse **before** the master
 is written if the change would introduce new `check` findings. Nothing is committed: the master is not in git
 (`$RUNTIME_ROOT/roadmap/items.sqlite`, `roadmap --where`); every write logs one `item_events` row
 per changed field (`roadmap log N`), the hourly `roadmap backup` timer keeps 48 hourly + 14 daily copies
@@ -177,7 +176,7 @@ contributes its real `usd_api` to the amortized figure, since that money was act
 `roadmap show <num>` ends with a one-line summary when the item has runs.
 
 **The metric is cost *and* time**: dollars per hour of wall clock (`usd_api_per_hour`) next to quota points per
-phase, so "cheap but slow" and "fast but burns the week" are both visible.
+phase, so both cost and duration are visible per phase.
 
 **Text form.** `dump` appends the runs and any edited rates *after* the item lines as
 `{"kind": "run", …}` (sorted by num, started_at, phase, source; `id` is not dumped) and

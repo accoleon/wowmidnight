@@ -64,9 +64,7 @@ python3 tools/talent-compiler/compile_talents.py # mapping report
 
 Env: `DB_CONTAINER`, `DB_NAME`, `DB_USER`, `DB_PASS`, `TALENT_OUT`, `DBC_DIR`, `ADDON_DIR`.
 
-## Coverage (client 69933, 38 builds)
+## Coverage
 
-37 of 38 specs map, 3 035 purchased ranks. The refusal is Augmentation Evoker
-(`evoker_aug_leveling`): its class-tree pick `Time Spiral` at `3900,6900,2` matches no node
-entry in this client's data, so it is skipped — Augmentation bots keep their spec's baseline
-kit and buy no talents.
+A build whose pick matches no node entry in the client's data is skipped, and that spec's bots keep the
+baseline kit and buy no talents; the compiler prints an `UNMAPPED` line for each.

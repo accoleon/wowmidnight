@@ -5,7 +5,7 @@ description: The `Bot.*` worldserver options live in one file, `configs/bots.d/b
 
 ### Configuration (`Bot.*`) — the conf is the reference
 
-**There is no table of keys in this skill.** All `Bot.*` options live in **`configs/bots.d/bots.conf`**
+All `Bot.*` options live in **`configs/bots.d/bots.conf`**
 and each key carries its own comment block there: what it does, its default, and the
 behaviour the value drives. Read it back per key with the one implementation,
 `tools/bot-config/wow-bot-config`:

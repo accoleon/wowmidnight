@@ -1,17 +1,14 @@
 # Bot autogearing (design + compiled data)
 
-**Status:** data path implemented + verified (`tools/gear-compiler/`,
-`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`); the runtime is shipped
-(`BotGearMgr`; weapon-slot / off-hand / quest-reward rules included). This file owns the data contract
-and the rules the advisor implements.
+This file owns the data contract (`tools/gear-compiler/`,
+`local_sql_fixes/characters/2026_09_25_03_characters_bot_gear.sql`) and the rules the advisor
+(`BotGearMgr`; weapon-slot / off-hand / quest-reward rules included) implements.
 **Companion:** [`bot-questing-strategy.md`](bot-questing-strategy.md) — the levelling route work this
 feeds loot into.
 
 ## 1. Why
 
-A levelling bot loots (`BotLootMgr`) and auto-sells junk, but never *wears* anything: a
-fresh bot fights to level 60 in its starting rags, so every level-appropriate mob takes far longer
-than it should and an unattended session does not survive. Deciding
+A levelling bot wears the upgrades it loots (`BotLootMgr`). Deciding
 *whether* a drop is an upgrade for a class + spec is what the ZygorGuidesViewer gear advisor already
 does, and the addon ships that data inside the client we extract.
 
@@ -66,19 +63,18 @@ The Zygor key → core data mapping is committed in `characters.bot_gear_stat_ma
 hardcoded in C++. `ITEM_MOD_LIFESTEAL` does not exist on this branch, so the (inert, ±0.01)
 LIFESTEAL weight maps to `item_mod_type = 0`.
 
-## 4. Compiled data (done)
+## 4. Compiled data
 
 ```bash
 tools/gear-compiler/compile_gear.py --check --coverage   # report only
 tools/gear-compiler/import-gear.sh                       # compile + import
 ```
 
-Verified: `classes: 13, rulesets: 53, stat rows: 565, item-type rows: 411`, imported into
-`characters`; every one of the 21 item-type keys matches real client items (`PLATE 2098 … WARGLAIVE
-63`). The compiled data is derived from licensed addon content, is written to `build/gear/`
+`--check --coverage` reports the class, ruleset and row counts and the client items each item-type key
+matches. The compiled data is derived from licensed addon content, is written to `build/gear/`
 (git-ignored) and is never committed.
 
-## 5. Runtime (`BotGearMgr`, shipped)
+## 5. Runtime (`BotGearMgr`)
 
 `sBotGearMgr` (`src/server/game/Bots/BotGearMgr.{h,cpp}`), ticked from `BotAI::UpdateAI()` next to
 `sBotRotationMgr->UpdateBot()`: `Load()` reads `bot_gear_ruleset` / `bot_gear_stat_weight` /
@@ -94,7 +90,8 @@ Config: `Bot.AutoGear.Enabled` / `MinQuality` / `SellReplaced` / `RoleSets*` (ke
 `configs/bots.d/bots.conf`; each key's reference is `tools/bot-config/wow-bot-config show <Key>`).
 `SellSurplus` sells what the *advisor* calls unwearable, keeping anything `Evaluate` marks an upgrade or a
 `FutureUpgrade` — a type-level or required-level gate —, with `Bot.AutoGear.RoleSets` the gear another role
-the bot's class can be seated in would wear, and never quest/key/protected items (`ITEM_CLASS_QUEST` /
+the bot's class can be seated in would wear (plus the generated set a Dungeon Finder seat's spec needs, capped by
+`RoleSets.MaxQuality` / `RoleSets.LevelWindow`), and never quest/key/protected items (`ITEM_CLASS_QUEST` /
 `ITEM_CLASS_KEY` / `ITEM_FLAG_NO_USER_DESTROY`), heirlooms or containers; heirloom-quality items are
 ignored by scoring.
 
@@ -106,16 +103,13 @@ ignored by scoring.
 * **Item-level scaling** (heirlooms, `ItemSparse` scaling) is not modelled; template values are used
   as-is. **`caps`** (stat caps) exists only for Classic rulesets and is not compiled.
 * We score the *bag* item, so a worn low-quality item is replaced only when the candidate is strictly
-  better. The only gear kept for later is a `FutureUpgrade` and, with `Bot.AutoGear.RoleSets`, the
-  other roles' gear (plus the generated set a Dungeon Finder seat's spec needs, capped by
-  `RoleSets.MaxQuality` / `RoleSets.LevelWindow`).
+  better. What is kept for later is `SellSurplus`'s list (§5).
 
 ## 6. Verification
 
-The expected behaviour: the equip line `Bot 'Levelbot' equipped MACE (item <entry>) in slot 15: score 5.1 > 3.4` with
-`character_inventory` agreeing, refusals by type (`MAIL`/`TH_AXE` for a frost mage, `MISCARM` for a
-holy paladin) and for non-equipment, a refused agility weapon for a Frost mage (`WAND`/`TH_STAFF`
-only) and a level-20 item for a level-10 bot, and `Bot.AutoGear.Enabled = 0` leaving the equipment
+The expected behaviour: an equip line `Bot '<name>' equipped <TYPE> (item <entry>) in slot <n>: score <new> > <old>`
+with `character_inventory` agreeing; refusals logged by item type for a spec that cannot use it, for
+non-equipment and for an item above the bot's level; and `Bot.AutoGear.Enabled = 0` leaving the equipment
 untouched.
 
 ## 7. Not implemented

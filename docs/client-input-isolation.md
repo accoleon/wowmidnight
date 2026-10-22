@@ -5,7 +5,7 @@ The mechanism behind the client-input trap ([`traps.md`](traps.md), *Client slic
 ## The rule
 
 **No path may exist from the human's own input devices to the game the agent is driving.** Never mount
-`/dev/uinput`, `/dev/input` or `/run/udev`, add `--device-cgroup-rule 'c 13:* rwm'` or the `input` group,
+`/dev/uinput`, `/dev/input` or `/run/udev`, install `dotool`/`ydotool`, add `--device-cgroup-rule 'c 13:* rwm'` or the `input` group,
 or run a `seatd` session in a client service:
 
 * uinput is *kernel-global* - Linux has no input namespace (`ls /proc/self/ns` lists `cgroup ipc mnt net pid
@@ -18,12 +18,12 @@ or run a `seatd` session in a client service:
 
 The client's **default** display path is a **container-local, headless** compositor
 (`WLR_BACKENDS=headless` only, **no libinput backend**, no `seatd`, no `/dev/input`, no `/run/udev`, no
-device-cgroup rule, no `input` group) with **no window anywhere**. Its seat gets its capability from a
+device-cgroup rule, no `input` group) with no window. Its seat gets its capability from a
 device **inside the container**, created by `client-inputd` (`docker/client-inputd.c`):
 
-(The opt-in `wayland` display mode - `./client.sh <slice> display wayland`, `CLIENT_WAYLAND=1` - is
-the one deliberate exception to "no window anywhere": the client binds the **host compositor's
-socket** into the slice's own runtime dir and presents there for a human. It adds **no input
+(The opt-in `wayland` display mode - `./client.sh <slice> display wayland`, `CLIENT_WAYLAND=1` - is the
+human's: the client binds the **host compositor's socket** into the slice's own runtime dir and presents
+there. It adds **no input
 device** and none of the grants above: the human's own keyboard reaches the game through the host's
 compositor, never through this container, and the agent gets no pixels or input in that mode.
 `sway` is the agent's mode.)
@@ -54,8 +54,7 @@ which sends the wrong numbers).
 capability holder is the persistent daemon, so it outlives the game, and `client.sh` waits for its `ready`
 line before treating the seat as usable. With the keyboard device alive the seat reports the keyboard
 capability (`wl_seat#21.capabilities(1)` in wine's `WAYLAND_DEBUG`, never a drop) and keys enter the world
-(`characters.online = 1`). A per-invocation `keyinject` still delivers with the holder killed, so the daemon
-is not required to gate each injection; `client.sh` checks liveness as a pid whose `/proc` state is not `Z`
+(`characters.online = 1`). `keyinject` does not depend on the holder; `client.sh` checks liveness as a pid whose `/proc` state is not `Z`
 (a SIGKILLed zombie matches a plain `pgrep -x client-inputd`). The two hazards the oracles below cover are
 that zombie and **UI focus** (oracles 4 and 5).
 
@@ -73,16 +72,15 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 ./client.sh <slice> status                              # shows client-inputd and its ready line
 #    (and `compositor: alive|DEAD` - a segfaulted sway leaves its socket file behind, so `status`
 #     asks the compositor for an IPC round-trip instead of reading the file)
-# 4. did a typed command do nothing?  Two measured traps, most likely first:
+# 4. did a typed command do nothing?  Most likely first:
 #    (a) THE MAP-LOAD SCREEN after a teleport swallows the next `type`.  The command sent during the
 #        post-`.go xyz` load is lost, with no error.  After every teleport, confirm the
 #        world is drawn - `./client.sh <slice> shot --name state`, then READ the png - before typing.
 #        `key` chords land even during that window; a typed string does not.
-#    (b) A fall can KILL the character (a z=100 probe: `FloorZ` is fine, but the fall damage is not):
-#        the Release Spirit dialog then blocks every typed command until it is dismissed.
-#    The ESC Game Menu is NOT a blocker: a say line lands with the menu open, and `keyinject`'s defaults
-#    (press 20 ms, inter-key 12 ms) are not a pacing problem. Escape TOGGLES that menu, so never send an
-#    odd count expecting it closed.
+#    (b) A dead character: the Release Spirit dialog blocks every typed command until it is dismissed
+#        (a GM teleport to a high z kills by fall damage).
+#    The Escape Game Menu does not block typing; Escape TOGGLES it, so never send an odd count expecting
+#    it closed.
 #    Never run two `type` calls at once (they interleave and garble; client.sh serializes them with flock).
 #    Text oracle that costs nothing: open the chat with `key Return` + the slash key + `c h a t l o g`
 #    (named keys always land), then verify each typed line in `Logs/WoWChatLog.txt` - it APPENDS across
@@ -104,8 +102,4 @@ docker exec <slice>-client sh -c 'fuser -v /dev/input/event* 2>&1 || true'
 
 ## Traps
 
-* **Never** add `/dev/uinput`, `dotool`, `ydotool`, `--device-cgroup-rule 'c 13:* rwm'`, a `/dev/input`
-  or `/run/udev` mount, or a `seatd` session to a client service.
-* `wtype` is not a substitute for `keyinject`: it uploads a synthetic, positionally renumbered keymap,
-  so wine's `key2scan` reads the wrong numbers.
 * A client that never gets a frame is a *renderer* problem (`GBM_BACKENDS_PATH`), not input; the driving commands are the `wow-client-slice` skill.

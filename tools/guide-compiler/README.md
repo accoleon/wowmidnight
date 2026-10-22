@@ -85,7 +85,7 @@ node name stays in `routes.jsonl` as `fpath_name` (not a column); `summary.json`
 `fpath_steps` / `fpath_no_coords`. The runtime walks it as a `goto`.
 
 **A level gate is its own `ding` step, and `#include` is expanded.**
-Zygor's `Reach Level 86 |ding 86` (and a line that is `ding 50` alone) compiles to a `ding` row at the line's step order with the new `bot_guide_step.ding_level`
+Zygor's `Reach Level 86 |ding 86` (and a line that is `ding 50` alone) compiles to a `ding` row at the line's step order with the `bot_guide_step.ding_level`
 column = N (NULL on every other row; the runtime grinds the bot to that level). It keeps the line's `|only if` and the step's `|goto` when the block has
 one; a `ding` row with no point is valid (the runtime grinds where the bot is). Before parsing,
 each `#include "<name>", param="value"` line in a leveling/daily route is replaced by the text
@@ -126,8 +126,8 @@ form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads
   otherwise the line's own *name* is used **if exactly one gameobject carries it**
   (a name several entries share, like `Legion Portal`, stays unresolved), and a
   stale id with no unique name keeps its old meaning — an `objective` step walking
-  to its own point. Click lines with *no* `##<id>` at all (`click Soulwell`) are
-  unchanged: Zygor's looser form, a wider change than this one.
+  to its own point. Click lines with *no* `##<id>` at all (`click Soulwell`) stay
+  prose (`objective`).
 
 Compile with `--db` set to a reachable `world` DB to get the id resolution and the
 click/objective counts (`gameobject index: N entries`); without it the
@@ -209,18 +209,14 @@ out unsupported steps.
 finder row.** `bot_dungeon_guide.instance_map` is the
 map the run is handed to (`GetDungeonRoute` looks up the instance map), so the
 compiler reads it from `LFGDungeons` rather than from the UI-map's world map — for
-a dungeon whose UI map hangs off a continent that world map *is* the continent
-(Wailing Caverns compiled to map 1, several MoP dungeons to 870, and every
-Northrend raid to 571). The lookup is: the guide's own `lfgid=` when it carries
+a dungeon whose UI map hangs off a continent that world map *is* the continent. The lookup is: the guide's own `lfgid=` when it carries
 one, else a `_norm_lfg_name` match on the guide's display name and its `|goto`
 zone, over the finder rows that are a **place** — `TypeID = 1` (dungeon) **or
 `TypeID = 2` (raid)**, both with `MapID > 0`. Two details matter:
 
-* **the raid rows are admitted.** `Icecrown Citadel`'s only finder rows are
-  `TypeID = 2` on 631, so excluding them left every raid guide keyed to a
-  continent; `The Eye of Eternity`'s only `TypeID = 1` row is the mage
-  class-mount scenario on 1729, so it keyed there and its steps read 103 yd
-  outside the raid's own rectangle on 616.
+* **the raid rows are admitted**: some instances have only `TypeID = 2` finder
+  rows (`Icecrown Citadel` on 631), and a raid's only `TypeID = 1` row can be an
+  unrelated scenario (`The Eye of Eternity`'s is the mage class-mount scenario on 1729).
 * **a leading article is dropped** (`The Violet Hold` -> `violet hold`), so the
   guide reaches the `Violet Hold` finder entries on 608 instead of only the
   `The Violet Hold` Timewalking rows on 1494. When a name spans two maps the row
@@ -259,16 +255,14 @@ entry spawned on the row's own instance map, nearest the row's own point when
 several spawns share the name (the encounter markers below take precedence over
 that distance); the replaced id stays on the row as `npc_id_zygor`
 for the report. Only a *phantom* - no `creature` row on **any** map - is treated
-as stale: 143 imported rows name an entry spawned on another map, and a shared or
-scripted spawn is a real creature (a guide-keying question). A row that resolves to nothing keeps its entry and is flagged
+as stale: an entry spawned on another map, or a shared or
+scripted spawn, is a real creature (a guide-keying question). A row that resolves to nothing keeps its entry and is flagged
 `npc_id_unspawned`, counted on stdout (`dungeon kill ids repointed off an
 unspawned entry: …`) and named in `coverage.txt` - a map-wide spawn gap
 (The Dawnbreaker's three kill rows) or a summon-only boss whose name no spawn
 carries. Two same-named spawns and no `world_x`/`world_y` on the row is the same
-flag, never a guess. The live table's rows of this shape (the seven audited ids on
-2651/2652/2661/2830 and 73 more) are patched by
-`local_sql_fixes/characters/2026_09_29_80_characters_bot_guide_step_kill_ids.sql`
-until the next `import-routes.sh --compile` imports the ids itself.
+flag, never a guess. Until the next `import-routes.sh --compile`, the live table's rows of this
+shape are held by `local_sql_fixes/characters/2026_09_29_80_characters_bot_guide_step_kill_ids.sql`.
 
 **A spawned entry can be the wrong entry too: the same-named *decoy*.** 2515 step
 2 kills `199614 Telash Greywing`, and that entry *is* spawned on 2515 - so the
@@ -285,10 +279,8 @@ stays on it as `npc_id_zygor`. Two marked candidates, or none, keep the row wher
 it was - flagged `npc_id_marker_ambiguous`, counted on stdout
 (`dungeon kill ids repointed by the encounter markers: …`) and named in
 `coverage.txt` - because guessing between two scripted twins is worse than the
-decoy. Seven rows carry the shape across 1651/1862/2515 (six distinct names);
-their live rows are patched by
-`local_sql_fixes/characters/2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql`
-until the next import.
+decoy. Until the next import, the live rows of this shape are held by
+`local_sql_fixes/characters/2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql`.
 
 **`guide_text` is the guide's own line, for the run's chat.**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
@@ -321,9 +313,7 @@ A matched `tip` row is **dropped**: `action = 'tip'` carries no target, and
 `BotDungeonMgr::IsActionableGuideStep` returns false for `Tip`, so the row is only
 its sentence. A matched row the run *acts on* — an `objective` waypoint with
 coordinates, or a `kill` — keeps its row, its target and its point and only loses
-`guide_text`, because the guide walk is not this rule's surface. The
-full corpus removes 988 rows and clears 830 sentences (1 977 and 1 987 before the
-duplicate collapse); `finish()` prints the coverage line (`tip rows dropped: N`),
+`guide_text`, because the guide walk is not this rule's surface. `finish()` prints the coverage line (`tip rows dropped: N`),
 the per-rule counts and the distinct wordings caught, so the blast radius is
 visible every run and a wording that is really a tactic shows up in that table.
 
@@ -342,8 +332,8 @@ one-floor zone. A zone nothing resolves makes the compile print a per-guide list
 `--allow-unresolved` continues with `loc_source='unresolved'`. Override rows no step used are printed as
 `STALE`. A numeric zone (`|goto 718 x,y`) is a bare UiMapID; the two that occur are override rows.
 
-New `bot_guide_step` columns, filled for leveling rows (dungeon rows keep their old INSERT byte for
-byte: `instance_map`, `floor`, `world_x/y`):
+`bot_guide_step` columns filled for leveling rows only (dungeon rows carry `instance_map`, `floor`,
+`world_x/y` instead):
 
 ```sql
 ALTER TABLE bot_guide_step
@@ -360,7 +350,7 @@ ALTER TABLE bot_guide_step
 
 **Location fallback.** A leveling row still at
 `loc_source` NULL/`unresolved` after inheritance is placed in this order, and a compile without `--db`
-keeps NULL/`unresolved` as before:
+leaves NULL/`unresolved`:
 
 1. `npc`: a spawn of the row's `npc_id`; else, for accept/turnin, of the quest's `creature_queststarter`
    / `creature_questender` creatures. The spawn nearest the row's anchor (the nearest-by-step-order
@@ -438,9 +428,8 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
 
 **Starter guides' selection rows.** The compiler owns every `bot_guide_map` row whose guide starts
 `Leveling Guides\\Starter Guides\\`: `routes.sql` ends with `DELETE FROM bot_guide_map WHERE guide LIKE
-'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (15 hand-authored, pinned
-by a test, + 35 added (incl. the Horde twins 70/84/91): allied races, Earthen, Haranir, Dracthyr, the Death Knight / Demon Hunter starters,
-Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
+'Leveling Guides\\\\Starter Guides\\\\%'` and one INSERT per row of `STARTER_ROWS` (pinned by a test: allied races, Earthen, Haranir, Dracthyr, the
+Death Knight / Demon Hunter starters, Exile's Reach), plus a `bot_guide_class` row for each class-gated starter guide the derivation missed (the loader
 lets `bot_guide_class` win over the column an import rewrites). The bands file
 (`local_sql_fixes/characters/2026_09_25_05_characters_bot_guide_map_bands.sql`, re-applied whole and
 idempotent) spares that prefix in its race-0 DELETE, writes `Earthen Exploration Leveling (10-71)` for races

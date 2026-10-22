@@ -8,9 +8,9 @@ description: The review gate for a `slice/*` branch before it is integrated or p
 The gates are `tools/framework/framework integration check`, `promotion check` and the human; this
 skill is the *reader* between them: a bounded, read-only pass over one branch's diff.
 
-**When.** Before the integration replays a batch (`tools/framework/framework integration`), and before
-any slice commit is handed back, when the change touches the four classes below. Not for docs-only work,
-and not for a branch whose acceptance evidence is already live and cited.
+**When.** Before the integration replays a batch (`tools/framework/framework integration`), and in the
+review of a slice hand-back (the `wow-roadmap` skill, step 5), when the change touches the four classes
+below. Not for docs-only work.
 
 **Who.** The main session is the reviewer (CLAUDE.md "Reviewing a run"); it needs no worktree and does
 not run a stack. The diff is `git -C trinitycore diff bots...slice/<name>` (`--name-only` for the file

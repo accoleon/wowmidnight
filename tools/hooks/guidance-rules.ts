@@ -21,6 +21,17 @@ export const LINTED_PATH = GUIDANCE_PATH;
 const PROSE_ONLY_MARKERS: RegExp[] = [
   /\b[Rr]uns? \d+(?:-\d+)?\b/g, //                              run 1, runs 2-7
   /\b20\d{2}-\d{2}-\d{2}\b/g, //                                any ISO date
+  /\(user preference\)/g, //                                    a person cited as the authority
+  /\b[Tt]he user (?:said|wanted|wants|prefers|preferred|insisted|complained)\b/g,
+  /\buser's (?:preference|wish|words)\b/g,
+  /\bas before\b/g, //                                          changelog wording
+  /\b[Pp]reviously\b/g,
+  /\bthe old (?:rule|way|behaviou?r)\b/g,
+  /\bcost a run\b/g, //                                         an incident told as the reason
+  /\*\*Status:\*\*/g, //                                        a progress note
+  /^#+ .*\((?:done|shipped)\)/gm,
+  /\bnot (?:implemented yet|yet implemented)\b/g,
+  /\buntried\b/g, //                                            a next step left in guidance
 ];
 
 const MARKERS: RegExp[] = [

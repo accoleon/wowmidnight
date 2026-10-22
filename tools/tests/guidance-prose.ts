@@ -27,6 +27,14 @@ const BAD = [
   "patch 2026 landed",
   "| 571 | the row |",
   "see docs/history/foo.md",
+  "the decision-digest format (user preference)",
+  "The user wanted the table gone.",
+  "Absent flag keeps NULL as before.",
+  "**Status:** data path implemented",
+  "## 4. Compiled data (done)",
+  "Clear (planned; the verb is not implemented yet)",
+  "The untried route is the client's own file.",
+  "## Traps this encodes (each cost a run)",
 ];
 const GOOD = [
   "A misbehaving bot is a framework defect: read its lines and name the roadmap item that owns it.",
@@ -35,6 +43,9 @@ const GOOD = [
   "Colour `&#123;` stays literal.",
   "`date +%F` prints `2026-10-19`; `run 1` in code stays.",
   "| id | name |",
+  'When the user says "act on N", run the verb.',
+  "The bundle is no longer a linear replay once rebased.",
+  "Run `as before` in code stays.",
 ];
 for (const t of BAD) ok(markers(t).length > 0, `selftest: flags ${JSON.stringify(t.slice(0, 40))}`);
 for (const t of GOOD) ok(markers(t).length === 0, `selftest: passes ${JSON.stringify(t.slice(0, 40))}`);

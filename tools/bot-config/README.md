@@ -20,8 +20,7 @@ tools/bot-config/wow-bot-config files                    # which of conf / .dist
 
 * The conf's comment block **is** the documentation ; the `wow-bot-config` skill points here instead of re-listing the keys.
 * `where` answers the trap directly: `ConfigMgr` looks a key up **by string**, and a key the code reads
-  but the conf omits logs `Missing name …` on **every** read, not once per boot read four
-  keys on the per-bot tick: 125,016 lines in five minutes). So the tool finds the read sites, and the
+  but the conf omits logs `Missing name …` on **every** read, so a key read on the per-bot tick floods the log. So the tool finds the read sites, and the
   skill states the rule.
 
 ## Exit codes

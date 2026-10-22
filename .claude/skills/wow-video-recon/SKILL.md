@@ -1,6 +1,6 @@
 ---
 name: wow-video-recon
-description: Reconstruct a quest/scenario/cutscene from a retail gameplay video when there is no sniff - fetch the video, transcribe the voice, OCR the UI, match lines to broadcast_text/ConversationLine, produce a reviewable scene spec (spec.json) and SQL drafts a slice adopts. Read before reconstructing or verifying any scripted retail event from video (allied race unlocks are once per account, so no sniffs).
+description: Reconstruct a quest/scenario/cutscene from a retail gameplay video when there is no sniff - fetch the video, transcribe the voice, OCR the UI, match lines to broadcast_text/ConversationLine, produce a reviewable scene spec (spec.json) and SQL drafts a slice adopts. Read before reconstructing or verifying any scripted retail event from video when no sniff exists.
 ---
 
 # video-recon: a video in, a scene spec + SQL drafts out
@@ -13,8 +13,8 @@ and host notes: `tools/video-recon/README.md` and `--help` per command.
 
 ## When
 
-No sniff exists and the content is replayable only once (allied race unlock quests), or any quest/scenario
-reconstruction/verification where a video exists. Not for: movement, spawn positions, combat tuning.
+Any quest/scenario reconstruction or verification with no sniff and a video (content replayable once per
+account, such as an allied race unlock, has no sniffs). Not for: movement, spawn positions, combat tuning.
 Runs on the host GPU (faster-whisper ~20 s, OCR ~100 s for a 10 minute window); a slice agent may run it.
 
 ## Pipeline

@@ -21,7 +21,7 @@ a branch that adds a raw window (any `docs/evidence/` path component + a heavy e
 `isRawWindow` is fed only `git -C trinitycore diff`, and *that* call site, not a prefix, is what keeps
 this directory out of it) or a **top-level entry the tree does not own** (its top level is upstream's
 plus `docs/`, the tree's own evidence home) — traps `evidence-raw-window-R` and `evidence-tree-top-R`.
-Nothing refuses a window under this directory: do not move the held windows out.
+Nothing refuses a window under this directory.
 
 A root-tooling evidence set lives here, never in the release tree. Where a set's windows were archived
 anyway, it keeps a `RAW-WINDOWS.md` mapping each window's name to the archived path, its md5, its line

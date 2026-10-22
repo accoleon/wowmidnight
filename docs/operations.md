@@ -20,7 +20,8 @@ tools/status/status  # the whole status set in one call (compose ps, work.sh sta
 # Re-standing live on a new image is the promotion's job (the merge queue, below); a hand
 # `docker compose up -d --force-recreate worldserver bnetserver` is a human-only live operation.
 ./dev-loop.sh --status              # builder container + artifact state
-./dev-loop.sh                       # C++ cycle: incremental build, artifact deploy, restart
+./dev-loop.sh                       # human-only live C++ cycle: build, artifact deploy, restart (drifts live
+                                    # from the image until a promote); an agent's C++ cycle is --stack <slice>
 ./dev-loop.sh --watch               # ... and again on every source change
 ./dev-loop.sh --reset               # drop the builder container + its build directory; the shared
                                     # ccache stays unless --reset-ccache (docs/build-tooling.md)
@@ -164,7 +165,7 @@ items through the roadmap's transit) and its guard backend `framework/work.sh in
 `Approve…` (the PreToolUse hook refuses it otherwise; a held, stopped, clean slice stack is replayed as is - no reap first) (nothing is
 enqueued automatically; an item still at `ready-for-review` is refused); `queue add` is a client of the one queue daemon
 (`tools/queue/drain serve`: an abstract unix socket; `add` starts it detached when none listens, it runs the
-gate - review, acceptance, tip, a slice head's integration guards - synchronously, lands batches until nothing is
+gate - review, tip, a slice head's integration guards - synchronously, lands batches until nothing is
 queued and exits 120 s later; its output is `$RUNTIME_ROOT/queue/daemon.log`, `drain status` says whether it is up).
 One batch: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
 batch (a build failure bisects the batch), `:local` tagged `:prev` first and retagged + `bots` reset to the recorded

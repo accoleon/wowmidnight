@@ -87,8 +87,7 @@ required.
   PR branch): only on the user's word, and only with the user's key - the default key authenticates as
   another GitHub account, so use `id_ed25519`: `GIT_SSH_COMMAND='ssh -i ~/.ssh/id_ed25519 -o
   IdentitiesOnly=yes' git -C trinitycore push git@github.com:accoleon/TrinityCore.git <branch>`.
-- **Upstream PR branches** (`pr/*` on accoleon/TrinityCore, opened against TrinityCore/TrinityCore; the
-  user's contributions and attribution stay separate): the commit is minimal - no added code comments, an
+- **Upstream PR branches** (`pr/*` on accoleon/TrinityCore, opened against TrinityCore/TrinityCore): the commit is minimal - no added code comments, an
   upstream-style title (plus at most one line), and **no `Co-Authored-By` trailer**; fork-internal commits
   (`bots`, the root repo) keep it.
 

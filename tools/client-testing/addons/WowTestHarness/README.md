@@ -169,8 +169,8 @@ proposalCategory, isSilent`.
 4. **The comparison** — `events[].derived`: `proposalRole`, `effectiveRole` (after the
    `"NONE"`/unknown -> `"DAMAGER"` rewrite), `expectedDrawnText` (`_G[effectiveRole]`),
    `drawnRoleText`, `drawnRoleKey`, `drawnMatchesProposal`, the four `queued*` booleans,
-   `serverRoleIsDamagerWhileQueuedNotDps` (`true` = the bug signature: queued tank and/or healer,
-   proposal role `DAMAGER`/`NONE`) and a matching sentence in `derived.notes`.
+   `serverRoleIsDamagerWhileQueuedNotDps` (`true` = the server proposed `DAMAGER`/`NONE` for a
+   queued tank and/or healer) and a matching sentence in `derived.notes`.
 
 The client call chain mirrored by `Blizzard_GroupFinder`'s `LFGDungeonReadyPopup_Update`:
 `role` from `GetLFGProposal()`; `if role == "NONE" then role = "DAMAGER" end`;
@@ -237,10 +237,10 @@ Read it with `./client.sh <slice> read` (see `docs/dev-stacks.md` → Client sli
 
 ## Aiming at a protected frame, and the mailbox
 
-The warbound-mail acceptance needs a `CMSG_SEND_MAIL`, and the
-blocker is aiming at the frame (the server is not involved).  Three measured facts:
+Sending mail (`CMSG_SEND_MAIL`) from a client depends on aiming at the mail frames; the server is not
+involved.
 
-* **`GetLeft`/`GetTop` are nil on the mail frames** - they are anchored point-to-point, so a conversion from `GetLeft`/`GetTop` reports "no geometry" for exactly the frames the acceptance needs.
+* **`GetLeft`/`GetTop` are nil on the mail frames** - they are anchored point-to-point, so a conversion from `GetLeft`/`GetTop` reports "no geometry" for them.
   `WTH.ScreenRect` falls back to `Region:GetBoundsRect()` (`left, bottom, width, height`, bottom-up)
   and y-flips it, and it refuses to convert at all when the UI->screen factor is unreadable: a
   coordinate is either right or absent.
@@ -262,10 +262,7 @@ object to right-click.
 **Driving a protected action is a different problem from reading one.**  A macro *created by* an
 addon is tainted: the popup names the addon and the first restricted call is blocked, even though a
 hardware key press does execute the macro (`MACRO <n>` is a real binding action - `SetBinding("F9",
-"MACRO 121")` + `key F9` runs the body).  The untried route is the
-client's own file: `WTF/Account/<ACCT>/<realm>/<char>/macros-cache.txt` (`VER 3 <id> "<name>"
-"<icon>"`, then the body lines, then `END`) plus `bind <KEY> MACRO <n>` in `bindings-cache.wtf`,
-written while the client is stopped.
+"MACRO 121")` + `key F9` runs the body).
 
 ## The addon-message RPC (`Modules/RPC.lua`)
 

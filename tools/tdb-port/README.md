@@ -19,8 +19,7 @@ byte-identical to upstream TrinityCore, so the DB is the whole product.
 
 ## What a port is — and is not
 
-* **Scoped by guid, in one of two scopes.**  `--guid-scope hi` (default; the accepted Dragon Isles
-  pilot) takes only the dump's `guid >= 100000000` rows, which are collision-free with our low-guid TDB
+* **Scoped by guid, in one of two scopes.**  `--guid-scope hi` (default) takes only the dump's `guid >= 100000000` rows, which are collision-free with our low-guid TDB
   set.  `--guid-scope hi+low` also takes its low-guid rows, minus the ones that are the very row we
   already have (same guid + entry on that map) — that is ~3x the spawns
   (225 268 vs 87 228 on the six maps of the pilot) and every guid the two DBs share on those maps
@@ -34,7 +33,7 @@ byte-identical to upstream TrinityCore, so the DB is the whole product.
 * **Nothing existing changes behaviour.**  The only writes are inserts into a fresh guid block plus the
   file's own exact-range `DELETE`, which is also the rollback.
 
-## The pipeline (proven against the shipped pilot)
+## The pipeline
 
 | step | rule |
 |---|---|
@@ -96,10 +95,10 @@ tools/tdb-port/tdb-port entries emit --maps 2444,2601 --out /tmp/2444_2601_entri
   --label "Dragon Isles + Khaz Algar"
 ```
 
-`mine up` re-attaches an existing volume (the first mine's volume, `893c5643…`) and picks it automatically
-when `tdb-port-mine` is absent, so the 957 MB import is done once.
+`mine up` re-attaches an existing mine volume when `tdb-port-mine` is absent, so the dump import is done
+once.
 
-**Acceptance is a slice's job, never this tool's** (`wow_slice`, no `effort`): apply the file through
+**Acceptance is a slice's job, never this tool's** (`wow_slice`): apply the file through
 the real updater on a fresh stack and check, on two boots — `>> Loaded N creatures` matching
 `before + rows`, the nine predicate groups at 0, no `DBErrors` line naming a guid in the block, and a
 second boot that re-applies nothing.  Then reap the stack.
@@ -149,12 +148,9 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
 
 * **Which entries.** `--template-spawns placed` (default): entries our `creature` table already spawns in the
   ported block and that have no `creature_template`.  `--template-spawns mine`: also every entry the *mine*
-  spawns on the maps - the rows the spawn port dropped for want of a template.  On maps
-  2444,2601 the default finds **0** (our block has no template-less spawn: the spawn port drops them), `mine`
-  finds 27 entries of which only 1 is portable; on the six pilot maps `mine` finds the **845** dropped
-  rows = 177 entries, of which 82 are ported, 90 are above `0x7FFFFF` (`entry_too_large`: a creature guid
-  packs the entry into 23 bits, so those spawns can never load) and 5 have no template in the mine
-  (`no_template_in_mine`).  A `mine`-mode file is only useful applied **before** the spawn port is re-run.
+  spawns on the maps - the rows the spawn port dropped for want of a template.  `entries plan` prints the
+  counts, including `entry_too_large` (above `0x7FFFFF`: a creature guid packs the entry into 23 bits, so
+  those spawns can never load) and `no_template_in_mine`.  A `mine`-mode file is only useful applied **before** the spawn port is re-run.
   An existing template row is never touched.
 * **Tables.** `creature_template` and its per-entry children, parents first: `_difficulty` (every
   DifficultyID the mine has), `_model`, `_addon`, `creature_equip_template`, `_movement`, `_resistance`,
@@ -178,10 +174,10 @@ A spawn whose entry has no `creature_template` row is skipped by the engine (and
   (`plan|check|emit --only-entries-from-template-sql FILE --remap-large-entries N`), which rewrites the spawns'
   `id`.  Both migration headers state the rule, MIN_SPAWNS and the old->new pairs; `entries plan` and the delta
   `plan` print `entries_remapped` and the pairs.  **Collision guard:** the run refuses (naming the ids) if any
-  target is already a `creature_template` entry in the mine or in our world db.  Absent flag = today's behaviour.
+  target is already a `creature_template` entry in the mine or in our world db.  Without the flag, over-limit entries are dropped.
   Not handled: a `smart_scripts` row of a placed entry that names a remapped entry (those entries carry no content
   rows here).
-* **Only the remapped entries (`--content-entries remapped`; opt-in, default `all` = unchanged).**
+* **Only the remapped entries (`--content-entries remapped`; opt-in, default `all` = every placed entry).**
   Needs `--remap-large-entries` and `--skip-smart-scripts` (a usage error otherwise; the smart_scripts of a remapped
   entry are not ported).  The file then carries only the remap set: templates are created for the remapped entries
   alone (no template for any other template-less entry) and no live (already ported) entry gets any content row.
@@ -329,7 +325,7 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
   `emit`'s output loads to the same rows as the shipped
   `local_sql_fixes/world/2026_10_03_03_world_dragon_isles_spawn_pack.sql`.
 
-## Traps this encodes (each cost a run)
+## Traps this encodes
 
 1. **`unit_flags` NULL means "no immunity".**  `ObjectMgr.cpp:2407` is
    `!data.unit_flags.has_value() || !(*data.unit_flags & IMMUNE)`, so SQL must spell out
@@ -350,32 +346,26 @@ worldserver DBErrors/Server log, looks the event id up in the mine and prints ev
 6. **A reference set must be the store the engine actually reads.**  The item store is
    `ItemSparse ∩ Item` (both DB2), *not* `item_template`; a spawn's `modelid` and a `creature_addon.mount`
    are DB2 display stores; a vendor's `ExtendedCost`/`PlayerConditionID` are DB2 + `hotfixes`.  Using a
-   broader SQL source leaves rows the server then skips with an ERROR (the first acceptance: 878 loot
-   rows for items like `2003` present in `Item.db2` alone).
+   broader SQL source leaves rows the server then skips with an ERROR (an item present in `Item.db2`
+   alone).
 7. **`Db.rows` returns strings.**  Intersecting one of its columns with a set of `int` is *silently*
-   empty - the port's `mount` store was empty for exactly that reason and would have zeroed 15 real
-   mounts that the server accepts.  Convert at the boundary, and prefer an assertion that the loaded
+   empty, and an empty reference store zeroes every row checked against it.  Convert at the boundary, and prefer an assertion that the loaded
    set is non-empty when the input set is.
 8. **The mine's dump writes `(NULL)` as text.**  `npc_vendor.BonusListIDs` is a `mediumtext` holding
    either SQL `NULL`, the empty string, or the literal six-character string `(NULL)`; a
-   `IS NULL OR = ''` test therefore reads 77 644 ordinary rows as "has a bonus list" (24 306 of them
-   inside one port's entry set).  Match on *content* (`REGEXP '[0-9]'`), and validate the ids against
+   `IS NULL OR = ''` test therefore reads ordinary rows as "has a bonus list".  Match on *content* (`REGEXP '[0-9]'`), and validate the ids against
    the core's own oracle (`ItemBonusMgr::GetItemBonuses` = the `ParentItemBonusListID` set of
    `ItemBonus.db2`), because the core ignores a vendor row only when one of its bonus lists resolves
    empty (`ObjectMgr.cpp:9936-9942`) - it does not refuse a row for having one.
 9. **`creature_text` carries raw enum sentinels the engine silently resets.**  `CreatureTextMgr`
    (`:90-129`) resets `SoundPlayType >= SoundKitPlayType::Max` (2), `TextRange > TEXT_RANGE_PERSONAL` (5),
    `Type >= MAX_CHAT_MSG_TYPE` (0x45) and a `Language` the `Languages` store does not have, and *keeps*
-   the row - so a port that copies the raw TDB values produces 1 052 ERROR lines for one six-map batch
-   (457 PlayType + 584 TextRange + 11 Language).  Write the engine's own reset value.  And read those
-   columns in the row projection, or the rewrite silently never runs (it did not, the first time).
+   the row - so a port that copies the raw TDB values produces an ERROR line per row.  Write the engine's own reset
+   value, and read those columns in the row projection, or the rewrite silently never runs.
 10. **A loot group's explicit chances must total <= 101 %.**  `LootMgr.cpp:576-586` logs per group, and
    the grouping condition is `groupid > 0 && type != Reference` (`LootTemplate::AddEntry`,
-   `LootMgr.cpp:623`): grouping every row by `(Entry, GroupId)` instead flags 88 groups in the *live* DB
-   whose log has none, while the exact condition gives 0 there and exactly the 5 groups the boot
-   complained about for the six maps (1 012 rows).
-11. **Mirror *every* in-memory repair the loaders do, not the ones the pilot hit.**  the Dragon Isles
-   pilot never tripped `unit_flags3`, but the six later maps did: `ObjectMgr.cpp:2431` masks
+   `LootMgr.cpp:623`): grouping every row by `(Entry, GroupId)` instead flags groups the boot does not
+   complain about.
+11. **Mirror *every* in-memory repair the loaders do, not only the ones a map has hit.**  `ObjectMgr.cpp:2431` masks
    `unit_flags3` with `UNIT_FLAG3_ALLOWED` (0x014DE0B6) and `LoadCreatureAddons` zeroes
-   `standState >= 10`, `animTier >= 5` and `sheathState >= 3` - each an ERROR line per row, found only
-   by the acceptance boot (27 `unit_flags3` + 1 `animTier` lines).
+   `standState >= 10`, `animTier >= 5` and `sheathState >= 3` - each an ERROR line per row.

@@ -47,17 +47,7 @@ delegate row has none. If no `delegate:*` row exists it prints exactly
 
     no persistent delegate run data; see item_runs via `roadmap cost <id>`
 
-and exits 0. It never invents data and does not modify `delegate`.
-
-## Not covered by this baseline pass
-
-Not implemented:
-
-- orphan processes / stacks (live process and container accounting),
-- build-vs-model wait (how much wall time was build vs model),
-- per-item wall time (clocks attached to a roadmap item across sessions),
-- delegate-vs-subagent-vs-main comparison (the three execution shapes side by side),
-- proposals (derived recommendations from the metrics).
+and exits 0. It never invents data.
 
 ## Test
 
