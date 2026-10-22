@@ -283,6 +283,12 @@ def name_matches(title, name):
     return first not in ACTION_VERBS or bool(title_words(title) & title_words(name or ""))
 
 
+def names_object(title, name):
+    """Item 748: an action title that shares a word with the name - what a C++-scripted teleport needs to count."""
+    first = (re.findall(r"[a-z]+", title.lower()) or [""])[0]
+    return first in ACTION_VERBS and bool(title_words(title) & title_words(name or ""))
+
+
 def spell_reaches(facts, spell, dmap, dx, dy, radius):
     """True if spell_target_position puts `spell` within `radius` of (dmap, dx, dy); None if it has no row."""
     rows = facts.spell_targets.get(spell)
@@ -319,8 +325,8 @@ class Matcher:
             if ok is False:
                 rejected += 1
                 continue
-            if ok is None:
-                no_teleport += 1
+            if ok is None and not (spell in self.f.spell_scripts and names_object(title, self.f.go_names.get(entry))):
+                no_teleport += 1          # a C++ spell script counts only for an object the action title names
                 continue
             if not name_matches(title, self.f.go_names.get(entry)):
                 misnamed += 1
@@ -330,6 +336,8 @@ class Matcher:
             if "spellclick" in flags:
                 known = [s for s in spells if self.f.spell_targets.get(s)]
                 chosen = next((s for s in known if spell_reaches(self.f, s, dm, dx, dy, r.dst)), None)
+                if chosen is None and not known and names_object(title, self.f.npc_names.get(entry)):
+                    chosen = next((s for s in spells if s in self.f.spell_scripts), None)
                 if chosen is None:
                     if known:
                         rejected += 1
@@ -344,8 +352,8 @@ class Matcher:
                 g = gossip_resolve(self.f, entry, title)
                 if isinstance(g, str):
                     gossip_why.setdefault(g, d)
-                elif not name_matches(title, self.f.npc_names.get(entry)):
-                    misnamed += 1
+                elif not (names_object if entry in self.f.script_names else name_matches)(title, self.f.npc_names.get(entry)):
+                    misnamed += 1                 # a C++ gossip script counts only for an NPC the action title names
                 else:
                     cands["gossip"].append((d, Match(4, REF_TYPE["creature"], entry, None, None, "gossip creature",
                                                      gossip=g)))

@@ -395,6 +395,18 @@ def test_no_teleport_no_route():
     assert isinstance(m.portal("portal", "Click the Portal Back", (0, 3000.0, 3000.0), (1, 0.0, 0.0)), str)
 
 
+def test_cpp_scripted_teleport_needs_the_title_to_name_it():
+    # item 748: a spell with a C++ SpellScript and no target counts only when the action title names the object
+    f = facts()
+    f.gameobjects.add(530, 10034.0, -7000.0, (184502, 35376))
+    f.go_names[184502] = "Orb of Translocation"
+    f.spell_scripts = {35376}
+    m = T.Matcher(f, T.Radii(), FakeCG)
+    assert m.portal("portal", "Click the Orb of Translocation", (530, 10034.0, -7000.0), (0, 1805.0, 346.0)).ref_id == 184502
+    assert isinstance(m.portal("portal", "", (530, 10034.0, -7000.0), (0, 1805.0, 346.0)), str)
+    assert isinstance(m.portal("portal", "Click the Portal", (530, 10034.0, -7000.0), (0, 1805.0, 346.0)), str)
+
+
 def test_title_must_name_the_object():
     # item 748: an action title names its object; a title that is no action relies on the teleport check
     m = T.Matcher(facts(), T.Radii(), FakeCG)

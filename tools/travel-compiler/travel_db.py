@@ -73,6 +73,7 @@ class Facts:
         self.gossip_options = defaultdict(list)   # MenuID -> [(OptionID, OptionText, ActionMenuID)]
         self.gossip_actions = defaultdict(set)    # (creature entry, menu, option) -> {action_type} of SmartAI event 62 rows
         self.script_names = {}                    # creature entry -> non-empty ScriptName (a C++ script)
+        self.spell_scripts = set()                # spells with a C++ SpellScript (spell_script_names): unverifiable
         self.go_names = {}                        # gameobject entry -> name: a titled edge's object must match its title
         self.npc_names = {}                       # creature entry -> name (gossip / spellclick creatures)
         self.counts = {}
@@ -129,6 +130,7 @@ class MysqlSource:
         t["gameobject_template"] = [r for r in t["gameobject_template"] if is_portal_template(r[1], r[3])]
         t["areatrigger_teleport"] = self.query("SELECT ID, PortLocID FROM areatrigger_teleport")
         t["world_safe_locs"] = self.query("SELECT ID, MapID, LocX, LocY FROM world_safe_locs")
+        t["spell_script_names"] = self.query("SELECT spell_id FROM spell_script_names WHERE spell_id > 0")
         t["spell_target_position"] = self.query(
             "SELECT ID, MapID, PositionX, PositionY FROM spell_target_position")
         t["game_event"] = self.query("SELECT eventEntry, description FROM game_event")
@@ -204,6 +206,7 @@ class DumpSource:
         "areatrigger_teleport": ["ID", "PortLocID"],
         "world_safe_locs": ["ID", "MapID", "LocX", "LocY"],
         "spell_target_position": ["ID", "MapID", "PositionX", "PositionY"],
+        "spell_script_names": ["spell_id"],
         "game_event": ["eventEntry", "description"],
         "transports": ["entry", "name"],
     }
@@ -385,6 +388,7 @@ def build_facts(tables, db2):
     f.crossable_maps = db2.crossable_maps()
     for sid, mp, x, y in tables["spell_target_position"]:
         f.spell_targets[int(sid)].append((int(mp), float(x), float(y)))
+    f.spell_scripts = {int(r[0]) for r in tables.get("spell_script_names", ()) if r[0] and int(r[0]) > 0}
     triggers = db2.spell_triggers() if hasattr(db2, "spell_triggers") else {}
     for sid in list(triggers):
         seen, todo = {sid}, list(triggers[sid])
