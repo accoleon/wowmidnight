@@ -5,7 +5,7 @@ description: Bot framework architecture: socket-less sessions, BotMgr/pool lifec
 
 The **server-side player bot framework** for TrinityCore master is an out-of-tree branch (`bots`); how it
 is built, bundled and published: the `wow-packaging` skill and `framework/README.md`. Slices: `stacks/active/<name>`;
-`./stack.sh rm <name>` keeps the branch only - no log archive, so a slice commits its evidence before it is
+`./stack.sh rm <name>` keeps the branch only, so a slice commits its evidence before it is
 reaped (`docs/dev-stacks.md`).
 
 Open work: `roadmap list`; delivered: `roadmap search`/`show` (the master is tool-only, outside git). If a patch number and a roadmap item disagree, the roadmap master owns the

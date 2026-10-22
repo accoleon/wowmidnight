@@ -17,10 +17,10 @@ lives.
 |the roadmap master, its vocabulary and the one `roadmap` CLI|[`docs/roadmap-format.md`](docs/roadmap-format.md), `$RUNTIME_ROOT/roadmap/items.sqlite` (tool-only, outside git), `tools/roadmap/`|
 | why a rule or change exists | its commit message (`git log -S`), the item's roadmap record |
 | build/run/verify, GM console | [`docs/operations.md`](docs/operations.md) |
-| the root repo's evidence sets, and why the raw-window rule is the tree's only | [`docs/evidence/README.md`](docs/evidence/README.md) |
-| the decision-digest format (user preference), asked through AskUserQuestion | [`docs/decision-digest.md`](docs/decision-digest.md) |
+| the root repo's evidence sets and the raw-window rule | [`docs/evidence/README.md`](docs/evidence/README.md) |
+| the decision-digest format, asked through AskUserQuestion | [`docs/decision-digest.md`](docs/decision-digest.md) |
 |traps, by subsystem|`tools/traps/traps` (`show <id>` = one trap + its section; `list`/`search`/`vocab`) over `tools/traps/registry.jsonl`; the narrative is [`docs/traps.md`](docs/traps.md), enforcement in [`docs/traps-index.md`](docs/traps-index.md), the guards run with `./check.sh`|
-|bot config (`Bot.*` options)|`tools/bot-config/wow-bot-config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf` — the conf is the reference, not a table in a skill|
+|bot config (`Bot.*` options)|`tools/bot-config/wow-bot-config show <Key>` (the key's comment block + value) / `where <Key>` (C++ read sites), over `configs/bots.d/bots.conf`|
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
 | packaging: `bots` branch, bundle, `work.sh` | [`framework/README.md`](framework/README.md), the `wow-packaging` skill |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
@@ -74,10 +74,7 @@ after 5); `Bots.log` and `DBErrors.log` roll over at 10 MiB.
   `tools/roadmap/roadmap record <id>` (what `record` sets: [`docs/roadmap-format.md`](docs/roadmap-format.md)).
 - **Park a branch an item deliberately leaves un-integrated as `hold/<name>`** (the `wow-packaging` skill).
 - **Restart live to apply a landed fix**: when a merged fix needs a restart, restart (pre-restart check + the ready+90s watch) rather than a
-  non-persistent GM workaround or waiting for the next restart. This lifts only the don't-disturb-players
-  hesitation; the safety contract still holds.
-- **Simplicity and consistency of the workflow come first**: prefer the simpler rule or
-  tool over a new mechanism.
+  non-persistent GM workaround or waiting for the next restart.
 - **Choices that need the user's call go in a decision digest**: a batched AskUserQuestion (4 per round,
   options with the tradeoff, recommended marked), never prose buried in a report; the routine steps of an
   approved task are not asked again — [`docs/decision-digest.md`](docs/decision-digest.md).

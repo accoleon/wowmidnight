@@ -96,10 +96,10 @@ Prerequisites that are easy to miss:
 
 | Change | Path |
 |---|---|
-| C++ (the normal bot work) | `./dev-loop.sh` — incremental build in a long-lived builder container, artifact-only deploy, restart; the boot gate dominates a one-TU cycle |
+| C++ (a slice) | `./dev-loop.sh --stack <name>` (without `--stack` it targets live: human-only, and live drifts from the image until a promote) — incremental build in a long-lived builder container, artifact-only deploy, restart; the boot gate dominates a one-TU cycle |
 | C++ (release) | `./build-trinitycore.sh`, then the merge queue's promote re-stands live on the image |
 | SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied) |
-| Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (`Bot.AutoLogin.*` is re-read with the roster) |
+| Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (a live conf is live-surface: changed only with the user's approval) (`Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
 compiles the working tree (read-only mount), keeps its own build directory and ccache, and never
@@ -168,8 +168,7 @@ names.)
 `--no-cache` is **not** that tool, and neither is `--no-cache-filter=builder`:
 both serve the RUN's cache mounts **empty** on read (their writes do
 land - the next normal build reads them - but the RUN itself always starts cold), so
-either is always a cold, full build. (That is why `--force-run` perturbs the RUN
-cache key instead of using `--no-cache-filter`.) Use `--force-run` to observe
+either is always a cold, full build. Use `--force-run` to observe
 incremental behaviour, `--no-cache` only when a genuinely cold build is what you
 want.
 
@@ -304,19 +303,3 @@ Negative cases (each must fail, not silently build something else):
 ./build-trinitycore.sh                                  # with a modified tracked file -> exit 1
 BOTS_REV=<sha not on bots> docker compose build worldserver   # builder refuses (exit 6)
 ```
-
-## Not implemented (ranked)
-
-1. **Keep `sql/` out of the compile layer entirely.** A SQL-only commit still reconfigures (the
-   revision changed) and relinks; ccache spares every translation unit except the few that include
-   the regenerated `revision_data.h` (`GitRevision.cpp` and the generated `ScriptLoader.cpp`), and the
-   stamp must change to stay honest. A separate `COPY trinitycore/sql` would only remove the relink.
-   Worth doing if image builds become expensive, and needs a measured case.
-2. **Per-revision object directories.** The persistent build directory is shared by every
-   revision, so alternating between two revisions (or source modes) makes the guard reconfigure each
-   time (objects of unchanged files are still reused through ccache). A cache id per revision is not
-   expressible in a Dockerfile `--mount` id; a directory per revision inside the mount would work and
-   would remove the reconfigure ping-pong at the cost of disk.
-3. **`docker compose watch`** is not useful here: the services run compiled binaries, so the
-   mechanism would still rebuild; the dev loop's explicit build/deploy is the same idea with a
-   persistent build directory.

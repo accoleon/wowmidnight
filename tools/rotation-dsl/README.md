@@ -332,9 +332,9 @@ expand it and reports the `include` line; `compile_dsl.py` is the check for a fi
 * **It never talks to MySQL.** It emits SQL text; applying it is a migration's job (the pipeline). The `--check`
   round-trip is over the *text*, and a scratch-database load is a manual acceptance step, not a
   build step.
-* **It never decides strategy resolution.** Exact `(name, spec_id)`, else `(name, 0)`, else refuse -
-  that is `BotRotationMgr` + `bot_rotation_spec`, not this tool.
+* **It never decides strategy resolution or picks a strategy.** Exact `(name, spec_id)`, else
+  `(name, 0)`, else refuse - that is `BotRotationMgr` + `bot_rotation_spec`; the pick is
+  `Bot.Rotation.Strategy` / `.bots strategy`.
 * **It never edits or re-implements the grammar.** `dslcheck.py` is the specification and the only
   parser here; a rule it rejects is a refusal, never a fix-up.
 * **It never writes a `.dsl`.** The Voidspark importer and hand edits do; this tool only reads them.
-* **It does not pick a strategy.** `Bot.Rotation.Strategy` / `.bots strategy` do.

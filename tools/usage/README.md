@@ -31,7 +31,7 @@ with no delegated (non-`main`) run - main-session-only work. Rows with a NULL `p
 totals (conservative: routing should not underestimate); with fewer than 3 items, or an unreadable
 master, it falls back to the hand-set constant and says `fallback`. `usage route slice` prints the
 value with that basis, e.g. `est slice 9% (p75 of n=7 items, sonnet/opus wow_slice, run+orchestration)`.
-A numeric EST is unchanged. Test: `tools/usage/tests/estimates.sh` (fixture master).
+Test: `tools/usage/tests/estimates.sh` (fixture master).
 
 Integrations: every `roadmap record <id>` appends the delta line (and deletes the mark) when a start
 mark exists (`--no-usage` opts out; fail-soft). `tools/delegate/delegate` prints
@@ -59,8 +59,7 @@ other open main segments; `usage on-session-end` (SessionEnd) closes the session
 reading to `$STATE/usage-history.jsonl` (~1 week), and `mark <item> start --from-transcript [--transcript P]`
 (run by `roadmap record` when no mark exists) opens the mark at the first transcript prompt naming
 the item, priced from that history.
-`roadmap record` writes it into `item_runs` (`roadmap run list <item>`); the text line is
-unchanged. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
+`roadmap record` writes it into `item_runs` (`roadmap run list <item>`) as well as the text line. `usage.pi_session_info(path)` (cost, calls, model, tokens, first/last timestamps, first user text)
 backs `roadmap backfill-runs`.
 
 ## Per-model tokens
@@ -83,7 +82,7 @@ FILE|-` answers a batch of windows (`[{key, item, kind: main|sub, since, until, 
 subagent transcripts (`$CLAUDE_CONFIG_DIR/projects/<main-checkout slug>/*/subagents/agent-*.jsonl`) and
 prints where the runs spent wall time and turns: a summary (runs, turns/run, context growth, cache-read
 tokens), tool wall time split into poll/wait loops vs other Bash vs each tool, Bash command families, and
-hook refusals by guard. It is the before/after instrument for build/test friction work; the baseline is in the script's docstring.
+hook refusals by guard. It measures where subagent runs spend time.
 
 `--turns` adds the turn split: each model call (records grouped by message id - a call with
 thinking and parallel tool uses is one turn, not one per record) is classed by the step it takes

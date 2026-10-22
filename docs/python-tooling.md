@@ -4,7 +4,7 @@ The house style for this repo's Python CLIs. The reference implementation is `to
 executable file, `uv` runs it with its own pinned dependencies, no repo imports.
 
 A bash tool is ported for reliability (no `set -e`/pipefail/`|| true` failure classes), judged by parity
-tests, clear failures and terse output — not line count: a behaviour suite against the bash first, then
+tests, clear failures and terse output: a behaviour suite against the bash first, then
 a port that must pass it unchanged.
 
 ## The header to copy
@@ -28,7 +28,7 @@ a test can copy the file alone into a scratch root.
 | click | the CLI: a group + subcommands, `IntRange`/`Choice` validation, generated `--help` |
 | plumbum | external commands: `local["docker"]["exec", ...]`, pipelines, `retcode=0`/`retcode=None` |
 | psutil | process trees: `children(recursive=True)` + `kill()` for console/exec cleanup |
-| pexpect | only when a pty session is genuinely shorter than the plumbum/setsid form (not used yet) |
+| pexpect | only when a pty session is genuinely shorter than the plumbum/setsid form |
 
 ## Byte parity
 
@@ -51,7 +51,7 @@ May change: generated help and usage text, and usage-error wording (click still 
   failure types into `<tool>: <reason>` + exit 2.
 - One call per line when it fits in 110 columns; no one-argument-per-line formatting.
 - plumbum 2's `run()` always returns `(rc, stdout, stderr)`; with the default `retcode=0` it raises on a
-  nonzero exit, so unpack three and keep the old `(stdout, stderr)` shape out of new code.
+  nonzero exit, so unpack all three.
 - Keep WHY comments that encode a trap (SIGPIPE, the pty kill order, the whole-file grep); drop
   comments that restate the code.
 
@@ -66,4 +66,4 @@ It is uv's file, not the tool's: a test that asserts an empty `$TMPDIR` excludes
 a tool never deletes it.
 - click: a command taking a free-form positional (a console line, SQL, an exec argv) sets
   `context_settings={"ignore_unknown_options": True}`, or `-x`/`--comment` would be parsed as an
-  unknown option where the bash passed it through.
+  unknown option instead of passed through.

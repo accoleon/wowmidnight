@@ -13,7 +13,7 @@ INFO WTH reply req=<id> player=<char> ok=<0|1> json=<compact json>
 ```
 
 That line is the evidence. A script asserts on it and exits non-zero on a mismatch; an agent reports
-**the exit status and the reply lines**, never its own reading of a picture (a screenshot read is easy to misread and misreport). The
+**the exit status and the reply lines**, never its own reading of a picture. The
 acceptance script `docs/evidence/wth-rpc-560/roundtrip.sh` in the `bots` tree is the worked example for
 everything below.
 
@@ -45,9 +45,8 @@ stacks/active/<s>/addon-wip [--block <WthSecure.lua copy>]` (a slice cannot writ
 
 Live: the commands exist (RBAC 1021, GM level 3), but they answer only for a client running
 `RPC.lua` - the human's own client needs the current `tools/client-testing/addons/WowTestHarness` in its
-`Interface/AddOns`. The RPC harness may drive slice clients and the human's live GM client (that client is
-dedicated to TrinityCore development); `.wth do` needs the secure
-carrier, which a client has only when launched with `--mods Interface`. Every `.wth` request is an action in the human's session on live, so ask first.
+`Interface/AddOns`. `.wth do` needs the secure carrier, which a client has only when launched with
+`--mods Interface`. On live, a `.wth` request acts in the human's own client session: ask before sending one.
 
 ## The round trip
 
@@ -59,8 +58,8 @@ REQ=$(sed -n 's/.*wth req=\([0-9]*\) ->.*/\1/p' <<<"$out")
 o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 ```
 - `--from boot`, not `file`: ids restart at 1 when the worldserver restarts, so an older boot's
-  `req=17` is still in Server.log. Not `now` either: the reply can land before the wait starts.
-  (`roundtrip.sh` instead arms a `--from now` wait before sending - also correct.)
+  `req=17` is still in Server.log. A `--from now` wait is correct only when it is armed
+  *before* the request is sent (as `roundtrip.sh` does): the reply can land before a later wait starts.
 - Keep the trailing space in the grep (`req=1 ` must not match `req=17`).
 - Parse with `python3 -I`: `re.search(r"ok=(\d) json=(.*)$", line)` then `json.loads`.
 - Refusals printed by the console (no request was sent): `player '<x>' is not online`;

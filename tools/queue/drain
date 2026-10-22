@@ -7,7 +7,7 @@
 
 `roadmap queue add N` (run by the reviewing session; nothing is enqueued automatically) is a client of ONE queue daemon,
 `drain serve` (item 736): the CLI connects to its abstract unix socket, starting it detached when none is listening. The
-daemon runs the gate (`roadmap queue add --direct`: review, acceptance, branch, and a slice head's integration guards)
+daemon runs the gate (`roadmap queue add --direct`: review, branch, and a slice head's integration guards)
 and inserts the row - one writer - so a refusal comes back to the CLI synchronously. It then lands batches until no
 row is `queued` and exits after WOW_QUEUE_GRACE (120 s) with nothing queued, so the next `add` runs current code.
 Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `framework/work integrate|promote` and

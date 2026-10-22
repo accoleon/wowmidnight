@@ -23,8 +23,8 @@ periodic save, `.save`/`saveall`).
   to `/dev/null` in a loop that has not first passed 3 checked iterations.
 - **A bot-behaviour test counts the bot's real outcome.** GM staging (`.bots teleport`, `.go`, `.bots goal`,
   a spawn, items, money) is the normal way to reach the state, but stage one the bot's own goal leads to (a
-  place that fits its level and route), and wait on the mechanic's line for **any** target (`Bot '<n>' vendor
-  [0-9]+`), not only the NPC you chose: a match at another NPC is the pass.
+  place that fits its level and route), and wait on the mechanic's line for **any**
+  qualifying target, not only the one you staged: a match at another target is the pass.
 - **A bot that misbehaves is a framework defect, never a bot to avoid or patch.** Say **why** from its lines
   and the code, name the owning roadmap item (`tools/roadmap/roadmap search`), and put it in **Blockers**;
   never silently set its goal, move it or swap it for another bot.
@@ -35,7 +35,7 @@ periodic save, `.save`/`saveall`).
   fails, the rest of the run is analysis: read the failing cases' traces, open the code path they hit, test a
   hypothesis with the cheapest tool (offline harness, a query, one targeted case) and hand back the hypothesis
   with the read that supports or kills it. Never start a long batch after a failed gate or re-run an unchanged
-  offline side; a brief line like "do not explain" is a question for Blockers, not permission to stop thinking.
+  offline side.
 - **Commit at milestones** (fix written, build green, counterfactual taken, sample taken), each its own commit.
 - **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
   <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route

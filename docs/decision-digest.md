@@ -11,8 +11,7 @@ any open decisions.
   reversing costs more than the question. Batch every other choice into a digest at the end of the work.
 * Never ask for anything the repo, the config or the tools can answer, and never re-ask the routine steps
   of an approved task.
-* A choice written as a prose option list inside a report is a bug, and so is answering a counter-question
-  in prose and leaving the choice open: re-pose the choice in the question UI.
+* A counter-question about an open choice is answered by re-posing the choice in the question UI.
 
 ## The shape
 

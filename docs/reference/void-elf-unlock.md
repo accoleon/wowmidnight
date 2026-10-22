@@ -46,32 +46,22 @@ Zygor's walkthrough
   Talking to Umbric opens a gossip window: *"We've been working for years to comprehend the powers the void
   might provide. Now, we are on the cusp of understanding."* (BroadcastText **136658**; npc_text **32740**
   already exists in the world DB but no gossip menu ties it to Umbric 126646) with the option **"What is this
-  place?"** (BroadcastText **136659**; menus 13105/13713/14510 already use it as option 0 - check whether one
-  is Umbric's retail menu). Choosing it completes stage 1 at once.
+  place?"** (BroadcastText **136659**; menus 13105/13713/14510 use it as option 0). Choosing it completes stage 1 at once.
 - Stage 2: the tracker switches to **"Stage 2" / "A Walk in Shadow" / "Walk with Umbric and Alleria"**
   (ScenarioStep 3675, criteria tree 63712), and Alleria immediately says, voiced, *"Magister Umbric! I am
   Alleria Windrunner."* (BroadcastText **143641**, SoundKit 94937), opening the meeting dialogue in the
   Wowhead text ("Alleria Windrunner!? How did... My, what an unexpected honor!" ...).
   Umbric answers, voiced: *"Alleria Windrunner!? How did... My, what an unexpected honor!"* (BroadcastText
-  **143642**, SoundKit 94645). The consecutive ids 143640-143642 suggest the meeting dialogue is one block of
-  BroadcastText rows (likely a Conversation in DB2/hotfixes) - look up the following lines from 143643 on.
+  **143642**, SoundKit 94645). The meeting dialogue is one `ConversationLine` chain (pinned below).
 - During that exchange **both NPCs walk past the player** toward the next objective point (stage 2 is
   literally "Walk with Umbric and Alleria"). Zygor's path for it (UiMap "Void Elf Scenario"):
   `49.59,73.87` -> `49.91,75.43` -> `49.33,76.66` (the stage-2 goal point), then `50.15,74.91` and the void
   portal at `48.97,72.91` for stage 3 ("Use the void portal").
 
-## Media manifest (untracked)
-
-| file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
-|---|---|---|---|
-| `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
-| `void-elf-unlock-9-sogHGbDw4.mkv` | https://www.youtube.com/watch?v=9-sogHGbDw4 (manual download; yt-dlp gets 403 without a PO token) | `00cd7abc02c4debb0479b59d8e43fe8694786cb28ce933070065def9f5277917` | 1920x1080, 20:22; level 90 Midnight run, minimap coordinates + chat timestamps |
 - Stage 2 continued (video): the player walks **with** Umbric and Alleria along a short, non-straight
   path to a **cube** (an object with an animation). There Umbric says *"Take this cube, for instance..."*
   (**143646**) and Alleria *"Careful, Umbric. Answers to such mysteries often come at a price."* (**143647**),
-  then Alleria **yells** (red chat text) *"Look out!"* - several female-voice "Look out!" rows exist
-  (135512 SoundKit 87492, 136326, 136327, 137387 SoundKit 97570); the right one is still to be pinned (the
-  sound kit heard in the video, or the creature_text/Conversation row that uses it).
+  then Alleria **yells** (red chat text) *"Look out!"* (135512, pinned below).
 - Then the tracker shows **"Stage 3" / "Revelations" / "Use the void portal"** (ScenarioStep 3490, criteria
   tree 62874) - speech-to-text timing gives the exact moment - and **Nether-Prince Durzaan** says
   *"At last... the future I foresaw has come to pass. Thank you for opening the way."* (**141052**,
@@ -81,8 +71,7 @@ Zygor's walkthrough
   `15183 (143641 Alleria) -> 15184 (143642) -> 15185 (143643) -> 15186 (143644) -> 15187 (143645) ->
   15188 (143646 cube) -> 15432 (143647) -> 15189 (135512 "Look out!", SpeechType 1 = yell, SoundKit 87492)`.
   "There, up ahead..." (143640) is the single-line conversation 15152; Alleria's spire line 143639 is 15129;
-  Durzaan's arrival 141052 starts chain 14247 -> 14248 -> ... The world DB has **no `conversation_template`**
-  for any of these first lines yet. The cube "explodes" (a void wave) at the same moment the tracker shows
+  Durzaan's arrival 141052 starts chain 14247 -> 14248 -> ... The cube "explodes" (a void wave) at the same moment the tracker shows
   Stage 3 - i.e. right after the "Look out!" line ends.
 - **Stage 3 "Revelations"** (video; timeline 9:16-10:26): Durzaan starts *"At last... the future I
   foresaw..."* (141052) and Alleria answers *"Show yourself! Who are you?"* (141053). It is a **combat**
@@ -95,3 +84,10 @@ Zygor's walkthrough
   Same on other quest lines (e.g. Arator). On relog with the quest still active, "High Elf Ranger" can show for
   a few seconds before it is replaced by the proper name - i.e. an owner-only object/swap appears after login,
   not a template rename. (TrinityCore's zone_ghostlands.cpp already uses `SummonPersonalClone` for her.)
+
+## Media manifest (untracked)
+
+| file (in `/home/accoleon/wowmidnight-runtime/reference-media/`) | source | sha256 | notes |
+|---|---|---|---|
+| `void-elf-unlock-lDTOdlIA0bQ.mp4` | https://www.youtube.com/watch?v=lDTOdlIA0bQ (yt-dlp) | `114503282c09c7ed28c031d876e78e772bf84369018c3f300c01bdb4f17847f4` | 1920x1080, 17:42; Ghostlands turn-in + Telogrus Rift from 7:33 |
+| `void-elf-unlock-9-sogHGbDw4.mkv` | https://www.youtube.com/watch?v=9-sogHGbDw4 (manual download; yt-dlp gets 403 without a PO token) | `00cd7abc02c4debb0479b59d8e43fe8694786cb28ce933070065def9f5277917` | 1920x1080, 20:22; level 90 Midnight run, minimap coordinates + chat timestamps |

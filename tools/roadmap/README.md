@@ -1,6 +1,6 @@
 # tools/roadmap — the roadmap item index
 
-One master, one implementation, **one mutation path**. The master is `$RUNTIME_ROOT/roadmap/items.sqlite` - outside git (`roadmap --where` prints it) (schema 2):
+One master, one implementation, **one mutation path**. The master is `$RUNTIME_ROOT/roadmap/items.sqlite` - outside git (`roadmap --where` prints it):
 `items` keyed by the item number (`num INTEGER PRIMARY KEY`) with a `priority` 1..5 attribute, and
 `item_deps`, the many-to-many "waits on" relation. The region is derived from the lifecycle and never
 stored, so changing a lifecycle can never collide with the order. Every mutation is a single-row upsert.
@@ -31,7 +31,7 @@ tools/roadmap/roadmap check                # validate the master
 tools/roadmap/roadmap next-id              # the next free item number
 tools/roadmap/roadmap stats                # counts per region/lifecycle
 tools/roadmap/roadmap vocab                # the closed enums, record fields and table columns, as data
-tools/roadmap/roadmap dump                 # the master as canonical JSONL (the pre-migration text)
+tools/roadmap/roadmap dump                 # the master as canonical JSONL
 tools/roadmap/roadmap import file.jsonl    # rebuild the master from canonical JSONL (migration/recovery)
 tools/roadmap/roadmap setup-git            # install the git driver that diffs the master as JSONL
 ```
@@ -50,7 +50,7 @@ newest 14 UTC days; `backup --install|--uninstall|--status` drives the hourly `w
 (`tools/roadmap/systemd/`, copied with the main checkout's path). `roadmap restore <stamp> [--dry-run]` backs up
 the current master first, refuses while a dispatch runs, and carries the later events over. From a linked
 worktree only `dispatch end`, `run add` and `brief set --source handback` may write (exit 2 otherwise);
-an explicit fixture master bypasses the gate. `roadmap relocate` was the one-time cutover.
+an explicit fixture master bypasses the gate. `roadmap relocate` moves a tracked master and `bots.bundle` from the main checkout into the runtime dir.
 
 ## Reading output: `--fields`, `--brief`, `--width`, `--json`
 
@@ -123,7 +123,7 @@ validates the token's shape; it resolves the line only where the archive file is
 
 `item_runs` (one row per run: route, agent, model, wall-clock start/end/duration, calls, tokens, `usd_api`, quota
 percent) and `cost_rates` hold the cost facts; the views `item_cost`, `route_cost` and `agent_cost` aggregate them.
-Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*Schema 3*).
+Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*Run cost and time*).
 
 ```bash
 tools/roadmap/roadmap run add 423 --phase run --route deepseek --model deepseek-flash --agent wow_tooling --started <utc-ts> --ended <utc-ts> --usd 0.03 --calls 80

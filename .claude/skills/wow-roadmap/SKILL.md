@@ -53,27 +53,21 @@ item is `held` means another session may own it - ask the user before touching i
    umbrella: (a) open the spec with the user's objective, and check every slice and acceptance against it;
    (b) name, with `file:line` from `rg`, the framework code the work extends: the call site that will use it,
    the compiler that feeds it, the evaluator, the executor and the state it reads. Also name the behaviour of
-   the source it mirrors, read from that source: Zygor's own call path
-   (`client/_retail_/Interface/AddOns/ZygorGuidesViewer`: `Waypoints.lua`, `Pointer.lua`, `Parser.lua`
-   `ConditionEnv`) and TrinityCore's own rules (spawns, `game_event`, `conditions`, `areatrigger_teleport`);
-   (c) the design extends that code. A parallel component (a second compiler or evaluator, a substitute player
-   state, a standalone harness, generated test cases, an "oracle") is offered only when the user asks for one,
-   never as a recommended option; (d) acceptance is what real bots do on a slice or on live (Bots.log, DB).
+   the source it mirrors, read from that source (the guide addon's own call path, TrinityCore's own rules:
+   spawns, `game_event`, `conditions`, `areatrigger_teleport`); (c) the design extends that code rather than a
+   parallel copy of it; (d) acceptance is what real bots do on a slice or on live (Bots.log, DB).
    Agreement between two copies of the same code is not acceptance.
    A **slice** item's grilling always asks these three: **the observable** - the exact log/console/db line that
    proves it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot
    where the line fires within minutes; **the time budget** - minutes of live run. A **counterfactual** (the same
-   staging with one toggle that must *not* produce the line) is asked only when the defect has no recorded
-   observation and diagnosis yet; a defect the user observed and the session traced (its log lines and cause in
-   the item's record) is already the counterfactual. Acceptance is staged by GM by default:
+   staging with one toggle that must *not* produce the line) is asked unless the item's record already holds
+   the defect's traced cause and its log lines. Acceptance is staged by GM by default:
    state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
    go into the brief. **Pick the test target from data, never by trial runs**: query
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
    `tools/dungeon-scout`) and put the chosen target and its query evidence in the brief.
-   A trigger that **casts from a client** names the cast sampler, never a raw `client.sh key` loop:
-   `tools/client-testing/cast-sampler.py <slice> <spell> <N> [--target NAME]` (or `cast-sample <spell> <N>` in a
-   `.test`) judges every cast by its `spells.cast GO|FAIL` Server.log line and exits 1 on the first miss; the
-   slice's own `configs/worldserver.conf` needs `Logger.spells.cast=3,Server`.
+   A trigger that **casts from a client** names the cast sampler (the `wow_slice` engine), never a raw
+   `client.sh key` loop; the slice's own `configs/worldserver.conf` needs `Logger.spells.cast=3,Server`.
    **A live-verification plan only when the change does something on live** (bot behaviour, server code, SQL,
    config); its verdicts (`auto`/`human`) and the `vplan check` format (an "expected", numbered `1.` steps each
    with its command) are `docs/roadmap-format.md` (`item_verify_plans`). Put the **whole plan** to the user as a
@@ -84,9 +78,8 @@ item is `held` means another session may own it - ask the user before touching i
    **A proof checks what the change computes, against something it did not compute.** A check of a value
    against itself cannot fail. For each value the change derives, the proof names an independent oracle (a DB2
    row, the character's saved zone, the source addon's own answer) and the previous run's **baseline numbers**.
-   A TC/DB2 call the brief prescribes is read at its ranking/selection code, not just its signature (the
-   `uimap-position-areaid-continent` trap). Exact corpus counts in a Done-when shift with every Zygor update, so
-   write invariants (`= what the import printed`, `> 0`).
+   A TC/DB2 call the brief prescribes is read at its ranking/selection code, not just its signature. A
+   Done-when over imported data states invariants (`= what the import printed`, `> 0`), not exact counts.
 2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
    (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
    `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
@@ -121,10 +114,8 @@ item is `held` means another session may own it - ask the user before touching i
    and the baseline the runs compare against, and test each against every invalid/refuted/superseded finding in
    the item's record; a conflict goes to the user as its own question, ahead of the run verdict, and is fixed
    (`record --what`, `vplan set`) before the next brief. **Check the inputs are real**: before debugging a
-   failing or unreachable case, ask whether a real character (or bot) could be in that state - two oracles fed
-   the same impossible input agree and prove nothing. An invalid case is a case-set defect put to the user as
-   its own question, never a stub to fix or a gap to ledger; the same check applies when generating or approving
-   a test set. **A misbehaving bot is a framework defect**: each unexpected bot behaviour in the run's logs gets
+   failing or unreachable case, ask whether a real character (or bot) could be in that state; a case none can
+   reach is a case-set defect, put to the user as its own question. **A misbehaving bot is a framework defect**: each unexpected bot behaviour in the run's logs gets
    its cause from the code + log lines and its owning item (`roadmap search`; reopen one closed without the fix,
    or propose a new one), in (c)'s question, before anything is re-run.
    (c) **The user approves, never you**: one AskUserQuestion naming `item N` - the findings in the question,
@@ -150,8 +141,7 @@ item is `held` means another session may own it - ask the user before touching i
    (`./stack.sh rm <slice> --keep-branch`); on `Re-brief`, reap it after the rerun's brief cites its evidence.
    **Before briefing a rerun:** test the next hypothesis by the cheapest route first (offline harness, a DB/DB2
    query, reading the source) - a rerun is briefed only for what that cannot answer; a brief after a failed gate
-   contains the gate plus an analysis step, never a batch or a diff that depends on it, and never forbids the
-   executor from explaining what it sees.
+   contains the gate plus an analysis step, never a batch or a diff that depends on it.
 6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
    after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and

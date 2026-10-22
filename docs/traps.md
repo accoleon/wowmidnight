@@ -6,7 +6,7 @@
 - [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
 - [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
 - [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise) · [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters)
-- [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Diagnosing a slice test with a human at the keyboard](#diagnosing-a-slice-test-with-a-human-at-the-keyboard)
+- [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Slice test diagnostics](#slice-test-diagnostics)
 - [Tool authoring in .pi and stub hosts](#tool-authoring-in-pi-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
 
 Each trap is a rule, the symptom that betrays it, and the oracle that tells. Read the ones for the
@@ -93,14 +93,10 @@ subsystem you are about to touch, and add one when you find a new class.
   deleting the redo directory aborts the clone (`MY-013862`) and deleting its files aborts
   `MY-011971 … is in the future!`; only a `--with-db-stop` capture survives a file prune.
 - **A missing subagent is not necessarily dead.** A harness registry loss leaves the process running;
-  check its transcript and the slice's `git log`/mtimes for growth before re-spawning onto its slice,
-  and stand the reachable duplicate down to read-only.
+  check its transcript and the slice's `git log`/mtimes for growth before re-spawning onto its slice.
 - **`stack.sh up` refuses a stack whose running `worldserver --version` rev is not its tree's HEAD**
   (`new` seeds from the host build). A matching stamp is not "this binary is this tree byte for byte":
   when which binary runs is the question, `grep -ac "<a string only the change adds>" /usr/local/bin/worldserver`.
-- **A slice run analyses, and its review reads the analysis, not the counts.** Gate first; after a
-  failed gate, read the failing cases against the source before any batch; route an unchanged offline
-  side once; test a hypothesis offline before a slice run is spent on it.
 - **`trinitycore/` must be on `bots` before a promote.** Live bind-mounts `./trinitycore/sql`, so on
   `master` the boot WARNs every fork migration `applied … but is missing in your update directory`;
   `git -C trinitycore checkout bots` (or `framework/work.sh start`) first.
@@ -122,8 +118,8 @@ subsystem you are about to touch, and add one when you find a new class.
 
 - **A bot-behaviour test never moves the bot off its route.** GM staging (teleport, `.go`, goal, spawn)
   only into a state the bot's own goal leads to; stage what the mechanic reacts to (consumables, money),
-  pick bots whose routes already pass the place, and wait on the mechanic's line at any target. A bot
-  that misbehaves is a framework defect: trace it and name the roadmap item that owns it.
+  pick bots whose routes already pass the place, and wait on the mechanic's line at any target. Rule text: the `<engine>` block of
+  `.claude/agents/wow_slice.md`.
 - **A start or `.reload config` renames each file log to `<name>.log.<stamp>` and opens a new one**
   (the appenders' `APPENDER_FLAGS_MAKE_FILE_BACKUP` flag, `configs/worldserver.conf`): a saved byte
   offset or `--cursor` is void after it, and a reload leaves `observe` at `readiness: unknown` until the
@@ -176,7 +172,7 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Slice ownership, replays and worktree git
 
-- **`tools/` and `dev-tools/` are not slice-owned.** A slice owns `stacks/active/<slice>/`; it
+- **`tools/`, `dev-tools/`, `.claude/` and `.pi/` are not slice-owned.** A slice owns `stacks/active/<slice>/`; it
   reads and runs the root tools, and a change there is the main session's or a handed-back diff.
 - **A slice branched before a rename re-adds the old file name at integration** (replay is creation
   order). Drop the stale file on the older branch or rebase it onto the renamer; the integration guards
@@ -245,7 +241,7 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
   the server's rows (`character_currency`, `character_skills`, `character_research_project`); a locked
   chest's interact is an open-lock cast, so grep `GAME_OBJ` plus `CAST_SPELL`/`LOOT`, never one opcode.
   An opcode trace is `./stack.sh opcode-trace <slice> on` + `tools/observe/observe <slice> opcodes`
-  ([`operations.md`](operations.md)). Retry a click ≥5 times.
+  ([`operations.md`](operations.md)). Repeat the click until the server's rows show the loot.
 - **A GM teleport out of a starting-zone leash silently reverts.** Run `.gps` after every `.go` and
   read the `Map` back (`GM.log`), or use a character no leash holds.
 - **A dead character cannot `type` a GM command**: the client never sends SAY while dead, but the
@@ -290,7 +286,7 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
   its refusal names the bounded form (`tools/observe/observe`). Integrating a named branch already in
   `bots` is refused by the integration guards.
 
-## Diagnosing a slice test with a human at the keyboard
+## Slice test diagnostics
 
 - **The client image bakes the entrypoint**: after a `docker/client-entry.sh` or `Dockerfile.wowclient`
   change every slice runs the old code until `docker build -f docker/Dockerfile.wowclient -t

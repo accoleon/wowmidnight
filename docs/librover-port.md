@@ -3,8 +3,7 @@
 **Read section 0 first.** The goal is that bots travel the way a Zygor user
 does: the guide step decides *where*, LibRover decides *how*, with the character's real state. This document is the
 contract for the router work: the decisions, the architecture, the compiled tables, the engine map, the pricing terms,
-the overlay, the ban/defect rules and the open questions. LibRover is not a
-standalone pathfinder checked by case sets and oracles.
+the overlay, the ban/defect rules and the open questions.
 
 Reference notation: `E:` =
 `client/_retail_/Interface/AddOns/ZygorGuidesViewer/Libs/LibRover-1.0/` (engine), `T:` = `.../Libs/LibTaxi-1.0/`,
@@ -44,7 +43,7 @@ phases.
    map, where `PickTravelMode` picks one move: walk/mount/air/taxi/hearth/portal) - state = the live bot, from = its
    position, to = the step. Router hops carry their `bot_travel_edge` id so the existing executors can run
    them, the search covers only executable edges, and with `Bot.Travel.Router=1` a `router shadow` line is logged
-   beside the old pick; the last step switches both sites to acting on the plan. There is no plan command.
+   beside the old pick; the last step switches both sites to acting on the plan.
 2. **One condition language**: one Lua parser (`compile_guides.compile_condition`) and one spelling table
    (`COND_CALLS`: ConditionEnv, LibRover cond_env and WoW API names) for guide steps and LibRover gates; both are
    rows of `bot_condition` (owner `guide` / `travel`, content-hashed `cond_id`), evaluated by `BotGuideCondition` on
@@ -55,9 +54,7 @@ phases.
    (trips started/arrived/abandoned, dead-portal loops, parked, no-fight count from `Bots.log`), then the same
    comparison on live.
 
-**Not part of the design:** case sets, a Lua harness, an in-client oracle verb, a lua~cpp diff, a mismatch
-ledger, a pass-rate gate, `BotPlayerStateProfile` and `.bots travel plan <case-file>`. Conditions are the guide
-compiler's `bot_condition` rows.
+Conditions are the guide compiler's `bot_condition` rows.
 
 ## 1. Decisions
 
@@ -75,18 +72,16 @@ compiler's `bot_condition` rows.
 | Ban trigger | deterministic failures only |
 | Ban length | persisted until cleared |
 | Report sink | `bot_travel_edge_defect` |
-| Ban key | content key; cleared by a GM command or a source change |
+| Ban key | content key; cleared by a source-row change (new key) |
 | Scope | every trip |
 | Perf budget | synchronous, <= 2 ms p99, cached |
 | LibRover bug | overlay fix |
 | DB gap | drop and count, file a DB fix |
 
-Facts behind the decisions: raw Zygor guides hold ~1,218 fpath steps and `bot_guide_step` has no fpath action
-(the compiler drops them); the ungated synthetic `_portals` edges (`BotTravelMgr::LoadPlanner`) offer event
-portals (Love is in the Air 411616/414929) although the compiled edge carries gate `game_event 8`
-(`D:data_transit.lua:687`).
+`bot_guide_step` has no fpath action (the compiler drops Zygor's fpath steps); the synthetic `_portals` edges
+(`BotTravelMgr::LoadPlanner`) are ungated, while a compiled edge carries its event gate.
 
-What the answers mean for the build (derived, not new): the engine's *shape* is ported (node model, link rules, the
+Consequences of the decisions: the engine's *shape* is ported (node model, link rules, the
 Dijkstra relax and its cost terms), edges come only from the compiled LibRover tables, engine data (transport
 timetables, taxi paths, `SpellInfo` cast/cooldown, measured hops) only supplies prices, never edges.
 
@@ -303,7 +298,7 @@ text does not match the pinned data fails the compile (the data refresh is delib
 Zygor version pinned in the compiler).
 
 **World-DB gap**: the compiler drops the edge, counts it in the drop report, and a
-`local_sql_fixes` item is filed. Known: Mole Machine and Mechagon edges are dropped.
+`local_sql_fixes` item is filed.
 
 ## 6. Ban and defect
 
@@ -328,8 +323,7 @@ the key, which clears the ban without a GM command.
 `count INT UNSIGNED`, `last_bot_guid INT UNSIGNED`, `last_map SMALLINT UNSIGNED`, `last_detail VARCHAR(255)`,
 `banned TINYINT(1)`. A ban is loaded at start-up into the router's banned-link set and survives restarts.
 
-**Clear** (planned; `.bots travel unban` is not implemented yet): `.bots travel unban <key|all>` (GM command; sets
-`banned = 0`, keeps the row for history), or a source-row change (new key). Reporting: a defect row per first failure and a count increment per later event.
+**Clear**: a source-row change (new key) clears a ban; there is no GM unban command. Reporting: a defect row per first failure and a count increment per later event.
 `bot_travel_edge_defect` is separate from `bot_problematic_quests`.
 
 ## 7. Order and acceptance
@@ -340,5 +334,4 @@ The build order, dependencies and each part's Done-when are in the roadmap: `too
 ## 8. Open questions
 
 1. **Cast-result classification.** 172 (condition refusal), 128 (spell unavailable), 75 (moving), 126 (in progress)
-   are classified; result 129 is also seen for the Valdrakken portal clicks (420909/420910, ~100 events/26
-   bots) unclassified. The `SpellCastResult` mapping is confirmed before 129 is treated as deterministic.
+   are classified; result 129 is unclassified (bot-state). The `SpellCastResult` mapping is confirmed before 129 is treated as deterministic.

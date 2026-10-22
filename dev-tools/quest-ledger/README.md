@@ -38,5 +38,4 @@ Some rows are **kept on purpose as controls for the detector itself**: a case th
   (added by `local_sql_fixes/world/2026_09_26_11_world_quest_item_objective_credit.sql`).
 * Its `objective_no_credit` row is closed (`fixed = 1`, `Decision = 'bot_gap'`, proof in `proof`, `detail`
   untouched; see `item62-closure.sql`): the detector does not fire against a creditable objective.
-* **It must never be re-opened as a defect.** What is left is optional fidelity (a real spawn
-  for 315 instead of the own-item workaround), not this row.
+* The row stays closed as a detector control; a re-open means the own-item credit path broke.

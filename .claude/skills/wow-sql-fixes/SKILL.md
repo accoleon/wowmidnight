@@ -44,8 +44,8 @@ copied). The slice never applies the live tree's SQL, and the live stack never a
 4. `tools/sql-migration/wow-sql-migration check` before committing SQL: duplicate names, non-newer ids,
    edited applied files, orphaned rows (`next` allocates the free, newer id; `--json` is the guard form).
 
-Do **not** re-add the pit-scene aura (`312605`, area 10527) or a `SMART_ACTION_SCENE_PLAY(2380)`: scene
-2380 is `WaitForTrigger`-scripted and cannot complete under TC.
+A scene whose package is `WaitForTrigger`-scripted cannot complete under TC, so no fix plays it
+(`SMART_ACTION_SCENE_PLAY`) or applies the aura that starts it (scene 2380, aura `312605`).
 
 ### C++ / script fixes (only if SQL cannot express it)
 

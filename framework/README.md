@@ -11,7 +11,7 @@ framework**), kept as **two artifacts that must never drift apart**:
 A bare build therefore does **not** require a publish first: it selects an explicit committed `bots`
 revision. The bundle is the export/recovery artifact.
 
-## Why the bundle is what ships
+## Why the bundle exists
 
 - **`trinitycore/` is not ours to store work in.** It is a plain nested clone,
   ignored by this repo (`.gitignore: /trinitycore/`) whose only remote is
@@ -19,9 +19,6 @@ revision. The bundle is the export/recovery artifact.
   be pushed anywhere and dies with a re-clone; the bundle, outside the clone, is
   the copy that survives one. There is no fork remote to push `bots` to either,
   so the bundle is the form of this work that can be shared or backed up.
-- **A bundle needs none of what a patch series needs, because it is a real
-  branch.** `rebase`, `squash`, `drop` and `rename` are ordinary git operations
-  on it, and no change needs a stable identity.
 - **The bundle is thin: it needs the `origin/master` commit it was exported
   against.** That commit is the bundle's prerequisite, and it sits on the
   `origin/master` line, so every host that can clone upstream already has it and
@@ -38,9 +35,7 @@ revision. The bundle is the export/recovery artifact.
   holds, a rebase onto REF is a no-op by construction, so no throwaway worktree
   is built). When REF has genuinely moved, `check --rebase` runs the distinct,
   expensive question in a throwaway worktree. Who runs it: `publish`, `integrate`
-  and `promote` (through their gates) and `tools/framework/framework promotion`'s pre-pass. A bare build
-  does **not** consult the bundle — what it compiles is its own authority — so
-  `check` never gates a compile.
+  and `promote` (through their gates) and `tools/framework/framework promotion`'s pre-pass.
 
 ## Why the branch is where the work happens
 
@@ -99,7 +94,7 @@ it writes. What it refuses, on both entry points:
 |Gate|Refuses when|
 |---|---|
 |framework (all verbs)|the bundle is unusable, or its branch is not based on `origin/master` (behind or diverged)|
-|export in sync (`promotion` only)|the bundle is missing, or names a different commit than `bots` — promotion hands the framework to the live stack, so the shipped state must be recoverable from the export alone. A bare *build* may compile a committed `bots` revision without publishing; this is the hand-off's invariant, and `publish` is the fix|
+|export in sync (`promotion` only)|the bundle is missing, or names a different commit than `bots` — promotion hands the framework to the live stack, so the shipped state must be recoverable from the export alone; `publish` is the fix|
 |tree|`trinitycore/` has uncommitted changes (the build and the merge read it)|
 |live surface|`configs/*.conf`, `docker-compose.yml`, `trinitycore/` or `local_sql_fixes/{world,characters}/` are dirty — every other stray is warned, not refused|
 |slice (integration)|a target branch is in flight (a worktree, a dirty worktree, or a running stack), already integrated (`git cherry` shows nothing ahead), stale (some commits already in `bots` by patch-id — cut before a rebase of `bots`, so a replay of `git rev-list bots..<branch>` would re-apply the old lineage; a blocker when named, a warning otherwise), or unknown|
@@ -216,9 +211,7 @@ git -C trinitycore add -A && git -C trinitycore commit
 Nothing uncommitted is built or promoted: a release image is a **committed `bots`
 revision**, never the working tree (the tree gates and the builder's own reset
 enforce it), and `./build-trinitycore.sh` refuses while `trinitycore/` has
-modified tracked files (exit 1, remedy printed). A bare build does not require the
-bundle to be in sync — that requirement belongs to distribution and promotion, not
-to compiling a revision.
+modified tracked files (exit 1, remedy printed).
 
 `./build-trinitycore.sh --print-plan` resolves the identity it would build and
 prints the exact build arguments, writing nothing. **The invocation table, the
@@ -238,7 +231,7 @@ fast-forwards**, so it requires the checkout to be clean and on `master`
 (`./framework/work.sh finish` first). It then reports how far `bots` is behind the
 new `master` (with `--rebase-bots` to catch it up). Whether the *export* is still
 compatible with the new head is a separate question, asked by
-`./framework/work.sh check` — it gates publishing and promotion, not the compiles.
+`./framework/work.sh check`.
 The rebase itself is:
 
 ```bash
@@ -255,8 +248,7 @@ git -C trinitycore add <files>
 `--abort` puts the branch back on the last good state; `--skip` drops the commit
 it stopped on. A conflict is always inside `bots` and stops nothing else — the
 checkout can stay on `master`, and a failing `check` means only that the *export*
-has to be rebased and re-published before the framework can be handed on
-(publishing and promotion wait on it; compiling the committed revision does not).
+has to be rebased and re-published before the framework can be handed on.
 
 ## What a build actually consumes
 
@@ -283,8 +275,7 @@ promotion report) — live in [`docs/build-tooling.md`](../docs/build-tooling.md
   `trinitycore/` is the clone that gets fast-forwarded, and a merge commit in
   `bots` would make the bundle's `origin/master..bots` no longer a linear replay
   of upstream churn, which is what the export gates assume (`check`, `publish`,
-  promotion, and the drift refusal). A build does not: it compiles a committed
-  `bots` revision and ignores the export entirely.
+  promotion, and the drift refusal).
 - **The bundle's identity is the ref it carries, not its bytes.** Two
   `git bundle create` runs over the same commits are not byte-identical (object
   packing order differs), so `publish` reads the bundle's ref sha
@@ -295,5 +286,4 @@ promotion report) — live in [`docs/build-tooling.md`](../docs/build-tooling.md
   provenance for the *export*; an image carries the source commit, a source-file-set
   fingerprint and the configure/toolchain/cache identity instead.)
 - **The release authority is a committed revision.** Nothing in this workflow
-  builds or promotes uncommitted work (the tree gates above are what enforce it),
-  and `publish` is an export step, never a prerequisite of compiling.
+  builds or promotes uncommitted work (the tree gates above are what enforce it).

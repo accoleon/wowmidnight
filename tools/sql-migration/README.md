@@ -114,10 +114,8 @@ Per database, over the whole scan set, recursively, only `*.sql`
   `rename-collision`: a pending file whose sha1 equals an applied row's hash under
   a different name.
 * **notes (never block, not even under `--strict`)** — `archivedDrift`: an
-  `ARCHIVED` row whose file sits in an archived dir. The updater skips redundancy
-  checks for that pair (`Updates.ArchivedRedundancy=false`, the default), so the
-  difference never re-applies; upstream's archived files drift legitimately, which
-  is why this is a note and not six warnings.
+  `ARCHIVED` row whose file sits in an archived dir. See *Upstream archived files drift
+  legitimately* below.
 
 Default database set: the known databases (`world`, `characters`, `auth`,
 `hotfixes`) that have at least one scanned stream directory present.

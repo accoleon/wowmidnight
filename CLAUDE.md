@@ -24,14 +24,13 @@ active slices, open items, quota). Do not re-run those for the human; fetch sing
 
 ## Delegation and cost
 
-The human is on Claude Max 5x: Claude tokens are the budget, a full day of work is the goal, and quota
-that resets unused is wasted. Before choosing the deepseek route, read `tools/usage/usage now`.
+The budget is the Claude plan quota (`tools/usage/usage now`); `tools/usage/usage route` picks the route for a run.
 
 | route | when | how |
 |---|---|---|
 | Agent tool, in session | short work this session waits on: a search, a tooling change, a slice check | `Explore`, `wow_tooling` (with `isolation: "worktree"`), `wow_slice` (sonnet; pass opus for a debugging brief); otherwise the model is the agent file's |
 | `/dispatch N` | a briefed item run | grill the user, write the brief, run `roadmap dispatch ready N --agent A --model M` once the user confirms, tell them to type `/dispatch N`, and stop - the human launches it (the `wow-roadmap` skill) |
-| deepseek | only when the quota would run out before it resets | `tools/delegate/delegate --item N <agent> "<brief>"` with Bash `run_in_background: true` and `timeout` unset; read only its report. `--thinking high` for a debugging brief |
+| deepseek | when `tools/usage/usage route` answers `deepseek` | `tools/delegate/delegate --item N <agent> "<brief>"` with Bash `run_in_background: true` and `timeout` unset; read only its report. `--thinking high` for a debugging brief |
 
 - **Write the brief so the executor cannot guess**: the goal, the files, the source map (file:line and
   function names in the source core, located with `rg`), the acceptance command and its expected output,

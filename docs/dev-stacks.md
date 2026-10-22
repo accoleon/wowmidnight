@@ -64,7 +64,7 @@ Evidence sets, raw windows and the `stacks/evidence-archive-<date>/` archive: th
 | updated by | the merge queue's promote (`tools/roadmap/roadmap queue add N`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
 | code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/active/<name>/tree`) on branch `slice/<name>` |
 | DB | `./mysql/` | `stacks/active/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
-| bots | the full pool (`tools/bot-config/wow-bot-config show Bot.AutoLogin.Min`) | exactly what the slice asks for — `--bots N` (default 2) sets Min *and* Max, so N bots log in; the pool's own target is `min(Max, enabled roster entries)` and the clone's roster is the live one (a flat `Max = 4` would make every slice start 4 bots whatever `--bots` said) |
+| bots | the full pool (`tools/bot-config/wow-bot-config show Bot.AutoLogin.Min`) | exactly what the slice asks for — `--bots N` (default 2) sets Min *and* Max, so N bots log in; the pool's own target is `min(Max, enabled roster entries)` and the clone's roster is the live one |
 | logs | `logs/worldserver/Server.log` | `stacks/active/<name>/logs/worldserver/Server.log` |
 | shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
 
@@ -117,8 +117,9 @@ case the session-start reaper cannot see - is gone before the next slice needs t
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
 the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
 leftover is visible instead of silently holding a datadir, three containers and a builder. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
-`held (awaiting review)` with its reason: the sweeps skip it, and only the orchestrator's
-`./stack.sh rm <name>` reaps it - `./stack.sh release <name>` drops the hold without reaping.
+`held (awaiting review)` with its reason: the sweeps skip it until its branch is in `bots` (then the stale
+sweep reaps it); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
+drops the hold without reaping.
 
 **Auto-hold.** An agent that is killed at the cap or ends without a hand-back still leaves its
 stack held: `tools/stack/autohold --item N --transcript FILE` holds (`item N: auto-held at agent exit`) and
@@ -175,7 +176,7 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    and `./stack.sh down slice-<task>`. The hold marks it `awaiting review` and stops the session sweeps
    reaping it; the orchestrator reviews and puts it to the user; on their approval the merge queue replays the
    branch with the stack still held (the guard accepts a named branch whose stack is held, stopped and
-   clean), and the stale sweep reaps a held stack once its branch is in `bots` (or `./stack.sh rm slice-<task>`). Run `rm` yourself
+   clean), and the stack is reaped as the held-stack rules above say. Run `rm` yourself
    **only when the brief says "reap when done"**. The branch survives (it is not yet an ancestor of
    `bots`) and the datadir/worktree/containers are gone on the reap.
 6. **Landing is the merge queue's** (`tools/roadmap/roadmap queue add N`, [`operations.md`](operations.md)):
@@ -211,11 +212,9 @@ A **stale** branch is one cut before a rebase of `bots` onto upstream: `git cher
 some of its commits `+` and some `-`, so a replay of `git rev-list bots..<branch>` would re-apply the whole
 old lineage.
 `prune` reclaims the ones whose own commits are already in `bots` by subject; the ones it *keeps* are work
-whose only copy is that branch, which is why the `attention:` line names them.  Fix one with
-`git -C trinitycore rebase --onto bots $(git -C trinitycore merge-base bots <branch>) <branch>` **from a
-throwaway worktree** (never in `trinitycore/`, which is the live surface) - with the caveat that the
-`--onto <merge-base>` form replays the whole range, so use the parent of the branch's own first commit as
-the base instead, or cherry-pick the `+` commits onto a branch off `bots`.
+whose only copy is that branch, which is why the `attention:` line names them.  Fix one **from a
+throwaway worktree** (never in `trinitycore/`, which is the live surface): `git rebase --onto bots <parent of the
+branch's own first commit> <branch>`, or cherry-pick the `+` commits onto a branch off `bots`.
 
 ## Client slice: a headless game client inside the stack
 
@@ -291,16 +290,12 @@ The client has two display paths, and the slice's `.env` records which one it is
   latency and quality: the game's Vulkan swapchain (vkd3d-proton) becomes a real surface, with no
   compositor hop and nothing on the wire.
 
-**There is no nested compositor and no streaming path**: direct-to-host `wayland` costs about half a
-core and nothing on the wire, where an X server plus a VNC viewer costs more than a core plus a stream,
-and a nested compositor adds exactly the hop this mode exists to avoid.  `wayland` is the human's mode,
-`sway` is the agent's.
+`wayland` is the human's mode, `sway` is the agent's.
 
 **What `wayland` costs the agent.**  Wayland's security model gives a client no way to read another
 surface or inject synthetic input, so `shot`/`record`/`read`/`screen`/`key`/`type`/`click`/`move`/
 `button`/`evidence` **refuse with an explanation** (there is no container-local compositor to capture,
-and the host's compositor would refuse a foreign client anyway - streaming is not a workaround, see
-above).  The agent keeps the *state*: `launch` and `enter-world` (the client's sockets and
+and the host's compositor would refuse a foreign client anyway).  The agent keeps the *state*: `launch` and `enter-world` (the client's sockets and
 `characters.online`; `enter-world` waits for the human's own Enter World instead of pressing Return),
 `status` (sockets), the servers' logs and DB, and the addon dump.  For the addon dump the agent asks
 the human to type `/wth dump` then `/reload` in the client window, then waits for the SavedVariables
@@ -318,8 +313,7 @@ no display flag.
 
 `wayland` exists so a **client-side scenario can be tested inside a slice with no integration or
 promotion gate**: the human drives and reports, the agent reads the slice's server log and DB, and
-only a *proven* scenario is promoted.  Example: the archaeology frame's Solve button is the only thing
-that sends `ExtraCurrencyCosts`/`CraftingReagents`, and a headless client cannot press it.
+only a *proven* scenario is promoted - the case for a UI action a headless client cannot perform.
 
 The division of labour is strict:
 
@@ -332,7 +326,7 @@ The division of labour is strict:
 A worldserver restart drops the client's connection, so after a code deploy the human re-logs in
 (~15 s).  **Staging through the server needs no restart at all** (GM commands, `.bots`; a `characters`-DB
 write does not reach an online character, see *Subagent workflow*), which is the fast iteration path for
-scenarios like the archaeology one.  On the client side an addon change
+these scenarios.  On the client side an addon change
 is a `/reload`, and UI evidence while the human drives comes from them typing `/wth dump` while the
 agent waits for the SavedVariables file (the human-in-the-loop dump above).
 
@@ -587,16 +581,11 @@ this container's own:
   literal is a key when the dist documents it, or when it is in our `Bot.*` namespace). **Known blind
   spot:** a key read from a *config table* (`.Name = "…"sv` in an array) is invisible to both passes, so
   a boot `WARN` is the only oracle for that class.
-* **There is no runtime cap:** the only automatic stop is delegate's idle kill
+* **The only automatic stop of a run** is delegate's idle kill
   ([`roadmap-format.md`](roadmap-format.md), `item_dispatch`). `stack.sh new` records the creating run's pid (`WOW_RUN_PID`) in `<stack>/.run`, and the stale
   sweeps keep a stack while that run lives.
 * **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once.
-
-## The Dungeon Finder and the character's Chromie Time era
-
-A dungeon list that "will not accept a selection" is the character's Chromie Time era: the `wow-bot-commands`
-skill, *Dungeon Finder and the character's Chromie Time era*.
 
 ## The workflow backend (`framework/work.sh` + `framework/lib/guards.mjs`)
 

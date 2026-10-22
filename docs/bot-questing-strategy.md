@@ -30,13 +30,7 @@ compile/import pipeline: the `wow-bot-goals-questing` skill and `tools/guide-com
 
 ### 1.1 Coverage against *this* server's world DB
 
-| Source | Distinct quest ids | Present in `world.quest_template` | Distinct NPC ids | Present in `creature_template` |
-|---|---:|---:|---:|---:|
-| Zygor leveling | 17 951 | **17 950 (100.0 %)** | 10 203 kill NPCs | **10 200 (100.0 %)** |
-
-`compile_guides.py --coverage` reports the current figures.
-
-> **Conclusion:** the routes are directly usable; the runtime executes them (movement, interaction, combat).
+`compile_guides.py --coverage` reports how many of the guides' quest and NPC ids this world DB holds.
 
 ---
 
@@ -125,8 +119,8 @@ Coordinates resolve **server-side** from DB2 data the server already loads:
   `DB2Manager::Zone2MapCoordinates(areaId, x, y)`; `/n` is a map/floor hint for multi-map
   zones.
 
-Store the **native** frame and resolve at runtime so it stays correct across client/DB2
-updates; with no coordinate, derive one from the target NPC's spawn (`creature` /
+The compiler resolves the frame to a world position and stores `map_id`/`area_id`/`loc_source`
+(`tools/guide-compiler/README.md`); with no coordinate, derive one from the target NPC's spawn (`creature` /
 `gameobject`) or `creature_queststarter` + `quest_poi_points`.
 
 ### 3.3 Route / step data model
@@ -150,8 +144,8 @@ IDLE -- goal==Questing --> SELECT_STEP
 SELECT_STEP:  skip steps already satisfied (quest turned in / objective complete /
               level moved past the guide); abort guide when its level band is exceeded;
               pick the next executable step; else FALLBACK
-MOVE:         MotionMaster::MovePoint(world pos) with pathfinding (mmaps are present);
-              arrival on distance <= interact range or MovePoint event
+MOVE:         the travel path (`BotTravelMgr`, `BotRouter`) to the step's world position;
+              arrival on distance <= interact range
 INTERACT:     locate the NPC/GO (guide npc_id, else creature_queststarter/ender for the
               quest, else nearest matching objective object), run the quest handler
 FIGHT:        target the objective creature/MOB_NAME, Attack() + basic rotation,
@@ -172,7 +166,6 @@ Key rules:
 * **Group-aware:** grouped with a human leader, follow them (`BotAI` behaviour) and let them
   drive; solo, run the route.
 * **Interruptible:** combat or a leader-inserted teleport pre-empts a step, cursor intact.
-* **Rate limited:** one step action per N ms; DB/NPC lookups cached per bot.
 
 ### 3.5 Core integration points
 
@@ -215,24 +208,8 @@ frontier lives in `character_bot_route`), from `characters.bot_guide_map` by `pr
   bot's level (Zygor's label is wide: `Stormsong Valley (10-70)` is content 30..60);
 * it must **not** be one the triage ledger records as *killing* bots of this race/class
   (`bot_problematic_quests`, reason `step_kills_bot`, unfixed rows only - see
-  `CHAR_SEL_BOT_LETHAL_GUIDES`); such a guide is taken only as a last resort. Every
-  live `step_kills_bot` quest is content 10..30 (`ContentTuning` 13/18/24) and Chromie Time
-  redirects those to 10..81, so *recorded deaths* are the only per-zone signal; `GetNextRoute`
-  likewise.
+  `CHAR_SEL_BOT_LETHAL_GUIDES`); such a guide is taken only as a last resort (also in
+  `GetNextRoute`).
 
 A persisted cursor wins: a bot already in a guide walks on (the content floor can resend it
 to selection).
-
----
-
-## Single Button Assistant (SBA)
-
-TrinityCore `master` has **no server-side SBA logic**: no
-`sAssistedCombatStore`, no `AssistedCombatEntry`/`LoadInfo` in `DB2Stores`/`DB2LoadInfo`
-(`AssistedCombat` appears only in the generated `DB2Metadata.h` and the map extractor's file
-list), no opcode/packet (`CMSG/SMSG_…ASSISTED…`), no spell/unit/`GCD` hook, no
-`worldserver.conf` option. It is a client feature: the client reads
-`data/dbc/enUS/AssistedCombat.db2` (754 B), `AssistedCombatRule.db2` (48 KB) and
-`AssistedCombatStep.db2` (11 KB) and throttles its own suggestions (the "25 % slower action
-speed"), so nothing server-side needs removing and bots run the rotation themselves: the
-`wow-rotation-dsl` skill.

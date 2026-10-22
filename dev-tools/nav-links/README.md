@@ -71,7 +71,7 @@ so a re-emit can never redefine it). Two rules hold:
 * **The gate — a set is written whole or not at all.** Any pair whose rollup is
   `UNANCHORED` or `NO_MMAP` refuses the entire file (a mouth the core cannot snap
   can never be entered; `NO_MMAP` means nothing was measured), because a partially
-  validated set is exactly what the decision forbids shipping. `--strict` narrows
+  validated set is never written. `--strict` narrows
   further: it also refuses `REDUNDANT`, writing only what topology requires. The
   reference ships two `REDUNDANT` rows deliberately (a straight/raycast path exists
   where the polygon corridor does not, or the stepper lip-truncates) — those are an
@@ -105,10 +105,8 @@ topology check cannot observe, and the reference hit all of them:
 * **The straight/raycast path** (`PathGenerator::SetUseRaycast`) can return a path
   where the polygon corridor is disjoint, and vice versa.
 * **The poly cap must never be raised.** `PathGenerator.h:37`
-  `#define MAX_PATH_LENGTH 74`; the reference tried 256 and **froze the world
-  thread** (a per-node travel-graph probe at 256 polys per A* exceeded the 60s
-  freeze detector — the reference's own warning against raising
-  `MAX_PATH_LENGTH`). This tool mirrors 74 and *refuses* a bigger cap
+  `#define MAX_PATH_LENGTH 74`; a larger cap (a per-node travel-graph probe at
+  256 polys per A*) exceeds the 60s freeze detector. This tool mirrors 74 and *refuses* a bigger cap
   instead of honouring it.
 
 So a `NORMAL` pair is "the mesh connects it", not "a bot will walk it"; a
@@ -151,26 +149,10 @@ A pair costs milliseconds *because* tiles load lazily; a sweep's cost scales wit
 the candidate count, so a full pass over a large route set should be timed on a
 quiet machine before it is allowed to run.
 
-## Findings on the shipped rows (the cross-check the tool exists for)
+## Shipped data
 
-`--links third-party-cores/Voidspark/sql/playerbot_v2/auxiliary/0005_nav_links_data.sql`
-(4 rows, 3 in `0005` + 1 in `0003`):
-
-| row | authored comment | tool verdict |
-|---|---|---|
-| map 43 WC serpentine drop | "hop + descent worked" | `NORMAL` in 11 polygons → `REDUNDANT` (topology connects; the row exists for a spline/stepper reason) |
-| map 33 SFK courtyard stairs → crumb 1 | "straight-path COMPLETE 25.8y/3pts but bot stepper lip-truncates" | `NOPATH`, 289-polygon component → `NEEDED` (the *polygon corridor* is disjoint while a straight/raycast path still exists — both statements are true) |
-| map 47 RFK entrance fall-strand rescue | "landing pocket at z45.6, probe to boss INCOMPLETE 34.7y unreached" | `NORMAL` in 10 polygons → `REDUNDANT` (the comment is about the pocket→boss probe, not about the link's own two mouths) |
-| map 43 WC Serpentis cliff-walk jump-split (`0003`) | "owner-verified … far vertex = owner's standing position on the ledge" | `FARFROMPOLY_START`: the `from` mouth has **no polygon within 60y**; the nearest navmesh vertex is 0.27y away in X/Y but the surface there is **41.96y below** the authored `z`, so the core's own snapping can never place a unit at that mouth |
-
-That last row is a defect worth fixing in the data (a mouth 42y off the mesh
-cannot be entered), and it is precisely what the write gate is for: `--write` on
-the `0003` file **refuses the whole set** (`UNANCHORED`), while the three `0005`
-rows write. Only the SFK row is committed as data —
-`local_sql_fixes/characters/2026_10_08_02_characters_bot_nav_link_sfk.sql`, its
-`verified = 1` carried from Voidspark's own in-game confirmation — because that
-is the one the first live run actually hit (see the consumer section
-below).
+The committed row is `local_sql_fixes/characters/2026_10_08_02_characters_bot_nav_link_sfk.sql`
+(`verified = 1`).
 
 ## The runtime consumer
 
@@ -194,17 +176,6 @@ a **chase** across a split does not fall back the way a point move does —
 in combat at a lip is reached at all. `Bot.Dungeon.NavLink.Enabled = 0` is the
 control arm: every probe is skipped and the march is byte-identical to the
 behaviour without it. The keys' reference is `configs/bots.d/bots.conf`.
-
-Measured on SFK map 33 with the one row above:
-`.bots navlinks list` prints it; insert → `reload` → delete → `reload` reported
-1 → 2 → 1 loads; the live hop
-`[nav_link] Bot 'Furybot' hops link 1 (stalled) (-250.9,2131.3,81.3) -> (-256.1,2117.1,81.3)`
-followed by `crossed link 1: within 3.0 yd of the far mouth`, and the identical
-placement with `Enabled = 0` produced no `[nav_link]` line and no hop. The run
-also hit splits *without* a row (a chase frozen 3–6y short of a creature on the
-ledge above the courtyard, at neither mouth): those are the candidates for the
-next authored rows, and they are what the "a split a run actually hits" rule
-means in practice.
 
 ## Not implemented here
 
