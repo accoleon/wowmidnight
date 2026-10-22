@@ -30,6 +30,9 @@ tools/roadmap/roadmap dump                    # the master as canonical JSONL (t
 tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (recovery)
 ```
 
+An item is a feature to build or a defect to fix. A routine operation that has its own skill and scripts (an
+upstream update and the bots rebase: the `wow-self-updating` skill) is run, not minted.
+
 ### The item flow: brief -> ready -> `/dispatch` -> review
 
 The lifecycle IS the stage: `open → in-progress | ready-for-dispatch → running → ready-for-review →
