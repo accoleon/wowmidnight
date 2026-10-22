@@ -2074,6 +2074,14 @@ def main():
     ap.add_argument("--check-report", action="store_true",
                     help="cross-check the converted positions against the world DB's spawns "
                          "(SELECT-only through --db) and print/write the report")
+    ap.add_argument("--scripted-events-report", action="store_true",
+                    help="item 799: find the steps whose quest credit is a scripted event (a trigger to start, a "
+                         "scene to hold through), carry event_trigger/event_hold_ms/event_hold_src/event_end on "
+                         "their routes.jsonl records and write <out>/scripted-events.txt (SELECT-only through "
+                         "--db; reads the DB2s and the C++ scripts under --tc-src)")
+    ap.add_argument("--tc-src", default=tc_src_default(),
+                    help="TrinityCore src dir the scripted-event hold times are read from (default: the main "
+                         "checkout's trinitycore/src, found through git so a worktree works)")
     args = ap.parse_args()
     # Item 508: the location fallback queries the world DB only when --db was given on the command line.
     args.db_given = any(a == "--db" or a.startswith("--db=") for a in sys.argv[1:])
@@ -4390,6 +4398,741 @@ def report_condition_names(args):
             sys.exit(1)
 
 
+# --- Roadmap item 799: scripted-event steps -------------------------------------------------------
+#
+# Some Zygor steps cannot be done by acting on what the step names: the quest credit arrives through a
+# scripted event the bot must START, HOLD through (dialogue, scene) and only then act. The guide prose
+# ("Watch the dialogue") is only a hint (it is flavour on most talk steps); the decision comes from server
+# data. A step with a `|q Q/N` goal is a candidate when the credit is a PROXY: the quest has no objectives, or
+# objective N's ObjectID is not any target the step names. Each candidate then resolves, at compile time and
+# from the world DB, the client DB2s and the C++ scripts (nothing committed as a table):
+#   event_trigger   use:<item> | areatrigger:<id> | talk:<npc> | click:<go> | unknown
+#   event_hold_ms   how long the scene runs before the bot may act, event_hold_src where that came from
+#                   (smartai | conversation | cpp | none | unresolved)
+#   event_end       vehicle_exit | targets_attackable | credit
+#   event_ref       the smart list / file:line the hold was read from (diagnostic)
+# They ride on routes.jsonl only (`--scripted-events-report`); routes.sql has no column for them.
+
+EVENT_UNATTACKABLE = 0x100 | 0x2000000          # UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_UNINTERACTIBLE-ish NOT_SELECTABLE
+EVENT_OBJECTIVE_TYPES = (0, 1, 2, 3)            # monster, item, gameobject, talkto: ObjectID is comparable to a target
+EVENT_START_EVENTS = (54, 63, 37)               # smart events that run when a summoned/created creature appears
+EVENT_GOSSIP_EVENTS = (62, 64)
+EVENT_END_RE = re.compile(r"SetImmuneToAll\s*\(\s*false|\bAttackStart\s*\(|"
+                          r"\b(?:ExitVehicle|RemoveAllPassengers|EjectPassenger|EjectAllPassengers)\s*\(")
+_CPP_UNITS = {"ms": 1, "milliseconds": 1, "s": 1000, "seconds": 1000, "min": 60000, "minutes": 60000,
+              "h": 3600000, "hours": 3600000}
+
+
+def tc_src_default():
+    """The main checkout's trinitycore/src (the clone is gitignored, so a worktree has none)."""
+    root = repo_root()
+    try:
+        out = subprocess.run(["git", "-C", str(root), "rev-parse", "--git-common-dir"],
+                             capture_output=True, text=True, timeout=30)
+        common = out.stdout.strip()
+        if out.returncode == 0 and common:
+            return str((root / common).resolve().parent / "trinitycore" / "src")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return str(root / "trinitycore" / "src")
+
+
+# -- the C++ side: a ScheduleEvent chain read from the scripts -----------------------------------
+
+def cpp_blank_comments(text):
+    """`text` with every comment blanked (newlines kept, so offsets and line numbers hold)."""
+    return re.sub(r"//[^\n]*|/\*.*?\*/", lambda m: re.sub(r"[^\n]", " ", m.group(0)), text, flags=re.S)
+
+
+def cpp_match_brace(text, open_pos):
+    """Index just past the `}` that closes the `{` at `open_pos`, or -1."""
+    depth = 0
+    for i in range(open_pos, len(text)):
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth == 0:
+                return i + 1
+    return -1
+
+
+def cpp_duration_ms(expr):
+    """A delay literal in ms: `5s`, `8s + 500ms`, `Seconds(n)`, `Milliseconds(n)`, `std::chrono::seconds(n)`, a bare
+    integer (ms); None for anything else (a variable, urand, a function)."""
+    total = 0
+    expr = expr.strip()
+    if not expr:
+        return None
+    for term in expr.split("+"):
+        term = term.strip().replace("std::chrono::", "")
+        m = re.fullmatch(r"(\d+)\s*(ms|s|min|h)", term)
+        if m:
+            total += int(m.group(1)) * _CPP_UNITS[m.group(2)]
+            continue
+        m = re.fullmatch(r"([A-Za-z]+)\s*\(\s*(\d+)\s*\)", term)
+        if m and m.group(1).lower() in _CPP_UNITS:
+            total += int(m.group(2)) * _CPP_UNITS[m.group(1).lower()]
+            continue
+        if re.fullmatch(r"\d+", term):
+            total += int(term)
+            continue
+        return None
+    return total
+
+
+def cpp_split_args(s):
+    """Top-level comma split of a call's argument text."""
+    out, depth, cur = [], 0, []
+    for c in s:
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+        if c == "," and depth == 0:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(c)
+    out.append("".join(cur))
+    return [a.strip() for a in out]
+
+
+def cpp_schedules(text, lo, hi):
+    """The `ScheduleEvent(id, delay ...)` calls in text[lo:hi]: (event name, delay ms or None, conditional, why).
+
+    `conditional` = the call sits inside a nested block or behind a brace-less if/else/for/while (a branch)."""
+    blk = text[lo:hi]
+    base = 1 if blk.lstrip().startswith("{") else 0
+    out = []
+    for m in re.finditer(r"\bScheduleEvent\s*\(", blk):
+        j, depth = m.end(), 1
+        while j < len(blk) and depth:
+            depth += {"(": 1, ")": -1}.get(blk[j], 0)
+            j += 1
+        args = cpp_split_args(blk[m.end():j - 1])
+        before = blk[:m.start()]
+        d = before.count("{") - before.count("}")
+        seg = before[max(before.rfind(";"), before.rfind("{"), before.rfind("}")) + 1:]
+        conditional = d > base or bool(re.search(r"\b(?:if|else|for|while)\b", seg))
+        ev = re.findall(r"\w+", args[0])[-1] if args and re.findall(r"\w+", args[0]) else ""
+        delay = cpp_duration_ms(args[1]) if len(args) > 1 else None
+        why = "" if delay is not None else "delay `%s` is not a literal" % (args[1] if len(args) > 1 else "")
+        if len(args) > 2 and cpp_duration_ms(args[2]) is not None:
+            delay, why = None, "random delay range"
+        out.append((ev, delay, conditional, why))
+    return out
+
+
+def cpp_case_span(text, lo, hi, ident):
+    """The span of `case [Ns::]ident:` in text[lo:hi] up to the next case/default at its own depth, or None."""
+    m = re.search(r"\bcase\s+(?:[\w:]+::)?%s\s*:" % re.escape(ident), text[lo:hi])
+    if not m:
+        return None
+    start = lo + m.end()
+    depth, i = 0, start
+    while i < hi:
+        c = text[i]
+        if c == "{":
+            depth += 1
+        elif c == "}":
+            depth -= 1
+            if depth < 0:
+                break
+        elif depth == 0 and (text.startswith("case", i) or re.match(r"default\s*:", text[i:i + 12])) \
+                and not (text[i - 1].isalnum() or text[i - 1] == "_"):
+            break
+        i += 1
+    return start, i
+
+
+def cpp_line(text, off):
+    return text.count("\n", 0, off) + 1
+
+
+def cpp_scene_hold(text, cls, entry, credit_names=()):
+    """Follow the ScheduleEvent chain from `entry` (a method body span) through `case X:` blocks of `cls` (a class
+    span), summing the delays, until the block that ends the scene (SetImmuneToAll(false) / AttackStart( / a cast
+    of a credit spell / a vehicle eject) or the last block. Returns {"ms", "first", "last"} (line numbers) or
+    {"why"} when a branch, loop or non-literal delay stops the read."""
+    end_re = EVENT_END_RE
+    if credit_names:
+        end_re = re.compile(end_re.pattern + r"|\bCastSpell\s*\([^;]*\b(?:%s)\b" % "|".join(map(re.escape, credit_names)))
+    first = cpp_line(text, entry[0])
+    sched = cpp_schedules(text, *entry)
+    if not sched:
+        return {"first": first, "why": "the entry schedules no event"}
+    total, seen, last = 0, set(), first
+    while True:
+        if len(sched) > 1 or sched[0][2]:
+            return {"first": first, "why": "branch at %s" % (sched[0][0] if sched else "entry")}
+        ev, delay, _cond, why = sched[0]
+        if delay is None:
+            return {"first": first, "why": why}
+        total += delay
+        if ev in seen:
+            return {"first": first, "why": "loop at %s" % ev}
+        seen.add(ev)
+        span = cpp_case_span(text, cls[0], cls[1], ev)
+        if span is None:
+            return {"first": first, "why": "no case for %s" % ev}
+        blk = text[span[0]:span[1]]
+        if re.search(r"\b(?:Repeat|RescheduleEvent)\s*\(", blk):
+            return {"first": first, "why": "repeat in %s" % ev}
+        m = end_re.search(blk)
+        last = cpp_line(text, span[0] + (m.start() if m else 0))
+        if m:
+            return {"ms": total, "first": first, "last": last}
+        sched = cpp_schedules(text, *span)
+        if not sched:
+            return {"ms": total, "first": first, "last": last}
+
+
+class CppIndex:
+    """The script sources under `<tc_src>/server/scripts`, read once and found by registered name."""
+
+    def __init__(self, tc_src):
+        self.root = tc_src
+        self._files = None
+
+    def files(self):
+        if self._files is None:
+            self._files = {}
+            base = os.path.join(self.root, "server", "scripts")
+            for path in glob.glob(os.path.join(base, "**", "*.cpp"), recursive=True):
+                try:
+                    with open(path, encoding="utf-8", errors="replace") as fh:
+                        self._files[os.path.relpath(path, base)] = cpp_blank_comments(fh.read())
+                except OSError:
+                    continue
+        return self._files
+
+    def class_span(self, text, pos):
+        """The span of the class/struct whose body holds `pos`."""
+        best = None
+        for m in re.finditer(r"\b(?:class|struct)\s+\w+\s*(?:final\s*)?:[^;{]*\{", text):
+            if m.start() > pos:
+                break
+            end = cpp_match_brace(text, m.end() - 1)
+            if end > pos:
+                best = (m.end() - 1, end)
+        return best
+
+    def find_struct(self, name):
+        rx = re.compile(r"\b(?:class|struct)\s+%s\s*(?:final\s*)?:[^;{]*\{" % re.escape(name))
+        for rel, text in self.files().items():
+            if name in text:
+                m = rx.search(text)
+                if m:
+                    return rel, text, (m.end() - 1, cpp_match_brace(text, m.end() - 1))
+        return None
+
+    def find_at_script(self, name):
+        rx = re.compile(r"AreaTriggerScript\s*\(\s*\"%s\"\s*\)" % re.escape(name))
+        for rel, text in self.files().items():
+            if name in text:
+                m = rx.search(text)
+                if m:
+                    return rel, text, self.class_span(text, m.start())
+        return None
+
+    def mentions(self, number):
+        """The scripts that name the spell id literally (credit casters)."""
+        rx = re.compile(r"\b%d\b" % number)
+        return sorted(rel for rel, text in self.files().items() if rx.search(text))
+
+
+def cpp_method_body(text, span, name):
+    """(lo, hi) of the first `name(...) ... { }` definition inside `span`, or None."""
+    for m in re.finditer(r"\b%s\s*\([^;{}]*\)\s*(?:const\s*)?(?:override\s*)?(?:final\s*)?\{" % re.escape(name),
+                         text[span[0]:span[1]]):
+        lo = span[0] + m.end() - 1
+        hi = cpp_match_brace(text, lo)
+        if hi > 0:
+            return lo, hi
+    return None
+
+
+def cpp_find_entry(text, cls, hooks):
+    """The method body that starts the scene: the first hook (or a same-class method it calls) that schedules."""
+    for hook in hooks:
+        body = cpp_method_body(text, cls, hook)
+        if body is None:
+            continue
+        if cpp_schedules(text, *body):
+            return body
+        for called in dict.fromkeys(re.findall(r"\b([A-Za-z_]\w*)\s*\(", text[body[0]:body[1]])):
+            sub = cpp_method_body(text, cls, called)
+            if sub and sub != body and cpp_schedules(text, *sub):
+                return sub
+    return None
+
+
+def cpp_credit_names(text, spell_ids):
+    """The spell ids as they may be written in `text`: the number and the enum constants bound to it."""
+    names = []
+    for sid in spell_ids:
+        names.append(str(sid))
+        names += re.findall(r"\b(\w+)\s*=\s*%d\b" % sid, text)
+    return tuple(names)
+
+
+def cpp_hold_for_at(index, script_name, creature_script, credit_ids=()):
+    """(ms|None, ref, why) for an areatrigger_scripts name: OnTrigger -> the AI hook it calls -> the event chain."""
+    found = index.find_at_script(script_name)
+    if found is None or found[2] is None:
+        return None, "", "the script class is not under the scripts tree"
+    rel, text, span = found
+    hook = cpp_method_body(text, span, "OnTrigger")
+    if hook is None:
+        return None, "", "no OnTrigger"
+    body = text[hook[0]:hook[1]]
+    names = list(dict.fromkeys(re.findall(r"->AI\(\)->(\w+)\(", body) + re.findall(r"->(SetGUID|DoAction|SetData)\(", body)))
+    cls = None
+    m = re.search(r"FindNearestCreature\w*\(\s*([\w:]+)", body)
+    if m:
+        ident = re.findall(r"\w+", m.group(1))[-1]
+        v = re.search(r"\b%s\s*=\s*(\d+)" % re.escape(ident), text)
+        script = creature_script(int(v.group(1))) if v else None
+        st = index.find_struct(script) if script else None
+        if st and st[0] == rel:
+            cls = st[2]
+    spans = [cls] if cls else [(m_.end() - 1, cpp_match_brace(text, m_.end() - 1))
+                               for m_ in re.finditer(r"\b(?:class|struct)\s+\w+\s*(?:final\s*)?:[^;{]*\{", text)]
+    good, fail = [], None
+    for sp in spans:
+        entry = cpp_find_entry(text, sp, names)
+        if entry:
+            res = cpp_scene_hold(text, sp, entry, cpp_credit_names(text, credit_ids))
+            if "ms" in res:
+                good.append((res["ms"], "%s:%d-%d" % (rel, res["first"], res["last"])))
+            else:
+                fail = fail or (None, "%s:%d" % (rel, res["first"]), res["why"])
+    if len(good) == 1:
+        return good[0][0], good[0][1], ""
+    if len(good) > 1:
+        return None, good[0][1], "%d classes define a matching entry; the creature is not named by entry" % len(good)
+    # no class schedules an event from the hook: the script acts at once (a cast, a credit) - no scene to hold
+    return fail or (0, "%s:%d" % (rel, cpp_line(text, hook[0])), "")
+
+
+def cpp_hold_for_struct(index, script_name, hooks, credit_ids=()):
+    """(ms|None, ref, why) for a creature/gameobject ScriptName struct: its gossip/quest hook -> the event chain."""
+    st = index.find_struct(script_name)
+    if st is None:
+        return None, "", "no %s struct in the scripts tree" % script_name
+    rel, text, span = st
+    entry = cpp_find_entry(text, span, hooks)
+    if entry is None:
+        return 0, "", ""
+    res = cpp_scene_hold(text, span, entry, cpp_credit_names(text, credit_ids))
+    if "ms" in res:
+        return res["ms"], "%s:%d-%d" % (rel, res["first"], res["last"]), ""
+    return None, "%s:%d" % (rel, res["first"]), res["why"]
+
+
+# -- the client side: an AreaTrigger shape against a point ---------------------------------------
+
+def at_contains(at, x, y, z=None):
+    """Whether a DB2 AreaTrigger row (dict: ShapeType, PosX/Y/Z, Radius, BoxLength/Width/Height, BoxYaw) holds the
+    point, the way Position::IsWithinBox / IsInDist do (z is tested only when given)."""
+    shape = at["ShapeType"]
+    if shape not in (0, 1):
+        return False
+    dx, dy = x - at["PosX"], y - at["PosY"]
+    dz = None if z is None else z - at["PosZ"]
+    if shape == 0:
+        return dx * dx + dy * dy + (dz * dz if dz is not None else 0) <= at["Radius"] ** 2
+    if shape == 1:
+        rot = 2 * math.pi - at["BoxYaw"]
+        c, s = math.cos(rot), math.sin(rot)
+        rx, ry = dx * c - dy * s, dy * c + dx * s
+        return (abs(rx) <= at["BoxLength"] / 2 and abs(ry) <= at["BoxWidth"] / 2
+                and (dz is None or abs(dz) <= at["BoxHeight"] / 2))
+    return False
+
+
+# -- the data one compile reads --------------------------------------------------------------------
+
+class EventData:
+    """The world DB (SELECT-only through `db_cmd`), the client DB2s and the C++ scripts the resolver reads."""
+
+    def __init__(self, db_cmd, tc_src, dbc_dir):
+        self.db_cmd, self.dbc_dir = db_cmd, dbc_dir
+        self.cpp = CppIndex(tc_src)
+        self._smart, self._tmpl, self._conv = {}, {}, {}
+        self._db2 = {}
+        self.failed = False
+
+    def q(self, sql, width):
+        rows = _db_rows(self.db_cmd, sql, width)
+        if rows is None:
+            self.failed = True
+            return []
+        return rows
+
+    def table(self, name):
+        if name not in self._db2:
+            reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+            if reader not in sys.path:
+                sys.path.insert(0, reader)
+            import wowdb2
+            self._db2[name] = wowdb2.open_table(name, directory=self.dbc_dir)
+        return self._db2[name]
+
+    # world DB
+    def objectives(self, quests):
+        out = defaultdict(list)
+        for chunk in _chunks(quests):
+            for qid, order, typ, oid in self.q(
+                    "SELECT QuestID, `Order`, Type, ObjectID FROM quest_objectives WHERE QuestID IN (%s)"
+                    % ",".join(map(str, chunk)), 4):
+                out[int(qid)].append((int(order), int(typ), int(oid)))
+        return {q: [(t, o) for _ord, t, o in sorted(v)] for q, v in out.items()}
+
+    def creatures(self, ids):
+        out = {}
+        for chunk in _chunks(ids):
+            joined = ",".join(map(str, chunk))
+            for e, fl, veh, k1, k2, sn, nm in self.q(
+                    "SELECT entry, unit_flags, VehicleId, KillCredit1, KillCredit2, ScriptName, name "
+                    "FROM creature_template WHERE entry IN (%s)" % joined, 7):
+                out[int(e)] = {"flags": int(fl), "vehicle": int(veh), "kc": {int(k1), int(k2)} - {0}, "name": nm,
+                               "script": sn if sn not in ("", "NULL") else "", "spawned": False}
+            for (e,) in self.q("SELECT DISTINCT id FROM creature WHERE id IN (%s)" % joined, 1):
+                if int(e) in out:
+                    out[int(e)]["spawned"] = True
+        return out
+
+    def creature_script(self, entry):
+        info = self.creatures([entry]).get(entry)
+        return info["script"] if info else None
+
+    def go_script(self, entry):
+        rows = self.q("SELECT ScriptName FROM gameobject_template WHERE entry = %d" % entry, 1)
+        return rows[0][0] if rows and rows[0][0] not in ("", "NULL") else ""
+
+    def smart(self, entry, source_type):
+        key = (entry, source_type)
+        if key not in self._smart:
+            self._smart[key] = [
+                tuple(int(v) if v not in ("NULL", "") else 0 for v in r)
+                for r in self.q("SELECT id, event_type, event_param1, action_type, action_param1, action_param2 "
+                                "FROM smart_scripts WHERE entryorguid = %d AND source_type = %d ORDER BY id"
+                                % (entry, source_type), 6)]
+        return self._smart[key]
+
+    def at_script_name(self, at_id):
+        rows = self.q("SELECT ScriptName FROM areatrigger_scripts WHERE entry = %d" % at_id, 1)
+        return rows[0][0] if rows else ""
+
+    def scripted_ats(self):
+        if "_ats" not in self._tmpl:
+            ids = {int(r[0]) for r in self.q("SELECT entry FROM areatrigger_scripts", 1)}
+            ids |= {int(r[0]) for r in self.q("SELECT DISTINCT entryorguid FROM smart_scripts WHERE source_type = 2", 1)}
+            self._tmpl["_ats"] = ids
+        return self._tmpl["_ats"]
+
+    # client DB2
+    def areatriggers(self, map_id):
+        if "_at" not in self._tmpl:
+            by_map = defaultdict(list)
+            for r in self.table("AreaTrigger").records:
+                by_map[r["ContinentID"]].append(r.as_dict())
+            self._tmpl["_at"] = by_map
+        return self._tmpl["_at"].get(map_id, [])
+
+    def spell_table(self):
+        """spell -> [(effect, aura, misc1, trigger spell)] for the effects a scripted event reads."""
+        if "_spells" not in self._tmpl:
+            spells = defaultdict(list)
+            for r in self.table("SpellEffect").records:
+                if r["Effect"] in (16, 28, 64, 90, 134):
+                    spells[r["SpellID"]].append((r["Effect"], r["EffectAura"], r["EffectMiscValue1"], r["EffectTriggerSpell"]))
+            self._tmpl["_spells"] = spells
+        return self._tmpl["_spells"]
+
+    def item_spells(self, item):
+        if "_item" not in self._tmpl:
+            eff = defaultdict(list)
+            for r in self.table("ItemXItemEffect").records:
+                eff[r["ItemID"]].append(r["ItemEffectID"])
+            self._tmpl["_item"] = eff
+        ie = self.table("ItemEffect").by_id
+        return [ie[e]["SpellID"] for e in self._tmpl["_item"].get(item, ()) if e in ie]
+
+    def credit_spells(self, quest, objective):
+        """Spells whose effect is the credit for `objective` (KILL_CREDIT 90/134 with its ObjectID) or the quest (16)."""
+        out = set()
+        for spell, effs in self.spell_table().items():
+            for eff, _aura, misc, _trig in effs:
+                if (eff in (90, 134) and objective and misc == objective) or (eff == 16 and misc == quest):
+                    out.add(spell)
+        return out
+
+    def conversation_ms(self, conv_id):
+        rows = self.q("SELECT FirstLineId FROM conversation_template WHERE Id = %d" % conv_id, 1)
+        if not rows:
+            return None
+        if "_dur" not in self._tmpl:
+            self._tmpl["_dur"] = {r["BroadcastTextID"]: r["Duration"] for r in self.table("BroadcastTextDuration").records
+                                  if r["Locale"] == 0}
+        lines = self.table("ConversationLine").by_id
+        line, total, guard = int(rows[0][0]), 0, 0
+        while line and guard < 64:
+            row = lines.get(line)
+            if row is None:
+                return None
+            dur = self._tmpl["_dur"].get(row["BroadcastTextID"])
+            if dur is None:
+                return None
+            total += dur + row["AdditionalDuration"]
+            line, guard = row["NextConversationLineID"], guard + 1
+        return total
+
+
+def smart_list_ms(data, list_id, depth=0):
+    """(ms|None, why): a timed action list's length = the sum of its rows' delays (event_param1), nested lists added."""
+    if depth > 4:
+        return None, "nested lists too deep"
+    total = 0
+    for _id, ev, p1, act, a1, _a2 in data.smart(list_id, 9):
+        if ev == 0:
+            total += p1
+        if act in (87, 88):
+            return None, "random timed action list in %d" % list_id
+        if act == 80:
+            sub, why = smart_list_ms(data, a1, depth + 1)
+            if sub is None:
+                return None, why
+            total += sub
+    return total, ""
+
+
+def smart_hold(data, entry, source_type, events):
+    """(ms, src, ref, why) of the scene the smart rows of `entry` start on `events`: timed lists and conversations."""
+    best, src, ref, why = 0, "none", "", ""
+    for _id, ev, _p1, act, a1, _a2 in data.smart(entry, source_type):
+        if ev not in events:
+            continue
+        ms, w = None, ""
+        if act == 80:
+            ms, w = smart_list_ms(data, a1)
+            kind, label = "smartai", "smartlist:%d" % a1
+        elif act == 143:
+            ms = data.conversation_ms(a1)
+            kind, label = "conversation", "conversation:%d" % a1
+            w = "" if ms is not None else "conversation %d has no resolvable line durations" % a1
+        else:
+            continue
+        if ms is None:
+            return None, "unresolved", label, w
+        if ms >= best:
+            best, src, ref = ms, kind, label
+    return best, src, ref, why
+
+
+# -- the classifier + resolver -----------------------------------------------------------------
+
+def event_candidates(records, data):
+    """[{key, rows, quest, obj, named}] - the steps whose `|q Q/N` credit is a proxy for what the step names."""
+    groups = defaultdict(list)
+    step_rows = defaultdict(list)
+    for r in records:
+        if r.get("source") != "zygor" or not r.get("quest_id"):
+            continue
+        step_rows[(r["guide"], r["order"])].append(r)
+    for (guide, order), rows in step_rows.items():
+        for r in rows:
+            if r["action"] in ("accept", "turnin") or r.get("objective_index") is None and r["action"] != "use":
+                continue
+            groups[(guide, order, r["quest_id"], r.get("objective_index"))].append(r)
+    if not groups:
+        return []
+    quests = {k[2] for k in groups}
+    objs = data.objectives(quests)
+    npcs = set()
+    # every row of the step names a target, whatever quest its `|q` is
+    step_all = defaultdict(list)
+    for r in records:
+        if r.get("source") == "zygor":
+            step_all[(r["guide"], r["order"])].append(r)
+    for rows in step_all.values():
+        npcs |= {r["npc_id"] for r in rows if r.get("npc_id")}
+    oids = {o for ol in objs.values() for t, o in ol if t in (0, 3)}
+    creat = data.creatures(npcs | oids) if npcs or oids else {}
+    out = []
+    for key, rows in sorted(groups.items(), key=lambda kv: (kv[0][0], kv[0][1], kv[0][2], kv[0][3] or 0)):
+        guide, order, quest, n = key
+        every = step_all[(guide, order)]
+        t_npc = {r["npc_id"] for r in every if r.get("npc_id")}
+        t_go = {r["gameobject_id"] for r in every if r.get("gameobject_id")}
+        t_item = {r["item_id"] for r in every if r.get("item_id")}
+        ol = objs.get(quest, [])
+        why = None
+        if not ol:
+            why = "no_objectives"
+        elif n is not None and n <= len(ol) and ol[n - 1][0] in EVENT_OBJECTIVE_TYPES:
+            typ, oid = ol[n - 1]
+            if not (t_npc or t_go or t_item):
+                continue            # the step names nothing the objective could be compared with
+            if typ in (0, 3):
+                # the named creature is the objective's, credits it (KillCredit) or is a same-named variant
+                oname = creat.get(oid, {}).get("name")
+                ok = (oid in t_npc or any(oid in creat.get(c, {}).get("kc", ()) for c in t_npc)
+                      or (oname is not None and any(creat.get(c, {}).get("name") == oname for c in t_npc)))
+            elif typ == 1:
+                ok = oid in t_item or bool(t_npc or t_go)
+            else:
+                ok = oid in t_go
+            why = None if ok else "proxy"
+        if why is None:
+            continue
+        out.append({"key": key, "rows": rows, "quest": quest, "n": n, "why": why,
+                    "objective": ol[n - 1] if ol and n is not None and n <= len(ol) else None,
+                    "npc": t_npc, "go": t_go, "item": t_item, "step": every})
+    return out
+
+
+def _step_point(cand):
+    for r in cand["step"] + cand["rows"]:
+        if r.get("map_id") is not None and r.get("world_x") is not None:
+            return r["map_id"], r["world_x"], r["world_y"]
+    return None
+
+
+CPP_TALK_HOOKS = ("OnGossipSelect", "OnGossipHello", "OnQuestAccept", "OnQuestReward")
+
+
+def _cpp_hold(res):
+    """(ms, src, ref, why) from a cpp_hold_for_* (ms|None, ref, why)."""
+    ms, ref, why = res
+    if ms is None:
+        return None, "unresolved", ref, why
+    if ms == 0:
+        return 0, "none", ref, ""
+    return ms, "cpp", ref, ""
+
+
+def resolve_event(data, cand, creat):
+    """The scripted-event fields of one candidate, or None when the credit is a direct spell (not an event)."""
+    quest, n, objective = cand["quest"], cand["n"], cand["objective"]
+    credit = data.credit_spells(quest, objective[1] if objective else 0)
+    use_rows = [r for r in cand["rows"] if r["action"] == "use" and r.get("item_id")]
+    talk = [r for r in cand["step"] if r["action"] == "talk" and r.get("npc_id")]
+    click = [r for r in cand["step"] if r["action"] == "click" and r.get("gameobject_id")]
+    ev = {"event_trigger": "unknown", "event_hold_ms": None, "event_hold_src": "unresolved",
+          "event_end": "credit", "event_ref": ""}
+    hold = (0, "none", "", "")
+    vehicle = False
+    pt = _step_point(cand)
+    if use_rows:
+        item = use_rows[0]["item_id"]
+        ev["event_trigger"] = "use:%d" % item
+        spells = list(data.item_spells(item))
+        for sp in list(spells):
+            spells += [t for _e, _a, _m, t in data.spell_table().get(sp, ()) if t]
+        if any(sp in credit for sp in spells):
+            return None
+        for sp in spells:
+            for eff, _a, misc, _t in data.spell_table().get(sp, ()):
+                if eff == 28 and misc > 0:
+                    info = data.creatures([misc]).get(misc)
+                    if info and info["vehicle"]:
+                        vehicle = True
+                    got = smart_hold(data, misc, 0, EVENT_START_EVENTS)
+                    if got[1] != "none" or hold[1] == "none":
+                        hold = got
+    elif talk:
+        npc = talk[0]["npc_id"]
+        ev["event_trigger"] = "talk:%d" % npc
+        hold = smart_hold(data, npc, 0, EVENT_GOSSIP_EVENTS)
+        info = creat.get(npc) or data.creatures([npc]).get(npc)
+        if hold[1] == "none" and info and info["script"]:
+            hold = _cpp_hold(cpp_hold_for_struct(data.cpp, info["script"], CPP_TALK_HOOKS, credit))
+    elif click:
+        go = click[0]["gameobject_id"]
+        ev["event_trigger"] = "click:%d" % go
+        hold = smart_hold(data, go, 1, EVENT_GOSSIP_EVENTS + (70,))
+        script = data.go_script(go) if hold[1] == "none" else ""
+        if script:
+            hold = _cpp_hold(cpp_hold_for_struct(data.cpp, script, CPP_TALK_HOOKS, credit))
+    elif pt:
+        ats = [at["ID"] for at in data.areatriggers(pt[0])
+               if at["ID"] in data.scripted_ats() and at_contains(at, pt[1], pt[2])]
+        for at_id in ats:
+            ev["event_trigger"] = "areatrigger:%d" % at_id
+            script = data.at_script_name(at_id)
+            hold = (0, "none", "", "")
+            if script and script != "SmartTrigger":      # SmartTrigger = the smart_scripts rows are the script
+                hold = _cpp_hold(cpp_hold_for_at(data.cpp, script, data.creature_script, credit))
+            if hold[1] in ("none", "unresolved"):
+                got = smart_hold(data, at_id, 2, (46, 0, 1))
+                if got[1] not in ("none", "unresolved") or hold[1] == "none":
+                    hold = got
+            if hold[1] != "none":
+                break
+    if ev["event_trigger"] != "unknown":
+        ev["event_hold_src"] = hold[1]
+        ev["event_hold_ms"] = None if hold[1] == "unresolved" else hold[0]
+        ev["event_ref"] = hold[2] + (": " + hold[3] if hold[3] else "")
+    unattackable = False
+    for npc in cand["npc"]:
+        info = creat.get(npc)
+        if info and (info["flags"] & EVENT_UNATTACKABLE or not info["spawned"]):
+            if any(r["action"] == "kill" and r.get("npc_id") == npc for r in cand["rows"]):
+                unattackable = True
+    ev["event_end"] = "vehicle_exit" if vehicle else ("targets_attackable" if unattackable else "credit")
+    return ev
+
+
+def apply_scripted_events(args, records):
+    """Mark every scripted-event candidate row with the four event fields; return the report lines' data."""
+    data = EventData(args.db, args.tc_src, args.dbc)
+    cands = event_candidates(records, data)
+    npcs = {n for c in cands for n in c["npc"]}
+    creat = data.creatures(npcs) if npcs else {}
+    found = []
+    cache = {}
+    for c in cands:
+        ck = (c["key"][2], c["key"][3], tuple(sorted(c["npc"])), tuple(sorted(c["item"])), tuple(sorted(c["go"])),
+              _step_point(c) and (_step_point(c)[0], round(_step_point(c)[1]), round(_step_point(c)[2])))
+        if ck not in cache:
+            cache[ck] = resolve_event(data, c, creat)
+        ev = cache[ck]
+        if ev is None:
+            continue
+        for r in c["rows"]:
+            r.update(ev)
+        found.append((c, ev))
+    return found, data
+
+
+def scripted_events_report(found, tc_src, failed=False):
+    """The `--scripted-events-report` text: counts by trigger kind / hold source / end, then one line per candidate."""
+    resolved = [f for f in found if f[1]["event_trigger"] != "unknown" and f[1]["event_hold_src"] != "unresolved"]
+    actionable = [f for f in found if (f[1]["event_hold_ms"] or 0) > 0 or f[1]["event_end"] != "credit"]
+    kinds = Counter(f[1]["event_trigger"].split(":")[0] for f in found)
+    lines = ["-- scripted events (item 799; tc-src %s) --" % tc_src,
+             "candidates: %d (resolved %d, unresolved %d); actionable (hold > 0 or end != credit): %d"
+             % (len(found), len(resolved), len(found) - len(resolved), len(actionable))]
+    if failed:
+        lines.append("WARNING a world DB query failed; the counts are partial")
+    for title, cnt in (("by trigger kind", kinds), ("by hold_src", Counter(f[1]["event_hold_src"] for f in found)),
+                       ("by end", Counter(f[1]["event_end"] for f in found)),
+                       ("actionable by hold_src", Counter(f[1]["event_hold_src"] for f in actionable))):
+        lines.append("%s: %s" % (title, ", ".join("%s=%d" % kv for kv in sorted(cnt.items())) or "-"))
+    lines.append("guide | step | quest/obj | trigger | hold_ms | hold_src (ref) | end | why")
+    for c, ev in sorted(found, key=lambda f: (-(f[1]["event_hold_ms"] or 0), f[0]["key"][0], f[0]["key"][1])):
+        guide, order, quest, n = c["key"]
+        lines.append("%s | %s | %s/%s | %s | %s | %s%s | %s | %s" % (
+            guide, order, quest, n if n is not None else "-", ev["event_trigger"],
+            ev["event_hold_ms"] if ev["event_hold_ms"] is not None else "-", ev["event_hold_src"],
+            " (%s)" % ev["event_ref"] if ev["event_ref"] else "", ev["event_end"], c["why"]))
+    return "\n".join(lines) + "\n"
+
+
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
     if args.source != "rxp":
         apply_locations(args, records, uimap_index)
@@ -4400,6 +5143,11 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
             elif stats is not None:
                 stats["respawn_rows"] = n
         report_condition_names(args)
+    events_text = None
+    if getattr(args, "scripted_events_report", False) and args.source != "rxp":
+        found, edata = apply_scripted_events(args, records)
+        events_text = scripted_events_report(found, args.tc_src, edata.failed)
+        atomic_write(os.path.join(args.out, "scripted-events.txt"), events_text)
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
@@ -4520,6 +5268,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     if args.source != "rxp":
         for line in condition_report(records):
             print(line)
+
+    if events_text is not None:
+        print(events_text.split("guide | step")[0], end="")
 
     if args.check_report:
         text = check_report(records, args.db)
