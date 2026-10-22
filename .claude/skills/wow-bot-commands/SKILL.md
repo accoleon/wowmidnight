@@ -21,6 +21,10 @@ Behaviour that is not obvious from the table:
 - `teleport` on an online bot teleports it; on a parked bot it writes the row. `position` reads the live
   position for an online bot; `save` flushes the character row so a DB read is trustworthy.
 - `invite` is in-game only (`Console::No`).
+- `guide stage <bot> <step_order> [guideKey]` puts an online questing bot on a guide step: it resets the
+  in-memory route state (`BotQuestMgr::StageAtStep`), then saves the cursor. The key defaults to the bot's
+  current route. With `quest <bot> add|complete|reward|remove <questId>` (`.quest`'s sequence on a named
+  online bot; `reward` also adds and completes a quest the bot lacks) it is the GM staging for a slice test.
 
 RBAC permission ids are defined in `BotRbac.h` (appended at 1000+) and every one is linked to role
 **192** (`administrator`, level 3 `SEC_ADMINISTRATOR`) by a `sql/updates/auth/master/` migration the
