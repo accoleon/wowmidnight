@@ -20,8 +20,8 @@ when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_
 when knows(108503) and self_level >= 10 and ready(108503) and in_combat and not own_aura_up(108503) and not weapon_imbued(108503) and not poison_class_up(108503) and not heal_not_needed(108503) and not dot_still_running(108503) -> cast 108503
 # step 4: 152108 Cataclysm
 when knows(152108) and self_level >= 10 and ready(152108) and in_combat and not own_aura_up(152108) and not weapon_imbued(152108) and not poison_class_up(152108) and not heal_not_needed(152108) and not dot_still_running(152108) -> cast 152108
-# step 5: 172 Corruption
-when knows(172) and self_level >= 10 and ready(172) and in_combat and not own_aura_up(172) and not weapon_imbued(172) and not poison_class_up(172) and not heal_not_needed(172) and not dot_still_running(172) -> cast 172
+# step 5: 172 Corruption (the DoT is the triggered aura 146739)
+when knows(172) and self_level >= 10 and ready(172) and in_combat and target_aura_remaining(146739) <= 4000 -> cast 172
 # step 6: 686 Shadow Bolt
 when knows(686) and self_level >= 1 and ready(686) and in_combat and not own_aura_up(686) and not weapon_imbued(686) and not poison_class_up(686) and not heal_not_needed(686) and not dot_still_running(686) -> cast 686
 # step 7: 1122 Summon Infernal

@@ -12,5 +12,11 @@ include _shared/recovery.dsl
 # out of combat: 688 Summon Imp when there is no pet
 when knows(688) and self_level >= 3 and not in_combat and not is_moving and not movement_is_mounted and ready(688) and not has_pet -> cast 688
 
+# 104773 Unending Resolve when low
+when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
+# 234153 Drain Life when hurt (channelled; heals the bot)
+when knows(234153) and self_level >= 9 and ready(234153) and in_combat and self_hp_pct <= 50 -> cast 234153
+# 172 Corruption: the DoT is the triggered aura 146739, so the gate reads that aura
+when knows(172) and self_level >= 2 and ready(172) and in_combat and target_aura_remaining(146739) <= 4000 -> cast 172
 # step 0: 686 Shadow Bolt
 when knows(686) and self_level >= 1 and ready(686) and in_combat and not own_aura_up(686) and not weapon_imbued(686) and not poison_class_up(686) and not heal_not_needed(686) and not dot_still_running(686) -> cast 686

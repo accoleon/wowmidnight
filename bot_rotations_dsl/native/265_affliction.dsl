@@ -22,8 +22,8 @@ when knows(108503) and self_level >= 10 and ready(108503) and in_combat and not 
 when knows(980) and self_level >= 10 and ready(980) and in_combat and not own_aura_up(980) and not weapon_imbued(980) and not poison_class_up(980) and not heal_not_needed(980) and not dot_still_running(980) -> cast 980
 # step 5: 27243 Seed of Corruption
 when knows(27243) and self_level >= 10 and ready(27243) and in_combat and not own_aura_up(27243) and not weapon_imbued(27243) and not poison_class_up(27243) and not heal_not_needed(27243) and not dot_still_running(27243) -> cast 27243
-# step 6: 172 Corruption
-when knows(172) and self_level >= 10 and ready(172) and in_combat and not own_aura_up(172) and not weapon_imbued(172) and not poison_class_up(172) and not heal_not_needed(172) and not dot_still_running(172) -> cast 172
+# step 6: 172 Corruption (the DoT is the triggered aura 146739)
+when knows(172) and self_level >= 10 and ready(172) and in_combat and target_aura_remaining(146739) <= 4000 -> cast 172
 # step 7: 1259790 Unstable Affliction
 when knows(1259790) and self_level >= 10 and ready(1259790) and in_combat and not own_aura_up(1259790) and not weapon_imbued(1259790) and not poison_class_up(1259790) and not heal_not_needed(1259790) and not dot_still_running(1259790) -> cast 1259790
 # step 8: 686 Shadow Bolt
