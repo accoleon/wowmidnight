@@ -4411,7 +4411,8 @@ def report_condition_names(args):
 #                   (smartai | conversation | cpp | none | unresolved)
 #   event_end       vehicle_exit | targets_attackable | credit
 #   event_ref       the smart list / file:line the hold was read from (diagnostic)
-# They ride on routes.jsonl only (`--scripted-events-report`); routes.sql has no column for them.
+# They ride on routes.jsonl; routes.sql carries them (bot_guide_step.event_*, migration 2026_10_22_03) only for
+# the rows `event_in_scope` keeps - the rest are NULL and keep the plain step behaviour.
 
 EVENT_UNATTACKABLE = 0x100 | 0x2000000          # UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_UNINTERACTIBLE-ish NOT_SELECTABLE
 EVENT_OBJECTIVE_TYPES = (0, 1, 2, 3)            # monster, item, gameobject, talkto: ObjectID is comparable to a target
@@ -5109,6 +5110,35 @@ def apply_scripted_events(args, records):
     return found, data
 
 
+EVENT_SQL_HOLD_SRC = ("smartai", "conversation", "cpp")
+EVENT_SQL_TRIGGERS = ("use", "areatrigger", "talk", "click")
+EVENT_SQL_NULL = (None, None, None, None, None, None)
+
+
+def event_in_scope(ev):
+    """The user's phase-2 scope: a hold read from the data (smartai/conversation/cpp, > 0 ms), or a
+    `targets_attackable` end with a known trigger. Everything else (unresolved, hold-none `credit`) is NULL."""
+    trig = (ev.get("event_trigger") or "unknown").split(":")[0]
+    if trig not in EVENT_SQL_TRIGGERS:
+        return False
+    if ev.get("event_hold_src") in EVENT_SQL_HOLD_SRC and (ev.get("event_hold_ms") or 0) > 0:
+        return True
+    return ev.get("event_end") == "targets_attackable"
+
+
+def event_sql_fields(r):
+    """bot_guide_step's event_trigger, event_trigger_id, event_hold_ms, event_hold_src, event_end, event_ref:
+    the row's resolved event when it is in scope, else six NULLs (the step keeps today's behaviour)."""
+    if not r.get("event_trigger") or not event_in_scope(r):
+        return EVENT_SQL_NULL
+    kind, _, ident = r["event_trigger"].partition(":")
+    if not ident.isdigit():
+        return EVENT_SQL_NULL
+    hold = r.get("event_hold_ms") if r.get("event_hold_src") in EVENT_SQL_HOLD_SRC else None
+    return (kind, int(ident), hold or None, r.get("event_hold_src"), r.get("event_end"),
+            (r.get("event_ref") or "")[:128] or None)
+
+
 def scripted_events_report(found, tc_src, failed=False):
     """The `--scripted-events-report` text: counts by trigger kind / hold source / end, then one line per candidate."""
     resolved = [f for f in found if f[1]["event_trigger"] != "unknown" and f[1]["event_hold_src"] != "unresolved"]
@@ -5144,10 +5174,15 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
                 stats["respawn_rows"] = n
         report_condition_names(args)
     events_text = None
-    if getattr(args, "scripted_events_report", False) and args.source != "rxp":
+    # Item 799 phase 2: every compile with a world DB resolves the scripted events, since routes.sql carries
+    # them (event_* columns); the report file is still only written on request.
+    if (getattr(args, "scripted_events_report", False) or getattr(args, "db_given", False)) and args.source != "rxp":
         found, edata = apply_scripted_events(args, records)
-        events_text = scripted_events_report(found, args.tc_src, edata.failed)
-        atomic_write(os.path.join(args.out, "scripted-events.txt"), events_text)
+        if stats is not None:
+            stats["scripted_event_rows"] = sum(1 for r in records if event_sql_fields(r)[0] is not None)
+        if getattr(args, "scripted_events_report", False):
+            events_text = scripted_events_report(found, args.tc_src, edata.failed)
+            atomic_write(os.path.join(args.out, "scripted-events.txt"), events_text)
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
@@ -5519,14 +5554,15 @@ def step_insert_sql(i, r):
         # Item 484: `respawn_s` - the bound target's respawn; `bound` - the row acts for its step's `|q`
         # objectives, so the controller runs it until its complete_cond holds.
         cols += (",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,"
-                 "ding_level,respawn_s,bound,sticky_orders")
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d,%s"
+                 "ding_level,respawn_s,bound,sticky_orders,"
+                 "event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref")
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
                  sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
                  sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")), 1 if r.get("bound") else 0,
-                 sqlq(r.get("sticky_orders")))
+                 sqlq(r.get("sticky_orders"))) + tuple(sqlq(v) for v in event_sql_fields(r))
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

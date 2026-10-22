@@ -283,5 +283,42 @@ def test_proxy_classification():
     assert out[0]["npc"] == {42387}
 
 
+# -- phase 2: the routes.sql columns carry only the in-scope events -------------------------------
+
+def _ev(trigger, hold, src, end, ref=""):
+    return {"event_trigger": trigger, "event_hold_ms": hold, "event_hold_src": src, "event_end": end, "event_ref": ref}
+
+
+def test_event_sql_keeps_data_holds_and_attackable_waits():
+    assert cg.event_sql_fields(_ev("use:57761", 65700, "smartai", "vehicle_exit", "smartlist:4250000")) == (
+        "use", 57761, 65700, "smartai", "vehicle_exit", "smartlist:4250000")
+    assert cg.event_sql_fields(_ev("areatrigger:5988", 37000, "cpp", "targets_attackable", "x.cpp:742-864")) == (
+        "areatrigger", 5988, 37000, "cpp", "targets_attackable", "x.cpp:742-864")
+    # a targets_attackable wait with no hold: the trigger is known, the hold column stays NULL
+    assert cg.event_sql_fields(_ev("talk:42371", None, "none", "targets_attackable")) == (
+        "talk", 42371, None, "none", "targets_attackable", None)
+
+
+@pytest.mark.parametrize("ev", [
+    _ev("unknown", None, "unresolved", "targets_attackable"),       # no trigger
+    _ev("use:1", None, "unresolved", "credit"),                      # unresolved hold
+    _ev("talk:2", None, "none", "credit"),                           # hold-none credit
+    _ev("click:3", 0, "smartai", "credit"),                          # a zero hold is no hold
+    _ev("areatrigger:4", None, "unresolved", "vehicle_exit"),        # unresolved, not attackable
+])
+def test_event_sql_nulls_out_of_scope(ev):
+    assert cg.event_sql_fields(ev) == cg.EVENT_SQL_NULL
+
+
+def test_event_columns_close_the_insert():
+    r = {"source": "zygor", "guide": "G", "faction": "Alliance", "order": 21, "action": "kill", "raw": "kill Thug##42387+",
+         "quest_id": 26232, "objective_index": 1, "npc_id": 42387, "coords": None, "bound": True}
+    r.update(_ev("areatrigger:5988", 37000, "cpp", "targets_attackable", "EasternKingdoms/zone_westfall.cpp:742-864"))
+    sql = cg.step_insert_sql(1, r)
+    assert ",sticky_orders,event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref)" in sql
+    assert sql.rstrip().endswith(
+        ",1,NULL,'areatrigger',5988,37000,'cpp','targets_attackable','EasternKingdoms/zone_westfall.cpp:742-864');")
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
