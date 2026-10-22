@@ -34,7 +34,7 @@ dead code.
 | `complete`/`condition` | 2305 | custom completion condition (alias `condition`) | 975 | 216 | condition row (`complete`) |
 | `future` | 2425 | quest may not be in the log yet; don't fail on it | 922 | 238 | condition row (`future`) |
 | `or` | 2472 | start/join an `or` group of alternative lines | 781 | 157 | no |
-| `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 | `notravel` column |
+| `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 | `notravel` column; the compiler also sets it on a goal located on a Micro UiMap (Type 5: a cave or building floor), and the controller then neither flies to the goal nor takes its height from the terrain above it |
 | `noway` | 2411 | no waypoint at all, even with coords | 683 | 161 | `no_walk` |
 | `n` | 2397 | force the line not complete | 354 | 133 | no |
 | `region` | 2229 | waypoint region hint | 332 | 15 | no |

@@ -78,5 +78,22 @@ def test_counted_steps():
     assert stats["sticky_window_steps"] == 2
 
 
+def test_cave_floor_goal_is_notravel():
+    # UiMap 54 Jangolode Mine is Type 5 (Micro); 52 Westfall is a zone. A goal located on the cave floor
+    # gets the `|notravel` Zygor leaves out; one on the zone map keeps its own flag.
+    index = {"type_by_id": {52: 3, 54: 5}}
+    recs = [{"guide": "G", "source": "zygor", "order": 0, "action": "use", "raw": "use x",
+             "coords": {"frame": "zone", "zone": "Westfall", "map_hint": 5, "x": 65.05, "y": 27.09}, "notravel": 0},
+            {"guide": "G", "source": "zygor", "order": 0, "action": "objective", "raw": "Enter the mine",
+             "coords": {"frame": "zone", "zone": "Westfall", "map_hint": 0, "x": 44.54, "y": 25.16}, "notravel": 0}]
+    ui_of = {5: 54, 0: 52}
+    cg.resolve_zone = lambda zone, floor, guide, librover, overrides, used=None: (ui_of[floor], "zone")
+    cg.uimap_world = lambda uimap_index, ui, x, y, map_id=None: (0, 1.0, 2.0)
+    cg.uimap_area = lambda uimap_index, ui, map_id: 40
+    counts, _, _ = cg.locate_records(recs, index, None, ())
+    assert [r["notravel"] for r in recs] == [1, 0]
+    assert counts["micro_notravel"] == 1
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))

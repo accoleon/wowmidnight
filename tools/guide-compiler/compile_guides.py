@@ -1462,6 +1462,8 @@ def load_uimap_index(dbc_dir):
                 lfg_by_id[int(row_id)] = (mapid, difficulty)
 
     return {"by_name": dict(by_name), "by_id": by_id,
+            # Item 798: the UiMap's Type (5 = Micro: a cave / building floor such as Jangolode Mine).
+            "type_by_id": {uid: int(row.get("Type") or 0) for uid, row in ui_map.by_id.items()},
             "by_uid_map": by_uid_map,
             "area_by_id": area_by_id, "area_by_uid_map": area_by_uid_map,
             "by_map": {map_id: sorted(uids) for map_id, uids in by_map.items()},
@@ -2623,6 +2625,9 @@ def is_leveling_step(rec):
     return rec.get("instance_map") is None
 
 
+UIMAP_TYPE_MICRO = 5
+
+
 def locate_records(records, uimap_index, librover, overrides):
     """Give every leveling row that has a zone-frame point its map and world position.
 
@@ -2652,6 +2657,12 @@ def locate_records(records, uimap_index, librover, overrides):
                     "floor": 0 if floor is None else floor,
                     "loc_source": how, "loc_uimap": ui})
         counts[how] += 1
+        # Item 798: a goal on a cave floor (`|goto Westfall/5` - UiMap 54 Jangolode Mine, Type 5 Micro) is
+        # walked in from the mouth; Zygor leaves out the `|notravel` that says so, and a flight over the
+        # hill the cave is under never reaches it.
+        if uimap_index.get("type_by_id", {}).get(ui) == UIMAP_TYPE_MICRO and not rec.get("notravel"):
+            rec["notravel"] = 1
+            counts["micro_notravel"] += 1
     return counts, unresolved, used
 
 
