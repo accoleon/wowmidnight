@@ -467,7 +467,7 @@ goal (or a `use` row on a quest with no objectives) is a candidate when the cred
 name (a named creature's KillCredit1/2 counts as naming it; an item objective is met by a named item, creature
 or object). A `use` whose item spell is itself the credit (KILL_CREDIT 90/134 for the ObjectID, QUEST_COMPLETE 16)
 is not an event. Each candidate resolves, with nothing committed as a table, to four fields on its `routes.jsonl`
-records (never `routes.sql`: the table has no column for them) plus `event_ref`, the place the hold was read:
+records plus `event_ref`, the place the hold was read:
 
 * `event_trigger`: `use:<item>` (the step's use row), `talk:<npc>` / `click:<go>` (the step's rows), or
   `areatrigger:<id>` (a DB2 AreaTrigger on the step's map whose box/sphere holds the step's resolved world point,
@@ -486,6 +486,13 @@ records (never `routes.sql`: the table has no column for them) plus `event_ref`,
 * `event_end`: `vehicle_exit` (the item's spell summons a creature with a VehicleId), `targets_attackable` (a
   creature the step kills has IMMUNE_TO_PC 0x100 or NOT_SELECTABLE 0x2000000 in `unit_flags`, or no static
   `creature` spawn), `credit`.
+
+Every compile with `--db` resolves them; `routes.sql` carries them as `bot_guide_step.event_trigger`
+(the kind), `event_trigger_id`, `event_hold_ms`, `event_hold_src`, `event_end` and `event_ref` only on the rows in
+scope (`event_in_scope`): a hold read from the data (`smartai`, `conversation`, `cpp`, > 0 ms), or a
+`targets_attackable` end with a known trigger. Every other row (an unresolved candidate, a hold-`none` `credit`)
+has NULL there and keeps the plain step behaviour; the server's scripted-event executor
+(`BotQuestMgr::DoScriptedEvent`) acts on the rest.
 
 The report lists the candidate count (resolved vs unresolved, and the actionable ones: hold > 0 or end !=
 credit), counts by trigger kind, hold_src and end, then one line per candidate (guide, step, quest/objective,
