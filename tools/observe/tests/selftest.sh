@@ -637,6 +637,7 @@ contains "snapshot verdict names the target" "ok observe snapshot live" "$OUT"
 contains "snapshot reports readiness" "readiness: ready (World initialized)" "$OUT"
 contains "snapshot reports the binary" "TrinityCore rev. deadbeef" "$OUT"
 contains "snapshot reports the bot count" "7 bots online" "$OUT"
+contains "snapshot counts only the bots' Battle.net account" "UPPER(b.email) = UPPER('bot@bot')" "$(cat "$DOCKER_LOG")"
 contains "snapshot reports the world migration" "world=2026_10_09_00_world_x.sql" "$OUT"
 
 # A boot in progress: the marker exists but readiness has not been reached.

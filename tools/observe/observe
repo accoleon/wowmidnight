@@ -202,6 +202,24 @@ def _ra_port():
     return int(m.group(1)) if m else 3443
 
 
+def _bots_online_sql():
+    """Count online characters owned by the bots' Battle.net account (Bot.Test.Email,
+    configs/bots.d/bots.conf; bot@bot when unset) - human players are not bots."""
+    email = "bot@bot"
+    try:
+        m = re.search(r'^[ \t]*Bot\.Test\.Email[ \t]*=[ \t]*"?([^"\s]+)',
+                      (ROOT / "configs" / "bots.d" / "bots.conf").read_text(), re.M)
+        if m:
+            email = m.group(1)
+    except OSError:
+        pass
+    email = email.replace("\\", "").replace("'", "")
+    return ('SELECT CONCAT(COUNT(*), " bots online") FROM characters c '
+            'JOIN auth.account a ON a.id = c.account '
+            'JOIN auth.battlenet_accounts b ON b.id = a.battlenet_account '
+            f"WHERE c.online = 1 AND UPPER(b.email) = UPPER('{email}');")
+
+
 # top_level_alts <re> - one line per top-level `|` alternative (at most 10); a pattern with no
 # top-level `|` (or more than 10 parts, or `|` inside parentheses) is printed whole. The ONE
 # splitter behind `--match count`, for host and container reads alike.
@@ -866,9 +884,7 @@ def _snapshot_binary(target):
 
 
 def _snapshot_bots(target):
-    value, why = _db_scalar(
-        target, "characters",
-        'SELECT CONCAT(COUNT(*), " bots online") FROM characters WHERE online = 1;')
+    value, why = _db_scalar(target, "characters", _bots_online_sql())
     if why is not None:
         return b"missing: " + (why or b"db query failed")
     return value or b"missing: no rows"
@@ -907,8 +923,7 @@ def op_ready(marker, wait):
     if rc == 0:
         _write(b"ready (" + out.rstrip(b"\n") + b", " + str(int(time.time()) - t0).encode() + b"s)\n")
         rc, out = run_bytes(local["docker"]["exec", "wowmidnight-db", "mysql", "-uroot", "-ptrinitycore",
-                                   "-N", "-B", "characters", "-e",
-                                   'SELECT CONCAT(COUNT(*), " bots online") FROM characters WHERE online = 1;'],
+                                   "-N", "-B", "characters", "-e", _bots_online_sql()],
                             stderr=subprocess.DEVNULL)
         _write(out)
         sys.exit(rc)
