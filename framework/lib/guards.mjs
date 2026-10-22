@@ -361,8 +361,8 @@ export function classifyStrays(porcelainLines, cfg = DEFAULTS) {
 /// rule this predicate enforces: a landing keeps the `EVIDENCE.md`, the recipe and the curated key-line
 /// excerpts (each roughly 10 KB or smaller) and archives the `*.log`/`*.png` outside git, citing the copy
 /// by path + md5. The cost of leaving it unenforced was measured twice - the retired 0255/0256 pair
-/// committed **72 747 lines** of `*.log` into `docs/evidence/` and deleted them again
-/// (`docs/history/framework-log.md`, 2026-09-30), and the corpus that predates the rule still carried
+/// committed **72 747 lines** of `*.log` into `docs/evidence/` and deleted them again,
+/// and the corpus that predates the rule still carried
 /// 226 windows / 183 MB on 2026-10-08, in a tree every clone and every build context pays for.
 /// Scope, by decision (item 372, 2026-10-08): the rule is the TREE's, because the tree is a fork with an
 /// upstream and every clone/build context pays for its bytes. The OUTER repo has no upstream and nothing

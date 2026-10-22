@@ -43,9 +43,6 @@
  * One thing it does NOT touch, deliberately: `trinitycore/`, the framework's own source tree, which
  * has its own updater, `./update-trinitycore.sh` (it fast-forwards `master` and reports the `bots`
  * branch's distance from it).
- *
- * A pull moves a core's HEAD, and the findings documents about a core quote the HEAD
- * they were read at - so an update reports which of those documents still name the old sha.
  */
 
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
@@ -121,8 +118,6 @@ const CORES: readonly Core[] = [
   },
 ];
 
-/// Where the findings live, so an update can name the documents that pin the old HEAD.
-const FINDINGS_DIR = "docs/history";
 const MAX_SUBJECTS = 5;
 const MAX_DIRTY_PATHS = 3;
 /// The pull ledger `mine` reads its ranges from (gitignored with the cores).
@@ -150,7 +145,6 @@ type Report = {
   problem: string;
   updated: string;
   subjects: string[];
-  pinnedIn: string[];
   frozen: boolean;
 };
 
@@ -336,7 +330,6 @@ const factory: CustomToolFactory = (pi) => {
           problem: "",
           updated: "",
           subjects: [],
-          pinnedIn: [],
           frozen: !!core.frozen,
         };
         reports.push(report);
@@ -427,10 +420,6 @@ const factory: CustomToolFactory = (pi) => {
             } catch (e) {
               report.updated += ` (ledger not written: ${(e as Error).message})`;
             }
-
-            // The findings quote the HEAD they were read at; name the documents that pin it.
-            const grep = await pi.exec("grep", ["-rl", report.oldHead, FINDINGS_DIR], { cwd: pi.cwd, signal });
-            report.pinnedIn = grep.stdout.split("\n").filter(Boolean);
           } else {
             report.updated = `refused: ${take.err || "not a fast-forward"}`;
           }
@@ -465,7 +454,6 @@ const factory: CustomToolFactory = (pi) => {
         }
         if (r.updated) lines.push(`  ${r.updated}`);
         for (const s of r.subjects) lines.push(`    ${s}`);
-        for (const doc of r.pinnedIn) lines.push(`  note: ${doc} still names @${r.oldHead}`);
       }
 
       const updated = reports.filter((r) => r.head !== r.oldHead).length;

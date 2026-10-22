@@ -68,7 +68,7 @@
 #   configure (~15 s) and a full build; every later run is incremental. A slice's
 #   first build is cheap in practice because the shared ccache serves it (~7.6 s for
 #   all 1,617 translation units, measured 2026-09-30) - a seeded build template was
-#   tried and removed; see docs/history/slice-speed-2026-09-30.md.
+#   tried and removed.
 # * SQL/config changes do not need any of this: `.reload config` picks up
 #   configs/worldserver.conf, and a `sql/updates` change needs only a restart
 #   (`--sql`) - the container mounts *this* tree's sql/ read-only, so the updater
