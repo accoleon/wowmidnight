@@ -1,0 +1,146 @@
+1	2	1	241042	Click the Mysterious Rootway to Travel to Harandar	data_transit.lua:231
+2	1	2	508350	Click the Portal to Stormwind Inside the Building	data_transit.lua:424
+3	1	2	508353	Click the Portal to Orgrimmar Inside the Tent	data_transit.lua:431
+4	1	2	508355	Click the Portal to Dornogal Inside the Tent	data_transit.lua:438
+5	1	2	428728	Click the Portal to Stormwind Inside the Building	data_transit.lua:447
+6	1	2	620463	Click the Portal to Dornogal Inside the Stormwind Portal Room	data_transit.lua:451
+7	1	2	428729	Click the Portal to Orgrimmar Inside the Building	data_transit.lua:462
+8	1	2	323855	Click the Portal to Dornogal Inside the Pathfinder''s Den	data_transit.lua:466
+9	1	2	415760	Click the Spatial Rift	data_transit.lua:481
+10	1	2	414149	Click the Portal to The Timeways	data_transit.lua:485
+11	4	1	231541	Talk to Sky-Captain Cableclamp on the airship and Choose "Take me back to Dornogal."	data_transit.lua:572
+12	1	2	420982	Click the Portal to Feathermoon Stronghold	data_transit.lua:611
+13	1	2	420909	Click the Portal to Stormwind	data_transit.lua:615
+14	1	2	620476	Click the Portal to Bel''ameth	data_transit.lua:617
+15	1	2	420912	Click the Portal to Darkshore Inside the Building	data_transit.lua:619
+16	1	2	420910	Click the Portal to Mount Hyjal Inside the Building	data_transit.lua:623
+17	1	2	209080	Click the Portal to Bel''ameth	data_transit.lua:625
+18	1	2	420913	Click the Portal to Val''sharah Inside the Building	data_transit.lua:627
+20	1	2	376417	Click the Portal to Stormwind Inside the Building	data_transit.lua:659
+21	1	2	411616	Click the Portal to Stormwind	data_transit.lua:683
+22	1	2	411616	Click the Portal to Stormwind	data_transit.lua:687
+23	1	2	411616	Click the Portal to Stormwind	data_transit.lua:691
+24	1	2	411616	Click the Portal to Stormwind	data_transit.lua:695
+25	1	2	376418	Click the Portal to Orgrimmar inside the Building	data_transit.lua:701
+26	1	2	414929	Click the Portal to Orgrimmar	data_transit.lua:725
+27	1	2	414929	Click the Portal to Orgrimmar	data_transit.lua:729
+28	1	2	414929	Click the Portal to Orgrimmar	data_transit.lua:733
+29	1	2	414929	Click the Portal to Orgrimmar	data_transit.lua:737
+30	1	2	353823	Click the Portal to Stormwind	data_transit.lua:783
+31	1	2	620464	Click the Portal to Oribos Inside the Portal Room	data_transit.lua:787
+32	1	2	353822	Click the Portal to Orgrimmar	data_transit.lua:794
+33	1	2	365157	Click the Ring of Transference to Teleport Upstairs	data_transit.lua:816
+34	1	2	345444	Click the Ring of Transference to Teleport Upstairs	data_transit.lua:819
+35	1	2	365156	Click the Ring of Transference to Teleport Upstairs	data_transit.lua:822
+36	1	2	352745	Click the Ring of Transference to Teleport Upstairs	data_transit.lua:825
+37	1	2	352746	Click the Ring of Fates to Teleport Downstairs	data_transit.lua:828
+38	1	2	345445	Click the Ring of Fates to Teleport Downstairs	data_transit.lua:831
+39	1	2	365155	Click the Ring of Fates to Teleport Downstairs	data_transit.lua:834
+40	1	2	365154	Click the Ring of Fates to Teleport Downstairs	data_transit.lua:837
+41	1	2	368638	Jump into the swirling black portal	data_transit.lua:1247
+42	1	2	334110	Click the Portal to Stormwind	data_transit.lua:1334
+43	1	2	293894	Click the Portal to Darnassus	data_transit.lua:1337
+44	1	2	293894	Click the Portal to Darkshore	data_transit.lua:1341
+45	1	2	325983	Click the Portal to Stormwind	data_transit.lua:1345
+46	1	2	289698	Click the Portal to Tiragarde	data_transit.lua:1348
+47	1	2	209080		data_transit.lua:1352
+48	1	2	293886		data_transit.lua:1355
+49	1	2	293885		data_transit.lua:1358
+50	1	2	207995		data_transit.lua:1361
+51	1	2	207995		data_transit.lua:1364
+52	1	2	207995	You must be at least 10 to enter Outland.	data_transit.lua:1367
+53	1	2	334109	Click the Portal to Orgrimmar	data_transit.lua:1377
+54	1	2	289698	Click the Portal to Zuldazar	data_transit.lua:1380
+55	1	2	180523		data_transit.lua:1384
+56	1	2	207690		data_transit.lua:1390
+57	1	2	207690		data_transit.lua:1393
+58	1	2	207690		data_transit.lua:1396
+59	1	2	207687		data_transit.lua:1399
+60	1	2	207687		data_transit.lua:1402
+61	1	2	207689		data_transit.lua:1405
+62	1	2	207688	Click the Portal to Hyjal	data_transit.lua:1408
+63	1	2	209081		data_transit.lua:1412
+64	1	2	206595		data_transit.lua:1415
+65	1	2	207686		data_transit.lua:1418
+67	1	2	293684	Click the Portal to Undercity on Top of the Zeppelin Tower	data_transit.lua:1424
+68	1	2	293684	Click the Portal to Undercity on Top of the Zeppelin Tower	data_transit.lua:1428
+69	1	2	293684	Click the Portal to Ruins of Lordaeron on Top of the Zeppelin Tower	data_transit.lua:1432
+70	1	2	323852	Click the Portal to Caverns of Time Downstairs Inside the Pathfinder''s Den	data_transit.lua:1449
+71	1	2	323855	Click the Portal to Zuldazar Downstairs Inside the Pathfinder''s Den	data_transit.lua:1456
+72	1	2	323853	Click the Portal to Shattrath Downstairs Inside the Pathfinder''s Den	data_transit.lua:1460
+73	1	2	323853	You must be at least 10 to enter Outland.	data_transit.lua:1464
+74	1	2	323852	Click the Portal to Jade Forest in the Portal Room	data_transit.lua:1468
+75	1	2	323851	Click the Portal to Dalaran, Crystalsong Forest in the Portal Room	data_transit.lua:1482
+76	1	2	323855	Click the Portal to Razorwind Shores Inside the Pathfinder''s Den	data_transit.lua:1489
+78	1	2	208900	Click the Portal to the Firelands	data_transit.lua:1552
+79	1	2	209538	Click the Portal to the Darkmoon Faire	data_transit.lua:1559
+80	2	1	68491	Click the Portal Back	data_transit.lua:1563
+81	1	2	209538	Click the Portal to the Darkmoon Faire	data_transit.lua:1599
+82	2	1	68491	Click the Portal Back	data_transit.lua:1602
+83	1	2	216667	Click the Portal Back	data_transit.lua:1605
+84	1	2	205248	Walk Through the Large Portal	data_transit.lua:1608
+85	1	2	207691		data_transit.lua:1630
+86	1	2	207691		data_transit.lua:1634
+87	1	2	207691		data_transit.lua:1638
+88	1	2	207695		data_transit.lua:1641
+89	1	2	207695		data_transit.lua:1644
+90	1	2	207693	Click the Portal to Deepholm	data_transit.lua:1647
+91	1	2	207692	Click the Portal to Hyjal	data_transit.lua:1651
+92	1	2	206594	Click the Portal to Tol Barad	data_transit.lua:1655
+93	1	2	207694	Click the Portal to Twilight Highlands	data_transit.lua:1659
+94	1	2	293894	Click the Portal to Darnassus	data_transit.lua:1663
+95	1	2	620475	Click the Portal to Dalaran, Crystalsong Forest Inside the Mage Tower	data_transit.lua:1666
+96	1	2	620477	Click the Portal to Azsuna Inside the Mage Tower	data_transit.lua:1670
+97	1	2	620455	Click the Portal to Caverns of Time Inside the Mage Tower	data_transit.lua:1674
+98	1	2	620473	Click the Portal to The Exodar Inside the Mage Tower	data_transit.lua:1677
+99	1	2	620467	Click the Portal to Jade Forest Inside the Mage Tower	data_transit.lua:1680
+100	1	2	620479	Click the Portal to Shormshield, Ashran Inside the Mage Tower	data_transit.lua:1684
+101	1	2	620465	Click the Portal to Boralus Inside the Mage Tower	data_transit.lua:1688
+102	1	2	620472	Click the Portal to Shattrath Inside the Mage Tower	data_transit.lua:1692
+103	1	2	620472	You must be at least 10 to enter Outland.	data_transit.lua:1696
+104	1	2	620458	Click the Portal to Valdrakken Inside the Mage Tower	data_transit.lua:1700
+105	1	2	543407	Click the Portal to Founder''s Point Inside the Mage Tower	data_transit.lua:1712
+106	1	2	204917	Walk Through the Large Portal Inside the Building	data_transit.lua:1754
+107	1	2	184502	Click the Orb of Translocation	data_transit.lua:1776
+108	1	2	293763	Click the Portal to Grom''gol on Top of the Zeppelin Tower	data_transit.lua:1780
+109	1	2	293689	Click the Portal to Orgrimmar on Top of the Zeppelin Tower	data_transit.lua:1784
+110	1	2	293758	Click the Portal to Howling Fjord on Top of the Zeppelin Tower	data_transit.lua:1788
+111	1	2	184502	Click the Orb of Translocation	data_transit.lua:1860
+112	1	2	195139		data_transit.lua:1886
+113	1	2	195139		data_transit.lua:1889
+114	1	2	183325		data_transit.lua:1892
+115	1	2	195140		data_transit.lua:1897
+116	1	2	195140		data_transit.lua:1900
+117	1	2	183323		data_transit.lua:1903
+118	1	2	187056	Click the Shattrath Portal to Isle of Quel''Danas	data_transit.lua:1908
+119	1	2	190960	Click the Portal to Stormwind	data_transit.lua:1917
+120	1	2	191009		data_transit.lua:1929
+121	1	2	191229	Click the Teleport to Violet Stand Crystal Inside the Building	data_transit.lua:1948
+122	1	2	191230	Click the Teleport to Dalaran Crystal	data_transit.lua:1951
+123	1	2	194011	Click the Portal to The Purple Parlor	data_transit.lua:1954
+124	1	2	194012	Click the Portal to The Violet Citadel	data_transit.lua:1957
+125	1	2	210805	Click the Portal to Stormwind	data_transit.lua:1977
+126	1	2	215119		data_transit.lua:2005
+127	1	2	215119		data_transit.lua:2008
+128	1	2	215127		data_transit.lua:2053
+129	1	2	215127		data_transit.lua:2056
+130	1	2	235883	Click the Portal to Stormwind	data_transit.lua:2103
+131	1	2	208227		data_transit.lua:2133
+132	1	2	205272		data_transit.lua:2136
+133	1	2	205273		data_transit.lua:2144
+134	1	2	325979	Click the Portal to Stormwind	data_transit.lua:2155
+135	1	2	249382	Click the Portal to Stormwind inside Greyfang Enclave	data_transit.lua:2158
+136	1	2	325979		data_transit.lua:2175
+137	1	2	246387	Click the Portal to Netherlight Temple upstairs inside Greyfang Enclave	data_transit.lua:2498
+138	1	2	325968	Click the Portal to Exodar Inside the Building	data_transit.lua:2644
+139	1	2	325967	Click the Portal to Ironforge Inside the Building	data_transit.lua:2647
+140	1	2	325968	Click the Portal to Silithus Inside the Building	data_transit.lua:2650
+141	1	2	325968	Click the Portal to Nazjatar Inside the Building	data_transit.lua:2654
+142	1	2	293552	Click the Portal to Stormwind Inside the Building	data_transit.lua:2662
+143	2	1	35317	Click the Entrance Portal	data_transit.lua:2684
+144	1	2	279607	Click the Rift to Stormwind	data_transit.lua:2765
+145	1	2	279608	Click the Rift to Telogrus	data_transit.lua:2767
+146	1	2	278732	Click the Portal to Stormwind Downstairs Inside the Ship	data_transit.lua:2774
+147	1	2	271723	Click the Lightforged Beacon	data_transit.lua:2776
+148	2	1	143567	Click the Mole Machine to Stormwind City	data_transit.lua:2779
+149	1	2	341363	Walk onto the Mechagon City Teleporter	data_transit.lua:2784

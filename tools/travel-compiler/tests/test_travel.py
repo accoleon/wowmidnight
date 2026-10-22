@@ -354,7 +354,10 @@ def facts():
     f.spell_targets[10059] = [(1, 1600.0, -4400.0)]
     f.gameobjects.add(0, -8000.0, 800.0, (555, 777))
     f.spell_targets[777] = [(530, 0.0, 0.0)]                                # a portal that goes elsewhere
-    f.creatures.add(2081, 1683.9, 483.5, (143567, frozenset({"spellclick"}), ()))
+    f.creatures.add(2081, 1683.9, 483.5, (143567, frozenset({"spellclick"}), (288150,)))
+    f.spell_targets[288150] = [(0, -8190.0, 780.0)]
+    f.go_names = {176296: "Portal to Orgrimmar", 555: "Portal to Outland"}
+    f.npc_names = {143567: "Mole Machine"}
     f.triggers.add(0, -8100.0, 700.0, (45, 5.0, 1, 1600.0, -4400.0))
     f.spell_targets[32271] = [(530, -3960.0, -11640.0)]
     f.transports = [(176231, "Menethil Harbor, Wetlands and Theramore Isle, Dustwallow Marsh")]
@@ -377,6 +380,53 @@ def test_matcher_portal_spellclick_trigger():
     assert m.portal("portal", "Click", (0, 5000.0, 5000.0), (1, 0.0, 0.0)) == "no gameobject/creature/areatrigger near source"
     # a walk-in title never accepts a click creature
     assert isinstance(m.portal("portal", "Walk onto the Mole", (2081, 1684.0, 483.0), (0, -8195.0, 776.0)), str)
+
+
+def test_no_teleport_no_route():
+    # item 748: an object with no spell, or a click / object spell with no target, is no route
+    f = facts()
+    f.gameobjects.add(0, 3000.0, 3000.0, (244516, None))
+    f.go_names[244516] = "Portal Back"
+    m = T.Matcher(f, T.Radii(), FakeCG)
+    assert m.portal("portal", "Click the Portal Back", (0, 3000.0, 3000.0), (1, 0.0, 0.0)) == (
+        "object/click near source has no teleport (no spell, or a spell with no target)")
+    f.creatures.add(0, 3000.0, 3002.0, (32823, frozenset({"spellclick"}), (134931,)))   # a mount spell: no target
+    f.npc_names[32823] = "Darkmoon Strider"
+    assert isinstance(m.portal("portal", "Click the Portal Back", (0, 3000.0, 3000.0), (1, 0.0, 0.0)), str)
+
+
+def test_cpp_scripted_teleport_needs_the_title_to_name_it():
+    # item 748: a spell with a C++ SpellScript and no target counts only when the action title names the object
+    f = facts()
+    f.gameobjects.add(530, 10034.0, -7000.0, (184502, 35376))
+    f.go_names[184502] = "Orb of Translocation"
+    f.spell_scripts = {35376}
+    m = T.Matcher(f, T.Radii(), FakeCG)
+    assert m.portal("portal", "Click the Orb of Translocation", (530, 10034.0, -7000.0), (0, 1805.0, 346.0)).ref_id == 184502
+    assert isinstance(m.portal("portal", "", (530, 10034.0, -7000.0), (0, 1805.0, 346.0)), str)
+    assert isinstance(m.portal("portal", "Click the Portal", (530, 10034.0, -7000.0), (0, 1805.0, 346.0)), str)
+
+
+def test_title_must_name_the_object():
+    # item 748: an action title names its object; a title that is no action relies on the teleport check
+    m = T.Matcher(facts(), T.Radii(), FakeCG)
+    assert m.portal("portal", "Click the Torch", (0, -8990.0, 905.0), (1, 1590.0, -4410.0)) == (
+        "no object/NPC near source whose name matches the title")
+    assert m.portal("portal", "You must be at least 10 to enter Outland.", (0, -8990.0, 905.0),
+                    (1, 1590.0, -4410.0)).ref_id == 176296
+    assert m.portal("portal", "", (0, -8990.0, 905.0), (1, 1590.0, -4410.0)).ref_id == 176296
+
+
+def test_transit_sections_and_no_spawn_grouping(tmp_path):
+    p = tmp_path / "data_transit.lua"
+    p.write_text("----   PORTALS   ----\n\t-- ALLIANCE --\nx\n\t-----     MIDNIGHT     -----\n\t\t---   VAL   ---\n"
+                 "y\n\t-- KALIMDOR --\nz\n-- BOATS AND ZEPPELINS --\n\t-- KALIMDOR --\nw\n")
+    secs = T.transit_sections(p)
+    assert secs == [(1, "PORTALS"), (4, "MIDNIGHT"), (7, "KALIMDOR"), (9, "BOATS AND ZEPPELINS")]
+    drops = [(T.NO_SPAWN, "portal", "", "data_transit.lua:6", "", None, ""),
+             (T.NO_SPAWN, "portal", "", "data_transit.lua:11", "", None, ""),
+             ("other", "portal", "", "data_transit.lua:8", "", None, "")]
+    assert T.no_spawn_by_section(drops, secs) == [("MIDNIGHT", 1), ("BOATS AND ZEPPELINS", 1)]
 
 
 def test_matcher_trigger_chain_through_an_intermediate_map():
@@ -1059,6 +1109,140 @@ def test_item746_continent_walk():
     assert got[37][0] == 13 and got[13][0] == 13
     assert got[300][0] == 300                                    # no continent above: the map itself
     assert got[500][0] == 500 and got[500][1] == 4 and got[500][2] == 13   # InstanceMapsRev: a dungeon, parent c
+
+
+# --- item 748: the gossip option a kind-4 edge selects -----------------------------------------------------
+
+def gossip_facts(options, actions=(), script=False, menus=(7000,), entry=9001):
+    f = DB.Facts()
+    f.creatures.add(0, 100.0, 100.0, (entry, frozenset({"gossip"}), ()))
+    f.npc_names[entry] = "Bob Narasi Aerylia, Mage"          # answers to every test title
+    f.gossip_menus[entry] = list(menus)
+    for menu, opts in options.items():
+        f.gossip_options[menu] = list(opts)
+    for key in actions:
+        f.gossip_actions[(entry,) + key[:2]].add(key[2])
+    if script:
+        f.script_names[entry] = "npc_x"
+    return f
+
+
+def gossip_edge(f, title):
+    return T.Matcher(f, T.Radii(), FakeCG).portal("portal", title, (0, 100.0, 100.0), (1, 0.0, 0.0))
+
+
+def test_gossip_quoted_phrase_match_picks_the_option_and_checks_the_effect():
+    f = gossip_facts({7000: [(0, "Browse your goods.", 0), (1, "Take me to Dalaran.", 0)]}, [(7000, 1, 62)])
+    got = gossip_edge(f, 'Talk to Narasi and choose "Take me to Dalaran"')
+    assert (got.kind, got.ref_id, got.gossip) == (4, 9001, (7000, 1))
+    # the quote may contain the option text or be contained by it; single quotes work too
+    got = gossip_edge(f, "Talk to Narasi, tell her 'Please take me to Dalaran. Now'")
+    assert got.gossip == (7000, 1)
+
+
+def test_gossip_color_codes_and_quest_prefix_are_stripped():
+    f = gossip_facts({7000: [(0, "|cFF0008E8(Quest)|r |cFFFFFFFFSend me to the Isle|r", 0), (1, "Other", 0)]},
+                     [(7000, 0, 85)])
+    assert gossip_edge(f, 'Talk to Bob: "send me to the isle!"').gossip == (7000, 0)
+    assert T.gossip_norm("|cFF0008E8(Quest)|r The  Foo-Bar") == "foo bar"
+
+
+def test_gossip_single_option_without_a_quote():
+    f = gossip_facts({7000: [(3, "Let's go.", 0)]}, [(7000, 3, 11)])
+    assert gossip_edge(f, "Talk to the Mage to teleport").gossip == (7000, 3)
+    # with a quote the single option must still match it
+    assert gossip_edge(f, 'Talk to the Mage and tell him "Fly to the moon"') == "no matching gossip option"
+
+
+def test_gossip_without_quote_best_word_overlap_and_ambiguity():
+    f = gossip_facts({7000: [(0, "Teleport to Stormwind", 0), (1, "Teleport to Ironforge", 0), (2, "Bank", 0)]},
+                     [(7000, 0, 62), (7000, 1, 62)])
+    assert gossip_edge(f, "Talk to Mage to Stormwind").gossip == (7000, 0)
+    assert gossip_edge(f, "Talk to Mage to Teleport") == "ambiguous gossip option"
+    # two options with the same text and the same effect: ambiguous; with one effect only, that one
+    g = gossip_facts({7000: [(0, "Go", 0), (1, "Go", 0)]}, [(7000, 0, 62), (7000, 1, 62)])
+    assert gossip_edge(g, 'Talk to Bob and say "Go"') == "ambiguous gossip option"
+    g = gossip_facts({7000: [(0, "Go", 0), (1, "Go", 0)]}, [(7000, 1, 62)])
+    assert gossip_edge(g, 'Talk to Bob and say "Go"').gossip == (7000, 1)
+
+
+def test_gossip_option_without_a_teleport_or_cast_action_is_rejected():
+    opts = {7000: [(0, "Take me there", 0)]}
+    for action in (None, 33):                                   # no event-62 row / an action that is not a cast
+        f = gossip_facts(opts, [] if action is None else [(7000, 0, action)])
+        assert gossip_edge(f, 'Talk to Bob "Take me there"') == "gossip option has no teleport/cast action"
+    # a C++ script cannot be verified: accepted
+    assert gossip_edge(gossip_facts(opts, script=True), 'Talk to Bob "Take me there"').gossip == (7000, 0)
+    # the rejected candidate falls through to the next kind (a spellclick creature at the same spot)
+    f = gossip_facts(opts)
+    f.creatures.add(0, 100.0, 101.0, (9002, frozenset({"spellclick"}), (5555,)))
+    f.spell_targets[5555] = [(1, 0.0, 0.0)]
+    f.npc_names[9002] = "Bob's Gryphon Bob"
+    got = gossip_edge(f, 'Talk to Bob "Take me there"')
+    assert (got.kind, got.ref_id, got.gossip) == (2, 9002, None)
+
+
+def test_gossip_option_only_in_a_sub_menu_is_rejected():
+    f = gossip_facts({7000: [(0, "Travel", 7001)], 7001: [(0, "Take me to Dalaran", 0)]}, [(7001, 0, 62)])
+    assert gossip_edge(f, 'Talk to Bob and choose "Take me to Dalaran"') == "gossip option in sub-menu"
+    # two levels down too; a root-level hit that carries an ActionMenuID is still a root option
+    f = gossip_facts({7000: [(0, "Travel", 7001)], 7001: [(0, "More", 7002)], 7002: [(0, "Dalaran", 0)]})
+    assert gossip_edge(f, 'Talk to Bob "Dalaran"') == "gossip option in sub-menu"
+    f = gossip_facts({7000: [(0, "Take me to Dalaran", 7001)]}, [(7000, 0, 62)])
+    assert gossip_edge(f, 'Talk to Bob "Take me to Dalaran"').gossip == (7000, 0)
+    # no menu row at all
+    f = gossip_facts({}, menus=())
+    assert gossip_edge(f, 'Talk to Bob "Hi"') == "creature has no gossip menu"
+
+
+def test_gossip_tables_reach_facts():
+    tables = {"creature_template": [(9001, 1)], "npc_spellclick_spells": [], "gameobject_template": [], "gameobject": [],
+              "creature": [(9001, 0, 1.0, 1.0)], "areatrigger_teleport": [], "world_safe_locs": [],
+              "spell_target_position": [], "game_event": [], "transports": [],
+              "creature_template_gossip": [(9001, 7000)],
+              "gossip_menu_option": [(7000, 2, "Go", 0), (7000, 3, None, 0)],
+              "smart_gossip_select": [(9001, 7000, 2, 62)], "creature_script": [(9001, "npc_y")]}
+
+    class Db2:
+        def area_triggers(self): return []
+        def crossable_maps(self): return set()
+        def item_spells(self): return {}
+    f = DB.build_facts(tables, Db2())
+    assert f.gossip_menus[9001] == [7000] and f.gossip_options[7000][0] == (2, "Go", 0)
+    assert f.gossip_actions[(9001, 7000, 2)] == {62} and f.script_names == {9001: "npc_y"}
+
+
+def test_gossip_rejection_falls_through_only_to_verified_objects():
+    # item 748: a choice title whose gossip is rejected is no route unless a teleporting object serves it
+    opts = {7000: [(0, "Browse", 0)]}
+    f = gossip_facts(opts)
+    f.gameobjects.add(0, 100.0, 102.0, (244516, None))
+    assert gossip_edge(f, "Talk to Aerylia and Choose Dalaran") == "gossip option has no teleport/cast action"
+    f.gameobjects.add(0, 100.0, 104.0, (555, 777))
+    f.spell_targets[777] = [(1, 0.0, 0.0)]
+    f.go_names[555] = "Portal of Aerylia"
+    assert gossip_edge(f, "Talk to Aerylia and Choose Dalaran").ref_id == 555
+
+
+def test_trigger_spell_carries_the_teleport_target():
+    class Db2:
+        def area_triggers(self):
+            return ()
+
+        def crossable_maps(self):
+            return set()
+
+        def spell_triggers(self):
+            return {17334: [121857], 1: [2], 2: [1]}
+
+        def item_spells(self):
+            return {}
+
+    tables = {k: [] for k in ("creature_template", "npc_spellclick_spells", "creature", "gameobject_template",
+                              "gameobject", "world_safe_locs", "areatrigger_teleport", "game_event", "transports")}
+    tables["spell_target_position"] = [(121857, 0, -9041.0, 917.0)]
+    f = DB.build_facts(tables, Db2())
+    assert f.spell_targets[17334] == [(0, -9041.0, 917.0)] and 1 not in f.spell_targets
 
 
 if __name__ == "__main__":

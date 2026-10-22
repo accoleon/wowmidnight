@@ -69,6 +69,13 @@ class Facts:
         self.transports = []           # (entry, name)
         self.item_spells = {}          # item -> [spell]
         self.taxi_spawns = defaultdict(list)      # flight master npc entry -> [(map, x, y)]
+        self.gossip_menus = defaultdict(list)     # creature entry -> [MenuID] (creature_template_gossip)
+        self.gossip_options = defaultdict(list)   # MenuID -> [(OptionID, OptionText, ActionMenuID)]
+        self.gossip_actions = defaultdict(set)    # (creature entry, menu, option) -> {action_type} of SmartAI event 62 rows
+        self.script_names = {}                    # creature entry -> non-empty ScriptName (a C++ script)
+        self.spell_scripts = set()                # spells with a C++ SpellScript (spell_script_names): unverifiable
+        self.go_names = {}                        # gameobject entry -> name: a titled edge's object must match its title
+        self.npc_names = {}                       # creature entry -> name (gossip / spellclick creatures)
         self.counts = {}
 
 
@@ -104,11 +111,26 @@ class MysqlSource:
         t["creature_template"] = self.query(
             f"SELECT entry, npcflag FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK}")
         t["npc_spellclick_spells"] = self.query("SELECT npc_entry, spell_id FROM npc_spellclick_spells")
+        # item 748: the gossip option a kind-4 edge selects (read-only SELECTs)
+        t["creature_template_gossip"] = self.query("SELECT CreatureID, MenuID FROM creature_template_gossip")
+        t["gossip_menu_option"] = self.query(
+            "SELECT MenuID, OptionID, REPLACE(REPLACE(REPLACE(OptionText, CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' '), "
+            "ActionMenuID FROM gossip_menu_option")
+        t["smart_gossip_select"] = self.query(
+            "SELECT entryorguid, event_param1, event_param2, action_type FROM smart_scripts "
+            "WHERE source_type = 0 AND event_type = 62 AND entryorguid > 0")
+        t["creature_script"] = self.query(
+            f"SELECT entry, ScriptName FROM creature_template WHERE ScriptName <> '' AND npcflag & {NPCFLAG_GOSSIP}")
+        t["creature_name"] = self.query(
+            f"SELECT entry, name FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK} "
+            "OR entry IN (SELECT npc_entry FROM npc_spellclick_spells)")
         t["gameobject_template"] = self.query(
-            f"SELECT entry, type, Data0, name FROM gameobject_template WHERE type IN {PORTAL_GO_TYPES + PORTAL_NAME_TYPES}")
+            "SELECT entry, type, IF(type = 10, Data10, Data0), name FROM gameobject_template "    # goober spell: Data10
+            f"WHERE type IN {PORTAL_GO_TYPES + PORTAL_NAME_TYPES}")
         t["gameobject_template"] = [r for r in t["gameobject_template"] if is_portal_template(r[1], r[3])]
         t["areatrigger_teleport"] = self.query("SELECT ID, PortLocID FROM areatrigger_teleport")
         t["world_safe_locs"] = self.query("SELECT ID, MapID, LocX, LocY FROM world_safe_locs")
+        t["spell_script_names"] = self.query("SELECT spell_id FROM spell_script_names WHERE spell_id > 0")
         t["spell_target_position"] = self.query(
             "SELECT ID, MapID, PositionX, PositionY FROM spell_target_position")
         t["game_event"] = self.query("SELECT eventEntry, description FROM game_event")
@@ -175,12 +197,16 @@ class DumpSource:
     """Stream a TDB world dump once; keep only the columns the cross-check needs."""
 
     SMALL = {
-        "creature_template": ["entry", "npcflag"],
+        "creature_template": ["entry", "npcflag", "ScriptName", "name"],
         "npc_spellclick_spells": ["npc_entry", "spell_id"],
-        "gameobject_template": ["entry", "type", "Data0", "name"],
+        "creature_template_gossip": ["CreatureID", "MenuID"],
+        "gossip_menu_option": ["MenuID", "OptionID", "OptionText", "ActionMenuID"],
+        "smart_scripts": ["entryorguid", "source_type", "event_type", "event_param1", "event_param2", "action_type"],
+        "gameobject_template": ["entry", "type", "Data0", "name", "Data10"],
         "areatrigger_teleport": ["ID", "PortLocID"],
         "world_safe_locs": ["ID", "MapID", "LocX", "LocY"],
         "spell_target_position": ["ID", "MapID", "PositionX", "PositionY"],
+        "spell_script_names": ["spell_id"],
         "game_event": ["eventEntry", "description"],
         "transports": ["entry", "name"],
     }
@@ -231,9 +257,17 @@ class DumpSource:
 
     def load(self, taxi_ids=()):
         tables = self._scan(self.SMALL)
-        tables["creature_template"] = [r for r in tables["creature_template"]
+        ct = tables["creature_template"]
+        tables["creature_script"] = [(r[0], r[2]) for r in ct if len(r) > 2 and r[2] and r[1] and int(r[1]) & NPCFLAG_GOSSIP]
+        click_ids = {r[0] for r in tables["npc_spellclick_spells"]}
+        tables["creature_name"] = [(r[0], r[3]) for r in ct if len(r) > 3 and (
+            r[0] in click_ids or (r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)))]
+        tables["creature_template"] = [tuple(r[:2]) for r in ct
                                        if r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)]
-        tables["gameobject_template"] = [r for r in tables.get("gameobject_template", ()) if is_portal_template(r[1], r[3])]
+        tables["smart_gossip_select"] = [(r[0], r[3], r[4], r[5]) for r in tables.pop("smart_scripts", ())
+                                         if r[1] == 0 and r[2] == 62 and r[0] and int(r[0]) > 0]
+        tables["gameobject_template"] = [(r[0], r[1], r[4] if len(r) > 4 and r[1] == 10 else r[2], r[3])   # goober: Data10
+                                         for r in tables.get("gameobject_template", ()) if is_portal_template(r[1], r[3])]
         ids = {"creature": {r[0] for r in tables["creature_template"]} | {r[0] for r in tables["npc_spellclick_spells"]},
                "gameobject": {r[0] for r in tables["gameobject_template"]}}
         tables.update(self._scan(self.BIG, ids))
@@ -282,6 +316,15 @@ class Db2:
                                                                         float(r.get("BoxWidth") or 0)))
             yield (r.id, int(r["ContinentID"]), float(r["PosX"]), float(r["PosY"]), extent)
 
+    def spell_triggers(self):
+        """Item 748: spell -> [spell it casts] by TRIGGER_SPELL (64) / FORCE_CAST (140): a portal's click spell is often
+        a force-cast of the teleport that carries the spell_target_position row."""
+        out = defaultdict(list)
+        for r in self.table("SpellEffect").records:
+            if int(r["Effect"]) in (64, 140) and int(r["EffectTriggerSpell"] or 0):
+                out[int(r["SpellID"])].append(int(r["EffectTriggerSpell"]))
+        return out
+
     def crossable_maps(self):
         return {int(r.id) for r in self.table("Map").records if int(r["MapType"]) != 1}
 
@@ -329,8 +372,10 @@ def build_facts(tables, db2):
             f.creatures.add(int(mp), float(x), float(y),
                             (int(guid), frozenset(flags[guid]), tuple(click.get(guid, ()))))
     gospell = {}
-    for entry, typ, d0, _name in tables["gameobject_template"]:
-        gospell[entry] = int(d0) if typ == 22 and d0 else None
+    for entry, typ, d0, name in tables["gameobject_template"]:
+        gospell[entry] = int(d0) if typ in PORTAL_GO_TYPES and d0 else None   # spellcaster Data0, goober Data10
+        f.go_names[int(entry)] = "" if name is None else str(name)
+    f.npc_names = {int(e): "" if n is None else str(n) for e, n in tables.get("creature_name", ())}
     for entry, mp, x, y in tables["gameobject"]:
         f.gameobjects.add(int(mp), float(x), float(y), (int(entry), gospell.get(entry)))
     locs = {int(i): (int(m), float(x), float(y)) for i, m, x, y in tables["world_safe_locs"]}
@@ -343,8 +388,27 @@ def build_facts(tables, db2):
     f.crossable_maps = db2.crossable_maps()
     for sid, mp, x, y in tables["spell_target_position"]:
         f.spell_targets[int(sid)].append((int(mp), float(x), float(y)))
+    f.spell_scripts = {int(r[0]) for r in tables.get("spell_script_names", ()) if r[0] and int(r[0]) > 0}
+    triggers = db2.spell_triggers() if hasattr(db2, "spell_triggers") else {}
+    for sid in list(triggers):
+        seen, todo = {sid}, list(triggers[sid])
+        while todo and not f.spell_targets.get(sid) and len(seen) < 8:   # the first triggered spell with a target
+            t = todo.pop(0)
+            if t not in seen:
+                seen.add(t)
+                f.spell_targets[sid] = list(f.spell_targets.get(t, ()))
+                todo += triggers.get(t, [])
+        if not f.spell_targets.get(sid):
+            f.spell_targets.pop(sid, None)
     for entry, mp, x, y in tables.get("taxi_creature", ()):
         f.taxi_spawns[int(entry)].append((int(mp), float(x), float(y)))
+    for cid, menu in tables.get("creature_template_gossip", ()):
+        f.gossip_menus[int(cid)].append(int(menu))
+    for menu, opt, text, action in tables.get("gossip_menu_option", ()):
+        f.gossip_options[int(menu)].append((int(opt), "" if text is None else str(text), int(action or 0)))
+    for ent, menu, opt, action in tables.get("smart_gossip_select", ()):
+        f.gossip_actions[(int(ent), int(menu), int(opt))].add(int(action))
+    f.script_names = {int(e): str(n) for e, n in tables.get("creature_script", ()) if n}
     f.events = {str(d).lower(): int(e) for e, d in tables["game_event"]}
     f.transports = [(int(e), str(n)) for e, n in tables["transports"]]
     f.item_spells = dict(db2.item_spells())

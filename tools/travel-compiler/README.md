@@ -114,3 +114,25 @@ and `InstanceMapsRev` (data.lua's `instance=` rows become a Dungeon whose parent
 phase-dependent parent) exits 1: a compiled table cannot hold it (all rows are commented out). The output is
 its own re-runnable file, `characters_bot_travel_uimap.sql` (DDL + data), landed as
 `local_sql_fixes/characters/2026_10_20_02_characters_bot_travel_uimap.sql`; `MapCoords.lua` is in the pin.
+
+## Portal, click and gossip candidates
+
+- **No teleport, no route**: a gameobject (spellcaster `Data0`, goober `Data10`) or spellclick creature is a candidate only when
+  its spell lands within the destination radius: the spell's own `spell_target_position` row, or that of a spell it casts by
+  `TRIGGER_SPELL`/`FORCE_CAST` (SpellEffect 64/140). No spell, or a spell with no target, drops the line
+  (`object/click near source has no teleport ...`).
+- **An action title names its object**: a title starting with an action verb (`Click`, `Talk`, `Use`, `Walk`, ...) must share a
+  word with the chosen object's or NPC's name (`no object/NPC near source whose name matches the title`). An untitled line or a
+  title that is no action relies on the teleport check alone.
+- **C++ teleports** (a spell in `spell_script_names` with no target, a gossip NPC with a `ScriptName`) cannot be checked against
+  the destination; they count only when an action title names the object or NPC.
+- **Kind 4 gossip edges carry their option**: `bot_travel_edge.gossip_menu_id`, `gossip_option_id` (both `INT UNSIGNED NULL`, after
+  `walk_extra`; NULL on every other kind; DDL in `characters_bot_travel_schema.sql`). Resolved at compile time from the world DB:
+  `creature_template_gossip` -> `gossip_menu_option` (root menus only). The option is the one equal to / containing / contained by
+  the quoted phrase of the edge title (colour codes and a `(Quest)` prefix stripped, case/punctuation/`the` normalised; last tier:
+  all content words of one side in the other); with no quote the single option, else the best word overlap with the title.
+  Accepted only with a SmartAI `event_type 62` row for `(creature, menu, option)` whose action is 62/11/85/134, or a creature
+  `ScriptName`. Drops (counted in `dropped.tsv`; the candidate falls through to the next kind first):
+  `creature has no gossip menu`, `no matching gossip option`, `ambiguous gossip option`, `gossip option in sub-menu`,
+  `gossip option has no teleport/cast action`.
+- `report.md` groups the transit lines dropped for no spawn near the source by `data_transit.lua`'s expansion section.

@@ -25,6 +25,7 @@ The output is derived from licensed addon data: it goes to the git-ignored build
 
 from __future__ import annotations
 
+import bisect
 import importlib.util
 import json
 import math
@@ -52,6 +53,10 @@ HINT_KIND = {"portal": 1, "ship": 5, "zeppelin": 6, "tram": 7, "spell": 8, "item
 REF_TYPE = {"creature": 1, "gameobject": 2, "spell": 3, "areatrigger": 4, "item": 5}
 LIBROVER_SUB = Path("Interface/AddOns/ZygorGuidesViewer/Libs-Retail/LibRover-1.0")
 TALK_WORDS = ("talk", "tell", "choose", "gossip", "speak")
+# item 748: words of a title that never name the object or NPC it means
+TITLE_STOP = frozenset("the a an to of and on in at inside building top tent travel teleport choose leave enter back from "
+                       "into up down downstairs upstairs room tell him her it ask click talk speak use take ride walk "
+                       "select gossip".split())
 WALK_WORDS = ("walk",)
 
 
@@ -178,8 +183,110 @@ class Radii:
 
 
 class Match:
-    def __init__(self, kind, ref_type, ref_id, spell=None, dst=None, basis=""):
+    def __init__(self, kind, ref_type, ref_id, spell=None, dst=None, basis="", gossip=None):
         self.kind, self.ref_type, self.ref_id, self.spell, self.dst, self.basis = kind, ref_type, ref_id, spell, dst, basis
+        self.gossip = gossip              # kind 4: (MenuID, OptionID) the bot selects
+
+
+# --- gossip option resolution (item 748) ---------------------------------------------------------------------
+
+GOSSIP_EFFECT_ACTIONS = (62, 11, 85, 134)    # SMART_ACTION_TELEPORT, CAST, SELF_CAST, INVOKER_CAST
+GOSSIP_STOP = frozenset("a an the to of and or in on at for with by from talk tell choose gossip speak ask select take "
+                        "use go me i you your my".split())
+COLOR_RE = re.compile(r"\|c[0-9a-fA-F]{8}|\|r|\|T[^|]*\|t|\|A[^|]*\|a", re.I)
+QUEST_PREFIX_RE = re.compile(r"^\s*\((?:quest|quests|repeatable|daily|weekly|campaign)\)\s*", re.I)
+QUOTE_RES = (re.compile(r'"([^"]+)"'), re.compile(r"(?<!\w)'([^']+)'(?!\w)"))
+
+
+def gossip_norm(text):
+    t = COLOR_RE.sub("", str(text or ""))
+    t = QUEST_PREFIX_RE.sub("", t)
+    return " ".join(w for w in re.sub(r"[^0-9a-z]+", " ", t.lower()).split() if w != "the")
+
+
+def gossip_words(text):
+    return {w for w in gossip_norm(text).split() if w not in GOSSIP_STOP}
+
+
+def gossip_quote(title):
+    for rx in QUOTE_RES:
+        m = rx.search(title)
+        if m:
+            return m.group(1)
+    return None
+
+
+def gossip_hits(title, options):
+    """options: [(OptionID, OptionText, ActionMenuID)] of one menu -> the options the title names (may be several)."""
+    opts = [(o, gossip_norm(o[1])) for o in options]
+    opts = [(o, t) for o, t in opts if t]
+    if not opts:
+        return []
+    quote = gossip_quote(title)
+    if quote:
+        q, qw = gossip_norm(quote), gossip_words(quote)
+        hit = [o for o, t in opts if t == q] or [o for o, t in opts if q in t or t in q]
+        if not hit and qw:           # last tier: every content word of the quote is in the option (or the reverse)
+            hit = [o for o, t in opts if qw <= gossip_words(t) or (gossip_words(t) and gossip_words(t) <= qw)]
+        return hit
+    if len(opts) == 1:
+        return [opts[0][0]]
+    tw = gossip_words(title)
+    score = [(len(tw & gossip_words(t)), o) for o, t in opts]
+    best = max(sc for sc, _ in score)
+    return [o for sc, o in score if sc == best] if best else []
+
+
+def gossip_resolve(facts, entry, title):
+    """The (MenuID, OptionID) a bot selects on creature `entry` for an edge titled `title`, or a drop reason."""
+    menus = facts.gossip_menus.get(entry)
+    if not menus:
+        return "creature has no gossip menu"
+    scripted = entry in facts.script_names
+    reasons = []
+    found = []
+    for menu in menus:
+        hits = gossip_hits(title, facts.gossip_options.get(menu, ()))
+        if not hits:
+            # a match only in a sub-menu (<= 2 levels below the root menu) is not reachable by one select
+            sub = [a for _, _, a in facts.gossip_options.get(menu, ()) if a and a != menu]
+            sub += [a2 for a in list(sub) for _, _, a2 in facts.gossip_options.get(a, ()) if a2 and a2 != menu]
+            reasons.append("gossip option in sub-menu" if any(gossip_hits(title, facts.gossip_options.get(a, ()))
+                                                              for a in sub) else "no matching gossip option")
+            continue
+        good = [(menu, o[0]) for o in hits
+                if scripted or facts.gossip_actions.get((entry, menu, o[0]), set()) & set(GOSSIP_EFFECT_ACTIONS)]
+        if not good:
+            reasons.append("gossip option has no teleport/cast action")
+        found += good
+    if len(found) == 1:
+        return found[0]
+    if found:
+        return "ambiguous gossip option"
+    for r in ("gossip option has no teleport/cast action", "gossip option in sub-menu"):
+        if r in reasons:
+            return r
+    return reasons[0]
+
+
+def title_words(text):
+    return {w for w in re.findall(r"[a-z']+", text.lower().replace("\\n", " ")) if w not in TITLE_STOP and len(w) > 2}
+
+
+ACTION_VERBS = ("click", "talk", "speak", "use", "take", "ride", "walk", "enter", "jump", "go", "fly", "step", "board")
+
+
+def name_matches(title, name):
+    """Item 748: an action title ('Click the Portal to X') names its object or NPC, which must share a word with it; an
+    untitled edge or a title that is no action ('You must be at least 10 ...') relies on its teleport check."""
+    first = (re.findall(r"[a-z]+", title.lower()) or [""])[0]
+    return first not in ACTION_VERBS or bool(title_words(title) & title_words(name or ""))
+
+
+def names_object(title, name):
+    """Item 748: an action title that shares a word with the name - what a C++-scripted teleport needs to count."""
+    first = (re.findall(r"[a-z]+", title.lower()) or [""])[0]
+    return first in ACTION_VERBS and bool(title_words(title) & title_words(name or ""))
 
 
 def spell_reaches(facts, spell, dmap, dx, dy, radius):
@@ -210,31 +317,46 @@ class Matcher:
         tl = title.lower()
         cands = {"go": [], "click": [], "gossip": [], "trig": []}
         rejected = 0                     # facts near the source whose teleport target is elsewhere
+        no_teleport = 0                  # item 748: objects / clicks with no spell, or a spell with no target
+        misnamed = 0                     # item 748: candidates whose name shares no word with the title
+        gossip_why = {}                  # item 748: reason a gossip creature near the source was rejected -> distance
         for d, (entry, spell) in self.f.gameobjects.near(sm, sx, sy, radius):
-            if spell:
-                ok = spell_reaches(self.f, spell, dm, dx, dy, r.dst)
-                if ok is False:
-                    rejected += 1
-                    continue
+            ok = spell_reaches(self.f, spell, dm, dx, dy, r.dst) if spell else None
+            if ok is False:
+                rejected += 1
+                continue
+            if ok is None and not (spell in self.f.spell_scripts and names_object(title, self.f.go_names.get(entry))):
+                no_teleport += 1          # a C++ spell script counts only for an object the action title names
+                continue
+            if not name_matches(title, self.f.go_names.get(entry)):
+                misnamed += 1
+                continue
             cands["go"].append((d, Match(1, REF_TYPE["gameobject"], entry, spell, None, "gameobject")))
         for d, (entry, flags, spells) in self.f.creatures.near(sm, sx, sy, radius):
             if "spellclick" in flags:
-                chosen, verified = None, False
                 known = [s for s in spells if self.f.spell_targets.get(s)]
-                if known:
-                    for s in known:
-                        if spell_reaches(self.f, s, dm, dx, dy, r.dst):
-                            chosen, verified = s, True
-                            break
-                    if not verified:
+                chosen = next((s for s in known if spell_reaches(self.f, s, dm, dx, dy, r.dst)), None)
+                if chosen is None and not known and names_object(title, self.f.npc_names.get(entry)):
+                    chosen = next((s for s in spells if s in self.f.spell_scripts), None)
+                if chosen is None:
+                    if known:
                         rejected += 1
-                        continue
-                else:
-                    chosen = spells[0] if spells else None
-                cands["click"].append((d, Match(2, REF_TYPE["creature"], entry, chosen, None,
-                                                "spellclick creature" + ("" if verified else " (click spell not in DB)"))))
+                    else:
+                        no_teleport += 1
+                    continue
+                if not name_matches(title, self.f.npc_names.get(entry)):
+                    misnamed += 1
+                    continue
+                cands["click"].append((d, Match(2, REF_TYPE["creature"], entry, chosen, None, "spellclick creature")))
             elif "gossip" in flags and any(w in tl for w in TALK_WORDS):
-                cands["gossip"].append((d, Match(4, REF_TYPE["creature"], entry, None, None, "gossip creature")))
+                g = gossip_resolve(self.f, entry, title)
+                if isinstance(g, str):
+                    gossip_why.setdefault(g, d)
+                elif not (names_object if entry in self.f.script_names else name_matches)(title, self.f.npc_names.get(entry)):
+                    misnamed += 1                 # a C++ gossip script counts only for an NPC the action title names
+                else:
+                    cands["gossip"].append((d, Match(4, REF_TYPE["creature"], entry, None, None, "gossip creature",
+                                                     gossip=g)))
         for d, (tid, extent, tm, tx, ty) in self.f.triggers.near(sm, sx, sy, radius + 60.0):
             if d > extent + r.trigger_slack + (radius if hint == "dungeon" else 0.0):
                 continue
@@ -256,9 +378,15 @@ class Matcher:
                 return min(cands[key], key=lambda t: t[0])[1]
         if dst_unknown:
             return "no areatrigger/portal near the dungeon entrance"
+        if gossip_why:
+            return min(gossip_why, key=gossip_why.get)
+        if misnamed:
+            return "no object/NPC near source whose name matches the title"
         if rejected:
             return "portal fact near source, but its teleport target is elsewhere"
-        return "no gameobject/creature/areatrigger near source"
+        if no_teleport:
+            return "object/click near source has no teleport (no spell, or a spell with no target)"
+        return NO_SPAWN
 
     def trigger_chain(self, mid, landing, S, Dst):
         """Item 703: a trigger into an intermediate map `mid` (the Deeprun Tram's 369), landing at `landing`, that is
@@ -330,7 +458,7 @@ class Row:
                  "title", "src_line", "gate_id", "content_key", "taxi_src", "taxi_dst", "key_text", "gate_src",
                  "src_ui", "src_floor", "dst_ui", "dst_floor", "src_z", "dst_z", "title_btoa", "src_radius",
                  "dst_radius", "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode",
-                 "region_tag", "walk_extra")
+                 "region_tag", "walk_extra", "gossip_menu_id", "gossip_option_id")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -567,6 +695,8 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         row = Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
                   ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
                   cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text)
+        if m.gossip:
+            row.gossip_menu_id, row.gossip_option_id = m.gossip
         annotate_ends(row, resolver, e.src, None if (dst_unknown or m.dst) else e.dst)
         rows.append(row)
         stats["emitted_kind:%d" % kind] += 1
@@ -1053,7 +1183,7 @@ SIDE_COLS = {
 }
 WALK_EDGE_COLS = ("src_uimap", "src_floor", "dst_uimap", "dst_floor", "title_btoa", "src_radius", "dst_radius",
                   "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode", "region_tag",
-                  "walk_extra")
+                  "walk_extra", "gossip_menu_id", "gossip_option_id")
 
 
 def emit_sql(rows, gate_rows, path, side=None):
@@ -1086,7 +1216,7 @@ def emit_sql(rows, gate_rows, path, side=None):
             s = r.src
             extra = (r.src_ui, r.src_floor, r.dst_ui, r.dst_floor, r.title_btoa, r.src_radius, r.dst_radius,
                      r.src_indoors, r.dst_indoors, r.src_regionradius, r.dst_regionradius, r.walk_mode, r.region_tag,
-                     r.walk_extra)
+                     r.walk_extra, r.gossip_menu_id, r.gossip_option_id)
             chunk.append("(%d,%d,%s,%s,%s,%s,%d,%s,%s,%s,%d,%d,%s,%d,%d,%s,%s,%s,%s,%s,%s,%s,%s)" % (
                 n, r.kind,
                 sql_value(s[0]) if s else "NULL", sql_value(s[1]) if s else "NULL", sql_value(s[2]) if s else "NULL",
@@ -1177,6 +1307,12 @@ ALTER TABLE `bot_travel_edge`
   ADD COLUMN `walk_mode` VARCHAR(16) NULL,
   ADD COLUMN `region_tag` VARCHAR(64) NULL,
   ADD COLUMN `walk_extra` TEXT NULL;
+
+-- item 748: kind 4 (gossip) edges carry the (MenuID, OptionID) the bot selects on the NPC, resolved at compile time
+-- from creature_template_gossip + gossip_menu_option (NULL on every other kind).
+ALTER TABLE `bot_travel_edge`
+  ADD COLUMN `gossip_menu_id` INT UNSIGNED NULL AFTER `walk_extra`,
+  ADD COLUMN `gossip_option_id` INT UNSIGNED NULL AFTER `gossip_menu_id`;
 
 -- LibRover basenodes.advanced REGION rows (Region.lua New/Contains/HasGreenBorder); polygon/greenborders/extra are JSON text.
 CREATE TABLE IF NOT EXISTS `bot_travel_region` (
@@ -1306,6 +1442,11 @@ def report_text(summary):
     out.append("## Dropped / skipped, by reason")
     for r, n in s["drop_reasons"].most_common():
         out.append(f"- {n}  {r}")
+    out.append("")
+    out.append("## Transit lines with no spawn near the source, by expansion")
+    out.append("| section | dropped |")
+    out.append("|---|---|")
+    out += [f"| {name} | {n} |" for name, n in s.get("no_spawn_sections", ())]
     out.append("")
     out.append("## World-DB gaps by class")
     out.append("| class | dropped |")
@@ -1516,6 +1657,7 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         "pin_line": pin_line, "collisions": collisions, "shared_keys": shared,
         "const_hits": const_hits,
         "walk": walk_summary(stats, rows, side, no_db),
+        "no_spawn_sections": no_spawn_by_section(drops, transit_sections(Path(libdir) / "data_transit.lua")),
     }
     (outdir / "report.md").write_text(report_text(summary), encoding="utf-8")
     with open(outdir / "dropped.tsv", "w", encoding="utf-8") as fh:
@@ -1603,6 +1745,40 @@ def check_routes(route_dir, rows, side, drops=(), radius=ROUTE_RADIUS):
                     lines.append(f"UNRESOLVED {case_id} hop{i} {side_name} {m} {x:.1f} {y:.1f} nearest="
                                  + ("none" if best is None else f"{best:.0f}") + "yd")
     return resolved, known, total, lines
+
+
+# item 748: data_transit.lua's expansion headers ('-----     MIDNIGHT     -----', '-- KALIMDOR --'); sub-zone headers use
+# the same shapes, so a section is a header with one of these names; a column-0 one (BOATS AND ZEPPELINS) is not split
+# by the expansion names under it.  A name Zygor adds later counts under the section before it.
+SECTION_RE = re.compile(r"^(\t?)-{2,}\s+([A-Z][A-Z0-9 ,'&/().:-]*?)\s+-{2,}\s*$")
+SECTIONS = frozenset((
+    "PORTALS", "TEMPORARY EVENT PORTALS", "MIDNIGHT", "LEGION REMIX", "THE WAR WITHIN", "DRAGONFLIGHT", "SHADOWLANDS",
+    "KALIMDOR", "EASTERN KINGDOMS", "OUTLAND", "NORTHREND", "PANDARIA", "DRAENOR", "THE MAELSTROM", "BROKEN ISLES",
+    "ORDER HALLS", "KUL TIRAS", "ZANDALAR", "BFA WARFRONTS", "ALLIED RACES", "BOATS AND ZEPPELINS", "TELEPORT TARGETS"))
+NO_SPAWN = "no gameobject/creature/areatrigger near source"
+
+
+def transit_sections(path):
+    """[(first line, section name)] of data_transit.lua, in file order."""
+    out, top = [(1, "PORTALS")], False
+    for n, line in enumerate(Path(path).read_text(encoding="utf-8", errors="replace").splitlines(), 1):
+        m = SECTION_RE.match(line)
+        if not m or m.group(2) not in SECTIONS or (top and m.group(1)) or m.group(2) == out[-1][1]:
+            continue
+        top = not m.group(1)
+        out.append((n, m.group(2)))
+    return out
+
+
+def no_spawn_by_section(drops, sections):
+    """Item 748: the transit lines dropped for no spawn near the source, per expansion section."""
+    starts = [a for a, _ in sections]
+    c = Counter()
+    for d in drops:
+        m = re.match(r"data_transit\.lua:(\d+)", d[3] or "")
+        if m and d[0] == NO_SPAWN:
+            c[sections[max(0, bisect.bisect_right(starts, int(m.group(1))) - 1)][1]] += 1
+    return [(name, c[name]) for _, name in sections if c[name]]
 
 
 def re_group(reason):

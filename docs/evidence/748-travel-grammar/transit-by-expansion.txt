@@ -1,0 +1,21 @@
+section                          lines compiled no-object gate-false other
+Midnight                            30        1        27          0     2
+Legion Remix                         2        0         0          2     0
+The War Within                      36       10        25          0     1
+Dragonflight                        39       18        17          0     4
+Shadowlands                        118       12        48         53     5
+Kalimdor                            69       39        24          3     3
+Eastern Kingdoms                    68       31        26          3     8
+Outland                              7        7         0          0     0
+Northrend                           10        6         4          0     0
+Pandaria                            27        5        20          2     0
+Draenor                             10        1         5          2     2
+The Maelstrom                        4        3         1          0     0
+Broken Isles                        54        3        34          7    10
+Order halls                         60        1        52          0     7
+Kul Tiras                           11        5         6          0     0
+Zandalar                            17        1        12          4     0
+BfA warfronts                        1        0         1          0     0
+Allied races                        16        6         8          0     2
+Boats and zeppelins                 39       38         1          0     0
+Teleport targets/class spells       17        0         0         17     0
