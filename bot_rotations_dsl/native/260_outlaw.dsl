@@ -36,9 +36,9 @@ when knows(13750) and self_level >= 10 and ready(13750) and in_combat and not ow
 # step 12: 271877 Blade Rush
 when knows(271877) and self_level >= 10 and ready(271877) and in_combat and not own_aura_up(271877) and not weapon_imbued(271877) and not poison_class_up(271877) and not heal_not_needed(271877) and not dot_still_running(271877) -> cast 271877
 # step 13: 315341 Between the Eyes
-when knows(315341) and self_level >= 17 and ready(315341) and in_combat and not own_aura_up(315341) and not weapon_imbued(315341) and not poison_class_up(315341) and not heal_not_needed(315341) and not dot_still_running(315341) -> cast 315341
+when knows(315341) and self_level >= 17 and ready(315341) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(315341) and not weapon_imbued(315341) and not poison_class_up(315341) and not heal_not_needed(315341) and not dot_still_running(315341) -> cast 315341
 # step 14: 196819 Eviscerate
-when knows(196819) and self_level >= 10 and ready(196819) and in_combat and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
+when knows(196819) and self_level >= 10 and ready(196819) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
 # step 15: 51690 Killing Spree
 when knows(51690) and self_level >= 10 and ready(51690) and in_combat and not own_aura_up(51690) and not weapon_imbued(51690) and not poison_class_up(51690) and not heal_not_needed(51690) and not dot_still_running(51690) -> cast 51690
 # step 16: 185763 Pistol Shot

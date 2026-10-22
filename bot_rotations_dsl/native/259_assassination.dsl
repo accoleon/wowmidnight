@@ -32,17 +32,17 @@ when knows(360194) and self_level >= 10 and ready(360194) and in_combat and not 
 # step 10: 385627 Kingsbane
 when knows(385627) and self_level >= 10 and ready(385627) and in_combat and not own_aura_up(385627) and not weapon_imbued(385627) and not poison_class_up(385627) and not heal_not_needed(385627) and not dot_still_running(385627) -> cast 385627
 # step 11: 196819 Eviscerate
-when knows(196819) and self_level >= 10 and ready(196819) and in_combat and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
+when knows(196819) and self_level >= 10 and ready(196819) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
 # step 12: 315496 Slice and Dice
-when knows(315496) and self_level >= 9 and ready(315496) and in_combat and not own_aura_up(315496) and not weapon_imbued(315496) and not poison_class_up(315496) and not heal_not_needed(315496) and not dot_still_running(315496) -> cast 315496
+when knows(315496) and self_level >= 9 and ready(315496) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(315496) and not weapon_imbued(315496) and not poison_class_up(315496) and not heal_not_needed(315496) and not dot_still_running(315496) -> cast 315496
 # step 13: 1943 Rupture
-when knows(1943) and self_level >= 13 and ready(1943) and in_combat and not own_aura_up(1943) and not weapon_imbued(1943) and not poison_class_up(1943) and not heal_not_needed(1943) and not dot_still_running(1943) -> cast 1943
+when knows(1943) and self_level >= 13 and ready(1943) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(1943) and not weapon_imbued(1943) and not poison_class_up(1943) and not heal_not_needed(1943) and not dot_still_running(1943) -> cast 1943
 # step 14: 8676 Ambush
 when knows(8676) and self_level >= 7 and ready(8676) and in_combat and not own_aura_up(8676) and not weapon_imbued(8676) and not poison_class_up(8676) and not heal_not_needed(8676) and not dot_still_running(8676) -> cast 8676
 # step 15: 703 Garrote
 when knows(703) and self_level >= 11 and ready(703) and in_combat and not own_aura_up(703) and not weapon_imbued(703) and not poison_class_up(703) and not heal_not_needed(703) and not dot_still_running(703) -> cast 703
 # step 16: 1247227 Crimson Tempest
-when knows(1247227) and self_level >= 10 and ready(1247227) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 1247227 victim
+when knows(1247227) and self_level >= 10 and ready(1247227) and victim and in_combat and power(4) >= max_power(4) - 1 and target_enemies_within(10) >= 2 -> cast 1247227 victim
 # step 17: 51723 Fan of Knives
 when knows(51723) and self_level >= 19 and ready(51723) and in_combat and not own_aura_up(51723) and not weapon_imbued(51723) and not poison_class_up(51723) and not heal_not_needed(51723) and not dot_still_running(51723) -> cast 51723
 # step 18: 1752 Sinister Strike

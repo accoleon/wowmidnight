@@ -30,7 +30,7 @@ when knows(426591) and self_level >= 10 and ready(426591) and in_combat and not 
 # step 9: 185313 Shadow Dance
 when knows(185313) and self_level >= 22 and ready(185313) and in_combat and not own_aura_up(185313) and not weapon_imbued(185313) and not poison_class_up(185313) and not heal_not_needed(185313) and not dot_still_running(185313) -> cast 185313
 # step 10: 196819 Eviscerate
-when knows(196819) and self_level >= 10 and ready(196819) and in_combat and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
+when knows(196819) and self_level >= 10 and ready(196819) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
 # step 11: 197835 Shuriken Storm
 when knows(197835) and self_level >= 11 and ready(197835) and in_combat and not own_aura_up(197835) and not weapon_imbued(197835) and not poison_class_up(197835) and not heal_not_needed(197835) and not dot_still_running(197835) -> cast 197835
 # step 12: 185438 Shadowstrike
@@ -38,8 +38,8 @@ when knows(185438) and self_level >= 10 and ready(185438) and in_combat and not 
 # step 13: 1752 Sinister Strike
 when knows(1752) and self_level >= 10 and ready(1752) and in_combat and not own_aura_up(1752) and not weapon_imbued(1752) and not poison_class_up(1752) and not heal_not_needed(1752) and not dot_still_running(1752) -> cast 1752
 # step 14: 280719 Secret Technique
-when knows(280719) and self_level >= 25 and ready(280719) and in_combat and not own_aura_up(280719) and not weapon_imbued(280719) and not poison_class_up(280719) and not heal_not_needed(280719) and not dot_still_running(280719) -> cast 280719
+when knows(280719) and self_level >= 25 and ready(280719) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(280719) and not weapon_imbued(280719) and not poison_class_up(280719) and not heal_not_needed(280719) and not dot_still_running(280719) -> cast 280719
 # step 15: 319175 Black Powder
-when knows(319175) and self_level >= 14 and ready(319175) and in_combat and not own_aura_up(319175) and not weapon_imbued(319175) and not poison_class_up(319175) and not heal_not_needed(319175) and not dot_still_running(319175) -> cast 319175
+when knows(319175) and self_level >= 14 and ready(319175) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(319175) and not weapon_imbued(319175) and not poison_class_up(319175) and not heal_not_needed(319175) and not dot_still_running(319175) -> cast 319175
 # step 16: 114014 Shuriken Toss
 when knows(114014) and self_level >= 16 and ready(114014) and in_combat and not own_aura_up(114014) and not weapon_imbued(114014) and not poison_class_up(114014) and not heal_not_needed(114014) and not dot_still_running(114014) -> cast 114014
