@@ -27,7 +27,7 @@ Only **Zygor** guides are compiled by default (`--source zygor`). RestedXP
 (`--source rxp` / `all`) is a speed-runner route set the bots do not use; Zygor gives explicit NPC/quest/objective ids that the runtime needs.
 
 `compile_guides.py --help` is the option reference (`--kind`, `--source`, `--dbc`, `--coverage`,
-`--sql`, `--allow-unresolved`, `--check-report`, ...).
+`--sql`, `--allow-unresolved`, `--check-report`, `--scripted-events-report`, ...).
 
 Outputs:
 
@@ -456,6 +456,40 @@ points against the nearest spawn of the quest's creature starter/ender on the co
 counts within 5/15/50/150 yd; givers spawned only on other maps are listed, Zygor's map is kept);
 (ii) kill/talk creature or click object against its nearest spawn on that map (outliers > 150 yd,
 report only).
+
+**Scripted-event steps** (`--scripted-events-report`; SELECT-only through `--db`, reads the DB2s through `--dbc` and
+the C++ scripts under `--tc-src`, default the main checkout's `trinitycore/src` found through git so a worktree
+works; written to `<out>/scripted-events.txt`). Some steps cannot be done by acting on what they name: the quest
+credit arrives through a scripted event the bot must start, hold through and only then act on. "Watch the
+dialogue" is only a hint (it is flavour on most talk steps); the decision is server data. A step with a `|q Q/N`
+goal (or a `use` row on a quest with no objectives) is a candidate when the credit is a proxy: the quest has no
+`quest_objectives` rows, or objective N (monster, item, gameobject, talkto) has an ObjectID the step does not
+name (a named creature's KillCredit1/2 counts as naming it; an item objective is met by a named item, creature
+or object). A `use` whose item spell is itself the credit (KILL_CREDIT 90/134 for the ObjectID, QUEST_COMPLETE 16)
+is not an event. Each candidate resolves, with nothing committed as a table, to four fields on its `routes.jsonl`
+records (never `routes.sql`: the table has no column for them) plus `event_ref`, the place the hold was read:
+
+* `event_trigger`: `use:<item>` (the step's use row), `talk:<npc>` / `click:<go>` (the step's rows), or
+  `areatrigger:<id>` (a DB2 AreaTrigger on the step's map whose box/sphere holds the step's resolved world point,
+  tested in 2D the way `Position::IsWithinBox` does, and that has `areatrigger_scripts` or SmartAI source_type 2
+  rows); `unknown` when none applies.
+* `event_hold_ms` + `event_hold_src`: `smartai` (the timed action list the trigger's smart rows start, delays
+  `event_param1` summed, nested lists added; a random list is unresolved), `conversation` (a smart
+  `CREATE_CONVERSATION`: `conversation_template` -> the `ConversationLine` chain, each line its
+  `BroadcastTextDuration` + `AdditionalDuration`), `cpp` (the named script: from the hook the trigger reaches -
+  an areatrigger's `OnTrigger` -> the `->AI()->SetGUID/DoAction/SetData` it calls on the creature whose
+  ScriptName struct is found by entry, or a gossip/quest hook of the talked-to creature or clicked object - follow
+  `ScheduleEvent(X, delay)` through the `case X:` blocks summing the delays, `5s`, `8s + 500ms`, `Seconds(n)`,
+  `Milliseconds(n)`, until the block that ends the scene: `SetImmuneToAll(false)`, `AttackStart(`, a cast of the
+  credit spell, a vehicle eject; a branch, loop, repeat, random delay or non-literal delay is `unresolved`), `none`
+  (a resolved trigger with no scene) or `unresolved` (`event_hold_ms` is null; `event_ref` says why).
+* `event_end`: `vehicle_exit` (the item's spell summons a creature with a VehicleId), `targets_attackable` (a
+  creature the step kills has IMMUNE_TO_PC 0x100 or NOT_SELECTABLE 0x2000000 in `unit_flags`, or no static
+  `creature` spawn), `credit`.
+
+The report lists the candidate count (resolved vs unresolved, and the actionable ones: hold > 0 or end !=
+credit), counts by trigger kind, hold_src and end, then one line per candidate (guide, step, quest/objective,
+trigger, hold_ms, hold_src with its smart list or file:line, end, why it is a candidate).
 
 Tests (offline; pytest + hypothesis): `tools/guide-compiler/tests/selftest.sh` (runs `test_item505.py` and
 `test_item508.py`; each also runs alone with `uv run --script`).
