@@ -43,7 +43,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OB
       GIT_COMMON_DIR GIT_PREFIX GIT_CEILING_DIRECTORIES
 
 # bun runs the `.ts`/`.mjs` suites and `guards.mjs`; a missing one is a hard failure, never a silent
-# pass (AGENTS.md: a check that cannot run must not look like one that passed).
+# pass: a check that cannot run must not look like one that passed.
 BUN="${BUN:-}"
 if [ -z "$BUN" ]; then
     BUN="$(command -v bun 2>/dev/null || true)"

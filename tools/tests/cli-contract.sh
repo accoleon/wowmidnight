@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# cli-contract.sh - offline contract for the CLIs the Claude Code layer names (`CLAUDE.md`).
+# cli-contract.sh - offline contract for the CLIs that are the tooling surface.
 #
 # Roadmap 383. Two failures this suite locks out:
 #

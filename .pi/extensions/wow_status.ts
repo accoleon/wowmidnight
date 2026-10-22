@@ -1,7 +1,7 @@
 /**
  * `wow_status` - the repo's live status/drift snapshot in one call, for the pi coding agent.
  *
- * Runs the probe set `AGENTS.md` used to enumerate (compose ps, `work.sh status`/`check`, the live
+ * Runs the status probe set (compose ps, `work.sh status`/`check`, the live
  * binary's `--version`, `stack.sh list`/`live`, `dev-loop.sh --status`) and returns one labelled block.
  * Every probe is read-only and a failing one is reported, not thrown - a snapshot is an answer. ONE
  * implementation: `tools/status/status` (`--quick` drops the slow bundle replay).

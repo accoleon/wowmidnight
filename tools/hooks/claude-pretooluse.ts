@@ -8,7 +8,7 @@
  *   * the noise rules (`noise-rules.ts`): a Bash command
  *     that walks the 126 GB runtime trees or streams a log is refused; a whole-file Read of a >100 KB
  *     record is refused; a whole-file Read of a big working doc gets a one-line hint.
- *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, AGENTS.md safety contract #3, wow_slice.md ownership):
+ *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, wow_slice.md ownership):
  *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
  *   * the slice guard (`slice-rules.ts`): the wow_slice `<engine>` rules as refusals - no
@@ -114,7 +114,7 @@ export function queueApprovalRefusal(cmd: string, session: string | undefined, r
   const item = Number(m[1]);
   const approved = approvals(root).filter((a) => a.item === item && (!session || a.session_id === session) && /^\s*approve/i.test(a.answer));
   if (approved.length) return undefined;
-  return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": what the run settled or did not against Done-when, any self-changed criteria or baseline issue; options Approve… / Hold / Re-brief), then queue on an "Approve…" answer (wow-roadmap skill, step 5).`;
+  return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": what the run settled or did not against Done-when, any self-changed criteria or baseline issue; options Approve… / Hold / Re-brief), then queue on an "Approve…" answer.`;
 }
 
 /** The approvals ledger is the hook's to write, never the model's. */
@@ -158,7 +158,7 @@ export function delegateRefusal(cmd: string): string | undefined {
 const SLICE_AGENT = "wow_slice";
 const TOOLING_AGENT = "wow_tooling";
 
-// Live-surface routes no subagent may take (safety contract #3; `wow_live console` is MAIN SESSION ONLY).
+// Live-surface routes no subagent may take (`wow_live console` is MAIN SESSION ONLY).
 const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
   { re: /\bobserve\s+live\s+console\b/, why: "the live console belongs to the main session" },
   { re: /\bwork\.sh\s+(?:integrate|promote)\b/, why: "integrate/promote changes the live stack and is the main session's" },
@@ -336,7 +336,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
       const live = withoutHelpSegments(cmd);
       for (const r of SUBAGENT_LIVE_ROUTES)
         if (r.re.test(live))
-          return { deny: `subagent-guard (${agent}): ${r.why} (AGENTS.md safety contract #3). Report it to the parent instead.` };
+          return { deny: `subagent-guard (${agent}): ${r.why}; the live stack is the main session's. Report it to the parent instead.` };
       if (agent === SLICE_AGENT) {
         const sr = sliceRule(cmd);
         if (sr) return { deny: refusalText(sr) };
@@ -361,7 +361,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     }
     if (!agent) return undefined;
     if (LIVE_SURFACE.test(rel))
-      return { deny: `subagent-guard (${agent}): ${rel} is a live surface (AGENTS.md safety contract #3).` };
+      return { deny: `subagent-guard (${agent}): ${rel} is a live surface; only the main session changes it, with the user's approval.` };
     // A slice owns stacks/active/<slice>/ and the raw-evidence archive, nothing else in the shared checkout.
     if (agent === SLICE_AGENT && !rel.startsWith("stacks/active/") && !/^stacks\/evidence-archive-[^/]+\//.test(rel))
       return {

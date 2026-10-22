@@ -29,8 +29,8 @@
  * run is told to read it and to save a hand-back brief (`roadmap brief set N --source handback`). The
  * run row is billed to the model's route (sonnet|haiku|opus) and carries the API-equivalent $ (`--usd`, item 576); the amortized $ still comes from quota.
  * The run uses `--permission-mode bypassPermissions` (user 2026-10-16: an allow-list miss in `-p` is a silent
- * denial the orchestrator never sees); the project PreToolUse hook still refuses what the safety contract
- * forbids, and a `wow_tooling` run is refused unless `--cwd` is a linked git worktree, so it cannot edit
+ * denial the orchestrator never sees); the project PreToolUse hook still refuses live-surface routes
+ * and live writes, and a `wow_tooling` run is refused unless `--cwd` is a linked git worktree, so it cannot edit
  * the shared checkout. The row records the exact model id and the per-model split (`result.modelUsage`),
  * the cache tokens and the denials; every denial is printed at the top of the report.
  *

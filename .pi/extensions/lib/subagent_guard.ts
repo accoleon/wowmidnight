@@ -4,7 +4,7 @@
  * such marker, so this port uses the signal the task tool itself controls: it sets `WOW_SUBAGENT=<name>`
  * in the environment of every `pi` subprocess it spawns (`.pi/extensions/task/index.ts`).
  *
- * The boundary this encodes (AGENTS.md, *Safety contract* #4): integration and promotion write the
+ * The boundary this encodes: integration and promotion write the
  * `bots` branch and rest the LIVE stack; the live worldserver console mutates live game state. All
  * three belong to the main session alone, while a slice owns `stacks/active/<slice>/` and hands its
  * branch back when it finishes.
@@ -42,7 +42,7 @@ export function subagentLiveRefusal(op: string): string | undefined {
   return (
     `\`${op}\` is a live-surface mutation and this tool is running in the **${agent}** subagent ` +
     `session, which owns one slice and nothing else. Integration and promotion are serial and belong ` +
-    `to the main session (\`AGENTS.md\`, *Safety contract* #4); hand work back instead - commit inside ` +
+    `to the main session; hand work back instead - commit inside ` +
     `\`stacks/active/<slice>/tree\` and let the main agent replay the branch.`
   );
 }

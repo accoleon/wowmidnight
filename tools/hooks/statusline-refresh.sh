@@ -2,7 +2,7 @@
 #
 # statusline-refresh.sh - compute the status-line facts and cache them (the status line itself only
 # reads the cache: it redraws often and `docker exec` costs ~0.5 s). Facts: the live worldserver's rev
-# vs the `bots` tip (safety contract #1: image == live == branch tip), the active slice stacks, the
+# vs the `bots` tip (image == live == branch tip), the active slice stacks, the
 # open roadmap items, and what the last session sweep left to act on (`session-report`, each cause
 # named with its action by sweep-attn.sh; the informational lines go to `session-info` and never raise it).
 #

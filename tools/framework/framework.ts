@@ -10,7 +10,7 @@
  * A host, not an implementation: it runs the same concern modules `wow_framework` runs
  * (`tools/framework/lib/*.ts`, whose gates are `framework/lib/guards.mjs`), with a real process
  * runner in place of the harness. `integrate` and `promote` change the live surface and are the main
- * session's (AGENTS.md safety contract #3; the Claude Code permission rules ask before them).
+ * session's (the Claude Code permission rules ask before them).
  * `integrate`/`promote` need `--item` (item 602): the roadmap items they land go integrating -> integrated /
  * promoting -> delivered, or verifying for an item with an auto plan (`roadmap transit`, item 611), so other
  * sessions see the landing in flight and cannot start it twice; a failure puts the items back where they were. `--item none` lands without touching the roadmap.

@@ -1,9 +1,8 @@
 /**
  * The one place that decides whether a live-surface mutation may be driven from the session that is
  * calling: `wow_framework op=integration.integrate` writes the `bots` branch, and
- * `op=promotion.promote` rebuilds the image and re-stands the LIVE stack. Both belong to the main session alone -
- * `AGENTS.md`, *Safety contract* #4: "no `work.sh integrate|promote` as a side effect of another task" -
- * while a slice owns `stacks/active/<slice>/` and hands its branch back through `yield`.
+ * `op=promotion.promote` rebuilds the image and re-stands the LIVE stack. Both belong to the main session alone,
+ * never a side effect of another task, while a slice owns `stacks/active/<slice>/` and hands its branch back through `yield`.
  *
  * Why this lives in the tools and not in the agent definition: an agent's `tools:` list cannot express
  * the boundary. Project custom tools (`.omp/tools/*.ts`) are auto-enabled into every unrestricted
@@ -94,7 +93,7 @@ export async function subagentLiveRefusal(
   return (
     `\`${op}\` is a live-surface mutation and this tool is running in the **${agent}** subagent ` +
     `session, which owns one slice and nothing else. Integration and promotion are serial and belong ` +
-    `to the main session (\`AGENTS.md\`, *Safety contract* #4); hand work back with \`yield\` instead - ` +
+    `to the main session; hand work back with \`yield\` instead - ` +
     `commit inside \`stacks/active/<slice>/tree\` and let the main agent replay the branch. ` +
     `\`op=report\` and \`op=check\` stay available here.`
   );

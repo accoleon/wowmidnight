@@ -1,6 +1,6 @@
 /**
  * wow_prune_slices - prune the `slice/*` branches a session is done with, and report the stacks
- * nobody owns. This is the task the AGENTS.md slice section used to describe as a rule.
+ * nobody owns.
  *
  * A slice's branch survives `./stack.sh rm` on purpose: `work.sh integrate` replays its commits
  * onto `bots`, so the branch's own sha never becomes an ancestor of `bots`, and the branch is the

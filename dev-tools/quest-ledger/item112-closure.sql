@@ -8,8 +8,7 @@
 --
 -- 215 rows / 3605 hits closed; 22 of those rows re-opened again ('NOT written off')
 -- because their head provides its own quest item (item 108's own-item path is the
--- remaining route - the negative control).  See AGENTS.md, 'the chain heads behind
--- prereq_missing', for the table and the proving queries.
+-- remaining route - the negative control).
 --
 -- Idempotent: every statement matches fixed=0 (close) / fixed=1 (re-open).
 -- ---------------------------------------------------------------------------

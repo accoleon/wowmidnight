@@ -6,7 +6,7 @@
  * duplicate observe module was deleted with item 383. This shim prepends the `live` target and
  * forwards the rest of `args` verbatim.
  *
- * The live console is the main session's (`AGENTS.md`, *Safety contract* #4): a subagent session is
+ * The live console is the main session's: a subagent session is
  * refused here (`lib/subagent_guard.ts`, marker `WOW_SUBAGENT`), the same boundary the CLI path
  * enforces with `tools/hooks/claude-pretooluse.ts`.
  *
@@ -39,7 +39,7 @@ export default function wowLiveExtension(pi: ExtensionAPI): void {
       if (agent !== undefined) {
         throw new Error(
           `the live console belongs to the main session, and this tool is running in the **${agent}** ` +
-            `subagent session, which owns one slice and nothing else (\`AGENTS.md\`, *Safety contract* #4). ` +
+            `subagent session, which owns one slice and nothing else. ` +
             `Drive your own stack with \`wow_stack\`; \`wow_live\` db/logs/ready stay available here.`,
         );
       }

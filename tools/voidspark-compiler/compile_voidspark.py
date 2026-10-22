@@ -19,7 +19,7 @@ The output is a per-spec **refusal report** (rules seen, rows
 drafted, every refusal with its reason), all-or-nothing per spec; **nothing is applied
 automatically**.
 
-The sources live inside Voidspark's 11.7 MB packaging patch, not on disk (see AGENTS.md: that repo
+The sources live inside Voidspark's 11.7 MB packaging patch, not on disk (that repo
 has no `src/` tree, and a `grep` over the patch stops at ~4 MB while its core hunks sit past line
 266k - so this reads it by line, never by grep).
 

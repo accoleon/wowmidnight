@@ -30,7 +30,7 @@ export type GuardsRun<P = unknown> = {
 };
 
 /** Run `guards.mjs <args> --json` and parse the verdict. A missing/empty stdout is an error, never a
- *  silent pass (AGENTS.md: a check that cannot run must not look like one that passed). */
+ *  silent pass: a check that cannot run must not look like one that passed. */
 export async function runGuards<P = unknown>(
   pi: Pi,
   args: string[],

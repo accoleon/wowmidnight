@@ -5,7 +5,7 @@
 # ///
 """status - one call, the repo's live status/drift snapshot.
 
-The command set `AGENTS.md` used to enumerate (compose ps, work.sh status/check, the live binary's
+The status command set (compose ps, work.sh status/check, the live binary's
 `--version`, stack.sh list/live, dev-loop --status) run together and print one labelled block, so a
 session does not re-type them and cannot disagree about which it ran. Every command is read-only, and
 a command that fails (docker down, a container gone) is reported, never fatal - a snapshot is an

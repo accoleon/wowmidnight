@@ -1,7 +1,7 @@
 /**
  * cli.ts - the ONE repo-root resolver and result shape every `.pi/extensions/wow_*.ts` shim uses.
  *
- * The CLIs are the tooling surface (`CLAUDE.md`): each `wow_*` device is only a registration shim
+ * The CLIs are the tooling surface: each `wow_*` device is only a registration shim
  * over one of them, so the vocabulary, the help and the exit codes have exactly one author - the
  * CLI. This module owns the two things a shim must not re-invent:
  *

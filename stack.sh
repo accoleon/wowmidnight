@@ -1249,7 +1249,7 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
         -e 'SELECT COUNT(*) FROM bot_guide_step' 2>/dev/null || true)"
     if [ -z "$guides" ]; then
         info "WARNING: live db (wowmidnight-db) not answering - the guide import was skipped"
-        info "WARNING:   without it a run in this slice silently uses the proximity pack finder (recipe: AGENTS.md)"
+        info "WARNING:   without it a run in this slice silently uses the proximity pack finder"
         return 1
     fi
     # Replace, never merge: the slice already holds the template's rows, and the `--insert-ignore`
