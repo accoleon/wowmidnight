@@ -35,18 +35,19 @@ JQDEF='
   def rs: c(0);
   def lab($t): c(2) + $t + rs;
   def pct($p): (if $p >= 80 then 31 elif $p >= 50 then 33 else 32 end) as $k | c($k) + ($p|tostring) + "%" + rs;
-  # ratepct: colour by the projected end-of-window rate. $resets_at is unix seconds (null -> level
-  # colour); $window/$guard are the window length and the early-window no-projection threshold.
+  # ratepct: "used%/expected%", where expected is the elapsed share of the window (the even-pace use by
+  # now), coloured by the projected end-of-window rate. $resets_at is unix seconds (null -> level colour,
+  # no expected); $window/$guard are the window length and the early-window no-projection threshold.
   def ratepct($p; $resets_at; $window; $guard):
     if $resets_at == null then pct($p)
     else (1 - (($resets_at - $now) / $window)) as $e
       | (if $e < 0 then 0 elif $e > 1 then 1 else $e end) as $e
-      | if $e < $guard then pct($p)
+      | c(2) + "/" + ($e * 100 | floor | tostring) + "%" + rs as $exp
+      | if $e < $guard then pct($p) + $exp
         else ($p / $e) as $proj
           | (if ($p >= 100 or $proj >= 100) then 31
              elif $proj > $sustain then 33 else 32 end) as $k
-          | c($k) + ($p|tostring) + "%" + rs
-            + (if $proj > $sustain then c(2) + "→~" + ($proj|floor|tostring) + "%" + rs else "" end)
+          | c($k) + ($p|tostring) + "%" + rs + $exp
         end
     end;
   def sep: c(2) + " | " + rs;
