@@ -73,10 +73,10 @@ def test_kill_row_is_unchanged_and_sql_ding_level_null():
     assert {k: v for k, v in mixed.items() if k != "order"} == {k: v for k, v in alone.items() if k != "order"}
     assert "ding_level" not in mixed
     sql = cg.step_insert_sql(1, mixed)
-    assert sql.split("(")[1].split(")")[0].split(",")[-1] == "ding_level"
+    assert sql.split("(")[1].split(")")[0].split(",")[-2:] == ["ding_level", "respawn_s"]
     assert sql.rstrip().endswith(",NULL);")
     ding_sql = cg.step_insert_sql(2, ding_rows(cg.parse_zygor_steps(G, GUIDE))[0])
-    assert "'ding'" in ding_sql and ding_sql.rstrip().endswith(",86);")
+    assert "'ding'" in ding_sql and ding_sql.rstrip().endswith(",86,NULL);")
 
 
 def test_ding_word_in_prose_is_not_a_gate():

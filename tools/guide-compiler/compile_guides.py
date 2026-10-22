@@ -410,27 +410,39 @@ def parse_zygor_goto(s):
 
 
 def parse_zygor_block(lines):
-    """The (quest_id, objective_index, coords) the lines of one `step` block share.
+    """`(pairs, first_goto, q_goto)`: what the lines of one `step` block share.
 
-    A Zygor block is one objective: `click Kurzen Cage##4154` / `|tip Upstairs ...` /
-    `Rescue Berrin Burnquill |q 26736/1 |goto Northern Stranglethorn/0 56.5,20.3`. The
-    interaction line names *what* to interact with and the objective lines carry the
-    quest, the objective index and the point - so a `click` line has none of the three
-    of its own and takes them from its siblings.
+    A Zygor block is one objective: `use the Milly's Fire Extinguisher##58362` / `|tip Use it
+    on Fires around the area.` / `Extinguish #8# Vineyard Fires |q 26391/1 |goto Northshire/0
+    54.4,78.6`. The interaction lines name *what* to do and the objective line carries the
+    quest, the objective index and the point - so an interaction line without a `|q` of its own
+    takes them from the block.
+
+    `pairs` is every `|q <quest>/<objective>` of the block in line order (duplicates kept once),
+    `first_goto` the first `|goto` of any line, `q_goto` the `|goto` of the first `|q` line that
+    has one (the point the objective is at), or None.
     """
-    quest = None
-    coords = None
+    pairs = []
+    first_goto = None
+    q_goto = None
     for s in lines:
-        if quest is None:
-            om = ZYP_QOBJ_RE.search(s)
-            if om:
-                quest = (int(om.group(1)), int(om.group(2)))
-        if coords is None:
-            coords = parse_zygor_goto(s)
-        if quest and coords:
-            break
-    qid, obj_index = quest or (None, None)
-    return qid, obj_index, coords
+        goto = parse_zygor_goto(s)
+        if first_goto is None:
+            first_goto = goto
+        om = ZYP_QOBJ_RE.search(s)
+        if om:
+            pair = (int(om.group(1)), int(om.group(2)))
+            if pair not in pairs:
+                pairs.append(pair)
+            if q_goto is None:
+                q_goto = goto
+    return pairs, first_goto, q_goto
+
+
+# The Zygor verbs whose line is bound to the block's `|q` objective when it has none of its own.
+ZYP_BIND_VERBS = ("use", "cast", "kill", "defeat", "slay", "talk", "speak", "clicknpc", "target", "click")
+# The verbs whose `##<id>` names the creature / object a bound row's respawn is read from.
+ZYP_TARGET_VERBS = ("kill", "defeat", "slay", "clicknpc", "click")
 
 
 ZYP_TALK_VERBS = ("talk", "speak", "clicknpc")
@@ -908,6 +920,15 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
             stats["dungeon_kill_marker_repointed"] += 1
 
 
+def _respawn_target(rec):
+    """`[kind, entry]` of the creature or object a row names, or None."""
+    if rec.get("npc_id"):
+        return ["creature", rec["npc_id"]]
+    if rec.get("gameobject_id"):
+        return ["object", rec["gameobject_id"]]
+    return None
+
+
 def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
     """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own)."""
     records = []
@@ -937,8 +958,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
     GUIDE_STEP_TOTAL[_k] = max(GUIDE_STEP_TOTAL.get(_k, 0), len(blocks))
 
     for order, lines, line_src in blocks:
-        # A `click` line borrows these from the block's own objective lines.
-        block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
+        # An interaction line with no `|q` of its own is bound to the block's objective.
+        block_pairs, block_coords, block_q_goto = parse_zygor_block(lines)
+        block_start = len(records)
         # Item 508: a line that is only `only if <expr>` gates the whole step block.
         block_only = [m.group(1).strip() for m in map(ZYP_STANDALONE_ONLY_RE.match, lines) if m]
         # Item 508: `ditto`/`default` expanded per line, and the `|sticky` flag (a standalone `|sticky` line
@@ -961,6 +983,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
             verb, rest = m.group(1).lower(), m.group(2)
             name = rest.split("##")[0].strip() or None
             action = None
+            verbless = False
             if verb in ("accept",):
                 action = "accept"
             elif verb in ("turnin", "turn-in"):
@@ -993,6 +1016,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
             else:
                 # a step may still carry |q <quest>/<n> and |goto without a verb
                 action = "objective"
+                verbless = verb != "target"
 
             qm = ZYP_QID_RE.search(s)
             hash_id = int(qm.group(1)) if qm else None
@@ -1021,14 +1045,21 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
                 else:
                     stats["click_steps"] += 1
                     stats["click_by_" + found] += 1
-                    # The quest/objective/point of the interaction are on the
-                    # block's objective lines, not on the click line.
-                    if qid is None:
-                        qid = block_qid
-                    if obj_index is None:
-                        obj_index = block_obj_index
-                    if coords is None:
+                    # The object's point is on the block's lines when the click line has
+                    # none (its quest/objective come from the binding below).
+                    if coords is None and not block_pairs:
                         coords = block_coords
+
+            # A use/cast/kill/talk/click line with no `|q` of its own acts for the block's
+            # objective: it takes the first `|q` pair, the objective's point when it has no
+            # `|goto`, and completes when every objective of the step is done.
+            bound = bool(block_pairs and qid is None and (
+                (action in ("kill", "talk", "use", "cast", "click") and verb in ZYP_BIND_VERBS)
+                or verb == "target"))
+            if bound:
+                qid, obj_index = block_pairs[0]
+                if coords is None:
+                    coords = block_q_goto or block_coords
 
             rec = dict(guide)
             rec.update({
@@ -1086,7 +1117,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
                     stats["home_no_coords"] += 1
             # ##<id> means different things per verb: NPC for interaction verbs,
             # item for collect/buy, and quest for accept/turnin.
-            if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay"):
+            if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay") or (verb == "target" and bound):
                 rec["npc_id"] = hash_id
                 rec["npc_name"] = name
             elif verb in ("collect", "loot", "buy", "use"):
@@ -1125,14 +1156,22 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
             # A `click` step is never dropped here: its object is its target.
             if action == "objective" and not (qid or coords or rec["npc_id"]):
                 continue
-            if qid is None and verb not in ("accept", "turnin", "turn-in"):
+            if qid is None and verb not in ("accept", "turnin", "turn-in") and not bound:
                 # Item 505: `|q 60917` with no objective index still names the quest. Filled
                 # only on a row that is kept anyway, so no row appears or disappears.
                 bq = ZYP_BARE_Q_RE.search(s)
                 if bq:
                     rec["quest_id"] = int(bq.group(1))
             # Item 508: the line's own `|only if` / `|complete` / `|future` (plus the block's).
-            rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no])
+            extra_complete = ["countremains(%d,%d) == 0" % p for p in block_pairs] if bound else ()
+            rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no],
+                                                extra_complete)
+            rec["respawn_s"] = None
+            if bound:
+                rec["bound"] = True
+                stats["bound_rows"] += 1
+            elif verbless and om and action == "objective":
+                rec["_dropq"] = True
             rec["sticky"] = 1 if (block_sticky or ZYP_STICKY_RE.search(s)) else 0
             rec["notravel"] = 1 if ZYP_NOTRAVEL_RE.search(s) else 0
             rec["travelcfg"] = travelcfg
@@ -1142,6 +1181,25 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
                 stats["include_rows"] += 1
             stats["notravel_kept"] += rec["notravel"]
             records.append(rec)
+        block_recs = records[block_start:]
+        if any(r.get("bound") for r in block_recs):
+            kept = [r for r in block_recs if not r.pop("_dropq", False)]
+            stats["dropped_q_rows"] += len(block_recs) - len(kept)
+            records[block_start:] = kept
+            # The creature / object the bound rows' respawn is read from: the row's own, else
+            # the first one a `kill` / `clicknpc` / `click` line of the step names.
+            named = None
+            for r in kept:
+                if r["raw"].split(None, 1)[0].lower() in ZYP_TARGET_VERBS:
+                    named = _respawn_target(r)
+                    if named:
+                        break
+            for r in kept:
+                if r.get("bound"):
+                    r["respawn_target"] = _respawn_target(r) or named
+        else:
+            for r in block_recs:
+                r.pop("_dropq", None)
     return records
 
 
@@ -1688,7 +1746,8 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                 world_x, world_y = world[1], world[2]
 
         # The quest/objective ids the block's own objective lines carry.
-        block_qid, block_obj_index, block_coords = parse_zygor_block(lines)
+        _pairs, block_coords, _q_goto = parse_zygor_block(lines)
+        block_qid, block_obj_index = _pairs[0] if _pairs else (None, None)
 
         shared = {
             "instance_map": instance_map,
@@ -3637,12 +3696,13 @@ def effective_only(lines):
     return [eff(i) for i in range(len(lines))]
 
 
-def line_conditions(line, block_only=(), ctx=None, only=None):
+def line_conditions(line, block_only=(), ctx=None, only=None, extra_complete=()):
     """The condition rows of one record: its line's directives plus the block's standalone `only if`.
 
     `only` replaces the line's own `|only if` texts (the `ditto`/`default` expansion, effective_only).
+    `extra_complete` are `|complete` texts ANDed in front of the line's own (a bound row's objectives).
     """
-    complete = []
+    complete = list(extra_complete)
     own = []
     for role, expr in ZYP_INLINE_COND_RE.findall(line):
         (own if role == "only if" else complete).append(expr.strip())
@@ -3900,6 +3960,114 @@ def load_creature_spawns_chunked(db_cmd, entries):
             return None
         spawns.update(got)
     return spawns
+
+
+# --- Respawn of a bound row's target -------------------------------------------------------------
+
+RESPAWN_NEAR_YARDS = 300.0
+
+
+def load_quest_objective_targets(db_cmd, quests):
+    """`quest -> [(Type, ObjectID), ...]` in the order the core lists a quest's objectives, or None.
+
+    `Quest::GetObjectives()` is loaded `ORDER BY Order, StorageIndex`; the runtime's 1-based
+    objective index (`objs[Arg2-1]`) is a position in that list.
+    """
+    out = defaultdict(list)
+    for chunk in _chunks(quests):
+        rows = _db_rows(db_cmd, "SELECT QuestID, Type, ObjectID FROM quest_objectives WHERE QuestID IN (%s) "
+                                "ORDER BY QuestID, `Order`, StorageIndex;" % ",".join(str(q) for q in chunk), 3)
+        if rows is None:
+            return None
+        for a, b, c in rows:
+            try:
+                out[int(a)].append((int(b), int(c)))
+            except ValueError:
+                continue
+    return dict(out)
+
+
+def load_spawn_times(db_cmd, table, entries):
+    """`entry -> [(map, x, y, spawntimesecs)]` from `world.creature` / `world.gameobject`, or None."""
+    spawns = defaultdict(list)
+    for chunk in _chunks(entries):
+        rows = _db_rows(db_cmd, "SELECT id, map, position_x, position_y, spawntimesecs FROM %s "
+                                "WHERE id IN (%s);" % (table, ",".join(str(e) for e in chunk)), 5)
+        if rows is None:
+            return None
+        for a, b, c, d, e in rows:
+            try:
+                spawns[int(a)].append((int(b), float(c), float(d), int(e)))
+            except ValueError:
+                continue
+    return dict(spawns)
+
+
+def respawn_wanted(records):
+    """`(quests, creature ids, object ids)` the bound rows' respawn lookup needs from the DB."""
+    bound = [r for r in records if r.get("respawn_target") or r.get("bound")]
+    quests = {r["quest_id"] for r in bound if r.get("quest_id")}
+    creatures = {t[1] for r in bound for t in [r.get("respawn_target")] if t and t[0] == "creature"}
+    objects = {t[1] for r in bound for t in [r.get("respawn_target")] if t and t[0] == "object"}
+    return quests, creatures, objects
+
+
+def respawn_seconds(spawns, map_id, x, y):
+    """MAX `spawntimesecs` of the spawns on `map_id` within RESPAWN_NEAR_YARDS (2D) of `(x, y)`,
+    else of all of them on the map; None when the entry has no spawn on the map."""
+    on_map = [s for s in spawns or () if s[0] == map_id]
+    if not on_map:
+        return None
+    near = [s for s in on_map if x is not None and y is not None
+            and math.hypot(s[1] - x, s[2] - y) <= RESPAWN_NEAR_YARDS]
+    return max(s[3] for s in (near or on_map))
+
+
+def apply_respawn(records, objectives, creature_spawns, object_spawns):
+    """Fill `respawn_s` on every bound row; returns how many rows got one.
+
+    The target is the creature / object the step names (`respawn_target`), else the ObjectID of
+    the quest objective the row is bound to when that objective is a kill (Type 0) or a game
+    object (Type 2). Inputs are `load_quest_objective_targets` / `load_spawn_times` results.
+    """
+    got = 0
+    for r in records:
+        if not r.get("bound") or r.get("map_id") is None:
+            continue
+        cands = []
+        if r.get("respawn_target"):
+            cands.append(tuple(r["respawn_target"]))
+        objs = (objectives or {}).get(r.get("quest_id")) or []
+        idx = r.get("objective_index") or 0
+        if 1 <= idx <= len(objs) and objs[idx - 1][0] in (0, 2) and objs[idx - 1][1] > 0:
+            cands.append(("creature" if objs[idx - 1][0] == 0 else "object", objs[idx - 1][1]))
+        for kind, entry in cands:
+            pool = creature_spawns if kind == "creature" else object_spawns
+            secs = respawn_seconds((pool or {}).get(entry), r["map_id"], r.get("world_x"), r.get("world_y"))
+            if secs is not None:
+                r["respawn_s"] = secs
+                got += 1
+                break
+    return got
+
+
+def load_and_apply_respawn(db_cmd, records):
+    """The DB half of `apply_respawn`; returns the row count, or None when a query failed."""
+    quests, creatures, objects = respawn_wanted(records)
+    objectives = load_quest_objective_targets(db_cmd, quests) if quests else {}
+    if objectives is None:
+        return None
+    for objs in objectives.values():
+        for typ, oid in objs:
+            if oid > 0 and typ == 0:
+                creatures.add(oid)
+            elif oid > 0 and typ == 2:
+                objects.add(oid)
+    cs = load_spawn_times(db_cmd, "creature", creatures) if creatures else {}
+    os_ = load_spawn_times(db_cmd, "gameobject", objects) if objects else {}
+    if cs is None or os_ is None:
+        return None
+    return apply_respawn(records, objectives, cs, os_)
 
 
 def nearest_on_map(spawns, map_id, x, y):
@@ -4182,6 +4350,12 @@ def report_condition_names(args):
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
     if args.source != "rxp":
         apply_locations(args, records, uimap_index)
+        if getattr(args, "db_given", False):
+            n = load_and_apply_respawn(args.db, records)
+            if n is None:
+                print("respawn_s skipped: a --db query failed", file=sys.stderr)
+            elif stats is not None:
+                stats["respawn_rows"] = n
         report_condition_names(args)
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
@@ -4289,6 +4463,10 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
             if distinct > 10:
                 print(f"    ... {distinct - 10} more distinct wording(s)")
     if stats:
+        print("step-unit binding:",
+              f"{stats['bound_rows']} bound action row(s),"
+              f" {stats['dropped_q_rows']} verb-less `|q` row(s) dropped,"
+              f" {stats['respawn_rows']} row(s) with respawn_s")
         print("click lines:",
               f"{stats['click_steps']} steps"
               f" (by id {stats['click_by_id']}, by name {stats['click_by_name']},"
@@ -4544,13 +4722,13 @@ def step_insert_sql(i, r):
     if r.get("instance_map") is None:
         # Item 746: the step's resolved UiMap (the router's destination UiMap) and its travel options.
         # Item 777: `ding_level` - the level a `ding` step grinds to (NULL on every other row).
-        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level"
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s"
+        cols += ",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level,respawn_s"
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
                  sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
-                 sqlq(r.get("ding_level")))
+                 sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")))
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

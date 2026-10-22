@@ -134,6 +134,38 @@ click/objective counts (`gameobject index: N entries`); without it the
 ids are carried as Zygor wrote them and the runtime's own `GetGameObjectTemplate`
 check is the only one.
 
+## A Zygor step is one unit
+
+A `step` is one objective: action lines (`use the Milly's Fire Extinguisher##58362`) and
+a verb-less completion line that carries the quest and the point
+(`Extinguish #8# Vineyard Fires |q 26391/1 |goto Northshire/0 54.4,78.6`). The compiler
+binds them instead of emitting each line as its own row:
+
+* **Binding.** In a step with at least one `|q <quest>/<n>`, every `use`, `cast`, `kill`,
+  `talk`/`speak`/`clicknpc`, `target` and `click` line without a `|q` of its own takes the
+  step's first `|q` pair as `quest_id`/`objective_index`, wherever the `|q` line sits.
+  Rows stay in line order.
+* **Point.** The action line's own `|goto` wins; otherwise it takes the `|goto` of the
+  step's `|q` line.
+* **Completion.** A bound row's `complete` condition is the AND of
+  `countremains(q,o) == 0` over every `|q` pair of the step, ANDed with the line's own
+  `|complete`. Its `only` condition stays the line's own.
+* **The `|q` line.** A verb-less `|q` line of a step with a bound row is not emitted. In a
+  step with no action line it stays a walk-to row. `collect N Item##id |q q/o` lines keep
+  their own row, and their pair counts for the step.
+* **`respawn_s`.** A bound row carries the longest `spawntimesecs` of its target, so the
+  runtime can wait for a respawn. The target is the creature or object the step names
+  (`kill X##id`, `clicknpc ##id`, `click ##id`, the row's own `npc_id`/`gameobject_id`), else
+  the `ObjectID` of the quest objective when its `quest_objectives.Type` is 0 (monster) or
+  2 (game object); the objective index is the position in `ORDER BY Order, StorageIndex`,
+  the order the core lists `Quest::GetObjectives()`. The value is the maximum over that
+  entry's spawns on the row's map within 300 yd of the row's point, else over all of its
+  spawns on the map. It needs `--db`; every other row, and a compile without `--db`, emits
+  NULL. The column is `bot_guide_step.respawn_s INT NULL`, added by the schema migration.
+
+The compile summary prints the bound rows, the dropped `|q` rows and the rows with
+`respawn_s`.
+
 ## Importing into the server
 
 The compiled route is loaded into the live `characters` database, where the runtime
