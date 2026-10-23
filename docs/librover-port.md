@@ -38,12 +38,12 @@ phases.
 `BotGuideCondition` (conditions evaluated on the real `Player`), and the call site `BotQuestMgr::UpdateRouteTravel`
 (the bot travels to the step's coords). The port plugs LibRover's engine into that, it does not build beside it:
 
-1. **Call sites** (shadow first, then acting): Zygor calls LibRover on every goto, so both of the
-   framework's goto sites ask `BotRouter` - `UpdateRouteTravel` (step on another map) and `LogTravelEstimate` (same
-   map, where `PickTravelMode` picks one move: walk/mount/air/taxi/hearth/portal) - state = the live bot, from = its
-   position, to = the step. Router hops carry their `bot_travel_edge` id so the existing executors can run
-   them, the search covers only executable edges, and with `Bot.Travel.Router=1` a `router shadow` line is logged
-   beside the old pick; the last step switches both sites to acting on the plan.
+1. **Call sites**: Zygor calls LibRover on every goto, so with `Bot.Travel.Router=1` both of the framework's
+   goto sites ask `BotRouter` - `UpdateRouteTravel` (step on another map) and `LogTravelEstimate` (same map) -
+   state = the live bot, from = its position, to = the step, and the bot runs the plan hop by hop
+   (`BotTravelMode::Routed`): walk/fly legs move it to each hop's end, edge hops run their executor by
+   `bot_travel_edge` id. The search covers only executable edges; reachability callers ask `BotRouter::Reach`.
+   No route stops the bot (`bot_stopped` kind `route`). `Bot.Travel.Router=0` keeps the old planner.
 2. **One condition language**: one Lua parser (`compile_guides.compile_condition`) and one spelling table
    (`COND_CALLS`: ConditionEnv, LibRover cond_env and WoW API names) for guide steps and LibRover gates; both are
    rows of `bot_condition` (owner `guide` / `travel`, content-hashed `cond_id`), evaluated by `BotGuideCondition` on
