@@ -17,6 +17,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
 | Python CLI house style | [`docs/python-tooling.md`](docs/python-tooling.md) |
+| what a bot did (structured events per bot, SQLite) | [`docs/bot-events.md`](docs/bot-events.md) |
 | quest prerequisite heads | `tools/quest-prereqs/quest-prereqs --help` |
 | unspawned quest NPCs/objects | [`tools/spawn-scout/README.md`](tools/spawn-scout/README.md) |
 
