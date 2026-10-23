@@ -3,7 +3,7 @@
 **Read section 0 first.** The goal is that bots travel the way a Zygor user
 does: the guide step decides *where*, LibRover decides *how*, with the character's real state. This document is the
 contract for the router work: the decisions, the architecture, the compiled tables, the engine map, the pricing terms,
-the overlay, the ban/defect rules and the open questions.
+the overlay, the hop-failure rules and the open questions.
 
 Reference notation: `E:` =
 `client/_retail_/Interface/AddOns/ZygorGuidesViewer/Libs/LibRover-1.0/` (engine), `T:` = `.../Libs/LibTaxi-1.0/`,
@@ -50,9 +50,9 @@ phases.
    the real Player.
 3. **Step options and map facts**: `|travelcfg`, `|notravel`, the step's UiMap; Zygor's map corrections applied
    in the compiler.
-4. **Acceptance = what bots do**: the same bots on the same slice snapshot with `Bot.Travel.Router=0` then `=1`
-   (trips started/arrived/abandoned, dead-portal loops, parked, no-fight count from `Bots.log`), then the same
-   comparison on live.
+4. **Acceptance = what bots do** with `Bot.Travel.Router=1`: on a slice, trips started/arrived/abandoned and
+   route stops from `Bots.log`, each stop traced to its cause; then the same outcomes on live. The old code is
+   incomplete, so a Router off/on comparison is no baseline.
 
 Conditions are the guide compiler's `bot_condition` rows.
 
@@ -68,11 +68,8 @@ Conditions are the guide compiler's `bot_condition` rows.
 | Bot state | the bot's real state |
 | Flight paths | compile Zygor fpath steps |
 | Data refresh | pinned, regenerate on purpose |
-| Hop failure | ban globally and report |
-| Ban trigger | deterministic failures only |
-| Ban length | persisted until cleared |
-| Report sink | `bot_travel_edge_defect` |
-| Ban key | content key; cleared by a source-row change (new key) |
+| Dead hops | found by the travel compiler against the world DB; no runtime ban |
+| Hop failure | deterministic: the bot stops (`bot_stopped` kind `route`) with the edge's `src_line`; bot state: retry |
 | Scope | every trip |
 | Perf budget | synchronous, <= 2 ms p99, cached |
 | LibRover bug | overlay fix |
@@ -130,7 +127,7 @@ find them with `rg -n "CanTravelTo|EstimateTravelTime|PickTravelMode" trinitycor
 is `Bot.Travel.Router` (0 = old code, 1 = router); the old code is deleted only at cutover.
 The defect ledger of the old model is `bot_problematic_quests` (`CHAR_UPS_BOT_PROBLEM` in
 `trinitycore/src/server/database/Database/Implementation/CharacterDatabase.cpp`);
-the new `bot_travel_edge_defect` is separate, keyed by content key (section 6).
+a router hop failure is a `bot_stopped` row of kind `route` (section 6).
 
 ### Compiled tables
 
@@ -214,7 +211,7 @@ Unit = the C++ file/class that ports it. All lines are in `E:LibRover-1.0.lua` u
 | `BuildResults` `E:LibRover-1.0.lua:3954` | walks parents back from the end node | `RouterResult` |
 | `ReportPath` `E:LibRover-1.0.lua:3970` | post-processes the result (taxi runs, merged walks) | `RouterResult` |
 | `Explain` `E:LibRover-1.0.lua:5463` | human-readable route explanation | `explain` field of the route schema |
-| `DebugBanLink` `E:LibRover-1.0.lua:5567` | engine's own link ban (debug only) | model for the global ban (section 6) |
+| `DebugBanLink` `E:LibRover-1.0.lua:5567` | engine's own link ban (debug only) | not ported: dead hops are dropped at compile time (section 6) |
 
 Data structures: `E:Node.lua:30` / `E:Node.lua:52`; heap `E:NodeSetHeap.lua:20` (`CompareNodes`), `E:NodeSetHeap.lua:77`
 (`Add`), `E:NodeSetHeap.lua:93` (`RemoveCheapest`); `E:Region.lua:14` / `E:Region.lua:57` / `E:Region.lua:91`.
@@ -300,31 +297,24 @@ Zygor version pinned in the compiler).
 **World-DB gap**: the compiler drops the edge, counts it in the drop report, and a
 `local_sql_fixes` item is filed.
 
-## 6. Ban and defect
+## 6. Hop failure
 
-A hop that fails **deterministically** is banned globally and reported; a bot-state failure is retried,
-never banned.
+A dead hop (a portal or NPC TrinityCore does not spawn, a spell that does not teleport, a title that does not name
+its object) is a compile-time defect: the travel compiler drops it and reports it. At runtime there is no ban.
 
 | class | reasons | action |
 |---|---|---|
-| deterministic | no spawned object (gameobject/NPC absent), condition refusal (spell error 172, e.g. SourceType 17 level >= 58 on spell 65728), spell unavailable (128), no spell on the object, transport never arrives | ban the edge by content key, write `bot_travel_edge_defect`, persisted until cleared |
-| bot state | moving (75), cast in progress (126), combat, dead, mounted/in vehicle | retry later, no ban |
+| deterministic | no spawned object (gameobject/NPC absent), condition refusal (spell error 172, e.g. SourceType 17 level >= 58 on spell 65728), spell unavailable (128), no spell on the object, transport never arrives | the bot stops: `bot_stopped` kind `route`, reason `hop_failed`, detail = edge id, content key, `src_line`, reason; the fix goes into the compiler or its overlay |
+| bot state | moving (75), cast in progress (126), combat, dead, mounted/in vehicle | per-bot backoff, one replan; no stop |
 
-Spell result codes are 128, 129, 172, 75, 126; the router maps cast results to
-the table with an enum, and an unknown code is bot-state (never a ban) until classified (section 8).
+A replan that finds no route stops the bot with reason `no_route`. Spell result codes are 128, 129, 172, 75, 126;
+the executor maps cast results to the table with an enum, and an unknown code is bot state (never a stop) until
+classified (section 8).
 
 **Content key**: `sha256(normalize(source_text) + "|" + db_ref_type + ":" + db_ref_id)`, hex,
 first 16 characters, where `normalize` = trim, collapse runs of whitespace, drop the `{title:..}` tag. The key
-is a column `content_key` on `bot_travel_edge` (stable across two regenerates). A source-row change changes
-the key, which clears the ban without a GM command.
-
-**`bot_travel_edge_defect`** (`characters` DB, one migration with the router's schema): `content_key CHAR(16) PK`,
-`edge_id INT UNSIGNED`, `reason ENUM(...)` (the deterministic list above), `first_seen DATETIME`, `last_seen DATETIME`,
-`count INT UNSIGNED`, `last_bot_guid INT UNSIGNED`, `last_map SMALLINT UNSIGNED`, `last_detail VARCHAR(255)`,
-`banned TINYINT(1)`. A ban is loaded at start-up into the router's banned-link set and survives restarts.
-
-**Clear**: a source-row change (new key) clears a ban; there is no GM unban command. Reporting: a defect row per first failure and a count increment per later event.
-`bot_travel_edge_defect` is separate from `bot_problematic_quests`.
+is a column `content_key` on `bot_travel_edge` (stable across two regenerates); a stop's detail names it so the
+source row is found without a lookup.
 
 ## 7. Order and acceptance
 
