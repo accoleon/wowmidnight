@@ -1,0 +1,7 @@
+# Target block (roadmap item 810): like lowest_health_in_reach, but the attackers are answered
+# nearest first - the least movement, whatever their health.
+when any(attackers, true) -> engage nearest(attackers, true)
+when any(party_fights, true) -> engage nearest(party_fights, true)
+when not in_combat and self_hp_pct < 80 -> rest 80
+when any(in_the_way, true) -> engage edge(in_the_way, true)
+when any(objectives, true) -> engage edge(objectives, true)

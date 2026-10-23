@@ -99,10 +99,15 @@ TARGETS = frozenset((
 # gate is added once and both positions accept it. One rule, no per-token list.
 POINTER_GATES = frozenset(name for name, (kind, _arity) in GATES.items() if kind == "ptr")
 ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "cancel_cast"))
+# Item 810: a target block (`bot_rotations_dsl/_targeting/`) engages, rests or holds and does
+# nothing else; a ladder never engages or rests (the engine's `ParseMode`).
+TARGETING_ACTIONS = frozenset(("engage", "rest", "noop"))
 # The aggregate forms: `any` / `count` reduce to a bool / an int, while `first` *returns* the first
 # element of the set matching the expr (a unit) - which is why it is legal in target position too.
 QUANTIFIERS = frozenset(("any", "count", "first"))
-KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS | TARGETS
+# Item 810: the target blocks' rankings - shaped like `first`, an element (a unit).
+RANKINGS = frozenset(("nearest", "lowest_hp", "edge"))
+KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS | RANKINGS | TARGETS
 
 # ------------------------------------------------------------------------------------------------
 # The engine's vocabulary. Shape and names are both checked here because they are checked in
@@ -128,6 +133,8 @@ DERIVED_GATES = frozenset((
     "lowest_hp_on_map_hp_pct", "lowest_hp_on_map_guid",
     "hp", "max_hp", "hp_pct", "guid", "alive", "spell_id", "stacks", "remaining_ms",
     "duration_ms",
+    # item 810: the target blocks' element facts
+    "distance", "pack", "is_objective", "attacking_me", "level_diff",
 ))
 
 ENGINE_GATES = frozenset(GATES) | DERIVED_GATES
@@ -148,6 +155,7 @@ ENGINE_SETS = frozenset((
     "attackers", "alive_attackers", "fightable_attackers", "alive_nearby_enemies",
     "nearby_enemies", "own_auras", "target_auras",
     "party_members",                      # item 266: the member aggregate (group + self)
+    "in_the_way", "objectives", "party_fights",   # item 810: the target blocks' candidate sets
 ))
 
 # The names read off a quantifier **element** rather than the bot (`GATES[]`'s rows whose third
@@ -321,8 +329,9 @@ def tokenize(text):
 class _Parser:
     """Recursive descent over the productions above. Raises SyntaxError; never recovers."""
 
-    def __init__(self, tokens):
+    def __init__(self, tokens, targeting=False):
         self.toks, self.i = tokens, 0
+        self.targeting = targeting
 
     # -- token helpers ------------------------------------------------------------------------
     def text(self):
@@ -412,8 +421,9 @@ class _Parser:
         if self.kind() != "name":
             raise SyntaxError(f"unexpected {self.text()!r} in an expression")
         name = self.take()[1]
-        if name in QUANTIFIERS and self.text() == "(":
-            # any(<set>, <expr>) / count(<set>, <expr>) / first(<set>, <expr>).
+        if (name in QUANTIFIERS or name in RANKINGS) and self.text() == "(":
+            # any(<set>, <expr>) / count(<set>, <expr>) / first(<set>, <expr>), and item 810's
+            # nearest / lowest_hp / edge(<set>, <expr>).
             self.quantifier(name)
             return
         if self.text() == "(":
@@ -442,6 +452,19 @@ class _Parser:
 
     def action(self):
         verb = self.take()[1]
+        if self.targeting:
+            if verb not in TARGETING_ACTIONS:
+                raise SyntaxError(f"a target block only engages, rests or holds, got {verb!r} "
+                                  f"(expected one of {sorted(TARGETING_ACTIONS)})")
+            if verb == "engage":
+                self.target()
+            elif verb == "rest":
+                if self.kind() != "num" or not 1 <= int(self.text()) <= 100:
+                    raise SyntaxError(f"'rest' needs a health percentage 1..100, got {self.text()!r}")
+                self.take()
+            return
+        if verb in ("engage", "rest"):
+            raise SyntaxError(f"{verb!r} is a target-block verb, not a ladder action")
         if verb not in ACTIONS:
             raise SyntaxError(f"unknown action {verb!r} (expected one of {sorted(ACTIONS)})")
         if verb in ("noop", "cancel_cast"):
@@ -487,7 +510,7 @@ class _Parser:
         if self.kind() != "name":
             raise SyntaxError(f"expected a target, got {self.text()!r}")
         name = self.take()[1]
-        if name == "first" and self.text() == "(":
+        if (name == "first" or name in RANKINGS) and self.text() == "(":
             # `first(<set>, <expr>)` *is* an element (a unit), so the aggregate is also a target -
             # `cast 20473 first(party_members, not has_aura(53563))` (DoBeaconOfFaith).
             self.quantifier(name)
@@ -518,9 +541,10 @@ class _Parser:
                                   f"whose gate reads fewer)")
 
 
-def parse_rule(text):
-    """Parse one rule; raise SyntaxError with a message naming what did not match."""
-    _Parser(tokenize(text)).rule()
+def parse_rule(text, targeting=False):
+    """Parse one rule; raise SyntaxError with a message naming what did not match. \a targeting
+    parses a target block's rule (item 810: `engage` / `rest` / `noop`)."""
+    _Parser(tokenize(text), targeting).rule()
 
 
 # ------------------------------------------------------------------------------------------------
@@ -538,7 +562,13 @@ DIRECTIVES = {
     "hold_tank_swing": "flag",      # 0/1
     "wait_for_attack_ms": "int",    # NULL = inherit Bot.Assist.WaitForAttack
     "out_of_melee_ladder": "flag",  # 0/1
+    # Item 810: `target <situation> <block>` maps one of the target layer's situations to a block
+    # of `bot_rotations_dsl/_targeting/` - a `bot_target_strategies` row, not a column; repeatable,
+    # once per situation.
+    "target": "mapping",
 }
+# The target layer's situations (`BotTargetMgr.cpp`'s `SITUATION_NAMES`).
+SITUATIONS = ("travelling", "objective_area", "grinding")
 REQUIRED_DIRECTIVES = ("strategy", "spec")
 POLICY_DIRECTIVES = ("threat_ceiling", "threat_ceiling_aoe", "hold_tank_swing",
                      "wait_for_attack_ms", "out_of_melee_ladder")
@@ -565,6 +595,21 @@ def split_document(text):
                 continue
             value = line.split(None, 1)[1].strip() if len(line.split(None, 1)) > 1 else ""
             kind = DIRECTIVES[name]
+            if kind == "mapping":
+                parts = value.split()
+                mapping = directives.setdefault(name, {})
+                if len(parts) != 2:
+                    errors.append((lineno, line, f"{name} needs '<situation> <block>', got {value!r}"))
+                elif parts[0] not in SITUATIONS:
+                    errors.append((lineno, line, f"unknown situation {parts[0]!r} (expected one of "
+                                                 f"{list(SITUATIONS)})"))
+                elif not re.fullmatch(r"[a-z0-9_]{1,64}", parts[1]):
+                    errors.append((lineno, line, f"block name {parts[1]!r} is not [a-z0-9_]{{1,64}}"))
+                elif parts[0] in mapping:
+                    errors.append((lineno, line, f"situation {parts[0]!r} is mapped twice"))
+                else:
+                    mapping[parts[0]] = (lineno, parts[1])
+                continue
             if name in directives:
                 errors.append((lineno, line, f"duplicate directive {name!r}"))
             elif kind == "text" and name == "comment":
@@ -595,13 +640,14 @@ def split_document(text):
     return directives, rules, errors
 
 
-def parse(text):
-    """Every non-comment, non-directive line of a document -> [(line number, line, error), ...]."""
+def parse(text, targeting=False):
+    """Every non-comment, non-directive line of a document -> [(line number, line, error), ...].
+    \a targeting parses a target block (item 810)."""
     _directives, rules, errors = split_document(text)
     bad = list(errors)
     for lineno, line in rules:
         try:
-            parse_rule(line)
+            parse_rule(line, targeting)
         except SyntaxError as exc:
             bad.append((lineno, line, str(exc)))
     return sorted(bad)

@@ -24,8 +24,8 @@ GATES: dict[str, tuple[str, int]] = {
     "is_alive": ("bool", 0),
     "self_hp_pct": ("int", 0),
     "is_moving": ("bool", 0),
-    # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (health under
-    # Bot.Questing.EngageHealthPct). Lets a recovery rung tell "mounted, holding before a fight"
+    # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (a target
+    # block's `rest <pct>`, item 810). Lets a recovery rung tell "mounted, holding before a fight"
     # (recover) from "mounted, travelling" (natural regen is enough).
     "resting": ("bool", 0),
     "has_pet": ("bool", 0),
@@ -128,6 +128,12 @@ GATES: dict[str, tuple[str, int]] = {
     "under_player_attack": ("bool", 0),
 }
 
+# ---- item 810: the target blocks' bot facts (the target layer's source answers them) ----
+GATES.update({
+    "caught":                      ("bool", 0),   # a travelling bot an attacker has caught
+    "reach":                       ("int",  0),   # yd: the engage stand-off, else melee
+})
+
 # ---- item 266: Voidspark's demanded gate surface (mapper emits; engine answers) ----
 GATES.update({
     # self / bot
@@ -223,4 +229,6 @@ ELEMENT_FIELDS: frozenset[str] = frozenset((
     "is_self", "is_harmful", "role", "is_casting",
     # the element's aura / cast
     "spell_id", "stacks", "remaining_ms", "duration_ms", "dispel_type", "dispellable",
+    # item 810: a target block's candidate (the target layer's source answers them)
+    "distance", "pack", "is_objective", "attacking_me", "level_diff",
 ))

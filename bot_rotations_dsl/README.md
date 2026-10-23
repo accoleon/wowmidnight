@@ -17,6 +17,7 @@ bot_rotations_dsl/
   <strategy>/                  # the `bot_rotation_strategies.name` - `native`, `voidspark`, ...
     <spec_id>_<slug>.dsl       # one row; `spec_id` 0 is that strategy's "any" row
   _shared/                     # shared blocks (rules only), never a strategy
+  _targeting/                  # target blocks: what the target layer engages (engage/rest/noop)
     recovery.dsl               # out-of-combat recovery: Recuperate below 80 %
 ```
 
@@ -29,6 +30,11 @@ A shared-block edit changes every including row: recompile and ship them all.
 The directory name and the file's `strategy` directive must agree, and the filename's leading number
 must equal the `spec` directive — the compiler refuses a file that disagrees with its own name,
 because the name is what a reviewer reads.
+
+A strategy's `target <situation> <block>` header lines (in `native/0_any.dsl` for the defaults) map
+the target layer's situations - `travelling`, `objective_area`, `grinding` - to the blocks in
+`_targeting/`; a spec file may map its own. The ladder decides what a bot casts, the target block
+whom it fights and when it rests.
 
 ## Everything else
 

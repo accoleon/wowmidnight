@@ -329,6 +329,52 @@ block's lines (comments kept) after it. The block lives under a `_`-prefixed dir
 refused) and is checked with `dslcheck.parse`. `dslcheck.py` run alone on a spec file does not
 expand it and reports the `include` line; `compile_dsl.py` is the check for a file that includes.
 
+## Target blocks (`_targeting/`) and the `target` directive
+
+The target layer (`BotTargetMgr`) decides what an open-world questing bot
+attacks; what it plays is DSL too. A **target block** is `bot_rotations_dsl/_targeting/<block>.dsl`:
+rules only (no directive, no include), first match wins, and the only verbs are
+
+* `engage <target>` - the victim (a named target such as `attacker`, or a ranking below);
+* `rest <pct>` - stand still out of combat while health is under `<pct>` (the quest controller's rest window;
+  the ladder's recovery rungs cast Recuperate meanwhile);
+* `noop` - hold the bot this tick.
+
+A block that matches nothing **yields**: the guide step walks, waits or interacts as it always did.
+The engine keeps one fight at a time: a pick stays while it lives unless an earlier rule wants another
+or a candidate is `Bot.Target.SwitchYd` nearer, and a pick no rule matches any more is kept for
+`Bot.Target.KeepPickMs` while it stays about where it was.
+A ladder refuses `engage`/`rest`, and a block refuses every ladder verb but `noop`
+(`dslcheck.parse(text, targeting=True)`, the engine's `ParseMode::Targeting`).
+
+Its vocabulary, beside every gate a ladder has:
+
+| kind | names | what |
+|---|---|---|
+| sets | `attackers` | the live creatures attacking the bot or its pet |
+| | `party_fights` | creatures fighting a party member within `Bot.Assist.Leash` |
+| | `in_the_way` | hostile, experience-giving creatures at most `Bot.Target.MaxLevelAbove` above the bot (no elite while solo, none in another player's fight, never a creature the step itself uses, casts on or clicks) within their aggro range + `Bot.Target.AggroMargin` (capped at `Bot.Target.AggroCap`) or on the approach corridor (`Bot.Target.CorridorLength` x `CorridorHalfWidth`); for a level grind, the grind area's at-level creatures; empty while a scripted event or an escort holds the bot |
+| | `objectives` | the step's objective creatures (kill targets, item droppers; a bound group's open rows together) within 120 yd and its sticky kills within `Bot.Questing.StickyKillRadius`; empty while grinding or held |
+| rankings | `nearest(set, expr)`, `lowest_hp(set, expr)` | the matching element nearest the bot / with the least health |
+| | `edge(set, expr)` | among the matching elements within `Bot.Target.EdgeWindow` yd of the nearest, the one with the smallest `pack`, then the nearest |
+| element facts | `distance`, `pack`, `is_objective`, `attacking_me`, `level_diff` | yards from the bot; hostiles within `Bot.Target.PackRadius` of it; an objective entry; on the bot; its level minus the bot's |
+| bot facts | `caught`, `reach` | an attacker has stayed on the bot (in melee or from range) `Bot.Target.CaughtMs`, the bot is dazed, rooted or out-paced, or it is fighting a creature it engaged itself; the engage stand-off in yards, else 5 |
+
+A strategy file maps the layer's situations to blocks with one header directive per situation:
+
+```
+target objective_area lowest_health_in_reach
+target travelling avoid_unless_caught
+target grinding lowest_health_in_reach
+```
+
+Each mapping is a `characters.bot_target_strategies` row `(strategy, spec_id, situation, block,
+rules)`, emitted after that file's ladder row: a `DELETE` of the file's `(strategy, spec_id)`
+mappings, then one `INSERT` per directive, the block's text inlined. The engine resolves a bot's
+block as `(strategy, spec)`, then `(strategy, 0)`, then the same two for `Bot.Rotation.Strategy`,
+then a built-in copy of the shipped defaults. A directive naming no block in `_targeting/` refuses
+the build. The DDL is `2026_10_22_07_characters_bot_target_strategies.sql`.
+
 ## What this tool deliberately does not do
 
 * **It never talks to MySQL.** It emits SQL text; applying it is a migration's job (the pipeline). The `--check`
