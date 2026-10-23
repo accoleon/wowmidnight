@@ -183,7 +183,7 @@ def two_sessions():
     expect([ln.split()[1] for ln in s.lines("integrate")] == queued, f"order: {s.lines('integrate')} vs {queued}")
     expect(len(s.lines("promote")) == 1, f"promote count {len(s.lines('promote'))}")
     expect({"a.txt", "b.txt"} <= s.bots_files(), s.bots_files())
-    expect(s.lifecycle(1) == "delivered" and s.lifecycle(2) == "delivered", (s.lifecycle(1), s.lifecycle(2)))
+    expect(s.lifecycle(1) == "verified" and s.lifecycle(2) == "verified", (s.lifecycle(1), s.lifecycle(2)))
     expect(s.qstate(1) == "landed" and s.qstate(2) == "landed", "queue rows not landed")
     expect(len(s.lines("docker tag")) >= 1 and f"{IMG}:local {IMG}:prev" in s.lines("docker tag")[0], s.lines("docker"))
     expect(Path(s.env["NOTIFY"]).read_text().count("landed") == 2, "expected two landed notifications")
@@ -205,7 +205,7 @@ def conflict():
     log = s.rm("queue", "log", "2").stdout
     expect("replay" in log and "conflict" in log.lower(), log)
     expect(s.lifecycle(2) == "ready-for-review", s.lifecycle(2))
-    expect(s.lifecycle(1) == "delivered" and s.lifecycle(3) == "delivered", (s.lifecycle(1), s.lifecycle(3)))
+    expect(s.lifecycle(1) == "verified" and s.lifecycle(3) == "verified", (s.lifecycle(1), s.lifecycle(3)))
     files = s.bots_files()
     expect({"a.txt", "b.txt", "shared.txt"} <= files, files)
     expect(s.git("show", "bots:shared.txt") == "A", "bots kept C's shared.txt")
@@ -263,7 +263,7 @@ def lock():
     expect("waiting for the landing lock (held by pid" in w_out and "queue drain" in w_out, f"no waiting line: {w_out[:400]}")
     build_end = float(s.lines("build-end")[0].split()[1])
     expect(work_end >= build_end and work_end >= drain_end - 0.5, "manual integrate finished before the drain released")
-    expect(s.lifecycle(1) == "delivered", s.lifecycle(1))
+    expect(s.lifecycle(1) == "verified", s.lifecycle(1))
     s.done()
 
 
@@ -280,7 +280,7 @@ def rollback_bisect():
     expect("fake compile error" in s.rm("queue", "log", "2").stdout, "build log not saved")
     files = s.bots_files()
     expect({"a.txt", "c.txt"} <= files and "BREAK" not in files, files)
-    expect(s.lifecycle(2) == "ready-for-review" and s.lifecycle(1) == "delivered", "lifecycles")
+    expect(s.lifecycle(2) == "ready-for-review" and s.lifecycle(1) == "verified", "lifecycles")
     expect(len(s.lines("promote")) == 1, "one promote for the surviving heads")
     # a batch whose live watch fails: retag :prev, bots back to prev_sha, every head failed with the migrations line
     sql = "sql/updates/world/master/2026_10_18_00_world.sql"
@@ -356,7 +356,25 @@ def daemon():
     s.done()
 
 
-SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("lock", lock),
+def plan_shapes():
+    """A step that writes "Expected" before its command still runs it; a step with no "expected" of its own is
+    judged against the plan-level paragraph (never against an empty expectation)."""
+    s = Scenario("shapes")
+    s.item(1, {"a.txt": "a\n"}, plan="Expected: every step prints shape-ok.\n\n"
+           "1. Before. Expected output: `shape-ok` in the output.\n   `echo shape-ok`\n")
+    s.item(2, {"b.txt": "b\n"}, plan="Expected: the output reports a healthy status.\n\n1. Status:\n   `echo status ok`\n")
+    for n in (1, 2):
+        r = s.rm("queue", "add", str(n), "--kind", "slice", "--auto", check=False)
+        expect(r.returncode == 0, r.stderr)
+    s.drain()
+    expect(s.lifecycle(1) == "verified", f"expected-before-command item is {s.lifecycle(1)}")
+    claude = s.lines("claude")
+    expect(any("echo shape-ok" in c for c in claude) and not any("ran `` " in c for c in claude), f"claude calls: {claude}")
+    expect(any("healthy status" in c and "echo status ok" in c for c in claude), f"plan-level expectation not passed: {claude}")
+    s.done()
+
+
+SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
              ("rollback-bisect", rollback_bisect), ("daemon", daemon)]
 
 

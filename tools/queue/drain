@@ -340,18 +340,30 @@ class Drain:
         body = "\n".join(lines[1:])
         # Same split as the roadmap CLI's VPLAN_STEP_RE, which vplan check enforces (item 759).
         parts = re.split(r"(?m)^\s*(\d+)[.)]\s+", body)
+        # The plan-level "Expected ..." paragraph before step 1: the expectation of a step that states none.
+        m = re.search(r"expected[:,\s]", parts[0], re.I)
+        self.plan_expected = parts[0][m.end():].strip() if m else ""
         steps = []
         for i in range(1, len(parts) - 1, 2):
             steps.append((int(parts[i]), parts[i + 1].strip()))
         return steps   # no numbered step = nothing to run; never a prose word as a command (item 704)
 
     @staticmethod
-    def split_step(text):
+    def first_command(text):
+        fence = re.search(r"```[^\n]*\n(.*?)```", text, re.S)
+        return fence.group(1).strip() if fence else (re.search(r"`([^`\n]+)`", text) or [None, None])[1]
+
+    @staticmethod
+    def split_step(text, plan_expected=""):
+        """The step's command (the first one before its "expected") and the text the output is judged against. A
+        step that writes "Expected ..." before its command runs that command and is judged against the whole step;
+        a step with no "expected" of its own is judged against the plan-level one."""
         m = re.search(r"expected[:,\s]", text, re.I)
         head, exp = (text[:m.start()], text[m.end():]) if m else (text, "")
-        fence = re.search(r"```[^\n]*\n(.*?)```", head, re.S)
-        cmd = fence.group(1).strip() if fence else (re.search(r"`([^`\n]+)`", head) or [None, None])[1]
-        return cmd, exp.strip()
+        cmd = Drain.first_command(head)
+        if not cmd and m:
+            cmd, exp = Drain.first_command(text), text
+        return cmd, (exp.strip() or plan_expected)
 
     @staticmethod
     def mechanical(exp, rc, output):
@@ -397,7 +409,7 @@ class Drain:
             if SCHEDULED_RE.search(text):
                 scheduled.append(n)
                 continue
-            cmd, exp = self.split_step(text)
+            cmd, exp = self.split_step(text, getattr(self, "plan_expected", ""))
             if not cmd:
                 results.append((n, "", exp, 0, ""))
                 continue
