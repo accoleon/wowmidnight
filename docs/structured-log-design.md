@@ -42,9 +42,9 @@ and relog are events on it with their reason, never boundaries.
 | level | what | how it is stored |
 |---|---|---|
 | step | (character, guide, step) | a row, kept across logins and runs |
-| attempt | one try at a step: opened by (fresh, relog resume, boot resume, `.bots resume`, GM stage), ended by (done, skipped, failed + reason, route stop, given up, interrupted + why), the framework's own attempt counter at the end, the entity it targeted | a row written when it closes; events carry `attempt_id` |
-| trip | one routed trip: plan, resolved UiMaps, outcome | a row written when it closes; events carry `trip_id` |
-| hop | one hop of a trip | a row written when it closes |
+| attempt | one try at a step: opened by (fresh, relog resume, boot resume, `.bots resume`, GM stage), ended by (done, skipped, failed + reason, route stop, given up, interrupted + why), the framework's own attempt counter at the end, the entity it targeted | a row inserted when it opens and updated when it closes; events carry `attempt_id` |
+| trip | one routed trip: plan, resolved UiMaps, outcome | a row inserted when it opens and updated when it closes; events carry `trip_id` |
+| hop | one hop of a trip | a row inserted when it opens and updated when it closes |
 | event | one fact at one time (below) | the `event` table |
 
 Each attempt, trip and hop row carries the totals of the per-update accounting below over its own time. An

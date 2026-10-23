@@ -49,3 +49,4 @@ BotWedgeMgr::_known  world-thread only: World::Update -> BotMgr::Update -> BotLf
 
 # --- BotEventLog
 BotEventLog::_botsSeen  writer-thread only: BotEventLog::WriterLoop -> WriteBatch; Open() clears it in Start() before the writer thread starts and after Stop() joined it   # Open, WriteBatch
+BotEventLog::_spanStmts  writer-thread only: BotEventLog::WriterLoop -> WriteBatch prepares and caches the span statements; Close() finalizes them after Stop() joined the writer (or before it ever started)   # Close, WriteBatch

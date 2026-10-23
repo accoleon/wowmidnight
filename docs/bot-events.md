@@ -22,7 +22,15 @@ one started. A slice's file goes with the slice.
 |---|---|
 | `run` | one per server start: `run_id`, `started_ms` (UTC epoch ms), `build`, `label` |
 | `bot` | guid -> `name`, `race`, `class` |
-| `event` | `id`, `run_id`, `t` (UTC epoch ms), `guid` (NULL = not one bot), `subsystem`, `feature`, `type`, `by` (`bot` / `gm` / `framework`), `map`, `x`, `y`, `z`, `level`, `payload` (JSON) |
+| `event` | `id`, `run_id`, `t` (UTC epoch ms), `guid` (NULL = not one bot), `subsystem`, `feature`, `type`, `by` (`bot` / `gm` / `framework`), `map`, `x`, `y`, `z`, `level`, `payload` (JSON), `attempt_id`, `trip_id` (the spans open when it was written; NULL = none) |
+| `step` | one per (`guid`, `guide`, `step_index`), kept across logins and runs: `zygor_step`, `action`, `quest_id` |
+| `attempt` | one try at a step: `guid`, `step_id`, `run_id`, `opened_ms`, `opened_by` (fresh / relog_resume / boot_resume / gm_resume / gm_stage), `ended_ms`, `ended_by` (done / skipped / failed / route_stop / given_up / interrupted), `reason` (the failure reason; interrupted: logout / stage / rewind / route_end / superseded), `framework_attempts`, `target_npc`, `target_go`, `target_item` |
+| `trip` | one routed trip: `guid`, `attempt_id` (NULL = outside a step attempt), `run_id`, `trip_no`, `site`, `opened_ms`, `ended_ms`, `outcome`, `detail`, `from_uimap`, `to_uimap`, `to_map/x/y/z`, `cost_s`, `hops`, `hops_done`, `replans` |
+| `hop` | one hop of a trip: `trip_id`, `hop` (1-based), `kind`, `edge_id`, `title`, `opened_ms`, `ended_ms`, `outcome` (done / failed / trip_closed), `how` |
+
+A span row (`attempt`, `trip`, `hop`) is inserted when the span opens and updated when it closes; `ended_ms` NULL
+is a span that is still open, or one a crash or kill left open. Span ids come from a counter per table seeded from
+the file's `MAX(id)`, so an event carries its ids before the writer has inserted the row.
 
 ## Names
 
@@ -77,6 +85,16 @@ SELECT strftime('%H:%M:%f', t/1000.0, 'unixepoch') AS utc, subsystem||'.'||featu
 FROM event JOIN bot USING (guid) WHERE bot.name = 'Milton' ORDER BY t, id;
 ```
 
+One bot's steps, each step's attempts in order, each attempt's trips and each trip's hops (open spans included):
+
+```sql
+SELECT s.step_index, s.action, a.id AS attempt, a.run_id, a.opened_by, COALESCE(a.ended_by, 'OPEN') AS ended_by,
+       a.reason, t.id AS trip, COALESCE(t.outcome, CASE WHEN t.id IS NOT NULL THEN 'OPEN' END) AS trip_outcome,
+       h.hop, h.kind, COALESCE(h.outcome, CASE WHEN h.id IS NOT NULL THEN 'OPEN' END) AS hop_outcome
+FROM step s JOIN attempt a ON a.step_id = s.id LEFT JOIN trip t ON t.attempt_id = a.id LEFT JOIN hop h ON h.trip_id = t.id
+WHERE s.guid = (SELECT guid FROM bot WHERE name = 'Milton') ORDER BY a.opened_ms, a.id, t.id, h.id;
+```
+
 A step's failures across logins:
 
 ```sql
@@ -91,6 +109,10 @@ GROUP BY 1, 2, 3, 4 ORDER BY n DESC;
 ```cpp
 BotEvent("Guide", "step", "failed").Bot(bot).Str("guide", key).UInt("step", index).Str("reason", reason).Emit();
 ```
+
+A Guide step or Travel executor event carries the ids of the attempt and trip open on the bot's state:
+`.Span(state.EvAttemptId, state.EvTripId)`. `sBotEventLog->OpenAttempt` / `OpenTrip` / `OpenHop` return a new id and
+queue the row's insert; `CloseAttempt` / `CloseTrip` / `CloseHop` queue its update.
 
 `Emit()` only queues (map threads and the world thread emit concurrently); one writer thread owns the
 connection and inserts every 250 ms in one transaction. Every `BotEvent` setter is a no-op while the log is
