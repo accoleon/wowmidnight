@@ -1,0 +1,132 @@
+# Structured log: design
+
+The bot framework records what every bot does as typed rows in SQLite instead of text lines in Bots.log. This
+file is the whole design: what is built is described in [`docs/bot-events.md`](bot-events.md); each part not yet
+built is a roadmap item that points at its section here (`tools/roadmap/roadmap search 'structured-log-design'`).
+
+## Purpose and boundary
+
+- The log exists to troubleshoot and develop the bot framework: questing, travel, combat, grouping. It records
+  what the bot did and why, per bot, in the detail a reader needs to answer "what happened to this bot" with one
+  query instead of reading a shared log file.
+- Routing is never measured alone. A trip is one span inside a bot's guide step; a fight, a retreat or the step's
+  objective that interrupts it is recorded on the same timeline.
+- The code records and retrieves. Derived values are plain arithmetic over stored rows with a written definition
+  (`walking_ms` = the sum of segment durations whose activity is `walking`). Nothing in the code labels a cause,
+  gives a verdict or explains; interpretation is the reader's, and every summary number can be broken down into the
+  rows it came from.
+- It is framework code, like Bots.log: there is no external reference to validate it against. A category the
+  classifier cannot place is stored as `unclassified`, never folded into a default.
+
+## Store and writer
+
+- One SQLite file per stack (`Bot.EventLog.File`, default `/logs/bots-events.sqlite`), persistent across server
+  restarts; `run` is a column. A slice's file goes with the slice.
+- A debugging record, not world state: the binary creates its tables. `SCHEMA_VERSION` (`PRAGMA user_version`)
+  changes with the tables or with the meaning of an existing field; a new event or payload field keeps it. A file
+  written under another version is renamed `<file>.v<old>.<UTC stamp>` and a new one started.
+- Live also starts a new file when the current one is older than an age limit, and keeps a fixed number of old
+  files; both values are set from measured live size.
+- A `./check.sh` guard refuses a change to the table definitions without a `SCHEMA_VERSION` bump.
+- Concurrency: map threads and the world thread only append to an in-memory queue under a mutex; one writer thread
+  owns the only connection and inserts a batch every 250 ms in one transaction (WAL, `synchronous=NORMAL`). The
+  queue is bounded; a dropped event is counted and the count is written as `Debug.eventlog.dropped`.
+- `run` carries the build and a label a GM command sets (`counterfactual`, `fixed`), so two binaries' runs on one
+  slice sit in one file.
+
+## Record model
+
+The root is the bot character: one continuous timeline across logins, relogs and server restarts. Login, logout
+and relog are events on it with their reason, never boundaries.
+
+| level | what | how it is stored |
+|---|---|---|
+| step | (character, guide, step) | a row, kept across logins and runs |
+| attempt | one try at a step: opened by (fresh, relog resume, boot resume, `.bots resume`, GM stage), ended by (done, skipped, failed + reason, route stop, given up, interrupted + why), the framework's own attempt counter at the end, the entity it targeted | a row written when it closes; events carry `attempt_id` |
+| trip | one routed trip: plan, resolved UiMaps, outcome | a row written when it closes; events carry `trip_id` |
+| hop | one hop of a trip | a row written when it closes |
+| event | one fact at one time (below) | the `event` table |
+
+Each attempt, trip and hop row carries the totals of the per-update accounting below over its own time. An
+attempt or trip that never closed (a crash) stays an open row.
+
+## Naming
+
+`Subsystem.feature.type` for events, and, as the code and config move to it, `Bot<Subsystem>Mgr` for files and
+`Bot.<Subsystem>.<Feature>.<Key>` for config keys. A GM action on a bot is recorded under the subsystem it acts on
+with `by = 'gm'`.
+
+| subsystem | features |
+|---|---|
+| Pool | login, logout, roster, park |
+| Guide | selection, cursor, step, quest, interact |
+| Travel | plan, executor (incl. the walk watchdog), flight, navlink |
+| Combat | target, rotation, heal, spacing, retreat, avoid, rest, death, spec |
+| Group | finder (dungeon and raid finder), run, lead, pull, wipe, wedge, invite, follow |
+| Items | gear, loot, sell, repair, vendor, bags |
+| Archaeology | - |
+| Debug | eventlog, perf, wth, test |
+
+Dungeon, raid and scenario are data on Group events (instance type, size, difficulty), not names. A dungeon
+guide's steps are `Guide.step`, its nav links `Travel.navlink`, its boss fights each bot's `Combat`.
+
+Renaming config keys and code files to this scheme happens one subsystem at a time, Travel first (the routed
+executor moves out of `BotQuestMgr` into the Travel code, its keys follow).
+
+## Events
+
+Every event has the common columns `run_id`, `t` (UTC epoch ms), `guid`, `subsystem`, `feature`, `type`, `by`,
+`map`, `x`, `y`, `z`, `level`, and a JSON payload of its own fields. A call site moved to an event stops writing
+its Bots.log line. The fields of the events already written are listed in `docs/bot-events.md`.
+
+| subsystem | events (fields) |
+|---|---|
+| Pool | `login.requested` / `attached`, `logout.logout` (reason, by); `roster.enabled` / `disabled` (by), `park.parked` / `released` |
+| Guide | `selection.selected` / `history`; `cursor.resumed` / `skipped`; `step.open` / `done` / `failed` / `retry`; `quest.accepted` / `turned_in` / `reward_picked` / `given_up` / `problem` (quest, giver or ender entry, xp, reward item, reason); `interact.*` (talk, gossip, click, use: entry, guid, result) |
+| Travel | `plan.planned`; `executor.trip_open` / `hop_open` / `move` / `watchdog` / `hop_action` / `hop_failed` / `hop_done` / `replan` / `trip_close`; `flight.leg` (taxi or fly: from, to, result); `navlink.cross` (link, result) |
+| Combat | `target.situation` (from, to, step, score, block), `target.decision` (verb, entry, guid, distance, hp, rule, line, candidates); `rotation.engage` / `fight_end` (target entry, result), `rotation.cast_unverified` (spell), `rotation.spell_learned`; `retreat.start` / `end`; `spacing.step_aside`; `rest.start` / `end` (ms, hp from and to); `death.died` / `revived` / `corpse_run`; `spec.spec_set` / `talent` |
+| Group | `finder.queue` / `proposal` / `teleport`; `run.enter` / `sync` / `end` / `leave`; `lead.drive` / `anchor` / `leash` / `regroup`; `pull.pull`; `wipe.wipe` / `recover`; `wedge.wedge`; `invite.invite`; `follow.follow` |
+| Items | `loot.looted`, `sell.sold`, `bags.kept`, `gear.equipped`, `repair.repaired`, `vendor.visit` |
+| Archaeology | its current text lines as typed events |
+| Debug | `eventlog.dropped`; perf windows; `wth` queries and actions; GM commands that are not about one subsystem |
+
+## Per-update accounting
+
+Each bot update classifies what the bot is doing and adds the elapsed milliseconds to that activity, and the
+horizontal distance moved since the last update to an odometer; both are held in memory and written on the spans
+when they close. One `hypot` and a few flag checks per bot per update; nothing is written per update.
+
+Classes, the first that matches wins:
+
+| class | test |
+|---|---|
+| dead | not alive, or a ghost |
+| transit | in flight, on a taxi path, on a transport, being teleported |
+| combat | in combat |
+| retreat | the retreat state is active |
+| rest | the rest state is active |
+| cast | casting, or an interaction is open (gossip, loot, quest dialog) |
+| walking | a point movement generator is active and the bot moved this update |
+| moving_other | it moved with no point generator (a chase, a knockback, a fall) |
+| standing | none of the above, not moving |
+| unclassified | a combination the classes do not cover |
+
+Per span: ms per class, `unclassified_ms`, odometer yards, the largest single-update move (a teleport or knockback
+shows there), re-path count. Segment rows (one per change of goal, situation, target, activity or movement
+command) carry the same totals over their own time, plus the path result and the distance left along it.
+
+Breadcrumbs (`Bot.EventLog.Level = 2`): one position row every 20 yd of odometer and at each segment boundary,
+for drawing a trajectory.
+
+## Reading
+
+`tools/telemetry` reads one stack's file: a bot's timeline, a step's attempts, a trip's hops and segments, the
+arithmetic views (time per activity, path efficiency = straight-line distance / odometer, router predicted vs
+actual seconds), each with the rows it summarizes one command away. It retrieves and computes; it does not label
+causes. Plain `sqlite3 -readonly` reads the same file.
+
+## Text log migration
+
+Every bot-framework log call site becomes an event under its subsystem; a moved site stops writing text. The
+subsystems' event work moves their own sites; whatever remains afterwards (startup summaries, the core's
+login-holder lines) is moved last, and Bots.log keeps only what the framework writes before the store opens.
