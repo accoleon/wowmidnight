@@ -55,6 +55,16 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Guide.cursor.skipped` | `guide`, `n`, `now_at`, `steps` |
 | `Guide.step.failed` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `reason`, `detail`, `framework_attempts`, `then` (relog / stop) |
 | `Guide.step.retry` | `guide`, `fail_step`, `resumed_at`, `cursor_fail_step`, `framework_attempts` |
+| `Guide.step.open` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `objective`, `npc_id`, `npc_name`, `gameobject_id`, `item_id`, `from_step` (-1 = none), `step_map`, `step_x`, `step_y` - written once each time the bot's step changes |
+| `Guide.step.done` | `guide`, `step`, `zygor_step`, `ms` (since its `step.open`) |
+| `Travel.plan.planned` | `from_map/x/y/z`, `from_uimap`, `to_map/x/y/z`, `to_uimap` (the UiMaps the router resolved), `found`, `hops`, `expanded`, `ms`, `cost_s` - every router query, a trip's or not |
+| `Travel.executor.trip_open` | `trip_no`, `site`, `to_map/x/y/z`, `to_uimap`, `from_uimap`, `plan_to_uimap`, `cost_s`, `plan_len_yd`, `straight_yd` (same map), `route` (the hops) |
+| `Travel.executor.hop_open` | `trip_no`, `hop`, `hops`, `kind`, `edge_id`, `title`, `cost_s`; walk: `dst_x/y`, `z_given` (0 = none), `z_used`, `z_source` (given / vmap / grid / bot), `d2`; edge: `edge_kind` |
+| `Travel.executor.move` | `trip_no`, `hop`, `d2`, `path_found`, `path_type` (PathGenerator flags), `points`, `path_len`, `end_x/y/z`, `end_to_dst` - each MovePoint a walk hop issues |
+| `Travel.executor.watchdog` | `trip_no`, `hop`, `change` (progress / held / no_progress_5s / fired), `d2`, `best`, `best_age_ms` - written when the walk watchdog's state changes |
+| `Travel.executor.hop_action` / `hop_failed` / `hop_done` | `trip_no`, `hop`, `edge_id`, `edge_kind`, `title`; action: `summary`; failed: `reason`, `summary`, `then` (stop / backoff); done: `ms`, `how` (edge: landed / jumped / map_changed / at_dst) |
+| `Travel.executor.replan` | `trip_no`, `why`, `found`, `cost_s`, `route` |
+| `Travel.executor.trip_close` | `trip_no`, `outcome` (arrived / the abandon reason / superseded / cleared / logout), `detail`, `ms`, `hops_done`, `hops`, `replans` |
 | `Debug.eventlog.dropped` | `n`, `max_queued` (the writer's queue was full) |
 
 ## Reading it
@@ -64,7 +74,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 ```sql
 SELECT strftime('%H:%M:%f', t/1000.0, 'unixepoch') AS utc, subsystem||'.'||feature||'.'||type AS ev, by,
        json_extract(payload, '$.step') AS step, json_extract(payload, '$.reason') AS reason
-FROM event JOIN bot USING (guid) WHERE bot.name = 'Milton' ORDER BY t;
+FROM event JOIN bot USING (guid) WHERE bot.name = 'Milton' ORDER BY t, id;
 ```
 
 A step's failures across logins:
@@ -84,4 +94,6 @@ BotEvent("Guide", "step", "failed").Bot(bot).Str("guide", key).UInt("step", inde
 
 `Emit()` only queues (map threads and the world thread emit concurrently); one writer thread owns the
 connection and inserts every 250 ms in one transaction. Every `BotEvent` setter is a no-op while the log is
-off. A call site moved to an event drops its Bots.log line; a new field or event bumps `SCHEMA_VERSION`.
+off. A call site moved to an event drops its Bots.log line. `SCHEMA_VERSION` changes with the tables (a column,
+an index) or with the meaning of an existing field; a new event or a new payload field keeps it, so the file
+keeps a bot's history across builds.

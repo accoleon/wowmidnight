@@ -46,3 +46,6 @@ BotRouter::_byMap@AddNode  world-thread only: BotMgr::Initialize -> BotRouter::L
 BotWedgeMgr::_closed  world-thread only: chat command .bot wedge -> BotCommands -> MarkWedgeFixed   # MarkWedgeFixed
 BotWedgeMgr::_groups  world-thread only: World::Update -> BotMgr::Update -> BotWedgeMgr::Update   # Update
 BotWedgeMgr::_known  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # RecordWedge
+
+# --- BotEventLog
+BotEventLog::_botsSeen  writer-thread only: BotEventLog::WriterLoop -> WriteBatch; Open() clears it in Start() before the writer thread starts and after Stop() joined it   # Open, WriteBatch
