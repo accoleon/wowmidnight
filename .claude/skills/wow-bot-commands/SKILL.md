@@ -16,6 +16,12 @@ Behaviour that is not obvious from the table:
 - `create` makes a **dedicated game account** under `Bot.Test.Email`; `login` reuses `BotMgr::LoginBot`.
 - `logout` **parks** the bot (`character_bot_roster.enabled = 0`, session removed by
   `World::UpdateSessions()`) until `.bots login`.
+- `delete <botname>` erases a **roster** bot (a non-roster character is refused; `.character erase` is the
+  player path): the character, every bot row keyed by its guid (`character_bot_*`, `bot_daring`,
+  `bot_stopped`, `bot_level_history`, `bot_route_history`, `bot_fight*`) and its pool entry; the game
+  account stays for the next bot created. An online bot is logged out without a save and erased a few
+  seconds later, once its session is gone; the
+  `Bot '<name>' (...) deleted (.bots delete)` line in `Bots.log` confirms it. Use it instead of SQL.
 - `goal` persists to `character_bot_goal` (`wow-bot-goals-questing`); `rotation` persists to
   `character_bot_rotation`.
 - `teleport` on an online bot teleports it; on a parked bot it writes the row. `position` reads the live
