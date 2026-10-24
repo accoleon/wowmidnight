@@ -76,6 +76,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Travel.steer.leg` | `caller`, `dst_x/y/z`, `leg_x/y/z` (the leg's end, at most 80 yd 2D ahead), `turn_deg` (0 / ±30 / ±60), `leg`, `far`, `d2`, `path_type`, `points`, `path_len`, `leg_cause` (none = a navmesh path or TrinityCore's swim/fly line), `dst_shortcut` (the direct path's shortcut cause: none / no_navmesh / ignore_pathfinding / start_tile / dest_tile) - each leg a steered walk issues |
 | `Travel.steer.blocked` | `caller`, `dst_x/y/z`, `d2`, `legs`, `dst_shortcut`, `tries` (each refused candidate as `bearing-or-label:path_type:z:cause`), `flying`, `can_fly`, `swimming` - no candidate leg was walkable |
 | `Travel.steer.fall` | `caller`, `dst_x/y/z`, `ground_z`, `drop`, `dst_shortcut` - a bot hovering over 10 yd above the ground is dropped before it steers |
+| `Combat.target.situation` | `from`, `to` (travelling / objective_area / grinding), `step` (-1 = none), `score` (the objective-area score), `block` (the target block the new situation plays) - written when the situation changes |
+| `Combat.target.decision` | `situation`, `verb` (engage / rest / hold / yield), `rule` (the block), `line` (the block's rule that decided), `bot_hp`, `candidates` (`attackers`, `party_fights`, `in_the_way`, `objectives`); a pick: `entry`, `guid`, `name`, `distance`, `hp`, `objective`; rest: `rest_pct` - written when the situation, verb, pick or rule changes |
 | `Debug.eventlog.dropped` | `n`, `max_queued` (the writer's queue was full) |
 
 ## Reading it
@@ -113,7 +115,7 @@ GROUP BY 1, 2, 3, 4 ORDER BY n DESC;
 BotEvent("Guide", "step", "failed").Bot(bot).Str("guide", key).UInt("step", index).Str("reason", reason).Emit();
 ```
 
-A Guide step or Travel executor event carries the ids of the attempt and trip open on the bot's state:
+A Guide step, Travel executor or Combat target event carries the ids of the attempt and trip open on the bot's state:
 `.Span(state.EvAttemptId, state.EvTripId)`. `sBotEventLog->OpenAttempt` / `OpenTrip` / `OpenHop` return a new id and
 queue the row's insert; `CloseAttempt` / `CloseTrip` / `CloseHop` queue its update.
 
