@@ -70,6 +70,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Travel.executor.trip_open` | `trip_no`, `site`, `to_map/x/y/z`, `to_uimap`, `from_uimap`, `plan_to_uimap`, `cost_s`, `plan_len_yd`, `straight_yd` (same map), `route` (the hops) |
 | `Travel.executor.hop_open` | `trip_no`, `hop`, `hops`, `kind`, `edge_id`, `title`, `cost_s`; walk: `dst_x/y`, `z_given` (0 = none), `z_used`, `z_source` (given / vmap / grid / bot), `d2`; edge: `edge_kind` |
 | `Travel.executor.move` | `trip_no`, `hop`, `d2`, `path_found`, `path_type` (PathGenerator flags), `points`, `path_len`, `end_x/y/z`, `end_to_dst` - each MovePoint a walk hop issues |
+| `Travel.executor.mount` | `trip_no`, `hop`, `kind` (walk / fly), `mounted`, `d2`, `summary` - a walk/fly hop's mount attempt that cast (mounted or casting) or failed; a hop the walk covers faster, indoors or below the riding level writes nothing |
 | `Travel.executor.watchdog` | `trip_no`, `hop`, `change` (progress / held / no_progress_5s / fired), `d2`, `best`, `best_age_ms` - written when the walk watchdog's state changes |
 | `Travel.executor.hop_action` / `hop_failed` / `hop_done` | `trip_no`, `hop`, `edge_id`, `edge_kind`, `title`; action: `summary`; failed: `reason`, `summary`, `then` (stop / backoff); done: `ms`, `how` (edge: landed / jumped / map_changed / at_dst) |
 | `Travel.executor.replan` | `trip_no`, `why`, `found`, `cost_s`, `route` |
