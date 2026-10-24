@@ -1,29 +1,37 @@
 #!/usr/bin/env bash
-# selfupdate - the one orchestrator for a WoW client-patch / TrinityCore core update (item 534).
+# selfupdate - the one orchestrator for a WoW client-patch / TrinityCore core update (items 534, 851).
 #
 # Usage:
 #   tools/selfupdate/selfupdate [--dry-run] [--stop-live] [--force-extract]
 #
-# Runs, in order, each step idempotently and prints one `ok|skip|do` line per step:
+# Runs, in order, each step idempotently and prints one `ok|skip|do|stop` line per step:
+#   0 upstream         git fetch origin master in trinitycore/ (always; the extract image and the
+#                      bots base are judged against the fetched origin/master)
 #   1 client           ./client vs the Steam client build      do -> ./update-client.sh
-#   2 extract image    trinitycore/trinitycore:extract-<build> is the extract ref (default
+#   2 core gate        when an extract is due: origin/master must know the client build (a
+#                      build_info row) and bots must sit on origin/master; else `stop` + exit 3 with
+#                      the next action (wait for upstream / framework/work.sh rebase), re-run after it
+#   3 wowdb2 tables    gen_tables.py --check against bots' DataStores headers + data/dbc/enUS
+#                      do -> gen_tables.py (rewrites dev-tools/wowdb2/tables.py: commit it)
+#   4 extract image    trinitycore/trinitycore:extract-<build> is the extract ref (default
 #                      exp/mmapsfast535; EXTRACT_REF) - upstream + mapextractor_fast/mmaps_generator_fast
 #                      do -> ./build-trinitycore.sh --no-framework --rev <sha> --tag ...
-#   3 extract          data/BUILD vs the client build          do -> ./extract-client-data.sh
+#   5 extract          data/BUILD vs the client build          do -> ./extract-client-data.sh
 #                      (reflink snapshot data.pre-<old>, fast extractors, incremental mmaps from the
-#                      snapshot, DB2 layout gate, jdupes -B dedupe, fs delta reported)
-#   4 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
-# Step 2 skips whenever step 3 will (the image only serves an extract). Then prints the manual remainder:
-# the bots rebase (framework/work.sh rebase in the main checkout; `no rebase due` when
-# merge-base bots origin/master is already origin/master),
+#                      snapshot, DB2 layout gate over the step-3 tables, jdupes -B dedupe, fs delta reported)
+#   6 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
+# Step 4 skips whenever step 5 will (the image only serves an extract). Then prints the manual remainder:
+# the bots rebase when no extract forced it (framework/work.sh rebase in the main checkout; `no rebase
+# due` when merge-base bots origin/master is already origin/master), publish + the framework image,
 # update-client.sh --check for the build-specific constants, and promotion.
 #
-#   --dry-run       print the plan (the same lines, `do` meaning "would run") and change nothing
+#   --dry-run       print the plan (the same lines, `do` meaning "would run") and change nothing;
+#                   a gate `stop` is printed and the plan continues
 #   --stop-live     let the extract step stop wowmidnight-worldserver when it mounts data/
 #   --force-extract re-extract even when data/BUILD matches
 #
-# Re-running after success prints four `skip` lines. The DB template is NOT refreshed here
-# (`./stack.sh template` stays explicit - it quiesces the live stack).
+# Re-running after success prints `ok upstream` and six `skip` lines. The DB template is NOT refreshed
+# here (`./stack.sh template` stays explicit - it quiesces the live stack).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -56,6 +64,21 @@ step() {
     printf 'ok    %-16s done\n' "$name"
 }
 
+# stop <name> <message>: a gate the next action belongs to a human; --dry-run reports it and goes on
+stop() {
+    printf 'stop  %-16s %s\n' "$1" "$2"
+    [ "$DRY" = 1 ] || exit 3
+}
+
+tc="$(tree_path "$ROOT" trinitycore)"
+DS=src/server/game/DataStores
+
+# 0 upstream
+step upstream "" git -C "$tc" fetch --prune --quiet origin master
+upstream="$(git -C "$tc" rev-parse origin/master 2>/dev/null || true)"
+upshort="$(git -C "$tc" rev-parse --short=12 origin/master 2>/dev/null || echo '?')"
+base="$(git -C "$tc" merge-base bots origin/master 2>/dev/null || true)"
+
 steam_build="$(num "$(client_build "$STEAM")")"
 client_build_n="$(num "$(client_build "$CLIENT")")"
 [ "$steam_build" != '?' ] || die "no Steam client at $STEAM (set WOW_CLIENT_SRC)"
@@ -66,44 +89,61 @@ step client "$reason" "$ROOT/update-client.sh"
 build="$steam_build"
 [ "$DRY" = 1 ] || build="$(num "$(client_build "$CLIENT")")"
 
-# 3 decides 2: the extract image only serves an extract (item 568 - it was built for nothing when
+# 5 decides 2 and 4: the extract image only serves an extract (item 568 - it was built for nothing when
 # data/ already matched)
 data_build="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
 extract_skip=""; [ ${#FORCE_EXTRACT[@]} -gt 0 ] || [ "$data_build" != "$build" ] || extract_skip="data/ already extracted for build $build"
 
-# 2 extract image
+# 2 core gate: the extractors need an upstream that knows the build, and the layout gate needs tables
+# generated from the rebased bots headers
+if [ -n "$extract_skip" ]; then
+    printf 'skip  %-16s %s\n' "core gate" "no extract due"
+else
+    known="$(rev_expected_build "$tc" origin/master)"
+    if [ -z "$known" ] || [ "$known" -lt "$build" ]; then
+        stop "core gate" "origin/master ($upshort) knows client build ${known:-none}, not $build: wait for upstream's \"Core: Update to\" commit, then re-run"
+    elif [ -z "$upstream" ] || [ "$base" != "$upstream" ]; then
+        stop "core gate" "bots is not on origin/master ($upshort): framework/work.sh rebase in the main checkout (resolve any stop, --continue), then re-run"
+    else
+        printf 'ok    %-16s origin/master %s knows build %s; bots on it\n' "core gate" "$upshort" "$known"
+    fi
+fi
+
+# 3 wowdb2 tables, from bots' DataStores headers (not the checkout's working tree)
+hdr="$(mktemp -d)"; trap 'rm -rf "$hdr"' EXIT
+for f in DB2Metadata.h DB2LoadInfo.h DB2Stores.cpp; do
+    git -C "$tc" show "bots:$DS/$f" > "$hdr/$f" 2>/dev/null || die "bots:$DS/$f not readable in $tc"
+done
+gen=(env WOWDB2_DATASTORES_DIR="$hdr" WOWDB2_DATA_DIR="$(tree_path "$ROOT" data)/dbc/enUS" python3 "$ROOT/dev-tools/wowdb2/gen_tables.py")
+reason=""; "${gen[@]}" --check >/dev/null 2>&1 && reason="dev-tools/wowdb2/tables.py matches bots"
+step "wowdb2 tables" "$reason" "${gen[@]}"
+
+# 4 extract image
 if [ -n "$extract_skip" ]; then reason="no extract due (data/ at build $build; --force-extract to rebuild)"
 elif out="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build" --check 2>&1)"; then
     case "$out" in skip:*) reason="${out#skip: }" ;; *) reason="" ;; esac
 else reason=""; fi
 step "extract image" "$reason" "$ROOT/tools/selfupdate/vanilla-image.sh" --build "$build"
 
-# 3 extract
+# 5 extract
 step extract "$extract_skip" "$ROOT/extract-client-data.sh" "${STOP_LIVE[@]}" "${FORCE_EXTRACT[@]}"
 
-# 4 client template
+# 6 client template
 ct="$(tree_path "$ROOT" stacks/client-template)"
 ct_build="$(num "$(client_build "$ct/client")")"
 reason=""; [ "$ct_build" != "$build" ] || reason="client-template already at build $build"
 step "client template" "$reason" "$ROOT/stack.sh" template --client-only
 
-# The rebase is due only when bots does not already sit on origin/master (item 568).
-tc="$(tree_path "$ROOT" trinitycore)"
-upstream="$(git -C "$tc" rev-parse origin/master 2>/dev/null || true)"
-base="$(git -C "$tc" merge-base bots origin/master 2>/dev/null || true)"
-upshort="$(git -C "$tc" rev-parse --short=12 origin/master 2>/dev/null || echo '?')"
-
 printf '\nRemaining manual steps (not automated - they need judgement):\n'
+# The rebase is due only when bots does not already sit on origin/master (item 568).
 if [ -n "$upstream" ] && [ "$base" = "$upstream" ]; then
     printf '  - bots: on origin/master (%s), no rebase due\n' "$upshort"
 else
-cat <<MSG
-  - bots rebase: framework/work.sh rebase (resolve any stop, --continue), framework/work.sh publish,
-    ./build-trinitycore.sh, then promote (tools/framework/framework promotion).
-MSG
+    printf '  - bots rebase: framework/work.sh rebase (resolve any stop, --continue), then re-run selfupdate\n'
 fi
 cat <<MSG
-  - after the rebase: python3 dev-tools/wowdb2/gen_tables.py ; ./update-client.sh --check (shows the
-    constants that still lag: WowTestHarness Interface, wowdb2 tables, data/BUILD, client-template)
+  - framework/work.sh publish, ./build-trinitycore.sh, commit a regenerated dev-tools/wowdb2/tables.py
+  - ./update-client.sh --check (shows the constants that still lag: WowTestHarness Interface,
+    wowdb2 tables, data/BUILD, client-template)
   - promotion (tools/framework/framework promotion promote), then ./stack.sh template to refresh the DB template.
 MSG
