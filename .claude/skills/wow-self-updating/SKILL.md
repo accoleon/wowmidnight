@@ -10,10 +10,15 @@ Each script documents itself: run it with `--help` (or `--check` / `--dry-run`) 
 flags here.
 
 **One command for a client patch / core update: `tools/selfupdate/selfupdate [--dry-run] [--stop-live]`** -
-one `ok|skip|do` line per step, safe to re-run: client refresh -> extractor image -> extract ->
-`stack.sh template --client-only`. It then prints the manual remainder: the bots rebase (`framework/work.sh rebase`
-in the main checkout, then `publish`, the image build and promotion - no slice, no roadmap item), `./update-client.sh --check` for lagging
-build-specific constants, promotion, and an explicit `./stack.sh template` for the DB template.
+one `ok|skip|do|stop` line per step, safe to re-run: fetch upstream -> client refresh -> core gate ->
+wowdb2 tables -> extractor image -> extract -> `stack.sh template --client-only`. When an extract is due
+the core gate stops (exit 3) until `origin/master` knows the client build (a `build_info` row) and `bots`
+sits on `origin/master`; the bots rebase is `framework/work.sh rebase` in the main checkout (no slice, no
+roadmap item), then re-run. The tables step regenerates `dev-tools/wowdb2/tables.py` from `bots`' own
+DataStores headers, so the extract's layout gate checks the new client against the rebased core. It then
+prints the manual remainder: `publish`, the framework image build, committing a regenerated `tables.py`,
+`./update-client.sh --check` for lagging build-specific constants, promotion, and an explicit
+`./stack.sh template` for the DB template.
 
 ### 1. TrinityCore code + image — `./update-trinitycore.sh`
 
@@ -83,7 +88,7 @@ customisations (`Burralis Game Launcher.exe`, `login.txt`, `WTF/`) stay untouche
   slice. `--check` / `--print-rev` rebase nothing and report `base: current | needs rebase onto <sha> |
   rebased -> <sha>`.
 - **Layout gate.** After stage 1, `wowdb2 check` over `data/dbc/enUS` gates the stamp; it covers the
-  tables in `tables.py`, so regenerate with `gen_tables.py` after a core update (or `--skip-layout-gate`).
+  tables in `tables.py`, which `selfupdate` regenerates from `bots` before it extracts (or `--skip-layout-gate`).
 - **Live safety.** Extraction refuses while a container mounts `data/` unless `--stop-live` (stops
   `wowmidnight-worldserver` only). Per-stage stamps `data/.stage.<build>.<n>` let a re-run resume;
   `--force` redoes everything; `--full` forces a full mmaps build over the incremental default.
