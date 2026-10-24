@@ -39,6 +39,8 @@ BotPoolMgr::_roster  world-thread only: World::Update -> BotMgr::Update -> BotLf
 
 # --- BotRouter
 BotRouter::_byMap@AddNode  world-thread only: BotMgr::Initialize -> BotRouter::Load -> LoadTables -> AddNode (startup, item 688); read-only afterwards   # AddNode
+BotRouter::_greenByPair@BuildImplicitLinks  world-thread only: BotMgr::Initialize -> BotRouter::Load -> LoadTables -> BuildImplicitLinks (startup, item 750); read-only afterwards   # BuildImplicitLinks
+BotRouter::_wallsByUi@BuildImplicitLinks  world-thread only: BotMgr::Initialize -> BotRouter::Load -> LoadTables -> BuildImplicitLinks (startup, item 750); read-only afterwards   # BuildImplicitLinks
 
 # --- BotTravelMgr
 

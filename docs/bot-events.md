@@ -65,7 +65,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Guide.step.retry` | `guide`, `fail_step`, `resumed_at`, `cursor_fail_step`, `framework_attempts` |
 | `Guide.step.open` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `objective`, `npc_id`, `npc_name`, `gameobject_id`, `item_id`, `from_step` (-1 = none), `step_map`, `step_x`, `step_y` - written once each time the bot's step changes |
 | `Guide.step.done` | `guide`, `step`, `zygor_step`, `ms` (since its `step.open`) |
-| `Travel.plan.planned` | `from_map/x/y/z`, `from_uimap`, `to_map/x/y/z`, `to_uimap` (the UiMaps the router resolved), `found`, `hops`, `expanded`, `ms`, `cost_s` - every router query, a trip's or not |
+| `Travel.plan.planned` | `from_map/x/y/z`, `from_uimap`, `to_map/x/y/z`, `to_uimap` (the UiMaps the router resolved), `found`, `hops`, `expanded`, `ms`, `us` (the plan in microseconds), `links` (implicit-link checks made), `cost_s` - every router query, a trip's or not |
+| `Travel.plan.parity` | `source` (trip/step), `to_map/x/y`, `found`, `hops`, `cost_s`, `fast_us`, `ref_us`, `fast_links`, `ref_links`, `match`, `why` - one per bot of `.bots router parity` (the precomputed links against the per-pair reference scan) |
 | `Travel.executor.trip_open` | `trip_no`, `site`, `to_map/x/y/z`, `to_uimap`, `from_uimap`, `plan_to_uimap`, `cost_s`, `plan_len_yd`, `straight_yd` (same map), `route` (the hops) |
 | `Travel.executor.hop_open` | `trip_no`, `hop`, `hops`, `kind`, `edge_id`, `title`, `cost_s`; walk: `dst_x/y`, `z_given` (0 = none), `z_used`, `z_source` (given / vmap / grid / bot), `d2`; edge: `edge_kind` |
 | `Travel.executor.move` | `trip_no`, `hop`, `d2`, `path_found`, `path_type` (PathGenerator flags), `points`, `path_len`, `end_x/y/z`, `end_to_dst` - each MovePoint a walk hop issues |
