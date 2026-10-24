@@ -123,8 +123,12 @@ clock. Reproduce first, then fix, then re-run the same command to prove the chan
      write `docs/evidence/<set>/<name>.test` in the tree and `./client.sh <slice> run-test
      stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test` - one step per line (`type .go xyz ...`,
      `key Return`, `click @spot`, `wait-log '<re>' [n] [timeout]`, `wait-db "<sql>" == v`, `console '<gm>'`,
-     `assert-log '<re>' >= n`, `shot <label>`), stopping non-zero at the first failure. Verbs:
+     `assert-log '<re>' >= n`, `expect <query> <path> <op> <value>`, `shot <label>`), stopping non-zero
+     at the first failure. Verbs:
      `python3 tools/client-testing/client-actions.py --schema | jq -r '.verbs[]|"\(.name) \(.args)"'`.
+   - **A client acceptance is an `expect` line** (the in-world client's own answer over `.wth`, the
+     `wow-client-rpc` skill), reported as `run-test`'s exit status plus the `evidence:` path it prints
+     (the raw request/reply log), never as a reading of a screenshot.
    - **Acceptance checks go in one file**, `docs/evidence/<set>/<name>.check`, run with `observe <slice>
      check [--since-boot] <file>` (lines `db [database] "<SELECT>" <op> <v>` or `log [Log.log] "<re>" <op>
      <n>`; ops `== != < <= > >= ~=`): one PASS/FAIL table, re-run after every fix; the file is the evidence.
@@ -151,7 +155,8 @@ The slice branch and the worktree commit sha (empty when nothing was committed).
 ## Changes
 Worktree files changed, one per line, `path - what changed`.
 ## Evidence
-Verbatim proof: the command run and the log/DB line it produced. No paraphrase.
+Verbatim proof: the command run and the log/DB line it produced. No paraphrase. A client acceptance:
+the `run-test` exit status and its `evidence:` path.
 ## Blockers
 What did not work, the exact error, and what it needs. Omit when nothing is blocked.
 

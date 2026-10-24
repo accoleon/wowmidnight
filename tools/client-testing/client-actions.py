@@ -37,6 +37,11 @@ one token:
     assert-log 'sending mail to' '>' 0            # the slice's Server.log, counted
     cast-sample "Crusader Strike" 10 --target "Training Dummy"   # each cast must log spells.cast GO
                                                   # (cast-sampler.py; aborts on the first miss)
+    expect target name == 'Training Dummy'        # ask the in-world client over .wth (wow-client-rpc)
+    expect questlog '[questID=26391].isComplete' == true   # path: a.b [n] [field=value] # (length)
+    expect 'eval return {z=GetZoneText()}' 'results[0].z' == 'Elwynn Forest'
+                                                  # each request + reply line goes to the run's evidence
+                                                  # file (client-evidence/<test>-<stamp>.wth.log)
     action realm-select         # compose: run actions/realm-select.txt with no arguments
     $1, $2, ...                 # the arguments `client-actions`/`run-test` were given
 
@@ -181,6 +186,9 @@ class Ctx:
         self.tests_dir = root / "tools/client-testing/tests"
         self.depth = 0                            # how deep the action/test nesting is right now
         self.trace: list[str] = []                # every command, in order (the test's own record)
+        self.wth_char = ""                        # the character `expect` asks (`wth-char`, else found)
+        self.evidence: Path | None = None         # the .wth request/reply log `expect` appends to
+        self.evidence_head = ""                   # its first line (which test, which slice, when)
 
     # ---- running -------------------------------------------------------------------------------
     def argv_for(self, layer: str, argv: list[str]) -> list[str]:
@@ -229,6 +237,16 @@ class Ctx:
 
     def server_log(self) -> Path:
         return self.root / "stacks/active" / self.slice / "logs/worldserver/Server.log"
+
+    def record_evidence(self, text: str) -> None:
+        """Append to the evidence file, raw - written as it happens, so a failed run still leaves it."""
+        if self.evidence is None or self.dry_run:
+            return
+        self.evidence.parent.mkdir(parents=True, exist_ok=True)
+        if not self.evidence.exists() and self.evidence_head:
+            text = self.evidence_head + "\n" + text
+        with self.evidence.open("a") as fh:
+            fh.write(text.rstrip("\n") + "\n")
 
     def host_sleep(self, secs: float) -> None:
         self.trace.append(["sleep", str(secs)])
@@ -632,6 +650,162 @@ def _console(ctx, a):
         raise Fail(f"console failed: {exc}")
 
 
+# ------------------------------------------------------------------------------------------------
+# expect: the client's own answer over the .wth bridge (the wow-client-rpc skill)
+# ------------------------------------------------------------------------------------------------
+WTH_REQ_RE = re.compile(r"wth req=(\d+) ->")
+WTH_REPLY_RE = re.compile(r"WTH reply req=(\d+) player=(\S+) ok=(\d) json=(.*)$")
+PATH_TOKEN_RE = re.compile(r"\.?([^.\[\]]+)|\[([^\]]*)\]")
+
+
+def json_path(doc, path: str):
+    """Walk a reply: `a.b`, `[0]`, `[questID=26391]` (the first element whose field equals), `#` (length).
+
+    `$` alone (or a leading `$.`) is the whole reply.  A step that does not exist is a Fail, so a
+    misspelt field reads as "no value", never as a pass against None.
+    """
+    rest = path[1:] if path.startswith("$") else path
+    pos, cur = 0, doc
+    while pos < len(rest):
+        m = PATH_TOKEN_RE.match(rest, pos)
+        if not m or m.end() == pos:
+            raise Fail(f"cannot parse path {path!r} at {rest[pos:]!r}")
+        pos = m.end()
+        key, sub = m.group(1), m.group(2)
+        if key == "#":
+            if not isinstance(cur, (list, dict, str)):
+                raise Fail(f"path {path!r}: '#' needs a list, table or string, got {cur!r}")
+            cur = len(cur)
+        elif key is not None:
+            if not isinstance(cur, dict) or key not in cur:
+                raise Fail(f"path {path!r}: no field {key!r} in {json.dumps(cur)[:200]}")
+            cur = cur[key]
+        elif re.fullmatch(r"-?\d+", sub or ""):
+            if not isinstance(cur, list) or not -len(cur) <= int(sub) < len(cur):
+                raise Fail(f"path {path!r}: no index [{sub}] in {json.dumps(cur)[:200]}")
+            cur = cur[int(sub)]
+        elif sub and "=" in sub:
+            field, want = sub.split("=", 1)
+            hit = [e for e in (cur if isinstance(cur, list) else [])
+                   if isinstance(e, dict) and field in e and wth_scalar(e[field]) == want]
+            if not hit:
+                raise Fail(f"path {path!r}: no element with {field}={want}")
+            cur = hit[0]
+        else:
+            raise Fail(f"path {path!r}: bad subscript [{sub}] (use [n] or [field=value])")
+    return cur
+
+
+def wth_scalar(v) -> str:
+    """A reply value as the test file writes it: true/false/null, compact JSON for a table."""
+    if isinstance(v, bool):
+        return "true" if v else "false"
+    if v is None:
+        return "null"
+    if isinstance(v, (list, dict)):
+        return json.dumps(v, separators=(",", ":"))
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def wth_request(query: str, char: str) -> str:
+    """`target` -> `.wth get <char> target`; `eval <lua>` -> `.wth eval <char> <lua>`."""
+    if query.startswith("eval "):
+        return f".wth eval {char} {query[5:].strip()}"
+    if not re.fullmatch(r"[A-Za-z][\w-]*", query):
+        raise Fail(f"expect: query {query!r} is neither a get verb (ping, target, questlog, lfg) "
+                   "nor 'eval <lua>'")
+    return f".wth get {char} {query}"
+
+
+def wth_char(ctx: Ctx) -> str:
+    """The character the client is playing: `wth-char`, else the one online on CLIENT_ACCOUNT_ID."""
+    if ctx.wth_char:
+        return ctx.wth_char
+    env = ctx.root / "stacks/active" / ctx.slice / ".env"
+    acct = ""
+    if env.exists():
+        for line in env.read_text().splitlines():
+            if line.startswith("CLIENT_ACCOUNT_ID="):
+                acct = line.split("=", 1)[1].strip()
+    if not acct.isdigit() or acct == "0":
+        if ctx.dry_run:
+            return "<char>"
+        raise Fail(f"expect: no CLIENT_ACCOUNT_ID in {env} - name the character with `wth-char <name>`")
+    out = db_capture(ctx, f"SELECT name FROM characters WHERE online=1 AND account={acct}")
+    if out is None:                                       # dry run
+        return "<char>"
+    names = [ln.split("\t")[0].strip() for ln in out.splitlines() if ln.strip()]
+    if len(names) != 1:
+        raise Fail(f"expect: account {acct} has {len(names)} online character(s) {names} - "
+                   "is the client in world? (`wth-char <name>` names one)")
+    ctx.wth_char = names[0]
+    return names[0]
+
+
+@verb("wth-char", "<name>", "the character `expect` asks (default: the one online on the client's account)")
+def _wth_char(ctx, a):
+    where(a, 1, "<name>")
+    ctx.wth_char = a[0]
+    ctx.note(f"wth-char {a[0]}")
+
+
+@verb("expect", "<query> <path> <op> <value> [timeout]",
+      "ask the in-world client over .wth (`target`, `questlog`, 'eval <lua>') and compare one reply value")
+def _expect(ctx, a):
+    where(a, 4, "<query> <path> <op> <value> [timeout]")
+    query, path, op, want = a[0], a[1], valid_op(a[2]), a[3]
+    timeout = int(float(a[4])) if len(a) > 4 else 30
+    char = wth_char(ctx)
+    line = wth_request(query, char)                       # an over-long one is the server's refusal
+    shown = f"expect {shlex.quote(query)} {path} {op} {shlex.quote(want)}"
+    observe = str(ctx.root / "tools/observe/observe")
+    ctx.record_evidence(f"\n# {shown}\n> {line}")
+    out = ctx.shell([observe, ctx.slice, "console", line], capture=True)
+    if out is None:                                       # dry run
+        ctx.note(f"would {shown} (dry run: not asked)")
+        return
+    ctx.record_evidence("\n".join("< " + ln for ln in out.strip().splitlines()))
+    m = WTH_REQ_RE.search(out)
+    if not m:
+        ctx.record_evidence("= FAIL refused (no request sent)")
+        raise Fail(f"expect: the server sent no request: {out.strip()}")
+    req = m.group(1)
+    try:
+        waited = ctx.shell([observe, ctx.slice, "wait", "--grep", f"WTH reply req={req} player={char} ",
+                            "--from", "boot", "--timeout", str(timeout), "--interval", "0.5",
+                            "--lines", "1"], capture=True)
+    except Fail as exc:
+        ctx.record_evidence(f"= FAIL no 'WTH reply req={req}' within {timeout}s")
+        raise Fail(f"expect: no reply to req={req} within {timeout}s ({exc})")
+    reply = next((ln for ln in reversed((waited or "").splitlines()) if f"WTH reply req={req} " in ln), "")
+    ctx.record_evidence(reply)
+    r = WTH_REPLY_RE.search(reply)
+    if not r:
+        raise Fail(f"expect: cannot parse the reply line {reply!r}")
+    ok, body = r.group(3) == "1", r.group(4)
+    try:
+        doc = json.loads(body)
+    except json.JSONDecodeError as exc:
+        ctx.record_evidence(f"= FAIL reply json: {exc}")
+        raise Fail(f"expect: req={req} json does not parse ({exc}): {body[:200]}")
+    try:
+        if path == "$ok":
+            got = "1" if ok else "0"
+        elif not ok:
+            raise Fail(f"the client answered ok=0: {body[:200]}")
+        else:
+            got = wth_scalar(json_path(doc, path))
+        if not compare(got, op, want):
+            raise Fail(f"{path} -> {got!r}, wanted {op} {want}")
+    except Fail as exc:
+        ctx.record_evidence(f"= FAIL {exc}")
+        raise Fail(f"expect failed (req={req}): {exc}")
+    ctx.record_evidence(f"= PASS {path} -> {got!r} {op} {want}")
+    ctx.note(f"ok {shown} (req={req} -> {got!r})")
+
+
 @verb("cast-sample", "<spell> <n> [--target NAME] [--char NAME] [--timeout S] [--gap S]",
       "cast a spell n times from the action bar; each cast must log spells.cast GO (cast-sampler.py)")
 def _cast_sample(ctx, a):
@@ -911,6 +1085,65 @@ def selftest() -> int:
     must_fail("assert ui_sel_enabled = 1", "unknown operator")
     must_fail("action realm-select $1", "referenced but only")   # the argument check, not the action
     must_fail("no-such-action", "unknown verb or action")
+    must_fail("expect target name = X", "unknown operator")
+    must_fail("expect 'GetZoneText()' x == y", "neither a get verb")
+
+    # expect: the path walker over a recorded questlog reply, then the round trip against a fake
+    # console/observe that answers with recorded lines - pass, mismatch, ok=0, refusal and silence, each
+    # leaving its raw lines in the evidence file
+    qlog = [{"questID": 26391, "title": "Extinguishing Hope", "isComplete": False,
+             "objectives": [{"text": "Hay", "finished": True, "numFulfilled": 8, "numRequired": 8}]},
+            {"questID": 54, "title": "Report to Goldshire", "isComplete": True, "objectives": []}]
+    for p, want in (("#", 2), ("[1].title", "Report to Goldshire"), ("[questID=54].isComplete", True),
+                    ("[0].objectives[0].numFulfilled", 8), ("$[-1].questID", 54), ("$", qlog)):
+        expect(json_path(qlog, p), want, f"json_path {p}")
+    for p in ("[2]", "[0].nope", "[questID=1]", "[0].title.x", "[a b]"):
+        try:
+            json_path(qlog, p)
+            fails.append(f"json_path {p!r} should have failed")
+        except Fail:
+            pass
+
+    class FakeWth(Ctx):
+        reply = ""                                    # the Server.log line the fake observe prints
+
+        def shell(self, argv, capture=False):
+            self.trace.append(list(argv))
+            if argv[2] == "console" and "Nobody" in argv[3]:
+                return "wth: player 'Nobody' is not online\n"
+            if argv[2] == "console":
+                return "wth req=17 -> Rayna (" + argv[3].split()[2] + ")\n"
+            if not self.reply:
+                raise Fail("command failed (1): observe wait (timeout)")
+            return f"matched x1 after 0s (Server.log)\n{self.reply}\n"
+
+    line17 = "2026-10-23_10:00:00 INFO WTH reply req=17 player=Rayna ok={} json={}"
+    for reply, line, verdict in (
+            (line17.format(1, json.dumps(qlog)), "expect questlog '[questID=54].isComplete' == true", "PASS"),
+            (line17.format(1, '{"exists":true,"name":"Andra"}'), "expect target name == Hogger", "FAIL"),
+            (line17.format(0, '{"err":"boom"}'), "expect 'eval return 1' 'results[0]' == 1", "FAIL"),
+            (line17.format(0, '{"err":"boom"}'), "expect 'eval return 1' '$ok' == 0", "PASS"),
+            ("", "expect ping pong == true 1", "FAIL"),
+            ("", "expect ping pong == true", "FAIL refused")):
+        ctx = FakeWth(slice="selftest", dry_run=False, quiet=True, root=sandbox)
+        ctx.wth_char = "Nobody" if verdict == "FAIL refused" else "Rayna"
+        ctx.reply, ctx.evidence = reply, sandbox / "ev.log"
+        if ctx.evidence.exists():
+            ctx.evidence.unlink()
+        try:
+            dispatch(ctx, shlex.split(line, comments=True), [], 0)
+            got = "PASS"
+        except Fail:
+            got = "FAIL"
+        log = ctx.evidence.read_text() if ctx.evidence.exists() else ""
+        expect(got, verdict.split()[0], f"{line} ({reply[-40:]!r})")
+        if reply and reply not in log:
+            fails.append(f"{line}: the evidence file lacks the raw reply line\n{log}")
+        if f"= {verdict}" not in log:
+            fails.append(f"{line}: the evidence file lacks '= {verdict}'\n{log}")
+    req = plan(["wth-char Rayna", "expect 'eval return {z=GetZoneText()}' 'results[0].z' == Elwynn"], [])
+    expect(req, [["tools/observe/observe", "selftest", "console", ".wth eval Rayna return {z=GetZoneText()}"]],
+           "expect's dry run asks .wth eval and waits for nothing")
 
     # the inventory the tool devices read: every verb documented, the tables and the files present
     inv = inventory()
@@ -984,6 +1217,10 @@ def main(argv: list[str]) -> int:
         return 2
 
     ctx = Ctx(slice=opts.slice, dry_run=opts.dry_run, quiet=opts.quiet)
+    # `expect` writes every .wth request and reply here, raw; the file exists only if one ran.
+    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    ctx.evidence = ROOT / "stacks/active" / opts.slice / "client-evidence" / f"{path.stem}-{stamp}.wth.log"
+    ctx.evidence_head = f"# {opts.mode} {path} (slice {opts.slice}, {stamp})"
     print(f"=== {opts.mode} {opts.name}"
           + (f" {' '.join(shlex.quote(a) for a in opts.args)}" if opts.args else "")
           + f" (slice {opts.slice}{', dry run' if opts.dry_run else ''}) ===")
@@ -991,8 +1228,12 @@ def main(argv: list[str]) -> int:
         run_file(ctx, path, opts.args)
     except Fail as exc:
         print(f"\nFAIL {opts.name}: {exc}", file=sys.stderr)
+        if ctx.evidence.exists():
+            print(f"evidence: {ctx.evidence}", file=sys.stderr)
         return 1
     print(f"\nok {opts.mode} {opts.name}: {len(ctx.trace)} command(s)")
+    if ctx.evidence.exists():
+        print(f"evidence: {ctx.evidence}")
     return 0
 
 

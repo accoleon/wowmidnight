@@ -67,6 +67,30 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
   addon, relaunch); `secure carrier not loaded - launch --mods Interface`; `request text is N bytes,
   the chat limit is 255`.
 
+## In a `.test` file: `expect`
+
+A client acceptance is a line in a `run-test` file (the `wow-client-slice` DSL), not a hand-rolled loop:
+
+```
+expect ping pong == true
+expect target name == 'Training Dummy'
+expect questlog '[questID=26391].isComplete' == true
+expect 'eval return {z=GetZoneText()}' 'results[0].z' == 'Elwynn Forest'
+expect 'eval return {n=1+UnitHealth("player")}' '$ok' == 0      # the ok flag itself
+```
+- `<query>` is a `get` verb or `'eval <lua>'`; it asks the character online on the slice's
+  `CLIENT_ACCOUNT_ID` (`wth-char <name>` names another). An optional 5th argument is the reply timeout
+  (30 s).
+- `<path>` walks the reply's `json`: `a.b`, `[n]` (negative from the end), `[field=value]` (the first
+  element whose field equals), `'#'` (length; quoted, or it starts a comment), `$` (the whole reply,
+  compact JSON). A missing step fails. Values compare as written in the file (`true`/`false`/`null`);
+  ops are `== != < <= > >= ~=`.
+- `ok=0` fails every path but `$ok`; a refusal (no `wth req=`), a missing reply and a mismatch all stop
+  the run non-zero.
+- Every request, the console's answer, the verbatim `WTH reply` line and the verdict are appended to
+  `stacks/active/<s>/client-evidence/<test>-<UTC stamp>.wth.log`; `run-test` prints its path as
+  `evidence: <path>`, on a pass and on a failure.
+
 ## Verbs
 
 | verb | returns |
@@ -135,6 +159,6 @@ o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
 
 ## Reporting a client acceptance
 
-State the command, the req id and the verbatim `WTH reply` line (or the script's exit status + the path
-of its output file). "The screenshot shows ..." is not evidence when a `.wth` read could answer the
-question.
+A client acceptance is `run-test`'s exit status and the `evidence:` path it printed (or, for a one-off
+console read, the command, the req id and the verbatim `WTH reply` line). An interpretation of a
+screenshot is never a client acceptance.
