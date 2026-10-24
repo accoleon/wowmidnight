@@ -38,21 +38,21 @@ phases.
 `BotGuideCondition` (conditions evaluated on the real `Player`), and the call site `BotQuestMgr::UpdateRouteTravel`
 (the bot travels to the step's coords). The port plugs LibRover's engine into that, it does not build beside it:
 
-1. **Call sites**: Zygor calls LibRover on every goto, so with `Bot.Travel.Router=1` both of the framework's
-   goto sites ask `BotRouter` - `UpdateRouteTravel` (step on another map) and `LogTravelEstimate` (same map) -
-   state = the live bot, from = its position, to = the step, and the bot runs the plan hop by hop
-   (`BotTravelMode::Routed`): walk/fly legs move it to each hop's end, edge hops run their executor by
-   `bot_travel_edge` id. The search covers only executable edges; reachability callers ask `BotRouter::Reach`.
-   No route stops the bot (`bot_stopped` kind `route`). `Bot.Travel.Router=0` keeps the old planner.
+1. **Call sites**: Zygor calls LibRover on every goto, so both of the framework's goto sites ask `BotRouter` -
+   `UpdateRouteTravel` (step on another map) and `StartStepTravel` (same map) - state = the live bot, from = its
+   position, to = the step, and the bot runs the plan hop by hop (`BotTravelMode::Routed`): walk/fly legs move it
+   to each hop's end, mounted when the ride beats the walk (`BotTravelMgr::TryStartMount`), and edge hops run
+   their executor (`BotTravelMgr::ExecutePlanHop`) on the router's own edge row (`BotRouter::GetHop`). The search
+   covers only executable edges; reachability callers ask `BotRouter::Reach`. No route stops the bot
+   (`bot_stopped` kind `route`). There is no other travel planner.
 2. **One condition language**: one Lua parser (`compile_guides.compile_condition`) and one spelling table
    (`COND_CALLS`: ConditionEnv, LibRover cond_env and WoW API names) for guide steps and LibRover gates; both are
    rows of `bot_condition` (owner `guide` / `travel`, content-hashed `cond_id`), evaluated by `BotGuideCondition` on
    the real Player.
 3. **Step options and map facts**: `|travelcfg`, `|notravel`, the step's UiMap; Zygor's map corrections applied
    in the compiler.
-4. **Acceptance = what bots do** with `Bot.Travel.Router=1`: on a slice, trips started/arrived/abandoned and
-   route stops from `Bots.log`, each stop traced to its cause; then the same outcomes on live. The old code is
-   incomplete, so a Router off/on comparison is no baseline.
+4. **Acceptance = what bots do**: on a slice, trips started/arrived/abandoned and route stops from `Bots.log`,
+   each stop traced to its cause; then the same outcomes on live.
 
 Conditions are the guide compiler's `bot_condition` rows.
 
@@ -104,41 +104,19 @@ timetables, taxi paths, `SpellInfo` cast/cooldown, measured hops) only supplies 
 4. a **`PlayerState` interface**: every read of player or world state the engine and the conditions make goes through
    it, implemented by `BotPlayerStateLive` (a `Player*`: real spells, quests, taxi mask, cooldowns, bind, auras).
 
-**Deleted** at cutover, after the live soak:
+`BotTravelMgr` is the hop executor and the bot's mount and flight; it plans nothing. Ships, zeppelins and trams
+(kinds 5-7) have no executor, so the router does not load them.
 
-| symbol | where | note |
-|---|---|---|
-| `LoadTeleports` | `C:BotTravelMgr.cpp` | teleport edges come from the compiled table |
-| `PriceTeleport` | `C:BotTravelMgr.cpp` | priced by the router |
-| `LoadPortals` (`_portals`) | `C:BotTravelMgr.cpp` | the ungated source of event-portal give-ups |
-| `LoadTransit` edge part | `C:BotTravelMgr.cpp` | transport timetables stay as price data |
-| `EstimateTravelTime` | `C:BotTravelMgr.cpp` | callers move to `BotRouter` |
-| `PriceTransit` | `C:BotTravelMgr.cpp` | |
-| `PickTravelMode` | `C:BotTravelMgr.cpp` | |
-| `CanTravelTo` | `C:BotTravelMgr.cpp` | |
-| `CanHearthTo` | `C:BotTravelMgr.cpp` | hearth is a router start rule |
-| `LoadPlanner` | `C:BotTravelMgr.cpp` | replaced by the router's table load |
-| synthetic portal edges | `C:BotTravelMgr.cpp` (`LoadPlanner`) | offer event portals ungated |
-| `HasPlannerExecutor` | `C:BotTravelMgr.cpp` | |
-| `PlanTravel` | `C:BotTravelMgr.cpp` | old planner |
-
-Callers to switch (`UpdateRouteTravel` first, then the rest): `BotQuestMgr.cpp` (10 uses), `BotArchaeologyMgr.cpp` (3), `BotGuideMgr.cpp` (1);
-find them with `rg -n "CanTravelTo|EstimateTravelTime|PickTravelMode" trinitycore/src/server/game/Bots`. The flag
-is `Bot.Travel.Router` (0 = old code, 1 = router); the old code is deleted only at cutover.
 The defect ledger of the old model is `bot_problematic_quests` (`CHAR_UPS_BOT_PROBLEM` in
 `trinitycore/src/server/database/Database/Implementation/CharacterDatabase.cpp`);
 a router hop failure is a `bot_stopped` row of kind `route` (section 6).
 
 ### Compiled tables
 
-The planner design: a **multi-hop Dijkstra** in `BotTravelMgr` that replaces
-`EstimateTravelTime`/`CanTravelTo`/`PriceTeleport` behind `Bot.Travel.Planner` (the single-hop path is the
-rollback) and **replans at every hop**; `BotRouter` (`Bot.Travel.Router`) supersedes it at cutover. Edges are
-**compiled from LibRover** and **cross-checked at compile time against the world DB** (no matching
+The router searches edges **compiled from LibRover** and **cross-checked at compile time against the world DB** (no matching
 creature/gameobject/spell/areatrigger -> dropped and counted). Every instant travel is in (cross-map teleports,
 hearth, class spells, racials, portkey items); toys are out; **dungeon/raid entrances are edges**. Cost: the
-engine's own data first (transport timetables, taxi paths, `SpellInfo` cast/cooldown, `bot_travel_hop` measured
-hops), LibRover `{cost}` second, distance / run speed last; a cooldown is priced as its remaining time.
+engine's own data first (transport timetables, taxi paths, `SpellInfo` cast/cooldown), LibRover `{cost}` second, distance / run speed last; a cooldown is priced as its remaining time.
 
 Tables (`characters`; generated by `tools/travel-compiler`):
 
@@ -279,8 +257,8 @@ Both modes use the same graph and the same search; they differ only in the price
    penalty on a walk from an unknown taxi (`E:LibRover-1.0.lua:3624-3636`).
 `COST_FAILURE` 100000 (`E:LibRover-1.0.lua:153`) is "no path".
 
-**`engine` mode** (live): the same terms where the engine's own data is better, per the cost order of the planner design (Compiled tables): transport timetables, taxi paths, `SpellInfo` cast and cooldown, measured hops
-(`bot_travel_hop`) first; LibRover `{cost}` second; distance / run speed last; walk legs priced from the navmesh path
+**`engine` mode** (live): the same terms where the engine's own data is better, per the cost order of Compiled tables: transport timetables, taxi paths, `SpellInfo` cast and cooldown
+first; LibRover `{cost}` second; distance / run speed last; walk legs priced from the navmesh path
 length instead of straight-line `getdist`; a cooldown priced as its remaining time. Penalties that exist only
 for a human's comfort (`pathfinding_comfort`, `COST_MOUNTUP`) are zero in `engine` mode. Its regression gate is
 the Router 0-vs-1 comparison of section 0.
