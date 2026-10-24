@@ -73,6 +73,9 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Travel.executor.hop_action` / `hop_failed` / `hop_done` | `trip_no`, `hop`, `edge_id`, `edge_kind`, `title`; action: `summary`; failed: `reason`, `summary`, `then` (stop / backoff); done: `ms`, `how` (edge: landed / jumped / map_changed / at_dst) |
 | `Travel.executor.replan` | `trip_no`, `why`, `found`, `cost_s`, `route` |
 | `Travel.executor.trip_close` | `trip_no`, `outcome` (arrived / the abandon reason / superseded / cleared / logout), `detail`, `ms`, `hops_done`, `hops`, `replans` |
+| `Travel.steer.leg` | `caller`, `dst_x/y/z`, `leg_x/y/z` (the leg's end, at most 80 yd 2D ahead), `turn_deg` (0 / ±30 / ±60), `leg`, `far`, `d2`, `path_type`, `points`, `path_len`, `leg_cause` (none = a navmesh path or TrinityCore's swim/fly line), `dst_shortcut` (the direct path's shortcut cause: none / no_navmesh / ignore_pathfinding / start_tile / dest_tile) - each leg a steered walk issues |
+| `Travel.steer.blocked` | `caller`, `dst_x/y/z`, `d2`, `legs`, `dst_shortcut`, `tries` (each refused candidate as `bearing-or-label:path_type:z:cause`), `flying`, `can_fly`, `swimming` - no candidate leg was walkable |
+| `Travel.steer.fall` | `caller`, `dst_x/y/z`, `ground_z`, `drop`, `dst_shortcut` - a bot hovering over 10 yd above the ground is dropped before it steers |
 | `Debug.eventlog.dropped` | `n`, `max_queued` (the writer's queue was full) |
 
 ## Reading it
