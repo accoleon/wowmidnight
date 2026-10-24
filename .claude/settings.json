@@ -67,6 +67,18 @@
     ],
     "additionalDirectories": [
       "/home/accoleon/wowmidnight-runtime/stacks/active"
+    ],
+    "deny": [
+      "mcp__claude-in-chrome",
+      "Agent(Plan)",
+      "Agent(statusline-setup)",
+      "CronCreate",
+      "CronDelete",
+      "CronList",
+      "DesignSync",
+      "RemoteTrigger",
+      "PushNotification",
+      "NotebookEdit"
     ]
   },
   "hooks": {
@@ -181,6 +193,20 @@
     "anthropic-skills:pptx": "user-invocable-only",
     "anthropic-skills:setup-writing-style": "user-invocable-only",
     "anthropic-skills:skill-creator": "user-invocable-only",
-    "anthropic-skills:xlsx": "user-invocable-only"
+    "anthropic-skills:xlsx": "user-invocable-only",
+    "claude-api": "user-invocable-only",
+    "workflow-authoring": "user-invocable-only",
+    "plugin-authoring": "user-invocable-only",
+    "claude-in-chrome": "user-invocable-only",
+    "schedule": "user-invocable-only",
+    "loop": "user-invocable-only",
+    "keybindings-help": "user-invocable-only",
+    "fewer-permission-prompts": "user-invocable-only",
+    "init": "user-invocable-only",
+    "security-review": "user-invocable-only",
+    "run": "user-invocable-only",
+    "simplify": "user-invocable-only",
+    "code-review": "user-invocable-only",
+    "update-config": "user-invocable-only"
   }
 }
