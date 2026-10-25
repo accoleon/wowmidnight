@@ -541,8 +541,20 @@ def _integrate_locked(args):
 
     log("Publishing the bundle")
     cmd_publish([])
+    _prune_slices()
     info("next: ./work.sh promote   (rebuild the image + re-stand the live stack;")
     info("      slice stacks keep running their own binaries and are unaffected)")
+
+
+def _prune_slices():
+    """Delete the slice/* branches whose work is in the branch (the one prune tool; it keeps a branch with
+    un-landed work, a worktree or a running stack). Best effort: a fixture ROOT has no tools/framework."""
+    prune = ROOT / "tools/framework/framework"
+    if not prune.is_file():
+        return
+    log("Pruning the integrated slice branches")
+    if run_fg(local[str(prune)]["prune", "prune"]) != 0:
+        info("slice-branch prune failed (not fatal; run tools/framework/framework prune report to see why)")
 
 
 def cmd_promote(args):
@@ -617,6 +629,7 @@ def _promote_locked(args):
     live_bots = out.rstrip("\n")
     info(f"live bots    : {live_bots} online")
 
+    _prune_slices()
     log("Pruning the log directories")
     rc = run_fg(local[str(ROOT / "tools/log-retention/prune-logs.sh")])
     if rc != 0:
@@ -716,14 +729,14 @@ def _publish(args):
     cmd_publish(list(args))
 
 
-@cli.command(name="integrate", help="Replay ready slice branches onto the branch, then publish.",
+@cli.command(name="integrate", help="Replay ready slice branches onto the branch, publish, then prune the integrated slice branches.",
              context_settings=_PASSTHROUGH)
 @_ARG
 def _integrate(args):
     cmd_integrate(list(args))
 
 
-@cli.command(name="promote", help="Rebuild the local image and re-stand the LIVE stack (prunes logs last).",
+@cli.command(name="promote", help="Rebuild the local image and re-stand the LIVE stack (prunes integrated slice branches, then logs, last).",
              context_settings=_PASSTHROUGH)
 @_ARG
 def _promote(args):

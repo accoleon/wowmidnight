@@ -77,6 +77,15 @@ printf 'prune-logs.sh %s\n' "$*" >> "${CALLS_LOG:-/dev/null}"
 exit 0
 PRUNE
     chmod +x "$root/tools/log-retention/prune-logs.sh"
+
+    mkdir -p "$root/tools/framework"
+    cat > "$root/tools/framework/framework" <<'FRAMEWORK'
+#!/usr/bin/env bash
+# A stub framework CLI: records its argv; integrate and promote end with `prune prune`.
+printf 'framework %s\n' "$*" >> "${CALLS_LOG:-/dev/null}"
+exit 0
+FRAMEWORK
+    chmod +x "$root/tools/framework/framework"
 }
 
 # make_root <repo> <root> <bin> - the full disposable root described in the suite header. It leaves

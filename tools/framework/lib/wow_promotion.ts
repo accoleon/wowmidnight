@@ -279,7 +279,7 @@ const factory: CustomToolFactory = (pi) => {
         ...(a.warnings ?? []).map((w) => `  WARNING      : ${w}`),
         "",
         "next: if the live stack is as expected, commit the records in the outer repo",
-        "      (`wow_framework op=prune.report` reaps the slice branches whose work is now in).",
+        "      (the promote already pruned the slice branches whose work is now in; `framework prune report` lists the kept ones).",
         "",
         ...(a.commands ?? []).map((c) => `$ ${c}`),
       );
