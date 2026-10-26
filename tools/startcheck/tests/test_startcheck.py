@@ -41,9 +41,10 @@ class FakeObserve:
     """script: list of position replies (last repeats); records every call."""
 
     def __init__(self, positions, create="Created bot '{n}' (guid Player-1-2) on game account X.",
-                 create_rc=0, quest="count(*)\n1\n", logs="a log line\n"):
+                 create_rc=0, quest="count(*)\n1\n", logs="a log line\n", logs_rc=0, turnin_rc=1, mode=None):
         self.positions, self.create, self.create_rc = list(positions), create, create_rc
-        self.quest, self.logs, self.calls = quest, logs, []
+        self.quest, self.logs, self.logs_rc, self.turnin_rc = quest, logs, logs_rc, turnin_rc
+        self.mode, self.calls = mode, []
 
     def __call__(self, *args):
         self.calls.append(args)
@@ -52,6 +53,8 @@ class FakeObserve:
             name = line.split()[1] if len(line.split()) > 1 else ""
             if line.startswith(".bots create"):
                 return self.create_rc, self.create.format(n=name)
+            if line.startswith(".bots mode"):
+                return 0, self.mode or f"Bot '{name}' mode: {line.split()[-1]}."
             if line.startswith(".bots position"):
                 p = self.positions.pop(0) if len(self.positions) > 1 else self.positions[0]
                 return 0, p.format(n=name) if isinstance(p, str) else p
@@ -59,7 +62,9 @@ class FakeObserve:
         if args[0] == "db":
             return 0, self.quest
         if args[0] == "logs":
-            return 0, self.logs
+            if "count" in args:  # the turn-in line
+                return self.turnin_rc, f"{1 - self.turnin_rc}\tpattern\n"
+            return self.logs_rc, self.logs
         raise AssertionError(args)
 
     def lines(self):
@@ -96,14 +101,18 @@ def test_pass_after_travel():
                         POS.format(n="{n}", s="online", x=-8830, y=620, m=0)])
     res, clk = run(fake, case())
     assert res.ok and res.last.map == 0 and clk.sleeps == 1
-    assert fake.lines()[-1].startswith(".bots logout")  # logout, never delete
-    assert not any("delete" in ln for ln in fake.lines())
+    ln = fake.lines()
+    # staged before the login; logout (never delete), then back to auto
+    assert [x.split()[1] for x in ln[:3]] == ["create", "mode", "login"] and ln[1].endswith(" staged")
+    assert ln[-2].startswith(".bots logout") and ln[-1].startswith(".bots mode") and ln[-1].endswith(" auto")
+    assert not any("delete" in x for x in ln)
 
 
 def test_keep_skips_logout():
     fake = FakeObserve([POS.format(n="{n}", s="online", x=-8830, y=620, m=0)])
     res, _ = run(fake, case(keep=True))
     assert res.ok and not any(ln.startswith(".bots logout") for ln in fake.lines())
+    assert not any(ln.endswith(" auto") for ln in fake.lines())  # --keep leaves it staged
 
 
 def test_wrong_map_same_xy_fails():
@@ -118,7 +127,28 @@ def test_fail_prints_park_lines_and_uses_within():
     res, clk = run(fake, case(within=35, poll=10))
     assert not res.ok and clk.t <= 35 and clk.sleeps == 3
     assert res.guide_lines == [park.strip()]
-    assert any(c[0] == "logs" and "--grep" in c for c in fake.calls)
+    assert any(c[0] == "logs" and "Bots.log" in c and "--since-boot" in c for c in fake.calls)
+
+
+def test_log_read_no_match_is_not_a_failure():
+    off = POS.format(n="{n}", s="online", x=2400, y=-5600, m=609)
+    res, _ = run(FakeObserve([off], logs="", logs_rc=1), case(within=5))
+    assert len(res.guide_lines) == 1 and res.guide_lines[0].startswith("(no Bots.log lines for Sc")
+    res, _ = run(FakeObserve([off], logs="observe: no such log", logs_rc=2), case(within=5))
+    assert res.guide_lines == ["(log read failed rc 2): observe: no such log"]
+
+
+def test_mode_reply_mismatch_is_infra_and_still_cleans_up():
+    fake = FakeObserve([], mode="There is no such command.")
+    with pytest.raises(sc.InfraError, match="mode staged failed"):
+        run(fake, case())
+    assert not any(ln.startswith(".bots login") for ln in fake.lines())
+    assert fake.lines()[-1].endswith(" auto")
+
+
+def test_offline_reported_not_parked():
+    res, _ = run(FakeObserve([POS.format(n="{n}", s="parked", x=1, y=2, m=609)]), case(within=5))
+    assert not res.ok and "offline (saved position)" in res.reason
 
 
 def test_create_failure_raises_infra_with_reply():
@@ -130,8 +160,25 @@ def test_create_failure_raises_infra_with_reply():
 def test_quest_required():
     pos = POS.format(n="{n}", s="online", x=-8830, y=620, m=0)
     res, _ = run(FakeObserve([pos], quest="count(*)\n0\n"), case(quest=12593, within=20))
-    assert not res.ok and res.quest_done is False
+    assert not res.ok and res.quest_done is False  # on target is not enough with --quest
     res, _ = run(FakeObserve([pos], quest="count(*)\n1\n"), case(quest=12593))
+    assert res.ok and res.quest_done
+
+
+def test_quest_pass_by_turnin_line_off_target():
+    # the bot turned in and flew on to its next guide between polls: the turn-in line is the pass
+    away = POS.format(n="{n}", s="online", x=-8344, y=642, m=0)
+    fake = FakeObserve([away], quest="count(*)\n0\n", turnin_rc=0)
+    res, _ = run(fake, case(quest=58902))
+    assert res.ok and res.quest_done and res.reason == "quest 58902 rewarded"
+    grep = next(c for c in fake.calls if c[0] == "logs" and "count" in c)[-1]
+    assert grep.startswith("Bot 'Sc") and grep.endswith(" turned in quest 58902 ")
+    assert not any(c[0] == "db" for c in fake.calls)  # the log line suffices
+
+
+def test_quest_pass_by_db_row_off_target():
+    away = POS.format(n="{n}", s="online", x=2400, y=-5600, m=609)
+    res, _ = run(FakeObserve([away], quest="count(*)\n1\n", turnin_rc=1), case(quest=58902))
     assert res.ok and res.quest_done
 
 
@@ -175,6 +222,7 @@ case "$2" in
   console) line="${@: -1}"
     case "$line" in
       ".bots create"*) echo "Created bot '$(echo $line | cut -d' ' -f3)' (guid Player-1-2) on game account X." ;;
+      ".bots mode"*) echo "Bot '$(echo $line | cut -d' ' -f3)' mode: $(echo $line | cut -d' ' -f4)." ;;
       ".bots position"*) echo "Bot '$(echo $line | cut -d' ' -f3)' is online at (${FAKE_X:--8830}.0, 620.0, 94.0) map ${FAKE_MAP:-0}, orientation 1.00." ;;
       *) echo ok ;;
     esac ;;

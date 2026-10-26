@@ -5,9 +5,11 @@
 # ///
 """startcheck - does the starter guide for a race/class land where it should? (roadmap item 506)
 
-Creates ONE bot with `.bots create`, logs it in, polls `.bots position` and passes as soon as the
-bot stands on --expect-map within --radius yards (2D) of --near; fails after --within seconds with the
-last position and the bot's guide lines from the server log. Everything goes through
+Creates ONE bot with `.bots create`, stages it (`.bots mode NAME staged`: the auto-login pool neither caps
+nor sweeps it), logs it in and polls `.bots position`. It passes as soon as the bot stands on --expect-map
+within --radius yards (2D) of --near - or, with --quest, as soon as that quest is rewarded (the position is
+then reported, not required); it fails after --within seconds with the last position and the bot's lines
+from Bots.log. On exit the bot is logged out (its roster row disabled) and set back to `auto`. Everything goes through
 `tools/observe/observe` (a docker-exec RA console, one line per call, so calls are strictly sequential).
 Exit 0 pass, 1 fail, 2 usage/infra error. Never deletes a character (logout only, unless --keep).
 """
@@ -36,6 +38,8 @@ _POS_RE = re.compile(
 )
 # HandleBotsCreateCommand: "Created bot '{}' (guid {}) on game account {}." / "Bot '{}' already exists ..."
 _CREATED_RE = re.compile(r"Created bot '[^']+' \(guid ")
+# HandleBotsModeCommand: "Bot '{}' mode: staged." / "Bot '{}' mode: auto."
+_MODE_RE = re.compile(r"Bot '[^']+' mode: (?P<mode>auto|staged)\.")
 
 
 class InfraError(Exception):
@@ -133,7 +137,20 @@ def _console(obs, line, wait=20):
     return rc, text.strip()
 
 
+def _set_mode(obs, name, mode):
+    rc, text = _console(obs, f".bots mode {name} {mode}")
+    m = _MODE_RE.search(text)
+    if rc != 0 or m is None or m["mode"] != mode:
+        raise InfraError(f"mode {mode} failed (rc {rc}): {text}")
+
+
 def _quest_rewarded(obs, name, quest):
+    """The Bots.log turn-in line (immediate), else the rewarded row (written only at a character save)."""
+    # BotQuestMgr.cpp: "Bot '{}' turned in quest {} (quest level ..." / "... quest {} at gameobject ..."
+    rc, _ = obs("logs", "--log", "Bots.log", "--since-boot", "--match", "count",
+                "--grep", f"Bot '{name}' turned in quest {int(quest)} ")
+    if rc == 0:
+        return True
     sql = (f"select count(*) from character_queststatus_rewarded q join characters c on c.guid = q.guid "
            f"where c.name = '{name}' and q.quest = {int(quest)}")
     rc, text = obs("db", sql)
@@ -144,8 +161,17 @@ def _quest_rewarded(obs, name, quest):
 
 
 def _guide_lines(obs, name):
-    rc, text = obs("logs", "--grep", f"'{name}'", "--lines", "40")
-    return [ln.rstrip() for ln in text.splitlines() if ln.strip()] if rc == 0 else [f"(log read failed rc {rc})"]
+    """The bot's last 40 Bots.log lines this boot; observe exits 1 when the grep matched nothing."""
+    rc, text = obs("logs", "--log", "Bots.log", "--since-boot", "--grep", f"'{name}'", "--lines", "40")
+    if rc == 0:
+        return [ln.rstrip() for ln in text.splitlines() if ln.strip()]
+    if rc == 1:
+        return [f"(no Bots.log lines for {name})"]
+    return [f"(log read failed rc {rc}): {text.strip()[:200]}"]
+
+
+def _where(pos):
+    return f"map {pos.map} ({pos.x:.1f}, {pos.y:.1f}), {'online' if pos.online else 'offline (saved position)'}"
 
 
 def run_case(case, obs, clock=time.monotonic, sleep=time.sleep, rng=None):
@@ -156,6 +182,7 @@ def run_case(case, obs, clock=time.monotonic, sleep=time.sleep, rng=None):
         raise InfraError(f"create failed (rc {rc}): {text}")
     res = Result(case.label or f"{case.race}/{case.cls}", False, name)
     try:
+        _set_mode(obs, name, "staged")
         rc, text = _console(obs, f".bots login {name}")
         if rc != 0:
             raise InfraError(f"login failed (rc {rc}): {text}")
@@ -168,20 +195,23 @@ def run_case(case, obs, clock=time.monotonic, sleep=time.sleep, rng=None):
             if pos is not None:
                 res.last = pos
             res.elapsed = clock() - start
-            if pos and pos.online and pos.map == case.expect_map and \
-                    math.hypot(pos.x - case.near[0], pos.y - case.near[1]) <= case.radius:
-                res.ok, res.reason = True, "on target"
-                if case.quest is not None:
-                    res.quest_done = _quest_rewarded(obs, name, case.quest)
-                    if not res.quest_done:
-                        # the position is right but the quest chain is not done yet: keep polling
-                        res.ok, res.reason = False, f"quest {case.quest} not rewarded"
-                if res.ok:
-                    break
-            elif pos is None:
+            on_target = pos is not None and pos.online and pos.map == case.expect_map and \
+                math.hypot(pos.x - case.near[0], pos.y - case.near[1]) <= case.radius
+            if pos is None:
                 res.reason = f"no position reply: {text[:200]}"
             else:
-                res.reason = f"at map {pos.map} ({pos.x:.1f}, {pos.y:.1f}), {'online' if pos.online else 'parked'}"
+                res.reason = "on target" if on_target else f"at {_where(pos)}"
+            if case.quest is not None:
+                # the turn-in is the pass: the bot moves on to its next guide right after it
+                res.quest_done = _quest_rewarded(obs, name, case.quest)
+                if res.quest_done:
+                    res.ok, res.reason = True, f"quest {case.quest} rewarded"
+                else:
+                    res.reason += f"; quest {case.quest} not rewarded"
+            elif on_target:
+                res.ok = True
+            if res.ok:
+                break
             if res.elapsed + case.poll > case.within:
                 break
             sleep(case.poll)
@@ -189,13 +219,15 @@ def run_case(case, obs, clock=time.monotonic, sleep=time.sleep, rng=None):
             res.guide_lines = _guide_lines(obs, name)
     finally:
         if not case.keep:
+            # an offline bot is parked too (its roster row disabled), so the pool never picks it up
             _console(obs, f".bots logout {name}")
+            _console(obs, f".bots mode {name} auto")
     return res
 
 
 def report(res):
     p = res.last
-    where = "no position" if p is None else f"map {p.map} ({p.x:.1f}, {p.y:.1f}, {p.z:.1f}) {'online' if p.online else 'parked'}"
+    where = "no position" if p is None else f"map {p.map} ({p.x:.1f}, {p.y:.1f}, {p.z:.1f}) {'online' if p.online else 'offline (saved position)'}"
     click.echo(f"{'PASS' if res.ok else 'FAIL'} {res.label} bot {res.name} after {res.elapsed:.0f}s: {where}")
     if not res.ok:
         click.echo(f"  reason: {res.reason}")
@@ -205,7 +237,7 @@ def report(res):
 
 _common = [
     click.option("--poll", type=click.FloatRange(0.1), default=10, show_default=True, help="seconds between position polls"),
-    click.option("--keep", is_flag=True, help="leave the bot logged in (default: .bots logout; never deletes)"),
+    click.option("--keep", is_flag=True, help="leave the bot logged in and staged (default: .bots logout, then .bots mode NAME auto; never deletes)"),
     click.option("--json", "as_json", is_flag=True, help="print one JSON result line per case"),
 ]
 
@@ -251,7 +283,8 @@ def cli():
 @click.option("--radius", type=float, default=120, show_default=True, help="yards (2D) from --near")
 @click.option("--within", type=float, default=120, show_default=True, help="seconds before FAIL")
 @click.option("--name", default=None, help="bot name (default: sc<race><class><random letters>)")
-@click.option("--quest", type=int, default=None, help="also require this quest rewarded (character_queststatus_rewarded)")
+@click.option("--quest", type=int, default=None,
+              help="pass when this quest is rewarded (Bots.log turn-in line or character_queststatus_rewarded), wherever the bot is")
 @_apply(_common)
 def check(target, race, cls, expect_map, near, radius, within, name, quest, poll, keep, as_json):
     """Create a bot of RACE/CLASS on TARGET and wait for it to land (default command)."""
