@@ -467,8 +467,11 @@ class _Parser:
             if verb == "engage":
                 self.target()
             elif verb == "rest":
+                # `rest [mana] <pct>`: the resource the hold waits on (health when omitted).
+                if self.kind() == "name" and self.text() == "mana":
+                    self.take()
                 if self.kind() != "num" or not 1 <= int(self.text()) <= 100:
-                    raise SyntaxError(f"'rest' needs a health percentage 1..100, got {self.text()!r}")
+                    raise SyntaxError(f"'rest' needs a percentage 1..100, got {self.text()!r}")
                 self.take()
             return
         if verb in ("engage", "rest"):

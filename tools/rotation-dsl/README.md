@@ -344,8 +344,9 @@ attacks; what it plays is DSL too. A **target block** is `bot_rotations_dsl/_tar
 rules only (no directive, no include), first match wins, and the only verbs are
 
 * `engage <target>` - the victim (a named target such as `attacker`, or a ranking below);
-* `rest <pct>` - stand still out of combat while health is under `<pct>` (the quest controller's rest window;
-  the ladder's recovery rungs cast Recuperate meanwhile);
+* `rest [mana] <pct>` - stand still out of combat while health (or, with `mana`, mana) is under `<pct>`
+  (the quest controller's rest window; the ladder's recovery rungs cast Recuperate, eat and drink
+  meanwhile, and the `eating` / `drinking` gates hold the rest until the food or drink is done);
 * `noop` - hold the bot this tick.
 
 A block that matches nothing **yields**: the guide step walks, waits or interacts as it always did.
