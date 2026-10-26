@@ -15,7 +15,12 @@ Behaviour that is not obvious from the table:
 - Names are case-insensitive (`normalizePlayerName`).
 - `create` makes a **dedicated game account** under `Bot.Test.Email`; `login` reuses `BotMgr::LoginBot`.
 - `logout` **parks** the bot (`character_bot_roster.enabled = 0`, session removed by
-  `World::UpdateSessions()`) until `.bots login`.
+  `World::UpdateSessions()`) until `.bots login`. On an offline roster bot it parks the row too and
+  replies `Bot '<name>' was already offline; it is parked ...`.
+- `mode <botname> [auto|staged]` (RBAC 1026) sets the bot's pool mode (`character_bot_roster.mode`);
+  with no mode it prints it: `Bot '<name>' mode: staged.` / `mode: auto.`. A **staged** bot (a test's or
+  an agent's) is outside `Bot.AutoLogin.Max`: the pool never counts, caps or sweeps it, and logs it in
+  (again) only while its row is enabled and no guide stop keeps it out. `auto` is the pool's own bot.
 - `delete <botname>` erases a **roster** bot (a non-roster character is refused; `.character erase` is the
   player path): the character, every bot row keyed by its guid (`character_bot_*`, `bot_daring`,
   `bot_stopped`, `bot_level_history`, `bot_route_history`, `bot_fight*`) and its pool entry; the game
