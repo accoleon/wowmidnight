@@ -18,11 +18,11 @@ when not in_combat and not is_moving and (resting or not movement_is_mounted) an
 # (user 2026-10-16 'Rest gate stops, DSL acts'); thresholds are rung constants (user 2026-10-16).
 # Food only once Recuperate cannot help - its 30 s lockout 1231411 is up and its heal 1231418 has
 # ended - and health is still under the 80 engage line (user 2026-10-18 'After Recuperate'). Drink
-# below the 60 mana line (Bot.Questing.EngageManaPct; the gate then holds to 95 while the drink aura
-# lasts). Neither sits down with a hostile inside 15 yd: damage breaks the aura and wastes the item
-# (user 2026-10-18 'enemies_within(15) == 0').
+# below 60 mana only inside a target block's rest (`resting`: its `rest mana 95` rule then holds while
+# the drink aura lasts); a bot that walks on breaks the aura and wastes the item. Neither sits down
+# with a hostile inside 15 yd: damage breaks the aura too (user 2026-10-18 'enemies_within(15) == 0').
 when not in_combat and not is_moving and (resting or not movement_is_mounted) and self_hp_pct < 80 and has_aura(1231411) and not has_aura(1231418) and enemies_within(15) == 0 -> use_item food
-when not in_combat and not is_moving and (resting or not movement_is_mounted) and self_mana_pct < 60 and enemies_within(15) == 0 -> use_item drink
+when not in_combat and not is_moving and resting and self_mana_pct < 60 and enemies_within(15) == 0 -> use_item drink
 # In-combat emergency (user 2026-10-18 'HS<35, potion<25'): a healthstone first (no potion
 # cooldown), then the strongest heal potion; a mana potion at 20 % mana for a mana user (heal and
 # mana potions share one cooldown, so the engine's fall-through keeps them apart).
