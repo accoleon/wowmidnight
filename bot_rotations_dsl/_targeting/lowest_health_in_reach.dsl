@@ -10,6 +10,8 @@ when any(attackers, true) -> engage nearest(attackers, true)
 when any(party_fights, true) -> engage nearest(party_fights, true)
 # Out of the fight and hurt: rest before the next pull (Recuperate is the ladder's recovery rung).
 when not in_combat and self_hp_pct < 80 -> rest 80
+when not in_combat and eating -> rest 95
+when not in_combat and (self_mana_pct < 60 or drinking) -> rest mana 95
 # What stands in the way - in its aggro reach of the bot, or on the approach line - from the edge of
 # its pack, so a camp is peeled from the outside.
 when any(in_the_way, true) -> engage edge(in_the_way, true)
