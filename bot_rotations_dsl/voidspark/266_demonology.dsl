@@ -12,6 +12,11 @@ out_of_melee_ladder 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+#
+# Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no healthstone in the bags,
+# create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rung uses. Only
+# inside a rest (user 2026-10-27): the rest holds the bot still for the 3 s cast.
+when not in_combat and not is_moving and resting and enemies_within(15) == 0 and carries(healthstone) == 0 and knows(6201) and ready(6201) -> cast 6201 self
 
 # Unending Resolve (<=30%)
 when ((in_combat and knows(104773)) and ready(104773)) and self_hp_pct <= 30 -> cast 104773

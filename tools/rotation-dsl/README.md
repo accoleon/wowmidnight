@@ -108,6 +108,9 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   is usable (empty bags, item cooldown, its aura already up). No item id and no target: the engine
   picks the item, so vendor stock (Phase 3) needs no DSL change. The rules are in
   `_shared/recovery.dsl`; `self_mana_pct` (100 for a bot without mana) is its companion gate.
+* **`carries(<category>)`** is the number of usable items of a `use_item` category in the bot's
+  bags; its argument is the category name, not an expression. The mage and warlock spec files use
+  it to conjure food/drink (190336) or a healthstone (6201) inside a rest when the bags hold none.
 * **A pointer gate is a target.** A gate `dsl_vocab.GATES` declares `kind == 'ptr'` is both an
   expression atom (its truthiness, e.g. `lowest_friend`) and a valid action target - `cast 774
   lowest_friend` is the same production as `cast 774 victim`. The parser derives the target set
