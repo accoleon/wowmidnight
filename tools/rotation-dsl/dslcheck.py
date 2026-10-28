@@ -434,6 +434,15 @@ class _Parser:
             # nearest / lowest_hp / edge(<set>, <expr>).
             self.quantifier(name)
             return
+        if name == "carries" and self.text() == "(":
+            # Item 668: `carries(<category>)` takes a `use_item` category name, not an expression.
+            self.take("(")
+            if self.kind() != "name" or self.text() not in ITEM_CATEGORIES:
+                raise SyntaxError(f"carries needs a category (one of {sorted(ITEM_CATEGORIES)}), "
+                                  f"got {self.text()!r}")
+            self.take()
+            self.take(")")
+            return
         if self.text() == "(":
             if name not in ENGINE_GATES:
                 raise SyntaxError(f"unknown gate {name!r} (the engine's gate vocabulary is "

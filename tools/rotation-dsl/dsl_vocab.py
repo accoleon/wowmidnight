@@ -30,6 +30,9 @@ GATES: dict[str, tuple[str, int]] = {
     # a target block holds the rest past its opening line until the food or drink has done its work.
     "eating": ("bool", 0),
     "drinking": ("bool", 0),
+    # Item 668: how many usable items of a `use_item` category the bot carries (its argument is the
+    # category name, not a number), so a conjure rung fires only when the bags hold none.
+    "carries": ("int", 1),
     "is_moving": ("bool", 0),
     # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (a target
     # block's `rest <pct>`, item 810). Lets a recovery rung tell "mounted, holding before a fight"

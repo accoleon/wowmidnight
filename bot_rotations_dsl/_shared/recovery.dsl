@@ -1,6 +1,23 @@
 # Shared out-of-combat recovery (roadmap item 471, P1), spliced into every native and voidspark
 # spec row by its `include _shared/recovery.dsl` line. Rules only: no directive, no nested include.
 #
+# Consumables (roadmap item 666, 471 Phase 2). `use_item <category>` uses the strongest usable item
+# of the category in the bags on the bot itself and falls through when there is none (empty bags,
+# cooldown, the item's aura already up). The rest gate decides when to hold, these rungs what to use
+# (user 2026-10-16 'Rest gate stops, DSL acts'); thresholds are rung constants (user 2026-10-16).
+# Food under the 80 engage line and drink both come before Recuperate: their auras break only on
+# standing, and Recuperate casts while sitting, so eating first and then casting it stacks both
+# heals, while any item use removes the Recuperate heal aura 1231418 (its ItemUse interrupt flag) and
+# its channel holds the whole ladder for 10 s (`eating` is any health-regen aura but that heal). Drink
+# below 60 mana only inside a target block's rest (`resting`: its `rest mana 95` rule then holds while
+# the drink aura lasts); a bot that walks on breaks the aura and wastes the item. Neither sits down
+# with a hostile inside 15 yd: damage breaks the aura too (user 2026-10-18 'enemies_within(15) == 0').
+# Neither re-fires while a food / drink aura holds (`not eating` / `not drinking`: any health-regen /
+# mana-regen aura, whichever rung or item put it up): a combined food-and-drink item covers both rungs,
+# and a second item on top of it is wasted.
+when not in_combat and not is_moving and (resting or not movement_is_mounted) and self_hp_pct < 80 and not eating and enemies_within(15) == 0 -> use_item food
+when not in_combat and not is_moving and resting and self_mana_pct < 60 and not drinking and enemies_within(15) == 0 -> use_item drink
+#
 # Recuperate 1231411 is granted to every class by skill line 2727 (never a character_spell row) and
 # heals 5 % per second for 10 s through aura 1231418 (user-verified on live, item 514). The line is
 # the target blocks' rest line (`rest 80`, `_targeting/`): below it the target layer already holds
@@ -8,21 +25,10 @@
 # the rest gate holds (`resting`, the cast dismounts and the pull would anyway): a bot travelling
 # mounted regenerates naturally and stopping it to cast wastes the trip (user 2026-10-16).
 # The cast also leaves a 30 s dummy aura 1231411 that blocks a recast (SpellAuraRestrictions
-# ExcludeCasterAuraSpell); damage drops the heal aura 1231418 but not it, so the rung waits it out
-# instead of failing CASTER_AURASTATE every tick (item 471 run 6).
+# ExcludeCasterAuraSpell) until the bot steps out of its 2 yd campfire area-trigger 38187; damage
+# drops the heal aura 1231418 but not it, so the rung waits it out instead of failing
+# CASTER_AURASTATE every tick (item 471 run 6).
 when not in_combat and not is_moving and (resting or not movement_is_mounted) and self_hp_pct < 80 and knows(1231411) and ready(1231411) and not has_aura(1231418) and not has_aura(1231411) -> cast 1231411 self
-#
-# Consumables (roadmap item 666, 471 Phase 2). `use_item <category>` uses the strongest usable item
-# of the category in the bags on the bot itself and falls through when there is none (empty bags,
-# cooldown, the item's aura already up). The rest gate decides when to hold, these rungs what to use
-# (user 2026-10-16 'Rest gate stops, DSL acts'); thresholds are rung constants (user 2026-10-16).
-# Food only once Recuperate cannot help - its 30 s lockout 1231411 is up and its heal 1231418 has
-# ended - and health is still under the 80 engage line (user 2026-10-18 'After Recuperate'). Drink
-# below 60 mana only inside a target block's rest (`resting`: its `rest mana 95` rule then holds while
-# the drink aura lasts); a bot that walks on breaks the aura and wastes the item. Neither sits down
-# with a hostile inside 15 yd: damage breaks the aura too (user 2026-10-18 'enemies_within(15) == 0').
-when not in_combat and not is_moving and (resting or not movement_is_mounted) and self_hp_pct < 80 and has_aura(1231411) and not has_aura(1231418) and enemies_within(15) == 0 -> use_item food
-when not in_combat and not is_moving and resting and self_mana_pct < 60 and enemies_within(15) == 0 -> use_item drink
 # In-combat emergency (user 2026-10-18 'HS<35, potion<25'): a healthstone first (no potion
 # cooldown), then the strongest heal potion; a mana potion at 20 % mana for a mana user (heal and
 # mana potions share one cooldown, so the engine's fall-through keeps them apart).
