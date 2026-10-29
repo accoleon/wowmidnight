@@ -58,6 +58,10 @@ const R_NULL: Refusal = {
   why: "client output is discarded to /dev/null inside a loop",
   route: "keep each action's output and assert it; the cast sampler (`tools/client-testing/cast-sampler.py`) is the route for repeated casts",
 };
+const R_TEMPLATE: Refusal = {
+  why: "`stack.sh template` stops the live worldserver",
+  route: "report the need for a new template to the main session; only it runs `./stack.sh template`",
+};
 const route_bots = "a client-driven character is played through ./client.sh, never bot control";
 
 /** The command with heredoc bodies removed (a heredoc body is data, not a command). */
@@ -186,6 +190,11 @@ function nullLoopRule(cmd: string): Refusal | undefined {
   return undefined;
 }
 
+const TEMPLATE = /(?:^|[;&|(\n]|\bdo\b|\bthen\b)\s*(?:\S*\/)?stack\.sh\s+template\b/;
+function templateRule(cmd: string): Refusal | undefined {
+  return TEMPLATE.test(cmd) ? R_TEMPLATE : undefined;
+}
+
 // ---- the entry points -------------------------------------------------------------------------
 
 /** The refusal for a shell command line a wow_slice run is about to execute, or undefined. */
@@ -202,7 +211,7 @@ export function sliceRule(cmdLine: string, ctx: SliceCtx = {}): Refusal | undefi
     const bad = gm.filter((g) => !staged.some((s) => s.includes(g)));
     if (bad.length > 0) return { ...R_GM, why: `${R_GM.why} (\`${bad[0]}\` is not in the brief's ## Staging block)` };
   }
-  return botsRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd);
+  return botsRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd) ?? templateRule(cmd);
 }
 
 const shq = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);

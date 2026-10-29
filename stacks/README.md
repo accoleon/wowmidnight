@@ -62,6 +62,5 @@ The interactive attach (no line) is `./stack.sh console slice-<task>`; its stdin
   until it is integrated, then `rm` deletes it.
 * **Every service runs as the host user** (`user: ${HOST_UID}:${HOST_GID}` in the compose
   file), so `mysql/`, `logs/` and the rest of a stack are plain user-owned trees - `du`/`ls` work on
-  the host, and no root helper container or `sudo` is needed to read or remove them. A file that is
-  not this user's is a regression to report.
+  the host, and no root helper container or `sudo` is needed to read or remove them.
 * Full guide, including the subagent workflow and the pitfalls: [`docs/dev-stacks.md`](../docs/dev-stacks.md).

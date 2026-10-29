@@ -13,7 +13,7 @@ each guard has a selftest that proves the guard still runs.
 | `./check.sh --list` | the suites, and which tier runs them |
 | `tools/tests/hooks-path.sh` | `core.hooksPath` is the relative `.githooks`, so each worktree runs its own hook + check.sh |
 | `tools/tests/doc-recipes.sh` | no tracked doc runs a multi-word command from `$VAR` (zsh does not word-split it) |
-| `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --fast`) |
+| `tools/tests/install-git-hooks.sh` | set `core.hooksPath=.githooks` (tracked `pre-commit` → `./check.sh --fast --quiet --staged`) |
 
 A suite that cannot run (missing `bun`) **fails**; it never passes silently. The run continues past a
 failure so one broken suite reports all of them.

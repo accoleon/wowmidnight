@@ -49,14 +49,6 @@ item is `held` means another session may own it - ask the user before touching i
    it lists and the known defects in `docs/traps.md` for it. Put every open blocker in the first
    AskUserQuestion round ("wait on N" vs "proceed"), and on "wait" record it with `roadmap record N
    --depends-on M` and park the item.
-   **Framework work plugs into the framework.** Before the first design question, and again in every brief and
-   umbrella: (a) open the spec with the user's objective, and check every slice and acceptance against it;
-   (b) name, with `file:line` from `rg`, the framework code the work extends: the call site that will use it,
-   the compiler that feeds it, the evaluator, the executor and the state it reads. Also name the behaviour of
-   the source it mirrors, read from that source (the guide addon's own call path, TrinityCore's own rules:
-   spawns, `game_event`, `conditions`, `areatrigger_teleport`); (c) the design extends that code rather than a
-   parallel copy of it; (d) acceptance is what real bots do on a slice or on live (Bots.log, DB).
-   Agreement between two copies of the same code is not acceptance.
    A **slice** item's grilling always asks these three: **the observable** - the exact log/console/db line that
    proves it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot
    where the line fires within minutes; **the time budget** - minutes of live run. A **counterfactual** (the same
@@ -120,10 +112,10 @@ item is `held` means another session may own it - ask the user before touching i
    or propose a new one), in (c)'s question, before anything is re-run.
    (c) **The user approves, never you**: one AskUserQuestion naming `item N` - the findings in the question,
    options `Approve…` / `Hold` / `Re-brief` (recommended first), plus any landing choice (a migration squash,
-   say). Record the decision as one line (`record N --append-evidence`).
+   say).
    (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>`. A slice not named `i<N>` needs
    `--kind slice --branch slice/<name>` (otherwise the queue looks for `tooling/i<N>`); a vplan, if the item has
-   one, must pass `roadmap vplan check N`. The PreToolUse hook refuses `queue add N` without that answer in this session
+   one, must pass `roadmap vplan check N`. The PreToolUse hook refuses `queue add N` unless this session has an answer starting `Approve` to a question naming item N
    (`tools/hooks/approval-record.ts` records it), and `queue add` itself refuses (exit 2) while the item is still
    `ready-for-dispatch`/`running`/`ready-for-review`, when the tip moved, or when a slice head fails the
    integration guards. The queue daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when
@@ -170,7 +162,7 @@ keeps the exit code but drops the warning block.
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
-parked | deferred | delivered | verifying | waiting | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (complete),
+parked | deferred | delivered | verifying | waiting | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (verification, `auto` or human, follows),
 `verifying` = delivered with an `auto` plan the main session still has to run, `waiting` = verifying with an unsettled
 dependency (set by the master's triggers, never by hand), `verified` = the
 delivered item confirmed working (end state; `verify N…`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,

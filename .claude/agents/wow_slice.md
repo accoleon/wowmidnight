@@ -11,15 +11,15 @@ The live stack (`wowmidnight-*`, the `trinitycore/` tree, ports 1119/8181/8185/3
 never build, restart, query or reach it. You are the only writer of this slice; do not spawn agents.
 
 <contract>
-The PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes and any write outside
-`stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:
+Under Claude Code the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes and any
+Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:
 - **You own `stacks/active/<slice>/` and nothing else**, plus the raw-evidence archive
   `stacks/evidence-archive-<date>/`. The live `configs/`, the live `trinitycore/` tree and root-repo `tools/**`,
   `dev-tools/**`, `.omp/**`, `.pi/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
   without `--stack`, no `./build-trinitycore.sh`, no `framework/work.sh integrate|publish|promote`
   (integration is the main session's), no live DB write. `./stack.sh template` stops the live worldserver
-  for ~20 s: only when the task asks for it. Slices publish no ports and share nothing with each other or live.
+  for ~20 s: it is the main session's; report the need instead. Slices publish no ports and share nothing with each other or live.
 - **A `Bot.*` key the code reads goes in the slice's `configs/bots.d/bots.conf`** with its value and comment
   block (a missing key floods `Missing name` on every read), and its `Key = value` goes in the report's
   **Changes** - the live conf is the main session's. A key the code does not read must not be there.
@@ -38,7 +38,7 @@ The PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes
 
 <!-- shared:wow_slice-engine -->
 <engine>
-*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s and looped `/dev/null` client output below; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
+*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s, looped `/dev/null` client output (below) and `./stack.sh template`; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
 **This is a live MMO server with a real client attached, not a database with a viewer.** The
 worldserver keeps every online character in memory and writes it back on its own schedule (logout, the
 periodic save, `.save`/`saveall`).
@@ -59,7 +59,7 @@ periodic save, `.save`/`saveall`).
   return IsPlayerSpell(N), UnitIsDead('player'), UnitName('target'), GetSpecialization()`) or a server log
   line. A loop of N casts checks every cast and aborts on the first miss: `tools/client-testing/cast-sampler.py
   <slice> <spell> <n> --char C [--target T]` (or the `cast-sample` DSL verb). Never send `./client.sh` output
-  to `/dev/null` in a loop that has not first passed 3 checked iterations.
+  to `/dev/null` in a loop.
 - **A bot-behaviour test counts the bot's real outcome.** GM staging (`.bots teleport`, `.go`, `.bots goal`,
   a spawn, items, money) is the normal way to reach the state, but stage one the bot's own goal leads to (a
   place that fits its level and route), and wait on the mechanic's line for **any**

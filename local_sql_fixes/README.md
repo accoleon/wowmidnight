@@ -29,7 +29,7 @@ Each file's header states what it fixes.
    (`Duplicate filename "…" occurred … every name needs to be unique!`), so the worldserver
    restart-loops. A name must exist in neither directory before it is added.
 2. **Not a free id space.** An id is free *and* newer than the newest applied row in that database, in
-   exactly the `YYYY_MM_DD_NN` format (a three-digit suffix is refused by `dev-loop.sh`'s preflight). A
+   exactly the `YYYY_MM_DD_NN` format. A
    non-newer id is skipped silently; if the new binary reads a column it adds, the worldserver
    crash-loops on `Unknown column`. `wow-sql-migration next` allocates a valid one.
 

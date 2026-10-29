@@ -69,6 +69,10 @@ check("null: 2>&1 >/dev/null refused", "for i in 1 2; do ./client.sh s1 cast 2>&
 check("null: kept output allowed", "for i in 1 2 3; do ./client.sh s1 cast | tail -1; done", "allow");
 check("null: outside a loop allowed", "./client.sh s1 cast >/dev/null", "allow");
 check("null: stderr-only allowed", "for i in 1 2; do ./client.sh s1 cast 2>/dev/null; done", "allow");
+// 6 stack.sh template stops the live worldserver: main session only
+check("template: refused", "./stack.sh template", "deny");
+check("template: refused after cd", "cd /x && /home/u/wowmidnight/stack.sh template --force", "deny");
+check("template: list allowed", "./stack.sh list", "allow");
 
 // pi tool shapes
 const t = (tool: string, p: Record<string, unknown>) => (sliceToolRule(tool, p, ctx) ? "deny" : "allow");
@@ -77,6 +81,7 @@ const tc = (name: string, got: string, want: string) => {
   console.log(`${got === want ? "ok  " : "FAIL"} ${name} (want ${want}, got ${got})`);
 };
 tc("pi: wow_stack db characters write", t("wow_stack", { args: ["db", "s1", "UPDATE characters.characters SET level=80"] }), "deny");
+tc("pi: wow_stack template", t("wow_stack", { args: ["template"] }), "deny");
 tc("pi: wow_stack db read", t("wow_stack", { args: ["db", "s1", "SELECT 1"] }), "allow");
 tc("pi: wow_stack console .aura", t("wow_stack", { args: ["console", "s1", ".aura 7"] }), "deny");
 tc("pi: wow_stack console staged", t("wow_stack", { args: ["console", "s1", ".aura 12345"] }), "allow");

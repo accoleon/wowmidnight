@@ -116,8 +116,8 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Reading server state, logs and character rows
 
-- **A bot-behaviour test never moves the bot off its route.** GM staging (teleport, `.go`, goal, spawn)
-  only into a state the bot's own goal leads to; stage what the mechanic reacts to (consumables, money),
+- **A bot-behaviour test observes what the bots do.** GM staging (teleport, `.go`, goal, spawn) puts a bot
+  into a state its own goal leads to; stage what the mechanic reacts to (consumables, money),
   pick bots whose routes already pass the place, and wait on the mechanic's line at any target. Rule text: the `<engine>` block of
   `.claude/agents/wow_slice.md`.
 - **A start or `.reload config` renames each file log to `<name>.log.<stamp>` and opens a new one**
