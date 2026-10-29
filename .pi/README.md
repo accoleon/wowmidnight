@@ -44,7 +44,7 @@ assigned isolated worktree). The child is marked `WOW_SUBAGENT=<agent>`, which
 `lib/subagent_guard.ts` reads to refuse `wow_live console` (and any future integration/promotion
 route) from inside a slice.
 
-A child that exceeds the runtime cap (default 50 min) is
+A child that exceeds its `timeoutMs` (no cap unless the call sets one) is
 terminated by `task/supervisor.ts`: a group `SIGTERM`, then a `SIGKILL` after a 5 s grace if the
 group (or, on Windows, the direct child) is **still alive after the grace** — never `proc.killed`,
 which flips on signal send. Process exit (`exit`) is tracked separately from stdio closure (`close`),
@@ -66,8 +66,8 @@ output/usage accumulated before a kill is preserved in the result. The offline s
 
 pi's built-in tools are `read`, `write`, `edit`, `grep`, `find`, `ls`, `bash`. The agent finishes with a
 final Markdown report (`## Summary`, `## Slice`, `## Branch`, `## Changes`, `## Evidence`, `## Blockers`).
-`.pi/agents/wow_slice.md` shares its engine block with `.claude/agents/wow_slice.md` through
-`tools/agents/sync-agents`; the rest of each file is kept in step by hand.
+`tools/agents/sync-agents` generates the body of `.pi/agents/wow_slice.md` from `.claude/agents/wow_slice.md`
+(and both engine blocks from `tools/agents/shared/`); only the pi frontmatter and preamble are edited by hand.
 
 ## Verify
 

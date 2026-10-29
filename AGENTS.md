@@ -31,7 +31,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 3. **No live writes from tooling work.** Docs/tools/refactor work never runs `docker compose` against the
    live compose file, writes a live DB, or runs `work.sh integrate|promote` as a side effect.
    `configs/*.conf`, `docker-compose.yml`, `local_sql_fixes/` and a dirty `trinitycore/` are
-   **live-surface**: the main session changes them only with the user's approval; subagents are refused.
+   **live-surface**: the main session changes them only with the user's approval; a subagent's Edit/Write to them is refused.
 
 ## Writing guidance
 
@@ -39,7 +39,8 @@ CLAUDE.md, AGENTS.md, `.claude/agents/`, the skills and `docs/*.md` state the **
 mechanism, in the present tense: no dates, item/patch/run numbers, user quotes or incident stories (those
 go in the commit message). A user's question or complaint gets an answer or a fix, not a new rule; add a
 rule only when the user asks for one and confirms the wording, and change an existing rule rather than
-stacking a second beside it. `tools/tests/guidance-prose.ts` and the PreToolUse hook enforce this.
+stacking a second beside it. `tools/tests/guidance-prose.ts` and the PreToolUse hook (on Edit/Write) refuse dates, item/patch/run numbers
+and user quotes in these files.
 
 ## Current status (run these; never trust a snapshot)
 

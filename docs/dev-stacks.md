@@ -59,7 +59,7 @@ Evidence sets, raw windows and the `stacks/evidence-archive-<date>/` archive: th
 
 | | **live stack** (`docker-compose.yml`, project `wowmidnight`) | **slice stack** (`stacks/active/<name>/`) |
 |---|---|---|
-| purpose | the only stack a **game client** connects to; the human plays/verifies here | one per slice/agent: build, run, verify, throw away |
+| purpose | the only stack the **human's own game client** connects to; the human plays/verifies here | one per slice/agent: build, run, verify, throw away |
 | ports | **published** (1119, 8181, 8185, 8086, 3307) | **none** (`ports: !reset []`) — any number coexist |
 | updated by | the merge queue's promote (`tools/roadmap/roadmap queue add N`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
 | code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/active/<name>/tree`) on branch `slice/<name>` |

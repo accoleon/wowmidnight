@@ -18,8 +18,8 @@ list). A check that needs a *running* server is a `wow_slice` job.
 
 **After.** A review that passes ends in the merge queue, not a manual integrate: the findings go to the
 user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
-`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` without that
-answer; the CLI refuses it unless the tip still equals that SHA; the run's own `acceptance:` line informs
+`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` unless this session
+has an answer starting `Approve` to a question naming the item; the CLI refuses it unless the tip still equals that SHA; the run's own `acceptance:` line informs
 the review, it does not gate the queue; the item must be claimed while `ready-for-review`), and
 `tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing lock. Nothing is
 enqueued without this step. A failing review is not enqueued; brief the follow-up instead.

@@ -8,7 +8,7 @@ any open decisions.
 
 * **At the moment of a real ambiguity** - a task that admits more than one reasonable reading, or an
   assumption that would have to be made - ask before acting: a guessed decision that later needs
-  reversing costs more than the question. Batch every other choice into a digest at the end of the work.
+  reversing costs more than the question.
 * Never ask for anything the repo, the config or the tools can answer, and never re-ask the routine steps
   of an approved task.
 * A counter-question about an open choice is answered by re-posing the choice in the question UI.
@@ -24,9 +24,6 @@ any open decisions.
   whose descriptions carry the tradeoff, the cost and the reference.
 * The UI's *Other (type your own)* is the escape hatch. When a typed answer opens a design question, scope
   it with follow-up questions in the next round instead of guessing at the implementation.
-* **Record each decision immediately** - one line, the choice itself, not a transcript - in the roadmap
-  master through `roadmap add`/`record`/`done`. A deferred choice stays in the next round with its reason
-  attached.
 
 | digest element | AskUserQuestion field |
 |---|---|

@@ -77,9 +77,9 @@ over the fifo. Wine adopts the warp to the pixel even while it holds a relative 
   (`key parenleft`) or `k:<evdev>`; `key a+b` is a chord, `key a b` is two taps. `type` opens the chat box
   with a Return, so **`type` at the glue screen enters the world** (the Return hits Enter World): use
   `addon dump` there, or take the oracle in world.
-* **Never inject through `/dev/uinput`**: a uinput device is kernel-global, so its keystrokes reach the
-  HOST's compositor and follow its focus. `client-inputd`/`keyinject`/`grim`/`wf-recorder` are all
-  compositor-scoped (`docs/client-input-isolation.md`). `wtype` does not work for the game: it sends
+* **Input is compositor-scoped**: `client-inputd`/`keyinject`/`grim`/`wf-recorder` act on the client's own
+  compositor; a `/dev/uinput` device is kernel-global, so its keystrokes would reach the HOST's compositor
+  and follow its focus (`docs/client-input-isolation.md`). `wtype` does not work for the game: it sends
   renumbered keycodes (`wtype -k Up` is **Escape**).
 * **A click is a request, not an action.** One click in three to five is silently swallowed (the
   compositor-side warp and the press race; nothing is logged). Verify the consequence, then retry; never

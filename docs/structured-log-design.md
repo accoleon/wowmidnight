@@ -27,7 +27,6 @@ built is a roadmap item that points at its section here (`tools/roadmap/roadmap 
   written under another version is renamed `<file>.v<old>.<UTC stamp>` and a new one started.
 - Live also starts a new file when the current one is older than an age limit, and keeps a fixed number of old
   files; both values are set from measured live size.
-- A `./check.sh` guard refuses a change to the table definitions without a `SCHEMA_VERSION` bump.
 - Concurrency: map threads and the world thread only append to an in-memory queue under a mutex; one writer thread
   owns the only connection and inserts a batch every 250 ms in one transaction (WAL, `synchronous=NORMAL`). The
   queue is bounded; a dropped event is counted and the count is written as `Debug.eventlog.dropped`.

@@ -96,10 +96,10 @@ Prerequisites that are easy to miss:
 
 | Change | Path |
 |---|---|
-| C++ (a slice) | `./dev-loop.sh --stack <name>` (without `--stack` it targets live: human-only, and live drifts from the image until a promote) — incremental build in a long-lived builder container, artifact-only deploy, restart; the boot gate dominates a one-TU cycle |
+| C++ (a slice) | `./dev-loop.sh --stack <name>` (without `--stack` it targets live, and live drifts from the image until a promote) — incremental build in a long-lived builder container, artifact-only deploy, restart; the boot gate dominates a one-TU cycle |
 | C++ (release) | `./build-trinitycore.sh`, then the merge queue's promote re-stands live on the image |
 | SQL only (`sql/updates/**`) | `./dev-loop.sh --sql` — restart so the auto-updater applies the tree's `sql/` (the container mounts that tree `:ro`; nothing is copied) |
-| Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (a live conf is live-surface: changed only with the user's approval) (`Bot.AutoLogin.*` is re-read with the roster) |
+| Config only (`configs/*.conf`) | `tools/observe/observe <target> console "reload config"` (`Bot.AutoLogin.*` is re-read with the roster) |
 
 `./dev-loop.sh` is a **development worktree build** and stays separate from the release path: it
 compiles the working tree (read-only mount), keeps its own build directory and ccache, and never

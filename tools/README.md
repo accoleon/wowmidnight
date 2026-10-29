@@ -5,7 +5,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 
 | directory | command | what it does |
 |---|---|---|
-| `agents/` | `tools/agents/sync-agents --check` | keeps the shared blocks of the `wow_slice` agent files identical to their one source, `tools/agents/shared/NAME.md` |
+| `agents/` | `tools/agents/sync-agents --check` | keeps the shared blocks of the `wow_slice` agent files identical to `tools/agents/shared/NAME.md` and generates the pi copy's body from the Claude copy |
 | `bench/` | `tools/bench/bench sessions` | baseline cost/context metrics over Claude Code session transcripts (read-only, no model calls) |
 | `bot-config/` | `tools/bot-config/wow-bot-config show Bot.AutoLogin.Max` | a `Bot.*` option from its home `configs/bots.d/bots.conf` (the key's own comment block + value); `where <Key>` finds the C++ read sites |
 | `build/` | `./build-trinitycore.sh` (drives `build/release-source.sh`) | image/dev-loop build plumbing: source staging, persistent build dir, build-marker protocol |

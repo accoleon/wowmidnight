@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-77 records: 16 guard, 39 advisory, 22 enforced.
+77 records: 11 guard, 43 advisory, 23 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -25,6 +25,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `tools/hooks/tests/noise-rules.ts` |
 | `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:expandHome` | `tools/hooks/tests/noise-rules.ts` |
 | `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `tools/hooks/tests/noise-rules.ts` |
+| `character-staging-db-gm` | Reading server state, logs and character rows | enforced | `tools/hooks/slice-rules.ts` | `tools/hooks/tests/slice-rules.ts` |
 | `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `tools/hooks/noise-rules.ts:DBErrors` | `tools/hooks/tests/noise-rules.ts` |
 | `observe-console-eof-stops-worldserver` | Reading server state, logs and character rows | enforced | `tools/observe/observe:op_console` | `tools/tests/observe-console-eof.sh` |
 | `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
@@ -35,16 +36,11 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `migration-id-free-newer` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `tool-vocabulary-from-the-cli` | Tool authoring in .pi and stub hosts | enforced | `client.sh:ops_json` | `tools/client-testing/tests/selftest.sh` |
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
-| `client-input-isolation` | Client slice input and rendering | guard | `docker-compose.yml` | — |
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
 | `stack-sweep-resumed-stack` | Container, stack and agent lifecycle | guard | `stack.sh` | — |
 | `evidence-archive-predicate` | Evidence archive and reap predicates | guard | `stack.sh:orphan_stack_dirs` | — |
-| `extraction-mask` | Extraction masks and tile ids | guard | `extract-client-data.sh` | — |
 | `conf-dir-recursive` | Framework config and RBAC | guard | `framework/lib/guards.mjs:confScanVerdict` | — |
-| `conf-ini-section` | Framework config and RBAC | guard | `configs/bots.d/bots.conf` | — |
-| `config-dir-flag` | Framework config and RBAC | guard | `docker-compose.yml:--config-dir` | — |
 | `force-recreate-restores-image` | Image builds, recreate and rebuild cost | guard | `dev-loop.sh` | — |
-| `patch-number-frozen` | Packaging and retired path vocabulary | guard | `framework/lib/guards.mjs` | — |
 | `bind-mount-mv-exdev` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `git-clean-deletes-links` | Runtime trees, symlinks and relocation | guard | `tools/stack/runtime-relocate.py` | — |
 | `symlink-copy-H` | Runtime trees, symlinks and relocation | guard | `stack.sh:copy_reflink` | — |
@@ -63,6 +59,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-gm-go-leashed-character` | Client slice input and rendering | advisory | — | — |
 | `client-go-interaction-aim` | Client slice input and rendering | advisory | — | — |
 | `client-input-chord-syntax` | Client slice input and rendering | advisory | — | — |
+| `client-input-isolation` | Client slice input and rendering | advisory | — | — |
 | `client-launch-precedes-ui` | Client slice input and rendering | advisory | — | — |
 | `agent-registry-loss` | Container, stack and agent lifecycle | advisory | — | — |
 | `compose-restand-race` | Container, stack and agent lifecycle | advisory | — | — |
@@ -70,13 +67,16 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `db-template-redo` | Container, stack and agent lifecycle | advisory | — | — |
 | `dockerd-sigkill` | Container, stack and agent lifecycle | advisory | — | — |
 | `trinitycore-checkout-on-master` | Container, stack and agent lifecycle | advisory | — | — |
+| `extraction-mask` | Extraction masks and tile ids | advisory | — | — |
 | `tile-name-formula` | Extraction masks and tile ids | advisory | — | — |
+| `conf-ini-section` | Framework config and RBAC | advisory | — | — |
+| `config-dir-flag` | Framework config and RBAC | advisory | — | — |
 | `rbac-ids-header` | Framework config and RBAC | advisory | — | — |
 | `pch-blast-radius` | Image builds, recreate and rebuild cost | advisory | — | — |
 | `bot-postcast-check` | Measuring the bot's rotation from a live run | advisory | — | — |
 | `cpp-comments-stale-paths` | Packaging and retired path vocabulary | advisory | — | — |
+| `patch-number-frozen` | Packaging and retired path vocabulary | advisory | — | — |
 | `bot-test-teleport-off-route` | Reading server state, logs and character rows | advisory | — | — |
-| `character-staging-db-gm` | Reading server state, logs and character rows | advisory | — | — |
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
 | `dberrors-one-boot` | Reading server state, logs and character rows | advisory | — | — |
 | `log-renamed-on-start-and-reload` | Reading server state, logs and character rows | advisory | — | — |

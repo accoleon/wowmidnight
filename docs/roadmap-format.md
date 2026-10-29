@@ -73,7 +73,7 @@ Regions are derived, never stored: `deferred → deferred`, the work stages, `pa
 `verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
 as deliberately-not-work (negative controls, by-design absences).
 
-`delivered` means deployed to live and awaiting the user's QA: it stays in the open region (and on the default
+`delivered` means deployed to live; verification (an `auto` plan or the user's) follows: it stays in the open region (and on the default
 `list`) and does **not** satisfy a dependency (verification cannot happen until delivery).
 `verified` is the end state after it - the delivered item confirmed working. A dependency is
 met only by `verified|closed|gap`; an item that will never be confirmed leaves the list on purpose, through

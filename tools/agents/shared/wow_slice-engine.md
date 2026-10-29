@@ -1,5 +1,5 @@
 <engine>
-*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s and looped `/dev/null` client output below; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
+*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s, looped `/dev/null` client output (below) and `./stack.sh template`; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
 **This is a live MMO server with a real client attached, not a database with a viewer.** The
 worldserver keeps every online character in memory and writes it back on its own schedule (logout, the
 periodic save, `.save`/`saveall`).
@@ -20,7 +20,7 @@ periodic save, `.save`/`saveall`).
   return IsPlayerSpell(N), UnitIsDead('player'), UnitName('target'), GetSpecialization()`) or a server log
   line. A loop of N casts checks every cast and aborts on the first miss: `tools/client-testing/cast-sampler.py
   <slice> <spell> <n> --char C [--target T]` (or the `cast-sample` DSL verb). Never send `./client.sh` output
-  to `/dev/null` in a loop that has not first passed 3 checked iterations.
+  to `/dev/null` in a loop.
 - **A bot-behaviour test counts the bot's real outcome.** GM staging (`.bots teleport`, `.go`, `.bots goal`,
   a spawn, items, money) is the normal way to reach the state, but stage one the bot's own goal leads to (a
   place that fits its level and route), and wait on the mechanic's line for **any**

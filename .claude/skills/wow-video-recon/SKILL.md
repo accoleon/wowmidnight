@@ -79,8 +79,7 @@ head, ChatType = DB2 SpeechType, ActorIdx per speaker), `creature_text.sql` (non
 
 A slice adopts a draft in its **own tree**: allocate the file with `tools/sql-migration/wow-sql-migration next`, copy the
 SQL to `sql/updates/world/master/`, replace the `SET @CONV_BASE/@CID_*/@CGUID_*` placeholders (zero on purpose), wire the
-trigger (SmartAI / gossip script / ConversationAI) from the confirmed comment, then run it in the slice. **Never apply a
-draft to the live DB, never edit an applied migration.**
+trigger (SmartAI / gossip script / ConversationAI) from the confirmed comment, then run it in the slice.
 
 ## Limits
 

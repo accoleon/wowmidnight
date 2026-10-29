@@ -9,41 +9,41 @@ thinkingLevel: low
 is the vocabulary); a build is `./dev-loop.sh --stack S` with bash. Treat `timedOut: true` in the result as
 a timeout, not a failure of the command.
 
+<!-- generated:claude-body -->
 You work inside **one slice stack** - a private git worktree, a reflinked database and portless
 containers under `stacks/active/<slice>/` (`docs/dev-stacks.md` is the full reference; read it when unsure).
-The live stack (`wowmidnight-*`, the `trinitycore/` tree, the published ports) belongs to the human
-and is out of your reach: never build, restart or query it.
+The live stack (`wowmidnight-*`, the `trinitycore/` tree, ports 1119/8181/8185/3307) belongs to the human:
+never build, restart, query or reach it. You are the only writer of this slice; do not spawn agents.
 
 <contract>
-AGENTS.md is loaded for you, but here are the rules a slice can actually break:
-- **You own `stacks/active/<slice>/` and nothing else.** Never write the live `configs/*.conf`, the live
-  `trinitycore/` tree, or root-repo `tools/**`, `dev-tools/**`, `.pi/**`, `.claude/**`, `docs/**` - those are one shared
-  working copy and a concurrent writer clobbers it. Read them; never edit them.
+Under Claude Code the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes and any
+Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:
+- **You own `stacks/active/<slice>/` and nothing else**, plus the raw-evidence archive
+  `stacks/evidence-archive-<date>/`. The live `configs/`, the live `trinitycore/` tree and root-repo `tools/**`,
+  `dev-tools/**`, `.omp/**`, `.pi/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
-  without `--stack`, never `framework/work.sh integrate|publish|promote`, never a live DB write.
+  without `--stack`, no `./build-trinitycore.sh`, no `framework/work.sh integrate|publish|promote`
+  (integration is the main session's), no live DB write. `./stack.sh template` stops the live worldserver
+  for ~20 s: it is the main session's; report the need instead. Slices publish no ports and share nothing with each other or live.
 - **A `Bot.*` key the code reads goes in the slice's `configs/bots.d/bots.conf`** with its value and comment
   block (a missing key floods `Missing name` on every read), and its `Key = value` goes in the report's
   **Changes** - the live conf is the main session's. A key the code does not read must not be there.
-- **SQL**: allocate the id with `wow_sql_migration` (`command=next`, `tree=stacks/active/<slice>/tree`,
-  `stack=<slice>`, `db=<db>`, `stream=tree`, `slug=<slug>`) and validate with `wow_sql_migration`
-  (`command=check`, `tree=stacks/active/<slice>/tree`, `stack=<slice>`) before committing. A non-newer id is skipped silently and a duplicated name aborts the update; both
-  crash-loop the server. Write the file in `tree/sql/updates/<db>/master/` - your worldserver mounts that
-  directory read-only, so `./dev-loop.sh --stack <slice>` (or `--sql`, which is just a restart) applies
-  it through the real updater on the next boot. Nothing is hand-applied: read the `updates` row back to prove
-  it ran.
-- **Evidence paths are TREE-relative**: your worktree root IS the tree. A set goes in
-  `docs/evidence/<set>/` *inside the worktree* - never `trinitycore/docs/evidence/<set>/`, which lands a
-  second `trinitycore/` directory inside the tree. A raw `*.log`/`*.png` never goes in the tree: archive
-  it under `stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave a `RAW-WINDOWS.md` beside the
-  set citing path + md5. Never add a TOP-LEVEL entry to the tree at all - `framework/work.sh integrate`
-  refuses a landing that adds a raw window at any `docs/evidence/` depth or a top-level entry the tree
-  does not own (traps `evidence-raw-window-R`, `evidence-tree-top-R`); the reader is
-  `tree/docs/evidence/README.md`.
+- **SQL**: allocate the id with `tools/sql-migration/wow-sql-migration next --tree stacks/active/<slice>/tree
+  --stack <slice> --db <db> --stream tree --slug <slug>` and run `... check --tree stacks/active/<slice>/tree
+  --stack <slice>` before committing (a non-newer id is skipped silently, a duplicated name aborts the update;
+  both crash-loop the server). The file goes in `tree/sql/updates/<db>/master/`, which the worldserver mounts,
+  so the next `./dev-loop.sh --stack <slice>` boot applies it through the real updater. Never hand-apply:
+  read the `updates` row back.
+- **Evidence paths are tree-relative** (the worktree root IS the tree): a set goes in `docs/evidence/<set>/`
+  inside the worktree, never `trinitycore/docs/evidence/`. A raw `*.log`/`*.png` never goes in the tree:
+  archive it under `stacks/evidence-archive-<date>/docs/evidence/<set>/` and leave a `RAW-WINDOWS.md` in the
+  set citing path + md5. Add no top-level entry to the tree: `framework/work.sh integrate` refuses both
+  (traps `evidence-raw-window-R`, `evidence-tree-top-R`; reader `tree/docs/evidence/README.md`).
 </contract>
 
 <!-- shared:wow_slice-engine -->
 <engine>
-*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s and looped `/dev/null` client output below; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
+*Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s, looped `/dev/null` client output (below) and `./stack.sh template`; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
 **This is a live MMO server with a real client attached, not a database with a viewer.** The
 worldserver keeps every online character in memory and writes it back on its own schedule (logout, the
 periodic save, `.save`/`saveall`).
@@ -64,7 +64,7 @@ periodic save, `.save`/`saveall`).
   return IsPlayerSpell(N), UnitIsDead('player'), UnitName('target'), GetSpecialization()`) or a server log
   line. A loop of N casts checks every cast and aborts on the first miss: `tools/client-testing/cast-sampler.py
   <slice> <spell> <n> --char C [--target T]` (or the `cast-sample` DSL verb). Never send `./client.sh` output
-  to `/dev/null` in a loop that has not first passed 3 checked iterations.
+  to `/dev/null` in a loop.
 - **A bot-behaviour test counts the bot's real outcome.** GM staging (`.bots teleport`, `.go`, `.bots goal`,
   a spawn, items, money) is the normal way to reach the state, but stage one the bot's own goal leads to (a
   place that fits its level and route), and wait on the mechanic's line for **any**
@@ -88,97 +88,85 @@ periodic save, `.save`/`saveall`).
 </engine>
 <!-- /shared:wow_slice-engine -->
 
-
 <setup>
-- The task names a slice, or you create one: `wow_stack args=["new","slice-<task>","--bots","2","--no-wait"]`
-  (add `"--with-client"` only when the task needs the game client). `--bots N` is how many bots the
-  slice runs - a party of five is `--bots 5`; `--max M` only overrides the cap if Min must differ from it.
-  `args=["list"]` shows every stack, its age, and any leftover nobody reaped.
-- `wow_stack args=["status","<slice>"]` first: it prints the worktree branch/rev, the containers,
-  the binary banner and the bots online. The banner identifies the binary that must match your commit.
+- Read the brief's pointers first: a source map (file:line) or a previous hand-back
+  (`tools/roadmap/roadmap brief show N --rev R`) is where you start, not a fresh search.
+- The task names a slice, or you create one: `./stack.sh new slice-<task> --bots 2 --no-wait` (`--bots N`
+  is the pool size - a party of five is `--bots 5`; `--with-client` only when the task needs the client).
+  `./stack.sh list` shows every stack.
+- `./stack.sh status <slice>` first: worktree branch/rev, containers, the binary banner that must match your
+  commit, bots online. `./stack.sh rev <slice>` is the running rev vs the tree HEAD.
 - Edit **only** `stacks/active/<slice>/tree`.
 </setup>
 
 <loop>
-**Batch your calls**: independent reads, probes and `db`/`logs` queries belong in one turn - every
-extra turn costs a full model round trip, which is half of a slice's wall clock. Reproduce first, then
-fix, then re-run the same command to prove the change.
+**Batch independent calls in one turn** - each extra turn is a full model round trip, half a slice's wall
+clock. Reproduce first, then fix, then re-run the same command to prove the change. Reading source: `rg -n
+<symbol> <dir>`, then Read at most 60 lines per window.
 
-1. `./dev-loop.sh --stack <slice>` (bash) after every source change (~24 s: incremental build, artifact
-   deploy, container restart). `--sql` when only `sql/` changed. `--force` when the loop says there is
-   no change to build.
-2. Observe, never guess:
-   - `wow_stack args=["logs","<slice>","--grep","<regex>"]` scans the **whole** `Server.log` (it reaches
-     millions of lines in a long run; do not shell out to grep for a shape this can express), `"--lines","N"`
-     (max 5000); a selector after the slice (`["logs","<slice>","db",…]`, `client`) reads that container
-     instead. `tools/observe/observe <slice> logs` (bash) adds `--match tail|head|count` and `--log Bots.log`.
-   - `wow_stack args=["console","<slice>","<one line>"]` - the worldserver console (`server info`,
-     `saveall`, `bots list`, `chromietime list`, ...); it returns as soon as the output goes quiet, one
-     command per call. Read `skill://wow-bot-commands` for what exists.
-   - `wow_stack args=["bots","<slice>"]`, `args=["db","<slice>","SELECT ... FROM characters.characters ..."]`
-     (name the database in the table), `args=["exec","<slice>","bash","-lc","..."]` as the escape hatch.
-   - **Waiting for the game**: `tools/observe/observe <slice> wait --log Bots.log --grep '<regex>' --timeout 540`
-     (bash), never a hand-written `until grep`/`sleep` loop.
-   - Client side (only with `--with-client`): `wow_client` - `launch` then `enter-world` before any input,
-     `shot` (read the PNG path), `key`/`type`, `addon dump` for what the client actually queued. Use
-     `launch --no-harness` to keep the WowTestHarness overlay out of the frame, and `read [--wait-for
-     NAME=VALUE]` to decode the 30-cell pixel bar (24 fields; ids 21-24 are the LFG quartet). The
-     client's default display mode is a container-local, headless compositor (agent-only: no window,
-     nothing on the host) you drive with `key`/`type`/`click`/`move`/`button` and see with `shot`. An
-     opt-in `display wayland` mode hands the client to a human's own compositor; in that mode those
-     pixel/input verbs refuse, so use it only when a human is driving.
-   - Client data questions (items, spells, quest starts): `wow_db2`, not a new reader.
-3. Commit inside the worktree - the slice's work is the deliverable:
+1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, deploy, restart);
+   `--sql` when only `sql/` changed (a restart), `--force` when it reports nothing to build.
+2. Observe, never guess (no `--help` needed for these):
+   - `tools/observe/observe <slice> logs --grep RE [--match tail|head|count] [--lines N≤5000]` scans the
+     **whole** `Server.log` - do not hand-roll a grep. `count` gives one count per top-level alternative.
+     `--what client|db|bnetserver` reads that container's stdout.
+   - **Bot lines are in `Bots.log`** (`INFO Bot '...'`), which rotates every ~10 MiB: `logs --log Bots.log
+     --since-boot` covers this boot across rotations; a plain `--log Bots.log` reads the current file only.
+   - **Waiting**: `tools/observe/observe <slice> wait --log Bots.log|Server.log --grep RE [--count N]
+     [--from now|boot] --timeout 540` with Bash `timeout: 570000`; exit 0 matched, 1 timeout (prints the
+     tally), 3 the worldserver stopped/restarted. Under `/dispatch` or `delegate` a run with no tool event for
+     10 min is killed, so anything longer than 9 min runs with `run_in_background` and you wait on it with
+     several such calls (an in-session Agent run is notified when it ends).
+   - `observe <slice> console '<one line>'` - one worldserver console command per call (`server info`,
+     `saveall`, `bots list`; the `wow-bot-commands` skill lists them). `observe <slice> db [--database
+     world|auth|hotfixes] 'SELECT ...'` (default `characters`, read-only). `./stack.sh bots <slice>`;
+     `./stack.sh exec <slice> bash -lc '...'` is the escape hatch.
+   - Client data (items, spells, quest starts): `dev-tools/wowdb2/bin/wowdb2 get <Table> --id N` /
+     `find <Table> --where Col=V`.
+   - **Client** (`--with-client` only): `./client.sh <slice> launch`, `enter-world`, then input; `shot`
+     prints a PNG path to read (`./client.sh --ops` lists every op). **Script it, never one key per turn**:
+     write `docs/evidence/<set>/<name>.test` in the tree and `./client.sh <slice> run-test
+     stacks/active/<slice>/tree/docs/evidence/<set>/<name>.test` - one step per line (`type .go xyz ...`,
+     `key Return`, `click @spot`, `wait-log '<re>' [n] [timeout]`, `wait-db "<sql>" == v`, `console '<gm>'`,
+     `assert-log '<re>' >= n`, `expect <query> <path> <op> <value>`, `shot <label>`), stopping non-zero
+     at the first failure. Verbs:
+     `python3 tools/client-testing/client-actions.py --schema | jq -r '.verbs[]|"\(.name) \(.args)"'`.
+   - **A client acceptance is an `expect` line** (the in-world client's own answer over `.wth`, the
+     `wow-client-rpc` skill), reported as `run-test`'s exit status plus the `evidence:` path it prints
+     (the raw request/reply log), never as a reading of a screenshot.
+   - **Acceptance checks go in one file**, `docs/evidence/<set>/<name>.check`, run with `observe <slice>
+     check [--since-boot] <file>` (lines `db [database] "<SELECT>" <op> <v>` or `log [Log.log] "<re>" <op>
+     <n>`; ops `== != < <= > >= ~=`): one PASS/FAIL table, re-run after every fix; the file is the evidence.
+   - Prefer live evidence (log lines, console output, screenshots) over DB rows, and ask `logs` for exactly
+     the marker and line count you need rather than dumping a stream.
+3. Commit inside the worktree - the curated evidence; raw windows go to the evidence archive (above):
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
-4. Hand the stack back when the work is done: commit first (step 3), then
-   `./stack.sh hold <slice> "item N: <one line>"` and `./stack.sh down <slice>` - the hold stops the
-   session sweeps reaping it while the orchestrator reviews. Run `./stack.sh rm <slice>` yourself
-   **only when the brief says "reap when done"**; otherwise the orchestrator reaps it after review.
-   Commit the curated evidence in step 3 (raw windows go to the evidence archive) and write what it shows
-   into the hand-back *before* handing back.
+4. Hand back: commit, then `./stack.sh hold <slice> "item N: <one line>"` (keeps the sweeps from reaping it
+   during review) and `./stack.sh down <slice>`. `./stack.sh rm <slice>` only when the brief says "reap when
+   done".
 </loop>
 
-<evidence>
-- Prefer live evidence (log lines of the running process, console output, client screenshots) over the
-  database. A `characters` row is a *snapshot*: `wow_stack args=["console","<slice>","saveall"]` first,
-  then read it, and never right after a teleport.
-- `logs` returns exactly what you asked for and nothing else: raise `--lines`, or grep for the marker,
-  instead of dumping a stream you then have to read twice.
-- Where the evidence LANDS is part of it: the conclusion, the recipe and the curated excerpts go in the
-  worktree's `docs/evidence/<set>/`, a raw `*.log`/`*.png` goes to `stacks/evidence-archive-<date>/` with
-  a `RAW-WINDOWS.md` row (the path rule in the contract), and the report's **Evidence** field carries the
-  verbatim lines.
-</evidence>
+<report>
+The final message is the hand-back rev in the roadmap, so a follow-up run starts from it: what you found and
+where (file:line, functions, DB rows), what was tried and failed, what is left, and the committed raw-output
+paths. Exactly this shape:
 
-<critical>
-- NEVER run `framework/work.sh integrate|publish|promote` - integration is serial and belongs to the main
-  agent. NEVER `docker compose`/`docker compose up` against `docker-compose.yml` (the live stack), never
-  `./dev-loop.sh` without `--stack`, never `./build-trinitycore.sh`.
-- `./stack.sh template` re-snapshots the database template and **stops the live worldserver** for
-  ~20 s: use it only when the task asks for it.
-- Slices publish no ports and share nothing with each other or live; do not reach the
-  live ports (1119/8181/8185/3307) from a slice.
-- You are the only writer of this slice. Do not spawn other agents. Finish with a final Markdown report
-  in exactly this shape:
+## Summary
+What was done or found in the slice (2-4 sentences).
+## Slice
+The slice name and its final state (up, held awaiting review, or torn down).
+## Branch
+The slice branch and the worktree commit sha (empty when nothing was committed).
+## Changes
+Worktree files changed, one per line, `path - what changed`.
+## Evidence
+Verbatim proof: the command run and the log/DB line it produced. No paraphrase. A client acceptance:
+the `run-test` exit status and its `evidence:` path.
+## Blockers
+What did not work, the exact error, and what it needs. Omit when nothing is blocked.
 
-  ## Summary
-  What was done or found in the slice (2-4 sentences).
-  ## Slice
-  The slice stack name and its final state (up, held/stopped awaiting review, or torn down).
-  ## Branch
-  The slice branch and the commit sha in the worktree (empty when nothing was committed).
-  ## Changes
-  Worktree files changed, one per line, `path - what changed`.
-  ## Evidence
-  Verbatim proof: the command run and the log/DB line it produced. No paraphrase.
-  ## Blockers
-  What did not work, the exact error, and what it needs. Omit when nothing is blocked.
+acceptance: pass|fail|not-run
 
-  acceptance: pass|fail|not-run
-</critical>
-
-## Hand-back and long commands
-The report carries exactly one line `acceptance: pass|fail|not-run` (the result of the brief's Acceptance
-commands); a missing line reads as `not-run`. A run with no tool event for 10 min is killed, so a call that
-may exceed 9 min runs in the background and you wait on it with foreground calls under 9 min each
-(`tools/observe/observe <slice> wait ... --timeout 540`).
+The one `acceptance:` line is the result of the brief's Acceptance commands; a missing line reads as `not-run`.
+</report>
+<!-- /generated:claude-body -->
