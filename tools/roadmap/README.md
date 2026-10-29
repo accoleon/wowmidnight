@@ -26,7 +26,7 @@ tools/roadmap/roadmap record 234 --lifecycle reviewing  # edit ONE record's fiel
 tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
 tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on 12 and 40, not on 7
 tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan
-tools/roadmap/roadmap verify 234 --auto -m "…"   # verifying -> verified (`--fail`: -> open, attempt recorded)
+tools/roadmap/roadmap verify 234 --auto -m "…"   # verifying -> verified (`--fail`: -> auto-verify-failed, attempt recorded)
 tools/roadmap/roadmap check                # validate the master
 tools/roadmap/roadmap next-id              # the next free item number
 tools/roadmap/roadmap stats                # counts per region/lifecycle

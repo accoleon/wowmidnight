@@ -68,6 +68,9 @@ disp=$(tools/roadmap/roadmap dispatch status --line 2>/dev/null || true)
 # auto-verifiable deliveries awaiting their plan's run (item 611): verify:555,560
 vfy=$(tools/roadmap/roadmap ids --status verifying 2>/dev/null | cut -f1 | paste -sd, -)
 [ -n "$vfy" ] && disp="$disp | verify:$vfy"
+# failed auto verifications awaiting a person's verify / verify --fail: vfail:638
+vfl=$(tools/roadmap/roadmap ids --status auto-verify-failed 2>/dev/null | cut -f1 | paste -sd, -)
+[ -n "$vfl" ] && disp="$disp | vfail:$vfl"
 
 tmp=$(mktemp "$STATE/statusline.XXXXXX")
 printf '%s | slices:%s | open:%s%s%s\n' "$drift" "$stacks" "${open:-?}" "$attn" "$disp" >"$tmp"

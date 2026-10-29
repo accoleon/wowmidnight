@@ -129,4 +129,21 @@ def test_schema_13_upgrades_to_14_and_derives_waiting(master, root):
     rm.open_rw(str(root)).close()
     assert items(root)[2]["lifecycle"] == "waiting"
     with sqlite3.connect(root / rm.MASTER_REL) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION
+
+
+def test_schema_14_upgrades_to_15_and_takes_auto_verify_failed(master, root, cli):
+    master([rec(1, "verifying")])
+    con = sqlite3.connect(root / rm.MASTER_REL)
+    sql = con.execute("SELECT sql FROM sqlite_master WHERE name = 'items'").fetchone()[0]
+    with con:   # the schema-14 CHECK: no auto-verify-failed
+        con.execute("PRAGMA writable_schema = ON")
+        con.execute("UPDATE sqlite_master SET sql = ? WHERE name = 'items'", (sql.replace("'auto-verify-failed',", ""),))
+        con.execute("PRAGMA user_version = 14")
+    con.close()
+    with sqlite3.connect(root / rm.MASTER_REL) as con:
+        assert "auto-verify-failed" not in con.execute("SELECT sql FROM sqlite_master WHERE name = 'items'").fetchone()[0]
+    assert cli("verify", 1, "--auto", "--fail", "-m", "judge said FAIL")[0] == 0
+    assert items(root)[1]["lifecycle"] == "auto-verify-failed"
+    with sqlite3.connect(root / rm.MASTER_REL) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 15
