@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { superviseProcess } from "../../../.pi/extensions/task/supervisor.ts";
-import { ACCEPTANCE_NOTE, SLEEP_RE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
+import { ACCEPTANCE_NOTE, SLEEP_RE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, isResultLine, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -238,4 +238,28 @@ describe("run-waste guards (item 722)", () => {
     expect(res.idled).toBeUndefined();
     expect(res.exitCode).toBe(0);
   }, 10_000);
+
+  test("end signal (item 730): a finished run whose background child lingers is stopped as a success", async () => {
+    const end = new AbortController();
+    const t0 = Date.now();
+    const res = await superviseProcess({
+      command: "sh", args: ["-c", "sleep 600 & echo '{\"type\":\"result\"}'; wait"], cwd: "/tmp", env: process.env, graceMs: 200, endSignal: end.signal,
+      onStdout: (c) => { if (c.split("\n").some(isResultLine)) setTimeout(() => end.abort(), 100); },
+    });
+    expect(res.ended).toBe(true);
+    expect(res.exitCode).toBe(0);
+    expect(killReason(res)).toBeUndefined();
+    expect(Date.now() - t0).toBeLessThan(5_000);
+  }, 10_000);
+
+  test("result line", () => {
+    expect(isResultLine(JSON.stringify({ type: "result", result: "done" }))).toBe(true);
+    expect(isResultLine(JSON.stringify({ type: "assistant", message: { content: "result" } }))).toBe(false);
+    expect(isResultLine('{"type":"result"')).toBe(false);
+  });
+
+  test("stdin-null prefix (item 730): the shell string runs with stdin from /dev/null", () => {
+    const r = Bun.spawnSync(["tools/delegate/stdin-null", "readlink /proc/self/fd/0; cat; echo done"], { stdin: "pipe", timeout: 5_000 });
+    expect(r.stdout.toString()).toBe("/dev/null\ndone\n");
+  });
 });

@@ -40,6 +40,11 @@
  * (start/end, the idle share, idle gaps over 2 min, the 5 slowest tool calls) appended to the hand-back rev it saved (a new rev), or put in the partial one delegate saves when
  * it saved none; a hand-back carries one `acceptance: pass|fail|not-run` line (the partial one says `not-run`).
  *
+ * Lingering background tasks (item 730), claude route: `claude -p` emits its `result` when the agent ends its turn, then
+ * stays alive while a background Bash task runs. Once a `result` arrives and the run has saved its hand-back rev,
+ * delegate stops the process group `END_GRACE_MS` later (a success, not a kill). Every Bash tool command runs with
+ * stdin from /dev/null (`CLAUDE_CODE_SHELL_PREFIX=tools/delegate/stdin-null`), so an argless `rg`/`grep` exits at once.
+ *
  * Exit: 0 the agent finished; 1 it failed, errored, timed out or was aborted; 2 usage.
  */
 import { spawnSync } from "node:child_process";
@@ -54,6 +59,7 @@ const DEFAULT_MODEL = "deepseek/deepseek-flash";
 const DEFAULT_THINKING = "low";
 export const IDLE_KILL_MIN = 10;
 export const IDLE_GAP_MIN = 2;
+export const END_GRACE_MS = 5_000;
 export const ACCEPTANCE_NOTE =
   "The hand-back must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands). ";
 
@@ -367,6 +373,16 @@ export function sliceFromStream(lines: Iterable<string>): string | undefined {
   return slice;
 }
 
+/** True for a stream-json `result` event line (the agent ended its turn). */
+export function isResultLine(line: string): boolean {
+  if (!line.includes('"result"')) return false;
+  try {
+    return JSON.parse(line)?.type === "result";
+  } catch {
+    return false;
+  }
+}
+
 /** True when `roadmap brief log N` shows a `handback` rev saved at or after `startedMs` (second resolution). */
 export function handbackSavedSince(logText: string, startedMs: number): boolean {
   for (const l of logText.split("\n")) {
@@ -510,12 +526,18 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   const entries: StreamEntry[] = [];
   let buf = "", stderr = "";
   const startedMs = Date.now();
+  const end = new AbortController();
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
   const res = await superviseProcess({
     command: "claude",
     args: claudeArgs(agentName, useModel, item, join(ROOT, "tools/roadmap/roadmap")),
     cwd,
-    env: { ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), WOW_SUBAGENT: agentName, WOW_ITEM: String(item), WOW_RUN_PID: String(process.pid) },
+    env: {
+      ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), CLAUDE_CODE_SHELL_PREFIX: join(ROOT, "tools/delegate/stdin-null"),
+      WOW_SUBAGENT: agentName, WOW_ITEM: String(item), WOW_RUN_PID: String(process.pid),
+    },
     idleMs: idleMin * 60_000,
+    endSignal: end.signal,
     onStdout: (chunk) => {
       log.write(chunk);
       buf += chunk;
@@ -524,11 +546,14 @@ async function mainClaude(agentName: string, item: number, model: string | undef
       lines.push(...parts);
       const t = Date.now();
       for (const line of parts) entries.push({ t, line });
+      // The turn ended with the hand-back saved: a background task must not keep the run alive.
+      if (!endTimer && parts.some(isResultLine) && existsHandback(item, startedMs)) endTimer = setTimeout(() => end.abort(), END_GRACE_MS);
     },
     onStderr: (chunk) => {
       stderr += chunk;
     },
   });
+  clearTimeout(endTimer);
   lines.push(buf);
   if (buf.trim()) entries.push({ t: Date.now(), line: buf });
   await new Promise<void>((resolve) => log.end(resolve));
@@ -538,6 +563,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   const modelId = primaryModel(r);
   if (r.denials.length) console.log(`[delegate: ${r.denials.length} tool call(s) DENIED in this run]\n${denialLines(r.denials).join("\n")}\n`);
   console.log(r.final || "(no final report)");
+  if (res.ended) console.log(`\n[delegate: result and hand-back seen; stopped what was still running ${END_GRACE_MS / 1000} s later]`);
   if (failed) {
     const why = res.spawnError ?? killed ?? stderr.trim().split("\n").slice(-3).join(" | ");
     console.log(`\n[delegate FAILED: ${why || `exit ${res.exitCode}`}]`);

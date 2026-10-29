@@ -80,6 +80,8 @@ periodic save, `.save`/`saveall`).
   <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
   runs, read the code and logs it will hit. A delegated run's `## Run timeline` reports your **idle share**,
   and the reviewer reads it before your evidence.
+- **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
+  rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
 </engine>
 <!-- /shared:wow_slice-engine -->
 
