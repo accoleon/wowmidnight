@@ -62,12 +62,13 @@ vocabulary is [`docs/zygor-directives.md`](../../../docs/zygor-directives.md).
   another guide chosen), `park` (nothing fits), `fatal_leave`, `travel_reselect` (cross-map arrival
   re-selected an on-map guide), `logout` (`StopBot`), `goal_change` (queued by `OnGoalChange`, written on
   the bot's tick by `ConsumeGoalChange`). `xp_*` = total XP across levels; `active_ms` = wall time on the
-  route minus `travel_ms`; `steps_skipped` = steps passed minus `Advance()` calls. At login `EnsureStarted`
+  route minus `travel_ms`; `xp_travel` = the part of `xp_exit - xp_entry` earned while a trip was active
+  (not the guide's); `steps_skipped` = steps passed minus `Advance()` calls. At login `EnsureStarted`
   seeds `FinishedRoutes` from the `reselect`/`park` rows, so a *fresh* selection skips guides finished in
   earlier sessions (a resumed cursor still wins). Rank guides:
   ```sql
   SELECT route_key, COUNT(*) n, ROUND(SUM(active_ms)/3.6e6,3) h, SUM(deaths) d,
-         ROUND((SUM(xp_exit)-SUM(xp_entry))/GREATEST(SUM(active_ms)/3.6e6,0.001)) xp_per_h
+         ROUND((SUM(xp_exit)-SUM(xp_entry)-SUM(xp_travel))/GREATEST(SUM(active_ms)/3.6e6,0.001)) xp_per_h
   FROM bot_route_history WHERE exit_reason <> 'goal_change' GROUP BY route_key
   HAVING h >= 0.5 ORDER BY xp_per_h DESC;
   ```
