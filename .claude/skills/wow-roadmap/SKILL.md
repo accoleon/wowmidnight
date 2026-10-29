@@ -62,7 +62,8 @@ item is `held` means another session may own it - ask the user before touching i
    `client.sh key` loop; the slice's own `configs/worldserver.conf` needs `Logger.spells.cast=3,Server`.
    **A live-verification plan only when the change does something on live** (bot behaviour, server code, SQL,
    config); its verdicts (`auto`/`human`) and the `vplan check` format (an "expected", numbered `1.` steps each
-   with its command) are `docs/roadmap-format.md` (`item_verify_plans`). Put the **whole plan** to the user as a
+   with its own command and its own `Expected: …`; never the live watch as a step - the drainer runs it before
+   the plan and rolls back on its failure) are `docs/roadmap-format.md` (`item_verify_plans`). Put the **whole plan** to the user as a
    digest question (draft in the option preview) before `roadmap vplan set N --verdict auto|human --file F`. A bot
    line lives in `Bots.log`, not `Server.log`: count it with `observe live logs --log Bots.log --since-boot --match
    count --grep RE`, before any restart in the plan's teardown (a restart renames `Bots.log` and `--since-boot`
@@ -138,7 +139,9 @@ item is `held` means another session may own it - ask the user before touching i
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
    after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and
    record it: `roadmap verify N --auto -m "<evidence lines>"` on a pass (→ verified), or
-   `roadmap verify N --auto --fail -m "<what failed>"` (→ open, no retry; the item is rework). A `human`
+   `roadmap verify N --auto --fail -m "<what failed>"` (→ `auto-verify-failed`, no retry; still shipped). An
+   **`auto-verify-failed`** item (status-line `vfail:N`) is settled by a person: read the attempt (`vplan log N`),
+   then `verify N` (→ verified) or `verify N --fail` (→ open, rework); a wrong plan gets a new `vplan set` rev. A `human`
    item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
 7. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
    (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
@@ -162,11 +165,12 @@ keeps the exit code but drops the warning block.
 
 **Vocabulary (closed — never invent a status).** `lifecycle` ∈
 `open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
-parked | deferred | delivered | verifying | waiting | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (verification, `auto` or human, follows),
-`verifying` = delivered with an `auto` plan the main session still has to run, `waiting` = verifying with an unsettled
+parked | deferred | delivered | verifying | waiting | auto-verify-failed | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (verification, `auto` or human, follows),
+`verifying` = delivered with an `auto` plan the main session still has to run, `auto-verify-failed` = delivered whose
+auto plan failed, for a person to settle, `waiting` = verifying with an unsettled
 dependency (set by the master's triggers, never by hand), `verified` = the
 delivered item confirmed working (end state; `verify N…`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
-`delivered|verifying|waiting → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` (`L<n>` / `D<n>` / `—`) is
+`delivered|verifying|waiting|auto-verify-failed → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` (`L<n>` / `D<n>` / `—`) is
 validated for shape only.
 
 | need | do |

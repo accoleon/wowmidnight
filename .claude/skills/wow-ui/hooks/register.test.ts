@@ -42,12 +42,12 @@ test('typeahead: subcommands, then the item numbers each word takes (item 609)',
   expect(suggestionsFor({ kind: 'sub', command: 'roadmap' }, 'ver').map(s => s.text)).toEqual(['verify '])
   expect(suggestionsFor({ kind: 'sub', command: 'roadmap' }, 'verify')).toEqual([])
   expect(suggestionsFor({ kind: 'sub', command: 'traps' }, 's').map(s => s.label)).toEqual(['search', 'show'])
-  expect(wantFor('/roadmap verify 6')).toEqual({ kind: 'item', status: 'delivered,verifying', taken: [] })
-  expect(wantFor('/roadmap verify ')).toEqual({ kind: 'item', status: 'delivered,verifying', taken: [] })
-  expect(wantFor('/roadmap verify 606 ')).toEqual({ kind: 'item', status: 'delivered,verifying', taken: ['606'] })
+  expect(wantFor('/roadmap verify 6')).toEqual({ kind: 'item', status: 'delivered,verifying,auto-verify-failed', taken: [] })
+  expect(wantFor('/roadmap verify ')).toEqual({ kind: 'item', status: 'delivered,verifying,auto-verify-failed', taken: [] })
+  expect(wantFor('/roadmap verify 606 ')).toEqual({ kind: 'item', status: 'delivered,verifying,auto-verify-failed', taken: ['606'] })
   expect(wantFor('/roadmap show ')).toEqual({ kind: 'item', status: '', taken: [] })
   expect(wantFor('/roadmap search ')).toBeUndefined()
-  expect(wantFor('/roadmap verify 606 48')).toEqual({ kind: 'item', status: 'delivered,verifying', taken: ['606'] })
+  expect(wantFor('/roadmap verify 606 48')).toEqual({ kind: 'item', status: 'delivered,verifying,auto-verify-failed', taken: ['606'] })
   expect(wantFor('/roadmap verify 606 -- seen 4')).toBeUndefined()
   expect(wantFor('/roadmap 60')).toEqual({ kind: 'item', status: '', taken: [] })
   expect(wantFor('/roadmap show 60')).toEqual({ kind: 'item', status: '', taken: [] })
@@ -61,6 +61,6 @@ test('typeahead: subcommands, then the item numbers each word takes (item 609)',
 test('typeahead item rows: prefix, newest first, minus the typed ones', () => {
   const items = parseIds('481\tdelivered\tP3\n606\tdelivered\tP3\n608\tdelivered\tP2\nnoise\n')
   expect(items.map(i => i.num)).toEqual(['481', '606', '608'])
-  const want = { kind: 'item', status: 'delivered,verifying', taken: ['606'] } as const
+  const want = { kind: 'item', status: 'delivered,verifying,auto-verify-failed', taken: ['606'] } as const
   expect(suggestionsFor(want, '6', items)).toEqual([{ text: '608 ', label: '608', description: 'delivered P2' }])
 })

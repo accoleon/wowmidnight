@@ -237,6 +237,15 @@ def auto_vplan():
     expect("judge deferred (quota)" in s2.rm("show", "1", "--fields", "note").stdout, "no quota note")
     expect(not s2.lines("claude"), "claude called despite the quota gate")
     s2.done()
+    # a FAIL from the judge parks the item in auto-verify-failed (still shipped), never back at open
+    s3 = Scenario("auto-fail")
+    s3.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+    (s3.t / "bin/claude").write_text('#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\n'
+                                     'echo "FAIL: no healthy status"\n')
+    expect(s3.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s3.drain()
+    expect(s3.lifecycle(1) == "auto-verify-failed", s3.lifecycle(1))
+    s3.done()
     s.done()
 
 
@@ -357,12 +366,11 @@ def daemon():
 
 
 def plan_shapes():
-    """A step that writes "Expected" before its command still runs it; a step with no "expected" of its own is
-    judged against the plan-level paragraph (never against an empty expectation)."""
+    """A step that writes "Expected" before its command still runs it; `queue add` refuses a plan whose step has
+    no expected text of its own (a plan-level paragraph is no step's expectation)."""
     s = Scenario("shapes")
-    s.item(1, {"a.txt": "a\n"}, plan="Expected: every step prints shape-ok.\n\n"
-           "1. Before. Expected output: `shape-ok` in the output.\n   `echo shape-ok`\n")
-    s.item(2, {"b.txt": "b\n"}, plan="Expected: the output reports a healthy status.\n\n1. Status:\n   `echo status ok`\n")
+    s.item(1, {"a.txt": "a\n"}, plan="1. Before. Expected output: `shape-ok` in the output.\n   `echo shape-ok`\n")
+    s.item(2, {"b.txt": "b\n"}, plan="1. Status: `echo status ok`. Expected: the output reports a healthy status.\n")
     for n in (1, 2):
         r = s.rm("queue", "add", str(n), "--kind", "slice", "--auto", check=False)
         expect(r.returncode == 0, r.stderr)
@@ -370,7 +378,10 @@ def plan_shapes():
     expect(s.lifecycle(1) == "verified", f"expected-before-command item is {s.lifecycle(1)}")
     claude = s.lines("claude")
     expect(any("echo shape-ok" in c for c in claude) and not any("ran `` " in c for c in claude), f"claude calls: {claude}")
-    expect(any("healthy status" in c and "echo status ok" in c for c in claude), f"plan-level expectation not passed: {claude}")
+    pf = s.t / "plan-level.md"
+    pf.write_text("Expected: the output reports a healthy status.\n\n1. Status:\n   `echo status ok`\n")
+    r = s.rm("vplan", "set", "2", "--verdict", "auto", "--file", str(pf), check=False)
+    expect(r.returncode == 2 and "no expected text of their own" in r.stderr, f"plan-level expectation accepted: {r.stderr}")
     s.done()
 
 

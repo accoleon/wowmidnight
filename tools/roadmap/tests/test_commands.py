@@ -178,12 +178,19 @@ def test_verify_stamps_and_records_an_attempt(master, root, cli):
                                                                                    (2, "pass", "auto", 3)]
 
 
-def test_a_failed_verification_reopens_the_item(master, root, cli):
-    master([rec(1, "verifying")])
+def test_a_failed_auto_verification_waits_for_a_person(master, root, cli):
+    master([rec(1, "verifying"), rec(2, "verifying"), rec(3, "delivered")])
     assert cli("verify", 1, "--auto", "--fail")[0] == 2   # --fail needs -m
-    assert cli("verify", 1, "--auto", "--fail", "-m", "broken")[0] == 0
-    got = items(root)[1]
-    assert got["lifecycle"] == "open" and f"verify failed {TODAY} (auto): broken" in got["delivered"]
+    for n in (1, 2):
+        assert cli("verify", n, "--auto", "--fail", "-m", "broken")[0] == 0
+    got = items(root)
+    assert got[1]["lifecycle"] == "auto-verify-failed" and f"verify failed {TODAY} (auto): broken" in got[1]["delivered"]
+    assert rm.region_of(got[1]) == "open"
+    assert cli("verify", 1, "-m", "seen on live")[0] == 0   # a person settles it either way
+    assert cli("verify", 2, "--fail", "-m", "still broken")[0] == 0
+    assert cli("verify", 3, "--fail", "-m", "broken")[0] == 0   # a person's fail reopens
+    got = items(root)
+    assert (got[1]["lifecycle"], got[2]["lifecycle"], got[3]["lifecycle"]) == ("verified", "open", "open")
 
 
 def test_verify_force_takes_any_lifecycle(master, root, cli):
@@ -197,14 +204,23 @@ def test_vplan_check_rules():
     assert rm.vplan_check("", "human") == ["the plan is empty", 'the plan has no "expected" output statement']
     assert rm.vplan_check("expected: ok", "auto") == ["an auto plan has no command (a fenced block or a `backticked` line)"]
     assert rm.vplan_check("expected: ok", "human") == []
-    assert rm.vplan_check("1. ```\nx\n```\nexpected", "auto") == []
+    assert rm.vplan_check("1. ```\nx\n```\nexpected: ok", "auto") == []
     # item 759: the drainer splits on numbered steps and runs each one's first command
     assert rm.vplan_check("```\nx\n```\nexpected", "auto")[0].startswith("an auto plan has no numbered steps")
     assert rm.vplan_check("Router `X` stays 0.\n- `cmd` -> 0\nExpected: 0", "auto")[0].startswith(
         "an auto plan has no numbered steps")
     assert rm.vplan_check("1. `a` expected 0\n2. look at it, expected ok\n", "auto") == [
-        "auto plan step(s) 2 have no command (a fenced block or a `backticked` span)"]
+        "auto plan step(s) 2 have no command (a fenced block or a `backticked` span) - the live watch is not a "
+        "step: drain runs it before the plan"]
     assert rm.vplan_check("1. `a` expected 0\n2) `b` expected 1\n", "auto") == []
+    # item 739: each step its own expected - a trailing paragraph is not step 1's or 2's expectation
+    assert rm.vplan_check("1. `a`\n2. `b`\n3. the live watch\n\nExpected: a=0, b=1, watch ok\n", "auto") == [
+        "auto plan step(s) 3 have no command (a fenced block or a `backticked` span) - the live watch is not a "
+        "step: drain runs it before the plan",
+        "auto plan step(s) 1, 2 have no expected text of their own (`Expected: ...` in the step)"]
+    assert rm.vplan_check("Expected: ok\n\n1. `a`\n", "auto") == [
+        "auto plan step(s) 1 have no expected text of their own (`Expected: ...` in the step)"]
+    assert rm.vplan_check("1. Expected `x` in the output of\n   `a`\n", "auto") == []   # expected before the command
 
 
 def test_vplan_set_is_versioned_and_moves_a_delivered_item(master, root, cli, plan_file):

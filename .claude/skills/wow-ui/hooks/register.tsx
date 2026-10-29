@@ -95,7 +95,7 @@ async function run($: EngineInterface, command: string, argv: string[]): Promise
 const SUBCOMMANDS: Record<string, Record<string, string>> = {
   roadmap: {
     list: 'ranked open items', search: '<re> across all regions', ids: 'num, lifecycle, priority',
-    show: '<key>', stats: 'counts per region/lifecycle', verify: '<num>… [-- note]  delivered|verifying -> verified',
+    show: '<key>', stats: 'counts per region/lifecycle', verify: '<num>… [-- note]  delivered|verifying|auto-verify-failed -> verified',
     dispatch: 'ready|status|launch|end|clear', brief: 'show|set|edit|log|check <num>',
     'next-id': 'the next free item number', check: 'validate the master', vocab: 'the field vocabulary',
   },
@@ -104,7 +104,7 @@ const SUBCOMMANDS: Record<string, Record<string, string>> = {
 }
 
 /** The item numbers a word offers, as `roadmap ids --status`; '' is the CLI's default (the open items). */
-const ITEM_STATUS = { open: '', delivered: 'delivered,verifying', dispatchable: 'ready-for-dispatch' } as const
+const ITEM_STATUS = { open: '', delivered: 'delivered,verifying,auto-verify-failed', dispatchable: 'ready-for-dispatch' } as const
 
 export type Want =
   | { kind: 'sub'; command: string }

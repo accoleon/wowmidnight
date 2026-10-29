@@ -61,6 +61,7 @@ roadmap, so it shows what is in flight and nobody stomps on it). The tools move 
 | `delivered` | the same command, on success; `done`/`record` for work that is not promoted | deployed to live |
 | `verifying` | instead of `delivered`, by any of those, when the item's latest plan is `auto` | the main session runs the plan |
 | `waiting` | the master itself: a `verifying` item with an unsettled dependency, and back to `verifying` when the last one settles | its plan cannot run yet; nothing to do on it |
+| `auto-verify-failed` | `verify N --auto --fail` (the queue drainer's or the main session's failed plan run) | still deployed; a person settles it: `verify N` → `verified`, `verify N --fail` → `open` |
 
 A stage that does not apply is skipped (a tooling item goes `open → in-progress → verified`: `record --lifecycle delivered`
 at the merge, and no plan lands it in `verified`). `record --lifecycle` sets any value by hand except `waiting`, which
@@ -69,7 +70,8 @@ integrate/promote puts its items back where they were: `transit end --fail`, or 
 `list` / `transit status` / `transit begin` finds the pid gone and reverts it (`check` reports it meanwhile).
 A blocked item is an `item_deps` row.
 
-Regions are derived, never stored: `deferred → deferred`, the work stages, `parked`, `delivered`, `verifying` and `waiting → open`,
+Regions are derived, never stored: `deferred → deferred`, the work stages, `parked`, `delivered`, `verifying`, `waiting` and
+`auto-verify-failed → open`,
 `verified|closed|gap → done`. `parked` is a stop the user called, kept visible; `deferred` is tracked
 as deliberately-not-work (negative controls, by-design absences).
 
@@ -85,8 +87,10 @@ deployed, and an agent can confirm it alone. Every route into delivered (`transi
 `done`, `record --lifecycle delivered`, and `vplan set` on an already-delivered item) checks the latest plan: `auto` lands in
 `verifying`, printing the run line; `human` stays `delivered`; no plan lands in `verified` (nothing to check); the status line shows `verify:N`. The main session runs `vplan show N` - after the post-promote live watch - and records it: `verify N --auto -m
 "<evidence>"` → `verified`, stamped `verified DATE (auto): …`; `verify N --auto --fail -m "<what failed>"` →
-`open`, stamped `verify failed DATE (auto): …` (a fail keeps the usage mark, the item is
-rework). A `human` plan leaves the item `delivered` for the user. `verifying` is open-region and on
+`auto-verify-failed`, stamped `verify failed DATE (auto): …` (a fail keeps the usage mark). A failed auto run is not
+proof the change is broken - the plan or its judge can be wrong - so the item stays shipped until a person reads the
+attempt (`vplan log N`) and settles it: `verify N` → `verified`, `verify N --fail` → `open` (rework). `verify` takes
+`delivered`, `verifying` and `auto-verify-failed` items. A `human` plan leaves the item `delivered` for the user. `verifying` is open-region and on
 the default `list`, and like `delivered` it does not satisfy a dependency.
 
 ## The item tables (fixed)
@@ -251,8 +255,10 @@ steps, each command, its expected output), `created_at`, `source`. Optional: an 
 change does something on live (bot behaviour, server code, SQL, config; docs, skills and tooling items have none);
 one without a plan lands straight to `verified`. Written in the grilling with
 `vplan set N --verdict V --file F` after the user confirms the whole plan; `vplan check` is the format rule (an
-"expected" always; `auto` also needs numbered `1.` steps - the queue drainer's split - each with a command, fenced
-or backticked); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
+"expected" always; `auto` also needs numbered `1.` steps, each with its own command, fenced or backticked, and its own
+`Expected: …` text - checked with the queue drainer's own parser, `tools/lib/vplan_steps.py`, which runs each step's
+first command and judges its output against that step's expected text alone; the live watch is not a step, the
+drainer runs it before the plan); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
 The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
 `user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.

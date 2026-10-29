@@ -52,6 +52,7 @@ SCHEDULED_RE = re.compile(r"(>=|≥|at least)\s*24\s*h|24\s*h(ours)?\s+(later|af
 
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import landing_lock  # noqa: E402
+import vplan_steps  # noqa: E402
 
 
 class Fail(Exception):
@@ -337,33 +338,9 @@ class Drain:
         lines = out.splitlines()
         if not lines or "verdict auto" not in lines[0]:
             return None
-        body = "\n".join(lines[1:])
-        # Same split as the roadmap CLI's VPLAN_STEP_RE, which vplan check enforces (item 759).
-        parts = re.split(r"(?m)^\s*(\d+)[.)]\s+", body)
-        # The plan-level "Expected ..." paragraph before step 1: the expectation of a step that states none.
-        m = re.search(r"expected[:,\s]", parts[0], re.I)
-        self.plan_expected = parts[0][m.end():].strip() if m else ""
-        steps = []
-        for i in range(1, len(parts) - 1, 2):
-            steps.append((int(parts[i]), parts[i + 1].strip()))
-        return steps   # no numbered step = nothing to run; never a prose word as a command (item 704)
-
-    @staticmethod
-    def first_command(text):
-        fence = re.search(r"```[^\n]*\n(.*?)```", text, re.S)
-        return fence.group(1).strip() if fence else (re.search(r"`([^`\n]+)`", text) or [None, None])[1]
-
-    @staticmethod
-    def split_step(text, plan_expected=""):
-        """The step's command (the first one before its "expected") and the text the output is judged against. A
-        step that writes "Expected ..." before its command runs that command and is judged against the whole step;
-        a step with no "expected" of its own is judged against the plan-level one."""
-        m = re.search(r"expected[:,\s]", text, re.I)
-        head, exp = (text[:m.start()], text[m.end():]) if m else (text, "")
-        cmd = Drain.first_command(head)
-        if not cmd and m:
-            cmd, exp = Drain.first_command(text), text
-        return cmd, (exp.strip() or plan_expected)
+        # The parser `vplan check` uses (one parser, item 739); no numbered step = nothing to run, never a prose
+        # word as a command (item 704).
+        return vplan_steps.plan_steps("\n".join(lines[1:]))
 
     @staticmethod
     def mechanical(exp, rc, output):
@@ -409,7 +386,7 @@ class Drain:
             if SCHEDULED_RE.search(text):
                 scheduled.append(n)
                 continue
-            cmd, exp = self.split_step(text, getattr(self, "plan_expected", ""))
+            cmd, exp = vplan_steps.split_step(text)
             if not cmd:
                 results.append((n, "", exp, 0, ""))
                 continue
@@ -440,8 +417,8 @@ class Drain:
             self.rm("verify", str(num), "--auto", "-m", msg[:900])
             self.say(f"item {num}: verified (auto)", num)
         else:
-            self.rm("verify", str(num), "--auto", "--fail", "-m", msg[:900])
-            self.say(f"item {num}: verification FAILED", num)
+            self.rm("verify", str(num), "--auto", "--fail", "-m", msg[:900])   # -> auto-verify-failed, not open
+            self.say(f"item {num}: verification FAILED -> auto-verify-failed (a person's `verify` settles it)", num)
             self.notify(num, "failed")
 
     # ---- the drain

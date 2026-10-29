@@ -105,6 +105,10 @@ import sqlite3
 import subprocess
 import sys
 from datetime import date as _date, datetime, timedelta, timezone
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "lib"))
+import vplan_steps  # noqa: E402   the plan step parser the queue drainer runs with
 
 PROG = "roadmap"
 
@@ -119,17 +123,21 @@ WORK_LIFECYCLES = ("open", "in-progress", "ready-for-dispatch", "running", "read
                    "integrating", "integrated", "promoting")
 # Schema 14 (item 729): `waiting` is a verifying item with an unsettled dependency - its plan cannot run yet. The
 # ITEMS_TRIGGERS move it verifying <-> waiting as its dependencies change; no command sets it.
-LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verifying", "waiting", "verified", "closed", "gap")
+# Schema 15 (item 739): `auto-verify-failed` is a delivered item whose auto plan failed (`verify --auto --fail`): it
+# stays shipped until a person settles it - `verify N` -> verified, `verify N --fail` -> open.
+LIFECYCLES = WORK_LIFECYCLES + ("parked", "deferred", "delivered", "verifying", "waiting", "auto-verify-failed",
+                                "verified", "closed", "gap")
 # delivered stays on the open list until the user verifies it or settles it on purpose (closed/gap): a
 # dependency is met only by a SETTLED item, so an item gated on live QA waits for it (user 2026-10-16).
-OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered", "verifying", "waiting")
-TERMINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
+OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered", "verifying", "waiting", "auto-verify-failed")
+TERMINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "auto-verify-failed", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
 SETTLED_LIFECYCLES = ("verified", "closed", "gap")
 TRANSIT_LIFECYCLES = ("integrating", "promoting")   # held by a live process (item_transit); reverted when it dies
 LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) | ready-for-dispatch (dispatch ready) -> running (launch) -> "
                   "ready-for-review (run ends, ok or failed) -> reviewing (`work on N`) -> integrating -> integrated "
                   "(framework integrate --item N) -> promoting -> delivered (framework promote --item N; verifying when the "
-                  "item's plan is auto; waiting while it has an unsettled dependency) -> verified (verify N)")
+                  "item's plan is auto; waiting while it has an unsettled dependency) -> verified (verify N); a failed auto plan -> "
+                  "auto-verify-failed -> verified (verify N) | open (verify N --fail)")
 VERDICTS = ("auto", "human")   # who can run an item's live verification plan: an agent alone, or the user in a client
 VRUN_RESULTS = ("pass", "fail")
 
@@ -176,7 +184,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 14   # 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 15   # 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -344,7 +352,8 @@ ITEMS_UPGRADE_9 = (
     "PRAGMA legacy_alter_table = OFF",
     RECORDS_VIEW_SQL,
 )
-# 10 -> 11 and 13 -> 14: the lifecycle CHECK gains `verifying` / `waiting`; the rows copy across unchanged.
+# 10 -> 11, 13 -> 14 and 14 -> 15: the lifecycle CHECK gains `verifying` / `waiting` / `auto-verify-failed`; the rows
+# copy across unchanged.
 ITEMS_UPGRADE_11 = (
     "PRAGMA legacy_alter_table = ON",
     "DROP VIEW IF EXISTS records",
@@ -612,7 +621,7 @@ COLUMNS = {
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
 DEFAULT_COLUMNS = ("id", "priority", "status", "waits", "what", "delivered", "L")
 BRIEF_COLUMNS = ("id", "priority", "status", "waits", "what", "L")
-ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered", "verifying", "waiting")   # `list`'s default: the open region without `parked`
+ACTIVE_LIFECYCLES = WORK_LIFECYCLES + ("delivered", "verifying", "waiting", "auto-verify-failed")   # `list`'s default: the open region without `parked`
 DEFAULT_WIDTH = 120
 JSON_DEFAULT_COLUMNS = ("num", "lifecycle", "priority", "depends_on", "region")
 SEARCH_FIELDS = ("id", "aliases", "qualifier", "what", "delivered", "artifact")
@@ -1010,7 +1019,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1079,11 +1088,11 @@ def ensure_schema(con):
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
     columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
     10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`; 12: `item_queue`; 13: the
-    `waiting` lifecycle + ITEMS_TRIGGERS); refuse any other version. Returns the version it upgraded from, or None."""
+    `waiting` lifecycle + ITEMS_TRIGGERS; 14: the `auto-verify-failed` lifecycle); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1113,8 +1122,8 @@ def ensure_schema(con):
                     con.execute(stmt)
             for stmt in ("DROP VIEW IF EXISTS records", RECORDS_VIEW_SQL):   # 9 -> 10: delivered is open
                 con.execute(stmt)
-            if 9 <= version < 14:   # (< 9 was rebuilt above with the current CHECK already)
-                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying; 13 -> 14: waiting
+            if 9 <= version < 15:   # (< 9 was rebuilt above with the current CHECK already)
+                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying; 13 -> 14: waiting; 14 -> 15: auto-verify-failed
                     con.execute(stmt)
             for stmt in VERIFY_STATEMENTS:   # 10 -> 11: the plans and the attempts (also sets user_version)
                 con.execute(stmt)
@@ -1631,20 +1640,24 @@ def cmd_done(args):
     return EXIT_OK
 
 
+VERIFIABLE_LIFECYCLES = ("delivered", "verifying", "auto-verify-failed")
+
+
 def cmd_verify(args):
-    """The live confirmation (item 606), all or nothing: delivered|verifying -> verified, a dated `(user)` stamp -
-    or `(auto)` with --auto, the agent that ran the item's plan (item 611). --fail records a failed attempt and
-    reopens the item (user 2026-10-16: "Back to open, no retry"). Every key gets an item_verify_runs row; one
-    transaction, no usage segment: a pass drops an open mark unpriced, a fail keeps it for the rework."""
+    """The live confirmation (item 606), all or nothing: delivered|verifying|auto-verify-failed -> verified, a dated
+    `(user)` stamp - or `(auto)` with --auto, the agent that ran the item's plan (item 611). --fail records a failed
+    attempt: --auto --fail parks the item in auto-verify-failed (shipped; a person settles it, item 739), a person's
+    --fail reopens it. Every key gets an item_verify_runs row; one transaction, no usage segment: a pass drops an
+    open mark unpriced, a fail keeps it for the rework."""
     records = load_master(_root)
     recs = []
     for key in args.keys:
         rec = resolve_one(records, key)
         if rec not in recs:
             recs.append(rec)
-    bad = [r for r in recs if r["lifecycle"] not in ("delivered", "verifying")]
+    bad = [r for r in recs if r["lifecycle"] not in VERIFIABLE_LIFECYCLES]
     if bad and not args.force:
-        die_usage("verify takes delivered/verifying items only (--force for any): "
+        die_usage("verify takes delivered/verifying/auto-verify-failed items only (--force for any): "
                   + ", ".join(f"{r['id']} is {r['lifecycle']}" for r in bad) + "; nothing written")
     note = (args.message or "").strip()
     if (args.auto or args.fail) and not note:
@@ -1658,7 +1671,7 @@ def cmd_verify(args):
         with con:
             for rec in recs:
                 plan = latest_vplan(con, rec["num"])
-                rec["lifecycle"] = "open" if args.fail else "verified"
+                rec["lifecycle"] = ("auto-verify-failed" if args.auto else "open") if args.fail else "verified"
                 rec["delivered"] = "; ".join(p for p in (str(rec.get("delivered") or "").strip(), stamp) if p)
                 write_item(con, rec)
                 con.execute("INSERT INTO item_verify_runs (num, at, result, runner, plan_rev, evidence)"
@@ -1686,7 +1699,7 @@ def cmd_verify(args):
     return EXIT_OK
 
 
-USAGE_FINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "verified", "closed")   # a usage mark is consumed when the item reaches one
+USAGE_FINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "auto-verify-failed", "verified", "closed")   # a usage mark is consumed when the item reaches one
 
 
 def _usage_tool(*args, input=None, timeout=30):
@@ -2634,36 +2647,25 @@ def cmd_brief(args):
 # delivered sends an item whose latest plan is `auto` to `verifying` instead ("Yes, any entry to delivered");
 # the main session runs it ("Promote prints, main runs") and records `verify N --auto | --fail`.
 
-# The queue drainer's step split (tools/queue/drain plan_steps) - keep the two identical (item 759).
-VPLAN_STEP_RE = re.compile(r"(?m)^\s*(\d+)[.)]\s+")
-
-
 def _has_command(text):
     return "```" in text or bool(re.search(r"`[^`\n]+`", text))
 
 
 def vplan_check(body, verdict):
     """THE plan format rule: an "expected" statement always; an `auto` plan also needs numbered steps
-    (`1. `, the drainer's split) each with a command (a fenced block or a backticked span) - the drainer runs
-    each step's first one, so a bullet list would run its first backticked prose word (item 759). A `human`
-    plan may be client steps alone."""
+    (`1. `), each with its own command (a fenced block or a backticked span) and its own expected text - checked
+    with the drainer's own parser (tools/lib/vplan_steps.py), which runs each step's first command and judges its
+    output against that step's expected text (items 739, 759). A `human` plan may be client steps alone."""
     errors = []
     if not body.strip():
         errors.append("the plan is empty")
     if "expected" not in body.lower():
         errors.append("the plan has no \"expected\" output statement")
     if verdict == "auto":
-        parts = VPLAN_STEP_RE.split(body)
-        steps = [(parts[i], parts[i + 1]) for i in range(1, len(parts) - 1, 2)]
         if not _has_command(body):
             errors.append("an auto plan has no command (a fenced block or a `backticked` line)")
-        elif not steps:
-            errors.append("an auto plan has no numbered steps (`1. ` at line start - the drainer runs each step's "
-                          "first command, so a bullet list runs its first backticked word)")
         else:
-            bare = [n for n, text in steps if not _has_command(text)]
-            if bare:
-                errors.append(f"auto plan step(s) {', '.join(bare)} have no command (a fenced block or a `backticked` span)")
+            errors.extend(vplan_steps.step_errors(body))
     return errors
 
 
@@ -2699,7 +2701,7 @@ def delivery_lifecycle(num, con=None):
 def say_verifying(num):
     say(f"verify: #{num} has an auto plan -> verifying. Run it (`roadmap vplan show {num}`; after the live watch "
         f"when it was promoted), then `roadmap verify {num} --auto -m \"<evidence>\"` on a pass or "
-        f"`roadmap verify {num} --auto --fail -m \"<what failed>\"` (back to open)")
+        f"`roadmap verify {num} --auto --fail -m \"<what failed>\"` (-> auto-verify-failed, for a person to settle)")
 
 
 def vplan_summary(num):
@@ -4466,9 +4468,10 @@ def build_parser():
     s.set_defaults(fn=cmd_done)
 
     s = sub.add_parser("verify", parents=[common],
-                       help="delivered|verifying -> verified (live confirmation; --fail reopens), all or nothing")
+                       help="delivered|verifying|auto-verify-failed -> verified (live confirmation; --fail reopens, "
+                            "--auto --fail -> auto-verify-failed), all or nothing")
     s.add_argument("keys", nargs="+", metavar="key", help="item numbers (or legacy aliases)")
-    s.add_argument("--force", action="store_true", help="accept any lifecycle, not only delivered/verifying")
+    s.add_argument("--force", action="store_true", help="accept any lifecycle, not only delivered/verifying/auto-verify-failed")
     s.add_argument("--auto", action="store_true",
                    help="an agent ran the item's plan: stamp `(auto)` instead of `(user)` (needs -m evidence)")
     s.add_argument("--fail", action="store_true",
