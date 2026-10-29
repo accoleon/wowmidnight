@@ -1,0 +1,9 @@
+#!/bin/bash
+# CLAUDE_CODE_SHELL_PREFIX of a delegated `claude -p` run: every Bash tool command runs with stdin from /dev/null.
+# Claude Code wraps a plain command in `eval '...' < /dev/null` itself but not one with a heredoc, whose shell then
+# inherits an open socket; an argless `rg`/`grep`/`cat` in it would read that socket forever. The prefix gets the
+# whole shell string as one argument; it runs in the shell Claude Code picks (CLAUDE_CODE_SHELL, else SHELL).
+if [ $# -eq 1 ]; then
+  exec "${CLAUDE_CODE_SHELL:-${SHELL:-/bin/bash}}" -c "$1" </dev/null
+fi
+exec "$@" </dev/null

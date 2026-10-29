@@ -56,6 +56,8 @@ export interface SuperviseOptions {
 	 */
 	drainMs?: number;
 	signal?: AbortSignal;
+	/** The caller saw the run finish (item 730): terminate a group a lingering descendant keeps alive, as a success. */
+	endSignal?: AbortSignal;
 	onStdout?: (chunk: string) => void;
 	onStderr?: (chunk: string) => void;
 	/** Narrow test seam: alternate spawn implementation (a fake executable). */
@@ -72,6 +74,8 @@ export interface SuperviseResult {
 	/** True when `idleMs` elapsed with no stdout (the run was terminated for idling). */
 	idled?: boolean;
 	aborted: boolean;
+	/** True when `endSignal` stopped a finished run: the exit code is 0, not the signal's. */
+	ended?: boolean;
 	spawnError?: string;
 	/** Set when SIGTERM/SIGKILL could not be delivered (e.g. EPERM); the child may still be alive. */
 	terminationError?: string;
@@ -93,7 +97,7 @@ function isNoSuchProcess(err: unknown): boolean {
 }
 
 export function superviseProcess(options: SuperviseOptions): Promise<SuperviseResult> {
-	const { command, args, cwd, env, timeoutMs, idleMs, signal, onStdout, onStderr } = options;
+	const { command, args, cwd, env, timeoutMs, idleMs, signal, endSignal, onStdout, onStderr } = options;
 	const platform = options.platform ?? process.platform;
 	const isWindows = platform === "win32";
 	const spawnFn = options.spawnFn ?? nodeSpawn;
@@ -125,6 +129,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 		let idled = false;
 		let idleTimer: NodeJS.Timeout | undefined;
 		let aborted = false;
+		let ended = false;
 		let exitCode = 0;
 		let spawnError: string | undefined;
 		let terminationError: string | undefined;
@@ -167,6 +172,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			settled = true;
 			clearTimers();
 			if (signal) signal.removeEventListener("abort", onAbort);
+			if (endSignal) endSignal.removeEventListener("abort", onEnd);
 			if (proc) {
 				proc.removeListener("exit", onExit);
 				proc.removeListener("close", onClose);
@@ -177,7 +183,8 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			// A timeout/cancel is a supervised failure even when the leader exited 0 (a child that
 			// traps SIGTERM and exits cleanly must not read as success).
 			if ((timedOut || aborted || idled) && exitCode === 0) exitCode = 1;
-			resolve({ exitCode, timedOut, idled: idled || undefined, aborted, spawnError, terminationError });
+			else if (ended) exitCode = 0;
+			resolve({ exitCode, timedOut, idled: idled || undefined, aborted, ended: ended || undefined, spawnError, terminationError });
 		};
 
 		// Process-group scope: on POSIX the leader is detached into its own group, so
@@ -262,12 +269,13 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 			addTimer(poll, pollMs);
 		};
 
-		const terminate = (kind: "abort" | "timeout" | "idle"): void => {
+		const terminate = (kind: "abort" | "timeout" | "idle" | "end"): void => {
 			if (settled || terminating) return;
 			terminating = true;
 			if (kind === "timeout") timedOut = true;
 			if (kind === "abort") aborted = true;
 			if (kind === "idle") idled = true;
+			if (kind === "end") ended = true;
 			signalGroup("SIGTERM");
 			if (!groupAlive()) {
 				drainThenFinish();
@@ -277,6 +285,7 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 		};
 
 		const onAbort = (): void => terminate("abort");
+		const onEnd = (): void => terminate("end");
 
 		const onExit = (code: number | null, signalName: NodeJS.Signals | null): void => {
 			if (settled) return;
@@ -355,6 +364,10 @@ export function superviseProcess(options: SuperviseOptions): Promise<SuperviseRe
 		proc.on("exit", onExit);
 		proc.on("close", onClose);
 
+		if (endSignal) {
+			endSignal.addEventListener("abort", onEnd, { once: true });
+			if (endSignal.aborted) onEnd();
+		}
 		if (signal) {
 			signal.addEventListener("abort", onAbort, { once: true });
 			// Re-check: the signal may have aborted between the top-of-function check and attach.
