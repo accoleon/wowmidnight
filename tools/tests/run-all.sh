@@ -55,6 +55,7 @@ SH_ALL=(
     tools/bot-config/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
+    tools/leveling/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
     # The compositor verdict and `launch`'s refusal of a dead one (item 349), against a stub docker -
     # docker-free, but ~3 s (it waits out the launch gate's grace), so full tier only.
@@ -171,6 +172,7 @@ SH_FAST=(
     tools/bot-config/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
+    tools/leveling/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
     tools/stack/tests/list-align.sh

@@ -1,0 +1,292 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""leveling - bot leveling rate per day / level band / cause, for a window of a target's data.
+
+Read-only: the only data path is `tools/observe/observe <target> db "<SELECT>"` (TSV out) over
+bot_route_history and bot_level_history. Cumulative XP comes from data/gt/xp.txt.
+"""
+
+import collections
+import csv
+import datetime as dt
+import json
+import os
+import statistics
+import sys
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import click
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+XP_FILE = ROOT / "data" / "gt" / "xp.txt"
+# Tests point this at a fake observe; the live tool is the default.
+OBSERVE = os.environ.get("LEVELING_OBSERVE") or str(ROOT / "tools" / "observe" / "observe")
+PDT = ZoneInfo("America/Los_Angeles")
+TARGET_XPH = 562_000  # 7,869,495 XP in 14 h
+PRODUCTIVE = 3000
+RH_COLS = ("guid,name,class,route_key,map_id,UNIX_TIMESTAMP(entered_at),UNIX_TIMESTAMP(exited_at),active_ms,"
+           "level_entry,xp_entry,level_exit,xp_exit,steps_executed,steps_skipped,quests_accepted,"
+           "quests_completed,quests_given_up_fatal,quests_given_up_other,deaths,exit_reason")
+LH_COLS = "guid,level,played_s,UNIX_TIMESTAMP(reached_at),name"
+
+
+class Fail(Exception):
+    pass
+
+
+def load_xp():
+    nxt = {int(r["Level"]): int(r["Total"]) for r in csv.DictReader(open(XP_FILE), delimiter="\t")}
+    cum = {1: 0}
+    for lv in range(2, 92):
+        cum[lv] = cum[lv - 1] + nxt.get(lv - 1, 0)
+    return nxt, cum
+
+
+def parse_pdt(s, opt):
+    try:
+        t = dt.datetime.strptime(s, "%Y-%m-%d %H:%M")
+    except ValueError:
+        raise Fail(f"{opt}: expected 'YYYY-MM-DD HH:MM' (PDT wall time), got {s!r}")
+    return t.replace(tzinfo=PDT).astimezone(dt.UTC)
+
+
+def utc_sql(t):
+    return t.strftime("%Y-%m-%d %H:%M:%S")
+
+
+def fetch(target, table, cols, col, since, until):
+    where = []
+    if since:
+        where.append(f"{col} >= '{utc_sql(since)}'")
+    if until:
+        where.append(f"{col} < '{utc_sql(until)}'")
+    sql = f"SELECT {cols} FROM {table}" + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY 1"
+    if table == "bot_route_history":
+        sql += f", {col}"
+    cmd = local[OBSERVE][target, "db", sql]
+    proc = cmd.popen()
+    out, err = proc.communicate()
+    if proc.returncode != 0:
+        raise Fail(f"observe {target} db failed (rc={proc.returncode}): "
+                   f"{(out + err).decode('utf-8', 'replace').strip()[:300]}")
+    return out.decode("utf-8", "replace")
+
+
+def parse_tsv(text):
+    return [ln.split("\t") for ln in text.splitlines()][1:]
+
+
+def day_of(ts):
+    return dt.datetime.fromtimestamp(int(ts), PDT).strftime("%m-%d")
+
+
+def band_of(lv):
+    return ("L1-9" if lv < 10 else "L10" if lv == 10 else "L11-29" if lv < 30 else "L30-49" if lv < 50
+            else "L50-69" if lv < 70 else "L70+")
+
+
+def analyze(rh, lh, nxt, cum):
+    def tot(lv, x):
+        return cum.get(lv, 0) + x
+
+    recs = []
+    for r in rh:
+        recs.append(dict(
+            guid=r[0], name=r[1], rk=r[3].split("\\")[-1], t1=int(r[6]), h=int(r[7]) / 3.6e6,
+            le=int(r[8]), lx=int(r[10]), gain=max(0, tot(int(r[10]), int(r[11])) - tot(int(r[8]), int(r[9]))),
+            ex=int(r[12]), q=int(r[15]), d=int(r[18])))
+    total_h = sum(x["h"] for x in recs)
+    total_xp = sum(x["gain"] for x in recs)
+
+    # per bot-day (day = exited_at in PDT)
+    bd = collections.defaultdict(lambda: dict(h=0.0, xp=0, q=0, d=0, lv=0))
+    for x in recs:
+        b = bd[(day_of(x["t1"]), x["guid"])]
+        b["h"] += x["h"]
+        b["xp"] += x["gain"]
+        b["q"] += x["q"]
+        b["d"] += x["d"]
+        b["lv"] += x["lx"] - x["le"]
+    days = []
+    prod_h = prod_xp = 0.0
+    for d in sorted({k[0] for k in bd}):
+        v = [b for k, b in bd.items() if k[0] == d and b["h"] >= 2]
+        if not v:
+            continue
+        H = sum(b["h"] for b in v)
+        dead = sum(b["h"] for b in v if b["xp"] / b["h"] < 1000)
+        rates = sorted(b["xp"] / b["h"] for b in v)
+        pv = [b for b in v if b["xp"] / b["h"] >= PRODUCTIVE]
+        ph = sum(b["h"] for b in pv)
+        px = sum(b["xp"] for b in pv)
+        prod_h += ph
+        prod_xp += px
+        days.append(dict(day=d, bots=len(v), bot_h=H, dead_pct=100 * dead / H, median=statistics.median(rates),
+                         p90=rates[int(.9 * len(rates)) - 1], max=rates[-1],
+                         productive_xph=px / ph if ph else 0.0, quests_h=sum(b["q"] for b in v) / H,
+                         deaths_h=sum(b["d"] for b in v) / H, level_ups=sum(b["lv"] for b in v)))
+
+    agg = collections.defaultdict(lambda: dict(h=0.0, xp=0, q=0, d=0, lv=0, bots=set()))
+    for x in recs:
+        a = agg[(day_of(x["t1"]), band_of(x["le"]))]
+        a["h"] += x["h"]
+        a["xp"] += x["gain"]
+        a["q"] += x["q"]
+        a["d"] += x["d"]
+        a["lv"] += x["lx"] - x["le"]
+        a["bots"].add(x["guid"])
+    bands = [dict(day=k[0], band=k[1], bots=len(a["bots"]), bot_h=a["h"], xp=a["xp"], xp_h=a["xp"] / a["h"],
+                  quests_h=a["q"] / a["h"], level_ups=a["lv"], h_per_level=a["h"] / a["lv"] if a["lv"] else 0.0,
+                  deaths_h=a["d"] / a["h"])
+             for k, a in sorted(agg.items()) if a["h"] >= 5]
+
+    # played hours per level from consecutive bot_level_history rows
+    lhm = collections.defaultdict(dict)
+    for r in lh:
+        lhm[r[0]][int(r[1])] = int(r[2])
+    hb = collections.defaultdict(list)
+    for m in lhm.values():
+        for lv, p in m.items():
+            if lv - 1 in m and lv > 10:
+                dh = (p - m[lv - 1]) / 3600
+                if dh > 0:
+                    hb[("L11-29" if lv - 1 < 30 else "L30-49" if lv - 1 < 50 else "L50-69" if lv - 1 < 70
+                        else "L70+")].append((dh, nxt[lv - 1]))
+    played = []
+    for b in sorted(hb):
+        hs = sorted(x[0] for x in hb[b])
+        played.append(dict(band=b, n=len(hs), median=statistics.median(hs), p25=hs[len(hs) // 4],
+                           xp_h=sum(x[1] for x in hb[b]) / sum(hs)))
+
+    fleet = total_xp / total_h if total_h else 0.0
+    prod = prod_xp / prod_h if prod_h else 0.0
+    proj = dict(total_xp=cum[90], target_h_low=11, target_h_high=14, target_xp_h=TARGET_XPH,
+                productive_xp_h=prod, productive_hours=cum[90] / prod if prod else None,
+                fleet_xp_h=fleet, fleet_hours=cum[90] / fleet if fleet else None)
+
+    # causes, per bot over the window
+    bots = {}
+    for x in recs:
+        b = bots.setdefault(x["guid"], dict(h=0.0, xp=0, ex=0, q=0, d=0, lv=0, rk=collections.Counter(), name=""))
+        b["h"] += x["h"]
+        b["xp"] += x["gain"]
+        b["ex"] += x["ex"]
+        b["q"] += x["q"]
+        b["d"] += x["d"]
+        b["lv"] = max(b["lv"], x["lx"])
+        b["rk"][x["rk"]] += x["h"]
+        b["name"] = x["name"]
+    C = {}
+    for b in bots.values():
+        if b["h"] < 1:
+            continue
+        rate = b["xp"] / b["h"]
+        if rate >= PRODUCTIVE:
+            c = "productive (>=3k XP/h)"
+        elif b["d"] / b["h"] > 20:
+            c = "death loop (>20 deaths/h)"
+        elif b["lv"] <= 10:
+            c = "L<=10 starter"
+        elif b["ex"] / b["h"] < 5:
+            c = "no steps run (travel to guide map fails)"
+        elif b["q"] == 0:
+            c = "step churn (steps run, 0 quests)"
+        else:
+            c = "other low-yield"
+        e = C.setdefault(c, dict(cause=c, bots=0, bot_h=0.0, xp=0, rk=collections.Counter(), examples=[]))
+        e["bots"] += 1
+        e["bot_h"] += b["h"]
+        e["xp"] += b["xp"]
+        e["rk"].update(b["rk"])
+        e["examples"].append(f"{b['name']}:L{b['lv']}")
+    H = sum(e["bot_h"] for e in C.values())
+    causes = [dict(cause=e["cause"], bots=e["bots"], bot_h=e["bot_h"], share_pct=100 * e["bot_h"] / H,
+                   xp_h=e["xp"] / e["bot_h"], top_route_keys=[[k, v] for k, v in e["rk"].most_common(3)],
+                   examples=e["examples"][:6])
+              for e in sorted(C.values(), key=lambda e: -e["bot_h"])]
+    return dict(rows=len(recs), bots=len({x["guid"] for x in recs}), total_bot_h=total_h, days=days,
+                bands=bands, played=played, projection=proj, causes=causes)
+
+
+def fmt_pdt(ts):
+    return dt.datetime.fromtimestamp(ts, PDT).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def render(res, cum, win):
+    o = [f"window: {win[0]} .. {win[1]}  rows={res['rows']} bots={res['bots']} "
+         f"total bot-h={res['total_bot_h']:.1f}", f"1-90 total XP: {cum[90]}", "",
+         "per PDT day (bots / bot-h / rates over bot-days >= 2 h; dead% = bot-h share with < 1k XP/h)"]
+    for d in res["days"]:
+        o.append(f"{d['day']} bots={d['bots']:3} bot_h={d['bot_h']:6.0f} dead%={d['dead_pct']:4.0f} "
+                 f"med={d['median'] / 1e3:5.1f}k p90={d['p90'] / 1e3:5.1f}k max={d['max'] / 1e3:5.1f}k "
+                 f"prod={d['productive_xph'] / 1e3:5.1f}k q/h={d['quests_h']:5.2f} dth/h={d['deaths_h']:5.2f} "
+                 f"lv={d['level_ups']}")
+    o += ["", "per day x level band (band by level_entry; < 5 bot-h hidden)",
+          f"{'day':6}{'band':8}{'bots':>5}{'bot_h':>8}{'XPk':>9}{'XPk/h':>7}{'q/h':>6}{'lv':>5}{'h/lv':>6}{'dth/h':>6}"]
+    for a in res["bands"]:
+        o.append(f"{a['day']:6}{a['band']:8}{a['bots']:5}{a['bot_h']:8.0f}{a['xp'] / 1e3:9.0f}{a['xp_h'] / 1e3:7.1f}"
+                 f"{a['quests_h']:6.2f}{a['level_ups']:5}{a['h_per_level']:6.1f}{a['deaths_h']:6.1f}")
+    o += ["", "played h per level (consecutive bot_level_history rows)"]
+    for p in res["played"]:
+        o.append(f"{p['band']}: n={p['n']} median {p['median']:.1f} h/level, p25 {p['p25']:.1f}, "
+                 f"XP/h (sum) {p['xp_h'] / 1e3:.1f}k")
+    pj = res["projection"]
+
+    def hrs(v):
+        return f"{v:.1f} h" if v else "n/a"
+
+    o += ["", f"projection 1-90 ({pj['total_xp']} XP) vs target {pj['target_h_low']}-{pj['target_h_high']} h "
+              f"({pj['target_xp_h'] / 1e3:.0f}k XP/h)",
+          f"  productive rate {pj['productive_xp_h'] / 1e3:.1f}k XP/h -> {hrs(pj['productive_hours'])}",
+          f"  fleet rate      {pj['fleet_xp_h'] / 1e3:.1f}k XP/h -> {hrs(pj['fleet_hours'])}", "",
+          "causes (per bot over the window, bots with >= 1 bot-h, first match wins)"]
+    for c in res["causes"]:
+        top = ", ".join(f"{k} {v:.0f}h" for k, v in c["top_route_keys"])
+        o.append(f"{c['cause']:42} bots={c['bots']:3} bot_h={c['bot_h']:6.0f} ({c['share_pct']:3.0f}%) "
+                 f"XP/h={c['xp_h'] / 1e3:5.1f}k  top: {top}  e.g. {' '.join(c['examples'])}")
+    return "\n".join(o) + "\n"
+
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.argument("target", default="live")
+@click.option("--since", help="Window start, 'YYYY-MM-DD HH:MM' PDT wall time (default: everything).")
+@click.option("--until", help="Window end (exclusive), 'YYYY-MM-DD HH:MM' PDT wall time.")
+@click.option("--dump", type=click.Path(file_okay=False), help="Write the raw rh.tsv / lh.tsv read to DIR.")
+@click.option("--json", "as_json", is_flag=True, help="Print the result as JSON instead of text.")
+def main(target, since, until, dump, as_json):
+    """Report bot leveling rate over a window of TARGET's data (`live` or a slice name).
+
+    Sections: header, per PDT day, per day x level band, played h per level, 1-90 projection,
+    causes. Reads only through `tools/observe/observe TARGET db "<SELECT>"`.
+    """
+    try:
+        s = parse_pdt(since, "--since") if since else None
+        u = parse_pdt(until, "--until") if until else None
+        nxt, cum = load_xp()
+        rh_txt = fetch(target, "bot_route_history", RH_COLS, "exited_at", s, u)
+        lh_txt = fetch(target, "bot_level_history", LH_COLS, "reached_at", s, u)
+    except Fail as e:
+        click.echo(f"leveling: {e}", err=True)
+        sys.exit(2)
+    if dump:
+        Path(dump).mkdir(parents=True, exist_ok=True)
+        (Path(dump) / "rh.tsv").write_text(rh_txt)
+        (Path(dump) / "lh.tsv").write_text(lh_txt)
+    rh, lh = parse_tsv(rh_txt), parse_tsv(lh_txt)
+    res = analyze(rh, lh, nxt, cum)
+    ts = [int(r[6]) for r in rh]
+    win = (since + " PDT" if since else (fmt_pdt(min(ts)) if ts else "-"),
+           until + " PDT" if until else (fmt_pdt(max(ts)) if ts else "-"))
+    if as_json:
+        click.echo(json.dumps(dict(window=dict(since=win[0], until=win[1]), total_xp_1_90=cum[90], **res), indent=1))
+    else:
+        click.echo(render(res, cum, win), nl=False)
+
+
+if __name__ == "__main__":
+    main()
