@@ -385,8 +385,46 @@ def plan_shapes():
     s.done()
 
 
+def schema_hold():
+    """A failed watch on a batch that DROPs a table is held, never rolled back onto the old binary."""
+    s = Scenario("hold")
+    sql = "sql/updates/characters/master/2026_10_20_03_characters.sql"
+    s.item(1, {sql: "-- DROP TABLE in a comment only\nCREATE TABLE `bot_condition` (id INT);\nDROP TABLE `bot_travel_gate`;\n"})
+    s.item(2, {"b.txt": "b\n"})
+    for n in (1, 2):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    pre = s.git("rev-parse", "bots")
+    Path(s.t / "watchfail").touch()
+    out = s.drain()
+    post = s.git("rev-parse", "bots")
+    expect(post != pre and {"b.txt", sql} <= s.bots_files(), "bots must stay on the promoted tip")
+    expect(not any(f"{IMG}:prev {IMG}:local" in ln for ln in s.lines("docker tag")), s.lines("docker tag"))
+    expect(not any(ln.startswith("docker compose") for ln in s.lines("docker")), "the worldserver was re-stood")
+    for n in (1, 2):
+        expect(s.qstate(n) == "failed" and s.lifecycle(n) == "ready-for-review", (n, s.qstate(n), s.lifecycle(n)))
+        expect("HELD, not rolled back" in s.rm("queue", "log", str(n)).stdout, f"log {n}")
+    hold = s.t / "runtime/queue/HOLD"
+    expect(hold.exists() and "2026_10_20_03_characters.sql" in hold.read_text(), out[-400:])
+    # while held, a slice head is refused without a build or a promote
+    s.item(3, {"c.txt": "c\n"})
+    expect(s.add(3).returncode == 0, "add 3")
+    builds = len(s.lines("build "))
+    s.drain()
+    expect(s.qstate(3) == "failed" and "queue HELD" in s.rm("queue", "log", "3").stdout, s.qstate(3))
+    expect(len(s.lines("build ")) == builds and s.git("rev-parse", "bots") == post, "a held queue built/moved bots")
+    r = subprocess.run([str(DRAIN), "release"], capture_output=True, text=True, env=s.env)
+    expect(r.returncode == 0 and not hold.exists(), r.stdout + r.stderr)
+    # counterfactual: a data-only migration (DELETE+INSERT) still rolls back
+    s.item(4, {"sql/updates/world/master/2026_10_21_00_world.sql": "DELETE FROM t WHERE id=1;\nINSERT INTO t VALUES (1);\n"})
+    expect(s.add(4).returncode == 0, "add 4")
+    s.drain()
+    expect(s.git("rev-parse", "bots") == post and not hold.exists(), "data-only batch must roll back, not hold")
+    expect(f"docker tag {IMG}:prev {IMG}:local" in s.lines("docker tag"), s.lines("docker tag"))
+    s.done()
+
+
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("daemon", daemon)]
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("daemon", daemon)]
 
 
 def main():
