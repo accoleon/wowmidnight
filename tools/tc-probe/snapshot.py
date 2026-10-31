@@ -37,7 +37,10 @@ READY_TIMEOUT_S = 180
 # `Updates.EnableDatabases = 15` + `Updates.AutoSetup = 1` (DatabaseLoader.cpp:27-28, :60-65) let TC create and
 # populate them itself. World's base file is the TDB dump named by GitRevision::GetFullDatabase (DBUpdater.cpp:108),
 # opened relative to the working directory; the updates come from `SourceDirectory` (BuiltInConfig.cpp:42-45,
-# DBUpdater.cpp:245) - the bind mounts below mirror docker-compose.yml's worldserver service.
+# DBUpdater.cpp:245) - the bind mounts below mirror docker-compose.yml's worldserver service. The four databases
+# are created before the updater runs: on a missing one DBUpdater::Create writes `create_table.sql` into the working
+# directory (DBUpdater.cpp:206), which the non-root `--user` cannot write. The thread/PidFile/MySQLExecutable keys
+# are the defaults (DatabaseLoader.cpp:46,54, Main.cpp:258,278), set so the updater log names no missing key.
 CONFIG_TEMPLATE = """[worldserver]
 LoginDatabaseInfo     = "{host};3306;root;{pw};auth"
 WorldDatabaseInfo     = "{host};3306;root;{pw};world"
@@ -46,6 +49,17 @@ HotfixDatabaseInfo    = "{host};3306;root;{pw};hotfixes"
 Updates.EnableDatabases = 15
 Updates.AutoSetup = 1
 SourceDirectory = "/home/circleci/project"
+MySQLExecutable = ""
+PidFile = ""
+ThreadPool = 1
+LoginDatabase.WorkerThreads = 1
+LoginDatabase.SynchThreads = 1
+WorldDatabase.WorkerThreads = 1
+WorldDatabase.SynchThreads = 1
+CharacterDatabase.WorkerThreads = 1
+CharacterDatabase.SynchThreads = 1
+HotfixDatabase.WorkerThreads = 1
+HotfixDatabase.SynchThreads = 1
 Appender.Console = 1,3,0
 Logger.root = 3,Console
 """
@@ -181,6 +195,17 @@ def wait_ready(run, sleep=time.sleep, timeout_s=READY_TIMEOUT_S):
     raise SnapshotError(f"{DB_CONTAINER} not ready after {timeout_s} s")
 
 
+DATABASES = ("auth", "world", "characters", "hotfixes")
+
+
+def create_databases(run):
+    """The four empty databases, so the updater's AutoSetup fills them from their base files."""
+    sql = " ".join(f"CREATE DATABASE IF NOT EXISTS `{db}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
+                   for db in DATABASES)
+    _must(run, ["docker", "exec", DB_CONTAINER, "mysql", "-uroot", f"-p{ROOT_PASSWORD}", "-e", sql],
+          "creating the snapshot databases")
+
+
 def updater_argv(paths):
     """`worldserver -u` in the TrinityCore image, with compose's sql bind mounts and the generated config."""
     sql = "/home/circleci/project/sql"
@@ -213,6 +238,7 @@ def build(paths, run=run_cmd, no_rebuild=False, sleep=time.sleep):
     paths.key_file.unlink(missing_ok=True)       # a failed build leaves no key: the next status says so
     start_db(paths, run)
     wait_ready(run, sleep)
+    create_databases(run)
     (paths.state / "worldserver.conf").write_text(CONFIG_TEMPLATE.format(host=DB_CONTAINER, pw=ROOT_PASSWORD),
                                                   encoding="utf-8")
     log = paths.state / "updater.log"

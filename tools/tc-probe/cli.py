@@ -39,7 +39,7 @@ def _parser():
         if p.prog.split()[-1] != "snapshot":
             p.add_argument("--json", action="store_true", help="one JSON document instead of lines")
             p.add_argument("--db", default=snapshot.MYSQL_CMD, help="mysql command prefix (default: the snapshot)")
-            p.add_argument("--dbc", default=None, help="phase: DB2 dir for PhaseXPhaseGroup (expands a PhaseGroup)")
+            p.add_argument("--dbc", default=None, help="DB2 dir (load_db2): PhaseGroup expansion, giver exemptions")
     return ap
 
 
@@ -60,7 +60,8 @@ def _fact(args, w):
         got = w.quest_givers(args.quest)
         lines = [f"quest {args.quest} {role} {g.kind} {g.entry} spawns {g.spawns}"
                  for role, rows in (("starter", got.starters), ("ender", got.enders)) for g in rows]
-        lines += [f"quest {args.quest}: {d}" for d in filter(None, (world.giver_defect(got, r) for r in world.ROLES))]
+        lines += [f"quest {args.quest}: {d[0]} ({d[1]})" for d in filter(None, (w.giver_defect(args.quest, r)
+                                                                             for r in world.ROLES))]
         return dataclasses.asdict(got), lines
     got = w.phase_reach(args.kind, args.entry)
     if got is None:
@@ -82,8 +83,8 @@ def main(argv=None):
             line, _stale = snapshot.build(paths, no_rebuild=args.no_rebuild)
             print(line)
             return 0
-        groups = world.load_group_phases(args.dbc) if args.dbc else None
-        value, lines = _fact(args, world.World.load(world.Db(args.db), groups))
+        db2 = world.load_db2(args.dbc) if args.dbc else None
+        value, lines = _fact(args, world.World.load(world.Db(args.db), db2))
         print(json.dumps(value, indent=2) if args.json else "\n".join(lines))
         return 0
     except snapshot.SnapshotError as exc:

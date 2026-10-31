@@ -148,8 +148,10 @@ world tables live loads without a live stack, and `world_points` / `creature_giv
 compiler's only accessors. With `--db` on the command line, `probe_steps` checks every leveling row before
 `routes.jsonl` is written: a row whose target (`npc_id`, else `gameobject_id`) is event-only gets the
 `game_event` gate (an OR of its events) ANDed into its `only` condition through `and_event_gate` (the
-condition parser's own DNF); an accept / turn-in whose quest has no starter / ender relation, or none with a
-spawn, is a dead-target defect (`no_starter`, `starter_unspawned`, `no_ender`, `ender_unspawned`); an
+condition parser's own DNF); an accept / turn-in step gets tc-probe's giver rule (`giver_defect`, the
+exemptions read from `--dbc` too): a dead-target defect (`quest_missing`, `no_starter`, `starter_unspawned`,
+`no_ender`, `ender_unspawned`) only when static data proves it, else a report-only `no_*_exempt` /
+`unspawned_runtime`; an
 all-phased target no `phase_area` row reaches is a report-only `phase_unreached`. A defect's id is the row's
 `bot_guide_step.id` in the same compile's `routes.sql`.
 

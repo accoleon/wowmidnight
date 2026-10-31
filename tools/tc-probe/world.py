@@ -10,14 +10,36 @@ from __future__ import annotations
 import shlex
 import subprocess
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 KINDS = ("creature", "gameobject")
 ROLES = ("starter", "ender")
 # The id sets a coverage report checks a compile against: {name: the SELECT of its distinct ids}.
-ID_SETS = {"quest_template": "SELECT ID FROM quest_template",
-           "quest_objectives": "SELECT DISTINCT QuestID FROM quest_objectives",
+# (`quest_template` ids come from QUEST_SQL.)
+ID_SETS = {"quest_objectives": "SELECT DISTINCT QuestID FROM quest_objectives",
            "creature_template": "SELECT entry FROM creature_template"}
+
+# Quest flags and types that let a quest be taken or turned in without a quest giver (trinitycore/src):
+QUEST_FLAGS_TRACKING_EVENT = 0x400      # game/Quests/QuestDef.h:224; rewarded on completion (Player.cpp:15385)
+QUEST_FLAGS_AUTO_COMPLETE = 0x10000     # game/Quests/QuestDef.h:230; turned in from the quest log
+QUEST_FLAGS_AUTO_ACCEPT = 0x80000       # game/Quests/QuestDef.h:233; SpecialFlags 4 sets it (QuestDef.cpp:264)
+QUEST_SPECIAL_FLAGS_AUTO_ACCEPT = 0x4   # game/Quests/QuestDef.h:322 (quest_template_addon.SpecialFlags)
+QUEST_TYPE_TASK = 3                     # game/Miscellaneous/SharedDefines.h:5545; task / world / bonus objective
+QUEST_SQL = ("SELECT q.ID, q.Flags, q.QuestType, COALESCE(a.SpecialFlags, 0) FROM quest_template q "
+             "LEFT JOIN quest_template_addon a ON a.ID = q.ID")
+
+# World tables that spawn an entry at runtime: (kind, entry, source). SmartAI action ids are
+# game/AI/SmartScripts/SmartScriptMgr.h:470 (SUMMON_CREATURE 12) and :508 (SUMMON_GO 50); the garrison plot
+# finalizer object is spawned by Garrison::Plot::CreateGameObject (game/Garrison/Garrison.cpp:721-733).
+RUNTIME_SQL = " UNION ALL ".join((
+    "SELECT 'creature', entry, 'creature_template.ScriptName' FROM creature_template WHERE ScriptName <> ''",
+    "SELECT 'gameobject', entry, 'gameobject_template.ScriptName' FROM gameobject_template WHERE ScriptName <> ''",
+    "SELECT DISTINCT 'creature', entry, 'creature_summon_groups' FROM creature_summon_groups",
+    "SELECT DISTINCT 'creature', action_param1, 'smart_scripts SUMMON_CREATURE' FROM smart_scripts "
+    "WHERE action_type = 12",
+    "SELECT DISTINCT 'gameobject', action_param1, 'smart_scripts SUMMON_GO' FROM smart_scripts WHERE action_type = 50",
+    "SELECT 'gameobject', hordeGameObjectId, 'garrison_plot_finalize_info' FROM garrison_plot_finalize_info",
+    "SELECT 'gameobject', allianceGameObjectId, 'garrison_plot_finalize_info' FROM garrison_plot_finalize_info"))
 
 
 class DbError(RuntimeError):
@@ -73,6 +95,14 @@ class PhaseReach:
     areas: tuple[tuple[int, int], ...]    # (AreaId, PhaseId) phase_area rows naming the phases; empty = nothing reaches
 
 
+@dataclass(frozen=True)
+class Db2Facts:
+    """What the probes read from the client DB2 files (`load_db2`); empty without a DB2 dir."""
+    group_phases: dict = field(default_factory=dict)    # PhaseXPhaseGroup: {PhaseGroupID: {PhaseID}}
+    item_started: frozenset = frozenset()               # ItemSparse.StartQuestID: quests an item starts
+    summoned: tuple = ()                                # (kind, entry, source): SpellEffect summons, garrison NPCs
+
+
 def _int(v):
     return int(float(v))
 
@@ -81,11 +111,12 @@ class World:
     """The loaded tables. Build with `World.load(db)`; tests build it from row lists with `World(...)`."""
 
     def __init__(self, spawn_rows, event_rows, relation_rows, phase_area_rows, areatrigger_rows,
-                 group_phases=None, id_rows=None):
+                 db2=None, id_rows=None, quest_rows=None, runtime_rows=()):
         """`spawn_rows` {kind: [(guid, id, map, x, y, z, PhaseId, PhaseGroup)]}, `event_rows` {kind: [(eventEntry,
         guid)]}, `relation_rows` [(role, kind, quest, entry)], `phase_area_rows` [(AreaId, PhaseId)],
-        `areatrigger_rows` [(trigger, quest)], `group_phases` {PhaseGroup: {PhaseId}} (DB2 PhaseXPhaseGroup),
-        `id_rows` {ID_SETS name: [(id,)]}."""
+        `areatrigger_rows` [(trigger, quest)], `db2` a Db2Facts, `id_rows` {ID_SETS name: [(id,)]},
+        `quest_rows` QUEST_SQL rows [(ID, Flags, QuestType, SpecialFlags)] (None = unknown: no quest is missing),
+        `runtime_rows` RUNTIME_SQL rows [(kind, entry, source)]."""
         self._spawns = {kind: defaultdict(list) for kind in KINDS}
         for kind in KINDS:
             events = defaultdict(list)
@@ -104,14 +135,25 @@ class World:
         self._triggers = defaultdict(set)
         for trigger, quest in areatrigger_rows:
             self._triggers[_int(quest)].add(_int(trigger))
-        self._group_phases = group_phases or {}
+        db2 = db2 or Db2Facts()
+        self._group_phases = db2.group_phases
+        self._item_started = db2.item_started
         self._ids = {name: frozenset(_int(r[0]) for r in rows) for name, rows in (id_rows or {}).items()}
+        self._quests = None if quest_rows is None else {
+            _int(q): (_int(flags) | (QUEST_FLAGS_AUTO_ACCEPT if _int(special) & QUEST_SPECIAL_FLAGS_AUTO_ACCEPT else 0),
+                      _int(qtype)) for q, flags, qtype, special in quest_rows}
+        if self._quests is not None:
+            self._ids["quest_template"] = frozenset(self._quests)
+        self._runtime = {}
+        for kind, entry, source in (*runtime_rows, *db2.summoned):
+            self._runtime.setdefault((kind, _int(entry)), source)
 
     @classmethod
-    def load(cls, db, group_phases=None):
+    def load(cls, db, db2=None):
         """Reads `creature`, `gameobject`, `game_event_creature`, `game_event_gameobject`, the four quest relation
-        tables (`creature_queststarter/ender`, `gameobject_queststarter/ender`), `phase_area` and
-        `areatrigger_involvedrelation` once each, and the ID_SETS ids."""
+        tables (`creature_queststarter/ender`, `gameobject_queststarter/ender`), `phase_area`,
+        `areatrigger_involvedrelation`, `quest_template` (+ `quest_template_addon`), the RUNTIME_SQL tables once
+        each, and the ID_SETS ids. `db2` is the Db2Facts from `load_db2` (None: no DB2 facts)."""
         spawns, events = {}, {}
         for kind in KINDS:
             spawns[kind] = db.query(f"SELECT guid, id, map, position_x, position_y, position_z, PhaseId, PhaseGroup "
@@ -120,8 +162,9 @@ class World:
         relations = db.query(" UNION ALL ".join(
             f"SELECT '{role}', '{kind}', quest, id FROM {kind}_quest{role}" for kind in KINDS for role in ROLES))
         return cls(spawns, events, relations, db.query("SELECT AreaId, PhaseId FROM phase_area"),
-                   db.query("SELECT id, quest FROM areatrigger_involvedrelation"), group_phases,
-                   {name: db.query(sql) for name, sql in ID_SETS.items()})
+                   db.query("SELECT id, quest FROM areatrigger_involvedrelation"), db2,
+                   {name: db.query(sql) for name, sql in ID_SETS.items()}, db.query(QUEST_SQL),
+                   db.query(RUNTIME_SQL))
 
     # --- probes -------------------------------------------------------------------------------------------
 
@@ -182,28 +225,94 @@ class World:
         return sorted(self._triggers.get(quest, ()))
 
 
-def giver_defect(givers, role):
-    """The dead-target defect of a step that needs `givers`' `role` ('starter' for accept, 'ender' for turn-in):
-    `no_<role>` with no relation row, `<role>_unspawned` when no related entry has a spawn, else None."""
-    rows = givers.starters if role == "starter" else givers.enders
-    if not rows:
-        return f"no_{role}"
-    if not any(g.spawns for g in rows):
-        return f"{role}_unspawned"
+    def giver_defect(self, quest, role):
+        """The giver finding of a step that needs `quest`'s `role` ('starter' for accept, 'ender' for turn-in) ->
+        (kind, reason) or None. Reads the relation tables, spawn counts, `quest_template` Flags/QuestType (+
+        `quest_template_addon.SpecialFlags`), the RUNTIME_SQL tables and the Db2Facts. Dead kinds (provable from
+        static data): `quest_missing`, `no_<role>`, `<role>_unspawned`. Report-only: `no_<role>_exempt` (a quest
+        taken / turned in without a giver) and `unspawned_runtime` (a giver something spawns at runtime)."""
+        if self._quests is not None and quest not in self._quests:
+            return "quest_missing", "not in quest_template"
+        flags, qtype = (self._quests or {}).get(quest, (0, None))
+        givers = self.quest_givers(quest)
+        rows = givers.starters if role == "starter" else givers.enders
+        if not rows:
+            exempt = _starter_exemption(flags, qtype, quest in self._item_started) if role == "starter" \
+                else _ender_exemption(flags, qtype)
+            return (f"no_{role}_exempt", exempt) if exempt else (f"no_{role}", f"no {role} relation row")
+        if any(g.spawns for g in rows):
+            return None
+        for g in rows:
+            if (g.kind, g.entry) in self._runtime:
+                return "unspawned_runtime", f"{g.kind} {g.entry}: {self._runtime[(g.kind, g.entry)]}"
+        return f"{role}_unspawned", "no static spawn or runtime spawn path: " + \
+            ", ".join(f"{g.kind} {g.entry}" for g in rows)
+
+
+def _starter_exemption(flags, qtype, item_started):
+    if flags & QUEST_FLAGS_AUTO_ACCEPT:
+        return "auto-accept (Flags 0x80000)"
+    if qtype == QUEST_TYPE_TASK:
+        return "QuestType 3 (task)"
+    if item_started:
+        return "item-started (ItemSparse.StartQuestID)"
     return None
 
 
-def load_group_phases(dbc_dir):
-    """DB2 PhaseXPhaseGroup -> {PhaseGroupID: {PhaseID}}, read through dev-tools/wowdb2; {} when unreadable."""
+def _ender_exemption(flags, qtype):
+    if flags & QUEST_FLAGS_AUTO_COMPLETE:
+        return "auto-complete (Flags 0x10000)"
+    if flags & QUEST_FLAGS_TRACKING_EVENT:
+        return "tracking event (Flags 0x400)"
+    if qtype == QUEST_TYPE_TASK:
+        return "QuestType 3 (task)"
+    return None
+
+
+# DB2 SpellEffect.Effect values that summon EffectMiscValue[0] (game/Miscellaneous/SharedDefines.h:1374, :1396,
+# :1422, :1450, :1517).
+SUMMON_EFFECTS = {28: "creature", 50: "gameobject", 76: "gameobject", 104: "gameobject", 171: "gameobject"}
+
+
+def _db2_table(name, dbc_dir):
+    """A wowdb2 table, or None when the module or the file cannot be read."""
     import os
     import sys
     sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "dev-tools", "wowdb2"))
     try:
         import wowdb2
-        table = wowdb2.open_table("PhaseXPhaseGroup", str(dbc_dir))
+        return wowdb2.open_table(name, str(dbc_dir))
     except (ImportError, OSError, ValueError, KeyError):
-        return {}
+        return None
+
+
+def _db2_rows(name, dbc_dir):
+    table = _db2_table(name, dbc_dir)
+    return table.records if table is not None else ()
+
+
+def load_group_phases(dbc_dir):
+    """DB2 PhaseXPhaseGroup -> {PhaseGroupID: {PhaseID}}; {} when unreadable."""
     out = defaultdict(set)
-    for r in table.records:
+    for r in _db2_rows("PhaseXPhaseGroup", dbc_dir):
         out[int(r["PhaseGroupID"])].add(int(r["PhaseID"]))
     return dict(out)
+
+
+def load_db2(dbc_dir):
+    """The Db2Facts from `dbc_dir` through dev-tools/wowdb2: PhaseXPhaseGroup, ItemSparse.StartQuestID,
+    SpellEffect summons (SUMMON_EFFECTS), and the garrison tables that place an entry at runtime: GarrFollower
+    Horde/AllianceCreatureID (the follower NPCs), GarrBuilding Horde/AllianceGameObjectID (game/Garrison/
+    Garrison.cpp:706) and GarrPlot Horde/AllianceConstructObjID (Garrison.cpp:704). An unreadable table adds
+    nothing."""
+    item_started = frozenset(int(r["StartQuestID"]) for r in _db2_rows("ItemSparse", dbc_dir) if r["StartQuestID"])
+    summoned = []
+    for r in _db2_rows("SpellEffect", dbc_dir):
+        kind = SUMMON_EFFECTS.get(int(r["Effect"]))
+        if kind and r["EffectMiscValue1"]:
+            summoned.append((kind, int(r["EffectMiscValue1"]), f"SpellEffect {int(r['Effect'])} summon"))
+    for table, kind, cols in (("GarrFollower", "creature", ("HordeCreatureID", "AllianceCreatureID")),
+                              ("GarrBuilding", "gameobject", ("HordeGameObjectID", "AllianceGameObjectID")),
+                              ("GarrPlot", "gameobject", ("HordeConstructObjID", "AllianceConstructObjID"))):
+        summoned += [(kind, int(r[c]), table) for r in _db2_rows(table, dbc_dir) for c in cols if r[c]]
+    return Db2Facts(load_group_phases(dbc_dir), item_started, tuple(summoned))

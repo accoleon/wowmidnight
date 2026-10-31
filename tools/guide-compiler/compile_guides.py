@@ -598,15 +598,15 @@ def load_creature_names(db_cmd, names):
 
 
 _WORLDS = {}
-WORLD_DBC = None         # main() sets it to --dbc: the DB2 dir tc-probe expands a PhaseGroup from
+WORLD_DBC = None         # main() sets it to --dbc: the DB2 dir tc-probe reads its Db2Facts from
 
 
 def tc_world(db_cmd):
     """tc-probe's World for `db_cmd`, loaded once per run; None when the world DB cannot be read."""
     if db_cmd not in _WORLDS:
         try:
-            groups = tcworld.load_group_phases(WORLD_DBC) if WORLD_DBC else None
-            _WORLDS[db_cmd] = tcworld.World.load(tcworld.Db(db_cmd), groups)
+            db2 = tcworld.load_db2(WORLD_DBC) if WORLD_DBC else None
+            _WORLDS[db_cmd] = tcworld.World.load(tcworld.Db(db_cmd), db2)
         except (tcworld.DbError, OSError, ValueError) as exc:
             print(f"world DB unreadable through --db: {exc}", file=sys.stderr)
             _WORLDS[db_cmd] = None
@@ -5312,9 +5312,10 @@ def probe_steps(records, w):
                                           f"{target[0]} phases {list(reach.phase_ids)} groups "
                                           f"{list(reach.phase_groups)}: no phase_area row"))
         role = {"accept": "starter", "turnin": "ender"}.get(r.get("action"))
-        kind = tcworld.giver_defect(w.quest_givers(quest), role) if role and quest else None
-        if kind:
-            found.append(tcdefects.Defect(kind, i, quest, None, src, f"{r['action']} quest {quest}"))
+        finding = w.giver_defect(quest, role) if role and quest else None
+        if finding:
+            kind, reason = finding
+            found.append(tcdefects.Defect(kind, i, quest, None, src, f"{r['action']} quest {quest}: {reason}"))
     return found, gated
 
 

@@ -29,7 +29,8 @@ def _world():
                            (12, 950, 0, 0.0, 0.0, 0.0, 0, 0)]}
     events = {"gameobject": [(8, 1), (8, 2)], "creature": [(2, 11), (7, 11)]}
     relations = [("starter", "creature", 100, 900), ("ender", "creature", 100, 4242)]
-    return tcworld.World(spawns, events, relations, [], [])
+    quests = [(100, 0, 2, 0), (555, 0, 2, 0), (556, 0x80000, 2, 0), (1, 0, 2, 0)]
+    return tcworld.World(spawns, events, relations, [], [], quest_rows=quests)
 
 
 def _rec(action, order, **kw):
@@ -58,16 +59,20 @@ def test_event_only_target_gets_the_game_event_gate():
 
 def test_dead_givers_and_phase_report(tmp_path):
     recs = [_rec("accept", 0, quest_id=100), _rec("turnin", 1, quest_id=100), _rec("accept", 2, quest_id=555),
-            _rec("kill", 3, npc_id=700), _rec("accept", 4, quest_id=1, instance_map=33)]   # a dungeon row: skipped
+            _rec("kill", 3, npc_id=700), _rec("accept", 4, quest_id=1, instance_map=33),   # a dungeon row: skipped
+            _rec("accept", 5, quest_id=556), _rec("turnin", 6, quest_id=777)]
     found, _gated = cg.probe_steps(recs, _world())
     assert [(d.kind, d.ref_id, d.quest, d.entry, d.src_line) for d in found] == [
         ("ender_unspawned", 1, 100, None, "G#1"), ("no_starter", 2, 555, None, "G#2"),
-        ("phase_unreached", 3, None, 700, "G#3")]
+        ("phase_unreached", 3, None, 700, "G#3"), ("no_starter_exempt", 5, 556, None, "G#5"),
+        ("quest_missing", 6, 777, None, "G#6")]
+    assert found[3].detail == "accept quest 556: auto-accept (Flags 0x80000)"
     cg.write_probe_output(str(tmp_path), found, 0)
     report = (tmp_path / "report.md").read_text()
     assert "## Defects" in report and "| phase_unreached | no | 1 |" in report
     sql = (tmp_path / "characters_bot_guide_step_defect.sql").read_text()
-    assert "'ender_unspawned'" in sql and "'no_starter'" in sql and "phase_unreached" not in sql
+    assert "'ender_unspawned'" in sql and "'no_starter'" in sql and "'quest_missing'" in sql
+    assert "phase_unreached" not in sql and "no_starter_exempt" not in sql
 
 
 def test_world_accessors_keep_the_old_shapes(monkeypatch):

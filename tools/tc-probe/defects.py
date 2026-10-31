@@ -1,8 +1,8 @@
 """Probe findings as build output: `defects.tsv`, the report's "Defects" section, and the dead-target SQL.
 
 A finding is a `Defect`. Its kind decides what it means: a DEAD kind (the step's target cannot exist) goes into
-`characters_bot_guide_step_defect.sql` for the server to load; every other kind (a phase nothing reaches) is
-report-only. Output goes to the compiler's build directory, never to `local_sql_fixes/`.
+`characters_bot_guide_step_defect.sql` for the server to load; every other kind (a phase nothing reaches, an exempt
+or runtime-spawned giver) is report-only. Output goes to the compiler's build directory, never to `local_sql_fixes/`.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-DEAD_KINDS = frozenset({"no_starter", "starter_unspawned", "no_ender", "ender_unspawned"})
+DEAD_KINDS = frozenset({"quest_missing", "no_starter", "starter_unspawned", "no_ender", "ender_unspawned"})
 TSV_NAME = "defects.tsv"
 SQL_NAME = "characters_bot_guide_step_defect.sql"
 

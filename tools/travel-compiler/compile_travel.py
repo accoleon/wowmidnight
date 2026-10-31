@@ -1597,7 +1597,7 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
             if inn_path.exists() else set()
         tables = DB.load_tables(db, taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")} | inn_ids)
         facts = DB.build_facts(tables, db2)
-        world = tcworld.World.load(db, tcworld.load_group_phases(dbc_dir))
+        world = tcworld.World.load(db, tcworld.Db2Facts(tcworld.load_group_phases(dbc_dir)))
         _check_events(facts, cg)
     matcher = Matcher(facts, radii, cg, permissive=no_db)
     rows, drops, stats, const_hits, basis = compile_edges(edges, gates, used, resolver, matcher, cg)
