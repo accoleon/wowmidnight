@@ -32,6 +32,7 @@ BotLfgMgr::_waitKeptLogged  world-thread only: World::Update -> BotMgr::Update -
 # --- BotMgr
 BotMgr::_botSessions  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # LoginBot, LogoutBot
 BotMgr::_areaTriggerIndex@BuildAreaTriggerIndex  world-thread only: World::SetInitialWorldSettings -> BotMgr::Initialize -> BuildAreaTriggerIndex (startup, item 867); read-only afterwards   # BuildAreaTriggerIndex
+BotMgr::_sceneTriggerIndex@BuildSceneTriggerIndex  world-thread only: World::SetInitialWorldSettings -> BotMgr::Initialize -> BuildSceneTriggerIndex (startup, item 707); read-only afterwards   # BuildSceneTriggerIndex
 BotMgr::_areaTriggerPresence  world-thread only: World::Update -> BotMgr::Update -> ReportAreaTriggers (item 867); LogoutBot shares _botSessions' callers   # LogoutBot, ReportAreaTriggers
 
 # --- BotPoolMgr
