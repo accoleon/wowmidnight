@@ -169,6 +169,8 @@ const HUB = "third-party-cores/LrdPsychoChains-WOW-HUB";
   ok("LrdPsychoChains-WOW-HUB is a registered core", hub.details.cores.length === 1 && hub.content[0].text.includes(HUB));
   const tb = await build(stubCores({}).pi).execute("t", { op: "status", core: "Trinity-Bots" });
   ok("Trinity-Bots resolves to exactly one core, under third-party-cores/Trinity-Bots", tb.details.cores.length === 1 && tb.content[0].text.includes("third-party-cores/Trinity-Bots"));
+  const loa = await build(stubCores({}).pi).execute("t", { op: "status", core: "LoA-Pandaria-Playerbots" });
+  ok("LoA-Pandaria-Playerbots is a registered core", loa.details.cores.length === 1 && loa.content[0].text.includes("third-party-cores/LoA-Pandaria-Playerbots"));
 }
 
 {
