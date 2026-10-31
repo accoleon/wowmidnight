@@ -34,6 +34,8 @@ Outputs:
 * `routes.jsonl` — one normalized record per step.
 * `summary.json` — guide/step counts by source and action.
 * `coverage.txt` — (with `--coverage`) how much of the route exists in this DB.
+* `report.md`, `defects.tsv`, `characters_bot_guide_step_defect.sql` — (with `--db`) tc-probe's checks
+  (below).
 * `routes.sql` — (with `--sql`) import for the `bot_guide_step` schema, starting
   with `TRUNCATE TABLE bot_guide_step;` so it is safe to re-import. A `use` step's
   `##<id>` (`use the Milly's Fire Extinguisher##58362`) is emitted as `item_id`,
@@ -139,6 +141,17 @@ form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads
   stale id with no unique name keeps its old meaning — an `objective` step walking
   to its own point. Click lines with *no* `##<id>` at all (`click Soulwell`) stay
   prose (`objective`).
+
+**World facts.** Every world-DB fact - spawns, quest givers, the coverage id sets - comes from tc-probe
+(`tools/tc-probe/README.md`): `--db` defaults to its snapshot (`tools/tc-probe/tc-probe snapshot build`), the
+world tables live loads without a live stack, and `world_points` / `creature_givers` / `tc_world` are the
+compiler's only accessors. With `--db` on the command line, `probe_steps` checks every leveling row before
+`routes.jsonl` is written: a row whose target (`npc_id`, else `gameobject_id`) is event-only gets the
+`game_event` gate (an OR of its events) ANDed into its `only` condition through `and_event_gate` (the
+condition parser's own DNF); an accept / turn-in whose quest has no starter / ender relation, or none with a
+spawn, is a dead-target defect (`no_starter`, `starter_unspawned`, `no_ender`, `ender_unspawned`); an
+all-phased target no `phase_area` row reaches is a report-only `phase_unreached`. A defect's id is the row's
+`bot_guide_step.id` in the same compile's `routes.sql`.
 
 Compile with `--db` set to a reachable `world` DB to get the id resolution and the
 click/objective counts (`gameobject index: N entries`); without it the

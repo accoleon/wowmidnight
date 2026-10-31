@@ -28,6 +28,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |
 | `status/` | `tools/status/status` | one labelled status/drift snapshot: compose ps, `work.sh status`/`check`, the live `--version`, `stack.sh list`/`live`, `dev-loop --status`; `--quick` drops the slow probes, `--probe NAME[,NAME]` runs only the named ones |
 | `talent-compiler/` | `tools/talent-compiler/import-talents.sh` | Zygor talent builds -> `characters.bot_talent_build` |
+| `tc-probe/` | `tools/tc-probe/tc-probe snapshot status` | the world-DB snapshot (TDB + updates via `worldserver -u`) and the world facts both compilers check against: spawns, event-only gate, quest givers, phase reach |
 | `tdb-port/` | `tools/tdb-port/tdb-port emit --map N --out PATH` | port a third-party TDB spawn layer into a migration |
 | `tests/` | `./check.sh` | the guard suite (`tools/tests/run-all.sh`); `--list` prints the suites, `--fast` is the pre-commit tier |
 | `travel-compiler/` | `python3 tools/travel-compiler/compile_travel.py --help` | LibRover instant-travel data -> the `bot_travel_edge` + gate `bot_condition` migration |

@@ -6,8 +6,9 @@ columns and side tables are below). Output is derived from licensed addon data: 
 `build/travel-edges/` and never into the TrinityCore tree (the `bots` branch); landing it as a
 `local_sql_fixes/characters/` migration is the orchestrator's step.
 
-    tools/travel-compiler/compile_travel.py --tdb tdb/TDB_full_world_*.sql --out build/travel-edges
-    tools/travel-compiler/compile_travel.py --db "docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e"
+    tools/tc-probe/tc-probe snapshot build                    # the world-DB snapshot (tools/tc-probe/README.md)
+    tools/travel-compiler/compile_travel.py --out build/travel-edges    # world facts from the snapshot
+    tools/travel-compiler/compile_travel.py --db "<mysql command prefix>" # another world DB (SELECT only)
     tools/travel-compiler/compile_travel.py --no-db          # report-only (counts, unparsed.tsv), no SQL
 
 | file | role |
@@ -15,7 +16,7 @@ columns and side tables are below). Output is derived from licensed addon data: 
 | `compile_travel.py` | CLI + pipeline: zone -> world coords (imports `tools/guide-compiler/compile_guides.py`), matcher, SQL/report |
 | `travel_data.py` | parsers for `data_transit.lua`, `data_dungeons.lua`, `data_items.lua` |
 | `travel_meta.py` | Zygor pin, overlay validation, `content_key`, gap-class table |
-| `travel_db.py` | world facts (mysql SELECT or a TDB dump) + DB2 (`wowdb2`) -> `Facts` |
+| `travel_db.py` | the matcher's world tables (through tc-probe's `Db`) + DB2 (`wowdb2`) -> `Facts` |
 | `tests/selftest.sh` | offline tests (wired into `tools/tests/run-all.sh`) |
 
 **Conditions.** A LibRover `{cond:}` / `cond=function()` is Lua that Zygor `loadstring`s into LibRover's
@@ -30,6 +31,12 @@ step's. A name the table does not know stays one `unparsed` row (the gate is clo
 source line in `unparsed.tsv` and `report.md`; add it to `COND_CALLS` to type it.
 Match radii (yards) are `--radius-*` options; each edge is dropped unless a world-DB fact backs it, and the reasons are
 counted in `report.md` / `dropped.tsv`.
+
+**tc-probe checks** (`probe_edges`, every compile with a world DB). An emitted edge whose creature/gameobject `db_ref`
+is event-only (every spawn in a positive `game_event_<kind>` event, tc-probe's `event_only`) gets the `game_event` gate
+(an OR of its events) ANDed into its gate. An all-phased `db_ref` that no `phase_area` row reaches is a report-only
+finding. Findings go to `defects.tsv`, the "Defects" section of `report.md`, and `characters_bot_guide_step_defect.sql`
+(owner `travel`, dead targets only).
 
 ## Pin, overlay and drop report
 

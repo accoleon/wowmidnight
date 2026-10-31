@@ -77,8 +77,8 @@ def test_name_pass(monkeypatch):
     names = {"niya": {1, 2, 3}, "kinduru": {50}, "brena": {7, 8}, "thrall": {10, 11}, "taelia": {20, 21}}
     spawns = {7: [(2444, 0.0, 0.0)], 8: [(2444, 5000.0, 0.0)], 20: [(1643, 900.0, 0.0)], 21: [(0, 0.0, 0.0)]}
     monkeypatch.setattr(cg, "load_creature_names", lambda db, ns: {n: names[n] for n in ns if n in names})
-    monkeypatch.setattr(cg, "load_creature_spawns_chunked", lambda db, es: spawns)
-    monkeypatch.setattr(cg, "load_quest_givers", lambda db, qs: {60647: {"S": set(), "E": {2}}})
+    monkeypatch.setattr(cg, "world_points", lambda db, kind, es: spawns)
+    monkeypatch.setattr(cg, "creature_givers", lambda db, qs: {60647: {"S": set(), "E": {2}}})
     recs = [
         _row("talk Niya", 0), _row("turnin Recovering the Animacones##60647", 0, 60647, "turnin"),
         _row("talk Kinduru", 1),
