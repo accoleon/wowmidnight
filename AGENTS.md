@@ -21,6 +21,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 | leveling rate per day / cause | `tools/leveling/leveling --help` |
 | quest prerequisite heads | `tools/quest-prereqs/quest-prereqs --help` |
 | unspawned quest NPCs/objects | [`tools/spawn-scout/README.md`](tools/spawn-scout/README.md) |
+| updating `third-party-cores/` (incl. nested `azerothcore-wotlk/modules/mod-playerbots`) | `tools/framework/framework cores pull`, never a hand-rolled git loop |
 
 ## Safety contract (never broken)
 

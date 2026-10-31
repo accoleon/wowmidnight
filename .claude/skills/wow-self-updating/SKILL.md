@@ -1,6 +1,6 @@
 ---
 name: wow-self-updating
-description: Self-updating scripts — TrinityCore code/image, image build, TDB content, client patch and data extraction. Read when updating the stack.
+description: Self-updating scripts — TrinityCore code/image, image build, TDB content, client patch and data extraction, third-party reference cores. Read when updating the stack or the third-party cores.
 ---
 
 ## Self-updating
@@ -45,6 +45,13 @@ the two compose bind mounts (backup `docker-compose.yml.bak`). `--reset-db` is *
 
 The full TDB imports only into an *empty* database; a running server gets content from the image's
 incremental `sql/updates` (step 1) — `update-tdb.sh` is for a fresh world or a reset.
+
+### 3. Third-party reference cores — `tools/framework/framework cores pull`
+
+The only way to update `third-party-cores/`. It knows each checkout's upstream and branch, including
+the **nested module repo `azerothcore-wotlk/modules/mod-playerbots`**, which a git loop over
+`third-party-cores/*/` misses. It also writes the `.pull-log.jsonl` ledger that `cores mine` reads.
+`cores status` fetches and reports without changing anything.
 
 ### Client patch updates
 
