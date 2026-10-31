@@ -4259,6 +4259,102 @@ def resolve_talk_npc_names(records, db_cmd):
     return counts
 
 
+ITEM_TRIGGER_ON_USE = 0         # ItemEffect.TriggerType ITEM_SPELLTRIGGER_ON_USE
+CONDITION_SOURCE_SPELL_IMPLICIT_TARGET = 13
+CONDITION_OBJECT_ENTRY_GUID = 31
+TYPEID_UNIT = 3
+
+
+def load_item_use_spells(dbc_dir, items):
+    """`{item: [on-use spell ids]}` from ItemXItemEffect + ItemEffect, or None if the DB2s cannot be read."""
+    reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+    if not os.path.isdir(reader) or not os.path.isdir(dbc_dir):
+        return None
+    if reader not in sys.path:
+        sys.path.insert(0, reader)
+    try:
+        import wowdb2
+        link = wowdb2.open_table("ItemXItemEffect", directory=dbc_dir)
+        effect = wowdb2.open_table("ItemEffect", directory=dbc_dir).by_id
+    except (ImportError, OSError, KeyError):
+        return None
+    out = defaultdict(list)
+    for r in link.records:
+        e = effect.get(r["ItemEffectID"])
+        if r["ItemID"] in items and e is not None and e["TriggerType"] == ITEM_TRIGGER_ON_USE and e["SpellID"]:
+            out[r["ItemID"]].append(e["SpellID"])
+    return out
+
+
+def load_spell_target_units(db_cmd, spells):
+    """`{spell: {creature entries}}` its implicit-target conditions accept (positive OBJECT_ENTRY_GUID on a unit),
+    or None if a query failed."""
+    out = defaultdict(set)
+    for chunk in _chunks(sorted(spells)):
+        rows = _db_rows(db_cmd, "SELECT SourceEntry, ConditionValue2 FROM conditions "
+                                "WHERE SourceTypeOrReferenceId = %d AND ConditionTypeOrReference = %d "
+                                "AND ConditionValue1 = %d AND ConditionValue2 > 0 AND NegativeCondition = 0 "
+                                "AND SourceEntry IN (%s);"
+                        % (CONDITION_SOURCE_SPELL_IMPLICIT_TARGET, CONDITION_OBJECT_ENTRY_GUID, TYPEID_UNIT,
+                           ",".join(map(str, chunk))), 2)
+        if rows is None:
+            return None
+        for spell, entry in rows:
+            out[int(spell)].add(int(entry))
+    return out
+
+
+def load_creature_entry_names(db_cmd, entries):
+    """`{entry: name}` from `world.creature_template`, or None if a query failed."""
+    out = {}
+    for chunk in _chunks(entries):
+        rows = _db_rows(db_cmd, "SELECT entry, name FROM creature_template WHERE entry IN (%s);"
+                        % ",".join(map(str, chunk)), 2)
+        if rows is None:
+            return None
+        out.update((int(e), n) for e, n in rows)
+    return out
+
+
+def resolve_use_targets(records, db_cmd, dbc_dir):
+    """Item 804: the `npc_id` of a `use` row that names no creature, from its item's on-use spell.
+
+    A guide often names the creature a quest item works on only in a `|tip` (`use the Harvest
+    Watcher Heart##57954` / `|tip Use it on an Overloaded Harvest Golem.`). The spell carries it:
+    its `conditions` rows of source type 13 (CONDITION_SOURCE_TYPE_SPELL_IMPLICIT_TARGET) name the
+    creature entries its targeting accepts (79436 -> 42381). Exactly one entry over all the item's
+    on-use spells binds the row (`conditions`); several leave it NULL (`conditions_ambiguous`) for
+    the engine's nearest-of-entries fallback; none (`no_conditions`) leaves it as it was. Returns
+    the outcome counts, or None if a lookup failed.
+    """
+    pending = [r for r in records if r.get("action") == "use" and r.get("item_id") and r.get("npc_id") is None]
+    if not pending:
+        return Counter()
+    item_spells = load_item_use_spells(dbc_dir, {r["item_id"] for r in pending})
+    if item_spells is None:
+        return None
+    units = load_spell_target_units(db_cmd, {s for ss in item_spells.values() for s in ss})
+    if units is None:
+        return None
+    names = load_creature_entry_names(db_cmd, sorted({e for es in units.values() for e in es}))
+    if names is None:
+        return None
+    counts = Counter()
+    for r in pending:
+        entries = set()
+        for spell in item_spells.get(r["item_id"], ()):
+            entries |= units.get(spell, set())
+        if len(entries) == 1:
+            how = "conditions"
+            r["npc_id"] = entries.pop()
+            r["npc_name"] = names.get(r["npc_id"])
+        else:
+            how = "conditions_ambiguous" if entries else "no_conditions"
+        r["use_bound"] = how
+        counts[how] += 1
+    return counts
+
+
 def check_giver_positions(records, givers, creature_spawns):
     """Cross-check (i): accept/turnin points against the quest giver's nearest spawn on the map.
 
@@ -4370,6 +4466,12 @@ def apply_locations(args, records, uimap_index):
         else:
             print("id-less talk rows by world-data name:",
                   ", ".join(f"{k}={talk[k]}" for k in ("name", "name_quest", "name_spawn", "name_map", "name_ambiguous", "name_unknown")))
+        use = resolve_use_targets(records, args.db, args.dbc)
+        if use is None:
+            print("use target pass skipped: a --db query or the item DB2s failed", file=sys.stderr)
+        else:
+            print("target-less use rows by item spell conditions:",
+                  ", ".join(f"{k}={use[k]}" for k in ("conditions", "conditions_ambiguous", "no_conditions")))
         data = load_fallback_data(args.db, records)
         if data is None:
             print("location fallback skipped: a --db query failed", file=sys.stderr)
@@ -5226,6 +5328,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         "talk_unbound": [{"guide": r["guide"], "order": r["order"], "faction": r.get("faction"),
                           "how": r.get("talk_bound"), "raw": r["raw"]}
                          for r in records if r.get("action") == "talk" and r.get("npc_id") is None],
+        # Item 804: how the target-less use rows got their `npc_id` from the item spell's conditions.
+        "use_bound": dict(Counter(r["use_bound"] for r in records if r.get("use_bound")).most_common()),
     }
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 

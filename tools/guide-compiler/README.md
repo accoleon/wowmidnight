@@ -110,6 +110,17 @@ or ending a quest the step accepts/turns in, the one spawned nearest the step's 
 `routes.jsonl` (not a column); `summary.json` counts them (`talk_bound`) and lists the rows
 still without an `npc_id` (`talk_unbound`).
 
+**A target-less use row gets its creature from the item's spell.** A guide often names the
+creature a quest item works on only in a `|tip` (`use the Harvest Watcher Heart##57954` /
+`|tip Use it on an Overloaded Harvest Golem.`), so the `use` row has `npc_id` NULL. With `--db`,
+before the location fallback, the item's on-use spells (`ItemXItemEffect` + `ItemEffect`,
+TriggerType 0) are looked up in `conditions` source type 13 (spell implicit target): the
+positive `CONDITION_OBJECT_ENTRY_GUID` rows on a unit name the entries the spell accepts
+(79436 -> 42381). Exactly one entry over all the item's spells binds the row (`conditions`);
+several leave it NULL (`conditions_ambiguous`) for the engine's nearest-of-entries fallback.
+How each row went is `use_bound` in `routes.jsonl`; the compile prints the counts and
+`summary.json` carries them (`use_bound`).
+
 **`click <gameobject>##<id>` is carried as its own step.** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature
 form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads
