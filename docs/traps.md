@@ -164,11 +164,14 @@ subsystem you are about to touch, and add one when you find a new class.
   the same landing.
 - **Retiring a table only local SQL defined** may go in the local stream (applies at an ordinary boot,
   no rebuild); SQL the code depends on belongs in the tree's `sql/updates/`.
-- **A queue rollback across a schema migration crash-loops live.** The rollback re-tags `:prev` but the
-  batch's migrations stay applied, so the old binary cannot prepare its statements, and its updater
-  deletes the migration's `updates` row as orphaned (`Updates.CleanDeadRefMaxCount`) — a re-promote
-  re-runs non-idempotent DDL. Before re-queueing, restore the schema the old binary needs and the state
-  the migration expects.
+- **A rollback across a schema migration crash-loops live.** Re-tagging `:prev` leaves the batch's
+  migrations applied, so the old binary cannot prepare its statements, and its updater deletes the
+  migration's `updates` row as orphaned (`Updates.CleanDeadRefMaxCount`) — a re-promote re-runs
+  non-idempotent DDL. The queue drainer therefore never rolls back a batch that added
+  `CREATE|ALTER|DROP|RENAME TABLE`: it holds (live and `bots` stay on the new tip, heads fail,
+  `$RUNTIME_ROOT/queue/HOLD` refuses slice heads) until a person fixes forward or reverts the schema by
+  hand and runs `tools/queue/drain release`. A data-only migration still rolls back and re-runs on the
+  re-promote, so it stays idempotent (DELETE then INSERT). A hand rollback follows the same rule.
 
 ## Slice ownership, replays and worktree git
 

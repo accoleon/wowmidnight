@@ -169,10 +169,11 @@ gate - review, tip, a slice head's integration guards - synchronously, lands bat
 queued and exits 120 s later; its output is `$RUNTIME_ROOT/queue/daemon.log`, `drain status` says whether it is up).
 One batch: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
 batch (a build failure bisects the batch), `:local` tagged `:prev` first and retagged + `bots` reset to the recorded
-SHA when the live watch fails (the log names the migrations that stay applied), then the plan of each auto-vplan head
+SHA when the live watch fails (the log names the migrations that stay applied); a batch that added a schema
+migration is held instead (no retag, `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`), then the plan of each auto-vplan head
 is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one quota-gated headless judge).
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain
-install|status|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
+install|status|release|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
 
 ## Source identity and image builds
 

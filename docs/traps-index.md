@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-77 records: 11 guard, 43 advisory, 23 enforced.
+77 records: 11 guard, 42 advisory, 24 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -34,6 +34,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `migration-duplicate-name` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `migration-edit-reapplies` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
 | `migration-id-free-newer` | SQL migration ids, streams and re-apply rules | enforced | `tools/sql-migration/wow-sql-migration` | `tools/sql-migration/tests/selftest.sh` |
+| `rollback-across-schema-migration` | SQL migration ids, streams and re-apply rules | enforced | `tools/queue/drain:schema_migrations` | `tools/queue/tests/selftest.py` |
 | `tool-vocabulary-from-the-cli` | Tool authoring in .pi and stub hosts | enforced | `client.sh:ops_json` | `tools/client-testing/tests/selftest.sh` |
 | `client-contrast-50` | Client slice input and rendering | guard | `client.sh:Contrast` | — |
 | `client-prefix-win-build` | Client slice input and rendering | guard | `client.sh:stamp_win_build` | — |
@@ -86,6 +87,5 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `staging-item-bag-slot-shirt` | Slice test diagnostics | advisory | — | — |
 | `tc-log-trace-compiled-out` | Slice test diagnostics | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
-| `rollback-across-schema-migration` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .pi and stub hosts | advisory | — | — |
 | `tool-module-in-lib` | Tool authoring in .pi and stub hosts | advisory | — | — |

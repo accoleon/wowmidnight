@@ -19,6 +19,7 @@ AGENTS.md | tools/tests/guidance-prose.ts ; @cross
 tools/tests/guidance-prose.ts | tools/tests/guidance-prose.ts
 
 tools/roadmap/* | @roadmap-check ; .pi/extensions/tests/roadmap.ts ; @cross
+tools/queue/* | tools/queue/tests/selftest.py ; @cross
 tools/usage/* | tools/usage/tests/selftest.sh ; tools/usage/tests/transcript-audit.sh ; tools/usage/tests/estimates.sh ; @cross
 tools/hooks/* | tools/hooks/tests/statusline.sh ; tools/hooks/tests/sweep-attn.sh ; tools/hooks/tests/claude-pretooluse.ts ; tools/hooks/tests/noise-rules.ts ; tools/tests/guidance-prose.ts ; tools/hooks/tests/slice-rules.ts ; @cross
 tools/traps/* | tools/traps/tests/selftest.sh ; tools/traps/tests/registry.mjs ; @cross

@@ -73,6 +73,7 @@ SH_ALL=(
     # server, loopback-only, ~1 s, so full tier only (it also runs in the fast tier below).
     tools/tests/observe-console-eof.sh
     "uv run --quiet --with pytest --with hypothesis python -m pytest -q -p no:cacheprovider tools/roadmap/tests"
+    tools/queue/tests/selftest.py
     tools/sql-migration/tests/selftest.sh
     tools/startcheck/tests/selftest.sh
     tools/stack/tests/selftest.sh

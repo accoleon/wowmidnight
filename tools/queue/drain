@@ -20,8 +20,10 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
-     re-stands the worldserver, resets `bots` to the recorded pre-batch SHA and fails the whole batch (migrations the
-     batch applied stay applied, and the log says which);
+     re-stands the worldserver, resets `bots` to the recorded pre-batch SHA and fails the whole batch (data migrations
+     the batch applied stay applied, and the log says which). A batch that added a schema migration (CREATE/ALTER/
+     DROP/RENAME TABLE) is HELD instead (item 764): no retag, `bots` and live stay on the new tip, every head fails,
+     and `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`;
   5. per landed head whose vplan is `auto`: run the plan's commands, judge mechanically (exact substring / exit code)
      else with ONE headless `claude -p` (quota-gated), then `roadmap verify N --auto|--fail`.
 
@@ -57,6 +59,20 @@ import vplan_steps  # noqa: E402
 
 class Fail(Exception):
     pass
+
+
+# DDL the previous binary cannot run against (its prepared statements name the old tables/columns).
+SCHEMA_RE = re.compile(r"\b(CREATE|ALTER|DROP|RENAME)\s+TABLE\b", re.I)   # TEMPORARY tables do not match
+
+
+def strip_sql_comments(text):
+    text = re.sub(r"/\*.*?\*/", " ", text, flags=re.S)
+    return re.sub(r"(--|#)[^\n]*", " ", text)
+
+
+def hold_path():
+    """Present while a failed schema batch waits for a person: slice heads are refused, tooling heads land."""
+    return runtime() / "queue" / "HOLD"
 
 
 _SEQ = itertools.count(1)   # a daemon lands several batches in one second under one pid
@@ -206,12 +222,36 @@ class Drain:
 
     def migrations(self, pre, post):
         rc, out = self.git("diff", "--name-only", "--diff-filter=A", pre, post)
-        names = [Path(p).name for p in out.splitlines() if re.search(r"(^|/)sql/", p)] if rc == 0 else []
-        return names
+        return [p for p in out.splitlines() if re.search(r"(^|/)sql/", p)] if rc == 0 else []
+
+    def schema_migrations(self, post, paths):
+        """The added migrations that change the schema: the old binary cannot run against them."""
+        hits = []
+        for p in paths:
+            rc, text = self.git("show", f"{post}:{p}")
+            if rc == 0 and SCHEMA_RE.search(strip_sql_comments(text)):
+                hits.append(Path(p).name)
+        return hits
+
+    def hold(self, heads, pre, post, why, wlog, schema):
+        """A failed batch that changed the schema: no rollback (the old binary would crash-loop on it).
+        Live keeps the new binary, `bots` stays at `post` (image == branch), and slice landings stop until
+        `drain release`."""
+        reason = (f"HELD, not rolled back: {why} and the batch changed the schema ({', '.join(schema)}); "
+                  f"live runs bots {post[:12]}; a person fixes forward or reverts by hand, then `tools/queue/drain release`")
+        self.say(reason)
+        hold_path().parent.mkdir(parents=True, exist_ok=True)
+        hold_path().write_text(json.dumps({"batch": self.batch, "items": [h["num"] for h in heads], "pre": pre,
+                                           "post": post, "schema": schema, "why": why}) + "\n")
+        for h in heads:
+            self.fail_head(h, reason, f"pre-batch bots {pre}\n--- log ---\n{wlog}")
 
     def rollback(self, heads, pre, post, why, wlog):
+        schema = self.schema_migrations(post, self.migrations(pre, post))
+        if schema:
+            return self.hold(heads, pre, post, why, wlog, schema)
         self.say(f"ROLLBACK: {why}")
-        migs = self.migrations(pre, post)
+        migs = [Path(p).name for p in self.migrations(pre, post)]   # data-only: safe to re-run on a re-promote
         self.tag("prev", "local")
         sh(self.docker + ["compose", "-f", self.compose_file, "up", "-d", "--force-recreate", "worldserver", "bnetserver"])
         self.restore_bots(pre)
@@ -436,6 +476,12 @@ class Drain:
         for h in heads:
             self.rm("queue", "set", str(h["num"]), "--state", "landing", "--batch-id", self.batch)
         slices = [h for h in heads if h["kind"] == "slice"]
+        if slices and hold_path().exists():
+            held = json.loads(hold_path().read_text() or "{}")
+            for h in slices:
+                self.fail_head(h, f"queue HELD since batch {held.get('batch', '?')} (items {held.get('items', '?')}) "
+                                  f"changed the schema and failed its watch; `tools/queue/drain release` after the fix, then re-add")
+            slices = []
         landed = []
         for h in heads:   # queue order; a tooling head lands now, the slice heads share one promote
             if h["kind"] == "tooling":
@@ -615,6 +661,20 @@ def status():
         s.close()
     h = landing_lock.holder()
     click.echo(f"lock: {landing_lock.lock_path()}" + (f" (held by pid {h[0]}: {h[1]})" if h else " (free)"))
+
+
+    if hold_path().exists():
+        click.echo(f"HELD: {hold_path()}: {hold_path().read_text().strip()}")
+
+
+@cli.command()
+def release():
+    """Lift the hold a failed schema batch left (after live and `bots` are fixed by hand)."""
+    if not hold_path().exists():
+        click.echo("drain: no hold")
+        return
+    click.echo(f"released: {hold_path().read_text().strip()}")
+    hold_path().unlink()
 
 
 @cli.command()
