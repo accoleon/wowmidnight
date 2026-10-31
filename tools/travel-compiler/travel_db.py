@@ -1,20 +1,15 @@
 """World-DB / DB2 facts for the compile-time cross-check (item 521).
 
-Two interchangeable sources of the same few world tables:
-
-* `MysqlSource`  SELECT-only through a mysql command prefix (the guide compiler's `--db` form);
-* `DumpSource`   a streaming read of a TDB `*_world_*.sql` dump (offline; no stack needed).
-
-and the DB2 side (`wowdb2`): AreaTrigger positions, item -> use-spell, UiMapXMapArt phases.
-`Facts` is the in-memory result the matcher queries.
+The world tables come through tc-probe's `Db` (tools/tc-probe/world.py; by default its snapshot of what live
+loads): `load_tables` reads the matcher's few tables, `load_diag` every spawn for `--diagnose`. The DB2 side
+(`wowdb2`): AreaTrigger positions, item -> use-spell, UiMapXMapArt phases. `Facts` is the in-memory result the
+matcher queries.
 """
 
 from __future__ import annotations
 
 import math
 import re
-import shlex
-import subprocess
 from collections import defaultdict
 
 CELL = 100.0
@@ -93,203 +88,64 @@ def _num(v):
             return v
 
 
-class MysqlSource:
-    def __init__(self, cmd):
-        self.cmd = shlex.split(cmd)
-
-    def query(self, sql):
-        proc = subprocess.run(self.cmd + [sql], capture_output=True, text=True)
-        if proc.returncode != 0:
-            raise RuntimeError(f"world DB query failed: {proc.stderr.strip()[:300]}")
-        return [tuple(_num(c) for c in line.split("\t")) for line in proc.stdout.splitlines() if line]
-
-    def tables(self):
-        return self
-
-    def load(self, taxi_ids=()):
-        t = {}
-        t["creature_template"] = self.query(
-            f"SELECT entry, npcflag FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK}")
-        t["npc_spellclick_spells"] = self.query("SELECT npc_entry, spell_id FROM npc_spellclick_spells")
-        # item 748: the gossip option a kind-4 edge selects (read-only SELECTs)
-        t["creature_template_gossip"] = self.query("SELECT CreatureID, MenuID FROM creature_template_gossip")
-        t["gossip_menu_option"] = self.query(
-            "SELECT MenuID, OptionID, REPLACE(REPLACE(REPLACE(OptionText, CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' '), "
-            "ActionMenuID FROM gossip_menu_option")
-        t["smart_gossip_select"] = self.query(
-            "SELECT entryorguid, event_param1, event_param2, action_type FROM smart_scripts "
-            "WHERE source_type = 0 AND event_type = 62 AND entryorguid > 0")
-        t["creature_script"] = self.query(
-            f"SELECT entry, ScriptName FROM creature_template WHERE ScriptName <> '' AND npcflag & {NPCFLAG_GOSSIP}")
-        t["creature_name"] = self.query(
-            f"SELECT entry, name FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK} "
-            "OR entry IN (SELECT npc_entry FROM npc_spellclick_spells)")
-        t["gameobject_template"] = self.query(
-            "SELECT entry, type, IF(type = 10, Data10, Data0), name FROM gameobject_template "    # goober spell: Data10
-            f"WHERE type IN {PORTAL_GO_TYPES + PORTAL_NAME_TYPES}")
-        t["gameobject_template"] = [r for r in t["gameobject_template"] if is_portal_template(r[1], r[3])]
-        t["areatrigger_teleport"] = self.query("SELECT ID, PortLocID FROM areatrigger_teleport")
-        t["world_safe_locs"] = self.query("SELECT ID, MapID, LocX, LocY FROM world_safe_locs")
-        t["spell_script_names"] = self.query("SELECT spell_id FROM spell_script_names WHERE spell_id > 0")
-        t["spell_target_position"] = self.query(
-            "SELECT ID, MapID, PositionX, PositionY FROM spell_target_position")
-        t["game_event"] = self.query("SELECT eventEntry, description FROM game_event")
-        t["transports"] = self.query("SELECT entry, name FROM transports")
-        ids = sorted({r[0] for r in t["creature_template"]} | {r[0] for r in t["npc_spellclick_spells"]})
-        t["creature"] = []
-        for i in range(0, len(ids), 2000):
-            chunk = ",".join(str(x) for x in ids[i:i + 2000])
-            t["creature"] += self.query(
-                f"SELECT id, map, position_x, position_y FROM creature WHERE id IN ({chunk})")
-        gids = sorted(r[0] for r in t["gameobject_template"])
-        t["gameobject"] = []
-        for i in range(0, len(gids), 2000):
-            chunk = ",".join(str(x) for x in gids[i:i + 2000])
-            t["gameobject"] += self.query(
-                f"SELECT id, map, position_x, position_y FROM gameobject WHERE id IN ({chunk})")
-        t["taxi_creature"] = []
-        tids = sorted(set(int(i) for i in taxi_ids))
-        for i in range(0, len(tids), 2000):
-            chunk = ",".join(str(x) for x in tids[i:i + 2000])
-            t["taxi_creature"] += self.query(
-                f"SELECT id, map, position_x, position_y FROM creature WHERE id IN ({chunk})")
-        return t
+def _rows(db, sql):
+    return [tuple(_num(c) for c in row) for row in db.query(sql)]
 
 
-VALUE_RE = re.compile(
-    r"\s*(?:'((?:[^'\\]|\\.|'')*)'|(NULL)|(-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?)|(0x[0-9A-Fa-f]+))\s*([,)])")
-ROWSTART_RE = re.compile(r"\((\d+),(\d+),")
+def _by_ids(db, sql, ids):
+    """`sql` (ending in `IN`) over `ids` in chunks of 2000."""
+    ids = sorted(set(int(i) for i in ids))
+    out = []
+    for i in range(0, len(ids), 2000):
+        out += _rows(db, f"{sql} ({','.join(str(x) for x in ids[i:i + 2000])})")
+    return out
 
 
-def parse_tuple(line, pos):
-    """Parse one `(v,v,...)` starting at line[pos]=='(' -> (values, end_pos)."""
-    pos += 1
-    vals = []
-    while True:
-        m = VALUE_RE.match(line, pos)
-        if not m:
-            raise ValueError(f"cannot parse row near {line[pos:pos + 40]!r}")
-        s, null, num, hexv, sep = m.groups()
-        if s is not None:
-            vals.append(re.sub(r"\\(.)|''", lambda g: g.group(1) or "'", s))
-        elif null:
-            vals.append(None)
-        elif num is not None:
-            vals.append(float(num) if ("." in num or "e" in num.lower()) else int(num))
-        else:
-            vals.append(int(hexv, 16))
-        pos = m.end()
-        if sep == ")":
-            return vals, pos
+def load_tables(db, taxi_ids=()):
+    """The matcher's world tables (SELECT-only through tc-probe's `Db`) -> {name: row tuples}."""
+    t = {}
+    t["creature_template"] = _rows(
+        db, f"SELECT entry, npcflag FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK}")
+    t["npc_spellclick_spells"] = _rows(db, "SELECT npc_entry, spell_id FROM npc_spellclick_spells")
+    # item 748: the gossip option a kind-4 edge selects
+    t["creature_template_gossip"] = _rows(db, "SELECT CreatureID, MenuID FROM creature_template_gossip")
+    t["gossip_menu_option"] = _rows(
+        db, "SELECT MenuID, OptionID, REPLACE(REPLACE(REPLACE(OptionText, CHAR(9), ' '), CHAR(10), ' '), CHAR(13), ' '), "
+        "ActionMenuID FROM gossip_menu_option")
+    t["smart_gossip_select"] = _rows(
+        db, "SELECT entryorguid, event_param1, event_param2, action_type FROM smart_scripts "
+        "WHERE source_type = 0 AND event_type = 62 AND entryorguid > 0")
+    t["creature_script"] = _rows(
+        db, f"SELECT entry, ScriptName FROM creature_template WHERE ScriptName <> '' AND npcflag & {NPCFLAG_GOSSIP}")
+    t["creature_name"] = _rows(
+        db, f"SELECT entry, name FROM creature_template WHERE npcflag & {NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK} "
+        "OR entry IN (SELECT npc_entry FROM npc_spellclick_spells)")
+    t["gameobject_template"] = [r for r in _rows(
+        db, "SELECT entry, type, IF(type = 10, Data10, Data0), name FROM gameobject_template "    # goober spell: Data10
+        f"WHERE type IN {PORTAL_GO_TYPES + PORTAL_NAME_TYPES}") if is_portal_template(r[1], r[3])]
+    t["areatrigger_teleport"] = _rows(db, "SELECT ID, PortLocID FROM areatrigger_teleport")
+    t["world_safe_locs"] = _rows(db, "SELECT ID, MapID, LocX, LocY FROM world_safe_locs")
+    t["spell_script_names"] = _rows(db, "SELECT spell_id FROM spell_script_names WHERE spell_id > 0")
+    t["spell_target_position"] = _rows(db, "SELECT ID, MapID, PositionX, PositionY FROM spell_target_position")
+    t["game_event"] = _rows(db, "SELECT eventEntry, description FROM game_event")
+    t["transports"] = _rows(db, "SELECT entry, name FROM transports")
+    spawn_sql = "SELECT id, map, position_x, position_y FROM {} WHERE id IN"
+    t["creature"] = _by_ids(db, spawn_sql.format("creature"), {r[0] for r in t["creature_template"]}
+                            | {r[0] for r in t["npc_spellclick_spells"]})
+    t["gameobject"] = _by_ids(db, spawn_sql.format("gameobject"), {r[0] for r in t["gameobject_template"]})
+    t["taxi_creature"] = _by_ids(db, spawn_sql.format("creature"), taxi_ids)
+    return t
 
 
-def iter_rows(line):
-    pos = line.index("(")
-    n = len(line)
-    while pos < n and line[pos] == "(":
-        vals, pos = parse_tuple(line, pos)
-        yield vals
-        if pos < n and line[pos] == ",":
-            pos += 1
-
-
-class DumpSource:
-    """Stream a TDB world dump once; keep only the columns the cross-check needs."""
-
-    SMALL = {
-        "creature_template": ["entry", "npcflag", "ScriptName", "name"],
-        "npc_spellclick_spells": ["npc_entry", "spell_id"],
-        "creature_template_gossip": ["CreatureID", "MenuID"],
-        "gossip_menu_option": ["MenuID", "OptionID", "OptionText", "ActionMenuID"],
-        "smart_scripts": ["entryorguid", "source_type", "event_type", "event_param1", "event_param2", "action_type"],
-        "gameobject_template": ["entry", "type", "Data0", "name", "Data10"],
-        "areatrigger_teleport": ["ID", "PortLocID"],
-        "world_safe_locs": ["ID", "MapID", "LocX", "LocY"],
-        "spell_target_position": ["ID", "MapID", "PositionX", "PositionY"],
-        "spell_script_names": ["spell_id"],
-        "game_event": ["eventEntry", "description"],
-        "transports": ["entry", "name"],
-    }
-    BIG = {"creature": ["id", "map", "position_x", "position_y"],
-           "gameobject": ["id", "map", "position_x", "position_y"]}
-
-    def __init__(self, path):
-        self.path = path
-
-    def _scan(self, want, ids=None):
-        """One pass over the dump: `want` is {table: columns}; `ids` {table: id set} turns on the keyed fast path
-        (the row's 2nd value is the id, as in `creature`/`gameobject`)."""
-        schema, tables = {}, {k: [] for k in want}
-        cur_create = None
-        with open(self.path, encoding="utf-8", errors="replace", buffering=1 << 22) as fh:
-            for line in fh:
-                if line.startswith("CREATE TABLE `"):
-                    name = line[14:line.index("`", 14)]
-                    cur_create = name if name in want else None
-                    if cur_create:
-                        schema[cur_create] = []
-                    continue
-                if cur_create:
-                    if line.startswith("  `"):
-                        schema[cur_create].append(line[3:line.index("`", 3)])
-                    elif line.startswith(")"):
-                        cur_create = None
-                    continue
-                if not line.startswith("INSERT INTO `"):
-                    continue
-                name = line[13:line.index("`", 13)]
-                if name not in want:
-                    continue
-                idx = [schema[name].index(c) for c in want[name]]
-                if ids and name in ids:
-                    keep = ids[name]
-                    for m in ROWSTART_RE.finditer(line):
-                        if int(m.group(2)) in keep:
-                            try:
-                                vals, _ = parse_tuple(line, m.start())
-                            except ValueError:
-                                continue
-                            tables[name].append(tuple(vals[i] for i in idx))
-                else:
-                    for vals in iter_rows(line):
-                        tables[name].append(tuple(vals[i] for i in idx))
-        return tables
-
-    def load(self, taxi_ids=()):
-        tables = self._scan(self.SMALL)
-        ct = tables["creature_template"]
-        tables["creature_script"] = [(r[0], r[2]) for r in ct if len(r) > 2 and r[2] and r[1] and int(r[1]) & NPCFLAG_GOSSIP]
-        click_ids = {r[0] for r in tables["npc_spellclick_spells"]}
-        tables["creature_name"] = [(r[0], r[3]) for r in ct if len(r) > 3 and (
-            r[0] in click_ids or (r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)))]
-        tables["creature_template"] = [tuple(r[:2]) for r in ct
-                                       if r[1] and int(r[1]) & (NPCFLAG_GOSSIP | NPCFLAG_SPELLCLICK)]
-        tables["smart_gossip_select"] = [(r[0], r[3], r[4], r[5]) for r in tables.pop("smart_scripts", ())
-                                         if r[1] == 0 and r[2] == 62 and r[0] and int(r[0]) > 0]
-        tables["gameobject_template"] = [(r[0], r[1], r[4] if len(r) > 4 and r[1] == 10 else r[2], r[3])   # goober: Data10
-                                         for r in tables.get("gameobject_template", ()) if is_portal_template(r[1], r[3])]
-        ids = {"creature": {r[0] for r in tables["creature_template"]} | {r[0] for r in tables["npc_spellclick_spells"]},
-               "gameobject": {r[0] for r in tables["gameobject_template"]}}
-        tables.update(self._scan(self.BIG, ids))
-        tables["taxi_creature"] = []
-        if taxi_ids:
-            tables["taxi_creature"] = self._scan({"creature": self.BIG["creature"]},
-                                                 {"creature": set(int(i) for i in taxi_ids)})["creature"]
-        return tables
-
-
-def load_diag(path):
-    """--diagnose (TDB dump only): every gameobject/creature spawn with its name, for 'nearest fact of any kind'."""
-    src = DumpSource(path)
-    gt = {r[0]: (r[1], r[2]) for r in src._scan({"gameobject_template": ["entry", "type", "name"]})["gameobject_template"]}
-    ct = {r[0]: (r[1], r[2]) for r in src._scan({"creature_template": ["entry", "name", "npcflag"]})["creature_template"]}
-    got = src._scan({"gameobject": ["id", "map", "position_x", "position_y"],
-                     "creature": ["id", "map", "position_x", "position_y"]}, {"gameobject": set(gt), "creature": set(ct)})
+def load_diag(db):
+    """--diagnose: every gameobject/creature spawn with its name, for 'nearest fact of any kind'."""
     grid = Grid()
-    for i, m, x, y in got["gameobject"]:
-        grid.add(int(m), float(x), float(y), ("go", i, gt[i][1], f"type {gt[i][0]}"))
-    for i, m, x, y in got["creature"]:
-        grid.add(int(m), float(x), float(y), ("cr", i, ct[i][0], f"npcflag {ct[i][1]}"))
+    for i, m, x, y, typ, name in _rows(db, "SELECT g.id, g.map, g.position_x, g.position_y, t.type, t.name "
+                                           "FROM gameobject g JOIN gameobject_template t ON t.entry = g.id"):
+        grid.add(int(m), float(x), float(y), ("go", i, name, f"type {typ}"))
+    for i, m, x, y, name, flag in _rows(db, "SELECT c.id, c.map, c.position_x, c.position_y, t.name, t.npcflag "
+                                            "FROM creature c JOIN creature_template t ON t.entry = c.id"):
+        grid.add(int(m), float(x), float(y), ("cr", i, name, f"npcflag {flag}"))
     return grid
 
 

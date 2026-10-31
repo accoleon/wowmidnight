@@ -17,14 +17,17 @@ Usage:
         --client client/_retail_ \
         --out build/guide-routes
 
-    # with optional coverage cross-check against the live world DB
+    # with the world-DB passes (tc-probe's snapshot: tools/tc-probe/README.md) and the coverage report
     tools/guide-compiler/compile_guides.py --coverage \
-        --db "docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e"
+        --db "docker exec tc-probe-db mysql -uroot -ptcprobe world -N -e"
 
 Output:
     <out>/routes.jsonl     one JSON record per normalised guide step
     <out>/routes.sql       optional import (bot_guide_step) if --sql
     <out>/coverage.txt     quest/NPC coverage report (with --coverage)
+    <out>/report.md        tc-probe's Defects section (with --db): event gates, dead targets, phase findings
+    <out>/defects.tsv      one row per probe finding (with --db)
+    <out>/characters_bot_guide_step_defect.sql   the dead-target rows (with --db)
 """
 
 from __future__ import annotations
@@ -45,6 +48,10 @@ from collections import Counter, defaultdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "lib"))
 from pycommon import atomic_write, parser, repo_root, sql_literal  # noqa: E402
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tc-probe"))
+import defects as tcdefects  # noqa: E402
+import snapshot as tcsnapshot  # noqa: E402
+import world as tcworld  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Generic helpers
@@ -590,8 +597,24 @@ def load_creature_names(db_cmd, names):
     return by_name
 
 
-def load_creature_spawns(db_cmd, entries):
-    """`entry -> [(map, x, y), ...]` from `world.creature`, or None.
+_WORLDS = {}
+WORLD_DBC = None         # main() sets it to --dbc: the DB2 dir tc-probe reads its Db2Facts from
+
+
+def tc_world(db_cmd):
+    """tc-probe's World for `db_cmd`, loaded once per run; None when the world DB cannot be read."""
+    if db_cmd not in _WORLDS:
+        try:
+            db2 = tcworld.load_db2(WORLD_DBC) if WORLD_DBC else None
+            _WORLDS[db_cmd] = tcworld.World.load(tcworld.Db(db_cmd), db2)
+        except (tcworld.DbError, OSError, ValueError) as exc:
+            print(f"world DB unreadable through --db: {exc}", file=sys.stderr)
+            _WORLDS[db_cmd] = None
+    return _WORLDS[db_cmd]
+
+
+def world_points(db_cmd, kind, entries):
+    """`entry -> [(map, x, y), ...]` of `kind` ('creature' / 'gameobject') spawns from tc-probe, or None.
 
     The spawn evidence is what tells two same-named creatures apart: `Hogger` is
     entry 448 in the open world and 46254 in The Stockade, and only the second
@@ -599,24 +622,25 @@ def load_creature_spawns(db_cmd, entries):
     """
     if not entries:
         return {}
-    listing = ",".join(str(e) for e in sorted(entries))
-    sql = f"SELECT id, map, position_x, position_y FROM creature WHERE id IN ({listing});"
-    try:
-        out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.SubprocessError):
+    w = tc_world(db_cmd)
+    return None if w is None else w.spawn_points(kind, entries)
+
+
+def creature_givers(db_cmd, quests):
+    """`{quest: {'S': {creature ids}, 'E': {creature ids}}}` (creature starters / enders) from tc-probe, or None."""
+    if not quests:
+        return {}
+    w = tc_world(db_cmd)
+    if w is None:
         return None
-    if out.returncode != 0:
-        return None
-    spawns = defaultdict(list)
-    for line in out.stdout.splitlines():
-        parts = line.split("\t")
-        if len(parts) != 4 or not parts[0].strip().isdigit():
-            continue
-        try:
-            spawns[int(parts[0])].append((int(parts[1]), float(parts[2]), float(parts[3])))
-        except ValueError:
-            continue
-    return spawns
+    out = {}
+    for q in quests:
+        g = w.quest_givers(q)
+        sides = {"S": {x.entry for x in g.starters if x.kind == "creature"},
+                 "E": {x.entry for x in g.enders if x.kind == "creature"}}
+        if sides["S"] or sides["E"]:
+            out[q] = sides
+    return out
 
 
 def load_encounter_flags(db_cmd, entries):
@@ -699,7 +723,7 @@ def resolve_dungeon_npc_ids(recs, instance_map, db_cmd, stats, cache):
     wanted = {e for n in folds for e in cache["names"].get(n, ())}
     unknown = sorted(e for e in wanted if e not in cache["spawns"])
     if unknown:
-        got = load_creature_spawns(db_cmd, unknown) or {}
+        got = world_points(db_cmd, "creature", unknown) or {}
         for e in unknown:
             cache["spawns"][e] = got.get(e, ())
 
@@ -803,7 +827,7 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
     ids = sorted({r["npc_id"] for r in rows})
     unknown = [e for e in ids if e not in cache["spawns"]]
     if unknown:
-        got = load_creature_spawns(db_cmd, unknown)
+        got = world_points(db_cmd, "creature", unknown)
         if got is None:
             stats["dungeon_kill_no_db"] += len(rows)
             return
@@ -836,7 +860,7 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
     wanted = {e for n in folds for e in cache["names"].get(n, ())}
     unknown = sorted(e for e in wanted if e not in cache["spawns"])
     if unknown:
-        got = load_creature_spawns(db_cmd, unknown) or {}
+        got = world_points(db_cmd, "creature", unknown) or {}
         for e in unknown:
             cache["spawns"][e] = got.get(e, ())
 
@@ -1959,27 +1983,16 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
 # Coverage
 # ---------------------------------------------------------------------------
 
-def load_ids(cmd, table_sql):
-    try:
-        out = subprocess.run(shlex.split(cmd) + [table_sql],
-                             capture_output=True, text=True, timeout=300)
-        if out.returncode != 0:
-            return None
-        return set(int(x.split()[0]) for x in out.stdout.splitlines() if x.strip())
-    except (OSError, subprocess.SubprocessError):
-        return None
-
-
 def coverage_report(db_cmd, records, out_path):
-    db_quests_raw = load_ids(db_cmd, "SELECT ID FROM quest_template;")
-    if db_quests_raw is None:
+    w = tc_world(db_cmd)
+    if w is None:
         atomic_write(out_path, "coverage skipped: could not query the database\n")
         return "coverage skipped (db query failed)"
-    db_quests = db_quests_raw
-    db_starters = load_ids(db_cmd, "SELECT DISTINCT quest FROM creature_queststarter;") or set()
-    db_enders = load_ids(db_cmd, "SELECT DISTINCT quest FROM creature_questender;") or set()
-    db_objectives = load_ids(db_cmd, "SELECT DISTINCT QuestID FROM quest_objectives;") or set()
-    db_creatures = load_ids(db_cmd, "SELECT entry FROM creature_template;") or set()
+    db_quests = w.ids("quest_template")
+    db_starters = w.quests_with("starter")
+    db_enders = w.quests_with("ender")
+    db_objectives = w.ids("quest_objectives")
+    db_creatures = w.ids("creature_template")
 
     qids = {r["quest_id"] for r in records if r.get("quest_id")}
     npc_ids = {r["npc_id"] for r in records if r.get("npc_id")}
@@ -1991,9 +2004,9 @@ def coverage_report(db_cmd, records, out_path):
                  f"({100 * len(qids & db_quests) / max(1, len(qids)):.1f}%)")
     lines.append(f"  have quest_objectives:           {len(qids & db_objectives)} "
                  f"({100 * len(qids & db_objectives) / max(1, len(qids)):.1f}%)")
-    lines.append(f"  have creature_queststarter:      {len(qids & db_starters)} "
+    lines.append(f"  have a quest starter row:        {len(qids & db_starters)} "
                  f"({100 * len(qids & db_starters) / max(1, len(qids)):.1f}%)")
-    lines.append(f"  have creature_questender:        {len(qids & db_enders)} "
+    lines.append(f"  have a quest ender row:          {len(qids & db_enders)} "
                  f"({100 * len(qids & db_enders) / max(1, len(qids)):.1f}%)")
     lines.append(f"distinct NPC ids: {len(npc_ids)}")
     lines.append(f"  present in creature_template:    {len(npc_ids & db_creatures)} "
@@ -2053,9 +2066,11 @@ def main():
     ap.add_argument("--out", default=str(repo_root() / "build" / "guide-routes"),
                     help="output directory (git-ignored)")
     ap.add_argument("--coverage", action="store_true",
-                    help="cross-check quest/NPC ids against the live world DB")
-    ap.add_argument("--db", default="docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e",
-                    help="mysql command prefix used by --coverage")
+                    help="cross-check quest/NPC ids against the world DB")
+    ap.add_argument("--db", default=tcsnapshot.MYSQL_CMD,
+                    help="mysql command prefix of the world DB (default: tc-probe's snapshot); given on the "
+                         "command line it also runs the world passes: location fallback, respawn, scripted "
+                         "events and tc-probe's checks (event gates, dead targets, phase findings)")
     ap.add_argument("--sql", action="store_true", help="also emit routes.sql")
     ap.add_argument("--kind", choices=("leveling", "dungeons", "routes", "all"), default="leveling",
                     help="leveling = only leveling routes (default); dungeons = only the "
@@ -2087,6 +2102,8 @@ def main():
                     help="TrinityCore src dir the scripted-event hold times are read from (default: the main "
                          "checkout's trinitycore/src, found through git so a worktree works)")
     args = ap.parse_args()
+    global WORLD_DBC
+    WORLD_DBC = args.dbc
     # Item 508: the location fallback queries the world DB only when --db was given on the command line.
     args.db_given = any(a == "--db" or a.startswith("--db=") for a in sys.argv[1:])
 
@@ -2442,7 +2459,7 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
         # A `kill` row is the guide naming a boss (`defeat`/`slay` parse to it too).
         if r.get("action") == "kill" and r.get("npc_id"):
             boss_entries.add(int(r["npc_id"]))
-    spawns = load_creature_spawns(db_cmd, boss_entries) or {}
+    spawns = world_points(db_cmd, "creature", boss_entries) or {}
     anchors = load_safe_locs(db_cmd, maps) or {}
 
     rows = []
@@ -3659,6 +3676,11 @@ def compile_condition(text, ctx=None):
             return False
     except (CondError, RecursionError, ValueError, TypeError, IndexError):
         return [dict(_test("unparsed", raw=text), alt=0)]
+    return _alt_rows(alts)
+
+
+def _alt_rows(alts):
+    """DNF alternatives (lists of tests) -> rows: each alt's repeated tests and repeated alts dropped."""
     rows, seen = [], set()
     for alt in alts:
         key, tests = [], []
@@ -3673,6 +3695,20 @@ def compile_condition(text, ctx=None):
         for t in tests:
             rows.append(dict(t, alt=len(seen) - 1))
     return rows
+
+
+def and_event_gate(rows, events):
+    """Condition rows (an OR of ANDs by `alt`) ANDed with "one of `events` is active" -> rows.
+
+    The gate of an event-only target (tc-probe's `event_only`): its `game_event` leaves go through the same
+    tree and DNF as a parsed condition. No rows = no condition, so the result is the event gate alone.
+    Raises CondError when the product exceeds COND_MAX_ALTS.
+    """
+    alts = defaultdict(list)
+    for r in rows:
+        alts[r["alt"]].append(("test", {k: r.get(k) for k in ("kind", "arg1", "arg2", "arg3", "op", "negate", "raw")}))
+    have = _or([_and(a) for _alt, a in sorted(alts.items())]) if alts else True
+    return _alt_rows(_dnf(_and([have, _or([_leaf("game_event", e) for e in sorted(events)])]), False))
 
 
 def parse_condition(text, ctx=None):
@@ -3891,7 +3927,7 @@ def _pick_spawn(spawns, anchor):
 def fallback_locations(records, givers, creature_spawns, pois):
     """Place the still-unlocated leveling rows (module note above); returns a Counter by loc_source.
 
-    `givers` is `load_quest_givers`'s dict, `creature_spawns` `entry -> [(map, x, y)]`, `pois`
+    `givers` is `creature_givers`'s dict, `creature_spawns` `entry -> [(map, x, y)]`, `pois`
     `quest -> {objective index (the DB's, 0-based; -1 = the quest-wide blob) -> [(idx, map, x, y)]}`.
     A row's anchor is the nearest-by-step-order located row of the same guide.
     """
@@ -3952,13 +3988,13 @@ def load_fallback_data(db_cmd, records):
     """`(givers, creature_spawns, pois)` for the unlocated rows, or None when a query failed."""
     rows = [r for r in records if is_leveling_step(r) and r.get("loc_source") in (None, "unresolved")]
     quests = {r["quest_id"] for r in rows if r.get("quest_id")}
-    givers = load_quest_givers(db_cmd, quests) if quests else {}
+    givers = creature_givers(db_cmd, quests) if quests else {}
     if givers is None:
         return None
     npcs = {r["npc_id"] for r in rows if r.get("npc_id")}
     for g in givers.values():
         npcs |= g["S"] | g["E"]
-    spawns = load_creature_spawns_chunked(db_cmd, npcs) if npcs else {}
+    spawns = world_points(db_cmd, "creature", npcs) if npcs else {}
     pois = load_quest_pois(db_cmd, quests) if quests else {}
     if spawns is None or pois is None:
         return None
@@ -3990,48 +4026,6 @@ def _db_rows(db_cmd, sql, width):
         if len(parts) == width:
             rows.append(parts)
     return rows
-
-
-def load_quest_givers(db_cmd, quests):
-    """`{quest: {'S': {creature ids}, 'E': {creature ids}}}` (starters / enders), or None."""
-    givers = defaultdict(lambda: {"S": set(), "E": set()})
-    for chunk in _chunks(quests):
-        lst = ",".join(str(q) for q in chunk)
-        rows = _db_rows(db_cmd, "SELECT 'S', quest, id FROM creature_queststarter WHERE quest IN (%s) "
-                                "UNION ALL SELECT 'E', quest, id FROM creature_questender "
-                                "WHERE quest IN (%s);" % (lst, lst), 3)
-        if rows is None:
-            return None
-        for kind, quest, entry in rows:
-            if kind in ("S", "E") and quest.isdigit() and entry.isdigit():
-                givers[int(quest)][kind].add(int(entry))
-    return dict(givers)
-
-
-def load_object_spawns(db_cmd, entries):
-    """`entry -> [(map, x, y)]` from `world.gameobject`, or None."""
-    spawns = defaultdict(list)
-    for chunk in _chunks(entries):
-        rows = _db_rows(db_cmd, "SELECT id, map, position_x, position_y FROM gameobject "
-                                "WHERE id IN (%s);" % ",".join(str(e) for e in chunk), 4)
-        if rows is None:
-            return None
-        for a, b, c, d in rows:
-            try:
-                spawns[int(a)].append((int(b), float(c), float(d)))
-            except ValueError:
-                continue
-    return dict(spawns)
-
-
-def load_creature_spawns_chunked(db_cmd, entries):
-    spawns = {}
-    for chunk in _chunks(entries):
-        got = load_creature_spawns(db_cmd, chunk)
-        if got is None:
-            return None
-        spawns.update(got)
-    return spawns
 
 
 # --- Respawn of a bound row's target -------------------------------------------------------------
@@ -4212,8 +4206,8 @@ def resolve_talk_npc_names(records, db_cmd):
             return None
         for n, es in found.items():
             by_name[n] |= es
-    spawns = load_creature_spawns_chunked(db_cmd, sorted({e for es in by_name.values() for e in es}))
-    givers = load_quest_givers(db_cmd, sorted({q for qs in step_quests.values() for q in qs}))
+    spawns = world_points(db_cmd, "creature", sorted({e for es in by_name.values() for e in es}))
+    givers = creature_givers(db_cmd, sorted({q for qs in step_quests.values() for q in qs}))
     if spawns is None or givers is None:
         return None
     counts = Counter()
@@ -4419,13 +4413,13 @@ def check_report(records, db_cmd):
     """The `--check-report` text, or a one-line reason when the world DB is unreachable."""
     located = [r for r in records if is_leveling_step(r) and r.get("map_id") is not None]
     quests = {r["quest_id"] for r in located if r.get("action") in ("accept", "turnin") and r.get("quest_id")}
-    givers = load_quest_givers(db_cmd, quests)
+    givers = creature_givers(db_cmd, quests)
     if givers is None:
         return "check-report: world DB unreachable (givers); skipped\n"
     npcs = {i for g in givers.values() for k in g.values() for i in k}
     npcs |= {r["npc_id"] for r in located if r.get("npc_id")}
-    cspawns = load_creature_spawns_chunked(db_cmd, npcs)
-    ospawns = load_object_spawns(db_cmd, {r["gameobject_id"] for r in located if r.get("gameobject_id")})
+    cspawns = world_points(db_cmd, "creature", npcs)
+    ospawns = world_points(db_cmd, "gameobject", {r["gameobject_id"] for r in located if r.get("gameobject_id")})
     if cspawns is None or ospawns is None:
         return "check-report: world DB unreachable (spawns); skipped\n"
     g = check_giver_positions(located, givers, cspawns)
@@ -5286,6 +5280,52 @@ def scripted_events_report(found, tc_src, failed=False):
     return "\n".join(lines) + "\n"
 
 
+def probe_steps(records, w):
+    """tc-probe's checks on the leveling rows -> (defects, number of event-gated rows).
+
+    A row's id is its `bot_guide_step.id` (its index in `records`, as routes.sql numbers it). An event-only
+    target (npc or object) ANDs its `game_event` gate into the row's `only` condition; an accept / turn-in
+    whose quest has no spawned giver is a dead-target defect; an all-phased target no `phase_area` row
+    reaches is a report-only finding.
+    """
+    found, gated = [], 0
+    for i, r in enumerate(records):
+        if r.get("instance_map") is not None:
+            continue
+        src, quest = f"{r['guide']}#{r['order']}", r.get("quest_id")
+        target = ("creature", r["npc_id"]) if r.get("npc_id") else \
+            ("gameobject", r["gameobject_id"]) if r.get("gameobject_id") else None
+        events = w.event_only(*target) if target else None
+        if events:
+            conds = r.get("conditions") or []
+            try:
+                gate = and_event_gate([c for c in conds if c["role"] == "only"], events)
+            except CondError:
+                found.append(tcdefects.Defect("event_gate_too_wide", i, quest, target[1], src,
+                                              f"{target[0]} events {sorted(events)}"))
+            else:
+                r["conditions"] = [c for c in conds if c["role"] != "only"] + [dict(g, role="only") for g in gate]
+                gated += 1
+        reach = w.phase_reach(*target) if target else None
+        if reach and not reach.areas:
+            found.append(tcdefects.Defect("phase_unreached", i, quest, target[1], src,
+                                          f"{target[0]} phases {list(reach.phase_ids)} groups "
+                                          f"{list(reach.phase_groups)}: no phase_area row"))
+        role = {"accept": "starter", "turnin": "ender"}.get(r.get("action"))
+        finding = w.giver_defect(quest, role) if role and quest else None
+        if finding:
+            kind, reason = finding
+            found.append(tcdefects.Defect(kind, i, quest, None, src, f"{r['action']} quest {quest}: {reason}"))
+    return found, gated
+
+
+def write_probe_output(out_dir, found, gated):
+    """defects.tsv, the dead-target SQL (owner 'guide') and report.md's Defects section."""
+    tcdefects.write_all(out_dir, "guide", found)
+    lines = ["# guide compile report (tc-probe)", ""] + tcdefects.report_section(found, gated)
+    atomic_write(os.path.join(out_dir, "report.md"), "\n".join(lines) + "\n")
+
+
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
     if args.source != "rxp":
         apply_locations(args, records, uimap_index)
@@ -5306,6 +5346,15 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         if getattr(args, "scripted_events_report", False):
             events_text = scripted_events_report(found, args.tc_src, edata.failed)
             atomic_write(os.path.join(args.out, "scripted-events.txt"), events_text)
+    if getattr(args, "db_given", False) and args.source != "rxp":
+        w = tc_world(args.db)
+        if w is None:
+            print("tc-probe checks skipped: a --db query failed", file=sys.stderr)
+        else:
+            found, gated = probe_steps(records, w)
+            write_probe_output(args.out, found, gated)
+            print(f"tc-probe: {gated} row(s) event-gated, {sum(1 for d in found if d.dead)} dead target(s), "
+                  f"{sum(1 for d in found if not d.dead)} report-only finding(s) -> report.md, defects.tsv")
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 

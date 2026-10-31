@@ -257,65 +257,62 @@ def test_parser_dungeon_and_items(tmp_path):
 
 # --- DB sources ---------------------------------------------------------------------------------------
 
-def test_dump_source_row_parser_and_keyed_scan(tmp_path):
-    dump = tmp_path / "w.sql"
-    dump.write_text(textwrap.dedent("""\
-        CREATE TABLE `creature_template` (
-          `entry` int unsigned NOT NULL,
-          `name` varchar(100) DEFAULT NULL,
-          `npcflag` bigint NOT NULL,
-          PRIMARY KEY (`entry`)
-        ) ENGINE=InnoDB;
-        INSERT INTO `creature_template` VALUES (5,'O''Brien, (the) Mage',1),(6,'x\\'y',0),(143567,'Mole',16777216);
-        CREATE TABLE `npc_spellclick_spells` (
-          `npc_entry` int unsigned NOT NULL,
-          `spell_id` int unsigned NOT NULL
-        ) ENGINE=InnoDB;
-        INSERT INTO `npc_spellclick_spells` VALUES (143567,288150);
-        CREATE TABLE `creature` (
-          `guid` bigint NOT NULL,
-          `id` int unsigned NOT NULL,
-          `map` smallint NOT NULL,
-          `position_x` float NOT NULL,
-          `position_y` float NOT NULL
-        ) ENGINE=InnoDB;
-        INSERT INTO `creature` VALUES (1,143567,2081,1683.99,483.58),(2,99999,1,0,0),(3,5,0,-8195.65,776.15);
-        """))
-    src = DB.DumpSource(str(dump))
-    src.SMALL = {"creature_template": ["entry", "npcflag"], "npc_spellclick_spells": ["npc_entry", "spell_id"]}
-    src.BIG = {"creature": ["id", "map", "position_x", "position_y"]}
-    tables = src.load()
-    assert tables["creature_template"] == [(5, 1), (143567, 16777216)]
-    assert tables["creature"] == [(143567, 2081, 1683.99, 483.58), (5, 0, -8195.65, 776.15)]
-    assert DB.parse_tuple("(1,'a''b',NULL,-2.5)", 0)[0] == [1, "a'b", None, -2.5]
+class FakeDb:
+    """tc-probe's Db shape: query(sql) -> rows of strings, answered by the first matching SQL fragment."""
+
+    def __init__(self, answers):
+        self.answers, self.sql = answers, []
+
+    def query(self, sql):
+        self.sql.append(sql)
+        for frag, rows in self.answers.items():
+            if frag in sql:
+                return [tuple(str(c) for c in r) for r in rows]
+        return []
 
 
-def test_mysql_source_with_fake_client(tmp_path):
-    fake = tmp_path / "fakemysql.py"
-    fake.write_text(textwrap.dedent('''\
-        import sys
-        sql = sys.argv[-1]
-        if "FROM creature_template" in sql:
-            print("143567\\t16777216")
-        elif "FROM npc_spellclick_spells" in sql:
-            print("143567\\t288150")
-        elif "FROM creature WHERE" in sql:
-            print("143567\\t2081\\t1683.99\\t483.58")
-        elif "FROM gameobject_template" in sql:
-            print("1\\t22\\t10059\\tPortal to Stormwind")
-        elif "FROM gameobject WHERE" in sql:
-            print("1\\t0\\t-9000\\t900")
-        elif "FROM game_event" in sql:
-            print("8\\tLove is in the Air")
-        elif "FROM transports" in sql:
-            print("176231\\tMenethil Harbor, Wetlands and Theramore Isle, Dustwallow Marsh")
-        elif sql.startswith("SELECT") and "SELECT 1" not in sql:
-            pass
-        '''))
-    src = DB.MysqlSource(f"{sys.executable} {fake} -N -e")
-    t = src.load()
+def test_load_tables_through_tc_probe_db():
+    db = FakeDb({"FROM creature_template WHERE npcflag & 16777217": [(143567, 16777216)],
+                 "FROM npc_spellclick_spells": [(143567, 288150)],
+                 "FROM creature WHERE id IN": [(143567, 2081, 1683.99, 483.58)],
+                 "FROM gameobject_template": [(1, 22, 10059, "Portal to Stormwind"), (2, 5, 0, "G_Pumpkin_01")],
+                 "FROM gameobject WHERE id IN": [(1, 0, -9000, 900)],
+                 "FROM game_event": [(8, "Love is in the Air")]})
+    t = DB.load_tables(db)
     assert t["creature"] == [(143567, 2081, 1683.99, 483.58)]
+    assert [r[0] for r in t["gameobject_template"]] == [1]          # a named generic portal only by its name
     assert t["gameobject"] == [(1, 0, -9000, 900)] and t["game_event"] == [(8, "Love is in the Air")]
+    assert t["taxi_creature"] == [] and not any("IN ()" in q for q in db.sql)
+
+
+def test_load_diag_grid_through_tc_probe_db():
+    db = FakeDb({"FROM gameobject g": [(1, 0, 10.0, 10.0, 22, "Portal")],
+                 "FROM creature c": [(5, 0, 12.0, 10.0, "Guard", 1)]})
+    near = DB.load_diag(db).near(0, 10.0, 10.0, 5.0)
+    assert [p for _d, p in near] == [("go", 1, "Portal", "type 22"), ("cr", 5, "Guard", "npcflag 1")]
+
+
+def test_event_only_portal_edge_gets_the_game_event_gate(tmp_path):
+    w = T.tcworld.World({"gameobject": [(1, 411616, 0, 1.0, 2.0, 3.0, 0, 0), (2, 414929, 1, 1.0, 2.0, 3.0, 0, 0),
+                                        (3, 555, 0, 0.0, 0.0, 0.0, 4321, 0)]},
+                        {"gameobject": [(8, 1), (8, 2)]}, [], [], [])
+    lvl = cg.compile_condition("level >= 10")
+    rows = [T.Row(kind=1, src=(0, 1.0, 2.0), dst=(1, 0.0, 0.0), gate=True, ref_type=2, ref_id=411616, src_line="a:1"),
+            T.Row(kind=1, src=(1, 1.0, 2.0), dst=(0, 0.0, 0.0), gate=lvl, ref_type=2, ref_id=414929, src_line="a:2"),
+            T.Row(kind=1, src=(0, 0.0, 0.0), dst=(1, 0.0, 0.0), gate=True, ref_type=2, ref_id=555, src_line="a:3"),
+            T.Row(kind=12, src=(0, 0.0, 0.0), dst=(0, 9.0, 0.0), gate=True, ref_type=0, ref_id=0, src_line="w:1")]
+    found, gated = T.probe_edges(rows, w)
+    assert gated == 2
+    assert rows[0].gate == [dict(T.cond_row("game_event", 8), alt=0)]
+    assert sorted(r["kind"] for r in rows[1].gate) == ["game_event", "level"] and {r["alt"] for r in rows[1].gate} == {0}
+    assert rows[2].gate is True and rows[3].gate is True
+    assert [(d.kind, d.ref_id, d.entry, d.src_line) for d in found] == [("phase_unreached", 3, 555, "a:3")]
+    for n, r in enumerate(rows):
+        r.gate_id = cg.condition_id(cg.condition_key(r.gate), {}) if r.gate is not True else None
+        r.cost, r.title, r.content_key, r.key_text, r.two_way, r.faction = 0, "", f"k{n}", "", False, 0
+    gate_rows = {cg.condition_key(r.gate): (r.gate_id, r.gate) for r in rows if r.gate is not True}
+    T.emit_sql(rows, gate_rows, tmp_path / "e.sql")
+    assert "'game_event',8" in (tmp_path / "e.sql").read_text()
 
 
 def test_portal_templates_by_type_or_name():
@@ -325,19 +322,6 @@ def test_portal_templates_by_type_or_name():
     assert DB.is_portal_template(0, "Alliance Teleporter") and DB.is_portal_template(43, "Legion Gateway")
     assert not DB.is_portal_template(0, "Gate") and not DB.is_portal_template(5, "G_Pumpkin_01")
     assert not DB.is_portal_template(7, "Portal chair")
-
-
-def test_dump_keeps_named_generic_portals(tmp_path):
-    dump = tmp_path / "w.sql"
-    dump.write_text("CREATE TABLE `gameobject_template` (\n  `entry` int NOT NULL,\n  `type` tinyint NOT NULL,\n"
-                    "  `Data0` int NOT NULL,\n  `name` varchar(100) DEFAULT NULL\n) ENGINE=InnoDB;\n"
-                    "INSERT INTO `gameobject_template` VALUES (1,5,0,'Instance Portal'),(2,5,0,'G_Pumpkin_01'),(3,22,9,'x');\n")
-    src = DB.DumpSource(str(dump))
-    src.SMALL = {"gameobject_template": ["entry", "type", "Data0", "name"], "creature_template": ["entry", "npcflag"],
-                 "npc_spellclick_spells": ["npc_entry", "spell_id"]}
-    src.BIG = {}
-    t = src.load()
-    assert [r[0] for r in t["gameobject_template"]] == [1, 3]
 
 
 # --- matcher ------------------------------------------------------------------------------------------

@@ -7,7 +7,7 @@
 
 Contract: docs/librover-port.md, "Compiled tables".
 
-    tools/travel-compiler/compile_travel.py --out build/travel-edges [--tdb tdb/TDB_full_world_*.sql | --db "<mysql cmd>"]
+    tools/travel-compiler/compile_travel.py --out build/travel-edges [--db "<mysql cmd>"]    # default: tc-probe's snapshot
 
 Reads data_transit.lua / data_dungeons.lua / data_items.lua from the client's LibRover-1.0 directory, converts
 UiMap percentages to world coordinates with the guide compiler's code (tools/guide-compiler/compile_guides.py),
@@ -19,6 +19,8 @@ cannot type stays an `unparsed` row and is listed in unparsed.tsv), cross-checks
     <out>/report.md                          counts by kind/reason/zone, the unparsed gate atoms
     <out>/unparsed.tsv                       gate_id, first source line, unparsed atom
     <out>/dropped.tsv                        one row per edge not emitted: reason, kind, zone, src_line, title
+    <out>/defects.tsv                        tc-probe's findings per edge (an event-only db_ref is gated, not listed)
+    <out>/characters_bot_guide_step_defect.sql   the dead-target rows (owner 'travel')
 
 The output is derived from licensed addon data: it goes to the git-ignored build/ tree, never into the repo.
 """
@@ -44,6 +46,10 @@ sys.path.insert(0, str(HERE))
 import travel_data as D          # noqa: E402
 import travel_db as DB           # noqa: E402
 import travel_meta as M          # noqa: E402
+sys.path.insert(0, str(HERE.parent / "tc-probe"))
+import defects as tcdefects      # noqa: E402
+import snapshot as tcsnapshot    # noqa: E402
+import world as tcworld          # noqa: E402
 
 KIND_NAMES = {1: "portal", 2: "spellclick", 3: "areatrigger", 4: "gossip", 5: "ship", 6: "zeppelin", 7: "tram",
               8: "teleport spell", 9: "item", 10: "dungeon/raid entrance", 11: "taxi",
@@ -1494,7 +1500,34 @@ def nearest_text(grids, S, limit=600.0):
     return "\t".join(out)
 
 
-def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log=print, diag_grid=None,
+REF_KINDS = {REF_TYPE["creature"]: "creature", REF_TYPE["gameobject"]: "gameobject"}
+
+
+def probe_edges(rows, world):
+    """tc-probe's checks on the emitted edges -> (defects, number of event-gated edges).
+
+    An edge's id is its 1-based position (emit_sql numbers them so). A creature/gameobject db_ref that is
+    event-only gets its `game_event` gate (an OR of the events) ANDed into the edge's gate by `gate_and`; an
+    all-phased db_ref no `phase_area` row reaches is a report-only finding.
+    """
+    found, gated = [], 0
+    for n, r in enumerate(rows, 1):
+        kind = REF_KINDS.get(r.ref_type)
+        if kind is None or r.gate is False:
+            continue
+        events = world.event_only(kind, r.ref_id)
+        if events:
+            r.gate = gate_and([r.gate, [dict(cond_row("game_event", e), alt=i) for i, e in enumerate(sorted(events))]])
+            gated += 1
+        reach = world.phase_reach(kind, r.ref_id)
+        if reach and not reach.areas:
+            found.append(tcdefects.Defect("phase_unreached", n, None, r.ref_id, r.src_line,
+                                          f"{kind} phases {list(reach.phase_ids)} groups {list(reach.phase_groups)}: "
+                                          "no phase_area row"))
+    return found, gated
+
+
+def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=print, diag_grid=None,
                 pin_path=M.PIN_FILE, repin=False, overlay_path=M.OVERLAY_FILE, check_routes_dir=None):
     """The whole pipeline. Returns the exit code."""
     addon_dir = Path(client_dir) / M.ADDON_SUB
@@ -1555,14 +1588,16 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
                  [CondItem(f"data.lua:{w.line}", w.cond) for w in wall_rows]
     gates, used, unparsed = translate_all(edges + walk_pairs + cond_items, translator)
     resolver = Resolver(cg, client_dir, dbc_dir)
+    world = None
     if no_db:
         facts = DB.Facts()
     else:
         inn_path = Path(libdir) / "data_inns.lua"
         inn_ids = {int(r.fields["npcid"]) for r in D.parse_inns(str(inn_path), []) if isinstance(r.fields.get("npcid"), int)} \
             if inn_path.exists() else set()
-        tables = source.load(taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")} | inn_ids)
+        tables = DB.load_tables(db, taxi_ids={tp.num("npcid") for tp in taxi_points if tp.num("npcid")} | inn_ids)
         facts = DB.build_facts(tables, db2)
+        world = tcworld.World.load(db, tcworld.Db2Facts(tcworld.load_group_phases(dbc_dir)))
         _check_events(facts, cg)
     matcher = Matcher(facts, radii, cg, permissive=no_db)
     rows, drops, stats, const_hits, basis = compile_edges(edges, gates, used, resolver, matcher, cg)
@@ -1592,6 +1627,7 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
     stats.update(walk_stats)
     stats.update(side_stats)
     rows, dup = dedupe(rows)
+    probe_found, probe_gated = probe_edges(rows, world) if world else ([], 0)
     by_key = defaultdict(list)
     key_rows = []                                   # (src_line, table, kind, key, ref_type, ref_id)
     for r in rows:
@@ -1659,7 +1695,11 @@ def run_compile(libdir, client_dir, dbc_dir, source, out, radii, no_db, keep_log
         "walk": walk_summary(stats, rows, side, no_db),
         "no_spawn_sections": no_spawn_by_section(drops, transit_sections(Path(libdir) / "data_transit.lua")),
     }
-    (outdir / "report.md").write_text(report_text(summary), encoding="utf-8")
+    report = report_text(summary)
+    if world:
+        tcdefects.write_all(outdir, "travel", probe_found)
+        report += "\n" + "\n".join(tcdefects.report_section(probe_found, probe_gated))
+    (outdir / "report.md").write_text(report, encoding="utf-8")
     with open(outdir / "dropped.tsv", "w", encoding="utf-8") as fh:
         fh.write("reason\tgap_class\tkind\tzone\tsrc_line\ttitle\tsrc_map\tsrc_x\tsrc_y\tnearest_spawn_any_kind\tnearest_areatrigger\n")
         trig_grid = db2.all_triggers() if diag_grid is not None else None
@@ -1800,10 +1840,9 @@ def _check_events(facts, cg):
 @click.option("--librover-dir", type=click.Path(), default=None, help="dir holding data_transit/dungeons/items.lua")
 @click.option("--dbc", type=click.Path(), default=None, help="DB2 dir (default: <checkout>/data/dbc/enUS)")
 @click.option("--out", type=click.Path(), default="build/travel-edges", show_default=True)
-@click.option("--tdb", type=click.Path(exists=True), default=None, help="read the world facts from a TDB world SQL dump")
-@click.option("--db", default="docker exec wowmidnight-db mysql -uroot -ptrinitycore world -N -e", show_default=True,
-              help="mysql command prefix (SELECT only); used when --tdb is not given")
-@click.option("--diagnose", is_flag=True, help="with --tdb: add the nearest spawn of ANY kind/filter and the nearest "
+@click.option("--db", default=tcsnapshot.MYSQL_CMD, show_default=True,
+              help="mysql command prefix of the world DB (SELECT only; default: tc-probe's snapshot)")
+@click.option("--diagnose", is_flag=True, help="add the nearest spawn of ANY kind/filter and the nearest "
               "areatrigger to dropped.tsv (why a 'no fact near source' drop is a gap or a filter)")
 @click.option("--no-db", is_flag=True, help="skip the DB cross-check: report-only run (undeclared-predicate gate, "
               "counts); writes NO sql")
@@ -1819,7 +1858,7 @@ def _check_events(facts, cg):
 @click.option("--radius-dungeon", default=80.0, show_default=True, help="yards: entrance fact near a dungeon source")
 @click.option("--radius-spell", default=150.0, show_default=True, help="yards: spell_target_position vs destination")
 @click.option("--radius-item", default=300.0, show_default=True, help="yards: item use-spell target vs destination")
-def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin, pin_file, overlay_file, check_routes_dir, radius_src, radius_dst, radius_dungeon, radius_spell,
+def main(client, librover_dir, dbc, out, db, diagnose, no_db, repin, no_pin, pin_file, overlay_file, check_routes_dir, radius_src, radius_dst, radius_dungeon, radius_spell,
          radius_item):
     """Compile LibRover travel data to the bot_travel_edge / bot_condition migration."""
     root = runtime_root()
@@ -1830,11 +1869,15 @@ def main(client, librover_dir, dbc, out, tdb, db, diagnose, no_db, repin, no_pin
         raise click.ClickException(f"{libdir}/data_transit.lua not found (use --client/--librover-dir)")
     radii = Radii(src=radius_src, dst=radius_dst, dungeon_src=radius_dungeon, spell_dst=radius_spell,
                   item_dst=radius_item)
-    source = None if no_db else (DB.DumpSource(tdb) if tdb else DB.MysqlSource(db))
+    source = None if no_db else tcworld.Db(db)
     # LibRover lives in the _retail_ dir the guide compiler wants
-    diag = DB.load_diag(tdb) if (diagnose and tdb) else None
-    rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db, diag_grid=diag, pin_path=None if no_pin else pin_file, repin=repin,
-                     overlay_path=overlay_file, check_routes_dir=check_routes_dir)
+    try:
+        diag = DB.load_diag(source) if (diagnose and source) else None
+        rc = run_compile(libdir, str(client_dir), str(dbc_dir), source, out, radii, no_db, diag_grid=diag,
+                         pin_path=None if no_pin else pin_file, repin=repin, overlay_path=overlay_file,
+                         check_routes_dir=check_routes_dir)
+    except tcworld.DbError as exc:
+        raise click.ClickException(f"{exc} (build the snapshot: tools/tc-probe/tc-probe snapshot build)")
     sys.exit(rc)
 
 
