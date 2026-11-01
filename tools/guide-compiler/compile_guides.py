@@ -24,6 +24,7 @@ Usage:
 Output:
     <out>/routes.jsonl     one JSON record per normalised guide step
     <out>/routes.sql       optional import (bot_guide_step) if --sql
+    <out>/routes_points.sql  with --sql: bot_guide_step_point (hunt points), imported only where the table exists
     <out>/coverage.txt     quest/NPC coverage report (with --coverage)
     <out>/report.md        tc-probe's Defects section (with --db): event gates, dead targets, phase findings
     <out>/defects.tsv      one row per probe finding (with --db)
@@ -448,6 +449,47 @@ def parse_zygor_block(lines):
             if q_goto is None:
                 q_goto = goto
     return pairs, first_goto, q_goto
+
+
+# --- Roadmap item 796: hunt points ("find more around ...") -----------------------------------------
+
+_HP_NUM = r"(-?\d+(?:\.\d+)?)"
+# `find more around [x,y]` / `[Zone/0 x,y]` / `[Zone x,y]` / bare `x,y`, an optional trailing `.` or `|notinsticky`.
+HUNT_POINT_RE = re.compile(
+    r"find more around\s*(\[)?\s*(?:([^\[\]|:\d][^\[\]|]*?)(?:/(\d+))?\s+(?=-?\d))?" + _HP_NUM + r"\s*,\s*" + _HP_NUM
+    + r"\s*\]?", re.I)
+# The multi-line header: `You can find more around:` / `... around |notinsticky` / bare `... around`.
+HUNT_HEADER_RE = re.compile(r"find more around\s*:?\s*(?:\|notinsticky)?\s*$", re.I)
+HUNT_LINE_RE = re.compile(r"^\[\s*(?:([^\[\]|\d][^\[\]|]*?)(?:/(\d+))?\s+(?=-?\d))?" + _HP_NUM + r"\s*,\s*" + _HP_NUM + r"\s*\]$")
+
+
+def parse_hunt_points(lines):
+    """Every "find more around" point of one step block: `[{zone, floor, x, y}, ...]` in line order.
+
+    `zone`/`floor` are None when the bracket names none (the caller takes the block's `|goto` zone). The
+    multi-line form takes one `[x,y]` per following line until the first line that is not a coordinate.
+    """
+    out = []
+    i = 0
+    while i < len(lines):
+        s = lines[i]
+        i += 1
+        if HUNT_HEADER_RE.search(s):
+            while i < len(lines):
+                m = HUNT_LINE_RE.match(lines[i])
+                if not m:
+                    break
+                out.append({"zone": m.group(1).strip() if m.group(1) else None,
+                            "floor": int(m.group(2)) if m.group(2) else None,
+                            "x": float(m.group(3)), "y": float(m.group(4))})
+                i += 1
+            continue
+        m = HUNT_POINT_RE.search(s)
+        if m:
+            out.append({"zone": m.group(2).strip() if m.group(2) else None,
+                        "floor": int(m.group(3)) if m.group(3) else None,
+                        "x": float(m.group(4)), "y": float(m.group(5))})
+    return out
 
 
 # The Zygor verbs whose line is bound to the block's `|q` objective when it has none of its own.
@@ -1245,6 +1287,16 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
             for r in kept:
                 if r.get("bound"):
                     r["respawn_target"] = _respawn_target(r) or named
+            hunt = parse_hunt_points(lines)
+            if hunt:
+                gz = block_q_goto or block_coords
+                for h in hunt:
+                    if h["zone"] is None and gz:
+                        h["zone"], h["floor"] = gz["zone"], gz.get("map_hint")
+                for r in kept:
+                    if r.get("bound"):
+                        r["hunt_raw"] = [dict(h) for h in hunt]
+                stats["hunt_blocks"] += 1
         else:
             for r in block_recs:
                 r.pop("_dropq", None)
@@ -2696,6 +2748,106 @@ def locate_records(records, uimap_index, librover, overrides):
             rec["notravel"] = 1
             counts["micro_notravel"] += 1
     return counts, unresolved, used
+
+
+HUNT_DEDUPE_YARDS = 30.0
+HUNT_SPAWN_RADIUS = 150.0
+HUNT_SPAWN_LINK = 40.0
+HUNT_SPAWN_MAX = 6
+
+
+def _near(points, map_id, x, y, yards):
+    return any(m == map_id and math.hypot(px - x, py - y) < yards for m, px, py in points)
+
+
+def hunt_spawn_points(db_cmd, entries):
+    """`entry -> [(map, x, y, z)]` of this server's creature spawns, or None when the world DB is unreadable."""
+    w = tc_world(db_cmd)
+    if w is None:
+        return None
+    return {e: [(s.map, s.x, s.y, s.z) for s in w.spawns("creature", e)] for e in entries}
+
+
+def cluster_spawn_points(spawns, map_id, ox, oy):
+    """Item 796: the hunt points of one entry's `spawns` `(map, x, y, z)` around the row's own point `(ox, oy)`.
+
+    Spawns on the map within HUNT_SPAWN_RADIUS yd of the point, greedily linked at HUNT_SPAWN_LINK yd
+    (nearest first), one `(x, y, z)` centroid per cluster; the cluster the row's own point joins is skipped.
+    Nearest-first, a centroid within HUNT_DEDUPE_YARDS of the row or an earlier point dropped, at most HUNT_SPAWN_MAX.
+    """
+    near = sorted(((math.hypot(x - ox, y - oy), x, y, z) for m, x, y, z in spawns
+                   if m == map_id and math.hypot(x - ox, y - oy) <= HUNT_SPAWN_RADIUS))
+    clusters = [[(ox, oy, None)]]            # cluster 0 is the row's own point
+    for _d, x, y, z in near:
+        for c in clusters:
+            if any(math.hypot(x - cx, y - cy) <= HUNT_SPAWN_LINK for cx, cy, _cz in c):
+                c.append((x, y, z))
+                break
+        else:
+            clusters.append([(x, y, z)])
+    cents = []
+    for c in clusters[1:]:
+        cents.append((sum(p[0] for p in c) / len(c), sum(p[1] for p in c) / len(c), sum(p[2] for p in c) / len(c)))
+    cents.sort(key=lambda p: math.hypot(p[0] - ox, p[1] - oy))
+    out = []
+    for x, y, z in cents:
+        if math.hypot(x - ox, y - oy) < HUNT_DEDUPE_YARDS or any(math.hypot(x - a, y - b) < HUNT_DEDUPE_YARDS for a, b, _c in out):
+            continue
+        out.append((x, y, z))
+        if len(out) >= HUNT_SPAWN_MAX:
+            break
+    return out
+
+
+def apply_hunt_points(records, uimap_index, librover, overrides, db_cmd=None, used=None, spawn_loader=None):
+    """Item 796: give every bound row `hunt_points` `[{idx, map_id, x, y, z, source}]` (zygor, else spawns).
+
+    A zygor point is located like `locate_records` does a row (`resolve_zone` + `uimap_world`) and dropped when
+    it does not resolve or lies within HUNT_DEDUPE_YARDS of the row's own point or an earlier point of the row.
+    A bound row with an `npc_id` and no zygor point falls back to the creature's own spawns (needs `db_cmd`).
+    Returns a Counter: zygor, spawns, unresolved, rows, nodb (rows that wanted the fallback and had no --db).
+    """
+    counts = Counter()
+    wants = []
+    for rec in records:
+        if not rec.get("bound") or not is_leveling_step(rec):
+            continue
+        own = []
+        if rec.get("map_id") is not None and rec.get("world_x") is not None:
+            own = [(rec["map_id"], rec["world_x"], rec["world_y"])]
+        pts, seen = [], list(own)
+        for h in rec.get("hunt_raw") or ():
+            ui, _how = resolve_zone(h["zone"], h["floor"], rec["guide"], librover, overrides, used) if h["zone"] else (None, None)
+            world = uimap_world(uimap_index, ui, h["x"], h["y"]) if ui is not None else None
+            if world is None:
+                counts["unresolved"] += 1
+                continue
+            m, wx, wy = world
+            if _near(seen, m, wx, wy, HUNT_DEDUPE_YARDS):
+                counts["deduped"] += 1
+                continue
+            seen.append((m, wx, wy))
+            pts.append({"idx": len(pts), "map_id": m, "x": round(wx, 3), "y": round(wy, 3), "z": None, "source": "zygor"})
+        rec["hunt_points"] = pts
+        counts["zygor"] += len(pts)
+        if not pts and rec.get("npc_id") and own:
+            wants.append(rec)
+    if wants:
+        if db_cmd is None:
+            counts["nodb"] += len(wants)
+        else:
+            loader = spawn_loader or hunt_spawn_points
+            spawns = loader(db_cmd, {r["npc_id"] for r in wants})
+            if spawns is None:
+                counts["nodb"] += len(wants)
+            else:
+                for rec in wants:
+                    cl = cluster_spawn_points(spawns.get(rec["npc_id"]) or (), rec["map_id"], rec["world_x"], rec["world_y"])
+                    rec["hunt_points"] = [{"idx": i, "map_id": rec["map_id"], "x": round(x, 3), "y": round(y, 3),
+                                           "z": round(z, 3), "source": "spawns"} for i, (x, y, z) in enumerate(cl)]
+                    counts["spawns"] += len(cl)
+    counts["rows"] = sum(1 for r in records if r.get("hunt_points"))
+    return counts
 
 
 def stale_overrides(overrides, used):
@@ -4471,6 +4623,12 @@ def apply_locations(args, records, uimap_index):
             print("location fallback skipped: a --db query failed", file=sys.stderr)
         else:
             fallback = fallback_locations(records, *data)
+    hunt = apply_hunt_points(records, uimap_index, librover, overrides,
+                             args.db if getattr(args, "db_given", False) else None, used)
+    print(f"hunt points: zygor={hunt['zygor']} spawns={hunt['spawns']} unresolved={hunt['unresolved']} "
+          f"rows={hunt['rows']}")
+    if hunt["nodb"]:
+        print(f"hunt point spawn fallback skipped for {hunt['nodb']} row(s): no readable --db")
     print("located steps by loc_source:",
           ", ".join(f"{k}={counts[k]}" for k in ("zone", "manual", "unresolved")),
           f"inherited={inherited}",
@@ -5509,6 +5667,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
 
         atomic_write(sql_path, routes_sql_lines(records, dungeon_guides, route_rows, class_rows))
         print(f"wrote {sql_path}")
+        points_path = os.path.join(args.out, "routes_points.sql")
+        atomic_write(points_path, points_sql_lines(records))
+        print(f"wrote {points_path}")
         known = {r["guide"] for r in records}
         absent = sorted({starter_guide(row) for row in STARTER_ROWS} - known)
         print(f"starter map rows: {len(STARTER_ROWS)} ({len(STARTER_ORIGINAL)} hand-authored + "
@@ -5710,6 +5871,20 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     yield from next_sql_lines(records)
     # Item 505 D3: the starter guides' selection rows (the compiler owns every row under the prefix).
     yield from starter_sql_lines()
+
+
+def points_sql_lines(records):
+    """Item 796: `routes_points.sql` - the TRUNCATE and one `bot_guide_step_point` INSERT per hunt point.
+
+    Kept out of routes.sql so an import against a DB without the table keeps working. `step_id` is the
+    row's `bot_guide_step.id`, its index in `records` (`step_insert_sql`).
+    """
+    yield "-- generated by tools/guide-compiler/compile_guides.py\n"
+    yield "TRUNCATE TABLE bot_guide_step_point;\n"
+    for i, r in enumerate(records):
+        for p in r.get("hunt_points") or ():
+            yield ("INSERT INTO bot_guide_step_point (step_id,idx,map_id,x,y,z,source) VALUES (%d,%d,%d,%s,%s,%s,%s);\n"
+                   % (i, p["idx"], p["map_id"], sqlq(p["x"]), sqlq(p["y"]), sqlq(p["z"]), sqlq(p["source"])))
 
 
 def step_insert_sql(i, r):

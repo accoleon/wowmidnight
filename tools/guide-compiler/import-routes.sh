@@ -26,6 +26,7 @@ out="${GUIDE_OUT:-$repo/build/guide-routes}"
 container="${DB_CONTAINER:-wowmidnight-db}"
 db="${DB_NAME:-characters}"
 routes="$out/routes.sql"
+points="$out/routes_points.sql"
 
 do_compile=0
 do_check=0
@@ -47,6 +48,7 @@ count_rows() {
 if [ "$do_check" = 1 ]; then
     echo "bot_guide_step rows: $(count_rows bot_guide_step)"
     echo "bot_instance_route rows: $(count_rows bot_instance_route)"
+    echo "bot_guide_step_point rows: $(count_rows bot_guide_step_point)"
     exit 0
 fi
 
@@ -94,6 +96,21 @@ echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
     cat "$routes"
     echo "COMMIT;"
 } | dbq -i "$container" "$db"
+
+# 3b. Item 796: the hunt points (routes_points.sql) only where the target DB has the table.
+if [ -s "$points" ]; then
+    has_points="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db' AND table_name='bot_guide_step_point';" 2>/dev/null || echo 0)"
+    if [ "$has_points" = 1 ]; then
+        echo "importing $(basename "$points") ($(du -h "$points" | cut -f1))..."
+        {
+            echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"
+            cat "$points"
+            echo "COMMIT;"
+        } | dbq -i "$container" "$db"
+    else
+        echo "skipped $(basename "$points"): $db has no bot_guide_step_point table"
+    fi
+fi
 
 # 4. Derive the guide *selection* rows from the steps just imported: one row per
 #    compiled guide, with the band and faction its own steps carry. This is what

@@ -195,6 +195,31 @@ binds them instead of emitting each line as its own row:
 The compile summary prints the bound rows, the dropped `|q` rows and the rows with
 `respawn_s`.
 
+## bot_guide_step_point
+
+Hunt points: where else a bound row's targets stand. A zygor point comes from the step block's "find more
+around" lines (`[x,y]`, `[x,y] |notinsticky`, bare `x,y`, `[x,y].`, `[Zone/0 x,y]`, `[Zone x,y]`, and the
+multi-line `You can find more around:` followed by one `[x,y]` per line); a point without a zone takes the
+block's `|goto` zone. It is located like a row (`resolve_zone` + `uimap_world`), dropped when it does not
+resolve (`unresolved`) or lies within 30 yd of the row's own point or an earlier point of the row. A bound row
+with an `npc_id` and no zygor point gets `source='spawns'` points instead: this server's creature spawns of the
+entry on the row's map within 150 yd of its point, greedy-clustered with a 40 yd link, one centroid per cluster,
+at most 6, nearest first, the cluster holding the row's own point skipped. Without `--db` there is no fallback.
+The fallback keys on `npc_id` only (the quest objective targets are not consulted).
+
+`--sql` writes them to `routes_points.sql` (not `routes.sql`): `TRUNCATE TABLE bot_guide_step_point;` and one
+INSERT per point. `import-routes.sh` imports it after `routes.sql` only when the target DB has the table, and
+otherwise prints one line saying it skipped. The compile prints
+`hunt points: zygor=N spawns=M unresolved=K rows=R`.
+
+```sql
+bot_guide_step_point (step_id INT UNSIGNED, idx TINYINT UNSIGNED, map_id SMALLINT UNSIGNED, x FLOAT, y FLOAT,
+z FLOAT NULL, source ENUM('zygor','spawns'), PRIMARY KEY (step_id, idx))
+```
+
+`step_id` is the row's `bot_guide_step.id` (its index in `records`, as `step_insert_sql` numbers it). `z` is
+NULL for a zygor point (the runtime takes the ground height) and the spawn centroid's z for a spawns point.
+
 ## Importing into the server
 
 The compiled route is loaded into the live `characters` database, where the runtime
