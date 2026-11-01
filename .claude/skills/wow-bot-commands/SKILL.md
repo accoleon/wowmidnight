@@ -37,6 +37,37 @@ Behaviour that is not obvious from the table:
   current route. With `quest <bot> add|complete|reward|remove <questId>` (`.quest`'s sequence on a named
   online bot; `reward` also adds and completes a quest the bot lacks) it is the GM staging for a slice test.
 
+### Stage named bots (a slice party)
+
+The pool keeps the first `TargetOnline() = min(Bot.AutoLogin.Max, enabled roster rows)` **enabled** roster
+bots online **in guid order** (`BotPoolMgr` reconcile every 5 s, roster re-read every 30 s); `Max = 0` means
+no cap, and `Min = 0` with `Max = 0` turns the pool off. `.bots login <name>` only sets `enabled = 1`, so a bot
+whose guid is past the first `Max` enabled rows is logged straight out again (`online beyond
+Bot.AutoLogin.Max`). `Min` only *creates* characters, at startup, until that many rows are enabled. So a
+named set is staged through the roster, not through `.bots login`:
+
+1. `Bot.AutoLogin.Min = 0` and `Bot.AutoLogin.Max = N` (the set size) in the slice's
+   `configs/bots.d/bots.conf`, then `tools/observe/observe <slice> console "reload config"` - the pool
+   resizes without a restart, on its next roster re-read (up to 30 s; `Bot pool resized: ...` in the
+   fresh `Bots.log`: a config reload also rolls the log files).
+2. `.bots goal <bot> none` for each bot of the set (an offline bot works too). A questing bot hits guide
+   stops (`bot_stopped`), and a stopped bot goes offline until `.bots resume` and keeps its pool slot, so
+   no other bot replaces it. `party` leaves goals alone; the queue's candidate filter ignores the goal.
+3. `./stack.sh party <slice> A,B,C,D,E` - refuses a name that is not a roster bot, one stopped on a guide
+   step (`bot_stopped`; `.bots resume` it first) and a running `Max` below the set; then
+   `UPDATE character_bot_roster SET enabled = IF(guid IN (<set>), 1, 0)`, prints each bot's predicted seat,
+   and waits until `.bots list` shows exactly the set in world twice 40 s apart; a bot of the set that
+   hits a guide stop during the wait ends it with the stop's reason.
+4. **Guid order decides the seats.** The all-bot queue (`QueueWithoutPlayer`) and a bot party's own role
+   check seat members in guid order, each taking the first of tank -> healer -> damage its **class** can
+   fill (`TakePartySlot`; every ChrSpecialization role of the class, not its active spec). A paladin, monk
+   or druid with the lowest guid tanks even when the test wants it healing: pick the set so the guid order
+   lands the roles you want. A dead, battleground or dungeon-locked bot (level, Chromie Time era) is
+   skipped and the seats below it shift.
+5. **No restart once queued.** A restart empties the finder's queue and the bots' party, and with `Min > 0`
+   creates enabled bots up to Min. Change the queue's behaviour with `Bot.Dungeon.*` in the same
+   `bots.conf` + `reload config` instead: those keys are read at each use, not cached at startup.
+
 RBAC permission ids are defined in `BotRbac.h` (appended at 1000+) and every one is linked to role
 **192** (`administrator`, level 3 `SEC_ADMINISTRATOR`) by a `sql/updates/auth/master/` migration the
 auto-updater applies; GM level 3 only.

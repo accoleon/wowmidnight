@@ -64,7 +64,7 @@ Evidence sets, raw windows and the `stacks/evidence-archive-<date>/` archive: th
 | updated by | the merge queue's promote (`tools/roadmap/roadmap queue add N`): rebuild the image from the branch tip and re-stand it | `./dev-loop.sh --stack <name>` while the slice is in flight |
 | code | `trinitycore/` on the `bots` branch | its own `git worktree` (`stacks/active/<name>/tree`) on branch `slice/<name>` |
 | DB | `./mysql/` | `stacks/active/<name>/mysql/` — a **btrfs reflink clone** of `stacks/db-template/mysql` (instant, ~0 new bytes) |
-| bots | the full pool (`tools/bot-config/wow-bot-config show Bot.AutoLogin.Min`) | exactly what the slice asks for — `--bots N` (default 2) sets Min *and* Max, so N bots log in; the pool's own target is `min(Max, enabled roster entries)` and the clone's roster is the live one |
+| bots | the full pool (`tools/bot-config/wow-bot-config show Bot.AutoLogin.Min`) | a count, not a choice — `--bots N` (default 2) sets Min *and* Max; the pool keeps the first `min(Max, enabled roster entries)` enabled bots online **in guid order**, and the clone's roster is the live one, so *which* bots come up is the roster's lowest guids. Named bots: `./stack.sh party` |
 | logs | `logs/worldserver/Server.log` | `stacks/active/<name>/logs/worldserver/Server.log` |
 | shared read-only | — | `data/` (30 GB of mmaps/maps), `local_sql_fixes/`, `tdb/` |
 
@@ -99,6 +99,12 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
 ./stack.sh logs slice-foo           # tail stacks/active/slice-foo/logs/worldserver/Server.log
 ./stack.sh db slice-foo "SELECT ..." # mysql inside the stack
 ./stack.sh bots slice-foo           # online bots + their route cursors
+./stack.sh party slice-foo Tankname,Healname,Dpsa,Dpsb,Dpsc
+                                    # stage exactly those bots online: roster rows disabled, exactly
+                                    # those enabled (unknown names refused), each bot's predicted
+                                    # Dungeon Finder seat printed, then it waits until `.bots list`
+                                    # shows exactly that set twice 40 s apart. Recipe and the rules
+                                    # behind it: the wow-bot-commands skill, "Stage named bots"
 ./stack.sh hold slice-foo "item N: <one line>"   # hand back: mark 'awaiting review' (stops the
                                     # session sweeps reaping it; ./stack.sh release slice-foo drops it)
 ./stack.sh down slice-foo           # stop the containers without destroying the stack
@@ -156,6 +162,8 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    is free - but stage it **through the server**: the GM commands the brief lists, `.bots`, the client. The
    worldserver holds online characters in memory and is not synchronous with the DB, so a `characters`-DB
    write under a running worldserver never reaches the in-game character (and the next save overwrites it).
+   The bot roster (`character_bot_roster.enabled`) is the exception: the pool re-reads it every 30 s, which
+   is what `./stack.sh party` relies on.
 
    **An A/B is ONE slice, rebuilt between arms**: a client container, a reflinked client tree and the
    bots are per *slice*, not per *arm*, and a rebuild swaps an arm for far less than a second `new` +

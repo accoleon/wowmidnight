@@ -12,11 +12,11 @@
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch
-#                   --bots N          how many bots the slice runs (default 2): sets
-#                                     Bot.AutoLogin.Min, and Bot.AutoLogin.Max too unless --max
-#                                     overrides it. The pool's online count is Min/Max-independent:
-#                                     it is min(Max, enabled roster entries), and the clone's roster
-#                                     is the live one.
+#                   --bots N          the pool size (default 2): sets Bot.AutoLogin.Min, and
+#                                     Bot.AutoLogin.Max too unless --max overrides it. It sets a
+#                                     COUNT, not a choice: the pool keeps the first min(Max, enabled
+#                                     roster entries) enabled bots online in guid order, and the
+#                                     clone's roster is the live one. Named bots: `party` below.
 #                   --max M           the pool cap alone, for a slice whose Min must differ from it
 #                   --with-client     also stand up a game client for this slice: one *container-
 #                                     local, X-free* compositor running the headless backend only -
@@ -72,6 +72,13 @@
 #                                          column header, so "the first cell" is the column NAME
 #                                          (client-actions.py's assert-db, 2026-10-06).
 #   ./stack.sh bots  <name>                the stack's online bots
+#   ./stack.sh party <name> A,B,C,D,E [--timeout S] [--no-wait]
+#                                          stage exactly those bots online: refuses a name that is not
+#                                          a roster bot (or is stopped on a guide step, or a Max below
+#                                          the set), disables every roster row and enables exactly
+#                                          those, prints each bot's predicted Dungeon Finder seat (guid
+#                                          order + class roles), then waits until `.bots list` shows
+#                                          exactly that set in world twice 40 s apart (default 300 s)
 #   ./stack.sh up|down <name>              start/stop without destroying (`up` refuses a stack whose
 #                                          running worldserver is not its tree's HEAD - the seeded
 #                                          host build; trap slice-stale-seeded-build)
@@ -1052,6 +1059,178 @@ cmd_bots() {
             LEFT JOIN character_bot_route r ON r.guid = c.guid WHERE c.online = 1 ORDER BY c.level DESC;"
 }
 
+# ---------------------------------------------------------------------------
+# party: stage exactly a named set of bots online in a slice
+# ---------------------------------------------------------------------------
+# The pool keeps the first TargetOnline() = min(Max, enabled) ENABLED roster rows online, in guid
+# order (BotPoolMgr::Reconcile), and re-reads the roster every 30 s. `.bots login` only sets
+# enabled = 1, so a high-guid bot beyond Max is logged straight out again. The one deterministic
+# way to get a chosen set online is the roster itself: every row disabled, exactly the set enabled.
+#
+# The seat prediction mirrors TakePartySlot (BotLfgMgr.cpp): the all-bot dungeon queue seats its
+# online candidates in guid order (BotMgr's session map is keyed by guid), each taking the first of
+# tank -> healer -> damage that its CLASS can fill (ClassLfgRoles: every ChrSpecialization role of
+# the class, not the active spec), against 1 tank / 1 healer / 3 damage per party.
+party_class_roles() { # party_class_roles <classId> -> "<class name> <T?H?D?>" (ChrSpecialization.db2 roles)
+    case "$1" in
+        1)  echo "Warrior TD" ;;   2)  echo "Paladin THD" ;; 3)  echo "Hunter D" ;;
+        4)  echo "Rogue D" ;;      5)  echo "Priest HD" ;;   6)  echo "DeathKnight TD" ;;
+        7)  echo "Shaman HD" ;;    8)  echo "Mage D" ;;      9)  echo "Warlock D" ;;
+        10) echo "Monk THD" ;;     11) echo "Druid THD" ;;   12) echo "DemonHunter TD" ;;
+        13) echo "Evoker HD" ;;    *)  echo "class$1 ?" ;;
+    esac
+}
+
+party_online() { # party_online <name> -> "<bots list header>" then one "<bot name>\t<state>" per bot
+    local out
+    out="$("$ROOT/tools/observe/observe" "$1" console "bots list" 2>&1)" || { printf 'ERR\t%s\n' "$out"; return 0; }
+    # awk reads all of its input: an early-exit reader (`grep -m1`, `head`) is a SIGPIPE under pipefail.
+    printf '%s\n' "$out" | awk '/Bot pool: / && !f { sub(/.*Bot pool: /, "Bot pool: "); print; f = 1 }'
+    printf '%s\n' "$out" | awk -F'|' 'NF >= 9 {
+        n = $2; s = $(NF - 1); gsub(/^ +| +$/, "", n); gsub(/^ +| +$/, "", s); print n "\t" s }'
+}
+
+cmd_party() {
+    local name="${1:-}"; shift || true
+    local list="${1:-}"; shift || true
+    local timeout=300 wait=1
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --timeout) timeout="${2:?}"; shift ;;
+            --no-wait) wait=0 ;;
+            *) die "unknown option for party: $1" ;;
+        esac; shift
+    done
+    [ -n "$name" ] && [ -n "$list" ] || die "usage: stack.sh party <name> A,B,C,D,E [--timeout S] [--no-wait]"
+    require_stack "$name"
+    local db="wow-$name-db"
+    pdb() { dbq "$db" -N -B characters -e "$1" 2> >(grep -v 'Using a password' >&2); }
+
+    # Names are letters only (a character name cannot hold anything else), which is also what makes
+    # them safe to put in the SQL below.
+    local -a want=() ; local n seen=","
+    IFS=',' read -r -a want <<< "$list"
+    local -a names=()
+    for n in "${want[@]}"; do
+        n="${n//[[:space:]]/}"
+        [ -n "$n" ] || continue
+        [[ "$n" =~ ^[[:alpha:]]{2,12}$ ]] || die "not a character name: '$n'"
+        case "$seen" in *",${n,,},"*) die "'$n' is named twice" ;; esac
+        seen+="${n,,},"; names+=("$n")
+    done
+    [ "${#names[@]}" -gt 0 ] || die "no bot names given"
+    local in; in="$(printf "'%s'," "${names[@]}")"; in="${in%,}"
+
+    # Resolve against the roster: a name that is not a roster bot is refused before anything is written.
+    local rows
+    rows="$(pdb "SELECT c.guid, c.name, c.class, r.mode, (s.guid IS NOT NULL) \
+        FROM characters c JOIN character_bot_roster r ON r.guid = c.guid \
+        LEFT JOIN bot_stopped s ON s.guid = c.guid WHERE c.name IN ($in) ORDER BY c.guid")"
+    local -a unknown=() stopped=()
+    for n in "${names[@]}"; do
+        printf '%s\n' "$rows" | awk -F'\t' -v n="${n,,}" 'tolower($2) == n { f = 1 } END { exit !f }' || unknown+=("$n")
+    done
+    if [ "${#unknown[@]}" -gt 0 ]; then
+        local u nonroster=""
+        for u in "${unknown[@]}"; do
+            if [ "$(pdb "SELECT COUNT(*) FROM characters WHERE name = '$u'")" != 0 ]; then
+                nonroster+=" $u"
+            fi
+        done
+        die "not roster bots in '$name': ${unknown[*]}${nonroster:+ (a character but not a bot:$nonroster)} - nothing written"
+    fi
+    local -a guids=() bnames=() classes=() modes=()
+    local g bn cl md st
+    while IFS=$'\t' read -r g bn cl md st; do
+        guids+=("$g"); bnames+=("$bn"); classes+=("$cl"); modes+=("$md")
+        [ "$st" = 1 ] && stopped+=("$bn")
+    done <<< "$rows"
+    if [ "${#stopped[@]}" -gt 0 ]; then
+        die "stopped on a guide step (bot_stopped), so the pool keeps them offline: ${stopped[*]} - '.bots resume <name>' first; nothing written"
+    fi
+
+    # The cap the running server holds (its own `.bots list` header, not the config file - an edit
+    # only counts after `.reload config`). Staged bots are outside it.
+    local header min max auto=0 m
+    header="$(party_online "$name" | awk 'NR == 1')"
+    case "$header" in ERR*) die "console of '$name' did not answer: ${header#ERR	}" ;; esac
+    min="$(sed -n 's/.*Min = \([0-9]*\).*/\1/p' <<< "$header")"
+    max="$(sed -n 's/.*Max = \([0-9]*\)).*/\1/p' <<< "$header")"
+    [ -n "$min" ] && [ -n "$max" ] || die "could not read Bot.AutoLogin.Min/Max from '.bots list': $header"
+    for m in "${modes[@]}"; do [ "$m" = staged ] || auto=$((auto + 1)); done
+    if [ "$auto" -gt 0 ]; then
+        if [ "$min" = 0 ] && [ "$max" = 0 ]; then
+            die "the pool is inactive (Min = 0, Max = 0): set Bot.AutoLogin.Max = $auto in $(stack_dir "$name")/configs/bots.d/bots.conf, then tools/observe/observe $name console 'reload config'"
+        fi
+        if [ "$max" != 0 ] && [ "$max" -lt "$auto" ]; then
+            die "Bot.AutoLogin.Max = $max < $auto: set Bot.AutoLogin.Max = $auto in $(stack_dir "$name")/configs/bots.d/bots.conf, then tools/observe/observe $name console 'reload config'"
+        fi
+    fi
+    [ "$min" = 0 ] || info "warning: Bot.AutoLogin.Min = $min: a restart creates enabled bots up to Min (EnsureMinimumRoster); set Min = 0 to keep the staged set exact across a restart"
+
+    # Write: every roster row disabled, exactly the set enabled - one statement.
+    local gin; gin="$(IFS=,; echo "${guids[*]}")"
+    pdb "UPDATE character_bot_roster SET enabled = IF(guid IN ($gin), 1, 0)"
+    info "roster of '$name': enabled exactly ${bnames[*]} (guids $gin); every other row disabled"
+
+    # Seat prediction (TakePartySlot): guid order, class roles, P x (1 tank / 1 healer / 3 damage) with
+    # P = Bot.Dungeon.PartiesPerDungeon (read per queue, so the slice's config file is what it uses
+    # after a `reload config`).
+    local parties
+    parties="$(sed -n 's/^Bot\.Dungeon\.PartiesPerDungeon *= *\([0-9]*\).*/\1/p' "$(stack_dir "$name")/configs/bots.d/bots.conf" | tail -1)"
+    [ -n "$parties" ] && [ "$parties" -ge 1 ] || parties=1
+    local tanks=0 healers=0 damage=0 i cname roles seat
+    log "predicted Dungeon Finder seats (all-bot queue: guid order, class roles, $parties x 1 tank / 1 healer / 3 damage)"
+    printf '  %-10s %-12s %-12s %-6s %s\n' guid name class roles seat
+    for i in "${!guids[@]}"; do
+        read -r cname roles <<< "$(party_class_roles "${classes[$i]}")"
+        if [ $((tanks + healers + damage)) -ge $((5 * parties)) ]; then seat="surplus (party full)"
+        elif [ "$tanks" -lt "$parties" ] && [[ "$roles" == *T* ]]; then seat=tank; tanks=$((tanks + 1))
+        elif [ "$healers" -lt "$parties" ] && [[ "$roles" == *H* ]]; then seat=healer; healers=$((healers + 1))
+        elif [ "$damage" -lt $((3 * parties)) ] && [[ "$roles" == *D* ]]; then seat=damage; damage=$((damage + 1))
+        else seat="NONE (no open slot its class can fill)"
+        fi
+        printf '  %-10s %-12s %-12s %-6s %s\n' "${guids[$i]}" "${bnames[$i]}" "$cname" "$roles" "$seat"
+    done
+    if [ "$tanks" -lt "$parties" ] || [ "$healers" -lt "$parties" ] || [ "$damage" -lt $((3 * parties)) ]; then
+        info "warning: this set leaves the party at $tanks tank / $healers healer / $damage damage - the all-bot queue cannot fill it"
+    fi
+    info "a bot that is dead, in a battleground or locked out of the dungeon (level, Chromie Time era) is not a candidate and its seat moves down the list"
+
+    [ "$wait" = 1 ] || return 0
+
+    # Wait until `.bots list` shows exactly the set, in world, twice 40 s apart (the roster reload is
+    # 30 s and the reconcile 5 s, so a set that still holds after 40 s has been through a reload).
+    local want_sorted; want_sorted="$(printf '%s\n' "${bnames[@]}" | sort)"
+    local deadline=$((SECONDS + timeout)) first=-1 got
+    log "waiting for exactly that set online, in world, twice 40 s apart (timeout ${timeout} s)"
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        got="$(party_online "$name" | tail -n +2 | awk -F'\t' '$2 == "in world" { print $1 }' | sort)"
+        if [ "$got" = "$want_sorted" ]; then
+            if [ "$first" -ge 0 ] && [ $((SECONDS - first)) -ge 40 ]; then
+                log "party staged in '$name': ${bnames[*]} online, unchanged over $((SECONDS - first)) s"
+                return 0
+            fi
+            if [ "$first" -lt 0 ]; then first=$SECONDS; info "exact set online at +${SECONDS}s; re-checking in 40 s"; fi
+            sleep $((first + 40 - SECONDS > 0 ? first + 40 - SECONDS : 1))
+        else
+            [ "$first" -lt 0 ] || info "set changed after +${first}s (now: ${got//$'\n'/ }); waiting again"
+            first=-1
+            # A bot of the set that hit a guide stop stays offline until `.bots resume` - waiting longer
+            # cannot bring it back, so name it and stop. A questing bot hits stops; `.bots goal <bot> none`
+            # before staging keeps the set still.
+            local stops
+            stops="$(pdb "SELECT c.name, s.quest_id, s.reason, s.detail FROM bot_stopped s JOIN characters c ON c.guid = s.guid WHERE s.guid IN ($gin)")"
+            if [ -n "$stops" ]; then
+                printf '%s\n' "$stops" | awk -F'\t' '{ printf "  stopped: %s (quest %s) %s - %s\n", $1, $2, $3, $4 }' >&2
+                die "part of the set hit a guide stop (bot_stopped) and went offline: '.bots resume <name>' it; '.bots goal <name> none' before staging keeps a bot from questing"
+            fi
+            sleep 5
+        fi
+    done
+    die "timeout after ${timeout} s: online in world = [${got//$'\n'/ }], wanted [${want_sorted//$'\n'/ }]"
+}
+
 cmd_logs() {
     local name="$1"; shift
     local what=worldserver
@@ -1567,6 +1746,7 @@ case "${1:-}" in
     live)     shift; cmd_live "$@" ;;
     status)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_status "${1:?usage: stack.sh status <name>}" ;;
     bots)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_bots "${1:?usage: stack.sh bots <name>}" ;;
+    party)    shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_party "$@" ;;
     logs)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db|client] [--no-follow|--lines N|--grep RE]}" "${@:2}" ;;
     console)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_console "${1:?usage: stack.sh console <name> [\"<line>\"]}" "${@:2}" ;;
     exec)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_exec "${1:?usage: stack.sh exec <name> <cmd...>}" "${@:2}" ;;
