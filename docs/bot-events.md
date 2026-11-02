@@ -27,10 +27,34 @@ one started. A slice's file goes with the slice.
 | `attempt` | one try at a step: `guid`, `step_id`, `run_id`, `opened_ms`, `opened_by` (fresh / relog_resume / boot_resume / gm_resume / gm_stage), `ended_ms`, `ended_by` (done / skipped / failed / route_stop / given_up / interrupted), `reason` (the failure reason; interrupted: logout / stage / rewind / route_end / superseded), `framework_attempts`, `target_npc`, `target_go`, `target_item` |
 | `trip` | one routed trip: `guid`, `attempt_id` (NULL = outside a step attempt), `run_id`, `trip_no`, `site`, `opened_ms`, `ended_ms`, `outcome`, `detail`, `from_uimap`, `to_uimap`, `to_map/x/y/z`, `cost_s`, `hops`, `hops_done`, `replans` |
 | `hop` | one hop of a trip: `trip_id`, `hop` (1-based), `kind`, `edge_id`, `title`, `opened_ms`, `ended_ms`, `outcome` (done / failed / trip_closed), `how` |
+| `segment` | one stretch of a bot's timeline with one goal, situation, target, activity class and movement command: `guid`, `run_id`, `attempt_id`, `trip_id`, `hop_id` (the spans open at the time; NULL = none), `opened_ms`, `ended_ms`, `ended_by` (goal / situation / target / activity / move / span / logout / shutdown), `goal`, `situation`, `target_guid`, `target_entry`, `activity`, the totals below, `path_result` (the PathGenerator `PathType` of the running point movement when BotSteer issued it; NULL = none or not BotSteer's), `path_left_yd` (the distance left along that movement's spline at close) |
 
 A span row (`attempt`, `trip`, `hop`) is inserted when the span opens and updated when it closes; `ended_ms` NULL
 is a span that is still open, or one a crash or kill left open. Span ids come from a counter per table seeded from
 the file's `MAX(id)`, so an event carries its ids before the writer has inserted the row.
+
+### Per-update accounting
+
+Every bot update (`BotAI::UpdateAI` -> `BotQuestMgr::UpdateActivity`, for a bot with quest-controller state)
+classifies what the bot is doing - the first class that matches: `dead` (not alive or a ghost), `transit` (taxi
+flight, transport, vehicle, being teleported, flying, or a map change since the last update), `combat`, `retreat`
+(the retreat state), `rest` (the rest state), `cast` (casting, a loot window, or an interaction whose source is within
+10 yd), `unclassified` (no movement reading yet: the first update), `walking` (a point movement is active and the bot
+moved), `moving_other` (moved without one: chase, knockback, fall), `standing`. The ms since the last update go to
+that class, and the 2D distance moved (same map only) to the odometer.
+
+`attempt`, `trip`, `hop` and `segment` rows carry the totals over their own time, written when they close (an
+unclosed row keeps them NULL): `dead_ms`, `transit_ms`, `combat_ms`, `retreat_ms`, `rest_ms`, `cast_ms`,
+`walking_ms`, `moving_other_ms`, `standing_ms`, `unclassified_ms`, `odometer_yd`, `max_step_yd` (the largest
+single-update move: a same-map teleport or a knockback shows here), `repaths` (updates that found a point movement
+running a spline id not seen before: a new MovePoint, the next steer leg, or the generator relaunching its path).
+Opens, closes and updates read one clock (the `opened_ms` / `ended_ms` UTC epoch ms) and flush the interval since
+the last update first, so for every closed row the ten `*_ms` columns sum to `ended_ms - opened_ms` exactly.
+
+A segment ends at a change of goal, situation, target, activity class or movement command, and at every attempt /
+trip / hop open or close (`span`), so it never crosses a span boundary; a logout or shutdown ends it (`logout` /
+`shutdown`) before the spans close. A segment that would close in the ms it opened is not written. The cost is the
+`bot_activity` BotPerf timer (`Bot.Perf.Enable`).
 
 ## Names
 
