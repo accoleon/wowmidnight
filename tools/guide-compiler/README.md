@@ -133,13 +133,18 @@ form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads
   The click line carries neither the quest nor the point, so the step takes the
   block's first `|q <quest>/<n>` and its first `|goto` — without which the compiled
   click would be a target with nowhere to go.
-* **resolving Zygor's own id.** It is not a reliable key: a stale id may exist in no
-  `gameobject_template` row, and `click Kurzen Cage##4154` means gameobject 204828
-  (4154 is a *creature* template here). So the id is used when the world has it;
-  otherwise the line's own *name* is used **if exactly one gameobject carries it**
-  (a name several entries share, like `Legion Portal`, stays unresolved), and a
-  stale id with no unique name keeps its old meaning — an `objective` step walking
-  to its own point. Click lines with *no* `##<id>` at all (`click Soulwell`) stay
+* **resolving Zygor's own id.** It is not always an entry: in older lines it is the
+  object's **displayId** (`click Kurzen Cage##4154` is gameobject 204828, displayId
+  4154), and such an id can collide with an unrelated entry
+  (`click Melithar's Stolen Bag##323+` is 195074, displayId 323; entry 323 is
+  `Arcanite Lode`). Names compare without case, punctuation, a leading `the` or a
+  plural `s`. In order: the id is the entry when that entry carries the line's name;
+  else the gameobject whose displayId is the id and whose name is the line's (the
+  lowest spawned one, since the runtime clicks any same-named object in reach); else
+  the id when the world has it at all; else the line's own *name* **if exactly one
+  gameobject carries it** (a name several entries share, like `Legion Portal`, stays
+  unresolved). A stale id with no match keeps its old meaning — an `objective` step
+  walking to its own point. Click lines with *no* `##<id>` at all (`click Soulwell`) stay
   prose (`objective`).
 
 **World facts.** Every world-DB fact - spawns, quest givers, the coverage id sets - comes from tc-probe
