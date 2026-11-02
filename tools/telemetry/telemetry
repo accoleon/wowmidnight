@@ -1,0 +1,657 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""telemetry - read one stack's bot event log (docs/bot-events.md): timelines, spans, arithmetic views.
+
+Read-only: opens the SQLite file with mode=ro (worldserver may be writing it; WAL). It retrieves rows and
+computes plain arithmetic over them; it labels no causes. Every summary prints the command that lists
+the rows it summed. `sqlite3 -readonly <file>` reads the same file.
+
+TARGET is `live`, a slice name (stacks/active/<slice>) or a path to a .sqlite file.
+
+Derived values (each over stored rows only):
+
+\b
+  actual_s    (ended_ms - opened_ms) / 1000 of a closed span
+  pred_s      the router's cost_s: trip row; hop = its Travel.executor.hop_open payload (a negative
+              value is the router's forced-edge sentinel; sums leave it out and say so)
+  straight_yd 2D distance from the bot's position on the span's open event (trip_open / hop_open) to
+              its position on the span's last event that has one (trip: any event carrying the
+              trip_id; hop: the trip's events from its hop_open up to the next hop_open); blank for an
+              open span, a missing event or a map change
+  eff         straight_yd / odometer_yd (path efficiency); blank when the odometer is 0
+  activity    the ten *_ms columns summed over the rows
+"""
+
+import datetime as dt
+import functools
+import json
+import math
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import click
+
+HERE = Path(__file__).resolve().parent
+LOCAL_TZ = ZoneInfo("America/Los_Angeles")
+CLASSES = ("dead", "transit", "combat", "retreat", "rest", "cast", "walking", "moving_other", "standing",
+           "unclassified")
+MS_COLS = tuple(f"{c}_ms" for c in CLASSES)
+EVENT_FILE = Path("logs/worldserver/bots-events.sqlite")
+
+
+class Fail(Exception):
+    pass
+
+
+def main_checkout():
+    # A linked worktree has no logs/ or stacks/: resolve the main checkout through git's common dir.
+    out = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    return Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else HERE.parents[1]
+
+
+def runtime_root():
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    return main_checkout().parent / "wowmidnight-runtime"
+
+
+def resolve_file(target):
+    if "/" in target or target.endswith(".sqlite"):
+        path = Path(target)
+    elif target == "live":
+        path = main_checkout() / EVENT_FILE
+    else:
+        stack = runtime_root() / "stacks" / "active" / target
+        if not stack.is_dir():
+            raise Fail(f"no slice stack {stack} (./stack.sh list)")
+        path = stack / EVENT_FILE
+    if not path.is_file():
+        raise Fail(f"no event log at {path}")
+    return path
+
+
+class Db:
+    def __init__(self, target, utc):
+        self.target = target
+        self.path = resolve_file(target)
+        self.utc = utc
+        self.con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
+        self.con.row_factory = sqlite3.Row
+        self.names = {r["guid"]: r["name"] for r in self.q("SELECT guid, name FROM bot")}
+
+    def q(self, sql, args=()):
+        try:
+            return self.con.execute(sql, args).fetchall()
+        except sqlite3.Error as e:
+            raise Fail(f"{self.path}: {e}")
+
+    def one(self, sql, args=()):
+        rows = self.q(sql, args)
+        return rows[0] if rows else None
+
+    def bot(self, spec):
+        if spec.isdigit():
+            rows = self.q("SELECT guid, name FROM bot WHERE guid = ?", (int(spec),))
+        else:
+            rows = self.q("SELECT guid, name FROM bot WHERE name = ? COLLATE NOCASE", (spec,))
+        if not rows:
+            raise Fail(f"no bot {spec!r} in {self.path} (telemetry {self.target} bots)")
+        if len(rows) > 1:
+            raise Fail(f"bot name {spec!r} matches guids {', '.join(str(r['guid']) for r in rows)}: pass the guid")
+        return rows[0]["guid"]
+
+    def ts(self, ms):
+        if ms is None:
+            return ""
+        t = dt.datetime.fromtimestamp(ms / 1000, dt.UTC if self.utc else LOCAL_TZ)
+        return t.strftime("%m-%d %H:%M:%S.") + f"{ms % 1000:03d}"
+
+    def zone_note(self):
+        if self.utc:
+            return "times UTC"
+        return f"times {dt.datetime.now(LOCAL_TZ).strftime('%Z')} (America/Los_Angeles; --utc for UTC)"
+
+    def cmd(self, rest):
+        return f"tools/telemetry/telemetry {self.target} {rest}"
+
+
+# ---------------------------------------------------------------- formatting
+
+
+RATIO_KEYS = ("eff", "act_pred")
+
+
+def fnum(v, nd=1):
+    if v is None or v == "":
+        return ""
+    if isinstance(v, float):
+        return f"{v:.{nd}f}"
+    return str(v)
+
+
+def table(cols, rows):
+    """cols: list of (header, key); rows: dicts. Left-align text, right-align numbers."""
+    cells = [[r.get(k) if isinstance(r.get(k), str) else fnum(r.get(k), 2 if k in RATIO_KEYS else 1) for _, k in cols]
+             for r in rows]
+    width = [max([len(h)] + [len(c[i]) for c in cells]) for i, (h, _) in enumerate(cols)]
+    numeric = [all(isinstance(r.get(k), (int, float)) or r.get(k) in (None, "") for r in rows) for _, k in cols]
+
+    def line(vals):
+        out = [v.rjust(width[i]) if numeric[i] else v.ljust(width[i]) for i, v in enumerate(vals)]
+        return "  ".join(out).rstrip()
+
+    print(line([h for h, _ in cols]))
+    for c in cells:
+        print(line(c))
+
+
+def emit(ctx, cols, rows, footer=(), limit=0, tail=False):
+    if ctx.obj["json"]:
+        print(json.dumps(rows, separators=(",", ":")))
+        return
+    if not rows:
+        print("no rows")
+        for f in footer:
+            print(f)
+        return
+    cut = 0
+    if limit and len(rows) > limit:
+        cut = len(rows) - limit
+        rows = rows[-limit:] if tail else rows[:limit]
+    table(cols, rows)
+    if cut:
+        print(f"({cut} {'earlier' if tail else 'more'} rows not shown; --limit 0 for all)")
+    for f in footer:
+        print(f)
+
+
+def secs(a, b):
+    return None if a is None or b is None else (b - a) / 1000
+
+
+def ratio(a, b):
+    return None if a is None or not b else a / b
+
+
+def dist2(a, b):
+    if a is None or b is None or a["map"] != b["map"] or a["x"] is None or b["x"] is None:
+        return None
+    return math.hypot(a["x"] - b["x"], a["y"] - b["y"])
+
+
+def outcome(v, ended):
+    return v if ended is not None else "OPEN"
+
+
+# ---------------------------------------------------------------- span rows with derived values
+
+
+def trip_rows(db, where, args):
+    rows = db.q(f"SELECT * FROM trip WHERE {where} ORDER BY opened_ms, id", args)
+    out = []
+    for r in rows:
+        evs = db.q("SELECT type, map, x, y FROM event WHERE trip_id = ? AND x IS NOT NULL ORDER BY id", (r["id"],))
+        op = next((e for e in evs if e["type"] == "trip_open"), None)
+        act = secs(r["opened_ms"], r["ended_ms"])
+        straight = dist2(op, evs[-1]) if r["ended_ms"] is not None and evs else None
+        out.append(dict(
+            trip=r["id"], bot=db.names.get(r["guid"], str(r["guid"])), attempt=r["attempt_id"], run=r["run_id"],
+            trip_no=r["trip_no"], site=r["site"] or "", opened=db.ts(r["opened_ms"]),
+            outcome=outcome(r["outcome"], r["ended_ms"]), detail=r["detail"] or "",
+            hops=f"{r['hops_done'] if r['hops_done'] is not None else ''}/{r['hops'] if r['hops'] is not None else ''}",
+            replans=r["replans"], from_uimap=r["from_uimap"], to_uimap=r["to_uimap"],
+            pred_s=r["cost_s"], actual_s=act, act_pred=ratio(act, r["cost_s"]),
+            straight_yd=straight, odometer_yd=r["odometer_yd"], eff=ratio(straight, r["odometer_yd"]),
+            max_step_yd=r["max_step_yd"], repaths=r["repaths"]))
+    return out
+
+
+def hop_rows(db, trip_id):
+    hops = db.q("SELECT * FROM hop WHERE trip_id = ? ORDER BY opened_ms, id", (trip_id,))
+    evs = db.q("SELECT type, map, x, y, payload FROM event WHERE trip_id = ? ORDER BY id", (trip_id,))
+    # Each hop_open starts a stretch of the trip's events that runs to the next hop_open; the k-th row of a hop
+    # number pairs with the k-th hop_open of that number (a replan can reopen a number).
+    stretches = {}
+    cur = None
+    for e in evs:
+        if e["type"] == "hop_open":
+            cur = {"open": e, "last": e if e["x"] is not None else None}
+            stretches.setdefault(json.loads(e["payload"]).get("hop"), []).append(cur)
+        elif cur is not None and e["x"] is not None:
+            cur["last"] = e
+    seen = {}
+    out = []
+    for h in hops:
+        k = seen[h["hop"]] = seen.get(h["hop"], -1) + 1
+        st = (stretches.get(h["hop"]) or [])[k:k + 1]
+        st = st[0] if st else None
+        pred = json.loads(st["open"]["payload"]).get("cost_s") if st else None
+        act = secs(h["opened_ms"], h["ended_ms"])
+        straight = dist2(st["open"], st["last"]) if st and h["ended_ms"] is not None else None
+        out.append(dict(
+            hop_id=h["id"], hop=h["hop"], kind=h["kind"] or "", title=h["title"] or "", edge=h["edge_id"],
+            opened=db.ts(h["opened_ms"]), outcome=outcome(h["outcome"], h["ended_ms"]), how=h["how"] or "",
+            pred_s=None if pred is None else float(pred), actual_s=act, act_pred=ratio(act, pred),
+            straight_yd=straight, odometer_yd=h["odometer_yd"], eff=ratio(straight, h["odometer_yd"]),
+            max_step_yd=h["max_step_yd"], repaths=h["repaths"]))
+    return out
+
+
+# ---------------------------------------------------------------- CLI
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]}, help=__doc__)
+@click.argument("target")
+@click.pass_context
+def cli(ctx, target):
+    ctx.obj = {"db": Db(target, False), "json": False}
+
+
+def command(f):
+    """A subcommand with the shared --json / --utc options."""
+    @click.option("--json", "as_json", is_flag=True, help="Rows as one JSON array (unbounded, no footer).")
+    @click.option("--utc", is_flag=True, help="Print times in UTC instead of America/Los_Angeles.")
+    @functools.wraps(f)
+    def wrapped(*args, as_json, utc, **kw):
+        ctx = click.get_current_context()
+        ctx.obj["json"] = as_json
+        ctx.obj["db"].utc = utc
+        return f(*args, **kw)
+    return cli.command()(wrapped)
+
+
+def run_filter(run, col="run_id"):
+    return (f" AND {col} = ?", (run,)) if run is not None else ("", ())
+
+
+@command
+@click.pass_context
+def runs(ctx):
+    """One row per server start in the file."""
+    db = ctx.obj["db"]
+    rows = [dict(run=r["run_id"], started=db.ts(r["started_ms"]), build=r["build"], label=r["label"] or "",
+                 events=r["n"])
+            for r in db.q("SELECT run.*, (SELECT count(*) FROM event e WHERE e.run_id = run.run_id) AS n"
+                          " FROM run ORDER BY run_id")]
+    emit(ctx, [("run", "run"), ("started", "started"), ("build", "build"), ("label", "label"),
+               ("events", "events")], rows, footer=[f"({db.zone_note()}; file {db.path})"])
+
+
+@command
+@click.option("--run", type=int, help="Count only this run's rows.")
+@click.pass_context
+def bots(ctx, run):
+    """The bots in the file: events, steps, attempts, trips and segments per bot."""
+    db = ctx.obj["db"]
+    rf, ra = run_filter(run)
+    rows = []
+    for b in db.q("SELECT guid, name, race, class FROM bot ORDER BY name"):
+        g = b["guid"]
+        ev = db.one(f"SELECT count(*) n, min(t) a, max(t) z FROM event WHERE guid = ?{rf}", (g, *ra))
+        rows.append(dict(
+            guid=g, name=b["name"], race=b["race"], cls=b["class"], events=ev["n"],
+            attempts=db.one(f"SELECT count(*) n FROM attempt WHERE guid = ?{rf}", (g, *ra))["n"],
+            trips=db.one(f"SELECT count(*) n FROM trip WHERE guid = ?{rf}", (g, *ra))["n"],
+            segments=db.one(f"SELECT count(*) n FROM segment WHERE guid = ?{rf}", (g, *ra))["n"],
+            first=db.ts(ev["a"]), last=db.ts(ev["z"])))
+    emit(ctx, [("guid", "guid"), ("name", "name"), ("race", "race"), ("class", "cls"), ("events", "events"),
+               ("attempts", "attempts"), ("trips", "trips"), ("segments", "segments"), ("first", "first"),
+               ("last", "last")], rows,
+         footer=[f"({db.zone_note()})", f"timeline: {db.cmd('timeline <bot>')}"])
+
+
+def payload_text(raw, full):
+    p = json.loads(raw)
+    if not full and isinstance(p.get("route"), dict):
+        p["route"] = f"<{len(p['route'].get('hops') or [])} hops; --full>"
+    s = json.dumps(p, separators=(",", ":"))
+    return s if full or len(s) <= 160 else s[:157] + "..."
+
+
+@command
+@click.argument("bot")
+@click.option("--run", type=int, help="Only this run.")
+@click.option("--attempt", type=int, help="Only events carrying this attempt_id.")
+@click.option("--trip", type=int, help="Only events carrying this trip_id.")
+@click.option("--kind", help="Python regex over subsystem.feature.type (e.g. '^Travel\\.executor').")
+@click.option("--full", is_flag=True, help="The whole payload (default: cut at 160 chars, route elided).")
+@click.option("--limit", type=click.IntRange(min=0), default=100, show_default=True,
+              help="Show the last N rows (0 = all).")
+@click.pass_context
+def timeline(ctx, bot, run, attempt, trip, kind, full, limit):
+    """A bot's events in order: subsystem.feature.type, by, the spans it carries, the payload."""
+    db = ctx.obj["db"]
+    g = db.bot(bot)
+    where, args = "guid = ?", [g]
+    for col, v in (("run_id", run), ("attempt_id", attempt), ("trip_id", trip)):
+        if v is not None:
+            where += f" AND {col} = ?"
+            args.append(v)
+    rx = re.compile(kind) if kind else None
+    rows = []
+    for e in db.q(f"SELECT * FROM event WHERE {where} ORDER BY t, id", args):
+        ev = f"{e['subsystem']}.{e['feature']}.{e['type']}"
+        if rx and not rx.search(ev):
+            continue
+        rows.append(dict(id=e["id"], time=db.ts(e["t"]), run=e["run_id"], event=ev, by=e["by"],
+                         attempt=e["attempt_id"], trip=e["trip_id"], level=e["level"], map=e["map"],
+                         x=e["x"], y=e["y"], z=e["z"],
+                         payload=json.loads(e["payload"]) if ctx.obj["json"] else payload_text(e["payload"], full)))
+    emit(ctx, [("time", "time"), ("id", "id"), ("event", "event"), ("by", "by"), ("att", "attempt"),
+               ("trip", "trip"), ("payload", "payload")], rows, limit=limit, tail=True,
+         footer=[f"({db.zone_note()})", f"spans: {db.cmd(f'attempts {bot}')} | {db.cmd(f'trips {bot}')}"])
+
+
+@command
+@click.argument("bot")
+@click.pass_context
+def steps(ctx, bot):
+    """A bot's guide steps (kept across logins and runs) with their attempts' end states counted."""
+    db = ctx.obj["db"]
+    g = db.bot(bot)
+    rows = []
+    for s in db.q("SELECT * FROM step WHERE guid = ? ORDER BY (SELECT min(opened_ms) FROM attempt a"
+                  " WHERE a.step_id = step.id), id", (g,)):
+        att = db.q("SELECT opened_ms, ended_ms, ended_by FROM attempt WHERE step_id = ?", (s["id"],))
+        ends = {}
+        for a in att:
+            k = a["ended_by"] if a["ended_ms"] is not None else "OPEN"
+            ends[k] = ends.get(k, 0) + 1
+        closed = [secs(a["opened_ms"], a["ended_ms"]) for a in att if a["ended_ms"] is not None]
+        rows.append(dict(step=s["id"], guide=s["guide"].replace("\\", "/").split("/")[-1], index=s["step_index"],
+                         zygor=s["zygor_step"], action=s["action"] or "", quest=s["quest_id"], attempts=len(att),
+                         ends=" ".join(f"{k}:{v}" for k, v in sorted(ends.items())),
+                         closed_s=sum(closed) if closed else None))
+    emit(ctx, [("step", "step"), ("guide", "guide"), ("index", "index"), ("zygor", "zygor"), ("action", "action"),
+               ("quest", "quest"), ("attempts", "attempts"), ("ended_by", "ends"), ("closed_s", "closed_s")], rows,
+         footer=[f"attempts: {db.cmd(f'attempts {bot} --step <step>')}"])
+
+
+@command
+@click.argument("bot")
+@click.option("--step", "step_id", type=int, help="Only this step row (the `step` column of `steps`).")
+@click.option("--run", type=int, help="Only this run.")
+@click.pass_context
+def attempts(ctx, bot, step_id, run):
+    """A bot's step attempts in order: how each opened and ended, its time and trips."""
+    db = ctx.obj["db"]
+    g = db.bot(bot)
+    where, args = "a.guid = ?", [g]
+    if step_id is not None:
+        where += " AND a.step_id = ?"
+        args.append(step_id)
+    if run is not None:
+        where += " AND a.run_id = ?"
+        args.append(run)
+    rows = []
+    for a in db.q("SELECT a.*, s.step_index, s.action, s.quest_id, (SELECT count(*) FROM trip t"
+                  f" WHERE t.attempt_id = a.id) AS trips FROM attempt a LEFT JOIN step s ON s.id = a.step_id"
+                  f" WHERE {where} ORDER BY a.opened_ms, a.id", args):
+        target = " ".join(f"{k}={a[c]}" for k, c in (("npc", "target_npc"), ("go", "target_go"),
+                                                       ("item", "target_item")) if a[c])
+        rows.append(dict(attempt=a["id"], step=a["step_id"], index=a["step_index"], action=a["action"] or "",
+                         quest=a["quest_id"], run=a["run_id"], opened=db.ts(a["opened_ms"]),
+                         opened_by=a["opened_by"], ended_by=outcome(a["ended_by"], a["ended_ms"]),
+                         reason=a["reason"] or "", actual_s=secs(a["opened_ms"], a["ended_ms"]),
+                         fw_attempts=a["framework_attempts"], target=target, trips=a["trips"],
+                         odometer_yd=a["odometer_yd"]))
+    emit(ctx, [("attempt", "attempt"), ("step", "step"), ("idx", "index"), ("action", "action"),
+               ("quest", "quest"), ("run", "run"), ("opened", "opened"), ("opened_by", "opened_by"),
+               ("ended_by", "ended_by"), ("reason", "reason"), ("secs", "actual_s"), ("fw", "fw_attempts"),
+               ("target", "target"), ("trips", "trips"), ("odo_yd", "odometer_yd")], rows,
+         footer=[f"({db.zone_note()})", f"trips: {db.cmd('trips --attempt <attempt>')}",
+                 f"activity: {db.cmd('activity --attempt <attempt>')}"])
+
+
+TRIP_COLS = [("trip", "trip"), ("bot", "bot"), ("att", "attempt"), ("run", "run"), ("site", "site"),
+             ("opened", "opened"), ("outcome", "outcome"), ("hops", "hops"), ("replans", "replans"),
+             ("pred_s", "pred_s"), ("actual_s", "actual_s"), ("straight_yd", "straight_yd"),
+             ("odo_yd", "odometer_yd"), ("eff", "eff")]
+
+
+def trip_where(db, bot, attempt, run, outcome_=None):
+    where, args = "1 = 1", []
+    if outcome_ == "OPEN":
+        where += " AND ended_ms IS NULL"
+    elif outcome_:
+        where += " AND outcome = ? AND ended_ms IS NOT NULL"
+        args.append(outcome_)
+    if bot:
+        where += " AND guid = ?"
+        args.append(db.bot(bot))
+    if attempt is not None:
+        where += " AND attempt_id = ?"
+        args.append(attempt)
+    if run is not None:
+        where += " AND run_id = ?"
+        args.append(run)
+    return where, args
+
+
+@command
+@click.argument("bot", required=False)
+@click.option("--attempt", type=int, help="Only this attempt's trips.")
+@click.option("--run", type=int, help="Only this run.")
+@click.option("--outcome", "outcome_", help="Only trips with this outcome (arrived, cleared, logout, ..., OPEN).")
+@click.pass_context
+def trips(ctx, bot, outcome_, attempt, run):
+    """Routed trips (all bots, or BOT's): outcome, hops done, router pred_s vs actual_s, path efficiency."""
+    db = ctx.obj["db"]
+    rows = trip_rows(db, *trip_where(db, bot, attempt, run, outcome_))
+    emit(ctx, TRIP_COLS, rows, footer=[f"({db.zone_note()})", f"hops: {db.cmd('hops <trip>')}",
+                                       f"segments: {db.cmd('segments --trip <trip>')}"])
+
+
+@command
+@click.argument("trip", type=int)
+@click.pass_context
+def hops(ctx, trip):
+    """A trip's hops: kind, outcome, router pred_s vs actual_s, path efficiency, largest single move."""
+    db = ctx.obj["db"]
+    t = db.one("SELECT * FROM trip WHERE id = ?", (trip,))
+    if t is None:
+        raise Fail(f"no trip {trip} (telemetry {db.target} trips)")
+    rows = hop_rows(db, trip)
+    if not ctx.obj["json"]:
+        print(f"trip {trip}  bot {db.names.get(t['guid'], t['guid'])}  attempt {t['attempt_id']}  "
+              f"outcome {outcome(t['outcome'], t['ended_ms'])} {t['detail'] or ''}".rstrip())
+    emit(ctx, [("hop_id", "hop_id"), ("hop", "hop"), ("kind", "kind"), ("title", "title"), ("opened", "opened"),
+               ("outcome", "outcome"), ("how", "how"), ("pred_s", "pred_s"), ("actual_s", "actual_s"),
+               ("straight_yd", "straight_yd"), ("odo_yd", "odometer_yd"), ("eff", "eff"),
+               ("max_step", "max_step_yd"), ("repaths", "repaths")], rows,
+         footer=[f"({db.zone_note()})", f"segments: {db.cmd(f'segments --trip {trip}')} [--hop <hop_id>]",
+                 f"events: {db.cmd(f'timeline {t['guid']} --trip {trip}')}"])
+
+
+def span_where(db, bot, attempt, trip, hop, run):
+    given = [n for n, v in (("--bot", bot), ("--attempt", attempt), ("--trip", trip), ("--hop", hop)) if v is not None]
+    where, args = "1 = 1", []
+    if bot is not None:
+        where += " AND guid = ?"
+        args.append(db.bot(bot))
+    for col, v in (("attempt_id", attempt), ("trip_id", trip), ("hop_id", hop), ("run_id", run)):
+        if v is not None:
+            where += f" AND {col} = ?"
+            args.append(v)
+    return given, where, args
+
+
+def span_flags(bot, attempt, trip, hop, run):
+    return " ".join(f"{n} {v}" for n, v in (("--bot", bot), ("--attempt", attempt), ("--trip", trip),
+                                            ("--hop", hop), ("--run", run)) if v is not None)
+
+
+@command
+@click.option("--bot")
+@click.option("--attempt", type=int)
+@click.option("--trip", type=int)
+@click.option("--hop", type=int, help="A hop row id (`hop_id` of `hops`).")
+@click.option("--run", type=int)
+@click.option("--activity", type=click.Choice(CLASSES), help="Only segments with ms in this class.")
+@click.option("--limit", type=click.IntRange(min=0), default=200, show_default=True, help="0 = all.")
+@click.pass_context
+def segments(ctx, bot, attempt, trip, hop, run, activity, limit):
+    """Segment rows: one stretch with one goal, situation, target, activity class and movement command."""
+    db = ctx.obj["db"]
+    given, where, args = span_where(db, bot, attempt, trip, hop, run)
+    if not given:
+        raise click.UsageError("name one of --bot / --attempt / --trip / --hop")
+    if activity:
+        where += f" AND {activity}_ms > 0"
+    rows = []
+    for s in db.q(f"SELECT * FROM segment WHERE {where} ORDER BY opened_ms, id", args):
+        rows.append(dict(segment=s["id"], bot=db.names.get(s["guid"], str(s["guid"])), opened=db.ts(s["opened_ms"]),
+                         ms=None if s["ended_ms"] is None else s["ended_ms"] - s["opened_ms"],
+                         ended_by=outcome(s["ended_by"], s["ended_ms"]), attempt=s["attempt_id"], trip=s["trip_id"],
+                         hop_id=s["hop_id"], goal=s["goal"] or "", situation=s["situation"] or "",
+                         target=s["target_entry"], activity=s["activity"] or "",
+                         **({c: s[c] for c in MS_COLS} if ctx.obj["json"] else {}),
+                         odometer_yd=s["odometer_yd"], max_step_yd=s["max_step_yd"], repaths=s["repaths"],
+                         path_result=s["path_result"], path_left_yd=s["path_left_yd"]))
+    emit(ctx, [("seg", "segment"), ("bot", "bot"), ("opened", "opened"), ("ms", "ms"), ("ended_by", "ended_by"),
+               ("att", "attempt"), ("trip", "trip"), ("hop", "hop_id"), ("goal", "goal"), ("situation", "situation"),
+               ("target", "target"), ("activity", "activity"), ("odo_yd", "odometer_yd"), ("max_step", "max_step_yd"),
+               ("repaths", "repaths"), ("path", "path_result"), ("left_yd", "path_left_yd")], rows, limit=limit,
+         footer=[f"({db.zone_note()})"])
+
+
+@command
+@click.option("--bot")
+@click.option("--attempt", type=int)
+@click.option("--trip", type=int)
+@click.option("--hop", type=int, help="A hop row id (`hop_id` of `hops`).")
+@click.option("--run", type=int)
+@click.pass_context
+def activity(ctx, bot, attempt, trip, hop, run):
+    """Time per activity class: the span row's own totals (one span named) beside the sum over its segments."""
+    db = ctx.obj["db"]
+    given, where, args = span_where(db, bot, attempt, trip, hop, run)
+    if not given:
+        raise click.UsageError("name one of --bot / --attempt / --trip / --hop")
+    sums = ", ".join(f"sum({c}) AS {c}" for c in MS_COLS)
+    seg = db.one(f"SELECT count(*) AS n, count(ended_ms) AS closed, {sums}, sum(odometer_yd) AS odo"
+                 f" FROM segment WHERE {where}", args)
+    span = None
+    named = [(tbl, v) for tbl, v in (("hop", hop), ("trip", trip), ("attempt", attempt)) if v is not None]
+    if len(given) == 1 and named:
+        tbl, v = named[0]
+        span = db.one(f"SELECT * FROM {tbl} WHERE id = ?", (v,))
+        if span is None:
+            raise Fail(f"no {tbl} {v}")
+    seg_total = sum(seg[c] or 0 for c in MS_COLS)
+    span_total = sum(span[c] or 0 for c in MS_COLS) if span is not None else None
+    rows = []
+    for c, col in zip(CLASSES, MS_COLS):
+        r = dict(activity=c, segments_ms=seg[col] or 0, segments_pct=100 * (seg[col] or 0) / seg_total
+                 if seg_total else None)
+        if span is not None:
+            r.update(span_ms=span[col], span_pct=100 * (span[col] or 0) / span_total if span_total else None)
+        rows.append(r)
+    total = dict(activity="total", segments_ms=seg_total, segments_pct=100.0 if seg_total else None)
+    if span is not None:
+        total.update(span_ms=span_total if span["ended_ms"] is not None else None,
+                     span_pct=100.0 if span_total else None)
+    rows.append(total)
+    cols = [("activity", "activity")]
+    if span is not None:
+        cols += [("span_ms", "span_ms"), ("span_%", "span_pct")]
+    cols += [("segments_ms", "segments_ms"), ("segments_%", "segments_pct")]
+    flags = span_flags(bot, attempt, trip, hop, run)
+    foot = [f"segments: {seg['n']} ({seg['n'] - seg['closed']} open, not summed); odometer "
+            f"{fnum(seg['odo'])} yd"]
+    if span is not None:
+        el = secs(span["opened_ms"], span["ended_ms"])
+        foot.append(f"span {named[0][0]} {named[0][1]}: " + ("OPEN (totals are written at close)" if el is None else
+                    f"{span['ended_ms'] - span['opened_ms']} ms opened..ended, odometer {fnum(span['odometer_yd'])} yd"))
+    foot.append(f"rows: {db.cmd(f'segments {flags} --activity <class>')}")
+    emit(ctx, cols, rows, footer=foot)
+
+
+def totals_line(rows, num, den, label):
+    # A negative cost_s is the router's forced-edge sentinel (BotRouter.cpp COST_FORCED), not seconds.
+    neg = [r for r in rows if r[num] is not None and r[den] is not None and min(r[num], r[den]) < 0]
+    pairs = [(r[num], r[den]) for r in rows if r[num] is not None and r[den] and r not in neg]
+    note = f" (excluded {len(neg)} with a negative value)" if neg else ""
+    if not pairs:
+        return f"{label}: no rows with both values{note}"
+    a, b = sum(p[0] for p in pairs), sum(p[1] for p in pairs)
+    return f"{label} over {len(pairs)} of {len(rows)} rows: {a:.1f} / {b:.1f} = {a / b:.3f}{note}"
+
+
+@command
+@click.argument("bot", required=False)
+@click.option("--trip", type=int, help="Per hop of this trip instead of per trip.")
+@click.option("--attempt", type=int)
+@click.option("--run", type=int)
+@click.option("--outcome", "outcome_", help="Only trips with this outcome (arrived, cleared, logout, ..., OPEN).")
+@click.pass_context
+def efficiency(ctx, bot, outcome_, trip, attempt, run):
+    """Path efficiency = straight_yd / odometer_yd, per trip (or per hop of --trip), with the sum ratio."""
+    db = ctx.obj["db"]
+    if trip is not None:
+        rows = hop_rows(db, trip)
+        cols = [("hop_id", "hop_id"), ("hop", "hop"), ("kind", "kind"), ("outcome", "outcome")]
+        rowcmd = db.cmd(f"segments --trip {trip} --hop <hop_id>")
+    else:
+        rows = trip_rows(db, *trip_where(db, bot, attempt, run, outcome_))
+        cols = [("trip", "trip"), ("bot", "bot"), ("outcome", "outcome")]
+        rowcmd = db.cmd("hops <trip>")
+    cols += [("straight_yd", "straight_yd"), ("odo_yd", "odometer_yd"), ("eff", "eff"), ("max_step", "max_step_yd"),
+             ("repaths", "repaths")]
+    emit(ctx, cols, rows, footer=[totals_line(rows, "straight_yd", "odometer_yd", "sum straight_yd / sum odo_yd"),
+                                  f"rows: {rowcmd}"])
+
+
+@command
+@click.argument("bot", required=False)
+@click.option("--trip", type=int, help="Per hop of this trip instead of per trip.")
+@click.option("--attempt", type=int)
+@click.option("--run", type=int)
+@click.option("--outcome", "outcome_", help="Only trips with this outcome (arrived, cleared, logout, ..., OPEN).")
+@click.pass_context
+def router(ctx, bot, outcome_, trip, attempt, run):
+    """Router predicted (cost_s) vs actual seconds, per trip (or per hop of --trip), with the sum ratio."""
+    db = ctx.obj["db"]
+    if trip is not None:
+        rows = hop_rows(db, trip)
+        cols = [("hop_id", "hop_id"), ("hop", "hop"), ("kind", "kind"), ("title", "title"), ("outcome", "outcome")]
+        rowcmd = db.cmd("activity --hop <hop_id>")
+    else:
+        rows = trip_rows(db, *trip_where(db, bot, attempt, run, outcome_))
+        cols = [("trip", "trip"), ("bot", "bot"), ("outcome", "outcome"), ("hops", "hops"), ("replans", "replans")]
+        rowcmd = db.cmd("hops <trip>")
+    for r in rows:
+        r["diff_s"] = None if r["actual_s"] is None or r["pred_s"] is None else r["actual_s"] - r["pred_s"]
+    cols += [("pred_s", "pred_s"), ("actual_s", "actual_s"), ("diff_s", "diff_s"), ("act/pred", "act_pred")]
+    emit(ctx, cols, rows, footer=[totals_line(rows, "actual_s", "pred_s", "sum actual_s / sum pred_s"),
+                                  f"rows: {rowcmd}"])
+
+
+def main():
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Exit as e:
+        sys.exit(e.exit_code)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(2)
+    except click.Abort:
+        sys.exit(130)
+    except Fail as e:
+        print(f"telemetry: {e}", file=sys.stderr)
+        sys.exit(2)
+    except BrokenPipeError:
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

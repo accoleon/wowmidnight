@@ -119,7 +119,7 @@ for drawing a trajectory.
 
 ## Reading
 
-`tools/telemetry` reads one stack's file: a bot's timeline, a step's attempts, a trip's hops and segments, the
+`tools/telemetry/telemetry` reads one stack's file: a bot's timeline, a step's attempts, a trip's hops and segments, the
 arithmetic views (time per activity, path efficiency = straight-line distance / odometer, router predicted vs
 actual seconds), each with the rows it summarizes one command away. It retrieves and computes; it does not label
 causes. Plain `sqlite3 -readonly` reads the same file.

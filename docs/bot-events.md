@@ -110,6 +110,12 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 
 ## Reading it
 
+`tools/telemetry/telemetry <live|slice|file> <view>` reads the file: `bots`, `runs`, a bot's `timeline`,
+`steps`, `attempts`, `trips`, a trip's `hops`, `segments`, and the arithmetic views `activity` (time per
+class: a span's own totals beside the sum over its segments), `efficiency` (straight-line yards / odometer) and
+`router` (the router's `cost_s` against the seconds taken); each derived value's definition is in its `--help`,
+and each summary prints the command that lists its rows.
+
 `sqlite3 -readonly <file>` reads while worldserver writes (WAL). One bot's timeline:
 
 ```sql
