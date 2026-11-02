@@ -549,54 +549,90 @@ def pick_block_talk_npc(text, talk_npcs):
 
 
 def load_gameobject_index(db_cmd):
-    """(entry ids, name -> entries) of `world.gameobject_template`, or None.
+    """(entry ids, name -> entries, entry -> name, displayId -> entries, spawned entries) of
+    `world.gameobject_template` / `world.gameobject`, or None.
 
-    The compiler has to know which of the ids Zygor's `click` lines name still exist:
-    333 of the 2 073 distinct ids the levelling guides name do not (see
-    resolve_click_object). None when the world DB cannot be queried at all - the ids
-    are then carried as Zygor wrote them, and the runtime's own
-    `GetGameObjectTemplate` check is the only one (a stale id is skipped there with a
-    reason, not stalled on).
+    The compiler has to know which of the ids Zygor's `click` lines name still exist, and what
+    kind of id each is (see resolve_click_object). None when the world DB cannot be queried at
+    all - the ids are then carried as Zygor wrote them, and the runtime's own
+    `GetGameObjectTemplate` check is the only one (a stale id is skipped there with a reason,
+    not stalled on).
     """
-    try:
-        out = subprocess.run(shlex.split(db_cmd) + ["SELECT entry, name FROM gameobject_template;"],
-                             capture_output=True, text=True, timeout=300)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if out.returncode != 0:
+    def query(sql):
+        try:
+            out = subprocess.run(shlex.split(db_cmd) + [sql], capture_output=True, text=True, timeout=300)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return out.stdout.splitlines() if out.returncode == 0 else None
+
+    templates = query("SELECT entry, displayId, name FROM gameobject_template;")
+    spawn_rows = query("SELECT DISTINCT id FROM gameobject;")
+    if templates is None or spawn_rows is None:
         return None
 
     ids = set()
     names = defaultdict(set)
-    for line in out.stdout.splitlines():
-        parts = line.split("\t", 1)
-        if len(parts) != 2 or not parts[0].strip().isdigit():
+    entry_name = {}
+    by_display = defaultdict(set)
+    for line in templates:
+        parts = line.split("\t", 2)
+        if len(parts) != 3 or not parts[0].strip().isdigit():
             continue
         entry = int(parts[0])
         ids.add(entry)
-        names[parts[1]].add(entry)
-    return ids, names
+        names[parts[2]].add(entry)
+        entry_name[entry] = parts[2]
+        if parts[1].strip().isdigit() and int(parts[1]):
+            by_display[int(parts[1])].add(entry)
+    spawned = {int(row) for row in (r.strip() for r in spawn_rows) if row.isdigit()}
+    return ids, names, entry_name, by_display, spawned
+
+
+def _object_name_key(name):
+    """A gameobject name compared the way a guide line names it: case, punctuation, a leading
+    `the` and a plural `s` do not count (`Melithar's Stolen Bag` names `Melithar's Stolen Bags`)."""
+    key = re.sub(r"[^a-z0-9 ]", "", (name or "").lower()).strip()
+    key = re.sub(r"^the ", "", key)
+    return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in key.split())
 
 
 def resolve_click_object(go_index, name, raw_id):
     """The gameobject entry a `click <name>##<id>` line names, and how it was found.
 
-    Zygor's own id is not a reliable key: `click Kurzen Cage##4154` means gameobject
-    204828 "Kurzen Cage" (4154 is a *creature* template in this data), and 333 of the
-    ids the levelling guides name exist in no `gameobject_template` row. So the id is
-    used when the world has it, and when it does not the line's own *name* is the
-    fallback - but only for a line that carried an id at all: a `click <name>` line
-    without one is Zygor's looser form (``click Soulwell``, ``click the mailbox``),
-    and turning those into steps of their own is a different, much wider change than
-    the `##<id>` lines this one is about.
+    Zygor's id is not always an entry: in the older lines it is the object's *displayId*.
+    `click Kurzen Cage##4154` means gameobject 204828 "Kurzen Cage" (displayId 4154), and
+    `click Melithar's Stolen Bag##323+` means 195074 "Melithar's Stolen Bags" (displayId 323)
+    while entry 323 is "Arcanite Lode", an unrelated object with no spawn. So, in order:
+    the id is the entry when that entry carries the line's name ("id"); else the object whose
+    displayId is the id and whose name is the line's, the lowest spawned one first ("display"); else
+    the id when the world has it at all ("id"); else the line's own *name* when exactly one
+    gameobject carries it ("name"). Names compare by `_object_name_key`. Only a line that
+    carried an id is resolved: a `click <name>` line without one is Zygor's looser form
+    (``click Soulwell``, ``click the mailbox``) and stays prose.
     """
     if go_index is None:
         # No world DB: carry the id as written and let the loader check it.
         return raw_id, "unchecked"
 
-    ids, names = go_index
+    ids, names, entry_name, by_display, spawned = go_index
     if not raw_id:
         return None, "unknown"
+    key = _object_name_key(name)
+    if raw_id in ids and (not key or _object_name_key(entry_name.get(raw_id)) == key):
+        return raw_id, "id"
+    if key:
+        shown = sorted(e for e in by_display.get(raw_id, ()) if _object_name_key(entry_name.get(e)) == key)
+        if shown:
+            # Same-named entries are told apart only by place, and DoClick clicks whichever of the
+            # name is in reach, so the lowest spawned entry stands for them all.
+            return ([e for e in shown if e in spawned] or shown)[0], "display"
+    if raw_id in ids:
+        return raw_id, "id"
+    if name:
+        entries = names.get(name)
+        if entries and len(entries) == 1:
+            return next(iter(entries)), "name"
+    return None, "unknown"
     if raw_id in ids:
         return raw_id, "id"
     if name:
@@ -5627,7 +5663,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" {stats['respawn_rows']} row(s) with respawn_s")
         print("click lines:",
               f"{stats['click_steps']} steps"
-              f" (by id {stats['click_by_id']}, by name {stats['click_by_name']},"
+              f" (by id {stats['click_by_id']}, by display id {stats['click_by_display']}, by name {stats['click_by_name']},"
               f" unchecked {stats['click_by_unchecked']}),"
               f" {stats['click_stale']} stale id(s) and {stats['click_no_id']} line(s) without one"
               f" (kept as objective steps, or dropped when they carried nothing else)")
