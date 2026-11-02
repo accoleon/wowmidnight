@@ -81,6 +81,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Combat.target.situation` | `from`, `to` (travelling / objective_area / grinding), `step` (-1 = none), `score` (the objective-area score), `block` (the target block the new situation plays) - written when the situation changes |
 | `Combat.target.decision` | `situation`, `verb` (engage / rest / hold / yield), `rule` (the block), `line` (the block's rule that decided), `bot_hp`, `candidates` (`attackers`, `party_fights`, `in_the_way`, `objectives`, `in_range`); a pick: `entry`, `guid`, `name`, `distance`, `hp`, `objective`; rest: `rest_pct` - written when the situation, verb, pick or rule changes |
 | `Combat.target.area` | `situation` (objective_area / grinding), `step` (-1 = none), `ms`, `yards` (walked under the bot's own power), `kills` (the layer's picks that died), `ended_by` (situation / step) - written when a stint in a fighting situation on one step ends |
+| `Items.loot.pass` | `corpses` (opened in the pass), `legs` (0 / 1), `yards` (walked on the leg), `why` (lull / quest_item) - one per area-loot pass over the bot's queued corpses |
 | `Debug.eventlog.dropped` | `n`, `max_queued` (the writer's queue was full) |
 
 ## Reading it
