@@ -79,7 +79,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Travel.steer.blocked` | `caller`, `dst_x/y/z`, `d2`, `legs`, `dst_shortcut`, `tries` (each refused candidate as `bearing-or-label:path_type:z:cause`), `flying`, `can_fly`, `swimming` - no candidate leg was walkable |
 | `Travel.steer.fall` | `caller`, `dst_x/y/z`, `ground_z`, `drop`, `dst_shortcut` - a bot hovering over 10 yd above the ground is dropped before it steers |
 | `Combat.target.situation` | `from`, `to` (travelling / objective_area / grinding), `step` (-1 = none), `score` (the objective-area score), `block` (the target block the new situation plays) - written when the situation changes |
-| `Combat.target.decision` | `situation`, `verb` (engage / rest / hold / yield), `rule` (the block), `line` (the block's rule that decided), `bot_hp`, `candidates` (`attackers`, `party_fights`, `in_the_way`, `objectives`); a pick: `entry`, `guid`, `name`, `distance`, `hp`, `objective`; rest: `rest_pct` - written when the situation, verb, pick or rule changes |
+| `Combat.target.decision` | `situation`, `verb` (engage / rest / hold / yield), `rule` (the block), `line` (the block's rule that decided), `bot_hp`, `candidates` (`attackers`, `party_fights`, `in_the_way`, `objectives`, `in_range`); a pick: `entry`, `guid`, `name`, `distance`, `hp`, `objective`; rest: `rest_pct` - written when the situation, verb, pick or rule changes |
+| `Combat.target.area` | `situation` (objective_area / grinding), `step` (-1 = none), `ms`, `yards` (walked under the bot's own power), `kills` (the layer's picks that died), `ended_by` (situation / step) - written when a stint in a fighting situation on one step ends |
 | `Debug.eventlog.dropped` | `n`, `max_queued` (the writer's queue was full) |
 
 ## Reading it

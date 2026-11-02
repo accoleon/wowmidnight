@@ -164,6 +164,7 @@ ENGINE_SETS = frozenset((
     "nearby_enemies", "own_auras", "target_auras",
     "party_members",                      # item 266: the member aggregate (group + self)
     "in_the_way", "objectives", "party_fights",   # item 810: the target blocks' candidate sets
+    "in_range",                                   # item 811: the ranged stand-and-pull set
 ))
 
 # The names read off a quantifier **element** rather than the bot (`GATES[]`'s rows whose third
