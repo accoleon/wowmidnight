@@ -176,6 +176,14 @@ binds them instead of emitting each line as its own row:
   `talk`/`speak`/`clicknpc`, `target` and `click` line without a `|q` of its own takes the
   step's first `|q` pair as `quest_id`/`objective_index`, wherever the `|q` line sits.
   Rows stay in line order.
+* **A chest feeding a `collect`.** A `click` on a chest (type 3) whose `chestLoot` /
+  `chestPersonalLoot` table holds the item of a `collect ...##<item> |q q/o` line of the same
+  step is that collect's source, not an objective of its own. It takes that pair as
+  `quest_id`/`objective_index` but stays **unbound**: a bound row loops on itself until the
+  objective is full, so the collect row (which loots the chest) would never run
+  (`click Melithar's Stolen Bag##323+` / `collect 5 Melithar's Stolen Bags##46700 |q 28715/1`).
+  The compile prints the count (`chest click(s) left unbound`); without the world DB the
+  click stays bound.
 * **Point.** The action line's own `|goto` wins; otherwise it takes the `|goto` of the
   step's `|q` line.
 * **Completion.** A bound row's `complete` condition is the AND of

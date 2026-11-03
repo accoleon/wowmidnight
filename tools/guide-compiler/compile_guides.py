@@ -588,6 +588,43 @@ def load_gameobject_index(db_cmd):
     return ids, names, entry_name, by_display, spawned
 
 
+def load_chest_loot(db_cmd):
+    """{chest entry: item ids its `chestLoot` / `chestPersonalLoot` tables hold}, or None.
+
+    A `click <chest>` line followed in its block by `collect <item> |q Q/O` is the collect's
+    source, not an objective of its own: the compiler leaves such a click unbound (see
+    parse_zygor_steps) when the chest's loot holds the collected item.
+    """
+    try:
+        out = subprocess.run(shlex.split(db_cmd) + [
+            "SELECT DISTINCT g.entry, l.Item FROM gameobject_template g JOIN gameobject_loot_template l"
+            " ON l.Entry IN (g.Data1, g.Data30) AND l.Entry > 0 WHERE g.type = 3;"],
+            capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if out.returncode != 0:
+        return None
+    loot = defaultdict(set)
+    for line in out.stdout.splitlines():
+        parts = line.split("\t")
+        if len(parts) == 2 and parts[0].strip().isdigit() and parts[1].strip().isdigit():
+            loot[int(parts[0])].add(int(parts[1]))
+    return dict(loot)
+
+
+def block_collect_items(lines):
+    """{(quest, objective): item ids} of the block's `collect|loot <item>##<id> |q Q/O` lines."""
+    out = defaultdict(set)
+    for s in lines:
+        m = re.match(r"(\w+)\s", s)
+        if not m or m.group(1).lower() not in ("collect", "loot"):
+            continue
+        qm, om = ZYP_QID_RE.search(s), ZYP_QOBJ_RE.search(s)
+        if qm and om:
+            out[(int(om.group(1)), int(om.group(2)))].add(int(qm.group(1)))
+    return out
+
+
 def _object_name_key(name):
     """A gameobject name compared the way a guide line names it: case, punctuation, a leading
     `the` and a plural `s` do not count (`Melithar's Stolen Bag` names `Melithar's Stolen Bags`)."""
@@ -1035,7 +1072,7 @@ def _respawn_target(rec):
     return None
 
 
-def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
+def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, chest_loot=None):
     """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own)."""
     records = []
     stats = stats if stats is not None else Counter()
@@ -1100,6 +1137,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
         talk_npcs = block_talk_npcs(lines)
         travelcfg = block_travelcfg(lines)
         stats["notravel_lines"] += sum(1 for l in lines if ZYP_NOTRAVEL_RE.search(l))
+        collect_items = block_collect_items(lines) if chest_loot else {}
 
         for line_no, s in enumerate(lines):
             # structured directives start with a known keyword
@@ -1182,6 +1220,20 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None):
             bound = bool(block_pairs and qid is None and (
                 (action in ("kill", "talk", "use", "cast", "click") and verb in ZYP_BIND_VERBS)
                 or verb == "target"))
+            # A click on a chest whose loot holds the item a `collect ... |q Q/O` line of the
+            # block gathers is that collect's source: the row stays unbound (a bound row loops on
+            # itself until the objective is full, so the collect row would never run) and
+            # carries the collect's quest/objective, so the runtime can loot the chest for it.
+            chest_pair = None
+            if bound and action == "click" and gameobject_id in (chest_loot or {}):
+                chest_pair = next((p for p in block_pairs
+                                   if collect_items.get(p, set()) & chest_loot[gameobject_id]), None)
+            if chest_pair:
+                bound = False
+                qid, obj_index = chest_pair
+                stats["click_chest_unbound"] += 1
+                if coords is None:
+                    coords = block_q_goto or block_coords
             if bound:
                 qid, obj_index = block_pairs[0]
                 if coords is None:
@@ -2332,6 +2384,9 @@ def main():
         go_index = load_gameobject_index(args.db)
         print("gameobject index:",
               f"{len(go_index[0])} entries" if go_index else "unavailable (ids carried unchecked)")
+        # Which chests' loot holds which items: a chest click a block's `collect` line names stays unbound.
+        chest_loot = load_chest_loot(args.db) if go_index else None
+        print("chest loot index:", f"{len(chest_loot)} chests" if chest_loot else "unavailable (chest clicks stay bound)")
         seen_paths = set()
         # Item 777: the `#include` bodies a leveling route expands before it is parsed.
         includes = load_zygor_includes(all_zygor_dir)
@@ -2359,7 +2414,7 @@ def main():
                         # dungeon body found in a leveling file keeps the meaning
                         # it had before the dungeon parser existed.
                         lines, origins = expand_zygor_includes(body, includes, file_faction, stats)
-                        add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins))
+                        add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot))
                     if args.limit and guide_count >= args.limit:
                         return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
@@ -5666,7 +5721,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" (by id {stats['click_by_id']}, by display id {stats['click_by_display']}, by name {stats['click_by_name']},"
               f" unchecked {stats['click_by_unchecked']}),"
               f" {stats['click_stale']} stale id(s) and {stats['click_no_id']} line(s) without one"
-              f" (kept as objective steps, or dropped when they carried nothing else)")
+              f" (kept as objective steps, or dropped when they carried nothing else),"
+              f" {stats['click_chest_unbound']} chest click(s) left unbound as their block's collect source")
 
     if args.source != "rxp":
         for line in condition_report(records):
