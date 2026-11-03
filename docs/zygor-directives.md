@@ -33,12 +33,12 @@ dead code.
 | `c` | 2399 | force the line complete now | 981 | 188 | no |
 | `complete`/`condition` | 2305 | custom completion condition (alias `condition`) | 975 | 216 | condition row (`complete`) |
 | `future` | 2425 | quest may not be in the log yet; don't fail on it | 922 | 238 | condition row (`future`) |
-| `or` | 2472 | start/join an `or` group of alternative lines | 781 | 157 | no |
+| `or` | 2472 | start/join an `or` group of alternative lines | 781 | 157 | partly: an `accept` group (`accept_or`) and `\|complete <expr> \|or \|next` jumps |
 | `notravel` | 2234 | waypoint must not be travelled to normally | 749 | 151 | `notravel` column; the compiler also sets it on a goal located on a Micro UiMap (Type 5: a cave or building floor), and the controller then neither flies to the goal nor takes its height from the terrain above it |
 | `noway` | 2411 | no waypoint at all, even with coords | 683 | 161 | `no_walk` |
 | `n` | 2397 | force the line not complete | 354 | 133 | no |
 | `region` | 2229 | waypoint region hint | 332 | 15 | no |
-| `next` | 2382 | jump target (label or `+N`) after this line | 266 | 75 | no |
+| `next` | 2382 | jump target (label or `+N`) after this line | 266 | 75 | `bot_guide_step_jump` (label or guide key; `+N` and a bare `next` not) |
 | `usename` | 2546 | display/interact name override (`ParseID`, sets `useid`) | 177 | 38 | no |
 | `noordinal` | 2543 | drop the counting ordinal from the text | 108 | 17 | no |
 | `notinsticky` | 2498 | line is excluded from sticky logic | 56 | 32 | no |
@@ -72,7 +72,7 @@ dead code.
 | `image` | 2460 | embedded image (commented out in the dispatcher) | 0 | 0 | no |
 | `important` | 2423 | render with the important marker | 0 | 0 | no |
 | `killcount` | 2488 | count non-quest kills by name | 0 | 0 | no |
-| `label` | 2097 | name this step for `|next` jumps | 0 | 0 | no |
+| `label` | 2097 | name this step for `|next` jumps | 0 | 0 | resolves a jump's `target_order` |
 | `leechsteps` | 1924 | copy steps out of another guide | 0 | 0 | no |
 | `macro` | 2319 | embedded macro body | 0 | 0 | no |
 | `map` | 2112 | set the step's map/floor | 0 | 0 | no |
@@ -311,6 +311,26 @@ returns the same record's `maxQuantity`.
 | `invehicle` | `in_vehicle` column |
 | `tip`, `grouprole` | dungeon `tip`/`guide_text` and `role` |
 | `scenariogoal`/`scenariostage` | dungeon `outcome_id` only |
+| `next` | `bot_guide_step_jump` rows on the step's first row (below) |
+| `or` on accept lines | `accept_or` = 1 on every accept row of a step with two or more `accept ... \|or` lines (`'\|accept` / `\|accept` alternative lines compile as accepts) |
 
 Every other directive is not compiled. The step schema and condition grammar are in
 `tools/guide-compiler/README.md`.
+
+### Jumps (`next`)
+
+A step line's `|next "<label>"` or `|next "<guide key>"` compiles to one `bot_guide_step_jump` row (step_id,
+ord, on_complete, cond_id, target_order, target_guide, label):
+
+| line shape | on_complete | condition |
+|---|---|---|
+| `\|complete <expr> ... \|or ... \|next "L"` | 0: checked on step entry and every skip pass | `<expr>` AND the line's and the block's `only if` |
+| every other `\|next` (standalone, on a goal line) | 1: fires when the step completes | the line's and the block's `only if`, else none |
+| `\|confirm ... \|next` | not compiled, except the choices in `CONFIRM_NEXT_CHOICES` (compiled as on_complete 1, unconditional) | - |
+
+A label resolves to its step's `step_order`; a target containing `\` is a guide key. A step that compiled no
+row cannot host a jump: a jump that targets it follows that step's single unconditional jump (transitively),
+and the step's own jumps move to the nearest earlier step with rows as on_complete jumps. `target_order` 65535
+is the guide's end. The runtime (`BotQuestMgr::ApplyStepJumps`) takes the first jump whose condition holds; a
+`chromie_time` row in a jump condition reads the bot's timeline. A step whose own `complete` is only `false`
+and which has on_complete 0 jumps holds until one fires.

@@ -25,6 +25,7 @@ Output:
     <out>/routes.jsonl     one JSON record per normalised guide step
     <out>/routes.sql       optional import (bot_guide_step) if --sql
     <out>/routes_points.sql  with --sql: bot_guide_step_point (hunt points), imported only where the table exists
+    <out>/routes_jumps.sql   with --sql: bot_guide_step_jump (|next jumps) + the accept_or marks, imported only where the table exists
     <out>/coverage.txt     quest/NPC coverage report (with --coverage)
     <out>/report.md        tc-probe's Defects section (with --db): event gates, dead targets, phase findings
     <out>/defects.tsv      one row per probe finding (with --db)
@@ -1086,6 +1087,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
     open_sticky = []
     block_sticky_labels = {}
     label_order = {}
+    block_jumps, block_rows = {}, {}     # item 861: per step order, its `|next` jumps and its compiled rows
     for line_i, raw in enumerate(body.splitlines()):
         s = raw.strip()
         if s == "step":
@@ -1139,7 +1141,18 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         stats["notravel_lines"] += sum(1 for l in lines if ZYP_NOTRAVEL_RE.search(l))
         collect_items = block_collect_items(lines) if chest_loot else {}
 
+        # Item 861: the step's `|next` jumps (resolved against the guide's labels after the last block).
+        block_jumps[order] = block_jump_lines(guide, lines, block_only, line_only, stats)
+        # Item 861: an accept line that is one alternative of the step's `|or` group (`accept A |or` +
+        # `'|accept B |or`); the group is marked only when it has two or more accept lines.
+        or_accepts = sum(1 for l in lines if ZYP_OR_ACCEPT_RE.match(l))
+
         for line_no, s in enumerate(lines):
+            # Item 861: `'|accept B |or` (Horde copies: `|accept B |or`) is a further alternative of an `|or`
+            # accept group; the line compiles as the accept it names.
+            or_accept = or_accepts >= 2 and ZYP_OR_ACCEPT_RE.match(s) is not None
+            if ZYP_ALT_ACCEPT_RE.match(s):
+                s = s.lstrip("'")[1:]
             # structured directives start with a known keyword
             m = re.match(r"(\w+)\s+(.*)", s)
             if not m:
@@ -1358,6 +1371,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 rec["include"] = line_src[line_no]
                 stats["include_rows"] += 1
             stats["notravel_kept"] += rec["notravel"]
+            if or_accept and action == "accept":
+                rec["accept_or"] = 1
+                stats["accept_or_rows"] += 1
             records.append(rec)
         block_recs = records[block_start:]
         if any(r.get("bound") for r in block_recs):
@@ -1396,6 +1412,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             stats["sticky_window_steps"] += 1
             for r in records[block_start:]:
                 r["sticky_orders"] = ",".join(str(o) for o in sticky_orders)
+        block_rows[order] = records[block_start:]
+    resolve_block_jumps(guide, block_jumps, block_rows, label_order, stats)
     return records
 
 
@@ -2303,6 +2321,7 @@ def main():
     # The item-252 rule's blast radius: what each pattern removed (module-level so
     # `finish()` can print the wording table).
     TIP_DROPS.clear()
+    JUMP_UNRESOLVED.clear()
     PROSE_CLEARED.clear()
 
     # The client's UiMap floors and their world rectangles: what turns a dungeon
@@ -5762,6 +5781,17 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         points_path = os.path.join(args.out, "routes_points.sql")
         atomic_write(points_path, points_sql_lines(records))
         print(f"wrote {points_path}")
+        jumps_path = os.path.join(args.out, "routes_jumps.sql")
+        atomic_write(jumps_path, jumps_sql_lines(records))
+        print(f"wrote {jumps_path}")
+        rows, cond, done, same, other, unknown = jump_summary(records, {r["guide"] for r in records})
+        print(f"jumps: {rows} row(s) ({cond} conditional, {done} on completion; {same} to a step of the same "
+              f"guide, {other} to another guide); accept |or rows: {sum(1 for r in records if r.get('accept_or'))}")
+        print(f"jumps with an unresolved label: {len(JUMP_UNRESOLVED)}")
+        for g, fac, label in JUMP_UNRESOLVED:
+            print(f"  unresolved jump label: {g} [{fac}] -> {label}")
+        for g, target in sorted(set(unknown)):
+            print(f"  jump to a guide this compile did not produce: {g} -> {target}")
         known = {r["guide"] for r in records}
         absent = sorted({starter_guide(row) for row in STARTER_ROWS} - known)
         print(f"starter map rows: {len(STARTER_ROWS)} ({len(STARTER_ORIGINAL)} hand-authored + "
@@ -5849,6 +5879,198 @@ NEXT_OVERRIDES = {
 }
 
 
+# Item 861: Zygor's intra-guide jumps. A step line's `|next "<label>"` (or `|next "<guide key>"`) moves the
+# viewer to the step carrying `label "<label>"` (or to that guide) when the line's goal completes; with `|or`
+# the goal completes the step on its own. Compiled as `bot_guide_step_jump` rows on the step's first row:
+#   on_complete 0 - a `|complete <expr> |or |next` line: checked on step entry and every skip pass; the
+#                   condition is the expression (ANDed with the line's and the block's `only if`);
+#   on_complete 1 - every other `|next` line (a standalone `|next`, a goal line's `|next`): fires when the
+#                   step completes, gated by the line's/block's `only if` when it has one.
+# A `|confirm` choice is not compiled (the bot does not choose), except the choices listed below.
+ZYP_NEXT_RE = re.compile(r'\|\s*next\s+(?:"((?:[^"\\]|\\.)*)"|([^|"\s][^|"]*?))\s*(?=\||$)')
+ZYP_CONFIRM_RE = re.compile(r"\|\s*confirm\b")
+ZYP_OR_RE = re.compile(r"\|\s*or\b")
+ZYP_ALT_ACCEPT_RE = re.compile(r"^'?\|accept\b")
+ZYP_OR_ACCEPT_RE = re.compile(r"^(?:'?\|)?accept\b.*\|\s*or\b")
+# Guide -> {(choice line's goal text, its `|next` target): the target compiled} for the `|confirm |next` choices
+# compiled as that step's unconditional jump. Chromie Time: the eligibility question resolves to "Yes - Choose
+# a Different Expansion" (bots sit in a Chromie Time era); the Wrath section's zone choice to Borean Tundra;
+# the Cataclysm section's "Return to Chromie" (the player then picks a zone guide by hand) to the guide's end,
+# where the runtime selects a zone guide; the Dragonflight section's Full Zones / Story Only choice to the
+# Story Only campaign. Every other `|confirm` is not compiled.
+JUMP_END = "<guide end>"            # a jump target: past the guide's last step (target_order JUMP_END_ORDER)
+JUMP_END_ORDER = 65535
+CONFIRM_NEXT_CHOICES = {
+    STARTER_PREFIX + "Chromie Time": {
+        ("Yes - Choose a Different Expansion", "Chromie_Time_Start"): "Chromie_Time_Start",
+        ("Borean Tundra", "Borean_Tundra"): "Borean_Tundra",
+        ("Click Here to Return to Chromie", "Chromie_Time_Start"): JUMP_END,
+        ("Story Only Guides",
+         "Leveling Guides\\Dragonflight (10-70)\\Story Campaigns\\Intro & The Waking Shores (Story Only)"):
+            "Leveling Guides\\Dragonflight (10-70)\\Story Campaigns\\Intro & The Waking Shores (Story Only)",
+    },
+}
+JUMP_UNRESOLVED = []     # (guide, faction, label) of every `|next` naming no label of its guide and no guide key
+JUMP_ROW_FOLD_DEPTH = 8
+
+
+def block_jump_lines(guide, lines, block_only, line_only, stats):
+    """Item 861: the `|next` jumps of one step block, in line order, labels unresolved:
+    [{on_complete, cond_rows (None = unconditional), target}]."""
+    out = []
+    choices = CONFIRM_NEXT_CHOICES.get(guide["guide"])
+    for i, s in enumerate(lines):
+        for nm in ZYP_NEXT_RE.finditer(s):
+            target = (nm.group(1) if nm.group(1) is not None else nm.group(2) or "").strip().replace("\\\\", "\\")
+            if not target:
+                continue
+            if ZYP_CONFIRM_RE.search(s):
+                chosen = choices.get((s.split("|", 1)[0].strip(), target)) if choices else None
+                if chosen is None:
+                    stats["jump_confirm_skipped"] += 1
+                    continue
+                stats["jump_confirm_choice"] += 1
+                out.append({"on_complete": 1, "cond_rows": None, "target": chosen})
+                continue
+            complete = [e.strip() for r, e in ZYP_INLINE_COND_RE.findall(s) if r == "complete" and e.strip()]
+            entry = bool(complete) and ZYP_OR_RE.search(s) is not None
+            exprs = [e for e in list(block_only) + list(line_only[i] if i < len(line_only) else ())
+                     + (complete if entry else []) if e]
+            rows = parse_condition(_and_text(exprs), {"quest_id": None}) if exprs else []
+            if any(r["kind"] == "never" for r in rows) and len({r["alt"] for r in rows}) == 1 \
+                    and all(r["kind"] == "never" for r in rows):
+                stats["jump_never"] += 1
+                continue
+            if entry and not rows:
+                entry = False            # an always-true `|complete`: the jump is the step's completion
+            out.append({"on_complete": 0 if entry else 1,
+                        "cond_rows": [{k: r.get(k) for k in COND_COLS} for r in rows] or None,
+                        "target": target})
+    return out
+
+
+def resolve_block_jumps(guide, block_jumps, block_rows, label_order, stats):
+    """Item 861: resolve each block's jumps (label -> step_order, a guide key stays a guide) and attach them,
+    ordinal-numbered, to every compiled row of their host step as `rec["jumps"]` (one shared list; the SQL
+    emitter writes it once, on the first emitted row).
+
+    A step that compiled no row cannot host a jump: a jump that targets it follows that step's own single
+    unconditional jump (the Dragonflight section's Story Only choice), and the step's own jumps move to the
+    nearest earlier step with rows as completion jumps (the bot falls through that step into it)."""
+    def resolve(target, depth=0):
+        if target == JUMP_END:
+            return ("order", JUMP_END_ORDER)
+        if target in label_order:
+            o = label_order[target]
+            js = block_jumps.get(o) or []
+            if not block_rows.get(o) and depth < JUMP_ROW_FOLD_DEPTH and len(js) == 1 \
+                    and js[0]["on_complete"] and not js[0]["cond_rows"]:
+                stats["jump_folded"] += 1
+                return resolve(js[0]["target"], depth + 1)
+            return ("order", o)
+        if "\\" in target:
+            return ("guide", target)
+        return None
+
+    hosted = defaultdict(list)
+    prev_rowed = None
+    for o in sorted(set(block_rows) | set(block_jumps)):
+        if block_rows.get(o):
+            prev_rowed = o
+        host = o if block_rows.get(o) else prev_rowed
+        for j in block_jumps.get(o) or ():
+            tgt = resolve(j["target"])
+            if tgt is None:
+                stats["jump_unresolved"] += 1
+                JUMP_UNRESOLVED.append((guide["guide"], guide.get("faction"), j["target"]))
+                continue
+            if host is None:
+                stats["jump_unhosted"] += 1
+                continue
+            if host != o:
+                stats["jump_hoisted"] += 1
+            hosted[host].append({
+                "on_complete": j["on_complete"] if host == o else 1,
+                "cond_rows": j["cond_rows"],
+                "target_order": tgt[1] if tgt[0] == "order" else None,
+                "target_guide": tgt[1] if tgt[0] == "guide" else None,
+                "label": j["target"],
+            })
+    for host, js in hosted.items():
+        for i, j in enumerate(js):
+            j["ord"] = i
+        for r in block_rows[host]:
+            r["jumps"] = js
+        stats["jumps"] += len(js)
+
+
+def jump_conditions(records, taken, emitted):
+    """Item 861: give each jump with a condition its `bot_condition` id (shared `taken`/`emitted` with the
+    steps' conditions) and return the INSERTs of the conditions not emitted yet."""
+    out, seen = [], set()
+    for r in records:
+        js = r.get("jumps")
+        if not js or id(js) in seen:
+            continue
+        seen.add(id(js))
+        for j in js:
+            j["cond_id"] = None
+            if j["cond_rows"]:
+                cid = condition_id(condition_key(j["cond_rows"]), taken)
+                j["cond_id"] = cid
+                if cid not in emitted:
+                    emitted.add(cid)
+                    out.append(condition_insert_sql("guide", cid, j["cond_rows"]))
+    return out
+
+
+def jumps_sql_lines(records):
+    """Item 861: `routes_jumps.sql` - the TRUNCATE, one `bot_guide_step_jump` INSERT per jump (on its host
+    step's first emitted row, `bot_guide_step.id` = the row's index in `records`) and the `accept_or` marks.
+
+    Kept out of routes.sql so an import against a DB without the table keeps working; written after
+    routes.sql, whose conditions carry the jumps' `cond_id`s (jump_conditions)."""
+    yield "-- generated by tools/guide-compiler/compile_guides.py\n"
+    yield "TRUNCATE TABLE bot_guide_step_jump;\n"
+    seen = set()
+    for i, r in enumerate(records):
+        js = r.get("jumps")
+        if not js or id(js) in seen:
+            continue
+        seen.add(id(js))
+        for j in js:
+            yield ("INSERT INTO bot_guide_step_jump (step_id,ord,on_complete,cond_id,target_order,target_guide,label) "
+                   "VALUES (%d,%d,%d,%s,%s,%s,%s);\n"
+                   % (i, j["ord"], j["on_complete"], sqlq(j.get("cond_id")), sqlq(j["target_order"]),
+                      sqlq(j["target_guide"]), sqlq(j["label"])))
+    ids = [i for i, r in enumerate(records) if r.get("accept_or")]
+    yield "UPDATE bot_guide_step SET accept_or = 0 WHERE accept_or <> 0;\n"
+    for k in range(0, len(ids), 1000):
+        yield "UPDATE bot_guide_step SET accept_or = 1 WHERE id IN (%s);\n" % ",".join(map(str, ids[k:k + 1000]))
+
+
+def jump_summary(records, known_guides):
+    """Item 861: the jump counts the compile prints - (rows, conditional, completion, same-guide,
+    other-guide, other-guide keys that name no compiled guide)."""
+    seen, rows, cond, done, same, other, unknown = set(), 0, 0, 0, 0, 0, []
+    for r in records:
+        js = r.get("jumps")
+        if not js or id(js) in seen:
+            continue
+        seen.add(id(js))
+        for j in js:
+            rows += 1
+            cond += 1 if j["cond_rows"] else 0
+            done += j["on_complete"]
+            if j["target_guide"]:
+                other += 1
+                if j["target_guide"] not in known_guides:
+                    unknown.append((r["guide"], j["target_guide"]))
+            else:
+                same += 1
+    return rows, cond, done, same, other, unknown
+
+
 def guide_next(record):
     """The guide's successor: its own `next`, else the NEXT_OVERRIDES entry for a zygor guide."""
     if record.get("next"):
@@ -5919,6 +6141,8 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     for r in records:
         if r.get("instance_map") is None:
             cond_sql += step_conditions(r, taken, emitted)
+    # Item 861: the jumps' conditions, same table and ids (their rows live in routes_jumps.sql).
+    cond_sql += jump_conditions(records, taken, emitted)
     for i, r in enumerate(records):
         yield step_insert_sql(i, r)
     yield from cond_sql
