@@ -88,5 +88,49 @@ def test_name_key(a, b):
     assert cg._object_name_key(a) == cg._object_name_key(b)
 
 
+MELITHAR = """step
+click Melithar's Stolen Bag##323+
+|tip They look like tan leather sacks on the ground around this area.
+collect 5 Melithar's Stolen Bags##46700 |q 28715/1 |goto Shadowglen/0 36.9,78.2
+"""
+
+LEVER = """step
+click Old Lever##600
+Pull the Lever |q 28800/1 |goto Shadowglen/0 40.0,70.0
+"""
+
+
+def _rows(body, chest_loot):
+    from collections import Counter
+    stats = Counter()
+    recs = cg.parse_zygor_steps({"source": "zygor", "guide": "G\\One"}, body, INDEX, stats, None, chest_loot)
+    return [r for r in recs if r["action"] in ("click", "collect")], stats
+
+
+def test_chest_click_feeding_collect_is_unbound():
+    rows, stats = _rows(MELITHAR, {195074: {46700}})
+    click, collect = rows
+    assert (click["gameobject_id"], click["quest_id"], click["objective_index"]) == (195074, 28715, 1)
+    assert not click.get("bound")
+    assert (collect["item_id"], collect["quest_id"]) == (46700, 28715)
+    assert stats["click_chest_unbound"] == 1
+
+
+def test_chest_click_stays_bound_when_loot_lacks_item():
+    rows, stats = _rows(MELITHAR, {195074: {9999}})
+    assert rows[0].get("bound")
+    assert stats["click_chest_unbound"] == 0
+
+
+def test_chest_click_stays_bound_without_chest_index():
+    rows, _ = _rows(MELITHAR, None)
+    assert rows[0].get("bound")
+
+
+def test_non_collect_block_click_stays_bound():
+    rows, _ = _rows(LEVER, {600: {46700}})
+    assert rows[0].get("bound") and rows[0]["quest_id"] == 28800
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
