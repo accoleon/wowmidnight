@@ -38,6 +38,9 @@ GATES: dict[str, tuple[str, int]] = {
     # block's `rest <pct>`, item 810). Lets a recovery rung tell "mounted, holding before a fight"
     # (recover) from "mounted, travelling" (natural regen is enough).
     "resting": ("bool", 0),
+    # Item 869: true while the bot's LFG run is held at its first gather (no pull opened yet) and the
+    # bot has not yet placed its party object (Refreshment Table / Soulwell) for the run.
+    "first_gather": ("bool", 0),
     "has_pet": ("bool", 0),
     # Item 344: the body reads `Args[0]` as a core `DispelType` and narrows the scan to it
     # (`HasDebuffOfType(bot, type)`) - the family filters its own *harmful* auras by type, so a bare

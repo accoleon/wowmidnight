@@ -17,6 +17,12 @@ include _shared/recovery.dsl
 # create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rung uses. Only
 # inside a rest (user 2026-10-27): the rest holds the bot still for the 3 s cast.
 when not in_combat and not is_moving and resting and enemies_within(15) == 0 and carries(healthstone) == 0 and knows(6201) and ready(6201) -> cast 6201 self
+#
+# Soulwell (roadmap item 869, 471 Phase 4b): at an LFG run's first gather, before the first pull,
+# create a Soulwell - 29893 (L47) places GO 303148 (party only), whose use-spell 34130 gives the
+# member a Healthstone 5512; the dungeon manager has each member take one. `first_gather` turns
+# false once this bot has placed its object for the run, so the well goes down once per run.
+when first_gather and not in_combat and not is_moving and enemies_within(15) == 0 and knows(29893) and ready(29893) -> cast 29893 self
 
 # Unending Resolve (<=30%)
 when ((in_combat and knows(104773)) and ready(104773)) and self_hp_pct <= 30 -> cast 104773
