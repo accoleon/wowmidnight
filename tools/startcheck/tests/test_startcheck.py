@@ -41,9 +41,11 @@ class FakeObserve:
     """script: list of position replies (last repeats); records every call."""
 
     def __init__(self, positions, create="Created bot '{n}' (guid Player-1-2) on game account X.",
-                 create_rc=0, quest="count(*)\n1\n", logs="a log line\n", logs_rc=0, turnin_rc=1, mode=None):
+                 create_rc=0, quest="count(*)\n1\n", events="1\t12:00:00\tGuide.step.open\t{}\n", events_rc=0,
+                 turnin="0\n", turnin_rc=0, mode=None):
         self.positions, self.create, self.create_rc = list(positions), create, create_rc
-        self.quest, self.logs, self.logs_rc, self.turnin_rc = quest, logs, logs_rc, turnin_rc
+        self.quest, self.events, self.events_rc = quest, events, events_rc
+        self.turnin, self.turnin_rc = turnin, turnin_rc
         self.mode, self.calls = mode, []
 
     def __call__(self, *args):
@@ -61,10 +63,10 @@ class FakeObserve:
             return 0, "ok"
         if args[0] == "db":
             return 0, self.quest
-        if args[0] == "logs":
-            if "count" in args:  # the turn-in line
-                return self.turnin_rc, f"{1 - self.turnin_rc}\tpattern\n"
-            return self.logs_rc, self.logs
+        if args[0] == "events":
+            if "'turned_in'" in args[1]:
+                return self.turnin_rc, self.turnin
+            return self.events_rc, self.events
         raise AssertionError(args)
 
     def lines(self):
@@ -121,21 +123,23 @@ def test_wrong_map_same_xy_fails():
     assert not res.ok
 
 
-def test_fail_prints_park_lines_and_uses_within():
-    park = "Bot 'Scx' has no guide route reachable from map 609 (level 8); parking\n"
-    fake = FakeObserve([POS.format(n="{n}", s="online", x=2400, y=-5600, m=609)], logs=park)
+def test_fail_prints_last_events_and_uses_within():
+    ev = '7\t12:00:01\tPool.logout.logout\t{"reason":"step_stopped"}\n'
+    fake = FakeObserve([POS.format(n="{n}", s="online", x=2400, y=-5600, m=609)], events=ev)
     res, clk = run(fake, case(within=35, poll=10))
     assert not res.ok and clk.t <= 35 and clk.sleeps == 3
-    assert res.guide_lines == [park.strip()]
-    assert any(c[0] == "logs" and "Bots.log" in c and "--since-boot" in c for c in fake.calls)
+    assert res.guide_lines == ['12:00:01 Pool.logout.logout {"reason":"step_stopped"}']
+    call = next(c for c in fake.calls if c[0] == "events" and "LIMIT 40" in c[1])
+    assert call[2].startswith("Sc")
+    assert not any(c[0] == "logs" for c in fake.calls)
 
 
-def test_log_read_no_match_is_not_a_failure():
+def test_no_events_or_no_store_is_not_a_failure():
     off = POS.format(n="{n}", s="online", x=2400, y=-5600, m=609)
-    res, _ = run(FakeObserve([off], logs="", logs_rc=1), case(within=5))
-    assert len(res.guide_lines) == 1 and res.guide_lines[0].startswith("(no Bots.log lines for Sc")
-    res, _ = run(FakeObserve([off], logs="observe: no such log", logs_rc=2), case(within=5))
-    assert res.guide_lines == ["(log read failed rc 2): observe: no such log"]
+    res, _ = run(FakeObserve([off], events=""), case(within=5))
+    assert len(res.guide_lines) == 1 and res.guide_lines[0].startswith("(no events for Sc")
+    res, _ = run(FakeObserve([off], events="no event log at /x", events_rc=2), case(within=5))
+    assert res.guide_lines == ["(event log read failed rc 2): no event log at /x"]
 
 
 def test_mode_reply_mismatch_is_infra_and_still_cleans_up():
@@ -165,21 +169,58 @@ def test_quest_required():
     assert res.ok and res.quest_done
 
 
-def test_quest_pass_by_turnin_line_off_target():
-    # the bot turned in and flew on to its next guide between polls: the turn-in line is the pass
+def test_quest_pass_by_turnin_event_off_target():
+    # the bot turned in and flew on to its next guide between polls: the turned_in event is the pass
     away = POS.format(n="{n}", s="online", x=-8344, y=642, m=0)
-    fake = FakeObserve([away], quest="count(*)\n0\n", turnin_rc=0)
+    fake = FakeObserve([away], quest="count(*)\n0\n", turnin="1\n")
     res, _ = run(fake, case(quest=58902))
     assert res.ok and res.quest_done and res.reason == "quest 58902 rewarded"
-    grep = next(c for c in fake.calls if c[0] == "logs" and "count" in c)[-1]
-    assert grep.startswith("Bot 'Sc") and grep.endswith(" turned in quest 58902 ")
-    assert not any(c[0] == "db" for c in fake.calls)  # the log line suffices
+    call = next(c for c in fake.calls if c[0] == "events" and "'turned_in'" in c[1])
+    assert call[2].startswith("Sc") and call[3] == 58902
+    assert not any(c[0] == "db" for c in fake.calls)  # the event suffices
 
 
 def test_quest_pass_by_db_row_off_target():
     away = POS.format(n="{n}", s="online", x=2400, y=-5600, m=609)
-    res, _ = run(FakeObserve([away], quest="count(*)\n1\n", turnin_rc=1), case(quest=58902))
+    res, _ = run(FakeObserve([away], quest="count(*)\n1\n", turnin="0\n"), case(quest=58902))
     assert res.ok and res.quest_done
+    # no event log (missing file / Level 0): the rewarded row still decides
+    res, _ = run(FakeObserve([away], quest="count(*)\n1\n", turnin="no event log", turnin_rc=2), case(quest=58902))
+    assert res.ok and res.quest_done
+
+
+# ---- the real event-log queries, against a store built like the server's ---------------------
+def make_store(path, rows):
+    import sqlite3
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.executescript("CREATE TABLE bot (guid INTEGER PRIMARY KEY, name TEXT NOT NULL);"
+                      "CREATE TABLE event (id INTEGER PRIMARY KEY, run_id INTEGER NOT NULL, t INTEGER NOT NULL, "
+                      "guid INTEGER, subsystem TEXT NOT NULL, feature TEXT NOT NULL, type TEXT NOT NULL, "
+                      "by TEXT NOT NULL, map INTEGER, x REAL, y REAL, z REAL, level INTEGER, payload TEXT NOT NULL, "
+                      "attempt_id INTEGER, trip_id INTEGER);"
+                      "INSERT INTO bot VALUES (1, 'Scabc'), (2, 'Other');")
+    con.executemany("INSERT INTO event (run_id, t, guid, subsystem, feature, type, by, payload) "
+                    "VALUES (1, ?, ?, ?, ?, ?, 'bot', ?)", rows)
+    con.commit()
+    con.close()
+
+
+def test_store_queries(tmp_path, monkeypatch):
+    monkeypatch.setenv("RUNTIME_ROOT", str(tmp_path))
+    db = tmp_path / "stacks" / "active" / "s1" / "logs" / "worldserver" / "bots-events.sqlite"
+    rows = [(1000 + i, 1, "Guide", "step", "open", f'{{"step":{i}}}') for i in range(45)]
+    rows += [(2000, 1, "Guide", "quest", "turned_in", '{"quest":58902,"entry":240}'),
+             (2001, 2, "Guide", "quest", "turned_in", '{"quest":12593,"entry":240}')]
+    make_store(db, rows)
+    obs = sc.Observe("s1")
+    assert sc.events_db("s1") == db
+    assert sc._quest_rewarded(obs, "SCABC", 58902) is True           # names compare case-insensitively
+    obs_db = lambda *a: (0, "count(*)\n0\n") if a[0] == "db" else obs(*a)
+    assert sc._quest_rewarded(obs_db, "Scabc", 12593) is False        # another bot's turn-in
+    lines = sc._guide_lines(obs, "Scabc")
+    assert len(lines) == 40 and "Guide.quest.turned_in" in lines[-1] and '{"step":6}' in lines[0]
+    assert sc._guide_lines(sc.Observe("nope"), "Scabc")[0].startswith("(event log read failed rc 2): no event log at")
 
 
 def test_json_line():
@@ -226,7 +267,6 @@ case "$2" in
       ".bots position"*) echo "Bot '$(echo $line | cut -d' ' -f3)' is online at (${FAKE_X:--8830}.0, 620.0, 94.0) map ${FAKE_MAP:-0}, orientation 1.00." ;;
       *) echo ok ;;
     esac ;;
-  logs) echo "Bot 'X' has no guide route reachable from map 609 (level 8); parking" ;;
   db) printf 'count(*)\n1\n' ;;
 esac
 """
@@ -242,8 +282,11 @@ def fake_env(tmp_path, monkeypatch):
 
 
 def test_cli_pass_and_fail_exit_codes(fake_env, monkeypatch):
+    monkeypatch.setenv("RUNTIME_ROOT", str(fake_env))
+    make_store(fake_env / "stacks" / "active" / "slice" / "logs" / "worldserver" / "bots-events.sqlite",
+               [(1000, 1, "Guide", "selection", "none", '{"why":"no guide route reachable from map 609"}')])
     args = ["slice", "--race", "34", "--class", "6", "--expect-map", "0", "--near", "-8800,630",
-            "--within", "1", "--poll", "0.1"]
+            "--within", "1", "--poll", "0.1", "--name", "Scabc"]
     r = CliRunner().invoke(sc.cli, args)
     assert r.exit_code == 0 and "PASS" in r.output, r.output
     monkeypatch.setitem(sc.local.env, "FAKE_MAP", "609")  # plumbum snapshots os.environ at import
