@@ -8,8 +8,8 @@
 Creates ONE bot with `.bots create`, stages it (`.bots mode NAME staged`: the auto-login pool neither caps
 nor sweeps it), logs it in and polls `.bots position`. It passes as soon as the bot stands on --expect-map
 within --radius yards (2D) of --near - or, with --quest, as soon as that quest is rewarded (the position is
-then reported, not required); it fails after --within seconds with the last position and the bot's lines
-from Bots.log. On exit the bot is logged out (its roster row disabled) and set back to `auto`. Everything goes through
+then reported, not required); it fails after --within seconds with the last position and the bot's last
+events from the stack's event log (`logs/worldserver/bots-events.sqlite`, read-only). On exit the bot is logged out (its roster row disabled) and set back to `auto`. Everything goes through
 `tools/observe/observe` (a docker-exec RA console, one line per call, so calls are strictly sequential).
 Exit 0 pass, 1 fail, 2 usage/infra error. Never deletes a character (logout only, unless --keep).
 """
@@ -20,6 +20,8 @@ import os
 import random
 import re
 import string
+import sqlite3
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -28,6 +30,8 @@ from pathlib import Path
 import click
 from plumbum import local
 
+HERE = Path(__file__).resolve()
+EVENT_FILE = Path("logs/worldserver/bots-events.sqlite")
 OBSERVE = Path(os.environ.get("STARTCHECK_OBSERVE") or Path(__file__).resolve().parents[1] / "observe" / "observe")
 
 # BotCommands.cpp HandleBotsPositionCommand (branch bots):
@@ -121,15 +125,45 @@ class Result:
         })
 
 
+def _main_checkout():
+    # A linked worktree has no logs/ or stacks/: resolve the main checkout through git's common dir.
+    out = subprocess.run(["git", "-C", str(HERE.parent), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                         capture_output=True, text=True)
+    return Path(out.stdout.strip()).parent if out.returncode == 0 and out.stdout.strip() else HERE.parents[2]
+
+
+def events_db(target):
+    """The stack's event log: live `logs/worldserver/`, a slice `stacks/active/<slice>/logs/worldserver/`."""
+    if target == "live":
+        return _main_checkout() / EVENT_FILE
+    root = Path(os.environ["RUNTIME_ROOT"]) if os.environ.get("RUNTIME_ROOT") else _main_checkout().parent / "wowmidnight-runtime"
+    return root / "stacks" / "active" / target / EVENT_FILE
+
+
 class Observe:
-    """The runner seam: `__call__(*args) -> (rc, text)`. Tests inject a fake with the same shape."""
+    """The runner seam: `__call__(*args) -> (rc, text)`. Tests inject a fake with the same shape.
+    `("events", sql, *params)` is a read-only query of the stack's event log: rows tab-separated, rc 2 when the
+    file is missing or the query fails."""
 
     def __init__(self, target, exe=None):
         self.target, self.exe = target, str(exe or OBSERVE)
 
     def __call__(self, *args):
+        if args[0] == "events":
+            return self._events(args[1], args[2:])
         rc, out, err = local[self.exe][self.target, *args].run(retcode=None)
         return rc, out + err
+
+    def _events(self, sql, params):
+        path = events_db(self.target)
+        if not path.is_file():
+            return 2, f"no event log at {path}"
+        try:
+            with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=5) as con:
+                rows = con.execute(sql, params).fetchall()
+        except sqlite3.Error as e:
+            return 2, f"event log query failed: {e}"
+        return 0, "".join("\t".join("" if v is None else str(v) for v in r) + "\n" for r in rows)
 
 
 def _console(obs, line, wait=20):
@@ -144,12 +178,18 @@ def _set_mode(obs, name, mode):
         raise InfraError(f"mode {mode} failed (rc {rc}): {text}")
 
 
+_TURNED_IN_SQL = ("SELECT COUNT(*) FROM event e JOIN bot b USING (guid) WHERE b.name = ? COLLATE NOCASE "
+                  "AND e.subsystem = 'Guide' AND e.feature = 'quest' AND e.type = 'turned_in' "
+                  "AND json_extract(e.payload, '$.quest') = ?")
+_LAST_EVENTS_SQL = ("SELECT * FROM (SELECT e.id, strftime('%H:%M:%S', e.t / 1000.0, 'unixepoch'), "
+                    "e.subsystem || '.' || e.feature || '.' || e.type, e.payload FROM event e JOIN bot b USING (guid) "
+                    "WHERE b.name = ? COLLATE NOCASE ORDER BY e.t DESC, e.id DESC LIMIT 40) ORDER BY 1")
+
+
 def _quest_rewarded(obs, name, quest):
-    """The Bots.log turn-in line (immediate), else the rewarded row (written only at a character save)."""
-    # BotQuestMgr.cpp: "Bot '{}' turned in quest {} (quest level ..." / "... quest {} at gameobject ..."
-    rc, _ = obs("logs", "--log", "Bots.log", "--since-boot", "--match", "count",
-                "--grep", f"Bot '{name}' turned in quest {int(quest)} ")
-    if rc == 0:
+    """The `Guide.quest.turned_in` event (immediate), else the rewarded row (written only at a character save)."""
+    rc, text = obs("events", _TURNED_IN_SQL, name, int(quest))
+    if rc == 0 and text.strip().isdigit() and int(text.strip()) > 0:
         return True
     sql = (f"select count(*) from character_queststatus_rewarded q join characters c on c.guid = q.guid "
            f"where c.name = '{name}' and q.quest = {int(quest)}")
@@ -161,13 +201,16 @@ def _quest_rewarded(obs, name, quest):
 
 
 def _guide_lines(obs, name):
-    """The bot's last 40 Bots.log lines this boot; observe exits 1 when the grep matched nothing."""
-    rc, text = obs("logs", "--log", "Bots.log", "--since-boot", "--grep", f"'{name}'", "--lines", "40")
-    if rc == 0:
-        return [ln.rstrip() for ln in text.splitlines() if ln.strip()]
-    if rc == 1:
-        return [f"(no Bots.log lines for {name})"]
-    return [f"(log read failed rc {rc}): {text.strip()[:200]}"]
+    """The bot's last 40 events (UTC time, event, payload) from the stack's event log."""
+    rc, text = obs("events", _LAST_EVENTS_SQL, name)
+    if rc != 0:
+        return [f"(event log read failed rc {rc}): {text.strip()[:200]}"]
+    lines = []
+    for row in text.splitlines():
+        f = row.split("\t", 3)
+        if len(f) == 4:
+            lines.append(f"{f[1]} {f[2]} {f[3]}")
+    return lines or [f"(no events for {name}; Bot.EventLog.Level 0?)"]
 
 
 def _where(pos):
@@ -284,7 +327,7 @@ def cli():
 @click.option("--within", type=float, default=120, show_default=True, help="seconds before FAIL")
 @click.option("--name", default=None, help="bot name (default: sc<race><class><random letters>)")
 @click.option("--quest", type=int, default=None,
-              help="pass when this quest is rewarded (Bots.log turn-in line or character_queststatus_rewarded), wherever the bot is")
+              help="pass when this quest is rewarded (its Guide.quest.turned_in event or character_queststatus_rewarded), wherever the bot is")
 @_apply(_common)
 def check(target, race, cls, expect_map, near, radius, within, name, quest, poll, keep, as_json):
     """Create a bot of RACE/CLASS on TARGET and wait for it to land (default command)."""
