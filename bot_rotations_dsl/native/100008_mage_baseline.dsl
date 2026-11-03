@@ -14,6 +14,12 @@ include _shared/recovery.dsl
 # the recovery rungs above then use it. Only inside a rest (user 2026-10-27): the rest holds the bot
 # still for the 3 s cast.
 when not in_combat and not is_moving and resting and enemies_within(15) == 0 and (carries(food) == 0 or carries(drink) == 0) and knows(190336) and ready(190336) -> cast 190336 self
+#
+# Party table (roadmap item 869, 471 Phase 4b): at an LFG run's first gather, before the first pull,
+# place the Refreshment Table - in a group 190336 casts 167145 (GO 233282, 50 charges, party only),
+# and the dungeon manager has each member take its Conjured Mana Bun 113509 from it. `first_gather`
+# turns false once this bot has placed its object for the run, so the table goes down once per run.
+when first_gather and not in_combat and not is_moving and enemies_within(15) == 0 and knows(190336) and ready(190336) -> cast 190336 self
 
 # step 0: 319836 Fire Blast
 when knows(319836) and self_level >= 2 and ready(319836) and in_combat and not own_aura_up(319836) and not weapon_imbued(319836) and not poison_class_up(319836) and not heal_not_needed(319836) and not dot_still_running(319836) -> cast 319836
