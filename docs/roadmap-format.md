@@ -257,8 +257,9 @@ one without a plan lands straight to `verified`. Written in the grilling with
 `vplan set N --verdict V --file F` after the user confirms the whole plan; `vplan check` is the format rule (an
 "expected" always; `auto` also needs numbered `1.` steps, each with its own command, fenced or backticked, and its own
 `Expected: …` text - checked with the queue drainer's own parser, `tools/lib/vplan_steps.py`, which runs each step's
-first command and judges its output against that step's expected text alone; the live watch is not a step, the
-drainer runs it before the plan); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
+first command and judges its output against that step's expected text alone - a step past its 600 s timeout fails,
+a nonzero exit goes to the judge with its exit code, and only an exit-0 step's own output is matched against the
+expected backtick spans; the live watch is not a step, the drainer runs it before the plan); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
 The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
 `user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.

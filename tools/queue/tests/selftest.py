@@ -246,6 +246,22 @@ def auto_vplan():
     s3.drain()
     expect(s3.lifecycle(1) == "auto-verify-failed", s3.lifecycle(1))
     s3.done()
+    # a step that times out FAILs, even when its own command text holds the expected span
+    s4 = Scenario("auto-timeout")
+    s4.item(1, {"a.txt": "a\n"}, plan="1. Run `sleep 5; echo PASS bot=1`. Expected: `PASS bot=` in the output.\n")
+    expect(s4.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s4.drain(WOW_QUEUE_STEP_TIMEOUT="1")
+    expect(s4.lifecycle(1) == "auto-verify-failed", f"timed-out step left the item {s4.lifecycle(1)}")
+    expect(not s4.lines("claude"), "a timed-out step went to the judge")
+    s4.done()
+    # a nonzero exit with the span in its real output is never passed mechanically: the judge sees the rc
+    s5 = Scenario("auto-nonzero")
+    s5.item(1, {"a.txt": "a\n"}, plan="1. Run `echo PASS bot=1; exit 3`. Expected: `PASS bot=` in the output.\n")
+    expect(s5.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s5.drain()
+    claude = s5.lines("claude")
+    expect(len(claude) == 1 and "(exit 3)" in claude[0], f"nonzero step not judged with its rc: {claude}")
+    s5.done()
     s.done()
 
 
