@@ -280,11 +280,14 @@ def load_routes(path: str) -> List[Pair]:
                 continue
             record = json.loads(line)
             name = str(record.get("route") or record.get("guide") or "route")
-            map_id = int(record.get("map") or record.get("map_id"))
+            map_value = record["map"] if record.get("map") is not None else record.get("map_id")
+            if map_value is None:
+                raise ValueError(f"{path}:{number}: no map or map_id")
+            map_id = int(map_value)
             steps: Sequence[dict]
             if "points" in record:
                 steps = [
-                    point if isinstance(point, dict) else {"x": point[0], "y": point[1], "z": point[2]}
+                    point if isinstance(point, dict) else {"x": point[0], "y": point[1], "z": point[2] if len(point) > 2 else None}
                     for point in record["points"]
                 ]
                 order_base = 0
