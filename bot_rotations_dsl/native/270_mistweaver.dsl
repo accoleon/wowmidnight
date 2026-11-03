@@ -28,8 +28,6 @@ when knows(124682) and self_level >= 10 and ready(124682) and in_combat and not 
 when knows(116670) and self_level >= 4 and ready(116670) and count(party_members, hp_pct <= 80) >= 2 and target_hp_pct <= 80 -> cast 116670 party_member
 # step 6: 322109 Touch of Death
 when knows(322109) and self_level >= 10 and ready(322109) and in_combat and not own_aura_up(322109) and not weapon_imbued(322109) and not poison_class_up(322109) and not heal_not_needed(322109) and not dot_still_running(322109) -> cast 322109
-# step 7: 117952 Crackling Jade Lightning
-when knows(117952) and self_level >= 10 and ready(117952) and in_combat and not own_aura_up(117952) and not weapon_imbued(117952) and not poison_class_up(117952) and not heal_not_needed(117952) and not dot_still_running(117952) -> cast 117952
 # step 8: 388193 Jadefire Stomp
 when knows(388193) and self_level >= 10 and ready(388193) and in_combat and not own_aura_up(388193) and not weapon_imbued(388193) and not poison_class_up(388193) and not heal_not_needed(388193) and not dot_still_running(388193) -> cast 388193
 # step 9: 107428 Rising Sun Kick
