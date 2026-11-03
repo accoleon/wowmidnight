@@ -20,6 +20,7 @@ dev-tools/nav-links/bin/nav-links --links FILE.sql|FILE.json --report
 dev-tools/nav-links/bin/nav-links --routes FILE.jsonl --report
 dev-tools/nav-links/bin/nav-links --links FILE.sql --json         # machine-readable
 dev-tools/nav-links/bin/nav-links --routes FILE.jsonl --validate  # exit 1 on a bad pair
+dev-tools/nav-links/bin/nav-links --offmesh --map 1481          # off-mesh links built into the tiles
 # the write half: a validated set -> a characters-DB data migration
 NAME=$(tools/sql-migration/wow-sql-migration next --db characters --stream local --slug bot_nav_link | head -1)
 dev-tools/nav-links/bin/nav-links --links FILE.sql --write local_sql_fixes/characters/$NAME
@@ -32,6 +33,7 @@ sample the cost table below reports on).
 |---|---|
 | `--links FILE` | candidate link rows: a `.sql` `INSERT` dump or a `.json` array in the shape of the reference's `playerbot_nav_links` (`third-party-cores/Voidspark/sql/playerbot_v2/auxiliary/0003_nav_links.sql`): `map_id, from_x/y/z, to_x/y/z, radius, bidirectional, kind, comment, verified, created_by` |
 | `--routes FILE` | proposed routes as `.jsonl`, world coordinates: `{"route", "map", "points": [[x,y,z], …]}` or one step per line `{"route", "order", "map", "x", "y", "z"}` (no `z` is allowed; it is reported as a height-ambiguous anchor). Consecutive points of a route are the pairs validated |
+| `--offmesh` | list the off-mesh links built into `--map`'s tiles (`links <map>: <n>`, then one row each: tile, kind by NavArea - 7 `jump`, 6 `drop`, 5 `glide`, else `area<n>` - direction, world from/to, radius, poly flags; `--json` for the rows). Read-only |
 | `--mmaps DIR` | mmap directory (default `data/mmaps`) |
 | `--map N`, `--limit N` | restrict the set |
 | `--cap N` | polygon cap per pair; **the maximum is 74**, and a larger value is refused (see below) |

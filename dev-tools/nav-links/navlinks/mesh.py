@@ -58,7 +58,10 @@ DT_POLY_SIZE = 32  # firstLink + verts[6] + neis[6] + flags + 2 bytes
 DT_LINK_SIZE = 16  # DT_POLYREF64: dtPolyRef is 8 bytes
 DT_POLY_DETAIL_SIZE = 12  # dtAlign4(sizeof(dtPolyDetail)=10)
 DT_BV_NODE_SIZE = 16
-DT_OFFMESH_CON_SIZE = 32
+DT_OFFMESH_CON_SIZE = 36  # pos[6], rad, poly (u16), flags, side, userId (u32)
+DT_OFFMESH_CON_BIDIR = 1  # DetourNavMesh.h DT_OFFMESH_CON_BIDIR
+# Off-mesh link kinds by NavArea (the bots link file's area field).
+OFFMESH_KINDS = {7: "jump", 6: "drop", 5: "glide"}
 
 # DetourNavMesh.cpp:1069-1085 `getNeighbourTilesAt`.
 TILE_DIRS: Dict[int, Tuple[int, int]] = {
@@ -303,6 +306,51 @@ def read_tile(path: str, keep_payload: bool = False) -> Tuple[Dict[str, int], Op
             f"link={header['max_link_count']})"
         )
     return header, (payload if keep_payload else None)
+
+
+def read_offmesh(path: str) -> List[Dict[str, object]]:
+    """The off-mesh connections stored in one `.mmtile`, in world coordinates.
+
+    Each connection owns the polygon `offmesh_base + i`; its area (the link kind)
+    and flags are read from that polygon.
+    """
+    header, payload = read_tile(path, keep_payload=True)
+    count = header["offmesh_con_count"]
+    if not count or payload is None:
+        return []
+    poly_offset = MESH_HEADER_SIZE + _align4(12 * header["vert_count"])
+    offset = (
+        poly_offset
+        + _align4(DT_POLY_SIZE * header["poly_count"])
+        + _align4(DT_LINK_SIZE * header["max_link_count"])
+        + _align4(DT_POLY_DETAIL_SIZE * header["detail_mesh_count"])
+        + _align4(12 * header["detail_vert_count"])
+        + _align4(4 * header["detail_tri_count"])
+        + _align4(DT_BV_NODE_SIZE * header["bv_node_count"])
+    )
+    links: List[Dict[str, object]] = []
+    for i in range(count):
+        base = offset + DT_OFFMESH_CON_SIZE * i
+        pos = struct.unpack_from("<6f", payload, base)
+        rad, poly, con_flags, side, user_id = struct.unpack_from("<fHBBI", payload, base + 24)
+        poly_base = poly_offset + DT_POLY_SIZE * poly
+        poly_flags = struct.unpack_from("<H", payload, poly_base + 28)[0]
+        area = struct.unpack_from("<B", payload, poly_base + 31)[0] & 0x3F
+        links.append(
+            {
+                "tile": (header["x"], header["y"]),
+                "from": recast_to_world(pos[0:3]),
+                "to": recast_to_world(pos[3:6]),
+                "radius": rad,
+                "area": area,
+                "kind": OFFMESH_KINDS.get(area, f"area{area}"),
+                "flags": poly_flags,
+                "bidirectional": bool(con_flags & DT_OFFMESH_CON_BIDIR),
+                "side": side,
+                "user_id": user_id,
+            }
+        )
+    return links
 
 
 def _decode_tile(header: Dict[str, int], payload: bytes, ref: TileRef) -> Tile:

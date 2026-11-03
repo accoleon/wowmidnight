@@ -531,5 +531,78 @@ class ReportWritesNothingTest(unittest.TestCase):
                 os.chdir(previous)
 
 
+class OffMeshTest(unittest.TestCase):
+    """`read_offmesh` / `--offmesh` against a synthetic one-link tile (no shipped tile has links)."""
+
+    @staticmethod
+    def _tile_bytes(area: int, bidir: bool) -> bytes:
+        import struct
+
+        # dtMeshHeader: 2 verts, 1 off-mesh polygon (index 0), 1 connection, nothing else.
+        header = struct.pack("<6i", mesh.DT_NAVMESH_MAGIC, mesh.DT_NAVMESH_VERSION, 5, 5, 0, 0)
+        header += struct.pack("<4i", 1, 2, 0, 0)  # polys, verts, links, detail meshes
+        header += struct.pack("<5i", 0, 0, 0, 1, 0)  # detail verts/tris, bv, offmesh count, base
+        header += struct.pack("<3f", 0.0, 0.0, 0.0)  # walkable height/radius/climb
+        header += struct.pack("<3f", 0.0, 0.0, 0.0) + struct.pack("<3f", 1.0, 1.0, 1.0)
+        header += struct.pack("<f", 0.0)  # bvQuantFactor
+        header = header.ljust(mesh.MESH_HEADER_SIZE, b"\0")
+        # world from (1175, 3203, 51.4) to (1094.2, 3186.1, 28.8) -> recast (y, z, x)
+        src = mesh.world_to_recast((1175.0, 3203.0, 51.4))
+        dst = mesh.world_to_recast((1094.2, 3186.1, 28.8))
+        verts = struct.pack("<6f", *src, *dst)
+        flags = 1 << (11 - area)
+        poly = struct.pack("<I6H6HHBB", 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, flags, 2, area | (1 << 6))
+        con = struct.pack("<6f", *src, *dst) + struct.pack("<fHBBI", 2.0, 0, 1 if bidir else 0, 0xFF, 876)
+        payload = header + verts + poly + con
+        tile_header = struct.pack("<4I", mesh.MMAP_MAGIC, mesh.DT_NAVMESH_VERSION, mesh.MMAP_VERSION, len(payload))
+        return tile_header + b"\0\0\0\0" + payload
+
+    def test_reads_link_kind_direction_and_world_points(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "1481_05_05.mmtile")
+            Path(path).write_bytes(self._tile_bytes(area=5, bidir=False))
+            links = mesh.read_offmesh(path)
+            self.assertEqual(len(links), 1)
+            link = links[0]
+            self.assertEqual(link["kind"], "glide")
+            self.assertFalse(link["bidirectional"])
+            self.assertEqual(link["flags"], 0x40)
+            self.assertEqual(link["user_id"], 876)
+            for got, want in zip(link["from"], (1175.0, 3203.0, 51.4)):
+                self.assertAlmostEqual(got, want, places=3)
+            for got, want in zip(link["to"], (1094.2, 3186.1, 28.8)):
+                self.assertAlmostEqual(got, want, places=3)
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = main(["--offmesh", "--map", "1481", "--mmaps", tmp])
+            self.assertEqual(code, 0)
+            self.assertIn("links 1481: 1", out.getvalue())
+            self.assertIn("glide  one-way", out.getvalue())
+
+    def test_offmesh_needs_map(self) -> None:
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            main(["--offmesh"])
+
+
+class RoutesLoaderTest(unittest.TestCase):
+    def test_map_zero_and_zless_array_point(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "r.jsonl")
+            Path(path).write_text(
+                json.dumps({"route": "a", "map": 0, "points": [[-9800.0, -930.0, 46.0], [-9788.0, -933.0]]}) + "\n"
+            )
+            pairs = candidates.load_routes(path)
+            self.assertEqual(len(pairs), 1)
+            self.assertEqual(pairs[0].map_id, 0)
+            self.assertFalse(pairs[0].end_z_known)
+
+    def test_missing_map_is_named(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "r.jsonl")
+            Path(path).write_text(json.dumps({"route": "a", "points": [[1, 2, 3], [4, 5, 6]]}) + "\n")
+            with self.assertRaisesRegex(ValueError, "no map or map_id"):
+                candidates.load_routes(path)
+
+
 if __name__ == "__main__":
     unittest.main()

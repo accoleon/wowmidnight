@@ -81,6 +81,11 @@ def _build_parser() -> argparse.ArgumentParser:
         help="candidate link rows (.sql INSERT dump or .json array)",
     )
     source.add_argument(
+        "--offmesh",
+        action="store_true",
+        help="list the off-mesh links built into the tiles of --map (read-only)",
+    )
+    source.add_argument(
         "--routes",
         metavar="FILE",
         help="proposed routes as .jsonl (ordered world-space waypoints)",
@@ -283,9 +288,37 @@ def _write_set(rows: List[Dict[str, object]], args: argparse.Namespace) -> int:
     return 0
 
 
+def _list_offmesh(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    """`--offmesh --map N`: every off-mesh link in map N's tiles, read from the mmaps."""
+    if args.map is None:
+        parser.error("--offmesh needs --map N")
+    tiles = sorted(Path(args.mmaps).glob(f"{args.map:04d}_*.mmtile"))
+    if not tiles:
+        print(f"no tiles for map {args.map} under {args.mmaps}", file=sys.stderr)
+        return 2
+    links: List[Dict[str, object]] = []
+    for tile in tiles:
+        links.extend(mesh.read_offmesh(str(tile)))
+    if args.json:
+        print(json.dumps({"map_id": args.map, "links": links}, indent=2))
+        return 0
+    print(f"links {args.map}: {len(links)}")
+    for link in links:
+        f, t = link["from"], link["to"]
+        print(
+            f"  tile {link['tile'][0]},{link['tile'][1]}  {link['kind']:<6} "
+            f"{'both' if link['bidirectional'] else 'one-way'}  "
+            f"({f[0]:.2f}, {f[1]:.2f}, {f[2]:.2f}) -> ({t[0]:.2f}, {t[1]:.2f}, {t[2]:.2f})  "
+            f"radius {link['radius']:.1f}  flags {link['flags']:#x}"
+        )
+    return 0
+
+
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    if args.offmesh:
+        return _list_offmesh(args, parser)
     if args.cap > mesh.CORE_POLY_CAP:
         parser.error(
             f"--cap {args.cap} exceeds the core's MAX_PATH_LENGTH "
