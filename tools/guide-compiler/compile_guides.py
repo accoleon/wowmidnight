@@ -370,9 +370,12 @@ def parse_zygor_file(path):
                 GUIDE_META_CLASS[name] = _cls
                 break
         # Item 743: the guide's own `condition_valid` (the Zygor viewer hides a guide whose test fails).
+        # A title registered by more than one faction-guarded file carries one test per faction;
+        # `meta_valid_text` combines them.
         valid_m = ZYP_META_VALID_RE.search(meta)
-        if valid_m:
-            GUIDE_META_VALID.setdefault(name, valid_m.group(1).strip())
+        GUIDE_META_VALID_BY_FILE.setdefault(name, {}).setdefault(
+            zygor_file_faction(txt), valid_m.group(1).strip() if valid_m else None)
+        GUIDE_META_VALID[name] = meta_valid_text(GUIDE_META_VALID_BY_FILE[name])
         mapid_m = re.search(r"\bmapid\s*=\s*(\d+)", meta)
         lfgid_m = re.search(r"\blfgid\s*=\s*(\d+)", meta)
         cond_m = re.search(r"level\s*>=\s*(\d+)\s+and\s+level\s*<=\s*(\d+)", meta)
@@ -2474,6 +2477,30 @@ RACE_NAMES = {
 # Item 743: `condition_valid=function() return <expr> end,` of a guide header.
 ZYP_META_VALID_RE = re.compile(r"\bcondition_valid\s*=\s*function\s*\(\s*\)\s*(.*?)\bend\s*,", re.S)
 GUIDE_META_VALID = {}   # guide key -> its `condition_valid` text
+GUIDE_META_VALID_BY_FILE = {}   # guide key -> {file faction guard or None: `condition_valid` text or None}
+ZYP_RETURN_EXPR_RE = re.compile(r"^return\s+(.*)$", re.S)
+
+
+def meta_valid_text(by_faction):
+    """One `condition_valid` text for a guide title from its per-file-faction texts.
+
+    A file guarded by `UnitFactionGroup` registers its copy for that faction only, so the title is
+    valid for a bot when its own faction's copy is: `return (alliance and (A)) or (horde and (B))`.
+    A copy with no `condition_valid` is always valid for its faction. One copy, a copy with no faction
+    guard, or a text that is not a single `return <expr>` keeps the first copy's text."""
+    texts = list(by_faction.values())
+    if len(by_faction) == 1 or None in by_faction or len(set(texts)) == 1:
+        return texts[0]
+    alts = []
+    for faction, text in sorted(by_faction.items()):
+        if text is None:
+            alts.append(faction.lower())
+            continue
+        m = ZYP_RETURN_EXPR_RE.match(text)
+        if not m or "return" in m.group(1):
+            return texts[0]
+        alts.append("(%s and (%s))" % (faction.lower(), m.group(1).strip()))
+    return "return " + " or ".join(alts)
 GUIDE_META_CLASS = {}   # guide key -> the class its own `condition_valid` names (the `meta` marker)
 # The key's folders use the DISPLAY spelling (`...\Death Knight\...`) while `raceclass()` uses the token
 # (`DeathKnight`), so the segment test compares without spaces. That was four of the five oracle misses.
