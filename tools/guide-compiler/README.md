@@ -208,6 +208,26 @@ binds them instead of emitting each line as its own row:
 The compile summary prints the bound rows, the dropped `|q` rows and the rows with
 `respawn_s`.
 
+
+## bot_guide_step_jump and accept_or
+
+Zygor's intra-guide jumps and `|or` accept groups. Each step line's `|next "<label>"` / `|next "<guide key>"`
+becomes a jump on the step's first row: a `|complete <expr> |or |next` line is checked on step entry and every
+skip pass (`on_complete` 0, condition = the expression and the line's/block's `only if`); every other `|next`
+fires when the step completes (`on_complete` 1). `|confirm` choices are not compiled except the
+`CONFIRM_NEXT_CHOICES` table (Chromie Time: eligibility -> "Yes - Choose a Different Expansion", the Wrath zone
+choice -> Borean Tundra, the Cataclysm "Return to Chromie" -> the guide's end, the Dragonflight section -> the
+Story Only campaign). A row-less step's jumps fold into the jumps that target it and move to the nearest earlier
+step with rows. The accept rows of a step with two or more `accept ... |or` lines (the `'|accept` / `|accept`
+alternative lines included) get `accept_or = 1`.
+
+`--sql` writes them to `routes_jumps.sql` (not `routes.sql`; the jumps' conditions are `bot_condition` rows in
+`routes.sql`): `TRUNCATE TABLE bot_guide_step_jump;`, one INSERT per jump and the `accept_or` UPDATEs.
+`import-routes.sh` imports it only where the table exists and prints `jump rows: N imported, M in
+routes_jumps.sql`. The compile prints `jumps: N row(s) (...)`, `jumps with an unresolved label: K` and one
+line per unresolved label. Schema: `sql/updates/characters/master/2026_11_03_01_characters_bot_guide_step_jump.sql`
+in the framework tree.
+
 ## bot_guide_step_point
 
 Hunt points: where else a bound row's targets stand. A zygor point comes from the step block's "find more

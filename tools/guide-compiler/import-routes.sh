@@ -27,6 +27,7 @@ container="${DB_CONTAINER:-wowmidnight-db}"
 db="${DB_NAME:-characters}"
 routes="$out/routes.sql"
 points="$out/routes_points.sql"
+jumps="$out/routes_jumps.sql"
 
 do_compile=0
 do_check=0
@@ -49,6 +50,7 @@ if [ "$do_check" = 1 ]; then
     echo "bot_guide_step rows: $(count_rows bot_guide_step)"
     echo "bot_instance_route rows: $(count_rows bot_instance_route)"
     echo "bot_guide_step_point rows: $(count_rows bot_guide_step_point)"
+    echo "bot_guide_step_jump rows: $(count_rows bot_guide_step_jump)"
     exit 0
 fi
 
@@ -109,6 +111,25 @@ if [ -s "$points" ]; then
         } | dbq -i "$container" "$db"
     else
         echo "skipped $(basename "$points"): $db has no bot_guide_step_point table"
+    fi
+fi
+
+# 3c. Item 861: the step jumps and the |or accept marks (routes_jumps.sql) only where the target DB has the
+#     table (the worldserver's updater creates it); the printed counts are the file's and the table's.
+if [ -s "$jumps" ]; then
+    has_jumps="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db' AND table_name='bot_guide_step_jump';" 2>/dev/null || echo 0)"
+    if [ "$has_jumps" = 1 ]; then
+        echo "importing $(basename "$jumps") ($(du -h "$jumps" | cut -f1))..."
+        {
+            echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"
+            cat "$jumps"
+            echo "COMMIT;"
+        } | dbq -i "$container" "$db"
+        file_jumps="$(grep -c '^INSERT INTO bot_guide_step_jump ' "$jumps" || true)"
+        echo "jump rows: $(count_rows bot_guide_step_jump) imported, $file_jumps in $(basename "$jumps")"
+        echo "accept |or rows: $(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.bot_guide_step WHERE accept_or <> 0;" 2>/dev/null || echo 0)"
+    else
+        echo "skipped $(basename "$jumps"): $db has no bot_guide_step_jump table"
     fi
 fi
 
