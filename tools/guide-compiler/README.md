@@ -375,6 +375,27 @@ it was - flagged `npc_id_marker_ambiguous`, counted on stdout
 decoy. Until the next import, the live rows of this shape are held by
 `local_sql_fixes/characters/2026_09_29_81_characters_bot_guide_step_decoy_kill_ids.sql`.
 
+**A kill/mob line can name an entry no map spawns while the quest's own objective creature
+does: `kill-id-overrides.tsv` repoints it.** `kill 6 Crazed Leper Gnome##46391 |q 27670/1`:
+46391 is a `KillCredit1` alias with 0 spawns, the objective creature 46363 (same name) has 40, and the
+bot hunts only `step.NpcId`. `kill-id-overrides.tsv` is hand-kept, read like `zone-map-overrides.tsv`
+(columns: guide glob, quest id, objective index, zygor npc, our npc, reason). A matching kill/mob row
+gets `npc_id` = our npc and keeps the Zygor id as `npc_id_zygor`; stdout says
+`kill ids repointed by kill-id-overrides.tsv: N` and prints an unused line as `STALE kill-id override`.
+A line rewrites one row, so a step that compiles to two rows takes two lines.
+Its rows are **hand-checked, not derived**. A line is added only when all four hold:
+
+1. the Zygor npc has 0 spawns and the candidate spawns (the candidate is the quest objective's creature
+   when it spawns, else the spawned creature whose `KillCredit1/2` is that objective);
+2. the candidate's `creature_template.name` equals the Zygor npc's name (and the Zygor line's text);
+3. the candidate spawns on the row's map within 300 yd of the row's own point;
+4. RXP's line for that quest/objective, if RXP has the quest, names the same creature.
+
+Two candidates that both pass with no single nearest count as a failure. A row that fails a test gets no
+line; it is a `#unchecked:<test>` line in the same file (not an override) and `coverage.txt` lists it as
+`kill_id_unchecked:<test>` for a follow-up. The candidate query is in the file's git history
+(`git log -- tools/guide-compiler/kill-id-overrides.tsv`).
+
 **`guide_text` is the guide's own line, for the run's chat.**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
 `|grouprole`, the colour codes), a kill line's leading count and its `##` suffix,

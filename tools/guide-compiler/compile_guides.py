@@ -2249,6 +2249,9 @@ def coverage_report(db_cmd, records, out_path):
                  f"ScriptName/LootID marker): {len(tied)} step(s), {len(tied_names)} distinct (name, map)"
                  + (": " + ", ".join(tied_names[:20]) + (" …" if len(tied_names) > 20 else "")
                     if tied_names else ""))
+    # The rows kill-id-overrides.tsv checked and refused (`#unchecked:<test>` lines): named for a follow-up.
+    for test, guide, quest, obj, npc, note in load_kill_overrides()[1]:
+        lines.append(f"kill_id_unchecked:{test}\t{guide}\t{quest}/{obj}\t{npc}\t{note}")
     flagged = [r for r in records if r.get("npc_id_unspawned")]
     flag_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in flagged})
     lines.append(f"kill steps kept on an unspawned entry (flagged, not guessed): {len(flagged)} step(s), "
@@ -2830,6 +2833,69 @@ def load_zone_overrides(path=ZONE_OVERRIDES_FILE):
             rows.append((cols[0].strip(), cols[1].strip(), floor, int(cols[3]),
                          cols[4].strip() if len(cols) > 4 else ""))
     return rows
+
+
+KILL_OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "kill-id-overrides.tsv")
+
+
+def load_kill_overrides(path=KILL_OVERRIDES_FILE):
+    """`([(guide_glob, quest, objective, zygor_npc, our_npc, reason)], [(test, guide, quest, objective, npc, note)])`.
+
+    The second list is the `#unchecked:<test>` lines: rows that failed a test, which are no override and
+    are named in coverage.txt.
+    """
+    rows, unchecked = [], []
+    try:
+        fh = open(path, encoding="utf-8")
+    except OSError:
+        return rows, unchecked
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            cols = line.rstrip("\n").split("\t")
+            if line.startswith("#unchecked:"):
+                unchecked.append((cols[0][len("#unchecked:"):], cols[1], int(cols[2]), int(cols[3]), int(cols[4]),
+                                  cols[5] if len(cols) > 5 else ""))
+                continue
+            if line.lstrip().startswith("#"):
+                continue
+            if len(cols) < 5:
+                raise SystemExit(f"{path}:{n}: want guide_glob<TAB>quest<TAB>objective<TAB>zygor_npc<TAB>our_npc<TAB>reason")
+            rows.append((cols[0].strip(), int(cols[1]), int(cols[2]), int(cols[3]), int(cols[4]),
+                         cols[5].strip() if len(cols) > 5 else ""))
+    return rows, unchecked
+
+
+def apply_kill_overrides(records, overrides):
+    """Repoint kill/mob rows by the override lines; keep the old id as `npc_id_zygor`.
+
+    A line rewrites one row: the next matching row no line has rewritten yet (a step compiled to two rows
+    takes two lines). A row matches on guide glob, quest, objective index and the Zygor npc.
+    -> (rewritten row count, the lines that rewrote no row).
+    """
+    used = set()
+    done = 0
+    for r in records:
+        if r.get("action") not in ("kill", "mob") or not r.get("npc_id") or r.get("quest_id") is None:
+            continue
+        for i, (glob_, quest, obj, zygor, ours, _why) in enumerate(overrides):
+            if (i not in used and r["quest_id"] == quest and r.get("objective_index") == obj
+                    and r["npc_id"] == zygor and fnmatch.fnmatchcase(r["guide"], glob_)):
+                r["npc_id_zygor"] = zygor
+                r["npc_id"] = ours
+                used.add(i)
+                done += 1
+                break
+    return done, [o for i, o in enumerate(overrides) if i not in used]
+
+
+def report_kill_overrides(records):
+    overrides, _unchecked = load_kill_overrides()
+    done, stale = apply_kill_overrides(records, overrides)
+    print(f"kill ids repointed by kill-id-overrides.tsv: {done}")
+    for row in stale:
+        print("STALE kill-id override (matched no step): " + "\t".join(map(str, row[:5])))
 
 
 def strip_lone_capital(zone):
@@ -5665,6 +5731,7 @@ def write_probe_output(out_dir, found, gated):
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
     if args.source != "rxp":
+        report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
         if getattr(args, "db_given", False):
             n = load_and_apply_respawn(args.db, records)
