@@ -88,6 +88,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Guide.step.failed` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `reason`, `detail`, `framework_attempts`, `then` (relog / stop) |
 | `Guide.step.retry` | `guide`, `fail_step`, `resumed_at`, `cursor_fail_step`, `framework_attempts` |
 | `Guide.step.open` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `objective`, `npc_id`, `npc_name`, `gameobject_id`, `item_id`, `from_step` (-1 = none), `step_map`, `step_x`, `step_y` - written once each time the bot's step changes |
+| `Guide.step.skipped` | `guide`, `step`, `zygor_step`, `action`, `quest`, `kind` (the `bot_guide_step_defect` kind: quest_missing / no_starter / no_ender / starter_unspawned / ender_unspawned), `giver` (a `talk` row skipped with its step's dead row: the unspawned giver it would talk to) - a row the compiler proved dead, passed before any travel, search or interaction; no `step.open` or ledger row for it |
 | `Guide.step.done` | `guide`, `step`, `zygor_step`, `ms` (since its `step.open`) |
 | `Guide.quest.accepted` | `step` (-1 = none), `quest`, `quest_level`, `from` (npc / gameobject / item), `entry` (the giver), `giver_guid` |
 | `Guide.quest.objective` | `step`, `quest`, `objective` (QuestObjective id), `objective_type`, `object` (its ObjectID), `from`, `to`, `required` (the objective's Amount) - written when the count the bot sees for an objective of a quest on its log changes; a count first seen is the baseline, not a row |

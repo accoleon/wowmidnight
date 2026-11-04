@@ -28,6 +28,7 @@ db="${DB_NAME:-characters}"
 routes="$out/routes.sql"
 points="$out/routes_points.sql"
 jumps="$out/routes_jumps.sql"
+defects="$out/characters_bot_guide_step_defect.sql"
 
 do_compile=0
 do_check=0
@@ -51,6 +52,7 @@ if [ "$do_check" = 1 ]; then
     echo "bot_instance_route rows: $(count_rows bot_instance_route)"
     echo "bot_guide_step_point rows: $(count_rows bot_guide_step_point)"
     echo "bot_guide_step_jump rows: $(count_rows bot_guide_step_jump)"
+    echo "bot_guide_step_defect rows: $(count_rows bot_guide_step_defect)"
     exit 0
 fi
 
@@ -131,6 +133,23 @@ if [ -s "$jumps" ]; then
     else
         echo "skipped $(basename "$jumps"): $db has no bot_guide_step_jump table"
     fi
+fi
+
+# 3d. Item 887: the compiler's dead guide targets (characters_bot_guide_step_defect.sql, tools/tc-probe), from the
+#     same build as routes.sql: their ref_id is this routes.sql's bot_guide_step.id. The file carries its own
+#     CREATE TABLE IF NOT EXISTS and replaces only its owner's rows; the worldserver's stale-row guard drops a row
+#     whose step no longer matches.
+if [ -s "$defects" ]; then
+    echo "importing $(basename "$defects") ($(du -h "$defects" | cut -f1))..."
+    {
+        echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"
+        cat "$defects"
+        echo "COMMIT;"
+    } | dbq -i "$container" "$db"
+    file_defects="$(grep -c "^('" "$defects" || true)"
+    echo "defect rows: $(count_rows bot_guide_step_defect) imported, $file_defects in $(basename "$defects")"
+else
+    echo "no $(basename "$defects") in $out: dead guide steps not imported"
 fi
 
 # 4. Derive the guide *selection* rows from the steps just imported: one row per
