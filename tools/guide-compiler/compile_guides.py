@@ -1092,6 +1092,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
     open_sticky = []
     block_sticky_labels = {}
     label_order = {}
+    label_steps = {}     # label -> every step order carrying it, ascending (Zygor's Guide.lua steplabels)
     block_jumps, block_rows = {}, {}     # item 861: per step order, its `|next` jumps and its compiled rows
     for line_i, raw in enumerate(body.splitlines()):
         s = raw.strip()
@@ -1113,6 +1114,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         if lm and order >= 0:
             label = lm.group(1).strip().strip('"').strip()
             label_order.setdefault(label, order)
+            label_steps.setdefault(label, []).append(order)
             if label in open_sticky:
                 open_sticky.remove(label)
         if not s or order < 0:
@@ -1458,7 +1460,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             for r in records[block_start:]:
                 r["sticky_orders"] = ",".join(str(o) for o in sticky_orders)
         block_rows[order] = records[block_start:]
-    resolve_block_jumps(guide, block_jumps, block_rows, label_order, stats)
+    resolve_block_jumps(guide, block_jumps, block_rows, label_steps, stats)
     return records
 
 
@@ -5926,6 +5928,10 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         print(f"jumps with an unresolved label: {len(JUMP_UNRESOLVED)}")
         for g, fac, label in JUMP_UNRESOLVED:
             print(f"  unresolved jump label: {g} [{fac}] -> {label}")
+        picks = Counter(p for *_x, p in JUMP_DUP_LABEL)
+        print(f"jumps to a label on more than one step: {len(JUMP_DUP_LABEL)} in "
+              f"{len({(g, f) for g, f, *_x in JUMP_DUP_LABEL})} guide(s) (closest: {picks['fore']} forward, "
+              f"{picks['back']} back; forced: {picks['+']} '+', {picks['-']} '-')")
         for g, target in sorted(set(unknown)):
             print(f"  jump to a guide this compile did not produce: {g} -> {target}")
         known = {r["guide"] for r in records}
@@ -6047,6 +6053,7 @@ CONFIRM_NEXT_CHOICES = {
     },
 }
 JUMP_UNRESOLVED = []     # (guide, faction, label) of every `|next` naming no label of its guide and no guide key
+JUMP_DUP_LABEL = []      # (guide, faction, from_order, label, target_order, pick) of every jump to a repeated label
 JUMP_ROW_FOLD_DEPTH = 8
 
 
@@ -6085,7 +6092,31 @@ def block_jump_lines(guide, lines, block_only, line_only, stats):
     return out
 
 
-def resolve_block_jumps(guide, block_jumps, block_rows, label_order, stats):
+def label_destination(label_steps, target, frm):
+    """Zygor's label jump (Step.lua GetJumpDestination): `(order, pick)` of the step `|next "L"` on step `frm`
+    reaches, or None. Of L's steps the nearest earlier and the nearest later one count (a step carrying L
+    itself is neither); `+L`/`-L` take the later/earlier one, a bare L the closer, a tie going forward.
+    `pick` is `only` for an unsigned label on one step, else `fore`/`back`/`+`/`-`."""
+    sign = target[:1] if target[:1] in ("+", "-") and target[1:] in label_steps else ""
+    orders = label_steps.get(target[1:] if sign else target)
+    if not orders:
+        return None
+    back = max((o for o in orders if o < frm), default=None)
+    fore = min((o for o in orders if o > frm), default=None)
+    if sign == "+":
+        pick, o = "+", fore
+    elif sign == "-":
+        pick, o = "-", back
+    elif fore is None or (back is not None and frm - back < fore - frm):
+        pick, o = "back", back
+    else:
+        pick, o = "fore", fore
+    if o is None:
+        return None
+    return o, (pick if sign or len(orders) > 1 else "only")
+
+
+def resolve_block_jumps(guide, block_jumps, block_rows, label_steps, stats):
     """Item 861: resolve each block's jumps (label -> step_order, a guide key stays a guide) and attach them,
     ordinal-numbered, to every compiled row of their host step as `rec["jumps"]` (one shared list; the SQL
     emitter writes it once, on the first emitted row).
@@ -6093,16 +6124,20 @@ def resolve_block_jumps(guide, block_jumps, block_rows, label_order, stats):
     A step that compiled no row cannot host a jump: a jump that targets it follows that step's own single
     unconditional jump (the Dragonflight section's Story Only choice), and the step's own jumps move to the
     nearest earlier step with rows as completion jumps (the bot falls through that step into it)."""
-    def resolve(target, depth=0):
+    def resolve(target, frm, depth=0):
         if target == JUMP_END:
             return ("order", JUMP_END_ORDER)
-        if target in label_order:
-            o = label_order[target]
+        dest = label_destination(label_steps, target, frm)
+        if dest is not None:
+            o, pick = dest
+            if pick != "only":
+                stats["jump_dup_label"] += 1
+                JUMP_DUP_LABEL.append((guide["guide"], guide.get("faction"), frm, target, o, pick))
             js = block_jumps.get(o) or []
             if not block_rows.get(o) and depth < JUMP_ROW_FOLD_DEPTH and len(js) == 1 \
                     and js[0]["on_complete"] and not js[0]["cond_rows"]:
                 stats["jump_folded"] += 1
-                return resolve(js[0]["target"], depth + 1)
+                return resolve(js[0]["target"], o, depth + 1)
             return ("order", o)
         if "\\" in target:
             return ("guide", target)
@@ -6115,7 +6150,7 @@ def resolve_block_jumps(guide, block_jumps, block_rows, label_order, stats):
             prev_rowed = o
         host = o if block_rows.get(o) else prev_rowed
         for j in block_jumps.get(o) or ():
-            tgt = resolve(j["target"])
+            tgt = resolve(j["target"], o)
             if tgt is None:
                 stats["jump_unresolved"] += 1
                 JUMP_UNRESOLVED.append((guide["guide"], guide.get("faction"), j["target"]))
