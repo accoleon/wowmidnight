@@ -1378,13 +1378,13 @@ cmd_client() { # cmd_client <name> <op...>
 # boot applies because the repo tree is at the tip), and tuning one is a `bot_rotations_dsl/` edit
 # compiled by `tools/rotation-dsl/compile_dsl.py`. The row importer this used to call is gone with
 # the `bot_rotation`/`bot_rotation_condition` tables it wrote.
-# The seven tables the guide compiler writes. `CHECKSUM TABLE` over all of them is one statement and
+# The tables the guide compiler writes. `CHECKSUM TABLE` over all of them is one statement and
 # 0.23 s on this host's DB (measured 2026-10-01) - exact, and cheap enough to run on both sides of
 # every `new`. Row counts alone would miss a recompile that changed coordinates in place.
 # `bot_condition` (item 745: every compiled condition, guide steps' and travel gates', in one table) replaced
 # `bot_guide_step_condition` (item 527).
 GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class bot_instance_route
-              bot_condition bot_guide_valid)
+              bot_condition bot_guide_valid bot_guide_step_jump bot_guide_step_defect)
 
 guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
     dbq "$1" -N -B characters \
@@ -1416,8 +1416,8 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
     # has run.  Measured 2026-09-29: an import placed before the first boot failed with
     # `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` and left a slice whose runs would
     # silently use the proximity pack finder.
-    have="$(dbq "$db" -N -B characters \
-        -e "SHOW TABLES LIKE 'bot_guide%'; SHOW TABLES LIKE 'bot_dungeon%'; SHOW TABLES LIKE 'bot_instance_route'" 2>/dev/null | wc -l | tr -d ' ')"
+    have="$(dbq "$db" -N -B characters -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='characters' \
+        AND table_name IN ($(printf "'%s'," "${GUIDE_TABLES[@]}" | sed 's/,$//'))" 2>/dev/null | tr -d ' ')"
     if [ "${have:-0}" -lt "${#GUIDE_TABLES[@]}" ]; then
         info "WARNING: the slice's characters DB has ${have:-0}/${#GUIDE_TABLES[@]} guide tables - the worldserver's updater"
         info "WARNING:   creates them at boot, so this import has to run after one: ./stack.sh up $name, then"
