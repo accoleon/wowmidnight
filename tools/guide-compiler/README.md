@@ -86,6 +86,15 @@ row precedes it), and a line with no `|goto` is kept rather than dropped as pros
 node name stays in `routes.jsonl` as `fpath_name` (not a column); `summary.json` counts
 `fpath_steps` / `fpath_no_coords`. The runtime walks it as a `goto`.
 
+**A quest purchase is its own `buy` step.** `buy Rhapsody Malt##2894 |q 384/2` under the
+block's `talk Innkeeper Belm##1247` compiles to `action = buy` with `item_id` = the item,
+`npc_id` = the block's talk vendor (NULL when the block names none) and the line's
+quest/objective; the runtime buys until the objective credits. The vendor's `talk` row is
+dropped (bound to the purchase's objective it would only gossip). A `buy` with no `|q Q/N`
+(`|complete itemcount(...)`) stays an `objective` row, and one with no `##<item>`
+(`Buy a Round |q 86903/2`, a gossip purchase) stays bound to the block's talk.
+`summary.json` counts `buy_steps` / `buy_no_vendor` / `buy_vendor_talk_dropped`.
+
 **A level gate is its own `ding` step, and `#include` is expanded.**
 Zygor's `Reach Level 86 |ding 86` (and a line that is `ding 50` alone) compiles to a `ding` row at the line's step order with the `bot_guide_step.ding_level`
 column = N (NULL on every other row; the runtime grinds the bot to that level). It keeps the line's `|only if` and the step's `|goto` when the block has
