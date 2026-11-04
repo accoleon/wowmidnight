@@ -1195,6 +1195,13 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 # (item 757): bind at the block's innkeeper. Before this it compiled as a
                 # plain `objective` walk and the bot kept its creation homebind.
                 action = "home"
+            elif verb == "buy" and ZYP_QID_RE.search(s) and ZYP_QOBJ_RE.search(s):
+                # Zygor's quest purchase: `talk Innkeeper Belm##1247` / `buy Rhapsody Malt##2894
+                # |q 384/2` (item 890): buy the item from the block's vendor until the objective
+                # credits. A `buy` with no `|q Q/N` (garrison contracts, `|complete itemcount(...)`)
+                # stays an `objective` walk, and so does a prose `Buy a Round |q 86903/2` with no
+                # `##<item>` (a gossip purchase, bound to the block's talk).
+                action = "buy"
             else:
                 # a step may still carry |q <quest>/<n> and |goto without a verb
                 action = "objective"
@@ -1338,6 +1345,14 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 rec["item_id"] = hash_id
             elif verb in ("accept", "turnin", "turn-in"):
                 rec["npc_name"] = name
+            if action == "buy":
+                # The vendor is the block's `talk <vendor>##<id>` (the line before, or any talk
+                # line of the block); None when the block names none - the runtime then has no
+                # vendor to buy from and skips the step.
+                rec["npc_id"] = block_talk_npc or next(iter(talk_npcs), None)
+                stats["buy_steps"] += 1
+                if rec["npc_id"] is None:
+                    stats["buy_no_vendor"] += 1
             if rec["npc_name"] is not None:
                 # Item 505: the directives Zygor writes into the name never reach `npc_name`;
                 # what no column keeps stays in `guide_text`.
@@ -1397,6 +1412,15 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 stats["accept_or_rows"] += 1
             records.append(rec)
         block_recs = records[block_start:]
+        # Item 890: the `talk <vendor>` line of a buy block only opens the vendor window, which the
+        # `buy` step does itself; bound to the purchase's objective it would gossip with the vendor
+        # until the step budget ran out, so it is dropped.
+        buy_vendors = {r["npc_id"] for r in block_recs if r["action"] == "buy" and r["npc_id"]}
+        if buy_vendors:
+            kept = [r for r in block_recs
+                    if not (r["action"] == "talk" and r.get("bound") and r["npc_id"] in buy_vendors)]
+            stats["buy_vendor_talk_dropped"] += len(block_recs) - len(kept)
+            records[block_start:] = block_recs = kept
         if any(r.get("bound") for r in block_recs):
             kept = [r for r in block_recs if not r.pop("_dropq", False)]
             stats["dropped_q_rows"] += len(block_recs) - len(kept)
