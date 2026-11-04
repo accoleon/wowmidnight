@@ -53,8 +53,8 @@ def test_step_insert_carries_the_new_columns():
     recs, _ = parse()
     r = dict(recs[2], map_id=1642, area_id=None, loc_source="zone", loc_uimap=862, world_x=1.0, world_y=2.0, floor=0)
     sql = cg.step_insert_sql(1, r)
-    assert ",loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level,respawn_s,bound,sticky_orders,event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref)" in sql
-    assert sql.rstrip().endswith(",862,0,'use_hearth=0,use_taxi=0',NULL,NULL,0,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
+    assert ",loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level,respawn_s,bound,sticky_orders,event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref,spell_id)" in sql
+    assert sql.rstrip().endswith(",862,0,'use_hearth=0,use_taxi=0',NULL,NULL,0,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
 
 
 def test_inherited_row_takes_the_donors_uimap():

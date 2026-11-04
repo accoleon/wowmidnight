@@ -315,9 +315,9 @@ def test_event_columns_close_the_insert():
          "quest_id": 26232, "objective_index": 1, "npc_id": 42387, "coords": None, "bound": True}
     r.update(_ev("areatrigger:5988", 37000, "cpp", "targets_attackable", "EasternKingdoms/zone_westfall.cpp:742-864"))
     sql = cg.step_insert_sql(1, r)
-    assert ",sticky_orders,event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref)" in sql
+    assert ",sticky_orders,event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref,spell_id)" in sql
     assert sql.rstrip().endswith(
-        ",1,NULL,'areatrigger',5988,37000,'cpp','targets_attackable','EasternKingdoms/zone_westfall.cpp:742-864');")
+        ",1,NULL,'areatrigger',5988,37000,'cpp','targets_attackable','EasternKingdoms/zone_westfall.cpp:742-864',NULL);")
 
 
 if __name__ == "__main__":

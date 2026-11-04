@@ -62,6 +62,8 @@ import world as tcworld  # noqa: E402
 RXP_ACTION_RE = re.compile(r"^\.([a-zA-Z][a-zA-Z0-9]*)\s*(.*)$")
 ZYP_QID_RE = re.compile(r"##\s*(\d+)")
 ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
+# `|cast Runeforging##53428` / `|cast 310143`: the spell a line casts, whatever the line's first word.
+ZYP_CAST_TAG_RE = re.compile(r"\|cast\s+(?:[^|#]*##\s*)?(\d+)")
 ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
 # Item 777: Zygor's level gate - `Reach Level 86 |ding 86`, or a line that is `ding 50` alone.
 ZYP_DING_RE = re.compile(r"\|ding\s+(\d+)\b|^ding\s+(\d+)\s*(?:\||$)")
@@ -1200,6 +1202,22 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
 
             qm = ZYP_QID_RE.search(s)
             hash_id = int(qm.group(1)) if qm else None
+            # A line that casts a spell is a `cast` step carrying the spell id: the `cast <spell>##<id>`
+            # verb, and a prose line with a `|cast` tag (`Use the Runeforging ability near the Runeforge
+            # |cast Runeforging##53428`, `Fish in the water here |cast Fishing##131474`), whose `##` id is
+            # the tag's spell, never an item to use.
+            spell_id = None
+            cm = ZYP_CAST_TAG_RE.search(s)
+            if verb == "cast" and (hash_id or cm):
+                spell_id = hash_id or int(cm.group(1))
+            elif cm and action in ("use", "objective"):
+                action = "cast"
+                spell_id = int(cm.group(1))
+                verbless = False
+                if hash_id == spell_id:
+                    hash_id = None
+            if spell_id is not None:
+                stats["cast_spell_steps"] += 1
             qid = None
             obj_index = None
             om = ZYP_QOBJ_RE.search(s)
@@ -1265,6 +1283,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 "npc_id": None,
                 "npc_name": None,
                 "item_id": None,
+                "spell_id": spell_id,
                 # The gameobject a `click` step clicks (`click Kurzen Cage##4154` ->
                 # 204828). Resolved against `gameobject_template` at compile time,
                 # because Zygor's own id may be a Cata-era one the world no longer
@@ -1314,9 +1333,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay") or (verb == "target" and bound):
                 rec["npc_id"] = hash_id
                 rec["npc_name"] = name
-            elif verb in ("collect", "loot", "buy", "use"):
-                # `use <item>##<id>` names the item to use; `cast <spell>##<id>` names a
-                # spell, which is a different column (not modelled here).
+            elif verb in ("collect", "loot", "buy", "use") and action != "cast":
+                # `use <item>##<id>` names the item to use; a `cast` step's id is `spell_id`.
                 rec["item_id"] = hash_id
             elif verb in ("accept", "turnin", "turn-in"):
                 rec["npc_name"] = name
@@ -6273,14 +6291,14 @@ def step_insert_sql(i, r):
         # objectives, so the controller runs it until its complete_cond holds.
         cols += (",map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,"
                  "ding_level,respawn_s,bound,sticky_orders,"
-                 "event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref")
-        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s"
+                 "event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref,spell_id")
+        fmt += ",%s,%s,%s,%d,%s,%d,%s,%s,%s,%d,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s"
         vals += (sqlq(r.get("map_id")), sqlq(r.get("area_id")), sqlq(r.get("loc_source")),
                  1 if r.get("sticky") else 0, sqlq(r.get("loc_uimap")),
                  1 if r.get("notravel") else 0, sqlq(r.get("travelcfg")),
                  sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
                  sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")), 1 if r.get("bound") else 0,
-                 sqlq(r.get("sticky_orders"))) + tuple(sqlq(v) for v in event_sql_fields(r))
+                 sqlq(r.get("sticky_orders"))) + tuple(sqlq(v) for v in event_sql_fields(r)) + (sqlq(r.get("spell_id")),)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
