@@ -9,6 +9,15 @@ Main CLIs: `tools/{roadmap/roadmap,traps/traps,status/status,usage/usage,observe
 `tools/sql-migration/wow-sql-migration`, `tools/bot-config/wow-bot-config`, `dev-tools/wowdb2/bin/wowdb2`,
 `./stack.sh`, `./dev-loop.sh --stack`, `./client.sh`.
 
+## Memory and instructions
+
+- **No memory.** The agent never creates memory files and never stores memory, rules or guidance anywhere
+  outside the git-tracked instructions, the auto-memory directory included. A decision made for one item
+  stays in that item's roadmap record or commit message; it is not a standing rule.
+- **Every change to the instructions needs the user's approval first.** Guidance or a rule for CLAUDE.md,
+  AGENTS.md, `.claude/agents/`, the skills or `docs/*.md` is written only after the user approves its
+  wording.
+
 ## Reporting
 
 - **Times to the user are local (America/Los_Angeles), labelled PDT or PST**: the live DB's `NOW()` and
