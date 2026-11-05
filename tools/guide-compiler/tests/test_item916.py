@@ -163,5 +163,59 @@ def test_immune_target_without_an_interaction_row_is_no_candidate():
     assert out == []
 
 
+def _rebind(recs, action, quest):
+    """Give the `action` row its own quest, as a row of another quest in the same step has."""
+    for r in recs:
+        if r["action"] == action:
+            r["quest_id"] = quest
+    return recs
+
+
+def test_turnin_talk_of_another_quest_never_triggers():
+    text = "step\ntalk Yrel##75804\nkill Initiate##29565 |q 33722/1 |goto Talador/0 10,10\n"
+    recs = _rebind(_records(text), "talk", 99)
+    out = cg.event_candidates(recs, Data({33722: [(0, 29519)], 99: []}, {29565: IMMUNE}))
+    assert [c for c in out if c["quest"] == 33722] == []
+
+
+def test_questless_talk_beside_a_turnin_is_no_trigger():
+    text = ("step\ntalk Yrel##75804\nturnin Some Quest##34095\n"
+            "kill Initiate##29565 |q 33722/1 |goto Talador/0 10,10\n")
+    recs = _records(text)
+    next(r for r in recs if r["action"] == "talk")["quest_id"] = None
+    out = cg.event_candidates(recs, Data({33722: [(0, 29519)], 34095: []}, {29565: IMMUNE}))
+    assert [c for c in out if c["quest"] == 33722] == []
+
+
+def test_other_quests_talk_row_is_no_trigger():
+    text = "step\ntalk Grinslicer##81055\nkill Initiate##29565 |q 34012/1 |goto Gorgrond/0 10,10\n"
+    recs = _rebind(_records(text), "talk", 36574)
+    out = cg.event_candidates(recs, Data({34012: [(0, 29519)], 36574: [(0, 1)]}, {29565: IMMUNE}))
+    assert [c for c in out if c["quest"] == 34012] == []
+
+
+def test_trigger_is_the_row_bound_to_the_quest():
+    text = ("step\nclick Grove Seedling##184631\nclick Thunderspike##184729\n"
+            "kill Initiate##29565 |q 10526/1 |goto Blade's Edge Mountains/0 10,10\n")
+    recs = _records(text)
+    next(r for r in recs if r.get("gameobject_id") == 184631)["quest_id"] = 10457
+    data = Data({10526: [(0, 29519)], 10457: [(2, 5)]}, {29565: IMMUNE})
+    (cand,) = [c for c in cg.event_candidates(recs, data) if c["quest"] == 10526]
+    assert cand["why"] == "immune_target" and cand["trigger"]["gameobject_id"] == 184729
+
+    class D(Data):
+        def credit_spells(self, q, o):
+            return set()
+
+        def smart(self, e, st):
+            return []
+
+        def go_script(self, go):
+            return ""
+
+    ev = cg.resolve_event(D(data._o, data._c), cand, data.creatures([29565]))
+    assert ev["event_trigger"] == "click:184729"
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))

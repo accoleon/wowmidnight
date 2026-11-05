@@ -5503,23 +5503,32 @@ def smart_hold(data, entry, source_type, events):
 
 # -- the classifier + resolver -----------------------------------------------------------------
 
-def _immune_target_step(every, creat):
-    """Item 916: a step with a click/talk/use row whose named kill/mob target is unattackable at spawn.
+def _immune_target_step(every, creat, quest, n):
+    """Item 916: the interaction row that triggers objective `quest`/`n`, or None.
 
-    The target credits the objective, yet it cannot be attacked until the step's interaction runs its
-    script (an immune initiate behind a prison), so the step is a scripted event all the same.
+    The objective's kill/mob row names an id unattackable at spawn (an immune initiate behind a prison), so the
+    step is a scripted event though the named target credits the objective. The trigger is the step's
+    click/talk/use row bound to the same quest, or its only interaction row when that row has no quest and is
+    not a talk beside an accept/turnin row.
     """
-    if not any(r["action"] in ("click", "talk", "use") and (r.get("gameobject_id") or r.get("npc_id") or r.get("item_id"))
-               for r in every):
-        return False
+    def is_interaction(r):
+        return r["action"] in ("click", "talk", "use") and (r.get("gameobject_id") or r.get("npc_id") or r.get("item_id"))
+    inter = [r for r in every if is_interaction(r)]
+    trigger = next((r for r in inter if r.get("quest_id") == quest), None)
+    if trigger is None and len(inter) == 1 and not inter[0].get("quest_id"):
+        # a questless talk beside an accept/turnin row is that row's NPC, not an event trigger
+        if not (inter[0]["action"] == "talk" and any(r["action"] in ("accept", "turnin") for r in every)):
+            trigger = inter[0]
+    if trigger is None:
+        return None
     for r in every:
-        if r["action"] not in ("kill", "mob"):
+        if r["action"] not in ("kill", "mob") or r.get("quest_id") != quest or r.get("objective_index") != n:
             continue
         for npc in [r.get("npc_id")] + list(r.get("npc_ids") or ()):
             info = creat.get(npc) if npc else None
             if info and info["flags"] & EVENT_UNATTACKABLE:
-                return True
-    return False
+                return trigger
+    return None
 
 
 def event_candidates(records, data):
@@ -5559,6 +5568,7 @@ def event_candidates(records, data):
         t_item = {r["item_id"] for r in every if r.get("item_id")}
         ol = objs.get(quest, [])
         why = None
+        trigger = None
         if not ol:
             why = "no_objectives"
         elif n is not None and n <= len(ol) and ol[n - 1][0] in EVENT_OBJECTIVE_TYPES:
@@ -5575,13 +5585,16 @@ def event_candidates(records, data):
             else:
                 ok = oid in t_go
             why = None if ok else "proxy"
-            if ok and _immune_target_step(every, creat):
-                why = "immune_target"
+            if ok:
+                trigger = _immune_target_step(every, creat, quest, n)
+                if trigger is not None:
+                    why = "immune_target"
         if why is None:
             continue
         out.append({"key": key, "rows": rows, "quest": quest, "n": n, "why": why,
                     "objective": ol[n - 1] if ol and n is not None and n <= len(ol) else None,
-                    "npc": t_npc, "go": t_go, "item": t_item, "step": every})
+                    "npc": t_npc, "go": t_go, "item": t_item, "step": every,
+                    "trigger": trigger if why == "immune_target" else None})
     return out
 
 
@@ -5612,6 +5625,11 @@ def resolve_event(data, cand, creat):
     use_rows = [r for r in cand["rows"] if r["action"] == "use" and r.get("item_id")]
     talk = [r for r in cand["step"] if r["action"] == "talk" and r.get("npc_id")]
     click = [r for r in cand["step"] if r["action"] == "click" and r.get("gameobject_id")]
+    trig = cand.get("trigger")
+    if trig is not None:                # immune_target: the interaction row bound to this quest
+        use_rows = [trig] if trig["action"] == "use" and trig.get("item_id") else []
+        talk = [trig] if trig["action"] == "talk" and trig.get("npc_id") else []
+        click = [trig] if trig["action"] == "click" and trig.get("gameobject_id") else []
     ev = {"event_trigger": "unknown", "event_hold_ms": None, "event_hold_src": "unresolved",
           "event_end": "credit", "event_ref": ""}
     hold = (0, "none", "", "")
@@ -5689,6 +5707,7 @@ def apply_scripted_events(args, records):
     cache = {}
     for c in cands:
         ck = (c["key"][2], c["key"][3], tuple(sorted(c["npc"])), tuple(sorted(c["item"])), tuple(sorted(c["go"])),
+              c.get("trigger") and id(c["trigger"]),
               _step_point(c) and (_step_point(c)[0], round(_step_point(c)[1]), round(_step_point(c)[2])))
         if ck not in cache:
             cache[ck] = resolve_event(data, c, creat)
