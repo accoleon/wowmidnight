@@ -639,6 +639,35 @@ def _object_name_key(name):
     return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in key.split())
 
 
+def line_target_ids(s):
+    """Every `Name##id` of a target line's own text (before its first `|`): [(name, id)] in line order, ids unique.
+
+    `kill Unworthy Initiate##29565, Unworthy Initiate##29567 |q 12848/1` -> two pairs. The first name is
+    the line's name; a later one is the text between the previous id and its own `##`.
+    """
+    head = s.partition("|")[0]
+    pairs, seen = [], set()
+    parts = re.split(r"##\s*(\d+)", head)
+    for i in range(1, len(parts), 2):
+        ident = int(parts[i])
+        if ident in seen:
+            continue
+        seen.add(ident)
+        seg = parts[i - 1]
+        if i == 1:
+            seg = seg.split(None, 1)[1] if len(seg.split(None, 1)) > 1 else ""
+        pairs.append((seg.lstrip("+-,; \t").strip() or None, ident))
+    return pairs
+
+
+def repoint_first_id(r, new):
+    """Set a row's `npc_id` and the first slot of its `npc_ids` (the id a repoint rewrites)."""
+    r["npc_id"] = new
+    ids = r.get("npc_ids")
+    if ids:
+        r["npc_ids"] = [new] + [i for i in ids[1:] if i != new]
+
+
 def resolve_click_object(go_index, name, raw_id):
     """The gameobject entry a `click <name>##<id>` line names, and how it was found.
 
@@ -1027,7 +1056,7 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
         pick = marker_pick(candidates)
         if pick is not None and pick != own:
             r["npc_id_zygor"] = own
-            r["npc_id"] = pick
+            repoint_first_id(r, pick)
             r["npc_id_decoy"] = True
             stats["dungeon_kill_marker_repointed"] += 1
         elif pick is None and len(candidates) > 1:
@@ -1063,7 +1092,7 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
             if best_d2 is not None and best_d2 > GUIDE_NPC_SPAWN_MATCH_RADIUS ** 2:
                 stats["dungeon_kill_far"] += 1
         r["npc_id_zygor"] = r["npc_id"]
-        r["npc_id"] = best
+        repoint_first_id(r, best)
         stats["dungeon_kill_repointed"] += 1
         if pick is not None:
             stats["dungeon_kill_marker_repointed"] += 1
@@ -1239,6 +1268,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
 
             gameobject_id = None
             gameobject_name = None
+            gameobject_ids = None
             if action == "click":
                 gameobject_id, found = resolve_click_object(go_index, name, hash_id)
                 gameobject_name = name
@@ -1252,6 +1282,13 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 else:
                     stats["click_steps"] += 1
                     stats["click_by_" + found] += 1
+                    extra = [gameobject_id]
+                    for n2, h2 in line_target_ids(s)[1:]:
+                        g2, _f2 = resolve_click_object(go_index, n2 or name, h2)
+                        if g2 is not None and g2 not in extra:
+                            extra.append(g2)
+                    if len(extra) > 1:
+                        gameobject_ids = extra
                     # The object's point is on the block's lines when the click line has
                     # none (its quest/objective come from the binding below).
                     if coords is None and not block_pairs:
@@ -1313,6 +1350,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 # compilation for the controller to tell the two apart.
                 "in_vehicle": 1 if "|invehicle" in s else 0,
             })
+            if gameobject_ids:
+                # Not a column (item 916): every object a multi-id click line names, in line order.
+                rec["gameobject_ids"] = gameobject_ids
             if action == "fpath":
                 # Not a column: the flight-path node Zygor names (`Thelsamar`), kept in
                 # routes.jsonl so a compile can be audited against TaxiNodes; the step
@@ -1342,6 +1382,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             if verb in ("talk", "speak", "clicknpc", "kill", "defeat", "slay") or (verb == "target" and bound):
                 rec["npc_id"] = hash_id
                 rec["npc_name"] = name
+                line_ids = [i for _n, i in line_target_ids(s)]
+                if hash_id and len(line_ids) > 1 and line_ids[0] == hash_id:
+                    rec["npc_ids"] = line_ids
             elif verb in ("collect", "loot", "buy", "use") and action != "cast":
                 # `use <item>##<id>` names the item to use; a `cast` step's id is `spell_id`.
                 rec["item_id"] = hash_id
@@ -2280,6 +2323,8 @@ def main():
                          "command line it also runs the world passes: location fallback, respawn, scripted "
                          "events and tc-probe's checks (event gates, dead targets, phase findings)")
     ap.add_argument("--sql", action="store_true", help="also emit routes.sql")
+    ap.add_argument("--npc-ids-column", action="store_true",
+                    help="routes.sql also writes bot_guide_step.npc_ids (needs the column's migration; default off)")
     ap.add_argument("--kind", choices=("leveling", "dungeons", "routes", "all"), default="leveling",
                     help="leveling = only leveling routes (default); dungeons = only the "
                          "`Dungeon Guides\\...` bodies (every guide file is scanned for them, "
@@ -2885,7 +2930,7 @@ def apply_kill_overrides(records, overrides):
             if (i not in used and r["quest_id"] == quest and r.get("objective_index") == obj
                     and r["npc_id"] == zygor and fnmatch.fnmatchcase(r["guide"], glob_)):
                 r["npc_id_zygor"] = zygor
-                r["npc_id"] = ours
+                repoint_first_id(r, ours)
                 used.add(i)
                 done += 1
                 break
@@ -5458,6 +5503,25 @@ def smart_hold(data, entry, source_type, events):
 
 # -- the classifier + resolver -----------------------------------------------------------------
 
+def _immune_target_step(every, creat):
+    """Item 916: a step with a click/talk/use row whose named kill/mob target is unattackable at spawn.
+
+    The target credits the objective, yet it cannot be attacked until the step's interaction runs its
+    script (an immune initiate behind a prison), so the step is a scripted event all the same.
+    """
+    if not any(r["action"] in ("click", "talk", "use") and (r.get("gameobject_id") or r.get("npc_id") or r.get("item_id"))
+               for r in every):
+        return False
+    for r in every:
+        if r["action"] not in ("kill", "mob"):
+            continue
+        for npc in [r.get("npc_id")] + list(r.get("npc_ids") or ()):
+            info = creat.get(npc) if npc else None
+            if info and info["flags"] & EVENT_UNATTACKABLE:
+                return True
+    return False
+
+
 def event_candidates(records, data):
     """[{key, rows, quest, obj, named}] - the steps whose `|q Q/N` credit is a proxy for what the step names."""
     groups = defaultdict(list)
@@ -5483,6 +5547,7 @@ def event_candidates(records, data):
             step_all[(r["guide"], r["order"])].append(r)
     for rows in step_all.values():
         npcs |= {r["npc_id"] for r in rows if r.get("npc_id")}
+        npcs |= {i for r in rows if r["action"] in ("kill", "mob") for i in r.get("npc_ids") or ()}
     oids = {o for ol in objs.values() for t, o in ol if t in (0, 3)}
     creat = data.creatures(npcs | oids) if npcs or oids else {}
     out = []
@@ -5510,6 +5575,8 @@ def event_candidates(records, data):
             else:
                 ok = oid in t_go
             why = None if ok else "proxy"
+            if ok and _immune_target_step(every, creat):
+                why = "immune_target"
         if why is None:
             continue
         out.append({"key": key, "rows": rows, "quest": quest, "n": n, "why": why,
@@ -5601,10 +5668,11 @@ def resolve_event(data, cand, creat):
         ev["event_hold_ms"] = None if hold[1] == "unresolved" else hold[0]
         ev["event_ref"] = hold[2] + (": " + hold[3] if hold[3] else "")
     unattackable = False
-    for npc in cand["npc"]:
+    for npc in cand["npc"] | {i for r in cand["step"] if r["action"] in ("kill", "mob") for i in r.get("npc_ids") or ()}:
         info = creat.get(npc)
         if info and (info["flags"] & EVENT_UNATTACKABLE or not info["spawned"]):
-            if any(r["action"] == "kill" and r.get("npc_id") == npc for r in cand["rows"]):
+            if any(r["action"] == "kill" and (r.get("npc_id") == npc or npc in (r.get("npc_ids") or ()))
+                   for r in cand["rows"]):
                 unattackable = True
     ev["event_end"] = "vehicle_exit" if vehicle else ("targets_attackable" if unattackable else "credit")
     return ev
@@ -5615,6 +5683,7 @@ def apply_scripted_events(args, records):
     data = EventData(args.db, args.tc_src, args.dbc)
     cands = event_candidates(records, data)
     npcs = {n for c in cands for n in c["npc"]}
+    npcs |= {i for c in cands for r in c["step"] if r["action"] in ("kill", "mob") for i in r.get("npc_ids") or ()}
     creat = data.creatures(npcs) if npcs else {}
     found = []
     cache = {}
@@ -5732,6 +5801,8 @@ def write_probe_output(out_dir, found, gated):
 
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
+    global NPC_IDS_COLUMN
+    NPC_IDS_COLUMN = bool(getattr(args, "npc_ids_column", False))
     if args.source != "rxp":
         report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
@@ -5749,6 +5820,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         found, edata = apply_scripted_events(args, records)
         if stats is not None:
             stats["scripted_event_rows"] = sum(1 for r in records if event_sql_fields(r)[0] is not None)
+        immune = sorted({"%s#%s %s/%s" % (c["key"][0], c["key"][1], c["key"][2], c["key"][3])
+                         for c, _ev in found if c["why"] == "immune_target"})
+        print(f"immune_target scripted-event candidates: {len(immune)}" + "".join("\n  " + x for x in immune))
         if getattr(args, "scripted_events_report", False):
             events_text = scripted_events_report(found, args.tc_src, edata.failed)
             atomic_write(os.path.join(args.out, "scripted-events.txt"), events_text)
@@ -5761,6 +5835,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
             write_probe_output(args.out, found, gated)
             print(f"tc-probe: {gated} row(s) event-gated, {sum(1 for d in found if d.dead)} dead target(s), "
                   f"{sum(1 for d in found if not d.dead)} report-only finding(s) -> report.md, defects.tsv")
+    multi = sum(1 for r in records if len(r.get("npc_ids") or r.get("gameobject_ids") or ()) > 1)
+    print(f"multi-id target rows (len(npc_ids) > 1, gameobject_ids for click): {multi}")
     jsonl = os.path.join(args.out, "routes.jsonl")
     atomic_write(jsonl, (json.dumps(r, ensure_ascii=False) + "\n" for r in records))
 
@@ -6296,6 +6372,15 @@ def guide_valid_rows(records, taken, emitted):
     return rows, sql
 
 
+NPC_IDS_COLUMN = False   # item 916: routes.sql writes bot_guide_step.npc_ids (the migration lands in phase 2)
+
+
+def npc_ids_sql(r):
+    """The `npc_ids` column value: every id of a multi-id target line, comma-joined, else NULL."""
+    ids = r.get("npc_ids") or r.get("gameobject_ids")
+    return ",".join(map(str, ids)) if ids and len(ids) > 1 else None
+
+
 def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     """Every line of routes.sql: the TRUNCATEs, one INSERT per record, the dungeon/route/class/next rows."""
     yield "-- generated by tools/guide-compiler/compile_guides.py\n"
@@ -6315,7 +6400,7 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     # Item 861: the jumps' conditions, same table and ids (their rows live in routes_jumps.sql).
     cond_sql += jump_conditions(records, taken, emitted)
     for i, r in enumerate(records):
-        yield step_insert_sql(i, r)
+        yield step_insert_sql(i, r, NPC_IDS_COLUMN)
     yield from cond_sql
     # Item 743: each guide's own `condition_valid`, by id (shared `taken`/`emitted`: no id collides with a step's).
     yield "TRUNCATE TABLE bot_guide_valid;\n"
@@ -6374,7 +6459,7 @@ def points_sql_lines(records):
                    % (i, p["idx"], p["map_id"], sqlq(p["x"]), sqlq(p["y"]), sqlq(p["z"]), sqlq(p["source"])))
 
 
-def step_insert_sql(i, r):
+def step_insert_sql(i, r, npc_ids_column=None):
     """One `bot_guide_step` INSERT.
 
     A leveling row (no `instance_map`) also carries item 505's resolved place - `map_id`,
@@ -6425,6 +6510,10 @@ def step_insert_sql(i, r):
                  sqlq(r.get("only_cond")), sqlq(r.get("complete_cond")), 1 if r.get("future") else 0,
                  sqlq(r.get("ding_level")), sqlq(r.get("respawn_s")), 1 if r.get("bound") else 0,
                  sqlq(r.get("sticky_orders"))) + tuple(sqlq(v) for v in event_sql_fields(r)) + (sqlq(r.get("spell_id")),)
+    if npc_ids_column and r.get("instance_map") is None:
+        cols += ",npc_ids"
+        fmt += ",%s"
+        vals += (sqlq(npc_ids_sql(r)),)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
