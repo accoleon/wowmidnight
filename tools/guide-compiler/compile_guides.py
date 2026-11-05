@@ -1435,7 +1435,17 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 if bq:
                     rec["quest_id"] = int(bq.group(1))
             # Item 508: the line's own `|only if` / `|complete` / `|future` (plus the block's).
-            extra_complete = ["countremains(%d,%d) == 0" % p for p in block_pairs] if bound else ()
+            extra_complete = ["countremains(%d,%d) == 0" % p for p in block_pairs] if bound else []
+            # Item 934: a `|havebuff <name>##<spell>` goal completes the row when the bot has the aura
+            # (`Take Control of the Eye of Acherus |havebuff The Eye of Acherus##51852 |q 12641`).
+            havebuff = havebuff_conditions(s)
+            if havebuff:
+                extra_complete = list(extra_complete) + havebuff
+                stats["havebuff_rows"] += 1
+            pet_action = pet_action_slot(s)
+            if pet_action is not None:
+                rec["pet_action"] = pet_action
+                stats["pet_action_rows"] += 1
             rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no],
                                                 extra_complete)
             rec["respawn_s"] = None
@@ -2334,6 +2344,8 @@ def main():
                          "command line it also runs the world passes: location fallback, respawn, scripted "
                          "events and tc-probe's checks (event gates, dead targets, phase findings)")
     ap.add_argument("--sql", action="store_true", help="also emit routes.sql")
+    ap.add_argument("--pet-action-column", action="store_true",
+                    help="routes.sql also writes bot_guide_step.pet_action (item 934; needs the column's migration)")
     ap.add_argument("--npc-ids-column", action="store_true",
                     help="routes.sql also writes bot_guide_step.npc_ids (needs the column's migration; default off)")
     ap.add_argument("--kind", choices=("leveling", "dungeons", "routes", "all"), default="leveling",
@@ -3239,6 +3251,27 @@ COND_TOKEN_RE = re.compile(
 ZYP_STANDALONE_ONLY_RE = re.compile(r"^\|?\s*only if\s+([^|]+?)\s*$")
 ZYP_INLINE_COND_RE = re.compile(r"\|\s*(only if|complete)\s+([^|]*)")
 ZYP_FUTURE_RE = re.compile(r"\|\s*future\b")
+# Item 934: Zygor's `|havebuff [count ]name##spell` goal (Goal.lua GOALTYPES.havebuff: done when the player has the
+# aura, with `count` applications) and `|petaction N` (fire pet-bar slot N of the unit the player controls; the named
+# form `|petaction Tag Troll` carries no slot and is kept out of the column).
+ZYP_HAVEBUFF_RE = re.compile(r"\|\s*havebuff\s+(?:(\d+)\s+)?[^|#]*##\s*(\d+)")
+ZYP_PETACTION_RE = re.compile(r"\|\s*petaction\s+([^|]*?)\s*(?=\||$)")
+
+
+def havebuff_conditions(line):
+    """The `|complete` texts of a line's `|havebuff ...##spell` goals (`havebuff(51852)`, `havebuff(62552,3)`)."""
+    out = []
+    for count, spell in ZYP_HAVEBUFF_RE.findall(line):
+        out.append("havebuff(%s,%s)" % (spell, count) if count and int(count) > 1 else "havebuff(%s)" % spell)
+    return out
+
+
+def pet_action_slot(line):
+    """Zygor's `|petaction N` slot (1-based) or None (no token, or the named form)."""
+    m = ZYP_PETACTION_RE.search(line)
+    if m and m.group(1).isdigit() and 1 <= int(m.group(1)) <= 10:
+        return int(m.group(1))
+    return None
 # Alliance=0 / Horde=1 is ChrRaces.Alliance (checked in ChrRaces.db2) and TeamId.
 COND_FACTIONS = {"alliance": 0, "horde": 1}
 # word -> ChrRaces ids (ChrRaces.db2 via wowdb2; a race with a faction variant lists both, which
@@ -5831,8 +5864,9 @@ def write_probe_output(out_dir, found, gated):
 
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
-    global NPC_IDS_COLUMN
+    global NPC_IDS_COLUMN, PET_ACTION_COLUMN
     NPC_IDS_COLUMN = bool(getattr(args, "npc_ids_column", False))
+    PET_ACTION_COLUMN = bool(getattr(args, "pet_action_column", False))
     if args.source != "rxp":
         report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
@@ -5980,6 +6014,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" {stats['dropped_q_rows']} verb-less `|q` row(s) dropped,"
               f" {stats['dropped_text_goal_rows']} capitalised text-goal row(s) dropped,"
               f" {stats['respawn_rows']} row(s) with respawn_s")
+        print("item 934:", f"{stats['havebuff_rows']} row(s) completed by a `|havebuff` aura,",
+              f"{stats['pet_action_rows']} row(s) with a `|petaction N` slot")
         print("click lines:",
               f"{stats['click_steps']} steps"
               f" (by id {stats['click_by_id']}, by display id {stats['click_by_display']}, by name {stats['click_by_name']},"
@@ -6403,6 +6439,7 @@ def guide_valid_rows(records, taken, emitted):
     return rows, sql
 
 
+PET_ACTION_COLUMN = False   # item 934: routes.sql writes bot_guide_step.pet_action
 NPC_IDS_COLUMN = False   # item 916: routes.sql writes bot_guide_step.npc_ids (the migration lands in phase 2)
 
 
@@ -6431,7 +6468,7 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     # Item 861: the jumps' conditions, same table and ids (their rows live in routes_jumps.sql).
     cond_sql += jump_conditions(records, taken, emitted)
     for i, r in enumerate(records):
-        yield step_insert_sql(i, r, NPC_IDS_COLUMN)
+        yield step_insert_sql(i, r, NPC_IDS_COLUMN, PET_ACTION_COLUMN)
     yield from cond_sql
     # Item 743: each guide's own `condition_valid`, by id (shared `taken`/`emitted`: no id collides with a step's).
     yield "TRUNCATE TABLE bot_guide_valid;\n"
@@ -6490,7 +6527,7 @@ def points_sql_lines(records):
                    % (i, p["idx"], p["map_id"], sqlq(p["x"]), sqlq(p["y"]), sqlq(p["z"]), sqlq(p["source"])))
 
 
-def step_insert_sql(i, r, npc_ids_column=None):
+def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None):
     """One `bot_guide_step` INSERT.
 
     A leveling row (no `instance_map`) also carries item 505's resolved place - `map_id`,
@@ -6545,6 +6582,10 @@ def step_insert_sql(i, r, npc_ids_column=None):
         cols += ",npc_ids"
         fmt += ",%s"
         vals += (sqlq(npc_ids_sql(r)),)
+    if pet_action_column and r.get("instance_map") is None:
+        cols += ",pet_action"
+        fmt += ",%s"
+        vals += (sqlq(r.get("pet_action")),)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 

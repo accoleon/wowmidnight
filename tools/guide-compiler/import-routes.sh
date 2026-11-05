@@ -85,6 +85,13 @@ if [ "$do_compile" = 1 ]; then
     else
         echo "bot_guide_step.npc_ids is absent: compiling without it"
     fi
+    # Item 934: `bot_guide_step.pet_action` (Zygor's `|petaction N`) only when the target DB has the column.
+    has_pet_action="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='pet_action';" 2>/dev/null || echo 0)"
+    if [ "$has_pet_action" = 1 ]; then
+        npc_ids_flag+=(--pet-action-column)
+    else
+        echo "bot_guide_step.pet_action is absent: compiling without it"
+    fi
     echo "compiling guides..."
     "$repo/tools/guide-compiler/compile_guides.py" \
         ${npc_ids_flag[@]+"${npc_ids_flag[@]}"} \
