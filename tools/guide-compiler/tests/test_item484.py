@@ -109,13 +109,13 @@ kill Blackrock Invader##42937+
 collect 8 Blackrock Orc Weapon##58361 |q 26389/1 |goto Elwynn Forest/0 10,10
 Kill 5 Foo |q 26390/1
 """)
-    assert [r["action"] for r in recs] == ["kill", "collect", "kill"]
-    kill, collect, foo = recs
+    assert [r["action"] for r in recs] == ["kill", "collect"]
+    kill, collect = recs
     assert (kill["quest_id"], kill["objective_index"]) == (26389, 1)
     assert complete(kill) == remaining((26389, 1), (26390, 1))
     assert (collect["quest_id"], collect["objective_index"], collect["item_id"]) == (26389, 1, 58361)
     assert complete(collect) == []
-    assert (foo["quest_id"], foo["objective_index"]) == (26390, 1)    # own |q: its own row
+    # `Kill 5 Foo |q 26390/1` is target-less Zygor text the bound kill covers: no row (item 921)
     assert (kill["coords"]["x"], kill["coords"]["y"]) == (10.0, 10.0)
 
 

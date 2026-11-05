@@ -53,7 +53,8 @@ def test_idless_talk_binds_to_the_block():
         (0, 79243, "Baros Alexston", "block_name"),     # the other id is a different NPC; name decides
         (1, 210000, "Kelestra", "block"),                # the id line may follow the prose
         (2, 63535, "Elder Shiao", "block_name"),         # whole name beats one shared word
-        (3, None, "With Your Allies and Break the Barrier", "block_ambiguous"),
+        # step 3's `Speak With Your Allies ...` names neither talk NPC: target-less text covered by the
+        # two bound talk rows, it emits no row (item 921)
         (4, None, "Niya", None),                         # no id in the block: left to the name pass
     ]
 
