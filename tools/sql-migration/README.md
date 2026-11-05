@@ -108,6 +108,11 @@ Per database, over the whole scan set, recursively, only `*.sql`
   the applied stream is an `upstreamStale` note, never a blocker: the updater
   applies it by basename. Identity is the tree-relative path, so a local file that
   merely shares a name is not exempted.
+  `unguarded-guide-ddl` (characters only): a pending file that adds a column
+  (`ALTER TABLE … ADD [COLUMN]`) to a table in `stack.sh`'s `GUIDE_TABLES` without
+  reading `information_schema` anywhere in the file, or creates one without `IF NOT
+  EXISTS`. The slice guide import gives a slice live's guide tables and columns before the
+  slice's first boot, so that file then fails the boot (duplicate column / table exists).
 * **warnings** — `drift`: an applied row whose file is present but whose recorded
   hash differs from `sha1(file)` (the updater re-applies a changed file next boot);
   `orphan`: an applied row whose file is gone from every stream;
@@ -121,7 +126,7 @@ Default database set: the known databases (`world`, `characters`, `auth`,
 `hotfixes`) that have at least one scanned stream directory present.
 
 Human output: one `files= applied= pending= newest=` line per db, one line per
-finding (`BLOCKER duplicate|stale`, `WARNING drift|orphan|rename-collision`),
+finding (`BLOCKER duplicate|stale|unguarded-guide-ddl`, `WARNING drift|orphan|rename-collision`),
 then `verdict: ok|blocked`.
 
 `--json` schema (the guard reads this; it is frozen):
@@ -136,6 +141,7 @@ then `verdict: ok|blocked`.
          "archivedDrift":[{"name":"…","recorded":"…","actual":"…","stream":"archived"}],
          "orphans":["…"],
          "renameCollisions":[{"name":"…","appliedName":"…"}],
+         "unguardedGuideDdl":[{"name":"…","tables":["bot_guide_step"]}],
          "error":null}],
  "blockers":["…"],"warnings":["…"]}
 ```

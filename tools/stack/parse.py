@@ -8,6 +8,9 @@ stdlib only; bash keeps the docker/exec/trap orchestration and calls these for t
   kib-delta           stack.sh snapshot_client_template / cmd_new: byte delta -> whole KiB (bash truncation)
   template-delta      stack.sh cmd_template: key=value lines delta_kib / delta_pct / shared
   build-jobs          dev-loop build_jobs: busy-build count -> the make -j value
+  schema-catchup      stack.sh import_slice_data: the source DB's SHOW CREATE TABLE rows (-N -B) on stdin and
+                      the target's "<table>\t<column>" rows in --target-columns -> the CREATE TABLE / ALTER
+                      TABLE ... ADD COLUMN statements that give the target every table and column the source has
 
 Integer division truncates toward zero, exactly like bash `$(( a / b ))`.
 """
@@ -56,6 +59,35 @@ def cmd_build_jobs(a) -> int:
     return 0
 
 
+def _unescape_batch(field: str) -> str:
+    # mysql -B writes a backslash, newline and tab inside a field as two characters: \ then \, n or t
+    return re.sub(r"\\(.)", lambda m: {"n": "\n", "t": "\t", "0": "\0"}.get(m.group(1), m.group(1)), field)
+
+
+def cmd_schema_catchup(a) -> int:
+    have: dict[str, set[str]] = {}
+    with open(a.target_columns) as f:
+        for line in f.read().splitlines():
+            if "\t" in line:
+                table, col = line.split("\t", 1)
+                have.setdefault(table, set()).add(col)
+    out = []
+    for line in sys.stdin.read().splitlines():
+        if "\t" not in line:
+            continue
+        table, create = line.split("\t", 1)
+        create = _unescape_batch(create)
+        if table not in have:
+            out.append(create.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1) + ";")
+            continue
+        for col_line in create.splitlines():
+            m = re.match(r"\s+`([^`]+)`\s", col_line)
+            if m and m.group(1) not in have[table]:
+                out.append(f"ALTER TABLE `{table}` ADD COLUMN {col_line.strip().rstrip(',')};")
+    sys.stdout.write("".join(s + "\n" for s in out))
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -75,6 +107,9 @@ def main() -> int:
     b.add_argument("--total", type=int, default=28)
     b.add_argument("--floor", type=int, default=8)
     b.set_defaults(fn=cmd_build_jobs)
+    c = sub.add_parser("schema-catchup")
+    c.add_argument("--target-columns", required=True)
+    c.set_defaults(fn=cmd_schema_catchup)
     a = p.parse_args()
     return a.fn(a)
 

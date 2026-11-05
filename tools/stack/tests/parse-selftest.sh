@@ -20,6 +20,18 @@ rc() { # rc <name> <want-rc> <cmd...>
 eq fp-two "1,2," "$(printf 'characters.a\t1\ncharacters.b\t2\n' | python3 "$P" guide-fingerprint)"
 eq fp-empty "" "$(printf '' | python3 "$P" guide-fingerprint)"
 
+# schema-catchup: a column and a table the target lacks; a column it has is left alone
+printf 'a\tid\na\ttxt\n' > "$T/cols"
+# shellcheck disable=SC2016  # the backticks are SQL identifier quotes
+src='a\tCREATE TABLE `a` (\\n  `id` int NOT NULL,\\n  `txt` varchar(9) DEFAULT NULL,\\n  `spell_id` int unsigned DEFAULT NULL COMMENT '"'"'x\\\\ty'"'"',\\n  PRIMARY KEY (`id`)\\n) ENGINE=InnoDB\nb\tCREATE TABLE `b` (\\n  `id` int NOT NULL\\n) ENGINE=InnoDB\n'
+# shellcheck disable=SC2016,SC2059  # backticks are SQL quotes; $src is the printf fixture format
+eq sc-add "$(printf '%s\n' 'ALTER TABLE `a` ADD COLUMN `spell_id` int unsigned DEFAULT NULL COMMENT '"'"'x\ty'"'"';' \
+    'CREATE TABLE IF NOT EXISTS `b` (' '  `id` int NOT NULL' ') ENGINE=InnoDB;')" \
+    "$(printf "$src" | python3 "$P" schema-catchup --target-columns "$T/cols")"
+printf 'a\tid\na\ttxt\na\tspell_id\nb\tid\n' > "$T/cols"
+# shellcheck disable=SC2059  # $src is the printf fixture format
+eq sc-none "" "$(printf "$src" | python3 "$P" schema-catchup --target-columns "$T/cols")"
+
 # world-port
 eq wp-found "8085" "$(printf '# c\nWorldServerPort = 8085\nOther=1\n' | python3 "$P" world-port)"
 eq wp-tight "0" "$(printf 'WorldServerPort=0\r\n' | python3 "$P" world-port)"

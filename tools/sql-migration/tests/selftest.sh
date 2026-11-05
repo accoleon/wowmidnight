@@ -17,6 +17,8 @@
 #   drift (hash changed)                  -> WARNING, exit 0; --strict -> exit 1
 #   orphan (applied row, no file)         -> WARNING, exit 0
 #   rename-collision (pending hash == applied hash) -> WARNING, exit 0
+#   unguarded guide DDL (ADD COLUMN / CREATE TABLE on a stack.sh GUIDE_TABLES table) -> exit 1;
+#     the information_schema- and IF NOT EXISTS-guarded forms, ADD KEY, and an applied file -> exit 0
 #   next: max+1 across tree+local+applied, same date, independent per db
 #   next: a future date in the streams wins over --date
 #   next: NN 99 -> exit 3 ("_100_" sorts before "_99_")
@@ -339,6 +341,33 @@ check "16 default db set -> exit 0" 0 "$RC"
 contains "16 default set has world" "world files=1" "$OUT"
 contains "16 default set has characters" "characters files=1" "$OUT"
 absent "16 default set skips auth" "auth files=" "$OUT"
+
+# --- 17. a pending characters migration's DDL on a guide table must be guarded ---
+C="$TREE/sql/updates/characters/master"
+# shellcheck disable=SC2016  # the backticks are SQL identifier quotes, not a command substitution
+{
+fixture
+sqlfile "$C/2026_01_01_00_characters_col.sql" 'ALTER TABLE `bot_guide_step` ADD COLUMN `x` INT NULL;'
+sqlfile "$C/2026_01_01_01_characters_tbl.sql" 'CREATE TABLE `bot_condition` (id INT);'
+printf '\n' > "$LEDGER"
+run "${CHK[@]}" --db characters
+check "17 unguarded guide ADD COLUMN / CREATE TABLE -> exit 1" 1 "$RC"
+contains "17 names the column file" "BLOCKER unguarded-guide-ddl 2026_01_01_00_characters_col.sql (bot_guide_step)" "$OUT"
+contains "17 names the table file" "BLOCKER unguarded-guide-ddl 2026_01_01_01_characters_tbl.sql (bot_condition)" "$OUT"
+fixture
+sqlfile "$C/2026_01_01_00_characters_col.sql" "SET @c := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_NAME = 'bot_guide_step' AND COLUMN_NAME = 'x');
+SET @s := IF(@c = 0, 'ALTER TABLE \`bot_guide_step\` ADD COLUMN \`x\` INT NULL', 'DO 0');"
+sqlfile "$C/2026_01_01_01_characters_tbl.sql" 'CREATE TABLE IF NOT EXISTS `bot_condition` (id INT);'
+sqlfile "$C/2026_01_01_02_characters_key.sql" 'ALTER TABLE `bot_guide_step` ADD KEY `k` (`id`);'
+sqlfile "$C/2026_01_01_03_characters_other.sql" 'ALTER TABLE `character_stats` ADD COLUMN `y` INT;'
+run "${CHK[@]}" --db characters
+check "17 guarded forms, ADD KEY, a non-guide table -> exit 0" 0 "$RC"
+fixture
+sqlfile "$C/2026_01_01_00_characters_col.sql" 'ALTER TABLE `bot_guide_step` ADD COLUMN `x` INT NULL;'
+printf '%s\t%s\t%s\n' "2026_01_01_00_characters_col.sql" "$(sha1 "$C/2026_01_01_00_characters_col.sql")" "RELEASED" > "$LEDGER"
+run "${CHK[@]}" --db characters
+check "17 an applied unguarded file -> exit 0" 0 "$RC"
+}
 
 if [ "$FAILED" != 0 ]; then
     echo
