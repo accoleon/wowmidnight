@@ -21,7 +21,7 @@ when knows(1126) and self_level >= 9 and ready(1126) and not has_aura(1126) -> c
 when knows(8936) and ready(8936) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8936 self
 # 8921 Moonfire: the cast is a dummy; the DoT on the target is aura 164812. Also the instant cast
 # while the bot is moving (stepping out of a hazard), when Wrath cannot be cast.
-when knows(8921) and ready(8921) and in_combat and not target_aura(164812) -> cast 8921
-when knows(8921) and ready(8921) and in_combat and is_moving -> cast 8921
+when knows(8921) and ready(8921) and in_combat and not target_aura(164812) -> cast 8921 victim
+when knows(8921) and ready(8921) and in_combat and is_moving -> cast 8921 victim
 # 5176 Wrath: the filler.
 when knows(5176) and ready(5176) and in_combat and not is_moving -> cast 5176
