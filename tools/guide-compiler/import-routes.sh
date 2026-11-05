@@ -76,8 +76,18 @@ if [ "$do_compile" = 1 ]; then
     # it has always had *and* every `Dungeon Guides\...` body (which the runtime
     # keys to an instance map through `bot_dungeon_guide`, compiled from the
     # client's UiMap data by the same run).
+    # routes.sql carries `bot_guide_step.npc_ids` (every `##id` of a multi-id target line) only when the
+    # target DB has the column: a routes.sql naming a missing column fails every INSERT after its TRUNCATE.
+    npc_ids_flag=()
+    has_npc_ids="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='npc_ids';" 2>/dev/null || echo 0)"
+    if [ "$has_npc_ids" = 1 ]; then
+        npc_ids_flag=(--npc-ids-column)
+    else
+        echo "bot_guide_step.npc_ids is absent: compiling without it"
+    fi
     echo "compiling guides..."
     "$repo/tools/guide-compiler/compile_guides.py" \
+        ${npc_ids_flag[@]+"${npc_ids_flag[@]}"} \
         --client "$repo/client/_retail_" \
         --dbc "${DBC_DIR:-$repo/data/dbc/enUS}" \
         --kind routes \
