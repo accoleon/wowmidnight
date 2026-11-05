@@ -590,6 +590,7 @@ DIRECTIVES = {
     "hold_tank_swing": "flag",      # 0/1
     "wait_for_attack_ms": "int",    # NULL = inherit Bot.Assist.WaitForAttack
     "out_of_melee_ladder": "flag",  # 0/1
+    "posture": "posture",           # melee | ranged (NULL = the engine's class/spec posture)
     # Item 810: `target <situation> <block>` maps one of the target layer's situations to a block
     # of `bot_rotations_dsl/_targeting/` - a `bot_target_strategies` row, not a column; repeatable,
     # once per situation.
@@ -597,9 +598,12 @@ DIRECTIVES = {
 }
 # The target layer's situations (`BotTargetMgr.cpp`'s `SITUATION_NAMES`).
 SITUATIONS = ("travelling", "objective_area", "grinding")
+# The `posture` directive's values (`BotAI::ResolveCombatPosture` reads the row's column after the
+# party tank/healer role checks).
+POSTURES = ("melee", "ranged")
 REQUIRED_DIRECTIVES = ("strategy", "spec")
 POLICY_DIRECTIVES = ("threat_ceiling", "threat_ceiling_aoe", "hold_tank_swing",
-                     "wait_for_attack_ms", "out_of_melee_ladder")
+                     "wait_for_attack_ms", "out_of_melee_ladder", "posture")
 
 
 def split_document(text):
@@ -652,6 +656,11 @@ def split_document(text):
                     directives[name] = float(value)
                 except ValueError:
                     errors.append((lineno, line, f"{name} must be a number, got {value!r}"))
+            elif kind == "posture":
+                if value not in POSTURES:
+                    errors.append((lineno, line, f"{name} must be one of {', '.join(POSTURES)}, got {value!r}"))
+                else:
+                    directives[name] = value
             elif kind == "flag":
                 if value not in ("0", "1"):
                     errors.append((lineno, line, f"{name} must be 0 or 1, got {value!r}"))
