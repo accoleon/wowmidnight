@@ -397,6 +397,45 @@ def cmd_next(args):
 # check
 # --------------------------------------------------------------------------- #
 
+def guide_tables():
+    """The guide tables stack.sh's slice import copies from live (its GUIDE_TABLES array)."""
+    try:
+        with open(os.path.join(_script_repo_root(), "stack.sh"), encoding="utf-8") as fh:
+            text = fh.read()
+    except OSError:
+        return set()
+    m = re.search(r"^GUIDE_TABLES=\(([^)]*)\)", text, re.M)
+    return set(m.group(1).split()) if m else set()
+
+
+ADD_COLUMN_RE = re.compile(
+    r"ALTER\s+TABLE\s+`?(\w+)`?[^;]*?\bADD\s+(?:COLUMN\s+)?"
+    r"(?!(?:KEY|INDEX|PRIMARY|UNIQUE|CONSTRAINT|FOREIGN|FULLTEXT|SPATIAL)\b)`?\w+", re.I | re.S)
+CREATE_TABLE_RE = re.compile(r"CREATE\s+TABLE\s+(IF\s+NOT\s+EXISTS\s+)?`?(\w+)`?", re.I)
+
+
+def unguarded_guide_ddl(path, tables):
+    """The guide tables a migration adds a column or table to without testing that it exists first.
+
+    stack.sh's slice import gives a slice every guide table and column live has before the slice's
+    first boot, so the migration that adds one runs there against a schema that already has it.
+    """
+    try:
+        with open(path, encoding="utf-8", errors="replace") as fh:
+            sql = fh.read()
+    except OSError:
+        return []
+    hits = set()
+    for m in CREATE_TABLE_RE.finditer(sql):
+        if m.group(2) in tables and not m.group(1):
+            hits.add(m.group(2))
+    if not re.search(r"information_schema", sql, re.I):
+        for m in ADD_COLUMN_RE.finditer(sql):
+            if m.group(1) in tables:
+                hits.add(m.group(1))
+    return sorted(hits)
+
+
 def cmd_check(args):
     dbs = select_dbs(args)
     reports = []
@@ -426,6 +465,7 @@ def cmd_check(args):
             "archivedDrift": [],
             "orphans": [],
             "renameCollisions": [],
+            "unguardedGuideDdl": [],
             "error": None,
         }
         db_blockers = []
@@ -550,6 +590,25 @@ def cmd_check(args):
                 % (db, len(report["renameCollisions"]),
                    _listed(["%s -> %s" % (c["name"], c["appliedName"])
                             for c in report["renameCollisions"]])))
+        if db == "characters":
+            tables = guide_tables()
+            for name in pending_names:
+                for _, path in sorted(by_name[name]):
+                    hit = unguarded_guide_ddl(path, tables)
+                    if hit:
+                        report["unguardedGuideDdl"].append({"name": name, "tables": hit})
+                        break
+        for entry in report["unguardedGuideDdl"][:10]:
+            findings.append("BLOCKER unguarded-guide-ddl %s (%s)"
+                            % (entry["name"], ", ".join(entry["tables"])))
+        if report["unguardedGuideDdl"]:
+            db_blockers.append(
+                "%s: %d pending file(s) add a column or table to a guide table without "
+                "testing information_schema / IF NOT EXISTS first (%s) - stack.sh's slice "
+                "import already gives a slice live's guide schema, so the slice's first boot "
+                "fails on it (Duplicate column / table exists)"
+                % (db, len(report["unguardedGuideDdl"]),
+                   _listed([e["name"] for e in report["unguardedGuideDdl"]])))
         for name in report["orphans"][:10]:
             findings.append("WARNING orphan %s" % name)
         if report["orphans"]:

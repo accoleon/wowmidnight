@@ -1408,22 +1408,10 @@ ensure_slice_guides() { # -> the return of import_slice_data when it had to run
 }
 
 import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
-    local name="$1" guides have
+    local name="$1" guides catchup cols
     local db="wow-$name-db"
-    # The six guide tables are created by the *worldserver's* DBUpdater (or, for `bot_instance_route`,
-    # the migration that ships it - roadmap item 49), not by the DB template the slice clones
-    # (`stacks/db-template/mysql/characters/` has none of them), so this import only works after a boot
-    # has run.  Measured 2026-09-29: an import placed before the first boot failed with
-    # `ERROR 1146 Table 'characters.bot_dungeon_guide' doesn't exist` and left a slice whose runs would
-    # silently use the proximity pack finder.
-    have="$(dbq "$db" -N -B characters -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='characters' \
-        AND table_name IN ($(printf "'%s'," "${GUIDE_TABLES[@]}" | sed 's/,$//'))" 2>/dev/null | tr -d ' ')"
-    if [ "${have:-0}" -lt "${#GUIDE_TABLES[@]}" ]; then
-        info "WARNING: the slice's characters DB has ${have:-0}/${#GUIDE_TABLES[@]} guide tables - the worldserver's updater"
-        info "WARNING:   creates them at boot, so this import has to run after one: ./stack.sh up $name, then"
-        info "WARNING:   re-run it.  Until then a run in this slice uses the proximity pack finder, not the guide."
-        return 1
-    fi
+    local in_list
+    in_list="$(printf "'%s'," "${GUIDE_TABLES[@]}" | sed 's/,$//')"
     guides="$(dbq wowmidnight-db -N -B characters \
         -e 'SELECT COUNT(*) FROM bot_guide_step' 2>/dev/null || true)"
     if [ -z "$guides" ]; then
@@ -1431,17 +1419,42 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
         info "WARNING:   without it a run in this slice silently uses the proximity pack finder"
         return 1
     fi
+    # The slice's schema catches up to live's before the rows move: the template is an older snapshot of
+    # the live datadir, so a guide table or column a later migration added on live is missing here until
+    # the slice's own first boot, and `--complete-insert` rows naming it fail. Each missing table is
+    # created from live's CREATE TABLE and each missing column added with live's definition; the guide
+    # migrations test information_schema first, so the boot that follows skips them. This DDL is
+    # additive and runs before the transaction below, so a failed import still leaves the old rows.
+    cols="$(mktemp)"
+    if ! dbq "$db" -N -B characters -e "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS \
+            WHERE TABLE_SCHEMA='characters' AND TABLE_NAME IN ($in_list)" >"$cols" 2>/dev/null; then
+        rm -f "$cols"
+        info "WARNING: the slice DB ($db) did not answer - the guide import was skipped"
+        return 1
+    fi
+    catchup="$(for t in "${GUIDE_TABLES[@]}"; do dbq wowmidnight-db -N -B characters -e "SHOW CREATE TABLE \`$t\`" 2>/dev/null; done \
+        | python3 "$ROOT/tools/stack/parse.py" schema-catchup --target-columns "$cols")"
+    rm -f "$cols"
+    if [ -n "$catchup" ]; then
+        info "bringing the slice's guide schema up to live's: $(grep -c ";$" <<<"$catchup") statement(s)"
+        if ! printf 'SET foreign_key_checks=0;\n%s\n' "$catchup" | dbq -i "$db" characters; then
+            info "WARNING: the guide schema catch-up FAILED - the guide import was skipped"
+            return 1
+        fi
+    fi
     # Replace, never merge: the slice already holds the template's rows, and the `--insert-ignore`
     # this used to pass kept every one whose key matched - so a re-import that changed rows in place
     # (item 505's map_id/area_id) never landed and the slice routed from map_id NULL while live had
     # 149096 located steps (item 527). The DELETEs, the inserts and the COMMIT are one transaction
-    # (`--skip-add-locks`: a LOCK TABLES would commit the DELETEs early); `--complete-insert` names
-    # the columns, so a slice whose schema differs fails loudly instead of shifting values.
+    # (`--skip-add-locks` and `--skip-disable-keys`: a LOCK TABLES or an ALTER TABLE ... DISABLE KEYS
+    # commits the DELETEs early, and a later failure then leaves the tables empty); `--complete-insert`
+    # names the columns, so a slice whose schema differs fails loudly instead of shifting values, and
+    # mysql stops at the first error, so the transaction rolls back when the session ends.
     if { echo "SET autocommit=0; SET foreign_key_checks=0;"
          # shellcheck disable=SC2016  # the backticks are SQL identifier quotes, not a command substitution
          printf 'DELETE FROM `%s`;\n' "${GUIDE_TABLES[@]}"
          docker exec wowmidnight-db mysqldump -uroot -ptrinitycore --no-create-info --complete-insert \
-             --skip-add-locks --single-transaction characters "${GUIDE_TABLES[@]}" \
+             --skip-add-locks --skip-disable-keys --single-transaction characters "${GUIDE_TABLES[@]}" \
              || { echo "ROLLBACK;"; exit 1; } # a failed dump must not commit the DELETEs
          echo "COMMIT;"
        } | dbq -i "$db" characters; then
