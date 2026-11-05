@@ -1444,6 +1444,12 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 stats["bound_rows"] += 1
             elif verbless and om and action == "objective":
                 rec["_dropq"] = True
+            elif om and action != "objective" and m.group(1)[:1].isupper():
+                # Zygor looks a line's first word up in GOALTYPES case-sensitively (Parser.lua), and
+                # every goal type is lowercase: `Slay #8# Prowlers |q 52/1` is the step's progress
+                # text, not a `kill`. Target-less and covered by a bound action line, it emits no row
+                # (a text line bound to the block's `talk` NPC, item 780, stays).
+                rec["_droptext"] = True
             rec["sticky"] = 1 if (block_sticky or ZYP_STICKY_RE.search(s)) else 0
             rec["notravel"] = 1 if ZYP_NOTRAVEL_RE.search(s) else 0
             rec["travelcfg"] = travelcfg
@@ -1469,6 +1475,10 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         if any(r.get("bound") for r in block_recs):
             kept = [r for r in block_recs if not r.pop("_dropq", False)]
             stats["dropped_q_rows"] += len(block_recs) - len(kept)
+            text = [r for r in kept if r.pop("_droptext", False) and not _respawn_target(r)
+                    and not r.get("item_id") and not r.get("spell_id")]
+            stats["dropped_text_goal_rows"] += len(text)
+            kept = [r for r in kept if all(r is not x for x in text)]
             records[block_start:] = kept
             # The creature / object the bound rows' respawn is read from: the row's own, else
             # the first one a `kill` / `clicknpc` / `click` line of the step names.
@@ -1494,6 +1504,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         else:
             for r in block_recs:
                 r.pop("_dropq", None)
+                r.pop("_droptext", None)
         # Item 798: the later steps this step's open sticky windows name (Guide.lua:543-556 drops the
         # step's own label; ZygorGuidesViewer.lua:2569 shows only steps after the current one).
         sticky_orders = sorted({label_order[l] for l in block_sticky_labels.get(order, ())
@@ -5967,6 +5978,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         print("step-unit binding:",
               f"{stats['bound_rows']} bound action row(s),"
               f" {stats['dropped_q_rows']} verb-less `|q` row(s) dropped,"
+              f" {stats['dropped_text_goal_rows']} capitalised text-goal row(s) dropped,"
               f" {stats['respawn_rows']} row(s) with respawn_s")
         print("click lines:",
               f"{stats['click_steps']} steps"
