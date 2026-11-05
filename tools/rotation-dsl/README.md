@@ -227,6 +227,7 @@ order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are 
 | `hold_tank_swing` | `hold_tank_swing` | `0` (the column's `DEFAULT`) |
 | `wait_for_attack_ms` | `wait_for_attack_ms` | `NULL` — inherit `Bot.Assist.WaitForAttack` |
 | `out_of_melee_ladder` | `out_of_melee_ladder` | `0` |
+| `posture` (`melee` or `ranged`) | `posture` | `NULL` — the engine's class/spec posture (`BotAI::ResolveCombatPosture`); a party tank or healer role still wins over the row |
 | — | `ladder` | the file's rules, one per line; never NULL |
 
 The DDL is the migration

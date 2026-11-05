@@ -3,21 +3,25 @@ spec 100011
 comment compiled SBA ladder + the config's own combat rules
 hold_tank_swing 0
 out_of_melee_ladder 0
+posture ranged
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+#
+# The pre-spec druid fights at range in caster form (`posture ranged`): Moonfire, then Wrath. The
+# Cat Form abilities (Shred, Ferocious Bite, Mangle) are left to the feral spec's ladder.
 
 include _shared/recovery.dsl
 
-# step 0: 1126 Mark of the Wild
-# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
-# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
+# The tank's own taunt, discovered from the class's ability data (the DSL token `taunt`).
 when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+# 1126 Mark of the Wild
 when knows(1126) and self_level >= 9 and ready(1126) and not has_aura(1126) -> cast 1126 self
-# step 1: 22568 Ferocious Bite
-when knows(22568) and self_level >= 7 and ready(22568) and in_combat and not own_aura_up(22568) and not weapon_imbued(22568) and not poison_class_up(22568) and not heal_not_needed(22568) and not dot_still_running(22568) -> cast 22568
-# step 2: 5221 Shred
-when knows(5221) and self_level >= 5 and ready(5221) and in_combat and not own_aura_up(5221) and not weapon_imbued(5221) and not poison_class_up(5221) and not heal_not_needed(5221) and not dot_still_running(5221) -> cast 5221
-# step 3: 33917 Mangle
-when knows(33917) and self_level >= 8 and ready(33917) and in_combat and not own_aura_up(33917) and not weapon_imbued(33917) and not poison_class_up(33917) and not heal_not_needed(33917) and not dot_still_running(33917) -> cast 33917
+# 8936 Regrowth: the self-heal at low health, standing still (it has a cast time).
+when knows(8936) and ready(8936) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8936 self
+# 8921 Moonfire: the cast is a dummy; the DoT on the target is aura 164812. Also the instant cast
+# while the bot is moving (stepping out of a hazard), when Wrath cannot be cast.
+when knows(8921) and ready(8921) and in_combat and not target_aura(164812) -> cast 8921
+when knows(8921) and ready(8921) and in_combat and is_moving -> cast 8921
+# 5176 Wrath: the filler.
+when knows(5176) and ready(5176) and in_combat and not is_moving -> cast 5176
