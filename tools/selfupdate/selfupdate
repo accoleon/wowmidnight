@@ -7,6 +7,10 @@
 # Runs, in order, each step idempotently and prints one `ok|skip|do|stop` line per step:
 #   0 upstream         git fetch origin master in trinitycore/ (always; the extract image and the
 #                      bots base are judged against the fetched origin/master)
+#   0b version         when a client patch, an extract or a bots rebase is due and the runtime trees are
+#                      versioned: a version of what live runs now (tools/versions/versions snapshot - the
+#                      rollback point), unless one already matches; it stops live for the datadir copy, so
+#                      it needs --stop-live (else `stop`, exit 3); --no-version skips it
 #   1 client           ./client vs the Steam client build      do -> ./update-client.sh
 #   2 core gate        when an extract is due: origin/master must know the client build (a
 #                      build_info row) and bots must sit on origin/master; else `stop` + exit 3 with
@@ -27,10 +31,12 @@
 #
 #   --dry-run       print the plan (the same lines, `do` meaning "would run") and change nothing;
 #                   a gate `stop` is printed and the plan continues
-#   --stop-live     let the extract step stop wowmidnight-worldserver when it mounts data/
+#   --stop-live     let the version step stop live for its datadir copy, and the extract step stop
+#                   wowmidnight-worldserver when it mounts data/
+#   --no-version    take no pre-update version (no rollback point for this update)
 #   --force-extract re-extract even when data/BUILD matches
 #
-# Re-running after success prints `ok upstream` and six `skip` lines. The DB template is NOT refreshed
+# Re-running after success prints `ok upstream` and seven `skip` lines. The DB template is NOT refreshed
 # here (`./stack.sh template` stays explicit - it quiesces the live stack).
 set -euo pipefail
 
@@ -38,13 +44,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tools/stack/lib.sh
 source "$ROOT/tools/stack/lib.sh"
 
-DRY=0 STOP_LIVE=() FORCE_EXTRACT=()
+DRY=0 STOP_LIVE=() FORCE_EXTRACT=() VERSION=1
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
         --dry-run|-n) DRY=1 ;;
         --stop-live) STOP_LIVE=(--stop-live) ;;
         --force-extract) FORCE_EXTRACT=(--force) ;;
+        --no-version) VERSION=0 ;;
         *) die "unknown argument: $1 (try --help)" ;;
     esac; shift
 done
@@ -82,6 +89,27 @@ base="$(git -C "$tc" merge-base bots origin/master 2>/dev/null || true)"
 steam_build="$(num "$(client_build "$STEAM")")"
 client_build_n="$(num "$(client_build "$CLIENT")")"
 [ "$steam_build" != '?' ] || die "no Steam client at $STEAM (set WOW_CLIENT_SRC)"
+
+# 0b version: the rollback point, taken before anything below changes client, data or bots
+data_build0="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
+VERSIONS="$ROOT/tools/versions/versions"
+due=""
+[ "$steam_build" = "$client_build_n" ] || due="client $client_build_n -> $steam_build"
+[ -n "$due" ] || [ "$data_build0" = "$client_build_n" ] || due="extract $data_build0 -> $client_build_n"
+[ -n "$due" ] || [ -z "$upstream" ] || [ "$base" = "$upstream" ] || due="bots rebase onto $upshort"
+if [ -z "$due" ]; then
+    printf 'skip  %-16s %s\n' version "no update due"
+elif [ "$VERSION" = 0 ]; then
+    printf 'skip  %-16s %s\n' version "--no-version ($due without a rollback point)"
+elif [ -z "$(version_link "$CLIENT")" ]; then
+    printf 'skip  %-16s %s\n' version "runtime trees not versioned (tools/versions/versions adopt)"
+elif vid="$("$VERSIONS" current-version 2>/dev/null)"; then
+    printf 'skip  %-16s %s\n' version "version $vid already matches live"
+elif [ ${#STOP_LIVE[@]} -eq 0 ]; then
+    stop version "$due: a pre-update version stops live for its datadir copy - re-run with --stop-live (or --no-version)"
+else
+    step version "" "$VERSIONS" snapshot
+fi
 
 # 1 client
 reason=""; [ "$steam_build" != "$client_build_n" ] || reason="./client already at build $client_build_n"

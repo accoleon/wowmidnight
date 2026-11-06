@@ -80,6 +80,6 @@ has "C: gate passed" "$out" "knows build 70391; bots on it"
 : > "$FAKE_LOG"; out="$(run)"; rc=$?
 ck "D: re-run exits 0" "$rc" 0
 ck "D: nothing re-ran" "$(cat "$FAKE_LOG")" ""
-ck "D: six skips" "$(grep -c '^skip' <<<"$out")" 6
+ck "D: seven skips (version included)" "$(grep -c '^skip' <<<"$out")" 7
 
 exit "$fail"

@@ -35,6 +35,11 @@
 # data.new makes the next run refuse unless --force (which removes it). Containers mount data/ by
 # path, so the swap needs no mounter (same refusal / --stop-live as before, re-checked at the swap).
 #
+# Versioned layout (tools/versions/versions): when data/ is a link to data-<build>, the current
+# data-<old> is the rollback copy and the incremental/dedupe base (no data.pre-* snapshot); the stages
+# write data-<build>.new, which is renamed data-<build> and the link flipped. A build whose
+# data-<build> already carries its BUILD stamp (taken again after a rollback) is only re-pointed.
+#
 # Stage 1 first removes dbc/, gt/, cameras/ (upstream map_extractor never overwrites existing files
 # there; they are in the reflink snapshot). Stage 4 `--incremental` reads the pre-extract snapshot
 # data.pre-<old build> (its mmaps/.inputs.tsv sidecar) and reuses every tile whose input digest is
@@ -92,8 +97,24 @@ fi
 DEFAULT_IMAGE=0
 [ -n "$IMAGE" ] || { DEFAULT_IMAGE=1; IMAGE="$("$ROOT/tools/selfupdate/vanilla-image.sh" --build "$BUILD" --print-tag)"; }
 DATA_REAL="$(realpath "$DATA" 2>/dev/null || echo "$DATA")"
-PRE="${DATA_REAL}.pre-${OLD_BUILD:-unstamped}"
-W="${DATA_REAL}.new"   # the staging tree: every stage writes here, never into data/
+VLINK="$(version_link "$DATA")"
+if [ -n "$VLINK" ]; then
+    # Versioned (tools/versions/versions): data/ links to data-<build>. The current data-<old> is kept
+    # as it is - it is the rollback copy, the incremental mmaps base and the dedupe partner - so no
+    # snapshot copy is taken; the new build is staged as data-<build>.new, renamed data-<build>, and
+    # the link flips to it.
+    PRE="$DATA_REAL" TARGET="$(dirname "$DATA_REAL")/data-$BUILD" SNAPSHOT=0
+    if [ "$FORCE" = 0 ] && [ "$TARGET" != "$DATA_REAL" ] && [ "$(stamp_get "$TARGET/BUILD" build)" = "$BUILD" ]; then
+        # a build extracted before (rolled back from, now taken again): re-point, nothing to extract
+        if [ "$DRY" = 1 ]; then echo "do: re-point data/ -> data-$BUILD (already extracted for build $BUILD)"; exit 0; fi
+        flip_link "$VLINK" "data-$BUILD"
+        echo "ok: data/ -> data-$BUILD (already extracted for build $BUILD; the next container start mounts it)"
+        exit 0
+    fi
+else
+    PRE="${DATA_REAL}.pre-${OLD_BUILD:-unstamped}" TARGET="$DATA_REAL"
+fi
+W="${TARGET}.new"   # the staging tree: every stage writes here, never into data/
 REFLINK="${EXTRACT_REFLINK:-always}"   # test seam: --reflink=always needs btrfs
 
 # The containers that mount data/ (by the checkout path or the real path behind it).
@@ -118,7 +139,8 @@ if [ "$DRY" = 1 ]; then
     if [ "$FULL" = 1 ]; then mm="full"
     elif [ ! -f "$prev_sidecar" ]; then mm="full (no ${prev_from%% *}/mmaps/.inputs.tsv)"; fi
     stale=""; [ ! -e "$W" ] || stale=" [stale $(basename "$W") exists: $( [ "$RESUME" = 1 ] && echo "resumes its finished stages" || echo "REFUSES - --resume keeps it, --force drops it")]"
-    echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE (snapshot=$SNAPSHOT -> $(basename "$PRE"), dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE; stage into $(basename "$W"), swap into data/ only after the gate + BUILD stamp)$stale"
+    into="$( [ -n "$VLINK" ] && echo "versioned: keep $(basename "$PRE"), link -> $(basename "$TARGET")" || echo "snapshot=$SNAPSHOT -> $(basename "$PRE")")"
+    echo "do: extract data/ build ${OLD_BUILD:-none} -> $BUILD with $IMAGE ($into, dedupe=$DEDUPE, mmaps=$mm, layout-gate=$GATE; stage into $(basename "$W"), swap into data/ only after the gate + BUILD stamp)$stale"
     exit 0
 fi
 
@@ -317,12 +339,17 @@ xrev="$(docker run --rm --entrypoint cat "$IMAGE" /etc/wowmidnight-build-identit
 # single rename and data.old.<pid> removed afterwards (data.pre-<old build> remains the rollback).
 mounters="$(data_mounters || true)"
 [ -z "$mounters" ] || die "container(s) mount data/ again: $(echo "$mounters" | tr '\n' ' ')- not swapping; $W is complete, stop them and swap by hand (mv -T) or re-run"
-OLDD="${DATA_REAL}.old.$$"
-log "Swap: $(basename "$W") -> data/"
-if [ -e "$DATA_REAL" ]; then mv -T "$DATA_REAL" "$OLDD" || die "swap failed (data/ untouched)"; fi
-if ! mv -T "$W" "$DATA_REAL"; then
-    [ ! -e "$OLDD" ] || mv -T "$OLDD" "$DATA_REAL"
+OLDD="${TARGET}.old.$$"
+log "Swap: $(basename "$W") -> $(basename "$TARGET")"
+if [ -e "$TARGET" ]; then mv -T "$TARGET" "$OLDD" || die "swap failed (data/ untouched)"; fi
+if ! mv -T "$W" "$TARGET"; then
+    [ ! -e "$OLDD" ] || mv -T "$OLDD" "$TARGET"
     die "swap failed - data/ restored"
 fi
+[ -z "$VLINK" ] || flip_link "$VLINK" "$(basename "$TARGET")"
 rm -rf -- "$OLDD"
-echo "ok: data/BUILD written (build=$BUILD); swapped $(basename "$W") into data/"
+if [ -n "$VLINK" ]; then
+    echo "ok: data/BUILD written (build=$BUILD); data/ -> $(basename "$TARGET") ($(basename "$PRE") kept for tools/versions/versions rollback)"
+else
+    echo "ok: data/BUILD written (build=$BUILD); swapped $(basename "$W") into data/"
+fi

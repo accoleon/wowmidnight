@@ -57,9 +57,11 @@ online_names() {
 # links found inside it (a source here is one of the relocated runtime trees, i.e. a symlink).
 # reflink_dir/reflink_file replace the destination through a sibling temporary, so a copy that dies
 # halfway never leaves a half-tree where the destination was.
-reflink_copy() { # reflink_copy <src> <dst>
+reflink_copy() { # reflink_copy <src> <dst> - <dst> must not exist
+    # A failed --reflink=always pass leaves the directories it made; the fallback starts from nothing, or
+    # `cp -R src dst` into the existing dst would nest the tree as dst/<basename src>.
     cp -RH --preserve=all --reflink=always "$1" "$2" 2>/dev/null \
-        || cp -RH --preserve=all --reflink=auto "$1" "$2"
+        || { rm -rf -- "$2"; cp -RH --preserve=all --reflink=auto "$1" "$2"; }
 }
 reflink_dir() { # reflink_dir <src> <dst>
     local src="$1" dst="$2" tmp
@@ -113,6 +115,27 @@ rev_expected_build() {
     git -C "$repo" grep -l 'INSERT INTO `build_info`' "$rev" -- sql/updates/auth 2>/dev/null | while IFS= read -r f; do
         git -C "$repo" show "$f" 2>/dev/null | grep -oE '^\(([0-9]+),[0-9]+,[0-9]+,[0-9]+,' | tr -dc '0-9\n,' | cut -d, -f1
     done | sort -n | tail -1
+}
+
+# --- versioned runtime trees (tools/versions/versions) ------------------------------------------
+# client, data and stacks/client-template/client are each a symlink to a per-build sibling
+# (client-<build>, data-<build>, client-<build>); the old build stays on disk as the rollback copy.
+# version_link <path> - the symlink in <path>'s chain whose target is `<name>-<digits>` (the one an
+# update or a rollback flips), or nothing when the tree is not versioned (a real directory).
+version_link() {
+    local p="$1" t n=0
+    while [ -L "$p" ] && [ "$n" -lt 16 ]; do
+        t="$(readlink "$p")"
+        if [[ "$(basename "$t")" =~ -[0-9]+$ ]]; then printf '%s' "$p"; return 0; fi
+        case "$t" in /*) p="$t" ;; *) p="$(dirname "$p")/$t" ;; esac
+        n=$((n + 1))
+    done
+}
+
+# flip_link <link> <target> - point <link> at <target> (a sibling name) in one rename, so a reader
+# sees the old tree or the new one, never a missing link.
+flip_link() {
+    ln -sfn "$2" "$1.tmp.$$" && mv -T "$1.tmp.$$" "$1"
 }
 
 # stamp_get <file> <key> - a `key=value` line of a stamp/REVISION file. A stamp written by hand as a

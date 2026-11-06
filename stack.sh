@@ -297,7 +297,15 @@ refresh_client_template_only() {
     fi
     log "Reflink-refreshing the client template (build $tmpl_build -> $src_build)"
     before="$(df --output=used -B1 "$ROOT" | tail -1)"
-    reflink_dir "$CLIENT_SRC" "$CLIENT_TEMPLATE/client"
+    # Versioned (tools/versions/versions): client links to client-<build>; the new build is copied into
+    # its own client-<build> and the link flipped, so the previous one stays as the rollback copy.
+    local vlink; vlink="$(version_link "$CLIENT_TEMPLATE/client")"
+    if [ -n "$vlink" ]; then
+        reflink_dir "$CLIENT_SRC" "$(dirname "$vlink")/client-$src_build"
+        flip_link "$vlink" "client-$src_build"
+    else
+        reflink_dir "$CLIENT_SRC" "$CLIENT_TEMPLATE/client"
+    fi
     after="$(df --output=used -B1 "$ROOT" | tail -1)"
     local rev="$CLIENT_TEMPLATE/REVISION" delta
     delta="$(python3 "$ROOT/tools/stack/parse.py" kib-delta --before "$before" --after "$after")"
