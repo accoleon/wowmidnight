@@ -18,6 +18,8 @@ local floor, ceil, max, huge = math.floor, math.ceil, math.max, math.huge
 local Enum_Result = Enum and Enum.SendAddonMessageResult
 -- item 639: power trace + spec swap + action placement (fixed verbs; UnitPower is secret to addon code)
 local UnitPower, UnitPowerMax, GetTime, tonumber = UnitPower, UnitPowerMax, GetTime, tonumber
+-- item 939: the target's health (UnitHealth is secret to addon code)
+local UnitHealth, UnitHealthMax, UnitExists, UnitName, UnitIsUnit = UnitHealth, UnitHealthMax, UnitExists, UnitName, UnitIsUnit
 local SetSpec = (C_SpecializationInfo and C_SpecializationInfo.SetSpecialization) or SetSpecialization
 local GetSpec = (C_SpecializationInfo and C_SpecializationInfo.GetSpecialization) or GetSpecialization
 local PickupSpell = (C_Spell and C_Spell.PickupSpell) or PickupSpell
@@ -136,6 +138,15 @@ local function handle(id, verb, payload)
 	elseif verb == "powertrace" then
 		ptSample("read")
 		sendChunks(id, true, enc({ action = "powertrace", min = PT.min, max = PT.max, maxMana = plain(UnitPowerMax("player", 0)), n = PT.n, samples = PT.samples, secure = issecure() }, 0))
+		return
+	elseif verb == "targethealth" then
+		local ex = UnitExists("target") and true or false
+		local hp = ex and plain(UnitHealth("target")) or nil
+		local maxHp = ex and plain(UnitHealthMax("target")) or nil
+		sendChunks(id, true, enc({ action = "targethealth", exists = ex, name = ex and UnitName("target") or nil,
+			hp = hp, maxHp = maxHp, full = (ex and hp == maxHp) and 1 or 0,
+			targetOfTarget = UnitExists("targettarget") and UnitName("targettarget") or nil,
+			targetOfTargetOnIt = UnitIsUnit("targettargettarget", "target") and 1 or 0, secure = issecure() }, 0))
 		return
 	elseif verb == "spec" then
 		local idx = tonumber(payload)
