@@ -37,6 +37,10 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 
 ## Writing guidance
 
+Everything an agent writes - briefs, hand-backs, reviews, roadmap records, answers to the user, guidance - uses
+the project's own terms: the names its code, data and docs use (SmartAI, rotation, quest and creature names with
+their ids), in plain words. No abbreviation or coined term the project does not define.
+
 CLAUDE.md, AGENTS.md, `.claude/agents/`, the skills and `docs/*.md` state the **current** rule or
 mechanism, in the present tense: no dates, item/patch/run numbers, user quotes or incident stories (those
 go in the commit message). A user's question or complaint gets an answer or a fix, not a new rule; add a

@@ -31,12 +31,12 @@ periodic save, `.save`/`saveall`).
 - **When the brief's method cannot be done, stop**: commit what exists, hold the stack and hand back with
   **Blockers** (what failed, the read that shows it). Evidence from a method the brief did not name - another
   staging method, a bot, a DB write, a GM shortcut - is rejected and costs a second run.
-- **Think about the results; do not just run the script.** Run the small validity gate **first**; when it
+- **Think about the results; do not just run the script.** Run the brief's first check **first**; when it
   fails, the rest of the run is analysis: read the failing cases' traces, open the code path they hit, test a
   hypothesis with the cheapest tool (offline harness, a query, one targeted case) and hand back the hypothesis
-  with the read that supports or kills it. Never start a long batch after a failed gate or re-run an unchanged
+  with the read that supports or kills it. Never start a long batch after a failed check or re-run an unchanged
   offline side.
-- **Commit at milestones** (fix written, build green, counterfactual taken, sample taken), each its own commit.
+- **Commit at milestones** (fix written, build green, check run), each its own commit.
 - **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
   <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
   runs, read the code and logs it will hit. A delegated run's `## Run timeline` reports your **idle share**,
