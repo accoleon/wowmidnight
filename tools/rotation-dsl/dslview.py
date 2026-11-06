@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Show a rotation DSL ladder as the priority list a player would write (roadmap item 675).
+"""Show a rotation DSL rotation as the priority list a player would write (roadmap item 675).
 
     dslview.py [TARGET ...] [--class NAME] [--rules] [--ids] [--repeats] [--dir bot_rotations_dsl]
 
 A TARGET is a strategy (`native`), a strategy and spec (`native/70`, `voidspark/retribution`), or a
 `.dsl` file / directory path; none means every file. The default view is one line per
-`(strategy, spec)`, the cast actions in ladder order with spell names from DB2:
+`(strategy, spec)`, the cast actions in rotation order with spell names from DB2:
 
     native/70 Paladin Retribution: Rebuke > Divine Protection > Avenging Wrath > Execution Sentence > ...
 
-The ladder is first-match: every evaluation walks it from the top and casts the first rule whose
+The rotation is first-match: every evaluation walks it from the top and casts the first rule whose
 condition holds, so the order *is* the priority. A spell cast by several rules (different
 conditions or targets) is listed once, at its first rule, unless `--repeats`; so is a
 spell's same-name variant ids (three Judgments), unless `--ids` tells them apart. `--rules` prints each
@@ -86,7 +86,7 @@ def select_files(root: Path, targets: list[str]) -> list[Path]:
             hits = [p for p in every if p.parent.name == strategy
                     and (not spec or p.stem.split("_", 1)[0] == spec or p.stem.split("_", 1)[-1] == spec)]
             if not hits:
-                raise SystemExit(f"dslview: no ladder matches {target!r} under {root}")
+                raise SystemExit(f"dslview: no rotation matches {target!r} under {root}")
             picked.extend(hits)
     return list(dict.fromkeys(picked))
 

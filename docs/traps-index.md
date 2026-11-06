@@ -12,7 +12,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
-| `bot-mgr-shared-container-race` | Bot rotation ladders and the dungeon finder | enforced | `tools/bot-race-guard/bot-race-guard` | `tools/tests/bot-race-guard.sh` |
+| `bot-mgr-shared-container-race` | Bot rotations and the dungeon finder | enforced | `tools/bot-race-guard/bot-race-guard` | `tools/tests/bot-race-guard.sh` |
 | `client-compositor-liveness` | Client slice input and rendering | enforced | `client.sh:compositor_alive` | `tools/client-testing/tests/compositor-liveness.sh` |
 | `client-container-machine-id` | Client slice input and rendering | enforced | `tools/stack/lib.sh:ensure_machine_id` | `framework/tests/guards-fixes.sh` |
 | `client-second-launch-dies` | Client slice input and rendering | enforced | `client.sh:WORLD_USED` | `tools/client-testing/tests/launch-world-used.sh` |
@@ -47,8 +47,8 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `symlink-copy-H` | Runtime trees, symlinks and relocation | guard | `stack.sh:copy_reflink` | — |
 | `tooling-not-slice-owned` | Slice ownership, replays and worktree git | guard | `tools/hooks/claude-pretooluse.ts` | — |
 | `slice-own-tree-sql` | Slice SQL mounts and the updater | guard | `dev-loop.sh` | — |
-| `dungeon-era-chromietime` | Bot rotation ladders and the dungeon finder | advisory | — | — |
-| `lfg-teleport-result-6` | Bot rotation ladders and the dungeon finder | advisory | — | — |
+| `dungeon-era-chromietime` | Bot rotations and the dungeon finder | advisory | — | — |
+| `lfg-teleport-result-6` | Bot rotations and the dungeon finder | advisory | — | — |
 | `bot-sessions-packet-noise` | Bot sessions and packet noise | advisory | — | — |
 | `clientless-human-session` | Bot sessions and packet noise | advisory | — | — |
 | `uimap-position-areaid-continent` | Bot travel router and TC map lookups | advisory | — | — |

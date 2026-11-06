@@ -1,9 +1,9 @@
 strategy voidspark
 spec 264
-comment Voidspark Apl_Shaman_Restoration (spec 264, class 7): imported ladder
+comment Voidspark Apl_Shaman_Restoration (spec 264, class 7): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Shaman_Restoration.cpp (spec 264, class 7) by
 # `tools/voidspark-compiler --dsl --publish` (33 rules, all mapped; see

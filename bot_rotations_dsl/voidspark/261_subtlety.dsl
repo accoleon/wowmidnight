@@ -1,9 +1,9 @@
 strategy voidspark
 spec 261
-comment Voidspark Apl_Rogue_Subtlety (spec 261, class 4): imported ladder
+comment Voidspark Apl_Rogue_Subtlety (spec 261, class 4): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Rogue_Subtlety.cpp (spec 261, class 4) by
 # `tools/voidspark-compiler --dsl --publish` (32 rules, all mapped; see

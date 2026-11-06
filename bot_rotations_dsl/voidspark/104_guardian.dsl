@@ -1,9 +1,9 @@
 strategy voidspark
 spec 104
-comment Voidspark Apl_Druid_Guardian (spec 104, class 11): imported ladder
+comment Voidspark Apl_Druid_Guardian (spec 104, class 11): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Druid_Guardian.cpp (spec 104, class 11) by
 # `tools/voidspark-compiler --dsl --publish` (24 rules, all mapped; see

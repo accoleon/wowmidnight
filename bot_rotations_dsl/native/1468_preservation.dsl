@@ -1,8 +1,8 @@
 strategy native
 spec 1468
-comment compiled SBA ladder + the config's own combat rules
+comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
@@ -13,9 +13,9 @@ include _shared/recovery.dsl
 when knows(351338) and self_level >= 10 and ready(351338) and victim and in_combat and interruptible_caster -> cast 351338 victim
 # step 1: 363916 Obsidian Scales
 when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self_hp_pct <= 35 -> cast 363916 self
-# Item 492: the heal rungs, ported from voidspark/1468_preservation.dsl (same rules, same order).
+# Item 492: the heal rules, ported from voidspark/1468_preservation.dsl (same rules, same order).
 # Before: Reversion had no target (cast on the bot itself) and Living Flame only hit the victim, so the
-# ladder had no steady single-target heal for a party member.
+# rotation had no steady single-target heal for a party member.
 # Time Dilation: the tank at <= 45 percent.
 when (((knows(357170) and ready(357170)) and not (not group_tank or group_tank_hp <= 0)) and group_tank_max_hp > 0) and ((group_tank_hp * 100) / group_tank_max_hp) <= 45 -> cast 357170 group_tank
 # Rewind: 3+ members at <= 30 percent.

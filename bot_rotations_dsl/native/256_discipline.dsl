@@ -1,8 +1,8 @@
 strategy native
 spec 256
-comment compiled SBA ladder + the config's own combat rules
+comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
@@ -19,7 +19,7 @@ when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and ta
 when knows(139) and self_level >= 10 and ready(139) and not target_aura(139) and target_hp_pct <= 90 -> cast 139 party_member
 # step 3b (item 207): Power Word: Radiance - the AoE heal, 3+ party members at <= 80%.
 # (`knows(194509)` holds because Bot.Rotation.LearnSpells, default 1, teaches a bot the spells
-# of its selected ladder - the bot never visits a class trainer, so `character_spell` alone is
+# of its selected rotation - the bot never visits a class trainer, so `character_spell` alone is
 # not the runtime spellbook.)
 when knows(194509) and self_level >= 10 and ready(194509) and count(party_members, hp_pct <= 80) >= 3 and target_hp_pct <= 80 -> cast 194509 party_member
 # step 4: 2061 Flash Heal

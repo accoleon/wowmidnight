@@ -6,7 +6,7 @@ step**: it loads every `.dsl` under that tree, validates each file against the e
 updates one `characters.bot_rotation_strategies` row per file.
 
 It is not an importer. `tools/voidspark-compiler` (Voidspark's APLs) is the one-shot importer; the
-native ladders are hand-maintained. **A tuning edit is a `.dsl` edit**
+native rotations are hand-maintained. **A tuning edit is a `.dsl` edit**
 and this tool is what turns it into a row.
 
 ## The grammar
@@ -36,7 +36,7 @@ action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
          | 'cast_at' id 'at' target [empower]       # the position form; the evaluator
                                                     # falls back to 'cast' with no position
          | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
-         | 'noop'                                    # fire nothing (an explicit idle rung)
+         | 'noop'                                    # fire nothing (an explicit idle rule)
          | 'cancel_cast'                             # interrupt the bot's in-flight cast
                                                      # (no id, no target)
          | 'use_item' category                       # drink|food|heal_potion|mana_potion|
@@ -58,7 +58,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   *candidate list* is filtered by the rule's own gates: the party's tank while it is inside the
   rule's band, else the lowest-health member, skipping anyone not actually hurt, already carrying
   the rule's aura-missing aura, or already the target of a heal in flight
-  (`BotRotationMgr::ResolvePartyHealTarget`). It is **not** `lowest_ally` — a healer ladder's aura
+  (`BotRotationMgr::ResolvePartyHealTarget`). It is **not** `lowest_ally` — a healer rotation's aura
   gate must move to the next candidate, not veto the single member the target already picked.
 * A bare gate in a boolean position is truthiness (`in_combat`, `knows(871)`, `has_aura(12975)`).
 * **Arithmetic over value gates is allowed**, so a computed guard such as
@@ -95,7 +95,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   creature entry of that spell's `SPELL_EFFECT_SUMMON_PET` effect (the core's own same-pet test, set
   synchronously, unlike the spellbook `pet_has_spell` reads, which a pet loads asynchronously).
 * **`noop`** is an action that fires nothing: `when is_alive -> noop` is the family's
-  `AlwaysAlive -> DoNothing`, kept so a ladder ends with an explicit idle rung instead of "no rule
+  `AlwaysAlive -> DoNothing`, kept so a rotation ends with an explicit idle rule instead of "no rule
   matched". It takes no spell id and no target.
 * **`cancel_cast`** is an action that interrupts the bot's in-flight cast and
   emits nothing, with no spell id and no target - the counterpart of the family's `e.cancel_cast()`
@@ -128,7 +128,7 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * **The typed dispel gates read their argument too**. `self_dispellable(1|2|3|4)`
   and `target_dispellable(1|9)` filter the *harmful*-aura scan by the core `DispelType`
   (`HasDebuffOfType`, the same predicate the family's `is_harmful && dispel_type == type` applies),
-  so a rung guarded by `target_dispellable(9)` fires on an enrage rather than on any dispellable
+  so a rule guarded by `target_dispellable(9)` fires on an enrage rather than on any dispellable
   debuff. Both declare arity 1, and every published call carries its type.
 * `symbol` is an enum constant the family compares against (`role == tank`).
 * **A derived spell** is a bare name whose value the engine resolves off the bot itself
@@ -141,10 +141,10 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
 * **The gate vocabulary** is `dsl_vocab.py`'s `GATES` (`name -> (kind, arity)`) - the one declared
   table the importers emit against. A gate an importer emits that is not declared there is reported
   as engine surface to add; a genuinely new gate is a `dsl_vocab.py` entry *plus* one predicate in
-  the evaluator's `GATES[]` (C++), never a ladder-local invention. The mapper's own `ctx.*` → gate
+  the evaluator's `GATES[]` (C++), never a rotation-local invention. The mapper's own `ctx.*` → gate
   mapping stays with its importer (`tools/voidspark-compiler/aplmap.py`).
 * `dslcheck.py` also refuses a gate, symbol or quantifier set the **engine** does not carry, because
-  the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a ladder all-or-nothing
+  the loader (`BotRotationMgr::Load` → `BotRotationDsl::Parse`) refuses such a rotation all-or-nothing
   per `(strategy, spec)` — a typo that got past the parser would cost a spec its whole rotation
   at the next boot. The declared vocabulary lives in `dslcheck.py`
   (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`, from `dsl_vocab.GATES` plus the mapper's derived
@@ -184,7 +184,7 @@ where it cannot apply. The vocabulary is `BotRotationMgr.cpp`'s `DERIVED_SPELLS[
 already carry the temporary enchant this spell applies", so it names the spell that *carries* the
 enchant. For the two shaman imbues that is the enchant spell the core script casts (334302 Windfury /
 334294 Flametongue), not the imbue itself: 33757 and 318038 are a bare `SPELL_EFFECT_DUMMY` with no
-relation in the data to their enchant, so the ladder names it.
+relation in the data to their enchant, so the rotation names it.
 
 ## Usage
 
@@ -194,10 +194,10 @@ python3 tools/rotation-dsl/compile_dsl.py --write           # write --out
 python3 tools/rotation-dsl/compile_dsl.py --check           # validate + compile to a temp file + diff --out
 python3 tools/rotation-dsl/compile_dsl.py --dir DIR --out FILE [--quiet]
 
-python3 tools/rotation-dsl/dslcheck.py FILE.dsl [FILE.dsl ...]   # one file, or an importer's draft ladder
+python3 tools/rotation-dsl/dslcheck.py FILE.dsl [FILE.dsl ...]   # one file, or an importer's draft rotation
 python3 tools/rotation-dsl/dslcheck.py --check-engine [BotRotationMgr.cpp]
 
-tools/rotation-dsl/dslview.py [native|native/70|voidspark/retribution|FILE] [--class paladin]   # priority list per ladder
+tools/rotation-dsl/dslview.py [native|native/70|voidspark/retribution|FILE] [--class paladin]   # priority list per rotation
 tools/rotation-dsl/dslview.py native/70 --rules [--ids] [--repeats]                               # one line per rule, names from DB2
 ```
 
@@ -207,7 +207,7 @@ tools/rotation-dsl/dslview.py native/70 --rules [--ids] [--repeats]             
 | `--out` | the SQL to write/diff (default `<repo>/build/rotation/bot_rotation_strategies.sql`) |
 | `--write` | write `--out`; without it the run is a report |
 | `--check` | compile to a temporary file, diff it against `--out`, and re-read the emitted SQL |
-| `--quiet` | no per-row listing (and no empty-ladder note); refusals and the diff still print |
+| `--quiet` | no per-row listing (and no empty-rotation note); refusals and the diff still print |
 
 Exit code **1** on any refusal or on a `--check` difference; **0** otherwise. The `--out` file is
 local; what is committed is the `.dsl` and the migration the SQL is copied into (the pipeline).
@@ -215,7 +215,7 @@ local; what is committed is the `.dsl` and the migration the SQL is copied into 
 ## What a row is
 
 One file, one row. The header directives are the row's own columns, in the DDL's order (the same
-order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are its `ladder` text:
+order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are its `rotation` text:
 
 | directive | column | absent means |
 |---|---|---|
@@ -226,9 +226,9 @@ order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are 
 | `threat_ceiling_aoe` | `threat_ceiling_aoe` | `NULL` — inherit `Bot.Assist.ThreatCeilingAoe` |
 | `hold_tank_swing` | `hold_tank_swing` | `0` (the column's `DEFAULT`) |
 | `wait_for_attack_ms` | `wait_for_attack_ms` | `NULL` — inherit `Bot.Assist.WaitForAttack` |
-| `out_of_melee_ladder` | `out_of_melee_ladder` | `0` |
+| `out_of_melee_rotation` | `out_of_melee_rotation` | `0` |
 | `posture` (`melee` or `ranged`) | `posture` | `NULL` — the engine's class/spec posture (`BotAI::ResolveCombatPosture`); a party tank or healer role still wins over the row |
-| — | `ladder` | the file's rules, one per line; never NULL |
+| — | `rotation` | the file's rules, one per line; never NULL |
 
 The DDL is the migration
 `trinitycore/sql/updates/characters/master/2026_09_30_22_characters_bot_rotation_strategies.sql` (plus
@@ -258,7 +258,7 @@ The compiler refuses a run where the file's name disagrees with the file's conte
 
 ```
 Voidspark APLs ── importer (one-shot: tools/voidspark-compiler) ──┐
-native ladders (hand-maintained) ─────────────────────────────────┤
+native rotations (hand-maintained) ─────────────────────────────────┤
                                                                   ▼
 bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl     ◄── tuning and refinement happen HERE
         │ compile_dsl.py --write  (validate with dslcheck.py, name <> directives, emit SQL)
@@ -292,9 +292,9 @@ tree decides what each strategy *is*.
 
 1. validates the whole tree exactly as a real run does (any refusal → exit 1, and no diff is
    attempted);
-2. renders the SQL and **re-reads it back**: every emitted `INSERT` is parsed again, and the ladder
+2. renders the SQL and **re-reads it back**: every emitted `INSERT` is parsed again, and the rotation
    it carries (with MySQL escapes undone) must equal the file's rules character for character;
-3. re-parses every emitted ladder through `dslcheck.parse` - the text in the DB, not the file it
+3. re-parses every emitted rotation through `dslcheck.parse` - the text in the DB, not the file it
    came from, is what the engine will read;
 4. re-checks on its own that no `(name, spec_id)` row is emitted twice;
 5. byte-compares the rendered SQL with `--out` when that file exists: any difference is a stale
@@ -319,14 +319,14 @@ one refusal refuses the *whole* run - nothing is written. The classes:
 | two files claim one `(strategy, spec)` | `…/73_b.dsl:2: row (voidspark, 73) is already claimed by …/73_a.dsl (fix: one file per (strategy, spec) …)` |
 | the tree holds no `.dsl` at all | `no .dsl files under … - nothing to compile` |
 
-A row whose ladder has **no rules** is *not* a refusal - a strategy may deliberately carry a row
+A row whose rotation has **no rules** is *not* a refusal - a strategy may deliberately carry a row
 that plays nothing (the importer emits one such baseline) - but it is never silent: the report names
-it (`note : 1 row(s) have an empty ladder …`).
+it (`note : 1 row(s) have an empty rotation …`).
 
-## Comments in the ladder
+## Comments in the rotation
 
-The compiler **keeps** the file's `#` comment lines in the `ladder` text (in file order, next to the
-rules they annotate). A ladder's reader treats `#` as a comment and requires every other non-blank
+The compiler **keeps** the file's `#` comment lines in the `rotation` text (in file order, next to the
+rules they annotate). A rotation's reader treats `#` as a comment and requires every other non-blank
 line to parse (`BotRotationDsl`; same rule as `dslcheck.py`), so a tuner's note -
 including an importer's provenance block - survives
 into the DB row. Backslashes, quotes and newlines are escaped for the server's default `sql_mode`
@@ -349,7 +349,7 @@ rules only (no directive, no include), first match wins, and the only verbs are
 
 * `engage <target>` - the victim (a named target such as `attacker`, or a ranking below);
 * `rest [mana] <pct>` - stand still out of combat while health (or, with `mana`, mana) is under `<pct>`
-  (the quest controller's rest window; the ladder's recovery rungs cast Recuperate, eat and drink
+  (the quest controller's rest window; the rotation's recovery rules cast Recuperate, eat and drink
   meanwhile, and the `eating` / `drinking` gates hold the rest until the food or drink is done);
 * `noop` - hold the bot this tick.
 
@@ -357,10 +357,10 @@ A block that matches nothing **yields**: the guide step walks, waits or interact
 The engine keeps one fight at a time: a pick stays while it lives unless an earlier rule wants another
 or a candidate is `Bot.Target.SwitchYd` nearer, and a pick no rule matches any more is kept for
 `Bot.Target.KeepPickMs` while it stays about where it was.
-A ladder refuses `engage`/`rest`, and a block refuses every ladder verb but `noop`
+A rotation refuses `engage`/`rest`, and a block refuses every rotation verb but `noop`
 (`dslcheck.parse(text, targeting=True)`, the engine's `ParseMode::Targeting`).
 
-Its vocabulary, beside every gate a ladder has:
+Its vocabulary, beside every gate a rotation has:
 
 | kind | names | what |
 |---|---|---|
@@ -383,7 +383,7 @@ target grinding lowest_health_in_reach
 ```
 
 Each mapping is a `characters.bot_target_strategies` row `(strategy, spec_id, situation, block,
-rules)`, emitted after that file's ladder row: a `DELETE` of the file's `(strategy, spec_id)`
+rules)`, emitted after that file's rotation row: a `DELETE` of the file's `(strategy, spec_id)`
 mappings, then one `INSERT` per directive, the block's text inlined. The engine resolves a bot's
 block as `(strategy, spec)`, then `(strategy, 0)`, then the same two for `Bot.Rotation.Strategy`,
 then a built-in copy of the shipped defaults. A directive naming no block in `_targeting/` refuses

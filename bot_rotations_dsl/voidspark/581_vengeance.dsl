@@ -1,9 +1,9 @@
 strategy voidspark
 spec 581
-comment Voidspark Apl_DemonHunter_Vengeance (spec 581, class 12): imported ladder
+comment Voidspark Apl_DemonHunter_Vengeance (spec 581, class 12): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_DemonHunter_Vengeance.cpp (spec 581, class 12) by
 # `tools/voidspark-compiler --dsl --publish` (30 rules, all mapped; see

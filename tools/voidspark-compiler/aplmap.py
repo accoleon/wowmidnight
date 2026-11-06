@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Voidspark APL C++ -> our rotation DSL: the mapper + refusal report (roadmap item 264, stage 2).
 
-The DSL is the port's carrier (`bot_rotation_strategies.ladder`, one row per (strategy, spec)).
+The DSL is the port's carrier (`bot_rotation_strategies.rotation`, one row per (strategy, spec)).
 It is deliberately a *serialization of Voidspark's own predicate surface*: one gate name per
 snapshot call, so the C++ evaluator implements each gate once and the port's fidelity is limited
 only by the rules that are structurally unexpressible. A rule that cannot be translated is
@@ -174,7 +174,7 @@ TARGET_ALIASES = {
 # member the rule's predicate picked. Two of them matter beyond fidelity. A bare
 # `enemy_without_my_aura` target answers 0 (`G_EnemyWithoutMyAura` reads `Args[0]`, and an empty
 # argument list is `Value::Num(0)`), the evaluator reads a resolved null as "no target" and skips
-# the rule, so the ten off-target-DoT rungs never cast at all; and `lowest_hp_on_map` /
+# the rule, so the ten off-target-DoT rules never cast at all; and `lowest_hp_on_map` /
 # `dispel_candidate` re-discard the role and the dispel class their predicates just filtered on.
 # `dslcheck.py`'s `target()` accepts the call form and the engine's `ParseTarget` already parses it
 # with `ParseExpr`, so the same gate body answers both positions.
@@ -295,7 +295,7 @@ def dispel_pick_selector(node):
     dispel_candidate(Magic);` folds to a `("pick", […])` alias whose branches are the typed
     `dispel_candidate` gates. The branch order is the family's own dispel walk, so the member read
     (`m->guid`) is the selector that walk names (`DISPEL_WALKS`), not the bare `dispel_candidate`
-    whose any-debuff scan would spend the rung on a curse-only member (roadmap item 353).
+    whose any-debuff scan would spend the rule on a curse-only member (roadmap item 353).
     """
     if node[0] != "pick":
         return None
@@ -792,7 +792,7 @@ class P:
         if node is not None and node[0] == "pick":
             # Detox's ordered `dispel_candidate` chain (item 353): the member read is the ordered
             # selector its branch order names (`DISPEL_WALKS`), not the argument-less gate whose
-            # any-debuff scan could spend the rung on a member it cannot dispel.
+            # any-debuff scan could spend the rule on a member it cannot dispel.
             selector = dispel_pick_selector(node)
             if selector is not None:
                 return ("gate", selector)
@@ -987,7 +987,7 @@ BARE_ASSIGN_RE = re.compile(r"^(?P<name>[A-Za-z_]\w*)\s*=\s*(?P<rhs>.+)$", re.S)
 
 # The family's "default if unset" pick: `if (!m) m = ctx.group.dispel_candidate(...);` (also the
 # `m == nullptr` spelling). It is a *value* reassignment (`m = m ? m : Y`), not a guard on the
-# continuation, so the walker folds it to `m or Y` and the ladder's target is the selector gate.
+# continuation, so the walker folds it to `m or Y` and the rotation's target is the selector gate.
 IF_NOT_ASSIGN_RE = re.compile(
     r"^if\s*\(\s*(?:!\s*(?P<neg>\w+)|(?P<eq>\w+)\s*==\s*(?:nullptr|0))\s*\)\s*"
     r"(?P<name>\w+)\s*=\s*(?P<rhs>.+?)\s*;?$", re.S)
@@ -1735,7 +1735,7 @@ def simplify(node):
         # pointer gate from a predicate and from the action's `if`-binding, and those copies can
         # sit under several `and` levels (`((A and B) and C) and C`). One operand is kept (its
         # first occurrence); the arguments of the survivors are never touched. `not (not op or R)`
-        # also implies `op` - that is the redundant trailing guard the committed ladders dropped.
+        # also implies `op` - that is the redundant trailing guard the committed rotations dropped.
         ops = chain_operands(k, base)
         kept, dropped = [], False
         for i, op in enumerate(ops):
@@ -2033,11 +2033,11 @@ def two_arm_action(body, consts, aliases, unit, helpers):
 
 
 PET_TWO_EMITTER_REASON = (
-    "two pet emitters (Spell Lock + Axe Toss) in one action; the ladder carries one action "
+    "two pet emitters (Spell Lock + Axe Toss) in one action; the rotation carries one action "
     "per rule and first-match-wins")
 
 # The family's two-emitter pet idiom (`DoPetSpellLock`, `DoPetInterrupt`): one action body emits
-# *both* pet interrupts "so whichever pet is out lands the matching one". The DSL ladder is
+# *both* pet interrupts "so whichever pet is out lands the matching one". The DSL rotation is
 # first-match-wins with one emitter per rule, so it closes as two mutually exclusive rules guarded
 # by the pet's own spellbook: `pet_has_spell(PET_SPELL_LOCK)` picks Spell Lock, its negation picks
 # Axe Toss (`dsl_vocab.GATES` declares the gate). Both constants come from the mapper's const table
@@ -2072,7 +2072,7 @@ def pet_two_emitter_arms(stmts, consts, aliases, unit, helpers, guard):
 # The family's member-selecting action loop (`DoBeaconOfFaith`): scan `*members` for the first
 # member that does *not* already carry the action's own spell and cast it there. The DSL's
 # `first(<set>, <expr>)` target names exactly that pick, and the loop's other filters are the
-# rule's own predicate (`ShouldBeaconOfFaith`), which the ladder evaluates before the action.
+# rule's own predicate (`ShouldBeaconOfFaith`), which the rotation evaluates before the action.
 _FIRST_MEMBER_CAST_RE = re.compile(r"e\s*\.\s*cast\s*\(\s*(\w+)\s*,\s*\w+\s*\.\s*guid\s*\)", re.S)
 
 
@@ -2099,7 +2099,7 @@ def first_member_action(body, consts):
 def _target_ternary_arms(stmts, consts, aliases, unit, helpers):
     """`ObjectGuid target = G ? A : B; e.cast(S, target);` -> two guarded arms, else None.
 
-    `G ? A : B` is first-match-wins on the ladder, so the true branch is the rule guarded by `G`
+    `G ? A : B` is first-match-wins on the rotation, so the true branch is the rule guarded by `G`
     and the false branch the rule guarded by `not G` (§3.11).
     """
     al = dict(aliases)
@@ -2139,14 +2139,14 @@ def _target_ternary_arms(stmts, consts, aliases, unit, helpers):
 
 
 def action_arms(stmts, consts, aliases, unit, helpers, guard=("num", 1), depth=0):
-    """An if/else emitter ladder over locals -> `[(guard, action)]`, or None when not that shape.
+    """An if/else emitter rotation over locals -> `[(guard, action)]`, or None when not that shape.
 
     Handles the family's guarded emitters (`DoMightyBash`, `DoBonedustBrew`, `DoPurify`,
     `DoCleanseSpirit`): leading `if (COND) return;` guards, `if (auto const* x = PTR)` bindings,
     `{ … return; }` and `if/else` emitter arms. Two emitters in one action are not expressible on
-    a first-match-wins ladder and refuse with §3.13's reason.
+    a first-match-wins rotation and refuse with §3.13's reason.
 
-    An arm carries *its own* condition, never a negation of a sibling's: the ladder is
+    An arm carries *its own* condition, never a negation of a sibling's: the rotation is
     first-match-wins (`BotRotationDsl.h`), so the earlier arm decides that case and a negated
     guard only risks contradicting the rule's own predicate (roadmap item 345 - the `… and not
     victim_info` beside a `victim_info` disjunct, the `… and not interruptible_caster` beside
@@ -2305,7 +2305,7 @@ def translate_action(body: str, consts: dict, aliases: dict, unit: str, helpers=
     helpers = helpers if helpers is not None else {}
     stmts = split_statements(strip_comments(body))
     if not stmts:
-        # `DoNothing` (the family's idle rule): an explicit `noop` rung terminates the ladder.
+        # `DoNothing` (the family's idle rule): an explicit `noop` rule terminates the rotation.
         return "noop"
     if len(stmts) == 1 and CANCEL_CAST_RE.match(stmts[0].strip()):
         # `e.cancel_cast()`, the heal-swap cancel: the declared `cancel_cast` action.
@@ -2422,11 +2422,11 @@ def translate_action_arms(body: str, consts: dict, aliases: dict, unit: str, hel
     helpers = helpers if helpers is not None else {}
     stmts = split_statements(strip_comments(body))
     if not stmts:
-        # `DoNothing`: one idle rung (kept, so the ladder terminates explicitly).
+        # `DoNothing`: one idle rule (kept, so the rotation terminates explicitly).
         return [(None, "noop")]
     aliases = dict(aliases)
     # The member-selecting action loop (`DoBeaconOfFaith`): the generic `first(<set>, <expr>)`
-    # target (checked first - it is a whole-body shape, not a prefix of the emitter ladder).
+    # target (checked first - it is a whole-body shape, not a prefix of the emitter rotation).
     first_member = first_member_action(" ".join(stmts), consts)
     if first_member is not None:
         return [(None, first_member)]
@@ -2438,7 +2438,7 @@ def translate_action_arms(body: str, consts: dict, aliases: dict, unit: str, hel
     tern = _target_ternary_arms(stmts, consts, aliases, unit, helpers)
     if tern is not None:
         return tern
-    # The general guarded-emitter ladder (leading guards, `if (auto const* x = PTR)`, if/else
+    # The general guarded-emitter rotation (leading guards, `if (auto const* x = PTR)`, if/else
     # arms). Falls through to the picked-value machinery when the shape is a value selection.
     gen = action_arms(stmts, consts, dict(aliases), unit, helpers)
     if gen:

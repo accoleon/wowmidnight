@@ -2395,7 +2395,7 @@ def main():
     leveling_zygor_dirs = [
         os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Leveling"),
     ]
-    # Item 486: the post-cap ladder's first rung. A max-level bot's `Daily Guides\...`
+    # Item 486: the first post-cap kind (daily). A max-level bot's `Daily Guides\...`
     # routes join the runtime corpus; the other Zygor categories are item 604.
     postcap_zygor_dirs = [
         os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Dailies"),
@@ -3296,9 +3296,9 @@ COND_COUNT_FNS = {"curcount": "currency", "itemcount": "item"}
 
 # --- Roadmap item 508 (typings): the names and numbers the new condition kinds need --------------
 #
-# Parser.lua:429 Faction.lua:422-430 standingnums: the standard reputation ladder (the addon's own
+# Parser.lua:429 Faction.lua:422-430 standingnums: the standard reputation standings (the addon's own
 # table is per reputation type and the names collide - Faction.lua:428 "too many conflicts" - so the
-# standard 8-step ladder wins: Neutral=4, Friendly=5, ...; a friendship faction's own 5-step ladder
+# standard 8 standings win: Neutral=4, Friendly=5, ...; a friendship faction's own 5 ranks
 # is not modelled).
 COND_STANDING = {"hated": 1, "hostile": 2, "unfriendly": 3, "neutral": 4, "friendly": 5,
                  "honored": 6, "revered": 7, "exalted": 8}

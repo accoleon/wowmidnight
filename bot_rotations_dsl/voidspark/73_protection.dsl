@@ -1,9 +1,9 @@
 strategy voidspark
 spec 73
-comment Voidspark tank ladder (warrior Protection): panic block, peel chain, mitigation, out-of-melee engages
+comment Voidspark tank rotation (warrior Protection): panic block, peel chain, mitigation, out-of-melee engages
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Warrior_Protection.cpp (spec 73, class 1) by
 # `tools/voidspark-compiler --dsl --publish` (33 rules, all mapped; see

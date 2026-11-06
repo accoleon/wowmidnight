@@ -2,7 +2,7 @@ strategy templar662
 spec 66
 comment item 662 fixture: Templar Prot builds Light's Deliverance (433674) to 60 through Hammer of Light, then tests the free Hammer
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # A test fixture, not a rotation: it banks Holy Power (no Shield of the Righteous / Word of Glory) so every
 # Hammer of Light (427453, 3 Holy Power) the ready aura allows is cast. Divine Toll 375576 is cast by its own

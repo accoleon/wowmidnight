@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A contradiction pass over a compiled rotation ladder (roadmap item 345).
+"""A contradiction pass over a compiled rotation (roadmap item 345).
 
 `dslcheck.py` proves a rule *parses* and that every name in it exists. It cannot see that a rule's
 own predicate is **unsatisfiable**, and the 2026-10-05 Voidspark publish carried 26 rules that are:
@@ -11,7 +11,7 @@ names are declared, the engine loads it, and the ability silently never casts in
 
 The pass is exact for the shapes the mapper emits: a rule is reported when one of its
 conjunctive-normal-form alternatives demands two literals that cannot both hold. A **dead** rule
-has every alternative unsatisfiable (the ladder falls through it); a **partial** one keeps a live
+has every alternative unsatisfiable (the rotation falls through it); a **partial** one keeps a live
 alternative and loses only that branch's case. Text-level only - no engine, no DB.
 
     contradictions.py [path ...]        # default: <repo>/bot_rotations_dsl
@@ -164,7 +164,7 @@ def scan_file(path):
 
 def main(argv=None):
     root = Path(repo_root())
-    ap = argparse.ArgumentParser(description="Flag unsatisfiable predicates in a compiled ladder.")
+    ap = argparse.ArgumentParser(description="Flag unsatisfiable predicates in a compiled rotation.")
     ap.add_argument("paths", nargs="*", help=f".dsl files or directories (default: {root}/bot_rotations_dsl)")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--dead-only", action="store_true", help="exit 1 only on a rule that can never fire")

@@ -1,7 +1,7 @@
 # Traps
 
 ## Contents
-- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotation ladders and the dungeon finder](#bot-rotation-ladders-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run) · [Editing workflow tools](#editing-workflow-tools)
+- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotations and the dungeon finder](#bot-rotations-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run) · [Editing workflow tools](#editing-workflow-tools)
 - [Container, stack and agent lifecycle](#container-stack-and-agent-lifecycle) · [Slice SQL mounts and the updater](#slice-sql-mounts-and-the-updater) · [Reading server state, logs and character rows](#reading-server-state-logs-and-character-rows)
 - [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
 - [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
@@ -34,7 +34,7 @@ subsystem you are about to touch, and add one when you find a new class.
 - **A root script's argument `case` refuses an unknown flag** — without a catch-all it runs its real
   work (`tools/tests/arg-guard.sh`).
 
-## Bot rotation ladders and the dungeon finder
+## Bot rotations and the dungeon finder
 
 - **`Result: 6` on an LFG teleport does not mean the party failed to enter.** `LFGMgr::TeleportPlayer` takes
   its `else` branch (`LFG_TELEPORT_RESULT_NO_RETURN_LOCATION` = 6, `SMSG_LFG_TELEPORT_DENIED reason: 6`) when
@@ -61,10 +61,10 @@ subsystem you are about to touch, and add one when you find a new class.
   (`dist > 0.3 * Speed` yd). A melee-range Frostbolt reads `verified` on both binaries, and cast-time
   spells are refused `SPELL_FAILED_MOVING` because the bot always moves; `44425` Arcane Barrage at
   14-35 yd works.
-- **A ladder's `cast <id> victim` skips silently when the bot has no victim**, and `.bots teleport`
+- **A rotation's `cast <id> victim` skips silently when the bot has no victim**, and `.bots teleport`
   empties it (`Player::TeleportTo` stops combat; only `FindNearbyAttacker` re-takes one). A silent phase
-  is not evidence; give the ladder a `start_attack nearby_enemy` rule.
-- **A scratch ladder is a row in `characters.bot_rotation_strategies`**, loaded once at bot-boot: an
+  is not evidence; give the rotation a `start_attack nearby_enemy` rule.
+- **A scratch rotation is a row in `characters.bot_rotation_strategies`**, loaded once at bot-boot: an
   `UPDATE` in the slice's own DB plus a restart, never a `bot_rotations_dsl/**` edit from a slice. The
   accepted-cast line needs `Bot.Rotation.Debug=1`; the `verified` line is `TC_LOG_DEBUG`.
 

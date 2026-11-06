@@ -40,7 +40,7 @@ that passed this parser would cost a spec its whole rotation at the next boot.
                                                         # rank N (omitted = max); the engine checks
                                                         # the spell is an empower and N is in range
              | 'start_attack' target ('else' target)*
-             | 'noop'                                   # fire nothing (an explicit idle rung)
+             | 'noop'                                   # fire nothing (an explicit idle rule)
              | 'use_item' category                      # item 666: use the strongest usable
                                                         # bag item of the category on the bot
                                                         # itself; falls through when none is
@@ -66,14 +66,14 @@ that passed this parser would cost a spec its whole rotation at the next boot.
 
 A committed document — `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl` — is **the source of one
 `bot_rotation_strategies` row**: a leading header of directives (the row's own columns) and then the
-ladder. `strategy` and `spec` are required; every other directive is a policy column, and its
+rotation. `strategy` and `spec` are required; every other directive is a policy column, and its
 absence means the column's NULL (inherit `Bot.Assist.*`) or default, never a guess:
 
     strategy voidspark
     spec 73
-    comment Voidspark tank ladder (warrior Protection)
+    comment Voidspark tank rotation (warrior Protection)
     hold_tank_swing 0
-    out_of_melee_ladder 1
+    out_of_melee_rotation 1
     when knows(355) and ready(355) and untaunted_enemy -> cast 355 untaunted
 
 The SQL is generated from these files (the DSL is the source; the compiler is a build step), so a
@@ -81,7 +81,7 @@ tuning edit is a file edit and never a C++ change — a new *gate* is the one th
 surface. `spec 0` is the strategy's "any" row.
 
 Usage: `parse_document(text)` -> (directives, [(line number, source line, error), ...]) for a
-committed file; `parse(text)` -> the same for a bare ladder (an importer's draft, no header).
+committed file; `parse(text)` -> the same for a bare rotation (an importer's draft, no header).
 """
 
 from __future__ import annotations
@@ -108,7 +108,7 @@ ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "can
 # category in the bot's bags.
 ITEM_CATEGORIES = frozenset(("drink", "food", "heal_potion", "mana_potion", "healthstone"))
 # Item 810: a target block (`bot_rotations_dsl/_targeting/`) engages, rests or holds and does
-# nothing else; a ladder never engages or rests (the engine's `ParseMode`).
+# nothing else; a rotation never engages or rests (the engine's `ParseMode`).
 TARGETING_ACTIONS = frozenset(("engage", "rest", "noop"))
 # The aggregate forms: `any` / `count` reduce to a bool / an int, while `first` *returns* the first
 # element of the set matching the expr (a unit) - which is why it is legal in target position too.
@@ -121,7 +121,7 @@ KEYWORDS = frozenset(("when", "and", "or", "not", "else", "at")) | QUANTIFIERS |
 # The engine's vocabulary. Shape and names are both checked here because they are checked in
 # different places otherwise: this parser is what `tools/rotation-dsl/compile_dsl.py` and the
 # voidspark importer run over every published rule, while the C++ loader
-# (`BotRotationMgr::Load` -> `BotRotationDsl::Parse`) refuses a ladder naming a gate no engine
+# (`BotRotationMgr::Load` -> `BotRotationDsl::Parse`) refuses a rotation naming a gate no engine
 # predicate answers, **all-or-nothing per (strategy, spec)**. A typo'd gate therefore used to pass
 # `compile_dsl.py --check` and cost that spec its entire rotation at the next boot.
 #
@@ -179,7 +179,7 @@ ENGINE_ELEMENT_FIELDS = frozenset(ELEMENT_FIELDS)
 # spell is not a constant - its value is resolved from the bot itself (roadmap item 269), which is
 # why it is a vocabulary of its own and not a `SYMBOLS[]` row. `taunt` is the class's own taunt
 # spell, read from the class's ability data, so one rule line serves every class that has one
-# instead of six ids pasted into every ladder.
+# instead of six ids pasted into every rotation.
 ENGINE_DERIVED_SPELLS = frozenset((
     "taunt",
     # item 266 value-helper picks (one derived name per purpose; the engine resolves the
@@ -226,13 +226,13 @@ _GATE_ENTRY_RE = re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*G_[A-Za-z0-9_]+\s*,\s
 
 def _resolve_engine_table(path=None):
     """The `BotRotationMgr.cpp` to read: the caller's path, else `$DSL_ENGINE_CPP`, else the repo
-    root's live tree. The variable is how a slice validates a ladder against the engine in its own
-    tree before that engine is integrated (roadmap item 471: a new gate and its first rung ship in
+    root's live tree. The variable is how a slice validates a rotation against the engine in its own
+    tree before that engine is integrated (roadmap item 471: a new gate and its first rule ship in
     the same slice)."""
     override = os.environ.get("DSL_ENGINE_CPP")
     if not path and override and not os.path.isfile(override):
         # An absent default tree means "no engine to check against"; a named one that is absent is
-        # a typo, and skipping the check would pass the very ladder the variable was set to test.
+        # a typo, and skipping the check would pass the very rotation the variable was set to test.
         raise SystemExit(f"DSL_ENGINE_CPP={override}: no such file")
     return path or override or os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__)))), _ENGINE_TABLE)
@@ -460,7 +460,7 @@ class _Parser:
             minimum = ENGINE_ARITY.get(name, 0)
             if args < minimum:
                 raise SyntaxError(f"gate {name!r} takes at least {minimum} argument(s), got {args} "
-                                  f"(the engine's body reads {minimum}; the loader refuses a ladder "
+                                  f"(the engine's body reads {minimum}; the loader refuses a rotation "
                                   f"whose gate reads fewer)")
             return
         if name not in ENGINE_GATES and name not in ENGINE_SYMBOLS \
@@ -485,11 +485,11 @@ class _Parser:
                 self.take()
             return
         if verb in ("engage", "rest"):
-            raise SyntaxError(f"{verb!r} is a target-block verb, not a ladder action")
+            raise SyntaxError(f"{verb!r} is a target-block verb, not a rotation action")
         if verb not in ACTIONS:
             raise SyntaxError(f"unknown action {verb!r} (expected one of {sorted(ACTIONS)})")
         if verb in ("noop", "cancel_cast"):
-            # Both are no-argument verbs: `noop` fires nothing (an explicit idle rung), and
+            # Both are no-argument verbs: `noop` fires nothing (an explicit idle rule), and
             # `cancel_cast` interrupts the bot's in-flight cast - neither takes an id or a target.
             return
         if verb == "use_item":
@@ -565,7 +565,7 @@ class _Parser:
             minimum = ENGINE_ARITY.get(name, 0)
             if args < minimum:
                 raise SyntaxError(f"gate {name!r} takes at least {minimum} argument(s), got {args} "
-                                  f"(the engine's body reads {minimum}; the loader refuses a ladder "
+                                  f"(the engine's body reads {minimum}; the loader refuses a rotation "
                                   f"whose gate reads fewer)")
 
 
@@ -577,7 +577,7 @@ def parse_rule(text, targeting=False):
 
 # ------------------------------------------------------------------------------------------------
 # The committed document: `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl` is **the source of a
-# `bot_rotation_strategies` row** - the ladder (the rules) plus the row's own columns (the header
+# `bot_rotation_strategies` row** - the rotation (the rules) plus the row's own columns (the header
 # directives), so a tuning edit is a file edit and the SQL is generated from it. An absent policy
 # directive means the column's NULL (inherit `Bot.Assist.*`) or its default, never a guess.
 # ------------------------------------------------------------------------------------------------
@@ -589,7 +589,7 @@ DIRECTIVES = {
     "threat_ceiling_aoe": "float",  # `threat_ceiling_aoe` (NULL = inherit)
     "hold_tank_swing": "flag",      # 0/1
     "wait_for_attack_ms": "int",    # NULL = inherit Bot.Assist.WaitForAttack
-    "out_of_melee_ladder": "flag",  # 0/1
+    "out_of_melee_rotation": "flag",  # 0/1
     "posture": "posture",           # melee | ranged (NULL = the engine's class/spec posture)
     # Item 810: `target <situation> <block>` maps one of the target layer's situations to a block
     # of `bot_rotations_dsl/_targeting/` - a `bot_target_strategies` row, not a column; repeatable,
@@ -603,15 +603,15 @@ SITUATIONS = ("travelling", "objective_area", "grinding")
 POSTURES = ("melee", "ranged")
 REQUIRED_DIRECTIVES = ("strategy", "spec")
 POLICY_DIRECTIVES = ("threat_ceiling", "threat_ceiling_aoe", "hold_tank_swing",
-                     "wait_for_attack_ms", "out_of_melee_ladder", "posture")
+                     "wait_for_attack_ms", "out_of_melee_rotation", "posture")
 
 
 def split_document(text):
     """A file -> (directives, [(lineno, rule)], [(lineno, line, error)]).
 
     The directives are the leading block; a directive line after the first rule is an error (a
-    header that drifts into the ladder is a tuning mistake, not a feature). Syntax only - the
-    required-directive check belongs to `parse_document`, so a bare ladder (the importer's output
+    header that drifts into the rotation is a tuning mistake, not a feature). Syntax only - the
+    required-directive check belongs to `parse_document`, so a bare rotation (the importer's output
     before it is committed) still parses.
     """
     directives, rules, errors = {}, [], []
@@ -714,7 +714,7 @@ if __name__ == "__main__":
     if "--check-engine" in sys.argv[1:]:
         # The drift alarm for the vocabulary declared above: the engine's own `GATES[]`,
         # `SYMBOLS[]` and `SETS[]` are the authority, and a name either side has and the other
-        # does not is reported here rather than surfacing as a ladder the loader refuses. An
+        # does not is reported here rather than surfacing as a rotation the loader refuses. An
         # optional path lets a slice check its *worktree's* copy (the default is the live tree).
         rest = [arg for arg in sys.argv[1:] if arg != "--check-engine"]
         if rest and not os.path.isfile(rest[0]):
@@ -740,7 +740,7 @@ if __name__ == "__main__":
     for path in sys.argv[1:]:
         with open(path) as fh:
             text = fh.read()
-        # A committed document carries its row's header directives; a bare ladder (an importer's
+        # A committed document carries its row's header directives; a bare rotation (an importer's
         # draft, before it is written into `bot_rotations_dsl/`) does not, and is checked as rules.
         directives, _rules, _header_errors = split_document(text)
         if directives:

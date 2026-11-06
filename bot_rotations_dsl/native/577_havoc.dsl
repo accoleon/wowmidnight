@@ -2,18 +2,18 @@ strategy native
 spec 577
 comment Havoc leveling priority (The Hunt > Felblade engage > Consuming Fire > Eye Beam > Blade Dance > Immolation Aura > Metamorphosis > Chaos Strike > Felblade > Throw Glaive)
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 #
 # The Icy Veins Havoc leveling priority, first match wins. The core grants the spells by level
-# (the framework only picks talents), so every rung is gated on `knows(id)` - a level-10 Demon
+# (the framework only picks talents), so every rule is gated on `knows(id)` - a level-10 Demon
 # Hunter plays only what a level-10 Demon Hunter knows. `self_level` appears only where the level
 # changes the rule itself (Blade Dance's 2+ enemies condition before level 15). Fury spenders wait
 # on their cost (`self_power`) so the core never refuses them NO_POWER, and every targeted spell
 # names the victim so none is cast without one. Metamorphosis' replacements (Annihilation 201427,
-# Death Sweep 210152) are engine overrides of Chaos Strike / Blade Dance: the rung names the base
+# Death Sweep 210152) are engine overrides of Chaos Strike / Blade Dance: the rule names the base
 # spell the bot knows and the engine casts the override while the form lasts.
 
 include _shared/recovery.dsl
@@ -42,13 +42,13 @@ when knows(258920) and ready(258920) and victim and in_combat and target_distanc
 # 7. Metamorphosis (191427) when Eye Beam and Blade Dance are both on cooldown: a leap onto the victim.
 when knows(191427) and ready(191427) and victim and in_combat and target_distance <= 30 and cd_remaining(198013) > 0 and cd_remaining(188499) > 0 -> cast_at 191427 at victim
 # 8. Chaos Strike (162794, 40 fury; Annihilation 201427 in Metamorphosis) whenever fury allows; the
-#    base Chaos Strike (344862) is the same rung before the Havoc override is granted (level 10).
+#    base Chaos Strike (344862) is the same rule before the Havoc override is granted (level 10).
 when knows(162794) and ready(162794) and victim and in_combat and target_distance <= 5 and self_power >= 40 -> cast 162794 victim
 when knows(344862) and not knows(162794) and ready(344862) and victim and in_combat and target_distance <= 5 and self_power >= 40 -> cast 344862 victim
 # 9. Felblade (232893) to generate fury.
 when knows(232893) and ready(232893) and victim and in_combat and target_distance <= 15 -> cast 232893 victim
 # Demon's Bite (344859): the fury builder below Felblade - fury does not regenerate in combat, and
-#    Felblade alone cannot keep the spenders fed. The rung casts the button spell 344859, which
+#    Felblade alone cannot keep the spenders fed. The rule casts the button spell 344859, which
 #    triggers the Havoc damage spell 162243; a direct 162243 cast is accepted and deals no damage.
 when knows(344859) and ready(344859) and victim and in_combat and target_distance <= 5 -> cast 344859 victim
 # 10. Throw Glaive (185123, 25 fury) only to pull from range: the victim out of melee reach.

@@ -1,9 +1,9 @@
 strategy voidspark
 spec 252
-comment Voidspark Apl_DeathKnight_Unholy (spec 252, class 6): imported ladder
+comment Voidspark Apl_DeathKnight_Unholy (spec 252, class 6): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_DeathKnight_Unholy.cpp (spec 252, class 6) by
 # `tools/voidspark-compiler --dsl --publish` (29 rules, all mapped; see

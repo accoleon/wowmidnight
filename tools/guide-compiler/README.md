@@ -511,7 +511,7 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
     ids), `class`, `spec` (ChrSpecialization id; a bare `Frost` is the OR of every Frost spec, which is
     the addon's meaning, `Augmentation Evoker` is spec AND class), `gender` (arg1 = 2 male / 3 female),
     `level` (op + arg2), `skill` (SkillLine id, op, arg2; `hasprof(p[,n])` = `>= n`, bare `> 0`),
-    `reputation_rank` (arg1 = Faction id, op, arg2 = the standard ladder Hated=1 ... Neutral=4, Friendly=5
+    `reputation_rank` (arg1 = Faction id, op, arg2 = the standard standing Hated=1 ... Neutral=4, Friendly=5
     ... Exalted=8) and `reputation_value` (`ZGV:GetReputation(id).friendRep` = the friendship points).
   * where/what state: `area_zone` / `area_sub` (AreaTable id, resolved from the name; a name shared by
     several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),

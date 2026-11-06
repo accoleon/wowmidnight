@@ -7,7 +7,7 @@ description: The bot rotation DSL — `bot_rotations_dsl/` is the committed sour
 
 **`bot_rotations_dsl/` is the source of what a bot casts**. One file per
 (strategy, spec) *is* one `characters.bot_rotation_strategies` row: a header of directives (the row's
-combat policy) and then the ladder. SQL is the delivery mechanism; a tuning edit is a file edit, and
+combat policy) and then the rotation. SQL is the delivery mechanism; a tuning edit is a file edit, and
 the only C++ change a behaviour edit needs is a **new gate**.
 
 ```
@@ -39,10 +39,10 @@ tables they are enforced from (`TARGETS`, `ACTIONS`, the quantifier shape, the h
   `tools/rotation-dsl/dsl_vocab.py` (`GATES: name -> (kind, arity)` — the one place a new gate is
   declared), and `dslcheck.py` carries the engine's own
   (`ENGINE_GATES`/`ENGINE_SYMBOLS`/`ENGINE_SETS`) and refuses a name outside them, because the C++
-  loader refuses such a ladder *all-or-nothing per (strategy, spec)*. `dslcheck.py --check-engine`
+  loader refuses such a rotation *all-or-nothing per (strategy, spec)*. `dslcheck.py --check-engine`
   re-reads `BotRotationMgr.cpp`'s `GATES[]`/`SYMBOLS[]`/`SETS[]` and reports every name the two sides
   disagree about, so the declared copy cannot drift silently. A genuinely new gate is engine surface
-  (C++), never papered over in a ladder. Gate **arity** is read from that same table: a `GATES[]` row
+  (C++), never papered over in a rotation. Gate **arity** is read from that same table: a `GATES[]` row
   declares the minimum arguments its body reads, and a call with fewer (e.g. `has_aura()`) is refused —
   the bodies answer `Args.empty() ? 0`, so a short call would be a silently dead rule. Extra arguments
   stay accepted (several bodies ignore them by design), so it is a minimum, not an exact count.
@@ -54,7 +54,7 @@ python3 tools/rotation-dsl/compile_dsl.py --check     # validate the tree + is t
 python3 tools/rotation-dsl/compile_dsl.py --write     # render build/rotation/bot_rotation_strategies.sql
 python3 tools/rotation-dsl/dslcheck.py bot_rotations_dsl/native/73_protection.dsl   # one file
 python3 tools/rotation-dsl/dslcheck.py --check-engine   # declared vocabulary vs the engine tables
-tools/rotation-dsl/dslview.py --class paladin          # each ladder as a priority list: Rebuke > Avenging Wrath > ...
+tools/rotation-dsl/dslview.py --class paladin          # each rotation as a priority list: Rebuke > Avenging Wrath > ...
 tools/rotation-dsl/dslview.py native/70 --rules         # per rule: action, target, condition (spell ids by name)
 ```
 
@@ -69,11 +69,11 @@ tuning edit is live only after the migration is applied and the server restarts.
 * **Change a threshold / an order** — edit the rule line; rules are first-match-wins, so moving a rule
   up is how a priority changes.
 * **Add a rule** — write it anywhere below the rules it must lose to; a spell the bot does not know
-  (`knows(id)`) is simply false, so a rule can lead a ladder unconditionally.
+  (`knows(id)`) is simply false, so a rule can lead a rotation unconditionally.
 * **Add a spec** — copy the closest sibling, set `spec <id>` and the filename's number, keep the
-  ladder; the policy directives are the file's own.
+  rotation; the policy directives are the file's own.
 * **Add a strategy** — `tools/rotation-dsl/README.md` ("Adding a strategy or a spec"); a strategy
-  with no ladder for the bot's spec is *refused* rather than played.
+  with no rotation for the bot's spec is *refused* rather than played.
 * **Retune the combat policy** — the directives; a `NULL` (absent) column means "inherit the
   `Bot.Assist.*` config key".
 
@@ -87,7 +87,7 @@ tuning edit is live only after the migration is applied and the server restarts.
 * Everything else — which spell, when, on whom, in what order, under what thresholds — is a DSL edit.
 * The walker's global behaviour stays in C++: GCD/cooldown handling behind `ready(id)`, the
   cast preconditions, target resolution for `party_member`, and the derived-default gate bodies the
-  native ladder names (`own_aura_up`, `weapon_imbued`, `poison_class_up`, `heal_not_needed`,
+  native rotation names (`own_aura_up`, `weapon_imbued`, `poison_class_up`, `heal_not_needed`,
   `dot_still_running`).
 
 ### The importers (one-shot, not part of the loop)
@@ -106,4 +106,4 @@ tuning edit is live only after the migration is applied and the server restarts.
 * **A new file that disagrees with its own name/directory fails the whole run** (the compiler names the
   file and the fix).
 * **Two strategies may both cover one spec** (native's and voidspark's `73_protection.dsl` are
-  different ladders); the bot's strategy decides which plays.
+  different rotations); the bot's strategy decides which plays.

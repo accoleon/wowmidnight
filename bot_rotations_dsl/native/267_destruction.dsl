@@ -1,8 +1,8 @@
 strategy native
 spec 267
-comment compiled SBA ladder + the config's own combat rules
+comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
@@ -10,7 +10,7 @@ out_of_melee_ladder 0
 include _shared/recovery.dsl
 #
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no healthstone in the bags,
-# create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rung uses. Only
+# create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rule uses. Only
 # inside a rest (user 2026-10-27): the rest holds the bot still for the 3 s cast.
 when not in_combat and not is_moving and resting and enemies_within(15) == 0 and carries(healthstone) == 0 and knows(6201) and ready(6201) -> cast 6201 self
 #

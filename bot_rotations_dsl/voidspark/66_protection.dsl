@@ -1,9 +1,9 @@
 strategy voidspark
 spec 66
-comment Voidspark Apl_Paladin_Protection (spec 66, class 2): imported ladder
+comment Voidspark Apl_Paladin_Protection (spec 66, class 2): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Paladin_Protection.cpp (spec 66, class 2) by
 # `tools/voidspark-compiler --dsl --publish` (31 rules, all mapped; see

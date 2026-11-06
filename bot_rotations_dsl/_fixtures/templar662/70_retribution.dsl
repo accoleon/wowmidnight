@@ -2,7 +2,7 @@ strategy templar662
 spec 70
 comment item 662 fixture: Templar Ret builds Light's Deliverance (433674) to 60 through Hammer of Light, then tests the free Hammer
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # A test fixture, not a rotation: it banks Holy Power (no Final Verdict / Templar's Verdict / Divine Storm) so
 # every Hammer of Light (427453, 3 Holy Power) the ready aura allows is cast. Wake of Ashes 255937 is cast by

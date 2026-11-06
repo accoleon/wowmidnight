@@ -1,9 +1,9 @@
 strategy voidspark
 spec 103
-comment Voidspark Apl_Druid_Feral (spec 103, class 11): imported ladder
+comment Voidspark Apl_Druid_Feral (spec 103, class 11): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Druid_Feral.cpp (spec 103, class 11) by
 # `tools/voidspark-compiler --dsl --publish` (34 rules, all mapped; see

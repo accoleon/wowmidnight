@@ -2,7 +2,7 @@
 """Turn Voidspark's APL family into rotation *data* in our shape (roadmap item 264).
 
 The design contract (user, verbatim, roadmap row 264 (decisions + the contract)): the port's unit is
-**one `bot_rotation_strategies` row per (strategy, spec)** - the policy knobs plus a **ladder column
+**one `bot_rotation_strategies` row per (strategy, spec)** - the policy knobs plus a **rotation column
 holding a compiled DSL** (answer 1: *"DSL rows now"*, which pulls item 267's format forward). The
 strategy abstraction stays a GoF `BotRotationStrategy` whose implementations' content is data:
 loaded and cached once, selected per class/spec/role, executed by one generic evaluator, with **no
@@ -13,7 +13,7 @@ Why a compiler and not hand-authored rows: the mine ships **39 per-spec APLs (1 
 per-class baselines at spec 0 (159 rules) = 52 rule tables / 1 245 rules**. One spec by hand is one roadmap item
 (~24 rotation + ~20 condition rows + spell-id verification), so the family is ~39 such items and
 degrades quadratically; the *gates* are a small enumerable vocabulary, so the mapping is per rule,
-not per file (some rules are ordinary C++ with multi-branch `if` ladders and must be **refused**).
+not per file (some rules are ordinary C++ with multi-branch `if` rotations and must be **refused**).
 
 The output is a per-spec **refusal report** (rules seen, rows
 drafted, every refusal with its reason), all-or-nothing per spec; **nothing is applied
@@ -374,7 +374,7 @@ def map_unit(path, text, spell_names=None, shared=None):
 
     A rule refused *only* because its spell id is absent from the `--spell-names` oracle is
     `harmless`, not hard: `knows(id)` is false on this build and the cast can never happen, so the
-    rule is dead weight the ladder may drop. It is not emitted and is reported separately. Any
+    rule is dead weight the rotation may drop. It is not emitted and is reported separately. Any
     other refusal stays hard and blocks the whole spec (all-or-nothing).
     """
     consts, funcs = unit_tables(text)
@@ -438,7 +438,7 @@ def map_unit(path, text, spell_names=None, shared=None):
                     spells.append(rule_spell)
                 if spell_names is not None and rule_spell is not None and rule_spell not in spell_names:
                     # The id is absent from this build's spell data: the arm is dead, not
-                    # unmappable. Dropping it keeps the ladder honest (a cast the bot can never
+                    # unmappable. Dropping it keeps the rotation honest (a cast the bot can never
                     # take) and lets a spec whose only losses are such arms publish.
                     harmless.append((should, do, label, rule_spell))
                     continue
@@ -498,7 +498,7 @@ def emit_spec(out_dir, m, source, spell_names):
 
 
 # ---------------------------------------------------------------------------------------------
-# `--publish`: the committed tree. `emit_spec` writes a *draft* (a bare ladder, no header); a
+# `--publish`: the committed tree. `emit_spec` writes a *draft* (a bare rotation, no header); a
 # published spec is the row file `bot_rotations_dsl/voidspark/<spec>_<slug>.dsl` that
 # `compile_dsl.py` reads. The slug mirrors `bot_rotations_dsl/native/` (spec 73 -> `protection`),
 # so a Voidspark row lines up with the hand-authored native row for the same spec.
@@ -526,19 +526,19 @@ def publish_slug(spec, source):
 
 def publish_document(source, m):
     """One published spec's committed row file: the family's policy header, a provenance block,
-    then the mapped ladder (the draft's rule lines, unchanged)."""
+    then the mapped rotation (the draft's rule lines, unchanged)."""
     comment = (f"Voidspark {os.path.basename(source).rsplit('.', 1)[0]} "
-               f"(spec {m['spec']}, class {m['cls']}): imported ladder")
+               f"(spec {m['spec']}, class {m['cls']}): imported rotation")
     lines = [
         "strategy voidspark",
         f"spec {m['spec']}",
         f"comment {comment}",
         # The family's tank-shaped policy, exactly the committed 73 row's header. The engine reads
-        # `out_of_melee_ladder` only for the party tank (`BotRotationMgr.cpp`), so it is inert for
+        # `out_of_melee_rotation` only for the party tank (`BotRotationMgr.cpp`), so it is inert for
         # a non-tank spec.
         "hold_tank_swing 0",
         "wait_for_attack_ms 0",
-        "out_of_melee_ladder 1",
+        "out_of_melee_rotation 1",
         "",
         f"# Imported from Voidspark's {os.path.basename(source)} (spec {m['spec']}, class "
         f"{m['cls']}) by",
@@ -643,7 +643,7 @@ def main():
                     help="after --dsl, also write each clean spec into the committed tree "
                          f"(default {os.path.relpath(PUBLISH_DIR, REPO)}) as <spec>_<slug>.dsl, the "
                          "row file compile_dsl.py reads: the family policy header, a provenance "
-                         "block, then the ladder. Every file is validated first (dslcheck "
+                         "block, then the rotation. Every file is validated first (dslcheck "
                          "parse_document + the name/dir agreement) and nothing is written if any "
                          "fails; a differing destination is kept and the new text lands beside it "
                          "as <dest>.reimport, never overwriting a hand-tuned row")

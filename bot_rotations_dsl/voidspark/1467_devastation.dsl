@@ -1,9 +1,9 @@
 strategy voidspark
 spec 1467
-comment Voidspark Apl_Evoker_Devastation (spec 1467, class 13): imported ladder
+comment Voidspark Apl_Evoker_Devastation (spec 1467, class 13): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Evoker_Devastation.cpp (spec 1467, class 13) by
 # `tools/voidspark-compiler --dsl --publish` (30 rules, all mapped; see

@@ -2,11 +2,11 @@
 
 **This directory is the source of truth for what a bot casts.** One file per (strategy, spec) is one
 `characters.bot_rotation_strategies` row: a small header of directives (the row's own columns: the
-combat policy) and then the ladder as DSL rules. `sql` is the delivery mechanism, not the source —
+combat policy) and then the rotation as DSL rules. `sql` is the delivery mechanism, not the source —
 the worldserver loads the compiled rows, and the compiler in `tools/rotation-dsl/` turns these files
 into the SQL that adds or updates them.
 
-The native ladders and Voidspark's APLs share the DSL; the committed `.dsl` is the source (the APL
+The native rotations and Voidspark's APLs share the DSL; the committed `.dsl` is the source (the APL
 importer reruns only when the Voidspark third-party core updates), and a tuning or refinement is a
 `.dsl` edit compiled into SQL rows, not a C++ change unless a gate is missing.
 
@@ -23,7 +23,7 @@ bot_rotations_dsl/
 
 A line `include _shared/<name>.dsl` in a spec file splices that block's rules into the row at that
 line (compile time - the SQL row carries them, preceded by a `# include ...` comment). Every native
-and voidspark spec row includes `_shared/recovery.dsl` as its first rung; the `0_any` rows and the
+and voidspark spec row includes `_shared/recovery.dsl` as its first rule; the `0_any` rows and the
 rule-less demon hunter baseline do not, so a spec a strategy does not cover still plays nothing.
 A shared-block edit changes every including row: recompile and ship them all.
 
@@ -33,7 +33,7 @@ because the name is what a reviewer reads.
 
 A strategy's `target <situation> <block>` header lines (in `native/0_any.dsl` for the defaults) map
 the target layer's situations - `travelling`, `objective_area`, `grinding` - to the blocks in
-`_targeting/`; a spec file may map its own. The ladder decides what a bot casts, the target block
+`_targeting/`; a spec file may map its own. The rotation decides what a bot casts, the target block
 whom it fights and when it rests.
 
 ## Everything else

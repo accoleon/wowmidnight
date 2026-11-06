@@ -1,8 +1,8 @@
 strategy native
 spec 269
-comment compiled SBA ladder + the config's own combat rules
+comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
@@ -18,9 +18,9 @@ when knows(116705) and self_level >= 18 and ready(116705) and victim and in_comb
 # step 1: 115203 Fortifying Brew
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self
 # Item 855: plain priority from the patch-12.1.5 Windwalker priority (Method, Maxroll, Icy Veins).
-# Crackling Jade Lightning is not a rotation rung. No repeat-cast gate: Mastery: Combo Strikes
+# Crackling Jade Lightning is not a rotation rule. No repeat-cast gate: Mastery: Combo Strikes
 # (115636) is a dummy aura with no spell script here, and Tiger Palm is the only chi generator.
-# A talent rung is skipped by `knows(id)` unless the bot bought it. Chi is power(12) (DB2
+# A talent rule is skipped by `knows(id)` unless the bot bought it. Chi is power(12) (DB2
 # SpellPower costs: Blackout Kick 3, Rising Sun Kick 2, Fists of Fury 3, Spinning Crane Kick 2,
 # Strike of the Windlord 2); Tiger Palm costs 50 energy and gives 2 chi.
 # Touch of Death

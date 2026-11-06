@@ -8,7 +8,7 @@ when any(attackers, true) -> engage lowest_hp(attackers, distance <= reach + 5)
 when any(attackers, true) -> engage nearest(attackers, true)
 # Then the party's fight.
 when any(party_fights, true) -> engage nearest(party_fights, true)
-# Out of the fight and hurt: rest before the next pull (Recuperate is the ladder's recovery rung).
+# Out of the fight and hurt: rest before the next pull (Recuperate is the rotation's recovery rule).
 when not in_combat and self_hp_pct < 80 -> rest 80
 when not in_combat and eating -> rest 95
 when not in_combat and (self_mana_pct < 60 or drinking) -> rest mana 95

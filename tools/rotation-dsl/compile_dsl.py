@@ -3,7 +3,7 @@
 
 The DSL is the **source** of a strategy (roadmap item 264): one file per `(strategy, spec)`,
 `bot_rotations_dsl/<strategy>/<spec>_<slug>.dsl`, whose header directives are that row's own
-policy columns and whose rules are its `ladder` text. This tool is the *build step*: it loads
+policy columns and whose rules are its `rotation` text. This tool is the *build step*: it loads
 every file, validates it against the executable grammar (`tools/rotation-dsl/dslcheck.py`)
 and against its own name, and emits the SQL that adds or updates the rows.
 
@@ -24,7 +24,7 @@ mechanism, the updater applies it), and it never decides which strategy a bot pl
 The row's columns, in the DDL's order (and the engine's SELECT, `CHAR_SEL_BOT_ROTATION_STRATEGIES`):
 
     name, spec_id, comment, threat_ceiling, threat_ceiling_aoe, hold_tank_swing,
-    wait_for_attack_ms, out_of_melee_ladder, posture, ladder
+    wait_for_attack_ms, out_of_melee_rotation, posture, rotation
 
 An absent directive means the column's NULL where the column is NULL-able (NULL = "inherit
 `Bot.Assist.*`"), else the column's own DEFAULT 0 - never a guess. `comment` is NOT NULL, so an
@@ -50,19 +50,19 @@ _REPO = str(repo_root())
 TABLE = "bot_rotation_strategies"
 
 # Item 810: the target layer's mapping rows - (strategy, spec, situation) -> a block of
-# `_targeting/` - emitted beside the ladder rows from the same files.
+# `_targeting/` - emitted beside the rotation rows from the same files.
 TARGET_TABLE = "bot_target_strategies"
 TARGET_COLUMNS = ("strategy", "spec_id", "situation", "block", "rules")
 _TARGETING_DIR = "_targeting"
 
 # The columns of one row, in the DDL's order.
 COLUMNS = ("name", "spec_id", "comment", "threat_ceiling", "threat_ceiling_aoe",
-           "hold_tank_swing", "wait_for_attack_ms", "out_of_melee_ladder", "posture", "ladder")
+           "hold_tank_swing", "wait_for_attack_ms", "out_of_melee_rotation", "posture", "rotation")
 
 # An absent directive -> NULL: the column is NULL-able and NULL means "inherit `Bot.Assist.*`".
 NULL_WHEN_ABSENT = ("threat_ceiling", "threat_ceiling_aoe", "wait_for_attack_ms", "posture")
 # An absent directive -> the column's own DEFAULT 0 (these columns are NOT NULL).
-ZERO_WHEN_ABSENT = ("hold_tank_swing", "out_of_melee_ladder")
+ZERO_WHEN_ABSENT = ("hold_tank_swing", "out_of_melee_rotation")
 # The DDL's widths, so a row the server cannot store is refused here and not when it is applied.
 MAX_LEN = {"name": 32, "comment": 255}
 SPEC_MAX = 0xFFFFFFFF
@@ -109,10 +109,10 @@ def _directive_line(text, name):
     return 0
 
 
-def _ladder_lines(text):
-    """The ladder: the file's lines minus the header directives, blanks dropped, stripped.
+def _rotation_lines(text):
+    """The rotation: the file's lines minus the header directives, blanks dropped, stripped.
 
-    Comments are **kept** in the ladder - its reader (`BotRotationDsl`, roadmap item 267) treats
+    Comments are **kept** in the rotation - its reader (`BotRotationDsl`, roadmap item 267) treats
     `#` as a comment and requires every other non-blank line to parse - so a tuner's note next
     to a rule survives into the DB row instead of being dropped by the build step.
     """
@@ -283,11 +283,11 @@ def _load_file(path, problems, srcdir):
                      f"{column} {value}", f"{column} is {len(value)} characters, the column is "
                      f"varchar({MAX_LEN[column]}) (fix: shorten it)")
 
-    ladder = []
-    for line in _ladder_lines(text):
-        ladder.append(line)
-        ladder.extend(includes.get(line) or ())
-    rules = [line for line in ladder if not line.startswith("#")]
+    rotation = []
+    for line in _rotation_lines(text):
+        rotation.append(line)
+        rotation.extend(includes.get(line) or ())
+    rules = [line for line in rotation if not line.startswith("#")]
     problems.extend(mine)
     if mine:
         return None
@@ -300,8 +300,8 @@ def _load_file(path, problems, srcdir):
             values.append(spec)
         elif column == "comment":
             values.append(comment)
-        elif column == "ladder":
-            values.append("\n".join(ladder))
+        elif column == "rotation":
+            values.append("\n".join(rotation))
         elif column in directives:
             values.append(directives[column])
         elif column in NULL_WHEN_ABSENT:
@@ -313,7 +313,7 @@ def _load_file(path, problems, srcdir):
     targets = sorted((situation, block, lineno)
                      for situation, (lineno, block) in directives.get("target", {}).items())
     return {"path": path, "name": strategy, "spec": spec, "rules": rules,
-            "ladder": "\n".join(ladder), "values": values, "targets": targets}
+            "rotation": "\n".join(rotation), "values": values, "targets": targets}
 
 
 def _insert_statement(values, table=TABLE, columns=COLUMNS):
@@ -335,7 +335,7 @@ def render(rows, srcdir, blocks=None):
         f"{_repo_rel(srcdir).rstrip('/')}/ - do not edit this file; edit the .dsl and recompile.",
         "-- One DELETE + INSERT per (name, spec_id), ordered by (name, spec_id): "
         f"{len(rows)} row(s).",
-        "-- A ladder keeps the file's comments: its reader treats `#` as a comment, so a note "
+        "-- A rotation keeps the file's comments: its reader treats `#` as a comment, so a note "
         "next to a rule survives in the DB.",
         "SET NAMES utf8mb4;",
     ]
@@ -405,7 +405,7 @@ def self_check(rows, sql, blocks=None):
     """Verify the emitted text on its own - no MySQL, no `--out` needed.
 
     Three things the diff against `--out` cannot see: the rows do not collide, every emitted
-    ladder re-parses under the grammar, and the SQL round-trips (the literals read back equal
+    rotation re-parses under the grammar, and the SQL round-trips (the literals read back equal
     the file's own rules, character for character).
     """
     problems = []
@@ -453,15 +453,15 @@ def self_check(rows, sql, blocks=None):
             problems.append(f"{_rel(row['path'])}: the emitted INSERT reads back as {values!r}, "
                             f"not {row['values']!r}")
             continue
-        ladder = values[-1]
-        readback = [line for line in ladder.splitlines()
+        rotation = values[-1]
+        readback = [line for line in rotation.splitlines()
                     if line.strip() and not line.strip().startswith("#")]
         if readback != row["rules"]:
-            problems.append(f"{_rel(row['path'])}: ladder readback {readback!r} != the file's "
+            problems.append(f"{_rel(row['path'])}: rotation readback {readback!r} != the file's "
                             f"rules {row['rules']!r}")
-        bad = dslcheck.parse(ladder)
+        bad = dslcheck.parse(rotation)
         for lineno, line, error in bad:
-            problems.append(f"{_rel(row['path'])}: ladder line {lineno} does not parse: {error}")
+            problems.append(f"{_rel(row['path'])}: rotation line {lineno} does not parse: {error}")
     return problems
 
 
@@ -546,12 +546,12 @@ def main(argv=None):
             print(f"  block {name}: {len(block['rules'])} rules  {_rel(block['path'])}")
         empty = [row for row in rows if not row["rules"]]
         if empty:
-            # Not a refusal: a spec-0 row carries a strategy's *policy* and no ladder, and a
+            # Not a refusal: a spec-0 row carries a strategy's *policy* and no rotation, and a
             # zero-rule row must **not** stop the resolution walk - it contributes the policy and
-            # the ladder comes from the next step of the fallback, so a spec the strategy does not
+            # the rotation comes from the next step of the fallback, so a spec the strategy does not
             # cover still plays instead of a bot that casts nothing (the demo tank is a Monk and
-            # `voidspark` has no Brewmaster ladder: that fallback is the shipped behaviour).
-            print(f"note  : {len(empty)} row(s) have an empty ladder (policy-only: the ladder "
+            # `voidspark` has no Brewmaster rotation: that fallback is the shipped behaviour).
+            print(f"note  : {len(empty)} row(s) have an empty rotation (policy-only: the rotation "
                   f"resolution keeps walking past them): "
                   + ", ".join(f"{row['name']} {row['spec']}" for row in empty))
 

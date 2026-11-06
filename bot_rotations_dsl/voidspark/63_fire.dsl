@@ -1,9 +1,9 @@
 strategy voidspark
 spec 63
-comment Voidspark Apl_Mage_Fire (spec 63, class 8): imported ladder
+comment Voidspark Apl_Mage_Fire (spec 63, class 8): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Mage_Fire.cpp (spec 63, class 8) by
 # `tools/voidspark-compiler --dsl --publish` (22 rules, all mapped; see
@@ -15,7 +15,7 @@ include _shared/recovery.dsl
 #
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no food or drink in the bags,
 # conjure some - 190336 casts 116136 solo (Conjured Mana Pudding 80610, food and drink at once) and
-# the recovery rungs above then use it. Only inside a rest (user 2026-10-27): the rest holds the bot
+# the recovery rules above then use it. Only inside a rest (user 2026-10-27): the rest holds the bot
 # still for the 3 s cast.
 when not in_combat and not is_moving and resting and enemies_within(15) == 0 and (carries(food) == 0 or carries(drink) == 0) and knows(190336) and ready(190336) -> cast 190336 self
 #

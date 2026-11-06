@@ -1,9 +1,9 @@
 strategy voidspark
 spec 257
-comment Voidspark Apl_Priest_Holy (spec 257, class 5): imported ladder
+comment Voidspark Apl_Priest_Holy (spec 257, class 5): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Priest_Holy.cpp (spec 257, class 5) by
 # `tools/voidspark-compiler --dsl --publish` (42 rules, all mapped; see

@@ -1,15 +1,15 @@
 strategy native
 spec 100011
-comment compiled SBA ladder + the config's own combat rules
+comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
-out_of_melee_ladder 0
+out_of_melee_rotation 0
 posture ranged
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 #
 # The pre-spec druid fights at range in caster form (`posture ranged`): Moonfire, then Wrath. The
-# Cat Form abilities (Shred, Ferocious Bite, Mangle) are left to the feral spec's ladder.
+# Cat Form abilities (Shred, Ferocious Bite, Mangle) are left to the feral spec's rotation.
 
 include _shared/recovery.dsl
 

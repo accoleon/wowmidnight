@@ -48,5 +48,5 @@ The spell-id oracle is the server's `SpellName` DB2 **including the WDC5 copy ta
 ## Target row
 
 One row per (strategy, spec) in `characters.bot_rotation_strategies`; its columns (the policy knobs plus
-`ladder`) and how a row is built and shipped are in `tools/rotation-dsl/README.md` ("What a row is",
+`rotation`) and how a row is built and shipped are in `tools/rotation-dsl/README.md` ("What a row is",
 "The pipeline").

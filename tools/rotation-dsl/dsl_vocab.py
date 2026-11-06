@@ -23,19 +23,19 @@ GATES: dict[str, tuple[str, int]] = {
     "in_combat": ("bool", 0),
     "is_alive": ("bool", 0),
     "self_hp_pct": ("int", 0),
-    # Item 666: the bot's mana as a percent of its maximum, so a drink or mana-potion rung reads the
-    # same scale as `self_hp_pct`; 100 for a bot without a mana pool, so those rungs never fire.
+    # Item 666: the bot's mana as a percent of its maximum, so a drink or mana-potion rule reads the
+    # same scale as `self_hp_pct`; 100 for a bot without a mana pool, so those rules never fire.
     "self_mana_pct": ("int", 0),
     # Item 666: true while the aura of the bot's last `use_item food` / `use_item drink` is on it, so
     # a target block holds the rest past its opening line until the food or drink has done its work.
     "eating": ("bool", 0),
     "drinking": ("bool", 0),
     # Item 668: how many usable items of a `use_item` category the bot carries (its argument is the
-    # category name, not a number), so a conjure rung fires only when the bags hold none.
+    # category name, not a number), so a conjure rule fires only when the bags hold none.
     "carries": ("int", 1),
     "is_moving": ("bool", 0),
     # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (a target
-    # block's `rest <pct>`, item 810). Lets a recovery rung tell "mounted, holding before a fight"
+    # block's `rest <pct>`, item 810). Lets a recovery rule tell "mounted, holding before a fight"
     # (recover) from "mounted, travelling" (natural regen is enough).
     "resting": ("bool", 0),
     # Item 869: true while the bot's LFG run is held at its first gather (no pull opened yet) and the
@@ -44,7 +44,7 @@ GATES: dict[str, tuple[str, int]] = {
     "has_pet": ("bool", 0),
     # Item 344: the body reads `Args[0]` as a core `DispelType` and narrows the scan to it
     # (`HasDebuffOfType(bot, type)`) - the family filters its own *harmful* auras by type, so a bare
-    # call could only answer "any debuff at all", which is what made the typed dispel ladder pick
+    # call could only answer "any debuff at all", which is what made the typed dispel rotation pick
     # its highest-priority dispel spell for a debuff it cannot remove.
     "self_dispellable": ("bool", 1),
     "map_id": ("int", 0),
@@ -83,7 +83,7 @@ GATES: dict[str, tuple[str, int]] = {
     "victim_max_hp": ("int", 0),
     # Item 344, the target half: `Args[0]` filters the victim's harmful auras by `DispelType`
     # (`target_dispellable(9)` is the Soothe/Tranquilizing Shot enrage check of 102/103/104/105 -
-    # without the filter it fired on any dispellable debuff, spending the rung on a non-enrage).
+    # without the filter it fired on any dispellable debuff, spending the rule on a non-enrage).
     "target_dispellable": ("bool", 1),
     "interruptible_caster": ("ptr", 0),
     # Item 344: the body reads `Args[0]` (in-pvp, prefer an enemy healer) and defaults the range, so
@@ -104,7 +104,7 @@ GATES: dict[str, tuple[str, int]] = {
     "dispel_candidate": ("ptr", 1),
     "lowest_mana_caster": ("ptr", 0),
     # ---------------------------------------------------------------------------------------
-    # The `native` ladder's own surface (roadmap item 266, follow-on 2: `bot_rotation` +
+    # The `native` rotation's own surface (roadmap item 266, follow-on 2: `bot_rotation` +
     # `bot_rotation_condition` re-expressed as DSL rows).  One gate per native column - the
     # emitter
     # refused rather than emitting a predicate this table does not declare.  The comparing gates are
@@ -228,7 +228,7 @@ GATES.update({
 # a *member* field the engine has no element case for, the mapper emits a bare name that looks
 # like the bot's own gate and the rule silently reads the bot. `role` (party member role) and
 # `is_casting` (party member casting) were that defect - the Holy Paladin's Blessing of Sacrifice
-# rung and the Shaman's Bloodlust double-cast guard both read the bot instead of the member, and
+# rule and the Shaman's Bloodlust double-cast guard both read the bot instead of the member, and
 # no surface said so. `dslcheck.py --check-engine` compares this set against the engine's own
 # `GATES[]` rows whose third column is `true`, so a name declared here that the engine does not
 # answer (or an element field the engine grows that this file does not declare) is reported.

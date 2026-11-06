@@ -1,9 +1,9 @@
 strategy voidspark
 spec 255
-comment Voidspark Apl_Hunter_Survival (spec 255, class 3): imported ladder
+comment Voidspark Apl_Hunter_Survival (spec 255, class 3): imported rotation
 hold_tank_swing 0
 wait_for_attack_ms 0
-out_of_melee_ladder 1
+out_of_melee_rotation 1
 
 # Imported from Voidspark's Apl_Hunter_Survival.cpp (spec 255, class 3) by
 # `tools/voidspark-compiler --dsl --publish` (37 rules, all mapped; see
