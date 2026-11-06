@@ -559,7 +559,7 @@ def cmd_check(args):
         if report["drift"]:
             db_warnings.append(
                 "%s: %d applied file(s) changed on disk (%s) - the updater re-applies a "
-                "file whose content changed; if the edit was deliberate, ship a new id"
+                "file whose content changed at the next restart, so it must be idempotent"
                 % (db, len(report["drift"]),
                    _listed([e["name"] for e in report["drift"]])))
         if report["archivedDrift"]:

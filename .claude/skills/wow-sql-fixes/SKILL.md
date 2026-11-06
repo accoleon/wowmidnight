@@ -22,8 +22,8 @@ $/sql/custom/hotfixes     RELEASED
 `./local_sql_fixes/{world,characters,hotfixes}` read-only onto `/home/circleci/project/sql/custom/<db>`.
 
 Each start rescans them recursively, comparing file name + content hash against `updates` — an edited
-file re-applies at the next restart, which is why an applied file is never edited (a change ships as a
-new id); all fixes are idempotent.
+file re-applies at the next restart, so a change to a fix is an edit in place and every fix stays
+idempotent.
 
 In a **slice**, `$` is the slice's own worktree (`stacks/active/<stack>/tree/sql`, mounted by
 `stacks/compose.slice.yml`), so a migration the slice authors in `tree/sql/updates/<db>/master/` is
@@ -39,10 +39,10 @@ copied). The slice never applies the live tree's SQL, and the live stack never a
    file name crash-loops the updater.
 2. Prove it in a slice (`./dev-loop.sh --stack <slice> --sql`); the live stack picks it up at the next
    landing or restart (procedure: `docs/operations.md`). Tooling work never recreates the live stack.
-3. A change to an applied fix ships as a new id. Deleting its `world.updates` / `characters.updates`
+3. A change to an applied fix is an edit in place (it re-applies at the next restart). Deleting its `world.updates` / `characters.updates`
    row (then restarting) is only for re-running an unchanged file after a manual revert.
 4. `tools/sql-migration/wow-sql-migration check` before committing SQL: duplicate names, non-newer ids,
-   edited applied files, orphaned rows (`next` allocates the free, newer id; `--json` is the guard form).
+   edited applied files (re-applied at the next restart), orphaned rows (`next` allocates the free, newer id; `--json` is the guard form).
 
 A scene whose package is `WaitForTrigger`-scripted cannot complete under TC, so no fix plays it
 (`SMART_ACTION_SCENE_PLAY`) or applies the aura that starts it (scene 2380, aura `312605`).

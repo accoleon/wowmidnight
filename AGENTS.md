@@ -29,7 +29,10 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
    release build never uses a dirty tree. Image == live (`docker exec wowmidnight-worldserver
    /usr/local/bin/worldserver --version`) == branch tip, or the drift is fixed before anything is measured.
 2. **Migrations.** Allocate an id with `tools/sql-migration/wow-sql-migration next` and run its `check`
-   before committing. **Never edit an applied migration**: ship a new id in the same landing.
+   before committing. The project's own SQL (`local_sql_fixes/` and the `bots` branch's
+   `sql/updates/<db>/master/` files) is edited in place and stays idempotent: the updater re-applies a file
+   whose hash changed at the next restart, or a renamed file under a new date. Upstream TrinityCore's SQL is
+   never edited.
 3. **No live writes from tooling work.** Docs/tools/refactor work never runs `docker compose` against the
    live compose file, writes a live DB, or runs `work.sh integrate|promote` as a side effect.
    `configs/*.conf`, `docker-compose.yml`, `local_sql_fixes/` and a dirty `trinitycore/` are
