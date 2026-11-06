@@ -5,7 +5,7 @@ description: Self-updating scripts — TrinityCore code/image, image build, TDB 
 
 ## Self-updating
 
-Four idempotent streams; only the client-patch stream touches `data/` (snapshot + `data/BUILD` stamp).
+Four idempotent streams; only the client-patch stream touches `data/` (a new `data-<build>` + `data/BUILD` stamp).
 Each script documents itself: run it with `--help` (or `--check` / `--dry-run`) rather than copying its
 flags here.
 
@@ -53,6 +53,28 @@ the **nested module repo `azerothcore-wotlk/modules/mod-playerbots`**, which a g
 `third-party-cores/*/` misses. It also writes the `.pull-log.jsonl` ledger that `cores mine` reads.
 `cores status` fetches and reports without changing anything.
 
+### Versions and rollback - `tools/versions/versions`
+
+`client`, `data` and `stacks/client-template/client` are links to per-build directories (`client-<build>`,
+`data-<build>`). `update-client.sh`, `extract-client-data.sh` and `stack.sh template --client-only` write a
+new build into its own directory and flip the link; the previous build stays whole. A **version**
+(`$RUNTIME_ROOT/versions/<id>.json`) names what live ran: the three builds, the server image (tagged
+`trinitycore/trinitycore:version-<id>`), the `bots` sha and a reflink copy of the live datadir
+(`mysql-<id>`). `selfupdate --stop-live` takes one before a client patch, an extract or a bots rebase
+(`--no-version` skips it). The newest two versions are kept, plus the one live runs; `prune` deletes every
+build directory none of them uses.
+
+```bash
+tools/versions/versions status                    # links, live image/bots, versions
+tools/versions/versions rollback <id> --dry-run   # the plan
+tools/versions/versions rollback <id>             # stop live, keep the state being left as a new version, flip
+                                                  # the links, retag :local, restore the datadir, reset bots (newer
+                                                  # tip -> hold/rollback-<sha>), publish, start, watch
+```
+
+A rollback is a live restart (main session, with the user's go-ahead). Rolling forward is `rollback` to the
+version the rollback printed.
+
 ### Client patch updates
 
 A retail client patch changes `dbc/maps/vmaps` — regenerate them (and the mmaps). The client lives in a
@@ -63,7 +85,7 @@ copy, because CascLib opens `.build.info` `O_RDWR` (a `:ro` mount fails with `FI
 ./update-client.sh --check          # live vs ./client build + addon drift, data/BUILD, the client-template build,
                                     # WowTestHarness Interface, wowdb2 tables; changes nothing
 ./update-client.sh --test           # reflink Data/ + AddOns/ + Wow.exe, smoke-test CASC
-./extract-client-data.sh --help     # skip when data/BUILD == the client build; else snapshot, extract, dedupe
+./extract-client-data.sh --help     # skip when data/BUILD == the client build; else a new data-<build>, extract, dedupe
 ./stack.sh template --client-only   # refresh only the client template (reflink; skip when the build matches)
 ```
 

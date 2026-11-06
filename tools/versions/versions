@@ -1,0 +1,532 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""versions - kept versions of the live stack, so a client patch or an upstream update rolls back in one command.
+
+A version is one manifest, $RUNTIME_ROOT/versions/<id>.json, naming what live ran at the moment it was taken:
+the client build (client-<build>/), the extracted data (data-<build>/), the slice client template
+(stacks/client-template/client-<build>/), the server image (tagged trinitycore/trinitycore:version-<id>),
+the refs/heads/bots sha, and a reflink copy of the live MySQL datadir (mysql-<id>/). The runtime trees
+client, data and stacks/client-template/client are symlinks to the current build's directory;
+update-client.sh, extract-client-data.sh and `stack.sh template --client-only` write a new build into its own
+directory and flip the link, so the previous one stays whole.
+
+  status            the links, the live image/bots, every version and what of it is on disk
+  current-version   the id of a version matching what live runs now; exit 1 when none (selfupdate's check)
+  snapshot          take a version of what live runs now (stops worldserver, bnetserver and the db for the
+                    datadir copy, starts them again), then prune
+  rollback ID       stop live, take a version of the state being left (so `rollback <that id>` rolls forward),
+                    flip client/data/template to ID's builds, retag :local, restore the datadir, reset bots (the
+                    newer tip parked as hold/rollback-<sha>), publish the bundle, start live, run the watch, prune
+  prune             keep the newest --keep versions (default $WOW_VERSIONS_KEEP or 2); delete the rest and every
+                    client-/data-/template build no kept version or link uses
+  adopt             one-time: turn the plain client/data/template directories into <name>-<build> + link;
+                    --keep-pre B adopts data.pre-B as a data-only version, --drop-pre B,.. deletes data.pre-B
+
+snapshot, rollback, prune and adopt hold the landing lock. Exit: 0 ok, 1 the rollback's watch failed, 2 refused.
+"""
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import click
+from plumbum import local
+
+HERE = Path(__file__).resolve().parent
+IMAGE = "trinitycore/trinitycore"
+DB, WORLD, BNET = "wowmidnight-db", "wowmidnight-worldserver", "wowmidnight-bnetserver"
+
+
+class Refused(Exception):
+    pass
+
+
+def main_checkout():
+    rc, out, _ = local["git"]["-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"].run(retcode=None)
+    return Path(out.strip()).parent if rc == 0 and out.strip() else HERE.parents[1]
+
+
+ROOT = Path(os.environ.get("WOW_VERSIONS_ROOT") or main_checkout())
+RT = Path(os.environ.get("RUNTIME_ROOT") or ROOT.parent / "wowmidnight-runtime")
+TC = Path(os.environ.get("WOW_VERSIONS_TC") or ROOT / "trinitycore")
+VDIR = RT / "versions"
+# (label, the link, the name prefix of its per-build directories)
+TREES = [("client", RT / "client", "client"), ("data", RT / "data", "data"),
+         ("template", RT / "stacks" / "client-template" / "client", "client")]
+
+
+def say(msg):
+    click.echo(msg)
+
+
+def sh(*argv, ok=(0,)):
+    """Run argv; raise Refused with its output unless the exit code is in ok. -> (rc, stdout)."""
+    rc, out, err = local[argv[0]][argv[1:]].run(retcode=None)
+    if ok is not None and rc not in ok:
+        raise Refused(f"{' '.join(map(str, argv))} exited {rc}: {(err or out).strip()[-400:]}")
+    return rc, out
+
+
+def cmd_env(name, default):
+    return os.environ.get(name, "").split() or default
+
+
+def now_id():
+    """A UTC stamp; a second version taken within the same second gets a -2, -3... suffix."""
+    base = datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%SZ")
+    vid, n = base, 1
+    while (VDIR / f"{vid}.json").exists() or (RT / f"mysql-{vid}").exists():
+        n += 1
+        vid = f"{base}-{n}"
+    return vid
+
+
+# ---- the trees
+def client_build(d):
+    f = Path(d) / ".build.info"
+    if not f.is_file():
+        return None
+    lines = f.read_text().splitlines()
+    return lines[1].split("|")[-3].rsplit(".", 1)[-1] if len(lines) > 1 else None
+
+
+def data_build(d):
+    f = Path(d) / "BUILD"
+    if not f.is_file():
+        return None
+    text = f.read_text()
+    m = re.search(r"^build=(\d+)", text, re.M) or re.match(r"(\d+)\s*$", text)
+    return m.group(1) if m else None
+
+
+def build_of(label, d):
+    return data_build(d) if label == "data" else client_build(d)
+
+
+def current(link):
+    """The build a versioned link points at, or None (missing link / plain directory)."""
+    if not link.is_symlink():
+        return None
+    m = re.fullmatch(r"[a-z]+-(\d+)", os.readlink(link))
+    return m.group(1) if m else None
+
+
+def flip(link, target):
+    tmp = link.with_name(f"{link.name}.tmp.{os.getpid()}")
+    if tmp.is_symlink():
+        tmp.unlink()
+    tmp.symlink_to(target)
+    os.replace(tmp, link)
+
+
+def reflink(src, dst):
+    """A copy-on-write copy of the tree src as dst (absent), through a sibling temporary."""
+    if dst.exists():
+        raise Refused(f"{dst} exists")
+    tmp = dst.with_name(f"{dst.name}.tmp.{os.getpid()}")
+    sh("rm", "-rf", "--", str(tmp))
+    sh("cp", "-RH", "--preserve=all", f"--reflink={os.environ.get('WOW_VERSIONS_REFLINK', 'always')}", str(src), str(tmp))
+    os.replace(tmp, dst)
+
+
+# ---- manifests
+def manifests():
+    if not VDIR.is_dir():
+        return []
+    ms = [json.loads(p.read_text()) for p in VDIR.glob("*.json")]
+    return sorted(ms, key=lambda m: m["created"])   # microseconds: two versions in one second keep their order
+
+
+def manifest(vid):
+    p = VDIR / f"{vid}.json"
+    if not p.is_file():
+        raise Refused(f"no version {vid} (tools/versions/versions status lists them)")
+    return json.loads(p.read_text())
+
+
+def write_manifest(m):
+    VDIR.mkdir(parents=True, exist_ok=True)
+    tmp = VDIR / f".{m['id']}.json.tmp"
+    tmp.write_text(json.dumps(m, indent=1, sort_keys=True) + "\n")
+    os.replace(tmp, VDIR / f"{m['id']}.json")
+
+
+def bkey(label):
+    return f"{label}_build"
+
+
+def tree_dir(label, b):
+    link = dict((t[0], t[1]) for t in TREES)[label]
+    prefix = dict((t[0], t[2]) for t in TREES)[label]
+    return link.parent / f"{prefix}-{b}"
+
+
+def pieces(m):
+    """[(what, path-or-ref, present)] for a manifest."""
+    out = []
+    for label, _, _ in TREES:
+        if m.get(bkey(label)):
+            d = tree_dir(label, m[bkey(label)])
+            out.append((label, d, d.is_dir()))
+    if m.get("mysql"):
+        out.append(("mysql", RT / m["mysql"], (RT / m["mysql"]).is_dir()))
+    if m.get("image"):
+        out.append(("image", m["image"], sh("docker", "image", "inspect", m["image"], ok=None)[0] == 0))
+    if m.get("bots"):
+        out.append(("bots", m["bots"], sh("git", "-C", str(TC), "cat-file", "-e", f"{m['bots']}^{{commit}}", ok=None)[0] == 0))
+    return out
+
+
+# ---- live
+def bots_tip():
+    return sh("git", "-C", str(TC), "rev-parse", "refs/heads/bots")[1].strip()
+
+
+def image_id(ref):
+    rc, out = sh("docker", "image", "inspect", "-f", "{{.Id}}", ref, ok=None)
+    return out.strip() if rc == 0 else None
+
+
+def image_rev(ref):
+    _, out = sh("docker", "run", "--rm", "--entrypoint", "cat", ref, "/etc/wowmidnight-build-identity", ok=None)
+    m = re.search(r"^revision=(\S+)", out, re.M)
+    return m.group(1) if m else None
+
+
+def running(name):
+    rc, out = sh("docker", "inspect", "-f", "{{.State.Running}}", name, ok=None)
+    return rc == 0 and out.strip() == "true"
+
+
+def wait_healthy(name, secs):
+    end = time.monotonic() + secs
+    while time.monotonic() < end:
+        rc, out = sh("docker", "inspect", "-f", "{{.State.Health.Status}}", name, ok=None)
+        if rc == 0 and out.strip() == "healthy":
+            return
+        time.sleep(float(os.environ.get("WOW_VERSIONS_POLL", "2")))
+    raise Refused(f"{name} not healthy after {secs}s")
+
+
+def under_lock(what):
+    """Re-run this command under the landing lock (landing_lock.py exec) unless a parent already holds it."""
+    if os.environ.get("WOW_LANDING_LOCK_HELD") or os.environ.get("WOW_VERSIONS_LOCKED"):
+        return
+    lock = ROOT / "tools" / "lib" / "landing_lock.py"
+    env = dict(os.environ, WOW_VERSIONS_LOCKED="1")
+    sys.exit(subprocess.run(["python3", str(lock), "exec", "--what", what, "--", sys.argv[0], *sys.argv[1:]],
+                            env=env).returncode)
+
+
+def tc_clean():
+    out = sh("git", "-C", str(TC), "status", "--porcelain", "--untracked-files=no")[1]
+    if out.strip():
+        raise Refused(f"{TC} has uncommitted changes - the release authority is the committed bots branch; clean it first")
+
+
+# ---- commands
+@click.group(help=__doc__.split("\n\n")[0], context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    pass
+
+
+@cli.command(help="The links, the live image/bots, and every version with what of it is on disk.")
+def status():
+    for label, link, _ in TREES:
+        b = current(link)
+        state = f"-> {os.readlink(link)}" if b else ("plain directory (not versioned: adopt)" if link.is_dir() else "missing")
+        say(f"{label:<9} {state}")
+    say(f"image     {IMAGE}:local {(image_id(f'{IMAGE}:local') or 'missing')[7:19]}")
+    say(f"bots      {bots_tip()[:12]}")
+    ms = manifests()
+    say(f"versions  {len(ms)} (keep {keep_default()})")
+    for m in ms:
+        bits = " ".join(f"{w}={'ok' if p else 'MISSING'}" for w, _, p in pieces(m))
+        kind = " data-only" if m.get("partial") else ""
+        say(f"  {m['id']}  client {m.get('client_build') or '-'} data {m.get('data_build') or '-'} "
+            f"bots {(m.get('bots') or '-')[:12]}{kind}  {bits}")
+
+
+@cli.command(help="Print the id of a version matching what live runs now (builds, :local, bots); exit 1 when none.")
+def current_version():
+    builds = {label: current(link) for label, link, _ in TREES}
+    if not all(builds.values()):
+        raise Refused("the runtime trees are not versioned - run tools/versions/versions adopt first")
+    st = {"builds": builds, "image_id": image_id(f"{IMAGE}:local"), "tip": bots_tip()}
+    for m in reversed(manifests()):
+        if matches(m, st):
+            say(m["id"])
+            return
+    sys.exit(1)
+
+
+def keep_default():
+    return int(os.environ.get("WOW_VERSIONS_KEEP", "2"))
+
+
+@cli.command(help="Take a version of what live runs now; stops worldserver, bnetserver and the db for the datadir copy.")
+@click.option("--dry-run", is_flag=True)
+@click.option("--keep", type=click.IntRange(1), default=None, help="prune to this many afterwards (default 2)")
+def snapshot(dry_run, keep):
+    if not dry_run:
+        under_lock("versions snapshot")
+    st = live_state()
+    vid = now_id()
+    up = [c for c in (WORLD, BNET, DB) if running(c)]
+    say(describe(vid, st))
+    if dry_run:
+        say(f"dry-run: would stop {', '.join(up) or 'nothing (all down)'}, copy the datadir, start them again")
+        return
+    try:
+        for c in up:
+            sh("docker", "stop", c)
+        take(vid, st)
+    finally:
+        restart(up)
+    say(f"ok: version {vid} taken")
+    do_prune(keep or keep_default(), False)
+
+
+def live_state():
+    """What live runs now: the three builds, :local's id, the bots tip. Refused when not versioned or drifted."""
+    builds = {}
+    for label, link, _ in TREES:
+        b = current(link)
+        if not b:
+            raise Refused(f"{link} is not a versioned link - run tools/versions/versions adopt first")
+        builds[label] = b
+    tip = bots_tip()
+    local_id = image_id(f"{IMAGE}:local") or ""
+    if not local_id:
+        raise Refused(f"no {IMAGE}:local image")
+    rev = image_rev(f"{IMAGE}:local")
+    if not rev or not (tip.startswith(rev) or rev.startswith(tip)):
+        raise Refused(f"{IMAGE}:local was built from {rev or 'an unknown revision'}, bots is {tip[:12]}: "
+                      "image == bots tip is the safety contract - fix the drift before taking a version")
+    return {"builds": builds, "tip": tip, "image_id": local_id}
+
+
+def describe(vid, st):
+    b = st["builds"]
+    return (f"version {vid}: client {b['client']}, data {b['data']}, template {b['template']}, "
+            f"image {st['image_id'][7:19]} -> {IMAGE}:version-{vid}, bots {st['tip'][:12]}, datadir -> mysql-{vid}")
+
+
+def take(vid, st):
+    """Tag the image, copy the (stopped) datadir and write the manifest."""
+    sh("docker", "tag", f"{IMAGE}:local", f"{IMAGE}:version-{vid}")
+    reflink(RT / "mysql", RT / f"mysql-{vid}")
+    write_manifest({"id": vid, "created": datetime.datetime.now(datetime.UTC).isoformat(timespec="microseconds"),
+                    **{bkey(k): b for k, b in st["builds"].items()}, "image": f"{IMAGE}:version-{vid}",
+                    "image_id": st["image_id"], "bots": st["tip"], "mysql": f"mysql-{vid}", "partial": False})
+
+
+def matches(m, st):
+    return (not m.get("partial") and all(m.get(bkey(k)) == b for k, b in st["builds"].items())
+            and m.get("image_id") == st["image_id"] and m.get("bots") == st["tip"])
+
+
+def restart(was_up):
+    if DB in was_up:
+        sh("docker", "start", DB)
+        wait_healthy(DB, int(os.environ.get("WOW_VERSIONS_DB_WAIT", "180")))
+    for c in (BNET, WORLD):
+        if c in was_up:
+            sh("docker", "start", c)
+    refresh = ROOT / "tools" / "hooks" / "statusline-refresh.sh"
+    if refresh.exists():
+        sh(str(refresh), ok=None)
+
+
+@cli.command(help="Roll live back to version ID: client/data/template links, :local, the datadir, bots; then the watch.")
+@click.argument("vid")
+@click.option("--dry-run", is_flag=True)
+def rollback(vid, dry_run):
+    if not dry_run:
+        under_lock(f"versions rollback {vid}")
+    m = manifest(vid)
+    if m.get("partial"):
+        raise Refused(f"version {vid} is data-only (adopted data.pre-*): no client, image, bots or datadir to restore")
+    missing = [f"{w} {p}" for w, p, ok in pieces(m) if not ok]
+    if missing:
+        raise Refused(f"version {vid} is incomplete on disk: {', '.join(map(str, missing))}")
+    tc_clean()
+    tip = bots_tip()
+    stamp = f"{now_id()}-{os.getpid()}"
+    # The state being left becomes a version too, so rolling forward is another `rollback <id>`; a drifted
+    # live (image != bots) cannot be one - its datadir is kept as mysql.rolledback-<stamp> instead.
+    try:
+        st, why = live_state(), ""
+    except Refused as e:
+        st, why = None, str(e)
+    leave = now_id() if st else None
+    plan = [f"stop {WORLD}, {BNET}, {DB}",
+            describe(leave, st) + " (the state being left)" if st else f"no version of the state being left ({why})"]
+    for label, link, _ in TREES:
+        plan.append(f"{label}: {os.readlink(link) if link.is_symlink() else link} -> {tree_dir(label, m[bkey(label)]).name}")
+    plan += [f"docker tag {m['image']} {IMAGE}:local",
+             f"datadir: mysql-{vid} -> mysql (reflink copy; mysql-{vid} stays)"
+             + ("" if st else f", the current one kept as mysql.rolledback-{stamp}"),
+             f"bots: {tip[:12]} -> {m['bots'][:12]}" + (f" (parked as hold/rollback-{tip[:12]})" if tip != m["bots"] else " (unchanged)"),
+             "publish the bundle, start live, run the watch"]
+    for line in plan:
+        say(f"  {line}")
+    if dry_run:
+        return
+    for c in (WORLD, BNET, DB):
+        if running(c):
+            sh("docker", "stop", c)
+    if st:
+        take(leave, st)
+        sh("rm", "-rf", "--", str(RT / "mysql"))
+    else:
+        os.replace(RT / "mysql", RT / f"mysql.rolledback-{stamp}")
+    for label, link, _ in TREES:
+        flip(link, tree_dir(label, m[bkey(label)]).name)
+    sh("docker", "tag", m["image"], f"{IMAGE}:local")
+    reflink(RT / m["mysql"], RT / "mysql")
+    if tip != m["bots"]:
+        sh("git", "-C", str(TC), "branch", "-f", f"hold/rollback-{tip[:12]}", tip)
+        head = sh("git", "-C", str(TC), "symbolic-ref", "-q", "HEAD", ok=None)[1].strip()
+        if head == "refs/heads/bots":
+            sh("git", "-C", str(TC), "reset", "--hard", "-q", m["bots"])
+        else:
+            sh("git", "-C", str(TC), "update-ref", "refs/heads/bots", m["bots"], tip)
+        sh(*cmd_env("WOW_VERSIONS_PUBLISH_CMD", [str(ROOT / "framework" / "work.sh"), "publish"]))
+    sh("docker", "compose", "-f", os.environ.get("WOW_VERSIONS_COMPOSE", str(ROOT / "docker-compose.yml")),
+       "up", "-d", "--force-recreate", "db", "bnetserver", "worldserver")
+    left = f"version {leave}" if st else f"mysql.rolledback-{stamp}"
+    say(f"live is back on version {vid}; the state left: {left}"
+        + (f", hold/rollback-{tip[:12]}" if tip != m["bots"] else "") + "; running the watch")
+    rc, out = sh(*cmd_env("WOW_VERSIONS_WATCH_CMD", [str(ROOT / "tools" / "framework" / "framework"), "promotion", "watch"]), ok=None)
+    say(out.rstrip())
+    if rc != 0:
+        say(f"watch FAILED (rc {rc}) after the rollback to {vid}")
+        sys.exit(1)
+    say(f"ok: rolled back to {vid}" + (f" (forward again: tools/versions/versions rollback {leave})" if st else ""))
+    do_prune(keep_default(), False, protect={vid})
+
+
+def do_prune(keep, dry_run, protect=()):
+    """Keep the newest `keep` versions plus `protect` (a rollback's target: what live now runs)."""
+    ms = manifests()
+    # the version live runs now is never dropped, whatever its age
+    st = {"builds": {label: current(link) for label, link, _ in TREES}, "image_id": image_id(f"{IMAGE}:local"),
+          "tip": bots_tip()}
+    protect = set(protect) | {m["id"] for m in ms if matches(m, st)}
+    kept = ms[-keep:] + [m for m in ms[:-keep] if m["id"] in protect]
+    drop = [m for m in ms if m not in kept]
+    actions = []
+    for m in drop:
+        if m.get("mysql") and (RT / m["mysql"]).exists():
+            actions.append(("rm", RT / m["mysql"]))
+        if m.get("image") and image_id(m["image"]):
+            actions.append(("rmi", m["image"]))
+        actions.append(("rm", VDIR / f"{m['id']}.json"))
+    used = {(label, m.get(bkey(label))) for m in kept for label, _, _ in TREES}
+    for label, link, prefix in TREES:
+        used.add((label, current(link)))
+        if not link.parent.is_dir():
+            continue
+        for d in sorted(link.parent.iterdir()):
+            mm = re.fullmatch(rf"{prefix}-(\d+)", d.name)
+            if mm and d.is_dir() and not d.is_symlink() and (label, mm.group(1)) not in used:
+                actions.append(("rm", d))
+    rolled = sorted(RT.glob("mysql.rolledback-*"))
+    actions += [("rm", d) for d in rolled[:-1]]
+    for verb, what in actions:
+        say(f"{'would ' if dry_run else ''}{'delete' if verb == 'rm' else 'untag'} {what}")
+        if dry_run:
+            continue
+        if verb == "rm":
+            sh("rm", "-rf", "--", str(what))
+        else:
+            sh("docker", "rmi", what, ok=None)
+    if not actions:
+        say(f"prune: nothing beyond the newest {keep}")
+
+
+@cli.command(help="Keep the newest versions; delete the rest and every build directory nothing uses.")
+@click.option("--keep", type=click.IntRange(1), default=None)
+@click.option("--dry-run", is_flag=True)
+def prune(keep, dry_run):
+    if not dry_run:
+        under_lock("versions prune")
+    do_prune(keep or keep_default(), dry_run)
+
+
+@cli.command(help="One-time: plain client/data/template directories -> <name>-<build> + link.")
+@click.option("--keep-pre", "keep_pre", default=None, help="adopt data.pre-B as data-B (a data-only version)")
+@click.option("--drop-pre", "drop_pre", default="", help="comma-separated builds whose data.pre-B is deleted")
+@click.option("--dry-run", is_flag=True)
+def adopt(keep_pre, drop_pre, dry_run):
+    if not dry_run:
+        under_lock("versions adopt")
+    plan = []
+    for label, link, prefix in TREES:
+        if current(link):
+            say(f"{label}: already versioned -> {os.readlink(link)}")
+            continue
+        if link.is_symlink() or not link.is_dir():
+            raise Refused(f"{link} is neither a plain directory nor a versioned link")
+        b = build_of(label, link)
+        if not b:
+            raise Refused(f"{link} carries no build ({'BUILD' if label == 'data' else '.build.info'})")
+        dst = link.parent / f"{prefix}-{b}"
+        if dst.exists():
+            raise Refused(f"{dst} exists")
+        plan.append((label, link, dst))
+    pre = None
+    if keep_pre:
+        pre = RT / f"data.pre-{keep_pre}"
+        if not pre.is_dir() or data_build(pre) != keep_pre:
+            raise Refused(f"{pre} missing or its BUILD is not {keep_pre}")
+        if (RT / f"data-{keep_pre}").exists():
+            raise Refused(f"{RT / f'data-{keep_pre}'} exists")
+    drops = [RT / f"data.pre-{b.strip()}" for b in drop_pre.split(",") if b.strip()]
+    for d in drops:
+        if not d.is_dir():
+            raise Refused(f"{d} does not exist")
+    for label, link, dst in plan:
+        say(f"{'would move' if dry_run else 'move'} {link} -> {dst.name}, link {link.name} -> {dst.name}")
+    if pre:
+        say(f"{'would adopt' if dry_run else 'adopt'} {pre.name} -> data-{keep_pre} (data-only version)")
+    for d in drops:
+        say(f"{'would delete' if dry_run else 'delete'} {d}")
+    if dry_run:
+        return
+    for label, link, dst in plan:
+        os.rename(link, dst)
+        link.symlink_to(dst.name)
+    if pre:
+        os.rename(pre, RT / f"data-{keep_pre}")
+        text = (RT / f"data-{keep_pre}" / "BUILD").read_text()
+        m = re.search(r"^extracted=(\S+)", text, re.M)
+        created = (datetime.datetime.fromisoformat(m.group(1)).astimezone(datetime.UTC).isoformat(timespec="seconds")
+                   if m else "1970-01-01T00:00:00+00:00")
+        write_manifest({"id": f"data-{keep_pre}", "created": created, "data_build": keep_pre, "partial": True})
+    for d in drops:
+        sh("rm", "-rf", "--", str(d))
+    say("ok: adopted")
+
+
+if __name__ == "__main__":
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Exit as e:
+        sys.exit(e.exit_code)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(2)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except Refused as e:
+        click.echo(f"versions: {e}", err=True)
+        sys.exit(2)

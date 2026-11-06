@@ -28,6 +28,10 @@
 # trees are replaced wholesale; ./client carries no addon of its own (the test addon is per-slice -
 # stack.sh install_client_addons / ./client.sh <slice> addon install).
 #
+# Versioned layout (tools/versions/versions): when ./client links to client-<build>, a new build is
+# refreshed into its own client-<build> (a reflink copy of the current one) and the link flips after
+# the refresh; the previous client-<build> stays as the rollback copy.
+#
 # Env overrides:
 #   PREFIX_ID=3138993175               # Steam compatdata app id
 #   WOW_CLIENT_SRC=/path/to/WoW        # source client root
@@ -148,6 +152,26 @@ fi
 
 [ "$src_build" != "?" ] || die "could not parse source build"
 
+# Versioned layout (tools/versions/versions): ./client links to client-<build>. A new build gets its own
+# client-<build> - a reflink copy of the current one, refreshed below - and the link flips only after the
+# refresh succeeded, so the previous client-<build> stays whole as the rollback copy. A build that already
+# has its directory (re-taken after a rollback) is refreshed in place and the link flipped to it.
+VLINK="$(version_link "$DEST")" FLIP=""
+src_num="${src_build##*.}"
+if [ -z "$VLINK" ]; then
+    info "./client is not versioned (a plain directory): refreshed in place, no rollback copy (tools/versions/versions adopt)"
+elif [ "$src_num" != "${dst_build##*.}" ]; then
+    NEW="$(dirname "$VLINK")/client-$src_num"
+    if [ ! -d "$NEW" ]; then
+        log "New build: reflink $(basename "$(readlink -f "$DEST")") -> client-$src_num"
+        rm -rf -- "$NEW.tmp.$$"
+        reflink_copy "$DEST" "$NEW.tmp.$$" || { rm -rf -- "$NEW.tmp.$$"; die "reflink copy to client-$src_num failed; ./client untouched"; }
+        mv -T "$NEW.tmp.$$" "$NEW"
+    fi
+    DEST="$NEW" FLIP="client-$src_num"
+    addons_dst="$DEST/_retail_/Interface/AddOns"
+fi
+
 # Files that make up the extraction client. The Data store is replaced whole
 # (content addressed, so per-file diffing is pointless); the executables are
 # re-pointed individually so local launcher customisations survive.
@@ -182,6 +206,11 @@ reflink_file "$SRC/.build.info" "$DEST/.build.info"
 for f in "Launcher.db" ".product.db" ".patch.result" "World of Warcraft Launcher.exe"; do
     [ -f "$SRC/$f" ] && reflink_file "$SRC/$f" "$DEST/$f"
 done
+
+if [ -n "$FLIP" ]; then
+    flip_link "$VLINK" "$FLIP"
+    info "./client -> $FLIP (the previous build's directory is kept for tools/versions/versions rollback)"
+fi
 
 log "Result"
 printf 'client build : %s\n' "$(build_of "$DEST")"
