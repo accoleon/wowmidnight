@@ -14,7 +14,7 @@ include _shared/recovery.dsl
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
 # than named here, and `role(tank)` is the same test the deleted switch used.
 when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
-when knows(34428) and self_level >= 5 and ready(34428) and victim and in_combat and self_hp_pct <= 90 -> cast 34428 victim
+when knows(34428) and self_level >= 5 and ready(34428) and victim and in_combat and has_aura(32216) and self_hp_pct <= 90 -> cast 34428 victim
 # step 1: 100 Charge
 when knows(100) and self_level >= 2 and ready(100) and victim and in_combat -> cast 100 victim
 # step 2: 23922 Shield Slam
