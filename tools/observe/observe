@@ -887,7 +887,93 @@ def _snapshot_bots(target):
     value, why = _db_scalar(target, "characters", _bots_online_sql())
     if why is not None:
         return b"missing: " + (why or b"db query failed")
-    return value or b"missing: no rows"
+    pool = _pool_lines(target)
+    return b"\n".join([value or b"missing: no rows"] + [b"  " + ln for ln in pool])
+
+
+def _target_bots_conf(target):
+    """The target's own configs/bots.d/bots.conf (a slice has its copy)."""
+    if target.live:
+        return ROOT / "configs" / "bots.d" / "bots.conf"
+    return ROOT / "stacks" / "active" / target.name / "configs" / "bots.d" / "bots.conf"
+
+
+def _conf_int(text, key):
+    m = re.search(r"^[ \t]*" + re.escape(key) + r"[ \t]*=[ \t]*(\d+)", text, re.M)
+    return int(m.group(1)) if m else None
+
+
+_POOL_SQL = (
+    "SELECT r.guid, r.enabled, r.mode, IFNULL(c.name, '?'), IFNULL(c.online, 0), "
+    "IFNULL(s.kind, ''), IFNULL(s.reason, ''), IFNULL(s.guide_key, ''), IFNULL(s.step, 0), "
+    "IFNULL(s.quest_id, 0), IFNULL(s.build, ''), IFNULL(UNIX_TIMESTAMP(s.stopped_at), 0) "
+    "FROM character_bot_roster r LEFT JOIN characters c ON c.guid = r.guid "
+    "LEFT JOIN bot_stopped s ON s.guid = r.guid ORDER BY r.guid;")
+
+
+def _local_stamp(epoch):
+    """America/Los_Angeles wall time labelled PDT/PST (the database stores UTC)."""
+    from zoneinfo import ZoneInfo
+    t = datetime.datetime.fromtimestamp(epoch, ZoneInfo("America/Los_Angeles"))
+    return t.strftime("%Y-%m-%d %H:%M ") + t.tzname()
+
+
+def _pool_lines(target):
+    """Why the online count is what it is, mirroring BotPoolMgr::Reconcile: the desired set is the
+    first min(Max, enabled) enabled auto roster rows by guid; a bot in it with a bot_stopped row keeps
+    its slot and stays offline until `.bots resume` (no other bot is brought up in its place); the
+    startup load deletes the rows another build wrote, so a restart under a new build clears them."""
+    try:
+        text = _target_bots_conf(target).read_text()
+    except OSError as e:
+        return [b"pool: missing: " + _b(str(e))]
+    mn, mx = _conf_int(text, "Bot.AutoLogin.Min"), _conf_int(text, "Bot.AutoLogin.Max")
+    if not mn and not mx:
+        return [b"pool: off (Bot.AutoLogin.Min/Max unset: only Bot.Test.CharacterName logs in)"]
+    rows, why = _db_scalar(target, "characters", _POOL_SQL)
+    if why is not None:
+        return [b"pool: missing: " + (why or b"db query failed")]
+    roster = []
+    for line in (rows or b"").decode("utf-8", "replace").split("\n"):
+        f = line.split("\t")
+        if len(f) != 12:
+            continue
+        roster.append({"enabled": f[1] == "1", "staged": f[2] == "staged", "name": f[3],
+                       "online": f[4] == "1", "kind": f[5], "reason": f[6],
+                       "guide": f[7].replace("\\\\", "\\").rsplit("\\", 1)[-1], "step": f[8],
+                       "quest": f[9], "build": f[10], "at": int(f[11] or 0)})
+    enabled = [r for r in roster if r["enabled"] and not r["staged"]]
+    slots = min(mx, len(enabled)) if mx else len(enabled)
+    desired = enabled[:slots]
+    online = [r for r in desired if r["online"]]
+    stopped = [r for r in desired if r["reason"] and not r["online"]]
+    other = slots - len(online) - len(stopped)
+    reasons = {}
+    for r in stopped:
+        key = f"{r['kind']} {r['reason']}"
+        reasons[key] = reasons.get(key, 0) + 1
+    out = [f"pool: {len(online)} of {slots} slot(s) online (Bot.AutoLogin.Min {mn}, Max {mx}; "
+           f"{len(enabled)} enabled auto roster row(s), the first {slots} by guid are the slots)"]
+    if stopped:
+        out.append(f"pool: {len(stopped)} slot(s) held by stopped bots ("
+                   + ", ".join(f"{n} {k}" for k, n in sorted(reasons.items(), key=lambda kv: -kv[1]))
+                   + "): a stopped bot keeps its slot and stays offline until `.bots resume`, so no"
+                   " other bot logs in in its place; the next boot of a different build deletes these"
+                   " rows and logs them in again")
+    if other > 0:
+        out.append(f"pool: {other} slot(s) neither online nor stopped (logging in, or parked after"
+                   " failed logins - `.bots list`)")
+    outside = [(r, "beyond Max") for r in enabled[slots:]] + \
+              [(r, "staged, outside the cap") for r in roster if r["enabled"] and r["staged"]]
+    if outside:
+        out.append("pool: outside the slots: " + ", ".join(
+            f"{r['name']} ({why}; {'online' if r['online'] else 'offline'}"
+            + (f", stopped {r['reason']}" if r["reason"] else "") + ")" for r, why in outside))
+    for r in stopped + [r for r, _ in outside if r["reason"]]:
+        out.append(f"stopped: {r['name']} {r['kind']} {r['reason']} - {r['guide']} step {r['step']}"
+                   f" quest {r['quest']}, at {_local_stamp(r['at']) if r['at'] else '?'}"
+                   f" (build {r['build'] or '?'})")
+    return [_b(ln) for ln in out]
 
 
 def _snapshot_migrations(target):
@@ -1438,7 +1524,7 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `health`, `ready`, `wait`
+    `console` and `exec` are the only mutating ops; `db`, `logs`, `snapshot`, `pool`, `health`, `ready`, `wait`
     and `check` are read-only.
     """
     ctx.obj = resolve_target(target)
@@ -1531,11 +1617,19 @@ def opcodes(target, account, char, opcode, direction, lines, match, since_boot, 
 @cli.command()
 @click.pass_obj
 def snapshot(target):
-    """One compact block: readiness, binary revision, bots online, latest applied migrations.
+    """One compact block: readiness, binary revision, bots online + the pool lines, latest applied migrations.
 
     Every field reports `missing:<why>` when its evidence is absent; the command still exits 0.
     """
     op_snapshot(target)
+
+
+@cli.command()
+@click.pass_obj
+def pool(target):
+    """Why N bots are online: the pool's slots (Bot.AutoLogin.Min/Max over the enabled roster), the
+    slots stopped bots hold (bot_stopped, offline until `.bots resume`) and one line per stopped bot."""
+    _write(b"\n".join(_pool_lines(target)) + b"\n")
 
 
 @cli.command()

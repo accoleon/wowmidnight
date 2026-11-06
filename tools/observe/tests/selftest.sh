@@ -640,6 +640,36 @@ contains "snapshot reports the bot count" "7 bots online" "$OUT"
 contains "snapshot counts only the bots' Battle.net account" "UPPER(b.email) = UPPER('bot@bot')" "$(cat "$DOCKER_LOG")"
 contains "snapshot reports the world migration" "world=2026_10_09_00_world_x.sql" "$OUT"
 
+# The pool lines: Min/Max from the target's bots.conf, the slots from the roster rows (the first
+# min(Max, enabled auto) by guid), a stopped bot holding its slot, a staged bot outside the cap.
+mkdir -p "$ROOT/configs/bots.d"
+printf 'Bot.AutoLogin.Min = 3\nBot.AutoLogin.Max = 3\n' >"$ROOT/configs/bots.d/bots.conf"
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+case "$*" in
+  *"bots online"*) printf '1 bots online\n' ;;
+  *"character_bot_roster"*)
+    printf '1\t1\tauto\tAnna\t1\t\t\t\t0\t0\t\t0\n'
+    printf '2\t1\tauto\tBert\t0\troute\thop_failed\tLeveling Guides\\\\Westfall (5-70)\t114\t26290\tabc123\t1793992260\n'
+    printf '3\t1\tauto\tCara\t0\t\t\t\t0\t0\t\t0\n'
+    printf '4\t1\tauto\tDana\t0\t\t\t\t0\t0\t\t0\n'
+    printf '5\t1\tstaged\tEmil\t0\tquest\tturnin_ender_away\tDK\t37\t12657\tabc123\t1793992260\n' ;;
+  *) exit 0 ;;
+esac
+FAKE
+run_split live pool
+exit_is "pool exits 0" 0 "$RC"
+contains "pool counts the online slots" "pool: 1 of 3 slot(s) online (Bot.AutoLogin.Min 3, Max 3; 4 enabled auto" "$OUT"
+contains "pool names the slots stopped bots hold" "pool: 1 slot(s) held by stopped bots (1 route hop_failed)" "$OUT"
+contains "pool reports a slot neither online nor stopped" "pool: 1 slot(s) neither online nor stopped" "$OUT"
+contains "pool lists the bots outside the slots" "Dana (beyond Max; offline), Emil (staged, outside the cap; offline, stopped turnin_ender_away)" "$OUT"
+contains "pool lists a stopped bot with its guide step, in local time" "stopped: Bert route hop_failed - Westfall (5-70) step 114 quest 26290, at 2026-11-06 11:11 PST (build abc123)" "$OUT"
+run_split live snapshot
+contains "snapshot carries the pool lines under the bot count" "  pool: 1 of 3 slot(s) online" "$OUT"
+rm -f "$ROOT/configs/bots.d/bots.conf"
+run_split live pool
+contains "pool without a bots.conf is a missing field" "pool: missing:" "$OUT"
+
 # A boot in progress: the marker exists but readiness has not been reached.
 printf '<Ctrl-C> to stop.\nloading...\n' >"$ROOT/logs/worldserver/Server.log"
 run_split live snapshot

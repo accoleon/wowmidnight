@@ -913,6 +913,8 @@ cmd_live() {
     info "live   : $live"
     [ "$img" = "$live" ] || info "drift  : the live stack runs a dev-loop artifact, not the image - ./framework/work.sh promote fixes it"
     info "bots   : $(online_bots wowmidnight-db 2>/dev/null || echo '?') online"
+    # Why that count: the pool's slots, the slots stopped bots hold, one line per stopped bot.
+    "$ROOT/tools/observe/observe" live pool 2>/dev/null | while IFS= read -r l; do info "         $l"; done || true
     info "logs   : logs/worldserver/Server.log"
     info "promote: ./framework/work.sh promote   (rebuild the image + re-stand the live stack after committing to main)"
 }
