@@ -2,9 +2,8 @@
 # nearest first - the least movement, whatever their health.
 when any(attackers, true) -> engage nearest(attackers, true)
 when any(party_fights, true) -> engage nearest(party_fights, true)
-when not in_combat and self_hp_pct < 80 -> rest 80
-when not in_combat and eating -> rest 95
-when not in_combat and (self_mana_pct < 60 or drinking) -> rest mana 95
+when not in_combat and self_hp_pct < 80 -> rest ready
+when not in_combat and (self_mana_pct < 60 or drinking) -> rest ready
 # Item 811: a ranged posture stands and pulls - whatever it can open on from where it stands
 # (its stand-off, in sight) is taken from the edge of its pack before it takes a step; only when
 # nothing is in range does it walk on. `in_range` is empty for melee, which walks in.

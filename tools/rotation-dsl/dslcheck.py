@@ -103,7 +103,7 @@ TARGETS = frozenset((
 # gate is added once and both positions accept it. One rule, no per-token list.
 POINTER_GATES = frozenset(name for name, (kind, _arity) in GATES.items() if kind == "ptr")
 ACTIONS = frozenset(("cast", "pet_cast", "cast_at", "start_attack", "noop", "cancel_cast",
-                     "use_item"))
+                     "cancel_channel", "use_item"))
 # The consumable categories `use_item` takes; the engine picks the strongest usable item of the
 # category in the bot's bags.
 ITEM_CATEGORIES = frozenset(("drink", "food", "heal_potion", "mana_potion", "healthstone"))
@@ -477,6 +477,10 @@ class _Parser:
             if verb == "engage":
                 self.target()
             elif verb == "rest":
+                # `rest ready`: hold until `ready_for_combat` is true (item 669).
+                if self.kind() == "name" and self.text() == "ready":
+                    self.take()
+                    return
                 # `rest [mana] <pct>`: the resource the hold waits on (health when omitted).
                 if self.kind() == "name" and self.text() == "mana":
                     self.take()
@@ -488,9 +492,10 @@ class _Parser:
             raise SyntaxError(f"{verb!r} is a target-block verb, not a rotation action")
         if verb not in ACTIONS:
             raise SyntaxError(f"unknown action {verb!r} (expected one of {sorted(ACTIONS)})")
-        if verb in ("noop", "cancel_cast"):
-            # Both are no-argument verbs: `noop` fires nothing (an explicit idle rule), and
-            # `cancel_cast` interrupts the bot's in-flight cast - neither takes an id or a target.
+        if verb in ("noop", "cancel_cast", "cancel_channel"):
+            # No-argument verbs: `noop` fires nothing (an explicit idle rule), `cancel_cast`
+            # interrupts the bot's in-flight cast and `cancel_channel` (item 669) ends its current
+            # channel and stands it up from a food or drink aura - none takes an id or a target.
             return
         if verb == "use_item":
             # Item 666: one category name, no target - the item is always used on the bot itself.
@@ -595,6 +600,9 @@ DIRECTIVES = {
     # of `bot_rotations_dsl/_targeting/` - a `bot_target_strategies` row, not a column; repeatable,
     # once per situation.
     "target": "mapping",
+    # Item 669: `ready <condition>` is the spec's ready_for_combat condition (rule-condition
+    # grammar), the row's `ready` column; a file without one takes `_shared/ready.dsl`'s.
+    "ready": "condition",
 }
 # The target layer's situations (`BotTargetMgr.cpp`'s `SITUATION_NAMES`).
 SITUATIONS = ("travelling", "objective_area", "grinding")
@@ -644,6 +652,12 @@ def split_document(text):
                 continue
             if name in directives:
                 errors.append((lineno, line, f"duplicate directive {name!r}"))
+            elif kind == "condition":
+                error = condition_error(value)
+                if error:
+                    errors.append((lineno, line, f"{name} {error}"))
+                else:
+                    directives[name] = value
             elif kind == "text" and name == "comment":
                 directives[name] = value
             elif kind == "text":
@@ -675,6 +689,26 @@ def split_document(text):
         header = False
         rules.append((lineno, line))
     return directives, rules, errors
+
+
+def condition_error(value):
+    """The refusal for a `ready <condition>` value, or None when it is a valid condition.
+
+    The condition is the rule grammar's expression (everything between `when` and `->`); it must
+    not name `ready_for_combat`, the gate this condition defines.
+    """
+    if not value:
+        return "needs a condition"
+    try:
+        parser = _Parser(tokenize(value))
+        parser.expr()
+        if not parser.at_end():
+            raise SyntaxError(f"trailing {parser.text()!r} after the condition")
+    except SyntaxError as exc:
+        return f"is not a condition: {exc}"
+    if any(kind == "name" and text == "ready_for_combat" for kind, text in tokenize(value)):
+        return "must not reference ready_for_combat (it is this condition's own result)"
+    return None
 
 
 def parse(text, targeting=False):

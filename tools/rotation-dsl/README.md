@@ -39,6 +39,9 @@ action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
          | 'noop'                                    # fire nothing (an explicit idle rule)
          | 'cancel_cast'                             # interrupt the bot's in-flight cast
                                                      # (no id, no target)
+         | 'cancel_channel'                          # end the bot's current channel and stand
+                                                     # it up from a food or drink aura (no id,
+                                                     # no target)
          | 'use_item' category                       # drink|food|heal_potion|mana_potion|
                                                      # healthstone, on the bot itself
 empower := 'empower' number                         # release an empower spell at
@@ -102,6 +105,13 @@ target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
   (`DoCancelHealForSwap` in 7 specs: Disc/Holy Priest, Mistweaver, Holy Paladin, Resto Druid, …).
   The engine implements it as `ActionKind::CancelCast` (as `noop` is `ActionKind::Noop`); the
   declared side lives here.
+* **`cancel_channel`** is an action that ends the bot's current channel (Recuperate's heal
+  channel 1231418) and stands it up from a food or drink aura, with no spell id and no target. It
+  is a rotation action only; a target block refuses it. `_shared/recovery.dsl` fires it first, once
+  `ready_for_combat` holds while the bot is resting.
+* **`ready_for_combat`** is a boolean gate with no argument: the spec's `ready` condition (the header
+  directive below, default `_shared/ready.dsl`) holds. It is usable in rotation rules and in
+  target-block rules.
 * **`use_item <category>`** uses the strongest usable item of a consumable
   category (`drink`, `food`, `heal_potion`, `mana_potion`, `healthstone`; `ITEM_CATEGORIES` in
   `dslcheck.py`) from the bot's bags on the bot itself, and falls through to the next rule when none
@@ -228,6 +238,7 @@ order the engine's `CHAR_SEL_BOT_ROTATION_STRATEGIES` reads), and the rules are 
 | `wait_for_attack_ms` | `wait_for_attack_ms` | `NULL` — inherit `Bot.Assist.WaitForAttack` |
 | `out_of_melee_rotation` | `out_of_melee_rotation` | `0` |
 | `posture` (`melee` or `ranged`) | `posture` | `NULL` — the engine's class/spec posture (`BotAI::ResolveCombatPosture`); a party tank or healer role still wins over the row |
+| `ready <condition>` | `ready` | the one line of `_shared/ready.dsl`; never NULL |
 | — | `rotation` | the file's rules, one per line; never NULL |
 
 The DDL is the migration
@@ -332,6 +343,18 @@ including an importer's provenance block - survives
 into the DB row. Backslashes, quotes and newlines are escaped for the server's default `sql_mode`
 (`\\`, `\'`, `\n`), which is what `--check`'s read-back undoes.
 
+## The `ready` condition
+
+A spec file may carry one `ready <condition>` header line. The condition is the rule grammar's
+expression (what stands between `when` and `->`), for example `ready self_hp_pct >= 60`. The
+compiler writes it to the row's `ready` column (`TEXT`, never empty) and the engine evaluates it
+as the `ready_for_combat` gate. A file without its own line takes the default from
+`bot_rotations_dsl/_shared/ready.dsl`, which holds exactly one `ready <condition>` line plus comments:
+`self_hp_pct >= 80 and self_mana_pct >= 95` (`self_mana_pct` reads 100 for a bot without a mana pool,
+so the mana half holds for it). The compiler reads that file directly; `include` refuses it. A
+`ready` condition that names `ready_for_combat` is refused, since it defines that gate. `--check`
+re-reads every row's `ready` value from the emitted SQL and parses it.
+
 ## Shared blocks (`include`)
 
 `include _shared/<name>.dsl` is the one compile-time directive: the compiler
@@ -351,6 +374,8 @@ rules only (no directive, no include), first match wins, and the only verbs are
 * `rest [mana] <pct>` - stand still out of combat while health (or, with `mana`, mana) is under `<pct>`
   (the quest controller's rest window; the rotation's recovery rules cast Recuperate, eat and drink
   meanwhile, and the `eating` / `drinking` gates hold the rest until the food or drink is done);
+* `rest ready` - stand still out of combat until `ready_for_combat` is true (the spec's `ready`
+  condition); the entry condition of the rule says when the rest starts, `ready` when it ends;
 * `noop` - hold the bot this tick.
 
 A block that matches nothing **yields**: the guide step walks, waits or interacts as it always did.

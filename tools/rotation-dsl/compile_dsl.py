@@ -24,7 +24,10 @@ mechanism, the updater applies it), and it never decides which strategy a bot pl
 The row's columns, in the DDL's order (and the engine's SELECT, `CHAR_SEL_BOT_ROTATION_STRATEGIES`):
 
     name, spec_id, comment, threat_ceiling, threat_ceiling_aoe, hold_tank_swing,
-    wait_for_attack_ms, out_of_melee_rotation, posture, rotation
+    wait_for_attack_ms, out_of_melee_rotation, posture, ready, rotation
+
+`ready` (item 669) is the spec's ready_for_combat condition: the file's own `ready <condition>`
+line, else the one line of `_shared/ready.dsl`. It is never NULL.
 
 An absent directive means the column's NULL where the column is NULL-able (NULL = "inherit
 `Bot.Assist.*`"), else the column's own DEFAULT 0 - never a guess. `comment` is NOT NULL, so an
@@ -57,7 +60,7 @@ _TARGETING_DIR = "_targeting"
 
 # The columns of one row, in the DDL's order.
 COLUMNS = ("name", "spec_id", "comment", "threat_ceiling", "threat_ceiling_aoe",
-           "hold_tank_swing", "wait_for_attack_ms", "out_of_melee_rotation", "posture", "rotation")
+           "hold_tank_swing", "wait_for_attack_ms", "out_of_melee_rotation", "posture", "ready", "rotation")
 
 # An absent directive -> NULL: the column is NULL-able and NULL means "inherit `Bot.Assist.*`".
 NULL_WHEN_ABSENT = ("threat_ceiling", "threat_ceiling_aoe", "wait_for_attack_ms", "posture")
@@ -75,6 +78,9 @@ _FILENAME_RE = re.compile(r"^(\d+)_(.+)\.dsl$")
 # holds shared blocks, never a strategy, so the walk skips it.
 _INCLUDE_RE = re.compile(r"^\s*include\s+(\S+)\s*$")
 _SHARED_PREFIX = "_"
+# Item 669: `_shared/ready.dsl` is the default `ready` condition - one `ready <condition>` line plus
+# comments. It is read directly by this compiler, never spliced: `include` refuses it.
+_READY_FILE = os.path.join(_SHARED_PREFIX + "shared", "ready.dsl")
 
 _GRAMMAR_FIX = ("fix: correct the rule; the grammar is tools/rotation-dsl/README.md "
                 "(dslcheck.py is the executable reference)")
@@ -151,6 +157,11 @@ def _include_block(srcdir, path, lineno, line, rel, mine):
         mine.add(path, lineno, line, f"include must name a .dsl under a `{_SHARED_PREFIX}*/` "
                  f"directory of {_rel(srcdir)}/ (fix: e.g. `include _shared/recovery.dsl`)")
         return None
+    if os.path.normpath(rel) == _READY_FILE:
+        mine.add(path, lineno, line, f"{rel} is the default `ready` condition, read by the compiler "
+                 "and never included (fix: drop the include; a file's own `ready <condition>` line "
+                 "overrides it)")
+        return None
     if not os.path.isfile(target):
         mine.add(path, lineno, line, f"no such shared block: {_rel(target)} (fix: create it or "
                  f"correct the path)")
@@ -170,6 +181,40 @@ def _include_block(srcdir, path, lineno, line, rel, mine):
     for _n, bad, error in dslcheck.parse("\n".join(block)):
         mine.add(target, 0, bad, f"{error} (in the shared block; {_GRAMMAR_FIX})")
     return block
+
+
+def _load_ready_default(srcdir, problems):
+    """`_shared/ready.dsl` -> the default `ready` condition, or None with refusals in `problems`.
+
+    The file holds exactly one `ready <condition>` line plus comments - nothing else.
+    """
+    path = os.path.join(srcdir, _READY_FILE)
+    if not os.path.isfile(path):
+        problems.add(path, 0, "", f"missing {_READY_FILE}: the default `ready` condition for every "
+                     "file without its own (fix: create it with one `ready <condition>` line)")
+        return None
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    mine, found = _Problems(), []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.split(None, 1)[0] != "ready":
+            mine.add(path, lineno, line, "this file holds one `ready <condition>` line and "
+                     "comments only")
+            continue
+        found.append((lineno, line))
+    if len(found) != 1:
+        mine.add(path, 0, "", f"expected exactly one `ready` line, found {len(found)}")
+    for lineno, line in found[:1]:
+        error = dslcheck.condition_error(line.split(None, 1)[1].strip() if " " in line else "")
+        if error:
+            mine.add(path, lineno, line, f"ready {error} ({_GRAMMAR_FIX})")
+    problems.extend(mine)
+    if mine:
+        return None
+    return found[0][1].split(None, 1)[1].strip()
 
 
 def _load_blocks(srcdir, problems):
@@ -214,7 +259,7 @@ def _load_blocks(srcdir, problems):
     return blocks
 
 
-def _load_file(path, problems, srcdir):
+def _load_file(path, problems, srcdir, default_ready=None):
     """One `.dsl` file -> a row, or its refusals appended to `problems` (never a partial row).
 
     The file's own refusals are collected separately: an earlier file's problem must not stop
@@ -302,6 +347,8 @@ def _load_file(path, problems, srcdir):
             values.append(comment)
         elif column == "rotation":
             values.append("\n".join(rotation))
+        elif column == "ready":
+            values.append(directives.get("ready", default_ready))
         elif column in directives:
             values.append(directives[column])
         elif column in NULL_WHEN_ABSENT:
@@ -453,6 +500,10 @@ def self_check(rows, sql, blocks=None):
             problems.append(f"{_rel(row['path'])}: the emitted INSERT reads back as {values!r}, "
                             f"not {row['values']!r}")
             continue
+        ready = values[COLUMNS.index("ready")]
+        error = "is empty" if not ready else dslcheck.condition_error(ready)
+        if error:
+            problems.append(f"{_rel(row['path'])}: the row's ready value {ready!r} {error}")
         rotation = values[-1]
         readback = [line for line in rotation.splitlines()
                     if line.strip() and not line.strip().startswith("#")]
@@ -499,9 +550,10 @@ def main(argv=None):
         sys.exit(f"no .dsl files under {_rel(srcdir)}/ - nothing to compile")
 
     blocks = _load_blocks(srcdir, problems)
+    default_ready = _load_ready_default(srcdir, problems)
     rows, seen = [], {}
     for path in paths:
-        row = _load_file(path, problems, srcdir)
+        row = _load_file(path, problems, srcdir, default_ready)
         if row is None:
             continue
         key = (row["name"], row["spec"])

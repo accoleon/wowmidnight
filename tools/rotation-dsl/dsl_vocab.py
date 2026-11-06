@@ -38,6 +38,9 @@ GATES: dict[str, tuple[str, int]] = {
     # block's `rest <pct>`, item 810). Lets a recovery rule tell "mounted, holding before a fight"
     # (recover) from "mounted, travelling" (natural regen is enough).
     "resting": ("bool", 0),
+    # Item 669: the spec's `ready` condition (header directive, default `_shared/ready.dsl`) holds -
+    # the bot is fit to pull again. A target block's `rest ready` holds until it is true.
+    "ready_for_combat": ("bool", 0),
     # Item 869: true while the bot's LFG run is held at its first gather (no pull opened yet) and the
     # bot has not yet placed its party object (Refreshment Table / Soulwell) for the run.
     "first_gather": ("bool", 0),
