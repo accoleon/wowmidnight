@@ -71,6 +71,13 @@ tools/observe/observe live db --database auth 'SELECT id, username, bnet_account
 tools/observe/observe live db 'SELECT guid, account, name, race, class, level, online, createMode FROM characters'
 
 # --- bot state ------------------------------------------------------------
+tools/observe/observe live pool    # why N bots are online: the slots
+     # (min(Bot.AutoLogin.Max, enabled auto roster rows), by guid), the
+     # slots stopped bots hold (bot_stopped by kind + reason: offline until
+     # `.bots resume`; the next boot of a different build clears them),
+     # the bots outside the slots (beyond Max, staged) and one line per
+     # stopped bot. `observe snapshot` and `./stack.sh live`
+     # (tools/status/status) print the same lines under the bot count.
 tools/observe/observe live db 'SELECT r.guid, c.name, r.account_id, r.enabled, r.last_login, r.last_logout
      FROM character_bot_roster r LEFT JOIN characters c ON c.guid = r.guid ORDER BY r.guid'
 tools/observe/observe live db 'SELECT c.name, r.guide_key, r.step, r.goal FROM characters c JOIN character_bot_route r ON r.guid = c.guid'

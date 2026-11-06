@@ -67,7 +67,9 @@ item is `held` means another session may own it - ask the user before touching i
    digest question (draft in the option preview) before `roadmap vplan set N --verdict auto|human --file F`. A bot
    line lives in `Bots.log`, not `Server.log`: count it with `observe live logs --log Bots.log --since-boot --match
    count --grep RE`, before any restart in the plan's teardown (a restart renames `Bots.log` and `--since-boot`
-   then misses the run).
+   then misses the run). A plan that counts bot lines on live sizes its expected counts from
+   `tools/observe/observe live pool` (the slots online and the stops already held) and the live restart
+   cadence, not from `Bot.AutoLogin.Min`.
    **A proof checks what the change computes, against something it did not compute.** A check of a value
    against itself cannot fail. For each value the change derives, the proof names an independent oracle (a DB2
    row, the character's saved zone, the source addon's own answer) and the previous run's **baseline numbers**.

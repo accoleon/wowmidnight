@@ -44,7 +44,10 @@ bots online **in guid order** (`BotPoolMgr` reconcile every 5 s, roster re-read 
 no cap, and `Min = 0` with `Max = 0` turns the pool off. `.bots login <name>` only sets `enabled = 1`, so a bot
 whose guid is past the first `Max` enabled rows is logged straight out again (`online beyond
 Bot.AutoLogin.Max`). `Min` only *creates* characters, at startup, until that many rows are enabled. So a
-named set is staged through the roster, not through `.bots login`:
+named set is staged through the roster, not through `.bots login`. `tools/observe/observe <target> pool`
+prints this arithmetic for a running stack: the slots, how many of them stopped bots hold (by kind and
+reason), the bots outside the slots (beyond `Max`, staged) and one line per stopped bot; `observe snapshot`
+and `./stack.sh live` carry the same lines under the bot count. To stage a named set:
 
 1. `Bot.AutoLogin.Min = 0` and `Bot.AutoLogin.Max = N` (the set size) in the slice's
    `configs/bots.d/bots.conf`, then `tools/observe/observe <slice> console "reload config"` - the pool
