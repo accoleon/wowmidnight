@@ -10,10 +10,12 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { decide } from "../claude-pretooluse.ts";
+import { decide, delegatesSlice, type SliceCount } from "../claude-pretooluse.ts";
+
+const noSlices = (): SliceCount => ({ cap: 3, held: 0, running: [] });
 
 function verdict(command: string): "allow" | "deny" | "context" {
-  const d = decide({ cwd: process.cwd(), tool_name: "Bash", tool_input: { command } }, process.cwd());
+  const d = decide({ cwd: process.cwd(), tool_name: "Bash", tool_input: { command } }, process.cwd(), undefined, undefined, undefined, noSlices);
   return d === undefined ? "allow" : "deny" in d ? "deny" : "context";
 }
 
@@ -65,7 +67,7 @@ describe("worktree guard", () => {
 describe("run guard (roadmap 423)", () => {
   const root = process.cwd();
   const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined = () => 0) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs);
+    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs, undefined, undefined, noSlices);
 
   test("refuses a delegate call without --item; allows one with it, --help and a path mention", () => {
     expect(verdict('tools/delegate/delegate wow_tooling --cwd x "brief"')).toBe("deny");
@@ -130,9 +132,9 @@ describe("source reads are not refused", () => {
 
 describe("run waste guards (item 722)", () => {
   const root = process.cwd();
-  const bash = (command: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root);
+  const bash = (command: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root, undefined, undefined, undefined, noSlices);
   const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs);
+    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs, undefined, undefined, noSlices);
 
   test("dispatch ready --force from a model Bash call is refused with the ! reason", () => {
     for (const cmd of [
@@ -165,7 +167,7 @@ describe("queue add approval guard (item 664)", () => {
   const root = process.cwd();
   const row = (item: number, answer: string, session = "s1") => ({ ts: "t", session_id: session, item, question: `Approve item ${item}?`, answer });
   const bash = (command: string, rows: ReturnType<typeof row>[], session = "s1") =>
-    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, undefined, () => rows, () => undefined);
+    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, undefined, () => rows, undefined, noSlices);
   const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
 
   test("queue add without the user's approval is refused", () => {
@@ -190,5 +192,40 @@ describe("queue add approval guard (item 664)", () => {
     expect(denied(bash("rm -f /r/roadmap/approvals.jsonl", []))).toContain("approval-guard");
     const w = decide({ cwd: root, tool_name: "Write", tool_input: { file_path: "/r/roadmap/approvals.jsonl", content: "" } }, root);
     expect(denied(w)).toContain("approval-guard");
+  });
+});
+
+describe("slice cap", () => {
+  const root = process.cwd();
+  const three: SliceCount = {
+    cap: 3, held: 2,
+    running: [{ name: "slice-i801", item: "801" }, { name: "slice-i802", item: "802" }, { name: "alpha", item: "?" }],
+  };
+  const two: SliceCount = { ...three, running: three.running.slice(0, 2) };
+  const agent = (type: string, count: SliceCount | undefined) =>
+    decide({ cwd: root, tool_name: "Agent", tool_input: { subagent_type: type, description: "item 544 run", prompt: "x" } }, root, () => 0, undefined, undefined, () => count);
+  const bash = (command: string, count: SliceCount | undefined) =>
+    decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root, undefined, undefined, undefined, () => count);
+  const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
+
+  test("a 4th wow_slice Agent launch is refused, naming the running slices and their items", () => {
+    const why = denied(agent("wow_slice", three));
+    expect(why).toContain("slice-cap: 3 of 3");
+    expect(why).toContain("slice-i801 (item 801)");
+    expect(why).toContain("alpha (item ?)");
+  });
+
+  test("below the cap, unreadable count, or another agent: the launch goes ahead", () => {
+    expect(agent("wow_slice", two)).toHaveProperty("mark");
+    expect(agent("wow_slice", undefined)).toHaveProperty("mark");
+    expect(agent("wow_tooling", three)).toHaveProperty("mark");
+  });
+
+  test("a delegate wow_slice launch is refused at the cap; wow_tooling and --help are not", () => {
+    expect(denied(bash('tools/delegate/delegate --item 544 wow_slice "brief"', three))).toContain("slice-cap");
+    expect(bash('tools/delegate/delegate --item 544 wow_slice "brief"', two)).toBeUndefined();
+    expect(bash('tools/delegate/delegate --item 544 wow_tooling "brief"', three)).toBeUndefined();
+    expect(delegatesSlice("tools/delegate/delegate --help wow_slice")).toBe(false);
+    expect(delegatesSlice("grep wow_slice tools/delegate/delegate.ts")).toBe(false);
   });
 });

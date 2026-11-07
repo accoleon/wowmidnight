@@ -94,6 +94,10 @@
 #                                          held until the orchestrator reaps it with `rm <name>`
 #                                          or ./stack.sh release <name> drops the hold
 #   ./stack.sh release <name>              drop the hold (does not reap - the stack stays up)
+#   ./stack.sh running [--json]            the slice cap's count: "N running / M held (cap C)" and the
+#                                          running slices with their items. A slice counts while it is
+#                                          un-held and up (db or worldserver), or being started; `new`
+#                                          and `up` refuse past STACK_SLICE_CAP (default 3)
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch] [--force]   tear down cleanly
 #                                          (an un-integrated branch is KEPT by default - the slice's
 #                                          work is the point; --drop-branch deletes it, losing it)
@@ -638,6 +642,7 @@ cmd_new() {
     if [ "$do_sweep" = 1 ]; then reap_stale_stacks "${STACK_STALE_HOURS:-3}" 0 0; fi
 
     exists "$name" && die "stack '$name' already exists (./stack.sh rm $name first)"
+    slice_cap_gate "$name"
     [ -d "$DB_TEMPLATE/mysql" ] || die "no DB template; run ./stack.sh template first"
     report_template_age "$from"
     # The build gate (item 534 gap 8): a core that expects client build X against a data/ extracted for
@@ -818,6 +823,7 @@ EOF
     # The run that created it (item 728: no runtime cap, so its age says nothing): delegate exports
     # WOW_RUN_PID, and the stale sweep keeps the stack while that process lives.
     [ -n "${WOW_RUN_PID:-}" ] && printf '%s\n' "$WOW_RUN_PID" > "$dir/.run"
+    [ -n "${WOW_ITEM:-}" ] && printf '%s\n' "$WOW_ITEM" > "$dir/.item"
 
     if [ "$no_start" = 1 ]; then
         info "stack '$name' created, not started (--no-start): worktree $dir/tree - start it with ./stack.sh up $name"
@@ -831,6 +837,7 @@ EOF
         ensure_machine_id "$(machine_id_path)"
     fi
     compose_up_tolerant "$name"
+    slice_cap_done "$name"
     wait_healthy "$name"
 
     # The compiled guides (roadmap item 238) go in BEFORE the worldserver's first boot, not after it.
@@ -1017,6 +1024,8 @@ cmd_list() {
         info "older than ${stale_hours}h (yours? a reaped stack frees its containers, datadir and builder): ${stale[*]}"
         info "  reap them all: ./stack.sh rm --stale $stale_hours     (any one: ./stack.sh rm <name>)"
     fi
+
+    printf '\nslices: %s\n' "$(cmd_running | head -1)"
 
     # Held stacks are the hand-back awaiting the orchestrator's review (roadmap item 430): the sweeps
     # skip them, so say which they are and both ways out.
@@ -1323,7 +1332,7 @@ compose_up_tolerant() {
     info "          does not - see docs/traps.md -> Client slice input and rendering)"
 }
 
-cmd_up()   { local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; wait_healthy "$n"; wait_world_ready "$n"; ensure_slice_rev "$n"; }
+cmd_up()   { local n="$1"; require_stack "$n"; is_held "$n" || slice_cap_gate "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; slice_cap_done "$n"; wait_healthy "$n"; wait_world_ready "$n"; ensure_slice_rev "$n"; }
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
 
 # rev <name> - the running worldserver's revision against the tree's HEAD (trap
@@ -1543,6 +1552,88 @@ run_alive() {
     tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'delegate/delegate'
 }
 hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
+
+# ---------------------------------------------------------------------------
+# The slice concurrency cap: at most STACK_SLICE_CAP (default 3) slices run at once - each holds a datadir
+# and three containers. A slice counts while it is un-held and its db or worldserver container is up, or
+# while a live `new`/`up` is starting it (the $ACTIVE/.starting-<name> marker, which carries that
+# process's pid). A held or stopped stack does not count. `new` and `up` take $ACTIVE/.cap.lock (flock)
+# around the count and the marker, so two concurrent launches cannot both see room for one. The
+# PreToolUse hook reads the same count (`stack.sh running`) before a wow_slice launch.
+SLICE_CAP="${STACK_SLICE_CAP:-3}"
+# slice_item <name> - the roadmap item a slice works on: <dir>/.item (WOW_ITEM at `new`, which delegate
+# exports), else the `i<N>` in its name (slice-i864), else `?`.
+slice_item() {
+    local t; t="$(head -1 "$(stack_dir "$1")/.item" 2>/dev/null || true)"
+    if [ -z "$t" ] && [[ "$1" =~ (^|[-_.])i([0-9]+)($|[-_.]) ]]; then t="${BASH_REMATCH[2]}"; fi
+    printf '%s' "${t:-?}"
+}
+# starting_alive <marker> - the `new`/`up` that wrote the marker is still running.
+starting_alive() {
+    local pid; pid="$(head -1 "$1" 2>/dev/null)"
+    case "$pid" in ''|*[!0-9]*) return 1 ;; esac
+    tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'stack\.sh'
+}
+# slice_running - one "<name>\t<item>" line per slice the cap counts.
+slice_running() {
+    local ps d n
+    ps="$(docker ps --format '{{.Names}}' 2>/dev/null || true)"
+    shopt -s nullglob
+    for d in "$ACTIVE"/*/; do
+        n="$(basename "$d")"
+        [ -f "$d/.env" ] || continue
+        is_held "$n" && continue
+        if grep -qxF -e "wow-$n-db" -e "wow-$n-worldserver" <<<"$ps" || starting_alive "$ACTIVE/.starting-$n"; then
+            printf '%s\t%s\n' "$n" "$(slice_item "$n")"
+        fi
+    done
+    for d in "$ACTIVE"/.starting-*; do   # a `new` that has not written its .env yet
+        n="${d##*/.starting-}"
+        [ -f "$ACTIVE/$n/.env" ] && continue
+        starting_alive "$d" && printf '%s\t%s\n' "$n" "$(slice_item "$n")"
+    done
+    shopt -u nullglob
+}
+# slice_held_count - the held stacks (any state).
+slice_held_count() {
+    local d c=0
+    shopt -s nullglob
+    for d in "$ACTIVE"/*/; do [ -f "$d/.env" ] && [ -f "$d/.hold" ] && c=$(( c + 1 )); done
+    shopt -u nullglob
+    printf '%s' "$c"
+}
+# slice_cap_gate <name> - refuse to start <name> when SLICE_CAP other slices already run; otherwise mark
+# it as starting (the marker is what the next launch counts until its containers are up).
+slice_cap_gate() {
+    local name="$1" others count fd
+    mkdir -p "$ACTIVE"
+    exec {fd}>"$ACTIVE/.cap.lock"
+    flock -w 120 "$fd" || die "slice cap: could not take $ACTIVE/.cap.lock within 120 s (another launch holds it)"
+    others="$(slice_running | awk -F'\t' -v me="$name" '$1 != me')"
+    count="$(printf '%s' "$others" | grep -c . || true)"
+    if [ "$count" -ge "$SLICE_CAP" ]; then
+        exec {fd}>&-
+        die "slice cap: $count of $SLICE_CAP slices are running, so '$name' is refused:
+$(printf '%s\n' "$others" | awk -F'\t' '{ printf "         %s (item %s)\n", $1, $2 }')
+       free one first: ./stack.sh hold <name> \"item N: ...\" (a hand-back), ./stack.sh down <name>, or ./stack.sh rm <name>"
+    fi
+    printf '%s\n' "$$" > "$ACTIVE/.starting-$name"
+    exec {fd}>&-
+}
+slice_cap_done() { rm -f "$ACTIVE/.starting-$1"; }
+# `running [--json]` - the cap's count, for `list`, the status line and the PreToolUse hook.
+cmd_running() {
+    local lines held
+    lines="$(slice_running)"; held="$(slice_held_count)"
+    if [ "${1:-}" = "--json" ]; then
+        printf '%s' "$lines" | awk -F'\t' -v cap="$SLICE_CAP" -v held="$held" '
+            NF { r = r (r ? "," : "") sprintf("{\"name\":\"%s\",\"item\":\"%s\"}", $1, $2) }
+            END { printf "{\"cap\":%d,\"held\":%d,\"running\":[%s]}\n", cap, held, r }'
+    else
+        printf '%s running / %s held (cap %s)\n' "$(printf '%s' "$lines" | grep -c . || true)" "$held" "$SLICE_CAP"
+        [ -z "$lines" ] || printf '%s\n' "$lines" | awk -F'\t' '{ printf "  %s (item %s)\n", $1, $2 }'
+    fi
+}
 
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
 # and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
@@ -1766,6 +1857,7 @@ case "${1:-}" in
     template) shift; cmd_template "$@" ;;
     new)      shift; cmd_new "$@" ;;
     list)     shift; cmd_list "$@" ;;
+    running)  shift; cmd_running "$@" ;;
     live)     shift; cmd_live "$@" ;;
     status)   shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_status "${1:?usage: stack.sh status <name>}" ;;
     bots)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_bots "${1:?usage: stack.sh bots <name>}" ;;

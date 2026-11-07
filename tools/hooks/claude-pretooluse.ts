@@ -21,6 +21,8 @@
  *     item that already has a run is refused: a re-run goes through `roadmap dispatch ready`.
  *   * the observe nudge (`observe-db-nudge.ts`): a wow_slice run's single `observe <slice> db` calls are
  *     counted; past the threshold the call is allowed with a warning pointing to one `observe <slice> check`.
+ *   * the slice cap: a wow_slice Agent call or a `delegate … wow_slice` launch is refused while the cap's
+ *     un-held slices are up (`stack.sh running --json`, the count `stack.sh new` enforces).
  *
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
@@ -153,6 +155,40 @@ export function delegateRefusal(cmd: string): string | undefined {
   return (
     "run-guard: `tools/delegate/delegate` needs `--item N`; `tools/roadmap/roadmap add` mints one."
   );
+}
+
+export type SliceCount = { cap: number; held: number; running: { name: string; item: string }[] };
+
+/** `stack.sh running --json` - the slice cap's count; undefined when the call fails (the guard fails open). */
+export function sliceCountOf(root: string): SliceCount | undefined {
+  try {
+    const p = spawnSync(join(root, "stack.sh"), ["running", "--json"], { encoding: "utf8", timeout: 10_000 });
+    if (p.status !== 0) return undefined;
+    const c = JSON.parse(p.stdout) as SliceCount;
+    return Number.isFinite(c.cap) && Array.isArray(c.running) ? c : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The slice cap before a launch: a wow_slice run starts a slice, so it is refused while `cap` un-held
+ * slices are up (the count `stack.sh new` enforces under its lock; this refuses before the run is paid for).
+ */
+export function sliceCapRefusal(root: string, count: (root: string) => SliceCount | undefined = sliceCountOf): string | undefined {
+  const c = count(root);
+  if (!c || c.running.length < c.cap) return undefined;
+  const names = c.running.map((r) => `${r.name} (item ${r.item})`).join(", ");
+  return (
+    `slice-cap: ${c.running.length} of ${c.cap} slices are running (${names}); a wow_slice run would start another. ` +
+    "Wait for one to hand back (./stack.sh hold), or stop or reap one (./stack.sh down|rm <name>)."
+  );
+}
+
+/** A `tools/delegate/delegate` call that launches the wow_slice agent. */
+export function delegatesSlice(cmd: string): boolean {
+  return /(?:^|[;&|(]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?tools\/delegate\/delegate(?![\w./-])[^;&|\n]*\swow_slice\b/.test(cmd)
+    && !/\s(?:-h|--help)\b/.test(cmd);
 }
 
 const SLICE_AGENT = "wow_slice";
@@ -312,7 +348,7 @@ function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): 
   return addedMarkers(before, String(ti.content ?? ""));
 }
 
-export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter): Decision {
+export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter, sliceCount: (root: string) => SliceCount | undefined = sliceCountOf): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const agent = input.agent_type;
@@ -330,6 +366,10 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     if (aw) return { deny: aw };
     const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader);
     if (qa) return { deny: qa };
+    if (delegatesSlice(cmd)) {
+      const cap = sliceCapRefusal(root, sliceCount);
+      if (cap) return { deny: cap };
+    }
     if (agent) {
       const live = withoutHelpSegments(cmd);
       for (const r of SUBAGENT_LIVE_ROUTES)
@@ -350,7 +390,15 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     return undefined;
   }
 
-  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root, runs);
+  if (tool === "Agent" || tool === "Task") {
+    const d = agentRunDecision(ti, root, runs);
+    if (d && "deny" in d) return d;
+    if (String(ti.subagent_type ?? "") === SLICE_AGENT) {
+      const cap = sliceCapRefusal(root, sliceCount);
+      if (cap) return { deny: cap };
+    }
+    return d;
+  }
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");

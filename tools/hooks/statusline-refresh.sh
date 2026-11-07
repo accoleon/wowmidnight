@@ -2,7 +2,7 @@
 #
 # statusline-refresh.sh - compute the status-line facts and cache them (the status line itself only
 # reads the cache: it redraws often and `docker exec` costs ~0.5 s). Facts: the live worldserver's rev
-# vs the `bots` tip (image == live == branch tip), the active slice stacks, the
+# vs the `bots` tip (image == live == branch tip), the running and held slice stacks, the
 # open roadmap items, and what the last session sweep left to act on (`session-report`, each cause
 # named with its action by sweep-attn.sh; the informational lines go to `session-info` and never raise it).
 #
@@ -57,7 +57,9 @@ if [ -n "$live" ]; then
   fi
 fi
 
-stacks=$(find stacks/active/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
+# the slice cap's count (`stack.sh running`): "1 running/3 held"; the directory count when it cannot be read
+stacks=$(./stack.sh running 2>/dev/null | sed -nE '1s#^([0-9]+) running / ([0-9]+) held.*#\1 running/\2 held#p')
+[ -n "$stacks" ] || stacks=$(find stacks/active/ -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l)
 open=$(tools/roadmap/roadmap stats 2>/dev/null | sed -nE 's/^by region *:.*open=([0-9]+).*/\1/p')
 # the sweep's open causes, each with its action; resolved held stacks drop out (item 523)
 attn=$(tools/hooks/sweep-attn.sh 2>/dev/null || true)
