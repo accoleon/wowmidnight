@@ -36,7 +36,7 @@ The budget is the Claude plan quota; `tools/usage/usage route` picks the route f
 |---|---|---|
 | Agent tool | short work this session waits on | `Explore`, `wow_tooling` (`isolation: "worktree"`), `wow_slice` (sonnet; opus for a debugging brief) |
 | `/dispatch N` | a briefed item run | the `wow-roadmap` skill; the human launches it |
-| deepseek | `usage route` answers `deepseek` | `tools/delegate/delegate --item N <agent> "<brief>"`, Bash `run_in_background: true`, no `timeout`; read only its report; `--thinking high` for debugging |
+| deepseek | `usage route` answers `deepseek` | `tools/delegate/delegate --item N <agent> "<brief>"`, Bash `run_in_background: true`, no `timeout`; `--thinking high` for debugging |
 
 The cost table asks for concise writing; it never limits how much code a review or a fix reads.
 
