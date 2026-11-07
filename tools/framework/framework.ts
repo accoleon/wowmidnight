@@ -6,6 +6,11 @@
  *   tools/framework/framework promotion   report|check|promote   [--diagnostics] [--item N[,M]|none]
  *   tools/framework/framework prune       report|prune           [--branches a,b]
  *   tools/framework/framework cores       status|pull|mine       [--core NAME] [--since SHA] [--stat]
+ *   tools/framework/framework land <worktree-name> --item N --evidence "..." [--what ...] [--lifecycle ...]
+ *
+ * `land` is the main session's landing of a tooling worktree, under the landing lock: merge --no-ff
+ * tooling/<name> into main, `isolate remove <name>`, `roadmap done N` (or `record N --lifecycle L`), one
+ * output line, stopping at the first failure with the steps already run named (`lib/land.ts`).
  *
  * A host, not an implementation: it runs the same concern modules `wow_framework` runs
  * (`tools/framework/lib/*.ts`, whose gates are `framework/lib/guards.mjs`), with a real process
@@ -23,6 +28,7 @@ import integrationConcern, { OPS as INTEGRATION_OPS } from "./lib/wow_integratio
 import promotionConcern, { OPS as PROMOTION_OPS } from "./lib/wow_promotion.ts";
 import pruneConcern, { OPS as PRUNE_OPS } from "./lib/wow_prune_slices.ts";
 import { boundedOut } from "../lib/bounded-out.ts";
+import { land, parseLandArgs } from "./lib/land.ts";
 
 const ROOT = new URL("../..", import.meta.url).pathname.replace(/\/$/, "");
 
@@ -55,12 +61,14 @@ function transit(args: string[]): number {
 
 function usage(code: number): never {
   const text = (code ? console.error : console.log);
-  text(Object.entries(CONCERNS).map(([k, c]) => `  tools/framework/framework ${k} ${c.ops.join("|")}`).join("\n"));
+  text([...Object.entries(CONCERNS).map(([k, c]) => `  tools/framework/framework ${k} ${c.ops.join("|")}`),
+    `  tools/framework/framework land <worktree-name> --item N --evidence "..." [--what ...] [--lifecycle ...]`].join("\n"));
   process.exit(code);
 }
 
 async function main(argv: string[]): Promise<number> {
   if (argv[0] === "-h" || argv[0] === "--help") usage(0);
+  if (argv[0] === "land") return landMain(argv.slice(1));
   const [concern, verb, ...rest] = argv;
   const c = CONCERNS[concern ?? ""];
   if (!c || !verb || !c.ops.includes(verb)) usage(2);
@@ -99,6 +107,24 @@ async function main(argv: string[]): Promise<number> {
   const merged = [text, res?.error].filter((p): p is string => Boolean(p)).join("\n");
   if (merged) console.log(boundedOut(`framework ${concern} ${verb}`, code, merged).replace(/\n$/, ""));
   return code;
+}
+
+/** `land`: the whole landing runs under the one landing lock (re-exec under `landing_lock.py`, as `isolate remove`). */
+function landMain(argv: string[]): number {
+  const opts = parseLandArgs(argv);
+  if (typeof opts === "string") {
+    console.error(`framework land: ${opts}`);
+    usage(2);
+  }
+  if (!process.env.WOW_LANDING_LOCK_HELD) {
+    const lock = `${ROOT}/tools/lib/landing_lock.py`;
+    const p = Bun.spawnSync(["python3", lock, "exec", "--what", `framework land ${opts.name}`, "--",
+      process.execPath, import.meta.path, "land", ...argv], { stdout: "inherit", stderr: "inherit" });
+    return p.exitCode ?? 1;
+  }
+  const res = land(opts, process.cwd());
+  (res.code ? console.error : console.log)(res.line);
+  return res.code;
 }
 
 if (import.meta.main) process.exit(await main(process.argv.slice(2)));
