@@ -35,6 +35,9 @@
 #                     evidence is a `missing:<why>` field and the command still exits 0
 #   health         -> (item 542) shells to `bun framework/lib/guards.mjs health --target <t>` and passes
 #                     stdout + the exit code through (a fake bun); a bad slice name is exit 2
+#   wait --for/--db/--online/--console, wth -> (item 548) a soak survives or exits 3 on a restart; a
+#                     SELECT/online/console condition holds or times out with the last reading; one
+#                     condition per wait; `.wth` request id -> its own reply, ok=0 1, refusal 2, none 124
 #   check          -> (item 452) a file of db/log assertions in one call: parse (quoted SQL), each op,
 #                     numeric vs string, ~= regex, json, non-SELECT refused, parse error exit 2
 #   opcodes        -> (item 562) Opcode.log filtered by --account/--char/--dir exactly, --opcode ERE
@@ -938,6 +941,83 @@ chk 'log "(" == 1'
 exit_is "invalid log regex is exit 2" 2 "$RC"
 chk 'log "alpha" == many'
 exit_is "log count must be numeric" 2 "$RC"
+
+# ------------------------------------------------------------------ wait conditions + wth (item 548)
+# One fake docker for the live target: `inspect` is the container state, `exec ... mysql` answers
+# the row in $W_DB (a file, so a test can change it mid-wait), `exec -i ... bash -s` (the console)
+# answers the text in $W_CON.
+export W_DB="$TMP/w-db" W_CON="$TMP/w-con"
+printf 'running 2026-10-11T00:00:00Z\n' >"$WAIT_STATE"
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+case "$1" in
+  inspect) [ -s "$WAIT_STATE" ] && cat "$WAIT_STATE" || exit 1 ;;
+  exec)
+    case " $* " in
+      *" mysql "*) printf 'online\n'; cat "$W_DB" ;;
+      *) cat >/dev/null 2>&1 || true; cat "$W_CON" ;;
+    esac ;;
+  *) exit 1 ;;
+esac
+FAKE
+SLOG="$ROOT/logs/worldserver/Server.log"
+start=$(date +%s)
+run_split live wait --for 1 --interval 0.2
+exit_is "wait --for: the soak ends 0" 0 "$RC"
+contains "wait --for: verdict" "soaked 1s; worldserver up throughout" "$OUT"
+( sleep 0.5; printf 'running 2026-10-11T00:09:00Z\n' >"$WAIT_STATE" ) &
+run_split live wait --for 5 --interval 0.2
+wait
+exit_is "wait --for: a restart mid-soak exits 3" 3 "$RC"
+printf 'running 2026-10-11T00:00:00Z\n' >"$WAIT_STATE"
+run_split live wait --for 1 --grep x
+exit_is "wait: --for with --grep is a usage error" 2 "$RC"
+run_split live wait --for 1 --db 'select 1'
+exit_is "wait: two conditions are a usage error" 2 "$RC"
+run_split live wait
+exit_is "wait: no condition is a usage error" 2 "$RC"
+printf '0\n' >"$W_DB"
+( sleep 0.6; printf '1\n' >"$W_DB" ) &
+run_split live wait --online Andra,Bob --timeout 5 --interval 0.2
+wait
+exit_is "wait --online: holds once the count query turns 1" 0 "$RC"
+contains "wait --online: verdict" "held: db [SELECT COUNT(*) = 2 AS online FROM characters WHERE online = 1 AND name IN ('Andra','Bob')] = 1" "$OUT"
+printf 'NULL\n' >"$W_DB"
+run_split live wait --db 'SELECT max(level) FROM characters' --timeout 1 --interval 0.2
+exit_is "wait --db: NULL is not truthy (timeout 1)" 1 "$RC"
+contains "wait --db timeout: prints the last reading" "last reading:" "$OUT"
+run_split live wait --db 'UPDATE characters SET level=1' --timeout 1
+exit_is "wait --db: a write is refused" 2 "$RC"
+printf 'Bot Andra at map 0\n' >"$W_CON"
+( sleep 0.6; printf 'Bot Andra at map 654\n' >"$W_CON" ) &
+run_split live wait --console 'bots position Andra' --grep 'map 654' --timeout 5 --interval 0.2
+wait
+exit_is "wait --console: holds once the answer matches" 0 "$RC"
+contains "wait --console: prints the matching line" "Bot Andra at map 654" "$OUT"
+run_split live wait --console 'bots list' --timeout 1
+exit_is "wait --console needs --grep" 2 "$RC"
+# wth: the console answers the request id; the reply lands in Server.log after the send.
+printf 'boot\n' >"$SLOG"
+printf 'wth req=17 -> Andra (target)\n' >"$W_CON"
+( sleep 0.5; printf 'INFO WTH reply req=1 player=Andra ok=1 json={"no":1}\nINFO WTH reply req=17 player=Andra ok=1 json={"name":"Dummy"}\n' >>"$SLOG" ) &
+run_split live wth get Andra target --timeout 5
+wait
+exit_is "wth: a reply ok=1 exits 0" 0 "$RC"
+contains "wth: prints the reply's JSON" '{"name":"Dummy"}' "$OUT"
+absent "wth: another request id is not taken" '{"no":1}' "$OUT"
+( sleep 0.5; printf 'INFO WTH reply req=17 player=Andra ok=0 json={"err":"boom"}\n' >>"$SLOG" ) &
+run_split live wth eval Andra 'return 1+nil' --timeout 5
+wait
+exit_is "wth: ok=0 exits 1" 1 "$RC"
+contains "wth: prints the error JSON" '"err":"boom"' "$OUT"
+printf "player 'Andra' is not online\n" >"$W_CON"
+run_split live wth get Andra target --timeout 2
+exit_is "wth: a console refusal exits 2" 2 "$RC"
+contains "wth: the refusal verbatim" "refused: player 'Andra' is not online" "$OUT"
+printf 'wth req=18 -> Andra (ping)\n' >"$W_CON"
+run_split live wth get Andra ping --timeout 1 --interval 0.2
+exit_is "wth: no reply in --timeout exits 124" 124 "$RC"
+: >"$WAIT_STATE"
 
 # ------------------------------------------------------------------ health (item 542)
 cat >"$BIN/bun" <<'FAKE'

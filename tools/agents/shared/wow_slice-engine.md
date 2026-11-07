@@ -37,9 +37,9 @@ periodic save, `.save`/`saveall`).
   with the read that supports or kills it. Never start a long batch after a failed check or re-run an unchanged
   offline side.
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
-- **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
-  <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
-  runs, read the code and logs it will hit.
+- **Every tool call codes, stages or observes.** A wait is one `tools/observe/observe <slice> wait` or `wth`
+  call with one named condition, never a bare `sleep`, a poll loop or a never-matching `--grep`; while a build
+  or a bot's route runs, read the code and logs it will hit.
 - **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
   rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
 </engine>

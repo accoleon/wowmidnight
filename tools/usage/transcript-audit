@@ -53,7 +53,46 @@ from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-POLL_RE = re.compile(r"\b(until|while|sleep|timeout)\b")
+# A poll is a wait verb in command position (item 548): text inside a heredoc body (a Python script's
+# `while`) or an option (`--timeout`) is not one.
+POLL_RE = re.compile(r"(?:^|[;&|({]|\bdo\b|\bthen\b|\belse\b)\s*(?:until|while|sleep|timeout)\b", re.M)
+HEREDOC_RE = re.compile(r"<<-?\s*(['\"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$", re.M | re.S)
+OBSERVE_WAIT_RE = re.compile(r"(?:\bobserve\s+\S+|\$\{?\w+\}?(?:\s+[\w.-]+)?|(?:^|[;&|]\s*)[A-Za-z]\w{0,2})\s+wait\s+--")
+NEVER_RE = re.compile(r"--grep\s+['\"]?(?:[^'\"\s]*(?:NEVER|never|xyz|ZZZ|zzz)[^'\"\s]*)['\"]?(?:\s|$)")
+
+
+def shell_text(cmd):
+    """The command with heredoc bodies cut out: what the shell itself runs."""
+    return HEREDOC_RE.sub("<<heredoc", cmd)
+
+
+def is_poll(cmd):
+    return bool(OBSERVE_WAIT_RE.search(cmd) or POLL_RE.search(shell_text(cmd)))
+
+
+def poll_kinds(cmd):
+    """What one Bash call waits with (item 548 uptake): observe wait by condition, a never-matching grep used
+    as a timer, a bare sleep, a hand-rolled loop, a `timeout` wrapper."""
+    out = []
+    for m in re.finditer(r"\bwait\s+(--\S+(?:\s+(?:'[^']*'|\"[^\"]*\"|[^-\s]\S*))?\s*)+", cmd):
+        if not OBSERVE_WAIT_RE.search(cmd[max(0, m.start() - 60):m.end()]):
+            continue
+        w = m.group(0)
+        if NEVER_RE.search(w):
+            out.append("wait --grep (never-matching timer)")
+        else:
+            out.append(next((f"wait {f}" for f in ("--for", "--online", "--db", "--console") if f in w),
+                            "wait --grep"))
+    sh = shell_text(cmd)
+    if re.search(r"(?:^|[;&|({]|\bdo\b|\bthen\b)\s*(?:until|while)\b|\bfor\b[^;]*;\s*do\b(?=.*\bsleep\b)", sh, re.M | re.S):
+        out.append("hand-rolled loop")
+    elif re.search(r"(?:^|[;&|({]|\bdo\b|\bthen\b)\s*sleep\b", sh, re.M):
+        out.append("sleep")
+    if re.search(r"(?:^|[;&|({])\s*timeout\s+\d", sh, re.M):
+        out.append("timeout wrapper")
+    if re.search(r"\bwth\s+(get|eval|do)\b", cmd) and re.search(r"(observe\s+\S+|\b[Oo])\s+wth\b", cmd):
+        out.append("observe wth")
+    return out
 REFUSAL_RE = re.compile(r"hook error|PreToolUse|<tool_use_error>Blocked")
 
 
@@ -125,7 +164,7 @@ def call_step(name, inp):
     if name != "Bash":
         return "other"
     cmd = str(inp.get("command", ""))
-    if POLL_RE.search(cmd) or re.search(r"\bobserve\s+\S+\s+wait\b", cmd):
+    if is_poll(cmd):
         return "poll"
     if BUILD_RE.search(cmd):
         return "build"
@@ -175,6 +214,7 @@ def audit(paths, since=0.0, stall=900.0, until=float("inf"), agent=None):
     fams = collections.defaultdict(lambda: [0, 0.0, 0, 0])  # n, secs, bytes, errors
     wall = collections.defaultdict(lambda: [0, 0.0])
     refusals, errors = collections.Counter(), 0
+    uptake = collections.defaultdict(lambda: [0, 0.0, set()])  # wait kind -> n, secs, runs
     runs, calls, stalled = [], 0, [0, 0.0]
     for p in paths:
         if agent and agent_type(p) != agent:
@@ -235,7 +275,11 @@ def audit(paths, since=0.0, stall=900.0, until=float("inf"), agent=None):
                     if name == "Bash":
                         cmd = str(inp.get("command", ""))
                         fam = family(cmd)
-                        bucket = "Bash poll/wait" if POLL_RE.search(cmd) else "Bash other"
+                        bucket = "Bash poll/wait" if is_poll(cmd) else "Bash other"
+                        for k in poll_kinds(cmd):
+                            uptake[k][0] += 1
+                            uptake[k][1] += secs
+                            uptake[k][2].add(p.name)
                     else:
                         fam = bucket = name
                     wall[bucket][0] += 1
@@ -264,7 +308,7 @@ def audit(paths, since=0.0, stall=900.0, until=float("inf"), agent=None):
             runs.append({"file": p.name, "agent": agent_type(p),
                          "minutes": ((last - first).total_seconds() - run_stall) / 60, "turns": turns,
                          "ctx_first": ctx_first, "ctx_last": ctx_last, "cache_read": cache_read, "steps": seq})
-    return runs, calls, wall, fams, refusals, errors, stalled
+    return runs, calls, wall, fams, refusals, errors, stalled, uptake
 
 
 def step_table(runs):
@@ -317,7 +361,7 @@ def main():
             return 2
     else:
         since = time.time() - a.days * 86400
-    runs, calls, wall, fams, refusals, errors, stalled = audit(files_since(base, since, a.main), since, a.stall, until,
+    runs, calls, wall, fams, refusals, errors, stalled, uptake = audit(files_since(base, since, a.main), since, a.stall, until,
                                                                     None if a.main else a.agent)
     if not runs:
         print(f"no {'main-session' if a.main else 'subagent'} transcripts under {base} since {datetime.fromtimestamp(since):%Y-%m-%d %H:%M}")
@@ -338,7 +382,8 @@ def main():
                    "families": [{"family": k, "n": v[0], "secs": round(v[1]), "kb": v[2] // 1024, "errors": v[3]}
                                 for k, v in top],
                    "refusals": dict(refusals),
-                   **({"steps": steps, "runs_by_agent": dict(collections.Counter(r["agent"] for r in runs))}
+                   **({"steps": steps, "runs_by_agent": dict(collections.Counter(r["agent"] for r in runs)),
+                       "waits": {k: {"n": v[0], "secs": round(v[1]), "runs": len(v[2])} for k, v in uptake.items()}}
                       if a.turns else {})}, sys.stdout, indent=1)
         print()
         return 0
@@ -367,6 +412,11 @@ def main():
         for k, v in steps.items():
             print(f"  {k:8} {v['turns']:6} {v['share']:5.1f}% {v['per_run_median']:8} "
                   f"{v['ctx'] / 1e6:9.1f} {v['ctx_share']:8.1f}%")
+        if uptake:
+            print("\nwaits by kind (item 548)")
+            print(f"  {'kind':36} {'n':>5} {'secs':>7} {'runs':>5}")
+            for k, (n, secs, rs) in sorted(uptake.items(), key=lambda kv: -kv[1][0]):
+                print(f"  {k:36} {n:5} {secs:7.0f} {len(rs):5}")
     return 0
 
 

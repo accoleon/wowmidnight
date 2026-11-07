@@ -51,17 +51,14 @@ Live: the commands exist (RBAC 1021, GM level 3), but they answer only for a cli
 ## The round trip
 
 ```bash
-o() { tools/observe/observe <s> "$@"; }                 # a function, not O="...": zsh never word-splits $O
-out=$(o console ".wth get <char> target")                # -> "wth req=17 -> Andra (target)"
-REQ=$(sed -n 's/.*wth req=\([0-9]*\) ->.*/\1/p' <<<"$out")
-[ -n "$REQ" ] || { echo "refused: $out"; exit 1; }      # a refusal is the reason, verbatim
-o wait --grep "WTH reply req=$REQ " --from boot --timeout 30
+tools/observe/observe <s> wth get <char> target                  # -> req=17 player=Andra ok=1 + the JSON
+tools/observe/observe <s> wth eval <char> 'return GetZoneText()' # the Lua is one quoted argument
 ```
-- `--from boot`, not `file`: ids restart at 1 when the worldserver restarts, so an older boot's
-  `req=17` is still in Server.log. A `--from now` wait is correct only when it is armed
-  *before* the request is sent (as `roundtrip.sh` does): the reply can land before a later wait starts.
-- Keep the trailing space in the grep (`req=1 ` must not match `req=17`).
-- Parse with `python3 -I`: `re.search(r"ok=(\d) json=(.*)$", line)` then `json.loads`.
+- One call: it sends `.wth ...`, reads the request id from the console answer, waits (armed before the
+  send, `--timeout 30` by default) for that id's `WTH reply req=<id> player=<name> ok=<0|1> json=<json>`
+  line in Server.log, and prints `req= player= ok=` then the JSON. Exit 0 ok=1, 1 ok=0, 2 refused (the
+  console's reason, verbatim), 124 no reply.
+- Parse the JSON line with `python3 -I` `json.loads`.
 - Refusals printed by the console (no request was sent): `player '<x>' is not online`;
   `... has not registered the WTHQ addon prefix (WowTestHarness RPC module not loaded)` (install the
   addon, relaunch); `secure carrier not loaded - launch --mods Interface`; `request text is N bytes,
