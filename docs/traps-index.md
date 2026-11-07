@@ -12,7 +12,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
-| `bot-mgr-shared-container-race` | Bot rotations and the dungeon finder | enforced | `tools/bot-race-guard/bot-race-guard` | `tools/tests/bot-race-guard.sh` |
+| `bot-mgr-shared-container-race` | Bot rotations and the dungeon finder | enforced | `tools/tsan/tsan` | `tools/tests/tsan.sh` |
 | `client-compositor-liveness` | Client slice input and rendering | enforced | `client.sh:compositor_alive` | `tools/client-testing/tests/compositor-liveness.sh` |
 | `client-container-machine-id` | Client slice input and rendering | enforced | `tools/stack/lib.sh:ensure_machine_id` | `framework/tests/guards-fixes.sh` |
 | `client-second-launch-dies` | Client slice input and rendering | enforced | `client.sh:WORLD_USED` | `tools/client-testing/tests/launch-world-used.sh` |

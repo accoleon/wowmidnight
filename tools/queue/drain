@@ -186,10 +186,12 @@ class Drain:
         return rc == 0
 
     # ---- the slice replay / build / promote
-    def integrate_one(self, h):
-        """-> None on success, else the failure text (bots restored to before this head)."""
+    def integrate_one(self, h, tsan=True):
+        """-> None on success, else the failure text (bots restored to before this head). `tsan=False` skips the
+        integration's ThreadSanitizer gate: the bisect re-replays heads that already passed it."""
         before = self.tip(self.branch)
-        rc, out = sh(self.integrate_cmd + [h["branch"]], cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        env = dict(os.environ, SRC=str(self.src), BRANCH=self.branch, **({} if tsan else {"WOW_TSAN": "0"}))
+        rc, out = sh(self.integrate_cmd + [h["branch"]], cwd=str(ROOT), env=env)
         self.logs.setdefault(h["num"], []).append(out)
         if rc != 0:
             self.restore_bots(before)
@@ -207,7 +209,7 @@ class Drain:
         """Bisect: build `base + heads`; on failure split in halves. -> (good, [(bad head, text)], last_build_ok)."""
         self.restore_bots(base)
         for h in heads:
-            why = self.integrate_one(h)
+            why = self.integrate_one(h, tsan=False)
             if why:
                 return [], [(h, why)], False
         ok, out = self.build()
@@ -279,7 +281,9 @@ class Drain:
             if why:
                 # The guards refuse before any cherry-pick; only a failed pick is a conflict (item 664).
                 refused = [l.split("guards: blocked - ", 1)[1] for l in why.splitlines() if l.startswith("guards: blocked - ")]
-                self.fail_head(h, f"guard refused: {'; '.join(refused)}" if refused else "replay conflict", why)
+                races = "the ThreadSanitizer gate failed" in why
+                self.fail_head(h, f"guard refused: {'; '.join(refused)}" if refused
+                               else "ThreadSanitizer race in the bot framework" if races else "replay conflict", why)
                 continue
             self.say(f"item {h['num']}: replayed onto {self.branch}", h["num"])
             integrated.append(h)

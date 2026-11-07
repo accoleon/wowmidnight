@@ -47,8 +47,10 @@ subsystem you are about to touch, and add one when you find a new class.
   all `MapUpdate.Threads`, so an unlocked `std::map`/`set` write on the tick path of a singleton
   (`sBotRotationMgr`, `sBotQuestMgr`, …) corrupts the tree (`segfault at 20` in `_Rb_tree::…`); optimistic
   locking does not apply. Per-bot state lives on `BotAI`; a read-mostly cache is built at `Load()` or
-  behind a `std::shared_mutex`; only cross-bot state takes a narrow mutex. `tools/bot-race-guard/bot-race-guard`
-  refuses a new unlocked write (debt: `tools/bot-race-guard/allowlist.txt`).
+  behind a `std::shared_mutex`; only cross-bot state takes a narrow mutex. `framework/work integrate`
+  builds the replayed tip with clang `-DTSAN=1` on a throwaway stack, boots it with the pool bots
+  (`tools/tsan/tsan gate`), and fails on a ThreadSanitizer report whose access is in
+  `src/server/game/Bots/`; an accepted report is a reasoned line in `tools/tsan/suppressions.txt`.
 
 ## Measuring the bot's rotation from a live run
 

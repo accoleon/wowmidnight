@@ -1,0 +1,3 @@
+# tools/tsan/tsan gate suppressions: a ThreadSanitizer report in the bot framework that is accepted.
+# One `<function or file substring>  <reason>` per line; the substring is matched against every frame of the
+# report's access stacks. The reason is the calling-thread trace that shows the race cannot corrupt state.

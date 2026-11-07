@@ -95,11 +95,9 @@ SH_ALL=(
     tools/hooks/tests/statusline.sh
     tools/hooks/tests/sweep-attn.sh
     tools/agents/tests/selftest.sh
-    # The item-437 guard (trap bot-mgr-shared-container-race): no bot-framework manager singleton's
-    # std::map/set is written on the runtime path without a lock or a reasoned allowlist entry; the
-    # fixture test is offline (~0.2 s), the guard line scans the live Bots tree when it is present.
-    tools/tests/bot-race-guard.sh
-    "python3 tools/bot-race-guard/bot-race-guard --if-present"
+    # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
+    # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
+    tools/tests/tsan.sh
     tools/tests/arg-guard.sh
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh
@@ -198,11 +196,9 @@ SH_FAST=(
     # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
     # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh
-    # The item-437 guard (trap bot-mgr-shared-container-race): no bot-framework manager singleton's
-    # std::map/set is written on the runtime path without a lock or a reasoned allowlist entry; the
-    # fixture test is offline (~0.2 s), the guard line scans the live Bots tree when it is present.
-    tools/tests/bot-race-guard.sh
-    "python3 tools/bot-race-guard/bot-race-guard --if-present"
+    # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
+    # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
+    tools/tests/tsan.sh
     tools/tests/arg-guard.sh
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh

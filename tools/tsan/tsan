@@ -1,0 +1,272 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "click>=8.5,<9"]
+# ///
+"""tsan - the ThreadSanitizer race gate of the integration verb.
+
+  tsan gate --rev SHA [--seconds N] [--bots N] [--keep]
+      stand up a throwaway stack `tsan` on SHA (./stack.sh new), build it with clang -DTSAN=1
+      (RelWithDebInfo, the stack's own build directory; ./dev-loop.sh --stack), boot it with the
+      auto-login pool for N seconds after the worldserver is ready, read every ThreadSanitizer
+      report the run printed, then remove the stack (unless --keep).
+  tsan report --container NAME [--since T] [--builder NAME] [--obj PATH]
+      read and classify the reports of a running TSan worldserver (no build, no stack change).
+
+A report FAILS the gate when one of its access stacks (the racing read/write, the previous one, the
+mutex or lock acquisitions) has its innermost project frame - past the TSan runtime and the system
+headers - in src/server/game/Bots/. Reports with no such frame are
+upstream TrinityCore's and are only counted. `suppressions.txt` (next to this file) lists accepted
+Bots reports, one `<function or file substring>  <reason>` per line; a report whose access frames
+match an entry is reported as suppressed.
+
+The runtime image has no llvm-symbolizer, so TSan prints `(worldserver+0xOFFSET)` frames; they are
+symbolized here with the builder container's llvm-symbolizer against the build tree's binary.
+
+Exit: 0 no failing report, 1 a failing report (each printed), 2 usage / the run could not be made.
+"""
+
+import json
+import os
+import re
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import click
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+STACK = os.environ.get("WOW_TSAN_STACK") or "tsan"
+SUPPRESSIONS = Path(__file__).resolve().parent / "suppressions.txt"
+BOTS_DIR = "/src/server/game/Bots/"
+BUILD_ENV = {"BUILD_TYPE": "RelWithDebInfo", "TRINITY_EXTRA_CMAKE_ARGS": "-DTSAN=1"}
+OBJ = "/build/bin/RelWithDebInfo/bin/worldserver"
+
+ANSI = re.compile(rb"\x1b\[[0-9;]*m")
+FRAME = re.compile(r"^\s+#(\d+) .*\((worldserver)\+(0x[0-9a-f]+)\)")
+# The sections of a report that name an access or a lock acquisition (not a thread/mutex creation).
+ACCESS = re.compile(r"^  (Read|Write|Atomic|Previous|Mutex M\d+ acquired|Mutex M\d+ previously|Location is|"
+                    r"Cycle in lock order|Call to)")
+CREATED = re.compile(r"^  (Thread T\d+|Mutex M\d+ \(.*\) created|Mutex M\d+ created)")
+
+
+class Fail(Exception):
+    pass
+
+
+def say(msg):
+    print(msg, flush=True)
+
+
+def run(argv, env=None, timeout=None):
+    """-> (rc, combined output); the argv's own output is kept for the failure text."""
+    cmd = local[argv[0]][argv[1:]]
+    with local.env(**(env or {})):
+        rc, out, err = cmd.run(retcode=None, timeout=timeout)
+    return rc, out + err
+
+
+# ---- reports
+
+def split_reports(raw: bytes):
+    text = ANSI.sub(b"", raw).decode(errors="replace")
+    reports, cur = [], None
+    for line in text.splitlines():
+        if line.startswith("WARNING: ThreadSanitizer:"):
+            cur = [line]
+        elif cur is not None:
+            cur.append(line)
+            if line.startswith("SUMMARY: ThreadSanitizer:"):
+                reports.append(cur)
+                cur = None
+    return reports
+
+
+def symbolize(builder, obj, offsets):
+    """-> {offset: [(function, file:line), ...]} (inlined frames innermost first)."""
+    if not offsets:
+        return {}
+    cmd = local["docker"]["exec", "-i", builder, "llvm-symbolizer-19", f"--obj={obj}", "--relative-address",
+                          "--demangle", "--output-style=JSON"]
+    rc, out, err = (cmd << ("\n".join(offsets) + "\n")).run(retcode=None, timeout=600)
+    if rc != 0:
+        raise Fail(f"llvm-symbolizer failed in {builder}: {err.strip()[:300]}")
+    table = {}
+    for line in out.splitlines():
+        rec = json.loads(line)
+        frames = [(s.get("FunctionName") or "??", f"{s.get('FileName') or '??'}:{s.get('Line') or 0}")
+                  for s in rec.get("Symbol", [])]
+        table[rec["Address"]] = frames
+    return table
+
+
+def project(frame):
+    fn, loc = frame
+    return not (fn.startswith("__tsan") or loc.startswith("??") or loc.startswith("/usr/"))
+
+
+def norm(off):
+    return hex(int(off, 16))
+
+
+def classify(reports, builder, obj, suppressions):
+    offsets = sorted({norm(m.group(3)) for r in reports for l in r if (m := FRAME.match(l))})
+    table = symbolize(builder, obj, offsets)
+    out = []
+    for r in reports:
+        kind = r[0].split("ThreadSanitizer:", 1)[1].strip().split(" (pid")[0]
+        sections, sect = [], None
+        for line in r[1:]:
+            if ACCESS.match(line):
+                sect = (line.strip(), [])
+                sections.append(sect)
+            elif CREATED.match(line) or not line.strip():
+                sect = None if CREATED.match(line) else sect
+            elif sect is not None and (m := FRAME.match(line)):
+                sect[1].extend(table.get(norm(m.group(3)), [("??", "??:0")]))
+        frames = [f for _, fs in sections for f in fs]
+        # The access is the framework's when its innermost project frame (past the TSan runtime and the
+        # system headers: std::map::operator[] inlined into a Bots function is that function's write) is in
+        # src/server/game/Bots/. A Bots function deeper in the stack only *reached* an upstream race.
+        bots = [own for _, fs in sections if (own := next((f for f in fs if project(f)), None)) and BOTS_DIR in own[1]]
+        key = (kind, tuple((s[0].split(" at ")[0].split(" of size")[0], s[1][0][1] if s[1] else "") for s in sections))
+        sup = next((why for pat, why in suppressions if any(pat in fn or pat in loc for fn, loc in frames)), None)
+        out.append({"kind": kind, "sections": sections, "bots": bool(bots), "key": key, "suppressed": sup})
+    return out
+
+
+def load_suppressions():
+    if not SUPPRESSIONS.is_file():
+        return []
+    rows = []
+    for no, line in enumerate(SUPPRESSIONS.read_text().splitlines(), 1):
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        pat, _, why = line.partition(" ")
+        if not why.strip():
+            raise Fail(f"{SUPPRESSIONS.name}:{no}: entry '{pat}' has no reason")
+        rows.append((pat, why.strip()))
+    return rows
+
+
+def short(loc):
+    return loc.split("/src/src/", 1)[-1] if "/src/src/" in loc else loc.rsplit("/", 1)[-1]
+
+
+def render(rep, depth=6):
+    lines = [f"  {rep['kind']}"]
+    for head, frames in rep["sections"]:
+        lines.append(f"    {head}")
+        for fn, loc in frames[:depth]:
+            lines.append(f"      {fn[:110]}  {short(loc)}")
+    return "\n".join(lines)
+
+
+def judge(raw, builder, obj):
+    reports = classify(split_reports(raw), builder, obj, load_suppressions())
+    seen, fails, supp, upstream = set(), [], [], 0
+    for rep in reports:
+        if rep["key"] in seen:
+            continue
+        seen.add(rep["key"])
+        if not rep["bots"]:
+            upstream += 1
+        elif rep["suppressed"]:
+            supp.append(rep)
+        else:
+            fails.append(rep)
+    say(f"tsan: {len(reports)} report(s), {len(seen)} distinct: {len(fails)} in the bot framework, "
+        f"{len(supp)} suppressed, {upstream} upstream only")
+    for rep in supp:
+        say(f"tsan: suppressed ({rep['suppressed']}):\n{render(rep, 3)}")
+    for rep in fails:
+        say(f"tsan: race in the bot framework:\n{render(rep)}")
+    return 1 if fails else 0
+
+
+# ---- the gate
+
+def logs_since(container, since):
+    proc = local["docker"]["logs", "--since", since, container].popen()
+    out, err = proc.communicate()
+    return out + err
+
+
+def stack_exists():
+    return (ROOT / "stacks/active" / STACK / ".env").is_file()
+
+
+def remove():
+    run([str(ROOT / "stack.sh"), "rm", STACK, "--force", "--drop-branch"])
+
+
+def gate(rev, seconds, bots, keep):
+    sha_rc, sha, _ = local["git"]["-C", str(ROOT / "trinitycore"), "rev-parse", "--verify", f"{rev}^{{commit}}"].run(retcode=None)
+    if sha_rc != 0:
+        raise Fail(f"no commit '{rev}' in trinitycore/")
+    sha = sha.strip()
+    if stack_exists():
+        say(f"tsan: removing the leftover stack '{STACK}'")
+        remove()
+    # `stack.sh new` reuses an existing slice/<name> branch and ignores --from: a branch a previous gate left
+    # (rm keeps an un-integrated branch) would build that commit instead of this one.
+    local["git"]["-C", str(ROOT / "trinitycore"), "branch", "-D", f"slice/{STACK}"].run(retcode=None)
+    say(f"tsan: stack '{STACK}' on {sha[:12]} ({bots} pool bots, {seconds} s after ready)")
+    t0 = time.time()
+    try:
+        rc, out = run([str(ROOT / "stack.sh"), "new", STACK, "--from", sha, "--bots", str(bots), "--no-wait",
+                       "--no-sweep"], timeout=1200)
+        if rc != 0:
+            raise Fail(f"./stack.sh new {STACK} failed (rc {rc}):\n{out[-3000:]}")
+        tree = local["git"]["-C", str(ROOT / "stacks/active" / STACK / "tree"), "rev-parse", "HEAD"]().strip()
+        if tree != sha:
+            raise Fail(f"the stack's tree is at {tree[:12]}, not {sha[:12]}")
+        since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        rc, out = run([str(ROOT / "dev-loop.sh"), "--stack", STACK, "--force"], env=BUILD_ENV, timeout=3600)
+        if rc != 0:
+            raise Fail(f"the TSan build/boot failed (rc {rc}):\n{out[-3000:]}")
+        say(f"tsan: built and booted in {time.time() - t0:.0f} s; running {seconds} s")
+        time.sleep(seconds)
+        raw = logs_since(f"wow-{STACK}-worldserver", since)
+        if b"ThreadSanitizer: unexpected memory mapping" in raw or b"FATAL: ThreadSanitizer" in raw:
+            raise Fail("the TSan runtime refused to start:\n" + raw[-2000:].decode(errors="replace"))
+        return judge(raw, f"wow-{STACK}-builder", OBJ)
+    finally:
+        if keep:
+            say(f"tsan: stack '{STACK}' kept (./stack.sh rm {STACK} removes it)")
+        elif stack_exists():
+            remove()
+
+
+@click.group()
+def cli():
+    """ThreadSanitizer race gate (see the module docstring)."""
+
+
+@cli.command("gate")
+@click.option("--rev", required=True, help="the trinitycore commit to build and run")
+@click.option("--seconds", type=click.IntRange(30, 7200), default=int(os.environ.get("WOW_TSAN_SECONDS") or 240))
+@click.option("--bots", type=click.IntRange(1, 40), default=int(os.environ.get("WOW_TSAN_BOTS") or 8))
+@click.option("--keep", is_flag=True, help="leave the stack up afterwards")
+def gate_cmd(rev, seconds, bots, keep):
+    sys.exit(gate(rev, seconds, bots, keep))
+
+
+@cli.command("report")
+@click.option("--container", default=f"wow-{STACK}-worldserver")
+@click.option("--since", default="0", help="docker logs --since (default: the whole container log)")
+@click.option("--builder", default=f"wow-{STACK}-builder")
+@click.option("--obj", default=OBJ)
+def report_cmd(container, since, builder, obj):
+    sys.exit(judge(logs_since(container, since), builder, obj))
+
+
+if __name__ == "__main__":
+    try:
+        cli()
+    except Fail as e:
+        sys.stderr.write(f"tsan: {e}\n")
+        sys.exit(2)
