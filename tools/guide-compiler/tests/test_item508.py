@@ -214,6 +214,40 @@ def test_fallback_leaves_located_and_dungeon_rows_alone():
     assert z["loc_source"] == "zone" and d["loc_source"] is None and u["loc_source"] == "npc"
 
 
+def test_fallback_auto_complete_turnin_stands():
+    # A turn-in of a quest with QUEST_FLAGS_AUTO_COMPLETE completes from the quest log: no ender spawn,
+    # no POI. Its accept, and a turn-in of a quest without the flag, still go to the giver/ender.
+    recs = [placed(0, 0, 100.0, 100.0),
+            lrec(1, action="accept", quest_id=27829),
+            lrec(2, action="turnin", quest_id=27829),
+            lrec(3, action="turnin", quest_id=27830, npc_id=70),
+            lrec(4, action="turnin", quest_id=6)]
+    givers = {27829: {"S": {60}, "E": {60}}, 27830: {"S": set(), "E": {70}}, 6: {"S": set(), "E": {60}}}
+    spawns = {60: [(0, 1.0, 2.0)], 70: [(0, 3.0, 4.0)]}
+    pois = {27829: {-1: [(0, 0, 9.0, 9.0)]}}
+    counts = cg.fallback_locations(recs, givers, spawns, pois, frozenset({27829, 27830}))
+    got = [(r["loc_source"], r.get("map_id"), r.get("world_x")) for r in recs[1:]]
+    assert got == [("npc", 0, 1.0), ("stand", None, None), ("stand", None, None), ("npc", 0, 1.0)]
+    assert counts == {"npc": 2, "stand": 2, "stand_auto_complete": 2}
+
+
+def test_fallback_auto_complete_leaves_a_located_turnin_alone():
+    z = lrec(0, action="turnin", quest_id=5, map_id=0, world_x=1.0, world_y=1.0, floor=0, loc_source="zone")
+    cg.fallback_locations([z], {}, {}, {}, frozenset({5}))
+    assert (z["loc_source"], z["world_x"]) == ("zone", 1.0)
+
+
+def test_auto_complete_quests_reads_the_flag(monkeypatch):
+    class W:
+        def quest_flags(self, q):
+            return {1: 0x10000 | 0x8, 2: 0x8, 3: None}.get(q)
+    monkeypatch.setattr(cg, "tc_world", lambda db: W())
+    assert cg.auto_complete_quests("db", {1, 2, 3, 4}) == {1}
+    assert cg.auto_complete_quests("db", set()) == frozenset()
+    monkeypatch.setattr(cg, "tc_world", lambda db: None)
+    assert cg.auto_complete_quests("db", {1}) is None
+
+
 def test_db_loaders_with_fake_subprocess(monkeypatch):
     calls = []
 

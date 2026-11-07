@@ -475,6 +475,11 @@ leaves NULL/`unresolved`:
    points, the map is `quest_poi.MapID`; a blob on the anchor's map wins.
 3. `stand`: no coordinates at all; the bot acts where it stands.
 
+A turn-in of an auto-complete quest (`quest_template.Flags & 0x10000`, Zygor's "Click the Complete Quest
+Box") skips 1 and 2 and is placed `stand`: the bot submits it from the quest log with itself as the
+source, so its ender's spawn is never needed. The compile line counts them as
+`auto-complete turn-ins as stand=N`.
+
 The compile prints the counts (`npc=, poi=, stand=`) beside the existing `zone/manual/unresolved/inherited`.
 
 **Step conditions.** Every compiled condition - a step's `only` / `complete` and a travel

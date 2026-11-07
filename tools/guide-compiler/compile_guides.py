@@ -2827,8 +2827,9 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
 #   manual      a row of zone-map-overrides.tsv
 #   inherited   no point of its own; the located row of the SAME step's point
 #   unresolved  a point whose zone/floor nothing resolved (only with --allow-unresolved)
-#   npc         reserved for a spawn-derived place; this compiler never emits it (the cross-check
-#               only reports against spawns, it does not move steps)
+#   npc         a spawn of the row's npc, or of the quest's giver/ender (the location fallback below)
+#   poi         the centroid of the quest's POI blob (the location fallback below)
+#   stand       no point: the bot acts where it stands (the location fallback below)
 #
 # NULL loc_source = a row with no point of its own in a step that has none at all.
 # ---------------------------------------------------------------------------
@@ -4394,6 +4395,11 @@ def condition_report(records):
 # After inherit_locations, a leveling row still at loc_source NULL/'unresolved' is placed, in order,
 # (a) 'npc' at a spawn of its npc (or the quest's giver/ender for accept/turnin), (b) 'poi' at the
 # centroid of the quest's POI blob, (c) 'stand' with no point at all (act where the bot stands).
+# A turn-in of an AUTO_COMPLETE quest (quest_template.Flags 0x10000, Zygor's 'Click the Complete
+# Quest Box') goes straight to (c): the bot submits it from the quest log where it stands, so a
+# spawn of its ender is a walk the turn-in never needs.
+
+QUEST_FLAGS_AUTO_COMPLETE = 0x10000     # game/Quests/QuestDef.h; BotQuestMgr turns it in with the player as source
 
 def _placed(rec):
     return rec.get("loc_source") in ("zone", "manual", "inherited") and rec.get("map_id") is not None
@@ -4412,11 +4418,12 @@ def _pick_spawn(spawns, anchor):
     return None
 
 
-def fallback_locations(records, givers, creature_spawns, pois):
+def fallback_locations(records, givers, creature_spawns, pois, auto_complete=frozenset()):
     """Place the still-unlocated leveling rows (module note above); returns a Counter by loc_source.
 
     `givers` is `creature_givers`'s dict, `creature_spawns` `entry -> [(map, x, y)]`, `pois`
-    `quest -> {objective index (the DB's, 0-based; -1 = the quest-wide blob) -> [(idx, map, x, y)]}`.
+    `quest -> {objective index (the DB's, 0-based; -1 = the quest-wide blob) -> [(idx, map, x, y)]}`,
+    `auto_complete` the quest ids with QUEST_FLAGS_AUTO_COMPLETE.
     A row's anchor is the nearest-by-step-order located row of the same guide.
     """
     by_guide = defaultdict(list)
@@ -4431,6 +4438,11 @@ def fallback_locations(records, givers, creature_spawns, pois):
         donor = min(near, key=lambda d: (abs(d["order"] - rec["order"]), d["order"]), default=None)
         anchor = (donor["map_id"], donor["world_x"], donor["world_y"]) if donor else None
         quest = rec.get("quest_id")
+        if quest in auto_complete and rec.get("action") == "turnin":
+            rec["loc_source"] = "stand"
+            counts["stand"] += 1
+            counts["stand_auto_complete"] += 1
+            continue
         ids = [rec["npc_id"]] if rec.get("npc_id") else []
         if not any(creature_spawns.get(i) for i in ids) and quest and rec.get("action") in ("accept", "turnin"):
             ids = sorted((givers.get(quest) or {}).get("S" if rec["action"] == "accept" else "E", ()))
@@ -4472,10 +4484,24 @@ def load_quest_pois(db_cmd, quests):
     return {q: dict(v) for q, v in pois.items()}
 
 
+def auto_complete_quests(db_cmd, quests):
+    """The ids in `quests` whose quest_template.Flags has QUEST_FLAGS_AUTO_COMPLETE, or None."""
+    if not quests:
+        return frozenset()
+    w = tc_world(db_cmd)
+    if w is None:
+        return None
+    return frozenset(q for q in quests if (w.quest_flags(q) or 0) & QUEST_FLAGS_AUTO_COMPLETE)
+
+
 def load_fallback_data(db_cmd, records):
-    """`(givers, creature_spawns, pois)` for the unlocated rows, or None when a query failed."""
+    """`(givers, creature_spawns, pois, auto_complete)` for the unlocated rows, or None when a query failed."""
     rows = [r for r in records if is_leveling_step(r) and r.get("loc_source") in (None, "unresolved")]
     quests = {r["quest_id"] for r in rows if r.get("quest_id")}
+    auto = auto_complete_quests(db_cmd, {r["quest_id"] for r in rows
+                                         if r.get("quest_id") and r.get("action") == "turnin"})
+    if auto is None:
+        return None
     givers = creature_givers(db_cmd, quests) if quests else {}
     if givers is None:
         return None
@@ -4486,7 +4512,7 @@ def load_fallback_data(db_cmd, records):
     pois = load_quest_pois(db_cmd, quests) if quests else {}
     if spawns is None or pois is None:
         return None
-    return givers, spawns, pois
+    return givers, spawns, pois, auto
 
 
 # --- Roadmap item 505: cross-checks against the world's spawns --------------------------------
@@ -4969,6 +4995,7 @@ def apply_locations(args, records, uimap_index):
           ", ".join(f"{k}={counts[k]}" for k in ("zone", "manual", "unresolved")),
           f"inherited={inherited}",
           ", ".join(f"{k}={fallback[k]}" for k in ("npc", "poi", "stand")),
+          f"(auto-complete turn-ins as stand={fallback['stand_auto_complete']})",
           "(LibRover: %s)" % (f"{len(librover)} zones" if librover else "MISSING"))
     print(f"steps still unlocated after inheritance: {open_steps} step(s), {unlocated} row(s) "
           f"(no point of their own and no located row in their step)")
