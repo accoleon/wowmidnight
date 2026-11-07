@@ -73,4 +73,26 @@ run "$TOOL" --dir "$TMP/nope"
 exit_is "missing dir exits 2" 2 "$RC"
 run "$TOOL" --dir "$TMP/proj" --since 10/11
 exit_is "bad --since exits 2" 2 "$RC"
+# Item 548: a heredoc's `while` and a `--timeout` option are not polls; observe waits are counted by kind.
+D3="$TMP/p3/sess/subagents"
+mkdir -p "$D3"
+printf '{"agentType":"wow_slice"}\n' >"$D3/agent-w.meta.json"
+python3 -I - "$D3/agent-w.jsonl" <<'PY'
+import json, sys
+cmds = ["python3 - <<'E'\nwhile x:\n    pass\nE\necho ok", "o wait --grep NEVERMATCH --timeout 200",
+        "O wait --for 300", "$O s wait --online Andra --timeout 60", "sleep 5; observe s logs"]
+with open(sys.argv[1], "w") as f:
+    for i, c in enumerate(cmds):
+        f.write(json.dumps({"type": "assistant", "timestamp": f"2026-10-11T10:0{i}:00Z", "message": {"id": f"m{i}",
+                "usage": {"input_tokens": 10}, "content": [{"type": "tool_use", "id": f"t{i}", "name": "Bash",
+                "input": {"command": c}}]}}) + "\n")
+        f.write(json.dumps({"type": "user", "timestamp": f"2026-10-11T10:0{i}:10Z", "message": {"content": [
+                {"type": "tool_result", "tool_use_id": f"t{i}", "content": "x"}]}}) + "\n")
+PY
+run "$TOOL" --dir "$TMP/p3" --since 2026-10-11 --turns
+contains "a heredoc's while is not a poll" "Bash poll/wait         4" "$OUT"
+contains "a never-matching grep is a timer" "wait --grep (never-matching timer)       1" "$OUT"
+contains "wait --for counted" "wait --for                               1" "$OUT"
+contains "wait --online counted" "wait --online                            1" "$OUT"
+contains "a bare sleep counted" "sleep                                    1" "$OUT"
 finish
