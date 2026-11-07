@@ -15,7 +15,7 @@ import { decide, delegatesSlice, type SliceCount } from "../claude-pretooluse.ts
 const noSlices = (): SliceCount => ({ cap: 3, held: 0, running: [] });
 
 function verdict(command: string): "allow" | "deny" | "context" {
-  const d = decide({ cwd: process.cwd(), tool_name: "Bash", tool_input: { command } }, process.cwd(), undefined, undefined, noSlices);
+  const d = decide({ cwd: process.cwd(), tool_name: "Bash", tool_input: { command } }, process.cwd(), undefined, undefined, undefined, noSlices);
   return d === undefined ? "allow" : "deny" in d ? "deny" : "context";
 }
 
@@ -67,7 +67,7 @@ describe("worktree guard", () => {
 describe("run guard (roadmap 423)", () => {
   const root = process.cwd();
   const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined = () => 0) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs, undefined, noSlices);
+    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs, undefined, undefined, noSlices);
 
   test("refuses a delegate call without --item; allows one with it, --help and a path mention", () => {
     expect(verdict('tools/delegate/delegate wow_tooling --cwd x "brief"')).toBe("deny");
@@ -132,9 +132,9 @@ describe("source reads are not refused", () => {
 
 describe("run waste guards (item 722)", () => {
   const root = process.cwd();
-  const bash = (command: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root, undefined, undefined, noSlices);
+  const bash = (command: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root, undefined, undefined, undefined, noSlices);
   const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs, undefined, noSlices);
+    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs, undefined, undefined, noSlices);
 
   test("dispatch ready --force from a model Bash call is refused with the ! reason", () => {
     for (const cmd of [
@@ -167,7 +167,7 @@ describe("queue add approval guard (item 664)", () => {
   const root = process.cwd();
   const row = (item: number, answer: string, session = "s1") => ({ ts: "t", session_id: session, item, question: `Approve item ${item}?`, answer });
   const bash = (command: string, rows: ReturnType<typeof row>[], session = "s1") =>
-    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, undefined, () => rows, noSlices);
+    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, undefined, () => rows, undefined, noSlices);
   const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
 
   test("queue add without the user's approval is refused", () => {
@@ -203,9 +203,9 @@ describe("slice cap", () => {
   };
   const two: SliceCount = { ...three, running: three.running.slice(0, 2) };
   const agent = (type: string, count: SliceCount | undefined) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: { subagent_type: type, description: "item 544 run", prompt: "x" } }, root, () => 0, undefined, () => count);
+    decide({ cwd: root, tool_name: "Agent", tool_input: { subagent_type: type, description: "item 544 run", prompt: "x" } }, root, () => 0, undefined, undefined, () => count);
   const bash = (command: string, count: SliceCount | undefined) =>
-    decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root, undefined, undefined, () => count);
+    decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root, undefined, undefined, undefined, () => count);
   const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
 
   test("a 4th wow_slice Agent launch is refused, naming the running slices and their items", () => {

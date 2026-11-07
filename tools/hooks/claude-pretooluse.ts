@@ -19,6 +19,8 @@
  *     item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
  *     `roadmap record` writes the run/orchestration rows with no manual step. A `wow_*` Agent call for an
  *     item that already has a run is refused: a re-run goes through `roadmap dispatch ready`.
+ *   * the observe nudge (`observe-db-nudge.ts`): a wow_slice run's single `observe <slice> db` calls are
+ *     counted; past the threshold the call is allowed with a warning pointing to one `observe <slice> check`.
  *   * the slice cap: a wow_slice Agent call or a `delegate … wow_slice` launch is refused while the cap's
  *     un-held slices are up (`stack.sh running --json`, the count `stack.sh new` enforces).
  *
@@ -31,11 +33,13 @@ import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
 import { GUIDANCE_PATH, addedMarkers, guidanceRefusal } from "./guidance-rules.ts";
+import { type DbCounter, dbCallsIn, fileCounter, nudgeText, runKey } from "./observe-db-nudge.ts";
 
 export type HookInput = {
   tool_name?: string;
   tool_input?: Record<string, unknown>;
   agent_type?: string;
+  agent_id?: string;
   cwd?: string;
   session_id?: string;
 };
@@ -344,7 +348,7 @@ function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): 
   return addedMarkers(before, String(ti.content ?? ""));
 }
 
-export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals, sliceCount: (root: string) => SliceCount | undefined = sliceCountOf): Decision {
+export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter, sliceCount: (root: string) => SliceCount | undefined = sliceCountOf): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const agent = input.agent_type;
@@ -374,6 +378,11 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
       if (agent === SLICE_AGENT) {
         const sr = sliceRule(cmd);
         if (sr) return { deny: refusalText(sr) };
+        const calls = dbCounter ? dbCallsIn(executableText(live)) : 0;
+        if (calls) {
+          const nudge = nudgeText(dbCounter!(runKey(input.agent_id, input.session_id, agent), calls), calls);
+          if (nudge) return { context: nudge };
+        }
       }
       if (agent === TOOLING_AGENT && TOOLING_FORBIDDEN.test(withoutHelpSegments(withoutHeredocs(cmd))))
         return { deny: `subagent-guard (${agent}): a source-only tooling agent runs no game stack; runtime acceptance is a wow_slice job.` };
@@ -429,7 +438,8 @@ export function render(d: Decision): string {
 if (import.meta.main) {
   try {
     const raw = await Bun.stdin.text();
-    const d = decide(JSON.parse(raw) as HookInput);
+    const root = repoRoot();
+    const d = decide(JSON.parse(raw) as HookInput, root, undefined, readApprovals, fileCounter(root));
     if (d && "mark" in d)   // fail-soft: no quota reading is no mark, never a blocked call
       spawnSync(join(repoRoot(), "tools/usage/usage"), d.mark, { stdio: "ignore", timeout: 8_000 });
     const text = render(d);
