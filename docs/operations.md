@@ -165,7 +165,7 @@ yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
 Every landing - `tools/framework/framework integration|promotion` (the named surface; `--item N` moves the
 items through the roadmap's transit) and its guard backend `framework/work.sh integrate|promote`,
-`tools/isolate/isolate remove`, the drainer - takes one flock,
+`tools/isolate/isolate remove`, `tools/framework/framework land`, the drainer - takes one flock,
 `$RUNTIME_ROOT/locks/landing.lock` (helper `tools/lib/landing_lock.py`; the holder's pid/what/since sit in
 `landing.lock.holder`). A manual landing blocks, printing `waiting for the landing lock (held by pid P: <what>)`;
 `--no-wait` exits 3. Approved heads go through `roadmap queue add N`, run by the session that reviewed the item once the user answered
