@@ -84,9 +84,9 @@ periodic save, `.save`/`saveall`).
   with the read that supports or kills it. Never start a long batch after a failed check or re-run an unchanged
   offline side.
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
-- **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
-  <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
-  runs, read the code and logs it will hit.
+- **Every tool call codes, stages or observes.** A wait is one `tools/observe/observe <slice> wait` or `wth`
+  call with one named condition, never a bare `sleep`, a poll loop or a never-matching `--grep`; while a build
+  or a bot's route runs, read the code and logs it will hit.
 - **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
   rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
 </engine>
@@ -116,11 +116,20 @@ clock. Read the code path the brief names, fix it, then run the brief's check to
      `--what client|db|bnetserver` reads that container's stdout.
    - **Bot lines are in `Bots.log`** (`INFO Bot '...'`), which rotates every ~10 MiB: `logs --log Bots.log
      --since-boot` covers this boot across rotations; a plain `--log Bots.log` reads the current file only.
-   - **Waiting**: `tools/observe/observe <slice> wait --log Bots.log|Server.log --grep RE [--count N]
-     [--from now|boot] --timeout 540` with Bash `timeout: 570000`; exit 0 matched, 1 timeout (prints the
-     tally), 3 the worldserver stopped/restarted. Under `/dispatch` or `delegate` a run with no tool event for
-     10 min is killed, so anything longer than 9 min runs with `run_in_background` and you wait on it with
-     several such calls (an in-session Agent run is notified when it ends).
+   - **Waiting** is one `tools/observe/observe <slice> wait` call with one condition, `--timeout 540`, Bash
+     `timeout: 570000`; exit 0 held, 1 timeout (prints the last reading), 3 the worldserver stopped/restarted:
+     - a log line: `--log Bots.log|Server.log --grep RE [--count N] [--from now|boot]`
+     - a bot online after `bots login|resume|create`: `--online Name[,Name]`
+     - a DB fact after `saveall` or a command: `--db "SELECT <truthy when done>"`
+     - a console answer (a teleport landed, `bots list`, `bots dungeon status`): `--console 'bots position X'
+       --grep 'RE'`
+     - time passing (a soak, a bot left to run): `--for SECS`
+     - a client `.wth` answer: `observe <slice> wth get|eval|do <char> ...` sends it and prints the reply JSON
+       (0 ok=1, 1 ok=0, 2 refused, 124 no reply)
+
+     `./dev-loop.sh` and `./stack.sh` block until done: run them in the foreground, never in the background
+     with a loop on their output file. Under `/dispatch` or `delegate` a run with no tool event for 10 min is
+     killed, so a wait longer than 9 min is several such calls.
    - `observe <slice> console '<one line>'` - one worldserver console command per call (`server info`,
      `saveall`, `bots list`; the `wow-bot-commands` skill lists them). `observe <slice> db [--database
      world|auth|hotfixes] 'SELECT ...'` (default `characters`, read-only). `./stack.sh bots <slice>`;
