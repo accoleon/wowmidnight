@@ -13,6 +13,7 @@
 # --- BotGuideMgr
 
 # --- BotLfgMgr
+BotLfgMgr::_refusedLfgTeleports  world-thread only: LFGMgr::Update -> MakeNewGroup -> TeleportPlayer (in branch; out returns at LFGMgr.cpp:1566), BotLfgMgr::WorldTick -> UpdateBotHandshakes -> RetryRefusedLfgTeleport, BotMgr::Update/shutdown/GM commands/BotPoolMgr -> LogoutBot -> StopBot   # OnLfgTeleportRefusedWhilePending, RetryRefusedLfgTeleport, StopBot
 BotLfgMgr::_assignment  world-thread only: BotMgr::Update -> BotLfgMgr::WorldTick (item 444); LeaveDungeonRun drained there from BotDungeonMgr's QueueLeaveDungeonRun (item 445)   # ApplyFill, CheckStuckDungeonState, LeaveDungeonRun, PruneStaleAssignments, QueueParty, ReleaseResolvedFills, ReleaseUnheldQueueEntries, StopBot, UpdateBot
 BotLfgMgr::_botsToSendOut  world-thread only: World::Update -> BotMgr::Update -> BotLfgMgr::WorldTick (item 444)   # CheckBotsSentOut, SendBotOutOfInstance
 BotLfgMgr::_fills  world-thread only: BotMgr::Update -> BotLfgMgr::WorldTick (item 444); LeaveDungeonRun drained there from BotDungeonMgr's QueueLeaveDungeonRun (item 445)   # ApplyFill, ReleaseResolvedFills, UpdateHumanQueues

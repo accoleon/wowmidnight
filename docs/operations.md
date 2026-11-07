@@ -31,7 +31,7 @@ tools/observe/observe live logs --grep 'RE'                    # the server's ow
 tools/observe/observe live logs --log Bots.log --since-boot --grep 'RE'
                                                                # bot detail: Logger.bots' own rotating file,
                                                                # this boot's lines across its rotated copies
-tools/observe/observe live logs --log Bots.log --since-boot --match count --grep 'rest ended:'
+tools/observe/observe live logs --log Bots.log --since-boot --match count --grep 'RE'
 tools/observe/observe live logs --log DBErrors.log --since-boot --match count --grep 'RE'
                                                                # world-data warnings (never cat the file)
 tools/observe/observe live wait --grep 'RE' --from now         # block until a line appears
