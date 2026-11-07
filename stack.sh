@@ -511,7 +511,7 @@ cmd_template() {
             sleep 2
         done
         docker start "$SRC_WORLD_CONTAINER" >/dev/null 2>&1 || true
-        "$ROOT/tools/hooks/statusline-refresh.sh" >/dev/null 2>&1 || true # the status line shows live back up (item 539)
+        "$ROOT/tools/hooks/statusline-refresh.sh" --ack >/dev/null 2>&1 || true # live back up, and this start acknowledged: no !restart (items 539, 491)
     }
     trap cleanup_source EXIT
 
