@@ -82,6 +82,51 @@ class EmitTest(unittest.TestCase):
         self.assertEqual(self.stmts(self.sql(row(1, 2, in_same=1)), "UPDATE"), [])
 
 
+A, H = 6130900294268439629, 12261800583900083122
+
+
+class ExemptTest(unittest.TestCase):
+    """Item 585: a P the core never makes the character wait for is exempt."""
+
+    def cls(self, q_races, p_races, **kw):
+        return qp.classify_row(row(1, 2, q_races=q_races, p_races=p_races, **kw))
+
+    def test_sides(self):
+        self.assertEqual(qp.sides(0), qp.BOTH)
+        self.assertEqual(qp.sides(-1), qp.BOTH)
+        self.assertEqual(qp.sides(18446744073709551615), qp.BOTH)
+        self.assertEqual(qp.sides(A), frozenset("A"))
+        self.assertEqual(qp.sides(H), frozenset("H"))
+
+    def test_disjoint_sides_only(self):
+        self.assertEqual(self.cls(H, A, in_same=1), "exempt")
+        self.assertEqual(self.cls(A, H, in_same=1, via="next"), "exempt")
+        # a one-side P of a two-sided Q: that side's characters wait for it
+        self.assertEqual(self.cls(0, A, in_same=1), "unexplained")
+        self.assertEqual(self.cls(A, A, in_same=1), "unexplained")
+        self.assertEqual(self.cls(A, 0, in_same=1), "unexplained")
+        self.assertEqual(self.cls(0, 0, in_same=1), "unexplained")
+
+    def test_precedence(self):
+        self.assertEqual(self.cls(H, A, p_board=1), "breadcrumb")
+        self.assertEqual(self.cls(H, A, p_classes=4), "exempt")
+        self.assertEqual(self.cls(A, A, p_classes=4), "class_gated")
+
+    def test_next_alliance_and_horde_sibling(self):
+        rows = [row(1, 2, via="next", q_races=A, p_races=A, in_same=1),
+                row(1, 3, via="next", q_races=A, p_races=H, in_same=1),
+                row(4, 5, via="next", q_races=0, p_races=A, in_same=1),
+                row(4, 6, via="next", q_races=0, p_races=H, in_same=1)]
+        self.assertEqual([it["cls"] for it in qp.classify(rows)], ["unexplained", "exempt", "unexplained", "unexplained"])
+
+    def test_exempt_never_hides_a_blocker(self):
+        # Q 1: one exempt P and one real blocker -> counted under the blocker; Q 7: only exempt P's -> exempt
+        items = qp.classify([row(1, 2, via="next", q_races=A, p_races=H, in_same=1),
+                             row(1, 3, via="next", q_races=A, p_races=A, in_same=1, p_ledgered=1),
+                             row(7, 8, q_races=H, p_races=A, in_same=1)])
+        self.assertEqual(qp.class_totals(items), {"upstream_fail": (1, 5), "exempt": (1, 5)})
+
+
 def sib(q, p, via="next", guided=1, **kw):
     r = {"q": str(q), "q_title": "Q%d" % q, "p": str(p), "p_title": "P%d" % p, "via": via,
          "p_breadcrumb": "0", "b": "28558", "guided": str(guided)}

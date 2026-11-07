@@ -16,11 +16,21 @@ prerequisite P arrives `via` prev or next. Per (Q,P) the first matching class wi
   breadcrumb     P's addon BreadcrumbForQuestId>0, or P's title starts "Hero's Call"/"Warchief's Command"
   exclusive_sibling  P shares a positive ExclusiveGroup with a breadcrumb B for Q: taking B locks P out,
                  so Q is gated forever once B's own gate is cleared (item 612)
+  exempt         the core never makes the bot wait for P (see below)
   class_gated    P has AllowableClasses<>0
   upstream_fail  P is a step of the same guide and has an unfixed ledger row
   unexplained    P is a step of the same guide with no ledger row (item 585's set)
   other_guide    P is a step of some other guide
   unguided       P is in no guide
+
+exempt (Player::SatisfyQuestPreviousQuest / SatisfyQuestDependentPreviousQuests): the core treats a P the
+character's race can never be offered as satisfied (via next: ignored). The ledger head has no single race,
+so faction sides are used: a quest's side set comes from its quest_template.AllowableRaces (Alliance mask
+6130900294268439629, Horde 12261800583900083122; 0, -1, all bits or any bit outside both masks = both
+sides). P is exempt when its sides and Q's sides do not meet: no character that can take Q can take P. A
+P on one side of a two-sided Q is not exempt (that side's characters wait for it). In the per-head totals
+`exempt` ranks last: a head counts as exempt only when every prerequisite it has is exempt, so an exempt P
+never hides a head's real blocker.
 
 `siblings` is the same exclusive_sibling shape found from world data alone, ledger or not: a breadcrumb
 B (BreadcrumbForQuestId=Q, ExclusiveGroup G>0, NextQuestID<>Q) with a sibling S in G that still has
@@ -39,7 +49,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OBSERVE = ROOT / "tools" / "observe" / "observe"
 
-CLASSES = ["breadcrumb", "exclusive_sibling", "class_gated", "upstream_fail", "unexplained", "other_guide", "unguided"]
+CLASSES = ["breadcrumb", "exclusive_sibling", "class_gated", "upstream_fail", "unexplained", "other_guide", "unguided", "exempt"]
 
 # One row per (head Q, prerequisite P, via) with every flag the classifier needs.
 SQL = """
@@ -60,6 +70,8 @@ SELECT pre.quest_id AS q, COALESCE((SELECT t.LogTitle FROM world.quest_template 
   pre.via AS via, pre.occ AS occ,
   COALESCE((SELECT b.BreadcrumbForQuestId FROM world.quest_template_addon b WHERE b.ID=pre.p),0) AS p_breadcrumb,
   COALESCE((SELECT t.LogTitle REGEXP '^(Hero''s Call|Warchief''s Command)' FROM world.quest_template t WHERE t.ID=pre.p),0) AS p_board,
+  COALESCE((SELECT CAST(t.AllowableRaces AS UNSIGNED) FROM world.quest_template t WHERE t.ID=pre.quest_id),0) AS q_races,
+  COALESCE((SELECT CAST(t.AllowableRaces AS UNSIGNED) FROM world.quest_template t WHERE t.ID=pre.p),0) AS p_races,
   COALESCE((SELECT b.AllowableClasses FROM world.quest_template_addon b WHERE b.ID=pre.p),0) AS p_classes,
   EXISTS(SELECT 1 FROM world.quest_template_addon s JOIN world.quest_template_addon b
     ON b.ExclusiveGroup=s.ExclusiveGroup AND b.ID<>s.ID
@@ -129,12 +141,34 @@ def _i(v):
         return 0
 
 
+ALLIANCE = 6130900294268439629
+HORDE = 12261800583900083122
+BOTH = frozenset("AH")
+
+
+def sides(mask):
+    """Faction sides {'A','H'} a quest's AllowableRaces mask can be taken by; 0, -1, all bits, neutral bits = both."""
+    m = _i(mask) & 0xFFFFFFFFFFFFFFFF
+    if m == 0 or m & ~(ALLIANCE | HORDE):
+        return BOTH
+    return frozenset(("A" if m & ALLIANCE else "") + ("H" if m & HORDE else ""))
+
+
+def is_exempt(r):
+    """P's faction sides and Q's do not meet (see the module docstring)."""
+    if "q_races" not in r:
+        return False
+    return not (sides(r["q_races"]) & sides(r["p_races"]))
+
+
 def classify_row(r):
     """Class of one (Q,P) row; first match wins."""
     if _i(r["p_breadcrumb"]) > 0 or _i(r["p_board"]):
         return "breadcrumb"
     if _i(r.get("p_sibling")):
         return "exclusive_sibling"
+    if is_exempt(r):
+        return "exempt"
     if _i(r["p_classes"]) != 0:
         return "class_gated"
     if _i(r["in_same"]):
@@ -183,7 +217,7 @@ def summarize(items):
 
 
 def class_totals(items):
-    """Each distinct Q counted once, under its first class in CLASSES order (its most fixable blocker)."""
+    """Each distinct Q counted once, under its first class in CLASSES order (its most fixable blocker; exempt last)."""
     best = {}
     for it in items:
         cur = best.get(it["q"])
