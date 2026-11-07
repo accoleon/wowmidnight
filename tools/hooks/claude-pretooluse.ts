@@ -5,9 +5,6 @@
  *
  * Three families, each the Claude Code form of a pi mechanism:
  *
- *   * the noise rules (`noise-rules.ts`): a Bash command
- *     that walks the 126 GB runtime trees or streams a log is refused; a whole-file Read of a >100 KB
- *     record is refused; a whole-file Read of a big working doc gets a one-line hint.
  *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, wow_slice.md ownership):
  *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
@@ -26,12 +23,11 @@
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { type Approval, approvalsFile } from "./approval-record.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { bashRule, bigDocHint, oversizeBytes } from "./noise-rules.ts";
 import { GUIDANCE_PATH, addedMarkers, guidanceRefusal } from "./guidance-rules.ts";
 
 export type HookInput = {
@@ -320,8 +316,6 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
 
   if (tool === "Bash") {
     const cmd = String(ti.command ?? "");
-    const rule = bashRule(cmd, cwd);
-    if (rule) return { deny: `noise-guard: ${rule.why}. Cheaper: ${rule.cheaper}.` };
     const wt = isolateWorktreeRefusal(cmd);
     if (wt) return { deny: wt };
     const dr = delegateRefusal(cmd);
@@ -372,25 +366,6 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     return undefined;
   }
 
-  if (tool === "Read") {
-    const path = String(ti.file_path ?? "");
-    if (!path || ti.offset !== undefined || ti.limit !== undefined) return undefined;
-    const abs = isAbsolute(path) ? path : join(cwd, path);
-    const size = oversizeBytes(abs);
-    if (size !== undefined)
-      return {
-        deny:
-          `noise-guard: ${Math.round(size / 1024)} KB file. Read a range (offset/limit) or grep it.`,
-      };
-    let real = abs;
-    try {
-      real = realpathSync(abs);
-    } catch {
-      // a missing path: the Read itself will say so
-    }
-    const hint = bigDocHint(real);
-    if (hint) return { context: `noise-guard: ${path} is a big working document; ${hint.replace("`:N-M`", "offset/limit")} next time.` };
-  }
   return undefined;
 }
 
