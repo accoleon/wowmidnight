@@ -225,6 +225,12 @@ class World:
         return sorted(self._triggers.get(quest, ()))
 
 
+    def quest_flags(self, quest):
+        """`quest_template.Flags` of `quest` (plus 0x80000 when `quest_template_addon.SpecialFlags` has 0x4), or None
+        when the quest table was not loaded or the quest is not in it."""
+        got = (self._quests or {}).get(quest)
+        return None if got is None else got[0]
+
     def giver_defect(self, quest, role):
         """The giver finding of a step that needs `quest`'s `role` ('starter' for accept, 'ender' for turn-in) ->
         (kind, reason) or None. Reads the relation tables, spawn counts, `quest_template` Flags/QuestType (+

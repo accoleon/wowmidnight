@@ -182,6 +182,12 @@ def test_dead_kinds_from_static_data():
     assert w.giver_defect(202, "starter") is None and w.ids("quest_template") == {200, 201, 202}
 
 
+def test_quest_flags():
+    w = rule_world([(200, 0x10000, 2, 0), (201, 0, 2, 0x4)])
+    assert w.quest_flags(200) == 0x10000 and w.quest_flags(201) == 0x80000
+    assert w.quest_flags(999) is None and rule_world(None).quest_flags(200) is None
+
+
 @pytest.mark.parametrize("row, db2, role, reason", [
     ((200, 0x80000, 2, 0), None, "starter", "auto-accept (Flags 0x80000)"),
     ((200, 0, 2, 0x4), None, "starter", "auto-accept (Flags 0x80000)"),          # SpecialFlags 4 sets the flag
