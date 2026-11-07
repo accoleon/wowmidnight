@@ -39,8 +39,7 @@ periodic save, `.save`/`saveall`).
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
 - **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
   <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
-  runs, read the code and logs it will hit. A delegated run's `## Run timeline` reports your **idle share**,
-  and the reviewer reads it before your evidence.
+  runs, read the code and logs it will hit.
 - **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
   rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
 </engine>

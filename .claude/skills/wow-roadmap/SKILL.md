@@ -81,42 +81,28 @@ item is `held` means another session may own it - ask the user before touching i
 3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
    You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 dispatched runs at once.
 4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.
-5. **`dispatch=review`** (popup + status-line `review:N`): **review, ask the user, then queue.** Nothing is
-   enqueued automatically. `work on N` here makes the session the item's **critical reviewer**: read all the
-   relevant evidence, work and output, and end with one proven verdict - **solved** (each claim traced to raw
-   evidence, baseline valid, acceptance unchanged, Done-when met) or **needs better guidance** (what the brief
-   missed or got wrong, shown by the evidence, becomes the re-brief's new guidance). An untraceable claim is a
-   finding, never a pass.
-   **Assume nothing - not that it worked, not that it failed.** The dispatch state, the hand-back,
-   `acceptance: pass` and its counts are claims by the model under review. **First rebuild what happened** from
-   what it could not write: (0) the `idle share:` line of the `## Run timeline` (wall time in idle gaps or `sleep`
-   calls) - the verdict opens with it, before any evidence is read, and checks it against the transcript's own
-   waits; (1) the transcript (`Transcript:` + `## Run timeline` in the newest hand-back rev;
-   `~/.cache/wowmidnight/delegate/<stamp>-<agent>.jsonl`): the tool calls actually made, their real outputs, and
-   the wall-time split - sleeps/polls/waits vs builds, runs and edits; (2) the slice's raw logs
-   (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`): does each claimed line exist,
-   at the claimed time, the claimed number of times; (3) the branch code (`git show`): does the diff do what the
-   hand-back says. Every evidence number must match a tool output in the transcript or a raw log line you counted
-   yourself; one that matches neither is reported as **fabricated**. A run whose timeline is mostly waiting is
-   reported as idle, and its re-brief targets why (a script it waited on, a missing staging step), not the code.
-   (a) Read the hand-back (`roadmap brief show N`, the newest rev) and `git show --stat` of the branch - where the
-   review starts, not what it is. (b) **A review is analysis**: open the run's own outputs (the slice's
-   Server.log lines, traces, routes) and the code they ran through; check each claimed count against the raw
-   lines (does every claimed effect follow its cause?); re-check the comparison's **baseline** and whether the
-   run **changed its own acceptance** after seeing results (a widened bound, a dropped assert); and say plainly
-   what the run settled or did not **against the item's Done-when** - a correct fix that does not move Done-when
-   is said to be so. **Check the item, not just the run**: re-read the item's Done-when, `roadmap vplan show N`
-   and the baseline the runs compare against, and test each against every invalid/refuted/superseded finding in
-   the item's record; a conflict goes to the user as its own question, ahead of the run verdict, and is fixed
-   (`record --what`, `vplan set`) before the next brief. **Check the inputs are real**: before debugging a
-   failing or unreachable case, ask whether a real character (or bot) could be in that state; a case none can
-   reach is a case-set defect, put to the user as its own question. **A misbehaving bot is a framework defect**: each unexpected bot behaviour in the run's logs gets
-   its cause from the code + log lines and its owning item (`roadmap search`; reopen one closed without the fix,
-   or propose a new one), in (c)'s question, before anything is re-run.
-   (c) **The user approves, never you**: one AskUserQuestion naming `item N` - the findings in the question,
-   options `Approve…` / `Hold` / `Re-brief` (recommended first), plus any landing choice (a migration squash,
-   say).
-   (d) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>`. A slice not named `i<N>` needs
+5. **`dispatch=review`** (popup + status-line `review:N`): **review the code, ask the user, then queue.** Nothing
+   is enqueued automatically. `work on N` here makes the session the item's code reviewer. The review is of the
+   C++ and SQL the run wrote; the hand-back is a list of claims, read after the code.
+   (a) **Read the whole change**: `git -C trinitycore diff bots...slice/<name>` (the slice's worktree:
+   `git -C stacks/active/<slice>/tree diff bots...HEAD`) - every hunk, the functions each hunk calls and the
+   callers that reach it. Not `git show`: it is the tip commit only, usually the evidence commit.
+   (b) **Review it as code**, with the `wow-patch-review` skill: does it fix the cause the brief traced or hide a
+   symptom; the paths, states and callers it misses; lifetime and null errors; SQL that changes rows the query
+   does not mean to; duplicated or dead logic and a simpler form. Each finding is `path:line`, the failure it
+   causes, and the fix.
+   (c) **Check the results against the code**: count each evidence line the hand-back cites in the slice's raw
+   logs (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`), and test the result
+   against the item's Done-when and `roadmap vplan show N`. Say what the run proved and what it did not; a
+   fix that passes its check but does not move Done-when is said to be so. An unexpected bot behaviour in the
+   logs gets its cause from the code and log lines, and its owning item (`roadmap search`).
+   (d) **Improve it**: a defect with a clear fix is committed on the slice branch
+   (`stacks/active/<slice>/tree`), cited in the review, and the new tip is reviewed. A fix the brief's check
+   depends on is re-run through `roadmap dispatch ready N` before `Approve…`.
+   (e) **The user approves, never you**: the full review as text first (code findings, then results), then
+   one AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
+   `Re-brief` (recommended first), plus any landing choice (a migration squash, say).
+   (f) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>`. A slice not named `i<N>` needs
    `--kind slice --branch slice/<name>` (otherwise the queue looks for `tooling/i<N>`); a vplan, if the item has
    one, must pass `roadmap vplan check N`. The PreToolUse hook refuses `queue add N` unless this session has an answer starting `Approve` to a question naming item N
    (`tools/hooks/approval-record.ts` records it), and `queue add` itself refuses (exit 2) while the item is still
@@ -130,7 +116,7 @@ item is `held` means another session may own it - ask the user before touching i
    the session, report the outcome to the user; a `failed` row is back at `ready-for-review` - claim it, read
    the lines, decide. `roadmap queue status|log N|drop N` to look or withdraw. Only when the queue cannot take
    it, `tools/framework/framework integration integrate --item N` then `promotion promote --item N` (or
-   `isolate remove i<N>` for tooling) are the fallback. (e) `roadmap dispatch clear N`.
+   `isolate remove i<N>` for tooling) are the fallback. (g) `roadmap dispatch clear N`.
    **The slice's stack** comes back held and stays held through the review and the landing (the held-stack
    rules: `docs/dev-stacks.md`). On `Hold`, rename the branch `hold/<name>` and reap the stack
    (`./stack.sh rm <slice> --keep-branch`); on `Re-brief`, reap it after the rerun's brief cites its evidence.
@@ -158,10 +144,10 @@ item is `held` means another session may own it - ask the user before touching i
 `/roadmap` is a human-only view (CLAUDE.md): its output is not in your context. When the user says "act on
 item N", call `tools/roadmap/roadmap` yourself — `show <id>` for the one record, `list`/`ids`/`search` for the index.
 
-**Reading is token-priced.** `list` prints the fixed five-column table; `--brief` drops `delivered so
+`list` prints the fixed five-column table; `--brief` drops `delivered so
 far` and `--fields a,b,c` projects any column set (`--fields all` = the default; a bad name is exit 2).
 `--json` is a **compact projection** (`num`, `lifecycle`, `priority`, `depends_on`, `region`) — `--json
---fields all` is the whole record — so a caller that only ranks and filters never carries the prose.
+--fields all` is the whole record.
 `search <regex>` finds a delivered item too, `ids` is the cheapest complete index, and `check --quiet`
 keeps the exit code but drops the warning block.
 

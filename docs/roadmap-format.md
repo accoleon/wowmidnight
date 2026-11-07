@@ -13,7 +13,7 @@ lifecycles, the tables and the gates.
 |---|---|
 | `$RUNTIME_ROOT/roadmap/items.sqlite` | **the master** — a tool-only SQLite database (`items` keyed by `num`, `item_deps`) outside git (`roadmap --where`, the event log `roadmap log N`, hourly backups); the only artifact, and never hand-edited |
 | `tools/roadmap/roadmap` | the one implementation every other surface shells out to |
-| `tools/roadmap/roadmap` from Bash | the **model's** path: compact, token-priced (`list` defaults to `--brief`, `show <id>` pulls one record) |
+| `tools/roadmap/roadmap` from Bash | the **model's** path: compact (`list` defaults to `--brief`, `show <id>` pulls one record) |
 | `/roadmap` (the `.claude/skills/wow-ui` mod) | the **human's** path: prints the tables into the transcript and keeps them out of the model's context (zero model tokens) |
 
 The master is the only artifact and it is **tool-only**: the CLI's `list` / `search` / `show` / `ids` /

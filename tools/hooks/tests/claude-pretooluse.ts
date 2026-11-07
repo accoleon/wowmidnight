@@ -21,18 +21,6 @@ function check(name: string, input: HookInput, want: "allow" | "deny" | "context
 const bash = (command: string, agent_type?: string): HookInput => ({ tool_name: "Bash", tool_input: { command }, agent_type });
 const edit = (file_path: string, agent_type?: string): HookInput => ({ tool_name: "Edit", tool_input: { file_path }, agent_type });
 
-// noise rules (shared with the omp hook)
-check("root recursive grep", bash('grep -rn "Foo" .'), "deny");
-check("scoped recursive grep", bash('grep -rn "Foo" docs/'), "allow");
-check("tail -f log", bash("tail -f logs/worldserver/Server.log"), "deny");
-check("unbounded docker logs", bash("docker logs wowmidnight-worldserver"), "deny");
-check("bounded docker logs", bash("docker logs --tail 50 wowmidnight-worldserver"), "allow");
-check("tail -f in a quoted argument", bash('tools/roadmap/roadmap record 1 --evidence "uses observe instead of tail -f/raw mysql"'), "allow");
-check("docker logs -f in a quoted argument", bash("echo 'docker logs -f x'"), "allow");
-check("tail -f after &&", bash("cd logs && tail -f Server.log"), "deny");
-check("tail -f after then", bash("if true; then tail -f x.log; fi"), "deny");
-check("cat DBErrors", bash("cat logs/worldserver/DBErrors.log"), "deny");
-
 // worktree guard (roadmap 380): raw removals of isolation worktrees/branches are refused
 check("guard: worktree remove .claude", bash("git worktree remove .claude/worktrees/foo"), "deny");
 check("guard: worktree remove --force .omp", bash("git worktree remove --force .omp/worktrees/foo"), "deny");
@@ -110,9 +98,6 @@ check("guidance: non-guidance file", gEdit(`${ROOT}/tools/roadmap/roadmap`, "a",
 check("guidance: tool README is covered", gEdit(`${ROOT}/tools/roadmap/README.md`, "a", "item 571"), "deny");
 check("guidance: evidence set exempt", gEdit(`${ROOT}/docs/evidence/x/RAW-WINDOWS.md`, "a", "item 571"), "allow");
 check("guidance: write new skill", { tool_name: "Write", tool_input: { file_path: `${ROOT}/.claude/skills/zz-new/SKILL.md`, content: "run 3 failed" } }, "deny");
-check("read small file", { tool_name: "Read", tool_input: { file_path: `${ROOT}/check.sh` } }, "allow");
-check("read big doc whole", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md` } }, "context");
-check("read big doc ranged", { tool_name: "Read", tool_input: { file_path: `${ROOT}/docs/traps.md`, offset: 1, limit: 50 } }, "allow");
 
 // slice guard (item 698; full rule matrix in tests/slice-rules.ts)
 const SLICE_DB = 'tools/observe/observe s1 db "INSERT INTO characters.character_spell VALUES (1,204019,1,0)"';

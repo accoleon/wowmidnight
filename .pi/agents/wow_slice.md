@@ -86,8 +86,7 @@ periodic save, `.save`/`saveall`).
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
 - **Every tool call codes, stages or observes.** A wait is bounded and names its line (`tools/observe/observe
   <slice> wait --grep RE --timeout S`), never a bare `sleep` or a poll loop; while a build or a bot's route
-  runs, read the code and logs it will hit. A delegated run's `## Run timeline` reports your **idle share**,
-  and the reviewer reads it before your evidence.
+  runs, read the code and logs it will hit.
 - **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
   rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
 </engine>
@@ -107,7 +106,7 @@ periodic save, `.save`/`saveall`).
 <loop>
 **Batch independent calls in one turn** - each extra turn is a full model round trip, half a slice's wall
 clock. Read the code path the brief names, fix it, then run the brief's check to show the fix works. Reading source: `rg -n
-<symbol> <dir>`, then Read at most 60 lines per window.
+<symbol> <dir>`, then read the whole function.
 
 1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, deploy, restart);
    `--sql` when only `sql/` changed (a restart), `--force` when it reports nothing to build.

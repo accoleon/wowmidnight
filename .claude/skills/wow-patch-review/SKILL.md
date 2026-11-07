@@ -1,6 +1,6 @@
 ---
 name: wow-patch-review
-description: The review gate for a `slice/*` branch before it is integrated or promoted — the four defect classes to check in its diff. Read when a batch of C++/SQL work is about to land.
+description: The code review of a `slice/*` branch before it lands - correctness first, then the four landing defect classes. Read in every review of a slice hand-back that changes C++ or SQL.
 ---
 
 ### Reviewing a `slice/*` branch before it lands
@@ -8,9 +8,8 @@ description: The review gate for a `slice/*` branch before it is integrated or p
 The gates are `tools/framework/framework integration check`, `promotion check` and the human; this
 skill is the *reader* between them: a bounded, read-only pass over one branch's diff.
 
-**When.** Before the integration replays a batch (`tools/framework/framework integration`), and in the
-review of a slice hand-back (the `wow-roadmap` skill, step 5), when the change touches the four classes
-below. Not for docs-only work.
+**When.** Every review of a slice hand-back that changes C++ or SQL (the `wow-roadmap` skill, step 5), and
+before the integration replays a batch. Not for docs-only work.
 
 **Who.** The main session is the reviewer (CLAUDE.md "Reviewing a run"); it needs no worktree and does
 not run a stack. The diff is `git -C trinitycore diff bots...slice/<name>` (`--name-only` for the file
@@ -24,7 +23,18 @@ the review, it does not gate the queue; the item must be claimed while `ready-fo
 `tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing lock. Nothing is
 enqueued without this step. A failing review is not enqueued; brief the follow-up instead.
 
-### The four classes
+### Correctness (every review)
+
+Read the whole diff and the code around each hunk, then answer for each change:
+- **Cause**: does it fix the cause the brief traced, or only the symptom the check looks at?
+- **Coverage**: the classes, specs, maps, bot and player sessions, offline and logout paths it does not handle.
+- **Lifetime**: a `Unit*`/`Player*` used after it can be removed, a container changed while it is iterated,
+  a null not checked, a timer or event left behind.
+- **SQL**: the rows the statement changes against the rows the item means (run the `SELECT` form on the
+  slice's DB), keys and joins, idempotency.
+- **Simpler**: duplicated logic, dead code, a TrinityCore helper that already does it.
+
+### The four landing classes
 
 1. **Migrations.** The updater orders files by basename and decides per file whether to apply: an id
    that is not **free and newer** than the newest applied row is skipped *silently* (then the worldserver
@@ -49,7 +59,5 @@ enqueued without this step. A failing review is not enqueued; brief the follow-u
 One entry per finding: `path:line` (or the command) + the observed evidence, and the defect stated as
 the failure it causes. `docs/traps.md` is the subsystem index — cite the trap it matches.
 
-Not findings: style, prose, commit-message polish, naming once it resolves, a restatement of
-`AGENTS.md`, and verification the branch's own evidence already demonstrates (a `characters` row read
-after `saveall`, a log line from the run). If the review finds nothing, say so in one line — an empty
-review is a valid result and must not be padded.
+Not findings: formatting, commit-message polish, and a restatement of AGENTS.md. If the review
+finds nothing, say so in one line.

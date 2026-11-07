@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-77 records: 11 guard, 42 advisory, 24 enforced.
+77 records: 11 guard, 46 advisory, 20 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -22,11 +22,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `evidence-raw-window-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `evidence-tree-top-R` | Evidence archive and reap predicates | enforced | `framework/lib/guards.mjs:annotateTreeAdds` | `framework/tests/guards-fixture.sh` |
 | `integrate-named-integrated` | Log-reading guardrails and work.sh integration | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
-| `recursive-grep-noise` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `tools/hooks/tests/noise-rules.ts` |
-| `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts:expandHome` | `tools/hooks/tests/noise-rules.ts` |
-| `streaming-logs` | Log-reading guardrails and work.sh integration | enforced | `tools/hooks/noise-rules.ts` | `tools/hooks/tests/noise-rules.ts` |
 | `character-staging-db-gm` | Reading server state, logs and character rows | enforced | `tools/hooks/slice-rules.ts` | `tools/hooks/tests/slice-rules.ts` |
-| `dberrors-log-noise` | Reading server state, logs and character rows | enforced | `tools/hooks/noise-rules.ts:DBErrors` | `tools/hooks/tests/noise-rules.ts` |
 | `observe-console-eof-stops-worldserver` | Reading server state, logs and character rows | enforced | `tools/observe/observe:op_console` | `tools/tests/observe-console-eof.sh` |
 | `root-script-arg-guard` | Runtime trees, symlinks and relocation | enforced | `tools/tests/arg-guard.sh` | `tools/tests/arg-guard.sh` |
 | `slice-branch-before-rename` | Slice ownership, replays and worktree git | enforced | `framework/lib/guards.mjs:integrationGuards` | `framework/tests/guards-fixes.sh` |
@@ -74,11 +70,15 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `config-dir-flag` | Framework config and RBAC | advisory | — | — |
 | `rbac-ids-header` | Framework config and RBAC | advisory | — | — |
 | `pch-blast-radius` | Image builds, recreate and rebuild cost | advisory | — | — |
+| `recursive-grep-noise` | Log-reading guardrails and work.sh integration | advisory | — | — |
+| `scope-home-absolute-false-block` | Log-reading guardrails and work.sh integration | advisory | — | — |
+| `streaming-logs` | Log-reading guardrails and work.sh integration | advisory | — | — |
 | `bot-postcast-check` | Measuring the bot's rotation from a live run | advisory | — | — |
 | `cpp-comments-stale-paths` | Packaging and retired path vocabulary | advisory | — | — |
 | `patch-number-frozen` | Packaging and retired path vocabulary | advisory | — | — |
 | `bot-test-teleport-off-route` | Reading server state, logs and character rows | advisory | — | — |
 | `characters-row-snapshot` | Reading server state, logs and character rows | advisory | — | — |
+| `dberrors-log-noise` | Reading server state, logs and character rows | advisory | — | — |
 | `dberrors-one-boot` | Reading server state, logs and character rows | advisory | — | — |
 | `log-renamed-on-start-and-reload` | Reading server state, logs and character rows | advisory | — | — |
 | `position-z-oracle-roofs-and-drift` | Reading server state, logs and character rows | advisory | — | — |
