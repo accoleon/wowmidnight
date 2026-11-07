@@ -1,0 +1,7 @@
+[Unit]
+Description=Nightly ThreadSanitizer run on the bots tip (tools/tsan/tsan nightly)
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ROOT@
+ExecStart=@ROOT@/tools/tsan/tsan nightly

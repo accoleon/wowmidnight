@@ -47,10 +47,14 @@ subsystem you are about to touch, and add one when you find a new class.
   all `MapUpdate.Threads`, so an unlocked `std::map`/`set` write on the tick path of a singleton
   (`sBotRotationMgr`, `sBotQuestMgr`, …) corrupts the tree (`segfault at 20` in `_Rb_tree::…`); optimistic
   locking does not apply. Per-bot state lives on `BotAI`; a read-mostly cache is built at `Load()` or
-  behind a `std::shared_mutex`; only cross-bot state takes a narrow mutex. `framework/work integrate`
-  builds the replayed tip with clang `-DTSAN=1` on a throwaway stack, boots it with the pool bots
-  (`tools/tsan/tsan gate`), and fails on a ThreadSanitizer report whose access is in
-  `src/server/game/Bots/`; an accepted report is a reasoned line in `tools/tsan/suppressions.txt`.
+  behind a `std::shared_mutex`; only cross-bot state takes a narrow mutex. A landing whose diff
+  changes shared state (a `Bot*Mgr.h` member, a non-const `static`, a lock/atomic/thread, core threading
+  code: `tools/tsan/tsan needs`) runs the ThreadSanitizer gate once per batch: the tip built with clang
+  `-DTSAN=1` on a throwaway stack and booted with the pool bots (`tools/tsan/tsan gate`); a report whose
+  access is in `src/server/game/Bots/` fails it. A race the diff cannot show (an existing member newly
+  written from a map-update thread) is caught by the nightly full run (`tools/tsan/tsan nightly`,
+  `wow-tsan-nightly.timer`), which opens a roadmap item. An accepted report is a reasoned line in
+  `tools/tsan/suppressions.txt`.
 
 ## Measuring the bot's rotation from a live run
 

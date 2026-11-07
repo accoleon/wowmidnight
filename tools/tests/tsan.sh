@@ -92,4 +92,27 @@ printf 'BotProbe::Tick\n' >"$TMP/tool/suppressions.txt"
 out=$(run); rc=$?
 if [ "$rc" = 2 ] && grep -q "has no reason" <<<"$out"; then ok "a reason-less suppression is a usage error"; else bad "reasonless: rc $rc $out"; fi
 
+# `needs`: the diff's shared-state declarations decide whether a landing runs the gate.
+G="$TMP/repo"
+git init -q -b bots "$G"
+mkdir -p "$G/src/server/game/Bots" "$G/src/server/game/Maps"
+printf 'class BotFooMgr\n{\n    int _count = 0;\n};\n' >"$G/src/server/game/Bots/BotFooMgr.h"
+printf 'void BotAI::Tick()\n{\n    int x = 1;\n}\n' >"$G/src/server/game/Bots/BotAI.cpp"
+printf '// map\n' >"$G/src/server/game/Maps/Map.cpp"
+gitc() { git -C "$G" -c user.name=t -c user.email=t@t "$@"; }
+gitc add -A && gitc commit -qm base
+step() {   # step <expected rc> <label> <file> <content>: commit the change, ask `needs` about it
+    printf '%b' "$4" >"$G/$3"
+    gitc commit -qam "$2"
+    "$TMP/tool/tsan" needs --repo "$G" --base HEAD~1 --tip HEAD >"$TMP/needs.out" 2>&1
+    local rc=$?
+    if [ "$rc" = "$1" ]; then ok "needs: $2 -> rc $rc"; else bad "needs: $2: rc $rc, want $1: $(cat "$TMP/needs.out")"; fi
+}
+step 1 "a plain logic change in BotAI.cpp" src/server/game/Bots/BotAI.cpp 'void BotAI::Tick()\n{\n    int x = 2;\n}\n'
+step 1 "a static constexpr" src/server/game/Bots/BotAI.cpp 'void BotAI::Tick()\n{\n    static constexpr int N = 3;\n}\n'
+step 0 "a new manager member" src/server/game/Bots/BotFooMgr.h 'class BotFooMgr\n{\n    int _count = 0;\n    std::map<int, int> _seen;\n};\n'
+step 0 "a function-local static map" src/server/game/Bots/BotAI.cpp 'void BotAI::Tick()\n{\n    static std::map<int, int> seen;\n}\n'
+step 0 "a mutex" src/server/game/Bots/BotAI.cpp 'void BotAI::Tick()\n{\n    std::lock_guard<std::mutex> g(_m);\n}\n'
+step 0 "core map code" src/server/game/Maps/Map.cpp '// map, changed\n'
+
 if [ "$fails" = 0 ]; then echo "tsan: all assertions passed"; else echo "tsan: $fails failed"; exit 1; fi

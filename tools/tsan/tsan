@@ -10,6 +10,12 @@
       (RelWithDebInfo, the stack's own build directory; ./dev-loop.sh --stack), boot it with the
       auto-login pool for N seconds after the worldserver is ready, read every ThreadSanitizer
       report the run printed, then remove the stack (unless --keep).
+  tsan needs --base A --tip B
+      exit 0 when the diff A..B changes shared state (a Bot*Mgr.h member, a non-const static, a
+      lock/atomic/thread, core threading code) and so needs the gate; 1 when it does not.
+  tsan nightly [--install|--uninstall|--status]
+      the backstop for what `needs` cannot see: the full gate on the bots tip (900 s, 12 bots, stack
+      `tsan-nightly`), from the systemd --user timer wow-tsan-nightly.timer; a race opens a roadmap item.
   tsan report --container NAME [--since T] [--builder NAME] [--obj PATH]
       read and classify the reports of a running TSan worldserver (no build, no stack change).
 
@@ -56,7 +62,11 @@ class Fail(Exception):
     pass
 
 
+SAID = []   # every line said, for the nightly run's roadmap item
+
+
 def say(msg):
+    SAID.append(msg)
     print(msg, flush=True)
 
 
@@ -187,6 +197,39 @@ def judge(raw, builder, obj):
     return 1 if fails else 0
 
 
+
+# ---- when a landing needs the gate
+
+# A change that can introduce a race between threads declares or edits shared state: a member of a bot
+# manager singleton (Bot*Mgr.h), a non-const `static`, a lock/atomic/thread, or core code the map-update
+# threads and the world thread share. A diff with none of these runs only in the nightly full run.
+CORE_PATHS = re.compile(r"src/server/(game/(Maps|World|DungeonFinding|Server|Globals|Groups)/|shared/|common/Threading/)")
+MGR_HEADER = re.compile(r"src/server/game/Bots/Bot\w*Mgr\.h$")
+MEMBER = re.compile(r"^[+-](?![+-])\s+[\w:<>, *&]+\s+_\w+(\s*=.*|\s*\{.*\})?;")
+SHARED = re.compile(r"^[+-](?![+-]).*(\bstatic\b(?!_cast| constexpr| const\b| inline const| bool \w+\(| void \w+\(| \w+\*? \w+\()"
+                    r"|std::(mutex|shared_mutex|recursive_mutex|atomic|thread|jthread|lock_guard|unique_lock|shared_lock|scoped_lock"
+                    r"|condition_variable)|\bthread_local\b)")
+
+
+def triggers(base, tip, repo):
+    """-> the reasons the diff base..tip needs the gate (empty: it does not)."""
+    diff = local["git"]["-C", str(repo), "diff", "-U0", f"{base}..{tip}", "--", "src"]()
+    why, path = [], None
+    for line in diff.splitlines():
+        if line.startswith("+++ b/") or line.startswith("--- a/"):
+            path = line[6:]
+            if CORE_PATHS.match(path):
+                why.append(f"{path}: core code shared by the world and map-update threads")
+            continue
+        if path is None or not line[:1] in "+-":
+            continue
+        if MGR_HEADER.match(path) and MEMBER.search(line):
+            why.append(f"{path}: manager member: {line[1:].strip()[:90]}")
+        elif SHARED.search(line):
+            why.append(f"{path}: {line[1:].strip()[:90]}")
+    return list(dict.fromkeys(why))
+
+
 # ---- the gate
 
 def logs_since(container, since):
@@ -195,50 +238,50 @@ def logs_since(container, since):
     return out + err
 
 
-def stack_exists():
-    return (ROOT / "stacks/active" / STACK / ".env").is_file()
+def stack_exists(stack):
+    return (ROOT / "stacks/active" / stack / ".env").is_file()
 
 
-def remove():
-    run([str(ROOT / "stack.sh"), "rm", STACK, "--force", "--drop-branch"])
+def remove(stack):
+    run([str(ROOT / "stack.sh"), "rm", stack, "--force", "--drop-branch"])
 
 
-def gate(rev, seconds, bots, keep):
+def gate(rev, seconds, bots, keep, stack=STACK):
     sha_rc, sha, _ = local["git"]["-C", str(ROOT / "trinitycore"), "rev-parse", "--verify", f"{rev}^{{commit}}"].run(retcode=None)
     if sha_rc != 0:
         raise Fail(f"no commit '{rev}' in trinitycore/")
     sha = sha.strip()
-    if stack_exists():
-        say(f"tsan: removing the leftover stack '{STACK}'")
-        remove()
+    if stack_exists(stack):
+        say(f"tsan: removing the leftover stack '{stack}'")
+        remove(stack)
     # `stack.sh new` reuses an existing slice/<name> branch and ignores --from: a branch a previous gate left
     # (rm keeps an un-integrated branch) would build that commit instead of this one.
-    local["git"]["-C", str(ROOT / "trinitycore"), "branch", "-D", f"slice/{STACK}"].run(retcode=None)
-    say(f"tsan: stack '{STACK}' on {sha[:12]} ({bots} pool bots, {seconds} s after ready)")
+    local["git"]["-C", str(ROOT / "trinitycore"), "branch", "-D", f"slice/{stack}"].run(retcode=None)
+    say(f"tsan: stack '{stack}' on {sha[:12]} ({bots} pool bots, {seconds} s after ready)")
     t0 = time.time()
     try:
-        rc, out = run([str(ROOT / "stack.sh"), "new", STACK, "--from", sha, "--bots", str(bots), "--no-wait",
+        rc, out = run([str(ROOT / "stack.sh"), "new", stack, "--from", sha, "--bots", str(bots), "--no-wait",
                        "--no-sweep"], timeout=1200)
         if rc != 0:
-            raise Fail(f"./stack.sh new {STACK} failed (rc {rc}):\n{out[-3000:]}")
-        tree = local["git"]["-C", str(ROOT / "stacks/active" / STACK / "tree"), "rev-parse", "HEAD"]().strip()
+            raise Fail(f"./stack.sh new {stack} failed (rc {rc}):\n{out[-3000:]}")
+        tree = local["git"]["-C", str(ROOT / "stacks/active" / stack / "tree"), "rev-parse", "HEAD"]().strip()
         if tree != sha:
             raise Fail(f"the stack's tree is at {tree[:12]}, not {sha[:12]}")
         since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-        rc, out = run([str(ROOT / "dev-loop.sh"), "--stack", STACK, "--force"], env=BUILD_ENV, timeout=3600)
+        rc, out = run([str(ROOT / "dev-loop.sh"), "--stack", stack, "--force"], env=BUILD_ENV, timeout=3600)
         if rc != 0:
             raise Fail(f"the TSan build/boot failed (rc {rc}):\n{out[-3000:]}")
         say(f"tsan: built and booted in {time.time() - t0:.0f} s; running {seconds} s")
         time.sleep(seconds)
-        raw = logs_since(f"wow-{STACK}-worldserver", since)
+        raw = logs_since(f"wow-{stack}-worldserver", since)
         if b"ThreadSanitizer: unexpected memory mapping" in raw or b"FATAL: ThreadSanitizer" in raw:
             raise Fail("the TSan runtime refused to start:\n" + raw[-2000:].decode(errors="replace"))
-        return judge(raw, f"wow-{STACK}-builder", OBJ)
+        return judge(raw, f"wow-{stack}-builder", OBJ)
     finally:
         if keep:
-            say(f"tsan: stack '{STACK}' kept (./stack.sh rm {STACK} removes it)")
-        elif stack_exists():
-            remove()
+            say(f"tsan: stack '{stack}' kept (./stack.sh rm {stack} removes it)")
+        elif stack_exists(stack):
+            remove(stack)
 
 
 @click.group()
@@ -262,6 +305,70 @@ def gate_cmd(rev, seconds, bots, keep):
 @click.option("--obj", default=OBJ)
 def report_cmd(container, since, builder, obj):
     sys.exit(judge(logs_since(container, since), builder, obj))
+
+
+@cli.command("needs")
+@click.option("--base", required=True)
+@click.option("--tip", required=True)
+@click.option("--repo", type=click.Path(file_okay=False, path_type=Path), default=ROOT / "trinitycore")
+def needs_cmd(base, tip, repo):
+    """Exit 0 when the diff base..tip needs the gate (its reasons printed), 1 when it does not."""
+    why = triggers(base, tip, repo)
+    for w in why[:20]:
+        say(f"tsan: needs the gate: {w}")
+    if not why:
+        say(f"tsan: {base}..{tip} changes no shared state; the gate is left to the nightly run")
+    sys.exit(0 if why else 1)
+
+
+NIGHTLY_STACK = "tsan-nightly"
+UNITS = Path(__file__).resolve().parent / "systemd"
+UNIT_NAMES = ("wow-tsan-nightly.service", "wow-tsan-nightly.timer")
+
+
+@cli.command("nightly")
+@click.option("--seconds", type=click.IntRange(30, 7200), default=900)
+@click.option("--bots", type=click.IntRange(1, 40), default=12)
+@click.option("--install", "action", flag_value="install", help="enable the systemd --user timer")
+@click.option("--uninstall", "action", flag_value="uninstall", help="disable and remove the timer")
+@click.option("--status", "action", flag_value="status", help="the timer's state")
+def nightly_cmd(seconds, bots, action):
+    """The backstop: the full gate on the bots tip (a longer run, more bots, its own stack); a race in the
+    bot framework opens a roadmap item. Runs from wow-tsan-nightly.timer."""
+    unit_dir = Path.home() / ".config/systemd/user"
+    sysctl = local["systemctl"]["--user"]
+    if action == "install":
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        for u in UNIT_NAMES:
+            (unit_dir / u).write_text((UNITS / u).read_text().replace("@ROOT@", str(ROOT)))
+        sysctl["daemon-reload"]()
+        sysctl["enable", "--now", UNIT_NAMES[1]]()
+        say(f"tsan: {UNIT_NAMES[1]} enabled")
+        return
+    if action == "uninstall":
+        sysctl["disable", "--now", UNIT_NAMES[1]].run(retcode=None)
+        for u in UNIT_NAMES:
+            (unit_dir / u).unlink(missing_ok=True)
+        sysctl["daemon-reload"]()
+        say(f"tsan: {UNIT_NAMES[1]} removed")
+        return
+    if action == "status":
+        _, out, _ = sysctl["list-timers", "--all", UNIT_NAMES[1]].run(retcode=None)
+        say(out.strip())
+        return
+    sha = local["git"]["-C", str(ROOT / "trinitycore"), "rev-parse", "bots"]().strip()
+    rc = gate(sha, seconds, bots, False, stack=NIGHTLY_STACK)
+    buf = SAID
+    if rc == 1:
+        report = "\n".join(m for m in buf if not m.startswith("tsan: stack") and not m.startswith("tsan: built"))
+        first = next((l.strip() for m in buf if m.startswith("tsan: race") for l in m.splitlines()[3:4]), "")
+        what = (f"The nightly ThreadSanitizer run (tools/tsan/tsan nightly) on bots {sha[:12]} reported a data race in "
+                f"the bot framework. Its access frames: {report[-1500:]}. Done when: the race is fixed (or it is a "
+                f"reasoned line in tools/tsan/suppressions.txt) and a tools/tsan/tsan gate run on the fix reports none.")
+        local[str(ROOT / "tools/roadmap/roadmap")]["add", "--qualifier",
+              f"ThreadSanitizer race (nightly): {first[:80]}", "--what", what, "--priority", "2"].run(retcode=None)
+        say("tsan: opened a roadmap item for the race")
+    sys.exit(rc)
 
 
 if __name__ == "__main__":

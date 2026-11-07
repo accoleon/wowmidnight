@@ -48,6 +48,16 @@ if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; 
     "notify": '#!/bin/bash\necho "notify $*" >> "$NOTIFY"\n',
     "guard": '#!/bin/bash\nif [ -e "$T/guardfail" ]; then echo "${@: -1} is in flight: a fake stack is up" >&2; exit 1; fi\necho "${@: -1}"\n',
     "usage": '#!/bin/bash\necho \'{"route": "sonnet", "reason": "fake"}\'\n',
+    # tools/tsan/tsan: `needs` = the diff adds a THREADS* file; `gate` fails while the bots tree holds RACE.
+    "tsan": '''#!/bin/bash
+if [ "$1" = needs ]; then
+    git -C "$SRC" diff --name-only "$3..$5" | grep -q '^THREADS' && { echo "tsan: needs the gate: THREADS"; exit 0; }
+    echo "tsan: no shared state"; exit 1
+fi
+echo "tsan gate $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+[ -e "$SRC/RACE" ] && { echo "tsan: race in the bot framework: RACE"; exit 1; }
+exit 0
+''',
 }
 
 
@@ -74,7 +84,7 @@ class Scenario:
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"),
             WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
             WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
-            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
+            WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_TSAN_CMD=str(t / "bin/tsan"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
             GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
         self.env.pop("WOW_LANDING_LOCK_HELD", None)
@@ -330,6 +340,37 @@ def rollback_bisect():
     s.done()
 
 
+def tsan_batch():
+    s = Scenario("tsan")
+    s.item(1, {"a.txt": "a\n"})
+    s.item(2, {"THREADS_b": "b\n"})
+    s.item(3, {"c.txt": "c\n"})
+    for n in (1, 2, 3):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.drain()
+    expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, [s.qstate(n) for n in (1, 2, 3)])
+    expect(len(s.lines("tsan gate")) == 1, f"one gate run for the batch: {s.lines('tsan gate')}")
+    # a batch that changes no shared state runs no gate
+    s.item(4, {"d.txt": "d\n"})
+    expect(s.add(4).returncode == 0, "add 4")
+    s.drain()
+    expect(s.qstate(4) == "landed" and len(s.lines("tsan gate")) == 1, ("no gate", s.lines("tsan gate")))
+    # a failing batch is replayed head by head: the racing head fails, the others land
+    s.item(5, {"THREADS_e": "e\n", "RACE": "x\n"})
+    s.item(6, {"THREADS_f": "f\n"})
+    s.item(7, {"g.txt": "g\n"})
+    for n in (5, 6, 7):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    s.drain()
+    expect([s.qstate(n) for n in (5, 6, 7)] == ["failed", "landed", "landed"], [s.qstate(n) for n in (5, 6, 7)])
+    expect(len(s.lines("tsan gate")) == 4, f"batch + head 5 + head 6: {s.lines('tsan gate')}")
+    files = s.bots_files()
+    expect({"THREADS_f", "g.txt"} <= files and "RACE" not in files, files)
+    expect("race in the bot framework" in s.rm("queue", "log", "5").stdout, "gate output not in the head log")
+    expect(s.lifecycle(5) == "ready-for-review", s.lifecycle(5))
+    s.done()
+
+
 def daemon():
     """Item 736: `queue add` starts the daemon, gets the gate's refusal back synchronously, an add during a landing
     lands in the next batch, an orphaned `landing` row is failed, and the daemon exits after its grace."""
@@ -440,7 +481,7 @@ def schema_hold():
 
 
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("daemon", daemon)]
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("daemon", daemon)]
 
 
 def main():

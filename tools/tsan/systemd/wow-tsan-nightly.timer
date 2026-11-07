@@ -1,0 +1,9 @@
+[Unit]
+Description=Nightly ThreadSanitizer run on the bots tip
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

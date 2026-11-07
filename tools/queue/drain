@@ -113,6 +113,9 @@ class Drain:
         self.publish_cmd = argv_of("WOW_QUEUE_PUBLISH_CMD", self.work + ["publish"])
         self.promote_cmd = argv_of("WOW_QUEUE_PROMOTE_CMD", self.work + ["promote", "--no-build"])
         self.build_cmd = argv_of("WOW_QUEUE_BUILD_CMD", [str(ROOT / "build-trinitycore.sh")])
+        # The batch's ThreadSanitizer gate (tools/tsan/tsan); none for a SRC that is not the tree it builds.
+        real = self.src.resolve() == (ROOT / "trinitycore").resolve()
+        self.tsan = argv_of("WOW_QUEUE_TSAN_CMD", [str(ROOT / "tools/tsan/tsan")] if real else [])
         self.watch_cmd = argv_of("WOW_QUEUE_WATCH_CMD", [str(ROOT / "tools/framework/framework"), "promotion", "watch"])
         self.docker = argv_of("WOW_QUEUE_DOCKER", ["docker"])
         self.compose_file = os.environ.get("WOW_QUEUE_COMPOSE_FILE") or str(ROOT / "docker-compose.yml")
@@ -277,16 +280,15 @@ class Drain:
                 self.fail_head(h, f"branch {h['branch']} moved after approval ({h['sha'][:12]})")
                 continue
             self.rm("transit", "begin", str(h["num"]), "--to", "integrating", "--pid", str(os.getpid()))
-            why = self.integrate_one(h)
+            why = self.integrate_one(h, tsan=False)
             if why:
                 # The guards refuse before any cherry-pick; only a failed pick is a conflict (item 664).
                 refused = [l.split("guards: blocked - ", 1)[1] for l in why.splitlines() if l.startswith("guards: blocked - ")]
-                races = "the ThreadSanitizer gate failed" in why
-                self.fail_head(h, f"guard refused: {'; '.join(refused)}" if refused
-                               else "ThreadSanitizer race in the bot framework" if races else "replay conflict", why)
+                self.fail_head(h, f"guard refused: {'; '.join(refused)}" if refused else "replay conflict", why)
                 continue
             self.say(f"item {h['num']}: replayed onto {self.branch}", h["num"])
             integrated.append(h)
+        integrated = self.tsan_batch(integrated, pre)
         if not integrated:
             if self.dirty_bots:
                 self.publish()
@@ -337,6 +339,52 @@ class Drain:
         for h in good:
             self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"queue batch {self.batch}, bots {post[:12]}")
             self.land_head(h, f"promoted, bots {post[:12]}")
+        return good
+
+    # ---- the ThreadSanitizer gate, once per batch
+    def tsan_needed(self, base, tip):
+        """-> True when base..tip changes shared state (`tsan needs`); False without a gate to run."""
+        if not self.tsan:
+            return False
+        rc, out = sh(self.tsan + ["needs", "--base", base, "--tip", tip, "--repo", str(self.src)], cwd=str(ROOT))
+        self.say(out.strip().splitlines()[0] if out.strip() else f"tsan needs: rc {rc}")
+        return rc == 0
+
+    def tsan_gate(self):
+        """-> None on a pass, else the gate's output."""
+        rc, out = sh(self.tsan + ["gate", "--rev", self.tip(self.branch)], cwd=str(ROOT))
+        return None if rc == 0 else f"tsan gate rc {rc}\n{out}"
+
+    def tsan_batch(self, heads, pre):
+        """One gate run on the batch tip when the batch changes shared state. On a failure the heads are replayed
+        again one at a time from `pre`, the gate running after each head that needs it: the first failing head
+        fails, bots goes back to before it, and the replay goes on with the rest. -> the heads that passed."""
+        if not heads or not self.tsan_needed(pre, self.tip(self.branch)):
+            return heads
+        self.say(f"tsan: gate on the batch tip {self.tip(self.branch)[:12]}")
+        why = self.tsan_gate()
+        if why is None:
+            return heads
+        if len(heads) == 1:
+            self.restore_bots(pre)
+            self.fail_head(heads[0], "ThreadSanitizer race in the bot framework", why)
+            return []
+        self.say("tsan: the batch failed - replaying it head by head")
+        self.restore_bots(pre)
+        good = []
+        for h in heads:
+            before = self.tip(self.branch)
+            replay = self.integrate_one(h, tsan=False)
+            if replay:
+                self.fail_head(h, "replay conflict", replay)
+                continue
+            if self.tsan_needed(before, self.tip(self.branch)):
+                why = self.tsan_gate()
+                if why:
+                    self.restore_bots(before)
+                    self.fail_head(h, "ThreadSanitizer race in the bot framework", why)
+                    continue
+            good.append(h)
         return good
 
     def settle_split(self, heads, pre):
