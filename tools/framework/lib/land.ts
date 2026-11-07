@@ -15,22 +15,21 @@
  * `--what` also rewrites the item's `what`.
  *
  * The caller holds the landing lock (`framework.ts` re-execs under `tools/lib/landing_lock.py`), so the
- * nested `isolate remove` inherits it rather than waiting on itself.
+ * nested `isolate remove` inherits it rather than waiting on itself. The isolate and roadmap CLIs are the main
+ * checkout's: a copy run from inside the worktree being landed loses its own files at `isolate remove`.
  */
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
 import { DIR, MAIN, PREFIX, SLUG, findWorktree, git, isIntegrated, parseWorktrees } from "../../isolate/isolate.ts";
 
-const ISOLATE = resolve(import.meta.dir, "..", "..", "isolate", "isolate.ts");
-const ROADMAP = resolve(import.meta.dir, "..", "..", "roadmap", "roadmap");
 
 export type LandOpts = { name: string; item: string; evidence: string; what?: string; lifecycle?: string };
 export type LandResult = { code: number; line: string };
 
 function run(cmd: string, args: string[], cwd: string): { code: number; out: string; err: string } {
   const r = spawnSync(cmd, args, { cwd, encoding: "utf8", env: process.env });
-  return { code: r.status ?? 1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+  return { code: r.status ?? 1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() || (r.error?.message ?? "") };
 }
 
 /** The first non-empty line of a failed step's output, for the one-line report. */
@@ -78,11 +77,12 @@ export function parseLandArgs(argv: string[]): LandOpts | string {
 }
 
 export function land(o: LandOpts, cwd: string): LandResult {
-  const roadmap = process.env.WOW_ROADMAP_CMD ?? ROADMAP;
   const tag = `land ${o.name}`;
   const fail = (line: string): LandResult => ({ code: 1, line: `${tag}: FAILED ${line}` });
   const root = mainCheckout(cwd);
   if (!root) return fail("at preflight: not inside a git repository; nothing changed");
+  const roadmap = process.env.WOW_ROADMAP_CMD ?? `${root}/tools/roadmap/roadmap`;
+  const isolate = process.env.WOW_ISOLATE_CLI ?? `${root}/tools/isolate/isolate.ts`;
   const branch = `${PREFIX}${o.name}`;
 
   // Preflight: every gate before the first write.
@@ -115,7 +115,7 @@ export function land(o: LandOpts, cwd: string): LandResult {
   }
 
   // 2. reap the worktree and its branch
-  const rm = run(process.execPath, [ISOLATE, "remove", o.name], root);
+  const rm = run(process.execPath, [isolate, "remove", o.name], root);
   if (rm.code !== 0) {
     return fail(`at isolate remove (${merged}): ${firstLine(rm.err, rm.out)}; left: \`tools/isolate/isolate remove ${o.name}\`, then the roadmap record`);
   }

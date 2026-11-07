@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const CLI = resolve(import.meta.dir, "..", "framework.ts");
+const ISOLATE = resolve(import.meta.dir, "..", "..", "isolate", "isolate.ts");
 const dirs: string[] = [];
 afterEach(() => {
   for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
@@ -56,7 +57,7 @@ function fixture(roadmapFails = ""): Fx {
 }
 
 function land(fx: Fx, ...args: string[]) {
-  const env = { ...process.env, WOW_ROADMAP_CMD: fx.roadmap, WOW_LANDING_LOCK: fx.lock };
+  const env = { ...process.env, WOW_ROADMAP_CMD: fx.roadmap, WOW_LANDING_LOCK: fx.lock, WOW_ISOLATE_CLI: ISOLATE };
   delete env.WOW_LANDING_LOCK_HELD;
   const r = spawnSync(process.execPath, [CLI, "land", ...args], { cwd: fx.repo, encoding: "utf8", env });
   return { code: r.status ?? -1, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
@@ -154,6 +155,15 @@ describe("framework land", () => {
     expect(r.code).toBe(0);
     expect(r.out).toMatch(/^land demo: tooling\/demo \w+ already in main; worktree removed; item 7 -> verified$/);
     expect(git(fx.repo, "rev-parse", "main")).toBe(head);
+  });
+
+  test("a missing roadmap CLI is named, not '(no output)'", () => {
+    const fx = fixture();
+    const env = { ...process.env, WOW_ROADMAP_CMD: join(fx.repo, "gone"), WOW_LANDING_LOCK: fx.lock, WOW_ISOLATE_CLI: ISOLATE };
+    delete env.WOW_LANDING_LOCK_HELD;
+    const r = spawnSync(process.execPath, [CLI, "land", "demo", "--item", "7", "--evidence", "E"], { cwd: fx.repo, encoding: "utf8", env });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("ENOENT");
   });
 
   test("usage errors exit 2", () => {
