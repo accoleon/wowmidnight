@@ -6,6 +6,7 @@
  * Drives `decide()` directly (no session, no model) over the command shapes each rule exists for.
  */
 import { decide, render, type HookInput } from "../claude-pretooluse.ts";
+import { NUDGE_AFTER, dbCallsIn, runKey } from "../observe-db-nudge.ts";
 
 const ROOT = process.cwd();
 let failed = 0;
@@ -105,6 +106,55 @@ check("slice-guard: wow_slice characters INSERT", bash(SLICE_DB, "wow_slice"), "
 check("slice-guard: main session same command", bash(SLICE_DB), "allow");
 check("slice-guard: wow_slice sleep 90", bash("sleep 90", "wow_slice"), "deny");
 check("slice-guard: wow_slice sleep 30", bash("sleep 30", "wow_slice"), "allow");
+
+// observe nudge: a wow_slice run's single `observe <slice> db` calls past NUDGE_AFTER get a warning, never a refusal
+{
+  const counts = new Map<string, number>();
+  const counter = (k: string, n: number) => { counts.set(k, (counts.get(k) ?? 0) + n); return counts.get(k)!; };
+  const db = (agent_id: string, command = 'tools/observe/observe s1 db "SELECT 1"', agent_type = "wow_slice"): string => {
+    const d = decide({ cwd: ROOT, tool_name: "Bash", tool_input: { command }, agent_type, agent_id }, ROOT, undefined, () => [], counter);
+    return d === undefined ? "allow" : "deny" in d ? "deny" : "context";
+  };
+  const seq = Array.from({ length: NUDGE_AFTER + 6 }, () => db("runA"));
+  const want = seq.map((_, i) => (i + 1 === NUDGE_AFTER + 1 || i + 1 === NUDGE_AFTER + 6 ? "context" : "allow"));
+  const ok = JSON.stringify(seq) === JSON.stringify(want);
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"} nudge: first on db call ${NUDGE_AFTER + 1}, then every 5th (${seq.join(",")})`);
+  const iso = db("runB");
+  if (iso !== "allow") failed++;
+  console.log(`${iso === "allow" ? "ok  " : "FAIL"} nudge: counted per run (agent_id)`);
+  const before = counts.get("runC") ?? 0;
+  db("runC", "tools/observe/observe s1 check docs/evidence/x/a.check");
+  db("runC", 'tools/observe/observe s1 db "SELECT 1"', "wow_tooling");
+  db("runC", 'grep -n "observe s1 db" notes.md');
+  const notCounted = (counts.get("runC") ?? 0) === before;
+  if (!notCounted) failed++;
+  console.log(`${notCounted ? "ok  " : "FAIL"} nudge: check, other agents and quoted text are not counted`);
+  const deny = db("runA", SLICE_DB);
+  if (deny !== "deny") failed++;
+  console.log(`${deny === "deny" ? "ok  " : "FAIL"} nudge: a slice-rule refusal still wins`);
+}
+for (const [cmd, n] of [
+  ['tools/observe/observe s1 db "SELECT 1"', 1],
+  ['observe s1 db "a" && tools/observe/observe s1 db world "b"', 2],
+  ['for g in 1 2; do tools/observe/observe s1 db "x"; done', 1],
+  ["tools/observe/observe s1 logs --grep db", 0],
+  ["tools/observe/observe s1 check f.check", 0],
+] as [string, number][]) {
+  const { executableText } = await import("../claude-pretooluse.ts");
+  const got = dbCallsIn(executableText(cmd));
+  if (got !== n) failed++;
+  console.log(`${got === n ? "ok  " : "FAIL"} nudge: dbCallsIn ${JSON.stringify(cmd)} = ${got} (want ${n})`);
+}
+if (runKey(undefined, "sess", "wow_slice") !== "sess-wow_slice" || runKey("a/b", "s", "x") !== "a_b") {
+  failed++;
+  console.log("FAIL nudge: runKey");
+}
+const ctx = JSON.parse(render({ context: "y" }));
+if (ctx.hookSpecificOutput?.additionalContext !== "y" || ctx.hookSpecificOutput?.permissionDecision) {
+  failed++;
+  console.log("FAIL render context shape");
+}
 
 // output shape
 const out = JSON.parse(render({ deny: "x" }));
