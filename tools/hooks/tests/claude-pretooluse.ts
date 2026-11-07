@@ -11,7 +11,7 @@ const ROOT = process.cwd();
 let failed = 0;
 
 function check(name: string, input: HookInput, want: "allow" | "deny" | "context"): void {
-  const d = decide({ cwd: ROOT, ...input }, ROOT);
+  const d = decide({ cwd: ROOT, ...input }, ROOT, undefined, undefined, () => ({ cap: 3, held: 0, running: [] }));
   const got = d === undefined ? "allow" : "deny" in d ? "deny" : "context";
   const ok = got === want;
   if (!ok) failed++;
