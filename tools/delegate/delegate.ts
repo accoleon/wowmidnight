@@ -5,7 +5,7 @@
  * through Bash (`run_in_background: true`), so the agent's ~150 model calls are billed to the pi
  * provider and the calling session reads one report, not the transcript.
  *
- *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--idle-min N] [--cwd DIR] [--item N] "<task>"
+ *   tools/delegate/delegate <agent> [--model M] [--thinking L] [--effort L] [--idle-min N] [--cwd DIR] [--item N] "<task>"
  *   tools/delegate/delegate <agent> … -            (the task on stdin)
  *   tools/delegate/delegate --route claude --item N <agent>   (no task argument: the task is `roadmap brief show N`)
  *
@@ -215,10 +215,14 @@ export function claudeRoute(model: string): string {
   return m ? m[0] : "other";
 }
 
+/** The `claude --effort` levels. */
+export const EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"];
+
 /** `claude -p` argv for one background run (the prompt is the last argument). */
-export function claudeArgs(agent: string, model: string | undefined, item: number, roadmap?: string): string[] {
+export function claudeArgs(agent: string, model: string | undefined, item: number, roadmap?: string, effort?: string): string[] {
   const a = ["-p", "--agent", agent, "--output-format", "stream-json", "--verbose", "--permission-mode", "bypassPermissions"];
   if (model) a.push("--model", model);
+  if (effort) a.push("--effort", effort);
   a.push(claudePrompt(item, roadmap));
   return a;
 }
@@ -492,7 +496,7 @@ function refuseEarly(item: number, why: string): number {
   return 2;
 }
 
-async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, idleMin: number): Promise<number> {
+async function mainClaude(agentName: string, item: number, model: string | undefined, cwd: string, idleMin: number, effort?: string): Promise<number> {
   const file = join(ROOT, ".claude/agents", `${agentName}.md`);
   if (!existsSync(file)) {
     console.error(`delegate: no agent ${file}`);
@@ -530,7 +534,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
   let endTimer: ReturnType<typeof setTimeout> | undefined;
   const res = await superviseProcess({
     command: "claude",
-    args: claudeArgs(agentName, useModel, item, join(ROOT, "tools/roadmap/roadmap")),
+    args: claudeArgs(agentName, useModel, item, join(ROOT, "tools/roadmap/roadmap"), effort),
     cwd,
     env: {
       ...process.env, CLAUDE_CONFIG_DIR: join(homedir(), CLAUDE_CONFIG_SUBDIR), CLAUDE_CODE_SHELL_PREFIX: join(ROOT, "tools/delegate/stdin-null"),
@@ -611,7 +615,7 @@ async function mainClaude(agentName: string, item: number, model: string | undef
 }
 
 async function main(argv: string[]): Promise<number> {
-  let model: string | undefined, thinking: string | undefined, cwd = ROOT;
+  let model: string | undefined, thinking: string | undefined, effort: string | undefined, cwd = ROOT;
   let item: number | undefined, route = "pi", idleMin = IDLE_KILL_MIN;
   const pos: string[] = [];
   for (let i = 0; i < argv.length; i++) {
@@ -619,6 +623,7 @@ async function main(argv: string[]): Promise<number> {
     if (a === "-h" || a === "--help") usage(0);
     else if (a === "--model") model = argv[++i];
     else if (a === "--thinking") thinking = argv[++i];
+    else if (a === "--effort") effort = argv[++i];
     else if (a === "--cwd") cwd = resolve(argv[++i]);
     else if (a === "--idle-min") idleMin = Number(argv[++i]);
     else if (a === "--item") item = Number(argv[++i]);
@@ -626,13 +631,21 @@ async function main(argv: string[]): Promise<number> {
     else pos.push(a);
   }
   if (route !== "pi" && route !== "claude") usage(2);
+  if (effort !== undefined && !EFFORT_LEVELS.includes(effort)) {
+    console.error(`delegate: --effort ${effort} is not one of ${EFFORT_LEVELS.join("|")}`);
+    return 2;
+  }
+  if (effort !== undefined && route !== "claude") {
+    console.error("delegate: --effort applies to --route claude only (the pi route uses --thinking); refusing");
+    return 2;
+  }
   if (route === "claude") {
     const bad = claudeUsageError(item, pos);
     if (bad || !Number.isInteger(item) || (item as number) <= 0 || !(idleMin > 0)) {
       console.error(`delegate: ${bad ?? "bad --item / --idle-min"}`);
       return 2;
     }
-    return mainClaude(pos[0], item as number, model, cwd, idleMin);
+    return mainClaude(pos[0], item as number, model, cwd, idleMin, effort);
   }
   if (pos.length !== 2 || !(idleMin > 0) || (item !== undefined && !(Number.isInteger(item) && item > 0))) usage(2);
   const [agentName, taskArg] = pos;
