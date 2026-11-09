@@ -86,7 +86,7 @@ A, H = 6130900294268439629, 12261800583900083122
 
 
 class ExemptTest(unittest.TestCase):
-    """Item 585: a P the core never makes the character wait for is exempt."""
+    """Item 585: a P no character that can take Q can take is exempt (the bot skips Q as a variant)."""
 
     def cls(self, q_races, p_races, **kw):
         return qp.classify_row(row(1, 2, q_races=q_races, p_races=p_races, **kw))

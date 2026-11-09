@@ -16,16 +16,17 @@ prerequisite P arrives `via` prev or next. Per (Q,P) the first matching class wi
   breadcrumb     P's addon BreadcrumbForQuestId>0, or P's title starts "Hero's Call"/"Warchief's Command"
   exclusive_sibling  P shares a positive ExclusiveGroup with a breadcrumb B for Q: taking B locks P out,
                  so Q is gated forever once B's own gate is cleared (item 612)
-  exempt         the core never makes the bot wait for P (see below)
+  exempt         no character that can take Q can take P: a bot skips Q as a variant (see below)
   class_gated    P has AllowableClasses<>0
   upstream_fail  P is a step of the same guide and has an unfixed ledger row
   unexplained    P is a step of the same guide with no ledger row (item 585's set)
   other_guide    P is a step of some other guide
   unguided       P is in no guide
 
-exempt (Player::SatisfyQuestPreviousQuest / SatisfyQuestDependentPreviousQuests): the core treats a P the
-character's race can never be offered as satisfied (via next: ignored). The ledger head has no single race,
-so faction sides are used: a quest's side set comes from its quest_template.AllowableRaces (Alliance mask
+exempt: the core gates Q on P as written (Player::SatisfyQuestPreviousQuest /
+SatisfyQuestDependentPreviousQuests), so a character whose race can never be offered P is refused Q. The bot
+skips such a Q as another race's variant, with no ledger row (BotQuestMgr NeverOfferedPrerequisiteHead), so
+an exempt row is one written before that rule. The ledger head has no single race, so faction sides are used: a quest's side set comes from its quest_template.AllowableRaces (Alliance mask
 6130900294268439629, Horde 12261800583900083122; 0, -1, all bits or any bit outside both masks = both
 sides). P is exempt when its sides and Q's sides do not meet: no character that can take Q can take P. A
 P on one side of a two-sided Q is not exempt (that side's characters wait for it). In the per-head totals
