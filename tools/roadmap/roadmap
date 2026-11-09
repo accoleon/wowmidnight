@@ -812,7 +812,7 @@ def event_snapshot(con):
             for num, rec in snap["items"].items():
                 rec["depends_on"] = ",".join(deps.get(num, []))
     if _has_table(con, "item_dispatch"):
-        for row in con.execute("SELECT " + ",".join(DISPATCH_FIELDS) + " FROM item_dispatch"):
+        for row in con.execute("SELECT " + _dispatch_columns(con) + " FROM item_dispatch"):
             snap["dispatch"][row[0]] = dict(zip(DISPATCH_FIELDS[1:], tuple(row)[1:]))
     for key, table in (("brief", "item_briefs"), ("vplan", "item_verify_plans")):
         if _has_table(con, table):
@@ -2827,6 +2827,13 @@ def _pid_alive(row):
     return start is not None and (row.get("pid_start") is None or start == row["pid_start"])
 
 
+def _dispatch_columns(con):
+    """DISPATCH_FIELDS as a select list; a column an older master lacks (effort before schema 16) reads as NULL,
+    because a read never upgrades the master."""
+    have = {r[1] for r in con.execute("PRAGMA table_info(item_dispatch)")}
+    return ",".join(f if f in have else f"NULL AS {f}" for f in DISPATCH_FIELDS)
+
+
 def read_dispatch(root):
     """The dispatch rows by num; [] for a pre-schema-8 master."""
     con = connect_db(db_path(root))
@@ -2834,7 +2841,7 @@ def read_dispatch(root):
         if con.execute("PRAGMA user_version").fetchone()[0] < 8:
             return []
         return [dict(r) for r in con.execute(
-            "SELECT " + ",".join(DISPATCH_FIELDS) + " FROM item_dispatch ORDER BY num")]
+            "SELECT " + _dispatch_columns(con) + " FROM item_dispatch ORDER BY num")]
     except sqlite3.DatabaseError as exc:
         die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
     finally:

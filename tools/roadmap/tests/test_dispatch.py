@@ -146,6 +146,25 @@ def test_effort_survives_dump_and_import(master, root, cli, tmp_path):
     assert rm.read_dispatch(str(other))[0]["effort"] == "max"
 
 
+def test_a_schema_15_master_reads_effort_as_null_and_a_write_upgrades_it(master, root, cli):
+    import sqlite3
+    master([rec(1, "ready-for-dispatch"), rec(2)], briefs=[brief(), brief(2)], vplans=[PLAN],
+           dispatch=[drow(effort="xhigh")])
+    con = sqlite3.connect(rm.db_path(str(root)))
+    con.execute("ALTER TABLE item_dispatch DROP COLUMN effort")
+    con.execute("PRAGMA user_version = 15")
+    con.commit()
+    con.close()
+    (row,) = rm.read_dispatch(str(root))   # a read never upgrades the master
+    assert row["effort"] is None
+    assert cli("dispatch", "status", 1)[0] == 0 and cli("dump")[0] == 0
+    assert cli("dispatch", "ready", 2, "--agent", "wow_slice", "--model", "opus", "--effort", "xhigh")[0] == 0
+    con = sqlite3.connect(rm.db_path(str(root)))
+    assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION
+    con.close()
+    assert {r["num"]: r["effort"] for r in rm.read_dispatch(str(root))} == {1: None, 2: "xhigh"}
+
+
 def test_launch_refuses_when_not_ready_stale_capped_or_over_quota(master, root, cli, stub_delegate, monkeypatch):
     master([rec(1)], briefs=[brief()], vplans=[PLAN])
     assert "is not ready" in cli("dispatch", "launch", 1)[2]
