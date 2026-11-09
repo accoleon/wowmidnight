@@ -661,13 +661,13 @@ cmd_new() {
     # A name is one-shot per branch, and `rm` keeps a branch whose work never reached `bots` - so a
     # second slice under the same name used to die here (26 of 117 `new` calls, 22%, measured
     # 2026-10-01), costing a second spawn plus a hand `git branch -D`. Now:
-    #   * branch already contained in `bots` -> it carries no work of its own; drop the stale ref
-    #     (lossless) and start fresh;
+    #   * branch already contained in `bots` (ancestry or patch-id: branch_in_bots) -> it carries no
+    #     work of its own; drop the stale ref (lossless) and start fresh;
     #   * branch with work not in `bots`     -> REUSE it (the default): the slice agent's earlier run
     #     left real commits, and continuing them is exactly what the name means. `--fresh` dies.
     git -C "$TREE" worktree prune
     if git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch"; then
-        if git -C "$TREE" merge-base --is-ancestor "$branch" bots 2>/dev/null; then
+        if branch_in_bots "$branch"; then
             git -C "$TREE" branch -D "$branch" >/dev/null 2>&1 \
                 || die "branch '$branch' is already in bots but could not be dropped (checked out elsewhere?)"
             info "branch '$branch' was already integrated into bots - recreating it fresh"
@@ -1523,6 +1523,19 @@ worktree_dirty() { # worktree_dirty <stack-dir>
     [ -n "$(git -C "$1/tree" status --porcelain 2>/dev/null || true)" ]
 }
 
+# branch_in_bots <branch>: true when the branch carries no work `bots` lacks. Either it is an ancestor
+# of `bots`, or every commit on it that `bots` cannot reach is already in `bots` by patch-id: the queue
+# and `work.sh integrate` replay a slice's commits onto `bots` under new hashes, so ancestry alone
+# reports a landed branch as un-integrated. A merge commit has no patch-id (git cherry skips it, and it
+# can hold a conflict resolution), so a branch with one counts as un-integrated.
+branch_in_bots() {
+    local br="$1" cherry
+    git -C "$TREE" merge-base --is-ancestor "$br" bots 2>/dev/null && return 0
+    [ -z "$(git -C "$TREE" rev-list --merges "bots..$br" 2>/dev/null)" ] || return 1
+    cherry="$(git -C "$TREE" cherry bots "$br" 2>/dev/null)" || return 1
+    [ -n "$cherry" ] && ! grep -q '^+' <<<"$cherry"
+}
+
 # ---------------------------------------------------------------------------
 # The hold marker (roadmap item 430): `hold <name> [reason]` writes <dir>/.hold so the sweeps leave
 # the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
@@ -1728,8 +1741,8 @@ cmd_rm() {
         # Keep the commits if the branch is not merged anywhere: the slice's work
         # is the point of the stack, so only delete a branch already integrated - or one the caller
         # explicitly gives up with --drop-branch (there is no silent data loss).
-        if git -C "$TREE" merge-base --is-ancestor "$br" bots 2>/dev/null; then
-            git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (already in bots)"
+        if branch_in_bots "$br"; then
+            git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (already in bots, by ancestry or patch-id)"
         elif [ "$drop_branch" = 1 ]; then
             git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (--drop-branch; its un-integrated commits are gone)"
         else
