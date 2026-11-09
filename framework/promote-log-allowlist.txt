@@ -41,9 +41,6 @@ BotTravelMgr: planner predicate '(ui_map|area_poi|valid_dhs_map|achievement_crit
 # Bots.log problem ledger, logged on purpose (read with the bot problem tooling, not by the watch).
 ^Quest defect \(quest [0-9]+, reason [a-z_]+, kind
 ^Bot '[^']+' \[stuck\] 
-# TEMPORARY - item 659 (item 625 follow-up): MoveSpline.cpp TC_LOG_ERROR, a spline launched to the unit's own
-# position (1 live hit at the 2026-10-17 boot). NOT benign: item 659 finds the caller and REMOVES this line.
-MoveSpline::init_spline: zero length spline, wrong input data\?
 # A human client (account 1) sends opcodes / RPC calls upstream TrinityCore does not implement yet (item 702
 # promote, 2026-10-18: landing page shipments, tradeskill NPC, currency transfer log, ResourcesService) - upstream gaps.
 Received not handled opcode \[CMSG_[A-Z0-9_]+ 
