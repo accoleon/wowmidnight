@@ -146,4 +146,4 @@ def test_schema_14_upgrades_to_15_and_takes_auto_verify_failed(master, root, cli
     assert cli("verify", 1, "--auto", "--fail", "-m", "judge said FAIL")[0] == 0
     assert items(root)[1]["lifecycle"] == "auto-verify-failed"
     with sqlite3.connect(root / rm.MASTER_REL) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 15
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION

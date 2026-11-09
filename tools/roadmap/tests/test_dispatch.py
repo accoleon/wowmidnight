@@ -109,6 +109,62 @@ def test_launch_runs_the_delegate_with_the_item_model_and_agent(master, root, cl
     assert row["pid"] and row["log"] and lifecycle(root) == "running"
 
 
+def test_launch_passes_the_effort_to_the_delegate_only_when_set(master, root, cli, stub_delegate):
+    master([rec(1)], briefs=[brief()], vplans=[PLAN])
+    rc, out, err = cli("dispatch", "ready", 1, "--agent", "wow_slice", "--model", "sonnet", "--effort", "xhigh")
+    assert rc == 0, err
+    assert "effort xhigh" in out
+    (row,) = rm.read_dispatch(str(root))
+    assert row["effort"] == "xhigh"
+    assert "effort xhigh" in cli("dispatch", "status", 1)[1]
+    rc, out, err = cli("dispatch", "launch", 1)
+    assert rc == 0 and "effort xhigh" in out, err
+    for _ in range(100):
+        if stub_delegate.exists():
+            break
+        time.sleep(0.05)
+    assert stub_delegate.read_text() == "--route claude --item 1 --model sonnet --effort xhigh wow_slice"
+
+
+def test_ready_without_effort_leaves_it_unset_and_rejects_an_unknown_level(master, root, cli):
+    master([rec(1)], briefs=[brief()], vplans=[PLAN])
+    assert cli("dispatch", "ready", 1, "--agent", "wow_slice", "--model", "sonnet", "--effort", "bogus")[0] == 2
+    assert cli("dispatch", "ready", 1, "--agent", "wow_slice", "--model", "sonnet")[0] == 0
+    (row,) = rm.read_dispatch(str(root))
+    assert row["effort"] is None
+
+
+def test_effort_survives_dump_and_import(master, root, cli, tmp_path):
+    master([rec(1, "ready-for-dispatch")], briefs=[brief()], vplans=[PLAN], dispatch=[drow(effort="max")])
+    rc, dump, _ = cli("dump")
+    assert rc == 0 and '"effort": "max"' in dump
+    f = tmp_path / "d.jsonl"
+    f.write_text(dump)
+    other = tmp_path / "other"
+    other.mkdir()
+    assert subprocess.run([sys.executable, rm.__file__, "--root", str(other), "import", str(f)]).returncode == 0
+    assert rm.read_dispatch(str(other))[0]["effort"] == "max"
+
+
+def test_a_schema_15_master_reads_effort_as_null_and_a_write_upgrades_it(master, root, cli):
+    import sqlite3
+    master([rec(1, "ready-for-dispatch"), rec(2)], briefs=[brief(), brief(2)], vplans=[PLAN],
+           dispatch=[drow(effort="xhigh")])
+    con = sqlite3.connect(rm.db_path(str(root)))
+    con.execute("ALTER TABLE item_dispatch DROP COLUMN effort")
+    con.execute("PRAGMA user_version = 15")
+    con.commit()
+    con.close()
+    (row,) = rm.read_dispatch(str(root))   # a read never upgrades the master
+    assert row["effort"] is None
+    assert cli("dispatch", "status", 1)[0] == 0 and cli("dump")[0] == 0
+    assert cli("dispatch", "ready", 2, "--agent", "wow_slice", "--model", "opus", "--effort", "xhigh")[0] == 0
+    con = sqlite3.connect(rm.db_path(str(root)))
+    assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION
+    con.close()
+    assert {r["num"]: r["effort"] for r in rm.read_dispatch(str(root))} == {1: None, 2: "xhigh"}
+
+
 def test_launch_refuses_when_not_ready_stale_capped_or_over_quota(master, root, cli, stub_delegate, monkeypatch):
     master([rec(1)], briefs=[brief()], vplans=[PLAN])
     assert "is not ready" in cli("dispatch", "launch", 1)[2]

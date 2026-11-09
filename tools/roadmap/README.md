@@ -150,7 +150,7 @@ that reads the brief and writes a hand-back rev (`--source handback`).
 ## Dispatch
 
 `item_dispatch` is the fire-and-forget state beside the lifecycle (`docs/roadmap-format.md`). The commands:
-`dispatch ready N --agent {wow_tooling,wow_slice} --model M` (needs a passing brief), `dispatch status [N] [--json|--line]`,
+`dispatch ready N --agent {wow_tooling,wow_slice} --model M [--effort {low,medium,high,xhigh,max}]` (needs a passing brief; the effort reaches the run's `claude --effort` at launch), `dispatch status [N] [--json|--line]`,
 `dispatch launch N [--force]` (what the human's `/dispatch N` runs; detached, returns at once), `dispatch end N --exit CODE
 [--error T]` (called by `delegate`), `dispatch clear N`, `dispatch prompt-context` (the UserPromptSubmit hook line).
 Each transition also moves the lifecycle; `--fields …,dispatch` prints the row's state.

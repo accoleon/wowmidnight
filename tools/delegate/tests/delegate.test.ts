@@ -15,6 +15,13 @@ describe("claude route", () => {
     expect(claudeArgs("wow_slice", undefined, 1)).not.toContain("--model");
   });
 
+  test("effort goes before the prompt; none means no flag", () => {
+    const a = claudeArgs("wow_tooling", "opus", 983, undefined, "xhigh");
+    expect(a.slice(-3, -1)).toEqual(["--effort", "xhigh"]);
+    expect(a[a.length - 1]).toBe(claudePrompt(983));
+    expect(claudeArgs("wow_tooling", "opus", 983)).not.toContain("--effort");
+  });
+
   test("fixed prompt names the brief commands", () => {
     const p = claudePrompt(572);
     expect(p).toContain("roadmap brief show 572");

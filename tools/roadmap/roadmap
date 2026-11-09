@@ -184,7 +184,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 15   # 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 16   # 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -267,14 +267,15 @@ BRIEFS_STATEMENTS = (
 # inside) the roadmap lifecycle: ready -> running -> review | failed; `dispatch clear` drops the row.
 DISPATCH_STATES = ("ready", "running", "review", "failed")
 DISPATCH_FIELDS = ("num", "state", "brief_rev", "agent", "model", "pid", "pid_start", "log", "worktree",
-                   "ready_at", "started_at", "ended_at", "exit_code", "error", "usage_reading")
+                   "ready_at", "started_at", "ended_at", "exit_code", "error", "usage_reading", "effort")
+DISPATCH_EFFORTS = ("low", "medium", "high", "xhigh", "max")   # `claude --effort` levels; NULL or '' = none
 DISPATCH_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS item_dispatch ("
     " num INTEGER PRIMARY KEY REFERENCES items(num),"
     " state TEXT NOT NULL CHECK (state IN ('ready','running','review','failed')),"
     " brief_rev INTEGER NOT NULL, agent TEXT NOT NULL, model TEXT NOT NULL,"
     " pid INTEGER, pid_start INTEGER, log TEXT, worktree TEXT,"
-    " ready_at TEXT, started_at TEXT, ended_at TEXT, exit_code INTEGER, error TEXT, usage_reading TEXT)",
+    " ready_at TEXT, started_at TEXT, ended_at TEXT, exit_code INTEGER, error TEXT, usage_reading TEXT, effort TEXT)",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
 # Schema 9 (item 602): an item in integrating/promoting is held by the process doing it; the row keeps the
@@ -811,7 +812,7 @@ def event_snapshot(con):
             for num, rec in snap["items"].items():
                 rec["depends_on"] = ",".join(deps.get(num, []))
     if _has_table(con, "item_dispatch"):
-        for row in con.execute("SELECT " + ",".join(DISPATCH_FIELDS) + " FROM item_dispatch"):
+        for row in con.execute("SELECT " + _dispatch_columns(con) + " FROM item_dispatch"):
             snap["dispatch"][row[0]] = dict(zip(DISPATCH_FIELDS[1:], tuple(row)[1:]))
     for key, table in (("brief", "item_briefs"), ("vplan", "item_verify_plans")):
         if _has_table(con, table):
@@ -965,6 +966,7 @@ def parse_stream(text, where=MASTER_REL):
             briefs.append({k: rec[k] for k in BRIEF_FIELDS})
             continue
         if kind == "dispatch":
+            rec.setdefault("effort", None)   # a dump from before schema 16 has no effort
             if set(rec) != set(DISPATCH_FIELDS):
                 raise UsageError(f"{where}:{n}: a dispatch line is {{{', '.join(DISPATCH_FIELDS)}}}")
             if rec["state"] not in DISPATCH_STATES:
@@ -1019,7 +1021,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1088,11 +1090,11 @@ def ensure_schema(con):
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
     columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
     10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`; 12: `item_queue`; 13: the
-    `waiting` lifecycle + ITEMS_TRIGGERS; 14: the `auto-verify-failed` lifecycle); refuse any other version. Returns the version it upgraded from, or None."""
+    `waiting` lifecycle + ITEMS_TRIGGERS; 14: the `auto-verify-failed` lifecycle; 16: `item_dispatch.effort`); refuse any other version. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1117,6 +1119,8 @@ def ensure_schema(con):
                 con.execute(stmt)
             for stmt in DISPATCH_STATEMENTS:   # 7 -> 8: item_dispatch (also sets user_version)
                 con.execute(stmt)
+            if "effort" not in [r[1] for r in con.execute("PRAGMA table_info(item_dispatch)")]:
+                con.execute("ALTER TABLE item_dispatch ADD COLUMN effort TEXT")   # 15 -> 16: the run's effort level
             if version < 9:
                 for stmt in ITEMS_UPGRADE_9 + TRANSIT_STATEMENTS:   # 8 -> 9: the work-stage lifecycles
                     con.execute(stmt)
@@ -2823,6 +2827,13 @@ def _pid_alive(row):
     return start is not None and (row.get("pid_start") is None or start == row["pid_start"])
 
 
+def _dispatch_columns(con):
+    """DISPATCH_FIELDS as a select list; a column an older master lacks (effort before schema 16) reads as NULL,
+    because a read never upgrades the master."""
+    have = {r[1] for r in con.execute("PRAGMA table_info(item_dispatch)")}
+    return ",".join(f if f in have else f"NULL AS {f}" for f in DISPATCH_FIELDS)
+
+
 def read_dispatch(root):
     """The dispatch rows by num; [] for a pre-schema-8 master."""
     con = connect_db(db_path(root))
@@ -2830,7 +2841,7 @@ def read_dispatch(root):
         if con.execute("PRAGMA user_version").fetchone()[0] < 8:
             return []
         return [dict(r) for r in con.execute(
-            "SELECT " + ",".join(DISPATCH_FIELDS) + " FROM item_dispatch ORDER BY num")]
+            "SELECT " + _dispatch_columns(con) + " FROM item_dispatch ORDER BY num")]
     except sqlite3.DatabaseError as exc:
         die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
     finally:
@@ -3005,6 +3016,8 @@ def _dispatch_worktree(root, num):
 
 def _dispatch_line(d):
     bits = [f"item {d['num']}: {d['state']}", f"brief rev {d['brief_rev']}", d["agent"], d["model"]]
+    if d.get("effort"):
+        bits.append(f"effort {d['effort']}")
     if d["state"] in ("running",) and d.get("pid"):
         bits.append(f"pid {d['pid']}")
     if d.get("exit_code") is not None:
@@ -3172,13 +3185,15 @@ def _cmd_dispatch(args):
         try:
             with con:
                 con.execute("DELETE FROM item_dispatch WHERE num = ?", (num,))
-                con.execute("INSERT INTO item_dispatch (num,state,brief_rev,agent,model,ready_at,usage_reading)"
-                            " VALUES (?,?,?,?,?,?,?)",
-                            (num, "ready", brief["rev"], args.agent, args.model, now_ts(), _usage_reading()))
+                con.execute("INSERT INTO item_dispatch (num,state,brief_rev,agent,model,ready_at,usage_reading,effort)"
+                            " VALUES (?,?,?,?,?,?,?,?)",
+                            (num, "ready", brief["rev"], args.agent, args.model, now_ts(), _usage_reading(),
+                             getattr(args, "effort", None) or None))
                 set_lifecycle(con, num, "ready-for-dispatch")
         finally:
             con.close()
-        say(f"dispatch: item {num} ready (brief rev {brief['rev']}, {args.agent}, {args.model}) -> /dispatch {num}")
+        say(f"dispatch: item {num} ready (brief rev {brief['rev']}, {args.agent}, {args.model}"
+        + (f", effort {args.effort}" if getattr(args, "effort", None) else "") + f") -> /dispatch {num}")
         return EXIT_OK
     if op == "clear":
         row = _dispatch_row(_root, num)
@@ -3282,7 +3297,8 @@ def _dispatch_launch(num, force):
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     log = os.path.join(log_dir, f"i{num}-{stamp}.log")
     cmd = _tool_cmd("WOW_DISPATCH_DELEGATE", "tools/delegate/delegate") + [
-        "--route", "claude", "--item", str(num), "--model", row["model"], row["agent"]]
+        "--route", "claude", "--item", str(num), "--model", row["model"]
+    ] + (["--effort", row["effort"]] if row.get("effort") else []) + [row["agent"]]
     if worktree:
         cmd += ["--cwd", worktree]
     env = dict(os.environ, WOW_DISPATCH_ITEM=str(num), ROADMAP_ROOT=_root)
@@ -3302,6 +3318,7 @@ def _dispatch_launch(num, force):
     finally:
         con.close()
     say(f"dispatch: item {num} running (pid {proc.pid}, {row['agent']} {row['model']}"
+        + (f", effort {row['effort']}" if row.get("effort") else "")
         + (f", worktree {worktree}" if worktree else "") + f") log {log}")
     return EXIT_OK
 
@@ -4685,6 +4702,7 @@ def build_parser():
     r.add_argument("num", type=int)
     r.add_argument("--agent", required=True, choices=DISPATCH_AGENTS)
     r.add_argument("--model", required=True)
+    r.add_argument("--effort", choices=DISPATCH_EFFORTS, help="the run's `claude --effort` level (default: claude's own)")
     r.add_argument("--force", action="store_true", help="skip only the run lock (the user's, via `! `; never the ## Prior run check)")
     r.set_defaults(fn=cmd_dispatch)
     r = dsub.add_parser("status", parents=[common], help="one item's dispatch row, or every row")
