@@ -738,10 +738,13 @@ MIN_MAP_SPAWNS = 100
 
 
 def taxi_gap_class(facts, npc, S):
-    """The gap class of a LibTaxi flight master with no spawn (item 699): the map has no content, the npc's
-    template is not a flight master (a spawn alone would not make one), or only the spawn is missing."""
+    """The gap class of a LibTaxi flight master with no spawn (item 699): the map has no content, the row names
+    no npc and none is spawned at the node (item 700), the npc's template is not a flight master (a spawn alone
+    would not make one), or only the spawn is missing."""
     if facts.map_creatures.get(S[0], 0) < MIN_MAP_SPAWNS:
         return "zone-unspawned"
+    if npc is None:
+        return "npc-unknown"
     if not facts.taxi_npcflag.get(npc, 0) & DB.NPCFLAG_FLIGHTMASTER:
         return "template-not-flightmaster"
     return "spawn-missing"
@@ -842,12 +845,14 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
                 drop(why, S, tp)
                 continue
             npc = tp.num("npcid")
-            if npc is None:
+            if npc is None and permissive:
                 drop("flight master row has no npcid", S, tp)
                 continue
             sub = None
             if not permissive:
-                spawns = facts.taxi_spawns.get(npc)
+                # item 700: a row with no npcid (Argus' taxioperator="argusportal" beacons) takes the flight
+                # master spawned at the node, exactly as an npc with no spawn does
+                spawns = facts.taxi_spawns.get(npc) if npc is not None else None
                 near = [] if spawns else facts.flightmasters.near(S[0], S[1], S[2], radii.taxi_sub)
                 if near:
                     # item 699: the world DB spawns a different flight master entry at this node (a phased
@@ -856,7 +861,8 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
                     npc, spawns = near[0][1], [(S[0], S[1], S[2])]
                     stats["taxi_substitute"] += 1
                 if not spawns:
-                    drop("flight master has no spawn in the world DB", S, tp, taxi_gap_class(facts, npc, S))
+                    drop("flight master has no spawn in the world DB" if npc is not None
+                         else "flight master row has no npcid", S, tp, taxi_gap_class(facts, npc, S))
                     continue
                 if not any(m == S[0] and dist(x, y, S[1], S[2]) <= radii.taxi_src for m, x, y in spawns):
                     drop("flight master spawn far from the taxi node", S, tp)
@@ -1480,11 +1486,11 @@ def report_text(summary):
     out += [f"| {name} | {n} |" for name, n in s.get("no_spawn_sections", ())]
     out.append("")
     out.append("## Taxi flight-master substitutes")
-    out.append("A LibTaxi npc with no spawn, served by another flight-master entry spawned at the node (item 699).")
+    out.append("A LibTaxi npc with no spawn, or a row with no npcid, served by a flight-master entry spawned at the node.")
     out.append("")
     out.append("| taxi node | LibTaxi npc | spawned entry | yd |")
     out.append("|---|---|---|---|")
-    out += [f"| {n} | {a} | {b} | {d} |" for n, a, b, d in s.get("taxi_subs", ())]
+    out += [f"| {n} | {'(no npcid)' if a is None else a} | {b} | {d} |" for n, a, b, d in s.get("taxi_subs", ())]
     out.append("")
     out.append("## World-DB gaps by class")
     out.append("| class | dropped |")
@@ -1726,7 +1732,7 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
         "const_hits": const_hits,
         "walk": walk_summary(stats, rows, side, no_db),
         "taxi_subs": sorted({(r.taxi_src, r.taxi_sub[0], r.ref_id, r.taxi_sub[1]) for r in rows
-                             if r.kind == 11 and r.taxi_sub}),
+                             if r.kind == 11 and r.taxi_sub}, key=lambda t: (t[0], t[1] or 0, t[2])),
         "no_spawn_sections": no_spawn_by_section(drops, transit_sections(Path(libdir) / "data_transit.lua")),
     }
     report = report_text(summary)
