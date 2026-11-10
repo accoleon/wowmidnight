@@ -675,6 +675,46 @@ def test_compile_taxi_two_nodes(tmp_path):
     assert any("no spawn in the world DB" in d[0] and d[1] == "taxi" for d in drops)
 
 
+def test_taxi_no_spawn_substitute_and_gap_classes(tmp_path):
+    """Item 699: a LibTaxi npc with no spawn is served by another flight master within 10 yd of the node;
+    otherwise its drop is classed zone-unspawned / template-not-flightmaster / spawn-missing."""
+    f = tmp_path / "data.lua"
+    f.write_text(TAXI_LUA)
+    points, flights = D.parse_taxipoints(str(f)), D.parse_flightcost(str(f))
+
+    class Res:
+        def resolve(self, node):
+            return (1, node.x * 10.0, node.y * 10.0)
+
+    nodes = {28: (1, 344.0, 480.0, 0.0, "Astranaar, Ashenvale"), 26: (1, 0.0, 0.0, 0.0, "Lor'danel"),
+             167: (1, 900.0, 900.0, 0.0, "Forest Song")}
+
+    def run(facts):
+        rows, drops, stats = CT.compile_taxi(points, flights, nodes, Res(), facts, CT.Radii(), False,
+                                             T.CondCompiler(cg))
+        return {(r.taxi_src, r.taxi_dst): r for r in rows}, [d for d in drops if "no spawn" in d[0]], stats
+
+    facts = DB.Facts()
+    facts.taxi_spawns[4267].append((1, 344.1, 479.9))
+    # node -11 (Sentinel Luara 33454, at 347.5,485.3) has no spawn; flight master 99001 stands 4 yd away
+    facts.flightmasters.add(1, 351.5, 485.3, 99001)
+    rows, drops, stats = run(facts)
+    r = rows[(-11, -12)]
+    assert r.ref_id == 99001 and r.taxi_sub == (33454, 4.0) and stats["taxi_substitute"] == 1 and not drops
+    # 11 yd away is not the node's flight master
+    facts.flightmasters = DB.Grid()
+    facts.flightmasters.add(1, 358.5, 485.3, 99001)
+    rows, drops, _ = run(facts)
+    assert (-11, -12) not in rows and [d[6] for d in drops] == ["zone-unspawned"]       # map 1 has no spawns
+    facts.map_creatures = {1: CT.MIN_MAP_SPAWNS}
+    rows, drops, _ = run(facts)
+    assert [d[6] for d in drops] == ["template-not-flightmaster"]                         # no template row
+    facts.taxi_npcflag = {33454: 1}
+    assert [d[6] for d in run(facts)[1]] == ["template-not-flightmaster"]                 # gossip only
+    facts.taxi_npcflag = {33454: 8193}
+    assert [d[6] for d in run(facts)[1]] == ["spawn-missing"]
+
+
 def test_cli_pin_mismatch_and_bad_overlay_exit_1(tmp_path):
     """The real CLI: a pin mismatch names the file (exit 1); an overlay row with no reason exits 1."""
     root = T.runtime_root()

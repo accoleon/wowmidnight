@@ -45,7 +45,9 @@ finding. Findings go to `defects.tsv`, the "Defects" section of `report.md`, and
   A positive node is placed from DB2 `TaxiNodes`, its flight master found in `data.taxipoints` by name + proximity
   (`Radii.taxi_match`, one per faction); a negative node (`taxioperator=`) is a taxipoints row placed through the UiMap
   resolver. `db_ref` = the flight master `npcid`, cross-checked against a world-DB `creature` spawn within
-  `Radii.taxi_src`; `quest=`/`questKnown=` and a literal `cond_fun` become the gate. `taxi_src_node`/`taxi_dst_node`
+  `Radii.taxi_src`. An `npcid` with no spawn is served by another spawned flight master (`npcflag` FLIGHTMASTER)
+  within `Radii.taxi_sub` (10 yd) of the node: `db_ref` names that entry and `report.md` lists it under "Taxi
+  flight-master substitutes". `quest=`/`questKnown=` and a literal `cond_fun` become the gate. `taxi_src_node`/`taxi_dst_node`
   carry the node ids (signed). `src_line` is `LibTaxi/data.lua:<line of the [dst]=cost entry>`.
 - **content_key** `CHAR(16)` = first 16 hex of `sha256(normalize(row text) + "|" + db_ref_type + ":" + db_ref_id)`
   (taxi: text = `flightcost <src> -> <dst>|<normalized taxipoints row>`). Written to `content_keys.tsv`
@@ -60,7 +62,10 @@ finding. Findings go to `defects.tsv`, the "Defects" section of `report.md`, and
   missing `reason`, a duplicate `id` or a stale target (text hash differs / line absent). Applied rows are listed in
   `report.md`.
 - **Gap classes**: `dropped.tsv` has a `gap_class` column (after `reason`); `report.md` has "World-DB gaps by class".
-  The table is `travel_meta.GAP_CLASSES` (`mole-machine`, `mechagon`; everything else `unclassified`).
+  The table is `travel_meta.GAP_CLASSES` (`mole-machine`, `mechagon`; everything else `unclassified`). A taxi drop
+  "flight master has no spawn" the table leaves `unclassified` is `zone-unspawned` (the map has fewer than
+  `MIN_MAP_SPAWNS` creature spawns), `template-not-flightmaster` (the npc's `creature_template.npcflag` lacks
+  FLIGHTMASTER, or there is no template) or `spawn-missing` (only the creature row is missing: a spawn fix).
 
 ## Walk graph
 
