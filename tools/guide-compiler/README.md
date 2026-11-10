@@ -507,10 +507,12 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
   ORed. `not` is pushed onto the tests (`negate=1`); `not (a or b)` is one alt of two negated tests.
 * `kind` (one row = one test; `arg1/arg2/arg3/op`; `negate` as written):
   * quests and counts: `quest_completed`/`quest_active`/`quest_ready` (`completedq`/`haveq`/`readyq`, arg1 =
-    quest; several ids are an OR, Parser.lua:593/647/664; `completedallq(a,b)` is an AND inside one alt;
+    quest; several ids are an OR, Parser.lua:593/647/664, and `completedq`/`haveq` expand a quoted `'a-b'` range
+    to its ids (Parser.lua:295 ParseRanges); `completedallq(a,b)` is an AND inside one alt;
     `questpossible(q)` / bare `questpossible` (the record's own quest) = `quest_active`), `currency` / `item`
-    (`curcount` / `itemcount`, arg1 = id, op + arg2 = count; a bare call means `> 0`; a multi-id `itemcount`
-    is unparsed), `currency_max` (`curmax(c) OP n`), `objective_remaining` (`countremains(q,obj) OP n`:
+    (`curcount` / `itemcount`, arg1 = id, op + arg2 = count; a bare call means `> 0`; a multi-id `itemcount` is
+    the sum, so `>= 1` / `> 0` is an OR of the items' `> 0` tests, `== 0` their AND negated, any other number is
+    unparsed), `money` (`GetMoney()`, op + arg2 = copper), `currency_max` (`curmax(c) OP n`), `objective_remaining` (`countremains(q,obj) OP n`:
     arg1 = quest, arg2 = objective index, **arg3 = n**, op), `renown` (`factionrenown(f) OP n`).
   * who: `faction` (0 = Alliance, 1 = Horde), `race` (ChrRaces id; a faction-split race is an OR of its
     ids), `class`, `spec` (ChrSpecialization id; a bare `Frost` is the OR of every Frost spec, which is
@@ -520,6 +522,8 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
     ... Exalted=8) and `reputation_value` (`ZGV:GetReputation(id).friendRep` = the friendship points).
   * where/what state: `area_zone` / `area_sub` (AreaTable id, resolved from the name; a name shared by
     several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),
+    `wmo_area` (arg1 = a WMOAreaTable id: a `subzone` name no AreaTable row has is the minimap text of a room
+    inside a building; the lowest id of that name, and the server compares the current room's name with it),
     `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any),
     `achievement` (arg1, arg2 = criteria or NULL), `phase` (arg1 = PhaseID: a map-art phase `C_Map.GetMapArtID(uimap)
     == art` resolved through UiMapXMapArt; the art without a phase is NOT any of the other arts' phases; the
@@ -528,19 +532,25 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
     (arg1 = PlayerCondition / WorldStateExpression id: an AreaPOI, `IsPOIActive` / `areapoi`, is resolved to the two
     the client shows it by, AreaPOI.db2 Field8 / Field10), `ui_map` (arg1 = the player's UiMap, `ZGV.CurrentMapID ==`).
   * `never`: the whole condition folded to never true (`covenantfeature`, `hasfollower`, `torghast`, `garrisonlvl`,
-    `hasbuilding`, `hasblueprint`, the covenant words, literal `false`, ...); `raw` keeps the text.
+    `hasbuilding`, `hasblueprint`, the covenant words, literal `false`, the battle-pet calls `haspet` / `activepet` /
+    `petlevel` (= 0, so a Snail Racing step gated on a pet is skipped), a Grand Commendation's
+    `ZGV:GetReputation(x).hasBonus` (the server never sets the bonus), a quest call with no ids `completedq(,,)`,
+    ...); `raw` keeps the text.
+  * `always`: a `complete` expression that folds true (`|complete true`): Zygor marks the goal done at once
+    (Goal.lua:3664), so it is one row, not "no condition"; `raw` keeps the text. An `only` that folds true is no row.
   * `future`, `unparsed`.
 * Names resolve at compile time from AreaTable / Faction / SkillLine / ChrSpecialization (zones through
   LibRover first, like `|goto`). A name nothing resolves is listed and fails the compile (unless
   `--allow-unresolved`); `condition-name-overrides.tsv` gives it ids by hand, or `none` (= stays an
   `unparsed` row on purpose); a row no condition used is reported STALE.
 * `ditto` = the goal above's `only if` (recursively), `default` = `not (` every conditioned sibling goal's
-  `only if` `)` (Goal.lua:3536-3545); a `default` too wide for the 16-alt DNF is one `unparsed` row `default`
+  `only if` `)` (Goal.lua:3536-3545); a `default` too wide for the 16-alt DNF product is one `unparsed` row `default`
   and is counted. `|sticky` (any form) is the step column `sticky` (a standalone `|sticky` line marks its
   whole block); it is not a condition. A standalone step gate is the line `|only if <expr>` (Parser.lua:2335).
 * `unparsed`: whatever `COND_CALLS` does not type (`questactive` - task-quest availability, Parser.lua:1089, not `haveq`'s in-log test, Parser.lua:664 -, `dist`,
   `goaltype`, `questonmap`, a quoted `completedq("q/obj")`, ...): the row keeps the atom's Lua text
-  in `raw`. An expression that does not tokenize/parse, or whose DNF passes 16 alternatives, is ONE
+  in `raw`. An expression that does not tokenize/parse, or whose DNF passes 16 alternatives in an AND's product
+  (128 in a plain OR, such as a long quest list), is ONE
   unparsed row holding the whole text. Nothing is dropped and the compile never fails on a condition.
   The compile prints the role x kind counts and the top unparsed names.
 * `routes.sql` of this compiler needs that DDL first (the INSERT names the columns).
