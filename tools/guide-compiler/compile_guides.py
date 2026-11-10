@@ -3243,6 +3243,9 @@ def split_zygor_name(raw):
 # text in `raw` - never dropped, never a compile failure.
 
 COND_MAX_ALTS = 16
+# A plain OR (a list of quests `haveq(a,b,...)`, a quoted range `'a-b'`) keeps every alternative up to this many; only an
+# AND's product (the alternatives multiplied out) is held to COND_MAX_ALTS.
+COND_MAX_OR_ALTS = 128
 COND_TOKEN_RE = re.compile(
     r"""\s*(?:(?P<cmp>>=|<=|==|~=|>|<)|(?P<range>\d+-\d+)|(?P<num>\d+(?:\.\d+)?)"""
     r"""|(?P<str>"[^"]*"|'[^']*')|(?P<word>[A-Za-z_][A-Za-z0-9_.:]*)|(?P<p>[(),/]))""")
@@ -3501,6 +3504,9 @@ class CondResolver:
       that name, exactly the addon's text compare (Parser.lua:1340 `GetMinimapZoneText() == name`, :1345 the
       UiMap name), so it is an OR of them. A name with no area at all is unresolved unless a manual row
       says an id or `none` (= stays an `unparsed` row, on purpose).
+    * `wmo_areas`: normalised name -> [WMOAreaTable ids]. The minimap text inside a building is its WMO area's
+      name, so a `subzone` name no AreaTable row has is looked up here (`wmo_area`, the lowest id of that name;
+      the server compares the names, so one row stands for every room of the name).
     * `factions` / `skills`: normalised name -> [ids]; ambiguous = unresolved (manual row decides).
     * `specs`: normalised word -> [(ChrSpecialization id, class id)]; `Frost` is the OR of every Frost
       spec, which is the addon's own meaning (the literal is true for the player's one spec of that name,
@@ -3508,8 +3514,9 @@ class CondResolver:
     """
 
     def __init__(self, zones=None, subzones=None, factions=None, skills=None, specs=None,
-                 overrides=(), zone_fn=None, mapart=None, pois=None):
+                 overrides=(), zone_fn=None, mapart=None, pois=None, wmo_areas=None):
         self.zones, self.subzones = zones or {}, subzones or {}
+        self.wmo_areas = wmo_areas or {}
         self.mapart_rows = mapart or {}     # UiMapID -> [(PhaseID, UiMapArtID)] (UiMapXMapArt.db2)
         self.poi_rows = pois or {}          # AreaPOI id -> (PlayerConditionID, WorldStateExpressionID)
         self.factions, self.skills, self.specs = factions or {}, skills or {}, specs or {}
@@ -3559,7 +3566,14 @@ class CondResolver:
         if ov is not None:
             return ov
         ids = sorted(set(self.subzones.get(norm_name(name), ())))
-        return ids if ids else self._miss("subzone", name)
+        if ids or norm_name(name) in self.wmo_areas:
+            return ids or None
+        return self._miss("subzone", name)
+
+    def wmo_area(self, name):
+        """The lowest WMOAreaTable id named `name` (a room's minimap text), or None."""
+        ids = self.wmo_areas.get(norm_name(name))
+        return min(ids) if ids else None
 
     def faction(self, name):
         return self._unique("faction", self.factions, name)
@@ -3608,6 +3622,7 @@ def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=
         skill = wowdb2.open_table("SkillLine")
         xart = wowdb2.open_table("UiMapXMapArt")
         areapoi = wowdb2.open_table("AreaPOI")
+        wmo = wowdb2.open_table("WMOAreaTable")
     except (ImportError, OSError, KeyError):
         return None
     zones, subs, factions, skills, specs = defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list), defaultdict(list)
@@ -3636,6 +3651,11 @@ def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=
     # WorldStateExpressionID (item 745, checked 2026-10-20: for every POI a condition uses - 6573, 6574, 7461,
     # 8794 - Field8 is a PlayerCondition row and a nonzero Field10 a WorldStateExpression row).
     pois = {int(pid): (int(row.get("Field8") or 0), int(row.get("Field10") or 0)) for pid, row in areapoi.by_id.items()}
+    wmo_areas = defaultdict(list)
+    for wid, row in wmo.by_id.items():
+        nm = norm_name(row.get("AreaName"))
+        if nm:
+            wmo_areas[nm].append(int(wid))
 
     def zone_fn(name):
         # The LibRover/UiMap path that places `|goto` zones: a zone name -> its UiMaps -> their AreaIDs.
@@ -3652,7 +3672,8 @@ def load_cond_resolver(dbc_dir, uimap_index=None, librover=None, zone_overrides=
         ids.discard(None)
         return sorted(ids)
 
-    return CondResolver(zones, subs, factions, skills, specs, load_name_overrides(), zone_fn, dict(mapart), pois)
+    return CondResolver(zones, subs, factions, skills, specs, load_name_overrides(), zone_fn, dict(mapart), pois,
+                        dict(wmo_areas))
 
 
 # --- the atom -> test tree -------------------------------------------------------------------------
@@ -3736,6 +3757,12 @@ COND_CONSTANT_CALLS = {
     "librover:isvindicaarin": False, "librover.isvindicaarin": False,
     "librover:iswintergraspcontrolled": False, "librover.cantrips:ready": False,
     "covenantnetwork": 0, "c_garrison.getgarrisoninfo": 0,             # LibRover-1.0.lua:752
+    # Battle pets: a bot owns, levels and summons none (Parser.lua:739 haspet, :743 petlevel, :1170 activepet), so a
+    # step gated on one (`|only if petlevel(3235) >= 25`) folds to never and is skipped.
+    "haspet": False, "activepet": False, "petlevel": 0,
+    # A Grand Commendation's doubled reputation gain (`ZGV:GetReputation(name).hasBonus`, Faction.lua:617
+    # hasBonusRepGain): the commendation spell is a Dummy effect and the server never sets the bonus.
+    "repbonus": False,
 }
 # The prefixes that only name the environment a call resolves in (ConditionEnv, _G).
 COND_ENV_PREFIXES = ("zgv.parser.conditionenv.", "zgv.parser.conditionenv:", "_g.")
@@ -3807,12 +3834,23 @@ class _CondTranslator:
             op, right = ("<=", fl) if op in ("<", "<=") else (">=", fl + 1)
         if not isinstance(right, int) or isinstance(right, bool):
             raise CondError("comparison with a non-number")
+        if left.shape == "sum":
+            # several items summed (Parser.lua:776 itemcount): only "any of them held" (sum > 0) and "none held"
+            # (sum == 0) are an OR / AND of the one-item tests; a sum against any other number is not.
+            have = {(">", 0): True, (">=", 1): True, ("~=", 0): True, ("==", 0): False, ("<", 1): False, ("<=", 0): False}
+            any_held = have.get((op, right))
+            if any_held is None:
+                raise CondError("a sum of items compared with a number other than 0 or 1")
+            tests = [_leaf(left.kind, i, 0, ">") for i in left.a1]
+            return _or(tests) if any_held else _and([_not(t) for t in tests])
         if left.shape == "eq":
             if op not in ("==", "~="):
                 raise CondError("ordered comparison of an equality fact")
             t = _leaf(left.kind, right)
             return _not(t) if op == "~=" else t
         if left.shape == "level":
+            if not -2**31 <= right < 2**31:
+                raise CondError("a number outside the arg2 column")
             return _leaf(left.kind, None, right, op)
         if left.shape == "count":
             return _leaf(left.kind, left.a1, right, op)
@@ -3851,6 +3889,23 @@ class _CondTranslator:
             raise CondError("arguments other than integers")
         return vals
 
+    def quest_ids(self, args):
+        """`completedq` / `haveq` arguments: ids, or a quoted `'a-b'` range of ids (Parser.lua:295 ParseRanges,
+        :605 / :673); a quoted `"q/obj"` is not one of them."""
+        out = []
+        for a in args:
+            v = self.value(a)
+            if isinstance(v, int) and not isinstance(v, bool):
+                out.append(v)
+                continue
+            m = re.fullmatch(r"\s*(\d+)\s*-\s*(\d+)\s*", v) if isinstance(v, str) else None
+            if not m or int(m.group(1)) > int(m.group(2)):
+                raise CondError("quest argument other than an id or a range")
+            out.extend(range(int(m.group(1)), int(m.group(2)) + 1))
+        if not out:
+            raise CondError("no quest ids")
+        return out
+
     def string(self, args):
         if len(args) != 1 or args[0][0] != "str":
             raise CondError("argument other than one string")
@@ -3870,6 +3925,8 @@ class _CondTranslator:
         if name in ("zone", "subzone"):
             nm = self.string(args)
             ids = None if R is None else (R.zone(nm) if name == "zone" else R.subzone(nm))
+            if not ids and name == "subzone" and R is not None and R.wmo_area(nm):
+                return _leaf("wmo_area", R.wmo_area(nm))
             if not ids:
                 raise CondError("unresolved " + name)
             return _or([_leaf("area_zone" if name == "zone" else "area_sub", i) for i in ids])
@@ -3948,8 +4005,8 @@ def _cond_name(raw):
     return low
 
 
-def _quests(kind, combine=_or):
-    return lambda tr, args: combine([_leaf(kind, i) for i in tr.ints(args)])
+def _quests(kind, combine=_or, ranges=False):
+    return lambda tr, args: combine([_leaf(kind, i) for i in (tr.quest_ids(args) if ranges else tr.ints(args))])
 
 
 def _one_int(kind):
@@ -4030,6 +4087,13 @@ def _inscenario(tr, args):   # Parser.lua:964: in a scenario (no id = any)
     return _leaf("in_scenario", tr.ints(args)[0]) if args else _leaf("in_scenario")
 
 
+def _itemcount(tr, args):   # Parser.lua:776 itemcount(...): the summed count of the items
+    ids = tr.ints(args)
+    if len(ids) == 1:
+        return _Num("item", "count", ids[0], bare=_leaf("item", ids[0], 0, ">"))
+    return _Num("item", "sum", tuple(ids), bare=_or([_leaf("item", i, 0, ">") for i in ids]))
+
+
 def _countremains(tr, args):  # Parser.lua:586 countremains(quest, objective) <op> n
     q, o = tr.ints(args)
     return _Num("objective_remaining", "objective", q, o)
@@ -4040,8 +4104,8 @@ def _countremains(tr, args):  # Parser.lua:586 countremains(quest, objective) <o
 # both fall through to (_G).
 COND_CALLS = {
     # quests: Parser.lua:593 completedq / :623 completedallq / :664 haveq / :647 readyq (several ids = OR)
-    "completedq": _quests("quest_completed"), "completedallq": _quests("quest_completed", _and),
-    "haveq": _quests("quest_active"), "readyq": _quests("quest_ready"),
+    "completedq": _quests("quest_completed", ranges=True), "completedallq": _quests("quest_completed", _and),
+    "haveq": _quests("quest_active", ranges=True), "readyq": _quests("quest_ready"),
     "playercompletedquest": _quests("quest_completed"), "isquestflaggedcompleted": _quests("quest_completed"),
     "c_questlog.isquestflaggedcompleted": _quests("quest_completed"),
     "playerisonquest": _quests("quest_active"), "c_questlog.isonquest": _quests("quest_active"),
@@ -4055,6 +4119,7 @@ COND_CALLS = {
     "unitchromietimeid": lambda tr, a: _Num("chromie_time", "eq"),
     "chromietime": _num("chromie_time", "eq", words=COND_CHROMIE, bare=_leaf("chromie_time")),   # :1223
     "unitsex": lambda tr, a: _Num("gender", "eq"),
+    "getmoney": lambda tr, a: _Num("money", "level"),                  # _G.GetMoney(): copper carried
     "zgv:raceclassmatch": _raceclass, "raceclassmatch": _raceclass, "raceclass": _raceclass,
     "hasbuff": _aura, "havebuff": _aura,
     "c_unitauras.getplayeraurabyspellid": _aura, "getplayeraurabyspellid": _aura,
@@ -4066,7 +4131,7 @@ COND_CALLS = {
     "invehicle": _no_args("in_vehicle"),                                                       # :1227
     "inscenario": _inscenario,
     # items, currencies, reputation: Parser.lua:776 itemcount / :798 curcount / :802 curmax / :1216 renown
-    "itemcount": _num("item", "count", bare=lambda a: _leaf("item", a[0], 0, ">"), nargs=1),
+    "itemcount": _itemcount,
     "curcount": _num("currency", "count", bare=lambda a: _leaf("currency", a[0], 0, ">"), nargs=1),
     "curmax": _num("currency_max", "count", nargs=1),
     "factionrenown": _num("renown", "count", nargs=1),
@@ -4102,7 +4167,7 @@ def _dnf(node, neg):
                 raise CondError("too many alternatives")
         return acc
     acc = [alt for part in parts for alt in part]
-    if len(acc) > COND_MAX_ALTS:
+    if len(acc) > COND_MAX_OR_ALTS:
         raise CondError("too many alternatives")
     return acc
 
@@ -4117,6 +4182,10 @@ COND_LUA_REWRITES = (
     (re.compile(r"\braceclass\s*\{([^}]*)\}"), _raceclass_table),
     (re.compile(r"_G\s*\[\s*['\"]UnitSex['\"]\s*\]"), "UnitSex"),
     (re.compile(r"ZGV\s*:\s*GetReputation\s*\(\s*(\d+)\s*\)\s*\.\s*friendRep"), r"friendrep(\1)"),
+    (re.compile(r"""ZGV\s*:\s*GetReputation\s*\(\s*("[^"]*"|'[^']*'|\d+)\s*\)\s*\.\s*hasBonus"""), r"repbonus(\1)"),
+    # a quest call whose ids the guide's template never filled in (`completedq(,,,)`): Lua cannot load it, so it is
+    # never true
+    (re.compile(r"\b(?:completedq|haveq|readyq)\s*\(\s*(?:,\s*)*\)"), "false"),
 )
 # A LibRover `cond=function() ... end` body (data.lua / data_items.lua): `local c = ZGV.Parser.ConditionEnv`
 # names ConditionEnv, `local m = ZGV.CurrentMapID` the player's UiMap, and the expression follows `return`.
@@ -4310,6 +4379,10 @@ def line_conditions(line, block_only=(), ctx=None, only=None, extra_complete=())
         if exprs:
             text = _and_text(exprs)
             got = parse_condition(text, ctx)
+            if role == "complete" and not got:
+                # `|complete true` (or an expression that folds true): Zygor marks the goal done at once
+                # (Goal.lua:3664: a true condition overrides), so it is a row, not "no condition"
+                got = [dict(_test("always", raw=text), alt=0)]
             if role == "only" and len(got) == 1 and got[0]["kind"] == "unparsed" and got[0]["raw"] == text \
                     and any(d in text for d in DEFAULT_TEXTS):
                 DEFAULT_OVER_CAP["default"] += 1       # a `default` too wide for the DNF: unparsed + reported

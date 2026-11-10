@@ -1,6 +1,7 @@
 # Manual name -> id rows for condition names the client tables cannot resolve on their own (item 508).
 # Columns, tab-separated: kind  name  id[,id..]  reason
 #   kind   zone | subzone | faction | skill   (zone/subzone ids are AreaTable ids, faction Faction ids, skill SkillLine ids)
+#          (a subzone name with no AreaTable row resolves through WMOAreaTable, the minimap text inside a building)
 #   name   the text exactly as the guide writes it (matched case- and space-insensitively)
 # A row that matches no condition in a compile is reported STALE so the file can shrink.
 zone	Broken Isles	none	a continent: no AreaTable row is named it, the addon compares a UiMap name
@@ -9,34 +10,11 @@ zone	The Violet Hold L	none	lone capital L = Legion; four top-level "The Violet 
 zone	The Vortex Pinnacle L	none	lone capital L = Legion; several "The Vortex Pinnacle" areas, which one is the Legion map is not established
 subzone	Dawnseeker's Promontory	6584,6674,6691	AreaTable spells it "Dawnseeker Promontory" (no 's); three areas carry the name
 skill	Dragon Isles Blacksmtihing	2822	guide typo for "Dragon Isles Blacksmithing" (SkillLine 2822)
-subzone	The Great Wheel	none	no AreaTable row is named it (a minimap text only)
-subzone	Stormstout Brewhall	none	no AreaTable row is named it (AreaTable has "Stormstout Brewery")
-subzone	Trickling Passage	none	no AreaTable row is named it
-subzone	Grain Cellar	none	no AreaTable row is named it
-subzone	The Molten Span	none	no AreaTable row is named it
-subzone	Tomb of the Old Kings	none	no AreaTable row is named it
 subzone	Zskera Vault: Az	none	AreaTable has only "Zskera Vaults"; the per-vault minimap text has no row
 subzone	Zskera Vault: Ix	none	AreaTable has only "Zskera Vaults"; the per-vault minimap text has no row
 subzone	Zskera Vault: Kx	none	AreaTable has only "Zskera Vaults"; the per-vault minimap text has no row
 subzone	Zskera Vault: Ur	none	AreaTable has only "Zskera Vaults"; the per-vault minimap text has no row
 subzone	Greater Invasion Point: Vilemus	none	AreaTable names it "Greater Invasion Point: Pit Lord Vilemus"; not the same text, so not assumed
-subzone	Ruins of D-Block	none	AreaTable has "D-Block" (5657) only; not the same text
-subzone	Shrine of the Truthguard	none	no AreaTable row is named it
-subzone	The Edge of Oblivion	none	no AreaTable row is named it
-subzone	The Fel Breach	none	no AreaTable row is named it
-subzone	Abandoned Harvest Site	none	no AreaTable row is named it
 subzone	Cantrips & Crowsm	none	no AreaTable row is named it (AreaTable has "Hall of Cantrips")
-subzone	Cinderside Hall	none	no AreaTable row is named it
-subzone	Cliffdrip Cave	none	no AreaTable row is named it (AreaTable has "Cliffdrip Camp")
-subzone	Den of Claws	none	no AreaTable row is named it
-subzone	Hall of Crafting	none	no AreaTable row is named it
-subzone	Moonclaw Cavern	none	no AreaTable row is named it (AreaTable has "Moonclaw Vale")
-subzone	The Corridors	none	no AreaTable row is named it (AreaTable has "The Corridors of Ingenuity")
-subzone	The Fall	none	no AreaTable row is named it
-subzone	The Font of Night	none	no AreaTable row is named it
-subzone	The Molten Core	none	AreaTable has "Molten Core" (2717, the raid) only; not the same text
-subzone	The Vault of Lights	none	no AreaTable row is named it
-subzone	Throat of Xibala	none	no AreaTable row is named it
-subzone	Throne of Kor'gall	none	no AreaTable row is named it (AreaTable has "Kor'gall's Hovel")
 faction	August Celestials	1341	Faction 1341 is "The August Celestials"; the MoP dailies drop the article (item 486)
 skill	Zandalari Skinning	2557	SkillLine 2557 HordeDisplayName (Kul Tiran Skinning for Alliance); BfA dailies (item 486)

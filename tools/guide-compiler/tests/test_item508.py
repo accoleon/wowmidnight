@@ -47,7 +47,7 @@ def rows(text):
     ("ditto", [(0, "unparsed", None, None, None, 0, "ditto")]),
     ("default", [(0, "unparsed", None, None, None, 0, "default")]),
     ("hasmount(7)", [(0, "unparsed", None, None, None, 0, "hasmount(7)")]),
-    ("haspet(7)", [(0, "unparsed", None, None, None, 0, "haspet(7)")]),
+    ("haspet(7)", [(0, "never", None, None, None, 0, "haspet(7)")]),        # a bot owns no battle pet
     ("achieved(1,2)", [(0, "achievement", 1, 2, None, 0, None)]),
     ("not achieved(9)", [(0, "achievement", 9, None, None, 1, None)]),
     ("questpossible", [(0, "unparsed", None, None, None, 0, "questpossible")]),
