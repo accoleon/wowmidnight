@@ -715,6 +715,38 @@ def test_taxi_no_spawn_substitute_and_gap_classes(tmp_path):
     assert [d[6] for d in run(facts)[1]] == ["spawn-missing"]
 
 
+def test_taxi_no_npcid_takes_the_spawned_flight_master(tmp_path):
+    """Item 700: a taxipoints row with no npcid takes the flight master spawned within 10 yd of the node; otherwise
+    its drop is classed zone-unspawned (the map has no content) or npc-unknown. With no world DB it stays a drop."""
+    f = tmp_path / "data.lua"
+    f.write_text(TAXI_LUA.replace('npc="Daelyshia",npcid=4267,', ''))
+    points, flights = D.parse_taxipoints(str(f)), D.parse_flightcost(str(f))
+
+    class Res:
+        def resolve(self, node):
+            return (1, node.x * 10.0, node.y * 10.0)
+
+    nodes = {28: (1, 344.0, 480.0, 0.0, "Astranaar, Ashenvale"), 26: (1, 0.0, 0.0, 0.0, "Lor'danel"),
+             167: (1, 900.0, 900.0, 0.0, "Forest Song")}
+
+    def run(facts, permissive=False):
+        rows, drops, _ = CT.compile_taxi(points, flights, nodes, Res(), facts, CT.Radii(), permissive,
+                                         T.CondCompiler(cg))
+        return {(r.taxi_src, r.taxi_dst): r for r in rows}, [d for d in drops if "no npcid" in d[0]]
+
+    facts = DB.Facts()
+    facts.flightmasters.add(1, 347.0, 484.0, 99002)                       # 5 yd from node 28
+    rows, drops = run(facts)
+    assert {k: (r.ref_id, r.taxi_sub) for k, r in rows.items() if k[0] == 28} == {
+        (28, 26): (99002, (None, 5.0)), (28, 167): (99002, (None, 5.0))} and not drops
+    facts.flightmasters = DB.Grid()
+    rows, drops = run(facts)
+    assert not any(k[0] == 28 for k in rows) and [d[6] for d in drops] == ["zone-unspawned"] * 2
+    facts.map_creatures = {1: CT.MIN_MAP_SPAWNS}
+    assert [d[6] for d in run(facts)[1]] == ["npc-unknown"] * 2
+    assert len(run(DB.Facts(), permissive=True)[1]) == 2
+
+
 def test_cli_pin_mismatch_and_bad_overlay_exit_1(tmp_path):
     """The real CLI: a pin mismatch names the file (exit 1); an overlay row with no reason exits 1."""
     root = T.runtime_root()
