@@ -182,8 +182,8 @@ def dist(ax, ay, bx, by):
 
 class Radii:
     def __init__(self, src=25.0, dst=400.0, trigger_slack=15.0, dungeon_src=80.0, spell_dst=150.0,
-                 item_dst=300.0, taxi_src=200.0, taxi_match=100.0):
-        self.taxi_src, self.taxi_match = taxi_src, taxi_match
+                 item_dst=300.0, taxi_src=200.0, taxi_match=100.0, taxi_sub=10.0):
+        self.taxi_src, self.taxi_match, self.taxi_sub = taxi_src, taxi_match, taxi_sub
         self.src, self.dst, self.trigger_slack = src, dst, trigger_slack
         self.dungeon_src, self.spell_dst, self.item_dst = dungeon_src, spell_dst, item_dst
 
@@ -464,7 +464,7 @@ class Row:
                  "title", "src_line", "gate_id", "content_key", "taxi_src", "taxi_dst", "key_text", "gate_src",
                  "src_ui", "src_floor", "dst_ui", "dst_floor", "src_z", "dst_z", "title_btoa", "src_radius",
                  "dst_radius", "src_indoors", "dst_indoors", "src_regionradius", "dst_regionradius", "walk_mode",
-                 "region_tag", "walk_extra", "gossip_menu_id", "gossip_option_id")
+                 "region_tag", "walk_extra", "gossip_menu_id", "gossip_option_id", "taxi_sub")
 
     def __init__(self, **kw):
         for k in self.__slots__:
@@ -732,6 +732,21 @@ def taxi_cond_gate(tp, translator):
     return gate_and(parts), None
 
 
+# item 699: a map with fewer creature spawns than this is content the world DB does not have (Nazjatar,
+# The Emerald Dream: 0; Zereth Mortis, Voidstorm: single digits); a partly spawned zone (Harandar) has 150+.
+MIN_MAP_SPAWNS = 100
+
+
+def taxi_gap_class(facts, npc, S):
+    """The gap class of a LibTaxi flight master with no spawn (item 699): the map has no content, the npc's
+    template is not a flight master (a spawn alone would not make one), or only the spawn is missing."""
+    if facts.map_creatures.get(S[0], 0) < MIN_MAP_SPAWNS:
+        return "zone-unspawned"
+    if not facts.taxi_npcflag.get(npc, 0) & DB.NPCFLAG_FLIGHTMASTER:
+        return "template-not-flightmaster"
+    return "spawn-missing"
+
+
 def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, translator):
     """LibTaxi flightcost -> kind 11 rows.  Returns (rows, drops, stats)."""
     rows, drops, stats = [], [], Counter()
@@ -809,9 +824,10 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
         title = f"{fe.src_name} -> {fe.dst}"
         src_nodes = sources(fe.src)
 
-        def drop(reason, S=None, tp=None):
+        def drop(reason, S=None, tp=None, cls=None):
             zone = tp.zone if tp is not None else ""
-            drops.append((reason, "taxi", zone, sline, title, S, M.gap_class(title, zone, "", None)))
+            gap = M.gap_class(title, zone, "", None)
+            drops.append((reason, "taxi", zone, sline, title, S, cls if cls and gap == "unclassified" else gap))
 
         if isinstance(src_nodes, str):
             drop(src_nodes)
@@ -829,10 +845,18 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
             if npc is None:
                 drop("flight master row has no npcid", S, tp)
                 continue
+            sub = None
             if not permissive:
                 spawns = facts.taxi_spawns.get(npc)
+                near = [] if spawns else facts.flightmasters.near(S[0], S[1], S[2], radii.taxi_sub)
+                if near:
+                    # item 699: the world DB spawns a different flight master entry at this node (a phased
+                    # variant, a reused one): the node is served; the edge names the spawned entry.
+                    sub = (npc, round(near[0][0], 1))
+                    npc, spawns = near[0][1], [(S[0], S[1], S[2])]
+                    stats["taxi_substitute"] += 1
                 if not spawns:
-                    drop("flight master has no spawn in the world DB", S, tp)
+                    drop("flight master has no spawn in the world DB", S, tp, taxi_gap_class(facts, npc, S))
                     continue
                 if not any(m == S[0] and dist(x, y, S[1], S[2]) <= radii.taxi_src for m, x, y in spawns):
                     drop("flight master spawn far from the taxi node", S, tp)
@@ -844,6 +868,7 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
                             gate_src=(f"{TAXI_FILE}:{tp.line} (taxipoints gate)" if gate is not True else ""),
                             src_z=z_of(fe.src), dst_z=z_of(fe.dst)))
             trow = rows[-1]
+            trow.taxi_sub = sub
             trow.src_ui, trow.dst_ui = ui_of(fe.src), ui_of(fe.dst)
             if hasattr(resolver, "floor_of"):
                 trow.src_floor, trow.dst_floor = resolver.floor_of(trow.src_ui), resolver.floor_of(trow.dst_ui)
@@ -1454,6 +1479,13 @@ def report_text(summary):
     out.append("|---|---|")
     out += [f"| {name} | {n} |" for name, n in s.get("no_spawn_sections", ())]
     out.append("")
+    out.append("## Taxi flight-master substitutes")
+    out.append("A LibTaxi npc with no spawn, served by another flight-master entry spawned at the node (item 699).")
+    out.append("")
+    out.append("| taxi node | LibTaxi npc | spawned entry | yd |")
+    out.append("|---|---|---|---|")
+    out += [f"| {n} | {a} | {b} | {d} |" for n, a, b, d in s.get("taxi_subs", ())]
+    out.append("")
     out.append("## World-DB gaps by class")
     out.append("| class | dropped |")
     out.append("|---|---|")
@@ -1693,6 +1725,8 @@ def run_compile(libdir, client_dir, dbc_dir, db, out, radii, no_db, keep_log=pri
         "pin_line": pin_line, "collisions": collisions, "shared_keys": shared,
         "const_hits": const_hits,
         "walk": walk_summary(stats, rows, side, no_db),
+        "taxi_subs": sorted({(r.taxi_src, r.taxi_sub[0], r.ref_id, r.taxi_sub[1]) for r in rows
+                             if r.kind == 11 and r.taxi_sub}),
         "no_spawn_sections": no_spawn_by_section(drops, transit_sections(Path(libdir) / "data_transit.lua")),
     }
     report = report_text(summary)

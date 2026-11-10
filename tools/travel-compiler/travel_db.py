@@ -15,6 +15,7 @@ from collections import defaultdict
 CELL = 100.0
 NPCFLAG_GOSSIP = 0x1
 NPCFLAG_SPELLCLICK = 0x1000000
+NPCFLAG_FLIGHTMASTER = 0x2000   # UnitDefines.h UNIT_NPC_FLAG_FLIGHTMASTER
 PORTAL_GO_TYPES = (10, 22)          # goober, spellcaster: always a portal candidate
 # Other types are portals only by name: TDB has 'Portal to X' / 'Instance Portal' as generic (5), door (0), etc.
 # (measured 2026-10-14: 105 type-5 and 13 type-0 templates named like portals; a bare 'Gate' door is NOT one).
@@ -64,6 +65,9 @@ class Facts:
         self.transports = []           # (entry, name)
         self.item_spells = {}          # item -> [spell]
         self.taxi_spawns = defaultdict(list)      # flight master npc entry -> [(map, x, y)]
+        self.flightmasters = Grid()               # payload: entry of every spawned npcflag-FLIGHTMASTER creature
+        self.taxi_npcflag = {}                    # LibTaxi npcid -> creature_template.npcflag (absent: no template)
+        self.map_creatures = {}                   # map -> creature spawn count
         self.gossip_menus = defaultdict(list)     # creature entry -> [MenuID] (creature_template_gossip)
         self.gossip_options = defaultdict(list)   # MenuID -> [(OptionID, OptionText, ActionMenuID)]
         self.gossip_actions = defaultdict(set)    # (creature entry, menu, option) -> {action_type} of SmartAI event 62 rows
@@ -134,6 +138,12 @@ def load_tables(db, taxi_ids=()):
                             | {r[0] for r in t["npc_spellclick_spells"]})
     t["gameobject"] = _by_ids(db, spawn_sql.format("gameobject"), {r[0] for r in t["gameobject_template"]})
     t["taxi_creature"] = _by_ids(db, spawn_sql.format("creature"), taxi_ids)
+    # item 699: a LibTaxi npc with no spawn - another flight master at the node, its template's flag, the map's spawns
+    t["flightmaster_creature"] = _rows(
+        db, "SELECT c.id, c.map, c.position_x, c.position_y FROM creature c JOIN creature_template t "
+        f"ON t.entry = c.id WHERE t.npcflag & {NPCFLAG_FLIGHTMASTER}")
+    t["taxi_template"] = _by_ids(db, "SELECT entry, npcflag FROM creature_template WHERE entry IN", taxi_ids)
+    t["map_creatures"] = _rows(db, "SELECT map, COUNT(*) FROM creature GROUP BY map")
     return t
 
 
@@ -258,6 +268,10 @@ def build_facts(tables, db2):
             f.spell_targets.pop(sid, None)
     for entry, mp, x, y in tables.get("taxi_creature", ()):
         f.taxi_spawns[int(entry)].append((int(mp), float(x), float(y)))
+    for entry, mp, x, y in tables.get("flightmaster_creature", ()):
+        f.flightmasters.add(int(mp), float(x), float(y), int(entry))
+    f.taxi_npcflag = {int(e): int(fl or 0) for e, fl in tables.get("taxi_template", ())}
+    f.map_creatures = {int(m): int(n) for m, n in tables.get("map_creatures", ())}
     for cid, menu in tables.get("creature_template_gossip", ()):
         f.gossip_menus[int(cid)].append(int(menu))
     for menu, opt, text, action in tables.get("gossip_menu_option", ()):
