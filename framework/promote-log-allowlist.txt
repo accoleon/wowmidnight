@@ -50,11 +50,6 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # planner clicks it (pre-existing on 94aee43 and ff7d116). NOT benign: item 711 rebinds the edge and REMOVES these.
 ^WORLD: unknown spell id 84505 at use action for gameobject \(Entry: 209080 GoType: 22\)$
 ^CastSpell: unknown spell 84505 by caster Player-[0-9]+-[0-9A-F]+$
-# TEMPORARY - item 760 (item 744 live verification, user 2026-10-20 'Also allowlist it'): MoveSpline.cpp TC_LOG_ERROR,
-# a zero-velocity spline at one Dragon Isles spot + a path-length variant; pre-existing (12 in the 94aee43 boot).
-# NOT benign: item 760 finds the caller and REMOVES these lines.
-^MoveSplineInitArgs::Validate: expression 'velocity >= 0\.01f \|\| \(flags\.Parabolic && parabolic_amplitude != 0\.0f\)' failed for 
-^MoveSplineInitArgs::Validate: expression '_checkPathLengths\(\)' failed for 
 
 # Added 2026-10-20 (item 757 promote watch). Every hearthstone bind (innkeeper SendBindPoint -> spell 3286)
 # logs this: 3286's effect 1 triggers 368737, which the 12.x client data does not carry; effect 0 (Bind)
