@@ -1563,11 +1563,13 @@ hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 # same datum `list` prints. A stack whose creating run is alive (`.run`, item 728) or with bots online is somebody's live
 # run - it is reported and skipped, never destroyed; a held stack is the
 # orchestrator's to review - skipped too (roadmap item 430), until its branch has landed in `bots` (item 664).
+# A held stack whose branch has landed is reaped at any age: the merge queue never reaps the stack it
+# lands, so the age gate would leave a delivered stack holding a datadir and a builder for hours.
 reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
-    local d n created cs age_h reaped=0 kept=0 held=0 online started ss
+    local d n created cs age_h reaped=0 kept=0 held=0 online started ss landed
     for d in "${sdirs[@]}"; do
         n="$(basename "$d")"
         case "$n" in db-template|client-template|*-logs-[0-9]*) continue ;; esac
@@ -1576,8 +1578,9 @@ reap_stale_stacks() {
         [ -n "$created" ] || continue
         cs="$(date -d "$created" +%s 2>/dev/null)" || continue
         age_h=$(( ( $(date +%s) - cs ) / 3600 ))
-        [ "$age_h" -lt "$stale_h" ] && continue
-        if is_held "$n" && held_landed "$d"; then
+        landed=0; is_held "$n" && held_landed "$d" && landed=1
+        [ "$landed" = 0 ] && [ "$age_h" -lt "$stale_h" ] && continue
+        if [ "$landed" = 1 ]; then
             info "'$n' is held but its branch is in bots (landed) - reaping"
         elif is_held "$n"; then
             info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"

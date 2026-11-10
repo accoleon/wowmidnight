@@ -98,6 +98,32 @@ set +e; out="$("$TMP/repo/stack.sh" rm --stale 1 2>&1)"; rc=$?; set -e
 [ -d "$TMP/repo/stacks/active/p7" ] && fail "stale sweep kept a stack released long ago"
 ok "stale sweep keeps a just-released stack, reaps an old release"
 
+# 5c. a young held stack is reaped once its branch is in `bots` (landed), and kept while it is not
+mkheld() { # mkheld <name> <landed|unlanded> - a just-created held stack on slice/<name>
+    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
+    mkprobe "$n" clean
+    git -C "$t" checkout -q -b bots
+    git -C "$t" -c user.email=t@t -c user.name=t commit -q --allow-empty -m base
+    git -C "$t" checkout -q -b "slice/$n"
+    if [ "$2" = landed ]; then
+        printf 'a\n' > "$t/f"; git -C "$t" add f
+        git -C "$t" -c user.email=t@t -c user.name=t commit -q -m work
+        git -C "$t" checkout -q bots; git -C "$t" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null; git -C "$t" checkout -q "slice/$n"
+    else
+        printf 'b\n' > "$t/g"; git -C "$t" add g
+        git -C "$t" -c user.email=t@t -c user.name=t commit -q -m unlanded
+    fi
+    printf 'created at %s.\n' "$(date -Is)" > "$TMP/repo/stacks/active/$n/README.md"
+    printf '%s\nitem 0: probe\n' "$(date -Is)" > "$TMP/repo/stacks/active/$n/.hold"
+}
+mkheld p8 landed
+mkheld p9 unlanded
+set +e; out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)"; rc=$?; set -e
+[ -d "$TMP/repo/stacks/active/p8" ] && fail "sweep left a young held stack whose branch landed: $out"
+[ -d "$TMP/repo/stacks/active/p9" ] || fail "sweep reaped a young held stack whose branch has not landed: $out"
+rm -rf "$TMP/repo/stacks/active/p9"
+ok "sweep reaps a landed held stack at any age, keeps an un-landed young one"
+
 # 6. `rm --all` skips a dirty stack and still reaps the clean ones
 mkprobe p5 dirty
 mkprobe p6 clean
