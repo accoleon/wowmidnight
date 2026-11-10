@@ -123,8 +123,8 @@ case the session-start reaper cannot see - is gone before the next slice needs t
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
 the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
 leftover is visible instead of silently holding a datadir, three containers and a builder. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
-`held (awaiting review)` with its reason: the sweeps skip it until its branch is in `bots` (then the stale
-sweep reaps it); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
+`held (awaiting review)` with its reason: the sweeps skip it until its branch is in `bots` (then the next
+sweep reaps it, whatever its age); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
 drops the hold without reaping.
 
 **Auto-hold.** An agent that is killed at the cap or ends without a hand-back still leaves its
