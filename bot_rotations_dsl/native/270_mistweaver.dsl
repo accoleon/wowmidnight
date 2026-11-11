@@ -18,7 +18,8 @@ when knows(116705) and self_level >= 18 and ready(116705) and victim and in_comb
 # step 1: 115203 Fortifying Brew
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self
 # step 2: 116849 Life Cocoon
-when knows(116849) and self_level >= 10 and ready(116849) and target_hp_pct <= 35 -> cast 116849 party_member
+# Item 766: on the projected health 2.5 s ahead, not the health now.
+when knows(116849) and self_level >= 10 and ready(116849) and target_projected_hp_pct <= 35 -> cast 116849 party_member
 # step 3: 115151 Renewing Mist
 when knows(115151) and self_level >= 10 and ready(115151) and not target_aura(115151) and target_hp_pct <= 95 -> cast 115151 party_member
 # step 4: 124682 Enveloping Mist

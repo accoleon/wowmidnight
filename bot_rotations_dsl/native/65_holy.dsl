@@ -17,6 +17,10 @@ when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt
 when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
 # step 1: 498 Divine Protection
 when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self
+# step 1b: 6940 Blessing of Sacrifice
+# Item 766: on the tank (the blessing cannot be cast on the paladin itself), when the tank's health
+# 2.5 s ahead is at or below 30 percent and the paladin is above 80 percent.
+when knows(6940) and ready(6940) and in_combat and self_hp_pct > 80 and group_tank and target_projected_hp_pct <= 30 -> cast 6940 group_tank
 # step 2: 633 Lay on Hands
 when knows(633) and self_level >= 14 and ready(633) and in_combat and target_hp_pct <= 25 -> cast 633 party_member
 # step 3: 200652 Tyr's Deliverance

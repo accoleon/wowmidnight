@@ -13,6 +13,9 @@ include _shared/recovery.dsl
 when knows(15487) and self_level >= 26 and ready(15487) and victim and in_combat and interruptible_caster -> cast 15487 victim
 # step 1: 19236 Desperate Prayer
 when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_hp_pct <= 35 -> cast 19236 self
+# step 1b: 33206 Pain Suppression
+# Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 30 percent.
+when knows(33206) and ready(33206) and in_combat and target_projected_hp_pct <= 30 -> cast 33206 party_member
 # step 2: 17 Power Word: Shield
 when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 -> cast 17 party_member
 # step 3: 139 Renew

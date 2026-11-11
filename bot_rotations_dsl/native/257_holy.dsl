@@ -13,6 +13,9 @@ include _shared/recovery.dsl
 when knows(15487) and self_level >= 26 and ready(15487) and victim and in_combat and interruptible_caster -> cast 15487 victim
 # step 1: 19236 Desperate Prayer
 when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_hp_pct <= 35 -> cast 19236 self
+# step 1b: 47788 Guardian Spirit
+# Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 25 percent.
+when knows(47788) and ready(47788) and in_combat and target_projected_hp_pct <= 25 -> cast 47788 party_member
 # step 2: 139 Renew
 when knows(139) and self_level >= 10 and ready(139) and not target_aura(139) and target_hp_pct <= 90 -> cast 139 party_member
 # step 3: 33076 Prayer of Mending

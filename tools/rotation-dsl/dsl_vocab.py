@@ -118,6 +118,11 @@ GATES: dict[str, tuple[str, int]] = {
     "self_aura_remaining": ("int", 1),        # `self_aura_remaining_max_ms` (ms on the bot's aura)
     "self_power": ("int", 0),                 # `min_power` / `max_power` (the bot's primary power)
     "target_hp_pct": ("int", 0),              # `target_hp_max` / `target_hp_min` (the step's target)
+    # Item 766: the step's target's projected health percent `Bot.Heal.PredictMs` ahead - its health now,
+    # minus its net damage rate (damage taken minus healing received over the last 5 s) times the
+    # look-ahead, minus the enemy casts and melee swings that land on it within the look-ahead. Equals
+    # `target_hp_pct` with the key at 0. A `party_member` rule's `target_projected_hp_pct <= N` is its band.
+    "target_projected_hp_pct": ("int", 0),
     "target_aura": ("bool", 1),               # `target_aura` (`target_aura_missing` = `not target_aura(id)`)
     "target_aura_stacks": ("int", 1),         # `target_aura_stacks`
     "target_aura_remaining": ("int", 1),      # `target_aura_remaining_max_ms`
