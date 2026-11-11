@@ -92,6 +92,13 @@ if [ "$do_compile" = 1 ]; then
     else
         echo "bot_guide_step.pet_action is absent: compiling without it"
     fi
+    # Item 761: `bot_guide_step.gossip_option_id` (Zygor's `|gossip N`) only when the target DB has the column.
+    has_gossip_option="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='gossip_option_id';" 2>/dev/null || echo 0)"
+    if [ "$has_gossip_option" = 1 ]; then
+        npc_ids_flag+=(--gossip-option-column)
+    else
+        echo "bot_guide_step.gossip_option_id is absent: compiling without it"
+    fi
     echo "compiling guides..."
     "$repo/tools/guide-compiler/compile_guides.py" \
         ${npc_ids_flag[@]+"${npc_ids_flag[@]}"} \
@@ -117,6 +124,9 @@ echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
     cat "$routes"
     echo "COMMIT;"
 } | dbq -i "$container" "$db"
+# Item 761: the imported rows that carry a Zygor `|gossip N` option id (0 when routes.sql predates the column).
+gossip_rows="$(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.bot_guide_step WHERE gossip_option_id IS NOT NULL;" 2>/dev/null || echo 0)"
+echo "gossip_option_id rows: $gossip_rows"
 
 # 3b. Item 796: the hunt points (routes_points.sql) only where the target DB has the table.
 if [ -s "$points" ]; then
