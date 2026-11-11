@@ -605,7 +605,7 @@ DIRECTIVES = {
     "ready": "condition",
 }
 # The target layer's situations (`BotTargetMgr.cpp`'s `SITUATION_NAMES`).
-SITUATIONS = ("travelling", "objective_area", "grinding")
+SITUATIONS = ("travelling", "objective_area", "grinding", "grab_and_go")
 # The `posture` directive's values (`BotAI::ResolveCombatPosture` reads the row's column after the
 # party tank/healer role checks).
 POSTURES = ("melee", "ranged")

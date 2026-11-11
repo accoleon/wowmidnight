@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_evoker.dsl
 
 # Hover (cast-while-moving)
 when (((in_combat and knows(358267)) and ready(358267)) and not has_aura(358267)) and is_moving -> cast 358267

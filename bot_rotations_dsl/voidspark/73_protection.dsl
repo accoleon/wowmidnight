@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_warrior.dsl
 
 # Berserker Rage (anti-fear)
 when (knows(18499) and ready(18499)) and (((has_mechanic(5) or has_mechanic(2)) or has_mechanic(24)) or has_mechanic(30)) -> cast 18499

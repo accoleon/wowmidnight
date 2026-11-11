@@ -150,6 +150,10 @@ GATES: dict[str, tuple[str, int]] = {
 GATES.update({
     "caught":                      ("bool", 0),   # a travelling bot an attacker has caught
     "reach":                       ("int",  0),   # yd: the engage stand-off, else melee
+    # Item 813: the grab_and_go situation's leaving phase holds (after the grab with an attacker still on
+    # the bot, or a break-off from one too strong to fight) and the bot is not fighting back. Read by the
+    # grab_and_go target block (it yields) and by the rotation's `_shared/leaving_<class>.dsl` kit.
+    "leaving":                     ("bool", 0),
 })
 
 # ---- item 266: Voidspark's demanded gate surface (mapper emits; engine answers) ----

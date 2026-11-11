@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/leaving_priest.dsl
 
 # step 0: 21562 Power Word: Fortitude
 when knows(21562) and self_level >= 6 and ready(21562) and not has_aura(21562) -> cast 21562 self

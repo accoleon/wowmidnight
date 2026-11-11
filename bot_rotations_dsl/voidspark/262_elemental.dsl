@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_shaman.dsl
 
 # Ancestral Spirit (rez OOC)
 when (not in_combat and knows(2008)) and dead_member(map_id) -> cast 2008 dead_member(map_id)

@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 target objective_area lowest_health_in_reach
 target travelling avoid_unless_caught
 target grinding lowest_health_in_reach
+target grab_and_go grab_and_go
 
 # The strategy's "any" row: its policy, and no rotation. Resolution walks `(native, <spec>)` ->
 # `(native, 0)` -> refuse, and a row with zero rules contributes the policy but never an empty

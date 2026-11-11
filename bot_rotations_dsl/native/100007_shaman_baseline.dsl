@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/leaving_shaman.dsl
 
 # step 0: 73899 Primal Strike
 when knows(73899) and self_level >= 2 and ready(73899) and in_combat and not own_aura_up(73899) and not weapon_imbued(73899) and not poison_class_up(73899) and not heal_not_needed(73899) and not dot_still_running(73899) -> cast 73899

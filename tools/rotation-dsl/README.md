@@ -398,6 +398,7 @@ Its vocabulary, beside every gate a rotation has:
 | | `edge(set, expr)` | among the matching elements within `Bot.Target.EdgeWindow` yd of the nearest, the one with the smallest `pack`, then the nearest |
 | element facts | `distance`, `pack`, `is_objective`, `attacking_me`, `level_diff` | yards from the bot; hostiles within `Bot.Target.PackRadius` of it; an objective entry; on the bot; its level minus the bot's |
 | bot facts | `caught`, `reach` | an attacker has stayed on the bot (in melee or from range) `Bot.Target.CaughtMs`, the bot is dazed, rooted or out-paced, or it is fighting a creature it engaged itself; the engage stand-off in yards, else 5 |
+| | `leaving` | the grab_and_go situation's leaving phase holds - after the grab with an attacker still on the bot, or a break-off from an attacker above `Bot.Target.MaxLevelAbove` (or, while solo, an elite that is not the step's own objective) - and the bot is not fighting back; also a rotation gate, read by `_shared/leaving_<class>.dsl` |
 
 A strategy file maps the layer's situations to blocks with one header directive per situation:
 
@@ -405,6 +406,7 @@ A strategy file maps the layer's situations to blocks with one header directive 
 target objective_area lowest_health_in_reach
 target travelling avoid_unless_caught
 target grinding lowest_health_in_reach
+target grab_and_go grab_and_go
 ```
 
 Each mapping is a `characters.bot_target_strategies` row `(strategy, spec_id, situation, block,

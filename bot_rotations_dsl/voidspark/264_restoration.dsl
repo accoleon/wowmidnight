@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_shaman.dsl
 
 # Cancel heal — swap to lower target
 when 0 -> cancel_cast

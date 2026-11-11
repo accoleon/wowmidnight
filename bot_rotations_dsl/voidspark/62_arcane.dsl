@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_mage.dsl
 #
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no food or drink in the bags,
 # conjure some - 190336 casts 116136 solo (Conjured Mana Pudding 80610, food and drink at once) and

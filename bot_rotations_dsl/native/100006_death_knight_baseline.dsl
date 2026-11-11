@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/leaving_death_knight.dsl
 
 # step 0: 49576 Death Grip
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own

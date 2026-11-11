@@ -14,6 +14,7 @@ out_of_melee_rotation 0
 # Every rule is gated on `knows(id)`: the core grants the spells by level, the rotation never does.
 
 include _shared/recovery.dsl
+include _shared/leaving_demon_hunter.dsl
 
 when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 # Chaos Strike: melee, 40 fury.

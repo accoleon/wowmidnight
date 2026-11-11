@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_monk.dsl
 
 # Fortifying Brew (<=30%)
 when ((in_combat and knows(115203)) and ready(115203)) and self_hp_pct <= 30 -> cast 115203

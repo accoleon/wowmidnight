@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_demon_hunter.dsl
 
 # Torment (taunt)
 when ((in_combat and knows(185245)) and ready(185245)) and untaunted_enemy -> cast 185245 untaunted

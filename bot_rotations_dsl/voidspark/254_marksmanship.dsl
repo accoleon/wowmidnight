@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_hunter.dsl
 
 # Revive Pet
 when (((not has_aura(155228) and pet_guid) and not has_pet) and knows(982)) and ready(982) -> cast 982
