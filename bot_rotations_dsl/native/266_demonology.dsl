@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/leaving_warlock.dsl
 #
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no healthstone in the bags,
 # create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rule uses. Only

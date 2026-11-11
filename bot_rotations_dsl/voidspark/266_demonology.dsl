@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_warlock.dsl
 #
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no healthstone in the bags,
 # create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rule uses. Only

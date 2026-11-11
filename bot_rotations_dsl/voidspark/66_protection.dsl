@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_paladin.dsl
 
 # Devotion Aura
 when knows(465) and not has_aura(465) -> cast 465

@@ -12,6 +12,7 @@ out_of_melee_rotation 1
 # third-party-cores/Voidspark is updated.
 
 include _shared/recovery.dsl
+include _shared/leaving_rogue.dsl
 
 # Cloak of Shadows (magic emergency)
 when ((in_combat and knows(31224)) and ready(31224)) and any(own_auras, is_harmful and dispel_type == 1) -> cast 31224

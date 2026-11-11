@@ -8,6 +8,7 @@ out_of_melee_rotation 0
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
 
 include _shared/recovery.dsl
+include _shared/leaving_demon_hunter.dsl
 
 # step 0: 183752 Disrupt
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own

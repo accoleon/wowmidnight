@@ -17,6 +17,7 @@ out_of_melee_rotation 0
 # spell the bot knows and the engine casts the override while the form lasts.
 
 include _shared/recovery.dsl
+include _shared/leaving_demon_hunter.dsl
 
 when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 # Disrupt (183752): interrupt the victim's cast.
