@@ -62,6 +62,21 @@ order, action, quest_id, objective_index, npc_id, npc_name, item_id,
 gameobject_id, coords, no_walk, in_vehicle
 ```
 
+**One route per (guide, faction), each Zygor step once.** The runtime loads a leveling guide's
+`Both` rows together with the bot's own faction's (a dungeon guide's rows all at once), so a title's
+registrations are resolved before parsing. A leveling copy's `faction` is its file's
+`UnitFactionGroup` guard (the text guess only for an unguarded file). A faction copy beats a shared
+one: the shared copy compiles under the name of a faction that has no copy of its own, and is not
+compiled when both have one. Two or more copies for one faction are the viewer's race/class variants
+(the Argent Tournament's Valiant and Champion Rank dailies): when each carries a `hideif`, they compile
+to one route in file order; each variant's first step gets the entry jump
+`|complete <hideif> |or |next` to the next variant (the last one to the guide's end), so a bot plays
+the one variant its race/class is shown, and every label after the first variant is renamed
+`<label>~variant<i>` so its jumps and sticky windows stay inside it. Copies with no `hideif` keep the
+first registered one, as the viewer's GetGuideByTitle does. A dungeon title compiles its first copy
+in the viewer's `Autoload.xml` order. The compile prints what it merged and dropped, and the route
+census: the routes the runtime would load with a step_order in more than one run (none expected).
+
 **Zygor's travel markers survive compilation.** `|noway`
 (the leg is a flight path, portal or boat) becomes `no_walk`, and `|invehicle` (the
 leg is a vehicle or client scene — `Begin the Mind Vision |invehicle`, `Begin Flying
