@@ -346,6 +346,118 @@ def expand_zygor_includes(body, includes, faction, stats=None, _depth=0, _origin
     return lines, origins
 
 
+# A guide header's `hideif=function() return <expr> end`: the viewer hides the guide from a player the
+# expression holds for. Same-titled copies in one faction are told apart by it (race or class variants).
+ZYP_META_HIDEIF_RE = re.compile(r"\bhideif\s*=\s*function\s*\(\s*\)\s*return\s+(.*?)\s*\bend\b", re.S)
+ZYP_VARIANT_LABEL_SUFFIX = "~variant%d"
+ZYP_VARIANT_START = "~variant%d"
+FACTIONS = ("Alliance", "Horde")
+GUIDE_COPIES_DROPPED = []   # (guide, faction kept, file, why) of every registered copy no route compiles
+
+
+def zygor_variant_body(body, index, skip_if, skip_to):
+    """One variant copy's body for a merged route. Its first step gets the entry jump
+    `|complete <skip_if> |or |next "<skip_to>"`, so a bot the variant's `hideif` hides it from jumps past
+    it on entry (the runtime checks a step's entry jumps before playing it, and chains them); every later
+    variant's first step carries the `~variant<i>` start label the previous one jumps to. After the first
+    variant every label the copy defines is renamed, so its `|next`, `label` and
+    `stickystart`/`stickystop` lines stay inside the variant instead of reaching another one's label."""
+    labels = set()
+    for raw in body.splitlines():
+        m = ZYP_LABEL_LINE_RE.match(raw.strip())
+        if m:
+            labels.add(m.group(1).strip().strip('"').strip())
+
+    def rename(label):
+        sign = label[:1] if label[:1] in ("+", "-") and label[1:] in labels else ""
+        bare = label[1:] if sign else label
+        return sign + bare + ZYP_VARIANT_LABEL_SUFFIX % index if bare in labels else label
+
+    def next_sub(m):
+        target = m.group(1) if m.group(1) is not None else m.group(2)
+        renamed = rename(target.strip())
+        return m.group(0) if renamed == target.strip() else '|next "%s"' % renamed
+
+    out = []
+    first = True
+    for raw in body.splitlines():
+        s = raw.strip()
+        if index and labels:
+            lm = ZYP_LABEL_LINE_RE.match(s)
+            sm = ZYP_STICKY_SPAN_RE.match(s)
+            if lm:
+                raw = 'label "%s"' % rename(lm.group(1).strip().strip('"').strip())
+            elif sm and sm.group(2).strip():
+                raw = 'sticky%s "%s"' % (sm.group(1), rename(sm.group(2).strip().strip('"').strip()))
+            raw = ZYP_NEXT_RE.sub(next_sub, raw)
+        out.append(raw)
+        if s == "step" and first:
+            first = False
+            if index:
+                out.append('label "%s"' % (ZYP_VARIANT_START % index))
+            out.append('|complete %s |or |next "%s"' % (skip_if, skip_to))
+    return "\n".join(out)
+
+
+def zygor_load_order(root):
+    """{guide file basename: its position in the viewer's `Autoload.xml`}: the order the client registers
+    the guide files in, so the first copy of a title here is the one the viewer's GetGuideByTitle finds."""
+    try:
+        txt = open(os.path.join(root, "Autoload.xml"), encoding="utf-8", errors="ignore").read()
+    except OSError:
+        return {}
+    rank = {}
+    for m in re.finditer(r'<Script\s+file="([^"]+\.lua)"', txt):
+        rank.setdefault(m.group(1).replace("\\", "/").rsplit("/", 1)[-1], len(rank))
+    return rank
+
+
+def resolve_zygor_copies(copies, stats=None):
+    """The routes one guide title compiles to, as [(guide, body)]: one per faction, each holding every
+    Zygor step once (the runtime merges a guide's `Both` rows with the bot's own faction's).
+
+    `copies` are the title's (guide, body) registrations in file order. A faction-guarded file's copy is
+    that faction's; an unguarded (`Both`) copy serves the factions with no copy of their own - under that
+    faction's name when the other faction has one, else as `Both`. Two or more copies for one faction are
+    the viewer's race/class variants: when each carries a `hideif`, they compile to one route of the
+    variants in file order, each skipped on entry by a bot its `hideif` hides it from (the tests are
+    disjoint, so a bot plays at most one); otherwise the first registered copy is kept, as the viewer's
+    GetGuideByTitle does."""
+    stats = stats if stats is not None else Counter()
+    by_faction = {}
+    for guide, body in copies:
+        by_faction.setdefault(guide["faction"], []).append((guide, body))
+    if "Both" in by_faction and any(f in by_faction for f in FACTIONS):
+        shared = by_faction.pop("Both")
+        missing = [f for f in FACTIONS if f not in by_faction]
+        for f in missing:
+            by_faction[f] = [(dict(g, faction=f), b) for g, b in shared]
+            stats["guide_copy_both_as_faction"] += 1
+        if not missing:
+            for g, _b in shared:
+                GUIDE_COPIES_DROPPED.append((g["guide"], "Both", g.get("file"), "a copy for each faction"))
+                stats["guide_copy_dropped"] += 1
+    out = []
+    for faction in [f for f in ("Both",) + FACTIONS if f in by_faction]:
+        group = by_faction[faction]
+        if len(group) == 1:
+            out.append(group[0])
+            continue
+        if all(g.get("hideif") for g, _b in group):
+            guide = dict(group[0][0], hideif=None)
+            body = "\n".join(zygor_variant_body(
+                b, i, g["hideif"], ZYP_VARIANT_START % (i + 1) if i + 1 < len(group) else JUMP_END)
+                for i, (g, b) in enumerate(group))
+            stats["guide_variants_merged"] += len(group)
+            out.append((guide, body))
+            continue
+        out.append(group[0])
+        for g, _b in group[1:]:
+            GUIDE_COPIES_DROPPED.append((g["guide"], faction, g.get("file"), "a second copy with no hideif"))
+            stats["guide_copy_dropped"] += 1
+    return out
+
+
 def parse_zygor_file(path):
     try:
         txt = open(path, encoding="utf-8", errors="ignore").read()
@@ -390,7 +502,11 @@ def parse_zygor_file(path):
         # `condition_suggested` band is used (a leveling guide's own band is its
         # name's, and reading the condition there would change route selection).
         is_dungeon = name.startswith(DUNGEON_PREFIX)
-        faction = guess_faction(name, "") if is_dungeon else guess_faction(name, txt[:2000])
+        # A leveling guide's faction is its file's `UnitFactionGroup` guard when the file has one (the viewer
+        # registers the file for that faction only); the guessed one only for an unguarded file.
+        file_faction = zygor_file_faction(txt)
+        faction = guess_faction(name, "") if is_dungeon else (file_faction or guess_faction(name, txt[:2000]))
+        hideif_m = ZYP_META_HIDEIF_RE.search(meta)
         if not (is_dungeon and cond_m):
             cond_m = None
 
@@ -407,6 +523,8 @@ def parse_zygor_file(path):
             "level_max": int(cond_m.group(2)) if cond_m else level_max,
             "faction": faction,
             "file": os.path.basename(path),
+            "file_faction": file_faction,
+            "hideif": hideif_m.group(1).strip() if hideif_m else None,
         }
         yield guide, body
 
@@ -2440,6 +2558,7 @@ def main():
     # `finish()` can print the wording table).
     TIP_DROPS.clear()
     JUMP_UNRESOLVED.clear()
+    GUIDE_COPIES_DROPPED.clear()
     PROSE_CLEARED.clear()
 
     # The client's UiMap floors and their world rectangles: what turns a dungeon
@@ -2529,18 +2648,30 @@ def main():
         includes = load_zygor_includes(all_zygor_dir)
         print("zygor includes:", ", ".join(f"{k or 'any'}={len(v)}" for k, v in sorted(
             includes.items(), key=lambda kv: kv[0] or "")))
+        # A leveling title's registrations, in file order, resolved to one route per faction after the scan
+        # (`resolve_zygor_copies`): the same title is registered by both factions' files, by a common file
+        # beside them, or more than once in one file as race/class variants.
+        leveling_copies = {}
+        dungeon_titles = set()
+        load_rank = zygor_load_order(all_zygor_dir)
         for d, parse_leveling in zygor_scan:
-            for path in sorted(glob.glob(os.path.join(d, "**", "*.lua"), recursive=True)):
+            for path in sorted(glob.glob(os.path.join(d, "**", "*.lua"), recursive=True),
+                               key=lambda p: (load_rank.get(os.path.basename(p), len(load_rank)), p)):
                 if path in seen_paths or skip(path, parse_leveling):
                     continue
                 seen_paths.add(path)
-                file_faction = None
-                if parse_leveling:
-                    with open(path, encoding="utf-8", errors="ignore") as fh:
-                        file_faction = zygor_file_faction(fh.read(400))
                 for guide, body in parse_zygor_file(path):
                     is_dungeon = guide["guide"].startswith(DUNGEON_PREFIX)
                     if is_dungeon and dungeon_enabled:
+                        # A dungeon title is registered by both factions' files (and their
+                        # trial copies) with near-identical bodies; the runtime loads every
+                        # row of the instance's guide, so only the first copy is compiled.
+                        if guide["guide"] in dungeon_titles:
+                            GUIDE_COPIES_DROPPED.append((guide["guide"], guide["faction"], guide.get("file"),
+                                                         "a later dungeon copy"))
+                            stats["dungeon_copy_dropped"] += 1
+                            continue
+                        dungeon_titles.add(guide["guide"])
                         # A dungeon body is parsed by the dungeon parser: the
                         # floors, the role-tagged tactics and the instance map
                         # are exactly what the leveling parser drops.
@@ -2550,10 +2681,15 @@ def main():
                         # A leveling route - and, under `--kind leveling`, a
                         # dungeon body found in a leveling file keeps the meaning
                         # it had before the dungeon parser existed.
-                        lines, origins = expand_zygor_includes(body, includes, file_faction, stats)
-                        add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot))
+                        leveling_copies.setdefault(guide["guide"], []).append((guide, body))
                     if args.limit and guide_count >= args.limit:
                         return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
+        for copies in leveling_copies.values():
+            for guide, body in resolve_zygor_copies(copies, stats):
+                lines, origins = expand_zygor_includes(body, includes, guide.get("file_faction"), stats)
+                add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot))
+                if args.limit and guide_count >= args.limit:
+                    return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
     return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
@@ -5963,6 +6099,38 @@ def write_probe_output(out_dir, found, gated):
     atomic_write(os.path.join(out_dir, "report.md"), "\n".join(lines) + "\n")
 
 
+def route_copy_census(records):
+    """[((source, guide, faction), why)] for every route the runtime would load with a step played twice.
+
+    A leveling route is a guide's `Both` rows plus one faction's (`CHAR_SEL_BOT_GUIDE_STEPS`), a dungeon
+    route every row of its guide. Each must hold one compiled copy - a guide with `Both` rows has no
+    faction rows - and, in emitted order, each step_order must be one contiguous run."""
+    seqs, facs = defaultdict(list), defaultdict(set)
+    for r in records:
+        facs[(r["source"], r["guide"])].add(r.get("faction") or "Both")
+    for r in records:
+        sg = (r["source"], r["guide"])
+        fac = r.get("faction") or "Both"
+        if r["guide"].startswith(DUNGEON_PREFIX):
+            views = ["*"]
+        elif fac == "Both":
+            views = [f for f in FACTIONS if f in facs[sg]] or ["Both"]
+        else:
+            views = [fac]
+        for v in views:
+            seqs[sg + (v,)].append(r["order"])
+    bad = []
+    for sg, fs in sorted(facs.items()):
+        if not sg[1].startswith(DUNGEON_PREFIX) and "Both" in fs and len(fs) > 1:
+            bad.append((sg + ("Both",), "shared rows beside %s rows" % "/".join(sorted(fs - {"Both"}))))
+    for k, seq in sorted(seqs.items()):
+        runs = [o for i, o in enumerate(seq) if i == 0 or seq[i - 1] != o]
+        if len(runs) != len(set(runs)):
+            again = sorted(o for o, n in Counter(runs).items() if n > 1)
+            bad.append((k, "step_order(s) in more than one run: %s" % ", ".join(map(str, again[:8]))))
+    return bad
+
+
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
     global NPC_IDS_COLUMN, PET_ACTION_COLUMN
     NPC_IDS_COLUMN = bool(getattr(args, "npc_ids_column", False))
@@ -6029,6 +6197,16 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
     print(f"parsed {guide_count} guides / {len(records)} steps -> {jsonl}")
+    if stats and (GUIDE_COPIES_DROPPED or stats["guide_variants_merged"] or stats["guide_copy_both_as_faction"]):
+        print(f"guide copies: {stats['guide_variants_merged']} variant copies merged (gated by their hideif), "
+              f"{stats['guide_copy_both_as_faction']} shared copy(ies) compiled for a faction with none of its own, "
+              f"{len(GUIDE_COPIES_DROPPED)} copy(ies) not compiled")
+        for g, fac, f, why in GUIDE_COPIES_DROPPED:
+            print(f"  {fac:8} {f}: {g} ({why})")
+    bad = route_copy_census(records)
+    print(f"route census: {len(bad)} (source, guide, faction) route(s) whose steps are not one run each")
+    for k, why in bad[:20]:
+        print(f"  {k[2]:8} {k[1]}: {why}")
     if stats and (stats["include_lines_expanded"] or INCLUDE_MISSING):
         # Item 777: an `#include` with no definition stays a dropped line, as before; name every one.
         print(f"#include: {stats['include_lines_expanded']} line(s) expanded -> {stats['include_rows']} row(s); "
