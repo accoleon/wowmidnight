@@ -114,9 +114,6 @@ Per span: ms per class, `unclassified_ms`, odometer yards, the largest single-up
 shows there), re-path count. Segment rows (one per change of goal, situation, target, activity or movement
 command) carry the same totals over their own time, plus the path result and the distance left along it.
 
-Breadcrumbs (`Bot.EventLog.Level = 2`): one position row every 20 yd of odometer and at each segment boundary,
-for drawing a trajectory.
-
 ## Reading
 
 `tools/telemetry/telemetry` reads one stack's file: a bot's timeline, a step's attempts, a trip's hops and segments, the
