@@ -17,6 +17,9 @@ when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt
 when knows(106839) and self_level >= 26 and ready(106839) and victim and in_combat and interruptible_caster -> cast 106839 victim
 # step 1: 22812 Barkskin
 when knows(22812) and self_level >= 10 and ready(22812) and in_combat and self_hp_pct <= 35 -> cast 22812 self
+# step 1b: 102342 Ironbark
+# Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 50 percent.
+when knows(102342) and ready(102342) and in_combat and target_projected_hp_pct <= 50 -> cast 102342 party_member
 # step 2: 774 Rejuvenation
 when knows(774) and self_level >= 10 and ready(774) and not target_aura(774) and target_hp_pct <= 88 -> cast 774 party_member
 # step 3: 33763 Lifebloom

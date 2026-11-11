@@ -16,8 +16,9 @@ when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self
 # Item 492: the heal rules, ported from voidspark/1468_preservation.dsl (same rules, same order).
 # Before: Reversion had no target (cast on the bot itself) and Living Flame only hit the victim, so the
 # rotation had no steady single-target heal for a party member.
-# Time Dilation: the tank at <= 45 percent.
-when (((knows(357170) and ready(357170)) and not (not group_tank or group_tank_hp <= 0)) and group_tank_max_hp > 0) and ((group_tank_hp * 100) / group_tank_max_hp) <= 45 -> cast 357170 group_tank
+# Time Dilation: the tank at <= 45 percent (projected).
+# Item 766: the tank's projected health 2.5 s ahead, not its health now.
+when knows(357170) and ready(357170) and group_tank and group_tank_hp > 0 and target_projected_hp_pct <= 45 -> cast 357170 group_tank
 # Rewind: 3+ members at <= 30 percent.
 when (knows(363534) and ready(363534)) and count(party_members, hp_pct <= 30) >= 3 -> cast 363534
 # Spiritbloom (empowered): 2+ members at <= 65 percent.
