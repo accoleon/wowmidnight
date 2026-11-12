@@ -1,17 +1,17 @@
 /**
- * land - the main session's one-step landing of a tooling worktree:
+ * land - the main session's one-step landing of an isolate worktree (`work/<name>`, or an older `tooling/<name>`):
  *
- *   git merge --no-ff tooling/<name>  ->  tools/isolate/isolate remove <name>  ->  roadmap done|record N
+ *   git merge --no-ff work/<name>  ->  tools/isolate/isolate remove <name>  ->  roadmap done|record N
  *
  * Every gate runs before the first write (main checked out and clean, the worktree present, clean and on
- * `tooling/<name>`, the item known to the roadmap). It stops at the first failure and its one output line says
+ * `work/<name>`, the item known to the roadmap). It stops at the first failure and its one output line says
  * which steps already ran and what is left, so the state is never ambiguous: a merge conflict is aborted
  * (main unchanged); a failed `isolate remove` or roadmap write leaves the merge in place and names the
  * remaining command. A branch already merged into main skips the merge step.
  *
  * The roadmap write: without `--lifecycle`, `roadmap done N` (the item's delivery lifecycle: `verified` with
  * no plan, `verifying` with an auto plan, `delivered` with a human one); with `--lifecycle L`,
- * `roadmap record N --lifecycle L`. Both carry `--evidence` and `--artifact <short tip of tooling/<name>>`;
+ * `roadmap record N --lifecycle L`. Both carry `--evidence` and `--artifact <short tip of work/<name>>`;
  * `--what` also rewrites the item's `what`.
  *
  * The caller holds the landing lock (`framework.ts` re-execs under `tools/lib/landing_lock.py`), so the
@@ -21,7 +21,7 @@
 import { spawnSync } from "node:child_process";
 import { resolve } from "node:path";
 
-import { DIR, MAIN, PREFIX, SLUG, findWorktree, git, isIntegrated, parseWorktrees } from "../../isolate/isolate.ts";
+import { DIR, MAIN, OWNED_PREFIXES, PREFIX, SLUG, findWorktree, git, isIntegrated, parseWorktrees } from "../../isolate/isolate.ts";
 
 
 export type LandOpts = { name: string; item: string; evidence: string; what?: string; lifecycle?: string };
@@ -83,8 +83,6 @@ export function land(o: LandOpts, cwd: string): LandResult {
   if (!root) return fail("at preflight: not inside a git repository; nothing changed");
   const roadmap = process.env.WOW_ROADMAP_CMD ?? `${root}/tools/roadmap/roadmap`;
   const isolate = process.env.WOW_ISOLATE_CLI ?? `${root}/tools/isolate/isolate.ts`;
-  const branch = `${PREFIX}${o.name}`;
-
   // Preflight: every gate before the first write.
   const head = git(["symbolic-ref", "--short", "-q", "HEAD"], root).out;
   if (head !== MAIN) return fail(`at preflight: ${root} is on '${head || "(detached)"}', not ${MAIN}; nothing changed`);
@@ -92,7 +90,10 @@ export function land(o: LandOpts, cwd: string): LandResult {
   if (dirtyMain) return fail(`at preflight: ${MAIN} has uncommitted tracked changes (${firstLine(dirtyMain)}); nothing changed`);
   const wt = findWorktree(parseWorktrees(git(["worktree", "list", "--porcelain"], root).out, root), root, o.name);
   if (!wt) return fail(`at preflight: no worktree ${DIR}/${o.name} (\`isolate list\`); nothing changed`);
-  if (wt.branch !== branch) return fail(`at preflight: ${DIR}/${o.name} is on '${wt.branch}', not ${branch}; nothing changed`);
+  const owned = OWNED_PREFIXES.map((p) => `${p}${o.name}`);
+  if (!owned.includes(wt.branch))
+    return fail(`at preflight: ${DIR}/${o.name} is on '${wt.branch}', not ${PREFIX}${o.name}; nothing changed`);
+  const branch = wt.branch;
   const dirtyWt = git(["status", "--porcelain"], wt.path).out;
   if (dirtyWt) return fail(`at preflight: ${DIR}/${o.name} has uncommitted changes (${firstLine(dirtyWt)}) - commit them; nothing changed`);
   const shown = run(roadmap, ["show", o.item], root);

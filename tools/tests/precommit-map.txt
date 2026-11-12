@@ -9,7 +9,7 @@
 # (the master's record + run-table validation, 0.05 s), `@cross` = the cross-cutting group below.
 # A manual `./check.sh --fast` ignores this file and runs the full tier.
 
-@cross = tools/tests/shellcheck.sh ; tools/tests/cli-contract.sh ; tools/tests/tool-load-smoke.sh ; tools/tests/arg-guard.sh ; tools/tests/hooks-path.sh ; tools/tests/doc-recipes.sh
+@cross = tools/tests/shellcheck.sh ; tools/tests/cli-contract.sh ; tools/tests/arg-guard.sh ; tools/tests/hooks-path.sh ; tools/tests/doc-recipes.sh
 
 # The suites under tools/roadmap/tests test the CLI, not the data; `roadmap check` is the data gate. (The master
 # itself left git in item 721 - $RUNTIME_ROOT/roadmap/items.sqlite - so roadmap/ has no row.)
@@ -19,17 +19,14 @@ AGENTS.md | tools/tests/guidance-prose.ts ; @cross
 tools/tests/guidance-prose.ts | tools/tests/guidance-prose.ts
 tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py --fixtures ; @cross
 
-tools/roadmap/* | @roadmap-check ; .pi/extensions/tests/roadmap.ts ; @cross
+tools/roadmap/* | @roadmap-check ; @cross
 tools/queue/* | tools/queue/tests/selftest.py ; @cross
-tools/usage/* | tools/usage/tests/selftest.sh ; tools/usage/tests/transcript-audit.sh ; tools/usage/tests/estimates.sh ; @cross
-tools/hooks/* | tools/hooks/tests/statusline.sh ; tools/hooks/tests/sweep-attn.sh ; tools/hooks/tests/claude-pretooluse.ts ; tools/hooks/tests/noise-rules.ts ; tools/tests/guidance-prose.ts ; tools/hooks/tests/slice-rules.ts ; @cross
+tools/usage/* | tools/usage/tests/selftest.sh ; tools/usage/tests/transcript-audit.sh ; @cross
+tools/hooks/* | tools/hooks/tests/statusline.sh ; tools/hooks/tests/sweep-attn.sh ; tools/hooks/tests/claude-pretooluse.ts ; tools/hooks/tests/noise-rules.ts ; tools/tests/guidance-prose.ts ; tools/hooks/tests/slice-rules.ts ; tools/hooks/tests/subagent-acceptance.sh ; tools/hooks/tests/worktree-hooks.sh ; @cross
 tools/traps/* | tools/traps/tests/selftest.sh ; tools/traps/tests/registry.mjs ; @cross
 tools/bot-config/* | tools/bot-config/tests/selftest.sh ; @cross
 tools/status/* | tools/status/tests/selftest.sh ; tools/tests/status-bounded.sh ; @cross
-tools/agents/* | tools/agents/tests/selftest.sh ; @cross
-.claude/agents/* | tools/agents/tests/selftest.sh ; tools/tests/guidance-prose.ts ; @cross
-.pi/agents/* | tools/agents/tests/selftest.sh ; @cross
-tools/delegate/* | tools/delegate/tests/delegate.ts ; @cross
+.claude/agents/* | tools/tests/guidance-prose.ts ; @cross
 tools/framework/* | tools/framework/tests/wow_prune_slices.ts ; tools/framework/tests/wow_update_third_party_cores.ts ; @cross
 tools/stack/* | tools/stack/tests/rm-guard.sh ; tools/stack/tests/list-align.sh ; tools/stack/tests/relocate-selftest.sh ; tools/stack/tests/slice-rev-guard.sh ; tools/stack/tests/parse-selftest.sh ; @cross
 tools/tdb-port/* | tools/tdb-port/tests/selftest.sh ; @cross

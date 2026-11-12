@@ -30,8 +30,8 @@ resolved `repo=` line is printed. The hidden `STATUS_EXTRA_PROBE` (with `STATUS_
 appends/replaces the probe list with one command - the offline hook `tools/tests/cli-contract.sh`
 uses to prove the timeout reporting without docker.
 
-The pi tool is `wow_status` (`.pi/extensions/wow_status.ts`). Build/deploy/DB/GM console, and the
-`tail -f logs/worldserver/Server.log` this cannot do, are `docs/operations.md`.
+Build/deploy/DB/GM console, and the `tail -f logs/worldserver/Server.log` this cannot do, are
+`docs/operations.md`.
 """
 
 import os

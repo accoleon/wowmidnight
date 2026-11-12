@@ -48,7 +48,7 @@ anything that touches these names:
 
 **A reaped stack leaves no log archive**: `stack.sh rm` takes the slice's `logs/` and
 `client-evidence/` with it, so **write the evidence you want to keep into the slice's committed branch
-or the hand-back report before the reap.**
+or the run's report before the reap.**
 
 Evidence sets, raw windows and the `stacks/evidence-archive-<date>/` archive: the tree's rule is
 [`trinitycore/docs/evidence/README.md`](../trinitycore/docs/evidence/README.md); the root repo's exception is
@@ -127,11 +127,10 @@ leftover is visible instead of silently holding a datadir, three containers and 
 sweep reaps it, whatever its age); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
 drops the hold without reaping.
 
-**Auto-hold.** An agent that is killed at the cap or ends without a hand-back still leaves its
+**Auto-hold.** An agent that is killed at the cap or ends without a report still leaves its
 stack held: `tools/stack/autohold --item N --transcript FILE` holds (`item N: auto-held at agent exit`) and
 stops every stack the transcript's Bash calls created (`stack.sh new <name>`) that still exists and is not
-already held. `tools/delegate/delegate --item N` runs it after the pi child ends; the SubagentStop hook
-`tools/hooks/subagent-autohold.sh` runs it for a `wow_slice` Claude subagent. Test: `tools/stack/tests/autohold.sh`.
+already held. The SubagentStop hook `tools/hooks/subagent-autohold.sh` runs it for a `wow_slice` subagent. Test: `tools/stack/tests/autohold.sh`.
 
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
 `next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
@@ -159,7 +158,7 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    `--no-wait` skips the worldserver's first boot when the slice is about to be built anyway, and
    `--with-client --launch` reaches the client's character list in the same call (see *Commands*).
    The slice is isolated (nothing is shared with the live stack or any other slice), so staging a scenario
-   is free - but stage it **through the server**: the GM commands the brief lists, `.bots`, the client. The
+   is free - but stage it **through the server**: the GM commands the task lists, `.bots`, the client. The
    worldserver holds online characters in memory and is not synchronous with the DB, so a `characters`-DB
    write under a running worldserver never reaches the in-game character (and the next save overwrites it).
    The bot roster (`character_bot_roster.enabled`) is the exception: the pool re-reads it every 30 s, which
@@ -178,14 +177,14 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    slice-<task> on` + `observe slice-<task> opcodes` (docs/operations.md), `./stack.sh bots`, and
    `./stack.sh db` for `characters.*`. Each stack's `worldserver --version` banner identifies the
    binary it is running — check it when evidence must map to a commit.
-4. **Verify, then put the evidence in the hand-back report** (verbatim log lines + the exact command).
+4. **Verify, then put the evidence in the report** (verbatim log lines + the exact command).
 5. **Commit in the worktree** (`git -C stacks/active/slice-<task>/tree add -A && git -C ... commit`) so the
    slice exists as a branch, then **hand the stack back**: `./stack.sh hold slice-<task> "item N: <one line>"`
    and `./stack.sh down slice-<task>`. The hold marks it `awaiting review` and stops the session sweeps
    reaping it; the orchestrator reviews and puts it to the user; on their approval the merge queue replays the
    branch with the stack still held (the guard accepts a named branch whose stack is held, stopped and
    clean), and the stack is reaped as the held-stack rules above say. Run `rm` yourself
-   **only when the brief says "reap when done"**. The branch survives (it is not yet an ancestor of
+   **only when the task says "reap when done"**. The branch survives (it is not yet an ancestor of
    `bots`) and the datadir/worktree/containers are gone on the reap.
 6. **Landing is the merge queue's** (`tools/roadmap/roadmap queue add N`, [`operations.md`](operations.md)):
    it replays the branch onto `bots` and promotes the batch, so the **live** stack (the only
@@ -589,9 +588,9 @@ this container's own:
   literal is a key when the dist documents it, or when it is in our `Bot.*` namespace). **Known blind
   spot:** a key read from a *config table* (`.Name = "…"sv` in an array) is invisible to both passes, so
   a boot `WARN` is the only oracle for that class.
-* **The only automatic stop of a run** is delegate's idle kill
-  ([`roadmap-format.md`](roadmap-format.md), `item_dispatch`). `stack.sh new` records the creating run's pid (`WOW_RUN_PID`) in `<stack>/.run`, and the stale
-  sweeps keep a stack while that run lives.
+* **No automatic stop of a run**: an Agent run ends when it reports or its session stops it. `stack.sh new`
+  records the pid of the Claude Code session it runs under in `<stack>/.run`, and the stale sweeps keep a
+  stack while that session lives.
 * **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once.
 

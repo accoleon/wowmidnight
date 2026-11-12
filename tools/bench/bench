@@ -7,7 +7,6 @@ ignored and a malformed line is counted, never fatal.
 
   bench sessions [--dir D] [--json]    one row per main session
   bench session <id-prefix> [--json]   one session + its subagents as child rows
-  bench delegate [--json]              finished delegate runs recorded in the roadmap item_runs table
   bench commands [--dir D] [--top N] [--words W] [--json]   top Bash command shapes by tool_result bytes
 
 Metrics (all defined in README.md): wall_s, assistant_calls, tool_calls, tool_errors, retries,
@@ -385,51 +384,6 @@ def print_commands(rows):
         print("  ".join(row[i].ljust(widths[i]) for i in range(len(header))).rstrip())
 
 
-def print_delegate(rows):
-    header = ("item", "route", "model", "agent", "calls", "usd", "duration_s", "started_at")
-    table = []
-    for run in rows:
-        usd = run.get("usd_api")
-        table.append((str(run.get("num", "")), str(run.get("route", "") or "-"), str(run.get("model", "") or "-"),
-                      str(run.get("agent", "") or "-"), fmt(run.get("tool_calls")),
-                      "-" if usd is None else f"{usd:.4f}", fmt(run.get("duration_s")),
-                      str(run.get("started_at", "") or "-")))
-    widths = [max(len(header[i]), *(len(r[i]) for r in table)) if table else len(header[i])
-              for i in range(len(header))]
-    print("  ".join(header[i].ljust(widths[i]) for i in range(len(header))).rstrip())
-    for row in table:
-        print("  ".join(row[i].ljust(widths[i]) for i in range(len(header))).rstrip())
-
-
-def load_delegate_runs():
-    """Every item_runs row written by a delegate run (source `delegate:*`), with wall time joined
-    from the matching `mark:*` run row when the delegate row itself has no duration."""
-    roadmap = os.path.join(ROOT, "tools", "roadmap", "roadmap")
-    try:
-        proc = subprocess.run([roadmap, "run", "list", "--json"], capture_output=True, text=True, timeout=60)
-        runs = json.loads(proc.stdout) if proc.returncode == 0 and proc.stdout.strip() else []
-    except (OSError, ValueError, subprocess.SubprocessError):
-        runs = []
-    if not isinstance(runs, list):
-        runs = []
-    marks = [r for r in runs if isinstance(r, dict) and str(r.get("source", "")).startswith("mark:")
-             and r.get("phase") == "run"]
-    out = []
-    for run in runs:
-        if not isinstance(run, dict) or not str(run.get("source", "")).startswith("delegate:"):
-            continue
-        if run.get("duration_s") is None:
-            candidates = [m for m in marks if m.get("num") == run.get("num") and m.get("route") == run.get("route")
-                          and str(m.get("started_at", "")) <= str(run.get("started_at", "") or "9999")]
-            pool = candidates or [m for m in marks if m.get("num") == run.get("num") and m.get("route") == run.get("route")]
-            if pool:
-                best = max(pool, key=lambda m: str(m.get("started_at", "")))
-                if best.get("duration_s") is not None:
-                    run = dict(run, duration_s=best["duration_s"])
-        out.append(run)
-    return out
-
-
 def main(argv):
     parser = argparse.ArgumentParser(prog="bench", description=__doc__.splitlines()[0],
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -443,9 +397,6 @@ def main(argv):
     p_session.add_argument("id_prefix")
     p_session.add_argument("--dir", default=DEFAULT_DIR)
     p_session.add_argument("--json", action="store_true")
-
-    p_delegate = sub.add_parser("delegate", help="finished delegate runs (roadmap item_runs)")
-    p_delegate.add_argument("--json", action="store_true")
 
     p_commands = sub.add_parser("commands", help="top Bash programs by tool_result bytes")
     p_commands.add_argument("--dir", default=DEFAULT_DIR)
@@ -493,17 +444,6 @@ def main(argv):
             sys.stdout.write("\n")
         else:
             print_commands(rows)
-        return EXIT_OK
-    if args.cmd == "delegate":
-        runs = load_delegate_runs()
-        if not runs:
-            print("no persistent delegate run data; see item_runs via `roadmap cost <id>`")
-            return EXIT_OK
-        if args.json:
-            json.dump({"runs": runs}, sys.stdout, indent=2)
-            sys.stdout.write("\n")
-        else:
-            print_delegate(runs)
         return EXIT_OK
     return EXIT_USAGE
 

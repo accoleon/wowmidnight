@@ -19,7 +19,6 @@ put_input() {
     printf '{"rate_limits":{"five_hour":{"used_percentage":%s,"resets_at":%s},"seven_day":{"used_percentage":%s,"resets_at":%s}}}' \
         "$1" "$((NOW + $2))" "$3" "$((NOW + $4))" >"$IN"
 }
-route() { run "$TOOL" route "$@"; }
 DAY=86400
 WK_HALF=$((DAY * 7 / 2)) # weekly window half over: linear pace 50%
 
@@ -40,7 +39,6 @@ printf '{"ts":%s,"h5":12,"wk":40,"h5_resets_at":%s,"wk_resets_at":%s,"usd":1.5,"
 run "$TOOL" now; exit_is "no rate_limits, history present -> 0 (item 574)" 0 "$RC"
 contains "falls back to the newest history row" "5h 12% (resets 2h" "$OUT"
 rm -f "$IN" "$WOW_STATE_DIR/usage-history.jsonl"
-run "$TOOL" route tooling; exit_is "no file -> 3" 3 "$RC"
 
 # ---- mark / delta
 put_input 26 9060 8 $((DAY * 3))
@@ -90,43 +88,6 @@ printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a3.jsonl" | { run "$TOOL" hand
 check "hook with no item is a silent 0" "0:" "$(cat "$TMP/hook.out")"
 rm -f "$WOW_STATE_DIR/usage-marks/88.json"
 rm -f "$WOW_STATE_DIR/usage-marks/78.json"
-
-# ---- route bands (on pace unless wk is changed)
-put_input 10 9000 50 $WK_HALF; route 20; check "30 <65 -> sonnet" "sonnet" "${OUT%%:*}"
-put_input 50 9000 50 $WK_HALF; route 20; check "70 in [65,80) -> deepseek" "deepseek" "${OUT%%:*}"
-put_input 70 9000 50 $WK_HALF; route 20; check "90 >=80 -> main-only" "main-only" "${OUT%%:*}"
-put_input 50 9000 50 $WK_HALF; route 14; check "64 -> sonnet" "sonnet" "${OUT%%:*}"
-put_input 50 9000 50 $WK_HALF; route 15; check "65 -> deepseek" "deepseek" "${OUT%%:*}"
-put_input 50 9000 50 $WK_HALF; route 29; check "79 -> deepseek" "deepseek" "${OUT%%:*}"
-put_input 50 9000 50 $WK_HALF; route 30; check "80 -> main-only" "main-only" "${OUT%%:*}"
-# a missing master falls back to the hand-set constants (item 494); the data path is estimates.sh
-export WOW_ROADMAP_ROOT="$TMP/no-master"
-put_input 10 9000 50 $WK_HALF; route tooling; contains "named estimate tooling fallback" "est tooling 5% (fallback constant 5%" "$OUT"
-route slice; contains "named estimate slice fallback" "est slice 5% (fallback constant 5%" "$OUT"
-route followup; contains "named estimate followup fallback" "est followup 2% (fallback constant 2%" "$OUT"
-unset WOW_ROADMAP_ROOT
-# ahead of pace (wk 70 vs 50): fill 50, so 40+20=60 -> deepseek (sonnet at fill 65)
-put_input 40 9000 70 $WK_HALF; route 20; check "ahead of pace -> fill 50" "deepseek" "${OUT%%:*}"; contains "reason names ahead" "ahead of" "$OUT"
-# behind pace + 5h reset in 30 min: fill 75, so 60+10=70 -> sonnet (deepseek at fill 65)
-put_input 60 1800 20 $WK_HALF; route 10; check "behind + reset soon -> fill 75" "sonnet" "${OUT%%:*}"
-put_input 60 9000 20 $WK_HALF; route 10; check "behind, reset far -> fill 65" "deepseek" "${OUT%%:*}"
-route 5 --json; contains "route json" '"route": "deepseek"' "$OUT"
-run "$TOOL" route bogus; exit_is "bad estimate -> 2" 2 "$RC"
-
-# ---- pi cost
-J="$TMP/pi.jsonl"
-cat >"$J" <<'EOT'
-{"type":"session","id":"x"}
-{"type":"message","message":{"role":"system","content":""}}
-{"type":"message","message":{"role":"assistant","model":"deepseek-flash","usage":{"cost":{"total":0.01}}}}
-not json
-{"type":"message_end","message":{"role":"assistant","model":"deepseek-flash","usage":{"cost":{"total":0.0025}}}}
-{"type":"message_update","message":{"role":"assistant","usage":{"cost":{"total":5}}}}
-EOT
-run "$TOOL" pi "$J"
-# shellcheck disable=SC2016  # a literal dollar amount
-check "pi cost sum" 'delegate cost: $0.0125, 2 calls, model deepseek-flash' "$OUT"
-run "$TOOL" pi "$TMP/missing.jsonl"; contains "pi missing -> unavailable" "unavailable" "$OUT"
 
 # ---- roadmap record's usage step (every record, item 721), in a throwaway git repo with a tool-built master
 R="$TMP/repo"
@@ -220,25 +181,6 @@ run "$ROADMAP" --root "$R" record 12 --append-evidence "third"; exit_is "record 
 run "$ROADMAP" --root "$R" run list 12 --json
 check "session change: usd NULL, noted, still two rows" "2,None,session changed" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=[x for x in d if x["phase"]=="orchestration"][0]; print(len(d),r["usd_api"],r["note"],sep=",")')"
 run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 2 |" "$OUT"
-# a mark with no handback is one open run row
-"$ROADMAP" --root "$R" add --num 13 --what "thirteen" >/dev/null
-put_full 50 12 5.00 s1 claude-opus-5
-run "$TOOL" mark 13 start --route deepseek --model deepseek-flash
-put_full 51 12 5.25 s1 claude-opus-5
-run "$ROADMAP" --root "$R" record 13 --append-evidence "no handback"; exit_is "record 13" 0 "$RC"
-run "$ROADMAP" --root "$R" run list 13 --json
-check "no handback: one open run row, deepseek usd left to the delegate row" "1,run,None,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d),d[0]["phase"],d[0]["ended_at"],d[0]["usd_api"],sep=",")')"
-contains "main-session \$ during a deepseek run is noted as overlap" "main session overlapped (\$0.25 api-equiv)" "$OUT"
-# a deepseek run: the mark (main-session hand-off -> take-back) is the run's time, the delegate row keeps $ only
-"$ROADMAP" --root "$R" add --num 14 --what "fourteen" >/dev/null
-put_full 52 12 6.00 s1 claude-opus-5
-run "$TOOL" mark 14 start --route deepseek --model deepseek-flash --agent wow_tooling
-DS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-"$ROADMAP" --root "$R" run add 14 --route deepseek --model deepseek-flash --agent wow_tooling --started "$DS" --duration 300 --usd 0.09 --calls 41 --source delegate:t.jsonl >/dev/null
-run "$TOOL" handback 14
-run "$ROADMAP" --root "$R" record 14 --append-evidence "ds"; exit_is "record 14" 0 "$RC"
-run "$ROADMAP" --root "$R" run list 14 --json
-check "deepseek: mark row timed, delegate row keeps \$ with no duration" "True,None,0.09,True" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); m=[x for x in d if x["phase"]=="run" and x["source"].startswith("mark:")][0]; g=[x for x in d if x["source"].startswith("delegate:")][0]; print(m["duration_s"] is not None, g["duration_s"], g["usd_api"], "pi wall clock 300s" in g["note"], sep=",")')"
 # main-session work (user 2026-10-09): the prompt hook opens/switches/resumes main segments, SessionEnd closes
 export WOW_ROADMAP_ROOT="$R"
 "$ROADMAP" --root "$R" add --num 15 --what "fifteen" >/dev/null
@@ -258,7 +200,7 @@ run "$TOOL" delta 150 --json
 check "switch closes the old main segment" "1,True,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["segments"]; print(len(s), s[0]["ended_at"] is not None, s[0]["h5"], sep=",")')"
 run "$TOOL" handback --run-end 16
 run "$TOOL" delta 16 --json
-check "a run-end handback (SubagentStop, delegate) leaves a main segment open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
+check "a run-end handback (SubagentStop) leaves a main segment open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
 put_full 63 20 7.75 s1 claude-opus-5
 hook "back to 150" on-prompt
 run "$TOOL" delta 150 --json
@@ -290,21 +232,6 @@ run "$ROADMAP" --root "$R" record 15 --append-evidence "fallback"; exit_is "reco
 run "$ROADMAP" --root "$R" run list 15 --json
 check "record with no mark falls back to the transcript + history" "main,3.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)[0]; print(d["route"], d["pro_5h_pct"], sep=",")')"
 unset WOW_ROADMAP_ROOT
-# pi_session_info backs both the backfill and delegate: first user text, tokens, timestamps
-SJ="$TMP/session.jsonl"
-printf '%s\n' '{"type":"session","timestamp":"2026-10-09T10:00:00.000Z"}' \
-    '{"type":"message","timestamp":"2026-10-09T10:00:05.000Z","message":{"role":"user","content":"hello item 5"}}' \
-    '{"type":"message","timestamp":"2026-10-09T10:10:00.000Z","message":{"role":"assistant","model":"m","usage":{"input":3,"output":4,"cost":{"total":0.5}}}}' >"$SJ"
-check "pi_session_info" "hello item 5|7|2026-10-09T10:00:00.000Z|2026-10-09T10:10:00.000Z" "$(python3 - "$TOOL" "$SJ" <<'PY'
-import sys
-from importlib.machinery import SourceFileLoader
-import importlib.util
-l = SourceFileLoader("u", sys.argv[1]); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("u", l)); l.exec_module(m)
-i = m.pi_session_info(sys.argv[2])
-print(i["first_user"], i["tokens"], i["first_ts"], i["last_ts"], sep="|")
-PY
-)"
-
 # ---- item 572: per-model tokens from transcripts (main = the session's own file, sub = subagents naming the item)
 PJ="$TMP/projects"; mkdir -p "$PJ/s1/subagents"
 python3 - "$PJ" <<'PY'

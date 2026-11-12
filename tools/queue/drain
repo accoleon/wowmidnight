@@ -5,9 +5,9 @@
 # ///
 """drain - the local merge queue's zero-token drainer (roadmap item 720).
 
-`roadmap queue add N` (run by the reviewing session; nothing is enqueued automatically) is a client of ONE queue daemon,
+`roadmap queue add N` (run by the session that claimed and reviewed the item; nothing is enqueued automatically) is a client of ONE queue daemon,
 `drain serve` (item 736): the CLI connects to its abstract unix socket, starting it detached when none is listening. The
-daemon runs the gate (`roadmap queue add --direct`: review, branch, and a slice head's integration guards)
+daemon runs the gate (`roadmap queue add --direct`: branch, tip, and a slice head's integration guards)
 and inserts the row - one writer - so a refusal comes back to the CLI synchronously. It then lands batches until no
 row is `queued` and exits after WOW_QUEUE_GRACE (120 s) with nothing queued, so the next `add` runs current code.
 Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `framework/work integrate|promote` and
@@ -15,8 +15,8 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
 
   0. fails any head still `landing` (its lander died: under the lock nobody else is landing it);
   1. takes every `queued` head in queue order; a slice head is replayed onto `bots` (`work integrate <branch>`), a
-     tooling head is merged into main and its worktree removed (`isolate remove`, no promote);
-  2. a replay conflict fails that head only (log saved, item back to ready-for-review, `bots` restored to before it);
+     repo head is merged into main and its worktree removed (`isolate remove`, no promote);
+  2. a replay conflict fails that head only (log saved, item back to in-progress, `bots` restored to before it);
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
@@ -58,6 +58,9 @@ import landing_lock  # noqa: E402
 import vplan_steps  # noqa: E402
 
 
+QUOTA_JUDGE_MAX_H5 = 80   # 5h percent at and above which the judge is deferred
+
+
 class Fail(Exception):
     pass
 
@@ -72,7 +75,7 @@ def strip_sql_comments(text):
 
 
 def hold_path():
-    """Present while a failed schema batch waits for a person: slice heads are refused, tooling heads land."""
+    """Present while a failed schema batch waits for a person: slice heads are refused, repo heads land."""
     return runtime() / "queue" / "HOLD"
 
 
@@ -167,7 +170,7 @@ class Drain:
         self.head_log(num, extra)
         self.rm("queue", "set", str(num), "--state", "failed", "--note", reason[:300])
         self.rm("transit", "end", str(num), "--fail")
-        self.rm("record", str(num), "--lifecycle", "ready-for-review", "--note", f"queue: {reason}"[:300])
+        self.rm("record", str(num), "--lifecycle", "in-progress", "--note", f"queue: {reason}"[:300])
         self.notify(num, "failed")
 
     def land_head(self, h, evidence):
@@ -398,8 +401,8 @@ class Drain:
         gr, br, okr = self.settle(heads[mid:], base2)
         return gl + gr, bl + br, okr
 
-    # ---- tooling heads
-    def land_tooling(self, h):
+    # ---- repo heads (work/ worktree branches)
+    def land_repo(self, h):
         num = h["num"]
         name = h["branch"].split("/", 1)[-1]
         self.rm("transit", "begin", str(num), "--to", "integrating", "--pid", str(os.getpid()))
@@ -409,7 +412,7 @@ class Drain:
         rc, cur = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.repo)
         rc2, dirty = self.git("status", "--porcelain", "--untracked-files=no", cwd=self.repo)
         if cur != "main" or dirty:
-            self.fail_head(h, f"the tooling checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "")
+            self.fail_head(h, f"the main checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "")
                            + "; merge needs a clean main")
             return False
         rc, out = self.git("merge", "--no-edit", h["branch"], cwd=self.repo)
@@ -421,7 +424,7 @@ class Drain:
         self.say(f"item {num}: merged into main; isolate remove {name} rc={rc}", num)
         self.rm("transit", "end", str(num), "--ok", "--evidence", f"merged {h['sha'][:12]}")
         self.rm("transit", "begin", str(num), "--to", "promoting", "--pid", str(os.getpid()))
-        self.rm("transit", "end", str(num), "--ok", "--evidence", "tooling: no promote")
+        self.rm("transit", "end", str(num), "--ok", "--evidence", "repo head: no promote")
         self.land_head(h, f"merged {h['sha'][:12]}" + ("" if rc == 0 else f" (isolate remove rc {rc}: {out.strip()[:120]})"))
         return True
 
@@ -451,11 +454,13 @@ class Drain:
         return bool(checks) and all(checks)
 
     def quota_ok(self):
-        rc, out = sh(self.usage + ["route", "--json", "tooling"], timeout=30)
+        """The judge spends quota: run it only while the 5h reading is under the main session's reserve."""
+        rc, out = sh(self.usage + ["now", "--json"], timeout=30)
         try:
-            return json.loads(out).get("route") not in (None, "deepseek")
+            h5 = json.loads(out).get("h5")
         except ValueError:
             return False
+        return isinstance(h5, (int, float)) and h5 < QUOTA_JUDGE_MAX_H5
 
     def judge(self, num, results):
         prompt = ("You judge a live verification. For each step compare the output with the expected text. "
@@ -545,9 +550,9 @@ class Drain:
                                   f"changed the schema and failed its watch; `tools/queue/drain release` after the fix, then re-add")
             slices = []
         landed = []
-        for h in heads:   # queue order; a tooling head lands now, the slice heads share one promote
-            if h["kind"] == "tooling":
-                if self.land_tooling(h):
+        for h in heads:   # queue order; a repo head lands now, the slice heads share one promote
+            if h["kind"] == "repo":
+                if self.land_repo(h):
                     landed.append(h)
         landed += self.land_slices(slices)
         for h in landed:

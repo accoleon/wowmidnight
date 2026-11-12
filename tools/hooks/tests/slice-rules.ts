@@ -3,16 +3,15 @@
  *
  *     bun run tools/hooks/tests/slice-rules.ts
  *
- * Offline: the brief and the client state are injected; no docker, no roadmap, no model.
+ * Offline: the task and the client state are injected; no docker, no roadmap, no model.
  */
-import { decide } from "../claude-pretooluse.ts";
-import { refusalText, sliceRule, sliceToolRule, stagingLines, type SliceCtx } from "../slice-rules.ts";
+import { decide, subagentPrompt } from "../claude-pretooluse.ts";
+import { refusalText, sliceRule, stagingLines, type SliceCtx } from "../slice-rules.ts";
 
 let failed = 0;
-const BRIEF = "# Item 1\n## Goal\nx\n## Staging\n```\nobserve s1 console \".aura 12345\"\n.modify power rage 500\n```\n## Acceptance\n```\n.learn 9\n```\n";
+const TASK = "# Item 1\n## Goal\nx\n## Staging\n```\nobserve s1 console \".aura 12345\"\n.modify power rage 500\n```\n## Acceptance\n```\n.learn 9\n```\n";
 const ctx: SliceCtx = {
-  item: "1",
-  brief: (i) => (i === "1" ? BRIEF : undefined),
+  task: () => TASK,
   client: (s) => (s === "up" ? { running: true, names: ["Dkbot", "Pally"] } : s === "broken" ? { running: true, error: "no docker" } : { running: false }),
 };
 
@@ -45,8 +44,8 @@ check("gm: Staging-listed .aura allowed", 'tools/observe/observe s1 console ".au
 check("gm: Staging-listed .modify power allowed", 'tools/observe/observe s1 console ".modify power rage 500"', "allow");
 check("gm: .learn only in Acceptance refused", 'tools/observe/observe s1 console ".learn 9"', "deny");
 check("gm: other .aura id refused", 'tools/observe/observe s1 console ".aura 999"', "deny");
-check("gm: no item refused", 'observe s1 console ".aura 12345"', "deny", { ...ctx, item: undefined }, "no brief");
-check("gm: no brief refused", 'observe s1 console ".aura 12345"', "deny", { ...ctx, item: "2" }, "could not be read");
+check("gm: unreadable task refused", 'observe s1 console ".aura 12345"', "deny", { ...ctx, task: () => undefined }, "could not be read");
+check("gm: no task reader refused", 'observe s1 console ".aura 12345"', "deny", { ...ctx, task: undefined }, "could not be read");
 
 // 3 bot control of the client character
 check("bots: login of client character refused", 'observe up console ".bots login Dkbot"', "deny", ctx, "./client.sh");
@@ -74,23 +73,29 @@ check("template: refused", "./stack.sh template", "deny");
 check("template: refused after cd", "cd /x && /home/u/wowmidnight/stack.sh template --force", "deny");
 check("template: list allowed", "./stack.sh list", "allow");
 
-// pi tool shapes
-const t = (tool: string, p: Record<string, unknown>) => (sliceToolRule(tool, p, ctx) ? "deny" : "allow");
 const tc = (name: string, got: string, want: string) => {
   if (got !== want) failed++;
   console.log(`${got === want ? "ok  " : "FAIL"} ${name} (want ${want}, got ${got})`);
 };
-tc("pi: wow_stack db characters write", t("wow_stack", { args: ["db", "s1", "UPDATE characters.characters SET level=80"] }), "deny");
-tc("pi: wow_stack template", t("wow_stack", { args: ["template"] }), "deny");
-tc("pi: wow_stack db read", t("wow_stack", { args: ["db", "s1", "SELECT 1"] }), "allow");
-tc("pi: wow_stack console .aura", t("wow_stack", { args: ["console", "s1", ".aura 7"] }), "deny");
-tc("pi: wow_stack console staged", t("wow_stack", { args: ["console", "s1", ".aura 12345"] }), "allow");
-tc("pi: wow_client type .learn", t("wow_client", { slice: "s1", op: "type", args: [".learn 1"] }), "deny");
-tc("pi: wow_client shot", t("wow_client", { slice: "s1", op: "shot" }), "allow");
-tc("pi: other tool", t("wow_traps", { args: ["list"] }), "allow");
+
+// the subagent's task from its transcript
+{
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "subprompt-"));
+  mkdirSync(join(dir, "sess", "subagents"), { recursive: true });
+  writeFileSync(join(dir, "sess", "subagents", "agent-abc.jsonl"),
+    JSON.stringify({ type: "user", message: { content: TASK } }) + "\n" + JSON.stringify({ type: "assistant", message: { content: [] } }) + "\n");
+  const inp = { transcript_path: join(dir, "sess.jsonl"), agent_id: "abc" };
+  tc("task: first user message", subagentPrompt(inp) === TASK ? "yes" : "no", "yes");
+  tc("task: own transcript path", subagentPrompt({ transcript_path: join(dir, "sess", "subagents", "agent-abc.jsonl"), agent_id: "abc" }) === TASK ? "yes" : "no", "yes");
+  tc("task: missing file", subagentPrompt({ ...inp, agent_id: "zzz" }) === undefined ? "undef" : "x", "undef");
+  tc("task: bad agent id", subagentPrompt({ ...inp, agent_id: "../x" }) === undefined ? "undef" : "x", "undef");
+}
 
 // staging parser
-tc("staging lines", JSON.stringify(stagingLines(BRIEF)), JSON.stringify(['observe s1 console ".aura 12345"', ".modify power rage 500"]));
+tc("staging lines", JSON.stringify(stagingLines(TASK)), JSON.stringify(['observe s1 console ".aura 12345"', ".modify power rage 500"]));
 
 // adapter: wow_slice only; the main session and other agents are never refused
 const probe = 'tools/observe/observe s1 db "INSERT INTO characters.character_spell VALUES (1,204019,1,0)"';

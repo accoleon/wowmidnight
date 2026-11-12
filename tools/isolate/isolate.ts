@@ -2,14 +2,15 @@
 /**
  * isolate - a cheap isolated checkout of THIS (tooling) repository, for a worker that must not edit
  * the shared working copy. The plain-CLI form of the retired `.omp/tools/wow_isolate.ts` tool (that
- * file is kept untouched for reference; this CLI carries no pi/omp import).
+ * file is kept untouched for reference; this CLI carries no omp import).
  *
  * A `git worktree` of the same revision is ~30 ms / 13 MB / ~355 tracked files (measured 2026-10-01):
  * it carries the commit tree and no ignored byte, unlike omp's copy backend, which walks the ~165 GB
  * of ignored runtime trees (`client/`, `data/`, `mysql/`, `tdb/`, `logs/`, `stacks/`). The repo's
  * post-checkout hook then adds `data/` (a link) and `trinitycore/` + `client/` (reflink copies, item 723).
  *
- * Worktrees made by this tool live at `.claude/worktrees/<name>` on branch `tooling/<name>`. The
+ * Worktrees made by this tool live at `.claude/worktrees/<name>` on branch `work/<name>` (a worktree made
+ * before the rename is on `tooling/<name>`, still listed, removed, held and landed). The
  * legacy `.omp/worktrees/<name>` / `isolate/<name>` layout is still listed, removed and held.
  *
  * `remove` never deletes unintegrated committed work: the branch must be an ancestor of LOCAL `main`
@@ -21,7 +22,7 @@
  * `docker-compose.yml` and the databases are outside the worktree by construction, and the only git
  * writes it makes are the worktree registration and the branch it created/renamed.
  *
- *   isolate create <name> [--ref REV]   a worktree at .claude/worktrees/<name> on tooling/<name>
+ *   isolate create <name> [--ref REV]   a worktree at .claude/worktrees/<name> on work/<name>
  *   isolate list                        every worktree of this repository, ours marked
  *   isolate remove <name> [--force] [--discard-unintegrated <tip-sha>] [--no-wait]   (takes the landing lock, item 720)
  *   isolate hold <name>                 drop the worktree, keep the commits as hold/<name>
@@ -37,8 +38,10 @@ import { dirname, resolve } from "node:path";
 export const SLUG = /^[a-z0-9][a-z0-9._-]*$/;
 export const DIR = ".claude/worktrees";
 export const LEGACY_DIR = ".omp/worktrees";
-export const PREFIX = "tooling/";
+export const PREFIX = "work/";
 export const LEGACY_PREFIX = "isolate/";
+/** Every branch prefix an isolate worktree may be on: the current one first. */
+export const OWNED_PREFIXES = [PREFIX, "tooling/", LEGACY_PREFIX];
 export const HOLD_PREFIX = "hold/";
 export const MAIN = "main";
 /** Both layouts this tool owns, newest first. */

@@ -9,7 +9,6 @@ baseline cost/context metrics. It makes no model calls and never writes anything
 |---|---|
 | `bench sessions [--dir D] [--json]` | one row per main session (top-level `*.jsonl` in `D`) |
 | `bench session <id-prefix> [--dir D] [--json]` | one main session plus its `subagents/agent-*.jsonl` as child rows |
-| `bench delegate [--json]` | finished delegate runs from the roadmap `item_runs` table (`source` = `delegate:*`) |
 | `bench commands [--dir D] [--top N] [--words W] [--json]` | top Bash command shapes by summed `tool_result` bytes (main sessions + subagents; default N=15, W=2) |
 
 Default `--dir` is `~/.claude-personal/projects/-home-accoleon-wowmidnight/`. Input shape: top-level
@@ -36,18 +35,6 @@ A line that is not valid JSON is counted in `malformed_lines` and skipped; unkno
 | `top_tools` | top 5 tool names by summed `result_bytes` (tool name resolved through its `tool_use.id`) |
 | `commands` | per-Bash-command-shape `count`, `result_bytes`, `max_result_bytes` over main sessions + subagents (evidence for noise-guard hook rules); the shape (JSON key `program`) is taken from `input.command` with leading `cd … &&`/`cd …;` and `VAR=…` assignments stripped, then the program plus up to W-1 following bare-word subcommands, stopping at the first flag/path (`git status -s` → `git status`, `git -C t show` → `git`, `cat a/b` → `cat`; `--words 1` = program only); result bytes resolved through `tool_use.id`, sorted total desc |
 | `malformed_lines` | JSON lines that failed to parse (never fatal) |
-
-## Delegate data
-
-`tools/delegate/delegate` already records each finished run in the roadmap: `roadmap run add <id>`
-writes an `item_runs` row with `source = delegate:<log>` (model, route, agent, tool calls, `usd_api`)
-and the item's quota mark contributes the wall-clock `duration_s`. `bench delegate` reads those rows
-via `tools/roadmap/roadmap run list --json` and joins the `mark:*` run row for duration when the
-delegate row has none. If no `delegate:*` row exists it prints exactly
-
-    no persistent delegate run data; see item_runs via `roadmap cost <id>`
-
-and exits 0. It never invents data.
 
 ## Test
 

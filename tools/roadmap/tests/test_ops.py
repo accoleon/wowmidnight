@@ -59,15 +59,6 @@ def test_backup_then_restore_brings_the_master_back_and_keeps_later_events(maste
     assert ("note", "after") in ev and restore == (saved, stamp)
 
 
-def test_restore_is_refused_while_a_dispatch_runs(master, cli):
-    master([rec(1, "running")],
-           dispatch=[dict(dict.fromkeys(rm.DISPATCH_FIELDS), num=1, state="running", brief_rev=1, agent="wow_slice",
-                          model="m", pid=os.getpid())])
-    stamp = json.loads(cli("backup", "--json")[1])["stamp"]
-    rc, _, err = cli("restore", stamp)
-    assert rc == 2 and "dispatch running for item(s) 1" in err
-
-
 def test_concurrent_writers_never_fail_and_every_write_is_logged(master, root):
     master([rec(1)])
     env = dict(os.environ, ROADMAP_ROOT=str(root), WOW_REFRESH_CMD="true")
@@ -87,18 +78,17 @@ def ns(cmd, **kw):
 
 @pytest.mark.parametrize("args,write", [
     (ns("record"), True), (ns("list"), False), (ns("backfill-runs", apply=False), False),
-    (ns("backfill-runs", apply=True), True), (ns("dispatch", dispatch_cmd="status"), False),
-    (ns("dispatch", dispatch_cmd="end"), True), (ns("run", run_cmd="backfill-models", dry_run=True), False),
-    (ns("brief", brief_cmd="show"), False), (ns("queue", queue_cmd="add"), True),
+    (ns("backfill-runs", apply=True), True), (ns("run", run_cmd="status"), False),
+    (ns("run", run_cmd="acceptance"), True), (ns("run", run_cmd="backfill-models", dry_run=True), False),
+    (ns("prompt-context"), False), (ns("queue", queue_cmd="add"), True),
 ])
 def test_is_write(args, write):
     assert rm.is_write(args) is write
 
 
 @pytest.mark.parametrize("args,allowed", [
-    (ns("dispatch", dispatch_cmd="end"), True), (ns("run", run_cmd="add"), True),
-    (ns("brief", brief_cmd="set", source="handback"), True), (ns("brief", brief_cmd="set", source="main"), False),
-    (ns("record"), False),
+    (ns("run", run_cmd="add"), True), (ns("run", run_cmd="acceptance"), True),
+    (ns("run", run_cmd="status"), False), (ns("record"), False), (ns("queue", queue_cmd="add"), False),
 ])
 def test_a_linked_worktree_writes_only_what_a_run_reports(args, allowed):
     assert rm.worktree_allowed(args) is allowed
@@ -110,6 +100,7 @@ def test_the_gate_refuses_a_shared_master_write_from_a_linked_worktree(monkeypat
     with pytest.raises(rm.UsageError, match="through the main checkout"):
         rm.worktree_gate(ns("record"))
     rm.worktree_gate(ns("run", run_cmd="add"))
+    rm.worktree_gate(ns("run", run_cmd="acceptance"))
     monkeypatch.setattr(rm, "shared_master", lambda path: False)   # a fixture master is never gated
     rm.worktree_gate(ns("record"))
 

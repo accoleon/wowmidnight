@@ -143,8 +143,5 @@ check "commands --top 2 prints header + 2 rows" "3" "$(printf '%s\n' "$OUT" | wc
 run "$TOOL" session does-not-exist --dir "$TX"
 exit_is "unknown id -> 2" 2 "$RC"
 
-# Delegate reads the roadmap offline; it must never crash.
-run "$TOOL" delegate
-exit_is "delegate exits 0" 0 "$RC"
 
 finish "bench selftest"

@@ -57,7 +57,7 @@ May change: generated help and usage text, and usage-error wording (click still 
 
 ## uv
 
-`uv` is required on every host and in the delegate sandbox. A cold cache needs network once; after
+`uv` is required on every host. A cold cache needs network once; after
 that, run a script's deps offline with any invocation, e.g. `uv run --script <file> --help` (the
 `--help` exits before the script does anything). The shebang passes `--quiet`: a cold env
 otherwise prints `Installed N packages` on stderr, which is part of a tool's contract.

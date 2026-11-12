@@ -62,9 +62,7 @@ open=$(tools/roadmap/roadmap stats 2>/dev/null | sed -nE 's/^by region *:.*open=
 # the sweep's open causes, each with its action; resolved held stacks drop out (item 523)
 attn=$(tools/hooks/sweep-attn.sh 2>/dev/null || true)
 
-# fire-and-forget runs (item 574): run:574 review:575 failed:580, empty when there are none
-disp=$(tools/roadmap/roadmap dispatch status --line 2>/dev/null || true)
-[ -n "$disp" ] && disp=" | $disp"
+disp=""
 # auto-verifiable deliveries awaiting their plan's run (item 611): verify:555,560
 vfy=$(tools/roadmap/roadmap ids --status verifying 2>/dev/null | cut -f1 | paste -sd, -)
 [ -n "$vfy" ] && disp="$disp | verify:$vfy"

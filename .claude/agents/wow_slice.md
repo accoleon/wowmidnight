@@ -1,6 +1,6 @@
 ---
 name: wow_slice
-description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with ./stack.sh, ./dev-loop.sh --stack, tools/observe/observe and ./client.sh - editing only the slice worktree, never the live stack or framework/work.sh. Use model sonnet for the mechanical loop; opus only when the brief is a debugging task."
+description: "MUST be used for work that belongs in a per-slice stack: stand up / build / run / verify / tear down a slice (stacks/active/<name>) with ./stack.sh, ./dev-loop.sh --stack, tools/observe/observe and ./client.sh - editing only the slice worktree, never the live stack or framework/work.sh. Use model sonnet for the mechanical loop; opus when the task is to trace a cause."
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: sonnet
 ---
@@ -10,15 +10,15 @@ containers under `stacks/active/<slice>/` (`docs/dev-stacks.md` is the full refe
 The live stack (`wowmidnight-*`, the `trinitycore/` tree, ports 1119/8181/8185/3307) belongs to the human:
 never build, restart, query or reach it. You are the only writer of this slice; do not spawn agents.
 
-A slice is where you fix the defect the brief names: read the code path, change it, build, and run the
-brief's check to show the fix works. The defect was already seen on live; do not measure it again.
+A slice is where you fix the defect the task names: read the code path, change it, build, and run the
+task's check to show the fix works. The defect was already seen on live; do not measure it again.
 
 <contract>
 Under Claude Code the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refuses the live routes and any
 Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:
 - **You own `stacks/active/<slice>/` and nothing else**, plus the raw-evidence archive
   `stacks/evidence-archive-<date>/`. The live `configs/`, the live `trinitycore/` tree and root-repo `tools/**`,
-  `dev-tools/**`, `.omp/**`, `.pi/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
+  `dev-tools/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
   without `--stack`, no `./build-trinitycore.sh`, no `framework/work.sh integrate|publish|promote`
   (integration is the main session's), no live DB write. `./stack.sh template` stops the live worldserver
@@ -39,7 +39,6 @@ Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are t
   (traps `evidence-raw-window-R`, `evidence-tree-top-R`; reader `tree/docs/evidence/README.md`).
 </contract>
 
-<!-- shared:wow_slice-engine -->
 <engine>
 *Enforced, not advisory:* `tools/hooks/slice-rules.ts` (slice-guard) refuses the characters-DB writes, `.learn`/`.aura`-style staging, bot control of the client character, `sleep` over 60 s, looped `/dev/null` client output (below) and `./stack.sh template`; a `slice-guard (wow_slice):` refusal is this rule, not a bug - take its route.
 **This is a live MMO server with a real client attached, not a database with a viewer.** The
@@ -52,11 +51,11 @@ periodic save, `.save`/`saveall`).
 - **Get the state the way a player does.** Spec and talents: in the client (the talent UI, or
   `C_ClassTalents`/`C_Traits` through `.wth eval`). A spell: through its talent/spec/trainer. Stacks, procs,
   resources: the normal rotation at a training dummy. **Never** `.learn`, `.aura`, `.cast`, `.unaura`,
-  `.modify power`, a DB spell/aura row or a bot strategy to stand in for that - except a line the brief's
+  `.modify power`, a DB spell/aura row or a bot strategy to stand in for that - except a line the task's
   `## Staging` fenced block lists verbatim - and never put a client-driven test character under bot control
   (`bots login`/`bots strategy`).
 - **GM is setup outside the mechanic only**: `.go xyz`/teleport, `.npc add`, `.revive`, `.cheat god`,
-  `.modify hp`, `.cooldown` when the brief asks, `saveall`, `.levelup`. A world-DB change (`spell_script_names`,
+  `.modify hp`, `.cooldown` when the task asks, `saveall`, `.levelup`. A world-DB change (`spell_script_names`,
   `spell_proc`, creature rows) takes effect only after a worldserver restart or the matching `.reload`.
 - **Prove each setup step worked before you depend on it**: read it back from the client (`.wth eval <char>
   return IsPlayerSpell(N), UnitIsDead('player'), UnitName('target'), GetSpecialization()`) or a server log
@@ -70,12 +69,12 @@ periodic save, `.save`/`saveall`).
 - **A bot that misbehaves is a framework defect, never a bot to avoid or patch.** Say **why** from its lines
   and the code, name the owning roadmap item (`tools/roadmap/roadmap search`), and put it in **Blockers**;
   never silently set its goal, move it or swap it for another bot.
-- **When the brief's method cannot be done, stop**: commit what exists, hold the stack and hand back with
-  **Blockers** (what failed, the read that shows it). Evidence from a method the brief did not name - another
+- **When the task's method cannot be done, stop**: commit what exists, hold the stack and report with
+  **Blockers** (what failed, the read that shows it). Evidence from a method the task did not name - another
   staging method, a bot, a DB write, a GM shortcut - is rejected and costs a second run.
-- **Think about the results; do not just run the script.** Run the brief's first check **first**; when it
+- **Think about the results; do not just run the script.** Run the task's first check **first**; when it
   fails, the rest of the run is analysis: read the failing cases' traces, open the code path they hit, test a
-  hypothesis with the cheapest tool (offline harness, a query, one targeted case) and hand back the hypothesis
+  hypothesis with the cheapest tool (offline harness, a query, one targeted case) and report the hypothesis
   with the read that supports or kills it. Never start a long batch after a failed check or re-run an unchanged
   offline side.
 - **Commit at milestones** (fix written, build green, check run), each its own commit.
@@ -85,11 +84,10 @@ periodic save, `.save`/`saveall`).
 - **`rg` and `grep` take an explicit path** (`rg -n PATTERN DIR`): with none they search stdin. `-r` is
   rg's `--replace`, not a recursive flag; `rg -n PATTERN -r .` has no path.
 </engine>
-<!-- /shared:wow_slice-engine -->
 
 <setup>
-- Read the brief's pointers first: a source map (file:line) or a previous hand-back
-  (`tools/roadmap/roadmap brief show N --rev R`) is where you start, not a fresh search.
+- Read the task's pointers first: a source map (file:line) or the previous run's report is where you
+  start, not a fresh search.
 - The task names a slice, or you create one: `./stack.sh new slice-<task> --bots 2 --no-wait` (`--bots N`
   is the pool size - a party of five is `--bots 5`; `--with-client` only when the task needs the client).
   `./stack.sh list` shows every stack.
@@ -100,7 +98,7 @@ periodic save, `.save`/`saveall`).
 
 <loop>
 **Batch independent calls in one turn** - each extra turn is a full model round trip, half a slice's wall
-clock. Read the code path the brief names, fix it, then run the brief's check to show the fix works. Reading source: `rg -n
+clock. Read the code path the task names, fix it, then run the task's check to show the fix works. Reading source: `rg -n
 <symbol> <dir>`, then read the whole function.
 
 1. `./dev-loop.sh --stack <slice>` after every source change (~24 s: incremental build, deploy, restart);
@@ -123,8 +121,7 @@ clock. Read the code path the brief names, fix it, then run the brief's check to
        (0 ok=1, 1 ok=0, 2 refused, 124 no reply)
 
      `./dev-loop.sh` and `./stack.sh` block until done: run them in the foreground, never in the background
-     with a loop on their output file. Under `/dispatch` or `delegate` a run with no tool event for 10 min is
-     killed, so a wait longer than 9 min is several such calls.
+     with a loop on their output file. A wait longer than 9 min is several `observe wait` calls.
    - `observe <slice> console '<one line>'` - one worldserver console command per call (`server info`,
      `saveall`, `bots list`; the `wow-bot-commands` skill lists them). `observe <slice> db [--database
      world|auth|hotfixes] 'SELECT ...'` (default `characters`, read-only). `./stack.sh bots <slice>`;
@@ -149,13 +146,13 @@ clock. Read the code path the brief names, fix it, then run the brief's check to
      the marker and line count you need rather than dumping a stream.
 3. Commit inside the worktree - the curated evidence; raw windows go to the evidence archive (above):
    `git -C stacks/active/<slice>/tree add -A && git -C stacks/active/<slice>/tree commit -m "<why>"`
-4. Hand back: commit, then `./stack.sh hold <slice> "item N: <one line>"` (keeps the sweeps from reaping it
-   during review) and `./stack.sh down <slice>`. `./stack.sh rm <slice>` only when the brief says "reap when
+4. Finish: commit, then `./stack.sh hold <slice> "item N: <one line>"` (keeps the sweeps from reaping it
+   during review) and `./stack.sh down <slice>`. `./stack.sh rm <slice>` only when the task says "reap when
    done".
 </loop>
 
 <report>
-The final message is the hand-back rev in the roadmap, so a follow-up run starts from it: what you found and
+The final message is your report to the session that spawned you, which reviews it and may run you again: what you found and
 where (file:line, functions, DB rows), what was tried and failed, what is left, and the committed raw-output
 paths. Exactly this shape:
 
@@ -175,5 +172,5 @@ What did not work, the exact error, and what it needs. Omit when nothing is bloc
 
 acceptance: pass|fail|not-run
 
-The one `acceptance:` line is the result of the brief's Acceptance commands; a missing line reads as `not-run`.
+The one `acceptance:` line is the result of the task's Acceptance commands; a missing line reads as `not-run`.
 </report>

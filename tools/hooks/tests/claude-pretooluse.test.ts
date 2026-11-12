@@ -24,8 +24,9 @@ describe("worktree guard", () => {
     expect(verdict("git -C /repo worktree remove /repo/.claude/worktrees/foo")).toBe("deny");
   });
 
-  test("refuses a forcing delete of a tooling/ or isolate/ branch", () => {
+  test("refuses a forcing delete of a work/, tooling/ or isolate/ branch", () => {
     expect(verdict("git branch -D tooling/foo")).toBe("deny");
+    expect(verdict("git branch -D work/foo")).toBe("deny");
     expect(verdict("git branch -d isolate/foo")).toBe("deny");
     expect(verdict("git branch --delete tooling/foo")).toBe("deny");
     expect(verdict("git branch -D refs/heads/tooling/foo")).toBe("deny");
@@ -64,18 +65,7 @@ describe("worktree guard", () => {
 
 describe("run guard (roadmap 423)", () => {
   const root = process.cwd();
-  const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined = () => 0) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs);
-
-  test("refuses a delegate call without --item; allows one with it, --help and a path mention", () => {
-    expect(verdict('tools/delegate/delegate wow_tooling --cwd x "brief"')).toBe("deny");
-    expect(verdict('cd /r && /r/tools/delegate/delegate wow_slice "brief"')).toBe("deny");
-    expect(verdict('tools/delegate/delegate wow_tooling --item 384 --cwd x "brief"')).toBe("allow");
-    expect(verdict("tools/delegate/delegate --help")).toBe("allow");
-    expect(verdict("sed -n 1,30p tools/delegate/delegate.ts")).toBe("allow");
-    expect(verdict("cat tools/delegate/delegate")).toBe("allow");
-    expect(verdict("bun run tools/delegate/tests/delegate.ts")).toBe("allow");
-  });
+  const agent = (ti: Record<string, unknown>) => decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root);
 
   test("refuses a wow_* Agent run that names no item; lets an ad-hoc Explore through unmarked", () => {
     const d = agent({ subagent_type: "wow_tooling", description: "fix the hook", prompt: "do it" });
@@ -128,44 +118,19 @@ describe("source reads are not refused", () => {
   });
 });
 
-describe("run waste guards (item 722)", () => {
+describe("in-session re-runs", () => {
   const root = process.cwd();
-  const bash = (command: string) => decide({ cwd: root, tool_name: "Bash", tool_input: { command } }, root);
-  const agent = (ti: Record<string, unknown>, runs: (item: number) => number | undefined) =>
-    decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root, runs);
-
-  test("dispatch ready --force from a model Bash call is refused with the ! reason", () => {
-    for (const cmd of [
-      "roadmap dispatch ready 9 --agent wow_slice --model sonnet --force",
-      "tools/roadmap/roadmap dispatch ready 9 --force --agent wow_slice --model sonnet",
-      "cd /r && tools/roadmap/roadmap --root x dispatch ready 9 --agent wow_slice --model sonnet --force",
-    ]) {
-      const d = bash(cmd);
-      expect(d !== undefined && "deny" in d ? d.deny : "").toContain('ask them to run it with "! <command>"');
-    }
-  });
-
-  test("the same command without --force, launch --force and a mere mention are allowed", () => {
-    expect(bash("tools/roadmap/roadmap dispatch ready 9 --agent wow_slice --model sonnet")).toBeUndefined();
-    expect(bash("tools/roadmap/roadmap dispatch launch 9 --force")).toBeUndefined();
-    expect(bash('grep -n "dispatch ready --force" docs/roadmap-format.md')).toBeUndefined();
-  });
-
-  test("a wow_* Agent call for an item with runs>=1 is refused; 0 runs and a failing call are not", () => {
-    const ti = { subagent_type: "wow_slice", description: "item 471 rerun", prompt: "x" };
-    const d = agent(ti, () => 7);
-    expect(d !== undefined && "deny" in d ? d.deny : "").toContain("item 471 already has a delegate run; re-runs go through dispatch ready (the run gate)");
-    expect(agent(ti, () => 0) && "mark" in (agent(ti, () => 0) as object)).toBe(true);
-    expect(agent(ti, () => undefined)).toHaveProperty("mark");
-    expect(agent({ subagent_type: "general-purpose", description: "item 471 research", prompt: "x" }, () => 7)).toHaveProperty("mark");
+  test("a wow_* Agent call for an item that already ran is marked, not refused", () => {
+    const d = decide({ cwd: root, tool_name: "Agent", tool_input: { subagent_type: "wow_slice", description: "item 471 rerun", prompt: "x" } }, root);
+    expect(d).toHaveProperty("mark");
   });
 });
 
 describe("queue add approval guard (item 664)", () => {
   const root = process.cwd();
   const row = (item: number, answer: string, session = "s1") => ({ ts: "t", session_id: session, item, question: `Approve item ${item}?`, answer });
-  const bash = (command: string, rows: ReturnType<typeof row>[], session = "s1") =>
-    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, undefined, () => rows, () => undefined);
+  const bash = (command: string, rows: ReturnType<typeof row>[], session = "s1", acceptance: string | undefined = undefined) =>
+    decide({ cwd: root, tool_name: "Bash", tool_input: { command }, session_id: session }, root, () => acceptance, () => rows, () => undefined);
   const denied = (d: ReturnType<typeof decide>) => (d !== undefined && "deny" in d ? d.deny : "");
 
   test("queue add without the user's approval is refused", () => {
@@ -180,6 +145,12 @@ describe("queue add approval guard (item 664)", () => {
     expect(bash("tools/roadmap/roadmap queue add 664 --sha abc --branch slice/x", [row(664, "Approve, reap, re-queue (Recommended)")])).toBeUndefined();
     expect(bash("tools/roadmap/roadmap queue status", [])).toBeUndefined();
     expect(bash('rg -n "queue add" docs/', [])).toBeUndefined();
+  });
+
+  test("a last run that reported acceptance: pass lets the queue through with no answer; fail does not", () => {
+    expect(bash("tools/roadmap/roadmap queue add 664 --sha abc", [], "s1", "pass")).toBeUndefined();
+    expect(denied(bash("tools/roadmap/roadmap queue add 664 --sha abc", [], "s1", "fail"))).toContain("approval-guard");
+    expect(denied(bash("tools/roadmap/roadmap queue add 664 --sha abc", [], "s1", "not-run"))).toContain("approval-guard");
   });
 
   test("the approvals ledger is not the model's to write", () => {

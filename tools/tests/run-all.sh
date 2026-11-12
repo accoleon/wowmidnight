@@ -51,6 +51,8 @@ if [ -z "$BUN" ]; then
 fi
 
 SH_ALL=(
+    tools/hooks/tests/worktree-hooks.sh
+    tools/hooks/tests/subagent-acceptance.sh
     tools/build/tests/selftest.sh
     tools/bot-config/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
@@ -91,10 +93,8 @@ SH_ALL=(
     tools/traps/tests/selftest.sh
     tools/usage/tests/selftest.sh
     tools/usage/tests/transcript-audit.sh
-    tools/usage/tests/estimates.sh
     tools/hooks/tests/statusline.sh
     tools/hooks/tests/sweep-attn.sh
-    tools/agents/tests/selftest.sh
     # Trap bot-mgr-shared-container-race: the race gate itself is the integration's ThreadSanitizer run
     # (tools/tsan/tsan gate, from framework/work integrate); this is its offline report-reading test.
     tools/tests/tsan.sh
@@ -103,7 +103,6 @@ SH_ALL=(
     tools/selfupdate/tests/rebase.sh
     tools/selfupdate/tests/order.sh
     tools/versions/tests/selftest.sh
-    tools/tests/tool-load-smoke.sh
     # The bounded model-facing output contract (roadmap 384): same vectors for the shell and TS libs.
     tools/tests/bounded-out.sh
     # The same contract on the trinitycore image build: a stub docker's long failing log keeps the
@@ -164,10 +163,6 @@ BUN_ALL=(
     tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
-    tools/delegate/tests/delegate.ts
-    .pi/extensions/tests/roadmap.ts
-    .pi/extensions/tests/tools.ts
-    .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
@@ -176,6 +171,8 @@ BUN_ALL=(
 # usage/task.ts selftests at ~5 s each; it was ~1.8 s when the tier was cut). The docker-free but
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
+    tools/hooks/tests/worktree-hooks.sh
+    tools/hooks/tests/subagent-acceptance.sh
     tools/bot-config/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
@@ -193,10 +190,8 @@ SH_FAST=(
     tools/traps/tests/selftest.sh
     tools/usage/tests/selftest.sh
     tools/usage/tests/transcript-audit.sh
-    tools/usage/tests/estimates.sh
     tools/hooks/tests/statusline.sh
     tools/hooks/tests/sweep-attn.sh
-    tools/agents/tests/selftest.sh
     # Cheap (fake docker + fake RA server, no real docker) so the console-never-touches-stdin guard
     # runs in the commit-hook tier too (item 431).
     tools/tests/observe-console-eof.sh
@@ -208,7 +203,6 @@ SH_FAST=(
     tools/selfupdate/tests/rebase.sh
     tools/selfupdate/tests/order.sh
     tools/versions/tests/selftest.sh
-    tools/tests/tool-load-smoke.sh
     tools/tests/bounded-out.sh
     tools/tests/build-bounded.sh
     tools/tests/bounded-out-py.sh
@@ -238,10 +232,6 @@ BUN_FAST=(
     tools/hooks/tests/noise-rules.ts
     tools/hooks/tests/claude-pretooluse.ts
     tools/hooks/tests/slice-rules.ts
-    tools/delegate/tests/delegate.ts
-    .pi/extensions/tests/roadmap.ts
-    .pi/extensions/tests/tools.ts
-    .pi/extensions/tests/task.ts
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts

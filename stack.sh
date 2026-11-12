@@ -815,9 +815,10 @@ branch \`$branch\` (worktree \`tree/\`), own mysql datadir (reflinked), own logs
 no published ports. Manage it with \`./stack.sh\` from the repo root; the subagent workflow is in
 \`docs/dev-stacks.md\`. Built by \`stack.sh new\` at $(date -Iseconds).
 EOF
-    # The run that created it (item 728: no runtime cap, so its age says nothing): delegate exports
-    # WOW_RUN_PID, and the stale sweep keeps the stack while that process lives.
-    [ -n "${WOW_RUN_PID:-}" ] && printf '%s\n' "$WOW_RUN_PID" > "$dir/.run"
+    # The run that created it (no runtime cap, so its age says nothing): the Claude Code session this
+    # call descends from; the stale sweep keeps the stack while that process lives.
+    local run_pid; run_pid="$(claude_ancestor)"
+    [ -n "$run_pid" ] && printf '%s\n' "$run_pid" > "$dir/.run"
 
     if [ "$no_start" = 1 ]; then
         info "stack '$name' created, not started (--no-start): worktree $dir/tree - start it with ./stack.sh up $name"
@@ -1549,18 +1550,30 @@ held_landed() {
     git -C "$1/tree" rev-parse -q --verify refs/heads/bots >/dev/null || return 1
     ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
 }
-# run_alive <stack dir> - the delegate run recorded in <dir>/.run (WOW_RUN_PID at `new`) is still running.
+# claude_ancestor - the pid of the nearest ancestor process named `claude` (the session whose Bash call
+# runs this), or nothing.
+claude_ancestor() {
+    local p=$$ comm
+    while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
+        comm="$(cat "/proc/$p/comm" 2>/dev/null)"
+        [ "$comm" = claude ] && { printf '%s\n' "$p"; return 0; }
+        p="$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)"
+    done
+    return 1
+}
+# run_alive <stack dir> - the Claude Code session recorded in <dir>/.run at `new` is still running.
 run_alive() {
     local pid; pid="$(head -1 "$1/.run" 2>/dev/null)"
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-    tr '\0' ' ' 2>/dev/null < "/proc/$pid/cmdline" | grep -q 'delegate/delegate'
+    [ -e "/proc/$pid" ] || return 1
+    [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = claude ]
 }
 hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 
 # reap_stale_stacks <hours> [keep_branch] [keep_db] - the left-over sweep, shared by `rm --stale`
 # and `new` (which calls it before creating, so a stack leaked inside the session is gone before the
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
-# same datum `list` prints. A stack whose creating run is alive (`.run`, item 728) or with bots online is somebody's live
+# same datum `list` prints. A stack whose creating run is alive (`.run`) or with bots online is somebody's live
 # run - it is reported and skipped, never destroyed; a held stack is the
 # orchestrator's to review - skipped too (roadmap item 430), until its branch has landed in `bots` (item 664).
 # A held stack whose branch has landed is reaped at any age: the merge queue never reaps the stack it

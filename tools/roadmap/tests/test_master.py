@@ -37,7 +37,7 @@ def test_create_and_load_round_trip(master, root):
     got = items(root)
     assert got[2]["depends_on"] == [1] and got[1]["_blocks"] == [2] and got[1]["priority"] == 2
     assert version(root) == rm.SCHEMA_VERSION
-    assert {"items", "item_deps", "item_events", "item_queue", "item_dispatch", "item_runs"} <= tables(root)
+    assert {"items", "item_deps", "item_events", "item_queue", "item_dispatch", "item_runs", "item_acceptance"} <= tables(root)
 
 
 def test_save_master_writes_only_the_given_records_and_logs_each_changed_field(master, root, monkeypatch):

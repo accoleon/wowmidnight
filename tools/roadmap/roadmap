@@ -12,9 +12,9 @@ driver ``setup-git`` installs) renders the master's old git blobs until the item
 
 Vocabulary (closed sets - see docs/roadmap-format.md):
 
-  lifecycle  open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating |
-             integrated | promoting | parked | deferred | delivered | verified | closed | gap
-             (the work stages are set by the tools - dispatch, `work on N`, framework integrate/promote --item;
+  lifecycle  open | in-progress | integrating | integrated | promoting | parked | deferred | delivered |
+             verifying | waiting | auto-verify-failed | verified | closed | gap
+             (the work stages are set by the tools - `work on N`, framework integrate/promote --item;
              delivered = deployed to live; verified = the delivered item confirmed working, the end state)
   priority   1 | 2 | 3 | 4 | 5               (1 = highest; ties ordered by num)
   region     open | deferred | done          (derived from lifecycle, not stored)
@@ -55,18 +55,18 @@ Commands:
   stats     counts per region/lifecycle
   vocab     the closed vocabulary (lifecycle enum, record fields, table columns) as data -
             the cheap read that lets docs/roadmap-format.md carry only the rationale
-  brief     `brief show|set|edit|log <num>`: the versioned task brief (item_briefs, schema 6) a
-            delegated run reads
   vplan     `vplan show|set|check|log <num>` (item_verify_plans/_runs, schema 11): the live-verification plan
-            (steps, commands, expected, verdict auto|human); `dispatch ready` refuses without one, and an auto item
-            enters `verifying` instead of delivered; `verify N --auto|--fail -m` records the attempt
-  dispatch  `dispatch ready|status|launch|end|clear|prompt-context` (item_dispatch, schema 8): fire-and-forget
-            runs - a readied item (passing brief) is launched by the human's `/dispatch N`, runs detached as
-            `delegate --route claude`, and returns as review | failed (popup + status-line mark)
-  run       `run add <num> --route R …` / `run list [<num>]` / `run status <num>`: per-run cost + wall-clock facts (item_runs); status = run count + lock
+            (steps, commands, expected, verdict auto|human); an auto item enters `verifying` instead of delivered;
+            `verify N --auto|--fail -m` records the attempt
+  prompt-context  the UserPromptSubmit hook line (stdin JSON): `[roadmap] item N: …` when the prompt names one open
+            item; `work on N` claims it (open -> in-progress)
+  run       `run add <num> --route R …` / `run list [<num>]` / `run acceptance <num> pass|fail|not-run` /
+            `run status <num>`: per-run cost + wall-clock facts (item_runs) and the runs' acceptance (item_acceptance);
+            status = run count + the newest acceptance row
   cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
   rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
-  backfill-runs  runs from `pro …` segments and pi sessions (dry run; --apply); migrate: schema 2 -> 3
+  backfill-runs  runs from the `pro …` segments of the delivered fields (dry run; --apply)
+  migrate   upgrade an older master to the current schema in place (any write does it too)
 
 Display. `--fields a,b` projects columns - id, status, lifecycle, region, num, priority, depends_on,
 aliases, note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
@@ -88,7 +88,7 @@ tools/stack/runtime-trees.sh; `--where` prints it), shared by the main checkout 
 Resolution: --db > $ROADMAP_DB > <root>/roadmap/items.sqlite when --root/$ROADMAP_ROOT was given (fixtures) >
 the runtime file. Every write logs one `item_events` row per changed field (`log N`); `backup` (hourly timer,
 `backup --install`) keeps 48 hourly + 14 daily copies and `restore <stamp>` rolls back. From a linked
-worktree only `dispatch end`, `run add` and `brief set --source handback` may write the shared master.
+worktree only `run add` and `run acceptance` may write the shared master.
 
 Exit codes: 0 ok, 1 check found findings, 2 usage / master unreadable.
 """
@@ -114,13 +114,15 @@ PROG = "roadmap"
 
 MASTER_REL = "roadmap/items.sqlite"
 
-# Schema 9 (item 602): the lifecycle carries the work stage, so sessions coordinating through the roadmap see
-# what is in flight: open -> in-progress | ready-for-dispatch -> running -> ready-for-review -> reviewing ->
-# integrating -> integrated -> promoting -> delivered -> verified; a stage that does not apply is skipped.
+# The lifecycle carries the work stage, so sessions coordinating through the roadmap see what is in flight:
+# open -> in-progress -> integrating -> integrated -> promoting -> delivered -> verified; a stage that does not apply
+# is skipped. The session that claims an item (`work on N`) scopes, runs, reviews and lands it.
 # Schema 11 (item 611): `verifying` sits between delivered and verified - an item whose latest verification
 # plan (item_verify_plans) says `auto` enters it instead of delivered, and the main session runs the plan.
-WORK_LIFECYCLES = ("open", "in-progress", "ready-for-dispatch", "running", "ready-for-review", "reviewing",
-                   "integrating", "integrated", "promoting")
+WORK_LIFECYCLES = ("open", "in-progress", "integrating", "integrated", "promoting")
+# Schema 17: the dispatch stages are gone; a stored row in one of them maps onto the lifecycle it now is.
+LEGACY_LIFECYCLES = {"ready-for-dispatch": "open", "running": "in-progress", "ready-for-review": "in-progress",
+                     "reviewing": "in-progress"}
 # Schema 14 (item 729): `waiting` is a verifying item with an unsettled dependency - its plan cannot run yet. The
 # ITEMS_TRIGGERS move it verifying <-> waiting as its dependencies change; no command sets it.
 # Schema 15 (item 739): `auto-verify-failed` is a delivered item whose auto plan failed (`verify --auto --fail`): it
@@ -133,8 +135,7 @@ OPEN_LIFECYCLES = WORK_LIFECYCLES + ("parked", "delivered", "verifying", "waitin
 TERMINAL_LIFECYCLES = ("delivered", "verifying", "waiting", "auto-verify-failed", "verified", "closed", "gap")   # shipped or settled: no more work runs on it
 SETTLED_LIFECYCLES = ("verified", "closed", "gap")
 TRANSIT_LIFECYCLES = ("integrating", "promoting")   # held by a live process (item_transit); reverted when it dies
-LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) | ready-for-dispatch (dispatch ready) -> running (launch) -> "
-                  "ready-for-review (run ends, ok or failed) -> reviewing (`work on N`) -> integrating -> integrated "
+LIFECYCLE_FLOW = ("open -> in-progress (`work on N`) -> integrating -> integrated "
                   "(framework integrate --item N) -> promoting -> delivered (framework promote --item N; verifying when the "
                   "item's plan is auto; waiting while it has an unsettled dependency) -> verified (verify N); a failed auto plan -> "
                   "auto-verify-failed -> verified (verify N) | open (verify N --fail)")
@@ -184,7 +185,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 16   # 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 17   # 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
@@ -249,7 +250,8 @@ RUNS_STATEMENTS = (
     " FROM item_runs GROUP BY agent, model, phase",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
-# Schema 6 (item 572): the versioned brief - the task text a delegated run reads; rev is max+1 per item.
+# Schema 6 (item 572): the versioned brief a delegated run read; rev is max+1 per item. Unwritten since schema 17
+# (nothing is stored as a brief); kept, dumped and imported as history.
 BRIEFS_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS item_briefs ("
     " num INTEGER NOT NULL REFERENCES items(num),"
@@ -263,12 +265,11 @@ BRIEFS_STATEMENTS = (
 # Schema 7 (item 572): the exact model of a run and its per-model split. `model` stays what was asked for
 # (an alias or the agent's default), `model_id` is the id that did the most output; `tokens` stays
 # input+output, the cache tokens are their own columns; `denials` counts the tool calls a run was refused.
-# Schema 8 (item 574): one dispatch row per item - the CURRENT state of a fire-and-forget run, beside (never
-# inside) the roadmap lifecycle: ready -> running -> review | failed; `dispatch clear` drops the row.
+# Schema 8 (item 574): one dispatch row per item, the state of a background run. Unwritten since schema 17 (nothing
+# is dispatched); the table stays so `dump` still prints its history, and `import` reads it back.
 DISPATCH_STATES = ("ready", "running", "review", "failed")
 DISPATCH_FIELDS = ("num", "state", "brief_rev", "agent", "model", "pid", "pid_start", "log", "worktree",
                    "ready_at", "started_at", "ended_at", "exit_code", "error", "usage_reading", "effort")
-DISPATCH_EFFORTS = ("low", "medium", "high", "xhigh", "max")   # `claude --effort` levels; NULL or '' = none
 DISPATCH_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS item_dispatch ("
     " num INTEGER PRIMARY KEY REFERENCES items(num),"
@@ -302,9 +303,9 @@ ITEMS_TABLE_SQL = (
     " pointer TEXT NOT NULL DEFAULT '',"
     " date TEXT)"
 )
-# Schema 11 (item 611): the live-verification plan per item, versioned like the brief (rev = max+1), with the
-# verdict as a column so `dispatch ready` and the delivery move read it without parsing; and one row per
-# verification attempt (pass | fail, who ran it, which plan rev, the evidence).
+# Schema 11 (item 611): the live-verification plan per item, versioned (rev = max+1), with the verdict as a column
+# so the delivery move reads it without parsing; and one row per verification attempt (pass | fail, who ran it,
+# which plan rev, the evidence).
 VPLAN_FIELDS = ("num", "rev", "verdict", "created_at", "source", "body")
 VRUN_FIELDS = ("num", "at", "result", "runner", "plan_rev", "evidence")
 VERIFY_STATEMENTS = (
@@ -327,6 +328,20 @@ VERIFY_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS item_verify_runs_num ON item_verify_runs(num)",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
+# Schema 17: one row per run's acceptance result (`run acceptance N pass|fail|not-run`, appended by the session or the
+# hook that ends a run); `run status` reports the newest, and the queue's approval guard reads it.
+ACCEPTANCES = ("pass", "fail", "not-run")
+ACCEPTANCE_FIELDS = ("num", "at", "acceptance", "source")
+ACCEPTANCE_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_acceptance ("
+    " id INTEGER PRIMARY KEY,"
+    " num INTEGER NOT NULL REFERENCES items(num),"
+    " at TEXT NOT NULL,"
+    f" acceptance TEXT NOT NULL CHECK (acceptance IN {_sql_in(ACCEPTANCES)}),"
+    " source TEXT NOT NULL DEFAULT '')",
+    "CREATE INDEX IF NOT EXISTS item_acceptance_num ON item_acceptance(num, id)",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
 RECORDS_VIEW_SQL = (
     "CREATE VIEW records AS"
     " SELECT i.*, CASE"
@@ -335,8 +350,8 @@ RECORDS_VIEW_SQL = (
     " ELSE 'done' END AS region"
     " FROM items i"
 )
-# 8 -> 9: the new lifecycle CHECK; partial/blocked fold into open (item_deps carries "blocked"), and a
-# dispatch row's state becomes the item's lifecycle (ready -> ready-for-dispatch, review|failed -> ready-for-review).
+# 8 -> 9: the new lifecycle CHECK; partial/blocked fold into open (item_deps carries "blocked"), and a dispatch
+# row's state becomes the item's lifecycle as schema 17 maps it (ready -> open, running|review|failed -> in-progress).
 ITEMS_UPGRADE_9 = (
     "PRAGMA legacy_alter_table = ON",   # the rename must not re-validate the cost views (a partial old master)
     "DROP VIEW IF EXISTS records",
@@ -344,7 +359,7 @@ ITEMS_UPGRADE_9 = (
     "INSERT INTO items_new (num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date)"
     " SELECT i.num,i.qualifier,i.aliases,CASE"
     " WHEN i.lifecycle IN ('partial','blocked','open') THEN COALESCE((SELECT CASE d.state"
-    " WHEN 'ready' THEN 'ready-for-dispatch' WHEN 'running' THEN 'running' ELSE 'ready-for-review' END"
+    " WHEN 'ready' THEN 'open' ELSE 'in-progress' END"
     " FROM item_dispatch d WHERE d.num = i.num), 'open')"
     " ELSE i.lifecycle END,"
     "i.priority,i.note,i.what,i.delivered,i.artifact,i.pointer,i.date FROM items i",
@@ -353,14 +368,24 @@ ITEMS_UPGRADE_9 = (
     "PRAGMA legacy_alter_table = OFF",
     RECORDS_VIEW_SQL,
 )
-# 10 -> 11, 13 -> 14 and 14 -> 15: the lifecycle CHECK gains `verifying` / `waiting` / `auto-verify-failed`; the rows
-# copy across unchanged.
+# 10 -> 11, 13 -> 14 and 14 -> 15: the lifecycle CHECK gains `verifying` / `waiting` / `auto-verify-failed`; 16 -> 17:
+# it loses the dispatch stages, and a row in one of them maps by LEGACY_LIFECYCLES (ensure_schema maps an item_transit
+# `prev` the same way). The other rows copy across unchanged; the triggers on `items` go with the old table and
+# ITEMS_TRIGGERS re-creates them.
+
+
+def _legacy_case(col):
+    return ("CASE " + " ".join(f"WHEN {col} = '{old}' THEN '{new}'" for old, new in LEGACY_LIFECYCLES.items())
+            + f" ELSE {col} END")
+
+
 ITEMS_UPGRADE_11 = (
     "PRAGMA legacy_alter_table = ON",
     "DROP VIEW IF EXISTS records",
     ITEMS_TABLE_SQL.format(name="items_new"),
     "INSERT INTO items_new (num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date)"
-    " SELECT num,qualifier,aliases,lifecycle,priority,note,what,delivered,artifact,pointer,date FROM items",
+    f" SELECT num,qualifier,aliases,{_legacy_case('lifecycle')},priority,note,what,delivered,artifact,pointer,date"
+    " FROM items",
     "DROP TABLE items",
     "ALTER TABLE items_new RENAME TO items",
     "PRAGMA legacy_alter_table = OFF",
@@ -431,6 +456,7 @@ LIST_ORDER_SQL = (
     " r.num"
 )
 SCHEMA_STATEMENTS = (
+    "DROP TABLE IF EXISTS item_acceptance",
     "DROP TABLE IF EXISTS item_verify_runs",
     "DROP TABLE IF EXISTS item_verify_plans",
     "DROP TABLE IF EXISTS item_dispatch",
@@ -456,7 +482,7 @@ SCHEMA_STATEMENTS = (
     "CREATE INDEX item_deps_depends_on ON item_deps(depends_on)",
     RECORDS_VIEW_SQL,
 ) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS + TRANSIT_STATEMENTS \
-    + VERIFY_STATEMENTS + ITEMS_TRIGGERS
+    + VERIFY_STATEMENTS + ACCEPTANCE_STATEMENTS + ITEMS_TRIGGERS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
 
@@ -616,7 +642,6 @@ COLUMNS = {
     "artifact":  ("artifact", lambda r: r["artifact"]),
     "L":         ("L", lambda r: r["pointer"]),
     "date":      ("date", lambda r: r["date"]),
-    "dispatch":  ("dispatch", lambda r: r.get("_dispatch") or ""),
     "waits":     ("waits on", waits_cell),
 }
 COLUMN_ALIASES = {"#": "id", "pointer": "L", "ptr": "L", "P": "priority", "deps": "depends_on"}
@@ -770,7 +795,9 @@ EVENT_FIELDS = ("id", "at", "session", "verb", "item", "field", "before", "after
 # `item_queue`: approved heads waiting to land. Operational state like item_events: no foreign key, never dropped
 # by `import`, not in `dump`. States: queued -> landing (a drain took it) -> landed | failed; dropped = withdrawn.
 QUEUE_STATES = ("queued", "landing", "landed", "failed", "dropped")
-QUEUE_KINDS = ("slice", "tooling")
+QUEUE_KINDS = ("slice", "repo")   # repo: a branch of this repository (a work/ worktree); slice: the framework clone
+QUEUE_KIND_ALIASES = {"tooling": "repo"}   # the kind's name before work/ worktrees; accepted on input, migrated in rows
+REPO_BRANCH_PREFIXES = ("work/", "tooling/")   # a repo head's default branch: work/i<N>, else the older tooling/i<N>
 QUEUE_FIELDS = ("id", "num", "kind", "branch", "sha", "approved_by", "approved_at", "state", "batch_id", "prev_sha",
                 "log", "updated_at", "note")
 QUEUE_STATEMENTS = (
@@ -783,7 +810,7 @@ QUEUE_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS item_queue_num ON item_queue(num, id)",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
-_verb = ""   # the invoking verb (`record`, `dispatch end`, ...), set by main
+_verb = ""   # the invoking verb (`record`, `run add`, ...), set by main
 
 
 def event_session():
@@ -794,13 +821,28 @@ def event_session():
     return f"pid:{os.getppid()}"
 
 
+def _upgrade_queue_kinds(con):
+    """Rebuild item_queue when its kind CHECK predates `repo` (rows of kind tooling become repo); idempotent."""
+    sql = (con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='item_queue'").fetchone() or [""])[0]
+    if "'repo'" in (sql or ""):
+        return
+    con.execute("ALTER TABLE item_queue RENAME TO item_queue_old")
+    con.execute("DROP INDEX IF EXISTS item_queue_num")
+    for stmt in QUEUE_STATEMENTS:
+        con.execute(stmt)
+    cols = ",".join(QUEUE_FIELDS)
+    sel = ",".join("CASE kind WHEN 'tooling' THEN 'repo' ELSE kind END" if f == "kind" else f for f in QUEUE_FIELDS)
+    con.execute(f"INSERT INTO item_queue ({cols}) SELECT {sel} FROM item_queue_old")
+    con.execute("DROP TABLE item_queue_old")
+
+
 def _has_table(con, name):
     return con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone() is not None
 
 
 def event_snapshot(con):
-    """The tracked state: items (+ depends_on), dispatch rows, the newest brief/plan rev, the run ids."""
-    snap = {"items": {}, "dispatch": {}, "brief": {}, "vplan": {}, "runs": set()}
+    """The tracked state: items (+ depends_on), dispatch rows, the newest brief/plan rev, the run and acceptance ids."""
+    snap = {"items": {}, "dispatch": {}, "brief": {}, "vplan": {}, "runs": set(), "acceptance": set()}
     if _has_table(con, "items"):
         cols = [r[1] for r in con.execute("PRAGMA table_info(items)")]
         for row in con.execute("SELECT * FROM items"):
@@ -821,6 +863,8 @@ def event_snapshot(con):
                 snap[key][num] = (rev, source)
     if _has_table(con, "item_runs"):
         snap["runs"] = {(r[0], r[1], r[2]) for r in con.execute("SELECT id, num, route FROM item_runs")}
+    if _has_table(con, "item_acceptance"):
+        snap["acceptance"] = {tuple(r) for r in con.execute("SELECT id, num, acceptance, source FROM item_acceptance")}
     return snap
 
 
@@ -853,6 +897,8 @@ def event_diff(before, after):
                 out.append((num, key, f"rev {b[0]} ({b[1]})" if b else None, f"rev {a[0]} ({a[1]})"))
     for rid, num, route in sorted(after["runs"] - before["runs"]):
         out.append((num, "run", None, f"run {rid} ({route})"))
+    for _aid, num, acceptance, source in sorted(after.get("acceptance", set()) - before.get("acceptance", set())):
+        out.append((num, "acceptance", None, f"{acceptance} ({source or '-'})"))
     return out
 
 
@@ -900,7 +946,7 @@ def run_sort_key(r):
     return (r["num"], r.get("started_at") or "", r.get("phase") or "", r.get("source") or "")
 
 
-def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=()):
+def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=(), accepts=()):
     """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
     the git textconv. Schema 3 appends the run facts and the cost rates as extra kinds AFTER the items
     (`{"kind":"run",...}` sorted by num/started_at/phase/source, then `{"kind":"rate",...}` by key), so an
@@ -920,6 +966,8 @@ def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vr
               for v in sorted(vplans, key=lambda v: (v["num"], v["rev"]))]
     lines += [json.dumps({"kind": "vrun", **{k: v.get(k) for k in VRUN_FIELDS}}, ensure_ascii=False)
               for v in sorted(vruns, key=vrun_sort_key)]
+    lines += [json.dumps({"kind": "acceptance", **{k: a.get(k) for k in ACCEPTANCE_FIELDS}}, ensure_ascii=False)
+              for a in accepts]   # already in append order (read_acceptance)
     return ("\n".join(lines) + "\n") if lines else ""
 
 
@@ -933,11 +981,11 @@ def parse_jsonl(text, where=MASTER_REL):
 
 
 def parse_stream(text, where=MASTER_REL):
-    """JSONL -> (records, runs, rates, briefs, dispatch, vplans, vruns), the reader `import` uses: one record per non-empty line, every
+    """JSONL -> (records, runs, rates, briefs, dispatch, vplans, vruns, accepts), the reader `import` uses: one record per non-empty line, every
     field defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a
     stale stream is refused instead of silently losing its ordering. Lines with a `kind` of `run` or
     `rate` are the schema-3 cost facts."""
-    records, runs, rates, briefs, dispatch, vplans, vruns = [], [], [], [], [], [], []
+    records, runs, rates, briefs, dispatch, vplans, vruns, accepts = [], [], [], [], [], [], [], []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -982,6 +1030,13 @@ def parse_stream(text, where=MASTER_REL):
                 raise UsageError(f"{where}:{n}: {kind} {key} {rec[key]!r} not in {', '.join(enum)}")
             (vplans if kind == "vplan" else vruns).append({k: rec[k] for k in fields})
             continue
+        if kind == "acceptance":
+            if set(rec) != set(ACCEPTANCE_FIELDS):
+                raise UsageError(f"{where}:{n}: an acceptance line is {{{', '.join(ACCEPTANCE_FIELDS)}}}")
+            if rec["acceptance"] not in ACCEPTANCES:
+                raise UsageError(f"{where}:{n}: acceptance {rec['acceptance']!r} not in {', '.join(ACCEPTANCES)}")
+            accepts.append({k: rec[k] for k in ACCEPTANCE_FIELDS})
+            continue
         if kind is not None:
             raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
         if "verified" in rec:   # a pre-schema-5 dump: delivered+yes is now the lifecycle `verified`
@@ -992,7 +1047,7 @@ def parse_stream(text, where=MASTER_REL):
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
                              f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return canonical_records(records), runs, rates, briefs, dispatch, vplans, vruns
+    return canonical_records(records), runs, rates, briefs, dispatch, vplans, vruns, accepts
 
 
 def write_item(con, rec):
@@ -1021,7 +1076,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1090,11 +1145,13 @@ def ensure_schema(con):
     views; 3: the `agent` column; 4: `items` rebuilt; 5: the `item_briefs` table; 6: the model_id/cache/denials
     columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
     10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`; 12: `item_queue`; 13: the
-    `waiting` lifecycle + ITEMS_TRIGGERS; 14: the `auto-verify-failed` lifecycle; 16: `item_dispatch.effort`); refuse any other version. Returns the version it upgraded from, or None."""
+    `waiting` lifecycle + ITEMS_TRIGGERS; 14: the `auto-verify-failed` lifecycle; 15: `item_dispatch.effort`; 16: the
+    dispatch lifecycles mapped by LEGACY_LIFECYCLES + `item_acceptance`); refuse any other version. The whole upgrade is
+    one transaction, so a failure leaves the master as it was. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1102,6 +1159,9 @@ def ensure_schema(con):
     con.commit()
     con.execute("PRAGMA foreign_keys = OFF")
     try:
+        # sqlite3 opens no implicit transaction before DDL, so without this BEGIN each CREATE/DROP/PRAGMA would commit
+        # on its own and a failure would leave a half-upgraded master; with it the `with` rolls the whole upgrade back.
+        con.execute("BEGIN IMMEDIATE")
         with con:
             if version < 4:
                 for stmt in (RUNS_UPGRADE_3 if version == 3 else ()) + RUNS_STATEMENTS + RUNS_BACKFILL_4:
@@ -1126,15 +1186,19 @@ def ensure_schema(con):
                     con.execute(stmt)
             for stmt in ("DROP VIEW IF EXISTS records", RECORDS_VIEW_SQL):   # 9 -> 10: delivered is open
                 con.execute(stmt)
-            if 9 <= version < 15:   # (< 9 was rebuilt above with the current CHECK already)
-                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying; 13 -> 14: waiting; 14 -> 15: auto-verify-failed
-                    con.execute(stmt)
+            if 9 <= version < 17:   # (< 9 was rebuilt above with the current CHECK already)
+                for stmt in ITEMS_UPGRADE_11:   # 10 -> 11: verifying; 13 -> 14: waiting; 14 -> 15: auto-verify-failed;
+                    con.execute(stmt)           # 16 -> 17: the dispatch lifecycles mapped away
+                con.execute(f"UPDATE item_transit SET prev = {_legacy_case('prev')}")   # what `transit end --fail` restores
             for stmt in VERIFY_STATEMENTS:   # 10 -> 11: the plans and the attempts (also sets user_version)
+                con.execute(stmt)
+            for stmt in ACCEPTANCE_STATEMENTS:   # 16 -> 17: the runs' acceptance rows (also sets user_version)
                 con.execute(stmt)
             for stmt in EVENTS_STATEMENTS:   # 11 -> 12: the append-only event log (item 721)
                 con.execute(stmt)
             for stmt in QUEUE_STATEMENTS:   # 12 -> 13: the merge queue (item 720; also sets user_version)
                 con.execute(stmt)
+            _upgrade_queue_kinds(con)   # 16 -> 17: kind tooling -> repo
             for stmt in ITEMS_TRIGGERS:   # 13 -> 14: the DAG guard + `waiting` (after the rebuild, which drops them)
                 con.execute(stmt)
     finally:
@@ -1197,6 +1261,42 @@ def read_briefs(root):
         con.close()
 
 
+def read_acceptance(root, num=None):
+    """The item_acceptance rows (all, or one item's) in append order; [] for a master from before schema 17."""
+    con = connect_db(db_path(root))
+    try:
+        if not _has_table(con, "item_acceptance"):
+            return []
+        sql = "SELECT " + ",".join(ACCEPTANCE_FIELDS) + " FROM item_acceptance"
+        return [dict(r) for r in (con.execute(sql + " ORDER BY id") if num is None
+                                  else con.execute(sql + " WHERE num = ? ORDER BY id", (num,)))]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+
+
+def _dispatch_columns(con):
+    """DISPATCH_FIELDS as a select list; a column an older master lacks (effort before schema 16) reads as NULL,
+    because a read never upgrades the master."""
+    have = {r[1] for r in con.execute("PRAGMA table_info(item_dispatch)")}
+    return ",".join(f if f in have else f"NULL AS {f}" for f in DISPATCH_FIELDS)
+
+
+def read_dispatch(root):
+    """The item_dispatch history rows by num (`dump`); [] for a pre-schema-8 master."""
+    con = connect_db(db_path(root))
+    try:
+        if not _has_table(con, "item_dispatch"):
+            return []
+        return [dict(r) for r in con.execute(
+            "SELECT " + _dispatch_columns(con) + " FROM item_dispatch ORDER BY num")]
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+
+
 def read_verify(root):
     """(plans, attempts) of the master; ([], []) for a pre-schema-11 master."""
     con = connect_db(db_path(root))
@@ -1214,7 +1314,7 @@ def read_verify(root):
     return plans, runs
 
 
-def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=()):
+def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=(), accepts=()):
     """`import`: rebuild the database from scratch (the schema drops and recreates every table but the
     append-only `item_events`, which gets the import's diff). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
@@ -1251,6 +1351,9 @@ def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vpla
             for v in sorted(vruns, key=vrun_sort_key):
                 con.execute("INSERT INTO item_verify_runs (" + ",".join(VRUN_FIELDS) + ") VALUES ("
                             + ",".join("?" * len(VRUN_FIELDS)) + ")", [v[k] for k in VRUN_FIELDS])
+            for a in accepts:   # in stream order: the append order `run status` reads the newest from
+                con.execute("INSERT INTO item_acceptance (" + ",".join(ACCEPTANCE_FIELDS) + ") VALUES ("
+                            + ",".join("?" * len(ACCEPTANCE_FIELDS)) + ")", [a[k] for k in ACCEPTANCE_FIELDS])
             for rate in rates:
                 con.execute("INSERT OR REPLACE INTO cost_rates (key, value, note) VALUES (?, ?, ?)",
                             (rate["key"], rate["value"], rate.get("note") or ""))
@@ -1466,7 +1569,6 @@ def resolve_one(records, want):
 def cmd_list(args):
     transit_rows(_root)   # a dead integrate/promote puts its items back before they are shown
     records = load_master(_root)
-    attach_dispatch(_root, records)
     recs = select_records(records, args)
     # --reverse flips the ranked rows (after --limit) so the top of the ranking prints last, next to a
     # terminal prompt - the human's /roadmap view (item 584)
@@ -1531,7 +1633,6 @@ def cmd_search(args):
     findable too. The alternative this replaces was dumping the table, or grepping items.jsonl (whose
     every hit is a whole record, mean 419 B, up to 3.7 KB)."""
     records = load_master(_root)
-    attach_dispatch(_root, records)
     try:
         rx = re.compile(args.pattern, re.IGNORECASE)
     except re.error as exc:
@@ -1950,10 +2051,11 @@ def cmd_vocab(args):
                           "percentage points; usd_amortized derived from cost_rates",
                  "rates": [k for k, _v, _n in RATE_DEFAULTS],
                  "views": ["item_cost", "route_cost"]},
-        "briefs": {"table": "item_briefs", "fields": list(BRIEF_FIELDS), "rev": "1..n per item, set = max+1"},
-        "dispatch": {"table": "item_dispatch", "fields": list(DISPATCH_FIELDS), "states": list(DISPATCH_STATES),
-                     "transitions": "ready -> running (launch) -> review | failed (end / pid gone); clear drops the row",
-                     "max_running": MAX_RUNNING},
+        "acceptance": {"table": "item_acceptance", "fields": list(ACCEPTANCE_FIELDS), "values": list(ACCEPTANCES),
+                       "write": "run acceptance N pass|fail|not-run [--source S] (append-only)",
+                       "read": "run status N: runs + last_acceptance (the newest row)"},
+        "history_tables": {"item_briefs": list(BRIEF_FIELDS), "item_dispatch": list(DISPATCH_FIELDS),
+                           "note": "no longer written; `dump` prints their rows and `import` reads them back"},
         "transit": {"table": "item_transit", "fields": list(TRANSIT_FIELDS), "lifecycles": list(TRANSIT_LIFECYCLES),
                     "transitions": LIFECYCLE_FLOW},
         "status_cell": "the lifecycle word alone; open dependencies are the `waits` column",
@@ -1987,9 +2089,10 @@ def cmd_vocab(args):
     say("  usd_api = real $ (deepseek) / API-equivalent $ (Claude); pro_*_pct = quota points; "
         "views item_cost, route_cost")
     say()
-    say("briefs (item_briefs): " + ", ".join(BRIEF_FIELDS) + "   rev 1..n per item")
+    say("acceptance (item_acceptance): " + ", ".join(ACCEPTANCE_FIELDS) + "   acceptance " + " | ".join(ACCEPTANCES)
+        + "   (run acceptance N …; run status N reads the newest)")
     say()
-    say("dispatch (item_dispatch): " + ", ".join(DISPATCH_FIELDS) + "   states " + " | ".join(DISPATCH_STATES))
+    say("history (no longer written; `dump` prints them): item_briefs, item_dispatch")
     say()
     say("pointer: " + "   ".join(f"{k}<n> = {v}" for k, v in ARCHIVE_REL.items())
         + "   — = no archived line")
@@ -2053,20 +2156,22 @@ def cmd_import(args):
         except OSError as exc:
             die_usage(f"cannot read {src}: {exc}")
         where = src
-    records, runs, rates, briefs, dispatch, vplans, vruns = parse_stream(text, where)
+    records, runs, rates, briefs, dispatch, vplans, vruns, accepts = parse_stream(text, where)
     if not records:
         die_usage(f"{where}: no records")
     findings, _warnings = check_records(records, load_archives(_root))
     findings += check_runs(runs, {r["num"] for r in records})
     findings += check_briefs_rows(briefs, {r["num"] for r in records})
     findings += [f"dispatch row for missing item #{d['num']}" for d in dispatch if d["num"] not in {r["num"] for r in records}]
-    findings += [f"{kind} row for missing item #{v['num']}" for kind, rows in (("vplan", vplans), ("vrun", vruns))
+    findings += [f"{kind} row for missing item #{v['num']}"
+                 for kind, rows in (("vplan", vplans), ("vrun", vruns), ("acceptance", accepts))
                  for v in rows if v["num"] not in {r["num"] for r in records}]
     if findings:
         die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
-    create_master(_root, records, runs, rates, briefs, dispatch, vplans, vruns)
+    create_master(_root, records, runs, rates, briefs, dispatch, vplans, vruns, accepts)
     say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s), "
-        f"{len(dispatch)} dispatch row(s), {len(vplans)} plan(s), {len(vruns)} attempt(s) from {where} -> {MASTER_REL}")
+        f"{len(dispatch)} dispatch row(s), {len(vplans)} plan(s), {len(vruns)} attempt(s), "
+        f"{len(accepts)} acceptance row(s) from {where} -> {MASTER_REL}")
     if args.json:
         print(json.dumps({"ok": True, "records": len(records), "master": MASTER_REL}, indent=2))
     return EXIT_OK
@@ -2083,7 +2188,7 @@ def cmd_dump(args):
         # a default rate is implied (import seeds it), so only an edited one is a dump line
         rates = [r for r in rates if (r["key"], r["value"], r["note"]) not in RATE_DEFAULTS]
         sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root), read_dispatch(_root),
-                                    *read_verify(_root)))
+                                    *read_verify(_root), read_acceptance(_root)))
     return EXIT_OK
 
 
@@ -2364,55 +2469,19 @@ def cmd_run_list(args):
     return EXIT_OK
 
 
-# ---- run waste guards (item 722): the run count, acceptance history and the lock behind `dispatch ready`
+# ---- run acceptance: one row per run's acceptance result; `run status` = the run count + the newest row
 
-RUN_LOCK_AT = 2
-_ACCEPT_RE = re.compile(r"^\s*acceptance:\s*(pass|fail|not-run)\s*$", re.I | re.M)
-_ISO_MIN_RE = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d")
-
-
-def acceptance_of(body):
-    """The `acceptance: pass|fail|not-run` line of a hand-back (the last one); a missing or garbled line is not-run."""
-    found = _ACCEPT_RE.findall(body or "")
-    return found[-1].lower() if found else "not-run"
+def last_acceptance(num):
+    """The item's newest item_acceptance row, or None."""
+    rows = read_acceptance(_root, num)
+    return rows[-1] if rows else None
 
 
 def run_status(num):
-    """The item's slice/tooling run history -> dict(runs, last_acceptance, nonpass_since_reset, reset, locked, reason).
-    A run = a `delegate:` item_runs row (phase run, agent != main) or a `mark:` row of a wow_* agent with no delegate row at the
-    same started_at (an in-session Agent run). Each run pairs with the first `handback` brief rev saved at or after its start
-    and before the next run's; none, or no `acceptance: pass` in it, is non-pass. The count resets at a pass or at a brief rev
-    whose `## Root cause` text is new or changed."""
-    rows = [r for r in read_cost_tables(_root)[0]
-            if r["num"] == num and r["phase"] == "run" and (r["agent"] or "main") != "main"]
-    src = lambda r: r["source"] or ""
-    delegate_at = {r["started_at"] for r in rows if src(r).startswith("delegate:")}
-    starts = sorted({r["started_at"] for r in rows if src(r).startswith("delegate:")}
-                    | {r["started_at"] for r in rows if src(r).startswith("mark:") and (r["agent"] or "").startswith("wow_")
-                       and r["started_at"] not in delegate_at})
-    briefs = _brief_rows(num)
-    handbacks = [b for b in briefs if b["source"] == "handback"]
-    verdicts = []   # (started_at, acceptance)
-    for i, st in enumerate(starts):
-        end = starts[i + 1] if i + 1 < len(starts) else None
-        hb = next((b for b in handbacks if b["created_at"] >= st and (end is None or b["created_at"] < end)), None)
-        verdicts.append((st, acceptance_of(hb["body"]) if hb else "not-run"))
-    reset, prev = None, ""
-    for b in briefs:
-        if b["source"] == "handback":
-            continue
-        cur = brief_sections(b["body"]).get("root cause", "").strip()
-        if cur and cur != prev:
-            reset = b["created_at"]
-            prev = cur
-    last_pass = max((st for st, a in verdicts if a == "pass"), default=None)
-    since = max([x for x in (reset, last_pass) if x], default=None)
-    nonpass = sum(1 for st, a in verdicts if a != "pass" and (since is None or st > since))
-    locked = nonpass >= RUN_LOCK_AT
-    where = since or "the first run"
-    return {"runs": len(starts), "last_acceptance": verdicts[-1][1] if verdicts else "none",
-            "nonpass_since_reset": nonpass, "reset": since, "locked": locked,
-            "reason": (f"{nonpass} non-pass runs since {where}" if locked else f"{nonpass} non-pass run(s) since {where} (lock at {RUN_LOCK_AT})")}
+    """-> dict(runs, last_acceptance): `runs` counts the item's item_runs rows of phase `run`; `last_acceptance` is
+    its newest item_acceptance row ({num, at, acceptance, source}) or None."""
+    runs = sum(1 for r in read_cost_tables(_root)[0] if r["num"] == num and r["phase"] == "run")
+    return {"runs": runs, "last_acceptance": last_acceptance(num)}
 
 
 def cmd_run_status(args):
@@ -2422,29 +2491,28 @@ def cmd_run_status(args):
         print(json.dumps(st, ensure_ascii=False, indent=2))
         return EXIT_OK
     say(f"runs: {st['runs']}")
-    say(f"last_acceptance: {st['last_acceptance']}")
-    say(f"nonpass_since_reset: {st['nonpass_since_reset']}")
-    say(f"locked: {'yes' if st['locked'] else 'no'} ({st['reason']})")
+    a = st["last_acceptance"]
+    say("last_acceptance: " + (f"{a['acceptance']} ({a['at']}, {a['source'] or '-'})" if a else "none"))
     return EXIT_OK
 
 
-def _run_gate(num, brief, force):
-    """The `dispatch ready` run gate (item 722): a locked item needs a new `## Root cause` (or the user's --force);
-    a re-run needs `## Prior run` citing a hand-back rev's ISO timestamp (never skipped)."""
-    st = run_status(num)
-    if st["runs"] < 1:
-        return
-    if st["locked"] and not force:
-        die_usage(f"item {num} locked: {st['reason']}; write a new ## Root cause in the brief (what failed, the evidence "
-                  "line, why the next run differs) or ask the user to run the dispatch with --force")
-    prior = brief_sections(brief["body"]).get("prior run")
-    if prior is None:
-        die_usage(f"item {num} has {st['runs']} earlier run(s): the brief needs a `## Prior run` section citing a hand-back "
-                  "rev's timestamp (YYYY-MM-DDTHH:MM, `roadmap brief log %d`)" % num)
-    stamps = {b["created_at"][:16] for b in _brief_rows(num) if b["source"] == "handback"}
-    if not any(t in stamps for t in _ISO_MIN_RE.findall(prior)):
-        die_usage(f"item {num}: `## Prior run` must cite the timestamp (YYYY-MM-DDTHH:MM) of a hand-back rev of this item "
-                  f"({', '.join(sorted(stamps)[-3:]) or 'none saved yet'}; `roadmap brief log {num}`)")
+def cmd_run_acceptance(args):
+    """`run acceptance N pass|fail|not-run [--source S]` - append one item_acceptance row (a linked worktree may)."""
+    require_item(_root, args.num)
+    row = {"num": args.num, "at": now_ts(), "acceptance": args.acceptance, "source": args.source or "manual"}
+    con = open_rw(_root)
+    try:
+        with con:
+            con.execute("INSERT INTO item_acceptance (" + ",".join(ACCEPTANCE_FIELDS) + ") VALUES (?,?,?,?)",
+                        [row[k] for k in ACCEPTANCE_FIELDS])
+    except sqlite3.IntegrityError as exc:
+        raise UsageError(f"refusing an inconsistent acceptance row: {exc}")
+    finally:
+        con.close()
+    say(f"acceptance: item {row['num']} {row['acceptance']} ({row['source']}, {row['at']})")
+    if args.json:
+        print(json.dumps({"ok": True, "row": row}, ensure_ascii=False, indent=2))
+    return EXIT_OK
 
 
 def cmd_cost(args):
@@ -2531,36 +2599,8 @@ def cmd_rate(args):
     return EXIT_OK
 
 
-# ---------------------------------------------------------------- briefs (item_briefs)
-
-def _norm_heading(text):
-    # A trailing parenthetical is a qualifier, not part of the name: `## Root cause (review of run 21)` is
-    # the root cause section (item 571: the suffixed heading never reset the run lock).
-    text = re.sub(r"\s*\([^()]*\)\s*$", "", text)
-    return re.sub(r"\s+", " ", re.sub(r"[-_:]+", " ", text.lower())).strip()
-
-
-def brief_sections(body):
-    """{normalized heading: section text} of the `## ` sections of a markdown brief (headings inside a
-    fenced code block do not count)."""
-    sections, cur, fenced = {}, None, False
-    for line in body.splitlines():
-        if line.lstrip().startswith("```"):
-            fenced = not fenced
-        m = None if fenced else re.match(r"##\s+(.+?)\s*#*\s*$", line)
-        if m:
-            cur = _norm_heading(m.group(1))
-            sections.setdefault(cur, [])
-        elif cur is not None:
-            sections[cur].append(line)
-    return {k: "\n".join(v) for k, v in sections.items()}
-
-
-def _brief_rows(num):
-    return [b for b in read_briefs(_root) if b["num"] == num]
-
-
-def _brief_body_arg(path):
+def _body_arg(path):
+    """The text of --file PATH (`-` = stdin)."""
     if path == "-":
         return sys.stdin.read()
     try:
@@ -2570,86 +2610,11 @@ def _brief_body_arg(path):
         die_usage(f"cannot read {path}: {exc}")
 
 
-def _brief_append(num, body, source):
-    if not body.strip():
-        die_usage("refusing an empty brief")
-    con = open_rw(_root)
-    try:
-        with con:
-            rev = (con.execute("SELECT MAX(rev) FROM item_briefs WHERE num = ?", (num,)).fetchone()[0] or 0) + 1
-            con.execute("INSERT INTO item_briefs (num, rev, body, created_at, source) VALUES (?,?,?,?,?)",
-                        (num, rev, body, now_ts(), source))
-            if con.execute("DELETE FROM item_dispatch WHERE num = ? AND state = 'ready'", (num,)).rowcount:
-                set_lifecycle(con, num, "open", ("ready-for-dispatch",))
-                say(f"dispatch: item {num} un-readied (a new brief rev); `dispatch ready {num}` again")
-    except sqlite3.IntegrityError as exc:
-        raise UsageError(f"refusing an inconsistent brief: {exc}")
-    finally:
-        con.close()
-    return rev
-
-
-def cmd_brief(args):
-    op, num = args.brief_cmd, args.num
-    require_item(_root, num)
-    rows = _brief_rows(num)
-    if op == "show":
-        if not rows:
-            die_usage(f"item {num} has no brief")
-        if args.rev is None:
-            row = rows[-1]
-        else:
-            row = next((b for b in rows if b["rev"] == args.rev), None)
-            if row is None:
-                die_usage(f"item {num} has no brief rev {args.rev}")
-        if args.json:
-            print(json.dumps({k: row[k] for k in ("num", "rev", "created_at", "source", "body")},
-                             ensure_ascii=False, indent=2))
-        else:
-            sys.stdout.write(row["body"] if row["body"].endswith("\n") else row["body"] + "\n")
-        return EXIT_OK
-    if op == "set":
-        rev = _brief_append(num, _brief_body_arg(args.file), args.source)
-        say(f"brief: item {num} rev {rev} ({args.source})")
-        return EXIT_OK
-    if op == "edit":
-        import shlex
-        import tempfile
-        old = rows[-1]["body"] if rows else ""
-        editor = shlex.split(os.environ.get("EDITOR") or os.environ.get("VISUAL") or "vi")
-        with tempfile.TemporaryDirectory() as tmp:
-            path = os.path.join(tmp, f"brief-{num}.md")
-            with open(path, "w", encoding="utf-8") as fh:
-                fh.write(old)
-            if subprocess.run(editor + [path]).returncode != 0:
-                die_usage("editor exited non-zero; brief unchanged")
-            with open(path, encoding="utf-8") as fh:
-                new = fh.read()
-        if new == old:
-            say(f"brief: item {num} unchanged")
-            return EXIT_OK
-        rev = _brief_append(num, new, args.source)
-        say(f"brief: item {num} rev {rev} ({args.source})")
-        return EXIT_OK
-    if op == "log":
-        if args.json:
-            print(json.dumps([{"rev": b["rev"], "created_at": b["created_at"], "source": b["source"],
-                               "bytes": len(b["body"].encode())} for b in rows], indent=2))
-            return EXIT_OK
-        for b in rows:
-            first = next((ln.strip() for ln in b["body"].splitlines() if ln.strip()), "")
-            say(f"rev {b['rev']}  {b['created_at']}  {b['source'] or '-'}  {len(b['body'].encode())} B  {first[:60]}")
-        return EXIT_OK
-    return EXIT_USAGE
-
-
 # ---------------------------------------------------------------- verification plans (item 611, schema 11)
-# The live-verification plan an item carries from its grilling (user 2026-10-16: "Own table", "Versioned +
-# results table", "Full plan asked"): the steps run on live after delivery, their expected output, and the
-# verdict - `auto` (an agent runs it alone: startcheck, observe db/console/logs, .wth client-rpc) or `human`
-# (the user in a client). `dispatch ready` refuses an item without one ("Hard at dispatch ready"); EVERY move to
-# delivered sends an item whose latest plan is `auto` to `verifying` instead ("Yes, any entry to delivered");
-# the main session runs it ("Promote prints, main runs") and records `verify N --auto | --fail`.
+# The live-verification plan an item carries from its grilling: the steps run on live after delivery, their expected
+# output, and the verdict - `auto` (an agent runs it alone: startcheck, observe db/console/logs, .wth client-rpc) or
+# `human` (the user in a client). EVERY move to delivered sends an item whose latest plan is `auto` to `verifying`
+# instead; the main session (or the queue drainer) runs it and records `verify N --auto | --fail`.
 
 def _has_command(text):
     return "```" in text or bool(re.search(r"`[^`\n]+`", text))
@@ -2736,7 +2701,7 @@ def cmd_vplan(args):
         sys.stdout.write(row["body"] if row["body"].endswith("\n") else row["body"] + "\n")
         return EXIT_OK
     if op == "set":
-        body = _brief_body_arg(args.file)
+        body = _body_arg(args.file)
         errors = vplan_check(body, args.verdict)
         if errors:
             die_usage(f"refusing the plan: " + "; ".join(errors))
@@ -2763,7 +2728,7 @@ def cmd_vplan(args):
         return EXIT_OK
     if op == "check":
         if args.file:
-            body, verdict = _brief_body_arg(args.file), args.verdict
+            body, verdict = _body_arg(args.file), args.verdict
             if verdict is None:
                 die_usage("check --file needs --verdict auto|human")
         elif rows:
@@ -2797,17 +2762,7 @@ def cmd_vplan(args):
     return EXIT_USAGE
 
 
-# ---------------------------------------------------------------- dispatch (item_dispatch, schema 8)
-# Fire-and-forget runs (item 574): a readied item is launched from the human's `/dispatch N`, runs detached as
-# `delegate --route claude`, and comes back as review | failed. Every rule is here; the mod only shells out.
-
-MAX_RUNNING = 3
-DISPATCH_AGENTS = ("wow_tooling", "wow_slice")
-
-
-def _repo_root():
-    return _script_repo_root()
-
+# ---------------------------------------------------------------- processes, lifecycle moves, the prompt hook
 
 def _proc_start(pid):
     """Field 22 of /proc/<pid>/stat (start time in ticks); None when the process is gone or a zombie."""
@@ -2827,54 +2782,9 @@ def _pid_alive(row):
     return start is not None and (row.get("pid_start") is None or start == row["pid_start"])
 
 
-def _dispatch_columns(con):
-    """DISPATCH_FIELDS as a select list; a column an older master lacks (effort before schema 16) reads as NULL,
-    because a read never upgrades the master."""
-    have = {r[1] for r in con.execute("PRAGMA table_info(item_dispatch)")}
-    return ",".join(f if f in have else f"NULL AS {f}" for f in DISPATCH_FIELDS)
-
-
-def read_dispatch(root):
-    """The dispatch rows by num; [] for a pre-schema-8 master."""
-    con = connect_db(db_path(root))
-    try:
-        if con.execute("PRAGMA user_version").fetchone()[0] < 8:
-            return []
-        return [dict(r) for r in con.execute(
-            "SELECT " + _dispatch_columns(con) + " FROM item_dispatch ORDER BY num")]
-    except sqlite3.DatabaseError as exc:
-        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
-    finally:
-        con.close()
-
-
-def _item_what(root, num):
-    rec = next((r for r in load_master(root) if r["num"] == num), None)
-    return " ".join((rec["what"] if rec else "").split())[:80]
-
-
-def notify(root, num, state, what=None):
-    """KDE popup `item N: review|failed`; a missing notify-send or a failure is ignored. A linked worktree root
-    never pops one (item 673: a pre-commit check in a tooling worktree fired a false popup), even though it now
-    reads and reconciles the same shared master (item 721)."""
-    import shlex
-    if _linked_worktree(root):
-        return
-    try:
-        if what is None:
-            what = _item_what(root, num)
-        cmd = shlex.split(os.environ.get("WOW_NOTIFY_CMD") or "notify-send")
-        subprocess.run(cmd + ["-a", "wowmidnight", f"item {num}: {state}", what[:80]], stdin=subprocess.DEVNULL,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
-    except (OSError, ValueError, subprocess.SubprocessError, SystemExit):
-        pass
-    refresh_statusline(root)
-
-
 def refresh_statusline(root):
-    """Re-cache the status-line facts now, detached, so `run:`/`review:` changes with the popup instead of
-    after the status line's 60 s TTL (item 574). A missing script or a failure is ignored."""
-    import shlex
+    """Re-cache the status-line facts now, detached, so a lifecycle change shows without waiting for the status
+    line's 60 s TTL. A missing script or a failure is ignored."""
     try:
         cmd = shlex.split(os.environ.get("WOW_REFRESH_CMD") or os.path.join(root, "tools/hooks/statusline-refresh.sh"))
         subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -2893,19 +2803,9 @@ def set_lifecycle(con, num, to, only_from=None):
     return con.execute(sql, params).rowcount > 0
 
 
-def _log_tail(path):
-    """`: <last non-empty line of the run's log>` (<=200 chars), else '' (item 673)."""
-    try:
-        with open(path, "rb") as fh:
-            lines = [l.strip() for l in fh.read().decode("utf-8", "replace").splitlines() if l.strip()]
-    except (OSError, TypeError):
-        return ""
-    return ": " + lines[-1][:200] if lines else ""
-
-
 def _linked_worktree(root):
     """Whether `root` is a linked git worktree (git-dir != git-common-dir); its CLI reads the shared master and
-    writes it only through the WORKTREE_WRITES verbs (item 721). A non-git root or a git failure is not one."""
+    writes it only through the worktree-allowed verbs (item 721). A non-git root or a git failure is not one."""
     try:
         out = subprocess.run(["git", "-C", root, "rev-parse", "--path-format=absolute", "--git-dir",
                               "--git-common-dir"], capture_output=True, text=True, timeout=10)
@@ -2915,132 +2815,6 @@ def _linked_worktree(root):
     return out.returncode == 0 and len(dirs) == 2 and os.path.realpath(dirs[0]) != os.path.realpath(dirs[1])
 
 
-def dispatch_rows(root, reconcile=True):
-    """The rows, with a `running` row whose process is gone turned into `failed` (and the popup fired). A read
-    path that cannot write shows the row as `failed?` instead. Every tree reads the one shared master (item
-    721), so a linked worktree reconciles it too; `notify` keeps its popup quiet there."""
-    rows = read_dispatch(root)
-    dead = [r for r in rows if r["state"] == "running" and not _pid_alive(r)]
-    if not dead:
-        return rows
-    if not reconcile:
-        if reconcile:
-            for r in dead:
-                r["state"] = "failed?"
-        return rows
-    for r in dead:
-        r["error"] = f"run process gone (pid {r['pid']})" + _log_tail(r.get("log"))
-        r["ended_at"] = now_ts()
-    fired = []
-    try:
-        con = open_rw(root)
-        try:
-            with con:
-                for r in dead:
-                    cur = con.execute("UPDATE item_dispatch SET state='failed', error=?, ended_at=?"
-                                      " WHERE num=? AND state='running'", (r["error"], r["ended_at"], r["num"]))
-                    if cur.rowcount:
-                        fired.append(r["num"])
-                        set_lifecycle(con, r["num"], "ready-for-review", ("running",))
-                    r["state"] = "failed"
-        finally:
-            con.close()
-    except (sqlite3.Error, OSError, SystemExit):
-        for r in dead:
-            r["state"] = "failed?"
-        return rows
-    for num in fired:
-        notify(root, num, "failed")
-    return rows
-
-
-def attach_dispatch(root, records):
-    """Fill `_dispatch` (the `dispatch` column) on the records; never fails a read."""
-    try:
-        state = {d["num"]: d["state"] for d in dispatch_rows(root)}
-    except (SystemExit, sqlite3.Error, OSError):
-        state = {}
-    for r in records:
-        r["_dispatch"] = state.get(r["num"], "")
-
-
-def _dispatch_row(root, num):
-    return next((d for d in dispatch_rows(root) if d["num"] == num), None)
-
-
-def _tool_cmd(env_name, default_rel):
-    import shlex
-    env = os.environ.get(env_name)
-    return shlex.split(env) if env else [os.path.join(_repo_root(), default_rel)]
-
-
-def _usage_reading():
-    try:
-        p = subprocess.run(_tool_cmd("WOW_USAGE_CMD", "tools/usage/usage") + ["now"], capture_output=True,
-                           text=True, timeout=20)
-        return p.stdout.strip().splitlines()[0] if p.returncode == 0 and p.stdout.strip() else ""
-    except (OSError, subprocess.SubprocessError):
-        return ""
-
-
-def _quota_route(agent):
-    """-> (route, reason) from `usage route --json <tooling|slice>`; (None, why) when unreadable."""
-    kind = "slice" if agent == "wow_slice" else "tooling"
-    try:
-        p = subprocess.run(_tool_cmd("WOW_USAGE_CMD", "tools/usage/usage") + ["route", "--json", kind],
-                           capture_output=True, text=True, timeout=30)
-        data = json.loads(p.stdout)
-        return data.get("route"), str(data.get("reason") or "")
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None, "usage route unreadable"
-
-
-def _brief_state(num):
-    """-> the latest brief row, or None."""
-    rows = _brief_rows(num)
-    return rows[-1] if rows else None
-
-
-def _dispatch_worktree(root, num):
-    path = os.path.join(root, ".claude", "worktrees", f"i{num}")
-    if os.path.isdir(path):
-        return path
-    branch = f"tooling/i{num}"
-    have = _git(root, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
-    args = ("worktree", "add", path, branch) if have else ("worktree", "add", path, "-b", branch, "HEAD")
-    proc = _git(root, *args)
-    if proc.returncode != 0:
-        die_usage(f"cannot create worktree {path}: {(proc.stderr or proc.stdout).strip().splitlines()[-1:]}")
-    return path
-
-
-def _dispatch_line(d):
-    bits = [f"item {d['num']}: {d['state']}", f"brief rev {d['brief_rev']}", d["agent"], d["model"]]
-    if d.get("effort"):
-        bits.append(f"effort {d['effort']}")
-    if d["state"] in ("running",) and d.get("pid"):
-        bits.append(f"pid {d['pid']}")
-    if d.get("exit_code") is not None:
-        bits.append(f"exit {d['exit_code']}")
-    if d.get("error"):
-        bits.append(f"error: {d['error'][:100]}")
-    if d["state"] == "ready":
-        _, gate = _gate_errors(d["num"], d["agent"])
-        if gate:
-            bits.append(f"STALE (launch will refuse): {gate[0][:140]}")
-    return "  ".join(bits)
-
-
-def _dispatch_statusline(rows):
-    def label(d):
-        if d["state"] == "running":
-            return "run"
-        if d["state"] == "ready" and _gate_errors(d["num"], d["agent"])[1]:
-            return "stale"   # item 571: readied before a gate tightened; launch refuses it
-        return d["state"].rstrip("?")
-    return " ".join(f"{label(d)}:{d['num']}" for d in rows)
-
-
 def _prompt_item(text, open_items):
     """The one open item the prompt names (`item N`, `#N`, `work on N`); a bare number never counts."""
     phrase_re = re.compile(r"\b(?:item|roadmap|work(?:ing)? on)\s+#?(\d{2,4})\b|(?:^|[\s(])#(\d{2,4})\b", re.I)
@@ -3048,12 +2822,12 @@ def _prompt_item(text, open_items):
     return next(iter(hits)) if len(hits) == 1 else None
 
 
-CLAIMS = {"open": "in-progress", "ready-for-review": "reviewing"}   # `work on N` (item 602)
-CLAIMED_LIFECYCLES = ("in-progress", "reviewing") + TRANSIT_LIFECYCLES
+CLAIMS = {"open": "in-progress"}   # `work on N` (item 602)
+CLAIMED_LIFECYCLES = ("in-progress",) + TRANSIT_LIFECYCLES
 
 
 def _claim(root, num, lifecycle):
-    """`work on N` takes an open item (in-progress) or a returned run (reviewing); -> the new lifecycle or None."""
+    """`work on N` takes an open item (-> in-progress); -> the new lifecycle or None."""
     to = CLAIMS.get(lifecycle)
     if to is None:
         return None
@@ -3079,247 +2853,30 @@ def _prompt_context(root):
     lifecycle = next(r["lifecycle"] for r in recs if r["num"] == num)
     claimed = _claim(root, num, lifecycle) if re.search(rf"\bwork(?:ing)? on\s+#?{num}\b", text, re.I) else None
     if claimed:
-        head = f"[roadmap] item {num}: lifecycle {lifecycle} -> {claimed} (claimed for this session); "
+        line = f"[roadmap] item {num}: lifecycle {lifecycle} -> {claimed} (claimed for this session)"
     elif lifecycle in CLAIMED_LIFECYCLES:
-        head = (f"[roadmap] item {num}: lifecycle {lifecycle} (held - unless this session took it, another "
-                f"session holds it: ask the user before touching it); ")
+        line = (f"[roadmap] item {num}: lifecycle {lifecycle} (held - unless this session took it, another "
+                f"session holds it: ask the user before touching it)")
     else:
-        head = f"[roadmap] item {num}: "
+        line = f"[roadmap] item {num}: lifecycle {lifecycle}"
     lifecycle = claimed or lifecycle
     if lifecycle in TRANSIT_LIFECYCLES:
-        return head + "a framework integrate/promote is running on it -> wait; do not integrate or promote it"
+        return line + "; a framework integrate/promote is running on it -> wait; do not integrate or promote it"
     if lifecycle == "integrated":
-        return head + f"on the bots branch, not live -> tools/framework/framework promotion promote --item {num}"
-    d = _dispatch_row(root, num)
-    brief = _brief_state(num)
-    if d and d["state"] == "ready":
-        _, gate = _gate_errors(num, d["agent"])
-        if gate:
-            return head + (f"dispatch=ready but STALE - launch will refuse: {gate[0][:160]} -> fix it (new brief rev / "
-                           f"vplan set), then dispatch ready {num} again; do NOT tell the user /dispatch {num}")
-        if brief["rev"] != d["brief_rev"]:
-            return head + (f"dispatch=ready but STALE - brief is rev {brief['rev']}, readied at rev {d['brief_rev']} "
-                           f"-> dispatch ready {num} again; do NOT tell the user /dispatch {num}")
-        return head + (f"dispatch=ready (brief rev {d['brief_rev']}, vplan gate passes now) -> tell the user "
-                       f"/dispatch {num} and stop")
-    if d and d["state"] == "running":
-        return head + f"dispatch=running (pid {d['pid']}) -> do not edit the brief or the worktree; wait for review|failed"
-    if d and d["state"] == "review":
-        return head + (f"dispatch=review -> You are the critical reviewer; assume nothing (not success, not failure): the "
-                       f"hand-back/acceptance are the run's claims. Rebuild what happened from its transcript (tool "
-                       f"calls, real outputs, idle vs work), the slice's raw logs and the diff; an evidence number no tool "
-                       f"output produced is fabricated (wow-roadmap step 5). PROVE it solved or needing better guidance "
-                       f"(name what the brief missed; a re-brief states what this run actually did and what the new brief changes "
-                       f"because of it), then ASK the user (AskUserQuestion naming item {num}: "
-                       f"Approve/Hold/Re-brief); only on their Approve: `roadmap queue add {num} --sha <tip>` with the slice "
-                       f"stack left held (no reap; the drainer integrates/promotes/verifies), dispatch clear {num}")
-    if d:
-        return head + (f"dispatch={d['state'].rstrip('?')} ({(d.get('error') or '')[:80]}) -> review what the run actually did "
-                       f"(transcript, slice logs, diff), then a new brief rev stating that and what it changes because of it, "
-                       f"then dispatch ready {num}")
-    if brief is None:
-        return head + ("no brief: being built in a session; a brief is only needed to dispatch it"
-                       if lifecycle == "in-progress" else "no brief -> grill + write the brief")
-    if not _vplan_rows(num):
-        return head + (f"dispatch=none, brief rev {brief['rev']}, no vplan -> grill the "
-                       f"plan, roadmap vplan set {num}, then dispatch ready {num} --agent A --model M")
-    return head + (f"dispatch=none, brief rev {brief['rev']} -> confirm with the user, then "
-                   f"roadmap dispatch ready {num} --agent wow_tooling|wow_slice --model M")
+        return line + f"; on the bots branch, not live -> tools/framework/framework promotion promote --item {num}"
+    if lifecycle == "open":
+        return line + f"; a prompt saying `work on {num}` claims it (open -> in-progress)"
+    return line
 
 
-def cmd_dispatch(args):
-    rc = _cmd_dispatch(args)
-    if args.dispatch_cmd in ("ready", "clear", "launch"):   # `end` refreshes through notify()
-        refresh_statusline(_root)
-    return rc
-
-
-def _cmd_dispatch(args):
-    op = args.dispatch_cmd
-    if op == "prompt-context":   # a hook: never fails, silent on any error
-        try:
-            line = _prompt_context(_root)
-        except (Exception, SystemExit):
-            line = ""
-        if line:
-            print(line)
-        return EXIT_OK
-    if op == "status":
-        rows = dispatch_rows(_root)
-        if args.num is not None:
-            rows = [d for d in rows if d["num"] == args.num]
-        if args.line:
-            line = _dispatch_statusline(rows)
-            if line:
-                print(line)
-            return EXIT_OK
-        if getattr(args, "json", False):
-            print(json.dumps(rows, ensure_ascii=False, indent=2))
-            return EXIT_OK
-        if not rows:
-            say("(no dispatch rows)" if args.num is None else f"item {args.num}: dispatch=none")
-        for d in rows:
-            say(_dispatch_line(d))
-        return EXIT_OK
-    num = args.num
-    require_item(_root, num)
-    if op == "ready":
-        rec = next(r for r in load_master(_root) if r["num"] == num)
-        if rec["lifecycle"] in TERMINAL_LIFECYCLES:
-            die_usage(f"item {num} is {rec['lifecycle']}; only a non-terminal item can be readied")
-        _dependency_gate(num)
-        brief = _dispatch_gate(num, args.agent)
-        _run_gate(num, brief, getattr(args, "force", False))
-        row = _dispatch_row(_root, num)
-        if rec["lifecycle"] in TRANSIT_LIFECYCLES:
-            die_usage(f"item {num} is {rec['lifecycle']}; wait for it to finish")
-        if row and row["state"] in ("running", "review"):
-            die_usage(f"item {num} is dispatch={row['state']}"
-                      + (" (wait for it)" if row["state"] == "running" else f" (integrate, record, then `dispatch clear {num}`)"))
-        if row and row["state"] in ("failed", "failed?"):
-            if brief["rev"] <= row["brief_rev"] or brief["source"] == "handback":
-                die_usage(f"item {num} failed at brief rev {row['brief_rev']}: revise the brief first "
-                          f"(a new rev by a session, not the run's hand-back; latest is rev {brief['rev']} "
-                          f"from {brief['source'] or '-'})")
-        con = open_rw(_root)
-        try:
-            with con:
-                con.execute("DELETE FROM item_dispatch WHERE num = ?", (num,))
-                con.execute("INSERT INTO item_dispatch (num,state,brief_rev,agent,model,ready_at,usage_reading,effort)"
-                            " VALUES (?,?,?,?,?,?,?,?)",
-                            (num, "ready", brief["rev"], args.agent, args.model, now_ts(), _usage_reading(),
-                             getattr(args, "effort", None) or None))
-                set_lifecycle(con, num, "ready-for-dispatch")
-        finally:
-            con.close()
-        say(f"dispatch: item {num} ready (brief rev {brief['rev']}, {args.agent}, {args.model}"
-        + (f", effort {args.effort}" if getattr(args, "effort", None) else "") + f") -> /dispatch {num}")
-        return EXIT_OK
-    if op == "clear":
-        row = _dispatch_row(_root, num)
-        if row is None:
-            say(f"dispatch: item {num} has no row")
-            return EXIT_OK
-        if row["state"] == "running":
-            die_usage(f"item {num} is running (pid {row['pid']}); kill it first or wait")
-        con = open_rw(_root)
-        try:
-            with con:
-                con.execute("DELETE FROM item_dispatch WHERE num = ?", (num,))
-                set_lifecycle(con, num, "open", ("ready-for-dispatch",))   # an un-launched ready row withdrawn
-        finally:
-            con.close()
-        say(f"dispatch: item {num} cleared (was {row['state']})")
-        return EXIT_OK
-    if op == "end":
-        con = open_rw(_root)
-        try:
-            row = con.execute("SELECT state FROM item_dispatch WHERE num = ?", (num,)).fetchone()
-            if row is None or row["state"] != "running":
-                say(f"dispatch: item {num} is {row['state'] if row else 'not dispatched'}; end ignored")
-                return EXIT_OK
-            state = "review" if args.exit == 0 else "failed"
-            error = args.error or (None if args.exit == 0 else f"exit code {args.exit}")
-            with con:
-                con.execute("UPDATE item_dispatch SET state=?, ended_at=?, exit_code=?, error=? WHERE num=?",
-                            (state, now_ts(), args.exit, error, num))
-                set_lifecycle(con, num, "ready-for-review", ("running",))
-        finally:
-            con.close()
-        notify(_root, num, state)
-        say(f"dispatch: item {num} {state}")
-        if state == "review":   # never auto-enqueued (user 2026-10-18): a reviewing session approves with `queue add`
-            say(f"queue: item {num} awaits review - `roadmap queue add {num} --sha <reviewed tip>` once it passes")
-        return EXIT_OK
-    if op == "launch":
-        return _dispatch_launch(num, args.force)
-    return EXIT_USAGE
-
-
-def _dependency_gate(num):
-    """Refuse (exit 2) while any of the item's dependencies is still open (item 595); --force does not lift it."""
-    recs = load_master(_root)
-    by_num = {r["num"]: r for r in recs}
-    waits = next(r for r in recs if r["num"] == num)["_waits"]
-    if waits:
-        die_usage(f"item {num} waits on " + ", ".join(
-            f"#{d} ({by_num[d]['lifecycle'] if d in by_num else 'missing'})" for d in waits)
-            + "; land the dependencies first")
-
-
-def _gate_errors(num, agent):
-    """The ready-time gates as data: -> (brief or None, [finding]). There is a brief, and a vplan, when the item
-    has one, passes `vplan check` (an item with nothing to check on live carries none). Re-run on every read of a ready row (item 571: a row readied before a gate
-    tightened kept reporting "check pass" while launch refused it)."""
-    brief = _brief_state(num)
-    if brief is None:
-        return None, [f"item {num} has no brief (write one: roadmap brief set {num} --file F)"]
-    plan = (_vplan_rows(num) or [None])[-1]
-    if plan is None:
-        return brief, []
-    perrors = vplan_check(plan["body"], plan["verdict"])
-    if perrors:
-        return brief, [f"item {num}: plan rev {plan['rev']} fails `vplan check`: " + "; ".join(perrors)]
-    return brief, []
-
-
-def _dispatch_gate(num, agent):
-    """The ready-time gates, shared by `dispatch ready` and `dispatch launch` (item 673). Exits 2 with the
-    findings; returns the brief."""
-    brief, errors = _gate_errors(num, agent)
-    if errors:
-        die_usage(errors[0])
-    return brief
-
-
-def _dispatch_launch(num, force):
-    rows = dispatch_rows(_root)
-    row = next((d for d in rows if d["num"] == num), None)
-    if row is None or row["state"] != "ready":
-        die_usage(f"item {num} is not ready (dispatch={row['state'] if row else 'none'}); "
-                  f"`roadmap dispatch ready {num} --agent A --model M` first")
-    _dependency_gate(num)
-    brief = _dispatch_gate(num, row["agent"])
-    if brief["rev"] != row["brief_rev"]:
-        die_usage(f"item {num}: brief changed since ready (ready at rev {row['brief_rev']}, now "
-                  f"{brief['rev']}); ready it again")
-    running = [d["num"] for d in rows if d["state"] == "running"]
-    if len(running) >= MAX_RUNNING:
-        die_usage(f"{len(running)} dispatched runs already running (#{', #'.join(map(str, running))}); "
-                  f"the cap is {MAX_RUNNING}")
-    route, reason = _quota_route(row["agent"])
-    if (route == "deepseek" or route is None) and not force:
-        die_usage(f"quota gate: route={route or 'unknown'} - {reason} (use --force to launch anyway)")
-    worktree = _dispatch_worktree(_root, num) if row["agent"] == "wow_tooling" else None
-    state_dir = os.environ.get("WOW_STATE_DIR") or os.path.expanduser("~/.cache/wowmidnight")
-    log_dir = os.path.join(state_dir, "dispatch")
-    os.makedirs(log_dir, exist_ok=True)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    log = os.path.join(log_dir, f"i{num}-{stamp}.log")
-    cmd = _tool_cmd("WOW_DISPATCH_DELEGATE", "tools/delegate/delegate") + [
-        "--route", "claude", "--item", str(num), "--model", row["model"]
-    ] + (["--effort", row["effort"]] if row.get("effort") else []) + [row["agent"]]
-    if worktree:
-        cmd += ["--cwd", worktree]
-    env = dict(os.environ, WOW_DISPATCH_ITEM=str(num), ROADMAP_ROOT=_root)
-    with open(log, "ab") as out:
-        try:
-            proc = subprocess.Popen(cmd, cwd=_root, env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=out,
-                                    start_new_session=True)
-        except OSError as exc:
-            die_usage(f"cannot launch {cmd[0]}: {exc}")
-    con = open_rw(_root)
+def cmd_prompt_context(args):
+    """The UserPromptSubmit hook: never fails, silent on any error."""
     try:
-        with con:
-            con.execute("UPDATE item_dispatch SET state='running', pid=?, pid_start=?, log=?, worktree=?,"
-                        " started_at=?, ended_at=NULL, exit_code=NULL, error=NULL WHERE num=? AND state='ready'",
-                        (proc.pid, _proc_start(proc.pid), log, worktree, now_ts(), num))
-            set_lifecycle(con, num, "running")
-    finally:
-        con.close()
-    say(f"dispatch: item {num} running (pid {proc.pid}, {row['agent']} {row['model']}"
-        + (f", effort {row['effort']}" if row.get("effort") else "")
-        + (f", worktree {worktree}" if worktree else "") + f") log {log}")
+        line = _prompt_context(_root)
+    except (Exception, SystemExit):
+        line = ""
+    if line:
+        print(line)
     return EXIT_OK
 
 
@@ -3438,9 +2995,9 @@ def cmd_migrate(args):
 
 
 # ---------------------------------------------------------------- the merge queue (item_queue, schema 13, item 720)
-# Approval is a mechanical gate (no LLM review): the latest hand-back says `acceptance: pass`, the run is not locked,
-# the branch exists and its tip is the SHA being approved, a slice head passes the integration guards, and (--auto)
-# the latest vplan verdict is `auto`. Item 736: `queue add` is a client of the one queue daemon (`tools/queue/drain
+# Approval is a mechanical gate (no LLM review; the user's review decides, the PreToolUse hook checks their approval
+# and the newest `run acceptance` row): the branch exists and its tip is the SHA being approved, a slice head passes
+# the integration guards, and (--auto) the latest vplan verdict is `auto`. Item 736: `queue add` is a client of the one queue daemon (`tools/queue/drain
 # serve`, started on demand, exits when the queue stays empty), which runs that gate (`queue add --direct`), inserts
 # the row and lands every queued head until none is left.
 
@@ -3521,17 +3078,33 @@ def _queue_rows(root=None, nums=None):
 
 
 def _queue_repo(kind):
-    """The git repo a head's branch lives in: the tooling repo (main checkout) or the framework clone ($SRC)."""
+    """The git repo a head's branch lives in: this repository (main checkout) or the framework clone ($SRC)."""
     if kind == "slice":
         return os.environ.get("SRC") or os.path.join(main_checkout(), "trinitycore")
     return os.environ.get("WOW_QUEUE_REPO") or main_checkout()
 
 
-UNREVIEWED_LIFECYCLES = ("ready-for-dispatch", "running", "ready-for-review")
+def _queue_kind(num, branch=None):
+    """The head's kind when --kind is not given: a `slice/` branch is a slice head; with no --branch, whichever of
+    a repo head (work/i<N> or tooling/i<N>, the main checkout) and slice/i<N> (the framework clone) exists - repo
+    when neither does, None when both do."""
+    if branch:
+        return "slice" if branch.startswith("slice/") else "repo"
+    have = {"slice"} if _branch_exists("slice", f"slice/i{num}") else set()
+    if _repo_branch(num):
+        have.add("repo")
+    if len(have) == 2:
+        return None
+    return "slice" if have == {"slice"} else "repo"
 
 
-def _item_lifecycle(num):
-    return next((r.get("lifecycle") for r in load_master(_root) if r["num"] == num), None)
+def _branch_exists(kind, branch):
+    return _git(_queue_repo(kind), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
+
+
+def _repo_branch(num):
+    """The item's default repo-head branch that exists (work/i<N> first), or None."""
+    return next((f"{p}i{num}" for p in REPO_BRANCH_PREFIXES if _branch_exists("repo", f"{p}i{num}")), None)
 
 
 def _integration_guard(branch):
@@ -3553,15 +3126,10 @@ def _integration_guard(branch):
 def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal)."""
     require_item(_root, num)
-    lc = _item_lifecycle(num)
-    if lc in UNREVIEWED_LIFECYCLES:   # user 2026-10-18: a dispatched run is reviewed before it can land
-        return None, (f"item {num}: lifecycle is {lc} - nobody has reviewed it; claim it (a session prompt naming item "
-                      f"{num} moves it to reviewing), review, then queue add")
-    # The user's review decides (the hook requires their Approve); the run's own `acceptance:` line and the run lock
-    # are claims and re-dispatch guards for that review, never the landing gate (user 2026-10-20, item 744).
-    drow = _dispatch_row(_root, num)
-    kind = kind or ("slice" if drow and drow["agent"] == "wow_slice" else "tooling")
-    branch = branch or (f"slice/i{num}" if kind == "slice" else f"tooling/i{num}")
+    kind = QUEUE_KIND_ALIASES.get(kind, kind) or _queue_kind(num, branch)
+    if kind is None:
+        return None, (f"item {num}: both a repo head (work/i{num}) and slice/i{num} exist; name the head with --kind repo|slice")
+    branch = branch or (f"slice/i{num}" if kind == "slice" else (_repo_branch(num) or f"work/i{num}"))
     plan = (_vplan_rows(num) or [None])[-1]
     if auto and not (plan and plan["verdict"] == "auto"):
         return None, f"item {num}: --auto needs the latest vplan verdict to be auto (it is {plan['verdict'] if plan else 'none'})"
@@ -3702,7 +3270,7 @@ def cmd_queue(args):
     return EXIT_USAGE
 
 
-# ---- backfill: runs from what already exists (user 2026-10-09: "Parse what exists")
+# ---- backfill: runs from the `pro …` segments the delivered fields already carry
 
 def _span_re(p):
     return (rf"5h (?:(?P<{p}h5a>\d+)→(?P<{p}h5b>\d+)%|window reset during run)"
@@ -3759,89 +3327,22 @@ def segment_runs(rec):
     return rows, None
 
 
-REF_RE = re.compile(r"(?:\bitem|\broadmap|\bwork on|#)\s*#?(\d{1,4})\b", re.IGNORECASE)
-
-
-def referenced_items(text, known):
-    """The distinct existing item numbers a prompt names with `item N` / `roadmap N` / `#N`."""
-    return sorted({int(n) for n in REF_RE.findall(text or "") if int(n) in known})
-
-
-def _usage_module():
-    import importlib.util
-    from importlib.machinery import SourceFileLoader
-    path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "usage", "usage")
-    loader = SourceFileLoader("wow_usage", path)
-    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("wow_usage", loader))
-    loader.exec_module(mod)
-    return mod
-
-
-def session_run(info, num, source):
-    """A pi session (usage.pi_session_info) -> a run row for item `num`."""
-    started = info["first_ts"] or now_ts()
-    ended = info["last_ts"]
-    model = info["model"] or ""
-    return {"num": num, "phase": "run", "route": "deepseek" if "deepseek" in model.lower() else "other",
-            "model": model, "started_at": started, "ended_at": ended, "duration_s": None,
-            "tool_calls": info["calls"], "tokens": info["tokens"], "usd_api": info["cost"],
-            "source": source, "note": "pi session"}
-
-
 def cmd_backfill_runs(args):
     records = load_master(_root)
-    known = {r["num"] for r in records}
-    rows, skipped, unmatched = [], [], []
+    rows, skipped = [], []
     for rec in records:
         got, why = segment_runs(rec)
         rows += got
         if why:
             skipped.append(why)
-    base = args.sessions or os.path.join(os.path.expanduser("~"), ".pi", "agent", "sessions")
-    usage_mod = _usage_module()
-    files = []
-    if os.path.isdir(base):
-        for d in sorted(os.listdir(base)):
-            if "wowmidnight" in d and os.path.isdir(os.path.join(base, d)):
-                files += sorted(os.path.join(base, d, f) for f in os.listdir(os.path.join(base, d))
-                                if f.endswith(".jsonl"))
-    elif args.sessions:
-        die_usage(f"--sessions {args.sessions}: not a directory")
-    if args.sessions and not files:   # a fixture dir holds the files directly
-        files = sorted(os.path.join(base, f) for f in os.listdir(base) if f.endswith(".jsonl"))
-    n_sessions = 0
-    for path in files:
-        name = os.path.basename(path)
-        try:
-            info = usage_mod.pi_session_info(path)
-        except (OSError, ValueError) as exc:
-            unmatched.append((name, f"unreadable ({exc})", ""))
-            continue
-        n_sessions += 1
-        refs = referenced_items(info["first_user"], known)
-        snippet = " ".join(info["first_user"].split())[:70]
-        if not info["calls"]:
-            unmatched.append((name, "no model usage", snippet))
-        elif len(refs) == 1:
-            rows.append(session_run(info, refs[0], f"backfill:{name}"))
-        else:
-            unmatched.append((name, "ambiguous: " + ", ".join(f"#{n}" for n in refs) if refs
-                              else "no item reference", snippet))
     rows = [normalize_run(r) for r in rows]
-    n_seg = sum(1 for r in rows if r["source"].startswith("backfill:segment"))
-    say(f"backfill-runs ({'APPLY' if args.apply else 'dry run'}): {len(rows)} row(s) "
-        f"({n_seg} from delivered-field segments, {len(rows) - n_seg} from {n_sessions} pi session(s)); "
-        f"{len(unmatched)} session(s) unmatched")
+    say(f"backfill-runs ({'APPLY' if args.apply else 'dry run'}): {len(rows)} row(s) from delivered-field segments")
     for r in rows:
         say(f"  + item {r['num']} {r['phase']:<13} {r['route']:<8} {r['started_at']} "
             f"usd={fmt_cell(r['usd_api'])} calls={fmt_cell(r['tool_calls'])} 5h={fmt_cell(r['pro_5h_pct'])} "
             f"wk={fmt_cell(r['pro_wk_pct'])} {r['source']}")
     for why in skipped:
         say(f"  skipped: {why}")
-    if unmatched:
-        say("unmatched pi sessions (never guessed; add the item with `roadmap run add`):")
-        for name, why, snippet in unmatched:
-            say(f"  - {name}: {why}" + (f" | {snippet}" if snippet else ""))
     if args.apply:
         con = open_rw(_root)
         counts = {"inserted": 0, "updated": 0}
@@ -3855,8 +3356,7 @@ def cmd_backfill_runs(args):
     else:
         say("dry run: nothing written (add --apply)")
     if args.json:
-        print(json.dumps({"rows": rows, "unmatched": [list(u) for u in unmatched],
-                          "applied": bool(args.apply)}, ensure_ascii=False, indent=2))
+        print(json.dumps({"rows": rows, "applied": bool(args.apply)}, ensure_ascii=False, indent=2))
     return EXIT_OK
 
 
@@ -4197,14 +3697,10 @@ def _resolve_stamp(text):
 
 def cmd_restore(args):
     """`restore <stamp>` - back up the current master, then restore the backup over it (the online backup API).
-    Refused while a dispatch row is running. The event log stays append-only: the events written after the
-    restored backup are carried over, plus one `restore` event."""
+    The event log stays append-only: the events written after the restored backup are carried over, plus one
+    `restore` event."""
     stamp = _resolve_stamp(args.stamp)
     path = db_path(_root)
-    running = [d["num"] for d in read_dispatch(_root) if d["state"] == "running"] if os.path.exists(path) else []
-    if running:
-        die_usage("restore refused: dispatch running for item(s) " + ", ".join(map(str, running))
-                  + " (wait for it, or `dispatch end`)")
     if args.dry_run:
         say(f"restore (dry run): would save {path} as a new backup, then restore {backup_file(stamp)}")
         return EXIT_OK
@@ -4244,7 +3740,7 @@ def _item_count(path):
 
 
 def cmd_relocate(args):
-    """The item-721 cutover, idempotent, in order: (a) refuse while a dispatch row other than item 721 runs;
+    """The item-721 cutover, idempotent, in order: (a) refuse without a master to move;
     (b) sqlite-backup <main>/roadmap/items.sqlite to $RUNTIME_ROOT/roadmap/items.sqlite (refused if it exists)
     + integrity_check + item count; (c) <main>/roadmap/items.sqlite -> an absolute symlink to it; (d) move
     <main>/framework/bots.bundle to $RUNTIME_ROOT/framework/bots.bundle and leave an absolute symlink; (e) the
@@ -4263,16 +3759,7 @@ def cmd_relocate(args):
     probe = dst if master_done else src
     if not os.path.exists(probe):
         die_usage(f"relocate: no master at {probe}")
-    con = sqlite3.connect(f"file:{probe}?mode=ro", uri=True, timeout=10)
-    try:
-        running = [r[0] for r in con.execute("SELECT num FROM item_dispatch WHERE state='running'")] \
-            if _has_table(con, "item_dispatch") else []
-    finally:
-        con.close()
-    others = [n for n in running if n != 721]
-    if others:
-        die_usage("relocate refused: dispatch running for item(s) " + ", ".join(map(str, others)))
-    say(f"{pre}: (a) no other dispatch running" + (f" (721 is)" if 721 in running else ""))
+    say(f"{pre}: (a) master at {probe}")
     # (b) + (c)
     if master_done:
         say(f"{pre}: (b,c) {src} is already a link to {dst}")
@@ -4355,9 +3842,9 @@ def cmd_where(args):
     return EXIT_OK
 
 
-# Writes allowed from a linked worktree (item 721): what delegate calls from inside a run.
+# Writes allowed from a linked worktree (item 721): a run's own facts - its cost row and its acceptance.
 WORKTREE_GATE_MSG = ("linked worktree: roadmap writes go through the main checkout "
-                     "(allowed here: dispatch end, run add, brief set --source handback)")
+                     "(allowed here: run add, run acceptance)")
 
 
 def is_write(args):
@@ -4367,20 +3854,16 @@ def is_write(args):
         return True
     if cmd == "backfill-runs":
         return bool(args.apply)
-    sub = {"run": "run_cmd", "rate": "rate_cmd", "transit": "transit_cmd", "brief": "brief_cmd",
-           "vplan": "vplan_cmd", "dispatch": "dispatch_cmd", "queue": "queue_cmd"}.get(cmd)
+    sub = {"run": "run_cmd", "rate": "rate_cmd", "transit": "transit_cmd", "vplan": "vplan_cmd",
+           "queue": "queue_cmd"}.get(cmd)
     op = getattr(args, sub, None) if sub else None
-    return (cmd, op) in {("run", "add"), ("rate", "set"), ("transit", "begin"), ("transit", "end"),
-                         ("brief", "set"), ("brief", "edit"), ("vplan", "set"), ("dispatch", "ready"),
-                         ("dispatch", "launch"), ("dispatch", "end"), ("dispatch", "clear"),
-                         ("queue", "add"), ("queue", "drop"), ("queue", "set")} \
+    return (cmd, op) in {("run", "add"), ("run", "acceptance"), ("rate", "set"), ("transit", "begin"),
+                         ("transit", "end"), ("vplan", "set"), ("queue", "add"), ("queue", "drop"), ("queue", "set")} \
         or ((cmd, op) == ("run", "backfill-models") and not args.dry_run)
 
 
 def worktree_allowed(args):
-    op = getattr(args, {"dispatch": "dispatch_cmd", "run": "run_cmd", "brief": "brief_cmd"}.get(args.cmd, "-"), None)
-    return ((args.cmd, op) in (("dispatch", "end"), ("run", "add"))
-            or ((args.cmd, op) == ("brief", "set") and getattr(args, "source", "") == "handback"))
+    return args.cmd == "run" and getattr(args, "run_cmd", None) in ("add", "acceptance")
 
 
 def shared_master(path):
@@ -4575,7 +4058,14 @@ def build_parser():
     r = rsub.add_parser("list", parents=[common], help="the run rows (all, or one item's)")
     r.add_argument("num", nargs="?", type=int)
     r.set_defaults(fn=cmd_run_list)
-    r = rsub.add_parser("status", parents=[common], help="the item's run count, last acceptance and the run lock (read-only)")
+    r = rsub.add_parser("acceptance", parents=[common],
+                        help="append the run's acceptance result (item_acceptance; a linked worktree may)")
+    r.add_argument("num", type=int)
+    r.add_argument("acceptance", choices=ACCEPTANCES)
+    r.add_argument("--source", help="who reported it, e.g. the hook and the run's id (default manual)")
+    r.set_defaults(fn=cmd_run_acceptance)
+    r = rsub.add_parser("status", parents=[common],
+                        help="the item's run count and its newest acceptance row (read-only)")
     r.add_argument("num", type=int)
     r.set_defaults(fn=cmd_run_status)
 
@@ -4621,8 +4111,9 @@ def build_parser():
     r = qsub.add_parser("add", parents=[common], help="approve + enqueue a head (mechanical gate; exit 2 = refused)")
     r.add_argument("num", type=int)
     r.add_argument("--sha", help="the tip being approved (default: the branch's current tip)")
-    r.add_argument("--kind", choices=QUEUE_KINDS, help="slice (a branch of the framework clone) | tooling (a worktree branch)")
-    r.add_argument("--branch", help="default slice/i<N> | tooling/i<N>")
+    r.add_argument("--kind", choices=QUEUE_KINDS + tuple(QUEUE_KIND_ALIASES),
+                   help="slice (a branch of the framework clone) | repo (a work/ worktree branch; `tooling` is the old name)")
+    r.add_argument("--branch", help="default slice/i<N> | work/i<N> (or an existing tooling/i<N>)")
     r.add_argument("--auto", action="store_true", help="the auto-vplan path: also needs the latest vplan verdict auto")
     r.add_argument("--direct", action="store_true", help=argparse.SUPPRESS)   # the queue daemon's in-process gate + insert
     r.add_argument("--by", default="main", help=argparse.SUPPRESS)
@@ -4651,25 +4142,6 @@ def build_parser():
     r.add_argument("--note")
     r.set_defaults(fn=cmd_queue)
 
-    s = sub.add_parser("brief", parents=[common], help="the versioned task brief a delegated run reads (item_briefs)")
-    bsub = s.add_subparsers(dest="brief_cmd", required=True)
-    r = bsub.add_parser("show", parents=[common], help="print the latest (or --rev R) brief body")
-    r.add_argument("num", type=int)
-    r.add_argument("--rev", type=int)
-    r.set_defaults(fn=cmd_brief)
-    r = bsub.add_parser("set", parents=[common], help="save a new rev (max+1) from --file (- = stdin)")
-    r.add_argument("num", type=int)
-    r.add_argument("--file", required=True)
-    r.add_argument("--source", default="main", help="who wrote it: main (default) | handback | …")
-    r.set_defaults(fn=cmd_brief)
-    r = bsub.add_parser("edit", parents=[common], help="open the latest body in $EDITOR; a change is a new rev")
-    r.add_argument("num", type=int)
-    r.add_argument("--source", default="main")
-    r.set_defaults(fn=cmd_brief)
-    r = bsub.add_parser("log", parents=[common], help="one line per rev")
-    r.add_argument("num", type=int)
-    r.set_defaults(fn=cmd_brief)
-
     s = sub.add_parser("vplan", parents=[common],
                        help="the versioned live-verification plan + attempts (item_verify_plans/_runs)")
     vsub = s.add_subparsers(dest="vplan_cmd", required=True)
@@ -4695,42 +4167,16 @@ def build_parser():
     r.add_argument("num", type=int)
     r.set_defaults(fn=cmd_vplan)
 
-    s = sub.add_parser("dispatch", parents=[common],
-                       help="fire-and-forget runs: ready|status|launch|end|clear|prompt-context (item_dispatch)")
-    dsub = s.add_subparsers(dest="dispatch_cmd", required=True)
-    r = dsub.add_parser("ready", parents=[common], help="mark an item with a passing brief launchable")
-    r.add_argument("num", type=int)
-    r.add_argument("--agent", required=True, choices=DISPATCH_AGENTS)
-    r.add_argument("--model", required=True)
-    r.add_argument("--effort", choices=DISPATCH_EFFORTS, help="the run's `claude --effort` level (default: claude's own)")
-    r.add_argument("--force", action="store_true", help="skip only the run lock (the user's, via `! `; never the ## Prior run check)")
-    r.set_defaults(fn=cmd_dispatch)
-    r = dsub.add_parser("status", parents=[common], help="one item's dispatch row, or every row")
-    r.add_argument("num", nargs="?", type=int)
-    r.add_argument("--line", action="store_true", help="compact status-line form: run:574 review:575")
-    r.set_defaults(fn=cmd_dispatch)
-    r = dsub.add_parser("launch", parents=[common], help="start a ready item detached (what /dispatch N runs)")
-    r.add_argument("num", type=int)
-    r.add_argument("--force", action="store_true", help="launch past the quota gate (never past the 3-run cap or an open dependency)")
-    r.set_defaults(fn=cmd_dispatch)
-    r = dsub.add_parser("end", parents=[common], help="a run's end: running -> review (exit 0) | failed (called by delegate)")
-    r.add_argument("num", type=int)
-    r.add_argument("--exit", type=int, required=True)
-    r.add_argument("--error")
-    r.set_defaults(fn=cmd_dispatch)
-    r = dsub.add_parser("clear", parents=[common], help="drop the row (after integrate + record, or to abandon a ready)")
-    r.add_argument("num", type=int)
-    r.set_defaults(fn=cmd_dispatch)
-    r = dsub.add_parser("prompt-context", parents=[common], help="UserPromptSubmit hook: one context line (stdin JSON)")
-    r.set_defaults(fn=cmd_dispatch)
+    s = sub.add_parser("prompt-context", parents=[common],
+                       help="UserPromptSubmit hook: one `[roadmap] item N: …` line (stdin JSON {prompt}); `work on N` claims")
+    s.set_defaults(fn=cmd_prompt_context)
 
-    s = sub.add_parser("migrate", parents=[common], help="upgrade an older master (schema 2-5) to the current schema in place")
+    s = sub.add_parser("migrate", parents=[common], help="upgrade an older master to the current schema in place")
     s.set_defaults(fn=cmd_migrate)
 
     s = sub.add_parser("backfill-runs", parents=[common],
-                       help="rows from `pro …` segments and pi sessions (dry run unless --apply)")
+                       help="rows from the `pro …` segments of the delivered fields (dry run unless --apply)")
     s.add_argument("--apply", action="store_true", help="write the rows (idempotent: keyed by source)")
-    s.add_argument("--sessions", help="pi sessions dir (default ~/.pi/agent/sessions/*wowmidnight*)")
     s.set_defaults(fn=cmd_backfill_runs)
 
     s = sub.add_parser("vocab", parents=[common],
@@ -4755,7 +4201,7 @@ def build_parser():
     s.set_defaults(fn=cmd_backup)
 
     s = sub.add_parser("restore", parents=[common],
-                       help="back up the current master, then restore a backup (refused while a dispatch runs)")
+                       help="back up the current master, then restore a backup")
     s.add_argument("stamp", help="YYYYmmddTHHMMSSZ (or the backup's file name)")
     s.add_argument("--dry-run", action="store_true")
     s.set_defaults(fn=cmd_restore)
@@ -4786,8 +4232,8 @@ def main(argv=None):
     _root = os.path.abspath(explicit or _script_repo_root())
     db = getattr(args, "db", None)
     _master_file = os.path.abspath(db) if db else None
-    op = next((getattr(args, k) for k in ("run_cmd", "rate_cmd", "transit_cmd", "brief_cmd", "vplan_cmd",
-                                         "dispatch_cmd", "queue_cmd") if getattr(args, k, None)), None)
+    op = next((getattr(args, k) for k in ("run_cmd", "rate_cmd", "transit_cmd", "vplan_cmd", "queue_cmd")
+               if getattr(args, k, None)), None)
     _verb = args.cmd + (f" {op}" if op else "")
     try:
         worktree_gate(args)

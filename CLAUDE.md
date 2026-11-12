@@ -5,7 +5,7 @@
 The CLIs are the tooling surface; call them with Bash. The PreToolUse hook refuses a subagent's live
 routes; the `ask` list in `.claude/settings.json` prompts on a main-session Edit of a live-surface
 file and on the listed live commands. A Bash write to a live-surface file is not checked by either.
-Main CLIs: `tools/{roadmap/roadmap,traps/traps,status/status,usage/usage,observe/observe,framework/framework,delegate/delegate}`,
+Main CLIs: `tools/{roadmap/roadmap,traps/traps,status/status,usage/usage,observe/observe,framework/framework}`,
 `tools/sql-migration/wow-sql-migration`, `tools/bot-config/wow-bot-config`, `dev-tools/wowdb2/bin/wowdb2`,
 `./stack.sh`, `./dev-loop.sh --stack`, `./client.sh`.
 
@@ -26,24 +26,27 @@ Main CLIs: `tools/{roadmap/roadmap,traps/traps,status/status,usage/usage,observe
 ## Roadmap records
 
 - **A roadmap record states facts and decisions in neutral words** (`scope = X; acceptance = Y`): never a
-  user quote, a `verbatim` attribution, a `(Recommended)` label, or who picked a model, route or dispatch.
+  user quote, a `verbatim` attribution, a `(Recommended)` label, or who picked a model or route.
 
-## Delegation and cost
+## Item work and cost
 
-The budget is the Claude plan quota; `tools/usage/usage route` picks the route for a run.
+The budget is the Claude plan quota (`tools/usage/usage now`). One session carries an item from claim to
+landing; parallel items run in separate sessions.
 
-| route | when | how |
-|---|---|---|
-| Agent tool | short work this session waits on | `Explore`, `wow_tooling` (`isolation: "worktree"`), `wow_slice` (sonnet; opus for a debugging brief) |
-| `/dispatch N` | a briefed item run | the `wow-roadmap` skill; the human launches it |
-| deepseek | `usage route` answers `deepseek` | `tools/delegate/delegate --item N <agent> "<brief>"`, Bash `run_in_background: true`, no `timeout`; `--thinking high` for debugging |
+| work | how |
+|---|---|
+| a change that needs a server run | `wow_slice` Agent call from the session that claimed the item (sonnet; opus when the run has to trace a cause) |
+| root-repo tooling | `wow_tooling` Agent call, `isolation: "worktree"` |
+| a wide search | `Explore` |
 
-The cost table asks for concise writing; it never limits how much code a review or a fix reads.
+Concise writing never limits how much code a review or a fix reads.
 
-- **Every delegated run names its item**: `delegate --item N`, or exactly one `item N`/`#N` in a `wow_*`
-  Agent description. A re-run goes through `roadmap dispatch ready N`.
-- **Reviewing a run**: the `wow-roadmap` skill, step 5. Review the branch's C++ and SQL as code, then check
-  the hand-back's claims against the slice's raw logs; only the user's `Approve…` lets `roadmap queue add N` run.
+- **Every `wow_*` Agent call names its item**: exactly one `item N`/`#N` in the description.
+- **The Agent prompt is the run's task**: the cause or code path, the observable, a `## Staging` block, the
+  time budget. Nothing is stored as a brief.
+- **The session that ran it reviews it**: the branch's C++ and SQL as code, then the report's claims against
+  the slice's raw logs (the `wow-roadmap` skill). A failed run is debugged in this session before the next
+  Agent call.
 - **Up to 3 slices active at once** (each holds a datadir and three containers).
-- **One item per main session**: when an item lands, say the session
-  should end; the roadmap record is the hand-off.
+- **One item per main session**: when an item lands, say the session should end; the roadmap record is the
+  hand-off.

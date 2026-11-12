@@ -1,6 +1,6 @@
 ---
 name: wow-patch-review
-description: The code review of a `slice/*` branch before it lands - correctness first, then the four landing defect classes. Read in every review of a slice hand-back that changes C++ or SQL.
+description: The code review of a `slice/*` branch before it lands - correctness first, then the four landing defect classes. Read in every review of a slice run that changes C++ or SQL.
 ---
 
 ### Reviewing a `slice/*` branch before it lands
@@ -8,25 +8,24 @@ description: The code review of a `slice/*` branch before it lands - correctness
 The gates are `tools/framework/framework integration check`, `promotion check` and the human; this
 skill is the *reader* between them: a bounded, read-only pass over one branch's diff.
 
-**When.** Every review of a slice hand-back that changes C++ or SQL (the `wow-roadmap` skill, step 5), and
+**When.** Every review of a slice run that changes C++ or SQL (the `wow-roadmap` skill, step 3), and
 before the integration replays a batch. Not for docs-only work.
 
-**Who.** The main session is the reviewer (CLAUDE.md "Reviewing a run"); it needs no worktree and does
+**Who.** The session that ran the slice is the reviewer (CLAUDE.md, "Item work and cost"); it needs no worktree and does
 not run a stack. The diff is `git -C trinitycore diff bots...slice/<name>` (`--name-only` for the file
 list). A check that needs a *running* server is a `wow_slice` job.
 
-**After.** A review that passes ends in the merge queue, not a manual integrate: the findings go to the
-user as one AskUserQuestion naming `item N` (Approve / Hold / Re-brief), and on their `Approve…`
-`roadmap queue add N --sha <the reviewed tip>` records it (the hook refuses `queue add` unless this session
-has an answer starting `Approve` to a question naming the item; the CLI refuses it unless the tip still equals that SHA; the run's own `acceptance:` line informs
-the review, it does not gate the queue; the item must be claimed while `ready-for-review`), and
-`tools/queue/drain` replays, builds, promotes, watches and verifies it under the landing lock. Nothing is
-enqueued without this step. A failing review is not enqueued; brief the follow-up instead.
+**After.** A review that passes ends in the merge queue, not a manual integrate: the landing step of the
+`wow-roadmap` skill (queued directly on `acceptance: pass` with no finding; otherwise the user's
+AskUserQuestion naming `item N`, `Approve…` / `Hold` / `Re-run`). `roadmap queue add N --sha <the reviewed tip>`
+records it (the CLI refuses it unless the tip still equals that SHA), and `tools/queue/drain` replays, builds,
+promotes, watches and verifies it under the landing lock. A failing review is not enqueued; debug it and run
+again.
 
 ### Correctness (every review)
 
 Read the whole diff and the code around each hunk, then answer for each change:
-- **Cause**: does it fix the cause the brief traced, or only the symptom the check looks at?
+- **Cause**: does it fix the cause the scope traced, or only the symptom the check looks at?
 - **Coverage**: the classes, specs, maps, bot and player sessions, offline and logout paths it does not handle.
 - **Lifetime**: a `Unit*`/`Player*` used after it can be removed, a container changed while it is iterated,
   a null not checked, a timer or event left behind.

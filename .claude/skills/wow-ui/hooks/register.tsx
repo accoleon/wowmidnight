@@ -14,7 +14,7 @@ import type { EngineInterface, PromptAutocompleteSuggestion, Register } from 'cl
 // The roadmap CLI's subcommands; any other first word that is not a flag reads as `show <key>`.
 const ROADMAP_COMMANDS = new Set([
   'list', 'search', 'ids', 'show', 'add', 'done', 'record', 'import', 'dump', 'check',
-  'next-id', 'stats', 'vocab', 'setup-git', 'dispatch', 'brief', 'verify',
+  'next-id', 'stats', 'vocab', 'setup-git', 'verify',
 ])
 const TRAPS_COMMANDS = new Set(['list', 'search', 'show', 'vocab', 'check', 'render'])
 
@@ -28,7 +28,7 @@ export function foldArgs(args: string, known: Set<string>, bare: string, other: 
 }
 
 /** The cell cap a roadmap table gets in a terminal `columns` wide: the five short columns and the
- * borders take ~66 cells (`ready-for-dispatch`, a `#555–558, #600` waits cell), and `what`/`delivered` share the rest at about two wrapped lines each. Too
+ * borders take ~66 cells (`auto-verify-failed`, a `#555–558, #600` waits cell), and `what`/`delivered` share the rest at about two wrapped lines each. Too
  * wide and Claude Code draws the table as stacked cards instead (item 584). */
 export function cellWidth(columns: number): number {
   return Math.max(30, Math.min(120, columns - 66))
@@ -51,11 +51,6 @@ export function argvFor(command: string, args: string, columns?: number): string
         argv.splice(1, 0, '--width', String(cellWidth(columns)))
       }
       return ['tools/roadmap/roadmap', ...argv]
-    }
-    case 'dispatch': {
-      // `/dispatch` → status; `/dispatch status …` passes through; `/dispatch N [--force]` → launch N
-      const argv = args.trim() ? args.trim().split(/\s+/) : ['status']
-      return ['tools/roadmap/roadmap', 'dispatch', ...(argv[0] === 'status' ? argv : ['launch', ...argv])]
     }
     case 'traps':
       return ['tools/traps/traps', ...foldArgs(args, TRAPS_COMMANDS, 'list', 'show')]
@@ -96,25 +91,22 @@ const SUBCOMMANDS: Record<string, Record<string, string>> = {
   roadmap: {
     list: 'ranked open items', search: '<re> across all regions', ids: 'num, lifecycle, priority',
     show: '<key>', stats: 'counts per region/lifecycle', verify: '<num>… [-- note]  delivered|verifying|auto-verify-failed -> verified',
-    dispatch: 'ready|status|launch|end|clear', brief: 'show|set|edit|log|check <num>',
     'next-id': 'the next free item number', check: 'validate the master', vocab: 'the field vocabulary',
   },
   traps: { list: 'every trap', search: '<re>', show: '<id>', vocab: 'the status enum' },
-  dispatch: { status: '[num]  the dispatch queue' },
 }
 
 /** The item numbers a word offers, as `roadmap ids --status`; '' is the CLI's default (the open items). */
-const ITEM_STATUS = { open: '', delivered: 'delivered,verifying,auto-verify-failed', dispatchable: 'ready-for-dispatch' } as const
+const ITEM_STATUS = { open: '', delivered: 'delivered,verifying,auto-verify-failed' } as const
 
 export type Want =
   | { kind: 'sub'; command: string }
   | { kind: 'item'; status: string; taken: string[] }
 
 /** What the word at the cursor completes to, from the draft up to the cursor: a subcommand, an item
- * number of a lifecycle (`/roadmap verify 12` -> delivered, `/roadmap 6` or `show 6` -> open,
- * `/dispatch 6` -> ready-for-dispatch), or nothing. */
+ * number of a lifecycle (`/roadmap verify 12` -> delivered, `/roadmap 6` or `show 6` -> open), or nothing. */
 export function wantFor(before: string): Want | undefined {
-  const m = /^\/(roadmap|traps|dispatch)\s+([\s\S]*)$/.exec(before)
+  const m = /^\/(roadmap|traps)\s+([\s\S]*)$/.exec(before)
   if (!m) return undefined
   const command = m[1] ?? ''
   const words = (m[2] ?? '').split(/\s+/)
@@ -124,7 +116,6 @@ export function wantFor(before: string): Want | undefined {
   if (prior.length === 0) {
     if (!numeric) return { kind: 'sub', command }
     if (command === 'roadmap') return { kind: 'item', status: ITEM_STATUS.open, taken: [] }
-    if (command === 'dispatch') return { kind: 'item', status: ITEM_STATUS.dispatchable, taken: [] }
     return undefined
   }
   // an empty word is a number not yet typed: taking `verify ` from the rows lists the items at once
@@ -163,7 +154,7 @@ export function suggestionsFor(want: Want, token: string, items: Item[] = []): P
 
 /** The `ids` answer per lifecycle, shared by every keystroke inside the TTL: the hook fires per
  * keystroke, so one ~65 ms CLI call serves a whole burst of typing (the debounce), and a burst that
- * lands while it runs awaits the same promise. A roadmap or dispatch command run drops it, so a
+ * lands while it runs awaits the same promise. A roadmap command run drops it, so a
  * `/roadmap verify` is not offered again. */
 const ITEMS_TTL_MS = 15_000
 const itemCache = new Map<string, { at: number; items: Promise<Item[]> }>()
@@ -193,11 +184,6 @@ export const register: Register = on => {
       argumentHint: '[list|search <re>|show <key>|verify <num>…|<num>|--status …]',
     })
     await $.command.register({
-      name: 'dispatch',
-      description: 'Launch a readied roadmap item detached (not sent to the model): <N> [--force] | status',
-      argumentHint: '[<num> [--force]|status [N]]',
-    })
-    await $.command.register({
       name: 'wstatus',
       description: 'Live status/drift snapshot, tools/status/status (not sent to the model)',
       argumentHint: '[status flags]',
@@ -221,7 +207,7 @@ export const register: Register = on => {
   })
 
   // Literal matchers, one per command, so the engine reads each as answering its own command.
-  for (const command of ['roadmap', 'dispatch', 'wstatus', 'traps']) {
+  for (const command of ['roadmap', 'wstatus', 'traps']) {
     on('command.run', { command }, async ($, e) => {
       itemCache.clear()
       return { text: await run($, command, argvFor(command, e.args, e.presentation?.columns)) }

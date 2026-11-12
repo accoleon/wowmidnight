@@ -1,4 +1,4 @@
-"""The write verbs: add, record, done, verify, vplan, brief - each refuses a write that would add a `check`
+"""The write verbs: add, record, done, verify, vplan - each refuses a write that would add a `check`
 finding, and moves the lifecycle by the delivery rules (an auto plan makes `delivered` mean `verifying`)."""
 import datetime
 import json
@@ -50,9 +50,16 @@ def test_add_refuses(master, root, cli, argv, expect):
 
 def test_record_changes_only_the_named_fields(master, root, cli):
     master([rec(10, note="keep", what="w")])
-    assert cli("record", 10, "--lifecycle", "reviewing")[0] == 0
+    assert cli("record", 10, "--lifecycle", "in-progress")[0] == 0
     got = items(root)[10]
-    assert (got["lifecycle"], got["note"], got["what"]) == ("reviewing", "keep", "w")
+    assert (got["lifecycle"], got["note"], got["what"]) == ("in-progress", "keep", "w")
+
+
+@pytest.mark.parametrize("gone", ["ready-for-dispatch", "running", "ready-for-review", "reviewing"])
+def test_record_refuses_a_dispatch_lifecycle(master, root, cli, gone):
+    master([rec(10)])
+    assert cli("record", 10, "--lifecycle", gone)[0] == 2
+    assert items(root)[10]["lifecycle"] == "open"
 
 
 def test_record_with_nothing_to_change_writes_nothing(master, root, cli):
@@ -245,35 +252,12 @@ def test_promoting_an_auto_item_ends_in_verifying(master, root, cli):
     assert items(root)[1]["lifecycle"] == "verifying"
 
 
-# ---- brief
+# ---- the brief and dispatch history tables
 
-def test_brief_sections_normalizes_headings_and_skips_fenced_ones():
-    body = "## Root cause (review of run 21)\nA\n```\n## not a heading\n```\n## Prior_run:\nB"
-    assert rm.brief_sections(body) == {"root cause": "A\n```\n## not a heading\n```", "prior run": "B"}
-
-
-def test_brief_set_appends_a_rev_and_unreadies_a_ready_dispatch(master, root, cli, plan_file):
-    master([rec(1, "ready-for-dispatch")],
-           briefs=[{"num": 1, "rev": 1, "created_at": "t", "source": "main", "body": "one"}],
-           dispatch=[dict(dict.fromkeys(rm.DISPATCH_FIELDS), num=1, state="ready", brief_rev=1, agent="wow_tooling",
-                          model="sonnet")])
-    rc, out, _ = cli("brief", "set", 1, "--file", plan_file("two"))
-    assert rc == 0 and "un-readied" in out
-    assert [b["rev"] for b in rm.read_briefs(str(root))] == [1, 2]
-    assert items(root)[1]["lifecycle"] == "open" and rm.read_dispatch(str(root)) == []
-
-
-def test_brief_show_picks_a_rev(master, root, cli):
-    master([rec(1)], briefs=[{"num": 1, "rev": r, "created_at": "t", "source": "main", "body": f"rev{r}"} for r in (1, 2)])
-    assert cli("brief", "show", 1)[1] == "rev2\n"
-    assert cli("brief", "show", 1, "--rev", 1)[1] == "rev1\n"
-    assert cli("brief", "show", 1, "--rev", 9)[0] == 2
-
-
-def test_brief_refuses_an_empty_body_and_a_missing_item(master, cli, plan_file):
+@pytest.mark.parametrize("verb", ["brief", "dispatch"])
+def test_the_dispatch_and_brief_verbs_are_gone(master, cli, verb):
     master([rec(1)])
-    assert cli("brief", "set", 1, "--file", plan_file("  \n"))[0] == 2
-    assert cli("brief", "set", 9, "--file", plan_file("x"))[0] == 2
+    assert cli(verb, "show", 1)[0] == 2
 
 
 def test_check_briefs_rows():
