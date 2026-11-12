@@ -1,6 +1,6 @@
 ---
 name: wow-bot-framework
-description: Bot framework architecture: socket-less sessions, BotMgr/pool lifecycle, the login flow, and how it differs from mod-playerbots.
+description: "Bot framework architecture: socket-less sessions, BotMgr/pool lifecycle, the login flow, and how it differs from mod-playerbots."
 ---
 
 The **server-side player bot framework** for TrinityCore master is an out-of-tree branch (`bots`); how it

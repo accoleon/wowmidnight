@@ -1,6 +1,6 @@
 ---
 name: wow-client-slice
-description: Headless game client in a slice stack - create it, drive it with ./client.sh, point it at a slice or the live stack; the recorded client-action DSL, readiness, the addressing rule and the container traps (docker exec -i, i386 loader, prefix/tool coupling). Read when a bug needs the client's own view: the LFG ready popup, UI/rendering/input, or a client-server desync.
+description: "Headless game client in a slice stack - create it, drive it with ./client.sh, point it at a slice or the live stack; the recorded client-action DSL, readiness, the addressing rule and the container traps (docker exec -i, i386 loader, prefix/tool coupling). Read when a bug needs the client's own view: the LFG ready popup, UI/rendering/input, or a client-server desync."
 ---
 
 # The client slice, from an agent's seat

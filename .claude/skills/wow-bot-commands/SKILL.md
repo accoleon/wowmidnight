@@ -1,6 +1,6 @@
 ---
 name: wow-bot-commands
-description: `.bots` GM/console commands and where their RBAC ids live, the quest-defect triage ledger, party/raid invites and the Chromie Time era; read when operating/debugging bots from the console.
+description: "`.bots` GM/console commands and where their RBAC ids live, the quest-defect triage ledger, party/raid invites and the Chromie Time era; read when operating/debugging bots from the console."
 ---
 
 ### GM commands (`.bots`)

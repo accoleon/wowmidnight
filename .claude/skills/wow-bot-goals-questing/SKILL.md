@@ -1,6 +1,6 @@
 ---
 name: wow-bot-goals-questing
-description: `BotGoal` goals, guide-route questing (Zygor/RXP compiler, `bot_guide_step`, route history) and dungeon guides. Read when changing bot goal routing, questing behaviour or the guide data.
+description: "`BotGoal` goals, guide-route questing (Zygor/RXP compiler, `bot_guide_step`, route history) and dungeon guides. Read when changing bot goal routing, questing behaviour or the guide data."
 ---
 
 ### Bot goals (`BotGoal`)
