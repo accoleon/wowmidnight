@@ -47,7 +47,7 @@ if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; 
     "claude": '#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\necho PASS\n',
     "notify": '#!/bin/bash\necho "notify $*" >> "$NOTIFY"\n',
     "guard": '#!/bin/bash\nif [ -e "$T/guardfail" ]; then echo "${@: -1} is in flight: a fake stack is up" >&2; exit 1; fi\necho "${@: -1}"\n',
-    "usage": '#!/bin/bash\necho \'{"route": "sonnet", "reason": "fake"}\'\n',
+    "usage": '#!/bin/bash\necho \'{"h5": 20.0, "wk": 10.0}\'\n',
     # tools/tsan/tsan: `needs` = the diff adds a THREADS* file; `gate` fails while the bots tree holds RACE.
     "tsan": '''#!/bin/bash
 if [ "$1" = needs ]; then
@@ -125,16 +125,14 @@ class Scenario:
         self.git("commit", "-qm", f"head {name}")
         self.git("checkout", "-q", "bots")
 
-    def item(self, num, branch_files, plan=None, verdict="auto", accept="pass", lifecycle="reviewing"):
-        """An item a session has claimed for review (default) with a slice head, a wow_slice run and a hand-back."""
+    def item(self, num, branch_files, plan=None, verdict="auto", accept="pass", lifecycle="in-progress"):
+        """An item a session has claimed (default) with a slice head, a wow_slice run and its acceptance row."""
         self.rm("add", "--num", str(num), "--lifecycle", lifecycle, "--what", f"item {num}")
         if branch_files is not None:
             self.branch(f"slice/i{num}", branch_files)
         self.rm("run", "add", str(num), "--route", "sonnet", "--agent", "wow_slice", "--started", "2026-10-01T00:00:00Z",
                 "--ended", "2026-10-01T00:10:00Z", "--source", f"delegate:i{num}.log")
-        hb = self.t / f"hb{num}.md"
-        hb.write_text(f"## Goal\nx\nacceptance: {accept}\n")
-        self.rm("brief", "set", str(num), "--file", str(hb), "--source", "handback")
+        self.rm("run", "acceptance", str(num), accept, "--source", "selftest")
         if plan:
             pf = self.t / f"plan{num}.md"
             pf.write_text(plan)
@@ -174,10 +172,7 @@ def two_sessions():
     s = Scenario("two")
     s.item(1, {"a.txt": "a\n"})
     s.item(2, {"b.txt": "b\n"})
-    # gates: unreviewed, wrong sha, non-auto --auto are all refusals (exit 2, one line); the run's own acceptance line is not one
-    s.item(8, {"y.txt": "y\n"}, lifecycle="ready-for-review")   # a dispatched run nobody has claimed for review
-    r = s.add(8)
-    expect(r.returncode == 2 and "nobody has reviewed it" in r.stderr, f"unreviewed item not refused: {r.stderr}")
+    # gates: wrong sha and non-auto --auto are refusals (exit 2, one line); the run's acceptance row is not one
     r = s.add(1, "--sha", "deadbeef")
     expect(r.returncode == 2 and "tip" in r.stderr, f"wrong sha not refused: {r.stderr}")
     r = s.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False)
@@ -214,7 +209,7 @@ def conflict():
     expect(s.qstate(2) == "failed", s.qstate(2))
     log = s.rm("queue", "log", "2").stdout
     expect("replay" in log and "conflict" in log.lower(), log)
-    expect(s.lifecycle(2) == "ready-for-review", s.lifecycle(2))
+    expect(s.lifecycle(2) == "in-progress", s.lifecycle(2))
     expect(s.lifecycle(1) == "verified" and s.lifecycle(3) == "verified", (s.lifecycle(1), s.lifecycle(3)))
     files = s.bots_files()
     expect({"a.txt", "b.txt", "shared.txt"} <= files, files)
@@ -240,7 +235,7 @@ def auto_vplan():
     # a quota refusal defers the judge and leaves the item verifying
     s2 = Scenario("auto-quota")
     s2.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2.t / "bin/usage").write_text('#!/bin/bash\necho \'{"route": "deepseek", "reason": "5h full"}\'\n')
+    (s2.t / "bin/usage").write_text('#!/bin/bash\necho \'{"h5": 85.0, "wk": 40.0}\'\n')
     expect(s2.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
     s2.drain()
     expect(s2.lifecycle(1) == "verifying", s2.lifecycle(1))
@@ -315,7 +310,7 @@ def rollback_bisect():
     expect("fake compile error" in s.rm("queue", "log", "2").stdout, "build log not saved")
     files = s.bots_files()
     expect({"a.txt", "c.txt"} <= files and "BREAK" not in files, files)
-    expect(s.lifecycle(2) == "ready-for-review" and s.lifecycle(1) == "verified", "lifecycles")
+    expect(s.lifecycle(2) == "in-progress" and s.lifecycle(1) == "verified", "lifecycles")
     expect(len(s.lines("promote")) == 1, "one promote for the surviving heads")
     # a batch whose live watch fails: retag :prev, bots back to prev_sha, every head failed with the migrations line
     sql = "sql/updates/world/master/2026_10_18_00_world.sql"
@@ -332,7 +327,7 @@ def rollback_bisect():
     for n in (4, 5):
         log = s.rm("queue", "log", str(n)).stdout
         expect("migrations applied by this batch stay applied: 2026_10_18_00_world.sql" in log, log[-400:])
-        expect(s.lifecycle(n) == "ready-for-review", s.lifecycle(n))
+        expect(s.lifecycle(n) == "in-progress", s.lifecycle(n))
     tags = s.lines("docker tag")
     expect(f"docker tag {IMG}:prev {IMG}:local" in tags, tags)
     expect(any(ln.startswith("docker compose") and "up" in ln for ln in s.lines("docker")), "no re-stand")
@@ -367,7 +362,7 @@ def tsan_batch():
     files = s.bots_files()
     expect({"THREADS_f", "g.txt"} <= files and "RACE" not in files, files)
     expect("race in the bot framework" in s.rm("queue", "log", "5").stdout, "gate output not in the head log")
-    expect(s.lifecycle(5) == "ready-for-review", s.lifecycle(5))
+    expect(s.lifecycle(5) == "in-progress", s.lifecycle(5))
     s.done()
 
 
@@ -417,7 +412,7 @@ def daemon():
     s.rm("queue", "set", "3", "--state", "landing", "--batch-id", "dead")
     expect(add(4).returncode == 0, "add 4 (respawn) failed")
     wait(lambda: s.qstate(4) == "landed", "item 4 to land after a respawn")
-    expect(s.qstate(3) == "failed" and s.lifecycle(3) == "ready-for-review", (s.qstate(3), s.lifecycle(3)))
+    expect(s.qstate(3) == "failed" and s.lifecycle(3) == "in-progress", (s.qstate(3), s.lifecycle(3)))
     wait(lambda: not up(), "the second daemon to exit", secs=15)
     s.done()
 
@@ -458,7 +453,7 @@ def schema_hold():
     expect(not any(f"{IMG}:prev {IMG}:local" in ln for ln in s.lines("docker tag")), s.lines("docker tag"))
     expect(not any(ln.startswith("docker compose") for ln in s.lines("docker")), "the worldserver was re-stood")
     for n in (1, 2):
-        expect(s.qstate(n) == "failed" and s.lifecycle(n) == "ready-for-review", (n, s.qstate(n), s.lifecycle(n)))
+        expect(s.qstate(n) == "failed" and s.lifecycle(n) == "in-progress", (n, s.qstate(n), s.lifecycle(n)))
         expect("HELD, not rolled back" in s.rm("queue", "log", str(n)).stdout, f"log {n}")
     hold = s.t / "runtime/queue/HOLD"
     expect(hold.exists() and "2026_10_20_03_characters.sql" in hold.read_text(), out[-400:])

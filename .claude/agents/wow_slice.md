@@ -18,7 +18,7 @@ Under Claude Code the PreToolUse hook (`tools/hooks/claude-pretooluse.ts`) refus
 Edit/Write outside `stacks/active/` and `stacks/evidence-archive-*`; these are the rules a slice can still break:
 - **You own `stacks/active/<slice>/` and nothing else**, plus the raw-evidence archive
   `stacks/evidence-archive-<date>/`. The live `configs/`, the live `trinitycore/` tree and root-repo `tools/**`,
-  `dev-tools/**`, `.omp/**`, `.pi/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
+  `dev-tools/**`, `.claude/**`, `docs/**` are one shared working copy: read, never edit.
 - **Never touch the live stack**: no `docker compose` against `docker-compose.yml`, no `./dev-loop.sh`
   without `--stack`, no `./build-trinitycore.sh`, no `framework/work.sh integrate|publish|promote`
   (integration is the main session's), no live DB write. `./stack.sh template` stops the live worldserver

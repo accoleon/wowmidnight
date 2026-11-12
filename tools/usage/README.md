@@ -7,7 +7,7 @@ line's cache (`$WOW_STATE_DIR/statusline-input.json`, default `~/.cache/wowmidni
 |---|---|
 | `usage now [--json]` | 5h / weekly percent, resets, reading age (warns on stderr >120 s) |
 | `usage mark <item> start\|show` | snapshot to `$STATE/usage-marks/<item>.json` (local, not committed); `start` requires `--route` |
-| `usage handback <item>` | add the run-ended snapshot to that item's mark only (no item = exit 2). `--hook` reads the SubagentStop payload (item from the agent's `.meta.json` description, else its first prompt), `--run-end` is delegate's form; both exit 0 silently on no item, no mark or a main mark |
+| `usage handback <item>` | add the run-ended snapshot to that item's mark only (no item = exit 2). `--hook` reads the SubagentStop payload (item from the agent's `.meta.json` description, else its first prompt), `--run-end` takes the item from the command line; both exit 0 silently on no item, no mark or a main mark |
 | `usage delta <item> [--consume]` | `pro 5h 26→31% wk 8→9%`, or "5h window reset during run"; after a handback `… (run 5h a→b% wk …, after 5h b→c% wk …)` |
 
 No `rate_limits` in the input (API-key session) -> "unavailable", exit 3.

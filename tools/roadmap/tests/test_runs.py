@@ -1,5 +1,5 @@
 """Run facts (item_runs): normalization, the (num, phase, source) upsert key, the per-model split, the cost
-views, and the backfill parsers for `pro …` segments and prompt references."""
+views, and the backfill parser for `pro …` segments."""
 import json
 import sqlite3
 
@@ -103,5 +103,3 @@ def test_segment_runs_needs_a_mark_or_a_date():
                                                                           "backfill:segment:#1")]
 
 
-def test_referenced_items_only_names_known_items():
-    assert rm.referenced_items("item 12, #13 and roadmap 99; 14", {12, 13, 14}) == [12, 13]
