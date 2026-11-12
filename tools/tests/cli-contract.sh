@@ -12,8 +12,7 @@
 #     `[timed out after Ns]` with a `probes: … timed out` summary. Its hidden `STATUS_EXTRA_PROBE`
 #     (with `STATUS_ONLY_EXTRA=1`) runs ONE command, so the timeout is proven without docker.
 #
-# It also runs the shim's root helper (`.pi/extensions/tests/cli_root.ts`) from all three cwds and pins
-# the resolved root to the same path. Docker-free and offline; ~1 s.
+# Docker-free and offline; ~1 s.
 #
 # Usage: tools/tests/cli-contract.sh
 set -uo pipefail
@@ -51,7 +50,6 @@ CMDS=(
     "$ROOT/tools/framework/framework --help"
     "$ROOT/tools/sql-migration/wow-sql-migration --help"
     "$ROOT/tools/bot-config/wow-bot-config --help"
-    "$ROOT/tools/delegate/delegate --help"
     "$ROOT/dev-tools/wowdb2/bin/wowdb2 --help"
 )
 
@@ -70,22 +68,7 @@ for i in "${!CWDS[@]}"; do
     done
 done
 
-# ---- B. the resolved root is the worktree root, from every cwd ---------------------------------
-resolved=()
-for i in "${!CWDS[@]}"; do
-    dir="${CWDS[$i]}"; cwd_label="${CWD_LABELS[$i]}"
-    run_in "$dir" env EXPECTED_ROOT="$ROOT" "$BUN" "$ROOT/.pi/extensions/tests/cli_root.ts"
-    exit_is "[$cwd_label] shim root helper exits 0" 0 "$RC"
-    absent "[$cwd_label] shim root helper has no FAIL" "FAIL" "$OUT"
-    line="$(printf '%s\n' "$OUT" | sed -n 's/^ROOT //p' | tail -1)"
-    resolved+=("$line")
-done
-check "the shim helper resolves the same root from all three cwds" \
-    "$ROOT" "${resolved[0]}"
-check "… nested cwd resolves it too" "$ROOT" "${resolved[1]}"
-check "… slice-tree cwd resolves it too" "$ROOT" "${resolved[2]}"
-
-# ---- C. status is honest about a timeout and prints a summary -------------------------------
+# ---- B. status is honest about a timeout and prints a summary -------------------------------
 run_in "$ROOT" env STATUS_TIMEOUT=1 STATUS_EXTRA_PROBE='sleep 5' STATUS_ONLY_EXTRA=1 \
     "$ROOT/tools/status/status"
 exit_is "status --only-extra exits 0 (a snapshot is an answer)" 0 "$RC"

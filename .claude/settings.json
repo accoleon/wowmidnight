@@ -7,7 +7,6 @@
       "Bash(tools/traps/traps:*)",
       "Bash(tools/status/status:*)",
       "Bash(tools/observe/observe:*)",
-      "Bash(tools/delegate/delegate:*)",
       "Bash(tools/framework/framework integration report:*)",
       "Bash(tools/framework/framework integration check:*)",
       "Bash(tools/framework/framework promotion report:*)",
@@ -139,6 +138,11 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/tools/hooks/subagent-autohold.sh",
             "timeout": 120
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/tools/hooks/subagent-acceptance.sh",
+            "timeout": 30
           }
         ]
       }
@@ -153,7 +157,7 @@
           },
           {
             "type": "command",
-            "command": "\"$CLAUDE_PROJECT_DIR\"/tools/roadmap/roadmap dispatch prompt-context 2>/dev/null || true",
+            "command": "\"$CLAUDE_PROJECT_DIR\"/tools/roadmap/roadmap prompt-context 2>/dev/null || true",
             "timeout": 10
           }
         ]

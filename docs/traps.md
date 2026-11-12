@@ -1,13 +1,13 @@
 # Traps
 
 ## Contents
-- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotations and the dungeon finder](#bot-rotations-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run) · [Editing workflow tools](#editing-workflow-tools)
+- [Runtime trees, symlinks and relocation](#runtime-trees-symlinks-and-relocation) · [Bot rotations and the dungeon finder](#bot-rotations-and-the-dungeon-finder) · [Measuring the bot's rotation from a live run](#measuring-the-bots-rotation-from-a-live-run)
 - [Container, stack and agent lifecycle](#container-stack-and-agent-lifecycle) · [Slice SQL mounts and the updater](#slice-sql-mounts-and-the-updater) · [Reading server state, logs and character rows](#reading-server-state-logs-and-character-rows)
 - [SQL migration ids, streams and re-apply rules](#sql-migration-ids-streams-and-re-apply-rules) · [Slice ownership, replays and worktree git](#slice-ownership-replays-and-worktree-git) · [Packaging and retired path vocabulary](#packaging-and-retired-path-vocabulary)
 - [Framework config and RBAC](#framework-config-and-rbac) · [Evidence archive and reap predicates](#evidence-archive-and-reap-predicates) · [Image builds, recreate and rebuild cost](#image-builds-recreate-and-rebuild-cost)
 - [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise) · [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters)
 - [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Slice test diagnostics](#slice-test-diagnostics)
-- [Tool authoring in .pi and stub hosts](#tool-authoring-in-pi-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
+- [Tool authoring and stub hosts](#tool-authoring-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
 - [SmartAI data](#smartai-data)
 
 Each trap is a rule, the symptom that betrays it, and the oracle that tells. Read the ones for the
@@ -74,14 +74,6 @@ subsystem you are about to touch, and add one when you find a new class.
 - **A scratch rotation is a row in `characters.bot_rotation_strategies`**, loaded once at bot-boot: an
   `UPDATE` in the slice's own DB plus a restart, never a `bot_rotations_dsl/**` edit from a slice. The
   accepted-cast line needs `Bot.Rotation.Debug=1`; the `verified` line is `TC_LOG_DEBUG`.
-
-## Editing workflow tools
-
-- **After editing a `.pi/extensions/*.ts` extension, load it.** A tool that does not parse vanishes from the
-  harness's tool list while its siblings stay, and callers fail with what reads like their own mistake.
-  `tools/tests/tool-load-smoke.sh` bun-imports every module (`node --check` passes the same broken file).
-- **A harness tool is a snapshot from session start:** an edit made mid-session is invisible to that
-  session's tool, so verify the edit by loading the module, or say plainly that it is unverified.
 
 ## Container, stack and agent lifecycle
 
@@ -182,7 +174,7 @@ subsystem you are about to touch, and add one when you find a new class.
 
 ## Slice ownership, replays and worktree git
 
-- **`tools/`, `dev-tools/`, `.claude/` and `.pi/` are not slice-owned.** A slice owns `stacks/active/<slice>/`; it
+- **`tools/`, `dev-tools/` and `.claude/` are not slice-owned.** A slice owns `stacks/active/<slice>/`; it
   reads and runs the root tools, and a change there is the main session's or a handed-back diff.
 - **A slice branched before a rename re-adds the old file name at integration** (replay is creation
   order). Drop the stale file on the older branch or rebase it onto the renamer; the integration guards
@@ -307,12 +299,10 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
   (`EQUIP_ERR_NOT_EQUIPPABLE`) and mailed back. Stage into a backpack slot (from
   `INVENTORY_SLOT_ITEM_START`, 35) and read the bag/slot back.
 
-## Tool authoring in .pi and stub hosts
+## Tool authoring and stub hosts
 
 - **A stub host needs `maxBuffer`:** `node:child_process.spawnSync` under Bun caps output at 1 MiB and
   reports `exitCode`, not `status`; pass `{ maxBuffer: 64 * 1024 * 1024 }` (or use `Bun.spawn`).
-- **An implementation module belongs in `.pi/extensions/lib/`**: every `.ts` directly in
-  `.pi/extensions/` becomes its own extension.
 - **A tool reads a CLI's ops from the CLI** (`./client.sh --ops`), never from a hand-copied list;
   `tools/client-testing/tests/selftest.sh` checks the table against the dispatch arms.
 

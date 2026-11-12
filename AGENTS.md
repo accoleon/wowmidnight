@@ -40,7 +40,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 
 ## Writing guidance
 
-Everything an agent writes - briefs, hand-backs, reviews, roadmap records, answers to the user, guidance - uses
+Everything an agent writes - Agent prompts, run reports, reviews, roadmap records, answers to the user, guidance - uses
 the project's own terms: the names its code, data and docs use (SmartAI, rotation, quest and creature names with
 their ids), in plain words. No abbreviation or coined term the project does not define.
 
@@ -59,8 +59,8 @@ Run `tools/status/status` before acting on live state; never act on an earlier t
 ## Work routing
 
 - **A task that needs a real server run is a slice job** (the `wow_slice` agent).
-- **A landing is not done until the roadmap says so**: a delegated run lands via `roadmap queue add N`
-  after the user's `Approve…` (the `wow-roadmap` skill). Main-session tooling work the user asked for lands
+- **A landing is not done until the roadmap says so**: a slice or tooling run lands via `roadmap queue add N`
+  after the session's review (the `wow-roadmap` skill). Main-session tooling work the user asked for lands
   in one step without asking again: `tools/framework/framework land <name> --item N --evidence "…"`
   (merge into main, `isolate remove <name>`, `roadmap done N`; `--lifecycle L` records that lifecycle instead).
 - **Park a branch an item deliberately leaves un-integrated as `hold/<name>`**.

@@ -5,7 +5,7 @@ description: The roadmap item index — `$RUNTIME_ROOT/roadmap/items.sqlite` (ou
 
 ### The roadmap index: one master, no rendered markdown
 
-**`$RUNTIME_ROOT/roadmap/items.sqlite` is the single artifact** (outside git; `roadmap --where`; every write in `roadmap log N`; hourly `roadmap backup`, `roadmap restore <stamp>`; a linked worktree writes only `dispatch end`/`run add`/`brief set --source handback`) — a tool-only SQLite database, with no generated
+**`$RUNTIME_ROOT/roadmap/items.sqlite` is the single artifact** (outside git; `roadmap --where`; every write in `roadmap log N`; hourly `roadmap backup`, `roadmap restore <stamp>`; a linked worktree writes only `run add`/`run acceptance`) — a tool-only SQLite database, with no generated
 markdown anywhere and **nothing to hand-edit**: every change goes through `tools/roadmap/roadmap`
 (`tools/roadmap/README.md`, `docs/roadmap-format.md`). One row per item, keyed by its
 **number** (`num`), with a `priority` 1..5 (1 = highest) and `item_deps`, the "waits on" relation. The region
@@ -14,114 +14,75 @@ is derived from the lifecycle, never stored. The CLI prints every view on demand
 An item is a feature to build or a defect to fix. A routine operation that has its own skill and scripts (an
 upstream update and the bots rebase: the `wow-self-updating` skill) is run, not minted.
 
-### The item flow: brief -> ready -> `/dispatch` -> review
+### The item flow: claim -> scope -> run -> review -> land
 
-The lifecycle IS the stage: `open → in-progress | ready-for-dispatch → running → ready-for-review →
-reviewing → integrating → integrated → promoting → delivered | verifying → verified`; the tools below move it, so other sessions
-see what is taken. The UserPromptSubmit hook prints one `[roadmap] item N: …` line when a prompt names one open item;
-act on it. `work on N` **claims** the item (`open → in-progress`, `ready-for-review → reviewing`); a line saying the
-item is `held` means another session may own it - ask the user before touching it.
+The lifecycle IS the stage: `open → in-progress → integrating → integrated → promoting → delivered |
+verifying → verified`; the tools below move it, so other sessions see what is taken. The UserPromptSubmit hook
+prints one `[roadmap] item N: …` line when a prompt names one open item; act on it. `work on N` **claims** the
+item (`open → in-progress`); a line saying the item is `held` means another session may own it - ask the user
+before touching it. The session that claims an item scopes it, runs it, reviews it and lands it.
 
-1. **No brief, or a weak one**: grill the user, write the brief (always the main session:
-   `roadmap brief set N --file F`). Never delegate writing the brief.
+1. **Scope** (before the first run).
    **Dependencies come first.** Before any design question, name every subsystem the acceptance *uses*, not
    only the one it changes: travel/routing (a bot that walks anywhere), death recovery, goals/guide selection,
    the pool, LFG. For each one, run `tools/roadmap/roadmap search '<subsystem re>'` and `tools/traps/traps search
    '<subsystem re>'`, then `roadmap show` the open items it lists and `traps show <id>` each trap that touches
-   the acceptance. Put every open blocker in the first
-   AskUserQuestion round ("wait on N" vs "proceed"), and on "wait" record it with `roadmap record N
-   --depends-on M` and park the item.
-   A **slice** item's grilling always asks these three: **the observable** - the exact log/console/db line that
-   proves it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot
-   where the line fires within minutes; **the time budget** - minutes of live run. A **counterfactual** (the same
-   staging with one toggle that must *not* produce the line) is asked unless the item's record already holds
-   the defect's traced cause and its log lines. Acceptance is staged by GM by default:
-   state -> trigger -> line, never a long organic watch; a statistical claim goes to the live vplan. The answers
-   go into the brief. **Pick the test target from data, never by trial runs**: query
+   the acceptance. Put every open blocker in the first AskUserQuestion round ("wait on N" vs "proceed"), and on
+   "wait" record it with `roadmap record N --depends-on M`.
+   A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
+   it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the
+   line fires within minutes; **the time budget** - minutes of run. Acceptance is staged by GM: state -> trigger
+   -> line, never a long organic watch. **Pick the test target from data, never by trial runs**: query
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
-   `tools/dungeon-scout`) and put the chosen target and its query evidence in the brief.
-   A trigger that **casts from a client** names the cast sampler (the `wow_slice` engine), never a raw
-   `client.sh key` loop; the slice's own `configs/worldserver.conf` needs `Logger.spells.cast=3,Server`.
-   **A live-verification plan only when the change does something on live** (bot behaviour, server code, SQL,
-   config); its verdicts (`auto`/`human`) and the `vplan check` format (an "expected", numbered `1.` steps each
-   with its own command and its own `Expected: …`; never the live watch as a step - the drainer runs it before
-   the plan and rolls back on its failure) are `docs/roadmap-format.md` (`item_verify_plans`). Put the **whole plan** to the user as a
-   digest question (draft in the option preview) before `roadmap vplan set N --verdict auto|human --file F`. A bot
-   line lives in `Bots.log`, not `Server.log`: count it with `observe live logs --log Bots.log --since-boot --match
-   count --grep RE`, before any restart in the plan's teardown (a restart renames `Bots.log` and `--since-boot`
-   then misses the run). A plan that counts bot lines on live sizes its expected counts from
-   `tools/observe/observe live pool` (the slots online and the stops already held) and the live restart
-   cadence, not from `Bot.AutoLogin.Min`.
-   **A proof checks what the change computes, against something it did not compute.** A check of a value
-   against itself cannot fail. For each value the change derives, the proof names an independent oracle (a DB2
-   row, the character's saved zone, the source addon's own answer) and the previous run's **baseline numbers**.
-   A TC/DB2 call the brief prescribes is read at its ranking/selection code, not just its signature. A
-   Done-when over imported data states invariants (`= what the import printed`, `> 0`), not exact counts.
-2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model sonnet`;
-   `--model opus` only when the brief is a debugging task (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
-   `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
-3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
-   You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 dispatched runs at once.
-4. **`dispatch=running`**: wait; do not touch the brief or the item's worktree.
-5. **`dispatch=review`** (popup + status-line `review:N`): **review the code, ask the user, then queue.** Nothing
-   is enqueued automatically. `work on N` here makes the session the item's code reviewer. The review is of the
-   C++ and SQL the run wrote; the hand-back is a list of claims, read after the code.
-   (a) **Read the whole change**: `git -C trinitycore diff bots...slice/<name>` (the slice's worktree:
-   `git -C stacks/active/<slice>/tree diff bots...HEAD`) - every hunk, the functions each hunk calls and the
-   callers that reach it. Not `git show`: it is the tip commit only, usually the evidence commit.
-   (b) **Review it as code**, with the `wow-patch-review` skill: does it fix the cause the brief traced or hide a
-   symptom; the paths, states and callers it misses; lifetime and null errors; SQL that changes rows the query
-   does not mean to; duplicated or dead logic and a simpler form. Each finding is `path:line`, the failure it
+   `tools/dungeon-scout`).
+2. **Run**: one `wow_slice` Agent call, `run_in_background: true` (the session is notified when it ends),
+   description `item N: <one line>`, model sonnet (opus when the run has to trace a cause). The prompt holds the
+   cause or code path (file:line), the observable, a `## Staging` fenced block with every GM line the run may
+   stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
+3. **Review** (this session, with the scope's context). The review is of the C++ and SQL the run wrote; the
+   report is a list of claims, read after the code.
+   (a) **Read the whole change**: `git -C stacks/active/<slice>/tree diff bots...HEAD` - every hunk, the
+   functions each hunk calls and the callers that reach it.
+   (b) **Review it as code**, with the `wow-patch-review` skill. Each finding is `path:line`, the failure it
    causes, and the fix.
-   (c) **Check the results against the code**: count each evidence line the hand-back cites in the slice's raw
-   logs (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`), and test the result
-   against the item's Done-when and `roadmap vplan show N`. Say what the run proved and what it did not; a
-   fix that passes its check but does not move Done-when is said to be so. An unexpected bot behaviour in the
-   logs gets its cause from the code and log lines, and its owning item (`roadmap search`).
-   (d) **Improve it**: a defect with a clear fix is committed on the slice branch
-   (`stacks/active/<slice>/tree`), cited in the review, and the new tip is reviewed. A fix the brief's check
-   depends on is re-run through `roadmap dispatch ready N` before `Approve…`.
-   (e) **The user approves, never you**: the full review as text first (code findings, then results), then
-   one AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
-   `Re-brief` (recommended first), plus any landing choice (a migration squash, say).
-   (f) On an `Approve…` answer: `roadmap queue add N --sha <reviewed tip>`. A slice not named `i<N>` needs
-   `--kind slice --branch slice/<name>` (otherwise the queue looks for `tooling/i<N>`); a vplan, if the item has
-   one, must pass `roadmap vplan check N`. The PreToolUse hook refuses `queue add N` unless this session has an answer starting `Approve` to a question naming item N
-   (`tools/hooks/approval-record.ts` records it), and `queue add` itself refuses (exit 2) while the item is still
-   `ready-for-dispatch`/`running`/`ready-for-review`, when the tip moved, or when a slice head fails the
-   integration guards. The queue daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when
-   the queue stays empty) lands it under the one landing lock - batched promote, bisect on a build failure,
-   retag-and-reset rollback on a failed live watch, then the auto verification - so **no manual
-   integrate/promote, no record of the landing**. The drainer reports to no session (only a desktop popup), so
-   **right after `queue add`, start `roadmap queue wait N` with Bash `run_in_background: true`** (30 s poll;
-   exit 0 landed, 1 failed/dropped/45 min timeout/daemon gone, printing the failing log lines) and, when it wakes
-   the session, report the outcome to the user; a `failed` row is back at `ready-for-review` - claim it, read
-   the lines, decide. `roadmap queue status|log N|drop N` to look or withdraw. Only when the queue cannot take
-   it, `tools/framework/framework integration integrate --item N` then `promotion promote --item N` (or
-   `isolate remove i<N>` for tooling) are the fallback. (g) `roadmap dispatch clear N`.
+   (c) **Check the results against the code**: count each evidence line the report cites in the slice's raw
+   logs (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`) and test the result
+   against the item's Done-when. A fix that passes its check but does not move Done-when is said to be so.
+   **A proof checks what the change computes, against something it did not compute**: a check of a value
+   against itself cannot fail, so each value the change derives is compared with an independent oracle (a DB2
+   row, the character's saved zone, the source addon's own answer) or the previous run's baseline numbers.
+   (d) **Improve it**: a defect with a clear fix is committed on the slice branch and the new tip is reviewed;
+   a fix the run's check depends on gets another run.
+4. **Land.** A run whose report says `acceptance: pass` and whose review finds no defect is queued with no
+   question: `roadmap queue add N --sha <reviewed tip>`. Otherwise the review goes to the user as text, then one
+   AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
+   `Re-run`; `queue add` on `Approve…`. A slice not named `i<N>` needs `--kind slice --branch slice/<name>`
+   (otherwise the queue looks for `tooling/i<N>`); a vplan, if the item has one, must pass `roadmap vplan check N`.
+   `queue add` refuses (exit 2) when the tip moved or a slice head fails the integration guards. The queue
+   daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when the queue stays empty) lands
+   it under the one landing lock - batched promote, bisect on a build failure, retag-and-reset rollback on a
+   failed live watch, then the auto verification - so **no manual integrate/promote, no record of the
+   landing**. The drainer reports to no session (only a desktop popup), so **right after `queue add`, start
+   `roadmap queue wait N` with Bash `run_in_background: true`** (30 s poll; exit 0 landed, 1 failed/dropped/45
+   min timeout/daemon gone, printing the failing log lines) and, when it wakes the session, report the outcome
+   to the user; a `failed` row is back at `in-progress` - read the lines, decide. `roadmap queue status|log
+   N|drop N` to look or withdraw. Only when the queue cannot take it, `tools/framework/framework integration
+   integrate --item N` then `promotion promote --item N` (or `isolate remove i<N>` for tooling) are the
+   fallback.
    **The slice's stack** comes back held and stays held through the review and the landing (the held-stack
    rules: `docs/dev-stacks.md`). On `Hold`, rename the branch `hold/<name>` and reap the stack
-   (`./stack.sh rm <slice> --keep-branch`); on `Re-brief`, reap it after the rerun's brief cites its evidence.
-   **Before briefing a rerun:** test the next hypothesis by the cheapest route first (offline harness, a DB/DB2
-   query, reading the source) - a rerun is briefed only for what that cannot answer; a brief after a failed gate
-   contains the gate plus an analysis step, never a batch or a diff that depends on it.
+   (`./stack.sh rm <slice> --keep-branch`).
+5. **Re-run.** A failed run is debugged here first, by the cheapest route (offline harness, a DB/DB2 query,
+   reading the source); the next Agent call is made only for what that cannot answer, and its prompt cites what
+   the previous run's report showed.
 6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
-   after a promote, the live watch first; then run `roadmap vplan show N` yourself (quota-routed like any work) and
-   record it: `roadmap verify N --auto -m "<evidence lines>"` on a pass (→ verified), or
+   after a promote, the live watch first; then run `roadmap vplan show N` yourself and record it:
+   `roadmap verify N --auto -m "<evidence lines>"` on a pass (→ verified), or
    `roadmap verify N --auto --fail -m "<what failed>"` (→ `auto-verify-failed`, no retry; still shipped). An
    **`auto-verify-failed`** item (status-line `vfail:N`) is settled by a person: read the attempt (`vplan log N`),
    then `verify N` (→ verified) or `verify N --fail` (→ open, rework); a wrong plan gets a new `vplan set` rev. A `human`
    item stays `delivered` for the user's `/roadmap verify N`. `vplan log N` lists the plan revs and every attempt.
-7. **`dispatch=failed`** (`run process gone` = killed): read the log (`roadmap dispatch status N`), revise the brief
-   (a new rev by you; the run's own hand-back rev does not count), then `dispatch ready N` again.
-   **Run gate**: `roadmap run status N` shows `runs`, `last_acceptance` (the hand-back's `acceptance:` line) and
-   `locked` (2 non-pass runs since the last pass or the last new `## Root cause`). A re-run's brief needs `## Prior run`
-   citing a hand-back rev's `YYYY-MM-DDTHH:MM`; a locked item needs a new `## Root cause` (what failed, the evidence line,
-   why the next run differs). `dispatch ready N --force` skips only the lock and is the user's (`! <command>`; the hook
-   refuses it from you). The idle kill and the `## Run timeline`: `docs/roadmap-format.md` (dispatch).
-
-`roadmap dispatch status [N] [--json|--line]` shows the rows. The rules live in the CLI (`docs/roadmap-format.md`).
 
 `/roadmap` is a human-only view (CLAUDE.md): its output is not in your context. When the user says "act on
 item N", call `tools/roadmap/roadmap` yourself — `show <id>` for the one record, `list`/`ids`/`search` for the index.
@@ -147,5 +108,5 @@ terminal row without one is a warning only). The master is **tool-only** — nev
 are the JSONL text round trip (recovery). `framework/lib/guards.mjs promotion` refuses a promote on a `roadmap:`
 blocker, so run `roadmap check` after a roadmap change.
 
-**What goes in a record.** The item's `what`, evidence and brief state the current goal, the Done-when and the
+**What goes in a record.** The item's `what` and evidence state the current goal, the Done-when and the
 facts the next session needs.

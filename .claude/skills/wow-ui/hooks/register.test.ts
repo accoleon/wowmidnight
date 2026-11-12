@@ -2,19 +2,14 @@ import { expect, test } from 'claude-code/testing'
 
 import { argvFor, asMarkdown, cellWidth, parseIds, suggestionsFor, wantFor } from './register'
 
-test('argument folding mirrors the pi /roadmap command', () => {
+test('argument folding mirrors the /roadmap command', () => {
   expect(argvFor('roadmap', '')).toEqual(['tools/roadmap/roadmap', 'list', '--reverse'])
   expect(argvFor('roadmap', '234')).toEqual(['tools/roadmap/roadmap', 'show', '234'])
   expect(argvFor('roadmap', '--status closed')).toEqual(['tools/roadmap/roadmap', 'list', '--reverse', '--status', 'closed'])
   expect(argvFor('roadmap', 'list --reverse')).toEqual(['tools/roadmap/roadmap', 'list', '--reverse'])
   expect(argvFor('roadmap', 'search lfg')).toEqual(['tools/roadmap/roadmap', 'search', 'lfg'])
   expect(argvFor('traps', 'evidence-raw-window-R')).toEqual(['tools/traps/traps', 'show', 'evidence-raw-window-R'])
-  expect(argvFor('dispatch', '574')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'launch', '574'])
-  expect(argvFor('dispatch', '574 --force')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'launch', '574', '--force'])
-  expect(argvFor('dispatch', '')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'status'])
-  expect(argvFor('dispatch', 'status 574 --json')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'status', '574', '--json'])
-  expect(argvFor('roadmap', 'dispatch ready 574')).toEqual(['tools/roadmap/roadmap', 'dispatch', 'ready', '574'])
-  expect(argvFor('roadmap', 'brief show 574')).toEqual(['tools/roadmap/roadmap', 'brief', 'show', '574'])
+  expect(argvFor('roadmap', 'show 574')).toEqual(['tools/roadmap/roadmap', 'show', '574'])
   expect(argvFor('roadmap', 'verify 127')).toEqual(['tools/roadmap/roadmap', 'verify', '127'])
   expect(argvFor('roadmap', 'verify 127 483 -- seen on live')).toEqual(['tools/roadmap/roadmap', 'verify', '127', '483', '-m', 'seen on live'])
   expect(argvFor('roadmap', 'verify 127 --force --')).toEqual(['tools/roadmap/roadmap', 'verify', '127', '--force'])
@@ -51,7 +46,6 @@ test('typeahead: subcommands, then the item numbers each word takes (item 609)',
   expect(wantFor('/roadmap verify 606 -- seen 4')).toBeUndefined()
   expect(wantFor('/roadmap 60')).toEqual({ kind: 'item', status: '', taken: [] })
   expect(wantFor('/roadmap show 60')).toEqual({ kind: 'item', status: '', taken: [] })
-  expect(wantFor('/dispatch 6')).toEqual({ kind: 'item', status: 'ready-for-dispatch', taken: [] })
   expect(wantFor('/roadmap search 60')).toBeUndefined()
   expect(wantFor('/wstatus x')).toBeUndefined()
   expect(wantFor('/roadmap')).toBeUndefined()

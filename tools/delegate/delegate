@@ -1,2 +1,0 @@
-#!/usr/bin/env bash
-exec bun "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/delegate.ts" "$@"

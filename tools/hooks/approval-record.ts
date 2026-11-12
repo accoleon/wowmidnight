@@ -1,8 +1,8 @@
 #!/usr/bin/env bun
 // PostToolUse hook for AskUserQuestion (item 664): record the user's answer to every question that names an
 // item, so `roadmap queue add N` can require that the USER approved item N in this session (the PreToolUse
-// gate in claude-pretooluse.ts). A dispatched run lands only after the human said so - the reviewing session
-// asks, it never approves itself.
+// gate in claude-pretooluse.ts). A run without `acceptance: pass`, or with review findings, lands only after
+// the human said so - the reviewing session asks, it never approves itself.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 

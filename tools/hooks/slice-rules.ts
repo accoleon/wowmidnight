@@ -1,15 +1,13 @@
 /**
- * slice-rules - the mechanical form of the `<engine>` rules in the wow_slice agent files
- * (`tools/agents/shared/wow_slice-engine.md`). ONE implementation, shared the way
- * `noise-rules.ts` is: the Claude Code adapter (`tools/hooks/claude-pretooluse.ts`) and the pi extension
- * (`.pi/extensions/slice_guard.ts`) both call it,
- * and only for the wow_slice agent - the main session is never refused.
+ * slice-rules - the mechanical form of the `<engine>` rules in `.claude/agents/wow_slice.md`, called by
+ * the Claude Code adapter (`tools/hooks/claude-pretooluse.ts`) for the wow_slice agent only - the main
+ * session is never refused.
  *
  * Rules (each refusal reads `slice-guard (wow_slice): <why>. Route: <route>.`):
  *   1. a write (UPDATE/INSERT/DELETE/REPLACE) against the `characters` database through `observe <s> db`,
  *      `stack.sh db`, `wow_stack db` (default database of `observe db` IS characters);
  *   2. a console/client line carrying `.learn .unlearn .aura .unaura .cast .modify power`, unless that
- *      line appears verbatim in the run's brief `## Staging` fenced block (brief of env WOW_ITEM);
+ *      line appears verbatim in the run's task `## Staging` fenced block (the Agent call's prompt);
  *   3. `.bots login|strategy` naming a character of the slice's client account while its client runs;
  *   4. any single `sleep N` with N > 60 s;
  *   5. `client.sh` output sent to /dev/null inside a for/while/until loop.
@@ -26,10 +24,8 @@ export type Refusal = { why: string; route: string };
 export type ClientState = { running: false } | { running: true; names: string[] } | { running: true; error: string };
 
 export type SliceCtx = {
-  /** The roadmap item the run belongs to (env WOW_ITEM). */
-  item?: string;
-  /** The brief text of an item, or undefined when there is none. */
-  brief?: (item: string) => string | undefined;
+  /** The run's task text (the Agent call's prompt), or undefined when it cannot be read. */
+  task?: () => string | undefined;
   /** The slice client's running state and its account's character names. */
   client?: (slice: string) => ClientState;
 };
@@ -43,12 +39,12 @@ export function refusalText(r: Refusal): string {
 const R_DB: Refusal = {
   why: "a write to the characters database changes a character the worldserver holds in memory",
   route:
-    "stage through the client (talents/spec swap via client-actions) or a GM command the brief's ## Staging lists; a characters-DB row written under a running worldserver is overwritten from memory",
+    "stage through the client (talents/spec swap via client-actions) or a GM command the task's ## Staging lists; a characters-DB row written under a running worldserver is overwritten from memory",
 };
 const R_GM: Refusal = {
   why: "`.learn`/`.unlearn`/`.aura`/`.unaura`/`.cast`/`.modify power` stand in for the mechanic under test",
   route:
-    "select the talent / switch spec in the client (client-actions); GM staging only as the brief's ## Staging block names it",
+    "select the talent / switch spec in the client (client-actions); GM staging only as the task's ## Staging block names it",
 };
 const R_SLEEP: Refusal = {
   why: "a single sleep over 60 s",
@@ -69,25 +65,19 @@ function withoutHeredocs(cmd: string): string {
   return cmd.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s*(?:\n|$))/g, "<<$2");
 }
 
-// ---- brief ## Staging ------------------------------------------------------------------------
+// ---- task ## Staging -------------------------------------------------------------------------
 
-/** The lines inside the fenced blocks of a brief's `## Staging` section. */
-export function stagingLines(brief: string): string[] {
+/** The lines inside the fenced blocks of a task's `## Staging` section. */
+export function stagingLines(task: string): string[] {
   const out: string[] = [];
   let inStaging = false;
   let fenced = false;
-  for (const line of brief.split("\n")) {
+  for (const line of task.split("\n")) {
     if (!fenced && /^##\s/.test(line)) inStaging = /^##\s+Staging\b/i.test(line);
     else if (inStaging && /^\s*```/.test(line)) fenced = !fenced;
     else if (inStaging && fenced && line.trim() !== "") out.push(line.trim());
   }
   return out;
-}
-
-function defaultBrief(item: string): string | undefined {
-  if (!/^\d+$/.test(item)) return undefined;
-  const r = spawnSync(join(ROOT, "tools/roadmap/roadmap"), ["brief", "show", item], { encoding: "utf8", timeout: 20000 });
-  return r.status === 0 && r.stdout ? r.stdout : undefined;
 }
 
 // ---- the slice client's characters ------------------------------------------------------------
@@ -203,27 +193,11 @@ export function sliceRule(cmdLine: string, ctx: SliceCtx = {}): Refusal | undefi
   if (dbWrite(cmd)) return R_DB;
   const gm = gmLines(cmd);
   if (gm.length > 0) {
-    const item = ctx.item ?? process.env.WOW_ITEM;
-    const brief = item ? (ctx.brief ?? defaultBrief)(item) : undefined;
-    if (!item) return { ...R_GM, why: `${R_GM.why}, and this run names no brief (env WOW_ITEM unset) to list it under ## Staging` };
-    if (brief === undefined) return { ...R_GM, why: `${R_GM.why}, and the brief of item ${item} could not be read` };
-    const staged = stagingLines(brief);
+    const task = ctx.task?.();
+    if (task === undefined) return { ...R_GM, why: `${R_GM.why}, and the run's task (the Agent prompt) could not be read for its ## Staging block` };
+    const staged = stagingLines(task);
     const bad = gm.filter((g) => !staged.some((s) => s.includes(g)));
-    if (bad.length > 0) return { ...R_GM, why: `${R_GM.why} (\`${bad[0]}\` is not in the brief's ## Staging block)` };
+    if (bad.length > 0) return { ...R_GM, why: `${R_GM.why} (\`${bad[0]}\` is not in the task's ## Staging block)` };
   }
   return botsRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd) ?? templateRule(cmd);
-}
-
-const shq = (s: string): string => (/^[\w@%+=:,./-]+$/.test(s) ? s : `'${s.replace(/'/g, `'\\''`)}'`);
-
-/**
- * The refusal for a pi `wow_stack` / `wow_client` tool call: the same rules over the equivalent command
- * line. `wow_stack` takes `args` (stack.sh's argv); `wow_client` takes `slice`, `op` and `args`
- * (`.pi/extensions/wow_client.ts` runs `./client.sh <slice> <op> <args...>`).
- */
-export function sliceToolRule(tool: string, params: Record<string, unknown>, ctx: SliceCtx = {}): Refusal | undefined {
-  const args = Array.isArray(params.args) ? params.args.map(String) : [];
-  if (tool === "wow_stack") return sliceRule(`./stack.sh ${args.map(shq).join(" ")}`, ctx);
-  if (tool === "wow_client") return sliceRule(`./client.sh ${[String(params.slice ?? ""), String(params.op ?? ""), ...args].map(shq).join(" ")}`, ctx);
-  return undefined;
 }

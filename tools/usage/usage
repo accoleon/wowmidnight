@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""usage - meter the Claude plan quota and route work (roadmap 400). Stdlib only.
+"""usage - meter the Claude plan quota (roadmap 400). Stdlib only.
 
 Source: the status line (tools/hooks/statusline.sh) writes Claude Code's session JSON to
 $WOW_STATE_DIR/statusline-input.json (default ~/.cache/wowmidnight) every <=30 s. `rate_limits` is
@@ -7,9 +7,9 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
 
   usage now [--json]                  5h / weekly percent, resets, reading age
   usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted);
-                                      start requires --route sonnet|haiku|opus|deepseek|main|other (item 425)
+                                      start requires --route sonnet|haiku|opus|main|other (item 425)
                                       and --model/--agent, which `roadmap record` copies onto the run row (item 423);
-                                      --if-absent keeps an open mark (the hook/delegate auto-marks)
+                                      --if-absent keeps an open mark (the hook auto-marks)
   usage handback <item> | --hook      add the run-ended snapshot to that run's own mark only (item 582)
   usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; after a handback the split is appended:
                                       "pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%)";
@@ -17,18 +17,14 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       (started_at/handback_at/now, per phase: h5/wk deltas, API-equivalent usd
                                       from the status line's cost.total_cost_usd, duration_s) - roadmap writes it
                                       into item_runs
-  usage route <est%|name> [--json]    sonnet | deepseek | main-only, plus the reason; a name's
-                                      value/basis is derived from `item_runs` (item 494)
-  usage estimates [--json]            the named estimates: value, n, median, p75, max, source
   usage on-prompt | on-session-end    the UserPromptSubmit / SessionEnd hooks (hook JSON on stdin; always exit 0)
-  usage pi <session.jsonl>            "delegate cost: $X, N calls, model M" from a pi session/event log
   usage models [--rows FILE|-]        per-model tokens (input/output/cache_read/cache_create) of Claude Code
                                       transcripts in a time window (item 572): `delta --json` attaches them to
                                       every phase; --rows takes [{key, item, kind: main|sub, since, until,
                                       session?}] and prints {key: [models]} (the roadmap backfill)
 
-`handback` is automatic: the SubagentStop hook (.claude/settings.json) and tools/delegate/delegate run
-`usage handback --hook`/`--run-end <item>` when a run ends - on that run's own mark only (item 582), so
+`handback` is automatic: the SubagentStop hook (.claude/settings.json) runs
+`usage handback --hook` when a run ends - on that run's own mark only (item 582), so
 `run` = start..last run end and `after` = the orchestration that follows (review, integrate, promote,
 records). The reading is the status line's (<=30 s old).
 
@@ -36,7 +32,7 @@ Main-session-only work (user 2026-10-09) is marked with no manual step. A `--rou
 `segments` ([{start, end}], end null while open): the UserPromptSubmit hook (`on-prompt`) opens or resumes
 one when a prompt names exactly one open item (`item N`, `#N`, `roadmap N`, `work on N`, or a bare 3-digit
 open item number) and closes this session's other open main segments; the SessionEnd hook
-(`on-session-end`) closes this session's. A run-end `handback --hook`/`--run-end` (SubagentStop, delegate) never touches a main
+(`on-session-end`) closes this session's. A run-end `handback --hook`/`--run-end` (SubagentStop) never touches a main
 mark. Fallback: the status line appends every reading to $STATE/usage-history.jsonl, so
 `mark <item> start --route main --from-transcript` (run by `roadmap record` when no mark exists)
 opens the mark at the first prompt of this session's transcript naming the item, priced from the history.
@@ -53,36 +49,10 @@ import sys
 import time
 from datetime import datetime, timezone
 
-# ---- routing constants (PROVISIONAL, user 2026-10-09; tune after a week of `usage delta` data) ----
-# tools/hooks/statusline.sh mirrors the pace idea for its projected rate colouring (item 495:
-# RATE_SUSTAINABLE=90, RATE_GUARD_5H=0.10, RATE_GUARD_WK=1/7); keep the two in step.
-FILL = 65            # projected 5h % below this -> sonnet may run it on Pro quota
-RESERVE = 80         # projected 5h % at/above this -> main-only (top 20% kept for the orchestrator)
-FILL_AHEAD = 50      # weekly use is ahead of the linear pace -> be stingier
-FILL_BEHIND = 75     # 5h window about to reset and weekly use is behind pace -> spend more
-PACE_SLACK = 5       # percentage points of slack around the linear weekly pace
-RESET_SOON_MIN = 60  # "5h window about to reset" threshold
 STALE_S = 120        # warn when the reading is older than this
-ESTIMATES = {        # named estimate FALLBACKS, in percent of the 5h window (item 494)
-    "tooling": 5,    # used only when the master has <3 qualifying items
-    "followup": 2,
-    "slice": 5,
-}
-# The named estimates are derived from `item_runs` (item 494): per ITEM, the sum of the agent's
-# Claude (sonnet/opus) phase=run rows plus the item's phase=orchestration rows (the review/integrate
-# that follows the run is real quota spend); the statistic is p75 (routing should not underestimate).
-NAMED = {
-    "slice": {"agent": "wow_slice", "routes": ("sonnet", "opus"),
-              "basis": "sonnet/opus wow_slice, run+orchestration"},
-    "tooling": {"agent": "wow_tooling", "routes": ("sonnet", "opus"),
-                "basis": "sonnet/opus wow_tooling, run+orchestration"},
-    # followup: main-route rows of items with no delegated (non-main) run, i.e. main-session-only work
-    "followup": {"basis": "main-route items with no delegated run"},
-}
-WEEK_S = 7 * 86400
 
 EXIT_OK, EXIT_USAGE, EXIT_UNAVAILABLE = 0, 2, 3
-ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")   # item_runs.route
+ROUTES = ("sonnet", "haiku", "opus", "main", "other")   # item_runs.route
 
 
 def state_dir():
@@ -482,7 +452,7 @@ def hook_item(payload):
 
 def cmd_handback(args):
     """Record the run-ended snapshot on the finishing run's own mark (item 582: never on other items').
-    `--hook` (SubagentStop) and `--run-end` (delegate) are hook-safe: no item, no mark or a main mark is
+    `--hook` (SubagentStop) and `--run-end` are hook-safe: no item, no mark or a main mark is
     exit 0 with nothing touched. A bare `handback <item>` on a main mark closes its open segment."""
     if args.main:
         q = read_quota()
@@ -626,222 +596,11 @@ def cmd_delta(args):
     return EXIT_OK
 
 
-def row_ok(pct, note):
-    """A usable quota delta: not NULL, and not across a 5h/wk window reset (meaningless delta)."""
-    if pct is None:
-        return False
-    note = note or ""
-    return "window reset" not in note and "time unknown" not in note
-
-
-def median(values):
-    v = sorted(values)
-    n = len(v)
-    return v[n // 2] if n % 2 else (v[n // 2 - 1] + v[n // 2]) / 2
-
-
-def percentile75(values):
-    """p75, nearest rank below (index floor((n-1)*0.75)); conservative for routing (item 494)."""
-    v = sorted(values)
-    return v[int((len(v) - 1) * 0.75)]
-
-
-def load_item_runs(root=None):
-    """All item_runs rows (read-only), or None when the master is missing/unreadable."""
-    path = roadmap_db_path(root)
-    try:
-        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
-        try:
-            return con.execute(
-                "SELECT num, phase, route, agent, pro_5h_pct, note FROM item_runs").fetchall()
-        finally:
-            con.close()
-    except sqlite3.Error:
-        return None
-
-
-def item_totals(name, rows):
-    """Per-item 5h totals for a named estimate, from item_runs rows (see NAMED)."""
-    by_item = {}
-    for num, phase, route, agent, pct, note in rows:
-        by_item.setdefault(num, []).append((phase, route, agent, pct, note))
-    totals = []
-    if name == "followup":
-        for rs in by_item.values():
-            if any(phase == "run" and route != "main" for phase, route, *_ in rs):
-                continue   # a delegated run: not main-session-only work
-            main = [pct for phase, route, _a, pct, note in rs if route == "main" and row_ok(pct, note)]
-            if main:
-                totals.append(sum(main))
-        return totals
-    agent, routes = NAMED[name]["agent"], NAMED[name]["routes"]
-    for rs in by_item.values():
-        run = [pct for phase, route, a, pct, note in rs
-               if phase == "run" and a == agent and route in routes and row_ok(pct, note)]
-        if not run:
-            continue
-        orch = [pct for phase, _route, _a, pct, note in rs if phase == "orchestration" and row_ok(pct, note)]
-        totals.append(sum(run) + sum(orch))
-    return totals
-
-
-def estimate_stats(name, root=None):
-    """-> value/n/median/p75/max/source/basis for a named estimate, from `item_runs`.
-    Falls back to the hand-set ESTIMATES constant when the master is unreadable or n < 3."""
-    constant = float(ESTIMATES[name])
-    rows = load_item_runs(root)
-    if rows is None:
-        return {"name": name, "value": constant, "n": 0, "median": None, "p75": None, "max": None,
-                "source": "fallback", "basis": f"fallback constant {constant:g}%, master unreadable"}
-    totals = item_totals(name, rows)
-    n = len(totals)
-    if n < 3:
-        return {"name": name, "value": constant, "n": n,
-                "median": median(totals) if totals else None, "p75": None,
-                "max": max(totals) if totals else None, "source": "fallback",
-                "basis": f"fallback constant {constant:g}%, n={n} <3"}
-    return {"name": name, "value": percentile75(totals), "n": n, "median": median(totals),
-            "p75": percentile75(totals), "max": max(totals), "source": "data",
-            "basis": f"p75 of n={n} items, {NAMED[name]['basis']}"}
-
-
-def resolve_estimate(text):
-    """-> (value, 'est ...' phrase). A name is derived from the master; a number is used as given."""
-    if text in ESTIMATES:
-        st = estimate_stats(text)
-        return st["value"], f"est {text} {st['value']:g}% ({st['basis']})"
-    value = float(text.rstrip("%"))
-    return value, f"est {value:g}%"
-
-
-def decide(h5, wk, h5_resets_at, wk_resets_at, estimate, now, est_phrase=None):
-    """-> (route, reason). Pure function so the bands are testable."""
-    elapsed = 1 - (wk_resets_at - now) / WEEK_S
-    elapsed = min(1.0, max(0.0, elapsed))
-    pace = elapsed * 100
-    fill, why = FILL, ""
-    if wk > pace + PACE_SLACK:
-        fill, why = FILL_AHEAD, f" (wk {pct(wk)}% ahead of {pct(pace)}% pace: fill {FILL_AHEAD})"
-    elif (h5_resets_at - now) < RESET_SOON_MIN * 60 and wk < pace - PACE_SLACK:
-        fill, why = FILL_BEHIND, f" (5h resets soon, wk {pct(wk)}% behind {pct(pace)}% pace: fill {FILL_BEHIND})"
-    projected = h5 + estimate
-    if projected < fill:
-        route = "sonnet"
-    elif projected < RESERVE:
-        route = "deepseek"
-    else:
-        route = "main-only"
-    est = est_phrase if est_phrase is not None else f"est {estimate:g}%"
-    return route, f"projected 5h {pct(projected)}% (now {pct(h5)}% + {est}) vs fill {fill}/reserve {RESERVE}{why}"
-
-
-def parse_estimate(text):
-    if text in ESTIMATES:
-        return text
-    try:
-        float(text.rstrip("%"))
-    except ValueError:
-        raise argparse.ArgumentTypeError(f"estimate must be a number or one of {', '.join(ESTIMATES)}")
-    return text
-
-
-def cmd_route(args):
-    q = read_quota()
-    if q is None:
-        return unavailable()
-    estimate, phrase = resolve_estimate(args.estimate)
-    route, reason = decide(q["h5"], q["wk"], q["h5_resets_at"], q["wk_resets_at"], estimate, time.time(), phrase)
-    if args.json:
-        print(json.dumps({"route": route, "reason": reason, "estimate": estimate}))
-    else:
-        print(f"{route}: {reason}")
-    return EXIT_OK
-
-
-def cmd_estimates(args):
-    stats = [estimate_stats(name) for name in ESTIMATES]
-    if args.json:
-        print(json.dumps({s["name"]: {k: s[k] for k in ("value", "n", "median", "p75", "max", "source", "basis")}
-                          for s in stats}))
-        return EXIT_OK
-    print(f"{'name':<9} {'value':>5} {'n':>4} {'median':>7} {'p75':>5} {'max':>5}  source")
-    for s in stats:
-        med = "-" if s["median"] is None else f"{s['median']:g}"
-        p75 = "-" if s["p75"] is None else f"{s['p75']:g}"
-        mx = "-" if s["max"] is None else f"{s['max']:g}"
-        print(f"{s['name']:<9} {s['value']:>5g} {s['n']:>4} {med:>7} {p75:>5} {mx:>5}  {s['source']}")
-    return EXIT_OK
-
-
-def pi_cost(path):
-    """-> (cost, calls, model) summed over lines carrying message.usage (pi session or event log)."""
-    cost, calls, model = 0.0, 0, ""
-    with open(path) as f:
-        for line in f:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            msg = ev.get("message") if isinstance(ev, dict) else None
-            if not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
-                continue
-            if ev.get("type") not in (None, "message", "message_end"):
-                continue
-            cost += float((msg["usage"].get("cost") or {}).get("total") or 0)
-            calls += 1
-            model = msg.get("model") or model
-    return cost, calls, model
-
-
-def pi_session_info(path):
-    """pi_cost plus what a run row needs: tokens, first/last event timestamps (ISO, as logged) and the
-    first user message's text. Reads a pi session JSONL (the event log `delegate` keeps has no
-    timestamps, so its caller supplies them)."""
-    cost, calls, model = pi_cost(path)
-    tokens, first, last, user = 0, None, None, None
-    with open(path) as f:
-        for line in f:
-            try:
-                ev = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(ev, dict):
-                continue
-            ts = ev.get("timestamp")
-            if isinstance(ts, str):
-                first = first or ts
-                last = ts
-            msg = ev.get("message")
-            if not isinstance(msg, dict):
-                continue
-            if isinstance(msg.get("usage"), dict) and ev.get("type") in (None, "message", "message_end"):
-                u = msg["usage"]
-                tokens += int(u.get("totalTokens") or (u.get("input") or 0) + (u.get("output") or 0))
-            if user is None and msg.get("role") == "user":
-                c = msg.get("content")
-                user = c if isinstance(c, str) else " ".join(
-                    p.get("text", "") for p in c or [] if isinstance(p, dict))
-    return {"cost": cost, "calls": calls, "model": model, "tokens": tokens,
-            "first_ts": first, "last_ts": last, "first_user": user or ""}
-
-
-def cmd_pi(args):
-    try:
-        cost, calls, model = pi_cost(args.session)
-    except OSError:
-        print("delegate cost: unavailable")
-        return EXIT_UNAVAILABLE
-    print(f"delegate cost: ${cost:.4f}, {calls} calls, model {model or 'unknown'}")
-    return EXIT_OK
-
-
 # ---- per-model token usage from Claude Code transcripts (item 572) --------------------------------------
 # A transcript's assistant entries carry message.model (the exact id, e.g. claude-sonnet-5-5) and
 # message.usage; one message is written once per content block with the same usage, so the last entry of
 # a message id wins. A main phase is its session's own transcript (sidechain entries excluded); an
-# Agent-tool run is every subagents/*.jsonl whose first prompt names the item. A `claude -p` run of
-# `delegate --route claude` is a top-level session matched by neither: its split comes from the stream's
-# result.modelUsage on the delegate row, so it is never counted twice.
+# Agent-tool run is every subagents/*.jsonl whose first prompt names the item.
 
 def transcript_roots():
     """The Claude Code project dirs of this checkout and its worktrees (WOW_TRANSCRIPT_ROOTS overrides)."""
@@ -1014,7 +773,7 @@ def cmd_models(args):
 
 
 def build_parser():
-    p = argparse.ArgumentParser(prog="usage", description="Claude plan quota meter and router.")
+    p = argparse.ArgumentParser(prog="usage", description="Claude plan quota meter.")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("now", help="current 5h / weekly usage")
     s.add_argument("--json", action="store_true")
@@ -1036,7 +795,7 @@ def build_parser():
     s.add_argument("--hook", action="store_true",
                    help="SubagentStop: read the payload on stdin, item from the agent's description")
     s.add_argument("--run-end", action="store_true",
-                   help="a run ended (delegate): no mark or a main mark is a silent exit 0")
+                   help="a run ended: no mark or a main mark is a silent exit 0")
     s.add_argument("--main", action="store_true", help="close the open main segments instead")
     s.add_argument("--session", help="with --main: only this session's")
     s.set_defaults(fn=cmd_handback)
@@ -1049,19 +808,9 @@ def build_parser():
     s.add_argument("--consume", action="store_true", help="delete the mark after printing")
     s.add_argument("--json", action="store_true", help="the run/after split as a JSON document")
     s.set_defaults(fn=cmd_delta)
-    s = sub.add_parser("route", help="sonnet | deepseek | main-only for an estimated 5h cost")
-    s.add_argument("estimate", type=parse_estimate, metavar="EST", help="percent, or " + "/".join(ESTIMATES))
-    s.add_argument("--json", action="store_true")
-    s.set_defaults(fn=cmd_route)
-    s = sub.add_parser("estimates", help="named estimate value/n/median/p75/max and their source")
-    s.add_argument("--json", action="store_true")
-    s.set_defaults(fn=cmd_estimates)
     s = sub.add_parser("models", help="per-model transcript tokens for a batch of windows (the backfill)")
     s.add_argument("--rows", required=True, help="JSON file (or - for stdin) of [{key, item, kind, since, until, session?}]")
     s.set_defaults(fn=cmd_models)
-    s = sub.add_parser("pi", help="cost of a pi session/event JSONL")
-    s.add_argument("session")
-    s.set_defaults(fn=cmd_pi)
     return p
 
 

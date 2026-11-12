@@ -3,22 +3,22 @@
  * claude-pretooluse - the Claude Code PreToolUse adapter: reads the hook input on stdin, prints a
  * decision on stdout. Wired in `.claude/settings.json`; selftest `tools/hooks/tests/claude-pretooluse.ts`.
  *
- * Three families, each the Claude Code form of a pi mechanism:
+ * The families:
  *
- *   * the subagent guard (`.pi/extensions/lib/subagent_guard.ts`, wow_slice.md ownership):
+ *   * the subagent guard (wow_slice.md / wow_tooling.md ownership):
  *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
  *     promote and the live compose are refused there, and each agent's write scope is enforced.
  *   * the slice guard (`slice-rules.ts`): the wow_slice `<engine>` rules as refusals - no
- *     characters-DB writes, no `.learn`/`.aura`-style staging outside the brief's `## Staging`, no bot
+ *     characters-DB writes, no `.learn`/`.aura`-style staging outside the task's `## Staging`, no bot
  *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
  *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
- *   * the run guard: every delegated run is attributed to a roadmap item.
- *     A `tools/delegate/delegate` call without `--item N` and a `wow_*` Agent call whose description (or,
- *     failing that, prompt) names no `item N`/`#N` are refused; an Agent call that names one opens the
- *     item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
- *     `roadmap record` writes the run/orchestration rows with no manual step. A `wow_*` Agent call for an
- *     item that already has a run is refused: a re-run goes through `roadmap dispatch ready`.
+ *   * the run guard: every slice/tooling run is attributed to a roadmap item. A `wow_*` Agent call whose
+ *     description (or, failing that, prompt) names no `item N`/`#N` is refused; an Agent call that names
+ *     one opens the item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
+ *     `roadmap record` writes the run/orchestration rows with no manual step.
+ *   * the queue-add guard: `roadmap queue add N` passes when the item's last run reported
+ *     `acceptance: pass`, or when this session holds the user's `Approve…` answer naming item N.
  *   * the observe nudge (`observe-db-nudge.ts`): a wow_slice run's single `observe <slice> db` calls are
  *     counted; past the threshold the call is allowed with a warning pointing to one `observe <slice> check`.
  *
@@ -40,6 +40,7 @@ export type HookInput = {
   agent_id?: string;
   cwd?: string;
   session_id?: string;
+  transcript_path?: string;
 };
 
 export type Decision =
@@ -76,22 +77,42 @@ function agentFileModel(root: string, type: string): string | undefined {
   return v && v !== "inherit" ? v : undefined;
 }
 
-/** The item's slice/tooling run count (`roadmap run status N --json`); undefined when the call fails (the guard fails open). */
-export function runsOf(item: number, root: string): number | undefined {
+/**
+ * A subagent's task: the first user message of its transcript, `<session dir>/subagents/agent-<agent_id>.jsonl`
+ * beside the parent's `transcript_path` (or that path itself when it is the subagent's); undefined when unreadable.
+ */
+export function subagentPrompt(input: HookInput): string | undefined {
+  if (!input.transcript_path || !input.agent_id || !/^[\w-]+$/.test(input.agent_id)) return undefined;
+  const own = `agent-${input.agent_id}.jsonl`;   // the path may already be the subagent's own transcript
+  const file = input.transcript_path.endsWith(`/${own}`)
+    ? input.transcript_path
+    : join(input.transcript_path.replace(/\.jsonl$/, ""), "subagents", own);
   try {
-    const p = spawnSync(join(root, "tools/roadmap/roadmap"), ["run", "status", String(item), "--json"], { encoding: "utf8", timeout: 10_000 });
-    if (p.status !== 0) return undefined;
-    const n = Number(JSON.parse(p.stdout).runs);
-    return Number.isFinite(n) ? n : undefined;
+    for (const line of readFileSync(file, "utf8").split("\n")) {
+      if (!line.trim()) continue;
+      const o = JSON.parse(line) as { type?: string; message?: { content?: unknown } };
+      if (o.type !== "user") continue;
+      const c = o.message?.content;
+      if (typeof c === "string") return c;
+      if (Array.isArray(c)) return c.map((x) => (x && typeof x === "object" && "text" in x ? String((x as { text: unknown }).text) : "")).join("\n");
+      return undefined;
+    }
   } catch {
     return undefined;
   }
+  return undefined;
 }
 
-/** `roadmap dispatch ready … --force` as a command: --force there is the user's, via `! <command>`. */
-export function dispatchForceRefusal(cmd: string): string | undefined {
-  if (!/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s[^;&|\n]*\bdispatch\s+ready\b[^;&|\n]*\s--force\b/.test(cmd)) return undefined;
-  return 'run-guard: --force on dispatch ready is the user\'s: ask them to run it with "! <command>".';
+/** The item's last recorded run acceptance (`roadmap run status N --json` -> last_acceptance); undefined when none or the call fails. */
+export function lastAcceptanceOf(item: number, root: string): string | undefined {
+  try {
+    const p = spawnSync(join(root, "tools/roadmap/roadmap"), ["run", "status", String(item), "--json"], { encoding: "utf8", timeout: 10_000 });
+    if (p.status !== 0) return undefined;
+    const v = JSON.parse(p.stdout).last_acceptance;
+    return typeof v === "string" ? v : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Every recorded answer (approval-record.ts), or [] when there is none yet. */
@@ -104,17 +125,18 @@ function readApprovals(root: string): Approval[] {
 }
 
 /**
- * `roadmap queue add N`: the approval is the USER's. It is refused unless an AskUserQuestion answer
- * recorded in THIS session names item N and starts with "Approve" - the review digest (findings against the
- * item's Done-when, then approve / hold / re-brief) comes first, `queue add` after the answer.
+ * `roadmap queue add N`: passes when the item's last run reported `acceptance: pass` (the session's review
+ * found no defect, the `wow-roadmap` skill), else it needs an AskUserQuestion answer recorded in THIS
+ * session that names item N and starts with "Approve".
  */
-export function queueApprovalRefusal(cmd: string, session: string | undefined, root: string, approvals: (root: string) => Approval[] = readApprovals): string | undefined {
+export function queueApprovalRefusal(cmd: string, session: string | undefined, root: string, approvals: (root: string) => Approval[] = readApprovals, acceptance: (item: number, root: string) => string | undefined = lastAcceptanceOf): string | undefined {
   const m = cmd.match(/(?:^|[;&|(\n]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?roadmap\s+queue\s+add\s+(?:--?\S+\s+(?:\S+\s+)?)*?(\d+)\b/);
   if (!m) return undefined;
   const item = Number(m[1]);
+  if (acceptance(item, root) === "pass") return undefined;
   const approved = approvals(root).filter((a) => a.item === item && (!session || a.session_id === session) && /^\s*approve/i.test(a.answer));
   if (approved.length) return undefined;
-  return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": what the run settled or did not against Done-when, any self-changed criteria or baseline issue; options Approve… / Hold / Re-brief), then queue on an "Approve…" answer.`;
+  return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": the findings by path:line and what the run settled or did not against Done-when; options Approve… / Hold / Re-run), then queue on an "Approve…" answer.`;
 }
 
 /** The approvals ledger is the hook's to write, never the model's. */
@@ -125,8 +147,8 @@ export function approvalsWriteRefusal(cmd: string): string | undefined {
   return undefined;
 }
 
-/** The run guard for an Agent call: refuse an unattributed wow_* run (or a re-run of an item that has one); mark an attributed one. */
-export function agentRunDecision(ti: Record<string, unknown>, root: string, runs: (item: number, root: string) => number | undefined = runsOf): Decision {
+/** The run guard for an Agent call: refuse an unattributed wow_* run; mark an attributed one. */
+export function agentRunDecision(ti: Record<string, unknown>, root: string): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
   const item = itemOf(String(ti.description ?? "")) ?? itemOf(String(ti.prompt ?? ""));
   if (item === undefined) {
@@ -138,21 +160,9 @@ export function agentRunDecision(ti: Record<string, unknown>, root: string, runs
       };
     return undefined;
   }
-  if (type.startsWith("wow_") && (runs(item, root) ?? 0) >= 1)
-    return { deny: `run-guard: item ${item} already has a delegate run; re-runs go through dispatch ready (the run gate).` };
   const alias = String(ti.model ?? "") || (type === "fork" ? "" : agentFileModel(root, type)) || MAIN_MODEL;
   const route = alias in MODEL_IDS && alias !== "fable" ? alias : "other";
   return { mark: ["mark", String(item), "start", "--if-absent", "--route", route, "--model", MODEL_IDS[alias] ?? alias, "--agent", type] };
-}
-
-/** A `tools/delegate/delegate` call with no `--item N` (help excepted). */
-export function delegateRefusal(cmd: string): string | undefined {
-  // the delegate as a command word (after env assignments), not a path a `cat`/`grep`/`git show` names
-  if (!/(?:^|[;&|(]|\bthen|\bdo)\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?tools\/delegate\/delegate(?![\w./-])/.test(cmd)) return undefined;
-  if (/\s(?:-h|--help)\b/.test(cmd) || /\s--item\s+\d+\b/.test(cmd)) return undefined;
-  return (
-    "run-guard: `tools/delegate/delegate` needs `--item N`; `tools/roadmap/roadmap add` mints one."
-  );
 }
 
 const SLICE_AGENT = "wow_slice";
@@ -176,7 +186,7 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
   { re: /\bstack\.sh\s+template\b/, why: "stack.sh template stops the live worldserver" },
 ];
 
-// What a source-only tooling agent never runs (`.pi/agents/wow_tooling.md` boundaries).
+// What a source-only tooling agent never runs (`.claude/agents/wow_tooling.md` boundaries).
 // Matched in command position only (start, after `;`/`&&`/`||`/`|`/`(`/`$(`/a newline, past a
 // `sudo`/`timeout N`/`env`/`VAR=x`/`xargs` prefix), with heredoc bodies dropped first: a bare-word match
 // refuses read-only calls (`traps show observe-console-eof-stops-worldserver`, a grep of the traps
@@ -312,7 +322,7 @@ function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): 
   return addedMarkers(before, String(ti.content ?? ""));
 }
 
-export function decide(input: HookInput, root = repoRoot(), runs?: (item: number, root: string) => number | undefined, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter): Decision {
+export function decide(input: HookInput, root = repoRoot(), acceptance: (item: number, root: string) => string | undefined = lastAcceptanceOf, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
   const agent = input.agent_type;
@@ -322,13 +332,9 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     const cmd = String(ti.command ?? "");
     const wt = isolateWorktreeRefusal(cmd);
     if (wt) return { deny: wt };
-    const dr = delegateRefusal(cmd);
-    if (dr) return { deny: dr };
-    const fr = dispatchForceRefusal(cmd);
-    if (fr) return { deny: fr };
     const aw = approvalsWriteRefusal(cmd);
     if (aw) return { deny: aw };
-    const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader);
+    const qa = queueApprovalRefusal(cmd, input.session_id, root, approvalsReader, acceptance);
     if (qa) return { deny: qa };
     if (agent) {
       const live = withoutHelpSegments(cmd);
@@ -336,7 +342,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
         if (r.re.test(live))
           return { deny: `subagent-guard (${agent}): ${r.why}; the live stack is the main session's. Report it to the parent instead.` };
       if (agent === SLICE_AGENT) {
-        const sr = sliceRule(cmd);
+        const sr = sliceRule(cmd, { task: () => subagentPrompt(input) });
         if (sr) return { deny: refusalText(sr) };
         const calls = dbCounter ? dbCallsIn(executableText(live)) : 0;
         if (calls) {
@@ -350,7 +356,7 @@ export function decide(input: HookInput, root = repoRoot(), runs?: (item: number
     return undefined;
   }
 
-  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root, runs);
+  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root);
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");

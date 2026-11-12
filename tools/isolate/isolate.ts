@@ -2,7 +2,7 @@
 /**
  * isolate - a cheap isolated checkout of THIS (tooling) repository, for a worker that must not edit
  * the shared working copy. The plain-CLI form of the retired `.omp/tools/wow_isolate.ts` tool (that
- * file is kept untouched for reference; this CLI carries no pi/omp import).
+ * file is kept untouched for reference; this CLI carries no omp import).
  *
  * A `git worktree` of the same revision is ~30 ms / 13 MB / ~355 tracked files (measured 2026-10-01):
  * it carries the commit tree and no ignored byte, unlike omp's copy backend, which walks the ~165 GB
