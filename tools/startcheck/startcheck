@@ -336,7 +336,7 @@ def check(target, race, cls, expect_map, near, radius, within, name, quest, poll
 
 
 def parse_matrix(text, target, poll=10.0, keep=False):
-    """TSV: race class expect-map near [radius [within [label]]]; `#` comments and blank lines skipped."""
+    """TSV: race class expect-map near [radius [within [label [quest]]]]; `#` comments and blank lines skipped."""
     cases = []
     for n, raw in enumerate(text.splitlines(), 1):
         if not raw.strip() or raw.lstrip().startswith("#"):
@@ -344,11 +344,11 @@ def parse_matrix(text, target, poll=10.0, keep=False):
         f = [c.strip() for c in raw.split("\t")]
         if len(f) < 4:
             raise click.UsageError(f"matrix line {n}: need race, class, expect-map, near (tab separated)")
-        f += [""] * (7 - len(f))
+        f += [""] * (8 - len(f))
         try:
             cases.append(Case(target, int(f[0]), int(f[1]), int(f[2]), parse_near(f[3]),
-                              float(f[4] or 120), float(f[5] or 120), poll, None, None, keep,
-                              f[6] or f"{f[0]}/{f[1]}"))
+                              float(f[4] or 120), float(f[5] or 120), poll, None, int(f[7]) if f[7] else None,
+                              keep, f[6] or f"{f[0]}/{f[1]}"))
         except ValueError as e:
             raise click.UsageError(f"matrix line {n}: {e}") from None
     return cases
@@ -359,9 +359,10 @@ def parse_matrix(text, target, poll=10.0, keep=False):
 @click.argument("tsv", type=click.Path(exists=True, dir_okay=False))
 @_apply(_common)
 def matrix(target, tsv, poll, keep, as_json):
-    """Run every case in TSV (race, class, expect-map, near, radius, within, label) one after another.
+    """Run every case in TSV (race, class, expect-map, near, radius, within, label, quest) one after another.
 
-    Columns are tab separated; radius/within/label may be omitted or empty; `#` lines are comments.
+    Columns are tab separated; radius/within/label/quest may be omitted or empty; `#` lines are comments.
+    A quest id makes the case pass when that quest is rewarded, as `check --quest` does.
     Exit 1 if any case fails (2 on an infra error, which aborts the run).
     """
     cases = parse_matrix(Path(tsv).read_text(), target, poll, keep)

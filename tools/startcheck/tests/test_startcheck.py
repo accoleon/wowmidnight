@@ -248,12 +248,22 @@ def test_parse_matrix_comments_blank_defaults():
     assert (cs[0].race, cs[0].cls, cs[0].near, cs[0].radius, cs[0].within, cs[0].label) == (
         34, 6, (-8800.0, 630.0), 100, 90, "void elf dk")
     assert cs[1].near == (-8900.5, 640.0) and cs[1].radius == 120 and cs[1].label == "1/1"
+    assert cs[0].quest is None and cs[1].quest is None
+
+
+def test_parse_matrix_quest_column():
+    text = "85\t3\t2739\t1401,107\t30\t500\tearthen hunter\t83328\n85\t1\t2739\t1401,107\t\t\t\t79201\n"
+    cs = sc.parse_matrix(text, "s")
+    assert (cs[0].quest, cs[0].label, cs[0].within) == (83328, "earthen hunter", 500)
+    assert (cs[1].quest, cs[1].label, cs[1].radius) == (79201, "85/1", 120)
 
 
 def test_parse_matrix_bad_line():
     import click
     with pytest.raises(click.UsageError, match="line 1"):
         sc.parse_matrix("1\t2\n", "s")
+    with pytest.raises(click.UsageError, match="line 1"):
+        sc.parse_matrix("1\t2\t0\t1,2\t\t\t\tx\n", "s")
 
 
 # ---- the CLI, against a fake observe script on STARTCHECK_OBSERVE -------------------------------
