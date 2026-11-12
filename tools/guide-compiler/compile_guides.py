@@ -751,6 +751,95 @@ def block_collect_items(lines):
     return out
 
 
+QUEST_OBJECTIVE_ITEM = 1     # quest_objectives.Type
+COLLECT_ITEM_SWAPS = {}      # (quest, objective, line item) -> (objective item, reason): the distinct swaps
+COLLECT_LINE_ORIGINAL = {}   # a rewritten collect line -> Zygor's own line, kept as the row's `raw`
+
+
+def load_collect_item_fix(db_cmd, dbc_dir):
+    """`({quest: [(Type, ObjectID)] in the core's objective order}, {item: ItemSparse name}, {known item ids})`
+    for `collect_objective_item`, or None when the world DB or the DB2s cannot be read."""
+    rows = _db_rows(db_cmd, "SELECT QuestID, Type, ObjectID FROM quest_objectives "
+                            "ORDER BY QuestID, `Order`, StorageIndex;", 3)
+    if not rows:
+        return None
+    objectives = defaultdict(list)
+    for a, b, c in rows:
+        try:
+            objectives[int(a)].append((int(b), int(c)))
+        except ValueError:
+            continue
+    reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+    if not os.path.isdir(reader) or not os.path.isdir(dbc_dir or ""):
+        return None
+    if reader not in sys.path:
+        sys.path.insert(0, reader)
+    try:
+        import wowdb2
+        sparse = wowdb2.open_table("ItemSparse", directory=dbc_dir)
+        item = wowdb2.open_table("Item", directory=dbc_dir)
+    except (ImportError, OSError, KeyError):
+        return None
+    names = {r.id: r["Display"] for r in sparse.records}
+    known = set(names) | {r.id for r in item.records}
+    return dict(objectives), names, known
+
+
+def _item_name_key(name):
+    """An item name compared across ids: case and punctuation do not count
+    (`Ragged Wolf Hide Cloak` names `Ragged Wolf-Hide Cloak`)."""
+    return re.sub(r"[^a-z0-9]", "", (name or "").lower())
+
+
+def collect_objective_item(item, quest, objective, fix):
+    """`(item, reason)`: the item a `collect <name>##<item> |q <quest>/<objective>` line gathers.
+
+    Zygor sometimes names the objective's item under another item's id (`collect Ragged Wolf-Hide
+    Cloak##57541 |q 24492/2`: objective 2 is 49755 'Ragged Wolf-Hide Cloak', 57541 'Ragged Wolf Hide Cloak'
+    drops nowhere). The objective's item replaces the line's when `objective` (1-based, the core's order)
+    is an ITEM objective of another id, the line's item is no ITEM objective of the quest, and either the
+    two ItemSparse names match (`same_name`) or the line's id is no item at all (`not_an_item`). A
+    differently named item is the objective's source (a raw item a later step turns into it) and stays;
+    `reason` is None whenever the line's item stays.
+    """
+    if not fix or not item or not quest or not objective:
+        return item, None
+    objectives, names, known = fix
+    objs = objectives.get(quest) or []
+    if not 1 <= objective <= len(objs):
+        return item, None
+    kind, target = objs[objective - 1]
+    if kind != QUEST_OBJECTIVE_ITEM or target <= 0 or target == item:
+        return item, None
+    if any(k == QUEST_OBJECTIVE_ITEM and t == item for k, t in objs):
+        return item, None
+    if item not in known:
+        return target, "not_an_item"
+    a, b = names.get(item), names.get(target)
+    if a and b and _item_name_key(a) == _item_name_key(b):
+        return target, "same_name"
+    return item, None
+
+
+def fix_collect_line(s, fix, stats):
+    """A `collect|loot <name>##<id> |q Q/O` line with its id replaced by `collect_objective_item`'s answer."""
+    m = re.match(r"(\w+)\s", s)
+    if not fix or not m or m.group(1).lower() not in ("collect", "loot"):
+        return s
+    im, om = ZYP_QID_RE.search(s), ZYP_QOBJ_RE.search(s)
+    if not im or not om or im.start() > om.start():
+        return s
+    item, quest, objective = int(im.group(1)), int(om.group(1)), int(om.group(2))
+    new, reason = collect_objective_item(item, quest, objective, fix)
+    if reason is None:
+        return s
+    stats["collect_item_swapped"] += 1
+    COLLECT_ITEM_SWAPS[(quest, objective, item)] = (new, reason)
+    fixed = s[:im.start(1)] + str(new) + s[im.end(1):]
+    COLLECT_LINE_ORIGINAL[fixed] = s
+    return fixed
+
+
 def _object_name_key(name):
     """A gameobject name compared the way a guide line names it: case, punctuation, a leading
     `the` and a plural `s` do not count (`Melithar's Stolen Bag` names `Melithar's Stolen Bags`)."""
@@ -1227,8 +1316,10 @@ def _respawn_target(rec):
     return None
 
 
-def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, chest_loot=None):
-    """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own)."""
+def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, chest_loot=None, collect_fix=None):
+    """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own).
+    `collect_fix` (item 901): `load_collect_item_fix`'s data; a collect line's wrong item id is replaced
+    before the block is read (`fix_collect_line`), so its chest click pairs with the corrected item."""
     records = []
     stats = stats if stats is not None else Counter()
     blocks = []
@@ -1268,7 +1359,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 open_sticky.remove(label)
         if not s or order < 0:
             continue
-        current.append(s)
+        current.append(fix_collect_line(s, collect_fix, stats) if collect_fix else s)
         current_src.append(origins[line_i] if origins and line_i < len(origins) else None)
         for _cls in step_class_words(s):
             GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
@@ -1450,7 +1541,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             rec.update({
                 "order": order,
                 "action": action,
-                "raw": s,
+                "raw": COLLECT_LINE_ORIGINAL.get(s, s),
                 "quest_id": qid,
                 "objective_index": obj_index,
                 "npc_id": None,
@@ -2656,6 +2747,10 @@ def main():
         # Which chests' loot holds which items: a chest click a block's `collect` line names stays unbound.
         chest_loot = load_chest_loot(args.db) if go_index else None
         print("chest loot index:", f"{len(chest_loot)} chests" if chest_loot else "unavailable (chest clicks stay bound)")
+        # Item 901: a collect line naming its objective's item under a wrong id takes the objective's item.
+        collect_fix = load_collect_item_fix(args.db, args.dbc)
+        print("collect item check:", f"{len(collect_fix[0])} quests' objectives, {len(collect_fix[1])} item names"
+              if collect_fix else "unavailable (collect item ids carried unchecked)")
         seen_paths = set()
         # Item 777: the `#include` bodies a leveling route expands before it is parsed.
         includes = load_zygor_includes(all_zygor_dir)
@@ -2700,7 +2795,7 @@ def main():
         for copies in leveling_copies.values():
             for guide, body in resolve_zygor_copies(copies, stats):
                 lines, origins = expand_zygor_includes(body, includes, guide.get("file_faction"), stats)
-                add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot))
+                add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot, collect_fix))
                 if args.limit and guide_count >= args.limit:
                     return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
@@ -6392,6 +6487,10 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" {stats['click_stale']} stale id(s) and {stats['click_no_id']} line(s) without one"
               f" (kept as objective steps, or dropped when they carried nothing else),"
               f" {stats['click_chest_unbound']} chest click(s) left unbound as their block's collect source")
+        reasons = Counter(r for _i, r in COLLECT_ITEM_SWAPS.values())
+        print("item 901:", f"{stats['collect_item_swapped']} collect line(s) took their objective's item,",
+              f"{len(COLLECT_ITEM_SWAPS)} distinct (quest, objective, item):",
+              f"same name {reasons['same_name']}, not an item {reasons['not_an_item']}")
 
     if args.source != "rxp":
         for line in condition_report(records):

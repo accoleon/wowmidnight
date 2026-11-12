@@ -208,6 +208,14 @@ binds them instead of emitting each line as its own row:
   (`click Melithar's Stolen Bag##323+` / `collect 5 Melithar's Stolen Bags##46700 |q 28715/1`).
   The compile prints the count (`chest click(s) left unbound`); without the world DB the
   click stays bound.
+* **A collect's wrong item id.** A `collect|loot <name>##<item> |q q/o` line whose objective
+  `o` (1-based, `quest_objectives` by `Order, StorageIndex`) is an ITEM objective of another
+  item takes that objective's item, before the step is read (so the chest pairing above sees
+  it), when the line's item is no ITEM objective of the quest and either the two ItemSparse
+  names match ignoring case and punctuation, or the line's id is in neither Item.db2 nor
+  ItemSparse.db2 (`collect Ragged Wolf-Hide Cloak##57541 |q 24492/2` -> 49755). A differently
+  named item is the objective's source and stays. The compile prints the swaps (`collect
+  line(s) took their objective's item`); without the world DB or `--dbc` the ids stay.
 * **Point.** The action line's own `|goto` wins; otherwise it takes the `|goto` of the
   step's `|q` line.
 * **Completion.** A bound row's `complete` condition is the AND of
