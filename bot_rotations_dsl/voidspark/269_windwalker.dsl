@@ -47,8 +47,8 @@ when (((victim and knows(107428)) and ready(107428)) and last_cast_spell_id != 1
 # Spinning Crane Kick (3+ AoE)
 when (((victim and knows(101546)) and power(12) >= 2) and last_cast_spell_id != 101546) and (aoe_preference or enemies_within(8) >= 3) -> cast 101546
 # Blackout Kick (combo strikes)
-when (((victim and knows(100784)) and ready(100784)) and last_cast_spell_id != 100784) and power(12) >= 1 -> cast 100784 victim
-# Tiger Palm (combo strikes)
-when (victim and knows(100780)) and last_cast_spell_id != 100780 -> cast 100780 victim
+when (((victim and knows(100784)) and ready(100784)) and last_cast_spell_id != 100784) and power(12) >= 3 -> cast 100784 victim
+# Tiger Palm (the sole chi generator: no combo-strikes gate)
+when victim and knows(100780) -> cast 100780 victim
 # Engage auto attack
 when in_combat -> start_attack victim else current_target else attacker else nearby_enemy
