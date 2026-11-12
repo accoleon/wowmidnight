@@ -152,6 +152,10 @@ SH_ALL=(
     "python3 tools/tests/video-recon.py"
     # mmapbench corpus pick / perf CSV / cmp helpers on fixtures (roadmap 535): stdlib only.
     "python3 tools/tests/mmapbench.py"
+    # BotEventLog's table definitions vs SCHEMA_VERSION (item 847) in the trinitycore clone's working tree,
+    # unpublished bots commits and slice/* branches. Full tier only: an in-progress slice branch must not
+    # block an unrelated root commit at the pre-commit hook.
+    "python3 tools/tests/bot-event-log-schema.py"
 )
 BUN_ALL=(
     tools/framework/tests/wow_prune_slices.ts
