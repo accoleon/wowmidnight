@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { superviseProcess } from "../../../.pi/extensions/task/supervisor.ts";
-import { ACCEPTANCE_NOTE, SLEEP_RE, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, isResultLine, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
+import { ACCEPTANCE_NOTE, SLEEP_RE, botWaitSegment, buildTimeline, idleReason, killReason, claudeArgs, claudeCwdError, claudeMarkArgs, claudePrompt, claudeRoute, claudeRunAddArgs, claudeUsageError, denialLines, dispatchEndArgs, handbackSavedSince, isResultLine, lastAssistantTexts, parseClaudeStream, partialHandbackText, primaryModel, sliceFromStream } from "../delegate.ts";
 
 describe("claude route", () => {
   test("argv builder", () => {
@@ -229,6 +229,34 @@ describe("run-waste guards (item 722)", () => {
     expect(tl.indexOf("idle share:")).toBeLessThan(tl.indexOf("idle gaps over"));
     expect(SLEEP_RE.test("sleep 30")).toBe(true);
     expect(SLEEP_RE.test("grep sleep_mode log")).toBe(false);
+  });
+
+  test("waiting-on-bots share: observe wait and startcheck calls, idle time not counted twice (item 862)", () => {
+    const use = (t: number, id: string, command: string) => ({ t, line: JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name: "Bash", input: { command } }] } }) });
+    const res = (t: number, id: string) => ({ t, line: JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id }] } }) });
+    const beat = (t: number) => ({ t, line: JSON.stringify({ type: "tool_progress", elapsed_time_seconds: 30 }) });
+    const m = 60_000;
+    // 0-4 observe wait (heartbeats, no gap); 4-6 build + startcheck; 6-6.5 a short startcheck; 6.5-9.5 silent
+    // observe wait (a 3 min idle gap, counted as idle only); 10 end.
+    const e = [
+      use(0, "a", "cd /r && timeout 300 tools/observe/observe slice-x wait --log Bots.log --grep 'X'"), beat(1 * m), beat(2 * m), beat(3 * m), res(4 * m, "a"),
+      use(4 * m, "b", "./dev-loop.sh --stack slice-x > /tmp/l 2>&1; tools/startcheck/startcheck slice-x --race 1"), beat(5 * m), res(6 * m, "b"),
+      use(6 * m, "c", "(tools/startcheck/startcheck slice-x --race 2)"), res(6.5 * m, "c"),
+      use(6.5 * m, "d", 'O(){ tools/observe/observe slice-x "$@"; }; O wait --log Bots.log --grep Y'), res(9.5 * m, "d"),
+    ];
+    const tl = buildTimeline(e, 0, 10 * m);
+    expect(tl).toContain("idle share: 30% (3.0 of 10.0 min in idle gaps or sleep calls)");
+    expect(tl).toContain("waiting-on-bots share: 65% (6.5 of 10.0 min in calls waiting on bots, outside idle time)");
+    const listed = tl.split("calls waiting on bots over 1 min:\n")[1]!.split("\nidle gaps")[0]!.split("\n");
+    expect(listed).toEqual([
+      "- 1970-01-01T00:00:00Z 4.0 min tools/observe/observe slice-x wait --log Bots.log --grep 'X'",
+      "- 1970-01-01T00:04:00Z 2.0 min tools/startcheck/startcheck slice-x --race 1",
+      "- 1970-01-01T00:06:30Z 3.0 min O wait --log Bots.log --grep Y",
+    ]);
+    expect(botWaitSegment("cd tools/startcheck && ls")).toBeUndefined();
+    expect(botWaitSegment("tools/observe/observe slice-x logs --grep wait")).toBeUndefined();
+    expect(botWaitSegment("timeout 120 tail -f Bots.log")).toBe("tail -f Bots.log");
+    expect(botWaitSegment("for b in A B; do tools/observe/observe live ready; done")).toBe("tools/observe/observe live ready");
   });
 
   test("idle kill: no stdout for idleMs terminates the group with the idle reason", async () => {
