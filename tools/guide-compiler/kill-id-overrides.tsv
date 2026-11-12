@@ -7,8 +7,7 @@
 # A line is added only when all hold: the Zygor npc has 0 spawns and the candidate spawns; the candidate's
 # creature_template name equals the Zygor npc's name; it spawns on the row's map within 300 yd of the row;
 # RXP's line for the quest/objective, if RXP has the quest, names the same creature.
-# `#unchecked:<test>` lines are the rows that failed a test: they are no override, and the compiler lists
-# them in coverage.txt as kill_id_unchecked:<test>.
+# A row no line covers is resolved by the compiler's world-DB pass (resolve_unspawned_kill_ids, item 924).
 Leveling Guides\Wrath of the Lich King (10-70)\Dragonblight (15-70)	12264	2	33017	27362	Smoldering Construct: zygor 33017 has 0 spawns, 27362 spawns 6.8 yd from the row; objective creature; RXP .complete 12264,2 / .mob name Smoldering Construct
 Leveling Guides\Wrath of the Lich King (10-70)\Dragonblight (15-70)	12262	2	33016	27360	Smoldering Skeleton: zygor 33016 has 0 spawns, 27360 spawns 16.9 yd from the row; objective creature; RXP .complete 12262,2 / .mob name Smoldering Skeleton
 Leveling Guides\Cataclysm (10-70)\Vashj'ir (30-70)	25220	1	40237	40200	Spiketooth Eel: zygor 40237 has 0 spawns, 40200 spawns 29.4 yd from the row; objective creature; RXP .complete 25220,1 names Spiketooth Eel
@@ -23,69 +22,3 @@ Leveling Guides\Battle for Azeroth (10-70)\Zandalar\Vol'dun (10-70)	48896	3	1282
 Leveling Guides\Battle for Azeroth (10-70)\Zandalar\Vol'dun Loremaster (Story Quest Only)	48896	3	128209	128295	Sandfury Assassin: zygor 128209 has 0 spawns, 128295 spawns 3.9 yd from the row; KillCredit of 128209; RXP .complete 48896,3 names Sandfury Assassin
 Leveling Guides\Shadowlands (50-70)\Venthyr Covenant\Venthyr Questline	58656	2	174470	160356	Praetorian Artificer: zygor 174470 has 0 spawns, 160356 spawns 21.1 yd from the row; KillCredit of 161201; no RXP quest
 Leveling Guides\The War Within (70-80)\Full Zones (Story + Side Quests)\Azj-Kahet (Full Zone)	80566	6	228503	227260	Lost Harvester: zygor 228503 has 0 spawns, 227260 spawns 105.1 yd from the row; objective creature; RXP .complete 80566,6 names Lost Harvester
-#unchecked:2	Leveling Guides\Pandaria (10-70)\Valley of the Four Winds (15-70)	30075	1	57672	step id 47027
-#unchecked:2	Leveling Guides\Pandaria (10-70)\Valley of the Four Winds (15-70)	30075	1	57672	step id 141143
-#unchecked:2	Leveling Guides\Cataclysm (10-70)\Twilight Highlands (30-70)	28094	1	47410	step id 138655
-#unchecked:2	Leveling Guides\Wrath of the Lich King (10-70)\Icecrown (25-70)	13039	1	30204	step id 40466
-#unchecked:2	Daily Guides\Mists of Pandaria Dailies\The Tillers Dailies	30336	1	59130	step id 156591
-#unchecked:2	Daily Guides\Mists of Pandaria Dailies\The Tillers Dailies	30336	1	59130	step id 187853
-#unchecked:2	Leveling Guides\Pandaria (10-70)\The Jade Forest (10-70)	29753	1	55790	step id 46369
-#unchecked:2	Leveling Guides\Pandaria (10-70)\The Jade Forest (10-70)	29753	1	55790	step id 140480
-#unchecked:2	Leveling Guides\Classic (1-70)\Kalimdor\Thousand Needles (15-70)	25797	1	41306	step id 125949
-#unchecked:2	Leveling Guides\Pandaria (10-70)\Dread Wastes (30-70)	31359	2	63999	step id 48730
-#unchecked:2	Leveling Guides\Pandaria (10-70)\Dread Wastes (30-70)	31359	2	63999	step id 142860
-#unchecked:2	Leveling Guides\Pandaria (10-70)\The Jade Forest (10-70)	31767	1	66348	step id 140076
-#unchecked:2	Leveling Guides\Pandaria (10-70)\Dominance Offensive	32250	1	67900	step id 143250
-#unchecked:2	Daily Guides\Mists of Pandaria Dailies\Dominance Offensive Dailies	32250	1	67900	step id 188477
-#unchecked:2	Daily Guides\Mists of Pandaria Dailies\Beast Master Dailies (Dominance Offensive)	32250	1	67900	step id 188654
-#unchecked:2	Leveling Guides\Draenor (10-70)\Garrisons\Followers\Follower Spirit of Bony Xuk	35248	1	80689	step id 8799
-#unchecked:2	Leveling Guides\Draenor (10-70)\Nagrand (35-70)	35317	2	81989	step id 147165
-#unchecked:2	Leveling Guides\Draenor (10-70)\Nagrand (35-70)	35396	2	81989	step id 53034
-#unchecked:2	Leveling Guides\Draenor (10-70)\Garrisons\Followers\Follower Rangari Erdanii	35693	1	80689	step id 3353
-#unchecked:2	Leveling Guides\Draenor (10-70)\Spires of Arak (30-70)	35704	1	82803	step id 52588
-#unchecked:2	Leveling Guides\Draenor (10-70)\Spires of Arak (30-70)	36085	2	84111	step id 52582
-#unchecked:2	Leveling Guides\Draenor (10-70)\Spires of Arak (30-70)	36085	2	84111	step id 146931
-#unchecked:2	Daily Guides\Legion\Highmountain World Quests	39424	1	96615	step id 170613
-#unchecked:2	Leveling Guides\Legion (10-70)\Suramar	41215	1	117412	step id 65233
-#unchecked:2	Daily Guides\Legion\Highmountain World Quests	41421	1	103430	step id 171163
-#unchecked:2	Leveling Guides\Legion (10-70)\Druid\Druid Order Hall Quests	42034	1	105942	step id 68382
-#unchecked:2	Daily Guides\Legion\Highmountain World Quests	42086	1	106077	step id 170645
-#unchecked:2	Daily Guides\Legion\Highmountain World Quests	42086	2	106074	step id 170648
-#unchecked:2	Leveling Guides\Legion (10-70)\Highmountain	39043	1	102827	step id 63367
-#unchecked:2	Daily Guides\Legion\Val'sharah World Quests	43248	1	103430	step id 170347
-#unchecked:2	Daily Guides\Legion\Stormheim World Quests	43601	1	103430	step id 172060
-#unchecked:2	Daily Guides\Legion\Val'sharah World Quests	44730	1	115021	step id 170091
-#unchecked:2	Daily Guides\Legion\Suramar World Quests	44780	1	115806	step id 172174
-#unchecked:2	Daily Guides\Legion\Val'sharah World Quests	44759	1	115443	step id 170202
-#unchecked:3	Leveling Guides\Legion (10-70)\Warlock\Warlock Order Hall Quests	45024	1	115866	step id 74427
-#unchecked:2	Leveling Guides\Legion (10-70)\Suramar	45064	2	115692	step id 66284
-#unchecked:2	Leveling Guides\Legion (10-70)\Hunter\Hunter Order Hall Quests	45555	2	117412	step id 69586
-#unchecked:2	Daily Guides\Legion\Broken Shore World Quests	45973	2	117325	step id 173422
-#unchecked:4	Leveling Guides\Battle for Azeroth (10-70)\War Campaign	54224	2	147274	step id 114599
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Revendreth	57161	1	156746	step id 87602
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Bastion	57552	1	158160	step id 86040
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Bastion	57977	1	160654	step id 85739
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Bastion (Story Only)	57977	1	160654	step id 88271
-#unchecked:2	Daily Guides\Battle for Azeroth\Vale of Eternal Blossoms\8.30 Vale of Eternal Blossoms Dailies	58756	1	153255	step id 165252
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Necrolords Covenant\Necrolords Questline	59916	1	166503	step id 92359
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Bastion	60052	1	166926	step id 85992
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Maldraxxus	57994	2	170074	step id 86607
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Ardenweald	58869	1	171517	step id 87338
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Kyrian Covenant\Kyrian Questline	61770	1	166503	step id 90105
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Kyrian Covenant\Kyrian Questline	57120	1	156434	step id 90367
-#unchecked:2	Leveling Guides\Shadowlands (50-70)\Kyrian Covenant\Kyrian Questline	57120	1	156434	step id 90367
-#unchecked:2	Leveling Guides\Dragonflight (10-70)\Full Zones (Story + Side Quests)\Intro & The Waking Shores (Full Zone)	65691	2	185660	step id 54251
-#unchecked:2	Daily Guides\Dragonflight (10-70)\Ohn'ahran Plains World Quests	69994	1	188713	step id 165793
-#unchecked:2	Daily Guides\Dragonflight (10-70)\Thaldraszus World Quests	70369	4	195322	step id 165936
-#unchecked:2	Daily Guides\Dragonflight (10-70)\The Azure Span World Quests	70625	1	184456	step id 165457
-#unchecked:2	Leveling Guides\The War Within (70-80)\Full Zones (Story + Side Quests)\The Ringing Deeps (Full Zone)	79262	1	215831	step id 103410
-#unchecked:2	Leveling Guides\The War Within (70-80)\Story Campaigns\The Ringing Deeps (Story Only)	78700	1	219245	step id 101190
-#unchecked:2	Leveling Guides\The War Within (70-80)\Full Zones (Story + Side Quests)\The Ringing Deeps (Full Zone)	78700	1	219245	step id 103200
-#unchecked:2	Leveling Guides\The War Within (70-80)\Full Zones (Story + Side Quests)\Azj-Kahet (Full Zone)	80205	4	219495	step id 104869
-#unchecked:2	Leveling Guides\The War Within (70-80)\Story Campaigns\To Kill A Queen	82127	1	223820	step id 105297
-#unchecked:2	Leveling Guides\The War Within (70-80)\Full Zones (Story + Side Quests)\Azj-Kahet (Full Zone)	81687	1	222124	step id 104789
-#unchecked:2	Daily Guides\The War Within (70-80)\The Ringing Deeps World Quests	83229	1	225896	step id 178776
-#unchecked:2	Daily Guides\The War Within (70-80)\The Ringing Deeps World Quests	83229	1	225898	step id 178778
-#unchecked:2	Daily Guides\The War Within (70-80)\The Ringing Deeps World Quests	83229	1	225894	step id 178780
-#unchecked:2	Daily Guides\The War Within (70-80)\The Ringing Deeps World Quests	83930	1	215733	step id 178695
-#unchecked:2	Leveling Guides\The War Within (70-80)\Ecological Succession	86189	1	216304	step id 109005
