@@ -20,7 +20,7 @@ one started. A slice's file goes with the slice.
 
 | table | rows |
 |---|---|
-| `run` | one per server start: `run_id`, `started_ms` (UTC epoch ms), `build`, `label` |
+| `run` | one per server start: `run_id`, `started_ms` (UTC epoch ms), `build`, `label` (set by `.bots eventlog label <text>`) |
 | `bot` | guid -> `name`, `race`, `class` |
 | `event` | `id`, `run_id`, `t` (UTC epoch ms), `guid` (NULL = not one bot), `subsystem`, `feature`, `type`, `by` (`bot` / `gm` / `framework`), `map`, `x`, `y`, `z`, `level`, `payload` (JSON), `attempt_id`, `trip_id` (the spans open when it was written; NULL = none) |
 | `step` | one per (`guid`, `guide`, `step_index`), kept across logins and runs: `zygor_step`, `action`, `quest_id` |
