@@ -269,7 +269,7 @@ export function executableText(cmd: string): string {
 
 /**
  * Worktree-guard: a raw `git worktree remove` on a `.claude/worktrees/` or `.omp/worktrees/` path,
- * or a forcing `git branch` delete of a `tooling/*` / `isolate/*` branch, is refused. Those trees and
+ * or a forcing `git branch` delete of a `work/*` / `tooling/*` / `isolate/*` branch, is refused. Those trees and
  * branches belong to `tools/isolate/isolate`, whose `remove` refuses unintegrated commits (and whose
  * `hold` keeps them); a bare git removal can drop committed work that exists nowhere else.
  * The CLI itself, `slice/*` branches and every other git command stay allowed.
@@ -288,10 +288,10 @@ export function isolateWorktreeRefusal(cmd: string): string | undefined {
     return why;
   }
 
-  // `git branch` in a delete/force form naming an owned branch (`tooling/*` or `isolate/*`).
+  // `git branch` in a delete/force form naming an owned branch (`work/*`, `tooling/*` or `isolate/*`).
   if (/\bgit\b[^|;&]*\bbranch\b/.test(exe)) {
     const deleting = /(?:^|\s)(?:-D\b|-d\b|--delete\b|--force\b)/.test(exe);
-    const owned = /(?:^|[\s"'`])(?:refs\/heads\/)?(?:tooling|isolate)\/[A-Za-z0-9._-]+/.test(cmd);
+    const owned = /(?:^|[\s"'`])(?:refs\/heads\/)?(?:work|tooling|isolate)\/[A-Za-z0-9._-]+/.test(cmd);
     if (deleting && owned) return why;
   }
   return undefined;

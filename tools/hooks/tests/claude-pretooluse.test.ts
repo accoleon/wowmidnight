@@ -24,8 +24,9 @@ describe("worktree guard", () => {
     expect(verdict("git -C /repo worktree remove /repo/.claude/worktrees/foo")).toBe("deny");
   });
 
-  test("refuses a forcing delete of a tooling/ or isolate/ branch", () => {
+  test("refuses a forcing delete of a work/, tooling/ or isolate/ branch", () => {
     expect(verdict("git branch -D tooling/foo")).toBe("deny");
+    expect(verdict("git branch -D work/foo")).toBe("deny");
     expect(verdict("git branch -d isolate/foo")).toBe("deny");
     expect(verdict("git branch --delete tooling/foo")).toBe("deny");
     expect(verdict("git branch -D refs/heads/tooling/foo")).toBe("deny");

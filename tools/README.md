@@ -13,7 +13,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `framework/` | `tools/framework/framework integration report` | the `bots` framework landing surface: `integration`, `promotion`, `prune`, `cores` |
 | `gear-compiler/` | `tools/gear-compiler/import-gear.sh` | Zygor gear advisor stat weights -> `characters.bot_gear*` |
 | `guide-compiler/` | `tools/guide-compiler/import-routes.sh --compile` | Zygor leveling guides -> `bot_guide_step` quest routes |
-| `isolate/` | `tools/isolate/isolate create <name>` | tooling worktrees at `.claude/worktrees/<name>` on `tooling/<name>`: `create`/`list`/`remove` |
+| `isolate/` | `tools/isolate/isolate create <name>` | worktrees for any item work at `.claude/worktrees/<name>` on `work/<name>` (every Claude Code worktree, through the WorktreeCreate hook): `create`/`list`/`remove`/`hold` |
 | `log-retention/` | `tools/log-retention/log-retention run` | rotated worldserver logs: gzip after 1 day, delete after 5, 10 GiB cap (`run`/`install`/`status`; an hourly user timer); `prune-logs.sh` dedupes the runtime logs |
 | `mmapbench/` | `tools/mmapbench/mmapbench --help` | benchmark/profiling harness for `mmaps_generator` against its experiment copy |
 | `observe/` | `tools/observe/observe <live|SLICE> snapshot` | read-only stack view: `snapshot` (readiness/binary/bots/migrations, absent evidence is `missing:<why>`), boot-scoped `logs --since-boot` / byte-cursor `--cursor FILE`, plus `console`/`exec`/`db`/`ready` |

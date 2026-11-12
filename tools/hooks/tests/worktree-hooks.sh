@@ -19,7 +19,7 @@ remove() { printf '{"worktree_path":"%s"}' "$1" | "$R/tools/hooks/worktree-remov
 out=$(create bold-oak-a3f2); rc=$?
 ok "create exits 0" "$rc" 0
 ok "create prints the path last" "$(printf '%s\n' "$out" | tail -1)" "$R/.claude/worktrees/bold-oak-a3f2"
-ok "create branches tooling/<name>" "$(git -C "$R/.claude/worktrees/bold-oak-a3f2" branch --show-current)" "tooling/bold-oak-a3f2"
+ok "create branches work/<name>" "$(git -C "$R/.claude/worktrees/bold-oak-a3f2" branch --show-current)" "work/bold-oak-a3f2"
 # from inside a worktree, the main checkout is still where the new one goes
 out=$(CLAUDE_PROJECT_DIR="$R/.claude/worktrees/bold-oak-a3f2" create agent-x1); rc=$?
 ok "create from a worktree exits 0" "$rc" 0
@@ -29,7 +29,7 @@ ok "a name isolate refuses exits non-zero" "$([ "$rc" -ne 0 ] && echo nz)" nz
 
 remove "$R/.claude/worktrees/agent-x1"; rc=$?
 ok "remove of an integrated worktree exits 0" "$rc" 0
-ok "remove deletes the branch" "$(git -C "$R" branch --list tooling/agent-x1)" ""
+ok "remove deletes the branch" "$(git -C "$R" branch --list work/agent-x1)" ""
 
 W="$R/.claude/worktrees/bold-oak-a3f2"
 echo x > "$W/f"; git -C "$W" add f; git -C "$W" -c user.email=t@t -c user.name=t commit -qm work

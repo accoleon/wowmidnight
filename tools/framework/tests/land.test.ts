@@ -1,5 +1,5 @@
 /**
- * Selftest for `framework land` on a scratch repo: a throwaway git repo with a `tooling/<name>` worktree,
+ * Selftest for `framework land` on a scratch repo: a throwaway git repo with a `work/<name>` worktree,
  * a stub roadmap CLI (WOW_ROADMAP_CMD) that logs its argv, and a private landing lock (WOW_LANDING_LOCK).
  * It locks the order (merge -> isolate remove -> roadmap), the one output line, and that each failure
  * leaves the state its line names.
@@ -27,8 +27,8 @@ function git(cwd: string, ...args: string[]): string {
 
 type Fx = { repo: string; wt: string; log: string; roadmap: string; lock: string };
 
-/** A repo on `main` with worktree .claude/worktrees/demo on tooling/demo carrying one commit. */
-function fixture(roadmapFails = ""): Fx {
+/** A repo on `main` with worktree .claude/worktrees/demo on work/demo (or `prefix`) carrying one commit. */
+function fixture(roadmapFails = "", prefix = "work/"): Fx {
   const base = mkdtempSync(join(tmpdir(), "land-fixture-"));
   dirs.push(base);
   const repo = join(base, "repo");
@@ -40,7 +40,7 @@ function fixture(roadmapFails = ""): Fx {
   git(repo, "add", "a.txt");
   git(repo, "commit", "-qm", "init");
   const wt = join(repo, ".claude", "worktrees", "demo");
-  git(repo, "worktree", "add", "-q", "-b", "tooling/demo", wt);
+  git(repo, "worktree", "add", "-q", "-b", `${prefix}demo`, wt);
   writeFileSync(join(wt, "a.txt"), "feature\n");
   git(wt, "commit", "-qam", "feature");
   const log = join(base, "roadmap.log");
@@ -64,18 +64,33 @@ function land(fx: Fx, ...args: string[]) {
 }
 
 const calls = (fx: Fx) => (existsSync(fx.log) ? readFileSync(fx.log, "utf8").trim().split("\n") : []);
-const tipOf = (fx: Fx) => git(fx.repo, "rev-parse", "--short", "tooling/demo");
-const branchExists = (fx: Fx) => spawnSync("git", ["rev-parse", "-q", "--verify", "refs/heads/tooling/demo"], { cwd: fx.repo }).status === 0;
+const tipOf = (fx: Fx) => git(fx.repo, "rev-parse", "--short", "work/demo");
+const branchExists = (fx: Fx) => spawnSync("git", ["rev-parse", "-q", "--verify", "refs/heads/work/demo"], { cwd: fx.repo }).status === 0;
 
 describe("framework land", () => {
+  test("a worktree on the older tooling/ prefix lands too", () => {
+    const fx = fixture("", "tooling/");
+    const r = land(fx, "demo", "--item", "7", "--evidence", "shipped X");
+    expect(r.code).toBe(0);
+    expect(r.out).toMatch(/^land demo: merged tooling\/demo \w+ as \w+; worktree removed; item 7 -> verified$/);
+    expect(existsSync(fx.wt)).toBe(false);
+  });
+
+  test("a worktree on any other branch is refused", () => {
+    const fx = fixture("", "feature/");
+    const r = land(fx, "demo", "--item", "7", "--evidence", "x");
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("not work/demo");
+  });
+
   test("merges, removes the worktree, records done; one line", () => {
     const fx = fixture();
     const tip = tipOf(fx);
     const r = land(fx, "demo", "--item", "7", "--evidence", "shipped X");
     expect(r.code).toBe(0);
     expect(r.out.split("\n")).toHaveLength(1);
-    expect(r.out).toMatch(new RegExp(`^land demo: merged tooling/demo ${tip} as \\w+; worktree removed; item 7 -> verified$`));
-    expect(git(fx.repo, "log", "-1", "--format=%s %P")).toMatch(/^Merge tooling\/demo: item 7 \w+ \w+$/);
+    expect(r.out).toMatch(new RegExp(`^land demo: merged work/demo ${tip} as \\w+; worktree removed; item 7 -> verified$`));
+    expect(git(fx.repo, "log", "-1", "--format=%s %P")).toMatch(/^Merge work\/demo: item 7 \w+ \w+$/);
     expect(readFileSync(join(fx.repo, "a.txt"), "utf8")).toBe("feature\n");
     expect(existsSync(fx.wt)).toBe(false);
     expect(branchExists(fx)).toBe(false);
@@ -143,17 +158,17 @@ describe("framework land", () => {
     const fx = fixture("done");
     const r = land(fx, "demo", "--item", "7", "--evidence", "E");
     expect(r.code).toBe(1);
-    expect(r.err).toMatch(/FAILED at roadmap done \(merged tooling\/demo \w+ as \w+; worktree removed\): roadmap done: refused; left: the roadmap record of item 7$/);
+    expect(r.err).toMatch(/FAILED at roadmap done \(merged work\/demo \w+ as \w+; worktree removed\): roadmap done: refused; left: the roadmap record of item 7$/);
     expect(existsSync(fx.wt)).toBe(false);
   });
 
   test("a branch already in main skips the merge", () => {
     const fx = fixture();
-    git(fx.repo, "merge", "-q", "--no-ff", "-m", "by hand", "tooling/demo");
+    git(fx.repo, "merge", "-q", "--no-ff", "-m", "by hand", "work/demo");
     const head = git(fx.repo, "rev-parse", "main");
     const r = land(fx, "demo", "--item", "7", "--evidence", "E");
     expect(r.code).toBe(0);
-    expect(r.out).toMatch(/^land demo: tooling\/demo \w+ already in main; worktree removed; item 7 -> verified$/);
+    expect(r.out).toMatch(/^land demo: work\/demo \w+ already in main; worktree removed; item 7 -> verified$/);
     expect(git(fx.repo, "rev-parse", "main")).toBe(head);
   });
 

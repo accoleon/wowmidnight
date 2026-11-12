@@ -234,7 +234,8 @@ withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verb
 decides - the PreToolUse hook checks their approval and reads `run status`'s `last_acceptance` - so the CLI gate does
 not read the acceptance rows; any lifecycle the claiming session holds, `in-progress` included, may be queued); the
 branch exists and its tip is `--sha`/the current tip (without `--kind`/`--branch` the head is whichever of
-`tooling/iN` in the main checkout and `slice/iN` in the framework clone exists; both existing is refused), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
+a repo head `work/iN` (or an older `tooling/iN`) in the main checkout and `slice/iN` in the framework clone exists, kind
+`repo` or `slice`, where `--kind tooling` is the old name of `repo`; both existing is refused), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
 `tools/framework/framework integration integrate` runs through its backend `framework/work.sh integrate`), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
 the queue daemon, `tools/queue/drain serve`, which `add` starts when none is listening, so a refusal is the CLI's exit 2),
 `queue status

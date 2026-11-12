@@ -27,6 +27,7 @@ check("guard: worktree remove .claude", bash("git worktree remove .claude/worktr
 check("guard: worktree remove --force .omp", bash("git worktree remove --force .omp/worktrees/foo"), "deny");
 check("guard: worktree remove absolute", bash("git -C /repo worktree remove /repo/.claude/worktrees/foo"), "deny");
 check("guard: branch -D tooling", bash("git branch -D tooling/foo"), "deny");
+check("guard: branch -D work", bash("git branch -D work/foo"), "deny");
 check("guard: branch -d isolate", bash("git branch -d isolate/foo"), "deny");
 check("guard: branch --delete tooling", bash("git branch --delete tooling/foo"), "deny");
 check("guard: branch -D refs/heads/tooling", bash("git branch -D refs/heads/tooling/foo"), "deny");

@@ -188,7 +188,7 @@ def _git_repo(path, *branches):
 
 @pytest.fixture
 def repo(tmp_path, monkeypatch):
-    """A tooling repo with tooling/i1, and an empty framework clone ($SRC) - never the real trinitycore."""
+    """A repo with the older tooling/i1 head, and an empty framework clone ($SRC) - never the real trinitycore."""
     monkeypatch.setenv("WOW_QUEUE_REPO", str(tmp_path / "repo"))
     monkeypatch.setenv("SRC", str(tmp_path / "clone"))
     _git_repo(tmp_path / "clone")
@@ -200,7 +200,7 @@ def test_queue_add_takes_an_in_progress_head(master, root, repo, cli):
     rc, out, err = cli("queue", "add", 1, "--sha", repo[:10])
     assert rc == 0, err
     (row,) = rm._queue_rows()
-    assert (row["state"], row["kind"], row["branch"], row["sha"]) == ("queued", "tooling", "tooling/i1", repo)
+    assert (row["state"], row["kind"], row["branch"], row["sha"]) == ("queued", "repo", "tooling/i1", repo)
     assert "already in the queue" in cli("queue", "add", 1)[2]
     assert cli("queue", "drop", 1)[0] == 0 and rm._queue_rows()[0]["state"] == "dropped"
 
@@ -213,9 +213,9 @@ def test_queue_add_takes_a_head_whatever_its_last_acceptance(master, repo, cli):
 
 def test_queue_kind_follows_the_branch_that_exists(repo, tmp_path):
     clone = str(tmp_path / "clone")
-    assert rm._queue_kind(1) == "tooling"
-    assert rm._queue_kind(2) == "tooling"   # neither: the tooling default, refused later as a missing branch
-    assert rm._queue_kind(1, "slice/x") == "slice" and rm._queue_kind(1, "feature/x") == "tooling"
+    assert rm._queue_kind(1) == "repo"
+    assert rm._queue_kind(2) == "repo"   # neither: the repo default, refused later as a missing branch
+    assert rm._queue_kind(1, "slice/x") == "slice" and rm._queue_kind(1, "feature/x") == "repo"
     subprocess.run(["git", "-C", clone, "branch", "slice/i2"], check=True)
     assert rm._queue_kind(2) == "slice"
     subprocess.run(["git", "-C", clone, "branch", "slice/i1"], check=True)
@@ -225,7 +225,7 @@ def test_queue_kind_follows_the_branch_that_exists(repo, tmp_path):
 def test_queue_add_asks_for_the_kind_when_both_heads_exist(master, repo, cli, tmp_path):
     subprocess.run(["git", "-C", str(tmp_path / "clone"), "branch", "slice/i1"], check=True)
     master([rec(1, "in-progress")])
-    assert "--kind tooling|slice" in cli("queue", "add", 1)[2]
+    assert "--kind repo|slice" in cli("queue", "add", 1)[2]
 
 
 def _queued(master, cli, repo, state, log=None, note=""):
@@ -373,3 +373,28 @@ def test_an_old_dispatch_row_maps_like_the_lifecycle_in_the_8_to_9_rebuild():
     sql = " ".join(rm.ITEMS_UPGRADE_9)
     assert "'ready-for-dispatch'" not in sql and "'ready-for-review'" not in sql
     assert "WHEN 'ready' THEN 'open' ELSE 'in-progress'" in sql
+
+
+def test_queue_add_prefers_work_and_takes_the_old_kind_name(master, repo, cli, tmp_path):
+    r = str(tmp_path / "repo")
+    subprocess.run(["git", "-C", r, "branch", "work/i3"], check=True)
+    master([rec(1, "in-progress"), rec(3, "in-progress")], vplans=[PLAN])
+    assert cli("queue", "add", 3)[0] == 0
+    assert cli("queue", "add", 1, "--kind", "tooling")[0] == 0
+    rows = {row["num"]: row for row in rm._queue_rows()}
+    assert (rows[3]["kind"], rows[3]["branch"]) == ("repo", "work/i3")
+    assert (rows[1]["kind"], rows[1]["branch"]) == ("repo", "tooling/i1")
+
+
+def test_upgrade_queue_kinds_maps_tooling_rows_to_repo():
+    con = sqlite3.connect(":memory:")
+    old = [s.replace("'repo'", "'tooling'") for s in rm.QUEUE_STATEMENTS]
+    for stmt in old:
+        con.execute(stmt)
+    con.execute("INSERT INTO item_queue (num,kind,branch,sha,approved_at,state,updated_at)"
+                " VALUES (1,'tooling','tooling/i1','abc','t','landed','t'), (2,'slice','slice/i2','def','t','queued','t')")
+    rm._upgrade_queue_kinds(con)
+    rm._upgrade_queue_kinds(con)   # idempotent
+    assert con.execute("SELECT num, kind FROM item_queue ORDER BY num").fetchall() == [(1, "repo"), (2, "slice")]
+    assert "'repo'" in con.execute("SELECT sql FROM sqlite_master WHERE name='item_queue'").fetchone()[0]
+    assert con.execute("SELECT name FROM sqlite_master WHERE name='item_queue_num'").fetchone()

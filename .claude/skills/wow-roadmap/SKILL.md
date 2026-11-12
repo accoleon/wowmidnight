@@ -56,8 +56,9 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
 4. **Land.** A run whose report says `acceptance: pass` and whose review finds no defect is queued with no
    question: `roadmap queue add N --sha <reviewed tip>`. Otherwise the review goes to the user as text, then one
    AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
-   `Re-run`; `queue add` on `Approve…`. A slice not named `i<N>` needs `--kind slice --branch slice/<name>`
-   (otherwise the queue looks for `tooling/i<N>`); a vplan, if the item has one, must pass `roadmap vplan check N`.
+   `Re-run`; `queue add` on `Approve…`. A head not named `i<N>` names its branch: `--kind slice --branch
+   slice/<name>` for a slice, `--branch work/<name>` for an Agent worktree (Claude Code names it, e.g.
+   `agent-…`); otherwise the queue looks for `work/i<N>`; a vplan, if the item has one, must pass `roadmap vplan check N`.
    `queue add` refuses (exit 2) when the tip moved or a slice head fails the integration guards. The queue
    daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when the queue stays empty) lands
    it under the one landing lock - batched promote, bisect on a build failure, retag-and-reset rollback on a

@@ -15,7 +15,7 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
 
   0. fails any head still `landing` (its lander died: under the lock nobody else is landing it);
   1. takes every `queued` head in queue order; a slice head is replayed onto `bots` (`work integrate <branch>`), a
-     tooling head is merged into main and its worktree removed (`isolate remove`, no promote);
+     repo head is merged into main and its worktree removed (`isolate remove`, no promote);
   2. a replay conflict fails that head only (log saved, item back to in-progress, `bots` restored to before it);
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
@@ -75,7 +75,7 @@ def strip_sql_comments(text):
 
 
 def hold_path():
-    """Present while a failed schema batch waits for a person: slice heads are refused, tooling heads land."""
+    """Present while a failed schema batch waits for a person: slice heads are refused, repo heads land."""
     return runtime() / "queue" / "HOLD"
 
 
@@ -401,8 +401,8 @@ class Drain:
         gr, br, okr = self.settle(heads[mid:], base2)
         return gl + gr, bl + br, okr
 
-    # ---- tooling heads
-    def land_tooling(self, h):
+    # ---- repo heads (work/ worktree branches)
+    def land_repo(self, h):
         num = h["num"]
         name = h["branch"].split("/", 1)[-1]
         self.rm("transit", "begin", str(num), "--to", "integrating", "--pid", str(os.getpid()))
@@ -412,7 +412,7 @@ class Drain:
         rc, cur = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.repo)
         rc2, dirty = self.git("status", "--porcelain", "--untracked-files=no", cwd=self.repo)
         if cur != "main" or dirty:
-            self.fail_head(h, f"the tooling checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "")
+            self.fail_head(h, f"the main checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "")
                            + "; merge needs a clean main")
             return False
         rc, out = self.git("merge", "--no-edit", h["branch"], cwd=self.repo)
@@ -424,7 +424,7 @@ class Drain:
         self.say(f"item {num}: merged into main; isolate remove {name} rc={rc}", num)
         self.rm("transit", "end", str(num), "--ok", "--evidence", f"merged {h['sha'][:12]}")
         self.rm("transit", "begin", str(num), "--to", "promoting", "--pid", str(os.getpid()))
-        self.rm("transit", "end", str(num), "--ok", "--evidence", "tooling: no promote")
+        self.rm("transit", "end", str(num), "--ok", "--evidence", "repo head: no promote")
         self.land_head(h, f"merged {h['sha'][:12]}" + ("" if rc == 0 else f" (isolate remove rc {rc}: {out.strip()[:120]})"))
         return True
 
@@ -550,9 +550,9 @@ class Drain:
                                   f"changed the schema and failed its watch; `tools/queue/drain release` after the fix, then re-add")
             slices = []
         landed = []
-        for h in heads:   # queue order; a tooling head lands now, the slice heads share one promote
-            if h["kind"] == "tooling":
-                if self.land_tooling(h):
+        for h in heads:   # queue order; a repo head lands now, the slice heads share one promote
+            if h["kind"] == "repo":
+                if self.land_repo(h):
                     landed.append(h)
         landed += self.land_slices(slices)
         for h in landed:

@@ -8,8 +8,8 @@
  *   tools/framework/framework cores       status|pull|mine       [--core NAME] [--since SHA] [--stat]
  *   tools/framework/framework land <worktree-name> --item N --evidence "..." [--what ...] [--lifecycle ...]
  *
- * `land` is the main session's landing of a tooling worktree, under the landing lock: merge --no-ff
- * tooling/<name> into main, `isolate remove <name>`, `roadmap done N` (or `record N --lifecycle L`), one
+ * `land` is the main session's landing of an isolate worktree, under the landing lock: merge --no-ff
+ * work/<name> into main, `isolate remove <name>`, `roadmap done N` (or `record N --lifecycle L`), one
  * output line, stopping at the first failure with the steps already run named (`lib/land.ts`).
  *
  * A host, not an implementation: it runs the same concern modules `wow_framework` runs

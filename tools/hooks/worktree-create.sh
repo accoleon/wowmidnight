@@ -2,7 +2,7 @@
 #
 # worktree-create.sh - WorktreeCreate hook: every worktree Claude Code makes (claude --worktree,
 # EnterWorktree, a background session, an Agent call with isolation "worktree") is an isolate worktree:
-# `.claude/worktrees/<name>` on branch `tooling/<name>` from local main, with the post-checkout reference
+# `.claude/worktrees/<name>` on branch `work/<name>` from local main, with the post-checkout reference
 # trees, so `framework land <name> --item N` lands it. Reads `name` from the hook JSON on stdin; prints
 # isolate's own output on stderr and the worktree's absolute path as the last stdout line; exits non-zero
 # when isolate refuses (Claude Code then makes no worktree).

@@ -795,7 +795,9 @@ EVENT_FIELDS = ("id", "at", "session", "verb", "item", "field", "before", "after
 # `item_queue`: approved heads waiting to land. Operational state like item_events: no foreign key, never dropped
 # by `import`, not in `dump`. States: queued -> landing (a drain took it) -> landed | failed; dropped = withdrawn.
 QUEUE_STATES = ("queued", "landing", "landed", "failed", "dropped")
-QUEUE_KINDS = ("slice", "tooling")
+QUEUE_KINDS = ("slice", "repo")   # repo: a branch of this repository (a work/ worktree); slice: the framework clone
+QUEUE_KIND_ALIASES = {"tooling": "repo"}   # the kind's name before work/ worktrees; accepted on input, migrated in rows
+REPO_BRANCH_PREFIXES = ("work/", "tooling/")   # a repo head's default branch: work/i<N>, else the older tooling/i<N>
 QUEUE_FIELDS = ("id", "num", "kind", "branch", "sha", "approved_by", "approved_at", "state", "batch_id", "prev_sha",
                 "log", "updated_at", "note")
 QUEUE_STATEMENTS = (
@@ -817,6 +819,21 @@ def event_session():
         if os.environ.get(name):
             return os.environ[name]
     return f"pid:{os.getppid()}"
+
+
+def _upgrade_queue_kinds(con):
+    """Rebuild item_queue when its kind CHECK predates `repo` (rows of kind tooling become repo); idempotent."""
+    sql = (con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='item_queue'").fetchone() or [""])[0]
+    if "'repo'" in (sql or ""):
+        return
+    con.execute("ALTER TABLE item_queue RENAME TO item_queue_old")
+    con.execute("DROP INDEX IF EXISTS item_queue_num")
+    for stmt in QUEUE_STATEMENTS:
+        con.execute(stmt)
+    cols = ",".join(QUEUE_FIELDS)
+    sel = ",".join("CASE kind WHEN 'tooling' THEN 'repo' ELSE kind END" if f == "kind" else f for f in QUEUE_FIELDS)
+    con.execute(f"INSERT INTO item_queue ({cols}) SELECT {sel} FROM item_queue_old")
+    con.execute("DROP TABLE item_queue_old")
 
 
 def _has_table(con, name):
@@ -1181,6 +1198,7 @@ def ensure_schema(con):
                 con.execute(stmt)
             for stmt in QUEUE_STATEMENTS:   # 12 -> 13: the merge queue (item 720; also sets user_version)
                 con.execute(stmt)
+            _upgrade_queue_kinds(con)   # 16 -> 17: kind tooling -> repo
             for stmt in ITEMS_TRIGGERS:   # 13 -> 14: the DAG guard + `waiting` (after the rebuild, which drops them)
                 con.execute(stmt)
     finally:
@@ -3060,7 +3078,7 @@ def _queue_rows(root=None, nums=None):
 
 
 def _queue_repo(kind):
-    """The git repo a head's branch lives in: the tooling repo (main checkout) or the framework clone ($SRC)."""
+    """The git repo a head's branch lives in: this repository (main checkout) or the framework clone ($SRC)."""
     if kind == "slice":
         return os.environ.get("SRC") or os.path.join(main_checkout(), "trinitycore")
     return os.environ.get("WOW_QUEUE_REPO") or main_checkout()
@@ -3068,15 +3086,25 @@ def _queue_repo(kind):
 
 def _queue_kind(num, branch=None):
     """The head's kind when --kind is not given: a `slice/` branch is a slice head; with no --branch, whichever of
-    tooling/i<N> (the main checkout) and slice/i<N> (the framework clone) exists - tooling when neither does, None
-    when both do."""
+    a repo head (work/i<N> or tooling/i<N>, the main checkout) and slice/i<N> (the framework clone) exists - repo
+    when neither does, None when both do."""
     if branch:
-        return "slice" if branch.startswith("slice/") else "tooling"
-    have = {k for k, b in (("tooling", f"tooling/i{num}"), ("slice", f"slice/i{num}"))
-            if _git(_queue_repo(k), "rev-parse", "--verify", "--quiet", f"refs/heads/{b}").returncode == 0}
+        return "slice" if branch.startswith("slice/") else "repo"
+    have = {"slice"} if _branch_exists("slice", f"slice/i{num}") else set()
+    if _repo_branch(num):
+        have.add("repo")
     if len(have) == 2:
         return None
-    return "slice" if have == {"slice"} else "tooling"
+    return "slice" if have == {"slice"} else "repo"
+
+
+def _branch_exists(kind, branch):
+    return _git(_queue_repo(kind), "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}").returncode == 0
+
+
+def _repo_branch(num):
+    """The item's default repo-head branch that exists (work/i<N> first), or None."""
+    return next((f"{p}i{num}" for p in REPO_BRANCH_PREFIXES if _branch_exists("repo", f"{p}i{num}")), None)
 
 
 def _integration_guard(branch):
@@ -3098,10 +3126,10 @@ def _integration_guard(branch):
 def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
     """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal)."""
     require_item(_root, num)
-    kind = kind or _queue_kind(num, branch)
+    kind = QUEUE_KIND_ALIASES.get(kind, kind) or _queue_kind(num, branch)
     if kind is None:
-        return None, (f"item {num}: both tooling/i{num} and slice/i{num} exist; name the head with --kind tooling|slice")
-    branch = branch or (f"slice/i{num}" if kind == "slice" else f"tooling/i{num}")
+        return None, (f"item {num}: both a repo head (work/i{num}) and slice/i{num} exist; name the head with --kind repo|slice")
+    branch = branch or (f"slice/i{num}" if kind == "slice" else (_repo_branch(num) or f"work/i{num}"))
     plan = (_vplan_rows(num) or [None])[-1]
     if auto and not (plan and plan["verdict"] == "auto"):
         return None, f"item {num}: --auto needs the latest vplan verdict to be auto (it is {plan['verdict'] if plan else 'none'})"
@@ -4083,8 +4111,9 @@ def build_parser():
     r = qsub.add_parser("add", parents=[common], help="approve + enqueue a head (mechanical gate; exit 2 = refused)")
     r.add_argument("num", type=int)
     r.add_argument("--sha", help="the tip being approved (default: the branch's current tip)")
-    r.add_argument("--kind", choices=QUEUE_KINDS, help="slice (a branch of the framework clone) | tooling (a worktree branch)")
-    r.add_argument("--branch", help="default slice/i<N> | tooling/i<N>")
+    r.add_argument("--kind", choices=QUEUE_KINDS + tuple(QUEUE_KIND_ALIASES),
+                   help="slice (a branch of the framework clone) | repo (a work/ worktree branch; `tooling` is the old name)")
+    r.add_argument("--branch", help="default slice/i<N> | work/i<N> (or an existing tooling/i<N>)")
     r.add_argument("--auto", action="store_true", help="the auto-vplan path: also needs the latest vplan verdict auto")
     r.add_argument("--direct", action="store_true", help=argparse.SUPPRESS)   # the queue daemon's in-process gate + insert
     r.add_argument("--by", default="main", help=argparse.SUPPRESS)

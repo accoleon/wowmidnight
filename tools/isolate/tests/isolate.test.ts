@@ -76,12 +76,12 @@ describe("isolate CLI", () => {
     expect(r.err).toContain("must match");
   });
 
-  test("create makes .claude/worktrees/<name> on tooling/<name>", () => {
+  test("create makes .claude/worktrees/<name> on work/<name>", () => {
     const dir = fixture();
     const r = cli(dir, "create", "alpha");
     expect(r.code).toBe(0);
     expect(existsSync(join(dir, ".claude/worktrees/alpha"))).toBe(true);
-    expect(git(dir, "rev-parse", "--abbrev-ref", "tooling/alpha")).toBe("tooling/alpha");
+    expect(git(dir, "rev-parse", "--abbrev-ref", "work/alpha")).toBe("work/alpha");
   });
 
   test("create --ref branches from the named revision", () => {
@@ -91,7 +91,7 @@ describe("isolate CLI", () => {
     git(dir, "commit", "-qam", "second");
     const r = cli(dir, "create", "alpha", "--ref", first);
     expect(r.code).toBe(0);
-    expect(git(dir, "rev-parse", "tooling/alpha")).toBe(first);
+    expect(git(dir, "rev-parse", "work/alpha")).toBe(first);
   });
 
   test("list shows the created worktree", () => {
@@ -100,7 +100,7 @@ describe("isolate CLI", () => {
     const r = cli(dir, "list");
     expect(r.code).toBe(0);
     expect(r.out).toContain(".claude/worktrees/alpha");
-    expect(r.out).toContain("tooling/alpha");
+    expect(r.out).toContain("work/alpha");
   });
 
   test("clean worktree with an unmerged commit: remove refused, worktree and branch intact", () => {
@@ -113,28 +113,28 @@ describe("isolate CLI", () => {
     expect(r.err).toContain("not integrated");
     expect(r.err).toContain("isolate hold alpha");
     expect(existsSync(wt)).toBe(true);
-    expect(gitOk(dir, "rev-parse", "--verify", "tooling/alpha")).toBe(true);
+    expect(gitOk(dir, "rev-parse", "--verify", "work/alpha")).toBe(true);
   });
 
   test("merged by fast-forward: removed", () => {
     const dir = fixture();
     cli(dir, "create", "alpha");
     commitFeature(join(dir, ".claude/worktrees/alpha"));
-    git(dir, "merge", "--ff-only", "tooling/alpha");
+    git(dir, "merge", "--ff-only", "work/alpha");
     const r = cli(dir, "remove", "alpha");
     expect(r.code).toBe(0);
     expect(existsSync(join(dir, ".claude/worktrees/alpha"))).toBe(false);
-    expect(gitOk(dir, "rev-parse", "--verify", "tooling/alpha")).toBe(false);
+    expect(gitOk(dir, "rev-parse", "--verify", "work/alpha")).toBe(false);
   });
 
   test("merged with a merge commit: removed", () => {
     const dir = fixture();
     cli(dir, "create", "alpha");
     commitFeature(join(dir, ".claude/worktrees/alpha"));
-    git(dir, "merge", "--no-ff", "-m", "merge alpha", "tooling/alpha");
+    git(dir, "merge", "--no-ff", "-m", "merge alpha", "work/alpha");
     const r = cli(dir, "remove", "alpha");
     expect(r.code).toBe(0);
-    expect(gitOk(dir, "rev-parse", "--verify", "tooling/alpha")).toBe(false);
+    expect(gitOk(dir, "rev-parse", "--verify", "work/alpha")).toBe(false);
   });
 
   test("rebased/cherry-picked twin on main: removed", () => {
@@ -144,11 +144,11 @@ describe("isolate CLI", () => {
     // Diverge main so the cherry-pick makes a *different* sha (the branch tip is not an ancestor).
     writeFileSync(join(dir, "README.md"), "# fixture\nmain advance\n");
     git(dir, "commit", "-qam", "main advance");
-    git(dir, "cherry-pick", "tooling/alpha");
-    expect(gitOk(dir, "merge-base", "--is-ancestor", "tooling/alpha", "main")).toBe(false);
+    git(dir, "cherry-pick", "work/alpha");
+    expect(gitOk(dir, "merge-base", "--is-ancestor", "work/alpha", "main")).toBe(false);
     const r = cli(dir, "remove", "alpha");
     expect(r.code).toBe(0);
-    expect(gitOk(dir, "rev-parse", "--verify", "tooling/alpha")).toBe(false);
+    expect(gitOk(dir, "rev-parse", "--verify", "work/alpha")).toBe(false);
   });
 
   test("dirty tree, no commits: refused without --force, removed with it", () => {
@@ -181,7 +181,7 @@ describe("isolate CLI", () => {
     expect(both.out).toContain("1 uncommitted change");
     expect(both.out).toContain("1 commit");
     expect(existsSync(wt)).toBe(false);
-    expect(gitOk(dir, "rev-parse", "--verify", "tooling/alpha")).toBe(false);
+    expect(gitOk(dir, "rev-parse", "--verify", "work/alpha")).toBe(false);
   });
 
   test("wrong/stale sha refused; correct tip removed", () => {
@@ -198,7 +198,7 @@ describe("isolate CLI", () => {
     const random = cli(dir, "remove", "alpha", "--discard-unintegrated", "deadbeef");
     expect(random.code).toBe(1);
 
-    const tip = git(dir, "rev-parse", "tooling/alpha");
+    const tip = git(dir, "rev-parse", "work/alpha");
     const ok = cli(dir, "remove", "alpha", "--discard-unintegrated", tip);
     expect(ok.code).toBe(0);
     expect(ok.out).toContain("2 commit");
@@ -222,7 +222,7 @@ describe("isolate CLI", () => {
     const r = cli(dir, "hold", "alpha");
     expect(r.code).toBe(0);
     expect(existsSync(wt)).toBe(false);
-    expect(gitOk(dir, "rev-parse", "--verify", "tooling/alpha")).toBe(false);
+    expect(gitOk(dir, "rev-parse", "--verify", "work/alpha")).toBe(false);
     expect(git(dir, "rev-parse", "hold/alpha")).toBe(tip);
   });
 
