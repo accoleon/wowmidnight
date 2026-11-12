@@ -34,7 +34,7 @@ def row(guide, quest, obj, npc, action="kill"):
 def overrides(tmp_path):
     f = tmp_path / "kill-id-overrides.tsv"
     f.write_text(TSV)
-    return cg.load_kill_overrides(str(f))[0]
+    return cg.load_kill_overrides(str(f))
 
 
 def test_the_27670_row_is_repointed_and_keeps_the_zygor_id(overrides):
@@ -63,9 +63,8 @@ def test_one_line_rewrites_one_row(overrides):
     assert (done, [r["npc_id"] for r in recs]) == (1, [46363, 46391])
 
 
-def test_the_shipped_file_parses_and_unchecked_lines_are_no_override():
-    rows, unchecked = cg.load_kill_overrides()
-    assert all(len(r) == 6 for r in rows) and all(u[0] for u in unchecked)
+def test_the_shipped_file_parses():
+    assert all(len(r) == 6 for r in cg.load_kill_overrides())
 
 
 if __name__ == "__main__":

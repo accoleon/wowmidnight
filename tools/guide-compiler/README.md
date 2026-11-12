@@ -414,10 +414,35 @@ Its rows are **hand-checked, not derived**. A line is added only when all four h
 3. the candidate spawns on the row's map within 300 yd of the row's own point;
 4. RXP's line for that quest/objective, if RXP has the quest, names the same creature.
 
-Two candidates that both pass with no single nearest count as a failure. A row that fails a test gets no
-line; it is a `#unchecked:<test>` line in the same file (not an override) and `coverage.txt` lists it as
-`kill_id_unchecked:<test>` for a follow-up. The candidate query is in the file's git history
-(`git log -- tools/guide-compiler/kill-id-overrides.tsv`).
+Two candidates that both pass with no single nearest count as a failure. The candidate query is in the
+file's git history (`git log -- tools/guide-compiler/kill-id-overrides.tsv`).
+
+**A leveling kill/mob row no override line covers is resolved from the world DB**
+(`resolve_unspawned_kill_ids`, with `--db`, before the location fallback). Zygor names the retail creature;
+this world can lack its spawns (`kill Ale-Addled Hozen##57672, Mischievous Virmen##57671 |q 30075/1`:
+57672 has 0 spawns here, 24 on retail). A row whose `npc_id` has no spawn takes, in order:
+
+1. `line_id` - the line's own other `##id` (`npc_ids`) that spawns nearest the row's point (line order
+   when the row has no point or none of them spawns on its map); it becomes `npc_id`, first in `npc_ids`;
+2. `objective_credit` - the creatures whose death credits the row's objective (`|q Q/N`, counted over the
+   objectives that are not HIDDEN): a MONSTER objective's ObjectID, or for a PROGRESS_BAR objective the
+   ObjectIDs of the quest's PART_OF_PROGRESS_BAR MONSTER objectives. A creature credits one when it names
+   it in `KillCredit1/2`, or is that entry and carries the row's npc's name (a spawned objective entry of
+   another name - Xuen for "Spirit of Hatred", a credit stalker - is what the script credits, not a
+   creature to fight). Those spawning on the row's map within 300 yd of its point become `npc_ids`,
+   nearest first.
+
+A row whose Zygor step has a click/talk/use row bound to the same quest is left to the scripted-event pass
+(`event_step`): that row starts the event (44815's Telemancy Orb makes the Loyalist Sycophants attackable).
+A repointed row keeps Zygor's id as `npc_id_zygor` and says which rule in `kill_id_how` (routes.jsonl
+only). A row neither rule resolves keeps its id and carries `kill_credit_unresolved` (the reason).
+`coverage.txt` names a row whose objective a spawned creature does credit outside the test
+(`kill_credit_unresolved:nearest_creditor_<N>_yd`, `creditor_off_map`, `no_point`) and only counts the
+rest (`no_spawned_creditor`, `not_a_kill_objective`, `no_objective`, `event_step`: mostly creatures only a
+script summons). stdout prints every count on the `kill rows off an unspawned npc:` line.
+
+A prose kill line whose own text names no id takes its ids from its `|kill` segment
+(`Kill Deeps enemies around this area |kill Deeps Larva##215733,Deeps Spitter##215735`).
 
 **`guide_text` is the guide's own line, for the run's chat.**
 `line_prose()` strips the directives (`|q`, `|goto`, `|only if`, `|scenariogoal`,
