@@ -1270,10 +1270,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             continue
         current.append(s)
         current_src.append(origins[line_i] if origins and line_i < len(origins) else None)
-        for _cls in ZYP_ONLY_IF_RE.findall(s):
-            if _cls in CLASS_IDS:
-                GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
-                    .setdefault(order, set()).add(_cls)
+        for _cls in step_class_words(s):
+            GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
+                .setdefault(order, set()).add(_cls)
 
     _k = (guide["source"], guide["guide"])
     GUIDE_STEP_TOTAL[_k] = max(GUIDE_STEP_TOTAL.get(_k, 0), len(blocks))
@@ -1284,6 +1283,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         block_start = len(records)
         # Item 508: a line that is only `only if <expr>` gates the whole step block.
         block_only = [m.group(1).strip() for m in map(ZYP_STANDALONE_ONLY_RE.match, lines) if m]
+        block_only += [bare_only_expr(m.group(1)) for m in map(ZYP_STANDALONE_BARE_ONLY_RE.match, lines) if m]
         # Item 508: `ditto`/`default` expanded per line, and the `|sticky` flag (a standalone `|sticky` line
         # marks every record of its block).
         line_only = effective_only(lines)
@@ -2116,10 +2116,9 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
         if not s or order < 0:
             continue
         current.append(s)
-        for _cls in ZYP_ONLY_IF_RE.findall(s):
-            if _cls in CLASS_IDS:
-                GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
-                    .setdefault(order, set()).add(_cls)
+        for _cls in step_class_words(s):
+            GUIDE_STEP_BLOCKS.setdefault((guide["source"], guide["guide"]), {}) \
+                .setdefault(order, set()).add(_cls)
 
     # Pass 1: the guide's own facts - its zone, its floors and the instance map
     # they resolve onto - so every step of the guide carries the map, whatever
@@ -2776,6 +2775,25 @@ CLASS_BY_SEGMENT = {name.replace(" ", ""): cid for name, cid in CLASS_IDS.items(
 GUIDE_STEP_BLOCKS = {}   # (source, guide) -> {step order: {class names on that block's lines}}
 GUIDE_STEP_TOTAL = {}    # (source, guide) -> the guide's block count
 ZYP_ONLY_IF_RE = re.compile(r"\|only if\s+([A-Za-z]+)")
+# Item 895: the bare race/class form `|only Gnome, Rogue` (no `if`; Parser.lua:2351, `params:match("^if%s+")` fails).
+ZYP_BARE_ONLY_RE = re.compile(r"(?:^|\|)\s*only\s+(?!if\s)([^|]*)")
+ZYP_TIP_LINE_RE = re.compile(r"^\|?\s*tip\b")
+CLASS_NAME_BY_UPPER = {name.upper(): name for name in CLASS_IDS}
+
+
+def step_class_words(line):
+    """The class names a line locks its step block to: `|only if <Class>` (first word, as always) and a bare
+    `|only <Class>[, <Class>...]` whose entries are all one class word (a race, faction, pair or negation locks no
+    class). A bare `|only` on a `|tip` line is not counted: the addon drops only the tip for the other classes."""
+    out = [c for c in ZYP_ONLY_IF_RE.findall(line) if c in CLASS_IDS]
+    if not ZYP_TIP_LINE_RE.match(line):
+        for text in ZYP_BARE_ONLY_RE.findall(line):
+            names = {CLASS_NAME_BY_UPPER.get(e.upper()) for e in re.split(r"\s*,\s*", text.strip())}
+            if len(names) == 1 and None not in names:
+                out.append(names.pop())
+    return out
+
+
 ZYP_RACECLASS_POS_RE = re.compile(r"(?<!not )raceclass\(\s*'([A-Za-z]+)'\s*\)")
 
 
@@ -3404,6 +3422,59 @@ COND_TOKEN_RE = re.compile(
 # pipe-less form only, which matched 1 of the 5128 such lines in the leveling guides.
 ZYP_STANDALONE_ONLY_RE = re.compile(r"^\|?\s*only if\s+([^|]+?)\s*$")
 ZYP_INLINE_COND_RE = re.compile(r"\|\s*(only if|complete)\s+([^|]*)")
+# Item 895: a line that is only `|only <race/class list>` gates the step (step.requirement); the same chunk after a
+# goal drops the goal line for a player the list does not match (Parser.lua:2366). `(?!if\s)` keeps `only if <expr>`
+# out, and `only ifnot ...` / `only of ...` / `only not ...` (no `if` + whitespace) stay bare, which never match.
+ZYP_STANDALONE_BARE_ONLY_RE = re.compile(r"^\|?\s*only\s+(?!if\s)([^|]+?)\s*$")
+# ZGV:RaceClassMatch (ZygorGuidesViewer.lua:3108) compares an upper-cased entry with the player's race token
+# (UnitRace's second return), class token, faction group or `RACE CLASS`; these are the race tokens (not the `if`
+# expression's aliases, so `Earthen` or `DIDwarf` never match a bare entry).
+BARE_RACE_TOKENS = {
+    "HUMAN": (1,), "ORC": (2,), "DWARF": (3,), "NIGHTELF": (4,), "SCOURGE": (5,), "TAUREN": (6,), "GNOME": (7,),
+    "TROLL": (8,), "GOBLIN": (9,), "BLOODELF": (10,), "DRAENEI": (11,), "WORGEN": (22,), "PANDAREN": (24, 25, 26),
+    "NIGHTBORNE": (27,), "HIGHMOUNTAINTAUREN": (28,), "VOIDELF": (29,), "LIGHTFORGEDDRAENEI": (30,),
+    "ZANDALARITROLL": (31,), "KULTIRAN": (32,), "DARKIRONDWARF": (34,), "VULPERA": (35,), "MAGHARORC": (36,),
+    "MECHAGNOME": (37,), "DRACTHYR": (52, 70), "EARTHENDWARF": (84, 85), "HARANIR": (86, 91),
+}
+
+
+def bare_only_expr(text):
+    """The condition text standing for a bare `|only <list>`: a `bareonly('<list>')` call, which COND_CALLS
+    resolves with ZGV:RaceClassMatch's meaning (so it ANDs with any other `only` text)."""
+    text = text.strip()
+    q = '"' if "'" in text else "'"
+    return "bareonly(%s%s%s)" % (q, text.replace(q, ""), q)
+
+
+def _bare_only(tr, args):
+    """ZGV:RaceClassMatchList of the list: comma entries OR; an entry is a race token, a class token, a faction
+    (ALLIANCE/HORDE; NEUTRAL = the unchosen Pandaren) or `RACE CLASS`, a leading `!` negating it; anything else never
+    matches (a negated one always does)."""
+    nodes = []
+    for entry in re.split(r"\s*,\s*", tr.string(args).strip()):
+        fit = entry.upper()
+        neg = fit.startswith("!")
+        fit = fit[1:] if neg else fit
+        for a, b in (("UNDEAD", "SCOURGE"), ("LFDRAENEI", "LIGHTFORGEDDRAENEI"),
+                     ("HMTAUREN", "HIGHMOUNTAINTAUREN"), ("ZTROLL", "ZANDALARITROLL")):
+            fit = fit.replace(a, b)
+        parts = fit.split(" ")
+        if fit in BARE_RACE_TOKENS:
+            node = _or([_leaf("race", r) for r in BARE_RACE_TOKENS[fit]])
+        elif fit in CLASS_NAME_BY_UPPER:
+            node = _leaf("class", CLASS_IDS[CLASS_NAME_BY_UPPER[fit]])
+        elif fit in ("ALLIANCE", "HORDE"):
+            node = _leaf("faction", COND_FACTIONS[fit.lower()])
+        elif fit == "NEUTRAL":
+            node = _leaf("race", 24)
+        elif len(parts) == 2 and parts[0] in BARE_RACE_TOKENS and parts[1] in CLASS_NAME_BY_UPPER:
+            node = _and([_or([_leaf("race", r) for r in BARE_RACE_TOKENS[parts[0]]]),
+                         _leaf("class", CLASS_IDS[CLASS_NAME_BY_UPPER[parts[1]]])])
+        else:
+            node = False
+        nodes.append(_not(node) if neg else node)
+    return _or(nodes)
+
 ZYP_FUTURE_RE = re.compile(r"\|\s*future\b")
 # Item 934: Zygor's `|havebuff [count ]name##spell` goal (Goal.lua GOALTYPES.havebuff: done when the player has the
 # aura, with `count` applications) and `|petaction N` (fire pet-bar slot N of the unit the player controls; the named
@@ -4270,6 +4341,7 @@ COND_CALLS = {
     "chromietime": _num("chromie_time", "eq", words=COND_CHROMIE, bare=_leaf("chromie_time")),   # :1223
     "unitsex": lambda tr, a: _Num("gender", "eq"),
     "getmoney": lambda tr, a: _Num("money", "level"),                  # _G.GetMoney(): copper carried
+    "bareonly": _bare_only,
     "zgv:raceclassmatch": _raceclass, "raceclassmatch": _raceclass, "raceclass": _raceclass,
     "hasbuff": _aura, "havebuff": _aura,
     "c_unitauras.getplayeraurabyspellid": _aura, "getplayeraurabyspellid": _aura,
@@ -4435,7 +4507,7 @@ def _and_text(exprs):
 
 # A line that is not a goal of its own (Goal.lua numbers goals; these set up the step instead).
 ZYP_NON_GOAL_RE = re.compile(
-    r"^(\||only if\b|label\b|next\b|step\b|stickystart\b|stickystop\b|sticky\b|stickyif\b|condition_|"
+    r"^(\||only\b|label\b|next\b|step\b|stickystart\b|stickystop\b|sticky\b|stickyif\b|condition_|"
     r"leechsteps|title\b|map\b|path\b)")
 # `|sticky`, `|sticky saved`, `|sticky only` (Parser.lua:2121-2147, :2420); not `stickystart`.
 ZYP_STICKY_RE = re.compile(r"\|\s*sticky(?![A-Za-z0-9_])")
@@ -4522,7 +4594,8 @@ def line_conditions(line, block_only=(), ctx=None, only=None, extra_complete=())
     own = []
     for role, expr in ZYP_INLINE_COND_RE.findall(line):
         (own if role == "only if" else complete).append(expr.strip())
-    only = list(block_only) + (own if only is None else only)
+    own_bare = [bare_only_expr(t) for t in ZYP_BARE_ONLY_RE.findall(line)]       # item 895
+    only = list(block_only) + (own if only is None else only) + own_bare
     future = ZYP_FUTURE_RE.search(line) is not None
     rows = []
     for role, exprs in (("only", [e for e in only if e]), ("complete", [e for e in complete if e])):
