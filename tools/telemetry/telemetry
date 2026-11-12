@@ -274,10 +274,23 @@ def run_filter(run, col="run_id"):
 
 
 @command
+@click.option("--by-label", is_flag=True,
+              help="One row per run label (`.bots eventlog label`; blank = unlabelled): runs, first/last run id, distinct builds, events.")
 @click.pass_context
-def runs(ctx):
+def runs(ctx, by_label):
     """One row per server start in the file."""
     db = ctx.obj["db"]
+    if by_label:
+        rows = [dict(label=r["label"], runs=r["runs"], first_run=r["a"], last_run=r["z"], builds=r["builds"],
+                     events=r["n"])
+                for r in db.q("SELECT COALESCE(run.label, '') AS label, count(*) AS runs, min(run.run_id) AS a,"
+                              " max(run.run_id) AS z, count(DISTINCT run.build) AS builds,"
+                              " sum((SELECT count(*) FROM event e WHERE e.run_id = run.run_id)) AS n"
+                              " FROM run GROUP BY COALESCE(run.label, '') ORDER BY min(run.run_id)")]
+        emit(ctx, [("label", "label"), ("runs", "runs"), ("first run", "first_run"), ("last run", "last_run"),
+                   ("builds", "builds"), ("events", "events")], rows,
+             footer=[f"(the rows: telemetry {db.target} runs; file {db.path})"])
+        return
     rows = [dict(run=r["run_id"], started=db.ts(r["started_ms"]), build=r["build"], label=r["label"] or "",
                  events=r["n"])
             for r in db.q("SELECT run.*, (SELECT count(*) FROM event e WHERE e.run_id = run.run_id) AS n"
