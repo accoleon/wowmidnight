@@ -8,6 +8,7 @@
 - [Client slice input and rendering](#client-slice-input-and-rendering) · [Bot sessions and packet noise](#bot-sessions-and-packet-noise) · [Extraction masks and tile ids](#extraction-masks-and-tile-ids) · [Bots as saved characters](#bots-as-saved-characters)
 - [Log-reading guardrails and work.sh integration](#log-reading-guardrails-and-worksh-integration) · [Slice test diagnostics](#slice-test-diagnostics)
 - [Tool authoring in .pi and stub hosts](#tool-authoring-in-pi-and-stub-hosts) · [Bot travel router and TC map lookups](#bot-travel-router-and-tc-map-lookups)
+- [SmartAI data](#smartai-data)
 
 Each trap is a rule, the symptom that betrays it, and the oracle that tells. Read the ones for the
 subsystem you are about to touch, and add one when you find a new class.
@@ -320,3 +321,12 @@ The framework's keys live in `configs/bots.d/bots.conf`, loaded through `--confi
 - **`DB2Manager::GetUiMapPosition` with a real `areaId` returns the continent, not the zone**: an
   `AreaID`-0 assignment outranks the matching one, and the lookup does not fail, so a fallback never
   runs. Pass `areaId 0`, as `TaxiPathGraph` does.
+
+## SmartAI data
+
+- **A SmartAI timer that must run out of combat is `event_type` 60 (`SMART_EVENT_UPDATE`) or 1
+  (`SMART_EVENT_UPDATE_OOC`) with a non-zero repeat.** `event_type` 0 is `SMART_EVENT_UPDATE_IC` and never
+  fires on an unengaged creature (`SmartScript.cpp` `UpdateTimer`); a 0/0 repeat is forced
+  `NOT_REPEATABLE` and fires once at spawn, with `Missing Repeat flag` in `DBErrors.log`
+  (`SmartScriptMgr.cpp` `LoadSmartAIFromDB`). Any SmartAI timer runs only while a player or active object
+  is within grid activation range of the creature (`Map::Update`).

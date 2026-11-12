@@ -8,7 +8,7 @@ signal to guard and stays prose (`advisory`), and which is kept only for the rec
 Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-token view is `/traps`);
 `show` slices one record's narrative section out of `traps.md`, so the narrative is read on demand.
 
-77 records: 11 guard, 46 advisory, 20 enforced.
+78 records: 11 guard, 47 advisory, 20 enforced.
 
 | trap | section | enforcement | guard | test |
 |---|---|---|---|---|
@@ -86,6 +86,7 @@ Query it with `tools/traps/traps list|search|show <id>|vocab` (the human's zero-
 | `client-image-bakes-the-entrypoint` | Slice test diagnostics | advisory | — | — |
 | `staging-item-bag-slot-shirt` | Slice test diagnostics | advisory | — | — |
 | `tc-log-trace-compiled-out` | Slice test diagnostics | advisory | — | — |
+| `smartai-ooc-timer-event-type` | SmartAI data | advisory | — | — |
 | `migration-retirement-home` | SQL migration ids, streams and re-apply rules | advisory | — | — |
 | `stub-maxbuffer` | Tool authoring in .pi and stub hosts | advisory | — | — |
 | `tool-module-in-lib` | Tool authoring in .pi and stub hosts | advisory | — | — |
