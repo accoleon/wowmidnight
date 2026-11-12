@@ -817,7 +817,7 @@ no published ports. Manage it with \`./stack.sh\` from the repo root; the subage
 EOF
     # The run that created it (no runtime cap, so its age says nothing): the Claude Code session this
     # call descends from; the stale sweep keeps the stack while that process lives.
-    local run_pid; run_pid="$(claude_ancestor)"
+    local run_pid; run_pid="$(claude_ancestor || true)"
     [ -n "$run_pid" ] && printf '%s\n' "$run_pid" > "$dir/.run"
 
     if [ "$no_start" = 1 ]; then
