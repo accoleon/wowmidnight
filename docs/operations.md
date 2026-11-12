@@ -170,9 +170,9 @@ items through the roadmap's transit) and its guard backend `framework/work.sh in
 `landing.lock.holder`). A manual landing blocks, printing `waiting for the landing lock (held by pid P: <what>)`;
 `--no-wait` exits 3. Approved heads go through `roadmap queue add N`, run by the session that reviewed the item once the user answered
 `Approve…` (the PreToolUse hook refuses it otherwise; a held, stopped, clean slice stack is replayed as is - no reap first) (nothing is
-enqueued automatically; an item still at `ready-for-review` is refused); `queue add` is a client of the one queue daemon
+enqueued automatically); `queue add` is a client of the one queue daemon
 (`tools/queue/drain serve`: an abstract unix socket; `add` starts it detached when none listens, it runs the
-gate - review, tip, a slice head's integration guards - synchronously, lands batches until nothing is
+gate - branch, tip, a slice head's integration guards - synchronously, lands batches until nothing is
 queued and exits 120 s later; its output is `$RUNTIME_ROOT/queue/daemon.log`, `drain status` says whether it is up).
 One batch: integrate every queued head in order (a conflict fails only that head), ONE build + promote for the
 batch (a build failure bisects the batch), `:local` tagged `:prev` first and retagged + `bots` reset to the recorded

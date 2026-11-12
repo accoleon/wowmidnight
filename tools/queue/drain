@@ -5,9 +5,9 @@
 # ///
 """drain - the local merge queue's zero-token drainer (roadmap item 720).
 
-`roadmap queue add N` (run by the reviewing session; nothing is enqueued automatically) is a client of ONE queue daemon,
+`roadmap queue add N` (run by the session that claimed and reviewed the item; nothing is enqueued automatically) is a client of ONE queue daemon,
 `drain serve` (item 736): the CLI connects to its abstract unix socket, starting it detached when none is listening. The
-daemon runs the gate (`roadmap queue add --direct`: review, branch, and a slice head's integration guards)
+daemon runs the gate (`roadmap queue add --direct`: branch, tip, and a slice head's integration guards)
 and inserts the row - one writer - so a refusal comes back to the CLI synchronously. It then lands batches until no
 row is `queued` and exits after WOW_QUEUE_GRACE (120 s) with nothing queued, so the next `add` runs current code.
 Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `framework/work integrate|promote` and
@@ -16,7 +16,7 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
   0. fails any head still `landing` (its lander died: under the lock nobody else is landing it);
   1. takes every `queued` head in queue order; a slice head is replayed onto `bots` (`work integrate <branch>`), a
      tooling head is merged into main and its worktree removed (`isolate remove`, no promote);
-  2. a replay conflict fails that head only (log saved, item back to ready-for-review, `bots` restored to before it);
+  2. a replay conflict fails that head only (log saved, item back to in-progress, `bots` restored to before it);
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
@@ -167,7 +167,7 @@ class Drain:
         self.head_log(num, extra)
         self.rm("queue", "set", str(num), "--state", "failed", "--note", reason[:300])
         self.rm("transit", "end", str(num), "--fail")
-        self.rm("record", str(num), "--lifecycle", "ready-for-review", "--note", f"queue: {reason}"[:300])
+        self.rm("record", str(num), "--lifecycle", "in-progress", "--note", f"queue: {reason}"[:300])
         self.notify(num, "failed")
 
     def land_head(self, h, evidence):

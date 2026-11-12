@@ -45,16 +45,15 @@ and it can never be another item's number.
 `roadmap vocab` prints the enums.
 
 **The work stages are lifecycles** (several Claude sessions coordinate through the
-roadmap, so it shows what is in flight and nobody stomps on it). The tools move an item; any session may:
+roadmap, so it shows what is in flight and nobody stomps on it). The flow is
+`open -> in-progress -> integrating -> integrated -> promoting -> delivered|verifying -> verified`. The session that
+claims an item scopes it, runs its slice or tooling work as in-session Agent-tool calls, reviews and lands it; nothing
+is dispatched and nothing is stored as a brief. The tools move an item; any session may:
 
 | lifecycle | set by | means |
 |---|---|---|
-| `open` | `add`; `dispatch clear` / a new brief rev on an un-launched ready item | nobody is on it |
-| `in-progress` | the prompt hook on `work on N` (from `open`) | a session is building it by hand |
-| `ready-for-dispatch` | `dispatch ready N` (passing brief) | the user can `/dispatch N` |
-| `running` | `dispatch launch` | a background run owns the item and its worktree |
-| `ready-for-review` | `dispatch end` (ok **or** failed), or a read finding the run's pid gone | the run handed back |
-| `reviewing` | the prompt hook on `work on N` (from `ready-for-review`) | a session is reviewing the hand-back |
+| `open` | `add`; `verify N --fail` | nobody is on it |
+| `in-progress` | `prompt-context` on a prompt saying `work on N` (from `open`); the queue drainer when a head fails to land | a session holds it: it scopes, runs, reviews and lands it |
 | `integrating` | `framework integration integrate --item N` while it runs | held by that process (`item_transit`) |
 | `integrated` | the same command, on success | on the `bots` branch, not live |
 | `promoting` | `framework promotion promote --item N` while it runs | held by that process |
@@ -124,8 +123,14 @@ needs an ordering flag. All three refuse **before** the master
 is written if the change would introduce new `check` findings. Nothing is committed: the master is not in git
 (`$RUNTIME_ROOT/roadmap/items.sqlite`, `roadmap --where`); every write logs one `item_events` row
 per changed field (`roadmap log N`), the hourly `roadmap backup` timer keeps 48 hourly + 14 daily copies
-(`roadmap restore <stamp>`), and a linked worktree may write only `dispatch end`, `run add` and
-`brief set --source handback`.
+(`roadmap restore <stamp>`), and a linked worktree may write only `run add` and `run acceptance`.
+
+**The prompt hook.** `roadmap prompt-context` is the UserPromptSubmit hook: it reads the hook's stdin JSON
+(`{"prompt": …}`) and, when the prompt names exactly one open item (`item N`, `#N`, `work on N`; a bare number never
+counts), prints one line `[roadmap] item N: lifecycle L…`. A prompt saying `work on N` claims an `open` item
+(`open -> in-progress (claimed for this session)`); an item already `in-progress`, `integrating` or `promoting`
+prints the `held` notice (another session holds it unless this one took it: ask the user before touching it); an
+`integrated` item names the promote command. It prints nothing for any other prompt and never fails.
 
 ## Checking
 
@@ -188,11 +193,13 @@ phase, so both cost and duration are visible per phase.
 line (import seeds it), so a mutation's dump diff is still its own line. `import` reads them back and
 refuses a run on a missing item, a bad closed value or an inconsistent duration.
 
-**`item_briefs`** — the versioned task text a delegated run reads: `num` (FK), `rev`
-(1..n per item, a `set` is max+1), `body` (markdown), `created_at`, `source` (`main` | `handback` | …);
-primary key `(num, rev)`. `dump` emits `{"kind":"brief",…}` lines after the rates, `import` reads them back,
-`check` refuses a brief on a missing item or a rev gap. `roadmap brief show|set|edit|log <num>`;
-`delegate --route claude --item N` refuses an item with no brief.
+**`item_acceptance`** — one row per run's acceptance result: `id` (append order), `num` (FK), `at` (UTC),
+`acceptance` (`pass` | `fail` | `not-run`, a `CHECK`), `source` (who reported it: the SubagentStop hook with the
+run's id, or `manual`). `roadmap run acceptance N pass|fail|not-run [--source S]` appends a row (a linked worktree
+may); nothing updates or deletes one. `roadmap run status N [--json]` prints `runs` (the item's `item_runs` rows of
+phase `run`) and `last_acceptance` (the newest row, `{num, at, acceptance, source}`, or `null` when there is none);
+the PreToolUse approval guard on `queue add` reads it. `dump` emits `{"kind":"acceptance",…}` lines in append order,
+`import` reads them back.
 
 **`item_run_models`** — the per-model split of one run: `run_id` (FK
 to `item_runs.id`, cascade), `model_id`, `input_tokens`, `output_tokens`, `cache_read`, `cache_create`, `usd_api`
@@ -206,24 +213,9 @@ output first; `id` is never dumped). `roadmap run add --model-id/--cache-read/--
 <json>` writes them; `roadmap run backfill-models [<num>] [--dry-run]` fills rows that have no split from the
 transcripts still on disk (idempotent).
 
-**`item_dispatch`** — the CURRENT dispatch state of an item, one row per item beside (never
-inside) the lifecycle: `num` (PK, FK), `state` (`ready` | `running` | `review` | `failed`), `brief_rev` (the rev it
-was readied at), `agent` (`wow_tooling` | `wow_slice`), `model`, `pid` / `pid_start` (field 22 of `/proc/<pid>/stat`),
-`log`, `worktree`, `ready_at` / `started_at` / `ended_at` (UTC), `exit_code`, `error`, `usage_reading` (the
-`usage now` line at ready time), `effort` (`low` | `medium` | `high` | `xhigh` | `max`; NULL or empty = none; `dispatch launch` passes it to `delegate --effort`, which starts the run's `claude` with `--effort`). Transitions: `dispatch ready N --agent A --model M [--effort L]` (non-terminal item with a brief,
-no dependency still open; from `failed` only after a new non-`handback` brief rev) -> `ready`; **run gate**: `roadmap run status N [--json]` prints `runs` (the item's `delegate:` run rows + unpaired `wow_*` `mark:` rows), `last_acceptance` (the newest `handback` rev's `acceptance: pass|fail|not-run` line; missing = `not-run`), `nonpass_since_reset` and `locked`. Each run pairs with the first `handback` rev saved at or after its start; no rev or no `acceptance: pass` = non-pass. The count resets at a pass or at a brief rev whose `## Root cause` section is new or changed; `nonpass_since_reset >= 2` locks. `dispatch ready` with `runs >= 1` needs a `## Prior run` section citing a hand-back rev's timestamp (`YYYY-MM-DDTHH:MM`), and a locked item is refused (`item N locked: K non-pass runs since …`) until a new `## Root cause` (what failed, the evidence line, why the next run differs) is written; `dispatch ready --force` skips only the lock (never `## Prior run`) and is the user's, via `! <command>` (the hook refuses it from the model). `dispatch launch --force` stays the quota gate only. delegate kills a run idle for 10 min (`--idle-min`) and appends a `## Run timeline` to the hand-back. a `brief set|edit` on a `ready`
-item deletes the row; `dispatch launch N [--force]` (the human's `/dispatch N`; refused unless `ready` at the
-current rev, with 3 rows already `running`, while a `depends_on` item is not
-terminal (`waits on #N (open)`; `--force` does not lift it), or when `usage route --json` says `deepseek` and not `--force`) ->
-`running` with a detached `delegate --route claude` (launch re-runs `ready`'s brief and vplan gates first and refuses with their findings; delegate's early refusals call `dispatch end --exit 2 --error <reason>`; a pid-gone row appends the last line of its log; a linked worktree's snapshot copy is never reconciled and never pops) (wow_tooling in `.claude/worktrees/i<N>` on `tooling/i<N>`);
-`delegate` calls `dispatch end N --exit CODE` when the run ends -> `review` (0) | `failed`, with a `notify-send`
-popup; every read (`dispatch status`, `launch`, `list`, `prompt-context`) turns a `running` row whose pid is gone
-into `failed` (`run process gone (pid N)`; a read that cannot write shows `failed?`); `dispatch clear N` drops the
-row after the review is integrated and recorded. `dispatch status --line` is the status-line form
-(`run:N review:M failed:K`); `dispatch prompt-context` is the UserPromptSubmit hook line. `dump` emits
-`{"kind":"dispatch",…}` lines after the briefs. Each transition also moves the item's lifecycle
-(ready -> `ready-for-dispatch`, launch -> `running`, review|failed -> `ready-for-review`), so `list` shows the
-stage in the status cell; `--fields …,dispatch` still prints the row's own state.
+**`item_briefs`, `item_dispatch`** — history tables that no verb writes: stored task briefs and background-run
+states. `dump` emits their rows (`{"kind":"brief",…}`, `{"kind":"dispatch",…}`), `import` reads them back, and
+`check` refuses a brief row on a missing item or with a rev gap.
 
 **`item_transit`** — the items an integrate/promote holds: `num` (PK), `lifecycle`
 (`integrating` | `promoting`), `prev` (restored on failure), `pid` / `pid_start`, `started_at`. `roadmap transit
@@ -239,14 +231,15 @@ the framework clone, `tooling` = a `.claude/worktrees` branch), `branch`, `sha` 
 (path), `updated_at`, `note`. States: `queued` -> `landing` (a drain took it) -> `landed` | `failed`; `dropped` =
 withdrawn. Operational state: no foreign key, kept by `import`, not dumped. Verbs: `roadmap queue add N [--sha S]
 [--kind K] [--branch B] [--auto]` (the **mechanical approval gate**, exit 2 + one line on refusal: the user's review
-decides, so the run's `acceptance:` line and `run status` are not gates); the branch exists and its tip is `--sha`/the current tip,
-the item is past review (not `ready-for-dispatch`/`running`/`ready-for-review` - a dispatched run
-is reviewed before it can land), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
+decides - the PreToolUse hook checks their approval and reads `run status`'s `last_acceptance` - so the CLI gate does
+not read the acceptance rows; any lifecycle the claiming session holds, `in-progress` included, may be queued); the
+branch exists and its tip is `--sha`/the current tip (without `--kind`/`--branch` the head is whichever of
+`tooling/iN` in the main checkout and `slice/iN` in the framework clone exists; both existing is refused), a slice head passes the integration guards (`framework/lib/guards.mjs integration --targets --branches slice/iN`, what
 `tools/framework/framework integration integrate` runs through its backend `framework/work.sh integrate`), and for `--auto` the latest vplan verdict is `auto`; the gate and the insert run in
 the queue daemon, `tools/queue/drain serve`, which `add` starts when none is listening, so a refusal is the CLI's exit 2),
 `queue status
-[--all] [--json]` (+ the daemon's state), `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). `dispatch end`
-never enqueues: the reviewing session's `queue add` records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item). `tools/queue/drain` lands the queue (`docs/operations.md`).
+[--all] [--json]` (+ the daemon's state), `queue log N`, `queue drop N`, and `queue set N ...` (the drainer's writer). Nothing
+enqueues by itself: the claiming session's `queue add`, after its review, records the user's approval (an `Approve…` answer to an AskUserQuestion naming the item). `tools/queue/drain` lands the queue (`docs/operations.md`).
 
 **`item_verify_plans`** — the
 live-verification plan: `num`, `rev` (max+1, PK with num), `verdict` (`auto` = an agent verifies alone: status,
@@ -259,13 +252,16 @@ one without a plan lands straight to `verified`. Written in the grilling with
 `Expected: …` text - checked with the queue drainer's own parser, `tools/lib/vplan_steps.py`, which runs each step's
 first command and judges its output against that step's expected text alone - a step past its 600 s timeout fails,
 a nonzero exit goes to the judge with its exit code, and only an exit-0 step's own output is matched against the
-expected backtick spans; the live watch is not a step, the drainer runs it before the plan); `dispatch ready` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
-The dispatched run's fixed prompt names `vplan show N`, so the slice proves the same expected output.
+expected backtick spans; the live watch is not a step, the drainer runs it before the plan); `queue add` refuses a plan that fails it. `vplan show [--rev R]`, `vplan log` (revs + attempts).
+A slice run's brief names `vplan show N`, so the slice proves the same expected output.
 **`item_verify_runs`** — one row per attempt: `num`, `at`, `result` (`pass` | `fail`), `runner` (`auto` |
 `user`), `plan_rev`, `evidence`; written by every `verify`. Both dump as `{"kind":"vplan",…}` / `{"kind":"vrun",…}`.
 
 **Migration.** An older-schema master still reads; its first write (or `roadmap migrate`) upgrades it in
-place.
+place, in one transaction (a failure leaves the master unchanged). A stored lifecycle outside the closed set maps onto
+the stage it is now: `ready-for-dispatch` → `open`; `running`, `ready-for-review` and `reviewing` → `in-progress` (an
+`item_transit` row's `prev` maps the same way). The `items` table is rebuilt with the current `CHECK`, and its
+triggers are re-created unchanged. An upgraded master upgrades no further, so a repeated `migrate` changes nothing.
 
 **Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
 is automatic for every delegated run: `delegate --item N` and the PreToolUse hook on an Agent call naming
@@ -286,6 +282,4 @@ writes the pi run itself. Both are fail-soft.
 
 **Backfill.** `roadmap backfill-runs` (dry run; `--apply` writes) parses the `pro 5h a→b% wk c→d%
 [(run …, after …)] [[mark T]]` segments of every `delivered` field (no mark: the item date at T00:00Z, noted
-`time unknown`) and the pi sessions under `~/.pi/agent/sessions/*wowmidnight*/`. A session is attached to an
-item only when its first user message names exactly one existing item (`item N`, `roadmap N`, `work on N`,
-`#N`); the rest are listed, never guessed.
+`time unknown`).

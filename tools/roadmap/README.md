@@ -22,7 +22,7 @@ tools/roadmap/roadmap show 417             # one record by number (a legacy alia
 tools/roadmap/roadmap show 234 --fields what,delivered
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor" --priority 2 --depends-on 375   # mint an item
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "<what shipped>"
-tools/roadmap/roadmap record 234 --lifecycle reviewing  # edit ONE record's fields
+tools/roadmap/roadmap record 234 --lifecycle in-progress  # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
 tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on 12 and 40, not on 7
 tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan
@@ -48,8 +48,8 @@ locking, 10 s busy timeout) that appends one `item_events` row per changed field
 `$RUNTIME_ROOT/roadmap/backups/items-<UTC stamp>.sqlite` and prunes to the newest 48 + the newest of each of the
 newest 14 UTC days; `backup --install|--uninstall|--status` drives the hourly `wow-roadmap-backup.timer`
 (`tools/roadmap/systemd/`, copied with the main checkout's path). `roadmap restore <stamp> [--dry-run]` backs up
-the current master first, refuses while a dispatch runs, and carries the later events over. From a linked
-worktree only `dispatch end`, `run add` and `brief set --source handback` may write (exit 2 otherwise);
+the current master first and carries the later events over. From a linked
+worktree only `run add` and `run acceptance` may write (exit 2 otherwise);
 an explicit fixture master bypasses the gate. `roadmap relocate` moves a tracked master and `bots.bundle` from the main checkout into the runtime dir.
 
 ## Reading output: `--fields`, `--brief`, `--width`, `--json`
@@ -128,33 +128,27 @@ Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*
 ```bash
 tools/roadmap/roadmap run add 423 --phase run --route deepseek --model deepseek-flash --agent wow_tooling --started <utc-ts> --ended <utc-ts> --usd 0.03 --calls 80
 tools/roadmap/roadmap run list 423         # the rows (all items without a number)
-tools/roadmap/roadmap run status 423       # run count, last acceptance, the run lock (read-only, --json)
+tools/roadmap/roadmap run acceptance 423 pass --source manual   # append the run's acceptance (pass|fail|not-run)
+tools/roadmap/roadmap run status 423       # run count + the newest acceptance row (read-only, --json)
 tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, quota points, usd_amortized, $/h
 tools/roadmap/roadmap cost --by-route      # route_cost per route+phase (add a number for one item)
 tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase
 tools/roadmap/roadmap rate list            # pro_usd_per_month, weeks_per_month
 tools/roadmap/roadmap rate set pro_usd_per_month 100
-tools/roadmap/roadmap backfill-runs        # dry run: rows from `pro …` segments and pi sessions; --apply writes
-tools/roadmap/roadmap migrate              # schema 2-7 -> 8 (any write does this itself)
+tools/roadmap/roadmap backfill-runs        # dry run: rows from the delivered fields' `pro …` segments; --apply writes
+tools/roadmap/roadmap migrate              # an older schema -> the current one, in one transaction (any write does this itself)
 ```
 
-## Briefs
+## Claims, acceptance, transit
 
-`item_briefs` holds the versioned task text a delegated run reads. `roadmap brief set N --file F|-
-[--source S]` saves a new rev, `show N [--rev R] [--json]`, `edit N` ($EDITOR), `log N`, and
-`check N [--file F]` - the hard gate (exit 1) for `## Goal`, `## Files`, `## Acceptance` (a command and
-"expected") and `## Do not touch`; warnings for no `## Source map` / `## Prior evidence`.
-`tools/delegate/delegate --route claude --item N <agent>` runs the gate, then a background `claude -p`
-that reads the brief and writes a hand-back rev (`--source handback`).
-
-## Dispatch
-
-`item_dispatch` is the fire-and-forget state beside the lifecycle (`docs/roadmap-format.md`). The commands:
-`dispatch ready N --agent {wow_tooling,wow_slice} --model M [--effort {low,medium,high,xhigh,max}]` (needs a passing brief; the effort reaches the run's `claude --effort` at launch), `dispatch status [N] [--json|--line]`,
-`dispatch launch N [--force]` (what the human's `/dispatch N` runs; detached, returns at once), `dispatch end N --exit CODE
-[--error T]` (called by `delegate`), `dispatch clear N`, `dispatch prompt-context` (the UserPromptSubmit hook line).
-Each transition also moves the lifecycle; `--fields …,dispatch` prints the row's state.
-`transit begin|end|status` (`item_transit`) holds integrating/promoting for `tools/framework/framework … --item N`. Test overrides: `WOW_DISPATCH_DELEGATE`, `WOW_USAGE_CMD`, `WOW_NOTIFY_CMD`, `WOW_STATE_DIR`.
+The session that claims an item scopes, runs (in-session Agent-tool calls), reviews and lands it; nothing is
+dispatched and nothing is stored as a brief. `prompt-context` is the UserPromptSubmit hook: stdin JSON
+`{"prompt": …}`, one `[roadmap] item N: lifecycle …` line when the prompt names exactly one open item, and a prompt
+saying `work on N` claims an `open` item (`open -> in-progress`); a held item prints the `held` notice.
+`run acceptance N pass|fail|not-run [--source S]` appends an `item_acceptance` row (the SubagentStop hook calls it);
+`run status N [--json]` is `{runs, last_acceptance}` (the newest row, or `null`). `item_briefs` and `item_dispatch`
+are history tables no verb writes; `dump` still prints them.
+`transit begin|end|status` (`item_transit`) holds integrating/promoting for `tools/framework/framework … --item N`. Test overrides: `WOW_USAGE_CMD`, `WOW_STATE_DIR`, `WOW_REFRESH_CMD`.
 
 every `record` mirrors an open `usage mark` into the item's `run` + `orchestration` rows;
-`delegate --item N` writes the pi run. A repeated source rewrites its row, so both are idempotent.
+`delegate --item N` writes its own run row. A repeated source rewrites its row, so both are idempotent.
