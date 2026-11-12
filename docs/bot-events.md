@@ -11,10 +11,13 @@ moved to it; Bots.log keeps the lines not moved yet.
 | live | `logs/worldserver/bots-events.sqlite` |
 | slice | `stacks/active/<slice>/logs/worldserver/bots-events.sqlite` |
 
-`Bot.EventLog.Level` (0 = off) and `Bot.EventLog.File` (`tools/bot-config/wow-bot-config show <Key>`). The file
+`Bot.EventLog.Level` (0 = off), `Bot.EventLog.File`, `Bot.EventLog.MaxAgeDays` (default 7; 0 = never rotate for
+age) and `Bot.EventLog.KeepFiles` (default 4; 0 = never remove a set-aside file)
+(`tools/bot-config/wow-bot-config show <Key>`). The file
 is a debugging record, not world state: the binary creates its tables, and a file written under another schema
 version (`PRAGMA user_version`, `BotEventLog::SCHEMA_VERSION`) is renamed `<file>.v<old>.<UTC stamp>` and a new
-one started. A slice's file goes with the slice.
+one started; so is a file whose first run is older than `MaxAgeDays`, at startup. Startup then removes all but the
+newest `KeepFiles` set-aside files. A slice's file goes with the slice.
 
 ## Tables
 

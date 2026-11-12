@@ -25,8 +25,11 @@ built is a roadmap item that points at its section here (`tools/roadmap/roadmap 
 - A debugging record, not world state: the binary creates its tables. `SCHEMA_VERSION` (`PRAGMA user_version`)
   changes with the tables or with the meaning of an existing field; a new event or payload field keeps it. A file
   written under another version is renamed `<file>.v<old>.<UTC stamp>` and a new one started.
-- Live also starts a new file when the current one is older than an age limit, and keeps a fixed number of old
-  files; both values are set from measured live size.
+- At startup a file at the current version whose first run (`MIN(run.started_ms)`) is older than
+  `Bot.EventLog.MaxAgeDays` (default 7; 0 = never) is renamed the same way and a new one started; a file with no
+  `run` row is never past the limit. Then, on every start, only the newest `Bot.EventLog.KeepFiles` (default 4;
+  0 = keep all) set-aside files by stamp stay, each removed with its `-wal`/`-shm`; a schema-version aside counts
+  like an age aside. The defaults hold about a week of runs per file (0.8-1.2 GB) and about five weeks of history.
 - Concurrency: map threads and the world thread only append to an in-memory queue under a mutex; one writer thread
   owns the only connection and inserts a batch every 250 ms in one transaction (WAL, `synchronous=NORMAL`). The
   queue is bounded; a dropped event is counted and the count is written as `Debug.eventlog.dropped`.
