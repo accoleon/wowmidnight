@@ -66,8 +66,8 @@ def test_prompt_context_is_silent_when_the_prompt_names_no_item(master, cli, mon
 def test_work_on_n_claims_an_open_item_once(master, root, cli, monkeypatch):
     master([rec(500)])
     prompt(monkeypatch, "work on 500")
-    assert cli("prompt-context")[1] == ("[roadmap] item 500: lifecycle open -> in-progress (claimed for this "
-                                        "session)\n")
+    assert json.loads(cli("prompt-context")[1])["hookSpecificOutput"]["additionalContext"] == (
+        "[roadmap] item 500: lifecycle open -> in-progress (claimed for this session)")
     prompt(monkeypatch, "work on 500")
     assert "lifecycle in-progress (held - unless this session took it" in cli("prompt-context")[1]
     assert lifecycle(root, 500) == "in-progress"
@@ -90,6 +90,52 @@ def test_prompt_context_names_the_next_step_of_a_landing(master, cli, monkeypatc
     prompt(monkeypatch, "item 500")
     out = cli("prompt-context")[1]
     assert want in out and "dispatch" not in out and "brief" not in out
+
+
+def prompt_json(monkeypatch, text, **extra):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"prompt": text, **extra})))
+
+
+def test_work_on_n_sets_the_session_title_on_a_claim(master, root, cli, monkeypatch):
+    master([rec(500, what="Fix   the\nthing")])
+    prompt(monkeypatch, "work on 500")
+    out = json.loads(cli("prompt-context")[1])["hookSpecificOutput"]
+    assert out["hookEventName"] == "UserPromptSubmit"
+    assert out["additionalContext"] == "[roadmap] item 500: lifecycle open -> in-progress (claimed for this session)"
+    assert out["sessionTitle"] == "Item 500: Fix the thing"
+    assert lifecycle(root, 500) == "in-progress"
+
+
+def test_work_on_n_sets_the_session_title_on_an_in_progress_item(master, cli, monkeypatch):
+    master([rec(500, "in-progress", what="Fix it")])
+    prompt(monkeypatch, "working on #500")
+    out = json.loads(cli("prompt-context")[1])["hookSpecificOutput"]
+    assert out["sessionTitle"] == "Item 500: Fix it" and "held" in out["additionalContext"]
+
+
+def test_a_mention_sets_no_session_title(master, cli, monkeypatch):
+    master([rec(500), rec(501, "in-progress")])
+    for text in ("item 500", "#501"):
+        prompt(monkeypatch, text)
+        out = cli("prompt-context")[1]
+        assert out.startswith("[roadmap] item ") and not out.startswith("{")
+
+
+def test_the_session_title_is_cut_at_a_word_boundary_within_60_chars(master, cli, monkeypatch):
+    master([rec(500, what="alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu")])
+    prompt(monkeypatch, "work on 500")
+    title = json.loads(cli("prompt-context")[1])["hookSpecificOutput"]["sessionTitle"]
+    assert title == "Item 500: alpha beta gamma delta epsilon zeta eta theta…" and len(title) <= 60
+    assert rm._session_title(1, "x" * 100) == "Item 1: " + "x" * 51 + "…"
+    assert len(rm._session_title(1, "x" * 100)) == 60
+    assert rm._session_title(1, "a" * 51) == "Item 1: " + "a" * 51
+
+
+def test_an_equal_session_title_is_not_set_again(master, cli, monkeypatch):
+    master([rec(500, "in-progress", what="Fix it")])
+    prompt_json(monkeypatch, "work on 500", session_title="Item 500: Fix it")
+    out = cli("prompt-context")[1]
+    assert out.startswith("[roadmap] item 500: lifecycle in-progress") and "sessionTitle" not in out
 
 
 def test_prompt_context_is_silent_on_garbage(master, cli, monkeypatch):

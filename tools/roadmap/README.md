@@ -144,7 +144,9 @@ tools/roadmap/roadmap migrate              # an older schema -> the current one,
 The session that claims an item scopes, runs (in-session Agent-tool calls), reviews and lands it; nothing is
 dispatched and nothing is stored as a brief. `prompt-context` is the UserPromptSubmit hook: stdin JSON
 `{"prompt": …}`, one `[roadmap] item N: lifecycle …` line when the prompt names exactly one open item, and a prompt
-saying `work on N` claims an `open` item (`open -> in-progress`); a held item prints the `held` notice.
+saying `work on N` claims an `open` item (`open -> in-progress`); a held item prints the `held` notice. A `work on N`
+prompt on an item it claims or that is `in-progress` prints hook JSON instead: that line as `additionalContext` plus
+`sessionTitle` `Item N: <what>` (at most 60 characters), which names the session and its agent-view row.
 `run acceptance N pass|fail|not-run [--source S]` appends an `item_acceptance` row (the SubagentStop hook calls it);
 `run status N [--json]` is `{runs, last_acceptance}` (the newest row, or `null`). `item_briefs` and `item_dispatch`
 are history tables no verb writes; `dump` still prints them.

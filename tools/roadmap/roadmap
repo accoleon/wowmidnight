@@ -59,7 +59,7 @@ Commands:
             (steps, commands, expected, verdict auto|human); an auto item enters `verifying` instead of delivered;
             `verify N --auto|--fail -m` records the attempt
   prompt-context  the UserPromptSubmit hook line (stdin JSON): `[roadmap] item N: …` when the prompt names one open
-            item; `work on N` claims it (open -> in-progress)
+            item; `work on N` claims it (open -> in-progress) and sets the session title `Item N: <what>` (JSON output)
   run       `run add <num> --route R …` / `run list [<num>]` / `run acceptance <num> pass|fail|not-run` /
             `run status <num>`: per-run cost + wall-clock facts (item_runs) and the runs' acceptance (item_acceptance);
             status = run count + the newest acceptance row
@@ -2840,18 +2840,41 @@ def _claim(root, num, lifecycle):
     return to if moved else None
 
 
+def _session_title(num, what, limit=60):
+    """`Item N: <what>`, whitespace collapsed, cut at a word boundary to at most `limit` characters (`…` when cut)."""
+    head = f"Item {num}: "
+    words = " ".join(str(what or "").split())
+    if len(head) + len(words) <= limit:
+        return head + words
+    room = limit - len(head) - 1
+    cut = words[:room]
+    if words[room] != " " and " " in cut:    # mid-word: back up to the last whole word
+        cut = cut.rsplit(" ", 1)[0]
+    return head + cut.rstrip() + "…"
+
+
 def _prompt_context(root):
-    """The one-line `[roadmap] item N: …` context for a prompt that names exactly one open item; "" otherwise."""
+    """(line, title): the `[roadmap] item N: …` context line for a prompt that names exactly one open item, and the
+    session title for a `work on N` prompt on an item it claims or that is in-progress; "" for each when absent."""
     try:
-        text = json.loads(sys.stdin.read()).get("prompt") or ""
+        data = json.loads(sys.stdin.read())
+        text = data.get("prompt") or ""
+        current = data.get("session_title")
     except (ValueError, AttributeError):
-        return ""
+        return "", ""
     recs = load_master(root)
     num = _prompt_item(text, {r["num"] for r in recs if r["lifecycle"] not in TERMINAL_LIFECYCLES})
     if num is None:
-        return ""
-    lifecycle = next(r["lifecycle"] for r in recs if r["num"] == num)
-    claimed = _claim(root, num, lifecycle) if re.search(rf"\bwork(?:ing)? on\s+#?{num}\b", text, re.I) else None
+        return "", ""
+    rec = next(r for r in recs if r["num"] == num)
+    lifecycle = rec["lifecycle"]
+    work_on = bool(re.search(rf"\bwork(?:ing)? on\s+#?{num}\b", text, re.I))
+    claimed = _claim(root, num, lifecycle) if work_on else None
+    title = ""
+    if work_on and (claimed or lifecycle == "in-progress"):
+        title = _session_title(num, rec.get("what"))
+        if title == current:
+            title = ""
     if claimed:
         line = f"[roadmap] item {num}: lifecycle {lifecycle} -> {claimed} (claimed for this session)"
     elif lifecycle in CLAIMED_LIFECYCLES:
@@ -2861,21 +2884,24 @@ def _prompt_context(root):
         line = f"[roadmap] item {num}: lifecycle {lifecycle}"
     lifecycle = claimed or lifecycle
     if lifecycle in TRANSIT_LIFECYCLES:
-        return line + "; a framework integrate/promote is running on it -> wait; do not integrate or promote it"
-    if lifecycle == "integrated":
-        return line + f"; on the bots branch, not live -> tools/framework/framework promotion promote --item {num}"
-    if lifecycle == "open":
-        return line + f"; a prompt saying `work on {num}` claims it (open -> in-progress)"
-    return line
+        line += "; a framework integrate/promote is running on it -> wait; do not integrate or promote it"
+    elif lifecycle == "integrated":
+        line += f"; on the bots branch, not live -> tools/framework/framework promotion promote --item {num}"
+    elif lifecycle == "open":
+        line += f"; a prompt saying `work on {num}` claims it (open -> in-progress)"
+    return line, title
 
 
 def cmd_prompt_context(args):
     """The UserPromptSubmit hook: never fails, silent on any error."""
     try:
-        line = _prompt_context(_root)
+        line, title = _prompt_context(_root)
     except (Exception, SystemExit):
-        line = ""
-    if line:
+        line, title = "", ""
+    if line and title:
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                                                 "additionalContext": line, "sessionTitle": title}}))
+    elif line:
         print(line)
     return EXIT_OK
 
