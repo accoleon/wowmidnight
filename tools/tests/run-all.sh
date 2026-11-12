@@ -154,7 +154,7 @@ SH_ALL=(
     "python3 tools/tests/mmapbench.py"
     # BotEventLog's table definitions vs SCHEMA_VERSION (item 847) in the trinitycore clone's working tree,
     # unpublished bots commits and slice/* branches. Full tier only: an in-progress slice branch must not
-    # block an unrelated root commit at the pre-commit hook.
+    # block an unrelated root commit at the pre-commit hook (the fast tier runs the --fixtures form).
     "python3 tools/tests/bot-event-log-schema.py"
 )
 BUN_ALL=(
@@ -228,6 +228,8 @@ SH_FAST=(
     "python3 tools/tests/quest-prereqs.py"
     "python3 tools/tests/video-recon.py"
     "python3 tools/tests/mmapbench.py"
+    # The BotEventLog schema guard's fixtures alone: hermetic, no trinitycore clone read (item 847).
+    "python3 tools/tests/bot-event-log-schema.py --fixtures"
 )
 BUN_FAST=(
     tools/framework/tests/wow_prune_slices.ts

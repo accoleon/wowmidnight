@@ -17,7 +17,7 @@ CLAUDE.md | tools/tests/guidance-prose.ts ; @cross
 AGENTS.md | tools/tests/guidance-prose.ts ; @cross
 .claude/skills/* | tools/tests/guidance-prose.ts ; @cross
 tools/tests/guidance-prose.ts | tools/tests/guidance-prose.ts
-tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py ; @cross
+tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py --fixtures ; @cross
 
 tools/roadmap/* | @roadmap-check ; .pi/extensions/tests/roadmap.ts ; @cross
 tools/queue/* | tools/queue/tests/selftest.py ; @cross

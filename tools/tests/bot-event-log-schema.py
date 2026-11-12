@@ -12,9 +12,11 @@ a schema change. Each pair (base, target) fails when the schema differs and SCHE
 
 Pairs checked in the trinitycore clone (absent clone: the fixtures alone run, and say so):
   - the working tree against HEAD             (an uncommitted edit)
-  - `bots` against the published bundle tip   (a commit on `bots` not yet in framework/bots.bundle)
+  - `bots` against the published bundle tip   (a commit on `bots` not yet in framework/bots.bundle;
+                                               the tip and its sync state come from tools/build/release-source.sh)
   - every `slice/*` branch against its merge-base with `bots` (what a landing would bring)
 
+--fixtures runs the fixtures only (hermetic: the commit-hook tier), never the clone's pairs.
 Stdlib only; the fixtures build throwaway git repos under $TMPDIR. Exit 1 on any failure.
 """
 
@@ -26,12 +28,14 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+RELEASE_SOURCE = ROOT / "tools" / "build" / "release-source.sh"
 CPP = "src/server/game/Bots/BotEventLog.cpp"
 HDR = "src/server/game/Bots/BotEventLog.h"
 
 VERSION_RE = re.compile(r"\bSCHEMA_VERSION\s*=\s*(\d+)\s*;")
 # A C/C++ token stream good enough for an initializer of string literals and macro names.
-TOKEN_RE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|[A-Za-z_]\w*|;|.', re.S)
+TOKEN_RE = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|[A-Za-z_]\w*|.', re.S)
+DEFINE_RE = re.compile(r"^\s*#\s*define\s+([A-Za-z_]\w*)\b(.*)$", re.M)
 
 
 class Unreadable(Exception):
@@ -45,20 +49,7 @@ def tokens(text):
 
 def macro_bodies(cpp):
     """#define NAME -> its body (continuation lines joined)."""
-    out = {}
-    lines = cpp.split("\n")
-    i = 0
-    while i < len(lines):
-        m = re.match(r"\s*#\s*define\s+([A-Za-z_]\w*)\b(.*)", lines[i])
-        if m:
-            body = [m.group(2)]
-            while body[-1].rstrip().endswith("\\") and i + 1 < len(lines):
-                body[-1] = body[-1].rstrip()[:-1]
-                i += 1
-                body.append(lines[i])
-            out[m.group(1)] = "\n".join(body)
-        i += 1
-    return out
+    return dict(DEFINE_RE.findall(cpp.replace("\\\n", " ")))
 
 
 def schema_of(cpp):
@@ -66,13 +57,10 @@ def schema_of(cpp):
     m = re.search(r"\bSCHEMA_SQL\s*=", cpp)
     if not m:
         raise Unreadable(f"no SCHEMA_SQL initializer in {CPP}")
-    init = []
-    for t in tokens(cpp[m.end():]):
-        if t == ";":
-            break
-        init.append(t)
-    else:
+    toks = tokens(cpp[m.end():])
+    if ";" not in toks:
         raise Unreadable(f"SCHEMA_SQL in {CPP} has no closing ';'")
+    init = toks[:toks.index(";")]
     if not any(t.startswith('"') and "CREATE" in t for t in init):
         raise Unreadable(f"SCHEMA_SQL in {CPP} has no CREATE statement")
     macros = macro_bodies(cpp)
@@ -110,31 +98,34 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True)
 
 
+def snapshot(read):
+    """{cpp, hdr} via read(path) -> text or None; None when either file is missing."""
+    snap = {key: read(path) for key, path in (("cpp", CPP), ("hdr", HDR))}
+    return None if None in snap.values() else snap
+
+
 def at_rev(repo, rev):
-    """{cpp, hdr} at a commit, or None when the files do not exist there."""
-    snap = {}
-    for key, path in (("cpp", CPP), ("hdr", HDR)):
+    def read(path):
         r = git(repo, "show", f"{rev}:{path}")
-        if r.returncode != 0:
-            return None
-        snap[key] = r.stdout
-    return snap
+        return r.stdout if r.returncode == 0 else None
+    return snapshot(read)
 
 
 def in_tree(repo):
-    cpp, hdr = Path(repo, CPP), Path(repo, HDR)
-    if not (cpp.is_file() and hdr.is_file()):
-        return None
-    return {"cpp": cpp.read_text(), "hdr": hdr.read_text()}
+    def read(path):
+        p = Path(repo, path)
+        return p.read_text() if p.is_file() else None
+    return snapshot(read)
 
 
-def bundle_tip(root):
-    bundle = root / "framework" / "bots.bundle"
-    if not bundle.is_file():
-        return ""
-    r = subprocess.run(["git", "bundle", "list-heads", str(bundle)], capture_output=True, text=True)
-    m = re.search(r"^([0-9a-f]{40})\s", r.stdout, re.M)
-    return m.group(1) if m else ""
+def bundle_state(root, tc):
+    """(BUNDLE_SYNC, BUNDLE_TIP) from release-source.sh, or (why, '') when it resolves no identity."""
+    r = subprocess.run([str(RELEASE_SOURCE), "--repo", str(tc), "--bundle", str(root / "framework" / "bots.bundle")],
+                       capture_output=True, text=True)
+    if r.returncode != 0:
+        return f"release-source exit {r.returncode}: {r.stderr.strip()}", ""
+    kv = dict(line.split("=", 1) for line in r.stdout.splitlines() if "=" in line)
+    return kv.get("BUNDLE_SYNC", "?"), kv.get("BUNDLE_TIP", "-")
 
 
 def pairs(root):
@@ -143,11 +134,11 @@ def pairs(root):
     if git(tc, "rev-parse", "--git-dir").returncode != 0:
         return None
     out = [("working tree vs HEAD", at_rev(tc, "HEAD"), in_tree(tc))]
-    tip = bundle_tip(root)
-    if tip and git(tc, "merge-base", "--is-ancestor", tip, "bots").returncode == 0:
+    sync, tip = bundle_state(root, tc)
+    if sync in ("in-sync", "behind"):
         out.append((f"bots vs bundle {tip[:10]}", at_rev(tc, tip), at_rev(tc, "bots")))
     else:
-        print("NOTE  bots vs bundle: no framework/bots.bundle whose tip is an ancestor of bots - pair skipped")
+        print(f"NOTE  bots vs bundle: bundle {sync} - pair skipped")
     branches = git(tc, "for-each-ref", "--format=%(refname:short)", "refs/heads/slice/").stdout.split()
     for b in branches:
         base = git(tc, "merge-base", "bots", b).stdout.strip()
@@ -171,38 +162,32 @@ FIX_CPP = '''namespace
         // a comment
         "CREATE TABLE IF NOT EXISTS trip (id INTEGER PRIMARY KEY," BOT_TOTALS_COLS ");"
         "CREATE INDEX IF NOT EXISTS trip_guid ON trip (id);";
-
-    bool Exec(char const* sql) { return sql != nullptr; }
 }
 '''
 FIX_HDR = "class BotEventLog\n{\n    static constexpr int32 SCHEMA_VERSION = 3;\n};\n"
+FIX_COL = FIX_CPP.replace("label TEXT", "label TEXT, build TEXT")
+FIX_BUMP = FIX_HDR.replace("= 3;", "= 4;")
 
 
 def fixtures():
     """(name, expected ok, base, target) - the Done-when cases and the parser's edges."""
     base = {"cpp": FIX_CPP, "hdr": FIX_HDR}
-
-    def edit(cpp=None, hdr=None):
-        return {"cpp": cpp if cpp is not None else FIX_CPP, "hdr": hdr if hdr is not None else FIX_HDR}
-
-    col = FIX_CPP.replace("label TEXT", "label TEXT, build TEXT")
     idx = FIX_CPP.replace("trip (id)", "trip (id, label)")
     mac = FIX_CPP.replace("odometer_yd REAL\"", "odometer_yd REAL, repaths INTEGER\"")
     setonly = FIX_CPP.replace('"dead_ms = ?"', '"dead_ms = ?, odometer_yd = ?"')
     cosmetic = FIX_CPP.replace("// a comment", "// another comment\n        // and one more").replace(
         '"  run_id', '  "  run_id')
-    bump = FIX_HDR.replace("= 3;", "= 4;")
     return [
-        ("a new column without a bump fails", False, base, edit(cpp=col)),
-        ("a new column with a bump passes", True, base, edit(cpp=col, hdr=bump)),
-        ("an index change without a bump fails", False, base, edit(cpp=idx)),
-        ("a column added through BOT_TOTALS_COLS without a bump fails", False, base, edit(cpp=mac)),
-        ("a column added through BOT_TOTALS_COLS with a bump passes", True, base, edit(cpp=mac, hdr=bump)),
-        ("an UPDATE-only macro (BOT_TOTALS_SET) change passes", True, base, edit(cpp=setonly)),
-        ("a comment/whitespace change passes", True, base, edit(cpp=cosmetic)),
-        ("a bump alone passes", True, base, edit(hdr=bump)),
-        ("no SCHEMA_SQL fails (never a silent pass)", False, base, edit(cpp="int x;\n")),
-        ("two SCHEMA_VERSION definitions fail", False, base, edit(hdr=FIX_HDR + FIX_HDR)),
+        ("a new column without a bump fails", False, base, dict(base, cpp=FIX_COL)),
+        ("a new column with a bump passes", True, base, dict(base, cpp=FIX_COL, hdr=FIX_BUMP)),
+        ("an index change without a bump fails", False, base, dict(base, cpp=idx)),
+        ("a column added through BOT_TOTALS_COLS without a bump fails", False, base, dict(base, cpp=mac)),
+        ("a column added through BOT_TOTALS_COLS with a bump passes", True, base, dict(base, cpp=mac, hdr=FIX_BUMP)),
+        ("an UPDATE-only macro (BOT_TOTALS_SET) change passes", True, base, dict(base, cpp=setonly)),
+        ("a comment/whitespace change passes", True, base, dict(base, cpp=cosmetic)),
+        ("a bump alone passes", True, base, dict(base, hdr=FIX_BUMP)),
+        ("no SCHEMA_SQL fails (never a silent pass)", False, base, dict(base, cpp="int x;\n")),
+        ("two SCHEMA_VERSION definitions fail", False, base, dict(base, hdr=FIX_HDR + FIX_HDR)),
         ("a side without BotEventLog passes", True, None, base),
     ]
 
@@ -225,19 +210,18 @@ def fixture_repo(tmp):
     write(FIX_CPP, FIX_HDR)
     g("add", "-A")
     g("commit", "-qm", "base")
-    col = FIX_CPP.replace("label TEXT", "label TEXT, build TEXT")
     g("checkout", "-qb", "slice/unbumped")
-    write(col, FIX_HDR)
+    write(FIX_COL, FIX_HDR)
     g("commit", "-qam", "column, no bump")
     g("checkout", "-qb", "slice/bumped", "bots")
-    write(col, FIX_HDR.replace("= 3;", "= 4;"))
+    write(FIX_COL, FIX_BUMP)
     g("commit", "-qam", "column, bump")
     g("checkout", "-q", "bots")
-    write(col, FIX_HDR)  # dirty working tree, no bump
+    write(FIX_COL, FIX_HDR)  # dirty working tree, no bump
     return {label: verdict(b, t)[0] for label, b, t in pairs(root)}
 
 
-def main():
+def main(fixtures_only):
     fails = 0
 
     def report(ok, line):
@@ -254,9 +238,10 @@ def main():
             "slice/unbumped vs merge-base with bots": False}
     report(got == want, f"fixture repo: pairs() verdicts {got}")
 
-    found = pairs(ROOT)
+    found = None if fixtures_only else pairs(ROOT)
     if found is None:
-        print(f"NOTE  no trinitycore clone under {ROOT}: only the fixtures ran")
+        why = "--fixtures" if fixtures_only else f"no trinitycore clone under {ROOT}"
+        print(f"NOTE  {why}: only the fixtures ran")
     for label, base, target in found or []:
         ok, why = verdict(base, target)
         report(ok, f"trinitycore {label}: {why}")
@@ -266,4 +251,4 @@ def main():
 
 if __name__ == "__main__":
     os.environ.pop("GIT_DIR", None)
-    sys.exit(main())
+    sys.exit(main("--fixtures" in sys.argv[1:]))
