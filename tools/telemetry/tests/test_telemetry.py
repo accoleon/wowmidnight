@@ -156,3 +156,24 @@ def test_errors(db):
     assert "name one of" in run(db, "segments", rc=2).stderr
     p = subprocess.run([str(CLI), "/nonexistent/x.sqlite", "runs"], capture_output=True, text=True)
     assert p.returncode == 2 and p.stderr == "telemetry: no event log at /nonexistent/x.sqlite\n"
+
+
+def test_runs_by_label(tmp_path):
+    # runs 1 (counterfactual, build a: 2 events), 2 (fixed, build b: 1 event), 3 (unlabelled, build b: 0 events),
+    # 4 (counterfactual, build b: 1 event) -> counterfactual = 2 runs (1..4), 2 builds, 3 events; fixed = 1; '' = 0
+    path = tmp_path / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA)
+    con.executemany("INSERT INTO run VALUES (?, ?, ?, ?)", [(1, T0, "a", "counterfactual"), (2, T0 + 1, "b", "fixed"),
+                                                            (3, T0 + 2, "b", None), (4, T0 + 3, "b", "counterfactual")])
+    ev = "INSERT INTO event (run_id, t, subsystem, feature, type, by, payload) VALUES (?, ?, 'Pool', 'login', 'x', 'bot', '{}')"
+    con.executemany(ev, [(1, T0), (1, T0), (2, T0), (4, T0)])
+    con.commit()
+    con.close()
+    got = {r["label"]: r for r in rows(str(path), "runs", "--by-label")}
+    assert set(got) == {"counterfactual", "fixed", ""}
+    c = got["counterfactual"]
+    assert (c["runs"], c["first_run"], c["last_run"], c["builds"], c["events"]) == (2, 1, 4, 2, 3)
+    assert (got["fixed"]["runs"], got["fixed"]["events"]) == (1, 1)
+    assert (got[""]["runs"], got[""]["first_run"], got[""]["builds"], got[""]["events"]) == (1, 3, 1, 0)
+    assert "the rows: telemetry" in run(str(path), "runs", "--by-label").stdout
