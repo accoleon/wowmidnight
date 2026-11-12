@@ -189,6 +189,17 @@ click/objective counts (`gameobject index: N entries`); without it the
 ids are carried as Zygor wrote them and the runtime's own `GetGameObjectTemplate`
 check is the only one.
 
+## Arrival radius of a leveling arrival row
+
+A leveling `|goto x,y < N` carries Zygor's arrival radius. `assign_arrive_radius` stores N as
+`bot_guide_step.arrive_radius` on an arrival row only: action `objective`, no objective index, no
+npc/gameobject/item id, no instance map, and the row's own line carries the `< N`. A line with `|c` (the goto is
+Zygor's completion test), a `|noway` line (a teleport, vehicle or fall reaches it) and any other such line keep
+it; a line whose leading verb is an interaction (`Click`, `Use`, `Talk to`, `Kill`, ...) whose target did not
+resolve gets none, because the interaction completes the step. The compile prints `arrive radius: <guide>: N`
+per guide, the total, and the per-class counts with five sample lines each. A dungeon row's radius comes from its
+own `dungeon_block_context` path.
+
 ## A Zygor step is one unit
 
 A `step` is one objective: action lines (`use the Milly's Fire Extinguisher##58362`) and

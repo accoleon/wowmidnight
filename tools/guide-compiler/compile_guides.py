@@ -66,7 +66,8 @@ ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
 ZYP_CAST_TAG_RE = re.compile(r"\|cast\s+(?:[^|#]*##\s*)?(\d+)")
 # Item 761: Zygor's `Select _"I'm ready."_ |gossip 122851` - the GossipOptionID of the option the step picks.
 ZYP_GOSSIP_RE = re.compile(r"\|gossip\s+(\d+)\b")
-ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
+# Group 4 is the optional `< N` arrival radius (yards) after the coordinates.
+ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*<\s*(\d+(?:\.\d+)?))?")
 # Item 777: Zygor's level gate - `Reach Level 86 |ding 86`, or a line that is `ding 50` alone.
 ZYP_DING_RE = re.compile(r"\|ding\s+(\d+)\b|^ding\s+(\d+)\s*(?:\||$)")
 RXP_GOTO_RE = re.compile(r"^\.goto\s+(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
@@ -5525,6 +5526,69 @@ def check_report(records, db_cmd):
     return "\n".join(lines) + "\n"
 
 
+# --- Roadmap item 945: the `|goto ... < N` arrival radius of a leveling arrival row ------------------
+
+ZYP_COMPLETE_TAG_RE = re.compile(r"\|c(?=\s|\||$)")
+ARRIVE_RADIUS_CLASSES = ("c", "noway", "other", "interaction_excluded")
+
+
+def arrive_radius_class(r):
+    """`(class, radius)` of a leveling row with an arrival candidate, else None.
+
+    A candidate is an `objective` row with no objective index, no npc/gameobject/item id and no instance map,
+    whose own line's `|goto` carries `< N`. The class says why it keeps the radius: `c` (the goto is Zygor's
+    completion test), `noway` (the radius still means arrived), `other`; `interaction_excluded` (the line's
+    verb is an interaction whose target did not resolve: the interaction completes the step) gets none."""
+    if r.get("instance_map") is not None or r.get("action") != "objective":
+        return None
+    if (r.get("objective_index") is not None and r["objective_index"] >= 0) or r.get("npc_id") \
+            or r.get("gameobject_id") or r.get("item_id"):
+        return None
+    line = (r.get("raw") or "").lstrip("'")
+    gm = ZYP_GOTO_RE.search(line)
+    if not gm or not gm.group(4) or float(gm.group(4)) <= 0:
+        return None
+    radius = float(gm.group(4))
+    if ZYP_COMPLETE_TAG_RE.search(line):
+        return "c", radius
+    if "|noway" in line:
+        return "noway", radius
+    vm = re.match(r"(\w[\w-]*)", line)
+    verb = vm.group(1).lower() if vm else ""
+    if verb in ZYGOR_VERB_ACTIONS or verb in ZYP_BIND_VERBS:
+        return "interaction_excluded", radius
+    return "other", radius
+
+
+def assign_arrive_radius(records):
+    """Store `arrive_radius` on the leveling arrival rows `arrive_radius_class` keeps; returns
+    `(per-guide Counter, per-class Counter, per-class sample lines)`."""
+    per_guide, per_class, samples = Counter(), Counter(), defaultdict(list)
+    for r in records:
+        got = arrive_radius_class(r)
+        if got is None:
+            continue
+        cls, radius = got
+        per_class[cls] += 1
+        if len(samples[cls]) < 5:
+            samples[cls].append("%s | step %s | %s" % (r.get("guide"), r.get("order"), r.get("raw")))
+        if cls != "interaction_excluded":
+            r["arrive_radius"] = radius
+            per_guide[r.get("guide")] += 1
+    return per_guide, per_class, samples
+
+
+def report_arrive_radius(records):
+    per_guide, per_class, samples = assign_arrive_radius(records)
+    for g in sorted(per_guide):
+        print(f"arrive radius: {g}: {per_guide[g]}")
+    print(f"arrive radius: total {sum(per_guide.values())} rows over {len(per_guide)} guides")
+    print("arrive radius classes: " + ", ".join(f"{k}={per_class[k]}" for k in ARRIVE_RADIUS_CLASSES))
+    for k in ARRIVE_RADIUS_CLASSES:
+        for x in samples[k]:
+            print(f"  arrive radius sample [{k}]: {x}")
+
+
 def apply_locations(args, records, uimap_index):
     """Item 505: locate every leveling row, print the outcome, fail loudly on unresolved zones."""
     librover = load_librover(args.client)
@@ -6506,6 +6570,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     if args.source != "rxp":
         report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
+        report_arrive_radius(records)
         if getattr(args, "db_given", False):
             n = load_and_apply_respawn(args.db, records)
             if n is None:
