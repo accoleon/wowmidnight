@@ -85,6 +85,7 @@ __pycache__/
 # copy of upstream TrinityCore master and its TDB ships as release assets, not git content
 # (docs/third-party-cores/coreretail6-trinitycore-findings.md).
 /third-party-cores/coreretail6-TrinityCore/
+/third-party-cores/LoA-Pandaria-Playerbots/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.

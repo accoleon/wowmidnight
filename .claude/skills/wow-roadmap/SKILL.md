@@ -9,26 +9,7 @@ description: The roadmap item index — `$RUNTIME_ROOT/roadmap/items.sqlite` (ou
 markdown anywhere and **nothing to hand-edit**: every change goes through `tools/roadmap/roadmap`
 (`tools/roadmap/README.md`, `docs/roadmap-format.md`). One row per item, keyed by its
 **number** (`num`), with a `priority` 1..5 (1 = highest) and `item_deps`, the "waits on" relation. The region
-is derived from the lifecycle, never stored. The CLI prints every view on demand.
-
-```bash
-tools/roadmap/roadmap list                    # actionable items (open .. promoting) by priority, ready first
-tools/roadmap/roadmap list --all              # adds parked + deferred
-tools/roadmap/roadmap search lfg              # regex over id/aliases/qualifier/what/delivered/artifact, ALL lifecycles
-tools/roadmap/roadmap ids                     # num, lifecycle, priority - one line each
-tools/roadmap/roadmap show N                  # one record by number (an alias also works)
-tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor"   # mint an item (the ONLY create verb)
-tools/roadmap/roadmap done N --evidence "…" --artifact "…"
-tools/roadmap/roadmap record N --lifecycle delivered --append-evidence "…"   # edit ONE record's fields
-tools/roadmap/roadmap record N --priority 1 --depends-on M               # priority 1..5; waits on #M
-tools/roadmap/roadmap check                   # validate the master; exit 1 = findings
-tools/roadmap/roadmap brief set N --file b.md # the versioned task brief a delegated run reads (new rev); show|edit|log
-tools/roadmap/roadmap next-id                 # next free item number
-tools/roadmap/roadmap stats                   # counts per region / lifecycle
-tools/roadmap/roadmap vocab                   # the closed enums, record fields and columns, as data
-tools/roadmap/roadmap dump                    # the master as canonical JSONL (the text projection)
-tools/roadmap/roadmap import file.jsonl       # rebuild the master from canonical JSONL (recovery)
-```
+is derived from the lifecycle, never stored. The CLI prints every view on demand; `roadmap --help` lists every verb.
 
 An item is a feature to build or a defect to fix. A routine operation that has its own skill and scripts (an
 upstream update and the bots rebase: the `wow-self-updating` skill) is run, not minted.
@@ -45,8 +26,9 @@ item is `held` means another session may own it - ask the user before touching i
    `roadmap brief set N --file F`). Never delegate writing the brief.
    **Dependencies come first.** Before any design question, name every subsystem the acceptance *uses*, not
    only the one it changes: travel/routing (a bot that walks anywhere), death recovery, goals/guide selection,
-   the pool, LFG. For each one, run `tools/roadmap/roadmap search '<subsystem re>'`, then read the open items
-   it lists and the known defects in `docs/traps.md` for it. Put every open blocker in the first
+   the pool, LFG. For each one, run `tools/roadmap/roadmap search '<subsystem re>'` and `tools/traps/traps search
+   '<subsystem re>'`, then `roadmap show` the open items it lists and `traps show <id>` each trap that touches
+   the acceptance. Put every open blocker in the first
    AskUserQuestion round ("wait on N" vs "proceed"), and on "wait" record it with `roadmap record N
    --depends-on M` and park the item.
    A **slice** item's grilling always asks these three: **the observable** - the exact log/console/db line that
@@ -75,8 +57,8 @@ item is `held` means another session may own it - ask the user before touching i
    row, the character's saved zone, the source addon's own answer) and the previous run's **baseline numbers**.
    A TC/DB2 call the brief prescribes is read at its ranking/selection code, not just its signature. A
    Done-when over imported data states invariants (`= what the import printed`, `> 0`), not exact counts.
-2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model M`
-   (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
+2. **Brief + plan pass, the user confirms**: `roadmap dispatch ready N --agent wow_tooling|wow_slice --model sonnet`;
+   `--model opus` only when the brief is a debugging task (records the brief rev and the quota reading; a later `brief set|edit` un-readies it). Both `ready` and
    `launch` refuse while a dependency is still open (`waits on #N (open)`), and `--force` does not lift that.
 3. **`dispatch=ready`**: tell the user to type `/dispatch N` (`/dispatch N --force` past the quota gate) and **stop**.
    You never launch it; the human's slash command runs `dispatch launch` with zero model tokens. Up to 3 dispatched runs at once.
@@ -144,22 +126,8 @@ item is `held` means another session may own it - ask the user before touching i
 `/roadmap` is a human-only view (CLAUDE.md): its output is not in your context. When the user says "act on
 item N", call `tools/roadmap/roadmap` yourself — `show <id>` for the one record, `list`/`ids`/`search` for the index.
 
-`list` prints the fixed five-column table; `--brief` drops `delivered so
-far` and `--fields a,b,c` projects any column set (`--fields all` = the default; a bad name is exit 2).
-`--json` is a **compact projection** (`num`, `lifecycle`, `priority`, `depends_on`, `region`) — `--json
---fields all` is the whole record.
-`search <regex>` finds a delivered item too, `ids` is the cheapest complete index, and `check --quiet`
-keeps the exit code but drops the warning block.
-
-**Vocabulary (closed — never invent a status).** `lifecycle` ∈
-`open | in-progress | ready-for-dispatch | running | ready-for-review | reviewing | integrating | integrated | promoting |
-parked | deferred | delivered | verifying | waiting | auto-verify-failed | verified | closed | gap` (`roadmap vocab`); `delivered` = deployed to live (verification, `auto` or human, follows),
-`verifying` = delivered with an `auto` plan the main session still has to run, `auto-verify-failed` = delivered whose
-auto plan failed, for a person to settle, `waiting` = verifying with an unsettled
-dependency (set by the master's triggers, never by hand), `verified` = the
-delivered item confirmed working (end state; `verify N…`, the human's `/roadmap verify N…`). Region is derived: `deferred → deferred`, the work stages + `parked → open`,
-`delivered|verifying|waiting|auto-verify-failed → open`, `verified|closed|gap → done`. Rendered status = the lifecycle word alone; `list`'s `waits on` column names each unmet dependency. `pointer` (`L<n>` / `D<n>` / `—`) is
-validated for shape only.
+**Vocabulary (closed — never invent a status).** `roadmap vocab` prints the lifecycles, the work flow
+between them and the derived region; `waiting` is set by the master's triggers, never by hand.
 
 | need | do |
 |---|---|
