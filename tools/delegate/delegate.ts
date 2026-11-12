@@ -37,7 +37,7 @@
  * Run-waste guards (item 722), both routes: a run whose stdout is silent for `IDLE_KILL_MIN` (10) minutes (`--idle-min N`) is
  * terminated, with the reason `idle: no tool event for 10 min; run long commands in the background and
  * poll`; it is the only automatic stop (item 728 removed the 50 min cap). Every run ends with a `## Run timeline`
- * (start/end, the idle share, idle gaps over 2 min, the 5 slowest tool calls) appended to the hand-back rev it saved (a new rev), or put in the partial one delegate saves when
+ * (start/end, the idle share, the waiting-on-bots share and its calls, idle gaps over 2 min, the 5 slowest tool calls) appended to the hand-back rev it saved (a new rev), or put in the partial one delegate saves when
  * it saved none; a hand-back carries one `acceptance: pass|fail|not-run` line (the partial one says `not-run`).
  *
  * Lingering background tasks (item 730), claude route: `claude -p` emits its `result` when the agent ends its turn, then
@@ -59,6 +59,7 @@ const DEFAULT_MODEL = "deepseek/deepseek-flash";
 const DEFAULT_THINKING = "low";
 export const IDLE_KILL_MIN = 10;
 export const IDLE_GAP_MIN = 2;
+export const WAIT_LIST_MIN = 1;
 export const END_GRACE_MS = 5_000;
 export const ACCEPTANCE_NOTE =
   "The hand-back must contain exactly one line `acceptance: pass|fail|not-run` (the result of your Acceptance commands). ";
@@ -80,9 +81,35 @@ export type StreamEntry = { t: number; line: string };
 /** A tool call that only waits: a shell command running `sleep` (item 728). */
 export const SLEEP_RE = /(^|[\s;&|(])sleep\s/;
 
+/** A shell segment that blocks on bots (item 862): `observe <target> wait|ready` (also through a shell alias,
+ * `O wait --log …`), `startcheck`, `tail -f`. Tested on each segment of the command after its leading
+ * `do`/`then`/`{`/`(`, `VAR=value` and `timeout N` words. */
+export const BOT_WAIT_RE = /^(\S*\bobserve\s+(\S+\s+)?(wait|ready)\b|\S+\s+(\S+\s+)?wait\s+--\w|\S*\bstartcheck(\s|$)|tail\s+(-\S+\s+)*-[fF]\b)/;
+const SEGMENT_LEAD_RE = /^((do|then|else|\{|!|timeout\s+(-\S+\s+)*\S+|[A-Za-z_]\w*=\S*)\s+|\(\s*)+/;
+
+/** The first segment of a shell command that waits on bots (BOT_WAIT_RE), without its lead words; else undefined. */
+export function botWaitSegment(command: string): string | undefined {
+  for (const raw of command.split(/&&|\|\||[;|\n]/)) {
+    const seg = raw.trim().replace(SEGMENT_LEAD_RE, "");
+    if (BOT_WAIT_RE.test(seg)) return seg;
+  }
+  return undefined;
+}
+
+/** Total length of the union of the intervals (overlaps counted once). */
+function unionMs(spans: [number, number][], from: number): number {
+  let total = 0, until = from;
+  for (const [a, b] of [...spans].sort((x, y) => x[0] - y[0])) {
+    if (b > until) total += b - Math.max(a, until);
+    until = Math.max(until, b);
+  }
+  return total;
+}
+
 /** The `## Run timeline` section (item 722): start/end, the idle share (item 728: the wall time inside idle gaps
- * or `sleep` calls, overlaps counted once), every idle gap over 2 min between consecutive stream events, and the
- * 5 slowest tool calls. Computed from the lines delegate kept, each with its arrival time. No categories. */
+ * or `sleep` calls, overlaps counted once), the waiting-on-bots share (item 862: the wall time inside Bash calls
+ * with a BOT_WAIT_RE segment, the whole call, minus the time already idle) with those calls over 1 min, every idle gap over
+ * 2 min between consecutive stream events, and the 5 slowest tool calls. Computed from the lines delegate kept, each with its arrival time. No categories. */
 export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: number): string {
   const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d+Z$/, "Z");
   const min = (ms: number) => (ms / 60_000).toFixed(1);
@@ -96,17 +123,17 @@ export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: nu
     }
     prev = Math.max(prev, e.t);
   }
-  const open = new Map<string, { t: number; text: string }>();
-  const calls: { t: number; ms: number; text: string }[] = [];
-  const text = (name: string, input: unknown) => {
+  const open = new Map<string, { t: number; text: string; raw: string }>();
+  const calls: { t: number; ms: number; text: string; raw: string }[] = [];
+  const call = (t: number, name: string, input: unknown) => {
     const raw = typeof (input as any)?.command === "string" ? (input as any).command : typeof input === "string" ? input : JSON.stringify(input ?? {});
-    return `${name} ${raw}`.replace(/\s+/g, " ").trim();
+    return { t, text: `${name} ${raw}`.replace(/\s+/g, " ").trim(), raw };
   };
   const close = (id: string, t: number) => {
     const o = open.get(id);
     if (!o) return;
     open.delete(id);
-    calls.push({ t: o.t, ms: t - o.t, text: o.text });
+    calls.push({ ...o, ms: t - o.t });
   };
   for (const [ei, e] of entries.entries()) {
     let ev: any;
@@ -118,7 +145,7 @@ export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: nu
     if (ev?.type === "assistant" && Array.isArray(ev.message?.content)) {
       for (const b of ev.message.content) {
         if (b?.type !== "tool_use") continue;
-        const entry = { t: e.t, text: text(String(b.name ?? "?"), b.input) };
+        const entry = call(e.t, String(b.name ?? "?"), b.input);
         if (typeof b.id === "string") {
           if (!open.has(b.id)) open.set(b.id, entry);
         } else calls.push({ ...entry, ms: (entries[ei + 1]?.t ?? endMs) - e.t });   // no id: until the next event
@@ -126,23 +153,29 @@ export function buildTimeline(entries: StreamEntry[], startMs: number, endMs: nu
     } else if (ev?.type === "user" && Array.isArray(ev.message?.content)) {
       for (const b of ev.message.content) if (b?.type === "tool_result" && typeof b.tool_use_id === "string") close(b.tool_use_id, e.t);
     } else if (ev?.type === "tool_execution_start" && typeof ev.toolCallId === "string") {
-      open.set(ev.toolCallId, { t: e.t, text: text(String(ev.toolName ?? "?"), ev.args) });
+      open.set(ev.toolCallId, call(e.t, String(ev.toolName ?? "?"), ev.args));
     } else if (ev?.type === "tool_execution_end" && typeof ev.toolCallId === "string") close(ev.toolCallId, e.t);
   }
   for (const [id] of [...open]) close(id, endMs);   // still running when the stream stopped
   for (const c of calls) if (/^bash /i.test(c.text) && SLEEP_RE.test(c.text.slice(5))) idle.push([c.t, c.t + c.ms]);
-  let idleMs = 0, until = startMs;
-  for (const [a, b] of idle.sort((x, y) => x[0] - y[0])) {
-    if (b > until) idleMs += b - Math.max(a, until);
-    until = Math.max(until, b);
-  }
+  const waits = calls
+    .map((c) => ({ ...c, seg: /^bash /i.test(c.text) ? botWaitSegment(c.raw) : undefined }))
+    .filter((c): c is typeof c & { seg: string } => c.seg !== undefined)
+    .sort((a, b) => a.t - b.t);
+  const idleMs = unionMs(idle, startMs);
+  const waitMs = unionMs([...idle, ...waits.map((c): [number, number] => [c.t, c.t + c.ms])], startMs) - idleMs;
   const wall = endMs - startMs;
+  const longWaits = waits.filter((c) => c.ms >= WAIT_LIST_MIN * 60_000);
+  const pct = (ms: number) => (wall > 0 ? Math.round((100 * ms) / wall) : 0);
   const slow = calls.sort((a, b) => b.ms - a.ms || a.t - b.t).slice(0, 5);
   return [
     "## Run timeline",
     `start: ${iso(startMs)}`,
     `end: ${iso(endMs)} (${min(wall)} min)`,
-    `idle share: ${wall > 0 ? Math.round((100 * idleMs) / wall) : 0}% (${min(idleMs)} of ${min(wall)} min in idle gaps or sleep calls)`,
+    `idle share: ${pct(idleMs)}% (${min(idleMs)} of ${min(wall)} min in idle gaps or sleep calls)`,
+    `waiting-on-bots share: ${pct(waitMs)}% (${min(waitMs)} of ${min(wall)} min in calls waiting on bots, outside idle time)`,
+    `calls waiting on bots over ${WAIT_LIST_MIN} min:`,
+    ...(longWaits.length ? longWaits.map((c) => `- ${iso(c.t)} ${min(c.ms)} min ${c.seg.replace(/\s+/g, " ").slice(0, 80)}`) : ["(none)"]),
     `idle gaps over ${IDLE_GAP_MIN} min:`,
     ...(gaps.length ? gaps : ["(none)"]),
     "slowest tool calls:",
