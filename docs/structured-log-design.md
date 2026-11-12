@@ -23,8 +23,10 @@ built is a roadmap item that points at its section here (`tools/roadmap/roadmap 
 - One SQLite file per stack (`Bot.EventLog.File`, default `/logs/bots-events.sqlite`), persistent across server
   restarts; `run` is a column. A slice's file goes with the slice.
 - A debugging record, not world state: the binary creates its tables. `SCHEMA_VERSION` (`PRAGMA user_version`)
-  changes with the tables or with the meaning of an existing field; a new event or payload field keeps it. A file
-  written under another version is renamed `<file>.v<old>.<UTC stamp>` and a new one started.
+  changes with the tables or with the meaning of an existing field; a new event or payload field keeps it.
+  `./check.sh` (`tools/tests/bot-event-log-schema.py`) fails a change to `SCHEMA_SQL` or a macro it names
+  that keeps `SCHEMA_VERSION`, in the trinitycore working tree, unpublished `bots` commits and `slice/*`
+  branches. A file written under another version is renamed `<file>.v<old>.<UTC stamp>` and a new one started.
 - At startup a file at the current version whose first run (`MIN(run.started_ms)`) is older than
   `Bot.EventLog.MaxAgeDays` (default 7; 0 = never) is renamed the same way and a new one started; a file with no
   `run` row is never past the limit. Then, on every start, only the newest `Bot.EventLog.KeepFiles` (default 4;
