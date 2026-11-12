@@ -152,36 +152,32 @@ resolves no master is not gated, so the fixtures and slice worktrees are unaffec
 Nothing about runs lives on `items`: a run is its own fact, so
 cost and time are two groups of columns of the same row.
 
-**`item_runs`** — one row per stretch of work on an item: `num` (FK, cascade), `phase` (`run` = the delegated
-work, `orchestration` = what the main session spends after it: review, integrate, promote, records), `route`
-(`deepseek|sonnet|haiku|opus|main|other`, the billing class), `model` (the resolved id: `claude-haiku-5-5`,
-`deepseek-flash`, …; for a Claude run it is what was *asked for*, often an alias), `model_id` (the exact
-id that did the most output, e.g. `claude-sonnet-5-5`), `agent` (who ran it - `wow_tooling`, `wow_slice`, `main`,
-`Explore`, `fork`, …; free text), `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL =
-still open), `duration_s` (wall clock; `check` requires it to agree with the timestamps within a second),
-`tool_calls`, `tokens` (input + output), `cache_read` / `cache_create` (the cache input tokens, kept
-apart from `tokens`), `usd_api`, `pro_5h_pct`, `pro_wk_pct`, `denials` (tool
-calls the run was refused - `result.permission_denials` of a `--route claude` run), `source`, `note`. `source` says where the row came
-from — `mark:<start>` (a `usage mark`, written by every `record`), `delegate:<log>` (history rows of the
-removed headless runner), `backfill:<file|segment>` or `manual` — and a repeated non-manual source for the same
-`(num, phase)` **rewrites its row in place**, which is what keeps `record` and `backfill-runs --apply`
-idempotent.
+**`item_runs`** — one row per stretch of work on an item: `num` (FK, cascade), `phase` (`run`; `orchestration`
+rows are history), `route` (`sonnet|haiku|opus|main|other`, the billing class; `deepseek` rows are history from
+the removed headless runner), `model` (the id asked for, or the status line's model), `model_id` (the exact id
+that did the most output, e.g. `claude-sonnet-5-5`), `agent` (who ran it - `main`, `wow_tooling`, `wow_slice`,
+`Explore`, `fork`, …; free text), `started_at` / `ended_at` (ISO-8601 UTC, `ended_at` NULL = still open),
+`duration_s` (wall clock; `check` requires it to agree with the timestamps within a second), `tool_calls`,
+`tokens` (input + output), `cache_read` / `cache_create` (the cache input tokens, kept apart from `tokens`),
+`usd_api`, `denials`, `source`, `note`; `pro_5h_pct` / `pro_wk_pct` are history columns `record` no longer
+writes. `source` says where the row came from — `mark:<start>#<i>` (a main segment of a `usage` mark),
+`agent:<agentId>` (a subagent transcript naming the item), both written by every `record`; `manual`; or history
+(`delegate:<log>`, `backfill:<…>`) — and a repeated non-manual source for the same `(num, phase)` **rewrites its
+row in place**, which is what keeps `record` idempotent.
 
-**Units.** `usd_api` is *real* dollars for a `deepseek` row (pi's own `cost.total`) and the
-**API-equivalent** dollars for a Claude row (the delta of the status line's `cost.total_cost_usd`; that figure
-is per Claude Code *session*, so `usage` subtracts only within one `session_id` and otherwise stores NULL with
-the note `session changed`). `pro_5h_pct` / `pro_wk_pct` are **quota percentage points** of the plan's windows
-(NULL when a window reset in between). Dollars of Pro quota are derived, never stored: **`cost_rates`**
-(`pro_usd_per_month`, set to the plan's monthly price with `roadmap rate set pro_usd_per_month <usd>`, and
-`weeks_per_month` = 4.345; `roadmap rate set <key> <value>` edits either) turn the
-weekly percent into `usd_amortized = pro_wk_pct / 100 * pro_usd_per_month / weeks_per_month`; a deepseek row
-contributes its real `usd_api` to the amortized figure, since that money was actually spent.
+**Units.** `usd_api` is the **API-equivalent** dollars of a main segment: the delta of the status line's
+`cost.total_cost_usd`. That figure is per Claude Code *session* and includes the spend of the session's Agent-tool
+subagents, so a segment's `usd_api` already contains an in-session slice or tooling run; `usage` subtracts only
+within one `session_id` and otherwise stores NULL with the note `session changed`. A subagent row
+(`agent:<agentId>`) carries tokens, times and tool calls and a NULL `usd_api`; its note says whether its dollars
+are in the session's main segment (`$ in the session's main segment`) or unattributed (`$ not attributed: no main
+segment of this item in its session`). The `pro_*_pct` columns, the `cost_rates` table and the `deepseek` route
+are history.
 
-**Views.** `item_cost` (per item: `runs`, `run_s`, `orch_s`, `total_s`, `usd_api`, `pro_5h_pct`, `pro_wk_pct`,
-`usd_amortized`, `usd_api_per_hour` = `usd_api / (total_s / 3600)`, NULL when no duration) and `route_cost`
-(the same aggregates per `route` and `phase`, for steering), `agent_cost` (per `agent`, `model`, `phase`) and
-`model_cost` (tokens per exact `model_id`, `agent`, `phase` from `item_run_models`).
-`roadmap cost [<num>] [--by-route|--by-agent|--by-model]` prints them,
+**Views.** `item_cost` (per item: `runs`, `run_s`, `orch_s`, `total_s`, `usd_api`, `usd_api_per_hour` =
+`usd_api / (total_s / 3600)`, NULL when no duration) and `route_cost` (the same aggregates per `route` and `phase`,
+for steering), `agent_cost` (per `agent`, `model`, `phase`) and `model_cost` (tokens per exact `model_id`, `agent`,
+`phase` from `item_run_models`). `roadmap cost [<num>] [--by-route|--by-agent|--by-model]` prints them,
 `roadmap show <num>` ends with a one-line summary when the item has runs.
 
 **The metric is cost *and* time**: dollars per hour of wall clock (`usd_api_per_hour`) next to quota points per
@@ -262,19 +258,18 @@ A slice run's brief names `vplan show N`, so the slice proves the same expected 
 place, in one transaction (a failure leaves the master unchanged). A stored lifecycle outside the closed set maps onto
 the stage it is now: `ready-for-dispatch` → `open`; `running`, `ready-for-review` and `reviewing` → `in-progress` (an
 `item_transit` row's `prev` maps the same way). The `items` table is rebuilt with the current `CHECK`, and its
-triggers are re-created unchanged. An upgraded master upgrades no further, so a repeated `migrate` changes nothing.
+triggers are re-created unchanged. An upgraded master upgrades no further, so a repeated `migrate` changes nothing. 18 recreates the cost views `item_cost`, `route_cost` and `agent_cost` without the quota
+percent and amortized dollars; the table columns are untouched.
 
-**Capture.** `usage mark <id> start [--route R] [--model M] [--agent A] [--if-absent]` records who runs it, and
-is automatic for every slice or tooling run: the PreToolUse hook on an Agent call naming `item N`/`#N` opens
-it with `--if-absent` (an open mark is kept), and refuses a `wow_*` Agent call without an item. Main-session-only work: a `main` mark
-holds segments - the UserPromptSubmit hook opens/resumes one when a prompt names exactly one open item and
-closes the session's other open segments, SessionEnd closes the session's, and `record` with no
-mark opens one at the transcript's first prompt naming the item (priced from `usage-history.jsonl`, which
-the status line appends); each segment is a `run` row, route/agent `main`, source `mark:<start>#<i>`; `record` mirrors the
-mark's `pro …` segment into a `run` row (mark → handback) and an `orchestration` row (handback → now, route
-`main`, agent `main`, the status line's model); with no handback yet there is one open `run` row. Both are
-fail-soft. `deepseek` rows are history from the removed headless runner (`usd_api` there is real dollars).
+**Capture.** Every `usage` mark is a main mark; there is no per-run mark. The UserPromptSubmit hook
+(`usage on-prompt`) opens or resumes a segment when a prompt names exactly one open item and closes the session's
+other open segments, SessionEnd closes the session's, and `record` with no mark opens one at the transcript's first
+prompt naming the item (priced from `usage-history.jsonl`, which the status line appends). `record` writes each
+segment as a `run` row (route and agent `main`, source `mark:<start>#<i>`, `usd_api` = the segment's status-line
+dollar delta) and each Agent-tool subagent transcript that names the item (`.meta.json` description, else the first
+prompt) as a `run` row (source `agent:<agentId>`, route = the model family, agent = its `agentType`, tokens, times
+and tool calls, NULL `usd_api`). The PreToolUse hook refuses a `wow_*` Agent call without an item and marks
+nothing. Both writes are fail-soft.
 
-**Backfill.** `roadmap backfill-runs` (dry run; `--apply` writes) parses the `pro 5h a→b% wk c→d%
-[(run …, after …)] [[mark T]]` segments of every `delivered` field (no mark: the item date at T00:00Z, noted
-`time unknown`).
+**History.** `delegate:` and `backfill:` rows and the `deepseek` route are history; `roadmap run backfill-models`
+fills the model split of Claude rows from the transcripts still on disk.
