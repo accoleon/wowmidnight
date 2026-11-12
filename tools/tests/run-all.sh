@@ -51,6 +51,7 @@ if [ -z "$BUN" ]; then
 fi
 
 SH_ALL=(
+    tools/hooks/tests/worktree-hooks.sh
     tools/hooks/tests/subagent-acceptance.sh
     tools/build/tests/selftest.sh
     tools/bot-config/tests/selftest.sh
@@ -170,6 +171,7 @@ BUN_ALL=(
 # usage/task.ts selftests at ~5 s each; it was ~1.8 s when the tier was cut). The docker-free but
 # slower suites (build, roadmap, sql-migration, stack readiness, guards-fixes) stay in the full run.
 SH_FAST=(
+    tools/hooks/tests/worktree-hooks.sh
     tools/hooks/tests/subagent-acceptance.sh
     tools/bot-config/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
