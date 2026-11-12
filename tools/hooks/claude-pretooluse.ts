@@ -14,9 +14,8 @@
  *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
  *   * the run guard: every slice/tooling run is attributed to a roadmap item. A `wow_*` Agent call whose
- *     description (or, failing that, prompt) names no `item N`/`#N` is refused; an Agent call that names
- *     one opens the item's quota mark (`usage mark N start --if-absent --route … --model … --agent …`), so
- *     `roadmap record` writes the run/orchestration rows with no manual step.
+ *     description (or, failing that, prompt) names no `item N`/`#N` is refused; an attributed call passes
+ *     (`roadmap record` reads the item's subagent transcripts through `usage agents`).
  *   * the queue-add guard: `roadmap queue add N` passes when the item's last run reported
  *     `acceptance: pass`, or when this session holds the user's `Approve…` answer naming item N.
  *   * the observe nudge (`observe-db-nudge.ts`): a wow_slice run's single `observe <slice> db` calls are
@@ -25,7 +24,7 @@
  * Fails open: a parse error or an unexpected input prints nothing (the normal permission flow runs).
  */
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { type Approval, approvalsFile } from "./approval-record.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
@@ -46,18 +45,7 @@ export type HookInput = {
 export type Decision =
   | { deny: string }
   | { context: string }
-  | { mark: string[] }
   | undefined;
-
-// The model alias an Agent call or an agent file names -> the id a run row records. The one place to
-// bump when the model generation changes; an unknown alias is kept as written.
-const MODEL_IDS: Record<string, string> = {
-  haiku: "claude-haiku-5-5",
-  sonnet: "claude-sonnet-5-5",
-  opus: "claude-opus-5-5",
-  fable: "claude-fable-5-1",
-};
-const MAIN_MODEL = "opus";   // what an Agent call with no model and an `inherit` agent runs on
 
 const ITEM_RE = /\b(?:item|roadmap)\s+#?(\d{2,4})\b|(?:^|[\s(])#(\d{2,4})\b/gi;
 
@@ -66,15 +54,6 @@ export function itemOf(text: string): number | undefined {
   const nums = new Set<number>();
   for (const m of text.matchAll(ITEM_RE)) nums.add(Number(m[1] ?? m[2]));
   return nums.size === 1 ? [...nums][0] : undefined;
-}
-
-/** The `model:` frontmatter of `.claude/agents/<type>.md`, or undefined (built-in agent / no file). */
-function agentFileModel(root: string, type: string): string | undefined {
-  const file = join(root, ".claude/agents", `${type}.md`);
-  if (!existsSync(file)) return undefined;
-  const m = readFileSync(file, "utf8").match(/^---\n([\s\S]*?)\n---/);
-  const v = m?.[1].match(/^model:\s*(\S+)/m)?.[1];
-  return v && v !== "inherit" ? v : undefined;
 }
 
 /**
@@ -147,22 +126,17 @@ export function approvalsWriteRefusal(cmd: string): string | undefined {
   return undefined;
 }
 
-/** The run guard for an Agent call: refuse an unattributed wow_* run; mark an attributed one. */
-export function agentRunDecision(ti: Record<string, unknown>, root: string): Decision {
+/** The run guard for an Agent call: refuse an unattributed wow_* run. */
+export function agentRunDecision(ti: Record<string, unknown>): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
   const item = itemOf(String(ti.description ?? "")) ?? itemOf(String(ti.prompt ?? ""));
-  if (item === undefined) {
-    if (type.startsWith("wow_"))
-      return {
-        deny:
-          `run-guard: a ${type} run must name its roadmap item (\`item N\`/\`#N\` in the description); ` +
-          `\`tools/roadmap/roadmap add\` mints one.`,
-      };
-    return undefined;
-  }
-  const alias = String(ti.model ?? "") || (type === "fork" ? "" : agentFileModel(root, type)) || MAIN_MODEL;
-  const route = alias in MODEL_IDS && alias !== "fable" ? alias : "other";
-  return { mark: ["mark", String(item), "start", "--if-absent", "--route", route, "--model", MODEL_IDS[alias] ?? alias, "--agent", type] };
+  if (item === undefined && type.startsWith("wow_"))
+    return {
+      deny:
+        `run-guard: a ${type} run must name its roadmap item (\`item N\`/\`#N\` in the description); ` +
+        `\`tools/roadmap/roadmap add\` mints one.`,
+    };
+  return undefined;
 }
 
 const SLICE_AGENT = "wow_slice";
@@ -356,7 +330,7 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     return undefined;
   }
 
-  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, root);
+  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti);
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
@@ -385,7 +359,7 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
 }
 
 export function render(d: Decision): string {
-  if (!d || "mark" in d) return "";
+  if (!d) return "";
   const out =
     "deny" in d
       ? { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: d.deny }
@@ -398,8 +372,6 @@ if (import.meta.main) {
     const raw = await Bun.stdin.text();
     const root = repoRoot();
     const d = decide(JSON.parse(raw) as HookInput, root, undefined, readApprovals, fileCounter(root));
-    if (d && "mark" in d)   // fail-soft: no quota reading is no mark, never a blocked call
-      spawnSync(join(repoRoot(), "tools/usage/usage"), d.mark, { stdio: "ignore", timeout: 8_000 });
     const text = render(d);
     if (text) process.stdout.write(text);
   } catch {

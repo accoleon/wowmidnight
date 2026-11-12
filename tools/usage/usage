@@ -6,36 +6,33 @@ $WOW_STATE_DIR/statusline-input.json (default ~/.cache/wowmidnight) every <=30 s
 absent in an API-key session: the commands then say "unavailable" and exit 3.
 
   usage now [--json]                  5h / weekly percent, resets, reading age
-  usage mark <item> start|show        snapshot to $STATE/usage-marks/<item>.json (local, uncommitted);
-                                      start requires --route sonnet|haiku|opus|main|other (item 425)
-                                      and --model/--agent, which `roadmap record` copies onto the run row (item 423);
-                                      --if-absent keeps an open mark (the hook auto-marks)
-  usage handback <item> | --hook      add the run-ended snapshot to that run's own mark only (item 582)
-  usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%"; after a handback the split is appended:
-                                      "pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%)";
-                                      --consume deletes the mark afterwards; --json prints the same split as data
-                                      (started_at/handback_at/now, per phase: h5/wk deltas, API-equivalent usd
-                                      from the status line's cost.total_cost_usd, duration_s) - roadmap writes it
-                                      into item_runs
+  usage mark <item> start|show        open (or resume) the item's main mark in $STATE/usage-marks/<item>.json (local,
+                                      uncommitted); start takes --model, --from-transcript [--transcript FILE]
+  usage handback <item> | --main [--session S]
+                                      close the item's open main segment (--main: every open main segment, of that
+                                      session when given)
+  usage delta <item> [--consume]      "pro 5h 26→31% wk 8→9%" since the mark's first reading; --consume deletes the mark
+                                      afterwards; --json prints the segments as data (started_at/ended_at, the status
+                                      line's cost.total_cost_usd delta, duration_s, per-model tokens) - roadmap writes
+                                      them into item_runs
+  usage agents <item> [--json]        the Agent-tool subagent transcripts that name the item: id, agent type, model,
+                                      times, tool calls, per-model tokens, and whether the parent session had a main
+                                      segment of the item open at the subagent's start - roadmap writes them into item_runs
   usage on-prompt | on-session-end    the UserPromptSubmit / SessionEnd hooks (hook JSON on stdin; always exit 0)
   usage models [--rows FILE|-]        per-model tokens (input/output/cache_read/cache_create) of Claude Code
-                                      transcripts in a time window (item 572): `delta --json` attaches them to
-                                      every phase; --rows takes [{key, item, kind: main|sub, since, until,
-                                      session?}] and prints {key: [models]} (the roadmap backfill)
+                                      transcripts in a time window: `delta --json` attaches them to every segment;
+                                      --rows takes [{key, item, kind: main|sub, since, until, session?}] and prints
+                                      {key: [models]} (the history backfill)
 
-`handback` is automatic: the SubagentStop hook (.claude/settings.json) runs
-`usage handback --hook` when a run ends - on that run's own mark only (item 582), so
-`run` = start..last run end and `after` = the orchestration that follows (review, integrate, promote,
-records). The reading is the status line's (<=30 s old).
-
-Main-session-only work (user 2026-10-09) is marked with no manual step. A `--route main` mark holds
-`segments` ([{start, end}], end null while open): the UserPromptSubmit hook (`on-prompt`) opens or resumes
-one when a prompt names exactly one open item (`item N`, `#N`, `roadmap N`, `work on N`, or a bare 3-digit
-open item number) and closes this session's other open main segments; the SessionEnd hook
-(`on-session-end`) closes this session's. A run-end `handback --hook`/`--run-end` (SubagentStop) never touches a main
-mark. Fallback: the status line appends every reading to $STATE/usage-history.jsonl, so
-`mark <item> start --route main --from-transcript` (run by `roadmap record` when no mark exists)
-opens the mark at the first prompt of this session's transcript naming the item, priced from the history.
+Main-session work is marked with no manual step. A mark holds `segments` ([{start, end}], end null while open):
+the UserPromptSubmit hook (`on-prompt`) opens or resumes one when a prompt names exactly one open item (`item N`,
+`#N`, `roadmap N`, `work on N`, or a bare 3-digit open item number) and closes this session's other open
+segments; the SessionEnd hook (`on-session-end`) closes this session's. The status line's
+`cost.total_cost_usd` of a main session includes the spend of that session's Agent-tool subagents, so a segment's
+$ delta already contains an in-session slice or tooling run; `usage agents` lists those runs for their tokens and
+times only. Fallback: the status line appends every reading to $STATE/usage-history.jsonl, so
+`mark <item> start --from-transcript` (run by `roadmap record` when no mark exists) opens the mark at the first
+prompt of this session's transcript naming the item, priced from the history.
 
 Exit: 0 ok, 2 usage/no mark, 3 quota data unavailable.
 """
@@ -52,7 +49,7 @@ from datetime import datetime, timezone
 STALE_S = 120        # warn when the reading is older than this
 
 EXIT_OK, EXIT_USAGE, EXIT_UNAVAILABLE = 0, 2, 3
-ROUTES = ("sonnet", "haiku", "opus", "main", "other")   # item_runs.route
+FAMILIES = ("sonnet", "opus", "haiku")   # item_runs.route of a subagent row; anything else is "other"
 
 
 def state_dir():
@@ -386,9 +383,6 @@ def cmd_mark(args):
         except OSError:
             print(f"usage: no mark for {args.item}", file=sys.stderr)
             return EXIT_USAGE
-    if args.route is None and not args.from_transcript:   # item 425: an unattributed run row is unreadable later
-        print("usage: mark start needs --route " + "|".join(ROUTES), file=sys.stderr)
-        return EXIT_USAGE
     if args.from_transcript:   # the fallback for main work nobody marked: priced from the history
         transcript = args.transcript or current_transcript()
         ts = transcript_start(args.item, transcript) if transcript else None
@@ -399,108 +393,39 @@ def cmd_mark(args):
         how = open_main_segment(args.item, snap, args.model or "")
         print(f"mark {args.item}: {how} from the transcript at {iso(ts)}")
         return EXIT_OK
-    if args.route == "main":
-        q = read_quota()
-        if q is None:
-            return unavailable()
-        how = open_main_segment(args.item, snapshot(q), args.model or "")
-        print(f"mark {args.item}: main segment {how} at 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
-        return EXIT_OK
-    if args.if_absent and os.path.exists(path):   # an automatic mark never resets a run already open
-        print(f"mark {args.item}: kept the open mark")
-        return EXIT_OK
     q = read_quota()
     if q is None:
         return unavailable()
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w") as f:
-        json.dump({**snapshot(q), "route": args.route, "model": args.model or "", "agent": args.agent or ""}, f)
-    print(f"mark {args.item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
+    how = open_main_segment(args.item, snapshot(q), args.model or "")
+    print(f"mark {args.item}: main segment {how} at 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
     return EXIT_OK
 
 
-def hook_item(payload):
-    """The item a SubagentStop payload's run was for: its .meta.json description, else the first user
-    message (`item N`/`#N`) - the same lookup as tools/hooks/subagent-autohold.sh. None when unnamed."""
-    tr = payload.get("agent_transcript_path") or ""
-    pat = re.compile(r"(?:\bitem |#)(\d+)", re.I)
-    try:
-        with open(tr[:-len(".jsonl")] + ".meta.json" if tr.endswith(".jsonl") else tr + ".meta.json") as f:
-            r = pat.search(json.load(f).get("description") or "")
-        if r:
-            return r.group(1)
-    except (OSError, ValueError, AttributeError):
-        pass
-    try:
-        with open(tr, errors="replace") as f:
-            for line in f:
-                try:
-                    o = json.loads(line)
-                except ValueError:
-                    continue
-                m = o.get("message") or {}
-                if o.get("type") == "user" or m.get("role") == "user":
-                    c = m.get("content")
-                    if isinstance(c, list):
-                        c = " ".join(x.get("text", "") for x in c if isinstance(x, dict))
-                    r = pat.search(c or "")
-                    return r.group(1) if r else None
-    except OSError:
-        pass
-    return None
-
-
 def cmd_handback(args):
-    """Record the run-ended snapshot on the finishing run's own mark (item 582: never on other items').
-    `--hook` (SubagentStop) and `--run-end` are hook-safe: no item, no mark or a main mark is
-    exit 0 with nothing touched. A bare `handback <item>` on a main mark closes its open segment."""
+    """Close the open segment of a main mark: `--main` every open one (of `--session` when given), or the
+    named item's. No mark is exit 2; a mark with no open segment is left as it is."""
+    q = read_quota()
     if args.main:
-        q = read_quota()
         if q is None:
             return unavailable()
         for item in close_main_segments(snapshot(q), session_id=args.session):
             print(f"handback {item}: main segment closed at 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
         return EXIT_OK
-    item = args.item
-    if args.hook:
-        try:
-            item = hook_item(json.load(sys.stdin))
-        except (ValueError, AttributeError):
-            item = None
-        if item is None:
-            return EXIT_OK
-    elif not item:
-        print("usage: handback needs <item> (or --hook / --main)", file=sys.stderr)
+    if not args.item:
+        print("usage: handback needs <item> (or --main)", file=sys.stderr)
         return EXIT_USAGE
-    run_end = args.hook or args.run_end
-    path = mark_path(item)
-    try:
-        with open(path) as f:
-            m = json.load(f)
-    except OSError:
-        if run_end:
-            return EXIT_OK
-        print(f"usage: no mark for {item}", file=sys.stderr)
+    path = mark_path(args.item)
+    m = load_mark(path)
+    if m is None:
+        print(f"usage: no mark for {args.item}", file=sys.stderr)
         return EXIT_USAGE
-    except ValueError:
-        return EXIT_OK
-    if m.get("route") == "main" and run_end:   # a main mark ends at a prompt switch / session end
-        return EXIT_OK
-    q = read_quota()
     if q is None:
         return unavailable()
-    if m.get("route") == "main":
-        segs = m.get("segments") or []
-        if segs and segs[-1].get("end") is None:
-            segs[-1]["end"] = snapshot(q)
-            with open(path, "w") as f:
-                json.dump(m, f)
-            print(f"handback {item}: main segment closed")
-        return EXIT_OK
-    m["handback"] = snapshot(q)
-    with open(path, "w") as f:
-        json.dump(m, f)
-    print(f"handback {item}: 5h {pct(q['h5'])}% wk {pct(q['wk'])}%")
+    segs = m.get("segments") or []
+    if segs and segs[-1].get("end") is None:
+        segs[-1]["end"] = snapshot(q)
+        save_mark(path, m)
+        print(f"handback {args.item}: main segment closed")
     return EXIT_OK
 
 
@@ -544,38 +469,27 @@ def usd_delta(a, b):
 
 def phase_delta(a, b):
     usd, note = usd_delta(a, b)
-    return {"h5": pct_delta(a, b, "h5"), "wk": pct_delta(a, b, "wk"), "usd": usd,
-            "duration_s": max(0, int(b["ts"]) - int(a["ts"])), "note": note}
+    return {"usd": usd, "duration_s": max(0, int(b["ts"]) - int(a["ts"])), "note": note}
 
 
 def delta_data(item, m, q, now=None):
-    """The `delta --json` document: the mark -> handback -> now split as data (pure; testable)."""
+    """The `delta --json` document: one entry per main segment (an open one measured to now); pure, testable."""
     now = int(time.time() if now is None else now)
     cur = dict(snapshot(q), ts=now)
-    if m.get("route") == "main" and m.get("segments"):
-        segs = []
-        for sg in m["segments"]:
-            a, b = sg["start"], sg.get("end")
-            segs.append({"started_at": iso(a["ts"]), "ended_at": iso(b["ts"]) if b else None,
-                         "model": a.get("model") or m.get("model") or "", **phase_delta(a, b or cur)})
-        return {"item": str(item), "route": "main", "model": m.get("model") or "", "agent": "main",
-                "started_at": iso(m["ts"]), "handback_at": None, "now": iso(now), "now_model": cur["model"],
-                "run": None, "after": None, "segments": segs, "total": phase_delta(m, cur)}
-    hb = m.get("handback") if isinstance(m.get("handback"), dict) else None
-    return {"item": str(item), "route": m.get("route") or "sonnet", "model": m.get("model") or "",
-            "agent": m.get("agent") or "", "started_at": iso(m["ts"]), "handback_at": iso(hb["ts"]) if hb else None, "now": iso(now),
-            "now_model": cur["model"],
-            "run": phase_delta(m, hb) if hb else None,
-            "after": phase_delta(hb, cur) if hb else None,
+    segs = []
+    for sg in m.get("segments") or ():
+        a, b = sg["start"], sg.get("end")
+        segs.append({"started_at": iso(a["ts"]), "ended_at": iso(b["ts"]) if b else None,
+                     "model": a.get("model") or m.get("model") or "", **phase_delta(a, b or cur)})
+    return {"item": str(item), "route": "main", "model": m.get("model") or "", "agent": "main",
+            "started_at": iso(m["ts"]), "now": iso(now), "now_model": cur["model"], "segments": segs,
             "total": phase_delta(m, cur)}
 
 
 def cmd_delta(args):
     path = mark_path(args.item)
-    try:
-        with open(path) as f:
-            m = json.load(f)
-    except (OSError, ValueError):
+    m = load_mark(path)
+    if m is None or not m.get("segments"):
         print(f"usage: no mark for {args.item}", file=sys.stderr)
         return EXIT_USAGE
     q = read_quota()
@@ -584,10 +498,7 @@ def cmd_delta(args):
     if args.json:
         print(json.dumps(attach_models(delta_data(args.item, m, q), m)))
     else:
-        line = f"pro {span(m, q)}"
-        if isinstance(m.get("handback"), dict):
-            line += f" (run {span(m, m['handback'])}, after {span(m['handback'], q)})"
-        print(line)
+        print(f"pro {span(m, q)}")
     if args.consume:
         try:
             os.remove(path)
@@ -739,19 +650,11 @@ def models_sub(item, since, until):
 
 
 def attach_models(doc, m):
-    """Add `models` to every phase of a `delta --json` document (fail-soft: a missing transcript is [])."""
+    """Add `models` to every segment of a `delta --json` document (fail-soft: a missing transcript is [])."""
     now = _ts(doc["now"])
-    if doc.get("segments") is not None:
-        for sg, raw in zip(doc["segments"], m.get("segments") or ()):
-            sg["models"] = models_main(_ts(sg["started_at"]), _ts(sg["ended_at"]) if sg["ended_at"] else now,
-                                       session=raw["start"].get("session_id"), item=doc["item"])
-        return doc
-    start, hb = _ts(doc["started_at"]), _ts(doc["handback_at"]) if doc.get("handback_at") else None
-    if doc.get("run") is not None:
-        doc["run"]["models"] = models_sub(doc["item"], start, hb)
-        doc["after"]["models"] = models_main(hb, now, session=(m.get("handback") or {}).get("session_id"),
-                                             item=doc["item"])
-    doc["total"]["models"] = models_sub(doc["item"], start, now)
+    for sg, raw in zip(doc["segments"], m.get("segments") or ()):
+        sg["models"] = models_main(_ts(sg["started_at"]), _ts(sg["ended_at"]) if sg["ended_at"] else now,
+                                   session=raw["start"].get("session_id"), item=doc["item"])
     return doc
 
 
@@ -772,30 +675,114 @@ def cmd_models(args):
     return EXIT_OK
 
 
+def _family(*names):
+    for n in names:
+        for f in FAMILIES:
+            if f in (n or "").lower():
+                return f
+    return "other"
+
+
+def _sub_names_item(path, item):
+    """True when the subagent's .meta.json description names `item` (`item N`, `#N`), else when its first
+    prompt does (the same lookup as tools/hooks/subagent-autohold.sh)."""
+    try:
+        with open(path[:-len(".jsonl")] + ".meta.json") as f:
+            phrase, _bare = item_refs(json.load(f).get("description") or "")
+        if phrase:
+            return int(item) in phrase
+    except (OSError, ValueError, AttributeError):
+        pass
+    phrase, _bare = item_refs(transcript_messages(path)[0])
+    return int(item) in phrase
+
+
+def _sub_facts(path):
+    """-> (first ts, last ts, tool_use count) over every entry of a subagent transcript."""
+    first = last = None
+    tools = set()
+    try:
+        with open(path, errors="replace") as f:
+            for line in f:
+                try:
+                    d = json.loads(line)
+                except ValueError:
+                    continue
+                ts = _ts(d.get("timestamp"))
+                if ts is not None:
+                    first = ts if first is None else min(first, ts)
+                    last = ts if last is None else max(last, ts)
+                c = (d.get("message") or {}).get("content") if d.get("type") == "assistant" else None
+                for b in c if isinstance(c, list) else ():
+                    if isinstance(b, dict) and b.get("type") == "tool_use":
+                        tools.add(b.get("id") or f"{path}:{len(tools)}")
+    except OSError:
+        pass
+    return first, last, len(tools)
+
+
+def agent_runs(item, m=None):
+    """One dict per subagent transcript naming `item`. `m` is the item's main mark: `in_main_segment` is whether
+    a segment of it, in the subagent's parent session (the transcript's directory), was open at the subagent's
+    first entry."""
+    out = []
+    now = time.time()
+    for root in transcript_roots():
+        for p in sorted(glob.glob(os.path.join(root, "*", "subagents", "agent-*.jsonl"))):
+            if not _sub_names_item(p, item):
+                continue
+            first, last, tools = _sub_facts(p)
+            if first is None:
+                continue
+            session = os.path.basename(os.path.dirname(os.path.dirname(p)))
+            try:
+                with open(p[:-len(".jsonl")] + ".meta.json") as f:
+                    meta = json.load(f)
+            except (OSError, ValueError):
+                meta = {}
+            models = sum_models(transcript_messages(p)[1], 0, None)
+            covered = False
+            for sg in (m or {}).get("segments") or ():
+                a, b = sg["start"], sg.get("end")
+                if (a.get("session_id") in (session, None) and a["ts"] <= first
+                        and first <= (b["ts"] if b else now)):
+                    covered = True
+            out.append({"agent_id": os.path.basename(p)[len("agent-"):-len(".jsonl")], "session": session,
+                        "agent": meta.get("agentType") or "", "model": meta.get("model") or "",
+                        "route": _family(meta.get("model"), *(x["model_id"] for x in models)),
+                        "started_at": iso(first), "ended_at": iso(last), "duration_s": max(0, int(last - first)),
+                        "tool_calls": tools, "models": models, "in_main_segment": covered})
+    return out
+
+
+def cmd_agents(args):
+    rows = agent_runs(args.item, load_mark(mark_path(args.item)))
+    if args.json:
+        print(json.dumps({"item": str(args.item), "agents": rows}))
+    else:
+        for r in rows:
+            print(f"{r['agent_id']} {r['agent'] or '-'} {r['route']} {r['started_at']} {r['duration_s']}s "
+                  f"{r['tool_calls']} tool calls" + (" (in the main segment)" if r["in_main_segment"] else ""))
+    return EXIT_OK
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="usage", description="Claude plan quota meter.")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("now", help="current 5h / weekly usage")
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_now)
-    s = sub.add_parser("mark", help="snapshot usage at the start of a run")
+    s = sub.add_parser("mark", help="open (or resume) the item's main mark")
     s.add_argument("item")
     s.add_argument("action", choices=("start", "show"))
-    s.add_argument("--route", choices=ROUTES, help="who does the run; required by start (item 425: no silent default)")
-    s.add_argument("--model", help="model id of the run, for the run row")
-    s.add_argument("--agent", help="agent that does the run (wow_tooling, wow_slice, main, ...), for the run row")
-    s.add_argument("--if-absent", action="store_true",
-                   help="keep an open mark instead of restarting it (the automatic marks use this)")
+    s.add_argument("--route", choices=("main",), help="accepted for old callers; every mark is a main mark")
+    s.add_argument("--model", help="model id of the session, for the run row")
     s.add_argument("--from-transcript", action="store_true",
-                   help="main work: open the mark at the first transcript prompt naming the item (history-priced)")
+                   help="open the mark at the first transcript prompt naming the item (history-priced)")
     s.add_argument("--transcript", help="with --from-transcript: this transcript (default: the session's)")
     s.set_defaults(fn=cmd_mark)
-    s = sub.add_parser("handback", help="snapshot the end of a run onto its item's mark (hooks call it)")
-    s.add_argument("item", nargs="?", help="the finishing run's item (required unless --hook/--main)")
-    s.add_argument("--hook", action="store_true",
-                   help="SubagentStop: read the payload on stdin, item from the agent's description")
-    s.add_argument("--run-end", action="store_true",
-                   help="a run ended: no mark or a main mark is a silent exit 0")
+    s = sub.add_parser("handback", help="close the open main segment (hooks call --main)")
+    s.add_argument("item", nargs="?", help="the item whose open segment closes (required unless --main)")
     s.add_argument("--main", action="store_true", help="close the open main segments instead")
     s.add_argument("--session", help="with --main: only this session's")
     s.set_defaults(fn=cmd_handback)
@@ -806,8 +793,12 @@ def build_parser():
     s = sub.add_parser("delta", help="usage since the mark")
     s.add_argument("item")
     s.add_argument("--consume", action="store_true", help="delete the mark after printing")
-    s.add_argument("--json", action="store_true", help="the run/after split as a JSON document")
+    s.add_argument("--json", action="store_true", help="the segments as a JSON document")
     s.set_defaults(fn=cmd_delta)
+    s = sub.add_parser("agents", help="the subagent transcripts that name the item")
+    s.add_argument("item")
+    s.add_argument("--json", action="store_true")
+    s.set_defaults(fn=cmd_agents)
     s = sub.add_parser("models", help="per-model transcript tokens for a batch of windows (the backfill)")
     s.add_argument("--rows", required=True, help="JSON file (or - for stdin) of [{key, item, kind, since, until, session?}]")
     s.set_defaults(fn=cmd_models)

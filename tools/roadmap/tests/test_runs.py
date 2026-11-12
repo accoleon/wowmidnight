@@ -1,7 +1,8 @@
 """Run facts (item_runs): normalization, the (num, phase, source) upsert key, the per-model split, the cost
-views, and the backfill parser for `pro …` segments."""
+views, and the run rows `record` mirrors from `usage delta` / `usage agents`."""
 import json
 import sqlite3
+from types import SimpleNamespace
 
 import pytest
 
@@ -58,14 +59,13 @@ def test_upsert_rewrites_a_repeated_source_and_always_adds_a_manual_row(master, 
     assert sorted((r["source"], r["usd_api"]) for r in runs) == [("manual", None), ("manual", None), ("mark:a", 2.0)]
 
 
-def test_cost_amortizes_claude_by_weekly_quota_and_counts_deepseek_dollars(master, root, cli):
-    master([rec(1)], runs=[row(route="deepseek", usd_api=0.5, duration_s=3600),
-                           row(phase="orchestration", route="main", pro_wk_pct=10.0, source="m")])
+def test_cost_sums_dollars_and_time_without_quota_or_amortized_columns(master, root, cli):
+    master([rec(1)], runs=[row(route="main", usd_api=0.5, duration_s=3600, source="a"),
+                           row(phase="orchestration", route="main", usd_api=0.25, pro_wk_pct=10.0, source="m")])
     (cost,) = json.loads(cli("cost", 1, "--json")[1])
-    assert cost["usd_amortized"] == pytest.approx(0.5 + 0.10 * 20.0 / 4.345)
-    cli("rate", "set", "pro_usd_per_month", "100")
-    (cost,) = json.loads(cli("cost", 1, "--json")[1])
-    assert cost["usd_amortized"] == pytest.approx(0.5 + 0.10 * 100.0 / 4.345)
+    assert cost["usd_api"] == pytest.approx(0.75) and cost["usd_api_per_hour"] == pytest.approx(0.75 / 1)
+    assert not {"pro_5h_pct", "pro_wk_pct", "usd_amortized"} & set(cost)
+    assert cli("rate", "list")[0] == 2   # the verb is gone
     assert "2 run(s)" in rm.cost_summary(str(root), 1)
 
 
@@ -85,21 +85,35 @@ def test_dur_text(seconds, want):
     assert rm.dur_text(seconds) == want
 
 
-# ---- backfill parsers
+# ---- the rows record mirrors from usage
 
-def test_parse_segments_splits_run_and_after_and_never_subtracts_a_reset_window():
-    text = ("x; pro 5h 10→15% wk 3→4% (run 5h 10→13% wk 3→4%, after 5h 13→15% wk 4→4%) [mark 2026-01-01T10:00]; "
-            "pro 5h window reset during run wk 1→2%")
-    a, b = rm.parse_segments(text)
-    assert (a["total"], a["run"], a["after"], a["mark"]) == ((5, 1), (3, 1), (2, 0), "2026-01-01T10:00")
-    assert (b["total"], b["run"], b["mark"]) == ((None, 1), None, None)
+def test_record_writes_a_main_row_and_one_agent_row_and_a_repeat_rewrites(master, root, monkeypatch):
+    master([rec(1)])
+    delta = {"started_at": "2026-01-01T10:00:00Z", "now": "2026-01-01T11:00:00Z", "now_model": "claude-opus-5-5",
+             "segments": [{"started_at": "2026-01-01T10:00:00Z", "ended_at": None, "model": "claude-opus-5-5",
+                           "usd": 1.5, "duration_s": 3600, "note": "", "models": []}]}
+    agent = {"agent_id": "abc", "agent": "wow_tooling", "model": "sonnet", "route": "sonnet",
+             "started_at": "2026-01-01T10:10:00Z", "ended_at": "2026-01-01T10:20:00Z", "duration_s": 600,
+             "tool_calls": 7, "in_main_segment": True,
+             "models": [{"model_id": "claude-sonnet-5-5", "input_tokens": 10, "output_tokens": 90, "cache_read": 5,
+                         "cache_create": 2, "calls": 3, "partial_calls": 0}]}
+    out = {"delta": delta, "agents": {"agents": [agent]}}
 
-
-def test_segment_runs_needs_a_mark_or_a_date():
-    rows, why = rm.segment_runs({"num": 3, "date": None, "delivered": "pro 5h 1→2% wk 1→1%"})
-    assert rows == [] and "no mark and no date" in why
-    rows, _ = rm.segment_runs({"num": 3, "date": "2026-01-02", "delivered": "pro 5h 1→2% wk 1→1%"})
-    assert [(r["phase"], r["started_at"], r["source"]) for r in rows] == [("run", "2026-01-02T00:00:00Z",
-                                                                          "backfill:segment:#1")]
-
-
+    def fake(verb, *a, **k):
+        return SimpleNamespace(returncode=0, stdout=json.dumps(out[verb]), stderr="")
+    monkeypatch.setattr(rm, "_usage_tool", fake)
+    assert rm.record_runs_from_usage(1) == 2
+    assert rm.record_runs_from_usage(1) == 2
+    runs, _ = rm.read_cost_tables(str(root))
+    seg = next(r for r in runs if r["source"].startswith("mark:"))
+    ag = next(r for r in runs if r["source"] == "agent:abc")
+    assert len(runs) == 2
+    assert (seg["route"], seg["agent"], seg["usd_api"], seg["pro_5h_pct"], seg["pro_wk_pct"]) == ("main", "main", 1.5, None, None)
+    assert (ag["route"], ag["agent"], ag["model"], ag["model_id"], ag["tool_calls"], ag["tokens"], ag["duration_s"],
+            ag["cache_read"], ag["cache_create"], ag["usd_api"]) == (
+        "sonnet", "wow_tooling", "sonnet", "claude-sonnet-5-5", 7, 100, 600, 5, 2, None)
+    assert ag["note"] == rm.AGENT_NOTE_IN_MAIN
+    agent["in_main_segment"] = False
+    rm.record_runs_from_usage(1)
+    runs, _ = rm.read_cost_tables(str(root))
+    assert next(r for r in runs if r["source"] == "agent:abc")["note"] == rm.AGENT_NOTE_UNATTRIBUTED and len(runs) == 2

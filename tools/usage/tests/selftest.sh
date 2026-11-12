@@ -40,54 +40,41 @@ run "$TOOL" now; exit_is "no rate_limits, history present -> 0 (item 574)" 0 "$R
 contains "falls back to the newest history row" "5h 12% (resets 2h" "$OUT"
 rm -f "$IN" "$WOW_STATE_DIR/usage-history.jsonl"
 
-# ---- mark / delta
+# ---- mark / delta (every mark is a main mark)
 put_input 26 9060 8 $((DAY * 3))
-run "$TOOL" mark 77 start --route sonnet; exit_is "mark start" 0 "$RC"
-run "$TOOL" mark 79 start; exit_is "mark start without --route refused (item 425)" 2 "$RC"
-run "$TOOL" mark 77 show; contains "mark show has h5" '"h5": 26.0' "$OUT"
+run "$TOOL" mark 77 start; exit_is "mark start" 0 "$RC"
+run "$TOOL" mark 77 start --route main; exit_is "--route main is still accepted" 0 "$RC"
+run "$TOOL" mark 79 start --route sonnet; exit_is "a non-main route is refused" 2 "$RC"
+run "$TOOL" mark 79 start --if-absent; exit_is "--if-absent is gone" 2 "$RC"
+run "$TOOL" mark 77 show; contains "mark show has h5" '"h5": 26.0' "$OUT"; contains "mark is a main mark" '"route": "main"' "$OUT"
 put_input 31 9060 9 $((DAY * 3))
 run "$TOOL" delta 77; check "delta text" "pro 5h 26→31% wk 8→9%" "$OUT"
 put_input 3 18000 9 $((DAY * 3))
 run "$TOOL" delta 77; contains "5h reset handled" "5h window reset during run" "$OUT"; absent "no negative delta" "→3%" "$OUT"
-# an early reset keeps resets_at (2026-10-14 plan change: wk 45->0 at an unchanged wk_resets_at): a drop is a reset (item 583)
-put_input 50 9060 44 $((DAY * 3)); run "$TOOL" mark 76 start --route sonnet
+# an early reset keeps resets_at (a wk 45->0 drop at an unchanged wk_resets_at): a drop is a reset
+put_input 50 9060 44 $((DAY * 3)); run "$TOOL" mark 76 start
 put_input 2 9060 1 $((DAY * 3))
-run "$TOOL" delta 76; check "mid-phase reset at unchanged resets_at: both named" "pro 5h window reset during run wk window reset during run" "$OUT"
+run "$TOOL" delta 76; check "mid-run reset at unchanged resets_at: both named" "pro 5h window reset during run wk window reset during run" "$OUT"
 run "$TOOL" delta 76 --json
-check "mid-phase reset at unchanged resets_at: h5 and wk null" "None None" \
-  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; t=json.load(sys.stdin)["total"]; print(t["h5"], t["wk"])')"
+check "delta --json carries no per-segment quota percent" "False False" \
+  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("h5" in d["segments"][0], "wk" in d["total"])')"
 run "$TOOL" delta 999; exit_is "delta without mark -> 2" 2 "$RC"
 
-# ---- handback: the run/after split, on the finishing run's own mark only (item 582)
+# ---- handback closes a main segment on its own item's mark only
 rm -rf "$WOW_STATE_DIR/usage-marks"
-run "$TOOL" handback; exit_is "handback without an item -> 2 (item 582)" 2 "$RC"
-run "$TOOL" handback --run-end 78; exit_is "run-end handback with no mark -> 0" 0 "$RC"; check "run-end handback with no mark is silent" "" "$OUT"
+run "$TOOL" handback; exit_is "handback without an item -> 2" 2 "$RC"
+run "$TOOL" handback 78; exit_is "handback with no mark -> 2" 2 "$RC"
+run "$TOOL" handback --hook; exit_is "--hook is gone" 2 "$RC"
+run "$TOOL" handback --run-end 78; exit_is "--run-end is gone" 2 "$RC"
 put_input 30 9060 8 $((DAY * 3))
-run "$TOOL" mark 78 start --route sonnet
-run "$TOOL" mark 88 start --route sonnet
+run "$TOOL" mark 78 start
+run "$TOOL" mark 88 start
 put_input 31 9060 8 $((DAY * 3))
-run "$TOOL" handback 78; check "handback names only its item" "handback 78: 5h 31% wk 8%" "$OUT"
-run "$TOOL" mark 88 show; absent "another open mark is untouched (item 582)" '"handback"' "$OUT"
-put_input 32 9060 9 $((DAY * 3))
-run "$TOOL" handback --run-end 78; exit_is "second handback" 0 "$RC"
-put_input 34 9060 9 $((DAY * 3))
-run "$TOOL" delta 78
-check "delta split" "pro 5h 30→34% wk 8→9% (run 5h 30→32% wk 8→9%, after 5h 32→34% wk 9→9%)" "$OUT"
+run "$TOOL" handback 78; check "handback names only its item" "handback 78: main segment closed" "$OUT"
+run "$TOOL" mark 78 show; absent "the closed segment has an end" '"end": null' "$OUT"
+run "$TOOL" mark 88 show; contains "another open mark is untouched" '"end": null' "$OUT"
 run "$TOOL" handback 999; exit_is "handback unknown item -> 2" 2 "$RC"
-# --hook: the item comes from the SubagentStop payload's agent .meta.json description, else its first prompt
-mkdir -p "$TMP/sub"
-printf '{"description":"wow_tooling item 88: x"}' >"$TMP/sub/a1.meta.json"; : >"$TMP/sub/a1.jsonl"
-printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a1.jsonl" | { run "$TOOL" handback --hook; printf '%s' "$OUT" >"$TMP/hook.out"; }
-check "hook handback stamps the described item" "handback 88: 5h 34% wk 9%" "$(cat "$TMP/hook.out")"
-run "$TOOL" delta 78; contains "hook handback for 88 leaves 78's run end" "(run 5h 30→32%" "$OUT"
-printf '{"type":"user","message":{"role":"user","content":"brief for #78"}}\n' >"$TMP/sub/a2.jsonl"
-printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a2.jsonl" | { run "$TOOL" handback --hook; printf '%s' "$OUT" >"$TMP/hook.out"; }
-check "hook falls back to the first prompt" "handback 78: 5h 34% wk 9%" "$(cat "$TMP/hook.out")"
-printf '{"type":"user","message":{"role":"user","content":"no number"}}\n' >"$TMP/sub/a3.jsonl"
-printf '{"agent_transcript_path":"%s"}' "$TMP/sub/a3.jsonl" | { run "$TOOL" handback --hook; printf '%s:%s' "$RC" "$OUT" >"$TMP/hook.out"; }
-check "hook with no item is a silent 0" "0:" "$(cat "$TMP/hook.out")"
-rm -f "$WOW_STATE_DIR/usage-marks/88.json"
-rm -f "$WOW_STATE_DIR/usage-marks/78.json"
+rm -f "$WOW_STATE_DIR/usage-marks/88.json" "$WOW_STATE_DIR/usage-marks/78.json"
 
 # ---- roadmap record's usage step (every record, item 721), in a throwaway git repo with a tool-built master
 R="$TMP/repo"
@@ -100,7 +87,7 @@ git -C "$R" config user.name t
 {"num": 11, "qualifier": "", "aliases": "", "lifecycle": "open", "priority": 3, "depends_on": [], "note": "", "what": "b thing", "delivered": "", "artifact": "", "pointer": "—", "date": null}
 EOT
 put_input 26 9060 8 $((DAY * 3))
-run "$TOOL" mark 10 start --route sonnet
+run "$TOOL" mark 10 start
 put_input 31 9060 9 $((DAY * 3))
 run "$ROADMAP" --root "$R" record 10 --append-evidence "did it"; exit_is "record with mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
@@ -110,7 +97,7 @@ run "$TOOL" handback 10
 put_input 33 9060 9 $((DAY * 3))
 run "$ROADMAP" --root "$R" record 10 --append-evidence "landed"; exit_is "second record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 10 --fields delivered
-contains "segment rewritten in place" "did it; pro 5h 26→33% wk 8→9% (run 5h 26→31% wk 8→9%, after 5h 31→33% wk 9→9%) [mark " "$OUT"
+contains "segment rewritten in place" "did it; pro 5h 26→33% wk 8→9% [mark " "$OUT"
 check "one segment per mark" "1" "$(grep -o 'pro 5h' <<<"$OUT" | wc -l | tr -d ' ')"
 put_input 34 9060 9 $((DAY * 3))
 run "$ROADMAP" --root "$R" record 10 --lifecycle delivered; exit_is "delivering record" 0 "$RC"
@@ -120,7 +107,7 @@ if [ -e "$WOW_STATE_DIR/usage-marks/10.json" ]; then RC=1; else RC=0; fi; exit_i
 run "$ROADMAP" --root "$R" record 11 --append-evidence "plain"; exit_is "record without mark" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "no delta without mark" "pro 5h" "$OUT"
-run "$TOOL" mark 11 start --route sonnet
+run "$TOOL" mark 11 start
 run "$ROADMAP" --root "$R" record 11 --append-evidence "more" --no-usage; exit_is "--no-usage record" 0 "$RC"
 run "$ROADMAP" --root "$R" show 11 --fields delivered
 absent "--no-usage skips delta" "pro 5h" "$OUT"
@@ -135,52 +122,42 @@ put_full() {
         "$4" "$5" "$3" "$1" "$((NOW + 9060))" "$2" "$((NOW + DAY * 3))" >"$IN"
 }
 jget() { python3 -c 'import json,sys; d=json.load(sys.stdin)
-for k in sys.argv[1].split("."): d=d[k]
+for k in sys.argv[1].split("."): d=d[int(k) if k.isdigit() else k]
 print(d)' "$1"; }
 "$ROADMAP" --root "$R" add --num 12 --what "twelve" >/dev/null
 put_full 40 10 1.00 s1 claude-opus-5
-run "$TOOL" mark 12 start --route sonnet --model claude-sonnet-5-5 --agent wow_tooling; exit_is "mark with route, model and agent" 0 "$RC"
-run "$TOOL" mark 12 start --route haiku --if-absent; contains "--if-absent keeps the open mark" "kept the open mark" "$OUT"
-run "$TOOL" mark 12 show; contains "--if-absent left the route alone" '"route": "sonnet"' "$OUT"; contains "mark stores the agent" '"agent": "wow_tooling"' "$OUT"
-run "$TOOL" mark 12 show; contains "mark stores the route" '"route": "sonnet"' "$OUT"; contains "mark stores usd" '"usd": 1.0' "$OUT"
+run "$TOOL" mark 12 start --model claude-sonnet-5-5; exit_is "mark with a model" 0 "$RC"
+run "$TOOL" mark 12 show; contains "mark stores the route" '"route": "main"' "$OUT"; contains "mark stores usd" '"usd": 1.0' "$OUT"
 run "$TOOL" mark 13 start --route gpt; exit_is "unknown route -> 2" 2 "$RC"
-put_full 41 10 1.50 s1 claude-opus-5
-run "$TOOL" handback 12
 put_full 43 11 1.80 s1 claude-opus-5
 run "$TOOL" delta 12 --json; exit_is "delta --json" 0 "$RC"
 J="$OUT"
-check "run h5 delta" "1.0" "$(printf '%s' "$J" | jget run.h5)"
-check "run usd delta (same session)" "0.5" "$(printf '%s' "$J" | jget run.usd)"
-check "after usd delta" "0.3" "$(printf '%s' "$J" | jget after.usd)"
-check "after wk delta" "1.0" "$(printf '%s' "$J" | jget after.wk)"
-check "total h5 delta" "3.0" "$(printf '%s' "$J" | jget total.h5)"
-check "route comes from the mark" "sonnet" "$(printf '%s' "$J" | jget route)"
-check "agent comes from the mark" "wow_tooling" "$(printf '%s' "$J" | jget agent)"
+check "segment usd delta (same session)" "0.8" "$(printf '%s' "$J" | jget segments.0.usd)"
+check "total usd delta" "0.8" "$(printf '%s' "$J" | jget total.usd)"
+check "route is main" "main" "$(printf '%s' "$J" | jget route)"
+check "agent is main" "main" "$(printf '%s' "$J" | jget agent)"
 check "now_model is the status line's" "claude-opus-5" "$(printf '%s' "$J" | jget now_model)"
-run "$TOOL" delta 12; contains "text line unchanged" "pro 5h 40→43% wk 10→11% (run 5h 40→41% wk 10→10%, after 5h 41→43% wk 10→11%)" "$OUT"
+run "$TOOL" delta 12; contains "text line" "pro 5h 40→43% wk 10→11%" "$OUT"
 put_full 43 11 0.20 s2 claude-opus-5
 run "$TOOL" delta 12 --json
-check "usd is NULL when the session changed" "None" "$(printf '%s' "$OUT" | jget after.usd)"
-check "and says why" "session changed" "$(printf '%s' "$OUT" | jget after.note)"
+check "usd is NULL when the session changed" "None" "$(printf '%s' "$OUT" | jget segments.0.usd)"
+check "and says why" "session changed" "$(printf '%s' "$OUT" | jget segments.0.note)"
 
-# roadmap record writes both rows, keyed by the mark, and a repeat rewrites them in place
+# roadmap record writes one main row per segment, keyed by the mark, and a repeat rewrites it in place
 put_full 43 11 1.80 s1 claude-opus-5
 run "$ROADMAP" --root "$R" record 12 --append-evidence "first"; exit_is "record 12" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 12 --json
-check "two rows: run + orchestration" "orchestration,run" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(r["phase"] for r in json.load(sys.stdin))))')"
-check "run row carries the route, model, usd, pct" "sonnet,claude-sonnet-5-5,0.5,0.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="run"][0]; print(r["route"],r["model"],r["usd_api"],r["pro_wk_pct"],sep=",")')"
-check "orchestration row is main on the status-line model" "main,claude-opus-5,0.3,1.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="orchestration"][0]; print(r["route"],r["model"],r["usd_api"],r["pro_wk_pct"],sep=",")')"
-check "source is keyed by the mark" "1" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len({r["source"] for r in json.load(sys.stdin)}))')"
+check "one row: the main segment" "1,run,main,main,0.8,None,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print(len(d),r["phase"],r["route"],r["agent"],r["usd_api"],r["pro_5h_pct"],r["pro_wk_pct"],sep=",")')"
 put_full 45 12 2.30 s1 claude-opus-5
 run "$ROADMAP" --root "$R" record 12 --append-evidence "second"; exit_is "record 12 again" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 12 --json
-check "idempotent: still two rows" "2" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
-check "orchestration rewritten in place" "0.8,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["phase"]=="orchestration"][0]; print(r["usd_api"],r["pro_wk_pct"],sep=",")')"
+check "idempotent: still one row, rewritten in place" "1,1.3" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(len(d),d[0]["usd_api"],sep=",")')"
 put_full 45 12 0.10 s9 claude-opus-5
 run "$ROADMAP" --root "$R" record 12 --append-evidence "third"; exit_is "record after a session change" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 12 --json
-check "session change: usd NULL, noted, still two rows" "2,None,session changed" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=[x for x in d if x["phase"]=="orchestration"][0]; print(len(d),r["usd_api"],r["note"],sep=",")')"
-run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 2 |" "$OUT"
+check "session change: usd NULL, noted, still one row" "1,None,session changed; segment open at record" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); r=d[0]; print(len(d),r["usd_api"],r["note"],sep=",")')"
+run "$ROADMAP" --root "$R" cost 12; contains "cost for the item" "| 12 | 1 |" "$OUT"
+absent "cost has no amortized or quota columns" "amortized" "$OUT"
 # main-session work (user 2026-10-09): the prompt hook opens/switches/resumes main segments, SessionEnd closes
 export WOW_ROADMAP_ROOT="$R"
 "$ROADMAP" --root "$R" add --num 15 --what "fifteen" >/dev/null
@@ -197,10 +174,9 @@ run "$TOOL" mark 15 show; exit_is "a prompt naming two items marks neither" 2 "$
 put_full 62 20 7.50 s1 claude-opus-5
 hook "now #16" on-prompt
 run "$TOOL" delta 150 --json
-check "switch closes the old main segment" "1,True,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["segments"]; print(len(s), s[0]["ended_at"] is not None, s[0]["h5"], sep=",")')"
-run "$TOOL" handback --run-end 16
+check "switch closes the old main segment" "1,True,0.5" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin); s=d["segments"]; print(len(s), s[0]["ended_at"] is not None, s[0]["usd"], sep=",")')"
 run "$TOOL" delta 16 --json
-check "a run-end handback (SubagentStop) leaves a main segment open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
+check "the new item's segment is open" "None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(json.load(sys.stdin)["segments"][-1]["ended_at"])')"
 put_full 63 20 7.75 s1 claude-opus-5
 hook "back to 150" on-prompt
 run "$TOOL" delta 150 --json
@@ -230,8 +206,56 @@ printf '{"session_id":"s2","transcript_path":"%s","model":{"id":"claude-opus-5"}
     "$TR" "$((NOW + 9060))" "$((NOW + DAY * 3))" >"$IN"
 run "$ROADMAP" --root "$R" record 15 --append-evidence "fallback"; exit_is "record 15" 0 "$RC"
 run "$ROADMAP" --root "$R" run list 15 --json
-check "record with no mark falls back to the transcript + history" "main,3.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)[0]; print(d["route"], d["pro_5h_pct"], sep=",")')"
+check "record with no mark falls back to the transcript + history" "main,0.4,None" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; d=json.load(sys.stdin)[0]; print(d["route"], d["usd_api"], d["pro_5h_pct"], sep=",")')"
 unset WOW_ROADMAP_ROOT
+# ---- subagent rows: record writes one row per subagent transcript naming the item, tokens and times, no $
+"$ROADMAP" --root "$R" add --num 17 --what "seventeen" >/dev/null
+PA="$TMP/projects/sess17"; mkdir -p "$PA/subagents" "$TMP/projects/other/subagents"
+python3 - "$TMP/projects" "$NOW" "$WOW_STATE_DIR" <<'PY'
+import json, os, sys
+from datetime import datetime, timezone
+pj, now, state = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+def sub(session, aid, meta, first):
+    entries = [{"type": "user", "timestamp": iso(first), "message": {"content": "do the thing"}}]
+    for i, (mid, out) in enumerate((("a1", 20), ("a2", 30))):
+        entries.append({"type": "assistant", "timestamp": iso(first + 10 + i * 10),
+                        "message": {"id": mid, "model": "claude-sonnet-5-5", "stop_reason": "tool_use",
+                                    "usage": {"input_tokens": 3, "output_tokens": out, "cache_read_input_tokens": 100,
+                                              "cache_creation_input_tokens": 10},
+                                    "content": [{"type": "tool_use", "id": f"{aid}-t{i}", "name": "Bash", "input": {}}]}})
+    d = f"{pj}/{session}/subagents"
+    with open(f"{d}/agent-{aid}.jsonl", "w") as f:
+        f.write("\n".join(json.dumps(e) for e in entries) + "\n")
+    with open(f"{d}/agent-{aid}.meta.json", "w") as f:
+        json.dump(meta, f)
+sub("sess17", "q17", {"agentType": "wow_tooling", "description": "item 17: tooling", "model": "sonnet"}, now - 200)
+sub("other", "z17", {"agentType": "wow_slice", "description": "item 17: slice", "model": "opus"}, now - 200)
+sub("sess17", "n18", {"agentType": "wow_tooling", "description": "item 18: other", "model": "sonnet"}, now - 200)
+snap = {"ts": now - 300, "h5": 40.0, "wk": 10.0, "h5_resets_at": now + 9060, "wk_resets_at": now + 3 * 86400,
+        "usd": 1.0, "session_id": "sess17", "model": "claude-opus-5"}
+os.makedirs(f"{state}/usage-marks", exist_ok=True)
+with open(f"{state}/usage-marks/17.json", "w") as f:
+    json.dump({**snap, "route": "main", "agent": "main", "segments": [{"start": snap, "end": None}]}, f)
+PY
+put_full 41 10 3.00 sess17 claude-opus-5
+run "$TOOL" agents 17 --json; exit_is "agents --json" 0 "$RC"
+check "agents: only the subagents naming the item" "q17,z17" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(",".join(sorted(a["agent_id"] for a in json.load(sys.stdin)["agents"])))')"
+run "$ROADMAP" --root "$R" record 17 --append-evidence "agents"; exit_is "record 17" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 17 --json
+check "a main row and two agent rows" "3" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+check "main segment row carries the $" "main,2.0" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["source"].startswith("mark:")][0]; print(r["route"],r["usd_api"],sep=",")')"
+check "agent row: source, route, agent, model, calls, tokens, time, no $" "agent:q17,sonnet,wow_tooling,sonnet,2,56,20,None" \
+  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["source"]=="agent:q17"][0]; print(r["source"],r["route"],r["agent"],r["model"],r["tool_calls"],r["tokens"],r["duration_s"],r["usd_api"],sep=",")')"
+check "agent row: model id and cache from the transcript" "claude-sonnet-5-5,200,20" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["source"]=="agent:q17"][0]; print(r["model_id"],r["cache_read"],r["cache_create"],sep=",")')"
+contains "agent in the item's main segment is noted" "$ in the session's main segment" "$OUT"
+check "agent of another session is not attributed" "opus,\$ not attributed: no main segment of this item in its session" \
+  "$(printf '%s' "$OUT" | python3 -c 'import json,sys; r=[x for x in json.load(sys.stdin) if x["source"]=="agent:z17"][0]; print(r["route"],r["note"],sep=",")')"
+run "$ROADMAP" --root "$R" record 17 --append-evidence "again"; exit_is "record 17 again" 0 "$RC"
+run "$ROADMAP" --root "$R" run list 17 --json
+check "a second record rewrites, never duplicates" "3" "$(printf '%s' "$OUT" | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))')"
+rm -f "$WOW_STATE_DIR/usage-marks/17.json"
+rm -rf "$TMP/projects/sess17" "$TMP/projects/other"
 # ---- item 572: per-model tokens from transcripts (main = the session's own file, sub = subagents naming the item)
 PJ="$TMP/projects"; mkdir -p "$PJ/s1/subagents"
 python3 - "$PJ" <<'PY'

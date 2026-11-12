@@ -122,7 +122,8 @@ validates the token's shape; it resolves the line only where the archive file is
 ## Run cost and time
 
 `item_runs` (one row per run: route, agent, model, wall-clock start/end/duration, calls, tokens, `usd_api`, quota
-percent) and `cost_rates` hold the cost facts; the views `item_cost`, `route_cost` and `agent_cost` aggregate them.
+percent history) hold the cost facts; the views `item_cost`, `route_cost` and `agent_cost` aggregate time and `usd_api`.
+`pro_*_pct`, the `cost_rates` table and the `deepseek` route are history: nothing writes them.
 Rationale and units: [`docs/roadmap-format.md`](../../docs/roadmap-format.md) (*Run cost and time*).
 
 ```bash
@@ -130,12 +131,9 @@ tools/roadmap/roadmap run add 423 --phase run --route sonnet --model claude-sonn
 tools/roadmap/roadmap run list 423         # the rows (all items without a number)
 tools/roadmap/roadmap run acceptance 423 pass --source manual   # append the run's acceptance (pass|fail|not-run)
 tools/roadmap/roadmap run status 423       # run count + the newest acceptance row (read-only, --json)
-tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, quota points, usd_amortized, $/h
+tools/roadmap/roadmap cost 423             # item_cost: runs, seconds per phase, usd_api, $/h
 tools/roadmap/roadmap cost --by-route      # route_cost per route+phase (add a number for one item)
 tools/roadmap/roadmap cost --by-agent      # agent_cost per agent+model+phase
-tools/roadmap/roadmap rate list            # pro_usd_per_month, weeks_per_month
-tools/roadmap/roadmap rate set pro_usd_per_month 100
-tools/roadmap/roadmap backfill-runs        # dry run: rows from the delivered fields' `pro …` segments; --apply writes
 tools/roadmap/roadmap migrate              # an older schema -> the current one, in one transaction (any write does this itself)
 ```
 
@@ -152,5 +150,6 @@ prompt on an item it claims or that is `in-progress` prints hook JSON instead: t
 are history tables no verb writes; `dump` still prints them.
 `transit begin|end|status` (`item_transit`) holds integrating/promoting for `tools/framework/framework … --item N`. Test overrides: `WOW_USAGE_CMD`, `WOW_STATE_DIR`, `WOW_REFRESH_CMD`.
 
-every `record` mirrors an open `usage mark` into the item's `run` + `orchestration` rows. A repeated
-source rewrites its row, so it is idempotent.
+every `record` mirrors an open `usage mark` into the item's rows: one `run` row per main segment (route `main`, `usd_api` =
+the segment's status-line $ delta) and one `run` row per subagent transcript naming the item (source `agent:<id>`,
+tokens, times and tool calls, no `$`). A repeated source rewrites its row, so it is idempotent.

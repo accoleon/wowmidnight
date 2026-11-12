@@ -375,7 +375,7 @@ def test_schema_16_maps_every_dispatch_lifecycle_on_the_first_write(master, root
     got = {n: r["lifecycle"] for n, r in items(root).items()}
     assert got == {1: "open", 2: "open", 3: "in-progress", 4: "in-progress", 5: "integrating", 9: "waiting"}
     with sqlite3.connect(path) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 17
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 18
         assert con.execute("SELECT prev FROM item_transit WHERE num = 5").fetchone()[0] == "in-progress"
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -444,3 +444,30 @@ def test_upgrade_queue_kinds_maps_tooling_rows_to_repo():
     assert con.execute("SELECT num, kind FROM item_queue ORDER BY num").fetchall() == [(1, "repo"), (2, "slice")]
     assert "'repo'" in con.execute("SELECT sql FROM sqlite_master WHERE name='item_queue'").fetchone()[0]
     assert con.execute("SELECT name FROM sqlite_master WHERE name='item_queue_num'").fetchone()
+
+
+OLD_COST_VIEWS = (
+    "DROP VIEW item_cost", "DROP VIEW route_cost", "DROP VIEW agent_cost",
+    "CREATE VIEW item_cost AS SELECT num, COUNT(*) AS runs, SUM(pro_5h_pct) AS pro_5h_pct, SUM(pro_wk_pct) AS pro_wk_pct,"
+    " SUM(COALESCE(pro_wk_pct,0)) AS usd_amortized FROM item_runs GROUP BY num",
+    "CREATE VIEW route_cost AS SELECT route, phase, SUM(pro_wk_pct) AS pro_wk_pct FROM item_runs GROUP BY route, phase",
+    "CREATE VIEW agent_cost AS SELECT agent, model, phase, SUM(pro_wk_pct) AS pro_wk_pct FROM item_runs GROUP BY agent, model, phase",
+)
+
+
+def test_schema_18_recreates_the_cost_views_without_quota_percent_or_amortized_dollars(master, root, cli):
+    master([rec(1)])
+    path = rm.db_path(str(root))
+    with sqlite3.connect(path) as con:
+        for stmt in OLD_COST_VIEWS:
+            con.execute(stmt)
+        con.execute("PRAGMA user_version = 17")
+    rc, out, _ = cli("migrate")
+    assert rc == 0 and "upgraded from 17" in out
+    with sqlite3.connect(path) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 18
+        for view in ("item_cost", "route_cost", "agent_cost"):
+            cols = [r[1] for r in con.execute(f"PRAGMA table_info({view})")]
+            assert "usd_api" in cols and not {"pro_5h_pct", "pro_wk_pct", "usd_amortized"} & set(cols)
+        assert con.execute("SELECT COUNT(*) FROM cost_rates").fetchone()[0] == 2   # history stays
+    assert "already current" in cli("migrate")[1]

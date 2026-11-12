@@ -67,23 +67,16 @@ describe("run guard (roadmap 423)", () => {
   const root = process.cwd();
   const agent = (ti: Record<string, unknown>) => decide({ cwd: root, tool_name: "Agent", tool_input: ti }, root);
 
-  test("refuses a wow_* Agent run that names no item; lets an ad-hoc Explore through unmarked", () => {
+  test("refuses a wow_* Agent run that names no item; lets an ad-hoc Explore through", () => {
     const d = agent({ subagent_type: "wow_tooling", description: "fix the hook", prompt: "do it" });
     expect(d !== undefined && "deny" in d).toBe(true);
     expect(agent({ subagent_type: "Explore", description: "find callers", prompt: "search" })).toBeUndefined();
   });
 
-  test("an attributed Agent run opens the item's mark with route, model and agent", () => {
-    expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toEqual({
-      mark: ["mark", "384", "start", "--if-absent", "--route", "sonnet", "--model", "claude-sonnet-5-5", "--agent", "wow_tooling"],
-    });
-    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "x" })).toEqual({
-      mark: ["mark", "412", "start", "--if-absent", "--route", "opus", "--model", "claude-opus-5-5", "--agent", "wow_slice"],
-    });
-    // no model, built-in agent -> the main model; the item comes from the prompt when the description has none
-    expect(agent({ subagent_type: "general-purpose", description: "research", prompt: "for roadmap 401 only" })).toEqual({
-      mark: ["mark", "401", "start", "--if-absent", "--route", "opus", "--model", "claude-opus-5-5", "--agent", "general-purpose"],
-    });
+  test("an attributed Agent run passes unmarked", () => {
+    expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toBeUndefined();
+    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "x" })).toBeUndefined();
+    expect(agent({ subagent_type: "general-purpose", description: "research", prompt: "for roadmap 401 only" })).toBeUndefined();
   });
 
   test("a prompt naming several items is not attributed", () => {
@@ -120,9 +113,9 @@ describe("source reads are not refused", () => {
 
 describe("in-session re-runs", () => {
   const root = process.cwd();
-  test("a wow_* Agent call for an item that already ran is marked, not refused", () => {
+  test("a wow_* Agent call for an item that already ran is not refused", () => {
     const d = decide({ cwd: root, tool_name: "Agent", tool_input: { subagent_type: "wow_slice", description: "item 471 rerun", prompt: "x" } }, root);
-    expect(d).toHaveProperty("mark");
+    expect(d).toBeUndefined();
   });
 });
 

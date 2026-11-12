@@ -131,7 +131,7 @@ class Scenario:
         if branch_files is not None:
             self.branch(f"slice/i{num}", branch_files)
         self.rm("run", "add", str(num), "--route", "sonnet", "--agent", "wow_slice", "--started", "2026-10-01T00:00:00Z",
-                "--ended", "2026-10-01T00:10:00Z", "--source", f"delegate:i{num}.log")
+                "--ended", "2026-10-01T00:10:00Z", "--source", f"manual")
         self.rm("run", "acceptance", str(num), accept, "--source", "selftest")
         if plan:
             pf = self.t / f"plan{num}.md"

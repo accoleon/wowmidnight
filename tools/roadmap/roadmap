@@ -63,9 +63,7 @@ Commands:
   run       `run add <num> --route R …` / `run list [<num>]` / `run acceptance <num> pass|fail|not-run` /
             `run status <num>`: per-run cost + wall-clock facts (item_runs) and the runs' acceptance (item_acceptance);
             status = run count + the newest acceptance row
-  cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, quota %, amortized $, $/h)
-  rate      `rate list` / `rate set <key> <value>`: the cost_rates that turn quota % into dollars
-  backfill-runs  runs from the `pro …` segments of the delivered fields (dry run; --apply)
+  cost      `cost [<num>] [--by-route|--by-agent]`: item_cost / route_cost / agent_cost (usd_api, time, $/h)
   migrate   upgrade an older master to the current schema in place (any write does it too)
 
 Display. `--fields a,b` projects columns - id, status, lifecycle, region, num, priority, depends_on,
@@ -185,9 +183,10 @@ TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", 
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 17   # 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 18   # 18 (item 1013): the cost views drop the quota percent and the amortized $; 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
-RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")
+RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")   # deepseek: history rows only, no longer writable
+NEW_RUN_ROUTES = tuple(r for r in RUN_ROUTES if r != "deepseek")   # `run add --route`
 # item_runs columns after num, in dump order (id is a surrogate, renumbered on import)
 BRIEF_FIELDS = ("num", "rev", "created_at", "source", "body")
 RUN_FIELDS = ("num", "phase", "route", "model", "model_id", "agent", "started_at", "ended_at", "duration_s",
@@ -202,10 +201,6 @@ RATE_DEFAULTS = (
 )
 COST_AGG = (
     "COALESCE(SUM(duration_s),0) AS total_s, SUM(usd_api) AS usd_api,"
-    " SUM(pro_5h_pct) AS pro_5h_pct, SUM(pro_wk_pct) AS pro_wk_pct,"
-    " SUM(CASE WHEN route='deepseek' THEN COALESCE(usd_api,0) ELSE COALESCE(pro_wk_pct,0)/100.0"
-    " * (SELECT value FROM cost_rates WHERE key='pro_usd_per_month')"
-    " / (SELECT value FROM cost_rates WHERE key='weeks_per_month') END) AS usd_amortized,"
     " CASE WHEN COALESCE(SUM(duration_s),0) > 0 THEN SUM(usd_api) / (SUM(duration_s) / 3600.0) END"
     " AS usd_api_per_hour")
 # Schema 3 (item 423): one run fact per row - cost AND time side by side - plus the rates that turn quota
@@ -214,10 +209,22 @@ COST_AGG = (
 # the route (the billing class) and the model id; 3 -> 4 is RUNS_UPGRADE_3 and then these statements.
 RUNS_UPGRADE_3 = ("ALTER TABLE item_runs ADD COLUMN agent TEXT NOT NULL DEFAULT ''",)
 RUNS_BACKFILL_4 = ("UPDATE item_runs SET agent='main' WHERE route='main' AND agent=''",)
-RUNS_STATEMENTS = (
+# Schema 18 (item 1013): the cost views carry time and API-equivalent $ only; the pro_*_pct columns and the
+# cost_rates table stay as history. Recreated by every upgrade.
+COST_VIEWS = (
     "DROP VIEW IF EXISTS item_cost",
     "DROP VIEW IF EXISTS route_cost",
     "DROP VIEW IF EXISTS agent_cost",
+    "CREATE VIEW item_cost AS SELECT num, COUNT(*) AS runs,"
+    " COALESCE(SUM(CASE WHEN phase='run' THEN duration_s END),0) AS run_s,"
+    " COALESCE(SUM(CASE WHEN phase='orchestration' THEN duration_s END),0) AS orch_s,"
+    f" {COST_AGG} FROM item_runs GROUP BY num",
+    f"CREATE VIEW route_cost AS SELECT route, phase, COUNT(*) AS runs, {COST_AGG}"
+    " FROM item_runs GROUP BY route, phase",
+    f"CREATE VIEW agent_cost AS SELECT agent, model, phase, COUNT(*) AS runs, {COST_AGG}"
+    " FROM item_runs GROUP BY agent, model, phase",
+)
+RUNS_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS item_runs ("
     " id INTEGER PRIMARY KEY,"
     " num INTEGER NOT NULL REFERENCES items(num) ON DELETE CASCADE,"
@@ -239,15 +246,7 @@ RUNS_STATEMENTS = (
     " key TEXT PRIMARY KEY, value REAL NOT NULL, note TEXT NOT NULL DEFAULT '')",
     *(f"INSERT OR IGNORE INTO cost_rates (key, value, note) VALUES ('{k}', {v}, '{n}')"
       for k, v, n in RATE_DEFAULTS),
-    # usd_amortized: a Claude row is its weekly-quota share of a month of Pro; a deepseek row is its real $.
-    "CREATE VIEW item_cost AS SELECT num, COUNT(*) AS runs,"
-    " COALESCE(SUM(CASE WHEN phase='run' THEN duration_s END),0) AS run_s,"
-    " COALESCE(SUM(CASE WHEN phase='orchestration' THEN duration_s END),0) AS orch_s,"
-    f" {COST_AGG} FROM item_runs GROUP BY num",
-    f"CREATE VIEW route_cost AS SELECT route, phase, COUNT(*) AS runs, {COST_AGG}"
-    " FROM item_runs GROUP BY route, phase",
-    f"CREATE VIEW agent_cost AS SELECT agent, model, phase, COUNT(*) AS runs, {COST_AGG}"
-    " FROM item_runs GROUP BY agent, model, phase",
+    *COST_VIEWS,
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
 # Schema 6 (item 572): the versioned brief a delegated run read; rev is max+1 per item. Unwritten since schema 17
@@ -1076,7 +1075,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1151,7 +1150,7 @@ def ensure_schema(con):
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1175,6 +1174,9 @@ def ensure_schema(con):
                     con.execute(stmt)
             for stmt in RUN_MODELS_STATEMENTS:
                 con.execute(stmt)
+            if any(r[1] == "agent" for r in con.execute("PRAGMA table_info(item_runs)")):
+                for stmt in COST_VIEWS:   # 17 -> 18: the views without the quota percent and amortized $
+                    con.execute(stmt)
             for stmt in BRIEFS_STATEMENTS:   # 5 -> 6: item_briefs (also sets user_version)
                 con.execute(stmt)
             for stmt in DISPATCH_STATEMENTS:   # 7 -> 8: item_dispatch (also sets user_version)
@@ -1944,7 +1946,7 @@ def cmd_record(args):
         if not os.path.exists(_usage_mark_path(rec["id"])):
             # main work nobody marked (user 2026-10-09): open the mark at the first prompt of this session's
             # transcript naming the item, priced from the quota history (fail-soft: no prompt, no mark)
-            _usage_tool("mark", str(rec["id"]), "start", "--route", "main", "--from-transcript")
+            _usage_tool("mark", str(rec["id"]), "start", "--from-transcript")
         usage_line, tag = usage_delta_segment(rec["id"])   # fail-soft: None unless a start mark exists
         if usage_line:
             rec["delivered"] = with_usage_segment(rec.get("delivered"), usage_line, tag)
@@ -2046,10 +2048,9 @@ def cmd_vocab(args):
         "columns": columns,
         "pointer_archives": dict(ARCHIVE_REL),
         "runs": {"phases": list(RUN_PHASES), "routes": list(RUN_ROUTES), "fields": list(RUN_FIELDS),
-                 "sources": "mark:<start>|delegate:<log>|backfill:<…>|manual",
-                 "units": "usd_api = real $ (deepseek) / API-equivalent $ (Claude); pro_*_pct = quota "
-                          "percentage points; usd_amortized derived from cost_rates",
-                 "rates": [k for k, _v, _n in RATE_DEFAULTS],
+                 "sources": "mark:<start>#<i>|agent:<agentId>|manual",
+                 "units": "usd_api = API-equivalent $ (a main segment's status-line cost delta; NULL on an "
+                          "agent row, whose $ is in its session's main segment)",
                  "views": ["item_cost", "route_cost"]},
         "acceptance": {"table": "item_acceptance", "fields": list(ACCEPTANCE_FIELDS), "values": list(ACCEPTANCES),
                        "write": "run acceptance N pass|fail|not-run [--source S] (append-only)",
@@ -2084,10 +2085,8 @@ def cmd_vocab(args):
         say(f"  {name:<8} | " + " | ".join(columns[name]) + " |")
     say()
     say("runs (item_runs): " + ", ".join(RUN_FIELDS))
-    say("  phase " + " | ".join(RUN_PHASES) + "   route " + " | ".join(RUN_ROUTES)
-        + "   rates: " + ", ".join(k for k, _v, _n in RATE_DEFAULTS))
-    say("  usd_api = real $ (deepseek) / API-equivalent $ (Claude); pro_*_pct = quota points; "
-        "views item_cost, route_cost")
+    say("  phase " + " | ".join(RUN_PHASES) + "   route " + " | ".join(RUN_ROUTES))
+    say("  usd_api = API-equivalent $ (a main segment's status-line cost delta); views item_cost, route_cost, agent_cost")
     say()
     say("acceptance (item_acceptance): " + ", ".join(ACCEPTANCE_FIELDS) + "   acceptance " + " | ".join(ACCEPTANCES)
         + "   (run acceptance N …; run status N reads the newest)")
@@ -2207,10 +2206,9 @@ def cmd_setup_git(args):
 # ---------------------------------------------------------------- runs, rates, cost (schema 3, item 423)
 #
 # One `item_runs` row is one fact about a stretch of work on an item: WHO did it (route/agent/model), WHEN
-# (wall clock) and what it COST (API-equivalent $, quota %, calls, tokens). Units: `usd_api` is real $ for
-# a deepseek run and the API-equivalent $ of the Claude session (cost.total_cost_usd delta) for a Claude
-# one; `pro_*_pct` are quota percentage points; `usd_amortized` (the views) turns the weekly percent into
-# dollars with `cost_rates` and counts a deepseek row's real $ as-is.
+# (wall clock) and what it COST (API-equivalent $, calls, tokens). Units: `usd_api` is the API-equivalent $ of
+# a main segment (the status line's cost.total_cost_usd delta, which includes the session's subagents); an
+# agent row carries tokens and times and no $. `pro_*_pct` are history columns, no longer written by `record`.
 
 def parse_ts(text):
     """ISO-8601 -> aware UTC datetime (a naive stamp is read as UTC); ValueError when unparseable."""
@@ -2316,7 +2314,7 @@ def insert_run(con, run):
 
 def upsert_run(con, run):
     """Insert, or rewrite in place the row with the same (num, phase, source) - the key that makes a
-    repeated `record`, a re-run `delegate` and a re-applied backfill idempotent. A row with no
+    repeated `record`, a re-run record idempotent. A row with no
     source (or `manual`) is always a new fact. Returns "inserted" | "updated"."""
     run = normalize_run(run)
     if run["source"] and run["source"] != "manual":
@@ -2412,9 +2410,6 @@ def cost_summary(root, num):
     bits = [f"{row['runs']} run(s)", dur_text(row["total_s"])]
     if row["usd_api"] is not None:
         bits.append(f"${row['usd_api']:.2f} api-equiv")
-    if row["pro_wk_pct"] is not None:
-        bits.append(f"wk {row['pro_wk_pct']:g}%")
-    bits.append(f"~${row['usd_amortized']:.2f} amortized")
     return ", ".join(bits)
 
 
@@ -2539,23 +2534,20 @@ def cmd_cost(args):
                     if args.num is not None
                     else con.execute("SELECT * FROM model_cost ORDER BY model_id, agent, phase")).fetchall()
         elif args.by_agent:
-            cols = ["agent", "model", "phase", "runs", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
-                    "usd_amortized", "usd_api_per_hour"]
+            cols = ["agent", "model", "phase", "runs", "total_s", "usd_api", "usd_api_per_hour"]
             rows = (con.execute(f"SELECT agent, model, phase, COUNT(*) AS runs, {COST_AGG} FROM item_runs"
                                 " WHERE num = ? GROUP BY agent, model, phase ORDER BY agent, model, phase",
                                 (args.num,))
                     if args.num is not None
                     else con.execute("SELECT * FROM agent_cost ORDER BY agent, model, phase")).fetchall()
         elif args.by_route:
-            cols = ["route", "phase", "runs", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
-                    "usd_amortized", "usd_api_per_hour"]
+            cols = ["route", "phase", "runs", "total_s", "usd_api", "usd_api_per_hour"]
             rows = (con.execute(f"SELECT route, phase, COUNT(*) AS runs, {COST_AGG} FROM item_runs"
                                 " WHERE num = ? GROUP BY route, phase ORDER BY route, phase", (args.num,))
                     if args.num is not None
                     else con.execute("SELECT * FROM route_cost ORDER BY route, phase")).fetchall()
         else:
-            cols = ["num", "runs", "run_s", "orch_s", "total_s", "usd_api", "pro_5h_pct", "pro_wk_pct",
-                    "usd_amortized", "usd_api_per_hour"]
+            cols = ["num", "runs", "run_s", "orch_s", "total_s", "usd_api", "usd_api_per_hour"]
             rows = (con.execute("SELECT * FROM item_cost WHERE num = ?", (args.num,))
                     if args.num is not None
                     else con.execute("SELECT * FROM item_cost ORDER BY num")).fetchall()
@@ -2574,29 +2566,7 @@ def cmd_cost(args):
     return EXIT_OK
 
 
-def cmd_rate(args):
-    if args.rate_cmd == "set":
-        try:
-            value = float(args.value)
-        except ValueError:
-            raise UsageError(f"rate: {args.value!r} is not a number")
-        con = open_rw(_root)
-        try:
-            with con:
-                con.execute("INSERT INTO cost_rates (key, value, note) VALUES (?, ?, ?)"
-                            " ON CONFLICT(key) DO UPDATE SET value = excluded.value"
-                            + (", note = excluded.note" if args.note is not None else ""),
-                            (args.key, value, args.note or ""))
-        finally:
-            con.close()
-        say(f"rate: {args.key} = {value:g}")
-        return EXIT_OK
-    _runs, rates = read_cost_tables(_root)
-    if args.json:
-        print(json.dumps(rates, ensure_ascii=False, indent=2))
-    else:
-        print_rows(rates, ["key", "value", "note"])
-    return EXIT_OK
+
 
 
 def _body_arg(path):
@@ -3296,96 +3266,6 @@ def cmd_queue(args):
     return EXIT_USAGE
 
 
-# ---- backfill: runs from the `pro …` segments the delivered fields already carry
-
-def _span_re(p):
-    return (rf"5h (?:(?P<{p}h5a>\d+)→(?P<{p}h5b>\d+)%|window reset during run)"
-            rf" wk (?:(?P<{p}wka>\d+)→(?P<{p}wkb>\d+)%|window reset during run)")
-
-
-SEGMENT_RE = re.compile(r"pro " + _span_re("t") + r"(?: \(run " + _span_re("r") + ", after " + _span_re("a")
-                        + r"\))?(?: \[mark (?P<mark>[0-9T:-]+)\])?")
-
-
-def _span_delta(m, p):
-    def d(a, b):
-        return float(m.group(b)) - float(m.group(a)) if m.group(a) is not None else None
-    return d(f"{p}h5a", f"{p}h5b"), d(f"{p}wka", f"{p}wkb")
-
-
-def parse_segments(delivered):
-    """Every `pro 5h a→b% wk c→d% [(run …, after …)] [[mark T]]` segment of a delivered field ->
-    [{"total": (h5, wk), "run": (h5, wk)|None, "after": (h5, wk)|None, "mark": str|None}]; a window that
-    reset is None, never a subtraction."""
-    out = []
-    for m in SEGMENT_RE.finditer(str(delivered or "")):
-        split = m.group("rh5a") is not None or "(run " in m.group(0)
-        out.append({"total": _span_delta(m, "t"), "run": _span_delta(m, "r") if split else None,
-                    "after": _span_delta(m, "a") if split else None, "mark": m.group("mark")})
-    return out
-
-
-def segment_runs(rec):
-    """The backfill rows of one item's `pro …` segments; (rows, skipped-reason|None)."""
-    rows = []
-    segs = parse_segments(rec.get("delivered"))
-    for i, seg in enumerate(segs, 1):
-        if seg["mark"]:
-            try:   # the mark is the tool's local clock, minute resolution
-                started = fmt_ts(datetime.strptime(seg["mark"], "%Y-%m-%dT%H:%M").astimezone(timezone.utc))
-                note = "from a delivered-field segment"
-            except ValueError:
-                started, note = None, ""
-        else:
-            started, note = None, ""
-        if started is None:
-            if not rec.get("date"):
-                return [], f"item {rec['num']}: segment with no mark and no date"
-            started, note = f"{rec['date']}T00:00:00Z", "time unknown; from a delivered-field segment"
-        source = f"backfill:segment:{seg['mark'] or '#' + str(i)}"
-        base = {"num": rec["num"], "model": "", "started_at": started, "source": source}
-        phases = ([("run", seg["run"]), ("orchestration", seg["after"])] if seg["run"]
-                  else [("run", seg["total"])])
-        for phase, (h5, wk) in phases:
-            rows.append({**base, "phase": phase, "route": "main" if phase == "orchestration" else "other",
-                         "pro_5h_pct": h5, "pro_wk_pct": wk,
-                         "note": "; ".join(x for x in (note, "route unknown" if phase == "run" else "") if x)})
-    return rows, None
-
-
-def cmd_backfill_runs(args):
-    records = load_master(_root)
-    rows, skipped = [], []
-    for rec in records:
-        got, why = segment_runs(rec)
-        rows += got
-        if why:
-            skipped.append(why)
-    rows = [normalize_run(r) for r in rows]
-    say(f"backfill-runs ({'APPLY' if args.apply else 'dry run'}): {len(rows)} row(s) from delivered-field segments")
-    for r in rows:
-        say(f"  + item {r['num']} {r['phase']:<13} {r['route']:<8} {r['started_at']} "
-            f"usd={fmt_cell(r['usd_api'])} calls={fmt_cell(r['tool_calls'])} 5h={fmt_cell(r['pro_5h_pct'])} "
-            f"wk={fmt_cell(r['pro_wk_pct'])} {r['source']}")
-    for why in skipped:
-        say(f"  skipped: {why}")
-    if args.apply:
-        con = open_rw(_root)
-        counts = {"inserted": 0, "updated": 0}
-        try:
-            with con:
-                for r in rows:
-                    counts[upsert_run(con, r)] += 1
-        finally:
-            con.close()
-        say(f"applied: {counts['inserted']} inserted, {counts['updated']} updated")
-    else:
-        say("dry run: nothing written (add --apply)")
-    if args.json:
-        print(json.dumps({"rows": rows, "applied": bool(args.apply)}, ensure_ascii=False, indent=2))
-    return EXIT_OK
-
-
 # ---- capture: `roadmap record` mirrors the `pro …` segment into item_runs
 
 def models_note(models):
@@ -3402,7 +3282,7 @@ def cmd_run_backfill_models(args):
     try:
         rows = [dict(r) for r in con.execute(
             "SELECT r.* FROM item_runs r WHERE r.route IN ('sonnet','haiku','opus','main')"
-            " AND r.source NOT LIKE 'delegate:%' AND NOT EXISTS (SELECT 1 FROM item_run_models m WHERE m.run_id = r.id)"
+            " AND r.source NOT LIKE 'delegate:%' AND r.source NOT LIKE 'agent:%' AND NOT EXISTS (SELECT 1 FROM item_run_models m WHERE m.run_id = r.id)"
             + (" AND r.num = ?" if args.num is not None else "") + " ORDER BY r.id",
             (args.num,) if args.num is not None else ())]
     finally:
@@ -3438,82 +3318,65 @@ def cmd_run_backfill_models(args):
     return EXIT_OK
 
 
-OVERLAP_USD = 0.01   # main-session $ during a deepseek run above which the run row says it overlapped
-
-
 def record_runs_from_usage(num):
-    """Upsert the `run` / `orchestration` rows of the open usage mark for item `num` from
-    `usage delta --json`, keyed (num, phase, `mark:<start>`) so a repeated record rewrites them in place.
-    Fail-soft like the segment: no mark, no reading or any error is just no rows (a note on stderr for
-    an error). Returns the number of rows written."""
+    """Upsert the item_runs rows of item `num` from `usage delta --json` (one `run` row per main segment, keyed
+    `mark:<first start>#<i>`) and `usage agents --json` (one `run` row per subagent transcript naming the item,
+    keyed `agent:<agentId>`), so a repeated record rewrites them in place. Fail-soft like the segment: no mark,
+    no reading or any error is just no rows (a note on stderr for an error). Returns the number of rows written."""
     proc = _usage_tool("delta", str(num), "--json")
     if proc is None or proc.returncode != 0 or not proc.stdout.strip():
         return 0
     try:
         d = json.loads(proc.stdout)
         source = "mark:" + d["started_at"]
-        route = d.get("route") or "sonnet"
         rows = []
-
-        def row(phase, route, model, started, ended, part, note="", agent=""):
-            bits = [x for x in (part.get("note"), note) if x]
-            if part.get("h5") is None or part.get("wk") is None:
-                bits.append("5h/wk window reset")
-            models = part.get("models")
+        for i, sg in enumerate(d["segments"]):   # segments only append, so the index keys a row
+            models = sg.get("models")
+            bits = [x for x in (sg.get("note"), "" if sg["ended_at"] else "segment open at record") if x]
             bits += models_note(models)
-            return {"num": num, "phase": phase, "route": route, "model": model, "agent": agent,
-                    "models": [{k: m.get(k) for k in RUN_MODEL_FIELDS} for m in models] if models is not None else None,
-                    "started_at": started,
-                    "ended_at": ended, "duration_s": None if ended is None else part.get("duration_s"),
-                    "usd_api": part.get("usd"), "pro_5h_pct": part.get("h5"), "pro_wk_pct": part.get("wk"),
-                    "source": source, "note": "; ".join(bits)}
-
-        if d.get("segments") is not None:   # a main mark: one run row per segment, an open one measured to now
-            for i, sg in enumerate(d["segments"]):   # keyed mark:<first start>#<i>: segments only append
-                rows.append({**row("run", "main", sg.get("model") or d.get("now_model") or "", sg["started_at"],
-                                   sg["ended_at"] or d["now"], sg, "" if sg["ended_at"] else "segment open at record",
-                                   agent="main"), "source": f"{source}#{i}"})
-        elif d.get("run"):
-            rows.append(row("run", route, d.get("model") or "", d["started_at"], d["handback_at"], d["run"],
-                            agent=d.get("agent") or ""))
-            rows.append(row("orchestration", "main", d.get("now_model") or "", d["handback_at"], d["now"],
-                            d["after"], agent="main"))
-        else:   # no handback yet: one open run row, rewritten once the run ends
-            rows.append(row("run", route, d.get("model") or "", d["started_at"], None, d["total"],
-                            "open: no handback yet", agent=d.get("agent") or ""))
+            rows.append({"num": num, "phase": "run", "route": "main", "agent": "main",
+                         "model": sg.get("model") or d.get("now_model") or "",
+                         "models": [{k: m.get(k) for k in RUN_MODEL_FIELDS} for m in models] if models is not None else None,
+                         "started_at": sg["started_at"], "ended_at": sg["ended_at"] or d["now"],
+                         "duration_s": sg.get("duration_s"), "usd_api": sg.get("usd"),
+                         "source": f"{source}#{i}", "note": "; ".join(bits)})
+        rows += agent_rows_from_usage(num)
         con = open_rw(_root)
         try:
             with con:
-                if route == "deepseek":   # the real $ and calls are the delegate row's; do not double them
-                    for r in rows:
-                        if r["phase"] == "run":
-                            # the status line's $ is the main session's: any growth during a pi run means the
-                            # main session worked alongside it, and the quota % carries that work too (user
-                            # 2026-10-09: note it, do not split it)
-                            if (r["usd_api"] or 0) >= OVERLAP_USD:
-                                r["note"] = "; ".join(x for x in (r["note"], f"main session overlapped "
-                                                      f"(${r['usd_api']:.2f} api-equiv); quota % includes it") if x)
-                            r["usd_api"] = None
                 for r in rows:
                     upsert_run(con, r)
-                if route == "deepseek" and d.get("handback_at"):
-                    # One run, two clocks: the mark spans hand-off -> take-back in the main session, the delegate
-                    # row only pi's own process. The mark's is the run's time (user 2026-10-09); the delegate row
-                    # keeps $/calls/tokens and its pi wall clock moves into the note, so time is counted once.
-                    for dr in con.execute("SELECT * FROM item_runs WHERE num=? AND phase='run' AND source LIKE"
-                                          " 'delegate:%' AND duration_s IS NOT NULL AND started_at >= ?"
-                                          " AND started_at <= ?", (num, d["started_at"], d["handback_at"])).fetchall():
-                        dr = dict(dr)
-                        note = "; ".join(x for x in (dr["note"], f"pi wall clock {dr['duration_s']}s; the run's "
-                                                     f"time is the mark row's") if x)
-                        con.execute("UPDATE item_runs SET ended_at=NULL, duration_s=NULL, note=? WHERE id=?",
-                                    (note, dr["id"]))
         finally:
             con.close()
         return len(rows)
     except (UsageError, SystemExit, sqlite3.Error, ValueError, KeyError, TypeError) as exc:
         print(f"{PROG}: run rows skipped ({exc})", file=sys.stderr)
         return 0
+
+
+AGENT_NOTE_IN_MAIN = "$ in the session's main segment"
+AGENT_NOTE_UNATTRIBUTED = "$ not attributed: no main segment of this item in its session"
+
+
+def agent_rows_from_usage(num):
+    """The run rows of the Agent-tool subagents that name item `num` (`usage agents --json`): tokens, times
+    and tool calls, no $ (a subagent's spend is part of its session's main segment, when there is one)."""
+    proc = _usage_tool("agents", str(num), "--json")
+    if proc is None or proc.returncode != 0 or not proc.stdout.strip():
+        return []
+    rows = []
+    for a in json.loads(proc.stdout)["agents"]:
+        models = a.get("models") or []
+        tokens = sum((m.get("input_tokens") or 0) + (m.get("output_tokens") or 0) for m in models)
+        note = AGENT_NOTE_IN_MAIN if a.get("in_main_segment") else AGENT_NOTE_UNATTRIBUTED
+        rows.append({"num": num, "phase": "run", "route": a.get("route") or "other", "agent": a.get("agent") or "",
+                     "model": a.get("model") or "",
+                     "models": [{k: m.get(k) for k in RUN_MODEL_FIELDS} for m in models],
+                     "started_at": a["started_at"], "ended_at": a["ended_at"], "duration_s": a.get("duration_s"),
+                     "tool_calls": a.get("tool_calls"), "tokens": tokens or None, "usd_api": None,
+                     "source": "agent:" + a["agent_id"],
+                     "note": "; ".join([note] + models_note(models))})
+    return rows
 
 
 # ---------------------------------------------------------------- log, backup, restore, relocate (item 721)
@@ -3878,12 +3741,10 @@ def is_write(args):
     cmd = args.cmd
     if cmd in ("add", "done", "verify", "record", "import", "migrate", "restore"):
         return True
-    if cmd == "backfill-runs":
-        return bool(args.apply)
-    sub = {"run": "run_cmd", "rate": "rate_cmd", "transit": "transit_cmd", "vplan": "vplan_cmd",
+    sub = {"run": "run_cmd", "transit": "transit_cmd", "vplan": "vplan_cmd",
            "queue": "queue_cmd"}.get(cmd)
     op = getattr(args, sub, None) if sub else None
-    return (cmd, op) in {("run", "add"), ("run", "acceptance"), ("rate", "set"), ("transit", "begin"),
+    return (cmd, op) in {("run", "add"), ("run", "acceptance"), ("transit", "begin"),
                          ("transit", "end"), ("vplan", "set"), ("queue", "add"), ("queue", "drop"), ("queue", "set")} \
         or ((cmd, op) == ("run", "backfill-models") and not args.dry_run)
 
@@ -4055,7 +3916,7 @@ def build_parser():
     r = rsub.add_parser("add", parents=[common], help="record one run (or rewrite it, same source)")
     r.add_argument("num", type=int, help="the item number")
     r.add_argument("--phase", choices=RUN_PHASES, default="run", help="run (the work) | orchestration (after)")
-    r.add_argument("--route", choices=RUN_ROUTES, required=True)
+    r.add_argument("--route", choices=NEW_RUN_ROUTES, required=True)
     r.add_argument("--model", help="the model asked for (alias or id)")
     r.add_argument("--model-id", help="the exact model id that ran (default: the --models row with the most output)")
     r.add_argument("--cache-read", type=int, help="cache-read input tokens (default: the --models sum)")
@@ -4069,10 +3930,10 @@ def build_parser():
     r.add_argument("--duration", type=int, help="seconds (derived from --started/--ended when omitted)")
     r.add_argument("--calls", type=int, help="tool/model calls")
     r.add_argument("--tokens", type=int)
-    r.add_argument("--usd", type=float, help="usd_api: real $ (deepseek) / API-equivalent $ (Claude)")
+    r.add_argument("--usd", type=float, help="usd_api: API-equivalent $")
     r.add_argument("--pro-5h", type=float, help="5h quota points used")
     r.add_argument("--pro-wk", type=float, help="weekly quota points used")
-    r.add_argument("--source", help="mark:<t> | delegate:<log> | backfill:<f> | manual (default manual); "
+    r.add_argument("--source", help="mark:<t> | agent:<id> | manual (default manual); "
                    "a repeated non-manual source rewrites its row")
     r.add_argument("--note")
     r.set_defaults(fn=cmd_run_add)
@@ -4101,16 +3962,6 @@ def build_parser():
     s.add_argument("--by-agent", action="store_true", help="group by agent, model and phase (agent_cost)")
     s.add_argument("--by-model", action="store_true", help="tokens per exact model id, agent and phase (model_cost)")
     s.set_defaults(fn=cmd_cost)
-
-    s = sub.add_parser("rate", parents=[common], help="the cost_rates table (quota percent -> dollars)")
-    ratesub = s.add_subparsers(dest="rate_cmd", required=True)
-    r = ratesub.add_parser("list", parents=[common])
-    r.set_defaults(fn=cmd_rate)
-    r = ratesub.add_parser("set", parents=[common])
-    r.add_argument("key")
-    r.add_argument("value")
-    r.add_argument("--note")
-    r.set_defaults(fn=cmd_rate)
 
     s = sub.add_parser("transit", parents=[common],
                        help="integrating/promoting held by a live process: begin|end|status (item_transit)")
@@ -4200,11 +4051,6 @@ def build_parser():
     s = sub.add_parser("migrate", parents=[common], help="upgrade an older master to the current schema in place")
     s.set_defaults(fn=cmd_migrate)
 
-    s = sub.add_parser("backfill-runs", parents=[common],
-                       help="rows from the `pro …` segments of the delivered fields (dry run unless --apply)")
-    s.add_argument("--apply", action="store_true", help="write the rows (idempotent: keyed by source)")
-    s.set_defaults(fn=cmd_backfill_runs)
-
     s = sub.add_parser("vocab", parents=[common],
                        help="the closed lifecycle enum, record fields and table columns")
     s.set_defaults(fn=cmd_vocab)
@@ -4258,7 +4104,7 @@ def main(argv=None):
     _root = os.path.abspath(explicit or _script_repo_root())
     db = getattr(args, "db", None)
     _master_file = os.path.abspath(db) if db else None
-    op = next((getattr(args, k) for k in ("run_cmd", "rate_cmd", "transit_cmd", "vplan_cmd", "queue_cmd")
+    op = next((getattr(args, k) for k in ("run_cmd", "transit_cmd", "vplan_cmd", "queue_cmd")
                if getattr(args, k, None)), None)
     _verb = args.cmd + (f" {op}" if op else "")
     try:

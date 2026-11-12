@@ -77,8 +77,7 @@ def ns(cmd, **kw):
 
 
 @pytest.mark.parametrize("args,write", [
-    (ns("record"), True), (ns("list"), False), (ns("backfill-runs", apply=False), False),
-    (ns("backfill-runs", apply=True), True), (ns("run", run_cmd="status"), False),
+    (ns("record"), True), (ns("list"), False), (ns("run", run_cmd="status"), False),
     (ns("run", run_cmd="acceptance"), True), (ns("run", run_cmd="backfill-models", dry_run=True), False),
     (ns("prompt-context"), False), (ns("queue", queue_cmd="add"), True),
 ])
