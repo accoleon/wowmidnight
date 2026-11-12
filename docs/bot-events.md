@@ -95,7 +95,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Guide.step.done` | `guide`, `step`, `zygor_step`, `ms` (since its `step.open`) |
 | `Guide.quest.accepted` | `step` (-1 = none), `quest`, `quest_level`, `from` (npc / gameobject / item), `entry` (the giver), `giver_guid` |
 | `Guide.quest.objective` | `step`, `quest`, `objective` (QuestObjective id), `objective_type`, `object` (its ObjectID), `from`, `to`, `required` (the objective's Amount) - written when the count the bot sees for an objective of a quest on its log changes; a count first seen is the baseline, not a row |
-| `Guide.quest.objectives_done` | `step`, `quest` - once per quest while it is on the log, after the `objective` row that completes it |
+| `Guide.quest.objectives_done` | `step`, `quest` - once per quest while it is on the log, after the `objective` row that completes it; a quest already complete when first seen (login, or accepted complete) has none |
 | `Guide.quest.reward_picked` | `step`, `quest`, `item`, `choice` (index; -1 = a package), `of` (choices), `package` (0 = none), `why` |
 | `Guide.quest.turned_in` | `step`, `quest`, `quest_level`, `to` (npc / gameobject / self: an auto-complete quest, `entry` 0), `entry` (the ender), `xp` (what `Player::RewardQuest` granted; 0 at max level), `reward_item` (0 = none) |
 | `Guide.quest.given_up` | `step`, `quest`, `reason`, `then` (abandoned / kept / abandon_refused) |
