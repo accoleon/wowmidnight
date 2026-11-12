@@ -519,7 +519,7 @@ def transcript_roots():
     if env is not None:
         return [p for p in env.split(os.pathsep) if p]
     home = os.path.expanduser("~")
-    slug = re.sub(r"[^A-Za-z0-9]", "-", ROOT)
+    slug = re.sub(r"[^A-Za-z0-9]", "-", main_checkout(ROOT))   # a worktree's transcripts sit under the main slug*
     out = []
     for d in (os.environ.get("CLAUDE_CONFIG_DIR"), os.path.join(home, ".claude-personal"), os.path.join(home, ".claude")):
         for p in sorted(glob.glob(os.path.join(d, "projects", glob.escape(slug) + "*"))) if d else ():
