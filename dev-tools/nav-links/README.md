@@ -167,7 +167,7 @@ its pathfinder refuses — `NOPATH` commits, `INCOMPLETE` only when the truncate
 path makes no net progress toward the target, `NORMAL` never. The hop is a
 straight **no-pathfind** `MovePoint` to the far mouth (the fallback
 `PointMovementGenerator` takes on its own when a path is NOPATH), bounded by a
-per-(bot, link) cooldown (`Bot.Dungeon.NavLink.CooldownSeconds`).
+per-(bot, link) cooldown (`Bot.Travel.NavLink.CooldownSeconds`).
 
 It can fire from three places in a run: the march (`WalkToGuideStep` /
 `AdvanceRoute` / `PickNextPack`), a follower's follow (`BotAI::UpdateInstanceParty`,
@@ -175,7 +175,7 @@ when its anchor is far), and a per-tick stall sample. The last one exists becaus
 a **chase** across a split does not fall back the way a point move does —
 `ChaseMovementGenerator` stops the owner where it stands on `PATHFIND_NOPATH`
 (`MovementGenerators/ChaseMovementGenerator.cpp:199`), which is how a bot frozen
-in combat at a lip is reached at all. `Bot.Dungeon.NavLink.Enabled = 0` is the
+in combat at a lip is reached at all. `Bot.Travel.NavLink.Enabled = 0` is the
 control arm: every probe is skipped and the march is byte-identical to the
 behaviour without it. The keys' reference is `configs/bots.d/bots.conf`.
 
