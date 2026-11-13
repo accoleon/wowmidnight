@@ -156,3 +156,33 @@ describe("queue add approval guard (item 664)", () => {
     expect(denied(w)).toContain("approval-guard");
   });
 });
+
+describe("subagent identity and live routes", () => {
+  const root = process.cwd();
+  const v = (tool_name: string, tool_input: Record<string, unknown>, who: { agent_type?: string; agent_id?: string }) => {
+    const d = decide({ cwd: root, tool_name, tool_input, ...who }, root);
+    return d === undefined ? "allow" : "deny" in d ? "deny" : "context";
+  };
+  const sub = { agent_type: "general-purpose", agent_id: "t1" };
+  const top = { agent_type: "claude" };
+
+  test("a top-level session with an agent definition is not refused", () => {
+    expect(v("Bash", { command: "docker compose ps" }, top)).toBe("allow");
+    expect(v("Bash", { command: "tools/observe/observe live console x" }, top)).toBe("allow");
+    expect(v("Edit", { file_path: `${root}/local_sql_fixes/characters/x.sql` }, top)).toBe("allow");
+  });
+
+  test("a subagent (agent_id) is refused; wow_* types are refused without agent_id", () => {
+    expect(v("Bash", { command: "docker compose ps" }, sub)).toBe("deny");
+    expect(v("Bash", { command: "docker compose ps" }, { agent_type: "Explore", agent_id: "t2" })).toBe("deny");
+    expect(v("Bash", { command: "docker compose ps" }, { agent_type: "wow_slice" })).toBe("deny");
+    expect(v("Bash", { command: "tools/observe/observe live console x" }, { agent_type: "wow_tooling" })).toBe("deny");
+    expect(v("Edit", { file_path: `${root}/local_sql_fixes/characters/x.sql` }, { agent_type: "wow_tooling" })).toBe("deny");
+  });
+
+  test("quoted prose is not a live route; a bash -c argument is", () => {
+    expect(v("Bash", { command: 'tools/roadmap/roadmap record 1 --what "observe live console and docker compose"' }, sub)).toBe("allow");
+    expect(v("Bash", { command: 'bash -c "docker compose up"' }, sub)).toBe("deny");
+    expect(v("Bash", { command: 'docker stop "wowmidnight-worldserver"' }, sub)).toBe("deny");
+  });
+});
