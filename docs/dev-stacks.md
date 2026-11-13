@@ -589,8 +589,9 @@ this container's own:
   spot:** a key read from a *config table* (`.Name = "…"sv` in an array) is invisible to both passes, so
   a boot `WARN` is the only oracle for that class.
 * **No automatic stop of a run**: an Agent run ends when it reports or its session stops it. `stack.sh new`
-  records the pid of the Claude Code session it runs under in `<stack>/.run`, and the stale sweeps keep a
-  stack while that session lives.
+  records the pid and start time of the Claude Code session it runs under in `<stack>/.run` (a background
+  daemon or pty host above the session is skipped, never recorded), and the stale sweeps keep a stack while
+  that session lives, except a held stack whose branch has landed in `bots`, which is reaped regardless.
 * **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once.
 
