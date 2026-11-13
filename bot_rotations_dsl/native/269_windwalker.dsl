@@ -13,8 +13,8 @@ include _shared/leaving_monk.dsl
 # step 0: 116705 Spear Hand Strike
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+# than named here, and `role == tank` is the same test the deleted switch used.
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(116705) and self_level >= 18 and ready(116705) and victim and in_combat and interruptible_caster -> cast 116705 victim
 # step 1: 115203 Fortifying Brew
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self

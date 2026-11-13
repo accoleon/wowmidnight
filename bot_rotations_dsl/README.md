@@ -20,6 +20,8 @@ bot_rotations_dsl/
     recovery.dsl               # out-of-combat recovery: Recuperate below 80 %
     ready.dsl                  # the default `ready` condition (one `ready` line); not an include
   _targeting/                  # target blocks: what the target layer engages (engage/rest/noop)
+  _templates/                  # reference shapes a spec file is written from, never compiled
+    tank.dsl                   # the tank rotation: section order, slots and condition rules
 ```
 
 A line `include _shared/<name>.dsl` in a spec file splices that block's rules into the row at that

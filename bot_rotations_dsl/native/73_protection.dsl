@@ -1,44 +1,68 @@
 strategy native
 spec 73
-comment compiled Single Button Assistant rotation + the config's own combat rules
+comment tank template (_templates/tank.dsl): Midnight 12.1.5 guides + SimulationCraft midnight APL
 hold_tank_swing 0
-out_of_melee_rotation 0
+out_of_melee_rotation 1
 
-# Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
-# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+# Hand-maintained: this file is the source (there is no importer). It follows `_templates/tank.dsl`'s
+# section order. Rage is stored x10: `power(1) >= 300` is 30 Rage.
 
 include _shared/recovery.dsl
 include _shared/leaving_warrior.dsl
 
-# step 0: 6552 Pummel
-# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
-# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
-when knows(6552) and self_level >= 7 and ready(6552) and victim and in_combat and interruptible_caster -> cast 6552 victim
-# step 1: 184364 Enraged Regeneration
-when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
-# step 2: 6673 Battle Shout
-when knows(6673) and self_level >= 10 and ready(6673) and in_combat and not own_aura_up(6673) and not weapon_imbued(6673) and not poison_class_up(6673) and not heal_not_needed(6673) and not dot_still_running(6673) -> cast 6673
-# step 3: 107574 Avatar
-when knows(107574) and self_level >= 10 and ready(107574) and in_combat and not own_aura_up(107574) and not weapon_imbued(107574) and not poison_class_up(107574) and not heal_not_needed(107574) and not dot_still_running(107574) -> cast 107574
-# step 4: 228920 Ravager
-when knows(228920) and self_level >= 10 and ready(228920) and in_combat and not own_aura_up(228920) and not weapon_imbued(228920) and not poison_class_up(228920) and not heal_not_needed(228920) and not dot_still_running(228920) -> cast 228920
-# step 5: 436358 Demolish
-when knows(436358) and self_level >= 10 and ready(436358) and in_combat and not own_aura_up(436358) and not weapon_imbued(436358) and not poison_class_up(436358) and not heal_not_needed(436358) and not dot_still_running(436358) -> cast 436358
-# step 6: 435222 Thunder Blast
-when knows(435222) and self_level >= 10 and ready(435222) and in_combat and not own_aura_up(435222) and not weapon_imbued(435222) and not poison_class_up(435222) and not heal_not_needed(435222) and not dot_still_running(435222) -> cast 435222
-# step 7: 23922 Shield Slam
-when knows(23922) and self_level >= 3 and ready(23922) and in_combat and not own_aura_up(23922) and not weapon_imbued(23922) and not poison_class_up(23922) and not heal_not_needed(23922) and not dot_still_running(23922) -> cast 23922
-# step 8: 6343 Thunder Clap
-when knows(6343) and self_level >= 10 and ready(6343) and in_combat and not own_aura_up(6343) and not weapon_imbued(6343) and not poison_class_up(6343) and not heal_not_needed(6343) and not dot_still_running(6343) -> cast 6343
-# step 9: 6572 Revenge
-when knows(6572) and self_level >= 10 and ready(6572) and in_combat and not own_aura_up(6572) and not weapon_imbued(6572) and not poison_class_up(6572) and not heal_not_needed(6572) and not dot_still_running(6572) -> cast 6572
-# step 10: 385952 Shield Charge
-when knows(385952) and self_level >= 10 and ready(385952) and in_combat and not own_aura_up(385952) and not weapon_imbued(385952) and not poison_class_up(385952) and not heal_not_needed(385952) and not dot_still_running(385952) -> cast 385952
-# step 11: 163201 Execute
-when knows(163201) and self_level >= 10 and ready(163201) and in_combat and not own_aura_up(163201) and not weapon_imbued(163201) and not poison_class_up(163201) and not heal_not_needed(163201) and not dot_still_running(163201) -> cast 163201
-# step 12: 20243 Devastate
-when knows(20243) and self_level >= 10 and ready(20243) and in_combat and not own_aura_up(20243) and not weapon_imbued(20243) and not poison_class_up(20243) and not heal_not_needed(20243) and not dot_still_running(20243) -> cast 20243
-# step 13: 57755 Heroic Throw
-when knows(57755) and self_level >= 10 and ready(57755) and in_combat and not own_aura_up(57755) and not weapon_imbued(57755) and not poison_class_up(57755) and not heal_not_needed(57755) and not dot_still_running(57755) -> cast 57755
+# 1. Before the pull: Battle Shout 6673. No stance rule: Defensive Stance 386208 falls off within ~3 s
+#    of each cast (roadmap item 1034), so a rule for it recasts it all fight.
+when knows(6673) and not has_aura(6673) and ready(6673) -> cast 6673
+
+# 2. Taunts: own target, off target, then Challenging Shout 1161 on three loose enemies.
+when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+when in_combat and role == tank and knows(1161) and loose_enemies(10) >= 3 and ready(1161) -> cast 1161
+
+# 3. Interrupt: Pummel 6552.
+when in_combat and knows(6552) and ready(6552) and kick_target(in_battleground or in_arena, 5) -> cast 6552 kick_target(in_battleground or in_arena, 5)
+
+# 4. Defensives: Shield Wall 871; Impending Victory 202168 (10 Rage); Victory Rush 34428 on its proc 32216.
+when in_combat and knows(871) and self_hp_pct <= 35 and not has_aura(871) and ready(871) -> cast 871
+when victim and knows(202168) and self_hp_pct <= 60 and power(1) >= 100 and ready(202168) -> cast 202168 victim
+when victim and knows(34428) and has_aura(32216) and self_hp_pct <= 80 and ready(34428) -> cast 34428 victim
+
+# 5. Active mitigation: Shield Block 2565 (30 Rage, buff 132404, 2 charges), Ignore Pain 190456 (35 Rage)
+#    as the overflow spender.
+when in_combat and knows(2565) and attackers >= 1 and power(1) >= 300 and (self_aura_remaining(132404) <= 1500 or charges(2565) >= 2) and ready(2565) -> cast 2565
+when in_combat and knows(190456) and attackers >= 1 and (power_pct(1) >= 80 or (power(1) >= 350 and self_hp_pct <= 70 and self_aura_remaining(190456) <= 1500)) and ready(190456) -> cast 190456
+
+# 6. Short cooldowns: Demoralizing Shout 1160, Avatar 107574.
+when in_combat and knows(1160) and enemies_within(10) >= 1 and ready(1160) -> cast 1160
+when in_combat and knows(107574) and enemies_within(8) >= 1 and ready(107574) -> cast 107574
+
+# 7. Ranged opener and gap closer: Charge 100 (8-25 yd), Heroic Throw 57755.
+when victim and knows(100) and target_distance > 8 and target_distance <= 25 and ready(100) -> cast 100 victim
+when victim and knows(57755) and target_distance > 8 and ready(57755) -> cast 57755 victim
+
+# 8. AoE threat on a pack: Thunder Clap 6343 and Revenge 6572 above Shield Slam at 3+ enemies.
+when in_combat and knows(6343) and enemies_within(8) >= 3 and ready(6343) -> cast 6343
+when victim and knows(6572) and enemies_within(8) >= 3 and (has_aura(5302) or power(1) >= 400) and ready(6572) -> cast 6572 victim
+
+# 10. Procs: Revenge! 5302 makes Revenge free.
+when victim and knows(6572) and has_aura(5302) and ready(6572) -> cast 6572 victim
+
+# 11. Core builders: Shield Charge 385952, Demolish 436358, Shield Slam 23922.
+when victim and knows(385952) and ready(385952) -> cast 385952 victim
+when victim and knows(436358) and ready(436358) -> cast 436358 victim
+when victim and knows(23922) and ready(23922) -> cast 23922 victim
+
+# 12. Execute 163201 (20%, 35% with Massacre 281001); Revenge as the Rage dump above 60 Rage.
+when victim and knows(163201) and power(1) >= 200 and (target_hp_pct <= 20 or (knows(281001) and target_hp_pct <= 35)) and ready(163201) -> cast 163201 victim
+when victim and knows(6572) and power(1) >= 600 and ready(6572) -> cast 6572 victim
+
+# 13. Thunder Clap as single-target filler: it builds threat on everything near the tank.
+when in_combat and knows(6343) and enemies_within(8) >= 1 and ready(6343) -> cast 6343
+
+# 14. Filler: Devastate 20243 (passive once Devastator 236279 is bought - the walker skips a passive);
+#     Slam 1464 as the low-level Rage dump before Revenge.
+when victim and knows(20243) and ready(20243) -> cast 20243 victim
+when victim and knows(1464) and not knows(6572) and power(1) >= 500 and ready(1464) -> cast 1464 victim
+
+# 15. Swing.
+when in_combat -> start_attack victim else current_target

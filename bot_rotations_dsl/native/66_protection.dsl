@@ -1,38 +1,61 @@
 strategy native
 spec 66
-comment compiled Single Button Assistant rotation + the config's own combat rules
+comment tank template (_templates/tank.dsl): Midnight 12.1.5 guides + SimulationCraft midnight APL
 hold_tank_swing 0
-out_of_melee_rotation 0
+out_of_melee_rotation 1
 
-# Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
-# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+# Hand-maintained: this file is the source (there is no importer). It follows `_templates/tank.dsl`'s
+# section order. Holy Power (power 9) is not scaled: Shield of the Righteous and Word of Glory cost 3.
 
 include _shared/recovery.dsl
 include _shared/leaving_paladin.dsl
 
-# step 0: 96231 Rebuke
-# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
-# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
-when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
-# step 1: 498 Divine Protection
-when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self
-# step 2: 31884 Avenging Wrath
-when knows(31884) and self_level >= 10 and ready(31884) and in_combat and not own_aura_up(31884) and not weapon_imbued(31884) and not poison_class_up(31884) and not heal_not_needed(31884) and not dot_still_running(31884) -> cast 31884
-# step 3: 389539 Sentinel
-when knows(389539) and self_level >= 10 and ready(389539) and in_combat and not own_aura_up(389539) and not weapon_imbued(389539) and not poison_class_up(389539) and not heal_not_needed(389539) and not dot_still_running(389539) -> cast 389539
-# step 4: 375576 Divine Toll
-when knows(375576) and self_level >= 10 and ready(375576) and in_combat and not own_aura_up(375576) and not weapon_imbued(375576) and not poison_class_up(375576) and not heal_not_needed(375576) and not dot_still_running(375576) -> cast 375576
-# step 5: 53600 Shield of the Righteous
-when knows(53600) and self_level >= 2 and ready(53600) and in_combat and not own_aura_up(53600) and not weapon_imbued(53600) and not poison_class_up(53600) and not heal_not_needed(53600) and not dot_still_running(53600) -> cast 53600
-# step 6: 31935 Avenger's Shield
-when knows(31935) and self_level >= 10 and ready(31935) and in_combat and not own_aura_up(31935) and not weapon_imbued(31935) and not poison_class_up(31935) and not heal_not_needed(31935) and not dot_still_running(31935) -> cast 31935
-# step 7: 24275 Hammer of Wrath
-when knows(24275) and self_level >= 10 and ready(24275) and in_combat and not own_aura_up(24275) and not weapon_imbued(24275) and not poison_class_up(24275) and not heal_not_needed(24275) and not dot_still_running(24275) -> cast 24275
-# step 8: 275779 Judgment
-when knows(275779) and self_level >= 10 and ready(275779) and in_combat and not own_aura_up(275779) and not weapon_imbued(275779) and not poison_class_up(275779) and not heal_not_needed(275779) and not dot_still_running(275779) -> cast 275779
-# step 9: 26573 Consecration
-when knows(26573) and self_level >= 10 and ready(26573) and in_combat and not own_aura_up(26573) and not weapon_imbued(26573) and not poison_class_up(26573) and not heal_not_needed(26573) and not dot_still_running(26573) -> cast 26573
-# step 10: 35395 Crusader Strike
-when knows(35395) and self_level >= 1 and ready(35395) and in_combat and not own_aura_up(35395) and not weapon_imbued(35395) and not poison_class_up(35395) and not heal_not_needed(35395) and not dot_still_running(35395) -> cast 35395
+# 2. Taunts: own target, off target (Hand of Reckoning 62124 is the class taunt).
+when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+
+# 3. Interrupt: Rebuke 96231; Avenger's Shield 31935 silences a caster while Rebuke is on cooldown.
+when in_combat and knows(96231) and ready(96231) and kick_target(in_battleground or in_arena, 5) -> cast 96231 kick_target(in_battleground or in_arena, 5)
+when in_combat and knows(31935) and not ready(96231) and ready(31935) and kick_target(in_battleground or in_arena, 30) -> cast 31935 kick_target(in_battleground or in_arena, 30)
+
+# 4. Defensives by severity: Lay on Hands 633, Divine Shield 642 once Lay on Hands is spent, Guardian of
+#    Ancient Kings 86659, Ardent Defender 31850 (never both walls at once), Word of Glory 85673 - free
+#    with Shining Light 327510.
+when in_combat and knows(633) and self_hp_pct <= 20 and ready(633) -> cast 633 self
+when in_combat and knows(642) and self_hp_pct <= 15 and not ready(633) and ready(642) -> cast 642
+when in_combat and knows(86659) and self_hp_pct <= 35 and not has_aura(31850) and ready(86659) -> cast 86659
+when in_combat and knows(31850) and self_hp_pct <= 50 and not has_aura(86659) and ready(31850) -> cast 31850
+when in_combat and knows(85673) and ((has_aura(327510) and self_hp_pct <= 80) or (power(9) >= 3 and self_hp_pct <= 50)) and ready(85673) -> cast 85673 self
+
+# 5. Active mitigation: Shield of the Righteous 53600 (buff 132403) at 3 Holy Power when the buff runs
+#    out, at 5 so it never caps, or free with Divine Purpose 223819.
+when in_combat and knows(53600) and attackers >= 1 and (has_aura(223819) or (power(9) >= 3 and (self_aura_remaining(132403) <= 2000 or power(9) >= 5))) and ready(53600) -> cast 53600
+
+# 6. Short cooldowns: Avenging Wrath 31884 / Sentinel 389539, Divine Toll 375576 at 2 Holy Power or less.
+when in_combat and knows(31884) and enemies_within(10) >= 1 and ready(31884) -> cast 31884
+when in_combat and knows(389539) and enemies_within(10) >= 1 and ready(389539) -> cast 389539
+when victim and knows(375576) and power(9) <= 2 and ready(375576) -> cast 375576 victim
+
+# 7. Ranged opener: Avenger's Shield 31935, Judgment 275779.
+when victim and knows(31935) and target_distance > 8 and ready(31935) -> cast 31935 victim
+when victim and knows(275779) and target_distance > 8 and ready(275779) -> cast 275779 victim
+
+# 8. AoE threat on a pack: Avenger's Shield bounces at 2+ enemies.
+when victim and knows(31935) and enemies_within(10) >= 2 and ready(31935) -> cast 31935 victim
+
+# 9. Upkeep: Consecration 26573 (ground aura 188370) under the tank.
+when in_combat and knows(26573) and enemies_within(8) >= 1 and not has_aura(188370) and ready(26573) -> cast 26573
+
+# 11. Core builders: Judgment 275779, Avenger's Shield 31935, Blessed Hammer 204019, Hammer of the
+#     Righteous 53595, Crusader Strike 35395 before either is bought.
+when victim and knows(275779) and ready(275779) -> cast 275779 victim
+when victim and knows(31935) and ready(31935) -> cast 31935 victim
+when in_combat and knows(204019) and enemies_within(8) >= 1 and ready(204019) -> cast 204019
+when victim and knows(53595) and ready(53595) -> cast 53595 victim
+when victim and knows(35395) and not knows(204019) and not knows(53595) and ready(35395) -> cast 35395 victim
+
+# 14. Filler: Consecration.
+when in_combat and knows(26573) and enemies_within(8) >= 1 and ready(26573) -> cast 26573
+
+# 15. Swing.
+when in_combat -> start_attack victim else current_target

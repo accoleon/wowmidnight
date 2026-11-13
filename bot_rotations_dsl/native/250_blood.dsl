@@ -1,38 +1,62 @@
 strategy native
 spec 250
-comment compiled Single Button Assistant rotation + the config's own combat rules
+comment tank template (_templates/tank.dsl): Midnight 12.1.5 guides + SimulationCraft midnight APL
 hold_tank_swing 0
-out_of_melee_rotation 0
+out_of_melee_rotation 1
 
-# Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
-# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+# Hand-maintained: this file is the source (there is no importer). It follows `_templates/tank.dsl`'s
+# section order. Runic Power is stored x10: `power(6) >= 450` is 45 Runic Power. Rune costs are left to
+# the core: a cast it refuses falls through to the next rule.
 
 include _shared/recovery.dsl
 include _shared/leaving_death_knight.dsl
 
-# step 0: 47528 Mind Freeze
-# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
-# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
-when knows(47528) and self_level >= 10 and ready(47528) and victim and in_combat and interruptible_caster -> cast 47528 victim
-# step 1: 48792 Icebound Fortitude
-when knows(48792) and self_level >= 38 and ready(48792) and in_combat and self_hp_pct <= 35 -> cast 48792 self
-# step 2: 49998 Death Strike
-when knows(49998) and self_level >= 10 and ready(49998) and in_combat and not own_aura_up(49998) and not weapon_imbued(49998) and not poison_class_up(49998) and not heal_not_needed(49998) and not dot_still_running(49998) -> cast 49998
-# step 3: 49028 Dancing Rune Weapon
-when knows(49028) and self_level >= 34 and ready(49028) and in_combat and not own_aura_up(49028) and not weapon_imbued(49028) and not poison_class_up(49028) and not heal_not_needed(49028) and not dot_still_running(49028) -> cast 49028
-# step 4: 43265 Death and Decay
-when knows(43265) and self_level >= 3 and ready(43265) and in_combat and not own_aura_up(43265) and not weapon_imbued(43265) and not poison_class_up(43265) and not heal_not_needed(43265) and not dot_still_running(43265) -> cast 43265
-# step 5: 439843 Reaper's Mark
-when knows(439843) and self_level >= 10 and ready(439843) and in_combat and not own_aura_up(439843) and not weapon_imbued(439843) and not poison_class_up(439843) and not heal_not_needed(439843) and not dot_still_running(439843) -> cast 439843
-# step 6: 195182 Marrowrend
-when knows(195182) and self_level >= 11 and ready(195182) and in_combat and not own_aura_up(195182) and not weapon_imbued(195182) and not poison_class_up(195182) and not heal_not_needed(195182) and not dot_still_running(195182) -> cast 195182
-# step 7: 316239 Rune Strike
-when knows(316239) and self_level >= 1 and ready(316239) and in_combat and not own_aura_up(316239) and not weapon_imbued(316239) and not poison_class_up(316239) and not heal_not_needed(316239) and not dot_still_running(316239) -> cast 316239
-# step 8: 50842 Blood Boil
-when knows(50842) and self_level >= 17 and ready(50842) and in_combat and not own_aura_up(50842) and not weapon_imbued(50842) and not poison_class_up(50842) and not heal_not_needed(50842) and not dot_still_running(50842) -> cast 50842
-# step 9: 1263824 Consumption
-when knows(1263824) and self_level >= 10 and ready(1263824) and in_combat and not own_aura_up(1263824) and not weapon_imbued(1263824) and not poison_class_up(1263824) and not heal_not_needed(1263824) and not dot_still_running(1263824) -> cast 1263824
-# step 10: 195292 Death's Caress
-when knows(195292) and self_level >= 23 and ready(195292) and in_combat and not own_aura_up(195292) and not weapon_imbued(195292) and not poison_class_up(195292) and not heal_not_needed(195292) and not dot_still_running(195292) -> cast 195292
+# 2. Taunts: own target, off target (Dark Command 56222 is the class taunt), Death Grip 49576 while the
+#    taunt is down, Gorefiend's Grasp 108199 on three loose enemies.
+when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+when in_combat and role == tank and knows(49576) and untaunted_enemy(30) and not ready(taunt) and ready(49576) -> cast 49576 untaunted
+when in_combat and role == tank and knows(108199) and loose_enemies(15) >= 3 and ready(108199) -> cast 108199
+
+# 3. Interrupt: Mind Freeze 47528.
+when in_combat and knows(47528) and ready(47528) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick_target(in_battleground or in_arena, 15)
+
+# 4. Defensives: Icebound Fortitude 48792 never on top of Vampiric Blood 55233; Vampiric Blood on a pack
+#    or when hurt; Death Strike 49998 (45 Runic Power) as the heal.
+when in_combat and knows(48792) and self_hp_pct <= 35 and not has_aura(55233) and ready(48792) -> cast 48792
+when in_combat and knows(55233) and (attackers >= 2 or self_hp_pct <= 60) and not has_aura(48792) and ready(55233) -> cast 55233
+when victim and knows(49998) and self_hp_pct <= 60 and power(6) >= 450 and ready(49998) -> cast 49998 victim
+
+# 5. Active mitigation: Bone Shield 195181 at 5+ stacks through Marrowrend 195182; Death Strike before
+#    Runic Power caps.
+when victim and knows(195182) and (aura_stacks(195181) < 5 or self_aura_remaining(195181) <= 3000) and ready(195182) -> cast 195182 victim
+when victim and knows(49998) and power(6) >= 450 and max_power(6) - power(6) <= 200 and ready(49998) -> cast 49998 victim
+
+# 6. Short cooldowns: Dancing Rune Weapon 49028, Reaper's Mark 439843.
+when in_combat and knows(49028) and enemies_within(8) >= 1 and ready(49028) -> cast 49028
+when victim and knows(439843) and ready(439843) -> cast 439843 victim
+
+# 7. Ranged opener: Death's Caress 195292, Death Coil 47541 (30 Runic Power) before it is learned.
+when victim and knows(195292) and target_distance > 8 and ready(195292) -> cast 195292 victim
+when victim and knows(47541) and not knows(195292) and target_distance > 8 and power(6) >= 300 and ready(47541) -> cast 47541 victim
+
+# 8. AoE threat on a pack: Blood Boil 50842 above Heart Strike at 3+ enemies.
+when in_combat and knows(50842) and enemies_within(10) >= 3 and ready(50842) -> cast 50842
+
+# 9. Upkeep: Death and Decay 43265 (buff 188290) under the tank, free on Crimson Scourge 81141; Blood
+#    Plague 55078 through Blood Boil, and Blood Boil before its 2 charges cap.
+when in_combat and knows(43265) and enemies_within(8) >= 1 and (not has_aura(188290) or has_aura(81141)) and ready(43265) -> cast 43265
+when victim and knows(50842) and enemies_within(10) >= 1 and (not target_aura(55078) or charges(50842) >= 2) and ready(50842) -> cast 50842 victim
+
+# 11. Core builder: Heart Strike 206930, Rune Strike 316239 before it is bought.
+when victim and knows(206930) and ready(206930) -> cast 206930 victim
+when victim and knows(316239) and not knows(206930) and ready(316239) -> cast 316239 victim
+
+# 12. Spender: Death Strike above 80 Runic Power.
+when victim and knows(49998) and power(6) >= 800 and ready(49998) -> cast 49998 victim
+
+# 14. Filler: Blood Boil's last charge.
+when in_combat and knows(50842) and enemies_within(10) >= 1 and ready(50842) -> cast 50842
+
+# 15. Swing.
+when in_combat -> start_attack victim else current_target

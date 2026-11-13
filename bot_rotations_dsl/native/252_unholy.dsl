@@ -13,8 +13,8 @@ include _shared/leaving_death_knight.dsl
 # step 0: 47528 Mind Freeze
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+# than named here, and `role == tank` is the same test the deleted switch used.
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(47528) and self_level >= 10 and ready(47528) and victim and in_combat and interruptible_caster -> cast 47528 victim
 # step 1: 48792 Icebound Fortitude
 when knows(48792) and self_level >= 38 and ready(48792) and in_combat and self_hp_pct <= 35 -> cast 48792 self

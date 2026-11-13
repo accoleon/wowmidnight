@@ -94,6 +94,11 @@ GATES: dict[str, tuple[str, int]] = {
     # for arity when it is *called*) and then means the engine's argument-less pick.
     "kick_target": ("ptr", 1),
     "untaunted_enemy": ("ptr", 0),
+    # The tank's threat view: `target_loose` - the bot's victim is hitting a party member other than the
+    # bot and carries no taunt aura of the bot's; `loose_enemies(range)` - how many enemies within `range`
+    # yards are hitting a party member other than the bot.
+    "target_loose": ("bool", 0),
+    "loose_enemies": ("int", 1),
     # group
     "group_tank": ("ptr", 0),
     "group_members": ("int", 0),
