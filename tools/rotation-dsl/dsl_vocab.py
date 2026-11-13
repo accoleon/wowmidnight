@@ -123,6 +123,10 @@ GATES: dict[str, tuple[str, int]] = {
     # look-ahead, minus the enemy casts and melee swings that land on it within the look-ahead. Equals
     # `target_hp_pct` with the key at 0. A `party_member` rule's `target_projected_hp_pct <= N` is its band.
     "target_projected_hp_pct": ("int", 0),
+    # Item 995: the enemy damage landing on the step's target within N ms, % of its max health - the
+    # cast bars of the engaged enemies and the casts their SmartAI timers predict (UPDATE_IC, HEALTH_PCT).
+    # `lead_absorb` / `lead_external` / `lead_heal` read the `Bot.Heal.LeadMs.*` key of that action type.
+    "target_incoming_pct": ("int", 1),
     "target_aura": ("bool", 1),               # `target_aura` (`target_aura_missing` = `not target_aura(id)`)
     "target_aura_stacks": ("int", 1),         # `target_aura_stacks`
     "target_aura_remaining": ("int", 1),      # `target_aura_remaining_max_ms`
@@ -226,6 +230,8 @@ GATES.update({
     "is_harmful":                  ("bool", 0),
     "dispel_type":                 ("int",  0),   # local://voidspark266-undeclared-names.txt - the element aura's own dispel class (`GetSpellInfo()->Dispel`)
     "dispellable":                 ("bool", 1),
+    # item 995: a `party_members` element's predicted incoming damage within N ms (% of its max health)
+    "incoming_pct":                ("int",  1),
 })
 
 # --------------------------------------------------------------------------------------------
@@ -252,5 +258,5 @@ ELEMENT_FIELDS: frozenset[str] = frozenset((
     # the element's aura / cast
     "spell_id", "stacks", "remaining_ms", "duration_ms", "dispel_type", "dispellable",
     # item 810: a target block's candidate (the target layer's source answers them)
-    "distance", "pack", "is_objective", "attacking_me", "level_diff",
+    "distance", "pack", "is_objective", "attacking_me", "level_diff", "incoming_pct",
 ))

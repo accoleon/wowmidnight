@@ -17,6 +17,12 @@ when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_h
 # step 1b: 33206 Pain Suppression
 # Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 30 percent.
 when knows(33206) and ready(33206) and in_combat and target_projected_hp_pct <= 30 -> cast 33206 party_member
+# step 1c: 17 Power Word: Shield before a predicted hit
+# Item 995: the first party member, shield not up, with enemy casts landing within Bot.Heal.LeadMs.Absorb worth 15 percent of its health - the tank about to take a Shadow Bolt, not only the lowest member.
+when knows(17) and self_level >= 10 and ready(17) and in_combat -> cast 17 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(17))
+# step 1d: 194509 Power Word: Radiance before a predicted AoE
+# Item 995: 3+ party members each with 10 percent of their health landing within Bot.Heal.LeadMs.Heal.
+when knows(194509) and self_level >= 10 and ready(194509) and in_combat and count(party_members, incoming_pct(lead_heal) >= 10) >= 3 -> cast 194509 first(party_members, incoming_pct(lead_heal) >= 10)
 # step 2: 17 Power Word: Shield
 when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 -> cast 17 party_member
 # step 3: 139 Renew
