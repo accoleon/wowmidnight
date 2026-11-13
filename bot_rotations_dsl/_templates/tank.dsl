@@ -40,14 +40,14 @@ when not in_combat and not has_aura(<SELF_BUFF_AURA>) and ready(<SELF_BUFF>) -> 
 #
 # 2. Taunts (off the GCD in most kits; they come before everything that spends the GCD).
 #    Own target: the tank's victim is hitting another party member and carries no taunt of the tank's.
-when in_combat and role(tank) and target_loose and ready(taunt) -> cast taunt victim
+when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
 #    Off target: a mob hitting another member, taunted without changing the tank's own target.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 #    A second, ranged pick-up where the kit has one (Death Grip 49576), when the class taunt is down.
-when in_combat and role(tank) and untaunted_enemy(30) and not ready(taunt) and ready(<RANGED_GRIP>) -> cast <RANGED_GRIP> untaunted
+when in_combat and role == tank and untaunted_enemy(30) and not ready(taunt) and ready(<RANGED_GRIP>) -> cast <RANGED_GRIP> untaunted
 #    Several loose mobs: the AoE taunt or AoE grab (Challenging Shout 1161, Sigil of Chains 202138,
 #    Gorefiend's Grasp 108199).
-when in_combat and role(tank) and loose_enemies(10) >= 3 and ready(<AOE_TAUNT>) -> cast <AOE_TAUNT>
+when in_combat and role == tank and loose_enemies(10) >= 3 and ready(<AOE_TAUNT>) -> cast <AOE_TAUNT>
 #
 # 3. Interrupt.
 when in_combat and ready(<INTERRUPT>) and kick_target(in_battleground or in_arena, <INTERRUPT_RANGE>) -> cast <INTERRUPT> kick_target(in_battleground or in_arena, <INTERRUPT_RANGE>)

@@ -1,38 +1,60 @@
 strategy native
 spec 268
-comment compiled Single Button Assistant rotation + the config's own combat rules
+comment tank template (_templates/tank.dsl): Midnight 12.1.5 guides + SimulationCraft midnight APL
 hold_tank_swing 0
-out_of_melee_rotation 0
+out_of_melee_rotation 1
 
-# Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
-# `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+# Hand-maintained: this file is the source (there is no importer). It follows `_templates/tank.dsl`'s
+# section order. Energy (power 3) is not scaled.
 
 include _shared/recovery.dsl
 include _shared/leaving_monk.dsl
 
-# step 0: 116705 Spear Hand Strike
-# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
-# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
-when knows(116705) and self_level >= 18 and ready(116705) and victim and in_combat and interruptible_caster -> cast 116705 victim
-# step 1: 115203 Fortifying Brew
-when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self
-# step 2: 322109 Touch of Death
-when knows(322109) and self_level >= 10 and ready(322109) and in_combat and not own_aura_up(322109) and not weapon_imbued(322109) and not poison_class_up(322109) and not heal_not_needed(322109) and not dot_still_running(322109) -> cast 322109
-# step 3: 205523 Blackout Kick
-when knows(205523) and self_level >= 10 and ready(205523) and in_combat and not own_aura_up(205523) and not weapon_imbued(205523) and not poison_class_up(205523) and not heal_not_needed(205523) and not dot_still_running(205523) -> cast 205523
-# step 4: 100780 Tiger Palm
-when knows(100780) and self_level >= 1 and ready(100780) and in_combat and not own_aura_up(100780) and not weapon_imbued(100780) and not poison_class_up(100780) and not heal_not_needed(100780) and not dot_still_running(100780) -> cast 100780
-# step 5: 121253 Keg Smash
-when knows(121253) and self_level >= 10 and ready(121253) and in_combat and not own_aura_up(121253) and not weapon_imbued(121253) and not poison_class_up(121253) and not heal_not_needed(121253) and not dot_still_running(121253) -> cast 121253
-# step 6: 123986 Chi Burst
-when knows(123986) and self_level >= 10 and ready(123986) and in_combat and not own_aura_up(123986) and not weapon_imbued(123986) and not poison_class_up(123986) and not heal_not_needed(123986) and not dot_still_running(123986) -> cast 123986
-# step 7: 115181 Breath of Fire
-when knows(115181) and self_level >= 29 and ready(115181) and in_combat and not own_aura_up(115181) and not weapon_imbued(115181) and not poison_class_up(115181) and not heal_not_needed(115181) and not dot_still_running(115181) -> cast 115181
-# step 8: 325153 Exploding Keg
-when knows(325153) and self_level >= 10 and ready(325153) and in_combat and not own_aura_up(325153) and not weapon_imbued(325153) and not poison_class_up(325153) and not heal_not_needed(325153) and not dot_still_running(325153) -> cast 325153
-# step 9: 116847 Rushing Jade Wind
-when knows(116847) and self_level >= 10 and ready(116847) and in_combat and not own_aura_up(116847) and not weapon_imbued(116847) and not poison_class_up(116847) and not heal_not_needed(116847) and not dot_still_running(116847) -> cast 116847
-# step 10: 322729 Spinning Crane Kick
-when knows(322729) and self_level >= 10 and ready(322729) and in_combat and not own_aura_up(322729) and not weapon_imbued(322729) and not poison_class_up(322729) and not heal_not_needed(322729) and not dot_still_running(322729) -> cast 322729
+# 2. Taunts: own target, off target (Provoke 115546 is the class taunt).
+when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+
+# 3. Interrupt: Spear Hand Strike 116705; Leg Sweep 119381 on a pack.
+when in_combat and knows(116705) and ready(116705) and kick_target(in_battleground or in_arena, 5) -> cast 116705 kick_target(in_battleground or in_arena, 5)
+when in_combat and knows(119381) and attackers >= 3 and ready(119381) -> cast 119381
+
+# 4. Defensives: Fortifying Brew 115203; Celestial Infusion 1241059 / Celestial Brew 322507; Expel Harm
+#    322101 (15 Energy).
+when in_combat and knows(115203) and self_hp_pct <= 35 and ready(115203) -> cast 115203
+when in_combat and knows(1241059) and attackers >= 1 and self_hp_pct <= 70 and ready(1241059) -> cast 1241059
+when in_combat and knows(322507) and attackers >= 1 and self_hp_pct <= 70 and ready(322507) -> cast 322507
+when in_combat and knows(322101) and self_hp_pct <= 80 and power(3) >= 15 and ready(322101) -> cast 322101
+
+# 5. Active mitigation: Purifying Brew 119582 on Heavy Stagger 124273, or on Moderate Stagger 124274 with
+#    both charges; Black Ox Brew 115399 refills it.
+when in_combat and knows(119582) and (has_aura(124273) or (has_aura(124274) and charges(119582) >= 2)) and ready(119582) -> cast 119582
+when in_combat and knows(115399) and attackers >= 1 and charges(119582) == 0 and ready(115399) -> cast 115399
+
+# 6. Short cooldowns: Invoke Niuzao 132578 on a big pack.
+when in_combat and knows(132578) and attackers >= 4 and ready(132578) -> cast 132578
+
+# 7. Ranged opener: Keg Smash 121253 (40 Energy, 15 yd).
+when victim and knows(121253) and target_distance > 8 and power(3) >= 40 and ready(121253) -> cast 121253 victim
+
+# 8. AoE threat on a pack: Exploding Keg 325153; Spinning Crane Kick 322729 at 3+ before Keg Smash is
+#    bought, at 5+ after (Keg Smash and Breath of Fire carry the pack threat once they exist).
+when in_combat and knows(325153) and enemies_within(8) >= 3 and ready(325153) -> cast_at 325153 at victim
+when in_combat and knows(322729) and power(3) >= 25 and ((not knows(121253) and enemies_within(8) >= 3) or enemies_within(8) >= 5) and ready(322729) -> cast 322729
+
+# 10. Procs: Blackout Combo 228563 is spent by Tiger Palm 100780.
+when victim and knows(100780) and has_aura(228563) and power(3) >= 25 and ready(100780) -> cast 100780 victim
+
+# 11. Core builders: Keg Smash, Blackout Kick 205523, Breath of Fire 115181, Chi Burst 123986.
+when victim and knows(121253) and power(3) >= 40 and ready(121253) -> cast 121253 victim
+when victim and knows(205523) and ready(205523) -> cast 205523 victim
+when in_combat and knows(115181) and enemies_within(8) >= 1 and ready(115181) -> cast 115181
+when victim and knows(123986) and ready(123986) -> cast 123986 victim
+
+# 12. Execute: Touch of Death 322109.
+when victim and knows(322109) and target_hp_pct <= 15 and ready(322109) -> cast 322109 victim
+
+# 14. Filler: Tiger Palm with spare Energy, so Keg Smash is never starved.
+when victim and knows(100780) and (power(3) >= 65 or (not knows(121253) and power(3) >= 25)) and ready(100780) -> cast 100780 victim
+
+# 15. Swing.
+when in_combat -> start_attack victim else current_target

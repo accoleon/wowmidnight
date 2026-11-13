@@ -13,8 +13,8 @@ include _shared/leaving_warrior.dsl
 # step 0: 34428 Victory Rush
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role(tank)` is the same test the deleted switch used.
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+# than named here, and `role == tank` is the same test the deleted switch used.
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(34428) and self_level >= 5 and ready(34428) and victim and in_combat and has_aura(32216) and self_hp_pct <= 90 -> cast 34428 victim
 # step 1: 100 Charge
 when knows(100) and self_level >= 2 and ready(100) and victim and in_combat -> cast 100 victim

@@ -19,7 +19,7 @@ out_of_melee_rotation 0
 include _shared/recovery.dsl
 include _shared/leaving_demon_hunter.dsl
 
-when in_combat and role(tank) and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 # Disrupt (183752): interrupt the victim's cast.
 when knows(183752) and ready(183752) and victim and in_combat and interruptible_caster -> cast 183752 victim
 # Blur (198589): the defensive at low health.
