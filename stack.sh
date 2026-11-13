@@ -1418,11 +1418,24 @@ ensure_slice_guides() { # -> the return of import_slice_data when it had to run
     import_slice_data "$name"
 }
 
-import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
-    local name="$1" guides catchup cols
-    local db="wow-$name-db"
-    local in_list
+guide_schema_catchup() { # guide_schema_catchup <slice-db>  -> the DDL the slice lacks (empty = none); 1 when it did not answer
+    local db="$1" cols in_list out
     in_list="$(printf "'%s'," "${GUIDE_TABLES[@]}" | sed 's/,$//')"
+    cols="$(mktemp)"
+    if ! dbq "$db" -N -B characters -e "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS \
+            WHERE TABLE_SCHEMA='characters' AND TABLE_NAME IN ($in_list)" >"$cols" 2>/dev/null; then
+        rm -f "$cols"
+        return 1
+    fi
+    out="$(for t in "${GUIDE_TABLES[@]}"; do dbq wowmidnight-db -N -B characters -e "SHOW CREATE TABLE \`$t\`" 2>/dev/null; done \
+        | python3 "$ROOT/tools/stack/parse.py" schema-catchup --target-columns "$cols")"
+    rm -f "$cols"
+    printf '%s' "$out"
+}
+
+import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing imported
+    local name="$1" guides catchup left errs l
+    local db="wow-$name-db"
     guides="$(dbq wowmidnight-db -N -B characters \
         -e 'SELECT COUNT(*) FROM bot_guide_step' 2>/dev/null || true)"
     if [ -z "$guides" ]; then
@@ -1436,22 +1449,26 @@ import_slice_data() { # import_slice_data <name>  -> 0 imported, 1 nothing impor
     # created from live's CREATE TABLE and each missing column added with live's definition; the guide
     # migrations test information_schema first, so the boot that follows skips them. This DDL is
     # additive and runs before the transaction below, so a failed import still leaves the old rows.
-    cols="$(mktemp)"
-    if ! dbq "$db" -N -B characters -e "SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS \
-            WHERE TABLE_SCHEMA='characters' AND TABLE_NAME IN ($in_list)" >"$cols" 2>/dev/null; then
-        rm -f "$cols"
+    #
+    # The slice's worldserver is already starting here, and its DB updater applies the same migrations
+    # concurrently: a column it adds between the information_schema read and the ALTER fails that ALTER
+    # with `Duplicate column name`. So every statement runs (`--force`), and the catch-up's success is
+    # its postcondition - a second catch-up computed afterwards is empty - not the exit code of the DDL.
+    if ! catchup="$(guide_schema_catchup "$db")"; then
         info "WARNING: the slice DB ($db) did not answer - the guide import was skipped"
         return 1
     fi
-    catchup="$(for t in "${GUIDE_TABLES[@]}"; do dbq wowmidnight-db -N -B characters -e "SHOW CREATE TABLE \`$t\`" 2>/dev/null; done \
-        | python3 "$ROOT/tools/stack/parse.py" schema-catchup --target-columns "$cols")"
-    rm -f "$cols"
     if [ -n "$catchup" ]; then
         info "bringing the slice's guide schema up to live's: $(grep -c ";$" <<<"$catchup") statement(s)"
-        if ! printf 'SET foreign_key_checks=0;\n%s\n' "$catchup" | dbq -i "$db" characters; then
+        errs="$(printf 'SET foreign_key_checks=0;\n%s\n' "$catchup" \
+            | dbq -i "$db" --force characters 2>&1 >/dev/null | grep -v 'Using a password' || true)"
+        if ! left="$(guide_schema_catchup "$db")" || [ -n "$left" ]; then
             info "WARNING: the guide schema catch-up FAILED - the guide import was skipped"
+            [ -n "$errs" ] && while IFS= read -r l; do info "WARNING:   $l"; done <<<"$errs"
+            [ -n "$left" ] && while IFS= read -r l; do info "WARNING:   still missing: $l"; done <<<"$left"
             return 1
         fi
+        [ -n "$errs" ] && info "guide schema now matches live's (the slice's own boot added part of it meanwhile)"
     fi
     # Replace, never merge: the slice already holds the template's rows, and the `--insert-ignore`
     # this used to pass kept every one whose key matched - so a re-import that changed rows in place
