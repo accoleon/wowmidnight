@@ -58,8 +58,9 @@ when (((victim and knows(343721)) and ready(343721)) and power(9) >= 3) and vict
 when ((victim and knows(343721)) and ready(343721)) and power(9) >= 3 -> cast 343721 victim
 # Execution Sentence
 when ((victim and knows(343527)) and ready(343527)) and power(9) >= 3 -> cast 343527 victim
-# Hammer of Wrath
-when ((victim and knows(24275)) and ready(24275)) and ((((not ((not victim_info or victim_max_hp <= 0) or victim_hp <= 0) and ((victim_hp * 100) / victim_max_hp) <= 20) or has_aura(31884)) or has_aura(384376)) or has_aura(231895)) -> cast 24275 victim
+# Hammer of Wrath 24275 has no rule of its own: it is never learned. While a wings aura is up
+# (31884, 231895, 454351, 454373) the talent 1241288 puts the override aura 1241410 on the bot and
+# the Judgment rules above cast 24275 through it.
 # Wake of Ashes
 when ((victim and knows(255937)) and ready(255937)) and power(9) <= 2 -> cast 255937 victim
 # Divine Storm (2+ targets)
