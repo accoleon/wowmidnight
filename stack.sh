@@ -817,8 +817,8 @@ no published ports. Manage it with \`./stack.sh\` from the repo root; the subage
 EOF
     # The run that created it (no runtime cap, so its age says nothing): the Claude Code session this
     # call descends from; the stale sweep keeps the stack while that process lives.
-    local run_pid; run_pid="$(claude_ancestor || true)"
-    [ -n "$run_pid" ] && printf '%s\n' "$run_pid" > "$dir/.run"
+    local run_id; run_id="$(claude_ancestor || true)"
+    [ -n "$run_id" ] && printf '%s\n' "${run_id% *}" "${run_id#* }" > "$dir/.run"
 
     if [ "$no_start" = 1 ]; then
         info "stack '$name' created, not started (--no-start): worktree $dir/tree - start it with ./stack.sh up $name"
@@ -1567,23 +1567,46 @@ held_landed() {
     git -C "$1/tree" rev-parse -q --verify refs/heads/bots >/dev/null || return 1
     ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
 }
-# claude_ancestor - the pid of the nearest ancestor process named `claude` (the session whose Bash call
-# runs this), or nothing.
+# The /proc root the session identity reads (a test points STACK_PROC_ROOT at a fake tree).
+PROC_ROOT="${STACK_PROC_ROOT:-/proc}"
+# proc_stat_fields <pid> - the /proc stat fields from field 3 on (the comm in field 2 may hold spaces).
+proc_stat_fields() { sed 's/^.*) //' "$PROC_ROOT/$1/stat" 2>/dev/null; }
+proc_ppid()      { proc_stat_fields "$1" | awk '{print $2}'; }
+proc_starttime() { proc_stat_fields "$1" | awk '{print $20}'; }
+# claude_session_proc <pid> - the process is a Claude Code *session*: comm `claude`, or an executable under
+# a `.../claude/versions/` directory (a background session's comm is the version string), and not the
+# shared `claude daemon ...` or a `claude bg-pty-host ...`, which outlive every session they host.
+claude_session_proc() {
+    local pid="$1" comm exe sub
+    [ -e "$PROC_ROOT/$pid" ] || return 1
+    comm="$(cat "$PROC_ROOT/$pid/comm" 2>/dev/null)"
+    exe="$(readlink "$PROC_ROOT/$pid/exe" 2>/dev/null || true)"
+    case "$comm" in claude) ;; *) case "$exe" in */claude/versions/*) ;; *) return 1 ;; esac ;; esac
+    sub="$(tr '\0' '\n' < "$PROC_ROOT/$pid/cmdline" 2>/dev/null | sed -n 2p)"
+    case "$sub" in daemon|bg-pty-host) return 1 ;; esac
+    return 0
+}
+# claude_ancestor - "<pid> <start time>" of the nearest ancestor that is a Claude Code session (the session
+# whose Bash call runs this), or nothing. A daemon or pty host between the session and the root is skipped
+# past, never recorded: it lives for hours and hosts many sessions.
 claude_ancestor() {
-    local p=$$ comm
+    local p=$$
     while [ -n "$p" ] && [ "$p" -gt 1 ] 2>/dev/null; do
-        comm="$(cat "/proc/$p/comm" 2>/dev/null)"
-        [ "$comm" = claude ] && { printf '%s\n' "$p"; return 0; }
-        p="$(awk '{print $4}' "/proc/$p/stat" 2>/dev/null)"
+        if claude_session_proc "$p"; then
+            printf '%s %s\n' "$p" "$(proc_starttime "$p")"; return 0
+        fi
+        p="$(proc_ppid "$p")"
     done
     return 1
 }
-# run_alive <stack dir> - the Claude Code session recorded in <dir>/.run at `new` is still running.
+# run_alive <stack dir> - the Claude Code session recorded in <dir>/.run at `new` (line 1: pid, line 2: the
+# process start time) is still running: same pid, same start time when one is recorded, still a session. A
+# record naming a daemon or pty host is not alive.
 run_alive() {
-    local pid; pid="$(head -1 "$1/.run" 2>/dev/null)"
+    local pid st; pid="$(sed -n 1p "$1/.run" 2>/dev/null)"; st="$(sed -n 2p "$1/.run" 2>/dev/null)"
     case "$pid" in ''|*[!0-9]*) return 1 ;; esac
-    [ -e "/proc/$pid" ] || return 1
-    [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = claude ]
+    claude_session_proc "$pid" || return 1
+    [ -z "$st" ] || [ "$(proc_starttime "$pid")" = "$st" ]
 }
 hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 
@@ -1593,8 +1616,9 @@ hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 # same datum `list` prints. A stack whose creating run is alive (`.run`) or with bots online is somebody's live
 # run - it is reported and skipped, never destroyed; a held stack is the
 # orchestrator's to review - skipped too (roadmap item 430), until its branch has landed in `bots` (item 664).
-# A held stack whose branch has landed is reaped at any age: the merge queue never reaps the stack it
-# lands, so the age gate would leave a delivered stack holding a datadir and a builder for hours.
+# A held stack whose branch has landed is reaped at any age and without the creating-run guard: the merge
+# queue never reaps the stack it lands, and the session that created it may live for hours. The bots-online,
+# recent-start, released and dirty-worktree guards still apply.
 reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
@@ -1616,7 +1640,7 @@ reap_stale_stacks() {
             info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"
             held=$(( held + 1 )); continue
         fi
-        if run_alive "$d"; then
+        if [ "$landed" = 0 ] && run_alive "$d"; then
             info "keeping '$n' (${age_h}h old, but the run that created it is still alive: pid $(head -1 "$d/.run"))"
             kept=$(( kept + 1 )); continue
         fi

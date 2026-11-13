@@ -37,6 +37,12 @@ if [ -n "$held" ]; then
   report+=("stack-held: awaiting review (./stack.sh release <name> drops a hold):" "$held")
 fi
 
+# A kept stack (creating run alive, bots online, recent start, dirty worktree) is visible, not silent.
+keeping=$(printf '%s' "$reaped" | grep -F "keeping '" | grep -vF 'held (awaiting review' | sed 's/^ *//' || true)
+if [ -n "$keeping" ]; then
+  info+=("stack-keeping: ${keeping//$'\n'/ | }")
+fi
+
 hygiene=$(timeout -s KILL 120 ./framework/work.sh hygiene 2>&1 || true)
 signal=$(printf '%s' "$hygiene" | bun tools/hooks/hygiene-signal.ts 2>/dev/null || true)
 if [ -n "$signal" ]; then
