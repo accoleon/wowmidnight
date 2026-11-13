@@ -67,10 +67,11 @@ A finding is **dead** only when static data proves it:
 | `quest_missing` | the quest is not in `quest_template` |
 | `no_starter` | no starter relation row, and the quest is not auto-accept, not `QuestType` 3, not item-started |
 | `no_ender` | no ender relation row, and the quest is not auto-complete, not a tracking event, not `QuestType` 3 |
-| `starter_unspawned` / `ender_unspawned` | every related giver has zero static spawns and no runtime spawn path |
+| `starter_unspawned` / `ender_unspawned` | every related giver has zero static spawns and no runtime spawn path (a starter of an exempt quest is report-only `starter_unspawned_exempt`) |
 
-Everything else is report-only: `no_starter_exempt` / `no_ender_exempt` (the exemption in `detail`) and
-`unspawned_runtime` (the giver and the source that spawns it). The exemptions and where they come from
+Everything else is report-only: `no_starter_exempt` / `no_ender_exempt` (the exemption in `detail`),
+`starter_unspawned_exempt` (every starter is unspawned but the quest is auto-accept, a task or item-started; the
+exemption and the starters in `detail`) and `unspawned_runtime` (the giver and the source that spawns it). The exemptions and where they come from
 (`trinitycore/src/server/game`):
 
 | exemption | read from |

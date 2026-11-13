@@ -236,7 +236,8 @@ class World:
         (kind, reason) or None. Reads the relation tables, spawn counts, `quest_template` Flags/QuestType (+
         `quest_template_addon.SpecialFlags`), the RUNTIME_SQL tables and the Db2Facts. Dead kinds (provable from
         static data): `quest_missing`, `no_<role>`, `<role>_unspawned`. Report-only: `no_<role>_exempt` (a quest
-        taken / turned in without a giver) and `unspawned_runtime` (a giver something spawns at runtime)."""
+        taken / turned in without a giver), `starter_unspawned_exempt` (every starter is unspawned but the quest
+        needs no giver to be taken) and `unspawned_runtime` (a giver something spawns at runtime)."""
         if self._quests is not None and quest not in self._quests:
             return "quest_missing", "not in quest_template"
         flags, qtype = (self._quests or {}).get(quest, (0, None))
@@ -251,8 +252,12 @@ class World:
         for g in rows:
             if (g.kind, g.entry) in self._runtime:
                 return "unspawned_runtime", f"{g.kind} {g.entry}: {self._runtime[(g.kind, g.entry)]}"
-        return f"{role}_unspawned", "no static spawn or runtime spawn path: " + \
-            ", ".join(f"{g.kind} {g.entry}" for g in rows)
+        unspawned = ", ".join(f"{g.kind} {g.entry}" for g in rows)
+        if role == "starter":
+            exempt = _starter_exemption(flags, qtype, quest in self._item_started)
+            if exempt:
+                return "starter_unspawned_exempt", f"{exempt}; unspawned starter: {unspawned}"
+        return f"{role}_unspawned", "no static spawn or runtime spawn path: " + unspawned
 
 
 def _starter_exemption(flags, qtype, item_started):
