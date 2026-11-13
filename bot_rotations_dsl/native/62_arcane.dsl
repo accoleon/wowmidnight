@@ -42,7 +42,7 @@ when knows(153626) and self_level >= 10 and ready(153626) and in_combat and not 
 when knows(12051) and self_level >= 27 and ready(12051) and in_combat and not own_aura_up(12051) and not weapon_imbued(12051) and not poison_class_up(12051) and not heal_not_needed(12051) and not dot_still_running(12051) -> cast 12051
 # step 9: 1295924 Prismatic Bolt
 when knows(1295924) and self_level >= 10 and ready(1295924) and in_combat and not own_aura_up(1295924) and not weapon_imbued(1295924) and not poison_class_up(1295924) and not heal_not_needed(1295924) and not dot_still_running(1295924) -> cast 1295924
-# step 10: 1449 Arcane Explosion
-when knows(1449) and self_level >= 6 and ready(1449) and in_combat and not own_aura_up(1449) and not weapon_imbued(1449) and not poison_class_up(1449) and not heal_not_needed(1449) and not dot_still_running(1449) -> cast 1449
+# step 10: 1449 Arcane Explosion - only with an enemy inside its 10-yard radius (SpellEffect 281175, SpellRadius 13)
+when knows(1449) and self_level >= 6 and ready(1449) and in_combat and enemies_within(10) >= 1 and not own_aura_up(1449) and not weapon_imbued(1449) and not poison_class_up(1449) and not heal_not_needed(1449) and not dot_still_running(1449) -> cast 1449
 # step 11: 30451 Arcane Blast
 when knows(30451) and self_level >= 10 and ready(30451) and in_combat and not own_aura_up(30451) and not weapon_imbued(30451) and not poison_class_up(30451) and not heal_not_needed(30451) and not dot_still_running(30451) -> cast 30451
