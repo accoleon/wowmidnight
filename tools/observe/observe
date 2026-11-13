@@ -21,6 +21,7 @@ import re
 import shlex
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -1300,6 +1301,7 @@ class Sampler:
         self.prev_cpu = {}     # role -> (pid, cpu seconds, monotonic)
         self.prev_log = {}     # family -> (inode, offset)
         self.prev_ts = None
+        self.prev_ms = None    # previous sample's UTC epoch ms (the event window's open end)
         self.cgroup_root = Path(os.environ.get("OBSERVE_CGROUP_ROOT", "/sys/fs/cgroup/system.slice"))
 
     def _inspect(self, name, errors, role):
@@ -1377,7 +1379,7 @@ class Sampler:
             errors.append("console: server info unparsable")
         return r
 
-    def _logs(self, row, errors):
+    def _logs(self, row, errors, now_ms):
         """Per-family size/rotations/appended bytes; returns the new Bots.log bytes' login-queued count."""
         queued = 0
         for fam in _LOG_FAMILIES:
@@ -1420,8 +1422,32 @@ class Sampler:
             except OSError as e:
                 errors.append(f"logs: {fam}.log: {e.strerror or e}")
                 self.prev_log.pop(fam, None)
-        row["bot_login_queued"] = queued
-        return
+        row["bot_login_queued"] = queued + self._queued_events(now_ms, errors)
+
+    def _queued_events(self, now_ms, errors):
+        """Structured `Pool/login/holder_queued` events with t in (previous sample, this sample].
+
+        A binary writes either the text line or the event, never both, so the caller sums them.
+        The store is the worldserver's WAL database: read-only, and a missing file, a busy
+        database or a missing table counts as no rows (item 838).
+        """
+        prev_ms, self.prev_ms = self.prev_ms, now_ms
+        if prev_ms is None:
+            return 0
+        db = self.logdir / "bots-events.sqlite"
+        if not db.exists():
+            return 0
+        try:
+            con = sqlite3.connect(f"{db.absolute().as_uri()}?mode=ro", timeout=1.0, uri=True)
+            try:
+                return con.execute(
+                    "SELECT COUNT(*) FROM event WHERE subsystem='Pool' AND feature='login' "
+                    "AND type='holder_queued' AND t > ? AND t <= ?", (prev_ms, now_ms)).fetchone()[0]
+            finally:
+                con.close()
+        except sqlite3.Error as e:
+            errors.append(f"events: bots-events.sqlite: {e}")
+            return 0
 
     def _segfaults(self, since, cid, errors):
         # Cores dumped inside THIS worldserver's container (item 658; same attribution as
@@ -1457,7 +1483,7 @@ class Sampler:
         db_name = ("wowmidnight-db" if self.target.live else f"{self.target.prefix}-db")
         self._container(row, "db", db_name, errors, now)
         row.update(self._console(errors))
-        self._logs(row, errors)
+        self._logs(row, errors, int(ts.timestamp() * 1000))
         since = self.prev_ts or (ws[0] if ws else None)
         row["segfaults"] = self._segfaults(since, ws[3], errors) if since and ws else None
         if since is None or not ws:

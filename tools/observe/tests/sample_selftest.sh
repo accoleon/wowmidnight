@@ -75,6 +75,44 @@ t "rotation: written = old tail + new file, queued counted across both" $?
 jq_ 2 "r['Bots_written']==0 and r['bot_login_queued']==0 and r['ws_cpu_cores'] is not None" <"$S" | grep -q True
 t "row 3: no growth, cpu non-null" $?
 
+# ---- structured events: holder_queued rows in <logdir>/bots-events.sqlite count in (prev, now] (item 838)
+rm -f "$LOGD"/*; printf 'x\n' >"$LOGD/Bots.log"; : >"$LOGD/Server.log"; : >"$LOGD/SqlDetail.log"
+E="$TMP/e.jsonl"; DB="$LOGD/bots-events.sqlite"
+python3 -I - "$DB" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1])
+c.execute("PRAGMA journal_mode=WAL")
+c.execute("CREATE TABLE event (t INTEGER, subsystem TEXT, feature TEXT, type TEXT)")
+old = int(time.time() * 1000) - 600000       # before the first sample: outside every window
+c.executemany("INSERT INTO event VALUES (?,?,?,?)", [(old, "Pool", "login", "holder_queued")] * 4)
+c.commit()
+PY
+PATH="$BIN:$PATH" "$ROOT/tools/observe/observe" testslice sample --out "$E" --interval 3 --count 3 &
+SP=$!
+for _ in $(seq 100); do [ -s "$E" ] && break; sleep 0.1; done
+python3 -I - "$DB" <<'PY'
+import sqlite3, sys, time
+c = sqlite3.connect(sys.argv[1]); n = int(time.time() * 1000)
+rows = [(n, "Pool", "login", "holder_queued")] * 3 + [(n, "Pool", "login", "other"), (n, "Pool", "logout", "holder_queued"),
+        (n + 3600000, "Pool", "login", "holder_queued")]      # wrong type / feature / in the future
+c.executemany("INSERT INTO event VALUES (?,?,?,?)", rows); c.commit()
+PY
+printf 'login holder queued for Player-1\n' >>"$LOGD/Bots.log"      # the text line adds to the events
+wait "$SP"; t "events: sample --count 3 exits 0" $?
+jq_ 0 "r['bot_login_queued']==0" <"$E" | grep -q True; t "events: first sample counts nothing (old rows ignored)" $?
+jq_ 1 "r['bot_login_queued']==4 and r['errors'].count('x')==0 and not any(e.startswith('events') for e in r['errors'])" <"$E" | grep -q True
+t "events: row 2 = 1 text line + 3 events in the window" $?
+jq_ 2 "r['bot_login_queued']==0" <"$E" | grep -q True; t "events: row 3 counts nothing new" $?
+# no table -> no rows + an errors entry; no file -> no rows, no error
+rm -f "$DB" "$DB-wal" "$DB-shm"; python3 -I -c "import sqlite3,sys; sqlite3.connect(sys.argv[1]).execute('CREATE TABLE other (a)')" "$DB"
+PATH="$BIN:$PATH" "$ROOT/tools/observe/observe" testslice sample --out "$TMP/e2.jsonl" --interval 1 --count 2
+jq_ 1 "r['bot_login_queued']==0 and any(e.startswith('events:') for e in r['errors'])" <"$TMP/e2.jsonl" | grep -q True
+t "events: missing table -> no rows + errors entry" $?
+rm -f "$DB"
+PATH="$BIN:$PATH" "$ROOT/tools/observe/observe" testslice sample --out "$TMP/e3.jsonl" --interval 1 --count 2
+jq_ 1 "r['bot_login_queued']==0 and not any(e.startswith('events') for e in r['errors'])" <"$TMP/e3.jsonl" | grep -q True
+t "events: missing file -> no rows, no error" $?
+
 # ---- SIGTERM ends cleanly after the current row
 PATH="$BIN:$PATH" "$ROOT/tools/observe/observe" testslice sample --out "$TMP/t.jsonl" --interval 30 &
 SP=$!
