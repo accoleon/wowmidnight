@@ -19,8 +19,10 @@ function check(name: string, input: HookInput, want: "allow" | "deny" | "context
   console.log(`${ok ? "ok  " : "FAIL"} ${name} (want ${want}, got ${got})`);
 }
 
-const bash = (command: string, agent_type?: string): HookInput => ({ tool_name: "Bash", tool_input: { command }, agent_type });
-const edit = (file_path: string, agent_type?: string): HookInput => ({ tool_name: "Edit", tool_input: { file_path }, agent_type });
+// A subagent's calls carry agent_id as well as agent_type; a top-level session never has agent_id.
+const who = (agent_type?: string): { agent_type?: string; agent_id?: string } => (agent_type ? { agent_type, agent_id: "t1" } : {});
+const bash = (command: string, agent_type?: string): HookInput => ({ tool_name: "Bash", tool_input: { command }, ...who(agent_type) });
+const edit = (file_path: string, agent_type?: string): HookInput => ({ tool_name: "Edit", tool_input: { file_path }, ...who(agent_type) });
 
 // worktree guard (roadmap 380): raw removals of isolation worktrees/branches are refused
 check("guard: worktree remove .claude", bash("git worktree remove .claude/worktrees/foo"), "deny");
@@ -74,6 +76,27 @@ check("tooling: piped into docker", bash("echo x | docker exec -i c sh", "wow_to
 check("tooling: subshell stack.sh", bash("r=$(./stack.sh list)", "wow_tooling"), "deny");
 check("tooling: after heredoc", bash("cat > f <<'EOF'\nx\nEOF\ndocker ps", "wow_tooling"), "deny");
 
+// subagent identity: agent_id (or a wow_* type) marks a subagent; a top-level session with an agent definition is not
+const top = (command: string, agent_type: string): HookInput => ({ tool_name: "Bash", tool_input: { command }, agent_type });
+const topEdit = (file_path: string, agent_type: string): HookInput => ({ tool_name: "Edit", tool_input: { file_path }, agent_type });
+check("top-level claude: docker compose ps", top("docker compose ps", "claude"), "allow");
+check("top-level claude: live console", top("tools/observe/observe live console x", "claude"), "allow");
+check("top-level claude: integrate", top("framework/work.sh integrate", "claude"), "allow");
+check("top-level claude: edit local_sql_fixes", topEdit(`${ROOT}/local_sql_fixes/characters/x.sql`, "claude"), "allow");
+check("general-purpose subagent: docker compose", bash("docker compose ps", "general-purpose"), "deny");
+check("Explore subagent: live console", bash("tools/observe/observe live console x", "Explore"), "deny");
+check("general-purpose subagent: edit live conf", edit(`${ROOT}/configs/worldserver.conf`, "general-purpose"), "deny");
+check("wow_slice without agent_id: docker compose", top("docker compose ps", "wow_slice"), "deny");
+check("wow_tooling without agent_id: live console", top("tools/observe/observe live console x", "wow_tooling"), "deny");
+check("wow_tooling without agent_id: edit live sql", topEdit(`${ROOT}/local_sql_fixes/characters/x.sql`, "wow_tooling"), "deny");
+check("subagent: quoted mention is not a route", bash('tools/roadmap/roadmap record 1 --what "observe live console and docker compose"', "general-purpose"), "allow");
+check("subagent: heredoc mention is not a route", bash("cat > /tmp/x <<'EOF'\ndocker compose up\nEOF", "general-purpose"), "allow");
+check("subagent: bash -c docker compose", bash('bash -c "docker compose up"', "general-purpose"), "deny");
+check("slice: quoted slice compose file", bash('docker compose -f "stacks/active/slice-x/compose.yml" ps', "wow_slice"), "allow");
+check("slice: quoted project name", bash('docker compose -p "wow-slice-x" ps', "wow_slice"), "allow");
+check("slice: quoted live project name", bash('docker compose -p "wowmidnight" ps', "wow_slice"), "deny");
+check("subagent: quoted live container name", bash('docker stop "wowmidnight-worldserver"', "general-purpose"), "deny");
+
 // write scope
 check("main: edit tools", edit(`${ROOT}/tools/observe/observe`), "allow");
 check("slice: edit own tree", edit(`${ROOT}/stacks/active/myslice/tree/src/a.cpp`, "wow_slice"), "allow");
@@ -90,7 +113,7 @@ check("tooling: roadmap path is not a live surface", edit(`${ROOT}/roadmap/items
 // reads
 // guidance guard: an edit may not add a date, item/patch/run number or user quote to a guidance file
 const gEdit = (file_path: string, old_string: string, new_string: string, agent_type?: string): HookInput =>
-  ({ tool_name: "Edit", tool_input: { file_path, old_string, new_string }, agent_type });
+  ({ tool_name: "Edit", tool_input: { file_path, old_string, new_string }, ...who(agent_type) });
 check("guidance: rule text", gEdit(`${ROOT}/AGENTS.md`, "a", "Review the run critically."), "allow");
 check("guidance: dated quote", gEdit(`${ROOT}/CLAUDE.md`, "a", 'b (user 2026-10-19: "x")'), "deny");
 check("guidance: item number in skill", gEdit(`${ROOT}/.claude/skills/wow-roadmap/SKILL.md`, "a", "as item 571 showed"), "deny");

@@ -6,12 +6,16 @@
  * The families:
  *
  *   * the subagent guard (wow_slice.md / wow_tooling.md ownership):
- *     Claude Code stamps `agent_type` on a subagent's tool calls, so the live console, integrate/
- *     promote and the live compose are refused there, and each agent's write scope is enforced.
+ *     a subagent is identified by `agent_id` (only a subagent's tool calls carry it) or by an
+ *     `agent_type` of wow_slice/wow_tooling (those roles keep their scope however they are started; see
+ *     `subagentOf`). The live console, integrate/promote and the live compose are refused there, and
+ *     each agent's write scope is enforced. The live-route patterns match the executable text of the
+ *     command (quoted prose and heredoc bodies are not matched; a `bash -c` argument is).
  *   * the slice guard (`slice-rules.ts`): the wow_slice `<engine>` rules as refusals - no
  *     characters-DB writes, no `.learn`/`.aura`-style staging outside the task's `## Staging`, no bot
  *     control of the client character, no `sleep` over 60 s, no looped client output to /dev/null.
- *   * the main session is never refused by the guard: its live-surface edits go through the `ask`
+ *   * a top-level session is never refused by the guard, including one started with an agent definition
+ *     (its inputs carry `agent_type` but no `agent_id`): its live-surface edits go through the `ask`
  *     permission rules in `.claude/settings.json` instead (a human confirms).
  *   * the run guard: every slice/tooling run is attributed to a roadmap item. A `wow_*` Agent call whose
  *     description (or, failing that, prompt) names no `item N`/`#N` is refused; an attributed call passes
@@ -142,14 +146,28 @@ export function agentRunDecision(ti: Record<string, unknown>): Decision {
 const SLICE_AGENT = "wow_slice";
 const TOOLING_AGENT = "wow_tooling";
 
+/**
+ * The agent type to guard when the input is a subagent's, else undefined (a top-level session, even one
+ * started with an agent definition, which sets `agent_type` but never `agent_id`). A wow_slice/wow_tooling
+ * type is guarded without an `agent_id` too.
+ */
+export function subagentOf(input: HookInput): string | undefined {
+  if (input.agent_id) return input.agent_type ?? "subagent";
+  if (input.agent_type === SLICE_AGENT || input.agent_type === TOOLING_AGENT) return input.agent_type;
+  return undefined;
+}
+
 // Live-surface routes no subagent may take (`wow_live console` is MAIN SESSION ONLY).
-const SUBAGENT_LIVE_ROUTES: { re: RegExp; why: string }[] = [
+const SUBAGENT_LIVE_ROUTES: { re: RegExp; raw?: RegExp; why: string }[] = [
   { re: /\bobserve\s+live\s+console\b/, why: "the live console belongs to the main session" },
   { re: /\bwork\.sh\s+(?:integrate|promote)\b/, why: "integrate/promote changes the live stack and is the main session's" },
   { re: /\bframework\/framework\s+(?:integration\s+integrate|promotion\s+promote|prune\s+prune)\b/, why: "integrate/promote/prune changes the shared branches or the live stack and is the main session's" },
-  { re: /\bdocker\s+(?:restart|stop|kill|rm|start|attach)\b[^|;&]*\bwowmidnight-/, why: "the live containers are the human's" },
+  // `raw` is matched against the unmasked text: a quoted container name (`docker stop "wowmidnight-db"`) still counts.
+  { re: /\bdocker\s+(?:restart|stop|kill|rm|start|attach)\b/, raw: /\bdocker\s+(?:restart|stop|kill|rm|start|attach)\b[^|;&]*\bwowmidnight-/, why: "the live containers are the human's" },
   {
-    re: /\bdocker(?:-compose|\s+compose)\b(?![^|;&]*(?:stacks\/|\s-p\s+wow-|--project-name\s+wow-))/,
+    // The slice-stack exception is read from the unmasked text: a quoted `-f "stacks/active/<slice>/..."` still counts.
+    re: /\bdocker(?:-compose|\s+compose)\b/,
+    raw: /\bdocker(?:-compose|\s+compose)\b(?![^|;&]*(?:stacks\/|\s-p\s+["']?wow-|--project-name[\s=]+["']?wow-))/,
     why: "a bare `docker compose` addresses the live compose file",
   },
   // Command position only (as TOOLING_FORBIDDEN below): `rg pat stack.sh dev-loop.sh` reads the script, it does not run it.
@@ -299,7 +317,7 @@ function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): 
 export function decide(input: HookInput, root = repoRoot(), acceptance: (item: number, root: string) => string | undefined = lastAcceptanceOf, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter): Decision {
   const tool = input.tool_name ?? "";
   const ti = input.tool_input ?? {};
-  const agent = input.agent_type;
+  const agent = subagentOf(input);
   const cwd = input.cwd ?? root;
 
   if (tool === "Bash") {
@@ -312,13 +330,14 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     if (qa) return { deny: qa };
     if (agent) {
       const live = withoutHelpSegments(cmd);
+      const exe = executableText(live);
       for (const r of SUBAGENT_LIVE_ROUTES)
-        if (r.re.test(live))
+        if (r.re.test(exe) && (!r.raw || r.raw.test(live)))
           return { deny: `subagent-guard (${agent}): ${r.why}; the live stack is the main session's. Report it to the parent instead.` };
       if (agent === SLICE_AGENT) {
         const sr = sliceRule(cmd, { task: () => subagentPrompt(input) });
         if (sr) return { deny: refusalText(sr) };
-        const calls = dbCounter ? dbCallsIn(executableText(live)) : 0;
+        const calls = dbCounter ? dbCallsIn(exe) : 0;
         if (calls) {
           const nudge = nudgeText(dbCounter!(runKey(input.agent_id, input.session_id, agent), calls), calls);
           if (nudge) return { context: nudge };
