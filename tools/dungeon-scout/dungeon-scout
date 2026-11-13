@@ -19,7 +19,11 @@ A spell is kickable when it is timed (SpellCastTimes.Base > 0 via SpellMisc.Cast
 channelled (SpellMisc.Attributes2 & 0x44), and SpellCategories.PreventionType has bit 1 (SILENCE).
 Only DifficultyID 0 SpellMisc/SpellCategories rows are used.
 
-`tuning` is PROVISIONAL (item 429): it ignores ConditionalContentTuning redirects.
+`tuning` resolves ConditionalContentTuning redirects the way the core does (DB2Manager::
+GetRedirectedContentTuningId) with the viewer's conditional flags, chosen by --redirect-bits
+(default bit 0, the Chromie Time base bit; `none` = a player outside Chromie Time, no redirect).
+The same flags apply to the LFG dungeon's ContentTuningID and to each spawn's. A printed ContentTuning
+id shows the redirect as `202->1902`.
 
 `click` and `plumbum` are imported lazily so the pure kickable/ranking helpers can be exercised by
 the offline test (tools/tests/dungeon-scout.py) with only the standard library.
@@ -130,12 +134,13 @@ def tuning_percent(mismatched, total):
     return 100.0 * mismatched / total if total else 0.0
 
 
-def audit_spawns(entry_holiday, difficulty, lo, hi, ctd, bands):
+def audit_spawns(entry_holiday, difficulty, lo, hi, ctd, bands, redirects=None, flags=()):
     """Count non-holiday spawns, and those whose ContentTuning band sits outside [lo, hi].
 
     `entry_holiday` yields (entry, holiday) for each spawn. Holiday spawns (a game_event_creature
     guid) are dropped from both counts: one Love is in the Air NPC must not flag a whole dungeon.
-    Returns (total, mismatched, ct_counts, examples-by-entry).
+    Each spawn's ContentTuning id is redirected with `flags` before the band lookup; ct_counts and
+    examples keep the stored id. Returns (total, mismatched, ct_counts, examples-by-entry).
     """
     total = mismatched = 0
     ct_counts = defaultdict(int)
@@ -147,7 +152,7 @@ def audit_spawns(entry_holiday, difficulty, lo, hi, ctd, bands):
         ct_id = ctd.get((entry, difficulty))
         if not ct_id:
             continue
-        band = bands.get(ct_id)
+        band = bands.get(redirect_ct(ct_id, redirects or {}, flags))
         if band is None:
             continue
         if band[0] > hi or band[1] < lo:
@@ -174,34 +179,82 @@ def open_db2():
 
     d = str(DB2_DIR)
     return {name: DB2.open(table, d) for name, table in {
-        "lfg": "LFGDungeons", "ct": "ContentTuning", "misc": "SpellMisc",
+        "lfg": "LFGDungeons", "ct": "ContentTuning", "cct": "ConditionalContentTuning", "misc": "SpellMisc",
         "cast": "SpellCastTimes", "prev": "SpellCategories", "spell": "SpellName",
     }.items()}
 
 
-# The current expansion's level cap (SharedDefines GetMaxLevelForExpansion, Midnight). Used only to
-# resolve a ContentTuning row whose MaxLevel is expansion-relative.
+# SharedDefines GetMaxLevelForExpansion: CURRENT_EXPANSION is Midnight (11), whose cap is 90; the
+# previous expansion (The War Within, 10) caps at 80. DBCEnums MAX_LEVEL is 123.
 EXPANSION_MAX = 90
+PREV_EXPANSION_MAX = 80
+MAX_LEVEL = 123
+
+
+def level_adjust(calc_type):
+    """Core GetContentTuningData getLevelAdjustment: 1 MinLevel, 2 MaxLevel, 3 PrevExpansionMaxLevel."""
+    return {1: 1, 2: EXPANSION_MAX, 3: PREV_EXPANSION_MAX}.get(calc_type, 0)
+
+
+def band_of(min_level, min_type, max_level, max_type):
+    """(min, max) of one ContentTuning row: raw level + type adjustment, clamped to [1, MAX_LEVEL]."""
+    lo = min_level + level_adjust(min_type)
+    hi = max_level + level_adjust(max_type)
+    return (min(max(lo, 1), MAX_LEVEL), min(max(hi, 1), MAX_LEVEL))
 
 
 def content_tuning_bands(ct_db):
-    """CT id -> (min, max) level band, with the core's MinLevel/MaxLevel type adjustment.
+    """CT id -> (min, max) level band (core GetContentTuningData, before any redirect)."""
+    return {r.id: band_of(r._value("MinLevel"), r._value("MinLevelType"),
+                          r._value("MaxLevel"), r._value("MaxLevelType"))
+            for r in ct_db.records}
 
-    A MaxLevelType of MaxLevel (2) or PrevExpansionMaxLevel (3) makes MaxLevel relative to the
-    expansion cap (Core: DB2Stores contentTuningLevels), so its raw 0 means "unbounded", not
-    "level 0". Without this a scaling row's band reads [10..0] and every creature in the dungeon
-    becomes a false mismatch.
+
+def build_redirects(rows):
+    """parent CT id -> [(redirect CT id, RedirectEnum)], OrderIndex descending (core load order).
+
+    `rows` yields (parent, order_index, redirect_enum, redirect_ct) tuples.
     """
-    out = {}
-    for r in ct_db.records:
-        lo = r._value("MinLevel") + (1 if r._value("MinLevelType") == 1 else 0)
-        hi = r._value("MaxLevel")
-        if r._value("MaxLevelType") in (2, 3):
-            hi = EXPANSION_MAX
-        elif r._value("MaxLevelType") == 1:
-            hi += 1
-        out[r.id] = (lo, hi)
-    return out
+    grouped = defaultdict(list)
+    for parent, order, enum, target in rows:
+        grouped[parent].append((order, enum, target))
+    return {parent: [(t, e) for _o, e, t in sorted(items, key=lambda i: -i[0])]
+            for parent, items in grouped.items()}
+
+
+def conditional_redirects(cct_db):
+    return build_redirects((r._value("ParentContentTuningID"), r._value("OrderIndex"),
+                            r._value("RedirectEnum"), r._value("RedirectContentTuningID"))
+                           for r in cct_db.records)
+
+
+def redirect_ct(ct_id, redirects, flags):
+    """Core GetRedirectedContentTuningId: the first row (OrderIndex descending) whose bit is set
+    in `flags` (a list of 32-bit words); otherwise the id unchanged. No chained redirect."""
+    for target, enum in redirects.get(ct_id, ()):
+        block, bit = divmod(enum, 32)
+        if block < len(flags) and flags[block] & (1 << bit):
+            return target
+    return ct_id
+
+
+def parse_redirect_bits(value):
+    """'0' or '0,5' -> [word...]; 'none' or '' -> [] (a player outside Chromie Time)."""
+    text = (value or "").strip().lower()
+    if text in ("", "none"):
+        return []
+    bits = [int(b) for b in text.split(",")]
+    if any(b < 0 for b in bits):
+        raise ValueError("redirect bit must be >= 0: %s" % value)
+    words = [0] * (max(bits) // 32 + 1)
+    for b in bits:
+        words[b // 32] |= 1 << (b % 32)
+    return words
+
+
+def ct_label(ct_id, redirects, flags):
+    eff = redirect_ct(ct_id, redirects, flags)
+    return str(ct_id) if eff == ct_id else "%d->%d" % (ct_id, eff)
 
 
 def spell_tables(db2):
@@ -263,7 +316,7 @@ def export(target, name, maps, cache_dir):
 # Context assembly
 # ---------------------------------------------------------------------------
 
-def finder_dungeons(db2, lfg_pos, entr):
+def finder_dungeons(db2, lfg_pos, entr, redirects, flags):
     bands = content_tuning_bands(db2["ct"])
     out = []
     for r in db2["lfg"].records:
@@ -275,8 +328,9 @@ def finder_dungeons(db2, lfg_pos, entr):
             pos = entr.get(m, (None,))[:3]
         if not pos or pos[0] is None:
             continue
-        lo, hi = bands.get(r._value("ContentTuningID"), (0, 0))
-        out.append({"dungeon": did, "name": r._value("Name"), "map": m,
+        ct = r._value("ContentTuningID")
+        lo, hi = bands.get(redirect_ct(ct, redirects, flags), (0, 0))
+        out.append({"dungeon": did, "name": r._value("Name"), "map": m, "ct": ct,
                     "difficulty": r._value("DifficultyID"), "lo": lo, "hi": hi, "pos": tuple(pos)})
     return out
 
@@ -366,9 +420,10 @@ def scripted_map(ctx):
     return out
 
 
-def collect(target, need_cast):
+def collect(target, need_cast, flags=()):
     """Build the data both subcommands need. The SQL cache lives in a per-run temp dir."""
     db2 = open_db2()
+    redirects = conditional_redirects(db2["cct"])
     with tempfile.TemporaryDirectory(prefix="dungeon-scout-") as cache_dir:
         lfg_pos = {}
         for row in parse_rows(export(target, "lfg", [], cache_dir)):
@@ -379,7 +434,7 @@ def collect(target, need_cast):
         entr = {}
         for row in parse_rows(export(target, "entr", maps, cache_dir)):
             entr.setdefault(int(row["map"]), (float(row["x"]), float(row["y"]), float(row["z"]), row.get("name", "")))
-        finders = finder_dungeons(db2, lfg_pos, entr)
+        finders = finder_dungeons(db2, lfg_pos, entr, redirects, flags)
 
         ctd = {}
         for row in parse_rows(export(target, "ctd", maps, cache_dir)):
@@ -407,6 +462,7 @@ def collect(target, need_cast):
 
         return {"finders": finders, "spawns": spawns_by_map, "ctd": ctd,
                 "bands": content_tuning_bands(db2["ct"]),
+                "redirects": redirects, "flags": list(flags),
                 "spell_map": spell_map, "script_map": script_map, "spell_names": spell_names}
 
 
@@ -456,7 +512,7 @@ def tuning_summary(ctx, finder):
         names.setdefault(s[0], s[5])
     total, mismatched, ct_counts, examples = audit_spawns(
         ((s[0], s[8]) for s in spawns), finder["difficulty"], finder["lo"], finder["hi"],
-        ctx["ctd"], ctx["bands"])
+        ctx["ctd"], ctx["bands"], ctx["redirects"], ctx["flags"])
     return {"total": total, "mismatched": mismatched, "ct_counts": ct_counts,
             "examples": {e: (names.get(e, "?"), ct) for e, ct in examples.items()}}
 
@@ -571,8 +627,10 @@ def _print_dungeon_cast(ctx, finder, radius, scripted, as_json):
                                         _spells_text(c["spells"], ctx["spell_names"])))
 
 
-def op_tuning(target, min_pct, as_json):
-    ctx = collect(target, need_cast=False)
+def op_tuning(target, min_pct, as_json, redirect_bits="0"):
+    flags = parse_redirect_bits(redirect_bits)
+    ctx = collect(target, need_cast=False, flags=flags)
+    red = ctx["redirects"]
     rows = []
     for f in ctx["finders"]:
         if not dungeon_spawns(ctx, f):
@@ -584,24 +642,27 @@ def op_tuning(target, min_pct, as_json):
         if pct < min_pct:
             continue
         top = sorted(s["ct_counts"].items(), key=lambda kv: (-kv[1], kv[0]))[:3]
-        examples = [{"entry": e, "name": n, "content_tuning": ct}
+        examples = [{"entry": e, "name": n, "content_tuning": ct,
+                      "judged": ct_label(ct, red, flags)}
                     for e, (n, ct) in sorted(s["examples"].items())[:3]]
         rows.append({"dungeon": f["dungeon"], "name": f["name"], "map": f["map"],
                      "band": "%d-%d" % (f["lo"], f["hi"]),
+                     "dungeon_content_tuning": ct_label(f["ct"], red, flags),
                      "spawns": s["total"], "mismatched": s["mismatched"], "pct": round(pct, 1),
-                     "top_content_tuning": [{"content_tuning": ct, "spawns": n} for ct, n in top],
+                     "top_content_tuning": [{"content_tuning": ct, "judged": ct_label(ct, red, flags),
+                                             "spawns": n} for ct, n in top],
                      "examples": examples})
     rows.sort(key=lambda r: (-r["pct"], r["dungeon"]))
     if as_json:
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return
-    print("dungeon\tname\tband\tmismatched/total\tpct\ttop ContentTuning\texamples")
+    print("dungeon\tname\tband (CT)\tmismatched/total\tpct\ttop ContentTuning\texamples")
     for r in rows:
-        top = ", ".join("%d x%d" % (t["content_tuning"], t["spawns"]) for t in r["top_content_tuning"])
-        ex = ", ".join("%d %s (CT %d)" % (e["entry"], e["name"], e["content_tuning"])
+        top = ", ".join("%s x%d" % (t["judged"], t["spawns"]) for t in r["top_content_tuning"])
+        ex = ", ".join("%d %s (CT %s)" % (e["entry"], e["name"], e["judged"])
                        for e in r["examples"])
         print("%d\t%s\t%s\t%d/%d\t%.1f%%\t%s\t%s" % (
-            r["dungeon"], r["name"], r["band"], r["mismatched"], r["spawns"], r["pct"], top, ex))
+            r["dungeon"], r["name"], "%s (%s)" % (r["band"], r["dungeon_content_tuning"]), r["mismatched"], r["spawns"], r["pct"], top, ex))
 
 
 def main():
@@ -642,18 +703,21 @@ def main():
                   help="observe target: a slice name or 'live'")
     @click.option("--min-percent", "min_pct", type=click.IntRange(0, 100), default=50, show_default=True,
                   help="show only dungeons with at least this percent of spawns mismatched")
+    @click.option("--redirect-bits", default="0", show_default=True,
+                  help="ConditionalFlags bits set on the viewer, comma list (0 = Chromie Time base "
+                       "bit, 5 = also Dragonflight era); 'none' = no redirect")
     @click.option("--json", "as_json", is_flag=True, help="emit JSON")
-    def tuning(target, min_pct, as_json):
+    def tuning(target, min_pct, redirect_bits, as_json):
         """Rank finders by the share of spawned creatures tuned outside the dungeon's LFG band.
 
         Holiday spawns (game_event_creature) are excluded and each SPAWN counts, so one stray
         event NPC cannot flag a whole dungeon. Rows are sorted by mismatched/total percent.
 
-        PROVISIONAL (item 429): the band test reads each creature's ContentTuningID as stored and
-        ignores ConditionalContentTuning redirects (e.g. 1185/1187 -> a 10-70 range on a player
-        conditional-flag bit), so a row here may scale correctly in game.
+        ConditionalContentTuning redirects are resolved as the core does, with the viewer flags from
+        --redirect-bits, on both the dungeon's band and each spawn's ContentTuningID; a redirect
+        prints as `202->1902`.
         """
-        op_tuning(target, min_pct, as_json)
+        op_tuning(target, min_pct, as_json, redirect_bits)
 
     try:
         cli()

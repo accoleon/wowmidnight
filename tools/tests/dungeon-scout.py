@@ -138,5 +138,74 @@ class AuditSpawnsTest(unittest.TestCase):
         self.assertEqual((total, mism), (1, 0))
 
 
+class RedirectTest(unittest.TestCase):
+    # ParentContentTuningID 202: (parent, OrderIndex, RedirectEnum, RedirectContentTuningID)
+    ROWS = [(202, 0, 0, 1902), (202, 2, 13, 3011), (202, 1, 34, 5087)]
+    RED = ds.build_redirects(ROWS)
+
+    def test_bit_zero_redirects_202(self):
+        self.assertEqual(ds.redirect_ct(202, self.RED, [1]), 1902)
+
+    def test_empty_flags_leave_the_id(self):
+        self.assertEqual(ds.redirect_ct(202, self.RED, []), 202)
+
+    def test_unrelated_id_unchanged(self):
+        self.assertEqual(ds.redirect_ct(999, self.RED, [1]), 999)
+
+    def test_enum_beyond_the_vector_is_skipped(self):
+        red = ds.build_redirects([(202, 1, 34, 5087)])
+        self.assertEqual(ds.redirect_ct(202, red, [0xFFFFFFFF]), 202)
+        self.assertEqual(ds.redirect_ct(202, red, [0, 4]), 5087)
+
+    def test_order_index_descending_wins(self):
+        # bits 0 and 13 both set: OrderIndex 2 (enum 13) beats OrderIndex 0 (enum 0)
+        self.assertEqual(ds.redirect_ct(202, self.RED, [(1 << 0) | (1 << 13)]), 3011)
+
+    def test_no_chained_redirect(self):
+        red = ds.build_redirects([(1, 0, 0, 2), (2, 0, 0, 3)])
+        self.assertEqual(ds.redirect_ct(1, red, [1]), 2)
+
+    def test_parse_bits(self):
+        self.assertEqual(ds.parse_redirect_bits("0"), [1])
+        self.assertEqual(ds.parse_redirect_bits("0,5"), [33])
+        self.assertEqual(ds.parse_redirect_bits("34"), [0, 4])
+        self.assertEqual(ds.parse_redirect_bits("none"), [])
+        self.assertEqual(ds.parse_redirect_bits(""), [])
+
+    def test_label_shows_the_redirect(self):
+        self.assertEqual(ds.ct_label(202, self.RED, [1]), "202->1902")
+        self.assertEqual(ds.ct_label(202, self.RED, []), "202")
+
+
+class BandTest(unittest.TestCase):
+    def test_1902_prev_expansion_max(self):
+        self.assertEqual(ds.band_of(7, 0, 1, 3), (7, 81))
+
+    def test_type_two_adds_expansion_cap(self):
+        self.assertEqual(ds.band_of(10, 0, 0, 2), (10, 90))
+
+    def test_type_one_min_adds_one(self):
+        self.assertEqual(ds.band_of(9, 1, 30, 0), (10, 30))
+
+    def test_clamped_to_one_and_max_level(self):
+        self.assertEqual(ds.band_of(0, 0, 0, 0), (1, 1))
+        self.assertEqual(ds.band_of(5, 0, 100, 2), (5, 123))
+
+
+class RedirectedAuditTest(unittest.TestCase):
+    RED = ds.build_redirects([(202, 0, 0, 1902)])
+    BANDS = {202: (7, 30), 1902: (7, 81)}
+    CTD = {(10, 1): 202}
+
+    def test_out_of_band_before_redirect_is_in_band_after(self):
+        # finder band 40-60: 202 (7-30) mismatches; redirected to 1902 (7-81) it overlaps
+        before = ds.audit_spawns([(10, False)], 1, 40, 60, self.CTD, self.BANDS)
+        after = ds.audit_spawns([(10, False)], 1, 40, 60, self.CTD, self.BANDS, self.RED, [1])
+        none = ds.audit_spawns([(10, False)], 1, 40, 60, self.CTD, self.BANDS, self.RED, [])
+        self.assertEqual((before[0], before[1]), (1, 1))
+        self.assertEqual((after[0], after[1]), (1, 0))
+        self.assertEqual((none[0], none[1]), (1, 1))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
