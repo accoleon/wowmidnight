@@ -69,7 +69,7 @@ with `by = 'gm'`.
 | Group | finder (dungeon and raid finder), run, lead, pull, wipe, wedge, invite, follow |
 | Items | gear, loot, sell, repair, vendor, bags |
 | Archaeology | - |
-| Debug | eventlog, perf, wth, test |
+| Debug | startup, eventlog, perf, wth, test |
 
 Dungeon, raid and scenario are data on Group events (instance type, size, difficulty), not names. A dungeon
 guide's steps are `Guide.step`, its nav links `Travel.navlink`, its boss fights each bot's `Combat`.
