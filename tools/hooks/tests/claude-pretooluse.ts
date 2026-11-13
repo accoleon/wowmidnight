@@ -92,6 +92,9 @@ check("wow_tooling without agent_id: edit live sql", topEdit(`${ROOT}/local_sql_
 check("subagent: quoted mention is not a route", bash('tools/roadmap/roadmap record 1 --what "observe live console and docker compose"', "general-purpose"), "allow");
 check("subagent: heredoc mention is not a route", bash("cat > /tmp/x <<'EOF'\ndocker compose up\nEOF", "general-purpose"), "allow");
 check("subagent: bash -c docker compose", bash('bash -c "docker compose up"', "general-purpose"), "deny");
+check("slice: quoted slice compose file", bash('docker compose -f "stacks/active/slice-x/compose.yml" ps', "wow_slice"), "allow");
+check("slice: quoted project name", bash('docker compose -p "wow-slice-x" ps', "wow_slice"), "allow");
+check("slice: quoted live project name", bash('docker compose -p "wowmidnight" ps', "wow_slice"), "deny");
 check("subagent: quoted live container name", bash('docker stop "wowmidnight-worldserver"', "general-purpose"), "deny");
 
 // write scope

@@ -165,7 +165,9 @@ const SUBAGENT_LIVE_ROUTES: { re: RegExp; raw?: RegExp; why: string }[] = [
   // `raw` is matched against the unmasked text: a quoted container name (`docker stop "wowmidnight-db"`) still counts.
   { re: /\bdocker\s+(?:restart|stop|kill|rm|start|attach)\b/, raw: /\bdocker\s+(?:restart|stop|kill|rm|start|attach)\b[^|;&]*\bwowmidnight-/, why: "the live containers are the human's" },
   {
-    re: /\bdocker(?:-compose|\s+compose)\b(?![^|;&]*(?:stacks\/|\s-p\s+wow-|--project-name\s+wow-))/,
+    // The slice-stack exception is read from the unmasked text: a quoted `-f "stacks/active/<slice>/..."` still counts.
+    re: /\bdocker(?:-compose|\s+compose)\b/,
+    raw: /\bdocker(?:-compose|\s+compose)\b(?![^|;&]*(?:stacks\/|\s-p\s+["']?wow-|--project-name[\s=]+["']?wow-))/,
     why: "a bare `docker compose` addresses the live compose file",
   },
   // Command position only (as TOOLING_FORBIDDEN below): `rg pat stack.sh dev-loop.sh` reads the script, it does not run it.
