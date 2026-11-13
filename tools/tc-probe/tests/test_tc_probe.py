@@ -204,6 +204,21 @@ def test_no_giver_exemptions_are_report_only(row, db2, role, reason):
     assert f"no_{role}_exempt" not in defects.DEAD_KINDS
 
 
+@pytest.mark.parametrize("row, db2, reason", [
+    ((201, 0x80000, 2, 0), None, "auto-accept (Flags 0x80000)"),
+    ((201, 0, 2, 0), world.Db2Facts(item_started=frozenset({201})), "item-started (ItemSparse.StartQuestID)"),
+])
+def test_unspawned_starter_of_an_exempt_quest_is_report_only(row, db2, reason):
+    w = rule_world([row], db2=db2)
+    assert w.giver_defect(201, "starter") == ("starter_unspawned_exempt", f"{reason}; unspawned starter: creature 4242")
+    assert "starter_unspawned_exempt" not in defects.DEAD_KINDS
+    assert w.giver_defect(201, "ender")[0] == "ender_unspawned"
+
+
+def test_plain_unspawned_starter_stays_dead():
+    assert rule_world(PLAIN).giver_defect(201, "starter")[0] == "starter_unspawned"
+
+
 def test_auto_accept_does_not_exempt_an_ender():
     assert rule_world([(200, 0x80000, 2, 0)]).giver_defect(200, "ender")[0] == "no_ender"
     assert rule_world([(200, 0x10000, 2, 0)]).giver_defect(200, "starter")[0] == "no_starter"
