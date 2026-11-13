@@ -143,6 +143,8 @@ DERIVED_GATES = frozenset((
     "duration_ms",
     # item 810: the target blocks' element facts
     "distance", "pack", "is_objective", "attacking_me", "level_diff",
+    # item 995
+    "incoming_pct",
 ))
 
 ENGINE_GATES = frozenset(GATES) | DERIVED_GATES
@@ -155,6 +157,7 @@ ENGINE_SYMBOLS = frozenset((
     "POWER_RUNIC_POWER", "POWER_SOUL_SHARDS", "POWER_LUNAR_POWER", "POWER_HOLY_POWER",
     "POWER_ALTERNATE", "POWER_MAELSTROM", "POWER_CHI", "POWER_INSANITY", "POWER_ARCANE_CHARGES",
     "POWER_FURY", "POWER_PAIN", "POWER_ESSENCE",
+    "lead_absorb", "lead_external", "lead_heal",
 ))
 
 # The aggregate sets `any(<set>, ...)` / `count(<set>, ...)` iterate (`BotRotationMgr.cpp`'s
