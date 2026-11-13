@@ -68,7 +68,7 @@ trip / hop open or close (`span`), so it never crosses a span boundary; a logout
 |---|---|
 | Pool | login, logout, roster, park |
 | Guide | selection, cursor, step, quest, interact |
-| Travel | plan, executor, flight, navlink |
+| Travel | plan, executor, flight, navlink, steer, teleport |
 | Combat | target, rotation, heal, spacing, retreat, avoid, rest, death, spec |
 | Group | finder, run, lead, pull, wipe, wedge, invite, follow |
 | Items | gear, loot, sell, repair, vendor, bags |
@@ -89,10 +89,24 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Pool.login.refused` | `reason` (already_logged_in / no_account_name), `account` - `LoginBot` returned without a login |
 | `Pool.login.failed` | `reason`, `attempt`, `retry_s` - a pool login attempt that produced no player; the pool retries after `retry_s` (the attempt that parks the bot is the park event) |
 | `Pool.logout.logout` | `reason` (step_relog, step_stopped, route_stopped, parked, roster_disabled, over_max, login_failed, shutdown) |
+| `Pool.roster.enabled` / `disabled` | `why` (gm_login / gm_logout), `account` - by gm; written only when the roster flag changes (a park writes `park.parked` instead) |
+| `Pool.roster.mode` | `mode` (auto / staged) - by gm (`.bots mode`) |
+| `Pool.roster.created` | `name`, `account`, `race`, `class`, `gender`, `source` (cover / min) - a bot the pool created at startup |
+| `Pool.roster.filled` / `exhausted` / `coverage` | filled: `ms`, `created`, `enabled`, `min`, `stopped`; exhausted: `race`, `gender` (no free NameGen name left); coverage: `covered`, `total` (Alliance race/class combinations) |
+| `Pool.roster.resized` / `short` | resized: `min_from`, `min_to`, `max_from`, `max_to` (a config reload); short: `short`, `min` (enabled bots below `Bot.AutoLogin.Min`; created at the next startup) |
+| `Pool.roster.create_failed` | `reason` (no_free_name / no_free_name_any / create_bot / bnet_account / bnet_lookup / game_account / character_commit / login_commit / owned_by_other_account / no_create_info / invalid_name / no_account_name / player_create), and the values that case has: `name`, `race`, `class`, `gender`, `result`, `source`, `email`, `account`, `account_name`, `wanted_account`, `min`; by gm for `.bots create`, framework otherwise |
+| `Pool.roster.account_created` | `kind` (bnet: `email`, `account`, `first_game_account`; game: `name`, `account`, `bnet_account`); by gm or framework |
+| `Pool.roster.character_created` / `character_exists` | `name`, `account`; created: `race`, `class`, `mode` (npe / normal); by gm or framework |
+| `Pool.roster.deleted` | `name`, `account` - by gm (`.bots delete`, also when the delete was deferred to the bot's logout) |
+| `Pool.park.parked` | `kind` roster: `reason` (no_bnet_account / login_failed), `detail`, `attempts`, `account` - the pool disables the bot; `kind` stop: `stop_kind` (quest / route), `guide`, `step`, `reason`, `detail`, `quest_id`, `attempts` - a `bot_stopped` row keeps it offline until released; by framework |
+| `Pool.park.released` | `reason` (gm_resume / gm_stage: by gm; build_changed: by framework at boot, one per `bot_stopped` row of another build, with `stop_build`), `guide`, `step`, `stop_reason` |
 | `Guide.selection.selected` | `guide`, `steps` |
 | `Guide.selection.history` | `finished` (guides excluded), `deadly` (guides avoided), `deadly_deaths` |
+| `Guide.selection.goal_set` | `from` (default = no goal set before), `to` - by gm (`.bots goal`) |
+| `Guide.selection.chromie_time` | `expansion`, `offline` (written for the next login) - by gm (`.bots chromietime`) |
 | `Guide.cursor.resumed` | `guide`, `step`, `steps`, `zygor_step`, `action`, `quest_id`, `step_map` (the map the resumed step is on; the bot travels there first when it is elsewhere), `cursor` |
 | `Guide.cursor.skipped` | `guide`, `n`, `now_at`, `steps` |
+| `Guide.cursor.staged` | `guide`, `step`, `step_order`, `cleared_stop` (the stage released a stop first), `restage` (a `.bots quest` edit within the stage window applied it again) - by gm |
 | `Guide.step.failed` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `reason`, `detail`, `framework_attempts`, `then` (relog / stop) |
 | `Guide.step.retry` | `guide`, `fail_step`, `resumed_at`, `cursor_fail_step`, `framework_attempts` |
 | `Guide.step.open` | `guide`, `step`, `zygor_step`, `action`, `quest_id`, `objective`, `npc_id`, `npc_name`, `gameobject_id`, `item_id`, `from_step` (-1 = none), `step_map`, `step_x`, `step_y` - written once each time the bot's step changes |
@@ -105,6 +119,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Guide.quest.turned_in` | `step`, `quest`, `quest_level`, `to` (npc / gameobject / self: an auto-complete quest, `entry` 0), `entry` (the ender), `xp` (what `Player::RewardQuest` granted; 0 at max level), `reward_item` (0 = none) |
 | `Guide.quest.given_up` | `step`, `quest`, `reason`, `then` (abandoned / kept / abandon_refused) |
 | `Guide.quest.problem` | `step`, `quest`, `reason` (the PROBLEM_* key), `problem_type`, `detail`, `recorded` (false when the ledger guard or `Bot.Questing.LogProblems = 0` refused it), `first_sighting` (this call put a defect the ledger did not know yet) |
+| `Guide.quest.staged` | `quest`, `verb` (add / complete / reward / remove), `status` (QuestStatus after it) - by gm |
+| `Guide.quest.problem_marked` | `quest`, `reason`, `status` (fixed, or the decision set) - by gm; no bot |
 | `Guide.interact.talk` / `gossip` / `click` / `use` / `cast` | `step`, `entry`, `guid`, `quest`, `result`, `kind` (the site: talked_to / interacting / not_an_objective / bound_step / scripted / scripted_pick / spell_click / ride / lock_key / plain_use), objective `total_from`/`total_to` where the site reads it; gossip: `menu`, `option`, `option_text`; click: `spell`, `cast_result`, `wanted_entry` (a substitute's wanted gameobject); use: `item`, `spell`, `gameobject`, `result` (used / credited / seated / holding / scene_ended_no_credit / needs_focus / walking_to_scene); cast (a `cast` step): `spell` (the spell cast: the step's, or the item-enchant ability a trade-skill step spell stands for), `step_spell`, `result` (cast / credited) |
 | `Travel.plan.planned` | `from_map/x/y/z`, `from_uimap`, `to_map/x/y/z`, `to_uimap` (the UiMaps the router resolved), `found`, `hops`, `expanded`, `ms`, `us` (the plan in microseconds), `links` (implicit-link checks made), `cost_s` - every router query, a trip's or not |
 | `Travel.plan.parity` | `source` (trip/step), `to_map/x/y`, `found`, `hops`, `cost_s`, `fast_us`, `ref_us`, `fast_links`, `ref_links`, `match`, `why` - one per bot of `.bots router parity` (the precomputed links against the per-pair reference scan) |
@@ -120,6 +136,11 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Travel.steer.leg` | `caller`, `dst_x/y/z`, `leg_x/y/z` (the leg's end, at most 80 yd 2D ahead), `turn_deg` (0 / ±30 / ±60), `leg`, `far`, `d2`, `path_type`, `points`, `path_len`, `leg_cause` (none = a navmesh path or TrinityCore's swim/fly line), `dst_shortcut` (the direct path's shortcut cause: none / no_navmesh / ignore_pathfinding / start_tile / dest_tile) - each leg a steered walk issues |
 | `Travel.steer.blocked` | `caller`, `dst_x/y/z`, `d2`, `legs`, `dst_shortcut`, `tries` (each refused candidate as `bearing-or-label:path_type:z:cause`), `flying`, `can_fly`, `swimming` - no candidate leg was walkable |
 | `Travel.steer.fall` | `caller`, `dst_x/y/z`, `ground_z`, `drop`, `dst_shortcut` - a bot hovering over 10 yd above the ground is dropped before it steers |
+| `Travel.steer.moveto` | `x`, `y`, `z`, `timeout_s`, `mode` - by gm (`.bots moveto`) |
+| `Travel.steer.walk_check` | `reason`, `validated`, `kind`, `map`, `from_x/y/z`, `to_x/y/z`, `segment`, `at_x/y`, `ground_z`, `line_z`, `detail`, `steps`, `probes`, `rays`, `max_below`, `max_above`, `hit_x/y/z`, `hit_go`, `slides`, `grids_loaded`, `walk_us`, `trace` - by gm (`.bots walkcheck`) |
+| `Travel.steer.walk_probe` | `map`, `x`, `y`, `z`, `grid`, `vmap`, `go_floor`, `height`, `height_novmap`, `go_floor_doors_open`, `height_doors_open` - by gm (`.bots walkprobe`) |
+| `Travel.teleport.teleported` | `source` (coords / tele / quest / creature / place), `to_map`, `to_x/y/z`, `offline` (the position is written for the next login) - by gm (`.bots teleport`, `.bots place`) |
+| `Travel.teleport.movement_dropped` | `motion`, `live_spline`, `spline_x/y/z`, `to_x/y/z` - movement planned before a teleport, dropped when the teleport is acknowledged; by framework |
 | `Travel.flight.leg` | `how` (taxi / fly), `result`. taxi, one row per `BotTravelMgr::BoardTaxi` verdict: `from` / `to` (taxi node ids), `hops`, `result` (boarded / unknown_node / no_route / core_refused), `why` (core_refused: the core's preconditions), `instant` (InstantFlightPaths), `stale_path_cleared` (a taxi path restored from a logout mid-flight was cleared first); taxi `result` continued: `to_map`, `node`, `path` - the flight stepped over a map boundary. fly, `from_x/y/z` and `to_x/y/z` on every row but landed: launched: `dist` (2D), `cruise_z`, `capability`; refused: `why` (an area on the line refuses flying / terrain too high / vmap obstacle / the mount capability here); not_worth: `air_s`, `ride_s`; landed: `to_x/y/z` (the leg's target), `from_target_yd`, `ground_z` (-200000 when no ground lies under the probe) |
 | `Travel.navlink.cross` | `via` (dungeon / steer), `link`, `kind`, `result`, `from_x/y/z` (where the hop started), `far_x/y/z` (the far mouth). dungeon (`BotDungeonMgr::TryNavLinkCross` / `UpdateCross`): `reason` (the caller: follow / stalled / nopath / guide / route), `result` hop / crossed / timed_out / dropped / refused / would_refuse; crossed and timed_out: `distance` (yd to the far mouth); timed_out: `after_s`; dropped: `why` (hazard / wipe); refused / would_refuse: `why` (the walk validator's reason). steer (`BotSteer::MoveTo`): `caller`, `distance`, `result` hop at the launch, then one crossed (within 3 yd of the far mouth) or timed_out (10 s without it) row judged on the bot's later steer ticks; `Travel.steer.nav_link` phase=hop is written beside the hop row |
 | `Combat.target.situation` | `from`, `to` (travelling / objective_area / grinding), `step` (-1 = none), `score` (the objective-area score), `block` (the target block the new situation plays) - written when the situation changes |
@@ -128,6 +149,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Combat.rotation.engage` | `entry`, `guid`, `name`, `started_by` (bot: the bot's own engage stamped a unit of this fight within the 10 s before it opened; attacked otherwise), `distance`, `bot_hp`, `target_hp` - a fight that opens and kills the bot between two updates still writes engage, then fight_end result=died |
 | `Combat.rotation.fight_end` | `ms`, `kills`, `result` (won / died / retreat / evade), `hp_from`, `hp_to`, `entry` |
 | `Combat.rotation.cast_unverified` | `spell`, `target_entry`, `site`, `why`, `hp_from`, `hp_to`, `read_ms`, `deferrals` |
+| `Combat.rotation.strategy_set` | `what` (strategy: `strategy`, `effective`; rotation: `spec`, `strategy`) - by gm |
+| `Combat.target.mark` | `icon`, `cleared`; set: `entry`, `spawn` - by gm (`.bots mark`) |
 | `Combat.retreat.start` | `step`, `hp`, `floor_pct`, `ttd_s`, `ttk_s`, `losing`, `attackers`, `distance`, `new_hostiles`, `retreat_no`, `attackers_text` |
 | `Combat.retreat.end` | `ended_by` (recovered / budget / died / logout), `ms`, `hp`, `recover_pct`, `attackers`, `in_combat` - a retreat open at the death closes with died before `death.died`; at a logout with logout (`ms` only) |
 | `Combat.spacing.step_aside` | `phase` (start / end), `other_entry`, `other_guid`, `apart_yd`, `n` (end row) |
@@ -162,7 +185,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Group.wipe.wipe` | `result` (detected / disengage / regroup: the last two on a change of shape), `dead`, `members`, `window_deaths`, `window_s`, `encounter`, `seconds`, `distance`, `radius`, `wipe_n` |
 | `Group.wipe.recover` | `result` (regrouped / relocated / stood_down), `seconds`, `radius`, `stuck_s`, `reachable`, `why`, `members`, `out_of_wipes`, `wipe_n` |
 | `Group.wedge.wedge` | `result` (recorded / refused: a kind outside the vocabulary), `classification`, `detail`, `measurement`, `known` (false = the ledger's first sighting), `members`, `lfg_dungeon`, `map` |
-| `Group.invite.invite` | `inviter`, `inviter_guid`, `result` (accepted / ignored) |
+| `Group.invite.invite` | `inviter`, `inviter_guid`, `result` (accepted / ignored); by gm when it answers `.bots invite` |
 | `Group.follow.follow` | `state` (following / puller / nobody / stopped), `target`, `target_guid`, `slot`, `of`, `why` - written when (target, state) changes |
 | `Guide.step.open` / `done` / `failed` / `tip` (a dungeon guide) | `guide` (the dungeon guide key), `step` (the guide's step order), `action`, `quest_id`, `npc_id`, `npc_name`, the run's join key; open (on a change of step): `objective`, `step_map`, `step_x` / `step_y`, `floor`, `distance`, `followed`; done: `ms`; failed: `reason` (quest_row / unresolved_object / outside_instance / no_point_target_absent / no_progress), `detail`, `idle_s`, `yards`, `then` (skipped / gave_up); tip: `kind` (party_chat / member_tip), `speaker_role`, `tactic`, `role`, `text`, `mechanism` |
 | `Items.loot.pass` | `corpses` (opened in the pass), `legs` (0 / 1), `yards` (walked on the leg), `why` (lull / quest_item) - one per area-loot pass over the bot's queued corpses |
@@ -171,7 +194,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Items.loot.left` | `item`, `count`, `reason` (inv_full / not_in_store / max_count / refused), `result` (InventoryResult) - a loot item left in the container after the surplus sale |
 | `Items.sell.sold` | `how` (remote: the simulated sale `SellSurplus`; vendor: a vendor visit), `why` (sweep: the `Bot.AutoSell.Interval` sweep / bag_pressure: a loot item needed the room / replaced: the gear swap put the replaced piece in the bags / quest_reward: a reward the bags refused / vendor), `n`, `copper`, `items` (JSON array of `[entry, count, copper]`) - one per `SellSurplus` call or vendor visit that sold something |
 | `Items.bags.kept` | `item`, `item_guid`, `name`, `why` (role_set: `KeepForRole` keeps it for another role's set / spec_restore: a weapon of the spec a seated bot goes back to), `spec`, `role` (empty for spec_restore), `score`, `future` - once per (bot, item guid) per login, and again only when `why`, `role`, `spec` or `score` changes; the record is cleared at logout |
-| `Items.bags.given` | `item`, `n` (bags added), `slots_each`, `free_from`, `free_to` (free inventory slots before / after); by framework |
+| `Items.bags.given` | `item`, `n` (bags added), `slots_each`, `free_from`, `free_to` (free inventory slots before / after); by framework. `.bots give`: `item`, `n` (items stored), by gm |
+| `Items.bags.problem` | `problem` (not_an_item / not_a_bag / no_slots), `item`; not_a_bag: `class`, `subclass` - `Bot.Bags.ItemId` cannot give the bot bags |
 | `Items.gear.equipped` | `item`, `type_key`, `slot`, `score`, `replaced_score`, `replaced_item` (0 = the slot was empty), `spec` (the spec the swap scored for) - one per advisor swap |
 | `Items.gear.refused` | `item`, `slot`, `type_key`, `why` (cannot_equip / slot_locked / no_room_for_replaced), `result` (InventoryResult); no_room_for_replaced adds `replaced_item` - a swap the core or the bags refused |
 | `Items.gear.stat_mismatch` | `item`, `slot` (main_hand / off_hand), `item_stat`, `spec`, `spec_stat` - once per (bot, item, spec): the worn weapon carries another main stat, so the slot counts as missing |
@@ -191,6 +215,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Debug.perf.window` | by framework; `timer`, `bots`, `window_s`, `calls`, `acted`, `total_us`, `mean_us`, `p50_us`, `p95_us`, `p99_us`, `max_us`, `core_pct` - one per BotPerf timer per window (the BOTPERF line's fields) |
 | `Debug.perf.guide_conditions` | by framework; `counts` (`kind=true/false/unknown` summary), once per 500 condition rows |
 | `Debug.test.chat_state` | `asked` (goal / rotation), `answer` - a bot answering `state goal` / `state rotation` in group chat |
+| `Debug.test.hurt` / `enemycast` / `summon` / `target` / `set` / `cast` | the test staging commands, by gm. hurt: `phase` (start / done), `pct_per_s`, `seconds`, `ticks`, `tick_ms`, `hp_pct`; enemycast: `entry`, `summon_guid`, `level`, `health`, `spell`, `hp_pct`, `result`; summon: `phase` (summoned / despawned), `entry`, `summon_guid`, `mode` (passive / attack), `hp_pct`, `reason`; target: `victim_entry`, `victim_guid`, `distance`, `in_combat`, `dismounted`; set: `what`, `a`, `b` (-1 = none); cast: `spell`, `target`, `result`, `staged`, `auras` |
 | `Debug.eventlog.dropped` | `n`, `max_queued` (the writer's queue was full) |
 
 ## Reading it
