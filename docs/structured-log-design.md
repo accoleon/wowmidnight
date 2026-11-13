@@ -63,7 +63,7 @@ with `by = 'gm'`.
 | subsystem | features |
 |---|---|
 | Pool | login, logout, roster, park |
-| Guide | selection, cursor, step, quest, interact |
+| Guide | selection, cursor, step, quest, interact, route |
 | Travel | plan, executor (incl. the walk watchdog), flight, navlink, steer, teleport |
 | Combat | target, rotation, heal, spacing, retreat, avoid, rest, death, spec |
 | Group | finder (dungeon and raid finder), run, lead, pull, wipe, wedge, invite, follow |
@@ -86,7 +86,7 @@ its Bots.log line. The fields of the events already written are listed in `docs/
 | subsystem | events (fields) |
 |---|---|
 | Pool | `login.requested` / `attached`, `logout.logout` (reason, by); `roster.enabled` / `disabled` / `mode` (by), `roster.created` / `deleted` / `create_failed` (by), `park.parked` (kind roster or stop) / `released` (gm_resume, gm_stage, build_changed) |
-| Guide | `selection.selected` / `history`; `cursor.resumed` / `skipped`; `step.open` / `done` / `failed` / `retry`; `quest.accepted` / `turned_in` / `reward_picked` / `given_up` / `problem` (quest, giver or ender entry, xp, reward item, reason); `interact.*` (talk, gossip, click, use: entry, guid, result) |
+| Guide | `selection.selected` / `refused` / `none` / `history` / `goal_applied`; `cursor.resumed` / `skipped` / `dropped` / `rewound` / `fast_forward` / `finished`; `step.open` / `done` / `failed` / `retry` / `hold` / `bound` / `watch` / `stuck` / `travel_budget` / `diag` / `floor`; `quest.accepted` / `turned_in` / `reward_picked` / `given_up` / `declined` / `problem` (quest, giver or ender entry, xp, reward item, reason); `interact.*` (talk, gossip, click, use, ride, cast, pet_action, scene: entry, guid, result); `route.loaded` / `dungeon_loaded` |
 | Travel | `plan.planned`; `teleport.teleported` (source, offline; by gm) / `movement_dropped`; `steer.moveto` / `walk_check` / `walk_probe` (by gm); `executor.trip_open` / `hop_open` / `move` / `watchdog` / `hop_action` / `hop_failed` / `hop_done` / `replan` / `trip_close`; `flight.leg` (`how` taxi: `from`, `to`, `hops`, `result`, `why`, `instant`, `stale_path_cleared`; taxi continued: `to_map`, `node`, `path`; `how` fly: `from_x/y/z`, `to_x/y/z`, `result` launched / refused / not_worth / landed, `dist`, `cruise_z`, `capability`, `why`, `air_s`, `ride_s`, `from_target_yd`, `ground_z`); `navlink.cross` (`via` dungeon / steer, `link`, `kind`, `result`, `reason` / `caller`, `from_x/y/z`, `far_x/y/z`, `distance`, `why`, `after_s`) |
 | Combat | `target.situation` (from, to, step, score, block), `target.decision` (verb, entry, guid, distance, hp, rule, line, candidates); `rotation.engage` / `fight_end` (target entry, result), `rotation.cast_unverified` (spell); `retreat.start` / `end`; `spacing.step_aside` / `back_off`; `rest.start` / `end` (ms, hp from and to); `death.died` / `revived` / `environmental` / `no_entrance` / `held`; `spec.spec_set` / `talent` |
 | Group | `finder.queue` / `candidate` / `proposal` / `teleport` / `fill` / `stale`; `run.enter` / `sync` / `conjure` / `end` / `leave`; `lead.drive` / `anchor` / `leash` / `regroup`; `pull.pull` / `kill`; `wipe.wipe` / `recover`; `wedge.wedge`; `invite.invite`; `follow.follow` |
