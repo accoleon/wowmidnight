@@ -324,7 +324,7 @@ lists the current file and every set-aside one, oldest first (schema, runs, time
 ids restart in every file, so a run or span is addressed by (file, id). `runs`, `bots` and `timeline` take
 `--since` / `--until` (since inclusive, until exclusive); without `@<stamp>` they read every file whose time
 span overlaps the range and add a `file` column. A view needing a table the file's schema lacks fails
-naming the file and the table; a range read skips that file's table and says so in its footer.
+naming the file and the table; `bots` and a range read leave that table's counts blank and name it in the footer.
 
 `sqlite3 -readonly <file>` reads while worldserver writes (WAL). One bot's timeline:
 

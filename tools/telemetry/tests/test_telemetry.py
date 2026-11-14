@@ -287,14 +287,18 @@ def test_timeline_and_bots_across_files(sets):
     # B and A hold 2 events each in 10-09; segments is None for B (no table)
     assert [(x["file"], x["events"], x["segments"]) for x in b] == [(KEY_B, 2, None), (KEY_A, 2, 0)]
     out = run(str(sets / "bots-events.sqlite"), "bots", "--since", "2025-10-09", "--until", "2025-10-10").stdout
-    assert f"skipped (missing table): bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment" in out
+    assert f"blank (missing table): bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment" in out
 
 
 def test_missing_table_message(sets):
     cur = str(sets / "bots-events.sqlite")
     p = run(f"{cur}@{KEY_B}", "segments", "--bot", "Ann", rc=2)
     assert p.stderr == f"telemetry: bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment\n"
-    assert "has no table segment" in run(f"{cur}@{KEY_B}", "bots", rc=2).stderr
+    # bots on the schema-2 file alone: the segments count is blank and the footer names the missing table
+    b = rows(f"{cur}@{KEY_B}", "bots")
+    assert [x["segments"] for x in b] == [None] and all(x["events"] for x in b)
+    out = run(f"{cur}@{KEY_B}", "bots").stdout
+    assert f"blank (missing table): bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment" in out
 
 
 def test_set_aside_opens_immutable(sets):

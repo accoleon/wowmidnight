@@ -474,8 +474,6 @@ def bots(ctx, run, since, until):
         try:
             return d.one(f"SELECT count(*) n FROM {table} WHERE guid = ?{rf}{of}", (g, *ra, *oa))["n"]
         except MissingTable as e:
-            if not multi:
-                raise
             if str(e) not in skipped:
                 skipped.append(str(e))
             return None
@@ -498,9 +496,10 @@ def bots(ctx, run, since, until):
         cols = [("file", "file")] + cols
         footer = [f"({db.zone_note()}; files: {db.cmd('files')})",
                   f"timeline: tools/telemetry/telemetry {db.base}@<file> timeline <bot> --run <run>"]
-        footer += [f"skipped (missing table): {m}" for m in skipped]
+        footer += [f"blank (missing table): {m}" for m in skipped]
     else:
         footer = [f"({db.zone_note()})", f"timeline: {db.cmd('timeline <bot>')}"]
+        footer += [f"blank (missing table): {m}" for m in skipped]
     emit(ctx, cols, rows, footer=footer)
 
 
