@@ -122,6 +122,13 @@ check("guidance: worktree copy", gEdit(`${ROOT}/.claude/worktrees/w/AGENTS.md`, 
 check("guidance: non-guidance file", gEdit(`${ROOT}/tools/roadmap/roadmap`, "a", "item 571"), "allow");
 check("guidance: tool README is covered", gEdit(`${ROOT}/tools/roadmap/README.md`, "a", "item 571"), "deny");
 check("guidance: evidence set exempt", gEdit(`${ROOT}/docs/evidence/x/RAW-WINDOWS.md`, "a", "item 571"), "allow");
+check("guidance: slice-tree evidence set exempt", gEdit(`${ROOT}/stacks/active/s1/tree/docs/evidence/x/RAW-WINDOWS.md`, "a", "item 571", "wow_slice"), "allow");
+check(
+  "guidance: slice-tree evidence Write exempt",
+  { tool_name: "Write", tool_input: { file_path: `${ROOT}/stacks/active/s1/tree/docs/evidence/x/notes.md`, content: "run 3 on 2026-11-03" }, ...who("wow_slice") },
+  "allow",
+);
+check("guidance: slice-tree markdown outside evidence", gEdit(`${ROOT}/stacks/active/s1/tree/README.md`, "a", "item 571", "wow_slice"), "deny");
 check("guidance: write new skill", { tool_name: "Write", tool_input: { file_path: `${ROOT}/.claude/skills/zz-new/SKILL.md`, content: "run 3 failed" } }, "deny");
 
 // slice guard (item 698; full rule matrix in tests/slice-rules.ts)
