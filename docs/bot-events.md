@@ -318,6 +318,14 @@ class: a span's own totals beside the sum over its segments), `efficiency` (stra
 `router` (the router's `cost_s` against the seconds taken); each derived value's definition is in its `--help`,
 and each summary prints the command that lists its rows.
 
+A file set aside at startup (`<file>.v<N>.<stamp>`) is read with the same views: `telemetry <target> files`
+lists the current file and every set-aside one, oldest first (schema, runs, time span, events, size), and
+`telemetry <target>@<stamp>` (a unique stamp prefix or `current` also works) reads one. `run_id` and the span
+ids restart in every file, so a run or span is addressed by (file, id). `runs`, `bots` and `timeline` take
+`--since` / `--until` (since inclusive, until exclusive); without `@<stamp>` they read every file whose time
+span overlaps the range and add a `file` column. A view needing a table the file's schema lacks fails
+naming the file and the table; a range read skips that file's table and says so in its footer.
+
 `sqlite3 -readonly <file>` reads while worldserver writes (WAL). One bot's timeline:
 
 ```sql
