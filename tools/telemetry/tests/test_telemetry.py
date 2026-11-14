@@ -177,3 +177,135 @@ def test_runs_by_label(tmp_path):
     assert (got["fixed"]["runs"], got["fixed"]["events"]) == (1, 1)
     assert (got[""]["runs"], got[""]["first_run"], got[""]["builds"], got[""]["events"]) == (1, 3, 1, 0)
     assert "the rows: telemetry" in run(str(path), "runs", "--by-label").stdout
+
+
+# ---------------------------------------------------------------- set-aside files
+
+P0 = 1_759_968_000_000  # 2025-10-09 00:00:00 UTC
+H = 3_600_000
+KEY_B = "20251009T175900Z"  # the schema-2 file (no segment table), the oldest
+KEY_A = "20251010T035900Z"  # the schema-3 file
+
+
+def mkfile(path, version, runs, events, drop=()):
+    """runs: [(run_id, started_ms)]; events: [(id, run_id, t)] for bot 7 'Ann'. WAL mode, closed cleanly."""
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA)
+    for t in drop:
+        con.execute(f"DROP TABLE {t}")
+    con.execute("PRAGMA journal_mode = WAL")
+    con.execute(f"PRAGMA user_version = {version}")
+    con.executemany("INSERT INTO run VALUES (?, ?, 'b', NULL)", runs)
+    con.execute("INSERT INTO bot VALUES (7, 'Ann', 1, 1)")
+    con.executemany("INSERT INTO event (id, run_id, t, guid, subsystem, feature, type, by, payload)"
+                    " VALUES (?, ?, ?, 7, 'Guide', 'step', 'open', 'bot', '{}')", events)
+    con.commit()
+    con.close()
+
+
+@pytest.fixture(scope="module")
+def sets(tmp_path_factory):
+    d = tmp_path_factory.mktemp("sets")
+    cur = d / "bots-events.sqlite"
+    # schema 2, no segment: run 1 at 10-09 08:00, run 2 at 09:00; events 08:10 (run 1), 09:05 (run 2)
+    mkfile(d / f"bots-events.sqlite.v2.{KEY_B}", 2, [(1, P0 + 8 * H), (2, P0 + 9 * H)],
+           [(1, 1, P0 + 8 * H + 600_000), (2, 2, P0 + 9 * H + 300_000)], drop=("segment",))
+    # schema 3: run 1 at 10-09 18:00; events 18:01 and 19:30
+    mkfile(d / f"bots-events.sqlite.v3.{KEY_A}", 3, [(1, P0 + 18 * H)],
+           [(1, 1, P0 + 18 * H + 60_000), (2, 1, P0 + 19 * H + 1_800_000)])
+    # current, schema 4: run 1 at 10-10 04:00, run 2 at 05:00; events 04:01 (run 1), 05:10 (run 2)
+    mkfile(cur, 4, [(1, P0 + 28 * H), (2, P0 + 29 * H)],
+           [(1, 1, P0 + 28 * H + 60_000), (2, 2, P0 + 29 * H + 600_000)])
+    return d
+
+
+def key_rows(sets, *args):
+    return rows(str(sets / "bots-events.sqlite"), *args, "--utc")
+
+
+def test_files(sets):
+    r = key_rows(sets, "files")
+    assert [x["key"] for x in r] == [KEY_B, KEY_A, "current"]
+    assert [x["schema"] for x in r] == [2, 3, 4]
+    assert [(x["runs"], x["run_ids"], x["events"]) for x in r] == [(2, "1..2", 2), (1, "1..1", 2), (2, "1..2", 2)]
+    assert [x["first_start"] for x in r] == ["10-09 08:00:00.000", "10-09 18:00:00.000", "10-10 04:00:00.000"]
+    assert r[0]["last_start"] == "10-09 09:00:00.000"
+    out = run(str(sets / "bots-events.sqlite"), "files", "--utc").stdout
+    assert "@<key> <command>" in out and "times UTC" in out
+
+
+def test_at_key(sets):
+    cur = str(sets / "bots-events.sqlite")
+    # exact, and a unique prefix, both reach the schema-2 file: its runs 1 and 2
+    assert [x["run"] for x in rows(f"{cur}@{KEY_B}", "runs")] == [1, 2]
+    assert [x["run"] for x in rows(f"{cur}@20251009", "runs")] == [1, 2]
+    assert [x["run"] for x in rows(f"{cur}@20251010", "runs")] == [1]  # the schema-3 file has one run
+    assert [x["run"] for x in rows(f"{cur}@current", "runs")] == [1, 2]
+    # a full path to a set-aside file still works
+    assert [x["run"] for x in rows(f"{cur}.v3.{KEY_A}", "runs")] == [1]
+    # "2025" is a prefix of both set-aside stamps (current matches by exact key only): ambiguous
+    e = run(f"{cur}@2025", "runs", rc=2).stderr
+    assert "matches several keys" in e and KEY_A in e and KEY_B in e and "current" in e
+    e = run(f"{cur}@nope", "runs", rc=2).stderr
+    assert "matches no file" in e and KEY_B in e
+
+
+def test_range_across_files(sets):
+    # [10-09 08:30, 10-10 04:30): run starts B#2 09:00, A#1 18:00, current#1 04:00; run_id 1 is in two files
+    r = key_rows(sets, "runs", "--since", "2025-10-09 08:30", "--until", "2025-10-10 04:30")
+    assert [(x["file"], x["run"]) for x in r] == [(KEY_B, 2), (KEY_A, 1), ("current", 1)]
+    out = run(str(sets / "bots-events.sqlite"), "runs", "--utc", "--since", "2025-10-09 08:30").stdout
+    assert out.splitlines()[0].startswith("file") and "@<file> bots --run <run>" in out
+    # boundaries: since inclusive (09:00 keeps B#2), until exclusive (09:00 drops B#2)
+    r = key_rows(sets, "runs", "--since", "2025-10-09 09:00", "--until", "2025-10-09 09:00:01")
+    assert [(x["file"], x["run"]) for x in r] == [(KEY_B, 2)]
+    r = key_rows(sets, "runs", "--since", "2025-10-09", "--until", "2025-10-09 09:00")
+    assert [(x["file"], x["run"]) for x in r] == [(KEY_B, 1)]
+    # keyed: filter within the one file, no file column
+    r = rows(f"{sets / 'bots-events.sqlite'}@{KEY_B}", "runs", "--utc", "--since", "2025-10-09 08:30")
+    assert [x["run"] for x in r] == [2] and "file" not in r[0]
+    assert run(str(sets / "bots-events.sqlite"), "runs", "--since", "garbage", rc=2).stderr
+
+
+def test_timeline_and_bots_across_files(sets):
+    t = key_rows(sets, "timeline", "Ann", "--since", "2025-10-09", "--until", "2025-10-11")
+    # run_id 1 is in all three files, kept apart by the file column; ids restart per file
+    assert [(x["file"], x["run"], x["id"]) for x in t] == [
+        (KEY_B, 1, 1), (KEY_B, 2, 2), (KEY_A, 1, 1), (KEY_A, 1, 2), ("current", 1, 1), ("current", 2, 2)]
+    # 19:00..20:00 holds only the schema-3 file's 19:30 event
+    t = key_rows(sets, "timeline", "Ann", "--since", "2025-10-09 19:00", "--until", "2025-10-09 20:00")
+    assert [(x["file"], x["id"]) for x in t] == [(KEY_A, 2)]
+    # the schema-3 span ends where the current file's first run starts (10-10 04:00): since 04:00 reads current only
+    t = key_rows(sets, "timeline", "Ann", "--since", "2025-10-10 04:00")
+    assert {x["file"] for x in t} == {"current"} and [x["id"] for x in t] == [1, 2]
+    # keyed + range: events of the schema-2 file at or after 09:00 -> id 2 only
+    t = rows(f"{sets / 'bots-events.sqlite'}@{KEY_B}", "timeline", "Ann", "--utc", "--since", "2025-10-09 09:00")
+    assert [x["id"] for x in t] == [2]
+    assert "--run is per file" in run(str(sets / "bots-events.sqlite"), "bots", "--run", "1", "--since", "2025-10-09",
+                                      rc=2).stderr
+    b = key_rows(sets, "bots", "--since", "2025-10-09", "--until", "2025-10-10")
+    # B and A hold 2 events each in 10-09; segments is None for B (no table)
+    assert [(x["file"], x["events"], x["segments"]) for x in b] == [(KEY_B, 2, None), (KEY_A, 2, 0)]
+    out = run(str(sets / "bots-events.sqlite"), "bots", "--since", "2025-10-09", "--until", "2025-10-10").stdout
+    assert f"blank (missing table): bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment" in out
+
+
+def test_missing_table_message(sets):
+    cur = str(sets / "bots-events.sqlite")
+    p = run(f"{cur}@{KEY_B}", "segments", "--bot", "Ann", rc=2)
+    assert p.stderr == f"telemetry: bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment\n"
+    # bots on the schema-2 file alone: the segments count is blank and the footer names the missing table
+    b = rows(f"{cur}@{KEY_B}", "bots")
+    assert [x["segments"] for x in b] == [None] and all(x["events"] for x in b)
+    out = run(f"{cur}@{KEY_B}", "bots").stdout
+    assert f"blank (missing table): bots-events.sqlite.v2.{KEY_B} (schema 2) has no table segment" in out
+
+
+def test_set_aside_opens_immutable(sets):
+    cur = sets / "bots-events.sqlite"
+    wal = sets / f"bots-events.sqlite.v3.{KEY_A}-wal"
+    wal.write_bytes(b"")
+    run(f"{cur}@{KEY_A}", "runs")
+    run(str(cur), "runs", "--since", "2025-10-09", "--until", "2025-10-09 12:00")
+    assert not list(sets.glob("*.v*-shm"))
+    wal.unlink()

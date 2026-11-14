@@ -9,7 +9,17 @@ Read-only: opens the SQLite file with mode=ro (worldserver may be writing it; WA
 computes plain arithmetic over them; it labels no causes. Every summary prints the command that lists
 the rows it summed. `sqlite3 -readonly <file>` reads the same file.
 
-TARGET is `live`, a slice name (stacks/active/<slice>) or a path to a .sqlite file.
+TARGET is `live`, a slice name (stacks/active/<slice>) or a path to a .sqlite file: the current file.
+
+Set-aside files: a worldserver start renames an old-schema or over-age file to `<file>.v<N>.<stamp>` and
+starts a new one. `telemetry TARGET files` lists the current file and every set-aside one (oldest first).
+`TARGET@KEY` reads one of them (KEY = the stamp, a unique prefix of it, or `current`; e.g. live@20261112);
+a full path to a set-aside file works too. run_id, attempt, trip, hop and segment ids restart in every
+file: a run or span is addressed by (file, id). `runs`, `bots` and `timeline` take --since / --until
+(local time, or UTC with --utc; YYYY-MM-DD, "YYYY-MM-DD HH:MM" or "YYYY-MM-DD HH:MM:SS"; since <= t <
+until). Without @KEY they read every file whose time span overlaps the range and add a `file` column
+(the key); a table a file's schema lacks is skipped for that file and named in the footer. Set-aside
+files open immutable (no -shm/lock); the current file opens mode=ro.
 
 Derived values (each over stored rows only):
 
@@ -27,6 +37,7 @@ Derived values (each over stored rows only):
 
 import datetime as dt
 import functools
+import glob
 import json
 import math
 import os
@@ -48,6 +59,14 @@ EVENT_FILE = Path("logs/worldserver/bots-events.sqlite")
 
 
 class Fail(Exception):
+    pass
+
+
+class MissingTable(Fail):
+    pass
+
+
+class NoBot(Fail):
     pass
 
 
@@ -79,19 +98,85 @@ def resolve_file(target):
     return path
 
 
+STAMP_RX = re.compile(r"\.v(\d+)\.(\d{8}T\d{6}Z)$")
+
+
+def split_target(target):
+    if "@" in target and not Path(target).is_file():
+        base, key = target.rsplit("@", 1)
+        return base, key
+    return target, None
+
+
+def file_set(base):
+    """[(key, path)] oldest first: every `<name>.v<N>.<stamp>` sibling, then the current file."""
+    cur = resolve_file(base)
+    m = STAMP_RX.search(cur.name)
+    if m:
+        return [(m[2], cur)]
+    out = []
+    for p in cur.parent.glob(glob.escape(cur.name) + ".v*.*"):
+        m = STAMP_RX.search(p.name)
+        if m and p.name == f"{cur.name}.v{m[1]}.{m[2]}":
+            out.append((m[2], p))
+    return sorted(out) + [("current", cur)]
+
+
+def pick_file(base, key):
+    files = file_set(base)
+    keys = [k for k, _ in files]
+    hit = [(k, p) for k, p in files if k == key] or \
+          [(k, p) for k, p in files if k != "current" and k.startswith(key)]
+    if len(hit) != 1:
+        why = "matches several keys" if hit else "matches no file"
+        raise Fail(f"key {key!r} {why} for {base}; keys: {', '.join(keys)} (telemetry {base} files)")
+    return hit[0]
+
+
+def connect(path):
+    # A set-aside file is never written again: with no (or an empty) -wal, immutable=1 creates no -shm and
+    # takes no lock. The current file has a live writer (WAL): mode=ro.
+    mode = "mode=ro"
+    if STAMP_RX.search(path.name):
+        wal = Path(f"{path}-wal")
+        if not wal.exists() or wal.stat().st_size == 0:
+            mode = "mode=ro&immutable=1"
+    con = sqlite3.connect(f"file:{path}?{mode}", uri=True)
+    con.row_factory = sqlite3.Row
+    return con
+
+
 class Db:
-    def __init__(self, target, utc):
+    def __init__(self, target, utc, path=None, key=None):
         self.target = target
-        self.path = resolve_file(target)
+        self.base, k = split_target(target)
+        if path is None and k is not None:
+            key, path = pick_file(self.base, k)
+            self.target = f"{self.base}@{key}"
+        self.key = key
+        self.path = path if path is not None else resolve_file(self.base)
         self.utc = utc
-        self.con = sqlite3.connect(f"file:{self.path}?mode=ro", uri=True)
-        self.con.row_factory = sqlite3.Row
+        self.con = connect(self.path)
         self.names = {r["guid"]: r["name"] for r in self.q("SELECT guid, name FROM bot")}
+
+    @property
+    def version(self):
+        try:
+            return self.con.execute("PRAGMA user_version").fetchone()[0]
+        except sqlite3.Error:
+            return "?"
+
+    def first_ms(self):
+        r = self.one("SELECT min(started_ms) AS m FROM run")
+        return r["m"] if r else None
 
     def q(self, sql, args=()):
         try:
             return self.con.execute(sql, args).fetchall()
         except sqlite3.Error as e:
+            m = re.match(r"no such table: (\S+)", str(e))
+            if m:
+                raise MissingTable(f"{self.path.name} (schema {self.version}) has no table {m[1]}")
             raise Fail(f"{self.path}: {e}")
 
     def one(self, sql, args=()):
@@ -104,7 +189,7 @@ class Db:
         else:
             rows = self.q("SELECT guid, name FROM bot WHERE name = ? COLLATE NOCASE", (spec,))
         if not rows:
-            raise Fail(f"no bot {spec!r} in {self.path} (telemetry {self.target} bots)")
+            raise NoBot(f"no bot {spec!r} in {self.path} (telemetry {self.target} bots)")
         if len(rows) > 1:
             raise Fail(f"bot name {spec!r} matches guids {', '.join(str(r['guid']) for r in rows)}: pass the guid")
         return rows[0]["guid"]
@@ -253,7 +338,7 @@ def hop_rows(db, trip_id):
 @click.argument("target")
 @click.pass_context
 def cli(ctx, target):
-    ctx.obj = {"db": Db(target, False), "json": False}
+    ctx.obj = {"target": target, "db": None, "json": False}
 
 
 def command(f):
@@ -264,7 +349,7 @@ def command(f):
     def wrapped(*args, as_json, utc, **kw):
         ctx = click.get_current_context()
         ctx.obj["json"] = as_json
-        ctx.obj["db"].utc = utc
+        ctx.obj["db"] = Db(ctx.obj["target"], utc)
         return f(*args, **kw)
     return cli.command()(wrapped)
 
@@ -273,14 +358,73 @@ def run_filter(run, col="run_id"):
     return (f" AND {col} = ?", (run,)) if run is not None else ("", ())
 
 
+WHEN_FORMATS = ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d")
+
+
+def parse_when(text, utc, opt):
+    if text is None:
+        return None
+    for fmt in WHEN_FORMATS:
+        try:
+            d = dt.datetime.strptime(text.strip(), fmt)
+        except ValueError:
+            continue
+        return int(d.replace(tzinfo=dt.UTC if utc else LOCAL_TZ).timestamp() * 1000)
+    raise click.UsageError(f"{opt} {text!r}: use YYYY-MM-DD, 'YYYY-MM-DD HH:MM' or 'YYYY-MM-DD HH:MM:SS'")
+
+
+def time_sql(col, lo, hi):
+    sql, args = "", []
+    if lo is not None:
+        sql += f" AND {col} >= ?"
+        args.append(lo)
+    if hi is not None:
+        sql += f" AND {col} < ?"
+        args.append(hi)
+    return sql, tuple(args)
+
+
+def range_options(f):
+    f = click.option("--until", help="Only rows before this time (local; UTC with --utc). With no TARGET@KEY: "
+                                     "every file overlapping the range, plus a file column.")(f)
+    return click.option("--since", help="Only rows at or after this time (YYYY-MM-DD[ HH:MM[:SS]]).")(f)
+
+
+def scope(db, since, until):
+    """(lo_ms, hi_ms, [(key, Db)], multi): the files a --since/--until read covers; no range = this file."""
+    lo, hi = parse_when(since, db.utc, "--since"), parse_when(until, db.utc, "--until")
+    if lo is not None and hi is not None and lo >= hi:
+        raise click.UsageError("--since is not before --until")
+    if (lo is None and hi is None) or split_target(db.target)[1] is not None:
+        return lo, hi, [(db.key, db)], False
+    dbs = [Db(f"{db.base}@{k}", db.utc, p, k) for k, p in file_set(db.base)]
+    firsts = [d.first_ms() for d in dbs]
+    now = int(dt.datetime.now(dt.UTC).timestamp() * 1000)
+    out = []
+    for i, d in enumerate(dbs):
+        if firsts[i] is None:
+            continue
+        end = next((f for f in firsts[i + 1:] if f is not None), now)
+        if (hi is None or firsts[i] < hi) and (lo is None or end > lo):
+            out.append((d.key, d))
+    return lo, hi, out, True
+
+
+def with_file(cols, rows, key, multi):
+    return ([("file", "file")] + cols, [dict(file=key, **r) for r in rows]) if multi else (cols, rows)
+
+
 @command
+@range_options
 @click.option("--by-label", is_flag=True,
               help="One row per run label (`.bots eventlog label`; blank = unlabelled): runs, first/last run id, distinct builds, events.")
 @click.pass_context
-def runs(ctx, by_label):
+def runs(ctx, by_label, since, until):
     """One row per server start in the file."""
     db = ctx.obj["db"]
     if by_label:
+        if since or until:
+            raise click.UsageError("--by-label does not take --since/--until")
         rows = [dict(label=r["label"], runs=r["runs"], first_run=r["a"], last_run=r["z"], builds=r["builds"],
                      events=r["n"])
                 for r in db.q("SELECT COALESCE(run.label, '') AS label, count(*) AS runs, min(run.run_id) AS a,"
@@ -291,35 +435,72 @@ def runs(ctx, by_label):
                    ("builds", "builds"), ("events", "events")], rows,
              footer=[f"(the rows: telemetry {db.target} runs; file {db.path})"])
         return
-    rows = [dict(run=r["run_id"], started=db.ts(r["started_ms"]), build=r["build"], label=r["label"] or "",
-                 events=r["n"])
-            for r in db.q("SELECT run.*, (SELECT count(*) FROM event e WHERE e.run_id = run.run_id) AS n"
-                          " FROM run ORDER BY run_id")]
-    emit(ctx, [("run", "run"), ("started", "started"), ("build", "build"), ("label", "label"),
-               ("events", "events")], rows, footer=[f"({db.zone_note()}; file {db.path})"])
+    lo, hi, files, multi = scope(db, since, until)
+    cols = [("run", "run"), ("started", "started"), ("build", "build"), ("label", "label"), ("events", "events")]
+    rows = []
+    for key, d in files:
+        tf, ta = time_sql("run.started_ms", lo, hi)
+        got = [dict(run=r["run_id"], started=d.ts(r["started_ms"]), build=r["build"], label=r["label"] or "",
+                    events=r["n"])
+               for r in d.q("SELECT run.*, (SELECT count(*) FROM event e WHERE e.run_id = run.run_id) AS n"
+                            f" FROM run WHERE 1 = 1{tf} ORDER BY run_id", ta)]
+        rows += with_file(cols, got, key, multi)[1]
+    if multi:
+        cols = [("file", "file")] + cols
+        footer = [f"({db.zone_note()}; files: {db.cmd('files')})",
+                  f"one run: tools/telemetry/telemetry {db.base}@<file> bots --run <run>"]
+    else:
+        footer = [f"({db.zone_note()}; file {db.path})"]
+    emit(ctx, cols, rows, footer=footer)
 
 
 @command
+@range_options
 @click.option("--run", type=int, help="Count only this run's rows.")
 @click.pass_context
-def bots(ctx, run):
+def bots(ctx, run, since, until):
     """The bots in the file: events, steps, attempts, trips and segments per bot."""
     db = ctx.obj["db"]
+    lo, hi, files, multi = scope(db, since, until)
+    if multi and run is not None:
+        raise click.UsageError("--run is per file: use TARGET@KEY with --run")
+    ranged = lo is not None or hi is not None
     rf, ra = run_filter(run)
+    ef, ea = time_sql("t", lo, hi)
+    of, oa = time_sql("opened_ms", lo, hi)
+    skipped = []
+
+    def count(d, table, g):
+        try:
+            return d.one(f"SELECT count(*) n FROM {table} WHERE guid = ?{rf}{of}", (g, *ra, *oa))["n"]
+        except MissingTable as e:
+            if str(e) not in skipped:
+                skipped.append(str(e))
+            return None
+
     rows = []
-    for b in db.q("SELECT guid, name, race, class FROM bot ORDER BY name"):
-        g = b["guid"]
-        ev = db.one(f"SELECT count(*) n, min(t) a, max(t) z FROM event WHERE guid = ?{rf}", (g, *ra))
-        rows.append(dict(
-            guid=g, name=b["name"], race=b["race"], cls=b["class"], events=ev["n"],
-            attempts=db.one(f"SELECT count(*) n FROM attempt WHERE guid = ?{rf}", (g, *ra))["n"],
-            trips=db.one(f"SELECT count(*) n FROM trip WHERE guid = ?{rf}", (g, *ra))["n"],
-            segments=db.one(f"SELECT count(*) n FROM segment WHERE guid = ?{rf}", (g, *ra))["n"],
-            first=db.ts(ev["a"]), last=db.ts(ev["z"])))
-    emit(ctx, [("guid", "guid"), ("name", "name"), ("race", "race"), ("class", "cls"), ("events", "events"),
-               ("attempts", "attempts"), ("trips", "trips"), ("segments", "segments"), ("first", "first"),
-               ("last", "last")], rows,
-         footer=[f"({db.zone_note()})", f"timeline: {db.cmd('timeline <bot>')}"])
+    for key, d in files:
+        for b in d.q("SELECT guid, name, race, class FROM bot ORDER BY name"):
+            g = b["guid"]
+            ev = d.one(f"SELECT count(*) n, min(t) a, max(t) z FROM event WHERE guid = ?{rf}{ef}", (g, *ra, *ea))
+            if ranged and not ev["n"]:
+                continue
+            r = dict(guid=g, name=b["name"], race=b["race"], cls=b["class"], events=ev["n"],
+                     attempts=count(d, "attempt", g), trips=count(d, "trip", g), segments=count(d, "segment", g),
+                     first=d.ts(ev["a"]), last=d.ts(ev["z"]))
+            rows.append(dict(file=key, **r) if multi else r)
+    cols = [("guid", "guid"), ("name", "name"), ("race", "race"), ("class", "cls"), ("events", "events"),
+            ("attempts", "attempts"), ("trips", "trips"), ("segments", "segments"), ("first", "first"),
+            ("last", "last")]
+    if multi:
+        cols = [("file", "file")] + cols
+        footer = [f"({db.zone_note()}; files: {db.cmd('files')})",
+                  f"timeline: tools/telemetry/telemetry {db.base}@<file> timeline <bot> --run <run>"]
+        footer += [f"blank (missing table): {m}" for m in skipped]
+    else:
+        footer = [f"({db.zone_note()})", f"timeline: {db.cmd('timeline <bot>')}"]
+        footer += [f"blank (missing table): {m}" for m in skipped]
+    emit(ctx, cols, rows, footer=footer)
 
 
 def payload_text(raw, full):
@@ -331,6 +512,7 @@ def payload_text(raw, full):
 
 
 @command
+@range_options
 @click.argument("bot")
 @click.option("--run", type=int, help="Only this run.")
 @click.option("--attempt", type=int, help="Only events carrying this attempt_id.")
@@ -340,28 +522,72 @@ def payload_text(raw, full):
 @click.option("--limit", type=click.IntRange(min=0), default=100, show_default=True,
               help="Show the last N rows (0 = all).")
 @click.pass_context
-def timeline(ctx, bot, run, attempt, trip, kind, full, limit):
+def timeline(ctx, bot, run, attempt, trip, kind, full, limit, since, until):
     """A bot's events in order: subsystem.feature.type, by, the spans it carries, the payload."""
     db = ctx.obj["db"]
-    g = db.bot(bot)
-    where, args = "guid = ?", [g]
-    for col, v in (("run_id", run), ("attempt_id", attempt), ("trip_id", trip)):
-        if v is not None:
-            where += f" AND {col} = ?"
-            args.append(v)
+    lo, hi, files, multi = scope(db, since, until)
+    if multi and any(v is not None for v in (run, attempt, trip)):
+        raise click.UsageError("--run/--attempt/--trip are per file: use TARGET@KEY with them")
     rx = re.compile(kind) if kind else None
     rows = []
-    for e in db.q(f"SELECT * FROM event WHERE {where} ORDER BY t, id", args):
-        ev = f"{e['subsystem']}.{e['feature']}.{e['type']}"
-        if rx and not rx.search(ev):
+    first_miss = None
+    found = 0
+    for key, d in files:
+        try:
+            g = d.bot(bot)
+        except NoBot as e:
+            if not multi:
+                raise
+            first_miss = first_miss or e
             continue
-        rows.append(dict(id=e["id"], time=db.ts(e["t"]), run=e["run_id"], event=ev, by=e["by"],
-                         attempt=e["attempt_id"], trip=e["trip_id"], level=e["level"], map=e["map"],
-                         x=e["x"], y=e["y"], z=e["z"],
-                         payload=json.loads(e["payload"]) if ctx.obj["json"] else payload_text(e["payload"], full)))
-    emit(ctx, [("time", "time"), ("id", "id"), ("event", "event"), ("by", "by"), ("att", "attempt"),
-               ("trip", "trip"), ("payload", "payload")], rows, limit=limit, tail=True,
-         footer=[f"({db.zone_note()})", f"spans: {db.cmd(f'attempts {bot}')} | {db.cmd(f'trips {bot}')}"])
+        found += 1
+        where, args = "guid = ?", [g]
+        for col, v in (("run_id", run), ("attempt_id", attempt), ("trip_id", trip)):
+            if v is not None:
+                where += f" AND {col} = ?"
+                args.append(v)
+        tf, ta = time_sql("t", lo, hi)
+        for e in d.q(f"SELECT * FROM event WHERE {where}{tf} ORDER BY t, id", [*args, *ta]):
+            ev = f"{e['subsystem']}.{e['feature']}.{e['type']}"
+            if rx and not rx.search(ev):
+                continue
+            r = dict(id=e["id"], time=d.ts(e["t"]), run=e["run_id"], event=ev, by=e["by"],
+                     attempt=e["attempt_id"], trip=e["trip_id"], level=e["level"], map=e["map"],
+                     x=e["x"], y=e["y"], z=e["z"],
+                     payload=json.loads(e["payload"]) if ctx.obj["json"] else payload_text(e["payload"], full))
+            rows.append(dict(file=key, **r) if multi else r)
+    if multi and first_miss and found == 0:
+        raise first_miss
+    cols = [("time", "time"), ("id", "id"), ("event", "event"), ("by", "by"), ("att", "attempt"),
+            ("trip", "trip"), ("payload", "payload")]
+    if multi:
+        cols = [("file", "file"), ("run", "run")] + cols
+        t = f"tools/telemetry/telemetry {db.base}@<file>"
+        footer = [f"({db.zone_note()}; files: {db.cmd('files')})",
+                  f"spans: {t} attempts {bot} --run <run> | {t} trips {bot} --run <run>"]
+    else:
+        footer = [f"({db.zone_note()})", f"spans: {db.cmd(f'attempts {bot}')} | {db.cmd(f'trips {bot}')}"]
+    emit(ctx, cols, rows, limit=limit, tail=True, footer=footer)
+
+
+@command
+@click.pass_context
+def files(ctx):
+    """The current file and every set-aside sibling, oldest first: schema, runs, time span, events, size."""
+    db = ctx.obj["db"]
+    rows = []
+    for key, path in file_set(db.base):
+        d = Db(f"{db.base}@{key}", db.utc, path, key)
+        r = d.one("SELECT count(*) n, min(run_id) a, max(run_id) z, min(started_ms) f, max(started_ms) l FROM run")
+        rows.append(dict(key=key, schema=d.version, runs=r["n"], run_ids=f"{r['a']}..{r['z']}" if r["n"] else "",
+                         first_start=d.ts(r["f"]), last_start=d.ts(r["l"]),
+                         events=d.one("SELECT count(*) n FROM event")["n"], size_mb=path.stat().st_size / 1e6))
+    emit(ctx, [("key", "key"), ("schema", "schema"), ("runs", "runs"), ("run_ids", "run_ids"),
+               ("first_run_start", "first_start"), ("last_run_start", "last_start"), ("events", "events"),
+               ("MB", "size_mb")], rows,
+         footer=[f"({db.zone_note()})",
+                 f"one file: tools/telemetry/telemetry {db.base}@<key> <command> (key = a stamp, a unique prefix of "
+                 "one, or current)"])
 
 
 @command
