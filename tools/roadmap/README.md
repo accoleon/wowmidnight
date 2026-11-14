@@ -25,7 +25,8 @@ tools/roadmap/roadmap done 260 --evidence "…" --artifact "<what shipped>"
 tools/roadmap/roadmap record 234 --lifecycle in-progress  # edit ONE record's fields
 tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
 tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on 12 and 40, not on 7
-tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan
+tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan; warns (stderr) when an `observe db` SELECT fails EXPLAIN on live
+tools/roadmap/roadmap vplan check 234 [--file plan.md --verdict auto] [--no-dry-run]   # format gate; also EXPLAINs the plan's `observe <t> db` SELECTs on live
 tools/roadmap/roadmap verify 234 --auto -m "…"   # verifying -> verified (`--fail`: -> auto-verify-failed, attempt recorded)
 tools/roadmap/roadmap check                # validate the master
 tools/roadmap/roadmap next-id              # the next free item number

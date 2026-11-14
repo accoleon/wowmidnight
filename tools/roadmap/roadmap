@@ -57,7 +57,8 @@ Commands:
             the cheap read that lets docs/roadmap-format.md carry only the rationale
   vplan     `vplan show|set|check|log <num>` (item_verify_plans/_runs, schema 11): the live-verification plan
             (steps, commands, expected, verdict auto|human); an auto item enters `verifying` instead of delivered;
-            `verify N --auto|--fail -m` records the attempt
+            `verify N --auto|--fail -m` records the attempt; `vplan set|check` EXPLAIN the plan's `observe <t> db` SELECTs on live
+            and warn (never refuse) on a mysql error (`--no-dry-run` skips)
   prompt-context  the UserPromptSubmit hook line (stdin JSON): `[roadmap] item N: …` when the prompt names one open
             item; `work on N` claims it (open -> in-progress) and sets the session title `Item N: <what>` (JSON output)
   run       `run add <num> --route R …` / `run list [<num>]` / `run acceptance <num> pass|fail|not-run` /
@@ -2608,6 +2609,17 @@ def vplan_check(body, verdict):
     return errors
 
 
+def _plan_warnings(body, args):
+    """The dry-run warnings (item 715): the plan's `observe db` SELECTs explained on live; never refuses."""
+    if getattr(args, "no_dry_run", False):
+        return []
+    return vplan_steps.dry_run_warnings(body, runner=_explain_runner)
+
+
+def _explain_runner(database, sql):
+    return vplan_steps.observe_explain(database, sql)
+
+
 def _vplan_rows(num):
     return [v for v in read_verify(_root)[0] if v["num"] == num]
 
@@ -2689,6 +2701,8 @@ def cmd_vplan(args):
             raise UsageError(f"refusing an inconsistent plan: {exc}")
         finally:
             con.close()
+        for w in _plan_warnings(body, args):
+            print(w, file=sys.stderr)
         say(f"vplan: item {num} rev {rev} ({args.verdict}, {args.source})")
         if moved:
             say(f"vplan: #{num} {rec['lifecycle']} -> {to}")
@@ -2706,14 +2720,18 @@ def cmd_vplan(args):
         else:
             die_usage(f"item {num} has no verification plan")
         errors = vplan_check(body, verdict)
+        warnings = [] if errors else _plan_warnings(body, args)
         if args.json:
-            print(json.dumps({"ok": not errors, "errors": errors}, indent=2))
+            print(json.dumps({"ok": not errors, "errors": errors, "warnings": warnings}, indent=2))
         elif errors:
             say(f"plan #{num}: {len(errors)} finding(s):")
             for e in errors:
                 say(f"  - {e}")
         else:
             say(f"ok: plan #{num} ({verdict})")
+        if warnings and not args.json:
+            for w in warnings:
+                say(w)
         return EXIT_FINDINGS if errors else EXIT_OK
     if op == "log":
         tries = [v for v in read_verify(_root)[1] if v["num"] == num]
@@ -4027,18 +4045,22 @@ def build_parser():
     r.add_argument("--rev", type=int)
     r.set_defaults(fn=cmd_vplan)
     r = vsub.add_parser("set", parents=[common],
-                        help="save a new rev from --file (- = stdin); a delivered/verifying item follows the verdict")
+                        help="save a new rev from --file (- = stdin); a delivered/verifying item follows the verdict; warns (stderr, never refuses) for an `observe db` SELECT that live cannot EXPLAIN")
     r.add_argument("num", type=int)
     r.add_argument("--verdict", required=True, choices=VERDICTS,
                    help="auto: an agent verifies alone (startcheck, observe, .wth); human: the user in a client")
     r.add_argument("--file", required=True)
     r.add_argument("--source", default="main", help="who wrote it: main (default) | backfill | …")
+    r.add_argument("--no-dry-run", action="store_true", dest="no_dry_run",
+                   help="skip the dry-run (EXPLAIN on live) of the plan's `observe db` SELECTs")
     r.set_defaults(fn=cmd_vplan)
     r = vsub.add_parser("check", parents=[common],
-                        help="the format gate: exit 1 without an \"expected\" (auto: and a command)")
+                        help="the format gate: exit 1 without an \"expected\" (auto: and a command); also prints dry-run warnings for `observe db` SELECTs")
     r.add_argument("num", type=int)
     r.add_argument("--file", help="check this file (- = stdin) instead of the latest rev")
     r.add_argument("--verdict", choices=VERDICTS, help="with --file: the verdict to check it as")
+    r.add_argument("--no-dry-run", action="store_true", dest="no_dry_run",
+                   help="skip the dry-run (EXPLAIN on live) of the plan's `observe db` SELECTs")
     r.set_defaults(fn=cmd_vplan)
     r = vsub.add_parser("log", parents=[common], help="one line per plan rev, then one per attempt")
     r.add_argument("num", type=int)

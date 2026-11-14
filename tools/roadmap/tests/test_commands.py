@@ -5,6 +5,9 @@ import json
 import sqlite3
 
 import pytest
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "lib"))
 
 from conftest import items, rec, rm
 
@@ -250,6 +253,89 @@ def test_promoting_an_auto_item_ends_in_verifying(master, root, cli):
     assert cli("transit", "begin", 1, "--to", "promoting", "--pid", 1)[0] == 0
     assert cli("transit", "end", 1, "--ok")[0] == 0
     assert items(root)[1]["lifecycle"] == "verifying"
+
+
+# ---- item 715: the plan's observe db queries are dry-run (EXPLAIN on live) when a plan is set or checked
+
+BAD_Q = "SELECT COUNT(*) FROM characters c JOIN account a ON a.id=c.account WHERE c.online=1"
+Q_PLAN = "1. `tools/observe/observe live db \"%s\"`\nExpected: 0\n"
+
+
+def test_observe_queries_parser():
+    from vplan_steps import observe_queries as oq
+    assert oq("`observe live db \"SELECT 1\"`") == [("characters", "SELECT 1")]
+    assert oq("observe dev1 db 'SELECT 2'") == [("characters", "SELECT 2")]
+    assert oq("observe live db --database auth \"SELECT 3\"") == [("auth", "SELECT 3")]
+    assert oq("observe live db --database=world 'SELECT 4'") == [("world", "SELECT 4")]
+    assert oq("observe live db \"SELECT 5\" --database auth") == [("auth", "SELECT 5")]
+    assert oq("1. ```\nobserve live db --database world \"SELECT 6\nFROM t\"\n```\n2. `observe live db 'SELECT 7'`") == [
+        ("world", "SELECT 6\nFROM t"), ("characters", "SELECT 7")]
+    assert oq("`tools/status/status` and `observe live logs x`") == []
+    assert oq("observe live db 'unterminated") == []
+
+
+def test_is_select_skips_everything_else():
+    from vplan_steps import is_select
+    assert is_select("SELECT 1") and is_select("select 1;") and is_select("WITH a AS (SELECT 1) SELECT * FROM a")
+    for bad in ("DELETE FROM t", "SHOW TABLES", "DESCRIBE t", "SELECT 1; DELETE FROM t", "UPDATE t SET a=1",
+                "WITH a AS (SELECT 1) DELETE FROM t", "SELECT 1 INTO OUTFILE '/x'"):
+        assert not is_select(bad), bad
+
+
+@pytest.fixture
+def fake_runner(monkeypatch):
+    calls = []
+
+    def runner(db, sql):
+        calls.append((db, sql))
+        if "account a" in sql:
+            return 1, "ERROR 1146 (42S02) at line 1: Table 'characters.account' doesn't exist\n"
+        return 0, "id select_type\n"
+    monkeypatch.setattr(rm, "_explain_runner", runner)
+    return calls
+
+
+def test_vplan_set_warns_on_a_failing_query_and_stores_the_plan(master, root, cli, plan_file, fake_runner):
+    master([rec(1)])
+    rc, out, err = cli("vplan", "set", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % BAD_Q))
+    assert rc == 0 and "warn: plan query 1 (characters): ERROR 1146" in err and "JOIN account" in err
+    assert len(rm.read_verify(str(root))[0]) == 1
+
+
+def test_vplan_set_with_a_passing_query_is_quiet(master, cli, plan_file, fake_runner):
+    master([rec(1)])
+    rc, out, err = cli("vplan", "set", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % "SELECT 1"))
+    assert rc == 0 and "warn" not in err + out and "note" not in err + out and fake_runner == [("characters", "SELECT 1")]
+
+
+def test_vplan_dry_run_unreachable_is_one_note(master, cli, plan_file, monkeypatch):
+    master([rec(1)])
+    monkeypatch.setattr(rm, "_explain_runner", lambda db, sql: (1, "Error response from daemon: no such container"))
+    plan = (Q_PLAN % "SELECT 1") + "2. `observe live db \"SELECT 2\"`\nExpected: 0\n"
+    rc, out, err = cli("vplan", "set", 1, "--verdict", "auto", "--file", plan_file(plan))
+    assert rc == 0 and err.count("note:") == 1 and "warn:" not in err
+
+
+def test_vplan_check_json_carries_warnings(master, cli, plan_file, fake_runner):
+    master([rec(1)])
+    rc, out, _ = cli("vplan", "check", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % BAD_Q), "--json")
+    got = json.loads(out)
+    assert rc == 0 and got["ok"] and got["errors"] == [] and "ERROR 1146" in got["warnings"][0]
+    rc, out, _ = cli("vplan", "check", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % "SELECT 1"), "--json")
+    assert json.loads(out)["warnings"] == []
+
+
+def test_vplan_no_dry_run_runs_nothing(master, cli, plan_file, fake_runner):
+    master([rec(1)])
+    assert cli("vplan", "check", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % BAD_Q), "--no-dry-run")[0] == 0
+    assert cli("vplan", "set", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % BAD_Q), "--no-dry-run")[0] == 0
+    assert fake_runner == []
+
+
+def test_vplan_dry_run_never_runs_a_non_select(master, cli, plan_file, fake_runner):
+    master([rec(1)])
+    cli("vplan", "check", 1, "--verdict", "auto", "--file", plan_file(Q_PLAN % "DELETE FROM characters"))
+    assert fake_runner == []
 
 
 # ---- the brief and dispatch history tables
