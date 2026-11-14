@@ -9,10 +9,11 @@
 
 /**
  * Every file a session loads as guidance: any tracked markdown outside the vendored trees, the agent
- * files, and the traps registry. `docs/evidence/` (a set's directory name is its item id) is exempt.
+ * files, and the traps registry. `docs/evidence/` (a set's directory name is its item id) is exempt, at the
+ * repo root and inside a slice's release tree (`stacks/active/<slice>/tree/docs/evidence/`).
  */
 export const GUIDANCE_PATH =
-  /^(?!(?:trinitycore|third-party-cores|client|docs\/evidence)\/)(?:.+\.md|tools\/traps\/registry\.jsonl)$/;
+  /^(?!(?:trinitycore|third-party-cores|client|(?:stacks\/active\/[^/]+\/tree\/)?docs\/evidence)\/)(?:.+\.md|tools\/traps\/registry\.jsonl)$/;
 
 /** The guidance files the lint holds to zero markers: all of them. */
 export const LINTED_PATH = GUIDANCE_PATH;

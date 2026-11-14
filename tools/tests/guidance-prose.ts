@@ -8,7 +8,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { LINTED_PATH, addedMarkers, markers } from "../hooks/guidance-rules.ts";
+import { GUIDANCE_PATH, LINTED_PATH, addedMarkers, markers } from "../hooks/guidance-rules.ts";
 
 let fail = 0;
 const ok = (good: boolean, msg: string) => {
@@ -51,6 +51,18 @@ for (const t of BAD) ok(markers(t).length > 0, `selftest: flags ${JSON.stringify
 for (const t of GOOD) ok(markers(t).length === 0, `selftest: passes ${JSON.stringify(t.slice(0, 40))}`);
 ok(addedMarkers("see item 571", "see item 571 now").length === 0, "selftest: an edit keeping a marker adds none");
 ok(addedMarkers("see item 571", "see item 571 and item 600").join() === "item 600", "selftest: an added marker is named");
+
+// Which paths are guidance: an evidence set is exempt at the repo root and inside a slice's release tree.
+const GUIDANCE = ["AGENTS.md", ".claude/skills/wow-roadmap/SKILL.md", "tools/traps/registry.jsonl", "stacks/active/s1/tree/README.md", "stacks/active/s1/docs/evidence/x/a.md"];
+const NOT_GUIDANCE = [
+  "docs/evidence/x/RAW-WINDOWS.md",
+  "stacks/active/s1/tree/docs/evidence/x/RAW-WINDOWS.md",
+  "stacks/active/i907-a/tree/docs/evidence/set/sub/notes.md",
+  "trinitycore/README.md",
+  "tools/roadmap/roadmap",
+];
+for (const p of GUIDANCE) ok(GUIDANCE_PATH.test(p), `selftest: guidance path ${p}`);
+for (const p of NOT_GUIDANCE) ok(!GUIDANCE_PATH.test(p), `selftest: exempt path ${p}`);
 
 const files = spawnSync("git", ["ls-files"], { encoding: "utf8" }).stdout.split("\n").filter((f) => f && LINTED_PATH.test(f));
 const stringsOf = (v: unknown): string[] =>
