@@ -15,6 +15,12 @@ include _shared/leaving_warrior.dsl
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
 # than named here, and `role == tank` is the same test the deleted switch used.
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+# Ranged opener and gap closer: Charge 100 (SpellRange 95: 8-25 yd, off the global cooldown),
+# the SimulationCraft/Hekili `charge,if=time<=0.5|movement.distance>8`; no in_combat gate, so it is the pull.
+when victim and knows(100) and target_distance > 8 and target_distance <= 25 and ready(100) -> cast 100 victim
+# Heroic Leap 6544 (class talent; SpellRange 94: 8-40 yd) past Charge's reach, the SimulationCraft Fury
+# `heroic_leap,if=movement.distance>25`; a unit-target cast lands at the victim's position.
+when victim and knows(6544) and target_distance > 25 and target_distance <= 40 and ready(6544) -> cast 6544 victim
 when knows(6552) and self_level >= 7 and ready(6552) and victim and in_combat and interruptible_caster -> cast 6552 victim
 # step 1: 184364 Enraged Regeneration
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
