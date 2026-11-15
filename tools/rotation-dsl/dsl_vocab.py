@@ -64,6 +64,7 @@ GATES: dict[str, tuple[str, int]] = {
     "max_power": ("int", 1),
     "knows": ("bool", 1),
     "ready": ("bool", 1),
+    "affordable": ("bool", 1),          # the bot can pay the spell's cost now (SpellInfo::CalcPowerCost with the bot's modifiers)
     "has_aura": ("bool", 1),
     "aura_stacks": ("int", 1),
     "find_aura": ("bool", 1),
