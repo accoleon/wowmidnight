@@ -1394,6 +1394,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         # Item 780: every `talk <name>##<id>` of the block, for its id-less `Speak with ...` lines.
         talk_npcs = block_talk_npcs(lines)
         travelcfg = block_travelcfg(lines)
+        # Item 1054: the step's own `|havebuff` goals (and their `|q`), for its `use <item>` row.
+        step_buffs, step_buff_q = step_havebuffs(lines)
         stats["notravel_lines"] += sum(1 for l in lines if ZYP_NOTRAVEL_RE.search(l))
         collect_items = block_collect_items(lines) if chest_loot else {}
         # Item 761: the step's `|gossip <GossipOptionID>` (its first, when a step names several), carried on every row
@@ -1669,7 +1671,16 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             # Item 934: a `|havebuff <name>##<spell>` goal completes the row when the bot has the aura
             # (`Take Control of the Eye of Acherus |havebuff The Eye of Acherus##51852 |q 12641`).
             havebuff = havebuff_conditions(s)
-            if havebuff:
+            if (not havebuff and step_buffs and verb == "use" and action != "cast" and rec.get("item_id")):
+                # Item 1054: Zygor's `use` goal has no completion of its own; the step is done by its
+                # `|havebuff` goal. The row completes on any of the step's auras (alternatives, OR), ANDed
+                # with the row's own `|complete`; it takes the havebuff goal's quest when it has none.
+                extra_complete = list(extra_complete) + [
+                    step_buffs[0] if len(step_buffs) == 1 else " or ".join("(%s)" % b for b in step_buffs)]
+                if rec["quest_id"] is None and step_buff_q is not None:
+                    rec["quest_id"] = step_buff_q
+                stats["use_havebuff_linked"] += 1
+            elif havebuff:
                 extra_complete = list(extra_complete) + havebuff
                 stats["havebuff_rows"] += 1
             pet_action = pet_action_slot(s)
@@ -3760,6 +3771,20 @@ def havebuff_conditions(line):
     for count, spell in ZYP_HAVEBUFF_RE.findall(line):
         out.append("havebuff(%s,%s)" % (spell, count) if count and int(count) > 1 else "havebuff(%s)" % spell)
     return out
+
+
+def step_havebuffs(lines):
+    """`(conditions, quest)` of a step block: the `havebuff(spell[,count])` texts of its `|havebuff` goals
+    (item 1054) and the first `|q N` / `|q N/M` of a line carrying one (None when there is none)."""
+    conds, quest = [], None
+    for ln in lines:
+        got = havebuff_conditions(ln)
+        if got:
+            conds += [g for g in got if g not in conds]
+            if quest is None:
+                m = ZYP_QOBJ_RE.search(ln) or ZYP_BARE_Q_RE.search(ln)
+                quest = int(m.group(1)) if m else None
+    return conds, quest
 
 
 def pet_action_slot(line):
@@ -6626,6 +6651,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
                          for r in records if r.get("action") == "talk" and r.get("npc_id") is None],
         # Item 804: how the target-less use rows got their `npc_id` from the item spell's conditions.
         "use_bound": dict(Counter(r["use_bound"] for r in records if r.get("use_bound")).most_common()),
+        # Item 1054: `use <item>` rows completed by the aura of the same step's `|havebuff` goal.
+        "use_havebuff_linked": (stats or {}).get("use_havebuff_linked", 0),
     }
     atomic_write(os.path.join(args.out, "summary.json"), json.dumps(summary, indent=2))
 
@@ -6726,7 +6753,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" {stats['dropped_text_goal_rows']} capitalised text-goal row(s) dropped,"
               f" {stats['respawn_rows']} row(s) with respawn_s")
         print("item 934:", f"{stats['havebuff_rows']} row(s) completed by a `|havebuff` aura,",
-              f"{stats['pet_action_rows']} row(s) with a `|petaction N` slot")
+              f"{stats['pet_action_rows']} row(s) with a `|petaction N` slot,",
+              f"{stats['use_havebuff_linked']} `use` row(s) linked to their step's `|havebuff` aura (item 1054)")
         gossip_rows = sum(1 for r in records if r.get("gossip_option_id") is not None)
         print("item 761:", f"{gossip_rows} row(s) with a gossip_option_id (Zygor's `|gossip N`),",
               f"{stats['gossip_tags']} `|gossip` tag(s), {stats['gossip_multi_steps']} step(s) naming more than one")

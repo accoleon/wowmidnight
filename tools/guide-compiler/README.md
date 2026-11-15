@@ -252,6 +252,16 @@ The compile summary prints the bound rows, the dropped `|q` rows and the rows wi
 `respawn_s`.
 
 
+## A `use` row linked to its step's `|havebuff` goal
+
+Zygor's `use <item>##<id>` goal has no completion of its own; the step is done by the `|havebuff
+<name>##<spell>` goal of the same step. A `use` row with an `item_id` in a step that carries one or more
+`|havebuff` goals gets those auras as its `complete_cond` (`bot_condition` kind `aura`; several goals,
+such as the `|or` disguise variants, are alternatives, so any one aura completes the row). A `use` row's
+own `|complete` stays and is ANDed with the aura. The row also takes the havebuff goal's `|q N` as its
+`quest_id` when it has none. The link stays inside one step; `|nobuff` and `|only if not hasbuff` are not
+read. `summary.json` counts the linked rows as `use_havebuff_linked`.
+
 ## bot_guide_step_jump and accept_or
 
 Zygor's intra-guide jumps and `|or` accept groups. Each step line's `|next "<label>"` / `|next "<guide key>"`
