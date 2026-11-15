@@ -67,6 +67,7 @@ ZYP_CAST_TAG_RE = re.compile(r"\|cast\s+(?:[^|#]*##\s*)?(\d+)")
 # Item 761: Zygor's `Select _"I'm ready."_ |gossip 122851` - the GossipOptionID of the option the step picks.
 ZYP_GOSSIP_RE = re.compile(r"\|gossip\s+(\d+)\b")
 # Group 4 is the optional `< N` arrival radius (yards) after the coordinates.
+ZYP_WALK_RE = re.compile(r"\|walk(?=\s|\||$)")
 ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*<\s*(\d+(?:\.\d+)?))?")
 # Item 777: Zygor's level gate - `Reach Level 86 |ding 86`, or a line that is `ding 50` alone.
 ZYP_DING_RE = re.compile(r"\|ding\s+(\d+)\b|^ding\s+(\d+)\s*(?:\||$)")
@@ -1571,6 +1572,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 # refuses the walk mode for such a step and needs an actionable one
                 # (`BotTravelMgr`), so the marker has to survive compilation.
                 "no_walk": 1 if "|noway" in s else 0,
+                # Zygor's `|walk` goal option (item 1059): `force_walk`, "don't skip this just because
+                # you can fly"; the line's own marker, not the step's.
+                "force_walk": 1 if ZYP_WALK_RE.search(s) else 0,
                 # Zygor's `|invehicle` marker (roadmap item 84): the guide expects a
                 # vehicle or a client scene to carry the bot (`Begin the Mind Vision
                 # |invehicle`, `Begin Flying to Suramar |invehicle`). The framework
@@ -2357,6 +2361,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                     "gameobject_id": None,
                     "coords": None,
                     "no_walk": 0,
+                    "force_walk": 0,
                     "in_vehicle": 0,
                     "role": line_roles(s) or None,
                     "tip": tip,
@@ -2429,6 +2434,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
                 "gameobject_id": gameobject_id,
                 "coords": coords,
                 "no_walk": 1 if "|noway" in s else 0,
+                "force_walk": 1 if ZYP_WALK_RE.search(s) else 0,
                 "in_vehicle": 1 if "|invehicle" in s else 0,
                 "role": None,
                 "tip": None,
@@ -7284,9 +7290,9 @@ def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_op
     coords = r.get("coords") or {}
     cols = ("id,source,guide,faction,level_min,level_max,"
             "step_order,action,quest_id,objective_index,item_id,gameobject_id,npc_id,npc_name,"
-            "coord_frame,coord_map,x,y,no_walk,in_vehicle,"
+            "coord_frame,coord_map,x,y,no_walk,force_walk,in_vehicle,"
             "instance_map,floor,world_x,world_y,arrive_radius,role,tip,outcome_id,guide_text")
-    fmt = ("%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,"
+    fmt = ("%d,%s,%s,%s,%s,%s,%d,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%d,%d,%d,"
            "%s,%s,%s,%s,%s,%s,%s,%s,%s")
     vals = (
         i,
@@ -7299,6 +7305,7 @@ def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_op
         sqlq(coords.get("frame")), sqlq(coords.get("map") or coords.get("zone")),
         sqlq(coords.get("x")), sqlq(coords.get("y")),
         1 if r.get("no_walk") else 0,
+        1 if r.get("force_walk") else 0,
         1 if r.get("in_vehicle") else 0,
         # The dungeon half (roadmap item 49's guide slice). A leveling step's world
         # position is item 505's (`locate_records`), in the same two columns.
