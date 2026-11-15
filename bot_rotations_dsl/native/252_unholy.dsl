@@ -1,42 +1,68 @@
 strategy native
 spec 252
-comment compiled Single Button Assistant rotation + the config's own combat rules
+comment Unholy Death Knight: Method 12.1.5 (Riders of the Apocalypse) single-target and AoE priority + the config's own combat rules
 hold_tank_swing 0
 out_of_melee_rotation 0
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+#
+# Rules are first-match-wins. A spell the bot has not learned is false through `knows()`, so one list
+# serves every level. Every rule that casts a spell with a cost carries `affordable(<id>)`: the bot can
+# pay the cost now, with its own modifiers (Sudden Doom's Death Coil). Resources: `power(5)` is the
+# ready-rune count, `power(6)` is Runic Power stored x10.
+# Costs (SpellPower): Festering Strike 85948 2 runes; Outbreak 77575 / Army of the Dead 42650 / Putrefy
+# 1247378 / Scourge Strike 55090 / Death and Decay 43265 / Soul Reaper 343294 1 rune; Death Coil 47541 /
+# Epidemic 207317 / Necrotic Coil 1242174 / Graveyard 383269 30 Runic Power.
+# Raise Dead: the Unholy permanent ghoul is 46584 (SpecializationSpells, overrides 46585). Clawing
+# Shadows 207311 replaces Scourge Strike 55090 (TraitDefinition OverridesSpellID): the 55090 rules cast
+# it through the engine override. Festering Scythe 455397: its proc 458123 overrides Festering Strike
+# 85948 with the Festering Scythe strike 458128, so the 85948 rule casts it.
+# Auras: Virulent Plague 191587 (target), Sudden Doom 81340, Lesser Ghoul 1254252 stacks (self, up to
+# 8), Dark Transformation 1233448 (the ghoul), Death and Decay 188290 (self, standing in it).
 
 include _shared/recovery.dsl
 include _shared/leaving_death_knight.dsl
 
-# step 0: 47528 Mind Freeze
+# Taunt (a tank Death Knight only) and Mind Freeze 47528.
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
 # than named here, and `role == tank` is the same test the deleted switch used.
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(47528) and self_level >= 10 and ready(47528) and victim and in_combat and interruptible_caster -> cast 47528 victim
-# step 1: 48792 Icebound Fortitude
+# Icebound Fortitude 48792.
 when knows(48792) and self_level >= 38 and ready(48792) and in_combat and self_hp_pct <= 35 -> cast 48792 self
-# step 2: 46585 Raise Dead
-when knows(46585) and self_level >= 12 and ready(46585) and in_combat and not own_aura_up(46585) and not weapon_imbued(46585) and not poison_class_up(46585) and not heal_not_needed(46585) and not dot_still_running(46585) -> cast 46585
-# step 3: 77575 Outbreak
-when knows(77575) and self_level >= 10 and ready(77575) and in_combat and not own_aura_up(77575) and not weapon_imbued(77575) and not poison_class_up(77575) and not heal_not_needed(77575) and not dot_still_running(77575) -> cast 77575
-# step 4: 42650 Army of the Dead
-when knows(42650) and self_level >= 10 and ready(42650) and in_combat and not own_aura_up(42650) and not weapon_imbued(42650) and not poison_class_up(42650) and not heal_not_needed(42650) and not dot_still_running(42650) -> cast 42650
-# step 5: 1233448 Dark Transformation
-when knows(1233448) and self_level >= 32 and ready(1233448) and in_combat and not own_aura_up(1233448) and not weapon_imbued(1233448) and not poison_class_up(1233448) and not heal_not_needed(1233448) and not dot_still_running(1233448) -> cast 1233448
-# step 6: 47541 Death Coil
-when knows(47541) and self_level >= 2 and ready(47541) and in_combat and not own_aura_up(47541) and not weapon_imbued(47541) and not poison_class_up(47541) and not heal_not_needed(47541) and not dot_still_running(47541) -> cast 47541
-# step 7: 207317 Epidemic
-when knows(207317) and self_level >= 18 and ready(207317) and in_combat and not own_aura_up(207317) and not weapon_imbued(207317) and not poison_class_up(207317) and not heal_not_needed(207317) and not dot_still_running(207317) -> cast 207317
-# step 8: 55090 Scourge Strike
-when knows(55090) and self_level >= 11 and ready(55090) and in_combat and not own_aura_up(55090) and not weapon_imbued(55090) and not poison_class_up(55090) and not heal_not_needed(55090) and not dot_still_running(55090) -> cast 55090
-# step 9: 343294 Soul Reaper
-when knows(343294) and self_level >= 10 and ready(343294) and in_combat and not own_aura_up(343294) and not weapon_imbued(343294) and not poison_class_up(343294) and not heal_not_needed(343294) and not dot_still_running(343294) -> cast 343294
-# step 10: 85948 Festering Strike
-when knows(85948) and self_level >= 10 and ready(85948) and in_combat and not own_aura_up(85948) and not weapon_imbued(85948) and not poison_class_up(85948) and not heal_not_needed(85948) and not dot_still_running(85948) -> cast 85948
-# step 11: 1247378 Putrefy
-when knows(1247378) and self_level >= 10 and ready(1247378) and in_combat and not own_aura_up(1247378) and not weapon_imbued(1247378) and not poison_class_up(1247378) and not heal_not_needed(1247378) and not dot_still_running(1247378) -> cast 1247378
-# step 12: 316239 Rune Strike
-when knows(316239) and self_level >= 1 and ready(316239) and in_combat and not own_aura_up(316239) and not weapon_imbued(316239) and not poison_class_up(316239) and not heal_not_needed(316239) and not dot_still_running(316239) -> cast 316239
+
+# The permanent ghoul: out of combat while standing, and in combat when it died.
+when knows(46584) and not has_pet and not in_combat and not is_moving and not movement_is_mounted and ready(46584) -> cast 46584
+when knows(46584) and not has_pet and in_combat and ready(46584) -> cast 46584
+when knows(46585) and not knows(46584) and in_combat and victim and ready(46585) -> cast 46585
+
+# Single target and cooldowns.
+when in_combat and victim and knows(77575) and not target_aura(191587) and ready(77575) and affordable(77575) -> cast 77575 victim
+when in_combat and victim and knows(42650) and ready(42650) and affordable(42650) -> cast 42650
+when in_combat and victim and knows(1233448) and has_pet and ready(1233448) -> cast 1233448
+when in_combat and victim and knows(1247378) and charges(1247378) >= 2 and ready(1247378) and affordable(1247378) -> cast 1247378 victim
+# Festering Scythe while its proc 458123 is up (the 85948 button casts 458128).
+when in_combat and victim and knows(85948) and has_aura(458123) and ready(85948) and affordable(85948) -> cast 85948 victim
+# Scourge Strike at 8 Lesser Ghoul stacks.
+when in_combat and victim and knows(55090) and aura_stacks(1254252) >= 8 and ready(55090) and affordable(55090) -> cast 55090 victim
+
+# AoE (2+ enemies at the target): Death and Decay when not standing in it, Soul Reaper, Necrotic Coil
+# up to 3 targets, Graveyard at 4+, Epidemic at 3+ (Death Coil with Sudden Doom below that).
+when in_combat and victim and knows(43265) and target_enemies_within(8) >= 2 and enemies_within(8) >= 1 and not has_aura(188290) and ready(43265) and affordable(43265) -> cast 43265
+when in_combat and victim and knows(343294) and target_enemies_within(8) >= 2 and ready(343294) and affordable(343294) -> cast 343294 victim
+when in_combat and victim and knows(1242174) and target_enemies_within(8) >= 2 and target_enemies_within(8) <= 3 and ready(1242174) and affordable(1242174) -> cast 1242174 victim
+when in_combat and victim and knows(383269) and target_enemies_within(8) >= 4 and ready(383269) and affordable(383269) -> cast 383269 victim
+when in_combat and victim and knows(207317) and target_enemies_within(10) >= 3 and ready(207317) and affordable(207317) -> cast 207317
+when in_combat and victim and knows(47541) and target_enemies_within(10) >= 2 and target_enemies_within(10) < 3 and has_aura(81340) and ready(47541) and affordable(47541) -> cast 47541 victim
+
+# Single target spenders and builders.
+when in_combat and victim and knows(1242174) and ready(1242174) and affordable(1242174) -> cast 1242174 victim
+when in_combat and victim and knows(47541) and has_aura(81340) and ready(47541) and affordable(47541) -> cast 47541 victim
+when in_combat and victim and knows(1247378) and find_pet_aura(1233448) and ready(1247378) and affordable(1247378) -> cast 1247378 victim
+when in_combat and victim and knows(85948) and aura_stacks(1254252) == 0 and ready(85948) and affordable(85948) -> cast 85948 victim
+when in_combat and victim and knows(55090) and aura_stacks(1254252) >= 1 and ready(55090) and affordable(55090) -> cast 55090 victim
+when in_combat and victim and knows(47541) and ready(47541) and affordable(47541) -> cast 47541 victim
+# Rune Strike 316239 (overridden by Festering Strike for Unholy) only before the builders are learned.
+when in_combat and victim and knows(316239) and not knows(85948) and not knows(55090) and ready(316239) and affordable(316239) -> cast 316239 victim
