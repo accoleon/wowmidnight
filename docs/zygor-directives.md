@@ -306,6 +306,7 @@ returns the same record's `maxQuantity`.
 | `only if`, `complete`, `future` | `bot_condition` rows (owner `guide`, referenced by `only_cond`/`complete_cond`/`future`) (an OR of ANDs per step and role; a test the server cannot evaluate is kept as `unparsed`); an `only if` naming a class also locks the guide in `bot_guide_class` |
 | `sticky` | `sticky` column |
 | `noway` | `no_walk` column |
+| `walk` | `force_walk` column (0/1, after `no_walk`; the row's own line): do not skip this step because the character can fly |
 | `notravel` | `notravel` column |
 | `travelcfg`, `nohearth` | `travelcfg` column (`field=0` / `field=1` pairs; `nohearth` = `use_hearth=0`) |
 | `invehicle` | `in_vehicle` column |
