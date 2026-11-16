@@ -82,5 +82,46 @@ def test_summon_without_just_summoned_list_is_none():
     assert cg._cast_summon_hold(Data(s, {79551: [(28, 0, 42680, 0)]}), 5998) is None
 
 
+# Areatrigger 5998, Moonbrook center: a DB2 sphere of radius 20.
+AT = {"ID": 5998, "ShapeType": 0, "PosX": -11017.4, "PosY": 1478.5, "PosZ": 47.2, "Radius": 20.0,
+      "BoxLength": 0.0, "BoxWidth": 0.0, "BoxHeight": 0.0, "BoxYaw": 0.0}
+
+
+class CandData:
+    def __init__(self, objectives, scripted=(5998,)):
+        self._obj, self._scripted = objectives, set(scripted)
+
+    def objectives(self, quests):
+        return {q: self._obj[q] for q in quests if q in self._obj}
+
+    def creatures(self, ids):
+        return {i: {"name": "Shadowy Figure", "kc": (), "flags": 0, "spawned": False} for i in ids}
+
+    def scripted_ats(self):
+        return self._scripted
+
+    def areatriggers(self, map_id):
+        return [AT] if map_id == 0 else []
+
+
+def objective_row(x, y, n=1, quest=26297):
+    return {"source": "zygor", "guide": "Westfall", "order": 68, "action": "objective", "quest_id": quest,
+            "objective_index": n, "map_id": 0, "world_x": x, "world_y": y}
+
+
+def test_targetless_monster_credit_inside_scripted_areatrigger_is_a_candidate():
+    got = cg.event_candidates([objective_row(-11016.3, 1476.7)], CandData({26297: [(0, 42680)]}))
+    assert [(c["quest"], c["n"], c["why"]) for c in got] == [(26297, 1, "proxy")]
+
+
+@pytest.mark.parametrize("objectives,scripted,point", [
+    ({26297: [(0, 42680)]}, (5998,), (-10896.2, 1543.1)),    # the step point is outside the areatrigger
+    ({26297: [(0, 42680)]}, (), (-11016.3, 1476.7)),         # the areatrigger has no script
+    ({26297: [(1, 12345)]}, (5998,), (-11016.3, 1476.7)),    # an item objective: no event from a bare point
+])
+def test_targetless_step_outside_the_rule_is_not_a_candidate(objectives, scripted, point):
+    assert cg.event_candidates([objective_row(*point)], CandData(objectives, scripted)) == []
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
