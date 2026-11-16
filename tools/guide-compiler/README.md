@@ -227,6 +227,13 @@ binds them instead of emitting each line as its own row:
   ItemSparse.db2 (`collect Ragged Wolf-Hide Cloak##57541 |q 24492/2` -> 49755). A differently
   named item is the objective's source and stays. The compile prints the swaps (`collect
   line(s) took their objective's item`); without the world DB or `--dbc` the ids stay.
+* **A collect's count.** A `collect|loot|buy N <name>##<item>` line's leading count is the
+  row's `item_count` (an int; NULL when the line has none), written to `bot_guide_step.item_count`
+  with `--item-count-column` (like `--pet-action-column` and `--gossip-option-column`; `import-routes.sh`
+  passes each flag only when the target DB has the column). It is written on every such row, not only
+  when it differs from the quest objective's Amount: a source item (a `use` step's spell consumes
+  it) has no objective, so the line's count is the only number the bot has. A swapped item id keeps
+  the line's count. Without the flag `routes.sql` is unchanged.
 * **Point.** The action line's own `|goto` wins; otherwise it takes the `|goto` of the
   step's `|q` line.
 * **Completion.** A bound row's `complete` condition is the AND of

@@ -99,6 +99,13 @@ if [ "$do_compile" = 1 ]; then
     else
         echo "bot_guide_step.gossip_option_id is absent: compiling without it"
     fi
+    # Item 1021: `bot_guide_step.item_count` (Zygor's `collect N` count) only when the target DB has the column.
+    has_item_count="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='item_count';" 2>/dev/null || echo 0)"
+    if [ "$has_item_count" = 1 ]; then
+        npc_ids_flag+=(--item-count-column)
+    else
+        echo "bot_guide_step.item_count is absent: compiling without it"
+    fi
     echo "compiling guides..."
     "$repo/tools/guide-compiler/compile_guides.py" \
         ${npc_ids_flag[@]+"${npc_ids_flag[@]}"} \
