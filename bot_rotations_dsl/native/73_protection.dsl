@@ -10,8 +10,9 @@ out_of_melee_rotation 1
 include _shared/recovery.dsl
 include _shared/leaving_warrior.dsl
 
-# 1. Before the pull: Battle Shout 6673. No stance rule: Defensive Stance 386208 falls off within ~3 s
-#    of each cast (roadmap item 1034), so a rule for it recasts it all fight.
+# 1. Before the pull: Defensive Stance 386208 (lasts until cancelled; on self, its effects all target the
+#    caster), then Battle Shout 6673.
+when knows(386208) and not has_aura(386208) and ready(386208) -> cast 386208 self
 when knows(6673) and not has_aura(6673) and ready(6673) -> cast 6673
 
 # 2. Taunts: own target, off target, then Challenging Shout 1161 on three loose enemies.
