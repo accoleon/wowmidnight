@@ -559,13 +559,17 @@ client `AreaTrigger` (the source map):
 
 * enter: the target of the trigger whose target map is the instance; with several, the one whose source
   trigger is on the map the previous located row stands on, nearest to that row. `map_id` = the instance map.
+  The row is kept only when that source trigger lies within 40 yd (2D) of the previous located row, i.e. the
+  guide walked to the entrance portal; otherwise (a Group Finder queue: `Enter the Auchindoun Dungeon
+  |goto Auchindoun/1 |noway |c`) the line, its context and its leave line stay dropped as before. Without
+  `--db` every enter line is dropped.
 * rows inside with no point of their own (`use the Incense Burner`) take that entrance (`inherited`), and the
   location fallback keeps them on the instance map: a `quest_poi` or spawn on another map is never used for them.
 * leave: the target of the instance's own exit trigger (source map = the instance) onto the map the goto
   names, so arriving there is the completion. `no_walk` and the `|c` condition are unchanged.
 
-The entrance / exit row's `loc_source` is `manual` (the column is an enum; no new value). A row nothing
-resolves, or any of them without `--db`, is `unresolved`. The compile prints each placed row
+The entrance / exit row's `loc_source` is `manual` (the column is an enum; no new value). A kept leave row nothing
+resolves is `unresolved`. The compile prints each placed row
 (`instance transition: ...`) and `coverage.txt` lists them (`instance_transition:` lines, `UNRESOLVED` with
 the reason). A map-only goto on a name that is no instance and outside one (`Leave the Lost Isles |goto Durotar`)
 stays dropped, as does one with no `|noway` / `|c` (`Enter The Rookery Dungeon |goto The Rookery/5`).

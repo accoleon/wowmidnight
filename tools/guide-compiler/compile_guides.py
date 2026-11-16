@@ -3604,6 +3604,7 @@ def locate_records(records, uimap_index, librover, overrides):
 # zone), 'inherited' for the rows inside; a row nothing resolves is 'unresolved' and the fallback keeps it on
 # the instance map.
 
+ENTRANCE_PORTAL_YARDS = 40.0     # an Enter row stays only when the guide walked to the entrance trigger (2D)
 INSTANCE_TRANSITIONS = []        # (guide, order, kind, instance map, how, map, x, y) of every row the pass placed
 
 
@@ -3660,6 +3661,8 @@ def locate_instance_transitions(records, uimap_index, librover, overrides, targe
     at_pos = (uimap_index or {}).get("at_pos") or {}
     prev = {}               # (source, guide, faction) -> (map, x, y) of the last ordinary located row
     entrance = {}           # same key -> (instance map, x, y)
+    rejected = {}           # key -> the instance whose enter row was dropped (its context is cleared)
+    drop = set()
 
     def put(rec, map_id, x, y, how_src):
         rec.update({"map_id": map_id, "area_id": None, "world_x": round(x, 3), "world_y": round(y, 3),
@@ -3670,6 +3673,31 @@ def locate_instance_transitions(records, uimap_index, librover, overrides, targe
             continue
         key = (rec["source"], rec["guide"], rec.get("faction"))
         mg, inst = rec.get("map_goto"), rec.get("inside_map")
+        if key in rejected:
+            if inst == rejected[key]:
+                # the rest of a dropped enter's context compiles as it did before the context existed
+                rec.pop("inside_map", None)
+                if mg is not None:
+                    rec.pop("map_goto", None)
+                    drop.add(id(rec))
+                    del rejected[key]
+                    counts["dropped_leave"] += 1
+                continue
+            del rejected[key]
+        if mg is not None and mg["kind"] == "enter":
+            trig, how = pick_entrance(targets, at_pos, inst, prev.get(key)) if targets is not None else (None, "nodb")
+            dist = None
+            if trig is not None:
+                src, pv = at_pos.get(trig[0]), prev.get(key)
+                if src and pv and src[0] == pv[0]:
+                    dist = math.hypot(src[1] - pv[1], src[2] - pv[2])
+            if dist is None or dist > ENTRANCE_PORTAL_YARDS:
+                # the guide did not walk to the instance's portal (a Group Finder queue): no row, no context
+                drop.add(id(rec))
+                rejected[key] = inst
+                counts["enter_dropped"] += 1
+                continue
+            how = "%s, %.1f yd from the previous row" % (how, dist)
         if mg is None and (inst is None or rec.get("loc_source") is not None or rec.get("coords")):
             if rec.get("map_id") is not None and rec.get("world_x") is not None and rec.get("loc_source") in ("zone", "manual"):
                 prev[key] = (rec["map_id"], rec["world_x"], rec["world_y"])
@@ -3693,9 +3721,7 @@ def locate_instance_transitions(records, uimap_index, librover, overrides, targe
             rec["loc_source"] = "unresolved"
             counts["nodb"] += 1
             continue
-        if mg["kind"] == "enter":
-            trig, how = pick_entrance(targets, at_pos, inst, prev.get(key))
-        else:
+        if mg["kind"] != "enter":
             ui, _how = resolve_zone(mg["zone"], mg["map_hint"], rec["guide"], librover, overrides)
             dest = (uimap_index or {}).get("by_id", {}).get(ui, (None,))[0] if ui is not None else None
             trig, how = pick_exit(targets, at_pos, inst, dest, prev.get(key))
@@ -3714,6 +3740,8 @@ def locate_instance_transitions(records, uimap_index, librover, overrides, targe
             entrance[key] = (trig[1], trig[2], trig[3])
         else:
             entrance.pop(key, None)
+    if drop:
+        records[:] = [r for r in records if id(r) not in drop]
     return counts
 
 
@@ -5834,7 +5862,7 @@ def apply_locations(args, records, uimap_index):
         r.get("map_goto") for r in records) else None
     itrans = locate_instance_transitions(records, uimap_index, librover, overrides, targets)
     print("instance transitions:", ", ".join(f"{k}={itrans[k]}" for k in (
-        "enter", "inside", "inside_target", "leave", "enter_unresolved", "leave_unresolved", "inside_unresolved", "nodb")))
+        "enter", "inside", "inside_target", "leave", "enter_unresolved", "leave_unresolved", "inside_unresolved", "nodb", "enter_dropped", "dropped_leave")))
     for t in INSTANCE_TRANSITIONS:
         print("  instance transition: %s | step %s | %s map %s | %s | map %s x=%s y=%s" % t)
     unlocated, inherited, open_steps = inherit_locations(records)

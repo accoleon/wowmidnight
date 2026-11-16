@@ -47,6 +47,9 @@ LIBROVER = {"Westfall": {0: 52, 17: 55}}
 UIMAP = {"by_id": {52: (0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1000.0, 1000.0), 55: (0, 0.0, 0.0, 1.0, 1.0, 0.0, 0.0, 1000.0, 1000.0)},
          "by_uid_map": {}, "at_pos": AT_POS, "lfg_by_name": {"deadmines": 36}}
 
+_m, _wx, _wy = cg.uimap_world(UIMAP, 55, 24.67, 50.73)       # the portal row's world point
+AT_POS[78] = (0, _wx + 2.0, _wy + 1.0)                        # the Deadmines door trigger stands beside it
+
 
 @pytest.fixture(autouse=True)
 def instances():
@@ -73,12 +76,13 @@ def test_enter_line_is_kept_and_placed_at_the_entrance_trigger_target():
     assert (enter["map_id"], enter["world_x"], enter["world_y"]) == (36, -14.573, -385.475)
     assert enter["loc_source"] == "manual" and enter["no_walk"] == 1
     assert enter["instance_transition"]["trigger"] == 78      # the source trigger on the previous row's map
+    assert "yd from the previous row" in cg.INSTANCE_TRANSITIONS[0][4]
     assert counts["enter"] == 1
     assert by_raw(recs, "Enter the swirling portal")["map_id"] == 0     # the portal row is unchanged
 
 
 def test_enter_prefers_the_trigger_on_the_previous_rows_map_and_needs_one_to_the_map():
-    t = cg.pick_entrance(TARGETS, AT_POS, 36, (0, -11200.0, 1690.0))
+    t = cg.pick_entrance(TARGETS, AT_POS, 36, (0, _wx, _wy))
     assert t[0][0] == 78
     assert cg.pick_entrance(TARGETS, AT_POS, 36, (1, 0.0, 0.0))[0][0] == 9
     assert cg.pick_entrance(TARGETS, AT_POS, 999, None) == (None, "no_entrance_trigger")
@@ -106,16 +110,35 @@ def test_without_an_instance_name_or_context_a_map_only_goto_is_still_dropped():
     assert cg.parse_zygor_steps(G, body, None, None) == []
 
 
-def test_without_the_db_the_rows_are_unresolved_not_the_portal_point():
+def test_without_the_db_every_enter_line_is_dropped_and_the_rest_compiles_as_before():
     recs, counts = compile_body(targets=None)
-    enter = by_raw(recs, "Enter the Deadmines")
-    assert enter["loc_source"] == "unresolved" and enter.get("map_id") is None
-    assert counts["nodb"] == 2
+    assert not any(r.get("map_goto") or r.get("inside_map") for r in recs)
+    assert by_raw(recs, "use the Incense Burner").get("map_id") is None
+    assert counts["enter_dropped"] == 1
+
+
+def test_group_finder_enter_with_no_nearby_portal_row_is_dropped():
+    body = ("step\nUse the Group Finder for _Heroic Dungeons_:\nEnter the Deadmines |goto The Deadmines |noway |c\n"
+            "step\nkill Edwin VanCleef##639 |q 26320/2\nLeave the Deadmines |goto Westfall/17 |noway |c\n"
+            "step\nFollow the path |goto Westfall/17 34.89,55.30 < 10 |walk\n")
+    recs, counts = compile_body(body)
+    assert [r["raw"].split(" |")[0] for r in recs] == ["Use the Group Finder for _Heroic Dungeons_:",
+                                                       "kill Edwin VanCleef##639", "Follow the path"]
+    assert all("inside_map" not in r and "map_goto" not in r and "instance_transition" not in r for r in recs)
+    assert counts["enter_dropped"] == 1 and counts["dropped_leave"] == 1
+    assert recs[1].get("loc_source") is None and recs[0].get("map_id") is None
+
+
+def test_portal_row_far_from_the_trigger_drops_the_enter():
+    body = BODY.replace("24.67,50.73", "90.00,10.00")
+    recs, counts = compile_body(body)
+    assert counts["enter_dropped"] == 1 and not any(r.get("map_goto") for r in recs)
 
 
 def test_fallback_keeps_an_inside_row_on_the_instance_map():
-    recs, _ = compile_body(targets=None)
+    recs, _ = compile_body()
     use = by_raw(recs, "use the Incense Burner")
+    use.update(map_id=None, world_x=None, world_y=None, loc_source="unresolved")
     # the quest's only POI is on map 0 (the bug), a second one on the instance map 36 is acceptable
     pois = {26320: {-1: [(0, 0, -10509.0, 1045.0)]}}
     cg.fallback_locations(recs, {}, {}, pois)
@@ -139,10 +162,11 @@ def test_inside_kill_row_keeps_its_spawn_on_the_instance_map_else_the_entrance()
 
 
 def test_step_mates_of_the_entrance_row_do_not_inherit_it():
-    body = "step\nUse the Group Finder for _Heroic Dungeons_:\nEnter the Deadmines |goto The Deadmines |noway |c\n"
+    body = ("step\nEnter the swirling portal |goto Westfall/17 24.67,50.73 |n\nUse the Group Finder for _Heroic Dungeons_:\n"
+            "Enter the Deadmines |goto The Deadmines |noway |c\n")
     recs, _ = compile_body(body)
     assert by_raw(recs, "Enter the Deadmines")["map_id"] == 36
-    assert by_raw(recs, "Use the Group Finder").get("map_id") is None
+    assert by_raw(recs, "Use the Group Finder")["map_id"] == 0      # the portal row's point, as before
 
 
 def test_no_exit_trigger_leaves_the_row_unresolved_and_named():
