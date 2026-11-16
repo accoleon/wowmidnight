@@ -561,7 +561,7 @@ client `AreaTrigger` (the source map):
   trigger is on the map the previous located row stands on, nearest to that row. `map_id` = the instance map.
   The row is kept only when that source trigger lies within 40 yd (2D) of the previous located row, i.e. the
   guide walked to the entrance portal; otherwise (a Group Finder queue: `Enter the Auchindoun Dungeon
-  |goto Auchindoun/1 |noway |c`) the line, its context and its leave line stay dropped as before. Without
+  |goto Auchindoun/1 |noway |c`) the line, its context and its leave line stay dropped. Without
   `--db` every enter line is dropped.
 * rows inside with no point of their own (`use the Incense Burner`) take that entrance (`inherited`), and the
   location fallback keeps them on the instance map: a `quest_poi` or spawn on another map is never used for them.
