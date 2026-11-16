@@ -549,6 +549,32 @@ def parse_zygor_goto(s):
     }
 
 
+# Item 1069: a goto that names a map and no coordinate (`|goto The Deadmines`, `|goto Westfall/17`) on a
+# transition line (`|noway` or `|c`: the guide expects a portal / teleport to carry the bot).
+ZYP_GOTO_MAP_ONLY_RE = re.compile(r"\|goto\s+([^|<]+?)\s*(?:<\s*\d+(?:\.\d+)?\s*)?(?=\||$)")
+ZYP_TRANSITION_TAG_RE = re.compile(r"\|(?:noway|c)(?=\s|\||$)")
+# normalised instance name (`_norm_lfg_name`) -> instance map id; `set_map_goto_instances` fills it from the
+# client's finder table, so a parse with no index (the tests) keeps every map-only goto dropped.
+MAP_GOTO_INSTANCES = {}
+
+
+def set_map_goto_instances(uimap_index):
+    MAP_GOTO_INSTANCES.clear()
+    MAP_GOTO_INSTANCES.update((uimap_index or {}).get("lfg_by_name") or {})
+
+
+def parse_zygor_goto_map_only(s):
+    """`{zone, map_hint}` of a transition line's `|goto <map>[/<floor>]` that carries no x,y, or None."""
+    if ZYP_GOTO_RE.search(s) or not ZYP_TRANSITION_TAG_RE.search(s):
+        return None
+    gm = ZYP_GOTO_MAP_ONLY_RE.search(s)
+    if not gm:
+        return None
+    name = gm.group(1).strip()
+    hint = re.search(r"/(\d+)\s*$", name)
+    return {"zone": name.split("/")[0].strip(), "map_hint": int(hint.group(1)) if hint else None}
+
+
 def parse_zygor_block(lines):
     """`(pairs, first_goto, q_goto)`: what the lines of one `step` block share.
 
@@ -1344,6 +1370,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
     label_order = {}
     label_steps = {}     # label -> every step order carrying it, ascending (Zygor's Guide.lua steplabels)
     block_jumps, block_rows = {}, {}     # item 861: per step order, its `|next` jumps and its compiled rows
+    inside = None        # item 1069: the instance map a map-only `|goto <instance>` line entered, until the leave line
     for line_i, raw in enumerate(body.splitlines()):
         s = raw.strip()
         if s == "step":
@@ -1495,6 +1522,18 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             if verb in ("accept", "turnin", "turn-in") and hash_id:
                 qid = hash_id
             coords = parse_zygor_goto(s)
+            # Item 1069: a transition line naming only a map. Entering an instance by name (`Enter the Deadmines
+            # |goto The Deadmines |noway |c`) or, inside one, any such line (`Leave the Deadmines |goto Westfall/17
+            # |noway |c`) is kept as a row; locate_instance_transitions gives it the entrance / exit point.
+            map_goto = None
+            if coords is None and action == "objective":
+                mg = parse_zygor_goto_map_only(s)
+                if mg:
+                    inst = MAP_GOTO_INSTANCES.get(_norm_lfg_name(mg["zone"]))
+                    if inside is None and inst is not None:
+                        map_goto = dict(mg, kind="enter", instance_map=inst)
+                    elif inside is not None and inst != inside:
+                        map_goto = dict(mg, kind="leave", instance_map=inside)
 
             gameobject_id = None
             gameobject_name = None
@@ -1662,7 +1701,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 stats["ding_steps"] += 1
             # Drop pure-prose "objective" steps that carry no quest, target or map.
             # A `click` step is never dropped here: its object is its target.
-            if action == "objective" and not (qid or coords or rec["npc_id"]):
+            if action == "objective" and not (qid or coords or rec["npc_id"] or map_goto):
                 continue
             if qid is None and verb not in ("accept", "turnin", "turn-in") and not bound:
                 # Item 505: `|q 60917` with no objective index still names the quest. Filled
@@ -1716,6 +1755,19 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             if or_accept and action == "accept":
                 rec["accept_or"] = 1
                 stats["accept_or_rows"] += 1
+            # Item 1069: the instance context. A row with a zone point of its own (outside the instance's name)
+            # ends it; every other row inside it carries `inside_map` (a field, not a column).
+            if (inside is not None and rec.get("coords") and map_goto is None
+                    and MAP_GOTO_INSTANCES.get(_norm_lfg_name(rec["coords"]["zone"])) != inside):
+                inside = None
+            if map_goto is not None:
+                rec["map_goto"] = map_goto
+                stats["map_goto_" + map_goto["kind"]] += 1
+                rec["inside_map"] = map_goto["instance_map"]
+                inside = map_goto["instance_map"] if map_goto["kind"] == "enter" else None
+            elif inside is not None and action not in ("accept", "turnin"):
+                # (a quest giver / ender keeps the npc fallback of its own spawns)
+                rec["inside_map"] = inside
             records.append(rec)
         block_recs = records[block_start:]
         # Item 890: the `talk <vendor>` line of a buy block only opens the vendor window, which the
@@ -2003,7 +2055,16 @@ def load_uimap_index(dbc_dir):
             if current is None or difficulty < current[1]:
                 lfg_by_id[int(row_id)] = (mapid, difficulty)
 
-    return {"by_name": dict(by_name), "by_id": by_id,
+    # Item 1069: where each client AreaTrigger stands, `id -> (ContinentID, x, y)`: the source map of a
+    # world `areatrigger_teleport` row (the world table keeps only its target).
+    at_pos = {}
+    try:
+        for row in wowdb2.open_table("AreaTrigger").records:
+            at_pos[int(row["ID"])] = (int(row["ContinentID"]), float(row["PosX"]), float(row["PosY"]))
+    except (OSError, KeyError):
+        at_pos = {}
+
+    return {"by_name": dict(by_name), "by_id": by_id, "at_pos": at_pos,
             # Item 798: the UiMap's Type (5 = Micro: a cave / building floor such as Jangolode Mine).
             "type_by_id": {uid: int(row.get("Type") or 0) for uid, row in ui_map.by_id.items()},
             "by_uid_map": by_uid_map,
@@ -2579,6 +2640,11 @@ def coverage_report(db_cmd, records, out_path):
                  f"{len(flag_names)} distinct (name, map)"
                  + (": " + ", ".join(flag_names[:20]) + (" …" if len(flag_names) > 20 else "")
                     if flag_names else ""))
+    # Item 1069: the instance entrance / exit rows and the rows inside, as the compiler placed them.
+    lines.append("instance transitions (guide | step | kind | instance map | how | map x y): "
+                 f"{len(INSTANCE_TRANSITIONS)} row(s)")
+    for t in INSTANCE_TRANSITIONS:
+        lines.append("instance_transition:%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s" % t)
     text = "\n".join(lines) + "\n"
     atomic_write(out_path, text)
     return text
@@ -2705,6 +2771,7 @@ def main():
     # to. Only the dungeon half needs it.
     # Item 505: the leveling steps need it too (zone/floor -> UiMap -> world position).
     uimap_index = load_uimap_index(args.dbc) if args.source != "rxp" else None
+    set_map_goto_instances(uimap_index)
     if args.source != "rxp":
         print("uimap index:", f"{len(uimap_index['by_id'])} UiMap assignment(s), "
               f"{len(uimap_index['by_name'])} named map(s)" if uimap_index
@@ -3522,6 +3589,134 @@ def locate_records(records, uimap_index, librover, overrides):
     return counts, unresolved, used
 
 
+# --- Roadmap item 1069: instance entrance / exit by areatrigger_teleport ---------------------------------
+#
+# A guide enters an instance with a map-only goto (`Enter the Deadmines |goto The Deadmines |noway |c`) and
+# leaves with one (`Leave the Deadmines |goto Westfall/17 |noway |c`). The parser keeps both as rows
+# (`map_goto`) and every row between them as `inside_map`; this pass places them:
+#   enter  the `world_safe_locs` target of the areatrigger_teleport whose target map is the instance; several
+#          -> the one whose source trigger (client AreaTrigger) is on the map the previous located row stands
+#          on, nearest to that row
+#   leave  the target of the instance's own exit trigger (source map = the instance) onto the destination map
+#          the goto names, so arriving on that map is the completion
+#   inside a row with no point of its own takes the entrance
+# loc_source reuses the schema's enum: 'manual' for the entrance / exit (a rule-placed point, no LibRover
+# zone), 'inherited' for the rows inside; a row nothing resolves is 'unresolved' and the fallback keeps it on
+# the instance map.
+
+INSTANCE_TRANSITIONS = []        # (guide, order, kind, instance map, how, map, x, y) of every row the pass placed
+
+
+def load_teleport_targets(db_cmd):
+    """`[(areatrigger id, target map, x, y)]` of every areatrigger_teleport, or None when the DB is unreadable."""
+    rows = _db_rows(db_cmd, "SELECT t.ID, s.MapID, s.LocX, s.LocY FROM areatrigger_teleport t "
+                            "JOIN world_safe_locs s ON s.ID = t.PortLocID ORDER BY t.ID;", 4)
+    if rows is None:
+        return None
+    out = []
+    for a, m, x, y in rows:
+        try:
+            out.append((int(a), int(m), float(x), float(y)))
+        except ValueError:
+            continue
+    return out
+
+
+def _nearest(cands, ref, pos):
+    """The candidate `(id, map, x, y)` nearest `ref` `(x, y)` by `pos(c)`, else the lowest id."""
+    if ref is None:
+        return min(cands)
+    return min(cands, key=lambda c: (math.hypot(pos(c)[0] - ref[0], pos(c)[1] - ref[1]), c))
+
+
+def pick_entrance(targets, at_pos, instance_map, prev):
+    """`(trigger, how)` entering `instance_map` from `prev` `(map, x, y)` (the previous located row) or `(None, why)`."""
+    cands = [t for t in targets if t[1] == instance_map and (at_pos.get(t[0]) or (None,))[0] != instance_map]
+    if not cands:
+        return None, "no_entrance_trigger"
+    on_prev = [t for t in cands if prev and (at_pos.get(t[0]) or (None,))[0] == prev[0]]
+    if on_prev:
+        return _nearest(on_prev, (prev[1], prev[2]), lambda c: at_pos[c[0]][1:]), "source_map" if len(cands) > 1 else "only"
+    return min(cands), "lowest_id" if len(cands) > 1 else "only"
+
+
+def pick_exit(targets, at_pos, instance_map, dest_map, prev):
+    """`(trigger, how)` leaving `instance_map` for `dest_map` (None: any) near `prev` `(map, x, y)`, or `(None, why)`."""
+    cands = [t for t in targets if (at_pos.get(t[0]) or (None,))[0] == instance_map and t[1] != instance_map
+             and (dest_map is None or t[1] == dest_map)]
+    if not cands:
+        return None, "no_exit_trigger"
+    near = (prev[1], prev[2]) if prev and (dest_map is None or prev[0] == dest_map) else None
+    return _nearest(cands, near, lambda c: c[2:]), ("nearest" if near and len(cands) > 1 else "only" if len(cands) == 1 else "lowest_id")
+
+
+def locate_instance_transitions(records, uimap_index, librover, overrides, targets):
+    """Place the rows `parse_zygor_steps` marked `map_goto` / `inside_map` (module note above); returns a Counter.
+
+    Runs before `inherit_locations` so the entrance row is not given the portal row's point. `targets` is
+    `load_teleport_targets`' list, or None (then these rows are 'unresolved' and nothing is placed)."""
+    counts = Counter()
+    del INSTANCE_TRANSITIONS[:]
+    at_pos = (uimap_index or {}).get("at_pos") or {}
+    prev = {}               # (source, guide, faction) -> (map, x, y) of the last ordinary located row
+    entrance = {}           # same key -> (instance map, x, y)
+
+    def put(rec, map_id, x, y, how_src):
+        rec.update({"map_id": map_id, "area_id": None, "world_x": round(x, 3), "world_y": round(y, 3),
+                    "floor": 0, "loc_source": how_src, "loc_uimap": None})
+
+    for rec in records:
+        if not is_leveling_step(rec):
+            continue
+        key = (rec["source"], rec["guide"], rec.get("faction"))
+        mg, inst = rec.get("map_goto"), rec.get("inside_map")
+        if mg is None and (inst is None or rec.get("loc_source") is not None or rec.get("coords")):
+            if rec.get("map_id") is not None and rec.get("world_x") is not None and rec.get("loc_source") in ("zone", "manual"):
+                prev[key] = (rec["map_id"], rec["world_x"], rec["world_y"])
+            continue
+        if mg is None:         # inside the instance, no point of its own: the entrance
+            ent = entrance.get(key)
+            if ent is not None and ent[0] == inst and (rec.get("npc_id") or rec.get("gameobject_id")):
+                # a row with a target keeps the npc fallback (its spawn on the instance map); the entrance
+                # is what the fallback uses when that finds nothing on the map
+                rec["inside_entrance"] = list(ent)
+                counts["inside_target"] += 1
+            elif ent is not None and ent[0] == inst:
+                put(rec, ent[0], ent[1], ent[2], "inherited")
+                counts["inside"] += 1
+                INSTANCE_TRANSITIONS.append((rec["guide"], rec["order"], "inside", inst, "entrance", *ent))
+            else:
+                rec["loc_source"] = "unresolved"
+                counts["inside_unresolved"] += 1
+            continue
+        if targets is None:
+            rec["loc_source"] = "unresolved"
+            counts["nodb"] += 1
+            continue
+        if mg["kind"] == "enter":
+            trig, how = pick_entrance(targets, at_pos, inst, prev.get(key))
+        else:
+            ui, _how = resolve_zone(mg["zone"], mg["map_hint"], rec["guide"], librover, overrides)
+            dest = (uimap_index or {}).get("by_id", {}).get(ui, (None,))[0] if ui is not None else None
+            trig, how = pick_exit(targets, at_pos, inst, dest, prev.get(key))
+        if trig is None:
+            rec["loc_source"] = "unresolved"
+            rec["instance_transition_unresolved"] = how
+            counts[mg["kind"] + "_unresolved"] += 1
+            INSTANCE_TRANSITIONS.append((rec["guide"], rec["order"], mg["kind"], inst, "UNRESOLVED " + how, None, None, None))
+            continue
+        put(rec, trig[1], trig[2], trig[3], "manual")
+        rec["instance_transition"] = {"kind": mg["kind"], "instance_map": inst, "trigger": trig[0], "how": how}
+        counts[mg["kind"]] += 1
+        INSTANCE_TRANSITIONS.append((rec["guide"], rec["order"], mg["kind"], inst, "areatrigger %d (%s)" % (trig[0], how),
+                                    trig[1], trig[2], trig[3]))
+        if mg["kind"] == "enter":
+            entrance[key] = (trig[1], trig[2], trig[3])
+        else:
+            entrance.pop(key, None)
+    return counts
+
+
 HUNT_DEDUPE_YARDS = 30.0
 HUNT_SPAWN_RADIUS = 150.0
 HUNT_SPAWN_LINK = 40.0
@@ -3636,7 +3831,9 @@ def inherit_locations(records):
     """
     donors = {}
     for rec in records:
-        if is_leveling_step(rec) and rec.get("loc_source") in ("zone", "manual", "npc"):
+        # (item 1069: an instance entrance / exit row is nobody's donor - its step-mates are not at the instance)
+        if (is_leveling_step(rec) and rec.get("loc_source") in ("zone", "manual", "npc")
+                and not rec.get("instance_transition")):
             donors.setdefault((rec["source"], rec["guide"], rec.get("faction"), rec["order"]), rec)
     inherited = unlocated = 0
     open_steps = set()
@@ -5044,7 +5241,12 @@ def fallback_locations(records, givers, creature_spawns, pois, auto_complete=fro
         ids = [rec["npc_id"]] if rec.get("npc_id") else []
         if not any(creature_spawns.get(i) for i in ids) and quest and rec.get("action") in ("accept", "turnin"):
             ids = sorted((givers.get(quest) or {}).get("S" if rec["action"] == "accept" else "E", ()))
-        place, how = _pick_spawn([s for i in ids for s in creature_spawns.get(i, ())], anchor), "npc"
+        # Item 1069: a row inside an instance the guide entered stays on that map - no spawn or POI of another map.
+        ctx = rec.get("inside_map")
+        if ctx is not None:
+            anchor = (ctx, 0.0, 0.0) if anchor is None or anchor[0] != ctx else anchor
+        place, how = _pick_spawn([s for i in ids for s in creature_spawns.get(i, ()) if ctx is None or s[0] == ctx],
+                                 anchor), "npc"
         if place is None and quest:
             obj = rec.get("objective_index")
             cands = []
@@ -5053,8 +5255,10 @@ def fallback_locations(records, givers, creature_spawns, pois, auto_complete=fro
                 if cands:
                     break
             on_map = [c for c in cands if anchor and c[1] == anchor[0]]
-            pick = (on_map or sorted(cands))[0] if cands else None
+            pick = ((on_map if ctx is not None else on_map or sorted(cands))[:1] or [None])[0] if cands else None
             place, how = (pick[1:] if pick else None), "poi"
+        if place is None and ctx is not None and rec.get("inside_entrance"):
+            place, how = tuple(rec["inside_entrance"]), "inherited"
         if place is None:
             rec["loc_source"] = how = "stand"
         else:
@@ -5625,6 +5829,14 @@ def apply_locations(args, records, uimap_index):
     librover = load_librover(args.client)
     overrides = load_zone_overrides()
     counts, unresolved, used = locate_records(records, uimap_index, librover, overrides)
+    # Item 1069: the instance entrance / exit rows, before inheritance gives them the portal row's point.
+    targets = load_teleport_targets(args.db) if getattr(args, "db_given", False) and any(
+        r.get("map_goto") for r in records) else None
+    itrans = locate_instance_transitions(records, uimap_index, librover, overrides, targets)
+    print("instance transitions:", ", ".join(f"{k}={itrans[k]}" for k in (
+        "enter", "inside", "inside_target", "leave", "enter_unresolved", "leave_unresolved", "inside_unresolved", "nodb")))
+    for t in INSTANCE_TRANSITIONS:
+        print("  instance transition: %s | step %s | %s map %s | %s | map %s x=%s y=%s" % t)
     unlocated, inherited, open_steps = inherit_locations(records)
     fallback = Counter()
     if getattr(args, "db_given", False):
