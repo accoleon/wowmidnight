@@ -6315,9 +6315,18 @@ def event_candidates(records, data):
             why = "no_objectives"
         elif n is not None and n <= len(ol) and ol[n - 1][0] in EVENT_OBJECTIVE_TYPES:
             typ, oid = ol[n - 1]
+            at_only = False
             if not (t_npc or t_go or t_item):
-                continue            # the step names nothing the objective could be compared with
-            if typ in (0, 3):
+                # the step names nothing the objective could be compared with, unless its point lies inside a scripted areatrigger
+                pt = _step_point({"step": every, "rows": rows})
+                if typ not in (0, 3) or pt is None or not any(
+                        at["ID"] in data.scripted_ats() and at_contains(at, pt[1], pt[2])
+                        for at in data.areatriggers(pt[0])):
+                    continue
+                at_only = True
+            if at_only:
+                ok = False          # no target at all: the scripted areatrigger is the event
+            elif typ in (0, 3):
                 # the named creature is the objective's, credits it (KillCredit) or is a same-named variant
                 oname = creat.get(oid, {}).get("name")
                 ok = (oid in t_npc or any(oid in creat.get(c, {}).get("kc", ()) for c in t_npc)
