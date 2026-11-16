@@ -6158,7 +6158,7 @@ class EventData:
         if "_spells" not in self._tmpl:
             spells = defaultdict(list)
             for r in self.table("SpellEffect").records:
-                if r["Effect"] in (16, 28, 64, 90, 134):
+                if r["Effect"] in (16, 28, 64, 90, 134, 140):
                     spells[r["SpellID"]].append((r["Effect"], r["EffectAura"], r["EffectMiscValue1"], r["EffectTriggerSpell"]))
             self._tmpl["_spells"] = spells
         return self._tmpl["_spells"]
@@ -6360,6 +6360,42 @@ def _cpp_hold(res):
     return ms, "cpp", ref, ""
 
 
+def _summon_hold(data, spell, depth=0):
+    """((ms, src, ref, why)|None, vehicle) of the creatures `spell` summons (effect 28), following its trigger-spell
+    effects (64 TRIGGER_SPELL, 140 FORCE_CAST) to a bounded depth; the hold is the creature's smart rows on its start events."""
+    hold, vehicle = None, False
+    for eff, _a, misc, trig in data.spell_table().get(spell, ()):
+        if eff == 28 and misc > 0:
+            info = data.creatures([misc]).get(misc)
+            if info and info["vehicle"]:
+                vehicle = True
+            got = smart_hold(data, misc, 0, EVENT_START_EVENTS)
+            if hold is None or got[1] != "none" or hold[1] == "none":
+                hold = got
+        elif eff in (64, 140) and trig and depth < 3:
+            got, veh = _summon_hold(data, trig, depth + 1)
+            vehicle = vehicle or veh
+            if got is not None and (hold is None or got[1] != "none" or hold[1] == "none"):
+                hold = got
+    return hold, vehicle
+
+
+def _cast_summon_hold(data, at_id):
+    """The hold of the scene an areatrigger's smart rows start by casting a spell (CAST 11, SELF_CAST 85, CROSS_CAST 86,
+    INVOKER_CAST 134) that summons a creature, the spell named in the ref; None when no cast spell summons one."""
+    best = None
+    for _id, _ev, _p1, act, a1, _a2 in data.smart(at_id, 2):
+        if act not in (11, 85, 86, 134) or a1 <= 0:
+            continue
+        got, _veh = _summon_hold(data, a1)
+        if got is None or got[1] == "none":
+            continue
+        got = (got[0], got[1], "%s via spell %d" % (got[2], a1), got[3])
+        if best is None or best[1] == "unresolved" or (got[1] != "unresolved" and (got[0] or 0) >= (best[0] or 0)):
+            best = got
+    return best
+
+
 def resolve_event(data, cand, creat):
     """The scripted-event fields of one candidate, or None when the credit is a direct spell (not an event)."""
     quest, n, objective = cand["quest"], cand["n"], cand["objective"]
@@ -6388,12 +6424,11 @@ def resolve_event(data, cand, creat):
         for sp in spells:
             for eff, _a, misc, _t in data.spell_table().get(sp, ()):
                 if eff == 28 and misc > 0:
-                    info = data.creatures([misc]).get(misc)
-                    if info and info["vehicle"]:
-                        vehicle = True
-                    got = smart_hold(data, misc, 0, EVENT_START_EVENTS)
-                    if got[1] != "none" or hold[1] == "none":
+                    got, veh = _summon_hold(data, sp)
+                    vehicle = vehicle or veh
+                    if got is not None and (got[1] != "none" or hold[1] == "none"):
                         hold = got
+                    break
     elif talk:
         npc = talk[0]["npc_id"]
         ev["event_trigger"] = "talk:%d" % npc
@@ -6420,6 +6455,10 @@ def resolve_event(data, cand, creat):
             if hold[1] in ("none", "unresolved"):
                 got = smart_hold(data, at_id, 2, (46, 0, 1))
                 if got[1] not in ("none", "unresolved") or hold[1] == "none":
+                    hold = got
+            if hold[1] == "none":       # the rows cast a spell that summons the creature whose JUST_SUMMONED list is the scene
+                got = _cast_summon_hold(data, at_id)
+                if got is not None:
                     hold = got
             if hold[1] != "none":
                 break

@@ -661,7 +661,10 @@ records plus `event_ref`, the place the hold was read:
   tested in 2D the way `Position::IsWithinBox` does, and that has `areatrigger_scripts` or SmartAI source_type 2
   rows); `unknown` when none applies.
 * `event_hold_ms` + `event_hold_src`: `smartai` (the timed action list the trigger's smart rows start, delays
-  `event_param1` summed, nested lists added; a random list is unresolved), `conversation` (a smart
+  `event_param1` summed, nested lists added; a random list is unresolved; an areatrigger whose own rows hold no
+  scene follows the spell its smart rows cast - CAST 11, SELF_CAST 85, CROSS_CAST 86, INVOKER_CAST 134 - through
+  `TRIGGER_SPELL` 64 / `FORCE_CAST` 140 effects to the effect-28 summon and takes the summoned creature's
+  JUST_SUMMONED timed list, ref `smartlist:<id> via spell <id>`), `conversation` (a smart
   `CREATE_CONVERSATION`: `conversation_template` -> the `ConversationLine` chain, each line its
   `BroadcastTextDuration` + `AdditionalDuration`), `cpp` (the named script: from the hook the trigger reaches -
   an areatrigger's `OnTrigger` -> the `->AI()->SetGUID/DoAction/SetData` it calls on the creature whose
