@@ -18,6 +18,10 @@ when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast tau
 # Ranged opener and gap closer: Charge 100 (SpellRange 95: 8-25 yd, off the global cooldown),
 # the SimulationCraft/Hekili `charge,if=time<=0.5|movement.distance>8`; no in_combat gate, so it is the pull.
 when victim and knows(100) and target_distance > 8 and target_distance <= 25 and ready(100) -> cast 100 victim
+# Gap closer past Charge's reach: Heroic Leap 6544 (SpellRange 94: 8-40 yd), the SimulationCraft
+# `heroic_leap,if=movement.distance>25`. The core sets the leap's destination to the victim's
+# position (Spell::InitExplicitTargets), and Heroic Leap (Damage) 52174 hits it on landing.
+when victim and knows(6544) and target_distance > 25 and target_distance <= 40 and ready(6544) -> cast 6544 victim
 when knows(6552) and self_level >= 7 and ready(6552) and victim and in_combat and interruptible_caster -> cast 6552 victim
 # step 1: 184364 Enraged Regeneration
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
