@@ -1726,6 +1726,10 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             elif havebuff:
                 extra_complete = list(extra_complete) + havebuff
                 stats["havebuff_rows"] += 1
+            item_count = item_count_slot(s) if rec.get("item_id") else None
+            if item_count is not None:
+                rec["item_count"] = item_count
+                stats["item_count_rows"] += 1
             pet_action = pet_action_slot(s)
             if pet_action is not None:
                 rec["pet_action"] = pet_action
@@ -2665,6 +2669,8 @@ def main():
                          "command line it also runs the world passes: location fallback, respawn, scripted "
                          "events and tc-probe's checks (event gates, dead targets, phase findings)")
     ap.add_argument("--sql", action="store_true", help="also emit routes.sql")
+    ap.add_argument("--item-count-column", action="store_true",
+                    help="routes.sql also writes bot_guide_step.item_count (item 1021; needs the column's migration)")
     ap.add_argument("--pet-action-column", action="store_true",
                     help="routes.sql also writes bot_guide_step.pet_action (item 934; needs the column's migration)")
     ap.add_argument("--gossip-option-column", action="store_true",
@@ -4016,6 +4022,18 @@ def step_havebuffs(lines):
                 m = ZYP_QOBJ_RE.search(ln) or ZYP_BARE_Q_RE.search(ln)
                 quest = int(m.group(1)) if m else None
     return conds, quest
+
+
+ITEM_COUNT_RE = re.compile(r"^(?:collect|loot|buy)\s+(\d+)\s+[^|]*?##\d+", re.IGNORECASE)
+
+
+def item_count_slot(line):
+    """Zygor's leading count on a `collect|loot|buy N <name>##<item>` line, or None (no count).
+
+    The count belongs to the line's first `##<item>`, which is the row's item (a swapped id keeps the
+    count: `fix_collect_line` replaces only the id)."""
+    m = ITEM_COUNT_RE.match(line.strip())
+    return int(m.group(1)) if m and int(m.group(1)) > 0 else None
 
 
 def pet_action_slot(line):
@@ -6882,10 +6900,17 @@ def route_copy_census(records):
 
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
-    global NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN
+    global NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, ITEM_COUNT_COLUMN
     NPC_IDS_COLUMN = bool(getattr(args, "npc_ids_column", False))
     PET_ACTION_COLUMN = bool(getattr(args, "pet_action_column", False))
     GOSSIP_OPTION_COLUMN = bool(getattr(args, "gossip_option_column", False))
+    ITEM_COUNT_COLUMN = bool(getattr(args, "item_count_column", False))
+    if not ITEM_COUNT_COLUMN:
+        # Without the flag the outputs (routes.jsonl, summary.json) stay what they were before the count.
+        for r in records:
+            r.pop("item_count", None)
+        if stats is not None:
+            stats.pop("item_count_rows", None)
     if args.source != "rxp":
         report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
@@ -7049,6 +7074,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         print("item 934:", f"{stats['havebuff_rows']} row(s) completed by a `|havebuff` aura,",
               f"{stats['pet_action_rows']} row(s) with a `|petaction N` slot,",
               f"{stats['use_havebuff_linked']} `use` row(s) linked to their step's `|havebuff` aura (item 1054)")
+        if ITEM_COUNT_COLUMN:
+            print("item 1021:", f"{stats['item_count_rows']} collect|loot|buy row(s) with Zygor's count (item_count)")
         gossip_rows = sum(1 for r in records if r.get("gossip_option_id") is not None)
         print("item 761:", f"{gossip_rows} row(s) with a gossip_option_id (Zygor's `|gossip N`),",
               f"{stats['gossip_tags']} `|gossip` tag(s), {stats['gossip_multi_steps']} step(s) naming more than one")
@@ -7479,6 +7506,7 @@ def guide_valid_rows(records, taken, emitted):
     return rows, sql
 
 
+ITEM_COUNT_COLUMN = False   # item 1021: routes.sql writes bot_guide_step.item_count
 PET_ACTION_COLUMN = False   # item 934: routes.sql writes bot_guide_step.pet_action
 GOSSIP_OPTION_COLUMN = False   # item 761: routes.sql writes bot_guide_step.gossip_option_id
 NPC_IDS_COLUMN = False   # item 916: routes.sql writes bot_guide_step.npc_ids (the migration lands in phase 2)
@@ -7509,7 +7537,7 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     # Item 861: the jumps' conditions, same table and ids (their rows live in routes_jumps.sql).
     cond_sql += jump_conditions(records, taken, emitted)
     for i, r in enumerate(records):
-        yield step_insert_sql(i, r, NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN)
+        yield step_insert_sql(i, r, NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, ITEM_COUNT_COLUMN)
     yield from cond_sql
     # Item 743: each guide's own `condition_valid`, by id (shared `taken`/`emitted`: no id collides with a step's).
     yield "TRUNCATE TABLE bot_guide_valid;\n"
@@ -7568,7 +7596,8 @@ def points_sql_lines(records):
                    % (i, p["idx"], p["map_id"], sqlq(p["x"]), sqlq(p["y"]), sqlq(p["z"]), sqlq(p["source"])))
 
 
-def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_option_column=None):
+def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_option_column=None,
+                    item_count_column=None):
     """One `bot_guide_step` INSERT.
 
     A leveling row (no `instance_map`) also carries item 505's resolved place - `map_id`,
@@ -7632,6 +7661,10 @@ def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_op
         cols += ",gossip_option_id"
         fmt += ",%s"
         vals += (sqlq(r.get("gossip_option_id")),)
+    if item_count_column and r.get("instance_map") is None:
+        cols += ",item_count"
+        fmt += ",%s"
+        vals += (sqlq(r.get("item_count")),)
     return "INSERT INTO bot_guide_step (%s) VALUES (%s);\n" % (cols, fmt % vals)
 
 
