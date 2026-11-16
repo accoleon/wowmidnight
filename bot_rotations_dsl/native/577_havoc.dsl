@@ -51,6 +51,10 @@ when knows(232893) and ready(232893) and victim and in_combat and target_distanc
 # Demon's Bite (344859): the fury builder below Felblade - fury does not regenerate in combat, and
 #    Felblade alone cannot keep the spenders fed. The rule casts the button spell 344859, which
 #    triggers the Havoc damage spell 162243; a direct 162243 cast is accepted and deals no damage.
-when knows(344859) and ready(344859) and victim and in_combat and target_distance <= 5 -> cast 344859 victim
+#    Once the bot has Demon Blades (203555, a Havoc specialization spell) the core refuses 162243
+#    SPELL_FAILED_CASTER_AURASTATE (SpellAuraRestrictions ExcludeCasterAuraSpell=203555): Demon
+#    Blades replaces the button with a melee-swing proc (203796, damage and fury), so the builders
+#    are then auto-attacks, Felblade and Immolation Aura.
+when knows(344859) and not has_aura(203555) and ready(344859) and victim and in_combat and target_distance <= 5 -> cast 344859 victim
 # 10. Throw Glaive (185123, 25 fury) only to pull from range: the victim out of melee reach.
 when knows(185123) and ready(185123) and victim and in_combat and target_distance > 5 and target_distance <= 30 and self_power >= 25 -> cast 185123 victim
