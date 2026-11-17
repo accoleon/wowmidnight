@@ -5973,7 +5973,7 @@ def report_condition_names(args):
 # data. A step with a `|q Q/N` goal is a candidate when the credit is a PROXY: the quest has no objectives, or
 # objective N's ObjectID is not any target the step names. Each candidate then resolves, at compile time and
 # from the world DB, the client DB2s and the C++ scripts (nothing committed as a table):
-#   event_trigger   use:<item> | areatrigger:<id> | talk:<npc> | click:<go> | unknown
+#   event_trigger   use:<item> | areatrigger:<id> | at_spawn:<SpawnId> | talk:<npc> | click:<go> | unknown
 #   event_hold_ms   how long the scene runs before the bot may act, event_hold_src where that came from
 #                   (smartai | conversation | cpp | none | unresolved)
 #   event_end       vehicle_exit | targets_attackable | credit
@@ -6255,6 +6255,11 @@ def cpp_hold_for_at(index, script_name, creature_script, credit_ids=()):
     hook = cpp_method_body(text, span, "OnTrigger")
     if hook is None:
         return None, "", "no OnTrigger"
+    return _cpp_follow_creature_ai(index, rel, text, hook, creature_script, credit_ids)
+
+
+def _cpp_follow_creature_ai(index, rel, text, hook, creature_script, credit_ids):
+    """(ms|None, ref, why): the creature AI methods the hook body at `hook` (lo, hi) calls -> their event chain."""
     body = text[hook[0]:hook[1]]
     names = list(dict.fromkeys(re.findall(r"->AI\(\)->(\w+)\(", body) + re.findall(r"->(SetGUID|DoAction|SetData)\(", body)))
     cls = None
@@ -6283,6 +6288,74 @@ def cpp_hold_for_at(index, script_name, creature_script, credit_ids=()):
         return None, good[0][1], "%d classes define a matching entry; the creature is not named by entry" % len(good)
     # no class schedules an event from the hook: the script acts at once (a cast, a credit) - no scene to hold
     return fail or (0, "%s:%d" % (rel, cpp_line(text, hook[0])), "")
+
+
+CPP_AT_AI_HOOKS = ("OnUnitEnter", "OnInitialize", "OnCreate")
+_CPP_CONV_RE = re.compile(r"\bConversation::CreateConversation\s*\(")
+
+
+def cpp_enum_value(text, ident):
+    """The integer an identifier is (a literal, or the enum constant `ident = N` in `text`), or None."""
+    words = re.findall(r"\w+", ident)
+    ident = words[-1] if words else ""
+    if ident.isdigit():
+        return int(ident)
+    m = re.search(r"\b%s\s*=\s*(\d+)\b" % re.escape(ident), text) if ident else None
+    return int(m.group(1)) if m else None
+
+
+def cpp_hold_for_at_ai(index, script_name, creature_script, credit_ids=()):
+    """For an AreaTriggerAI struct (a spawned areatrigger's ScriptName): its OnUnitEnter (then OnInitialize, OnCreate)
+    -> `Conversation::CreateConversation(<id or enum constant>, ...)` or the creature AI the hook calls.
+
+    Returns {"conversation": id, "ref": "file:line"} or {"hold": (ms|None, ref, why)}."""
+    st = index.find_struct(script_name)
+    if st is None:
+        return {"hold": (None, "", "no %s struct in the scripts tree" % script_name)}
+    rel, text, span = st
+    for hook_name in CPP_AT_AI_HOOKS:
+        hook = cpp_method_body(text, span, hook_name)
+        if hook is None:
+            continue
+        body = text[hook[0]:hook[1]]
+        m = _CPP_CONV_RE.search(body)
+        if m:
+            j, depth = m.end(), 1
+            while j < len(body) and depth:
+                depth += {"(": 1, ")": -1}.get(body[j], 0)
+                j += 1
+            arg = cpp_split_args(body[m.end():j - 1])[0]
+            ref = "%s:%d" % (rel, cpp_line(text, hook[0] + m.start()))
+            cid = cpp_enum_value(text, arg)
+            if cid is None:
+                return {"hold": (None, ref, "conversation id `%s` is not a literal or an enum constant of the file" % arg)}
+            return {"conversation": cid, "ref": ref}
+        if re.search(r"->AI\(\)->", body):
+            return {"hold": _cpp_follow_creature_ai(index, rel, text, hook, creature_script, credit_ids)}
+    return {"hold": (0, "", "")}
+
+
+def cpp_conversation_credit_line(index, script_name, credit_ids=()):
+    """The ConversationLine id whose end time the ConversationAI schedules the credit at, or None.
+
+    Finds `ScheduleEvent(EV, ... GetLineEndTime(locale, LINE))` whose `case EV:` block credits the objective
+    (KilledMonsterCredit / a credit spell cast / QuestObjectiveCredit)."""
+    st = index.find_struct(script_name) if script_name else None
+    if st is None:
+        return None
+    _rel, text, span = st
+    extra = ""
+    if credit_ids:
+        extra = "|\\bCastSpell\\s*\\([^;]*\\b(?:%s)\\b" % "|".join(map(re.escape, cpp_credit_names(text, credit_ids)))
+    credit_re = re.compile(r"\bKilledMonsterCredit\s*\(|\bQuestObjectiveCredit\s*\(|\bCompleteQuest\s*\("
+                           r"|\bAreaExploredOrEventHappens\s*\(" + extra)
+    for m in re.finditer(r"\bScheduleEvent\s*\(\s*([\w:]+)\s*,[^;]*?\bGetLineEndTime\s*\([^,;]+,\s*([\w:]+)\s*\)",
+                         text[span[0]:span[1]]):
+        ev = re.findall(r"\w+", m.group(1))[-1]
+        case = cpp_case_span(text, span[0], span[1], ev)
+        if case and credit_re.search(text[case[0]:case[1]]):
+            return cpp_enum_value(text, m.group(2))
+    return None
 
 
 def cpp_hold_for_struct(index, script_name, hooks, credit_ids=()):
@@ -6318,6 +6391,19 @@ def at_contains(at, x, y, z=None):
         rx, ry = dx * c - dy * s, dy * c + dx * s
         return (abs(rx) <= at["BoxLength"] / 2 and abs(ry) <= at["BoxWidth"] / 2
                 and (dz is None or abs(dz) <= at["BoxHeight"] / 2))
+    return False
+
+
+def at_spawn_contains(sp, x, y):
+    """Whether a `world.areatrigger` spawn (dict: shape, sd0..sd2, x, y, o) holds the point in 2D, the way
+    AreaTrigger::SearchUnitInSphere / SearchUnitInBox do: a sphere has radius ShapeData0; a box has HALF extents
+    ShapeData0..2 (the rotated box spans -extent..+extent) turned by the spawn's orientation."""
+    dx, dy = x - sp["x"], y - sp["y"]
+    if sp["shape"] == 0:
+        return dx * dx + dy * dy <= sp["sd0"] ** 2
+    if sp["shape"] == 1:
+        c, s = math.cos(sp["o"]), math.sin(sp["o"])
+        return abs(dx * c + dy * s) <= sp["sd0"] and abs(dy * c - dx * s) <= sp["sd1"]
     return False
 
 
@@ -6395,6 +6481,36 @@ class EventData:
         rows = self.q("SELECT ScriptName FROM areatrigger_scripts WHERE entry = %d" % at_id, 1)
         return rows[0][0] if rows else ""
 
+    def spawned_ats(self, map_id):
+        """The `world.areatrigger` spawns on `map_id` with a script (ScriptName on the spawn or its create properties,
+        or SmartAI rows of source_type 11/12 for the template id): dicts for `at_spawn_contains` plus `script`/`smart`."""
+        if "_spawned" not in self._tmpl:
+            smart = {(int(e), int(t)) for e, t in self.q(
+                "SELECT DISTINCT entryorguid, source_type FROM smart_scripts WHERE source_type IN (11, 12)", 2)}
+            by_map = defaultdict(list)
+
+            def num(v):
+                return float(v) if v not in ("NULL", "") else 0.0
+            for r in self.q(
+                    "SELECT a.SpawnId, a.MapId, a.PosX, a.PosY, a.PosZ, a.Orientation, a.ScriptName, p.Shape, "
+                    "p.ShapeData0, p.ShapeData1, p.ShapeData2, p.ScriptName, p.AreaTriggerId, p.IsAreatriggerCustom "
+                    "FROM areatrigger a JOIN areatrigger_create_properties p "
+                    "ON p.Id = a.AreaTriggerCreatePropertiesId AND p.IsCustom = a.IsCustom ORDER BY a.SpawnId", 14):
+                spawn_script = r[6] if r[6] not in ("", "NULL") else ""
+                create_script = r[11] if r[11] not in ("", "NULL") else ""
+                at_id, custom = int(num(r[12])), int(num(r[13]))
+                by_map[int(r[1])].append({
+                    "spawn": int(r[0]), "x": num(r[2]), "y": num(r[3]), "z": num(r[4]), "o": num(r[5]),
+                    "shape": int(num(r[7])), "sd0": num(r[8]), "sd1": num(r[9]), "sd2": num(r[10]),
+                    "script": spawn_script or create_script, "at_id": at_id,
+                    "smart_type": 12 if custom else 11, "smart": (at_id, 12 if custom else 11) in smart})
+            self._tmpl["_spawned"] = by_map
+        return [sp for sp in self._tmpl["_spawned"].get(map_id, ()) if sp["script"] or sp["smart"]]
+
+    def conversation_script(self, conv_id):
+        rows = self.q("SELECT ScriptName FROM conversation_template WHERE Id = %d" % conv_id, 1)
+        return rows[0][0] if rows and rows[0][0] not in ("", "NULL") else ""
+
     def scripted_ats(self):
         if "_ats" not in self._tmpl:
             ids = {int(r[0]) for r in self.q("SELECT entry FROM areatrigger_scripts", 1)}
@@ -6439,7 +6555,9 @@ class EventData:
                     out.add(spell)
         return out
 
-    def conversation_ms(self, conv_id):
+    def conversation_ms(self, conv_id, until_line=None):
+        """The conversation's length: the whole ConversationLine chain, or (until_line) up to the end of that line
+        (None when the line is not in the chain)."""
         rows = self.q("SELECT FirstLineId FROM conversation_template WHERE Id = %d" % conv_id, 1)
         if not rows:
             return None
@@ -6456,8 +6574,10 @@ class EventData:
             if dur is None:
                 return None
             total += dur + row["AdditionalDuration"]
+            if until_line is not None and line == until_line:
+                return total
             line, guard = row["NextConversationLineID"], guard + 1
-        return total
+        return total if until_line is None else None
 
 
 def smart_list_ms(data, list_id, depth=0):
@@ -6577,9 +6697,11 @@ def event_candidates(records, data):
             if not (t_npc or t_go or t_item):
                 # the step names nothing the objective could be compared with, unless its point lies inside a scripted areatrigger
                 pt = _step_point({"step": every, "rows": rows})
-                if typ not in (0, 3) or pt is None or not any(
-                        at["ID"] in data.scripted_ats() and at_contains(at, pt[1], pt[2])
-                        for at in data.areatriggers(pt[0])):
+                if pt is None:
+                    continue
+                db2_at = typ in (0, 3) and any(at["ID"] in data.scripted_ats() and at_contains(at, pt[1], pt[2])
+                                               for at in data.areatriggers(pt[0]))
+                if not db2_at and not any(at_spawn_contains(sp, pt[1], pt[2]) for sp in data.spawned_ats(pt[0])):
                     continue
                 at_only = True
             if at_only:
@@ -6647,11 +6769,11 @@ def _summon_hold(data, spell, depth=0):
     return hold, vehicle
 
 
-def _cast_summon_hold(data, at_id):
+def _cast_summon_hold(data, at_id, source_type=2):
     """The hold of the scene an areatrigger's smart rows start by casting a spell (CAST 11, SELF_CAST 85, CROSS_CAST 86,
     INVOKER_CAST 134) that summons a creature, the spell named in the ref; None when no cast spell summons one."""
     best = None
-    for _id, _ev, _p1, act, a1, _a2 in data.smart(at_id, 2):
+    for _id, _ev, _p1, act, a1, _a2 in data.smart(at_id, source_type):
         if act not in (11, 85, 86, 134) or a1 <= 0:
             continue
         got, _veh = _summon_hold(data, a1)
@@ -6660,6 +6782,51 @@ def _cast_summon_hold(data, at_id):
         got = (got[0], got[1], "%s via spell %d" % (got[2], a1), got[3])
         if best is None or best[1] == "unresolved" or (got[1] != "unresolved" and (got[0] or 0) >= (best[0] or 0)):
             best = got
+    return best
+
+
+def _conversation_hold(data, conv_id, ref, credit):
+    """(ms, src, ref, why) of a C++ `CreateConversation`: the line chain, up to the end of the credit line when the
+    conversation's ConversationAI schedules its credit at one."""
+    until = cpp_conversation_credit_line(data.cpp, data.conversation_script(conv_id), credit)
+    ms = data.conversation_ms(conv_id, until) if until is not None else None
+    label = "%s conversation:%d" % (ref, conv_id)
+    if ms is not None:
+        return ms, "conversation", "%s (to credit line %d)" % (label, until), ""
+    ms = data.conversation_ms(conv_id)
+    if ms is None:
+        return None, "unresolved", label, "conversation %d has no resolvable line durations" % conv_id
+    return ms, "conversation", label, ""
+
+
+def _resolve_at_spawn(data, pt, credit):
+    """(`at_spawn:<SpawnId>`, hold) for the first scripted `world.areatrigger` spawn on the point's map that holds the
+    point (a hold other than none wins over a later spawn), or None. The script is a C++ AreaTriggerAI
+    (OnUnitEnter -> CreateConversation / creature AI) or SmartAI rows of the template (source_type 11/12)."""
+    best = None
+    for sp in data.spawned_ats(pt[0]):
+        if not at_spawn_contains(sp, pt[1], pt[2]):
+            continue
+        hold = (0, "none", "", "")
+        if sp["script"]:
+            res = cpp_hold_for_at_ai(data.cpp, sp["script"], data.creature_script, credit)
+            if "conversation" in res:
+                hold = _conversation_hold(data, res["conversation"], res["ref"], credit)
+            else:
+                hold = _cpp_hold(res["hold"])
+        if hold[1] in ("none", "unresolved") and sp["smart"]:
+            got = smart_hold(data, sp["at_id"], sp["smart_type"], (46,))
+            if got[1] not in ("none", "unresolved") or hold[1] == "none":
+                hold = got
+            if hold[1] == "none":
+                got = _cast_summon_hold(data, sp["at_id"], sp["smart_type"])
+                if got is not None:
+                    hold = got
+        cand = ("at_spawn:%d" % sp["spawn"], hold)
+        if best is None or (best[1][1] in ("none", "unresolved") and hold[1] != "none"):
+            best = cand
+        if hold[1] not in ("none", "unresolved"):
+            break
     return best
 
 
@@ -6729,6 +6896,11 @@ def resolve_event(data, cand, creat):
                     hold = got
             if hold[1] != "none":
                 break
+    if pt and not (use_rows or talk or click) and hold[1] in ("none", "unresolved") and (
+            ev["event_trigger"] == "unknown" or hold[1] == "none"):
+        got = _resolve_at_spawn(data, pt, credit)
+        if got is not None and (ev["event_trigger"] == "unknown" or got[1][1] != "none"):
+            ev["event_trigger"], hold = got
     if ev["event_trigger"] != "unknown":
         ev["event_hold_src"] = hold[1]
         ev["event_hold_ms"] = None if hold[1] == "unresolved" else hold[0]
@@ -6769,7 +6941,7 @@ def apply_scripted_events(args, records):
 
 
 EVENT_SQL_HOLD_SRC = ("smartai", "conversation", "cpp")
-EVENT_SQL_TRIGGERS = ("use", "areatrigger", "talk", "click")
+EVENT_SQL_TRIGGERS = ("use", "areatrigger", "talk", "click", "at_spawn")
 EVENT_SQL_NULL = (None, None, None, None, None, None)
 
 

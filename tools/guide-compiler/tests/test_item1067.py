@@ -103,6 +103,9 @@ class CandData:
     def areatriggers(self, map_id):
         return [AT] if map_id == 0 else []
 
+    def spawned_ats(self, map_id):
+        return []
+
 
 def objective_row(x, y, n=1, quest=26297):
     return {"source": "zygor", "guide": "Westfall", "order": 68, "action": "objective", "quest_id": quest,
