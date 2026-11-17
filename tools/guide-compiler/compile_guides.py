@@ -769,19 +769,77 @@ def load_chest_loot(db_cmd):
 ZYP_OUTVEHICLE_RE = re.compile(r"\|\s*outvehicle(?=\s|\||$)")
 
 
-def load_vehicle_npcs(db_cmd):
-    """Creature entries a click boards: `creature_template.VehicleId` set or an `npc_spellclick_spells` row. None
-    when the world DB cannot be queried."""
-    rows = _db_rows(db_cmd, "SELECT entry FROM creature_template WHERE VehicleId <> 0 "
-                            "UNION SELECT npc_entry FROM npc_spellclick_spells;", 1)
-    if rows is None:
+SPELL_AURA_CONTROL_VEHICLE = 236
+SPELL_EFFECT_SUMMON = 28
+
+
+def spell_is_ride(spell, effects, vehicle_entries, depth=0):
+    """Why a spellclick `spell` puts the clicker on a vehicle, or None. `effects` is `{spell: [(Effect, EffectAura,
+    EffectMiscValue1, EffectTriggerSpell)]}` (SpellEffect); the reasons are `aura_236` (SPELL_AURA_CONTROL_VEHICLE),
+    `summons_vehicle` (an effect 28 whose creature has a `VehicleId`) and `via_trigger` (a spell one level down)."""
+    for eff, aura, misc, trig in effects.get(spell, ()):
+        if aura == SPELL_AURA_CONTROL_VEHICLE:
+            return "aura_236"
+        if eff == SPELL_EFFECT_SUMMON and misc in vehicle_entries:
+            return "summons_vehicle"
+    if depth < 1:
+        for _eff, _aura, _misc, trig in effects.get(spell, ()):
+            if trig and spell_is_ride(trig, effects, vehicle_entries, depth + 1):
+                return "via_trigger"
+    return None
+
+
+def load_spell_ride_effects(dbc_dir):
+    """`{spell: [(Effect, EffectAura, EffectMiscValue1, EffectTriggerSpell)]}` from SpellEffect, or None."""
+    reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+    if not os.path.isdir(reader) or not os.path.isdir(dbc_dir or ""):
         return None
-    return {int(r[0]) for r in rows if r[0].strip().isdigit()}
+    if reader not in sys.path:
+        sys.path.insert(0, reader)
+    try:
+        import wowdb2
+        table = wowdb2.open_table("SpellEffect", directory=dbc_dir)
+    except (ImportError, OSError, KeyError):
+        return None
+    out = defaultdict(list)
+    for r in table.records:
+        if r["EffectAura"] == SPELL_AURA_CONTROL_VEHICLE or r["Effect"] == SPELL_EFFECT_SUMMON or r["EffectTriggerSpell"]:
+            out[r["SpellID"]].append((r["Effect"], r["EffectAura"], r["EffectMiscValue1"], r["EffectTriggerSpell"]))
+    return dict(out)
+
+
+def vehicle_npc_reasons(vehicle_entries, clicks, effects):
+    """`{creature entry: reason}` of the creatures a click boards: `VehicleId` (creature_template), or the first
+    `spellclick:<spell>:<ride reason>` of its `clicks` (`[(npc_entry, spell_id)]`) that is a ride. `effects` None
+    (SpellEffect unreadable): every spellclick row counts, as `spellclick_unchecked`."""
+    out = {e: "VehicleId" for e in vehicle_entries}
+    for npc, spell in sorted(clicks):
+        if npc in out:
+            continue
+        why = "unchecked" if effects is None else spell_is_ride(spell, effects, vehicle_entries)
+        if why:
+            out[npc] = "spellclick:%d:%s" % (spell, why)
+    return out
+
+
+def load_vehicle_npcs(db_cmd, dbc_dir=None):
+    """Creature entries a click boards (`vehicle_npc_reasons`): `creature_template.VehicleId` set, or an
+    `npc_spellclick_spells` spell that is a ride. None when the world DB cannot be queried."""
+    veh = _db_rows(db_cmd, "SELECT entry FROM creature_template WHERE VehicleId <> 0;", 1)
+    clicks = _db_rows(db_cmd, "SELECT npc_entry, spell_id FROM npc_spellclick_spells;", 2)
+    if veh is None or clicks is None:
+        return None
+    effects = load_spell_ride_effects(dbc_dir)
+    if effects is None:
+        print("vehicle npcs: SpellEffect unreadable; every spellclick creature counts as a vehicle", file=sys.stderr)
+    return vehicle_npc_reasons({int(r[0]) for r in veh if r[0].strip().isdigit()},
+                               [(int(r[0]), int(r[1])) for r in clicks if r[0].strip().isdigit() and r[1].strip().isdigit()],
+                               effects)
 
 
 def clicknpc_boards_vehicle(npc_id, vehicle_npcs):
-    """True when a `clicknpc <name>##<id>` line clicks a vehicle: the creature has a `VehicleId` or an
-    `npc_spellclick_spells` row (`vehicle_npcs`). The step block's own text never decides it: a creature with
+    """True when a `clicknpc <name>##<id>` line clicks a vehicle: the creature has a `VehicleId` or a ride
+    spell in its `npc_spellclick_spells` rows (`vehicle_npcs`; a heal or buff spellclick is a talk). The step block's own text never decides it: a creature with
     neither is a talk the runtime credits, which a vehicle leg that finds nothing to board would skip."""
     return bool(vehicle_npcs and npc_id in vehicle_npcs)
 
@@ -2954,7 +3012,7 @@ def main():
         chest_loot = load_chest_loot(args.db) if go_index else None
         print("chest loot index:", f"{len(chest_loot)} chests" if chest_loot else "unavailable (chest clicks stay bound)")
         # Item 1089: the creatures a `clicknpc` line boards (VehicleId / npc_spellclick_spells).
-        vehicle_npcs = load_vehicle_npcs(args.db)
+        vehicle_npcs = load_vehicle_npcs(args.db, args.dbc)
         print("vehicle npcs:", f"{len(vehicle_npcs)} creatures" if vehicle_npcs is not None else "unavailable (clicknpc boards by block text only)")
         # Item 901: a collect line naming its objective's item under a wrong id takes the objective's item.
         collect_fix = load_collect_item_fix(args.db, args.dbc)
