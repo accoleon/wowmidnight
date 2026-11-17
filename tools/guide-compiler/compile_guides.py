@@ -767,9 +767,6 @@ def load_chest_loot(db_cmd):
 
 
 ZYP_OUTVEHICLE_RE = re.compile(r"\|\s*outvehicle(?=\s|\||$)")
-ZYP_INVEHICLE_RE = re.compile(r"\|\s*invehicle(?=\s|\||$)")
-# A prose line that says the player rides something (`Mount an Empowered Dragonhawk`, `Escape on the Dragonhawk`).
-ZYP_RIDE_LINE_RE = re.compile(r"^(?:mount|ride|board|escape on|fly on|hop on|get on|climb on)\b", re.IGNORECASE)
 
 
 def load_vehicle_npcs(db_cmd):
@@ -782,18 +779,11 @@ def load_vehicle_npcs(db_cmd):
     return {int(r[0]) for r in rows if r[0].strip().isdigit()}
 
 
-def clicknpc_boards_vehicle(lines, name, npc_id, vehicle_npcs):
-    """"block" / "data" when a `clicknpc <name>##<id>` line boards a vehicle (item 1089). Data-independent first: another line of
-    the step block is vehicle-only - it carries `|invehicle` / `|outvehicle`, or is prose that rides the clicked
-    creature (`Mount an Empowered Dragonhawk |q 86806/1`: a ride verb and a word of the creature's name). Then the
-    world data: the creature has a `VehicleId` or an `npc_spellclick_spells` row (`vehicle_npcs`). None otherwise."""
-    words = {w for w in re.findall(r"[a-z]+", (name or "").lower()) if len(w) > 3}
-    for l in lines:
-        if ZYP_INVEHICLE_RE.search(l) or ZYP_OUTVEHICLE_RE.search(l):
-            return "block"
-        if ZYP_RIDE_LINE_RE.match(l) and words & set(re.findall(r"[a-z]+", l.lower())):
-            return "block"
-    return "data" if vehicle_npcs and npc_id in vehicle_npcs else None
+def clicknpc_boards_vehicle(npc_id, vehicle_npcs):
+    """True when a `clicknpc <name>##<id>` line clicks a vehicle: the creature has a `VehicleId` or an
+    `npc_spellclick_spells` row (`vehicle_npcs`). The step block's own text never decides it: a creature with
+    neither is a talk the runtime credits, which a vehicle leg that finds nothing to board would skip."""
+    return bool(vehicle_npcs and npc_id in vehicle_npcs)
 
 
 def block_collect_items(lines):
@@ -1014,9 +1004,11 @@ def resolve_click_by_name(go_index, name, objectives):
     `quest_objectives` rows as `(Type, ObjectID)`) names gameobjects (Type 2) among the candidates,
     that one ("objective") - several of the same name that all are the quest's objects (the ballistas
     of 86780) resolve to the lowest spawned one with `same_name_entries` listing them all, as
-    `resolve_click_object` does for one display id. A name carried by several unrelated entries stays
-    unresolved ("ambiguous"): the entry is never guessed. Needs no spawn, so it holds for a map whose
-    spawns are not in the world DB yet.
+    `resolve_click_object` does for one display id. The one object of a name stands only when it is
+    spawned in the world or is one of the quest's objects: an unspawned one that no objective names stays
+    unresolved ("unspawned"). A name carried by several unrelated entries stays unresolved ("ambiguous"):
+    the entry is never guessed. The objective rule needs no spawn, so it holds for a map whose spawns are
+    not in the world DB yet.
     """
     key = _object_name_key((name or "").rstrip("+ "))
     if go_index is None or not key:
@@ -1024,9 +1016,12 @@ def resolve_click_by_name(go_index, name, objectives):
     cands = _go_entries_by_name_key(go_index).get(key, [])
     if not cands:
         return None, "unknown", [], []
-    if len(cands) == 1:
-        return cands[0], "name", [], cands
     objects = {oid for typ, oid in (objectives or ()) if typ == 2}
+    if len(cands) == 1:
+        # The one object of that name stands only when the world has it spawned or the quest names it.
+        if cands[0] in go_index[4] or cands[0] in objects:
+            return cands[0], "name", [], cands
+        return None, "unspawned", [], cands
     hits = [e for e in cands if e in objects]
     if hits:
         first = ([e for e in hits if e in go_index[4]] or hits)[0]
@@ -1627,7 +1622,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                         gameobject_name = (name or "").rstrip("+ ")
                         gameobject_id, found, same_name, cands = resolve_click_by_name(
                             go_index, name, collect_fix[0].get(pair[0]) if collect_fix else None)
-                        if gameobject_id is None and cands:
+                        if gameobject_id is None and found == "unspawned":
+                            stats["click_name_unspawned"] += 1
+                        elif gameobject_id is None and cands:
                             stats["click_name_ambiguous"] += 1
                             CLICK_NAME_AMBIGUOUS.append((guide["guide"], order, gameobject_name, len(cands)))
                 if gameobject_id is None:
@@ -1714,10 +1711,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             if verb == "clicknpc" and hash_id and not rec["in_vehicle"]:
                 # Item 1089: the creature a `clicknpc` line clicks is a vehicle the bot boards: the runtime's vehicle
                 # leg (`DriveVehicleLeg`) runs only for `in_vehicle`, else the step is a plain talk.
-                boards = clicknpc_boards_vehicle(lines, name, hash_id, vehicle_npcs)
-                if boards:
+                if clicknpc_boards_vehicle(hash_id, vehicle_npcs):
                     rec["in_vehicle"] = 1
-                    stats["clicknpc_vehicle_by_" + boards] += 1
+                    stats["clicknpc_vehicle_rows"] += 1
             if ZYP_OUTVEHICLE_RE.search(s):
                 # Item 1089: Zygor's `|outvehicle`: leave the vehicle at the line's point. Not a column (the runtime has
                 # no exit action): the step compiles as the plain walk it was, `in_vehicle` 0, which is the shape
@@ -7427,9 +7423,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" (kept as objective steps, or dropped when they carried nothing else),"
               f" {stats['click_chest_unbound']} chest click(s) left unbound as their block's collect source")
         print("item 1089:", f"{stats['outvehicle_rows']} `|outvehicle` row(s) (out_vehicle),",
-              f"{stats['clicknpc_vehicle_by_block'] + stats['clicknpc_vehicle_by_data']} clicknpc row(s) boarding a vehicle"
-              f" (in_vehicle: {stats['clicknpc_vehicle_by_block']} by the step block's own lines, {stats['clicknpc_vehicle_by_data']} by world data),",
-              f"{stats['click_name_ambiguous']} id-less click line(s) left unresolved (several objects carry the name)")
+              f"{stats['clicknpc_vehicle_rows']} clicknpc row(s) on a vehicle creature (in_vehicle),",
+              f"{stats['click_name_ambiguous']} id-less click line(s) left unresolved (several objects carry the name),",
+              f"{stats['click_name_unspawned']} left unresolved (the one object of that name is unspawned and no objective names it)")
         for g, o, n, c in CLICK_NAME_AMBIGUOUS:
             print(f"  ambiguous click name: {g} step {o}: {n!r} ({c} gameobject_template entries)")
         reasons = Counter(r for _i, r in COLLECT_ITEM_SWAPS.values())

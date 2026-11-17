@@ -5,8 +5,9 @@
 # ///
 """Item 1089 offline tests: the Midnight intro compiles into steps a bot can run.
 
-`|outvehicle` marks its row (`out_vehicle`), an id-less `click <name>` resolves its gameobject by name and by the
-quest's gameobject objectives (an ambiguous name stays unresolved), and a `clicknpc` on a vehicle sets `in_vehicle`.
+`|outvehicle` marks its row (`out_vehicle`), an id-less `click <name>` resolves its gameobject by the quest's
+gameobject objectives or by a unique name that is spawned (an ambiguous or unspawned name stays unresolved), and a
+`clicknpc` on a vehicle creature (world data only) sets `in_vehicle`.
 
 Run: `uv run --script tools/guide-compiler/tests/test_item1089.py`. Fixtures only: no DB, no client, no model call.
 """
@@ -30,7 +31,7 @@ GAMEOBJECTS = {507947: "Sun-Blessed Ballista", 519447: "Sun-Blessed Ballista", 5
                553848: "Staff of Disintegration", 180602: "Translocation Portal", 180603: "Translocation Portal"}
 
 
-def go_index(spawned=()):
+def go_index(spawned=(553848,)):
     names = defaultdict(set)
     for entry, name in GAMEOBJECTS.items():
         names[name].add(entry)
@@ -100,10 +101,24 @@ def test_spawned_objective_object_stands_for_its_name():
     assert r["gameobject_id"] == 519447 and r["gameobject_ids"][0] == 519447
 
 
-def test_idless_click_resolves_by_its_unique_name_without_spawns():
+def test_idless_click_resolves_by_its_unique_spawned_name():
     (r,) = [r for r in rows() if r["raw"] == "click Staff of Disintegration"]
     assert r["action"] == "click" and r["gameobject_id"] == 553848
     assert (r["quest_id"], r["objective_index"]) == (86848, 1)
+
+
+def test_unspawned_unique_name_no_objective_names_stays_unresolved():
+    stats = Counter()
+    out = rows(index=go_index(spawned=()), stats=stats)
+    assert not [r for r in out if r["raw"] == "click Staff of Disintegration"]
+    assert stats["click_name_unspawned"] == 1
+    assert not cg.CLICK_NAME_AMBIGUOUS or all(n != "Staff of Disintegration" for _g, _o, n, _c in cg.CLICK_NAME_AMBIGUOUS)
+
+
+def test_unspawned_unique_name_the_quest_names_resolves():
+    idx = go_index(spawned=())
+    assert cg.resolve_click_by_name(idx, "Staff of Disintegration", [(2, 553848)])[:2] == (553848, "name")
+    assert cg.resolve_click_by_name(idx, "Staff of Disintegration", [(1, 553848)])[:2] == (None, "unspawned")
 
 
 def test_ambiguous_name_is_not_guessed_and_is_reported():
@@ -128,15 +143,11 @@ def test_name_resolution_ignores_plus_case_and_plural():
     assert cg.resolve_click_by_name(idx, "Translocation Portal", [(1, 180603)])[1] == "ambiguous"
 
 
-def test_clicknpc_boards_when_the_block_rides_the_creature():
-    boards = {r["npc_id"]: r for r in rows() if r["raw"].startswith("clicknpc Empowered")}
-    assert boards[237221]["in_vehicle"] == 1      # `Mount an Empowered Dragonhawk`
-    assert boards[237388]["in_vehicle"] == 1      # `Escape on the Dragonhawk`
-
-
-def test_clicknpc_boards_when_a_block_line_is_invehicle():
-    (r,) = [r for r in rows() if r["raw"].startswith("clicknpc Weapon Rack")]
-    assert r["in_vehicle"] == 1
+def test_clicknpc_block_text_alone_does_not_board():
+    out = rows()
+    for npc in (237221, 237388, 556):        # `Mount an ...`, `Escape on the ...`, an `|invehicle` line
+        (r,) = [r for r in out if r["npc_id"] == npc]
+        assert r["in_vehicle"] == 0 and r["action"] == "talk"
 
 
 def test_clicknpc_boards_a_vehicle_creature_from_world_data():
