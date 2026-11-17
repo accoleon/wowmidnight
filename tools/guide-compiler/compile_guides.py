@@ -5341,6 +5341,8 @@ def condition_report(records):
 # A turn-in of an AUTO_COMPLETE quest (quest_template.Flags 0x10000, Zygor's 'Click the Complete
 # Quest Box') goes straight to (c): the bot submits it from the quest log where it stands, so a
 # spawn of its ender is a walk the turn-in never needs.
+# A `use` row (no npc spawn) whose quest POI lies on another map than its anchor is 'stand' as well
+# (item 1097): a self-use item such as a teleport is used where the bot is, not at a POI it cannot reach.
 
 QUEST_FLAGS_AUTO_COMPLETE = 0x10000     # game/Quests/QuestDef.h; BotQuestMgr turns it in with the player as source
 
@@ -5403,6 +5405,12 @@ def fallback_locations(records, givers, creature_spawns, pois, auto_complete=fro
                 if cands:
                     break
             on_map = [c for c in cands if anchor and c[1] == anchor[0]]
+            if cands and not on_map and anchor and ctx is None and rec.get("action") == "use":
+                # Item 1097: a `use` row acts where the bot is; a POI on another map than its anchor is no place to walk to.
+                rec["loc_source"] = "stand"
+                counts["stand"] += 1
+                counts["stand_use_other_map"] += 1
+                continue
             pick = ((on_map if ctx is not None else on_map or sorted(cands))[:1] or [None])[0] if cands else None
             place, how = (pick[1:] if pick else None), "poi"
         if place is None and ctx is not None and rec.get("inside_entrance"):
@@ -6026,7 +6034,8 @@ def apply_locations(args, records, uimap_index):
           ", ".join(f"{k}={counts[k]}" for k in ("zone", "manual", "unresolved")),
           f"inherited={inherited}",
           ", ".join(f"{k}={fallback[k]}" for k in ("npc", "poi", "stand")),
-          f"(auto-complete turn-ins as stand={fallback['stand_auto_complete']})",
+          f"(auto-complete turn-ins as stand={fallback['stand_auto_complete']},",
+          f"use rows with a POI on another map as stand={fallback['stand_use_other_map']})",
           "(LibRover: %s)" % (f"{len(librover)} zones" if librover else "MISSING"))
     print(f"steps still unlocated after inheritance: {open_steps} step(s), {unlocated} row(s) "
           f"(no point of their own and no located row in their step)")
