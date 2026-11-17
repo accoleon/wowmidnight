@@ -25,6 +25,8 @@ when first_gather and not in_combat and not is_moving and enemies_within(15) == 
 # step 0: 2139 Counterspell
 when knows(2139) and self_level >= 7 and ready(2139) and victim and in_combat and interruptible_caster -> cast 2139 victim
 # step 1: 45438 Ice Block
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(45438) and self_level >= 10 and ready(45438) and in_combat and self_deadly and not has_aura(45438) -> cast 45438 self
 when knows(45438) and self_level >= 10 and ready(45438) and in_combat and self_hp_pct <= 25 -> cast 45438 self
 # step 2: 30455 Ice Lance
 when knows(30455) and self_level >= 10 and ready(30455) and victim and in_combat and has_aura(44544) and aura_stacks(44544) >= 2 -> cast 30455 victim

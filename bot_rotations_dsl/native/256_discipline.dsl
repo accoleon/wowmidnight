@@ -13,16 +13,24 @@ include _shared/leaving_priest.dsl
 # step 0: 15487 Silence
 when knows(15487) and self_level >= 26 and ready(15487) and victim and in_combat and interruptible_caster -> cast 15487 victim
 # step 1: 19236 Desperate Prayer
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_deadly and not has_aura(19236) -> cast 19236 self
 when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_hp_pct <= 35 -> cast 19236 self
+# Item 1033: Pain Suppression on the first member a specific timeline ability (a boss ability, or a hit that alone crosses the floor) makes deadly and no claim covers; melee attrition never earns one. The low-HP row below stays as the emergency.
+when knows(33206) and ready(33206) -> cast 33206 first(party_members, deadly and deadly_by_ability)
+# Item 1033: Power Word: Barrier when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(62618) and ready(62618) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 62618
 # step 1b: 33206 Pain Suppression
 # Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 30 percent.
 when knows(33206) and ready(33206) and in_combat and target_projected_hp_pct <= 30 -> cast 33206 party_member
 # step 1c: 17 Power Word: Shield before a predicted hit
-# Item 995: the first party member, shield not up, with enemy casts landing within Bot.Heal.LeadMs.Absorb worth 15 percent of its health - the tank about to take a Shadow Bolt, not only the lowest member.
-when knows(17) and self_level >= 10 and ready(17) and in_combat -> cast 17 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(17))
+# Item 1033: no `in_combat` guard - a healer whose tank alone is engaged is not itself in combat. Item 995: the first party member, shield not up, with enemy casts landing within Bot.Heal.LeadMs.Absorb worth 15 percent of its health - the tank about to take a Shadow Bolt, not only the lowest member.
+when knows(17) and self_level >= 10 and ready(17) -> cast 17 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(17))
 # step 1d: 194509 Power Word: Radiance before a predicted AoE
 # Item 995: 3+ party members each with 10 percent of their health landing within Bot.Heal.LeadMs.Heal.
 when knows(194509) and self_level >= 10 and ready(194509) and in_combat and count(party_members, incoming_pct(lead_heal) >= 10) >= 3 -> cast 194509 first(party_members, incoming_pct(lead_heal) >= 10)
+# Item 1033: top off with Flash Heal the member projected below 50 percent.
+when knows(2061) and ready(2061) and target_projected_hp_pct <= 49 -> cast 2061 party_member
 # step 2: 17 Power Word: Shield
 when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 -> cast 17 party_member
 # step 3: 139 Renew

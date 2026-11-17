@@ -53,6 +53,8 @@ when in_combat and role == tank and loose_enemies(10) >= 3 and ready(<AOE_TAUNT>
 when in_combat and ready(<INTERRUPT>) and kick_target(in_battleground or in_arena, <INTERRUPT_RANGE>) -> cast <INTERRUPT> kick_target(in_battleground or in_arena, <INTERRUPT_RANGE>)
 #
 # 4. Emergency defensives, by severity; never two big walls at once.
+#    The wall on the bot's own deadly projection (any source), skipped when a claimed external lifts it above the floor.
+when in_combat and self_deadly and not has_aura(<WALL_AURA>) and ready(<BIG_WALL>) -> cast <BIG_WALL>
 when in_combat and self_hp_pct <= 20 and ready(<LAST_RESORT>) -> cast <LAST_RESORT> self
 when in_combat and self_hp_pct <= 35 and not has_aura(<WALL_AURA>) and ready(<BIG_WALL>) -> cast <BIG_WALL>
 when in_combat and self_hp_pct <= 50 and not has_aura(<WALL_AURA>) and ready(<SHORT_WALL>) -> cast <SHORT_WALL>

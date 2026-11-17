@@ -15,6 +15,8 @@ out_of_melee_rotation 1
 include _shared/recovery.dsl
 include _shared/leaving_death_knight.dsl
 
+# Item 1033: Anti-Magic Zone when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(51052) and ready(51052) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 51052
 # 2. Taunts: own target, off target (Dark Command 56222 is the class taunt), Death Grip 49576 while the
 #    taunt is down, Gorefiend's Grasp 108199 on three loose enemies.
 when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
@@ -25,6 +27,9 @@ when in_combat and role == tank and knows(108199) and loose_enemies(15) >= 3 and
 # 3. Interrupt: Mind Freeze 47528.
 when in_combat and knows(47528) and ready(47528) and kick_target(in_battleground or in_arena, 15) -> cast 47528 kick_target(in_battleground or in_arena, 15)
 
+# Item 1033: the wall on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold wall below.
+when in_combat and knows(48792) and self_deadly and not has_aura(55233) and not has_aura(48792) and ready(48792) -> cast 48792
+when in_combat and knows(55233) and self_deadly and not has_aura(48792) and not has_aura(55233) and ready(55233) -> cast 55233
 # 4. Defensives: Icebound Fortitude 48792 never on top of Vampiric Blood 55233; Vampiric Blood on a pack
 #    or when hurt; Death Strike 49998 (45 Runic Power) as the heal.
 when in_combat and knows(48792) and self_hp_pct <= 35 and not has_aura(55233) and ready(48792) -> cast 48792

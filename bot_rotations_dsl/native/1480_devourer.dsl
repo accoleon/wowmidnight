@@ -13,6 +13,8 @@ include _shared/leaving_demon_hunter.dsl
 # step 0: 183752 Disrupt
 when knows(183752) and self_level >= 19 and ready(183752) and victim and in_combat and interruptible_caster -> cast 183752 victim
 # step 1: 198589 Blur
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(198589) and self_level >= 18 and ready(198589) and in_combat and self_deadly and not has_aura(198589) -> cast 198589 self
 when knows(198589) and self_level >= 18 and ready(198589) and in_combat and self_hp_pct <= 35 -> cast 198589 self
 # step 2: 1217605 Void Metamorphosis
 when knows(1217605) and self_level >= 10 and ready(1217605) and in_combat and not own_aura_up(1217605) and not weapon_imbued(1217605) and not poison_class_up(1217605) and not heal_not_needed(1217605) and not dot_still_running(1217605) -> cast 1217605

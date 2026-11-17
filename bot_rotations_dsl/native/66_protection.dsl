@@ -23,6 +23,9 @@ when in_combat and knows(31935) and not ready(96231) and ready(31935) and kick_t
 #    with Shining Light 327510.
 when in_combat and knows(633) and self_hp_pct <= 20 and ready(633) -> cast 633 self
 when in_combat and knows(642) and self_hp_pct <= 15 and not ready(633) and ready(642) -> cast 642
+# Item 1033: the wall on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold wall below.
+when in_combat and knows(86659) and self_deadly and not has_aura(86659) and not has_aura(31850) and ready(86659) -> cast 86659
+when in_combat and knows(31850) and self_deadly and not has_aura(31850) and not has_aura(86659) and ready(31850) -> cast 31850
 when in_combat and knows(86659) and self_hp_pct <= 35 and not has_aura(31850) and ready(86659) -> cast 86659
 when in_combat and knows(31850) and self_hp_pct <= 50 and not has_aura(86659) and ready(31850) -> cast 31850
 when in_combat and knows(85673) and ((has_aura(327510) and self_hp_pct <= 80) or (power(9) >= 3 and self_hp_pct <= 50)) and ready(85673) -> cast 85673 self

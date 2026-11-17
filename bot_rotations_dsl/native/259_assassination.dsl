@@ -13,6 +13,8 @@ include _shared/leaving_rogue.dsl
 # step 0: 1766 Kick
 when knows(1766) and self_level >= 6 and ready(1766) and victim and in_combat and interruptible_caster -> cast 1766 victim
 # step 1: 5277 Evasion
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(5277) and self_level >= 21 and ready(5277) and in_combat and self_deadly and not has_aura(5277) -> cast 5277 self
 when knows(5277) and self_level >= 21 and ready(5277) and in_combat and self_hp_pct <= 35 -> cast 5277 self
 # step 2: 2823 Deadly Poison
 when knows(2823) and self_level >= 13 and ready(2823) and in_combat and not own_aura_up(2823) and not weapon_imbued(2823) and not poison_class_up(2823) and not heal_not_needed(2823) and not dot_still_running(2823) -> cast 2823

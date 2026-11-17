@@ -25,6 +25,8 @@ when first_gather and not in_combat and not is_moving and enemies_within(15) == 
 when knows(30146) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(30146) and not pet_is_summon_of(30146) -> cast 30146
 
 # step 0: 104773 Unending Resolve
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_deadly and not has_aura(104773) -> cast 104773 self
 when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
 # step 4: 264119 Summon Vilefiend
 when knows(264119) and self_level >= 10 and ready(264119) and in_combat and not own_aura_up(264119) and not weapon_imbued(264119) and not poison_class_up(264119) and not heal_not_needed(264119) and not dot_still_running(264119) -> cast 264119

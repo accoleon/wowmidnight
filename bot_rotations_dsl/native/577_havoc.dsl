@@ -19,9 +19,13 @@ out_of_melee_rotation 0
 include _shared/recovery.dsl
 include _shared/leaving_demon_hunter.dsl
 
+# Item 1033: Darkness when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(196718) and ready(196718) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 196718
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 # Disrupt (183752): interrupt the victim's cast.
 when knows(183752) and ready(183752) and victim and in_combat and interruptible_caster -> cast 183752 victim
+# Item 1033: the wall on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold wall below.
+when knows(198589) and ready(198589) and in_combat and self_deadly and not has_aura(198589) -> cast 198589 self
 # Blur (198589): the defensive at low health.
 when knows(198589) and ready(198589) and in_combat and self_hp_pct <= 35 -> cast 198589 self
 # 1. The Hunt as often as possible (370965; DB2 also names 323639).

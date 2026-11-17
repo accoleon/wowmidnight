@@ -13,6 +13,8 @@ include _shared/leaving_shaman.dsl
 # step 0: 57994 Wind Shear
 when knows(57994) and self_level >= 12 and ready(57994) and victim and in_combat and interruptible_caster -> cast 57994 victim
 # step 1: 108271 Astral Shift
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self_deadly and not has_aura(108271) -> cast 108271 self
 when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self_hp_pct <= 35 -> cast 108271 self
 # step 2: 470057 Voltaic Blaze
 when knows(470057) and self_level >= 10 and ready(470057) and victim and in_combat and target_aura(188389) and target_aura_remaining(188389) <= 6000 -> cast 470057 victim

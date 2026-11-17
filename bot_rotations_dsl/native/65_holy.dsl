@@ -17,7 +17,13 @@ include _shared/leaving_paladin.dsl
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
 # step 1: 498 Divine Protection
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(498) and self_level >= 26 and ready(498) and in_combat and self_deadly and not has_aura(498) -> cast 498 self
 when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self
+# Item 1033: Blessing of Sacrifice on the first member a specific timeline ability (a boss ability, or a hit that alone crosses the floor) makes deadly and no claim covers; melee attrition never earns one. The low-HP row below stays as the emergency.
+when knows(6940) and ready(6940) -> cast 6940 first(party_members, deadly and deadly_by_ability and not is_self)
+# Item 1033: Aura Mastery when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(31821) and ready(31821) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 31821
 # step 1b: 6940 Blessing of Sacrifice
 # Item 766: on the tank (the blessing cannot be cast on the paladin itself), when the tank's health
 # 2.5 s ahead is at or below 30 percent and the paladin is above 80 percent.
@@ -30,6 +36,10 @@ when knows(200652) and self_level >= 10 and ready(200652) and in_combat and not 
 when knows(375576) and self_level >= 10 and ready(375576) and victim and in_combat -> cast 375576 victim
 # step 5: 216331 Avenging Crusader
 when knows(216331) and self_level >= 10 and ready(216331) and in_combat and not has_aura(216331) -> cast 216331 self
+# Item 1033: pre-Holy Shock: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
+when knows(20473) and ready(20473) -> cast 20473 first(party_members, incoming_pct(lead_heal) >= 15)
+# Item 1033: top off with Flash of Light the member projected below 50 percent.
+when knows(19750) and ready(19750) and target_projected_hp_pct <= 49 -> cast 19750 party_member
 # step 6: 20473 Holy Shock
 when knows(20473) and self_level >= 10 and ready(20473) and target_hp_pct <= 85 -> cast 20473 party_member
 # step 6b (item 207): Light of Dawn - the AoE heal, 2+ party members at <= 75% (Voidspark's gate).

@@ -22,6 +22,9 @@ when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast tau
 # 3. Interrupt: Skull Bash 106839 (charges in from 13 yd).
 when in_combat and knows(106839) and ready(106839) and kick_target(in_battleground or in_arena, 13) -> cast 106839 kick_target(in_battleground or in_arena, 13)
 
+# Item 1033: the wall on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold wall below.
+when in_combat and knows(61336) and self_deadly and not has_aura(22812) and not has_aura(61336) and ready(61336) -> cast 61336
+when in_combat and knows(22812) and self_deadly and not has_aura(61336) and not has_aura(22812) and ready(22812) -> cast 22812 self
 # 4. Defensives: Survival Instincts 61336 never on top of Barkskin 22812; Barkskin on a pack or when hurt;
 #    Frenzied Regeneration 22842 (10 Rage).
 when in_combat and knows(61336) and self_hp_pct <= 35 and not has_aura(22812) and not has_aura(61336) and ready(61336) -> cast 61336

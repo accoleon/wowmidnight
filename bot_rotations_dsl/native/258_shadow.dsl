@@ -13,6 +13,8 @@ include _shared/leaving_priest.dsl
 # step 0: 15487 Silence
 when knows(15487) and self_level >= 26 and ready(15487) and victim and in_combat and interruptible_caster -> cast 15487 victim
 # step 1: 19236 Desperate Prayer
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_deadly and not has_aura(19236) -> cast 19236 self
 when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_hp_pct <= 35 -> cast 19236 self
 # step 2: 32379 Shadow Word: Death
 when knows(32379) and self_level >= 14 and ready(32379) and victim and in_combat and target_hp_pct <= 20 -> cast 32379 victim

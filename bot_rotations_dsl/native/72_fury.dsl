@@ -10,6 +10,8 @@ out_of_melee_rotation 0
 include _shared/recovery.dsl
 include _shared/leaving_warrior.dsl
 
+# Item 1033: Rallying Cry when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(97462) and ready(97462) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 97462
 # step 0: 6552 Pummel
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
@@ -24,6 +26,8 @@ when victim and knows(100) and target_distance > 8 and target_distance <= 25 and
 when victim and knows(6544) and target_distance > 25 and target_distance <= 40 and ready(6544) -> cast 6544 victim
 when knows(6552) and self_level >= 7 and ready(6552) and victim and in_combat and interruptible_caster -> cast 6552 victim
 # step 1: 184364 Enraged Regeneration
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_deadly and not has_aura(184364) -> cast 184364 self
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
 # step 2: 6673 Battle Shout
 when knows(6673) and self_level >= 10 and ready(6673) and not has_aura(6673) -> cast 6673 self

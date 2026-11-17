@@ -145,6 +145,8 @@ DERIVED_GATES = frozenset((
     "distance", "pack", "is_objective", "attacking_me", "level_diff",
     # item 995
     "incoming_pct",
+    # item 1033 phase C
+    "deadly", "deadly_by_ability", "external_claimed",
 ))
 
 ENGINE_GATES = frozenset(GATES) | DERIVED_GATES

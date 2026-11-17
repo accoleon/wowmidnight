@@ -238,6 +238,18 @@ GATES.update({
     "dispellable":                 ("bool", 1),
     # item 995: a `party_members` element's predicted incoming damage within N ms (% of its max health)
     "incoming_pct":                ("int",  1),
+    # item 1033 phase C: the survival projection's consumers (`Bot.Timeline.ExternalReserve|PredictedDefensive|GroupCooldown`;
+    # each reads false/0 with its key at 0). `deadly`/`deadly_by_ability`/`external_claimed` are `party_members` element fields.
+    "self_deadly":                 ("bool", 0),   # the bot's own projection is deadly (after the claimed externals)
+    "target_deadly":               ("bool", 0),   # the step's target's
+    "target_deadly_by_ability":    ("bool", 0),   # ... and the driver is a boss ability or a hit that alone crosses the floor, not melee attrition
+    "target_external_claimed":     ("bool", 0),   # a party external or defensive already claims the step target's predicted hit
+    "group_cooldown_claimed":      ("bool", 0),   # a group cooldown stands for this window, or a party healer still has the first call
+    "deadly_count":                ("int",  0),   # party members projected deadly within the horizon
+    "group_cooldown_members":      ("int",  0),   # Bot.Timeline.GroupCooldownMembers (99 with the key off)
+    "deadly":                      ("bool", 0),
+    "deadly_by_ability":           ("bool", 0),
+    "external_claimed":            ("bool", 0),
 })
 
 # --------------------------------------------------------------------------------------------
@@ -265,4 +277,6 @@ ELEMENT_FIELDS: frozenset[str] = frozenset((
     "spell_id", "stacks", "remaining_ms", "duration_ms", "dispel_type", "dispellable",
     # item 810: a target block's candidate (the target layer's source answers them)
     "distance", "pack", "is_objective", "attacking_me", "level_diff", "incoming_pct",
+    # item 1033 phase C
+    "deadly", "deadly_by_ability", "external_claimed",
 ))

@@ -13,6 +13,8 @@ include _shared/leaving_hunter.dsl
 # step 0: 147362 Counter Shot
 when knows(147362) and self_level >= 18 and ready(147362) and victim and in_combat and interruptible_caster -> cast 147362 victim
 # step 1: 109304 Exhilaration
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_deadly and not has_aura(109304) -> cast 109304 self
 when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_hp_pct <= 45 -> cast 109304 self
 # step 2: 982 Revive Pet
 when knows(982) and self_level >= 10 and ready(982) and in_combat and not own_aura_up(982) and not weapon_imbued(982) and not poison_class_up(982) and not heal_not_needed(982) and not dot_still_running(982) -> cast 982
