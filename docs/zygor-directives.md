@@ -310,6 +310,9 @@ returns the same record's `maxQuantity`.
 | `notravel` | `notravel` column |
 | `travelcfg`, `nohearth` | `travelcfg` column (`field=0` / `field=1` pairs; `nohearth` = `use_hearth=0`) |
 | `invehicle` | `in_vehicle` column |
+| `outvehicle` | `out_vehicle` = 1 in `routes.jsonl` only (no column): the row stays the walk it is, with `in_vehicle` 0 - the shape the runtime's controlled-vehicle drive leaves a vehicle at the point in; an explicit exit-vehicle action needs a runtime change |
+| `clicknpc` on a vehicle | `in_vehicle` column, from world data only: the clicked creature has a `VehicleId` or an `npc_spellclick_spells` row, so the runtime's vehicle leg boards it. The step block's own text (an `invehicle` / `outvehicle` line, a prose `Mount ...` line) never sets it; a creature with no vehicle data stays a `talk` |
+| `click <name>` with no `##id` | `gameobject_id` (a `click` row) when the step binds a quest objective and the object is found: the quest's gameobject objectives (`quest_objectives` Type 2) that carry the name - several of the same name resolve to the lowest spawned one and list all in `gameobject_ids` - or the one gameobject_template of that name when it is spawned in the world. An unspawned name no objective names, and a name several unrelated objects carry, stay unresolved (the compile prints the ambiguous ones as `ambiguous click name`) |
 | `tip`, `grouprole` | dungeon `tip`/`guide_text` and `role` |
 | `scenariogoal`/`scenariostage` | dungeon `outcome_id` only |
 | `next` | `bot_guide_step_jump` rows on the step's first row (below) |
