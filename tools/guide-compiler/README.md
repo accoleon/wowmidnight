@@ -689,19 +689,34 @@ records plus `event_ref`, the place the hold was read:
 * `event_trigger`: `use:<item>` (the step's use row), `talk:<npc>` / `click:<go>` (the step's rows), or
   `areatrigger:<id>` (a DB2 AreaTrigger on the step's map whose box/sphere holds the step's resolved world point,
   tested in 2D the way `Position::IsWithinBox` does, and that has `areatrigger_scripts` or SmartAI source_type 2
-  rows); `unknown` when none applies.
+  rows); `at_spawn:<SpawnId>` (a `world.areatrigger` spawn on the step's map, joined to its
+  `areatrigger_create_properties` row, whose shape holds the step's resolved world point in 2D the way
+  `AreaTrigger::SearchUnitInSphere` / `SearchUnitInBox` do - a sphere has radius `ShapeData0`, a box has HALF extents
+  `ShapeData0..2` turned by the spawn's `Orientation` - and that has a script: a `ScriptName` on the spawn or its
+  create properties (a C++ `AreaTriggerAI`), or SmartAI rows of the template id with `source_type` 11 (template not
+  custom) or 12 (custom), the types `SmartScript::OnInitialize` picks for a spawned areatrigger); `unknown` when none
+  applies. A plain `objective` row (a `|q Q/N` goal at a point naming no npc, object or item) is a candidate when a
+  scripted DB2 areatrigger or a scripted spawned areatrigger holds its point. When a DB2 `areatrigger:<id>` and a spawn
+  both hold the point, the DB2 trigger wins if its hold is anything but `none` (the server already runs that kind); a
+  DB2 trigger with no scene yields to a spawn that has one. `at_spawn` rows reach `routes.sql` under the same
+  `event_in_scope` rule; the server's executor does not read the kind yet.
 * `event_hold_ms` + `event_hold_src`: `smartai` (the timed action list the trigger's smart rows start, delays
   `event_param1` summed, nested lists added; a random list is unresolved; an areatrigger whose own rows hold no
   scene follows the spell its smart rows cast - CAST 11, SELF_CAST 85, CROSS_CAST 86, INVOKER_CAST 134 - through
   `TRIGGER_SPELL` 64 / `FORCE_CAST` 140 effects to the effect-28 summon and takes the summoned creature's
   JUST_SUMMONED timed list, ref `smartlist:<id> via spell <id>`), `conversation` (a smart
   `CREATE_CONVERSATION`: `conversation_template` -> the `ConversationLine` chain, each line its
-  `BroadcastTextDuration` + `AdditionalDuration`), `cpp` (the named script: from the hook the trigger reaches -
+  `BroadcastTextDuration` + `AdditionalDuration`; a C++ `CreateConversation` whose ConversationAI schedules the credit
+  at `GetLineEndTime(locale, LINE)` holds up to the end of that line, ref `... (to credit line <LINE>)`, else the whole
+  chain), `cpp` (the named script: from the hook the trigger reaches -
   an areatrigger's `OnTrigger` -> the `->AI()->SetGUID/DoAction/SetData` it calls on the creature whose
   ScriptName struct is found by entry, or a gossip/quest hook of the talked-to creature or clicked object - follow
   `ScheduleEvent(X, delay)` through the `case X:` blocks summing the delays, `5s`, `8s + 500ms`, `Seconds(n)`,
   `Milliseconds(n)`, until the block that ends the scene: `SetImmuneToAll(false)`, `AttackStart(`, a cast of the
-  credit spell, a vehicle eject; a branch, loop, repeat, random delay or non-literal delay is `unresolved`), `none`
+  credit spell, a vehicle eject; a branch, loop, repeat, random delay or non-literal delay is `unresolved`; a spawned
+  areatrigger's `AreaTriggerAI` follows `OnUnitEnter` - then `OnInitialize`, `OnCreate` - to
+  `Conversation::CreateConversation(<id or enum constant of the file>, ...)`, which is the `conversation` source
+  below with the file:line of the call in the ref, or to the creature AI the hook calls), `none`
   (a resolved trigger with no scene) or `unresolved` (`event_hold_ms` is null; `event_ref` says why).
 * `event_end`: `vehicle_exit` (the item's spell summons a creature with a VehicleId), `targets_attackable` (a
   creature the step kills has IMMUNE_TO_PC 0x100 or NOT_SELECTABLE 0x2000000 in `unit_flags`, or no static
