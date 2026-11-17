@@ -259,5 +259,137 @@ def test_db2_areatrigger_wins_when_it_has_a_hold(tmp_path):
     assert resolve(data, [rec(1, "objective", 46727, 1)])["event_trigger"] == "at_spawn:55"
 
 
+
+# -- live-data review fixes -------------------------------------------------------------------------
+
+class Rows:
+    def __init__(self, records):
+        self.records = records
+        self.by_id = {r["ID"]: r for r in records}
+
+
+def conv_data(durations, lines):
+    """A real EventData whose world query and DB2 tables are fixtures: conversation 1 starts at line 10."""
+    d = cg.EventData.__new__(cg.EventData)
+    d._tmpl, d.failed = {}, False
+    d.q = lambda sql, width: [["10"]]
+    tables = {"BroadcastTextDuration": Rows([{"ID": i, "BroadcastTextID": b, "Locale": loc, "Duration": ms}
+                                              for i, (b, loc, ms) in enumerate(durations)]),
+              "ConversationLine": Rows(lines)}
+    d.table = tables.__getitem__
+    return d
+
+
+def line(i, text, nxt, extra=1000):
+    return {"ID": i, "BroadcastTextID": text, "AdditionalDuration": extra, "NextConversationLineID": nxt}
+
+
+def test_conversation_durations_use_the_casc_enus_locale_bit():
+    # BroadcastTextDuration.Locale is a CASC locale bit: enUS = 1 (4857's rows have no Locale 0 at all)
+    d = conv_data([(100, 1, 3000), (100, 4, 9999), (101, 1, 4000), (101, 2, 7777)],
+                  [line(10, 100, 11), line(11, 101, 0)])
+    assert d.conversation_ms(1) == 3000 + 1000 + 4000 + 1000
+    assert d.conv_missing == 0
+    assert d.conversation_ms(1, until_line=10) == 4000
+    assert d.conversation_ms(1, until_line=99) is None
+
+
+def test_line_without_a_duration_row_counts_additional_duration_only():
+    d = conv_data([(100, 1, 3000)], [line(10, 100, 11), line(11, 555, 0, extra=2000)])
+    assert d.conversation_ms(1) == 4000 + 2000          # Conversation::Create adds no text duration for it
+    assert d.conv_missing == 1
+    assert "1 line(s) without a duration row" in cg._missing_note(d, 6000)
+
+
+CPP_TEMPLATE = """
+enum Data
+{
+    QUEST_TO = 1, CONVO_SANCTUM = 9001, CONVO_ANDILIEN = 9002,
+    QUEST_BEARINGS = 5, OBJ_FERRY = 6, SPELL_FERRY = 247669,
+};
+
+template<uint32 QuestId, uint32 ConversationId>
+struct at_ghostlands_conversation_to_ghostlands : AreaTriggerAI
+{
+    at_ghostlands_conversation_to_ghostlands(AreaTrigger* areatrigger) : AreaTriggerAI(areatrigger) {}
+
+    void OnUnitEnter(Unit* unit) override
+    {
+        Player* player = unit->ToPlayer();
+        Conversation::CreateConversation(ConversationId, player, *player, player->GetGUID(), nullptr, true);
+    }
+};
+
+template<uint32 QuestId, uint32 ObjectiveId, uint32 SpellId>
+struct at_boralus_get_your_bearings : AreaTriggerAI
+{
+    at_boralus_get_your_bearings(AreaTrigger* areatrigger) : AreaTriggerAI(areatrigger) { }
+    void OnUnitEnter(Unit* unit) override
+    {
+        player->CastSpell(nullptr, SpellId, false);
+    }
+};
+
+void AddSC()
+{
+    new GenericAreaTriggerEntityScript<at_ghostlands_conversation_to_ghostlands<QUEST_TO, CONVO_SANCTUM>>("at_sanctum");
+    new GenericAreaTriggerEntityScript<at_ghostlands_conversation_to_ghostlands<QUEST_TO, CONVO_ANDILIEN>>("at_andilien");
+    new GenericAreaTriggerEntityScript<at_boralus_get_your_bearings<QUEST_BEARINGS, OBJ_FERRY, SPELL_FERRY>>("at_ferry");
+}
+"""
+
+
+def test_template_registration_substitutes_the_arguments(tmp_path):
+    index = cg.CppIndex(write_tree(tmp_path, CPP_TEMPLATE))
+    assert index.find_at_registration("at_andilien") == (
+        "at_ghostlands_conversation_to_ghostlands", ["QUEST_TO", "CONVO_ANDILIEN"])
+    assert cg.cpp_hold_for_at_ai(index, "at_sanctum", lambda e: None)["conversation"] == 9001
+    assert cg.cpp_hold_for_at_ai(index, "at_andilien", lambda e: None)["conversation"] == 9002
+    res = cg.cpp_hold_for_at_ai(index, "at_ferry", lambda e: None)
+    assert res["spell"] == 247669 and res["ref"].endswith(":26")
+
+
+def test_template_spawn_resolves_through_the_conversation_and_the_spell(tmp_path):
+    root = write_tree(tmp_path, CPP_TEMPLATE)
+    data = Data(root, [dict(SPAWN_55, script="at_sanctum")])
+    data.conversation_ms = lambda cid, until_line=None: {9001: 7000, 5362: 12000}.get(cid)
+    ev = resolve(data, [rec(1, "objective", 46727, 1)])
+    assert (ev["event_trigger"], ev["event_hold_ms"], ev["event_hold_src"]) == ("at_spawn:55", 7000, "conversation")
+    assert "conversation:9001" in ev["event_ref"]
+    # a cast whose spell has a CREATE_PRIVATE_CONVERSATION (267) effect follows it
+    data = Data(write_tree(tmp_path / "s", CPP_TEMPLATE), [dict(SPAWN_55, script="at_ferry")])
+    data.conversation_ms = lambda cid, until_line=None: {5362: 12000}.get(cid)
+    data.spell_table = lambda: {247669: [(267, 0, 5362, 0)]}
+    ev = resolve(data, [rec(1, "objective", 46727, 1)])
+    assert (ev["event_hold_ms"], ev["event_hold_src"]) == (12000, "conversation")
+    assert "spell:247669" in ev["event_ref"] and "conversation:5362" in ev["event_ref"]
+    # no such effect: unresolved with a reason, and no ": " prefix when the ref is empty
+    data = Data(write_tree(tmp_path / "t", CPP_TEMPLATE), [dict(SPAWN_55, script="at_ferry")])
+    ev = resolve(data, [rec(1, "objective", 46727, 1)])
+    assert ev["event_hold_src"] == "unresolved" and "no conversation effect" in ev["event_ref"]
+
+
+def test_smart_area_trigger_ai_is_smart_rows_not_a_struct(tmp_path):
+    root = write_tree(tmp_path, CPP)
+    spawn = dict(SPAWN_55, script="SmartAreaTriggerAI", at_id=106, smart_type=12, smart=True)
+    # rows with no timed scene: none (hold 0), not unresolved
+    ev = resolve(Data(root, [spawn], smart={(106, 12): [(0, 46, 0, 85, 1, 0)]}), [rec(1, "objective", 46727, 1)])
+    assert (ev["event_trigger"], ev["event_hold_src"], ev["event_hold_ms"]) == ("at_spawn:55", "none", 0)
+    # no rows at all: none as well
+    ev = resolve(Data(root, [dict(spawn, smart=False)]), [rec(1, "objective", 46727, 1)])
+    assert ev["event_hold_src"] == "none"
+    # a timed list is the scene
+    smart = {(106, 12): [(0, 46, 0, 80, 10600, 0)], (10600, 9): [(0, 0, 3000, 1, 0, 0), (1, 0, 2000, 1, 0, 0)]}
+    ev = resolve(Data(root, [spawn], smart=smart), [rec(1, "objective", 46727, 1)])
+    assert (ev["event_hold_src"], ev["event_hold_ms"]) == ("smartai", 5000)
+
+
+def test_event_ref_has_no_empty_prefix(tmp_path):
+    data = Data(write_tree(tmp_path, CPP), [dict(SPAWN_55, script="at_missing_struct")])
+    ev = resolve(data, [rec(1, "objective", 46727, 1)])
+    assert ev["event_hold_src"] == "unresolved"
+    assert ev["event_ref"] == "no at_missing_struct struct in the scripts tree"
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))

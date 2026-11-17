@@ -5981,6 +5981,7 @@ def report_condition_names(args):
 # They ride on routes.jsonl; routes.sql carries them (bot_guide_step.event_*, migration 2026_10_22_03) only for
 # the rows `event_in_scope` keeps - the rest are NULL and keep the plain step behaviour.
 
+CASC_LOCALE_ENUS = 1                            # BroadcastTextDuration.Locale of enUS (CascLocaleBit)
 EVENT_UNATTACKABLE = 0x100 | 0x2000000          # UNIT_FLAG_IMMUNE_TO_PC | UNIT_FLAG_UNINTERACTIBLE-ish NOT_SELECTABLE
 EVENT_OBJECTIVE_TYPES = (0, 1, 2, 3)            # monster, item, gameobject, talkto: ObjectID is comparable to a target
 EVENT_START_EVENTS = (54, 63, 37)               # smart events that run when a summoned/created creature appears
@@ -6205,6 +6206,18 @@ class CppIndex:
                     return rel, text, self.class_span(text, m.start())
         return None
 
+    def find_at_registration(self, name):
+        """(struct name, [template argument identifiers]) of `new GenericAreaTriggerEntityScript<Struct<A, B>>("name")`
+        (the argument list is empty for a plain `<Struct>`), or None."""
+        rx = re.compile(r"GenericAreaTriggerEntityScript\s*<\s*(\w+)\s*(?:<([^<>]*)>)?\s*>\s*\(\s*\"%s\"\s*\)"
+                        % re.escape(name))
+        for rel, text in self.files().items():
+            if name in text:
+                m = rx.search(text)
+                if m:
+                    return m.group(1), [a.strip() for a in cpp_split_args(m.group(2))] if m.group(2) else []
+        return None
+
     def mentions(self, number):
         """The scripts that name the spell id literally (credit casters)."""
         rx = re.compile(r"\b%d\b" % number)
@@ -6309,10 +6322,26 @@ def cpp_hold_for_at_ai(index, script_name, creature_script, credit_ids=()):
     -> `Conversation::CreateConversation(<id or enum constant>, ...)` or the creature AI the hook calls.
 
     Returns {"conversation": id, "ref": "file:line"} or {"hold": (ms|None, ref, why)}."""
-    st = index.find_struct(script_name)
+    struct, args = script_name, []
+    reg = index.find_at_registration(script_name)
+    if reg:
+        struct, args = reg
+    st = index.find_struct(struct)
     if st is None:
-        return {"hold": (None, "", "no %s struct in the scripts tree" % script_name)}
+        return {"hold": (None, "", "no %s struct in the scripts tree" % struct)}
     rel, text, span = st
+    # the template parameters of the struct take the registration's arguments
+    params = {}
+    m = re.search(r"\btemplate\s*<([^<>]*)>\s*(?:struct|class)\s+%s\b" % re.escape(struct), text)
+    if m and args:
+        names = [re.findall(r"\w+", a)[-1] for a in cpp_split_args(m.group(1)) if re.findall(r"\w+", a)]
+        params = dict(zip(names, args))
+
+    def value(ident):
+        words = re.findall(r"\w+", ident)
+        key = words[-1] if words else ""
+        return cpp_enum_value(text, params.get(key, ident))
+
     for hook_name in CPP_AT_AI_HOOKS:
         hook = cpp_method_body(text, span, hook_name)
         if hook is None:
@@ -6326,10 +6355,22 @@ def cpp_hold_for_at_ai(index, script_name, creature_script, credit_ids=()):
                 j += 1
             arg = cpp_split_args(body[m.end():j - 1])[0]
             ref = "%s:%d" % (rel, cpp_line(text, hook[0] + m.start()))
-            cid = cpp_enum_value(text, arg)
+            cid = value(arg)
             if cid is None:
                 return {"hold": (None, ref, "conversation id `%s` is not a literal or an enum constant of the file" % arg)}
             return {"conversation": cid, "ref": ref}
+        m = re.search(r"\bCastSpell\s*\(", body)
+        if m:
+            j, depth = m.end(), 1
+            while j < len(body) and depth:
+                depth += {"(": 1, ")": -1}.get(body[j], 0)
+                j += 1
+            cargs = cpp_split_args(body[m.end():j - 1])
+            ref = "%s:%d" % (rel, cpp_line(text, hook[0] + m.start()))
+            spell = value(cargs[1]) if len(cargs) > 1 else None
+            if spell is None:
+                return {"hold": (None, ref, "cast spell `%s` is not a literal or an enum constant of the file" % (cargs[1:2] or [""])[0])}
+            return {"spell": spell, "ref": ref}
         if re.search(r"->AI\(\)->", body):
             return {"hold": _cpp_follow_creature_ai(index, rel, text, hook, creature_script, credit_ids)}
     return {"hold": (0, "", "")}
@@ -6532,7 +6573,7 @@ class EventData:
         if "_spells" not in self._tmpl:
             spells = defaultdict(list)
             for r in self.table("SpellEffect").records:
-                if r["Effect"] in (16, 28, 64, 90, 134, 140):
+                if r["Effect"] in (16, 28, 64, 90, 134, 140, 219, 267):
                     spells[r["SpellID"]].append((r["Effect"], r["EffectAura"], r["EffectMiscValue1"], r["EffectTriggerSpell"]))
             self._tmpl["_spells"] = spells
         return self._tmpl["_spells"]
@@ -6562,17 +6603,21 @@ class EventData:
         if not rows:
             return None
         if "_dur" not in self._tmpl:
+            # Locale is the CASC locale bit (CascLocaleBit::enUS = 1), the key DB2Manager::GetBroadcastTextDuration reads
             self._tmpl["_dur"] = {r["BroadcastTextID"]: r["Duration"] for r in self.table("BroadcastTextDuration").records
-                                  if r["Locale"] == 0}
+                                  if r["Locale"] == CASC_LOCALE_ENUS}
         lines = self.table("ConversationLine").by_id
         line, total, guard = int(rows[0][0]), 0, 0
+        self.conv_missing = 0
         while line and guard < 64:
             row = lines.get(line)
             if row is None:
                 return None
             dur = self._tmpl["_dur"].get(row["BroadcastTextID"])
             if dur is None:
-                return None
+                # Conversation::Create adds only AdditionalDuration for a line with no duration row
+                dur = 0
+                self.conv_missing += 1
             total += dur + row["AdditionalDuration"]
             if until_line is not None and line == until_line:
                 return total
@@ -6598,6 +6643,12 @@ def smart_list_ms(data, list_id, depth=0):
     return total, ""
 
 
+def _missing_note(data, ms):
+    """event_ref suffix naming the conversation lines that had no BroadcastTextDuration row."""
+    n = getattr(data, "conv_missing", 0) if ms is not None else 0
+    return " (%d line(s) without a duration row count 0, as the core does)" % n if n else ""
+
+
 def smart_hold(data, entry, source_type, events):
     """(ms, src, ref, why) of the scene the smart rows of `entry` start on `events`: timed lists and conversations."""
     best, src, ref, why = 0, "none", "", ""
@@ -6610,7 +6661,7 @@ def smart_hold(data, entry, source_type, events):
             kind, label = "smartai", "smartlist:%d" % a1
         elif act == 143:
             ms = data.conversation_ms(a1)
-            kind, label = "conversation", "conversation:%d" % a1
+            kind, label = "conversation", "conversation:%d" % a1 + _missing_note(data, ms)
             w = "" if ms is not None else "conversation %d has no resolvable line durations" % a1
         else:
             continue
@@ -6790,13 +6841,22 @@ def _conversation_hold(data, conv_id, ref, credit):
     conversation's ConversationAI schedules its credit at one."""
     until = cpp_conversation_credit_line(data.cpp, data.conversation_script(conv_id), credit)
     ms = data.conversation_ms(conv_id, until) if until is not None else None
-    label = "%s conversation:%d" % (ref, conv_id)
+    label = "%s conversation:%d" % (ref, conv_id) if ref else "conversation:%d" % conv_id
     if ms is not None:
-        return ms, "conversation", "%s (to credit line %d)" % (label, until), ""
+        return ms, "conversation", "%s (to credit line %d)%s" % (label, until, _missing_note(data, ms)), ""
     ms = data.conversation_ms(conv_id)
     if ms is None:
-        return None, "unresolved", label, "conversation %d has no resolvable line durations" % conv_id
-    return ms, "conversation", label, ""
+        return None, "unresolved", label, "conversation %d has no ConversationLine chain" % conv_id
+    return ms, "conversation", label + _missing_note(data, ms), ""
+
+
+def _spell_conversation_hold(data, spell, ref, credit):
+    """The hold of a spell the AreaTriggerAI casts: its CREATE_CONVERSATION 219 / CREATE_PRIVATE_CONVERSATION 267
+    effect's conversation (MiscValue1); unresolved when the spell starts none."""
+    for eff, _a, misc, _t in data.spell_table().get(spell, ()):
+        if eff in (219, 267) and misc > 0:
+            return _conversation_hold(data, misc, "%s spell:%d" % (ref, spell), credit)
+    return None, "unresolved", "%s spell:%d" % (ref, spell), "the spell has no conversation effect (219/267) to follow"
 
 
 def _resolve_at_spawn(data, pt, credit):
@@ -6808,13 +6868,15 @@ def _resolve_at_spawn(data, pt, credit):
         if not at_spawn_contains(sp, pt[1], pt[2]):
             continue
         hold = (0, "none", "", "")
-        if sp["script"]:
+        if sp["script"] and sp["script"] != "SmartAreaTriggerAI":     # SmartAreaTriggerAI = the smart rows are the script
             res = cpp_hold_for_at_ai(data.cpp, sp["script"], data.creature_script, credit)
             if "conversation" in res:
                 hold = _conversation_hold(data, res["conversation"], res["ref"], credit)
+            elif "spell" in res:
+                hold = _spell_conversation_hold(data, res["spell"], res["ref"], credit)
             else:
                 hold = _cpp_hold(res["hold"])
-        if hold[1] in ("none", "unresolved") and sp["smart"]:
+        if hold[1] in ("none", "unresolved") and (sp["smart"] or sp["script"] == "SmartAreaTriggerAI"):
             got = smart_hold(data, sp["at_id"], sp["smart_type"], (46,))
             if got[1] not in ("none", "unresolved") or hold[1] == "none":
                 hold = got
@@ -6904,7 +6966,7 @@ def resolve_event(data, cand, creat):
     if ev["event_trigger"] != "unknown":
         ev["event_hold_src"] = hold[1]
         ev["event_hold_ms"] = None if hold[1] == "unresolved" else hold[0]
-        ev["event_ref"] = hold[2] + (": " + hold[3] if hold[3] else "")
+        ev["event_ref"] = ": ".join(x for x in (hold[2], hold[3]) if x)
     unattackable = False
     for npc in cand["npc"] | {i for r in cand["step"] if r["action"] in ("kill", "mob") for i in r.get("npc_ids") or ()}:
         info = creat.get(npc)
