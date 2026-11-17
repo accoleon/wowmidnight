@@ -10,6 +10,8 @@ out_of_melee_rotation 1
 include _shared/recovery.dsl
 include _shared/leaving_warrior.dsl
 
+# Item 1033: Rallying Cry when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(97462) and ready(97462) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 97462
 # 1. Before the pull: Defensive Stance 386208 (lasts until cancelled; on self, its effects all target the
 #    caster), then Battle Shout 6673.
 when knows(386208) and not has_aura(386208) and ready(386208) -> cast 386208 self
@@ -23,6 +25,8 @@ when in_combat and role == tank and knows(1161) and loose_enemies(10) >= 3 and r
 # 3. Interrupt: Pummel 6552.
 when in_combat and knows(6552) and ready(6552) and kick_target(in_battleground or in_arena, 5) -> cast 6552 kick_target(in_battleground or in_arena, 5)
 
+# Item 1033: the wall on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold wall below.
+when in_combat and knows(871) and self_deadly and not has_aura(871) and ready(871) -> cast 871
 # 4. Defensives: Shield Wall 871; Impending Victory 202168 (10 Rage); Victory Rush 34428 on its proc 32216.
 when in_combat and knows(871) and self_hp_pct <= 35 and not has_aura(871) and ready(871) -> cast 871
 when victim and knows(202168) and self_hp_pct <= 60 and power(1) >= 100 and ready(202168) -> cast 202168 victim

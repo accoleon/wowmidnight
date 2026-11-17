@@ -10,6 +10,8 @@ out_of_melee_rotation 1
 include _shared/recovery.dsl
 include _shared/leaving_demon_hunter.dsl
 
+# Item 1033: Darkness when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(196718) and ready(196718) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 196718
 # 2. Taunts: own target, off target (Torment 185245 is the class taunt), Sigil of Chains 202138 on three
 #    loose enemies.
 when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
@@ -20,6 +22,8 @@ when in_combat and role == tank and knows(202138) and loose_enemies(15) >= 3 and
 when in_combat and knows(183752) and ready(183752) and kick_target(in_battleground or in_arena, 10) -> cast 183752 kick_target(in_battleground or in_arena, 10)
 when in_combat and knows(179057) and attackers >= 3 and power(17) >= 25 and ready(179057) -> cast 179057
 
+# Item 1033: the wall on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold wall below.
+when in_combat and knows(187827) and self_deadly and not has_aura(187827) and ready(187827) -> cast 187827
 # 4. Defensives: Metamorphosis 187827 when hurt or on a big pack; Fiery Brand 204021 on a pack or when hurt.
 when in_combat and knows(187827) and (self_hp_pct <= 50 or attackers >= 4) and ready(187827) -> cast 187827
 when victim and knows(204021) and (attackers >= 2 or self_hp_pct <= 70) and ready(204021) -> cast 204021 victim

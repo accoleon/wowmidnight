@@ -17,10 +17,20 @@ include _shared/leaving_druid.dsl
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(106839) and self_level >= 26 and ready(106839) and victim and in_combat and interruptible_caster -> cast 106839 victim
 # step 1: 22812 Barkskin
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(22812) and self_level >= 10 and ready(22812) and in_combat and self_deadly and not has_aura(22812) -> cast 22812 self
 when knows(22812) and self_level >= 10 and ready(22812) and in_combat and self_hp_pct <= 35 -> cast 22812 self
+# Item 1033: Ironbark on the first member a specific timeline ability (a boss ability, or a hit that alone crosses the floor) makes deadly and no claim covers; melee attrition never earns one. The low-HP row below stays as the emergency.
+when knows(102342) and ready(102342) -> cast 102342 first(party_members, deadly and deadly_by_ability)
 # step 1b: 102342 Ironbark
 # Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 50 percent.
 when knows(102342) and ready(102342) and in_combat and target_projected_hp_pct <= 50 -> cast 102342 party_member
+# Item 1033: Tranquility when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+when knows(740) and ready(740) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 740
+# Item 1033: pre-Rejuvenation: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
+when knows(774) and ready(774) -> cast 774 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(774))
+# Item 1033: top off with Regrowth the member projected below 50 percent.
+when knows(8936) and ready(8936) and target_projected_hp_pct <= 49 -> cast 8936 party_member
 # step 2: 774 Rejuvenation
 when knows(774) and self_level >= 10 and ready(774) and not target_aura(774) and target_hp_pct <= 88 -> cast 774 party_member
 # step 3: 33763 Lifebloom

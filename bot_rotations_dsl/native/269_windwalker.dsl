@@ -17,6 +17,8 @@ include _shared/leaving_monk.dsl
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(116705) and self_level >= 18 and ready(116705) and victim and in_combat and interruptible_caster -> cast 116705 victim
 # step 1: 115203 Fortifying Brew
+# Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
+when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_deadly and not has_aura(115203) -> cast 115203 self
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self
 # Item 855: plain priority from the patch-12.1.5 Windwalker priority (Method, Maxroll, Icy Veins).
 # Crackling Jade Lightning is not a rotation rule. No repeat-cast gate: Mastery: Combo Strikes
