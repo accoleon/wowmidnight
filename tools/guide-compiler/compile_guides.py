@@ -766,6 +766,36 @@ def load_chest_loot(db_cmd):
     return dict(loot)
 
 
+ZYP_OUTVEHICLE_RE = re.compile(r"\|\s*outvehicle(?=\s|\||$)")
+ZYP_INVEHICLE_RE = re.compile(r"\|\s*invehicle(?=\s|\||$)")
+# A prose line that says the player rides something (`Mount an Empowered Dragonhawk`, `Escape on the Dragonhawk`).
+ZYP_RIDE_LINE_RE = re.compile(r"^(?:mount|ride|board|escape on|fly on|hop on|get on|climb on)\b", re.IGNORECASE)
+
+
+def load_vehicle_npcs(db_cmd):
+    """Creature entries a click boards: `creature_template.VehicleId` set or an `npc_spellclick_spells` row. None
+    when the world DB cannot be queried."""
+    rows = _db_rows(db_cmd, "SELECT entry FROM creature_template WHERE VehicleId <> 0 "
+                            "UNION SELECT npc_entry FROM npc_spellclick_spells;", 1)
+    if rows is None:
+        return None
+    return {int(r[0]) for r in rows if r[0].strip().isdigit()}
+
+
+def clicknpc_boards_vehicle(lines, name, npc_id, vehicle_npcs):
+    """"block" / "data" when a `clicknpc <name>##<id>` line boards a vehicle (item 1089). Data-independent first: another line of
+    the step block is vehicle-only - it carries `|invehicle` / `|outvehicle`, or is prose that rides the clicked
+    creature (`Mount an Empowered Dragonhawk |q 86806/1`: a ride verb and a word of the creature's name). Then the
+    world data: the creature has a `VehicleId` or an `npc_spellclick_spells` row (`vehicle_npcs`). None otherwise."""
+    words = {w for w in re.findall(r"[a-z]+", (name or "").lower()) if len(w) > 3}
+    for l in lines:
+        if ZYP_INVEHICLE_RE.search(l) or ZYP_OUTVEHICLE_RE.search(l):
+            return "block"
+        if ZYP_RIDE_LINE_RE.match(l) and words & set(re.findall(r"[a-z]+", l.lower())):
+            return "block"
+    return "data" if vehicle_npcs and npc_id in vehicle_npcs else None
+
+
 def block_collect_items(lines):
     """{(quest, objective): item ids} of the block's `collect|loot <item>##<id> |q Q/O` lines."""
     out = defaultdict(set)
@@ -957,6 +987,51 @@ def resolve_click_object(go_index, name, raw_id):
         if entries and len(entries) == 1:
             return next(iter(entries)), "name"
     return None, "unknown"
+
+
+_GO_NAME_INDEX = {}      # id(entry -> name dict) -> (that dict, {name key: sorted entries})
+CLICK_NAME_AMBIGUOUS = []    # (guide, step order, name, candidate count): id-less click lines left unresolved
+
+
+def _go_entries_by_name_key(go_index):
+    """{`_object_name_key` of a gameobject name: its entries, ascending}, built once per index."""
+    entry_name = go_index[2]
+    cached = _GO_NAME_INDEX.get(id(entry_name))
+    if cached is None or cached[0] is not entry_name:
+        by_key = defaultdict(list)
+        for entry in sorted(entry_name):
+            by_key[_object_name_key(entry_name[entry])].append(entry)
+        cached = _GO_NAME_INDEX[id(entry_name)] = (entry_name, dict(by_key))
+    return cached[1]
+
+
+def resolve_click_by_name(go_index, name, objectives):
+    """`(entry, found, same_name_entries, candidates)` for an id-less `click <name>` line, or entry None.
+
+    Zygor writes an object it expects the player to find by sight with no `##id` (`click Sun-Blessed
+    Ballista+`, a trailing `+` meaning "every one of them"). In order: the one gameobject_template that
+    carries the name ("name"); else, when the quest the line serves (`objectives`: its
+    `quest_objectives` rows as `(Type, ObjectID)`) names gameobjects (Type 2) among the candidates,
+    that one ("objective") - several of the same name that all are the quest's objects (the ballistas
+    of 86780) resolve to the lowest spawned one with `same_name_entries` listing them all, as
+    `resolve_click_object` does for one display id. A name carried by several unrelated entries stays
+    unresolved ("ambiguous"): the entry is never guessed. Needs no spawn, so it holds for a map whose
+    spawns are not in the world DB yet.
+    """
+    key = _object_name_key((name or "").rstrip("+ "))
+    if go_index is None or not key:
+        return None, "unknown", [], []
+    cands = _go_entries_by_name_key(go_index).get(key, [])
+    if not cands:
+        return None, "unknown", [], []
+    if len(cands) == 1:
+        return cands[0], "name", [], cands
+    objects = {oid for typ, oid in (objectives or ()) if typ == 2}
+    hits = [e for e in cands if e in objects]
+    if hits:
+        first = ([e for e in hits if e in go_index[4]] or hits)[0]
+        return first, "objective", hits if len(hits) > 1 else [], cands
+    return None, "ambiguous", [], cands
 
 
 # How far a name-only row's spawn may sit from the row's own guide point and
@@ -1352,10 +1427,12 @@ def _respawn_target(rec):
     return None
 
 
-def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, chest_loot=None, collect_fix=None):
+def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, chest_loot=None, collect_fix=None,
+                      vehicle_npcs=None):
     """`origins` (item 777): per line of `body`, the `#include` it was expanded from (None: the guide's own).
     `collect_fix` (item 901): `load_collect_item_fix`'s data; a collect line's wrong item id is replaced
-    before the block is read (`fix_collect_line`), so its chest click pairs with the corrected item."""
+    before the block is read (`fix_collect_line`), so its chest click pairs with the corrected item.
+    `vehicle_npcs` (item 1089): `load_vehicle_npcs`'s creature entries a click boards (None: unknown)."""
     records = []
     stats = stats if stats is not None else Counter()
     blocks = []
@@ -1541,6 +1618,18 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             if action == "click":
                 gameobject_id, found = resolve_click_object(go_index, name, hash_id)
                 gameobject_name = name
+                same_name = []
+                if gameobject_id is None and not hash_id and go_index is not None:
+                    # Item 1089: an id-less click that serves a quest objective (the block binds a `|q Q/N`, or the
+                    # line has its own) names its object by name, then by the quest's gameobject objectives.
+                    pair = (qid, obj_index) if qid else (block_pairs[0] if block_pairs else None)
+                    if pair:
+                        gameobject_name = (name or "").rstrip("+ ")
+                        gameobject_id, found, same_name, cands = resolve_click_by_name(
+                            go_index, name, collect_fix[0].get(pair[0]) if collect_fix else None)
+                        if gameobject_id is None and cands:
+                            stats["click_name_ambiguous"] += 1
+                            CLICK_NAME_AMBIGUOUS.append((guide["guide"], order, gameobject_name, len(cands)))
                 if gameobject_id is None:
                     # The line names an object the world does not have (a stale id
                     # with no name match), or carries no id at all. Keep the meaning
@@ -1551,7 +1640,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 else:
                     stats["click_steps"] += 1
                     stats["click_by_" + found] += 1
-                    extra = [gameobject_id]
+                    extra = [gameobject_id] + [e for e in same_name if e != gameobject_id]
                     for n2, h2 in line_target_ids(s)[1:]:
                         g2, _f2 = resolve_click_object(go_index, n2 or name, h2)
                         if g2 is not None and g2 not in extra:
@@ -1622,6 +1711,19 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 # compilation for the controller to tell the two apart.
                 "in_vehicle": 1 if "|invehicle" in s else 0,
             })
+            if verb == "clicknpc" and hash_id and not rec["in_vehicle"]:
+                # Item 1089: the creature a `clicknpc` line clicks is a vehicle the bot boards: the runtime's vehicle
+                # leg (`DriveVehicleLeg`) runs only for `in_vehicle`, else the step is a plain talk.
+                boards = clicknpc_boards_vehicle(lines, name, hash_id, vehicle_npcs)
+                if boards:
+                    rec["in_vehicle"] = 1
+                    stats["clicknpc_vehicle_by_" + boards] += 1
+            if ZYP_OUTVEHICLE_RE.search(s):
+                # Item 1089: Zygor's `|outvehicle`: leave the vehicle at the line's point. Not a column (the runtime has
+                # no exit action): the step compiles as the plain walk it was, `in_vehicle` 0, which is the shape
+                # `DriveControlledVehicle` drives to the point and leaves a charmed vehicle at.
+                rec["out_vehicle"] = 1
+                stats["outvehicle_rows"] += 1
             if gameobject_ids:
                 # Not a column (item 916): every object a multi-id click line names, in line order.
                 rec["gameobject_ids"] = gameobject_ids
@@ -2855,6 +2957,9 @@ def main():
         # Which chests' loot holds which items: a chest click a block's `collect` line names stays unbound.
         chest_loot = load_chest_loot(args.db) if go_index else None
         print("chest loot index:", f"{len(chest_loot)} chests" if chest_loot else "unavailable (chest clicks stay bound)")
+        # Item 1089: the creatures a `clicknpc` line boards (VehicleId / npc_spellclick_spells).
+        vehicle_npcs = load_vehicle_npcs(args.db)
+        print("vehicle npcs:", f"{len(vehicle_npcs)} creatures" if vehicle_npcs is not None else "unavailable (clicknpc boards by block text only)")
         # Item 901: a collect line naming its objective's item under a wrong id takes the objective's item.
         collect_fix = load_collect_item_fix(args.db, args.dbc)
         print("collect item check:", f"{len(collect_fix[0])} quests' objectives, {len(collect_fix[1])} item names"
@@ -2903,7 +3008,8 @@ def main():
         for copies in leveling_copies.values():
             for guide, body in resolve_zygor_copies(copies, stats):
                 lines, origins = expand_zygor_includes(body, includes, guide.get("file_faction"), stats)
-                add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot, collect_fix))
+                add(parse_zygor_steps(guide, "\n".join(lines), go_index, stats, origins, chest_loot, collect_fix,
+                                      vehicle_npcs))
                 if args.limit and guide_count >= args.limit:
                     return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
 
@@ -7316,10 +7422,16 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         print("click lines:",
               f"{stats['click_steps']} steps"
               f" (by id {stats['click_by_id']}, by display id {stats['click_by_display']}, by name {stats['click_by_name']},"
-              f" unchecked {stats['click_by_unchecked']}),"
+              f" unchecked {stats['click_by_unchecked']}, id-less by quest objective {stats['click_by_objective']}),"
               f" {stats['click_stale']} stale id(s) and {stats['click_no_id']} line(s) without one"
               f" (kept as objective steps, or dropped when they carried nothing else),"
               f" {stats['click_chest_unbound']} chest click(s) left unbound as their block's collect source")
+        print("item 1089:", f"{stats['outvehicle_rows']} `|outvehicle` row(s) (out_vehicle),",
+              f"{stats['clicknpc_vehicle_by_block'] + stats['clicknpc_vehicle_by_data']} clicknpc row(s) boarding a vehicle"
+              f" (in_vehicle: {stats['clicknpc_vehicle_by_block']} by the step block's own lines, {stats['clicknpc_vehicle_by_data']} by world data),",
+              f"{stats['click_name_ambiguous']} id-less click line(s) left unresolved (several objects carry the name)")
+        for g, o, n, c in CLICK_NAME_AMBIGUOUS:
+            print(f"  ambiguous click name: {g} step {o}: {n!r} ({c} gameobject_template entries)")
         reasons = Counter(r for _i, r in COLLECT_ITEM_SWAPS.values())
         print("item 901:", f"{stats['collect_item_swapped']} collect line(s) took their objective's item,",
               f"{len(COLLECT_ITEM_SWAPS)} distinct (quest, objective, item):",
