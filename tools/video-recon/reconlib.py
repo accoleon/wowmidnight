@@ -31,12 +31,15 @@ def probe_duration(path, runner=subprocess.run):
         return 0.0
 
 
-def fetch(url, name, start=0.0, end=0.0, media_dir=MEDIA_DIR, runner=subprocess.run):
+def fetch(url, name, start=0.0, end=0.0, media_dir=MEDIA_DIR, runner=subprocess.run,
+          cookies_from_browser=None):
     """yt-dlp a video into media_dir/<name>-<videoid>[-s<S>-e<E>].mp4 (1080p mp4) and return the manifest dict.
-    Idempotent: a file whose `.sha256` sidecar still matches is not downloaded again."""
+    Idempotent: a file whose `.sha256` sidecar still matches is not downloaded again.
+    cookies_from_browser is yt-dlp's BROWSER[:PROFILE]; both yt-dlp calls get --cookies-from-browser when set."""
+    cookies = ["--cookies-from-browser", cookies_from_browser] if cookies_from_browser else []
     media_dir = Path(media_dir)
     media_dir.mkdir(parents=True, exist_ok=True)
-    r = runner(["yt-dlp", "--skip-download", "--no-playlist", "--print", "%(id)s", url],
+    r = runner(["yt-dlp", "--skip-download", "--no-playlist", "--print", "%(id)s"] + cookies + [url],
                capture_output=True, text=True)
     vid = (r.stdout or "").strip().splitlines()[-1:] or [""]
     vid = vid[0]
@@ -52,7 +55,7 @@ def fetch(url, name, start=0.0, end=0.0, media_dir=MEDIA_DIR, runner=subprocess.
         skipped = True
     else:
         cmd = ["yt-dlp", "--no-playlist", "-f", "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/b[height<=1080][ext=mp4]/b",
-               "--merge-output-format", "mp4", "-o", str(path)]
+               "--merge-output-format", "mp4", "-o", str(path)] + cookies
         if section:
             cmd += ["--download-sections", "*%g-%s" % (start, ("%g" % end) if end else "inf"), "--force-keyframes-at-cuts"]
         r = runner(cmd + [url], capture_output=True, text=True)

@@ -20,7 +20,7 @@ Outputs go to `--out` (default `build/video-recon/`, git-ignored): `audio.wav`, 
 | `ocr VIDEO --start S --end E --fps 1` | one ffmpeg pass cuts 5 regions, tesseract per sample (identical frames reuse their text) | ~100 s |
 | `merge` | derive changes from the OCR, match to the game rows, write the timeline; re-run it freely (no video, no GPU) | ~10-20 s with a TDB dump |
 | `run` | all three | |
-| `fetch URL --name N [--start --end]` | yt-dlp 1080p mp4 -> `/home/accoleon/wowmidnight-runtime/reference-media/N-<id>.mp4`; prints a Media manifest row for `docs/reference/N.md`; skipped when the file and its `.sha256` sidecar match | network |
+| `fetch URL --name N [--start --end] [--cookies-from-browser BROWSER[:PROFILE] \| --no-cookies]` | yt-dlp 1080p mp4 -> `/home/accoleon/wowmidnight-runtime/reference-media/N-<id>.mp4`; prints a Media manifest row for `docs/reference/N.md`; skipped when the file and its `.sha256` sidecar match; yt-dlp reads browser cookies (default `firefox`, env `VIDEO_RECON_COOKIES_FROM_BROWSER`, `--no-cookies` to drop) | network |
 | `spec --out DIR` | `timeline.json` -> `spec.json`: events with chain/ConversationLine ids, delays, trigger guesses (+evidence, alternatives), `confirmed: null`; re-running keeps reviewer edits | ~3 s |
 | `drafts --out DIR` | reviewed `spec.json` -> `DIR/drafts/{conversation,creature_text,skipped}.sql` (placeholders, triggers as comments) | instant |
 

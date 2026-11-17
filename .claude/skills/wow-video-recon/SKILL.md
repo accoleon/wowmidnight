@@ -21,7 +21,7 @@ Runs on the host GPU (faster-whisper ~20 s, OCR ~100 s for a 10 minute window); 
 
 ```bash
 T=tools/video-recon/video-recon; N=void-elf-unlock; O=build/video-recon/$N
-$T fetch <url> --name $N                       # -> reference-media/$N-<id>.mp4 + a manifest row (idempotent)
+$T fetch <url> --name $N   # yt-dlp -> reference-media/$N-<id>.mp4 + a manifest row (idempotent)
 V=/home/accoleon/wowmidnight-runtime/reference-media/$N-<id>.mp4
 $T speech $V --start 453 --end 1062 --out $O --prompt "Alleria Windrunner, Magister Umbric"   # whisper large-v3
 $T ocr    $V --start 453 --end 1062 --out $O   # 1 fps, fixed 1920x1080 regions
@@ -30,6 +30,10 @@ $T spec   --out $O --name $N --scenario-id 1410 --from 456 --to 640 --dbc <dbc d
 #   review spec.json (below), then
 $T drafts --out $O                              # -> $O/drafts/{conversation,creature_text,skipped}.sql
 ```
+`fetch` downloads with yt-dlp using the browser cookies named by `--cookies-from-browser` or
+`VIDEO_RECON_COOKIES_FROM_BROWSER` (yt-dlp's BROWSER[:PROFILE] form, default `firefox`), so a video behind YouTube's
+sign-in or age check downloads; `--no-cookies` fetches without them.
+
 `run` = speech+ocr+merge. Re-run `merge`/`spec`/`drafts` freely (no video, no GPU).
 
 ## Inputs the main session supplies

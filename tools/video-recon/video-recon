@@ -800,10 +800,15 @@ def main():
     @click.option("--start", type=float, default=0.0, help="download only from this second (timestamps then shift)")
     @click.option("--end", type=float, default=0.0)
     @click.option("--media-dir", type=click.Path(path_type=Path), default=reconlib.MEDIA_DIR, show_default=True)
-    def fetch(url, name, start, end, media_dir):
+    @click.option("--cookies-from-browser", "cookies_from_browser", default="firefox", show_default=True,
+                  envvar="VIDEO_RECON_COOKIES_FROM_BROWSER",
+                  help="yt-dlp's BROWSER[:PROFILE] to read cookies from (sign-in / age-checked videos)")
+    @click.option("--no-cookies", is_flag=True, help="pass no cookies to yt-dlp")
+    def fetch(url, name, start, end, media_dir, cookies_from_browser, no_cookies):
         """yt-dlp a video (1080p mp4) into the runtime reference-media dir; prints the Media manifest row."""
         try:
-            m = reconlib.fetch(url, name, start, end, media_dir)
+            m = reconlib.fetch(url, name, start, end, media_dir,
+                               cookies_from_browser=None if no_cookies else cookies_from_browser)
         except (RuntimeError, OSError) as e:
             die(str(e))
         click.echo(("fetch: %s already present, sha matches" if m["skipped"] else "fetch: downloaded %s") % m["file"])
