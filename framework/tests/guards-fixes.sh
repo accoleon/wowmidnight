@@ -16,6 +16,7 @@
 #      from a cwd holding those characters; a bare import executes nothing.
 #   E. the liveness protocol is fail-closed: with the module's output suppressed, the gates fail.
 #   G. the wowdb2 tables.py drift gate (item 507): ok / drift (promotion blocker, integration warning) / skipped.
+#   H. the bot_boss_event_cast drift gate (item 1047): ok / drift (promotion blocker, integration warning) / skipped.
 #   F. the migration delegation: guards spawns `tools/sql-migration/wow-sql-migration check --json` (cwd =
 #      the root) and forwards its document prefixed `migrations: `. The document is parsed FIRST, so a tool
 #      that exits 2 WITH a document still lands its blockers; only an unparseable stdout is a refusal, and
@@ -560,6 +561,58 @@ gen
 run gp --check
 hasnt "regenerated -> the blocker is gone" "$OUT" "wowdb2 tables.py is stale"
 unset WOWDB2_DATA_DIR
+
+echo
+echo "================ H. the bot_boss_event_cast drift gate (item 1047) ================"
+# guards runs `tools/boss-event-compiler/check_ref.py --repo trinitycore --ref bots` (an archive of the BRANCH's
+# boss scripts + generated characters SQL, then `compile_boss_events.py --check`); drift is a promotion
+# blocker / integration warning, a missing tool is "skipped", never a failure.
+HR="$FIX/H/root"; make_root "$HR"
+mkdir -p "$HR/tools/boss-event-compiler"
+cp "$REPO/tools/boss-event-compiler/check_ref.py" "$REPO/tools/boss-event-compiler/compile_boss_events.py" "$HR/tools/boss-event-compiler/"
+HT="$HR/trinitycore"; HS="src/server/scripts/Test/boss_h.cpp"; HSQL="sql/updates/characters/master/2026_01_01_00_characters_bot_boss_event_cast.sql"
+mkdir -p "$HT/src/server/scripts/Test" "$HT/sql/updates/characters/master"
+write_boss() { # write_boss <spell>: a one-event BossAI script casting <spell>
+    printf 'enum Spells { SPELL_H = %s };\nenum Events { EVENT_H = 1 };\nstruct boss_h : public BossAI\n{\n    void ExecuteEvent(uint32 eventId) override\n    {\n        switch (eventId)\n        {\n            case EVENT_H:\n                DoCastVictim(SPELL_H);\n                break;\n        }\n    }\n};\nvoid AddSC_boss_h() { RegisterCreatureAI(boss_h); }\n' "$1" > "$HT/$HS"
+}
+hcommit() { git -C "$HT" checkout -q bots 2>/dev/null || git -C "$HT" checkout -q -b bots; git -C "$HT" add -A >/dev/null && git -C "$HT" commit -qm "$1"; }
+hp() { timeout 120 "$BUN" "$GUARDS" promotion --root "$HR" "$@"; }
+hi() { timeout 120 "$BUN" "$GUARDS" integration --root "$HR" "$@"; }
+hjok() { printf '%s' "$OUT" > "$FIX/H/out.json"; if "$BUN" -e "const p=JSON.parse(require('fs').readFileSync(process.argv[1],'utf8'));process.exit(($2)?0:1)" "$FIX/H/out.json"; then ok "$1"; else bad "$1 (payload: $(printf '%s' "$OUT" | tr '\n' ' ' | cut -c1-240))"; fi; }
+write_boss 100
+"$HR/tools/boss-event-compiler/compile_boss_events.py" --scripts "$HT/src/server/scripts" --sql "$HT/$HSQL" >/dev/null 2>&1
+hcommit "boss script + generated SQL"
+
+echo "--- H1. generated SQL matches the branch's scripts -> ok, no finding ---"
+run hp --check
+has "promotion renders the section" "$OUT" "=== bot_boss_event_cast SQL (compile_boss_events --check vs bots) ==="
+has "the section says ok" "$OUT" "ok: check_ref: "
+hasnt "no bot_boss_event_cast blocker" "$OUT" "bot_boss_event_cast SQL is stale"
+run hi --check
+has "integration renders the section" "$OUT" "=== bot_boss_event_cast SQL (compile_boss_events --check vs bots) ==="
+hasnt "integration has no bot_boss_event_cast warning" "$OUT" "bot_boss_event_cast SQL is stale"
+
+echo "--- H2. a boss script changed on the branch (a rebase) -> drift ---"
+write_boss 200
+hcommit "boss script changed, SQL not regenerated"
+run hp --check --json
+hjok "promotion: drift is a blocker" "p.blockers.some(b=>b.includes('bot_boss_event_cast SQL is stale against bots'))"
+hjok "the blocker carries the regenerate command" "p.blockers.some(b=>b.includes('compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/'))"
+run hp --check
+has "promotion section says drift" "$OUT" "drift: "
+run hi --check
+has "integration: drift is only a warning" "$OUT" "warning  : bot_boss_event_cast SQL is stale against bots"
+hasnt "integration: drift does not block" "$OUT" "BLOCKED"
+"$HR/tools/boss-event-compiler/compile_boss_events.py" --scripts "$HT/src/server/scripts" --sql "$HT/$HSQL" >/dev/null 2>&1
+hcommit "regenerated"
+run hp --check
+hasnt "regenerated -> the blocker is gone" "$OUT" "bot_boss_event_cast SQL is stale"
+
+echo "--- H3. skipped: no check tool in the tree -> a warning, never a blocker ---"
+rm "$HR/tools/boss-event-compiler/check_ref.py"
+run hp --check --json
+hjok "skipped is a warning" "p.warnings.some(w=>w.includes('bot_boss_event_cast: check skipped'))"
+hjok "skipped is not a blocker" "!p.blockers.some(b=>b.includes('bot_boss_event_cast'))"
 
 echo
 echo "=== $pass passed, $fail failed (fixture $FIX) ==="

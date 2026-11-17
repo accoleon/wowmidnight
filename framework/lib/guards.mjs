@@ -158,6 +158,7 @@ const DEFAULTS = {
   wowdb2Gen: "dev-tools/wowdb2/gen_tables.py",
   wowdb2Headers: "src/server/game/DataStores",
   wowdb2Data: "data/dbc/enUS",
+  bossEventCheck: "tools/boss-event-compiler/check_ref.py",
   live: { world: "wowmidnight-worldserver", bnet: "wowmidnight-bnetserver", db: "wowmidnight-db" },
   dbUser: ["-uroot", "-ptrinitycore"],
   image: "trinitycore/trinitycore:local",
@@ -325,6 +326,49 @@ function wowdb2Section(w, cfg) {
   return [
     "",
     `=== wowdb2 tables.py (gen_tables --check vs ${cfg.branch}) ===`,
+    `  ${w ? `${w.status}: ${w.detail}` : "(not run)"}`,
+  ];
+}
+
+/**
+ * The bot_boss_event_cast drift check (item 1047): `tools/boss-event-compiler/check_ref.py` extracts the boss
+ * scripts and the generated characters SQL of the framework BRANCH (an archive of the ref, not the working
+ * tree) and runs the compiler's `--check`, so an upstream rebase that changes a boss script is noticed in the
+ * root repo. Returns `{status: "ok"|"drift"|"skipped", detail}`; "skipped" (no tool, no clone, no uv, branch
+ * unreadable) is never a failure.
+ */
+export function bossEventDriftCheck(runner) {
+  const cfg = runner.cfg;
+  if (!existsSync(`${runner.root}/${cfg.bossEventCheck}`))
+    return { status: "skipped", detail: `${cfg.bossEventCheck} is not in this tree` };
+  if (!existsSync(`${runner.root}/${cfg.tree}`)) return { status: "skipped", detail: `no ${cfg.tree} clone in this tree` };
+  if (runner.run("uv", ["--version"]).code !== 0) return { status: "skipped", detail: "uv is not installed" };
+  const r = runner.run(`${runner.root}/${cfg.bossEventCheck}`, ["--repo", cfg.tree, "--ref", cfg.branch]);
+  const last = (t) => t.split("\n").filter(Boolean).pop() || `exit ${r.code}`;
+  if (r.code === 0) return { status: "ok", detail: last(r.out) };
+  if (r.code === 2) return { status: "skipped", detail: last(r.err) };
+  return { status: "drift", detail: r.err.split("\n").find((l) => /is stale|file\(s\)/.test(l)) || last(r.err) };
+}
+
+/** The shared remedy text for a stale bot_boss_event_cast SQL. */
+function bossEventFix(cfg) {
+  return `regenerate with \`cd ${cfg.tree} && ../tools/boss-event-compiler/compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/<the *_characters_bot_boss_event_cast.sql file>\`, then commit it on ${cfg.branch} (\`tools/boss-event-compiler/check_ref.py\` prints the exact command)`;
+}
+
+/** One gate line for the boss-event check: `[blocker|warning, text]` or null when ok. */
+function bossEventFinding(w, cfg, asBlocker) {
+  if (!w || w.status === "ok") return null;
+  if (w.status === "skipped") return ["warning", `bot_boss_event_cast: check skipped - ${w.detail}`];
+  return [
+    asBlocker ? "blocker" : "warning",
+    `bot_boss_event_cast SQL is stale against ${cfg.branch}'s boss scripts (${w.detail}) - ${bossEventFix(cfg)}`,
+  ];
+}
+
+function bossEventSection(w, cfg) {
+  return [
+    "",
+    `=== bot_boss_event_cast SQL (compile_boss_events --check vs ${cfg.branch}) ===`,
     `  ${w ? `${w.status}: ${w.detail}` : "(not run)"}`,
   ];
 }
@@ -835,10 +879,11 @@ export async function integrationSnapshot(runner) {
 
   const strays = classifyStrays(runner.git(["status", "--porcelain"]).out, cfg);
   const wowdb2 = wowdb2DriftCheck(runner);
+  const bossEvent = bossEventDriftCheck(runner);
 
   return {
     error: null,
-    snapshot: { slices, framework, strays, tree, stackRows, stackError, wowdb2 },
+    snapshot: { slices, framework, strays, tree, stackRows, stackError, wowdb2, bossEvent },
   };
 }
 
@@ -978,6 +1023,8 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
 
   const wf = wowdb2Finding(d.wowdb2, cfg, false);
   if (wf) (wf[0] === "blocker" ? blockers : warnings).push(wf[1]);
+  const bf = bossEventFinding(d.bossEvent, cfg, false);
+  if (bf) (bf[0] === "blocker" ? blockers : warnings).push(bf[1]);
 
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
@@ -1101,6 +1148,7 @@ export function renderIntegration(d, guards, { diagnostics = false, targets = nu
   }
 
   out.push(...wowdb2Section(d.wowdb2, cfg));
+  out.push(...bossEventSection(d.bossEvent, cfg));
 
   out.push(
     "",
@@ -1479,6 +1527,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       sqlMounts,
       roadmap,
       wowdb2: wowdb2DriftCheck(runner),
+      bossEvent: bossEventDriftCheck(runner),
       plan,
       planJson,
       planError,
@@ -1676,6 +1725,8 @@ export function promotionGuards(d, cfg = DEFAULTS) {
 
   const wf = wowdb2Finding(d.wowdb2, cfg, true);
   if (wf) (wf[0] === "blocker" ? blockers : warnings).push(wf[1]);
+  const bf = bossEventFinding(d.bossEvent, cfg, true);
+  if (bf) (bf[0] === "blocker" ? blockers : warnings).push(bf[1]);
 
   const other = d.strays.filter((s) => !s.live);
   if (other.length)
@@ -1864,6 +1915,7 @@ export function renderPromotion(d, guards, { diagnostics = false } = {}) {
   }
 
   out.push(...wowdb2Section(d.wowdb2, cfg));
+  out.push(...bossEventSection(d.bossEvent, cfg));
 
   out.push(
     "",

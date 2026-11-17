@@ -18,6 +18,30 @@ key is `(script_name, event_id, spell_id)`; when one event casts the same spell 
 wins. The coverage summary (BossAI scripts found, scripts with rows, rows by target_kind, unresolved names with
 `path:line`) goes to stderr and to `--report`.
 
+## Staleness guard
+
+The characters migration `sql/updates/characters/master/*_characters_bot_boss_event_cast.sql` on the trinitycore
+clone's `bots` branch is generated, so an upstream change to a boss script (a rebase of `bots` onto origin/master)
+leaves it stale. `check_ref.py` checks a git ref, not the working tree: it extracts `src/server/scripts` and the one
+`*_characters_bot_boss_event_cast.sql` at the ref (`git archive`) into a temp dir and runs `--check` on them.
+
+```bash
+tools/boss-event-compiler/check_ref.py [--repo trinitycore] [--ref bots]   # 0 current, 1 stale / not exactly one SQL file, 2 unreadable ref
+```
+
+A stale file prints the regenerate command; run it in the clone and commit the result on `bots` (the file is
+idempotent and edited in place):
+
+```bash
+cd trinitycore && ../tools/boss-event-compiler/compile_boss_events.py --scripts src/server/scripts --sql sql/updates/characters/master/<file>
+```
+
+Two callers: `./check.sh` runs `tools/tests/boss-event-ref.py` (full tier; `refs/heads/bots` of `trinitycore/`, plus a
+fixture that renames one `case EVENT_...:` label in a scratch copy and expects the stale failure; an absent clone
+prints a NOTE, skips the clone check and runs the fixture on a synthetic boss script), and `framework/lib/guards.mjs` runs the check against the
+framework branch (a promotion blocker, an integration warning; skipped with a warning when the tool, the clone or `uv`
+is missing).
+
 ## target_kind
 
 | call in the event's case | kind |

@@ -61,6 +61,9 @@ SH_ALL=(
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
+    # The boss-event compiler's fixtures + oracle rows read from the real scripts tree (pytest-skips when
+    # the tree is absent), ~2.5 s, so full tier only (item 1047).
+    tools/boss-event-compiler/tests/selftest.sh
     # The compositor verdict and `launch`'s refusal of a dead one (item 349), against a stub docker -
     # docker-free, but ~3 s (it waits out the launch gate's grace), so full tier only.
     tools/client-testing/tests/compositor-liveness.sh
@@ -156,6 +159,10 @@ SH_ALL=(
     # unpublished bots commits and slice/* branches. Full tier only: an in-progress slice branch must not
     # block an unrelated root commit at the pre-commit hook (the fast tier runs the --fixtures form).
     "python3 tools/tests/bot-event-log-schema.py"
+    # The clone's bots-branch bot_boss_event_cast SQL against that branch's boss scripts (git archive of the
+    # ref, ~7 s), plus a mutated-copy fixture that must fail stale (item 1047). Full tier only: it reads
+    # the trinitycore clone, which the hermetic fast tier does not.
+    "python3 tools/tests/boss-event-ref.py"
 )
 BUN_ALL=(
     tools/framework/tests/wow_prune_slices.ts

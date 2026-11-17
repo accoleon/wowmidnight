@@ -30,6 +30,7 @@ tools/status/* | tools/status/tests/selftest.sh ; tools/tests/status-bounded.sh 
 tools/framework/* | tools/framework/tests/wow_prune_slices.ts ; tools/framework/tests/wow_update_third_party_cores.ts ; @cross
 tools/stack/* | tools/stack/tests/rm-guard.sh ; tools/stack/tests/list-align.sh ; tools/stack/tests/relocate-selftest.sh ; tools/stack/tests/slice-rev-guard.sh ; tools/stack/tests/parse-selftest.sh ; @cross
 tools/tdb-port/* | tools/tdb-port/tests/selftest.sh ; @cross
+tools/boss-event-compiler/* | tools/boss-event-compiler/tests/selftest.sh ; python3 tools/tests/boss-event-ref.py ; @cross
 tools/guide-compiler/* | tools/guide-compiler/tests/selftest.sh ; @cross
 tools/leveling/* | tools/leveling/tests/selftest.sh ; @cross
 tools/travel-compiler/* | tools/travel-compiler/tests/selftest.sh ; @cross
