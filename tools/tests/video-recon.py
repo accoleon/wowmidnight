@@ -356,6 +356,39 @@ class FetchTest(unittest.TestCase):
             self.assertEqual(m["sha256"], m2["sha256"])
             self.assertIn(m["sha256"], rl.manifest_row(m))
 
+    def _argv_of_fetch(self, **kw):
+        argvs = []
+
+        def runner(cmd, **k):
+            argvs.append(cmd)
+            class R:
+                returncode, stderr, stdout = 0, "", ""
+            r = R()
+            if cmd[0] == "yt-dlp" and "--print" in cmd:
+                r.stdout = "abc_DEF-123\n"
+            elif cmd[0] == "yt-dlp":
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"video")
+            elif cmd[0] == "ffprobe":
+                r.stdout = "1\n"
+            return r
+
+        with tempfile.TemporaryDirectory() as d:
+            rl.fetch("https://youtu.be/x", "demo", media_dir=d, runner=runner, **kw)
+        return [c for c in argvs if c[0] == "yt-dlp"]
+
+    def test_cookies_from_browser_in_both_yt_dlp_calls(self):
+        calls = self._argv_of_fetch(cookies_from_browser="firefox:p.default")
+        self.assertEqual(len(calls), 2)
+        for c in calls:
+            i = c.index("--cookies-from-browser")
+            self.assertEqual(c[i + 1], "firefox:p.default")
+            self.assertLess(i, c.index("https://youtu.be/x"))
+
+    def test_no_cookies_when_none(self):
+        for kw in ({}, {"cookies_from_browser": None}, {"cookies_from_browser": ""}):
+            for c in self._argv_of_fetch(**kw):
+                self.assertNotIn("--cookies-from-browser", c)
+
 
 if __name__ == "__main__":
     unittest.main()
