@@ -115,10 +115,15 @@ out="$(cd "$R" && CLIENT_TEMPLATE="$RT/stacks/client-template" ./stack.sh templa
 ck "template --client-only exits 0" "$rc" "0"
 ck "template: link flipped, old kept" "$(lnk "$RT/stacks/client-template/client") $([ -d "$RT/stacks/client-template/client-70000" ] && echo kept)" "client-70100 kept"
 echo b > "$TC/f"; git -C "$TC" commit -qam two; SHA2="$(git -C "$TC" rev-parse HEAD)"
+# live not yet promoted: :local is still the image V1 holds (built from SHA1) while the links and the bots tip moved
+"$V" current-version >/dev/null 2>&1; ck "current-version: moved links and tip do not match (1)" "$?" "1"
+ck "current-version --live-image accepts the version taken earlier in the update" "$("$V" current-version --live-image)" "$V1"
+has "current-version --help documents --live-image" "$("$V" current-version --help)" "--live-image"
 img local cccc3333cccc "$SHA2"; echo db-v2 > "$RT/mysql/rows"
 : > "$T/state/up.wowmidnight-worldserver"
 
 "$V" current-version >/dev/null 2>&1; ck "current-version after the update: none (1)" "$?" "1"
+"$V" current-version --live-image >/dev/null 2>&1; ck "--live-image after :local was rebuilt: none (1)" "$?" "1"
 
 # --- rollback -----------------------------------------------------------------------------------------
 before="$(cd "$RT" && find . | sort | md5sum)"

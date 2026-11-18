@@ -106,6 +106,7 @@ SH_ALL=(
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh
     tools/selfupdate/tests/order.sh
+    tools/selfupdate/tests/full.sh
     tools/versions/tests/selftest.sh
     # The bounded model-facing output contract (roadmap 384): same vectors for the shell and TS libs.
     tools/tests/bounded-out.sh
@@ -211,6 +212,7 @@ SH_FAST=(
     tools/selfupdate/tests/idempotence.sh
     tools/selfupdate/tests/rebase.sh
     tools/selfupdate/tests/order.sh
+    tools/selfupdate/tests/full.sh
     tools/versions/tests/selftest.sh
     tools/tests/bounded-out.sh
     tools/tests/build-bounded.sh

@@ -14,7 +14,9 @@ update-client.sh, extract-client-data.sh and `stack.sh template --client-only` w
 directory and flip the link, so the previous one stays whole.
 
   status            the links, the live image/bots, every version and what of it is on disk
-  current-version   the id of a version matching what live runs now; exit 1 when none (selfupdate's check)
+  current-version   the id of a version matching what live runs now; exit 1 when none (selfupdate's check);
+                    --live-image: a version taken earlier in the same update - its image is :local's and its
+                    bots is the revision :local was built from, whatever the client/data/template links are now
   snapshot          take a version of what live runs now (stops worldserver, bnetserver and the db for the
                     datadir copy, starts them again), then prune
   rollback ID       stop live, take a version of the state being left (so `rollback <that id>` rolls forward),
@@ -255,8 +257,22 @@ def status():
             f"bots {(m.get('bots') or '-')[:12]}{kind}  {bits}")
 
 
-@cli.command(help="Print the id of a version matching what live runs now (builds, :local, bots); exit 1 when none.")
-def current_version():
+@cli.command(help="Print the id of a version matching what live runs now (builds, :local, bots); exit 1 when none. "
+                  "--live-image: match only the image (:local's id) and the revision :local was built from, so a "
+                  "version taken earlier in the same update still counts after the links and the bots tip moved.")
+@click.option("--live-image", is_flag=True, help="match a full version by :local's image id and build revision, not the links or the bots tip")
+def current_version(live_image):
+    if live_image:
+        local_id = image_id(f"{IMAGE}:local")
+        rev = image_rev(f"{IMAGE}:local") if local_id else None
+        if not local_id or not rev:
+            sys.exit(1)
+        for m in reversed(manifests()):
+            b = m.get("bots") or ""
+            if not m.get("partial") and m.get("image_id") == local_id and b and (b.startswith(rev) or rev.startswith(b)):
+                say(m["id"])
+                return
+        sys.exit(1)
     builds = {label: current(link) for label, link, _ in TREES}
     if not all(builds.values()):
         raise Refused("the runtime trees are not versioned - run tools/versions/versions adopt first")

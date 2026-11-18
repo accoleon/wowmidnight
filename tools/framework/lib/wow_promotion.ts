@@ -230,7 +230,7 @@ const factory: CustomToolFactory = (pi) => {
       }
 
       lines.push(
-        `  will run : ${WORK_SH} promote   (rebuild ${IMAGE} from ${p.tree?.branch} @ ${p.tree?.sha}, then docker compose up -d --force-recreate the live worldserver + bnetserver)`,
+        `  will run : ${WORK_SH} promote   (rebuild ${IMAGE} from ${p.tree?.branch} @ ${p.tree?.sha}, then docker compose up -d --force-recreate the live worldserver, wait for its ready marker, then --force-recreate --no-deps the live bnetserver so it loads the auth.build_info the worldserver's updater applied)`,
         `  side effects: the live worldserver re-boots and every live bot logs out (${p.bots} online now); a raw \`docker compose up -d --force-recreate\` alone would restore the *image's* binaries - promote is the sanctioned path`,
       );
 

@@ -2,7 +2,7 @@
 # selfupdate - the one orchestrator for a WoW client-patch / TrinityCore core update (items 534, 851).
 #
 # Usage:
-#   tools/selfupdate/selfupdate [--dry-run] [--stop-live] [--force-extract]
+#   tools/selfupdate/selfupdate [--dry-run] [--stop-live] [--force-extract] [--full [--item N[,M]|none]]
 #
 # Runs, in order, each step idempotently and prints one `ok|skip|do|stop` line per step:
 #   0 upstream         git fetch origin master in trinitycore/ (always; the extract image and the
@@ -24,27 +24,48 @@
 #                      (reflink snapshot data.pre-<old>, fast extractors, incremental mmaps from the
 #                      snapshot, DB2 layout gate over the step-3 tables, jdupes -B dedupe, fs delta reported)
 #   6 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
-# Step 4 skips whenever step 5 will (the image only serves an extract). Then prints the manual remainder:
-# the bots rebase when no extract forced it (framework/work.sh rebase in the main checkout; `no rebase
-# due` when merge-base bots origin/master is already origin/master), publish + the framework image,
-# update-client.sh --check for the build-specific constants, and promotion.
+# Step 4 skips whenever step 5 will (the image only serves an extract). Without --full it then prints the
+# manual remainder: the bots rebase when no extract forced it (framework/work.sh rebase in the main
+# checkout; `no rebase due` when merge-base bots origin/master is already origin/master), publish + the
+# framework image, update-client.sh --check for the build-specific constants, and promotion.
+#
+# --full runs that remainder in order, each step with the same ok|skip|do|stop line and a skip reason when
+# it is not due (a failed step stops with exit 3 and the next action):
+#   7 bots rebase      due when bots is not on origin/master    do -> framework/work.sh rebase
+#                      a conflict stops (resolve, framework/work.sh rebase --continue, re-run --full);
+#                      a rebase that lands re-runs selfupdate with the same arguments so steps 2-6 are
+#                      judged against the rebased bots (when an extract is due the core gate does this
+#                      rebase itself; the "origin/master does not know the build" stop stays a stop)
+#   8 tables commit    dev-tools/wowdb2/tables.py modified      do -> git commit of that path only; stops
+#                      when the root checkout is not on main or other changes are staged
+#   9 publish          the bundle differs from bots             do -> framework/work.sh publish
+#  10 build            :local's build revision is not the bots tip   do -> ./build-trinitycore.sh
+#  11 promote          the live worldserver is not on the bots tip   do -> tools/framework/framework
+#                      promotion promote --item <--item, default none>; a failed promote or watch stops
+#                      naming the rollback point (tools/versions/versions rollback <id>, the version
+#                      step's id)
+#  12 db template      stacks/db-template/REVISION is not the bots tip, or step 11 ran
+#                      do -> ./stack.sh template
 #
 #   --dry-run       print the plan (the same lines, `do` meaning "would run") and change nothing;
 #                   a gate `stop` is printed and the plan continues
 #   --stop-live     let the version step stop live for its datadir copy, and the extract step stop
 #                   wowmidnight-worldserver when it mounts data/
+#   --full          also run steps 7-12 above (implies --stop-live); --dry-run --full prints steps 0-12
+#   --item N[,M]|none  the roadmap items step 11 promotes (default none: the roadmap is not touched)
 #   --no-version    take no pre-update version (no rollback point for this update)
 #   --force-extract re-extract even when data/BUILD matches
 #
-# Re-running after success prints `ok upstream` and seven `skip` lines. The DB template is NOT refreshed
-# here (`./stack.sh template` stays explicit - it quiesces the live stack).
+# Re-running after success prints `ok upstream` and seven `skip` lines (thirteen with --full). Without
+# --full the DB template is not refreshed (`./stack.sh template` stays explicit - it quiesces the live stack).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 # shellcheck source=tools/stack/lib.sh
 source "$ROOT/tools/stack/lib.sh"
 
-DRY=0 STOP_LIVE=() FORCE_EXTRACT=() VERSION=1
+ORIG_ARGS=("$@")
+DRY=0 STOP_LIVE=() FORCE_EXTRACT=() VERSION=1 FULL=0 ITEM=none
 while [ $# -gt 0 ]; do
     case "$1" in
         -h|--help) usage_from 2 "${BASH_SOURCE[0]}"; exit 0 ;;
@@ -52,6 +73,8 @@ while [ $# -gt 0 ]; do
         --stop-live) STOP_LIVE=(--stop-live) ;;
         --force-extract) FORCE_EXTRACT=(--force) ;;
         --no-version) VERSION=0 ;;
+        --full) FULL=1; STOP_LIVE=(--stop-live) ;;
+        --item) [ $# -ge 2 ] || die "--item needs N[,M] or none"; ITEM="$2"; shift ;;
         *) die "unknown argument: $1 (try --help)" ;;
     esac; shift
 done
@@ -77,7 +100,25 @@ stop() {
     [ "$DRY" = 1 ] || exit 3
 }
 
+# step_or_stop <name> <skip-reason|""> <stop-message> <command...>: like step; a failing command streams its
+# output, then stops (exit 3) with <stop-message> and the output's last line
+step_or_stop() {
+    local name="$1" reason="$2" msg="$3"; shift 3
+    if [ -n "$reason" ] || [ "$DRY" = 1 ]; then step "$name" "$reason" "$@"; return 0; fi
+    local out rc=0; out="$(mktemp)"
+    printf 'do    %-16s %s\n' "$name" "$*"
+    set +e; "$@" 2>&1 | tee "$out"; rc="${PIPESTATUS[0]}"; set -e
+    if [ "$rc" != 0 ]; then
+        local last; last="$(grep -v '^[[:space:]]*$' "$out" | tail -1 || true)"; rm -f "$out"
+        stop "$name" "$msg (exit $rc${last:+: $last})"
+        return 1
+    fi
+    rm -f "$out"
+    printf 'ok    %-16s done\n' "$name"
+}
+
 tc="$(tree_path "$ROOT" trinitycore)"
+WORK="$ROOT/framework/work.sh"
 DS=src/server/game/DataStores
 
 # 0 upstream
@@ -93,7 +134,7 @@ client_build_n="$(num "$(client_build "$CLIENT")")"
 # 0b version: the rollback point, taken before anything below changes client, data or bots
 data_build0="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
 VERSIONS="$ROOT/tools/versions/versions"
-due=""
+due="" vid=""
 [ "$steam_build" = "$client_build_n" ] || due="client $client_build_n -> $steam_build"
 [ -n "$due" ] || [ "$data_build0" = "$client_build_n" ] || due="extract $data_build0 -> $client_build_n"
 [ -n "$due" ] || [ -z "$upstream" ] || [ "$base" = "$upstream" ] || due="bots rebase onto $upshort"
@@ -105,10 +146,14 @@ elif [ -z "$(version_link "$CLIENT")" ]; then
     printf 'skip  %-16s %s\n' version "runtime trees not versioned (tools/versions/versions adopt)"
 elif vid="$("$VERSIONS" current-version 2>/dev/null)"; then
     printf 'skip  %-16s %s\n' version "version $vid already matches live"
+elif vid="$("$VERSIONS" current-version --live-image 2>/dev/null)"; then
+    live_image="$(docker image inspect -f '{{.Id}}' trinitycore/trinitycore:local 2>/dev/null || true)"; live_image="${live_image#sha256:}"
+    printf 'skip  %-16s %s\n' version "version $vid covers live's image ${live_image:0:12} (taken before this update)"
 elif [ ${#STOP_LIVE[@]} -eq 0 ]; then
     stop version "$due: a pre-update version stops live for its datadir copy - re-run with --stop-live (or --no-version)"
 else
     step version "" "$VERSIONS" snapshot
+    [ "$DRY" = 1 ] || vid="$("$VERSIONS" current-version 2>/dev/null || true)"
 fi
 
 # 1 client
@@ -122,6 +167,22 @@ build="$steam_build"
 data_build="$(stamp_get "$(tree_path "$ROOT" data)/BUILD" build)"
 extract_skip=""; [ ${#FORCE_EXTRACT[@]} -gt 0 ] || [ "$data_build" != "$build" ] || extract_skip="data/ already extracted for build $build"
 
+# bots rebase (step 7; the core gate runs it early when an extract is due): work.sh rebase, then re-run this
+# script with the same arguments so the steps above are judged against the rebased bots
+rebase_bots() {
+    local name="bots rebase"
+    if [ "$DRY" = 1 ]; then printf 'do    %-16s would run: %s rebase, then re-run selfupdate\n' "$name" "$WORK"; return 0; fi
+    [ "${SELFUPDATE_REEXEC:-}" != 1 ] || stop "$name" "bots is still not on origin/master ($upshort) after the rebase: not rebasing again - check framework/work.sh status"
+    printf 'do    %-16s %s rebase\n' "$name" "$WORK"
+    if "$WORK" rebase; then
+        printf 'ok    %-16s done; re-running selfupdate so steps 2-6 see the rebased bots\n' "$name"
+        rm -rf "${hdr:-}"
+        SELFUPDATE_REEXEC=1 exec "${BASH_SOURCE[0]}" "${ORIG_ARGS[@]}"
+    fi
+    stop "$name" "the rebase stopped (conflict or refusal, see above): resolve the files, framework/work.sh rebase --continue, then re-run tools/selfupdate/selfupdate --full"
+}
+rebase_due=0; [ -z "$upstream" ] || [ "$base" = "$upstream" ] || rebase_due=1
+
 # 2 core gate: the extractors need an upstream that knows the build, and the layout gate needs tables
 # generated from the rebased bots headers
 if [ -n "$extract_skip" ]; then
@@ -130,6 +191,9 @@ else
     known="$(rev_expected_build "$tc" origin/master)"
     if [ -z "$known" ] || [ "$known" -lt "$build" ]; then
         stop "core gate" "origin/master ($upshort) knows client build ${known:-none}, not $build: wait for upstream's \"Core: Update to\" commit, then re-run"
+    elif [ "$FULL" = 1 ] && [ "$rebase_due" = 1 ]; then
+        printf 'do    %-16s origin/master %s knows build %s; bots is not on it: step 7 rebases first\n' "core gate" "$upshort" "$known"
+        rebase_bots
     elif [ -z "$upstream" ] || [ "$base" != "$upstream" ]; then
         stop "core gate" "bots is not on origin/master ($upshort): framework/work.sh rebase in the main checkout (resolve any stop, --continue), then re-run"
     else
@@ -162,6 +226,61 @@ ct_build="$(num "$(client_build "$ct/client")")"
 reason=""; [ "$ct_build" != "$build" ] || reason="client-template already at build $build"
 step "client template" "$reason" "$ROOT/stack.sh" template --client-only
 
+if [ "$FULL" = 1 ]; then
+    bots_tip="$(git -C "$tc" rev-parse bots 2>/dev/null || true)"
+    bots_short="${bots_tip:0:12}"
+    IMAGE_REF="${WOW_IMAGE:-trinitycore/trinitycore:local}"
+
+    # 7 bots rebase
+    if [ "$rebase_due" = 1 ]; then rebase_bots
+    else printf 'skip  %-16s %s\n' "bots rebase" "bots is on origin/master ($upshort)"; fi
+
+    # 8 wowdb2 tables commit (that path only)
+    tables=dev-tools/wowdb2/tables.py
+    if [ -z "$(git -C "$ROOT" status --porcelain -- "$tables" 2>/dev/null)" ]; then
+        printf 'skip  %-16s %s\n' "tables commit" "$tables is not modified"
+    else
+        block=""
+        branch="$(git -C "$ROOT" symbolic-ref --short -q HEAD || true)"
+        other="$(git -C "$ROOT" diff --cached --name-only | grep -vxF "$tables" || true)"
+        if [ "$branch" != main ]; then block="the root checkout is on '${branch:-a detached HEAD}', not main: commit $tables from the main checkout"
+        elif [ -n "$other" ]; then block="other changes are staged ($(printf '%s' "$other" | head -3 | tr '\n' ' ')): commit or unstage them, then re-run selfupdate --full"; fi
+        if [ -n "$block" ]; then stop "tables commit" "$block"
+        else
+            step_or_stop "tables commit" "" "the commit failed: commit $tables by hand, then re-run selfupdate --full" \
+                git -C "$ROOT" commit -q -m "wowdb2 tables: regenerate for bots $bots_short, client build $build" -- "$tables"
+        fi
+    fi
+
+    # 9 publish
+    reason=""; pub="$("$WORK" publish --dry-run 2>&1 || true)"
+    case "$pub" in *"Bundle already up to date"*) reason="the bundle is already in sync with bots ($bots_short)" ;; esac
+    step_or_stop publish "$reason" "publish failed: fix it, then re-run selfupdate --full" "$WORK" publish
+
+    # 10 build
+    img_rev="$(docker run --rm --entrypoint cat "$IMAGE_REF" /etc/wowmidnight-build-identity 2>/dev/null | sed -n 's/^revision=//p' | head -1 || true)"
+    reason=""; [ -z "$img_rev" ] || [ -z "$bots_tip" ] || case "$bots_tip" in "$img_rev"*) reason="$IMAGE_REF is already built from bots ($bots_short)" ;; esac
+    step_or_stop build "$reason" "the build failed: fix it, then re-run selfupdate --full" "$ROOT/build-trinitycore.sh"
+
+    # 11 promote
+    live_rev="$(docker exec wowmidnight-worldserver /usr/local/bin/worldserver --version 2>/dev/null | sed -n 's/.*rev\. \([0-9a-f]\{7,\}\).*/\1/p' | head -1 || true)"
+    reason=""; [ -z "$live_rev" ] || [ -z "$bots_tip" ] || case "$bots_tip" in "$live_rev"*) reason="the live worldserver already runs bots ($bots_short)" ;; esac
+    PROMOTED=0; [ -n "$reason" ] || PROMOTED=1
+    rollback="no pre-update version was taken: there is no rollback point"
+    [ -z "$vid" ] || rollback="rollback point: tools/versions/versions rollback $vid"
+    step_or_stop promote "$reason" "promotion or its watch failed ($rollback; read the watch above, fix it, then re-run selfupdate --full)" \
+        "$ROOT/tools/framework/framework" promotion promote --item "$ITEM"
+
+    # 12 db template: current when its REVISION is the bots tip and no promote ran in this update (a promote
+    # applies the new DB updates the captured rows lack)
+    dbt="$(tree_path "$ROOT" stacks/db-template)/REVISION"
+    t_rev="$(sed -n 's/^revision=//p' "$dbt" 2>/dev/null | head -1 || true)"
+    reason=""; [ "$PROMOTED" = 0 ] && [ -n "$t_rev" ] && [ -n "$bots_tip" ] && case "$bots_tip" in "$t_rev"*) reason="the db template is at bots ($bots_short) and live was not promoted" ;; esac
+    step_or_stop "db template" "$reason" "the db template failed: run ./stack.sh template by hand" "$ROOT/stack.sh" template
+    printf '\nFull update done. ./update-client.sh --check shows the constants that still lag (WowTestHarness Interface, wowdb2 tables, data/BUILD, client-template).\n'
+    exit 0
+fi
+
 printf '\nRemaining manual steps (not automated - they need judgement):\n'
 # The rebase is due only when bots does not already sit on origin/master (item 568).
 if [ -n "$upstream" ] && [ "$base" = "$upstream" ]; then
@@ -174,4 +293,5 @@ cat <<MSG
   - ./update-client.sh --check (shows the constants that still lag: WowTestHarness Interface,
     wowdb2 tables, data/BUILD, client-template)
   - promotion (tools/framework/framework promotion promote), then ./stack.sh template to refresh the DB template.
+  (tools/selfupdate/selfupdate --full runs all of the above in order)
 MSG

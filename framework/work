@@ -608,9 +608,12 @@ def _promote_locked(args):
         if rc != 0:
             sys.exit(rc)
 
-    log("Re-standing the live stack")
-    rc = run_fg(local["docker"]["compose", "-f", str(ROOT / "docker-compose.yml"), "up", "-d",
-                          "--force-recreate", "worldserver", "bnetserver"])
+    # The worldserver first: its updater applies the auth updates (a new auth.build_info row) about a second
+    # after it starts, and bnetserver (Updates.EnableDatabases = 0) reads auth.build_info only at startup -
+    # so bnetserver is recreated after the worldserver's ready marker.
+    log("Re-standing the live worldserver")
+    compose = ["compose", "-f", str(ROOT / "docker-compose.yml")]
+    rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "worldserver")])
     if rc != 0:
         sys.exit(rc)
 
@@ -628,6 +631,11 @@ def _promote_locked(args):
     else:
         print()
         die("live worldserver not ready after 240 s")
+
+    log("Re-standing the live bnetserver (it loads auth.build_info at startup, after the worldserver's updater)")
+    rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "--no-deps", "bnetserver")])
+    if rc != 0:
+        sys.exit(rc)
 
     rc, out, _ = local["docker"]["exec", "wowmidnight-worldserver", "/usr/local/bin/worldserver",
                        "--version"].run(retcode=None, stderr=subprocess.DEVNULL)
