@@ -69,7 +69,8 @@ tools/versions/versions status                    # links, live image/bots, vers
 tools/versions/versions rollback <id> --dry-run   # the plan
 tools/versions/versions rollback <id>             # stop live, keep the state being left as a new version, flip
                                                   # the links, retag :local, restore the datadir, reset bots (newer
-                                                  # tip -> hold/rollback-<sha>), publish, start, watch
+                                                  # tip -> hold/rollback-<sha>), publish the bundle (skipped when bots lacks
+                                                  # origin/master; a failed publish only warns), start, watch
 ```
 
 A rollback is a live restart (main session, with the user's go-ahead). Rolling forward is `rollback` to the

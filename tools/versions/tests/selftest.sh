@@ -190,5 +190,35 @@ ck "prune kept the newest + the live one" "$(vers)" "$L1 $L3"
 ck "prune deleted the dropped datadir copy and untagged its image" "$([ -e "$RT/mysql-$L2" ] || echo gone) $([ -e "$T/state/tag.trinitycore_trinitycore_version-$L2" ] || echo gone)" "gone gone"
 ck "prune kept one rolled-back datadir" "$(ls -d "$RT"/mysql.rolledback-* | wc -l)" "1"
 "$V" status >/dev/null 2>&1; ck "status exits 0" "$?" "0"
+
+# --- publish never blocks the rollback ------------------------------------------------------------------
+botsof() { python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["bots"])' "$RT/versions/$1.json"; }
+# a version whose bots differs from the current tip
+other() { for v in $(vers); do [ "$(botsof "$v")" != "$(git -C "$TC" rev-parse bots)" ] && { echo "$v"; return; }; done; }
+# (a) the restored bots does not contain origin/master -> the publish is skipped, live still comes up
+OM="$(git -C "$TC" commit-tree -m upstream "$(git -C "$TC" rev-parse 'bots^{tree}')")"
+git -C "$TC" update-ref refs/remotes/origin/master "$OM"
+: > "$FAKE_LOG"
+echo c > "$TC/f"; git -C "$TC" commit -qam three
+T1="$(other)"
+out="$("$V" rollback "$T1" --dry-run 2>&1)"
+has "dry-run shows the publish skip" "$out" "skip the publish: bots $(botsof "$T1" | cut -c1-12) does not contain origin/master ${OM:0:12}"
+out="$("$V" rollback "$T1" 2>&1)"; rc=$?
+ck "rollback with a non-containing bots exits 0" "$rc" "0"
+has "skipped publish is said" "$out" "skip the publish"
+case "$(cat "$FAKE_LOG")" in *"publish "*) echo "FAIL  the publish ran"; fail=1 ;; *) echo "ok    the publish did not run" ;; esac
+has "skip: live recreated" "$(cat "$FAKE_LOG")" "up -d --force-recreate db bnetserver worldserver"
+has "skip: ran the watch" "$out" "health live: watch"
+# (b) a failing publish only warns
+git -C "$TC" update-ref -d refs/remotes/origin/master
+printf '#!/usr/bin/env bash\necho "error: the branch does not contain origin/master" >&2\nexit 1\n' > "$T/bin/publish-fail"; chmod +x "$T/bin/publish-fail"
+: > "$FAKE_LOG"
+echo d > "$TC/f"; git -C "$TC" commit -qam four
+T2="$(other)"
+out="$(WOW_VERSIONS_PUBLISH_CMD="$T/bin/publish-fail" "$V" rollback "$T2" 2>&1)"; rc=$?
+ck "rollback with a failing publish exits 0" "$rc" "0"
+has "failed publish warns" "$out" "publish failed (rc 1: error: the branch does not contain origin/master); framework/bots.bundle still holds the previous tip"
+has "failed publish: live recreated" "$(cat "$FAKE_LOG")" "up -d --force-recreate db bnetserver worldserver"
+has "failed publish: ran the watch" "$out" "health live: watch"
 [ "$fail" = 0 ] || { cat "$T/uc.out" "$T/tp.out" 2>/dev/null | tail -40; }
 exit "$fail"
