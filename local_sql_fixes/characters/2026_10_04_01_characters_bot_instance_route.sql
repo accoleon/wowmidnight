@@ -20,10 +20,25 @@
 CREATE TABLE IF NOT EXISTS `bot_instance_route` (
   `instance_map` INT UNSIGNED NOT NULL COMMENT 'the instance map the waypoints lie on',
   `ordinal` INT UNSIGNED NOT NULL COMMENT 'order along the route, 0-based',
-  `world_x` FLOAT NOT NULL COMMENT 'world x on instance_map (z is resolved at runtime)',
+  `world_x` FLOAT NOT NULL COMMENT 'world x on instance_map',
   `world_y` FLOAT NOT NULL COMMENT 'world y on instance_map',
+  `world_z` FLOAT NULL COMMENT 'the floor the point lies on (NULL = unknown: arrival is judged in 2D)',
   `arrive_radius` FLOAT NOT NULL DEFAULT 6.0 COMMENT 'how close counts as arrived',
   `label` VARCHAR(96) NOT NULL DEFAULT '' COMMENT 'the boss/step name the point came from',
   `source` VARCHAR(32) NOT NULL DEFAULT 'compiled' COMMENT 'compiled | boss | entrance',
   PRIMARY KEY (`instance_map`,`ordinal`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- The point's floor (a boss row: its spawn's z; a compiled row naming a creature: that creature's nearest spawn; an
+-- entrance row: the entrance's teleport target), so the run's arrival at a row checks the floor as well as the 2D
+-- radius. Added to a table created before the column existed.
+SET @has_column := (SELECT COUNT(*) FROM information_schema.COLUMNS
+                    WHERE TABLE_SCHEMA = DATABASE()
+                      AND TABLE_NAME = 'bot_instance_route'
+                      AND COLUMN_NAME = 'world_z');
+SET @stmt := IF(@has_column = 0,
+                'ALTER TABLE `bot_instance_route` ADD COLUMN `world_z` FLOAT NULL COMMENT ''the floor the point lies on (NULL = unknown: arrival is judged in 2D)'' AFTER `world_y`',
+                'DO 0');
+PREPARE alter_bot_instance_route FROM @stmt;
+EXECUTE alter_bot_instance_route;
+DEALLOCATE PREPARE alter_bot_instance_route;
