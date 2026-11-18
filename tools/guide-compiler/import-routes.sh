@@ -50,6 +50,9 @@ count_rows() {
 if [ "$do_check" = 1 ]; then
     echo "bot_guide_step rows: $(count_rows bot_guide_step)"
     echo "bot_instance_route rows: $(count_rows bot_instance_route)"
+    # world_z per source: with z / NULL (none when the table or column is absent).
+    routez=$(dbq "$container" -N -e "SELECT source, SUM(world_z IS NOT NULL), SUM(world_z IS NULL) FROM \`$db\`.bot_instance_route GROUP BY source ORDER BY source;" 2>/dev/null | awk '{printf "%s%s %s z / %s NULL", (n++ ? ", " : ""), $1, $2, $3}')
+    echo "bot_instance_route world_z: ${routez:-none}"
     echo "bot_guide_step_point rows: $(count_rows bot_guide_step_point)"
     echo "bot_guide_step_jump rows: $(count_rows bot_guide_step_jump)"
     echo "bot_guide_step_defect rows: $(count_rows bot_guide_step_defect)"
