@@ -19,7 +19,8 @@ directory and flip the link, so the previous one stays whole.
                     datadir copy, starts them again), then prune
   rollback ID       stop live, take a version of the state being left (so `rollback <that id>` rolls forward),
                     flip client/data/template to ID's builds, retag :local, restore the datadir, reset bots (the
-                    newer tip parked as hold/rollback-<sha>), publish the bundle, start live, run the watch, prune
+                    newer tip parked as hold/rollback-<sha>), publish the bundle (skipped when the restored bots
+                    does not contain origin/master; a failed publish only warns), start live, run the watch, prune
   prune             keep the newest --keep versions (default $WOW_VERSIONS_KEEP or 2); delete the rest and every
                     client-/data-/template build no kept version or link uses
   adopt             one-time: turn the plain client/data/template directories into <name>-<build> + link;
@@ -345,6 +346,16 @@ def restart(was_up):
         sh(str(refresh), ok=None)
 
 
+def publish_decision(bots):
+    """(publish?, plan line): the bundle is not published when `bots` does not contain origin/master."""
+    rc, out = sh("git", "-C", str(TC), "rev-parse", "--verify", "-q", "origin/master^{commit}", ok=None)
+    om = out.strip()
+    if rc != 0 or sh("git", "-C", str(TC), "merge-base", "--is-ancestor", om, bots, ok=None)[0] == 0:
+        return True, "publish the bundle"
+    return False, (f"skip the publish: bots {bots[:12]} does not contain origin/master {om[:12]}; "
+                   "framework/bots.bundle keeps the previous tip (the rollback forward republishes it)")
+
+
 @cli.command(help="Roll live back to version ID: client/data/template links, :local, the datadir, bots; then the watch.")
 @click.argument("vid")
 @click.option("--dry-run", is_flag=True)
@@ -375,7 +386,8 @@ def rollback(vid, dry_run):
              f"datadir: mysql-{vid} -> mysql (reflink copy; mysql-{vid} stays)"
              + ("" if st else f", the current one kept as mysql.rolledback-{stamp}"),
              f"bots: {tip[:12]} -> {m['bots'][:12]}" + (f" (parked as hold/rollback-{tip[:12]})" if tip != m["bots"] else " (unchanged)"),
-             "publish the bundle, start live, run the watch"]
+             publish_decision(m["bots"])[1] if tip != m["bots"] else "no publish (bots unchanged)",
+             "start live, run the watch"]
     for line in plan:
         say(f"  {line}")
     if dry_run:
@@ -399,7 +411,16 @@ def rollback(vid, dry_run):
             sh("git", "-C", str(TC), "reset", "--hard", "-q", m["bots"])
         else:
             sh("git", "-C", str(TC), "update-ref", "refs/heads/bots", m["bots"], tip)
-        sh(*cmd_env("WOW_VERSIONS_PUBLISH_CMD", [str(ROOT / "framework" / "work.sh"), "publish"]))
+        do_publish, why = publish_decision(m["bots"])
+        if not do_publish:
+            say(why)
+        else:
+            pcmd = cmd_env("WOW_VERSIONS_PUBLISH_CMD", [str(ROOT / "framework" / "work.sh"), "publish"])
+            prc, pout, perr = local[pcmd[0]][pcmd[1:]].run(retcode=None)
+            if prc != 0:
+                lines = (perr or pout).strip().splitlines()
+                say(f"publish failed (rc {prc}: {lines[-1] if lines else 'no output'}); framework/bots.bundle still "
+                    "holds the previous tip (the rollback forward republishes it); continuing")
     sh("docker", "compose", "-f", os.environ.get("WOW_VERSIONS_COMPOSE", str(ROOT / "docker-compose.yml")),
        "up", "-d", "--force-recreate", "db", "bnetserver", "worldserver")
     left = f"version {leave}" if st else f"mysql.rolledback-{stamp}"
