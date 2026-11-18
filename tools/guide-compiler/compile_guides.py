@@ -1149,6 +1149,14 @@ def world_points(db_cmd, kind, entries):
     return None if w is None else w.spawn_points(kind, entries)
 
 
+def world_points_z(db_cmd, kind, entries):
+    """`world_points` with the spawn's z: `entry -> [(map, x, y, z), ...]`, or None."""
+    if not entries:
+        return {}
+    w = tc_world(db_cmd)
+    return None if w is None else w.spawn_points_z(kind, entries)
+
+
 def creature_givers(db_cmd, quests):
     """`{quest: {'S': {creature ids}, 'E': {creature ids}}}` (creature starters / enders) from tc-probe, or None."""
     if not quests:
@@ -3208,6 +3216,8 @@ def derive_guide_classes(records):
 INSTANCE_ROUTE_DEDUP_YARDS = 5.0
 # The DDL's own default, for a point the guide gave no `|goto` tolerance for.
 INSTANCE_ROUTE_DEFAULT_RADIUS = 6.0
+# A compiled row takes a named creature's z only when a spawn lies within its arrive radius, at least this many yards.
+INSTANCE_ROUTE_Z_MIN_YARDS = 8.0
 
 
 def route_coord(v):
@@ -3229,7 +3239,7 @@ def route_dist2(a, b):
 
 
 def load_safe_locs(db_cmd, maps):
-    """`map -> (x, y)` from `world_safe_locs`, or None when the DB is unreachable.
+    """`map -> (x, y, z)` from `world_safe_locs` (z None when blank), or None when the DB is unreachable.
 
     The map's entrance is the row whose `Comment` says so - the table also holds
     graveyards, teleport targets and event transfers - and the lowest ID wins when
@@ -3240,7 +3250,7 @@ def load_safe_locs(db_cmd, maps):
     if not maps:
         return {}
     listing = ",".join(str(m) for m in maps)
-    sql = ("SELECT MapID, LocX, LocY FROM world_safe_locs "
+    sql = ("SELECT MapID, LocX, LocY, LocZ FROM world_safe_locs "
            f"WHERE MapID IN ({listing}) "
            "AND (LOWER(Comment) LIKE '%entrance%' OR LOWER(Comment) LIKE '%entrace%') "
            "ORDER BY MapID, ID;")
@@ -3253,18 +3263,65 @@ def load_safe_locs(db_cmd, maps):
     anchors = {}
     for line in out.stdout.splitlines():
         parts = line.split("\t")
-        if len(parts) != 3 or not parts[0].strip().isdigit():
+        if len(parts) not in (3, 4) or not parts[0].strip().isdigit():
             continue
         x, y = route_coord(parts[1]), route_coord(parts[2])
         if x is None or y is None:
             continue
+        z = route_coord(parts[3]) if len(parts) == 4 else None
         # ORDER BY ID: the first row for a map is the lowest ID.
-        anchors.setdefault(int(parts[0]), (x, y))
+        anchors.setdefault(int(parts[0]), (x, y, z))
     return anchors
 
 
+def route_step_entries(r):
+    """The creature entries a guide step names: `npc_id` and every `npc_ids` entry."""
+    out = set()
+    for e in [r.get("npc_id"), *(r.get("npc_ids") or ())]:
+        try:
+            if e and int(e) > 0:
+                out.add(int(e))
+        except (TypeError, ValueError):
+            pass
+    return out
+
+
+def route_step_z(spawns, mp, r, x, y, radius):
+    """The z of the step's named creature's spawn on `mp` nearest (x, y), or None.
+
+    Used only when that spawn lies within `max(radius, INSTANCE_ROUTE_Z_MIN_YARDS)` of (x, y) in 2D: a spawn
+    farther off may stand on another floor.
+    """
+    best = None
+    for e in route_step_entries(r):
+        for s in spawns.get(e, ()):
+            if s[0] != mp:
+                continue
+            d2 = route_dist2((s[1], s[2]), (x, y))
+            if best is None or (d2, s[3]) < (best[0], best[1]):
+                best = (d2, s[3])
+    if best is None or best[0] > max(radius, INSTANCE_ROUTE_Z_MIN_YARDS) ** 2:
+        return None
+    return best[1]
+
+
+def route_z_coverage(route_rows):
+    """`source -> (rows with z, rows with NULL z)` and the printable coverage line."""
+    cov = {}
+    for row in route_rows:
+        have, none = cov.get(row[7], (0, 0))
+        cov[row[7]] = (have + (row[4] is not None), none + (row[4] is None))
+    line = "instance route world_z: " + ", ".join(
+        f"{src} {h} z / {n} NULL" for src, (h, n) in sorted(cov.items()))
+    return cov, line
+
+
 def build_instance_routes(records, dungeon_guides, db_cmd):
-    """The `bot_instance_route` rows: `(map, ordinal, x, y, radius, label, source)`.
+    """The `bot_instance_route` rows: `(map, ordinal, x, y, z, radius, label, source)`.
+
+    `z` is the floor the point lies on, None when unknown: a boss row's spawn z; a compiled row's nearest spawn
+    of the creature its step names, only within the row's arrive radius (at least `INSTANCE_ROUTE_Z_MIN_YARDS`)
+    in 2D; the entrance's `world_safe_locs.LocZ`. The dedup keeps the z of the row it keeps.
 
     One list per instance map, in map order, ordinals 0-based and contiguous. A map
     several guides share - Maraudon's 349 carries three wings - keeps all of them
@@ -3287,6 +3344,7 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
     # The guide's own rows, in the guide's own order, keyed back to their guide.
     steps = defaultdict(list)
     boss_entries = set()
+    step_entries = set()
     for r in records:
         if r.get("instance_map") is None:
             continue
@@ -3294,26 +3352,28 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
         # A `kill` row is the guide naming a boss (`defeat`/`slay` parse to it too).
         if r.get("action") == "kill" and r.get("npc_id"):
             boss_entries.add(int(r["npc_id"]))
-    spawns = world_points(db_cmd, "creature", boss_entries) or {}
+        if not r.get("no_walk") and r.get("action") != "tip":
+            step_entries.update(route_step_entries(r))
+    spawns = world_points_z(db_cmd, "creature", boss_entries | step_entries) or {}
     anchors = load_safe_locs(db_cmd, maps) or {}
 
     rows = []
     for mp in maps:
-        pts = []      # (x, y, radius, label, source) for this map
+        pts = []      # (x, y, z, radius, label, source) for this map
         last = None   # the previously emitted point, for the dedup
 
-        def push(x, y, radius, label, source, dedup):
+        def push(x, y, z, radius, label, source, dedup):
             nonlocal last
             if dedup and last is not None and route_dist2((x, y), last) <= INSTANCE_ROUTE_DEDUP_YARDS ** 2:
                 return
             # `label` is the DDL's `VARCHAR(96) NOT NULL`; a guide line's name is
             # always shorter, but the column is not the place to find that out.
-            pts.append((x, y, radius, (label or "")[:96], source))
+            pts.append((x, y, z, radius, (label or "")[:96], source))
             last = (x, y)
 
         anchor = anchors.get(mp)
         if anchor:
-            push(anchor[0], anchor[1], INSTANCE_ROUTE_DEFAULT_RADIUS, "", "entrance", False)
+            push(anchor[0], anchor[1], anchor[2], INSTANCE_ROUTE_DEFAULT_RADIUS, "", "entrance", False)
 
         seen_boss = set()
         for g in guides:
@@ -3325,7 +3385,8 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
                 x, y = route_coord(r.get("world_x")), route_coord(r.get("world_y"))
                 radius = route_coord(r.get("arrive_radius")) or INSTANCE_ROUTE_DEFAULT_RADIUS
                 if x is not None and y is not None:
-                    push(x, y, radius, r.get("npc_name") or "", "compiled", True)
+                    push(x, y, route_step_z(spawns, mp, r, x, y, radius), radius,
+                         r.get("npc_name") or "", "compiled", True)
                 entry, name = r.get("npc_id"), r.get("npc_name")
                 if not entry or not name or int(entry) in seen_boss:
                     continue
@@ -3338,10 +3399,10 @@ def build_instance_routes(records, dungeon_guides, db_cmd):
                 else:
                     here.sort(key=lambda s: (s[1], s[2]))
                 seen_boss.add(int(entry))
-                push(here[0][1], here[0][2], radius, name, "boss", False)
+                push(here[0][1], here[0][2], here[0][3], radius, name, "boss", False)
 
-        for ordinal, (x, y, radius, label, source) in enumerate(pts):
-            rows.append((mp, ordinal, x, y, radius, label, source))
+        for ordinal, (x, y, z, radius, label, source) in enumerate(pts):
+            rows.append((mp, ordinal, x, y, z, radius, label, source))
     return rows
 
 
@@ -7532,6 +7593,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         if route_rows:
             print(f"instance route rows: {len(route_rows)} over "
                   f"{len({r[0] for r in route_rows})} instance map(s)")
+            print(route_z_coverage(route_rows)[1])
 
         atomic_write(sql_path, routes_sql_lines(records, dungeon_guides, route_rows, class_rows))
         print(f"wrote {sql_path}")
@@ -7973,11 +8035,11 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     # Roadmap item 49: the instance route skeleton, one waypoint list per
     # instance map - the map's entrance anchor, the guide's own positioned
     # steps and each boss it names at that boss's spawn on the map.
-    for mp, ordinal, x, y, radius, label, source in route_rows:
+    for mp, ordinal, x, y, z, radius, label, source in route_rows:
         yield (
-            "INSERT INTO bot_instance_route (instance_map,ordinal,world_x,world_y,"
-            "arrive_radius,label,source) VALUES (%s,%s,%s,%s,%s,%s,%s);\n"
-            % (sqlq(mp), sqlq(ordinal), sqlq(x), sqlq(y), sqlq(radius),
+            "INSERT INTO bot_instance_route (instance_map,ordinal,world_x,world_y,world_z,"
+            "arrive_radius,label,source) VALUES (%s,%s,%s,%s,%s,%s,%s,%s);\n"
+            % (sqlq(mp), sqlq(ordinal), sqlq(x), sqlq(y), "NULL" if z is None else sqlq(z), sqlq(radius),
                sqlq(label), sqlq(source))
         )
     # Item 250: the class each guide is locked to, if any (the rule at the top of this module).

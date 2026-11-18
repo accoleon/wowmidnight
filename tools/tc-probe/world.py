@@ -176,6 +176,11 @@ class World:
         """`entry -> [(map, x, y)]` for the entries of `entries` that have a spawn (the compilers' point form)."""
         return {e: [(s.map, s.x, s.y) for s in self._spawns[kind][e]] for e in entries if self._spawns[kind].get(e)}
 
+    def spawn_points_z(self, kind, entries):
+        """`entry -> [(map, x, y, z)]`: `spawn_points` with the spawn's floor."""
+        return {e: [(s.map, s.x, s.y, s.z) for s in self._spawns[kind][e]]
+                for e in entries if self._spawns[kind].get(e)}
+
     def event_only(self, kind, entry):
         """The positive `game_event_<kind>` ids of `entry` when EVERY spawn of it belongs to some positive event
         (it exists only while one runs), else None (unspawned, or a spawn outside every event)."""

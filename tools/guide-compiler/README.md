@@ -53,6 +53,13 @@ carries three wings) keeps all of them, in guide order. This is the skeleton the
 runtime walks when the compiled guide has no actionable order left, or the map has
 no compiled guide at all.
 
+Each row carries `world_z`, the floor its point lies on (NULL = unknown; the runtime then judges arrival in 2D):
+a `boss` row takes its spawn's z; a `compiled` row whose step names a creature (`npc_id` / `npc_ids`) takes the
+z of that creature's spawn on the map nearest the row's x, y, only when the spawn lies within the row's arrive
+radius (at least 8 yd) in 2D, never a spawn on another floor; an `entrance` row takes `world_safe_locs.LocZ`.
+The 5 yd dedup keeps the z of the row it keeps. The compile prints `instance route world_z: <source> N z / M
+NULL, ...`, and `import-routes.sh --check` prints the same counts from the imported table.
+
 Step record fields:
 
 ```
