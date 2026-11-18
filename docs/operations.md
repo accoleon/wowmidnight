@@ -17,8 +17,9 @@ tools/status/status  # the whole status set in one call (compose ps, work.sh sta
 
 # --- build / deploy -------------------------------------------------------
 ./build-trinitycore.sh              # rebuild the local image (PCH change => effectively full build)
-# Re-standing live on a new image is the promotion's job (the merge queue, below); a hand
-# `docker compose up -d --force-recreate worldserver bnetserver` is a human-only live operation.
+# Re-standing live on a new image is the promotion's job (the merge queue, below): it recreates the
+# worldserver, waits for its ready marker, then recreates bnetserver (`--no-deps`), which reads
+# auth.build_info only at startup. A hand `docker compose up -d --force-recreate` is a human-only live operation.
 ./dev-loop.sh --status              # builder container + artifact state
 ./dev-loop.sh                       # human-only live C++ cycle: build, artifact deploy, restart (drifts live
                                     # from the image until a promote); an agent's C++ cycle is --stack <slice>
