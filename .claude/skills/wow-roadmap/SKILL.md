@@ -31,7 +31,8 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    "wait" record it with `roadmap record N --depends-on M`.
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
    it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the
-   line fires within minutes; **the time budget** - minutes of run. Acceptance is staged by GM: state -> trigger
+   line fires within minutes, and how many parties run it at once (the `wow_slice` agent's parallel-party
+   rule); **the time budget** - minutes of run. Acceptance is staged by GM: state -> trigger
    -> line, never a long organic watch. **Pick the test target from data, never by trial runs**: query
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
    `tools/dungeon-scout`).
