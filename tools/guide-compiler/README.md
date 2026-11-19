@@ -284,7 +284,7 @@ skip pass (`on_complete` 0, condition = the expression and the line's/block's `o
 fires when the step completes (`on_complete` 1). `|confirm` choices are not compiled except the
 `CONFIRM_NEXT_CHOICES` table (Chromie Time: eligibility -> "Yes - Choose a Different Expansion", the Wrath zone
 choice -> Borean Tundra, the Cataclysm "Return to Chromie" -> the guide's end, the Dragonflight section -> the
-Story Only campaign). A row-less step's jumps fold into the jumps that target it and move to the nearest earlier
+Full Zone intro). A row-less step's jumps fold into the jumps that target it and move to the nearest earlier
 step with rows. The accept rows of a step with two or more `accept ... |or` lines (the `'|accept` / `|accept`
 alternative lines included) get `accept_or = 1`.
 

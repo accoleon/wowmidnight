@@ -7717,10 +7717,10 @@ ZYP_ALT_ACCEPT_RE = re.compile(r"^'?\|accept\b")
 ZYP_OR_ACCEPT_RE = re.compile(r"^(?:'?\|)?accept\b.*\|\s*or\b")
 # Guide -> {(choice line's goal text, its `|next` target): the target compiled} for the `|confirm |next` choices
 # compiled as that step's unconditional jump. Chromie Time: the eligibility question resolves to "Yes - Choose
-# a Different Expansion" (bots sit in a Chromie Time era); the Wrath section's zone choice to Borean Tundra;
+# a Different Expansion" (bots choose a timeline at Chromie); the Wrath section's zone choice to Borean Tundra;
 # the Cataclysm section's "Return to Chromie" (the player then picks a zone guide by hand) to the guide's end,
 # where the runtime selects a zone guide; the Dragonflight section's Full Zones / Story Only choice to the
-# Story Only campaign. Every other `|confirm` is not compiled.
+# Full Zone intro. Every other `|confirm` is not compiled.
 JUMP_END = "<guide end>"            # a jump target: past the guide's last step (target_order JUMP_END_ORDER)
 JUMP_END_ORDER = 65535
 CONFIRM_NEXT_CHOICES = {
@@ -7728,9 +7728,9 @@ CONFIRM_NEXT_CHOICES = {
         ("Yes - Choose a Different Expansion", "Chromie_Time_Start"): "Chromie_Time_Start",
         ("Borean Tundra", "Borean_Tundra"): "Borean_Tundra",
         ("Click Here to Return to Chromie", "Chromie_Time_Start"): JUMP_END,
-        ("Story Only Guides",
-         "Leveling Guides\\Dragonflight (10-70)\\Story Campaigns\\Intro & The Waking Shores (Story Only)"):
-            "Leveling Guides\\Dragonflight (10-70)\\Story Campaigns\\Intro & The Waking Shores (Story Only)",
+        ("Full Zone (Story + Side Quests) Guides",
+         "Leveling Guides\\Dragonflight (10-70)\\Full Zones (Story + Side Quests)\\Intro & The Waking Shores (Full Zone)"):
+            "Leveling Guides\\Dragonflight (10-70)\\Full Zones (Story + Side Quests)\\Intro & The Waking Shores (Full Zone)",
     },
 }
 JUMP_UNRESOLVED = []     # (guide, faction, label) of every `|next` naming no label of its guide and no guide key
@@ -7803,7 +7803,7 @@ def resolve_block_jumps(guide, block_jumps, block_rows, label_steps, stats):
     emitter writes it once, on the first emitted row).
 
     A step that compiled no row cannot host a jump: a jump that targets it follows that step's own single
-    unconditional jump (the Dragonflight section's Story Only choice), and the step's own jumps move to the
+    unconditional jump (the Dragonflight section's Full Zone choice), and the step's own jumps move to the
     nearest earlier step with rows as completion jumps (the bot falls through that step into it)."""
     def resolve(target, frm, depth=0):
         if target == JUMP_END:
