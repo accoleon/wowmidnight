@@ -20,14 +20,14 @@ when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self
 when knows(98008) and ready(98008) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 98008
 # Item 1033: pre-Riptide: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
 when knows(61295) and ready(61295) -> cast 61295 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(61295))
-# Item 1033: top off with Healing Surge the member projected below 50 percent.
-when knows(8004) and ready(8004) and target_projected_hp_pct <= 49 -> cast 8004 party_member
+# Item 1033: top off with Healing Surge the member projected below 60 percent (item 1125: was 50).
+when knows(8004) and ready(8004) and target_projected_hp_pct <= 59 -> cast 8004 party_member
 # step 2: 61295 Riptide
 when knows(61295) and self_level >= 10 and ready(61295) and not target_aura(61295) and target_hp_pct <= 85 -> cast 61295 party_member
 # step 2b (item 207): Chain Heal - the AoE heal, 2+ party members at <= 75%.
 when knows(1064) and self_level >= 10 and ready(1064) and count(party_members, hp_pct <= 75) >= 2 and target_hp_pct <= 75 -> cast 1064 party_member
-# step 3: 8004 Healing Surge
-when knows(8004) and self_level >= 4 and ready(8004) and target_hp_pct <= 60 -> cast 8004 party_member
+# step 3: 8004 Healing Surge (Healing Wave 77472 for Restoration) - item 1125: the tank under a pack is healed from 80 percent, not 60.
+when knows(8004) and self_level >= 4 and ready(8004) and target_hp_pct <= 80 -> cast 8004 party_member
 # step 4: 462854 Skyfury
 when knows(462854) and self_level >= 16 and ready(462854) and in_combat and not own_aura_up(462854) and not weapon_imbued(462854) and not poison_class_up(462854) and not heal_not_needed(462854) and not dot_still_running(462854) -> cast 462854
 # step 5: 52127 Water Shield
@@ -36,11 +36,12 @@ when knows(52127) and self_level >= 12 and ready(52127) and in_combat and not ow
 when knows(382021) and self_level >= 10 and ready(382021) and in_combat and not own_aura_up(382021) and not weapon_imbued(382021) and not poison_class_up(382021) and not heal_not_needed(382021) and not dot_still_running(382021) -> cast 382021
 # step 7: 457481 Tidecaller's Guard
 when knows(457481) and self_level >= 10 and ready(457481) and in_combat and not own_aura_up(457481) and not weapon_imbued(457481) and not poison_class_up(457481) and not heal_not_needed(457481) and not dot_still_running(457481) -> cast 457481
+# Item 1125: no damage spell (steps 8-11) while a party member is below 70 percent.
 # step 8: 188443 Chain Lightning
-when knows(188443) and self_level >= 24 and ready(188443) and in_combat and not own_aura_up(188443) and not weapon_imbued(188443) and not poison_class_up(188443) and not heal_not_needed(188443) and not dot_still_running(188443) -> cast 188443
+when knows(188443) and self_level >= 24 and ready(188443) and in_combat and not own_aura_up(188443) and not weapon_imbued(188443) and not poison_class_up(188443) and not heal_not_needed(188443) and not dot_still_running(188443) and count(party_members, hp_pct < 70) == 0 -> cast 188443
 # step 9: 470411 Flame Shock
-when knows(470411) and self_level >= 10 and ready(470411) and in_combat and not own_aura_up(470411) and not weapon_imbued(470411) and not poison_class_up(470411) and not heal_not_needed(470411) and not dot_still_running(470411) -> cast 470411
+when knows(470411) and self_level >= 10 and ready(470411) and in_combat and not own_aura_up(470411) and not weapon_imbued(470411) and not poison_class_up(470411) and not heal_not_needed(470411) and not dot_still_running(470411) and count(party_members, hp_pct < 70) == 0 -> cast 470411
 # step 10: 51505 Lava Burst
-when knows(51505) and self_level >= 11 and ready(51505) and in_combat and not own_aura_up(51505) and not weapon_imbued(51505) and not poison_class_up(51505) and not heal_not_needed(51505) and not dot_still_running(51505) -> cast 51505
+when knows(51505) and self_level >= 11 and ready(51505) and in_combat and not own_aura_up(51505) and not weapon_imbued(51505) and not poison_class_up(51505) and not heal_not_needed(51505) and not dot_still_running(51505) and count(party_members, hp_pct < 70) == 0 -> cast 51505
 # step 11: 188196 Lightning Bolt
-when knows(188196) and self_level >= 1 and ready(188196) and in_combat and not own_aura_up(188196) and not weapon_imbued(188196) and not poison_class_up(188196) and not heal_not_needed(188196) and not dot_still_running(188196) -> cast 188196
+when knows(188196) and self_level >= 1 and ready(188196) and in_combat and not own_aura_up(188196) and not weapon_imbued(188196) and not poison_class_up(188196) and not heal_not_needed(188196) and not dot_still_running(188196) and count(party_members, hp_pct < 70) == 0 -> cast 188196
