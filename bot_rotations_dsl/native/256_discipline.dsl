@@ -29,30 +29,34 @@ when knows(17) and self_level >= 10 and ready(17) -> cast 17 first(party_members
 # step 1d: 194509 Power Word: Radiance before a predicted AoE
 # Item 995: 3+ party members each with 10 percent of their health landing within Bot.Heal.LeadMs.Heal.
 when knows(194509) and self_level >= 10 and ready(194509) and in_combat and count(party_members, incoming_pct(lead_heal) >= 10) >= 3 -> cast 194509 first(party_members, incoming_pct(lead_heal) >= 10)
-# Item 1033: top off with Flash Heal the member projected below 50 percent.
-when knows(2061) and ready(2061) and target_projected_hp_pct <= 49 -> cast 2061 party_member
+# Item 1128: Penance on the member projected below 60 percent - the ally Penance (47750) is the strongest and cheapest direct heal Discipline has while leveling, and applies Atonement.
+when knows(47540) and ready(47540) and target_projected_hp_pct <= 59 -> cast 47540 party_member
+# Item 1033: top off with Flash Heal the member projected below 60 percent (item 1128: was 50; below 40 percent mana only at projected 45).
+when knows(2061) and ready(2061) and target_projected_hp_pct <= 59 and (self_mana_pct >= 40 or target_projected_hp_pct <= 45) -> cast 2061 party_member
+# Item 1128: Power Word: Shield keeps Atonement (194384) on the tank once it takes damage, so the damage spells below heal it.
+when knows(17) and ready(17) and has_aura(81749) -> cast 17 first(party_members, role == tank and not has_aura(17) and not has_aura(194384) and (hp_pct <= 95 or incoming_pct(lead_absorb) >= 1))
 # step 2: 17 Power Word: Shield
-when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 -> cast 17 party_member
-# step 3: 139 Renew
-when knows(139) and self_level >= 10 and ready(139) and not target_aura(139) and target_hp_pct <= 90 -> cast 139 party_member
+# Item 1128: below 40 percent mana only on a member at 60 percent (the tank's Atonement shield above stays).
+when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 and (self_mana_pct >= 40 or target_hp_pct <= 60) -> cast 17 party_member
 # step 3b (item 207): Power Word: Radiance - the AoE heal, 3+ party members at <= 80%.
 # (`knows(194509)` holds because Bot.Rotation.LearnSpells, default 1, teaches a bot the spells
 # of its selected rotation - the bot never visits a class trainer, so `character_spell` alone is
 # not the runtime spellbook.)
 when knows(194509) and self_level >= 10 and ready(194509) and count(party_members, hp_pct <= 80) >= 3 and target_hp_pct <= 80 -> cast 194509 party_member
-# step 4: 2061 Flash Heal
-when knows(2061) and self_level >= 10 and ready(2061) and target_hp_pct <= 60 -> cast 2061 party_member
+# step 4: 2061 Flash Heal - item 1128: from 70 percent (was 60), the band below which the damage spells stop; below 40 percent mana from 50 percent.
+when knows(2061) and self_level >= 10 and ready(2061) and target_hp_pct <= 70 and (self_mana_pct >= 40 or target_hp_pct <= 50) -> cast 2061 party_member
 # step 5: 21562 Power Word: Fortitude
 when knows(21562) and self_level >= 6 and ready(21562) and in_combat and not own_aura_up(21562) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
+# Item 1128: no damage spell while a member is below 70 percent; with a hurt member, damage only while Atonement (194384) is on someone (or the bot has no Atonement talent 81749, or is ungrouped). Penance on the enemy before Mind Blast and Smite. Below 40 percent mana no Shadow Word: Pain or Mind Blast: Smite and Penance cost the least.
 # step 6: 589 Shadow Word: Pain
-when knows(589) and self_level >= 10 and ready(589) and in_combat and not own_aura_up(589) and not weapon_imbued(589) and not poison_class_up(589) and not heal_not_needed(589) and not dot_still_running(589) -> cast 589
-# step 7: 8092 Mind Blast
-when knows(8092) and self_level >= 10 and ready(8092) and in_combat and not own_aura_up(8092) and not weapon_imbued(8092) and not poison_class_up(8092) and not heal_not_needed(8092) and not dot_still_running(8092) -> cast 8092
-# step 8: 47540 Penance
-when knows(47540) and self_level >= 11 and ready(47540) and victim and in_combat -> cast 47540 victim
+when knows(589) and self_level >= 10 and ready(589) and in_combat and not own_aura_up(589) and not weapon_imbued(589) and not poison_class_up(589) and not heal_not_needed(589) and not dot_still_running(589) and self_mana_pct >= 40 and count(party_members, hp_pct < 70) == 0 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 589
+# step 7: 47540 Penance
+when knows(47540) and self_level >= 11 and ready(47540) and victim and in_combat and count(party_members, hp_pct < 70) == 0 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 47540 victim
+# step 8: 8092 Mind Blast
+when knows(8092) and self_level >= 10 and ready(8092) and in_combat and not own_aura_up(8092) and not weapon_imbued(8092) and not poison_class_up(8092) and not heal_not_needed(8092) and not dot_still_running(8092) and self_mana_pct >= 40 and count(party_members, hp_pct < 70) == 0 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 8092
 # step 9: 585 Smite
-when knows(585) and self_level >= 1 and ready(585) and in_combat and not own_aura_up(585) and not weapon_imbued(585) and not poison_class_up(585) and not heal_not_needed(585) and not dot_still_running(585) -> cast 585
+when knows(585) and self_level >= 1 and ready(585) and in_combat and not own_aura_up(585) and not weapon_imbued(585) and not poison_class_up(585) and not heal_not_needed(585) and not dot_still_running(585) and count(party_members, hp_pct < 70) == 0 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 585
 # step 10: 32379 Shadow Word: Death
-when knows(32379) and self_level >= 14 and ready(32379) and in_combat and not own_aura_up(32379) and not weapon_imbued(32379) and not poison_class_up(32379) and not heal_not_needed(32379) and not dot_still_running(32379) -> cast 32379
+when knows(32379) and self_level >= 14 and ready(32379) and in_combat and not own_aura_up(32379) and not weapon_imbued(32379) and not poison_class_up(32379) and not heal_not_needed(32379) and not dot_still_running(32379) and count(party_members, hp_pct < 70) == 0 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 32379
 # step 11: 132157 Holy Nova
-when knows(132157) and self_level >= 31 and ready(132157) and in_combat and not own_aura_up(132157) and not weapon_imbued(132157) and not poison_class_up(132157) and not heal_not_needed(132157) and not dot_still_running(132157) -> cast 132157
+when knows(132157) and self_level >= 31 and ready(132157) and in_combat and not own_aura_up(132157) and not weapon_imbued(132157) and not poison_class_up(132157) and not heal_not_needed(132157) and not dot_still_running(132157) and count(party_members, hp_pct < 70) == 0 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 132157
