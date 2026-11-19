@@ -3,6 +3,7 @@ spec 65
 comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
 out_of_melee_rotation 0
+posture melee
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
@@ -32,29 +33,53 @@ when knows(6940) and ready(6940) and in_combat and self_hp_pct > 80 and group_ta
 when knows(633) and self_level >= 14 and ready(633) and in_combat and target_hp_pct <= 25 -> cast 633 party_member
 # step 3: 200652 Tyr's Deliverance
 when knows(200652) and self_level >= 10 and ready(200652) and in_combat and not has_aura(200652) -> cast 200652 self
-# step 4: 375576 Divine Toll
-when knows(375576) and self_level >= 10 and ready(375576) and victim and in_combat -> cast 375576 victim
 # step 5: 216331 Avenging Crusader
 when knows(216331) and self_level >= 10 and ready(216331) and in_combat and not has_aura(216331) -> cast 216331 self
+# Item 1073: the Midnight dungeon priority of the Method and Maxroll Holy Paladin guides. The paladin
+# stands in melee the whole pull (`posture melee`). Heal rows come first while a member's projected
+# health is below 95%; the damage rows that compete with a heal for Holy Power or a Holy Shock charge
+# wait until the party is topped off (group_lowest_hp_pct >= 95). Every row is gated by knows(), so the
+# Zygor build of either hero tree (Herald of the Sun: Eternal Flame; Lightsmith: Word of Glory) and a
+# leveling paladin play the rows they have.
 # Item 1033: pre-Holy Shock: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
 when knows(20473) and ready(20473) -> cast 20473 first(party_members, incoming_pct(lead_heal) >= 15)
-# Item 1033: top off with Flash of Light the member projected below 50 percent.
-when knows(19750) and ready(19750) and target_projected_hp_pct <= 49 -> cast 19750 party_member
-# step 6: 20473 Holy Shock
-when knows(20473) and self_level >= 10 and ready(20473) and target_hp_pct <= 85 -> cast 20473 party_member
-# step 6b (item 207): Light of Dawn - the AoE heal, 2+ party members at <= 75% (Voidspark's gate).
-when knows(85222) and self_level >= 10 and ready(85222) and self_power >= 3 and count(party_members, hp_pct <= 75) >= 2 -> cast 85222
-# step 7: 85673 Word of Glory
-when knows(85673) and self_level >= 7 and ready(85673) and self_power >= 3 and target_hp_pct <= 60 -> cast 85673 party_member
-# step 8: 19750 Flash of Light
-when knows(19750) and self_level >= 10 and ready(19750) and target_hp_pct <= 70 -> cast 19750 party_member
-# step 9: 82326 Holy Light
-when knows(82326) and self_level >= 11 and ready(82326) and target_hp_pct <= 50 -> cast 82326 party_member
+# Light of Dawn: 5 Holy Power, 3+ hurt members inside its 15 yd radius around the paladin.
+when knows(85222) and ready(85222) and power(9) >= 5 and count(party_members, hp_pct < 95 and distance <= 15) >= 3 -> cast 85222
+# Eternal Flame (Herald of the Sun) / Word of Glory at 5 Holy Power on the hurt member.
+when knows(156322) and ready(156322) and power(9) >= 5 and target_projected_hp_pct < 95 -> cast 156322 party_member
+when knows(85673) and ready(85673) and power(9) >= 5 and target_projected_hp_pct < 95 -> cast 85673 party_member
+# Divine Toll / Holy Prism: heal-only minor cooldowns, on a party member when 3+ members are hurt.
+when knows(375576) and ready(375576) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 375576 party_member
+when knows(304971) and ready(304971) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 304971 party_member
+when knows(114165) and ready(114165) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 114165 party_member
+# Flash of Light on an Infusion of Light proc (54149).
+when knows(19750) and ready(19750) and has_aura(54149) and target_projected_hp_pct < 95 -> cast 19750 party_member
+# Holy Shock on the hurt member.
+when knows(20473) and ready(20473) and target_projected_hp_pct < 95 -> cast 20473 party_member
+# Flash of Light: the emergency heal.
+when knows(19750) and ready(19750) and target_projected_hp_pct < 50 -> cast 19750 party_member
+# The Holy Power spenders at 3+.
+when knows(85222) and ready(85222) and power(9) >= 3 and count(party_members, hp_pct < 90 and distance <= 15) >= 3 -> cast 85222
+when knows(156322) and ready(156322) and power(9) >= 3 and target_projected_hp_pct < 85 -> cast 156322 party_member
+when knows(85673) and ready(85673) and power(9) >= 3 and target_projected_hp_pct < 85 -> cast 85673 party_member
+# Holy Light: the efficient big heal.
+when knows(82326) and ready(82326) and target_projected_hp_pct < 75 -> cast 82326 party_member
 # step 10: 53563 Beacon of Light
 when knows(53563) and self_level >= 16 and ready(53563) and not target_aura(53563) -> cast 53563 party_member
-# step 11: 26573 Consecration
-when knows(26573) and self_level >= 10 and ready(26573) and in_combat and not own_aura_up(26573) and not weapon_imbued(26573) and not poison_class_up(26573) and not heal_not_needed(26573) and not dot_still_running(26573) -> cast 26573
-# step 12: 275773 Judgment
-when knows(275773) and self_level >= 10 and ready(275773) and in_combat and not own_aura_up(275773) and not weapon_imbued(275773) and not poison_class_up(275773) and not heal_not_needed(275773) and not dot_still_running(275773) -> cast 275773
-# step 13: 24275 Hammer of Wrath
-when knows(24275) and self_level >= 10 and ready(24275) and in_combat and not own_aura_up(24275) and not weapon_imbued(24275) and not poison_class_up(24275) and not heal_not_needed(24275) and not dot_still_running(24275) -> cast 24275
+# Damage, the party topped off: Shield of the Righteous at 5 Holy Power (415091 is Holy's override of 53600).
+when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 95 -> cast 415091 victim
+when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 95 -> cast 53600 victim
+# Holy Shock offensively.
+when knows(20473) and ready(20473) and victim and in_combat and group_lowest_hp_pct >= 95 -> cast 20473 victim
+# Judgment on cooldown (Righteous Judgment 414113 drops Consecration at the target).
+when knows(275773) and ready(275773) and victim and in_combat -> cast 275773 victim
+# Hammer of Wrath: the execute, or any target while Avenging Wrath / Avenging Crusader is up.
+when knows(24275) and ready(24275) and victim and in_combat and ((victim_hp * 100) / victim_max_hp <= 20 or has_aura(31884) or has_aura(216331)) -> cast 24275 victim
+# Shield of the Righteous at 3+.
+when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 95 -> cast 415091 victim
+when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 95 -> cast 53600 victim
+# Consecration by hand only before Righteous Judgment is known.
+when knows(26573) and not knows(414113) and ready(26573) and in_combat and enemies_within(8) >= 1 and not own_aura_up(26573) -> cast 26573
+# Holy Light: the filler while a member is below 95% projected and every row above is on cooldown. Holy has no
+# Crusader Strike of its own: the client's override turns its 35395 button into Holy Shock 20473.
+when knows(82326) and ready(82326) and in_combat and target_projected_hp_pct < 95 -> cast 82326 party_member

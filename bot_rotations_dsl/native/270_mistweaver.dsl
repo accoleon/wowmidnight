@@ -3,6 +3,7 @@ spec 270
 comment compiled Single Button Assistant rotation + the config's own combat rules
 hold_tank_swing 0
 out_of_melee_rotation 0
+posture melee
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
@@ -31,22 +32,34 @@ when knows(115310) and ready(115310) and deadly_count >= group_cooldown_members 
 when knows(115151) and ready(115151) -> cast 115151 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(115151))
 # Item 1033: top off with Vivify the member projected below 50 percent.
 when knows(116670) and ready(116670) and target_projected_hp_pct <= 49 -> cast 116670 party_member
-# step 3: 115151 Renewing Mist
-when knows(115151) and self_level >= 10 and ready(115151) and not target_aura(115151) and target_hp_pct <= 95 -> cast 115151 party_member
-# step 4: 124682 Enveloping Mist
-when knows(124682) and self_level >= 10 and ready(124682) and in_combat and not own_aura_up(124682) and not weapon_imbued(124682) and not poison_class_up(124682) and not heal_not_needed(124682) and not dot_still_running(124682) -> cast 124682
-# step 5 (item 207): 116670 Vivify - the AoE/cleave heal (Essence Font is not castable in this
-# build), 2+ party members at <= 80%, on the party (was a self-cast filler before item 207).
-when knows(116670) and self_level >= 4 and ready(116670) and count(party_members, hp_pct <= 80) >= 2 and target_hp_pct <= 80 -> cast 116670 party_member
+# Item 1073: the Midnight Mythic+ priority of the Maxroll Mistweaver guide - melee healing: the monk
+# stands in melee the whole pull (`posture melee`), its kicks heal through Ancient Teachings / Jadefire
+# Teachings / Way of the Crane. Every row is gated by knows(), so either hero tree and a leveling monk
+# play the rows they have.
+# Thunder Focus Tea on cooldown (its next Rising Sun Kick or Enveloping Mist is empowered).
+when knows(116680) and ready(116680) and in_combat and victim and not has_aura(116680) -> cast 116680 self
+# Rising Sun Kick on cooldown.
+when knows(107428) and ready(107428) and victim and in_combat -> cast 107428 victim
+# Mana Tea when mana runs low.
+when knows(115294) and ready(115294) and in_combat and self_mana_pct <= 60 and aura_stacks(115867) >= 1 -> cast 115294 self
+when knows(115869) and ready(115869) and in_combat and self_mana_pct <= 60 -> cast 115869 self
+# Spinning Crane Kick at 4+ enemies in reach.
+when knows(101546) and ready(101546) and in_combat and enemies_within(8) >= 4 -> cast 101546
+# Renewing Mist on cooldown, on a member without it (spending charges keeps them from capping).
+when knows(115151) and ready(115151) and in_combat -> cast 115151 first(party_members, alive and not has_aura(115151))
+# Enveloping Mist under Thunder Focus Tea: the instant spot heal.
+when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 70 -> cast 124682 party_member
+# Sheilun's Gift / Vivify on the hurt member.
+when knows(399491) and ready(399491) and target_projected_hp_pct < 80 -> cast 399491 party_member
+when knows(205406) and ready(205406) and target_projected_hp_pct < 80 -> cast 205406 party_member
+when knows(116670) and ready(116670) and target_projected_hp_pct < 85 -> cast 116670 party_member
+# Enveloping Mist: the spot heal on a member below 60% without it.
+when knows(124682) and ready(124682) and target_projected_hp_pct < 60 and not target_aura(124682) -> cast 124682 party_member
 # step 6: 322109 Touch of Death
-when knows(322109) and self_level >= 10 and ready(322109) and in_combat and not own_aura_up(322109) and not weapon_imbued(322109) and not poison_class_up(322109) and not heal_not_needed(322109) and not dot_still_running(322109) -> cast 322109
-# step 8: 388193 Jadefire Stomp
-when knows(388193) and self_level >= 10 and ready(388193) and in_combat and not own_aura_up(388193) and not weapon_imbued(388193) and not poison_class_up(388193) and not heal_not_needed(388193) and not dot_still_running(388193) -> cast 388193
-# step 9: 107428 Rising Sun Kick
-when knows(107428) and self_level >= 10 and ready(107428) and in_combat and not own_aura_up(107428) and not weapon_imbued(107428) and not poison_class_up(107428) and not heal_not_needed(107428) and not dot_still_running(107428) -> cast 107428
-# step 10: 100784 Blackout Kick
-when knows(100784) and self_level >= 2 and ready(100784) and in_combat and not own_aura_up(100784) and not weapon_imbued(100784) and not poison_class_up(100784) and not heal_not_needed(100784) and not dot_still_running(100784) -> cast 100784
-# step 11: 101546 Spinning Crane Kick
-when knows(101546) and self_level >= 10 and ready(101546) and in_combat and not own_aura_up(101546) and not weapon_imbued(101546) and not poison_class_up(101546) and not heal_not_needed(101546) and not dot_still_running(101546) -> cast 101546
-# step 12: 100780 Tiger Palm
-when knows(100780) and self_level >= 1 and ready(100780) and in_combat and not own_aura_up(100780) and not weapon_imbued(100780) and not poison_class_up(100780) and not heal_not_needed(100780) and not dot_still_running(100780) -> cast 100780
+when knows(322109) and self_level >= 10 and ready(322109) and victim and in_combat -> cast 322109 victim
+# Blackout Kick on Teachings of the Monastery (202090) stacks.
+when knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 3 -> cast 100784 victim
+# Tiger Palm: the filler.
+when knows(100780) and ready(100780) and victim and in_combat -> cast 100780 victim
+# Blackout Kick without stacks, before Tiger Palm is learned.
+when knows(100784) and ready(100784) and victim and in_combat -> cast 100784 victim
