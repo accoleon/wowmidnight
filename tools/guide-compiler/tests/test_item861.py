@@ -33,7 +33,7 @@ LEVELING = os.environ.get("ZYGOR_LEVELING_DIR") or os.path.join(
 need_client = pytest.mark.skipif(not os.path.isdir(LEVELING), reason="no Zygor client tree at " + LEVELING)
 
 CHROMIE = "Leveling Guides\\Starter Guides\\Chromie Time"
-STORY_ONLY = "Leveling Guides\\Dragonflight (10-70)\\Story Campaigns\\Intro & The Waking Shores (Story Only)"
+FULL_ZONE = "Leveling Guides\\Dragonflight (10-70)\\Full Zones (Story + Side Quests)\\Intro & The Waking Shores (Full Zone)"
 # Zygor's Parser.lua chromietime() literals -> UnitChromieTimeID (the UIChromieTimeExpansionInfo ids).
 ERA_IDS = {"TBC": 6, "WOTLK": 7, "CATA": 5, "MOP": 8, "WOD": 9, "LEG": 10, "BFA": 15, "SHA": 14, "DF": 16}
 
@@ -145,31 +145,31 @@ def test_choose_expansion_has_one_jump_per_era(file_name):
 
 @need_client
 @pytest.mark.parametrize("file_name", ["StartersAlliance.lua", "StartersHorde.lua"])
-def test_dragonflight_jump_reaches_story_only(file_name):
+def test_dragonflight_jump_reaches_full_zone(file_name):
     body, recs, _stats = compile_guide(file_name, CHROMIE)
     labels = source_labels(body)
     choose = source_step_of(body, "Choose an Expansion")
     by_order = jumps_by_order(recs)
     df = [j for j in by_order[choose] if j["label"] == "Dragonflight"]
     assert len(df) == 1
-    # The source's Story Only choice line names the guide the section leads to.
-    assert re.search(r'Story Only Guides\s+\|confirm\s+\|next\s+"%s"' % re.escape(STORY_ONLY.replace("\\", "\\\\")), body)
+    # The source's Full Zone choice line names the guide the section leads to.
+    assert re.search(r'Full Zone \(Story \+ Side Quests\) Guides\s+\|confirm\s+\|next\s+"%s"' % re.escape(FULL_ZONE.replace("\\", "\\\\")), body)
     j = df[0]
     if j["target_guide"] is not None:
-        assert j["target_guide"] == STORY_ONLY                      # Alliance: the section has no row
+        assert j["target_guide"] == FULL_ZONE                      # Alliance: the section has no row
     else:
         assert j["target_order"] == labels["Dragonflight"]          # Horde: the section's accept, then the choice
         section = by_order[labels["Dragonflight"]]
-        assert [(s["on_complete"], s["target_guide"]) for s in section] == [(1, STORY_ONLY)]
+        assert [(s["on_complete"], s["target_guide"]) for s in section] == [(1, FULL_ZONE)]
 
 
 @need_client
 @pytest.mark.parametrize("file_name", ["StartersAlliance.lua", "StartersHorde.lua"])
 def test_other_confirm_choices_stay_out(file_name):
-    """The Full Zones choices are not compiled; the Cataclysm "Return to Chromie" ends the guide."""
+    """The Story Only choice is not compiled; the Cataclysm "Return to Chromie" ends the guide."""
     body, recs, _stats = compile_guide(file_name, CHROMIE)
     targets = [j["target_guide"] for js in jumps_by_order(recs).values() for j in js]
-    assert not any(t and "Full Zone" in t for t in targets)
+    assert not any(t and "Story Only" in t for t in targets)
     cata_end = source_step_of(body, "Click Here to Return to Chromie") - 1     # its row-less step folds back here
     assert [j["target_order"] for j in jumps_by_order(recs)[cata_end]] == [cg.JUMP_END_ORDER]
 
@@ -232,7 +232,7 @@ turnin Burning Crusade: To Outland!##60120 |goto Stormwind City/0 50,50
 |next "Leveling Guides\\\\The Burning Crusade (10-70)\\\\Hellfire Peninsula (10-70)"
 step
 label "Dragonflight"
-Story Only Guides |confirm |next "Leveling Guides\\\\Dragonflight (10-70)\\\\Story Campaigns\\\\Intro & The Waking Shores (Story Only)"
+Full Zone (Story + Side Quests) Guides |confirm |next "Leveling Guides\\\\Dragonflight (10-70)\\\\Full Zones (Story + Side Quests)\\\\Intro & The Waking Shores (Full Zone)"
 step
 accept Something##100 |goto Stormwind City/0 40,40 |next "Nowhere_Label"
 """
@@ -250,11 +250,11 @@ def test_synthetic_entry_and_completion_jumps():
     by_order = jumps_by_order(recs)
     entry = by_order[0]
     assert [(j["on_complete"], j["target_order"], j["target_guide"]) for j in entry] == [
-        (0, 1, None), (0, None, STORY_ONLY)]
+        (0, 1, None), (0, None, FULL_ZONE)]
     # step 2's own `|next`, then the row-less step 3's choice, which the bot falls through into from step 2
     assert [(j["on_complete"], j["cond_rows"], j["target_order"], j["target_guide"]) for j in by_order[2]] == [
         (1, None, None, "Leveling Guides\\The Burning Crusade (10-70)\\Hellfire Peninsula (10-70)"),
-        (1, None, None, STORY_ONLY)]
+        (1, None, None, FULL_ZONE)]
     assert [r["quest_id"] for r in recs if r.get("accept_or")] == [60120, 60959]
     assert stats["jump_unresolved"] == 1 and cg.JUMP_UNRESOLVED == [(CHROMIE, "Alliance", "Nowhere_Label")]
 
