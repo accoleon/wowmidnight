@@ -34,6 +34,9 @@ GATES: dict[str, tuple[str, int]] = {
     # category name, not a number), so a conjure rule fires only when the bags hold none.
     "carries": ("int", 1),
     "is_moving": ("bool", 0),
+    # True while the bot's in-instance hazard escape is under way (BotAI::IsHazardEscaping): the
+    # engine starts only instants then, so a rule can pick the instant worth casting on the move.
+    "hazard_escaping": ("bool", 0),
     # Item 471: true while BotQuestMgr's rest gate holds the bot before its next pull (a target
     # block's `rest <pct>`, item 810). Lets a recovery rule tell "mounted, holding before a fight"
     # (recover) from "mounted, travelling" (natural regen is enough).
