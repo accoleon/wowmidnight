@@ -24,7 +24,7 @@ mechanism, the updater applies it), and it never decides which strategy a bot pl
 The row's columns, in the DDL's order (and the engine's SELECT, `CHAR_SEL_BOT_ROTATION_STRATEGIES`):
 
     name, spec_id, comment, threat_ceiling, threat_ceiling_aoe, hold_tank_swing,
-    wait_for_attack_ms, out_of_melee_rotation, posture, ready, rotation
+    wait_for_attack_ms, out_of_melee_rotation, posture, posture_from, ready, rotation
 
 `ready` (item 669) is the spec's ready_for_combat condition: the file's own `ready <condition>`
 line, else the one line of `_shared/ready.dsl`. It is never NULL.
@@ -60,10 +60,10 @@ _TARGETING_DIR = "_targeting"
 
 # The columns of one row, in the DDL's order.
 COLUMNS = ("name", "spec_id", "comment", "threat_ceiling", "threat_ceiling_aoe",
-           "hold_tank_swing", "wait_for_attack_ms", "out_of_melee_rotation", "posture", "ready", "rotation")
+           "hold_tank_swing", "wait_for_attack_ms", "out_of_melee_rotation", "posture", "posture_from", "ready", "rotation")
 
 # An absent directive -> NULL: the column is NULL-able and NULL means "inherit `Bot.Assist.*`".
-NULL_WHEN_ABSENT = ("threat_ceiling", "threat_ceiling_aoe", "wait_for_attack_ms", "posture")
+NULL_WHEN_ABSENT = ("threat_ceiling", "threat_ceiling_aoe", "wait_for_attack_ms", "posture", "posture_from")
 # An absent directive -> the column's own DEFAULT 0 (these columns are NOT NULL).
 ZERO_WHEN_ABSENT = ("hold_tank_swing", "out_of_melee_rotation")
 # The DDL's widths, so a row the server cannot store is refused here and not when it is applied.

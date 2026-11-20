@@ -4,62 +4,83 @@ comment compiled Single Button Assistant rotation + the config's own combat rule
 hold_tank_swing 0
 out_of_melee_rotation 0
 posture melee
+posture_from 388023
 
 # Hand-maintained: this file is the source (there is no importer). Tune the rules below, then run
 # `tools/rotation-dsl/compile_dsl.py` to regenerate the SQL rows.
+#
+# Item 1135: dungeon healing at every level. Renewing Mist's heal-over-time is 119611 (the cast 115151 applies it), so
+# every Renewing Mist test reads 119611. Thunder Focus Tea is spent on the instant Enveloping Mist (it then heals at once
+# through 274062) on a hurt member, else on Renewing Mist. Enveloping Mist (3.6% base mana, the costliest heal) goes on a
+# member below 70% (the tank) or 60% (anyone) without it. Vivify (3%) is the main heal; with Invigorating Mists it also
+# heals every Renewing Mist target, so Renewing Mist (1.8%) is spread in combat. Mana Tea channels as soon as one stack's worth
+# of mana is missing and is cut before a tick would overflow, while nobody is in danger. Damage heals only through Ancient Teachings 388023 (learned at 29): the monk
+# stands in melee (`posture melee`) only once it knows it (`posture_from 388023`) and heals from the healer's spot
+# before; without it it casts only the free Tiger Palm / Blackout Kick while nobody is at or below 90%, and Rising Sun
+# Kick / Spinning Crane Kick only at 70% mana or more; with it the fistweaving priority applies. Renewing Mist goes on
+# the tank and on hurt members only (its own heal is small; Invigorating Mists on a full-health member is overheal).
+# Life Cocoon is kept for the tank (projected at or below 35%); anyone else gets it only at or below 20%.
 
 include _shared/recovery.dsl
 include _shared/leaving_monk.dsl
 
-# step 0: 116705 Spear Hand Strike
-# Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
-# taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
-# than named here, and `role == tank` is the same test the deleted switch used.
+# A Mana Tea channel (aura 115294 on the monk) is cut when its next tick would overflow the mana pool, or when a member
+# drops to 50 percent.
+when has_aura(115294) and (max_power(0) - power(0) < effect_value(115294, 0) or any(party_members, hp_pct <= 50)) -> cancel_channel
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
+# step 0: 116705 Spear Hand Strike
 when knows(116705) and self_level >= 18 and ready(116705) and victim and in_combat and interruptible_caster -> cast 116705 victim
 # step 1: 115203 Fortifying Brew
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_deadly and not has_aura(115203) -> cast 115203 self
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self
-# Item 1033: Life Cocoon on the first member a specific timeline ability (a boss ability, or a hit that alone crosses the floor) makes deadly and no claim covers; melee attrition never earns one. The low-HP row below stays as the emergency.
+# Item 1033: Life Cocoon on the first member a specific timeline ability makes deadly and no claim covers.
 when knows(116849) and ready(116849) -> cast 116849 first(party_members, deadly and deadly_by_ability)
-# step 2: 116849 Life Cocoon
-# Item 766: on the projected health 2.5 s ahead, not the health now.
-when knows(116849) and self_level >= 10 and ready(116849) and target_projected_hp_pct <= 35 -> cast 116849 party_member
-# Item 1033: Revival when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
+# step 2: 116849 Life Cocoon on the projected health 2.5 s ahead (item 766): the tank at or below 35 percent, anyone else
+# (the monk included) only at or below 20 percent.
+when knows(116849) and self_level >= 10 and ready(116849) and group_tank and target_projected_hp_pct <= 35 -> cast 116849 group_tank
+when knows(116849) and self_level >= 10 and ready(116849) and target_projected_hp_pct <= 20 -> cast 116849 party_member
+# Item 1033: Revival when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim).
 when knows(115310) and ready(115310) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 115310
-# Item 1033: pre-Renewing Mist: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
-when knows(115151) and ready(115151) -> cast 115151 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(115151))
-# Item 1033: top off with Vivify the member projected below 50 percent.
+
+# Emergency: Vivify on a member projected below 50 percent (any mana).
 when knows(116670) and ready(116670) and target_projected_hp_pct <= 49 -> cast 116670 party_member
-# Item 1073: the Midnight Mythic+ priority of the Maxroll Mistweaver guide - melee healing: the monk
-# stands in melee the whole pull (`posture melee`), its kicks heal through Ancient Teachings / Jadefire
-# Teachings / Way of the Crane. Every row is gated by knows(), so either hero tree and a leveling monk
-# play the rows they have.
-# Thunder Focus Tea on cooldown (its next Rising Sun Kick or Enveloping Mist is empowered).
-when knows(116680) and ready(116680) and in_combat and victim and not has_aura(116680) -> cast 116680 self
-# Rising Sun Kick on cooldown.
-when knows(107428) and ready(107428) and victim and in_combat -> cast 107428 victim
-# Mana Tea when mana runs low.
-when knows(115294) and ready(115294) and in_combat and self_mana_pct <= 60 and aura_stacks(115867) >= 1 -> cast 115294 self
-when knows(115869) and ready(115869) and in_combat and self_mana_pct <= 60 -> cast 115869 self
-# Spinning Crane Kick at 4+ enemies in reach.
-when knows(101546) and ready(101546) and in_combat and enemies_within(8) >= 4 -> cast 101546
-# Renewing Mist on cooldown, on a member without it (spending charges keeps them from capping).
-when knows(115151) and ready(115151) and in_combat -> cast 115151 first(party_members, alive and not has_aura(115151))
-# Enveloping Mist under Thunder Focus Tea: the instant spot heal.
-when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 70 -> cast 124682 party_member
-# Sheilun's Gift / Vivify on the hurt member.
+# Thunder Focus Tea when a member is below 80 percent; the next row spends it on the instant Enveloping Mist.
+when knows(116680) and ready(116680) and in_combat and not has_aura(116680) and any(party_members, hp_pct <= 80) -> cast 116680 self
+when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 85 -> cast 124682 party_member
+# Thunder Focus Tea up and nobody hurt: spend it on Renewing Mist (duration +10 s) on the tank.
+when knows(115151) and ready(115151) and has_aura(116680) and group_tank -> cast 115151 group_tank
+# Item 1033: pre-Renewing Mist on the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs.
+when knows(115151) and ready(115151) -> cast 115151 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(119611))
+# Renewing Mist on the tank in combat, refreshed in its last 2 s.
+when knows(115151) and ready(115151) and in_combat and group_tank and target_aura_remaining(119611) <= 2000 -> cast 115151 group_tank
+# Enveloping Mist: the tank below 70 percent, anyone below 60 percent, without it, while mana is at 30 percent or more.
+when knows(124682) and ready(124682) and self_mana_pct >= 30 and group_tank and target_projected_hp_pct < 70 and not target_aura(124682) -> cast 124682 group_tank
+when knows(124682) and ready(124682) and self_mana_pct >= 30 and target_projected_hp_pct < 60 and not target_aura(124682) -> cast 124682 party_member
+# Sheilun's Gift / Vivify on the hurt member: below 85 percent while mana is at 30 percent or more, below 70 percent under it.
 when knows(399491) and ready(399491) and target_projected_hp_pct < 80 -> cast 399491 party_member
-when knows(205406) and ready(205406) and target_projected_hp_pct < 80 -> cast 205406 party_member
-when knows(116670) and ready(116670) and target_projected_hp_pct < 85 -> cast 116670 party_member
-# Enveloping Mist: the spot heal on a member below 60% without it.
-when knows(124682) and ready(124682) and target_projected_hp_pct < 60 and not target_aura(124682) -> cast 124682 party_member
-# step 6: 322109 Touch of Death
-when knows(322109) and self_level >= 10 and ready(322109) and victim and in_combat -> cast 322109 victim
-# Blackout Kick on Teachings of the Monastery (202090) stacks.
-when knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 3 -> cast 100784 victim
-# Tiger Palm: the filler.
-when knows(100780) and ready(100780) and victim and in_combat -> cast 100780 victim
-# Blackout Kick without stacks, before Tiger Palm is learned.
-when knows(100784) and ready(100784) and victim and in_combat -> cast 100784 victim
+when knows(116670) and ready(116670) and self_mana_pct >= 30 and target_projected_hp_pct < 85 -> cast 116670 party_member
+when knows(116670) and ready(116670) and target_projected_hp_pct < 70 -> cast 116670 party_member
+# Renewing Mist spread in combat to a hurt member without it (Vivify's Invigorating Mists heals every Renewing Mist
+# target; on a full-health member it is overheal).
+when knows(115151) and ready(115151) and in_combat and self_mana_pct >= 30 -> cast 115151 first(party_members, hp_pct <= 90 and not has_aura(119611))
+# Mana Tea: every stack restores a flat effect_value(115294, 0) mana (0.0288 x the level's Mana Consumable value: 202 at level
+# 22, 6480 at 90). The channel starts as soon as one stack's worth of mana is missing and runs while every tick lands in
+# full (the cut above), so mana stays near full, the tea is used as often as possible and the stacks never sit at the cap;
+# never while a member is at or below 60 percent.
+when knows(115294) and ready(115294) and aura_stacks(115867) >= 1 and max_power(0) - power(0) >= effect_value(115294, 0) and not any(party_members, hp_pct <= 60) -> cast 115294 self
+# Fistweaving with Ancient Teachings 388023 (Tiger Palm, Blackout Kick, Rising Sun Kick heal through the damage): the Maxroll
+# Midnight Mythic+ melee priority.
+when knows(388023) and knows(107428) and ready(107428) and victim and in_combat and self_mana_pct >= 20 -> cast 107428 victim
+when knows(388023) and knows(101546) and ready(101546) and in_combat and self_mana_pct >= 20 and enemies_within(8) >= 4 -> cast 101546
+when knows(388023) and knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 3 -> cast 100784 victim
+when knows(388023) and knows(100780) and ready(100780) and victim and in_combat -> cast 100780 victim
+when knows(388023) and knows(100784) and ready(100784) and victim and in_combat -> cast 100784 victim
+# Without Ancient Teachings the damage heals nobody: only while nobody is at or below 90 percent; the mana-costing kicks at 70
+# percent mana or more.
+when knows(322109) and self_level >= 10 and ready(322109) and victim and in_combat and not any(party_members, hp_pct <= 90) -> cast 322109 victim
+when knows(107428) and ready(107428) and victim and in_combat and self_mana_pct >= 70 and not any(party_members, hp_pct <= 90) -> cast 107428 victim
+when knows(101546) and ready(101546) and in_combat and self_mana_pct >= 70 and enemies_within(8) >= 4 and not any(party_members, hp_pct <= 90) -> cast 101546
+when knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 3 and not any(party_members, hp_pct <= 90) -> cast 100784 victim
+when knows(100780) and ready(100780) and victim and in_combat and not any(party_members, hp_pct <= 90) -> cast 100780 victim
+when knows(100784) and ready(100784) and victim and in_combat and not any(party_members, hp_pct <= 90) -> cast 100784 victim

@@ -601,6 +601,9 @@ DIRECTIVES = {
     "wait_for_attack_ms": "int",    # NULL = inherit Bot.Assist.WaitForAttack
     "out_of_melee_rotation": "flag",  # 0/1
     "posture": "posture",           # melee | ranged (NULL = the engine's class/spec posture)
+    # `posture_from <spell id>`: the row's `posture` applies once the bot knows this spell; before
+    # that the bot takes the engine's role/class posture, as if the row had none (NULL = always).
+    "posture_from": "int",
     # Item 810: `target <situation> <block>` maps one of the target layer's situations to a block
     # of `bot_rotations_dsl/_targeting/` - a `bot_target_strategies` row, not a column; repeatable,
     # once per situation.
@@ -616,7 +619,7 @@ SITUATIONS = ("travelling", "objective_area", "grinding", "grab_and_go")
 POSTURES = ("melee", "ranged")
 REQUIRED_DIRECTIVES = ("strategy", "spec")
 POLICY_DIRECTIVES = ("threat_ceiling", "threat_ceiling_aoe", "hold_tank_swing",
-                     "wait_for_attack_ms", "out_of_melee_rotation", "posture")
+                     "wait_for_attack_ms", "out_of_melee_rotation", "posture", "posture_from")
 
 
 def split_document(text):
