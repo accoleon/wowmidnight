@@ -38,7 +38,7 @@ when knows(216331) and self_level >= 10 and ready(216331) and in_combat and not 
 # Item 1073: the Midnight dungeon priority of the Method and Maxroll Holy Paladin guides. The paladin
 # stands in melee the whole pull (`posture melee`). Heal rows come first while a member's projected
 # health is below 95%; the damage rows that compete with a heal for Holy Power or a Holy Shock charge
-# wait until the party is topped off (group_lowest_hp_pct >= 95). Every row is gated by knows(), so the
+# wait until the party is topped off (group_lowest_hp_pct >= 85). Every row is gated by knows(), so the
 # Zygor build of either hero tree (Herald of the Sun: Eternal Flame; Lightsmith: Word of Glory) and a
 # leveling paladin play the rows they have.
 # Item 1033: pre-Holy Shock: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
@@ -54,32 +54,34 @@ when knows(304971) and ready(304971) and in_combat and count(party_members, hp_p
 when knows(114165) and ready(114165) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 114165 party_member
 # Flash of Light on an Infusion of Light proc (54149).
 when knows(19750) and ready(19750) and has_aura(54149) and target_projected_hp_pct < 95 -> cast 19750 party_member
-# Holy Shock on the hurt member.
-when knows(20473) and ready(20473) and target_projected_hp_pct < 95 -> cast 20473 party_member
+# Holy Shock on the hurt member (below 90 percent).
+when knows(20473) and ready(20473) and target_projected_hp_pct < 90 -> cast 20473 party_member
 # Flash of Light: the emergency heal.
 when knows(19750) and ready(19750) and target_projected_hp_pct < 50 -> cast 19750 party_member
 # The Holy Power spenders at 3+.
 when knows(85222) and ready(85222) and power(9) >= 3 and count(party_members, hp_pct < 90 and distance <= 15) >= 3 -> cast 85222
 when knows(156322) and ready(156322) and power(9) >= 3 and target_projected_hp_pct < 85 -> cast 156322 party_member
 when knows(85673) and ready(85673) and power(9) >= 3 and target_projected_hp_pct < 85 -> cast 85673 party_member
-# Holy Light: the efficient big heal.
-when knows(82326) and ready(82326) and target_projected_hp_pct < 75 -> cast 82326 party_member
-# step 10: 53563 Beacon of Light
-when knows(53563) and self_level >= 16 and ready(53563) and not target_aura(53563) -> cast 53563 party_member
-# Damage, the party topped off: Shield of the Righteous at 5 Holy Power (415091 is Holy's override of 53600).
-when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 95 -> cast 415091 victim
-when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 95 -> cast 53600 victim
+# Holy Light (7 percent mana, 32.5 spell power, 2 s) is the situational big heal: a member projected below 75 percent
+# with 30 percent mana while Holy Shock is on cooldown and no Infusion of Light is up (a plain Flash of Light would not lift
+# the member fast enough), and any member projected below 60 percent with 40 percent mana. Flash of Light (0.6 percent mana)
+# tops a member up from below 90 percent projected. Item 1129.
+when knows(82326) and ready(82326) and in_combat and self_mana_pct >= 30 and target_projected_hp_pct < 75 and not ready(20473) and not has_aura(54149) -> cast 82326 party_member
+when knows(82326) and ready(82326) and in_combat and self_mana_pct >= 40 and target_projected_hp_pct < 60 -> cast 82326 party_member
+when knows(19750) and ready(19750) and in_combat and target_projected_hp_pct < 90 -> cast 19750 party_member
+# step 10: 53563 Beacon of Light, on the tank only and recast only while the tank lacks it.
+when knows(53563) and self_level >= 16 and ready(53563) and any(party_members, role == tank and not has_aura(53563)) -> cast 53563 first(party_members, role == tank and not has_aura(53563))
+# Damage while no member is below 85 percent: Shield of the Righteous (it returns mana: item 1129) at 5 Holy Power (415091 is Holy's override of 53600).
+when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 85 -> cast 415091 victim
+when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 85 -> cast 53600 victim
 # Holy Shock offensively.
-when knows(20473) and ready(20473) and victim and in_combat and group_lowest_hp_pct >= 95 -> cast 20473 victim
+when knows(20473) and ready(20473) and victim and in_combat and group_lowest_hp_pct >= 85 -> cast 20473 victim
 # Judgment on cooldown (Righteous Judgment 414113 drops Consecration at the target).
 when knows(275773) and ready(275773) and victim and in_combat -> cast 275773 victim
 # Hammer of Wrath: the execute, or any target while Avenging Wrath / Avenging Crusader is up.
 when knows(24275) and ready(24275) and victim and in_combat and ((victim_hp * 100) / victim_max_hp <= 20 or has_aura(31884) or has_aura(216331)) -> cast 24275 victim
 # Shield of the Righteous at 3+.
-when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 95 -> cast 415091 victim
-when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 95 -> cast 53600 victim
+when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 85 -> cast 415091 victim
+when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 85 -> cast 53600 victim
 # Consecration by hand only before Righteous Judgment is known.
 when knows(26573) and not knows(414113) and ready(26573) and in_combat and enemies_within(8) >= 1 and not own_aura_up(26573) -> cast 26573
-# Holy Light: the filler while a member is below 95% projected and every row above is on cooldown. Holy has no
-# Crusader Strike of its own: the client's override turns its 35395 button into Holy Shock 20473.
-when knows(82326) and ready(82326) and in_combat and target_projected_hp_pct < 95 -> cast 82326 party_member
