@@ -122,6 +122,7 @@ eq("sql update", "UPDATE `creature_loot_template` SET `Chance` = 27.27\n WHERE `
    " AND `Chance` >= 100 AND `QuestRequired` = 0 AND `GroupId` = 0\n   AND `Entry` IN (10);" in out, True)
 eq("sql name comment", "-- Thing (102) at 27.27%" in out, True)
 eq("sql delete", "AND (`Entry`, `Item`) IN ((10,101),(11,100));" in out, True)
+eq("sql LootID reset for emptied entries", "   WHERE `Entry` IN (10,11) AND `LootID` = `Entry`" in out, True)
 eq("sql keeps (a) silent", "Item` = 100 " not in out, True)
 eq("sql greens silent", "200939" not in out, True)
 eq("sql counts", "-- Rows: 1 kept at 100, 1 rewritten to a retail chance, 2 deleted." in out, True)

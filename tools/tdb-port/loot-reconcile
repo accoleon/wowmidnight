@@ -316,6 +316,14 @@ def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, i
             lines.append("DELETE FROM `creature_loot_template` WHERE `ItemType` = 0 AND `Chance` >= 100"
                          " AND `QuestRequired` = 0 AND `GroupId` = 0")
             lines.append(f"   AND (`Entry`, `Item`) IN ({tup});")
+        # the port set LootID = Entry for every looted entry; one whose rows are now all gone would name a
+        # loot id with no rows (a DBErrors line at boot), so it goes back to LootID 0
+        lines += ["", "-- Entries left with no loot rows: LootID back to 0 (the port set it to Entry)"]
+        for c in chunk(sorted({e for e, _i in drops}), 500):
+            lines.append("UPDATE `creature_template_difficulty` SET `LootID` = 0")
+            lines.append("   WHERE `Entry` IN (%s) AND `LootID` = `Entry`" % ",".join(str(e) for e in c))
+            lines.append("   AND NOT EXISTS (SELECT 1 FROM `creature_loot_template` `l`"
+                         " WHERE `l`.`Entry` = `creature_template_difficulty`.`Entry`);")
     return "\n".join(lines) + "\n"
 
 
