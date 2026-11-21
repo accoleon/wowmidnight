@@ -27,6 +27,7 @@ check "entries/plan/emit/check expose --remap-large-entries" bash -c "for v in e
 check "entries exposes --content-entries" bash -c "'$tool' entries --help | grep -q content-entries"
 check "emit --source rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source '' 2>/dev/null"
 check "emit --source-ref rejects blank" bash -c "! '$tool' emit --map 1 --out /tmp/tp.sql --source-ref '   ' 2>/dev/null"
+check "loot-reconcile tests (offline fixtures)" bash "$here/loot-reconcile.sh"
 
 python3 - "$tool" <<'PY' || fails=$((fails + 1))
 import importlib.machinery, importlib.util, sys
@@ -531,6 +532,25 @@ for flags, label in (({"remap_large_entries": None, "skip_smart_scripts": True},
         failures.append(f"content-entries remapped {label} did not refuse")
     except SystemExit as exc:
         eq(f"content-entries remapped {label} refuses", "content-entries remapped" in str(exc), True)
+
+# item 1111: the loot-chance filter (pure)
+tbl = tp.load_loot_chance("Entry\tItemType\tItem\tChance\tsource\tcount\toutof\n"
+                          "10\t0\t100\t100\twowhead-npc\t9\t9\n"
+                          "10\t0\t101\tdrop\twowhead-npc-absent\t\t\n"
+                          "10\t0\t102\t27.27\twowhead-npc\t3\t11\n")
+eq("loot table rows", len(tbl), 3)
+eq("loot table drop is None", tbl[(10, 0, 101)], None)
+lrow = lambda item, **kw: {"Entry": "10", "ItemType": "0", "Item": str(item), "Chance": "100", "GroupId": "0",
+                           "QuestRequired": "0", **kw}
+eq("loot verdict keep at 100", tp.loot_chance_verdict(tbl, lrow(100)), ("keep", None))
+eq("loot verdict drop absent", tp.loot_chance_verdict(tbl, lrow(101)), ("drop:loot_chance_100_wowhead_absent", None))
+eq("loot verdict rewrite", tp.loot_chance_verdict(tbl, lrow(102)), ("rewrite", 27.27))
+eq("loot verdict unverified", tp.loot_chance_verdict(tbl, lrow(103)), ("drop:loot_chance_100_unverified", None))
+eq("loot verdict below 100 untouched", tp.loot_chance_verdict(tbl, lrow(103, Chance="50")), ("keep", None))
+eq("loot verdict grouped untouched", tp.loot_chance_verdict(tbl, lrow(103, GroupId="1")), ("keep", None))
+eq("loot verdict quest untouched", tp.loot_chance_verdict(tbl, lrow(103, QuestRequired="1")), ("keep", None))
+eq("loot verdict reference untouched", tp.loot_chance_verdict(tbl, lrow(103, ItemType="1")), ("keep", None))
+eq("loot table placeholder is header only", tp.load_loot_chance(open(tp.LOOT_CHANCE_TSV).read()), {})
 
 if failures:
     for f in failures:

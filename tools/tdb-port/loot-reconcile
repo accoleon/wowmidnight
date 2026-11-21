@@ -1,0 +1,445 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""loot-reconcile - reconcile the tdb-port entry-content loot rows held at Chance 100 against Wowhead.
+
+The LoreWalker entry-content ports insert creature_loot_template rows at Chance 100, GroupId 0,
+QuestRequired 0, ItemType 0 that are mostly wrong.  Verbs:
+
+  rows       list those rows from the port SQL files (TSV)
+  fetch      fill the Wowhead cache (npc=<Entry>, then the item=<Item> pages rule (c) needs)
+  reconcile  classify every row from the cached pages; write the TSV table and the SQL migration
+
+Rule per (Entry, Item) row, from the creature's Wowhead NPC page (Listview `drops`: id, count, outof;
+modes['0'] preferred):
+  (a) listed, count/outof >= 90%                       -> keep Chance 100
+  (b) listed below 90%                                 -> Chance = 100*count/outof, 4 significant figures,
+                                                          floor 0.0001
+  (c) NPC page empty (404) or without a `drops` listview -> the item page's Listview `dropped-by`: the entry
+                                                          whose id == Entry gives count/outof -> (a)/(b);
+                                                          creature absent there, or item page empty -> drop
+  (d) NPC page has a `drops` listview not listing the item (skinning-only included) -> drop
+A listed row whose outof is 0 cannot give a rate and is treated as not listed.
+"""
+from __future__ import annotations
+
+import csv
+import gzip
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from collections import Counter
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+TSV_HEADER = ["Entry", "ItemType", "Item", "Chance", "source", "count", "outof"]
+KEEP_AT = 90.0
+FLOOR = 0.0001
+GREEN_MIN, GREEN_MAX = 200939, 200947
+BACKOFF_S = 600
+MAX_TRIES = 6
+
+
+class Refusal(Exception):
+    """A known failure: printed as `loot-reconcile: <reason>`, exit 2."""
+
+
+def cache_root() -> Path:
+    return Path(os.environ.get("RUNTIME_ROOT") or Path.home() / "wowmidnight-runtime") / "cache" / "wowhead"
+
+
+# ---- port rows ------------------------------------------------------------------------------------------
+
+_INSERT = re.compile(r"INSERT INTO `creature_loot_template`\n\(([^)]*)\)\nVALUES (.*?);\n", re.S)
+_TUPLE = re.compile(r"\((-?\d+),(\d+),(\d+),([\d.]+),(\d+),(\d+),(\d+),(\d+),(\d+),")
+
+
+def port_rows(text: str) -> list[dict]:
+    """Every creature_loot_template INSERT row of one port file at Chance >= 100, GroupId 0,
+    QuestRequired 0, ItemType 0 (column order Entry, ItemType, Item, Chance, QuestRequired, LootMode,
+    GroupId, MinCount, MaxCount, as the emitter writes it)."""
+    out = []
+    for m in _INSERT.finditer(text):
+        for t in _TUPLE.finditer(m.group(2)):
+            e, it, i, ch, q, lm, g, mn, mx = t.groups()
+            if float(ch) >= 100 and q == "0" and g == "0" and it == "0":
+                out.append({"Entry": int(e), "ItemType": int(it), "Item": int(i), "Chance": float(ch),
+                            "MinCount": int(mn), "MaxCount": int(mx)})
+    return out
+
+
+def read_port_rows(files: tuple[str, ...]) -> list[dict]:
+    rows = []
+    for f in files:
+        for r in port_rows(Path(f).read_text()):
+            rows.append({"file": Path(f).name, **r})
+    return rows
+
+
+def unique_keys(rows: list[dict]) -> list[tuple[int, int]]:
+    return sorted({(r["Entry"], r["Item"]) for r in rows})
+
+
+# ---- greens migration -----------------------------------------------------------------------------------
+
+_POOLED = re.compile(r"^--\s+(\d+)\s.*?:\s*(\d+)/(\d+)\s*=\s*([\d.]+)%", re.M)
+_GREEN_UPDATE = re.compile(
+    r"UPDATE `creature_loot_template` SET `Chance` = ([\d.]+)\s+WHERE[^;]*?`Item` = (\d+)[^;]*?"
+    r"`Entry` IN \(([\d,\s-]+)\);", re.S)
+
+
+def parse_greens(text: str) -> dict[tuple[int, int], dict]:
+    """(Entry, Item) -> {chance, source, count, outof} from the greens migration.  A statement whose chance
+    equals the item's pooled rate stated in the header is `wowhead-item-pooled`; any other is the
+    creature's own rate (`wowhead-npc`)."""
+    pooled = {int(i): (int(k), int(n), float(p)) for i, k, n, p in _POOLED.findall(text)}
+    out: dict[tuple[int, int], dict] = {}
+    for m in _GREEN_UPDATE.finditer(text):
+        chance, item = float(m.group(1)), int(m.group(2))
+        src, count, outof = "wowhead-npc", "", ""
+        if item in pooled and abs(pooled[item][2] - chance) < 1e-9:
+            src, count, outof = "wowhead-item-pooled", pooled[item][0], pooled[item][1]
+        for e in re.findall(r"-?\d+", m.group(3)):
+            out[(int(e), item)] = {"chance": chance, "source": src, "count": count, "outof": outof}
+    return out
+
+
+# ---- Wowhead pages --------------------------------------------------------------------------------------
+
+def lv(text: str, template: str, name: str) -> tuple[int | None, dict[int, dict]] | tuple[None, None]:
+    """The `new Listview({template: T, id: NAME, ... data: [...]})` block as (_totalCount, {id: entry}).
+    Wowhead's data is JS, not JSON: bare keys are quoted and single-quoted values (pctstack:'{1: 80.9}')
+    are nulled before the JSON decode."""
+    m = re.search(r"new Listview\(\{template: '%s', id: '%s'(.*?)data: *" % (re.escape(template), re.escape(name)),
+                  text, re.S)
+    if not m:
+        return None, None
+    end = text.index("});", m.end())
+    body = re.sub(r":'[^']*'", ":null", text[m.end():end])
+    body = re.sub(r'([{,]\s*)([A-Za-z_]\w*):', r'\1"\2":', body)
+    data, _ = json.JSONDecoder().raw_decode(body)
+    tot = re.search(r"_totalCount: *(\d+)", m.group(1))
+    return (int(tot.group(1)) if tot else None), {x["id"]: x for x in data}
+
+
+def count_outof(entry: dict) -> tuple[int, int]:
+    src = entry["modes"]["0"] if "0" in entry.get("modes", {}) else entry
+    return int(src["count"]), int(src["outof"])
+
+
+def page_path(kind: str, ident: int, cache: Path) -> Path:
+    return cache / kind / f"{ident}.html.gz"
+
+
+def read_page(kind: str, ident: int, cache: Path) -> str | None:
+    """The cached page text ('' for a cached 404), None when not cached."""
+    p = page_path(kind, ident, cache)
+    if not p.exists():
+        return None
+    return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
+
+
+def rate_class(count: int, outof: int) -> float | str:
+    """'keep' for a listed count/outof at >= 90%, else the rate to 4 significant figures (floor 0.0001)."""
+    rate = 100.0 * count / outof
+    if rate >= KEEP_AT:
+        return "keep"
+    return max(FLOOR, float(f"{rate:.4g}"))
+
+
+def classify(entry: int, item: int, npc: dict[int, str | None], items: dict[int, str | None]) -> dict:
+    """One row's verdict: {chance: float|'keep'|'drop', source, count, outof}.  `npc` and `items` map an id
+    to its page text ('' = cached 404); a None page is the caller's problem (reconcile refuses first)."""
+    def verdict(count: int, outof: int, source: str) -> dict:
+        return {"chance": rate_class(count, outof), "source": source, "count": count, "outof": outof}
+
+    page = npc[entry]
+    if page:
+        _tot, drops = lv(page, "item", "drops")
+        if drops is not None:
+            if item in drops:
+                count, outof = count_outof(drops[item])
+                if outof > 0:
+                    return verdict(count, outof, "wowhead-npc")
+            return {"chance": "drop", "source": "wowhead-npc-absent", "count": "", "outof": ""}
+    ipage = items[item]
+    if ipage:
+        _tot, by = lv(ipage, "npc", "dropped-by")
+        if by is not None and entry in by:
+            count, outof = count_outof(by[entry])
+            if outof > 0:
+                return verdict(count, outof, "wowhead-item")
+    return {"chance": "drop", "source": "wowhead-item-absent", "count": "", "outof": ""}
+
+
+def needs_item_page(page: str | None) -> bool:
+    """Rule (c): the NPC page is empty or has no item `drops` listview."""
+    return not page or lv(page, "item", "drops")[1] is None
+
+
+# ---- fetch ----------------------------------------------------------------------------------------------
+
+def http_get(url: str) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return r.read()
+
+
+def fetch_missing(wanted: list[tuple[str, int]], cache: Path, pace: float, get=http_get,
+                  sleep=time.sleep, clock=time.monotonic, say=print) -> int:
+    """Fetch every (kind, id) page not cached.  404/410 cache an empty page; 403 backs off BACKOFF_S, up to
+    MAX_TRIES tries; a Cloudflare challenge page refuses.  A cached page is never overwritten."""
+    last, n = None, 0
+    for kind, ident in wanted:
+        p = page_path(kind, ident, cache)
+        if p.exists():
+            continue
+        p.parent.mkdir(parents=True, exist_ok=True)
+        if last is not None:
+            wait = last + pace - clock()
+            if wait > 0:
+                sleep(wait)
+        url = f"https://www.wowhead.com/{'npc' if kind == 'npc' else 'item'}={ident}"
+        body = b""
+        for attempt in range(1, MAX_TRIES + 1):
+            last = clock()
+            try:
+                body = get(url)
+                break
+            except urllib.error.HTTPError as e:
+                if e.code in (404, 410):
+                    body = b""
+                    break
+                say(f"refused {e.code} {kind}={ident} attempt {attempt}/{MAX_TRIES}")
+                if attempt == MAX_TRIES:
+                    raise Refusal(f"HTTP {e.code} for {url} after {MAX_TRIES} tries") from None
+                sleep(BACKOFF_S)
+        if b"Just a moment" in body[:4000] or b"cf-challenge" in body[:20000]:
+            raise Refusal(f"Cloudflare challenge at {url}")
+        if not p.exists():
+            p.write_bytes(gzip.compress(body))
+        n += 1
+        if n % 50 == 0:
+            say(f"fetched {n}")
+    return n
+
+
+# ---- outputs --------------------------------------------------------------------------------------------
+
+def fmt_chance(v: float) -> str:
+    return f"{v:.4g}"
+
+
+def write_tsv(path: str, table: dict[tuple[int, int, int], dict]) -> None:
+    with open(path, "w", newline="") as fh:
+        w = csv.writer(fh, delimiter="\t", lineterminator="\n")
+        w.writerow(TSV_HEADER)
+        for (e, it, i) in sorted(table):
+            v = table[(e, it, i)]
+            ch = "drop" if v["chance"] == "drop" else ("100" if v["chance"] == "keep" else fmt_chance(v["chance"]))
+            w.writerow([e, it, i, ch, v["source"], v["count"], v["outof"]])
+
+
+def chunk(seq: list, size: int):
+    for i in range(0, len(seq), size):
+        yield seq[i:i + size]
+
+
+def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, int]],
+               names: dict[int, str]) -> str:
+    """The migration: an UPDATE per (Item, Chance) group for the rewritten rows, chunked DELETEs for the
+    dropped ones; kept rows and the greens (already migrated) produce no statement."""
+    upd: dict[tuple[int, float], list[int]] = {}
+    drops: list[tuple[int, int]] = []
+    n_keep = 0
+    by_src = Counter()
+    for (e, it, i), v in table.items():
+        if (e, i) in greens:
+            continue
+        by_src[(v["source"], "drop" if v["chance"] == "drop" else "keep" if v["chance"] == "keep" else "set")] += 1
+        if v["chance"] == "keep":
+            n_keep += 1
+        elif v["chance"] == "drop":
+            drops.append((e, i))
+        else:
+            upd.setdefault((i, v["chance"]), []).append(e)
+    n_set = sum(len(x) for x in upd.values())
+    lines = [
+        "-- Entry-content loot rows held at Chance 100: reconciled against Wowhead",
+        "--",
+        "-- The LoreWalker entry-content ports copied creature_loot_template rows at Chance 100, GroupId 0,",
+        "-- QuestRequired 0, ItemType 0.  Each (creature, item) row is checked against the creature's Wowhead",
+        "-- NPC page (the `drops` listview: count/outof, mode 0 preferred); generated by",
+        "-- tools/tdb-port/loot-reconcile (table: tools/tdb-port/loot_chance_reconciled.tsv):",
+        "--   (a) listed at >= 90% of kills            -> kept at 100 (no statement)",
+        "--   (b) listed below 90%                     -> Chance = 100 * count / outof, 4 significant figures,",
+        "--                                               floor 0.0001",
+        "--   (c) NPC page empty or without a `drops` listview -> the item page's `dropped-by` listview gives",
+        "--       the creature's count/outof -> (a)/(b); the creature absent there, or the item page empty -> drop",
+        "--   (d) NPC page lists drops but not the item (skinning-only included) -> drop",
+        "--",
+        f"-- Rows: {n_keep} kept at 100, {n_set} rewritten to a retail chance, {len(drops)} deleted.",
+    ]
+    for (src, act), n in sorted(by_src.items()):
+        lines.append(f"--   {src}: {n} {act}")
+    lines += ["--", "-- Only rows still at Chance >= 100 change, so the file is idempotent and a row tuned since is kept.", ""]
+
+    def nm(i: int) -> str:
+        return f"{names[i]} ({i})" if i in names else str(i)
+
+    for (i, ch) in sorted(upd):
+        ents = sorted(upd[(i, ch)])
+        lines.append(f"-- {nm(i)} at {fmt_chance(ch)}%")
+        lines.append(f"UPDATE `creature_loot_template` SET `Chance` = {fmt_chance(ch)}")
+        lines.append(" WHERE `ItemType` = 0 AND `Item` = %d AND `Chance` >= 100 AND `QuestRequired` = 0 AND `GroupId` = 0" % i)
+        lines.append("   AND `Entry` IN (%s);" % ",".join(str(e) for e in ents))
+    if drops:
+        lines += ["", "-- Rows Wowhead does not list for the creature or the item"]
+        for c in chunk(sorted(drops), 500):
+            tup = ",".join(f"({e},{i})" for e, i in c)
+            lines.append("DELETE FROM `creature_loot_template` WHERE `ItemType` = 0 AND `Chance` >= 100"
+                         " AND `QuestRequired` = 0 AND `GroupId` = 0")
+            lines.append(f"   AND (`Entry`, `Item`) IN ({tup});")
+    return "\n".join(lines) + "\n"
+
+
+def item_names(ids: list[int]) -> dict[int, str]:
+    wowdb2 = HERE.parent.parent / "dev-tools" / "wowdb2" / "bin" / "wowdb2"
+    out = {}
+    for i in ids:
+        r = subprocess.run([str(wowdb2), "--json", "item", str(i)], capture_output=True, text=True)
+        if r.returncode == 0:
+            try:
+                name = json.loads(r.stdout).get("Display")
+            except ValueError:
+                name = None
+            if name:
+                out[i] = name
+    return out
+
+
+# ---- the reconcile pass ---------------------------------------------------------------------------------
+
+def reconcile_table(rows: list[dict], greens: dict[tuple[int, int], dict], npc: dict[int, str | None],
+                    items: dict[int, str | None]) -> dict[tuple[int, int, int], dict]:
+    table: dict[tuple[int, int, int], dict] = {}
+    for (e, i), g in greens.items():
+        table[(e, 0, i)] = {"chance": g["chance"], "source": g["source"], "count": g["count"], "outof": g["outof"]}
+    for e, i in unique_keys(rows):
+        if (e, i) in greens:
+            continue
+        table[(e, 0, i)] = classify(e, i, npc, items)
+    return table
+
+
+def needed_pages(keys: list[tuple[int, int]], cache: Path) -> tuple[list[int], list[int]]:
+    """(npc ids, item ids for rule (c)) for the keys; the item list is built from the cached NPC pages."""
+    npc_ids = sorted({e for e, _ in keys})
+    item_ids = sorted({i for e, i in keys if needs_item_page(read_page("npc", e, cache))
+                       if read_page("npc", e, cache) is not None})
+    return npc_ids, item_ids
+
+
+def non_green_keys(rows: list[dict], greens: dict, entry: int | None) -> list[tuple[int, int]]:
+    return [(e, i) for e, i in unique_keys(rows) if (e, i) not in greens and (entry is None or e == entry)]
+
+
+# ---- CLI ------------------------------------------------------------------------------------------------
+
+sql_opt = click.option("--sql", "sql_files", multiple=True, required=True, type=click.Path(exists=True, dir_okay=False),
+                       help="a tdb-port entry-content SQL file (repeatable)")
+cache_opt = click.option("--cache", type=click.Path(file_okay=False), default=None,
+                         help="Wowhead cache root (default $RUNTIME_ROOT/cache/wowhead)")
+
+
+@click.group(help=__doc__.split("\n")[0], context_settings={"help_option_names": ["-h", "--help"]})
+def cli() -> None:
+    pass
+
+
+@cli.command("rows", help="list port rows at Chance >= 100, GroupId 0, QuestRequired 0, ItemType 0 (TSV)")
+@sql_opt
+def cmd_rows(sql_files) -> None:
+    w = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
+    w.writerow(["file", "Entry", "ItemType", "Item", "Chance", "MinCount", "MaxCount"])
+    for r in read_port_rows(sql_files):
+        w.writerow([r["file"], r["Entry"], r["ItemType"], r["Item"], f"{r['Chance']:g}", r["MinCount"], r["MaxCount"]])
+
+
+@cli.command("fetch", help="fetch the missing npc= pages, then the item= pages rule (c) needs")
+@sql_opt
+@click.option("--greens", type=click.Path(exists=True, dir_okay=False), default=None)
+@click.option("--pace", type=float, default=8.0, show_default=True, help="seconds between requests")
+@cache_opt
+def cmd_fetch(sql_files, greens, pace, cache) -> None:
+    cdir = Path(cache) if cache else cache_root()
+    g = parse_greens(Path(greens).read_text()) if greens else {}
+    keys = non_green_keys(read_port_rows(sql_files), g, None)
+    npc_ids = sorted({e for e, _ in keys})
+    n = fetch_missing([("npc", e) for e in npc_ids], cdir, pace, say=lambda m: print(m, flush=True))
+    _npc, item_ids = needed_pages(keys, cdir)
+    n += fetch_missing([("item", i) for i in item_ids], cdir, pace, say=lambda m: print(m, flush=True))
+    print(f"done {n} fetched; {len(npc_ids)} npc pages, {len(item_ids)} item pages needed")
+
+
+@cli.command("reconcile", help="classify every row from the cached pages; write the TSV table and the SQL")
+@sql_opt
+@click.option("--greens", type=click.Path(exists=True, dir_okay=False), default=None,
+              help="the greens migration; its rows enter the table with their stated chance")
+@click.option("--out-tsv", required=True, type=click.Path(dir_okay=False))
+@click.option("--out-sql", required=True, type=click.Path(dir_okay=False))
+@click.option("--id", "only_id", type=int, default=None, help="only this creature Entry")
+@click.option("--names", is_flag=True, help="item names in the SQL comments, from wowdb2")
+@cache_opt
+def cmd_reconcile(sql_files, greens, out_tsv, out_sql, only_id, names, cache) -> None:
+    cdir = Path(cache) if cache else cache_root()
+    rows = read_port_rows(sql_files)
+    g = parse_greens(Path(greens).read_text()) if greens else {}
+    if only_id is not None:
+        rows = [r for r in rows if r["Entry"] == only_id]
+        g = {k: v for k, v in g.items() if k[0] == only_id}
+    keys = non_green_keys(rows, g, only_id)
+    npc_ids, item_ids = needed_pages(keys, cdir)
+    missing_npc = [e for e in npc_ids if read_page("npc", e, cdir) is None]
+    if missing_npc:
+        raise Refusal("npc pages not cached: " + ",".join(map(str, missing_npc)))
+    missing_item = [i for i in item_ids if read_page("item", i, cdir) is None]
+    if missing_item:
+        raise Refusal("item pages not cached: " + ",".join(map(str, missing_item)))
+    npc = {e: read_page("npc", e, cdir) for e in npc_ids}
+    items = {i: read_page("item", i, cdir) for i in item_ids}
+    items = {i: items.get(i) for i in {i for _e, i in keys}}
+    table = reconcile_table(rows, g, npc, items)
+    write_tsv(out_tsv, table)
+    changed = sorted({k[2] for k, v in table.items() if v["chance"] not in ("keep",) and (k[0], k[2]) not in g})
+    Path(out_sql).write_text(render_sql(table, set(g), item_names(changed) if names else {}))
+    c = Counter(("drop" if v["chance"] == "drop" else "keep" if v["chance"] == "keep" else "set", v["source"])
+                for v in table.values())
+    for (act, src), n in sorted(c.items()):
+        print(f"{act}\t{src}\t{n}")
+
+
+def main() -> None:
+    try:
+        cli(standalone_mode=False)
+    except Refusal as e:
+        print(f"loot-reconcile: {e}", file=sys.stderr)
+        sys.exit(2)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(2)
+    except click.exceptions.Abort:
+        sys.exit(130)
+
+
+if __name__ == "__main__":
+    main()
