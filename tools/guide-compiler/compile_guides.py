@@ -62,6 +62,8 @@ import world as tcworld  # noqa: E402
 RXP_ACTION_RE = re.compile(r"^\.([a-zA-Z][a-zA-Z0-9]*)\s*(.*)$")
 ZYP_QID_RE = re.compile(r"##\s*(\d+)")
 ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
+# Item 1103: Zygor's `|count K` on a quest-objective goal line (Goal.lua `GOALTYPES.q` iscomplete: done at `num >= count`).
+ZYP_COUNT_RE = re.compile(r"\|count\s+(\d+)")
 # `|cast Runeforging##53428` / `|cast 310143`: the spell a line casts, whatever the line's first word.
 ZYP_CAST_TAG_RE = re.compile(r"\|cast\s+(?:[^|#]*##\s*)?(\d+)")
 # Item 761: Zygor's `Select _"I'm ready."_ |gossip 122851` - the GossipOptionID of the option the step picks.
@@ -1547,6 +1549,12 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         # An interaction line with no `|q` of its own is bound to the block's objective.
         block_pairs, block_coords, block_q_goto = parse_zygor_block(lines)
         block_start = len(records)
+        # Item 1103: the `|count K` of each `|q Q/N` goal line of the block (the first line of a pair wins).
+        block_counts = {}
+        for _cl in lines:
+            _qm, _km = ZYP_QOBJ_RE.search(_cl), ZYP_COUNT_RE.search(_cl)
+            if _qm and _km:
+                block_counts.setdefault((int(_qm.group(1)), int(_qm.group(2))), int(_km.group(1)))
         # Item 508: a line that is only `only if <expr>` gates the whole step block.
         block_only = [m.group(1).strip() for m in map(ZYP_STANDALONE_ONLY_RE.match, lines) if m]
         block_only += [bare_only_expr(m.group(1)) for m in map(ZYP_STANDALONE_BARE_ONLY_RE.match, lines) if m]
@@ -1875,6 +1883,15 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                     rec["quest_id"] = int(bq.group(1))
             # Item 508: the line's own `|only if` / `|complete` / `|future` (plus the block's).
             extra_complete = ["countremains(%d,%d) == 0" % p for p in block_pairs] if bound else []
+            # Item 1103: the `|count K` goals the row's done rule takes (`apply_objective_counts` turns them into
+            # `countremains(Q,N) <= Amount-K` once the objective's Amount is known).
+            own_count = ZYP_COUNT_RE.search(s)
+            if bound:
+                count_goals = [(q, n, block_counts[(q, n)]) for q, n in block_pairs if (q, n) in block_counts]
+            elif om and own_count:
+                count_goals = [(int(om.group(1)), int(om.group(2)), int(own_count.group(1)))]
+            else:
+                count_goals = []
             # Item 934: a `|havebuff <name>##<spell>` goal completes the row when the bot has the aura
             # (`Take Control of the Eye of Acherus |havebuff The Eye of Acherus##51852 |q 12641`).
             havebuff = havebuff_conditions(s)
@@ -1901,6 +1918,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no],
                                                 extra_complete)
             rec["respawn_s"] = None
+            if count_goals:
+                rec["count_goals"] = count_goals
             if bound:
                 rec["bound"] = True
                 stats["bound_rows"] += 1
@@ -5659,6 +5678,70 @@ def load_quest_objective_targets(db_cmd, quests):
     return dict(out)
 
 
+def load_objective_amounts(db_cmd, quests):
+    """`quest -> [Amount, ...]` of the objectives `GetGuideQuestObjective` counts, or None on a failed query.
+
+    The core loads `quest_objectives` `ORDER BY Order, StorageIndex` (ObjectMgr's quest objectives query) and the
+    runtime's 1-based index skips the objectives whose Flags carry HIDDEN, so the list holds only the others.
+    """
+    out = defaultdict(list)
+    for chunk in _chunks(quests):
+        rows = _db_rows(db_cmd, "SELECT QuestID, Amount, Flags FROM quest_objectives WHERE QuestID IN (%s) "
+                                "ORDER BY QuestID, `Order`, StorageIndex;" % ",".join(str(q) for q in chunk), 3)
+        if rows is None:
+            return None
+        for a, b, c in rows:
+            try:
+                q, amount, flags = int(a), int(b), int(c)
+            except ValueError:
+                continue
+            if not flags & QUEST_OBJECTIVE_FLAG_HIDDEN:
+                out[q].append(amount)
+    return dict(out)
+
+
+def apply_objective_counts(records, amounts, stats):
+    """Item 1103: a goal `|q Q/N |count K` is done when the objective's progress reaches K (Goal.lua).
+
+    `amounts`: `load_objective_amounts`'s map, or None (no readable DB: the rows keep what they have).
+    A bound row's `countremains(Q,N) == 0` of the pair that carries the count becomes `<= Amount-K`; a non-bound
+    row carrying its own `|q Q/N |count K` gets that rule as an alternative of its `|complete` (Goal.lua: a true
+    `|complete` completes the goal whatever the quest says, so the two are ORed). K >= Amount is `== 0`.
+    A pair with no objective row is left as it was and counted.
+    """
+    for r in records:
+        goals = r.pop("count_goals", None)
+        if not goals or amounts is None:
+            continue
+        changed = full = missing = 0
+        for q, n, k in goals:
+            objs = amounts.get(q) or []
+            if not 1 <= n <= len(objs):
+                missing += 1
+                continue
+            left = max(0, objs[n - 1] - k)
+            new = parse_condition("countremains(%d,%d) %s %d" % (q, n, "<=" if left else "==", left), {})[0]
+            conds = r.get("conditions") or []
+            if r.get("bound"):
+                hit = [c for c in conds if c["role"] == "complete" and c["kind"] == "objective_remaining"
+                       and (c["arg1"], c["arg2"]) == (q, n)]
+                for c in hit:
+                    c.update(op=new["op"], arg3=new["arg3"], raw=new["raw"])
+                if not hit:
+                    continue
+            else:
+                alt = 1 + max((c["alt"] for c in conds if c["role"] == "complete"), default=-1)
+                conds.append(dict(new, alt=alt, role="complete"))
+                r["conditions"] = conds
+            if left:
+                changed += 1
+            else:
+                full += 1
+        stats["count_rows"] += 1 if changed else 0
+        stats["count_full_rows"] += 1 if full and not changed else 0
+        stats["count_no_objective_rows"] += 1 if missing else 0
+
+
 def load_spawn_times(db_cmd, table, entries):
     """`entry -> [(map, x, y, spawntimesecs)]` from `world.creature` / `world.gameobject`, or None."""
     spawns = defaultdict(list)
@@ -7402,6 +7485,15 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
             elif stats is not None:
                 stats["respawn_rows"] = n
         report_condition_names(args)
+        # Item 1103: always runs, so no `count_goals` field stays on a row.
+        amounts = None
+        if getattr(args, "db_given", False):
+            wanted = {q for r in records for q, _n, _k in r.get("count_goals", ())}
+            amounts = load_objective_amounts(args.db, wanted) if wanted else {}
+            if amounts is None:
+                print("count goals skipped: a --db query failed", file=sys.stderr)
+        if stats is not None:
+            apply_objective_counts(records, amounts, stats)
     events_text = None
     # Item 799 phase 2: every compile with a world DB resolves the scripted events, since routes.sql carries
     # them (event_* columns); the report file is still only written on request.
@@ -7551,6 +7643,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f" {stats['dropped_q_rows']} verb-less `|q` row(s) dropped,"
               f" {stats['dropped_text_goal_rows']} capitalised text-goal row(s) dropped,"
               f" {stats['respawn_rows']} row(s) with respawn_s")
+        print("item 1103:", f"{stats['count_rows']} row(s) done at a partial `|q Q/N |count K` (remaining <= Amount-K),",
+              f"{stats['count_full_rows']} row(s) with K >= Amount (remaining == 0),",
+              f"{stats['count_no_objective_rows']} row(s) left at their old condition: no objective row")
         print("item 934:", f"{stats['havebuff_rows']} row(s) completed by a `|havebuff` aura,",
               f"{stats['pet_action_rows']} row(s) with a `|petaction N` slot,",
               f"{stats['use_havebuff_linked']} `use` row(s) linked to their step's `|havebuff` aura (item 1054)")

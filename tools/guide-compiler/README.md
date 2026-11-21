@@ -745,6 +745,13 @@ The report lists the candidate count (resolved vs unresolved, and the actionable
 credit), counts by trigger kind, hold_src and end, then one line per candidate (guide, step, quest/objective,
 trigger, hold_ms, hold_src with its smart list or file:line, end, why it is a candidate).
 
+Zygor's `|q Q/N |count K` (Goal.lua `GOALTYPES.q`: done when the objective's progress reaches K) becomes
+`countremains(Q,N) <= Amount-K` (`apply_objective_counts`, with `--db`): a bound row's `== 0` of the pair that
+carries the count, or an alternative of a non-bound row's own `|complete`. Amount is the Nth objective of the quest's
+`quest_objectives` rows in `Order, StorageIndex` order, HIDDEN ones skipped (the runtime's `GetGuideQuestObjective`);
+K >= Amount stays `== 0`, a pair with no objective row keeps its old condition. The compile summary's `|count` line
+counts the three outcomes.
+
 Tests (offline; pytest + hypothesis): `tools/guide-compiler/tests/selftest.sh` (runs `test_item505.py` and
 `test_item508.py`; each also runs alone with `uv run --script`).
 Fixtures hold game facts only (UiMapAssignment numbers, spawn coordinates).
