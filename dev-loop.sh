@@ -522,7 +522,7 @@ build() {
     if ! bexec cmake --build /build --target worldserver bnetserver -j"$jobs" -- -k; then
         build_marker_stop "$BUILD_MARKER"
         BUILD_MARKER=""
-        return 1
+        die "build failed - nothing deployed"
     fi
     build_marker_stop "$BUILD_MARKER"
     BUILD_MARKER=""
@@ -908,7 +908,9 @@ cycle() {
     if [ "$only_sql" = 1 ]; then
         deploy_sql
     else
-        build || die "build failed - nothing deployed"
+        # A plain call, never `build || ...`: a function run as the left side of `||` runs with
+        # `set -e` off for its whole body. `build` dies itself when the compile fails.
+        build
         if [ "$DEPLOY" = 1 ]; then deploy; fi
     fi
 
