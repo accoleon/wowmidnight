@@ -63,6 +63,7 @@ npc = {
     11: "",                                           # cached 404
     12: "<html>no listviews</html>",
     13: npc_page(drops=[ent(100, 1, 1)]),
+    14: npc_page(drops=[ent(200, -8, 0), ent(201, -8, 0), ent(202, -8, 0), ent(203, -8, 0), ent(204, 7, 9)]),
 }
 items = {100: item_page, 103: ""}
 cl = lambda e, i: lr.classify(e, i, npc, items)
@@ -70,6 +71,8 @@ eq("(a)", cl(10, 100)["chance"], "keep")
 eq("(b)", (cl(10, 102)["chance"], cl(10, 102)["source"]), (27.27, "wowhead-npc"))
 eq("(d) not listed", (cl(10, 101)["chance"], cl(10, 101)["source"]), ("drop", "wowhead-npc-absent"))
 eq("(d) skinning only", cl(10, 104)["chance"], "drop")
+eq("(e) unsampled share", (cl(14, 201)["chance"], cl(14, 201)["source"]), (25.0, "wowhead-npc-unsampled"))
+eq("(e) sampled sibling keeps its rate", cl(14, 204)["chance"], 77.78)
 class Item(dict):
     pass
 npc[70], npc[71], npc[72] = "", "<html></html>", ""

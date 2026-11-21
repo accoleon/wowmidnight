@@ -21,7 +21,9 @@ modes['0'] preferred):
                                                           whose id == Entry gives count/outof -> (a)/(b);
                                                           creature absent there, or item page empty -> drop
   (d) NPC page has a `drops` listview not listing the item (skinning-only included) -> drop
-A listed row whose outof is 0 cannot give a rate and is treated as not listed.
+  (e) listed on the NPC page with no kill count (outof 0: a personal-loot boss Wowhead has no sample for)
+      -> an equal share, Chance = 100 / the number of unsampled items on that page (about one per kill)
+On an item page a listed creature with outof 0 gives no rate and counts as absent.
 """
 from __future__ import annotations
 
@@ -170,6 +172,9 @@ def classify(entry: int, item: int, npc: dict[int, str | None], items: dict[int,
                 count, outof = count_outof(drops[item])
                 if outof > 0:
                     return verdict(count, outof, "wowhead-npc")
+                unsampled = sum(1 for x in drops.values() if count_outof(x)[1] == 0)
+                return {"chance": max(FLOOR, float(f"{100.0 / unsampled:.4g}")), "source": "wowhead-npc-unsampled",
+                        "count": "", "outof": 0}
             return {"chance": "drop", "source": "wowhead-npc-absent", "count": "", "outof": ""}
     ipage = items[item]
     if ipage:
@@ -286,6 +291,8 @@ def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, i
         "--   (c) NPC page empty or without a `drops` listview -> the item page's `dropped-by` listview gives",
         "--       the creature's count/outof -> (a)/(b); the creature absent there, or the item page empty -> drop",
         "--   (d) NPC page lists drops but not the item (skinning-only included) -> drop",
+        "--   (e) listed on the NPC page with no kill count (outof 0, a personal-loot boss) -> an equal share,",
+        "--       Chance = 100 / the number of unsampled items listed there",
         "--",
         f"-- Rows: {n_keep} kept at 100, {n_set} rewritten to a retail chance, {len(drops)} deleted.",
     ]

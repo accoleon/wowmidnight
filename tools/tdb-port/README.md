@@ -157,7 +157,8 @@ Per row, from the creature's NPC page (`drops` listview, `count`/`outof`, `modes
 (a) listed at >= 90% of kills keeps 100; (b) listed below 90% gets `100*count/outof` to 4 significant figures
 (floor 0.0001); (c) an empty (404) NPC page, or one without a `drops` listview, falls back to the item page's
 `dropped-by` listview for that creature, then (a)/(b), and drops the row when the creature or the page is
-missing; (d) an NPC page with a `drops` listview that does not list the item (skinning-only included) drops it.
+missing; (d) an NPC page with a `drops` listview that does not list the item (skinning-only included) drops it; (e) an item the NPC page lists with no kill count (`outof` 0, a personal-loot boss) gets an equal
+share, `100 / the number of unsampled items listed there`.
 `fetch` paces requests, follows redirects, caches an empty page for 404/410, backs off 600 s on 403 (6 tries),
 refuses on a Cloudflare challenge (exit 2) and never overwrites a cached page.  `reconcile` exits 2 naming the
 uncached ids when a page is missing.  `--greens` adds the disenchant-greens migration's rows to the table
@@ -165,7 +166,7 @@ uncached ids when a page is missing.  `--greens` adds the disenchant-greens migr
 statement.  The SQL migration holds an `UPDATE ... SET Chance` per (Item, Chance) group and chunked
 `DELETE ... (Entry, Item) IN (...)` statements, both guarded by `Chance >= 100` and idempotent.  The table
 columns are `Entry ItemType Item Chance|drop source count outof`; `source` is `wowhead-npc`, `wowhead-item`,
-`wowhead-npc-absent`, `wowhead-item-absent` or `wowhead-item-pooled`.  The tests are
+`wowhead-npc-unsampled`, `wowhead-npc-absent`, `wowhead-item-absent` or `wowhead-item-pooled`.  The tests are
 `tests/loot-reconcile.sh` (fixture pages, a fake fetcher; run by `tests/selftest.sh`).
 
 Every statement is idempotent: each `INSERT` is preceded by an exact-key `DELETE` of exactly the rows

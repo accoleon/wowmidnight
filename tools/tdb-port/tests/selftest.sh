@@ -550,7 +550,11 @@ eq("loot verdict below 100 untouched", tp.loot_chance_verdict(tbl, lrow(103, Cha
 eq("loot verdict grouped untouched", tp.loot_chance_verdict(tbl, lrow(103, GroupId="1")), ("keep", None))
 eq("loot verdict quest untouched", tp.loot_chance_verdict(tbl, lrow(103, QuestRequired="1")), ("keep", None))
 eq("loot verdict reference untouched", tp.loot_chance_verdict(tbl, lrow(103, ItemType="1")), ("keep", None))
-eq("loot table placeholder is header only", tp.load_loot_chance(open(tp.LOOT_CHANCE_TSV).read()), {})
+_lt_text = open(tp.LOOT_CHANCE_TSV).read()
+_lt = tp.load_loot_chance(_lt_text)
+eq("loot table header", _lt_text.splitlines()[0].split("\t")[:4], ["Entry", "ItemType", "Item", "Chance"])
+eq("loot table: one row per data line", len(_lt), len(_lt_text.splitlines()) - 1)
+eq("loot table chances in (0, 100] or drop", [k for k, v in _lt.items() if v is not None and not 0 < v <= 100], [])
 
 if failures:
     for f in failures:
