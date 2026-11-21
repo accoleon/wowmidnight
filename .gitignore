@@ -86,6 +86,9 @@ __pycache__/
 # (docs/third-party-cores/coreretail6-trinitycore-findings.md).
 /third-party-cores/coreretail6-TrinityCore/
 /third-party-cores/LoA-Pandaria-Playerbots/
+# The Cataclysm Preservation Project's TrinityCore (4.3.4): Cataclysm-era instance and boss scripts
+# with their spawn-group / SmartAI SQL, read-only.
+/third-party-cores/CataclysmPreservationProject/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.
