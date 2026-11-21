@@ -27,6 +27,8 @@
 #                                     core against Xvfb's ~110%.  It needs nothing from the host at
 #                                     all, neither its input path nor its compositor.  See
 #                                     docs/dev-stacks.md -> Client slice.
+#                   --from REV        the base of a new slice branch (default: refs/promoted/bots, the
+#                                     last promoted revision; `bots` while none is recorded)
 #                   --no-wait         do not wait for the worldserver's first boot - the DB is still
 #                                     awaited (the guide checksum and the slice's own SQL need it).
 #                                     Saves the 12 s boot gate of a `new` whose slice is about to be
@@ -97,6 +99,8 @@
 #   ./stack.sh rm    <name> [--keep-branch] [--keep-db] [--drop-branch] [--force]   tear down cleanly
 #                                          (an un-integrated branch is KEPT by default - the slice's
 #                                          work is the point; --drop-branch deletes it, losing it)
+#                                          (a branch in `bots` is kept too while a landing holds the
+#                                          landing lock: --drop-branch is the only delete then)
 #                                          (a worktree with uncommitted changes is NOT reaped unless
 #                                          --force: the reap keeps no log archive, so that work is lost)
 #   ./stack.sh rm --all                    every registered stack *and* every unregistered stack
@@ -150,6 +154,12 @@ STACKS="$ROOT/stacks"
 # directly under stacks/ (`$STACKS`), so nothing that cleans up a stack can reach them. See the header.
 ACTIVE="$STACKS/active"
 TREE="$ROOT/trinitycore"
+# The last promoted revision of `bots`: a ref in the TrinityCore repo that the merge queue (tools/queue/drain)
+# and `framework/work promote` write once the live worldserver runs the revision. `bots` itself moves earlier
+# (the queue replays a batch onto it before the promote and rolls it back when the live watch fails), so a
+# decision that must not see an unpromoted commit reads this ref. Also named in tools/queue/drain
+# (PROMOTED_REF) and framework/work (PROMOTED_REF): keep the three equal.
+PROMOTED_REF="refs/promoted/bots"
 DB_TEMPLATE="${DB_TEMPLATE:-$STACKS/db-template}"
 DB_NAME="${DB_NAME:-wowmidnight-db}"          # source of the template + the DB oracle
 SRC_WORLD_CONTAINER="${SRC_WORLD_CONTAINER:-wowmidnight-worldserver}"
@@ -588,7 +598,7 @@ cmd_new() {
     # `rm` deliberately keeps accepting such a name, because that is the only way to reap one.
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
-    local bots=2 max="" branch="slice/$name" from="bots" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
+    local bots=2 max="" branch="slice/$name" from="" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
     local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -625,6 +635,11 @@ cmd_new() {
     # online`). Min keeps its own meaning (the floor
     # at which the pool *creates* bot characters), and an explicit `--max M` still overrides the cap.
     max="${max:-$bots}"
+    # Without --from a slice starts from the last promoted revision, never from a `bots` tip the merge
+    # queue has replayed but not yet promoted (a failed live watch resets `bots` and drops those commits).
+    local from_note
+    from_note="$(new_base_rev "$from")"; from="${from_note%%$'\t'*}"; from_note="${from_note#*$'\t'}"
+    [ -z "$from_note" ] || info "$from_note"
     # `--with-client` has one display path: a container-local, X-free compositor on the *headless*
     # backend - agent-only, with no window and no host compositor involved.  The agent gets pixels
     # and input on the same surface (grim/wf-recorder, client-inputd/keyinject), and nothing from the
@@ -668,6 +683,11 @@ cmd_new() {
     git -C "$TREE" worktree prune
     if git -C "$TREE" show-ref --verify --quiet "refs/heads/$branch"; then
         if branch_in_bots "$branch"; then
+            # While a landing holds the lock, `bots` carries this branch's commits only until a failed live
+            # watch resets it: the branch is then the only copy, so it is not dropped.
+            if landing_busy; then
+                die "branch '$branch' matches commits in bots, but a landing is in progress ($(landing_holder_text)) - the branch's work is being landed and is not dropped. Wait for it (roadmap queue wait N), or pick another name: ./stack.sh new ${name}2 ..."
+            fi
             git -C "$TREE" branch -D "$branch" >/dev/null 2>&1 \
                 || die "branch '$branch' is already in bots but could not be dropped (checked out elsewhere?)"
             info "branch '$branch' was already integrated into bots - recreating it fresh"
@@ -1554,17 +1574,66 @@ branch_in_bots() {
     [ -n "$cherry" ] && ! grep -q '^+' <<<"$cherry"
 }
 
+# landing_lock_path - the landing lock every landing takes (tools/lib/landing_lock.py lock_path: the same rule).
+landing_lock_path() { printf '%s\n' "${WOW_LANDING_LOCK:-$RUNTIME_ROOT/locks/landing.lock}"; }
+# landing_busy - a landing (the merge queue's drain, `work integrate|promote`, `isolate remove`) holds the lock
+# now. The probe takes the flock without waiting and releases it at once; no lock file means free.
+landing_busy() {
+    local lock; lock="$(landing_lock_path)"
+    [ -e "$lock" ] || return 1
+    ( flock -n 9 ) 9<"$lock" 2>/dev/null && return 1
+    return 0
+}
+# landing_holder_text - "held by pid P: <what> since <time>" from the lock's sidecar (`pid<TAB>what<TAB>since`).
+landing_holder_text() {
+    local pid what since
+    IFS=$'\t' read -r pid what since < "$(landing_lock_path).holder" 2>/dev/null || true
+    if [ -n "${pid:-}" ]; then printf 'held by pid %s: %s since %s' "$pid" "${what:-?}" "${since:-?}"; else printf 'holder unknown'; fi
+}
+# new_base_rev [<explicit --from>] - "<rev><TAB><info line>": an explicit rev unchanged, else the promoted
+# revision when the ref exists, else `bots`.
+new_base_rev() {
+    if [ -n "${1:-}" ]; then
+        printf '%s\t\n' "$1"
+    elif git -C "$TREE" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null 2>&1; then
+        printf '%s\tbranching from %s (%s), the last promoted revision of bots\n' "$PROMOTED_REF" "$PROMOTED_REF" \
+            "$(git -C "$TREE" rev-parse --short=12 "$PROMOTED_REF")"
+    else
+        printf 'bots\tno promoted revision is recorded yet (%s) - branching from the bots tip\n' "$PROMOTED_REF"
+    fi
+}
+# queue_rows - the merge queue's rows (JSON), read once per sweep; empty when the roadmap read fails.
+QUEUE_ROWS=""; QUEUE_ROWS_READ=0
+queue_rows() {
+    if [ "$QUEUE_ROWS_READ" = 0 ]; then
+        local -a rcmd; read -ra rcmd <<<"${WOW_ROADMAP_CMD:-$ROOT/tools/roadmap/roadmap}"
+        QUEUE_ROWS="$("${rcmd[@]}" queue status --all --json 2>/dev/null)" || QUEUE_ROWS=""
+        QUEUE_ROWS_READ=1
+    fi
+    printf '%s' "$QUEUE_ROWS"
+}
+
 # ---------------------------------------------------------------------------
 # The hold marker (roadmap item 430): `hold <name> [reason]` writes <dir>/.hold so the sweeps leave
 # the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
 # the stack and the marker with it.
 is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
-# held_landed <stack-dir> - the held stack's branch has no commit left outside `bots` (by patch-id): the
-# review approved it and the merge queue landed it, so the hold has nothing left to protect (item 664).
+# held_landed <stack-dir> - the merge queue landed the held stack's branch, so the hold has nothing left to
+# protect: the branch is an ancestor of the promoted revision, or the queue's latest row for the branch is
+# `landed` and the branch has no commit left outside `bots` (by patch-id). A commit in `bots` alone proves
+# nothing: the queue replays a batch onto `bots` before the promote and resets it when the live watch fails.
+# An unreadable queue means not landed.
 held_landed() {
-    local br; br="$(git -C "$1/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+    local br state; br="$(git -C "$1/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
     case "$br" in slice/*|hold/*) ;; *) return 1 ;; esac
     git -C "$1/tree" rev-parse -q --verify refs/heads/bots >/dev/null || return 1
+    if git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null \
+            && git -C "$1/tree" merge-base --is-ancestor "$br" "$PROMOTED_REF" 2>/dev/null; then
+        return 0
+    fi
+    queue_rows >/dev/null   # fills the cache in this shell: a pipeline or $(...) would fill a subshell's copy
+    state="$(printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || return 1
+    [ "$state" = landed ] || return 1
     ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
 }
 # The /proc root the session identity reads (a test points STACK_PROC_ROOT at a fake tree).
@@ -1622,6 +1691,13 @@ hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 reap_stale_stacks() {
     local stale_h="$1"
     case "$stale_h" in ''|*[!0-9]*) die "stale sweep takes whole hours (got '$stale_h')" ;; esac
+    # A landing holds `bots` ahead of the promoted revision and may reset it: no stack or branch is judged
+    # landed, and so none is reaped as landed, while it runs.
+    if landing_busy; then
+        info "stale sweep skipped: a landing is in progress ($(landing_holder_text)) - a stack's branch is not judged landed until it ends"
+        return 0
+    fi
+    QUEUE_ROWS_READ=0
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
     local d n created cs age_h reaped=0 kept=0 held=0 online started ss landed
     for d in "${sdirs[@]}"; do
@@ -1798,7 +1874,11 @@ cmd_rm() {
         # Keep the commits if the branch is not merged anywhere: the slice's work
         # is the point of the stack, so only delete a branch already integrated - or one the caller
         # explicitly gives up with --drop-branch (there is no silent data loss).
-        if branch_in_bots "$br"; then
+        # A landing holds `bots` ahead of the promoted revision and may reset it, so while the landing lock is
+        # held a branch is deleted only by --drop-branch.
+        if [ "$drop_branch" = 0 ] && branch_in_bots "$br" && landing_busy; then
+            info "branch $br kept (in bots, but a landing is in progress: $(landing_holder_text)) - a failed live watch would reset bots; ./stack.sh rm --drop-branch $name deletes it"
+        elif branch_in_bots "$br"; then
             git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (already in bots, by ancestry or patch-id)"
         elif [ "$drop_branch" = 1 ]; then
             git -C "$TREE" branch -D "$br" >/dev/null && info "branch $br deleted (--drop-branch; its un-integrated commits are gone)"

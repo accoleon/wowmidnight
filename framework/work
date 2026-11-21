@@ -39,6 +39,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 ROOT = SCRIPT_DIR.parent
 SRC = Path(os.environ.get("SRC") or ROOT / "trinitycore")
 BRANCH = os.environ.get("BRANCH") or "bots"
+# The last promoted revision of the branch (a ref in $SRC): written once the live worldserver is ready after a
+# promote that built the image itself; the queue's `promote --no-build` leaves it to the drainer's live watch.
+# Also named in stack.sh and tools/queue/drain (PROMOTED_REF): keep the three equal.
+PROMOTED_REF = "refs/promoted/bots"
 UPSTREAM = os.environ.get("UPSTREAM") or "origin/master"
 BUNDLE = Path(os.environ.get("BUNDLE") or SCRIPT_DIR / "bots.bundle")
 GUARDS = SCRIPT_DIR / "lib" / "guards.mjs"
@@ -632,6 +636,10 @@ def _promote_locked(args):
         print()
         die("live worldserver not ready after 240 s")
 
+    if not no_build:
+        gitc("update-ref", PROMOTED_REF, gitc("rev-parse", BRANCH).strip())
+        info(f"{PROMOTED_REF} -> {gitc('rev-parse', '--short', PROMOTED_REF).strip()}")
+
     log("Re-standing the live bnetserver (it loads auth.build_info at startup, after the worldserver's updater)")
     rc = run_fg(local["docker"][(*compose, "up", "-d", "--force-recreate", "--no-deps", "bnetserver")])
     if rc != 0:
@@ -657,7 +665,10 @@ def _promote_locked(args):
     live_bots = out.rstrip("\n")
     info(f"live bots    : {live_bots} online")
 
-    _prune_slices()
+    if no_build:   # the queue drainer prunes after its live watch passes: a branch it rolls back must survive
+        info("slice-branch prune left to the queue drainer (--no-build)")
+    else:
+        _prune_slices()
     log("Pruning the log directories")
     rc = run_fg(local[str(ROOT / "tools/log-retention/prune-logs.sh")])
     if rc != 0:

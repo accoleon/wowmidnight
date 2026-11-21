@@ -93,6 +93,10 @@ mkstack slice-landed slice/landed 1 120 5200          # held, landed, creator al
 mkstack slice-unlanded slice/unlanded 1 120 5200 1    # held, not landed, creator alive
 mkstack slice-live slice/live 0 120 5200              # not held, creator alive
 mkstack slice-dead slice/dead 0 100 5000              # not held, .run names the daemon
+# the merge queue's rows (a fake roadmap CLI) and a scratch landing lock: the sweep reads neither the real queue nor the real lock
+printf '#!/usr/bin/env bash\necho '"'"'[{"id":1,"num":1,"branch":"slice/landed","state":"landed"}]'"'"'\n' > "$TMP/bin/roadmap-fake"
+chmod +x "$TMP/bin/roadmap-fake"
+export WOW_ROADMAP_CMD="$TMP/bin/roadmap-fake" WOW_LANDING_LOCK="$TMP/landing.lock"
 "$R/stack.sh" rm --stale 1 > "$TMP/sweep" 2>&1 || true
 [ ! -d "$R/stacks/active/slice-landed" ] || fail "landed held stack with a live creator not reaped: $(cat "$TMP/sweep")"
 ok "held stack whose branch is in bots is reaped although its creating session lives"

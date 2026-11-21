@@ -32,6 +32,12 @@ printf 'a\tid\na\ttxt\na\tspell_id\nb\tid\n' > "$T/cols"
 # shellcheck disable=SC2059  # $src is the printf fixture format
 eq sc-none "" "$(printf "$src" | python3 "$P" schema-catchup --target-columns "$T/cols")"
 
+# queue-state: the latest row (highest id) for the branch; none, another branch, bad JSON and a non-list give nothing
+eq qs-latest "failed" "$(printf '[{"id":1,"branch":"b","state":"landed"},{"id":3,"branch":"b","state":"failed"},{"id":2,"branch":"b","state":"landed"}]' | python3 "$P" queue-state --branch b)"
+eq qs-other "" "$(printf '[{"id":1,"branch":"a","state":"landed"}]' | python3 "$P" queue-state --branch b)"
+eq qs-bad "" "$(printf 'not json' | python3 "$P" queue-state --branch b)"
+eq qs-notlist "" "$(printf '{"branch":"b","state":"landed"}' | python3 "$P" queue-state --branch b)"
+
 # world-port
 eq wp-found "8085" "$(printf '# c\nWorldServerPort = 8085\nOther=1\n' | python3 "$P" world-port)"
 eq wp-tight "0" "$(printf 'WorldServerPort=0\r\n' | python3 "$P" world-port)"

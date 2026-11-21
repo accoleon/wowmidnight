@@ -449,6 +449,13 @@ check "promote called prune-logs" "$(grep -c 'prune-logs.sh' "$FIX/calls.log" ||
 check "promote prunes the slice branches before the logs" "$(tail -2 "$FIX/calls.log" | head -1)" "framework prune prune"
 check "prune-logs is the LAST recorded call" "$(tail -1 "$FIX/calls.log" | grep -c 'prune-logs.sh' || true)" "1"
 check "promote leaves the root repo HEAD alone" "$(git -C "$PR" rev-parse HEAD)" "$HEAD_BEFORE"
+check "promote records the promoted revision" "$(git -C "$PR/trinitycore" rev-parse refs/promoted/bots)" "$(git -C "$PR/trinitycore" rev-parse bots)"
+git -C "$PR/trinitycore" update-ref -d refs/promoted/bots
+: > "$FIX/calls.log"
+run wsh "$PR" promote --no-build
+check "promote --no-build -> exit 0" "$RC" "0"
+check "promote --no-build leaves the promoted revision to the queue" "$(git -C "$PR/trinitycore" rev-parse --verify -q refs/promoted/bots || echo unset)" "unset"
+check "promote --no-build skips the slice-branch prune" "$(grep -c 'framework prune prune' "$FIX/calls.log" || true)" "0"
 touch "$PR/build-fail"
 : > "$FIX/calls.log"
 run wsh "$PR" promote
