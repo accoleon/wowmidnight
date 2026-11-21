@@ -1631,7 +1631,8 @@ held_landed() {
             && git -C "$1/tree" merge-base --is-ancestor "$br" "$PROMOTED_REF" 2>/dev/null; then
         return 0
     fi
-    state="$(queue_rows | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || return 1
+    queue_rows >/dev/null   # fills the cache in this shell: a pipeline or $(...) would fill a subshell's copy
+    state="$(printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || return 1
     [ "$state" = landed ] || return 1
     ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
 }
