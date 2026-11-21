@@ -2046,7 +2046,9 @@ class EntryPort:
                     dropped[why] = dropped.get(why, 0) + 1
                     continue
                 if table == "creature_loot_template":
-                    act, chance = loot_chance_verdict(self._loot_chance_table(), row)
+                    # the table is keyed by OUR entry: a remapped LoreWalker entry is looked up by its fork entry
+                    fork = self.remap.get(int(row["Entry"]), int(row["Entry"]))
+                    act, chance = loot_chance_verdict(self._loot_chance_table(), {**row, "Entry": fork})
                     if act.startswith("drop:"):
                         why = act[5:]
                         dropped[why] = dropped.get(why, 0) + 1
@@ -2296,7 +2298,10 @@ class EntryPort:
             if getattr(self, "content_entries", "all") == "remapped":
                 for old, new in sorted(self.remap.items()):
                     mine.sql(f"UPDATE `{stage}` SET `{entry_col}` = {new} WHERE `{entry_col}` = {old};")
-        rewrites = [f"UPDATE `_ent_loot` SET `Chance` = {chance:.10g} WHERE `Entry` = {e}"
+        # after the remap UPDATE above, so a remapped row is found under its fork entry
+        renumbered = getattr(self, "content_entries", "all") == "remapped"
+        rewrites = [f"UPDATE `_ent_loot` SET `Chance` = {chance:.10g}"
+                    f" WHERE `Entry` = {self.remap.get(e, e) if renumbered else e}"
                     f" AND `ItemType` = {it} AND `Item` = {i};"
                     for (e, it, i), chance in sorted(self.loot_rewrite.items())]
         for i in range(0, len(rewrites), 500):
