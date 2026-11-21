@@ -251,9 +251,15 @@ slice_tree_rev() {
 }
 
 # slice_running_rev <slice> - the revision the RUNNING worldserver reports, or "" when it cannot be read.
+# A build from a dirty tree prints its revision with a trailing `+`; it is kept (hex cut to 12 chars).
 slice_running_rev() {
-    docker exec "wow-$1-worldserver" /usr/local/bin/worldserver --version 2>/dev/null \
-        | sed -n 's/^TrinityCore rev\. \([0-9a-f]\{7,40\}\) .*/\1/p' | head -1 | cut -c1-12 || true
+    local rev
+    rev="$(docker exec "wow-$1-worldserver" /usr/local/bin/worldserver --version 2>/dev/null \
+        | sed -n 's/^TrinityCore rev\. \([0-9a-f]\{7,40\}\)\(+\{0,1\}\) .*/\1\2/p' | head -1 || true)"
+    case "$rev" in
+        *+) printf '%s+' "$(printf '%s' "${rev%+}" | cut -c1-12)" ;;
+        *)  printf '%s' "$rev" | cut -c1-12 ;;
+    esac
 }
 
 # ensure_slice_rev <slice> - return 1 (with the remedy) when the running binary is not the tree's HEAD.
@@ -263,14 +269,17 @@ ensure_slice_rev() {
     [ -n "$want" ] || die "cannot read the tree revision of stack '$name' (is $(stack_dir "$name")/tree a git worktree?)"
     got="$(slice_running_rev "$name")"
     [ -n "$got" ] || die "cannot read the running worldserver's revision on stack '$name' (is it up?)"
-    if [ "$got" != "$want" ]; then
+    if [ "${got%+}" != "$want" ]; then
         printf 'error: stack %s runs %s but its tree is %s\n' "$name" "$got" "$want" >&2
         printf '       the deploy dir was seeded from the HOST build (stack.sh new), so this stack is\n' >&2
         printf '       running other code than its tree holds - build it before driving it:\n' >&2
         printf '         ./dev-loop.sh --stack %s        (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2
         return 1
     fi
-    printf 'rev ok: %s runs %s (its tree HEAD)\n' "$name" "$got"
+    case "$got" in
+        *+) printf 'rev ok: %s runs %s (its tree HEAD, built from uncommitted changes)\n' "$name" "$got" ;;
+        *)  printf 'rev ok: %s runs %s (its tree HEAD)\n' "$name" "$got" ;;
+    esac
 }
 
 # warn_slice_rev <slice> - the same comparison as a WARNING, for the two entry points that cannot
@@ -281,7 +290,7 @@ ensure_slice_rev() {
 warn_slice_rev() {
     local name="$1" want got
     want="$(slice_tree_rev "$name")"; got="$(slice_running_rev "$name")"
-    if [ -n "$want" ] && [ -n "$got" ] && [ "$got" = "$want" ]; then return 0; fi
+    if [ -n "$want" ] && [ -n "$got" ] && [ "${got%+}" = "$want" ]; then return 0; fi
     printf 'warning: stack %s runs %s but its tree is %s\n' "$name" "${got:-<unreadable>}" "${want:-<no worktree>}" >&2
     printf '         the deploy dir is seeded from the HOST build, so this slice is not running its own\n' >&2
     printf '         code - build it first:  ./dev-loop.sh --stack %s   (or: wow_stack op=build slice=%s)\n' "$name" "$name" >&2

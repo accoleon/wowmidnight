@@ -494,7 +494,7 @@ configure_if_needed() {
     # the PCH flags, the argv) moves no source file. Hit 2026-10-03 switching the linker to mold -
     # the wipe ran, the guard skipped the build, and /build/bin stayed empty with the loop reporting
     # "no source change".
-    rm -f "$STAMP"
+    rm -f "$STAMP" "$STAMP.next"
 }
 
 # --- build ------------------------------------------------------------------
@@ -545,6 +545,26 @@ target_container() {
 
 deployed_hash() {
     docker exec "$(target_container "$1")" md5sum "/usr/local/bin/$1" 2>/dev/null | awk '{ print $1 }'
+}
+
+# The revision the build tree stamped into its binaries: TRINITY_GIT_COMMIT_HASH in the build's own
+# genrev header, which the host reads directly (a `--version` run in the target would need the new
+# binary already in place and the container up). A trailing `+` marks a build from a dirty tree.
+built_rev() {
+    sed -n 's/^#define TRINITY_GIT_COMMIT_HASH "\([0-9a-f]*+\{0,1\}\)".*/\1/p' \
+        "$BUILD_DIR/src/genrev/revision_data.h" 2>/dev/null | head -1 || true
+}
+
+# Warn when the built revision is not the source tree's HEAD (a stale build directory, or a commit
+# made after the last build).
+warn_built_rev() {
+    local built="$1" head
+    head="$(git -C "$SRC" rev-parse HEAD 2>/dev/null | cut -c1-12 || true)"
+    [ -n "$head" ] || return 0
+    if [ "${built%+}" != "$head" ]; then
+        printf 'warning: the deployed binary carries revision %s but the tree HEAD is %s - the build does not hold the tree'"'"'s latest commit\n' \
+            "${built:-<unreadable>}" "$head" >&2
+    fi
 }
 
 built_hash() {
@@ -731,7 +751,7 @@ migration_preflight() {
 }
 
 deploy() {
-    local changed=() bin target hash_built hash_deployed hash_local preflighted=0
+    local changed=() bin target hash_built hash_deployed hash_local built_rev_now preflighted=0
     mkdir -p "$DEPLOY_DIR"
 
     for bin in worldserver bnetserver; do
@@ -790,7 +810,10 @@ deploy() {
 
         changed+=("$bin")
         record_deployed_hash "$bin" "$hash_built"
-        printf '%s: deployed to %s (%s)\n' "$bin" "$target" "$(numfmt --to=iec "$(stat -c%s "$DEPLOY_DIR/$bin")")"
+        built_rev_now="$(built_rev)"
+        printf '%s: deployed to %s (%s, revision %s)\n' "$bin" "$target" \
+            "$(numfmt --to=iec "$(stat -c%s "$DEPLOY_DIR/$bin")")" "${built_rev_now:-unknown}"
+        warn_built_rev "$built_rev_now"
     done
 
     [ "${#changed[@]}" -gt 0 ] || { printf 'nothing to deploy\n'; return 0; }
@@ -852,12 +875,19 @@ changed_since_stamp() {
     [ -n "$(find "${WATCH_PATHS[@]}" -newer "$STAMP" -print -quit 2>/dev/null)" ]
 }
 
-touch_stamp() { mkdir -p "$(dirname "$STAMP")"; touch "$STAMP"; }
+# The stamp is the START time of the last successful cycle, not its end: a cycle takes minutes
+# (build, deploy, restart), and a source edit made while it runs must stay newer than the stamp so
+# the next run sees it. `begin_stamp` takes the time before the build into `$STAMP.next`;
+# `commit_stamp` moves it over `$STAMP` once the cycle has succeeded. A failed cycle never reaches
+# `commit_stamp`, so the previous stamp stays.
+begin_stamp() { mkdir -p "$(dirname "$STAMP")"; touch "$STAMP.next"; }
+commit_stamp() { mv -f "$STAMP.next" "$STAMP"; }
 
 cycle() {
     local -a changed=()
     local entry only_sql=0
 
+    begin_stamp
     if [ -f "$STAMP" ]; then
         mapfile -t changed < <(find "${WATCH_PATHS[@]}" -newer "$STAMP" 2>/dev/null)
     fi
@@ -878,12 +908,15 @@ cycle() {
     if [ "$only_sql" = 1 ]; then
         deploy_sql
     else
-        build
-        [ "$DEPLOY" = 1 ] && deploy
+        build || die "build failed - nothing deployed"
+        if [ "$DEPLOY" = 1 ]; then deploy; fi
     fi
 
-    touch_stamp
+    commit_stamp
 }
+
+# Sourced (the tests drive the functions above), not executed: stop before the entry-point flow.
+if [ "${BASH_SOURCE[0]}" != "$0" ]; then return 0; fi
 
 # --- status -----------------------------------------------------------------
 
@@ -954,7 +987,7 @@ if [ "${RESET:-0}" = 1 ]; then
         printf 'builder container, build directory and deploy dir removed\n'
         printf 'shared ccache kept (%s); drop it too with --reset --reset-ccache\n' "$CCACHE_VOLUME"
     fi
-    rm -rf "$DEPLOY_DIR" "$STAMP"
+    rm -rf "$DEPLOY_DIR" "$STAMP" "$STAMP.next"
     exit 0
 fi
 

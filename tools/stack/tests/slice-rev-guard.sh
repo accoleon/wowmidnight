@@ -81,6 +81,17 @@ run "$(git -C "$TMP/repo/stacks/active/p1/tree" rev-parse HEAD)"
 [ "$RC" = 0 ] || fail "a 40-char banner rev exited $RC (truncation regression): $OUT"
 ok "a full-length banner rev still matches the 12-char HEAD"
 
+# 3b. a build from a dirty tree prints the rev with a `+`: a matching one passes and says so, with the
+#     rev as reported; a mismatching one is refused.
+run "${HEAD_REV}+"
+[ "$RC" = 0 ] || fail "a matching dirty build exited $RC: $OUT"
+printf '%s' "$OUT" | grep -q "rev ok: p1 runs ${HEAD_REV}+ (its tree HEAD, built from uncommitted changes)" || fail "no dirty verdict line: $OUT"
+ok "a matching dirty-tree build passes and prints the rev with +"
+run "be69c5135cc6+"
+[ "$RC" != 0 ] || fail "a mismatching dirty build exited 0: $OUT"
+printf '%s' "$OUT" | grep -q "runs be69c5135cc6+ but its tree is $HEAD_REV" || fail "did not name both revs: $OUT"
+ok "a mismatching dirty-tree build is refused"
+
 # 4. a worldserver that will not answer -> a distinct error, not a false PASS
 run ""
 [ "$RC" != 0 ] || fail "an unreadable rev exited 0: $OUT"
