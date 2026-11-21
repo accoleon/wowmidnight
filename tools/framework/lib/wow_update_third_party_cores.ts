@@ -1,7 +1,7 @@
 /**
  * wow_update_third_party_cores - refresh the wowmidnight reference mines from their upstreams.
  *
- * This repository keeps nine read-only third-party checkouts for reading, each a clone of
+ * This repository keeps ten read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
  *
  *   third-party-cores/RoleplayCore             github.com/KamiliaBlow/RoleplayCore           master
@@ -10,6 +10,8 @@
  *   third-party-cores/LrdPsychoChains-WOW-HUB  github.com/psychochaingang/LrdPsychoChains-WOW-HUB  main, depth-1
  *   third-party-cores/Trinity-Bots             github.com/trickerer/Trinity-Bots            master, depth-1 (a patch repo)
  *   third-party-cores/LoA-Pandaria-Playerbots  github.com/1LineAtaTime/LoA-Pandaria-Playerbots  playerbot, blob:none
+ *   third-party-cores/CataclysmPreservationProject  github.com/The-Cataclysm-Preservation-Project/TrinityCore  master, blob:none
+ *                                              (TrinityCore 4.3.4: the Cataclysm-era instance/boss scripts and their SQL)
  *   third-party-cores/azerothcore-wotlk        github.com/mod-playerbots/azerothcore-wotlk  Playerbot, depth-1
  *     └── modules/mod-playerbots               github.com/mod-playerbots/mod-playerbots     master, depth-1
  *   third-party-cores/RoleplayCore-12.1-ulatek (no remote)  port/urlatek-12.1 - FROZEN: a local snapshot with
@@ -114,6 +116,13 @@ const CORES: readonly Core[] = [
     dir: "third-party-cores/LoA-Pandaria-Playerbots",
     url: "https://github.com/1LineAtaTime/LoA-Pandaria-Playerbots",
     branch: "playerbot",
+    depth1: false,
+  },
+  {
+    name: "CataclysmPreservationProject",
+    dir: "third-party-cores/CataclysmPreservationProject",
+    url: "https://github.com/The-Cataclysm-Preservation-Project/TrinityCore.git",
+    branch: "master",
     depth1: false,
   },
   {

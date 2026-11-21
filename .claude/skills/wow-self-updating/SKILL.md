@@ -53,6 +53,12 @@ the **nested module repo `azerothcore-wotlk/modules/mod-playerbots`**, which a g
 `third-party-cores/*/` misses. It also writes the `.pull-log.jsonl` ledger that `cores mine` reads.
 `cores status` fetches and reports without changing anything.
 
+The checkouts and their upstreams are the `CORES` list in
+`tools/framework/lib/wow_update_third_party_cores.ts`. `third-party-cores/CataclysmPreservationProject` is The
+Cataclysm Preservation Project's TrinityCore (4.3.4, `master`, blob:none): the Cataclysm-era instance scripts,
+boss scripts and their spawn-group / SmartAI SQL (`sql/old/custom`, `sql/updates/world/4.3.4`) that TrinityCore
+master lacks for the Cataclysm dungeons.
+
 ### Versions and rollback - `tools/versions/versions`
 
 `client`, `data` and `stacks/client-template/client` are links to per-build directories (`client-<build>`,

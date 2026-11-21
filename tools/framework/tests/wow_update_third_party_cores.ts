@@ -171,6 +171,8 @@ const HUB = "third-party-cores/LrdPsychoChains-WOW-HUB";
   ok("Trinity-Bots resolves to exactly one core, under third-party-cores/Trinity-Bots", tb.details.cores.length === 1 && tb.content[0].text.includes("third-party-cores/Trinity-Bots"));
   const loa = await build(stubCores({}).pi).execute("t", { op: "status", core: "LoA-Pandaria-Playerbots" });
   ok("LoA-Pandaria-Playerbots is a registered core", loa.details.cores.length === 1 && loa.content[0].text.includes("third-party-cores/LoA-Pandaria-Playerbots"));
+  const cpp = await build(stubCores({}).pi).execute("t", { op: "status", core: "CataclysmPreservationProject" });
+  ok("CataclysmPreservationProject is a registered core", cpp.details.cores.length === 1 && cpp.content[0].text.includes("third-party-cores/CataclysmPreservationProject"));
 }
 
 {
