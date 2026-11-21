@@ -28,6 +28,27 @@ FAKE
 chmod +x "$TMP/bin/docker"
 PATH="$TMP/bin:$PATH"
 
+# The merge queue's rows come from a fake roadmap CLI (`queue status --all --json` prints $ROWS), and the landing lock
+# is a scratch file: the sweep and `rm` never read the real queue or the real lock.
+ROWS="$TMP/rows.json"; echo '[]' > "$ROWS"
+cat > "$TMP/bin/roadmap-fake" <<'FAKE'
+#!/usr/bin/env bash
+[ "${1:-}" = queue ] && [ "${2:-}" = status ] || exit 2
+cat "$ROWS"
+FAKE
+chmod +x "$TMP/bin/roadmap-fake"
+export ROWS WOW_ROADMAP_CMD="$TMP/bin/roadmap-fake"
+export WOW_LANDING_LOCK="$TMP/locks/landing.lock"
+mkdir -p "$TMP/locks"
+LOCKPID=""
+lock_hold() { # a landing holds the lock until lock_free
+    printf '4242\tqueue drain\t2026-01-01T00:00:00Z\n' > "$WOW_LANDING_LOCK.holder"
+    flock "$WOW_LANDING_LOCK" sleep 120 >/dev/null 2>&1 & LOCKPID=$!
+    sleep 0.3
+}
+lock_free() { [ -z "$LOCKPID" ] || { pkill -P "$LOCKPID" 2>/dev/null || true; kill "$LOCKPID" 2>/dev/null || true; wait "$LOCKPID" 2>/dev/null || true; LOCKPID=""; }; }
+trap 'lock_free; rm -rf "$TMP"' EXIT
+
 mkdir -p "$TMP/repo/stacks/active" "$TMP/repo/trinitycore"
 cp "$REAL/stack.sh" "$TMP/repo/stack.sh"
 ln -s "$REAL/tools" "$TMP/repo/tools"
@@ -118,11 +139,61 @@ mkheld() { # mkheld <name> <landed|unlanded> - a just-created held stack on slic
 }
 mkheld p8 landed
 mkheld p9 unlanded
+printf '[{"id":1,"num":8,"branch":"slice/p8","state":"landed"}]\n' > "$ROWS"
 set +e; out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)"; rc=$?; set -e
 [ -d "$TMP/repo/stacks/active/p8" ] && fail "sweep left a young held stack whose branch landed: $out"
 [ -d "$TMP/repo/stacks/active/p9" ] || fail "sweep reaped a young held stack whose branch has not landed: $out"
 rm -rf "$TMP/repo/stacks/active/p9"
 ok "sweep reaps a landed held stack at any age, keeps an un-landed young one"
+
+# 5d. item 1146: a held stack whose commits are in `bots` is kept while a landing holds the lock, while the
+# queue's latest row is not `landed`, and reaped when the row says landed (or the branch is in the promoted ref)
+mkheld p10 landed
+T10="$TMP/repo/stacks/active/p10/tree"
+git -C "$T10" update-ref refs/promoted/bots "$(git -C "$T10" rev-parse bots~1)"
+printf '[{"id":1,"num":10,"branch":"slice/p10","state":"landed"}]\n' > "$ROWS"
+lock_hold
+set +e; out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)"; rc=$?; set -e
+lock_free
+[ -d "$TMP/repo/stacks/active/p10" ] || fail "sweep reaped a held stack while the landing lock was held: $out"
+printf '%s' "$out" | grep -q "sweep skipped: a landing is in progress (held by pid 4242: queue drain" || fail "sweep did not name the holder: $out"
+printf '[{"id":1,"num":10,"branch":"slice/p10","state":"landed"},{"id":2,"num":10,"branch":"slice/p10","state":"failed"}]\n' > "$ROWS"
+out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true
+[ -d "$TMP/repo/stacks/active/p10" ] || fail "sweep reaped a held stack whose latest queue row is failed"
+printf 'not json' > "$ROWS"
+out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true
+[ -d "$TMP/repo/stacks/active/p10" ] || fail "sweep reaped a held stack when the queue rows were unreadable"
+printf '[{"id":1,"num":10,"branch":"slice/p10","state":"landed"},{"id":2,"num":10,"branch":"slice/p10","state":"failed"},{"id":3,"num":10,"branch":"slice/p10","state":"landed"}]\n' > "$ROWS"
+out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true
+[ -d "$TMP/repo/stacks/active/p10" ] && fail "sweep kept a held stack whose latest queue row is landed: $out"
+mkheld p11 unlanded
+git -C "$TMP/repo/stacks/active/p11/tree" update-ref refs/promoted/bots "slice/p11"
+echo '[]' > "$ROWS"
+out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true
+[ -d "$TMP/repo/stacks/active/p11" ] && fail "sweep kept a held stack whose branch is an ancestor of the promoted revision"
+ok "held-stack sweep: kept while the lock is held and unless the queue row is landed; promoted ancestry reaps"
+
+# 5e. `rm` keeps an in-bots branch while the landing lock is held; --drop-branch still drops; a free lock deletes
+mkslicetree() { # mkslicetree <name> - a worktree of the real TrinityCore repo on slice/<name>, its commit cherry-picked into bots
+    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
+    mkdir -p "$TMP/repo/stacks/active/$n"
+    printf 'X=1\n' > "$TMP/repo/stacks/active/$n/.env"; printf 'probe\n' > "$TMP/repo/stacks/active/$n/README.md"
+    git -C "$TMP/repo/trinitycore" worktree add -q "$t" -b "slice/$n" bots
+    printf '%s\n' "$n" > "$t/$n.txt"; git -C "$t" add "$n.txt"
+    git -C "$t" -c user.email=t@t -c user.name=t commit -q -m "work $n"
+    git -C "$TMP/repo/trinitycore" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null
+}
+mkslicetree r1; mkslicetree r2; mkslicetree r3
+lock_hold
+out="$("$TMP/repo/stack.sh" rm r1 2>&1)" || fail "rm r1 during a landing failed: $out"
+git -C "$TMP/repo/trinitycore" show-ref --verify --quiet refs/heads/slice/r1 || fail "rm deleted an in-bots branch while the landing lock was held"
+printf '%s' "$out" | grep -q "kept (in bots, but a landing is in progress" || fail "rm did not say why it kept the branch: $out"
+"$TMP/repo/stack.sh" rm --drop-branch r2 > /dev/null 2>&1 || fail "rm --drop-branch r2 failed"
+git -C "$TMP/repo/trinitycore" show-ref --verify --quiet refs/heads/slice/r2 && fail "--drop-branch kept the branch during a landing"
+lock_free
+"$TMP/repo/stack.sh" rm r3 > /dev/null 2>&1 || fail "rm r3 failed"
+git -C "$TMP/repo/trinitycore" show-ref --verify --quiet refs/heads/slice/r3 && fail "rm kept an in-bots branch with a free lock"
+ok "rm keeps an in-bots branch while the landing lock is held, --drop-branch drops, a free lock deletes it"
 
 # 6. `rm --all` skips a dirty stack and still reaps the clean ones
 mkprobe p5 dirty

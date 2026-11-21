@@ -24,6 +24,8 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      the batch applied stay applied, and the log says which). A batch that added a schema migration (CREATE/ALTER/
      DROP/RENAME TABLE) is HELD instead (item 764): no retag, `bots` and live stay on the new tip, every head fails,
      and `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`;
+     the passed watch (or the hold) moves `refs/promoted/bots`, the last promoted revision, to the batch's tip; a
+     rollback leaves it alone, and after the heads land the drain runs the slice-branch prune once (best effort);
   5. per landed head whose vplan is `auto`: run the plan's commands, judge mechanically (exact substring / exit code)
      else with ONE headless `claude -p` (quota-gated), then `roadmap verify N --auto|--fail`.
 
@@ -59,6 +61,12 @@ import vplan_steps  # noqa: E402
 
 
 QUOTA_JUDGE_MAX_H5 = 80   # 5h percent at and above which the judge is deferred
+
+
+# The last promoted revision of the branch: a ref in the TrinityCore repo, moved only once the live watch passes
+# (or a held schema batch keeps the new binary live). Also named in stack.sh and framework/work (PROMOTED_REF):
+# keep the three equal.
+PROMOTED_REF = "refs/promoted/bots"
 
 
 class Fail(Exception):
@@ -120,6 +128,8 @@ class Drain:
         real = self.src.resolve() == (ROOT / "trinitycore").resolve()
         self.tsan = argv_of("WOW_QUEUE_TSAN_CMD", [str(ROOT / "tools/tsan/tsan")] if real else [])
         self.watch_cmd = argv_of("WOW_QUEUE_WATCH_CMD", [str(ROOT / "tools/framework/framework"), "promotion", "watch"])
+        # The slice-branch prune runs once per landed batch, after its heads land (`work promote --no-build` skips it).
+        self.prune_cmd = argv_of("WOW_QUEUE_PRUNE_CMD", [str(ROOT / "tools/framework/framework"), "prune", "prune"])
         self.docker = argv_of("WOW_QUEUE_DOCKER", ["docker"])
         self.compose_file = os.environ.get("WOW_QUEUE_COMPOSE_FILE") or str(ROOT / "docker-compose.yml")
         self.isolate = argv_of("WOW_QUEUE_ISOLATE_CMD", [str(ROOT / "tools/isolate/isolate")])
@@ -179,6 +189,17 @@ class Drain:
         self.head_log(num)
         self.rm("queue", "set", str(num), "--state", "landed", "--note", evidence[:300])
         self.notify(num, "landed")
+
+    def record_promoted(self, sha):
+        """Point PROMOTED_REF at a revision the live worldserver runs."""
+        rc, out = self.git("update-ref", PROMOTED_REF, sha)
+        if rc != 0:
+            self.say(f"cannot update {PROMOTED_REF} to {sha[:12]}: {out}")
+
+    def prune_slices(self):
+        """Best effort: a prune failure is logged and never fails the batch."""
+        rc, out = sh(self.prune_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+        self.say(f"slice-branch prune rc={rc}" + ("" if rc == 0 else f": {out.strip()[:200]}"))
 
     def restore_bots(self, sha):
         self.git("cherry-pick", "--abort")
@@ -251,6 +272,7 @@ class Drain:
         reason = (f"HELD, not rolled back: {why} and the batch changed the schema ({', '.join(schema)}); "
                   f"live runs bots {post[:12]}; a person fixes forward or reverts by hand, then `tools/queue/drain release`")
         self.say(reason)
+        self.record_promoted(post)   # live runs `post` and `bots` stays there
         hold_path().parent.mkdir(parents=True, exist_ok=True)
         hold_path().write_text(json.dumps({"batch": self.batch, "items": [h["num"] for h in heads], "pre": pre,
                                            "post": post, "schema": schema, "why": why}) + "\n")
@@ -339,6 +361,7 @@ class Drain:
         if rc != 0:
             self.rollback(good, pre, post, why, plog)
             return []
+        self.record_promoted(post)
         for h in good:
             self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"queue batch {self.batch}, bots {post[:12]}")
             self.land_head(h, f"promoted, bots {post[:12]}")
@@ -554,7 +577,10 @@ class Drain:
             if h["kind"] == "repo":
                 if self.land_repo(h):
                     landed.append(h)
-        landed += self.land_slices(slices)
+        landed_slices = self.land_slices(slices)
+        landed += landed_slices
+        if landed_slices:
+            self.prune_slices()
         for h in landed:
             try:
                 self.verify(h["num"])

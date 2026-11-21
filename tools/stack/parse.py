@@ -11,6 +11,8 @@ stdlib only; bash keeps the docker/exec/trap orchestration and calls these for t
   schema-catchup      stack.sh import_slice_data: the source DB's SHOW CREATE TABLE rows (-N -B) on stdin and
                       the target's "<table>\t<column>" rows in --target-columns -> the CREATE TABLE / ALTER
                       TABLE ... ADD COLUMN statements that give the target every table and column the source has
+  queue-state         stack.sh held_landed: `roadmap queue status --all --json` on stdin and --branch B -> the state
+                      of the merge queue's latest row for B (highest id, else the last in the list), or nothing
 
 Integer division truncates toward zero, exactly like bash `$(( a / b ))`.
 """
@@ -88,6 +90,21 @@ def cmd_schema_catchup(a) -> int:
     return 0
 
 
+def cmd_queue_state(a) -> int:
+    import json
+    try:
+        rows = json.loads(sys.stdin.read() or "[]")
+    except ValueError:
+        return 0
+    if not isinstance(rows, list):
+        return 0
+    mine = [r for r in rows if isinstance(r, dict) and r.get("branch") == a.branch]
+    if mine:
+        latest = max(enumerate(mine), key=lambda ir: (ir[1].get("id") if isinstance(ir[1].get("id"), int) else -1, ir[0]))[1]
+        sys.stdout.write(str(latest.get("state") or ""))
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -110,6 +127,9 @@ def main() -> int:
     c = sub.add_parser("schema-catchup")
     c.add_argument("--target-columns", required=True)
     c.set_defaults(fn=cmd_schema_catchup)
+    q = sub.add_parser("queue-state")
+    q.add_argument("--branch", required=True)
+    q.set_defaults(fn=cmd_queue_state)
     a = p.parse_args()
     return a.fn(a)
 

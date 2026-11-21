@@ -43,6 +43,7 @@ exit 0
 echo "watch" >> "$CALLS"
 if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; fi
 ''',
+    "prune": '#!/bin/bash\necho "prune" >> "$CALLS"\n',
     "docker": '#!/bin/bash\necho "docker $*" >> "$CALLS"\n',
     "claude": '#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\necho PASS\n',
     "notify": '#!/bin/bash\necho "notify $*" >> "$NOTIFY"\n',
@@ -82,7 +83,7 @@ class Scenario:
             WOW_QUEUE_DAEMON_CMD=f"{DRAIN} serve", WOW_QUEUE_GUARD_CMD=str(t / "bin/guard"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
             WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"), WOW_QUEUE_PUBLISH_CMD=str(t / "bin/publish"),
             WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"),
-            WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
+            WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_PRUNE_CMD=str(t / "bin/prune"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
             WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
             WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_TSAN_CMD=str(t / "bin/tsan"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
@@ -156,6 +157,12 @@ class Scenario:
     def lines(self, prefix):
         return [ln for ln in self.calls.read_text().splitlines() if ln.startswith(prefix)]
 
+    def promoted(self):
+        """refs/promoted/bots, or "" when unset."""
+        p = subprocess.run(["git", "-C", str(self.src), "rev-parse", "--verify", "-q", "refs/promoted/bots"],
+                           capture_output=True, text=True, env=self.env)
+        return p.stdout.strip()
+
     def bots_files(self):
         return set(self.git("ls-tree", "-r", "--name-only", "bots").splitlines())
 
@@ -187,6 +194,8 @@ def two_sessions():
     s.drain()
     expect([ln.split()[1] for ln in s.lines("integrate")] == queued, f"order: {s.lines('integrate')} vs {queued}")
     expect(len(s.lines("promote")) == 1, f"promote count {len(s.lines('promote'))}")
+    expect(s.promoted() == s.git("rev-parse", "bots"), f"promoted ref {s.promoted()!r} is not the landed tip")
+    expect(len(s.lines("prune")) == 1, f"one prune for the batch: {s.lines('prune')}")
     expect({"a.txt", "b.txt"} <= s.bots_files(), s.bots_files())
     expect(s.lifecycle(1) == "verified" and s.lifecycle(2) == "verified", (s.lifecycle(1), s.lifecycle(2)))
     expect(s.qstate(1) == "landed" and s.qstate(2) == "landed", "queue rows not landed")
@@ -312,6 +321,8 @@ def rollback_bisect():
     expect({"a.txt", "c.txt"} <= files and "BREAK" not in files, files)
     expect(s.lifecycle(2) == "in-progress" and s.lifecycle(1) == "verified", "lifecycles")
     expect(len(s.lines("promote")) == 1, "one promote for the surviving heads")
+    landed_tip = s.git("rev-parse", "bots")
+    expect(s.promoted() == landed_tip and len(s.lines("prune")) == 1, (s.promoted(), s.lines("prune")))
     # a batch whose live watch fails: retag :prev, bots back to prev_sha, every head failed with the migrations line
     sql = "sql/updates/world/master/2026_10_18_00_world.sql"
     s.item(4, {sql: "-- m\n", "d.txt": "d\n"})
@@ -322,6 +333,10 @@ def rollback_bisect():
     Path(s.t / "watchfail").touch()
     s.drain()
     expect(s.git("rev-parse", "bots") == pre, "bots not reset to the pre-batch sha")
+    # a rolled-back batch leaves the slice branches, the promoted ref and the prune alone
+    expect(all(s.git("rev-parse", "--verify", f"slice/i{n}") for n in (4, 5)), "a rolled-back slice branch is gone")
+    expect(s.promoted() == landed_tip, f"promoted ref moved on a rolled-back batch: {s.promoted()}")
+    expect(len(s.lines("prune")) == 1, f"prune ran for a rolled-back batch: {s.lines('prune')}")
     rows = [r for r in json.loads(s.rm("--json", "queue", "status", "--all").stdout) if r["num"] in (4, 5)]
     expect(all(r["state"] == "failed" and r["prev_sha"] == pre for r in rows), rows)
     for n in (4, 5):
@@ -450,6 +465,7 @@ def schema_hold():
     out = s.drain()
     post = s.git("rev-parse", "bots")
     expect(post != pre and {"b.txt", sql} <= s.bots_files(), "bots must stay on the promoted tip")
+    expect(s.promoted() == post and not s.lines("prune"), ("a held batch is the live revision", s.promoted(), s.lines("prune")))
     expect(not any(f"{IMG}:prev {IMG}:local" in ln for ln in s.lines("docker tag")), s.lines("docker tag"))
     expect(not any(ln.startswith("docker compose") for ln in s.lines("docker")), "the worldserver was re-stood")
     for n in (1, 2):
@@ -471,6 +487,7 @@ def schema_hold():
     expect(s.add(4).returncode == 0, "add 4")
     s.drain()
     expect(s.git("rev-parse", "bots") == post and not hold.exists(), "data-only batch must roll back, not hold")
+    expect(s.promoted() == post and not s.lines("prune"), "a rolled-back data-only batch moved the promoted ref or pruned")
     expect(f"docker tag {IMG}:prev {IMG}:local" in s.lines("docker tag"), s.lines("docker tag"))
     s.done()
 
