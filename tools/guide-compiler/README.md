@@ -563,6 +563,11 @@ Box") skips 1 and 2 and is placed `stand`: the bot submits it from the quest log
 source, so its ender's spawn is never needed. The compile line counts them as
 `auto-complete turn-ins as stand=N`.
 
+An `accept` row that 1 does not place, whose quest has a creature starter of which none has a spawn (a
+summoned companion) and no gameobject starter, skips 2 and is placed `stand`: the runtime finds a summoned
+starter around the bot, and the quest POI is usually the turn-in's place. The compile line counts them as
+`accepts of summon-only starters as stand=N`.
+
 The compile prints the counts (`npc=, poi=, stand=`) beside the existing `zone/manual/unresolved/inherited`.
 
 **Instance entrance and exit.** A guide line with a map-only goto and `|noway` or `|c`
