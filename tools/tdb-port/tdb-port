@@ -1065,6 +1065,39 @@ def print_delta_plan(out: dict, as_json: bool) -> None:
 
 PORT_GUID_MIN = CUSTOM_GUID_MIN + 2        # 99 000 002 - the first guid a spawn port allocates
 
+# The LoreWalker loot rows held at Chance 100 (ItemType 0, GroupId 0, QuestRequired 0) are mostly wrong; the
+# table `loot-reconcile` writes (Wowhead's per-creature drop rates) decides each one.
+LOOT_CHANCE_TSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loot_chance_reconciled.tsv")
+
+
+def load_loot_chance(text: str) -> dict[tuple[int, int, int], float | None]:
+    """(Entry, ItemType, Item) -> Chance, None for `drop`; the header line and blank lines are skipped."""
+    table: dict[tuple[int, int, int], float | None] = {}
+    for line in text.splitlines():
+        f = line.split("\t")
+        if len(f) < 4 or not f[0].lstrip("-").isdigit():
+            continue
+        table[(int(f[0]), int(f[1]), int(f[2]))] = None if f[3] == "drop" else float(f[3])
+    return table
+
+
+def loot_chance_verdict(table: dict, row: dict) -> tuple[str, float | None]:
+    """('keep'|'rewrite'|'drop:<reason>', chance) for a loot row against the reconciled table.  Only a row at
+    Chance >= 100 with ItemType 0, GroupId 0, QuestRequired 0 is looked up; any other row is kept."""
+    if (int(row["ItemType"]) != 0 or float(row["Chance"]) < 100 or int(row["GroupId"]) != 0
+            or int(row.get("QuestRequired") or 0) != 0):
+        return "keep", None
+    key = (int(row["Entry"]), 0, int(row["Item"]))
+    if key not in table:
+        return "drop:loot_chance_100_unverified", None
+    chance = table[key]
+    if chance is None:
+        return "drop:loot_chance_100_wowhead_absent", None
+    if chance < 100:
+        return "rewrite", chance
+    return "keep", None
+
+
 # (table, key columns, entry column, staging table)
 ENTRY_TABLES = [
     ("creature_loot_template", ["Entry", "ItemType", "Item"], "Entry", "_ent_loot"),
@@ -1299,8 +1332,11 @@ class EntryPort:
 
     def __init__(self, mine: Db, live: Db, maps: list[int], diagnostics: bool = False,
                  skip_sai: bool = False, drop_keys: set | None = None, template_spawns: str = "placed",
-                 remap_min: int | None = None, content_entries: str = "all"):
+                 remap_min: int | None = None, content_entries: str = "all",
+                 loot_chance: dict | None = None):
         self.mine, self.live, self.maps = mine, live, maps
+        self.loot_chance = loot_chance           # None: read LOOT_CHANCE_TSV when the plan needs it
+        self.loot_rewrite: dict[tuple[int, int, int], float] = {}
         self.content_entries = content_entries   # `remapped` (item 439): only the remap set's templates and rows
         self.remap_min = remap_min
         self.remap: dict[int, int] = {}          # LoreWalker entry -> fork entry (item 439), set by _plan_templates
@@ -2009,6 +2045,16 @@ class EntryPort:
                 if not ok:
                     dropped[why] = dropped.get(why, 0) + 1
                     continue
+                if table == "creature_loot_template":
+                    # the table is keyed by OUR entry: a remapped LoreWalker entry is looked up by its fork entry
+                    fork = self.remap.get(int(row["Entry"]), int(row["Entry"]))
+                    act, chance = loot_chance_verdict(self._loot_chance_table(), {**row, "Entry": fork})
+                    if act.startswith("drop:"):
+                        why = act[5:]
+                        dropped[why] = dropped.get(why, 0) + 1
+                        continue
+                    if act == "rewrite":
+                        self.loot_rewrite[(int(row["Entry"]), 0, int(row["Item"]))] = chance
                 # the mine's primary key can be finer than ours (`creature_queststarter` adds
                 # `VerifiedBuild`); our key wins, and the mine's identifies the row to copy
                 vb = int(row.get("VerifiedBuild") or 0)
@@ -2047,12 +2093,22 @@ class EntryPort:
             self.kept_keys[table] = kept
             self.kept_mine_keys[table] = kept_mine
             tables[table] = {"mine_rows": len(rows), "keys_we_lack": len(kept), "dropped": dropped}
+            if table == "creature_loot_template":
+                kept_set = {(int(k[0]), int(k[1]), int(k[2])) for k in kept}
+                self.loot_rewrite = {k: v for k, v in self.loot_rewrite.items() if k in kept_set}
+                tables[table]["loot_chance_reconciled"] = len(self.loot_rewrite)
         self._repair_template_loot_ids()
         tables["creature_text"]["dropped"].update(self.text_drops)
         self.report["tables"] = tables
         self.report["smart_scripts"] = (self._skip_sai_report() if self.skip_sai
                                         else self._plan_smart_scripts(inlist))
         return self.report
+
+    def _loot_chance_table(self) -> dict:
+        if self.loot_chance is None:
+            with open(LOOT_CHANCE_TSV) as fh:
+                self.loot_chance = load_loot_chance(fh.read())
+        return self.loot_chance
 
     def _row_valid(self, table: str, row: dict) -> tuple[bool, str]:
         """The load-time checks our core applies to one entry-level row (LootMgr / ObjectMgr)."""
@@ -2242,6 +2298,14 @@ class EntryPort:
             if getattr(self, "content_entries", "all") == "remapped":
                 for old, new in sorted(self.remap.items()):
                     mine.sql(f"UPDATE `{stage}` SET `{entry_col}` = {new} WHERE `{entry_col}` = {old};")
+        # after the remap UPDATE above, so a remapped row is found under its fork entry
+        renumbered = getattr(self, "content_entries", "all") == "remapped"
+        rewrites = [f"UPDATE `_ent_loot` SET `Chance` = {chance:.10g}"
+                    f" WHERE `Entry` = {self.remap.get(e, e) if renumbered else e}"
+                    f" AND `ItemType` = {it} AND `Item` = {i};"
+                    for (e, it, i), chance in sorted(self.loot_rewrite.items())]
+        for i in range(0, len(rewrites), 500):
+            mine.sql("\n".join(rewrites[i:i + 500]))
         self._stage_templates(mine)
         if self.skip_sai:
             pass
@@ -2523,6 +2587,15 @@ class EntryPort:
             dropped = ", ".join(f"{k}={v}" for k, v in sorted(d["dropped"].items())) or "none"
             lines.append(f"--   * `{table}`: {d['mine_rows']} rows for the kept entries ->"
                          f" {d['keys_we_lack']} inserted; dropped {dropped}.")
+        loot = t["creature_loot_template"]
+        lines += [
+            "--     Loot rows at Chance >= 100 (ItemType 0, GroupId 0, QuestRequired 0) are looked up in",
+            "--     tools/tdb-port/loot_chance_reconciled.tsv (Wowhead's per-creature drop rates, from",
+            "--     tools/tdb-port/loot-reconcile): `drop` -> dropped (`loot_chance_100_wowhead_absent`), a chance",
+            f"--     below 100 -> inserted with that Chance ({loot.get('loot_chance_reconciled', 0)} rows,",
+            "--     `loot_chance_reconciled`), 100 -> kept, absent from the table -> dropped",
+            "--     (`loot_chance_100_unverified`).",
+        ]
         lines.append("--   * " + template_report_lines(r["templates"])[0])
         for line in template_report_lines(r["templates"])[1:]:
             lines.append("--   " + line)
@@ -2638,7 +2711,9 @@ def verb_entries(args) -> None:
     maps = [int(m) for m in args.maps.split(",") if m.strip()]
     ep = EntryPort(mine, live, maps, args.diagnostics, skip_sai=args.skip_smart_scripts,
                    template_spawns=args.template_spawns, remap_min=args.remap_large_entries, content_entries=args.content_entries,
-                   drop_keys=parse_drop_keys(open(args.drop_keys).read()) if args.drop_keys else None)
+                   drop_keys=parse_drop_keys(open(args.drop_keys).read()) if args.drop_keys else None,
+                   loot_chance=(load_loot_chance(open(args.loot_chance_tsv).read())
+                                if getattr(args, "loot_chance_tsv", None) else None))
     if args.action == "emit":
         if not args.out:
             raise SystemExit("entries emit needs --out")
@@ -2656,6 +2731,8 @@ def verb_entries(args) -> None:
     for table, d in report["tables"].items():
         print(f"  {table}: {d['mine_rows']} rows in the mine, {d['keys_we_lack']} to insert,"
               f" dropped {json.dumps(d['dropped'])}")
+    print(f"  creature_loot_template: loot_chance_reconciled="
+          f"{report['tables']['creature_loot_template'].get('loot_chance_reconciled', 0)}")
     for line in template_report_lines(report["templates"]):
         print("  " + line)
     s = report["smart_scripts"]
@@ -2866,6 +2943,8 @@ def main() -> None:
                     help="`all` (default) = content and templates for every placed entry; `remapped` = only the"
                          " --remap-large-entries set (templates and content rows, keyed by the fork entry); needs"
                          " --remap-large-entries and --skip-smart-scripts")
+    en.add_argument("--loot-chance-tsv", metavar="FILE", default=None,
+                    help="the reconciled loot-chance table (default tools/tdb-port/loot_chance_reconciled.tsv)")
     en.add_argument("--skip-smart-scripts", action="store_true",
                     help="opt-in: emit the four content tables + the template flags only (default: also"
                          " the smart_scripts that pass the core's load-time validator)")

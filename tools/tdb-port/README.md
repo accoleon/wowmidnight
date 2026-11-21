@@ -131,7 +131,43 @@ change the behaviour of the whole world.  `entries` therefore:
    queststarters, `npcflag |= 128` (VENDOR) for vendors, and
    `creature_template_difficulty.LootID = Entry` for looted entries (a loot row keyed by an entry whose
    difficulty row has `LootID = 0` is dead weight);
-7. **ports the templates** the placed entries lack, before everything else (next section).
+7. **ports the templates** the placed entries lack, before everything else (next section);
+8. **reconciles the loot rows held at Chance 100** (ItemType 0, GroupId 0, QuestRequired 0) against
+   `tools/tdb-port/loot_chance_reconciled.tsv` (Wowhead's per-creature drop rates, written by
+   `loot-reconcile`, below), keyed by (Entry, ItemType, Item): `drop` drops the row
+   (`loot_chance_100_wowhead_absent`); a chance below 100 keeps it with that Chance (applied to the staged
+   rows before the dump, counted as `loot_chance_reconciled`); 100 keeps it; a row absent from the table is
+   dropped (`loot_chance_100_unverified`), so an empty table drops every such row.  Rows with a lower chance,
+   a group, a quest flag or another ItemType are untouched.  `--loot-chance-tsv FILE` names another table.
+   The emitted header states the rule and the count.
+
+### The loot reconciliation (`loot-reconcile`)
+
+The LoreWalker rows at Chance 100 are mostly wrong (a vendor-trash belt on every creature of a continent).
+`tools/tdb-port/loot-reconcile` (`uv run` script) decides each (Entry, Item) from Wowhead, offline once the
+cache is filled (`$RUNTIME_ROOT/cache/wowhead/{npc,item}/<id>.html.gz`, the spawn-scout layout):
+
+```
+loot-reconcile rows --sql A.sql --sql B.sql                  # the candidate rows (TSV)
+loot-reconcile fetch --sql A.sql --sql B.sql [--pace 8]      # missing npc= pages, then the item= pages rule (c) needs
+loot-reconcile reconcile --sql A.sql --sql B.sql --greens G.sql --out-tsv T --out-sql S [--id ENTRY] [--names]
+```
+
+Per row, from the creature's NPC page (`drops` listview, `count`/`outof`, `modes['0']` preferred):
+(a) listed at >= 90% of kills keeps 100; (b) listed below 90% gets `100*count/outof` to 4 significant figures
+(floor 0.0001); (c) an empty (404) NPC page, or one without a `drops` listview, falls back to the item page's
+`dropped-by` listview for that creature, then (a)/(b), and drops the row when the creature or the page is
+missing; (d) an NPC page with a `drops` listview that does not list the item (skinning-only included) drops it; (e) an item the NPC page lists with no kill count (`outof` 0, a personal-loot boss) gets an equal
+share, `100 / the number of unsampled items listed there`.
+`fetch` paces requests, follows redirects, caches an empty page for 404/410, backs off 600 s on 403 (6 tries),
+refuses on a Cloudflare challenge (exit 2) and never overwrites a cached page.  `reconcile` exits 2 naming the
+uncached ids when a page is missing.  `--greens` adds the disenchant-greens migration's rows to the table
+(`wowhead-item-pooled` where the chance is the item's pooled rate, else the creature's own); they emit no
+statement.  The SQL migration holds an `UPDATE ... SET Chance` per (Item, Chance) group and chunked
+`DELETE ... (Entry, Item) IN (...)` statements, both guarded by `Chance >= 100` and idempotent.  The table
+columns are `Entry ItemType Item Chance|drop source count outof`; `source` is `wowhead-npc`, `wowhead-item`,
+`wowhead-npc-unsampled`, `wowhead-npc-absent`, `wowhead-item-absent` or `wowhead-item-pooled`.  The tests are
+`tests/loot-reconcile.sh` (fixture pages, a fake fetcher; run by `tests/selftest.sh`).
 
 Every statement is idempotent: each `INSERT` is preceded by an exact-key `DELETE` of exactly the rows
 it inserts, and each `UPDATE … JOIN` is a no-op on a second apply.  `entries plan` prints the counts and
