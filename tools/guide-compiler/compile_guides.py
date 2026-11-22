@@ -1806,6 +1806,13 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 if clicknpc_boards_vehicle(hash_id, vehicle_npcs):
                     rec["in_vehicle"] = 1
                     stats["clicknpc_vehicle_rows"] += 1
+            ability = vehicle_ability_line(s) if action == "use" and spell_id is None else None
+            if ability:
+                # Item 1176: `Use the "Deliver Stolen Horse" ability next to Salanar the Horseman` names a spell of the
+                # vehicle the bot sits on and the creature it works on; not columns, `resolve_vehicle_ability_rows`
+                # reads them once the world data is loaded.
+                rec["ability_name"], rec["ability_npc_name"] = ability
+                stats["vehicle_ability_lines"] += 1
             if ZYP_OUTVEHICLE_RE.search(s):
                 # Item 1089: Zygor's `|outvehicle`: leave the vehicle at the line's point. Not a column (the runtime has
                 # no exit action): the step compiles as the plain walk it was, `in_vehicle` 0, which is the shape
@@ -2963,6 +2970,13 @@ def coverage_report(db_cmd, records, out_path):
                  f"{len(flag_names)} distinct (name, map)"
                  + (": " + ", ".join(flag_names[:20]) + (" …" if len(flag_names) > 20 else "")
                     if flag_names else ""))
+    # Item 1176: the `Use the <Ability> ability next to <NPC>` rows the world data could not bind.
+    loose = [r for r in records if r.get("ability_unresolved") or r.get("ability_npc_unresolved")]
+    lines.append(f"vehicle ability rows left unbound: {len(loose)} row(s)")
+    for r in loose:
+        lines.append(f"vehicle_ability_unresolved:{r.get('ability_unresolved') or '-'}/"
+                     f"{r.get('ability_npc_unresolved') or '-'}\t{r['guide']}\t{r.get('quest_id')}/"
+                     f"{r.get('objective_index')}\t{r['ability_name']}\t{r.get('ability_npc_name') or ''}")
     # Item 1069: the instance entrance / exit rows and the rows inside, as the compiler placed them.
     lines.append("instance transitions (guide | step | kind | instance map | how | map x y): "
                  f"{len(INSTANCE_TRANSITIONS)} row(s)")
@@ -4529,6 +4543,17 @@ def item_count_slot(line):
     count: `fix_collect_line` replaces only the id)."""
     m = ITEM_COUNT_RE.match(line.strip())
     return int(m.group(1)) if m and int(m.group(1)) > 0 else None
+
+
+ZYP_ABILITY_RE = re.compile(r'^Use\s+the\s+(?:"([^"|]+)"|([^"|]+?))\s+ability(?:\s+next\s+to\s+([^|]+?))?\s*(?=\||$)', re.I)
+
+
+def vehicle_ability_line(line):
+    """Item 1176: `(ability name, npc name or None)` of a `Use the "<Ability>" ability [next to <NPC>]` line, else None."""
+    m = ZYP_ABILITY_RE.match(line.strip())
+    if not m:
+        return None
+    return (m.group(1) or m.group(2)).strip(" _"), (m.group(3) or "").strip() or None
 
 
 def pet_action_slot(line):
@@ -6254,6 +6279,151 @@ def load_creature_entry_names(db_cmd, entries):
     return out
 
 
+# Item 1176: how far a vehicle that carries the ability may spawn from the ride step's point (a bare `click <vehicle>`
+# names no entry); the Death Knight starter's horses all lie within 70 yd of it.
+VEHICLE_ABILITY_SPAWN_RADIUS = 150.0
+PET_BAR_SLOTS = 10      # MAX_UNIT_ACTION_BAR_INDEX: the runtime reads slot `pet_action - 1` of a 10-slot bar
+
+
+class DataGap(Exception):
+    pass
+
+
+class VehicleAbilityData:
+    """The world data `resolve_vehicle_ability_rows` reads, loaded lazily: spell ids by name (SpellName), the
+    `creature_template_spell` rows, creature entries by name and their spawns. A failed lookup raises DataGap."""
+
+    def __init__(self, db_cmd, dbc_dir):
+        self.db_cmd, self.dbc_dir = db_cmd, dbc_dir
+        self._spell_names = None
+
+    def spell_ids(self, name):
+        if self._spell_names is None:
+            reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+            if reader not in sys.path:
+                sys.path.insert(0, reader)
+            try:
+                import wowdb2
+                table = wowdb2.open_table("SpellName", directory=self.dbc_dir)
+                self._spell_names = defaultdict(set)
+                for r in table.records:
+                    self._spell_names[r["Name"].strip().lower()].add(r["id"])
+            except (ImportError, OSError, KeyError) as exc:
+                raise DataGap("SpellName unreadable: %s" % exc)
+        return self._spell_names.get(name.strip().lower(), set())
+
+    def vehicle_spells(self, entries=None, spells=None):
+        """`[(creature entry, Index, spell)]` of the `creature_template_spell` rows of those entries or spells."""
+        col, ids = ("CreatureID", entries) if entries is not None else ("Spell", spells)
+        if not ids:
+            return []
+        sql = ("SELECT CreatureID, `Index`, Spell FROM creature_template_spell WHERE %s IN (%s);"
+               % (col, ",".join(str(int(i)) for i in sorted(ids))))
+        rows = _db_rows(self.db_cmd, sql, 3)
+        if rows is None:
+            raise DataGap("creature_template_spell query failed")
+        return [(int(a), int(b), int(c)) for a, b, c in rows
+                if a.strip().isdigit() and b.strip().isdigit() and c.strip().isdigit()]
+
+    def creature_ids(self, name):
+        found = load_creature_names(self.db_cmd, [name.strip().lower()])
+        if found is None:
+            raise DataGap("creature_template query failed")
+        return set(found.get(name.strip().lower(), ()))
+
+    def spawns(self, entries):
+        got = world_points(self.db_cmd, "creature", sorted(entries))
+        if got is None:
+            raise DataGap("creature spawns unreadable")
+        return got
+
+
+def resolve_vehicle_ability_rows(records, data):
+    """Item 1176: bind a `Use the "<Ability>" ability [next to <NPC>]` row (`vehicle_ability_line`) to its spell,
+    pet-bar slot and target creature. Returns the outcome counts; a row that cannot be bound keeps NULL columns
+    and `ability_unresolved` / `ability_npc_unresolved` for the coverage report.
+
+    The ability is a spell of the vehicle the bot sits on: the nearest preceding `|invehicle` row of the same guide
+    is the ride; its vehicle is the creature entries the step's `clicknpc` lines name, or - a bare `click <Name>`
+    - the creatures that carry a spell of that name in `creature_template_spell` and spawn within
+    VEHICLE_ABILITY_SPAWN_RADIUS of the ride's point. Exactly one (spell, Index) pair over those vehicles binds
+    `spell_id` and `pet_action` = Index + 1 (the runtime reads slot `pet_action - 1`); none or several leave both
+    NULL. `next to <NPC>` is bound as `resolve_dungeon_npc_ids` binds a boss: a name exactly one creature_template
+    carries, else the carrier spawned nearest the row's point on its map (TALK_NAME_SPAWN_RADIUS), else NULL."""
+    counts = Counter()
+    pending = [(i, r) for i, r in enumerate(records) if r.get("ability_name") and r.get("action") == "use"
+               and not r.get("item_id") and r.get("spell_id") is None]
+    for i, r in pending:
+        try:
+            _bind_vehicle_ability(i, r, records, data, counts)
+            _bind_ability_npc(r, data, counts)
+        except DataGap as exc:
+            r["ability_unresolved"] = r.get("ability_unresolved") or "no_data"
+            counts["no_data"] += 1
+            print("vehicle ability pass: %s" % exc, file=sys.stderr)
+    return counts
+
+
+def _bind_vehicle_ability(i, r, records, data, counts):
+    key = lambda x: (x.get("source"), x.get("guide"), x.get("faction"))
+    ride = next((x for x in reversed(records[:i]) if key(x) == key(r) and x.get("in_vehicle")), None)
+    if ride is None:
+        r["ability_unresolved"] = "no_vehicle_step"
+        counts["no_vehicle_step"] += 1
+        return
+    clicked = {int(e) for x in records if key(x) == key(ride) and x["order"] == ride["order"]
+               and str(x.get("raw", "")).lower().startswith("clicknpc") for e in re.findall(r"##(\d+)", x["raw"])}
+    spells = data.spell_ids(r["ability_name"])
+    if not spells:
+        r["ability_unresolved"] = "spell_unknown"
+        counts["spell_unknown"] += 1
+        return
+    rows = data.vehicle_spells(spells=spells)
+    if clicked:
+        rows = [x for x in rows if x[0] in clicked]
+    elif ride.get("map_id") is None or ride.get("world_x") is None:
+        rows = []
+    else:
+        spawns = data.spawns({x[0] for x in rows}) if rows else {}
+        rows = [x for x in rows if (nearest_on_map(spawns.get(x[0], ()), ride["map_id"], ride["world_x"],
+                                                    ride["world_y"]) or 1e9) <= VEHICLE_ABILITY_SPAWN_RADIUS]
+    pairs = {(spell, index) for _entry, index, spell in rows}
+    if len(pairs) != 1:
+        r["ability_unresolved"] = "ability_ambiguous" if pairs else "ability_not_on_vehicle"
+        counts[r["ability_unresolved"]] += 1
+        return
+    spell, index = pairs.pop()
+    r["spell_id"] = spell
+    if r.get("pet_action") is None and 1 <= index + 1 <= PET_BAR_SLOTS:
+        r["pet_action"] = index + 1
+    r["ability_bound"] = "clicked" if clicked else "near_ride"
+    counts[r["ability_bound"]] += 1
+
+
+def _bind_ability_npc(r, data, counts):
+    name = r.get("ability_npc_name")
+    if not name or r.get("npc_id"):
+        return
+    entries = sorted(data.creature_ids(name))
+    if len(entries) == 1:
+        r["npc_id"], r["npc_name"] = entries[0], name
+        counts["npc_unique_name"] += 1
+        return
+    best = None
+    if entries and r.get("map_id") is not None and r.get("world_x") is not None:
+        spawns = data.spawns(entries)
+        for e in entries:
+            d = nearest_on_map(spawns.get(e, ()), r["map_id"], r["world_x"], r["world_y"])
+            if d is not None and d <= TALK_NAME_SPAWN_RADIUS and (best is None or d < best[0]):
+                best = (d, e)
+    if best is None:
+        r["ability_npc_unresolved"] = "ambiguous" if entries else "unknown"
+        counts["npc_" + r["ability_npc_unresolved"]] += 1
+        return
+    r["npc_id"], r["npc_name"] = best[1], name
+    counts["npc_by_spawn"] += 1
+
+
 def resolve_use_targets(records, db_cmd, dbc_dir):
     """Item 804: the `npc_id` of a `use` row that names no creature, from its item's on-use spell.
 
@@ -6488,6 +6658,8 @@ def apply_locations(args, records, uimap_index):
         else:
             print("id-less talk rows by world-data name:",
                   ", ".join(f"{k}={talk[k]}" for k in ("name", "name_quest", "name_spawn", "name_map", "name_ambiguous", "name_unknown")))
+        ability = resolve_vehicle_ability_rows(records, VehicleAbilityData(args.db, args.dbc))
+        print("vehicle ability rows:", ", ".join(f"{k}={n}" for k, n in sorted(ability.items())) or "none")
         use = resolve_use_targets(records, args.db, args.dbc)
         if use is None:
             print("use target pass skipped: a --db query or the item DB2s failed", file=sys.stderr)
