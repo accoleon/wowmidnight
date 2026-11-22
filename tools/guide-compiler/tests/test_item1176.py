@@ -176,3 +176,47 @@ def test_a_row_with_its_own_petaction_tag_keeps_it():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"] + sys.argv[1:]))
+
+
+CHARGER_HORDE = HORDE + f"""step
+kill Dark Rider of Acherus##28768
+clicknpc Acherus Deathcharger##28302
+Steal an Acherus Deathcharger |invehicle |goto {ZONE} 55.67,42.41 |q 12687
+step
+Use the "Horseman's Call" ability
+Complete the Horseman's Challenge |q 12687/1 |goto {ZONE} 50.88,41.74
+"""
+
+CHARGER_ALLIANCE = ALLIANCE + f"""step
+kill Dark Rider of Acherus##28768+
+clicknpc Acherus Deathcharger##28302
+Click Here After You Steal an Acherus Deathcharger |confirm |c |goto {ZONE} 55.6,43.2 |q 12687
+step
+Use the Horseman's Call ability
+Complete the Horseman's Challenge |q 12687/1 |goto {ZONE} 50.88,41.74
+"""
+
+
+def charger_data():
+    return data(spells={"deliver stolen horse": {52264}, "gallop": {52268}, "horseman's call": {52362}},
+                cts=HORSES + [(28782, 0, 52362)],
+                names={"salanar the horseman": {28653}, "acherus deathcharger": {28302, 28782}})
+
+
+@pytest.mark.parametrize("body", [CHARGER_HORDE, CHARGER_ALLIANCE], ids=["horde_invehicle", "alliance_confirm"])
+def test_a_clicked_non_vehicle_template_binds_its_same_named_vehicle(body):
+    recs = parse(body)
+    cg.resolve_vehicle_ability_rows(recs, charger_data())
+    call = next(r for r in recs if r.get("ability_name") == "Horseman's Call")
+    deliver = next(r for r in recs if r.get("ability_name") == "Deliver Stolen Horse")
+    assert (call["spell_id"], call["pet_action"], call["ability_bound"]) == (52362, 1, "clicked")
+    assert (deliver["spell_id"], deliver["pet_action"]) == (52264, 1)
+
+
+def test_negative_a_same_named_creature_without_the_spell_stays_null():
+    recs = parse(CHARGER_ALLIANCE)
+    d = charger_data()
+    d._cts = HORSES
+    cg.resolve_vehicle_ability_rows(recs, d)
+    call = next(r for r in recs if r.get("ability_name") == "Horseman's Call")
+    assert call["spell_id"] is None and call["ability_unresolved"] == "ability_not_on_vehicle"

@@ -6345,8 +6345,9 @@ def resolve_vehicle_ability_rows(records, data):
     pet-bar slot and target creature. Returns the outcome counts; a row that cannot be bound keeps NULL columns
     and `ability_unresolved` / `ability_npc_unresolved` for the coverage report.
 
-    The ability is a spell of the vehicle the bot sits on: the nearest preceding `|invehicle` row of the same guide
-    is the ride; its vehicle is the creature entries the step's `clicknpc` lines name, or - a bare `click <Name>`
+    The ability is a spell of the vehicle the bot sits on: the nearest preceding `|invehicle` or `clicknpc` row of the
+    same guide is the ride; its vehicle is the creature entries the step's `clicknpc` lines name (or, when none of them
+    carries the spell, the same-named creatures that do), or - a bare `click <Name>`
     - the creatures that carry a spell of that name in `creature_template_spell` and spawn within
     VEHICLE_ABILITY_SPAWN_RADIUS of the ride's point. Exactly one (spell, Index) pair over those vehicles binds
     `spell_id` and `pet_action` = Index + 1 (the runtime reads slot `pet_action - 1`); none or several leave both
@@ -6368,13 +6369,16 @@ def resolve_vehicle_ability_rows(records, data):
 
 def _bind_vehicle_ability(i, r, records, data, counts):
     key = lambda x: (x.get("source"), x.get("guide"), x.get("faction"))
-    ride = next((x for x in reversed(records[:i]) if key(x) == key(r) and x.get("in_vehicle")), None)
+    # The ride is the nearest preceding row that boards something: an `|invehicle` row, or a `clicknpc` line (the
+    # Alliance Death Knight guide steals the Acherus Deathcharger with `clicknpc` and a `|confirm` line, no `|invehicle`).
+    is_clicknpc = lambda x: str(x.get("raw", "")).lower().startswith("clicknpc")
+    ride = next((x for x in reversed(records[:i]) if key(x) == key(r) and (x.get("in_vehicle") or is_clicknpc(x))), None)
     if ride is None:
         r["ability_unresolved"] = "no_vehicle_step"
         counts["no_vehicle_step"] += 1
         return
-    clicked = {int(e) for x in records if key(x) == key(ride) and x["order"] == ride["order"]
-               and str(x.get("raw", "")).lower().startswith("clicknpc") for e in re.findall(r"##(\d+)", x["raw"])}
+    clicknpc_rows = [x for x in records if key(x) == key(ride) and x["order"] == ride["order"] and is_clicknpc(x)]
+    clicked = {int(e) for x in clicknpc_rows for e in re.findall(r"##(\d+)", x["raw"])}
     spells = data.spell_ids(r["ability_name"])
     if not spells:
         r["ability_unresolved"] = "spell_unknown"
@@ -6382,7 +6386,15 @@ def _bind_vehicle_ability(i, r, records, data, counts):
         return
     rows = data.vehicle_spells(spells=spells)
     if clicked:
-        rows = [x for x in rows if x[0] in clicked]
+        named = [x for x in rows if x[0] in clicked]
+        if not named:
+            # The clicked entry is not the vehicle itself but a same-named template (`clicknpc Acherus Deathcharger##28302`
+            # names the Dark Rider's mount; the spellclick vehicle left by the kill is 28782, which carries Horseman's Call).
+            names = {n.strip().lower() for x in clicknpc_rows
+                     for n in re.findall(r"([^,#]+?)##\d+", re.sub(r"^clicknpc\s+", "", x["raw"], flags=re.I))}
+            same_name = set().union(*(data.creature_ids(n) for n in names)) if names else set()
+            named = [x for x in rows if x[0] in same_name]
+        rows = named
     elif ride.get("map_id") is None or ride.get("world_x") is None:
         rows = []
     else:
