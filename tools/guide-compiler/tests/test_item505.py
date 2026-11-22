@@ -293,8 +293,8 @@ def test_sql_emission():
     assert "O''Brien" in inserts[0] or "O\\'Brien" in inserts[0]
     assert inserts[0].rstrip().endswith("2297,NULL,'zone',0,1602,0,NULL,NULL,NULL,0,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
     assert inserts[1].rstrip().endswith("2297,NULL,'inherited',0,1602,0,NULL,NULL,NULL,0,NULL,NULL,0,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL);")
-    # a dungeon row is the statement it always was
-    assert "map_id" not in inserts[2] and inserts[2].rstrip().endswith(");")
+    # a dungeon row has no leveling-only columns
+    assert "area_id" not in inserts[2] and inserts[2].rstrip().endswith(");")   # item 1162: place + only_cond only
     assert "'Dungeon Guides\\\\X'" in inserts[2] or "Dungeon Guides" in inserts[2]
 
 

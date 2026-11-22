@@ -529,8 +529,22 @@ one-floor zone. A zone nothing resolves makes the compile print a per-guide list
 `--allow-unresolved` continues with `loc_source='unresolved'`. Override rows no step used are printed as
 `STALE`. A numeric zone (`|goto 718 x,y`) is a bare UiMapID; the two that occur are override rows.
 
+**A dungeon row carries its floor, its conditions and its walk.** A row with a point (`world_x/y`) also stores
+`map_id` (the instance map), `loc_uimap` (the floor's UiMap) and `loc_source='zone'`, so the runtime's
+`HasCoordinate()` holds and the floor resolver runs; a row with no point keeps those NULL (acts where the bot
+stands; `'stand'` is the leveling resolver's own verdict). A `|goto Zone x,y` with no floor is floor 1. A
+dungeon row's `only_cond` is the same `bot_condition` id a leveling row's is (the block's standalone `|only if`
+and the line's own); `heroic_dung()` compiles to the kind `heroic_dung` (no argument). Zygor `path` lines
+(`path<TAB>x,y<TAB>Zone/N x,y`) compile to ordered `bot_guide_step_path` points, each on its own floor in world
+coordinates, on the step's first located row (a block with only a path hands its points to the next row of the
+guide). `--sql` writes them to `routes_paths.sql` (`TRUNCATE TABLE bot_guide_step_path;` and one INSERT per
+point); `import-routes.sh` imports it only where the table exists and `--check` prints its row count. A dungeon
+title registered by both faction files with identical bodies compiles once as `Both`; with differing bodies it
+compiles as two copies (faction `Alliance` and `Horde`, the second appended after every other row), listed in the
+compile output.
+
 `bot_guide_step` columns filled for leveling rows only (dungeon rows carry `instance_map`, `floor`,
-`world_x/y` instead):
+`world_x/y`, `map_id`, `loc_uimap`, `loc_source` and `only_cond` instead):
 
 ```sql
 ALTER TABLE bot_guide_step
