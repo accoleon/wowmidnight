@@ -28,6 +28,7 @@ db="${DB_NAME:-characters}"
 routes="$out/routes.sql"
 points="$out/routes_points.sql"
 jumps="$out/routes_jumps.sql"
+paths="$out/routes_paths.sql"
 defects="$out/characters_bot_guide_step_defect.sql"
 
 do_compile=0
@@ -55,6 +56,7 @@ if [ "$do_check" = 1 ]; then
     echo "bot_instance_route world_z: ${routez:-none}"
     echo "bot_guide_step_point rows: $(count_rows bot_guide_step_point)"
     echo "bot_guide_step_jump rows: $(count_rows bot_guide_step_jump)"
+    echo "bot_guide_step_path rows: $(count_rows bot_guide_step_path)"
     echo "bot_guide_step_defect rows: $(count_rows bot_guide_step_defect)"
     exit 0
 fi
@@ -150,6 +152,24 @@ if [ -s "$points" ]; then
         } | dbq -i "$container" "$db"
     else
         echo "skipped $(basename "$points"): $db has no bot_guide_step_point table"
+    fi
+fi
+
+# 3b'. Item 1162: the Zygor `path` waypoints of the dungeon steps (routes_paths.sql) only where the target DB has
+#      the table; the printed counts are the file's and the table's.
+if [ -s "$paths" ]; then
+    has_paths="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema='$db' AND table_name='bot_guide_step_path';" 2>/dev/null || echo 0)"
+    if [ "$has_paths" = 1 ]; then
+        echo "importing $(basename "$paths") ($(du -h "$paths" | cut -f1))..."
+        {
+            echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"
+            cat "$paths"
+            echo "COMMIT;"
+        } | dbq -i "$container" "$db"
+        file_paths="$(grep -c '^INSERT INTO bot_guide_step_path ' "$paths" || true)"
+        echo "path rows: $(count_rows bot_guide_step_path) imported, $file_paths in $(basename "$paths")"
+    else
+        echo "skipped $(basename "$paths"): $db has no bot_guide_step_path table"
     fi
 fi
 
