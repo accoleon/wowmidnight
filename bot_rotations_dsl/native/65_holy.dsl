@@ -31,9 +31,9 @@ when knows(31821) and ready(31821) and deadly_count >= group_cooldown_members an
 when knows(6940) and ready(6940) and in_combat and self_hp_pct > 80 and group_tank and target_projected_hp_pct <= 30 -> cast 6940 group_tank
 # step 2: 633 Lay on Hands
 when knows(633) and self_level >= 14 and ready(633) and in_combat and target_hp_pct <= 25 -> cast 633 party_member
-# step 3: 200652 Tyr's Deliverance
-when knows(200652) and self_level >= 10 and ready(200652) and in_combat and not has_aura(200652) -> cast 200652 self
-# step 5: 216331 Avenging Crusader
+# step 5: 31884 Avenging Wrath / 216331 Avenging Crusader, on cooldown in combat (retail Holy casts Avenging Wrath
+# 0.52 times per minute, on its cooldown). Item 1118: no Tyr's Deliverance 200652 row (no talent tree carries it).
+when knows(31884) and ready(31884) and in_combat and not has_aura(31884) -> cast 31884 self
 when knows(216331) and self_level >= 10 and ready(216331) and in_combat and not has_aura(216331) -> cast 216331 self
 # Item 1073: the Midnight dungeon priority of the Method and Maxroll Holy Paladin guides. The paladin
 # stands in melee the whole pull (`posture melee`). Heal rows come first while a member's projected
@@ -48,10 +48,10 @@ when knows(85222) and ready(85222) and power(9) >= 5 and count(party_members, hp
 # Eternal Flame (Herald of the Sun) / Word of Glory at 5 Holy Power on the hurt member.
 when knows(156322) and ready(156322) and power(9) >= 5 and target_projected_hp_pct < 95 -> cast 156322 party_member
 when knows(85673) and ready(85673) and power(9) >= 5 and target_projected_hp_pct < 95 -> cast 85673 party_member
-# Divine Toll / Holy Prism: heal-only minor cooldowns, on a party member when 3+ members are hurt.
+# Divine Toll: heal-only minor cooldown, on a party member when 3+ members are hurt (item 1118: no Holy Prism 114165
+# row, the 12.1.5 Holy build has no Holy Prism).
 when knows(375576) and ready(375576) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 375576 party_member
 when knows(304971) and ready(304971) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 304971 party_member
-when knows(114165) and ready(114165) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 114165 party_member
 # Flash of Light on an Infusion of Light proc (54149).
 when knows(19750) and ready(19750) and has_aura(54149) and target_projected_hp_pct < 95 -> cast 19750 party_member
 # Holy Shock on the hurt member (below 90 percent).
