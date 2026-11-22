@@ -241,6 +241,14 @@ binds them instead of emitting each line as its own row:
   when it differs from the quest objective's Amount: a source item (a `use` step's spell consumes
   it) has no objective, so the line's count is the only number the bot has. A swapped item id keeps
   the line's count. Without the flag `routes.sql` is unchanged.
+* **A gossip option's text.** A step's `Select _"I challenge you, death knight!"_` line (with or without a
+  `|gossip N`) gives its rows `gossip_option_text`: the words verbatim, Zygor colour codes (`|cFFRRGGBB`, `|r`)
+  stripped, at most 255 characters, NULL when the step has none. A row's own line text wins, else the step's
+  first, as `gossip_option_id` is carried (also on a step with no `|gossip`). This core's world DB holds mostly
+  placeholder `gossip_menu_option.GossipOptionID` values, so the text is the hint that matches
+  `gossip_menu_option.OptionText`. routes.jsonl always carries it; `routes.sql` writes
+  `bot_guide_step.gossip_option_text` with `--gossip-option-text-column`, which `import-routes.sh` passes only when
+  the target DB has the column.
 * **Point.** The action line's own `|goto` wins; otherwise it takes the `|goto` of the
   step's `|q` line.
 * **Completion.** A bound row's `complete` condition is the AND of
@@ -466,6 +474,20 @@ this world can lack its spawns (`kill Ale-Addled Hozen##57672, Mischievous Virme
    another name - Xuen for "Spirit of Hatred", a credit stalker - is what the script credits, not a
    creature to fight). Those spawning on the row's map within 300 yd of its point become `npc_ids`,
    nearest first.
+
+**A kill/mob row of a duel step is repointed to the talked-to npc** (`resolve_credit_caster_kill_ids`, with `--db`,
+before the pass above and the scripted-event pass, which then read the new `npc_id`). The row's step has a talk row
+bound to the same quest and a MONSTER objective at the row's `|q Q/N`; the talk npc's own script casts a spell with a
+KILL_CREDIT (90) or KILL_CREDIT2 (134) effect whose MiscValue1 is that objective's ObjectID (`--dbc` SpellEffect);
+and its `creature_template` name equals the kill row's npc's. "Its own script" is the SmartAI rows of the entry
+(source_type 0, plus the action lists of source_type 9 it starts through action 80/87/88) with cast action
+11/85/86/134 naming the spell, or the C++ struct the entry's `ScriptName` names (the class or its `<name>AI`, under
+`--tc-src`, enum constants resolved from the file) with a `CastSpell`/`DoCast` of it. `kill Death Knight Initiate##28392+`
+with `talk Death Knight Initiate##28406` (12733/1, "Defeat 5 Death Knights in a Duel"): 28406 is the duel opponent
+and casts 52994 (KILL_CREDIT2 on 29025) on the player at its defeat; 28392 only spawns in Acherus. The row takes
+`npc_id` 28406, keeps 28392 as `npc_id_zygor` and says `kill_id_how = credit_caster`. A talk npc of another name,
+or one whose script casts no credit spell for the objective, leaves the row alone. stdout counts the rule as
+`credit_caster=N` on the `kill rows off an unspawned npc:` line.
 
 A row whose Zygor step has a click/talk/use row bound to the same quest is left to the scripted-event pass
 (`event_step`): that row starts the event (44815's Telemancy Orb makes the Loyalist Sycophants attackable).

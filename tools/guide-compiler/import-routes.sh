@@ -104,6 +104,13 @@ if [ "$do_compile" = 1 ]; then
     else
         echo "bot_guide_step.gossip_option_id is absent: compiling without it"
     fi
+    # Item 1167: `bot_guide_step.gossip_option_text` (the `Select _"..."_` option text) only when the target DB has the column.
+    has_gossip_text="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='gossip_option_text';" 2>/dev/null || echo 0)"
+    if [ "$has_gossip_text" = 1 ]; then
+        npc_ids_flag+=(--gossip-option-text-column)
+    else
+        echo "bot_guide_step.gossip_option_text is absent: compiling without it"
+    fi
     # Item 1021: `bot_guide_step.item_count` (Zygor's `collect N` count) only when the target DB has the column.
     has_item_count="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='item_count';" 2>/dev/null || echo 0)"
     if [ "$has_item_count" = 1 ]; then
@@ -139,6 +146,9 @@ echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
 # Item 761: the imported rows that carry a Zygor `|gossip N` option id (0 when routes.sql predates the column).
 gossip_rows="$(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.bot_guide_step WHERE gossip_option_id IS NOT NULL;" 2>/dev/null || echo 0)"
 echo "gossip_option_id rows: $gossip_rows"
+# Item 1167: the imported rows that carry a `Select _"..."_` option text (0 when the column is absent).
+gossip_text_rows="$(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.bot_guide_step WHERE gossip_option_text IS NOT NULL;" 2>/dev/null || echo 0)"
+echo "gossip_option_text rows: $gossip_text_rows"
 
 # 3b. Item 796: the hunt points (routes_points.sql) only where the target DB has the table.
 if [ -s "$points" ]; then
