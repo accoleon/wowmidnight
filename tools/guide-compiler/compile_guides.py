@@ -6305,11 +6305,13 @@ class VehicleAbilityData:
             try:
                 import wowdb2
                 table = wowdb2.open_table("SpellName", directory=self.dbc_dir)
-                self._spell_names = defaultdict(set)
+                names = defaultdict(set)
                 for r in table.records:
-                    self._spell_names[r["Name"].strip().lower()].add(r["id"])
+                    if r["Name"]:
+                        names[r["Name"].strip().lower()].add(r.id)
             except (ImportError, OSError, KeyError) as exc:
                 raise DataGap("SpellName unreadable: %s" % exc)
+            self._spell_names = names
         return self._spell_names.get(name.strip().lower(), set())
 
     def vehicle_spells(self, entries=None, spells=None):
