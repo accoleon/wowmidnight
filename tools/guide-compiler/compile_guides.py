@@ -69,6 +69,20 @@ ZYP_COUNT_RE = re.compile(r"\|count\s+(\d+)")
 ZYP_CAST_TAG_RE = re.compile(r"\|cast\s+(?:[^|#]*##\s*)?(\d+)")
 # Item 761: Zygor's `Select _"I'm ready."_ |gossip 122851` - the GossipOptionID of the option the step picks.
 ZYP_GOSSIP_RE = re.compile(r"\|gossip\s+(\d+)\b")
+# Item 1167: the option's text, `Select _"I challenge you, death knight!"_` (with or without a `|gossip`): the hint that
+# matches this core's world data, whose gossip_menu_option ids are placeholders. Group 1 is the words, up to the
+# closing `"_` that ends the line or is followed by a `|` tag.
+ZYP_SELECT_TEXT_RE = re.compile(r'\bSelect\s+_"(.+?)"_(?=\s*(?:\||$))')
+ZYP_COLOR_RE = re.compile(r"\|c[0-9a-fA-F]{8}|\|r")
+
+
+def gossip_option_text(line):
+    """The words of a line's `Select _"..."_` option (Zygor colour codes stripped, the rest verbatim), or None."""
+    m = ZYP_SELECT_TEXT_RE.search(line)
+    if not m:
+        return None
+    text = ZYP_COLOR_RE.sub("", m.group(1)).strip()
+    return text[:255] or None
 # Group 4 is the optional `< N` arrival radius (yards) after the coordinates.
 ZYP_WALK_RE = re.compile(r"\|walk(?=\s|\||$)")
 ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*<\s*(\d+(?:\.\d+)?))?")
@@ -1578,6 +1592,9 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         block_gossips = [int(g) for l in lines for g in ZYP_GOSSIP_RE.findall(l)]
         block_gossip = block_gossips[0] if block_gossips else None
         stats["gossip_tags"] += len(block_gossips)
+        # Item 1167: the step's first `Select _"..."_` text, carried like the option id (also on a step with no `|gossip`).
+        block_texts = [t for t in (gossip_option_text(l) for l in lines) if t]
+        block_gossip_text = block_texts[0] if block_texts else None
         if len(set(block_gossips)) > 1:
             stats["gossip_multi_steps"] += 1
 
@@ -1801,6 +1818,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             # Item 761: the line's own `|gossip N`, else the step's.
             own_gossip = ZYP_GOSSIP_RE.search(s)
             rec["gossip_option_id"] = int(own_gossip.group(1)) if own_gossip else block_gossip
+            # Item 1167: the line's own `Select _"..."_` text, else the step's.
+            rec["gossip_option_text"] = gossip_option_text(s) or block_gossip_text
             if action == "fpath":
                 # Not a column: the flight-path node Zygor names (`Thelsamar`), kept in
                 # routes.jsonl so a compile can be audited against TaxiNodes; the step
@@ -2975,6 +2994,8 @@ def main():
                     help="routes.sql also writes bot_guide_step.pet_action (item 934; needs the column's migration)")
     ap.add_argument("--gossip-option-column", action="store_true",
                     help="routes.sql also writes bot_guide_step.gossip_option_id (item 761; needs the column's migration)")
+    ap.add_argument("--gossip-option-text-column", action="store_true",
+                    help="routes.sql also writes bot_guide_step.gossip_option_text (item 1167; needs the column's migration)")
     ap.add_argument("--npc-ids-column", action="store_true",
                     help="routes.sql also writes bot_guide_step.npc_ids (needs the column's migration; default off)")
     ap.add_argument("--kind", choices=("leveling", "dungeons", "routes", "all"), default="leveling",
@@ -3829,6 +3850,104 @@ def resolve_unspawned_kill_ids(records, objectives, crediting, spawn_points, nam
         r["npc_id"] = near[0][1]
         counts["objective_credit"] += 1
     return counts
+
+
+# A kill/mob row of a step that also talks to an npc of the same name for the same quest: when that npc's own script
+# casts the spell whose KILL_CREDIT / KILL_CREDIT2 effect credits the row's MONSTER objective, the talked-to npc is
+# the opponent (a duel: `Death Knight Initiate##28406` is the one the player fights and the one that casts the
+# victory credit; Zygor's `kill Death Knight Initiate##28392` names the Acherus copy that never fights).
+CREDIT_EFFECTS = (90, 134)               # SpellEffect.Effect KILL_CREDIT, KILL_CREDIT2
+SMART_CAST_ACTIONS = (11, 85, 86, 134)   # CAST, SELF_CAST, CROSS_CAST, INVOKER_CAST: action_param1 is the spell
+CPP_CAST_RE = re.compile(r"\b(?:CastSpell|CastSpellExtraArgs|DoCast\w*|CastCustomSpell)\s*\(")
+
+
+def smart_cast_spells(entry, fetch):
+    """The spell ids the SmartAI rows of creature `entry` cast: cast actions of its source_type 0 rows and of the
+    source_type 9 action lists they start (actions 80, 87, 88). `fetch(entryorguid, source_type)` returns
+    `[(action_type, p1, p2, p3, p4, p5, p6)]` as ints."""
+    spells, lists = set(), []
+    for act, *p in fetch(entry, 0):
+        if act in SMART_CAST_ACTIONS:
+            spells.add(p[0])
+        elif act == 80:
+            lists.append(p[0])
+        elif act == 87:
+            lists += p[:6]
+        elif act == 88 and p[1] >= p[0]:
+            lists += range(p[0], min(p[1], p[0] + 50) + 1)
+    for lst in {i for i in lists if i}:
+        for act, *p in fetch(lst, 9):
+            if act in SMART_CAST_ACTIONS:
+                spells.add(p[0])
+    return spells
+
+
+def cpp_cast_spells(index, script_name, spell_ids):
+    """`file:line` of the first cast of one of `spell_ids` in the C++ struct `script_name` names (the class itself,
+    or its `<name>AI`; enum constants resolved from the file), or None."""
+    found = index.find_struct(script_name) or index.find_struct(script_name + "AI")
+    if not found:
+        return None
+    rel, text, span = found
+    for m in CPP_CAST_RE.finditer(text, span[0], span[1]):
+        j, depth = m.end(), 1
+        while j < len(text) and depth:
+            depth += {"(": 1, ")": -1}.get(text[j], 0)
+            j += 1
+        if any(cpp_enum_value(text, a) in spell_ids for a in cpp_split_args(text[m.end():j - 1]) if a):
+            return "%s:%d" % (rel, cpp_line(text, m.start()))
+    return None
+
+
+def resolve_credit_caster_kill_ids(records, data):
+    """Point a kill/mob row at the talk row's npc of its step when that npc is the opponent (item 1167).
+
+    The row's step has a talk row bound to the same quest, the row's objective is a MONSTER objective, the talk
+    npc's own script (SmartAI, else the C++ struct its ScriptName names) casts a spell with a KILL_CREDIT or
+    KILL_CREDIT2 effect whose MiscValue1 is the objective's ObjectID, and the talk npc's creature_template name is
+    the row's npc's. The row keeps Zygor's id as `npc_id_zygor`, `kill_id_how = "credit_caster"`.
+    `data` answers `quest_objectives(quests)`, `creatures(ids)`, `spell_table()`, `smart_fetch(entry, source_type)`
+    and has `cpp`. Returns the number of rows repointed."""
+    talks = {}
+    for t in records:
+        if t.get("action") == "talk" and t.get("quest_id") and t.get("npc_id"):
+            talks.setdefault((t.get("source"), t["guide"], t.get("order"), t["quest_id"]), []).append(t["npc_id"])
+
+    def key(r):
+        return (r.get("source"), r["guide"], r.get("order"), r["quest_id"])
+    rows = [r for r in records if r.get("action") in ("kill", "mob") and r.get("npc_id") and r.get("quest_id")
+            and r.get("objective_index") and is_leveling_step(r) and key(r) in talks]
+    if not rows:
+        return 0
+    objectives = data.quest_objectives(sorted({r["quest_id"] for r in rows}))
+    names = data.creatures({r["npc_id"] for r in rows} | {n for r in rows for n in talks[key(r)]})
+    done, cache = 0, {}
+    for r in rows:
+        shown = [o for o in objectives.get(r["quest_id"], ()) if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
+        if r["objective_index"] > len(shown) or shown[r["objective_index"] - 1][0] != QUEST_OBJECTIVE_MONSTER:
+            continue
+        oid = shown[r["objective_index"] - 1][1]
+        spells = {sp for sp, effs in data.spell_table().items()
+                  if any(e[0] in CREDIT_EFFECTS and e[2] == oid for e in effs)}
+        own = ((names.get(r["npc_id"]) or {}).get("name") or "").casefold()
+        for npc in talks[key(r)]:
+            info = names.get(npc) or {}
+            if npc == r["npc_id"] or not own or (info.get("name") or "").casefold() != own or not spells:
+                continue
+            ck = (npc, oid)
+            if ck not in cache:
+                cache[ck] = bool(smart_cast_spells(npc, data.smart_fetch) & spells) or bool(
+                    info.get("script") and cpp_cast_spells(data.cpp, info["script"], spells))
+            if not cache[ck]:
+                continue
+            r["npc_id_zygor"] = r["npc_id"]
+            r["kill_id_how"] = "credit_caster"
+            if r.get("npc_ids"):
+                r["npc_ids"] = [npc] + [i for i in r["npc_ids"] if i != npc]
+            r["npc_id"] = npc
+            done += 1
+            break
+    return done
 
 
 def load_unspawned_kill_data(db_cmd, records):
@@ -6350,13 +6469,16 @@ def apply_locations(args, records, uimap_index):
     fallback = Counter()
     if getattr(args, "db_given", False):
         # Item 924: before the location fallback, so a point-less row is located at its new npc's spawns.
+        # Item 1167: before the unspawned pass and the scripted-event pass, which then read the repointed npc.
+        args.event_data = EventData(args.db, args.tc_src, args.dbc)
+        credit_caster = resolve_credit_caster_kill_ids(records, args.event_data)
         kdata = load_unspawned_kill_data(args.db, records)
         if kdata is None:
             print("unspawned kill id pass skipped: a --db query failed", file=sys.stderr)
         else:
             kc = resolve_unspawned_kill_ids(records, *kdata)
             print("kill rows off an unspawned npc:",
-                  ", ".join(f"{k}={kc[k]}" for k in ("line_id", "objective_credit", "event_step", "no_spawned_creditor",
+                  f"credit_caster={credit_caster}, " + ", ".join(f"{k}={kc[k]}" for k in ("line_id", "objective_credit", "event_step", "no_spawned_creditor",
                                                        "creditor_far", "not_a_kill_objective", "no_point",
                                                        "no_objective")))
         # Before the fallback: a talk row bound here can then be located at its NPC's spawn.
@@ -6965,6 +7087,21 @@ class EventData:
                     out[int(e)]["spawned"] = True
         return out
 
+    def quest_objectives(self, quests):
+        """quest -> [(Type, ObjectID, Flags)] in the core's order (`Order`, `StorageIndex`)."""
+        out = defaultdict(list)
+        for chunk in _chunks(quests):
+            for q, t, o, f in self.q("SELECT QuestID, Type, ObjectID, Flags FROM quest_objectives WHERE QuestID IN (%s) "
+                                     "ORDER BY QuestID, `Order`, StorageIndex" % ",".join(map(str, chunk)), 4):
+                out[int(q)].append((int(t), int(o), int(f)))
+        return out
+
+    def smart_fetch(self, entry, source_type):
+        """`[(action_type, p1..p6)]` of the smart_scripts rows of `entry` (for `smart_cast_spells`)."""
+        return [tuple(int(v) if v not in ("NULL", "") else 0 for v in r) for r in self.q(
+            "SELECT action_type, action_param1, action_param2, action_param3, action_param4, action_param5, "
+            "action_param6 FROM smart_scripts WHERE entryorguid = %d AND source_type = %d" % (entry, source_type), 7)]
+
     def creature_script(self, entry):
         info = self.creatures([entry]).get(entry)
         return info["script"] if info else None
@@ -7445,7 +7582,7 @@ def resolve_event(data, cand, creat):
 
 def apply_scripted_events(args, records):
     """Mark every scripted-event candidate row with the four event fields; return the report lines' data."""
-    data = EventData(args.db, args.tc_src, args.dbc)
+    data = getattr(args, "event_data", None) or EventData(args.db, args.tc_src, args.dbc)
     cands = event_candidates(records, data)
     npcs = {n for c in cands for n in c["npc"]}
     npcs |= {i for c in cands for r in c["step"] if r["action"] in ("kill", "mob") for i in r.get("npc_ids") or ()}
@@ -7599,10 +7736,11 @@ def route_copy_census(records):
 
 
 def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_index=None):
-    global NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, ITEM_COUNT_COLUMN
+    global NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, GOSSIP_TEXT_COLUMN, ITEM_COUNT_COLUMN
     NPC_IDS_COLUMN = bool(getattr(args, "npc_ids_column", False))
     PET_ACTION_COLUMN = bool(getattr(args, "pet_action_column", False))
     GOSSIP_OPTION_COLUMN = bool(getattr(args, "gossip_option_column", False))
+    GOSSIP_TEXT_COLUMN = bool(getattr(args, "gossip_option_text_column", False))
     ITEM_COUNT_COLUMN = bool(getattr(args, "item_count_column", False))
     if not ITEM_COUNT_COLUMN:
         # Without the flag the outputs (routes.jsonl, summary.json) stay what they were before the count.
@@ -7803,6 +7941,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         gossip_rows = sum(1 for r in records if r.get("gossip_option_id") is not None)
         print("item 761:", f"{gossip_rows} row(s) with a gossip_option_id (Zygor's `|gossip N`),",
               f"{stats['gossip_tags']} `|gossip` tag(s), {stats['gossip_multi_steps']} step(s) naming more than one")
+        text_rows = sum(1 for r in records if r.get("gossip_option_text"))
+        text_only = sum(1 for r in records if r.get("gossip_option_text") and r.get("gossip_option_id") is None)
+        print("item 1167:", f"{text_rows} row(s) with a gossip_option_text (`Select _\"...\"_`), {text_only} without a gossip_option_id")
         print("click lines:",
               f"{stats['click_steps']} steps"
               f" (by id {stats['click_by_id']}, by display id {stats['click_by_display']}, by name {stats['click_by_name']},"
@@ -8243,6 +8384,7 @@ def guide_valid_rows(records, taken, emitted):
 ITEM_COUNT_COLUMN = False   # item 1021: routes.sql writes bot_guide_step.item_count
 PET_ACTION_COLUMN = False   # item 934: routes.sql writes bot_guide_step.pet_action
 GOSSIP_OPTION_COLUMN = False   # item 761: routes.sql writes bot_guide_step.gossip_option_id
+GOSSIP_TEXT_COLUMN = False   # item 1167: routes.sql writes bot_guide_step.gossip_option_text
 NPC_IDS_COLUMN = False   # item 916: routes.sql writes bot_guide_step.npc_ids (the migration lands in phase 2)
 
 
@@ -8278,7 +8420,8 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
         if r.get("instance_map") is not None:
             cond_sql += step_conditions(r, taken, emitted)
     for i, r in enumerate(records):
-        yield step_insert_sql(i, r, NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, ITEM_COUNT_COLUMN)
+        yield step_insert_sql(i, r, NPC_IDS_COLUMN, PET_ACTION_COLUMN, GOSSIP_OPTION_COLUMN, ITEM_COUNT_COLUMN,
+                              GOSSIP_TEXT_COLUMN)
     yield from cond_sql
     yield "TRUNCATE TABLE bot_guide_valid;\n"
     yield from valid_sql
@@ -8348,7 +8491,7 @@ def paths_sql_lines(records):
 
 
 def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_option_column=None,
-                    item_count_column=None):
+                    item_count_column=None, gossip_text_column=None):
     """One `bot_guide_step` INSERT.
 
     A leveling row (no `instance_map`) also carries item 505's resolved place - `map_id`,
@@ -8421,6 +8564,10 @@ def step_insert_sql(i, r, npc_ids_column=None, pet_action_column=None, gossip_op
         cols += ",gossip_option_id"
         fmt += ",%s"
         vals += (sqlq(r.get("gossip_option_id")),)
+    if gossip_text_column and r.get("instance_map") is None:
+        cols += ",gossip_option_text"
+        fmt += ",%s"
+        vals += (sqlq(r.get("gossip_option_text")),)
     if item_count_column and r.get("instance_map") is None:
         cols += ",item_count"
         fmt += ",%s"
