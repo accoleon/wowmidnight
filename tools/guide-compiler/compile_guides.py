@@ -3111,17 +3111,19 @@ def main():
 
     def add_dungeon(recs, guide_row, register=True):
         nonlocal guide_count
-        if guide_row and register:
+        if guide_row:
             # Zygor's `Defeat <name> |scenariogoal <id>` outcome lines carry no
             # `##<entry>`: fill the entry from the world data *before* the dedup
             # below (which keys on it), so a boss's id-less twin collapses into
             # its id-bearing row and the kill step is kill-gated by its death
-            # instead of retired by the arrive-hold.
+            # instead of retired by the arrive-hold. A guide's second faction
+            # copy needs it as much as the first.
             resolve_dungeon_npc_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
             # Then the rows that carry an entry this world does not spawn at all:
             # a phantom `##<entry>` makes the step un-killable just as a NULL one
             # does. Both run before the dedup below, which keys on `npc_id`.
             resolve_dungeon_kill_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
+        if guide_row and register:
             dungeon_guides[(guide_row["instance_map"], guide_row["source"], guide_row["guide"])] = guide_row
         kept = []
         for rec in recs:
