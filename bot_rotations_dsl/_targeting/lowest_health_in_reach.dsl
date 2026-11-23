@@ -11,12 +11,18 @@ when any(party_fights, true) -> engage nearest(party_fights, true)
 # Out of the fight and hurt: rest before the next pull (Recuperate is the rotation's recovery rule).
 when not in_combat and self_hp_pct < 80 -> rest ready
 when not in_combat and (self_mana_pct < 60 or drinking) -> rest ready
-# Item 811: a ranged posture stands and pulls - whatever it can open on from where it stands
-# (its stand-off, in sight) is taken from the edge of its pack before it takes a step; only when
-# nothing is in range does it walk on. `in_range` is empty for melee, which walks in.
+# A pull is one creature, or one with at most one neighbour (`pack`: hostile creatures within
+# Bot.Target.PackRadius of it), taken out of combat: a lone mob at the edge first, wherever the bot
+# would otherwise open on a pack. Item 811: a ranged posture stands and pulls what it can open on from
+# where it stands (its stand-off, in sight); `in_range` is empty for melee, which walks in.
+when any(in_range, pack <= 1) -> engage edge(in_range, pack <= 1)
+# What stands in the way - in its aggro reach of the bot, or on the approach line.
+when not in_combat and any(in_the_way, pack <= 1) -> engage edge(in_the_way, pack <= 1)
+# The step's own objectives.
+when not in_combat and any(objectives, pack <= 1) -> engage edge(objectives, pack <= 1)
+# Only packs left: rested to full first, then from the edge of the pack, so a camp is peeled from
+# the outside.
+when not in_combat and self_hp_pct < 95 -> rest 95
 when any(in_range, true) -> engage edge(in_range, true)
-# What stands in the way - in its aggro reach of the bot, or on the approach line - from the edge of
-# its pack, so a camp is peeled from the outside.
-when any(in_the_way, true) -> engage edge(in_the_way, true)
-# The step's own objectives, from the edge of their pack.
-when any(objectives, true) -> engage edge(objectives, true)
+when not in_combat and any(in_the_way, true) -> engage edge(in_the_way, true)
+when not in_combat and any(objectives, true) -> engage edge(objectives, true)

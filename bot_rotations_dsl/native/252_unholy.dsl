@@ -36,6 +36,9 @@ when knows(47528) and self_level >= 10 and ready(47528) and victim and in_combat
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(48792) and self_level >= 38 and ready(48792) and in_combat and self_deadly and not has_aura(48792) -> cast 48792 self
 when knows(48792) and self_level >= 38 and ready(48792) and in_combat and self_hp_pct <= 35 -> cast 48792 self
+# Death Strike 49998: the Death Knight's self-heal (25% of the damage taken in the last 5 s) on any spec,
+# when hurt and the Runic Power is there.
+when in_combat and victim and knows(49998) and self_hp_pct <= 60 and ready(49998) and affordable(49998) -> cast 49998 victim
 
 # The permanent ghoul: out of combat while standing, and in combat when it died.
 when knows(46584) and not has_pet and not in_combat and not is_moving and not movement_is_mounted and ready(46584) -> cast 46584

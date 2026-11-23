@@ -9,6 +9,9 @@ out_of_melee_rotation 0
 
 include _shared/recovery.dsl
 include _shared/leaving_death_knight.dsl
+# Death Strike 49998: the Death Knight's self-heal (25% of the damage taken in the last 5 s) on any spec,
+# when hurt and the Runic Power is there.
+when in_combat and victim and knows(49998) and self_hp_pct <= 60 and ready(49998) and affordable(49998) -> cast 49998 victim
 
 # step 0: 49576 Death Grip
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
