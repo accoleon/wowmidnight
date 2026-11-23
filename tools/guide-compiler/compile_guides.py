@@ -1702,6 +1702,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             gameobject_id = None
             gameobject_name = None
             gameobject_ids = None
+            click_cands = None
             if action == "click":
                 gameobject_id, found = resolve_click_object(go_index, name, hash_id)
                 gameobject_name = name
@@ -1709,16 +1710,22 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 if gameobject_id is None and not hash_id and go_index is not None:
                     # Item 1089: an id-less click that serves a quest objective (the block binds a `|q Q/N`, or the
                     # line has its own) names its object by name, then by the quest's gameobject objectives.
+                    # Item 1150: so does an id-less `click <name>` line with no `|q` pair (a lowercase verb: a
+                    # capitalised `Click Here ...` is prose), by its name alone.
                     pair = (qid, obj_index) if qid else (block_pairs[0] if block_pairs else None)
-                    if pair:
-                        gameobject_name = (name or "").rstrip("+ ")
+                    if pair or not m.group(1)[:1].isupper():
+                        by_name = (name or "") if pair else rest.split("|")[0].split("##")[0].strip()
                         gameobject_id, found, same_name, cands = resolve_click_by_name(
-                            go_index, name, collect_fix[0].get(pair[0]) if collect_fix else None)
+                            go_index, by_name, collect_fix[0].get(pair[0]) if (pair and collect_fix) else None)
+                        if gameobject_id is not None or pair:
+                            gameobject_name = (name or "").rstrip("+ ") if pair else by_name.rstrip("+ ")
                         if gameobject_id is None and found == "unspawned":
                             stats["click_name_unspawned"] += 1
                         elif gameobject_id is None and cands:
                             stats["click_name_ambiguous"] += 1
-                            CLICK_NAME_AMBIGUOUS.append((guide["guide"], order, gameobject_name, len(cands)))
+                            CLICK_NAME_AMBIGUOUS.append((guide["guide"], order, by_name.rstrip("+ "), len(cands)))
+                            # Item 1150: the spawn nearest the row's point decides (resolve_click_name_spawns).
+                            click_cands = (by_name.rstrip("+ "), cands)
                 if gameobject_id is None:
                     # The line names an object the world does not have (a stale id
                     # with no name match), or carries no id at all. Keep the meaning
@@ -1898,9 +1905,24 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 if rec["coords"] is None:
                     rec["coords"] = coords = block_coords
                 stats["ding_steps"] += 1
+            # Item 1150: Zygor's `|confirm` goal is done only when the player clicks it. In a dungeon guide or
+            # inside an instance it compiles no row (the bot cannot click it, and the row would be an
+            # object-less `click`); a questing one is kept and completes `always` (confirm_row_conditions).
+            confirm = ZYP_CONFIRM_RE.search(s) is not None
+            if confirm and (guide["guide"].startswith(DUNGEON_PREFIX) or (
+                    inside is not None and map_goto is None and not (
+                        rec.get("coords") and MAP_GOTO_INSTANCES.get(_norm_lfg_name(rec["coords"]["zone"])) != inside))):
+                stats["confirm_instance_dropped"] += 1
+                continue
             # Drop pure-prose "objective" steps that carry no quest, target or map.
             # A `click` step is never dropped here: its object is its target.
-            if action == "objective" and not (qid or coords or rec["npc_id"] or map_goto):
+            would_drop = action == "objective" and not (qid or coords or rec["npc_id"] or map_goto)
+            if click_cands and action == "objective" and (coords or block_coords):
+                # Item 1150: an id-less click whose name several objects carry waits for the world points
+                # (resolve_click_name_spawns): it is kept only when a spawn near its point names it.
+                rec["_click_pending"] = {"name": click_cands[0], "cands": click_cands[1],
+                                         "point": coords or block_coords, "drops": would_drop}
+            elif would_drop:
                 continue
             if qid is None and verb not in ("accept", "turnin", "turn-in") and not bound:
                 # Item 505: `|q 60917` with no objective index still names the quest. Filled
@@ -1944,6 +1966,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 stats["pet_action_rows"] += 1
             rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no],
                                                 extra_complete)
+            if confirm:
+                confirm_row_conditions(guide, s, lines, rec, stats)
             rec["respawn_s"] = None
             if count_goals:
                 rec["count_goals"] = count_goals
@@ -2745,6 +2769,11 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
 
             # 2. An interaction line (`kill 1 Viscous Fallout##7079`,
             #    `Defeat Viscous Fallout |scenariogoal 24959`, `talk ...`).
+            if ZYP_CONFIRM_RE.search(s):
+                # Item 1150: a `|confirm` goal is done by the player's click (`Click Here After Defeating the
+                # Boss |confirm`); it was an object-less `click` row the run skips as an unresolved object.
+                stats["confirm_instance_dropped"] += 1
+                continue
             m = re.match(r"(\w+)\s+(.*)", s)
             if not m:
                 continue
@@ -6222,6 +6251,64 @@ def resolve_talk_npc_names(records, db_cmd):
     return counts
 
 
+# Item 1150: how far a same-named gameobject's spawn may lie from an id-less click row's point to be the
+# one it means. A click's `|goto` is the spot the guide stands in to reach the object: the Translocation
+# Portal of step 44 is 2 yd from its point. Tighter than TALK_NAME_SPAWN_RADIUS (a creature walks about; an
+# object stays put), and a same-named object that is further away is more likely a different one.
+CLICK_NAME_SPAWN_RADIUS = 40.0
+CLICK_NEAREST = []      # (guide, step order, line, entry, distance, candidate count) of every row the nearest-spawn rule resolved
+
+
+def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd):
+    """Item 1150: resolve the id-less `click <name>` rows `_click_pending` marks, once the world points exist.
+
+    A pending row's name is carried by several gameobject_template entries and the quest-objective rule did not
+    pick one. The point is the row's own `|goto`, else its block's (`point`, located like any row's); the entry
+    whose spawn is nearest that point on its map within CLICK_NAME_SPAWN_RADIUS wins (ties: the lower entry).
+    The row then becomes a `click` on it (its point is the block's when the line has none). A row nothing
+    resolves ends as it did before: an `objective` row, dropped when it carried no quest, point or npc.
+    Returns the outcome counts, or None when a spawn query failed (the pending rows end as unresolved).
+    """
+    pending = [r for r in records if "_click_pending" in r]
+    counts = Counter()
+    if not pending:
+        return counts
+    spawns = {}
+    if db_cmd:
+        spawns = world_points(db_cmd, "gameobject", sorted({e for r in pending for e in r["_click_pending"]["cands"]}))
+    failed = spawns is None
+    spawns = spawns or {}
+    drop = []
+    for r in pending:
+        pend = r.pop("_click_pending")
+        probe = dict(r, coords=pend["point"], loc_source=None)
+        probe.pop("map_id", None)
+        locate_records([probe], uimap_index, librover, overrides)
+        best = None
+        if probe.get("map_id") is not None and probe.get("world_x") is not None:
+            for e in sorted(pend["cands"]):
+                d = nearest_on_map(spawns.get(e, ()), probe["map_id"], probe["world_x"], probe["world_y"])
+                if d is not None and d <= CLICK_NAME_SPAWN_RADIUS and (best is None or d < best[0]):
+                    best = (d, e)
+        if best is None:
+            counts["unresolved"] += 1
+            if pend["drops"]:
+                drop.append(r)
+            continue
+        r["action"] = "click"
+        r["gameobject_id"] = best[1]
+        r["gameobject_name"] = pend["name"]
+        if r.get("coords") is None:
+            r["coords"] = pend["point"]
+            locate_records([r], uimap_index, librover, overrides)
+        counts["resolved"] += 1
+        CLICK_NEAREST.append((r["guide"], r["order"], r["raw"], best[1], round(best[0], 1), len(pend["cands"])))
+    if drop:
+        gone = {id(r) for r in drop}
+        records[:] = [r for r in records if id(r) not in gone]
+    return None if failed else counts
+
+
 ITEM_TRIGGER_ON_USE = 0         # ItemEffect.TriggerType ITEM_SPELLTRIGGER_ON_USE
 CONDITION_SOURCE_SPELL_IMPLICIT_TARGET = 13
 CONDITION_OBJECT_ENTRY_GUID = 31
@@ -6649,6 +6736,12 @@ def apply_locations(args, records, uimap_index):
         "enter", "inside", "inside_target", "leave", "enter_unresolved", "leave_unresolved", "inside_unresolved", "nodb", "enter_dropped", "dropped_leave")))
     for t in INSTANCE_TRANSITIONS:
         print("  instance transition: %s | step %s | %s map %s | %s | map %s x=%s y=%s" % t)
+    click = resolve_click_name_spawns(records, uimap_index, librover, overrides,
+                                      args.db if getattr(args, "db_given", False) else None)
+    if click is None:
+        print("click name nearest-spawn pass: a --db query failed, the rows stay unresolved", file=sys.stderr)
+    else:
+        print("id-less click rows by nearest spawn: " + ", ".join(f"{k}={click[k]}" for k in ("resolved", "unresolved")))
     unlocated, inherited, open_steps = inherit_locations(records)
     fallback = Counter()
     if getattr(args, "db_given", False):
@@ -7937,6 +8030,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     if args.source != "rxp":
         report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
+        report_confirm_overrides()
         report_arrive_radius(records)
         if getattr(args, "db_given", False):
             n = load_and_apply_respawn(args.db, records)
@@ -7992,6 +8086,15 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         # compiled steps; `click_unresolved` counts the lines that named no object
         # this world has, which keep the meaning they had before (`objective`).
         "click": dict(stats or {}),
+        # Item 1150: the class of every `|confirm` row, the rows given `always`, and the click rows the
+        # nearest-spawn rule resolved.
+        "confirm_classes": {k: {"count": CONFIRM_CLASS_COUNT[k], "sample": CONFIRM_CLASS_SAMPLES[k]}
+                            for k in CONFIRM_CLASSES},
+        "confirm_always": {"rows": len(CONFIRM_ALWAYS_ROWS),
+                           "quests": len({q for _g, _o, q in CONFIRM_ALWAYS_ROWS if q}),
+                           "guides": len({g for g, _o, _q in CONFIRM_ALWAYS_ROWS})},
+        "click_nearest_spawn": {"radius": CLICK_NAME_SPAWN_RADIUS, "count": len(CLICK_NEAREST),
+                                "rows": [list(x) for x in CLICK_NEAREST]},
         # Item 777: `#include` names used with no `RegisterInclude` definition -> uses.
         "include_undefined": dict(INCLUDE_MISSING.most_common()),
         # Item 780: how the id-less talk rows got their `npc_id` (`talk_bound`), and the ones
@@ -8361,6 +8464,121 @@ def block_jump_lines(guide, lines, block_only, line_only, stats):
                         "cond_rows": [{k: r.get(k) for k in COND_COLS} for r in rows] or None,
                         "target": target})
     return out
+
+
+# Item 1150: Zygor's `|confirm` goal (Goal.lua:840, Step.lua:73,138) is optional and done only when the player
+# clicks it: `Click Here After X |confirm |goto ... |q Q` follows the action line(s) the player does. A bot never
+# clicks it, and an `objective` row carrying quest Q is finished only when Q is complete, so the bot would hold
+# on it. A questing `|confirm` line with no `|next` therefore keeps its row and completes `always`: it is done
+# once the step's earlier rows are. `confirm-overrides.tsv` names the lines that need a real wait instead.
+# A `|confirm |next` line stays a choice (CONFIRM_NEXT_CHOICES); a `|confirm |loadguide` line is left as it
+# always was: a plain row (its `|q` quest, if any, still has to complete; no guide is loaded).
+CONFIRM_OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "confirm-overrides.tsv")
+CONFIRM_CLASSES = ("after_action", "note", "wait_event", "arrival", "header", "choice", "override")
+CONFIRM_CLASS_COUNT = Counter()
+CONFIRM_CLASS_SAMPLES = defaultdict(list)      # class -> up to 5 "guide | step | line"
+CONFIRM_ALWAYS_ROWS = []                       # (guide, step order, quest) of every row given `always`
+_CONFIRM_OVERRIDES = None                      # [(guide glob, text, expression)], loaded on first use
+CONFIRM_OVERRIDES_USED = set()
+
+
+def load_confirm_overrides(path=CONFIRM_OVERRIDES_FILE):
+    """`[(guide_glob, text, complete_expression)]`: the hand-written lines; `#` lines are comments."""
+    rows = []
+    try:
+        fh = open(path, encoding="utf-8")
+    except OSError:
+        return rows
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) < 3 or not all(c.strip() for c in cols[:3]):
+                raise SystemExit(f"{path}:{n}: want guide_glob<TAB>text<TAB>complete expression")
+            rows.append((cols[0].strip(), cols[1].strip(), cols[2].strip()))
+    return rows
+
+
+def confirm_override(guide_name, text):
+    """The Zygor condition expression `confirm-overrides.tsv` gives the confirm line `text` of `guide_name`, or None."""
+    global _CONFIRM_OVERRIDES
+    if _CONFIRM_OVERRIDES is None:
+        _CONFIRM_OVERRIDES = load_confirm_overrides()
+    for i, (glob_, line_text, expr) in enumerate(_CONFIRM_OVERRIDES):
+        if line_text == text and fnmatch.fnmatchcase(guide_name, glob_):
+            CONFIRM_OVERRIDES_USED.add(i)
+            return expr
+    return None
+
+
+def report_confirm_overrides():
+    for i, (glob_, text, _expr) in enumerate(_CONFIRM_OVERRIDES if _CONFIRM_OVERRIDES is not None else load_confirm_overrides()):
+        if _CONFIRM_OVERRIDES is not None and i not in CONFIRM_OVERRIDES_USED:
+            print(f"STALE confirm override (matched no confirm line): {glob_}\t{text}")
+
+
+CONFIRM_ACTION_VERBS = frozenset(ZYP_BIND_VERBS) | {"collect", "loot", "buy", "accept", "turnin", "turn-in", "home", "fpath"}
+CONFIRM_WAIT_RE = re.compile(r"\b(wait|until|once|after|when|finish(?:es|ed)?|complet(?:e|es|ed)|cutscene|event|scene)\b", re.I)
+CONFIRM_ARRIVE_RE = re.compile(r"\b(arriv\w*|reach\w*|get to|go to|enter\w*|travel\w*|fly|flying|ride|riding|landed|here)\b", re.I)
+ZYP_NEXT_TAG_RE = re.compile(r"\|\s*next\b")
+ZYP_LOADGUIDE_RE = re.compile(r"\|\s*loadguide\b")
+ZYP_CONFIRM_ALWAYS_RE = re.compile(r"\|\s*confirm\s+always\b")
+ZYP_SKIP_TAG_RE = re.compile(r"\|\s*skip")
+
+
+def confirm_class(line, lines, overridden):
+    """The class of one `|confirm` line of a step (`lines`): a simple rule over the step's other lines' verbs and the
+    line's text. override | header (`|confirm always`) | choice (`|or`, `|next`, `|loadguide`, a skip) |
+    after_action (the step has an action line the player does) | wait_event (the text waits for something) |
+    arrival (a `|goto` and arrival words) | note."""
+    if overridden:
+        return "override"
+    if ZYP_CONFIRM_ALWAYS_RE.search(line):
+        return "header"
+    if ZYP_OR_RE.search(line) or ZYP_NEXT_TAG_RE.search(line) or ZYP_LOADGUIDE_RE.search(line) \
+            or ZYP_SKIP_TAG_RE.search(line):
+        return "choice"
+    if any(role == "complete" for role, _expr in ZYP_INLINE_COND_RE.findall(line)):
+        return "wait_event"          # the line states its own wait: kept (confirm_row_conditions)
+    for other in lines:
+        if other is line or other.startswith("|") or ZYP_CONFIRM_RE.search(other):
+            continue
+        word = re.match(r"([\w-]+)", other)
+        if word and word.group(1) in CONFIRM_ACTION_VERBS:
+            return "after_action"
+    text = line.split("|", 1)[0]
+    if CONFIRM_WAIT_RE.search(text):
+        return "wait_event"
+    if "|goto" in line and CONFIRM_ARRIVE_RE.search(text):
+        return "arrival"
+    return "note"
+
+
+def confirm_row_conditions(guide, line, lines, rec, stats):
+    """Item 1150: tag a `|confirm` row's class and, for a questing `objective` row with no `|next`, no `|loadguide`
+    and no `|complete` of its own, give it the `complete` condition `always` (or the expression `confirm-overrides.tsv` names)."""
+    text = line.split("|", 1)[0].strip()
+    expr = confirm_override(guide["guide"], text)
+    cls = confirm_class(line, lines, expr is not None)
+    CONFIRM_CLASS_COUNT[cls] += 1
+    if len(CONFIRM_CLASS_SAMPLES[cls]) < 5:
+        CONFIRM_CLASS_SAMPLES[cls].append("%s | step %s | %s" % (guide["guide"], rec["order"], line))
+    if ZYP_NEXT_TAG_RE.search(line) or ZYP_LOADGUIDE_RE.search(line):
+        return
+    if rec["action"] != "objective" or "_click_pending" in rec or (
+            expr is None and any(role == "complete" for role, _e in ZYP_INLINE_COND_RE.findall(line))):
+        # A row that is a real action (`accept`, `talk`, a click on its object) or states its own `|complete`
+        # keeps its condition: `always` would finish it before it ran.
+        stats["confirm_kept_rows"] += 1
+        return
+    rows = [dict(r, role="complete") for r in parse_condition(expr, {"quest_id": rec["quest_id"]})] if expr else []
+    rows = rows or [dict(_test("always", raw=expr or "true"), alt=0, role="complete")]
+    conds = rec["conditions"]
+    rec["conditions"] = ([c for c in conds if c["role"] not in ("complete", "future")] + rows
+                         + [c for c in conds if c["role"] == "future"])
+    stats["confirm_always_rows" if expr is None else "confirm_override_rows"] += 1
+    CONFIRM_ALWAYS_ROWS.append((guide["guide"], rec["order"], rec["quest_id"]))
 
 
 def label_destination(label_steps, target, frm):

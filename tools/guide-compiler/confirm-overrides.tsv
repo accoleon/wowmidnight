@@ -1,0 +1,8 @@
+# Zygor `|confirm` lines that complete on a real condition instead of `always` (item 1150).
+# Columns, tab-separated: guide_glob  text  complete
+#   guide_glob  fnmatch pattern over the guide key (backslashes literal)
+#   text        the confirm line's goal text: what stands before its first `|`, exactly as the guide writes it
+#   complete    a Zygor condition expression, parsed like a line's own `|complete` (e.g. `completedq(12345)`)
+# A questing `|confirm` line with no `|next` and no `|loadguide` otherwise completes `always`: the bot does the
+# step's action lines, then moves on, since Zygor's confirm goal is done only by the player's click.
+# A line that matches no confirm line in a compile is reported STALE so the file can shrink.
