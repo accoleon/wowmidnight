@@ -54,6 +54,8 @@ class RawEdge:
     text: str = ""
     skip: str | None = None        # a reason this row is not a v1 edge (counted, never emitted)
     opts: dict = field(default_factory=dict)
+    src_z: float | None = None     # an overlay `add`/`replace` row's `src_z` / `dst_z` (a same-map two-floor portal)
+    dst_z: float | None = None
 
     @property
     def src_line(self):
