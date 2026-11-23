@@ -168,6 +168,8 @@ GATES.update({
     # the bot, or a break-off from one too strong to fight) and the bot is not fighting back. Read by the
     # grab_and_go target block (it yields) and by the rotation's `_shared/leaving_<class>.dsl` kit.
     "leaving":                     ("bool", 0),
+    # The approach situation holds outside an avoid creature's aggro reach of the lane (`BotTargetMgr` lane planner).
+    "approach_hold":               ("bool", 0),
 })
 
 # ---- item 266: Voidspark's demanded gate surface (mapper emits; engine answers) ----
