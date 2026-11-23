@@ -29,6 +29,28 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    '<subsystem re>'`, then `roadmap show` the open items it lists and `traps show <id>` each trap that touches
    the acceptance. Put every open blocker in the first AskUserQuestion round ("wait on N" vs "proceed"), and on
    "wait" record it with `roadmap record N --depends-on M`.
+   **Research before design.** Find how the problem is already solved before writing code, and cite each
+   source (path or URL) in the scope and the Agent prompt.
+   - **Every item**: `rg` across this repo and `trinitycore/`, and a web search for the mechanic, the
+     quest/creature/spell id and the error text.
+   - **Quest, NPC, spawn, phase and world defects**: `rg -n '<id>' third-party-cores/` (RoleplayCore,
+     stefalwow, Voidspark and CataclysmPreservationProject carry scripts and SQL TrinityCore master lacks); the
+     client's questing addons (`client/_retail_/Interface/AddOns/` `ZygorGuidesViewer`, `RXPGuides`,
+     `BtWQuests`: the step order, NPC ids, coordinates and prerequisites a player sees); Questie's database
+     (`github.com/Questie/Questie`: Classic-era quest starters, enders and spawns).
+   - **Core (C++) defects**: TrinityCore upstream - `git -C trinitycore log origin/master -S'<symbol>'`, its
+     issues and pull requests (`gh search issues|prs --repo TrinityCore/TrinityCore '<term>'`). A fix upstream
+     is taken, not rewritten.
+   - **Spells, talents, rotations and ability mechanics**: SimulationCraft's action priority lists
+     (`github.com/simulationcraft/simc`, branch `midnight`, `ActionPriorityLists/default/<class>_<spec>.simc`),
+     QuestionablyEpic's healer data (`github.com/Voulk/QuestionablyEpic`) and Warcraft Logs (the v2 GraphQL
+     API; client credentials `WCL_ID`/`WCL_SECRET` in `~/.config/wcl.env`, never printed or written into git)
+     for real players' cast order, buff uptime and target choice for the spec. DB2
+     (`dev-tools/wowdb2/bin/wowdb2`) is the ground truth for a spell's data; these sources tell how players use it.
+   - **A more complete source** (an addon or core with better quest or spell data): name it in the scope or
+     report with its URL, license and coverage, and put adding it to the user. An approved one goes into the
+     `CORES` list in `tools/framework/lib/wow_update_third_party_cores.ts` and is fetched with `framework cores
+     pull`, never a hand clone.
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
    it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the
    line fires within minutes, and how many parties run it at once (the `wow_slice` agent's parallel-party

@@ -37,7 +37,9 @@ speaker answer; `.bots list` also prints each bot's goal.
 
 `BotGoal::Questing` and `BotQuestMgr` walk a guide route; the design is
 [`docs/bot-questing-strategy.md`](../../../docs/bot-questing-strategy.md) and the Zygor step-line
-vocabulary is [`docs/zygor-directives.md`](../../../docs/zygor-directives.md).
+vocabulary is [`docs/zygor-directives.md`](../../../docs/zygor-directives.md). **Before fixing a quest
+defect**, research it (`third-party-cores/`, the questing addons, Questie, TrinityCore upstream): the
+`wow-roadmap` skill's "Research before design".
 
 - **RestedXP (`RXPGuides`)** and **Zygor (`ZygorGuidesViewer`)** ship with the client as optimized
   leveling routes; their ids resolve against this server's `world` DB.

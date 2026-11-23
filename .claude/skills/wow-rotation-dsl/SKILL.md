@@ -10,6 +10,9 @@ description: The bot rotation DSL — `bot_rotations_dsl/` is the committed sour
 combat policy) and then the rotation. SQL is the delivery mechanism; a tuning edit is a file edit, and
 the only C++ change a behaviour edit needs is a **new gate**.
 
+**Before tuning a rotation**, research the spec's real priority (SimulationCraft, QuestionablyEpic,
+Warcraft Logs, DB2): the `wow-roadmap` skill's "Research before design".
+
 ```
 bot_rotations_dsl/
   <strategy>/                 # == bot_rotation_strategies.name (native, voidspark, …)
