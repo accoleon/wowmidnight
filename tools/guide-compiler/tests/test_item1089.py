@@ -124,14 +124,17 @@ def test_unspawned_unique_name_the_quest_names_resolves():
 def test_ambiguous_name_is_not_guessed_and_is_reported():
     stats = Counter()
     out = rows(stats=stats)
-    assert not [r for r in out if r["raw"] == "click Translocation Portal"]
+    # Item 1150: the row waits for the world points (`_click_pending`, resolve_click_name_spawns) as an objective.
+    assert not [r for r in out if r["raw"] == "click Translocation Portal" and r["action"] == "click"]
     assert not [r for r in out if r["action"] == "click" and r["gameobject_id"] in (180602, 180603)]
     assert stats["click_name_ambiguous"] == 1
     assert cg.CLICK_NAME_AMBIGUOUS == [("G\\Intro", 2, "Translocation Portal", 2)]
 
 
 def test_idless_click_with_no_quest_or_no_world_stays_prose():
-    assert not rows(body="step\nclick Staff of Disintegration\nstep\n")
+    # Item 1150: a no-pair `click <name>` resolves by its unique spawned name too; an unspawned one stays prose.
+    assert [r["gameobject_id"] for r in rows(body="step\nclick Staff of Disintegration\nstep\n")] == [553848]
+    assert not rows(index=go_index(spawned=()), body="step\nclick Staff of Disintegration\nstep\n")
     assert cg.resolve_click_by_name(None, "Staff of Disintegration", None)[0] is None
 
 
