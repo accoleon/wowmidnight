@@ -40,21 +40,22 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    description `item N: <one line>`, model sonnet (opus when the run has to trace a cause). The prompt holds the
    cause or code path (file:line), the observable, a `## Staging` fenced block with every GM line the run may
    stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
-3. **Review** (this session, with the scope's context). The review is of the C++ and SQL the run wrote; the
-   report is a list of claims, read after the code.
+3. **Review** (this session, with the scope's context). The session is the run's **critical reviewer**: it
+   decides from the code whether the change makes sense and fixes the item's problem. The report is the run's
+   claims; a log count confirms what the code shows and is not the review.
    (a) **Read the whole change**: `git -C stacks/active/<slice>/tree diff bots...HEAD` - every hunk, the
    functions each hunk calls and the callers that reach it.
-   (b) **Review it as code**, with the `wow-patch-review` skill. Each finding is `path:line`, the failure it
-   causes, and the fix.
-   (c) **Check the results against the code**: count each evidence line the report cites in the slice's raw
-   logs (`tools/observe/observe <slice> logs --match count --grep RE`, `--log Bots.log`) and test the result
-   against the item's Done-when. A fix that passes its check but does not move Done-when is said to be so.
-   **A proof checks what the change computes, against something it did not compute**: a check of a value
-   against itself cannot fail, so each value the change derives is compared with an independent oracle (a DB2
-   row, the character's saved zone, the source addon's own answer) or the previous run's baseline numbers.
-   (d) **Improve it**: a defect with a clear fix is committed on the slice branch and the new tip is reviewed;
-   a fix the run's check depends on gets another run.
-4. **Land.** A run whose report says `acceptance: pass` and whose review finds no defect is queued with no
+   (b) **Review it as code**, with the `wow-patch-review` skill: does the change follow from the traced cause,
+   does it fix that cause or only the symptom the check reads, which paths it misses. Each finding is
+   `path:line`, the failure it causes, and the fix.
+   (c) **Check the run tested the problem**: the staged state reaches the case the change handles (a case no
+   real character or bot can be in is a staging defect, not a code result); the cited lines exist in the
+   slice's raw logs; the result moves the item's Done-when, checked against something the change did not
+   compute (a DB2 row, the saved zone, the source addon's answer, the previous run's baseline).
+   (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
+   wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
+   and committed on the slice branch in this session, and the new tip is reviewed.
+4. **Land.** A run whose report says `acceptance: pass` and whose review's verdict is solved is queued with no
    question: `roadmap queue add N --sha <reviewed tip>`. Otherwise the review goes to the user as text, then one
    AskUserQuestion naming `item N` that lists the findings by `path:line`, options `Approve…` / `Hold` /
    `Re-run`; `queue add` on `Approve…`. A head not named `i<N>` names its branch: `--kind slice --branch
@@ -74,9 +75,11 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    **The slice's stack** comes back held and stays held through the review and the landing (the held-stack
    rules: `docs/dev-stacks.md`). On `Hold`, rename the branch `hold/<name>` and reap the stack
    (`./stack.sh rm <slice> --keep-branch`).
-5. **Re-run.** A failed run is debugged here first, by the cheapest route (offline harness, a DB/DB2 query,
-   reading the source); the next Agent call is made only for what that cannot answer, and its prompt cites what
-   the previous run's report showed.
+5. **Re-run.** A not-solved verdict is debugged here first: the code path, the DB/DB2 rows, the offline
+   harness. Another Agent call is made only for a question that needs a running server. Its prompt - and a
+   re-run put to the user - names the code finding or hypothesis it tests, what this session's debugging
+   showed, and why the staging reaches the case. No re-run repeats a staging to watch for a cause nobody has
+   traced.
 6. **`verifying`** (status-line `verify:N`, or the `verify: #N has an auto plan` line `framework promote --item N`,
    `record --lifecycle delivered` or `done` prints - any move to delivered sends an item whose plan is `auto` here):
    after a promote, the live watch first; then run `roadmap vplan show N` yourself and record it:

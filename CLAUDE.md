@@ -26,7 +26,9 @@ Main CLIs: `tools/{roadmap/roadmap,traps/traps,status/status,usage/usage,observe
 ## Roadmap records
 
 - **A roadmap record states facts and decisions in neutral words** (`scope = X; acceptance = Y`): never a
-  user quote, a `verbatim` attribution, a `(Recommended)` label, or who picked a model or route.
+  user quote, a `verbatim` attribution, a `(Recommended)` label, or who picked a model or route. An entry is
+  `decided:` only when the user chose it in this session; a session's own design or hypothesis is `proposed:`
+  and is re-checked against the code before a run relies on it.
 
 ## Item work and cost
 
@@ -44,9 +46,9 @@ Concise writing never limits how much code a review or a fix reads.
 - **Every `wow_*` Agent call names its item**: exactly one `item N`/`#N` in the description.
 - **The Agent prompt is the run's task**: the cause or code path, the observable, a `## Staging` block, the
   time budget. Nothing is stored as a brief.
-- **The session that ran it reviews it**: the branch's C++ and SQL as code, then the report's claims against
-  the slice's raw logs (the `wow-roadmap` skill). A failed run is debugged in this session before the next
-  Agent call.
+- **The session that ran it reviews it** as its critical reviewer: whether the branch's C++ and SQL make
+  sense and fix the problem, then the report's claims against the slice's raw logs (the `wow-roadmap` skill).
+  A failed run is debugged in this session before the next Agent call.
 - **Up to 3 slices active at once** (each holds a datadir and three containers).
 - **One item per main session**: when an item lands, say the session should end; the roadmap record is the
   hand-off.

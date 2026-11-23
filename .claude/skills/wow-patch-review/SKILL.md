@@ -16,11 +16,11 @@ not run a stack. The diff is `git -C trinitycore diff bots...slice/<name>` (`--n
 list). A check that needs a *running* server is a `wow_slice` job.
 
 **After.** A review that passes ends in the merge queue, not a manual integrate: the landing step of the
-`wow-roadmap` skill (queued directly on `acceptance: pass` with no finding; otherwise the user's
+`wow-roadmap` skill (queued directly on `acceptance: pass` with a solved verdict; otherwise the user's
 AskUserQuestion naming `item N`, `Approve…` / `Hold` / `Re-run`). `roadmap queue add N --sha <the reviewed tip>`
 records it (the CLI refuses it unless the tip still equals that SHA), and `tools/queue/drain` replays, builds,
-promotes, watches and verifies it under the landing lock. A failing review is not enqueued; debug it and run
-again.
+promotes, watches and verifies it under the landing lock. A failing review is not enqueued; it is debugged in
+this session (the `wow-roadmap` skill, step 5).
 
 ### Correctness (every review)
 
