@@ -48,9 +48,9 @@ when knows(85222) and ready(85222) and power(9) >= 5 and count(party_members, hp
 # Eternal Flame (Herald of the Sun) / Word of Glory at 5 Holy Power on the hurt member.
 when knows(156322) and ready(156322) and power(9) >= 5 and target_projected_hp_pct < 95 -> cast 156322 party_member
 when knows(85673) and ready(85673) and power(9) >= 5 and target_projected_hp_pct < 95 -> cast 85673 party_member
-# Divine Toll: heal-only minor cooldown, on a party member when 3+ members are hurt (item 1118: no Holy Prism 114165
+# Divine Toll (Herald of the Sun; under Lightsmith, Holy Armaments takes the Divine Toll button, item 1117): heal-only minor cooldown, on a party member when 3+ members are hurt (item 1118: no Holy Prism 114165
 # row, the 12.1.5 Holy build has no Holy Prism).
-when knows(375576) and ready(375576) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 375576 party_member
+when not knows(432459) and knows(375576) and ready(375576) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 375576 party_member
 when knows(304971) and ready(304971) and in_combat and count(party_members, hp_pct < 90) >= 3 and target_projected_hp_pct < 90 -> cast 304971 party_member
 # Flash of Light on an Infusion of Light proc (54149).
 when knows(19750) and ready(19750) and has_aura(54149) and target_projected_hp_pct < 95 -> cast 19750 party_member
@@ -71,6 +71,13 @@ when knows(82326) and ready(82326) and in_combat and self_mana_pct >= 40 and tar
 when knows(19750) and ready(19750) and in_combat and target_projected_hp_pct < 90 -> cast 19750 party_member
 # step 10: 53563 Beacon of Light, on the tank only and recast only while the tank lacks it.
 when knows(53563) and self_level >= 16 and ready(53563) and any(party_members, role == tank and not has_aura(53563)) -> cast 53563 first(party_members, role == tank and not has_aura(53563))
+# Item 1117: Holy Armaments (Lightsmith), whenever ready in combat (2 shared charges, 60 s), above the damage rows. The
+# talent teaches Holy Bulwark 432459; after a Holy Bulwark the Holy Armament Override 432478 turns the button into Sacred
+# Weapon 432472 until a Sacred Weapon turns it back, so the rows cast 432459 and the engine casts what the button casts
+# now (ready() reads the same override). Holy Bulwark on the tank; Sacred Weapon on a damage member, else the paladin.
+when knows(432459) and ready(432459) and in_combat and not has_aura(432478) and group_tank -> cast 432459 group_tank
+when knows(432459) and ready(432459) and in_combat and has_aura(432478) and any(party_members, role == damage) -> cast 432459 first(party_members, role == damage)
+when knows(432459) and ready(432459) and in_combat and has_aura(432478) -> cast 432459 self
 # Damage while no member is below 85 percent: Shield of the Righteous (it returns mana: item 1129) at 5 Holy Power (415091 is Holy's override of 53600).
 when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 85 -> cast 415091 victim
 when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 85 -> cast 53600 victim
