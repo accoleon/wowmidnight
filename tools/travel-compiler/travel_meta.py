@@ -143,6 +143,10 @@ def load_overlay(path):
             errors.append(f"{where}: {r.get('op')} needs a row string")
         if r.get("op") in ("drop", "replace") and not isinstance(r.get("expect"), str):
             errors.append(f"{where}: {r.get('op')} needs `expect` (sha256 of the normalized original row text)")
+        for zk in ("src_z", "dst_z"):
+            if zk in r and (isinstance(r[zk], bool) or not isinstance(r[zk], (int, float))
+                            or r.get("op") not in ("replace", "add")):
+                errors.append(f"{where}: {zk} must be a number on a replace/add row")
         if not isinstance(r.get("reason"), str) or not r.get("reason"):
             errors.append(f"{where}: missing reason")
         r["_where"] = where

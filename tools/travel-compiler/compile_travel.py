@@ -575,6 +575,8 @@ def apply_overlay(edges, aliases, overlay, applied, errors):
             if not new:
                 errors.append(f"{where}: row yields no edge")
                 continue
+            for e in new:                   # item 1150: the floor heights an overlay row pins (NULL = unknown)
+                e.src_z, e.dst_z = r.get("src_z"), r.get("dst_z")
         if op in ("drop", "replace"):
             ids = {id(h) for h in hits}
             pos = next(i for i, e in enumerate(edges) if id(e) in ids)
@@ -700,7 +702,7 @@ def compile_edges(edges, gates, used, resolver, matcher, cg):
         basis[m.basis] += 1
         row = Row(kind=kind, src=S, dst=dst, two_way=two_way, faction=e.faction, gate=g,
                   ref_type=m.ref_type, ref_id=m.ref_id, spell=e.spell if e.spell else spell,
-                  cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text)
+                  cost=e.cost, title=e.title, src_line=e.src_line, key_text=e.text, src_z=e.src_z, dst_z=e.dst_z)
         if m.gossip:
             row.gossip_menu_id, row.gossip_option_id = m.gossip
         annotate_ends(row, resolver, e.src, None if (dst_unknown or m.dst) else e.dst)

@@ -632,6 +632,22 @@ def test_overlay_drop_replace_and_stale_target(tmp_path):
     assert errs and "not a compiled row" in errs[0]
 
 
+def test_overlay_add_carries_src_z_and_dst_z(tmp_path):
+    """Item 1150: a same-map two-floor portal pins its floors' heights; a non-number or a drop row is refused."""
+    edges, _ = _edges()
+    new_row = "Stormwind City/0 49.74,10.67 -to- Stormwind City/0 49.80,10.70 {mode:PORTAL}"
+    ov = _row(op="add", row=new_row, target="data_transit.lua:99", expect=None, src_z=29.3, dst_z=48.3)
+    ok, err = M.load_overlay(_write_overlay(tmp_path, [ov]))
+    assert not err
+    applied, errs = [], []
+    out = CT.apply_overlay(list(edges), {}, ok, applied, errs)
+    assert not errs and (out[-1].src_z, out[-1].dst_z) == (29.3, 48.3) and out[0].src_z is None
+    _, err = M.load_overlay(_write_overlay(tmp_path, [dict(ov, dst_z="high")]))
+    assert any("dst_z must be a number" in e for e in err)
+    _, err = M.load_overlay(_write_overlay(tmp_path, [_row(src_z=1.0)]))
+    assert any("src_z must be a number" in e for e in err)
+
+
 def test_gap_classes():
     assert M.gap_class("Use your Mole Machine and select X", "", "", None) == "mole-machine"
     assert M.gap_class("", "Stormwind", "", 265225) == "mole-machine"

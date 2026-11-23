@@ -58,7 +58,8 @@ finding. Findings go to `defects.tsv`, the "Defects" section of `report.md`, and
   file; `--repin` rewrites the pin (a deliberate refresh). `--no-pin` skips it (fixtures only).
 - **Overlay** `overlay.jsonl`, rows per `docs/librover-port.md` section 5 plus `expect` = sha256 of the normalized original
   row text (required for `drop`/`replace`; compute with `travel_meta.text_hash`). `target` is `<D-file>:<line>` of a
-  compiled row (`add` takes a new row string; its src_line is `overlay:<n>`). `replace`/`add` cover DSL files only. Exit 1 on a
+  compiled row (`add` takes a new row string; its src_line is `overlay:<n>`). `replace`/`add` cover DSL files only; an optional numeric `src_z` / `dst_z` on them sets the emitted row's z (a
+  same-map portal between two floors of one UiMap: without z the executor compares in 2D and cannot tell the floors apart). Exit 1 on a
   missing `reason`, a duplicate `id` or a stale target (text hash differs / line absent). Applied rows are listed in
   `report.md`.
 - **Gap classes**: `dropped.tsv` has a `gap_class` column (after `reason`); `report.md` has "World-DB gaps by class".
