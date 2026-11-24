@@ -10,8 +10,9 @@ Each script documents itself: run it with `--help` (or `--check` / `--dry-run`) 
 flags here.
 
 **One command for a client patch / core update: `tools/selfupdate/selfupdate [--dry-run] [--stop-live]`** -
-one `ok|skip|do|stop` line per step, safe to re-run: fetch upstream -> client refresh -> core gate ->
-wowdb2 tables -> extractor image -> extract -> `stack.sh template --client-only`. When an extract is due
+one `ok|skip|do|stop` line per step, safe to re-run: fetch upstream -> client refresh (the full refresh on a
+new build; an addon-only refresh when only the Steam client's addons differ) -> core gate -> wowdb2 tables ->
+extractor image -> extract -> `stack.sh template --client-only` (the same addon rule for the template). When an extract is due
 the core gate stops (exit 3) until `origin/master` knows the client build (a `build_info` row) and `bots`
 sits on `origin/master`; the bots rebase is `framework/work.sh rebase` in the main checkout (no slice, no
 roadmap item), then re-run. The tables step regenerates `dev-tools/wowdb2/tables.py` from `bots`' own
@@ -92,6 +93,7 @@ copy, because CascLib opens `.build.info` `O_RDWR` (a `:ro` mount fails with `FI
 ./update-client.sh --check          # live vs ./client build + addon drift, data/BUILD, the client-template build,
                                     # WowTestHarness Interface, wowdb2 tables; changes nothing
 ./update-client.sh --test           # reflink Data/ + AddOns/ + Wow.exe, smoke-test CASC
+./update-client.sh --addons-only    # same build: refresh only _retail_/Interface/AddOns/ from the Steam client
 ./extract-client-data.sh --help     # skip when data/BUILD == the client build; else a new data-<build>, extract, dedupe
 ./stack.sh template --client-only   # refresh only the client template (reflink; skip when the build matches)
 ```
@@ -106,6 +108,11 @@ unchanged 125 GB shared with the live client.
 cloned from). The test addon `WowTestHarness` is **per-slice** (`stack.sh install_client_addons` /
 `./client.sh <slice> addon install`; the `wow-client-slice` skill), never in `./client`. Other `_retail_/`
 customisations (`Burralis Game Launcher.exe`, `login.txt`, `WTF/`) stay untouched.
+
+An addon change without a client patch is caught by `selfupdate`: step 1 compares `./client`'s AddOns tree
+with the Steam client's (path, size, mtime) and runs `update-client.sh --addons-only`; step 6 compares
+`stacks/client-template/client`'s with `./client`'s and refreshes only the template's addons. Neither takes a
+version or stops live.
 
 ### Extraction rules
 

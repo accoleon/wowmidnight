@@ -293,9 +293,9 @@ snapshot_client_template() {
 }
 
 # template --client-only (item 534): refresh stacks/client-template/client from ./client by reflink and
-# (an unchanged build still refreshes just the AddOns tree when it differs from ./client's; REVISION gets a note=)
-# nothing else - no DB re-clone, no live quiesce, the Wine prefix untouched. Idempotent: skipped when the
-# template's build equals ./client's (the build is read from .build.info; REVISION records it as build=).
+# nothing else - no DB re-clone, no live quiesce, the Wine prefix untouched. Idempotent: when the template's
+# build equals ./client's (the build is read from .build.info; REVISION records it as build=) only the AddOns
+# tree is compared, refreshed when it differs (REVISION gets a note=) and otherwise skipped.
 refresh_client_template_only() {
     local force="${1:-0}" src_build tmpl_build before after
     [ -d "$CLIENT_SRC/_retail_" ] || die "no game client at $CLIENT_SRC (run ./update-client.sh)"
