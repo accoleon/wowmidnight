@@ -154,6 +154,13 @@ several leave it NULL (`conditions_ambiguous`) for the engine's nearest-of-entri
 How each row went is `use_bound` in `routes.jsonl`; the compile prints the counts and
 `summary.json` carries them (`use_bound`).
 
+**An id-less `click <name>` can mean a spellclick creature.** With `--db`, after the nearest-spawn pass, a row
+whose name has no selectable gameobject (`gameobject_template_addon.flags & 0x10` clear) spawned within
+`CLICK_NAME_SPAWN_RADIUS` of its point, and a spawned creature of that name within the same radius that has
+npcflag SPELLCLICK and an `npc_spellclick_spells` row, compiles as a `talk` row on that creature, as
+`clicknpc <name>##<entry>` does (`in_vehicle` when it boards). A selectable object near the point wins. A click row
+left on a not-selectable object falls back to the `objective` row. The compile prints each changed row.
+
 **`click <gameobject>##<id>` is carried as its own step.** The
 parser maps `click` to the `click` action (`talk|speak|clicknpc` stay the creature
 form) and emits `gameobject_id`, the `bot_guide_step` column the runtime reads

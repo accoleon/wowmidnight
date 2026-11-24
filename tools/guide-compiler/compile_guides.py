@@ -1703,6 +1703,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             gameobject_name = None
             gameobject_ids = None
             click_cands = None
+            click_name = None
             if action == "click":
                 gameobject_id, found = resolve_click_object(go_index, name, hash_id)
                 gameobject_name = name
@@ -1719,6 +1720,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                             go_index, by_name, collect_fix[0].get(pair[0]) if (pair and collect_fix) else None)
                         if gameobject_id is not None or pair:
                             gameobject_name = (name or "").rstrip("+ ") if pair else by_name.rstrip("+ ")
+                        click_name = (by_name.rstrip("+ "), cands)
                         if gameobject_id is None and found == "unspawned":
                             stats["click_name_unspawned"] += 1
                         elif gameobject_id is None and cands:
@@ -1924,6 +1926,11 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                                          "point": coords or block_coords, "drops": would_drop}
             elif would_drop:
                 continue
+            if click_name and action in ("click", "objective") and (coords or block_coords or block_q_goto):
+                # Item 1163: an id-less click by name may mean a spellclick creature of that name
+                # (resolve_click_spellclick_creatures, once the world points exist).
+                rec["_click_name"] = {"name": click_name[0].split("|")[0].strip().rstrip("+ "), "cands": list(click_name[1]), "point": coords or block_coords or block_q_goto,
+                                      "drops": False}
             if qid is None and verb not in ("accept", "turnin", "turn-in") and not bound:
                 # Item 505: `|q 60917` with no objective index still names the quest. Filled
                 # only on a row that is kept anyway, so no row appears or disappears.
@@ -6309,6 +6316,109 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
     return None if failed else counts
 
 
+GO_FLAG_NOT_SELECTABLE = 0x10
+UNIT_NPC_FLAG_SPELLCLICK = 0x1000000
+CLICK_SPELLCLICK_ROWS = []      # (guide, step order, line, creature entry, distance) of every click row turned into a spellclick talk
+CLICK_UNSELECTABLE_ROWS = []    # (guide, step order, line, gameobject entry) of every click row left on a not-selectable object, demoted
+
+
+def load_click_name_facts(db_cmd, go_entries, names):
+    """`({gameobject entry: gameobject_template_addon.flags}, {lower name: [spellclick creature entries]})`, or None.
+
+    A spellclick creature is a `creature_template` with npcflag UNIT_NPC_FLAG_SPELLCLICK and an
+    `npc_spellclick_spells` row.
+    """
+    flags, creatures = {}, defaultdict(list)
+    for chunk in _chunks(sorted(go_entries)):
+        rows = _db_rows(db_cmd, "SELECT entry, flags FROM gameobject_template_addon WHERE entry IN (%s);"
+                        % ",".join(map(str, chunk)), 2)
+        if rows is None:
+            return None
+        flags.update({int(a): int(b) for a, b in rows if a.strip().isdigit() and b.strip().lstrip("-").isdigit()})
+    for chunk in _chunks(sorted(names)):
+        rows = _db_rows(db_cmd, "SELECT DISTINCT t.entry, LOWER(t.name) FROM creature_template t "
+                        "JOIN npc_spellclick_spells s ON s.npc_entry = t.entry WHERE t.npcflag & %d "
+                        "AND LOWER(t.name) IN (%s);" % (UNIT_NPC_FLAG_SPELLCLICK, ",".join(sql_literal(n.lower(), mode="quote") for n in chunk)), 2)
+        if rows is None:
+            return None
+        for a, n in rows:
+            if a.strip().isdigit():
+                creatures[n.strip()].append(int(a))
+    return flags, dict(creatures)
+
+
+def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides, db_cmd, vehicle_npcs=None):
+    """Item 1163: an id-less `click <name>` row whose name has no selectable gameobject near its point, and a
+    spellclick creature near it, becomes a `talk` row on that creature, as a `clicknpc <name>##<entry>` line
+    compiles (the runtime spell-clicks it; `in_vehicle` when `clicknpc_boards_vehicle`).
+
+    The point is the row's own, else its block's, located like any row's; "near" is CLICK_NAME_SPAWN_RADIUS on the
+    point's map. A selectable gameobject (gameobject_template_addon.flags & GO_FLAG_NOT_SELECTABLE == 0) near
+    the point wins and the row stays a click. A row that stays a click on a not-selectable gameobject is never
+    a click target: it falls back to the `objective` row it was before the click existed (dropped when it carried no
+    quest, npc or point). Returns the outcome counts, or None when a query failed (the rows stay as they are).
+    """
+    marked = [r for r in records if "_click_name" in r]
+    counts = Counter()
+    if not marked:
+        return counts
+    go_entries = {e for r in marked for e in r["_click_name"]["cands"]}
+    names = {r["_click_name"]["name"].lower() for r in marked}
+    facts = load_click_name_facts(db_cmd, go_entries, names) if db_cmd else None
+    spawns = world_points(db_cmd, "gameobject", sorted(go_entries)) if facts else None
+    creature_ids = sorted({e for v in facts[1].values() for e in v}) if facts else []
+    cspawns = world_points(db_cmd, "creature", creature_ids) if facts else None
+    if facts is None or spawns is None or cspawns is None:
+        for r in marked:
+            r.pop("_click_name")
+        return None
+    flags, by_name = facts
+    selectable = lambda e: not (flags.get(e, 0) & GO_FLAG_NOT_SELECTABLE)
+    drop = []
+    for r in marked:
+        pend = r.pop("_click_name")
+        probe = dict(r, coords=pend["point"], loc_source=None)
+        probe.pop("map_id", None)
+        locate_records([probe], uimap_index, librover, overrides)
+        where = (probe.get("map_id"), probe.get("world_x"), probe.get("world_y"))
+        near = lambda sp: (nearest_on_map(sp, *where) if None not in where else None)
+        within = lambda d: d is not None and d <= CLICK_NAME_SPAWN_RADIUS
+        if any(selectable(e) and within(near(spawns.get(e, ()))) for e in pend["cands"]):
+            counts["selectable_object"] += 1
+            continue
+        best = None
+        for e in sorted(by_name.get(pend["name"].lower(), ())):
+            d = near(cspawns.get(e, ()))
+            if within(d) and (best is None or d < best[0]):
+                best = (d, e)
+        if best is not None:
+            r["action"] = "talk"
+            r["npc_id"], r["npc_name"] = best[1], split_zygor_name(pend["name"])[0] or pend["name"]
+            r["gameobject_id"] = None
+            r.pop("gameobject_name", None)
+            r.pop("gameobject_ids", None)
+            if r.get("coords") is None:
+                r["coords"] = pend["point"]
+                locate_records([r], uimap_index, librover, overrides)
+            if not r.get("in_vehicle") and clicknpc_boards_vehicle(best[1], vehicle_npcs):
+                r["in_vehicle"] = 1
+            counts["spellclick_creature"] += 1
+            CLICK_SPELLCLICK_ROWS.append((r["guide"], r["order"], r["raw"], best[1], round(best[0], 1)))
+        elif r["action"] == "click" and r.get("gameobject_id") and not selectable(r["gameobject_id"]):
+            CLICK_UNSELECTABLE_ROWS.append((r["guide"], r["order"], r["raw"], r["gameobject_id"]))
+            r["action"] = "objective"
+            r["gameobject_id"] = None
+            r.pop("gameobject_name", None)
+            r.pop("gameobject_ids", None)
+            counts["unselectable_object"] += 1
+            if not (r.get("quest_id") or r.get("npc_id")):
+                drop.append(r)
+    if drop:
+        gone = {id(r) for r in drop}
+        records[:] = [r for r in records if id(r) not in gone]
+    return counts
+
+
 ITEM_TRIGGER_ON_USE = 0         # ItemEffect.TriggerType ITEM_SPELLTRIGGER_ON_USE
 CONDITION_SOURCE_SPELL_IMPLICIT_TARGET = 13
 CONDITION_OBJECT_ENTRY_GUID = 31
@@ -6742,6 +6852,21 @@ def apply_locations(args, records, uimap_index):
         print("click name nearest-spawn pass: a --db query failed, the rows stay unresolved", file=sys.stderr)
     else:
         print("id-less click rows by nearest spawn: " + ", ".join(f"{k}={click[k]}" for k in ("resolved", "unresolved")))
+    # Item 1163: an id-less click by name that means a spellclick creature (no selectable object of the name near it).
+    sc_db = args.db if getattr(args, "db_given", False) else None
+    sc = resolve_click_spellclick_creatures(
+        records, uimap_index, librover, overrides, sc_db,
+        load_vehicle_npcs(sc_db, args.dbc) if sc_db and any("_click_name" in r for r in records) else None)
+    if sc is None:
+        if sc_db:
+            print("click spellclick-creature pass: a --db query failed, the rows stay clicks", file=sys.stderr)
+    else:
+        print("id-less click rows by spellclick creature: " + ", ".join(
+            f"{k}={sc[k]}" for k in ("spellclick_creature", "selectable_object", "unselectable_object")))
+        for row in CLICK_SPELLCLICK_ROWS:
+            print("  click -> spellclick talk: %s | step %s | %s | npc %s | %s yd" % row)
+        for row in CLICK_UNSELECTABLE_ROWS:
+            print("  click on a not-selectable object -> objective: %s | step %s | %s | object %s" % row)
     unlocated, inherited, open_steps = inherit_locations(records)
     fallback = Counter()
     if getattr(args, "db_given", False):
