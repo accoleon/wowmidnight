@@ -59,10 +59,10 @@ export function parseInspect(text) {
 
 export const INSPECT_FORMAT = "{{.Name}}|{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}|{{.Id}}";
 
-/// systemd-coredump's journal MESSAGE_ID (SD_MESSAGE_COREDUMP); core_pattern pipes every core to it.
 /** Seconds the post-promotion watch lasts after readiness (watchLive default and the promotion-watch CLI default). */
 export const DEFAULT_WATCH_SEC = 45;
 
+/// systemd-coredump's journal MESSAGE_ID (SD_MESSAGE_COREDUMP); core_pattern pipes every core to it.
 export const COREDUMP_MESSAGE_ID = "fc2e22bc6ee647b6b90729ab34a250b1";
 const CORE_FIELDS = "COREDUMP_CGROUP,COREDUMP_UNIT,COREDUMP_PID,COREDUMP_TID,COREDUMP_SIGNAL_NAME,COREDUMP_SIGNAL,COREDUMP_TIMESTAMP,COREDUMP_COMM";
 
