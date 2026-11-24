@@ -127,7 +127,7 @@ case the session-start reaper cannot see - is gone before the next slice needs t
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
 the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
 leftover is visible instead of silently holding a datadir, three containers and a builder. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
-`held (awaiting review)` with its reason: the sweeps skip it until the merge queue has landed its branch (the queue's latest row for it is `landed` and its commits are in `bots`, or the branch is in `refs/promoted/bots`); while a landing holds the landing lock the sweeps skip every stack, and `rm` keeps a branch that is in `bots` unless given `--drop-branch` (once landed, the next
+`held (awaiting review)` with its reason: the sweeps skip it until its work has landed (the branch is in `refs/promoted/bots`; or the queue's latest row for the branch is `landed` and its commits are in `bots`; or its hold reason names `item N`, that item is `delivered`, `verifying`, `auto-verify-failed` or `verified`, and the branch has at least one commit and all of its commits are in the promoted revision); while a landing holds the landing lock the sweeps skip every stack, and `rm` keeps a branch that is in `bots` unless given `--drop-branch` (once landed, the next
 sweep reaps it, whatever its age); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
 drops the hold without reaping.
 
@@ -595,7 +595,7 @@ this container's own:
 * **No automatic stop of a run**: an Agent run ends when it reports or its session stops it. `stack.sh new`
   records the pid and start time of the Claude Code session it runs under in `<stack>/.run` (a background
   daemon or pty host above the session is skipped, never recorded), and the stale sweeps keep a stack while
-  that session lives, except a held stack whose branch the merge queue has landed, which is reaped regardless.
+  that session lives, except a held stack whose work has landed (its branch, or the item named in its hold reason through another branch), which is reaped regardless.
 * **A fresh slice's cloned `characters` DB carries the compiled guides**, and `stack.sh new` refreshes
   them *before* the first boot (checksum-compared against the live DB), so the slice boots once.
 

@@ -1632,29 +1632,63 @@ queue_rows() {
     fi
     printf '%s' "$QUEUE_ROWS"
 }
+# item_rows - the roadmap's `ids --part all` rows (`num<TAB>lifecycle<TAB>P..`), read once per sweep; empty when
+# the roadmap read fails.
+ITEM_ROWS=""; ITEM_ROWS_READ=0
+item_rows() {
+    if [ "$ITEM_ROWS_READ" = 0 ]; then
+        local -a rcmd; read -ra rcmd <<<"${WOW_ROADMAP_CMD:-$ROOT/tools/roadmap/roadmap}"
+        ITEM_ROWS="$("${rcmd[@]}" ids --part all 2>/dev/null)" || ITEM_ROWS=""
+        ITEM_ROWS_READ=1
+    fi
+    printf '%s' "$ITEM_ROWS"
+}
 
 # ---------------------------------------------------------------------------
 # The hold marker (roadmap item 430): `hold <name> [reason]` writes <dir>/.hold so the sweeps leave
 # the stack for the orchestrator to review. `release` drops the marker; an explicit `rm <name>` reaps
 # the stack and the marker with it.
 is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
-# held_landed <stack-dir> - the merge queue landed the held stack's branch, so the hold has nothing left to
-# protect: the branch is an ancestor of the promoted revision, or the queue's latest row for the branch is
-# `landed` and the branch has no commit left outside `bots` (by patch-id). A commit in `bots` alone proves
-# nothing: the queue replays a batch onto `bots` before the promote and resets it when the live watch fails.
-# An unreadable queue means not landed.
+# held_landed <stack-dir> - the held stack's work has landed, so the hold has nothing left to protect. Three
+# proofs, tried in order; the one that applied is left in HELD_LANDED_WHY:
+#   1. the branch is an ancestor of the promoted revision;
+#   2. the merge queue's latest row for the branch is `landed` and the branch has no commit left outside `bots`
+#      (by patch-id). A commit in `bots` alone proves nothing: the queue replays a batch onto `bots` before the
+#      promote and resets it when the live watch fails;
+#   3. the hold reason names `item N`, the roadmap lists N as delivered, verifying, auto-verify-failed or
+#      verified (a failed live watch moves the item back to in-progress), and every commit of the branch is in
+#      the promoted revision (`bots` when that ref is absent) by patch-id, with at least one commit of its own.
+#      This covers an item that landed through another branch; a branch with no commit of its own stays held.
+# An unreadable queue or roadmap proves nothing.
+HELD_LANDED_WHY=""
 held_landed() {
-    local br state; br="$(git -C "$1/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+    local br state item lc up cherry; br="$(git -C "$1/tree" rev-parse --abbrev-ref HEAD 2>/dev/null)" || return 1
+    HELD_LANDED_WHY=""
     case "$br" in slice/*|hold/*) ;; *) return 1 ;; esac
     git -C "$1/tree" rev-parse -q --verify refs/heads/bots >/dev/null || return 1
     if git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null \
             && git -C "$1/tree" merge-base --is-ancestor "$br" "$PROMOTED_REF" 2>/dev/null; then
+        HELD_LANDED_WHY="its branch is in the promoted revision"
         return 0
     fi
     queue_rows >/dev/null   # fills the cache in this shell: a pipeline or $(...) would fill a subshell's copy
-    state="$(printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || return 1
-    [ "$state" = landed ] || return 1
-    ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'
+    state="$(printf '%s' "$QUEUE_ROWS" | python3 "$ROOT/tools/stack/parse.py" queue-state --branch "$br" 2>/dev/null)" || state=""
+    if [ "$state" = landed ] && ! git -C "$1/tree" cherry bots "$br" 2>/dev/null | grep -q '^+'; then
+        HELD_LANDED_WHY="the merge queue landed its branch and its commits are in bots"
+        return 0
+    fi
+    item="$(sed -n '2p' "$1/.hold" 2>/dev/null | sed -n 's/^item \([0-9][0-9]*\)\b.*/\1/p')"
+    [ -n "$item" ] || return 1
+    item_rows >/dev/null    # fills the cache in this shell, as queue_rows does
+    lc="$(printf '%s' "$ITEM_ROWS" | python3 "$ROOT/tools/stack/parse.py" item-lifecycle --item "$item" 2>/dev/null)" || return 1
+    case "$lc" in delivered|verifying|auto-verify-failed|verified) ;; *) return 1 ;; esac
+    up=bots
+    git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null && up="$PROMOTED_REF"
+    cherry="$(git -C "$1/tree" cherry "$up" "$br" 2>/dev/null)" || return 1
+    ! printf '%s\n' "$cherry" | grep -q '^+' || return 1
+    printf '%s\n' "$cherry" | grep -q '^-' || return 1
+    HELD_LANDED_WHY="item $item is $lc and its commits are in the promoted revision"
+    return 0
 }
 # The /proc root the session identity reads (a test points STACK_PROC_ROOT at a fake tree).
 PROC_ROOT="${STACK_PROC_ROOT:-/proc}"
@@ -1704,8 +1738,9 @@ hold_reason() { sed -n '2p' "$(stack_dir "$1")/.hold" 2>/dev/null; }
 # next slice needs the host). `new` writes the creation time into the stack's README, so this is the
 # same datum `list` prints. A stack whose creating run is alive (`.run`) or with bots online is somebody's live
 # run - it is reported and skipped, never destroyed; a held stack is the
-# orchestrator's to review - skipped too (roadmap item 430), until its branch has landed in `bots` (item 664).
-# A held stack whose branch has landed is reaped at any age and without the creating-run guard: the merge
+# orchestrator's to review - skipped too, until held_landed proves its work landed (its branch, or the item
+# named in its hold reason through another branch).
+# A held stack whose work has landed is reaped at any age and without the creating-run guard: the merge
 # queue never reaps the stack it lands, and the session that created it may live for hours. The bots-online,
 # recent-start, released and dirty-worktree guards still apply.
 reap_stale_stacks() {
@@ -1717,7 +1752,7 @@ reap_stale_stacks() {
         info "stale sweep skipped: a landing is in progress ($(landing_holder_text)) - a stack's branch is not judged landed until it ends"
         return 0
     fi
-    QUEUE_ROWS_READ=0
+    QUEUE_ROWS_READ=0; ITEM_ROWS_READ=0
     shopt -s nullglob; local sdirs=("$ACTIVE"/*/); shopt -u nullglob
     local d n created cs age_h reaped=0 kept=0 held=0 online started ss landed
     for d in "${sdirs[@]}"; do
@@ -1731,7 +1766,7 @@ reap_stale_stacks() {
         landed=0; is_held "$n" && held_landed "$d" && landed=1
         [ "$landed" = 0 ] && [ "$age_h" -lt "$stale_h" ] && continue
         if [ "$landed" = 1 ]; then
-            info "'$n' is held but its branch is in bots (landed) - reaping"
+            info "'$n' is held but landed ($HELD_LANDED_WHY) - reaping"
         elif is_held "$n"; then
             info "keeping '$n' held (awaiting review, ${age_h}h old): $(hold_reason "$n") - ./stack.sh release $n, or ./stack.sh rm $n to reap"
             held=$(( held + 1 )); continue

@@ -13,6 +13,8 @@ stdlib only; bash keeps the docker/exec/trap orchestration and calls these for t
                       TABLE ... ADD COLUMN statements that give the target every table and column the source has
   queue-state         stack.sh held_landed: `roadmap queue status --all --json` on stdin and --branch B -> the state
                       of the merge queue's latest row for B (highest id, else the last in the list), or nothing
+  item-lifecycle      stack.sh held_landed: `roadmap ids --part all` (`num<TAB>lifecycle<TAB>P..` rows) on stdin and
+                      --item N -> the item's lifecycle, or nothing when the item is not listed
 
 Integer division truncates toward zero, exactly like bash `$(( a / b ))`.
 """
@@ -105,6 +107,15 @@ def cmd_queue_state(a) -> int:
     return 0
 
 
+def cmd_item_lifecycle(a) -> int:
+    for line in sys.stdin.read().splitlines():
+        f = line.split("\t")
+        if len(f) >= 2 and f[0] == str(a.item):
+            sys.stdout.write(f[1])
+            break
+    return 0
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -130,6 +141,9 @@ def main() -> int:
     q = sub.add_parser("queue-state")
     q.add_argument("--branch", required=True)
     q.set_defaults(fn=cmd_queue_state)
+    i = sub.add_parser("item-lifecycle")
+    i.add_argument("--item", type=int, required=True)
+    i.set_defaults(fn=cmd_item_lifecycle)
     a = p.parse_args()
     return a.fn(a)
 

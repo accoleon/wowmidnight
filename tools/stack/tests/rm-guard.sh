@@ -33,11 +33,16 @@ PATH="$TMP/bin:$PATH"
 ROWS="$TMP/rows.json"; echo '[]' > "$ROWS"
 cat > "$TMP/bin/roadmap-fake" <<'FAKE'
 #!/usr/bin/env bash
+if [ "${1:-}" = ids ]; then   # `ids --part all`: $LIFE holds the rows; a file saying FAIL is an unreadable roadmap
+    [ -f "$LIFE" ] && ! grep -q '^FAIL' "$LIFE" || exit 1
+    cat "$LIFE"; exit 0
+fi
 [ "${1:-}" = queue ] && [ "${2:-}" = status ] || exit 2
 cat "$ROWS"
 FAKE
 chmod +x "$TMP/bin/roadmap-fake"
-export ROWS WOW_ROADMAP_CMD="$TMP/bin/roadmap-fake"
+LIFE="$TMP/life.tsv"
+export ROWS LIFE WOW_ROADMAP_CMD="$TMP/bin/roadmap-fake"
 export WOW_LANDING_LOCK="$TMP/locks/landing.lock"
 mkdir -p "$TMP/locks"
 LOCKPID=""
@@ -172,6 +177,64 @@ echo '[]' > "$ROWS"
 out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true
 [ -d "$TMP/repo/stacks/active/p11" ] && fail "sweep kept a held stack whose branch is an ancestor of the promoted revision"
 ok "held-stack sweep: kept while the lock is held and unless the queue row is landed; promoted ancestry reaps"
+
+# 5f. a held stack whose item landed through another branch: the hold reason names `item N`, the roadmap lists N
+# as delivered/verifying/auto-verify-failed/verified, and every commit of the branch is in the promoted revision
+# by patch-id (at least one commit of its own). Kept otherwise.
+held_item() { # held_item <name> <landed|unlanded> <reason> - mkheld, then the reason and a promoted revision holding the commit
+    local n="$1" t="$TMP/repo/stacks/active/$1/tree"
+    mkheld "$n" "$2"
+    # replay the commit onto bots with another committer date: a different commit with the same patch-id, so the
+    # branch is not an ancestor of the promoted revision
+    git -C "$t" checkout -q bots; git -C "$t" reset -q --hard bots~1
+    GIT_COMMITTER_DATE="2000-01-01T00:00:00" git -C "$t" -c user.email=t@t -c user.name=t cherry-pick "slice/$n" >/dev/null
+    git -C "$t" checkout -q "slice/$n"
+    printf '%s\n%s\n' "$(date -Is)" "$3" > "$TMP/repo/stacks/active/$n/.hold"
+    git -C "$t" update-ref refs/promoted/bots "$(git -C "$t" rev-parse bots)"
+}
+sweep_other() { out="$("$TMP/repo/stack.sh" rm --stale 2 2>&1)" || true; }
+echo '[{"id":1,"num":77,"branch":"slice/other","state":"landed"},{"id":2,"num":77,"branch":"slice/q1","state":"blocked"}]' > "$ROWS"
+for lc in delivered verifying auto-verify-failed verified; do
+    printf '77\t%s\tP1\n' "$lc" > "$LIFE"
+    held_item q1 landed "item 77: held for review"
+    sweep_other
+    [ -d "$TMP/repo/stacks/active/q1" ] && fail "sweep kept a held stack whose item is $lc and commits are promoted: $out"
+    printf '%s' "$out" | grep -q "item 77 is $lc and its commits are in the promoted revision" || fail "reap message names no proof: $out"
+done
+echo '[]' > "$ROWS"
+printf '77\tverified\tP1\n' > "$LIFE"
+held_item q2 landed "item 77: held for review"
+sweep_other
+[ -d "$TMP/repo/stacks/active/q2" ] && fail "sweep kept a held stack with no queue row of its own: $out"
+held_item q3 landed "item 77: held for review"
+t3="$TMP/repo/stacks/active/q3/tree"
+printf 'x\n' > "$t3/extra"; git -C "$t3" add extra; git -C "$t3" -c user.email=t@t -c user.name=t commit -q -m extra
+sweep_other
+[ -d "$TMP/repo/stacks/active/q3" ] || fail "sweep reaped a held stack with an un-landed extra commit: $out"
+rm -rf "$TMP/repo/stacks/active/q3"
+printf '77\tin-progress\tP1\n' > "$LIFE"
+held_item q4 landed "item 77: held for review"
+sweep_other
+[ -d "$TMP/repo/stacks/active/q4" ] || fail "sweep reaped a held stack whose item is in-progress: $out"
+printf '77\tdelivered\tP1\n' > "$LIFE"
+held_item q5 landed "held for review"
+sweep_other
+[ -d "$TMP/repo/stacks/active/q5" ] || fail "sweep reaped a held stack with no item in the hold reason: $out"
+printf 'FAIL\n' > "$LIFE"
+held_item q6 landed "item 77: held for review"
+sweep_other
+[ -d "$TMP/repo/stacks/active/q6" ] || fail "sweep reaped a held stack when the roadmap was unreadable: $out"
+rm -rf "$TMP/repo/stacks/active/q4" "$TMP/repo/stacks/active/q5" "$TMP/repo/stacks/active/q6"
+# a held branch with no commit of its own (at the bots tip, no promoted revision) stays held
+printf '77\tdelivered\tP1\n' > "$LIFE"
+mkheld q7 landed
+t7="$TMP/repo/stacks/active/q7/tree"
+git -C "$t7" checkout -q -B "slice/q7" bots
+printf '%s\nitem 77: diagnostic\n' "$(date -Is)" > "$TMP/repo/stacks/active/q7/.hold"
+sweep_other
+[ -d "$TMP/repo/stacks/active/q7" ] || fail "sweep reaped a held branch with no commit of its own: $out"
+rm -rf "$TMP/repo/stacks/active/q7"
+ok "held-stack sweep: an item delivered through another branch reaps; extra commit, in-progress, no item, unreadable roadmap, empty branch keep"
 
 # 5e. `rm` keeps an in-bots branch while the landing lock is held; --drop-branch still drops; a free lock deletes
 mkslicetree() { # mkslicetree <name> - a worktree of the real TrinityCore repo on slice/<name>, its commit cherry-picked into bots

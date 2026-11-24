@@ -36,6 +36,9 @@ eq sc-none "" "$(printf "$src" | python3 "$P" schema-catchup --target-columns "$
 eq qs-latest "failed" "$(printf '[{"id":1,"branch":"b","state":"landed"},{"id":3,"branch":"b","state":"failed"},{"id":2,"branch":"b","state":"landed"}]' | python3 "$P" queue-state --branch b)"
 eq qs-other "" "$(printf '[{"id":1,"branch":"a","state":"landed"}]' | python3 "$P" queue-state --branch b)"
 eq qs-bad "" "$(printf 'not json' | python3 "$P" queue-state --branch b)"
+eq il-found "delivered" "$(printf '5\tverified\tP1\n77\tdelivered\tP2\n' | python3 "$P" item-lifecycle --item 77)"
+eq il-exact "" "$(printf '777\tdelivered\tP2\n' | python3 "$P" item-lifecycle --item 77)"
+eq il-empty "" "$(printf '' | python3 "$P" item-lifecycle --item 77)"
 eq qs-notlist "" "$(printf '{"branch":"b","state":"landed"}' | python3 "$P" queue-state --branch b)"
 
 # world-port
