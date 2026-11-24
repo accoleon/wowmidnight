@@ -83,10 +83,11 @@ when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 5 
 when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 5 and group_lowest_hp_pct >= 85 -> cast 53600 victim
 # Holy Shock offensively.
 when knows(20473) and ready(20473) and victim and in_combat and group_lowest_hp_pct >= 85 -> cast 20473 victim
-# Judgment on cooldown (Righteous Judgment 414113 drops Consecration at the target).
+# Judgment on cooldown (Righteous Judgment 414113 drops Consecration at the target). With the Hammer of Wrath talent
+# 1241288, Avenging Wrath puts the override 1241410 on the paladin and the Judgment button casts Hammer of Wrath 1241413
+# (Judgment's charge category 1663, no health requirement); this row casts what the button casts now. Holy has no
+# Hammer of Wrath outside Avenging Wrath (24275 is Retribution's and is never known).
 when knows(275773) and ready(275773) and victim and in_combat -> cast 275773 victim
-# Hammer of Wrath: the execute, or any target while Avenging Wrath / Avenging Crusader is up.
-when knows(24275) and ready(24275) and victim and in_combat and ((victim_hp * 100) / victim_max_hp <= 20 or has_aura(31884) or has_aura(216331)) -> cast 24275 victim
 # Shield of the Righteous at 3+.
 when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 85 -> cast 415091 victim
 when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 85 -> cast 53600 victim
