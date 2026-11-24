@@ -127,7 +127,7 @@ case the session-start reaper cannot see - is gone before the next slice needs t
 `./stack.sh list` prints each stack's **age** (the `new` stamp in its README), a **HOLD** column, flags
 the ones older than `STALE_HOURS` (6 by default) and names any orphaned `wow-<slice>-builder`, so a
 leftover is visible instead of silently holding a datadir, three containers and a builder. A **held** stack (`.hold` marker, written by `./stack.sh hold`) is listed as
-`held (awaiting review)` with its reason: the sweeps skip it until its work has landed (the branch is in `refs/promoted/bots`; or the queue's latest row for the branch is `landed` and its commits are in `bots`; or its hold reason names `item N`, that item is `delivered`, `verifying`, `auto-verify-failed` or `verified`, and the branch has at least one commit and all of its commits are in the promoted revision); while a landing holds the landing lock the sweeps skip every stack, and `rm` keeps a branch that is in `bots` unless given `--drop-branch` (once landed, the next
+`held (awaiting review)` with its reason: the sweeps skip it until its work has landed (the branch is in `refs/promoted/bots`; or the queue's latest row for the branch is `landed` and its commits are in `bots`; or its hold reason names `item N`, that item is `verified`, and the branch has at least one commit and all of its commits are in the promoted revision); while a landing holds the landing lock the sweeps skip every stack, and `rm` keeps a branch that is in `bots` unless given `--drop-branch` (once landed, the next
 sweep reaps it, whatever its age); otherwise only the orchestrator's `./stack.sh rm <name>` reaps it - `./stack.sh release <name>`
 drops the hold without reaping.
 

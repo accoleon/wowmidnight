@@ -1655,8 +1655,8 @@ is_held()     { [ -f "$(stack_dir "$1")/.hold" ]; }
 #   2. the merge queue's latest row for the branch is `landed` and the branch has no commit left outside `bots`
 #      (by patch-id). A commit in `bots` alone proves nothing: the queue replays a batch onto `bots` before the
 #      promote and resets it when the live watch fails;
-#   3. the hold reason names `item N`, the roadmap lists N as delivered, verifying, auto-verify-failed or
-#      verified (a failed live watch moves the item back to in-progress), and every commit of the branch is in
+#   3. the hold reason names `item N`, the roadmap lists N as verified (the only end state: a delivered,
+#      verifying or auto-verify-failed item can still go back to rework), and every commit of the branch is in
 #      the promoted revision (`bots` when that ref is absent) by patch-id, with at least one commit of its own.
 #      This covers an item that landed through another branch; a branch with no commit of its own stays held.
 # An unreadable queue or roadmap proves nothing.
@@ -1681,7 +1681,7 @@ held_landed() {
     [ -n "$item" ] || return 1
     item_rows >/dev/null    # fills the cache in this shell, as queue_rows does
     lc="$(printf '%s' "$ITEM_ROWS" | python3 "$ROOT/tools/stack/parse.py" item-lifecycle --item "$item" 2>/dev/null)" || return 1
-    case "$lc" in delivered|verifying|auto-verify-failed|verified) ;; *) return 1 ;; esac
+    [ "$lc" = verified ] || return 1
     up=bots
     git -C "$1/tree" rev-parse -q --verify "$PROMOTED_REF^{commit}" >/dev/null && up="$PROMOTED_REF"
     cherry="$(git -C "$1/tree" cherry "$up" "$br" 2>/dev/null)" || return 1
