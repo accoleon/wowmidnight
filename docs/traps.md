@@ -83,7 +83,7 @@ subsystem you are about to touch, and add one when you find a new class.
 - **After a dockerd kill or restart, bnetserver can hold a dead auth pool.** Both trinitycore services
   carry `restart: always`, but the daemon restarts containers in any order, so bnetserver can reach
   MySQL before it is ready: `[2013] Lost connection to MySQL server` with no `DatabasePool 'auth' opened`
-  after it. Restart it the way AGENTS.md restarts live (the pre-restart check, then the ready+90s watch);
+  after it. Restart it the way AGENTS.md restarts live (the pre-restart check, then the ready+45s watch);
   a good boot prints `Added realm "Trinity"`.
 - **A compose re-stand can race its own container removal** (`container name … is already in use`, held
   by the live container itself). A promote's check can read `bots online: 0` in that window; re-check
