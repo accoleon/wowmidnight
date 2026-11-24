@@ -133,7 +133,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
-import { freemem, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { healthCheck, INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
 
