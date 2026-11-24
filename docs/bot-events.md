@@ -89,6 +89,7 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 | `Pool.login.refused` | `reason` (already_logged_in / no_account_name), `account` - `LoginBot` returned without a login |
 | `Pool.login.failed` | `reason`, `attempt`, `retry_s` - a pool login attempt that produced no player; the pool retries after `retry_s` (the attempt that parks the bot is the park event) |
 | `Pool.logout.logout` | `reason` (step_relog, step_stopped, route_stopped, parked, roster_disabled, over_max, login_failed, shutdown) |
+| `Pool.hold.kept` | `reason` (step_relog, step_stopped, route_stopped) - by bot: the quest controller's queued logout of a bot a GM logged in by name (`.bots login`, held until that bot's next logout) is not performed; the bot stays online and halted where it failed or stopped, its `bot_stopped` row and `Guide.step.failed` as for any bot. The same hold keeps the bot online beyond `Bot.AutoLogin.Max` (no `over_max`) |
 | `Pool.roster.enabled` / `disabled` | `why` (gm_login / gm_logout), `account` - by gm; written only when the roster flag changes (a park writes `park.parked` instead) |
 | `Pool.roster.mode` | `mode` (auto / staged) - by gm (`.bots mode`) |
 | `Pool.roster.created` | `name`, `account`, `race`, `class`, `gender`, `source` (cover / min) - a bot the pool created at startup |
