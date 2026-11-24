@@ -25,6 +25,7 @@ IMG = "trinitycore/trinitycore"
 FAKES = {
     "integrate": '''#!/bin/bash
 echo "integrate $1" >> "$CALLS"
+echo "env-of-integrate WOW_PRUNE=${WOW_PRUNE-unset}" >> "$CALLS"
 git -C "$SRC" checkout -q "$BRANCH" || exit 1
 commits=$(git -C "$SRC" rev-list --reverse "$BRANCH..$1")
 [ -n "$commits" ] || exit 0
@@ -360,6 +361,9 @@ def tsan_batch():
     s.drain()
     expect([s.qstate(n) for n in (1, 2, 3)] == ["landed"] * 3, [s.qstate(n) for n in (1, 2, 3)])
     expect(len(s.lines("tsan gate")) == 1, f"one gate run for the batch: {s.lines('tsan gate')}")
+    envs = s.lines("env-of-integrate")
+    expect(envs and all(e == "env-of-integrate WOW_PRUNE=0" for e in envs), f"integrate must carry WOW_PRUNE=0: {envs}")
+    expect(len(s.lines("prune")) == 1, f"one prune for the batch: {s.lines('prune')}")
     # a batch that changes no shared state runs no gate
     s.item(4, {"d.txt": "d\n"})
     expect(s.add(4).returncode == 0, "add 4")

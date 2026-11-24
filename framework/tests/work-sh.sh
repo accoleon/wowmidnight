@@ -343,6 +343,15 @@ has   "integrate prunes the integrated slice branches" "$OUT" "Pruning the integ
 check "integrate landed the ready commit" "$(git -C "$IN/trinitycore" log --format=%s bots | grep -c '^slice: ready1$')" "1"
 check "integrate skipped the stale branch" "$(git -C "$IN/trinitycore" log --format=%s bots | grep -c '^slice: stale1$' || true)" "0"
 check "integrate skipped the in-flight branch" "$(git -C "$IN/trinitycore" log --format=%s bots | grep -c '^slice: inflight' || true)" "0"
+(   cd "$IN/trinitycore" && git checkout -q -b slice/ready2 bots \
+    && printf 'r2\n' > docs/r2.txt && git add -A && git commit -qm "slice: ready2" && git checkout -q bots )
+WSH_ENV=(WOW_PRUNE=0)
+run wsh "$IN" integrate slice/ready2
+WSH_ENV=()
+check "integrate under WOW_PRUNE=0 -> exit 0" "$RC" "0"
+has   "integrate under WOW_PRUNE=0 still replays" "$OUT" "slice/ready2: replaying 1 commit(s) onto bots"
+hasnt "integrate under WOW_PRUNE=0 does not prune" "$OUT" "Pruning the integrated slice branches"
+has   "integrate under WOW_PRUNE=0 leaves the prune to the drainer" "$OUT" "left to the queue drainer"
 run wsh "$IN" integrate
 check "a second integrate -> exit 0" "$RC" "0"
 has   "a second integrate reports nothing to do" "$OUT" "Nothing to integrate"

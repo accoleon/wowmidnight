@@ -730,26 +730,6 @@ export function cherryRows(runner, upstream, names) {
   });
 }
 
-/** How many `git cherry` calls to overlap. The work is one core per call but the OUTPUT is the branch's
- *  whole divergence buffered in memory (measured 2026-10-02: 4.8 GB for the largest stale branch), so
- *  the bound that matters is memory, not cores. */
-function cherryConcurrency() {
-  const perCall = 6 * 1024 ** 3; // 4.8 GB measured + headroom
-  return Math.max(2, Math.min(8, Math.floor(freemem() / perCall)));
-}
-
-/** Bounded parallel map, results in input order. */
-async function mapPool(items, limit, fn) {
-  const out = new Array(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, async () => {
-      for (let i = next++; i < items.length; i = next++) out[i] = await fn(items[i], i);
-    }),
-  );
-  return out;
-}
-
 export async function integrationSnapshot(runner) {
   const cfg = runner.cfg;
   const head = runner.gitc(["rev-parse", "--abbrev-ref", "HEAD"]);
@@ -1199,11 +1179,10 @@ export async function pruneSnapshot(runner) {
   const names = lines(runner.gitc(["branch", "--list", `${cfg.slicePrefix}*`]).out)
     .map((raw) => raw.replace(/^[*+]\s*/, "").trim())
     .filter(Boolean);
-  // The same `git cherry -v` per branch as `integrationSnapshot`, and the same bounded fan-out (each call
-  // buffers a whole divergence in memory - see `cherryConcurrency`).
-  const cherries = await mapPool(names, cherryConcurrency(), async (name) =>
-    cherriesFrom((await runner.gitcAsync(["cherry", "-v", cfg.branch, name])).out),
-  );
+  // The same verdict as `git cherry -v bots <branch>`, from the cached per-commit patch-ids
+  // `cherryRows` keeps (as `integrationSnapshot` does): a raw `git cherry` re-patch-ids a stale branch's
+  // whole divergence on every call.
+  const cherries = cherryRows(runner, cfg.branch, names).map(cherriesFrom);
 
   const branches = [];
   for (const [i, name] of names.entries()) {
