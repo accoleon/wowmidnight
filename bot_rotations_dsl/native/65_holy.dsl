@@ -92,3 +92,7 @@ when knows(415091) and ready(415091) and victim and in_combat and power(9) >= 3 
 when not knows(415091) and knows(53600) and ready(53600) and victim and in_combat and power(9) >= 3 and group_lowest_hp_pct >= 85 -> cast 53600 victim
 # Consecration by hand only before Righteous Judgment is known.
 when knows(26573) and not knows(414113) and ready(26573) and in_combat and enemies_within(8) >= 1 and not own_aura_up(26573) -> cast 26573
+# Item 1170: the filler for the topped-off window (no member in a heal band, Holy Shock and Judgment recharging, Holy Power
+# below 3). Flash of Light (0.6 percent mana) on the tank grants 1 Holy Power through Tower of Radiance 231642 (energize
+# 88852 on every Flash of Light and Holy Light cast), which feeds the Shield of the Righteous row (mana back: item 1129).
+when knows(19750) and ready(19750) and in_combat and group_tank and power(9) < 5 -> cast 19750 group_tank
