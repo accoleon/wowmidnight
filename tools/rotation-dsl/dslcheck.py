@@ -230,7 +230,7 @@ _GATE_ENTRY_RE = re.compile(r'\{\s*"([A-Za-z0-9_]+)"\s*,\s*G_[A-Za-z0-9_]+\s*,\s
 
 
 def _resolve_engine_table(path=None):
-    """The `BotRotationMgr.cpp` to read: the caller's path, else `$DSL_ENGINE_CPP`, else the repo
+    """The `BotRotationMgr.cpp` to read (its `BotRotationMgr*.{h,cpp}` siblings are read with it): the caller's path, else `$DSL_ENGINE_CPP`, else the repo
     root's live tree. The variable is how a slice validates a rotation against the engine in its own
     tree before that engine is integrated (roadmap item 471: a new gate and its first rule ship in
     the same slice)."""
@@ -243,6 +243,21 @@ def _resolve_engine_table(path=None):
         os.path.abspath(__file__)))), _ENGINE_TABLE)
 
 
+def _read_engine_text(resolved):
+    """The engine text: the resolved `BotRotationMgr.cpp` plus its sibling `BotRotationMgr*.h` /
+    `BotRotationMgr*.cpp` files in the same directory (a table may live in `BotRotationMgrInternal.h`
+    after a split). Each table ends at its own `\n    };`, so the concatenation parses per table."""
+    here = os.path.dirname(resolved)
+    names = sorted(n for n in os.listdir(here or ".")
+                   if n.startswith("BotRotationMgr") and n.endswith((".h", ".cpp"))
+                   and os.path.join(here, n) != resolved)
+    parts = []
+    for path in [resolved] + [os.path.join(here, n) for n in names]:
+        with open(path, encoding="utf-8") as fh:
+            parts.append(fh.read())
+    return "\n".join(parts)
+
+
 def _cpp_table_body(text, header):
     """One `constexpr …[] = { … };` table's body, or None when the table is not there."""
     at = text.find(header)
@@ -253,7 +268,7 @@ def _cpp_table_body(text, header):
 
 
 def _cpp_table(text, header, entry_re):
-    """One `constexpr …[] = { … };` table of `BotRotationMgr.cpp` -> the names it declares."""
+    """One `constexpr …[] = { … };` table of the engine text (`BotRotationMgr.cpp` and siblings) -> the names it declares."""
     body = _cpp_table_body(text, header)
     if body is None:
         return None
@@ -274,8 +289,7 @@ def load_engine_arity(path=None):
     resolved = _resolve_engine_table(path)
     if not os.path.isfile(resolved):
         return {}
-    with open(resolved, encoding="utf-8") as fh:
-        declared = _engine_arity(fh.read())
+    declared = _engine_arity(_read_engine_text(resolved))
     return {name: count for name, count in (declared or {}).items() if count}
 
 
@@ -287,8 +301,7 @@ def engine_arity_summary(path=None):
     resolved = _resolve_engine_table(path)
     if not os.path.isfile(resolved):
         return None
-    with open(resolved, encoding="utf-8") as fh:
-        declared = _engine_arity(fh.read()) or {}
+    declared = _engine_arity(_read_engine_text(resolved)) or {}
     return (len(declared), sum(1 for count in declared.values() if count))
 
 
@@ -302,8 +315,7 @@ def engine_table_disagreements(path=None):
     resolved = _resolve_engine_table(path)
     if not os.path.isfile(resolved):
         return None
-    with open(resolved, encoding="utf-8") as fh:
-        text = fh.read()
+    text = _read_engine_text(resolved)
 
     out = []
     for label, header, entry_re, declared in _ENGINE_TABLES:
