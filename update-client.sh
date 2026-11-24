@@ -21,11 +21,15 @@
 #   ./update-client.sh --check         # report versions, change nothing: client vs source build, addons,
 #                                      data/BUILD, the client-template build, and the build-specific
 #                                      constants that lag (WowTestHarness Interface, wowdb2 tables)
+#   ./update-client.sh --addons-only   # refresh only _retail_/Interface/AddOns/ of the current ./client (the
+#                                      directory the link points at: no new client-<build>, no link flip, no
+#                                      Data/ or executables); refused when the source build differs from ./client's
 #   ./update-client.sh --test          # ... and smoke-test CASC after updating
 #
 # What is refreshed: Data/, _retail_/Interface/AddOns/ and the executables below, each reflinked
 # from the source client, so addons updated in the live client reach this copy too. Both directory
-# trees are replaced wholesale; ./client carries no addon of its own (the test addon is per-slice -
+# trees are replaced wholesale (--check compares the addon trees by path, size and mtime, so an updated
+# addon of the same name counts as changed); ./client carries no addon of its own (the test addon is per-slice -
 # stack.sh install_client_addons / ./client.sh <slice> addon install).
 #
 # Versioned layout (tools/versions/versions): when ./client links to client-<build>, a new build is
@@ -51,10 +55,12 @@ DEST="$(tree_path "$ROOT" client)"
 SRC="${WOW_CLIENT_SRC:-$DEFAULT_SRC}"
 CHECK_ONLY=0
 RUN_TEST=0
+ADDONS_ONLY=0
 for arg in "$@"; do
     case "$arg" in
         -n|--check) CHECK_ONLY=1 ;;
         --test)     RUN_TEST=1 ;;
+        --addons-only) ADDONS_ONLY=1 ;;
         -h|--help)  sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 0 ;;
         -*)         echo "unknown option: $arg" >&2; exit 2 ;;
         *)          SRC="$arg" ;;
@@ -101,10 +107,14 @@ if [ "$CHECK_ONLY" = 1 ]; then
     # The addon tree is replaced wholesale, so what an update would change is worth seeing here.
     if [ ! -d "$addons_src" ]; then
         printf 'AddOns : none in source (an update removes the client copy)\n'
+        [ ! -d "$addons_dst" ] || printf 'AddOns : client copy present, differs from the source\n'
     else
         printf 'AddOns : %s in source, %s in client (%s)\n' \
             "$(addon_names "$addons_src" | wc -l)" "$(addon_names "$addons_dst" | wc -l)" \
             "$(addon_delta "$addons_src" "$addons_dst")"
+        if addon_trees_match "$addons_src" "$addons_dst"; then printf 'AddOns : content matches the source\n'
+        else printf 'AddOns : %s changed (path, size or mtime differs from the source) -> ./update-client.sh --addons-only\n' \
+            "$(addon_changed_count "$addons_src" "$addons_dst")"; fi
     fi
 
     # --- what else lags the client build (read-only; the realmlist gamebuild is one
@@ -152,6 +162,34 @@ fi
 
 [ "$src_build" != "?" ] || die "could not parse source build"
 
+# The addon tree is replaced wholesale: the live client is where addons are actually updated, so
+# a stale copy here is what makes the headless client's UI differ from the one under test. Nothing is
+# overlaid afterwards - this copy carries no addon of its own, the test addon is per-slice.
+refresh_addons() {
+    if [ -d "$addons_src" ]; then
+        log "Reflinking _retail_/Interface/AddOns/ ($(du -sh --apparent-size "$addons_src" | cut -f1), CoW)"
+        reflink_dir "$addons_src" "$addons_dst"
+    else
+        # Same semantics as Data/: the copy mirrors the source, so an absent source tree means an absent
+        # copy. Cheap to undo - the copy shares its extents with the source.
+        log "Source has no _retail_/Interface/AddOns - removing the client's copy"
+        rm -rf -- "$addons_dst"
+    fi
+}
+
+if [ "$ADDONS_ONLY" = 1 ]; then
+    [ "${src_build##*.}" = "${dst_build##*.}" ] || die "--addons-only needs the source build ($src_build) to equal ./client's ($dst_build): run ./update-client.sh for the full refresh"
+    DEST="$(readlink -f "$DEST")"      # the directory the link points at; the link stays
+    addons_dst="$DEST/_retail_/Interface/AddOns"
+    if addon_trees_match "$addons_src" "$addons_dst"; then
+        info "AddOns already match the source: nothing to refresh"
+    else
+        refresh_addons
+    fi
+    printf 'addons       : %s (replaced from the source)\n' "$(addon_names "$addons_dst" | wc -l)"
+    exit 0
+fi
+
 # Versioned layout (tools/versions/versions): ./client links to client-<build>. A new build gets its own
 # client-<build> - a reflink copy of the current one, refreshed below - and the link flips only after the
 # refresh succeeded, so the previous client-<build> stays whole as the rollback copy. A build that already
@@ -178,18 +216,7 @@ fi
 log "Reflinking Data/ ($(du -sh --apparent-size "$SRC/Data" | cut -f1), CoW)"
 reflink_dir "$SRC/Data" "$DEST/Data"
 
-# The addon tree is replaced wholesale too: the live client is where addons are actually updated, so
-# a stale copy here is what makes the headless client's UI differ from the one under test. Nothing is
-# overlaid afterwards - this copy carries no addon of its own, the test addon is per-slice.
-if [ -d "$addons_src" ]; then
-    log "Reflinking _retail_/Interface/AddOns/ ($(du -sh --apparent-size "$addons_src" | cut -f1), CoW)"
-    reflink_dir "$addons_src" "$addons_dst"
-else
-    # Same semantics as Data/: the copy mirrors the source, so an absent source tree means an absent
-    # copy. Cheap to undo - the copy shares its extents with the source.
-    log "Source has no _retail_/Interface/AddOns - removing the client's copy"
-    rm -rf -- "$addons_dst"
-fi
+refresh_addons
 
 log "Reflinking client executables / build metadata"
 reflink_file "$SRC/.build.info" "$DEST/.build.info"

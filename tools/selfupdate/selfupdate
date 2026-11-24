@@ -12,6 +12,9 @@
 #                      rollback point), unless one already matches; it stops live for the datadir copy, so
 #                      it needs --stop-live (else `stop`, exit 3); --no-version skips it
 #   1 client           ./client vs the Steam client build      do -> ./update-client.sh
+#                      same build but a differing AddOns tree (path, size, mtime)
+#                                                              do -> ./update-client.sh --addons-only
+#                      (an addon-only refresh takes no version and never stops live)
 #   2 core gate        when an extract is due: origin/master must know the client build (a
 #                      build_info row) and bots must sit on origin/master; else `stop` + exit 3 with
 #                      the next action (wait for upstream / framework/work.sh rebase), re-run after it
@@ -23,7 +26,9 @@
 #   5 extract          data/BUILD vs the client build          do -> ./extract-client-data.sh
 #                      (reflink snapshot data.pre-<old>, fast extractors, incremental mmaps from the
 #                      snapshot, DB2 layout gate over the step-3 tables, jdupes -B dedupe, fs delta reported)
-#   6 client template  stacks/client-template build vs ./client  do -> ./stack.sh template --client-only
+#   6 client template  stacks/client-template build vs ./client, or an AddOns tree that differs from
+#                      ./client's (--dry-run: from the Steam tree when step 1 would refresh the addons)
+#                                                              do -> ./stack.sh template --client-only
 # Step 4 skips whenever step 5 will (the image only serves an extract). Without --full it then prints the
 # manual remainder: the bots rebase when no extract forced it (framework/work.sh rebase in the main
 # checkout; `no rebase due` when merge-base bots origin/master is already origin/master), publish + the
@@ -157,8 +162,18 @@ else
 fi
 
 # 1 client
-reason=""; [ "$steam_build" != "$client_build_n" ] || reason="./client already at build $client_build_n"
-step client "$reason" "$ROOT/update-client.sh"
+# Same build: an addon added or updated in the Steam client still has to reach ./client, so its AddOns
+# tree is compared too (a manifest of path, size and mtime).
+steam_addons="$STEAM/_retail_/Interface/AddOns"
+addons_due=0
+if [ "$steam_build" != "$client_build_n" ]; then
+    step client "" "$ROOT/update-client.sh"
+elif addon_trees_match "$steam_addons" "$CLIENT/_retail_/Interface/AddOns"; then
+    step client "./client already at build $client_build_n, addons match" "$ROOT/update-client.sh" --addons-only
+else
+    addons_due=1
+    step client "" "$ROOT/update-client.sh" --addons-only
+fi
 build="$steam_build"
 [ "$DRY" = 1 ] || build="$(num "$(client_build "$CLIENT")")"
 
@@ -223,7 +238,12 @@ step extract "$extract_skip" "$ROOT/extract-client-data.sh" "${STOP_LIVE[@]}" "$
 # 6 client template
 ct="$(tree_path "$ROOT" stacks/client-template)"
 ct_build="$(num "$(client_build "$ct/client")")"
-reason=""; [ "$ct_build" != "$build" ] || reason="client-template already at build $build"
+# the addons the template is judged against: ./client's, or (a dry run that would refresh them in step 1) the Steam tree
+addons_ref="$CLIENT/_retail_/Interface/AddOns"; [ "$DRY" = 0 ] || [ "$addons_due" = 0 ] || addons_ref="$steam_addons"
+reason=""
+if [ "$ct_build" = "$build" ] && addon_trees_match "$addons_ref" "$ct/client/_retail_/Interface/AddOns"; then
+    reason="client-template already at build $build, addons match"
+fi
 step "client template" "$reason" "$ROOT/stack.sh" template --client-only
 
 if [ "$FULL" = 1 ]; then

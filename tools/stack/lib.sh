@@ -81,6 +81,24 @@ reflink_file() { # reflink_file <src> <dst>
     mv -fT -- "$tmp" "$dst"
 }
 
+# The AddOns tree comparison: two trees match when their sorted manifests (relative path, type, and for a
+# file its size and mtime) are equal, so an updated addon of the same name shows. The reflink copies keep
+# mtimes (`cp --preserve=all`), so a tree just copied by reflink_dir matches its source. An absent tree
+# has a manifest of its own: absent matches absent only. Paths hold spaces, so nothing is word-split.
+addon_manifest() { # addon_manifest <addons-dir>
+    [ -d "$1" ] || { printf '(absent)\n'; return 0; }
+    find -H "$1" -mindepth 1 \( -type f -printf '%P\tf\t%s\t%T@\n' \) -o \( -type d -printf '%P\td\n' \) \
+        -o \( -printf '%P\t%y\n' \) | LC_ALL=C sort
+}
+addon_trees_match() { # addon_trees_match <src> <dst> - 0 when the manifests are equal
+    local a b
+    a="$(addon_manifest "$1")"; b="$(addon_manifest "$2")"
+    [ "$a" = "$b" ]
+}
+addon_changed_count() { # addon_changed_count <src> <dst> - paths whose manifest line differs or exists on one side only
+    LC_ALL=C comm -3 <(addon_manifest "$1") <(addon_manifest "$2") | sed 's/^\t//' | cut -f1 | LC_ALL=C sort -u | wc -l
+}
+
 # --- self-update vocabulary (item 534) ----------------------------------------------------------
 # tree_path <root> <rel> - where a runtime tree (client, data, stacks/client-template, trinitycore...)
 # is read from: the checkout's own path when it exists, else the same path in the MAIN checkout (a

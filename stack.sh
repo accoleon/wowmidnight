@@ -293,6 +293,7 @@ snapshot_client_template() {
 }
 
 # template --client-only (item 534): refresh stacks/client-template/client from ./client by reflink and
+# (an unchanged build still refreshes just the AddOns tree when it differs from ./client's; REVISION gets a note=)
 # nothing else - no DB re-clone, no live quiesce, the Wine prefix untouched. Idempotent: skipped when the
 # template's build equals ./client's (the build is read from .build.info; REVISION records it as build=).
 refresh_client_template_only() {
@@ -302,7 +303,26 @@ refresh_client_template_only() {
     src_build="$(client_build "$CLIENT_SRC")"
     tmpl_build="$(client_build "$CLIENT_TEMPLATE/client")"
     if [ "$force" = 0 ] && [ "$src_build" = "$tmpl_build" ]; then
-        echo "skip: client-template already at build $src_build"
+        # Same build: an addon added or updated in ./client still has to reach the template (slice clients
+        # are cloned from it), so only the AddOns tree is compared and, when it differs, refreshed.
+        local asrc="$CLIENT_SRC/_retail_/Interface/AddOns" tdir adst
+        tdir="$(readlink -f "$CLIENT_TEMPLATE/client")"      # the directory the template's client link resolves to
+        adst="$tdir/_retail_/Interface/AddOns"
+        if addon_trees_match "$asrc" "$adst"; then
+            echo "skip: client-template already at build $src_build, addons match"
+            return 0
+        fi
+        log "Reflink-refreshing the client template's AddOns only (build $src_build, $(addon_changed_count "$asrc" "$adst") paths differ)"
+        if [ -d "$asrc" ]; then reflink_dir "$asrc" "$adst"; else rm -rf -- "$adst"; fi
+        local rev="$CLIENT_TEMPLATE/REVISION"
+        touch "$rev"
+        sed -i -E '/^(captured|client_src|note)=/d' "$rev"
+        {
+            printf 'captured=%s\n'   "$(date -Iseconds)"
+            printf 'client_src=%s\n' "$CLIENT_SRC"
+            printf 'note=addon-only refresh at build %s\n' "$src_build"
+        } >> "$rev"
+        echo "ok: client-template AddOns refreshed from ./client (build $src_build)"
         return 0
     fi
     log "Reflink-refreshing the client template (build $tmpl_build -> $src_build)"
