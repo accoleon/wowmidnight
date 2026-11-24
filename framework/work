@@ -549,7 +549,10 @@ def _integrate_locked(args):
 
     log("Publishing the bundle")
     cmd_publish([])
-    _prune_slices()
+    if os.environ.get("WOW_PRUNE") == "0":   # the queue drainer prunes once, after its live watch passes
+        info("slice-branch prune left to the queue drainer (WOW_PRUNE=0)")
+    else:
+        _prune_slices()
     info("next: ./work.sh promote   (rebuild the image + re-stand the live stack;")
     info("      slice stacks keep running their own binaries and are unaffected)")
 
