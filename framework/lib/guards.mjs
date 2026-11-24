@@ -67,7 +67,7 @@
  *
  *   promotion    [--check] [--json] [--diagnostics]
   health --target live|<slice> [--since ISO] [--json]   one-shot verdict line: restarts, crashes (this container's cores), ready, un-allowlisted WARN/ERROR, rev vs tip (exit 1 = unhealthy)
-  promotion-watch [--watch-sec 90] [--ready-timeout 240] [--json]   readiness, then restart/crash/log-line watch of the live worldserver (read-only)
+  promotion-watch [--watch-sec 45] [--ready-timeout 240] [--json]   readiness, then restart/crash/log-line watch of the live worldserver (read-only)
  *     Is it safe to rebuild the image from the branch tree and re-stand the LIVE stack?
  *     Refuses (each is a failure that already happened):
  *       * the framework bundle does not replay onto upstream;
@@ -135,7 +135,7 @@ import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { healthCheck, INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
+import { DEFAULT_WATCH_SEC, healthCheck, INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
 
 const DEFAULTS = {
   upstream: "origin/master",
@@ -1923,7 +1923,7 @@ const USAGE = `usage: bun framework/lib/guards.mjs <check|integration|prune|prom
 Exit codes: 0 ok, 1 blocked, 2 usage, 3 environment.`;
 
 function parseArgs(argv) {
-  const opts = { watchSec: 90, readyTimeoutSec: 240, op: null, target: null, since: "", json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
+  const opts = { watchSec: DEFAULT_WATCH_SEC, readyTimeoutSec: 240, op: null, target: null, since: "", json: false, diagnostics: false, check: false, targets: false, quiet: false, rebase: false, ref: null, of: null, root: null, branches: [] };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "check" || a === "integration" || a === "prune" || a === "promotion" || a === "promotion-watch" || a === "health") opts.op = a;

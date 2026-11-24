@@ -24,7 +24,7 @@
  *
  *   op=report (default)   every check, nothing written
  *   op=check              the same checks, with a verdict line (non-zero when blocked)
- *   op=watch              read-only: readiness, then 90 s of restart / segfault / un-allowlisted ERROR|WARN
+ *   op=watch              read-only: readiness, then 45 s of restart / segfault / un-allowlisted ERROR|WARN
  *                         detection on the CURRENT live boot (the same watch `promote` ends with, item 490)
  *   op=promote            run the checks, refuse if any failed, then `framework/work.sh promote` and verify
  *
@@ -111,14 +111,14 @@ const factory: CustomToolFactory = (pi) => {
       "gate runs and forwards. `promote` " +
       "refuses when any check fails, then runs `framework/work.sh promote` and verifies the image/live " +
       "banner, the bots online and the ports, before/after on one screen, then a post-promotion watch " +
-      "(readiness, 90 s of restart / kernel-segfault / un-allowlisted ERROR|WARN detection - `watch: ok` or " +
+      "(readiness, 45 s of restart / kernel-segfault / un-allowlisted ERROR|WARN detection - `watch: ok` or " +
       "`watch: FAILED - <reasons>`). `watch` runs only that watch against the current live boot. " +
       "Reports are concise by default; set `diagnostics` for the full scan.",
     parameters: pi.zod.object({
       op: pi.zod
         .enum([...OPS])
         .optional()
-        .describe("report (default): print every check, write nothing · check: the same with a verdict · watch: read-only readiness + 90 s health watch of the current live boot · promote: refuse if a check fails, then rebuild + re-stand the live stack, then watch"),
+        .describe("report (default): print every check, write nothing · check: the same with a verdict · watch: read-only readiness + 45 s health watch of the current live boot · promote: refuse if a check fails, then rebuild + re-stand the live stack, then watch"),
       diagnostics: pi.zod
         .boolean()
         .optional()
@@ -251,8 +251,8 @@ const factory: CustomToolFactory = (pi) => {
       }
       const a = after.payload;
       // `--force-recreate` resets RestartCount to 0, so the before/after count compare can never see a
-      // crash; the watch (readiness, then 90 s of restart / segfault / ERROR|WARN detection) is the check.
-      onUpdate?.({ content: [{ type: "text", text: "post-promotion watch (readiness + 90 s)" }], details: { phase: "watch" } });
+      // crash; the watch (readiness, then 45 s of restart / segfault / ERROR|WARN detection) is the check.
+      onUpdate?.({ content: [{ type: "text", text: "post-promotion watch (readiness + 45 s)" }], details: { phase: "watch" } });
       const wr = await guardsRun<GuardPayload>(pi, ["promotion-watch"], signal);
       const watchLines = wr.payload ? (wr.payload.report ?? []) : [`watch: FAILED - the watch could not run: ${wr.error}`];
       const crashed = !wr.payload || wr.payload.verdict !== "ok";

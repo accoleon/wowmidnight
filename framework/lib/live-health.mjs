@@ -4,7 +4,7 @@
  *   * the PRE-promote check (`promotion` report/check/plan): has the live worldserver restarted since the
  *     last promotion? A WARNING only - never a blocker (item 490, user decision);
  *   * the POST-promote watch (`promotion-watch`, run by wow_promotion.ts after `work.sh promote`):
- *     readiness, then 90 s of restart / crash / un-allowlisted ERROR|WARN detection.
+ *     readiness, then 45 s of restart / crash / un-allowlisted ERROR|WARN detection.
  *
  * A crash is attributed to ONE container (item 658): a systemd-coredump journal entry whose cgroup is that
  * container's `docker-<id>.scope`. The kernel's fault lines name only a process, so every slice's
@@ -60,6 +60,9 @@ export function parseInspect(text) {
 export const INSPECT_FORMAT = "{{.Name}}|{{.RestartCount}}|{{.Created}}|{{.State.StartedAt}}|{{.Id}}";
 
 /// systemd-coredump's journal MESSAGE_ID (SD_MESSAGE_COREDUMP); core_pattern pipes every core to it.
+/** Seconds the post-promotion watch lasts after readiness (watchLive default and the promotion-watch CLI default). */
+export const DEFAULT_WATCH_SEC = 45;
+
 export const COREDUMP_MESSAGE_ID = "fc2e22bc6ee647b6b90729ab34a250b1";
 const CORE_FIELDS = "COREDUMP_CGROUP,COREDUMP_UNIT,COREDUMP_PID,COREDUMP_TID,COREDUMP_SIGNAL_NAME,COREDUMP_SIGNAL,COREDUMP_TIMESTAMP,COREDUMP_COMM";
 
@@ -310,7 +313,7 @@ export async function watchLive(opts) {
     container,
     logsDir,
     allowlistFile,
-    watchSec = 90,
+    watchSec = DEFAULT_WATCH_SEC,
     readyTimeoutSec = 240,
     pollSec = 5,
     readiness,
