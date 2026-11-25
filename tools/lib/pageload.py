@@ -155,10 +155,13 @@ def split_sections(text):
 # Every role="tabpanel" in document order with its tab name path and its own HTML (nested panes removed: they
 # are their own sections), and the page outside the panes. A pane's tab is the element its aria-labelledby
 # names, else the [role=tab] whose aria-controls / data-href points at it, else the n-th [role=tab] beside the
-# pane's group. An empty pane with a tab is clicked open once (a lazy pane).
+# pane's group. An empty pane with a tab is clicked open once (a lazy pane). User comments (Wowhead's
+# #user-comments container and its panes) are left out.
+COMMENTS_SELECTOR = "#user-comments, #comments"
 TABS_JS = r"""
 async () => {
-  const panes = [...document.querySelectorAll('[role="tabpanel"]')];
+  const skip = '""" + COMMENTS_SELECTOR + r"""';
+  const panes = [...document.querySelectorAll('[role="tabpanel"]')].filter(p => !p.closest(skip));
   if (!panes.length) return null;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   const text = el => (el.textContent || '').replace(/\s+/g, ' ').trim();
@@ -211,7 +214,7 @@ async () => {
   };
   const sections = [];
   const rest = document.body.cloneNode(true);
-  rest.querySelectorAll('[role="tabpanel"], script, style, noscript').forEach(e => e.remove());
+  rest.querySelectorAll('[role="tabpanel"], script, style, noscript, ' + skip).forEach(e => e.remove());
   sections.push(['', rest.innerHTML]);
   for (const p of panes) {
     let c = own(p);

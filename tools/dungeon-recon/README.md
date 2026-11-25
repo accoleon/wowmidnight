@@ -46,11 +46,15 @@ Pages load in the system Chromium (`/usr/bin/chromium`) through the shared loade
 `--headed` opens the window so a bot challenge (Cloudflare "Just a moment...") can be passed by hand, and the
 profile keeps the clearance for later headless runs. Nothing hides the browser (no stealth plugin, no faked
 fingerprint, Chromium's own user agent): a challenge or a refusal (an HTTP error other than 404) fails with the
-reason and what to try (`--headed`), and is never cached. Loads are at least 1.5 s apart. Wowhead's CloudFront
-answers headless Chromium with HTTP 403 `Request blocked`.
+reason and what to try (`--headed`), and is never cached. Loads are at least 1.5 s apart.
+**Wowhead refuses headless Chromium** (CloudFront HTTP 403 `Request blocked`, also after a headed clearance), so
+a Wowhead page not yet cached needs `--headed`: the visible window passes Wowhead's AWS WAF challenge. Cached
+Wowhead pages are read without a browser (`--offline` reads only them).
 
 A page embeds `g_mapperData`: per AreaTable zone, per floor, `{"count", "coords": [[x%, y%], ...]}` (object pages
-can carry a list form whose entries name their `uiMapId`). A page with none is "no Wowhead points".
+can carry a list form whose entries name their `uiMapId`). A page with none is "no Wowhead points"; `fetch`
+lists the addon ids whose cached page has none under `addon ids with no Wowhead points` and the addon ids with
+no cache entry (outside `--id`, or not loaded) under `addon ids not fetched`.
 `place`, `floors`, `validate` and `drafts` fetch the addon's uncached ids unless `--offline`; the map's other
 spawned ids are fetched only by `fetch --map`.
 

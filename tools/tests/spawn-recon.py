@@ -58,6 +58,8 @@ SECTIONED_GUIDE = """<!-- pageload sections -->
 <p>Bone Spike: dodge the spikes.</p>
 <!-- pageload-tab: Dungeon Journal / Brute / Abilities -->
 <ul><li><a href="https://www.wowhead.com/spell=5004">Gash</a> bleeds; dispel it.</li></ul>
+<!-- pageload-tab: Comments (2) -->
+<p>A user: always kick Earth Bolt.</p><p>Brute's Bone Spike, dodge it.</p>
 """
 
 MDT = r'''
@@ -555,8 +557,13 @@ class NotesTest(unittest.TestCase):
     def test_sectioned_guide(self):
         # A tabbed guide as tools/lib/pageload.py stores it: the page outside the panes, then one section per pane.
         self.assertEqual([n for n, _ in pl.split_sections(SECTIONED_GUIDE)],
-                         ["", "Mythic+ Strategy", "Dungeon Journal / Brute", "Dungeon Journal / Brute / Abilities"])
+                         ["", "Mythic+ Strategy", "Dungeon Journal / Brute", "Dungeon Journal / Brute / Abilities",
+                          "Comments (2)"])
         blocks = sr.guide_blocks(SECTIONED_GUIDE, "guide g")
+        self.assertFalse([b for b in blocks if "Comments" in b[0]])          # user comments: skipped by default
+        with_comments = sr.match_notes(sr.guide_blocks(SECTIONED_GUIDE, "guide g", comments=True), self.creatures())
+        self.assertEqual([(n["creature"], n["spell"]) for n in with_comments if "Comments" in n["source"]],
+                         [(1001, 5001), (1002, 5003)])
         tab = "guide g [Mythic+ Strategy]"
         self.assertEqual(blocks[:4], [("guide g", None, "Den of Nalorakk Overview"), ("guide g", None, "Site menu"),
                                       (tab, None, "Mythic+ Strategy"),

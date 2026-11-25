@@ -197,6 +197,8 @@ class WowheadTest(unittest.TestCase):
             self.assertEqual([(f.key, len(f.coords)) for f in got[241805]], [("16368/1", 6)])
             self.assertEqual(got[2], [])
         self.assertEqual(fake.calls, [url % 241805, url % 2, url % 3])
+        # fetch's summary: a page with no g_mapperData is "no Wowhead points", an id never fetched is "not fetched"
+        self.assertEqual(dr.points_split([241805, 2, 3, 2], got), ([2], [3]))
 
 
 # A synthetic dungeon: UiMap 100 is the true floor, UiMap 200 a wrong candidate of the same map.

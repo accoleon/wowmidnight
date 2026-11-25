@@ -629,16 +629,22 @@ def html_blocks(html, label):
     return out
 
 
-def guide_blocks(body, label):
+COMMENT_TAB = re.compile(r"(?i)^\s*comments\b")  # a tab of user comments (Wowhead's "Comments (3)")
+
+
+def guide_blocks(body, label, comments=False):
     """A guide page (HTML, or markdown when it has no block tags) -> [(label, None, text)].
 
     A tabbed page as tools/lib/pageload.py stores it (one section per tab pane) labels each block
     `label [tab path]` and starts each tab with its path as a block, so the abilities under a tab named after a
-    creature join that creature."""
+    creature join that creature. A tab whose path has a part named "Comments..." is user comments, not the
+    guide: skipped unless comments."""
     sections = pageload.split_sections(body)
     if sections is not None:
         out = []
         for name, html in sections:
+            if not comments and any(COMMENT_TAB.match(part) for part in name.split(" / ")):
+                continue
             lab = "%s [%s]" % (label, name) if name else label
             if name:
                 out.append((lab, None, name))
@@ -1665,9 +1671,10 @@ def main():
                   help="notes: a saved guide page, HTML or markdown (repeatable)")
     @click.option("--guide-cache", type=click.Path(file_okay=False), default=str(GUIDE_CACHE), show_default=True)
     @click.option("--guide-refresh", is_flag=True, help="load the --guide pages again, replacing their cache entries")
+    @click.option("--guide-comments", is_flag=True, help="also read a guide's comment tabs (user comments)")
     @out_opt
     def spec(dungeon, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, headed, difficulty, min_n,
-             video_speech, guides, guide_html, guide_cache, guide_refresh, out):
+             video_speech, guides, guide_html, guide_cache, guide_refresh, guide_comments, out):
         """Behavior spec (spec.json + spec.md) in --out; re-running keeps the review."""
         d = find_mdt(addons, dungeon)
         o = out_dir(out, d)
@@ -1684,10 +1691,11 @@ def main():
             used.append("video %s" % Path(f).parent.name)
         for url in guides:
             body = guide_page(url, guide_cache, refresh=guide_refresh)
-            notes += match_notes(guide_blocks(body, "guide %s" % url), creatures)
+            notes += match_notes(guide_blocks(body, "guide %s" % url, guide_comments), creatures)
             used.append("guide %s" % url)
         for f in guide_html:
-            notes += match_notes(guide_blocks(Path(f).read_text("utf-8", "replace"), "guide %s" % Path(f).name),
+            notes += match_notes(guide_blocks(Path(f).read_text("utf-8", "replace"), "guide %s" % Path(f).name,
+                                              guide_comments),
                                  creatures)
             used.append("guide %s" % Path(f).name)
         merged["notes_from"] = used

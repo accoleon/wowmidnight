@@ -617,6 +617,13 @@ def fetch_page(cache, cid, loader=None):
     return page.html
 
 
+def points_split(ids, floors):
+    """(ids whose cached page has no g_mapperData points, ids with no cache entry), each sorted; floors is
+    load_floors' result, where an uncached id is absent."""
+    ids = sorted(set(ids))
+    return [i for i in ids if i in floors and not floors[i]], [i for i in ids if i not in floors]
+
+
 def load_floors(ids, cache):
     """{id: [Floor]} from the cache; an uncached id is absent."""
     out = {}
@@ -1321,10 +1328,12 @@ def main():
         dates = [cache_file(cache, i).stat().st_mtime for i in ids if cache_file(cache, i).exists()]
         click.echo("%s: %d ids, %d fetched now, %d with Wowhead points, %d without; cache %s (pages from %s)"
                    % (d.name, len(ids), len(todo), with_pts, len(ids) - with_pts, cache, cache_dates(dates)))
-        none = sorted(i for i in d.ids() if not floors.get(i))
+        none, unfetched = points_split(d.ids(), load_floors(sorted(set(d.ids())), cache))
+        nm = {c.id: c.name for c in d.clones}
         if none:
-            nm = {c.id: c.name for c in d.clones}
             click.echo("addon ids with no Wowhead points: " + ", ".join("%d %s" % (i, nm[i]) for i in none))
+        if unfetched:
+            click.echo("addon ids not fetched: " + ", ".join("%d %s" % (i, nm[i]) for i in unfetched))
 
     @cli.command("floors")
     @common
