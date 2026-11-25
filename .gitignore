@@ -89,6 +89,8 @@ __pycache__/
 # The Cataclysm Preservation Project's TrinityCore (4.3.4): Cataclysm-era instance and boss scripts
 # with their spawn-group / SmartAI SQL, read-only.
 /third-party-cores/CataclysmPreservationProject/
+# RomanKern89's TrinityCore 12.0.7 server: the `pbot` socket-less fake-player bots under bots/src, read-only.
+/third-party-cores/wow-midnight-server/
 
 # Per-slice stacks (stack.sh / docs/dev-stacks.md): worktrees, DB clones, logs.
 # stacks/compose.slice.yml and stacks/README.md stay tracked.

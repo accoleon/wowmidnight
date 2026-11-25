@@ -81,6 +81,27 @@ exists:
   **`_isBotSession`** makes `Update()` skip the idle-kick and `SendPacket()` silently drop outgoing
   packets (no client).
 
+### Reference: the `pbot` bots (RomanKern89, TrinityCore 12.0.7)
+
+`third-party-cores/wow-midnight-server/bots/src/` - socket-less `Player` bots on
+TrinityCore master like ours, written as scripts (`Custom/Bots/`) with one core
+patch. Where it differs:
+
+- **Goals**: one fixed priority ladder per tick (`PbotAI::UpdateAutonomous`,
+  `pbot_ai.cpp`) - death, battleground, retreat, combat, delivery, migrate,
+  rest, loot, journey, hunt, gather, upkeep, market, craft, quest, travel,
+  wander - weighted by per-guid personality traits; nothing persisted.
+- **Quests**: opportunistic - a questgiver within 120 yd, every quest
+  `CanTakeQuest` allows; objectives from `quest_poi` blobs and kill-target
+  spawns; kill and creature-drop item objectives only; no guide route.
+- **Movement**: `MotionMaster::MovePoint` hops of at most 50 yd on a straight
+  bearing, same-continent taxi; cross-continent travel, hearth, migration,
+  death recovery and remote turn-in are `TeleportTo`.
+- **Stuck**: a 5-minute / 8 yd watchdog (lift to the ground, home, another
+  zone) and per-errand walk budgets that mark a spot unreachable.
+- **Group content**: no dungeon finder, dungeon or raid behaviour;
+  battlegrounds only from `.pbot world bg` (flag carry).
+
 ### Flow
 
 1. `World::SetInitialWorldSettings()` → `sBotMgr->Initialize()` (guide routes + rotations) →

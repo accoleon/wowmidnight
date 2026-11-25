@@ -41,6 +41,11 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    - **Core (C++) defects**: TrinityCore upstream - `git -C trinitycore log origin/master -S'<symbol>'`, its
      issues and pull requests (`gh search issues|prs --repo TrinityCore/TrinityCore '<term>'`). A fix upstream
      is taken, not rewritten.
+   - **Bot behaviour defects** (movement, stuck recovery, quest pickup, group
+     play): how the other bot frameworks solve it - mod-playerbots
+     (`third-party-cores/azerothcore-wotlk/modules/mod-playerbots/`),
+     LoA-Pandaria-Playerbots, and the 12.0.7 `pbot` bots
+     (`third-party-cores/wow-midnight-server/bots/src/`).
    - **Spells, talents, rotations and ability mechanics**: SimulationCraft's action priority lists
      (`github.com/simulationcraft/simc`, branch `midnight`, `ActionPriorityLists/default/<class>_<spec>.simc`),
      QuestionablyEpic's healer data (`github.com/Voulk/QuestionablyEpic`) and Warcraft Logs (the v2 GraphQL

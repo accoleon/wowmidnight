@@ -1,7 +1,7 @@
 /**
  * wow_update_third_party_cores - refresh the wowmidnight reference mines from their upstreams.
  *
- * This repository keeps ten read-only third-party checkouts for reading, each a clone of
+ * This repository keeps eleven read-only third-party checkouts for reading, each a clone of
  * somebody else's repository with nothing of ours in it:
  *
  *   third-party-cores/RoleplayCore             github.com/KamiliaBlow/RoleplayCore           master
@@ -12,6 +12,8 @@
  *   third-party-cores/LoA-Pandaria-Playerbots  github.com/1LineAtaTime/LoA-Pandaria-Playerbots  playerbot, blob:none
  *   third-party-cores/CataclysmPreservationProject  github.com/The-Cataclysm-Preservation-Project/TrinityCore  master, blob:none
  *                                              (TrinityCore 4.3.4: the Cataclysm-era instance/boss scripts and their SQL)
+ *   third-party-cores/wow-midnight-server      github.com/RomanKern89/wow-midnight-server   main
+ *                                              (TrinityCore 12.0.7: the `pbot` socket-less fake-player bots under bots/)
  *   third-party-cores/azerothcore-wotlk        github.com/mod-playerbots/azerothcore-wotlk  Playerbot, depth-1
  *     └── modules/mod-playerbots               github.com/mod-playerbots/mod-playerbots     master, depth-1
  *   third-party-cores/RoleplayCore-12.1-ulatek (no remote)  port/urlatek-12.1 - FROZEN: a local snapshot with
@@ -123,6 +125,13 @@ const CORES: readonly Core[] = [
     dir: "third-party-cores/CataclysmPreservationProject",
     url: "https://github.com/The-Cataclysm-Preservation-Project/TrinityCore.git",
     branch: "master",
+    depth1: false,
+  },
+  {
+    name: "wow-midnight-server",
+    dir: "third-party-cores/wow-midnight-server",
+    url: "https://github.com/RomanKern89/wow-midnight-server.git",
+    branch: "main",
     depth1: false,
   },
   {
@@ -271,7 +280,7 @@ const factory: CustomToolFactory = (pi) => {
     label: "Update third-party cores",
     description:
       "Update wowmidnight's read-only third-party reference checkouts - " +
-      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,LrdPsychoChains-WOW-HUB,Trinity-Bots,azerothcore-wotlk}, the playerbots " +
+      "third-party-cores/{RoleplayCore,Voidspark,stefalwow,LrdPsychoChains-WOW-HUB,Trinity-Bots,wow-midnight-server,azerothcore-wotlk}, the playerbots " +
       "module checked out under that fork's modules/, and the frozen (no remote, listed only) " +
       "RoleplayCore-12.1-ulatek - instead of hand-rolling git in a session. " +
       "It fetches every checkout and reports branch, upstream, behind/ahead, worktree dirt and " +

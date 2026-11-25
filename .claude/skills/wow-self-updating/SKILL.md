@@ -58,7 +58,9 @@ The checkouts and their upstreams are the `CORES` list in
 `tools/framework/lib/wow_update_third_party_cores.ts`. `third-party-cores/CataclysmPreservationProject` is The
 Cataclysm Preservation Project's TrinityCore (4.3.4, `master`, blob:none): the Cataclysm-era instance scripts,
 boss scripts and their spawn-group / SmartAI SQL (`sql/old/custom`, `sql/updates/world/4.3.4`) that TrinityCore
-master lacks for the Cataclysm dungeons.
+master lacks for the Cataclysm dungeons. `third-party-cores/wow-midnight-server` is RomanKern89's TrinityCore 12.0.7
+server (`main`, full history): its `bots/src/pbot_*` fake-player bots are socket-less `Player` objects on the same
+client generation as ours, read for comparison and never built.
 
 ### Versions and rollback - `tools/versions/versions`
 
