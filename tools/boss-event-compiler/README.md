@@ -11,12 +11,16 @@ tools/boss-event-compiler/compile_boss_events.py --scripts trinitycore/src/serve
 tools/boss-event-compiler/tests/selftest.sh
 ```
 
-`OUT.sql` is a characters-DB file: `CREATE TABLE IF NOT EXISTS bot_boss_event_cast`, `DELETE FROM bot_boss_event_cast`,
-sorted multi-row `INSERT`s. It is byte-for-byte deterministic for the same input (sorted, no timestamps). Columns:
-`script_name, event_id, spell_id, target_kind, source` (`src/server/scripts/...:line` of the cast call). The primary
+`OUT.sql` is a characters-DB file: `DROP TABLE IF EXISTS bot_boss_event_cast`, `CREATE TABLE bot_boss_event_cast`,
+sorted multi-row `INSERT`s (dropping the table lets a database that holds an older column list converge). It is
+byte-for-byte deterministic for the same input (sorted, no timestamps). Columns:
+`script_name, event_id, spell_id, site, target_kind, source` (`src/server/scripts/...:line` of the cast call). The primary
 key is `(script_name, event_id, spell_id)`; when one event casts the same spell twice the first cast in source order
-wins. The coverage summary (BossAI scripts found, scripts with rows, rows by target_kind, unresolved names with
-`path:line`) goes to stderr and to `--report`.
+wins. `site` (tinyint) numbers the cast calls reached from one `(script_name, event_id)` 0, 1, 2... in source / visit
+order (a helper's casts are numbered where the helper is called); all alternative spells of one cast call (member-variable
+values, both ternary branches, a `DUNGEON_MODE` define's extra ids) share its site. The coverage summary (BossAI
+scripts found, scripts with rows, rows by target_kind, unresolved names with `path:line`, the polling-tick rows
+dropped and their list) goes to stderr and to `--report`.
 
 ## Staleness guard
 
@@ -73,6 +77,24 @@ and spells with no AISpellInfo entry -> the creature itself. The runtime classif
   `if (eventId == EVENT_X) { ... }` chains in those bodies.
 - Case labels: `case A: case B:` fallthrough groups share the cast list; a segment runs to the next top-level label, so
   nested blocks, `if`/`else` branches and `break;`/`return;` inside it are all read.
+- Helper calls: in an event's case body (or `if (eventId == X)` segment), a call to a member function of the same boss
+  class (`Name(...)` or `this->Name(...)`; not `obj->Name`, `obj.Name` or `Ns::Name`) contributes the casts in that
+  function's body, followed to depth 2 (the helper, and the helper it calls) and cycle-safe. A function defined out of
+  class (`boss_x::Name(...) { ... }`) in the same file counts. The helper's own local target variables
+  (`Unit* tank = me->GetVictim();`) resolve inside the helper; the row's `source` is the cast call's line in the helper.
+  A helper that holds the event dispatch itself (`return UpdateAI(0u)`) and the bodies of lambdas inside a helper
+  (scheduled for later) are skipped.
+- Member-variable spells: a spell argument that is an identifier not resolvable as a constant but declared as a data
+  member of the boss class takes every value it is given: its default member initializer plus each `name = <expr>;`
+  assignment anywhere in the class or in an out-of-class member definition of the file. Each resolvable value is an
+  alternative (one row each, one site); an unresolvable value is listed as unresolved.
+- Polling ticks: an event whose case body re-arms the same event with a delay of 1000 ms or less at the top level of the
+  body (a bare `{ }` block around the body counts as top level; inside `if`/`else`/`for`/`while` it does not) is a
+  polling tick and emits no rows. Re-arm forms: `events.Repeat(D)`, `events.ScheduleEvent(<same event>, D)`,
+  `events.RescheduleEvent(<same event>, D)`; `D` is `300ms`, `1s`, `Milliseconds(300)`, `Seconds(1)`,
+  `std::chrono::milliseconds(300)`, a bare integer (milliseconds) or a `[static] constexpr|const Milliseconds|Seconds|
+  std::chrono::milliseconds NAME = <literal>;` constant. The dropped rows are listed under `## polling ticks (no rows)`
+  in the coverage report, with a count line.
 - Several casts in one case (also both branches of `cond ? SPELL_A : SPELL_B`, and `RAND(...)` /
   `DUNGEON_MODE(a, b)` / `RAID_MODE(a, b)`): one row per spell. A case with no cast yields no row.
 - Constants: `enum` / `enum class` (explicit values, implicit increments, expressions over other enumerators, `+ - * | & << >>`,
@@ -84,9 +106,11 @@ and spells with no AISpellInfo entry -> the creature itself. The runtime classif
 
 ## Forms not handled
 
-- Spells chosen at run time: a variable, member (`_spellId`), array element (`BlinkSpells[i]`), function result
-  (`GetNextTeleportSpell()`), or a container pick. These are listed as unresolved, never guessed.
-- Casts made in a helper the case calls (`CastBreath();`, `AqusirrEventHandler::Execute(...)`); the case yields no row.
+- Spells chosen at run time: a local or parameter variable, a member assigned a non-constant value, array element
+  (`BlinkSpells[i]`), function result (`GetNextTeleportSpell()`), or a container pick. These are listed as unresolved,
+  never guessed (a member's constant values still yield rows).
+- Casts made in another class's method (`echoAI->CastEchoingMaul(tank)`, `AqusirrEventHandler::Execute(...)`), a helper
+  nested deeper than 2, or a function defined in another file.
 - Cases that fall through without `break;` into the next label (only their own casts count).
 - `TaskScheduler scheduler` lambdas, script-private event maps (`_events`, a local `EventMap`), and non-BossAI
   creatures (SmartAI is the other predictor path).

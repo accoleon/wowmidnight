@@ -28,10 +28,12 @@ BOSS_BASES = ("BossAI", "WorldBossAI")
 
 REGEN = "tools/boss-event-compiler/compile_boss_events.py --scripts trinitycore/src/server/scripts --sql <this file>"
 SCHEMA = (
-    "CREATE TABLE IF NOT EXISTS `bot_boss_event_cast` (\n"
+    "DROP TABLE IF EXISTS `bot_boss_event_cast`;\n"
+    "CREATE TABLE `bot_boss_event_cast` (\n"
     "  `script_name` varchar(64) NOT NULL,\n"
     "  `event_id` smallint unsigned NOT NULL,\n"
     "  `spell_id` int unsigned NOT NULL,\n"
+    "  `site` tinyint unsigned NOT NULL COMMENT 'cast call number within (script_name, event_id); alternatives of one call share it',\n"
     "  `target_kind` enum('victim','random','aoe','self','spellinfo','other') NOT NULL,\n"
     "  `source` varchar(160) NOT NULL COMMENT 'path:line',\n"
     "  PRIMARY KEY (`script_name`, `event_id`, `spell_id`)\n"
@@ -139,6 +141,9 @@ class Def:
         self.extra = list(extra)  # further ids of a `#define X DUNGEON_MODE(a, b)`
 
 
+DURATION_CONST_RE = re.compile(
+    r"\b(?:static\s+)?(?:constexpr|const)\s+(?:Milliseconds|Seconds|std\s*::\s*chrono\s*::\s*(?:milliseconds|seconds))\s+(\w+)\s*"
+    r"(?:=\s*([^;]+)|\{([^}]*)\})\s*;")
 DEFINE_RE = re.compile(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]+(.+)$", re.M)
 MODE_RE = re.compile(r"\(?\s*\w*(?:MODE|RAND)\w*\s*(?:<[^>]*>)?\s*\((.*)\)\s*\)?\s*$", re.S)
 NAMESPACE_RE = re.compile(r"\bnamespace\s+(\w+)\s*\{")
@@ -232,6 +237,28 @@ class Scope:
                 self.defs[d.name].append(d)
         self.cache: dict[int, int | None] = {}
         self.busy: set[int] = set()
+        self.durations: dict[str, str] = {}  # `constexpr Milliseconds NAME = 300ms;` -> NAME: "300ms"
+        for f in files:
+            for m in DURATION_CONST_RE.finditer(f.m):
+                self.durations[m.group(1)] = (m.group(2) or m.group(3)).strip()
+
+    def duration_ms(self, text: str, src, pos: int, depth: int = 0) -> float | None:
+        """A re-arm delay in milliseconds: `300ms`, `1s`, `Milliseconds(300)`, `Seconds(1)`, a bare integer, a named constant."""
+        t = text.strip()
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(ms|s)", t)
+        if m:
+            return float(m.group(1)) * (1000 if m.group(2) == "s" else 1)
+        m = re.fullmatch(r"(?:std\s*::\s*chrono\s*::\s*)?(milliseconds|seconds|Milliseconds|Seconds)\s*[({]\s*(\d+(?:\.\d+)?)\s*[)}]", t)
+        if m:
+            return float(m.group(2)) * (1000 if m.group(1).lower() == "seconds" else 1)
+        if re.fullmatch(r"\d+", t):
+            return float(t)
+        if re.fullmatch(r"\w+", t) and depth < 3:
+            if t in self.durations:
+                return self.duration_ms(self.durations[t], src, pos, depth + 1)
+            v = self.eval(t, src, pos)
+            return None if v is None else float(v)
+        return None
 
     def lookup(self, name: str, src: Source | None, pos: int, qual: str | None = None) -> Def | None:
         ds = self.defs.get(name)
@@ -408,10 +435,116 @@ def spell_exprs(arg: str) -> list[str]:
     return [rest]
 
 
+KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "sizeof", "decltype", "static_assert", "else", "do"}
+CAST_NAMES = {"DoCastVictim", "DoCastAOE", "DoCastSelf", "DoCast", "CastSpell"}
+SPEC_RE = re.compile(r"^(?:(?:public|private|protected)\s*:\s*)+")
+DECL_RE = re.compile(
+    r"^(?:(?:static|mutable|const|constexpr|inline)\s+)*(?!(?:return|using|typedef|friend|enum|struct|class|union)\b)"
+    r"[\w:]+(?:\s*<[^;=]*>)?(?:\s*::\s*\w+)*[\s*&]+(\w+)\s*(?:=\s*(.+)|\{(.*)\})?$", re.S)
+QUALIFIERS_RE = re.compile(r"(?:\s|const\b|override\b|final\b|noexcept\b|&)*\{")
+REARM_RE = re.compile(r"\bevents\s*\.\s*(Repeat|ScheduleEvent|RescheduleEvent)\s*\(")
+POLL_MAX_MS = 1000
+MAX_HELPER_DEPTH = 2
+
+
+LAMBDA_RE = re.compile(r"\[[^\[\]]*\]\s*(?:\([^()]*\))?\s*(?:mutable\s*)?(?:->\s*[\w:<>\s*&]+?)?\s*\{")
+
+
+def blank_lambdas(text: str) -> str:
+    """Same-length copy with each lambda body blanked: a cast scheduled inside a helper's lambda runs later, not with the event."""
+    out = list(text)
+    pos = 0
+    while True:
+        lm = LAMBDA_RE.search(text, pos)
+        if not lm:
+            return "".join(out)
+        end = match_close(text, lm.end() - 1)
+        for k in range(lm.end(), end - 1):
+            if text[k] != "\n":
+                out[k] = " "
+        pos = end
+
+
+class Ctx:
+    """One boss class: its member functions (in-class and `Class::Name` out of class) and data members."""
+
+    def __init__(self):
+        self.methods: dict[str, list[tuple[int, int]]] = defaultdict(list)  # name -> [(body lo, body hi)] in src.m
+        self.members: dict[str, list[tuple[str, int]]] = {}  # name -> [(value expr, pos)]
+        self.call_re = None
+
+
+def func_body(m: str, name_end: int):
+    """(body lo, body hi) when the `(` at/after name_end opens a parameter list followed by a function body."""
+    op = m.find("(", name_end)
+    if op < 0:
+        return None
+    cp = match_close(m, op, "(", ")")
+    q = QUALIFIERS_RE.match(m, cp)
+    if not q:
+        return None
+    names = []
+    for prm in split_args(m[op + 1:cp - 1]):
+        pm = re.search(r"(\w+)\s*(?:=[^,]*)?$", prm)
+        names.append(pm.group(1) if pm else "")
+    return q.end(), match_close(m, q.end() - 1) - 1, names
+
+
+def case_groups(text: str) -> list[tuple[list[str | None], int, int]]:
+    """The top-level label groups of switch-body text: (labels, body start, body end); `case A: case B:` share one."""
+    labels = []  # (start, end, label or None)
+    depth, last = 0, 0
+    for lm in LABEL_RE.finditer(text):
+        depth += text.count("{", last, lm.start()) - text.count("}", last, lm.start())
+        last = lm.start()
+        if depth == 0:
+            labels.append((lm.start(), lm.end(), lm.group(1)))
+    groups: list[tuple[list[str | None], int, int]] = []
+    prev_end = -1
+    for i, (s, e, lab) in enumerate(labels):
+        nxt = labels[i + 1][0] if i + 1 < len(labels) else len(text)
+        if groups and not text[prev_end:s].strip():
+            groups[-1][0].append(lab)
+            groups[-1] = (groups[-1][0], groups[-1][1], nxt)
+        else:
+            groups.append(([lab], e, nxt))
+        prev_end = e
+    return groups
+
+
+def member_decls(m: str, lo: int, hi: int) -> list[tuple[str, str | None, int]]:
+    """Data member declarations at class level in m[lo:hi]: (name, brace initializer or None, offset)."""
+    out, acc, i, start = [], [], lo, lo
+    while i < hi:
+        ch = m[i]
+        if ch == "{":
+            j = match_close(m, i)
+            before = "".join(acc).strip()
+            if (not before or before.endswith(")") or re.search(r"\b(?:const|override|final|noexcept)$", before)
+                    or re.search(r"\b(?:struct|class|enum|union|namespace)\b", before)):
+                acc, start, i = [], j, j
+                continue
+            acc.append("{" + m[i + 1:j - 1] + "}")
+            i = j
+            continue
+        if ch == ";":
+            stmt = SPEC_RE.sub("", "".join(acc).strip())
+            head = re.split(r"[={]", stmt, maxsplit=1)[0]
+            dm = DECL_RE.match(stmt) if stmt and "(" not in head else None
+            if dm:
+                out.append((dm.group(1), dm.group(3), start))
+            acc, start = [], i + 1
+        else:
+            acc.append(ch)
+        i += 1
+    return out
+
+
 class Extractor:
     def __init__(self, scripts: str, root: str):
         self.hdr = Header(scripts, root)
-        self.rows: dict[tuple[str, int, int], tuple[str, str]] = {}
+        self.rows: dict[tuple[str, int, int], tuple[str, str, int]] = {}  # key -> (kind, path:line, site)
+        self.polling: dict[tuple[str, int, int], str] = {}  # dropped polling-tick rows: key -> path:line
         self.unresolved: list[tuple[str, str]] = []  # (path:line, what)
         self.boss_total = 0
         self.script_rows: Counter = Counter()
@@ -427,6 +560,51 @@ class Extractor:
             if not re.search(r"\b(?:BossAI|WorldBossAI)\b", src.m):
                 continue
             self.file(src)
+
+    def class_ctx(self, src: Source, cls: Cls) -> Ctx:
+        m = src.m
+        ctx = Ctx()
+        lo, hi = cls.start + 1, cls.end - 1
+        # member functions defined in the class body (member level: brace depth 0)
+        depth, last = 0, lo
+        for fm in re.finditer(r"(?<![\w:.>~])(\w+)\s*\(", m[lo:hi]):
+            pos = lo + fm.start()
+            depth += m.count("{", last, pos) - m.count("}", last, pos)
+            last = pos
+            name = fm.group(1)
+            if depth != 0 or name in KEYWORDS or name == cls.name:
+                continue
+            fb = func_body(m, lo + fm.end() - 1)
+            if fb:
+                ctx.methods[name].append(fb)
+        ranges = [(lo, hi)]
+        # `Class::Name(...) { ... }` defined out of class in this file
+        for fm in re.finditer(rf"(?<![\w:.>])\b{re.escape(cls.name)}\s*::\s*(\w+)\s*\(", m):
+            if lo <= fm.start() < hi or fm.group(1) == cls.name:
+                continue
+            fb = func_body(m, fm.end() - 1)
+            if fb:
+                ctx.methods[fm.group(1)].append(fb)
+                ranges.append(fb[:2])
+        # data members: declared at class level; values = default initializer + every `name = expr;` assignment
+        decl: dict[str, list[tuple[str, int]]] = {}
+        for name, init, off in member_decls(m, lo, hi):
+            decl.setdefault(name, [])
+            if init is not None and init.strip():
+                decl[name].append((init.strip(), off))
+        for name, vals in decl.items():
+            seen = {p for _, p in vals}
+            rx = re.compile(rf"(?<![\w.>])(?:this\s*->\s*)?\b{re.escape(name)}\s*=(?!=)\s*([^;]+);")
+            for a, b in ranges:
+                for am in rx.finditer(m, a, b):
+                    p = am.start(1)
+                    if p not in seen:
+                        seen.add(p)
+                        vals.append((am.group(1).strip(), p))
+            ctx.members[name] = vals
+        if ctx.methods:
+            ctx.call_re = re.compile(r"(?<![\w.>:])(?:this\s*->\s*)?\b(" + "|".join(map(re.escape, sorted(ctx.methods))) + r")\s*\(")
+        return ctx
 
     def file(self, src: Source):
         classes = find_classes(src)
@@ -446,6 +624,7 @@ class Extractor:
             self.boss_total += 1
             self.scripts_seen.add(sn)
         by_name = {c.name: c for c in bosses}
+        ctxs = {}
         for kind_i, rx in enumerate(SITE_RES):
             for m in rx.finditer(src.m):
                 if kind_i == 0:
@@ -461,10 +640,12 @@ class Extractor:
                         continue
                 if cls.name not in names:
                     continue
+                if cls.name not in ctxs:
+                    ctxs[cls.name] = self.class_ctx(src, cls)
                 end = match_close(src.m, m.end() - 1)
-                self.dispatch(src, scope, names[cls.name], var, m.end(), end - 1)
+                self.dispatch(src, scope, ctxs[cls.name], names[cls.name], var, m.end(), end - 1)
 
-    def dispatch(self, src, scope, sname, var, lo, hi):
+    def dispatch(self, src, scope, ctx, sname, var, lo, hi):
         body = src.m[lo:hi]
         if var is None:
             sws = [(lo, hi)]
@@ -474,7 +655,7 @@ class Extractor:
                 b0 = lo + sm.end()
                 sws.append((b0, match_close(src.m, b0 - 1) - 1))
         for b0, b1 in sws:
-            self.switch(src, scope, sname, b0, b1)
+            self.switch(src, scope, ctx, sname, b0, b1)
         if var is not None:  # `if (eventId == EVENT_X) { ... }` chains
             for im in re.finditer(rf"\bif\s*\(\s*{re.escape(var)}\s*==\s*([\w:]+)\s*\)\s*", body):
                 st = lo + im.end()
@@ -482,33 +663,17 @@ class Extractor:
                     en = match_close(src.m, st)
                 else:
                     en = src.m.find(";", st) + 1
-                self.emit(src, scope, sname, [im.group(1)], st, src.m[st:en])
+                self.emit(src, scope, ctx, sname, [im.group(1)], st, src.m[st:en])
 
-    def switch(self, src, scope, sname, b0, b1):
+    def switch(self, src, scope, ctx, sname, b0, b1):
         text = src.m[b0:b1]
-        labels = []  # (start, end, label or None)
-        depth, last = 0, 0
-        for lm in LABEL_RE.finditer(text):
-            depth += text.count("{", last, lm.start()) - text.count("}", last, lm.start())
-            last = lm.start()
-            if depth == 0:
-                labels.append((lm.start(), lm.end(), lm.group(1)))
-        groups: list[tuple[list[str | None], int, int]] = []
-        prev_end = -1
-        for i, (s, e, lab) in enumerate(labels):
-            nxt = labels[i + 1][0] if i + 1 < len(labels) else len(text)
-            if groups and not text[prev_end:s].strip():  # `case A: case B:` shares one body
-                groups[-1][0].append(lab)
-                groups[-1] = (groups[-1][0], groups[-1][1], nxt)
-            else:
-                groups.append(([lab], e, nxt))
-            prev_end = e
+        groups = case_groups(text)
         for labs, s, e in groups:
-            self.emit(src, scope, sname, labs, b0 + s, src.m[b0 + s:b0 + e])
+            self.emit(src, scope, ctx, sname, labs, b0 + s, src.m[b0 + s:b0 + e])
 
-    def emit(self, src, scope, sname, labs, seg_lo, seg):
-        casts = self.casts(src, scope, seg, seg_lo)
-        if not casts:
+    def emit(self, src, scope, ctx, sname, labs, seg_lo, seg):
+        calls = self.casts(ctx, src, scope, seg, seg_lo)
+        if not calls:
             return
         for lab in labs:
             if lab is None:
@@ -520,21 +685,111 @@ class Extractor:
             if not 0 < ev <= 0xFFFF:
                 self.unresolved.append((self.src_ref(src, seg_lo), f"event {lab}={ev} out of range ({sname})"))
                 continue
-            for spell, kind, pos in casts:
-                key = (sname, ev, spell)
-                if key not in self.rows:
-                    self.rows[key] = (kind, self.src_ref(src, pos))
-                    self.script_rows[sname] += 1
+            tick = self.is_polling_tick(src, scope, seg, seg_lo, ev)
+            for site, (kind, pos, ids) in enumerate(calls):
+                if site > 255:
+                    raise click.ClickException(f"more than 256 cast calls in {sname} event {ev}")
+                for spell in ids:
+                    key = (sname, ev, spell)
+                    if tick:
+                        self.polling.setdefault(key, self.src_ref(src, pos))
+                    elif key not in self.rows:
+                        self.rows[key] = (kind, self.src_ref(src, pos), site)
+                        self.script_rows[sname] += 1
 
-    def casts(self, src, scope, seg, seg_lo):
-        tvars = {}
-        for tm in TARGET_VAR_RE.finditer(seg):
-            tvars[tm.group(1)] = method_kind(tm.group(3), tm.group(4)) if tm.group(3) else "victim"
-        out = []
-        for cm in CAST_RE.finditer(seg):
-            fn = cm.group(1)
-            op = cm.end() - 1
+    def is_polling_tick(self, src, scope, seg, seg_lo, ev) -> bool:
+        """The case body re-arms its own event with a delay <= 1000 ms at the top level of the body (outside any
+        if/else/loop); a bare `{ }` block around the whole body counts as top level."""
+        base = 1 if seg.lstrip().startswith("{") else 0
+        for rm in REARM_RE.finditer(seg):
+            start = rm.start()
+            if seg.count("{", 0, start) - seg.count("}", 0, start) != base:
+                continue
+            op = rm.end() - 1
             args = split_args(seg[op + 1:match_close(seg, op, "(", ")") - 1])
+            if rm.group(1) == "Repeat":
+                delay = args[0] if args else None
+            else:
+                same = len(args) >= 2 and scope.eval(args[0], src, seg_lo + start) == ev
+                delay = args[1] if same else None
+            if delay is None:
+                continue
+            ms = scope.duration_ms(delay, src, seg_lo + start)
+            if ms is None or ms > POLL_MAX_MS:
+                continue
+            i = start - 1  # the statement holding the call must not start with if/else/for/while/do/switch
+            while i >= 0 and seg[i] not in ";{}":
+                if seg[i] == ")":
+                    depth = 0
+                    while i >= 0:
+                        depth += seg[i] == ")"
+                        depth -= seg[i] == "("
+                        if depth == 0:
+                            break
+                        i -= 1
+                i -= 1
+            if re.match(r"(?:if|else|for|while|do|switch)\b", seg[i + 1:start].strip()):
+                continue
+            return True
+        return False
+
+    def param_switch_pieces(self, scope, src, seg, seg_lo, binding):
+        """A helper body that switches on one of its own parameters: [(text, lo)] of the code outside each such
+        top-level switch plus only the case group matching the call's constant argument (none when it does not resolve)."""
+        pieces, cur = [], 0
+        for sm in re.finditer(r"\bswitch\s*\(\s*(\w+)\s*\)\s*\{", seg):
+            if sm.group(1) not in binding or sm.start() < cur or seg.count("{", 0, sm.start()) != seg.count("}", 0, sm.start()):
+                continue
+            end = match_close(seg, sm.end() - 1)
+            pieces.append((seg[cur:sm.start()], seg_lo + cur))
+            val = binding[sm.group(1)]
+            body = seg[sm.end():end - 1]
+            for labs, a, b in case_groups(body):
+                if val is not None and any(l is not None and scope.eval(l, src, seg_lo + sm.end()) == val for l in labs):
+                    pieces.append((body[a:b], seg_lo + sm.end() + a))
+            cur = end
+        if not pieces:
+            return None
+        pieces.append((seg[cur:], seg_lo + cur))
+        return pieces
+
+    def casts(self, ctx, src, scope, seg, seg_lo, depth=0, stack=(), binding=None, tvars=None):
+        """The cast calls of one body in source order, helper bodies inlined at the call: [(kind, pos, [spell ids])]."""
+        if tvars is None:
+            tvars = {}
+            for tm in TARGET_VAR_RE.finditer(seg):
+                tvars[tm.group(1)] = method_kind(tm.group(3), tm.group(4)) if tm.group(3) else "victim"
+        if binding:
+            pieces = self.param_switch_pieces(scope, src, seg, seg_lo, binding)
+            if pieces is not None:
+                out = []
+                for text, lo in pieces:
+                    out += self.casts(ctx, src, scope, text, lo, depth, stack, None, tvars)
+                return out
+        items = [(cm.start(), cm) for cm in CAST_RE.finditer(seg)]
+        if ctx.call_re is not None and depth < MAX_HELPER_DEPTH:
+            items += [(hm.start(), hm) for hm in ctx.call_re.finditer(seg)]
+        items.sort(key=lambda t: t[0])
+        out, covered = [], -1
+        for start, mt in items:
+            if start < covered:
+                continue
+            if mt.re is not CAST_RE:
+                name = mt.group(1)
+                if name in stack or name in CAST_NAMES:
+                    continue
+                cop = mt.end() - 1
+                cargs = split_args(seg[cop + 1:match_close(seg, cop, "(", ")") - 1])
+                for lo, hi, pnames in ctx.methods[name]:
+                    if "ExecuteEvent" in src.m[lo:hi]:  # the event dispatch itself (`return UpdateAI(0u)`), not a helper
+                        continue
+                    binding = {pn: scope.eval(ca, src, seg_lo + start) for pn, ca in zip(pnames, cargs) if pn}
+                    out += self.casts(ctx, src, scope, blank_lambdas(src.m[lo:hi]), lo, depth + 1, stack + (name,), binding)
+                continue
+            fn = mt.group(1)
+            op = mt.end() - 1
+            close = match_close(seg, op, "(", ")")
+            args = split_args(seg[op + 1:close - 1])
             if fn == "DoCastVictim":
                 spell_arg, kind = args[0] if args else "", "victim"
             elif fn == "DoCastAOE":
@@ -552,14 +807,18 @@ class Extractor:
                 if len(args) < 2:
                     continue
                 spell_arg, kind = args[1], target_kind(args[0], tvars)
-            pos = seg_lo + cm.start()
+            covered = close
+            pos = seg_lo + start
+            ids = []
             for expr in spell_exprs(spell_arg):
-                ids = self.spell_ids(src, scope, expr, pos)
-                for sid in ids:
-                    out.append((sid, kind, pos))
+                for sid in self.spell_ids(src, scope, expr, pos, ctx):
+                    if sid not in ids:
+                        ids.append(sid)
+            if ids:
+                out.append((kind, pos, ids))
         return out
 
-    def spell_ids(self, src, scope, expr, pos) -> list[int]:
+    def spell_ids(self, src, scope, expr, pos, ctx=None) -> list[int]:
         toks = [re.sub(r"\s+", "", t) for t in
                 re.findall(r"[A-Za-z_]\w*(?:\s*::\s*\w+)*+(?![\w(])(?!\s*\()|\b\d+\b|0[xX][0-9a-fA-F]+", expr)
                 if t.split("::")[-1].strip() not in NOT_SPELL]
@@ -570,6 +829,12 @@ class Extractor:
         ids = []
         for t in toks:
             v = scope.eval(t, src, pos)
+            plain = re.fullmatch(r"(?:this\s*->\s*)?\w+", expr.strip()) is not None  # not an index / member access
+            if v is None and plain and ctx is not None and ctx.members.get(t):
+                for value, vpos in ctx.members[t]:  # a data member: every value it is given is an alternative
+                    for sub in spell_exprs(value):
+                        ids += self.spell_ids(src, scope, sub, vpos, None)
+                continue
             if v == 0:
                 continue
             if v is None or v < 0:
@@ -600,29 +865,29 @@ def find_files(scripts: str) -> list[str]:
 def sql_text(ex: Extractor) -> str:
     lines = [
         "-- bot_boss_event_cast: (BossAI/WorldBossAI ScriptName, EventMap event id) -> spell cast by that event's case.",
+        "-- `site` numbers the cast calls of one (script, event) in source order; the alternative spells of one call share it.",
+        "-- The table is dropped and recreated, so a database holding an older column list converges to this one.",
         "-- GENERATED by tools/boss-event-compiler/compile_boss_events.py from trinitycore/src/server/scripts; do not edit.",
         f"-- Regenerate: {REGEN}",
         "-- Check:      tools/boss-event-compiler/compile_boss_events.py --scripts trinitycore/src/server/scripts --check <this file>",
         "",
         SCHEMA,
-        "DELETE FROM `bot_boss_event_cast`;",
-        "",
     ]
     keys = sorted(ex.rows)
     for i in range(0, len(keys), 200):
         vals = []
         for k in keys[i:i + 200]:
-            kind, source = ex.rows[k]
+            kind, source, site = ex.rows[k]
             if len(k[0]) > SCRIPT_NAME_MAX or len(source) > SOURCE_MAX:
                 raise click.ClickException(f"column overflow: {k[0]} / {source}")
-            vals.append(f"('{k[0]}',{k[1]},{k[2]},'{kind}','{source}')")
-        lines.append("INSERT INTO `bot_boss_event_cast` (`script_name`,`event_id`,`spell_id`,`target_kind`,`source`) VALUES\n"
+            vals.append(f"('{k[0]}',{k[1]},{k[2]},{site},'{kind}','{source}')")
+        lines.append("INSERT INTO `bot_boss_event_cast` (`script_name`,`event_id`,`spell_id`,`site`,`target_kind`,`source`) VALUES\n"
                      + ",\n".join(vals) + ";")
     return "\n".join(lines) + "\n"
 
 
 def coverage(ex: Extractor) -> str:
-    kinds = Counter(k for k, _ in ex.rows.values())
+    kinds = Counter(v[0] for v in ex.rows.values())
     scripts_with_rows = len({k[0] for k in ex.rows})
     unres = sorted(set(ex.unresolved))
     lines = [
@@ -634,9 +899,13 @@ def coverage(ex: Extractor) -> str:
         "- rows by target_kind: " + ", ".join(f"{k}={kinds.get(k, 0)}" for k in KINDS),
         f"- unresolved names: {len(unres)}",
         f"- BossAI classes with no registration found: {len(ex.unregistered)}",
+        f"- polling-tick rows dropped: {len(ex.polling)}",
     ]
     if unres:
         lines += ["", "## unresolved", ""] + [f"- {p}: {w}" for p, w in unres]
+    if ex.polling:
+        lines += ["", "## polling ticks (no rows)", ""]
+        lines += [f"- {k[0]} event {k[1]} spell {k[2]}: {ref}" for k, ref in sorted(ex.polling.items())]
     if ex.unregistered:
         lines += ["", "## unregistered BossAI classes", ""] + [f"- {u}" for u in sorted(ex.unregistered)]
     return "\n".join(lines) + "\n"
