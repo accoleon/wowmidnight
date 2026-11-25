@@ -155,7 +155,8 @@ SH_ALL=(
     # dungeon-scout's pure kickable/ranking helpers on fixture rows (roadmap 429): stdlib only,
     # no DB, no DB2 - the tool's CLI frameworks are imported lazily for exactly this test.
     "python3 tools/tests/dungeon-scout.py"
-    # dungeon-recon's Lua reader, fit, wings, validate and drafts on synthetic data (item 1223): stdlib + numpy.
+    # dungeon-recon's Lua reader, g_mapperData parse, UiMap conversion, floor fit, clustering, validate and
+    # drafts on fixtures (item 1223): stdlib + numpy, no network.
     "python3 tools/tests/dungeon-recon.py"
     "python3 tools/tests/quest-prereqs.py"
     # video-recon's matcher/parsers on tiny fixtures (roadmap 530): stdlib only, no video/GPU/DB.
