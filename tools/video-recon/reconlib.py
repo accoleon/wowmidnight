@@ -76,6 +76,17 @@ def manifest_row(m):
 
 # ----------------------------------------------------------------------------- ConversationLine chains
 
+def next_line_id(row):
+    """Full id of the line after a ConversationLine row, 0 for the last line.
+
+    The client file stores NextConversationLineID in 16 bits (the low bits of the real id); the high bits
+    are the row's own. Same rule as `wowdb2.conversation_line_next_id` (dev-tools/wowdb2/README.md); this
+    tool reads wowdb2's JSON output, so it carries its own copy.
+    """
+    stored = int(row.get("NextConversationLineID") or 0)
+    return (int(row["ID"]) & ~0xFFFF) | stored if stored else 0
+
+
 class ChainIndex:
     """ConversationLine rows ({ID, BroadcastTextID, NextConversationLineID, AdditionalDuration, SpeechType})."""
 
@@ -90,7 +101,7 @@ class ChainIndex:
             bt = int(r.get("BroadcastTextID") or 0)
             if bt:
                 self.by_bt[bt].append(i)
-            n = int(r.get("NextConversationLineID") or 0)
+            n = next_line_id(r)
             if n:
                 self.next[i] = n
                 self.prevs[n].append(i)

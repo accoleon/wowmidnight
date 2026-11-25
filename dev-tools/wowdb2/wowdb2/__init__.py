@@ -18,13 +18,13 @@ before a record is decoded (see `wdc5.WDC5File._validate`).
 Command line: `python3 -m wowdb2 <command>` or `dev-tools/wowdb2/wowdb2`.
 """
 
-from .db2 import DB2, Record, data_dir, open_table, supported_tables
+from .db2 import DB2, Record, conversation_line_next_id, data_dir, open_table, supported_tables
 from .tables import TABLES
 from .wdc5 import (COMMON_DATA, COMPRESSION_NAMES, DB2Error, DB2LayoutError, IMMEDIATE, NONE,
                    PALLET, PALLET_ARRAY, SIGNED_IMMEDIATE, WDC5File, open_file)
 
 __all__ = [
     "DB2", "Record", "WDC5File", "TABLES", "open_table", "open_file", "data_dir",
-    "supported_tables", "DB2Error", "DB2LayoutError", "COMPRESSION_NAMES",
+    "supported_tables", "conversation_line_next_id", "DB2Error", "DB2LayoutError", "COMPRESSION_NAMES",
     "NONE", "IMMEDIATE", "COMMON_DATA", "PALLET", "PALLET_ARRAY", "SIGNED_IMMEDIATE",
 ]

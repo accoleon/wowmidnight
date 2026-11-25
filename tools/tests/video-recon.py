@@ -326,6 +326,38 @@ class DraftsTest(unittest.TestCase):
         self.assertIn("match confidence 0.70", files["skipped.sql"])
 
 
+class WideLineIdTest(unittest.TestCase):
+    """NextConversationLineID is the low 16 bits in the file; the chain follows the rebuilt id (item 1219)."""
+
+    HIGH = [
+        {"ID": 85403, "BroadcastTextID": 1, "NextConversationLineID": 19868, "AdditionalDuration": 0, "SpeechType": 0},
+        {"ID": 85404, "BroadcastTextID": 2, "NextConversationLineID": 0, "AdditionalDuration": 0, "SpeechType": 0},
+        {"ID": 19868, "BroadcastTextID": 3, "NextConversationLineID": 0, "AdditionalDuration": 0, "SpeechType": 0},
+    ]
+
+    def test_stored_value_is_the_low_16_bits(self):
+        self.assertEqual(rl.next_line_id(self.HIGH[0]), 85404)
+        self.assertEqual(rl.next_line_id(self.HIGH[1]), 0)
+        self.assertEqual(rl.next_line_id(CONV[0]), 15184)  # a low-id chain is unchanged
+
+    def test_chain_and_head_use_the_rebuilt_id(self):
+        idx = rl.ChainIndex(self.HIGH)
+        self.assertEqual(idx.chain(85403), [85403, 85404])
+        self.assertEqual(idx.head(85404), 85403)
+        self.assertEqual(idx.chain(19868), [19868])
+        self.assertTrue(idx.adjacent(85403, 85404))
+
+    def test_low_id_chain_unchanged(self):
+        self.assertEqual(rl.ChainIndex(CONV).chain(15183), [15183, 15184, 15432, 15189])
+
+    def test_matches_wowdb2_helper(self):
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "dev-tools" / "wowdb2"))
+        import wowdb2
+        for row in self.HIGH + CONV:
+            self.assertEqual(rl.next_line_id(row), wowdb2.conversation_line_next_id(row))
+
+
 class FetchTest(unittest.TestCase):
     def test_idempotent_fetch_with_fake_yt_dlp(self):
         calls = []

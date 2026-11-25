@@ -275,5 +275,17 @@ def open_table(table, directory=None, skip_encrypted=True):
     return DB2.open(table, directory=directory, skip_encrypted=skip_encrypted)
 
 
+def conversation_line_next_id(row):
+    """The full id of the line after a ConversationLine row, 0 for the last line.
+
+    The client file stores NextConversationLineID in 16 bits, but line ids run past 65535 (the
+    newest content is 65536+). The stored value is the low 16 bits of the real id; the high bits
+    are the row's own (`ID & ~0xFFFF`), so a chain stays inside its 65536-id block. Accepts a
+    Record or any mapping with `ID` and `NextConversationLineID` (a `wowdb2 --json` row).
+    """
+    stored = row["NextConversationLineID"]
+    return (row["ID"] & ~0xFFFF) | stored if stored else 0
+
+
 def supported_tables():
     return sorted(TABLES)
