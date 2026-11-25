@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Offline test for tools/spawn-recon (item 1225): the Mythic Dungeon Tools table reader, the LittleWigs and DBM
+parsers, DB2 spell facts, the per-creature ability assembly and the gap, the Warcraft Logs client (cache, token,
+paging) against a fake transport, the cast-event analysis and trigger proposal, the spec merge and the SmartAI
+drafts.
+
+No network, addon, DB, DB2 or model: the tool imports click, plumbum and wowdb2 lazily, so the standard library
+loads it.
+"""
+
+import gzip
+import importlib.util
+import json
+import sys
+import tempfile
+import unittest
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+TOOL = Path(__file__).resolve().parents[1] / "spawn-recon" / "spawn-recon"
+
+
+def load_tool():
+    loader = SourceFileLoader("spawn_recon_under_test", str(TOOL))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+    return module
+
+
+sr = load_tool()
+sr.WCL_PACE = 0  # no pacing against the fake transport
+
+MDT = r'''
+local _, MDT = ...
+local L = MDT.L
+local dungeonIndex = 777
+MDT.mapInfo[dungeonIndex] = {
+  shortName = L["TestShort"],
+  englishName = "Test Den",
+};
+MDT.dungeonEnemies[dungeonIndex] = {
+  [1] = {
+    ["name"] = "Mender",
+    ["id"] = 1001,
+    ["count"] = 5,
+    ["spells"] = {
+      [5001] = { ["interruptible"] = true, },
+      [5002] = { },
+    },
+    ["clones"] = { [1] = { ["x"] = 1.5, ["y"] = -2, ["g"] = 1 }, },
+  },
+  [2] = {
+    ["name"] = [[Brute]],
+    ["id"] = 1002,
+    ["count"] = -(-7),
+    ["spells"] = { [5003] = {}, },
+    ["characteristics"] = { ["Taunt"] = true, },
+  },
+  [3] = {
+    ["name"] = "Big Boss",
+    ["id"] = 1003,
+    ["isBoss"] = true,
+    ["spells"] = { [6001] = {}, },
+  },
+};
+'''
+
+LW_TRASH = '''
+local mod, CL = BigWigs:NewBoss("Test Den Trash", 9999)
+if not mod then return end
+mod:SetTrashModule(true)
+mod:SetAuraData({
+	{7000, header = mod:SpellName(7000)}, -- Carrying Things (environmental)
+	{5004, header = 1002, dispel = "bleed", mechanic = "bleeding", tip = CL.x:format(mod:SpellName(5004))}, -- Gash (Brute)
+	{5005, soundOnAppliedDose = "none"}, -- Mend Aura (Mender)
+	{5006, dispel = "magic"}, -- Something
+})
+function mod:GetOptions()
+	return {
+		autotalk,
+		{7001, "CASTBAR"}, -- Harsh Things
+	}
+end
+function mod:Harsh()
+	self:CastBar(7001, 3.9, 2) -- <Cast: Harsh Things>
+	self:Bar(7001, 10.1, self:GetRename(7001))
+end
+'''
+
+LW_BOSS = '''
+local mod, CL = BigWigs:NewBoss("Big Boss", 9999, 1)
+mod:SetEncounterID(42)
+function mod:GetOptions()
+	return {
+		6001, -- Smash
+		6002, -- Roar
+	}
+end
+'''
+
+DBM_TRASH = '''
+local mod	= DBM:NewMod("TestDenTrash", "DBM-Party-Midnight", 5)
+mod.isTrashMod = true
+mod:AddAuraSoundOption(5004, false, 5004, 1, 3, "bleedyou", 19, 0)--Gash
+mod:AddAuraSoundOption(7002, true, 7002, 1, 1, "safenow", 2, 0)--Sheltered
+'''
+
+DBM_BOSS = '''
+local mod	= DBM:NewMod(2776, "DBM-Party-Midnight", 5, 1311)
+mod:SetCreatureID(1999)
+local warnRoar = mod:NewCountAnnounce(6002, 3)
+local timerSmashCD = mod:NewCDCountTimer(20.5, 6001, nil, nil, nil, 3)
+local timerStompCD = mod:NewCDCountTimer(20.5, 6003, nil, nil, nil, 3)
+'''
+
+
+def db2_rows():
+    """SpellName/SpellMisc/... rows as wowdb2 would give them (difficulty 0)."""
+    ids = [5001, 5002, 5003, 5004, 5005, 5006, 6001, 6002, 6003, 7000, 7001, 7002, 5010]
+    return {
+        "SpellName": [{"ID": i, "Name": "Spell %d" % i} for i in ids],
+        "SpellCastTimes": [{"ID": 1, "Base": 0}, {"ID": 19, "Base": 2500}],
+        "SpellRange": [{"ID": 5, "RangeMax1": 40.0}],
+        "SpellMisc": [{"SpellID": 5001, "DifficultyID": 0, "CastingTimeIndex": 19, "RangeIndex": 5, "Attributes2": 0},
+                      {"SpellID": 5002, "DifficultyID": 0, "CastingTimeIndex": 1, "RangeIndex": 0, "Attributes2": 0x4}],
+        "SpellCooldowns": [{"SpellID": 5003, "DifficultyID": 0, "RecoveryTime": 12000, "CategoryRecoveryTime": 0}],
+        "SpellCategories": [{"SpellID": 5001, "DifficultyID": 0, "PreventionType": 1, "Mechanic": 0, "DispelType": 0},
+                            {"SpellID": 5002, "DifficultyID": 0, "PreventionType": 0, "Mechanic": 0, "DispelType": 1},
+                            {"SpellID": 5004, "DifficultyID": 0, "PreventionType": 0, "Mechanic": 15, "DispelType": 0}],
+        # 5002 (Mender's) applies the aura 5005 through a trigger effect: the addon's 5005 joins the Mender
+        "SpellEffect": [{"SpellID": 5002, "DifficultyID": 0, "EffectIndex": 0, "Effect": 64, "EffectAura": 0,
+                         "ImplicitTarget1": 1, "ImplicitTarget2": 0, "EffectTriggerSpell": 5005, "EffectMechanic": 0},
+                        {"SpellID": 5003, "DifficultyID": 0, "EffectIndex": 0, "Effect": 2, "EffectAura": 0,
+                         "ImplicitTarget1": 6, "ImplicitTarget2": 0, "EffectTriggerSpell": 0, "EffectMechanic": 0}],
+    }
+
+
+class SourcesTest(unittest.TestCase):
+    def setUp(self):
+        self.d = sr.mdt_dungeon(MDT, "TestDen")
+        self.lw = sr.parse_littlewigs(LW_TRASH, "Trash.lua") + sr.parse_littlewigs(LW_BOSS, "BigBoss.lua")
+        self.dbm = sr.parse_dbm(DBM_TRASH, "TestDenTrash.lua") + sr.parse_dbm(DBM_BOSS, "BigBoss.lua")
+        self.facts = sr.db2_facts(None, {5001, 5002, 5003, 5004, 5005, 5006, 6001, 6002, 6003, 7000, 7001, 7002},
+                                  rows=db2_rows())
+
+    def test_mdt(self):
+        d = self.d
+        self.assertEqual((d["name"], d["index"]), ("Test Den", 777))
+        self.assertEqual([e["id"] for e in d["enemies"]], [1001, 1002, 1003])
+        self.assertEqual(d["enemies"][0]["spells"], {5001: {"interruptible": True}, 5002: {}})
+        self.assertEqual((d["enemies"][1]["name"], d["enemies"][1]["count"]), ("Brute", 7))
+        self.assertTrue(d["enemies"][2]["boss"])
+
+    def test_littlewigs(self):
+        aura = {e["spell"]: e for e in self.lw if e["kind"] == "aura"}
+        self.assertEqual(aura[5004]["creature"], 1002)
+        self.assertEqual((aura[5004]["dispel"], aura[5004]["mechanic"]), ("bleed", "bleeding"))
+        self.assertEqual(aura[5005]["creature_name"], "Mender")
+        self.assertEqual(aura[7000]["creature_name"], "environmental")
+        timers = sorted((e["spell"], e["kind"], e["seconds"]) for e in self.lw if e["kind"].startswith("timer"))
+        self.assertEqual(timers, [(7001, "timer:Bar", 10.1), (7001, "timer:CastBar", 3.9)])
+        opts = sorted(e["spell"] for e in self.lw if e["kind"] == "option")
+        self.assertEqual(opts, [6001, 6002, 7001])
+
+    def test_dbm(self):
+        t = [e for e in self.dbm if e["kind"].startswith("timer")]
+        self.assertEqual(sorted((e["spell"], e["seconds"], e["creature"]) for e in t),
+                         [(6001, 20.5, 1999), (6003, 20.5, 1999)])
+        self.assertEqual({e["spell"] for e in self.dbm if e["trash"]}, {5004, 7002})
+
+    def test_db2_facts(self):
+        f = self.facts
+        self.assertEqual((f[5001]["cast_ms"], f[5001]["kickable"], f[5001]["range"]), (2500, True, 40.0))
+        self.assertTrue(f[5002]["channel"])
+        self.assertFalse(f[5002]["kickable"])  # no SILENCE prevention
+        self.assertEqual(f[5002]["dispel"], "magic")
+        self.assertEqual(f[5002]["effects"][0]["trigger"], 5005)
+        self.assertEqual(f[5003]["cooldown_ms"], 12000)
+        self.assertEqual(f[5004]["mechanic"], "bleed")
+        self.assertEqual(f[5003]["effects"][0]["targets"], ["target_enemy"])
+
+    def test_assemble_and_gap(self):
+        logs = {"mythic+": [{"creature": 1001, "creature_name": "Mender", "spell": 5001, "casts": 9, "units": 3,
+                             "fights": 2, "first": {}, "repeat": {}, "targets": {}, "hp": {}, "hp_first": {},
+                             "interrupted": 0.5, "once": 0.0}]}
+        cs = {c["id"]: c for c in sr.assemble(self.d, self.lw, self.dbm, self.facts, logs, {1002: [(5003, "x")]})}
+        ab = {cid: {a["spell"]: a for a in c["abilities"]} for cid, c in cs.items()}
+        self.assertEqual(sorted(ab[1001]), [5001, 5002, 5005])            # 5005 by name and by the trigger effect
+        self.assertEqual(ab[1001][5001]["sources"], ["mdt", "db2", "wcl"])
+        self.assertTrue(ab[1001][5001]["interruptible"])
+        self.assertEqual(ab[1001][5001]["logs"]["mythic+"]["casts"], 9)
+        self.assertEqual(sorted(ab[1002]), [5003, 5004])                  # 5004 by header = 1002
+        self.assertEqual(ab[1002][5004]["sources"], ["littlewigs", "dbm", "db2"])  # DBM's trash 5004 follows
+        self.assertEqual(ab[1002][5003]["sources"], ["mdt", "db2", "wowhead"])
+        self.assertEqual(ab[1002][5004]["dispel"], "bleed")
+        # the boss module joins the MDT boss by name; DBM's journal-id module follows its placed spells
+        self.assertEqual(sorted(ab[1003]), [6001, 6002, 6003])
+        self.assertIn("dbm CDCountTimer 20.5s", ab[1003][6001]["addon_timers"])
+        self.assertNotIn(1999, cs)
+        self.assertEqual(sorted(ab[0]), [5006, 7000, 7001, 7002])          # environmental + unattributed trash
+        self.assertIn("littlewigs CastBar 3.9s", ab[0][7001]["addon_timers"])
+        world = sr.parse_world("entry\tname\tAIName\tScriptName\tss_id\tevent_type\taction_type\taction_param1\n"
+                               "1001\tMender\tSmartAI\t\t0\t0\t11\t5001\n"
+                               "1001\tMender\tSmartAI\t\t1\t4\t1\t0\n"
+                               "1002\tBrute\t\t\tNULL\tNULL\tNULL\tNULL\n"
+                               "1003\tBig Boss\t\tboss_big\tNULL\tNULL\tNULL\tNULL\n")
+        self.assertEqual(world[1001]["casts"], [5001])
+        self.assertEqual(sr.gap(cs[1001], world), "SmartAI: 1 casts (2 rows)")
+        self.assertEqual(sr.gap(cs[1002], world), "no SmartAI casts")
+        self.assertEqual(sr.gap(cs[1003], world), "ScriptName boss_big")
+        self.assertEqual(sr.gap(cs[1003], None), "not read")
+        self.assertEqual(sr.gap(cs[0], world), "not in creature_template")
+        report = sr.sources_report(list(cs.values()), world, 1001)
+        self.assertIn("1001 Mender: 3 abilities; our DB: SmartAI: 1 casts (2 rows)", report)
+        self.assertIn("mythic+", report)
+
+    def test_wowhead_abilities(self):
+        html = ("x new Listview({template: 'spell', id: 'abilities', name: WH.TERMS.abilities, data: "
+                "[{\"cat\":-8,\"displayName\":\"Burning Fury\",\"id\":195813,\"level\":0,\"name\":\"Burning Fury\","
+                "\"schools\":1,modes:{\"mode\":[0]}},{\"id\":195884,\"level\":0,\"name\":\"Fel Blast\"}]});")
+        self.assertEqual(sr.parse_wowhead_abilities(html), [(195813, "Burning Fury"), (195884, "Fel Blast")])
+        self.assertEqual(sr.parse_wowhead_abilities("<html>no listview</html>"), [])
+
+
+SECRET = "s3cr3t-value-never-written"
+
+
+class FakeTransport:
+    """Answers the token request and GraphQL queries from a dict of query substrings -> data."""
+
+    def __init__(self, answers):
+        self.answers, self.calls = answers, []
+
+    def __call__(self, url, body, headers):
+        self.calls.append((url, body, headers))
+        if url == sr.WCL_TOKEN_URL:
+            return {"access_token": "tok"}
+        q = json.loads(body)["query"]
+        for needle, data in self.answers:
+            if needle in q:
+                return {"data": data(q) if callable(data) else data}
+        return {"errors": [{"message": "unexpected query %s" % q[:60]}]}
+
+
+class WclTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.env = self.dir / "wcl.env"
+        self.env.write_text("WCL_ID=abc\nexport WCL_SECRET='%s'\n" % SECRET)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_cache_token_and_secret(self):
+        t = FakeTransport([("rateLimitData", {"rateLimitData": {"limitPerHour": 1000, "pointsSpentThisHour": 5,
+                                                                 "pointsResetIn": 60}}),
+                           ("worldData", {"worldData": {"expansions": [{"id": 7, "zones": [
+                               {"id": 56, "name": "Mythic+ Season 2 (PTR)", "difficulties": [{"id": 10}],
+                                "encounters": [{"id": 62825, "name": "Test Den"}]},
+                               {"id": 55, "name": "Mythic+ Season 2", "difficulties": [{"id": 10}],
+                                "encounters": [{"id": 12825, "name": "Test Den"}]}]}]}})])
+        w = sr.Wcl(self.dir / "cache", env_file=self.env, transport=t)
+        self.assertEqual(sr.wcl_dungeon_encounter(w, "test den"), (55, 12825))
+        self.assertEqual(sr.wcl_dungeon_encounter(w, "Test Den"), (55, 12825))  # second: from the cache
+        self.assertEqual((w.live, w.cached), (1, 1))
+        self.assertEqual(w.rate()["pointsSpentThisHour"], 5)
+        basic = [h["Authorization"] for u, _, h in t.calls if u == sr.WCL_TOKEN_URL]
+        self.assertEqual(len(basic), 1)  # one token per run
+        for f in (self.dir / "cache").rglob("*"):
+            if f.is_file():
+                self.assertNotIn(SECRET, gzip.decompress(f.read_bytes()).decode())
+        off = sr.Wcl(self.dir / "cache", offline=True, env_file=self.env, transport=t)
+        self.assertEqual(sr.wcl_dungeon_encounter(off, "Test Den"), (55, 12825))
+        with self.assertRaises(sr.ReconError):
+            off.query("{ never { cached } }")
+        bad = sr.Wcl(self.dir / "c2", env_file=self.dir / "missing.env", transport=t)
+        with self.assertRaises(sr.ReconError) as e:
+            bad.query("{ worldData { x } }")
+        self.assertNotIn(SECRET, str(e.exception))
+
+    def test_runs_scan_and_paging(self):
+        rank = {"worldData": {"encounter": {"characterRankings": {"hasMorePages": False, "rankings": [
+            {"report": {"code": "A", "fightID": 3}, "hardModeLevel": 12},
+            {"report": {"code": "A", "fightID": 3}, "hardModeLevel": 12},
+            {"report": {"code": "B", "fightID": 7}, "hardModeLevel": 14}]}}}}
+        scan = {"reportData": {"reports": {"has_more_pages": False, "data": [
+            {"code": "N1", "fights": [{"id": 1, "encounterID": 0, "difficulty": None, "gameZone": {"id": 9999}},
+                                      {"id": 2, "encounterID": 5, "difficulty": 1, "gameZone": {"id": 9999}},
+                                      {"id": 3, "encounterID": 6, "difficulty": 10, "gameZone": {"id": 1}}]},
+            {"code": "M1", "fights": [{"id": 4, "encounterID": 9, "difficulty": 10, "gameZone": {"id": 9999}}]},
+            {"code": "X1", "fights": [{"id": 5, "encounterID": 9, "difficulty": 10, "gameZone": {"id": 9999}},
+                                      {"id": 6, "encounterID": 5, "difficulty": 2, "gameZone": {"id": 9999}}]}]}}}
+
+        def events(q):
+            page2 = "startTime: 500" in q
+            return {"reportData": {"report": {"events": {
+                "data": [{"timestamp": 600 if page2 else 100}], "nextPageTimestamp": None if page2 else 500}}}}
+        t = FakeTransport([("characterRankings", rank), ("reports(zoneID", scan), ("events(", events)])
+        w = sr.Wcl(self.dir / "cache", env_file=self.env, transport=t)
+        self.assertEqual(sr.wcl_keystone_runs(w, 12825, 5), [("A", 3, 12), ("B", 7, 14)])
+        counts, picks, scanned = sr.scan_reports(w, 55, 9999, 3)
+        self.assertEqual(scanned, 3)
+        self.assertEqual({k: len(v) for k, v in counts.items()}, {1: 1, 10: 2, 2: 1})
+        self.assertEqual(picks, [("N1", [1, 2], 1), ("M1", [4], 10)])  # X1 mixes two difficulties
+        ev = sr.wcl_events(w, "A", [3], "Casts", "Enemies", resources=True)
+        self.assertEqual([e["timestamp"] for e in ev], [100, 600])
+
+
+def fake_report():
+    """Two units of creature 900 (instances 1, 2) and one of 901; player 1 is the tank (most melee taken);
+    actor 50 is a player's pet and is ignored."""
+    actors = [{"id": 10, "gameID": 900, "name": "Caster"}, {"id": 11, "gameID": 901, "name": "Bomber"},
+              {"id": 50, "gameID": 777, "name": "Pet", "petOwner": 2}, {"id": -1, "gameID": 0, "name": "Environment"}]
+    casts, damage = [], []
+    for inst, t0 in ((1, 1000), (2, 50000)):
+        # combat starts with a melee swing at t0; bolt begins 3 s later, then every 10 s; the 2nd bolt is kicked
+        damage.append({"timestamp": t0, "type": "damage", "sourceID": 10, "sourceInstance": inst, "targetID": 1,
+                       "abilityGameID": 1, "fight": 1})
+        for k, t in enumerate((t0 + 3000, t0 + 13000, t0 + 14000, t0 + 24000)):
+            casts.append({"timestamp": t, "type": "begincast", "sourceID": 10, "sourceInstance": inst,
+                          "targetID": -1, "abilityGameID": 5001, "fight": 1})
+            if k != 1:
+                casts.append({"timestamp": t + 2000, "type": "cast", "sourceID": 10, "sourceInstance": inst,
+                              "targetID": 2, "abilityGameID": 5001, "fight": 1, "resourceActor": 1,
+                              "hitPoints": 90, "maxHitPoints": 100})
+    for t in range(1000, 20000, 2000):
+        damage.append({"timestamp": t, "type": "damage", "sourceID": 11, "targetID": 1, "abilityGameID": 1,
+                       "fight": 1})
+    damage.append({"timestamp": 3000, "type": "damage", "sourceID": 11, "targetID": 2, "abilityGameID": 1, "fight": 1})
+    # the Bomber casts once, at death
+    casts.append({"timestamp": 30000, "type": "cast", "sourceID": 11, "targetID": -1, "abilityGameID": 5003,
+                  "fight": 1, "resourceActor": 1, "hitPoints": 0, "maxHitPoints": 100})
+    casts.append({"timestamp": 2000, "type": "cast", "sourceID": 50, "targetID": 11, "abilityGameID": 9, "fight": 1})
+    interrupts = [{"timestamp": 1000 + 13500, "type": "interrupt", "sourceID": 2, "targetID": 10, "targetInstance": 1,
+                   "abilityGameID": 1766, "extraAbilityGameID": 5001, "fight": 1},
+                  {"timestamp": 50000 + 13500, "type": "interrupt", "sourceID": 2, "targetID": 10, "targetInstance": 2,
+                   "abilityGameID": 1766, "extraAbilityGameID": 5001, "fight": 1}]
+    return {"code": "R", "meta": {"fights": [{"id": 1, "gameZone": {"id": 9999}}], "masterData": {"actors": actors}},
+            "casts": casts, "damage": damage, "interrupts": interrupts}
+
+
+class AnalysisTest(unittest.TestCase):
+    def setUp(self):
+        self.att = sr.cast_attempts(fake_report())
+        self.stats = {(s["creature"], s["spell"]): s for s in sr.summarize(self.att)}
+
+    def test_attempts(self):
+        self.assertNotIn(777, {a["creature"] for a in self.att})       # the pet
+        bolt = [a for a in self.att if a["spell"] == 5001]
+        self.assertEqual(len(bolt), 8)
+        self.assertEqual(sorted({a["t"] for a in bolt}), [3000, 13000, 14000, 24000])
+        self.assertEqual(sum(a["interrupted"] for a in bolt), 2)
+        self.assertEqual({a["target"] for a in bolt if a["done"]}, {"other"})  # player 2 is not the tank
+
+    def test_summary_and_trigger(self):
+        s = self.stats[(900, 5001)]
+        self.assertEqual((s["casts"], s["units"], s["interrupted"]), (8, 2, 0.25))
+        self.assertEqual(s["first"], {"n": 2, "min": 3.0, "median": 3.0, "p90": 3.0, "max": 3.0})
+        # intervals after a completed cast only: 13-3 = 10 and 24-14 = 10 per unit (the recast after the kick is not)
+        self.assertEqual(s["repeat"]["n"], 4)
+        self.assertEqual((s["repeat"]["min"], s["repeat"]["p90"]), (10.0, 10.0))
+        self.assertEqual(s["targets"], {"other": 6})
+        t = sr.infer_trigger(s)
+        self.assertEqual((t["kind"], t["first"], t["repeat"], t["target"]), ("timer", [3.0, 3.0], [10.0, 10.0],
+                                                                            "random_not_top"))
+        d = sr.infer_trigger(self.stats[(901, 5003)])
+        self.assertEqual((d["kind"], d["target"]), ("death", "self"))
+        self.assertEqual(sr.infer_trigger(None)["kind"], "unknown")
+
+    def test_aggro_health_and_targets(self):
+        base = {"casts": 10, "units": 10, "once": 1.0, "targets": {"tank": 9, "other": 1},
+                "repeat": sr.dist([]), "hp_first": {"n": 10, "min": 98.0, "median": 99.0, "max": 100.0}}
+        self.assertEqual(sr.infer_trigger(dict(base, first=sr.dist([0, 500, 900] * 3)))["kind"], "aggro")
+        hp = dict(base, first=sr.dist([20000] * 10), hp_first={"n": 10, "min": 41.0, "median": 45.0, "max": 49.5})
+        t = sr.infer_trigger(hp)
+        self.assertEqual((t["kind"], t["hp_max"], t["target"]), ("health_pct", 50, "victim"))
+        self.assertEqual(sr.infer_target({"self": 3, "none": 4, "tank": 3}), "self")
+        self.assertEqual(sr.infer_target({"ally": 6, "tank": 4}), "ally")
+        self.assertEqual(sr.infer_target({"tank": 5, "other": 5}), "random")
+        self.assertEqual(sr.pct([1, 2, 3, 4], 90), 3.7)
+
+
+class SpecDraftsTest(unittest.TestCase):
+    def spec(self, diff="normal"):
+        d = sr.mdt_dungeon(MDT, "TestDen")
+        stats = sr.summarize(sr.cast_attempts(fake_report()))
+        cs = sr.assemble(d, [], [], {}, {"mythic+": stats})
+        world = {1002: {"name": "Brute", "AIName": "", "ScriptName": "", "rows": [], "casts": []},
+                 1003: {"name": "Big Boss", "AIName": "", "ScriptName": "boss_big", "rows": [], "casts": []}}
+        return sr.build_spec(d, 9999, cs, world, diff, 5, {"mythic+": {"reports": [{"code": "R"}], "fights": 1}})
+
+    def test_difficulty_numbers_stay_apart(self):
+        sp = self.spec("normal")
+        a = {(c["id"], x["spell"]): x for c in sp["creatures"] for x in c["abilities"]}
+        self.assertIsNone(a[(1001, 5001)]["logs"])
+        self.assertEqual(a[(1001, 5001)]["trigger"]["kind"], "unknown")
+        self.assertEqual(a[(1001, 5001)]["logs_other"], {})
+        self.assertIsNone(a[(900, 5001)]["logs"])                         # Mythic+ numbers are not Normal's
+        self.assertEqual(a[(900, 5001)]["logs_other"]["mythic+"]["casts"], 8)
+        mp = {(c["id"], x["spell"]): x for c in self.spec("mythic+")["creatures"] for x in c["abilities"]}
+        self.assertEqual(mp[(1001, 5001)]["trigger"]["kind"], "unknown")  # creature 900 is not the Mender
+        self.assertEqual(mp[(900, 5001)]["trigger"]["kind"], "timer")
+        self.assertIn("mythic+", sr.render_spec_md(self.spec("normal")))
+
+    def test_merge_keeps_review(self):
+        old = self.spec("mythic+")
+        for c in old["creatures"]:
+            for x in c["abilities"]:
+                if (c["id"], x["spell"]) == (900, 5001):
+                    x.update(confirmed=True, edited=True, note="checked against a video",
+                             trigger={"kind": "timer", "first": [2, 4], "repeat": [9, 11], "target": "victim"})
+                if (c["id"], x["spell"]) == (1002, 5003):
+                    x.update(confirmed=False)
+        old["creatures"][0]["abilities"].append({"spell": 4242, "confirmed": True, "note": "gone"})
+        new = sr.merge_spec(self.spec("mythic+"), json.loads(json.dumps(old)))
+        a = {(c["id"], x["spell"]): x for c in new["creatures"] for x in c["abilities"]}
+        self.assertEqual(a[(900, 5001)]["trigger"]["first"], [2, 4])
+        self.assertTrue(a[(900, 5001)]["confirmed"])
+        self.assertEqual(a[(900, 5001)]["note"], "checked against a video")
+        self.assertIs(a[(1002, 5003)]["confirmed"], False)
+        self.assertEqual([o["spell"] for o in new["orphaned"]], [4242])
+        self.assertIsNone(a[(901, 5003)]["confirmed"])
+
+    def test_drafts(self):
+        sp = self.spec("mythic+")
+        for c in sp["creatures"]:
+            for x in c["abilities"]:
+                key = (c["id"], x["spell"])
+                if key == (900, 5001):
+                    x["confirmed"] = True                          # n 8: drafted, timer
+                if key == (901, 5003):
+                    x["confirmed"] = True                          # n 1 < 5: skipped
+                if key == (1003, 6001):
+                    x.update(confirmed=True, edited=True, trigger={"kind": "aggro", "target": "victim"})
+                if key == (1002, 5003):
+                    x.update(confirmed=True, edited=True,
+                             trigger={"kind": "health_pct", "hp_max": 30, "repeat": None, "target": "self"})
+        sql, skipped = sr.render_drafts(sp, 5)
+        rows = [line for line in sql.splitlines() if line.startswith("(")]
+        self.assertEqual(len(rows), 2)
+        self.assertIn("(900,0,0,0,'8',0,0,100,0,3000,3000,10000,10000,0,11,5001,0,0,6,0,", rows[0])
+        self.assertIn("'Caster - In Combat - Cast ''", rows[0])
+        self.assertIn("n 8 casts/2 units", rows[0])
+        self.assertIn("(1002,0,0,0,'8',2,0,100,1,0,30,0,0,0,11,5003,0,0,1,0,", rows[1])
+        self.assertTrue(rows[-1].endswith(";"))
+        self.assertIn("WHERE `entry` IN (900,1002) AND `ScriptName`='';", sql)
+        self.assertIn("DELETE FROM `smart_scripts` WHERE `entryorguid` IN (900,1002) AND `source_type`=0;", sql)
+        self.assertIn("-- 901 Bomber: 5003  - n 1 < 5 casts; trigger death", skipped)
+        self.assertIn("ScriptName boss_big (C++ script", skipped)
+        self.assertIn("- unreviewed;", skipped)
+        self.assertTrue(all(line.startswith("--") for line in skipped.splitlines()))
+        sp["creatures"] = [c for c in sp["creatures"] if c["id"] == 1001]
+        empty, _ = sr.render_drafts(sp, 5)
+        self.assertIn("-- no reviewed ability to draft", empty)
+
+    def test_smart_row_mapping(self):
+        c = {"id": 5, "name": "M"}
+        base = {"spell": 77, "name": "S", "sources": ["mdt"], "logs": {"casts": 9, "units": 3}}
+        row, _ = sr.smart_row(c, dict(base, trigger={"kind": "timer", "first": [1.5, 4], "repeat": None,
+                                                    "target": "victim"}), 3, "normal")
+        self.assertTrue(row.startswith("(5,0,3,0,'1',0,0,100,1,1500,4000,0,0,0,11,77,0,0,2,0,"))
+        row, _ = sr.smart_row(c, dict(base, cast_flags=2, difficulties="1,2",
+                                      trigger={"kind": "death", "target": "ally"}), 0, "normal")
+        self.assertTrue(row.startswith("(5,0,0,0,'1,2',6,0,100,0,0,0,0,0,0,11,77,2,0,26,40,"))
+        self.assertEqual(sr.smart_row(c, dict(base, trigger={"kind": "unknown", "target": "victim"}), 0, "normal"),
+                         (None, "trigger unknown has no SmartAI event"))
+
+
+class NotesTest(unittest.TestCase):
+    def creatures(self):
+        d = sr.mdt_dungeon(MDT, "TestDen")
+        facts = sr.db2_facts(None, {5001, 5003}, rows=db2_rows())
+        facts[5001]["name"], facts[5003]["name"] = "Earth Bolt", "Bone Spike"
+        return sr.assemble(d, sr.parse_littlewigs(LW_TRASH, "Trash.lua"), [], facts)
+
+    def test_video_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "run" / "speech.json"
+            p.parent.mkdir()
+            p.write_text(json.dumps({"start": 39, "segments": [
+                {"start": 1.0, "text": "pull the menders first"},
+                {"start": 5.0, "text": "kick that earth bolt now"},
+                {"start": 200.0, "text": "another earth bolt"},
+                {"start": 210.0, "text": "the Brute's bone spikes, dodge them"},
+                {"start": 220.0, "text": "nothing about anything"}]}))
+            blocks = sr.speech_blocks(p)
+        self.assertEqual(blocks[0], ("video run", 40.0, "pull the menders first"))
+        notes = sr.match_notes(blocks, self.creatures())
+        got = [(n["creature"], n["spell"], n["at"], n["response"]) for n in notes]
+        self.assertEqual(got, [(1001, 5001, 44.0, ["interrupt"]),     # the Mender named 4 s earlier
+                               (1001, 5001, 239.0, []),               # only the Mender has it
+                               (1002, 5003, 249.0, ["avoid"])])
+
+    def test_guide_blocks_and_attach(self):
+        html = ('<h2>Elite Enemies</h2><h3>Brute</h3><ul><li><p><strong><a href="https://www.wowhead.com/'
+                'spell=5004">Gash</a></strong></p> <p>A bleed; dispel it.</p></li></ul>'
+                '<p>Interrupt <a href="x?spell=5001">Earth&nbsp;Bolt</a> always.</p><script>spell=5003</script>')
+        blocks = sr.guide_blocks(html, "guide g")
+        self.assertEqual([b[2] for b in blocks], ["Elite Enemies", "Brute", "Gash [spell 5004] A bleed; dispel it.",
+                                                  "Interrupt Earth Bolt [spell 5001] always."])
+        md = "## Brute\n\n- [Gash](https://www.wowhead.com/spell=5004) bleeds; dispel it\n- tank it\n"
+        self.assertEqual([b[2] for b in sr.guide_blocks(md, "g")], ["Brute", "Gash [spell 5004] bleeds; dispel it",
+                                                                     "tank it"])
+        cs = self.creatures()
+        notes = sr.match_notes(blocks, cs)
+        self.assertEqual([(n["creature"], n["spell"], n["response"]) for n in notes],
+                         [(1002, 5004, ["dispel"]), (1001, 5001, ["interrupt"])])
+        spec = {"creatures": [{"id": c["id"], "abilities": [{"spell": a["spell"]} for a in c["abilities"]]}
+                              for c in cs]}
+        sr.attach_notes(spec, notes)
+        a = {(c["id"], x["spell"]): x for c in spec["creatures"] for x in c["abilities"]}
+        self.assertEqual(a[(1002, 5004)]["player_response"], ["dispel"])
+        self.assertEqual(a[(1001, 5002)]["notes_sources"], [])
+
+    def test_guide_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            url = "https://example.invalid/guide"
+            with self.assertRaises(sr.ReconError):
+                sr.guide_page(url, tmp, offline=True)
+            p = Path(tmp) / ("%s.html.gz" % __import__("hashlib").sha256(url.encode()).hexdigest()[:40])
+            p.write_bytes(gzip.compress(b"<p>cached</p>"))
+            self.assertEqual(sr.guide_page(url, tmp), "<p>cached</p>")
+
+
+if __name__ == "__main__":
+    unittest.main()

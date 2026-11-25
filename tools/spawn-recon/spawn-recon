@@ -1,0 +1,1729 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3"]
+# ///
+"""spawn-recon - creature behavior from many sources -> a reviewed behavior spec and SmartAI drafts.
+
+Read-only. Ability lists come from Mythic Dungeon Tools (`dungeonEnemies[].spells`, interruptible), LittleWigs
+and DBM (aura options with the creature, dispel, mechanic, timers); spell facts from the client DB2
+(dev-tools/wowdb2); timing from Warcraft Logs v2 cast events (first cast after the creature's first combat event,
+repeat interval, target, health % at cast, interrupted share), cached under $RUNTIME_ROOT/cache/warcraftlogs;
+the gap from our world DB (creature_template + smart_scripts through `tools/observe/observe T db`, or a dump).
+Wowhead NPC pages are optional notes, never a timing source. See README.md.
+
+The parsers, the log analysis, the spec merge and the SQL rendering are standard library; click, plumbum and
+wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
+"""
+
+import base64
+import csv
+import gzip
+import hashlib
+import io
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main_checkout():
+    """The main checkout: a linked worktree lives under <main>/.claude/worktrees/."""
+    parts = ROOT.parts
+    if ".claude" in parts and "worktrees" in parts:
+        return Path(*parts[: parts.index(".claude")])
+    return ROOT
+
+
+MAIN = main_checkout()
+SHARED = ROOT if (ROOT / "data").exists() else MAIN  # the tree that has data/ (dbc)
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+DEFAULT_ADDONS = MAIN / "client" / "_retail_" / "Interface" / "AddOns"
+DB2_DIR = SHARED / "data" / "dbc" / "enUS"
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or MAIN.parent / "wowmidnight-runtime")
+WCL_CACHE = RUNTIME_ROOT / "cache" / "warcraftlogs"
+WOWHEAD_CACHE = RUNTIME_ROOT / "cache" / "wowhead"   # shared with dungeon-recon / spawn-scout: npc/<id>.html.gz
+WCL_ENV = Path(os.environ.get("WCL_ENV") or Path.home() / ".config" / "wcl.env")
+WCL_TOKEN_URL = "https://www.warcraftlogs.com/oauth/token"
+WCL_API_URL = "https://www.warcraftlogs.com/api/v2/client"
+
+# Warcraft Logs fight.difficulty for a 5-player dungeon. 10 (Mythic+) is what the API returns for keystone runs;
+# the others follow the game's DifficultyID (1 Normal, 2 Heroic, 23 Mythic; 8 is the game's keystone id).
+WCL_DIFFICULTY = {"normal": (1,), "heroic": (2,), "mythic": (23,), "mythic+": (10, 8)}
+# smart_scripts.Difficulties for the rows drafted from a difficulty's numbers
+GAME_DIFFICULTY = {"normal": "1", "heroic": "2", "mythic": "23", "mythic+": "8"}
+
+
+class ReconError(Exception):
+    """A known failure: printed as `spawn-recon: <reason>`, exit 2."""
+
+
+def _key(s):
+    return re.sub(r"[^a-z0-9]", "", str(s).lower())
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", str(s).lower()).strip("-") or "dungeon"
+
+
+# ---------------------------------------------------------------------------
+# Statistics (no numpy)
+# ---------------------------------------------------------------------------
+
+def pct(values, q):
+    """Linear-interpolated percentile (numpy's default), None for no values."""
+    v = sorted(values)
+    if not v:
+        return None
+    k = (len(v) - 1) * q / 100.0
+    lo, hi = math.floor(k), math.ceil(k)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+def dist(values):
+    """{min, median, p90, max, n} in seconds from ms values; n 0 -> nulls."""
+    if not values:
+        return {"n": 0, "min": None, "median": None, "p90": None, "max": None}
+    s = [x / 1000.0 for x in values]
+    return {"n": len(s), "min": round(min(s), 1), "median": round(pct(s, 50), 1), "p90": round(pct(s, 90), 1),
+            "max": round(max(s), 1)}
+
+
+# ---------------------------------------------------------------------------
+# Mythic Dungeon Tools: a literal-only Lua table reader for dungeonEnemies
+# ---------------------------------------------------------------------------
+
+_LUA_TOKEN = re.compile(r"""
+ (?P<ws>\s+|--\[(?P<eq>=*)\[.*?\](?P=eq)\]|--[^\n]*)
+|(?P<lstr>\[(?P<seq>=*)\[(?P<lbody>.*?)\](?P=seq)\])
+|(?P<num>0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
+|(?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')
+|(?P<name>[A-Za-z_][A-Za-z0-9_]*)
+|(?P<op>[{}\[\]=,;()\-.])
+""", re.S | re.X)
+
+
+def _lua_unescape(body):
+    return re.sub(r"\\(\d{1,3}|.)", lambda m: chr(int(m.group(1))) if m.group(1).isdigit() else
+                  {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), body)
+
+
+class LuaTableReader:
+    """Reads one Lua table constructor of literals: numbers, strings, true/false/nil, nested tables,
+    `[k] = v`, `name = v`. Anything else (a call, `L["x"]`) reads as None up to the next separator."""
+
+    def __init__(self, text, pos):
+        self.text, self.pos = text, pos
+
+    def tok(self):
+        while True:
+            m = _LUA_TOKEN.match(self.text, self.pos)
+            if not m:
+                raise ReconError("lua: unexpected character %r at offset %d" % (self.text[self.pos], self.pos))
+            self.pos = m.end()
+            if m.group("ws") is None:
+                return m
+
+    def peek(self):
+        save = self.pos
+        m = self.tok()
+        self.pos = save
+        return m
+
+    def value(self):
+        m = self.tok()
+        if m.group("op") == "{":
+            return self.table()
+        if m.group("op") == "-":
+            v = self.value()
+            return -v if isinstance(v, (int, float)) else None
+        if m.group("op") == "(":
+            v = self.value()
+            if self.tok().group("op") != ")":
+                raise ReconError("lua: unclosed ( at offset %d" % m.start())
+            return v
+        if m.group("num") is not None:
+            s = m.group("num")
+            return int(s, 16) if s[:2].lower() == "0x" else (float(s) if any(c in s for c in ".eE") else int(s))
+        if m.group("str") is not None:
+            return _lua_unescape(m.group("str")[1:-1])
+        if m.group("lstr") is not None:
+            return m.group("lbody").removeprefix("\n")
+        if m.group("name") is not None:
+            word = m.group("name")
+            if word in ("true", "false", "nil"):
+                return {"true": True, "false": False, "nil": None}[word]
+            depth = 0  # an expression we do not evaluate: skip to the separator at this depth
+            while True:
+                n = self.peek()
+                op = n.group("op")
+                if depth == 0 and op in (",", ";", "}"):
+                    return None
+                self.tok()
+                if op in ("(", "[", "{"):
+                    depth += 1
+                elif op in (")", "]", "}"):
+                    depth -= 1
+        raise ReconError("lua: unexpected %r at offset %d" % (m.group(0), m.start()))
+
+    def table(self):
+        out, n = {}, 1
+        while True:
+            m = self.peek()
+            if m.group("op") == "}":
+                self.tok()
+                return out
+            if m.group("op") == "[":
+                self.tok()
+                key = self.value()
+                if self.tok().group("op") != "]" or self.tok().group("op") != "=":
+                    raise ReconError("lua: bad key at offset %d" % self.pos)
+                out[key] = self.value()
+            elif m.group("name") is not None and self._name_assign():
+                key = self.tok().group("name")
+                self.tok()
+                out[key] = self.value()
+            else:
+                out[n] = self.value()
+                n += 1
+            sep = self.peek()
+            if sep.group("op") in (",", ";"):
+                self.tok()
+
+    def _name_assign(self):
+        save = self.pos
+        self.tok()
+        nxt = self.peek()
+        self.pos = save
+        return nxt.group("op") == "="
+
+
+def mdt_dungeon(text, stem=""):
+    """{name, index, enemies: [{id, name, boss, count, spells: {spell: {interruptible, ...}}}]} from one
+    MythicDungeonTools/Midnight/<Dungeon>.lua."""
+    m = re.search(r"englishName\s*=\s*\"([^\"]*)\"", text)
+    idx = re.search(r"local\s+dungeonIndex\s*=\s*(\d+)", text)
+    e = re.search(r"MDT\.dungeonEnemies\[dungeonIndex\]\s*=\s*\{", text)
+    if not e:
+        raise ReconError("%s: no MDT.dungeonEnemies table" % (stem or "addon file"))
+    raw = LuaTableReader(text, e.end()).table()
+    enemies = []
+    for k in sorted(x for x in raw if isinstance(x, int)):
+        r = raw[k]
+        spells = {int(s): dict(v or {}) for s, v in (r.get("spells") or {}).items() if isinstance(s, (int, float))}
+        enemies.append({"id": int(r.get("id") or 0), "name": str(r.get("name") or ""), "boss": bool(r.get("isBoss")),
+                        "count": int(r.get("count") or 0), "spells": spells})
+    return {"name": m.group(1) if m else stem, "index": int(idx.group(1)) if idx else None, "stem": stem,
+            "enemies": enemies}
+
+
+def mdt_files(addons):
+    base = Path(addons) / "MythicDungeonTools" / "Midnight"
+    if not base.is_dir():
+        raise ReconError("no MythicDungeonTools/Midnight under %s (--addons)" % addons)
+    return sorted(base.glob("*.lua"))
+
+
+def find_mdt(addons, key=None, creature=None):
+    """The MDT dungeon by file stem or englishName, or the one that lists creature id `creature`."""
+    for p in mdt_files(addons):
+        text = p.read_text("utf-8", "replace")
+        name = re.search(r"englishName\s*=\s*\"([^\"]*)\"", text)
+        if key is not None and (_key(p.stem) == _key(key) or (name and _key(name.group(1)) == _key(key))):
+            return mdt_dungeon(text, p.stem)
+        if key is None and creature is not None and re.search(r'\["id"\]\s*=\s*%d\b' % creature, text):
+            return mdt_dungeon(text, p.stem)
+    raise ReconError("no Mythic Dungeon Tools dungeon %r in %s" % (key if key is not None else creature,
+                                                                   Path(addons) / "MythicDungeonTools" / "Midnight"))
+
+
+def addon_dir(addons, addon, stem):
+    """<addons>/<addon>/Midnight/<dir> (LittleWigs) or <addons>/<addon>/<dir> (DBM) matching the stem."""
+    for base in (Path(addons) / addon / "Midnight", Path(addons) / addon):
+        if base.is_dir():
+            for d in sorted(base.iterdir()):
+                if d.is_dir() and _key(d.name) == _key(stem):
+                    return d
+    return None
+
+
+# ---------------------------------------------------------------------------
+# LittleWigs (BigWigs) and DBM modules
+# ---------------------------------------------------------------------------
+
+_LW_AURA = re.compile(r"\{\s*(\d{4,})\s*,([^{}\n]*)\}\s*,?\s*(?:--\s*([^\n]*))?")
+_LW_FIELD = re.compile(r"\b(header|dispel|mechanic)\s*=\s*(\"[^\"]*\"|\d+|mod:SpellName\(\d+\))")
+_LW_BAR = re.compile(r"self:(CDBar|Bar|CastBar|NextBar|TargetBar)\(\s*(\d{4,})\s*,\s*([\d.]+)")
+_LW_OPTION = re.compile(r"^\s*\{?\s*(\d{4,})\s*(?:,[^\n]*?)?\}?\s*,\s*--\s*([^\n]*)$", re.M)
+_PAREN = re.compile(r"\(([^()]*)\)\s*$")
+
+
+def parse_littlewigs(text, file):
+    """[{spell, kind, creature, creature_name, dispel, mechanic, seconds, module, file, note}] from one module."""
+    mod = re.search(r"BigWigs:NewBoss\(\"([^\"]+)\"", text)
+    module = mod.group(1) if mod else Path(file).stem
+    trash = "SetTrashModule(true)" in text
+    out = []
+    aura = re.search(r"SetAuraData\(\{(.*?)\n\}\)", text, re.S)
+    if aura:
+        for m in _LW_AURA.finditer(aura.group(1)):
+            fields = {k: v.strip('"') for k, v in _LW_FIELD.findall(m.group(2))}
+            comment = (m.group(3) or "").strip()
+            paren = _PAREN.search(comment)
+            header = fields.get("header")
+            out.append({"spell": int(m.group(1)), "kind": "aura", "module": module, "file": Path(file).name,
+                        "creature": int(header) if header and header.isdigit() else None,
+                        "creature_name": paren.group(1) if paren else None,
+                        "name": _PAREN.sub("", comment).strip(), "dispel": fields.get("dispel"),
+                        "mechanic": fields.get("mechanic"), "seconds": None, "trash": trash})
+    opts = re.search(r"function mod:GetOptions\(\)(.*?)\nend", text, re.S)
+    if opts:
+        for m in _LW_OPTION.finditer(opts.group(1)):
+            out.append({"spell": int(m.group(1)), "kind": "option", "module": module, "file": Path(file).name,
+                        "creature": None, "creature_name": (_PAREN.search(m.group(2)) or [None, None])[1],
+                        "name": _PAREN.sub("", m.group(2)).strip(), "dispel": None, "mechanic": None,
+                        "seconds": None, "trash": trash})
+    for m in _LW_BAR.finditer(text):
+        out.append({"spell": int(m.group(2)), "kind": "timer:%s" % m.group(1), "module": module,
+                    "file": Path(file).name, "creature": None, "creature_name": None, "name": "",
+                    "dispel": None, "mechanic": None, "seconds": float(m.group(3)), "trash": trash})
+    return out
+
+
+_DBM_AURA = re.compile(r"AddAuraSoundOption\(\s*(\d{4,})\s*,[^)]*\)\s*(?:--\s*([^\n]*))?")
+_DBM_TIMER = re.compile(r"New(\w*Timer)\(\s*([\d.]+)\s*,\s*(\d{4,})")
+_DBM_SPELL = re.compile(r"New(?!\w*Timer)(\w+)\(\s*(\d{4,})")
+
+
+def parse_dbm(text, file):
+    """[{spell, kind, creature, creature_name, name, seconds, module, file}] from one DBM module."""
+    mod = re.search(r"DBM:NewMod\(\s*(\"[^\"]+\"|\d+)", text)
+    module = mod.group(1).strip('"') if mod else Path(file).stem
+    cid = re.search(r"SetCreatureID\(\s*(\d+)", text)
+    creature = int(cid.group(1)) if cid else None
+    trash = "isTrashMod = true" in text
+    out = []
+    for m in _DBM_AURA.finditer(text):
+        comment = (m.group(2) or "").strip()
+        paren = _PAREN.search(comment)
+        out.append({"spell": int(m.group(1)), "kind": "aura", "module": module, "file": Path(file).name,
+                    "creature": None if trash else creature, "creature_name": paren.group(1) if paren else None,
+                    "name": _PAREN.sub("", comment).strip(), "seconds": None, "trash": trash})
+    for m in _DBM_TIMER.finditer(text):
+        out.append({"spell": int(m.group(3)), "kind": "timer:%s" % m.group(1), "module": module,
+                    "file": Path(file).name, "creature": None if trash else creature, "creature_name": None,
+                    "name": "", "seconds": float(m.group(2)), "trash": trash})
+    for m in _DBM_SPELL.finditer(text):
+        if m.group(1) in ("Mod",):
+            continue
+        out.append({"spell": int(m.group(2)), "kind": "warning", "module": module, "file": Path(file).name,
+                    "creature": None if trash else creature, "creature_name": None, "name": "", "seconds": None,
+                    "trash": trash})
+    return out
+
+
+def load_addon_modules(addons, stem):
+    """(littlewigs entries, dbm entries, {source: dir or None})."""
+    lw_dir = addon_dir(addons, "LittleWigs", stem)
+    dbm_dir = addon_dir(addons, "DBM-Party-Midnight", stem)
+    lw, dbm = [], []
+    for p in sorted(lw_dir.glob("*.lua")) if lw_dir else []:
+        lw += parse_littlewigs(p.read_text("utf-8", "replace"), p)
+    for p in sorted(dbm_dir.glob("*.lua")) if dbm_dir else []:
+        dbm += parse_dbm(p.read_text("utf-8", "replace"), p)
+    return lw, dbm, {"littlewigs": str(lw_dir) if lw_dir else None, "dbm": str(dbm_dir) if dbm_dir else None}
+
+
+# ---------------------------------------------------------------------------
+# DB2 spell facts
+# ---------------------------------------------------------------------------
+
+DB2_TABLES = ("SpellName", "SpellMisc", "SpellCastTimes", "SpellCooldowns", "SpellEffect", "SpellCategories",
+              "SpellRange")
+MECHANICS = {0: "", 1: "charm", 2: "disoriented", 3: "disarm", 4: "distract", 5: "fear", 6: "grip", 7: "root",
+             8: "slow_attack", 9: "silence", 10: "sleep", 11: "snare", 12: "stun", 13: "freeze", 14: "knockout",
+             15: "bleed", 16: "bandage", 17: "polymorph", 18: "banish", 19: "shield", 20: "shackle", 21: "mount",
+             22: "infected", 23: "turn", 24: "horror", 25: "invulnerability", 26: "interrupt", 27: "daze",
+             28: "discovery", 29: "immune_shield", 30: "sapped", 31: "enraged", 32: "wounded", 33: "infected_2",
+             34: "infected_3", 35: "infected_4", 36: "taunted"}
+DISPEL = {0: "", 1: "magic", 2: "curse", 3: "disease", 4: "poison", 5: "stealth", 6: "invisibility", 9: "enrage"}
+# SharedDefines Targets: the ones a creature spell uses most
+TARGETS = {1: "caster", 6: "target_enemy", 15: "src_area_enemy", 16: "dest_area_enemy", 18: "dest_caster",
+           21: "target_ally", 22: "src_caster", 25: "target_any", 30: "src_area_ally", 31: "dest_area_ally",
+           53: "dest_target_enemy", 87: "dest_dest", 104: "unit_cone_enemy_104", 110: "unit_cone_enemy"}
+EFFECTS = {2: "school_damage", 3: "dummy", 6: "apply_aura", 10: "heal", 28: "summon", 35: "apply_area_aura_party",
+           36: "learn_spell", 41: "jump", 42: "jump_dest", 64: "trigger_spell", 77: "script_effect",
+           98: "knock_back", 128: "apply_area_aura_friend", 129: "apply_area_aura_enemy", 138: "leap_back",
+           142: "trigger_spell_with_value", 144: "knock_back_dest", 145: "pull_towards_dest",
+           148: "trigger_missile_spell_with_value", 151: "trigger_spell_2", 164: "remove_aura",
+           202: "apply_area_aura_owner", 32: "trigger_missile"}
+
+
+def open_db2(dbc, ids):
+    """{table: [row dict]} for the spells `ids` (+ the cast-time and range lookups), read with wowdb2."""
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    import wowdb2  # lazy: the offline test passes rows directly
+
+    ids = set(ids)
+    out = {}
+    for t in DB2_TABLES:
+        tab = wowdb2.open_table(t, directory=str(dbc))
+        if t == "SpellName":
+            out[t] = [{"ID": i, "Name": tab.by_id[i]["Name"]} for i in ids if i in tab.by_id]
+        elif t in ("SpellCastTimes", "SpellRange"):
+            out[t] = [dict(r.as_dict()) for r in tab.records]
+        else:
+            out[t] = [dict(r.as_dict(), SpellID=r.parent_id) for r in tab.records if r.parent_id in ids]
+    return out
+
+
+def spell_facts(rows, ids):
+    """{spell: facts} from DB2 rows (difficulty 0 rows; a spell with no SpellName row is absent)."""
+    names = {r["ID"]: r["Name"] for r in rows.get("SpellName", [])}
+    cast = {r["ID"]: r["Base"] for r in rows.get("SpellCastTimes", [])}
+    rng = {r["ID"]: r.get("RangeMax1", 0.0) for r in rows.get("SpellRange", [])}
+
+    def by_spell(table):
+        out = {}
+        for r in rows.get(table, []):
+            if int(r.get("DifficultyID") or 0) == 0:
+                out.setdefault(r["SpellID"], r)
+        return out
+
+    misc, cd, cat = by_spell("SpellMisc"), by_spell("SpellCooldowns"), by_spell("SpellCategories")
+    effects = {}
+    for r in rows.get("SpellEffect", []):
+        if int(r.get("DifficultyID") or 0) == 0:
+            effects.setdefault(r["SpellID"], []).append(r)
+    out = {}
+    for sid in sorted(ids):
+        if sid not in names:
+            continue
+        m, c, k = misc.get(sid, {}), cd.get(sid, {}), cat.get(sid, {})
+        channel = bool(int(m.get("Attributes2") or 0) & 0x44)  # Attributes[1]: IS_CHANNELLED | IS_SELF_CHANNELLED
+        cast_ms = int(cast.get(m.get("CastingTimeIndex"), 0) or 0)
+        prevention = int(k.get("PreventionType") or 0)
+        effs = sorted(effects.get(sid, []), key=lambda r: r.get("EffectIndex") or 0)
+        mech = MECHANICS.get(int(k.get("Mechanic") or 0), str(k.get("Mechanic")))
+        if not mech:
+            mech = next((MECHANICS.get(int(e.get("EffectMechanic") or 0), "") for e in effs
+                         if int(e.get("EffectMechanic") or 0)), "")
+        out[sid] = {
+            "name": names[sid], "cast_ms": cast_ms, "channel": channel,
+            "cooldown_ms": int(c.get("RecoveryTime") or 0), "category_cooldown_ms": int(c.get("CategoryRecoveryTime") or 0),
+            "range": round(float(rng.get(m.get("RangeIndex"), 0.0) or 0.0), 1),
+            "mechanic": mech, "dispel": DISPEL.get(int(k.get("DispelType") or 0), str(k.get("DispelType"))),
+            "kickable": bool(prevention & 1) and (channel or cast_ms > 0),
+            "effects": [{"effect": EFFECTS.get(int(e.get("Effect") or 0), str(e.get("Effect"))),
+                         "aura": int(e.get("EffectAura") or 0),
+                         "targets": [TARGETS.get(int(t or 0), str(t)) for t in
+                                     (e.get("ImplicitTarget1"), e.get("ImplicitTarget2")) if int(t or 0)],
+                         "trigger": int(e.get("EffectTriggerSpell") or 0)} for e in effs],
+        }
+    return out
+
+
+def db2_facts(dbc, ids, rows=None):
+    """Facts for `ids` and the spells their effects trigger (one level), from wowdb2 unless `rows` is given."""
+    ids = set(ids)
+    given = rows is not None
+    facts = spell_facts(rows if given else open_db2(dbc, ids), ids)
+    more = {e["trigger"] for f in facts.values() for e in f["effects"] if e["trigger"]} - ids
+    if more:
+        facts.update(spell_facts(rows if given else open_db2(dbc, more), more))
+    return facts
+
+
+# ---------------------------------------------------------------------------
+# Our world DB: creature_template + smart_scripts (the gap)
+# ---------------------------------------------------------------------------
+
+WORLD_SQL = ("SELECT ct.entry AS entry, ct.name AS name, ct.AIName AS AIName, ct.ScriptName AS ScriptName, "
+             "ss.id AS ss_id, ss.event_type AS event_type, ss.action_type AS action_type, "
+             "ss.action_param1 AS action_param1 FROM creature_template ct LEFT JOIN smart_scripts ss "
+             "ON ss.entryorguid=ct.entry AND ss.source_type=0 WHERE ct.entry IN (%s) ORDER BY ct.entry, ss.id")
+
+
+def parse_world(text):
+    """mysql batch / TSV (header entry,name,AIName,ScriptName,ss_id,event_type,action_type,action_param1) ->
+    {entry: {name, AIName, ScriptName, rows: [(id, event_type, action_type, action_param1)], casts: [spell]}}."""
+    rows = list(csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+    need = {"entry", "AIName", "ScriptName", "ss_id", "event_type", "action_type", "action_param1"}
+    if rows and not need <= set(rows[0]):
+        raise ReconError("world: missing columns %s" % ", ".join(sorted(need - set(rows[0]))))
+    out = {}
+    for r in rows:
+        e = out.setdefault(int(r["entry"]), {"name": r.get("name") or "", "AIName": _null(r["AIName"]),
+                                             "ScriptName": _null(r["ScriptName"]), "rows": [], "casts": []})
+        if _null(r["ss_id"]):
+            row = (int(r["ss_id"]), int(r["event_type"]), int(r["action_type"]), int(r["action_param1"]))
+            e["rows"].append(row)
+            if row[2] == 11:  # SMART_ACTION_CAST
+                e["casts"].append(row[3])
+    return out
+
+
+def _null(v):
+    return "" if v in (None, "NULL", "\\N") else v
+
+
+def load_world(ids, world_tsv, target):
+    """{entry: ...} or None when no world source is given."""
+    if world_tsv:
+        return parse_world(Path(world_tsv).read_text("utf-8", "replace"))
+    if not target:
+        return None
+    from plumbum import local  # lazy: the offline test never runs a DB query
+
+    sql = WORLD_SQL % ",".join(str(i) for i in sorted(ids))
+    proc = local[str(OBSERVE)][str(target), "db", "--database", "world", sql].popen(stdout=subprocess.PIPE,
+                                                                                   stderr=subprocess.PIPE)
+    out, err = proc.communicate()
+    if proc.returncode != 0:
+        tail = (err or out or b"").decode("utf-8", "replace").strip().splitlines()
+        raise ReconError("observe %s db failed (exit %d): %s" % (target, proc.returncode, tail[-1] if tail else ""))
+    return parse_world(out.decode("utf-8", "replace"))
+
+
+# ---------------------------------------------------------------------------
+# Wowhead (notes only): the NPC page's abilities list, from the shared page cache
+# ---------------------------------------------------------------------------
+
+PACE_SECONDS = 1.5
+
+
+def parse_wowhead_abilities(html):
+    """[(spell, name)] of the page's `id: 'abilities'` Listview; [] when it has none."""
+    m = re.search(r"id:\s*'abilities'.*?data:\s*\[(.*?)\]\s*\}\);", html, re.S)
+    if not m:
+        return []
+    return [(int(i), n) for i, n in re.findall(r"\"id\":(\d+),(?:\"level\":\d+,)?\"name\":\"((?:\\.|[^\"\\])*)\"",
+                                                m.group(1))]
+
+
+def wowhead_page(cache, cid, fetch=False):
+    p = Path(cache) / "npc" / ("%d.html.gz" % cid)
+    if p.exists():
+        return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
+    if not fetch:
+        return None
+    time.sleep(PACE_SECONDS)
+    req = urllib.request.Request("https://www.wowhead.com/npc=%d" % cid, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 410):
+            raise ReconError("wowhead refused npc=%d (HTTP %d)" % (cid, e.code))
+        body = b""
+    except urllib.error.URLError as e:
+        raise ReconError("wowhead unreachable (%s)" % e.reason)
+    if b"Just a moment" in body[:4000]:
+        raise ReconError("wowhead refused npc=%d (challenge page)" % cid)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(gzip.compress(body))
+    return body.decode("utf-8", "replace")
+
+
+# ---------------------------------------------------------------------------
+# Notes: a commentated video's transcript (tools/video-recon speech.json) and guide pages. Notes only: what an
+# ability does and the expected player response; never a timing.
+# ---------------------------------------------------------------------------
+
+RESPONSES = (
+    ("interrupt", r"\b(kick(?:ed|ing|s)?|interrupt\w*|stop (?:the|that|this) cast|stun (?:it|them))\b"),
+    ("dispel", r"\b(dispel\w*|cleans\w*|decurse\w*|purg\w+|remove (?:the )?(?:bleed|poison|curse|magic|disease))\b"),
+    ("avoid", r"\b(avoid\w*|dodg\w+|move out|step out|get out|sidestep\w*|don'?t stand|spread(?: out)?)\b"),
+    ("tank", r"\b(tank(?:s|ing)?|defensive\w*|mitigat\w+|tank buster)\b"),
+    ("ignore", r"\b(ignore\w*|doesn'?t matter|not a big deal|nothing to (?:worry|do))\b"),
+)
+NOTE_STOP = {"heal", "shoot", "melee", "charge", "fixate", "stunned", "satiated", "reposition"}
+CONTEXT_SECONDS = 60  # a transcript line names an ability of the creature named this recently
+
+
+def responses(text):
+    return [r for r, rx in RESPONSES if re.search(rx, text, re.I)]
+
+
+def _name_rx(name):
+    """A spoken or written name: case-free, a plural `s` per word, an optional apostrophe, space or hyphen."""
+    words = [re.escape(w).replace("'", "'?") + "s?" for w in name.split()]
+    return re.compile(r"(?<![A-Za-z])%s(?![A-Za-z])" % r"[\s-]+".join(words), re.I)
+
+
+def note_matchers(creatures):
+    """(creature [(id, rx)], ability [(rx, [(creature id, spell)])]) for the names worth matching."""
+    cre = [(c["id"], _name_rx(re.sub(r"^The ", "", c["name"]))) for c in creatures
+           if c["id"] and len(c["name"]) >= 4]
+    by_name = {}
+    for c in creatures:
+        for a in c["abilities"]:
+            for nm in {a.get("name") or "", a.get("addon_name") or ""}:
+                if len(nm) >= 4 and nm.lower() not in NOTE_STOP:
+                    by_name.setdefault(nm.lower(), (nm, []))[1].append((c["id"], a["spell"]))
+    return cre, [(_name_rx(nm), pairs) for nm, pairs in by_name.values()]
+
+
+def match_notes(blocks, creatures):
+    """blocks: [(source, seconds or None, text)] in order -> [{creature, spell, source, at, text, response}].
+
+    An ability name joins the creature named in the same block, else the creature named last within
+    CONTEXT_SECONDS (a transcript) or in the last heading-like block (a guide), else every creature that has it.
+    A block naming a creature and a response but no ability gives a creature note (spell None)."""
+    cre, abil = note_matchers(creatures)
+    owners = {}
+    for c in creatures:
+        for a in c["abilities"]:
+            owners.setdefault(a["spell"], []).append(c["id"])
+    out, last = [], (None, None)
+    for source, at, text in blocks:
+        named = [cid for cid, rx in cre if rx.search(text)]
+        resp = responses(text)
+        hits = []
+        # a guide's spell link (`[spell N]`) matches by id first; the names in that block are then not read
+        ids = [int(x) for x in re.findall(r"\[spell (\d+)\]", text) if int(x) in owners]
+        for sid in dict.fromkeys(ids):
+            hits += [(cid, sid) for cid in owners[sid]]
+        for rx, pairs in ([] if ids else abil):
+            if not rx.search(text):
+                continue
+            ctx = named or ([last[0]] if last[0] is not None and (at is None or last[1] is None or
+                                                                 at - last[1] <= CONTEXT_SECONDS) else [])
+            mine = [p for p in pairs if p[0] in ctx] or pairs
+            hits += mine
+        for cid, sid in dict.fromkeys(hits):
+            out.append({"creature": cid, "spell": sid, "source": source, "at": at, "text": text.strip(),
+                        "response": resp})
+        if named and not hits and resp:
+            for cid in named:
+                out.append({"creature": cid, "spell": None, "source": source, "at": at, "text": text.strip(),
+                            "response": resp})
+        if named:
+            last = (named[-1], at)
+    return out
+
+
+def speech_blocks(path, label=None):
+    """[(source, video seconds, text)] from a video-recon speech.json (segment times are after its `start`)."""
+    doc = json.loads(Path(path).read_text())
+    base = float(doc.get("start") or 0)
+    src = label or "video %s" % Path(path).parent.name
+    return [(src, round(base + s["start"], 1), s["text"]) for s in doc.get("segments", []) if s.get("text")]
+
+
+def html_blocks(html, label):
+    """[(source, None, text)]: a guide page's headings, paragraphs and list items as text, `spell=<id>` links
+    kept as `[spell N]` so an id matches too."""
+    html = re.sub(r"(?is)<(script|style|noscript)\b.*?</\1>", " ", html)
+    html = re.sub(r"(?is)<a\b[^>]*?spell=(\d+)[^>]*>(.*?)</a>", r"\2 [spell \1]", html)
+    out = []
+    for m in re.finditer(r"(?is)<(h[1-6]|p|li|td)\b[^>]*>(.*?)</\1>", html):
+        text = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", m.group(2)))
+        text = re.sub(r"&#39;|&apos;|&rsquo;", "'", re.sub(r"&amp;", "&", re.sub(r"&nbsp;", " ", text))).strip()
+        if text:
+            out.append((label, None, text))
+    return out
+
+
+def guide_blocks(body, label):
+    """A guide page (HTML, or markdown when it has no block tags) -> [(label, None, text)]."""
+    if re.search(r"(?i)<(p|li|h[1-6])\b", body):
+        return html_blocks(body, label)
+    body = re.sub(r"\[([^\]]*)\]\([^)]*?spell=(\d+)[^)]*\)", r"\1 [spell \2]", body)
+    out = []
+    for chunk in re.split(r"\n\s*\n|\n(?=#)|\n(?=\s*[-*] )", body):
+        text = re.sub(r"\s+", " ", re.sub(r"^[#>*\-\s]+", "", chunk)).strip()
+        if text:
+            out.append((label, None, text))
+    return out
+
+
+GUIDE_CACHE = RUNTIME_ROOT / "cache" / "guides"
+
+
+def guide_page(url, cache=GUIDE_CACHE, offline=False):
+    """A guide page from the cache (<sha256 of the url>.html.gz), fetched once when absent. A bot-challenge page
+    is refused, not cached."""
+    p = Path(cache) / ("%s.html.gz" % hashlib.sha256(url.encode()).hexdigest()[:40])
+    if p.exists():
+        return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
+    if offline:
+        raise ReconError("guide %s is not cached (save the page and pass --guide-html FILE)" % url)
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        raise ReconError("guide %s refused (HTTP %d); save the page in a browser and pass --guide-html FILE"
+                         % (url, e.code))
+    except urllib.error.URLError as e:
+        raise ReconError("guide %s unreachable (%s)" % (url, e.reason))
+    if b"Just a moment" in body[:4000] or b"challenges.cloudflare.com" in body[:20000]:
+        raise ReconError("guide %s answered with a bot challenge; save the page in a browser and pass "
+                         "--guide-html FILE" % url)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(gzip.compress(body))
+    return body.decode("utf-8", "replace")
+
+
+def attach_notes(spec, notes):
+    """Each ability's `notes_sources` [{source, at, text, response}] and `player_response` (the union), each
+    creature's `notes_sources` for lines that name it with a response but no ability. Rebuilt on every run."""
+    by = {}
+    for n in notes:
+        by.setdefault((n["creature"], n["spell"]), []).append(
+            {"source": n["source"], "at": n["at"], "text": n["text"][:400], "response": n["response"]})
+    for c in spec["creatures"]:
+        c["notes_sources"] = by.get((c["id"], None), [])
+        for a in c["abilities"]:
+            a["notes_sources"] = by.get((c["id"], a["spell"]), [])
+            a["player_response"] = sorted({r for n in a["notes_sources"] for r in n["response"]})
+    return spec
+
+
+def _clock(at):
+    if at is None:
+        return ""
+    return "%d:%02d " % (int(at) // 60, int(at) % 60)
+
+
+# ---------------------------------------------------------------------------
+# Sources -> abilities per creature
+# ---------------------------------------------------------------------------
+
+SOURCE_ORDER = ("mdt", "littlewigs", "dbm", "db2", "wcl", "wowhead")
+
+
+def assemble(dungeon, lw, dbm, facts, logs=None, wowhead=None):
+    """[{id, name, boss, count, abilities: [{spell, name, sources, interruptible, ...}]}], environment as id 0.
+
+    An addon entry joins a creature by: the creature's MDT spell list, a spell an MDT spell triggers (DB2), the
+    `header = <creature id>` field, or the `(Creature Name)` in its comment; a boss module's entries join the
+    MDT boss named like the module. Log casts join by the actor's gameID."""
+    creatures = {}
+    for e in dungeon["enemies"]:
+        c = creatures.setdefault(e["id"], {"id": e["id"], "name": e["name"], "boss": e["boss"],
+                                           "count": e["count"], "abilities": {}})
+        for sid, attrs in e["spells"].items():
+            a = _ability(c, sid)
+            a["sources"].add("mdt")
+            if attrs.get("interruptible"):
+                a["interruptible"] = True
+    by_name = {}
+    for c in creatures.values():
+        by_name.setdefault(_key(c["name"]), []).append(c["id"])
+    owner = {}
+    for c in creatures.values():
+        for sid in list(c["abilities"]):
+            owner.setdefault(sid, set()).add(c["id"])
+            for eff in facts.get(sid, {}).get("effects", []):
+                if eff["trigger"]:
+                    owner.setdefault(eff["trigger"], set()).add(c["id"])
+    bosses = [c for c in creatures.values() if c["boss"]]
+
+    def targets(entry):
+        if entry["spell"] in owner:
+            return owner[entry["spell"]]
+        if entry.get("creature") in creatures:
+            return {entry["creature"]}
+        if entry.get("creature_name"):
+            if _key(entry["creature_name"]) == "environmental":
+                return {0}
+            hit = by_name.get(_key(entry["creature_name"]))
+            if hit:
+                return set(hit)
+        if not entry.get("trash"):
+            mk = _key(entry["module"])
+            hit = [b["id"] for b in bosses if _key(b["name"]) in mk or mk in _key(b["name"])]
+            if hit:
+                return set(hit[:1])
+            if entry.get("creature") is not None:
+                return {entry["creature"]}
+        return {0} if entry.get("trash") else set()
+
+    def env():
+        return creatures.setdefault(0, {"id": 0, "name": "(environment / unattributed)", "boss": False, "count": 0,
+                                         "abilities": {}})
+
+    def placed(entries):
+        """[(entry, {creature ids})]; a boss module's unplaced entries join the creature most of the module's
+        placed entries joined (DBM names its boss modules by journal id, not by name)."""
+        got = [(e, targets(e)) for e in entries]
+        votes = {}
+        for e, t in got:
+            if not e.get("trash") and len(t) == 1 and 0 not in t and e["spell"] in owner:
+                votes.setdefault(e["module"], {}).setdefault(next(iter(t)), 0)
+                votes[e["module"]][next(iter(t))] += 1
+        out = []
+        for e, t in got:
+            v = votes.get(e["module"])
+            if v and not e.get("trash") and e["spell"] not in owner:
+                t = {max(v, key=v.get)}
+            out.append((e, t))
+        return out
+
+    for src, entries in (("littlewigs", lw), ("dbm", dbm)):
+        for entry, cids in placed(entries):
+            if cids and 0 not in cids:
+                owner.setdefault(entry["spell"], set()).update(cids)
+            for cid in cids:
+                c = creatures.get(cid) or (env() if cid == 0 else creatures.setdefault(
+                    cid, {"id": cid, "name": "", "boss": False, "count": 0, "abilities": {}}))
+                a = _ability(c, entry["spell"])
+                a["sources"].add(src)
+                if entry.get("dispel"):
+                    a["dispel"] = entry["dispel"]
+                if entry.get("mechanic"):
+                    a["addon_mechanic"] = entry["mechanic"]
+                if entry["kind"] == "aura":
+                    a["addon_aura"] = True
+                if entry.get("seconds") is not None:
+                    a["addon_timers"].append("%s %s %gs" % (src, entry["kind"].split(":")[-1], entry["seconds"]))
+                if entry.get("name") and not a.get("addon_name"):
+                    a["addon_name"] = entry["name"]
+    for diff, stats in (logs or {}).items():
+        for st in stats:
+            c = creatures.get(st["creature"]) or creatures.setdefault(
+                st["creature"], {"id": st["creature"], "name": st.get("creature_name", ""), "boss": False,
+                                 "count": 0, "abilities": {}})
+            a = _ability(c, st["spell"])
+            a["sources"].add("wcl")
+            a["logs"][diff] = {k: st[k] for k in ("casts", "units", "fights", "first", "repeat", "targets", "hp",
+                                                   "hp_first", "interrupted", "once")}
+    for cid, abil in (wowhead or {}).items():
+        if cid in creatures:
+            for sid, _ in abil:
+                _ability(creatures[cid], sid)["sources"].add("wowhead")
+    out = []
+    for cid in sorted(creatures, key=lambda i: (i == 0, i)):
+        c = creatures[cid]
+        abil = []
+        for sid in sorted(c["abilities"]):
+            a = c["abilities"][sid]
+            f = facts.get(sid)
+            if f:
+                a["sources"].add("db2")
+                a["name"] = f["name"]
+                a["db2"] = {k: f[k] for k in ("cast_ms", "channel", "cooldown_ms", "category_cooldown_ms", "range",
+                                              "mechanic", "dispel", "kickable", "effects")}
+            a["name"] = a.get("name") or a.get("addon_name") or ""
+            a["sources"] = [s for s in SOURCE_ORDER if s in a["sources"]]
+            abil.append(a)
+        out.append(dict(c, abilities=abil))
+    return out
+
+
+def _ability(c, sid):
+    return c["abilities"].setdefault(sid, {"spell": sid, "name": "", "sources": set(), "interruptible": False,
+                                           "addon_timers": [], "logs": {}})
+
+
+def gap(creature, world):
+    """'no world data' / 'not in creature_template' / 'ScriptName X' / 'SmartAI: k casts (n rows)' / 'no SmartAI'."""
+    if world is None:
+        return "not read"
+    w = world.get(creature["id"])
+    if w is None:
+        return "not in creature_template"
+    if w["ScriptName"]:
+        return "ScriptName %s" % w["ScriptName"]
+    if w["rows"]:
+        return "SmartAI: %d casts (%d rows)" % (len(w["casts"]), len(w["rows"]))
+    return "no SmartAI casts"
+
+
+# ---------------------------------------------------------------------------
+# Warcraft Logs: client, cache, queries
+# ---------------------------------------------------------------------------
+
+WCL_PACE = 0.5  # s between live requests
+RATE_SQL = "{ rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn } }"
+
+
+def read_wcl_env(path):
+    """{WCL_ID, WCL_SECRET} from a KEY=VALUE file. The values are never printed or written anywhere."""
+    env = {}
+    p = Path(path)
+    if not p.exists():
+        raise ReconError("no Warcraft Logs credentials file %s (WCL_ID / WCL_SECRET)" % p)
+    for line in p.read_text().splitlines():
+        line = line.strip()
+        if "=" in line and not line.startswith("#"):
+            k, v = line.split("=", 1)
+            env[k.strip().removeprefix("export ").strip()] = v.strip().strip("'\"")
+    if not env.get("WCL_ID") or not env.get("WCL_SECRET"):
+        raise ReconError("%s lacks WCL_ID or WCL_SECRET" % p)
+    return env
+
+
+class Wcl:
+    """GraphQL with a response cache keyed by the query text (sha256). `transport(url, body, headers)` is
+    replaceable for a test; the default is urllib."""
+
+    def __init__(self, cache, offline=False, refresh=False, env_file=WCL_ENV, transport=None):
+        self.cache, self.offline, self.refresh, self.env_file = Path(cache), offline, refresh, env_file
+        self.transport = transport or _urllib_transport
+        self.token = None
+        self.live = 0
+        self.cached = 0
+        self._last = 0.0
+
+    def path(self, query):
+        return self.cache / ("%s.json.gz" % hashlib.sha256(query.encode()).hexdigest()[:40])
+
+    def query(self, query, cache=True, refresh=None):
+        p = self.path(query)
+        if cache and p.exists() and not (self.refresh if refresh is None else refresh):
+            self.cached += 1
+            return json.loads(gzip.decompress(p.read_bytes()))["data"]
+        if self.offline:
+            raise ReconError("--offline: a Warcraft Logs query is not cached (%s)" % p.name)
+        data = self._post(query)
+        if cache:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_bytes(gzip.compress(json.dumps({"query": query, "fetched": int(time.time()), "data": data})
+                                        .encode()))
+        return data
+
+    def _auth(self):
+        if self.token is None:
+            env = read_wcl_env(self.env_file)
+            basic = base64.b64encode(("%s:%s" % (env["WCL_ID"], env["WCL_SECRET"])).encode()).decode()
+            body = self.transport(WCL_TOKEN_URL, b"grant_type=client_credentials",
+                                  {"Authorization": "Basic " + basic,
+                                   "Content-Type": "application/x-www-form-urlencoded"})
+            self.token = body.get("access_token")
+            if not self.token:
+                raise ReconError("warcraftlogs: no access token in the OAuth reply")
+        return self.token
+
+    def _post(self, query):
+        wait = self._last + WCL_PACE - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        self._last = time.monotonic()
+        body = self.transport(WCL_API_URL, json.dumps({"query": query}).encode(),
+                              {"Authorization": "Bearer " + self._auth(), "Content-Type": "application/json"})
+        self.live += 1
+        if body.get("errors"):
+            raise ReconError("warcraftlogs: %s" % "; ".join(e.get("message", "?") for e in body["errors"])[:400])
+        return body["data"]
+
+    def rate(self):
+        """{limitPerHour, pointsSpentThisHour, pointsResetIn} (live, uncached) or None offline."""
+        if self.offline:
+            return None
+        return self._post(RATE_SQL)["rateLimitData"]
+
+
+def _urllib_transport(url, body, headers):
+    req = urllib.request.Request(url, data=body, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        raise ReconError("warcraftlogs: HTTP %d from %s" % (e.code, url.split("/")[2]))
+    except urllib.error.URLError as e:
+        raise ReconError("warcraftlogs unreachable (%s)" % e.reason)
+
+
+def wcl_dungeon_encounter(wcl, name):
+    """(zone id, encounter id) of the dungeon's Mythic+ encounter in the newest non-PTR/Beta zone that has it."""
+    data = wcl.query("{ worldData { expansions { id zones { id name difficulties { id } encounters { id name } } } } }")
+    best = None
+    for ex in data["worldData"]["expansions"]:
+        for z in ex["zones"]:
+            if re.search(r"PTR|Beta", z["name"]):
+                continue
+            for e in z["encounters"]:
+                if _key(e["name"]) == _key(name) and any(d["id"] == 10 for d in z["difficulties"]):
+                    if best is None or z["id"] > best[0]:
+                        best = (z["id"], e["id"])
+    if best is None:
+        raise ReconError("warcraftlogs: no Mythic+ encounter named %r" % name)
+    return best
+
+
+def wcl_keystone_runs(wcl, encounter, k, max_pages=5):
+    """[(code, fightID, keystone level)] of up to k distinct runs from the encounter's character rankings."""
+    runs, seen = [], set()
+    for page in range(1, max_pages + 1):
+        q = "{ worldData { encounter(id: %d) { characterRankings(metric: dps, page: %d) } } }" % (encounter, page)
+        cr = wcl.query(q)["worldData"]["encounter"]["characterRankings"]
+        for r in cr.get("rankings", []):
+            key = (r["report"]["code"], int(r["report"]["fightID"]))
+            if key not in seen:
+                seen.add(key)
+                runs.append(key + (r.get("hardModeLevel"),))
+                if len(runs) >= k:
+                    return runs
+        if not cr.get("hasMorePages"):
+            break
+    return runs
+
+
+def scan_reports(wcl, zone, map_id, pages, per_page=50):
+    """Recent reports of a zone with fights on the map: ({difficulty: [code]}, [(code, [fight ids], difficulty)],
+    reports scanned). A report whose fights on the map carry two difficulties is counted but not used."""
+    counts, picks, scanned = {}, [], 0
+    for page in range(1, pages + 1):
+        q = ("{ reportData { reports(zoneID: %d, limit: %d, page: %d) { has_more_pages data { code "
+             "fights { id encounterID difficulty gameZone { id } } } } } }" % (zone, per_page, page))
+        rep = wcl.query(q)["reportData"]["reports"]
+        for r in rep["data"]:
+            scanned += 1
+            on_map = [f for f in r["fights"] if (f.get("gameZone") or {}).get("id") == map_id]
+            diffs = {f["difficulty"] for f in on_map if f.get("difficulty")}
+            for d in diffs:
+                counts.setdefault(d, []).append(r["code"])
+            if len(diffs) == 1:
+                picks.append((r["code"], [f["id"] for f in on_map], next(iter(diffs))))
+        if not rep.get("has_more_pages"):
+            break
+    return counts, picks, scanned
+
+
+def wcl_events(wcl, code, fights, data_type, hostility, resources=False):
+    """Every event of a type for the report's fights, through nextPageTimestamp."""
+    out, start = [], None
+    ids = ",".join(str(f) for f in sorted(fights))
+    while True:
+        q = ("{ reportData { report(code: \"%s\") { events(fightIDs: [%s], dataType: %s, hostilityType: %s%s%s, "
+             "limit: 10000) { nextPageTimestamp data } } } }"
+             % (code, ids, data_type, hostility, ", includeResources: true" if resources else "",
+                ", startTime: %s" % start if start is not None else ""))
+        ev = wcl.query(q)["reportData"]["report"]["events"]
+        out += ev["data"]
+        if not ev.get("nextPageTimestamp"):
+            return out
+        start = ev["nextPageTimestamp"]
+
+
+def wcl_report(wcl, code, fights):
+    """{meta, casts, damage, interrupts} for the report's fights."""
+    ids = ",".join(str(f) for f in sorted(fights))
+    meta = wcl.query("{ reportData { report(code: \"%s\") { fights(fightIDs: [%s]) { id encounterID difficulty "
+                     "keystoneLevel startTime endTime kill gameZone { id } } masterData { actors(type: \"NPC\") "
+                     "{ id gameID name petOwner } } } } }" % (code, ids))["reportData"]["report"]
+    return {"code": code, "meta": meta,
+            "casts": wcl_events(wcl, code, fights, "Casts", "Enemies", resources=True),
+            "damage": wcl_events(wcl, code, fights, "DamageDone", "Enemies"),
+            "interrupts": wcl_events(wcl, code, fights, "Interrupts", "Friendlies")}
+
+
+# ---------------------------------------------------------------------------
+# Log analysis (pure)
+# ---------------------------------------------------------------------------
+
+BEGIN_TO_CAST_MS = 15000  # a begincast completes with a cast of the same spell by the same unit within this
+
+
+def cast_attempts(report):
+    """Per cast attempt: {creature, name, unit, spell, t (ms after the unit's first combat event), ts, target,
+    hp, interrupted}. A unit is (fight, actor, instance); its combat start is its first cast or damage event.
+    The tank is the player who took the most enemy melee (ability 1) in the report."""
+    every = {a["id"] for a in report["meta"]["masterData"]["actors"]}
+    # creatures only: a player's pet or summon (petOwner set) and the Environment actor (gameID 0) are not
+    actors = {a["id"]: a for a in report["meta"]["masterData"]["actors"] if a.get("gameID") and not a.get("petOwner")}
+    melee = {}
+    for e in report["damage"]:
+        if e.get("abilityGameID") == 1 and e.get("targetID") not in every:
+            melee[e.get("targetID")] = melee.get(e.get("targetID"), 0) + 1
+    tank = max(melee, key=melee.get) if melee else None
+    start = {}
+    for e in report["casts"] + report["damage"]:
+        if e.get("sourceID") in actors:
+            u = (e.get("fight"), e["sourceID"], e.get("sourceInstance", 1))
+            start[u] = min(start.get(u, e["timestamp"]), e["timestamp"])
+    kicks = {}
+    for e in report["interrupts"]:
+        if e.get("type") == "interrupt":
+            kicks.setdefault((e.get("fight"), e.get("targetID"), e.get("targetInstance", 1), e.get("extraAbilityGameID")),
+                             []).append(e["timestamp"])
+    attempts, pending = [], {}
+    for e in sorted(report["casts"], key=lambda e: e["timestamp"]):
+        src = e.get("sourceID")
+        if src not in actors or e.get("type") not in ("begincast", "cast"):
+            continue
+        u = (e.get("fight"), src, e.get("sourceInstance", 1))
+        k = u + (e.get("abilityGameID"),)
+        if e["type"] == "begincast":
+            a = {"unit": u, "spell": e["abilityGameID"], "ts": e["timestamp"], "event": e, "done": False}
+            attempts.append(a)
+            pending[k] = a
+            continue
+        a = pending.pop(k, None)
+        if a is None or e["timestamp"] - a["ts"] > BEGIN_TO_CAST_MS:
+            a = {"unit": u, "spell": e["abilityGameID"], "ts": e["timestamp"], "event": e, "done": True}
+            attempts.append(a)
+        else:
+            a["event"], a["done"] = e, True
+    out = []
+    for a in attempts:
+        e, u = a["event"], a["unit"]
+        actor = actors[u[1]]
+        tid = e.get("targetID")
+        if tid is None or tid < 0:
+            target = "none"
+        elif tid == u[1] and e.get("targetInstance", u[2]) == u[2]:
+            target = "self"
+        elif tid in every:
+            target = "ally"
+        elif tid == tank:
+            target = "tank"
+        else:
+            target = "other"
+        hp = None
+        if e.get("maxHitPoints") and e.get("resourceActor", 1) == 1:
+            hp = round(100.0 * e["hitPoints"] / e["maxHitPoints"], 1)
+        kicked = not a["done"] and any(a["ts"] <= t <= a["ts"] + BEGIN_TO_CAST_MS
+                                       for t in kicks.get(u + (a["spell"],), []))
+        out.append({"creature": int(actor["gameID"]), "name": actor.get("name", ""), "unit": (report["code"],) + u,
+                    "spell": a["spell"], "ts": a["ts"], "t": a["ts"] - start.get(u, a["ts"]), "target": target,
+                    "hp": hp, "interrupted": kicked, "done": a["done"]})
+    return out
+
+
+def summarize(attempts):
+    """[{creature, creature_name, spell, casts, units, fights, first, repeat, targets, hp, hp_first, interrupted,
+    once}] per creature id and spell, sorted."""
+    groups = {}
+    for a in attempts:
+        groups.setdefault((a["creature"], a["spell"]), []).append(a)
+    out = []
+    for (cid, sid), rows in sorted(groups.items()):
+        per_unit = {}
+        for a in sorted(rows, key=lambda a: a["ts"]):
+            per_unit.setdefault(a["unit"], []).append(a)
+        firsts = [v[0]["t"] for v in per_unit.values()]
+        # the interval after a completed cast: a kicked cast is recast at once, which is not the timer (with
+        # fewer than 3 such intervals, every interval)
+        pairs = [(a, b) for v in per_unit.values() for a, b in zip(v, v[1:])]
+        repeats = [b["ts"] - a["ts"] for a, b in pairs if a.get("done", True)]
+        if len(repeats) < 3:
+            repeats = [b["ts"] - a["ts"] for a, b in pairs]
+        targets = {}
+        done = [a for a in rows if a.get("done", True)] or rows  # a kicked begincast names no target
+        for a in done:
+            targets[a["target"]] = targets.get(a["target"], 0) + 1
+        hp = [a["hp"] for a in rows if a["hp"] is not None]
+        hp_first = [v[0]["hp"] for v in per_unit.values() if v[0]["hp"] is not None]
+        out.append({"creature": cid, "creature_name": rows[0]["name"], "spell": sid, "casts": len(rows),
+                    "units": len(per_unit), "fights": len({u[:2] for u in per_unit}),
+                    "first": dist(firsts), "repeat": dist(repeats), "targets": targets,
+                    "hp": _hp(hp), "hp_first": _hp(hp_first),
+                    "interrupted": round(sum(a["interrupted"] for a in rows) / len(rows), 2),
+                    "once": round(sum(1 for v in per_unit.values() if len(v) == 1) / len(per_unit), 2)})
+    return out
+
+
+def _hp(values):
+    if not values:
+        return {"n": 0, "min": None, "median": None, "max": None}
+    return {"n": len(values), "min": min(values), "median": round(pct(values, 50), 1), "max": max(values)}
+
+
+def _round_s(x, step=0.5):
+    return None if x is None else round(math.floor(x / step) * step, 1)
+
+
+def infer_trigger(st):
+    """A proposed trigger from one ability's log stats; {kind: unknown} without casts."""
+    if not st or not st.get("casts"):
+        return {"kind": "unknown", "target": "unknown", "why": "no cast in the logs of this difficulty"}
+    first, rep, hpf = st["first"], st["repeat"], st["hp_first"]
+    target = infer_target(st["targets"])
+    if st["once"] >= 0.9 and hpf["n"] and hpf["median"] is not None and hpf["median"] <= 3:
+        return {"kind": "death", "target": target, "why": "once per unit, at %s%% health" % hpf["median"]}
+    if st["once"] >= 0.9 and first["median"] is not None and first["median"] <= 1.5 and first["p90"] <= 3:
+        return {"kind": "aggro", "target": target, "why": "once per unit, %.1fs after its first combat event" %
+                first["median"]}
+    if (st["once"] >= 0.8 and hpf["n"] >= 3 and hpf["max"] < 95 and hpf["max"] - hpf["min"] <= 25
+            and first["median"] is not None and first["median"] > 3):
+        hp = int(math.ceil(hpf["max"] / 5.0) * 5)
+        return {"kind": "health_pct", "hp_max": hp, "target": target,
+                "why": "once per unit, first cast at %s-%s%% health" % (hpf["min"], hpf["max"])}
+    trig = {"kind": "timer", "first": [_round_s(first["min"]), _round_s(first["p90"])], "target": target}
+    if rep["n"]:
+        trig["repeat"] = [_round_s(rep["min"]), _round_s(rep["p90"])]
+        trig["why"] = "first %s-%ss (min-p90, n %d), repeat %s-%ss (n %d)" % (
+            first["min"], first["p90"], first["n"], rep["min"], rep["p90"], rep["n"])
+    else:
+        trig["repeat"] = None
+        trig["why"] = "first %s-%ss (min-p90, n %d), never repeated" % (first["min"], first["p90"], first["n"])
+    return trig
+
+
+def infer_target(counts):
+    n = sum(counts.values()) or 1
+    share = {k: v / n for k, v in counts.items()}
+    if share.get("tank", 0) >= 0.6:
+        return "victim"
+    if share.get("self", 0) + share.get("none", 0) >= 0.6:
+        return "self"
+    if share.get("ally", 0) >= 0.5:
+        return "ally"
+    if share.get("other", 0) >= 0.6:
+        return "random_not_top"
+    return "random"
+
+
+# ---------------------------------------------------------------------------
+# The behavior spec
+# ---------------------------------------------------------------------------
+
+REVIEW_KEYS = ("confirmed", "edited", "note", "cast_flags", "difficulties")
+
+
+def confidence(a, diff, min_n):
+    st = a["logs"].get(diff)
+    n = st["casts"] if st else 0
+    agree = len(a["sources"])
+    if n >= 4 * min_n and st["units"] >= min_n and agree >= 3:
+        return "high"
+    if n >= min_n:
+        return "medium"
+    if n:
+        return "low"
+    return "none"
+
+
+def build_spec(dungeon, map_id, creatures, world, diff, min_n, logs_meta):
+    """The spec dict: per creature its gap and per ability the trigger proposed from `diff`'s logs only."""
+    out = {"dungeon": dungeon["name"], "stem": dungeon["stem"], "map": map_id, "difficulty": diff,
+           "min_n": min_n, "logs": logs_meta, "creatures": []}
+    for c in creatures:
+        w = (world or {}).get(c["id"]) if world is not None else None
+        rec = {"id": c["id"], "name": c["name"], "boss": c["boss"], "gap": gap(c, world),
+               "script_name": (w or {}).get("ScriptName", ""), "db_casts": (w or {}).get("casts", []),
+               "abilities": []}
+        for a in c["abilities"]:
+            st = a["logs"].get(diff)
+            ab = {"spell": a["spell"], "name": a["name"], "sources": a["sources"],
+                  "interruptible": a["interruptible"] or bool((a.get("db2") or {}).get("kickable")),
+                  "in_db": a["spell"] in rec["db_casts"],
+                  "range": (a.get("db2") or {}).get("range"), "cast_ms": (a.get("db2") or {}).get("cast_ms"),
+                  "cooldown_ms": (a.get("db2") or {}).get("cooldown_ms"),
+                  "mechanic": (a.get("db2") or {}).get("mechanic") or a.get("addon_mechanic") or "",
+                  "dispel": a.get("dispel") or (a.get("db2") or {}).get("dispel") or "",
+                  "addon_aura": bool(a.get("addon_aura")), "addon_timers": a["addon_timers"],
+                  "logs": st, "logs_other": {d: {"casts": s["casts"], "units": s["units"], "first": s["first"],
+                                                 "repeat": s["repeat"]}
+                                             for d, s in a["logs"].items() if d != diff},
+                  "trigger": infer_trigger(st), "confidence": confidence(a, diff, min_n),
+                  "confirmed": None, "edited": False, "note": ""}
+            rec["abilities"].append(ab)
+        out["creatures"].append(rec)
+    return out
+
+
+def merge_spec(new, old):
+    """Re-run safe: an ability the reviewer touched (confirmed set, edited, a note, cast_flags, difficulties) keeps
+    those fields, and its trigger when `edited`. A reviewed ability with no counterpart moves to `orphaned`."""
+    if not old:
+        return new
+    olds = {(c["id"], a["spell"]): a for c in old.get("creatures", []) for a in c.get("abilities", [])}
+    used = set()
+    for c in new["creatures"]:
+        for a in c["abilities"]:
+            o = olds.get((c["id"], a["spell"]))
+            if not o:
+                continue
+            used.add((c["id"], a["spell"]))
+            for k in REVIEW_KEYS:
+                if o.get(k) is not None and o[k] != "" and (k == "confirmed" or o[k] is not False):
+                    a[k] = o[k]
+            if o.get("edited"):
+                a["trigger"] = o["trigger"]
+    reviewed = [dict(a, creature=k[0]) for k, a in olds.items() if k not in used and _reviewed(a)]
+    new["orphaned"] = reviewed + [o for o in old.get("orphaned", [])]
+    return new
+
+
+def _reviewed(a):
+    return a.get("confirmed") is not None or a.get("edited") or a.get("note")
+
+
+def _fmt_dist(d):
+    if not d or not d.get("n"):
+        return "-"
+    return "%s/%s/%s (n %d)" % (d["min"], d["median"], d["p90"], d["n"])
+
+
+def _fmt_trigger(t):
+    k = t.get("kind")
+    if k == "timer":
+        rep = t.get("repeat")
+        return "timer %s-%ss%s" % (t["first"][0], t["first"][1],
+                                    ", every %s-%ss" % (rep[0], rep[1]) if rep else ", once")
+    if k == "health_pct":
+        return "health <= %s%%" % t.get("hp_max")
+    return k or "?"
+
+
+def _fmt_targets(counts):
+    n = sum(counts.values())
+    return ", ".join("%s %d%%" % (k, round(100 * v / n)) for k, v in sorted(counts.items(), key=lambda x: -x[1])) \
+        if n else "-"
+
+
+def render_spec_md(spec):
+    lines = ["# %s (map %d): behavior spec" % (spec["dungeon"], spec["map"]), "",
+             "Written by tools/spawn-recon `spec`. Timings are from **%s** logs only (min/median/p90 seconds, n);"
+             " other difficulties are shown for reference. Review in spec.json: `confirmed` true/false per ability,"
+             " `edited: true` keeps a hand-edited `trigger`; re-running `spec` keeps both." % spec["difficulty"], ""]
+    lm = spec.get("logs") or {}
+    for d, m in sorted(lm.items()):
+        lines.append("- logs %s: %d reports, %d fights%s" % (d, len(m.get("reports", [])), m.get("fights", 0),
+                                                             ", keystone levels %s" % m["keys"] if m.get("keys") else ""))
+    if not lm:
+        lines.append("- no logs-<difficulty>.json in the output directory: no timings")
+    for c in spec["creatures"]:
+        lines += ["", "## %s %s%s - %s" % (c["id"], c["name"], " (boss)" if c["boss"] else "", c["gap"]), "",
+                  "| spell | name | sources | int | player response | first s | repeat s | target | hp at 1st cast |"
+                  " trigger | conf | review | other difficulties (reference only) |", "|---" * 13 + "|"]
+        for a in c["abilities"]:
+            st = a.get("logs") or {}
+            rv = {True: "confirmed", False: "rejected", None: "-"}[a.get("confirmed")] + (" edited" if a.get("edited")
+                                                                                          else "")
+            hp = st.get("hp_first") or {}
+            other = "; ".join("%s first %s, repeat %s" % (d, _fmt_dist(s["first"]), _fmt_dist(s["repeat"]))
+                              for d, s in sorted((a.get("logs_other") or {}).items())) or "-"
+            lines.append("| %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+                a["spell"], a["name"].replace("|", "/"), ",".join(a["sources"]), "yes" if a["interruptible"] else "",
+                ",".join(a.get("player_response") or []) or "-",
+                _fmt_dist(st.get("first")), _fmt_dist(st.get("repeat")),
+                _fmt_targets(st.get("targets") or {}),
+                "%s-%s%%" % (hp.get("min"), hp.get("max")) if hp.get("n") else "-",
+                _fmt_trigger(a["trigger"]), a["confidence"], rv, other))
+        notes = [("creature", n) for n in c.get("notes_sources") or []]
+        notes += [("%d %s" % (a["spell"], a["name"]), n) for a in c["abilities"] for n in a.get("notes_sources") or []]
+        if notes:
+            lines += ["", "Notes (never timings; player response in brackets):", ""]
+            lines += ["- %s: [%s] %s%s%s" % (who, ",".join(n["response"]) or "-", n["source"], " " + _clock(n["at"])
+                                             if n["at"] is not None else " ", n["text"][:240].replace("\n", " "))
+                      for who, n in notes]
+    if spec.get("orphaned"):
+        lines += ["", "## Orphaned reviews", ""] + ["- creature %s spell %s: %s" % (
+            a.get("creature"), a.get("spell"), a.get("note") or a.get("confirmed")) for a in spec["orphaned"]]
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# SmartAI drafts
+# ---------------------------------------------------------------------------
+
+SMART_EVENT = {"timer": 0, "health_pct": 2, "aggro": 4, "death": 6}
+SMART_TARGET = {"self": 1, "victim": 2, "random": 5, "random_not_top": 6, "ally": 26}
+EVENT_FLAG_NOT_REPEATABLE = 0x001
+SS_COLUMNS = ("`entryorguid`,`source_type`,`id`,`link`,`Difficulties`,`event_type`,`event_phase_mask`,`event_chance`,"
+              "`event_flags`,`event_param1`,`event_param2`,`event_param3`,`event_param4`,`event_param5`,"
+              "`action_type`,`action_param1`,`action_param2`,`action_param3`,`target_type`,`target_param1`,`comment`")
+
+
+def sql_str(s):
+    return "'" + str(s).replace("\\", "\\\\").replace("'", "''") + "'"
+
+
+def _ms(x):
+    return int(round((x or 0) * 1000))
+
+
+def smart_row(c, a, rid, diff):
+    """The smart_scripts VALUES tuple for one reviewed ability, or (None, reason)."""
+    t = a["trigger"]
+    kind = t.get("kind")
+    if kind not in SMART_EVENT:
+        return None, "trigger %s has no SmartAI event" % kind
+    if t.get("target") not in SMART_TARGET:
+        return None, "target %s has no SmartAI target" % t.get("target")
+    flags, p = 0, [0, 0, 0, 0]
+    if kind == "timer":
+        first = t.get("first") or [None, None]
+        if first[0] is None or first[1] is None:
+            return None, "timer without a first-cast range"
+        p[0], p[1] = _ms(first[0]), _ms(first[1])
+        if t.get("repeat"):
+            p[2], p[3] = _ms(t["repeat"][0]), _ms(t["repeat"][1])
+        else:
+            flags |= EVENT_FLAG_NOT_REPEATABLE
+    elif kind == "health_pct":
+        p[0], p[1] = 0, int(t.get("hp_max") or 0)
+        if t.get("repeat"):
+            p[2], p[3] = _ms(t["repeat"][0]), _ms(t["repeat"][1])
+        else:
+            flags |= EVENT_FLAG_NOT_REPEATABLE
+    target = SMART_TARGET[t["target"]]
+    tparam = 40 if target == 26 else 0  # CLOSEST_FRIENDLY: maxDist
+    difficulties = a.get("difficulties") or GAME_DIFFICULTY.get(diff, "")
+    st = a.get("logs") or {}
+    when = {"timer": "In Combat", "health_pct": "Between 0-%s%% Health" % t.get("hp_max"), "aggro": "On Aggro",
+            "death": "On Death"}[kind]
+    comment = "%s - %s - Cast '%s' (%s logs n %d casts/%d units; %s%s)" % (
+        c["name"], when, a["name"], diff, st.get("casts", 0), st.get("units", 0), ",".join(a["sources"]),
+        "; edited" if a.get("edited") else "")
+    row = "(%d,0,%d,0,%s,%d,0,100,%d,%d,%d,%d,%d,0,11,%d,%d,0,%d,%d,%s)" % (
+        c["id"], rid, sql_str(difficulties), SMART_EVENT[kind], flags, p[0], p[1], p[2], p[3], a["spell"],
+        int(a.get("cast_flags") or 0), target, tparam, sql_str(comment))
+    return row, ""
+
+
+def render_drafts(spec, min_n):
+    """(smart_scripts.sql, skipped.sql). An ability is drafted when `confirmed` is true and its log n reaches
+    min_n (or it is `edited`); a creature with a ScriptName is a C++ script and is never drafted."""
+    diff = spec["difficulty"]
+    head = ["-- %s (map %d): SmartAI drafts from tools/spawn-recon spec.json (timings: %s logs)."
+            % (spec["dungeon"], spec["map"], diff),
+            "-- Drafted: reviewed abilities (confirmed true) with n >= %d casts, or edited. Adopt in a slice like any"
+            " migration." % min_n]
+    rows, skipped, entries = [], head + ["-- Skipped abilities, with the reason. Every line is a comment."], []
+    for c in spec["creatures"]:
+        if c["id"] == 0:
+            continue
+        rid = 0
+        mine = []
+        for a in c["abilities"]:
+            n = (a.get("logs") or {}).get("casts", 0)
+            reason = None
+            if c.get("script_name"):
+                reason = "creature has ScriptName %s (C++ script; the spec is its reference)" % c["script_name"]
+            elif a.get("confirmed") is None:
+                reason = "unreviewed"
+            elif a.get("confirmed") is False:
+                reason = "rejected in review"
+            elif n < min_n and not a.get("edited"):
+                reason = "n %d < %d casts" % (n, min_n)
+            row = None
+            if reason is None:
+                row, reason = smart_row(c, a, rid, diff)
+            if row is None:
+                skipped.append("-- %d %s: %d %s - %s; trigger %s" % (c["id"], c["name"], a["spell"], a["name"],
+                                                                      reason, _fmt_trigger(a["trigger"])))
+                continue
+            mine.append(row)
+            rid += 1
+        if mine:
+            entries.append(c["id"])
+            rows += mine
+    sql = list(head)
+    if rows:
+        ids = ",".join(str(i) for i in entries)
+        sql += ["UPDATE `creature_template` SET `AIName`='SmartAI' WHERE `entry` IN (%s) AND `ScriptName`='';" % ids,
+                "DELETE FROM `smart_scripts` WHERE `entryorguid` IN (%s) AND `source_type`=0;" % ids,
+                "INSERT INTO `smart_scripts` (%s) VALUES" % SS_COLUMNS]
+        sql += [r + ("," if k < len(rows) - 1 else ";") for k, r in enumerate(rows)]
+    else:
+        sql.append("-- no reviewed ability to draft")
+    return "\n".join(sql) + "\n", "\n".join(skipped) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Text tables
+# ---------------------------------------------------------------------------
+
+def table(rows, header):
+    rows = [[str(v) for v in r] for r in rows]
+    widths = [max(len(r[k]) for r in [list(header)] + rows) for k in range(len(header))]
+    return "\n".join("  ".join(v.ljust(w) for v, w in zip(r, widths)).rstrip() for r in [list(header)] + rows)
+
+
+def sources_report(creatures, world, only=None):
+    out = []
+    for c in creatures:
+        if only is not None and c["id"] != only:
+            continue
+        out.append("%s %s%s: %d abilities; our DB: %s" % (c["id"], c["name"], " (boss)" if c["boss"] else "",
+                                                          len(c["abilities"]), gap(c, world)))
+        rows = []
+        for a in c["abilities"]:
+            d = a.get("db2") or {}
+            w = (world or {}).get(c["id"]) or {}
+            rows.append(("  %d" % a["spell"], a["name"][:28], "x" if "mdt" in a["sources"] else "",
+                         "x" if "littlewigs" in a["sources"] else "", "x" if "dbm" in a["sources"] else "",
+                         "x" if "db2" in a["sources"] else "", ",".join(sorted(a["logs"])) or "",
+                         "x" if "wowhead" in a["sources"] else "",
+                         "yes" if a["interruptible"] else ("db2" if d.get("kickable") else ""),
+                         "%g" % (d["cast_ms"] / 1000.0) if d.get("cast_ms") else ("chan" if d.get("channel") else "-"),
+                         "%g" % (d["cooldown_ms"] / 1000.0) if d.get("cooldown_ms") else "-",
+                         d.get("range", "-") if d else "-", d.get("mechanic") or a.get("addon_mechanic") or "",
+                         a.get("dispel") or d.get("dispel") or "", "; ".join(a["addon_timers"]),
+                         "yes" if a["spell"] in w.get("casts", []) else "-" if world is None else "no"))
+        if rows:
+            out.append(table(rows, ("  spell", "name", "mdt", "lw", "dbm", "db2", "wcl", "wh", "interrupt", "cast_s",
+                                    "cd_s", "range", "mechanic", "dispel", "addon timers", "in_db")))
+        out.append("")
+    return "\n".join(out)
+
+
+def timing_report(stats, names, diff):
+    rows = []
+    for st in stats:
+        rows.append((st["creature"], st["creature_name"][:22], st["spell"], names.get(st["spell"], "")[:26],
+                     diff, st["casts"], st["units"], _fmt_dist(st["first"]), _fmt_dist(st["repeat"]),
+                     _fmt_targets(st["targets"]),
+                     "%s/%s/%s" % (st["hp_first"]["min"], st["hp_first"]["median"], st["hp_first"]["max"])
+                     if st["hp_first"]["n"] else "-",
+                     "%d%%" % round(100 * st["interrupted"]), _fmt_trigger(infer_trigger(st))))
+    return table(rows, ("creature", "name", "spell", "spell_name", "difficulty", "casts", "units",
+                        "first_s min/med/p90", "repeat_s min/med/p90", "targets", "hp%_1st min/med/max", "kicked",
+                        "proposed"))
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def load_logs(out_dir):
+    """{difficulty: logs json} from <out>/logs-*.json."""
+    got = {}
+    for p in sorted(Path(out_dir).glob("logs-*.json")):
+        d = json.loads(p.read_text())
+        got[d["difficulty"]] = d
+    return got
+
+
+def main():
+    import click  # lazy: the offline test imports this file without click
+
+    def dungeon_opts(f):
+        f = click.option("--target", help="read our world DB from this stack (tools/observe/observe T db, SELECT)")(f)
+        f = click.option("--world-tsv", type=click.Path(exists=True, dir_okay=False),
+                         help="world dump: TSV entry,name,AIName,ScriptName,ss_id,event_type,action_type,"
+                              "action_param1 (see README)")(f)
+        f = click.option("--addons", type=click.Path(file_okay=False), default=str(DEFAULT_ADDONS),
+                         show_default=True, help="the client AddOns directory")(f)
+        f = click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True,
+                         help="DB2 directory")(f)
+        f = click.option("--wowhead-cache", type=click.Path(file_okay=False), default=str(WOWHEAD_CACHE),
+                         show_default=True, help="Wowhead page cache (npc/<id>.html.gz)")(f)
+        f = click.option("--wowhead", is_flag=True, help="fetch uncached Wowhead NPC pages (notes only)")(f)
+        f = click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")(f)
+        return f
+
+    out_opt = click.option("--out", type=click.Path(file_okay=False),
+                           help="output directory [build/spawn-recon/<dungeon-slug>]")
+
+    def gather(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, logs=None):
+        if dungeon is None and creature is None:
+            raise ReconError("give a dungeon or --creature ID")
+        d = find_mdt(addons, dungeon, creature)
+        lw, dbm, dirs = load_addon_modules(addons, d["stem"])
+        ids = {s for e in d["enemies"] for s in e["spells"]} | {e["spell"] for e in lw + dbm}
+        for diff in (logs or {}).values():
+            ids |= {s["spell"] for s in diff["stats"]}
+        facts = db2_facts(dbc, ids)
+        cids = {e["id"] for e in d["enemies"]} | {s["creature"] for diff in (logs or {}).values()
+                                                    for s in diff["stats"]}
+        wh = {}
+        for cid in sorted(cids):
+            html = wowhead_page(wowhead_cache, cid, fetch=wowhead)
+            if html:
+                wh[cid] = parse_wowhead_abilities(html)
+        creatures = assemble(d, lw, dbm, facts, {k: v["stats"] for k, v in (logs or {}).items()}, wh)
+        world = load_world(cids, world_tsv, target)
+        return d, creatures, world, dirs
+
+    def out_dir(out, d):
+        return Path(out) if out else ROOT / "build" / "spawn-recon" / slug(d["name"])
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """spawn-recon - creature behavior from logs, boss mods, MDT and DB2 -> a reviewed spec and SmartAI drafts."""
+
+    @cli.command()
+    @click.argument("dungeon", required=False)
+    @click.option("--creature", type=int, help="only this creature id (the dungeon is the MDT file listing it)")
+    @dungeon_opts
+    @out_opt
+    def sources(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, out):
+        """Abilities per creature, per source (MDT, LittleWigs, DBM, DB2, logs, Wowhead), and the gap vs our DB."""
+        d = find_mdt(addons, dungeon, creature) if dungeon or creature else None
+        logs = load_logs(out_dir(out, d)) if d else {}
+        d, creatures, world, dirs = gather(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache,
+                                           wowhead, logs)
+        trash = [c for c in creatures if not c["boss"] and c["id"]]
+        click.echo("%s (map %d): %d creatures (%d trash); MDT %s; LittleWigs %s; DBM %s; logs %s; world %s"
+                   % (d["name"], map_id, len(creatures), len(trash), d["stem"], dirs["littlewigs"] or "-",
+                      dirs["dbm"] or "-", ",".join(sorted(logs)) or "-",
+                      "not read (give --world-tsv or --target)" if world is None else "%d templates" % len(world)))
+        if world is not None:
+            no_cast = [c for c in trash if not ((world.get(c["id"]) or {}).get("casts"))]
+            click.echo("gap: %d of %d trash creatures have no SmartAI cast in our DB (%d not in creature_template)"
+                       % (len(no_cast), len(trash), sum(1 for c in trash if c["id"] not in world)))
+        click.echo("")
+        click.echo(sources_report(creatures, world, creature))
+
+    @cli.command()
+    @click.argument("dungeon")
+    @click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")
+    @click.option("--difficulty", type=click.Choice(sorted(WCL_DIFFICULTY)), default="normal", show_default=True)
+    @click.option("--reports", "k", type=click.IntRange(1, 200), default=20, show_default=True,
+                  help="reports (runs) to analyse")
+    @click.option("--scan-pages", type=click.IntRange(0, 50), default=2, show_default=True,
+                  help="non-Mythic+: pages of 50 recent reports of the dungeon's zone to scan (about 50 points each)")
+    @click.option("--refresh", is_flag=True, help="query again the report listings and rankings (events stay cached)")
+    @click.option("--offline", is_flag=True, help="read only the cache")
+    @click.option("--cache", type=click.Path(file_okay=False), default=str(WCL_CACHE), show_default=True)
+    @click.option("--addons", type=click.Path(file_okay=False), default=str(DEFAULT_ADDONS), show_default=True)
+    @click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True)
+    @out_opt
+    def logs(dungeon, map_id, difficulty, k, scan_pages, refresh, offline, cache, addons, dbc, out):
+        """Warcraft Logs cast events -> timing tables per creature and spell; writes <out>/logs-<difficulty>.json."""
+        d = find_mdt(addons, dungeon)
+        wcl = Wcl(cache, offline=offline)
+        before = wcl.rate()
+        if before and before["limitPerHour"] - before["pointsSpentThisHour"] < 60:
+            raise ReconError("warcraftlogs: %s of %s points spent this hour; resets in %ss" % (
+                before["pointsSpentThisHour"], before["limitPerHour"], before["pointsResetIn"]))
+        zone, encounter = wcl_dungeon_encounter(wcl, d["name"])
+        meta = {"zone": zone, "encounter": encounter}
+        if difficulty == "mythic+":
+            wcl.refresh = refresh
+            runs = wcl_keystone_runs(wcl, encounter, k)
+            wcl.refresh = False
+            picks = [(code, [fid], lvl) for code, fid, lvl in runs]
+            meta["source"] = "characterRankings of encounter %d" % encounter
+        else:
+            wcl.refresh = refresh
+            counts, found, scanned = scan_reports(wcl, zone, map_id, scan_pages)
+            wcl.refresh = False
+            want = WCL_DIFFICULTY[difficulty]
+            picks = [(code, fights, None) for code, fights, df in found if df in want][:k]
+            meta["source"] = "scan of %d recent reports of zone %d" % (scanned, zone)
+            meta["scan"] = {"scanned": scanned, "reports_by_difficulty": {str(x): len(v) for x, v in counts.items()}}
+            click.echo("scanned %d recent reports of zone %d: reports with %s fights by difficulty: %s"
+                       % (scanned, zone, d["name"], ", ".join("%s %d" % (x, len(v)) for x, v in sorted(counts.items(),
+                                                                                                      key=str)) or "none"))
+        attempts, used, keys = [], [], []
+        for code, fights, lvl in picks:
+            rep = wcl_report(wcl, code, fights)
+            got = [f for f in rep["meta"]["fights"] if (f.get("gameZone") or {}).get("id") == map_id]
+            if not got:
+                continue
+            attempts += cast_attempts(rep)
+            used.append({"code": code, "fights": [f["id"] for f in got],
+                         "keystone": lvl or next((f.get("keystoneLevel") for f in got if f.get("keystoneLevel")), None)})
+            if used[-1]["keystone"]:
+                keys.append(used[-1]["keystone"])
+        stats = summarize(attempts)
+        after = wcl.rate()
+        meta.update({"difficulty": difficulty, "reports": used, "fights": sum(len(u["fights"]) for u in used),
+                     "keys": "%d-%d" % (min(keys), max(keys)) if keys else None})
+        o = out_dir(out, d)
+        o.mkdir(parents=True, exist_ok=True)
+        doc = {"dungeon": d["name"], "map": map_id, "difficulty": difficulty, "meta": meta, "stats": stats}
+        (o / ("logs-%s.json" % difficulty)).write_text(json.dumps(doc, indent=1) + "\n")
+        names = {}
+        try:
+            names = {s: f["name"] for s, f in db2_facts(dbc, {s["spell"] for s in stats}).items()}
+        except (ImportError, OSError):
+            pass
+        click.echo("%s (map %d) %s: %d reports, %d fights, %d cast attempts, %d creature-spell pairs%s"
+                   % (d["name"], map_id, difficulty, len(used), meta["fights"], len(attempts), len(stats),
+                      ", keystone levels %s" % meta["keys"] if keys else ""))
+        if stats:
+            click.echo(timing_report(stats, names, difficulty))
+        spent = ("%s points (%s -> %s of %s this hour)" % (round(after["pointsSpentThisHour"] -
+                                                                  before["pointsSpentThisHour"], 2),
+                                                            before["pointsSpentThisHour"], after["pointsSpentThisHour"],
+                                                            after["limitPerHour"])
+                 if before and after else "0 points (offline)")
+        click.echo("warcraftlogs: %d live queries, %d cached; %s; -> %s" % (wcl.live, wcl.cached, spent,
+                                                                           o / ("logs-%s.json" % difficulty)))
+
+    @cli.command()
+    @click.argument("dungeon")
+    @dungeon_opts
+    @click.option("--difficulty", type=click.Choice(sorted(WCL_DIFFICULTY)), default="normal", show_default=True,
+                  help="the difficulty whose logs give the timings")
+    @click.option("--min-n", type=click.IntRange(1), default=5, show_default=True,
+                  help="casts below this give confidence low")
+    @click.option("--video-speech", multiple=True, type=click.Path(exists=True, dir_okay=False),
+                  help="notes: a commentated run's tools/video-recon speech.json (repeatable)")
+    @click.option("--guide", "guides", multiple=True, help="notes: a guide page URL, fetched once and cached "
+                                                           "(repeatable)")
+    @click.option("--guide-html", multiple=True, type=click.Path(exists=True, dir_okay=False),
+                  help="notes: a saved guide page, HTML or markdown (repeatable)")
+    @click.option("--guide-cache", type=click.Path(file_okay=False), default=str(GUIDE_CACHE), show_default=True)
+    @out_opt
+    def spec(dungeon, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, difficulty, min_n,
+             video_speech, guides, guide_html, guide_cache, out):
+        """Behavior spec (spec.json + spec.md) in --out; re-running keeps the review."""
+        d = find_mdt(addons, dungeon)
+        o = out_dir(out, d)
+        logs = load_logs(o)
+        d, creatures, world, _ = gather(dungeon, None, map_id, target, world_tsv, addons, dbc, wowhead_cache,
+                                        wowhead, logs)
+        new = build_spec(d, map_id, creatures, world, difficulty, min_n, {k: v["meta"] for k, v in logs.items()})
+        o.mkdir(parents=True, exist_ok=True)
+        old = json.loads((o / "spec.json").read_text()) if (o / "spec.json").exists() else None
+        merged = merge_spec(new, old)
+        notes, used = [], []
+        for f in video_speech:
+            notes += match_notes(speech_blocks(f), creatures)
+            used.append("video %s" % Path(f).parent.name)
+        for url in guides:
+            notes += match_notes(guide_blocks(guide_page(url, guide_cache), "guide %s" % url), creatures)
+            used.append("guide %s" % url)
+        for f in guide_html:
+            notes += match_notes(guide_blocks(Path(f).read_text("utf-8", "replace"), "guide %s" % Path(f).name),
+                                 creatures)
+            used.append("guide %s" % Path(f).name)
+        merged["notes_from"] = used
+        attach_notes(merged, notes)
+        (o / "spec.json").write_text(json.dumps(merged, indent=1) + "\n")
+        (o / "spec.md").write_text(render_spec_md(merged))
+        ab = [a for c in merged["creatures"] for a in c["abilities"]]
+        click.echo("%s: %d creatures, %d abilities, %d with %s timings, %d reviewed%s -> %s"
+                   % (d["name"], len(merged["creatures"]), len(ab), sum(1 for a in ab if a.get("logs")), difficulty,
+                      sum(1 for a in ab if _reviewed(a)),
+                      "" if difficulty in logs else " (no logs-%s.json: run `logs --difficulty %s`)" % (difficulty,
+                                                                                                         difficulty),
+                      o / "spec.json"))
+
+    @cli.command()
+    @out_opt
+    @click.option("--spec", "spec_file", type=click.Path(exists=True, dir_okay=False),
+                  help="the spec [<out>/spec.json]")
+    @click.option("--min-n", type=click.IntRange(1), help="casts a confirmed, unedited ability needs [the spec's]")
+    def drafts(out, spec_file, min_n):
+        """smart_scripts.sql (reviewed abilities) and skipped.sql (the rest, with reasons) from spec.json."""
+        if not out and not spec_file:
+            raise ReconError("give --out DIR (with spec.json) or --spec FILE")
+        sp = Path(spec_file) if spec_file else Path(out) / "spec.json"
+        if not sp.exists():
+            raise ReconError("no spec %s (run `spec` first)" % sp)
+        spec_doc = json.loads(sp.read_text())
+        o = Path(out) if out else sp.parent
+        o.mkdir(parents=True, exist_ok=True)
+        sql, skipped = render_drafts(spec_doc, min_n or spec_doc.get("min_n", 5))
+        (o / "smart_scripts.sql").write_text(sql)
+        (o / "skipped.sql").write_text(skipped)
+        n_rows = sum(1 for line in sql.splitlines() if line.startswith("("))
+        n_skip = sum(1 for line in skipped.splitlines() if re.match(r"-- \d+ ", line))
+        click.echo("%s: %d rows; %s: %d skipped abilities" % (o / "smart_scripts.sql", n_rows, o / "skipped.sql",
+                                                              n_skip))
+
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except (ReconError, OSError) as e:
+        print("spawn-recon: %s" % e, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

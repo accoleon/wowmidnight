@@ -22,6 +22,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `quest-prereqs/` | `tools/quest-prereqs/quest-prereqs live --help` | classify bot-ledger quest prerequisite heads and emit breadcrumb SQL |
 | `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: `list`, `search`, `show`, `add`, `done`, `record`, `check`, `dispatch`, `vocab` (the closed enums as data) |
 | `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
+| `spawn-recon/` | `tools/spawn-recon/spawn-recon sources DenOfNalorakk --map 2825 --target live` | creature behavior (abilities, trigger, timing, target) from Warcraft Logs casts, LittleWigs/DBM, Mythic Dungeon Tools and DB2 into a reviewed spec and SmartAI drafts (read-only) |
 | `spawn-scout/` | `tools/spawn-scout/spawn-scout --help` | guide quests whose ender or starter has no spawn anywhere, with candidate spawn SQL from wowhead coords (read-only) |
 | `sql-migration/` | `tools/sql-migration/wow-sql-migration next` | the repo's SQL migration id + stream-safety rules |
 | `stack/` | `tools/stack/runtime-relocate.sh --check` | runtime-tree relocation + the shared readiness gate (the rest is sourced by `stack.sh`/`dev-loop.sh`) |

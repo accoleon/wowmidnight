@@ -158,6 +158,8 @@ SH_ALL=(
     # dungeon-recon's Lua reader, g_mapperData parse, UiMap conversion, floor fit, clustering, validate and
     # drafts on fixtures (item 1223): stdlib + numpy, no network.
     "python3 tools/tests/dungeon-recon.py"
+    # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
+    "python3 tools/tests/spawn-recon.py"
     "python3 tools/tests/quest-prereqs.py"
     # video-recon's matcher/parsers on tiny fixtures (roadmap 530): stdlib only, no video/GPU/DB.
     "python3 tools/tests/video-recon.py"
@@ -246,6 +248,8 @@ SH_FAST=(
     "python3 tools/voidspark-compiler/contradictions.py"
     "python3 tools/tests/dungeon-scout.py"
     "python3 tools/tests/dungeon-recon.py"
+    # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
+    "python3 tools/tests/spawn-recon.py"
     "python3 tools/tests/quest-prereqs.py"
     "python3 tools/tests/video-recon.py"
     "python3 tools/tests/mmapbench.py"
