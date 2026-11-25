@@ -2,15 +2,17 @@
 
 Creature spawn drafts for a dungeon with no sniff. Positions come from Wowhead's NPC map points, converted
 exactly through UiMapAssignment. The Mythic Dungeon Tools addon gives the creature ids, clone counts and packs;
-its x/y are never used as positions. z comes from the navmesh. The tool reads the addon, Wowhead (a paced,
-cached fetch), the world spawns (a dump or `tools/observe/observe T db`, SELECT only), the client DB2 and
-`data/mmaps`. It writes only the page cache and the two draft files.
+its x/y are never used as positions. z comes from the navmesh. The tool reads the addon, Wowhead (paced,
+cached page loads: a plain fetch, else headless Firefox), the world spawns (a dump or `tools/observe/observe T
+db`, SELECT only), the client DB2 and `data/mmaps`. It writes only the page cache, the Firefox profile and the
+two draft files.
 
 ```sh
 T=tools/dungeon-recon/dungeon-recon
 $T list
 $T enemies  DenOfNalorakk --map 2825 --target live
 $T fetch    DenOfNalorakk [--map 2825 --target live]   # also the map's spawned ids (floor fitting)
+$T fetch    DenOfNalorakk --id 241805 --refresh         # one id again
 $T floors   DenOfNalorakk --map 2825 --target live
 $T validate DenOfNalorakk --map 2825 --target live
 $T place    DenOfNalorakk --map 2825 --target live --missing
@@ -27,6 +29,9 @@ punctuation are ignored. `--map` is the world map id.
 | `--cache DIR` | the Wowhead page cache, `npc/<id>.html.gz` (default `$RUNTIME_ROOT/cache/wowhead`, shared with `tools/spawn-scout`; outside git) |
 | `--offline` | read only the cache; an uncached id is reported, never fetched |
 | `--refresh` | `fetch`: fetch again ids already cached |
+| `--id ID` | `fetch`: only this creature id (repeatable) |
+| `--headed` | `fetch`, `floors`, `validate`, `place`, `drafts`: a visible Firefox, to pass a bot challenge by hand (see Wowhead points) |
+| `--browser` | the same commands, debug: skip the plain fetch and load every page in Firefox |
 | `--max-error YD` | a floor whose validate median exceeds this places nothing, and a cluster whose spread exceeds it is skipped (default 3) |
 | `--dbc DIR` | DB2 directory for UiMapAssignment (default `data/dbc/enUS`) |
 | `--mmaps DIR` | `place`/`drafts`: the mmap directory for z (default `data/mmaps`) |
@@ -35,10 +40,24 @@ punctuation are ignored. `--map` is the world map id.
 
 ## Wowhead points
 
-`fetch` requests `https://www.wowhead.com/npc=<id>` (redirects followed, `User-Agent: Mozilla/5.0`, nothing
-else sent) at most once per 1.5 s, and stores the whole page gzipped; a 404 is cached as empty. A page
-embeds `g_mapperData`: per AreaTable zone, per floor, `{"count", "coords": [[x%, y%], ...]}` (object pages
-can carry a list form whose entries name their `uiMapId`). A page with none is "no Wowhead points".
+`fetch` loads `https://www.wowhead.com/npc=<id>` and stores the page gzipped (the fetched HTML, or Firefox's
+DOM); a 404 is cached as empty. `--offline` reads only the cache.
+Pages load through the shared loader `tools/lib/pageload.py`. A plain HTTP fetch comes first
+(`User-Agent: Mozilla/5.0`, nothing else sent, redirects followed). A page the fetch cannot read - a refusal or a
+bot challenge, such as Cloudflare on Icy Veins - loads in headless Firefox (`/usr/bin/firefox` over its built-in
+WebDriver BiDi, on a free local port; `websockets` from the script header) with its own profile under
+`$RUNTIME_ROOT/cache/firefox-profile`, never the user's; one run uses it at a time. A challenge page's own script
+(Wowhead's AWS WAF check) gets 20 s to clear itself. `--headed` shows the same Firefox, for a challenge the
+headless browser cannot pass: the user passes it by hand and the profile keeps the clearance. Nothing hides the
+browser (no stealth, no faked fingerprint, Firefox's own user agent). A page neither path reads fails with the
+reason and what to try (`--headed`), and is never
+cached. Loads (fetch or browser) are at least 1.5 s apart. `--browser` (a debug flag) skips the fetch and loads every
+page in Firefox.
+
+A page embeds `g_mapperData`: per AreaTable zone, per floor, `{"count", "coords": [[x%, y%], ...]}` (object pages
+can carry a list form whose entries name their `uiMapId`). A page with none is "no Wowhead points"; `fetch`
+lists the addon ids whose cached page has none under `addon ids with no Wowhead points` and the addon ids with
+no cache entry (outside `--id`, or not loaded) under `addon ids not fetched`.
 `place`, `floors`, `validate` and `drafts` fetch the addon's uncached ids unless `--offline`; the map's other
 spawned ids are fetched only by `fetch --map`.
 
@@ -93,6 +112,6 @@ The header names the addon version and the cache's page dates.
 ## Tests
 
 `python3 tools/tests/dungeon-recon.py`: the Lua reader, the loaders, `g_mapperData` (a saved Den of
-Nalorakk fragment and the list form), the cache, the conversion, the floor fit, k-means, validate,
-placement and the drafts on a synthetic dungeon; standard library + numpy, no network, addon, DB, DB2 or
-mmaps.
+Nalorakk fragment and the list form), the cache, `fetch` against a fake page loader (a 404 cached empty, a
+refusal never cached), the conversion, the floor fit, k-means, validate, placement and the drafts on a
+synthetic dungeon; standard library + numpy, no network, browser, addon, DB, DB2 or mmaps.

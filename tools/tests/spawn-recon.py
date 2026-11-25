@@ -31,6 +31,36 @@ def load_tool():
 
 sr = load_tool()
 sr.WCL_PACE = 0  # no pacing against the fake transport
+pl = sr.pageload  # tools/lib/pageload.py, as the tool imports it
+
+
+class FakeLoader:
+    """Stands in for pageload.Loader: url -> Page, or a PageError to raise."""
+
+    def __init__(self, pages):
+        self.pages, self.calls = pages, []
+
+    def load(self, url, tabs=False):
+        self.calls.append((url, tabs))
+        got = self.pages[url]
+        if isinstance(got, Exception):
+            raise got
+        return got
+
+
+# A tabbed guide in pageload's sectioned form, the shape the loader stores for a page with tab panes.
+SECTIONED_GUIDE = """<!-- pageload sections -->
+<!-- pageload-tab:  -->
+<h1>Den of Nalorakk Overview</h1><p>Site menu</p>
+<!-- pageload-tab: Mythic+ Strategy -->
+<p>Interrupt <a href="/spell=5001/earth-bolt">Earth Bolt</a> always.</p>
+<!-- pageload-tab: Dungeon Journal / Brute -->
+<p>Bone Spike: dodge the spikes.</p>
+<!-- pageload-tab: Dungeon Journal / Brute / Abilities -->
+<ul><li><a href="https://www.wowhead.com/spell=5004">Gash</a> bleeds; dispel it.</li></ul>
+<!-- pageload-tab: Comments (2) -->
+<p>A user: always kick Earth Bolt.</p><p>Brute's Bone Spike, dodge it.</p>
+"""
 
 MDT = r'''
 local _, MDT = ...
@@ -523,6 +553,133 @@ class NotesTest(unittest.TestCase):
             p = Path(tmp) / ("%s.html.gz" % __import__("hashlib").sha256(url.encode()).hexdigest()[:40])
             p.write_bytes(gzip.compress(b"<p>cached</p>"))
             self.assertEqual(sr.guide_page(url, tmp), "<p>cached</p>")
+
+    def test_sectioned_guide(self):
+        # A tabbed guide as tools/lib/pageload.py stores it: the page outside the panes, then one section per pane.
+        self.assertEqual([n for n, _ in pl.split_sections(SECTIONED_GUIDE)],
+                         ["", "Mythic+ Strategy", "Dungeon Journal / Brute", "Dungeon Journal / Brute / Abilities",
+                          "Comments (2)"])
+        blocks = sr.guide_blocks(SECTIONED_GUIDE, "guide g")
+        self.assertFalse([b for b in blocks if "Comments" in b[0]])          # user comments: skipped by default
+        with_comments = sr.match_notes(sr.guide_blocks(SECTIONED_GUIDE, "guide g", comments=True), self.creatures())
+        self.assertEqual([(n["creature"], n["spell"]) for n in with_comments if "Comments" in n["source"]],
+                         [(1001, 5001), (1002, 5003)])
+        tab = "guide g [Mythic+ Strategy]"
+        self.assertEqual(blocks[:4], [("guide g", None, "Den of Nalorakk Overview"), ("guide g", None, "Site menu"),
+                                      (tab, None, "Mythic+ Strategy"),
+                                      (tab, None, "Interrupt Earth Bolt [spell 5001] always.")])
+        notes = sr.match_notes(blocks, self.creatures())
+        self.assertEqual([(n["creature"], n["spell"], n["source"], n["response"]) for n in notes],
+                         [(1001, 5001, "guide g [Mythic+ Strategy]", ["interrupt"]),
+                          (1002, 5003, "guide g [Dungeon Journal / Brute]", ["avoid"]),
+                          (1002, 5004, "guide g [Dungeon Journal / Brute / Abilities]", ["dispel"])])
+        self.assertIsNone(pl.split_sections("<p>a plain page</p>"))
+        named = [("", "<p>x</p>"), ("A & B -- C", "<p>y</p>")]
+        self.assertEqual(pl.split_sections(pl.sections_html(named)), [("", "<p>x</p>"), ("A & B - - C", "<p>y</p>")])
+
+    def test_guide_page_through_the_loader(self):
+        url = "https://example.invalid/tabbed"
+        tabbed = pl.Page(url, 200, "Tabbed", "<html>dom</html>",
+                         [("", "<p>outside</p>"), ("Overview", "<p>Earth Bolt: interrupt it.</p>")])
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = FakeLoader({url: tabbed})
+            body = sr.guide_page(url, tmp, loader=fake)
+            self.assertEqual(fake.calls, [(url, True)])
+            self.assertEqual(pl.split_sections(body), tabbed.sections)
+            self.assertEqual(sr.guide_page(url, tmp, loader=fake), body)          # cached: no second load
+            self.assertEqual(len(fake.calls), 1)
+            sr.guide_page(url, tmp, refresh=True, loader=fake)
+            self.assertEqual(len(fake.calls), 2)
+            plain = "https://example.invalid/plain"                                 # no tabs: the rendered DOM
+            dom = FakeLoader({plain: pl.Page(plain, 200, "P", "<p>dom</p>")})
+            self.assertEqual(sr.guide_page(plain, tmp, loader=dom), "<p>dom</p>")
+            for kind, detail in (("challenge", 'a bot challenge to the headless browser (title "Just a moment...")'),
+                                 ("refused", "refused the headless browser (HTTP 403, CloudFront 'Request blocked')")):
+                bad = "https://example.invalid/%s" % kind
+                with self.assertRaises(sr.ReconError) as cm:
+                    sr.guide_page(bad, tmp, loader=FakeLoader({bad: pl.PageError(kind, bad, detail)}))
+                self.assertIn("--headed", str(cm.exception))
+                self.assertIn("--guide-html FILE", str(cm.exception))
+                self.assertFalse((Path(tmp) / ("%s.html.gz" % __import__("hashlib").sha256(
+                    bad.encode()).hexdigest()[:40])).exists())
+
+    def test_wowhead_page_through_the_loader(self):
+        page = pl.Page("https://www.wowhead.com/npc=1001/mender", 200, "Mender", "<html>Listview</html>")
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(sr.wowhead_page(tmp, 1001, loader=FakeLoader({})))       # no fetch: cache only
+            fake = FakeLoader({"https://www.wowhead.com/npc=1001": page,
+                               "https://www.wowhead.com/npc=1002": pl.Page("x", 404, "Not found", "")})
+            self.assertEqual(sr.wowhead_page(tmp, 1001, fetch=True, loader=fake), "<html>Listview</html>")
+            self.assertEqual(sr.wowhead_page(tmp, 1002, fetch=True, loader=fake), "")
+            self.assertEqual(sr.wowhead_page(tmp, 1001, loader=FakeLoader({})), "<html>Listview</html>")
+
+
+class FakeBrowser:
+    def __init__(self):
+        self.calls = []
+
+    def load(self, url, tabs=False):
+        self.calls.append((url, tabs))
+        return pl.Page(url, 200, "Rendered", "<p>dom</p>", [("", "<p>x</p>")] if tabs else [], via="firefox")
+
+
+class LoaderOrderTest(unittest.TestCase):
+    """pageload.Loader: the plain fetch first, Firefox only for what the fetch cannot read."""
+
+    def loader(self, answers, browser_only=False):
+        self.browser, self.fetched = FakeBrowser(), []
+
+        def fetch(url):
+            self.fetched.append(url)
+            return answers[url]
+        return pl.Loader(browser_only=browser_only, pace=0, fetch=fetch, browser=lambda: self.browser,
+                         log=lambda msg: None)
+
+    def test_order(self):
+        cf = (403, "u", {"server": "cloudflare"}, "<html><head><title>Just a moment...</title></head></html>")
+        wh = (403, "u", {"server": "CloudFront"}, PageloadTest.CLOUDFRONT)
+        tabbed = (200, "u", {}, '<title>Guide</title><script>WH.markup.printHtml("[tabs name=\\"a\\"][tab name=\\"B\\"]'
+                                '[/tab][/tabs]")</script>')
+        ld = self.loader({"plain": (200, "https://x/plain", {}, "<title>Plain</title><p>ok</p>"),
+                          "gone": (404, "gone", {}, "nope"), "cf": cf, "wh": wh, "tabbed": tabbed})
+        page = ld.load("plain")
+        self.assertEqual((page.via, page.title, page.url), ("fetch", "Plain", "https://x/plain"))
+        self.assertEqual(page.html, "<title>Plain</title><p>ok</p>")
+        self.assertTrue(ld.load("gone").missing)
+        self.assertEqual(ld.load("tabbed").via, "fetch")                     # tabs not asked: the plain page
+        self.assertEqual(self.browser.calls, [])
+        for url in ("cf", "wh"):
+            self.assertEqual(ld.load(url).via, "firefox")                    # a challenge / a refusal: Firefox
+        self.assertEqual(ld.load("tabbed", tabs=True).sections, [("", "<p>x</p>")])   # panes a browser renders
+        self.assertEqual(self.browser.calls, [("cf", False), ("wh", False), ("tabbed", True)])
+        forced = self.loader({}, browser_only=True)
+        self.assertEqual(forced.load("plain").via, "firefox")
+        self.assertEqual(self.fetched, [])                                   # --browser skips the fetch
+
+
+class PageloadTest(unittest.TestCase):
+    """tools/lib/pageload.py's classification, without a browser."""
+
+    CLOUDFRONT = ('<html><head><title>ERROR: The request could not be satisfied</title></head><body><h1>403 ERROR'
+                  '</h1>Request blocked.<pre>Generated by cloudfront (CloudFront)</pre></body></html>')
+
+    def test_challenge(self):
+        self.assertIn("Just a moment", pl.challenge_marker(403, "Just a moment...", "<html></html>"))
+        self.assertIn("cf_chl_opt", pl.challenge_marker(503, "", "<script>window._cf_chl_opt={}</script>"))
+        self.assertEqual(pl.challenge_marker(202, "", "", {"x-amzn-waf-action": "challenge"}), "AWS WAF challenge")
+        big = "<p>guide</p>" * 5000 + '<script src="https://challenges.cloudflare.com/turnstile/v0/api.js"></script>'
+        self.assertIsNone(pl.challenge_marker(200, "Den of Nalorakk Guide", big))   # a widget on a normal page
+        self.assertIsNone(pl.challenge_marker(403, "ERROR: The request could not be satisfied", self.CLOUDFRONT))
+
+    def test_refusal(self):
+        self.assertEqual(pl.refusal(403, "ERROR: The request could not be satisfied", self.CLOUDFRONT),
+                         "HTTP 403, CloudFront 'Request blocked': ERROR: The request could not be satisfied")
+        self.assertIsNone(pl.refusal(404, "Not found", ""))
+        self.assertIsNone(pl.refusal(200, "ok", "<p>ok</p>"))
+        self.assertEqual(pl.refusal(500, "", "", {"server": "cloudflare"}), "HTTP 500, Cloudflare")
+        e = pl.PageError("refused", "u", "d")
+        self.assertIn("--headed", e.hint)
+        self.assertEqual(pl.PageError("unreachable", "u", "d").hint, "")
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3"]
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "websockets>=13,<17"]
 # ///
 """spawn-recon - creature behavior from many sources -> a reviewed behavior spec and SmartAI drafts.
 
@@ -10,10 +10,11 @@ and DBM (aura options with the creature, dispel, mechanic, timers); spell facts 
 (dev-tools/wowdb2); timing from Warcraft Logs v2 cast events (first cast after the creature's first combat event,
 repeat interval, target, health % at cast, interrupted share), cached under $RUNTIME_ROOT/cache/warcraftlogs;
 the gap from our world DB (creature_template + smart_scripts through `tools/observe/observe T db`, or a dump).
-Wowhead NPC pages are optional notes, never a timing source. See README.md.
+Wowhead NPC pages are optional notes, never a timing source. Wowhead and guide pages load through the shared loader
+tools/lib/pageload.py: a plain fetch, else headless Firefox over WebDriver BiDi. See README.md.
 
-The parsers, the log analysis, the spec merge and the SQL rendering are standard library; click, plumbum and
-wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
+The parsers, the log analysis, the spec merge and the SQL rendering are standard library; click, plumbum,
+websockets and wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
 """
 
 import base64
@@ -33,6 +34,8 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import pageload  # noqa: E402  (the shared page loader; its browser is lazy)
 
 
 def main_checkout():
@@ -497,7 +500,7 @@ def load_world(ids, world_tsv, target):
 # Wowhead (notes only): the NPC page's abilities list, from the shared page cache
 # ---------------------------------------------------------------------------
 
-PACE_SECONDS = 1.5
+PACE_SECONDS = pageload.PACE_SECONDS  # between page loads, kept by the loader
 
 
 def parse_wowhead_abilities(html):
@@ -509,28 +512,21 @@ def parse_wowhead_abilities(html):
                                                 m.group(1))]
 
 
-def wowhead_page(cache, cid, fetch=False):
+def wowhead_page(cache, cid, fetch=False, loader=None):
+    """The cached NPC page; with fetch, an uncached one is loaded (tools/lib/pageload.py: fetch, else Firefox; paced) and
+    cached as rendered. A 404 is cached as ""; a refusal or a challenge is an error, not cached."""
     p = Path(cache) / "npc" / ("%d.html.gz" % cid)
     if p.exists():
         return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
     if not fetch:
         return None
-    time.sleep(PACE_SECONDS)
-    req = urllib.request.Request("https://www.wowhead.com/npc=%d" % cid, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = resp.read()
-    except urllib.error.HTTPError as e:
-        if e.code not in (404, 410):
-            raise ReconError("wowhead refused npc=%d (HTTP %d)" % (cid, e.code))
-        body = b""
-    except urllib.error.URLError as e:
-        raise ReconError("wowhead unreachable (%s)" % e.reason)
-    if b"Just a moment" in body[:4000]:
-        raise ReconError("wowhead refused npc=%d (challenge page)" % cid)
+        page = (loader or pageload.shared()).load("https://www.wowhead.com/npc=%d" % cid)
+    except pageload.PageError as e:
+        raise ReconError("wowhead npc=%d: %s%s" % (cid, e.detail, "; " + e.hint if e.hint else "")) from None
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(gzip.compress(body))
-    return body.decode("utf-8", "replace")
+    p.write_bytes(gzip.compress(page.html.encode("utf-8")))
+    return page.html
 
 
 # ---------------------------------------------------------------------------
@@ -633,8 +629,27 @@ def html_blocks(html, label):
     return out
 
 
-def guide_blocks(body, label):
-    """A guide page (HTML, or markdown when it has no block tags) -> [(label, None, text)]."""
+COMMENT_TAB = re.compile(r"(?i)^\s*comments\b")  # a tab of user comments (Wowhead's "Comments (3)")
+
+
+def guide_blocks(body, label, comments=False):
+    """A guide page (HTML, or markdown when it has no block tags) -> [(label, None, text)].
+
+    A tabbed page as tools/lib/pageload.py stores it (one section per tab pane) labels each block
+    `label [tab path]` and starts each tab with its path as a block, so the abilities under a tab named after a
+    creature join that creature. A tab whose path has a part named "Comments..." is user comments, not the
+    guide: skipped unless comments."""
+    sections = pageload.split_sections(body)
+    if sections is not None:
+        out = []
+        for name, html in sections:
+            if not comments and any(COMMENT_TAB.match(part) for part in name.split(" / ")):
+                continue
+            lab = "%s [%s]" % (label, name) if name else label
+            if name:
+                out.append((lab, None, name))
+            out += html_blocks(html, lab)
+        return out
     if re.search(r"(?i)<(p|li|h[1-6])\b", body):
         return html_blocks(body, label)
     body = re.sub(r"\[([^\]]*)\]\([^)]*?spell=(\d+)[^)]*\)", r"\1 [spell \2]", body)
@@ -649,29 +664,26 @@ def guide_blocks(body, label):
 GUIDE_CACHE = RUNTIME_ROOT / "cache" / "guides"
 
 
-def guide_page(url, cache=GUIDE_CACHE, offline=False):
-    """A guide page from the cache (<sha256 of the url>.html.gz), fetched once when absent. A bot-challenge page
-    is refused, not cached."""
+def guide_page(url, cache=GUIDE_CACHE, offline=False, refresh=False, loader=None):
+    """A guide page from the cache (<sha256 of the url>.html.gz), loaded once (fetch, else Firefox) when absent
+    (or with refresh): the page, or its tab panes in pageload's sectioned form when it has tabs. A cached page
+    from before the loader is read as it is. A challenge or a refusal is an error, not cached."""
     p = Path(cache) / ("%s.html.gz" % hashlib.sha256(url.encode()).hexdigest()[:40])
-    if p.exists():
+    if p.exists() and not refresh:
         return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
     if offline:
         raise ReconError("guide %s is not cached (save the page and pass --guide-html FILE)" % url)
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            body = resp.read()
-    except urllib.error.HTTPError as e:
-        raise ReconError("guide %s refused (HTTP %d); save the page in a browser and pass --guide-html FILE"
-                         % (url, e.code))
-    except urllib.error.URLError as e:
-        raise ReconError("guide %s unreachable (%s)" % (url, e.reason))
-    if b"Just a moment" in body[:4000] or b"challenges.cloudflare.com" in body[:20000]:
-        raise ReconError("guide %s answered with a bot challenge; save the page in a browser and pass "
-                         "--guide-html FILE" % url)
+        page = (loader or pageload.shared()).load(url, tabs=True)
+    except pageload.PageError as e:
+        hint = "save the page in a browser and pass --guide-html FILE"
+        raise ReconError("guide %s; %s" % (e, e.hint + ", or " + hint if e.hint else hint)) from None
+    if page.missing:
+        raise ReconError("guide %s: HTTP %d" % (url, page.status))
+    body = pageload.sections_html(page.sections) if page.sections else page.html
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(gzip.compress(body))
-    return body.decode("utf-8", "replace")
+    p.write_bytes(gzip.compress(body.encode("utf-8")))
+    return body
 
 
 def attach_notes(spec, notes):
@@ -1505,13 +1517,20 @@ def main():
         f = click.option("--wowhead-cache", type=click.Path(file_okay=False), default=str(WOWHEAD_CACHE),
                          show_default=True, help="Wowhead page cache (npc/<id>.html.gz)")(f)
         f = click.option("--wowhead", is_flag=True, help="fetch uncached Wowhead NPC pages (notes only)")(f)
+        f = click.option("--headed", is_flag=True,
+                         help="load in a visible Firefox, to pass a bot challenge by hand (the profile "
+                              "$RUNTIME_ROOT/cache/firefox-profile keeps the clearance)")(f)
+        f = click.option("--browser", is_flag=True, expose_value=False, callback=pageload.force_browser,
+                         help="debug: skip the plain fetch, load every page in Firefox")(f)
         f = click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")(f)
         return f
 
     out_opt = click.option("--out", type=click.Path(file_okay=False),
                            help="output directory [build/spawn-recon/<dungeon-slug>]")
 
-    def gather(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, logs=None):
+    def gather(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, headed,
+               logs=None):
+        pageload.shared(headed)
         if dungeon is None and creature is None:
             raise ReconError("give a dungeon or --creature ID")
         d = find_mdt(addons, dungeon, creature)
@@ -1543,12 +1562,12 @@ def main():
     @click.option("--creature", type=int, help="only this creature id (the dungeon is the MDT file listing it)")
     @dungeon_opts
     @out_opt
-    def sources(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, out):
+    def sources(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, headed, out):
         """Abilities per creature, per source (MDT, LittleWigs, DBM, DB2, logs, Wowhead), and the gap vs our DB."""
         d = find_mdt(addons, dungeon, creature) if dungeon or creature else None
         logs = load_logs(out_dir(out, d)) if d else {}
         d, creatures, world, dirs = gather(dungeon, creature, map_id, target, world_tsv, addons, dbc, wowhead_cache,
-                                           wowhead, logs)
+                                           wowhead, headed, logs)
         trash = [c for c in creatures if not c["boss"] and c["id"]]
         click.echo("%s (map %d): %d creatures (%d trash); MDT %s; LittleWigs %s; DBM %s; logs %s; world %s"
                    % (d["name"], map_id, len(creatures), len(trash), d["stem"], dirs["littlewigs"] or "-",
@@ -1653,15 +1672,17 @@ def main():
     @click.option("--guide-html", multiple=True, type=click.Path(exists=True, dir_okay=False),
                   help="notes: a saved guide page, HTML or markdown (repeatable)")
     @click.option("--guide-cache", type=click.Path(file_okay=False), default=str(GUIDE_CACHE), show_default=True)
+    @click.option("--guide-refresh", is_flag=True, help="load the --guide pages again, replacing their cache entries")
+    @click.option("--guide-comments", is_flag=True, help="also read a guide's comment tabs (user comments)")
     @out_opt
-    def spec(dungeon, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, difficulty, min_n,
-             video_speech, guides, guide_html, guide_cache, out):
+    def spec(dungeon, map_id, target, world_tsv, addons, dbc, wowhead_cache, wowhead, headed, difficulty, min_n,
+             video_speech, guides, guide_html, guide_cache, guide_refresh, guide_comments, out):
         """Behavior spec (spec.json + spec.md) in --out; re-running keeps the review."""
         d = find_mdt(addons, dungeon)
         o = out_dir(out, d)
         logs = load_logs(o)
         d, creatures, world, _ = gather(dungeon, None, map_id, target, world_tsv, addons, dbc, wowhead_cache,
-                                        wowhead, logs)
+                                        wowhead, headed, logs)
         new = build_spec(d, map_id, creatures, world, difficulty, min_n, {k: v["meta"] for k, v in logs.items()})
         o.mkdir(parents=True, exist_ok=True)
         old = json.loads((o / "spec.json").read_text()) if (o / "spec.json").exists() else None
@@ -1671,10 +1692,12 @@ def main():
             notes += match_notes(speech_blocks(f), creatures)
             used.append("video %s" % Path(f).parent.name)
         for url in guides:
-            notes += match_notes(guide_blocks(guide_page(url, guide_cache), "guide %s" % url), creatures)
+            body = guide_page(url, guide_cache, refresh=guide_refresh)
+            notes += match_notes(guide_blocks(body, "guide %s" % url, guide_comments), creatures)
             used.append("guide %s" % url)
         for f in guide_html:
-            notes += match_notes(guide_blocks(Path(f).read_text("utf-8", "replace"), "guide %s" % Path(f).name),
+            notes += match_notes(guide_blocks(Path(f).read_text("utf-8", "replace"), "guide %s" % Path(f).name,
+                                              guide_comments),
                                  creatures)
             used.append("guide %s" % Path(f).name)
         merged["notes_from"] = used
