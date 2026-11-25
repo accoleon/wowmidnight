@@ -584,11 +584,11 @@ def parse_mapper(html):
                 if coords:
                     out.append(Floor(str(zone), str(floor), None, coords))
         elif isinstance(entries, list):
-            for e in entries:
+            for n, e in enumerate(entries):
                 coords = [(float(c[0]), float(c[1])) for c in (e or {}).get("coords", []) if len(c) >= 2]
                 if coords:
                     ui = int(e["uiMapId"]) if e.get("uiMapId") else None
-                    out.append(Floor(str(zone), "ui%d" % ui if ui else "list", ui, coords))
+                    out.append(Floor(str(zone), "ui%d" % ui if ui else "list%d" % n, ui, coords))
     return out
 
 
