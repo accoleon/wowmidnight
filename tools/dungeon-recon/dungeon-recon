@@ -1,0 +1,1423 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "numpy>=2,<3"]
+# ///
+"""dungeon-recon - Wowhead map points + Mythic Dungeon Tools packs -> reviewed creature spawn drafts.
+
+Read-only. Positions come from Wowhead's NPC pages (`g_mapperData`: per AreaTable zone and floor, the
+creature's sightings as map percentages), converted exactly through UiMapAssignment; which UiMap a floor is
+comes from the fit against the dungeon's spawned creatures. The Mythic Dungeon Tools addon (GPL-2,
+`MythicDungeonTools/Midnight/<Dungeon>.lua`) gives each enemy's creature id, clone count and pack; its x/y are
+custom-texture units and are never used as positions. Sightings are clustered to the addon's clone count;
+z is the navmesh layer (dev-tools/nav-links' reader) nearest the floor's spawned z. See README.md.
+
+The Lua reader, the parsing, conversion and clustering are standard library + numpy; click, plumbum,
+wowdb2 and the navmesh reader are imported lazily so tools/tests/dungeon-recon.py runs offline.
+"""
+
+import csv
+import gzip
+import io
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def main_checkout():
+    """The main checkout: a linked worktree lives under <main>/.claude/worktrees/."""
+    parts = ROOT.parts
+    if ".claude" in parts and "worktrees" in parts:
+        return Path(*parts[: parts.index(".claude")])
+    return ROOT
+
+
+MAIN = main_checkout()
+SHARED = ROOT if (ROOT / "data").exists() else MAIN  # the tree that has data/ (dbc, mmaps)
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+NAVLINKS = ROOT / "dev-tools" / "nav-links"
+DEFAULT_ADDON = Path("/home/accoleon/wowmidnight/client/_retail_/Interface/AddOns/MythicDungeonTools")
+DEFAULT_MMAPS = SHARED / "data" / "mmaps"
+DB2_DIR = SHARED / "data" / "dbc" / "enUS"
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or MAIN.parent / "wowmidnight-runtime")
+DEFAULT_CACHE = RUNTIME_ROOT / "cache" / "wowhead"  # shared with tools/spawn-scout: npc/<id>.html.gz
+SPAWN_SQL = ("SELECT c.guid AS guid, c.id AS id, c.map AS map, c.position_x AS position_x, "
+             "c.position_y AS position_y, c.position_z AS position_z, ct.name AS name "
+             "FROM creature c JOIN creature_template ct ON ct.entry=c.id WHERE c.map=%d")
+
+
+class ReconError(Exception):
+    """A known failure: printed as `dungeon-recon: <reason>`, exit 2."""
+
+
+# ---------------------------------------------------------------------------
+# A small Lua reader: tokenizer, statement parser and evaluator for the subset the addon's
+# dungeon files use (locals, assignments to MDT fields, method calls, table constructors,
+# `L["key"]` lookups and `..` concatenation). Unknown names evaluate to None.
+# ---------------------------------------------------------------------------
+
+_TOKEN_RE = re.compile(r"""
+ (?P<ws>\s+)
+|(?P<lcomment>--\[(?P<leq>=*)\[.*?\](?P=leq)\])
+|(?P<comment>--[^\n]*)
+|(?P<lstr>\[(?P<seq>=*)\[(?P<lbody>.*?)\](?P=seq)\])
+|(?P<num>0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
+|(?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')
+|(?P<name>[A-Za-z_][A-Za-z0-9_]*)
+|(?P<op>\.\.\.|\.\.|==|~=|<=|>=|::|[-+*/%^\#<>=(){}\[\];:,.])
+""", re.S | re.X)
+
+_KEYWORDS = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in",
+             "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"}
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "\n": "\n", "a": "\a",
+            "b": "\b", "f": "\f", "v": "\v"}
+
+
+class LuaError(ReconError):
+    pass
+
+
+def lua_tokens(text):
+    out, pos = [], 0
+    while pos < len(text):
+        m = _TOKEN_RE.match(text, pos)
+        if not m:
+            line = text.count("\n", 0, pos) + 1
+            raise LuaError("lua: unexpected character %r at line %d" % (text[pos], line))
+        pos = m.end()
+        kind = m.lastgroup
+        if kind in ("ws", "comment", "lcomment", "leq", "seq"):
+            if m.group("ws") is not None or m.group("comment") is not None or m.group("lcomment") is not None:
+                continue
+        if m.group("lstr") is not None:
+            out.append(("str", m.group("lbody").removeprefix("\n")))
+        elif m.group("num") is not None:
+            s = m.group("num")
+            out.append(("num", int(s, 16) if s[:2].lower() == "0x" else (float(s) if any(c in s for c in ".eE") else int(s))))
+        elif m.group("str") is not None:
+            out.append(("str", _unescape(m.group("str")[1:-1])))
+        elif m.group("name") is not None:
+            s = m.group("name")
+            out.append(("kw" if s in _KEYWORDS else "name", s))
+        elif m.group("op") is not None:
+            out.append(("op", m.group("op")))
+    out.append(("eof", None))
+    return out
+
+
+def _unescape(body):
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            n = body[i + 1]
+            if n.isdigit():
+                digits = re.match(r"\d{1,3}", body[i + 1:]).group(0)
+                out.append(chr(int(digits)))
+                i += 1 + len(digits)
+                continue
+            out.append(_ESCAPES.get(n, n))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+_VARARGS = object()
+
+
+class LuaTable(dict):
+    """A Lua table: integer and string keys in one dict, insertion order kept."""
+
+
+class _Localizer:
+    """`L["key"]` -> "key": the addon's locale table, without loading a locale."""
+
+    def get(self, key):
+        return key
+
+
+class _Recorder:
+    """The `MDT` object: records field writes (`MDT.x[i] = v`) and ignores method calls."""
+
+    def __init__(self):
+        self.fields = {}
+
+    def get(self, key):
+        if key == "L":
+            return _Localizer()
+        if key == "AddonName":
+            return "MythicDungeonTools"
+        return self.fields.setdefault(key, LuaTable())
+
+
+class LuaChunk:
+    """Run one addon file's top-level statements; `mdt` collects what it assigned."""
+
+    def __init__(self, text):
+        self.toks = lua_tokens(text)
+        self.i = 0
+        self.mdt = _Recorder()
+        self.env = {"MDT": self.mdt}
+
+    # -- token helpers --
+    def peek(self, k=0):
+        return self.toks[self.i + k]
+
+    def next(self):
+        tok = self.toks[self.i]
+        self.i += 1
+        return tok
+
+    def check(self, kind, value=None):
+        tok = self.toks[self.i]
+        return tok[0] == kind and (value is None or tok[1] == value)
+
+    def accept(self, kind, value=None):
+        if self.check(kind, value):
+            return self.next()
+        return None
+
+    def expect(self, kind, value=None):
+        tok = self.next()
+        if tok[0] != kind or (value is not None and tok[1] != value):
+            raise LuaError("lua: expected %s %s, got %s %r (token %d)" % (kind, value or "", tok[0], tok[1], self.i))
+        return tok
+
+    # -- statements --
+    def run(self):
+        while not self.check("eof"):
+            if self.accept("op", ";"):
+                continue
+            if self.accept("kw", "local"):
+                names = [self.expect("name")[1]]
+                while self.accept("op", ","):
+                    names.append(self.expect("name")[1])
+                values = []
+                if self.accept("op", "="):
+                    values = self.exprlist()
+                for k, name in enumerate(names):
+                    self.env[name] = values[k] if k < len(values) else None
+                continue
+            target = self.prefixexp(statement=True)
+            if target[0] == "call":
+                continue
+            targets = [target]
+            while self.accept("op", ","):
+                targets.append(self.prefixexp(statement=True))
+            self.expect("op", "=")
+            values = self.exprlist()
+            for k, t in enumerate(targets):
+                self.assign(t, values[k] if k < len(values) else None)
+        return self.mdt.fields
+
+    def assign(self, target, value):
+        if target[0] == "var":
+            self.env[target[1]] = value
+        elif target[0] == "index":
+            obj = target[1]
+            if isinstance(obj, (LuaTable, dict)):
+                obj[target[2]] = value
+            # writes into anything else (an unknown global) are dropped
+        else:
+            raise LuaError("lua: cannot assign to %s" % target[0])
+
+    def exprlist(self):
+        values = [self.expr()]
+        while self.accept("op", ","):
+            values.append(self.expr())
+        if values[-1] is _VARARGS:  # the file chunk's `...` is (addon name, addon table)
+            values[-1:] = ["MythicDungeonTools", self.mdt]
+        return values
+
+    # A prefix expression: ("var", name) | ("index", obj, key) | ("call",) | ("value", v)
+    def prefixexp(self, statement=False):
+        tok = self.next()
+        if tok[0] == "name":
+            ref = ("var", tok[1])
+        elif tok == ("op", "("):
+            ref = ("value", self.expr())
+            self.expect("op", ")")
+        else:
+            raise LuaError("lua: unexpected %s %r at token %d" % (tok[0], tok[1], self.i))
+        while True:
+            if self.accept("op", "."):
+                ref = ("index", self.value(ref), self.expect("name")[1])
+            elif self.check("op", "["):
+                self.next()
+                key = self.expr()
+                self.expect("op", "]")
+                ref = ("index", self.value(ref), key)
+            elif self.accept("op", ":"):
+                self.expect("name")
+                self.args()
+                ref = ("call",)
+            elif self.check("op", "(") or self.check("str") or self.check("op", "{"):
+                self.args()
+                ref = ("call",)
+            else:
+                return ref
+
+    def args(self):
+        if self.check("str"):
+            return [self.next()[1]]
+        if self.check("op", "{"):
+            return [self.table()]
+        self.expect("op", "(")
+        values = [] if self.check("op", ")") else self.exprlist()
+        self.expect("op", ")")
+        return values
+
+    def value(self, ref):
+        kind = ref[0]
+        if kind == "var":
+            return self.env.get(ref[1])
+        if kind == "index":
+            obj, key = ref[1], ref[2]
+            if isinstance(obj, (_Localizer, _Recorder)):
+                return obj.get(key)
+            if isinstance(obj, dict):
+                return obj.get(key)
+            return None
+        if kind == "value":
+            return ref[1]
+        return None  # a call's result is unknown
+
+    # -- expressions (precedence: or < and < comparison < .. < +- < */% < unary < ^) --
+    _BINARY = [("or",), ("and",), ("<", ">", "<=", ">=", "~=", "=="), ("..",), ("+", "-"), ("*", "/", "%")]
+
+    def expr(self, level=0):
+        if level == len(self._BINARY):
+            return self.unary()
+        ops = self._BINARY[level]
+        left = self.expr(level + 1)
+        while True:
+            tok = self.peek()
+            if tok[0] in ("op", "kw") and tok[1] in ops:
+                self.next()
+                right = self.expr(level + 1) if tok[1] != ".." else self.expr(level)
+                left = _binary(tok[1], left, right)
+                if tok[1] == "..":
+                    return left
+            else:
+                return left
+
+    def unary(self):
+        if self.accept("op", "-"):
+            v = self.unary()
+            return -v if isinstance(v, (int, float)) else None
+        if self.accept("kw", "not"):
+            v = self.unary()
+            return v is None or v is False
+        if self.accept("op", "#"):
+            v = self.unary()
+            return len(v) if isinstance(v, (str, dict)) else None
+        return self.power()
+
+    def power(self):
+        base = self.simple()
+        if self.accept("op", "^"):
+            exp = self.unary()
+            return base ** exp if isinstance(base, (int, float)) and isinstance(exp, (int, float)) else None
+        return base
+
+    def simple(self):
+        tok = self.peek()
+        if tok[0] in ("num", "str"):
+            self.next()
+            return tok[1]
+        if tok[0] == "kw" and tok[1] in ("nil", "true", "false"):
+            self.next()
+            return {"nil": None, "true": True, "false": False}[tok[1]]
+        if tok == ("op", "..."):
+            self.next()
+            return _VARARGS
+        if tok == ("op", "{"):
+            return self.table()
+        if tok == ("kw", "function"):
+            raise LuaError("lua: function bodies are not supported (token %d)" % self.i)
+        return self.value(self.prefixexp())
+
+    def table(self):
+        self.expect("op", "{")
+        out, n = LuaTable(), 1
+        while not self.check("op", "}"):
+            if self.check("op", "["):
+                self.next()
+                key = self.expr()
+                self.expect("op", "]")
+                self.expect("op", "=")
+                out[key] = self.expr()
+            elif self.check("name") and self.peek(1) == ("op", "="):
+                key = self.next()[1]
+                self.next()
+                out[key] = self.expr()
+            else:
+                out[n] = self.expr()
+                n += 1
+            if not (self.accept("op", ",") or self.accept("op", ";")):
+                break
+        self.expect("op", "}")
+        return out
+
+
+def _binary(op, a, b):
+    num = isinstance(a, (int, float)) and isinstance(b, (int, float))
+    if op == "..":
+        return None if a is None or b is None else _lua_str(a) + _lua_str(b)
+    if op in ("+", "-", "*", "/", "%"):
+        if not num:
+            return None
+        return {"+": a + b, "-": a - b, "*": a * b, "/": a / b if b else math.inf, "%": a % b if b else math.nan}[op]
+    if op == "and":
+        return b if a not in (None, False) else a
+    if op == "or":
+        return a if a not in (None, False) else b
+    if op == "==":
+        return a == b
+    if op == "~=":
+        return a != b
+    if not num and not (isinstance(a, str) and isinstance(b, str)):
+        return None
+    return {"<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b}[op]
+
+
+def _lua_str(v):
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def parse_lua(text):
+    """The `MDT.<field>` tables one addon file assigns, e.g. {'dungeonEnemies': {161: {...}}}."""
+    return LuaChunk(text).run()
+
+
+# ---------------------------------------------------------------------------
+# The addon's dungeons
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Clone:
+    enemy: int          # the addon's enemy index
+    clone: int          # the addon's clone index (a key, not always contiguous)
+    id: int             # creature entry
+    name: str
+    x: float            # texture units
+    y: float
+    g: int | None       # pack group
+    sublevel: int
+    is_boss: bool
+
+
+@dataclass
+class Dungeon:
+    index: int
+    stem: str
+    name: str
+    sublevels: dict
+    enemies: list
+    clones: list
+    pois: dict = field(default_factory=dict)
+
+    def ids(self):
+        return sorted({c.id for c in self.clones})
+
+
+def _ordered(table):
+    return [table[k] for k in sorted(table, key=lambda k: (not isinstance(k, (int, float)), k))]
+
+
+def dungeon_from_fields(fields, stem):
+    infos = fields.get("mapInfo") or {}
+    if not infos:
+        raise ReconError("%s: no MDT.mapInfo" % stem)
+    index = next(iter(infos))
+    info = infos[index]
+    enemies = (fields.get("dungeonEnemies") or {}).get(index) or LuaTable()
+    clones = []
+    for ei in sorted(k for k in enemies if isinstance(k, (int, float))):
+        e = enemies[ei]
+        cl = e.get("clones") or {}
+        for ci in sorted(k for k in cl if isinstance(k, (int, float))):
+            c = cl[ci]
+            clones.append(Clone(enemy=int(ei), clone=int(ci), id=int(e.get("id") or 0), name=str(e.get("name") or ""),
+                                x=float(c.get("x") or 0.0), y=float(c.get("y") or 0.0),
+                                g=int(c["g"]) if c.get("g") is not None else None,
+                                sublevel=int(c.get("sublevel") or 1), is_boss=bool(e.get("isBoss"))))
+    sub = (fields.get("dungeonSubLevels") or {}).get(index) or {}
+    return Dungeon(index=int(index), stem=stem, name=str(info.get("englishName") or stem),
+                   sublevels={int(k): str(v) for k, v in sub.items() if isinstance(k, (int, float))},
+                   enemies=[(int(k), enemies[k]) for k in sorted(k for k in enemies if isinstance(k, (int, float)))],
+                   clones=clones, pois=(fields.get("mapPOIs") or {}).get(index) or {})
+
+
+def addon_files(addon_dir):
+    base = Path(addon_dir) / "Midnight"
+    if not base.is_dir():
+        raise ReconError("no Midnight/ dungeon files under %s (--addon-dir)" % addon_dir)
+    return sorted(p for p in base.glob("*.lua"))
+
+
+def addon_version(addon_dir):
+    toc = Path(addon_dir) / "MythicDungeonTools.toc"
+    if toc.exists():
+        m = re.search(r"^## Version:\s*(\S+)", toc.read_text("utf-8", "replace"), re.M)
+        if m:
+            return m.group(1)
+    return "unknown"
+
+
+def load_dungeon_file(path):
+    return dungeon_from_fields(parse_lua(Path(path).read_text("utf-8", "replace")), Path(path).stem)
+
+
+def _key(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def find_dungeon(addon_dir, key):
+    """By file stem, englishName or addon index; spacing/punctuation/case are ignored."""
+    files = addon_files(addon_dir)
+    k = _key(key)
+    for p in files:
+        if _key(p.stem) == k:
+            return load_dungeon_file(p)
+    for p in files:
+        d = load_dungeon_file(p)
+        if _key(d.name) == k or str(d.index) == key.strip():
+            return d
+    raise ReconError("no dungeon %r in %s (see `list`)" % (key, Path(addon_dir) / "Midnight"))
+
+
+# ---------------------------------------------------------------------------
+# World spawns
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Spawn:
+    guid: int
+    id: int
+    x: float
+    y: float
+    z: float
+    name: str
+
+
+def parse_spawns(text, map_id):
+    """mysql batch / TSV with a header: guid,id,map,position_x,position_y,position_z,name."""
+    rows = list(csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+    need = {"guid", "id", "map", "position_x", "position_y", "position_z"}
+    if rows and not need <= set(rows[0]):
+        raise ReconError("spawns: missing columns %s" % ", ".join(sorted(need - set(rows[0]))))
+    return [Spawn(int(r["guid"]), int(r["id"]), float(r["position_x"]), float(r["position_y"]),
+                  float(r["position_z"]), r.get("name") or "")
+            for r in rows if int(r["map"]) == map_id]
+
+
+def load_spawns(map_id, spawns_tsv, target):
+    if spawns_tsv:
+        return parse_spawns(Path(spawns_tsv).read_text("utf-8", "replace"), map_id)
+    if not target:
+        raise ReconError("world spawns: give --spawns-tsv FILE or --target T")
+    from plumbum import local  # lazy: the offline test never runs a DB query
+
+    cmd = local[str(OBSERVE)][str(target), "db", "--database", "world", SPAWN_SQL % map_id]
+    proc = cmd.popen(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = proc.communicate()
+    if proc.returncode != 0:
+        tail = (err or out or b"").decode("utf-8", "replace").strip().splitlines()
+        raise ReconError("observe %s db failed (exit %d): %s" % (target, proc.returncode, tail[-1] if tail else ""))
+    return parse_spawns(out.decode("utf-8", "replace"), map_id)
+
+
+# ---------------------------------------------------------------------------
+# Wowhead: g_mapperData per creature, cached
+# ---------------------------------------------------------------------------
+
+PACE_SECONDS = 1.5       # between live requests (Wowhead's terms: keep the rate low and the cache)
+USER_AGENT = "Mozilla/5.0"  # a plain browser-like agent; CloudFront refuses a full Chrome string from this host
+
+
+@dataclass
+class Floor:
+    """One Wowhead map of a creature's sightings: an AreaTable zone and its floor (dict form), or a
+    list entry that names its UiMap itself."""
+
+    zone: str
+    floor: str
+    uimap: int | None
+    coords: list                     # [(x%, y%)]
+
+    @property
+    def key(self):
+        return "%s/%s" % (self.zone, self.floor)
+
+
+def parse_mapper(html):
+    """`g_mapperData = {...};` -> [Floor]; [] when the page has none (objects, many NPCs)."""
+    m = re.search(r"g_mapperData\s*=\s*", html)
+    if not m:
+        return []
+    try:
+        data, _ = json.JSONDecoder().raw_decode(html, m.end())
+    except ValueError:
+        return []
+    out = []
+    if not isinstance(data, dict):
+        return out
+    for zone, entries in data.items():
+        if isinstance(entries, dict):
+            for floor, e in entries.items():
+                coords = [(float(c[0]), float(c[1])) for c in (e or {}).get("coords", []) if len(c) >= 2]
+                if coords:
+                    out.append(Floor(str(zone), str(floor), None, coords))
+        elif isinstance(entries, list):
+            for n, e in enumerate(entries):
+                coords = [(float(c[0]), float(c[1])) for c in (e or {}).get("coords", []) if len(c) >= 2]
+                if coords:
+                    ui = int(e["uiMapId"]) if e.get("uiMapId") else None
+                    out.append(Floor(str(zone), "ui%d" % ui if ui else "list%d" % n, ui, coords))
+    return out
+
+
+def cache_file(cache, cid):
+    return Path(cache) / "npc" / ("%d.html.gz" % cid)
+
+
+def read_cached(cache, cid):
+    """The cached page text, "" for a cached 404, None when the id was never fetched."""
+    p = cache_file(cache, cid)
+    if not p.exists():
+        return None
+    return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
+
+
+_last_fetch = [0.0]
+
+
+def fetch_page(cache, cid):
+    """Fetch https://www.wowhead.com/npc=<id> into the cache, PACE_SECONDS after the previous request."""
+    wait = _last_fetch[0] + PACE_SECONDS - time.monotonic()
+    if wait > 0:
+        time.sleep(wait)
+    _last_fetch[0] = time.monotonic()
+    req = urllib.request.Request("https://www.wowhead.com/npc=%d" % cid, headers={"User-Agent": USER_AGENT})
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:  # follows the redirect to /npc=<id>/<name>
+            body = resp.read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (404, 410):
+            raise ReconError("wowhead refused npc=%d (HTTP %d)" % (cid, e.code))
+        body = b""
+    except urllib.error.URLError as e:
+        raise ReconError("wowhead unreachable (%s)" % e.reason)
+    if b"Just a moment" in body[:4000] or b"cf-challenge" in body[:20000]:
+        raise ReconError("wowhead refused npc=%d (challenge page)" % cid)
+    p = cache_file(cache, cid)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_bytes(gzip.compress(body))
+    return body.decode("utf-8", "replace")
+
+
+def load_floors(ids, cache):
+    """{id: [Floor]} from the cache; an uncached id is absent."""
+    out = {}
+    for cid in ids:
+        html = read_cached(cache, cid)
+        if html is not None:
+            out[cid] = parse_mapper(html)
+    return out
+
+
+# ---------------------------------------------------------------------------
+# UiMap -> world (UiMapAssignment)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Assignment:
+    uimap: int
+    ui_min: tuple
+    ui_max: tuple
+    r1: tuple                        # Region1X, Region1Y
+    r2: tuple                        # Region2X, Region2Y
+    order: int = 0
+
+
+def uimap_assignments(map_id, db2_dir):
+    """{UiMapID: [Assignment]} for the rows of one world map, read with dev-tools/wowdb2."""
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    import wowdb2  # lazy: the offline test passes assignments directly
+
+    out = {}
+    for row in wowdb2.open_table("UiMapAssignment", directory=str(db2_dir)).records:
+        if int(row.get("MapID") or 0) != map_id or not int(row.get("UiMapID") or 0):
+            continue
+        out.setdefault(int(row["UiMapID"]), []).append(Assignment(
+            int(row["UiMapID"]), (float(row["UiMinX"]), float(row["UiMinY"])),
+            (float(row["UiMaxX"]), float(row["UiMaxY"])), (float(row["Region1X"]), float(row["Region1Y"])),
+            (float(row["Region2X"]), float(row["Region2Y"])), int(row.get("OrderIndex") or 0)))
+    for rows in out.values():
+        rows.sort(key=lambda a: a.order)
+    return out
+
+
+def to_world(rows, xp, yp):
+    """A UiMap percentage point -> world (x, y) through the first row whose Ui rectangle holds it.
+    With the full rectangle (0..1): world_x = R2X - y%/100*(R2X-R1X), world_y = R2Y - x%/100*(R2Y-R1Y)."""
+    u, v = xp / 100.0, yp / 100.0
+    for a in rows:
+        if not (a.ui_min[0] - 1e-9 <= u <= a.ui_max[0] + 1e-9 and a.ui_min[1] - 1e-9 <= v <= a.ui_max[1] + 1e-9):
+            continue
+        fu = (u - a.ui_min[0]) / ((a.ui_max[0] - a.ui_min[0]) or 1.0)
+        fv = (v - a.ui_min[1]) / ((a.ui_max[1] - a.ui_min[1]) or 1.0)
+        return (a.r2[0] - fv * (a.r2[0] - a.r1[0]), a.r2[1] - fu * (a.r2[1] - a.r1[1]))
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Floors: which UiMap each Wowhead floor is, by the fit against spawned creatures
+# ---------------------------------------------------------------------------
+
+FLOOR_REF_YD = 5.0       # a sighting within this of a same-id spawn makes that spawn a z reference of the floor
+
+
+@dataclass
+class FloorFit:
+    key: str
+    uimap: int | None                # None: no candidate fits (no spawned id on it, or not this map)
+    points: int                      # sightings of spawned ids on this floor
+    ids: int
+    errors: list                     # per sighting: yd to the nearest same-id spawn, under the chosen UiMap
+    candidates: list                 # [(uimap, median yd, sightings within FLOOR_REF_YD of a spawn)], best first
+    refs: list = field(default_factory=list)  # spawns (x, y, z) a sighting landed on: the floor's z references
+    reason: str = ""
+
+
+def _nearest(x, y, spawns):
+    return min((math.hypot(x - s.x, y - s.y), s) for s in spawns) if spawns else (math.inf, None)
+
+
+def fit_floors(floors_by_id, spawns, assignments):
+    """{floor key: FloorFit}. A list-form floor names its UiMap; a dict-form floor takes the UiMap of this
+    map whose conversion puts the spawned ids' sightings nearest their spawns (median)."""
+    np = _np()
+    by_id = {}
+    for s in spawns:
+        by_id.setdefault(s.id, []).append(s)
+    pts = {}
+    for cid, floors in floors_by_id.items():
+        for f in floors:
+            pts.setdefault(f.key, {"uimap": f.uimap, "pts": []})
+            if cid in by_id:
+                pts[f.key]["pts"] += [(cid, x, y) for x, y in f.coords]
+    out = {}
+    for key, rec in sorted(pts.items()):
+        cands = [rec["uimap"]] if rec["uimap"] is not None else sorted(assignments)
+        scored = []
+        for ui in cands:
+            rows = assignments.get(ui)
+            if not rows or not rec["pts"]:
+                continue
+            errs = []
+            for cid, xp, yp in rec["pts"]:
+                w = to_world(rows, xp, yp)
+                if w is not None:
+                    errs.append(_nearest(w[0], w[1], by_id[cid])[0])
+            if errs:
+                scored.append((-sum(1 for e in errs if e <= FLOOR_REF_YD), float(np.median(errs)), ui, errs))
+        ids = len({cid for cid, _, _ in rec["pts"]})
+        # the UiMap that lands the most sightings on a spawn wins (a moving creature's samples would drown a
+        # median); the median breaks ties
+        scored.sort(key=lambda t: (t[0], t[1]))
+        if not scored or scored[0][0] == 0:
+            reason = ("no sighting of a spawned id" if not rec["pts"] else
+                      "UiMap %s is not on this map" % rec["uimap"] if not scored else
+                      "no candidate UiMap puts a sighting within %g yd of a spawn" % FLOOR_REF_YD)
+            out[key] = FloorFit(key, None, len(rec["pts"]), ids, [], [(u, m, -h) for h, m, u, _ in scored],
+                                reason=reason)
+            continue
+        _, med, ui, errs = scored[0]
+        refs = []
+        for cid, xp, yp in rec["pts"]:
+            w = to_world(assignments[ui], xp, yp)
+            d, s = _nearest(w[0], w[1], by_id[cid]) if w else (math.inf, None)
+            if d <= FLOOR_REF_YD:
+                refs.append((s.x, s.y, s.z))
+        out[key] = FloorFit(key, ui, len(rec["pts"]), ids, errs, [(u, m, -h) for h, m, u, _ in scored],
+                            sorted(set(refs)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Clustering sightings to spawns
+# ---------------------------------------------------------------------------
+
+MERGE_YD = 3.0           # sightings closer than this are one point when counting distinct points
+SAMPLED = 2              # more distinct sighting places than this many per spawn: a moving creature's samples
+
+
+def distinct(points):
+    """Greedy merge of points within MERGE_YD (in input order): how many places the sightings name."""
+    kept = []
+    for p in points:
+        if all(math.hypot(p[0] - q[0], p[1] - q[1]) > MERGE_YD for q in kept):
+            kept.append(p)
+    return kept
+
+
+def kmeans(points, k, iters=60):
+    """Deterministic k-means: the first centre is the point with the most neighbours within 10 yd, each next
+    the point farthest from the centres so far; then Lloyd. -> [(cx, cy, [member indices])]."""
+    np = _np()
+    p = np.asarray(points, float).reshape(-1, 2)
+    k = max(1, min(k, len(p)))
+    d = np.linalg.norm(p[:, None, :] - p[None, :, :], axis=2)
+    centres = [p[int(np.argmax((d <= 10.0).sum(axis=1)))]]
+    while len(centres) < k:
+        dc = np.min(np.linalg.norm(p[:, None, :] - np.array(centres)[None, :, :], axis=2), axis=1)
+        centres.append(p[int(np.argmax(dc))])
+    c = np.array(centres)
+    for _ in range(iters):
+        lab = np.argmin(np.linalg.norm(p[:, None, :] - c[None, :, :], axis=2), axis=1)
+        new = np.array([p[lab == j].mean(axis=0) if (lab == j).any() else c[j] for j in range(k)])
+        if np.allclose(new, c):
+            break
+        c = new
+    lab = np.argmin(np.linalg.norm(p[:, None, :] - c[None, :, :], axis=2), axis=1)
+    return [(float(c[j][0]), float(c[j][1]), [int(i) for i in np.flatnonzero(lab == j)]) for j in range(k)]
+
+
+def split_k(k, counts):
+    """k spawns over floors in proportion to their distinct points (largest remainder, at most each floor's)."""
+    total = sum(counts.values())
+    if not total:
+        return {}
+    k = min(k, total)
+    share = {f: k * n / total for f, n in counts.items()}
+    out = {f: min(counts[f], int(share[f])) for f in counts}
+    for f in sorted(counts, key=lambda f: (-(share[f] - int(share[f])), f)):
+        if sum(out.values()) >= k:
+            break
+        if out[f] < counts[f]:
+            out[f] += 1
+    while sum(out.values()) < k:
+        f = max((f for f in counts if out[f] < counts[f]), key=lambda f: counts[f] - out[f])
+        out[f] += 1
+    return out
+
+
+@dataclass
+class Placed:
+    id: int
+    name: str
+    floor: str
+    uimap: int | None
+    x: float
+    y: float
+    points: int                      # sightings in the cluster
+    spread: float                    # yd, RMS distance of the cluster's sightings from its centre
+    sampled: bool = False            # the id's sightings are a moving creature's samples, not its spawn points
+    z: float | None = None
+    zsrc: str = ""                   # mesh | no_mesh
+    status: str = ""                 # ok | over_error | spread | no_mesh
+    pack: str = ""
+
+
+def cluster_id(cid, name, floors, fits, assignments, k):
+    """The id's placed spawns: its sightings on fitted floors, clustered to `k` (the addon's clone count, or
+    the distinct sighting places for an id the addon does not list)."""
+    per = {}
+    for f in floors:
+        fit = fits.get(f.key)
+        if fit is None or fit.uimap is None:
+            continue
+        rows = assignments[fit.uimap]
+        for xp, yp in f.coords:
+            w = to_world(rows, xp, yp)
+            if w is not None:
+                per.setdefault(f.key, []).append(w)
+    if not per:
+        return []
+    places = sum(len(distinct(v)) for v in per.values())
+    if k is None:
+        k = places
+    sampled = places > SAMPLED * k
+    alloc = split_k(k, {f: len(distinct(v)) for f, v in per.items()})
+    out = []
+    for f, n in sorted(alloc.items()):
+        if n <= 0:
+            continue
+        pts = per[f]
+        for cx, cy, members in kmeans(pts, n):
+            spread = math.sqrt(sum((pts[i][0] - cx) ** 2 + (pts[i][1] - cy) ** 2 for i in members) / len(members)) \
+                if members else 0.0
+            out.append(Placed(cid, name, f, fits[f].uimap, cx, cy, len(members), spread, sampled))
+    return out
+
+
+def pair_errors(placed, spawns, gate=50.0):
+    """One spawn per placed point, nearest first, at most `gate` yd: [(Placed, Spawn, yd)]."""
+    pairs = sorted((math.hypot(p.x - s.x, p.y - s.y), i, j) for i, p in enumerate(placed)
+                   for j, s in enumerate(spawns))
+    used_p, used_s, out = set(), set(), []
+    for d, i, j in pairs:
+        if d > gate:
+            break
+        if i in used_p or j in used_s:
+            continue
+        used_p.add(i)
+        used_s.add(j)
+        out.append((placed[i], spawns[j], d))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# The dungeon: floors, validate, place
+# ---------------------------------------------------------------------------
+
+@dataclass
+class IdCheck:
+    id: int
+    name: str
+    k: int                           # spawns placed (clusters)
+    points: int                      # sightings on fitted floors
+    spawns: int
+    pairs: list                      # [(Placed, Spawn, yd)]
+
+
+@dataclass
+class Recon:
+    dungeon: Dungeon
+    map_id: int
+    max_error: float
+    floors: dict                     # id -> [Floor]
+    fits: dict                       # floor key -> FloorFit
+    checks: list                     # IdCheck per spawned id with sightings
+    floor_errors: dict               # floor key -> [yd] from validate
+    floor_ok: dict                   # floor key -> bool (validate median within max_error)
+
+
+def clone_counts(dungeon):
+    out = {}
+    for c in dungeon.clones:
+        out[c.id] = out.get(c.id, 0) + 1
+    return out
+
+
+def names(dungeon, spawns):
+    out = {s.id: s.name for s in spawns}
+    out.update({c.id: c.name for c in dungeon.clones})
+    return out
+
+
+def analyse(dungeon, map_id, spawns, floors, assignments, max_error=3.0):
+    np = _np()
+    fits = fit_floors(floors, spawns, assignments)
+    counts, nm = clone_counts(dungeon), names(dungeon, spawns)
+    by_id = {}
+    for s in spawns:
+        by_id.setdefault(s.id, []).append(s)
+    checks, ferr = [], {}
+    for cid in sorted(floors):
+        if cid not in by_id:
+            continue
+        placed = cluster_id(cid, nm.get(cid, ""), floors[cid], fits, assignments, counts.get(cid))
+        if not placed:
+            continue
+        pairs = pair_errors(placed, by_id[cid])
+        for p, _, d in pairs:
+            if not p.sampled:  # a floor's conversion is judged on spawn points, not on movement samples
+                ferr.setdefault(p.floor, []).append(d)
+        checks.append(IdCheck(cid, nm.get(cid, ""), len(placed), sum(p.points for p in placed), len(by_id[cid]),
+                              pairs))
+    ok = {key: bool(ferr.get(key)) and float(np.median(ferr[key])) <= max_error for key in fits}
+    return Recon(dungeon, map_id, max_error, floors, fits, checks, ferr, ok)
+
+
+PACK_LINK_YD = 10.0      # placed spawns this close (single link) form one group for the pack match
+
+
+def assign_packs(placed, dungeon):
+    """Label groups of placed spawns with the addon pack (g) whose creature ids overlap them most."""
+    groups, left = [], list(range(len(placed)))
+    while left:
+        comp, todo = [], [left.pop(0)]
+        while todo:
+            a = todo.pop()
+            comp.append(a)
+            near = [b for b in left if placed[a].floor == placed[b].floor
+                    and math.hypot(placed[a].x - placed[b].x, placed[a].y - placed[b].y) <= PACK_LINK_YD]
+            for b in near:
+                left.remove(b)
+            todo += near
+        groups.append(comp)
+    packs = {}
+    for c in dungeon.clones:
+        if c.g is not None:
+            packs.setdefault(c.g, {})
+            packs[c.g][c.id] = packs[c.g].get(c.id, 0) + 1
+    scored = []
+    for gi, comp in enumerate(groups):
+        have = {}
+        for i in comp:
+            have[placed[i].id] = have.get(placed[i].id, 0) + 1
+        for g, want in packs.items():
+            s = sum(min(n, want.get(i, 0)) for i, n in have.items())
+            if s:
+                scored.append((-s, gi, g, s, sum(want.values())))
+    scored.sort()
+    used_g, labelled = set(), set()
+    for _, gi, g, s, size in scored:
+        if gi in labelled or g in used_g:
+            continue
+        used_g.add(g)
+        labelled.add(gi)
+        for i in groups[gi]:
+            placed[i].pack = "g%d (%d of %d)" % (g, s, size)
+    for gi, comp in enumerate(groups):
+        if gi not in labelled:
+            for i in comp:
+                placed[i].pack = "-"
+
+
+def place_all(recon, spawns, assignments, nav=None):
+    """Every addon id's spawns from its sightings, with status, z and pack."""
+    counts, nm = clone_counts(recon.dungeon), names(recon.dungeon, spawns)
+    placed = []
+    for cid in recon.dungeon.ids():
+        placed += cluster_id(cid, nm.get(cid, ""), recon.floors.get(cid, []), recon.fits, assignments,
+                             counts[cid])
+    np = _np()
+    for p in placed:
+        refs = recon.fits[p.floor].refs
+        near = sorted((math.hypot(r[0] - p.x, r[1] - p.y), r[2]) for r in refs)[:3]
+        zref = float(np.median([z for _, z in near])) if near else None
+        p.z = nav.height(p.x, p.y, zref) if nav is not None and zref is not None else None
+        p.zsrc = "mesh" if p.z is not None else "no_mesh"
+        if not recon.floor_ok.get(p.floor):
+            p.status = "over_error"
+        elif p.spread > recon.max_error:
+            p.status = "spread"
+        else:
+            p.status = "ok" if p.z is not None else "no_mesh"
+    assign_packs(placed, recon.dungeon)
+    return placed
+
+
+# ---------------------------------------------------------------------------
+# z
+# ---------------------------------------------------------------------------
+
+class NavZ:
+    """The navmesh layer at (x, y) whose height is nearest a reference z (dev-tools/nav-links' reader)."""
+
+    def __init__(self, mmaps, map_id):
+        sys.path.insert(0, str(NAVLINKS))
+        from navlinks import mesh  # lazy: the reader is only needed for z
+
+        self.mod = mesh
+        try:
+            self.mesh = mesh.MapMesh(str(mmaps), map_id)
+        except FileNotFoundError:
+            self.mesh = None
+
+    def height(self, x, y, zref):
+        if self.mesh is None:
+            return None
+        hit = self.mesh.anchor((x, y, zref), tolerance=1e9, z_known=True)
+        if hit is None:
+            return None
+        tile = self.mesh.tile(hit.tile.x, hit.tile.y)
+        pts = [tile.verts[i] for i in tile.polys[hit.poly_index][0]]
+        rc = self.mod.world_to_recast((x, y, zref))
+        h = self.mod._surface_height(rc[0], rc[2], pts)
+        return h if h is not None else sum(p[1] for p in pts) / len(pts)
+
+
+# ---------------------------------------------------------------------------
+# SQL drafts
+# ---------------------------------------------------------------------------
+
+CREATURE_COLUMNS = ("`guid`,`id`,`map`,`zoneId`,`areaId`,`spawnDifficulties`,`phaseUseFlags`,`PhaseId`,`PhaseGroup`,"
+                    "`terrainSwapMap`,`modelid`,`equipment_id`,`position_x`,`position_y`,`position_z`,`orientation`,"
+                    "`spawntimesecs`,`wander_distance`,`currentwaypoint`,`MovementType`,`VerifiedBuild`")
+DRAFT_DIFFICULTIES = "1,2,8,23,205"
+
+
+def draft_row(k, p, map_id):
+    z = "%.2f" % p.z if p.z is not None else "NULL"
+    return ("(@CGUID+%d,%d,%d,0,0,'%s',0,0,0,-1,0,0,%.2f,%.2f,%s,0,7200,0,0,0,0)"
+            % (k, p.id, map_id, DRAFT_DIFFICULTIES, p.x, p.y, z))
+
+
+def draft_note(p):
+    return ("%s: %d Wowhead point(s) on floor %s (UiMap %s), spread %.1f yd, pack %s"
+            % (p.name, p.points, p.floor, p.uimap, p.spread, p.pack or "-"))
+
+
+def render_drafts(recon, placed, unplaced, addon_ver, cache_date):
+    """(creature.sql, skipped.sql). `unplaced` is [(id, name, clones, reason)] for ids with no placed spawn."""
+    d, map_id = recon.dungeon, recon.map_id
+    good = [p for p in placed if p.status == "ok"]
+    bad = [p for p in placed if p.status != "ok"]
+    head = ["-- %s (map %d): creature spawn drafts. Positions: Wowhead g_mapperData (cache %s) through"
+            % (d.name, map_id, cache_date),
+            "-- UiMapAssignment; counts and packs: Mythic Dungeon Tools %s (Midnight/%s.lua, GPL-2); z: navmesh."
+            % (addon_ver, d.stem),
+            "-- Written by tools/dungeon-recon for review."]
+    lines = head + ["-- zoneId/areaId 0, orientation 0 and spawnDifficulties '%s' are placeholders." % DRAFT_DIFFICULTIES,
+                    "-- @CGUID is 0 on purpose: allocate a guid range before applying.",
+                    "SET @CGUID := 0;"]
+    if good:
+        lines.append("DELETE FROM `creature` WHERE `guid` BETWEEN @CGUID+0 AND @CGUID+%d;" % (len(good) - 1))
+        lines.append("INSERT INTO `creature` (%s) VALUES" % CREATURE_COLUMNS)
+        for k, p in enumerate(good):
+            lines.append("%s%s -- %s" % (draft_row(k, p, map_id), "," if k < len(good) - 1 else ";", draft_note(p)))
+    else:
+        lines.append("-- no spawn placed")
+    skipped = head + ["-- Skipped: no Wowhead points, floor or cluster spread over --max-error %g yd, or no navmesh z."
+                      % recon.max_error,
+                      "-- Every row is commented out."]
+    for k, p in enumerate(bad):
+        why = {"over_error": "floor %s validate median over --max-error" % p.floor,
+               "spread": "cluster spread over --max-error"}.get(p.status, p.status)
+        skipped.append("-- %s -- %s; %s" % (draft_row(k, p, map_id), draft_note(p), why))
+    for cid, name, n, reason in unplaced:
+        skipped.append("-- %d %s: %d addon clone(s), %s" % (cid, name, n, reason))
+    return "\n".join(lines) + "\n", "\n".join(skipped) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Text output
+# ---------------------------------------------------------------------------
+
+def table(rows, header):
+    rows = [[str(v) for v in r] for r in rows]
+    widths = [max(len(r[k]) for r in [list(header)] + rows) for k in range(len(header))]
+    return "\n".join("  ".join(v.ljust(w) for v, w in zip(r, widths)).rstrip() for r in [list(header)] + rows)
+
+
+def _f(v, nd=1):
+    return "-" if v is None or (isinstance(v, float) and not math.isfinite(v)) else ("%.*f" % (nd, v))
+
+
+def _np():
+    import numpy
+    return numpy
+
+
+def percentile(values, q):
+    return float(_np().percentile(values, q)) if len(values) else math.nan
+
+
+def median(values):
+    return float(_np().median(values)) if len(values) else math.nan
+
+
+def floors_report(recon):
+    rows = []
+    for key, fit in sorted(recon.fits.items()):
+        rest = fit.candidates[1:3] if fit.uimap is not None else fit.candidates[:3]
+        alt = ", ".join("%d:%d/%s" % (u, h, _f(m)) for u, m, h in rest) or "-"
+        hits = fit.candidates[0][2] if fit.uimap is not None else "-"
+        rows.append((key, fit.uimap if fit.uimap is not None else "-", fit.ids, fit.points, hits,
+                     _f(median(fit.errors)), _f(max(fit.errors)) if fit.errors else "-", len(fit.refs), alt,
+                     fit.reason or ""))
+    return table(rows, ("floor", "uimap", "spawned_ids", "sightings", "within_5yd", "median_yd", "max_yd", "z_refs",
+                        "next_uimaps (within_5yd/median)", "note"))
+
+
+def validate_report(recon):
+    d = recon.dungeon
+    if not recon.checks:
+        return "%s (map %d): no spawned id has Wowhead points on a fitted floor; nothing to validate" % (
+            d.name, recon.map_id)
+    rows = []
+    for k in recon.checks:
+        e = [x for _, _, x in k.pairs]
+        kind = "sampled" if any(p.sampled for p, _, _ in k.pairs) else "points"
+        rows.append((k.id, k.name, kind, k.points, k.k, k.spawns, len(e), _f(median(e)), _f(percentile(e, 90)),
+                     _f(max(e)) if e else "-", ",".join(sorted({p.floor for p, _, _ in k.pairs})) or "-"))
+    out = [table(rows, ("id", "name", "kind", "points", "placed", "spawns", "paired", "median_yd", "p90_yd",
+                        "max_yd", "floors"))]
+    frows = []
+    for key, fit in sorted(recon.fits.items()):
+        e = recon.floor_errors.get(key, [])
+        frows.append((key, fit.uimap if fit.uimap is not None else "-", len(e), _f(median(e)), _f(percentile(e, 90)),
+                      "yes" if recon.floor_ok.get(key) else "no"))
+    out += ["", table(frows, ("floor", "uimap", "paired_points", "median_yd", "p90_yd", "places"))]
+    out.append("%s (map %d), %d ids, max-error %g yd:" % (d.name, recon.map_id, len(recon.checks), recon.max_error))
+    for kind, sampled in (("points ", False), ("sampled", True)):
+        v = [x for k in recon.checks for p, _, x in k.pairs if p.sampled == sampled]
+        out.append("  %s ids: %d paired spawns, median %s yd, p90 %s yd"
+                   % (kind, len(v), _f(median(v)), _f(percentile(v, 90))))
+    return "\n".join(out)
+
+
+def unplaced_ids(recon, placed, ids, cached):
+    counts = clone_counts(recon.dungeon)
+    have = {p.id for p in placed}
+    out = []
+    for cid in sorted(ids):
+        if cid in have:
+            continue
+        name = next(c.name for c in recon.dungeon.clones if c.id == cid)
+        if cid not in cached:
+            reason = "not fetched (run fetch)"
+        elif not recon.floors.get(cid):
+            reason = "no Wowhead points"
+        else:
+            reason = "Wowhead points only on floors with no UiMap fit (%s)" % ",".join(f.key for f in recon.floors[cid])
+        out.append((cid, name, counts[cid], reason))
+    return out
+
+
+def placement_report(placed, unplaced, ids, counts):
+    rows = [(p.id, p.name, p.floor, p.uimap, p.points, "sampled" if p.sampled else "points", _f(p.spread),
+             _f(p.x, 2), _f(p.y, 2), _f(p.z, 2), p.zsrc, p.pack, p.status) for p in placed if p.id in ids]
+    out = [table(rows, ("id", "name", "floor", "uimap", "points", "kind", "spread_yd", "x", "y", "z", "z_source",
+                        "pack", "status"))]
+    summary = {}
+    for p in placed:
+        if p.id in ids:
+            summary.setdefault(p.id, [p.name, 0, 0, 0])
+            summary[p.id][1] += 1
+            summary[p.id][2] += p.status == "ok"
+    srows = [(cid, v[0], counts.get(cid, "-"), v[1], v[2], "") for cid, v in sorted(summary.items())]
+    srows += [(cid, name, n, 0, 0, reason) for cid, name, n, reason in unplaced]
+    out += ["", table(sorted(srows), ("id", "name", "addon_clones", "placed", "ok", "not placed"))]
+    return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def main():
+    import click  # lazy: the offline test imports this file without click
+
+    def spawn_opts(f):
+        f = click.option("--target", help="read world spawns from this stack (tools/observe/observe T db, SELECT)")(f)
+        f = click.option("--spawns-tsv", type=click.Path(exists=True, dir_okay=False),
+                         help="world spawns: TSV with guid,id,map,position_x,position_y,position_z,name")(f)
+        return f
+
+    def common(f):
+        f = click.option("--offline", is_flag=True, help="read only the cache; never fetch")(f)
+        f = click.option("--max-error", type=float, default=3.0, show_default=True,
+                         help="yd: a floor whose validate median exceeds this places nothing")(f)
+        f = spawn_opts(f)
+        f = click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")(f)
+        f = click.argument("dungeon")(f)
+        return f
+
+    addon_opt = click.option("--addon-dir", type=click.Path(file_okay=False), default=str(DEFAULT_ADDON),
+                             show_default=True, help="the MythicDungeonTools addon directory")
+    cache_opt = click.option("--cache", type=click.Path(file_okay=False), default=str(DEFAULT_CACHE),
+                             show_default=True, help="Wowhead page cache (npc/<id>.html.gz; outside git)")
+    db2_opt = click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True,
+                           help="DB2 directory for UiMapAssignment")
+    mmaps_opt = click.option("--mmaps", type=click.Path(file_okay=False), default=str(DEFAULT_MMAPS),
+                             show_default=True, help="mmap directory for z (dev-tools/nav-links' reader)")
+
+    def ensure_cached(ids, cache, offline):
+        missing = [i for i in sorted(ids) if read_cached(cache, i) is None]
+        if missing and not offline:
+            for i in missing:
+                fetch_page(cache, i)
+        return {i for i in ids if read_cached(cache, i) is not None}
+
+    def build(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc):
+        d = find_dungeon(addon_dir, dungeon)
+        spawns = load_spawns(map_id, spawns_tsv, target)
+        ids = set(d.ids()) | {s.id for s in spawns}
+        cached = ensure_cached(set(d.ids()), cache, offline)
+        cached |= {i for i in ids if read_cached(cache, i) is not None}
+        assignments = uimap_assignments(map_id, dbc)
+        if not assignments:
+            raise ReconError("no UiMapAssignment rows for map %d in %s" % (map_id, dbc))
+        floors = load_floors(sorted(cached), cache)
+        return d, spawns, assignments, analyse(d, map_id, spawns, floors, assignments, max_error), cached
+
+    def navz(mmaps, map_id):
+        nav = NavZ(mmaps, map_id)
+        if nav.mesh is None:
+            click.echo("dungeon-recon: no mmap tiles for map %d under %s: every z is no_mesh" % (map_id, mmaps),
+                       err=True)
+        return nav
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """dungeon-recon - Wowhead map points + Mythic Dungeon Tools packs -> reviewed creature spawn drafts."""
+
+    @cli.command("list")
+    @addon_opt
+    def list_cmd(addon_dir):
+        """Dungeons in the installed addon."""
+        rows = []
+        for p in addon_files(addon_dir):
+            d = load_dungeon_file(p)
+            rows.append((d.index, d.stem, d.name, len(d.sublevels), len(d.enemies), len(d.clones)))
+        click.echo("Mythic Dungeon Tools %s, %s" % (addon_version(addon_dir), Path(addon_dir) / "Midnight"))
+        click.echo(table(rows, ("index", "dungeon", "englishName", "sublevels", "enemies", "clones")))
+
+    @cli.command()
+    @click.argument("dungeon")
+    @click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")
+    @spawn_opts
+    @addon_opt
+    @cache_opt
+    def enemies(dungeon, map_id, spawns_tsv, target, addon_dir, cache):
+        """Per creature id: clones, packs, world spawns, cached Wowhead points; and the ids with no spawn."""
+        d = find_dungeon(addon_dir, dungeon)
+        spawns = load_spawns(map_id, spawns_tsv, target)
+        count = {}
+        for s in spawns:
+            count[s.id] = count.get(s.id, 0) + 1
+        rows, missing = [], []
+        for ei, e in d.enemies:
+            i = int(e.get("id") or 0)
+            cl = [c for c in d.clones if c.enemy == ei]
+            html = read_cached(cache, i)
+            wh = "-" if html is None else sum(len(f.coords) for f in parse_mapper(html))
+            rows.append((ei, i, e.get("name") or "", "boss" if e.get("isBoss") else "", len(cl),
+                         len({c.g for c in cl if c.g is not None}), count.get(i, 0), wh))
+            if not count.get(i):
+                missing.append((i, e.get("name") or ""))
+        click.echo("%s (addon %d, map %d): %d enemies, %d clones, %d world spawns on the map"
+                   % (d.name, d.index, map_id, len(d.enemies), len(d.clones), len(spawns)))
+        click.echo(table(rows, ("enemy", "id", "name", "boss", "clones", "packs", "world_spawns", "wowhead_points")))
+        click.echo("no world spawn: %d ids" % len(missing))
+        for i, name in missing:
+            click.echo("  %d %s" % (i, name))
+
+    @cli.command("fetch")
+    @click.argument("dungeon")
+    @click.option("--map", "map_id", type=int, help="also fetch the ids spawned on this map (floor fitting)")
+    @spawn_opts
+    @click.option("--refresh", is_flag=True, help="fetch again ids already cached")
+    @addon_opt
+    @cache_opt
+    def fetch_cmd(dungeon, map_id, spawns_tsv, target, refresh, addon_dir, cache):
+        """Wowhead points per creature id, cached (one request per PACE_SECONDS)."""
+        d = find_dungeon(addon_dir, dungeon)
+        ids = set(d.ids())
+        if map_id is not None:
+            ids |= {s.id for s in load_spawns(map_id, spawns_tsv, target)}
+        todo = [i for i in sorted(ids) if refresh or read_cached(cache, i) is None]
+        for i in todo:
+            fetch_page(cache, i)
+        floors = load_floors(sorted(ids), cache)
+        with_pts = sum(1 for i in ids if floors.get(i))
+        dates = [cache_file(cache, i).stat().st_mtime for i in ids if cache_file(cache, i).exists()]
+        click.echo("%s: %d ids, %d fetched now, %d with Wowhead points, %d without; cache %s (pages from %s)"
+                   % (d.name, len(ids), len(todo), with_pts, len(ids) - with_pts, cache, cache_dates(dates)))
+        none = sorted(i for i in d.ids() if not floors.get(i))
+        if none:
+            nm = {c.id: c.name for c in d.clones}
+            click.echo("addon ids with no Wowhead points: " + ", ".join("%d %s" % (i, nm[i]) for i in none))
+
+    @cli.command("floors")
+    @common
+    @addon_opt
+    @cache_opt
+    @db2_opt
+    def floors_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc):
+        """Each Wowhead floor's UiMap, chosen by the fit against spawned creatures, and its error."""
+        d, _, assignments, recon, _ = build(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir,
+                                            cache, dbc)
+        click.echo("%s (map %d): UiMaps of the map: %s" % (d.name, map_id, ", ".join(str(u) for u in sorted(assignments))))
+        click.echo(floors_report(recon))
+
+    @cli.command("validate")
+    @common
+    @addon_opt
+    @cache_opt
+    @db2_opt
+    def validate_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc):
+        """Spawned ids re-placed from their Wowhead points vs their spawns, per id and per floor."""
+        _, _, _, recon, _ = build(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc)
+        click.echo(validate_report(recon))
+
+    def placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc, mmaps, missing):
+        d, spawns, assignments, recon, cached = build(dungeon, map_id, spawns_tsv, target, max_error, offline,
+                                                      addon_dir, cache, dbc)
+        placed = place_all(recon, spawns, assignments, navz(mmaps, map_id))
+        ids = set(d.ids()) - {s.id for s in spawns} if missing else set(d.ids())
+        return recon, placed, ids, unplaced_ids(recon, placed, ids, cached)
+
+    @cli.command("place")
+    @common
+    @click.option("--missing", is_flag=True, help="only the addon ids with no world spawn")
+    @addon_opt
+    @cache_opt
+    @db2_opt
+    @mmaps_opt
+    def place_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, missing, addon_dir, cache, dbc, mmaps):
+        """World x,y,z per spawn: clustered Wowhead points, spread, floor/UiMap, z source, pack."""
+        recon, placed, ids, unplaced = placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline,
+                                                  addon_dir, cache, dbc, mmaps, missing)
+        ok = {k for k, v in recon.floor_ok.items() if v}
+        click.echo("%s (map %d): floors that place: %s (validate median <= %g yd)"
+                   % (recon.dungeon.name, recon.map_id, ", ".join(sorted(ok)) or "none", max_error))
+        click.echo(placement_report(placed, unplaced, ids, clone_counts(recon.dungeon)))
+
+    @cli.command("drafts")
+    @common
+    @click.option("--missing", is_flag=True, help="only the addon ids with no world spawn")
+    @click.option("--out", type=click.Path(file_okay=False), help="output directory [build/dungeon-recon/<dungeon>]")
+    @addon_opt
+    @cache_opt
+    @db2_opt
+    @mmaps_opt
+    def drafts_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, missing, out, addon_dir, cache, dbc,
+                   mmaps):
+        """creature.sql (placed spawns, @CGUID 0) and skipped.sql (the rest, commented out)."""
+        recon, placed, ids, unplaced = placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline,
+                                                  addon_dir, cache, dbc, mmaps, missing)
+        placed = [p for p in placed if p.id in ids]
+        dates = [cache_file(cache, i).stat().st_mtime for i in ids if cache_file(cache, i).exists()]
+        creature, skipped = render_drafts(recon, placed, unplaced, addon_version(addon_dir), cache_dates(dates))
+        out = Path(out) if out else ROOT / "build" / "dungeon-recon" / recon.dungeon.stem
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "creature.sql").write_text(creature)
+        (out / "skipped.sql").write_text(skipped)
+        n_ok = sum(1 for p in placed if p.status == "ok")
+        click.echo("%s: %d rows, %s: %d skipped spawns, %d ids with none placed"
+                   % (out / "creature.sql", n_ok, out / "skipped.sql", len(placed) - n_ok, len(unplaced)))
+
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except (ReconError, OSError) as e:
+        print("dungeon-recon: %s" % e, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(0)
+
+
+def cache_dates(mtimes):
+    if not mtimes:
+        return "-"
+    day = lambda t: time.strftime("%Y-%m-%d", time.gmtime(t))  # noqa: E731
+    lo, hi = day(min(mtimes)), day(max(mtimes))
+    return lo if lo == hi else "%s..%s" % (lo, hi)
+
+
+if __name__ == "__main__":
+    main()
