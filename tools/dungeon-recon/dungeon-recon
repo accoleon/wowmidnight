@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "numpy>=2,<3"]
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "numpy>=2,<3", "playwright>=1.50,<2"]
 # ///
 """dungeon-recon - Wowhead map points + Mythic Dungeon Tools packs -> reviewed creature spawn drafts.
 
@@ -12,8 +12,9 @@ comes from the fit against the dungeon's spawned creatures. The Mythic Dungeon T
 custom-texture units and are never used as positions. Sightings are clustered to the addon's clone count;
 z is the navmesh layer (dev-tools/nav-links' reader) nearest the floor's spawned z. See README.md.
 
-The Lua reader, the parsing, conversion and clustering are standard library + numpy; click, plumbum,
-wowdb2 and the navmesh reader are imported lazily so tools/tests/dungeon-recon.py runs offline.
+Pages load in the system Chromium through the shared loader tools/lib/pageload.py (Playwright, imported on the
+first load). The Lua reader, the parsing, conversion and clustering are standard library + numpy; click, plumbum,
+Playwright, wowdb2 and the navmesh reader are imported lazily so tools/tests/dungeon-recon.py runs offline.
 """
 
 import csv
@@ -26,12 +27,12 @@ import re
 import subprocess
 import sys
 import time
-import urllib.error
-import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import pageload  # noqa: E402  (the shared Chromium page loader; Playwright inside it is lazy)
 
 
 def main_checkout():
@@ -546,8 +547,7 @@ def load_spawns(map_id, spawns_tsv, target):
 # Wowhead: g_mapperData per creature, cached
 # ---------------------------------------------------------------------------
 
-PACE_SECONDS = 1.5       # between live requests (Wowhead's terms: keep the rate low and the cache)
-USER_AGENT = "Mozilla/5.0"  # a plain browser-like agent; CloudFront refuses a full Chrome string from this host
+PACE_SECONDS = pageload.PACE_SECONDS  # between page loads (Wowhead's terms: keep the rate low and the cache)
 
 
 @dataclass
@@ -604,31 +604,17 @@ def read_cached(cache, cid):
     return gzip.decompress(p.read_bytes()).decode("utf-8", "replace")
 
 
-_last_fetch = [0.0]
-
-
-def fetch_page(cache, cid):
-    """Fetch https://www.wowhead.com/npc=<id> into the cache, PACE_SECONDS after the previous request."""
-    wait = _last_fetch[0] + PACE_SECONDS - time.monotonic()
-    if wait > 0:
-        time.sleep(wait)
-    _last_fetch[0] = time.monotonic()
-    req = urllib.request.Request("https://www.wowhead.com/npc=%d" % cid, headers={"User-Agent": USER_AGENT})
+def fetch_page(cache, cid, loader=None):
+    """Load https://www.wowhead.com/npc=<id> in Chromium (tools/lib/pageload.py, PACE_SECONDS after the previous
+    load) and cache the rendered page; a 404 is cached as "". A refusal or a challenge is an error, not cached."""
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:  # follows the redirect to /npc=<id>/<name>
-            body = resp.read()
-    except urllib.error.HTTPError as e:
-        if e.code not in (404, 410):
-            raise ReconError("wowhead refused npc=%d (HTTP %d)" % (cid, e.code))
-        body = b""
-    except urllib.error.URLError as e:
-        raise ReconError("wowhead unreachable (%s)" % e.reason)
-    if b"Just a moment" in body[:4000] or b"cf-challenge" in body[:20000]:
-        raise ReconError("wowhead refused npc=%d (challenge page)" % cid)
+        page = (loader or pageload.shared()).load("https://www.wowhead.com/npc=%d" % cid)
+    except pageload.PageError as e:
+        raise ReconError("wowhead npc=%d: %s%s" % (cid, e.detail, "; " + e.hint if e.hint else "")) from None
     p = cache_file(cache, cid)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_bytes(gzip.compress(body))
-    return body.decode("utf-8", "replace")
+    p.write_bytes(gzip.compress(page.html.encode("utf-8")))
+    return page.html
 
 
 def load_floors(ids, cache):
@@ -1214,7 +1200,12 @@ def main():
                          help="world spawns: TSV with guid,id,map,position_x,position_y,position_z,name")(f)
         return f
 
+    headed_opt = click.option("--headed", is_flag=True,
+                              help="open Chromium visibly, to pass a bot challenge by hand (the profile "
+                                   "$RUNTIME_ROOT/cache/chromium-profile keeps the clearance)")
+
     def common(f):
+        f = headed_opt(f)
         f = click.option("--offline", is_flag=True, help="read only the cache; never fetch")(f)
         f = click.option("--max-error", type=float, default=3.0, show_default=True,
                          help="yd: a floor whose validate median exceeds this places nothing")(f)
@@ -1239,7 +1230,8 @@ def main():
                 fetch_page(cache, i)
         return {i for i in ids if read_cached(cache, i) is not None}
 
-    def build(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc):
+    def build(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, addon_dir, cache, dbc):
+        pageload.shared(headed)
         d = find_dungeon(addon_dir, dungeon)
         spawns = load_spawns(map_id, spawns_tsv, target)
         ids = set(d.ids()) | {s.id for s in spawns}
@@ -1308,14 +1300,19 @@ def main():
     @click.option("--map", "map_id", type=int, help="also fetch the ids spawned on this map (floor fitting)")
     @spawn_opts
     @click.option("--refresh", is_flag=True, help="fetch again ids already cached")
+    @click.option("--id", "only", type=int, multiple=True, help="only this creature id (repeatable)")
+    @headed_opt
     @addon_opt
     @cache_opt
-    def fetch_cmd(dungeon, map_id, spawns_tsv, target, refresh, addon_dir, cache):
-        """Wowhead points per creature id, cached (one request per PACE_SECONDS)."""
+    def fetch_cmd(dungeon, map_id, spawns_tsv, target, refresh, only, headed, addon_dir, cache):
+        """Wowhead points per creature id, cached (one Chromium page load per PACE_SECONDS)."""
+        pageload.shared(headed)
         d = find_dungeon(addon_dir, dungeon)
         ids = set(d.ids())
         if map_id is not None:
             ids |= {s.id for s in load_spawns(map_id, spawns_tsv, target)}
+        if only:
+            ids = set(only)
         todo = [i for i in sorted(ids) if refresh or read_cached(cache, i) is None]
         for i in todo:
             fetch_page(cache, i)
@@ -1334,10 +1331,10 @@ def main():
     @addon_opt
     @cache_opt
     @db2_opt
-    def floors_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc):
+    def floors_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, addon_dir, cache, dbc):
         """Each Wowhead floor's UiMap, chosen by the fit against spawned creatures, and its error."""
-        d, _, assignments, recon, _ = build(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir,
-                                            cache, dbc)
+        d, _, assignments, recon, _ = build(dungeon, map_id, spawns_tsv, target, max_error, offline, headed,
+                                            addon_dir, cache, dbc)
         click.echo("%s (map %d): UiMaps of the map: %s" % (d.name, map_id, ", ".join(str(u) for u in sorted(assignments))))
         click.echo(floors_report(recon))
 
@@ -1346,13 +1343,15 @@ def main():
     @addon_opt
     @cache_opt
     @db2_opt
-    def validate_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc):
+    def validate_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, addon_dir, cache, dbc):
         """Spawned ids re-placed from their Wowhead points vs their spawns, per id and per floor."""
-        _, _, _, recon, _ = build(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc)
+        _, _, _, recon, _ = build(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, addon_dir, cache,
+                                  dbc)
         click.echo(validate_report(recon))
 
-    def placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline, addon_dir, cache, dbc, mmaps, missing):
-        d, spawns, assignments, recon, cached = build(dungeon, map_id, spawns_tsv, target, max_error, offline,
+    def placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, addon_dir, cache, dbc, mmaps,
+                   missing):
+        d, spawns, assignments, recon, cached = build(dungeon, map_id, spawns_tsv, target, max_error, offline, headed,
                                                       addon_dir, cache, dbc)
         placed = place_all(recon, spawns, assignments, navz(mmaps, map_id))
         ids = set(d.ids()) - {s.id for s in spawns} if missing else set(d.ids())
@@ -1365,10 +1364,11 @@ def main():
     @cache_opt
     @db2_opt
     @mmaps_opt
-    def place_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, missing, addon_dir, cache, dbc, mmaps):
+    def place_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, missing, addon_dir, cache, dbc,
+                  mmaps):
         """World x,y,z per spawn: clustered Wowhead points, spread, floor/UiMap, z source, pack."""
         recon, placed, ids, unplaced = placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline,
-                                                  addon_dir, cache, dbc, mmaps, missing)
+                                                  headed, addon_dir, cache, dbc, mmaps, missing)
         ok = {k for k, v in recon.floor_ok.items() if v}
         click.echo("%s (map %d): floors that place: %s (validate median <= %g yd)"
                    % (recon.dungeon.name, recon.map_id, ", ".join(sorted(ok)) or "none", max_error))
@@ -1382,11 +1382,11 @@ def main():
     @cache_opt
     @db2_opt
     @mmaps_opt
-    def drafts_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, missing, out, addon_dir, cache, dbc,
-                   mmaps):
+    def drafts_cmd(dungeon, map_id, spawns_tsv, target, max_error, offline, headed, missing, out, addon_dir, cache,
+                   dbc, mmaps):
         """creature.sql (placed spawns, @CGUID 0) and skipped.sql (the rest, commented out)."""
         recon, placed, ids, unplaced = placed_for(dungeon, map_id, spawns_tsv, target, max_error, offline,
-                                                  addon_dir, cache, dbc, mmaps, missing)
+                                                  headed, addon_dir, cache, dbc, mmaps, missing)
         placed = [p for p in placed if p.id in ids]
         dates = [cache_file(cache, i).stat().st_mtime for i in ids if cache_file(cache, i).exists()]
         creature, skipped = render_drafts(recon, placed, unplaced, addon_version(addon_dir), cache_dates(dates))

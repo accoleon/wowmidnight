@@ -167,6 +167,37 @@ class WowheadTest(unittest.TestCase):
             self.assertEqual(sorted(got), [1, 241805])
             self.assertEqual(got[1], [])
 
+    def test_fetch_through_the_loader(self):
+        pl = dr.pageload
+
+        class Fake:
+            def __init__(self, answers):
+                self.answers, self.calls = answers, []
+
+            def load(self, url, tabs=False):
+                self.calls.append(url)
+                got = self.answers[url]
+                if isinstance(got, Exception):
+                    raise got
+                return got
+
+        url = "https://www.wowhead.com/npc=%d"
+        fake = Fake({url % 241805: pl.Page(url % 241805 + "/nalorakk", 200, "Nalorakk", "<html>%s</html>" % PAGE_DICT),
+                     url % 2: pl.Page(url % 2, 404, "Not found", ""),
+                     url % 3: pl.PageError("refused", url % 3, "refused the headless browser (HTTP 403, CloudFront)")})
+        with tempfile.TemporaryDirectory() as tmp:
+            dr.fetch_page(tmp, 241805, loader=fake)
+            dr.fetch_page(tmp, 2, loader=fake)                  # a 404 is cached as ""
+            with self.assertRaises(dr.ReconError) as cm:
+                dr.fetch_page(tmp, 3, loader=fake)
+            self.assertIn("--headed", str(cm.exception))
+            self.assertIsNone(dr.read_cached(tmp, 3))            # a refusal is never cached
+            self.assertEqual(dr.read_cached(tmp, 2), "")
+            got = dr.load_floors([241805, 2], tmp)
+            self.assertEqual([(f.key, len(f.coords)) for f in got[241805]], [("16368/1", 6)])
+            self.assertEqual(got[2], [])
+        self.assertEqual(fake.calls, [url % 241805, url % 2, url % 3])
+
 
 # A synthetic dungeon: UiMap 100 is the true floor, UiMap 200 a wrong candidate of the same map.
 UI = {100: [dr.Assignment(100, (0, 0), (1, 1), (1000.0, -2000.0), (1100.0, -1900.0))],
