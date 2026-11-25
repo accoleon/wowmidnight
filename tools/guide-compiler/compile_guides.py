@@ -1333,9 +1333,14 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
 
       1. the row's own entry spawned this map -> kept, untouched, unless rule 6
          names a *different* same-named entry this map spawns as the encounter;
-      2. its entry spawned on another map -> kept: a shared or scripted spawn is
-         a real creature and 170 rows are in that shape, so only a phantom (no
-         `creature` row at all) is treated as stale;
+      2. its entry spawned on another map only -> kept: a shared or scripted spawn
+         is a real creature and 170 rows are in that shape, so only a phantom (no
+         `creature` row at all) is treated as stale - unless a same-named entry
+         this map spawns carries a rule-6 marker (a unique marked one: Zygor's
+         `kill Nalorakk##23576` is the Zul'Aman boss on map 568, the Den's own is
+         246404 with a `ScriptName`), when the row moves to it, is flagged
+         `npc_id_offmap` and keeps Zygor's id as `npc_id_zygor`. With no marked
+         same-named entry here the row is kept as before;
       3. exactly one same-named entry spawned this map -> that entry;
       4. several -> the one whose spawn is nearest the row's own point. The point
          is the disambiguator, and no radius gate applies to a *repoint* the way
@@ -1390,7 +1395,12 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
     own_here = [r for r in rows
                 if cache["spawns"].get(r["npc_id"])
                 and any(m == instance_map for m, _x, _y in cache["spawns"][r["npc_id"]])]
-    scoped = suspects + own_here
+    # An entry spawned only on other maps: kept unless the markers name a same-named
+    # entry this map spawns (rule 2).
+    offmap = [r for r in rows
+              if cache["spawns"].get(r["npc_id"])
+              and not any(m == instance_map for m, _x, _y in cache["spawns"][r["npc_id"]])]
+    scoped = suspects + own_here + offmap
     if not scoped:
         return
 
@@ -1460,6 +1470,17 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
         elif pick is None and len(candidates) > 1:
             r["npc_id_marker_ambiguous"] = True
             stats["dungeon_kill_marker_ambiguous"] += 1
+
+    for r in offmap:
+        entries = cache["names"].get(r["npc_name"].strip().lower(), ())
+        spawned_here = [e for e in entries
+                        if any(m == instance_map for m, _x, _y in cache["spawns"].get(e, ()))]
+        pick = marker_pick(spawned_here)
+        if pick is not None and pick != r["npc_id"]:
+            r["npc_id_zygor"] = r["npc_id"]
+            repoint_first_id(r, pick)
+            r["npc_id_offmap"] = True
+            stats["dungeon_kill_offmap_repointed"] += 1
 
     for r in suspects:
         entries = cache["names"].get(r["npc_name"].strip().lower(), ())
@@ -2361,6 +2382,20 @@ def uimap_world(uimap_index, uimap_id, xpct, ypct, map_id=None):
     return map_id, r0x + rel_x * (r1x - r0x), r0y + rel_y * (r1y - r0y)
 
 
+# A UiMap's assignment on a map can carry a whole-map placeholder rectangle (Region +-1,000,000 yd,
+# e.g. The Necrotic Wake's floors 1667 and 1668): a percentage read against it lands out of reach.
+UIMAP_PLACEHOLDER_SPAN = 20000.0
+
+
+def uimap_placeholder_box(uimap_index, uimap_id, map_id):
+    """True when the UiMap's assignment on `map_id` is absent, empty or a placeholder-sized rectangle."""
+    a = (uimap_index or {}).get("by_uid_map", {}).get((uimap_id, map_id))
+    if not a:
+        return True
+    span_x, span_y = abs(a[7] - a[5]), abs(a[8] - a[6])
+    return not span_x or not span_y or max(span_x, span_y) > UIMAP_PLACEHOLDER_SPAN
+
+
 # A dungeon guide opens with a *descriptive* step, not a place to walk:
 #   `Press _I_ and Queue for Freehold or Enter the Dungeon with your Group
 #    |goto Freehold/0 0.00,0.00 < 1000`                     (BfA shape)
@@ -2579,7 +2614,7 @@ ZYGOR_VERB_ACTIONS = {
 }
 
 
-def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=None):
+def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=None, librover=None, zone_overrides=()):
     """The steps of one Zygor *dungeon* guide body, under its instance map.
 
     Returns (records, guide_row): the step rows (interaction lines with the
@@ -2674,7 +2709,21 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
         pool = on_instance or ids
         if count and ids and not on_instance:
             stats["dungeon_zone_off_instance"] += 1
-        uimap_id = pool[min(floor or 1, len(pool)) - 1] if pool else guide.get("ui_map")
+        # Zygor's floor numbers are LibRover's (`["Den of Nalorakk"] = {[0]=2564, [1]=2514, [2]=2513}`),
+        # not the UiMap id order: resolve through that table (and the manual rows) first and keep the
+        # UiMap only when it is assigned to this instance map with a real rectangle (some floors carry
+        # a +-1,000,000 yd placeholder box, which puts every point millions of yards out); else the
+        # id-order pool decides.
+        by_map = (uimap_index or {}).get("by_map", {}).get(instance_map, ())
+        lr_ui, _how = resolve_zone(zone, floor, guide["guide"], librover, zone_overrides)
+        if lr_ui is not None and lr_ui in by_map and not uimap_placeholder_box(uimap_index, lr_ui, instance_map):
+            uimap_id = lr_ui
+            if count:
+                stats["dungeon_floor_librover"] += 1
+        else:
+            uimap_id = pool[min(floor or 1, len(pool)) - 1] if pool else guide.get("ui_map")
+            if count:
+                stats["dungeon_floor_id_order"] += 1
         return uimap_id, uimap_world(uimap_index, uimap_id, xpct, ypct, instance_map)
 
     for order, lines in blocks:
@@ -2966,7 +3015,8 @@ def coverage_report(db_cmd, records, out_path):
     # The other half of the same defect (`resolve_dungeon_kill_ids`): a kill row
     # whose `##<entry>` this world does not spawn. Named here because the fix is
     # a name in this list too.
-    repointed = [r for r in records if r.get("npc_id_zygor") and not r.get("npc_id_decoy")]
+    repointed = [r for r in records if r.get("npc_id_zygor") and not r.get("npc_id_decoy")
+                 and not r.get("npc_id_offmap")]
     repoint_names = sorted({r["npc_name"] for r in repointed})
     lines.append(f"kill steps repointed off an entry no map spawns: {len(repointed)} step(s), "
                  f"{len(repoint_names)} distinct name(s)"
@@ -2982,6 +3032,13 @@ def coverage_report(db_cmd, records, out_path):
                  f"{len(decoy_names)} distinct name(s)"
                  + (": " + ", ".join(decoy_names[:20]) + (" …" if len(decoy_names) > 20 else "")
                     if decoy_names else ""))
+    # An entry spawned only on another map, repointed to the same-named marked entry this instance map spawns.
+    offmap = [r for r in records if r.get("npc_id_offmap")]
+    offmap_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in offmap})
+    lines.append(f"kill steps repointed off an entry spawned only on another map (npc_id_offmap): {len(offmap)} step(s), "
+                 f"{len(offmap_names)} distinct (name, map)"
+                 + (": " + ", ".join(offmap_names[:20]) + (" …" if len(offmap_names) > 20 else "")
+                    if offmap_names else ""))
     tied = [r for r in records if r.get("npc_id_marker_ambiguous")]
     tied_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in tied})
     lines.append(f"kill steps left on their own entry (same-named spawns on their map, no unique "
@@ -3179,6 +3236,8 @@ def main():
     # a name that is ambiguous in one dungeon carries the same entries in the
     # next, and the spawn and encounter-marker queries are the expensive ones.
     npc_cache = {"names": {}, "spawns": {}, "encounter": {}}
+    dungeon_librover = load_librover(args.client) if args.source != "rxp" else None
+    dungeon_zone_overrides = load_zone_overrides()
 
     def add_dungeon(recs, guide_row, register=True):
         nonlocal guide_count
@@ -3277,7 +3336,8 @@ def main():
         second_dungeon_copies = []
         for title, copies in dungeon_copies.items():
             plan = dungeon_copy_plan(copies, stats)
-            recs, guide_row = parse_zygor_dungeon_steps(plan[0][0], plan[0][1], uimap_index, go_index, stats)
+            recs, guide_row = parse_zygor_dungeon_steps(plan[0][0], plan[0][1], uimap_index, go_index, stats,
+                                                       dungeon_librover, dungeon_zone_overrides)
             if len(plan) > 1 and guide_row:
                 guide_row["faction"] = "Both"       # one bot_dungeon_guide row (its key has no faction)
             add_dungeon(recs, guide_row)
@@ -3293,7 +3353,8 @@ def main():
                     return finish(args, records, guide_count, stats, dungeon_guides, uimap_index)
         # Item 1162: the faction copies that differ are compiled last, so every other row keeps its id.
         for guide, body in second_dungeon_copies:
-            recs, guide_row = parse_zygor_dungeon_steps(guide, body, uimap_index, go_index, stats)
+            recs, guide_row = parse_zygor_dungeon_steps(guide, body, uimap_index, go_index, stats,
+                                                       dungeon_librover, dungeon_zone_overrides)
             for rec in recs:
                 rec["second_faction_copy"] = True
             add_dungeon(recs, guide_row, register=False)
@@ -8296,6 +8357,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f"{stats['dungeon_kill_ambiguous']} left on one because two same-named "
               f"spawns and no point to choose between them, "
               f"{stats['dungeon_kill_no_db']} unchecked")
+        print("dungeon kill ids repointed off an entry spawned only on another map:",
+              f"{stats['dungeon_kill_offmap_repointed']} step(s)")
         print("dungeon kill ids repointed by the encounter markers:",
               f"{stats['dungeon_kill_marker_repointed']} step(s) moved off a same-named "
               f"unscripted decoy on the row's own map, "
@@ -8308,6 +8371,9 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         print("dungeon zone-frame steps read against their instance map:",
               f"{stats['dungeon_zone_off_instance']} step block(s) had no assignment on "
               f"the guide's own instance map and kept the first row")
+        print("dungeon floors taken:",
+              f"{stats['dungeon_floor_librover']} by LibRover's floor table, "
+              f"{stats['dungeon_floor_id_order']} by UiMap id order (no usable LibRover floor on the instance map)")
         print("dungeon pre-instance lead-in blocks dropped:",
               f"{stats['dungeon_lead_in_dropped']} block(s) (the guide's `queue / enter "
               f"the dungeon` instruction and the `|goto <zone> 0,0` placeholder)")
