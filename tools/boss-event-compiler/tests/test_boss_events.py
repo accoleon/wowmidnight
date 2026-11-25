@@ -235,14 +235,225 @@ def test_sql_is_deterministic_and_check_detects_drift(tmp_path):
     assert r.returncode == 0 and "unresolved names: 0" in r.stderr, r.stderr
     first = out.read_bytes()
     text = first.decode()
-    assert text.index("CREATE TABLE IF NOT EXISTS") < text.index("DELETE FROM") < text.index("INSERT INTO")
-    assert "('boss_d',1,9,'victim','src/server/scripts/d.cpp:2')" in text
+    assert text.index("DROP TABLE IF EXISTS `bot_boss_event_cast`;") < text.index("CREATE TABLE `bot_boss_event_cast`") < text.index("INSERT INTO")
+    assert "DELETE FROM" not in text and "IF NOT EXISTS" not in text
+    assert "`site` tinyint unsigned NOT NULL" in text
+    assert "('boss_d',1,9,0,'victim','src/server/scripts/d.cpp:2')" in text
     run("--scripts", str(root), "--sql", str(out))
     assert out.read_bytes() == first
     assert run("--scripts", str(root), "--check", str(out)).returncode == 0
     src.write_text(src.read_text().replace("SPELL_A = 9", "SPELL_A = 10"))
     r = run("--scripts", str(root), "--check", str(out))
     assert r.returncode == 1 and "1 row(s) added, 1 removed" in r.stderr
+
+
+def sites(ex):
+    return {k: v[2] for k, v in ex.rows.items()}
+
+
+def test_helper_calls_are_followed_to_depth_two_cycle_safe(tmp_path):
+    ex = build(tmp_path, {"h.cpp": """
+        enum { EVENT_A = 1, EVENT_B, EVENT_C, EVENT_D, SPELL_1 = 11, SPELL_2, SPELL_3, SPELL_4, SPELL_5, SPELL_6 };
+        struct boss_h : public BossAI
+        {
+            void CastOne()
+            {
+                Unit* tank = me->GetVictim();
+                DoCast(tank, SPELL_1);
+                CastTwo();
+            }
+            void CastTwo() { DoCastSelf(SPELL_2); this->CastThree(); CastOne(); }
+            void CastThree() { DoCastAOE(SPELL_3); CastFour(); }
+            void CastFour() { DoCastAOE(SPELL_4); }
+            void Other() { DoCastSelf(SPELL_5); }
+            void ExecuteEvent(uint32 eventId) override
+            {
+                switch (eventId)
+                {
+                    case EVENT_A: CastOne(); break;
+                    case EVENT_B: helper->Other(); obj.Other(); Ns::Other(); break;
+                    case EVENT_C: this->Other(); DoCastSelf(SPELL_6); break;
+                    case EVENT_D: OutOfClass(); break;
+                }
+            }
+            void OutOfClass();
+        };
+        void boss_h::OutOfClass() { DoCastVictim(SPELL_5); }
+        void AddSC() { RegisterCreatureAI(boss_h); }
+    """})
+    r = rows(ex)
+    # depth 1 = CastOne, depth 2 = CastTwo ; the call CastTwo makes to CastThree is depth 3 and not followed
+    assert {k[2] for k in r if k[1] == 1} == {11, 12}
+    assert r[("boss_h", 1, 11)] == "victim" and r[("boss_h", 1, 12)] == "self"
+    assert ex.rows[("boss_h", 1, 11)][1].endswith("h.cpp:8")
+    assert not [k for k in r if k[1] == 2]  # obj->Other / obj.Other / Ns::Other are not this class's members
+    assert {k[2]: r[k] for k in r if k[1] == 3} == {15: "self", 16: "self"}
+    assert r[("boss_h", 4, 15)] == "victim"  # out-of-class `boss_h::OutOfClass` body
+
+
+def test_member_variable_spells_are_alternatives(tmp_path):
+    ex = build(tmp_path, {"m.cpp": """
+        enum { EVENT_A = 1, EVENT_B, SPELL_X = 50, SPELL_Y, SPELL_Z, SPELL_W };
+        struct boss_m : public BossAI
+        {
+            void Reset() override { _spell = SPELL_X; _other = 0; }
+            void Pick(bool b) { _spell = b ? SPELL_Y : SPELL_Z; this->_spell = SPELL_W; if (_spell == 9) { } _other = _unknown; }
+            void ExecuteEvent(uint32 eventId) override
+            {
+                switch (eventId)
+                {
+                    case EVENT_A: DoCastVictim(_spell); break;
+                    case EVENT_B: DoCastSelf(_other); break;
+                }
+            }
+            uint32 _spell = SPELL_Z;
+            uint32 _other = 0;
+        };
+        void AddSC() { RegisterCreatureAI(boss_m); }
+    """})
+    r = rows(ex)
+    assert {k[2] for k in r if k[1] == 1} == {50, 51, 52, 53}
+    assert set(r.values()) == {"victim"}
+    assert set(sites(ex).values()) == {0}  # one cast call: every alternative shares its site
+    assert not [k for k in r if k[1] == 2]
+    assert [w for _, w in ex.unresolved] == ["spell _unknown"]
+
+
+def test_site_numbers_follow_cast_calls_in_source_order(tmp_path):
+    ex = build(tmp_path, {"s.cpp": """
+        #define SPELL_MODE DUNGEON_MODE(SPELL_C, SPELL_D)
+        enum { EVENT_A = 1, SPELL_A = 20, SPELL_B, SPELL_C, SPELL_D, SPELL_E, SPELL_F };
+        struct boss_s : public BossAI
+        {
+            void Help() { DoCastSelf(SPELL_E); }
+            void ExecuteEvent(uint32 eventId) override
+            {
+                switch (eventId)
+                {
+                    case EVENT_A:
+                        DoCastVictim(SPELL_A);
+                        DoCastAOE(_x ? SPELL_B : SPELL_F);
+                        DoCastSelf(SPELL_MODE);
+                        Help();
+                        DoCastVictim(SPELL_A);
+                        break;
+                }
+            }
+        };
+        void AddSC() { RegisterCreatureAI(boss_s); }
+    """})
+    s = sites(ex)
+    assert s[("boss_s", 1, 20)] == 0 and s[("boss_s", 1, 21)] == 1 and s[("boss_s", 1, 25)] == 1
+    assert s[("boss_s", 1, 22)] == 2 and s[("boss_s", 1, 23)] == 2 and s[("boss_s", 1, 24)] == 3
+    assert ex.rows[("boss_s", 1, 20)][1].endswith("s.cpp:12")  # the first cast of a repeated spell wins
+
+
+POLL = """
+    static constexpr Milliseconds Step = 300ms;
+    static constexpr std::chrono::milliseconds Slow = 5000ms;
+    enum { EVENT_A = 1, EVENT_B, EVENT_C, EVENT_D, EVENT_E, EVENT_F, EVENT_G, EVENT_H, EVENT_I, EVENT_J, EVENT_K,
+           SPELL_1 = 31, SPELL_2, SPELL_3, SPELL_4, SPELL_5, SPELL_6, SPELL_7, SPELL_8, SPELL_9, SPELL_10, SPELL_11 };
+    struct boss_p : public BossAI
+    {
+        void Go() { DoCastSelf(SPELL_7); }
+        void ExecuteEvent(uint32 eventId) override
+        {
+            switch (eventId)
+            {
+                case EVENT_A: DoCastSelf(SPELL_1); events.Repeat(Step); break;
+                case EVENT_B: { DoCastSelf(SPELL_2); events.Repeat(1s); break; }
+                case EVENT_C: DoCastSelf(SPELL_3); events.ScheduleEvent(EVENT_C, Milliseconds(500)); break;
+                case EVENT_D: DoCastSelf(SPELL_4); events.RescheduleEvent(EVENT_D, 250); break;
+                case EVENT_E: DoCastSelf(SPELL_5); events.Repeat(Seconds(1)); break;
+                case EVENT_F: DoCastSelf(SPELL_6); events.Repeat(Slow); break;
+                case EVENT_G: events.Repeat(1s); Go(); break;
+                case EVENT_H:
+                    if (casting) events.Repeat(500ms); else DoCastSelf(SPELL_8);
+                    break;
+                case EVENT_I:
+                    if (a) { DoCastSelf(SPELL_9); }
+                    else
+                    {
+                        events.Repeat(300ms);
+                    }
+                    break;
+                case EVENT_J: DoCastSelf(SPELL_10); events.ScheduleEvent(EVENT_A, 300ms); break;
+                case EVENT_K:
+                    for (int i = 0; i < 2; ++i)
+                        events.Repeat(1s);
+                    DoCastSelf(SPELL_11);
+                    break;
+            }
+        }
+    };
+    void AddSC() { RegisterCreatureAI(boss_p); }
+"""
+
+
+def test_polling_ticks_emit_no_rows(tmp_path):
+    ex = build(tmp_path, {"p.cpp": POLL})
+    ev = sorted({k[1] for k in ex.rows})
+    # A..E and G re-arm themselves at <= 1000 ms at the top level: ticks. F re-arms slowly, H/I/K re-arm under if/else/for,
+    # J re-arms another event.
+    assert ev == [6, 8, 9, 10, 11]
+    assert sorted((k[1], k[2]) for k in ex.polling) == [(1, 31), (2, 32), (3, 33), (4, 34), (5, 35), (7, 37)]
+    assert ex.polling[("boss_p", 7, 37)].endswith("p.cpp:8")  # the helper's cast line
+
+
+def test_coverage_lists_polling_ticks(tmp_path):
+    ex = build(tmp_path, {"p.cpp": POLL})
+    cov = C.coverage(ex)
+    assert "- polling-tick rows dropped: 6" in cov
+    assert "## polling ticks (no rows)" in cov
+    assert "- boss_p event 1 spell 31: src/server/scripts/p.cpp:" in cov
+
+
+def test_helper_switching_on_its_parameter_contributes_only_the_matching_case(tmp_path):
+    ex = build(tmp_path, {"d.cpp": """
+        enum { EVENT_A = 1, EVENT_B, EVENT_C, ACTION_ONE = 1, ACTION_TWO, ACTION_THREE, SPELL_PRE = 60, SPELL_1, SPELL_2, SPELL_3 };
+        struct boss_d : public BossAI
+        {
+            void DoAction(int32 action) override
+            {
+                DoCastSelf(SPELL_PRE);
+                switch (action)
+                {
+                    case ACTION_ONE: DoCastVictim(SPELL_1); break;
+                    case ACTION_TWO:
+                    case ACTION_THREE: DoCastAOE(SPELL_2); break;
+                    default: DoCastSelf(SPELL_3); break;
+                }
+            }
+            void ExecuteEvent(uint32 eventId) override
+            {
+                switch (eventId)
+                {
+                    case EVENT_A: DoAction(ACTION_ONE); break;
+                    case EVENT_B: DoAction(ACTION_THREE); break;
+                    case EVENT_C: DoAction(_computed); break;
+                }
+            }
+        };
+        void AddSC() { RegisterCreatureAI(boss_d); }
+    """})
+    r = rows(ex)
+    assert {k[2] for k in r if k[1] == 1} == {60, 61}
+    assert {k[2] for k in r if k[1] == 2} == {60, 62}  # case A: case B: share one body
+    assert {k[2] for k in r if k[1] == 3} == {60}  # a non-constant argument inlines no case of the switch
+
+
+@pytest.mark.skipif(not os.path.isdir(REAL), reason="trinitycore sources not on this host")
+def test_real_tree_den_of_nalorakk_oracles():
+    ex = C.build(REAL)
+    r = rows(ex)
+    den = "boss_nalorakk_loa_of_war"
+    assert r[(den, 2, 1242860)] == "victim"  # CastEchoingMaul() helper; `echoAI->CastEchoingMaul(tank)` is not followed
+    assert ex.rows[(den, 2, 1242860)][1].endswith("boss_nalorakk_loa_of_war.cpp:336")
+    assert [k for k in r if k[0] == den and k[1] == 1] == []  # EVENT_ENERGY polls every 1 s
+    assert r[("boss_the_hoardmonger", 2, 1234681)] == "self" and r[("boss_the_hoardmonger", 2, 1235125)] == "self"
+    assert r[("boss_the_hoardmonger", 3, 1234021)] == "victim" and r[("boss_the_hoardmonger", 3, 1235129)] == "victim"
+    assert ("boss_the_hoardmonger", 1, 1234233) not in ex.rows
+    assert ("boss_the_hoardmonger", 1, 1234233) in ex.polling
 
 
 @pytest.mark.skipif(not os.path.isdir(REAL), reason="trinitycore sources not on this host")

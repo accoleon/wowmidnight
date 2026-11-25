@@ -94,7 +94,7 @@ def scratch_repo(tmp, clone):
 
 def mutate(repo, sql):
     """Rename the `case EVENT_X:` label that dispatches the first SQL row to an undefined one; return a description."""
-    rows = re.findall(r"^\('([^']*)',(\d+),(\d+),'[^']*','(src/server/scripts/[^']+):(\d+)'\)", Path(repo, sql).read_text(), re.M)
+    rows = re.findall(r"^\('([^']*)',(\d+),(\d+),(?:\d+,)?'[^']*','(src/server/scripts/[^']+):(\d+)'\)", Path(repo, sql).read_text(), re.M)
     for script, event_id, spell, path, line in rows:
         f = Path(repo, path)
         lines = f.read_text().split("\n")
