@@ -1,0 +1,1535 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "numpy>=2,<3"]
+# ///
+"""dungeon-recon - turn the Mythic Dungeon Tools addon's enemy data into reviewed world spawn drafts.
+
+Read-only. The addon (GPL-2, `MythicDungeonTools/Midnight/<Dungeon>.lua`) places every enemy clone in
+texture units of a custom image per sublevel (x about 0..840, y about 0..-555) and has no world
+conversion. This tool fits texture -> world transforms per region from anchors (the dungeon's world
+spawns of the same creature ids, the bosses, `--anchor` points), places each clone, takes z from the
+navmesh (dev-tools/nav-links' reader) and writes SQL drafts for review. See README.md for the region
+design and the error measure.
+
+The Lua parser and the geometry are standard library + numpy; click, plumbum and the navmesh reader
+are imported lazily so tools/tests/dungeon-recon.py runs offline.
+"""
+
+import csv
+import io
+import math
+import re
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+NAVLINKS = ROOT / "dev-tools" / "nav-links"
+DEFAULT_ADDON = Path("/home/accoleon/wowmidnight/client/_retail_/Interface/AddOns/MythicDungeonTools")
+DEFAULT_MMAPS = ROOT / "data" / "mmaps"
+
+MIN_ANCHORS = 4          # an affine has 6 unknowns; 4 points leave 2 residual degrees of freedom
+SPLIT_MIN = 8            # a region is split only into children of at least MIN_ANCHORS each
+SPAWN_SQL = ("SELECT c.guid AS guid, c.id AS id, c.map AS map, c.position_x AS position_x, "
+             "c.position_y AS position_y, c.position_z AS position_z, ct.name AS name "
+             "FROM creature c JOIN creature_template ct ON ct.entry=c.id WHERE c.map=%d")
+
+
+class ReconError(Exception):
+    """A known failure: printed as `dungeon-recon: <reason>`, exit 2."""
+
+
+# ---------------------------------------------------------------------------
+# A small Lua reader: tokenizer, statement parser and evaluator for the subset the addon's
+# dungeon files use (locals, assignments to MDT fields, method calls, table constructors,
+# `L["key"]` lookups and `..` concatenation). Unknown names evaluate to None.
+# ---------------------------------------------------------------------------
+
+_TOKEN_RE = re.compile(r"""
+ (?P<ws>\s+)
+|(?P<lcomment>--\[(?P<leq>=*)\[.*?\](?P=leq)\])
+|(?P<comment>--[^\n]*)
+|(?P<lstr>\[(?P<seq>=*)\[(?P<lbody>.*?)\](?P=seq)\])
+|(?P<num>0[xX][0-9a-fA-F]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)
+|(?P<str>"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*')
+|(?P<name>[A-Za-z_][A-Za-z0-9_]*)
+|(?P<op>\.\.\.|\.\.|==|~=|<=|>=|::|[-+*/%^\#<>=(){}\[\];:,.])
+""", re.S | re.X)
+
+_KEYWORDS = {"and", "break", "do", "else", "elseif", "end", "false", "for", "function", "goto", "if", "in",
+             "local", "nil", "not", "or", "repeat", "return", "then", "true", "until", "while"}
+_ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", '"': '"', "'": "'", "\n": "\n", "a": "\a",
+            "b": "\b", "f": "\f", "v": "\v"}
+
+
+class LuaError(ReconError):
+    pass
+
+
+def lua_tokens(text):
+    out, pos = [], 0
+    while pos < len(text):
+        m = _TOKEN_RE.match(text, pos)
+        if not m:
+            line = text.count("\n", 0, pos) + 1
+            raise LuaError("lua: unexpected character %r at line %d" % (text[pos], line))
+        pos = m.end()
+        kind = m.lastgroup
+        if kind in ("ws", "comment", "lcomment", "leq", "seq"):
+            if m.group("ws") is not None or m.group("comment") is not None or m.group("lcomment") is not None:
+                continue
+        if m.group("lstr") is not None:
+            out.append(("str", m.group("lbody").removeprefix("\n")))
+        elif m.group("num") is not None:
+            s = m.group("num")
+            out.append(("num", int(s, 16) if s[:2].lower() == "0x" else (float(s) if any(c in s for c in ".eE") else int(s))))
+        elif m.group("str") is not None:
+            out.append(("str", _unescape(m.group("str")[1:-1])))
+        elif m.group("name") is not None:
+            s = m.group("name")
+            out.append(("kw" if s in _KEYWORDS else "name", s))
+        elif m.group("op") is not None:
+            out.append(("op", m.group("op")))
+    out.append(("eof", None))
+    return out
+
+
+def _unescape(body):
+    out, i = [], 0
+    while i < len(body):
+        c = body[i]
+        if c == "\\" and i + 1 < len(body):
+            n = body[i + 1]
+            if n.isdigit():
+                digits = re.match(r"\d{1,3}", body[i + 1:]).group(0)
+                out.append(chr(int(digits)))
+                i += 1 + len(digits)
+                continue
+            out.append(_ESCAPES.get(n, n))
+            i += 2
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+_VARARGS = object()
+
+
+class LuaTable(dict):
+    """A Lua table: integer and string keys in one dict, insertion order kept."""
+
+
+class _Localizer:
+    """`L["key"]` -> "key": the addon's locale table, without loading a locale."""
+
+    def get(self, key):
+        return key
+
+
+class _Recorder:
+    """The `MDT` object: records field writes (`MDT.x[i] = v`) and ignores method calls."""
+
+    def __init__(self):
+        self.fields = {}
+
+    def get(self, key):
+        if key == "L":
+            return _Localizer()
+        if key == "AddonName":
+            return "MythicDungeonTools"
+        return self.fields.setdefault(key, LuaTable())
+
+
+class LuaChunk:
+    """Run one addon file's top-level statements; `mdt` collects what it assigned."""
+
+    def __init__(self, text):
+        self.toks = lua_tokens(text)
+        self.i = 0
+        self.mdt = _Recorder()
+        self.env = {"MDT": self.mdt}
+
+    # -- token helpers --
+    def peek(self, k=0):
+        return self.toks[self.i + k]
+
+    def next(self):
+        tok = self.toks[self.i]
+        self.i += 1
+        return tok
+
+    def check(self, kind, value=None):
+        tok = self.toks[self.i]
+        return tok[0] == kind and (value is None or tok[1] == value)
+
+    def accept(self, kind, value=None):
+        if self.check(kind, value):
+            return self.next()
+        return None
+
+    def expect(self, kind, value=None):
+        tok = self.next()
+        if tok[0] != kind or (value is not None and tok[1] != value):
+            raise LuaError("lua: expected %s %s, got %s %r (token %d)" % (kind, value or "", tok[0], tok[1], self.i))
+        return tok
+
+    # -- statements --
+    def run(self):
+        while not self.check("eof"):
+            if self.accept("op", ";"):
+                continue
+            if self.accept("kw", "local"):
+                names = [self.expect("name")[1]]
+                while self.accept("op", ","):
+                    names.append(self.expect("name")[1])
+                values = []
+                if self.accept("op", "="):
+                    values = self.exprlist()
+                for k, name in enumerate(names):
+                    self.env[name] = values[k] if k < len(values) else None
+                continue
+            target = self.prefixexp(statement=True)
+            if target[0] == "call":
+                continue
+            targets = [target]
+            while self.accept("op", ","):
+                targets.append(self.prefixexp(statement=True))
+            self.expect("op", "=")
+            values = self.exprlist()
+            for k, t in enumerate(targets):
+                self.assign(t, values[k] if k < len(values) else None)
+        return self.mdt.fields
+
+    def assign(self, target, value):
+        if target[0] == "var":
+            self.env[target[1]] = value
+        elif target[0] == "index":
+            obj = target[1]
+            if isinstance(obj, (LuaTable, dict)):
+                obj[target[2]] = value
+            # writes into anything else (an unknown global) are dropped
+        else:
+            raise LuaError("lua: cannot assign to %s" % target[0])
+
+    def exprlist(self):
+        values = [self.expr()]
+        while self.accept("op", ","):
+            values.append(self.expr())
+        if values[-1] is _VARARGS:  # the file chunk's `...` is (addon name, addon table)
+            values[-1:] = ["MythicDungeonTools", self.mdt]
+        return values
+
+    # A prefix expression: ("var", name) | ("index", obj, key) | ("call",) | ("value", v)
+    def prefixexp(self, statement=False):
+        tok = self.next()
+        if tok[0] == "name":
+            ref = ("var", tok[1])
+        elif tok == ("op", "("):
+            ref = ("value", self.expr())
+            self.expect("op", ")")
+        else:
+            raise LuaError("lua: unexpected %s %r at token %d" % (tok[0], tok[1], self.i))
+        while True:
+            if self.accept("op", "."):
+                ref = ("index", self.value(ref), self.expect("name")[1])
+            elif self.check("op", "["):
+                self.next()
+                key = self.expr()
+                self.expect("op", "]")
+                ref = ("index", self.value(ref), key)
+            elif self.accept("op", ":"):
+                self.expect("name")
+                self.args()
+                ref = ("call",)
+            elif self.check("op", "(") or self.check("str") or self.check("op", "{"):
+                self.args()
+                ref = ("call",)
+            else:
+                return ref
+
+    def args(self):
+        if self.check("str"):
+            return [self.next()[1]]
+        if self.check("op", "{"):
+            return [self.table()]
+        self.expect("op", "(")
+        values = [] if self.check("op", ")") else self.exprlist()
+        self.expect("op", ")")
+        return values
+
+    def value(self, ref):
+        kind = ref[0]
+        if kind == "var":
+            return self.env.get(ref[1])
+        if kind == "index":
+            obj, key = ref[1], ref[2]
+            if isinstance(obj, (_Localizer, _Recorder)):
+                return obj.get(key)
+            if isinstance(obj, dict):
+                return obj.get(key)
+            return None
+        if kind == "value":
+            return ref[1]
+        return None  # a call's result is unknown
+
+    # -- expressions (precedence: or < and < comparison < .. < +- < */% < unary < ^) --
+    _BINARY = [("or",), ("and",), ("<", ">", "<=", ">=", "~=", "=="), ("..",), ("+", "-"), ("*", "/", "%")]
+
+    def expr(self, level=0):
+        if level == len(self._BINARY):
+            return self.unary()
+        ops = self._BINARY[level]
+        left = self.expr(level + 1)
+        while True:
+            tok = self.peek()
+            if tok[0] in ("op", "kw") and tok[1] in ops:
+                self.next()
+                right = self.expr(level + 1) if tok[1] != ".." else self.expr(level)
+                left = _binary(tok[1], left, right)
+                if tok[1] == "..":
+                    return left
+            else:
+                return left
+
+    def unary(self):
+        if self.accept("op", "-"):
+            v = self.unary()
+            return -v if isinstance(v, (int, float)) else None
+        if self.accept("kw", "not"):
+            v = self.unary()
+            return v is None or v is False
+        if self.accept("op", "#"):
+            v = self.unary()
+            return len(v) if isinstance(v, (str, dict)) else None
+        return self.power()
+
+    def power(self):
+        base = self.simple()
+        if self.accept("op", "^"):
+            exp = self.unary()
+            return base ** exp if isinstance(base, (int, float)) and isinstance(exp, (int, float)) else None
+        return base
+
+    def simple(self):
+        tok = self.peek()
+        if tok[0] in ("num", "str"):
+            self.next()
+            return tok[1]
+        if tok[0] == "kw" and tok[1] in ("nil", "true", "false"):
+            self.next()
+            return {"nil": None, "true": True, "false": False}[tok[1]]
+        if tok == ("op", "..."):
+            self.next()
+            return _VARARGS
+        if tok == ("op", "{"):
+            return self.table()
+        if tok == ("kw", "function"):
+            raise LuaError("lua: function bodies are not supported (token %d)" % self.i)
+        return self.value(self.prefixexp())
+
+    def table(self):
+        self.expect("op", "{")
+        out, n = LuaTable(), 1
+        while not self.check("op", "}"):
+            if self.check("op", "["):
+                self.next()
+                key = self.expr()
+                self.expect("op", "]")
+                self.expect("op", "=")
+                out[key] = self.expr()
+            elif self.check("name") and self.peek(1) == ("op", "="):
+                key = self.next()[1]
+                self.next()
+                out[key] = self.expr()
+            else:
+                out[n] = self.expr()
+                n += 1
+            if not (self.accept("op", ",") or self.accept("op", ";")):
+                break
+        self.expect("op", "}")
+        return out
+
+
+def _binary(op, a, b):
+    num = isinstance(a, (int, float)) and isinstance(b, (int, float))
+    if op == "..":
+        return None if a is None or b is None else _lua_str(a) + _lua_str(b)
+    if op in ("+", "-", "*", "/", "%"):
+        if not num:
+            return None
+        return {"+": a + b, "-": a - b, "*": a * b, "/": a / b if b else math.inf, "%": a % b if b else math.nan}[op]
+    if op == "and":
+        return b if a not in (None, False) else a
+    if op == "or":
+        return a if a not in (None, False) else b
+    if op == "==":
+        return a == b
+    if op == "~=":
+        return a != b
+    if not num and not (isinstance(a, str) and isinstance(b, str)):
+        return None
+    return {"<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b}[op]
+
+
+def _lua_str(v):
+    if isinstance(v, float) and v.is_integer():
+        return str(int(v))
+    return str(v)
+
+
+def parse_lua(text):
+    """The `MDT.<field>` tables one addon file assigns, e.g. {'dungeonEnemies': {161: {...}}}."""
+    return LuaChunk(text).run()
+
+
+# ---------------------------------------------------------------------------
+# The addon's dungeons
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Clone:
+    enemy: int          # the addon's enemy index
+    clone: int          # the addon's clone index (a key, not always contiguous)
+    id: int             # creature entry
+    name: str
+    x: float            # texture units
+    y: float
+    g: int | None       # pack group
+    sublevel: int
+    is_boss: bool
+
+
+@dataclass
+class Dungeon:
+    index: int
+    stem: str
+    name: str
+    sublevels: dict
+    enemies: list
+    clones: list
+    pois: dict = field(default_factory=dict)
+
+    def ids(self):
+        return sorted({c.id for c in self.clones})
+
+
+def _ordered(table):
+    return [table[k] for k in sorted(table, key=lambda k: (not isinstance(k, (int, float)), k))]
+
+
+def dungeon_from_fields(fields, stem):
+    infos = fields.get("mapInfo") or {}
+    if not infos:
+        raise ReconError("%s: no MDT.mapInfo" % stem)
+    index = next(iter(infos))
+    info = infos[index]
+    enemies = (fields.get("dungeonEnemies") or {}).get(index) or LuaTable()
+    clones = []
+    for ei in sorted(k for k in enemies if isinstance(k, (int, float))):
+        e = enemies[ei]
+        cl = e.get("clones") or {}
+        for ci in sorted(k for k in cl if isinstance(k, (int, float))):
+            c = cl[ci]
+            clones.append(Clone(enemy=int(ei), clone=int(ci), id=int(e.get("id") or 0), name=str(e.get("name") or ""),
+                                x=float(c.get("x") or 0.0), y=float(c.get("y") or 0.0),
+                                g=int(c["g"]) if c.get("g") is not None else None,
+                                sublevel=int(c.get("sublevel") or 1), is_boss=bool(e.get("isBoss"))))
+    sub = (fields.get("dungeonSubLevels") or {}).get(index) or {}
+    return Dungeon(index=int(index), stem=stem, name=str(info.get("englishName") or stem),
+                   sublevels={int(k): str(v) for k, v in sub.items() if isinstance(k, (int, float))},
+                   enemies=[(int(k), enemies[k]) for k in sorted(k for k in enemies if isinstance(k, (int, float)))],
+                   clones=clones, pois=(fields.get("mapPOIs") or {}).get(index) or {})
+
+
+def addon_files(addon_dir):
+    base = Path(addon_dir) / "Midnight"
+    if not base.is_dir():
+        raise ReconError("no Midnight/ dungeon files under %s (--addon-dir)" % addon_dir)
+    return sorted(p for p in base.glob("*.lua"))
+
+
+def addon_version(addon_dir):
+    toc = Path(addon_dir) / "MythicDungeonTools.toc"
+    if toc.exists():
+        m = re.search(r"^## Version:\s*(\S+)", toc.read_text("utf-8", "replace"), re.M)
+        if m:
+            return m.group(1)
+    return "unknown"
+
+
+def load_dungeon_file(path):
+    return dungeon_from_fields(parse_lua(Path(path).read_text("utf-8", "replace")), Path(path).stem)
+
+
+def _key(s):
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def find_dungeon(addon_dir, key):
+    """By file stem, englishName or addon index; spacing/punctuation/case are ignored."""
+    files = addon_files(addon_dir)
+    k = _key(key)
+    for p in files:
+        if _key(p.stem) == k:
+            return load_dungeon_file(p)
+    for p in files:
+        d = load_dungeon_file(p)
+        if _key(d.name) == k or str(d.index) == key.strip():
+            return d
+    raise ReconError("no dungeon %r in %s (see `list`)" % (key, Path(addon_dir) / "Midnight"))
+
+
+# ---------------------------------------------------------------------------
+# World spawns
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Spawn:
+    guid: int
+    id: int
+    x: float
+    y: float
+    z: float
+    name: str
+
+
+def parse_spawns(text, map_id):
+    """mysql batch / TSV with a header: guid,id,map,position_x,position_y,position_z,name."""
+    rows = list(csv.DictReader(io.StringIO(text), delimiter="\t", quoting=csv.QUOTE_NONE))
+    need = {"guid", "id", "map", "position_x", "position_y", "position_z"}
+    if rows and not need <= set(rows[0]):
+        raise ReconError("spawns: missing columns %s" % ", ".join(sorted(need - set(rows[0]))))
+    return [Spawn(int(r["guid"]), int(r["id"]), float(r["position_x"]), float(r["position_y"]),
+                  float(r["position_z"]), r.get("name") or "")
+            for r in rows if int(r["map"]) == map_id]
+
+
+def load_spawns(map_id, spawns_tsv, target):
+    if spawns_tsv:
+        return parse_spawns(Path(spawns_tsv).read_text("utf-8", "replace"), map_id)
+    if not target:
+        raise ReconError("world spawns: give --spawns-tsv FILE or --target T")
+    from plumbum import local  # lazy: the offline test never runs a DB query
+
+    cmd = local[str(OBSERVE)][str(target), "db", "--database", "world", SPAWN_SQL % map_id]
+    proc = cmd.popen(stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    out, err = proc.communicate()
+    if proc.returncode != 0:
+        tail = (err or out or b"").decode("utf-8", "replace").strip().splitlines()
+        raise ReconError("observe %s db failed (exit %d): %s" % (target, proc.returncode, tail[-1] if tail else ""))
+    return parse_spawns(out.decode("utf-8", "replace"), map_id)
+
+
+# ---------------------------------------------------------------------------
+# Geometry (numpy, imported lazily)
+# ---------------------------------------------------------------------------
+
+def _np():
+    import numpy
+    return numpy
+
+
+def fit_affine(src, dst):
+    """Least-squares affine (2x3) mapping src (n,2) -> dst (n,2); n >= 3."""
+    np = _np()
+    a = np.hstack([np.asarray(src, float), np.ones((len(src), 1))])
+    m, *_ = np.linalg.lstsq(a, np.asarray(dst, float), rcond=None)
+    return m.T  # 2x3
+
+
+def apply_affine(m, pts):
+    np = _np()
+    p = np.asarray(pts, float).reshape(-1, 2)
+    return p @ m[:, :2].T + m[:, 2]
+
+
+def similarity_from_pairs(s1, s2, w1, w2, reflect):
+    """The similarity (2x3) taking texture s1,s2 to world w1,w2; `reflect` mirrors texture y first."""
+    np = _np()
+    f = np.array([[1.0, 0.0], [0.0, -1.0 if reflect else 1.0]])
+    a1, a2 = f @ np.asarray(s1, float), f @ np.asarray(s2, float)
+    da, dw = complex(*(a2 - a1)), complex(*(np.asarray(w2, float) - np.asarray(w1, float)))
+    if abs(da) < 1e-9:
+        return None
+    r = dw / da
+    lin = np.array([[r.real, -r.imag], [r.imag, r.real]]) @ f
+    t = np.asarray(w1, float) - lin @ np.asarray(s1, float)
+    return np.hstack([lin, t.reshape(2, 1)])
+
+
+def affine_scale(m):
+    np = _np()
+    return math.sqrt(abs(np.linalg.det(m[:, :2])))
+
+
+MIN_SPREAD = 6.0         # texture units: the anchors' spread across their main axis, under which they are a line
+MAX_SKEW = 3.0           # an affine whose axes scale more than this differently is not a picture of a floor
+
+
+def degenerate(src, m):
+    """Why an affine fitted on `src` cannot place points off its anchors, or "" when it can."""
+    np = _np()
+    src = np.asarray(src, float)
+    minor = math.sqrt(max(np.linalg.eigvalsh(np.cov(src.T))[0], 0.0)) if len(src) >= 3 else 0.0
+    if minor < MIN_SPREAD:
+        return "anchors nearly collinear (spread %.1f texture units)" % minor
+    sv = np.linalg.svd(m[:, :2], compute_uv=False)
+    if sv[1] <= 0 or sv[0] / sv[1] > MAX_SKEW:
+        return "affine skewed (axis scales %.2f / %.2f yd per unit)" % (sv[0], sv[1])
+    return ""
+
+
+def loo_errors(src, dst):
+    """Leave-one-out error of an affine fit: for each anchor, the fit on the others, its miss in yd."""
+    np = _np()
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    n = len(src)
+    if n < MIN_ANCHORS:
+        return np.full(n, np.inf)
+    # The hat matrix gives every leave-one-out residual from one fit: r_i / (1 - h_ii).
+    a = np.hstack([src, np.ones((n, 1))])
+    pinv = np.linalg.pinv(a)
+    h = np.einsum("ij,ji->i", a, pinv)
+    resid = dst - a @ (pinv @ dst)
+    denom = np.clip(1.0 - h, 1e-9, None)
+    return np.linalg.norm(resid / denom[:, None], axis=1)
+
+
+# ---------------------------------------------------------------------------
+# Matching clones to world points
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Point:
+    """A world point a clone can be matched to: a spawn, or an `--anchor` (guid None)."""
+
+    id: int
+    x: float
+    y: float
+    z: float | None
+    guid: int | None
+    source: str                      # spawn | anchor
+
+
+@dataclass
+class Anchor:
+    ci: int
+    clone: Clone
+    wx: float
+    wy: float
+    wz: float | None
+    source: str                      # spawn | anchor
+    guid: int | None = None
+    tx: float = 0.0                  # the clone's texture point under its wing's pack shrink (see shrink_point)
+    ty: float = 0.0
+
+
+def assign_nearest(pred, clones, points, gate, anchor_gate=None):
+    """One world point per clone, same creature id: repeatedly take the globally nearest remaining pair.
+
+    An `--anchor` point is the user's statement of a correspondence: it is taken before any spawn and
+    may sit up to `anchor_gate` yd away. Returns {clone position in `clones`: point position in `points`}.
+    """
+    by_id = {}
+    for k, p in enumerate(points):
+        by_id.setdefault(p.id, []).append(k)
+    pairs = []
+    for ci, c in enumerate(clones):
+        if pred[ci] is None:
+            continue
+        for k in by_id.get(c.id, ()):
+            p = points[k]
+            d = math.hypot(pred[ci][0] - p.x, pred[ci][1] - p.y)
+            fixed = p.source == "anchor"
+            if d <= (anchor_gate or gate if fixed else gate):
+                pairs.append((0 if fixed else 1, d, ci, k))
+    pairs.sort()
+    taken_c, taken_p, out = set(), set(), {}
+    for _, _, ci, k in pairs:
+        if ci in taken_c or k in taken_p:
+            continue
+        taken_c.add(ci)
+        taken_p.add(k)
+        out[ci] = k
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Wings: sequential RANSAC. The addon's images are drawn per dungeon, not projected: a wing can be
+# moved, rotated or mirrored against its neighbour on the image. Each wing is the largest texture-
+# contiguous set of clones one similarity explains; it is grown, refitted as an affine, removed, and the
+# search repeats on what is left.
+# ---------------------------------------------------------------------------
+
+WING_GATE = 12.0         # yd: a clone joins a wing when a same-id world point sits this close to its prediction
+WING_MIN = 5             # matched clones for a wing to be kept
+WING_REACH = 60.0        # texture units: a wing grows to clones this close to its members (about 60-90 yd)
+WING_SCALE = 1.6         # a later wing's yd per texture unit stays within this factor of the first wing's
+MEMBER_REACH = 30.0      # texture units: an unmatched clone outside an anchored pack joins a wing this close
+WING_MAX = 12
+WING_OVERLAP = 30.0      # texture units: a candidate wing with most clones this close to an earlier wing is refused
+HYP_ITERS = 2500         # sampled hypotheses per wing search (all pairs when there are fewer)
+HYP_KEEP = 12            # the best hypotheses grown per wing search; the largest grown wing is kept
+HYP_SPAN = (10.0, 250.0)  # texture units between the two clones of a hypothesis
+RARE = 8                 # an id seeds hypotheses only with at most this many free clones and world points
+SCALE_RANGE = (0.2, 10.0)  # yd per texture unit
+AFFINE_MIN = 6           # under this many anchors a wing is a similarity (an affine on 4-5 points tilts)
+
+
+def fit_similarity(src, dst, reflect):
+    """Least-squares similarity (2x3) src -> dst; `reflect` mirrors texture y first."""
+    np = _np()
+    src, dst = np.asarray(src, float), np.asarray(dst, float)
+    z = src[:, 0] + 1j * (-src[:, 1] if reflect else src[:, 1])
+    w = dst[:, 0] + 1j * dst[:, 1]
+    dz = z - z.mean()
+    a = ((w - w.mean()) * dz.conj()).sum() / max((abs(dz) ** 2).sum(), 1e-9)
+    b = w.mean() - a * z.mean()
+    f = np.array([[1.0, 0.0], [0.0, -1.0 if reflect else 1.0]])
+    lin = np.array([[a.real, -a.imag], [a.imag, a.real]]) @ f
+    return np.hstack([lin, np.array([[b.real], [b.imag]])])
+
+
+def _hypotheses(clones, free_c, points, free_p, rng):
+    """The HYP_KEEP best two-pair similarities as (score, transform, reflect, seed clones), best first."""
+    np = _np()
+    fc, fp = sorted(free_c), sorted(free_p)
+    nc, npt, by_id = {}, {}, {}
+    for ci in fc:
+        nc[clones[ci].id] = nc.get(clones[ci].id, 0) + 1
+    for k in fp:
+        npt[points[k].id] = npt.get(points[k].id, 0) + 1
+        by_id.setdefault(points[k].id, []).append(k)
+    pc, pw = [], []
+    for ci in fc:
+        for k in by_id.get(clones[ci].id, ()):
+            pc.append(ci)
+            pw.append(k)
+    cand = [(ci, k) for ci, k in zip(pc, pw)
+            if points[k].source == "anchor" or (nc[clones[ci].id] <= RARE and npt[points[k].id] <= RARE)]
+    if len(cand) < 2:
+        return []
+    tex = np.array([(c.x, c.y) for c in clones], float)
+    world = np.array([(p.x, p.y) for p in points], float)
+    pc, pw = np.array(pc, int), np.array(pw, int)
+    n = len(cand)
+    if n * (n - 1) // 2 <= HYP_ITERS:
+        trials = [(i, j) for i in range(n) for j in range(i + 1, n)]
+    else:
+        trials = [tuple(rng.choice(n, 2, replace=False)) for _ in range(HYP_ITERS)]
+    found = {}
+    for i, j in trials:
+        (ci, k1), (cj, k2) = cand[i], cand[j]
+        if ci == cj or k1 == k2:
+            continue
+        span = math.dist(tex[ci], tex[cj])
+        if not HYP_SPAN[0] <= span <= HYP_SPAN[1]:
+            continue
+        for reflect in (False, True):
+            m = similarity_from_pairs(tex[ci], tex[cj], world[k1], world[k2], reflect)
+            if m is None or not SCALE_RANGE[0] <= affine_scale(m) <= SCALE_RANGE[1]:
+                continue
+            d = np.linalg.norm(tex[pc] @ m[:, :2].T + m[:, 2] - world[pw], axis=1)
+            hit = d <= WING_GATE
+            hits = np.unique(pc[hit])
+            score = min(len(hits), len(np.unique(pw[hit])))
+            key = hits.tobytes()  # hypotheses that explain the same clones are one hypothesis
+            if score >= WING_MIN and (key not in found or score > found[key][0]):
+                found[key] = (score, len(found), m, reflect, (ci, cj))
+    best = sorted(found.values(), key=lambda h: (-h[0], h[1]))
+    return [(h[0], h[2], h[3], h[4]) for h in best[:HYP_KEEP]]
+
+
+def _largest_component(cis, clones):
+    """The largest subset of `cis` connected by texture steps of at most WING_REACH (single link)."""
+    left, best = set(cis), set()
+    while left:
+        comp, todo = set(), [left.pop()]
+        while todo:
+            a = todo.pop()
+            comp.add(a)
+            near = {b for b in left if math.hypot(clones[a].x - clones[b].x, clones[a].y - clones[b].y) <= WING_REACH}
+            left -= near
+            todo.extend(near)
+        if len(comp) > len(best):
+            best = comp
+    return best
+
+
+def _grow(m, reflect, clones, free_c, points, free_p):
+    """Match the free clones under `m`, keep the largest texture-connected set, refit, and repeat with the
+    clones within reach of it until the matched set is stable."""
+    np = _np()
+    fc, fp = sorted(free_c), sorted(free_p)
+    tex = np.array([(clones[ci].x, clones[ci].y) for ci in fc], float).reshape(-1, 2)
+    pool = [points[k] for k in fp]
+    members = {}
+    for _ in range(40):
+        if members:
+            core = np.array([(clones[ci].x, clones[ci].y) for ci in members], float)
+            reach = np.min(np.linalg.norm(tex[:, None, :] - core[None, :, :], axis=2), axis=1) <= WING_REACH
+            cand = [fc[i] for i in np.flatnonzero(reach)]
+        else:
+            cand = fc
+        pred = [tuple(p) for p in apply_affine(m, [(clones[ci].x, clones[ci].y) for ci in cand])]
+        got = assign_nearest(pred, [clones[ci] for ci in cand], pool, WING_GATE, 3 * WING_GATE)
+        keep = _largest_component([cand[i] for i in got], clones)
+        new = {cand[i]: fp[j] for i, j in got.items() if cand[i] in keep}
+        src = [(clones[ci].x, clones[ci].y) for ci in new]
+        dst = [(points[k].x, points[k].y) for k in new.values()]
+        if len(new) >= AFFINE_MIN:
+            m = fit_affine(src, dst)
+        elif len(new) >= 2:
+            m = fit_similarity(src, dst, reflect)
+        if new == members:
+            break
+        members = new
+    return m, members
+
+
+def _overlaps(members, wings, clones):
+    """True when most of a candidate wing lies on an earlier wing's part of the image: a second transform over
+    the same drawn floor is a coincidence of leftover clones and spawns, not a wing."""
+    taken = [clones[ci] for _, prior in wings for ci in prior]
+    if not taken:
+        return False
+    inside = sum(1 for ci in members
+                 if any(math.hypot(clones[ci].x - t.x, clones[ci].y - t.y) <= WING_OVERLAP for t in taken))
+    return inside * 2 > len(members)
+
+
+def find_wings(clones, usable, points, seed=1):
+    """[(transform, {clone index: point index})] for the clones in `usable`, largest first."""
+    np = _np()
+    rng = np.random.default_rng(seed)
+    free_c, free_p = set(usable), set(range(len(points)))
+    wings = []
+    while len(wings) < WING_MAX:
+        best = None
+        for _, m, reflect, _seeds in _hypotheses(clones, free_c, points, free_p, rng):
+            m, members = _grow(m, reflect, clones, free_c, points, free_p)
+            if len(members) < WING_MIN:
+                continue
+            src = [(clones[ci].x, clones[ci].y) for ci in members]
+            dst = [(points[k].x, points[k].y) for k in members.values()]
+            fit = fit_affine(src, dst)
+            if degenerate(src, fit) or _overlaps(members, wings, clones):
+                continue
+            # one image is drawn at about one scale: a wing far off the first wing's is a coincidence
+            if wings and not 1 / WING_SCALE <= affine_scale(fit) / affine_scale(wings[0][0]) <= WING_SCALE:
+                continue
+            rank = (len(members), -float(np.median(loo_errors(src, dst))))
+            if best is None or rank > best[0]:
+                best = (rank, m, members)
+        if best is None:
+            break
+        wings.append(best[1:])
+        free_c -= set(best[2])
+        free_p -= set(best[2].values())
+    return wings
+
+
+def wing_membership(clones, wings):
+    """Clone index -> wing. A matched clone is in its wing; another takes its pack's (g) majority wing,
+    else the wing of the nearest matched clone on its sublevel within MEMBER_REACH texture units."""
+    owner = {ci: w for w, (_, members) in enumerate(wings) for ci in members}
+    votes = {}
+    for ci, w in owner.items():
+        c = clones[ci]
+        if c.g is not None:
+            key = (c.sublevel, c.g)
+            votes.setdefault(key, {})
+            votes[key][w] = votes[key].get(w, 0) + 1
+    matched = list(owner)
+    out = dict(owner)
+    for ci, c in enumerate(clones):
+        if ci in owner:
+            continue
+        v = votes.get((c.sublevel, c.g)) if c.g is not None else None
+        if v:
+            out[ci] = max(sorted(v), key=lambda w: v[w])
+            continue
+        near = [(math.hypot(c.x - clones[k].x, c.y - clones[k].y), k) for k in matched
+                if clones[k].sublevel == c.sublevel]
+        if near:
+            d, k = min(near)
+            if d <= MEMBER_REACH:
+                out[ci] = owner[k]
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Pack shrink. The addon draws a pack's clones apart so their portraits do not overlap; the pack's
+# centre is where the pack stands, the spread is partly drawing. A clone's texture point is pulled toward
+# its pack's centroid by the wing's factor s before the affine: t' = c_g + s (t - c_g). s is the grid
+# value with the lowest leave-one-out median over the wing's anchors (1 = no shrink).
+# ---------------------------------------------------------------------------
+
+SHRINK_GRID = (1.0, 0.9, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3)
+
+
+def pack_centroids(clones):
+    acc = {}
+    for c in clones:
+        if c.g is not None:
+            acc.setdefault((c.sublevel, c.g), []).append((c.x, c.y))
+    return {k: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for k, v in acc.items()}
+
+
+def shrink_point(c, s, cents):
+    cent = cents.get((c.sublevel, c.g)) if c.g is not None else None
+    if cent is None:
+        return (c.x, c.y)
+    return (cent[0] + s * (c.x - cent[0]), cent[1] + s * (c.y - cent[1]))
+
+
+def fit_shrink(anchors, cents):
+    np = _np()
+    if len(anchors) < MIN_ANCHORS:
+        return 1.0
+    dst = [(a.wx, a.wy) for a in anchors]
+    best = (math.inf, 1.0)
+    for s in SHRINK_GRID:
+        src = [shrink_point(a.clone, s, cents) for a in anchors]
+        err = float(np.median(loo_errors(src, dst)))
+        if err < best[0] - 1e-9:
+            best = (err, s)
+    return best[1]
+
+
+# ---------------------------------------------------------------------------
+# Regions: within a wing, a k-d tree over texture space, one affine per leaf
+# ---------------------------------------------------------------------------
+
+CHILD_MIN = 6            # a split keeps at least this many anchors on each side
+SPLIT_GAIN = 0.85        # a split is kept only when it cuts the leave-one-out median by 15 % or more
+SPLIT_QUANTILES = (0.3, 0.4, 0.5, 0.6, 0.7)
+
+
+@dataclass
+class Node:
+    wing: int
+    sublevel: int
+    anchors: list                    # Anchor
+    box: list                        # [xmin, xmax, ymin, ymax] in texture units (inf = open)
+    m: object = None                 # 2x3 affine, None under MIN_ANCHORS
+    loo: object = None               # per-anchor leave-one-out error, yd
+    axis: int | None = None          # split: 0 = texture x, 1 = texture y
+    cut: float | None = None
+    lo: object = None
+    hi: object = None
+    name: str = ""
+    ok: bool = False
+    reason: str = ""
+
+    def leaf(self):
+        return self.axis is None
+
+    def median(self):
+        np = _np()
+        return float(np.median(self.loo)) if self.loo is not None and len(self.loo) else math.inf
+
+    def worst(self):
+        return float(max(self.loo)) if self.loo is not None and len(self.loo) else math.inf
+
+
+def _fit_node(node):
+    src = [(a.tx, a.ty) for a in node.anchors]
+    dst = [(a.wx, a.wy) for a in node.anchors]
+    if len(src) >= MIN_ANCHORS:
+        node.m = fit_affine(src, dst)
+        node.loo = loo_errors(src, dst)
+    return node
+
+
+def _split_score(anchors, axis, cut):
+    lo = [a for a in anchors if (a.tx, a.ty)[axis] < cut]
+    hi = [a for a in anchors if (a.tx, a.ty)[axis] >= cut]
+    if len(lo) < CHILD_MIN or len(hi) < CHILD_MIN:
+        return math.inf
+    np = _np()
+    errs = np.concatenate([loo_errors([(a.tx, a.ty) for a in part], [(a.wx, a.wy) for a in part])
+                           for part in (lo, hi)])
+    return float(np.median(errs))
+
+
+def build_tree(anchors, wing, sublevel, box=None):
+    """Fit the region, then split it at the axis-aligned cut (texture x or y, at an anchor quantile) that
+    lowers the pooled leave-one-out median the most, while that gains at least 15 %."""
+    np = _np()
+    node = _fit_node(Node(wing=wing, sublevel=sublevel, anchors=anchors,
+                          box=box or [-math.inf, math.inf, -math.inf, math.inf]))
+    if len(anchors) < 2 * CHILD_MIN or node.m is None:
+        return node
+    best = (math.inf, None, None)
+    for axis in (0, 1):
+        vals = np.array([(a.tx, a.ty)[axis] for a in anchors])
+        for q in SPLIT_QUANTILES:
+            cut = float(np.quantile(vals, q))
+            score = _split_score(anchors, axis, cut)
+            if score < best[0]:
+                best = (score, axis, cut)
+    score, axis, cut = best
+    if axis is None or score > node.median() * SPLIT_GAIN:
+        return node
+    node.axis, node.cut = axis, cut
+    lo_box, hi_box = list(node.box), list(node.box)
+    lo_box[2 * axis + 1] = cut
+    hi_box[2 * axis] = cut
+    node.lo = build_tree([a for a in anchors if (a.tx, a.ty)[axis] < cut], wing, sublevel, lo_box)
+    node.hi = build_tree([a for a in anchors if (a.tx, a.ty)[axis] >= cut], wing, sublevel, hi_box)
+    return node
+
+
+def leaves(node):
+    if node.leaf():
+        return [node]
+    return leaves(node.lo) + leaves(node.hi)
+
+
+def descend(node, x, y):
+    """The leaf containing texture (x, y), and the deepest node on the way that has a transform."""
+    fitted = node if node.m is not None else None
+    while not node.leaf():
+        node = node.lo if (x, y)[node.axis] < node.cut else node.hi
+        if node.m is not None:
+            fitted = node
+    return node, fitted
+
+
+# ---------------------------------------------------------------------------
+# Calibration
+# ---------------------------------------------------------------------------
+
+@dataclass
+class ExtraAnchor:
+    id: int
+    x: float
+    y: float
+    z: float | None
+
+
+@dataclass
+class Calibration:
+    dungeon: Dungeon
+    map_id: int
+    max_error: float
+    roots: list                      # one region tree per wing
+    owner: dict                      # clone index -> wing
+    regions: list                    # every leaf, named R1..Rn
+    matched: dict                    # clone index -> Anchor
+    shrink: list                     # per wing: the pack shrink factor (1 = the addon's drawing as is)
+    cents: dict                      # (sublevel, g) -> the pack's texture centroid
+    notes: list = field(default_factory=list)
+
+
+def parse_anchor(text):
+    """`id:x,y,z` or `id:x,y` (z unknown)."""
+    m = re.fullmatch(r"\s*(\d+)\s*:\s*([-+0-9.eE]+)\s*,\s*([-+0-9.eE]+)\s*(?:,\s*([-+0-9.eE]+)\s*)?", text)
+    if not m:
+        raise ReconError("--anchor %r: expected id:x,y,z or id:x,y" % text)
+    return ExtraAnchor(int(m.group(1)), float(m.group(2)), float(m.group(3)),
+                       float(m.group(4)) if m.group(4) is not None else None)
+
+
+def world_points(spawns, extra):
+    return ([Point(e.id, e.x, e.y, e.z, None, "anchor") for e in extra]
+            + [Point(s.id, s.x, s.y, s.z, s.guid, "spawn") for s in spawns])
+
+
+def calibrate(dungeon, map_id, spawns, extra=(), max_error=5.0, hide_ids=()):
+    """Wings, then one region tree per wing. `hide_ids` takes those ids out of every anchor source (validate)."""
+    hide = set(hide_ids)
+    clones = dungeon.clones
+    points = world_points([s for s in spawns if s.id not in hide], [e for e in extra if e.id not in hide])
+    usable = [ci for ci, c in enumerate(clones) if c.id not in hide]
+    wings = []
+    for sub in sorted({c.sublevel for c in clones}):
+        wings += find_wings(clones, [ci for ci in usable if clones[ci].sublevel == sub], points)
+    owner = wing_membership(clones, wings)
+    # one more pass per wing: its other member clones against the world points no wing has taken
+    used = {k for _, members in wings for k in members.values()}
+    free_p = [k for k in range(len(points)) if k not in used]
+    for w, (m, members) in enumerate(wings):
+        rest = [ci for ci in usable if owner.get(ci) == w and ci not in members]
+        pred = [tuple(p) for p in apply_affine(m, [(clones[ci].x, clones[ci].y) for ci in rest])] if rest else []
+        got = assign_nearest(pred, [clones[ci] for ci in rest], [points[k] for k in free_p], WING_GATE, 3 * WING_GATE)
+        for i, j in got.items():
+            members[rest[i]] = free_p[j]
+        free_p = [k for k in free_p if k not in set(members.values())]
+    matched, roots, shrink = {}, [], []
+    cents = pack_centroids(clones)
+    for w, (m, members) in enumerate(wings):
+        anchors = []
+        for ci, k in sorted(members.items()):
+            p = points[k]
+            matched[ci] = Anchor(ci, clones[ci], p.x, p.y, p.z, p.source, p.guid)
+            anchors.append(matched[ci])
+        shrink.append(fit_shrink(anchors, cents))
+        for a in anchors:
+            a.tx, a.ty = shrink_point(a.clone, shrink[w], cents)
+        roots.append(build_tree(anchors, w, clones[next(iter(members))].sublevel))
+    regions = []
+    for root in roots:
+        for leaf in leaves(root):
+            leaf.name = "R%d" % (len(regions) + 1)
+            n = len(leaf.anchors)
+            if n < MIN_ANCHORS or leaf.loo is None:
+                leaf.ok, leaf.reason = False, "%d anchors (< %d)" % (n, MIN_ANCHORS)
+            elif degenerate([(a.tx, a.ty) for a in leaf.anchors], leaf.m):
+                leaf.ok, leaf.reason = False, degenerate([(a.tx, a.ty) for a in leaf.anchors], leaf.m)
+            elif leaf.median() > max_error:
+                leaf.ok, leaf.reason = False, "leave-one-out median %.1f yd > %g" % (leaf.median(), max_error)
+            else:
+                leaf.ok, leaf.reason = True, ""
+            regions.append(leaf)
+    notes = []
+    if not wings:
+        notes.append("no wing: fewer than %d clones match world points of their creature id under one transform"
+                     % WING_MIN)
+    return Calibration(dungeon, map_id, max_error, roots, owner, regions, matched, shrink, cents, notes)
+
+
+# ---------------------------------------------------------------------------
+# Placement and z
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Placement:
+    ci: int
+    clone: Clone
+    region: Node | None
+    x: float | None
+    y: float | None
+    z: float | None
+    zref: float | None
+    status: str                      # ok | over_error | no_region | no_mesh
+    spawn_guid: int | None = None    # the spawn this clone was matched to, when it is an anchor
+
+
+class NavZ:
+    """The navmesh layer at (x, y) whose height is nearest a reference z (dev-tools/nav-links' reader)."""
+
+    def __init__(self, mmaps, map_id):
+        sys.path.insert(0, str(NAVLINKS))
+        from navlinks import mesh  # lazy: the reader is only needed for z
+
+        self.mod = mesh
+        try:
+            self.mesh = mesh.MapMesh(str(mmaps), map_id)
+        except FileNotFoundError:
+            self.mesh = None
+
+    def height(self, x, y, zref):
+        if self.mesh is None:
+            return None
+        hit = self.mesh.anchor((x, y, zref), tolerance=1e9, z_known=True)
+        if hit is None:
+            return None
+        tile = self.mesh.tile(hit.tile.x, hit.tile.y)
+        pts = [tile.verts[i] for i in tile.polys[hit.poly_index][0]]
+        rc = self.mod.world_to_recast((x, y, zref))
+        h = self.mod._surface_height(rc[0], rc[2], pts)
+        return h if h is not None else sum(p[1] for p in pts) / len(pts)
+
+
+def reference_z(region, x, y, k=3):
+    """The median z of the region's k anchors nearest (x, y) in world space that carry a z."""
+    np = _np()
+    zs = sorted(((a.wx - x) ** 2 + (a.wy - y) ** 2, a.wz) for a in region.anchors if a.wz is not None)
+    return float(np.median([z for _, z in zs[:k]])) if zs else None
+
+
+def place(cal, nav=None, ids=None):
+    out = []
+    for ci, c in enumerate(cal.dungeon.clones):
+        if ids is not None and c.id not in ids:
+            continue
+        root = cal.roots[cal.owner[ci]] if ci in cal.owner else None
+        matched = cal.matched.get(ci)
+        guid = matched.guid if matched is not None else None
+        tx, ty = shrink_point(c, cal.shrink[cal.owner[ci]], cal.cents) if root is not None else (c.x, c.y)
+        leaf, fitted = descend(root, tx, ty) if root is not None else (None, None)
+        if fitted is None:
+            out.append(Placement(ci, c, leaf, None, None, None, None, "no_region", guid))
+            continue
+        x, y = (float(v) for v in apply_affine(fitted.m, [(tx, ty)])[0])
+        zref = reference_z(leaf, x, y)
+        if zref is None:
+            zref = reference_z(root, x, y)
+        z = nav.height(x, y, zref) if nav is not None and zref is not None else None
+        if not leaf.ok:
+            status = "over_error"
+        elif z is None:
+            status = "no_mesh"
+        else:
+            status = "ok"
+        out.append(Placement(ci, c, leaf, x, y, z, zref, status, guid))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# Validation: hide one id, calibrate on the rest, place its clones, compare with its real spawns
+# ---------------------------------------------------------------------------
+
+VALIDATE_GATE = 50.0     # yd: a placed clone farther than this from every free real spawn of its id is unpaired
+
+
+@dataclass
+class IdCheck:
+    id: int
+    name: str
+    clones: int
+    spawns: int
+    errors: list                     # yd, clones placed in an ok region and paired with a spawn
+    all_errors: list                 # yd, every paired clone whatever its region's error
+    unplaced: int                    # clones whose region is over --max-error or has too few anchors
+    unpaired: int                    # clones with no real spawn within VALIDATE_GATE
+
+
+def validate(dungeon, map_id, spawns, extra=(), max_error=5.0):
+    by_id = {}
+    for s in spawns:
+        by_id.setdefault(s.id, []).append(s)
+    out = []
+    for i in dungeon.ids():
+        real = by_id.get(i)
+        if not real:
+            continue
+        cal = calibrate(dungeon, map_id, spawns, extra, max_error, hide_ids=[i])
+        idx = [ci for ci, c in enumerate(dungeon.clones) if c.id == i]
+        placed = {p.ci: p for p in place(cal, None, {i})}
+        have = [ci for ci in idx if placed[ci].x is not None]
+        pairs = assign_nearest([(placed[ci].x, placed[ci].y) for ci in have], [dungeon.clones[ci] for ci in have],
+                               world_points(real, []), VALIDATE_GATE)
+        errors, all_errors = [], []
+        for k, sk in pairs.items():
+            p = placed[have[k]]
+            d = math.hypot(p.x - real[sk].x, p.y - real[sk].y)
+            all_errors.append(d)
+            if p.status != "over_error":
+                errors.append(d)
+        unplaced = sum(1 for ci in idx if placed[ci].status in ("over_error", "no_region"))
+        out.append(IdCheck(i, dungeon.clones[idx[0]].name, len(idx), len(real), errors, all_errors, unplaced,
+                           len(idx) - len(pairs)))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# SQL drafts
+# ---------------------------------------------------------------------------
+
+CREATURE_COLUMNS = ("`guid`,`id`,`map`,`zoneId`,`areaId`,`spawnDifficulties`,`phaseUseFlags`,`PhaseId`,`PhaseGroup`,"
+                    "`terrainSwapMap`,`modelid`,`equipment_id`,`position_x`,`position_y`,`position_z`,`orientation`,"
+                    "`spawntimesecs`,`wander_distance`,`currentwaypoint`,`MovementType`,`VerifiedBuild`")
+DRAFT_DIFFICULTIES = "1,2,8,23,205"
+
+
+def clone_label(p):
+    c = p.clone
+    return "%s: addon enemy %d clone %d pack %s" % (c.name, c.enemy, c.clone, c.g if c.g is not None else "-")
+
+
+def draft_row(k, p, map_id):
+    z = "%.2f" % p.z if p.z is not None else "NULL"
+    return ("(@CGUID+%d,%d,%d,0,0,'%s',0,0,0,-1,0,0,%.2f,%.2f,%s,0,7200,0,0,0,0)"
+            % (k, p.clone.id, map_id, DRAFT_DIFFICULTIES, p.x, p.y, z))
+
+
+def render_drafts(cal, places, addon_ver):
+    """(creature.sql, skipped.sql) text. Only `ok` placements become rows; the rest are commented out."""
+    d, map_id = cal.dungeon, cal.map_id
+    good = [p for p in places if p.status == "ok"]
+    bad = [p for p in places if p.status != "ok"]
+    head = ["-- %s (map %d): creature spawn drafts from Mythic Dungeon Tools %s (Midnight/%s.lua, GPL-2),"
+            % (d.name, map_id, addon_ver, d.stem),
+            "-- placed by tools/dungeon-recon (texture -> world affine per region; z = the navmesh layer nearest the",
+            "-- region's anchors' z)."]
+    lines = head + ["-- A draft for review: zoneId/areaId 0, orientation 0 and spawnDifficulties '%s' are placeholders."
+                    % DRAFT_DIFFICULTIES,
+                    "-- @CGUID is 0 on purpose: allocate a guid range before applying.",
+                    "SET @CGUID := 0;"]
+    if good:
+        lines.append("DELETE FROM `creature` WHERE `guid` BETWEEN @CGUID+0 AND @CGUID+%d;" % (len(good) - 1))
+        lines.append("INSERT INTO `creature` (%s) VALUES" % CREATURE_COLUMNS)
+        for k, p in enumerate(good):
+            sep = "," if k < len(good) - 1 else ";"
+            note = "%s, region %s error %.1f yd" % (clone_label(p), p.region.name, p.region.median())
+            if p.spawn_guid is not None:
+                note += ", matched to existing spawn guid %d" % p.spawn_guid
+            lines.append("%s%s -- %s" % (draft_row(k, p, map_id), sep, note))
+    else:
+        lines.append("-- no clone placed")
+    skipped = head + ["-- Skipped: region over --max-error %g yd, too few anchors, or no navmesh z. Every row is"
+                      % cal.max_error,
+                      "-- commented out; its coordinates are the nearest fit's guess."]
+    for k, p in enumerate(bad):
+        if p.x is None:
+            skipped.append("-- %s: %s, no transform" % (clone_label(p), p.status))
+            continue
+        why = p.status if p.region.ok else "%s (%s)" % (p.status, p.region.reason)
+        skipped.append("-- %s -- %s, region %s error %s yd, %s"
+                       % (draft_row(k, p, map_id), clone_label(p), p.region.name, _f(p.region.median()), why))
+    return "\n".join(lines) + "\n", "\n".join(skipped) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# Text output
+# ---------------------------------------------------------------------------
+
+def table(rows, header):
+    rows = [[str(v) for v in r] for r in rows]
+    widths = [max(len(r[k]) for r in [list(header)] + rows) for k in range(len(header))]
+    return "\n".join("  ".join(v.ljust(w) for v, w in zip(r, widths)).rstrip() for r in [list(header)] + rows)
+
+
+def _f(v, nd=1):
+    return "-" if v is None or (isinstance(v, float) and not math.isfinite(v)) else ("%.*f" % (nd, v))
+
+
+def _box(node):
+    def side(lo, hi):
+        if math.isinf(lo) and math.isinf(hi):
+            return "all"
+        if math.isinf(lo):
+            return "<%g" % round(hi, 1)
+        if math.isinf(hi):
+            return ">=%g" % round(lo, 1)
+        return "%g..%g" % (round(lo, 1), round(hi, 1))
+    return "x %s, y %s" % (side(node.box[0], node.box[1]), side(node.box[2], node.box[3]))
+
+
+def percentile(values, q):
+    np = _np()
+    return float(np.percentile(values, q)) if len(values) else math.nan
+
+
+def region_counts(cal):
+    """Leaf name -> the number of clones that fall in it."""
+    out = {}
+    for ci, c in enumerate(cal.dungeon.clones):
+        if ci not in cal.owner:
+            continue
+        tx, ty = shrink_point(c, cal.shrink[cal.owner[ci]], cal.cents)
+        leaf, _ = descend(cal.roots[cal.owner[ci]], tx, ty)
+        out[leaf.name] = out.get(leaf.name, 0) + 1
+    return out
+
+
+def calibration_report(cal):
+    d = cal.dungeon
+    n_anchor = sum(1 for a in cal.matched.values() if a.source == "anchor")
+    lines = ["%s (addon %d, map %d): %d clones, %d matched to world points (%d --anchor), %d wing(s), "
+             "max-error %g yd" % (d.name, d.index, cal.map_id, len(d.clones), len(cal.matched), n_anchor,
+                                  len(cal.roots), cal.max_error)]
+    counts = region_counts(cal)
+    rows = [(r.name, "W%d" % (r.wing + 1), "%g" % cal.shrink[r.wing], len(r.anchors), counts.get(r.name, 0),
+             _f(r.median()), _f(r.worst()), _box(r), "ok" if r.ok else "no: " + r.reason) for r in cal.regions]
+    if rows:
+        lines.append(table(rows, ("region", "wing", "shrink", "anchors", "clones", "loo_median_yd", "loo_max_yd",
+                                  "texture_box", "places")))
+    outside = len(d.clones) - len(cal.owner)
+    if outside:
+        lines.append("no region: %d clones (no matched clone within %g texture units, no pack in a wing)"
+                     % (outside, MEMBER_REACH))
+    lines += cal.notes
+    return "\n".join(lines)
+
+
+def placement_rows(places):
+    rows = []
+    for p in places:
+        c = p.clone
+        rows.append(("%d.%d" % (c.enemy, c.clone), c.id, c.name, c.g if c.g is not None else "-",
+                     p.region.name if p.region is not None and p.x is not None else "-",
+                     _f(p.region.median()) if p.region is not None and p.x is not None else "-",
+                     _f(p.x, 2), _f(p.y, 2), _f(p.z, 2), p.status))
+    return table(rows, ("clone", "id", "name", "pack", "region", "region_err_yd", "x", "y", "z", "status"))
+
+
+def placement_summary(places):
+    by_id = {}
+    for p in places:
+        by_id.setdefault((p.clone.id, p.clone.name), []).append(p)
+    rows = []
+    for (i, name), ps in sorted(by_id.items()):
+        st = {}
+        for p in ps:
+            st[p.status] = st.get(p.status, 0) + 1
+        regions = sorted({p.region.name for p in ps if p.region is not None and p.x is not None}, key=lambda r: int(r[1:]))
+        rows.append((i, name, len(ps), st.get("ok", 0), st.get("over_error", 0), st.get("no_mesh", 0),
+                     st.get("no_region", 0), ",".join(regions) or "-"))
+    return table(rows, ("id", "name", "clones", "ok", "over_error", "no_mesh", "no_region", "regions"))
+
+
+def validate_report(dungeon, map_id, checks, max_error):
+    if not checks:
+        return "%s (map %d): no addon creature id has a world spawn on this map; nothing to validate" % (dungeon.name,
+                                                                                                         map_id)
+    np = _np()
+    rows = []
+    for k in checks:
+        rows.append((k.id, k.name, k.clones, k.spawns, len(k.all_errors), len(k.errors),
+                     _f(float(np.median(k.errors))) if k.errors else "-", _f(max(k.errors)) if k.errors else "-",
+                     _f(float(np.median(k.all_errors))) if k.all_errors else "-", k.unplaced, k.unpaired))
+    placed = [e for k in checks for e in k.errors]
+    paired = [e for k in checks for e in k.all_errors]
+    clones = sum(k.clones for k in checks)
+    lines = [table(rows, ("id", "name", "clones", "spawns", "paired", "placed", "median_yd", "max_yd", "all_median_yd",
+                          "unplaced", "unpaired")),
+             "%s (map %d), %d ids, %d clones, max-error %g yd:" % (dungeon.name, map_id, len(checks), clones, max_error),
+             "  placed (region within max-error): n=%d median %s p90 %s yd"
+             % (len(placed), _f(float(np.median(placed)) if placed else None), _f(percentile(placed, 90))),
+             "  every paired clone (any region):   n=%d median %s p90 %s yd"
+             % (len(paired), _f(float(np.median(paired)) if paired else None), _f(percentile(paired, 90)))]
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def main():
+    import click  # lazy: the offline test imports this file without click
+
+    def common(f):
+        f = click.option("--max-error", type=float, default=5.0, show_default=True,
+                         help="yd: a region whose leave-one-out median exceeds this places nothing")(f)
+        f = click.option("--anchor", "anchors", multiple=True, metavar="ID:X,Y[,Z]",
+                         help="a known world point of a creature id (repeatable)")(f)
+        f = click.option("--target", help="read world spawns from this stack (tools/observe/observe T db, SELECT)")(f)
+        f = click.option("--spawns-tsv", type=click.Path(exists=True, dir_okay=False),
+                         help="world spawns: TSV with guid,id,map,position_x,position_y,position_z,name")(f)
+        f = click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")(f)
+        f = click.argument("dungeon")(f)
+        return f
+
+    addon_opt = click.option("--addon-dir", type=click.Path(file_okay=False), default=str(DEFAULT_ADDON),
+                             show_default=True, help="the MythicDungeonTools addon directory")
+    mmaps_opt = click.option("--mmaps", type=click.Path(file_okay=False), default=str(DEFAULT_MMAPS),
+                             show_default=True, help="mmap directory for z (dev-tools/nav-links' reader)")
+
+    def setup(addon_dir, dungeon, map_id, spawns_tsv, target, anchors):
+        d = find_dungeon(addon_dir, dungeon)
+        spawns = load_spawns(map_id, spawns_tsv, target)
+        return d, spawns, [parse_anchor(a) for a in anchors]
+
+    def navz(mmaps, map_id):
+        nav = NavZ(mmaps, map_id)
+        if nav.mesh is None:
+            click.echo("dungeon-recon: no mmap tiles for map %d under %s: every z is no_mesh" % (map_id, mmaps),
+                       err=True)
+        return nav
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """dungeon-recon - Mythic Dungeon Tools enemy clones -> reviewed world spawn drafts (read-only)."""
+
+    @cli.command("list")
+    @addon_opt
+    def list_cmd(addon_dir):
+        """Dungeons in the installed addon."""
+        rows = []
+        for p in addon_files(addon_dir):
+            d = load_dungeon_file(p)
+            rows.append((d.index, d.stem, d.name, len(d.sublevels), len(d.enemies), len(d.clones)))
+        click.echo("Mythic Dungeon Tools %s, %s" % (addon_version(addon_dir), Path(addon_dir) / "Midnight"))
+        click.echo(table(rows, ("index", "dungeon", "englishName", "sublevels", "enemies", "clones")))
+
+    @cli.command()
+    @common
+    @addon_opt
+    def enemies(dungeon, map_id, spawns_tsv, target, anchors, max_error, addon_dir):
+        """Per creature id: clones, packs, world spawns; and the ids with none."""
+        d, spawns, _ = setup(addon_dir, dungeon, map_id, spawns_tsv, target, anchors)
+        count = {}
+        for s in spawns:
+            count[s.id] = count.get(s.id, 0) + 1
+        rows, missing = [], []
+        for ei, e in d.enemies:
+            i = int(e.get("id") or 0)
+            cl = [c for c in d.clones if c.enemy == ei]
+            packs = {c.g for c in cl if c.g is not None}
+            rows.append((ei, i, e.get("name") or "", "boss" if e.get("isBoss") else "", len(cl), len(packs),
+                         count.get(i, 0)))
+            if not count.get(i):
+                missing.append((i, e.get("name") or ""))
+        click.echo("%s (addon %d, map %d): %d enemies, %d clones, %d world spawns on the map"
+                   % (d.name, d.index, map_id, len(d.enemies), len(d.clones), len(spawns)))
+        click.echo(table(rows, ("enemy", "id", "name", "boss", "clones", "packs", "world_spawns")))
+        click.echo("no world spawn: %d ids" % len(missing))
+        for i, name in missing:
+            click.echo("  %d %s" % (i, name))
+
+    @cli.command("calibrate")
+    @common
+    @addon_opt
+    def calibrate_cmd(dungeon, map_id, spawns_tsv, target, anchors, max_error, addon_dir):
+        """Per-region texture -> world transforms and their leave-one-out error."""
+        d, spawns, extra = setup(addon_dir, dungeon, map_id, spawns_tsv, target, anchors)
+        click.echo(calibration_report(calibrate(d, map_id, spawns, extra, max_error)))
+
+    @cli.command("place")
+    @common
+    @addon_opt
+    @mmaps_opt
+    @click.option("--missing", is_flag=True, help="only the ids with no world spawn")
+    def place_cmd(dungeon, map_id, spawns_tsv, target, anchors, max_error, addon_dir, mmaps, missing):
+        """World x,y,z per clone, with its region and the region's error."""
+        d, spawns, extra = setup(addon_dir, dungeon, map_id, spawns_tsv, target, anchors)
+        cal = calibrate(d, map_id, spawns, extra, max_error)
+        ids = {c.id for c in d.clones} - {s.id for s in spawns} if missing else None
+        places = place(cal, navz(mmaps, map_id), ids)
+        click.echo(calibration_report(cal))
+        click.echo("")
+        click.echo(placement_rows(places))
+        click.echo("")
+        click.echo(placement_summary(places))
+
+    @cli.command("validate")
+    @common
+    @addon_opt
+    def validate_cmd(dungeon, map_id, spawns_tsv, target, anchors, max_error, addon_dir):
+        """Hide each spawned id from the anchors, place its clones, measure against its real spawns."""
+        d, spawns, extra = setup(addon_dir, dungeon, map_id, spawns_tsv, target, anchors)
+        click.echo(validate_report(d, map_id, validate(d, map_id, spawns, extra, max_error), max_error))
+
+    @cli.command("drafts")
+    @common
+    @addon_opt
+    @mmaps_opt
+    @click.option("--out", type=click.Path(file_okay=False), help="output directory [build/dungeon-recon/<dungeon>]")
+    @click.option("--missing", is_flag=True, help="only the ids with no world spawn")
+    def drafts_cmd(dungeon, map_id, spawns_tsv, target, anchors, max_error, addon_dir, mmaps, out, missing):
+        """creature.sql (placed clones, @CGUID 0) and skipped.sql (the rest, commented out)."""
+        d, spawns, extra = setup(addon_dir, dungeon, map_id, spawns_tsv, target, anchors)
+        cal = calibrate(d, map_id, spawns, extra, max_error)
+        ids = {c.id for c in d.clones} - {s.id for s in spawns} if missing else None
+        places = place(cal, navz(mmaps, map_id), ids)
+        creature, skipped = render_drafts(cal, places, addon_version(addon_dir))
+        out = Path(out) if out else ROOT / "build" / "dungeon-recon" / d.stem
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "creature.sql").write_text(creature)
+        (out / "skipped.sql").write_text(skipped)
+        n_ok = sum(1 for p in places if p.status == "ok")
+        click.echo("%s: %d rows, %s: %d skipped" % (out / "creature.sql", n_ok, out / "skipped.sql", len(places) - n_ok))
+
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except (ReconError, OSError) as e:
+        print("dungeon-recon: %s" % e, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()
