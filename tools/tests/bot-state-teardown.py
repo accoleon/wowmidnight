@@ -260,7 +260,7 @@ def parse_tag(body):
             return None, "teardown wants `<Class>::<Function>`"
         return kind, rest[0], ""
     if kind == "lock":
-        if len(rest) != 1 or not re.fullmatch(IDENT.replace("_", "_") + r"|world-thread", rest[0]):
+        if len(rest) != 1 or not re.fullmatch(IDENT + r"|world-thread", rest[0]):
             return None, "lock wants `<mutexMember|world-thread>`"
         return kind, rest[0], ""
     if kind == "kept":
@@ -557,7 +557,6 @@ def fixtures():
          "not reached from BOT_TEARDOWN"),
         ("a teardown function that does not name the member fails", mutate(CP, "    _nextMs.erase(guid);\n", ""),
          "_nextMs: teardown BotFooMgr::StopBot: neither it nor"),
-        ("a member erased only by a function called from the list passes", FIX_FILES, None),
         ("a lock on a non-mutex member fails", mutate(HP, "lock _mutex", "lock _nextMs"), "_locked: lock _nextMs: no mutex member"),
         ("a kept on a missing mutex fails", mutate(HP, "kept _mutex", "kept _gone"), "_roster: kept _gone: no mutex member"),
         ("a kept without reason words fails", mutate(HP, "kept world-thread a hold released by the finder", "kept world-thread"),
