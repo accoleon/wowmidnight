@@ -49,6 +49,7 @@ Concise writing never limits how much code a review or a fix reads.
 - **The session that ran it reviews it** as its critical reviewer: whether the branch's C++ and SQL make
   sense and fix the problem, then the report's claims against the slice's raw logs (the `wow-roadmap` skill).
   A failed run is debugged in this session before the next Agent call.
-- **Up to 3 slices active at once** (each holds a datadir and three containers).
+- **Up to 3 Claude Code sessions work items at once**; the number of slices on the machine is not a
+  limit.
 - **One item per main session**: when an item lands, say the session should end; the roadmap record is the
   hand-off.
