@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "numpy>=2,<3", "playwright>=1.50,<2"]
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "numpy>=2,<3", "websockets>=13,<17"]
 # ///
 """dungeon-recon - Wowhead map points + Mythic Dungeon Tools packs -> reviewed creature spawn drafts.
 
@@ -12,9 +12,9 @@ comes from the fit against the dungeon's spawned creatures. The Mythic Dungeon T
 custom-texture units and are never used as positions. Sightings are clustered to the addon's clone count;
 z is the navmesh layer (dev-tools/nav-links' reader) nearest the floor's spawned z. See README.md.
 
-Pages load in the system Chromium through the shared loader tools/lib/pageload.py (Playwright, imported on the
-first load). The Lua reader, the parsing, conversion and clustering are standard library + numpy; click, plumbum,
-Playwright, wowdb2 and the navmesh reader are imported lazily so tools/tests/dungeon-recon.py runs offline.
+Pages load through the shared loader tools/lib/pageload.py: a plain fetch, else headless Firefox over WebDriver
+BiDi. The Lua reader, the parsing, conversion and clustering are standard library + numpy; click, plumbum,
+websockets, wowdb2 and the navmesh reader are imported lazily so tools/tests/dungeon-recon.py runs offline.
 """
 
 import csv
@@ -32,7 +32,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
-import pageload  # noqa: E402  (the shared Chromium page loader; Playwright inside it is lazy)
+import pageload  # noqa: E402  (the shared page loader; its browser is lazy)
 
 
 def main_checkout():
@@ -605,7 +605,7 @@ def read_cached(cache, cid):
 
 
 def fetch_page(cache, cid, loader=None):
-    """Load https://www.wowhead.com/npc=<id> in Chromium (tools/lib/pageload.py, PACE_SECONDS after the previous
+    """Load https://www.wowhead.com/npc=<id> (tools/lib/pageload.py: fetch, else Firefox; PACE_SECONDS after the
     load) and cache the rendered page; a 404 is cached as "". A refusal or a challenge is an error, not cached."""
     try:
         page = (loader or pageload.shared()).load("https://www.wowhead.com/npc=%d" % cid)
@@ -1208,11 +1208,14 @@ def main():
         return f
 
     headed_opt = click.option("--headed", is_flag=True,
-                              help="open Chromium visibly, to pass a bot challenge by hand (the profile "
-                                   "$RUNTIME_ROOT/cache/chromium-profile keeps the clearance)")
+                              help="load in a visible Firefox, to pass a bot challenge by hand (the profile "
+                                   "$RUNTIME_ROOT/cache/firefox-profile keeps the clearance)")
+    browser_opt = click.option("--browser", is_flag=True, expose_value=False, callback=pageload.force_browser,
+                               help="debug: skip the plain fetch, load every page in Firefox")
 
     def common(f):
         f = headed_opt(f)
+        f = browser_opt(f)
         f = click.option("--offline", is_flag=True, help="read only the cache; never fetch")(f)
         f = click.option("--max-error", type=float, default=3.0, show_default=True,
                          help="yd: a floor whose validate median exceeds this places nothing")(f)
@@ -1309,10 +1312,11 @@ def main():
     @click.option("--refresh", is_flag=True, help="fetch again ids already cached")
     @click.option("--id", "only", type=int, multiple=True, help="only this creature id (repeatable)")
     @headed_opt
+    @browser_opt
     @addon_opt
     @cache_opt
     def fetch_cmd(dungeon, map_id, spawns_tsv, target, refresh, only, headed, addon_dir, cache):
-        """Wowhead points per creature id, cached (one Chromium page load per PACE_SECONDS)."""
+        """Wowhead points per creature id, cached (one page load per PACE_SECONDS)."""
         pageload.shared(headed)
         d = find_dungeon(addon_dir, dungeon)
         ids = set(d.ids())

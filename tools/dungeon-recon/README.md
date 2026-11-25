@@ -3,8 +3,9 @@
 Creature spawn drafts for a dungeon with no sniff. Positions come from Wowhead's NPC map points, converted
 exactly through UiMapAssignment. The Mythic Dungeon Tools addon gives the creature ids, clone counts and packs;
 its x/y are never used as positions. z comes from the navmesh. The tool reads the addon, Wowhead (paced,
-cached page loads in Chromium), the world spawns (a dump or `tools/observe/observe T db`, SELECT only), the
-client DB2 and `data/mmaps`. It writes only the page cache, the Chromium profile and the two draft files.
+cached page loads: a plain fetch, else headless Firefox), the world spawns (a dump or `tools/observe/observe T
+db`, SELECT only), the client DB2 and `data/mmaps`. It writes only the page cache, the Firefox profile and the
+two draft files.
 
 ```sh
 T=tools/dungeon-recon/dungeon-recon
@@ -29,7 +30,8 @@ punctuation are ignored. `--map` is the world map id.
 | `--offline` | read only the cache; an uncached id is reported, never fetched |
 | `--refresh` | `fetch`: fetch again ids already cached |
 | `--id ID` | `fetch`: only this creature id (repeatable) |
-| `--headed` | `fetch`, `floors`, `validate`, `place`, `drafts`: a visible Chromium, to pass a bot challenge by hand (see Wowhead points) |
+| `--headed` | `fetch`, `floors`, `validate`, `place`, `drafts`: a visible Firefox, to pass a bot challenge by hand (see Wowhead points) |
+| `--browser` | the same commands, debug: skip the plain fetch and load every page in Firefox |
 | `--max-error YD` | a floor whose validate median exceeds this places nothing, and a cluster whose spread exceeds it is skipped (default 3) |
 | `--dbc DIR` | DB2 directory for UiMapAssignment (default `data/dbc/enUS`) |
 | `--mmaps DIR` | `place`/`drafts`: the mmap directory for z (default `data/mmaps`) |
@@ -38,18 +40,19 @@ punctuation are ignored. `--map` is the world map id.
 
 ## Wowhead points
 
-`fetch` loads `https://www.wowhead.com/npc=<id>` in Chromium (redirects followed) and stores the rendered page
-gzipped; a 404 is cached as empty, and an older entry (the plain HTML) is read the same way.
-Pages load in the system Chromium (`/usr/bin/chromium`) through the shared loader `tools/lib/pageload.py`
-(Playwright for Python from the script header; no bundled browser). The profile is
-`$RUNTIME_ROOT/cache/chromium-profile`, never the user's own; one run uses it at a time. Headless by default;
-`--headed` opens the window so a bot challenge (Cloudflare "Just a moment...") can be passed by hand, and the
-profile keeps the clearance for later headless runs. Nothing hides the browser (no stealth plugin, no faked
-fingerprint, Chromium's own user agent): a challenge or a refusal (an HTTP error other than 404) fails with the
-reason and what to try (`--headed`), and is never cached. Loads are at least 1.5 s apart.
-**Wowhead refuses headless Chromium** (CloudFront HTTP 403 `Request blocked`, also after a headed clearance), so
-a Wowhead page not yet cached needs `--headed`: the visible window passes Wowhead's AWS WAF challenge. Cached
-Wowhead pages are read without a browser (`--offline` reads only them).
+`fetch` loads `https://www.wowhead.com/npc=<id>` and stores the page gzipped (the fetched HTML, or Firefox's
+DOM); a 404 is cached as empty. `--offline` reads only the cache.
+Pages load through the shared loader `tools/lib/pageload.py`. A plain HTTP fetch comes first
+(`User-Agent: Mozilla/5.0`, nothing else sent, redirects followed). A page the fetch cannot read - a refusal or a
+bot challenge, such as Cloudflare on Icy Veins - loads in headless Firefox (`/usr/bin/firefox` over its built-in
+WebDriver BiDi, on a free local port; `websockets` from the script header) with its own profile under
+`$RUNTIME_ROOT/cache/firefox-profile`, never the user's; one run uses it at a time. A challenge page's own script
+(Wowhead's AWS WAF check) gets 20 s to clear itself. `--headed` shows the same Firefox, for a challenge the
+headless browser cannot pass: the user passes it by hand and the profile keeps the clearance. Nothing hides the
+browser (no stealth, no faked fingerprint, Firefox's own user agent). A page neither path reads fails with the
+reason and what to try (`--headed`), and is never
+cached. Loads (fetch or browser) are at least 1.5 s apart. `--browser` (a debug flag) skips the fetch and loads every
+page in Firefox.
 
 A page embeds `g_mapperData`: per AreaTable zone, per floor, `{"count", "coords": [[x%, y%], ...]}` (object pages
 can carry a list form whose entries name their `uiMapId`). A page with none is "no Wowhead points"; `fetch`

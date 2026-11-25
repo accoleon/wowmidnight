@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "playwright>=1.50,<2"]
+# dependencies = ["click>=8.1,<9", "plumbum>=2.0,<3", "websockets>=13,<17"]
 # ///
 """spawn-recon - creature behavior from many sources -> a reviewed behavior spec and SmartAI drafts.
 
@@ -10,11 +10,11 @@ and DBM (aura options with the creature, dispel, mechanic, timers); spell facts 
 (dev-tools/wowdb2); timing from Warcraft Logs v2 cast events (first cast after the creature's first combat event,
 repeat interval, target, health % at cast, interrupted share), cached under $RUNTIME_ROOT/cache/warcraftlogs;
 the gap from our world DB (creature_template + smart_scripts through `tools/observe/observe T db`, or a dump).
-Wowhead NPC pages are optional notes, never a timing source. Wowhead and guide pages load in the system Chromium
-through the shared loader tools/lib/pageload.py. See README.md.
+Wowhead NPC pages are optional notes, never a timing source. Wowhead and guide pages load through the shared loader
+tools/lib/pageload.py: a plain fetch, else headless Firefox over WebDriver BiDi. See README.md.
 
 The parsers, the log analysis, the spec merge and the SQL rendering are standard library; click, plumbum,
-Playwright and wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
+websockets and wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
 """
 
 import base64
@@ -35,7 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
-import pageload  # noqa: E402  (the shared Chromium page loader; Playwright inside it is lazy)
+import pageload  # noqa: E402  (the shared page loader; its browser is lazy)
 
 
 def main_checkout():
@@ -513,7 +513,7 @@ def parse_wowhead_abilities(html):
 
 
 def wowhead_page(cache, cid, fetch=False, loader=None):
-    """The cached NPC page; with fetch, an uncached one is loaded in Chromium (tools/lib/pageload.py, paced) and
+    """The cached NPC page; with fetch, an uncached one is loaded (tools/lib/pageload.py: fetch, else Firefox; paced) and
     cached as rendered. A 404 is cached as ""; a refusal or a challenge is an error, not cached."""
     p = Path(cache) / "npc" / ("%d.html.gz" % cid)
     if p.exists():
@@ -665,8 +665,8 @@ GUIDE_CACHE = RUNTIME_ROOT / "cache" / "guides"
 
 
 def guide_page(url, cache=GUIDE_CACHE, offline=False, refresh=False, loader=None):
-    """A guide page from the cache (<sha256 of the url>.html.gz), loaded once in Chromium when absent (or with
-    refresh): the rendered page, or its tab panes in pageload's sectioned form when it has tabs. A cached page
+    """A guide page from the cache (<sha256 of the url>.html.gz), loaded once (fetch, else Firefox) when absent
+    (or with refresh): the page, or its tab panes in pageload's sectioned form when it has tabs. A cached page
     from before the loader is read as it is. A challenge or a refusal is an error, not cached."""
     p = Path(cache) / ("%s.html.gz" % hashlib.sha256(url.encode()).hexdigest()[:40])
     if p.exists() and not refresh:
@@ -1518,8 +1518,10 @@ def main():
                          show_default=True, help="Wowhead page cache (npc/<id>.html.gz)")(f)
         f = click.option("--wowhead", is_flag=True, help="fetch uncached Wowhead NPC pages (notes only)")(f)
         f = click.option("--headed", is_flag=True,
-                         help="open Chromium visibly, to pass a bot challenge by hand (the profile "
-                              "$RUNTIME_ROOT/cache/chromium-profile keeps the clearance)")(f)
+                         help="load in a visible Firefox, to pass a bot challenge by hand (the profile "
+                              "$RUNTIME_ROOT/cache/firefox-profile keeps the clearance)")(f)
+        f = click.option("--browser", is_flag=True, expose_value=False, callback=pageload.force_browser,
+                         help="debug: skip the plain fetch, load every page in Firefox")(f)
         f = click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon")(f)
         return f
 

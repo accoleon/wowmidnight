@@ -13,7 +13,7 @@ $T logs     DenOfNalorakk --map 2825 --difficulty normal [--scan-pages 2]      #
 $T logs     DenOfNalorakk --map 2825 --difficulty mythic+ --reports 20         # logs-mythic+.json
 $T spec     DenOfNalorakk --map 2825 [--difficulty normal] [--target live] \
             [--video-speech build/video-recon/<name>/speech.json] [--guide URL]... [--guide-html FILE]... \
-            [--guide-refresh] [--guide-comments] [--headed]
+            [--guide-refresh] [--guide-comments] [--headed] [--browser]
 $T drafts   --out build/spawn-recon/den-of-nalorakk                            # smart_scripts.sql, skipped.sql
 ```
 
@@ -25,8 +25,9 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 | `--addons DIR` | the client `Interface/AddOns` (MythicDungeonTools, LittleWigs, DBM-Party-Midnight) |
 | `--dbc DIR` | DB2 directory (default `data/dbc/enUS` of the checkout that has it) |
 | `--world-tsv FILE` / `--target T` | our world DB: a TSV with the header `entry name AIName ScriptName ss_id event_type action_type action_param1` (`creature_template` LEFT JOIN `smart_scripts` source_type 0; `NULL` for no row), or the same `SELECT` through `tools/observe/observe T db --database world` |
-| `--wowhead` | load uncached Wowhead NPC pages in Chromium (paced 1.5 s) into the shared page cache `$RUNTIME_ROOT/cache/wowhead` (the rendered page; older entries are the plain HTML, read the same way); without it only cached pages are read. Their abilities list is a source column, nothing more |
-| `--headed` | `sources`/`spec`: a visible Chromium, to pass a bot challenge by hand (see Pages) |
+| `--wowhead` | load uncached Wowhead NPC pages (see Loading pages; paced 1.5 s) into the shared page cache `$RUNTIME_ROOT/cache/wowhead`; without it only cached pages are read. Their abilities list is a source column, nothing more |
+| `--headed` | `sources`/`spec`: a visible Firefox, to pass a bot challenge by hand (see Loading pages) |
+| `--browser` | `sources`/`spec`, debug: skip the plain fetch and load every page in Firefox |
 | `--guide-refresh` | `spec`: load the `--guide` pages again, replacing their cache entries |
 | `--guide-comments` | `spec`: also read a guide's comment tabs (skipped by default) |
 | `--difficulty` | `normal`, `heroic`, `mythic`, `mythic+`: `logs` pulls that difficulty's fights; `spec` takes timings from that difficulty's `logs-<difficulty>.json` only |
@@ -35,19 +36,19 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 | `--offline` / `--refresh` | `logs`: read only the cache / query the listings and rankings again (events stay cached) |
 | `--min-n N` | `spec`: casts for confidence `medium`; `drafts`: casts a confirmed, unedited ability needs (default the spec's, 5) |
 
-## Pages
+## Loading pages
 
-Pages load in the system Chromium (`/usr/bin/chromium`) through the shared loader `tools/lib/pageload.py`
-(Playwright for Python from the script header; no bundled browser). The profile is
-`$RUNTIME_ROOT/cache/chromium-profile`, never the user's own; one run uses it at a time. Headless by default;
-`--headed` opens the window so a bot challenge (Cloudflare "Just a moment...") can be passed by hand, and the
-profile keeps the clearance for later headless runs. Nothing hides the browser (no stealth plugin, no faked
-fingerprint, Chromium's own user agent): a challenge or a refusal (an HTTP error other than 404) fails with the
+Pages load through the shared loader `tools/lib/pageload.py`. A plain HTTP fetch comes first
+(`User-Agent: Mozilla/5.0`, nothing else sent, redirects followed). A page the fetch cannot read - a refusal or a
+bot challenge, such as Cloudflare on Icy Veins - loads in headless Firefox (`/usr/bin/firefox` over its built-in
+WebDriver BiDi, on a free local port; `websockets` from the script header) with its own profile under
+`$RUNTIME_ROOT/cache/firefox-profile`, never the user's; one run uses it at a time. A challenge page's own script
+(Wowhead's AWS WAF check) gets 20 s to clear itself. `--headed` shows the same Firefox, for a challenge the
+headless browser cannot pass: the user passes it by hand and the profile keeps the clearance. Nothing hides the
+browser (no stealth, no faked fingerprint, Firefox's own user agent). A page neither path reads fails with the
 reason and what to try (`--headed`, or for a guide a saved page through `--guide-html FILE`), and is never
-cached. Loads are at least 1.5 s apart.
-**Wowhead refuses headless Chromium** (CloudFront HTTP 403 `Request blocked`, also after a headed clearance), so
-a Wowhead page not yet cached needs `--headed`: the visible window passes Wowhead's AWS WAF challenge. Cached
-Wowhead pages are read without a browser.
+cached. Loads (fetch or browser) are at least 1.5 s apart. `--browser` (a debug flag) skips the fetch and loads every
+page in Firefox.
 
 ## sources
 
@@ -104,17 +105,17 @@ false), `edited`, `note`, `cast_flags`, `difficulties`. Re-running keeps every r
 is true, the reviewer's `trigger`; a reviewed ability that no longer exists moves to `orphaned`.
 
 Notes (rebuilt on every run, never timings): `--video-speech` reads a `tools/video-recon speech` transcript
-(segment times plus its `start` = video seconds); `--guide URL` loads a guide page once in Chromium into
-`$RUNTIME_ROOT/cache/guides/<sha256 of the url>.html.gz` (a challenge or a refusal is reported, see Pages: pass
-`--headed`, or save the page from a browser and pass `--guide-html`); `--guide-html FILE` reads a saved page
-(HTML, or markdown). A page with tab panes (`role="tabpanel"`, as Wowhead guides render them) is stored as one
-section per pane: the page outside the panes, then each pane's own HTML under its tab path (`Dungeon Journal /
+(segment times plus its `start` = video seconds); `--guide URL` loads a guide page once into
+`$RUNTIME_ROOT/cache/guides/<sha256 of the url>.html.gz` (see Loading pages; a page neither the fetch nor Firefox
+reads is reported: pass `--headed`, or save the page from a browser and pass `--guide-html`); `--guide-html FILE` reads a saved page
+(HTML, or markdown). A page with tab panes - ARIA `role="tabpanel"`, or Wowhead's guide markup (`[tab
+name=...]`, rendered only in a browser), which sends it to Firefox - is stored as one section per pane: the page outside the panes, then each pane's own HTML under its tab path (`Dungeon Journal /
 Nalorakk / Abilities`; hidden panes read from the DOM, an empty one clicked open). Its notes' source is
 `guide <url> [<tab path>]`, and each tab starts with its path as a line, so the abilities under a tab named after a
 creature join that creature. User comments are not the guide: the loader leaves out Wowhead's comment
 container (`#user-comments`), and a tab whose path has a part named `Comments...` (Wowhead's `Comments (3)`) is
-skipped unless `--guide-comments`. A cache entry from before the loader (the plain page) is read as one page. A guide's
-`spell=<id>` link matches by id first; else an ability name joins the creature named in the same line, the
+skipped unless `--guide-comments`. A cache entry from before the loader (the plain page) is read as one page.
+A guide's `spell=<id>` link matches by id first; else an ability name joins the creature named in the same line, the
 creature named last (within 60 s of a transcript, or the last heading of a guide), or every creature that has
 it. Each ability gets `notes_sources`
 (source, video time, text, response) and `player_response`: `interrupt`, `dispel`, `avoid`, `tank`, `ignore`
@@ -138,5 +139,6 @@ rows first. The comment names the creature, event, spell, n and sources.
 assembly and gap, the Warcraft Logs client against a fake transport (cache, one token, the secret never cached,
 rankings, the report scan, paging), the cast analysis and trigger proposal, the spec merge, the notes matcher
 (a sectioned tabbed guide included), the guide and Wowhead caches against a fake page loader, the loader's
-challenge/refusal classification, and the drafts. Standard library only; no network, browser, addon, DB, DB2 or
+challenge/refusal classification and its order (fetch first, Firefox for a challenge, a refusal or
+browser-rendered tabs, `--browser`) against a fake fetch and browser, and the drafts. Standard library only; no network, browser, addon, DB, DB2 or
 model.

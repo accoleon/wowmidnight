@@ -614,6 +614,49 @@ class NotesTest(unittest.TestCase):
             self.assertEqual(sr.wowhead_page(tmp, 1001, loader=FakeLoader({})), "<html>Listview</html>")
 
 
+class FakeBrowser:
+    def __init__(self):
+        self.calls = []
+
+    def load(self, url, tabs=False):
+        self.calls.append((url, tabs))
+        return pl.Page(url, 200, "Rendered", "<p>dom</p>", [("", "<p>x</p>")] if tabs else [], via="firefox")
+
+
+class LoaderOrderTest(unittest.TestCase):
+    """pageload.Loader: the plain fetch first, Firefox only for what the fetch cannot read."""
+
+    def loader(self, answers, browser_only=False):
+        self.browser, self.fetched = FakeBrowser(), []
+
+        def fetch(url):
+            self.fetched.append(url)
+            return answers[url]
+        return pl.Loader(browser_only=browser_only, pace=0, fetch=fetch, browser=lambda: self.browser,
+                         log=lambda msg: None)
+
+    def test_order(self):
+        cf = (403, "u", {"server": "cloudflare"}, "<html><head><title>Just a moment...</title></head></html>")
+        wh = (403, "u", {"server": "CloudFront"}, PageloadTest.CLOUDFRONT)
+        tabbed = (200, "u", {}, '<title>Guide</title><script>WH.markup.printHtml("[tabs name=\\"a\\"][tab name=\\"B\\"]'
+                                '[/tab][/tabs]")</script>')
+        ld = self.loader({"plain": (200, "https://x/plain", {}, "<title>Plain</title><p>ok</p>"),
+                          "gone": (404, "gone", {}, "nope"), "cf": cf, "wh": wh, "tabbed": tabbed})
+        page = ld.load("plain")
+        self.assertEqual((page.via, page.title, page.url), ("fetch", "Plain", "https://x/plain"))
+        self.assertEqual(page.html, "<title>Plain</title><p>ok</p>")
+        self.assertTrue(ld.load("gone").missing)
+        self.assertEqual(ld.load("tabbed").via, "fetch")                     # tabs not asked: the plain page
+        self.assertEqual(self.browser.calls, [])
+        for url in ("cf", "wh"):
+            self.assertEqual(ld.load(url).via, "firefox")                    # a challenge / a refusal: Firefox
+        self.assertEqual(ld.load("tabbed", tabs=True).sections, [("", "<p>x</p>")])   # panes a browser renders
+        self.assertEqual(self.browser.calls, [("cf", False), ("wh", False), ("tabbed", True)])
+        forced = self.loader({}, browser_only=True)
+        self.assertEqual(forced.load("plain").via, "firefox")
+        self.assertEqual(self.fetched, [])                                   # --browser skips the fetch
+
+
 class PageloadTest(unittest.TestCase):
     """tools/lib/pageload.py's classification, without a browser."""
 
