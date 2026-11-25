@@ -1517,6 +1517,73 @@ def resolve_dungeon_kill_ids(recs, instance_map, db_cmd, stats, cache):
             stats["dungeon_kill_marker_repointed"] += 1
 
 
+FLOOR_EVIDENCE = []     # item 1219: (guide, zone, floor, librover sum, id-order sum, rows) of floors the spawns overrode
+
+
+def choose_dungeon_floors(recs, instance_map, cache, stats):
+    """Pick each `(zone, floor)`'s UiMap from where the guide's kill rows sit against their spawns.
+
+    Zygor's `/N` is LibRover's floor in most guides and the UiMap id order's in some older raids. Every row of
+    a block carries both candidates (`_floor_cands`); for a `(zone, floor)` with kill rows whose `npc_id`
+    spawns on this instance map, the candidate whose kill rows sit nearer their nearest spawn (sum of
+    distances) is applied to every row and `path` point of that floor. A floor with no measurable kill row,
+    or a tie, keeps LibRover's (the addon's own runtime mapping); no spawn data (no DB) keeps it everywhere.
+    The private `_floor_cands` keys are removed. Returns the number of floors changed.
+    """
+    sums = {}
+    for r in recs:
+        c = r.get("_floor_cands")
+        if not c or r.get("action") != "kill" or not r.get("npc_id"):
+            continue
+        zone, floor, cands = c
+        spawns = [(x, y) for m, x, y in cache["spawns"].get(r["npc_id"], ()) if m == instance_map]
+        if not spawns or len(cands) < 2:
+            continue
+        lw, iw = cands["librover"][1], cands["idorder"][1]
+        if not lw or not iw:
+            continue
+        d = {name: min(math.hypot(x - cands[name][1][1], y - cands[name][1][2]) for x, y in spawns)
+             for name in ("librover", "idorder")}
+        entry = sums.setdefault((zone, floor), [0.0, 0.0, 0])
+        entry[0] += d["librover"]
+        entry[1] += d["idorder"]
+        entry[2] += 1
+    choice = {}
+    seen = set()
+    for r in recs:
+        c = r.get("_floor_cands")
+        if c and len(c[2]) > 1:
+            seen.add((c[0], c[1]))
+    for key in seen:
+        if key not in sums:
+            stats["dungeon_floor_no_evidence"] += 1
+        elif sums[key][1] < sums[key][0]:
+            choice[key] = "idorder"
+            stats["dungeon_floor_evidence_idorder"] += 1
+            guide = next(r["guide"] for r in recs if r.get("guide"))
+            FLOOR_EVIDENCE.append((guide, key[0], key[1], round(sums[key][0], 1), round(sums[key][1], 1), sums[key][2]))
+        else:
+            stats["dungeon_floor_evidence_librover"] += 1
+
+    def swap(holder, c, x_key, y_key, ui_key):
+        name = choice.get((c[0], c[1]))
+        if name and name in c[2] and c[2][name][1]:
+            ui, world = c[2][name]
+            holder[ui_key], holder[x_key], holder[y_key] = ui, world[1], world[2]
+
+    changed = 0
+    for r in recs:
+        c = r.pop("_floor_cands", None)
+        if c and choice:
+            swap(r, c, "world_x", "world_y", "loc_uimap")
+        for pt in r.get("path_points") or ():
+            pc = pt.pop("_floor_cands", None)
+            if pc and choice:
+                swap(pt, pc, "x", "y", "loc_uimap")
+    changed = len(choice)
+    return changed
+
+
 def _respawn_target(rec):
     """`[kind, entry]` of the creature or object a row names, or None."""
     if rec.get("npc_id"):
@@ -2695,7 +2762,11 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
     carried_path = []       # item 1162: waypoints of a block that emitted no row, walked before the next row
 
     def place_on_floor(zone, floor, xpct, ypct, count=True):
-        """(UiMap id of the floor, `uimap_world` result or None) of a Zygor `Zone/floor x,y`."""
+        """(UiMap id of the floor, `uimap_world` result or None, floor candidates) of a Zygor `Zone/floor x,y`.
+
+        The candidates are `(zone, floor, {"librover": (UiMap, world), "idorder": (UiMap, world)})`: the
+        returned floor is LibRover's when it is usable, and `choose_dungeon_floors` may swap it for the id-order
+        one once the kill rows' spawns say which one the guide was authored on."""
         ids = (uimap_index or {}).get("by_name", {}).get(zone) or ui_ids
         # A name the client uses on both a world sub-map and the instance
         # itself (Wailing Caverns is UiMap 11 on Kalimdor *and* 279 on map 43)
@@ -2716,15 +2787,18 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
         # id-order pool decides.
         by_map = (uimap_index or {}).get("by_map", {}).get(instance_map, ())
         lr_ui, _how = resolve_zone(zone, floor, guide["guide"], librover, zone_overrides)
+        id_ui = pool[min(floor or 1, len(pool)) - 1] if pool else guide.get("ui_map")
+        cands = {"idorder": (id_ui, uimap_world(uimap_index, id_ui, xpct, ypct, instance_map))}
         if lr_ui is not None and lr_ui in by_map and not uimap_placeholder_box(uimap_index, lr_ui, instance_map):
             uimap_id = lr_ui
+            cands["librover"] = (lr_ui, uimap_world(uimap_index, lr_ui, xpct, ypct, instance_map))
             if count:
                 stats["dungeon_floor_librover"] += 1
         else:
-            uimap_id = pool[min(floor or 1, len(pool)) - 1] if pool else guide.get("ui_map")
+            uimap_id = id_ui
             if count:
                 stats["dungeon_floor_id_order"] += 1
-        return uimap_id, uimap_world(uimap_index, uimap_id, xpct, ypct, instance_map)
+        return uimap_id, cands[("librover" if "librover" in cands else "idorder")][1], (zone, floor, cands)
 
     for order, lines in blocks:
         zone, floor, xpct, ypct, radius, outcome = dungeon_block_context(lines)
@@ -2737,20 +2811,23 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
             continue
 
         uimap_id = None
+        block_cands = None
         if zone and xpct is not None:
-            uimap_id, world = place_on_floor(zone, floor, xpct, ypct)
+            uimap_id, world, block_cands = place_on_floor(zone, floor, xpct, ypct)
             if world:
                 world_x, world_y = world[1], world[2]
 
         # Item 1162: the block's `path` waypoints, each on its own floor, in world coordinates.
         block_path = []
         for p_zone, p_floor, p_x, p_y in dungeon_block_paths(lines, zone or zone_name, floor or 1):
-            p_uimap, p_world = place_on_floor(p_zone, p_floor, p_x, p_y, False) if p_zone else (None, None)
+            p_uimap, p_world, p_cands = (place_on_floor(p_zone, p_floor, p_x, p_y, False) if p_zone
+                                         else (None, None, None))
             if not p_world:
                 stats["dungeon_path_points_unresolved"] += 1
                 PATH_UNRESOLVED[(guide["guide"], p_zone, p_floor)] += 1
                 continue
-            block_path.append({"map_id": p_world[0], "x": p_world[1], "y": p_world[2], "loc_uimap": p_uimap})
+            block_path.append({"map_id": p_world[0], "x": p_world[1], "y": p_world[2], "loc_uimap": p_uimap,
+                               "_floor_cands": p_cands})
             stats["dungeon_path_points"] += 1
         if block_path:
             stats["dungeon_path_steps"] += 1
@@ -2776,6 +2853,7 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
             "map_id": instance_map if world_x is not None else None,
             "loc_uimap": uimap_id if world_x is not None else None,
             "loc_source": "zone" if world_x is not None else None,
+            "_floor_cands": block_cands if world_x is not None else None,
         }
         # Item 508's `|only if`: the block's standalone lines and each line's own (`ditto`/`default` expanded).
         block_only = [m.group(1).strip() for m in map(ZYP_STANDALONE_ONLY_RE.match, lines) if m]
@@ -3039,6 +3117,11 @@ def coverage_report(db_cmd, records, out_path):
                  f"{len(offmap_names)} distinct (name, map)"
                  + (": " + ", ".join(offmap_names[:20]) + (" …" if len(offmap_names) > 20 else "")
                     if offmap_names else ""))
+    lines.append(f"dungeon floors where the kill rows' spawns chose the UiMap id order over LibRover's floor: "
+                 f"{len(FLOOR_EVIDENCE)} floor(s)")
+    for guide_, zone_, floor_, lr_sum, id_sum, n_ in FLOOR_EVIDENCE:
+        lines.append(f"floor_evidence_idorder\t{guide_}\t{zone_}/{floor_}\tlibrover {lr_sum} yd\tid order {id_sum} yd"
+                     f"\t{n_} kill row(s)")
     tied = [r for r in records if r.get("npc_id_marker_ambiguous")]
     tied_names = sorted({f"{r['npc_name']} (map {r.get('instance_map')})" for r in tied})
     lines.append(f"kill steps left on their own entry (same-named spawns on their map, no unique "
@@ -3253,6 +3336,13 @@ def main():
             # a phantom `##<entry>` makes the step un-killable just as a NULL one
             # does. Both run before the dedup below, which keys on `npc_id`.
             resolve_dungeon_kill_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
+            # Item 1219: the floor each `Zone/N` means, from the kill rows' spawns; a floor that changes
+            # moves its rows, so the id fills (which read the row's point) run again.
+            if choose_dungeon_floors(recs, guide_row["instance_map"], npc_cache, stats):
+                resolve_dungeon_npc_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
+                resolve_dungeon_kill_ids(recs, guide_row["instance_map"], args.db, stats, npc_cache)
+        else:
+            choose_dungeon_floors(recs, None, npc_cache, stats)
         if guide_row and register:
             dungeon_guides[(guide_row["instance_map"], guide_row["source"], guide_row["guide"])] = guide_row
         kept = []
@@ -8374,6 +8464,10 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         print("dungeon floors taken:",
               f"{stats['dungeon_floor_librover']} by LibRover's floor table, "
               f"{stats['dungeon_floor_id_order']} by UiMap id order (no usable LibRover floor on the instance map)")
+        print("dungeon floors by the kill rows' spawns:",
+              f"{stats['dungeon_floor_evidence_librover']} kept LibRover's, "
+              f"{stats['dungeon_floor_evidence_idorder']} moved to the id order, "
+              f"{stats['dungeon_floor_no_evidence']} with no measurable kill row (LibRover's)")
         print("dungeon pre-instance lead-in blocks dropped:",
               f"{stats['dungeon_lead_in_dropped']} block(s) (the guide's `queue / enter "
               f"the dungeon` instruction and the `|goto <zone> 0,0` placeholder)")

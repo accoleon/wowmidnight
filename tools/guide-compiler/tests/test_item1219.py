@@ -136,5 +136,45 @@ def test_own_entry_spawned_here_is_not_an_offmap_row():
     assert rows[0]["npc_id"] == 246404 and "npc_id_offmap" not in rows[0]
 
 
+# ---- floor evidence ---------------------------------------------------------------------------------------------
+
+LR = {"Test Den": {0: 101, 1: 102, 2: 101}}      # floor 1 = UiMap 102 (5500,5500), floor 2 = 101 (500,500)
+
+
+def chosen(spawns_by_entry):
+    stats = Counter()
+    recs, _row = cg.parse_zygor_dungeon_steps(G, BODY, UIMAP, None, stats, LR, ())
+    cache = {"names": {}, "spawns": spawns_by_entry, "encounter": {}}
+    cg.FLOOR_EVIDENCE.clear()
+    n = cg.choose_dungeon_floors(recs, MAP, cache, stats)
+    return {r["npc_id"]: r for r in recs if r.get("action") == "kill"}, stats, n
+
+
+def test_librover_wins_by_evidence():
+    kills, stats, n = chosen({9001: [(MAP, 5500.0, 5500.0)], 9002: [(MAP, 500.0, 500.0)]})
+    assert n == 0 and kills[9001]["loc_uimap"] == 102 and kills[9002]["loc_uimap"] == 101
+    assert stats["dungeon_floor_evidence_librover"] == 2 and not cg.FLOOR_EVIDENCE
+
+
+def test_id_order_wins_by_evidence():
+    # the spawns sit where UiMap id order puts floors 1 and 2 (101 and 102), not where LibRover does
+    kills, stats, n = chosen({9001: [(MAP, 500.0, 500.0)], 9002: [(MAP, 5500.0, 5500.0)]})
+    assert n == 2 and kills[9001]["loc_uimap"] == 101 and kills[9002]["loc_uimap"] == 102
+    assert (kills[9001]["world_x"], kills[9001]["world_y"]) == (500.0, 500.0)
+    assert stats["dungeon_floor_evidence_idorder"] == 2 and len(cg.FLOOR_EVIDENCE) == 2
+    assert "_floor_cands" not in kills[9001]
+
+
+def test_no_evidence_keeps_librover():
+    kills, stats, n = chosen({})
+    assert n == 0 and kills[9001]["loc_uimap"] == 102 and kills[9002]["loc_uimap"] == 101
+    assert stats["dungeon_floor_no_evidence"] == 2 and "_floor_cands" not in kills[9001]
+
+
+def test_evidence_is_per_floor():
+    kills, _stats, n = chosen({9001: [(MAP, 500.0, 500.0)]})
+    assert n == 1 and kills[9001]["loc_uimap"] == 101 and kills[9002]["loc_uimap"] == 101
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
