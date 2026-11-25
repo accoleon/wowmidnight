@@ -14,7 +14,7 @@ description: Dungeon spawn reconstruction when there is no sniff - creature posi
   never used as positions.
 
 It answers which creatures stand where, in which pack - not paths, patrols, phases, orientation or dialogue
-(the `wow-video-recon` skill).
+(the `wow-video-recon` skill). Abilities and their timing are the `wow-spawn-recon` skill; this one places spawns.
 
 ## Conversion
 
