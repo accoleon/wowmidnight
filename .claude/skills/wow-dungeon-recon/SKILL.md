@@ -7,8 +7,8 @@ description: Dungeon spawn reconstruction when there is no sniff - creature posi
 
 `tools/dungeon-recon/dungeon-recon` (uv script; `--help` per command). Two sources, each for what it does well:
 - Wowhead NPC pages (`g_mapperData`): per AreaTable zone and floor, the creature's sighting points as map
-  percentages to 0.1. Fetched once per creature, rate-limited, cached outside git; `--offline` reads only the
-  cache. Objects and many NPCs have none.
+  percentages to 0.1. Loaded once per creature (the `wow-spawn-recon` skill, Loading pages), rate-limited, cached
+  outside git; `--offline` reads only the cache. Objects and many NPCs have none.
 - Mythic Dungeon Tools (`client/_retail_/Interface/AddOns/MythicDungeonTools/<expansion>/<Dungeon>.lua`, GPL-2):
   every enemy's creature id, clone count and pack (g). Its x/y are custom-texture units with 7-19 yd error and are
   never used as positions.

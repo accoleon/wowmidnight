@@ -15,9 +15,18 @@ how sure it is.
 | LittleWigs / BigWigs, DBM (client AddOns) | ability -> creature, mechanic, dispel, environmental cycles, gossip and widget ids |
 | Mythic Dungeon Tools | each creature's spell ids, interruptible |
 | DB2 (`dev-tools/wowdb2`) | cast time, cooldown, range, targets, effects, mechanic |
-| Wowhead, guides (Method etc.) | ability text, priorities - notes only |
+| Wowhead, guides (Icy Veins, Maxroll, Method, wow.gg) - loaded per Loading pages | ability text, player responses, priorities - notes only |
 | `wow-video-recon` | yells, emotes, cast bars seen - cross-check |
 | our world DB | current smart_scripts / ScriptName, the gap |
+
+## Loading pages
+
+Wowhead, Icy Veins, Maxroll and other guide pages load with a plain HTTP fetch first. A page the fetch cannot read
+(a refusal or a challenge, such as Cloudflare on Icy Veins) loads in headless Firefox (`/usr/bin/firefox` over
+WebDriver BiDi) with its own profile under `$RUNTIME_ROOT/cache/firefox-profile`, never the user's. `--headed`
+shows the window for a challenge the headless browser cannot pass; the profile keeps the clearance. The browser
+reads every tab pane of a tabbed guide; comment tabs are skipped (`--guide-comments` reads them). Pages are
+rate-limited and cached; `--guide-html FILE` still reads a page saved from a browser.
 
 ## Pipeline
 
