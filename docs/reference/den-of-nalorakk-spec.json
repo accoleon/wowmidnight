@@ -1,0 +1,3564 @@
+{
+ "name": "den-of-nalorakk",
+ "scenario_id": null,
+ "quest_id": null,
+ "source": "https://www.youtube.com/watch?v=a1zlQ8wL5Ak",
+ "actors": {
+  "Shuja Grimaxe": {
+   "idx": 0,
+   "creature_id": null
+  },
+  "Captain Garrick": {
+   "idx": 1,
+   "creature_id": null
+  },
+  "Meredy Huntswell": {
+   "idx": 2,
+   "creature_id": null
+  },
+  "Zul'jarra": {
+   "idx": 3,
+   "creature_id": 246409
+  },
+  "Loa Speaker Nanea": {
+   "idx": 4,
+   "creature_id": 244889
+  },
+  "Crenna Earth-Daughter": {
+   "idx": 5,
+   "creature_id": null
+  },
+  "CaptaiflGarrick": {
+   "idx": 6,
+   "creature_id": null
+  },
+  "Captaiffcatfick": {
+   "idx": 7,
+   "creature_id": null
+  },
+  "Nalorakk": {
+   "idx": 8,
+   "creature_id": 246404
+  },
+  "NaIGTaKk": {
+   "idx": 9,
+   "creature_id": null
+  }
+ },
+ "chains": {
+  "85403": [
+   {
+    "line": 85403,
+    "broadcast_text_id": 297847,
+    "next": 19868,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 19868,
+    "broadcast_text_id": 157882,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "72217": [
+   {
+    "line": 72217,
+    "broadcast_text_id": 269438,
+    "next": 6682,
+    "speech_type": 0,
+    "additional_duration_ms": 2000
+   },
+   {
+    "line": 6682,
+    "broadcast_text_id": 119184,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "85404": [
+   {
+    "line": 85404,
+    "broadcast_text_id": 297849,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85500": [
+   {
+    "line": 85500,
+    "broadcast_text_id": 297447,
+    "next": 19965,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "85501": [
+   {
+    "line": 85501,
+    "broadcast_text_id": 297449,
+    "next": 19966,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "84945": [
+   {
+    "line": 84945,
+    "broadcast_text_id": 297056,
+    "next": 0,
+    "speech_type": 3,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "89337": [
+   {
+    "line": 89337,
+    "broadcast_text_id": 300984,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "84977": [
+   {
+    "line": 84977,
+    "broadcast_text_id": 297100,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "89333": [
+   {
+    "line": 89333,
+    "broadcast_text_id": 300982,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "88231": [
+   {
+    "line": 88231,
+    "broadcast_text_id": 302547,
+    "next": 22696,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "45467": [
+   {
+    "line": 45467,
+    "broadcast_text_id": 215163,
+    "next": 44779,
+    "speech_type": 1,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 44779,
+    "broadcast_text_id": 214164,
+    "next": 45501,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 45501,
+    "broadcast_text_id": 215667,
+    "next": 45502,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 45502,
+    "broadcast_text_id": 215668,
+    "next": 44781,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 44781,
+    "broadcast_text_id": 214159,
+    "next": 45469,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 45469,
+    "broadcast_text_id": 215164,
+    "next": 44783,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 44783,
+    "broadcast_text_id": 214160,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "65576": [
+   {
+    "line": 65576,
+    "broadcast_text_id": 257055,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "89336": [
+   {
+    "line": 89336,
+    "broadcast_text_id": 300983,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85219": [
+   {
+    "line": 85219,
+    "broadcast_text_id": 297472,
+    "next": 19684,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 19684,
+    "broadcast_text_id": 151987,
+    "next": 19685,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 19685,
+    "broadcast_text_id": 150899,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85220": [
+   {
+    "line": 85220,
+    "broadcast_text_id": 297474,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "87869": [
+   {
+    "line": 87869,
+    "broadcast_text_id": 301960,
+    "next": 22334,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "85315": [
+   {
+    "line": 85315,
+    "broadcast_text_id": 297501,
+    "next": 19780,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 19780,
+    "broadcast_text_id": 157681,
+    "next": 19781,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "87302": [
+   {
+    "line": 87302,
+    "broadcast_text_id": 296857,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "85471": [
+   {
+    "line": 85471,
+    "broadcast_text_id": 297481,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85313": [
+   {
+    "line": 85313,
+    "broadcast_text_id": 297485,
+    "next": 19778,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 19778,
+    "broadcast_text_id": 157679,
+    "next": 19779,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 19779,
+    "broadcast_text_id": 157680,
+    "next": 19780,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 19780,
+    "broadcast_text_id": 157681,
+    "next": 19781,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "85314": [
+   {
+    "line": 85314,
+    "broadcast_text_id": 297487,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85316": [
+   {
+    "line": 85316,
+    "broadcast_text_id": 297502,
+    "next": 19781,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85317": [
+   {
+    "line": 85317,
+    "broadcast_text_id": 297503,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "85318": [
+   {
+    "line": 85318,
+    "broadcast_text_id": 297514,
+    "next": 19784,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 19784,
+    "broadcast_text_id": 144589,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "84848": [
+   {
+    "line": 84848,
+    "broadcast_text_id": 296841,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "84961": [
+   {
+    "line": 84961,
+    "broadcast_text_id": 296887,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "87172": [
+   {
+    "line": 87172,
+    "broadcast_text_id": 300964,
+    "next": 21637,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21637,
+    "broadcast_text_id": 161203,
+    "next": 21638,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21638,
+    "broadcast_text_id": 161205,
+    "next": 21639,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21639,
+    "broadcast_text_id": 161207,
+    "next": 21640,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21640,
+    "broadcast_text_id": 161208,
+    "next": 21641,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21641,
+    "broadcast_text_id": 161210,
+    "next": 21642,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21642,
+    "broadcast_text_id": 161211,
+    "next": 21643,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21643,
+    "broadcast_text_id": 161214,
+    "next": 21644,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21644,
+    "broadcast_text_id": 161215,
+    "next": 21645,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21645,
+    "broadcast_text_id": 161217,
+    "next": 21646,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21646,
+    "broadcast_text_id": 161218,
+    "next": 21647,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21647,
+    "broadcast_text_id": 161219,
+    "next": 21648,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21648,
+    "broadcast_text_id": 161220,
+    "next": 21649,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21649,
+    "broadcast_text_id": 161221,
+    "next": 21650,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21650,
+    "broadcast_text_id": 161222,
+    "next": 21651,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21651,
+    "broadcast_text_id": 161223,
+    "next": 21652,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21652,
+    "broadcast_text_id": 161224,
+    "next": 21653,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21653,
+    "broadcast_text_id": 161225,
+    "next": 21654,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21654,
+    "broadcast_text_id": 150119,
+    "next": 21655,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21655,
+    "broadcast_text_id": 161226,
+    "next": 21656,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21656,
+    "broadcast_text_id": 161227,
+    "next": 21657,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21657,
+    "broadcast_text_id": 161228,
+    "next": 21658,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21658,
+    "broadcast_text_id": 161229,
+    "next": 21659,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21659,
+    "broadcast_text_id": 161231,
+    "next": 21660,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21660,
+    "broadcast_text_id": 161234,
+    "next": 21661,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21661,
+    "broadcast_text_id": 161236,
+    "next": 21662,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21662,
+    "broadcast_text_id": 150125,
+    "next": 21663,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21663,
+    "broadcast_text_id": 161237,
+    "next": 21664,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21664,
+    "broadcast_text_id": 161412,
+    "next": 21665,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21665,
+    "broadcast_text_id": 150127,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "84971": [
+   {
+    "line": 84971,
+    "broadcast_text_id": 297096,
+    "next": 21638,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 21638,
+    "broadcast_text_id": 161205,
+    "next": 21639,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21639,
+    "broadcast_text_id": 161207,
+    "next": 21640,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21640,
+    "broadcast_text_id": 161208,
+    "next": 21641,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21641,
+    "broadcast_text_id": 161210,
+    "next": 21642,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21642,
+    "broadcast_text_id": 161211,
+    "next": 21643,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21643,
+    "broadcast_text_id": 161214,
+    "next": 21644,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21644,
+    "broadcast_text_id": 161215,
+    "next": 21645,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21645,
+    "broadcast_text_id": 161217,
+    "next": 21646,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21646,
+    "broadcast_text_id": 161218,
+    "next": 21647,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21647,
+    "broadcast_text_id": 161219,
+    "next": 21648,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21648,
+    "broadcast_text_id": 161220,
+    "next": 21649,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21649,
+    "broadcast_text_id": 161221,
+    "next": 21650,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21650,
+    "broadcast_text_id": 161222,
+    "next": 21651,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21651,
+    "broadcast_text_id": 161223,
+    "next": 21652,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21652,
+    "broadcast_text_id": 161224,
+    "next": 21653,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21653,
+    "broadcast_text_id": 161225,
+    "next": 21654,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21654,
+    "broadcast_text_id": 150119,
+    "next": 21655,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21655,
+    "broadcast_text_id": 161226,
+    "next": 21656,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21656,
+    "broadcast_text_id": 161227,
+    "next": 21657,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21657,
+    "broadcast_text_id": 161228,
+    "next": 21658,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21658,
+    "broadcast_text_id": 161229,
+    "next": 21659,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21659,
+    "broadcast_text_id": 161231,
+    "next": 21660,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21660,
+    "broadcast_text_id": 161234,
+    "next": 21661,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21661,
+    "broadcast_text_id": 161236,
+    "next": 21662,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21662,
+    "broadcast_text_id": 150125,
+    "next": 21663,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21663,
+    "broadcast_text_id": 161237,
+    "next": 21664,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21664,
+    "broadcast_text_id": 161412,
+    "next": 21665,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   },
+   {
+    "line": 21665,
+    "broadcast_text_id": 150127,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 0
+   }
+  ],
+  "84960": [
+   {
+    "line": 84960,
+    "broadcast_text_id": 296886,
+    "next": 19425,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   },
+   {
+    "line": 19425,
+    "broadcast_text_id": 154970,
+    "next": 0,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ],
+  "88349": [
+   {
+    "line": 88349,
+    "broadcast_text_id": 302770,
+    "next": 22814,
+    "speech_type": 0,
+    "additional_duration_ms": 1000
+   }
+  ]
+ },
+ "events": [
+  {
+   "key": "line:welcome to warcraft quest guide#1",
+   "t": 1.17,
+   "kind": "line",
+   "text": "Welcome to Warcraft Quest Guide",
+   "source": "speech",
+   "flag": "unmatched",
+   "speaker": null,
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "OCR or speech noise"
+  },
+  {
+   "key": "line:get ready we re here to support zul jarr#1",
+   "t": 28.0,
+   "kind": "line",
+   "text": "Get ready. We're here to support Zul'Jarra. Ny\u201d",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 26830,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:i ll keep you safe follow me g d monica #1",
+   "t": 30.0,
+   "kind": "line",
+   "text": "I'll keep you safe. Follow me. [G] [D\u00e9monica): tank and healer for nemesis ? :",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:301126#1",
+   "t": 32.0,
+   "kind": "line",
+   "text": "Don't forget to buff up.",
+   "source": "chat",
+   "speaker": "Meredy Huntswell",
+   "broadcast_text_id": 301126,
+   "db_text": "Do you know the most important thing in cooking? Salt. Lots of salt. Handfuls more than your average homecook believes.\n\nI bring the same philosophy to my wine making. I enjoy the classic red, but I'm all about making it as red as possible.... a deep flavor that doesn't just tap you on the nose, but fills your sinuses and lingers, undergoing a complex sensory journey from the moment you smell it.\n\nYou will never forget my wines. They pair with few things, usually a fresh cheese, and should be treated as the dominant or lone item on the menu. My wine is meant to be drunk, not sipped, and it is perfectly fine to enjoy it alone, in a dark, smoky room.",
+   "confidence": 0.818,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:302227#1",
+   "t": 33.0,
+   "kind": "line",
+   "text": "Mage table ready. Come and grab a bite for later.",
+   "source": "chat",
+   "speaker": "Meredy Huntswell",
+   "broadcast_text_id": 302227,
+   "db_text": "We've detected a large amount of metal debris on the coasts of your island here. Must have been washing up for ages.\n\nProbably because of, you know, all the wars.\n\nIf you'd like to help clean some up, grab one of these big magnets. They're strong enough to pull metal straight out of the sand! \n\nOnce your magnet is full up with scrap, take it to one of our junk eater bots roaming the beach. They'll start processing the metal.",
+   "confidence": 0.747,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 301126)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297768#1",
+   "t": 34.0,
+   "kind": "line",
+   "text": "Check your adventure guide if you need more information about what we'll find here.",
+   "source": "chat",
+   "speaker": "Meredy Huntswell",
+   "broadcast_text_id": 297768,
+   "db_text": "Loa guide you, hash'ura.",
+   "confidence": 0.729,
+   "alts": [
+    271056
+   ],
+   "disambiguation": {
+    "previous": 297768,
+    "chosen": 297768,
+    "reason": "SoundKit 303022 is 4856 from the speaker's other lines",
+    "scores": {
+     "271056": 0.0,
+     "297768": -0.2
+    }
+   },
+   "sound_kit_ids": [
+    303022
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 302227)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297847#1",
+   "t": 37.0,
+   "kind": "line",
+   "text": "Dis must be de fire Lilaju spoke) of.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297847,
+   "db_text": "Dis must be de fire Lilaju spoke of.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307879
+   ],
+   "conversation_line_id": 85403,
+   "conversation_line_alts": [
+    85505
+   ],
+   "chain_head": 85403,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 3000,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "Zul'jarra says it when the player reaches the hub Ethereal Pyre 616377 (video a1zlQ8wL5Ak 0:35 chat, frame a-35; video nVNY_9VSfgo 0:09.5 voice, the narrator walking up to the pyre)",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85403 -> 85404 (297849): NextConversationLineID 19868 is the low 16 bits of 85404; the spec's chain 85403 -> 19868 (157882) is that truncation, not the retail chain"
+  },
+  {
+   "key": "line:119184#1",
+   "t": 37.0,
+   "kind": "line",
+   "text": "On your mark.",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 119184,
+   "db_text": "On your mark, $p.",
+   "confidence": 1.0,
+   "alts": [
+    132420,
+    165674,
+    191733
+   ],
+   "disambiguation": {
+    "previous": 119184,
+    "chosen": 119184,
+    "reason": "ConversationLine 6682 shares a chain with 6682 (bt 119184 at 49s); SoundKit 69267 is 34861 from the speaker's other lines",
+    "scores": {
+     "119184": 1.3,
+     "132420": -0.5,
+     "165674": -0.5,
+     "191733": 0.0
+    }
+   },
+   "sound_kit_ids": [
+    69267
+   ],
+   "conversation_line_id": 6682,
+   "chain_head": 72217,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 3s earlier (bt 297768) (entered mid-chain 72217: the earlier chain lines were not seen)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297849#1",
+   "t": 48.0,
+   "kind": "line",
+   "text": "Sit and we will start de ritual--but be ready. Dis is de Loa of War. What ever he dreams of, we must complete de trial. Discovery: [Waystone).",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297849,
+   "db_text": "Sit and we will start de ritual--but be ready. Dis is de Loa of War. What ever he dreams of, we must complete de trial.",
+   "confidence": 0.923,
+   "sound_kit_ids": [
+    307880
+   ],
+   "conversation_line_id": 85404,
+   "chain_head": 85404,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 11000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "second line of conversation 85403; on screen at video a1zlQ8wL5Ak 0:38 (frame a-38), chat OCR first read it whole at 0:48",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85404, the end of chain 85403"
+  },
+  {
+   "key": "line:119184#2",
+   "t": 49.0,
+   "kind": "line",
+   "text": "On your mark. a,",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 119184,
+   "db_text": "On your mark, $p.",
+   "confidence": 0.923,
+   "alts": [
+    132420,
+    165674,
+    191733
+   ],
+   "disambiguation": {
+    "previous": 119184,
+    "chosen": 119184,
+    "reason": "ConversationLine 6682 shares a chain with 6682 (bt 119184 at 37s); SoundKit 69267 is 34861 from the speaker's other lines",
+    "scores": {
+     "119184": 1.3,
+     "132420": -0.5,
+     "165674": -0.5,
+     "191733": 0.0
+    }
+   },
+   "sound_kit_ids": [
+    69267
+   ],
+   "conversation_line_id": 6682,
+   "chain_head": 72217,
+   "chain_index": 1,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "timed",
+    "confidence": 0.9,
+    "evidence": "chain successor (ConversationLine 6682, chain head 72217); 12000 ms after the previous chain line in the video"
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297447#1",
+   "t": 55.0,
+   "kind": "line",
+   "text": "Do not worry about your friend, de would-be hash'ey. Nalorakk, de dreamer, de Loa of __War, will test her strength. \u00e9n An eagle descends down to nearby berries! [G] [D\u00e9monica]: Evening, is there anyone who would like to join for the delve nemesis on ? then on 7?",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297447,
+   "db_text": "Do not worry about your friend, de would-be hash'ey. Nalorakk, de dreamer, de Loa of War, will test her strength.",
+   "confidence": 0.9,
+   "sound_kit_ids": [
+    307912
+   ],
+   "conversation_line_id": 85500,
+   "chain_head": 85500,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 6000,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "Loa Speaker Nanea, first line in the dream: the party has just woken at the wing Ethereal Pyre 613266 / Waystone 247012 (video a1zlQ8wL5Ak 0:43-0:55; video nVNY_9VSfgo 0:23.5 voice after the 0:22 fade)",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "chain 85500 -> 85501 (297449) -> 85502 (297451, video nVNY_9VSfgo 0:41.7 voice, 0.86); NextConversationLineID 19965/19966 are the low 16 bits"
+  },
+  {
+   "key": "line:let s gather these#1",
+   "t": 58.0,
+   "kind": "line",
+   "text": "Let's gather these.",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Meredy Huntswell",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 3000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297449#1",
+   "t": 65.0,
+   "kind": "line",
+   "text": "A hash'ey is only as strong as their warriors. So, you too will be tested in Nalorakk's dream.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297449,
+   "db_text": "A hash'ey is only as strong as their warriors. So, you too will be tested in Nalorakk's dream.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307913
+   ],
+   "conversation_line_id": 85501,
+   "chain_head": 85501,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 7000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "second line of conversation 85500",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85501; 85502 (297451) follows and is missing from this video's chat OCR"
+  },
+  {
+   "key": "line:297776#1",
+   "t": 110.0,
+   "kind": "line",
+   "text": "Very well. You takejpoint. [G] [Gucs): who am | kidding, | still did not'do the last one from tww, lol You have unlearned [Slicked Shoes). You have learned a new ability: (Wild Thrash). You have learned a new spell: [Tranquilizing Shot].",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 297776,
+   "db_text": "You still a funny one.",
+   "confidence": 0.686,
+   "alts": [
+    66872,
+    70740,
+    300171
+   ],
+   "disambiguation": {
+    "previous": 297776,
+    "chosen": 297776,
+    "reason": "SoundKit 303028 is 4850 from the speaker's other lines",
+    "scores": {
+     "66872": -0.5,
+     "70740": 0.0,
+     "297776": -0.2,
+     "300171": -0.5
+    }
+   },
+   "sound_kit_ids": [
+    303028
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 45000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:167090#1",
+   "t": 142.0,
+   "kind": "line",
+   "text": "I'll keep you safe. Foll 5 4 [G] [Elsecaller]: bull#$%\" boss d | [G] [Gucs]: is it harder than the etherallbossgirl'from s3 of tww? 4 y [G) [Gucs): that one hit &*!@ was thejreallbull#s%\" &",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 167090,
+   "db_text": "This G.M.O.D is awesome, huh?",
+   "confidence": 0.733,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 32000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297056#1",
+   "t": 158.0,
+   "kind": "line",
+   "text": "I'll keep you saf\u00e9SEol Swiss! [G] [Elsecaller]: bull#$%\" boss , [G] [Gucs]: is it harder than the etherallbossgirlifromis3 of tww? i No [G] [Gucs): that one hit So was, the reallbull#S%as",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 297056,
+   "db_text": "Go, $n. I'll keep an eye on this one.",
+   "confidence": 0.75,
+   "sound_kit_ids": [],
+   "conversation_line_id": 84945,
+   "chain_head": 84945,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 3,
+   "delay_from_prev_ms": 16000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:300984#1",
+   "t": 159.0,
+   "kind": "line",
+   "text": "Preparingwilllhelpiyou in de trial ahead. [G] [Arguz]: it's rather simple figh",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 300984,
+   "db_text": "Preparin' will help you in de trial ahead.",
+   "confidence": 0.833,
+   "sound_kit_ids": [
+    307907
+   ],
+   "conversation_line_id": 89337,
+   "chain_head": 89337,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "Nanea answers an offering being gathered: the 'Offerings Acquired N/6' counter rises in the same seconds (video a1zlQ8wL5Ak 2:39; video nVNY_9VSfgo 7:25 voice + talking head)",
+    "confidence": 0.5,
+    "alternatives": [
+     "offering gathered (one of 300982/300983/300984)"
+    ],
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "single-line conversation 89337"
+  },
+  {
+   "key": "line:297100#1",
+   "t": 162.0,
+   "kind": "line",
+   "text": "Let's gatherithese\u00ae \"ik",
+   "source": "chat",
+   "speaker": "Meredy Huntswell",
+   "broadcast_text_id": 297100,
+   "db_text": "Let's follow for now... but if the voidwalker tries anything funny, we'll be ready.",
+   "confidence": 0.675,
+   "sound_kit_ids": [],
+   "conversation_line_id": 84977,
+   "chain_head": 84977,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 3000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 3s earlier (bt 300984)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:300984#2",
+   "t": 165.12,
+   "kind": "line",
+   "text": "life Aaron will help you in the trial ahead you just might survive help you in",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 300984,
+   "db_text": "Preparin' will help you in de trial ahead.",
+   "confidence": 0.787,
+   "alts": [
+    300983
+   ],
+   "disambiguation": {
+    "previous": 300983,
+    "chosen": 300984,
+    "reason": "ConversationLine 89337 shares a chain with 89337 (bt 300984 at 159s); SoundKit 307907 within 0 of the speaker's other lines",
+    "scores": {
+     "300983": 1.3,
+     "300984": 2.5
+    }
+   },
+   "sound_kit_ids": [
+    307907
+   ],
+   "conversation_line_id": 89337,
+   "chain_head": 89337,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 3120,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 3s earlier (bt 297100)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:300982#1",
+   "t": 174.0,
+   "kind": "line",
+   "text": "Good. Resources will keep you alive.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 300982,
+   "db_text": "Good. Resources will keep you alive.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307905
+   ],
+   "conversation_line_id": 89333,
+   "chain_head": 89333,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 8880,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "offering gathered (video a1zlQ8wL5Ak 2:54; video nVNY_9VSfgo 6:01 talking head)",
+    "confidence": 0.5,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "single-line conversation 89333"
+  },
+  {
+   "key": "line:302547#1",
+   "t": 174.0,
+   "kind": "line",
+   "text": "This can be an offering. captain Garrick\u00a5says: Very well. You take point. ShujalGrimaxeysays: These will make proper offerings.",
+   "source": "chat",
+   "speaker": "Crenna Earth-Daughter",
+   "broadcast_text_id": 302547,
+   "db_text": "That's besides the point--",
+   "confidence": 0.665,
+   "sound_kit_ids": [],
+   "conversation_line_id": 88231,
+   "chain_head": 88231,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:16376#1",
+   "t": 174.0,
+   "kind": "line",
+   "text": "Very well. You take point. (G] [Elsecaller]: i wish they'd give infernals flying x) FA begin to form.",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 16376,
+   "db_text": "Well I wish they'd go away!",
+   "confidence": 0.756,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:303564#1",
+   "t": 190.0,
+   "kind": "line",
+   "text": "These will make proper. offerings:",
+   "source": "chat",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": 303564,
+   "db_text": "Hello there, stranger. You're probably wondering why I am surrounded by these beautiful plant hydras. My name is Ney'tar, and I am the protector of the nearby cascades.\n\nYou haven't seen hydras in the area, have you? It is hard to admit, but the orchid hydra disappearance is my fault. I let their numbers decline through hunting and lack of proper management.\n\nI wish to make amends by reintroducing the magnificent orchid hydras back to the Nordrassil Roots's cascades.",
+   "confidence": 0.759,
+   "alts": [
+    125828,
+    227793
+   ],
+   "disambiguation": {
+    "previous": 303564,
+    "chosen": 303564,
+    "reason": "no distinguishing evidence; kept the matcher's pick",
+    "scores": {
+     "125828": -0.5,
+     "227793": 0.0,
+     "303564": 0.3
+    }
+   },
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 16000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:this conse an rng#1",
+   "t": 195.0,
+   "kind": "line",
+   "text": "This conse an rng",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Crenna Earth-Daughter",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 5000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:300956#1",
+   "t": 195.0,
+   "kind": "line",
+   "text": "Very well. Youstake point.",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 300956,
+   "db_text": "<The mysterious figure sighs deeply.>\n\nVery well. My name is Anakron. I am involved in the cabal known as the Mind-Seekers. There are those who would employ me for my skills in cross-timeline trade. When I have no pressing matters, I entertain myself with the phenomenological, crafting conundrums for those who are willing to find them.\n\nYou will say no more and tell no one of this. Our business here is finished.",
+   "confidence": 0.75,
+   "alts": [
+    303473
+   ],
+   "disambiguation": {
+    "previous": 300956,
+    "chosen": 300956,
+    "reason": "no distinguishing evidence; kept the matcher's pick",
+    "scores": {
+     "300956": 0.3,
+     "303473": 0.0
+    }
+   },
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 5s earlier (bt 303564)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:214159#1",
+   "t": 204.0,
+   "kind": "line",
+   "text": "Preparin' will po ELCELE oJ Food offering gathered in preparation forfthetenduring winter. or",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 214159,
+   "db_text": "All your preparation... for nothing!",
+   "confidence": 0.759,
+   "sound_kit_ids": [
+    190191
+   ],
+   "conversation_line_id": 44781,
+   "chain_head": 45467,
+   "chain_index": 4,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 9000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before (entered mid-chain 45467: the earlier chain lines were not seen)",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "OCR or speech noise"
+  },
+  {
+   "key": "line:299739#1",
+   "t": 212.0,
+   "kind": "line",
+   "text": "Very we IBY SUltaKeIpoint: .",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 299739,
+   "db_text": "I understand. The details are fuzzy, even among us ren'dorei.\n\nMany of us, like myself, studied in Magisters' Terrace. Rommath was my mentor. \n\nI felt that we must understand our enemy to defeat it. So, I led a team of researchers to study the Void. We discovered the journals of Dar'khan Drathir, the very elf who betrayed Silvermoon to the Lich King. His actions had led to the destruction of so much we held dear during the Third War. And his research into the Void helped bring it about. \n\nSo you can understand, even with the blood elves' long use of dangerous magic such as fel, why our research was reviled. We refused to stop, so we were exiled.\n\nI do not regret my choices, only the suffering it has brought my people.",
+   "confidence": 0.792,
+   "alts": [
+    302693
+   ],
+   "disambiguation": {
+    "previous": 299739,
+    "chosen": 299739,
+    "reason": "no distinguishing evidence; kept the matcher's pick",
+    "scores": {
+     "299739": 0.3,
+     "302693": 0.0
+    }
+   },
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 8000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:these willimakejp operioffe rings#1",
+   "t": 212.0,
+   "kind": "line",
+   "text": "These willimakejp Operioffe rings |",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:257055#1",
+   "t": 212.0,
+   "kind": "line",
+   "text": "Preparin IG you ififa\u20acitrial ahead. a. Food offering gathered in preparationifor the enduring winter LF.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 257055,
+   "db_text": "Final offering? Oh. Hmm.",
+   "confidence": 0.729,
+   "sound_kit_ids": [],
+   "conversation_line_id": 65576,
+   "chain_head": 65576,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "OCR or speech noise"
+  },
+  {
+   "key": "line:302693#1",
+   "t": 213.0,
+   "kind": "line",
+   "text": "Very well. You takejpoint.' 8 \u00a9",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 302693,
+   "db_text": "Me? Just an old artist, so very far from home. But then, that home doesn't exist anymore, does it? At least, not how I picture it in my mind. The same may be true for you. It is a truth for most, on some level or another.\n\nBack on K'aresh, I was well respected for my works. But it's hard to take pride in that which now only exists in memory. So I tend not to think about it.\n\nInstead, I travel and partake in the wonders of other cultures, such as your own. I have no regrets.",
+   "confidence": 0.796,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 299739)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:300158#1",
+   "t": 213.0,
+   "kind": "line",
+   "text": "These will make roe offerings.",
+   "source": "chat",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": 300158,
+   "db_text": "It is an honor to represent our people in this city.\n\nI am impressed by the resilience of the people living off a slice of land that offers little more than the harshest of nature's offerings.",
+   "confidence": 0.807,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 299739)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:300984#3",
+   "t": 213.0,
+   "kind": "line",
+   "text": "Preparin\u2019 will helplyou nde trial ahead. . A - . Food offering gathered in preparation\u2018 forgthe enduring winter Ae OA",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 300984,
+   "db_text": "Preparin' will help you in de trial ahead.",
+   "confidence": 0.833,
+   "sound_kit_ids": [
+    307907
+   ],
+   "conversation_line_id": 89337,
+   "chain_head": 89337,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 299739)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:300984#4",
+   "t": 224.0,
+   "kind": "line",
+   "text": "P eparin' will help you in de trial ahead. |. Food offeringlgatheredein preparation,for the enduring winter dN m\u2014\u2014t",
+   "source": "chat",
+   "speaker": "Loa Speaker.Nanea",
+   "broadcast_text_id": 300984,
+   "db_text": "Preparin' will help you in de trial ahead.",
+   "confidence": 0.877,
+   "sound_kit_ids": [
+    307907
+   ],
+   "conversation_line_id": 89337,
+   "chain_head": 89337,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 11000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:lll keep you safe follow me g d monica t#1",
+   "t": 224.0,
+   "kind": "line",
+   "text": "lll'keep you safe. Follow me. [G][D\u00e9monica]: tank and healer for. nemesis ?",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:300983#1",
+   "t": 228.0,
+   "kind": "line",
+   "text": "Well done. You just might survive.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 300983,
+   "db_text": "Well done. You just might survive.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307906
+   ],
+   "conversation_line_id": 89336,
+   "chain_head": 89336,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 4000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "offering gathered (video a1zlQ8wL5Ak 3:48)",
+    "confidence": 0.5,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "single-line conversation 89336"
+  },
+  {
+   "key": "line:192501#1",
+   "t": 229.26,
+   "kind": "line",
+   "text": "the trial ahead the winter there were those like the",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 192501,
+   "db_text": "For the Winter Queen.",
+   "confidence": 0.675,
+   "sound_kit_ids": [
+    162705
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1260,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 300983)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "OCR or speech noise"
+  },
+  {
+   "key": "line:300983#2",
+   "t": 242.0,
+   "kind": "line",
+   "text": "Wellidone you ight survive.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 300983,
+   "db_text": "Well done. You just might survive.",
+   "confidence": 0.865,
+   "alts": [
+    301941
+   ],
+   "disambiguation": {
+    "previous": 301941,
+    "chosen": 300983,
+    "reason": "ConversationLine 89336 shares a chain with 89336 (bt 300983 at 228s); chain-mate bt 300983 also spoken by Loa Speaker Nanea; SoundKit 307906 within 0 of the speaker's other lines",
+    "scores": {
+     "300983": 3.5,
+     "301941": 0.3
+    }
+   },
+   "sound_kit_ids": [
+    307906
+   ],
+   "conversation_line_id": 89336,
+   "chain_head": 89336,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 12740,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:300984#5",
+   "t": 242.0,
+   "kind": "line",
+   "text": "Preparingwill helptyou in de trial ahead. 1 \u2019 o& Avatars of Starvationjsenselajsurplus of JS and twitch in anticipation offaifeast. = ~",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 300984,
+   "db_text": "Preparin' will help you in de trial ahead.",
+   "confidence": 0.855,
+   "sound_kit_ids": [
+    307907
+   ],
+   "conversation_line_id": 89337,
+   "chain_head": 89337,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:218641#1",
+   "t": 243.25,
+   "kind": "line",
+   "text": "horde manga whose greed burden others the Armani Hashi use their most trusted",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 218641,
+   "db_text": "Hark! Dear one! You who stand whence all was freely shared, where greed nor hubris live. \n\nLong may you stay in love's conquered breast, born aloft on wings of knowledge teal. \n\nThis is the song of that mirror blue. \n\nThe image azure incarnate. \n\nYou who stand here remember those whose love made magic manifest, whose power begot flight and fierce aspect in their azure brethren.\n\nSing now of these great works, beloved. \n\nMalygos and Sindragosa.\n\nTwo hearts that time nor distance dims.\n\n<You can barely make out a faded signature, \"Divo Songscale\".>",
+   "confidence": 0.713,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1250,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 1s earlier (bt 300983)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "OCR or speech noise"
+  },
+  {
+   "key": "line:297472#1",
+   "t": 247.0,
+   "kind": "line",
+   "text": "In de winter there were those like ~ de Hoardmonger whose greed burdened others.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297472,
+   "db_text": "In de winter there were those like de Hoardmonger whose greed burdened others.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307909
+   ],
+   "conversation_line_id": 85219,
+   "conversation_line_alts": [
+    85553
+   ],
+   "chain_head": 85219,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 3750,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "the sixth offering: 'Offerings Acquired 6/6', then the emote 'Avatars of Starvation sense a surplus of supplies and twitch in anticipation of a feast!' (video a1zlQ8wL5Ak 4:01) and this line (video a1zlQ8wL5Ak 4:07; video nVNY_9VSfgo 7:36 voice); The Hoardmonger is pulled at 4:15-4:30",
+    "confidence": 0.6,
+    "alternatives": [
+     "offerings complete (6/6)"
+    ],
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "chain 85219 -> 85220 (297474); a second copy 85553 -> 85554 exists"
+  },
+  {
+   "key": "line:150093#1",
+   "t": 250.67,
+   "kind": "line",
+   "text": "warriors to eliminate them for the good of the tribe cut so the others may leave",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 150093,
+   "db_text": "Now! Eliminate this one!",
+   "confidence": 0.695,
+   "sound_kit_ids": [
+    104128
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 3670,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 4s earlier (bt 297472)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "OCR or speech noise"
+  },
+  {
+   "key": "line:297474#1",
+   "t": 283.0,
+   "kind": "line",
+   "text": "De Amani hash'ey used their most trusted warriors to eliminate them. For de good of de tribe. ml",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297474,
+   "db_text": "De Amani hash'ey used their most trusted warriors to eliminate them. For de good of de tribe.",
+   "confidence": 0.984,
+   "sound_kit_ids": [
+    307910
+   ],
+   "conversation_line_id": 85220,
+   "conversation_line_alts": [
+    85554
+   ],
+   "chain_head": 85220,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 32330,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "second line of conversation 85219 (video a1zlQ8wL5Ak 4:10 voice)",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85220"
+  },
+  {
+   "key": "line:301941#1",
+   "t": 311.0,
+   "kind": "line",
+   "text": "Evade! [YJ The Hoardmonger scatters: across the arena! Ee:",
+   "source": "chat",
+   "speaker": "Meredy Huntswell",
+   "broadcast_text_id": 301941,
+   "db_text": "We came to this bountifully macabre landscape to study these monolithic remains and harvest samples. \n\nWe were prepared to deal with the predatory violence prevalent across Voidstorm, yet were still caught off guard. One by one, the ren'dorei scouts accompanying me were afflicted by something. They grew agitated and ran off, scattered deeper into the Molt.\n\nI fear that even if they survive the beasts, in time they will still succumb to this... pathogen.",
+   "confidence": 0.764,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 28000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:301960#1",
+   "t": 322.0,
+   "kind": "line",
+   "text": "Quick, before they'explode!\u2122\u00ae -",
+   "source": "chat",
+   "speaker": "Shuja GriMaxe",
+   "broadcast_text_id": 301960,
+   "db_text": "She let herself get pulled through. Quickly--after her before the portal closes!",
+   "confidence": 0.75,
+   "sound_kit_ids": [],
+   "conversation_line_id": 87869,
+   "chain_head": 87869,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 11000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297474#2",
+   "t": 330.0,
+   "kind": "line",
+   "text": "De Amani hasteylused their most trusted warriors to eliminate them. For de good of de tribe.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297474,
+   "db_text": "De Amani hash'ey used their most trusted warriors to eliminate them. For de good of de tribe.",
+   "confidence": 0.978,
+   "sound_kit_ids": [
+    307910
+   ],
+   "conversation_line_id": 85220,
+   "conversation_line_alts": [
+    85554
+   ],
+   "chain_head": 85220,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 8000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:move#1",
+   "t": 332.0,
+   "kind": "line",
+   "text": "Move! = . \u00ab",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297501#1",
+   "t": 337.24,
+   "kind": "line",
+   "text": "the tribes survive for now so long the law will not fight me without you hold",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 297501,
+   "db_text": "What took you so long, eh? De loa will not fight me without you.",
+   "confidence": 0.723,
+   "sound_kit_ids": [
+    307878
+   ],
+   "conversation_line_id": 85315,
+   "chain_head": 85315,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 5240,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "voice at 5:37 is Nanea's Hoardmonger kill line 297478 ('Well done. Like a living vine... De tribe survives--for now.', conversation 85222; video nVNY_9VSfgo 10:14 talking head) run into later words; whisper mis-joined it"
+  },
+  {
+   "key": "line:move i#1",
+   "t": 343.0,
+   "kind": "line",
+   "text": "Move! i",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "CaptaiflGarrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 5760,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:quick beforegtheyjexplode#1",
+   "t": 346.0,
+   "kind": "line",
+   "text": "Quick, beforegtheyJexplode!",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 3000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:move 4 pe#1",
+   "t": 346.0,
+   "kind": "line",
+   "text": "Move! <4 pe",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:move y#1",
+   "t": 363.0,
+   "kind": "line",
+   "text": "Move! \u2019 \u2019 y",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 17000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:move l or#1",
+   "t": 364.0,
+   "kind": "line",
+   "text": "Move! -l or",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captaiffcatfick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:296857#1",
+   "t": 365.0,
+   "kind": "line",
+   "text": "Quick, before theyle xoIoae! i",
+   "source": "chat",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": 296857,
+   "db_text": "This creature is unlike anything we've seen before. Destroy it before Xal'atath can use it against us!",
+   "confidence": 0.643,
+   "alts": [
+    298301,
+    299761
+   ],
+   "disambiguation": {
+    "previous": 296857,
+    "chosen": 296857,
+    "reason": "no distinguishing evidence; kept the matcher's pick",
+    "scores": {
+     "296857": 0.3,
+     "298301": -0.5,
+     "299761": 0.0
+    }
+   },
+   "sound_kit_ids": [
+    308995
+   ],
+   "conversation_line_id": 87302,
+   "chain_head": 87302,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:move re oh#1",
+   "t": 365.0,
+   "kind": "line",
+   "text": "Move! = Re. OH",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:quick be1o eithey explode#1",
+   "t": 373.0,
+   "kind": "line",
+   "text": "Quick, bE1o eithey explode!",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Shuja Grimaxe",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 8000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:move o#1",
+   "t": 373.0,
+   "kind": "line",
+   "text": "Move! - o",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297481#1",
+   "t": 437.0,
+   "kind": "line",
+   "text": "Seasons in de\u2018loa's mind are. * changin\u2019. All you can do is take shelter from de rising ~ winds. PA begin to form.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297481,
+   "db_text": "Seasons in de loa's mind are changin'. All you can do is take shelter from de rising winds.",
+   "confidence": 0.911,
+   "sound_kit_ids": [
+    307900
+   ],
+   "conversation_line_id": 85471,
+   "conversation_line_alts": [
+    85555
+   ],
+   "chain_head": 85471,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 64000,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "the storm stretch before Enduring Winter: bridge and Looming Tempest (video a1zlQ8wL5Ak 7:17 chat, zone 'Enduring Winter' at 7:00; video nVNY_9VSfgo 13:27 talking head, narrator: 'crossing this bridge is very dangerous... when the wind blows')",
+    "confidence": 0.5,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "single line 85471 (a second copy 85555 follows 85553/85554)"
+  },
+  {
+   "key": "line:297481#2",
+   "t": 444.0,
+   "kind": "line",
+   "text": "Seasons inde loa's mi changin\u2019. All you can do is take shelter from de rising winds. is 2) begin to form.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297481,
+   "db_text": "Seasons in de loa's mind are changin'. All you can do is take shelter from de rising winds.",
+   "confidence": 0.86,
+   "sound_kit_ids": [
+    307900
+   ],
+   "conversation_line_id": 85471,
+   "conversation_line_alts": [
+    85555
+   ],
+   "chain_head": 85471,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 7000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297481#3",
+   "t": 454.0,
+   "kind": "line",
+   "text": "Seasons in de 10a's mind are changin\u2019. All you can do is take shelter from de rising winds. pA begin to form il",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297481,
+   "db_text": "Seasons in de loa's mind are changin'. All you can do is take shelter from de rising winds.",
+   "confidence": 0.876,
+   "sound_kit_ids": [
+    307900
+   ],
+   "conversation_line_id": 85471,
+   "conversation_line_alts": [
+    85555
+   ],
+   "chain_head": 85471,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 10000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297481#4",
+   "t": 483.0,
+   "kind": "line",
+   "text": "Seasons in deiloa's mind are changin\u2019. All you can do is take shelterifrom de g > winds. = dt i y Zz begin to form:",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297481,
+   "db_text": "Seasons in de loa's mind are changin'. All you can do is take shelter from de rising winds.",
+   "confidence": 0.829,
+   "sound_kit_ids": [
+    307900
+   ],
+   "conversation_line_id": 85471,
+   "conversation_line_alts": [
+    85555
+   ],
+   "chain_head": 85471,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 29000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:300291#1",
+   "t": 548.0,
+   "kind": "line",
+   "text": "I'll'lkeep you safe: Follow me:",
+   "source": "chat",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": 300291,
+   "db_text": "Hey Mon!\n\nHex Trolls be up to no good. They be playin' with forces outside their control.\n\nThey bound a Loa for their biddin'. But you could stop 'em. Smash their Totems and slay the Entanglers.\n\nAnd take this brew! It be changin' ya in myriad ways. You'll see the Bound Loa comin', but do drink before it gets close. It be keepin' you safe for a short time per sip.",
+   "confidence": 0.767,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 65000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:illi keepiyoulsafelifollow me#1",
+   "t": 574.0,
+   "kind": "line",
+   "text": "illi[KeepiyoulsafeliFollow me:",
+   "source": "chat",
+   "flag": "unmatched",
+   "speaker": "Captain Garrick",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 26000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:301376#1",
+   "t": 642.0,
+   "kind": "line",
+   "text": "Prepare yourself. ' pA begin to form.",
+   "source": "chat",
+   "speaker": "Crenna Earth-Daughter",
+   "broadcast_text_id": 301376,
+   "db_text": "Prepare yourself! This will not be easy. Once we begin, we won't be able to stop. Are you ready?",
+   "confidence": 0.818,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 68000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:301376#2",
+   "t": 690.0,
+   "kind": "line",
+   "text": "Prepare yourseir. 3 ol\u201d 1 2 begin to form.",
+   "source": "chat",
+   "speaker": "Crenna Lartn-baugnter",
+   "broadcast_text_id": 301376,
+   "db_text": "Prepare yourself! This will not be easy. Once we begin, we won't be able to stop. Are you ready?",
+   "confidence": 0.715,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 48000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "follower-dungeon companion chatter (not in a player group)"
+  },
+  {
+   "key": "line:297485#1",
+   "t": 725.0,
+   "kind": "line",
+   "text": "Impressive. You have proved your.strength and endurance. But what about your loyalty?",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297485,
+   "db_text": "Impressive. You have proved your strength and endurance. But what about your loyalty?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307901
+   ],
+   "conversation_line_id": 85313,
+   "chain_head": 85313,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 35000,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "Sentinel of Winter 244100 defeated (video a1zlQ8wL5Ak 11:56); the line and an Ethereal Pyre with Nanea's spirit beside it appear in the arena (12:02-12:05)",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "chain 85313 -> 85314 (297487); NextConversationLineID 19778 is the low 16 bits of 85314",
+   "speaker_override": "Loa Speaker Nanea"
+  },
+  {
+   "key": "line:297487#1",
+   "t": 725.0,
+   "kind": "line",
+   "text": "Come bacK'to de fire. Your last trial awaits you. 4 pr fe",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297487,
+   "db_text": "Come back to de fire. Your last trial awaits you.",
+   "confidence": 0.911,
+   "sound_kit_ids": [
+    307911
+   ],
+   "conversation_line_id": 85314,
+   "chain_head": 85314,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "second line of conversation 85313",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85314"
+  },
+  {
+   "key": "line:297487#2",
+   "t": 751.0,
+   "kind": "line",
+   "text": "iCome backjto de fire. Your last trial awaits you.",
+   "source": "chat",
+   "speaker": "Loa Speak r.Nanea",
+   "broadcast_text_id": 297487,
+   "db_text": "Come back to de fire. Your last trial awaits you.",
+   "confidence": 0.968,
+   "sound_kit_ids": [
+    307911
+   ],
+   "conversation_line_id": 85314,
+   "chain_head": 85314,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 26000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297501#2",
+   "t": 788.0,
+   "kind": "line",
+   "text": "What took you so long, eh?iDelloalwillnot fight me \"without you. I g Loa\u2019'Speaker/Nanea says: Hold: Before yaifaceldelloafyal must face an' kill... me.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297501,
+   "db_text": "What took you so long, eh? De loa will not fight me without you.",
+   "confidence": 0.856,
+   "sound_kit_ids": [
+    307878
+   ],
+   "conversation_line_id": 85315,
+   "chain_head": 85315,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 37000,
+   "trigger": {
+    "guess": "arrival",
+    "evidence": "the party climbs the stairs into Nalorakk's arena (video a1zlQ8wL5Ak 13:03-13:07, frame a-787: Zul'jarra at the arena edge, Nanea in the middle, Nalorakk at the far end)",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "chain 85315 -> 85316 (297502 Nanea) -> 85317 (297503 Nalorakk); 19780/19781 are the low 16 bits"
+  },
+  {
+   "key": "line:297502#1",
+   "t": 788.5,
+   "kind": "line",
+   "text": "Hold: Before ya face de loa; ya must face an\u2019 Kill... me. Nalorakkisays: Leadership requires sacrifice: Even of the things we cherish.",
+   "source": "speech",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297502,
+   "db_text": "Hold. Before ya face de loa, ya must face an' kill... me.",
+   "confidence": 0.9,
+   "alts": [
+    297503
+   ],
+   "disambiguation": {
+    "previous": 297502,
+    "chosen": 297502,
+    "reason": "ConversationLine 85316 shares a chain with 85316 (bt 297502 at 800s); chain-mate bt 297502 also spoken by Loa Speaker Nanea; SoundKit 307898 within 0 of the speaker's other lines",
+    "scores": {
+     "297502": 3.8,
+     "297503": 2.0
+    }
+   },
+   "sound_kit_ids": [
+    307898
+   ],
+   "conversation_line_id": 85316,
+   "chain_head": 85316,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 500,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "second line of conversation 85315",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85316; after it Loa Speaker Nanea (Devout of Nalorakk) turns hostile and is fought (video a1zlQ8wL5Ak 13:12-13:38)"
+  },
+  {
+   "key": "line:297502#2",
+   "t": 800.0,
+   "kind": "line",
+   "text": "What tookiyou'so long, eh? De loa will not fight,me without you. Loa\u00a5'Speaker Nanea says: Hold Before ya face de loa; ya must face an' Kill... me.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297502,
+   "db_text": "Hold. Before ya face de loa, ya must face an' kill... me.",
+   "confidence": 0.9,
+   "sound_kit_ids": [
+    307898
+   ],
+   "conversation_line_id": 85316,
+   "chain_head": 85316,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 11500,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297502#3",
+   "t": 820.0,
+   "kind": "line",
+   "text": "Hold: Before yaiface de loajya must face an' kill... me.",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297502,
+   "db_text": "Hold. Before ya face de loa, ya must face an' kill... me.",
+   "confidence": 0.96,
+   "sound_kit_ids": [
+    307898
+   ],
+   "conversation_line_id": 85316,
+   "chain_head": 85316,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 20000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297503#1",
+   "t": 820.0,
+   "kind": "line",
+   "text": "Leadership requires sacrifice. Even'of the things we cherish. ! z",
+   "source": "chat",
+   "speaker": "Nalorakk",
+   "broadcast_text_id": 297503,
+   "db_text": "Leadership requires sacrifice. Even of the things we cherish.",
+   "confidence": 0.975,
+   "sound_kit_ids": [
+    307986
+   ],
+   "conversation_line_id": 85317,
+   "chain_head": 85317,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "third line of conversation 85315",
+    "confidence": 0.8,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "ConversationLine 85317 (Nalorakk)"
+  },
+  {
+   "key": "line:297501#3",
+   "t": 822.0,
+   "kind": "line",
+   "text": "What took youiso long, eh? De loa will not fight'me without you.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297501,
+   "db_text": "What took you so long, eh? De loa will not fight me without you.",
+   "confidence": 0.975,
+   "sound_kit_ids": [
+    307878
+   ],
+   "conversation_line_id": 85315,
+   "chain_head": 85315,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 2000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 2s earlier (bt 297502)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297501#4",
+   "t": 831.0,
+   "kind": "line",
+   "text": "What took you so longjieh? De loaiwill not fight me without you. a.",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297501,
+   "db_text": "What took you so long, eh? De loa will not fight me without you.",
+   "confidence": 0.944,
+   "sound_kit_ids": [
+    307878
+   ],
+   "conversation_line_id": 85315,
+   "chain_head": 85315,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 9000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297502#4",
+   "t": 831.0,
+   "kind": "line",
+   "text": "Hold Beforejyaiface de loajjya must face an' kill... me!",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297502,
+   "db_text": "Hold. Before ya face de loa, ya must face an' kill... me.",
+   "confidence": 0.931,
+   "sound_kit_ids": [
+    307898
+   ],
+   "conversation_line_id": 85316,
+   "chain_head": 85316,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297514#1",
+   "t": 832.0,
+   "kind": "line",
+   "text": "Well done, Amani'cub. You have... ~ passed de trial. Take de Burden of NaIoTakk:",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297514,
+   "db_text": "Well done, Amani cub. You have... passed de trial. Take de Burden of Nalorakk.",
+   "confidence": 0.965,
+   "sound_kit_ids": [
+    307897
+   ],
+   "conversation_line_id": 85318,
+   "chain_head": 85318,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 1000,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "Loa Speaker Nanea defeated in the arena (video a1zlQ8wL5Ak 13:38-13:40: her bar at 11%, then Nalorakk becomes the target; the line is on screen by 13:43, frame chat-823)",
+    "confidence": 0.7,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "chain 85318 -> 85320 (297520 Nalorakk: 'She has died honorably...', video a1zlQ8wL5Ak 14:37 chat, OCR garbled); 19784 is the low 16 bits of 85320"
+  },
+  {
+   "key": "line:297503#2",
+   "t": 853.0,
+   "kind": "line",
+   "text": "iLeadershipirequires sacrifice. Even of the things we cherish.",
+   "source": "chat",
+   "speaker": "Nalorakk",
+   "broadcast_text_id": 297503,
+   "db_text": "Leadership requires sacrifice. Even of the things we cherish.",
+   "confidence": 0.975,
+   "sound_kit_ids": [
+    307986
+   ],
+   "conversation_line_id": 85317,
+   "chain_head": 85317,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 21000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:297514#2",
+   "t": 871.0,
+   "kind": "line",
+   "text": "\\Well'done, Amanifcub: \\Youlhave\u2122 passed de trial Takeide BurdenjofiNalorakk: - ;",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297514,
+   "db_text": "Well done, Amani cub. You have... passed de trial. Take de Burden of Nalorakk.",
+   "confidence": 0.922,
+   "sound_kit_ids": [
+    307897
+   ],
+   "conversation_line_id": 85318,
+   "chain_head": 85318,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 18000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:296841#1",
+   "t": 877.0,
+   "kind": "line",
+   "text": "Shelhas died/honorably\u2019 But theldeathiof, Sa loyal BE me... thatlisSimylburden. It will belyoursias) ash'ey. NSIS RET elisgnhe]iastitriallisgatihand\u00a7ready toltestiyours strengthiandiface my claws? : zul'jarragyelisjllifgivelyouicover!",
+   "source": "chat",
+   "speaker": "Nalorakk",
+   "broadcast_text_id": 296841,
+   "db_text": "The last trial is at hand. Ready to test your strength and face my claws?",
+   "confidence": 0.799,
+   "sound_kit_ids": [
+    307967
+   ],
+   "conversation_line_id": 84848,
+   "chain_head": 84848,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 6000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "Nalorakk yells it after 297520 (video a1zlQ8wL5Ak 14:11 chat, frame chat-836); the Nalorakk fight runs to 15:19",
+    "confidence": 0.5,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "single-line conversation 84848"
+  },
+  {
+   "key": "line:297514#3",
+   "t": 882.0,
+   "kind": "line",
+   "text": "\u2018Well'done, AmaniicubiYou haver \"8 passed de trial. Take de Burden of Nalorakk:",
+   "source": "chat",
+   "speaker": "Loa Speaker Nanea",
+   "broadcast_text_id": 297514,
+   "db_text": "Well done, Amani cub. You have... passed de trial. Take de Burden of Nalorakk.",
+   "confidence": 0.944,
+   "sound_kit_ids": [
+    307897
+   ],
+   "conversation_line_id": 85318,
+   "chain_head": 85318,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 5000,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 5s earlier (bt 296841)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "the same line read again from the chat frame (duplicate)"
+  },
+  {
+   "key": "line:296887#1",
+   "t": 893.0,
+   "kind": "line",
+   "text": "Cannot escapeithe claws of the war god #\u00a3 Nalorakk begins to unleash ! :",
+   "source": "chat",
+   "speaker": "Nalorakk",
+   "broadcast_text_id": 296887,
+   "db_text": "Cannot escape the claws of the war god.",
+   "confidence": 0.876,
+   "sound_kit_ids": [
+    307973
+   ],
+   "conversation_line_id": 84961,
+   "chain_head": 84961,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 11000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "boss-fight line (Nalorakk's own script), not traversal dialogue"
+  },
+  {
+   "key": "line:300964#1",
+   "t": 910.0,
+   "kind": "line",
+   "text": "Away, unworthy! \u00ae",
+   "source": "chat",
+   "speaker": "NaIGTaKk",
+   "broadcast_text_id": 300964,
+   "db_text": "Away, unworthy!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307974
+   ],
+   "conversation_line_id": 87172,
+   "chain_head": 87172,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 0,
+   "speech_type": 0,
+   "delay_from_prev_ms": 17000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "boss-fight line (Nalorakk's own script), not traversal dialogue"
+  },
+  {
+   "key": "line:297096#1",
+   "t": 940.0,
+   "kind": "line",
+   "text": "Grah! Help!",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 297096,
+   "db_text": "Grah! Help!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307865
+   ],
+   "conversation_line_id": 84971,
+   "chain_head": 84971,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 30000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "boss-fight line (Nalorakk's own script), not traversal dialogue"
+  },
+  {
+   "key": "line:296886#1",
+   "t": 940.0,
+   "kind": "line",
+   "text": "My rage will find you",
+   "source": "chat",
+   "speaker": "Nalorakk",
+   "broadcast_text_id": 296886,
+   "db_text": "My rage will find you.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    307972
+   ],
+   "conversation_line_id": 84960,
+   "chain_head": 84960,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "boss-fight line (Nalorakk's own script), not traversal dialogue"
+  },
+  {
+   "key": "line:302770#1",
+   "t": 940.0,
+   "kind": "line",
+   "text": "I'll give you cover!",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 302770,
+   "db_text": "I'll give you cover!",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    312843
+   ],
+   "conversation_line_id": 88349,
+   "chain_head": 88349,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 0,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "boss-fight line (Nalorakk's own script), not traversal dialogue"
+  },
+  {
+   "key": "line:302770#2",
+   "t": 954.0,
+   "kind": "line",
+   "text": "I'll give you cover! umm i K",
+   "source": "chat",
+   "speaker": "Zul'jarra",
+   "broadcast_text_id": 302770,
+   "db_text": "I'll give you cover!",
+   "confidence": 0.818,
+   "sound_kit_ids": [
+    312843
+   ],
+   "conversation_line_id": 88349,
+   "chain_head": 88349,
+   "chain_index": 0,
+   "chain_additional_duration_ms": 1000,
+   "speech_type": 0,
+   "delay_from_prev_ms": 14000,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "boss-fight line (Nalorakk's own script), not traversal dialogue"
+  }
+ ],
+ "units": [
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:301126#1"
+   ],
+   "n": 0
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:302227#1"
+   ],
+   "n": 1
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:297768#1"
+   ],
+   "n": 2
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:297847#1"
+   ],
+   "n": 3
+  },
+  {
+   "type": "conversation",
+   "chain_head": 72217,
+   "events": [
+    "line:119184#1",
+    "line:119184#2"
+   ],
+   "n": 4
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85404,
+   "events": [
+    "line:297849#1"
+   ],
+   "n": 5
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85500,
+   "events": [
+    "line:297447#1"
+   ],
+   "n": 6
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85501,
+   "events": [
+    "line:297449#1"
+   ],
+   "n": 7
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:297776#1"
+   ],
+   "n": 8
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:167090#1"
+   ],
+   "n": 9
+  },
+  {
+   "type": "conversation",
+   "chain_head": 84945,
+   "events": [
+    "line:297056#1"
+   ],
+   "n": 10
+  },
+  {
+   "type": "conversation",
+   "chain_head": 89337,
+   "events": [
+    "line:300984#1",
+    "line:300984#2",
+    "line:300984#3",
+    "line:300984#4",
+    "line:300984#5"
+   ],
+   "n": 11
+  },
+  {
+   "type": "conversation",
+   "chain_head": 84977,
+   "events": [
+    "line:297100#1"
+   ],
+   "n": 12
+  },
+  {
+   "type": "conversation",
+   "chain_head": 89333,
+   "events": [
+    "line:300982#1"
+   ],
+   "n": 13
+  },
+  {
+   "type": "conversation",
+   "chain_head": 88231,
+   "events": [
+    "line:302547#1"
+   ],
+   "n": 14
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:16376#1"
+   ],
+   "n": 15
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:303564#1"
+   ],
+   "n": 16
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:300956#1"
+   ],
+   "n": 17
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:214159#1"
+   ],
+   "n": 18
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:299739#1"
+   ],
+   "n": 19
+  },
+  {
+   "type": "conversation",
+   "chain_head": 65576,
+   "events": [
+    "line:257055#1"
+   ],
+   "n": 20
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:302693#1"
+   ],
+   "n": 21
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:300158#1"
+   ],
+   "n": 22
+  },
+  {
+   "type": "conversation",
+   "chain_head": 89336,
+   "events": [
+    "line:300983#1",
+    "line:300983#2"
+   ],
+   "n": 23
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:192501#1"
+   ],
+   "n": 24
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:218641#1"
+   ],
+   "n": 25
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:297472#1"
+   ],
+   "n": 26
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:150093#1"
+   ],
+   "n": 27
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85220,
+   "events": [
+    "line:297474#1",
+    "line:297474#2"
+   ],
+   "n": 28
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:301941#1"
+   ],
+   "n": 29
+  },
+  {
+   "type": "conversation",
+   "chain_head": 87869,
+   "events": [
+    "line:301960#1"
+   ],
+   "n": 30
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85315,
+   "events": [
+    "line:297501#1",
+    "line:297501#2",
+    "line:297501#3",
+    "line:297501#4"
+   ],
+   "n": 31
+  },
+  {
+   "type": "conversation",
+   "chain_head": 87302,
+   "events": [
+    "line:296857#1"
+   ],
+   "n": 32
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85471,
+   "events": [
+    "line:297481#1",
+    "line:297481#2",
+    "line:297481#3",
+    "line:297481#4"
+   ],
+   "n": 33
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:300291#1"
+   ],
+   "n": 34
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:301376#1"
+   ],
+   "n": 35
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:301376#2"
+   ],
+   "n": 36
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:297485#1"
+   ],
+   "n": 37
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85314,
+   "events": [
+    "line:297487#1",
+    "line:297487#2"
+   ],
+   "n": 38
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85316,
+   "events": [
+    "line:297502#1",
+    "line:297502#2",
+    "line:297502#3",
+    "line:297502#4"
+   ],
+   "n": 39
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85317,
+   "events": [
+    "line:297503#1",
+    "line:297503#2"
+   ],
+   "n": 40
+  },
+  {
+   "type": "conversation",
+   "chain_head": 85318,
+   "events": [
+    "line:297514#1",
+    "line:297514#2",
+    "line:297514#3"
+   ],
+   "n": 41
+  },
+  {
+   "type": "conversation",
+   "chain_head": 84848,
+   "events": [
+    "line:296841#1"
+   ],
+   "n": 42
+  },
+  {
+   "type": "conversation",
+   "chain_head": 84961,
+   "events": [
+    "line:296887#1"
+   ],
+   "n": 43
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:300964#1"
+   ],
+   "n": 44
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:297096#1"
+   ],
+   "n": 45
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "line:296886#1"
+   ],
+   "n": 46
+  },
+  {
+   "type": "conversation",
+   "chain_head": 88349,
+   "events": [
+    "line:302770#1",
+    "line:302770#2"
+   ],
+   "n": 47
+  }
+ ],
+ "orphaned": []
+}
