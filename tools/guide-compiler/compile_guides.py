@@ -7778,7 +7778,9 @@ class EventData:
             total += dur + row["AdditionalDuration"]
             if until_line is not None and line == until_line:
                 return total
-            line, guard = row["NextConversationLineID"], guard + 1
+            # the file stores the next id in 16 bits; the high bits are the row's own (wowdb2 README)
+            stored = row["NextConversationLineID"]
+            line, guard = (line & ~0xFFFF) | stored if stored else 0, guard + 1
         return total if until_line is None else None
 
 

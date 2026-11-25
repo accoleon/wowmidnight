@@ -393,3 +393,10 @@ def test_event_ref_has_no_empty_prefix(tmp_path):
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
+
+
+def test_conversation_follows_the_rebuilt_next_line_id_above_65535():
+    # the file stores NextConversationLineID in 16 bits: 85403 -> 19868 means 85404 (item 1219)
+    d = conv_data([(100, 1, 3000), (101, 1, 4000)], [line(85403, 100, 19868), line(85404, 101, 0)])
+    d.q = lambda sql, width: [["85403"]]
+    assert d.conversation_ms(1) == 3000 + 1000 + 4000 + 1000

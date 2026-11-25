@@ -30,6 +30,18 @@ spells = wowdb2.open_table("SpellEffect")
 [record.parent_id for record in spells.find(Effect=150, EffectMiscValue1=26353)]
 ```
 
+### ConversationLine.NextConversationLineID is 16 bits
+
+The file stores `NextConversationLineID` as a `SHORT` (TrinityCore's `DB2Structure.h` declares it
+`uint16`), so `wowdb2 get ConversationLine --id 85403` prints `19868`, the low 16 bits of the real
+next line 85404. The stored value stays as read; follow a chain with
+`wowdb2.conversation_line_next_id(row)`, which returns `(ID & ~0xFFFF) | stored` (0 for the last
+line). Over the enUS file, 12373 of the 12924 rows above id 65535 that have a next line reach an
+existing row with the rule (9661 with the raw value), and all 35 such rows in TDB's
+`conversation_line_template` reach another template line (none with the raw value).
+`tools/video-recon` keeps a copy of the rule for its JSON input; `tools/tests/video-recon.py`
+pins both to the same results.
+
 ## What it knows
 
 |module|contents|
