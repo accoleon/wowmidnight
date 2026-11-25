@@ -18,6 +18,7 @@ AGENTS.md | tools/tests/guidance-prose.ts ; @cross
 .claude/skills/* | tools/tests/guidance-prose.ts ; @cross
 tools/tests/guidance-prose.ts | tools/tests/guidance-prose.ts
 tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py --fixtures ; @cross
+tools/tests/bot-state-teardown.py | python3 tools/tests/bot-state-teardown.py --fixtures ; @cross
 
 tools/roadmap/* | @roadmap-check ; @cross
 tools/queue/* | tools/queue/tests/selftest.py ; @cross
