@@ -567,7 +567,13 @@ and the line's own); `heroic_dung()` compiles to the kind `heroic_dung` (no argu
 (`path<TAB>x,y<TAB>Zone/N x,y`) compile to ordered `bot_guide_step_path` points, each on its own floor in world
 coordinates, on the step's first located row (a block with only a path hands its points to the next row of the
 guide). `--sql` writes them to `routes_paths.sql` (`TRUNCATE TABLE bot_guide_step_path;` and one INSERT per
-point); `import-routes.sh` imports it only where the table exists and `--check` prints its row count. A dungeon
+point); `import-routes.sh` imports it only where the table exists and `--check` prints its row count.
+A dungeon step whose walk Zygor has no `path` for takes hand-kept points from `step-path-overrides.tsv`
+(`guide_glob kill_ids idx x y uimap_id source`; world x, y; `uimap_id` is the floor and has to be a floor of the
+instance map). The rows of one (guide, kill ids) pair are a block that replaces the Zygor path points of the
+step whose kill row carries one of the ids (a step without a block keeps its compiled path); a block no step
+used prints as `STALE step-path override`, and the summary prints `dungeon step paths replaced by
+step-path-overrides.tsv: N step(s)`. A dungeon
 title registered by both faction files with identical bodies compiles once as `Both`; with differing bodies it
 compiles as two copies (faction `Alliance` and `Horde`, the second appended after every other row), listed in the
 compile output.
