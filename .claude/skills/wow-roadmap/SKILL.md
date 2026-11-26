@@ -59,8 +59,9 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
    it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the
    line fires within minutes, and how many parties run it at once (the `wow_slice` agent's parallel-party
-   rule); **the time budget** - minutes of run. Acceptance is staged by GM: state -> trigger
-   -> line, never a long organic watch. **Pick the test target from data, never by trial runs**: query
+   rule); **the time budget** - minutes of run. Acceptance names the test it needs: a GM-staged test
+   (state -> trigger -> line) shows one mechanic works; a claim that bots reach or complete it needs an organic
+   run (the `wow_slice` agent's staging rule). **Pick the test target from data, never by trial runs**: query
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
    `tools/dungeon-scout`).
 2. **Run**: one `wow_slice` Agent call, `run_in_background: true` (the session is notified when it ends),
@@ -76,8 +77,8 @@ before touching it. The session that claims an item scopes it, runs it, reviews 
    does it fix that cause or only the symptom the check reads, which paths it misses. Each finding is
    `path:line`, the failure it causes, and the fix.
    (c) **Check the run tested the problem**: the staged state reaches the case the change handles (a case no
-   real character or bot can be in is a staging defect, not a code result); the cited lines exist in the
-   slice's raw logs; the result moves the item's Done-when, checked against something the change did not
+   real character or bot can be in, or a test started from another run's leftover state, is a staging defect,
+   not a code result); the cited lines exist in the slice's raw logs; the result moves the item's Done-when, checked against something the change did not
    compute (a DB2 row, the saved zone, the source addon's answer, the previous run's baseline).
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed

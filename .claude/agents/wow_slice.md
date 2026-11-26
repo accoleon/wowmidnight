@@ -62,10 +62,15 @@ periodic save, `.save`/`saveall`).
   line. A loop of N casts checks every cast and aborts on the first miss: `tools/client-testing/cast-sampler.py
   <slice> <spell> <n> --char C [--target T]` (or the `cast-sample` DSL verb). Never send `./client.sh` output
   to `/dev/null` in a loop.
-- **A bot-behaviour test counts the bot's real outcome.** GM staging (`.bots teleport`, `.go`, `.bots goal`,
-  a spawn, items, money) is the normal way to reach the state, but stage one the bot's own goal leads to (a
-  place that fits its level and route), and wait on the mechanic's line for **any**
-  qualifying target, not only the one you staged: a match at another target is the pass.
+- **A staged test and an end-to-end run answer different questions.** GM staging (`.bots teleport`, `.go`,
+  `.bots goal`, a spawn, items, money) shows whether one mechanic works: a bot put beside an object and made to
+  use it shows whether the interaction triggers its script. It does not show that a run gets there; only an
+  organic run does: the finder-formed party in a fresh instance, playing its guide from the first step. Every
+  test starts from clean state. Moving bots that are mid-run back to an earlier point of the same dungeon or
+  scenario carries the run's state with them (its guide step, encounters, world states, fights), so what
+  follows tests that leftover state, not the code. A new run starts in a fresh instance with bots that left the
+  last one. Count the bot's real outcome: wait on the mechanic's line for any qualifying target; a match at
+  another target than the staged one is the pass.
 - **Stage parties in parallel.** Each party gets its own instance copy, so several parties can stand on the
   same staging spot of one dungeon and pull at once. Two uses: the same class, spec and build in several
   parties multiplies one fix's combat data per wall-clock minute (report each party, then the pooled median
