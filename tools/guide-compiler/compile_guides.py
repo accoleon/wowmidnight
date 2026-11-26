@@ -3928,6 +3928,72 @@ def report_kill_overrides(records):
         print("STALE kill-id override (matched no step): " + "\t".join(map(str, row[:5])))
 
 
+STEP_PATH_OVERRIDES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "step-path-overrides.tsv")
+
+
+def load_step_path_overrides(path=STEP_PATH_OVERRIDES_FILE):
+    """Item 1219: `[(guide_glob, kill_ids_text, kill_ids, idx, x, y, uimap_id, source)]`; `#` lines are comments."""
+    rows = []
+    try:
+        fh = open(path, encoding="utf-8")
+    except OSError:
+        return rows
+    with fh:
+        for n, line in enumerate(fh, 1):
+            if not line.strip() or line.lstrip().startswith("#"):
+                continue
+            cols = line.rstrip("\n").split("\t")
+            if len(cols) < 6:
+                raise SystemExit(f"{path}:{n}: want guide_glob<TAB>kill_ids<TAB>idx<TAB>x<TAB>y<TAB>uimap_id<TAB>source")
+            try:
+                ids = tuple(int(i) for i in cols[1].split(","))
+                rows.append((cols[0].strip(), cols[1].strip(), ids, int(cols[2]), float(cols[3]), float(cols[4]),
+                             int(cols[5]), cols[6].strip() if len(cols) > 6 else ""))
+            except ValueError as e:
+                raise SystemExit(f"{path}:{n}: {e}")
+    return rows
+
+
+def apply_step_path_overrides(records, overrides, uimap_index=None):
+    """Replace a dungeon step's `path_points` by the override block that names it.
+
+    A block is the rows sharing (guide_glob, kill_ids); it matches every kill row of a matching guide whose
+    `npc_id` is one of its ids, and its points (in `idx` order, on the row's instance map, each on its own
+    floor) replace the row's Zygor path. A floor that is not a UiMap of the row's instance map is an error:
+    the runtime could not resolve it. -> (rows replaced, the blocks that matched no row).
+    """
+    blocks = {}
+    for glob_, text, ids, idx, x, y, ui, _src in overrides:
+        blocks.setdefault((glob_, text, ids), []).append((idx, x, y, ui))
+    used = set()
+    done = 0
+    by_map = (uimap_index or {}).get("by_map") or {}
+    for r in records:
+        if r.get("action") != "kill" or not r.get("npc_id") or not r.get("instance_map"):
+            continue
+        for key, pts in blocks.items():
+            glob_, _text, ids = key
+            if r["npc_id"] not in ids or not fnmatch.fnmatchcase(r["guide"], glob_):
+                continue
+            m = r.get("map_id") or r["instance_map"]
+            pts = sorted(pts)
+            for _idx, _x, _y, ui in pts:
+                if by_map and ui not in by_map.get(m, ()):
+                    raise SystemExit(f"step-path-overrides.tsv: UiMap {ui} is not a floor of map {m} "
+                                     f"({r['guide']}, kill {r['npc_id']})")
+            r["path_points"] = [{"map_id": m, "x": x, "y": y, "loc_uimap": ui} for _i, x, y, ui in pts]
+            used.add(key)
+            done += 1
+    return done, [k for k in blocks if k not in used]
+
+
+def report_step_path_overrides(records, uimap_index=None):
+    done, stale = apply_step_path_overrides(records, load_step_path_overrides(), uimap_index)
+    print(f"dungeon step paths replaced by step-path-overrides.tsv: {done} step(s)")
+    for glob_, text, _ids in stale:
+        print(f"STALE step-path override (matched no step): {glob_}\t{text}")
+
+
 # A kill/mob row whose `npc_id` the world never spawns: Zygor names the retail creature, and this world's
 # spawns of it can be missing while the line's other `##ids`, or the other creatures whose death credits
 # the row's objective, do spawn. `resolve_unspawned_kill_ids` points the row at one of those.
@@ -8308,6 +8374,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
     if args.source != "rxp":
         report_kill_overrides(records)
         apply_locations(args, records, uimap_index)
+        report_step_path_overrides(records, uimap_index)
         report_confirm_overrides()
         report_arrive_radius(records)
         if getattr(args, "db_given", False):
