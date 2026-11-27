@@ -42,11 +42,23 @@ when knows(116849) and self_level >= 10 and ready(116849) and group_tank and tar
 when knows(116849) and self_level >= 10 and ready(116849) and target_projected_hp_pct <= 20 -> cast 116849 party_member
 # Item 1033: Revival when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim).
 when knows(115310) and ready(115310) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 115310
+# Item 1188: Restoral 388615 (the Revival choice node: "Heals all party and raid members within 40 yds" and clears Poison and Disease)
+# is the group cooldown when the build takes it: on the same deadly projection as Revival, else with 3 members at or below 60 percent.
+when knows(388615) and ready(388615) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 388615
+when knows(388615) and ready(388615) and in_combat and count(party_members, hp_pct <= 60) >= 3 -> cast 388615
+# Item 1188: Invoke Chi-Ji 325197 (2 min, 25 s): the fistweaving healing cooldown - its gusts come from Blackout Kick, Rising Sun Kick and
+# Spinning Crane Kick, so it is cast in combat with an enemy to kick once Ancient Teachings puts the monk in melee and a member is at or
+# below 80 percent.
+when knows(325197) and knows(388023) and ready(325197) and in_combat and victim and any(party_members, hp_pct <= 80) -> cast 325197
 
 # Emergency: Vivify on a member projected below 50 percent (any mana).
 when knows(116670) and ready(116670) and target_projected_hp_pct <= 49 -> cast 116670 party_member
 # Thunder Focus Tea when a member is below 80 percent; the next row spends it on the instant Enveloping Mist.
 when knows(116680) and ready(116680) and in_combat and not has_aura(116680) and any(party_members, hp_pct <= 80) -> cast 116680 self
+# Item 1188: with Emperor's Elixir 1268807 the empowered Rising Sun Kick releases a Jadefire Stomp that heals through Ancient Teachings
+# (and Morning Breeze 1277302 resets its cooldown on the Thunder Focus Tea cast): Thunder Focus Tea goes on Rising Sun Kick while nobody is
+# at or below 50 percent, else on the instant Enveloping Mist below.
+when knows(1268807) and knows(107428) and ready(107428) and has_aura(116680) and victim and in_combat and not any(party_members, hp_pct <= 50) -> cast 107428 victim
 when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 85 -> cast 124682 party_member
 # Thunder Focus Tea up and nobody hurt: spend it on Renewing Mist (duration +10 s) on the tank.
 when knows(115151) and ready(115151) and has_aura(116680) and group_tank -> cast 115151 group_tank
@@ -71,7 +83,12 @@ when knows(115151) and ready(115151) and in_combat and self_mana_pct >= 30 -> ca
 when knows(115294) and ready(115294) and aura_stacks(115867) >= 1 and max_power(0) - power(0) >= effect_value(115294, 0) and not any(party_members, hp_pct <= 60) -> cast 115294 self
 # Fistweaving with Ancient Teachings 388023 (Tiger Palm, Blackout Kick, Rising Sun Kick heal through the damage): the Maxroll
 # Midnight Mythic+ melee priority.
+# Item 1188: Blackout Kick at the 4-stack cap of Teachings of the Monastery 202090 (Celestial Harmony grants 4 on Invoke Chi-Ji) before
+# a Tiger Palm would waste a stack.
+when knows(388023) and knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 4 -> cast 100784 victim
 when knows(388023) and knows(107428) and ready(107428) and victim and in_combat and self_mana_pct >= 20 -> cast 107428 victim
+# Item 1188: with Way of the Crane 388779 Spinning Crane Kick heals through its damage: at 3 enemies while a member is at or below 90 percent.
+when knows(388779) and knows(101546) and ready(101546) and in_combat and self_mana_pct >= 20 and enemies_within(8) >= 3 and any(party_members, hp_pct <= 90) -> cast 101546
 when knows(388023) and knows(101546) and ready(101546) and in_combat and self_mana_pct >= 20 and enemies_within(8) >= 4 -> cast 101546
 when knows(388023) and knows(100784) and ready(100784) and victim and in_combat and aura_stacks(202090) >= 3 -> cast 100784 victim
 when knows(388023) and knows(100780) and ready(100780) and victim and in_combat -> cast 100780 victim
