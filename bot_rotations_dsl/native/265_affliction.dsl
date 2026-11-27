@@ -23,8 +23,10 @@ when first_gather and not in_combat and not is_moving and enemies_within(15) == 
 
 # out of combat: 691 Summon Felhunter in a party with a tank (pet_is_summon_of: the pet is already a felhunter)
 when knows(691) and self_level >= 23 and not in_combat and not is_moving and not movement_is_mounted and ready(691) and not has_aura(196099) and group_tank and not pet_is_summon_of(691) -> cast 691
-# out of combat: 697 Summon Voidwalker otherwise (pet_is_summon_of: the pet is already a voidwalker)
-when knows(697) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(697) and not has_aura(196099) and not (group_tank and self_level >= 23) and not pet_is_summon_of(697) -> cast 697
+# out of combat: 688 Summon Imp in a party with a tank below Felhunter's level (the Voidwalker's taunt and area Consuming Shadows pull creatures off the tank)
+when knows(688) and not (knows(691) and self_level >= 23) and not in_combat and not is_moving and not movement_is_mounted and ready(688) and not has_aura(196099) and group_tank and not pet_is_summon_of(688) -> cast 688
+# out of combat: 697 Summon Voidwalker with no tank in the party (pet_is_summon_of: the pet is already a voidwalker)
+when knows(697) and self_level >= 10 and not in_combat and not is_moving and not movement_is_mounted and ready(697) and not has_aura(196099) and not group_tank and not pet_is_summon_of(697) -> cast 697
 
 # step 0: 104773 Unending Resolve
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
