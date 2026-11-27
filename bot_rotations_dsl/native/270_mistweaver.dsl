@@ -27,6 +27,15 @@ include _shared/leaving_monk.dsl
 # A Mana Tea channel (aura 115294 on the monk) is cut when its next tick would overflow the mana pool, or when a member
 # drops to 50 percent.
 when has_aura(115294) and (max_power(0) - power(0) < effect_value(115294, 0) or any(party_members, hp_pct <= 50)) -> cancel_channel
+# Item 1189: Celestial Conduit 443028 is cut only when a member is projected deadly; otherwise it runs to its end, where Unity Within
+# 443589 auto-casts 443591 unless the bot recast it through the override 443592 during the channel.
+when has_aura(443028) and any(party_members, deadly) -> cancel_channel
+# 443028 carries SPELL_ATTR5_ALLOW_ACTIONS_DURING_CHANNEL (SpellMisc Attributes[5] 0x2201), so the bot is not held as casting and
+# its next heal / damage row cancels the channel (window 3: Renewing Mist, Mana Tea and Rising Sun Kick ended 6 of 7 channels after
+# 1-3 ticks). In its last 1.5 s the bot recasts it through Unity Within's override 443592 (443028 -> 443591); otherwise it casts
+# nothing while the channel runs.
+when has_aura(443028) and has_aura(443592) and self_aura_remaining(443028) <= 1500 -> cast 443028
+when has_aura(443028) -> noop
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 # step 0: 116705 Spear Hand Strike
 when knows(116705) and self_level >= 18 and ready(116705) and victim and in_combat and interruptible_caster -> cast 116705 victim
@@ -50,6 +59,11 @@ when knows(388615) and ready(388615) and in_combat and count(party_members, hp_p
 # Spinning Crane Kick, so it is cast in combat with an enemy to kick once Ancient Teachings puts the monk in melee and a member is at or
 # below 80 percent.
 when knows(325197) and knows(388023) and ready(325197) and in_combat and victim and any(party_members, hp_pct <= 80) -> cast 325197
+# Item 1189: Celestial Conduit 443028 (Conduit of the Celestials, 90 s): a 4 s channel that heals up to 5 injured allies within 20 yd
+# every second (the engine resolves it through Unity Within's override 443592 -> 443591 while that is up), in combat when 3 members are
+# at or below 90 percent: in Den of Nalorakk that held in 11 of 14 boss fights and 2 of 417 trash pulls (3 at 80: 4 boss fights, no
+# trash pull; docs/evidence/i1189/conduit-threshold.txt).
+when knows(443028) and ready(443028) and in_combat and count(party_members, hp_pct <= 90) >= 3 -> cast 443028
 
 # Emergency: Vivify on a member projected below 50 percent (any mana).
 when knows(116670) and ready(116670) and target_projected_hp_pct <= 49 -> cast 116670 party_member
@@ -60,6 +74,9 @@ when knows(116680) and ready(116680) and in_combat and not has_aura(116680) and 
 # at or below 50 percent, else on the instant Enveloping Mist below.
 when knows(1268807) and knows(107428) and ready(107428) and has_aura(116680) and victim and in_combat and not any(party_members, hp_pct <= 50) -> cast 107428 victim
 when knows(124682) and ready(124682) and has_aura(116680) and target_projected_hp_pct < 85 -> cast 124682 party_member
+# Item 1189: Strength of the Black Ox 443112 (after Xuen's assist) and Spiritfont 1260565 halve the next Enveloping Mist's cast time, and
+# only Enveloping Mist spends them (443112: Niuzao's absorbs on 5 allies): on an injured member, ahead of the plain Enveloping Mist rows.
+when knows(124682) and ready(124682) and (has_aura(443112) or has_aura(1260565)) and target_projected_hp_pct < 90 -> cast 124682 party_member
 # Thunder Focus Tea up and nobody hurt: spend it on Renewing Mist (duration +10 s) on the tank.
 when knows(115151) and ready(115151) and has_aura(116680) and group_tank -> cast 115151 group_tank
 # Item 1033: pre-Renewing Mist on the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs.
