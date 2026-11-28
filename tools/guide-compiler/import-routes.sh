@@ -82,7 +82,7 @@ if [ "$do_compile" = 1 ]; then
     # keys to an instance map through `bot_dungeon_guide`, compiled from the
     # client's UiMap data by the same run).
     # routes.sql carries `bot_guide_step.npc_ids` (every `##id` of a multi-id target line) only when the
-    # target DB has the column: a routes.sql naming a missing column fails every INSERT after its TRUNCATE.
+    # target DB has the column: a routes.sql naming a missing column fails every INSERT after its DELETE.
     npc_ids_flag=()
     has_npc_ids="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_step' AND COLUMN_NAME='npc_ids';" 2>/dev/null || echo 0)"
     if [ "$has_npc_ids" = 1 ]; then
@@ -136,7 +136,7 @@ if [ ! -s "$routes" ]; then
 fi
 
 # 3. Import. autocommit=0 + unique_checks=0 makes the 300k single-row INSERTs
-#    fast; routes.sql itself starts with TRUNCATE so a re-import is clean.
+#    fast; routes.sql itself starts with the deletes of the non-native rows (item 1231: a native dungeon guide's rows stay) so a re-import is clean.
 echo "importing $(basename "$routes") ($(du -h "$routes" | cut -f1))..."
 {
     echo "SET autocommit=0; SET unique_checks=0; SET foreign_key_checks=0;"

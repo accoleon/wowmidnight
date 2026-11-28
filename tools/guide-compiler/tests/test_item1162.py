@@ -176,7 +176,7 @@ def test_sql_columns_for_a_dungeon_row_and_the_condition_ids():
 def test_paths_file_has_the_truncate_and_ordered_rows():
     recs, _row, _ = compile_body()
     lines = list(cg.paths_sql_lines(recs))
-    assert lines[1] == "TRUNCATE TABLE bot_guide_step_path;\n"
+    assert lines[1] == "DELETE FROM bot_guide_step_path WHERE step_id < 1000000000;\n"
     rows = [l for l in lines if l.startswith("INSERT INTO bot_guide_step_path ")]
     assert len(rows) == 5
     ids = {recs.index(r) for r in recs if r.get("path_points")}

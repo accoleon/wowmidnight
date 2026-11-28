@@ -144,7 +144,7 @@ def test_separate_file_emit():
     recs = [{"x": 1}, row(hunt_points=[{"idx": 0, "map_id": 0, "x": 1.5, "y": 2.5, "z": None, "source": "zygor"},
                                        {"idx": 1, "map_id": 0, "x": 3.0, "y": 4.0, "z": 9.25, "source": "spawns"}])]
     lines = list(cg.points_sql_lines(recs))
-    assert lines[1] == "TRUNCATE TABLE bot_guide_step_point;\n"
+    assert lines[1] == "DELETE FROM bot_guide_step_point WHERE step_id < 1000000000;\n"
     assert lines[2] == ("INSERT INTO bot_guide_step_point (step_id,idx,map_id,x,y,z,source) "
                         "VALUES (1,0,0,1.5,2.5,NULL,'zygor');\n")
     assert lines[3].endswith("VALUES (1,1,0,3.0,4.0,9.25,'spawns');\n")

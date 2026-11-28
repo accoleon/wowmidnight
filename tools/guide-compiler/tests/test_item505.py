@@ -286,7 +286,7 @@ def test_sql_emission():
     located(recs, lr)
     cg.inherit_locations(recs)
     lines = list(cg.routes_sql_lines(recs, {}, [], []))
-    assert sum(l.startswith("TRUNCATE TABLE bot_guide_step;") for l in lines) == 1
+    assert sum(l.startswith("DELETE FROM bot_guide_step WHERE source <> 'native';") for l in lines) == 1
     inserts = [l for l in lines if l.startswith("INSERT INTO bot_guide_step")]
     assert len(inserts) == 3
     assert inserts[0].count("map_id,area_id,loc_source,sticky,loc_uimap,notravel,travelcfg,only_cond,complete_cond,future,ding_level,respawn_s,bound,sticky_orders,event_trigger,event_trigger_id,event_hold_ms,event_hold_src,event_end,event_ref,spell_id) VALUES") == 1
