@@ -99,9 +99,9 @@ def test_den_sql_rows():
         "DELETE FROM bot_nav_link WHERE map_id = 2825 AND kind = 'use';",
         "DELETE FROM bot_dungeon_gate WHERE map_id = 2825;"]
     steps = [l for l in lines if l.startswith("INSERT INTO bot_guide_step (")]
-    assert len(steps) == 20
+    assert len(steps) == 21
     ids = [int(re.search(r"VALUES \((\d+),'native'", l).group(1)) for l in steps]
-    assert ids == list(range(1002825000, 1002825020))
+    assert ids == list(range(1002825000, 1002825021))
     kills = [l for l in steps if ",'kill'," in l]
     assert len(kills) == 3
     assert ("VALUES (1002825001,'native','Den of Nalorakk','Both',NULL,NULL,1,'kill',NULL,NULL,NULL,NULL,241812,"
