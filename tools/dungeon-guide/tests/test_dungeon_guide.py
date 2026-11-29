@@ -79,8 +79,8 @@ def test_den_file_parses_to_the_1244_round():
     assert [len(k.walks) for k in guide.kills] == [0, 9, 9]
     assert [(u.entry, u.menu, u.option) for u in guide.uses] == [(616377, 40087, 0), (616428, 40088, 0)]
     gate = guide.gates[0]
-    assert (gate.boss, gate.ws_id, gate.ws_value) == (241812, 28803, 6)
-    assert [u.entry for u in gate.uses] == [244941, 245750, 245638, 245698, 245716]
+    assert (gate.boss, gate.ws_id, gate.ws_value) == (241812, 921911, 1)
+    assert [u.entry for u in gate.uses] == [244941, 245750, 245638, 245698, 245716, 245821]
     assert guide.kills[1].walks[0].z == 109.27 and guide.kills[2].walks[-1].z == -23.33
     assert {role for k in guide.kills for _l, role, _t in k.tips} == {"EVERYONE", "TANK", "HEALER", "DAMAGE"}
     assert guide.intro[0][1] is None
@@ -125,7 +125,8 @@ def test_den_sql_rows():
     assert len(links) == 2 and all("'use','gameobject'" in l and l.endswith("'native:den-of-nalorakk');") for l in links)
     assert "(2825,4480.7,-4912,13.4,4349.8,-4951.1,104.9,6,0,'use','gameobject',616377,40087,0," in links[0]
     gates = [l for l in lines if l.startswith("INSERT INTO bot_dungeon_gate")]
-    assert len(gates) == 5 and all("(2825,241812,'creature'," in l and ",28803,6," in l for l in gates)
+    assert len(gates) == 6 and all("(2825,241812,'creature'," in l and ",921911,1," in l for l in gates)
+    assert ",245821,NULL,NULL,921911,1," in gates[-1]
     assert not any(l.startswith("INSERT INTO bot_instance_route") for l in lines)      # offline: none
 
 

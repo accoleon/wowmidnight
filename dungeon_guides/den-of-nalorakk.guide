@@ -20,13 +20,16 @@ tip - Entry needs level 88, or the quest "Den of Nalorakk: Unforgiven" completed
 # The hub Ethereal Pyre (gameobject 616377, gossip menu 40087 option 0) carries the party into the dream.
 use gameobject 616377 gossip 40087 0 from 4480.7 -4912.0 13.4 to 4349.8 -4951.1 104.9 radius 6 | hub Ethereal Pyre, meditate to DreamArrival
 
-# The Hoardmonger is immune until six offerings are gathered (world state 28803 'Offerings Acquired').
-gate 241812 28803 6
+# The Hoardmonger sleeps, immune, until six offerings are gathered (world state 28803 'Offerings Acquired') and an
+# offering is placed in each of the six Food Offering urns that appear at 6/6; the Avatars of Starvation eat them and he
+# wakes (server-only world state 921911 = 1).
+gate 241812 921911 1
 with creature 244941 | Berry Bush (summons a Keen-Eyed Striker)
 with creature 245750 | Berry Bush
 with creature 245638 | Salmon Pool
 with creature 245698 | Salmon Pool
 with creature 245716 | Barrel of Apples (4 spawns inside the Barrel of Apples gameobjects)
+with creature 245821 | Food Offering urns (6 spawns, spawned at Offerings Acquired 6/6)
 
 # No walk: the gate's offering uses drive this stretch.
 kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
