@@ -62,3 +62,6 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # force-casts 88444, a server-only spell no client build or public database carries (absent from the 12.x and Cataclysm
 # client data); effect 0 (Physical damage) still lands. The core cannot carry 88444 without inventing it.
 ^Spell::EffectForceCast of spell 88445: triggering unknown spell id 88444\.$
+# Player.cpp HasItemFitToSpellRequirements: Warlock talent Sow the Seeds 196226 is the only spell whose
+# SpellEquippedItems row names item class 10; the core (and upstream) has no case for it. Logged at bot login (item 1280).
+^Player::HasItemFitToSpellRequirements: Not handled spell requirement for item class 10$
