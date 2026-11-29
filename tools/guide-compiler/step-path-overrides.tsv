@@ -12,21 +12,4 @@
 # A block that matches no step is reported STALE so the file can shrink, and the compile summary prints how
 # many steps a block replaced. Add a block only when Zygor has no `path` for the walk and the route is
 # reviewed (every leg FOLLOWABLE under dev-tools/nav-links).
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	0	4242.4	-5250.7	2514	The Hoardmonger 241812
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	1	4241.7	-5284.2	2514	Water Door 531150 (tunnel south of the arena)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	2	4246.8	-5452.5	2514	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: first valley after the tunnel, Thornclaw Gatherers / Earthwhisper Tenders (MDT g28-32,35,76)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	3	4297.6	-5627.8	2514	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: bear gather, Territorial Matriarchs + Frostfangs (MDT g31-42)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	4	4410.9	-5557.9	2514	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Enduring Winter entry, Frostfangs / Frigid Maulers (MDT g43-47)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	5	4462.3	-5453.7	2514	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Enduring Winter middle, Glacial Revenants (MDT g48,51,52)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	6	4503.0	-5367.7	2514	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Enduring Winter upper (MDT g52-57)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	7	4503.0	-5336.4	2514	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: The Winter Squall + Avatar of Determination (MDT g59,60)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	244100	8	4587.1	-5213.5	2514	Sentinel of Winter 244100
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	0	4527.7	-4905.7	2513	Cave Door 570512
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	1	4574.7	-4898.7	2513	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): The Heart of Rage entry (Zygor floor link /2 52.18,88.13)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	2	4621.5	-4894.0	2513	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Ruthless Totemcaller / Stormbound Mystics at the stairs foot (MDT g67)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	3	4721.0	-4885.3	2513	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Totemcaller / Warbringer / Beasttamer (MDT g68,69)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	4	4825.2	-4868.4	2513	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Totemcallers / Mystics / Beasttamers (MDT g70,71)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	5	4910.2	-4863.9	2513	keystone.guru route pulls (r9yP5t2, iFVgZ7c, ...): pull: Grizzled Warbringers + Stormbound Mystic (MDT g72)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	6	4954.7	-4853.3	2513	Vine Door 581781
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	7	4986.0	-4845.5	2513	Loa Speaker Nanea 244889 (MDT g73)
-Dungeon Guides\Midnight Dungeons\Den of Nalorakk	246404,23576	8	5016.0	-4846.0	2513	Nalorakk 246404
+# A dungeon with a native guide file (dungeon_guides/, item 1231) walks from that file, so it has no block here.

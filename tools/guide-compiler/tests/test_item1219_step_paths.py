@@ -89,7 +89,8 @@ def test_the_file_loads_and_the_summary_counts_and_reports_stale(tmp_path, capsy
 
 
 def test_the_shipped_file_parses():
-    assert len(cg.load_step_path_overrides()) == 18
+    # Item 1231: the Den of Nalorakk blocks moved to dungeon_guides/den-of-nalorakk.guide; no block is left.
+    assert cg.load_step_path_overrides() == []
 
 
 if __name__ == "__main__":

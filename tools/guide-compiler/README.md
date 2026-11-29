@@ -578,6 +578,13 @@ title registered by both faction files with identical bodies compiles once as `B
 compiles as two copies (faction `Alliance` and `Horde`, the second appended after every other row), listed in the
 compile output.
 
+A dungeon whose instance map has a native guide file (`dungeon_guides/*.guide`, `tools/dungeon-guide/README.md`) is
+skipped: no `bot_guide_step`, `bot_dungeon_guide`, `bot_guide_step_path` or `bot_instance_route` row for it, and the
+summary prints `native dungeon guide: skipped the Zygor guide ...`. `routes.sql` therefore deletes the rows that are
+not native (`bot_guide_step` / `bot_dungeon_guide` with `source <> 'native'`, `bot_instance_route` of the non-native
+maps) instead of truncating, and the step-side tables (`bot_guide_step_path` / `_point` / `_jump`) delete
+`step_id < 1000000000`; a Zygor id at or above that (the native range) stops the compile.
+
 `bot_guide_step` columns filled for leveling rows only (dungeon rows carry `instance_map`, `floor`,
 `world_x/y`, `map_id`, `loc_uimap`, `loc_source` and `only_cond` instead):
 

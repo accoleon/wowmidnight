@@ -1,0 +1,75 @@
+# Den of Nalorakk (instance map 2825): the native dungeon guide.
+# Compiled by tools/dungeon-guide/compile_dungeon_guide.py into a characters-DB migration; the grammar is
+# tools/dungeon-guide/README.md. This file replaces the Zygor dungeon guide for the map.
+#
+# Run order: the hub Ethereal Pyre into the dream, the six offerings (the gate) and The Hoardmonger, the walk
+# through the snow valley to Sentinel of Winter, the snow Ethereal Pyre back to the hub, the walk through the
+# Heart of Rage to Nalorakk. Walk points and z values are the item 1219 route (build/route-recon/den-of-nalorakk,
+# keystone.guru routes + Mythic Dungeon Tools packs, snapped to data/mmaps); tip lines are written from
+# docs/reference/den-of-nalorakk-behavior.md.
+
+dungeon Den of Nalorakk
+map 2825
+# floor N UIMAP: the guide's floor number and the UiMap of that floor.
+floor 1 2514
+floor 2 2513
+faction Both
+
+tip - Entry needs level 88, or the quest "Den of Nalorakk: Unforgiven" completed on any character of the account.
+
+# The hub Ethereal Pyre (gameobject 616377, gossip menu 40087 option 0) carries the party into the dream.
+use gameobject 616377 gossip 40087 0 from 4480.7 -4912.0 13.4 to 4349.8 -4951.1 104.9 radius 6 | hub Ethereal Pyre, meditate to DreamArrival
+
+# The Hoardmonger is immune until six offerings are gathered (world state 28803 'Offerings Acquired').
+gate 241812 28803 6
+with creature 244941 | Berry Bush (summons a Keen-Eyed Striker)
+with creature 245750 | Berry Bush
+with creature 245638 | Salmon Pool
+with creature 245698 | Salmon Pool
+with creature 245716 | Barrel of Apples (4 spawns inside the Barrel of Apples gameobjects)
+
+# No walk: the gate's offering uses drive this stretch.
+kill 241812 4251.58 -5241.55 2514 | The Hoardmonger
+tip EVERYONE Before the fight, gather six offerings from the Berry Bushes, Salmon Pools and Barrels of Apples; the boss stays immune until then.
+tip EVERYONE Spoiled Supplies grows Rotten Mushrooms around the room. Step on them to destroy them before they burst as Putrid Burst, which can wipe the party.
+tip EVERYONE Step out of the Earthshatter Slam frontal and out of the ground left by Bonespike Slam.
+tip EVERYONE At 90%, 70% and 40% health the boss runs to a pile of supplies (Resourceful Measures) and empowers one of his abilities for the rest of the fight.
+tip DAMAGE Break the mushrooms yourself and spread out so no single Putrid Burst hits more than one player.
+tip HEALER Ravenous Bellow (Hearty Bellow once the meat pile empowers it) damages the whole party every 40 seconds or so; keep cooldowns for it and dispel the Toxic Spores poison from mushroom soakers.
+tip TANK Earthshatter Slam and Bonespiked land on the tank; hold the boss in place and use defensive cooldowns on them.
+
+# The 9 walk points of the snow valley (item 1219): the Water Door tunnel, the Enduring Winter pulls and the arena.
+walk 4242.4 -5250.7 109.27 2514 | Hoardmonger arena
+walk 4241.7 -5284.2 109.93 2514 | Water Door tunnel south of the arena
+walk 4246.8 -5452.5 75.85 2514 | first valley after the tunnel
+walk 4297.6 -5627.8 73.31 2514 | bear gather
+walk 4410.9 -5557.9 94.64 2514 | Enduring Winter entry
+walk 4462.3 -5453.7 97.38 2514 | Enduring Winter middle
+walk 4503.0 -5367.7 84.43 2514 | Enduring Winter upper
+walk 4503.0 -5336.4 80.65 2514 | The Winter Squall and Avatar of Determination
+walk 4587.1 -5213.5 52.4 2514 | Sentinel of Winter arena
+kill 244100 4587.81 -5210.61 2514 | Sentinel of Winter
+tip EVERYONE Raging Squall tornadoes wander the arena. Stack up to gather them in one place, then rotate around the room to stay out of their path.
+tip EVERYONE Move out of the Shattering Frostspike circles; the creatures they spawn leave a snowdrift on death that slows anyone standing in it.
+tip DAMAGE Kill the Fractured Shivercores quickly and interrupt their Winter's Shroud casts.
+tip HEALER Glacial Torment is a damage-over-time that the group should dispel; heal the players you cannot dispel. Frozen Tempest and Raging Winter deal steady damage to everyone.
+
+# The snow Ethereal Pyre (gameobject 616428, gossip menu 40088 option 0) returns the party to the hub.
+use gameobject 616428 gossip 40088 0 from 4583.8 -5181.0 52.2 to 4486.4 -4911.8 13.4 radius 6 | snow Ethereal Pyre, meditate to HubArrival
+
+# The 9 walk points of the Heart of Rage (item 1219): the Cave Door, the stairs, the totemcaller packs, the Vine Door.
+walk 4527.7 -4905.7 13.67 2513 | Cave Door
+walk 4574.7 -4898.7 -7.28 2513 | Heart of Rage entry
+walk 4621.5 -4894.0 -22.0 2513 | stairs foot
+walk 4721.0 -4885.3 -26.5 2513 | totemcaller, warbringer and beasttamer pack
+walk 4825.2 -4868.4 -55.09 2513 | totemcallers, mystics and beasttamers
+walk 4910.2 -4863.9 -50.41 2513 | grizzled warbringers and mystic
+walk 4954.7 -4853.3 -23.92 2513 | Vine Door
+walk 4986.0 -4845.5 -23.33 2513 | Loa Speaker Nanea
+walk 5016.0 -4846.0 -23.33 2513 | Nalorakk arena
+kill 246404 4998.93 -4852.36 2513 | Nalorakk
+tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
+tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
+tip EVERYONE During Fury of the War God the Echoes charge Zul'jarra one at a time; stand in each one's path so it strikes you and not her. An Echo charges at two Furies, then vanishes.
+tip HEALER Forceful Roar damages the whole party; damage peaks at Echoing Maul and Fury of the War God, so spend healing cooldowns there.
+tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul; stand behind the shield Zul'jarra raises and use a defensive cooldown on the slam.
