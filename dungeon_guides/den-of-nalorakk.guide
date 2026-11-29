@@ -68,9 +68,8 @@ walk 4954.7 -4853.3 -23.92 2513 | Vine Door
 walk 4986.0 -4845.5 -23.33 2513 | Loa Speaker Nanea
 walk 5016.0 -4846.0 -23.33 2513 | Nalorakk arena
 kill 246404 4998.93 -4852.36 2513 | Nalorakk
-tip EVERYONE Echoing Maul is a 4 second cast on the tank that strikes everything within 8 yards of the tank, and every Echo of Nalorakk left standing casts it too; everyone but the tank moves more than 8 yards from the tank before it lands.
-tip TANK Use defensive cooldowns on Echoing Maul, since it raises the damage you take from Overwhelming Onslaught.
-tip TANK Forceful Slam follows Overwhelming Onslaught as a tank buster; soak it with a cooldown and never leave your back to an echo.
-tip EVERYONE During Overwhelming Onslaught stand behind the shield Zul'jarra raises; the three hits are lethal in the open.
-tip EVERYONE During Fury of the War God make a wall around Zul'jarra so charging echoes strike you and not her; during Echoing Fury spread out so echoes do not hit allies.
-tip HEALER Damage peaks at Echoing Maul, Echoing Fury and Overwhelming Onslaught; spend healing cooldowns there.
+tip EVERYONE Echoing Maul marks three players for 4 seconds; when a mark ends an Echo of Nalorakk appears where the marked player stands and strikes everyone within 8 yards. Carry the mark away from allies and drop it beside the earlier Echoes.
+tip EVERYONE Stay out of the Echoes' reach: each standing Echo strikes around itself at every later Echoing Maul, and touching one brings Spectral Slash.
+tip EVERYONE During Fury of the War God the Echoes charge Zul'jarra one at a time; stand in each one's path so it strikes you and not her. An Echo charges at two Furies, then vanishes.
+tip HEALER Forceful Roar damages the whole party; damage peaks at Echoing Maul and Fury of the War God, so spend healing cooldowns there.
+tip TANK On Mythic, Overwhelming Onslaught and Forceful Slam follow Echoing Maul; stand behind the shield Zul'jarra raises and use a defensive cooldown on the slam.
