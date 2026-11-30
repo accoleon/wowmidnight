@@ -32,7 +32,7 @@ atom    := '(' expr ')' | gate | number | symbol
 gate    := NAME [ '(' expr {',' expr} ')' ]        # args are expressions, not only numbers
 quant   := ('any' | 'count' | 'first') '(' set ',' expr ')'
                                                    # `first` returns the first matching element (a unit)
-action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
+action  := 'cast' id [target] [empower] [pool] | 'pet_cast' id [target]
          | 'cast_at' id 'at' target [empower]       # the position form; the evaluator
                                                     # falls back to 'cast' with no position
          | 'start_attack' target ('else' target)*    # an ordered chain; the first available wins
@@ -48,6 +48,17 @@ empower := 'empower' number                         # release an empower spell a
                                                      # rank N (omitted = max); literal id only;
                                                      # the engine refuses a non-empower spell or
                                                      # N outside its stage count at load
+pool    := 'pool'                                   # on `cast` only, after any `empower N`:
+                                                     # when the rule's gates pass and the core
+                                                     # refuses the cast only for lack of power,
+                                                     # the rotation ends its tick on this rule,
+                                                     # so no lower rule spends the power the
+                                                     # rule waits for; the executor logs one
+                                                     # `Combat.rotation.pool` span (open when the
+                                                     # wait starts, closed when the spell is cast
+                                                     # or the rule stops matching); any other
+                                                     # refusal falls through to the next rule;
+                                                     # a target block refuses it
 target  := 'victim' | 'current_target' | 'untaunted' | 'interruptible' | 'kick'
          | 'lowest_ally' | 'lowest_mana_ally' | 'group_tank' | 'attacker'
          | 'nearby_enemy' | 'self' | 'focus' | 'party_member'
