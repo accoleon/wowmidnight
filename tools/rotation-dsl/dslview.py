@@ -119,6 +119,14 @@ def label(names: Names, spell: str, ids: bool) -> str:
     return f"{name} ({spell})" if ids and spell.isdigit() else name
 
 
+def split_pool(target: str) -> tuple[str, bool]:
+    """Strip the trailing `pool` tail (item 1294) from a rule's target text."""
+    words = target.split()
+    if words and words[-1] == "pool":
+        return " ".join(words[:-1]), True
+    return target, False
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = parser(__doc__.split("\n\n")[0], epilog=__doc__.split("\n\n", 1)[1])
     ap.add_argument("targets", nargs="*", metavar="TARGET")
@@ -143,20 +151,28 @@ def main(argv: list[str] | None = None) -> int:
             continue
         head = f"{directives['strategy']}/{directives['spec']} {spec_label}"
         _directives, rules, _errors = dslcheck.split_document(text)
-        parsed = [split_rule(line) for _lineno, line in rules]
+        parsed = []
+        for _lineno, line in rules:
+            verb, spell, target, cond = split_rule(line)
+            target, pooled = split_pool(target)
+            parsed.append((verb, spell, target, cond, pooled))
         if args.rules:
             print(f"== {head}  ({path})")
-            for n, (verb, spell, target, cond) in enumerate(parsed, 1):
+            for n, (verb, spell, target, cond, pooled) in enumerate(parsed, 1):
                 what = f"{verb} {label(names, spell, True)}" if spell else verb
                 if verb == "use_item":
                     what, target = f"{verb} {target}", ""
+                if pooled:
+                    what += " [pool]"
                 cond = GATE_ID_RE.sub(lambda m: f"{m[1]}({names.spell(m[2])}", cond)
                 print(f"{n:3}. {what}{f' @ {target}' if target else ''}  when {cond}")
             continue
         seen: set[str] = set()
         order = []
-        for verb, spell, target, _cond in parsed:
+        for verb, spell, target, _cond, pooled in parsed:
             shown = label(names, spell, args.ids) if spell else ""
+            if shown and pooled:
+                shown += " [pool]"
             if verb == "use_item":
                 shown = f"Use {target}"
             if shown and (args.repeats or shown not in seen):

@@ -34,8 +34,10 @@ that passed this parser would cost a spec its whole rotation at the next boot.
                                                            # constant table can carry it - the
                                                            # engine resolves it per bot at eval time
     id      := number | derived
-    action  := 'cast' id [target] [empower] | 'pet_cast' id [target]
+    action  := 'cast' id [target] [empower] [pool] | 'pet_cast' id [target]
              | 'cast_at' id 'at' target [empower]
+    pool    := 'pool'                                   # on 'cast' only: a refusal for lack of
+                                                        # power ends the tick on this rule
     empower := 'empower' number                         # release an empower spell at
                                                         # rank N (omitted = max); the engine checks
                                                         # the spell is an empower and N is in range
@@ -385,6 +387,8 @@ class _Parser:
         self.take("->")
         self.action()
         if not self.at_end():
+            if self.text() == "pool" and self.targeting:
+                raise SyntaxError("'pool' is only valid on cast, not in a target block")
             raise SyntaxError(f"trailing {self.text()!r} after the action")
 
     def expr(self):
@@ -536,9 +540,19 @@ class _Parser:
         self.take()
         if verb == "cast_at":
             self.take("at"); self.target()
-        elif not self.at_end() and self.text() != "empower":
+        elif not self.at_end() and self.text() not in ("empower", "pool"):
             self.target()
         self.empower(verb, literal)
+        self.pool(verb)
+
+    def pool(self, verb):
+        # Item 1294: the optional last tail `pool` - when the core refuses the cast only for lack
+        # of power, the rotation ends its tick on this rule instead of trying a cheaper spell.
+        if self.at_end() or self.text() != "pool":
+            return
+        if verb != "cast":
+            raise SyntaxError(f"'pool' is only valid on cast, not {verb}")
+        self.take()
 
     def empower(self, verb, literal):
         # Item 516: the optional trailing `empower N` - the rank an empower spell is released at.
