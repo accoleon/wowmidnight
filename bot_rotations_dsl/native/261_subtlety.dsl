@@ -26,23 +26,25 @@ when knows(381637) and self_level >= 10 and ready(381637) and in_combat and not 
 when knows(5761) and self_level >= 54 and ready(5761) and in_combat and not own_aura_up(5761) and not weapon_imbued(5761) and not poison_class_up(5761) and not heal_not_needed(5761) and not dot_still_running(5761) -> cast 5761
 # step 6: 3408 Crippling Poison
 when knows(3408) and self_level >= 10 and ready(3408) and in_combat and not own_aura_up(3408) and not weapon_imbued(3408) and not poison_class_up(3408) and not heal_not_needed(3408) and not dot_still_running(3408) -> cast 3408
-# step 7: 121471 Shadow Blades
-when knows(121471) and self_level >= 42 and ready(121471) and in_combat and not own_aura_up(121471) and not weapon_imbued(121471) and not poison_class_up(121471) and not heal_not_needed(121471) and not dot_still_running(121471) -> cast 121471
+# step 7: 121471 Shadow Blades - a talent a level-18 bot holds; used on engage while the target has half its health or more
+when knows(121471) and ready(121471) and victim and in_combat and (victim_hp * 100) / victim_max_hp >= 50 -> cast 121471
 # step 8: 426591 Goremaw's Bite
 when knows(426591) and self_level >= 10 and ready(426591) and in_combat and not own_aura_up(426591) and not weapon_imbued(426591) and not poison_class_up(426591) and not heal_not_needed(426591) and not dot_still_running(426591) -> cast 426591
 # step 9: 185313 Shadow Dance
 when knows(185313) and self_level >= 22 and ready(185313) and in_combat and not own_aura_up(185313) and not weapon_imbued(185313) and not poison_class_up(185313) and not heal_not_needed(185313) and not dot_still_running(185313) -> cast 185313
-# step 10: 196819 Eviscerate
-when knows(196819) and self_level >= 10 and ready(196819) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
-# step 11: 197835 Shuriken Storm
-when knows(197835) and self_level >= 11 and ready(197835) and in_combat and not own_aura_up(197835) and not weapon_imbued(197835) and not poison_class_up(197835) and not heal_not_needed(197835) and not dot_still_running(197835) -> cast 197835
-# step 12: 185438 Shadowstrike
-when knows(185438) and self_level >= 10 and ready(185438) and in_combat and not own_aura_up(185438) and not weapon_imbued(185438) and not poison_class_up(185438) and not heal_not_needed(185438) and not dot_still_running(185438) -> cast 185438
-# step 13: 1752 Sinister Strike
-when knows(1752) and self_level >= 10 and ready(1752) and in_combat and not own_aura_up(1752) and not weapon_imbued(1752) and not poison_class_up(1752) and not heal_not_needed(1752) and not dot_still_running(1752) -> cast 1752
+# step 10: 315496 Slice and Dice - +50% attack speed; kept up at 2-3 combo points while it is down or about to fall off, before the finisher
+when knows(315496) and ready(315496) and victim and in_combat and power(4) >= 2 and power(4) < max_power(4) - 1 and self_aura_remaining(315496) <= 2000 and (victim_hp * 100) / victim_max_hp >= 25 -> cast 315496
+# step 10a: 319175 Black Powder - the finisher on 3 or more enemies
+when knows(319175) and ready(319175) and in_combat and power(4) >= max_power(4) - 1 and target_enemies_within(10) >= 3 -> cast 319175
 # step 14: 280719 Secret Technique
 when knows(280719) and self_level >= 25 and ready(280719) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(280719) and not weapon_imbued(280719) and not poison_class_up(280719) and not heal_not_needed(280719) and not dot_still_running(280719) -> cast 280719
-# step 15: 319175 Black Powder
-when knows(319175) and self_level >= 14 and ready(319175) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(319175) and not weapon_imbued(319175) and not poison_class_up(319175) and not heal_not_needed(319175) and not dot_still_running(319175) -> cast 319175
-# step 16: 114014 Shuriken Toss
-when knows(114014) and self_level >= 16 and ready(114014) and in_combat and not own_aura_up(114014) and not weapon_imbued(114014) and not poison_class_up(114014) and not heal_not_needed(114014) and not dot_still_running(114014) -> cast 114014
+# step 10b: 196819 Eviscerate - the finisher at 4 or more combo points (Cut to the Chase 51667 extends Slice and Dice by 3 s per combo point)
+when knows(196819) and ready(196819) and victim and in_combat and power(4) >= max_power(4) - 1 -> cast 196819 victim
+# step 11: 197835 Shuriken Storm - the builder on 2 or more enemies; waits for its energy
+when knows(197835) and ready(197835) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 197835 victim pool
+# step 12: 185438 Shadowstrike
+when knows(185438) and self_level >= 10 and ready(185438) and in_combat and not own_aura_up(185438) and not weapon_imbued(185438) and not poison_class_up(185438) and not heal_not_needed(185438) and not dot_still_running(185438) -> cast 185438
+# step 13: 1752 Sinister Strike (-> Backstab 53) - the single-target builder; waits for its energy so no lower rule spends it
+when knows(1752) and ready(1752) and victim and in_combat -> cast 1752 victim pool
+# step 16: 114014 Shuriken Toss - only out of melee
+when knows(114014) and ready(114014) and victim and in_combat and target_distance > 8 -> cast 114014 victim
