@@ -17,7 +17,7 @@ import os
 import sys
 from collections import OrderedDict
 
-from .db2 import DB2, data_dir, supported_tables
+from .db2 import DB2, conversation_line_next_id, data_dir, supported_tables
 from .tables import TABLES
 from .wdc5 import COMPRESSION_NAMES, DB2Error, DB2LayoutError, NONE
 
@@ -54,6 +54,22 @@ def _cell(value):
     if isinstance(value, str):
         return value.replace("\r", "\\r").replace("\n", "\\n")
     return value
+
+
+def _display_row(table_name, row, row_id=None):
+    """A row as printed by get/find: ConversationLine gets the rebuilt next id (the file keeps 16 bits)
+    in NextConversationLineID and the raw value in NextConversationLineIDStored."""
+    if table_name != "ConversationLine" or "NextConversationLineID" not in row:
+        return row
+    out = OrderedDict()
+    for name, value in row.items():
+        if name == "NextConversationLineID":
+            out[name] = conversation_line_next_id({"ID": row["ID"] if row_id is None else row_id,
+                                                   "NextConversationLineID": value})
+            out["NextConversationLineIDStored"] = value
+        else:
+            out[name] = value
+    return out
 
 
 def _emit(value, as_json, stream):
@@ -179,6 +195,7 @@ def cmd_get(args):
     if record.parent_id is not None:
         out["_parent_id"] = record.parent_id
     out.update(record.values)
+    out = _display_row(db2.table_name, out)
     if args.json:
         _emit(out, True, sys.stdout)
     else:
@@ -193,12 +210,13 @@ def cmd_find(args):
     matches = db2.find(**dict(where))
     shown = matches[:args.limit] if args.limit else matches
     if args.json:
-        _emit([row.as_dict() for row in shown], True, sys.stdout)
+        _emit([_display_row(db2.table_name, row.as_dict()) for row in shown], True, sys.stdout)
     else:
         # the summary goes to stderr so `find ... | wc -l` counts rows only
         print("%d match(es)" % len(matches), file=sys.stderr)
         for row in shown:
-            parts = ["%s=%s" % (name, _cell(value)) for name, value in row.values.items()
+            parts = ["%s=%s" % (name, _cell(value))
+                     for name, value in _display_row(db2.table_name, row.values, row.id).items()
                      if value not in (None, 0, "")]
             print("%s %s" % (row.id, " ".join(parts)))
     return 0

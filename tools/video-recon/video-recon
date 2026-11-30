@@ -51,7 +51,35 @@ REGIONS = {
     "gossip": {"box": [22, 225, 395, 520], "psm": 6, "scale": 2},
 }
 
+# Named layouts for `ocr`/`run --layout`. `default` is the retail UI the first reference video used. `blizzplanet`
+# is the layout of the Blizzplanet uploads: gossip panel on the right, quest tracker under the minimap, zone label
+# top right. Its boxes are approximate (derived from the described layout, not measured on a frame): tune them
+# with `--keep-frames` (see README) and pass the result as `--regions FILE`.
+LAYOUTS = {
+    "default": REGIONS,
+    "blizzplanet": {
+        "tracker": {"box": [1560, 330, 340, 250], "psm": 6, "scale": 2},
+        "zone": {"box": [1560, 22, 340, 40], "psm": 7, "scale": 3},
+        "chat": {"box": [45, 885, 570, 170], "psm": 6, "scale": 2},
+        "npcbox": {"box": [780, 755, 530, 100], "psm": 6, "scale": 2},
+        "gossip": {"box": [1330, 190, 570, 600], "psm": 6, "scale": 2},
+    },
+}
+
 PLACEHOLDER = "\x00"
+
+
+def resolve_regions(layout="default", regions_file=None):
+    """The OCR regions: a `--regions` JSON file ({name: {box, psm, scale}}) replaces the layout wholesale."""
+    if regions_file:
+        regions = json.loads(Path(regions_file).read_text())
+        for name, cfg in regions.items():
+            if not (isinstance(cfg.get("box"), list) and len(cfg["box"]) == 4 and "psm" in cfg and "scale" in cfg):
+                raise ValueError("regions file: %r needs box [x, y, w, h], psm and scale" % name)
+        return regions
+    if layout not in LAYOUTS:
+        raise ValueError("unknown layout %r (known: %s)" % (layout, ", ".join(sorted(LAYOUTS))))
+    return LAYOUTS[layout]
 
 
 # ----------------------------------------------------------------------------- matcher (stdlib)
@@ -115,7 +143,11 @@ class BroadcastIndex:
     def __len__(self):
         return len(self.entries)
 
-    def candidates(self, query, limit=40, id_range=None):
+    def candidates(self, query, limit=40, id_range=None, pool=3000):
+        """Row indexes worth scoring. The token pre-filter weights rare tokens and divides by row length, so
+        its order is only a coarse guide: the best `pool` rows by it are re-ranked by word overlap with the
+        whole query (common words included) and the best `limit` distinct texts are kept, every id carrying
+        such a text included. A row cut by the pre-filter order alone is no longer lost."""
         qtok = set(query.split())
         counts = defaultdict(float)
         for tok in qtok:
@@ -125,14 +157,27 @@ class BroadcastIndex:
             w = 1.0 / (1 + len(posting) / 50)
             for i in posting:
                 counts[i] += w
-        scored = sorted(counts, key=lambda i: -counts[i] / (len(self.entries[i][3].split()) ** 0.5))
-        out = []
-        for i in scored:
-            if id_range and not id_range[0] <= self.entries[i][0] <= id_range[1]:
-                continue
+        scored = sorted(counts, key=lambda i: (-counts[i] / (len(self.entries[i][3].split()) ** 0.5), i))
+        if id_range:
+            scored = [i for i in scored if id_range[0] <= self.entries[i][0] <= id_range[1]]
+        scored = scored[:pool]
+
+        def overlap(i):
+            ctok = set(self.entries[i][3].split())
+            both = len(qtok & ctok)
+            short = min(len(qtok), len(ctok))
+            dice = 2.0 * both / (len(qtok) + len(ctok))
+            return max(dice, 0.9 * both / short if short >= 4 else 0.0)
+
+        ranked = sorted(scored, key=lambda i: -overlap(i))  # stable: ties keep the pre-filter order
+        out, texts = [], set()
+        for i in ranked:
+            n = self.entries[i][3]
+            if n not in texts:
+                if len(texts) >= limit:
+                    continue
+                texts.add(n)
             out.append(i)
-            if len(out) >= limit:
-                break
         return out
 
     def match(self, text, drop=(), threshold=0.62, id_range=None):
@@ -282,8 +327,10 @@ SAY_RE = re.compile(r"^(?P<who>[A-Z][\w'. -]{1,40}?)[.:,;]?\s+(?P<verb>says|yell
 CLOCK_MID = re.compile(r"\s(?=\[?\d\d:\d\d:\d\d\]?\s)")
 
 
-def parse_chat(text):
-    """Chat OCR -> [(clock, line)] with wrapped continuation lines joined to their timestamp line."""
+def parse_chat(text, untimestamped=False):
+    """Chat OCR -> [(clock, line)] with wrapped continuation lines joined to their timestamp line.
+    `untimestamped` (a video whose chat shows no clock): a `<Name> says/yells/whispers:` line starts an entry
+    with clock None, and the lines after it join it."""
     entries = []
     lines = [part for ln in text.splitlines() for part in CLOCK_MID.split(ln)]  # two entries merged on one OCR line
     for raw in lines:
@@ -293,9 +340,19 @@ def parse_chat(text):
         m = CHAT_RE.match(raw)
         if m:
             entries.append(["%s:%s:%s" % m.groups()[:3], m.group(4).strip()])
+        elif untimestamped and SAY_RE.match(raw):
+            entries.append([None, raw])
         elif entries:
             entries[-1][1] += " " + raw
     return [(c, t) for c, t in entries]
+
+
+def same_unclocked(a, b):
+    """Two OCR reads of one chat line when it has no clock: close text, or one read cut off at its start
+    (the line was still scrolling into view)."""
+    na, nb = norm(a), norm(b)
+    short, long_ = sorted((na, nb), key=len)
+    return similar(a, b) > 0.75 or (len(short) >= 12 and long_.startswith(short))
 
 
 def parse_tracker(text):
@@ -514,11 +571,14 @@ def derive_events(ocr, steps):
             else:
                 pending = (z, t)
     # chat: key a line by its in-game clock; keep the first sample time and the best (longest) text
+    # a video with no chat clock keys a line by its text instead and takes the first sample time that showed it
+    chat_samples = ocr.get("chat", [])
+    no_clock = not any(CHAT_RE.match(ln.strip()) for _t, text in chat_samples for ln in text.splitlines())
     seen = {}
-    for t, text in ocr.get("chat", []):
-        for clock, line in parse_chat(text):
+    for t, text in chat_samples:
+        for clock, line in parse_chat(text, no_clock):
             for k in seen:
-                if k[0] == clock and similar(seen[k]["raw"], line) > 0.5:
+                if k[0] == clock and (similar(seen[k]["raw"], line) > 0.5 if clock else same_unclocked(seen[k]["raw"], line)):
                     if len(line) > len(seen[k]["raw"]):
                         seen[k]["raw"] = line
                     break
@@ -661,6 +721,14 @@ def to_markdown(events, title):
 
 # ----------------------------------------------------------------------------- CLI
 
+def run_item(out_dir):
+    """The item `run --item` recorded next to the outputs, or 0."""
+    try:
+        return int(json.loads((out_dir / "run.json").read_text()).get("item") or 0)
+    except (OSError, ValueError):
+        return 0
+
+
 def die(msg):
     sys.stderr.write("video-recon: %s\n" % msg)
     sys.exit(2)
@@ -717,12 +785,18 @@ def main():
     @click.argument("video", type=click.Path(exists=True, path_type=Path))
     @opts(window)
     @click.option("--fps", type=float, default=1.0, show_default=True)
-    @click.option("--regions", "regions_file", type=click.Path(exists=True), help="JSON overriding REGIONS")
+    @click.option("--layout", default="default", show_default=True,
+                  help="named region layout: %s" % ", ".join(sorted(LAYOUTS)))
+    @click.option("--regions", "regions_file", type=click.Path(exists=True),
+                  help="JSON {name: {box, psm, scale}} replacing the layout")
     @click.option("--jobs", type=int, default=16, show_default=True)
-    @click.option("--keep-frames", is_flag=True)
-    def ocr(video, start, end, out_dir, fps, regions_file, jobs, keep_frames):
+    @click.option("--keep-frames", is_flag=True, help="keep the cropped region PNGs (out/frames) to tune boxes")
+    def ocr(video, start, end, out_dir, fps, layout, regions_file, jobs, keep_frames):
         """OCR the fixed UI regions of sampled frames (ocr.json: raw samples, changes derived on merge)."""
-        regions = json.loads(Path(regions_file).read_text()) if regions_file else REGIONS
+        try:
+            regions = resolve_regions(layout, regions_file)
+        except ValueError as e:
+            die(str(e))
         out_dir.mkdir(parents=True, exist_ok=True)
         frames = out_dir / "frames"
         shutil.rmtree(frames, ignore_errors=True)
@@ -828,7 +902,9 @@ def main():
     @click.option("--dbc")
     @click.option("--from", "t_from", type=float, default=0.0, help="video seconds: keep events from here")
     @click.option("--to", "t_to", type=float, default=0.0, help="video seconds: keep events up to here (0 = all)")
-    def spec_cmd(out_dir, name, scenario_id, quest, source, conversation_json, creature_text_dump, names, dbc, t_from, t_to):
+    @click.option("--item", type=int, default=0, help="roadmap item named in the drafts header (default: run.json's)")
+    def spec_cmd(out_dir, name, scenario_id, quest, source, conversation_json, creature_text_dump, names, dbc, t_from, t_to,
+                 item):
         """timeline.json -> spec.json (scenes/events with trigger guesses). Re-running keeps the reviewer's edits."""
         tl = out_dir / "timeline.json"
         if not tl.exists():
@@ -840,7 +916,8 @@ def main():
         except (OSError, subprocess.CalledProcessError, ValueError) as e:
             die("no ConversationLine data (%s); pass --conversation-json or --dbc" % e)
         new = reconlib.build_spec(events, chains, name or out_dir.name,
-                                  {"scenario_id": scenario_id or None, "quest_id": quest or None, "source": source},
+                                  {"scenario_id": scenario_id or None, "quest_id": quest or None, "source": source,
+                                   "item": item or run_item(out_dir) or None},
                                   reconlib.load_creature_text(creature_text_dump) if creature_text_dump else None,
                                   reconlib.load_names(names) if names else None)
         path = out_dir / "spec.json"
@@ -855,12 +932,13 @@ def main():
 
     @cli.command()
     @click.option("--out", "out_dir", type=click.Path(path_type=Path), required=True, help="dir with spec.json")
-    def drafts(out_dir):
+    @click.option("--item", type=int, default=0, help="roadmap item named in the header (default: spec.json's; none = omitted)")
+    def drafts(out_dir, item):
         """spec.json -> <out>/drafts/*.sql (conversation + creature_text drafts; placeholders, never applied)."""
         path = out_dir / "spec.json"
         if not path.exists():
             die("no spec.json in %s (run `spec` first)" % out_dir)
-        files = reconlib.render_drafts(json.loads(path.read_text()))
+        files = reconlib.render_drafts(json.loads(path.read_text()), item or None)
         d = out_dir / "drafts"
         d.mkdir(exist_ok=True)
         for old in d.glob("*.sql"):
@@ -878,13 +956,22 @@ def main():
     @click.option("--prompt", default="")
     @click.option("--fps", type=float, default=1.0)
     @click.option("--title", default="Reconstruction timeline")
+    @click.option("--layout", default="default", show_default=True,
+                  help="named region layout: %s" % ", ".join(sorted(LAYOUTS)))
+    @click.option("--regions", "regions_file", type=click.Path(exists=True),
+                  help="JSON {name: {box, psm, scale}} replacing the layout")
+    @click.option("--keep-frames", is_flag=True)
+    @click.option("--item", type=int, default=0, help="roadmap item of this run; `spec`/`drafts` default to it")
     @click.pass_context
-    def run_cmd(ctx, video, start, end, out_dir, model, device, prompt, fps, title, **m):
+    def run_cmd(ctx, video, start, end, out_dir, model, device, prompt, fps, title, layout, regions_file,
+                keep_frames, item, **m):
         """speech + ocr + merge in one go."""
         ctx.invoke(speech, video=video, start=start, end=end, out_dir=out_dir, model=model, device=device, prompt=prompt)
-        ctx.invoke(ocr, video=video, start=start, end=end, out_dir=out_dir, fps=fps, regions_file=None, jobs=16,
-                   keep_frames=False)
+        ctx.invoke(ocr, video=video, start=start, end=end, out_dir=out_dir, fps=fps, layout=layout,
+                   regions_file=regions_file, jobs=16, keep_frames=keep_frames)
         ctx.invoke(merge_cmd, out_dir=out_dir, title=title, **m)
+        if item:
+            (out_dir / "run.json").write_text(json.dumps({"item": item}))
 
     cli()
 

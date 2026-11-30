@@ -33,10 +33,13 @@ spells = wowdb2.open_table("SpellEffect")
 ### ConversationLine.NextConversationLineID is 16 bits
 
 The file stores `NextConversationLineID` as a `SHORT` (TrinityCore's `DB2Structure.h` declares it
-`uint16`), so `wowdb2 get ConversationLine --id 85403` prints `19868`, the low 16 bits of the real
-next line 85404. The stored value stays as read; follow a chain with
-`wowdb2.conversation_line_next_id(row)`, which returns `(ID & ~0xFFFF) | stored` (0 for the last
-line). Over the enUS file, 12373 of the 12924 rows above id 65535 that have a next line reach an
+`uint16`), so the library row (`open_table(...)`) holds `19868` for line 85403, the low 16 bits of
+the real next line 85404. The CLI's `get` and `find` (text and `--json`) print the rebuilt id in
+`NextConversationLineID` (85404) and the raw 16-bit value in `NextConversationLineIDStored` (19868);
+12924 of the 71228 rows print a different `NextConversationLineID` than the file holds. Follow a chain
+over library rows with `wowdb2.conversation_line_next_id(row)`, which returns
+`(ID & ~0xFFFF) | stored` (0 for the last line); applied to an already rebuilt id it returns that id
+unchanged, so a consumer of the CLI's JSON may apply it again. Over the enUS file, 12373 of the 12924 rows above id 65535 that have a next line reach an
 existing row with the rule (9661 with the raw value), and all 35 such rows in TDB's
 `conversation_line_template` reach another template line (none with the raw value).
 `tools/video-recon` keeps a copy of the rule for its JSON input; `tools/tests/video-recon.py`

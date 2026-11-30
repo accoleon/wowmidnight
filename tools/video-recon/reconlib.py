@@ -1,4 +1,4 @@
-"""video-recon library, stdlib only (roadmap item 530, phase A): fetch manifest, ConversationLine chains,
+"""video-recon library, stdlib only: fetch manifest, ConversationLine chains,
 broadcast-id disambiguation, spec.json build/merge, SQL drafts. The CLI lives in `video-recon`.
 """
 
@@ -448,7 +448,8 @@ def build_spec(events, chains, name, meta=None, creature_text=None, names=None):
     for i, ev in enumerate(out):
         if ev["kind"] == "stage" or (ev["kind"] == "line" and ev.get("broadcast_text_id")):
             prev_ev = None
-            if ev["kind"] == "line" and ev.get("chain_index"):
+            lead = silent_lead(chain_info.get(ev.get("chain_head"), [])) if ev["kind"] == "line" else 0
+            if ev["kind"] == "line" and (ev.get("chain_index") or 0) > lead:
                 prev_ev = next((x for x in reversed(out[:i]) if x["kind"] == "line" and x.get("chain_head") == ev["chain_head"]), None)
             if prev_ev:
                 ev["trigger"] = {"guess": "timed", "confidence": 0.9, "evidence":
@@ -457,7 +458,7 @@ def build_spec(events, chains, name, meta=None, creature_text=None, names=None):
                                      "; %d ms after the previous chain line in the video" % int((ev["t"] - prev_ev["t"]) * 1000))}
             else:
                 ev["trigger"] = guess_trigger(i, out)
-                if ev["kind"] == "line" and ev.get("chain_index"):
+                if ev["kind"] == "line" and (ev.get("chain_index") or 0) > lead:
                     ev["trigger"]["evidence"] += " (entered mid-chain %s: the earlier chain lines were not seen)" % ev["chain_head"]
             ev["confirmed"] = None
         elif ev["kind"] == "line":
@@ -471,10 +472,21 @@ def build_spec(events, chains, name, meta=None, creature_text=None, names=None):
             if key is None:
                 actors[sp] = {"idx": len(actors), "creature_id": None}
     spec = {"name": name, "scenario_id": meta.get("scenario_id"), "quest_id": meta.get("quest_id"),
-            "source": meta.get("source"), "actors": actors, "chains": {str(h): v for h, v in chain_info.items()},
+            "source": meta.get("source"), "item": meta.get("item"), "actors": actors, "chains": {str(h): v for h, v in chain_info.items()},
             "events": out}
     spec["units"] = build_units(out, spec["chains"])
     return spec
+
+
+def silent_lead(chain):
+    """How many leading lines of a spec chain carry BroadcastTextID 0 (a silent lead-in: it is still a line of the
+    ConversationLine chain, but nothing is spoken or written for it)."""
+    n = 0
+    for c in chain:
+        if c.get("broadcast_text_id"):
+            break
+        n += 1
+    return n
 
 
 def build_units(events, chains=None):
@@ -493,7 +505,9 @@ def build_units(events, chains=None):
         if ev.get("flag") == "visible-at-window-start" and not ev.get("render_as"):
             continue  # the previous scene's text still on screen when the window opened
         h = ev.get("chain_head")
-        as_conv = bool(h) and (len(chains.get(str(h), [])) == 1 or seen[h] >= 2)
+        chain = chains.get(str(h), [])
+        # a BroadcastTextID-0 lead-in does not make the seen line "mid-chain": walk past it
+        as_conv = bool(h) and (len(chain) - silent_lead(chain) <= 1 or seen[h] >= 2)
         if ev.get("render_as"):
             as_conv = ev["render_as"] == "conversation" and bool(h)
         if as_conv:
@@ -540,7 +554,7 @@ def merge_spec(new, old):
     for a, v in (old.get("actors") or {}).items():
         if v.get("creature_id") or v.get("edited"):  # a filled/edited actor wins; untouched ones follow the new order
             new["actors"][a] = v
-    for k in ("scenario_id", "quest_id", "source"):
+    for k in ("scenario_id", "quest_id", "source", "item"):
         if new.get(k) is None and old.get(k) is not None:
             new[k] = old[k]
     return new
@@ -558,7 +572,7 @@ def slug(s):
 
 MIN_DRAFT_CONF = 0.8  # below this an event's match is listed as skipped unless the reviewer confirmed it
 
-HEADER = """-- video-recon DRAFT for '{name}' (roadmap item 530). NOT A MIGRATION: generated from build/video-recon/{name}/spec.json.
+HEADER = """-- video-recon DRAFT for '{name}'{item}. NOT A MIGRATION: generated from build/video-recon/{name}/spec.json.
 -- Adoption (a slice does this in its own worktree; nothing here is ever auto-applied):
 --   1. read the spec's unconfirmed triggers (comments below) and settle them against the retail video / Zygor / DB2;
 --   2. allocate the file name with `tools/sql-migration/wow-sql-migration next` and put this under sql/updates/world/master/;
@@ -569,13 +583,18 @@ HEADER = """-- video-recon DRAFT for '{name}' (roadmap item 530). NOT A MIGRATIO
 """
 
 
-def render_drafts(spec):
+def item_phrase(item):
+    """The header's ` (roadmap item N)`; empty when the run names no item."""
+    return " (roadmap item %d)" % int(item) if item else ""
+
+
+def render_drafts(spec, item=None):
     """{filename: sql text}. A chain head -> conversation_template + actors + line templates; a line with no
     ConversationLine -> creature_text. Triggers are comments (the guess, or the reviewer's confirmation)."""
     by_key = {e["key"]: e for e in spec["events"]}
     actors = spec.get("actors", {})
     files = {}
-    head = HEADER.format(name=spec["name"])
+    head = HEADER.format(name=spec["name"], item=item_phrase(item or spec.get("item")))
     placeholders = ["SET @CONV_BASE := 0;  -- TODO first free conversation_template.Id"]
     conv, lines_sql, act_sql, text_sql = [], [], [], []
     conv_n = 0
@@ -630,7 +649,7 @@ def render_drafts(spec):
             for i, c in enumerate(chain):
                 e = seen_by_line.get(c["line"])
                 idx = actor_idx(e["speaker"]) if e and e.get("speaker") else 0
-                note = "bt %s%s" % (c["broadcast_text_id"], " '%s'" % e["text"][:40] if e else " (not seen in the video; speaker unknown, ActorIdx 0)")
+                note = "bt %s%s" % (c["broadcast_text_id"], " '%s'" % e["text"][:40] if e else (" (silent lead-in, BroadcastTextID 0; ActorIdx 0)" if not c["broadcast_text_id"] else " (not seen in the video; speaker unknown, ActorIdx 0)"))
                 lines_sql.append("(%d, 0, %d, 0, %d, 0)%s   -- %s" % (
                     c["line"], idx, c.get("speech_type") or 0, ";" if i == len(chain) - 1 else ",", note))
             line_ids.extend(c["line"] for c in chain)

@@ -17,12 +17,14 @@ Outputs go to `--out` (default `build/video-recon/`, git-ignored): `audio.wav`, 
 | command | does | cost (17:42 video, 609 s window) |
 |---|---|---|
 | `speech VIDEO --start S --end E` | ffmpeg audio -> faster-whisper `large-v3`, word timestamps | ~20 s on the RTX 3090 |
-| `ocr VIDEO --start S --end E --fps 1` | one ffmpeg pass cuts 5 regions, tesseract per sample (identical frames reuse their text) | ~100 s |
+| `ocr VIDEO --start S --end E --fps 1 [--layout NAME] [--regions FILE] [--keep-frames]` | one ffmpeg pass cuts 5 regions, tesseract per sample (identical frames reuse their text) | ~100 s |
 | `merge` | derive changes from the OCR, match to the game rows, write the timeline; re-run it freely (no video, no GPU) | ~10-20 s with a TDB dump |
-| `run` | all three | |
+| `run [--layout NAME] [--regions FILE] [--item N]` | all three; `--item` is recorded in `run.json` for `spec` | |
 | `fetch URL --name N [--start --end] [--cookies-from-browser BROWSER[:PROFILE] \| --no-cookies]` | yt-dlp 1080p mp4 -> `/home/accoleon/wowmidnight-runtime/reference-media/N-<id>.mp4`; prints a Media manifest row for `docs/reference/N.md`; skipped when the file and its `.sha256` sidecar match; yt-dlp reads browser cookies (default `firefox`, env `VIDEO_RECON_COOKIES_FROM_BROWSER`, `--no-cookies` to drop) | network |
-| `spec --out DIR` | `timeline.json` -> `spec.json`: events with chain/ConversationLine ids, delays, trigger guesses (+evidence, alternatives), `confirmed: null`; re-running keeps reviewer edits | ~3 s |
-| `drafts --out DIR` | reviewed `spec.json` -> `DIR/drafts/{conversation,creature_text,skipped}.sql` (placeholders, triggers as comments) | instant |
+| `spec --out DIR [--item N]` | `timeline.json` -> `spec.json`: events with chain/ConversationLine ids, delays, trigger guesses (+evidence, alternatives), `confirmed: null`; re-running keeps reviewer edits | ~3 s |
+| `drafts --out DIR [--item N]` | reviewed `spec.json` -> `DIR/drafts/{conversation,creature_text,skipped}.sql` (placeholders, triggers as comments) | instant |
+
+`--item N` names the roadmap item in the drafts header (`-- video-recon DRAFT for 'name' (roadmap item N).`); `spec` stores it in `spec.json`, `drafts --item` overrides it, and with no item the phrase is left out.
 
 The workflow for agents (review, commit, slice adoption) is the wow-video-recon skill.
 
@@ -41,19 +43,33 @@ One of, in order:
 `--scenario-id N` (or `--steps-json` from `wowdb2 --json find ScenarioStep --where ScenarioID=N`) maps the
 tracker to `ScenarioStep` ids; `--dbc` points `dev-tools/wowdb2` at a DB2 dir (a worktree has no `data/`).
 
-## What it reads from a frame (1920x1080, default retail UI; `--regions FILE` overrides)
+## What it reads from a frame (1920x1080; `--layout NAME` or `--regions FILE`)
 
 | region | event | notes |
 |---|---|---|
 | `tracker` (right, "Scenario / Stage N / title / objective") | `stage` | a stage counts after 2 consecutive samples; fuzzy-matched to ScenarioStep title+description |
-| `chat` (bottom-left) | `line` (source `chat`) | exact text + in-game clock + speaker; the most reliable text source |
+| `chat` (bottom-left) | `line` (source `chat`) | exact text + in-game clock + speaker; the most reliable text source. A video whose chat shows no `HH:MM:SS` clock is read too: a `<Name> says/yells/whispers:` line starts an entry, its time is the first sample that showed it, `clock` is null |
 | `npcbox` (portrait dialogue box) | `npcbox` | small-caps speaker + text; unit-frame noise is dropped |
 | `gossip` (left panel) | `gossip` | npc text; option lines are matched separately (`option_matches`) |
 | `zone` (above the minimap) | `zone` | changes only |
 
+The matcher scores the best `limit` (40) distinct texts out of a 3000-row pre-filtered pool, ranked by word overlap with the whole query, so a long row is not cut by the pre-filter's short-row bias.
+
 Whisper segments are joined when adjacent sentences together match one row better (whisper splits a row).
 A chat line is folded into the speech event it matches (`chat_t`, `speaker`); otherwise it stands alone.
 Speech with no row stays in the output flagged `unmatched` (commentary, music, the YouTuber's voice).
+
+### Region layouts
+
+`--layout default` is the retail UI of the first reference video (tracker right, gossip panel left).
+`--layout blizzplanet` is the layout of the Blizzplanet uploads: gossip panel on the right, quest tracker
+under the minimap, zone label top right (`tracker`, `zone` and `gossip` move; `chat` and `npcbox` stay).
+**The `blizzplanet` boxes are approximate**: they were derived from the described layout, not measured on a
+frame. Tune them: run `ocr --keep-frames` over a short window, open `OUT/frames/<region>/00001.png` (the crop
+each box produced, upscaled), widen or shift the `box` ([x, y, w, h] in 1920x1080 pixels) until the text is
+whole and nothing else is in it, and pass the edited copy as `--regions FILE` (JSON
+`{name: {"box": [x, y, w, h], "psm": 6, "scale": 2}}`; a file replaces the layout entirely, so list all five
+regions). `LAYOUTS` in `video-recon` holds the named layouts.
 
 ## Disambiguation (`merge`)
 

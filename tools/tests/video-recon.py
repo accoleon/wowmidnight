@@ -326,6 +326,152 @@ class DraftsTest(unittest.TestCase):
         self.assertIn("match confidence 0.70", files["skipped.sql"])
 
 
+class CandidateCapTest(unittest.TestCase):
+    """The pre-filter order alone must not decide which 40 rows get scored."""
+
+    WORDS = ("alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo lima mike november oscar papa "
+             "quebec romeo sierra tango uniform victor whiskey xray yankee zulu amber birch cedar dune ember "
+             "fjord grove heath iris jade kelp lotus maple nettle olive pine quartz reed sage thyme umber vine "
+             "willow yarrow zinnia acorn basil clove dill fennel garlic hyssop").split()
+
+    def synthetic(self):
+        rows = [{"ID": 100000 + n, "Text": "By the Light, suffer now friend %s." % w, "Text1": "",
+                 "SoundKitID1": 0, "SoundKitID2": 0} for n, w in enumerate(self.WORDS)]
+        rows.append({"ID": 288948, "Text": "By the Light, suffer no more. The darkness will not claim you while "
+                     "I draw breath, my friend, and the long road behind us is a road we walked together, "
+                     "through ash and storm, so lay down your burden and rest at last beside the fire.", "Text1": "", "SoundKitID1": 0, "SoundKitID2": 0})
+        return vr.BroadcastIndex(rows)
+
+    def test_true_line_would_sit_beyond_position_40(self):
+        idx = self.synthetic()
+        self.assertGreater(len(idx.entries), 40)
+        got = [idx.entries[i][0] for i in idx.candidates(vr.norm("By the Light, suffer no more."))]
+        self.assertIn(288948, got)
+        self.assertEqual(idx.match("By the Light, suffer no more.")["id"], 288948)
+
+    def test_identical_texts_do_not_fill_the_cap(self):
+        rows = [{"ID": 10 + n, "Text": "Light suffer more brother", "Text1": "", "SoundKitID1": 0, "SoundKitID2": 0}
+                for n in range(60)]
+        rows.append({"ID": 999, "Text": "By the Light suffer no more brother", "Text1": "", "SoundKitID1": 0,
+                     "SoundKitID2": 0})
+        idx = vr.BroadcastIndex(rows)
+        got = {idx.entries[i][0] for i in idx.candidates(vr.norm("By the Light suffer no more brother"))}
+        self.assertIn(999, got)
+        self.assertEqual(len(got & set(range(10, 70))), 60)  # every id of a kept text stays for tie reporting
+
+
+class UntimestampedChatTest(unittest.TestCase):
+    def test_timestamped_behaviour_is_unchanged(self):
+        text = "[20:50:07] Alleria Windrunner says: We are ready.\nWe do not know.\nBob says: hi\n"
+        self.assertEqual(vr.parse_chat(text),
+                         [("20:50:07", "Alleria Windrunner says: We are ready. We do not know. Bob says: hi")])
+        self.assertEqual(vr.parse_chat(text), vr.parse_chat(text, untimestamped=False))
+
+    def test_say_line_starts_an_entry_without_a_clock(self):
+        text = "Alleria Windrunner says: We are ready.\nWe do not know.\nMagister Umbric says: Hello there\n"
+        self.assertEqual(vr.parse_chat(text, untimestamped=True), [
+            (None, "Alleria Windrunner says: We are ready. We do not know."),
+            (None, "Magister Umbric says: Hello there")])
+        self.assertEqual(vr.parse_chat(text), [])  # with clocks expected, a line with none is still dropped
+
+    def test_derive_events_stamps_the_first_sample_time(self):
+        chat = [(10.0, "Alleria Windrunner says: We are ready to proceed"),
+                (11.0, "Alleria Windrunner says: We are ready to proceed, Stivenlol.\nMagister Umbric says: Hello there"),
+                (12.0, "Alleria Windrunner says: We are ready to proceed, Stivenlol.\nMagister Umbric says: Hello there"),
+                (15.0, "Magister Umbric says: Hello there\nAlleria Windrunner says: Look out!")]
+        ev = vr.derive_events({"chat": chat}, None)
+        got = [(e["t"], e["speaker"], e["line"]) for e in ev if e["kind"] == "chat"]
+        self.assertEqual(got, [(10.0, "Alleria Windrunner", "We are ready to proceed, Stivenlol."),
+                               (11.0, "Magister Umbric", "Hello there"),
+                               (15.0, "Alleria Windrunner", "Look out!")])
+        self.assertTrue(all(e["clock"] is None for e in ev))
+
+    def test_a_clocked_video_keeps_clock_keys(self):
+        chat = [(5.0, "[20:50:07] Alleria Windrunner says: We are ready."),
+                (6.0, "[20:50:07] Alleria Windrunner says: We are ready.\nBob says: stray")]
+        ev = vr.derive_events({"chat": chat}, None)
+        self.assertEqual([e["clock"] for e in ev], ["20:50:07"])
+
+
+class LayoutTest(unittest.TestCase):
+    def test_named_layouts(self):
+        self.assertIs(vr.resolve_regions("default"), vr.REGIONS)
+        bp = vr.resolve_regions("blizzplanet")
+        self.assertEqual(set(bp), set(vr.REGIONS))
+        self.assertGreater(bp["gossip"]["box"][0], 1000)  # gossip on the right
+        self.assertGreater(bp["tracker"]["box"][1], bp["zone"]["box"][1] + 100)  # tracker under the minimap
+        for cfg in bp.values():
+            x, y, w, h = cfg["box"]
+            self.assertTrue(x + w <= 1920 and y + h <= 1080)
+
+    def test_regions_file_wins_and_is_checked(self):
+        with tempfile.TemporaryDirectory() as d:
+            ok = Path(d, "r.json")
+            ok.write_text('{"chat": {"box": [1, 2, 3, 4], "psm": 6, "scale": 2}}')
+            self.assertEqual(vr.resolve_regions("blizzplanet", ok),
+                             {"chat": {"box": [1, 2, 3, 4], "psm": 6, "scale": 2}})
+            bad = Path(d, "b.json")
+            bad.write_text('{"chat": {"box": [1, 2]}}')
+            with self.assertRaises(ValueError):
+                vr.resolve_regions("default", bad)
+        with self.assertRaises(ValueError):
+            vr.resolve_regions("nope")
+
+
+class SilentLeadInTest(unittest.TestCase):
+    CONV0 = [
+        {"ID": 20000, "BroadcastTextID": 0, "NextConversationLineID": 20001, "AdditionalDuration": 500, "SpeechType": 0},
+        {"ID": 20001, "BroadcastTextID": 143641, "NextConversationLineID": 0, "AdditionalDuration": 1000, "SpeechType": 0},
+        {"ID": 20100, "BroadcastTextID": 0, "NextConversationLineID": 20101, "AdditionalDuration": 0, "SpeechType": 0},
+        {"ID": 20101, "BroadcastTextID": 143642, "NextConversationLineID": 20102, "AdditionalDuration": 0, "SpeechType": 0},
+        {"ID": 20102, "BroadcastTextID": 143647, "NextConversationLineID": 0, "AdditionalDuration": 0, "SpeechType": 0},
+    ]
+
+    def spec(self, seen_bt):
+        chains = rl.ChainIndex(self.CONV0)
+        ev = [{"t": 10.0 + n, "kind": "line", "source": "chat", "speaker": "Alleria Windrunner", "text": "x",
+               "confidence": 0.95, "match": {"id": bt, "text": "x", "alts": [], "sound1": 0, "sound2": 0}}
+              for n, bt in enumerate(seen_bt)]
+        return rl.build_spec(ev, chains, "demo")
+
+    def test_bt0_head_then_seen_line_is_a_conversation(self):
+        spec = self.spec([143641])
+        self.assertEqual([(u["type"], u["chain_head"]) for u in spec["units"]], [("conversation", 20000)])
+        sql = rl.render_drafts(spec)["conversation.sql"]
+        self.assertIn("(20000, 0, 0, 0, 0, 0),   -- bt 0 (silent lead-in", sql)
+        self.assertIn("(20001, 0, 0, 0, 0, 0);", sql)
+        self.assertNotIn("entered mid-chain", spec["events"][0]["trigger"]["evidence"])
+
+    def test_a_lone_line_deeper_in_a_longer_chain_stays_creature_text(self):
+        spec = self.spec([143647])
+        self.assertEqual([u["type"] for u in spec["units"]], ["creature_text"])
+        self.assertIn("entered mid-chain", spec["events"][0]["trigger"]["evidence"])
+
+    def test_two_seen_lines_after_the_lead_in_are_a_conversation(self):
+        spec = self.spec([143642, 143647])
+        self.assertEqual([u["type"] for u in spec["units"]], ["conversation"])
+
+
+class DraftsHeaderTest(unittest.TestCase):
+    def spec(self, **meta):
+        ev, chains = build_spec_fixture()
+        return rl.build_spec(ev, chains, "demo", meta)
+
+    def test_item_named_in_the_header(self):
+        spec = self.spec(item=1234)
+        self.assertEqual(spec["item"], 1234)
+        self.assertIn("DRAFT for 'demo' (roadmap item 1234).", rl.render_drafts(spec)["conversation.sql"])
+        self.assertIn("(roadmap item 77).", rl.render_drafts(spec, 77)["conversation.sql"])
+
+    def test_no_item_omits_the_phrase(self):
+        sql = rl.render_drafts(self.spec())["conversation.sql"]
+        self.assertIn("DRAFT for 'demo'. NOT A MIGRATION", sql)
+        self.assertNotIn("roadmap item", sql)
+
+    def test_item_survives_a_rerun(self):
+        self.assertEqual(rl.merge_spec(self.spec(), self.spec(item=9))["item"], 9)
+
+
 class WideLineIdTest(unittest.TestCase):
     """NextConversationLineID is the low 16 bits in the file; the chain follows the rebuilt id (item 1219)."""
 

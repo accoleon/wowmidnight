@@ -24,11 +24,11 @@ T=tools/video-recon/video-recon; N=void-elf-unlock; O=build/video-recon/$N
 $T fetch <url> --name $N   # yt-dlp -> reference-media/$N-<id>.mp4 + a manifest row (idempotent)
 V=/home/accoleon/wowmidnight-runtime/reference-media/$N-<id>.mp4
 $T speech $V --start 453 --end 1062 --out $O --prompt "Alleria Windrunner, Magister Umbric"   # whisper large-v3
-$T ocr    $V --start 453 --end 1062 --out $O   # 1 fps, fixed 1920x1080 regions
+$T ocr    $V --start 453 --end 1062 --out $O   # 1 fps, 1920x1080 regions (--layout blizzplanet for a right-hand gossip panel; README)
 $T merge  --out $O --broadcast-dump bt.tsv --dbc <dbc dir> --seed-ids 143630-143700 --player-name <char> --scenario-id 1410
-$T spec   --out $O --name $N --scenario-id 1410 --from 456 --to 640 --dbc <dbc dir>   # timeline.json -> spec.json
+$T spec   --out $O --name $N --scenario-id 1410 --item N --from 456 --to 640 --dbc <dbc dir>   # timeline.json -> spec.json
 #   review spec.json (below), then
-$T drafts --out $O                              # -> $O/drafts/{conversation,creature_text,skipped}.sql
+$T drafts --out $O   # item N from spec.json; -> $O/drafts/{conversation,creature_text,skipped}.sql
 ```
 `fetch` downloads with yt-dlp using the browser cookies named by `--cookies-from-browser` or
 `VIDEO_RECON_COOKIES_FROM_BROWSER` (yt-dlp's BROWSER[:PROFILE] form, default `firefox`), so a video behind YouTube's
