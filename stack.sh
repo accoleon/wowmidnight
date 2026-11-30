@@ -1435,7 +1435,8 @@ cmd_client() { # cmd_client <name> <op...>
 # `bot_condition` (item 745: every compiled condition, guide steps' and travel gates', in one table) replaced
 # `bot_guide_step_condition` (item 527).
 GUIDE_TABLES=(bot_guide_step bot_dungeon_guide bot_guide_map bot_guide_next bot_guide_class bot_instance_route
-              bot_condition bot_guide_valid bot_guide_step_jump bot_guide_step_defect)
+              bot_condition bot_guide_valid bot_guide_step_jump bot_guide_step_defect bot_guide_step_point
+              bot_guide_step_path)
 
 guide_fingerprint() { # guide_fingerprint <container>  -> "<sum>,<sum>,..." or "" when unreadable
     dbq "$1" -N -B characters \

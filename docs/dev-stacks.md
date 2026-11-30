@@ -138,7 +138,8 @@ already held. The SubagentStop hook `tools/hooks/subagent-autohold.sh` runs it f
 
 `new` closes with the two lines a caller actually needs (`stack '<name>' is up - containers: …` and
 `next : edit <dir>/tree, …`) instead of a full `status` probe, and it checks the compiled guides before
-the worldserver's first boot: the slice's seven guide tables (`bot_guide_step`, `bot_guide_map`, `bot_guide_next`, `bot_guide_class`,
+the worldserver's first boot: the slice's guide tables (every table `tools/guide-compiler/import-routes.sh` loads, among them `bot_guide_step`,
+`bot_guide_step_point`, `bot_guide_step_path`, `bot_guide_map`, `bot_guide_next`, `bot_guide_class`,
 `bot_dungeon_guide`, `bot_instance_route` and `bot_condition`; `GUIDE_TABLES` in `stack.sh`) are compared with
 the live DB's by `CHECKSUM TABLE` and the dump+import only runs when they differ. The import
 **replaces** the slice's rows (DELETE + insert in one transaction), so a corrected map_id/area_id

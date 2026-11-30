@@ -16,6 +16,12 @@ rc() { # rc <name> <want-rc> <cmd...>
     local n="$1" w="$2"; shift 2; "$@" >/dev/null 2>&1; eq "$n rc" "$w" "$?"
 }
 
+# GUIDE_TABLES (stack.sh) covers every table the guide compiler's build SQL inserts into
+want="$(grep -oE 'INSERT INTO bot_[a-z_]+' "$ROOT/tools/guide-compiler/compile_guides.py" | awk '{print $3}' | sort -u)"
+have="$(sed -n '/^GUIDE_TABLES=(/,/)/p' "$ROOT/stack.sh" | grep -oE 'bot_[a-z_]+' | sort -u)"
+eq guide-tables-nonempty "yes" "$([ -n "$want" ] && echo yes || echo no)"
+eq guide-tables-cover-compiler "" "$(comm -23 <(printf '%s\n' "$want") <(printf '%s\n' "$have") | tr '\n' ' ')"
+
 # guide-fingerprint
 eq fp-two "1,2," "$(printf 'characters.a\t1\ncharacters.b\t2\n' | python3 "$P" guide-fingerprint)"
 eq fp-empty "" "$(printf '' | python3 "$P" guide-fingerprint)"
