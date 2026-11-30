@@ -88,7 +88,7 @@ def test_den_file_parses_to_the_1244_round():
 
 def test_den_sql_rows():
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    lines = sql.splitlines()
+    lines = [l for l in sql.splitlines() if "2825" in l]     # the Den's rows; the directory holds other maps
     assert any(l.startswith("-- Den of Nalorakk (instance map 2825): dungeon_guides/den-of-nalorakk.guide sha256 ")
                for l in lines)
     assert [l for l in lines if l.startswith("DELETE")] == [
@@ -175,6 +175,23 @@ def test_missing_header_lines():
     messages = " / ".join(p[2] for p in problems)
     for want in ("no `dungeon NAME`", "no `map ID`", "no `floor N UIMAP`"):
         assert want in messages
+
+
+# -- the Scarlet Halls file, offline ------------------------------------------------------------------------------
+
+
+def test_scarlet_halls_file():
+    path = os.path.join(REPO, "dungeon_guides", "scarlet-halls.guide")
+    guide, problems = parse(open(path, encoding="utf-8").read(), path)
+    assert not problems
+    assert guide.name == "Scarlet Halls" and guide.map_id == 1001 and guide.floors == {1: 431, 2: 432}
+    # Commander Lindon, Houndmaster Braun, Armsmaster Harlan, Flameweaver Koegler
+    assert [k.entry for k in guide.kills] == [59191, 59303, 58632, 59150]
+    # no walk before Lindon: the tunnel past gate 212160 is Braun's walk (the gate opens on Lindon's death)
+    assert [len(k.walks) for k in guide.kills] == [0, 1, 4, 4]
+    # Zygor's Pandaria "procede to the Athenaeum" point (1281.7 474.2) is off the navmesh and is not walked
+    points = [(w.x, w.y) for k in guide.kills for w in k.walks] + [(k.x, k.y) for k in guide.kills]
+    assert all(abs(x - 1281.67) > 1 for x, _y in points)
 
 
 def test_two_files_claiming_one_map(tmp_path):

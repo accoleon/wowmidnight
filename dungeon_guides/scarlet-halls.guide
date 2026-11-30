@@ -1,0 +1,50 @@
+# Scarlet Halls (instance map 1001, LFGDungeons 2552): the native dungeon guide.
+# Compiled by tools/dungeon-guide/compile_dungeon_guide.py into a characters-DB migration; the grammar is
+# tools/dungeon-guide/README.md. This file replaces the Zygor dungeon guides for the map.
+#
+# Run order: the Training Grounds and Commander Lindon (his death opens gate 212160), the tunnel to Houndmaster
+# Braun (his death opens door 210097, docs/reference/scarlet-halls-doors.md), the cannon corridor to Armsmaster
+# Harlan, the walk to Flameweaver Koegler in the Athenaeum. Kill points are the entries' world.creature spawns.
+# Walk points are Zygor's `path` points of the two Scarlet Halls guides
+# (ZygorDungeonAllianceMOP.lua, the Classic and Pandaria guides), every leg FOLLOWABLE under dev-tools/nav-links;
+# z values are the navmesh heights. Zygor's Pandaria guide point for "procede to the Athenaeum" (Scarlet Halls/2
+# 55.30,21.10 = 1281.7 474.2) has no navmesh polygon within 7 yards and is not used. Tips are Zygor's.
+
+dungeon Scarlet Halls
+map 1001
+floor 1 431
+floor 2 432
+faction Both
+levels 10 70
+
+kill 59191 940.1 540.2 431 | Commander Lindon
+tip EVERYONE Use a Reinforced Archery Target as a shield to cross the training ground. Avoid the fire arrows that leave patches of flame on the ground.
+tip EVERYONE Commander Lindon's death opens the gate to the tunnel.
+
+walk 985.6 535.9 13.6 431 | the tunnel past gate 212160
+kill 59303 1009.6 513.7 431 | Houndmaster Braun
+tip EVERYONE Houndmaster Braun's Piercing Throw damages every player between Braun and his target.
+tip EVERYONE Death Blossom is an area whirlwind: spread out to reduce its effect.
+tip EVERYONE Both abilities apply Bloody Mess, a stacking damage over time effect.
+tip TANK At 90%, 80%, 70% and 60% Braun summons an Obedient Hound; kill the hounds or hold them.
+tip EVERYONE Braun's death opens the door to the Athenaeum; the remaining hounds attack the Scarlet Guardians at the door.
+
+walk 1072.0 510.2 2.9 432 | the cannon corridor past door 210097
+walk 1099.8 467.2 3.0 432 | the cannon corridor
+walk 1130.7 444.2 2.8 432 | the cannon corridor end
+walk 1174.3 444.2 13.1 432 | Armsmaster Harlan's door 210480
+kill 58632 1206.4 444.0 432 | Armsmaster Harlan
+tip EVERYONE Scarlet Cannoneers attack from the cannons along the corridor.
+tip EVERYONE Dragon's Reach is a cleave: do not stand in front of the boss.
+tip EVERYONE Harlan summons two Scarlet Defenders; kill them or let Blades of Light catch them.
+tip EVERYONE Harlan leaps to the center of the pit and casts Blades of Light, a moving whirlwind; move between the levels of the room to avoid it.
+tip HEALER Do not stand near the door: the adds spawn there and attack at once.
+
+walk 1166.2 505.6 13.0 432 | out of Harlan's hall
+walk 1189.9 505.1 13.0 432 | the hall to the Athenaeum
+walk 1201.5 550.0 13.0 432 | the hall to the Athenaeum
+walk 1275.1 550.0 13.0 432 | the Athenaeum entrance
+kill 59150 1308.0 549.1 432 | Flameweaver Koegler
+tip EVERYONE Book Burner sets the bookcases on fire; stay on the red carpet circle in the room.
+tip EVERYONE Koegler moves to the center and casts Greater Dragon's Breath: move clockwise around the room, away from where he faces.
+tip EVERYONE Quickened Mind makes his next three spells near instant; dispel it from him.
