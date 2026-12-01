@@ -174,7 +174,7 @@ Currency rows (ItemType 2, Item = CurrencyID) are reconciled with `--item-type 2
 `reconcile` (npc pages only; Wowhead's currency pages have no dropped-by listview).  From the NPC page's
 `drop-currency` listview: listed at >= 90% of kills keeps 100 (`wowhead-npc`); listed below 90% gets
 `100*count/outof` (4 significant figures, floor 0.0001, `wowhead-npc`); listed with count 0 (Wowhead's
-unconfirmedDrop) drops (`wowhead-npc-unconfirmed`); listed with `outof` 0 keeps 100
+unconfirmedDrop, whatever its `outof`) drops (`wowhead-npc-unconfirmed`); listed with a count but `outof` 0 keeps 100
 (`wowhead-npc-unsampled`, counted apart in the summary for review); a page with a `drops` or `drop-currency`
 listview not listing the currency drops (`wowhead-npc-absent`); an empty or listview-less page drops
 (`wowhead-npc-nodata`).  `--merge-tsv` writes the verdicts into the existing `--out-tsv` without touching its

@@ -29,8 +29,8 @@ On an item page a listed creature with outof 0 gives no rate and counts as absen
 from the NPC page's `drop-currency` listview only (Wowhead's currency pages have no dropped-by listview):
   listed, outof > 0, count/outof >= 90%        -> keep 100                         (wowhead-npc)
   listed, count > 0 below 90%                  -> Chance = 100*count/outof, 4 s.f., floor 0.0001 (wowhead-npc)
-  listed with count 0 (unconfirmedDrop)        -> drop                             (wowhead-npc-unconfirmed)
-  listed with outof 0 (no kill sample)         -> keep 100                         (wowhead-npc-unsampled)
+  listed with count 0 (unconfirmedDrop, outof 0 included) -> drop                  (wowhead-npc-unconfirmed)
+  listed with count > 0, outof 0 (no kill sample) -> keep 100                         (wowhead-npc-unsampled)
   page has `drops` or `drop-currency`, currency not listed -> drop                 (wowhead-npc-absent)
   page empty (404) or with neither listview    -> drop                             (wowhead-npc-nodata)
 `reconcile --merge-tsv` folds the verdicts into an existing --out-tsv, leaving the other rows as they are.
@@ -216,10 +216,10 @@ def classify_currency(entry: int, currency: int, npc: dict[int, str | None]) -> 
         # listed only for other modes (heroic, Mythic+ ...) with no normal-mode sample: nothing confirms a drop
         return {"chance": "drop", "source": "wowhead-npc-unconfirmed", "count": 0, "outof": ""}
     count, outof = count_outof(ent)
-    if outof <= 0:
-        return {"chance": "keep", "source": "wowhead-npc-unsampled", "count": "", "outof": 0}
     if count <= 0:
         return {"chance": "drop", "source": "wowhead-npc-unconfirmed", "count": count, "outof": outof}
+    if outof <= 0:
+        return {"chance": "keep", "source": "wowhead-npc-unsampled", "count": count, "outof": 0}
     return {"chance": rate_class(count, outof), "source": "wowhead-npc", "count": count, "outof": outof}
 
 
@@ -320,7 +320,7 @@ _CURRENCY_HEADER = [
     "--   listed below 90%                           -> Chance = 100 * count / outof, 4 significant figures,",
     "--                                                 floor 0.0001",
     "--   listed with count 0 (unconfirmed drop)     -> drop",
-    "--   listed with outof 0 (no kill sample, a personal-loot boss) -> kept at 100",
+    "--   listed with a count but outof 0 (no kill sample) -> kept at 100",
     "--   NPC page lists drops or currencies but not this currency -> drop",
     "--   NPC page empty or with neither listview    -> drop",
     "--",

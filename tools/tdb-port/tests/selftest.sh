@@ -555,7 +555,7 @@ eq("loot currency kept while table has no currency", tp.loot_chance_verdict(tbl,
 tbl2 = tp.load_loot_chance("Entry\tItemType\tItem\tChance\tsource\tcount\toutof\n"
                            "10\t2\t2003\t0.5981\twowhead-npc\t1145\t191443\n"
                            "10\t2\t2118\tdrop\twowhead-npc-unconfirmed\t0\t191443\n"
-                           "10\t2\t2122\t100\twowhead-npc-unsampled\t\t0\n")
+                           "10\t2\t2122\t100\twowhead-npc-unsampled\t3\t0\n")
 eq("currency rewrite", tp.loot_chance_verdict(tbl2, lrow(2003, ItemType="2")), ("rewrite", 0.5981))
 eq("currency drop", tp.loot_chance_verdict(tbl2, lrow(2118, ItemType="2")), ("drop:loot_chance_100_wowhead_absent", None))
 eq("currency keep", tp.loot_chance_verdict(tbl2, lrow(2122, ItemType="2")), ("keep", None))

@@ -208,7 +208,7 @@ def cur_page(cur=None, drops=None):
 
 
 cnpc = {
-    20: cur_page(cur=[cur_ent(1, 95, 100), cur_ent(2, 3, 11), cur_ent(3, 0, 500), cur_ent(4, 0, 0)]),
+    20: cur_page(cur=[cur_ent(1, 95, 100), cur_ent(2, 3, 11), cur_ent(3, 0, 500), cur_ent(4, 2, 0), cur_ent(5, 0, 0)]),
     21: cur_page(drops=[ent(100, 1, 1)]),                 # drops only: currency absent
     22: cur_page(cur=[cur_ent(1, 1, 1)]),                 # drop-currency only
     23: "",                                               # cached 404
@@ -222,6 +222,7 @@ eq("cur below 90", (cc(20, 2)["chance"], cc(20, 2)["source"], cc(20, 2)["count"]
 eq("cur unconfirmed drops", (cc(20, 3)["chance"], cc(20, 3)["source"]), ("drop", "wowhead-npc-unconfirmed"))
 eq("cur unsampled keeps", (cc(20, 4)["chance"], cc(20, 4)["source"], cc(20, 4)["outof"]),
    ("keep", "wowhead-npc-unsampled", 0))
+eq("cur count 0 with outof 0 drops", (cc(20, 5)["chance"], cc(20, 5)["source"]), ("drop", "wowhead-npc-unconfirmed"))
 eq("cur absent (page has drop-currency)", (cc(20, 9)["chance"], cc(20, 9)["source"]), ("drop", "wowhead-npc-absent"))
 eq("cur absent (page has drops only)", (cc(21, 1)["chance"], cc(21, 1)["source"]), ("drop", "wowhead-npc-absent"))
 eq("cur absent (page has drop-currency only)", cc(22, 2)["source"], "wowhead-npc-absent")
@@ -260,7 +261,7 @@ lr.write_tsv(str(mt), ctab, merge=True)
 after = mt.read_text().splitlines()
 eq("merge keeps item rows", [l for l in after if l.split("\t")[1] == "0"], before[1:])
 eq("merge adds currency rows", "20\t2\t3\tdrop\twowhead-npc-unconfirmed\t0\t500" in after, True)
-eq("merge unsampled row", "20\t2\t4\t100\twowhead-npc-unsampled\t\t0" in after, True)
+eq("merge unsampled row", "20\t2\t4\t100\twowhead-npc-unsampled\t2\t0" in after, True)
 eq("merge sorted", after[1:], sorted(after[1:], key=lambda l: tuple(int(x) for x in l.split("\t")[:3])))
 lr.write_tsv(str(mt), ctab, merge=True)
 eq("merge idempotent", mt.read_text().splitlines(), after)
