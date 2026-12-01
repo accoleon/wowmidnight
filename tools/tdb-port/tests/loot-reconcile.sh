@@ -191,6 +191,99 @@ r = subprocess.run(["uv", "run", "--quiet", "--script"] + base, capture_output=T
 eq("reconcile ok", r.returncode, 0)
 eq("reconcile wrote both", ((work / "o.tsv").exists(), (work / "o.sql").exists()), (True, True))
 
+# 9. currency rows (item 1158): every rule branch, the rows filter, the SQL, the TSV merge, the CLI
+def cur_ent(i, count, outof, extra=""):
+    return '{"id":%d,"modes":{"mode":[0],"0":{"count":%d,"outof":%d}},"count":%d,"stack":[6],"unconfirmedDrop":%s%s}' % (
+        i, count, outof, count, "true" if count == 0 else "false", extra)
+
+
+def cur_page(cur=None, drops=None):
+    out = "<html>"
+    if drops is not None:
+        out += "new Listview({template: 'item', id: 'drops', _totalCount: 3, data: [%s]});\n" % ",".join(drops)
+    if cur is not None:
+        out += ("new Listview({template: 'currency', id: 'drop-currency', name: LANG.tab_drops, _totalCount: 4, "
+                "data:[%s]});\n" % ",".join(cur))
+    return out + "</html>"
+
+
+cnpc = {
+    20: cur_page(cur=[cur_ent(1, 95, 100), cur_ent(2, 3, 11), cur_ent(3, 0, 500), cur_ent(4, 0, 0)]),
+    21: cur_page(drops=[ent(100, 1, 1)]),                 # drops only: currency absent
+    22: cur_page(cur=[cur_ent(1, 1, 1)]),                 # drop-currency only
+    23: "",                                               # cached 404
+    24: "<html>no listviews</html>",
+    25: cur_page(cur=[cur_ent(1, 1, 100_000_000)]),
+}
+cc = lambda e, c: lr.classify_currency(e, c, cnpc)
+eq("cur >= 90 keeps", (cc(20, 1)["chance"], cc(20, 1)["source"]), ("keep", "wowhead-npc"))
+eq("cur below 90", (cc(20, 2)["chance"], cc(20, 2)["source"], cc(20, 2)["count"], cc(20, 2)["outof"]),
+   (27.27, "wowhead-npc", 3, 11))
+eq("cur unconfirmed drops", (cc(20, 3)["chance"], cc(20, 3)["source"]), ("drop", "wowhead-npc-unconfirmed"))
+eq("cur unsampled keeps", (cc(20, 4)["chance"], cc(20, 4)["source"], cc(20, 4)["outof"]),
+   ("keep", "wowhead-npc-unsampled", 0))
+eq("cur absent (page has drop-currency)", (cc(20, 9)["chance"], cc(20, 9)["source"]), ("drop", "wowhead-npc-absent"))
+eq("cur absent (page has drops only)", (cc(21, 1)["chance"], cc(21, 1)["source"]), ("drop", "wowhead-npc-absent"))
+eq("cur absent (page has drop-currency only)", cc(22, 2)["source"], "wowhead-npc-absent")
+eq("cur listed on drop-currency only", cc(22, 1)["chance"], "keep")
+eq("cur nodata 404", (cc(23, 1)["chance"], cc(23, 1)["source"]), ("drop", "wowhead-npc-nodata"))
+eq("cur nodata no listviews", cc(24, 1)["source"], "wowhead-npc-nodata")
+cnpc[26] = cur_page(cur=['{"id":1,"modes":{"mode":[3],"3":{"count":0,"outof":14610}},"count":0,"unconfirmedDrop":true}'])
+eq("cur listed only for other modes", (cc(26, 1)["chance"], cc(26, 1)["source"]), ("drop", "wowhead-npc-unconfirmed"))
+eq("cur floor", cc(25, 1)["chance"], 0.0001)
+
+csql = ("INSERT INTO `creature_loot_template`\n(`Entry`, `ItemType`, `Item`, `Chance`, `QuestRequired`, `LootMode`,"
+        " `GroupId`, `MinCount`, `MaxCount`, `Comment`)\n"
+        "VALUES (20,2,1,100,0,1,0,1,1,''),(20,2,2,100,0,1,0,1,1,''),(20,2,3,100,0,1,0,1,1,''),(20,2,4,100,0,1,0,1,1,''),"
+        "(20,2,9,100,0,1,0,1,1,''),(20,2,5,50,0,1,0,1,1,''),(20,0,6,100,0,1,0,1,1,''),(23,2,1,100,0,1,0,1,1,'');\n")
+crows = lr.port_rows(csql, 2)
+eq("currency port rows", [(r["Entry"], r["Item"]) for r in crows], [(20, 1), (20, 2), (20, 3), (20, 4), (20, 9), (23, 1)])
+eq("item port rows unchanged by currencies", [(r["Entry"], r["Item"]) for r in lr.port_rows(csql)], [(20, 6)])
+ctab = lr.reconcile_table(crows, {}, cnpc, {}, 2)
+eq("currency table keys", sorted(ctab)[:2], [(20, 2, 1), (20, 2, 2)])
+csqlout = lr.render_sql(ctab, set(), {2: "Thing"}, 2)
+eq("currency header", "currency loot rows held at Chance 100" in csqlout and "unconfirmed drop" in csqlout, True)
+eq("currency update", "UPDATE `creature_loot_template` SET `Chance` = 27.27\n WHERE `ItemType` = 2 AND `Item` = 2 AND"
+   " `Chance` >= 100 AND `QuestRequired` = 0 AND `GroupId` = 0\n   AND `Entry` IN (20);" in csqlout, True)
+eq("currency name comment", "-- Thing (2) at 27.27%" in csqlout, True)
+eq("currency delete", "WHERE `ItemType` = 2 AND `Chance` >= 100 AND `QuestRequired` = 0 AND `GroupId` = 0\n"
+   "   AND (`Entry`, `Item`) IN ((20,3),(20,9),(23,1));" in csqlout, True)
+eq("currency LootID reset", "   WHERE `Entry` IN (20,23) AND `LootID` = `Entry`" in csqlout, True)
+eq("currency no item statements", "`ItemType` = 0" not in csqlout, True)
+eq("currency counts", "-- Rows: 2 kept at 100, 1 rewritten to a retail chance, 3 deleted." in csqlout, True)
+
+# TSV merge keeps the other rows, replaces equal keys
+mt = work / "m.tsv"
+lr.write_tsv(str(mt), table)
+before = mt.read_text().splitlines()
+lr.write_tsv(str(mt), ctab, merge=True)
+after = mt.read_text().splitlines()
+eq("merge keeps item rows", [l for l in after if l.split("\t")[1] == "0"], before[1:])
+eq("merge adds currency rows", "20\t2\t3\tdrop\twowhead-npc-unconfirmed\t0\t500" in after, True)
+eq("merge unsampled row", "20\t2\t4\t100\twowhead-npc-unsampled\t\t0" in after, True)
+eq("merge sorted", after[1:], sorted(after[1:], key=lambda l: tuple(int(x) for x in l.split("\t")[:3])))
+lr.write_tsv(str(mt), ctab, merge=True)
+eq("merge idempotent", mt.read_text().splitlines(), after)
+
+# CLI: rows / reconcile --item-type 2 with only npc pages, merged into an existing tsv
+(work / "cp.sql").write_text(csql)
+(work / "c3" / "npc").mkdir(parents=True)
+for e, t in ((20, cnpc[20]), (23, "")):
+    (work / "c3" / "npc" / f"{e}.html.gz").write_bytes(gzip.compress(t.encode()))
+cbase = [tool, "reconcile", "--item-type", "2", "--sql", str(work / "cp.sql"), "--out-tsv", str(work / "co.tsv"),
+         "--out-sql", str(work / "co.sql"), "--cache", str(work / "c3"), "--merge-tsv"]
+(work / "co.tsv").write_text("Entry\tItemType\tItem\tChance\tsource\tcount\toutof\n7\t0\t7\t100\twowhead-npc\t1\t1\n")
+r = subprocess.run(["uv", "run", "--quiet", "--script"] + cbase, capture_output=True, text=True)
+eq("currency reconcile ok (no item pages needed)", r.returncode, 0)
+eq("currency summary", "drop\twowhead-npc-nodata\t1" in r.stdout and "keep\twowhead-npc-unsampled\t1" in r.stdout, True)
+eq("currency merge via CLI keeps item row", "7\t0\t7\t100\twowhead-npc\t1\t1" in (work / "co.tsv").read_text(), True)
+r = subprocess.run(["uv", "run", "--quiet", "--script", tool, "rows", "--item-type", "2", "--sql", str(work / "cp.sql")],
+                   capture_output=True, text=True)
+eq("rows --item-type 2", len(r.stdout.splitlines()), 7)
+r = subprocess.run(["uv", "run", "--quiet", "--script", tool, "rows", "--sql", str(work / "cp.sql")],
+                   capture_output=True, text=True)
+eq("rows default is items", len(r.stdout.splitlines()), 2)
+
 if failures:
     for f in failures:
         print("FAIL " + f)
