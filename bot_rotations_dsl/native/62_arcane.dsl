@@ -39,6 +39,11 @@ when knows(45438) and self_level >= 10 and ready(45438) and in_combat and self_h
 # step 2: 1459 Arcane Intellect
 when knows(1459) and self_level >= 8 and ready(1459) and in_combat and not own_aura_up(1459) and not weapon_imbued(1459) and not poison_class_up(1459) and not heal_not_needed(1459) and not dot_still_running(1459) -> cast 1459
 
+# Item 1317: pack rows - Prismatic Barrier, Frost Nova (not with a living group tank) and Arcane Explosion when melee enemies reach the bot.
+when knows(235450) and ready(235450) and in_combat and not has_aura(235450) and (melee_attackers_within(8) >= 1 or attackers >= 2 or self_hp_pct <= 80) -> cast 235450 self
+when knows(122) and ready(122) and in_combat and not (group_tank and group_tank_hp > 0) and (melee_attackers_within(8) >= 2 or (melee_attackers_within(8) >= 1 and self_hp_pct <= 60)) -> cast 122 self
+when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 3 and self_mana_pct >= 15 -> cast 1449 self
+
 # Cooldowns: Touch of the Magi at zero charges (it grants 4), Arcane Surge on cooldown.
 when knows(321507) and ready(321507) and in_combat and victim and power(16) == 0 -> cast 321507 victim
 when knows(365350) and ready(365350) and in_combat and victim -> cast 365350 victim
@@ -53,8 +58,11 @@ when knows(12051) and ready(12051) and in_combat and self_mana_pct < 10 -> cast 
 when knows(1295924) and ready(1295924) and in_combat and victim -> cast 1295924 victim
 when knows(153626) and ready(153626) and in_combat and victim and power(16) < 3 -> cast 153626 victim
 when knows(1449) and ready(1449) and in_combat and enemies_within(10) >= 3 and power(16) < max_power(16) -> cast 1449 self
+# Item 1317: two melee enemies on the bot with mana to spare: Arcane Explosion.
+when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 2 and self_mana_pct >= 40 -> cast 1449 self
 # Arcane Blast: the builder and the filler.
 when knows(30451) and ready(30451) and in_combat and victim -> cast 30451 victim
-# Arcane Blast not castable (moving, out of mana): Arcane Barrage with any charge, else Arcane Explosion on an enemy within 10 yards.
+# Arcane Blast not castable (moving, out of mana): Arcane Barrage with any charge, else Fire Blast, else Arcane Explosion on an enemy within 10 yards.
 when knows(44425) and ready(44425) and in_combat and victim and power(16) >= 1 -> cast 44425 victim
+when knows(319836) and ready(319836) and victim and in_combat -> cast 319836 victim
 when knows(1449) and ready(1449) and in_combat and enemies_within(10) >= 1 -> cast 1449 self
