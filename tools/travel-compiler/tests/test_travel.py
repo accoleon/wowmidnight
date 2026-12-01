@@ -468,6 +468,77 @@ def _runtime():
     return lib, dbc
 
 
+# --- item 1308: a taxi node's UiMap is the one of the taxipoints zone it is listed under (LibTaxi InitializeTaxis) ---
+
+TAXI_UI_LUA = """data.taxipoints = {}
+data.taxipoints[0]={
+	['Dun Morogh']={
+		{name="Gol'Bolar Quarry",faction="A",npc="Dominic Galebeard",npcid=43702,x=75.87,y=54.44},
+	},
+}
+data.taxipoints[870]={
+	['Kun-Lai Summit']={
+		{name="Binan Village",faction="B",npc="Jo the Wind Watcher",npcid=61474,x=72.55,y=94.17},
+	},
+}
+data.taxipoints[2222]={
+	['Oribos']={
+		{name="Oribos",faction="B",npc="Pathscribe",npcid=162666,x=60.83,y=68.60,f=1},
+	},
+}
+data.flightcost = {}
+data.flightcost[0]={
+	{
+		nodeID = 620,
+		name = "Gol'Bolar Quarry, Dun Morogh",
+		neighbors = {
+			[2395] = 10, -- Oribos
+			[1017] = 10, -- Binan
+		},
+	},
+	{
+		nodeID = 2395,
+		name = "Oribos",
+		neighbors = {
+			[620] = 10,
+		},
+	},
+	{
+		nodeID = 1017,
+		name = "Binan Village, Kun-Lai Summit",
+		neighbors = {
+			[620] = 10,
+		},
+	},
+}
+"""
+
+
+@pytest.mark.skipif(not (_runtime()[0] / "data_transit.lua").exists() or not (_runtime()[1] / "UiMapAssignment.db2").exists(),
+                    reason="client data / DB2 not on this host")
+def test_taxi_node_ui_is_the_taxipoints_zone_ui(tmp_path):
+    lib, dbc = _runtime()
+    res = T.Resolver(cg, str(T.runtime_root() / "client" / "_retail_"), str(dbc))
+    f = tmp_path / "data.lua"
+    f.write_text(TAXI_UI_LUA)
+    points, flights = D.parse_taxipoints(str(f)), D.parse_flightcost(str(f))
+    nodes = {620: (0, -5714.14, -1578.64, 383.2, "Gol'Bolar Quarry, Dun Morogh"),
+             2395: (2222, -1902.44, 1214.76, 5450.87, "Oribos"),
+             1017: (870, 1690.11, 303.958, 479.0, "Binan Village, Kun-Lai Summit")}
+    facts = DB.Facts()
+    facts.taxi_spawns[43702].append((0, -5714.0, -1578.6))
+    facts.taxi_spawns[162666].append((2222, -1902.4, 1214.8))
+    facts.taxi_spawns[61474].append((870, 1690.1, 303.9))
+    rows, drops, stats = T.compile_taxi(points, flights, nodes, res, facts, T.Radii(), False, T.CondCompiler(cg))
+    got = {(r.taxi_src, r.taxi_dst): r for r in rows}
+    assert got, drops
+    quarry = got[(620, 2395)]
+    assert quarry.src_ui == 27 and quarry.src_floor == res.floor_of(27)       # not UiMap 31, the WMO-bound mine
+    assert quarry.dst_ui == res.zone_ui("Oribos")                              # LibTaxi ignores the row's f=
+    assert got[(620, 1017)].dst_ui == res.zone_ui("Kun-Lai Summit")
+    assert got[(1017, 620)].src_ui == res.zone_ui("Kun-Lai Summit") not in (None, 1579, 434)
+
+
 @pytest.mark.skipif(not (_runtime()[0] / "data_transit.lua").exists() or not (_runtime()[1] / "UiMap.db2").exists(),
                     reason="client data / DB2 not on this host")
 def test_injected_unknown_predicate_is_listed_unparsed(tmp_path):
