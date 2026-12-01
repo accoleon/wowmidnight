@@ -776,8 +776,29 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
         n = nodes.get(nid)
         return (n[0], n[1], n[2]) if n else f"TaxiNodes {nid} not in DB2"
 
-    def ui_of(nid):
-        """UiMap of a taxi node: a negative node's taxipoints zone, a DB2 node's world point (item 701)."""
+    def zone_ui_of(tp):
+        """UiMap of a taxipoints row's zone key, as LibTaxi's InitializeTaxis sets node.m
+        (`LibRover:GetMapByNameFloor(z)`): a floor-less name takes its default floor, `Name/f` that floor."""
+        zone, floor = tp.zone, None
+        m = re.fullmatch(r"(.+?)/(-?\d+)", zone)
+        if m:
+            zone, floor = m.group(1), int(m.group(2))
+        return resolver.zone_ui(zone, floor) if hasattr(resolver, "zone_ui") else None
+
+    def ui_of(nid, tp=None):
+        """UiMap of a taxi node: the UiMap of the taxipoints zone it is listed under (LibRover's own placement,
+        which the router's walk links follow); the taxipoints row matched to the node, else the world point's
+        rectangle when no row matched (item 701, item 1308)."""
+        if tp is None:
+            srcs = sources(nid)
+            if not isinstance(srcs, str) and srcs:
+                tp = srcs[0][0]
+        if tp is not None:
+            ui = zone_ui_of(tp)
+            if ui is not None:
+                stats["taxi_ui_zone"] += 1
+                return ui
+        stats["taxi_ui_rect"] += 1
         if nid < 0:
             t = by_id.get(nid)
             if t is None or not hasattr(resolver, "resolve_ui"):
@@ -877,7 +898,7 @@ def compile_taxi(points, flights, nodes, resolver, facts, radii, permissive, tra
                             src_z=z_of(fe.src), dst_z=z_of(fe.dst)))
             trow = rows[-1]
             trow.taxi_sub = sub
-            trow.src_ui, trow.dst_ui = ui_of(fe.src), ui_of(fe.dst)
+            trow.src_ui, trow.dst_ui = ui_of(fe.src, tp), ui_of(fe.dst)
             if hasattr(resolver, "floor_of"):
                 trow.src_floor, trow.dst_floor = resolver.floor_of(trow.src_ui), resolver.floor_of(trow.dst_ui)
             stats["emitted_kind:11"] += 1
