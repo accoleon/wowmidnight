@@ -31,7 +31,7 @@ boot's lines are in the copy stamped at that restart.
 | Per-bot tick | `BotAI` and the managers it calls |
 | Questing, guide routes, dungeons | `BotQuestMgr`, `BotGuideMgr`, `BotDungeonMgr` (`wow-bot-goals-questing`) |
 | Combat, rotations, gear | `BotRotationMgr`, `BotFightMgr`, `BotGearMgr`, `BotSpecMgr`, `BotTalentMgr` |
-| Movement, travel, hazards | `BotTravelMgr`, `BotRouter`, `BotHazardMgr`, `BotWedgeMgr` |
+| Movement, travel, hazards | `BotTravelMgr`, `BotRouter`, `BotHazardMgr`, `BotGroupStuckMgr` |
 | Dungeon Finder, loot, vendors | `BotLfgMgr`, `BotLootMgr`, `BotVendorMgr` |
 | Console commands | `BotCommands.cpp`, `BotRbac.h` (`wow-bot-commands`) |
 | Options | `configs/bots.d/bots.conf` (`wow-bot-config`) |
