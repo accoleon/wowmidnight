@@ -2028,6 +2028,14 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 # (resolve_click_spellclick_creatures, once the world points exist).
                 rec["_click_name"] = {"name": click_name[0].split("|")[0].strip().rstrip("+ "), "cands": list(click_name[1]), "point": coords or block_coords or block_q_goto,
                                       "drops": False}
+            elif (action == "click" and hash_id and gameobject_id is not None and name
+                  and (coords or block_coords or block_q_goto)):
+                # Item 1321: an id-bearing click whose object has no spawn near its point may mean the
+                # spellclick creature of that name (`click Scarlet Cannon##176216` is a Stratholme object; the
+                # Death Knight starter's cannon is creature 28833): resolve_click_spellclick_creatures decides.
+                rec["_click_name"] = {"name": name.split("|")[0].strip().rstrip("+ "),
+                                      "cands": list(dict.fromkeys([gameobject_id] + list(gameobject_ids or ()))),
+                                      "point": coords or block_coords or block_q_goto, "drops": False, "by_id": True}
             if qid is None and verb not in ("accept", "turnin", "turn-in") and not bound:
                 # Item 505: `|q 60917` with no objective index still names the quest. Filled
                 # only on a row that is kept anyway, so no row appears or disappears.
@@ -6689,7 +6697,16 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
         where = (probe.get("map_id"), probe.get("world_x"), probe.get("world_y"))
         near = lambda sp: (nearest_on_map(sp, *where) if None not in where else None)
         within = lambda d: d is not None and d <= CLICK_NAME_SPAWN_RADIUS
-        if any(selectable(e) and within(near(spawns.get(e, ()))) for e in pend["cands"]):
+        if pend.get("by_id"):
+            # Item 1321: an id-bearing click keeps its object when any spawn of it (any flags) stands on the
+            # point's map: a far one is still the object the line means (Eye of Twilight 206569, the quest
+            # ender of 27947, 450 yd from its point beside the same-name creature 48116). With none on that
+            # map, a same-name spellclick creature near the point takes the row. No creature: the row stays as
+            # it is (no objective fallback).
+            if any(near(spawns.get(e, ())) is not None for e in pend["cands"]):
+                counts["id_object_on_map"] += 1
+                continue
+        elif any(selectable(e) and within(near(spawns.get(e, ()))) for e in pend["cands"]):
             counts["selectable_object"] += 1
             continue
         best = None
@@ -6710,7 +6727,8 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
                 r["in_vehicle"] = 1
             counts["spellclick_creature"] += 1
             CLICK_SPELLCLICK_ROWS.append((r["guide"], r["order"], r["raw"], best[1], round(best[0], 1)))
-        elif r["action"] == "click" and r.get("gameobject_id") and not selectable(r["gameobject_id"]):
+        elif (r["action"] == "click" and r.get("gameobject_id") and not selectable(r["gameobject_id"])
+              and not pend.get("by_id")):
             CLICK_UNSELECTABLE_ROWS.append((r["guide"], r["order"], r["raw"], r["gameobject_id"]))
             r["action"] = "objective"
             r["gameobject_id"] = None
