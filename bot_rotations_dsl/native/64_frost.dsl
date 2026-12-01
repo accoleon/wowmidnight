@@ -45,7 +45,7 @@ when knows(84714) and self_level >= 10 and ready(84714) and in_combat and not ow
 when knows(190356) and ready(190356) and victim and in_combat and (target_enemies_within(10) >= 3 or melee_attackers_within(10) >= 3) -> cast_at 190356 at victim
 # step 7: 199786 Glacial Spike
 when knows(199786) and self_level >= 10 and ready(199786) and victim and in_combat and has_aura(1222865) -> cast 199786 victim
-# Item 1317: Ice Lance on a Fingers of Frost proc or 4+ Winter's Chill stacks; Fire Blast while Ice Lance is not learned; Arcane Explosion on two melee enemies.
+# Item 1317: Ice Lance on a Fingers of Frost proc or 4+ Freezing 1221389 stacks; Fire Blast while Ice Lance is not learned; Arcane Explosion on two melee enemies.
 when knows(30455) and ready(30455) and victim and in_combat and (has_aura(44544) or target_aura_stacks(1221389) >= 4) -> cast 30455 victim
 when knows(319836) and not knows(30455) and ready(319836) and victim and in_combat -> cast 319836 victim
 when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 2 and self_mana_pct >= 40 -> cast 1449 self
