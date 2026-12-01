@@ -30,6 +30,10 @@ when knows(45438) and self_level >= 10 and ready(45438) and in_combat and self_d
 when knows(45438) and self_level >= 10 and ready(45438) and in_combat and self_hp_pct <= 25 -> cast 45438 self
 # step 2: 1459 Arcane Intellect
 when knows(1459) and self_level >= 8 and ready(1459) and in_combat and not own_aura_up(1459) and not weapon_imbued(1459) and not poison_class_up(1459) and not heal_not_needed(1459) and not dot_still_running(1459) -> cast 1459
+# Item 1317: pack rows - Blazing Barrier, Frost Nova (not with a living group tank) and Arcane Explosion when melee enemies reach the bot.
+when knows(235313) and ready(235313) and in_combat and not has_aura(235313) and (melee_attackers_within(8) >= 1 or attackers >= 2 or self_hp_pct <= 80) -> cast 235313 self
+when knows(122) and ready(122) and in_combat and not (group_tank and group_tank_hp > 0) and (melee_attackers_within(8) >= 2 or (melee_attackers_within(8) >= 1 and self_hp_pct <= 60)) -> cast 122 self
+when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 3 and self_mana_pct >= 15 -> cast 1449 self
 # step 3: 2120 Flamestrike
 when knows(2120) and self_level >= 12 and ready(2120) and in_combat and not own_aura_up(2120) and not weapon_imbued(2120) and not poison_class_up(2120) and not heal_not_needed(2120) and not dot_still_running(2120) -> cast 2120
 # step 4: 1254851 Flamestrike
@@ -42,6 +46,9 @@ when knows(153561) and self_level >= 10 and ready(153561) and in_combat and not 
 when knows(190319) and self_level >= 29 and ready(190319) and in_combat and not own_aura_up(190319) and not weapon_imbued(190319) and not poison_class_up(190319) and not heal_not_needed(190319) and not dot_still_running(190319) -> cast 190319
 # step 8: 108853 Fire Blast
 when knows(108853) and self_level >= 32 and ready(108853) and in_combat and not own_aura_up(108853) and not weapon_imbued(108853) and not poison_class_up(108853) and not heal_not_needed(108853) and not dot_still_running(108853) -> cast 108853
+# Item 1317: Fire Blast (319836) until the level-32 Fire Blast 108853 replaces it; Arcane Explosion on two melee enemies.
+when knows(319836) and not knows(108853) and ready(319836) and victim and in_combat -> cast 319836 victim
+when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 2 and self_mana_pct >= 40 -> cast 1449 self
 # step 9: 2948 Scorch
 when knows(2948) and self_level >= 13 and ready(2948) and in_combat and not own_aura_up(2948) and not weapon_imbued(2948) and not poison_class_up(2948) and not heal_not_needed(2948) and not dot_still_running(2948) -> cast 2948
 # step 10: 431044 Frostfire Bolt

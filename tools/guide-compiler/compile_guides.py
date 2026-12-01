@@ -2012,6 +2012,15 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 # (resolve_click_name_spawns): it is kept only when a spawn near its point names it.
                 rec["_click_pending"] = {"name": click_cands[0], "cands": click_cands[1],
                                          "point": coords or block_coords, "drops": would_drop}
+                if block_pairs and qid is None and verb in ZYP_BIND_VERBS:
+                    # Item 1317: the row would have bound the block's `|q` had its object been known; the
+                    # binding is applied when resolve_click_name_spawns names the object. A candidate chest
+                    # whose loot holds a collect objective's item keeps the row unbound (the rule above).
+                    rec["_click_pending"]["bind"] = {
+                        "pairs": list(block_pairs), "counts": dict(block_counts),
+                        "coords": block_q_goto or block_coords,
+                        "chest": {c: next((p for p in block_pairs if collect_items.get(p, set()) & chest_loot[c]), None)
+                                  for c in click_cands[1] if c in (chest_loot or {})}}
             elif would_drop:
                 continue
             if click_name and action in ("click", "objective") and (coords or block_coords or block_q_goto):
@@ -2061,6 +2070,11 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 stats["pet_action_rows"] += 1
             rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no],
                                                 extra_complete)
+            bind = rec.get("_click_pending", {}).get("bind")
+            if bind:
+                bind["conditions"] = line_conditions(
+                    s, block_only, {"quest_id": block_pairs[0][0]}, line_only[line_no],
+                    ["countremains(%d,%d) == 0" % p for p in block_pairs] + extra_complete)
             if confirm:
                 confirm_row_conditions(guide, s, lines, rec, stats)
             rec["respawn_s"] = None
@@ -2142,7 +2156,13 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                         r["hunt_raw"] = [dict(h) for h in hunt]
                 stats["hunt_blocks"] += 1
         else:
+            pend_bind = any("bind" in r.get("_click_pending", ()) for r in block_recs)
             for r in block_recs:
+                # Item 1317: a block whose id-less click may still bind keeps the flags for the resolution.
+                if pend_bind and r.get("_dropq"):
+                    r["_pend_dropq"] = True
+                if pend_bind and r.get("_droptext"):
+                    r["_pend_droptext"] = True
                 r.pop("_dropq", None)
                 r.pop("_droptext", None)
         # Item 798: the later steps this step's open sticky windows name (Guide.lua:543-556 drops the
@@ -6561,6 +6581,33 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
         r["action"] = "click"
         r["gameobject_id"] = best[1]
         r["gameobject_name"] = pend["name"]
+        bind = pend.get("bind")
+        if bind:
+            # Item 1317: the binding a click with a known object takes at parse time (parse_zygor_steps).
+            pair = bind["chest"].get(best[1])
+            if pair:
+                r["quest_id"], r["objective_index"] = pair      # a chest a collect objective loots: stays unbound
+                if r.get("coords") is None:
+                    r["coords"] = bind["coords"]
+            else:
+                r["quest_id"], r["objective_index"] = bind["pairs"][0]
+                r["bound"] = True
+                r["conditions"] = bind["conditions"]
+                goals = [(q, n, bind["counts"][(q, n)]) for q, n in bind["pairs"] if (q, n) in bind["counts"]]
+                if goals:
+                    r["count_goals"] = goals
+                if r.get("coords") is None:
+                    r["coords"] = bind["coords"]
+                r["respawn_target"] = _respawn_target(r)
+                counts["bound"] += 1
+                gone = {id(x) for x in records
+                        if x is not r and x.get("guide") == r.get("guide") and x.get("order") == r.get("order")
+                        and (x.get("_pend_dropq") or (x.get("_pend_droptext") and not _respawn_target(x)
+                                                      and not x.get("item_id") and not x.get("spell_id")))}
+                if gone:
+                    records[:] = [x for x in records if id(x) not in gone]
+            if r.get("coords") is not None:
+                locate_records([r], uimap_index, librover, overrides)
         if r.get("coords") is None:
             r["coords"] = pend["point"]
             locate_records([r], uimap_index, librover, overrides)
@@ -6569,6 +6616,9 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
     if drop:
         gone = {id(r) for r in drop}
         records[:] = [r for r in records if id(r) not in gone]
+    for r in records:
+        r.pop("_pend_dropq", None)
+        r.pop("_pend_droptext", None)
     return None if failed else counts
 
 
