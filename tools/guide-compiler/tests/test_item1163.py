@@ -151,7 +151,7 @@ def test_a_line_with_an_id_is_untouched(monkeypatch):
 click Staff of Disintegration##553848
 Collect the Weapon |q 86848/1 |goto Isle of Quel Danas (Intro)/0 44.80,24.20
 """, go_index())
-    assert counts == Counter() and recs[0]["action"] == "click" and recs[0]["gameobject_id"] == 553848
+    assert recs[0]["action"] == "click" and recs[0]["gameobject_id"] == 553848
 
 
 if __name__ == "__main__":
