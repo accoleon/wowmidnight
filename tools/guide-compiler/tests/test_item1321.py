@@ -76,7 +76,16 @@ def test_an_object_spawned_near_the_point_stays_a_click(monkeypatch):
     world(monkeypatch, {GO: cg.GO_FLAG_NOT_SELECTABLE}, {"scarlet cannon": [CREATURE]},
           {GO: [(MAP, POINT[0] + 5, POINT[1])]}, {CREATURE: [(MAP, POINT[0] + 3, POINT[1])]})
     recs, counts = run()
-    assert counts == Counter({"id_object_near": 1})
+    assert counts == Counter({"id_object_on_map": 1})
+    assert (recs[0]["action"], recs[0]["gameobject_id"]) == ("click", GO)
+
+
+def test_an_object_spawned_far_on_the_same_map_stays_a_click(monkeypatch):
+    # Eye of Twilight 206569: the quest ender stands 450 yd from the point; the same-name creature 48116 is at it
+    world(monkeypatch, {}, {"scarlet cannon": [CREATURE]}, {GO: [(MAP, POINT[0] + 450, POINT[1])]},
+          {CREATURE: [(MAP, POINT[0], POINT[1])]})
+    recs, counts = run()
+    assert counts == Counter({"id_object_on_map": 1})
     assert (recs[0]["action"], recs[0]["gameobject_id"]) == ("click", GO)
 
 

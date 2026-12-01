@@ -6698,11 +6698,13 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
         near = lambda sp: (nearest_on_map(sp, *where) if None not in where else None)
         within = lambda d: d is not None and d <= CLICK_NAME_SPAWN_RADIUS
         if pend.get("by_id"):
-            # Item 1321: an id-bearing click keeps its object when any spawn of it (any flags) stands near the
-            # point; with none, a same-name spellclick creature near the point takes the row. No creature: the
-            # row stays as it is (no objective fallback).
-            if any(within(near(spawns.get(e, ()))) for e in pend["cands"]):
-                counts["id_object_near"] += 1
+            # Item 1321: an id-bearing click keeps its object when any spawn of it (any flags) stands on the
+            # point's map: a far one is still the object the line means (Eye of Twilight 206569, the quest
+            # ender of 27947, 450 yd from its point beside the same-name creature 48116). With none on that
+            # map, a same-name spellclick creature near the point takes the row. No creature: the row stays as
+            # it is (no objective fallback).
+            if any(near(spawns.get(e, ())) is not None for e in pend["cands"]):
+                counts["id_object_on_map"] += 1
                 continue
         elif any(selectable(e) and within(near(spawns.get(e, ()))) for e in pend["cands"]):
             counts["selectable_object"] += 1
