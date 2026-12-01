@@ -14,6 +14,11 @@ out_of_melee_rotation 0
 # Costs (SpellPower): Festering Strike 85948 2 runes; Outbreak 77575 / Army of the Dead 42650 / Putrefy
 # 1247378 / Scourge Strike 55090 / Death and Decay 43265 / Soul Reaper 343294 1 rune; Death Coil 47541 /
 # Epidemic 207317 / Necrotic Coil 1242174 / Graveyard 383269 30 Runic Power.
+# Forbidden Knowledge: with the talent 1242158 known, Army of the Dead 42650 applies the 30 s window
+# 1242223 (spell_dk_army_of_the_dead), whose linked auras override Death Coil 47541 with Necrotic Coil
+# 1242174 and Epidemic 207317 with Graveyard 383269. The overrides are never learned (knows() is false),
+# so the window rows gate on has_aura(1242223) and cast the base button; ready(), affordable() and the
+# cast resolve the override.
 # Raise Dead: the Unholy permanent ghoul is 46584 (SpecializationSpells, overrides 46585). Clawing
 # Shadows 207311 replaces Scourge Strike 55090 (TraitDefinition OverridesSpellID): the 55090 rules cast
 # it through the engine override. Festering Scythe 455397: its proc 458123 overrides Festering Strike
@@ -55,17 +60,19 @@ when in_combat and victim and knows(85948) and has_aura(458123) and ready(85948)
 # Scourge Strike at 8 Lesser Ghoul stacks.
 when in_combat and victim and knows(55090) and aura_stacks(1254252) >= 8 and ready(55090) and affordable(55090) -> cast 55090 victim
 
-# AoE (2+ enemies at the target): Death and Decay when not standing in it, Soul Reaper, Necrotic Coil
-# up to 3 targets, Graveyard at 4+, Epidemic at 3+ (Death Coil with Sudden Doom below that).
+# AoE (2+ enemies at the target): Death and Decay when not standing in it, Soul Reaper; in the Forbidden
+# Knowledge window Necrotic Coil (the 47541 button) up to 3 targets and Graveyard (the 207317 button) at
+# 4+; outside it Epidemic at 3+ (SimulationCraft midnight deathknight_unholy.simc epidemic_prio), Death
+# Coil with Sudden Doom below that.
 when in_combat and victim and knows(43265) and target_enemies_within(8) >= 2 and enemies_within(8) >= 1 and not has_aura(188290) and ready(43265) and affordable(43265) -> cast 43265
 when in_combat and victim and knows(343294) and target_enemies_within(8) >= 2 and ready(343294) and affordable(343294) -> cast 343294 victim
-when in_combat and victim and knows(1242174) and target_enemies_within(8) >= 2 and target_enemies_within(8) <= 3 and ready(1242174) and affordable(1242174) -> cast 1242174 victim
-when in_combat and victim and knows(383269) and target_enemies_within(8) >= 4 and ready(383269) and affordable(383269) -> cast 383269 victim
-when in_combat and victim and knows(207317) and target_enemies_within(10) >= 3 and ready(207317) and affordable(207317) -> cast 207317
+when in_combat and victim and knows(47541) and has_aura(1242223) and target_enemies_within(8) >= 2 and target_enemies_within(8) <= 3 and ready(47541) and affordable(47541) -> cast 47541 victim
+when in_combat and victim and knows(207317) and has_aura(1242223) and target_enemies_within(8) >= 4 and ready(207317) and affordable(207317) -> cast 207317
+when in_combat and victim and knows(207317) and not has_aura(1242223) and target_enemies_within(10) >= 3 and ready(207317) and affordable(207317) -> cast 207317
 when in_combat and victim and knows(47541) and target_enemies_within(10) >= 2 and target_enemies_within(10) < 3 and has_aura(81340) and ready(47541) and affordable(47541) -> cast 47541 victim
 
-# Single target spenders and builders.
-when in_combat and victim and knows(1242174) and ready(1242174) and affordable(1242174) -> cast 1242174 victim
+# Single target spenders and builders: Necrotic Coil (the 47541 button) in the Forbidden Knowledge window.
+when in_combat and victim and knows(47541) and has_aura(1242223) and ready(47541) and affordable(47541) -> cast 47541 victim
 when in_combat and victim and knows(47541) and has_aura(81340) and ready(47541) and affordable(47541) -> cast 47541 victim
 when in_combat and victim and knows(1247378) and find_pet_aura(1233448) and ready(1247378) and affordable(1247378) -> cast 1247378 victim
 when in_combat and victim and knows(85948) and aura_stacks(1254252) == 0 and ready(85948) and affordable(85948) -> cast 85948 victim
