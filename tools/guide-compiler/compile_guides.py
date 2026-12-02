@@ -4070,7 +4070,8 @@ QUEST_OBJECTIVE_PROGRESS_BAR = 15
 QUEST_OBJECTIVE_FLAG_HIDDEN = 0x08
 QUEST_OBJECTIVE_FLAG_PART_OF_PROGRESS_BAR = 0x40
 # Unresolved reasons coverage.txt only counts: no spawned creature credits the row at all.
-KILL_CREDIT_COUNTED_ONLY = ("no_spawned_creditor", "not_a_kill_objective", "no_objective", "event_step")
+KILL_CREDIT_COUNTED_ONLY = ("no_spawned_creditor", "not_a_kill_objective", "no_objective", "event_step",
+                            "noncrediting_no_creditor")
 
 
 def objective_credit_entries(objectives, index):
@@ -4100,7 +4101,46 @@ def _nearest_spawn(points, map_id, x, y):
     return min(d) if d else None
 
 
-def resolve_unspawned_kill_ids(records, objectives, crediting, spawn_points, names=None):
+def _repoint_noncrediting(r, objectives, crediting, spawn_points, names, templates, triggers, counts):
+    """Step 4 of `resolve_unspawned_kill_ids`: row `r` names a spawned npc that cannot credit its objective."""
+    if (r.get("source"), r["guide"], r.get("order"), r.get("quest_id")) in triggers:
+        return
+    if not r.get("quest_id") or not r.get("objective_index"):
+        return
+    credit = objective_credit_entries(objectives.get(r["quest_id"], ()), r["objective_index"])
+    tpl = templates.get(r["npc_id"])
+    if not credit or tpl is None:
+        return
+    ai, script, k1, k2 = tpl
+    if r["npc_id"] in credit or k1 in credit or k2 in credit or ai or script:
+        return
+    m, x, y = r.get("map_id"), r.get("world_x"), r.get("world_y")
+    own = (names.get(r["npc_id"]) or "").casefold()
+    creditors = {c for e in credit for c in crediting.get(e, ()) if spawn_points.get(c)
+                 and own and (names.get(c) or "").casefold() == own}
+    if not creditors:
+        r["kill_credit_unresolved"] = "noncrediting_no_creditor"
+        counts["noncrediting_no_creditor"] += 1
+        return
+    if m is None or x is None or y is None:
+        r["kill_credit_unresolved"] = "no_point"
+        counts["no_point"] += 1
+        return
+    dist = {c: d for c in creditors if (d := _nearest_spawn(spawn_points[c], m, x, y)) is not None}
+    near = sorted((d, c) for c, d in dist.items() if d <= KILL_CREDIT_RADIUS)
+    if not near:
+        far = min(dist.values()) if dist else None
+        r["kill_credit_unresolved"] = ("nearest_creditor_%d_yd" % far) if far is not None else "creditor_off_map"
+        counts["creditor_far"] += 1
+        return
+    r["npc_id_zygor"] = r["npc_id"]
+    r["kill_id_how"] = "name_creditor"
+    r["npc_ids"] = [c for _d, c in near]
+    r["npc_id"] = near[0][1]
+    counts["name_creditor"] += 1
+
+
+def resolve_unspawned_kill_ids(records, objectives, crediting, spawn_points, names=None, templates=None):
     """Point a leveling kill/mob row whose `npc_id` has no spawn at a creature that spawns (item 924).
 
     1. The line's own other `##ids` (`npc_ids`): the one spawning nearest the row's point (line order when
@@ -4114,6 +4154,11 @@ def resolve_unspawned_kill_ids(records, objectives, crediting, spawn_points, nam
     A row whose Zygor step has a click/talk/use row bound to the same quest is left alone (`event_step`): that
     row starts a scripted event (the Telemancy Orb that makes 44815's Loyalist Sycophants attackable), which the
     scripted-event pass finds from the named creature not crediting the objective.
+    4. A row whose `npc_id` spawns but cannot credit its objective (item 1336) is repointed by `name_creditor`:
+       the objective is a MONSTER / PROGRESS_BAR one, the npc and its KillCredit1/2 are not credit entries, and
+       it has no AIName and no ScriptName (a scripted creature may credit through its script). The crediting
+       creatures with the row npc's name that spawn on the row's map within KILL_CREDIT_RADIUS yd, nearest first,
+       become `npc_ids`. Needs `templates`: entry -> (AIName, ScriptName, KillCredit1, KillCredit2).
     A repointed row keeps Zygor's id as `npc_id_zygor` and says how in `kill_id_how`.
     `objectives`: quest -> [(Type, ObjectID, Flags)]; `spawn_points`: entry -> [(map, x, y)] (spawned only).
     Returns a Counter of the outcomes.
@@ -4126,6 +4171,8 @@ def resolve_unspawned_kill_ids(records, objectives, crediting, spawn_points, nam
         if r.get("action") not in ("kill", "mob") or not r.get("npc_id") or not is_leveling_step(r):
             continue
         if spawn_points.get(r["npc_id"]):
+            if templates is not None and not r.get("kill_id_how"):
+                _repoint_noncrediting(r, objectives, crediting, spawn_points, names or {}, templates, triggers, counts)
             continue
         if (r.get("source"), r["guide"], r.get("order"), r.get("quest_id")) in triggers:
             r["kill_credit_unresolved"] = "event_step"
@@ -4285,7 +4332,7 @@ def resolve_credit_caster_kill_ids(records, data):
 
 
 def load_unspawned_kill_data(db_cmd, records):
-    """`(objectives, crediting, spawn_points, names)` for `resolve_unspawned_kill_ids`, or None when --db is
+    """`(objectives, crediting, spawn_points, names, templates)` for `resolve_unspawned_kill_ids`, or None when --db is
     unreadable. Reads only the quests of leveling kill/mob rows, `creature_template`'s KillCredit links, and
     the spawns and names of every entry involved."""
     w = tc_world(db_cmd)
@@ -4324,7 +4371,15 @@ def load_unspawned_kill_data(db_cmd, records):
         if got is None:
             return None
         names.update({int(e): n for e, n in got})
-    return dict(objectives), dict(crediting), w.spawn_points("creature", entries), names
+    templates = {}
+    row_ids = sorted({r["npc_id"] for r in rows})
+    for i in range(0, len(row_ids), 5000):
+        got = _db_rows(db_cmd, "SELECT entry, AIName, ScriptName, KillCredit1, KillCredit2 FROM creature_template "
+                               "WHERE entry IN (%s);" % ",".join(map(str, row_ids[i:i + 5000])), 5)
+        if got is None:
+            return None
+        templates.update({int(e): (ai or "", sn or "", int(k1), int(k2)) for e, ai, sn, k1, k2 in got})
+    return dict(objectives), dict(crediting), w.spawn_points("creature", entries), names, templates
 
 
 def strip_lone_capital(zone):
@@ -7204,7 +7259,7 @@ def apply_locations(args, records, uimap_index):
         else:
             kc = resolve_unspawned_kill_ids(records, *kdata)
             print("kill rows off an unspawned npc:",
-                  f"credit_caster={credit_caster}, " + ", ".join(f"{k}={kc[k]}" for k in ("line_id", "objective_credit", "event_step", "no_spawned_creditor",
+                  f"credit_caster={credit_caster}, " + ", ".join(f"{k}={kc[k]}" for k in ("line_id", "objective_credit", "name_creditor", "event_step", "no_spawned_creditor",
                                                        "creditor_far", "not_a_kill_objective", "no_point",
                                                        "no_objective")))
         # Before the fallback: a talk row bound here can then be located at its NPC's spawn.
