@@ -39,9 +39,8 @@ when knows(17) and ready(17) and has_aura(81749) -> cast 17 first(party_members,
 # Item 1128: below 40 percent mana only on a member at 60 percent (the tank's Atonement shield above stays).
 when knows(17) and self_level >= 10 and ready(17) and not target_aura(17) and target_hp_pct <= 85 and (self_mana_pct >= 40 or target_hp_pct <= 60) -> cast 17 party_member
 # step 3b (item 207): Power Word: Radiance - the AoE heal, 3+ party members at <= 80%.
-# (`knows(194509)` holds because Bot.Rotation.LearnSpells, default 1, teaches a bot the spells
-# of its selected rotation - the bot never visits a class trainer, so `character_spell` alone is
-# not the runtime spellbook.)
+# (`knows(194509)` reads the bot's own spellbook: the framework grants no spells, so the rule
+# fires only once the bot has learned Power Word: Radiance the way a player does.)
 when knows(194509) and self_level >= 10 and ready(194509) and count(party_members, hp_pct <= 80) >= 3 and target_hp_pct <= 80 -> cast 194509 party_member
 # step 4: 2061 Flash Heal - item 1128: from 70 percent (was 60), the band below which the damage spells stop; below 40 percent mana from 50 percent.
 when knows(2061) and self_level >= 10 and ready(2061) and target_hp_pct <= 70 and (self_mana_pct >= 40 or target_hp_pct <= 50) -> cast 2061 party_member
