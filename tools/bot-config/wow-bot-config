@@ -18,8 +18,27 @@ Commands:
   where   the C++ read sites of a key under trinitycore/src (grep -F)
   search  keys whose name or comment block matches a regex
   files   the files this CLI reads
+  drift   the conf's ``Bot.*`` keys against the keys the C++ reads (exit 1 on drift)
 
-Exit codes: 0 ok, 2 usage / no such key / conf unreadable.
+``drift`` compares the conf with the ``"Bot.X"`` literals the C++ passes to a config read, taken from
+the committed ``--rev`` (default ``bots``) of the ``trinitycore`` clone, so a dirty tree does not change
+the result (``--src DIR`` reads a plain directory instead). A read is ``sConfigMgr->Get{Bool,Int,Float,
+String}Default("Bot.X", default ...)`` or a call to a wrapper function whose parameter reaches one of
+those (found by reading the source, e.g. ``Cfg`` and ``ConfigSecondsToMs``). One line per finding,
+``<kind>\t<key>\t<detail>``:
+
+  missing   read by the C++, no ``Key =`` line in the conf (``ConfigMgr`` logs ``Missing name`` per read)
+  unread    in the conf, read by nothing; a conf key under a prefix the C++ builds (``"Bot.P." + name``)
+            counts as read
+  renamed   an old name from the C++ ``RENAMED_KEYS`` table is in the conf (the server warns at boot);
+            old names are never counted as reads
+  default   the key's ``Default:`` comment differs from the C++ default argument (numbers compare
+            numerically, ``true``/``false`` as 1/0; a non-literal C++ default, or a ``Default:`` comment
+            shared by several keys or listing several values, is skipped). The value line is the tuned
+            value and is not compared: ``Bot.Enabled = 1`` over a C++ default of 0 is the point of the conf
+  conflict  one key is read with different literal defaults
+
+Exit codes: 0 ok (``drift``: none), 1 ``drift`` found drift, 2 usage / no such key / conf unreadable.
 """
 
 from __future__ import annotations
@@ -41,7 +60,7 @@ SRC_REL = "trinitycore/src"
 KEY_RE = re.compile(r"^([A-Za-z_][\w.]*)\s*=\s*(.*)$")
 WHERE_LIMIT = 40
 
-EXIT_OK, EXIT_USAGE = 0, 2
+EXIT_OK, EXIT_DRIFT, EXIT_USAGE = 0, 1, 2
 
 _json = False
 _root = "."
@@ -223,6 +242,235 @@ def cmd_files(args):
     return EXIT_OK
 
 
+# ---------------------------------------------------------------- drift
+
+READ_FN_RE = r"Get(?:Bool|Int|Float|String)Default"
+SRC_EXTS = (".cpp", ".h", ".hpp", ".cc")
+TABLE_RE = re.compile(r"RENAMED_KEYS\s*\[\s*\]\s*=\s*\{(.*?)\n\s*\};", re.S)
+PAIR_RE = re.compile(r'\{\s*"([^"]+)"\s*,\s*"([^"]+)"\s*\}')
+PREFIX_RE = re.compile(r'"(Bot\.[\w.]*\.)"\s*\+')
+NUM_RE = re.compile(r"^[-+]?(?:0[xX][0-9a-fA-F]+|\d+\.?\d*(?:[eE][-+]?\d+)?|\.\d+)[fFuUlL]*$")
+
+
+def strip_comments(text):
+    """Blank `//` and `/* */` comments (keeping newlines, so line numbers hold) outside string literals."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        c = text[i]
+        if c == '"' or c == "'":
+            j = i + 1
+            while j < n and text[j] != c:
+                j += 2 if text[j] == "\\" else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        elif text.startswith("//", i):
+            j = text.find("\n", i)
+            i = n if j < 0 else j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
+def source_files(src, rev, root):
+    """`{path: text}` of the files that can hold a config read: from the committed ``rev`` of the
+    trinitycore clone (never its working tree), or from a plain directory ``src``."""
+    files = {}
+    if src:
+        if not os.path.isdir(src):
+            raise UsageError(f"--src {src} is not a directory")
+        for dirpath, _, names in os.walk(src):
+            for name in names:
+                if name.endswith(SRC_EXTS):
+                    path = os.path.join(dirpath, name)
+                    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+                        files[os.path.relpath(path, src)] = fh.read()
+        return files
+    repo = os.path.join(root, "trinitycore")
+    pat = r'"Bot\.|Get(Bool|Int|Float|String)Default\([[:space:]]*[A-Za-z_]'  # POSIX ERE, for git grep
+    res = subprocess.run(["git", "-C", repo, "grep", "-l", "-I", "-E", pat, rev, "--", "src"],
+                         capture_output=True, text=True)
+    if res.returncode not in (0, 1):
+        raise UsageError(f"git grep {rev} in {repo} failed: {res.stderr.strip()}")
+    for line in res.stdout.split("\n"):
+        if not line.strip():
+            continue
+        path = line.split(":", 1)[1]
+        if not path.endswith(SRC_EXTS):
+            continue
+        show = subprocess.run(["git", "-C", repo, "show", f"{rev}:{path}"], capture_output=True)
+        if show.returncode != 0:
+            raise UsageError(f"git show {rev}:{path} failed: {show.stderr.decode(errors='replace').strip()}")
+        files[path] = show.stdout.decode("utf-8", errors="replace")
+    return files
+
+
+def find_wrappers(texts):
+    """Names of the functions whose string parameter is the first argument of a Get*Default call."""
+    names = set()
+    call_re = re.compile(READ_FN_RE + r"\(\s*([A-Za-z_]\w*)\s*,")
+    for text in texts:
+        for m in call_re.finditer(text):
+            param = m.group(1)
+            def_re = re.compile(r"\b(\w+)\s*\(([^()]*\b" + re.escape(param) + r"\b[^()]*)\)\s*(?:const\s*)?\{")
+            found = [d for d in def_re.finditer(text, 0, m.start()) if re.search(r"char|string", d.group(2))]
+            if found and found[-1].group(1) not in ("if", "while", "for", "switch"):
+                names.add(found[-1].group(1))
+    return names
+
+
+def second_arg(text, pos):
+    """The second argument of the call whose first argument ends at ``pos`` (the `,`): its text, or None."""
+    depth, i, n, start = 0, pos + 1, len(text), pos + 1
+    while i < n:
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif c in "([{":
+            depth += 1
+        elif c in ")]}":
+            if depth == 0:
+                return text[start:i].strip()
+            depth -= 1
+        elif c == "," and depth == 0:
+            return text[start:i].strip()
+        i += 1
+    return None
+
+
+def literal_default(expr):
+    """`("num", float)` / `("str", text)` for a literal C++ default; None for a constant or expression."""
+    if expr is None:
+        return None
+    if expr in ("true", "false"):
+        return ("num", 1.0 if expr == "true" else 0.0, expr)
+    if NUM_RE.match(expr):
+        return ("num", number(expr), expr)
+    if re.fullmatch(r'"(?:[^"\\]|\\.)*"', expr):
+        return ("str", 0.0, expr[1:-1])
+    return None
+
+
+def number(text):
+    if re.match(r"^[-+]?0[xX]", text):
+        return float(int(text.rstrip("uUlL"), 16))
+    return float(text.rstrip("fFuUlL"))
+
+
+def conf_value(raw):
+    raw = raw.strip()
+    if len(raw) >= 2 and raw[0] == raw[-1] == '"':
+        raw = raw[1:-1]
+    if raw.lower() in ("true", "false"):
+        return ("num", 1.0 if raw.lower() == "true" else 0.0, raw)
+    if NUM_RE.match(raw):
+        return ("num", number(raw), raw)
+    return ("str", 0.0, raw)
+
+
+def same(a, b):
+    """Two values agree: numerically when both are numbers, else as text (a `"4"` string default
+    equals a `4` in the conf)."""
+    if a[0] == b[0] == "num":
+        return a[1] == b[1]
+    return a[2] == b[2]
+
+
+def show_value(v):
+    return v[2] if v[0] == "num" else f'"{v[2]}"'
+
+
+def block_default(lines, idx, run):
+    """The single value a key's ``Default:`` comment line names, or None when the line is absent, the
+    block documents several keys, or it lists several values."""
+    if run > 1:
+        return None
+    found = [l for l in doc_block(lines, idx) if re.match(r"^\s*#\s*Default:", l)]
+    if len(found) != 1:
+        return None
+    text = found[0].split("Default:", 1)[1].strip()
+    text = re.sub(r"\s+-\s+.*$", "", text)
+    if not text or " / " in text or ("," in text and not text.startswith('"')):
+        return None
+    return conf_value(text)
+
+
+def run_length(lines, idx):
+    n, j = 1, idx
+    while j > 0 and lines[j - 1].strip() and not lines[j - 1].lstrip().startswith("#") \
+            and KEY_RE.match(lines[j - 1].strip()):
+        n, j = n + 1, j - 1
+    return n
+
+
+def collect_reads(files):
+    """`(reads, prefixes, renamed)`: ``reads[key] = [(default or None, "path:line")]``, the built-key prefixes
+    and the RENAMED_KEYS pairs, from the comment-stripped sources."""
+    texts = {p: strip_comments(t) for p, t in files.items()}
+    fns = [READ_FN_RE] + [re.escape(w) for w in sorted(find_wrappers(texts.values()))]
+    call_re = re.compile(r"\b(?:" + "|".join(fns) + r')\(\s*"(Bot\.[\w.]+)"\s*(?=,)')
+    reads, prefixes, renamed = {}, set(), []
+    for path in sorted(texts):
+        text = texts[path]
+        for m in call_re.finditer(text):
+            line = text.count("\n", 0, m.start()) + 1
+            reads.setdefault(m.group(1), []).append((literal_default(second_arg(text, m.end())), f"{path}:{line}"))
+        prefixes.update(PREFIX_RE.findall(text))
+        for t in TABLE_RE.finditer(text):
+            renamed.extend(PAIR_RE.findall(t.group(1)))
+    return reads, prefixes, renamed
+
+
+def drift_findings(conf_lines, files):
+    reads, prefixes, renamed = collect_reads(files)
+    old_names = dict(renamed)
+    conf = [(i, k, v) for i, k, v in parse_keys(conf_lines) if k.startswith("Bot.")]
+    conf_keys = {k for _, k, _ in conf}
+    out = []
+    for key in sorted(reads):
+        if key not in conf_keys and key not in old_names:
+            out.append(("missing", key, reads[key][0][1]))
+    for idx, key, value in conf:
+        if key in old_names:
+            out.append(("renamed", key, f"{key} -> {old_names[key]}"))
+        elif key not in reads and not any(key.startswith(p) for p in prefixes):
+            out.append(("unread", key, f"{os.path.relpath(conf_path(), _root)}:{idx + 1}"))
+        if key not in reads:
+            continue
+        defaults = {}
+        for dflt, site in reads[key]:
+            if dflt is not None:
+                defaults.setdefault(dflt, []).append(site)
+        if len(defaults) > 1:
+            out.append(("conflict", key, "; ".join(f"{show_value(d)} at {s[0]}" for d, s in defaults.items())))
+        # Only the `Default:` comment claims a default; the value line is the tuned value (Bot.Enabled = 1
+        # over a C++ default of 0 is the point of the conf), so comparing it would flag every tuned key.
+        documented = block_default(conf_lines, idx, run_length(conf_lines, idx))
+        if documented and defaults and not any(same(documented, d) for d in defaults):
+            want = " or ".join(f"{show_value(d)} ({s[0]})" for d, s in defaults.items())
+            out.append(("default", key, f"Default: comment {show_value(documented)}, C++ {want}"))
+    order = {"missing": 0, "unread": 1, "renamed": 2, "default": 3, "conflict": 4}
+    return sorted(out, key=lambda f: (order[f[0]], f[1], f[2]))
+
+
+def cmd_drift(args):
+    findings = drift_findings(read_lines(conf_path()), source_files(args.src, args.rev, _root))
+    if args.json:
+        say(json.dumps([{"kind": k, "key": key, "detail": d} for k, key, d in findings],
+                       ensure_ascii=False, indent=2))
+    else:
+        for kind, key, detail in findings:
+            say(f"{kind}\t{key}\t{detail}")
+    return EXIT_DRIFT if findings else EXIT_OK
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog=PROG, description=__doc__.splitlines()[0])
     common = argparse.ArgumentParser(add_help=False)
@@ -250,6 +498,11 @@ def build_parser():
     s = sub.add_parser("where", parents=[common], help="the C++ read sites of a key")
     s.add_argument("key")
     s.set_defaults(fn=cmd_where)
+
+    s = sub.add_parser("drift", parents=[common], help="conf keys against the keys the C++ reads")
+    s.add_argument("--rev", default="bots", help="the trinitycore revision to read (default: bots)")
+    s.add_argument("--src", default=None, help="read this plain directory instead of a revision")
+    s.set_defaults(fn=cmd_drift)
 
     s = sub.add_parser("files", parents=[common], help="the files this CLI reads")
     s.set_defaults(fn=cmd_files)
