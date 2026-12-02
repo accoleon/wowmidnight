@@ -70,11 +70,38 @@ is marked **observed** (video + time `m:ss`) or **inferred**.
   path runs from south-east to north-west (x rises, y rises) and ends at the Squall.
 - Nothing in the server code or data casts Harsh Winds 1252825 or Sheltered 1233904.
 
+## Shelter positions (client ground textures)
+
+The shelters are the dirt patches the snow does not cover. They come from the client terrain, read from the
+CASC copy in `./client` with TrinityCore's vendored CascLib: the map-2825 WDT (FileDataID 6184659) `MAID` chunk
+names each tile's minimap and `tex0` files; the gauntlet lies on tiles row 23-24, column 41-42 (`tex0` 6186984,
+6186989, 6187044, 6187049). In each `MCNK` the `MCLY` layers and `MCAL` alpha maps (64x64 per chunk, 0.52 yd per
+pixel; layer weight = its alpha, base layer = 1 - the sum) give the dominant texture per pixel. Snow is
+1589955, 1594664, 1595538; ice 4183853, 4183856; dirt and leaves 5888025, 3893153, 5869897. The minimap tiles
+(512 px per tile) show the same patches in brown.
+
+Dirt patches enclosed by snow, in path order from the dream edge to The Winter Squall (centre, extent, area):
+
+| # | centre (x, y) | x range | y range | area yd² | nearby spawns |
+|---|---|---|---|---|---|
+| 1 | (4423.2, -5575.0) | 4416..4430 | -5583..-5566 | 174 | Terra Rumblers (4422,-5578), (4431,-5574) |
+| 2 | (4423.5, -5506.0) | 4413..4434 | -5516..-5496 | 273 | Frigid Maulers (4408,-5531), (4432,-5512) |
+| 3 | (4454.9, -5521.2) + (4463.7, -5520.0) | 4447..4466 | -5529..-5514 | 73 | Avatar of Determination (4449.6,-5498) |
+| 4 | (4515.6, -5523.6) | 4486..4544 | -5549..-5488 | 1367 | Frigid Maulers (4497,-5535), (4506,-5541); Frostfangs |
+| 5 | (4456.9, -5457.3) | 4449..4465 | -5465..-5449 | 190 | Glacial Revenant (4461,-5456), Frostfangs |
+| 6 | (4476.3, -5501.1) | 4469..4482 | -5510..-5491 | 64 | Terra Rumbler (4490,-5474) |
+| 7 | (4487.3, -5435.2) and (4484.3, -5480.5) | 4481..4491 | -5490..-5417 | 159 | a narrow strip along a ridge |
+| 8 | (4468.3, -5393.6) and (4488.0, -5393.8) | 4463..4491 | -5406..-5382 | 163 | Frigid Mauler (4479.8,-5427.5), Glacial Revenant (4496.1,-5383.2) |
+| 9 | (4504.2, -5346.6) and (4488.4, -5344.2) | 4485..4509 | -5363..-5335 | 124 | Avatar of Determination (4508.4,-5329.7) |
+| 10 | (4540.1, -5374.4) | 4521..4556 | -5382..-5368 | 336 | Frostfangs (4547-4556,-5380..-5394), beside the ice pool |
+
+The Winter Squall stands at (4519.3,-5300.5), north of patch 9. The patches match A's fights: the first wind's
+Frigid Mauler pack (4432,-5512) stands in patch 2, and the Avatar of Determination fights (12:10-13:51) are at
+patches 3 and 9. **Inferred:** retail applies Sheltered 1233904 by areatriggers on these patches; their exact
+retail shapes are not known, so the outlines above are the closest source.
+
 ## Open questions
 
-- **Shelter positions**: the videos give no coordinates. The minimap shows the shelters as brown snowless patches,
-  so the client minimap tiles (or the ADT ground-texture layers) of map 2825 give their outlines exactly; neither is
-  extracted (`data/` holds dbc, maps, vmaps, mmaps only).
 - **Push direction**: the streaks run one way across the screen, but the cameras' headings are unknown. **Inferred
   (unconfirmed):** the wind blows from the Squall down the path (north-west to south-east), pushing players back
   toward the entrance.
