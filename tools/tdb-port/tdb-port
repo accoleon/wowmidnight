@@ -1065,30 +1065,46 @@ def print_delta_plan(out: dict, as_json: bool) -> None:
 
 PORT_GUID_MIN = CUSTOM_GUID_MIN + 2        # 99 000 002 - the first guid a spawn port allocates
 
-# The LoreWalker loot rows held at Chance 100 (ItemType 0, GroupId 0, QuestRequired 0) are mostly wrong; the
+# The LoreWalker loot rows held at Chance 100 (ItemType 0 or 2, GroupId 0, QuestRequired 0) are mostly wrong; the
 # table `loot-reconcile` writes (Wowhead's per-creature drop rates) decides each one.
 LOOT_CHANCE_TSV = os.path.join(os.path.dirname(os.path.abspath(__file__)), "loot_chance_reconciled.tsv")
 
 
+class LootChanceTable(dict):
+    """(Entry, ItemType, Item) -> Chance (None for `drop`); `has_currency` is True once it holds an ItemType 2 row."""
+    has_currency = False
+
+
 def load_loot_chance(text: str) -> dict[tuple[int, int, int], float | None]:
     """(Entry, ItemType, Item) -> Chance, None for `drop`; the header line and blank lines are skipped."""
-    table: dict[tuple[int, int, int], float | None] = {}
+    table = LootChanceTable()
     for line in text.splitlines():
         f = line.split("\t")
         if len(f) < 4 or not f[0].lstrip("-").isdigit():
             continue
         table[(int(f[0]), int(f[1]), int(f[2]))] = None if f[3] == "drop" else float(f[3])
+        if int(f[1]) == 2:
+            table.has_currency = True
     return table
 
 
 def loot_chance_verdict(table: dict, row: dict) -> tuple[str, float | None]:
     """('keep'|'rewrite'|'drop:<reason>', chance) for a loot row against the reconciled table.  Only a row at
-    Chance >= 100 with ItemType 0, GroupId 0, QuestRequired 0 is looked up; any other row is kept."""
-    if (int(row["ItemType"]) != 0 or float(row["Chance"]) < 100 or int(row["GroupId"]) != 0
+    Chance >= 100 with ItemType 0 or 2, GroupId 0, QuestRequired 0 is looked up; any other row is kept.  A
+    currency row absent from the table is kept while the table holds no currency row at all (the currency
+    verdicts are not merged yet)."""
+    it = int(row["ItemType"])
+    if (it not in (0, 2) or float(row["Chance"]) < 100 or int(row["GroupId"]) != 0
             or int(row.get("QuestRequired") or 0) != 0):
         return "keep", None
-    key = (int(row["Entry"]), 0, int(row["Item"]))
+    key = (int(row["Entry"]), it, int(row["Item"]))
     if key not in table:
+        if it == 2:
+            has = getattr(table, "has_currency", None)
+            if has is None:
+                has = any(k[1] == 2 for k in table)
+            if not has:
+                return "keep", None
         return "drop:loot_chance_100_unverified", None
     chance = table[key]
     if chance is None:
@@ -2054,7 +2070,7 @@ class EntryPort:
                         dropped[why] = dropped.get(why, 0) + 1
                         continue
                     if act == "rewrite":
-                        self.loot_rewrite[(int(row["Entry"]), 0, int(row["Item"]))] = chance
+                        self.loot_rewrite[(int(row["Entry"]), int(row["ItemType"]), int(row["Item"]))] = chance
                 # the mine's primary key can be finer than ours (`creature_queststarter` adds
                 # `VerifiedBuild`); our key wins, and the mine's identifies the row to copy
                 vb = int(row.get("VerifiedBuild") or 0)
@@ -2589,12 +2605,13 @@ class EntryPort:
                          f" {d['keys_we_lack']} inserted; dropped {dropped}.")
         loot = t["creature_loot_template"]
         lines += [
-            "--     Loot rows at Chance >= 100 (ItemType 0, GroupId 0, QuestRequired 0) are looked up in",
+            "--     Loot rows at Chance >= 100 (ItemType 0 or 2, GroupId 0, QuestRequired 0) are looked up in",
             "--     tools/tdb-port/loot_chance_reconciled.tsv (Wowhead's per-creature drop rates, from",
             "--     tools/tdb-port/loot-reconcile): `drop` -> dropped (`loot_chance_100_wowhead_absent`), a chance",
             f"--     below 100 -> inserted with that Chance ({loot.get('loot_chance_reconciled', 0)} rows,",
             "--     `loot_chance_reconciled`), 100 -> kept, absent from the table -> dropped",
-            "--     (`loot_chance_100_unverified`).",
+            "--     (`loot_chance_100_unverified`); a currency row (ItemType 2) absent from the table is kept while",
+            "--     the table holds no currency row.",
         ]
         lines.append("--   * " + template_report_lines(r["templates"])[0])
         for line in template_report_lines(r["templates"])[1:]:

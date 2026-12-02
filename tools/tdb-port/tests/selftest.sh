@@ -550,6 +550,20 @@ eq("loot verdict below 100 untouched", tp.loot_chance_verdict(tbl, lrow(103, Cha
 eq("loot verdict grouped untouched", tp.loot_chance_verdict(tbl, lrow(103, GroupId="1")), ("keep", None))
 eq("loot verdict quest untouched", tp.loot_chance_verdict(tbl, lrow(103, QuestRequired="1")), ("keep", None))
 eq("loot verdict reference untouched", tp.loot_chance_verdict(tbl, lrow(103, ItemType="1")), ("keep", None))
+# item 1158: currency rows (ItemType 2) are looked up too; absent from a table with no currency row they are kept
+eq("loot currency kept while table has no currency", tp.loot_chance_verdict(tbl, lrow(1813, ItemType="2")), ("keep", None))
+tbl2 = tp.load_loot_chance("Entry\tItemType\tItem\tChance\tsource\tcount\toutof\n"
+                           "10\t2\t2003\t0.5981\twowhead-npc\t1145\t191443\n"
+                           "10\t2\t2118\tdrop\twowhead-npc-unconfirmed\t0\t191443\n"
+                           "10\t2\t2122\t100\twowhead-npc-unsampled\t3\t0\n")
+eq("currency rewrite", tp.loot_chance_verdict(tbl2, lrow(2003, ItemType="2")), ("rewrite", 0.5981))
+eq("currency drop", tp.loot_chance_verdict(tbl2, lrow(2118, ItemType="2")), ("drop:loot_chance_100_wowhead_absent", None))
+eq("currency keep", tp.loot_chance_verdict(tbl2, lrow(2122, ItemType="2")), ("keep", None))
+eq("currency unverified once the table has currencies", tp.loot_chance_verdict(tbl2, lrow(1813, ItemType="2")),
+   ("drop:loot_chance_100_unverified", None))
+eq("item key not confused with currency key", tp.loot_chance_verdict(tbl2, lrow(2003)),
+   ("drop:loot_chance_100_unverified", None))
+eq("currency below 100 untouched", tp.loot_chance_verdict(tbl2, lrow(1813, ItemType="2", Chance="50")), ("keep", None))
 _lt_text = open(tp.LOOT_CHANCE_TSV).read()
 _lt = tp.load_loot_chance(_lt_text)
 eq("loot table header", _lt_text.splitlines()[0].split("\t")[:4], ["Entry", "ItemType", "Item", "Chance"])

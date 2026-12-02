@@ -132,12 +132,13 @@ change the behaviour of the whole world.  `entries` therefore:
    `creature_template_difficulty.LootID = Entry` for looted entries (a loot row keyed by an entry whose
    difficulty row has `LootID = 0` is dead weight);
 7. **ports the templates** the placed entries lack, before everything else (next section);
-8. **reconciles the loot rows held at Chance 100** (ItemType 0, GroupId 0, QuestRequired 0) against
+8. **reconciles the loot rows held at Chance 100** (ItemType 0 or 2, GroupId 0, QuestRequired 0) against
    `tools/tdb-port/loot_chance_reconciled.tsv` (Wowhead's per-creature drop rates, written by
    `loot-reconcile`, below), keyed by (Entry, ItemType, Item): `drop` drops the row
    (`loot_chance_100_wowhead_absent`); a chance below 100 keeps it with that Chance (applied to the staged
    rows before the dump, counted as `loot_chance_reconciled`); 100 keeps it; a row absent from the table is
-   dropped (`loot_chance_100_unverified`), so an empty table drops every such row.  Rows with a lower chance,
+   dropped (`loot_chance_100_unverified`), so an empty table drops every such item row (a currency row is kept
+   until the table holds one).  Rows with a lower chance,
    a group, a quest flag or another ItemType are untouched.  `--loot-chance-tsv FILE` names another table.
    The emitted header states the rule and the count.
 
@@ -168,6 +169,26 @@ statement.  The SQL migration holds an `UPDATE ... SET Chance` per (Item, Chance
 columns are `Entry ItemType Item Chance|drop source count outof`; `source` is `wowhead-npc`, `wowhead-item`,
 `wowhead-npc-unsampled`, `wowhead-npc-absent`, `wowhead-item-absent` or `wowhead-item-pooled`.  The tests are
 `tests/loot-reconcile.sh` (fixture pages, a fake fetcher; run by `tests/selftest.sh`).
+
+Currency rows (ItemType 2, Item = CurrencyID) are reconciled with `--item-type 2` on `rows`, `fetch` and
+`reconcile` (npc pages only; Wowhead's currency pages have no dropped-by listview).  From the NPC page's
+`drop-currency` listview: listed at >= 90% of kills keeps 100 (`wowhead-npc`); listed below 90% gets
+`100*count/outof` (4 significant figures, floor 0.0001, `wowhead-npc`); listed with count 0 (Wowhead's
+unconfirmedDrop, whatever its `outof`) drops (`wowhead-npc-unconfirmed`); listed with a count but `outof` 0 keeps 100
+(`wowhead-npc-unsampled`, counted apart in the summary for review); a page with a `drops` or `drop-currency`
+listview not listing the currency drops (`wowhead-npc-absent`); an empty or listview-less page drops
+(`wowhead-npc-nodata`).  `--merge-tsv` writes the verdicts into the existing `--out-tsv` without touching its
+other rows (an equal key is replaced), so the currency verdicts join the ItemType 0 table:
+
+```
+loot-reconcile fetch --item-type 2 --sql A.sql --sql B.sql [--pace 8]
+loot-reconcile reconcile --item-type 2 --merge-tsv --sql A.sql --sql B.sql \
+    --out-tsv tools/tdb-port/loot_chance_reconciled.tsv \
+    --out-sql local_sql_fixes/world/<id>_world_lorewalker_port_currency_loot_chance_100.sql [--names]
+```
+
+`entries` looks currency rows up in the same table; while the table holds no ItemType 2 row, a currency row
+absent from it is kept, so the filter stays inert until the verdicts are merged.
 
 Every statement is idempotent: each `INSERT` is preceded by an exact-key `DELETE` of exactly the rows
 it inserts, and each `UPDATE … JOIN` is a no-op on a second apply.  `entries plan` prints the counts and

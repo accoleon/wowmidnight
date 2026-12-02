@@ -24,6 +24,16 @@ modes['0'] preferred):
   (e) listed on the NPC page with no kill count (outof 0: a personal-loot boss Wowhead has no sample for)
       -> an equal share, Chance = 100 / the number of unsampled items on that page (about one per kill)
 On an item page a listed creature with outof 0 gives no rate and counts as absent.
+
+`--item-type 2` (rows, fetch, reconcile) does the same for the currency rows (ItemType 2, Item = CurrencyID),
+from the NPC page's `drop-currency` listview only (Wowhead's currency pages have no dropped-by listview):
+  listed, outof > 0, count/outof >= 90%        -> keep 100                         (wowhead-npc)
+  listed, count > 0 below 90%                  -> Chance = 100*count/outof, 4 s.f., floor 0.0001 (wowhead-npc)
+  listed with count 0 (unconfirmedDrop, outof 0 included) -> drop                  (wowhead-npc-unconfirmed)
+  listed with count > 0, outof 0 (no kill sample) -> keep 100                         (wowhead-npc-unsampled)
+  page has `drops` or `drop-currency`, currency not listed -> drop                 (wowhead-npc-absent)
+  page empty (404) or with neither listview    -> drop                             (wowhead-npc-nodata)
+`reconcile --merge-tsv` folds the verdicts into an existing --out-tsv, leaving the other rows as they are.
 """
 from __future__ import annotations
 
@@ -65,24 +75,24 @@ _INSERT = re.compile(r"INSERT INTO `creature_loot_template`\n\(([^)]*)\)\nVALUES
 _TUPLE = re.compile(r"\((-?\d+),(\d+),(\d+),([\d.]+),(\d+),(\d+),(\d+),(\d+),(\d+),")
 
 
-def port_rows(text: str) -> list[dict]:
+def port_rows(text: str, item_type: int = 0) -> list[dict]:
     """Every creature_loot_template INSERT row of one port file at Chance >= 100, GroupId 0,
-    QuestRequired 0, ItemType 0 (column order Entry, ItemType, Item, Chance, QuestRequired, LootMode,
+    QuestRequired 0, of the given ItemType (0 items, 2 currencies) (column order Entry, ItemType, Item, Chance, QuestRequired, LootMode,
     GroupId, MinCount, MaxCount, as the emitter writes it)."""
     out = []
     for m in _INSERT.finditer(text):
         for t in _TUPLE.finditer(m.group(2)):
             e, it, i, ch, q, lm, g, mn, mx = t.groups()
-            if float(ch) >= 100 and q == "0" and g == "0" and it == "0":
+            if float(ch) >= 100 and q == "0" and g == "0" and it == str(item_type):
                 out.append({"Entry": int(e), "ItemType": int(it), "Item": int(i), "Chance": float(ch),
                             "MinCount": int(mn), "MaxCount": int(mx)})
     return out
 
 
-def read_port_rows(files: tuple[str, ...]) -> list[dict]:
+def read_port_rows(files: tuple[str, ...], item_type: int = 0) -> list[dict]:
     rows = []
     for f in files:
-        for r in port_rows(Path(f).read_text()):
+        for r in port_rows(Path(f).read_text(), item_type):
             rows.append({"file": Path(f).name, **r})
     return rows
 
@@ -186,6 +196,33 @@ def classify(entry: int, item: int, npc: dict[int, str | None], items: dict[int,
     return {"chance": "drop", "source": "wowhead-item-absent", "count": "", "outof": ""}
 
 
+def classify_currency(entry: int, currency: int, npc: dict[int, str | None]) -> dict:
+    """One currency row's verdict from the creature's NPC page (`drop-currency`; `drops` only decides
+    whether the page has data): {chance: float|'keep'|'drop', source, count, outof}."""
+    def drop(source: str) -> dict:
+        return {"chance": "drop", "source": source, "count": "", "outof": ""}
+
+    page = npc[entry]
+    if not page:
+        return drop("wowhead-npc-nodata")
+    _t, cur = lv(page, "currency", "drop-currency")
+    _t, drops = lv(page, "item", "drops")
+    if cur is None and drops is None:
+        return drop("wowhead-npc-nodata")
+    if cur is None or currency not in cur:
+        return drop("wowhead-npc-absent")
+    ent = cur[currency]
+    if "0" not in ent.get("modes", {}) and "outof" not in ent:
+        # listed only for other modes (heroic, Mythic+ ...) with no normal-mode sample: nothing confirms a drop
+        return {"chance": "drop", "source": "wowhead-npc-unconfirmed", "count": 0, "outof": ""}
+    count, outof = count_outof(ent)
+    if count <= 0:
+        return {"chance": "drop", "source": "wowhead-npc-unconfirmed", "count": count, "outof": outof}
+    if outof <= 0:
+        return {"chance": "keep", "source": "wowhead-npc-unsampled", "count": count, "outof": 0}
+    return {"chance": rate_class(count, outof), "source": "wowhead-npc", "count": count, "outof": outof}
+
+
 def needs_item_page(page: str | None) -> bool:
     """Rule (c): the NPC page is empty or has no item `drops` listview."""
     return not page or lv(page, "item", "drops")[1] is None
@@ -244,14 +281,26 @@ def fmt_chance(v: float) -> str:
     return f"{v:.4g}"
 
 
-def write_tsv(path: str, table: dict[tuple[int, int, int], dict]) -> None:
+def tsv_row(key: tuple[int, int, int], v: dict) -> list:
+    ch = "drop" if v["chance"] == "drop" else ("100" if v["chance"] == "keep" else fmt_chance(v["chance"]))
+    return [key[0], key[1], key[2], ch, v["source"], v["count"], v["outof"]]
+
+
+def write_tsv(path: str, table: dict[tuple[int, int, int], dict], merge: bool = False) -> None:
+    """Write the table; with `merge` the rows already in `path` stay unless the table has the same
+    (Entry, ItemType, Item) key (then the table's verdict replaces them)."""
+    rows = {k: tsv_row(k, v) for k, v in table.items()}
+    if merge and os.path.exists(path):
+        with open(path, newline="") as fh:
+            for f in csv.reader(fh, delimiter="\t"):
+                if len(f) >= 4 and f[0].lstrip("-").isdigit():
+                    k = (int(f[0]), int(f[1]), int(f[2]))
+                    rows.setdefault(k, f)
     with open(path, "w", newline="") as fh:
         w = csv.writer(fh, delimiter="\t", lineterminator="\n")
         w.writerow(TSV_HEADER)
-        for (e, it, i) in sorted(table):
-            v = table[(e, it, i)]
-            ch = "drop" if v["chance"] == "drop" else ("100" if v["chance"] == "keep" else fmt_chance(v["chance"]))
-            w.writerow([e, it, i, ch, v["source"], v["count"], v["outof"]])
+        for k in sorted(rows):
+            w.writerow(rows[k])
 
 
 def chunk(seq: list, size: int):
@@ -259,8 +308,27 @@ def chunk(seq: list, size: int):
         yield seq[i:i + size]
 
 
+_CURRENCY_HEADER = [
+    "-- Entry-content currency loot rows held at Chance 100: reconciled against Wowhead",
+    "--",
+    "-- The LoreWalker entry-content ports copied creature_loot_template currency rows (ItemType 2, Item =",
+    "-- CurrencyID) at Chance 100, GroupId 0, QuestRequired 0.  Each (creature, currency) row is checked",
+    "-- against the creature's Wowhead NPC page (the `drop-currency` listview: count/outof, mode 0",
+    "-- preferred); generated by tools/tdb-port/loot-reconcile --item-type 2 (table:",
+    "-- tools/tdb-port/loot_chance_reconciled.tsv):",
+    "--   listed at >= 90% of kills                  -> kept at 100 (no statement)",
+    "--   listed below 90%                           -> Chance = 100 * count / outof, 4 significant figures,",
+    "--                                                 floor 0.0001",
+    "--   listed with count 0 (unconfirmed drop)     -> drop",
+    "--   listed with a count but outof 0 (no kill sample) -> kept at 100",
+    "--   NPC page lists drops or currencies but not this currency -> drop",
+    "--   NPC page empty or with neither listview    -> drop",
+    "--",
+]
+
+
 def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, int]],
-               names: dict[int, str]) -> str:
+               names: dict[int, str], item_type: int = 0) -> str:
     """The migration: an UPDATE per (Item, Chance) group for the rewritten rows, chunked DELETEs for the
     dropped ones; kept rows and the greens (already migrated) produce no statement."""
     upd: dict[tuple[int, float], list[int]] = {}
@@ -278,7 +346,7 @@ def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, i
         else:
             upd.setdefault((i, v["chance"]), []).append(e)
     n_set = sum(len(x) for x in upd.values())
-    lines = [
+    lines = list(_CURRENCY_HEADER) if item_type == 2 else [
         "-- Entry-content loot rows held at Chance 100: reconciled against Wowhead",
         "--",
         "-- The LoreWalker entry-content ports copied creature_loot_template rows at Chance 100, GroupId 0,",
@@ -294,8 +362,8 @@ def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, i
         "--   (e) listed on the NPC page with no kill count (outof 0, a personal-loot boss) -> an equal share,",
         "--       Chance = 100 / the number of unsampled items listed there",
         "--",
-        f"-- Rows: {n_keep} kept at 100, {n_set} rewritten to a retail chance, {len(drops)} deleted.",
     ]
+    lines.append(f"-- Rows: {n_keep} kept at 100, {n_set} rewritten to a retail chance, {len(drops)} deleted.")
     for (src, act), n in sorted(by_src.items()):
         lines.append(f"--   {src}: {n} {act}")
     lines += ["--", "-- Only rows still at Chance >= 100 change, so the file is idempotent and a row tuned since is kept.", ""]
@@ -307,14 +375,15 @@ def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, i
         ents = sorted(upd[(i, ch)])
         lines.append(f"-- {nm(i)} at {fmt_chance(ch)}%")
         lines.append(f"UPDATE `creature_loot_template` SET `Chance` = {fmt_chance(ch)}")
-        lines.append(" WHERE `ItemType` = 0 AND `Item` = %d AND `Chance` >= 100 AND `QuestRequired` = 0 AND `GroupId` = 0" % i)
+        lines.append(" WHERE `ItemType` = %d AND `Item` = %d AND `Chance` >= 100 AND `QuestRequired` = 0 AND `GroupId` = 0"
+                     % (item_type, i))
         lines.append("   AND `Entry` IN (%s);" % ",".join(str(e) for e in ents))
     if drops:
-        lines += ["", "-- Rows Wowhead does not list for the creature or the item"]
+        lines += ["", "-- Rows Wowhead does not list for the creature or the %s" % ("currency" if item_type == 2 else "item")]
         for c in chunk(sorted(drops), 500):
             tup = ",".join(f"({e},{i})" for e, i in c)
-            lines.append("DELETE FROM `creature_loot_template` WHERE `ItemType` = 0 AND `Chance` >= 100"
-                         " AND `QuestRequired` = 0 AND `GroupId` = 0")
+            lines.append("DELETE FROM `creature_loot_template` WHERE `ItemType` = %d AND `Chance` >= 100"
+                         " AND `QuestRequired` = 0 AND `GroupId` = 0" % item_type)
             lines.append(f"   AND (`Entry`, `Item`) IN ({tup});")
         # the port set LootID = Entry for every looted entry; one whose rows are now all gone would name a
         # loot id with no rows (a DBErrors line at boot), so it goes back to LootID 0
@@ -327,14 +396,16 @@ def render_sql(table: dict[tuple[int, int, int], dict], greens: set[tuple[int, i
     return "\n".join(lines) + "\n"
 
 
-def item_names(ids: list[int]) -> dict[int, str]:
+def item_names(ids: list[int], item_type: int = 0) -> dict[int, str]:
+    """Names from wowdb2: `item <id>` (Display) for items, `get CurrencyTypes --id <id>` (Name) for currencies."""
     wowdb2 = HERE.parent.parent / "dev-tools" / "wowdb2" / "bin" / "wowdb2"
     out = {}
     for i in ids:
-        r = subprocess.run([str(wowdb2), "--json", "item", str(i)], capture_output=True, text=True)
+        cmd = ["get", "CurrencyTypes", "--id", str(i)] if item_type == 2 else ["item", str(i)]
+        r = subprocess.run([str(wowdb2), "--json", *cmd], capture_output=True, text=True)
         if r.returncode == 0:
             try:
-                name = json.loads(r.stdout).get("Display")
+                name = json.loads(r.stdout).get("Name" if item_type == 2 else "Display")
             except ValueError:
                 name = None
             if name:
@@ -345,8 +416,12 @@ def item_names(ids: list[int]) -> dict[int, str]:
 # ---- the reconcile pass ---------------------------------------------------------------------------------
 
 def reconcile_table(rows: list[dict], greens: dict[tuple[int, int], dict], npc: dict[int, str | None],
-                    items: dict[int, str | None]) -> dict[tuple[int, int, int], dict]:
+                    items: dict[int, str | None], item_type: int = 0) -> dict[tuple[int, int, int], dict]:
     table: dict[tuple[int, int, int], dict] = {}
+    if item_type == 2:
+        for e, i in unique_keys(rows):
+            table[(e, 2, i)] = classify_currency(e, i, npc)
+        return table
     for (e, i), g in greens.items():
         table[(e, 0, i)] = {"chance": g["chance"], "source": g["source"], "count": g["count"], "outof": g["outof"]}
     for e, i in unique_keys(rows):
@@ -372,6 +447,9 @@ def non_green_keys(rows: list[dict], greens: dict, entry: int | None) -> list[tu
 
 sql_opt = click.option("--sql", "sql_files", multiple=True, required=True, type=click.Path(exists=True, dir_okay=False),
                        help="a tdb-port entry-content SQL file (repeatable)")
+item_type_opt = click.option("--item-type", "item_type", type=click.Choice(["0", "2"]), default="0",
+                             show_default=True, callback=lambda _c, _p, v: int(v),
+                             help="0: item rows, 2: currency rows (npc pages only)")
 cache_opt = click.option("--cache", type=click.Path(file_okay=False), default=None,
                          help="Wowhead cache root (default $RUNTIME_ROOT/cache/wowhead)")
 
@@ -381,12 +459,13 @@ def cli() -> None:
     pass
 
 
-@cli.command("rows", help="list port rows at Chance >= 100, GroupId 0, QuestRequired 0, ItemType 0 (TSV)")
+@cli.command("rows", help="list port rows at Chance >= 100, GroupId 0, QuestRequired 0, ItemType 0 or 2 (TSV)")
 @sql_opt
-def cmd_rows(sql_files) -> None:
+@item_type_opt
+def cmd_rows(sql_files, item_type) -> None:
     w = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
     w.writerow(["file", "Entry", "ItemType", "Item", "Chance", "MinCount", "MaxCount"])
-    for r in read_port_rows(sql_files):
+    for r in read_port_rows(sql_files, item_type):
         w.writerow([r["file"], r["Entry"], r["ItemType"], r["Item"], f"{r['Chance']:g}", r["MinCount"], r["MaxCount"]])
 
 
@@ -394,14 +473,15 @@ def cmd_rows(sql_files) -> None:
 @sql_opt
 @click.option("--greens", type=click.Path(exists=True, dir_okay=False), default=None)
 @click.option("--pace", type=float, default=8.0, show_default=True, help="seconds between requests")
+@item_type_opt
 @cache_opt
-def cmd_fetch(sql_files, greens, pace, cache) -> None:
+def cmd_fetch(sql_files, greens, pace, item_type, cache) -> None:
     cdir = Path(cache) if cache else cache_root()
-    g = parse_greens(Path(greens).read_text()) if greens else {}
-    keys = non_green_keys(read_port_rows(sql_files), g, None)
+    g = parse_greens(Path(greens).read_text()) if greens and item_type == 0 else {}
+    keys = non_green_keys(read_port_rows(sql_files, item_type), g, None)
     npc_ids = sorted({e for e, _ in keys})
     n = fetch_missing([("npc", e) for e in npc_ids], cdir, pace, say=lambda m: print(m, flush=True))
-    _npc, item_ids = needed_pages(keys, cdir)
+    item_ids = [] if item_type == 2 else needed_pages(keys, cdir)[1]
     n += fetch_missing([("item", i) for i in item_ids], cdir, pace, say=lambda m: print(m, flush=True))
     print(f"done {n} fetched; {len(npc_ids)} npc pages, {len(item_ids)} item pages needed")
 
@@ -413,17 +493,22 @@ def cmd_fetch(sql_files, greens, pace, cache) -> None:
 @click.option("--out-tsv", required=True, type=click.Path(dir_okay=False))
 @click.option("--out-sql", required=True, type=click.Path(dir_okay=False))
 @click.option("--id", "only_id", type=int, default=None, help="only this creature Entry")
-@click.option("--names", is_flag=True, help="item names in the SQL comments, from wowdb2")
+@click.option("--names", is_flag=True, help="item (currency) names in the SQL comments, from wowdb2")
+@click.option("--merge-tsv", is_flag=True,
+              help="keep the rows already in --out-tsv (other item types, other keys); this run's verdicts replace theirs")
+@item_type_opt
 @cache_opt
-def cmd_reconcile(sql_files, greens, out_tsv, out_sql, only_id, names, cache) -> None:
+def cmd_reconcile(sql_files, greens, out_tsv, out_sql, only_id, names, merge_tsv, item_type, cache) -> None:
     cdir = Path(cache) if cache else cache_root()
-    rows = read_port_rows(sql_files)
-    g = parse_greens(Path(greens).read_text()) if greens else {}
+    rows = read_port_rows(sql_files, item_type)
+    g = parse_greens(Path(greens).read_text()) if greens and item_type == 0 else {}
     if only_id is not None:
         rows = [r for r in rows if r["Entry"] == only_id]
         g = {k: v for k, v in g.items() if k[0] == only_id}
     keys = non_green_keys(rows, g, only_id)
     npc_ids, item_ids = needed_pages(keys, cdir)
+    if item_type == 2:
+        item_ids = []
     missing_npc = [e for e in npc_ids if read_page("npc", e, cdir) is None]
     if missing_npc:
         raise Refusal("npc pages not cached: " + ",".join(map(str, missing_npc)))
@@ -433,10 +518,10 @@ def cmd_reconcile(sql_files, greens, out_tsv, out_sql, only_id, names, cache) ->
     npc = {e: read_page("npc", e, cdir) for e in npc_ids}
     items = {i: read_page("item", i, cdir) for i in item_ids}
     items = {i: items.get(i) for i in {i for _e, i in keys}}
-    table = reconcile_table(rows, g, npc, items)
-    write_tsv(out_tsv, table)
+    table = reconcile_table(rows, g, npc, items, item_type)
+    write_tsv(out_tsv, table, merge_tsv)
     changed = sorted({k[2] for k, v in table.items() if v["chance"] not in ("keep",) and (k[0], k[2]) not in g})
-    Path(out_sql).write_text(render_sql(table, set(g), item_names(changed) if names else {}))
+    Path(out_sql).write_text(render_sql(table, set(g), item_names(changed, item_type) if names else {}, item_type))
     c = Counter(("drop" if v["chance"] == "drop" else "keep" if v["chance"] == "keep" else "set", v["source"])
                 for v in table.values())
     for (act, src), n in sorted(c.items()):
