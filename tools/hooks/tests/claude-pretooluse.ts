@@ -135,6 +135,7 @@ check("comment: date in block comment", gEdit(`${ROOT}/trinitycore/src/x.h`, "a"
 check("comment: reason comment", gEdit(TREE, "a", "// Arcane Missiles (5143) procs; Rank 2 of Frostbolt", "wow_slice"), "allow");
 check("comment: string literal on a code line", gEdit(TREE, "a", 'Log("item 1143");', "wow_slice"), "allow");
 check("comment: kept marker", gEdit(TREE, "// item 1143 x", "// item 1143 y", "wow_slice"), "allow");
+check("comment: slice tree via the runtime path", gEdit("/elsewhere/wowmidnight-runtime/stacks/active/s1/tree/src/x.cpp", "a", "// item 1143", "wow_slice"), "deny");
 check("comment: non-C++ file", gEdit(`${ROOT}/tools/roadmap/roadmap`, "a", "// item 1143"), "allow");
 check(
   "comment: Write adds a marker",

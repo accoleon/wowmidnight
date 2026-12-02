@@ -358,15 +358,18 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
     if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook." };
     if (!path) return undefined;
+    const abs = isAbsolute(path) ? path : resolve(cwd, path);
     const rel = inRepo(path, root, cwd);
+    // A slice tree is also reached through the runtime directory `stacks/active` links to.
+    const sliceRel = rel ?? /\/(stacks\/active\/[^/]+\/tree\/.+)$/.exec(abs)?.[1];
+    if (sliceRel !== undefined && FRAMEWORK_CPP_PATH.test(sliceRel.replace(/^\.(?:claude|omp)\/worktrees\/[^/]+\//, ""))) {
+      const added = guidanceAdded(tool, ti, abs, (b, a) => addedCommentMarkers(b, a, "cpp"));
+      if (added.length) return { deny: commentRefusal(sliceRel, added) };
+    }
     if (rel === undefined) return undefined;
     if (GUIDANCE_PATH.test(rel.replace(/^\.(?:claude|omp)\/worktrees\/[^/]+\//, ""))) {
       const added = guidanceAdded(tool, ti, isAbsolute(path) ? path : resolve(cwd, path));
       if (added.length) return { deny: guidanceRefusal(rel, added) };
-    }
-    if (FRAMEWORK_CPP_PATH.test(rel.replace(/^\.(?:claude|omp)\/worktrees\/[^/]+\//, ""))) {
-      const added = guidanceAdded(tool, ti, isAbsolute(path) ? path : resolve(cwd, path), (b, a) => addedCommentMarkers(b, a, "cpp"));
-      if (added.length) return { deny: commentRefusal(rel, added) };
     }
     if (!agent) return undefined;
     if (LIVE_SURFACE.test(rel))
