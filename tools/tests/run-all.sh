@@ -174,6 +174,9 @@ SH_ALL=(
     # `bot-state:` tag and a teardown tag names a function BOT_TEARDOWN reaches, on `bots` and every slice/*
     # branch that has the list. Full tier only: it reads the trinitycore clone (fast tier: --fixtures).
     "python3 tools/tests/bot-state-teardown.py"
+    # Guide-step action strings: the compiler's emitted set vs the bots branch's ParseAction (item 1215).
+    # Reads the trinitycore clone; full tier only (fast tier: --fixtures).
+    "python3 tools/tests/guide-action-sync.py"
     # The clone's bots-branch bot_boss_event_cast SQL against that branch's boss scripts (git archive of the
     # ref, ~7 s), plus a mutated-copy fixture that must fail stale (item 1047). Full tier only: it reads
     # the trinitycore clone, which the hermetic fast tier does not.
@@ -259,6 +262,8 @@ SH_FAST=(
     "python3 tools/tests/bot-event-log-schema.py --fixtures"
     # The per-bot teardown guard's fixtures alone: hermetic, no trinitycore clone read (item 1209).
     "python3 tools/tests/bot-state-teardown.py --fixtures"
+    # The guide-action guard's fixtures alone: hermetic, no trinitycore clone read (item 1215).
+    "python3 tools/tests/guide-action-sync.py --fixtures"
 )
 BUN_FAST=(
     tools/framework/tests/wow_prune_slices.ts
