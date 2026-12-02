@@ -17,6 +17,8 @@ CLAUDE.md | tools/tests/guidance-prose.ts ; @cross
 AGENTS.md | tools/tests/guidance-prose.ts ; @cross
 .claude/skills/* | tools/tests/guidance-prose.ts ; @cross
 tools/tests/guidance-prose.ts | tools/tests/guidance-prose.ts
+tools/tests/code-comment-markers.ts | tools/tests/code-comment-markers-fixtures.ts
+tools/tests/code-comment-markers-fixtures.ts | tools/tests/code-comment-markers-fixtures.ts
 tools/tests/bot-event-log-schema.py | python3 tools/tests/bot-event-log-schema.py --fixtures ; @cross
 tools/tests/bot-state-teardown.py | python3 tools/tests/bot-state-teardown.py --fixtures ; @cross
 tools/tests/guide-action-sync.py | python3 tools/tests/guide-action-sync.py --fixtures ; @cross

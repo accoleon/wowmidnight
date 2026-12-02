@@ -128,6 +128,19 @@ check(
   { tool_name: "Write", tool_input: { file_path: `${ROOT}/stacks/active/s1/tree/docs/evidence/x/notes.md`, content: "run 3 on 2026-11-03" }, ...who("wow_slice") },
   "allow",
 );
+// comment guard: an edit may not add a history marker to a comment in the framework's C++
+const TREE = `${ROOT}/stacks/active/s1/tree/src/server/game/Bots/BotAI.cpp`;
+check("comment: item number in // comment", gEdit(TREE, "a", "// fixed for item 1143", "wow_slice"), "deny");
+check("comment: date in block comment", gEdit(`${ROOT}/trinitycore/src/x.h`, "a", "/* measured 2026-10-13 */"), "deny");
+check("comment: reason comment", gEdit(TREE, "a", "// Arcane Missiles (5143) procs; Rank 2 of Frostbolt", "wow_slice"), "allow");
+check("comment: string literal on a code line", gEdit(TREE, "a", 'Log("item 1143");', "wow_slice"), "allow");
+check("comment: kept marker", gEdit(TREE, "// item 1143 x", "// item 1143 y", "wow_slice"), "allow");
+check("comment: non-C++ file", gEdit(`${ROOT}/tools/roadmap/roadmap`, "a", "// item 1143"), "allow");
+check(
+  "comment: Write adds a marker",
+  { tool_name: "Write", tool_input: { file_path: `${ROOT}/trinitycore/src/new_file.cpp`, content: "int x;\n// run 12 showed\n" }, ...who() },
+  "deny",
+);
 check("guidance: slice-tree markdown outside evidence", gEdit(`${ROOT}/stacks/active/s1/tree/README.md`, "a", "item 571", "wow_slice"), "deny");
 check("guidance: write new skill", { tool_name: "Write", tool_input: { file_path: `${ROOT}/.claude/skills/zz-new/SKILL.md`, content: "run 3 failed" } }, "deny");
 
