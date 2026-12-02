@@ -9,7 +9,7 @@
 
 /** One regex for C++ and SQL comment text; game-data numbers (spell ids, ranks) never match. */
 export const COMMENT_MARKER =
-  /(?:[Ii]tems?|[Rr]uns?|[Pp]atch(?:es)?|[Ss]lice) #?[0-9]{2,4}(?:[^0-9]|$)|(?:[Rr]uns?|[Pp]arty|[Ss]lice) #?[0-9](?:[^0-9]|$)|[Pp]atch 0[0-9]{2,3}|(?:^|[^#])#[0-9]{3,}|(?:^|[^A-Za-z0-9_])i[0-9]{3,4}(?:[^0-9]|$)|20[0-9][0-9]-[01][0-9]-[0-3][0-9]/g;
+  /(?:[Ii]tems?|[Rr]uns?|[Pp]atch(?:es)?|[Ss]lice) #?[0-9]{2,4}(?:[^0-9]|$)|(?:[Rr]uns?|[Pp]arty|[Ss]lice) #?[0-9](?:[^0-9]|$)|[Pp]atch 0[0-9]{2,3}|(?:[Ii]tems?|[Rr]uns?|[Pp]atch(?:es)?|[Ss]lice)-[0-9]{1,4}(?:[^0-9]|$)|(?:^|[^#])#[0-9]{3,}|(?:^|[^A-Za-z0-9_])i[0-9]{3,4}(?:[^0-9]|$)|20[0-9][0-9]-[01][0-9]-[0-3][0-9]/g;
 
 /**
  * The comment text of one line plus the block-comment state after it. String and character literals are
