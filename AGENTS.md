@@ -51,6 +51,10 @@ rule only when the user asks for one and confirms the wording, and change an exi
 stacking a second beside it. `tools/tests/guidance-prose.ts` and the PreToolUse hook (on Edit/Write) refuse dates, item/patch/run numbers
 and user quotes in these files.
 
+**Code comments state what the code does or a reason it cannot show, in the present tense.** No item, run or
+patch numbers, dates, evidence counts or the story of a fix: those go in the commit message and the item's
+roadmap record. An upstream-bound `pr/*` commit adds no comments.
+
 ## Current status (run these; never trust a snapshot)
 
 Run `tools/status/status` before acting on live state; never act on an earlier turn's reading. Logs:
