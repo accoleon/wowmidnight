@@ -78,3 +78,26 @@ export function guidanceRefusal(rel: string, added: string[]): string {
     `goes in the commit message.`
   );
 }
+
+import { COMMENT_RULE, codeCommentMarkers, commentLang } from "../../framework/lib/code-comment-markers.mjs";
+
+/** History markers in code comments (C++ and SQL): the definition lives in the framework guard module. */
+export { COMMENT_RULE, codeCommentMarkers, commentLang };
+
+/** The comment markers `after` has beyond those already in `before` (a multiset difference). */
+export function addedCommentMarkers(before: string, after: string, lang: "cpp" | "sql"): string[] {
+  const have = new Map<string, number>();
+  for (const m of codeCommentMarkers(before, lang)) have.set(m, (have.get(m) ?? 0) + 1);
+  const added: string[] = [];
+  for (const m of codeCommentMarkers(after, lang)) {
+    const n = have.get(m) ?? 0;
+    if (n > 0) have.set(m, n - 1);
+    else added.push(m);
+  }
+  return added;
+}
+
+export function commentRefusal(rel: string, added: string[]): string {
+  const shown = [...new Set(added)].slice(0, 5).map((m) => `"${m}"`).join(", ");
+  return `comment-guard: ${rel} adds a history marker (${shown}) to a comment; ${COMMENT_RULE}.`;
+}

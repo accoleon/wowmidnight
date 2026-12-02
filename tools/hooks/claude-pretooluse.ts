@@ -33,7 +33,7 @@ import { type Approval, approvalsFile } from "./approval-record.ts";
 import { refusalText, sliceRule } from "./slice-rules.ts";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 
-import { GUIDANCE_PATH, addedMarkers, guidanceRefusal } from "./guidance-rules.ts";
+import { GUIDANCE_PATH, addedCommentMarkers, addedMarkers, commentRefusal, guidanceRefusal } from "./guidance-rules.ts";
 import { type DbCounter, dbCallsIn, fileCounter, nudgeText, runKey } from "./observe-db-nudge.ts";
 
 export type HookInput = {
@@ -301,9 +301,12 @@ function inRepo(path: string, root: string, cwd: string): string | undefined {
   return rel.startsWith("..") || isAbsolute(rel) ? undefined : rel;
 }
 
+/** A C++ source or header in the framework's tree: the clone or a slice's tree. */
+const FRAMEWORK_CPP_PATH = /^(?:trinitycore|stacks\/active\/[^/]+\/tree)\/.+\.(?:cpp|h|hpp|inl)$/;
+
 /** The history markers an Edit/Write adds to a guidance file: new text against the text it replaces. */
-function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): string[] {
-  if (tool === "Edit") return addedMarkers(String(ti.old_string ?? ""), String(ti.new_string ?? ""));
+function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string, added: (before: string, after: string) => string[] = addedMarkers): string[] {
+  if (tool === "Edit") return added(String(ti.old_string ?? ""), String(ti.new_string ?? ""));
   if (tool !== "Write") return [];
   let before = "";
   try {
@@ -311,7 +314,7 @@ function guidanceAdded(tool: string, ti: Record<string, unknown>, abs: string): 
   } catch {
     // a new file: everything in it is added
   }
-  return addedMarkers(before, String(ti.content ?? ""));
+  return added(before, String(ti.content ?? ""));
 }
 
 export function decide(input: HookInput, root = repoRoot(), acceptance: (item: number, root: string) => string | undefined = lastAcceptanceOf, approvalsReader: (root: string) => Approval[] = readApprovals, dbCounter?: DbCounter): Decision {
@@ -355,7 +358,14 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     const path = String(ti.file_path ?? ti.notebook_path ?? "");
     if (/approvals\.jsonl$/.test(path)) return { deny: "approval-guard: approvals.jsonl is written only by the AskUserQuestion hook." };
     if (!path) return undefined;
+    const abs = isAbsolute(path) ? path : resolve(cwd, path);
     const rel = inRepo(path, root, cwd);
+    // A slice tree is also reached through the runtime directory `stacks/active` links to.
+    const sliceRel = rel ?? /\/(stacks\/active\/[^/]+\/tree\/.+)$/.exec(abs)?.[1];
+    if (sliceRel !== undefined && FRAMEWORK_CPP_PATH.test(sliceRel.replace(/^\.(?:claude|omp)\/worktrees\/[^/]+\//, ""))) {
+      const added = guidanceAdded(tool, ti, abs, (b, a) => addedCommentMarkers(b, a, "cpp"));
+      if (added.length) return { deny: commentRefusal(sliceRel, added) };
+    }
     if (rel === undefined) return undefined;
     if (GUIDANCE_PATH.test(rel.replace(/^\.(?:claude|omp)\/worktrees\/[^/]+\//, ""))) {
       const added = guidanceAdded(tool, ti, isAbsolute(path) ? path : resolve(cwd, path));

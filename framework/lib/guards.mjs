@@ -135,6 +135,7 @@ import { createHash } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { COMMENT_RULE, addedCommentHits } from "./code-comment-markers.mjs";
 import { DEFAULT_WATCH_SEC, healthCheck, INSPECT_FORMAT, parseInspect, READY_MARKER, renderRestartBlock, renderWatch, restartCause, watchLive } from "./live-health.mjs";
 
 const DEFAULTS = {
@@ -900,6 +901,12 @@ export function annotateTreeAdds(runner, targets, cfg = runner.cfg) {
       : [];
     t.rawWindows = added.filter(isRawWindow);
     t.topAdds = treeTop ? added.filter((p) => !treeTop.has(p.split("/")[0])) : [];
+    // The comment lines the branch ADDS (never the history already in applied sql/updates files, which is
+    // not edited): a failed diff leaves the list empty, like `topAdds` above.
+    const diff = base
+      ? runner.gitc(["diff", "-U0", "--no-color", "--no-ext-diff", `${base}..${t.name}`, "--", "*.cpp", "*.h", "*.hpp", "*.inl", ":(glob)sql/updates/**/*.sql"])
+      : { code: 1, out: "" };
+    t.commentMarkers = diff.code === 0 ? addedCommentHits(diff.out) : [];
   }
   return targets;
 }
@@ -976,6 +983,16 @@ export function integrationGuards(d, targets, cfg = DEFAULTS) {
           .slice(0, 3)
           .join(", ")}${s.rawWindows.length > 3 ? ", …" : ""}) - the tree keeps the conclusion, the recipe and the curated excerpts, never the window: move each one to \`stacks/evidence-archive-<date>/docs/evidence/<set>/\`, leave the set a RAW-WINDOWS.md citing path + md5, and land the conclusion (\`${cfg.tree}/docs/evidence/README.md\`)`,
       );
+
+    if (s.commentMarkers?.length) {
+      const first = s.commentMarkers
+        .slice(0, 3)
+        .map((h) => `${h.file}:${h.line} "${h.marker}"`)
+        .join(", ");
+      blockers.push(
+        `${s.name} adds ${s.commentMarkers.length} comment line(s) with a history marker (${first}${s.commentMarkers.length > 3 ? ", …" : ""}) - ${COMMENT_RULE}: reword each comment to the mechanism or the reason, then retry`,
+      );
+    }
 
     // The same "cannot be taken back" class, one level up: the tree's top level is upstream's plus
     // `cfg.treeExtraTop` (its evidence home), so a landing may never ADD an entry there. 2026-10-03

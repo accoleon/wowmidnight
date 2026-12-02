@@ -192,6 +192,8 @@ BUN_ALL=(
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
+    # History markers in the framework's C++ comments on `bots` (reads the trinitycore clone; fixtures first).
+    tools/tests/code-comment-markers.ts
 )
 # The fast tier: no docker, no runtime trees (~6.5 s at -j8 on 2026-10-11, bounded by
 # usage/task.ts selftests at ~5 s each; it was ~1.8 s when the tier was cut). The docker-free but
@@ -275,6 +277,8 @@ BUN_FAST=(
     tools/traps/tests/registry.mjs
     tools/tests/bounded-out.test.ts
     tools/tests/guidance-prose.ts
+    # The same suite's fixtures alone: hermetic, no trinitycore clone read.
+    tools/tests/code-comment-markers-fixtures.ts
 )
 
 quiet=0
