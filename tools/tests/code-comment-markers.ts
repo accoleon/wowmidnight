@@ -24,6 +24,8 @@ const ok = (good: boolean, msg: string) => {
 
 const BAD_CPP = [
   "// fixed for item 1143",
+  "// run 3 party 0B stood still",
+  "// the run-4/5 fallback was removed in run 7",
   "int x; // item #1143 regression",
   "/* patch 0078 adds the column */",
   " * measured on run 12",
