@@ -154,5 +154,46 @@ Collect the Weapon |q 86848/1 |goto Isle of Quel Danas (Intro)/0 44.80,24.20
     assert recs[0]["action"] == "click" and recs[0]["gameobject_id"] == 553848
 
 
+FORENSIC = """step
+click Windyfin Gorloc Corpse
+Watch the dialogue
+Dissect the Windyfin Gorloc Corpse |q 66104/2 |goto The Waking Shores/0 74.47,42.20
+step
+click Soggymaw Gorloc Corpse
+Watch the dialogue
+Dissect the Soggymaw Gorloc Corpse |q 66104/1 |goto The Waking Shores/0 74.46,42.21
+"""
+CORPSES = {"windyfin gorloc corpse": [187883], "soggymaw gorloc corpse": [187882]}
+CORPSE_SPAWNS = {187883: [(2858, 74.47, 42.20)], 187882: [(2858, 74.46, 42.21)]}
+
+
+def test_a_pointless_click_line_takes_its_block_quest_as_a_spellclick_talk(monkeypatch):
+    # The click line has no `|q` and no `|goto` of its own: it waits for this pass instead of being dropped.
+    facts(monkeypatch, {}, CORPSES, {}, CORPSE_SPAWNS)
+    recs, counts = run(FORENSIC, EMPTY_INDEX)
+    assert counts["spellclick_creature"] == 2 and counts["bound"] == 2
+    assert [(r["action"], r["npc_id"], r["quest_id"], r["objective_index"], r.get("bound")) for r in recs] == [
+        ("talk", 187883, 66104, 2, True), ("talk", 187882, 66104, 1, True)]
+    assert all(r["raw"].startswith("click ") and r["coords"] for r in recs)
+    assert not any(k.startswith(("_click", "_pend")) for r in recs for k in r)
+
+
+def test_a_pointless_click_line_without_a_creature_is_dropped(monkeypatch):
+    facts(monkeypatch, {}, {}, {}, {})
+    recs, counts = run(FORENSIC, EMPTY_INDEX)
+    assert counts["unresolved_dropped"] == 2
+    assert [(r["action"], r["npc_id"], r["quest_id"], r["objective_index"]) for r in recs] == [
+        ("objective", None, 66104, 2), ("objective", None, 66104, 1)]
+    assert all(r["raw"].startswith("Dissect ") for r in recs)
+    assert not any(k.startswith(("_click", "_pend")) for r in recs for k in r)
+
+
+def test_a_failed_query_drops_the_pointless_click_rows(monkeypatch):
+    monkeypatch.setattr(cg, "load_click_name_facts", lambda *a: None)
+    recs = cg.parse_zygor_steps(GUIDE, FORENSIC, EMPTY_INDEX, Counter())
+    assert cg.resolve_click_spellclick_creatures(recs, {}, {}, [], "fake-db") is None
+    assert [r["raw"].split()[0] for r in recs] == ["Dissect", "Dissect"]
+
+
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))
