@@ -110,8 +110,11 @@ def test_idless_click_resolves_by_its_unique_spawned_name():
 def test_unspawned_unique_name_no_objective_names_stays_unresolved():
     stats = Counter()
     out = rows(index=go_index(spawned=()), stats=stats)
-    assert not [r for r in out if r["raw"] == "click Staff of Disintegration"]
+    (pending,) = [r for r in out if r["raw"] == "click Staff of Disintegration"]
+    assert pending["_click_name"]["drops"]          # kept only if a spellclick creature of the name takes it
     assert stats["click_name_unspawned"] == 1
+    cg.resolve_click_spellclick_creatures(out, {}, {}, [], None)
+    assert not [r for r in out if r["raw"] == "click Staff of Disintegration"]
     assert not cg.CLICK_NAME_AMBIGUOUS or all(n != "Staff of Disintegration" for _g, _o, n, _c in cg.CLICK_NAME_AMBIGUOUS)
 
 

@@ -2021,13 +2021,19 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                         "coords": block_q_goto or block_coords,
                         "chest": {c: next((p for p in block_pairs if collect_items.get(p, set()) & chest_loot[c]), None)
                                   for c in click_cands[1] if c in (chest_loot or {})}}
-            elif would_drop:
+            elif would_drop and not (click_name and (block_coords or block_q_goto)):
                 continue
             if click_name and action in ("click", "objective") and (coords or block_coords or block_q_goto):
                 # Item 1163: an id-less click by name may mean a spellclick creature of that name
-                # (resolve_click_spellclick_creatures, once the world points exist).
+                # (resolve_click_spellclick_creatures, once the world points exist). A row that names no object
+                # and carries no quest or point of its own waits there too (`drops`): it is dropped unless a
+                # creature takes it, and then it binds the block's `|q` as a click with a known object does.
                 rec["_click_name"] = {"name": click_name[0].split("|")[0].strip().rstrip("+ "), "cands": list(click_name[1]), "point": coords or block_coords or block_q_goto,
-                                      "drops": False}
+                                      "drops": would_drop and "_click_pending" not in rec}
+                if (block_pairs and qid is None and verb in ZYP_BIND_VERBS and action == "objective"
+                        and "_click_pending" not in rec):
+                    rec["_click_name"]["bind"] = {"pairs": list(block_pairs), "counts": dict(block_counts),
+                                                  "coords": block_q_goto or block_coords}
             elif (action == "click" and hash_id and gameobject_id is not None and name
                   and (coords or block_coords or block_q_goto)):
                 # Item 1321: an id-bearing click whose object has no spawn near its point may mean the
@@ -2078,7 +2084,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                 stats["pet_action_rows"] += 1
             rec["conditions"] = line_conditions(s, block_only, {"quest_id": rec["quest_id"]}, line_only[line_no],
                                                 extra_complete)
-            bind = rec.get("_click_pending", {}).get("bind")
+            bind = rec.get("_click_pending", {}).get("bind") or rec.get("_click_name", {}).get("bind")
             if bind:
                 bind["conditions"] = line_conditions(
                     s, block_only, {"quest_id": block_pairs[0][0]}, line_only[line_no],
@@ -2164,7 +2170,8 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
                         r["hunt_raw"] = [dict(h) for h in hunt]
                 stats["hunt_blocks"] += 1
         else:
-            pend_bind = any("bind" in r.get("_click_pending", ()) for r in block_recs)
+            pend_bind = any("bind" in r.get("_click_pending", ()) or "bind" in r.get("_click_name", ())
+                            for r in block_recs)
             for r in block_recs:
                 # Item 1317: a block whose id-less click may still bind keeps the flags for the resolution.
                 if pend_bind and r.get("_dropq"):
@@ -6653,22 +6660,8 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
                 if r.get("coords") is None:
                     r["coords"] = bind["coords"]
             else:
-                r["quest_id"], r["objective_index"] = bind["pairs"][0]
-                r["bound"] = True
-                r["conditions"] = bind["conditions"]
-                goals = [(q, n, bind["counts"][(q, n)]) for q, n in bind["pairs"] if (q, n) in bind["counts"]]
-                if goals:
-                    r["count_goals"] = goals
-                if r.get("coords") is None:
-                    r["coords"] = bind["coords"]
-                r["respawn_target"] = _respawn_target(r)
+                bind_click_row(r, bind, records)
                 counts["bound"] += 1
-                gone = {id(x) for x in records
-                        if x is not r and x.get("guide") == r.get("guide") and x.get("order") == r.get("order")
-                        and (x.get("_pend_dropq") or (x.get("_pend_droptext") and not _respawn_target(x)
-                                                      and not x.get("item_id") and not x.get("spell_id")))}
-                if gone:
-                    records[:] = [x for x in records if id(x) not in gone]
             if r.get("coords") is not None:
                 locate_records([r], uimap_index, librover, overrides)
         if r.get("coords") is None:
@@ -6679,10 +6672,38 @@ def resolve_click_name_spawns(records, uimap_index, librover, overrides, db_cmd)
     if drop:
         gone = {id(r) for r in drop}
         records[:] = [r for r in records if id(r) not in gone]
-    for r in records:
-        r.pop("_pend_dropq", None)
-        r.pop("_pend_droptext", None)
+    clear_pending_drops(records)
     return None if failed else counts
+
+
+def bind_click_row(r, bind, records):
+    """Bind a resolved id-less click row to its block's `|q` pairs, as a click with a known object binds at
+    parse time, and drop the block's rows that binding covers (`_pend_dropq`, `_pend_droptext`)."""
+    r["quest_id"], r["objective_index"] = bind["pairs"][0]
+    r["bound"] = True
+    r["conditions"] = bind["conditions"]
+    goals = [(q, n, bind["counts"][(q, n)]) for q, n in bind["pairs"] if (q, n) in bind["counts"]]
+    if goals:
+        r["count_goals"] = goals
+    if r.get("coords") is None:
+        r["coords"] = bind["coords"]
+    r["respawn_target"] = _respawn_target(r)
+    gone = {id(x) for x in records
+            if x is not r and x.get("guide") == r.get("guide") and x.get("order") == r.get("order")
+            and (x.get("_pend_dropq") or (x.get("_pend_droptext") and not _respawn_target(x)
+                                          and not x.get("item_id") and not x.get("spell_id")))}
+    if gone:
+        records[:] = [x for x in records if id(x) not in gone]
+
+
+def clear_pending_drops(records):
+    """Clear the block flags a pending click's binding would use, except in the blocks whose id-less click still waits
+    for resolve_click_spellclick_creatures to bind it."""
+    waiting = {(r.get("guide"), r.get("order")) for r in records if "bind" in r.get("_click_name", ())}
+    for r in records:
+        if (r.get("guide"), r.get("order")) not in waiting:
+            r.pop("_pend_dropq", None)
+            r.pop("_pend_droptext", None)
 
 
 GO_FLAG_NOT_SELECTABLE = 0x10
@@ -6725,11 +6746,15 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
     point's map. A selectable gameobject (gameobject_template_addon.flags & GO_FLAG_NOT_SELECTABLE == 0) near
     the point wins and the row stays a click. A row that stays a click on a not-selectable gameobject is never
     a click target: it falls back to the `objective` row it was before the click existed (dropped when it carried no
-    quest, npc or point). Returns the outcome counts, or None when a query failed (the rows stay as they are).
+    quest, npc or point). A row that names no object and has no quest or point of its own (`drops`: `click Windyfin
+    Gorloc Corpse` above its block's `|q 66104/2 |goto` line) is kept only when a creature takes it; then it binds the
+    block's `|q` (`bind`, bind_click_row) and the block's text row for that objective goes. Returns the outcome counts,
+    or None when a query failed (the rows stay as they are, the `drops` rows are dropped).
     """
     marked = [r for r in records if "_click_name" in r]
     counts = Counter()
     if not marked:
+        clear_pending_drops(records)
         return counts
     go_entries = {e for r in marked for e in r["_click_name"]["cands"]}
     names = {r["_click_name"]["name"].lower() for r in marked}
@@ -6738,8 +6763,10 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
     creature_ids = sorted({e for v in facts[1].values() for e in v}) if facts else []
     cspawns = world_points(db_cmd, "creature", creature_ids) if facts else None
     if facts is None or spawns is None or cspawns is None:
-        for r in marked:
-            r.pop("_click_name")
+        # A row that waited only for this pass ends as it would have without it: dropped.
+        gone = {id(r) for r in marked if r.pop("_click_name")["drops"]}
+        records[:] = [r for r in records if id(r) not in gone]
+        clear_pending_drops(records)
         return None
     flags, by_name = facts
     selectable = lambda e: not (flags.get(e, 0) & GO_FLAG_NOT_SELECTABLE)
@@ -6763,6 +6790,8 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
                 continue
         elif any(selectable(e) and within(near(spawns.get(e, ()))) for e in pend["cands"]):
             counts["selectable_object"] += 1
+            if pend.get("drops"):
+                drop.append(r)
             continue
         best = None
         for e in sorted(by_name.get(pend["name"].lower(), ())):
@@ -6780,6 +6809,10 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
                 locate_records([r], uimap_index, librover, overrides)
             if not r.get("in_vehicle") and clicknpc_boards_vehicle(best[1], vehicle_npcs):
                 r["in_vehicle"] = 1
+            if pend.get("bind"):
+                bind_click_row(r, pend["bind"], records)
+                locate_records([r], uimap_index, librover, overrides)
+                counts["bound"] += 1
             counts["spellclick_creature"] += 1
             CLICK_SPELLCLICK_ROWS.append((r["guide"], r["order"], r["raw"], best[1], round(best[0], 1)))
         elif (r["action"] == "click" and r.get("gameobject_id") and not selectable(r["gameobject_id"])
@@ -6792,9 +6825,15 @@ def resolve_click_spellclick_creatures(records, uimap_index, librover, overrides
             counts["unselectable_object"] += 1
             if not (r.get("quest_id") or r.get("npc_id")):
                 drop.append(r)
+        elif pend.get("drops"):
+            counts["unresolved_dropped"] += 1
+            drop.append(r)
     if drop:
         gone = {id(r) for r in drop}
         records[:] = [r for r in records if id(r) not in gone]
+    for r in records:
+        r.pop("_pend_dropq", None)
+        r.pop("_pend_droptext", None)
     return counts
 
 
