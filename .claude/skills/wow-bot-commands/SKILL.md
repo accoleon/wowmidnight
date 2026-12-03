@@ -36,6 +36,17 @@ Behaviour that is not obvious from the table:
   in-memory route state (`BotQuestMgr::StageAtStep`), then saves the cursor. The key defaults to the bot's
   current route. With `quest <bot> add|complete|reward|remove <questId>` (`.quest`'s sequence on a named
   online bot; `reward` also adds and completes a quest the bot lacks) it is the GM staging for a slice test.
+- `gear <bot|all> provision [tank|healer|dps] [normal|heroic|mythic|mplus <N>|raid]`
+  (`BotGearMgr::ProvisionOnCommand`) equips a whole set for the bot's spec, or for the spec the role resolves
+  to, and prints the equipped average item level. A context word generates each piece as a drop of that
+  ItemContext (`ItemBonusMgr::GetBonusListsForItem`), at the current season's upgrade track for it
+  (`mplus <N>`: the keystone level's track), and never picks a PvP item (a bonus list of type
+  `ITEM_BONUS_PVP_ITEM_LEVEL_BASE`). Without one, it is the level-band set capped by
+  `Bot.AutoGear.RoleSets.MaxQuality`. A worn piece of at least the pick's item level is kept, so a second pass
+  equips nothing; a bot a `GearChangeBlocker` holds (combat, stunned, charmed, casting, channeling) is refused
+  with the reason. `gear <bot>` alone reports what the bot carries, `gear all` the average per level band.
+- `give <bot> <itemId> [count] [context]` stores an item through `Player::StoreNewItem`, as `.additem` does; a
+  context creates it with that ItemContext's bonus lists, as a real drop.
 
 ### Stage named bots (a slice party)
 
