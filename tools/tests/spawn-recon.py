@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline test for tools/spawn-recon (item 1225): the Mythic Dungeon Tools table reader, the LittleWigs and DBM
-parsers, DB2 spell facts, the per-creature ability assembly and the gap, the Warcraft Logs client (cache, token,
+parsers (a raid's BigWigs and DBM boss modules, the EXBoss table, the journal's encounters and difficulties, raid
+discovery with no MDT entry, the raid Warcraft Logs difficulty codes), DB2 spell facts, the per-creature ability assembly and the gap, the Warcraft Logs client (cache, token,
 paging) against a fake transport, the cast-event analysis and trigger proposal, the spec merge and the SmartAI
 drafts.
 
@@ -680,6 +681,219 @@ class PageloadTest(unittest.TestCase):
         e = pl.PageError("refused", "u", "d")
         self.assertIn("--headed", e.hint)
         self.assertEqual(pl.PageError("unreachable", "u", "d").hint, "")
+
+
+BW_RAID = '''
+local mod, CL = BigWigs:NewBoss("Test Sentinels", 3004, 2874)
+if not mod then return end
+mod:RegisterEnableMob(258557, 258556) -- Breath of Test, Blood of Test
+mod:SetEncounterID(3445)
+local stasisCD = 46
+local timers = {
+	[1295397] = {  -- Restless
+		[1] = { [40] = 71 },
+		[2] = { [40] = 40 },
+	},
+}
+mod:SetAuraData({
+	{1296880, soundOnApplied = "warning", difficulty = "mythic"}, -- Shifting Protovenom
+})
+function mod:OnEncounterStart()
+	self:Bar(1284588, stasisCD, CL.count:format(1)) -- Vitriolic Stasis
+	self:Bar(1296878, 36, "x")
+end
+'''
+
+DBM_RAID = '''
+local mod	= DBM:NewMod(2874, "DBM-Raids-Test", 1, 1320)
+mod:SetCreatureID(258558, 258557)--Blood, Breath
+mod:SetEncounterID(3445)
+mod:SetZone(3004)
+mod:RegisterCombat("combat")
+local timerStasisCD = mod:NewCDCountTimer(20.5, 1284588, nil, nil, nil, 3)
+local timerProtoCD = mod:NewCDCountTimer(20.5, 1296878, nil, nil, nil, 3)--Mythic Only
+local warnSlam = mod:NewCountAnnounce(1284458, 2)
+'''
+
+EXBOSS = '''-- Auto-generated.
+local EncounterData = {
+    meta = { schema = "v2" },
+    maps = {
+        [3004] = {
+            mapID = 3004, mapName = "\xe7\x83\x88", category = "\xe5\x9b\xa2\xe6\x9c\xac",
+            bosses = {
+                [3445] = {
+                    encounterID = 3445, bossName = "x", journalEncounterID = 2874,
+                    events = {
+                        [10] = { eventID = 10, eventName = "a", spellID = 1284458, castType = "begincast",
+                                 castDuration = 1.5, channelDuration = nil, firstSeenSec = 12, cdSeriesSec = 30,
+                                 severity = 2 },
+                        [11] = { eventID = 11, eventName = "b", spellID = 1284588, castType = "channel",
+                                 castDuration = nil, channelDuration = 30, firstSeenSec = nil, cdSeriesSec = nil,
+                                 severity = 1 },
+                    },
+                },
+            },
+        },
+    },
+}
+return EncounterData
+'''
+
+
+def journal_rows():
+    def sec(i, parent, typ, spell, mask, title="s", enc=2874):
+        return {"ID": i, "JournalEncounterID": enc, "Title": title, "ParentSectionID": parent, "Type": typ,
+                "SpellID": spell, "DifficultyMask": mask}
+
+    return {"instances": [{"ID": 1320, "Name": "Test Abyss", "MapID": 3004}],
+            "encounters": [{"ID": 2874, "Name": "Test Sentinels", "JournalInstanceID": 1320,
+                            "DungeonEncounterID": 3445, "OrderIndex": 2},
+                           {"ID": 2888, "Name": "First Boss", "JournalInstanceID": 1320,
+                            "DungeonEncounterID": 3470, "OrderIndex": 1}],
+            "sections": [sec(1, 0, 1, 0, -1, "Breath of Test"), sec(2, 1, 2, 1284458, -1),
+                         sec(3, 0, 2, 1284588, -1), sec(4, 0, 1, 0, 0, "Mythic Add"),
+                         sec(5, 4, 2, 1296878, -1), sec(6, 0, 2, 1284207, 0), sec(7, 0, 2, 555, -1, enc=2888)],
+            "xdiff": [{"section": 4, "difficulty": 16}, {"section": 6, "difficulty": 15},
+                      {"section": 6, "difficulty": 16}, {"section": 6, "difficulty": 220}]}
+
+
+class RaidTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addons = Path(self.tmp.name)
+        (self.addons / "MythicDungeonTools" / "Midnight").mkdir(parents=True)
+        (self.addons / "BigWigs_TestAbyss").mkdir()
+        (self.addons / "BigWigs_TestAbyss" / "Sentinels.lua").write_text(BW_RAID)
+        (self.addons / "BigWigs_TestAbyss" / "!Options.lua").write_text("-- options")
+        (self.addons / "DBM-Raids-Test" / "TestAbyss").mkdir(parents=True)
+        (self.addons / "DBM-Raids-Test" / "TestAbyss" / "Sentinels.lua").write_text(DBM_RAID)
+        (self.addons / "EXBossData").mkdir()
+        (self.addons / "EXBossData" / "EncounterData.lua").write_text(EXBOSS)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_bigwigs_raid_module(self):
+        info = sr.parse_boss_mod(BW_RAID, "Sentinels.lua")
+        self.assertEqual((info["kind"], info["map"], info["journal"], info["encounter"]), ("bigwigs", 3004, 2874, 3445))
+        self.assertEqual(info["creatures"], [(258557, "Breath of Test"), (258556, "Blood of Test")])
+        e = sr.parse_littlewigs(BW_RAID, "Sentinels.lua")
+        bars = {(x["spell"], x["seconds"]) for x in e if x["kind"].startswith("timer:")}
+        self.assertEqual(bars, {(1284588, 46.0), (1296878, 36.0)})      # a local number resolves
+        self.assertEqual([x["difficulty"] for x in e if x["spell"] == 1296880], ["mythic"])
+        gaps = [x["note"] for x in e if x["kind"].startswith("gap:")]
+        self.assertIn("stage 1: next 71s after a 40s bar", gaps)
+        self.assertIsNone(sr.parse_boss_mod("-- not a module", "!Options.lua"))
+
+    def test_dbm_raid_module(self):
+        info = sr.parse_boss_mod(DBM_RAID, "Sentinels.lua")
+        self.assertEqual((info["kind"], info["map"], info["journal"], info["encounter"]), ("dbm", 3004, 2874, 3445))
+        self.assertEqual(info["creatures"], [(258558, "Blood"), (258557, "Breath")])
+        e = sr.parse_dbm(DBM_RAID, "Sentinels.lua")
+        diff = {x["spell"]: x["difficulty"] for x in e}
+        self.assertEqual((diff[1296878], diff[1284588]), ("mythic", None))
+
+    def test_exboss_block(self):
+        got = sr.exboss_parse(EXBOSS)[3004]["bosses"][3445]
+        self.assertEqual(got["journal"], 2874)
+        self.assertEqual([(e["spell"], e["cast_type"], e["cast_s"], e["channel_s"], e["first_s"], e["cd_s"],
+                           e["severity"]) for e in got["events"]],
+                         [(1284458, "begincast", 1.5, None, 12, 30, 2), (1284588, "channel", None, 30, None, None, 1)])
+        self.assertEqual(sr.load_exboss(self.addons, 3004)[3445]["events"][0]["spell"], 1284458)
+        self.assertEqual(sr.load_exboss(self.addons, 1), {})
+
+    def test_journal_difficulty(self):
+        raid = sr.raid_from_rows(journal_rows(), 3004)
+        self.assertEqual([e["id"] for e in raid["encounters"]], [3470, 3445])       # journal order
+        sp = raid["encounters"][1]["spells"]
+        self.assertEqual(sp[1284458]["label"], "all")
+        self.assertEqual(sp[1296878]["label"], "Mythic only")                      # limited by its parent section
+        self.assertEqual(sp[1296878]["creature_section"], "Mythic Add")
+        self.assertEqual(sp[1284207]["label"], "Heroic/Mythic")                    # id 220 is no raid difficulty
+        self.assertEqual(sp[1284458]["creature_section"], "Breath of Test")
+        self.assertIsNone(sr.raid_from_rows({"instances": [], "encounters": [], "sections": [], "xdiff": []}, 1))
+
+    def test_discovery_without_mdt(self):
+        with self.assertRaises(sr.ReconError):
+            sr.find_mdt(self.addons, "Test Abyss")
+        raid = sr.discover_raid(self.addons, None, 3004, rows=journal_rows())
+        enc = {e["id"]: e for e in raid["encounters"]}[3445]
+        self.assertEqual([(c["id"], c["kinds"]) for c in enc["creatures"]],
+                         [(258558, ["dbm"]), (258557, ["dbm", "bigwigs"]), (258556, ["bigwigs"])])
+        self.assertEqual({e["source"] for e in enc["entries"]}, {"bigwigs", "dbm"})
+        narrowed = sr.discover_raid(self.addons, None, 3004, encounter=3445, rows=journal_rows())
+        self.assertEqual([e["id"] for e in narrowed["encounters"]], [3445])
+        with self.assertRaisesRegex(sr.ReconError, "no encounter 1"):
+            sr.discover_raid(self.addons, None, 3004, encounter=1, rows=journal_rows())
+
+    def test_mismatch_and_assemble(self):
+        raid = sr.discover_raid(self.addons, None, 3004, encounter=3445, rows=journal_rows())
+        tsv = ("entry\tname\tAIName\tScriptName\tss_id\tevent_type\taction_type\taction_param1\tspawns\n"
+               "258556\tHousehold Attendant\tNULL\t\tNULL\tNULL\tNULL\tNULL\t14\n"
+               "258557\tBreath of Test\tNULL\t\tNULL\tNULL\tNULL\tNULL\t1\n"
+               "258558\tBlood of Test\tNULL\t\tNULL\tNULL\tNULL\tNULL\t0\n")
+        world = sr.parse_world(tsv)
+        self.assertEqual(world[258556]["spawns"], 14)
+        text = "\n".join(sr.raid_mismatches(raid, world, 3004))
+        self.assertIn("only BigWigs: 258556; only DBM: 258558", text)
+        self.assertIn("BigWigs names creature 258556 'Blood of Test'; our DB has 'Household Attendant' with 14 spawns",
+                      text)
+        self.assertIn("creature 258558 'Blood of Test' has no spawn on map 3004", text)
+        self.assertNotIn("258557 'Breath of Test'", text)
+        d = sr.raid_dungeon(raid, world)
+        entries = raid["encounters"][0]["entries"]
+        lw = [e for e in entries if e["source"] == "bigwigs"]
+        dbm = [e for e in entries if e["source"] == "dbm"]
+        cs = {c["id"]: c for c in sr.assemble(d, lw, dbm, {})}
+        slam = {a["spell"]: a for a in cs[258557]["abilities"]}[1284458]       # the Breath section's spell
+        self.assertEqual(slam["sources"], ["journal", "exboss", "dbm"])
+        self.assertEqual(slam["exboss"][0]["cd_s"], 30)
+        stasis = {a["spell"]: a for a in cs[258558]["abilities"]}[1284588]     # no creature section: the first one
+        self.assertIn("littlewigs Bar 46s", stasis["addon_timers"])
+        self.assertEqual(stasis["journal"]["label"], "all")
+        proto = {a["spell"]: a for a in cs[258558]["abilities"]}[1296878]
+        self.assertEqual(proto["journal"]["label"], "Mythic only")
+        self.assertEqual(proto["addon_difficulty"], ["mythic"])
+        self.assertEqual(cs[258558]["encounter"], 3445)
+        sources = sr.sources_report(list(cs.values()), world)
+        self.assertIn("Mythic only", sources)
+        self.assertIn("channel 30s", sources)
+
+    def test_difficulty_by_instance_type(self):
+        self.assertEqual([sr.wcl_difficulty(True, d) for d in ("lfr", "normal", "heroic", "mythic")],
+                         [(1,), (3,), (4,), (5,)])
+        self.assertEqual([sr.game_difficulty(True, d) for d in ("lfr", "normal", "heroic", "mythic")],
+                         ["17", "14", "15", "16"])
+        self.assertEqual(sr.wcl_difficulty(False, "normal"), (1,))           # a dungeon keeps its codes
+        self.assertEqual(sr.game_difficulty(False, "mythic+"), "8")
+        with self.assertRaisesRegex(sr.ReconError, "lfr does not exist for a dungeon"):
+            sr.wcl_difficulty(False, "lfr")
+        with self.assertRaisesRegex(sr.ReconError, "mythic\\+ does not exist for a raid"):
+            sr.game_difficulty(True, "mythic+")
+
+    def test_raid_kills_and_fight_start(self):
+        ranks = {"worldData": {"encounter": {"fightRankings": {"rankings": [
+            {"report": {"code": c, "fightID": i}} for i, c in enumerate("AABCDEFGH", 1)]}}}}
+        t = FakeTransport([("fightRankings(difficulty: 3, page: 1)", ranks)])
+        env = Path(self.tmp.name) / "wcl.env"
+        env.write_text("WCL_ID=a\nWCL_SECRET=b\n")
+        w = sr.Wcl(Path(self.tmp.name) / "cache", env_file=env, transport=t)
+        self.assertEqual(len(sr.wcl_raid_kills(w, 3470, 3, 20)), 8)                # distinct reports only
+        picks = sr.wcl_raid_kills(w, 3470, 3, 3)
+        self.assertEqual(len(picks), 3)
+        self.assertEqual(len({c for c, _ in picks}), 3)
+        rep = fake_report()
+        for f in rep["meta"]["fights"]:
+            f["startTime"] = 1000
+        by_unit = {a["unit"]: a for a in sr.cast_attempts(rep, from_fight=True)}
+        plain = {a["unit"]: a for a in sr.cast_attempts(rep)}
+        self.assertEqual(set(by_unit), set(plain))
+        for u, a in by_unit.items():
+            self.assertEqual(a["t"], a["ts"] - 1000)                               # from the fight's start
+        raid_stats = sr.summarize(list(by_unit.values()))
+        st = dict(raid_stats[0], encounter=3470)
+        self.assertIn("3470", sr.timing_report([st], {}, "normal"))
 
 
 if __name__ == "__main__":

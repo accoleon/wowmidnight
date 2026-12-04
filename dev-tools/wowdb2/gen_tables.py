@@ -59,7 +59,8 @@ STORE_RE = re.compile(r'"([A-Za-z0-9_]+)\.db2"\s*,\s*&(\w+)::Instance')
 # Their layout is still transcribed from <Name>Meta; Spell's columns have no
 # names anywhere in this fork, so they are positional `FieldN`.
 EXTRA_FILES = ["Spell", "AssistedCombat", "AssistedCombatStep",
-               "JournalInstanceEntrance", "JournalInstanceQueueLoc", "AreaPOI"]
+               "JournalInstanceEntrance", "JournalInstanceQueueLoc", "AreaPOI",
+               "JournalSectionXDifficulty"]
 
 FIELD_RE = re.compile(
     r"\{\s*\.Type\s*=\s*(FT_\w+)\s*,\s*\.ArraySize\s*=\s*(\d+)\s*,\s*\.IsSigned\s*=\s*(true|false)\s*\}")
