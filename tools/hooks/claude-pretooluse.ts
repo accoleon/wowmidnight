@@ -92,7 +92,8 @@ export function lastAcceptanceOf(item: number, root: string): string | undefined
     const p = spawnSync(join(root, "tools/roadmap/roadmap"), ["run", "status", String(item), "--json"], { encoding: "utf8", timeout: 10_000 });
     if (p.status !== 0) return undefined;
     const v = JSON.parse(p.stdout).last_acceptance;
-    return typeof v === "string" ? v : undefined;
+    const acceptance = typeof v === "string" ? v : v?.acceptance;
+    return typeof acceptance === "string" ? acceptance : undefined;
   } catch {
     return undefined;
   }
