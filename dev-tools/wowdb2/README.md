@@ -60,7 +60,8 @@ a layout for each table whose file is extracted. Metadata names differ —
 `LFGDungeons.db2` is `LfgDungeonsLoadInfo` / `LfgDungeonsMeta`, `Achievement_Category.db2` is
 `AchievementCategoryMeta` — never infer one from the other. Files the core does not load through
 a store go in `EXTRA_FILES`: `Spell` (metadata, no `DB2LoadInfo`, columns positional `FieldN`),
-`AssistedCombat`, `AssistedCombatStep` (the rotation compiler's input, not the core's).
+`AssistedCombat`, `AssistedCombatStep` (the rotation compiler's input, not the core's). `JournalSectionXDifficulty` (a section's difficulty rows,
+columns positional: `Field2` is the DifficultyID, the parent id is the section) is read by tools/spawn-recon.
 
 ## Where layouts come from
 

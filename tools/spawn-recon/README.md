@@ -1,7 +1,8 @@
 # spawn-recon
 
-Creature behavior for a dungeon with no sniff: which abilities each creature casts, when, on whom and under what
-condition. Ability lists come from Mythic Dungeon Tools, LittleWigs and DBM; spell facts from the client DB2;
+Creature behavior for a dungeon or raid with no sniff: which abilities each creature casts, when, on whom and under
+what condition. Ability lists come from Mythic Dungeon Tools (a dungeon), the DB2 journal (a raid), EXBoss, LittleWigs
+and BigWigs, and DBM; spell facts from the client DB2;
 timings from Warcraft Logs cast events over many real fights; the gap from our world DB. A commentated run
 (`tools/video-recon` speech) and guide pages give notes and the expected player response, never timings. The tool
 reads; it writes only its caches and the files under `--out`. The workflow is the wow-spawn-recon skill.
@@ -15,6 +16,11 @@ $T spec     DenOfNalorakk --map 2825 [--difficulty normal] [--target live] \
             [--video-speech build/video-recon/<name>/speech.json] [--guide URL]... [--guide-html FILE]... \
             [--guide-refresh] [--guide-comments] [--headed] [--browser]
 $T drafts   --out build/spawn-recon/den-of-nalorakk                            # smart_scripts.sql, skipped.sql
+
+# a raid (a map Mythic Dungeon Tools does not list; the instance comes from the journal by map id)
+$T sources  "The Venomous Abyss" --map 3004 --encounter 3470 [--target live | --world-tsv FILE]
+$T logs     "The Venomous Abyss" --map 3004 --difficulty normal --reports 4 --encounter 3470
+$T spec     "The Venomous Abyss" --map 3004 --difficulty normal [--encounter 3470]
 ```
 
 `<dungeon>` is the Mythic Dungeon Tools file stem or englishName (case and punctuation ignored). `--out` defaults
@@ -22,7 +28,8 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 
 | option | meaning |
 |---|---|
-| `--addons DIR` | the client `Interface/AddOns` (MythicDungeonTools, LittleWigs, DBM-Party-Midnight) |
+| `--addons DIR` | the client `Interface/AddOns` (MythicDungeonTools, LittleWigs, DBM-Party-Midnight; a raid: `BigWigs_<Raid>`, `DBM-Raids-*`; EXBossData) |
+| `--encounter ID` | a raid: only this DungeonEncounterID (3470 Nek'zali, 3445 Entombed Sentinels); `sources`, `logs`, `spec` |
 | `--dbc DIR` | DB2 directory (default `data/dbc/enUS` of the checkout that has it) |
 | `--world-tsv FILE` / `--target T` | our world DB: a TSV with the header `entry name AIName ScriptName ss_id event_type action_type action_param1` (`creature_template` LEFT JOIN `smart_scripts` source_type 0; `NULL` for no row), or the same `SELECT` through `tools/observe/observe T db --database world` |
 | `--wowhead` | load uncached Wowhead NPC pages (see Loading pages; paced 1.5 s) into the shared page cache `$RUNTIME_ROOT/cache/wowhead`; without it only cached pages are read. Their abilities list is a source column, nothing more |
@@ -30,11 +37,43 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 | `--browser` | `sources`/`spec`, debug: skip the plain fetch and load every page in Firefox |
 | `--guide-refresh` | `spec`: load the `--guide` pages again, replacing their cache entries |
 | `--guide-comments` | `spec`: also read a guide's comment tabs (skipped by default) |
-| `--difficulty` | `normal`, `heroic`, `mythic`, `mythic+`: `logs` pulls that difficulty's fights; `spec` takes timings from that difficulty's `logs-<difficulty>.json` only |
-| `--reports K` | `logs`: runs to analyse (default 20) |
+| `--difficulty` | `normal`, `heroic`, `mythic`, `mythic+` (a dungeon), `lfr`, `normal`, `heroic`, `mythic` (a raid): `logs` pulls that difficulty's fights; `spec` takes timings from that difficulty's `logs-<difficulty>.json` only |
+| `--reports K` | `logs`: runs to analyse (default 20); a raid: kills per encounter |
 | `--scan-pages P` | `logs` below Mythic+: pages of 50 recent reports of the dungeon's Warcraft Logs zone to scan (about 50 points a page) |
 | `--offline` / `--refresh` | `logs`: read only the cache / query the listings and rankings again (events stay cached) |
 | `--min-n N` | `spec`: casts for confidence `medium`; `drafts`: casts a confirmed, unedited ability needs (default the spec's, 5) |
+
+## Raids
+
+A map Mythic Dungeon Tools does not list is a raid when the DB2 journal has an instance with that `MapID`
+(`JournalInstance`, its `JournalEncounter` rows in journal order with their `DungeonEncounterID`). `<dungeon>` is
+then only a label: the journal's name is used. There is no MDT list, so no trash: only the creatures the boss modules
+name for an encounter are read.
+
+- **Creatures**: per module, BigWigs `mod:RegisterEnableMob(...)` (the comment's names, by position) and DBM
+  `mod:SetCreatureID(...)`; a module joins its encounter by `mod:SetEncounterID` (else the journal encounter id in
+  `BigWigs:NewBoss(name, map, journal id)` / `DBM:NewMod(journal id, ...)`). DBM's ids come first. `sources` prints
+  each encounter's creatures with the module kinds that name them, then the mismatches: where BigWigs and DBM name
+  different ids, and, with `--world-tsv` / `--target`, a creature that is not in `creature_template`, whose name
+  differs from the module's, or that has no spawn on the map. The raid world query adds a `spawns` column (a TSV may
+  carry it too: the `creature` rows of the entry on the map).
+- **Abilities** (every source is a column of `sources`): the journal's `JournalEncounterSection` spells (`journal`:
+  the difficulties from `DifficultyMask`, -1 = every difficulty, 0 = the `JournalSectionXDifficulty` rows, limited by
+  the parent sections; shown as `Mythic only`, `Heroic/Mythic`, `all`); EXBoss `EncounterData.lua`
+  (`[map].bosses[DungeonEncounterID].events`: castType, cast / channel duration, first-seen and cooldown seconds,
+  severity; names are Chinese, so the name comes from DB2 `SpellName`; also a column for a dungeon whose boss the
+  journal name joins); BigWigs `BigWigs_<Raid>/<Boss>.lua` (aura options with `difficulty = "mythic"`, `Bar` /
+  `CDBar` calls with a number or a local number, the `local timers = { [spell] = { [stage] = { [bar seconds] = next
+  bar seconds } } }` gap tables); DBM `DBM-Raids-*/<Raid>/<Boss>.lua` (timers, a `--Mythic Only` comment). A
+  module's spell goes to the creature of the journal section it falls under, else the encounter's first creature.
+- **logs**: Warcraft Logs raid difficulty codes are 1 LFR, 3 Normal, 4 Heroic, 5 Mythic (game ids 17 / 14 / 15 / 16;
+  `--difficulty lfr` exists only for a raid, `mythic+` only for a dungeon). The encounter id is the
+  DungeonEncounterID. Kills come from `worldData.encounter(id) { fightRankings(difficulty: D, page: 1) }`: one fight
+  per report, spread evenly over the first page (the fastest kills first), `--reports K` of them per encounter. Times
+  are seconds from the fight's start; health % at the cast stays. `logs-<difficulty>.json` keeps one block per
+  encounter (a run of one encounter keeps the others) and every stats row names its `encounter`.
+- **spec / drafts**: `spec` works as for a dungeon (`--encounter` narrows it). A raid boss is a C++ script, so
+  `drafts` writes no SmartAI row: every ability goes to `skipped.sql`, the spec is the reference.
 
 ## Loading pages
 
@@ -135,7 +174,8 @@ rows first. The comment names the creature, event, spell, n and sources.
 
 ## Tests
 
-`python3 tools/tests/spawn-recon.py`: the MDT table reader, the LittleWigs/DBM parsers, DB2 facts on rows, the
+`python3 tools/tests/spawn-recon.py`: the MDT table reader, the LittleWigs/DBM parsers, a raid's BigWigs/DBM modules,
+EXBoss block, journal difficulties, raid discovery with no MDT entry and raid Warcraft Logs difficulty codes, DB2 facts on rows, the
 assembly and gap, the Warcraft Logs client against a fake transport (cache, one token, the secret never cached,
 rankings, the report scan, paging), the cast analysis and trigger proposal, the spec merge, the notes matcher
 (a sectioned tabbed guide included), the guide and Wowhead caches against a fake page loader, the loader's

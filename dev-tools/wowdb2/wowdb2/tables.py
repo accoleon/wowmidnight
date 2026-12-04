@@ -4522,6 +4522,23 @@ TABLES = {
             Field(5, "Field9", "INT", 1, True, False, ("Field9",)),
         ),
     ),
+    "JournalSectionXDifficulty": Table(
+        name="JournalSectionXDifficulty",
+        file_data_id=1121900,
+        index_field=-1,
+        index_name="ID",
+        parent_index_field=1,
+        parent_name="Field3",
+        field_count=2,
+        file_field_count=1,
+        layout_hash=0x9A12141A,
+        names_from="positional",
+        loadinfo="",
+        fields=(
+            Field(0, "Field2", "SHORT", 1, True, True, ("Field2",)),
+            Field(1, "Field3", "INT", 1, True, False, ("Field3",)),
+        ),
+    ),
     "JournalTier": Table(
         name="JournalTier",
         file_data_id=1349056,
