@@ -10,6 +10,8 @@ out_of_melee_rotation 0
 include _shared/recovery.dsl
 include _shared/leaving_shaman.dsl
 
+# 8004 Healing Surge: the self-heal at low health, standing still (it has a cast time); ahead of the damage rules.
+when knows(8004) and self_level >= 4 and ready(8004) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8004 self
 # step 0: 73899 Primal Strike
 when knows(73899) and self_level >= 2 and ready(73899) and in_combat and not own_aura_up(73899) and not weapon_imbued(73899) and not poison_class_up(73899) and not heal_not_needed(73899) and not dot_still_running(73899) -> cast 73899
 # step 1: 188196 Lightning Bolt

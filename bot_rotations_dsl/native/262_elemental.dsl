@@ -10,6 +10,8 @@ out_of_melee_rotation 0
 include _shared/recovery.dsl
 include _shared/leaving_shaman.dsl
 
+# 8004 Healing Surge: the self-heal at low health, standing still (it has a cast time); ahead of the damage rules.
+when knows(8004) and self_level >= 4 and ready(8004) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8004 self
 # step 0: 57994 Wind Shear
 when knows(57994) and self_level >= 12 and ready(57994) and victim and in_combat and interruptible_caster -> cast 57994 victim
 # step 1: 108271 Astral Shift
