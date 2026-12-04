@@ -42,7 +42,7 @@ export function commentOfLine(line, lang, inBlock = false) {
     const c = line[i];
     if (c === '"' || (c === "'" && !(lang === "cpp" && i > 0 && /[A-Za-z0-9_]/.test(line[i - 1])))) {
       i++;
-      while (i < n && line[i] !== c) i += line[i] === "\\" && lang === "cpp" ? 2 : 1;
+      while (i < n && line[i] !== c) i += line[i] === "\\" ? 2 : 1;
       i++;
       continue;
     }

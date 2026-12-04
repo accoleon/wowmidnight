@@ -53,6 +53,8 @@ for (const l of BAD_CPP) ok(codeCommentMarkers(l, "cpp").length > 0, `selftest: 
 for (const l of GOOD_CPP) ok(codeCommentMarkers(l, "cpp").length === 0, `selftest: cpp clean ${JSON.stringify(l)}`);
 ok(codeCommentMarkers("/* a\n * item 1143\n */\nint item1143;", "cpp").join() === "item 1143", "selftest: a block comment body is read across lines");
 ok(codeCommentMarkers("-- run 12 data\nSELECT '-- item 12';\nINSERT INTO t VALUES ('i1034'); -- 2026-10-13", "sql").join() === "run 12,2026-10-13", "selftest: sql -- comments only");
+ok(codeCommentMarkers("INSERT INTO t VALUES ('a\\'s b', '-- item 471');", "sql").length === 0, "selftest: sql backslash-escaped quote keeps the string open");
+ok(codeCommentMarkers("INSERT INTO t VALUES ('a\\'s b', 'x'); -- item 471", "sql").join() === "item 471", "selftest: sql comment after a backslash-escaped string is found");
 
 // The diff reader and the integration blocker, against a throwaway repository.
 const scratch = mkdtempSync(join(tmpdir(), "code-comment-markers-"));
