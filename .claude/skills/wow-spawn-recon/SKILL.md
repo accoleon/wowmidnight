@@ -13,7 +13,7 @@ how sure it is.
 |---|---|
 | Warcraft Logs v2 (`~/.config/wcl.env`, never printed) | cast events per creature over many fights: first-cast delay, repeat interval, target (tank/random/self/ally), health % at cast, interrupted share |
 | LittleWigs / BigWigs, DBM (client AddOns) | ability -> creature, mechanic, dispel, environmental cycles, gossip and widget ids |
-| Mythic Dungeon Tools | each creature's spell ids, interruptible |
+| Ability lists | a dungeon from Mythic Dungeon Tools, LittleWigs and DBM-Party; a raid (a map Mythic Dungeon Tools does not list; boss-encounter creatures only, no trash) from the client journal (`JournalEncounterSection`, with its difficulty), the boss modules (`BigWigs_<Raid>`, `DBM-Raids-*`: creature ids, bars, gap timers) and EXBoss `EncounterData.lua` (also a column for dungeon bosses); spell facts from DB2 |
 | DB2 (`dev-tools/wowdb2`) | cast time, cooldown, range, targets, effects, mechanic |
 | Wowhead, guides (Icy Veins, Maxroll, Method, wow.gg) - loaded per Loading pages | ability text, player responses, priorities - notes only |
 | `wow-video-recon` | yells, emotes, cast bars seen - cross-check |
@@ -39,6 +39,13 @@ $T spec <dungeon> --map N --out build/spawn-recon/<name>
                                             # behavior spec (json + md)
 $T drafts --out build/spawn-recon/<name>    # smart_scripts.sql + skipped.sql
 ```
+
+`sources <dungeon-or-raid> --map M [--encounter DungeonEncounterID]` prints the abilities per source with the
+journal difficulty (`Mythic only`) and, for a raid, each encounter's creatures with the mismatches between BigWigs,
+DBM and our world DB (`--target` / `--world-tsv`). `logs ... --difficulty lfr|normal|heroic|mythic [--encounter ID]
+--reports K` reads K kills per raid encounter from Warcraft Logs (raid codes 1/3/4/5), timed from the fight start;
+`mythic+` is a dungeon difficulty and `lfr` a raid one. `drafts` writes no SmartAI for a raid: a raid boss is a C++
+script and the spec is its reference.
 
 ## The behavior spec
 
