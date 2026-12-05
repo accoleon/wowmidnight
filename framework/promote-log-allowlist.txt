@@ -62,3 +62,7 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # force-casts 88444, a server-only spell no client build or public database carries (absent from the 12.x and Cataclysm
 # client data); effect 0 (Physical damage) still lands. The core cannot carry 88444 without inventing it.
 ^Spell::EffectForceCast of spell 88445: triggering unknown spell id 88444\.$
+# Added 2026-12-04 (item 1448 promote watch). Jar of Fireflies 193918 (quest 66830 Hornswoggled!): spell 375855's
+# only effect is TRIGGER_MISSILE to 375831, which the 12.x client data does not carry; the frogs' gossip hello gives
+# the credit, so the missing missile changes nothing a player or bot needs.
+^Spell::EffectTriggerMissileSpell spell 375855 tried to trigger unknown spell 375831\.$
