@@ -1,0 +1,915 @@
+{
+ "video": {
+  "url": "https://www.youtube.com/watch?v=VE5KyPRIoFY",
+  "file": "venomous-abyss-normal-VE5KyPRIoFY.mp4",
+  "sha256": "e8cdae74f82dc448c209f79c230bf766470e3801c25e880ade80cd45c60a2b40",
+  "duration_s": 6059.2,
+  "difficulty": "Normal (14)",
+  "map": 3004
+ },
+ "kill_order": [
+  "Nek'zali the Soulcoiler",
+  "Entombed Sentinels",
+  "Vashnik the Malignant",
+  "The Lost Explorers",
+  "Sszorak",
+  "The Twin Fangs",
+  "The Coiled Altar",
+  "Ula'tek"
+ ],
+ "fights": [
+  {
+   "encounter": "Nek'zali the Soulcoiler",
+   "dungeon_encounter": 3470,
+   "subzone": "The Soulcoil Well",
+   "boss_spawn": [
+    206,
+    0,
+    522
+   ],
+   "pull": "0:03:28",
+   "kill": "0:10:07",
+   "duration_s": 399,
+   "stages": [
+    {
+     "t": "+0:00",
+     "what": "Stage One, Nek'zali alone"
+    },
+    {
+     "t": "+0:31",
+     "what": "Restless/Enraged Amani raised (yells 310495, 312996 'Come now, you guard-dogs' +1:04)"
+    },
+    {
+     "t": "+2:45",
+     "what": "Intermission: two Echo of Jawae replace Nek'zali in the boss frames (yell 313232 'You think you will face only one of me?')"
+    },
+    {
+     "t": "+4:30",
+     "what": "Intermission ends, Nek'zali back in the boss frames"
+    },
+    {
+     "t": "+4:53",
+     "what": "Stage Two yell 312997 'Dey made me de last coil...'"
+    },
+    {
+     "t": "+6:39",
+     "what": "kill (0% at 0:10:07)"
+    }
+   ]
+  },
+  {
+   "encounter": "Entombed Sentinels",
+   "dungeon_encounter": 3445,
+   "subzone": "The Venomducts",
+   "boss_spawn": [
+    707,
+    -343,
+    458
+   ],
+   "pull": "0:17:11",
+   "kill": "0:24:47",
+   "duration_s": 456,
+   "stages": [
+    {
+     "t": "+0:00",
+     "what": "Blood of Ula'tek and Breath of Ula'tek both in the boss frames for the whole fight"
+    },
+    {
+     "t": "+0:28",
+     "what": "yell 312387 'Trespassers must die.'"
+    },
+    {
+     "t": "+1:24",
+     "what": "yells 312401/312399/312400 (bloodvenom), 313680 +1:59"
+    },
+    {
+     "t": "+7:36",
+     "what": "kill"
+    }
+   ]
+  },
+  {
+   "encounter": "Vashnik the Malignant",
+   "dungeon_encounter": 3455,
+   "subzone": "The Chamber of Virulence",
+   "boss_spawn": [
+    437,
+    -299,
+    558
+   ],
+   "pull": "0:31:00",
+   "kill": "0:36:20",
+   "duration_s": 320,
+   "stages": [
+    {
+     "t": "-0:44",
+     "what": "pre-pull RP 312975, 314047 on entering The Chamber of Virulence"
+    },
+    {
+     "t": "+0:17",
+     "what": "314378 'Let the experimentation... begin!'"
+    },
+    {
+     "t": "+0:20",
+     "what": "312578, 312569, 312576 (+0:29)"
+    },
+    {
+     "t": "+2:23",
+     "what": "312570 'The shroud falls.'"
+    },
+    {
+     "t": "+3:29",
+     "what": "312559 'Dash of darkness.'"
+    },
+    {
+     "t": "+5:20",
+     "what": "kill"
+    }
+   ]
+  },
+  {
+   "encounter": "The Lost Explorers",
+   "dungeon_encounter": 3497,
+   "subzone": "Mor'zahi's Tomb",
+   "boss_spawn": [
+    698,
+    463,
+    452
+   ],
+   "pull": "0:45:04",
+   "kill": "0:50:57",
+   "duration_s": 353,
+   "stages": [
+    {
+     "t": "-1:40",
+     "what": "RP: First Mate Nama 312977 'We've almost got it open...' (0:43:24)"
+    },
+    {
+     "t": "-0:52",
+     "what": "Mor'zahi freed 312978, possesses an explorer (312979, 312980, 313292)"
+    },
+    {
+     "t": "+0:07",
+     "what": "Mor'zahi 313269 'You can't stand against me.'"
+    },
+    {
+     "t": "+1:04",
+     "what": "Trader Gebbo commanded: 313345, 313351"
+    },
+    {
+     "t": "+5:31",
+     "what": "end RP 314062, 314063, 313354"
+    },
+    {
+     "t": "+5:53",
+     "what": "kill"
+    }
+   ]
+  },
+  {
+   "encounter": "Sszorak",
+   "dungeon_encounter": 3420,
+   "subzone": "Altar of the Six Winds",
+   "boss_spawn": [
+    389,
+    406,
+    528
+   ],
+   "pull": "1:02:03",
+   "kill": "1:10:03",
+   "duration_s": 480,
+   "stages": [
+    {
+     "t": "-0:41",
+     "what": "312981 'Gorge. Feast! Must eat!' on approach"
+    },
+    {
+     "t": "+8:00",
+     "what": "kill; the raid wiped on trash first (Frightmaw pack, 0:58:48) and walked back"
+    }
+   ]
+  },
+  {
+   "encounter": "The Twin Fangs",
+   "dungeon_encounter": 3421,
+   "subzone": "Pit of Fangs",
+   "boss_spawn": [
+    707,
+    0,
+    465
+   ],
+   "pull": "1:12:22",
+   "kill": "1:19:26",
+   "duration_s": 424,
+   "stages": [
+    {
+     "t": "-0:20",
+     "what": "Zul'jarra 312360 'De venom has stopped. De path to Ula'tek is open!' then 312361 (door still closed)"
+    },
+    {
+     "t": "+0:00",
+     "what": "Vexhul and Ithraz both up for the whole fight"
+    },
+    {
+     "t": "+0:45",
+     "what": "Spawn of Vexhul in the boss frames, again at +2:05, +3:50, +6:55"
+    },
+    {
+     "t": "+7:04",
+     "what": "kill"
+    }
+   ]
+  },
+  {
+   "encounter": "The Coiled Altar",
+   "dungeon_encounter": 3429,
+   "subzone": "The Coiled Altar",
+   "boss_spawn": [
+    1156,
+    0,
+    448
+   ],
+   "pull": "1:23:32",
+   "kill": "1:29:10",
+   "duration_s": 338,
+   "stages": [
+    {
+     "t": "-1:22",
+     "what": "RP: Hex Lord Malacrass 312966, Zul'jarra 312366, Zul'jan 313030, Malacrass 312967"
+    },
+    {
+     "t": "+0:00",
+     "what": "Stage One: Zul'jan alone (313040 +0:24, 313043 +0:57)"
+    },
+    {
+     "t": "+1:20",
+     "what": "Stage Two: Hex Lord Malacrass joins the boss frames (313066 +1:21); Zul'jan stays up"
+    },
+    {
+     "t": "+3:15",
+     "what": "313118 'Enough. Your body will serve me now.' (Malacrass takes Zul'jan); 313060 Zul'jan 'It hurts!' +3:51"
+    },
+    {
+     "t": "+4:05",
+     "what": "boss frames drop for ~10 s"
+    },
+    {
+     "t": "+5:38",
+     "what": "kill; post-fight RP 312368/312367 (Zul'jan dies)"
+    }
+   ]
+  },
+  {
+   "encounter": "Ula'tek",
+   "dungeon_encounter": 3492,
+   "subzone": "The Tomb of Ula'tek",
+   "boss_spawn": [
+    1627,
+    1,
+    386
+   ],
+   "pull": "1:31:14",
+   "kill": "1:38:28",
+   "duration_s": 434,
+   "stages": [
+    {
+     "t": "-1:18",
+     "what": "RP: Orweyna 313940, 312369, 313949, 314054 (voiced)"
+    },
+    {
+     "t": "+0:10",
+     "what": "Stage One: Ula'tek + Gore Rattle in the boss frames"
+    },
+    {
+     "t": "+2:10",
+     "what": "Gore Rattle gone, Ula'tek alone"
+    },
+    {
+     "t": "+2:49",
+     "what": "Doomscale Warden adds (to +3:35)"
+    },
+    {
+     "t": "+7:14",
+     "what": "kill; cutscene 1:38:40-1:40:50"
+    }
+   ]
+  }
+ ],
+ "trash": [
+  {
+   "section": "entry corridor (portal hall -> Soulcoil Well)",
+   "video": "0:00:00-0:03:28",
+   "subzones": [
+    "The Venomous Abyss",
+    "The Soulcoil Well"
+   ],
+   "mobs": [
+    "Venomfang Juggernaut",
+    "Venomfang Assassin",
+    "Venomfang Seer"
+   ],
+   "db_packs": [
+    "P01 (61,0) 2 Juggernaut",
+    "P02 (109,0) 4 Assassin + 2 Seer",
+    "P03 (167,0) 4 Juggernaut"
+   ]
+  },
+  {
+   "section": "walking 1: Soulcoil Well -> Pit of Fangs -> south wing",
+   "video": "0:10:07-0:17:11",
+   "subzones": [
+    "The Venomous Abyss",
+    "Pit of Fangs",
+    "The Vile Crypt",
+    "The Venomducts"
+   ],
+   "mobs": [
+    "Venomfang Seer",
+    "Venomfang Juggernaut",
+    "Venomfang Assassin",
+    "Writhing Behemoth (0:11:16)",
+    "Gorefang the Reaver (0:11:17, named)",
+    "Hatchling of Vexhul",
+    "Venomfang Infuser",
+    "Venomfang Acolyte",
+    "Noxiss Venomcrest (0:14:51, named)",
+    "Venomfang Tracker (0:15:54)"
+   ],
+   "db_packs": [
+    "P06 (296,0) 2 Juggernaut + 2 Seer",
+    "P09 (350,24) Writhing Behemoth",
+    "P12 (366,0)",
+    "P21 (409,0) Gorefang the Reaver",
+    "P35/36/44-48/50/51 Pit of Fangs Hatchlings of Vexhul + Infusers",
+    "P45/P46 (613,+-40) Seer+Juggernaut",
+    "P57 (693,-136) 3 Assassin 2 Juggernaut Acolyte",
+    "P65 (715,-177) Noxiss Venomcrest pack",
+    "P67-P73 Acolytes, P73 (776,-254) 9-mob pack"
+   ]
+  },
+  {
+   "section": "walking 2: Venomducts -> Halls of the Malignant -> Chamber of Virulence",
+   "video": "0:24:47-0:31:00",
+   "subzones": [
+    "The Venomducts",
+    "Halls of the Malignant",
+    "The Chamber of Virulence"
+   ],
+   "mobs": [
+    "Venomfang Seer",
+    "Venomfang Venomcaller",
+    "Venomfang Infuser",
+    "Corrosive Venom",
+    "Writhing Behemoth",
+    "Thunderous Amazard",
+    "Venomfang Tracker",
+    "Shriekcoil (0:29:49, named)"
+   ],
+   "db_packs": [
+    "P49 (655,-468) 4 Assassin + Seer",
+    "P39/P33/P26 7-mob Seer/Juggernaut/Infuser packs",
+    "P34 (548,-464) Venomfang Venomcaller",
+    "P31/P32 (500-519,-500) Writhing Behemoths + Thunderous Amazard",
+    "P28 (465,-524) Corrosive Venom",
+    "P14 (379,-399) Shriekcoil with Corrosive Venom P07/P11/P13/P19"
+   ]
+  },
+  {
+   "section": "walking 3: Chamber of Virulence -> Pit of Fangs -> Crypt of the Soulcoilers -> Mor'zahi's Tomb",
+   "video": "0:36:20-0:45:04",
+   "subzones": [
+    "Pit of Fangs",
+    "Crypt of the Soulcoilers",
+    "Mor'zahi's Tomb"
+   ],
+   "mobs": [
+    "Hatchling of Vexhul",
+    "Venomfang Seer",
+    "Soulcoiler Revenant",
+    "Vigilant Protector",
+    "Soulcoiler Defender",
+    "Soulcoiler Oracle"
+   ],
+   "db_packs": [
+    "P60 (700,223) 19 mobs: 12 Oracle 4 Defender 2 Revenant 1 Protector",
+    "P53/P55/P63/P64 single Revenants (683-714,176-270)",
+    "P59 (698,309) 2 Vigilant Protector"
+   ],
+   "notes": "0:38:20 Zul'jarra 312359 'De serpent's eye is no longer glowin'!' in Pit of Fangs after the south wing (Sentinels + Vashnik)"
+  },
+  {
+   "section": "walking 4: Mor'zahi's Tomb -> Pit of Fangs -> Serpent Warren -> Altar of the Six Winds",
+   "video": "0:50:57-1:02:03",
+   "subzones": [
+    "Crypt of the Soulcoilers",
+    "Pit of Fangs",
+    "Mor'zahi's Tomb",
+    "The Serpent Warren",
+    "Altar of the Six Winds"
+   ],
+   "mobs": [
+    "Venomfang Infuser",
+    "Hatchling of Vexhul",
+    "Venomfang Seer",
+    "Thunderous Amazard (0:55:06)",
+    "Ravenous Hatchling",
+    "Venomous Skyfiend (0:56:12)",
+    "Insatiable Wind Serpent",
+    "Venomfang Tracker",
+    "Frightmaw (0:57:45, named)"
+   ],
+   "db_packs": [
+    "P52 (680,664) 10 Ravenous Hatchling + Thunderous Amazard + Infuser",
+    "P43 (588,674) 4 Wind Serpent + 2 Infuser + Venomous Skyfiend",
+    "P37/P38 (555,646-704) 2 Wind Serpent + 2 Tracker",
+    "P30 (488,675) Frightmaw + 3 Infuser"
+   ],
+   "notes": "raid wipe on the Frightmaw pack at 0:58:48 (Frightmaw at 0%); corpse run 0:58:50-1:01:40 through the venom channels, Pit of Fangs, Crypt, Mor'zahi's Tomb, Serpent Warren; the ravenous-hatchling packs P05/P08/P10/P18/P22 (286-410, 611-687) are never shown"
+  },
+  {
+   "section": "walking 5: Altar of the Six Winds -> Pit of Fangs",
+   "video": "1:10:03-1:12:22",
+   "subzones": [
+    "Pit of Fangs"
+   ],
+   "mobs": [],
+   "notes": "no trash; venom drained after both wings, Twin Fangs pulled in the Pit"
+  },
+  {
+   "section": "walking 6: Pit of Fangs -> The Coiled Altar",
+   "video": "1:19:26-1:23:32",
+   "subzones": [
+    "The Venomous Abyss",
+    "The Coiled Altar"
+   ],
+   "mobs": [
+    "Venomfang Infuser",
+    "Writhing Behemoth",
+    "Venomfang Juggernaut",
+    "Venomfang Tracker",
+    "Venomweaver Vexhiss (1:21:21, named)"
+   ],
+   "db_packs": [
+    "P71 (762,0) 3 Juggernaut",
+    "P74/P75 (841-876,0) Writhing Behemoths + Acolytes + Juggernauts",
+    "P76 (903,68) 2 Juggernaut",
+    "P77 (979,1) Venomweaver Vexhiss"
+   ]
+  },
+  {
+   "section": "walking 7: The Coiled Altar -> The Tomb of Ula'tek",
+   "video": "1:29:10-1:31:14",
+   "subzones": [
+    "The Tomb of Ula'tek"
+   ],
+   "mobs": [],
+   "notes": "RP only (Orweyna, voiced); Gore Rattle spawns P79-P86 ring the boss platform"
+  }
+ ],
+ "yells": [
+  {
+   "video": "0:01:06",
+   "fight_rel": "",
+   "broadcast_text": 312332,
+   "text": "There is a dark presence. One I know well. Nek'zali--the one who raised Ula'tek--is here!"
+  },
+  {
+   "video": "0:01:07",
+   "fight_rel": "",
+   "broadcast_text": 312331,
+   "text": "We've awakened de spirits!"
+  },
+  {
+   "video": "0:01:40",
+   "fight_rel": "Nek'zali -1:48",
+   "broadcast_text": 312407,
+   "text": "Heh heh. So... you have come again?"
+  },
+  {
+   "video": "0:01:50",
+   "fight_rel": "Nek'zali -1:38",
+   "broadcast_text": 312412,
+   "text": "Flesh, breath, and bone. You think yourselves masters of what sleeps below."
+  },
+  {
+   "video": "0:01:50",
+   "fight_rel": "Nek'zali -1:38",
+   "broadcast_text": 312408,
+   "text": "Dey thought their bones could hold me. But bones... crumble. Coils... only loosen with time."
+  },
+  {
+   "video": "0:03:59",
+   "fight_rel": "Nek'zali 0:31",
+   "broadcast_text": 310495,
+   "text": "You are still de coils. Let de rhythm turn."
+  },
+  {
+   "video": "0:04:14",
+   "fight_rel": "Nek'zali 0:46",
+   "broadcast_text": 310494,
+   "text": "You remember de rhythm, don't you?"
+  },
+  {
+   "video": "0:04:14",
+   "fight_rel": "Nek'zali 0:46",
+   "broadcast_text": 312995,
+   "text": "I remember your screams, old ones! You didn't want to die for Her, did you?"
+  },
+  {
+   "video": "0:04:20",
+   "fight_rel": "Nek'zali 0:52",
+   "broadcast_text": 312987,
+   "text": "Ya said it was for da Empire..."
+  },
+  {
+   "video": "0:04:32",
+   "fight_rel": "Nek'zali 1:04",
+   "broadcast_text": 312996,
+   "text": "Come now, you guard-dogs... bite de hand dat buried you!"
+  },
+  {
+   "video": "0:04:36",
+   "fight_rel": "Nek'zali 1:08",
+   "broadcast_text": 313000,
+   "text": "Ula'tek brought de Amani salvation. You sealed Her away with your lives! Now I unseal you!"
+  },
+  {
+   "video": "0:04:42",
+   "fight_rel": "Nek'zali 1:14",
+   "broadcast_text": 312989,
+   "text": "For de Loa... for de glory..."
+  },
+  {
+   "video": "0:05:19",
+   "fight_rel": "Nek'zali 1:51",
+   "broadcast_text": 313238,
+   "text": "Oooh... You feel de coils slither in?"
+  },
+  {
+   "video": "0:06:13",
+   "fight_rel": "Nek'zali 2:45",
+   "broadcast_text": 313232,
+   "text": "You think you will face only one of me? I'll have you seein' double!"
+  },
+  {
+   "video": "0:06:51",
+   "fight_rel": "Nek'zali 3:23",
+   "broadcast_text": 313070,
+   "text": "Hah... de Soulcoilers.. still coilin' tight together..."
+  },
+  {
+   "video": "0:08:21",
+   "fight_rel": "Nek'zali 4:53",
+   "broadcast_text": 312997,
+   "text": "Dey made me de last coil... de livin' seal 'round her prison."
+  },
+  {
+   "video": "0:10:08",
+   "fight_rel": "Nek'zali 6:40",
+   "broadcast_text": 312999,
+   "text": "Maybe now de spirits will finally rest."
+  },
+  {
+   "video": "0:12:38",
+   "fight_rel": "",
+   "broadcast_text": 312343,
+   "text": "De heart of de temple. Dis must be where de Soulcoilers performed their rituals."
+  },
+  {
+   "video": "0:12:46",
+   "fight_rel": "",
+   "broadcast_text": 312345,
+   "text": "Ula'tek's influence here is overwhelming. Dark acts have stained this place."
+  },
+  {
+   "video": "0:12:56",
+   "fight_rel": "",
+   "broadcast_text": 312348,
+   "text": "Ula'tek's venom blocks our path. We'll have to find another way ahead."
+  },
+  {
+   "video": "0:13:17",
+   "fight_rel": "",
+   "broadcast_text": 312351,
+   "text": "I can sense the spirits of the Soulcoilers' victims on the ledges above. Perhaps we should investigate."
+  },
+  {
+   "video": "0:17:39",
+   "fight_rel": "Entombed 0:28",
+   "broadcast_text": 312387,
+   "text": "Trespassers must die."
+  },
+  {
+   "video": "0:18:35",
+   "fight_rel": "Entombed 1:24",
+   "broadcast_text": 312401,
+   "text": "Feel her bite."
+  },
+  {
+   "video": "0:18:36",
+   "fight_rel": "Entombed 1:25",
+   "broadcast_text": 312399,
+   "text": "Her bloodvenom rains."
+  },
+  {
+   "video": "0:18:49",
+   "fight_rel": "Entombed 1:38",
+   "broadcast_text": 312400,
+   "text": "Wither with her poison."
+  },
+  {
+   "video": "0:19:10",
+   "fight_rel": "Entombed 1:59",
+   "broadcast_text": 313680,
+   "text": "Her venom. Your veins."
+  },
+  {
+   "video": "0:30:16",
+   "fight_rel": "Vashnik -0:44",
+   "broadcast_text": 312975,
+   "text": "How versatile, destructive is her venom."
+  },
+  {
+   "video": "0:30:24",
+   "fight_rel": "Vashnik -0:36",
+   "broadcast_text": 314047,
+   "text": "Combined with other elements, I will create the most potent venom Azeroth has ever seen!"
+  },
+  {
+   "video": "0:31:17",
+   "fight_rel": "Vashnik 0:17",
+   "broadcast_text": 314378,
+   "text": "Let the experimentation... begin!"
+  },
+  {
+   "video": "0:31:20",
+   "fight_rel": "Vashnik 0:20",
+   "broadcast_text": 312578,
+   "text": "Slower than I thought..."
+  },
+  {
+   "video": "0:31:29",
+   "fight_rel": "Vashnik 0:29",
+   "broadcast_text": 312569,
+   "text": "Burn the skin!"
+  },
+  {
+   "video": "0:31:29",
+   "fight_rel": "Vashnik 0:29",
+   "broadcast_text": 312576,
+   "text": "It courses through you!"
+  },
+  {
+   "video": "0:33:23",
+   "fight_rel": "Vashnik 2:23",
+   "broadcast_text": 312570,
+   "text": "The shroud falls."
+  },
+  {
+   "video": "0:34:29",
+   "fight_rel": "Vashnik 3:29",
+   "broadcast_text": 312559,
+   "text": "Dash of darkness."
+  },
+  {
+   "video": "0:38:20",
+   "fight_rel": "",
+   "broadcast_text": 312359,
+   "text": "De serpent's eye is no longer glowin'! Whatever you did, do it again!"
+  },
+  {
+   "video": "0:43:24",
+   "fight_rel": "The -1:40",
+   "broadcast_text": 312977,
+   "text": "We've almost got it open. Push harder! Hm, maybe we need some more help?"
+  },
+  {
+   "video": "0:44:12",
+   "fight_rel": "The -0:52",
+   "broadcast_text": 312978,
+   "text": "Ah! After thousands of years I'm free! It's time to find myself a new suitable body."
+  },
+  {
+   "video": "0:44:14",
+   "fight_rel": "The -0:50",
+   "broadcast_text": 312979,
+   "text": "The voices are back... make them stop!"
+  },
+  {
+   "video": "0:44:26",
+   "fight_rel": "The -0:38",
+   "broadcast_text": 312980,
+   "text": "Ha ha ha! Let's see what this new body can do!"
+  },
+  {
+   "video": "0:44:37",
+   "fight_rel": "The -0:27",
+   "broadcast_text": 313292,
+   "text": "Tortollans... reeking of fish and the sea. Disgusting!"
+  },
+  {
+   "video": "0:45:11",
+   "fight_rel": "The 0:07",
+   "broadcast_text": 313269,
+   "text": "You can't stand against me."
+  },
+  {
+   "video": "0:46:08",
+   "fight_rel": "The 1:04",
+   "broadcast_text": 313345,
+   "text": "Oh no, not me too. You don't want me!"
+  },
+  {
+   "video": "0:46:09",
+   "fight_rel": "The 1:05",
+   "broadcast_text": 313351,
+   "text": "<Munch> You don't like it? Then get out!"
+  },
+  {
+   "video": "0:50:35",
+   "fight_rel": "The 5:31",
+   "broadcast_text": 314062,
+   "text": "Is he gone?"
+  },
+  {
+   "video": "0:50:58",
+   "fight_rel": "The 5:54",
+   "broadcast_text": 314063,
+   "text": "I... I think I'm myself again."
+  },
+  {
+   "video": "0:51:01",
+   "fight_rel": "The 5:57",
+   "broadcast_text": 313354,
+   "text": "Glad he hates fish!"
+  },
+  {
+   "video": "1:01:22",
+   "fight_rel": "Sszorak -0:41",
+   "broadcast_text": 312981,
+   "text": "Gorge. Feast! Must eat!"
+  },
+  {
+   "video": "1:12:02",
+   "fight_rel": "The -0:20",
+   "broadcast_text": 312360,
+   "text": "De venom has stopped. De path to Ula'tek is open!"
+  },
+  {
+   "video": "1:22:10",
+   "fight_rel": "The -1:22",
+   "broadcast_text": 312966,
+   "text": "You're too late, Zul'jarra. Zul'jan will spread Ula'tek's influence across all of Azeroth! And I will reign su"
+  },
+  {
+   "video": "1:22:26",
+   "fight_rel": "The -1:06",
+   "broadcast_text": 312366,
+   "text": "Zul'jan! What have you done?"
+  },
+  {
+   "video": "1:22:35",
+   "fight_rel": "The -0:57",
+   "broadcast_text": 313030,
+   "text": "I was wrong, Zul'jarra... And now you must stop me--no matter de cost."
+  },
+  {
+   "video": "1:22:42",
+   "fight_rel": "The -0:50",
+   "broadcast_text": 312967,
+   "text": "After we deal with the rest of these pests, you're next, Zul'jarra."
+  },
+  {
+   "video": "1:23:56",
+   "fight_rel": "The 0:24",
+   "broadcast_text": 313040,
+   "text": "I'll cleave you in two."
+  },
+  {
+   "video": "1:24:29",
+   "fight_rel": "The 0:57",
+   "broadcast_text": 313043,
+   "text": "Stand against me--and break!"
+  },
+  {
+   "video": "1:24:53",
+   "fight_rel": "The 1:21",
+   "broadcast_text": 313066,
+   "text": "All dis struggle for nothing."
+  },
+  {
+   "video": "1:25:15",
+   "fight_rel": "The 1:43",
+   "broadcast_text": 313115,
+   "text": "My vessel will endure."
+  },
+  {
+   "video": "1:25:18",
+   "fight_rel": "The 1:46",
+   "broadcast_text": 313086,
+   "text": "Your will is no longer yours."
+  },
+  {
+   "video": "1:25:33",
+   "fight_rel": "The 2:01",
+   "broadcast_text": 313092,
+   "text": "Your soul is divided."
+  },
+  {
+   "video": "1:25:55",
+   "fight_rel": "The 2:23",
+   "broadcast_text": 313098,
+   "text": "Your fear fuels my crusade."
+  },
+  {
+   "video": "1:26:22",
+   "fight_rel": "The 2:50",
+   "broadcast_text": 313090,
+   "text": "Darkness is inevitable."
+  },
+  {
+   "video": "1:26:22",
+   "fight_rel": "The 2:50",
+   "broadcast_text": 313100,
+   "text": "You will bear the end."
+  },
+  {
+   "video": "1:26:47",
+   "fight_rel": "The 3:15",
+   "broadcast_text": 313118,
+   "text": "Enough. Your body will serve me now."
+  },
+  {
+   "video": "1:27:02",
+   "fight_rel": "The 3:30",
+   "broadcast_text": 313077,
+   "text": "I will return the Amani to the great empire it once was."
+  },
+  {
+   "video": "1:27:23",
+   "fight_rel": "The 3:51",
+   "broadcast_text": 313060,
+   "text": "It hurts! Make it stop!"
+  },
+  {
+   "video": "1:27:28",
+   "fight_rel": "The 3:56",
+   "broadcast_text": 313152,
+   "text": "Your essence fractures."
+  },
+  {
+   "video": "1:27:50",
+   "fight_rel": "The 4:18",
+   "broadcast_text": 313130,
+   "text": "Shadow seeps deeper."
+  },
+  {
+   "video": "1:28:40",
+   "fight_rel": "The 5:08",
+   "broadcast_text": 313157,
+   "text": "My shadows consume you!"
+  },
+  {
+   "video": "1:28:45",
+   "fight_rel": "The 5:13",
+   "broadcast_text": 313128,
+   "text": "Defiance ends here."
+  },
+  {
+   "video": "1:29:49",
+   "fight_rel": "Ula'tek -1:25",
+   "broadcast_text": 312368,
+   "text": "I'm sorry, Zul'jarra. I have failed the Amani."
+  },
+  {
+   "video": "1:29:51",
+   "fight_rel": "Ula'tek -1:23",
+   "broadcast_text": 312367,
+   "text": "Zul'jan..."
+  },
+  {
+   "video": "1:29:56",
+   "fight_rel": "Ula'tek -1:17",
+   "broadcast_text": 313940,
+   "text": "Ula'tek's prison is open. We must deal with her before she escapes."
+  },
+  {
+   "video": "1:30:01",
+   "fight_rel": "Ula'tek -1:12",
+   "broadcast_text": 312369,
+   "text": "I will remain here with my brother."
+  },
+  {
+   "video": "1:30:04",
+   "fight_rel": "Ula'tek -1:09",
+   "broadcast_text": 313949,
+   "text": "All these eggs... But where is Ula'tek? We can't let her or her brood escape and poison our world."
+  },
+  {
+   "video": "1:30:46",
+   "fight_rel": "Ula'tek -0:27",
+   "broadcast_text": 314054,
+   "text": "A mother is always near her brood. If we could announce we are near her eggs."
+  }
+ ]
+}
