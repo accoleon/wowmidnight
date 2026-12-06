@@ -22,6 +22,7 @@ import csv
 import gzip
 import hashlib
 import io
+import itertools
 import json
 import math
 import os
@@ -711,10 +712,11 @@ def raid_mismatches(raid, world, map_id):
     return out
 
 
-def raid_dungeon(raid, world):
+def raid_dungeon(raid, world, trash=()):
     """The `dungeon` dict assemble() takes for a raid: one boss creature per id a boss mod names for an
     encounter, the journal's and EXBoss' spells placed on them (`extra`), and `fixed` set on every boss module
-    entry (the creature of the journal section it falls under, else the encounter's first creature)."""
+    entry (the creature of the journal section it falls under, else the encounter's first creature). `trash` are
+    the ids of the raid's other creatures: non-boss enemies counted by their spawns on the map."""
     enemies, extra, seen = [], {"journal": {}, "exboss": {}}, set()
     wname = lambda cid: ((world or {}).get(cid) or {}).get("name", "")  # noqa: E731
     for enc in raid["encounters"]:
@@ -746,10 +748,16 @@ def raid_dungeon(raid, world):
                 seen.add(c["id"])
                 enemies.append({"id": c["id"], "name": wname(c["id"]) or next(iter(sorted(c["names"].values())), "")
                                 or enc["name"], "boss": True, "count": 0, "spells": {}, "encounter": enc["id"]})
+    for cid in sorted(trash):
+        if cid not in seen:
+            seen.add(cid)
+            enemies.append({"id": cid, "name": wname(cid), "boss": False,
+                            "count": ((world or {}).get(cid) or {}).get("spawns") or 0, "spells": {}})
     return {"name": raid["name"], "index": None, "stem": slug(raid["name"]), "enemies": enemies, "extra": extra,
-            "raid": raid}
+            "raid": raid, "trash_ids": sorted(trash)}
 
 
+TRASH = "trash"  # the `encounter` of a logs stats row from a raid's trash fights
 EXBOSS_FIELDS = ("event", "cast_type", "cast_s", "channel_s", "first_s", "cd_s", "severity")
 
 
@@ -915,17 +923,41 @@ def load_world(ids, world_tsv, target, map_id=None):
         return parse_world(Path(world_tsv).read_text("utf-8", "replace"))
     if not target:
         return None
-    from plumbum import local  # lazy: the offline test never runs a DB query
-
     ids = ",".join(str(i) for i in sorted(i for i in ids if i > 0))
     sql = (RAID_WORLD_SQL % (map_id, ids)) if map_id else (WORLD_SQL % ids)
+    return parse_world(observe_db(target, sql))
+
+
+def observe_db(target, sql):
+    """The text a read-only `observe <target> db` query prints."""
+    from plumbum import local  # lazy: the offline test never runs a DB query
+
     proc = local[str(OBSERVE)][str(target), "db", "--database", "world", sql].popen(stdout=subprocess.PIPE,
                                                                                    stderr=subprocess.PIPE)
     out, err = proc.communicate()
     if proc.returncode != 0:
         tail = (err or out or b"").decode("utf-8", "replace").strip().splitlines()
         raise ReconError("observe %s db failed (exit %d): %s" % (target, proc.returncode, tail[-1] if tail else ""))
-    return parse_world(out.decode("utf-8", "replace"))
+    return out.decode("utf-8", "replace")
+
+
+def map_creature_ids(target, map_id):
+    """Every creature entry with a spawn on the map (a raid's trash and bosses), from the world DB."""
+    text = observe_db(target, "SELECT DISTINCT id FROM creature WHERE map=%d ORDER BY id" % map_id)
+    return {int(line) for line in text.split() if line.isdigit()}
+
+
+def without_boss_trash(stats, boss_ids):
+    """The stats minus the trash-fight rows of an encounter creature (a boss seen in a trash fight is no trash)."""
+    return [s for s in stats if not (s.get("encounter") == TRASH and s["creature"] in boss_ids)]
+
+
+def raid_trash_ids(world, boss_ids, log_stats):
+    """The raid's trash creature ids: every entry with a spawn on the map and no ScriptName that is no encounter
+    creature, plus every creature the trash fights of the logs show."""
+    spawned = {e for e, w in (world or {}).items() if w.get("spawns") and not w["ScriptName"]}
+    seen = {s["creature"] for s in log_stats if s.get("encounter") == TRASH}
+    return {c for c in spawned | seen if c > 0} - set(boss_ids)
 
 
 # ---------------------------------------------------------------------------
@@ -1252,6 +1284,7 @@ def assemble(dungeon, lw, dbm, facts, logs=None, wowhead=None):
             c = creatures.get(st["creature"]) or creatures.setdefault(
                 st["creature"], {"id": st["creature"], "name": st.get("creature_name", ""), "boss": False,
                                  "count": 0, "abilities": {}})
+            c["name"] = c["name"] or st.get("creature_name", "")
             a = _ability(c, st["spell"])
             a["sources"].add("wcl")
             a["logs"][diff] = {k: st[k] for k in ("casts", "units", "fights", "first", "repeat", "targets", "hp",
@@ -1426,6 +1459,57 @@ def wcl_keystone_runs(wcl, encounter, k, max_pages=5):
         if not cr.get("hasMorePages"):
             break
     return runs
+
+
+def wcl_raid_report_codes(wcl, encounter, difficulty):
+    """The distinct report codes of an encounter's first fightRankings page (the same query as wcl_raid_kills)."""
+    q = "{ worldData { encounter(id: %d) { fightRankings(difficulty: %d, page: 1) } } }" % (encounter, difficulty)
+    fr = wcl.query(q)["worldData"]["encounter"]["fightRankings"]
+    return list(dict.fromkeys(r["report"]["code"] for r in fr.get("rankings", [])))
+
+
+def wcl_trash_fights(wcl, code, map_id, difficulties):
+    """The ids of a report's trash fights (encounterID 0) on the map at one of the difficulties. A trash fight's
+    own difficulty may be null: then the report's boss fights on the map give it; a report whose boss fights on the
+    map carry two difficulties is not used."""
+    q = ("{ reportData { report(code: \"%s\") { fights { id encounterID difficulty gameZone { id } } } } }" % code)
+    fights = wcl.query(q)["reportData"]["report"]["fights"]
+    on_map = [f for f in fights if (f.get("gameZone") or {}).get("id") == map_id]
+    bosses = {f["difficulty"] for f in on_map if f.get("encounterID") and f.get("difficulty")}
+    if len(bosses) > 1:
+        return []
+    out = []
+    for f in on_map:
+        if f.get("encounterID"):
+            continue
+        diff = f.get("difficulty") or next(iter(bosses), None)
+        if diff in difficulties:
+            out.append(f["id"])
+    return out
+
+
+def raid_trash_logs(wcl, codes, map_id, difficulties, k, guard=None, echo=None):
+    """([cast attempts], [{code, fights}]) of the trash fights of up to k reports, spread evenly over `codes`.
+    `guard()` is called before each report and returns a reason to stop (the points-per-hour limit) or None."""
+    if len(codes) > k:
+        codes = [codes[int((i + 0.5) * len(codes) / k)] for i in range(k)]
+    got, picked = [], []
+    for code in codes:
+        stop = guard() if guard else None
+        if stop:
+            if echo:
+                echo("stopping after %d reports: %s" % (len(picked), stop))
+            break
+        fights = wcl_trash_fights(wcl, code, map_id, difficulties)
+        if not fights:
+            continue
+        rep = wcl_report(wcl, code, fights)
+        part = cast_attempts(rep)
+        got += part
+        picked.append({"code": code, "fights": fights})
+        if echo:
+            echo("report %s: %d trash fights, %d cast attempts" % (code, len(fights), len(part)))
+    return got, picked
 
 
 def wcl_raid_kills(wcl, encounter, difficulty, k):
@@ -1685,7 +1769,7 @@ def build_spec(dungeon, map_id, creatures, world, diff, min_n, logs_meta):
     for c in creatures:
         w = (world or {}).get(c["id"]) if world is not None else None
         rec = {"id": c["id"], "name": c["name"], "boss": c["boss"], "encounter": c.get("encounter"),
-               "gap": gap(c, world),
+               "gap": gap(c, world), "trash": c["id"] in dungeon.get("trash_ids", ()),
                "script_name": (w or {}).get("ScriptName", ""), "db_casts": (w or {}).get("casts", []),
                "abilities": []}
         for a in c["abilities"]:
@@ -1762,7 +1846,7 @@ def _fmt_targets(counts):
 
 def render_spec_md(spec):
     lines = ["# %s (map %d): behavior spec%s" % (spec["dungeon"], spec["map"],
-                                                  " (raid: boss abilities are C++ scripts; no SmartAI drafts)"
+                                                  " (raid: boss abilities are C++ scripts; SmartAI drafts cover the trash only)"
                                                   if spec.get("raid") else ""), "",
              "Written by tools/spawn-recon `spec`. Timings are from **%s** logs only (min/median/p90 seconds, n);"
              " other difficulties are shown for reference. Review in spec.json: `confirmed` true/false per ability,"
@@ -1774,8 +1858,12 @@ def render_spec_md(spec):
     if not lm:
         lines.append("- no logs-<difficulty>.json in the output directory: no timings")
     for c in spec["creatures"]:
-        lines += ["", "## %s %s%s - %s" % (c["id"], c["name"], " (boss)" if c["boss"] else "", c["gap"]), "",
-                  "| spell | name | sources | int | player response | first s | repeat s | target | hp at 1st cast |"
+        lines += ["", "## %s %s%s - %s" % (c["id"], c["name"], " (boss)" if c["boss"] else "", c["gap"]), ""]
+        if not c["abilities"]:
+            lines.append("No ability from any source (no hostile cast in the logs, nothing from Wowhead or the "
+                         "boss mods).")
+            continue
+        lines += ["| spell | name | sources | int | player response | first s | repeat s | target | hp at 1st cast |"
                   " trigger | conf | review | other difficulties (reference only) |", "|---" * 13 + "|"]
         for a in c["abilities"]:
             st = a.get("logs") or {}
@@ -1875,7 +1963,7 @@ def render_drafts(spec, min_n):
             "-- Drafted: reviewed abilities (confirmed true) with n >= %d casts, or edited. Adopt in a slice like any"
             " migration." % min_n]
     if spec.get("raid"):
-        head.append("-- Raid: a boss encounter is a C++ script; nothing is drafted, the spec is its reference.")
+        head.append("-- Raid: a boss encounter is a C++ script and is never drafted; only the trash creatures are.")
     rows, skipped, entries = [], head + ["-- Skipped abilities, with the reason. Every line is a comment."], []
     for c in spec["creatures"]:
         if c["id"] == 0:
@@ -1885,7 +1973,7 @@ def render_drafts(spec, min_n):
         for a in c["abilities"]:
             n = (a.get("logs") or {}).get("casts", 0)
             reason = None
-            if spec.get("raid"):
+            if spec.get("raid") and not c.get("trash"):
                 reason = "raid boss encounter (a C++ script; the spec is its reference)"
             elif c.get("script_name"):
                 reason = "creature has ScriptName %s (C++ script; the spec is its reference)" % c["script_name"]
@@ -2062,16 +2150,22 @@ def main():
             raise ReconError("give a dungeon or --creature ID")
         d, raid = resolve(dungeon, creature, map_id, addons, dbc, encounter)
         logs = load_logs_for(d or {"name": raid["name"]}) if load_logs_for else {}
-        log_stats = {k: v["stats"] for k, v in logs.items()}
+        # trash stats first: a creature of an encounter keeps the encounter's numbers
+        log_stats = {k: sorted(v["stats"], key=lambda s: s.get("encounter") != TRASH) for k, v in logs.items()}
         log_spells = {s["spell"] for diff in logs.values() for s in diff["stats"]}
         log_cids = {s["creature"] for diff in logs.values() for s in diff["stats"]}
         if raid:
             entries = [e for enc in raid["encounters"] for e in enc["entries"]]
             lw = [e for e in entries if e["source"] == "bigwigs"]
             dbm = [e for e in entries if e["source"] == "dbm"]
-            cids = {c["id"] for enc in raid["encounters"] for c in enc["creatures"]} | log_cids
+            boss_ids = {c["id"] for enc in raid["encounters"] for c in enc["creatures"]}
+            cids = boss_ids | log_cids
+            if target and not world_tsv:
+                cids |= map_creature_ids(target, map_id)
             world = load_world(cids, world_tsv, target, map_id)
-            d = raid_dungeon(raid, world)
+            log_stats = {k: without_boss_trash(v, boss_ids) for k, v in log_stats.items()}
+            trash = raid_trash_ids(world, boss_ids, [s for v in logs.values() for s in v["stats"]])
+            d = raid_dungeon(raid, world, trash)
             dirs = dict(raid["dirs"], exboss="EXBossData" if raid["exboss"] else None)
             ids = {e["spell"] for e in entries} | {s for enc in raid["encounters"] for s in enc["spells"]}
             ids |= {ev["spell"] for enc in raid["encounters"] for ev in
@@ -2127,7 +2221,11 @@ def main():
                        "world %s" % (d["name"], map_id, len(raid["encounters"]), raid["journal_id"],
                                      dirs["littlewigs"] or "-", dirs["dbm"] or "-", dirs["exboss"] or "-",
                                      ",".join(sorted(logs)) or "-", world_note))
-            click.echo("raid trash has no MDT list: only the boss-encounter creatures the boss mods name are read")
+            nocast = [c for c in creatures if c["id"] in d["trash_ids"] and not c["abilities"]]
+            click.echo("trash (no MDT list): %d creatures that are no encounter creature and have no ScriptName or "
+                       "show in the trash logs; %d have no ability from any source%s" % (
+                           len(d["trash_ids"]), len(nocast),
+                           ": " + ", ".join("%d %s" % (c["id"], c["name"]) for c in nocast) if nocast else ""))
             for enc in raid["encounters"]:
                 click.echo("encounter %d %s (journal %d): %s; %d journal spells" % (
                     enc["id"], enc["name"], enc["journal_id"],
@@ -2166,12 +2264,19 @@ def main():
     @click.option("--cache", type=click.Path(file_okay=False), default=str(WCL_CACHE), show_default=True)
     @click.option("--addons", type=click.Path(file_okay=False), default=str(DEFAULT_ADDONS), show_default=True)
     @click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True)
+    @click.option("--trash", is_flag=True,
+                  help="a raid: the trash fights (encounterID 0) of the reports of the encounters' kills, per pull, "
+                       "instead of the encounter kills; --reports K is then reports")
     @encounter_opt
     @out_opt
-    def logs(dungeon, map_id, difficulty, k, scan_pages, refresh, offline, cache, addons, dbc, encounter, out):
+    def logs(dungeon, map_id, difficulty, k, scan_pages, refresh, offline, cache, addons, dbc, trash, encounter,
+             out):
         """Warcraft Logs cast events -> timing tables per creature and spell; writes <out>/logs-<difficulty>.json.
-        A raid: kills of each encounter (all, or --encounter), times from the fight start."""
+        A raid: kills of each encounter (all, or --encounter), times from the fight start; with --trash the trash
+        pulls instead, times from each creature's first combat event (the stats of the other part are kept)."""
         d, raid = resolve(dungeon, None, map_id, addons, dbc, encounter)
+        if trash and not raid:
+            raise ReconError("--trash applies to a raid; a dungeon's logs already include its trash")
         want = wcl_difficulty(bool(raid), difficulty)
         d = d or {"name": raid["name"]}
         wcl = Wcl(cache, offline=offline)
@@ -2182,7 +2287,34 @@ def main():
         attempts, used, keys, stats = [], [], [], []
         meta = {}
         o = out_dir(out, d)
-        if raid:
+        if raid and trash:
+            wcl.refresh = refresh
+            lists = [wcl_raid_report_codes(wcl, enc["id"], want[0]) for enc in raid["encounters"]]
+            wcl.refresh = False
+            codes = list(dict.fromkeys(c for row in itertools.zip_longest(*lists) for c in row if c))
+
+            def guard():
+                now = wcl.rate()
+                if now and now["limitPerHour"] - now["pointsSpentThisHour"] < 60:
+                    return "%s of %s points spent this hour; resets in %ss" % (
+                        now["pointsSpentThisHour"], now["limitPerHour"], now["pointsResetIn"])
+                return None
+            attempts, used = raid_trash_logs(wcl, codes, map_id, want, k, guard, click.echo)
+            stats = summarize(attempts)
+            for st in stats:
+                st["encounter"] = TRASH
+            part = {"reports": used, "fights": sum(len(u["fights"]) for u in used), "cast_attempts": len(attempts),
+                    "candidates": len(codes)}
+            meta["source"] = "trash fights (encounterID 0, map %d) of the fightRankings reports (difficulty %d) of " \
+                             "encounters %s" % (map_id, want[0], ", ".join(str(e["id"]) for e in raid["encounters"]))
+            path = o / ("logs-%s.json" % difficulty)
+            old = json.loads(path.read_text()) if path.exists() else {}
+            stats = [s for s in old.get("stats", []) if s.get("encounter") != TRASH] + stats  # keep the encounters'
+            meta["encounters"] = old.get("meta", {}).get("encounters", {})
+            meta["trash"] = part
+            used = [r for e in meta["encounters"].values() for r in e["reports"]] + used
+            meta["fights"] = sum(len(r["fights"]) for r in used)
+        elif raid:
             meta["encounters"] = {}
             for enc in raid["encounters"]:
                 wcl.refresh = refresh
@@ -2211,7 +2343,10 @@ def main():
                 done = {e["id"] for e in raid["encounters"]}
                 stats = [s for s in old.get("stats", []) if s.get("encounter") not in done] + stats
                 meta["encounters"] = dict(old.get("meta", {}).get("encounters", {}), **meta["encounters"])
+                if old.get("meta", {}).get("trash"):
+                    meta["trash"] = old["meta"]["trash"]
             used = [r for e in meta["encounters"].values() for r in e["reports"]]
+            used += (meta.get("trash") or {}).get("reports", [])
             meta["fights"] = sum(len(r["fights"]) for r in used)
         else:
             zone, encounter_id = wcl_dungeon_encounter(wcl, d["name"])

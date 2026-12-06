@@ -895,6 +895,125 @@ class RaidTest(unittest.TestCase):
         st = dict(raid_stats[0], encounter=3470)
         self.assertIn("3470", sr.timing_report([st], {}, "normal"))
 
+    def trash_wcl(self, answers):
+        env = Path(self.tmp.name) / "wcl.env"
+        env.write_text("WCL_ID=a\nWCL_SECRET=b\n")
+        return sr.Wcl(Path(self.tmp.name) / "cache", env_file=env, transport=FakeTransport(answers))
+
+    def trash_fights_answer(self, q):
+        z = {"id": 3004}
+        reps = {"A": [{"id": 1, "encounterID": 0, "difficulty": None, "gameZone": z},      # trash, no difficulty
+                      {"id": 2, "encounterID": 3470, "difficulty": 3, "gameZone": z},
+                      {"id": 3, "encounterID": 0, "difficulty": 3, "gameZone": z},
+                      {"id": 4, "encounterID": 0, "difficulty": None, "gameZone": {"id": 1}}],  # another map
+                "B": [{"id": 1, "encounterID": 0, "difficulty": None, "gameZone": z},
+                      {"id": 2, "encounterID": 3470, "difficulty": 3, "gameZone": z},
+                      {"id": 3, "encounterID": 3445, "difficulty": 4, "gameZone": z}],        # two difficulties
+                "C": [{"id": 1, "encounterID": 0, "difficulty": 4, "gameZone": z},           # Heroic trash
+                      {"id": 2, "encounterID": 3470, "difficulty": 4, "gameZone": z}]}
+        code = q.split('report(code: "')[1].split('"')[0]
+        return {"reportData": {"report": {"fights": reps[code]}}}
+
+    def test_trash_fights_take_the_difficulty_from_the_boss_fights(self):
+        w = self.trash_wcl([("fights { id encounterID", self.trash_fights_answer)])
+        self.assertEqual(sr.wcl_trash_fights(w, "A", 3004, (3,)), [1, 3])
+        self.assertEqual(sr.wcl_trash_fights(w, "B", 3004, (3,)), [])      # boss fights carry two difficulties
+        self.assertEqual(sr.wcl_trash_fights(w, "C", 3004, (3,)), [])
+        self.assertEqual(sr.wcl_trash_fights(w, "C", 3004, (4,)), [1])
+
+    def test_raid_trash_logs_per_pull_and_guard(self):
+        ranks = lambda q: {"worldData": {"encounter": {"fightRankings": {"rankings": [  # noqa: E731
+            {"report": {"code": c, "fightID": 2}} for c in ("A", "A", "C")]}}}}
+        rep = fake_report()
+        rep["meta"]["fights"] = [{"id": 1, "gameZone": {"id": 3004}}]
+
+        def events(q):
+            return {"reportData": {"report": {"events": {"data": [], "nextPageTimestamp": None}}}}
+
+        w = self.trash_wcl([("fightRankings", ranks), ("fights { id encounterID", self.trash_fights_answer),
+                            ("masterData", {"reportData": {"report": {"fights": rep["meta"]["fights"],
+                                                                      "masterData": rep["meta"]["masterData"]}}}),
+                            ("events(", events)])
+        self.assertEqual(sr.wcl_raid_report_codes(w, 3470, 3), ["A", "C"])
+        said = []
+        got, picked = sr.raid_trash_logs(w, ["A", "C"], 3004, (3,), 5, echo=said.append)
+        self.assertEqual(picked, [{"code": "A", "fights": [1, 3]}])         # C has no Normal trash
+        self.assertEqual(got, [])
+        stopped, none = sr.raid_trash_logs(w, ["A"], 3004, (3,), 5, guard=lambda: "limit", echo=said.append)
+        self.assertEqual((stopped, none), ([], []))
+        self.assertIn("stopping after 0 reports: limit", said)
+        spread = sr.raid_trash_logs(w, list("AAAAAA"), 3004, (3,), 2)[1]
+        self.assertEqual(len(spread), 2)
+
+    def trash_world(self):
+        tsv = ("entry\tname\tAIName\tScriptName\tss_id\tevent_type\taction_type\taction_param1\tspawns\n"
+               "258557\tBreath of Test\tNULL\t\tNULL\tNULL\tNULL\tNULL\t1\n"
+               "700\tVenom Juggernaut\tNULL\t\tNULL\tNULL\tNULL\tNULL\t35\n"
+               "701\tStory Liadrin\tNULL\t\tNULL\tNULL\tNULL\tNULL\t1\n"
+               "702\tScripted Add\tNULL\tboss_add\tNULL\tNULL\tNULL\tNULL\t4\n"
+               "703\tOff Map Thing\tNULL\t\tNULL\tNULL\tNULL\tNULL\t0\n")
+        return sr.parse_world(tsv)
+
+    def trash_spec(self):
+        raid = sr.discover_raid(self.addons, None, 3004, encounter=3445, rows=journal_rows())
+        world = self.trash_world()
+        seen = [{"creature": 704, "creature_name": "Log Only", "spell": 6100, "casts": 9, "units": 3, "fights": 3,
+                 "first": sr.dist([2, 3, 4]), "repeat": sr.dist([10, 11, 12]), "targets": {"tank": 9},
+                 "hp": sr._hp([]), "hp_first": sr._hp([]), "interrupted": 0.0, "once": 0.0,
+                 "encounter": sr.TRASH},
+                {"creature": 700, "creature_name": "Venom Juggernaut", "spell": 6001, "casts": 12, "units": 4,
+                 "fights": 3, "first": sr.dist([5, 6, 7]), "repeat": sr.dist([20, 21, 22]), "targets": {"tank": 12},
+                 "hp": sr._hp([]), "hp_first": sr._hp([]), "interrupted": 0.0, "once": 0.0,
+                 "encounter": sr.TRASH}]
+        boss_seen = dict(seen[0], creature=258557)
+        self.assertEqual(sr.without_boss_trash(seen + [boss_seen, dict(boss_seen, encounter=3445)], {258557}),
+                         seen + [dict(boss_seen, encounter=3445)])
+        trash = sr.raid_trash_ids(world, {258557}, seen)
+        d = sr.raid_dungeon(raid, world, trash)
+        cs = sr.assemble(d, [], [], {}, {"normal": seen}, {701: []})
+        return d, cs, world, trash
+
+    def test_trash_creatures_in_sources_and_spec(self):
+        d, cs, world, trash = self.trash_spec()
+        # the map's spawned creatures without a ScriptName, plus the trash the logs show; not the boss
+        self.assertEqual(trash, {700, 701, 704})
+        by = {c["id"]: c for c in cs}
+        self.assertEqual((by[700]["count"], by[700]["boss"], by[700]["name"]), (35, False, "Venom Juggernaut"))
+        self.assertEqual([a["spell"] for a in by[700]["abilities"]], [6001])
+        self.assertEqual(by[700]["abilities"][0]["logs"]["normal"]["casts"], 12)
+        self.assertEqual(by[704]["abilities"][0]["sources"], ["wcl"])
+        self.assertEqual(by[701]["abilities"], [])                          # a story NPC: nothing invented
+        self.assertNotIn(702, by)                                           # ScriptName: not trash
+        self.assertNotIn(703, by)                                           # no spawn on the map
+        self.assertTrue(by[258557]["boss"])
+        sp = sr.build_spec(d, 3004, cs, world, "normal", 5, {})
+        flags = {c["id"]: c["trash"] for c in sp["creatures"]}
+        self.assertEqual((flags[700], flags[701], flags[704], flags[258557]), (True, True, True, False))
+        md = sr.render_spec_md(sp)
+        self.assertIn("## 701 Story Liadrin - no SmartAI casts\n\nNo ability from any source", md)
+        self.assertIn("| 6001 |", md)
+
+    def test_raid_drafts_cover_trash_only(self):
+        d, cs, world, _ = self.trash_spec()
+        sp = sr.build_spec(d, 3004, cs, world, "normal", 5, {})
+        for c in sp["creatures"]:
+            for a in c["abilities"]:
+                a["confirmed"] = True
+        boss = next(c for c in sp["creatures"] if c["id"] == 258557)
+        boss["abilities"].append({"spell": 1, "name": "Slam", "confirmed": True, "edited": True, "sources": ["journal"],
+                                  "trigger": {"kind": "aggro", "target": "victim"}, "logs": None})
+        for c in sp["creatures"]:
+            if c["id"] == 704:
+                c["script_name"] = "boss_add"
+        sql, skipped = sr.render_drafts(sp, 5)
+        rows = [line for line in sql.splitlines() if line.startswith("(")]
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0].startswith("(700,0,0,0,'14',0,0,100,"))        # a raid's Normal is difficulty 14
+        self.assertIn("WHERE `entry` IN (700) AND `ScriptName`='';", sql)
+        self.assertIn("-- 258557 Breath of Test: 1 Slam - raid boss encounter", skipped)
+        self.assertIn("-- 704 Log Only: 6100", skipped)
+        self.assertIn("ScriptName boss_add", skipped)
+
 
 if __name__ == "__main__":
     unittest.main()
