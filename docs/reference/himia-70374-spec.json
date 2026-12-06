@@ -1,0 +1,451 @@
+{
+ "name": "himia-70374",
+ "scenario_id": null,
+ "quest_id": 70374,
+ "source": "https://youtu.be/XIqGMS2kE9A (timeline base, 0-105 s); https://youtu.be/X83LVuOdwCI 417-528 s; https://www.youtube.com/watch?v=v0ZxN6BkmLE",
+ "item": 1505,
+ "actors": {
+  "Himia, The Blessed": {
+   "idx": 0,
+   "creature_id": 190950
+  },
+  "Earth Elemental": {
+   "idx": 1,
+   "creature_id": 190173
+  }
+ },
+ "chains": {},
+ "events": [
+  {
+   "key": "line:219887#1",
+   "t": 5.97,
+   "kind": "line",
+   "text": "How is your health?",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 219887,
+   "db_text": "How is your health?",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    198466,
+    198467
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "rejected: the player character's own voice line or UI error read by speech/OCR, not part of the event"
+  },
+  {
+   "key": "gossip:do not welcome our intrusion elements ha#1",
+   "t": 6.0,
+   "kind": "gossip",
+   "text": "do not welcome our intrusion.\n©, Elements, have you forgotten our\nprotector--Air! Invisible, yet omnipresent\nand vital for all existence! Forgotten, as\nasy as you breathe it. After facing me,\nyou will never forget again.\nQUEST OBIECTIVES /\nDefeat the elements.\nREWARAS\nYou will receive: ZR) 17) AB\nExperience: G00 i\nsev Mark\n| “200 [REpUEAtion\nAccept Decline",
+   "source": "ocr-gossip",
+   "option_matches": [
+    {
+     "line": "do not welcome our intrusion.",
+     "broadcast_text_id": 43125
+    },
+    {
+     "line": "©, Elements, have you forgotten our",
+     "broadcast_text_id": 61460
+    },
+    {
+     "line": "and vital for all existence! Forgotten,",
+     "broadcast_text_id": 232349
+    },
+    {
+     "line": "asy as you breathe it. After facing me,",
+     "broadcast_text_id": 236733
+    },
+    {
+     "line": "you will never forget again.",
+     "broadcast_text_id": 187557
+    },
+    {
+     "line": "Defeat the elements.",
+     "broadcast_text_id": 222879
+    }
+   ],
+   "confirmed": false,
+   "note": "rejected as a line: this is the quest-offer panel (quest 70374 details text), not a spoken line; option_matches are fragment noise"
+  },
+  {
+   "key": "review:quest_accept",
+   "t": 8.5,
+   "kind": "system",
+   "text": "Quest accepted: Himia, the Blessed",
+   "source": "review (frames + chat crops, three videos)",
+   "speaker": null,
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": null,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "quest_accept",
+    "evidence": "all three videos: chat \"Quest accepted: Himia, the Blessed\" (v1 427 s, v2 21 s, v3 8-9 s)",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "Quest 70374 accepted from Himia, The Blessed (190950). No line, no spawn on accept itself.",
+   "render_as": null
+  },
+  {
+   "key": "line:goodbye#1",
+   "t": 8.94,
+   "kind": "line",
+   "text": "Goodbye.",
+   "source": "speech",
+   "flag": "unmatched",
+   "speaker": null,
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": 0.0,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 2970,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "unmatched line",
+    "confidence": 0.0
+   },
+   "confirmed": false,
+   "note": "rejected: the player character's own voice line or UI error read by speech/OCR, not part of the event"
+  },
+  {
+   "key": "line:219946#1",
+   "t": 9.98,
+   "kind": "line",
+   "text": "Go with the wind.",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 219946,
+   "db_text": "Go with the wind.",
+   "confidence": 1.0,
+   "sound_kit_ids": [
+    198482,
+    198483
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 1040,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 4s earlier (bt 219887)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "rejected: the player character's own voice line or UI error read by speech/OCR, not part of the event"
+  },
+  {
+   "key": "review:gossip_ready",
+   "t": 10.0,
+   "kind": "gossip",
+   "text": "Are you ready to face the elements? / option: I am ready.",
+   "source": "review (frames + chat crops, three videos)",
+   "speaker": "Himia, The Blessed",
+   "broadcast_text_id": 227781,
+   "db_text": "Are you ready to face the elements?",
+   "confidence": null,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "gossip_select",
+    "evidence": "v2 22-24 s and v3 10 s show Himia's gossip window \"Are you ready to face the elements?\" with the single option \"I am ready.\"; npc text = broadcast_text 227781 (Text1 column)",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "Gossip menu 56476 (Zygor); our world has no gossip_menu/npc_text/gossip_menu_option rows for 190950. Selecting the option starts wave 1 within 1-2 s.",
+   "render_as": null
+  },
+  {
+   "key": "review:line_fire",
+   "t": 12.0,
+   "kind": "line",
+   "text": "Fire, burning bright and indiscriminate, your hunger never satisfied!",
+   "source": "review (frames + chat crops, three videos)",
+   "speaker": "Himia, The Blessed",
+   "broadcast_text_id": 0,
+   "db_text": null,
+   "confidence": null,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "gossip_select",
+    "evidence": "v3: gossip 10 s -> line 12 s; v2: gossip 24 s -> line 25 s; v1: accept 427 s -> line 428 s. Chat type \"says\" (monster say) with a speech bubble over Himia.",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "Wave 1 line. Spoken by Himia (190950) as the 3 Primal Fire Elementals appear around her. broadcast_text id unknown: the text is in neither the live hotfixes.broadcast_text nor the local BroadcastText.db2.",
+   "render_as": "creature_text"
+  },
+  {
+   "key": "line:138160#1",
+   "t": 13.87,
+   "kind": "line",
+   "text": "I need to target something first.",
+   "source": "speech",
+   "speaker": null,
+   "broadcast_text_id": 138160,
+   "db_text": "I need to target something first.",
+   "confidence": 1.0,
+   "alts": [
+    138410,
+    138891,
+    139140,
+    139605,
+    139606,
+    139607
+   ],
+   "disambiguation": {
+    "previous": 138160,
+    "chosen": 138160,
+    "reason": "SoundKit 92533 is 105933 from the speaker's other lines",
+    "scores": {
+     "138160": -0.2,
+     "138410": -0.5,
+     "138891": -0.5,
+     "139140": -0.5,
+     "139605": -0.5,
+     "139606": -0.5,
+     "139607": -0.5,
+     "139608": -0.5,
+     "144965": -0.5,
+     "145359": -0.5,
+     "145523": -0.5,
+     "145755": -0.5
+    }
+   },
+   "sound_kit_ids": [
+    92533
+   ],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 3890,
+   "trigger": {
+    "guess": "timed",
+    "evidence": "follows a line 4s earlier (bt 219946)",
+    "confidence": 0.5
+   },
+   "confirmed": false,
+   "note": "rejected: the player character's own voice line or UI error read by speech/OCR, not part of the event"
+  },
+  {
+   "key": "zone:tass#1",
+   "t": 17.0,
+   "kind": "zone",
+   "text": "TASS",
+   "source": "ocr-zone",
+   "confirmed": false,
+   "note": "rejected: OCR noise of the minimap zone label (Thunderspine Ridge)"
+  },
+  {
+   "key": "zone:wrens#1",
+   "t": 27.0,
+   "kind": "zone",
+   "text": "Wrens",
+   "source": "ocr-zone",
+   "confirmed": false,
+   "note": "rejected: OCR noise of the minimap zone label (Thunderspine Ridge)"
+  },
+  {
+   "key": "review:line_water",
+   "t": 32.0,
+   "kind": "line",
+   "text": "Water, jealously watching over all that you've given life to!",
+   "source": "review (frames + chat crops, three videos)",
+   "speaker": "Himia, The Blessed",
+   "broadcast_text_id": 0,
+   "db_text": null,
+   "confidence": null,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "v1: the last Primal Fire Elemental becomes a corpse at 450-451 s and the line + wave 2 follow at 451 s; v3 32 s; v2 39-40 s",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "Wave 2 line, on the death of the last wave-1 Primal Fire Elemental. Water Fury + Elementary Drops spawn with it. broadcast_text id unknown.",
+   "render_as": "creature_text"
+  },
+  {
+   "key": "review:line_earth",
+   "t": 48.0,
+   "kind": "line",
+   "text": "Earth, the plains itself, you will not yield your land freely.",
+   "source": "review (frames + chat crops, three videos)",
+   "speaker": "Himia, The Blessed",
+   "broadcast_text_id": 0,
+   "db_text": null,
+   "confidence": null,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "v1: Water Fury at 10% casting Deluge at 469 s, dead and line at 470 s; v3: Water Fury dies 47-48 s, line 48 s (\"Your target is dead\"); an Elementary Drop is still alive (v3 until after credit), so the trigger is the Water Fury's death, not the whole wave",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "Wave 3 line, on the Water Fury's death. The Earth Elemental (190173) fades in beside the fight with it. broadcast_text id unknown.",
+   "render_as": "creature_text"
+  },
+  {
+   "key": "line:88963#1",
+   "t": 53.0,
+   "kind": "line",
+   "text": "Earth, the plains itself, you will not yield your land reely.",
+   "source": "chat",
+   "speaker": "Ji The Blessed",
+   "broadcast_text_id": 88963,
+   "db_text": "Death incarnate now walks the land. These Forsaken are a crime against life itself... anathema to the Light. For that alone they must all be purged from Draenor.$B$BThe path before you will be beset on all sides by those that would seek to stop you in your righteous mission. There can be only one outcome: victory or death.$B$BAre you certain about this choice?",
+   "confidence": 0.776,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": 39130,
+   "trigger": {
+    "guess": "unknown",
+    "evidence": "no gossip/stage/zone/quest event in the 25 s before",
+    "confidence": 0.2
+   },
+   "confirmed": false,
+   "note": "rejected: chat OCR of Himia's Earth line mis-matched to an unrelated row (88963); the real line has no broadcast_text row"
+  },
+  {
+   "key": "review:break_apart",
+   "t": 82.0,
+   "kind": "system",
+   "text": "Earth Elemental casts Break Apart (392369, 3 s cast) and dies; quest objective 430311 1/1",
+   "source": "review (frames + chat crops, three videos)",
+   "speaker": "Earth Elemental",
+   "broadcast_text_id": null,
+   "db_text": null,
+   "confidence": null,
+   "sound_kit_ids": [],
+   "conversation_line_id": null,
+   "delay_from_prev_ms": null,
+   "trigger": {
+    "guess": "kill",
+    "evidence": "cast bar \"Break Apart\": v1 490 s at 41.4% health -> objective 1/1 at 493 s; v2 82 s at 29.9% -> \"Objective Complete. Defeat the elements: 1/1\" at 84 s; v3 82-84 s -> 1/1 at 85 s",
+    "confidence": 0.9,
+    "edited": true
+   },
+   "confirmed": true,
+   "note": "Break Apart is SPELL_EFFECT_INSTAKILL on the caster (SpellEffect 1030518, CastingTimeIndex 475 = 3000 ms). The elemental ends its own fight; the player's objective credit comes with that death. 4 Reformed Earth (146K = HealthModifier 1.3 -> entry 198017, proposed) appear where it stood; they carry no quest tag and need not be killed.",
+   "render_as": null
+  },
+  {
+   "key": "zone:tata#1",
+   "t": 85.0,
+   "kind": "zone",
+   "text": "Tata",
+   "source": "ocr-zone",
+   "confirmed": false,
+   "note": "rejected: OCR noise of the minimap zone label (Thunderspine Ridge)"
+  }
+ ],
+ "units": [
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "review:line_fire"
+   ],
+   "n": 0
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "review:line_water"
+   ],
+   "n": 1
+  },
+  {
+   "type": "creature_text",
+   "chain_head": null,
+   "events": [
+    "review:line_earth"
+   ],
+   "n": 2
+  }
+ ],
+ "waves": [
+  {
+   "wave": 1,
+   "line": "review:line_fire",
+   "trigger": "gossip option \"I am ready.\" (menu 56476)",
+   "creatures": [
+    {
+     "entry": 191110,
+     "name": "Primal Fire Elemental",
+     "count": 3,
+     "note": "191110 identified by tooltip ID (v2); 191108 (same name, same ContentTuning 2152, also quest-tagged) seen once in v2 at 60 s, possibly part of this wave or of another player's event; abilities seen: Fireball, Detonate (low health)"
+    }
+   ],
+   "spawn": "around Himia, fade-in"
+  },
+  {
+   "wave": 2,
+   "line": "review:line_water",
+   "trigger": "death of the last wave-1 Primal Fire Elemental",
+   "creatures": [
+    {
+     "entry": 191111,
+     "name": "Water Fury",
+     "count": 1,
+     "note": "112K at 70 (HealthModifier 1); casts Deluge"
+    },
+    {
+     "entry": 191113,
+     "name": "Elementary Drop",
+     "count": 6,
+     "note": "~56K at 70 (HealthModifier 0.5); count from v1 nameplates at 452 s (5-6); quest-tagged"
+    }
+   ],
+   "spawn": "v1: east side of Himia, run in"
+  },
+  {
+   "wave": 3,
+   "line": "review:line_earth",
+   "trigger": "death of the Water Fury",
+   "creatures": [
+    {
+     "entry": 190173,
+     "name": "Earth Elemental",
+     "count": 1,
+     "note": "~450K at 70 (HealthModifier 4), large model; casts Terrain Slam, then Break Apart (self-kill) -> objective credit"
+    }
+   ],
+   "spawn": "fades in beside the fight (v3 by the large tree north-west of Himia)"
+  },
+  {
+   "wave": "after",
+   "line": null,
+   "trigger": "Earth Elemental death (Break Apart)",
+   "creatures": [
+    {
+     "entry": 198017,
+     "name": "Reformed Earth",
+     "count": 4,
+     "note": "146K at 70 (HealthModifier 1.3 matches 198017; 193320 is ContentTuning 2523, HealthModifier 0.3); not quest-tagged; entry proposed, not seen in a tooltip ID"
+    }
+   ],
+   "spawn": "where the Earth Elemental died"
+  }
+ ]
+}
