@@ -20,7 +20,9 @@ The lifecycle IS the stage: `open → in-progress → integrating → integrated
 verifying → verified`; the tools below move it, so other sessions see what is taken. The UserPromptSubmit hook
 prints one `[roadmap] item N: …` line when a prompt names one open item; act on it. `work on N` **claims** the
 item (`open → in-progress`); a line saying the item is `held` means another session may own it - ask the user
-before touching it. The session that claims an item scopes it, runs it, reviews it and lands it.
+before touching it. The session that claims an item scopes it, runs it, reviews it and lands it. Read every
+note in `roadmap show N` before scoping - earlier sessions' decisions, held branches, hand-offs and the queue's
+failed-landing lines.
 
 1. **Scope** (before the first run).
    **Dependencies come first.** Before any design question, name every subsystem the acceptance *uses*, not
@@ -132,7 +134,8 @@ between them and the derived region; `waiting` is set by the master's triggers, 
 | one item in full | `roadmap show <num>` (shows what it waits on and what it blocks) |
 | **add an item** | `roadmap add --what "…" [--qualifier …] [--lifecycle open] …` — the ONE create verb; it allocates `num` from `next-id` (`--priority`, default 3; `--depends-on M,K`), and refuses a finding. Never hand-edit the master |
 | retire an item | `roadmap done <num> --evidence "…"` — appends the delivery, runs `check` and reports findings. `--evidence` is required (`--date` defaults to today) |
-| edit an existing item | `roadmap record <num> --lifecycle <l> --priority N --depends-on M --note "…"` — sets only the named fields, refuses a change that would introduce a finding |
+| edit an existing item | `roadmap record <num> --lifecycle <l> --priority N --depends-on M` — sets only the named fields, refuses a change that would introduce a finding |
+| add a note | `roadmap record <num> --note "…"` — appends one entry (`show` prints every entry, newest last; nothing is overwritten); `--note "…" --supersede-note ID` replaces an entry that is no longer true, `--clear-note` retires all; retired entries stay readable |
 | after a roadmap change | `roadmap check` (exit 1 = fix it) |
 
 **Rules that bite.** `num` is the address and it is unique; `aliases` are other labels that address an item.
@@ -142,4 +145,7 @@ are the JSONL text round trip (recovery). `framework/lib/guards.mjs promotion` r
 blocker, so run `roadmap check` after a roadmap change.
 
 **What goes in a record.** The item's `what` and evidence state the current goal, the Done-when and the
-facts the next session needs.
+facts the next session needs. `what` holds the current goal and Done-when. A note is one line of state the next
+session needs that `what` does not carry: a `decided:`/`proposed:` scope choice, a `held:` branch and tip, a
+hand-off (stack, branch, next step), a regression sighting, a failed run's traced cause. Write one when that
+state changes; when a note stops being true, supersede it instead of restating it.

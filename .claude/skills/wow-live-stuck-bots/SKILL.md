@@ -39,7 +39,7 @@ bot here: a fix is the item's own work.
    - **Delivered, verifying, verified or closed item matches**: a regression only when a bot stopped on a
      build that carries the item's fix (the row's `build` is the live build, or `git -C trinitycore
      merge-base --is-ancestor <fix commit> <build>`). Then `roadmap record N --lifecycle open --priority 3
-     --note regression --what "<what is left, with Done when:>" --append-evidence "regression <date>:
+     --note "regression <date>: build <build>" --what "<what is left, with Done when:>" --append-evidence "regression <date>:
      <facts>"`. A row from a build before the fix is stale: report it, no write.
    - **No match**: `roadmap add --priority 3 --qualifier "<quest id> <reason> <place>" --what "<bots
      (levels) on '<guide>' step N (quest id name) stop <reason>: <detail>, builds, times. Done when: <the
