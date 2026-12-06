@@ -9993,6 +9993,7 @@ RXP_BAND_SKIP_RE = re.compile(r"Remix|Loremaster|Delve|Treasure|Tips|Pre-|Multib
 RXP_STARTER_PRIORITY = 100000
 RXP_STARTER_CLASSES = tuple(range(1, 12))      # a base race's classes; Demon Hunter (12) only for the elves
 RXP_STARTER_DH_RACES = (4, 10)
+RXP_STARTER_MAX_LEVEL = 10
 RXP_CHAIN_MAX = 40
 
 
@@ -10109,7 +10110,10 @@ def rxp_map_rows(records):
         _rank, key, classes, excluded, depth = heads[race]
         e = per[key]
         lo = min(e["lo"]) if e["lo"] else 1
-        hi = max(e["hi"]) if e["hi"] else 120
+        # the starter tier wins every level its band covers, so the band is the Zygor starters' (1-10): a starter's
+        # steps carry the subgroup label's whole band (`(1-90) Default`), and a bot past its starter reaches the next
+        # guide through the `#next` chain or the band rows
+        hi = min(max(e["hi"]) if e["hi"] else RXP_STARTER_MAX_LEVEL, RXP_STARTER_MAX_LEVEL)
         allowed = classes or [c for c in RXP_STARTER_CLASSES + ((12,) if race in RXP_STARTER_DH_RACES else ())]
         allowed = [c for c in allowed if c not in excluded]
         if not classes and not excluded:

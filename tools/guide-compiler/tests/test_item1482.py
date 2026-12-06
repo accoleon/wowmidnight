@@ -210,6 +210,7 @@ def test_race_starter_excludes_the_classes_the_header_names(clean_meta):
     assert {r[0] for r in starters} == {1} and {r[5] for r in starters} == {"G\\ab) Start"}
     assert 6 not in {r[1] for r in starters} and {1, 2, 3, 4, 5, 7, 8, 9, 10, 11} <= {r[1] for r in starters}
     assert stats["starter_races"] == 1 and stats["starter_chain_hops"] == 1
+    assert {(r[3], r[4]) for r in starters} == {(1, 10)}           # the Zygor starters' band, not the label's 1-90
 
 
 def test_a_demon_hunter_exclusion_and_the_elf_only_demon_hunter(clean_meta):
