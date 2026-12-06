@@ -33,7 +33,8 @@ GOTO = ".goto 2000,50,50\n"
 # ScenarioStep 16133 (Criteriatreeid 900): one criterion tree 901. ScenarioStep 7 (tree 700): a flat tree 701, 702 and a
 # nested one 703 whose children 704, 705 take its place.
 FAKE_TABLES = ({16133: 900, 7: 700},
-               {900: [(0, 901, 11)], 700: [(0, 701, 21), (1, 702, 22), (2, 703, 0)], 703: [(0, 704, 31), (1, 705, 32)]})
+               {900: [(0, 901, 11)], 700: [(0, 701, 21), (1, 702, 22), (2, 703, 0)], 703: [(0, 704, 31), (1, 705, 32)]},
+               {16133: 3184, 7: 70})
 
 
 @pytest.fixture(autouse=True)
@@ -122,7 +123,16 @@ def test_scenario_goal_is_a_scenario_criteria_complete_row():
     recs = compile_guide(HEAD + "step\n" + GOTO + ".scenario 16133,1 >>Talk to Technician Mireille\n")
     assert len(recs) == 1 and recs[0]["action"] == "objective"
     assert conds(recs[0], "complete") == [("scenario_criteria", 16133, 901, None, None, 0)]
+    assert conds(recs[0], "only") == [("in_scenario", 3184, None, None, None, 0)]
     assert outcomes("scenario") == {"row scenario (scenario_criteria)": 1}
+
+
+def test_scenario_goal_row_is_gated_on_its_scenario_and_keeps_its_own_tag():
+    recs = compile_guide(HEAD + "step\n" + GOTO + ".scenario 16133,1 << Horde\n")
+    only = [c for c in recs[0]["conditions"] if c["role"] == "only"]
+    assert {c["alt"] for c in only} == {0}          # one alternative: the tag AND the scenario
+    assert ("in_scenario", 3184, 0) in [(c["kind"], c["arg1"], c["negate"]) for c in only]
+    assert [c["negate"] for c in only if c["kind"] == "faction"] == [0]
 
 
 def test_scenario_goal_with_a_quantity_carries_it_in_arg3():
@@ -140,9 +150,15 @@ def test_scenario_criterion_index_walks_the_trees_flattening():
 
 
 def test_scenario_criterion_not_resolved_tests_the_whole_step():
+    recs = compile_guide(HEAD + "step\n" + GOTO + ".scenario 7,9\n")
+    assert conds(recs[0], "complete") == [("scenario_criteria", 7, 0, None, None, 0)]
+    assert list(outcomes("scenario")) == ["row scenario (scenario_criteria, whole step: criterion 9 is past the step's 4)"]
+
+
+def test_scenario_goal_of_a_step_missing_from_the_db2s_is_dropped():
     recs = compile_guide(HEAD + "step\n" + GOTO + ".scenario 99,1\n")
-    assert conds(recs[0], "complete") == [("scenario_criteria", 99, 0, None, None, 0)]
-    assert list(outcomes("scenario")) == ["row scenario (scenario_criteria, whole step: ScenarioStep 99 is not in the DB2s)"]
+    assert not any(c[0] == "scenario_criteria" for r in recs for c in conds(r))
+    assert list(outcomes("scenario")) == ["dropped: the ScenarioStep is not in the DB2s, so the runtime reads the goal as unknown"]
 
 
 def test_plus_stage_scenario_goal_is_dropped():
@@ -236,10 +252,10 @@ def test_achievement_forms_with_a_criterion_are_dropped():
     assert outcomes("achievement") == {reason: 1}
 
 
-def test_achievement_goal_without_a_criterion_is_a_complete_row():
-    recs = compile_guide(HEAD + "step\n" + GOTO + ".achievement 20005,0 >>Explore\n")
-    assert conds(recs[0], "complete") == [("achievement", 20005, None, None, None, 0)]
-    assert outcomes("achievement") == {"row achievement (achievement)": 1}
+def test_achievement_goal_is_dropped():
+    compile_guide(HEAD + "step\n" + GOTO + ".achievement 20005,0 >>Explore\n")
+    assert list(outcomes("achievement")) == ["dropped: the runtime has no verb that earns an achievement, so a goal "
+                                             "row would wait at its point until the step timeout"]
 
 
 def test_train_text_only_skips_the_step_once_the_spell_is_known():
@@ -253,10 +269,10 @@ def test_train_text_only_reversed_skips_the_step_while_the_spell_is_unknown():
     assert conds(recs[0], "only") == [("spell_known", 423340, None, None, None, 0)]
 
 
-def test_train_goal_completes_when_the_spell_is_known():
+def test_train_goal_is_dropped():
     recs = compile_guide(HEAD + "step\n" + GOTO + ".train 53140 >>Train Teleport\n")
-    assert conds(recs[0], "complete") == [("spell_known", 53140, None, None, None, 0)]
-    assert outcomes("train") == {"row train (spell_known)": 1}
+    assert not any(c[0] == "spell_known" for r in recs for c in conds(r, "complete"))
+    assert list(outcomes("train"))[0].startswith("dropped: bots learn class spells at level-up")
 
 
 # --- convertquest, requires ---------------------------------------------------------------------------------------------
@@ -345,7 +361,7 @@ def test_the_lowered_row_kinds_are_counted_in_the_row_table(tmp_path):
     recs = compile_guide(HEAD + "step\n" + GOTO + ".zone 2248 >>Go\n.scenario 16133,1\n.train 5 >>Learn\n"
                          ".achievement 7,0 >>Earn\n")
     lines = "\n".join(cg.rxp_coverage_lines(recs))
-    for kind in ("zone", "scenario", "train", "achievement"):
+    for kind in ("zone", "scenario"):
         assert "rxp_rows\t%s\t1\t1\t0" % kind in lines
 
 

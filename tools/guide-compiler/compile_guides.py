@@ -584,24 +584,26 @@ _RXP_SCENARIO = None
 
 
 def rxp_scenario_tables():
-    """`(steps, children)` of the client's scenario DB2s: `steps` {ScenarioStep id: Criteriatreeid}, `children`
-    {CriteriaTree id: [(OrderIndex, id, CriteriaID)]}. Both empty when the DB2s cannot be read."""
+    """`(steps, children, scenarios)` of the client's scenario DB2s: `steps` {ScenarioStep id: Criteriatreeid},
+    `children` {CriteriaTree id: [(OrderIndex, id, CriteriaID)]}, `scenarios` {ScenarioStep id: ScenarioID}. All
+    empty when the DB2s cannot be read."""
     global _RXP_SCENARIO
     if _RXP_SCENARIO is None:
-        _RXP_SCENARIO = ({}, {})
+        _RXP_SCENARIO = ({}, {}, {})
         reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
         if WORLD_DBC and os.path.isdir(reader) and os.path.isdir(WORLD_DBC):
             if reader not in sys.path:
                 sys.path.insert(0, reader)
             try:
                 import wowdb2
-                steps = {r.id: int(r["Criteriatreeid"] or 0)
-                         for r in wowdb2.open_table("ScenarioStep", directory=WORLD_DBC).records}
+                step_rows = wowdb2.open_table("ScenarioStep", directory=WORLD_DBC).records
+                steps = {r.id: int(r["Criteriatreeid"] or 0) for r in step_rows}
+                scenarios = {r.id: int(r["ScenarioID"] or 0) for r in step_rows}
                 kids = defaultdict(list)
                 for r in wowdb2.open_table("CriteriaTree", directory=WORLD_DBC).records:
                     if int(r["Parent"] or 0):
                         kids[int(r["Parent"])].append((int(r["OrderIndex"] or 0), r.id, int(r["CriteriaID"] or 0)))
-                _RXP_SCENARIO = (steps, {k: sorted(v) for k, v in kids.items()})
+                _RXP_SCENARIO = (steps, {k: sorted(v) for k, v in kids.items()}, scenarios)
             except (ImportError, OSError, KeyError):
                 pass
     return _RXP_SCENARIO
@@ -611,7 +613,7 @@ def rxp_scenario_criterion(stage, index):
     """`(CriteriaTree id, why)` of the `index`-th (1-based) criterion of ScenarioStep `stage`: the tree's children
     by OrderIndex then id, a child that has children of its own replaced by them. The id is 0 and `why` names the
     reason when the DB2s do not give one."""
-    steps, kids = rxp_scenario_tables()
+    steps, kids, _scenarios = rxp_scenario_tables()
     if stage not in steps:
         return 0, "ScenarioStep %d is not in the DB2s" % stage if steps else "the DB2s are not readable"
     flat = []
@@ -1083,9 +1085,21 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 rxp_cov(cmd, "dropped: the step has no .goto, and a row with no point is dropped as prose")
                 continue
             maxq = int(args[2]) if len(args) > 2 and args[2].strip().isdigit() else None
+            scenario_id = rxp_scenario_tables()[2].get(stage)
+            if not scenario_id:
+                rxp_cov(cmd, "dropped: the ScenarioStep is not in the DB2s, so the runtime reads the goal as unknown")
+                continue
             tree, why = rxp_scenario_criterion(stage, index)
             expr = "scenariocriteria(%d, %d%s)" % (stage, tree, ", %d" % maxq if maxq is not None else "")
-            emit("scenario", rxp_goal_text("Scenario", el["text"], "objective") + " |complete " + expr, cur, el)
+            # the goal is readable only inside the step's scenario (false outside it), so the row is skipped
+            # outside that scenario instead of waiting there for the step timeout
+            gate = "inscenario(%d)" % scenario_id
+            tag = rxp_cond_expr(el["cond"], stats) if el["cond"] else "true"
+            if tag != "true":
+                rxp_cov("<<", "condition: row line")
+                gate = "(%s) and %s" % (tag, gate)
+            emit("scenario", rxp_goal_text("Scenario", el["text"], "objective") + " |complete " + expr
+                 + " |only if " + rxp_cond_wrap(gate), cur, el, own_cond=False)
             rxp_cov(cmd, "row scenario (scenario_criteria%s)" % ("" if tree else ", whole step: " + why))
         elif low == "zone":
             nums = _rxp_ids(args[:1])
@@ -1130,12 +1144,8 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 rxp_cov(cmd, "dropped: a criterion of the achievement (the runtime reads whole achievements only)")
                 continue
             if low == "achievement":
-                if cur is None:
-                    rxp_cov(cmd, "dropped: the step has no .goto, and a row with no point is dropped as prose")
-                    continue
-                emit("achievement", rxp_goal_text("Earn", el["text"], "achievement %d" % ids[0])
-                     + " |complete achieved(%d)" % ids[0], cur, el)
-                rxp_cov(cmd, "row achievement (achievement)")
+                rxp_cov(cmd, "dropped: the runtime has no verb that earns an achievement, so a goal row would wait "
+                             "at its point until the step timeout")
             else:
                 # skipStep with reverse for `Complete`: the step is skipped unless the achievement is earned
                 have = "achieved(%d)" % ids[0]
@@ -1154,12 +1164,8 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 lines.append("|only if " + rxp_gate(el, known if flags & 2 else "not " + known, stats))
                 rxp_cov(cmd, "condition: step skipped %s" % ("while the spell is unknown" if flags & 2 else "once the spell is known"))
             else:
-                if cur is None:
-                    rxp_cov(cmd, "dropped: the step has no .goto, and a row with no point is dropped as prose")
-                    continue
-                emit("train", rxp_goal_text("Learn", el["text"], "spell %d" % ids[0])
-                     + " |complete " + (("not " + known) if flags & 2 else known), cur, el)
-                rxp_cov(cmd, "row train (spell_known)")
+                rxp_cov(cmd, "dropped: bots learn class spells at level-up (Player::GiveLevel) and the runtime has no "
+                             "trainer verb, so a goal row is done at once or waits until the step timeout")
         elif low == "convertquest":
             rxp_cov(cmd, "step: applied to the quest ids of the guide's rows (%s)" % (
                 "conditional" if el["cond"] else "unconditional"))
