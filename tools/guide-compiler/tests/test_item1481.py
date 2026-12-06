@@ -454,11 +454,12 @@ def test_zygor_steps_still_compile_to_zone_frame_rows():
     assert all(r.get("rxp_complete") is None for r in recs)
 
 
-def test_zygor_records_still_get_the_starter_rows_and_rxp_only_records_do_not():
+def test_zygor_records_still_get_the_starter_rows_and_rxp_only_records_get_only_the_rxp_delete():
     z = [{"source": "zygor", "guide": "G", "order": 0, "action": "accept", "raw": "x"}]
     r = [{"source": "rxp", "guide": "G", "order": 0, "action": "accept", "raw": "x"}]
     assert any("bot_guide_map" in line for line in cg.routes_sql_lines(z, {}, [], []))
-    assert not any("bot_guide_map" in line for line in cg.routes_sql_lines(r, {}, [], []))
+    only = [line for line in cg.routes_sql_lines(r, {}, [], []) if "bot_guide_map" in line]
+    assert only == ["DELETE FROM bot_guide_map WHERE source = 'rxp';\n"]       # the Zygor starter rows are not written
 
 
 def test_coverage_section_exists_only_for_rxp():

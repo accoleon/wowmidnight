@@ -27,7 +27,9 @@ tools/guide-compiler/compile_guides.py \
 
 `--source zygor` is the default. `--source rxp` compiles the RestedXP guides, `--source all` both (see
 [RestedXP guides](#restedxp-guides---source-rxp)). `routes.sql` empties `bot_guide_step` of every non-native
-row before it inserts, so a compile that is imported replaces every source: import `--source all` to keep both.
+row before it inserts, so a compile that is imported replaces every source: import `--source all` to keep both
+(`import-routes.sh --compile` passes it). `routes.sql` also deletes and re-inserts the `bot_guide_map` rows of the
+sources it compiled: the Zygor starter rows with a Zygor compile, every `source = 'rxp'` row with a RestedXP one.
 
 `compile_guides.py --help` is the option reference (`--kind`, `--source`, `--dbc`, `--coverage`,
 `--sql`, `--allow-unresolved`, `--check-report`, `--scripted-events-report`, ...).
@@ -256,6 +258,7 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   | `.fp <name>`, `.home <name>`, `.buy ITEM,N[,Q,O]`, `.xp L[+x]` | `fpath`, `home`, `buy`, `ding` (`ding_level` L) |
   | `.vehicle`, `.exitvehicle` | an `objective` row with `in_vehicle` / `out_vehicle` |
   | `.skipgossipid ID`, `.gossipoption ID` | `gossip_option_id` on every row of the step |
+  | `.chromietime N` | a `talk` row on Chromie (creature 167032) with her "Select a timeline" gossip option 51901 (the row the Zygor Chromie Time guide's dispatch step has), placed before the step's other action rows and gated by a `chromie_policy` condition (`arg1` N, the UIChromieTimeExpansionInfo id): the runtime runs it only when `Bot.ChromieTime.Expansion` resolves to N |
   | `.goto UiMapID,x,y[,radius]` | the point of the step's rows: an action row takes the nearest `.goto` before it, else the first; the radius is `arrive_radius`; a step with no action line is one `objective` walk row per `.goto` |
   | `#completewith L` | the step is `sticky`; the steps after it up to label L (`next` = the following step) list its order in `sticky_orders` when it has a kill row |
 
@@ -273,10 +276,33 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   `.scenario`, `.train`, `.vendor`, `.fly`, `.hs`, `.abandon`, `.achievement`, `.reputation` and the like have no
   verb or condition kind; `.timer`, `.macro`, `.disablecheckbox`, `.line`, `.waypoint`, `.unitscan`, `.link`,
   `#title`, `#arrowtext`, `#hidewindow`, `#optional`, `#loop` are display only; a `.goto` beyond the ones a row
-  starts at is a path point and is not a row; a `.goto` whose zone is not a UiMapID is dropped.
+  starts at is a path point (below), not a row; a `.goto` whose zone is not a UiMapID is dropped.
+* **Class and race variants.** A step with `.complete` lines carrying `<<` tags (one quest per class variant) writes
+  its `.mob` / `.use` / `.cast` / talk rows once per variant, each with its own `|q` and its `|only if`; no row is
+  bound to the first variant, and no `Complete` row is added beside them. `.complete` lines with no tag keep the
+  one bound row. A kill row with no quest in a step whose `.xp N,1` gate skips it at level N completes at
+  `level >= N`.
+* **Hunt points.** A step's `.goto` points no row starts at are `hunt_raw` of the step's `kill`, `collect` and
+  `objective` rows (and any bound row), located by `apply_hunt_points` like a Zygor "find more around" point and
+  written to `routes_points.sql` (`source` `zygor`). A step whose rows are only `accept` / `turnin` / `talk` keeps
+  no point (`goto dropped: a path point of a step with no kill / collect / objective row`).
+* **Selection rows** (`bot_guide_map`, source `rxp`; `rxp_map_rows`). `routes.sql` deletes every `source = 'rxp'`
+  row and inserts: (a) one race starter per race of a `#defaultfor` header, priority 100000, the band and faction
+  the guide's rows carry. The guide is, among the guides listing the race that no other of them names as its
+  `#next` for that race, the first by chapter letters (`ab)` before `ac)`), then the longest `#next` chain of
+  compiled guides, the `RestedXP Midnight` copy on a tie. A `!Class` of the header becomes one row per class the
+  race can be minus the excluded ones (a row's `class` is the one class it is for); a bare class word restricts the
+  rows to it. (b) race 0 band rows for the `(a-b)` subgroups `Default`, `Speedrun Route`, `Campaign`, `Alt Leveling`
+  and `Sojourner` of `RestedXP Speed Leveling` and `RestedXP Midnight` (not Remix, Loremaster, Delve, Treasure,
+  Tips, Pre-, Multibox, Prey, Adventure Mode), band = the label, priority `min_level * 1000 + LEAST(steps, 999)`,
+  faction as the bands file derives it. A guide with `#defaultfor` is race-bound and gets no band row. `#disabled`
+  (not loaded by the addon), `#internal` (a chain or include target hidden from the guide list) and `#veteran`
+  guides get no row; a step's `#veteran` / `#disabled` follow the new-account rule above. `import-routes.sh` sets
+  the rxp rows' `kind` to `zone` after its kind derivation.
 * **`coverage.txt`** ends with a RestedXP section: per command its occurrences, mapped, dropped and ignored rows
   with the reason of each outcome (`rxp_command` / `rxp_outcome` lines), then per lowered row kind the lines
-  lowered, the rows kept and the rows the step-unit binding folded away (`rxp_rows`).
+  lowered, the rows kept and the rows the step-unit binding folded away (`rxp_rows`), the `bot_guide_map` row counts
+  with one `rxp starter row` line per race and guide, and the hunt point counts.
 
 ## A Zygor step is one unit
 
@@ -755,7 +781,7 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
     several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),
     `wmo_area` (arg1 = a WMOAreaTable id: a `subzone` name no AreaTable row has is the minimap text of a room
     inside a building; the lowest id of that name, and the server compares the current room's name with it),
-    `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any),
+    `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any), `chromie_policy` (arg1 = UIChromieTimeExpansionInfo id: true when `Bot.ChromieTime.Expansion` resolves to it; the RestedXP `.chromietime N` row),
     `achievement` (arg1, arg2 = criteria or NULL), `phase` (arg1 = PhaseID: a map-art phase `C_Map.GetMapArtID(uimap)
     == art` resolved through UiMapXMapArt; the art without a phase is NOT any of the other arts' phases; the
     quest-defined phases expand to `quest_*` rows), `spell_known` (`knowspell` / `IsSpellKnown` / `IsPlayerSpell`),

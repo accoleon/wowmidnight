@@ -489,6 +489,14 @@ def rxp_quest_names(text, drop):
     return name.replace("#", "").strip()
 
 
+# Chromie's creature entry and the gossip option of her "Select a timeline" menu: the row `.chromietime N` lowers to
+# is the one the Zygor Chromie Time guide's dispatch step carries.
+RXP_CHROMIE_NPC = 167032
+RXP_CHROMIE_GOSSIP = 51901
+RXP_CHROMIE_GOSSIP_TEXT = "(Recommended) Select a timeline."
+# the rows of a step a path point can attach to (a bound row of any action does too)
+RXP_HUNT_ACTIONS = ("kill", "collect", "objective")
+
 # commands whose line is display or addon state only
 RXP_DISPLAY_ONLY = {
     "arrowtext": "an on-screen arrow caption", "title": "a window title", "link": "a web link", "tip": "a tip window",
@@ -538,7 +546,7 @@ def rxp_step_first_goto(step):
 def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
     """`(lines, meta)`: the Zygor text of one step (without its `step` line) and what the guide pass keeps."""
     lines = []
-    meta = {"sticky": False, "completewith": None, "label": None, "kills": False}
+    meta = {"sticky": False, "completewith": None, "label": None, "kills": False, "hunt_gotos": []}
     tags = step["tags"]
     stats = ctx["stats"]
     for tag in tags:
@@ -589,7 +597,18 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
         if el["cmd"] == "complete":
             ids = _rxp_ids(el["args"])
             if len(ids) >= 2:
-                completes.append((ids[0], ids[1], ids[2] if len(ids) > 2 else None))
+                completes.append((ids[0], ids[1], ids[2] if len(ids) > 2 else None, el))
+    # One `.complete` per class / race variant (`.complete 28757,1 << Human Mage` ...): each variant is its own quest
+    # with its own objective, so the step's action rows are written once per variant, each with its own `|q` and
+    # `|only if`, instead of one row bound to the first variant's quest and every variant's objective.
+    variants = []
+    if any(c[3]["cond"] for c in completes):
+        for c in completes:
+            for v in variants:
+                if v[0] == c[3]["cond"]:
+                    break
+            else:
+                variants.append((c[3]["cond"], c))
     has = {c: any(el["cmd"] == c for el in step["elements"]) for c in
            ("mob", "target", "use", "usespell", "cast", "accept", "turnin", "dailyturnin", "skipgossipid", "gossipoption")}
     gossips = []
@@ -600,6 +619,8 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
         lines.append("Select |gossip %d" % gossips[0])
         RXP_EMITTED["gossip"] += 1
     action_lines = 0
+    chromie = []                 # `.chromietime N`: (UIChromieTimeExpansionInfo id, element)
+    first_action = {"at": None}  # where the step's first action row sits in `lines`
     cur = first_goto
     goto_i = 0
     complete_lines_done = False
@@ -611,25 +632,48 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
         rxp_cov("<<", "condition: row line")
         return "" if ex == "true" else " |only if " + rxp_cond_wrap(ex)
 
+    variant_rows = bool(variants) and any(has[c] for c in ("mob", "target", "use", "usespell", "cast"))
+    xp_goal = []                 # `level >= N` of a `.xp N,1` skip gate: the end of a step that has no objective of its own
+    plain_kills = []             # indexes in `lines` of the kill rows that carry no `|q`
+
     def emit(kind, text, goto, el=None, own_cond=True):
+        nonlocal action_lines
+        if variant_rows and kind in ("kill", "talk", "use", "cast"):
+            for _cond, (q, n, _k, vel) in variants:
+                emit_one(kind, "%s |q %d/%d" % (text, q, n), goto, el, own_cond, vel)
+            return
+        emit_one(kind, text, goto, el, own_cond)
+
+    def emit_one(kind, text, goto, el, own_cond, vel=None):
         nonlocal action_lines
         RXP_EMITTED[kind] += 1
         action_lines += 1
+        if first_action["at"] is None:
+            first_action["at"] = len(lines)
         if goto is not None:
             used_gotos.add(id(goto))
-        lines.append(text + rxp_goto_text(goto) + (line_cond(el) if el is not None and own_cond else ""))
+        if kind == "kill" and vel is None:
+            plain_kills.append(len(lines))
+        lines.append(text + rxp_goto_text(goto) + (line_cond(el) if el is not None and own_cond else "")
+                     + (line_cond(vel) if vel is not None else ""))
 
     def emit_completes(goto, el=None):
         nonlocal complete_lines_done
         if complete_lines_done:
             return
         complete_lines_done = True
-        for q, n, k in completes:
+        if variant_rows:
+            if first_goto is not None:
+                used_gotos.add(id(first_goto))
+            return
+        if completes and first_action["at"] is None:
+            first_action["at"] = len(lines)
+        for q, n, k, cel in completes:
             text = "Complete |q %d/%d" % (q, n) + (" |count %d" % k if k else "")
             RXP_EMITTED["complete"] += 1
             if first_goto is not None:
                 used_gotos.add(id(first_goto))
-            lines.append(text + rxp_goto_text(first_goto))
+            lines.append(text + rxp_goto_text(first_goto) + (line_cond(cel) if variants else ""))
 
     for el in step["elements"]:
         cmd, args = el["cmd"], el["args"]
@@ -744,6 +788,8 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                     emit("ding", "Reach Level %d |ding %d" % (lvl, lvl), first_goto, el)
                     rxp_cov(cmd, "row ding")
             else:
+                if not reverse:
+                    xp_goal.append(("level >= %d" if xp <= 0 else "level > %d") % lvl)
                 # C = the player has reached the level (the xp part is not modelled); skip when C holds, reversed: when it does not
                 reached = ("level >= %d" if xp <= 0 else "level > %d") % lvl
                 lines.append("|only if " + (reached if reverse else ("level < %d" if xp <= 0 else "level <= %d") % lvl))
@@ -795,6 +841,12 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 rxp_cov(cmd, "condition: aura")
             else:
                 rxp_cov(cmd, "dropped: an aura goal with text completes a row, not a step")
+        elif low == "chromietime":
+            ids = _rxp_ids(args[:1])
+            if ids:
+                chromie.append((ids[0], el))
+            else:
+                rxp_cov(cmd, "dropped: no timeline id")
         elif low in RXP_DISPLAY_ONLY:
             rxp_cov(cmd, "ignored: " + RXP_DISPLAY_ONLY[low])
         elif low in RXP_UNMAPPED:
@@ -814,7 +866,22 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             if id(g) in used_gotos:
                 rxp_cov("goto", "row point (the |goto of the step's rows)")
             else:
-                rxp_cov("goto", "dropped: a path point no row of the step starts at")
+                meta["hunt_gotos"].append(g)
+    if xp_goal and not completes:
+        # a kill row with no quest ends where the step's `.xp N,1` gate skips it
+        for i in plain_kills:
+            if "|complete" not in lines[i]:
+                lines[i] += " |complete " + xp_goal[0]
+                rxp_cov("xp", "condition: a kill-only step completes at its level")
+    if chromie:
+        # The timeline choice runs before the step's other action rows: the quest it offers is taken after it.
+        for expansion, el in chromie:
+            gate = "chromiepolicy(%d)" % expansion
+            row = "talk Chromie##%d |gossip %d%s" % (RXP_CHROMIE_NPC, RXP_CHROMIE_GOSSIP, rxp_goto_text(first_goto))
+            lines.insert(first_action["at"] if first_action["at"] is not None else len(lines),
+                         row + " |only if " + gate + line_cond(el))
+            RXP_EMITTED["talk"] += 1
+            rxp_cov("chromietime", "row talk (the Chromie timeline choice, gated by chromie_policy)")
     return lines, meta
 
 
@@ -878,6 +945,35 @@ def rxp_finish_guide(records, metas):
     for r in records:
         if r["action"] == "objective" and r["raw"].startswith("Complete |q"):
             r["rxp_complete"] = True
+        if r["action"] == "talk" and r["raw"].startswith("talk Chromie##%d |gossip %d" % (RXP_CHROMIE_NPC, RXP_CHROMIE_GOSSIP)):
+            r["gossip_option_text"] = RXP_CHROMIE_GOSSIP_TEXT
+    rxp_attach_hunt_points(records, metas)
+
+
+def rxp_attach_hunt_points(records, metas):
+    """A step's `.goto` points no row starts at are the points its kill / collect / objective rows are found around
+    (the Zygor "find more around" points): `hunt_raw` on those rows, which `apply_hunt_points` locates. A step with
+    no such row (accept / turnin / talk only) keeps no point."""
+    rows = defaultdict(list)
+    for r in records:
+        if r["action"] in RXP_HUNT_ACTIONS or r.get("bound"):
+            rows[r["order"]].append(r)
+    for m in metas:
+        points = m.get("hunt_gotos") or ()
+        if not points:
+            continue
+        targets = rows.get(m["order"])
+        if not targets:
+            for _ in points:
+                rxp_cov("goto", "dropped: a path point of a step with no kill / collect / objective row")
+            continue
+        raw = [{"zone": "@uimap:%d" % g["ui"], "floor": None, "x": float(g["x"]), "y": float(g["y"])} for g in points]
+        for r in targets:
+            r["hunt_raw"] = [dict(h) for h in raw]
+        for _ in points:
+            rxp_cov("goto", "row hunt point (a path point of the step's kill / collect / objective rows)")
+        RXP_GUIDE_STATS["hunt_points_steps"] += 1
+        RXP_GUIDE_STATS["hunt_points_rows"] += len(targets)
 
 
 def rxp_apply_sticky(records, metas):
@@ -3923,6 +4019,21 @@ def rxp_coverage_lines(records):
     placed = sum(1 for r in rxp if r.get("loc_source") not in (None, "unresolved"))
     targets = [r for r in rxp if r["action"] in ("kill", "talk")]
     quest_rows = [r for r in rxp if r["action"] in ("accept", "turnin")]
+    rows, ms = rxp_map_rows(records)
+    out.append("rxp bot_guide_map rows: %d = starters %d (%d races, %d guides, chain hops %d) + bands %d; "
+               "skipped #internal=%d #disabled=%d #veteran=%d, band rows left to the race rows (#defaultfor)=%d"
+               % (len(rows), ms["starter_rows"], ms["starter_races"], ms["starter_guides"], ms["starter_chain_hops"],
+                  ms["band_rows"], ms["skipped_internal"], ms["skipped_disabled"], ms["skipped_veteran"],
+                  ms["skipped_defaultfor"]))
+    starters = defaultdict(list)
+    for race, cls, faction, lo, hi, guide, prio in rows:
+        if prio == RXP_STARTER_PRIORITY:
+            starters[(race, faction, lo, hi, guide)].append(cls)
+    for (race, faction, lo, hi, guide), classes in sorted(starters.items()):
+        out.append("rxp starter row\trace %d\tfaction %d\tlevels %d-%d\t%s\tclasses %s"
+                   % (race, faction, lo, hi, guide, ",".join(str(c) for c in classes)))
+    out.append("rxp hunt points: %d step(s) attach path points to %d row(s)"
+               % (g["hunt_points_steps"], g["hunt_points_rows"]))
     out.append("rxp rows: %d; with a world position %d; kill/talk rows %d, with npc_id %d; accept/turnin rows %d"
                % (len(rxp), placed, len(targets), sum(1 for r in targets if r.get("npc_id")), len(quest_rows)))
     return out
@@ -4121,6 +4232,7 @@ def main():
     RXP_EMITTED.clear()
     RXP_GUIDE_STATS.clear()
     RXP_INCLUDE_MISSING.clear()
+    RXP_MAP_META.clear()
     if args.source in ("rxp", "all") and args.kind != "dungeons":
         rxp_guides, rxp_index = rxp_all_guides(args.client)
         rxp_seen = set()
@@ -4134,6 +4246,10 @@ def main():
                 continue
             if rxp_guide["class"]:
                 GUIDE_META_CLASS[rxp_guide["key"]] = rxp_guide["class"]
+            RXP_MAP_META[rxp_guide["key"]] = {
+                "group": rxp_guide["group"], "subgroup": rxp_guide["subgroup"], "faction": rxp_guide["faction"],
+                "defaultfor": rxp_guide["fields"].get("defaultfor", []), "next": rxp_guide["fields"].get("next", []),
+                "flags": {f for f in ("disabled", "internal", "veteran") if f in rxp_guide["fields"]}}
             rxp_rec, rxp_body, rxp_origins, rxp_metas = rxp_compile_guide(rxp_guide, rxp_index)
             rxp_recs = parse_zygor_steps(rxp_rec, rxp_body, None, stats, rxp_origins)
             rxp_finish_guide(rxp_recs, rxp_metas)
@@ -5420,14 +5536,18 @@ def apply_hunt_points(records, uimap_index, librover, overrides, db_cmd=None, us
     counts = Counter()
     wants = []
     for rec in records:
-        if not rec.get("bound") or not is_leveling_step(rec):
+        if not (rec.get("bound") or rec.get("hunt_raw")) or not is_leveling_step(rec):
             continue
         own = []
         if rec.get("map_id") is not None and rec.get("world_x") is not None:
             own = [(rec["map_id"], rec["world_x"], rec["world_y"])]
         pts, seen = [], list(own)
         for h in rec.get("hunt_raw") or ():
-            ui, _how = resolve_zone(h["zone"], h["floor"], rec["guide"], librover, overrides, used) if h["zone"] else (None, None)
+            um = RXP_UIMAP_ZONE_RE.fullmatch(h["zone"] or "")
+            if um:
+                ui = int(um.group(1))       # a RestedXP point names its UiMap
+            else:
+                ui, _how = resolve_zone(h["zone"], h["floor"], rec["guide"], librover, overrides, used) if h["zone"] else (None, None)
             world = uimap_world(uimap_index, ui, h["x"], h["y"]) if ui is not None else None
             if world is None:
                 counts["unresolved"] += 1
@@ -6503,6 +6623,8 @@ COND_CALLS = {
     "playerlevel": lambda tr, a: _Num("level", "level"), "unitlevel": lambda tr, a: _Num("level", "level"),
     "unitfactiongroup": lambda tr, a: _Num("faction", "eq", words=COND_FACTION_WORDS),
     "unitchromietimeid": lambda tr, a: _Num("chromie_time", "eq"),
+    # the bot's Bot.ChromieTime.Expansion policy resolves to this UIChromieTimeExpansionInfo id (RestedXP `.chromietime N`)
+    "chromiepolicy": lambda tr, a: _leaf("chromie_policy", tr.ints(a)[0]),
     "chromietime": _num("chromie_time", "eq", words=COND_CHROMIE, bare=_leaf("chromie_time")),   # :1223
     "unitsex": lambda tr, a: _Num("gender", "eq"),
     "getmoney": lambda tr, a: _Num("money", "level"),                  # _G.GetMoney(): copper carried
@@ -9847,6 +9969,187 @@ def starter_sql_lines():
                % (race, cls, faction, lo, hi, sqlq(STARTER_PREFIX + leaf), prio))
 
 
+# --- RestedXP selection rows (`bot_guide_map`, source 'rxp') ---------------------------------------
+#
+# routes.sql deletes and re-inserts every `source = 'rxp'` row of `bot_guide_map`; the Zygor rows stay the
+# bands file's and the starter table's. Two kinds, both from what the compile produced:
+#   * race starters: the guides a `#defaultfor` header names. Per race one head guide: among the guides that list the
+#     race, those no other of them names as its `#next` (for that race), the first by the addon's chapter letters
+#     (`ab)` before `ac)`), then the one whose `#next` chain runs through the most compiled guides, in the
+#     `RestedXP Midnight` copy on a tie. Priority 100000 (the Zygor starters' tier), the
+#     band and faction the guide's steps carry. A `!Class` of the header becomes one row per class the race can be
+#     except the excluded ones (a row's `class` names the one class it is for; there is no "not this class" column);
+#     a bare class word restricts the row to those classes.
+#   * bands: race 0 rows of the leveling subgroups of the two leveling groups (`(a-b) Default`, `Speedrun Route`,
+#     `Campaign`, `Alt Leveling`, `Sojourner`), with the band and priority the bands file derives for Zygor
+#     (`min_level * 1000 + LEAST(steps, 999)`). A guide with a `#defaultfor` is race-bound and gets no band row.
+# `#disabled` guides are not loaded by the addon (none has steps); `#internal` guides are include / `#next` targets
+# the addon hides from its guide list; `#veteran` guides are for veteran characters: none of the three gets a row.
+RXP_MAP_META = {}      # guide key -> {group, subgroup, faction, defaultfor, next, flags}
+RXP_MAP_GROUPS = ("RestedXP Midnight", "RestedXP Speed Leveling")      # the leveling groups; the first wins a tie
+RXP_BAND_LABEL_RE = re.compile(r"^\((\d+)-(\d+)\)\s*(.*)$")
+RXP_BAND_KEEP_RE = re.compile(r"\b(Default|Speedrun Route|Campaign|Alt Leveling|Sojourner)\b", re.I)
+RXP_BAND_SKIP_RE = re.compile(r"Remix|Loremaster|Delve|Treasure|Tips|Pre-|Multibox|Prey|Adventure Mode", re.I)
+RXP_STARTER_PRIORITY = 100000
+RXP_STARTER_CLASSES = tuple(range(1, 12))      # a base race's classes; Demon Hunter (12) only for the elves
+RXP_STARTER_DH_RACES = (4, 10)
+RXP_CHAIN_MAX = 40
+
+
+def rxp_header_races(value):
+    """`(races, classes, excluded classes)` of one `#defaultfor` alternative (`Orc !DK`), or None for no race."""
+    races, classes, excluded = [], [], []
+    for word in value.split():
+        neg = word.startswith("!")
+        w = word.lstrip("!")
+        w = RXP_TAG_WORD_ALIASES.get(w.lower(), w)
+        low = w.lower()
+        if low in COND_RACES:
+            if not neg:
+                races += list(COND_RACES[low])
+        elif low in CLASS_BY_SEGMENT_LOWER:
+            (excluded if neg else classes).append(CLASS_BY_SEGMENT_LOWER[low])
+    return (races, classes, excluded) if races else None
+
+
+def rxp_next_entry(entries, race_word, faction):
+    """The `#next` entry that applies to a race / faction: the first whose `<<` word matches (`Troll`, `!Troll`,
+    `Alliance`), else the first without one."""
+    for value, cond in entries:
+        if cond is None:
+            return value
+        c = cond.strip()
+        neg = c.startswith("!")
+        word = c.lstrip("!").lower()
+        hit = word in (race_word, (faction or "").lower())
+        if hit != neg:
+            return value
+    return None
+
+
+def rxp_next_key(group, value):
+    value = RXP_COLOR_RE.sub("", value).strip()
+    return value if "\\" in value else "%s\\%s" % (group, value)
+
+
+def rxp_map_rows(records):
+    """`(rows, stats)`: the `bot_guide_map` rows of the rxp records, `(race, class, faction, min, max, guide,
+    priority)` in the order they are inserted, and what was counted. Pure: reads the records and RXP_MAP_META."""
+    per = {}
+    for r in records:
+        if r.get("source") != "rxp":
+            continue
+        e = per.setdefault(r["guide"], {"steps": 0, "lo": [], "hi": [], "factions": set()})
+        e["steps"] += 1
+        if r.get("level_min") is not None:
+            e["lo"].append(r["level_min"])
+        if r.get("level_max") is not None:
+            e["hi"].append(r["level_max"])
+        if r.get("faction") and r["faction"] != "Both":
+            e["factions"].add(r["faction"])
+    stats = Counter()
+    rows = []
+
+    def faction_of(e):
+        # the bands file's rule: one real faction decides it, none or both is "any"
+        return 0 if len(e["factions"]) != 1 else (1 if "Alliance" in e["factions"] else 2)
+
+    def eligible(key):
+        meta = RXP_MAP_META.get(key)
+        if meta is None or key not in per:
+            return None
+        return None if meta["flags"] else meta
+
+    for key in per:
+        for flag in RXP_MAP_META.get(key, {}).get("flags", ()):
+            stats["skipped_" + flag] += 1
+    # race starters
+    candidates = defaultdict(list)       # race -> [(key, classes, excluded, race word)]
+    for key in sorted(per):
+        meta = eligible(key)
+        if meta is None or not meta["defaultfor"]:
+            continue
+        for value, _cond in meta["defaultfor"]:
+            for alt in value.split("/"):
+                got = rxp_header_races(alt)
+                if got:
+                    for race in got[0]:
+                        word = next((w for w, ids in COND_RACES.items() if race in ids and len(ids) == 1), "")
+                        candidates[race].append((key, got[1], got[2], word))
+    heads = {}
+    for race in sorted(candidates):
+        best = None
+        for group in {RXP_MAP_META[k]["group"] for k, _c, _x, _w in candidates[race]}:
+            mine = [c for c in candidates[race] if RXP_MAP_META[c[0]]["group"] == group]
+            named = set()
+            for key, _c, _x, word in mine:
+                value = rxp_next_entry(RXP_MAP_META[key]["next"], word, RXP_MAP_META[key]["faction"])
+                if value:
+                    named.add(rxp_next_key(group, value))
+            for key, classes, excluded, word in sorted(mine):
+                if key in named:
+                    continue
+                depth, cur, seen = 0, key, {key}
+                while depth < RXP_CHAIN_MAX:
+                    value = rxp_next_entry(RXP_MAP_META[cur]["next"], word, RXP_MAP_META[cur]["faction"]) \
+                        if cur in RXP_MAP_META else None
+                    nxt = rxp_next_key(RXP_MAP_META[cur]["group"], value) if value else None
+                    if not nxt or nxt in seen or nxt not in per:
+                        break
+                    seen.add(nxt)
+                    depth, cur = depth + 1, nxt
+                # the addon's chapter letters order a race's guides (`ab)` before `ac)`), then the longest chain, then the
+                # group order
+                letters = key.split("\\", 1)[-1].split(")", 1)[0]
+                rank = (letters, -depth, RXP_MAP_GROUPS.index(group) if group in RXP_MAP_GROUPS else len(RXP_MAP_GROUPS))
+                if best is None or rank < best[0]:
+                    best = (rank, key, classes, excluded, depth)
+        heads[race] = best
+    for race in sorted(heads):
+        _rank, key, classes, excluded, depth = heads[race]
+        e = per[key]
+        lo = min(e["lo"]) if e["lo"] else 1
+        hi = max(e["hi"]) if e["hi"] else 120
+        allowed = classes or [c for c in RXP_STARTER_CLASSES + ((12,) if race in RXP_STARTER_DH_RACES else ())]
+        allowed = [c for c in allowed if c not in excluded]
+        if not classes and not excluded:
+            allowed = [0]
+        stats["starter_races"] += 1
+        stats["starter_chain_hops"] += depth
+        for cls in allowed:
+            rows.append((race, cls, faction_of(e), lo, hi, key, RXP_STARTER_PRIORITY))
+            stats["starter_rows"] += 1
+    stats["starter_guides"] = len({h[1] for h in heads.values()})
+
+    # bands
+    for key in sorted(per):
+        meta = RXP_MAP_META.get(key)
+        if meta is None or meta["group"] not in RXP_MAP_GROUPS:
+            continue
+        m = RXP_BAND_LABEL_RE.match(meta["subgroup"] or "")
+        if not m or not RXP_BAND_KEEP_RE.search(m.group(3)) or RXP_BAND_SKIP_RE.search(m.group(3)):
+            continue
+        if eligible(key) is None:
+            continue
+        if meta["defaultfor"]:
+            stats["skipped_defaultfor"] += 1
+            continue
+        e = per[key]
+        lo, hi = int(m.group(1)), int(m.group(2))
+        rows.append((0, 0, faction_of(e), lo, hi, key, lo * 1000 + min(e["steps"], 999)))
+        stats["band_rows"] += 1
+    return rows, stats
+
+
+def rxp_map_sql_lines(records):
+    """The rxp selection rows' statements: the DELETE of every rxp row, then one INSERT per row."""
+    rows, _stats = rxp_map_rows(records)
+    yield "DELETE FROM bot_guide_map WHERE source = 'rxp';\n"
+    for race, cls, faction, lo, hi, guide, prio in rows:
+        yield ("INSERT INTO bot_guide_map (race,class,faction,min_level,max_level,source,guide,priority,enabled) "
+               "VALUES (%d,%d,%d,%d,%d,'rxp',%s,%d,1);\n" % (race, cls, faction, lo, hi, sqlq(guide), prio))
+
+
 # Item 616: starters whose RegisterGuide carries no `next`, so a bot that finishes one parks. Zygor gives
 # the Death Knight, Mechagnome and Lightforged starters `next="...Chromie Time"`; the Demon Hunter starter
 # (both faction copies) names none (user 2026-10-18: "Compiler override -> Chromie Time"). A guide's own
@@ -10337,6 +10640,9 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
     # Zygor guides, so a compile with none of them writes none.
     if not records or any(r["source"] == "zygor" for r in records):
         yield from starter_sql_lines()
+    # The RestedXP selection rows (the compiler owns every `source = 'rxp'` row).
+    if any(r["source"] == "rxp" for r in records):
+        yield from rxp_map_sql_lines(records)
 
 
 def points_sql_lines(records):
