@@ -39,6 +39,7 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 | `--guide-comments` | `spec`: also read a guide's comment tabs (skipped by default) |
 | `--difficulty` | `normal`, `heroic`, `mythic`, `mythic+` (a dungeon), `lfr`, `normal`, `heroic`, `mythic` (a raid): `logs` pulls that difficulty's fights; `spec` takes timings from that difficulty's `logs-<difficulty>.json` only |
 | `--reports K` | `logs`: runs to analyse (default 20); a raid: kills per encounter |
+| `--trash` | `logs`, a raid: the trash pulls of the reports of the encounters' kills instead of the encounter kills (Trash) |
 | `--scan-pages P` | `logs` below Mythic+: pages of 50 recent reports of the dungeon's Warcraft Logs zone to scan (about 50 points a page) |
 | `--offline` / `--refresh` | `logs`: read only the cache / query the listings and rankings again (events stay cached) |
 | `--min-n N` | `spec`: casts for confidence `medium`; `drafts`: casts a confirmed, unedited ability needs (default the spec's, 5) |
@@ -47,8 +48,8 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 
 A map Mythic Dungeon Tools does not list is a raid when the DB2 journal has an instance with that `MapID`
 (`JournalInstance`, its `JournalEncounter` rows in journal order with their `DungeonEncounterID`). `<dungeon>` is
-then only a label: the journal's name is used. There is no MDT list, so no trash: only the creatures the boss modules
-name for an encounter are read.
+then only a label: the journal's name is used. There is no MDT list: the encounter creatures come from the boss modules,
+the trash from our world DB and the trash logs (see Trash).
 
 - **Creatures**: per module, BigWigs `mod:RegisterEnableMob(...)` (the comment's names, by position) and DBM
   `mod:SetCreatureID(...)`; a module joins its encounter by `mod:SetEncounterID` (else the journal encounter id in
@@ -73,7 +74,28 @@ name for an encounter are read.
   are seconds from the fight's start; health % at the cast stays. `logs-<difficulty>.json` keeps one block per
   encounter (a run of one encounter keeps the others) and every stats row names its `encounter`.
 - **spec / drafts**: `spec` works as for a dungeon (`--encounter` narrows it). A raid boss is a C++ script, so
-  `drafts` writes no SmartAI row: every ability goes to `skipped.sql`, the spec is the reference.
+  `drafts` writes no SmartAI row for an encounter creature: every ability goes to `skipped.sql`, the spec is the
+  reference. The trash is drafted (see Trash).
+
+### Trash
+
+A raid's trash creatures are every creature entry with a spawn on the map (`creature.map`; `--target` reads the entries,
+a `--world-tsv` with a `spawns` column carries them) that is no encounter creature and has no `ScriptName`, plus every
+creature the trash logs show. `sources` and `spec` list them as non-boss creatures with their spawn count; their
+abilities come from the logs, Wowhead (`--wowhead`, cached) and DB2 facts like a dungeon's trash. A creature with no
+hostile cast anywhere (a story NPC, a roleplay copy) has no ability: `sources` lists those ids and `spec.md` says so;
+nothing is invented. `spec.json` marks a trash creature `"trash": true`.
+
+- **logs `--trash`**: the trash fights (`encounterID 0`) on the map of the reports that hold the encounters' kills
+  (the cached `fightRankings` first pages; `--offline` works from the cache). A trash fight's `difficulty` may be null:
+  it then takes the difficulty of the same report's boss fights on the map, and a report whose boss fights carry two
+  difficulties is not used. `--reports K` is reports (spread evenly over the candidates), not kills. Each pull is a
+  fight: times count from each creature's first combat event, as in a dungeon. Before each report the points-per-hour
+  limit is read again and the run stops with what it has when under 60 points are left. The stats go into the same
+  `logs-<difficulty>.json` with `"encounter": "trash"`; a trash run keeps the encounters' stats and an encounter run
+  keeps the trash, and `meta.trash` holds the reports used. A creature in both keeps the encounter's numbers in the spec.
+- **drafts**: a trash creature is drafted by the dungeon rules (`confirmed` true with n >= min-n casts, or `edited`;
+  `Difficulties` 14 for Normal); an encounter creature and any creature with a `ScriptName` are skipped with a reason.
 
 ## Loading pages
 
