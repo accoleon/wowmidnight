@@ -94,10 +94,17 @@ compile/import pipeline: the `wow-bot-goals-questing` skill and `tools/guide-com
 
 ### 3.1 Offline compiler (`tools/guide-compiler/compile_guides.py`)
 
-Parses **Zygor** guides (explicit NPC/quest/objective ids; RestedXP parses with `--source rxp|all` but the
-bots do not use it). It:
+Compiles two guide sources to one record and one closed verb set (`accept`, `turnin`, `kill`, `collect`, `talk`,
+`use`, `cast`, `click`, `fpath`, `home`, `buy`, `objective`, `ding`): **Zygor** (`--source zygor`, the default;
+explicit NPC/quest/objective ids) and **RestedXP** (`--source rxp`, `all` for both). The RestedXP front end reads the
+`RXPReloaded  Retail` guides the way the addon's own loader does (its `<<` tags, `#include` expansion, one function
+per `.verb`) and lowers each step to the text the Zygor leveling parser reads, so the binding, conditions,
+location and the SQL writer are shared; RestedXP names creatures and gives no entry, so the world pass takes each
+`.mob` / `.target` row's `npc_id` from the quest's objective and the creature name. The rows' `source` column
+tells the two apart; the runtime loads the `zygor` source. It:
 
-* walks `ZygorGuidesViewer/Guides-Retail/Leveling`;
+* walks `ZygorGuidesViewer/Guides-Retail/Leveling` and the `RXPGuides.RegisterGuide` blocks of
+  `RXPReloaded  Retail/Retail/Retail.lua`;
 * parses each guide into a header (source, group, level band, faction, `next`) + ordered
   steps;
 * emits per step: `source, guide, faction, level_min, level_max, order, action, quest_id,

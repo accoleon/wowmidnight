@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# guide-compiler offline tests (LibRover parser, zone resolution, inheritance, markup, SQL emitter, step conditions); needs uv with a warm or networked cache once.
+# guide-compiler offline tests (RestedXP front end, LibRover parser, zone resolution, inheritance, markup, SQL emitter, step conditions); needs uv with a warm or networked cache once.
 set -euo pipefail
 here="$(dirname "$0")"
 uv run --quiet --script "$here/test_item505.py" "$@"
@@ -53,4 +53,5 @@ uv run --quiet --script "$here/test_item1231_native.py" "$@"
 uv run --quiet --script "$here/../../dungeon-guide/tests/test_dungeon_guide.py" "$@"
 uv run --quiet --script "$here/test_item1317.py" "$@"
 uv run --quiet --script "$here/test_item1321.py" "$@"
+uv run --quiet --script "$here/test_item1481.py" "$@"
 exec uv run --quiet --script "$here/test_item895.py" "$@"

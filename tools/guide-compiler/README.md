@@ -1,8 +1,10 @@
 # Guide compiler
 
-Turns the **Zygor (`ZygorGuidesViewer`)** leveling guides bundled with the game
-client (under `ZygorGuidesViewer/Guides-Retail/Leveling`) into a normalized quest
-route the server-side bot engine can walk. Full design:
+Turns the **Zygor (`ZygorGuidesViewer`)** leveling guides and the **RestedXP (`RXPReloaded  Retail`)** guides
+bundled with the game client into a normalized quest route the server-side bot engine can walk. Both sources
+compile to the same record and the same closed verb set (`accept`, `turnin`, `kill`, `collect`, `talk`, `use`,
+`cast`, `click`, `fpath`, `home`, `buy`, `objective`, `ding`), so every pass after the parser and the SQL
+writer treat them alike. Full design:
 [`docs/bot-questing-strategy.md`](../../docs/bot-questing-strategy.md).
 
 ## Licensing — read this first
@@ -23,8 +25,9 @@ tools/guide-compiler/compile_guides.py \
     --coverage --sql
 ```
 
-Only **Zygor** guides are compiled by default (`--source zygor`). RestedXP
-(`--source rxp` / `all`) is a speed-runner route set the bots do not use; Zygor gives explicit NPC/quest/objective ids that the runtime needs.
+`--source zygor` is the default. `--source rxp` compiles the RestedXP guides, `--source all` both (see
+[RestedXP guides](#restedxp-guides---source-rxp)). `routes.sql` empties `bot_guide_step` of every non-native
+row before it inserts, so a compile that is imported replaces every source: import `--source all` to keep both.
 
 `compile_guides.py --help` is the option reference (`--kind`, `--source`, `--dbc`, `--coverage`,
 `--sql`, `--allow-unresolved`, `--check-report`, `--scripted-events-report`, ...).
@@ -213,6 +216,67 @@ it; a line whose leading verb is an interaction (`Click`, `Use`, `Talk to`, `Kil
 resolve gets none, because the interaction completes the step. The compile prints `arrive radius: <guide>: N`
 per guide, the total, and the per-class counts with five sample lines each. A dungeon row's radius comes from its
 own `dungeon_block_context` path.
+
+## RestedXP guides (`--source rxp`)
+
+The guides are the `RXPGuides.RegisterGuide([[...]])` blocks of
+`client/_retail_/Interface/AddOns/RXPReloaded  Retail/Retail/Retail.lua`. The base addon's guides
+(`RXPGuides/Guides/**`) are never routes; `RXPGuides/Guides/Retail/Snippits.lua` is read only to resolve an
+`#include` target the Reloaded file does not define. The syntax is the addon's own loader
+(`RXPGuides/GuideLoader.lua` `ParseGuide` and `applies()`, `GuideWindow.lua` `ProcessGuideTable`, and one function
+per `.verb` in `functions.lua`). The front end writes each step as the text the Zygor leveling parser reads
+(`rxp_lower_step`), so binding, conditions, location and the SQL writer are the Zygor code paths.
+
+* **Guide.** The key is `<#group>\<#name>`, the form `#next` and `#include` use (a bare name is in the including
+  guide's group). `#subgroup` colour codes are stripped and its `(a-b)` is the level band (else the name's). The
+  faction is a header `<< Alliance` / `<< Horde` line, else a `(A)` / `(H)` name suffix, else `Both`. A header
+  line that is a single class (`<< Hunter`) locks the guide to that class. A key registered twice keeps the
+  first, as the addon does. `#next` is the guide's `next`.
+* **Steps.** One `step` is one `order` (from 0). `#include` expands as the viewer does: a header `#include`
+  first, a step's `#include` after the step (a step that is only an include is not a step), `name@first-last`
+  limits it to a label range, a `<<` on the include conditions every included row. A step the viewer hides for
+  a new account at xp rate 1 (`#disabled`, `#xprate` outside 1, `#veteran`) is not compiled.
+* **`<<` tags** follow `applies()`: `/` separates alternatives, spaces AND the words of one, `!` negates, `(...)`
+  groups, a number is a level floor, `DK` is the Death Knight, a word that is no class, race, faction or level
+  never matches. A tag on the `step` line is an `only` condition on every row of the step; a tag on a `.accept`,
+  `.turnin`, `.mob`, ... line conditions that row. `.isOnQuest` / `.isNotOnQuest` / `.isQuestTurnedIn` /
+  `.isQuestAvailable` / `.isQuestComplete` / `.isQuestNotComplete` / `.itemcount` / `.aura` / `.maxlevel` and a
+  skip-form `.xp L,1` are `only` conditions of the step (the addon skips the step when they do not hold).
+* **Verbs.**
+
+  | RestedXP | row |
+  |---|---|
+  | `.accept Q` | `accept`, `quest_id` Q, the quest name from the `>>` text |
+  | `.turnin Q`, `.dailyturnin Q` | `turnin` |
+  | `.complete Q,N[,K]` with `.mob <name>` | `kill` bound to `Q/N` (K = the objective's `count`); `npc_id` from the world pass |
+  | `.complete Q,N` with `.target <name>`, no `.mob` / `.use` / `.cast` | `talk` bound to `Q/N` (a kill objective makes it a `kill`) |
+  | `.complete Q,N` with `.use ITEM` / `.cast SPELL` / `.usespell SPELL` | `use` / `cast` bound to `Q/N` |
+  | `.complete Q,N` alone | typed by the quest's objective: item `collect`, monster `kill`, game object `click`, talk-to `talk`; else `objective` |
+  | `.collect ITEM,N[,Q,flags]` | `collect`, `item_id`, `item_count` N (`Q/O` when the flag names one objective) |
+  | `.fp <name>`, `.home <name>`, `.buy ITEM,N[,Q,O]`, `.xp L[+x]` | `fpath`, `home`, `buy`, `ding` (`ding_level` L) |
+  | `.vehicle`, `.exitvehicle` | an `objective` row with `in_vehicle` / `out_vehicle` |
+  | `.skipgossipid ID`, `.gossipoption ID` | `gossip_option_id` on every row of the step |
+  | `.goto UiMapID,x,y[,radius]` | the point of the step's rows: an action row takes the nearest `.goto` before it, else the first; the radius is `arrive_radius`; a step with no action line is one `objective` walk row per `.goto` |
+  | `#completewith L` | the step is `sticky`; the steps after it up to label L (`next` = the following step) list its order in `sticky_orders` when it has a kill row |
+
+  The quest objective index `N` is the Nth shown objective of the quest (`quest_objectives` by `Order,
+  StorageIndex`, hidden objectives skipped), as in a Zygor `|q Q/N`.
+* **Location.** A point names a UiMap (`coord_frame` `uimap`, `coord_map` the UiMapID); its percentage converts to
+  a world point through `UiMapAssignment` exactly as a zone point does (`loc_source` `zone`).
+* **World pass** (`--db`, `resolve_rxp_rows`). RestedXP names creatures and gives no entry. A `kill` row takes the
+  creature entries that credit its objective and carry the name (a creature whose `KillCredit` is the objective
+  counts), else the objective's own creature, else the name's only entry, else the same-named entries with a spawn
+  within 300 yd of the row's point (`npc_ids` when several). A `talk` row takes its objective's creature or, when
+  the name is all there is, the Zygor name pass (`resolve_talk_npc_names`). Every other pass (the unspawned kill
+  ids, the location fallback, respawn, scripted events, tc-probe) runs on RestedXP rows as on Zygor ones.
+* **Not compiled** (each is counted in `coverage.txt`): `#requires`, `.zone`, `.zoneskip`, `.subzone`,
+  `.scenario`, `.train`, `.vendor`, `.fly`, `.hs`, `.abandon`, `.achievement`, `.reputation` and the like have no
+  verb or condition kind; `.timer`, `.macro`, `.disablecheckbox`, `.line`, `.waypoint`, `.unitscan`, `.link`,
+  `#title`, `#arrowtext`, `#hidewindow`, `#optional`, `#loop` are display only; a `.goto` beyond the ones a row
+  starts at is a path point and is not a row; a `.goto` whose zone is not a UiMapID is dropped.
+* **`coverage.txt`** ends with a RestedXP section: per command its occurrences, mapped, dropped and ignored rows
+  with the reason of each outcome (`rxp_command` / `rxp_outcome` lines), then per lowered row kind the lines
+  lowered, the rows kept and the rows the step-unit binding folded away (`rxp_rows`).
 
 ## A Zygor step is one unit
 

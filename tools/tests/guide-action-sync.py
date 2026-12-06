@@ -10,16 +10,14 @@ them in both directions.
 Compiler side (AST, not regex): every string literal assigned to a variable named `action`, to a
 `["action"]` subscript, or to an `"action"` dict key / `action=` keyword; plus the values of a module-level
 dict that an `action = MAP.get(...)` assignment reads (ZYGOR_VERB_ACTIONS). An assignment the AST cannot
-resolve to literals fails, except the one RXP passthrough site inside parse_rxp_steps.
+resolve to literals fails. Both guide sources (`--source zygor` and `--source rxp`) lower to the one leveling
+parser, so one set covers them.
 
-RXP side: parse_rxp_steps passes every `.<word>` RXP action not in RXP_IGNORED through, so the set is
-open-ended. RXP output is `--source rxp`, which the bots do not use. The declared subset is
-RXP_CORE_ACTIONS; each fact about it that departs from the Zygor path must carry an entry (with a
-reason) in EXCEPTIONS below, and an entry that no longer matches a finding fails as stale:
-  - rxp-core-ignored   an RXP_CORE_ACTIONS entry that RXP_IGNORED drops (never emitted)
-  - rxp-core-unparsed  an RXP_CORE_ACTIONS entry with no ParseAction case
-  - parsed-rxp-only    a ParseAction case only the RXP core emits (the Zygor path never does)
-An action the Zygor path emits with no ParseAction case, or a ParseAction case nothing emits, always fails.
+A ParseAction case nothing in the compiler emits is a fact that must carry an entry (with a reason) in
+EXCEPTIONS below, and an entry that no longer matches a finding fails as stale:
+  - parsed-unemitted   a ParseAction case the compiler no longer writes (the raw RestedXP verbs of the old
+                       passthrough, which the RestedXP front end now lowers to the Zygor verb set)
+An action the compiler emits with no ParseAction case always fails.
 
 The server side is read from the trinitycore clone's committed `bots` branch (`git show`); with no clone,
 or with --fixtures, the fixtures alone run and say so. Stdlib only. Exit 1 on any failure.
@@ -36,22 +34,18 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMPILER = ROOT / "tools" / "guide-compiler" / "compile_guides.py"
 CPP = "src/server/game/Bots/BotGuideMgr.cpp"
-RXP_FUNC = "parse_rxp_steps"
 
 EXCEPTIONS = {
-    ("rxp-core-ignored", "isQuestTurnedIn"):
-        "RXP_CORE_ACTIONS lists it but RXP_IGNORED drops it, so the RXP path never emits it; "
-        "ParseAction has no case for it either",
-    ("parsed-rxp-only", "goto"):
-        "the Zygor path carries coordinates in columns, never as a goto row; only RXP (--source rxp, unused by bots) emits it",
-    ("parsed-rxp-only", "mob"):
-        "the Zygor path writes kill rows; only RXP (--source rxp, unused by bots) emits mob",
-    ("parsed-rxp-only", "complete"):
-        "the Zygor path writes objective rows; only RXP (--source rxp, unused by bots) emits complete",
-    ("parsed-rxp-only", "target"):
-        "only RXP (--source rxp, unused by bots) emits target",
-    ("parsed-rxp-only", "zone"):
-        "only RXP (--source rxp, unused by bots) emits zone",
+    ("parsed-unemitted", "goto"):
+        "a legacy case of the raw RestedXP passthrough; the compiler lowers `.goto` to the step's coordinates",
+    ("parsed-unemitted", "mob"):
+        "a legacy case of the raw RestedXP passthrough; the compiler lowers `.mob` to a kill row",
+    ("parsed-unemitted", "complete"):
+        "a legacy case of the raw RestedXP passthrough; the compiler lowers `.complete` to a bound row or an objective row",
+    ("parsed-unemitted", "target"):
+        "a legacy case of the raw RestedXP passthrough; the compiler lowers `.target` to a talk row",
+    ("parsed-unemitted", "zone"):
+        "a legacy case of the raw RestedXP passthrough; the compiler drops `.zone` (no row)",
 }
 
 
@@ -106,11 +100,9 @@ def _resolve(value, dicts):
 
 
 def derive_compiler(src):
-    """-> dict(zygor=set, rxp_core=set, rxp_ignored=set, dynamic=[(func, line, text)], errors=[str])."""
+    """-> dict(zygor=set, dynamic=[(func, line, text)], errors=[str])."""
     tree = ast.parse(src)
     dicts = _module_str_dicts(tree)
-    sets = _module_str_sets(tree, {"RXP_CORE_ACTIONS", "RXP_IGNORED"})
-    errors = [f"compile_guides.py has no {n} set literal" for n in ("RXP_CORE_ACTIONS", "RXP_IGNORED") if n not in sets]
     zygor, dynamic = set(), []
 
     def note(value, func, line):
@@ -136,12 +128,7 @@ def derive_compiler(src):
             walk(child, func)
 
     walk(tree, None)
-    rxp_sites = [d for d in dynamic if d[0] == RXP_FUNC]
-    if len(rxp_sites) != 1:
-        errors.append(f"expected exactly one passthrough assignment in {RXP_FUNC}, found {len(rxp_sites)}")
-    return dict(zygor=zygor, rxp_core=sets.get("RXP_CORE_ACTIONS", set()),
-                rxp_ignored=sets.get("RXP_IGNORED", set()),
-                dynamic=[d for d in dynamic if d[0] != RXP_FUNC], errors=errors)
+    return dict(zygor=zygor, dynamic=dynamic, errors=[])
 
 
 # ------------------------------------------------------------------------------------------ server side
@@ -169,24 +156,14 @@ def compare(comp, parsed, exceptions):
     for func, line, text in comp["dynamic"]:
         fails.append(f"compiler: line {line} in {func or '<module>'} assigns an action the AST cannot resolve to "
                      f"literals ({text}); add a literal map or extend this check")
-    zy, core, ign = comp["zygor"], comp["rxp_core"], comp["rxp_ignored"]
+    zy = comp["zygor"]
     for a in sorted(zy - parsed):
         fails.append(f"the compiler emits '{a}' but ParseAction has no case: the bot stops at that step (no-handler stop)")
-    facts = set()
-    for a in sorted(core):
-        if a in ign:
-            facts.add(("rxp-core-ignored", a))
-        elif a not in parsed:
-            facts.add(("rxp-core-unparsed", a))
-    eff = core - ign
-    for a in sorted(parsed - zy):
-        if a in eff:
-            facts.add(("parsed-rxp-only", a))
-        else:
-            fails.append(f"ParseAction has a case '{a}' that nothing in the compiler emits")
+    facts = {("parsed-unemitted", a) for a in parsed - zy}
     for fact in sorted(facts):
         if fact not in exceptions:
-            fails.append(f"unlisted RXP fact {fact[0]} '{fact[1]}': add it to EXCEPTIONS with a reason, or fix the code")
+            fails.append(f"ParseAction has a case '{fact[1]}' that nothing in the compiler emits: add it to EXCEPTIONS "
+                         f"with a reason, or remove the case")
     for fact in sorted(set(exceptions) - facts):
         fails.append(f"stale EXCEPTIONS entry {fact[0]} '{fact[1]}': no such finding any more; remove it")
     return fails, facts
@@ -195,11 +172,7 @@ def compare(comp, parsed, exceptions):
 # ---------------------------------------------------------------------------------------------- fixtures
 
 COMPILER_FIX = '''
-RXP_IGNORED = {"tip", "skip"}
-RXP_CORE_ACTIONS = {"accept", "goto", "dead"}
 MAP = {"x": "kill", "y": "talk"}
-def parse_rxp_steps(g):
-    action = m.group(1)
 def zyg(s):
     action = None
     if s: action = "accept"
@@ -220,7 +193,7 @@ BotGuideAction ParseAction(std::string const& action)
     return Other;
 }
 '''
-FIX_EXC = {("rxp-core-unparsed", "dead"): "fixture", ("parsed-rxp-only", "goto"): "fixture"}
+FIX_EXC = {("parsed-unemitted", "goto"): "fixture"}
 
 
 def fixtures(report):
@@ -240,13 +213,9 @@ def fixtures(report):
     fails, _ = compare(derive_compiler(COMPILER_FIX + '\ndef f():\n    action = other()\n'), parsed, FIX_EXC)
     report(any("cannot resolve" in f for f in fails), "fixture: an unresolvable action assignment fails")
     fails, _ = compare(comp, parsed, {})
-    report(sum("unlisted RXP fact" in f for f in fails) == 2, "fixture: an RXP gap with no EXCEPTIONS entry fails")
-    fails, _ = compare(comp, parsed, {**FIX_EXC, ("parsed-rxp-only", "kill"): "x"})
+    report(sum("nothing in the compiler emits" in f for f in fails) == 1, "fixture: a ParseAction case with no EXCEPTIONS entry fails")
+    fails, _ = compare(comp, parsed, {**FIX_EXC, ("parsed-unemitted", "kill"): "x"})
     report(any("stale" in f for f in fails), "fixture: a stale EXCEPTIONS entry fails")
-    moved = COMPILER_FIX.replace('RXP_IGNORED = {"tip", "skip"}', 'RXP_IGNORED = {"tip", "dead"}')
-    fails, _ = compare(derive_compiler(moved), parsed, FIX_EXC)
-    report(any("stale" in f for f in fails) and any("rxp-core-ignored" in f for f in fails),
-           "fixture: an RXP_CORE action moved into RXP_IGNORED changes the facts")
 
 
 # ---------------------------------------------------------------------------------------------- main
@@ -281,7 +250,6 @@ def main():
         found, facts = compare(comp, parsed, EXCEPTIONS)
         if args.show:
             print(f"compiler (Zygor path): {sorted(comp['zygor'])}")
-            print(f"RXP_CORE_ACTIONS: {sorted(comp['rxp_core'])}")
             print(f"ParseAction ({args.ref}): {sorted(parsed)}")
             for k, a in sorted(facts):
                 print(f"exception {k} {a}: {EXCEPTIONS.get((k, a), '-')}")

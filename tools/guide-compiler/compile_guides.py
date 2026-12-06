@@ -60,7 +60,6 @@ import world as tcworld  # noqa: E402
 # Generic helpers
 # ---------------------------------------------------------------------------
 
-RXP_ACTION_RE = re.compile(r"^\.([a-zA-Z][a-zA-Z0-9]*)\s*(.*)$")
 ZYP_QID_RE = re.compile(r"##\s*(\d+)")
 ZYP_QOBJ_RE = re.compile(r"\|q\s+(\d+)/(\d+)")
 # Item 1103: Zygor's `|count K` on a quest-objective goal line (Goal.lua `GOALTYPES.q` iscomplete: done at `num >= count`).
@@ -88,33 +87,6 @@ ZYP_WALK_RE = re.compile(r"\|walk(?=\s|\||$)")
 ZYP_GOTO_RE = re.compile(r"\|goto\s+([^|]+?)\s+(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)(?:\s*<\s*(\d+(?:\.\d+)?))?")
 # Item 777: Zygor's level gate - `Reach Level 86 |ding 86`, or a line that is `ding 50` alone.
 ZYP_DING_RE = re.compile(r"\|ding\s+(\d+)\b|^ding\s+(\d+)\s*(?:\||$)")
-RXP_GOTO_RE = re.compile(r"^\.goto\s+(-?\d+)\s*,\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)")
-RXP_ZONE_RE = re.compile(r"^\.zone\s+(-?\d+)")
-RXP_MOB_RE = re.compile(r"^\.mob\s+(.+)$")
-
-# Actions that are pure prose / client UI and carry no server meaning.
-RXP_IGNORED = {
-    "arrowtext", "title", "link", "tip", "skipgossip", "skipgossipid",
-    "clicknext", "gossipoption", "macro", "disablecheckbox", "hidewindow",
-    "hideflytext", "timer", "cooldown", "aura", "unitscan", "line",
-    "ach", "achievement", "achievementcomplete", "reputation", "train",
-    "buy", "vendor", "hs", "hsbatching", "home", "fly", "flyable", "noflyable",
-    "xp", "xprate", "pve", "pvp", "dmf", "fresh", "veteran", "warboard",
-    "itemcount", "collectpet", "questgoto", "abandon", "daily", "dailyturnin",
-    "waypoint", "scenario", "isInScenario", "enterScenario", "leaveScenario",
-    "convertquest", "isOnQuest", "isNotOnQuest", "isQuestAvailable",
-    "isQuestComplete", "isQuestNotComplete", "isQuestTurnedIn", "requirement",
-    "note", "completewith", "requires", "label", "next", "subgroup", "group",
-    "name", "version", "retail", "classic", "displayname", "internal",
-    "defaultfor", "chapter", "chapters", "sticky", "optional", "loop",
-}
-
-# Only these RXP actions drive server-side behaviour in milestone 1.
-RXP_CORE_ACTIONS = {
-    "accept", "turnin", "complete", "collect", "use", "cast", "target",
-    "mob", "goto", "zone", "isQuestTurnedIn",
-}
-
 
 def num(s):
     try:
@@ -148,129 +120,802 @@ def guess_faction(name, text):
 
 
 # ---------------------------------------------------------------------------
-# RestedXP parser
+# RestedXP front end
 # ---------------------------------------------------------------------------
+#
+# The RXPReloaded addon registers a guide as `RXPGuides.RegisterGuide([[...]])` text (GuideLoader.lua
+# `ParseGuide`). This front end reads that text the way the addon's loader does and lowers every step to the text
+# `parse_zygor_steps` reads, so a RestedXP guide and a Zygor guide become the same intermediate record and share
+# every pass after it (location, binding, conditions, kill / talk ids, the SQL writer). The bot runtime therefore
+# sees only the verb set the Zygor leveling parser emits.
+#
+# Lowering (the semantics are the addon's own: functions.lua, one function per `.verb`):
+#   .accept Q                          -> `accept <name>##Q`            .turnin / .dailyturnin Q -> `turnin`
+#   .complete Q,N[,K] (+ .mob)         -> `kill <name>` bound to `|q Q/N [|count K]`
+#   .complete Q,N (+ .target, no .mob) -> `talk <name>` bound to the pair
+#   .complete Q,N (+ .use / .cast)     -> `use` / `cast` bound to the pair
+#   .complete Q,N alone                -> `Complete |q Q/N`; `resolve_rxp_rows` types it from quest_objectives
+#   .collect ITEM,N[,Q,flags]          -> `collect N <item>##ITEM [|q Q/O]`
+#   .fp / .home / .buy / .xp           -> `fpath` / `home` / `buy` / `Reach Level L |ding L`
+#   .goto UiMapID,x,y[,radius]         -> `|goto @uimap:<id> x,y [<radius]` on the step's rows
+#   .skipgossipid / .gossipoption ID   -> `|gossip ID`
+#   `<< tag`                           -> `|only if <tag as a Zygor expression>` (step line: the whole block)
+#   .isOnQuest / .isQuestTurnedIn ...  -> a standalone `|only if haveq(..)` / `completedq(..)` ... (the step shows only then)
+#   #completewith                      -> `|sticky` on the step; the steps it covers list it in `sticky_orders`
 
-def iter_rxp_guides(path):
-    """Yield (header_text, steps_text) for each RegisterGuide([[...]]) in a file."""
+RXP_REGISTER_RE = re.compile(r"RegisterGuide\(\[\[(.*?)\]\]\)", re.S)
+RXP_COMMENT_RE = re.compile(r"--[^\r\n]*")
+RXP_COLOR_RE = re.compile(r"\|c(?:[0-9a-fA-F]{8}|RXP_[A-Za-z]+_)|\|r|\|T[^|]*?\|t|\|n")
+RXP_TAG_RE = re.compile(r"^#(\S+)\s*(=?)\s*(.*)$")
+RXP_COMMAND_RE = re.compile(r"^\.(\S+)\s*(.*)$")
+RXP_INCLUDE_RE = re.compile(r"(.*?)\s*\\\\?\s*([^\\]+)")
+RXP_INCLUDE_RANGE_RE = re.compile(r"(.*?)@([^@\-]+)-?([^@\-]*)$")
+RXP_SOURCE_DIR = ("Interface", "AddOns", "RXPReloaded  Retail", "Retail")
+RXP_SNIPPETS = ("Interface", "AddOns", "RXPGuides", "Guides", "Retail", "Snippits.lua")
+# `#name` / `#subgroup` level band and the faction suffix of a guide name.
+RXP_FACTION_SUFFIX_RE = re.compile(r"\(\s*([AH])\s*\)\s*\d*\s*$")
+
+# Coverage: (RXP command or directive, outcome) -> count. Outcomes: `row <verb>` (lowered to a row line),
+# `condition` (a `|only if`), `step` (a step-level mark the record carries), `ignored: <why>`, `dropped: <why>`.
+RXP_FALLBACK_STEPS = 12          # how far ahead a point-less `#completewith` step looks for the point it runs at
+RXP_COVERAGE = Counter()
+RXP_EMITTED = Counter()          # the lowered line kinds `parse_zygor_steps` was given
+RXP_GUIDE_STATS = Counter()      # guide-level facts (guides, steps, includes, duplicates ...)
+RXP_INCLUDE_MISSING = Counter()
+
+
+def rxp_cov(name, outcome):
+    RXP_COVERAGE[(name, outcome)] += 1
+
+
+def rxp_clean(text):
+    """A display text with the addon's colour / texture escapes removed."""
+    return re.sub(r"\s+", " ", RXP_COLOR_RE.sub("", text or "")).replace("|", "").strip()
+
+
+def rxp_split_cond(line):
+    """`(code, cond)`: the loader cuts a line at its first `<<` (`line:gsub("%s*<<%s*(.+)")`)."""
+    m = re.search(r"\s*<<\s*(.+)$", line)
+    return (line[:m.start()].rstrip(), m.group(1).strip()) if m else (line, None)
+
+
+# --- `<<` tags -> a Zygor condition expression --------------------------------------------------------------
+
+RXP_TAG_WORD_ALIASES = {"dk": "DeathKnight", "harronir": "Haranir", "undead": "Undead", "scourge": "Undead"}
+RXP_TRUE_WORDS = {"retail", "df", "mists", "tww", "midnight"}
+
+
+def _rxp_entry_expr(entry, stats):
+    """One `!?word` entry of a `<<` tag as a Zygor expression, or None when the word is no condition at all."""
+    neg = entry.startswith("!")
+    word = entry[1:] if neg else entry
+    low = word.lower()
+    if word.isdigit():
+        expr = "level >= %d" % int(word)
+    elif low in RXP_TAG_WORD_ALIASES:
+        expr = RXP_TAG_WORD_ALIASES[low]
+    elif low in CLASS_BY_SEGMENT_LOWER or low in COND_RACES or low in ("alliance", "horde"):
+        expr = word
+    elif low in RXP_TRUE_WORDS:
+        expr = "true"
+    elif low in ("male", "female"):
+        expr = "unitsex() == %d" % (2 if low == "male" else 3)
+    else:
+        # applies(): a word that is neither class, race, faction, level, game nor locale never matches the player
+        stats["unknown_tag_word"] += 1
+        RXP_COVERAGE[("<<", "dropped: unknown tag word -> never (%s)" % word)] += 1
+        expr = "false"
+    return ("not (%s)" % expr) if neg else expr
+
+
+def rxp_cond_expr(text, stats=None):
+    """The Zygor expression of a `<<` tag (`applies()` in GuideLoader.lua): `/` separates alternatives, spaces
+    AND the entries of one, `!` negates an entry, `( ... )` groups."""
+    stats = stats if stats is not None else Counter()
+    groups = []
+
+    def hold(m):
+        groups.append(("not " if m.group(1) else "") + "(" + _rxp_alts(m.group(2)) + ")")
+        return " \x00%d " % (len(groups) - 1)
+
+    def _rxp_alts(t):
+        alts = []
+        for part in t.split("/"):
+            entries = []
+            for e in part.split():
+                m = re.fullmatch(r"\x00(\d+)", e)
+                entries.append(groups[int(m.group(1))] if m else _rxp_entry_expr(e, stats))
+            if entries:
+                alts.append(" and ".join(entries))
+        if not alts:
+            return "true"
+        return alts[0] if len(alts) == 1 else " or ".join("(%s)" % a for a in alts)
+
+    text = re.sub(r"\s+", " ", text.strip())
+    prev = None
+    while prev != text:
+        prev = text
+        text = re.sub(r"(!?)\(\s*([^()]*?)\s*\)", hold, text, count=1)
+    return _rxp_alts(text)
+
+
+def rxp_cond_wrap(expr):
+    """The expression as a `|only if` text whose first word is a class only when it is a single class lock."""
+    return expr if " or " not in expr else "(%s)" % expr
+
+
+# --- guide text -> structure --------------------------------------------------------------------------------
+
+def rxp_parse_block(block):
+    """`(header lines, steps)` of one RegisterGuide text; a step is `{cond, lines}` (GuideLoader.lua:1090)."""
+    header, steps, cur = [], [], None
+    for raw in RXP_COMMENT_RE.sub("", block).splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("step"):
+            cur = {"cond": rxp_split_cond(line)[1], "lines": []}
+            steps.append(cur)
+        elif cur is None:
+            header.append(line)
+        else:
+            cur["lines"].append(line)
+    return header, steps
+
+
+def rxp_split_args(cmd, rest):
+    """`(args, text)` of a `.cmd args >>text` line: `.mob` / `.target` / `.unitscan` split on `;`, the rest on `,`."""
+    text = None
+    m = re.search(r"\s*>>\s*(.*)$", rest)
+    if m:
+        text = m.group(1) or None
+        rest = rest[:m.start()]
+    rest = rest.strip()
+    if cmd in ("mob", "target", "unitscan"):
+        args = [a for a in re.split(r"\s*;\s*", rest) if a]
+    else:
+        args = [a for a in re.sub(r"\s*,\s*", ",", rest).split(",") if a]
+    return args, text
+
+
+def rxp_parse_step(raw):
+    """A step as the viewer sees it: `tags` (first wins, with their `<<`), `elements` (`.cmd` lines and text lines)."""
+    tags, elements = {}, []
+    for line in raw["lines"]:
+        code, cond = rxp_split_cond(line)
+        if code.startswith("#"):
+            m = RXP_TAG_RE.match(code)
+            if m and m.group(1) not in tags:
+                tags[m.group(1)] = (m.group(3).strip(), cond)
+            continue
+        m = RXP_COMMAND_RE.match(code)
+        if m:
+            args, text = rxp_split_args(m.group(1), m.group(2))
+            elements.append({"cmd": m.group(1), "args": args, "text": text, "cond": cond, "raw": line})
+        elif code:
+            elements.append({"cmd": None, "args": [], "text": code, "cond": cond, "raw": line})
+    return {"cond": raw["cond"], "tags": tags, "elements": elements}
+
+
+def rxp_pick(entries, faction):
+    """The value of the first header entry `(value, cond)` that applies to `faction` (loader: first wins)."""
+    for value, cond in entries:
+        if cond is None or cond.strip().lower() == (faction or "").lower():
+            return value
+    return entries[0][0] if entries else None
+
+
+def rxp_parse_guide(block, source_file):
+    """A parsed guide dict, or None when the text has no `#group` / `#name` (the loader skips it)."""
+    header, raw_steps = rxp_parse_block(block)
+    fields, enabled = defaultdict(list), []
+    for line in header:
+        code, cond = rxp_split_cond(line)
+        if not code and cond:
+            enabled.append(cond)
+            continue
+        m = RXP_TAG_RE.match(code)
+        if m:
+            fields[m.group(1)].append((m.group(3).strip(), cond))
+    if not fields.get("name") or not fields.get("group"):
+        return None
+    faction = None
+    for tag in enabled:
+        low = tag.strip().lower()
+        if low in ("alliance", "horde"):
+            faction = low.capitalize()
+    name = rxp_pick(fields["name"], faction)
+    group = rxp_pick(fields["group"], faction)
+    subgroup = RXP_COLOR_RE.sub("", rxp_pick(fields.get("subgroup", []), faction) or "")
+    if faction is None:
+        for value, cond in fields["name"]:
+            if cond and cond.strip().lower() in ("alliance", "horde"):
+                faction = cond.strip().capitalize()
+                break
+    if faction is None:
+        sm = RXP_FACTION_SUFFIX_RE.search(name)
+        faction = {"A": "Alliance", "H": "Horde"}.get(sm.group(1)) if sm else None
+    guide_class = None
+    for tag in enabled:
+        low = tag.strip().lower()
+        words = [w for w in re.split(r"[\s/]+", tag.strip()) if w]
+        if len(words) == 1 and RXP_TAG_WORD_ALIASES.get(low, words[0]).lower() in CLASS_BY_SEGMENT_LOWER:
+            guide_class = next(c for c in CLASS_IDS if c.lower() == RXP_TAG_WORD_ALIASES.get(low, words[0]).lower())
+    return {
+        "group": group, "name": name, "subgroup": subgroup, "key": "%s\\%s" % (group, name),
+        "fields": fields, "enabled": enabled, "faction": faction or "Both", "class": guide_class,
+        "displayname": rxp_clean(rxp_pick(fields.get("displayname", []), faction) or name),
+        "steps": [rxp_parse_step(s) for s in raw_steps], "file": os.path.basename(source_file),
+    }
+
+
+def rxp_read_guides(path):
+    """Every guide of one file, in file order."""
     try:
         txt = open(path, encoding="utf-8", errors="ignore").read()
     except OSError:
-        return
-    # RXPGuides.RegisterGuide([[...]]) -- possibly wrapped in a line comment.
-    for m in re.finditer(r"RegisterGuide\(\[\[(.*?)\]\]\)", txt, re.S):
-        block = m.group(1)
-        yield block
+        return []
+    out = []
+    for m in RXP_REGISTER_RE.finditer(txt):
+        g = rxp_parse_guide(m.group(1), path)
+        if g is not None:
+            out.append(g)
+    return out
 
 
-def parse_rxp_block(block, source_file):
-    lines = block.splitlines()
-    header_lines, step_lines = [], []
-    in_steps = False
-    for ln in lines:
-        s = ln.strip()
-        if not s:
-            continue
-        if not in_steps and not s.startswith("step"):
-            header_lines.append(s)
-        if s == "step":
-            in_steps = True
-            step_lines.append("")
-            continue
-        if in_steps:
-            step_lines.append(s)
-
-    header = "\n".join(header_lines)
-    fields = {}
-    for ln in header_lines:
-        m = re.match(r"#(\w+)\s*(.*)", ln)
+def rxp_step_shown(step, stats):
+    """The addon's `stepLogic` for a new account at xp rate 1: `#disabled`, `#xprate`, `#veteran` hide a step."""
+    tags = step["tags"]
+    if "disabled" in tags:
+        stats["steps_hidden_disabled"] += 1
+        return False
+    if "xprate" in tags:
+        m = re.match(r"^([<>]?)\s*(\d+\.?\d*)-?(\d*\.?\d*)", tags["xprate"][0])
         if m:
-            fields[m.group(1)] = m.group(2).strip()
+            op, a, b = m.group(1), m.group(2), m.group(3)
+            lo, hi = 1.0, 4095.0
+            if op == "<":
+                lo, hi = 0.0, float(a) - 1e-4
+            elif op == ">":
+                lo, hi = float(a) + 1e-4, 4095.0
+            else:
+                lo, hi = float(a), float(b) if b else 4095.0
+            if not lo <= 1.0 <= hi:
+                stats["steps_hidden_xprate"] += 1
+                return False
+    if "veteran" in tags and "fresh" not in tags:
+        stats["steps_hidden_veteran"] += 1
+        return False
+    return True
+
+
+def rxp_resolve_include(value, top_group, index):
+    """`(guide, start label, stop label, key)` of an `#include` value; `guide` is None when nothing defines it.
+
+    `Group\\Name[@start-stop]` names a guide of another group; a bare name is in the including guide's group."""
+    value = value.strip()
+    m = RXP_INCLUDE_RE.match(value)
+    group, name = (m.group(1), m.group(2)) if m else (top_group, value)
+    start = stop = None
+    mr = RXP_INCLUDE_RANGE_RE.match(name)
+    if mr:
+        name, start, stop = mr.group(1), mr.group(2), mr.group(3)
+    key = "%s\\%s" % (group, name.strip())
+    return index.get(key), (start or None), (stop or None), key
+
+
+def rxp_expand(guide, index, stats):
+    """The guide's steps with every `#include` expanded the way `addon.ProcessGuideTable` does.
+
+    Returns `[(step, extra conditions, origin)]`: `origin` is the included guide's key (None: the guide's own step)."""
+    out = []
+    group = guide["group"]
+
+    def process(g, start, stop, conds, origin, active):
+        begun = start is None
+        for step in g["steps"]:
+            if not rxp_step_shown(step, stats):
+                continue
+            label = step["tags"].get("label", (None,))[0]
+            if not begun:
+                if label == start:
+                    begun = True
+                else:
+                    continue
+            inc = step["tags"].get("include")
+            only_include = bool(inc) and not step["elements"] and "requires" not in step["tags"] and "label" not in step["tags"]
+            if not only_include:
+                out.append((step, list(conds), origin))
+            if inc and not inc[0].startswith("*"):
+                include(inc[0], conds + ([inc[1]] if inc[1] else []) + ([step["cond"]] if step["cond"] else []), active)
+            if stop and label == stop:
+                return
+        if not begun:
+            stats["include_label_missing"] += 1
+
+    def include(value, conds, active):
+        target, start, stop, key = rxp_resolve_include(value, group, index)
+        if target is None:
+            RXP_INCLUDE_MISSING[key] += 1
+            rxp_cov("#include", "dropped: no guide of that name in the Reloaded file or the base snippets")
+            return
+        if target is guide or id(target) in active:
+            rxp_cov("#include", "dropped: the guide includes itself")
+            return
+        rxp_cov("#include", "step: expanded")
+        stats["includes_expanded"] += 1
+        process(target, start, stop, conds, key, active | {id(target)})
+
+    head = guide["fields"].get("include")
+    if head:
+        value = rxp_pick(head, guide["faction"])
+        include(value, [], {id(guide)})
+    process(guide, None, None, [], None, {id(guide)})
+    return out
+
+
+# --- step -> Zygor text -------------------------------------------------------------------------------------
+
+def rxp_parse_goto(args, ctx):
+    """`{ui, x, y, radius}` of a `.goto zone,x,y[,radius]`, or None when the zone is not a UiMapID."""
+    if len(args) < 3:
+        return None
+    zone = args[0]
+    if not re.fullmatch(r"\d+", zone):
+        return None
+    try:
+        x, y = float(args[1]), float(args[2])
+    except ValueError:
+        return None
+    radius = None
+    if len(args) > 3:
+        try:
+            radius = float(args[3])
+        except ValueError:
+            radius = None
+    return {"ui": int(zone), "x": args[1], "y": args[2], "radius": radius if radius and radius > 0 else None}
+
+
+def rxp_goto_text(g):
+    if g is None:
+        return ""
+    return " |goto @uimap:%d %s,%s%s" % (g["ui"], g["x"], g["y"], " < %g" % g["radius"] if g["radius"] else "")
+
+
+def rxp_quest_names(text, drop):
+    """The quest / item name an RXP `>>Accept X` text carries."""
+    name = rxp_clean(text)
+    name = re.sub(r"^(?:%s)\s+" % drop, "", name, flags=re.I)
+    return name.replace("#", "").strip()
+
+
+# commands whose line is display or addon state only
+RXP_DISPLAY_ONLY = {
+    "arrowtext": "an on-screen arrow caption", "title": "a window title", "link": "a web link", "tip": "a tip window",
+    "timer": "a countdown the window shows", "macro": "a macro the player pastes", "disablecheckbox": "a window checkbox",
+    "hidewindow": "a window flag", "line": "a map line", "waypoint": "a map marker", "unitscan": "a nameplate scan list",
+    "hideflytext": "a window flag", "cooldown": "a spell cooldown shown on the step", "wpradius": "a map marker radius",
+    "clicknext": "a window button to the next guide", "emote": "a /emote the player types", "logout": "a window prompt",
+    "pve": "a pvp/pve toggle hint", "pvp": "a pvp/pve toggle hint", "dmf": "a Darkmoon Faire hint", "skipgossip": "a gossip hint with no option id",
+    "enterscenario": "a scenario hint", "leavescenario": "a scenario hint", "xprate": "an xp-rate hint",
+}
+# commands the bot's runtime has no row for
+RXP_UNMAPPED = {
+    "scenario": "scenario progress has no condition kind", "isinscenario": "an in-scenario skip has no row",
+    "train": "training is not a guide verb", "vendor": "a vendor stop has no verb", "fly": "a flight is the runtime's own travel",
+    "noflyable": "a flying hint", "flyable": "a flying hint", "hs": "a hearthstone use is the runtime's own travel",
+    "hsbatching": "a hearthstone hint", "abandon": "abandoning a quest has no verb", "daily": "a daily-quest hint",
+    "convertquest": "an alternate quest id", "acceptmap": "a map hint for accepting",
+    "achievement": "an achievement goal has no verb", "achievementcomplete": "an achievement skip has no condition",
+    "achievementincomplete": "an achievement skip has no condition", "reputation": "a reputation goal has no verb",
+    "collectpet": "a pet goal has no verb", "collectcurrency": "a currency goal has no verb", "skill": "a skill goal has no verb",
+    "questgoto": "a quest-log point", "deathskip": "a death skip", "group": "a group-quest hint",
+    "isworldquestavailable": "a world quest skip has no condition", "subzone": "a subzone goal has no verb",
+    "subzoneskip": "a subzone skip has no condition", "zoneskip": "a zone skip has no condition kind",
+    "zone": "a zone arrival has no condition kind",
+}
+
+
+def _rxp_ids(args):
+    out = []
+    for a in args:
+        m = re.match(r"-?(\d+)", a)
+        if m:
+            out.append(int(m.group(1)))
+    return out
+
+
+def rxp_step_first_goto(step):
+    """The first `.goto` of a step that names a UiMapID, or None."""
+    for el in step["elements"]:
+        if el["cmd"] == "goto":
+            g = rxp_parse_goto(el["args"], None)
+            if g is not None:
+                return g
+    return None
+
+
+def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
+    """`(lines, meta)`: the Zygor text of one step (without its `step` line) and what the guide pass keeps."""
+    lines = []
+    meta = {"sticky": False, "completewith": None, "label": None, "kills": False}
+    tags = step["tags"]
+    stats = ctx["stats"]
+    for tag in tags:
+        if tag == "requires":
+            rxp_cov("#" + tag, "dropped: a step shown only after a label's step has no condition kind")
+        elif tag in ("optional", "loop", "next", "chapter", "hidewindow", "title", "arrowtext", "subgroup", "df", "dmf",
+                     "chapters", "internal", "hideflytext", "subweight"):
+            rxp_cov("#" + tag, "ignored: display only")
+        elif tag in ("xprate", "veteran", "fresh", "disabled"):
+            rxp_cov("#" + tag, "step: shown or hidden once, by the new-account rule")
+        elif tag in ("completewith", "label", "include", "sticky"):
+            rxp_cov("#" + tag, "step: kept on the record")
         else:
-            # condition lines like: << Alliance / !Hunter / >45
-            fields.setdefault("_conditions", []).append(ln)
+            rxp_cov("#" + tag, "ignored: not a step directive the bot uses")
+    cw = tags.get("completewith")
+    if cw:
+        meta["sticky"] = True
+        meta["completewith"] = cw[0].strip()
+        lines.append("|sticky")
+    if "sticky" in tags:
+        meta["sticky"] = True
+        if not cw:
+            lines.append("|sticky")
+    if "label" in tags:
+        meta["label"] = tags["label"][0].strip()
 
-    name = fields.get("name", os.path.basename(source_file))
-    group = fields.get("group", "")
-    subgroup = fields.get("subgroup", "")
-    level_min, level_max = parse_level_band(subgroup) or (None, None)
-    if level_min is None:
-        level_min, level_max = parse_level_band(name)
-    faction = guess_faction(name, header)
+    # block conditions: the step line's own `<<` and the include chain's
+    block_conds = list(extra_conds) + ([step["cond"]] if step["cond"] else [])
+    for c in block_conds:
+        ex = rxp_cond_expr(c, stats)
+        rxp_cov("<<", "condition: step line")
+        if ex != "true":
+            lines.append("|only if " + rxp_cond_wrap(ex))
+    # the step's gotos, in order; each action row takes the nearest goto before it, else the first
+    gotos = []
+    for el in step["elements"]:
+        if el["cmd"] == "goto":
+            g = rxp_parse_goto(el["args"], ctx)
+            if g is None:
+                rxp_cov("goto", "dropped: the zone is not a UiMapID")
+                continue
+            gotos.append(g)
+    used_gotos = set()
+    first_goto = gotos[0] if gotos else fallback_goto
 
-    guide = {
+    completes = []
+    for el in step["elements"]:
+        if el["cmd"] == "complete":
+            ids = _rxp_ids(el["args"])
+            if len(ids) >= 2:
+                completes.append((ids[0], ids[1], ids[2] if len(ids) > 2 else None))
+    has = {c: any(el["cmd"] == c for el in step["elements"]) for c in
+           ("mob", "target", "use", "usespell", "cast", "accept", "turnin", "dailyturnin", "skipgossipid", "gossipoption")}
+    gossips = []
+    for el in step["elements"]:
+        if el["cmd"] in ("skipgossipid", "gossipoption"):
+            gossips += _rxp_ids(el["args"][:1] if el["cmd"] == "gossipoption" else el["args"])
+    if gossips:
+        lines.append("Select |gossip %d" % gossips[0])
+        RXP_EMITTED["gossip"] += 1
+    action_lines = 0
+    cur = first_goto
+    goto_i = 0
+    complete_lines_done = False
+
+    def line_cond(el):
+        if not el["cond"]:
+            return ""
+        ex = rxp_cond_expr(el["cond"], stats)
+        rxp_cov("<<", "condition: row line")
+        return "" if ex == "true" else " |only if " + rxp_cond_wrap(ex)
+
+    def emit(kind, text, goto, el=None, own_cond=True):
+        nonlocal action_lines
+        RXP_EMITTED[kind] += 1
+        action_lines += 1
+        if goto is not None:
+            used_gotos.add(id(goto))
+        lines.append(text + rxp_goto_text(goto) + (line_cond(el) if el is not None and own_cond else ""))
+
+    def emit_completes(goto, el=None):
+        nonlocal complete_lines_done
+        if complete_lines_done:
+            return
+        complete_lines_done = True
+        for q, n, k in completes:
+            text = "Complete |q %d/%d" % (q, n) + (" |count %d" % k if k else "")
+            RXP_EMITTED["complete"] += 1
+            if first_goto is not None:
+                used_gotos.add(id(first_goto))
+            lines.append(text + rxp_goto_text(first_goto))
+
+    for el in step["elements"]:
+        cmd, args = el["cmd"], el["args"]
+        if cmd is None:
+            rxp_cov("text line", "ignored: display text")
+            continue
+        low = cmd.lower()
+        if cmd == "goto":
+            g = rxp_parse_goto(args, ctx)
+            if g is not None:
+                cur = gotos[goto_i]
+                goto_i += 1
+            continue
+        if cmd in ("accept", "turnin", "dailyturnin"):
+            ids = _rxp_ids(args)
+            if not ids:
+                rxp_cov(cmd, "dropped: no quest id")
+                continue
+            verb = "accept" if cmd == "accept" else "turnin"
+            name = rxp_quest_names(el["text"], "Accept|Turn in|Turnin|Turn-in|Complete|Deliver|Hand in") if el["text"] else ""
+            emit(verb, "%s %s##%d" % (verb, name, ids[0]), cur, el)
+            rxp_cov(cmd, "row " + verb)
+        elif cmd == "complete":
+            ids = _rxp_ids(args)
+            if len(ids) < 2:
+                rxp_cov(cmd, "dropped: no objective index")
+                continue
+            if not (has["mob"] or has["target"] or has["use"] or has["usespell"] or has["cast"]):
+                rxp_cov(cmd, "row Complete (typed by the quest's objective)")
+            else:
+                rxp_cov(cmd, "row Complete (bound to the step's action row)")
+            emit_completes(first_goto, el)
+        elif cmd == "mob":
+            names = [re.sub(r"^\+", "", a).strip() for a in args]
+            ids = [int(a) for a in names if a.isdigit()]
+            labels = ";".join(a for a in names if not a.isdigit()) or "Creature"
+            emit("kill", "kill %s%s" % (labels, ("##%d" % ids[0]) if ids else ""), first_goto if completes else cur, el)
+            meta["kills"] = True
+            rxp_cov(cmd, "row kill")
+        elif cmd == "target":
+            names = [re.sub(r"^\+", "", a).strip() for a in args]
+            talk = bool(completes and not has["mob"] and not (has["use"] or has["usespell"] or has["cast"])) or bool(
+                gossips and not (has["accept"] or has["turnin"] or has["dailyturnin"]) and not has["mob"])
+            if talk and names:
+                ids = [int(a) for a in names if a.isdigit()]
+                labels = ";".join(a for a in names if not a.isdigit()) or "Creature"
+                emit("talk", "talk %s%s" % (labels, ("##%d" % ids[0]) if ids else ""), first_goto if completes else cur, el)
+                rxp_cov(cmd, "row talk")
+            else:
+                rxp_cov(cmd, "ignored: names the quest giver / target of another row")
+        elif cmd in ("use", "usespell", "cast"):
+            ids = _rxp_ids(args)
+            if not ids:
+                rxp_cov(cmd, "dropped: no id (a unit token)")
+                continue
+            if cmd == "use":
+                emit("use", "use Item##%d" % ids[0], first_goto if completes else cur, el)
+                rxp_cov(cmd, "row use")
+            else:
+                emit("cast", "cast Spell##%d" % ids[0], first_goto if completes else cur, el)
+                rxp_cov(cmd, "row cast")
+        elif cmd == "collect":
+            ids = _rxp_ids(args)
+            if not ids:
+                rxp_cov(cmd, "dropped: no item id")
+                continue
+            qty = ids[1] if len(ids) > 1 and ids[1] else 1
+            pair = ""
+            if len(ids) > 2 and ids[2]:
+                flags = ids[3] if len(ids) > 3 else 0
+                if flags and flags & (flags - 1) == 0:
+                    pair = " |q %d/%d" % (ids[2], flags.bit_length())
+                else:
+                    pair = " |q %d" % ids[2]
+            emit("collect", "collect %d Item##%d%s" % (qty, ids[0], pair), cur, el)
+            rxp_cov(cmd, "row collect")
+        elif cmd == "fp":
+            name = " ".join(args) or rxp_quest_names(el["text"], "Get the|Get") or "Flight Path"
+            emit("fpath", "fpath %s" % re.sub(r"\s+flight path$", "", name, flags=re.I), cur, el)
+            rxp_cov(cmd, "row fpath")
+        elif cmd == "home":
+            inn = " ".join(args)
+            emit("home", "home %s" % (inn if inn and not inn.isdigit() else "Inn"), cur, el)
+            rxp_cov(cmd, "row home")
+        elif cmd == "buy":
+            ids = _rxp_ids(args)
+            if not ids:
+                rxp_cov(cmd, "dropped: no item id")
+                continue
+            qty = ids[1] if len(ids) > 1 and ids[1] else 1
+            pair = " |q %d/%d" % (ids[2], ids[3]) if len(ids) > 3 and ids[2] and ids[3] else ""
+            emit("buy", "buy %d Item##%d%s" % (qty, ids[0], pair), cur, el)
+            rxp_cov(cmd, "row buy")
+        elif cmd == "xp":
+            # functions.lua `xp`: the first `[<]level[+-.]xp` found in the argument (a `>` is ignored); the second
+            # argument is the skip flag (non-zero: the step is skipped, a negative one reverses the test)
+            m = re.search(r"(<?)\s*(\d+)([+.\-]?\d*)", (args[0] if args else "").replace(" ", ""))
+            skipstep = int(args[1]) if len(args) > 1 and re.fullmatch(r"-?\d+", args[1]) else 0
+            if not m:
+                rxp_cov(cmd, "dropped: no level")
+                continue
+            lvl = int(m.group(2))
+            try:
+                xp = float(m.group(3)) if m.group(3) not in ("", "+", "-", ".") else 0.0
+            except ValueError:
+                xp = 0.0
+            reverse = m.group(1) == "<" or skipstep < 0
+            if not skipstep:
+                if reverse:
+                    rxp_cov(cmd, "dropped: a reversed level goal has no row")
+                else:
+                    emit("ding", "Reach Level %d |ding %d" % (lvl, lvl), first_goto, el)
+                    rxp_cov(cmd, "row ding")
+            else:
+                # C = the player has reached the level (the xp part is not modelled); skip when C holds, reversed: when it does not
+                reached = ("level >= %d" if xp <= 0 else "level > %d") % lvl
+                lines.append("|only if " + (reached if reverse else ("level < %d" if xp <= 0 else "level <= %d") % lvl))
+                rxp_cov(cmd, "condition: skip-when-level")
+        elif cmd == "maxlevel":
+            m = re.match(r"(\d+)", args[0] if args else "")
+            if m:
+                lines.append("|only if level <= %d" % int(m.group(1)))
+                rxp_cov(cmd, "condition: level")
+            else:
+                rxp_cov(cmd, "dropped: no level")
+        elif cmd in ("vehicle", "exitvehicle"):
+            if cmd == "vehicle":
+                emit("vehicle", "Enter the vehicle |invehicle", cur, el)
+            else:
+                emit("exitvehicle", "Leave the vehicle |outvehicle", cur, el)
+            rxp_cov(cmd, "row objective (%s)" % ("in_vehicle" if cmd == "vehicle" else "out_vehicle"))
+        elif cmd in ("skipgossipid", "gossipoption"):
+            rxp_cov(cmd, "step: gossip_option_id on the step's rows")
+        elif low in ("isonquest", "isnotonquest", "isquestturnedin", "isquestavailable", "isquestcomplete", "isquestnotcomplete"):
+            ids = _rxp_ids(args)
+            if not ids:
+                rxp_cov(cmd, "dropped: no quest id")
+                continue
+            joined = ",".join(str(i) for i in ids)
+            expr = {"isonquest": "haveq(%s)", "isnotonquest": "not haveq(%s)", "isquestturnedin": "completedq(%s)",
+                    "isquestavailable": "not completedq(%s)", "isquestcomplete": "readyq(%s)",
+                    "isquestnotcomplete": "not readyq(%s)"}[low] % joined
+            lines.append("|only if " + expr)
+            rxp_cov(cmd, "condition: step shows only when " + expr.split("(")[0])
+        elif low == "itemcount":
+            m = re.match(r"([<>]?)(=?)\s*(\d+)", "".join(args[1:2]))
+            ids = _rxp_ids(args[:1]) if args else []
+            ids = [int(i) for i in re.findall(r"\d+", args[0])] if args else []
+            if m and ids:
+                op = m.group(1) or ""
+                eq = m.group(2)
+                cmp_ = {("<", ""): "<", ("<", "="): "<=", (">", ""): ">", (">", "="): ">=", ("", "="): "==", ("", ""): ">="}[(op, eq)]
+                expr = "itemcount(%s) %s %s" % (ids[0], cmp_, m.group(3))
+                lines.append("|only if " + expr)
+                rxp_cov(cmd, "condition: itemcount")
+            else:
+                rxp_cov(cmd, "dropped: no count")
+        elif low == "aura":
+            ids = _rxp_ids(args[:1])
+            if ids and not el["text"]:
+                reverse = bool(args and args[0].startswith("-"))
+                lines.append("|only if " + ("hasbuff(%d)" if reverse else "not hasbuff(%d)") % ids[0])
+                rxp_cov(cmd, "condition: aura")
+            else:
+                rxp_cov(cmd, "dropped: an aura goal with text completes a row, not a step")
+        elif low in RXP_DISPLAY_ONLY:
+            rxp_cov(cmd, "ignored: " + RXP_DISPLAY_ONLY[low])
+        elif low in RXP_UNMAPPED:
+            rxp_cov(cmd, "dropped: " + RXP_UNMAPPED[low])
+        else:
+            rxp_cov(cmd, "dropped: no row for this command")
+    if completes and not complete_lines_done:
+        emit_completes(first_goto)
+    if not action_lines and not completes and gotos:
+        # a travel step: every goto is a walk row, as a Zygor block of verb-less `|goto` lines is
+        for g in gotos:
+            RXP_EMITTED["walk"] += 1
+            lines.append("Go there" + rxp_goto_text(g))
+            rxp_cov("goto", "row walk (a step with no action line)")
+    else:
+        for g in gotos:
+            if id(g) in used_gotos:
+                rxp_cov("goto", "row point (the |goto of the step's rows)")
+            else:
+                rxp_cov("goto", "dropped: a path point no row of the step starts at")
+    return lines, meta
+
+
+def rxp_compile_guide(guide, index):
+    """`(guide record dict, zygor text, origins, metas)` of one parsed RXP guide."""
+    stats = RXP_GUIDE_STATS
+    expanded = rxp_expand(guide, index, stats)
+    ctx = {"stats": stats}
+    body, origins, metas = [], [], []
+    own = [rxp_step_first_goto(step) for step, _e, _o in expanded]
+    for order, (step, extra, origin) in enumerate(expanded):
+        fallback = None
+        if own[order] is None and "completewith" in step["tags"]:
+            # a `#completewith` step with no point is done wherever the steps it runs beside are: the next point
+            for later in range(order + 1, min(order + RXP_FALLBACK_STEPS, len(expanded)) + 1):
+                if later < len(expanded) and own[later] is not None:
+                    fallback = own[later]
+                    break
+                if later < len(expanded) and "completewith" not in expanded[later][0]["tags"]:
+                    break
+        lines, meta = rxp_lower_step(step, extra, ctx, fallback)
+        body.append("step")
+        origins.append(origin)
+        for ln in lines:
+            body.append(ln)
+            origins.append(origin)
+        meta["order"] = order
+        metas.append(meta)
+    subgroup = guide["subgroup"]
+    lo, hi = parse_level_band(subgroup)
+    if lo is None:
+        lo, hi = parse_level_band(guide["name"])
+    nxt = rxp_pick(guide["fields"].get("next", []), guide["faction"])
+    if nxt:
+        nxt = RXP_COLOR_RE.sub("", nxt).strip()
+        if "\\" not in nxt:
+            nxt = "%s\\%s" % (guide["group"], nxt)
+    rec = {
         "source": "rxp",
-        "guide": name,
-        "guide_group": group,
-        "guide_subgroup": re.sub(r"\|c[0-9A-Fa-f]{8}|\|r", "", subgroup),
-        "display_name": fields.get("displayname", name),
-        "next": fields.get("next"),
-        "level_min": level_min,
-        "level_max": level_max,
-        "faction": faction,
-        "file": os.path.basename(source_file),
+        "guide": guide["key"],
+        "guide_group": guide["group"],
+        "guide_subgroup": subgroup,
+        "display_name": guide["displayname"],
+        "next": nxt,
+        "ui_map": None,
+        "lfg_id": None,
+        "level_min": lo,
+        "level_max": hi,
+        "faction": guide["faction"],
+        "file": guide["file"],
+        "file_faction": None,
+        "hideif": None,
     }
-    return guide, step_lines
+    return rec, "\n".join(body), origins, metas
 
 
-def parse_rxp_steps(guide, step_lines, start_order=0):
-    records = []
-    order = start_order
-    for raw in step_lines:
-        if raw == "":
-            order += 1
+def rxp_finish_guide(records, metas):
+    """What the records of one lowered guide need after `parse_zygor_steps`: its sticky windows, and the mark on
+    a `.complete` that nothing bound (the world pass types it from the quest's objective)."""
+    rxp_apply_sticky(records, metas)
+    for r in records:
+        if r["action"] == "objective" and r["raw"].startswith("Complete |q"):
+            r["rxp_complete"] = True
+
+
+def rxp_apply_sticky(records, metas):
+    """`#completewith L`: the steps from the sticky step up to label L's step show it beside them (`sticky_orders`)."""
+    labels = {}
+    for m in metas:
+        if m["label"]:
+            labels[m["label"]] = m["order"]       # the viewer keeps the last step carrying a label
+    covered = defaultdict(set)
+    for m in metas:
+        if not m["completewith"] or not m["kills"]:
             continue
-        s = raw.strip()
-        # split off trailing condition after << or >>? keep raw for context
-        action_m = RXP_ACTION_RE.match(s)
-        if not action_m:
+        target = m["order"] + 1 if m["completewith"] == "next" else labels.get(m["completewith"])
+        if target is None or target <= m["order"]:
+            RXP_GUIDE_STATS["completewith_unresolved"] += 1
             continue
-        action = action_m.group(1)
-        args = action_m.group(2).strip()
-        if action in RXP_IGNORED:
-            continue
+        for o in range(m["order"] + 1, target + 1):
+            covered[o].add(m["order"])
+    for rec in records:
+        if rec["order"] in covered:
+            rec["sticky_orders"] = ",".join(str(o) for o in sorted(covered[rec["order"]]))
+    RXP_GUIDE_STATS["sticky_window_steps"] += len(covered)
 
-        rec = dict(guide)
-        rec.update({"order": order, "action": action, "raw": s})
-        rec["quest_id"] = None
-        rec["objective_index"] = None
-        rec["npc_id"] = None
-        rec["npc_name"] = None
-        rec["coords"] = None
 
-        if action in ("accept", "turnin", "complete", "collect", "dailyturnin"):
-            m = re.match(r"(-?\d+)", args)
-            if m:
-                rec["quest_id"] = int(m.group(1))
-            if "," in args:
-                parts = args.split(",", 2)
-                if len(parts) >= 2 and parts[1].strip().isdigit():
-                    rec["objective_index"] = int(parts[1].strip())
-        elif action == "goto":
-            m = RXP_GOTO_RE.match(s)
-            if m:
-                rec["coords"] = {
-                    "frame": "uimap",
-                    "map": int(m.group(1)),
-                    "x": float(m.group(2)),
-                    "y": float(m.group(3)),
-                }
-        elif action == "zone":
-            m = RXP_ZONE_RE.match(s)
-            if m:
-                rec["zone_map_id"] = int(m.group(1))
-        elif action == "mob":
-            m = RXP_MOB_RE.match(s)
-            if m:
-                rec["npc_name"] = m.group(1).strip()
-        elif action == "target":
-            if args:
-                rec["npc_name"] = args.split(">>", 1)[0].strip()
-        elif action in ("use", "cast"):
-            rec["spell_or_item"] = args.split()[0] if args else None
-
-        records.append(rec)
-    return records
+def rxp_all_guides(client_root):
+    """`(guides in file order, include index)`: the Reloaded file's guides; the index also holds the base addon's
+    `Snippits.lua` guides, read only to resolve `#include` targets the Reloaded file does not define."""
+    main_dir = os.path.join(client_root, *RXP_SOURCE_DIR)
+    guides = []
+    for path in sorted(glob.glob(os.path.join(main_dir, "*.lua"))):
+        guides.extend(rxp_read_guides(path))
+    index = {}
+    for g in guides:
+        index.setdefault(g["key"], g)
+    snippets = os.path.join(client_root, *RXP_SNIPPETS)
+    for g in rxp_read_guides(snippets):
+        index.setdefault(g["key"], g)
+    return guides, index
 
 
 # ---------------------------------------------------------------------------
@@ -550,12 +1195,20 @@ def parse_zygor_file(path):
         yield guide, body
 
 
+RXP_UIMAP_ZONE_RE = re.compile(r"@uimap:(\d+)")
+
+
 def parse_zygor_goto(s):
     """The `|goto <zone>/<mapid> x,y` coordinate of a Zygor line, or None."""
     gm = ZYP_GOTO_RE.search(s)
     if not gm:
         return None
     zone = gm.group(1).strip()
+    um = RXP_UIMAP_ZONE_RE.fullmatch(zone)
+    if um:
+        # A RestedXP `.goto <UiMapID>,x,y` (the front end writes the id as `@uimap:<id>`): no zone name to look up.
+        return {"frame": "uimap", "map": int(um.group(1)), "zone": zone, "map_hint": None,
+                "x": float(gm.group(2)), "y": float(gm.group(3))}
     hint = re.search(r"/(\d+)", gm.group(1))
     return {
         "frame": "zone",
@@ -3154,7 +3807,7 @@ def coverage_report(db_cmd, records, out_path):
     # a name in this list too.
     repointed = [r for r in records if r.get("npc_id_zygor") and not r.get("npc_id_decoy")
                  and not r.get("npc_id_offmap")]
-    repoint_names = sorted({r["npc_name"] for r in repointed})
+    repoint_names = sorted({r["npc_name"] or "" for r in repointed})
     lines.append(f"kill steps repointed off an entry no map spawns: {len(repointed)} step(s), "
                  f"{len(repoint_names)} distinct name(s)"
                  + (": " + ", ".join(repoint_names[:20]) + (" …" if len(repoint_names) > 20 else "")
@@ -3164,7 +3817,7 @@ def coverage_report(db_cmd, records, out_path):
     # scenery next to the encounter, so the markers moved the row. Named here for
     # the same reason as the line above - the id decides a kill gate either way.
     decoys = [r for r in records if r.get("npc_id_decoy")]
-    decoy_names = sorted({r["npc_name"] for r in decoys})
+    decoy_names = sorted({r["npc_name"] or "" for r in decoys})
     lines.append(f"kill steps repointed off a same-named unscripted decoy: {len(decoys)} step(s), "
                  f"{len(decoy_names)} distinct name(s)"
                  + (": " + ", ".join(decoy_names[:20]) + (" …" if len(decoy_names) > 20 else "")
@@ -3217,9 +3870,62 @@ def coverage_report(db_cmd, records, out_path):
                  f"{len(INSTANCE_TRANSITIONS)} row(s)")
     for t in INSTANCE_TRANSITIONS:
         lines.append("instance_transition:%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s" % t)
+    lines += rxp_coverage_lines(records)
     text = "\n".join(lines) + "\n"
     atomic_write(out_path, text)
     return text
+
+
+# the lowered line's first word -> the RestedXP lowering kind `RXP_EMITTED` counts it under
+RXP_RAW_KINDS = {"accept": "accept", "turnin": "turnin", "kill": "kill", "talk": "talk", "use": "use", "cast": "cast",
+                 "collect": "collect", "fpath": "fpath", "home": "home", "buy": "buy", "complete": "complete",
+                 "reach": "ding", "go": "walk", "enter": "vehicle", "leave": "exitvehicle"}
+
+
+def rxp_coverage_lines(records):
+    """The RestedXP section of coverage.txt: per RXP command, what became a row and what was dropped and why;
+    the lowered lines against the rows that survived the step-unit binding; the located and id shares."""
+    rxp = [r for r in records if r.get("source") == "rxp"]
+    if not rxp and not RXP_COVERAGE:
+        return []
+    out = ["", "== RestedXP (source rxp) =="]
+    g = RXP_GUIDE_STATS
+    out.append("guides compiled: %d (%d steps after #include expansion); duplicate keys skipped: %d; without steps: %d"
+               % (g["guides"], g["steps"], g["guides_duplicate_key"], g["guides_without_steps"]))
+    out.append("steps hidden by the new-account rule: disabled=%d xprate=%d veteran=%d; #include expansions=%d, label "
+               "ranges not found=%d; #completewith unresolved=%d, steps covered by a sticky window=%d"
+               % (g["steps_hidden_disabled"], g["steps_hidden_xprate"], g["steps_hidden_veteran"],
+                  g["includes_expanded"], g["include_label_missing"], g["completewith_unresolved"],
+                  g["sticky_window_steps"]))
+    out.append("#include targets with no definition: %d use(s) of %d name(s)"
+               % (sum(RXP_INCLUDE_MISSING.values()), len(RXP_INCLUDE_MISSING)))
+    per = defaultdict(Counter)
+    for (name, outcome), n in RXP_COVERAGE.items():
+        per[name][outcome] += n
+    out.append("rxp_command\tcommand\toccurrences\tmapped\tdropped\tignored")
+    for name in sorted(per, key=lambda k: (-sum(per[k].values()), k)):
+        c = per[name]
+        mapped = sum(n for o, n in c.items() if o.startswith(("row", "condition", "step")))
+        dropped = sum(n for o, n in c.items() if o.startswith("dropped"))
+        ignored = sum(n for o, n in c.items() if o.startswith("ignored"))
+        out.append("rxp_command\t%s\t%d\t%d\t%d\t%d" % (name, sum(c.values()), mapped, dropped, ignored))
+        for outcome, n in sorted(c.items(), key=lambda kv: (-kv[1], kv[0])):
+            out.append("rxp_outcome\t%s\t%s\t%d" % (name, outcome, n))
+    kept = Counter()
+    for r in rxp:
+        kind = RXP_RAW_KINDS.get((r["raw"].split(None, 1) or [""])[0].lower())
+        if kind:
+            kept[kind] += 1
+    out.append("rxp_rows\tkind\tlowered\tkept\tfolded_into_a_bound_row_or_dropped")
+    for kind in sorted(set(RXP_EMITTED) | set(kept)):
+        out.append("rxp_rows\t%s\t%d\t%d\t%d" % (kind, RXP_EMITTED[kind], kept[kind], RXP_EMITTED[kind] - kept[kind]))
+    out.append("rxp rows by action: " + ", ".join("%s=%d" % kv for kv in sorted(Counter(r["action"] for r in rxp).items())))
+    placed = sum(1 for r in rxp if r.get("loc_source") not in (None, "unresolved"))
+    targets = [r for r in rxp if r["action"] in ("kill", "talk")]
+    quest_rows = [r for r in rxp if r["action"] in ("accept", "turnin")]
+    out.append("rxp rows: %d; with a world position %d; kill/talk rows %d, with npc_id %d; accept/turnin rows %d"
+               % (len(rxp), placed, len(targets), sum(1 for r in targets if r.get("npc_id")), len(quest_rows)))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -3258,8 +3964,9 @@ def main():
                     help="client DB2 directory, read through dev-tools/wowdb2 for the dungeon "
                          "guides' UiMap floors and their world coordinates")
     ap.add_argument("--source", choices=("zygor", "rxp", "all"), default="zygor",
-                    help="which addon to parse (default: zygor; RestedXP guides are "
-                         "speed-runner routes and are not used by the bots)")
+                    help="which addon to compile: zygor (default), rxp (the RXPReloaded guides, lowered to "
+                         "the same records and the same verb set) or all; routes.sql empties every "
+                         "non-native bot_guide_step row, so import --source all to keep both")
     ap.add_argument("--limit", type=int, default=0, help="limit guides parsed (debug)")
     ap.add_argument("--allow-unresolved", action="store_true",
                     help="keep going when a leveling step's zone/floor resolves to no UiMap: those "
@@ -3289,10 +3996,6 @@ def main():
     # per-expansion files (`ZygorDungeonAllianceMOP.lua` carries the Classic
     # dungeons, `ZygorDungeonCommonTWW.lua` the War Within ones), not in a
     # file-per-dungeon layout.
-    leveling_rxp_dirs = [
-        os.path.join(addons, "RXPGuides", "Guides", "Retail", "Leveling"),
-        os.path.join(addons, "RXPGuides", "Guides", "Retail", "Endgame", "Midnight"),
-    ]
     leveling_zygor_dirs = [
         os.path.join(addons, "ZygorGuidesViewer", "Guides-Retail", "Leveling"),
     ]
@@ -3309,19 +4012,15 @@ def main():
     # Classic dungeons, `ZygorDungeonCommonTWW.lua` the War Within ones), not in
     # a file-per-dungeon layout.
     if args.kind == "leveling":
-        rxp_dirs = leveling_rxp_dirs
         zygor_scan = [(d, True) for d in leveling_zygor_dirs]
     elif args.kind == "dungeons":
-        rxp_dirs = [os.path.join(addons, "RXPGuides", "Guides", "Retail")]
         zygor_scan = [(all_zygor_dir, False)]
     elif args.kind == "routes":
         # The bot runtime's own corpus: the leveling routes it has always had,
         # the post-cap daily routes, plus every dungeon body.
-        rxp_dirs = leveling_rxp_dirs
         zygor_scan = ([(d, True) for d in leveling_zygor_dirs + postcap_zygor_dirs]
                       + [(all_zygor_dir, False)])
     else:
-        rxp_dirs = [os.path.join(addons, "RXPGuides", "Guides", "Retail")]
         zygor_scan = [(all_zygor_dir, True)]
 
     dungeon_enabled = args.kind in ("dungeons", "routes", "all")
@@ -3348,22 +4047,20 @@ def main():
     # guide's `|goto Gnomeregan/2 83.90,45.50` into a point the runtime can walk
     # to. Only the dungeon half needs it.
     # Item 505: the leveling steps need it too (zone/floor -> UiMap -> world position).
-    uimap_index = load_uimap_index(args.dbc) if args.source != "rxp" else None
+    uimap_index = load_uimap_index(args.dbc)
     set_map_goto_instances(uimap_index)
-    if args.source != "rxp":
-        print("uimap index:", f"{len(uimap_index['by_id'])} UiMap assignment(s), "
-              f"{len(uimap_index['by_name'])} named map(s)" if uimap_index
-              else "unavailable (steps cannot be located, dungeon guides cannot be keyed to an instance map)")
+    print("uimap index:", f"{len(uimap_index['by_id'])} UiMap assignment(s), "
+          f"{len(uimap_index['by_name'])} named map(s)" if uimap_index
+          else "unavailable (steps cannot be located, dungeon guides cannot be keyed to an instance map)")
 
     # Item 508 (typings): condition names (zone, faction, skill, spec ...) resolve to ids from the same tables.
     DEFAULT_TEXTS.clear()
     DEFAULT_OVER_CAP.clear()
     set_cond_resolver(None)
-    if args.source != "rxp":
-        resolver = load_cond_resolver(args.dbc, uimap_index, load_librover(args.client))
-        set_cond_resolver(resolver)
-        print("condition name resolver:", "AreaTable/Faction/SkillLine/ChrSpecialization + %d manual row(s)"
-              % len(resolver.overrides) if resolver else "unavailable (name tests stay unparsed)")
+    resolver = load_cond_resolver(args.dbc, uimap_index, load_librover(args.client))
+    set_cond_resolver(resolver)
+    print("condition name resolver:", "AreaTable/Faction/SkillLine/ChrSpecialization + %d manual row(s)"
+          % len(resolver.overrides) if resolver else "unavailable (name tests stay unparsed)")
 
     def add(recs):
         nonlocal guide_count
@@ -3419,15 +4116,32 @@ def main():
             records.extend(kept)
             guide_count += 1
 
-    # RXP (optional: not used by the bot runtime; Zygor is the reference).
-    if args.source in ("rxp", "all"):
-        for d in rxp_dirs:
-            for path in sorted(glob.glob(os.path.join(d, "**", "*.lua"), recursive=True)):
-                for block in iter_rxp_guides(path):
-                    guide, steps = parse_rxp_block(block, path)
-                    add(parse_rxp_steps(guide, steps))
-                    if args.limit and guide_count >= args.limit:
-                        return finish(args, records, guide_count, stats, uimap_index=uimap_index)
+    # RestedXP: the RXPReloaded guides, lowered to the text the Zygor leveling parser reads (it has no dungeon bodies).
+    RXP_COVERAGE.clear()
+    RXP_EMITTED.clear()
+    RXP_GUIDE_STATS.clear()
+    RXP_INCLUDE_MISSING.clear()
+    if args.source in ("rxp", "all") and args.kind != "dungeons":
+        rxp_guides, rxp_index = rxp_all_guides(args.client)
+        rxp_seen = set()
+        for rxp_guide in rxp_guides:
+            if rxp_guide["key"] in rxp_seen:
+                RXP_GUIDE_STATS["guides_duplicate_key"] += 1      # the loader keeps the first registration
+                continue
+            rxp_seen.add(rxp_guide["key"])
+            if not rxp_guide["steps"]:
+                RXP_GUIDE_STATS["guides_without_steps"] += 1
+                continue
+            if rxp_guide["class"]:
+                GUIDE_META_CLASS[rxp_guide["key"]] = rxp_guide["class"]
+            rxp_rec, rxp_body, rxp_origins, rxp_metas = rxp_compile_guide(rxp_guide, rxp_index)
+            rxp_recs = parse_zygor_steps(rxp_rec, rxp_body, None, stats, rxp_origins)
+            rxp_finish_guide(rxp_recs, rxp_metas)
+            RXP_GUIDE_STATS["guides"] += 1
+            RXP_GUIDE_STATS["steps"] += len(rxp_metas)
+            add(rxp_recs)
+            if args.limit and guide_count >= args.limit:
+                return finish(args, records, guide_count, stats, uimap_index=uimap_index)
 
     # Zygor
     if args.source in ("zygor", "all"):
@@ -4461,10 +5175,14 @@ def locate_records(records, uimap_index, librover, overrides):
     used = set()
     for rec in records:
         coords = rec.get("coords")
-        if not is_leveling_step(rec) or not coords or coords.get("frame") != "zone":
+        if not is_leveling_step(rec) or not coords or coords.get("frame") not in ("zone", "uimap"):
             continue
-        zone, floor = coords["zone"], coords.get("map_hint")
-        ui, how = resolve_zone(zone, floor, rec["guide"], librover, overrides, used)
+        if coords["frame"] == "uimap":
+            # A RestedXP point names its UiMap: the percentage converts through UiMapAssignment as a zone's does.
+            ui, how, floor, zone = coords["map"], "zone", None, "uimap %d" % coords["map"]
+        else:
+            zone, floor = coords["zone"], coords.get("map_hint")
+            ui, how = resolve_zone(zone, floor, rec["guide"], librover, overrides, used)
         world = uimap_world(uimap_index, ui, coords["x"], coords["y"]) if ui is not None else None
         if world is None:
             rec["loc_source"] = "unresolved"
@@ -6604,6 +7322,190 @@ def resolve_talk_npc_names(records, db_cmd):
     return counts
 
 
+# --- RestedXP rows: the ids a quest objective gives the names RestedXP writes ----------------------------------
+
+QUEST_OBJECTIVE_TALKTO = 3      # quest_objectives.Type
+QUEST_OBJECTIVE_GAMEOBJECT = 2
+RXP_NAME_SPAWN_RADIUS = 300.0   # yd: a same-named creature's spawn this near a `.mob` row's point is the one it means
+RXP_NAME_MAP_RADIUS = 1500.0    # yd: with none nearer, the same-named creature spawned nearest on the row's map
+RXP_NAME_MAX_IDS = 8
+
+
+def load_rxp_world(db_cmd, rows):
+    """`(objectives, crediting, names_by_lower)` for `resolve_rxp_rows`, or None when a query failed.
+
+    `objectives` is `quest -> [(Type, ObjectID, Flags)]` (the core's order), `crediting` is `entry -> {creatures
+    whose kill credits it}` (KillCredit1/2), `names_by_lower` is `lower name -> {creature entries}` for the
+    creature names the rows carry."""
+    quests = sorted({r["quest_id"] for r in rows if r.get("quest_id")})
+    objectives = defaultdict(list)
+    for chunk in _chunks(quests, 2000):
+        got = _db_rows(db_cmd, "SELECT QuestID, Type, ObjectID, Flags FROM quest_objectives WHERE QuestID IN (%s) "
+                               "ORDER BY QuestID, `Order`, StorageIndex;" % ",".join(map(str, chunk)), 4)
+        if got is None:
+            return None
+        for q, t, o, f in got:
+            objectives[int(q)].append((int(t), int(o), int(f)))
+    links = _db_rows(db_cmd, "SELECT entry, KillCredit1, KillCredit2 FROM creature_template "
+                             "WHERE KillCredit1 <> 0 OR KillCredit2 <> 0;", 3)
+    if links is None:
+        return None
+    crediting = defaultdict(set)
+    for e, k1, k2 in links:
+        for k in (int(k1), int(k2)):
+            if k:
+                crediting[k].add(int(e))
+    wanted = set()
+    for r in rows:
+        for part in (r.get("npc_name") or "").split(";"):
+            if part.strip() and part.strip() != "Creature":
+                wanted.add(part.strip().lower())
+    names = defaultdict(set)
+    for chunk in _chunks(sorted(wanted), 500):
+        found = load_creature_names(db_cmd, chunk)
+        if found is None:
+            return None
+        for n, es in found.items():
+            names[n] |= es
+    return dict(objectives), dict(crediting), dict(names)
+
+
+def resolve_rxp_rows(records, db_cmd):
+    """The ids RestedXP leaves to the world data: its rows name a creature, never give an entry.
+
+    * a `kill` row (`.mob <name>`) takes the creature entries that credit its objective (`|q Q/N`, the Nth shown
+      objective of the quest, `objective_credit_entries`) and carry the name; with no name match the objective's
+      own creature; with no kill objective the name's only entry (`npc_ids` when several).
+    * a `talk` row (`.target <name>` of a `.complete` step) whose objective is a kill objective is a `kill` row;
+      one whose objective is a talk-to objective takes that creature.
+    * a `Complete |q Q/N` row nothing bound (`.complete` alone) takes the objective's type: an item objective is a
+      `collect` of that item, a kill objective a `kill`, a game object a `click`, a talk-to a `talk`.
+    Returns the outcome counts, or None when a query failed."""
+    rows = [r for r in records if r.get("source") == "rxp" and is_leveling_step(r)]
+    want = [r for r in rows if (r["action"] in ("kill", "talk") and r.get("npc_id") is None)
+            or (r.get("rxp_complete") and r.get("quest_id") and r.get("objective_index"))]
+    counts = Counter()
+    if not want:
+        return counts
+    data = load_rxp_world(db_cmd, want)
+    if data is None:
+        return None
+    objectives, crediting, names = data
+
+    def shown(r):
+        ol = [o for o in objectives.get(r.get("quest_id"), ()) if not o[2] & QUEST_OBJECTIVE_FLAG_HIDDEN]
+        n = r.get("objective_index") or 0
+        return ol[n - 1] if 1 <= n <= len(ol) else None
+
+    ambiguous = []
+    for r in want:
+        obj = shown(r)
+        if r.get("rxp_complete"):
+            if obj is None:
+                counts["complete_no_objective"] += 1
+                continue
+            typ, oid, _f = obj
+            if typ == QUEST_OBJECTIVE_ITEM and oid:
+                r["action"], r["item_id"] = "collect", oid
+            elif typ == QUEST_OBJECTIVE_MONSTER and oid:
+                r["action"], r["npc_id"] = "kill", oid
+            elif typ == QUEST_OBJECTIVE_GAMEOBJECT and oid:
+                r["action"], r["gameobject_id"] = "click", oid
+            elif typ == QUEST_OBJECTIVE_TALKTO and oid:
+                r["action"], r["npc_id"] = "talk", oid
+            else:
+                counts["complete_type_%d" % typ] += 1
+                continue
+            counts["complete_" + r["action"]] += 1
+            continue
+        cands = set()
+        labels = [p.strip() for p in (r.get("npc_name") or "").split(";") if p.strip() and p.strip() != "Creature"]
+        for n in labels:
+            cands |= names.get(n.lower(), set())
+        credit = None
+        if obj is not None and obj[0] == QUEST_OBJECTIVE_MONSTER:
+            credit = objective_credit_entries(objectives.get(r.get("quest_id"), ()), r.get("objective_index"))
+        if r["action"] == "talk":
+            if obj is not None and obj[0] == QUEST_OBJECTIVE_MONSTER and credit:
+                r["action"] = "kill"
+                counts["talk_is_kill"] += 1
+            elif obj is not None and obj[0] == QUEST_OBJECTIVE_TALKTO and obj[1]:
+                r["npc_id"] = obj[1]
+                counts["talk_objective"] += 1
+                continue
+            else:
+                continue            # resolve_talk_npc_names binds it by name
+        extended = set(credit or ()) | {e for c in (credit or ()) for e in crediting.get(c, ())}
+        matched = sorted(cands & extended)
+        if matched:
+            ids, how = matched, "name_objective"
+        elif credit:
+            ids, how = sorted(credit), "objective"
+        elif len(cands) == 1:
+            ids, how = sorted(cands), "name"
+        elif cands:
+            ambiguous.append((r, sorted(cands), labels))      # the spawns near the row's point decide, below
+            continue
+        else:
+            counts["kill_unresolved"] += 1
+            continue
+        if credit and matched:
+            first = [e for e in matched if e in credit]
+            ids = first + [e for e in matched if e not in first]
+        r["npc_id"] = ids[0]
+        if len(ids) > 1:
+            r["npc_ids"] = ids
+        if labels:
+            r["npc_name"] = labels[0]
+        r["rxp_id"] = how
+        counts["kill_" + how] += 1
+    if ambiguous:
+        # Same-named creatures with no objective to tell them apart (a `.mob` of a drop quest): the entries with a
+        # spawn within RXP_NAME_SPAWN_RADIUS of the row's point, nearest first; a row with no point stays unbound.
+        spawns = world_points(db_cmd, "creature", sorted({e for _r, es, _l in ambiguous for e in es}))
+        if spawns is None:
+            return None
+        for r, es, labels in ambiguous:
+            near, on_map = [], []
+            if r.get("map_id") is not None and r.get("world_x") is not None:
+                for e in es:
+                    d = nearest_on_map(spawns.get(e, ()), r["map_id"], r["world_x"], r["world_y"])
+                    if d is not None:
+                        on_map.append((d, e))
+                        if d <= RXP_NAME_SPAWN_RADIUS:
+                            near.append((d, e))
+            if near:
+                ids, how = [e for _d, e in sorted(near)][:RXP_NAME_MAX_IDS], "name_spawn"
+            elif on_map and min(on_map)[0] <= RXP_NAME_MAP_RADIUS:
+                ids, how = [min(on_map)[1]], "name_map"
+            else:
+                if r.get("map_id") is None or r.get("world_x") is None:
+                    counts["kill_name_no_point"] += 1
+                elif not on_map:
+                    counts["kill_name_none_spawned_on_the_map"] += 1
+                else:
+                    counts["kill_name_spawned_too_far"] += 1
+                continue
+            r["npc_id"] = ids[0]
+            if len(ids) > 1:
+                r["npc_ids"] = ids
+            if labels:
+                r["npc_name"] = labels[0]
+            r["rxp_id"] = how
+            counts["kill_" + how] += 1
+    # a row the objective gave an entry for carries that creature's name, as a Zygor row carries the guide's
+    nameless = sorted({r["npc_id"] for r in want if r.get("npc_id") and not r.get("npc_name")})
+    for chunk in _chunks(nameless, 2000):
+        got = _db_rows(db_cmd, "SELECT entry, name FROM creature_template WHERE entry IN (%s);" % ",".join(map(str, chunk)), 2)
+        if got is None:
+            return None
+        by_entry = {int(e): n for e, n in got}
+        for r in want:
+            if r.get("npc_id") in by_entry and not r.get("npc_name"):
+                r["npc_name"] = by_entry[r["npc_id"]]
+    return counts
+
+
 # Item 1150: how far a same-named gameobject's spawn may lie from an id-less click row's point to be the
 # one it means. A click's `|goto` is the spot the guide stands in to reach the object: the Translocation
 # Portal of step 44 is 2 yd from its point. Tighter than TALK_NAME_SPAWN_RADIUS (a creature walks about; an
@@ -7291,6 +8193,12 @@ def apply_locations(args, records, uimap_index):
         # Item 924: before the location fallback, so a point-less row is located at its new npc's spawns.
         # Item 1167: before the unspawned pass and the scripted-event pass, which then read the repointed npc.
         args.event_data = EventData(args.db, args.tc_src, args.dbc)
+        if any(r.get("source") == "rxp" for r in records):
+            rxp_ids = resolve_rxp_rows(records, args.db)
+            if rxp_ids is None:
+                print("rxp id pass skipped: a --db query failed", file=sys.stderr)
+            else:
+                print("rxp rows by quest objective / name:", ", ".join(f"{k}={v}" for k, v in sorted(rxp_ids.items())) or "none")
         credit_caster = resolve_credit_caster_kill_ids(records, args.event_data)
         kdata = load_unspawned_kill_data(args.db, records)
         if kdata is None:
@@ -8133,7 +9041,7 @@ def event_candidates(records, data):
     groups = defaultdict(list)
     step_rows = defaultdict(list)
     for r in records:
-        if r.get("source") != "zygor" or not r.get("quest_id"):
+        if r.get("source") not in ("zygor", "rxp") or not r.get("quest_id"):
             continue
         step_rows[(r["guide"], r["order"])].append(r)
     for (guide, order), rows in step_rows.items():
@@ -8149,7 +9057,7 @@ def event_candidates(records, data):
     # every row of the step names a target, whatever quest its `|q` is
     step_all = defaultdict(list)
     for r in records:
-        if r.get("source") == "zygor":
+        if r.get("source") in ("zygor", "rxp"):
             step_all[(r["guide"], r["order"])].append(r)
     for rows in step_all.values():
         npcs |= {r["npc_id"] for r in rows if r.get("npc_id")}
@@ -8572,32 +9480,31 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
             r.pop("item_count", None)
         if stats is not None:
             stats.pop("item_count_rows", None)
-    if args.source != "rxp":
-        report_kill_overrides(records)
-        apply_locations(args, records, uimap_index)
-        report_step_path_overrides(records, uimap_index)
-        report_confirm_overrides()
-        report_arrive_radius(records)
-        if getattr(args, "db_given", False):
-            n = load_and_apply_respawn(args.db, records)
-            if n is None:
-                print("respawn_s skipped: a --db query failed", file=sys.stderr)
-            elif stats is not None:
-                stats["respawn_rows"] = n
-        report_condition_names(args)
-        # Item 1103: always runs, so no `count_goals` field stays on a row.
-        amounts = None
-        if getattr(args, "db_given", False):
-            wanted = {q for r in records for q, _n, _k in r.get("count_goals", ())}
-            amounts = load_objective_amounts(args.db, wanted) if wanted else {}
-            if amounts is None:
-                print("count goals skipped: a --db query failed", file=sys.stderr)
-        if stats is not None:
-            apply_objective_counts(records, amounts, stats)
+    report_kill_overrides(records)
+    apply_locations(args, records, uimap_index)
+    report_step_path_overrides(records, uimap_index)
+    report_confirm_overrides()
+    report_arrive_radius(records)
+    if getattr(args, "db_given", False):
+        n = load_and_apply_respawn(args.db, records)
+        if n is None:
+            print("respawn_s skipped: a --db query failed", file=sys.stderr)
+        elif stats is not None:
+            stats["respawn_rows"] = n
+    report_condition_names(args)
+    # Item 1103: always runs, so no `count_goals` field stays on a row.
+    amounts = None
+    if getattr(args, "db_given", False):
+        wanted = {q for r in records for q, _n, _k in r.get("count_goals", ())}
+        amounts = load_objective_amounts(args.db, wanted) if wanted else {}
+        if amounts is None:
+            print("count goals skipped: a --db query failed", file=sys.stderr)
+    if stats is not None:
+        apply_objective_counts(records, amounts, stats)
     events_text = None
     # Item 799 phase 2: every compile with a world DB resolves the scripted events, since routes.sql carries
     # them (event_* columns); the report file is still only written on request.
-    if (getattr(args, "scripted_events_report", False) or getattr(args, "db_given", False)) and args.source != "rxp":
+    if getattr(args, "scripted_events_report", False) or getattr(args, "db_given", False):
         found, edata = apply_scripted_events(args, records)
         if stats is not None:
             stats["scripted_event_rows"] = sum(1 for r in records if event_sql_fields(r)[0] is not None)
@@ -8607,7 +9514,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         if getattr(args, "scripted_events_report", False):
             events_text = scripted_events_report(found, args.tc_src, edata.failed)
             atomic_write(os.path.join(args.out, "scripted-events.txt"), events_text)
-    if getattr(args, "db_given", False) and args.source != "rxp":
+    if getattr(args, "db_given", False):
         w = tc_world(args.db)
         if w is None:
             print("tc-probe checks skipped: a --db query failed", file=sys.stderr)
@@ -8806,9 +9713,8 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
               f"{len(COLLECT_ITEM_SWAPS)} distinct (quest, objective, item):",
               f"same name {reasons['same_name']}, not an item {reasons['not_an_item']}")
 
-    if args.source != "rxp":
-        for line in condition_report(records):
-            print(line)
+    for line in condition_report(records):
+        print(line)
 
     if events_text is not None:
         print(events_text.split("guide | step")[0], end="")
@@ -8867,7 +9773,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         absent = sorted({starter_guide(row) for row in STARTER_ROWS} - known)
         print(f"starter map rows: {len(STARTER_ROWS)} ({len(STARTER_ORIGINAL)} hand-authored + "
               f"{len(STARTER_ADDED)} added)")
-        for guide in absent:
+        for guide in absent if any(r["source"] == "zygor" for r in records) else ():
             print(f"WARNING starter map row names a guide this compile did not produce: {guide}", file=sys.stderr)
 
 
@@ -9427,8 +10333,10 @@ def routes_sql_lines(records, dungeon_guides, route_rows, class_rows):
             % (sqlq(guide), cls, sqlq(marker))
         )
     yield from next_sql_lines(records)
-    # Item 505 D3: the starter guides' selection rows (the compiler owns every row under the prefix).
-    yield from starter_sql_lines()
+    # Item 505 D3: the starter guides' selection rows (the compiler owns every row under the prefix); they name
+    # Zygor guides, so a compile with none of them writes none.
+    if not records or any(r["source"] == "zygor" for r in records):
+        yield from starter_sql_lines()
 
 
 def points_sql_lines(records):
