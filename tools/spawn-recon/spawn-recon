@@ -947,6 +947,11 @@ def map_creature_ids(target, map_id):
     return {int(line) for line in text.split() if line.isdigit()}
 
 
+def without_boss_trash(stats, boss_ids):
+    """The stats minus the trash-fight rows of an encounter creature (a boss seen in a trash fight is no trash)."""
+    return [s for s in stats if not (s.get("encounter") == TRASH and s["creature"] in boss_ids)]
+
+
 def raid_trash_ids(world, boss_ids, log_stats):
     """The raid's trash creature ids: every entry with a spawn on the map and no ScriptName that is no encounter
     creature, plus every creature the trash fights of the logs show."""
@@ -2158,6 +2163,7 @@ def main():
             if target and not world_tsv:
                 cids |= map_creature_ids(target, map_id)
             world = load_world(cids, world_tsv, target, map_id)
+            log_stats = {k: without_boss_trash(v, boss_ids) for k, v in log_stats.items()}
             trash = raid_trash_ids(world, boss_ids, [s for v in logs.values() for s in v["stats"]])
             d = raid_dungeon(raid, world, trash)
             dirs = dict(raid["dirs"], exboss="EXBossData" if raid["exboss"] else None)

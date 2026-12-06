@@ -965,6 +965,9 @@ class RaidTest(unittest.TestCase):
                  "fights": 3, "first": sr.dist([5, 6, 7]), "repeat": sr.dist([20, 21, 22]), "targets": {"tank": 12},
                  "hp": sr._hp([]), "hp_first": sr._hp([]), "interrupted": 0.0, "once": 0.0,
                  "encounter": sr.TRASH}]
+        boss_seen = dict(seen[0], creature=258557)
+        self.assertEqual(sr.without_boss_trash(seen + [boss_seen, dict(boss_seen, encounter=3445)], {258557}),
+                         seen + [dict(boss_seen, encounter=3445)])
         trash = sr.raid_trash_ids(world, {258557}, seen)
         d = sr.raid_dungeon(raid, world, trash)
         cs = sr.assemble(d, [], [], {}, {"normal": seen}, {701: []})
