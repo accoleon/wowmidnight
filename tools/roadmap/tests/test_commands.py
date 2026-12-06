@@ -67,7 +67,7 @@ def test_record_refuses_a_dispatch_lifecycle(master, root, cli, gone):
 
 def test_record_with_nothing_to_change_writes_nothing(master, root, cli):
     master([rec(10, note="n")])
-    rc, out, _ = cli("record", 10, "--note", "n")
+    rc, out, _ = cli("record", 10, "--note", "n", "--note-by", "human")
     assert rc == 0 and "unchanged" in out
 
 
@@ -95,7 +95,7 @@ def test_record_refuses_before_writing(master, root, cli, argv, expect):
     master([rec(10), rec(11)])
     rc, _, err = cli("record", 10, *argv)
     assert rc == 2 and expect in err
-    assert items(root)[10] == rm.annotate([rec(10), rec(11)])[0] | {"_blocks": []}
+    assert items(root)[10] == rm.annotate([rec(10), rec(11)])[0] | {"_blocks": [], "note": "", "notes": []}
 
 
 def test_record_refuses_a_cycle(master, root, cli):

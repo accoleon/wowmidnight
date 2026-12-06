@@ -22,7 +22,7 @@ def test_log_lists_an_items_writes_newest_first_and_limits_by_write(master, root
     cli("record", 1, "--note", "a")
     cli("record", 1, "--note", "b", "--what", "w2")
     rows = json.loads(cli("log", 1, "--json")[1])
-    assert [(r["verb"], r["field"], r["after"]) for r in rows[:3]] == [("record", "what", "w2"), ("record", "note", "b"),
+    assert [(r["verb"], r["field"], r["after"]) for r in rows[:3]] == [("record", "note", "b"), ("record", "what", "w2"),
                                                                       ("record", "note", "a")]
     assert rows[0]["session"] == "test-session"
     assert {r["after"] for r in json.loads(cli("log", 1, "--json", "--limit", 1)[1])} == {"w2", "b"}

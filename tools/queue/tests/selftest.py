@@ -247,8 +247,11 @@ def auto_vplan():
     s2.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
     (s2.t / "bin/usage").write_text('#!/bin/bash\necho \'{"h5": 85.0, "wk": 40.0}\'\n')
     expect(s2.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    expect(s2.rm("record", "1", "--note-by", "human", "--note", "HAND-OFF: keep me", check=False).returncode == 0, "note")
     s2.drain()
     expect(s2.lifecycle(1) == "verifying", s2.lifecycle(1))
+    shown = s2.rm("show", "1").stdout
+    expect("HAND-OFF: keep me" in shown and "queue" in shown, f"a drain note replaced the item's notes: {shown}")
     expect("judge deferred (quota)" in s2.rm("show", "1", "--fields", "note").stdout, "no quota note")
     expect(not s2.lines("claude"), "claude called despite the quota gate")
     s2.done()

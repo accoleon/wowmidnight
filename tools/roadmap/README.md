@@ -23,6 +23,9 @@ tools/roadmap/roadmap show 234 --fields what,delivered
 tools/roadmap/roadmap add --what "what is left" --qualifier "descriptor" --priority 2 --depends-on 375   # mint an item
 tools/roadmap/roadmap done 260 --evidence "…" --artifact "<what shipped>"
 tools/roadmap/roadmap record 234 --lifecycle in-progress  # edit ONE record's fields
+tools/roadmap/roadmap record 234 --note "decided: X"                     # APPENDS a note (never replaces); `--note-by human|session|queue`
+tools/roadmap/roadmap record 234 --supersede-note 12,15 [--note "…"]     # retire those note ids (kept, shown as superseded)
+tools/roadmap/roadmap record 234 --clear-note                            # retire every active note (none is deleted)
 tools/roadmap/roadmap record 234 --priority 1                            # 1 = highest .. 5; ties by number
 tools/roadmap/roadmap record 234 --depends-on 12,40 --no-depends-on 7    # waits on 12 and 40, not on 7
 tools/roadmap/roadmap vplan set 234 --verdict auto --file plan.md   # the live-verification plan; warns (stderr) when an `observe db` SELECT fails EXPLAIN on live
@@ -52,6 +55,23 @@ newest 14 UTC days; `backup --install|--uninstall|--status` drives the hourly `w
 the current master first and carries the later events over. From a linked
 worktree only `run add` and `run acceptance` may write (exit 2 otherwise);
 an explicit fixture master bypasses the gate. `roadmap relocate` moves a tracked master and `bots.bundle` from the main checkout into the runtime dir.
+
+## Item notes
+
+An item's notes are an append-only history in `item_notes` (`id`, `num`, `at` UTC, `session`, `author`
+`human|session|queue`, `text`, `superseded_by`). `record N --note TEXT` (also `add --note`, `done --note`) appends one
+entry; the author is `--note-by`, else `session` when `$ROADMAP_SESSION`/`$CLAUDE_CODE_SESSION_ID` names a session, else
+`human`. An append equal to the newest active entry by the same author is a no-op, so a repeated queue status line
+adds nothing. `--supersede-note ID[,ID]` retires entries (`superseded_by` = the new entry's id when `--note` is given in
+the same call, else 0) and `--clear-note` retires every active entry; nothing is deleted. `show N` prints every entry,
+oldest first, as `#id YYYY-MM-DD HH:MM author[ session]: text` with `(superseded by #k)` / `(retired)` on a retired one;
+`--json` carries `notes` (a list of `{id, at, session, author, text, superseded_by}`) and `note`, the newest active
+entry's text (what `--fields note` and the `list` column print). `dump` writes `{"kind":"note",...}` lines after the
+items and `import` reads them (an older dump whose item lines carry `note` becomes one entry each); `check` flags a note
+whose item or retiring entry is missing; `log N` records each append and retirement. `tools/queue/drain` writes its
+status lines with `--note-by queue`. `items.note` remains as an unused blank column; the schema-19 upgrade (any
+write, or `migrate`) turns each old non-empty note into the item's first entry, stamped with the item's last logged
+note write.
 
 ## Reading output: `--fields`, `--brief`, `--width`, `--json`
 
