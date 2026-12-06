@@ -177,6 +177,14 @@ def test_chromietime_row_keeps_the_steps_other_conditions_and_point():
     assert ("chromie_policy", 8) in kinds and ("quest_active", 53502) in kinds
 
 
+def test_chromie_row_in_a_step_with_a_complete_stays_unbound():
+    recs = compile_guide(HEAD + "step\n.goto 85,40.82,80.13\n.complete 53502,1\n.accept 65435 >>Accept A\n.chromietime 16\n.target Chromie\n")
+    chromie = [r for r in recs if r["action"] == "talk" and r.get("gossip_option_text") == "(Recommended) Select a timeline."]
+    assert len(chromie) == 1 and not chromie[0].get("bound") and chromie[0]["quest_id"] is None
+    assert not any(c["role"] == "complete" for c in chromie[0]["conditions"])
+    assert ("chromie_policy", 16) in {(c["kind"], c["arg1"]) for c in chromie[0]["conditions"]}
+
+
 def test_chromie_policy_condition_parses_with_the_closed_kind_set():
     rows = cg.parse_condition("chromiepolicy(15)")
     assert [(r["alt"], r["kind"], r["arg1"], r["op"], r["negate"]) for r in rows] == [(0, "chromie_policy", 15, None, 0)]

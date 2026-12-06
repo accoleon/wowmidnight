@@ -954,6 +954,14 @@ def rxp_finish_guide(records, metas):
             r["rxp_complete"] = True
         if r["action"] == "talk" and r["raw"].startswith("talk Chromie##%d |gossip %d" % (RXP_CHROMIE_NPC, RXP_CHROMIE_GOSSIP)):
             r["gossip_option_text"] = RXP_CHROMIE_GOSSIP_TEXT
+            # the timeline choice is not the step's `.complete` objective: the runtime picks the timeline only on an
+            # unbound Chromie row with no quest (Zygor's Chromie Time dispatch row), so a binding to it is undone
+            if r.get("bound") or r.get("quest_id"):
+                r["bound"] = None
+                r["quest_id"] = None
+                r["objective_index"] = None
+                r["conditions"] = [c for c in r.get("conditions") or () if c.get("role") != "complete"]
+                RXP_GUIDE_STATS["chromie_rows_unbound"] += 1
     rxp_attach_hunt_points(records, metas)
 
 
