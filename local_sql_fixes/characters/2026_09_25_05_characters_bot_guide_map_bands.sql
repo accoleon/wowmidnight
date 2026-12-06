@@ -67,7 +67,8 @@ DROP TEMPORARY TABLE IF EXISTS `bot_guide_map_kind_keep`;
 SET @bot_guide_map_keep := IF(@bot_guide_map_has_kind > 0,
   'CREATE TEMPORARY TABLE `bot_guide_map_kind_keep` (PRIMARY KEY (`source`, `guide`))
      SELECT `source`, `guide`, MIN(`kind`) AS `kind` FROM `bot_guide_map`
-      WHERE (`race` = 0 OR `guide` = @earthen)
+      WHERE `source` = ''zygor''
+        AND (`race` = 0 OR `guide` = @earthen)
         AND `guide` NOT LIKE ''Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%''
       GROUP BY `source`, `guide`',
   'DO 0');
@@ -76,7 +77,8 @@ EXECUTE bot_guide_map_stmt;
 DEALLOCATE PREPARE bot_guide_map_stmt;
 
 DELETE FROM `bot_guide_map`
- WHERE (`race` = 0 OR `guide` = @earthen)
+ WHERE `source` = 'zygor'
+   AND (`race` = 0 OR `guide` = @earthen)
    AND `guide` NOT LIKE 'Leveling Guides\\\\Starter Guides\\\\%';
 
 INSERT INTO `bot_guide_map`
@@ -123,7 +125,8 @@ SELECT locked.race, 0,
                            ELSE 2
                        END AS faction
                   FROM `bot_guide_step` s
-                 WHERE s.guide LIKE 'Leveling Guides\\\\%'
+                 WHERE s.source = 'zygor'
+                   AND s.guide LIKE 'Leveling Guides\\\\%'
                    -- the starter guides are race-specific; the guide compiler owns their rows (routes.sql)
                    AND s.guide NOT LIKE 'Leveling Guides\\\\Starter Guides\\\\%'
                  GROUP BY s.source, s.guide
@@ -137,7 +140,8 @@ SET @bot_guide_map_restore := IF(@bot_guide_map_has_kind > 0,
   'UPDATE `bot_guide_map` m
      JOIN `bot_guide_map_kind_keep` k ON k.`source` = m.`source` AND k.`guide` = m.`guide`
       SET m.`kind` = k.`kind`
-    WHERE m.`guide` NOT LIKE ''Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%''',
+    WHERE m.`source` = ''zygor''
+      AND m.`guide` NOT LIKE ''Leveling Guides\\\\\\\\Starter Guides\\\\\\\\%''',
   'DO 0');
 PREPARE bot_guide_map_stmt FROM @bot_guide_map_restore;
 EXECUTE bot_guide_map_stmt;
