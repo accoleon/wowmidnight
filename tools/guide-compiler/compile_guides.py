@@ -543,6 +543,28 @@ def rxp_step_first_goto(step):
     return None
 
 
+_RXP_EQUIPPABLE = None
+
+
+def rxp_equippable_items():
+    """The item ids ItemSparse gives an InventoryType (gear, bags): an RXP `.use` of one equips it. Empty when the
+    DB2s cannot be read."""
+    global _RXP_EQUIPPABLE
+    if _RXP_EQUIPPABLE is None:
+        _RXP_EQUIPPABLE = frozenset()
+        reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+        if WORLD_DBC and os.path.isdir(reader) and os.path.isdir(WORLD_DBC):
+            if reader not in sys.path:
+                sys.path.insert(0, reader)
+            try:
+                import wowdb2
+                sparse = wowdb2.open_table("ItemSparse", directory=WORLD_DBC)
+                _RXP_EQUIPPABLE = frozenset(r.id for r in sparse.records if int(r["InventoryType"] or 0) != 0)
+            except (ImportError, OSError, KeyError):
+                pass
+    return _RXP_EQUIPPABLE
+
+
 def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
     """`(lines, meta)`: the Zygor text of one step (without its `step` line) and what the guide pass keeps."""
     lines = []
@@ -633,8 +655,6 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
         return "" if ex == "true" else " |only if " + rxp_cond_wrap(ex)
 
     variant_rows = bool(variants) and any(has[c] for c in ("mob", "target", "use", "usespell", "cast"))
-    xp_goal = []                 # `level >= N` of a `.xp N,1` skip gate: the end of a step that has no objective of its own
-    plain_kills = []             # indexes in `lines` of the kill rows that carry no `|q`
 
     def emit(kind, text, goto, el=None, own_cond=True):
         nonlocal action_lines
@@ -652,8 +672,6 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             first_action["at"] = len(lines)
         if goto is not None:
             used_gotos.add(id(goto))
-        if kind == "kill" and vel is None:
-            plain_kills.append(len(lines))
         lines.append(text + rxp_goto_text(goto) + (line_cond(el) if el is not None and own_cond else "")
                      + (line_cond(vel) if vel is not None else ""))
 
@@ -707,6 +725,11 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 rxp_cov(cmd, "row Complete (bound to the step's action row)")
             emit_completes(first_goto, el)
         elif cmd == "mob":
+            if meta["completewith"] and not completes:
+                # a `#completewith` step's quest-less `.mob` is a kill on the way to the label's step: no objective
+                # ends it, and the addon hides it when the label's step completes
+                rxp_cov(cmd, "dropped: an on-the-way kill of a #completewith step (no objective)")
+                continue
             names = [re.sub(r"^\+", "", a).strip() for a in args]
             ids = [int(a) for a in names if a.isdigit()]
             labels = ";".join(a for a in names if not a.isdigit()) or "Creature"
@@ -728,6 +751,10 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             ids = _rxp_ids(args)
             if not ids:
                 rxp_cov(cmd, "dropped: no id (a unit token)")
+                continue
+            if cmd == "use" and not completes and ids[0] in rxp_equippable_items():
+                # `.use` of a piece of gear or a bag equips it: the bot's own gear logic does that
+                rxp_cov(cmd, "dropped: equips gear or a bag (the bot's gear logic)")
                 continue
             if cmd == "use":
                 emit("use", "use Item##%d" % ids[0], first_goto if completes else cur, el)
@@ -788,8 +815,6 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                     emit("ding", "Reach Level %d |ding %d" % (lvl, lvl), first_goto, el)
                     rxp_cov(cmd, "row ding")
             else:
-                if not reverse:
-                    xp_goal.append(("level >= %d" if xp <= 0 else "level > %d") % lvl)
                 # C = the player has reached the level (the xp part is not modelled); skip when C holds, reversed: when it does not
                 reached = ("level >= %d" if xp <= 0 else "level > %d") % lvl
                 lines.append("|only if " + (reached if reverse else ("level < %d" if xp <= 0 else "level <= %d") % lvl))
@@ -867,12 +892,6 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 rxp_cov("goto", "row point (the |goto of the step's rows)")
             else:
                 meta["hunt_gotos"].append(g)
-    if xp_goal and not completes:
-        # a kill row with no quest ends where the step's `.xp N,1` gate skips it
-        for i in plain_kills:
-            if "|complete" not in lines[i]:
-                lines[i] += " |complete " + xp_goal[0]
-                rxp_cov("xp", "condition: a kill-only step completes at its level")
     if chromie:
         # The timeline choice runs before the step's other action rows: the quest it offers is taken after it. A step
         # with one `.chromietime` is that timeline's step: the gate is the step's, so its intro accept is skipped with

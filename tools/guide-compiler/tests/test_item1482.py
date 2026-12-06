@@ -92,7 +92,7 @@ def test_a_zygor_row_without_a_bound_flag_still_gets_no_points():
     assert not rec.get("hunt_points")
 
 
-# --- class variants and the `.xp` goal --------------------------------------------------------------------------
+# --- class variants, on-the-way kills, gear --------------------------------------------------------------------------------
 
 VARIANTS = HEAD + """step
 .xp >10,1
@@ -132,12 +132,28 @@ def test_unconditioned_complete_lines_still_bind_one_row():
     assert len(kills) == 1 and kills[0].get("bound")
 
 
-def test_a_kill_only_step_completes_at_its_xp_level():
+def test_an_on_the_way_kill_of_a_completewith_step_is_dropped():
+    recs = compile_guide(HEAD + "step\n.xp >10,1\n#completewith Fires\n.goto 84,50,50,60 >>Kill monsters while travelling\n"
+                         ".mob Worg\nstep\n#label Fires\n.goto 84,60,60\n.complete 100,1\n")
+    assert not any(r["action"] == "kill" for r in recs)
+    assert [r["raw"].split(" |")[0] for r in recs if r["order"] == 0] == ["Go there"]   # the step is its walk
+    assert not any(c["kind"] == "level" for r in recs for c in r["conditions"] if c["role"] == "complete")
+    assert outcomes("mob") == {"dropped: an on-the-way kill of a #completewith step (no objective)": 1}
+
+
+def test_a_kill_only_step_keeps_its_kill_with_no_level_goal():
     recs = compile_guide(HEAD + "step\n.xp >10,1\n.goto 84,50,50 >>Kill monsters\n.mob Worg\n")
     kill = recs[0]
     assert kill["action"] == "kill" and kill["quest_id"] is None
-    assert [(c["kind"], c["arg2"], c["op"]) for c in kill["conditions"] if c["role"] == "complete"] == [("level", 10, ">=")]
+    assert not any(c["role"] == "complete" for c in kill["conditions"])
     assert [(c["kind"], c["arg2"], c["op"]) for c in kill["conditions"] if c["role"] == "only"] == [("level", 10, "<")]
+
+
+def test_use_of_gear_with_no_objective_is_dropped(monkeypatch):
+    monkeypatch.setattr(cg, "_RXP_EQUIPPABLE", frozenset({11192}))
+    recs = compile_guide(HEAD + "step\n.goto 84,50,50\n.accept 26391 >>Accept A\n.use 11192\n.use 58362\n")
+    assert [(r["action"], r.get("item_id")) for r in recs if r["action"] == "use"] == [("use", 58362)]
+    assert outcomes("use") == {"dropped: equips gear or a bag (the bot's gear logic)": 1, "row use": 1}
 
 
 def test_a_kill_with_a_quest_keeps_no_level_goal():
