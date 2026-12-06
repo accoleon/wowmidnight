@@ -20,6 +20,10 @@ when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(498) and self_level >= 26 and ready(498) and in_combat and self_deadly and not has_aura(498) -> cast 498 self
 when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pct <= 35 -> cast 498 self
+# Solo self-heals: Lay on Hands 633 on the bot at 20% health (not under Forbearance 25771), then Word of Glory 85673 on
+# the bot at 50% health with 3 Holy Power, ahead of the Templar's Verdict 85256 / Divine Storm 53385 spenders.
+when in_combat and knows(633) and self_hp_pct <= 20 and not has_aura(25771) and ready(633) -> cast 633 self
+when in_combat and knows(85673) and self_hp_pct <= 50 and power(9) >= 3 and ready(85673) -> cast 85673 self
 # step 2: 31884 Avenging Wrath
 when knows(31884) and self_level >= 10 and ready(31884) and in_combat and not own_aura_up(31884) and not weapon_imbued(31884) and not poison_class_up(31884) and not heal_not_needed(31884) and not dot_still_running(31884) -> cast 31884
 # step 3: 343527 Execution Sentence
