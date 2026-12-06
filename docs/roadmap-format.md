@@ -31,7 +31,7 @@ JSONL (sorted by num); `roadmap import` reads it back (the recovery path).
 
 `roadmap vocab` prints the fields; the ones whose meaning is not self-evident: `num` is the key and the
 `#` column (`id` is its display string); `qualifier` is a short descriptor; `aliases` (comma-separated)
-are other labels that address the item (`show <alias>`); `priority` orders the open and deferred regions (see "The item tables"); `depends_on` lists the items it waits on; `note` is a short provenance line `show` prints (not the status cell);
+are other labels that address the item (`show <alias>`); `priority` orders the open and deferred regions (see "The item tables"); `depends_on` lists the items it waits on; notes are the item's append-only history (`item_notes`: at UTC, session, author human|session|queue, text, superseded_by): `record --note` appends, `--supersede-note`/`--clear-note` retire without deleting, `show` prints every entry; the `note` field is the newest active entry;
 `what` / `delivered` are the open regions' two text cells (on a done row `delivered` is the excerpt);
 `artifact` is what carries it; `date` is `YYYY-MM-DD` (required on `done`, informational otherwise).
 

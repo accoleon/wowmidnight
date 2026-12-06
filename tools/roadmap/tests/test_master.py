@@ -44,26 +44,25 @@ def test_save_master_writes_only_the_given_records_and_logs_each_changed_field(m
     master([rec(1), rec(2)])
     monkeypatch.setattr(rm, "_verb", "record")
     one = items(root)[1]
-    one["note"] = "in review"
     one["depends_on"] = [2]
-    rm.save_master(str(root), [one])
+    rm.save_master(str(root), [one], note_fn=lambda con: rm.apply_notes(con, 1, "in review", "session", "s", [], False))
     with db(root) as con:
         ev = con.execute("SELECT verb, session, item, field, before, after FROM item_events"
                          " WHERE verb = 'record' ORDER BY field").fetchall()
-    assert ev == [("record", "test-session", 1, "depends_on", "", "2"), ("record", "test-session", 1, "note", "", "in review")]
+    assert ev == [("record", "test-session", 1, "depends_on", "", "2"), ("record", "test-session", 1, "note", None, "in review")]
 
 
 def test_save_master_refuses_a_dependency_on_a_missing_item_and_writes_nothing(master, root):
     master([rec(1)])
-    one = dict(items(root)[1], depends_on=[99], note="x")
+    one = dict(items(root)[1], depends_on=[99])
     with pytest.raises(rm.UsageError, match="inconsistent master"):
         rm.save_master(str(root), [one])
-    assert items(root)[1]["note"] == ""
+    assert items(root)[1]["note"] == "" and items(root)[1]["depends_on"] == []
 
 
 def test_import_keeps_the_event_log(master, root):
     master([rec(1)])
-    rm.save_master(str(root), [dict(items(root)[1], note="n")])
+    rm.save_master(str(root), [items(root)[1]], note_fn=lambda con: rm.apply_notes(con, 1, "n", "human", "", [], False))
     master([rec(1), rec(2)])
     with db(root) as con:
         fields = {r[0] for r in con.execute("SELECT field FROM item_events WHERE item = 1")}

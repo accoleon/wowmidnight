@@ -29,7 +29,7 @@ Commands:
             characters (default 120) so the table stays an index - `show` carries the text
   search    every record whose id/aliases/qualifier/what/delivered/artifact matches a regex, across
             ALL regions
-  show      one record, all fields (or --fields a,b; no cell cap unless --width is given)
+  show      one record, all fields incl. its notes, oldest first (or --fields a,b; no cell cap unless --width is given)
   ids       one line per record: num, lifecycle, priority - the cheapest complete index
   add       mint a new item (the one create verb): --num (default next-id), --qualifier, --lifecycle
             (default open), --priority (default 3), --depends-on, --note, --what,
@@ -38,7 +38,8 @@ Commands:
   done      mark a record delivered in the master
   verify    delivered -> verified for N.. (all or nothing; --force, -m note; no usage segment)
   record    update ONE existing record by num/alias without hand-editing the master (--lifecycle,
-            --priority, --depends-on/--no-depends-on, --note/--clear-note,
+            --priority, --depends-on/--no-depends-on, --note [--note-by human|session|queue] (appends to the
+            item's note history) / --supersede-note ID[,ID] / --clear-note (retire, never delete),
             --evidence/--append-evidence/--clear-evidence, --qualifier, --what, --artifact,
             --pointer, --date); every record rewrites the item's usage segment (--no-usage: not)
   import    replace the master from a canonical JSONL stream (migration / recovery)
@@ -68,7 +69,7 @@ Commands:
   migrate   upgrade an older master to the current schema in place (any write does it too)
 
 Display. `--fields a,b` projects columns - id, status, lifecycle, region, num, priority, depends_on,
-aliases, note, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
+aliases, note (the newest active note), notes, qualifier, what, delivered, artifact, L, date (aliases: `#` = id, `pointer` =
 L); `--fields all` is every column. `--brief` = `--fields id,status,what,L`. `--width N` caps each cell
 at N characters (0 = no cap), `--full` = `--width 0`. `--json` in `list`/`search` defaults to a compact
 projection (num, lifecycle, priority, depends_on, region) with `--fields all` for every
@@ -176,15 +177,15 @@ DEFAULT_PRIORITY = 3
 
 # The record fields `dump` writes and `import` reads, in order. `id` (the display label, str(num)) and
 # `region` are derived, so neither is stored nor dumped.
-FIELDS = ("num", "qualifier", "aliases", "lifecycle", "priority", "depends_on", "note",
+FIELDS = ("num", "qualifier", "aliases", "lifecycle", "priority", "depends_on",
           "what", "delivered", "artifact", "pointer", "date")
-TEXT_FIELDS = ("qualifier", "aliases", "note", "what", "delivered", "artifact", "pointer")
+TEXT_FIELDS = ("qualifier", "aliases", "what", "delivered", "artifact", "pointer")
 
 # The master's schema (user 2026-10-09: the item number is the key; priority is an attribute, not an
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 18   # 18 (item 1013): the cost views drop the quota percent and the amortized $; 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 19   # 19: the append-only item_notes table (`items.note` stays as an unused blank column); 18 (item 1013): the cost views drop the quota percent and the amortized $; 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")   # deepseek: history rows only, no longer writable
 NEW_RUN_ROUTES = tuple(r for r in RUN_ROUTES if r != "deepseek")   # `run add --route`
@@ -342,6 +343,23 @@ ACCEPTANCE_STATEMENTS = (
     "CREATE INDEX IF NOT EXISTS item_acceptance_num ON item_acceptance(num, id)",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
+# Schema 19: an item's notes are an append-only history. `record N --note` appends a row; a row is retired by setting
+# `superseded_by` (the id of the entry that replaces it, or 0 for none), never deleted. `items.note` stays as an
+# unused blank column so the `records` view and the table-rebuild upgrades keep their shape.
+NOTE_AUTHORS = ("human", "session", "queue")
+NOTE_FIELDS = ("id", "num", "at", "session", "author", "text", "superseded_by")
+NOTES_STATEMENTS = (
+    "CREATE TABLE IF NOT EXISTS item_notes ("
+    " id INTEGER PRIMARY KEY,"
+    " num INTEGER NOT NULL REFERENCES items(num),"
+    " at TEXT NOT NULL,"
+    " session TEXT NOT NULL DEFAULT '',"
+    f" author TEXT NOT NULL CHECK (author IN {_sql_in(NOTE_AUTHORS)}),"
+    " text TEXT NOT NULL,"
+    " superseded_by INTEGER)",
+    "CREATE INDEX IF NOT EXISTS item_notes_num ON item_notes(num, id)",
+    f"PRAGMA user_version = {SCHEMA_VERSION}",
+)
 RECORDS_VIEW_SQL = (
     "CREATE VIEW records AS"
     " SELECT i.*, CASE"
@@ -456,6 +474,7 @@ LIST_ORDER_SQL = (
     " r.num"
 )
 SCHEMA_STATEMENTS = (
+    "DROP TABLE IF EXISTS item_notes",
     "DROP TABLE IF EXISTS item_acceptance",
     "DROP TABLE IF EXISTS item_verify_runs",
     "DROP TABLE IF EXISTS item_verify_plans",
@@ -482,9 +501,11 @@ SCHEMA_STATEMENTS = (
     "CREATE INDEX item_deps_depends_on ON item_deps(depends_on)",
     RECORDS_VIEW_SQL,
 ) + RUNS_STATEMENTS + RUN_MODELS_STATEMENTS + BRIEFS_STATEMENTS + DISPATCH_STATEMENTS + TRANSIT_STATEMENTS \
-    + VERIFY_STATEMENTS + ACCEPTANCE_STATEMENTS + ITEMS_TRIGGERS
+    + VERIFY_STATEMENTS + ACCEPTANCE_STATEMENTS + NOTES_STATEMENTS + ITEMS_TRIGGERS
 
 EXIT_OK, EXIT_FINDINGS, EXIT_USAGE = 0, 1, 2
+NOTE_BY_HELP = ("the note's author: human | session | queue (default: session when the environment names a session "
+                "id, else human)")
 
 _json = False
 _root = "."
@@ -636,6 +657,7 @@ COLUMNS = {
     "depends_on": ("waits on", lambda r: list(r.get("depends_on") or [])),
     "aliases":   ("aliases", lambda r: r.get("aliases") or ""),
     "note":      ("note", lambda r: r["note"]),
+    "notes":     ("notes", lambda r: note_entries(r)),
     "qualifier": ("qualifier", lambda r: r["qualifier"]),
     "what":      ("what is left", lambda r: r["what"]),
     "delivered": ("delivered so far", lambda r: r["delivered"]),
@@ -684,7 +706,9 @@ def parse_columns(spec, default):
 
 def cell_text(rec, name, width):
     val = COLUMNS[name][1](rec)
-    if isinstance(val, list):
+    if name == "notes":
+        val = " | ".join(note_line({**n, "num": rec["num"]}) for n in val)
+    elif isinstance(val, list):
         val = ", ".join(f"#{v}" for v in val)
     if val is None or (isinstance(val, str) and not val.strip()):
         return "—"
@@ -727,11 +751,27 @@ def emit_table(recs, args, label, default=DEFAULT_COLUMNS):
         say(line)
 
 
+def note_entries(rec):
+    """The record's notes as the JSON list: {id, at, session, author, text, superseded_by}."""
+    return [{k: n.get(k) for k in NOTE_FIELDS if k != "num"} for n in rec.get("notes") or []]
+
+
+def note_line(n):
+    """One note as `show` prints it: `#id YYYY-MM-DD HH:MM author[ session-short]: text`, marked when retired."""
+    at = str(n.get("at") or "")[:16].replace("T", " ")
+    who = n["author"] + (f" {n['session'][:8]}" if n.get("session") else "")
+    sup = n.get("superseded_by")
+    mark = "" if sup is None else (f"  (superseded by #{sup})" if sup else "  (retired)")
+    return f"#{n['id']} {at} {who}: {n['text']}{mark}"
+
+
 def json_all(rec):
     """Every stored field plus the derived ones (`id`, `region`, `waits_on`, `blocks`) - not a
     projection."""
     out = {"id": rec["id"]}
     out.update({k: rec.get(k) for k in FIELDS})
+    out["note"] = rec.get("note") or ""
+    out["notes"] = note_entries(rec)
     out["region"] = region_of(rec)
     out["waits_on"] = list(rec.get("_waits") or [])
     out["blocks"] = list(rec.get("_blocks") or [])
@@ -813,12 +853,17 @@ QUEUE_STATEMENTS = (
 _verb = ""   # the invoking verb (`record`, `run add`, ...), set by main
 
 
-def event_session():
-    """The harness session id when the environment carries one, else `pid:<ppid>`."""
+def env_session():
+    """The harness session id the environment carries, else ''."""
     for name in ("ROADMAP_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_SESSION_ID", "PI_SESSION_ID"):
         if os.environ.get(name):
             return os.environ[name]
-    return f"pid:{os.getppid()}"
+    return ""
+
+
+def event_session():
+    """The harness session id when the environment carries one, else `pid:<ppid>`."""
+    return env_session() or f"pid:{os.getppid()}"
 
 
 def _upgrade_queue_kinds(con):
@@ -842,7 +887,7 @@ def _has_table(con, name):
 
 def event_snapshot(con):
     """The tracked state: items (+ depends_on), dispatch rows, the newest brief/plan rev, the run and acceptance ids."""
-    snap = {"items": {}, "dispatch": {}, "brief": {}, "vplan": {}, "runs": set(), "acceptance": set()}
+    snap = {"items": {}, "dispatch": {}, "brief": {}, "vplan": {}, "runs": set(), "acceptance": set(), "notes": {}}
     if _has_table(con, "items"):
         cols = [r[1] for r in con.execute("PRAGMA table_info(items)")]
         for row in con.execute("SELECT * FROM items"):
@@ -863,6 +908,9 @@ def event_snapshot(con):
                 snap[key][num] = (rev, source)
     if _has_table(con, "item_runs"):
         snap["runs"] = {(r[0], r[1], r[2]) for r in con.execute("SELECT id, num, route FROM item_runs")}
+    if _has_table(con, "item_notes"):
+        snap["notes"] = {r[0]: (r[1], r[2], r[3]) for r in con.execute(
+            "SELECT id, num, superseded_by, text FROM item_notes")}
     if _has_table(con, "item_acceptance"):
         snap["acceptance"] = {tuple(r) for r in con.execute("SELECT id, num, acceptance, source FROM item_acceptance")}
     return snap
@@ -899,6 +947,13 @@ def event_diff(before, after):
         out.append((num, "run", None, f"run {rid} ({route})"))
     for _aid, num, acceptance, source in sorted(after.get("acceptance", set()) - before.get("acceptance", set())):
         out.append((num, "acceptance", None, f"{acceptance} ({source or '-'})"))
+    old_notes = before.get("notes", {})
+    for nid, (num, sup, text) in sorted(after.get("notes", {}).items()):
+        prev = old_notes.get(nid)
+        if prev is None:
+            out.append((num, "note", None, text))
+        elif prev[1] != sup:
+            out.append((num, "note.retired", text, f"superseded by #{sup}" if sup else "retired"))
     return out
 
 
@@ -946,13 +1001,16 @@ def run_sort_key(r):
     return (r["num"], r.get("started_at") or "", r.get("phase") or "", r.get("source") or "")
 
 
-def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=(), accepts=()):
+def jsonl_text(records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=(), accepts=(), notes=()):
     """The canonical JSONL: one record per line in `FIELDS` order, sorted by num - `dump`'s output and
     the git textconv. Schema 3 appends the run facts and the cost rates as extra kinds AFTER the items
     (`{"kind":"run",...}` sorted by num/started_at/phase/source, then `{"kind":"rate",...}` by key), so an
-    item line never changes shape and a run's diff is its own line."""
+    item line never changes shape and a run's diff is its own line. The item notes are `{"kind":"note",...}` lines
+    sorted by id, right after the items."""
     lines = [json.dumps({k: rec.get(k) for k in FIELDS}, ensure_ascii=False, sort_keys=False)
              for rec in canonical_records(records)]
+    lines += [json.dumps({"kind": "note", **{k: n.get(k) for k in NOTE_FIELDS}}, ensure_ascii=False)
+              for n in sorted(notes, key=lambda n: n["id"])]
     lines += [json.dumps({"kind": "run", **{k: r.get(k) for k in RUN_FIELDS},
                           **({"models": r["models"]} if r.get("models") else {})}, ensure_ascii=False)
               for r in sorted(runs, key=run_sort_key)]
@@ -981,11 +1039,11 @@ def parse_jsonl(text, where=MASTER_REL):
 
 
 def parse_stream(text, where=MASTER_REL):
-    """JSONL -> (records, runs, rates, briefs, dispatch, vplans, vruns, accepts), the reader `import` uses: one record per non-empty line, every
+    """JSONL -> (records, runs, rates, briefs, dispatch, vplans, vruns, accepts, notes), the reader `import` uses: one record per non-empty line, every
     field defaulted. A field outside `FIELDS` (the schema-1 `key`/`id`/`rank`) is a usage error, so a
     stale stream is refused instead of silently losing its ordering. Lines with a `kind` of `run` or
     `rate` are the schema-3 cost facts."""
-    records, runs, rates, briefs, dispatch, vplans, vruns, accepts = [], [], [], [], [], [], [], []
+    records, runs, rates, briefs, dispatch, vplans, vruns, accepts, notes = [], [], [], [], [], [], [], [], []
     for n, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
@@ -1037,32 +1095,43 @@ def parse_stream(text, where=MASTER_REL):
                 raise UsageError(f"{where}:{n}: acceptance {rec['acceptance']!r} not in {', '.join(ACCEPTANCES)}")
             accepts.append({k: rec[k] for k in ACCEPTANCE_FIELDS})
             continue
+        if kind == "note":
+            if set(rec) != set(NOTE_FIELDS):
+                raise UsageError(f"{where}:{n}: a note line is {{{', '.join(NOTE_FIELDS)}}}")
+            if rec["author"] not in NOTE_AUTHORS:
+                raise UsageError(f"{where}:{n}: note author {rec['author']!r} not in {', '.join(NOTE_AUTHORS)}")
+            notes.append({k: rec[k] for k in NOTE_FIELDS})
+            continue
         if kind is not None:
             raise UsageError(f"{where}:{n}: unknown record kind {kind!r}")
         if "verified" in rec:   # a pre-schema-5 dump: delivered+yes is now the lifecycle `verified`
             if rec.pop("verified") == "yes" and rec.get("lifecycle") == "delivered":
                 rec["lifecycle"] = "verified"
+        legacy_note = str(rec.pop("note", None) or "").strip()   # a dump from before schema 19: one entry per item
+        if legacy_note and isinstance(rec.get("num"), int):
+            notes.append({"id": None, "num": rec["num"], "at": None, "session": "", "author": "human",
+                          "text": legacy_note, "superseded_by": None})
         extra = sorted(set(rec) - set(FIELDS))
         if extra:
             raise UsageError(f"{where}:{n}: unknown field(s) {', '.join(extra)} "
                              f"(schema {SCHEMA_VERSION} fields: {', '.join(FIELDS)})")
         records.append(rec)
-    return canonical_records(records), runs, rates, briefs, dispatch, vplans, vruns, accepts
+    return canonical_records(records), runs, rates, briefs, dispatch, vplans, vruns, accepts, notes
 
 
 def write_item(con, rec):
-    """Upsert ONE item row and replace its `item_deps` rows. An upsert, never REPLACE: REPLACE deletes
+    """Upsert ONE item row (never its notes: `item_notes` is append-only) and replace its `item_deps` rows. An upsert, never REPLACE: REPLACE deletes
     the row first, which would cascade away this item's dependencies and trip the RESTRICT on the items
     that wait on it."""
     con.execute(
-        "INSERT INTO items (num,qualifier,aliases,lifecycle,priority,note,what,delivered,"
-        "artifact,pointer,date) VALUES (?,?,?,?,?,?,?,?,?,?,?)"
+        "INSERT INTO items (num,qualifier,aliases,lifecycle,priority,what,delivered,"
+        "artifact,pointer,date) VALUES (?,?,?,?,?,?,?,?,?,?)"
         " ON CONFLICT(num) DO UPDATE SET qualifier=excluded.qualifier, aliases=excluded.aliases,"
         " lifecycle=excluded.lifecycle, priority=excluded.priority,"
-        " note=excluded.note, what=excluded.what, delivered=excluded.delivered,"
+        " what=excluded.what, delivered=excluded.delivered,"
         " artifact=excluded.artifact, pointer=excluded.pointer, date=excluded.date",
         (rec["num"], rec.get("qualifier") or "", rec.get("aliases") or "", rec["lifecycle"],
-         rec.get("priority") or DEFAULT_PRIORITY, rec.get("note") or "",
+         rec.get("priority") or DEFAULT_PRIORITY,
          rec.get("what") or "", rec.get("delivered") or "", rec.get("artifact") or "",
          rec.get("pointer") or "", rec.get("date")))
     con.execute("DELETE FROM item_deps WHERE num = ?", (rec["num"],))
@@ -1076,11 +1145,12 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
         deps = con.execute("SELECT num, depends_on FROM item_deps ORDER BY num, depends_on").fetchall()
+        notes = _read_notes(con)
     except sqlite3.DatabaseError as exc:
         die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
     finally:
@@ -1089,20 +1159,114 @@ def load_master(root):
     by_num = {r["num"]: r for r in records}
     for r in records:
         r["depends_on"] = []
+        r["notes"] = []
     for num, dep in deps:
         by_num[num]["depends_on"].append(dep)
+    for n in notes:
+        if n["num"] in by_num:
+            by_num[n["num"]]["notes"].append(n)
+    for r in records:
+        r["note"] = active_note(r["notes"])
     return annotate(canonical_records(records))
 
 
-def save_master(root, recs):
-    """Write the given records - only the ones a mutation touched - in one transaction. A constraint
-    violation (a dependency on a missing item, a priority out of range) surfaces as a usage error and
-    rolls the whole write back."""
+def active_note(notes):
+    """The text of the newest entry that is not retired, else ''."""
+    live = [n for n in notes if n.get("superseded_by") is None]
+    return live[-1]["text"] if live else ""
+
+
+def _read_notes(con):
+    """Every item note in id order. A master from before schema 19 has no table: each non-empty `items.note` reads
+    as one entry (id 0, which is never a stored id)."""
+    if _has_table(con, "item_notes"):
+        return [dict(r) for r in con.execute("SELECT " + ",".join(NOTE_FIELDS) + " FROM item_notes ORDER BY id")]
+    if "note" not in [r[1] for r in con.execute("PRAGMA table_info(items)")]:
+        return []
+    return [{"id": 0, "num": r[0], "at": "", "session": "", "author": "human", "text": r[1], "superseded_by": None}
+            for r in con.execute("SELECT num, note FROM items WHERE note <> '' ORDER BY num")]
+
+
+def read_notes(root):
+    """The item_notes rows (or a pre-schema-19 master's notes as entries) for `dump`."""
+    con = connect_db(db_path(root))
+    try:
+        return _read_notes(con)
+    except sqlite3.DatabaseError as exc:
+        die_usage(f"{MASTER_REL}: not a readable roadmap database ({exc})")
+    finally:
+        con.close()
+
+
+def plan_notes(notes, text, author, supersede, clear):
+    """(append, retire): whether `text` becomes a new entry, and the ids of the active entries that are retired.
+    An append equal to the newest active entry by the same author is a no-op unless the call also retires entries."""
+    active = [n for n in notes if n.get("superseded_by") is None]
+    if clear:
+        retire = [n["id"] for n in active]
+    else:
+        retire = [n["id"] for n in active if n["id"] in supersede]
+    append = text is not None
+    if append and not clear and not supersede:
+        mine = [n for n in active if n["author"] == author]
+        append = not (mine and mine[-1]["text"] == text)
+    return append, retire
+
+
+def apply_notes(con, num, text, author, session, supersede, clear):
+    """Append and/or retire item `num`'s notes inside the caller's transaction; returns the new entry's id or None."""
+    rows = [dict(r) for r in con.execute(
+        "SELECT " + ",".join(NOTE_FIELDS) + " FROM item_notes WHERE num = ? ORDER BY id", (num,))]
+    append, retire = plan_notes(rows, text, author, supersede, clear)
+    new_id = None
+    if append:
+        new_id = con.execute("INSERT INTO item_notes (num, at, session, author, text) VALUES (?,?,?,?,?)",
+                             (num, now_ts(), session, author, text)).lastrowid
+    for nid in retire:
+        con.execute("UPDATE item_notes SET superseded_by = ? WHERE id = ? AND superseded_by IS NULL",
+                    (new_id or 0, nid))
+    return new_id
+
+
+def note_args(args):
+    """(text, author, session, supersede, clear) from a command's --note/--note-by/--supersede-note/--clear-note.
+    `--note ''` clears like `--clear-note`. The author defaults to `session` when the environment names a session,
+    else `human`."""
+    text = args.note.strip() if getattr(args, "note", None) is not None else None
+    clear = bool(getattr(args, "clear_note", False))
+    if text == "":
+        text, clear = None, True
+    by = getattr(args, "note_by", None)
+    if by is not None and text is None:
+        die_usage("--note-by needs --note")
+    if text is not None and "\n" in text:
+        die_usage("--note must be a single line")
+    session = env_session()
+    author = by or ("session" if session else "human")
+    supersede = parse_nums(getattr(args, "supersede_note", None), "--supersede-note")
+    if clear and text is not None:
+        die_usage("--note and --clear-note are mutually exclusive")
+    return text, author, session, supersede, clear
+
+
+def refresh_notes(rec):
+    """Re-read `rec`'s notes from the master (after a write)."""
+    fresh = next((r for r in load_master(_root) if r["num"] == rec["num"]), None)
+    if fresh:
+        rec["notes"], rec["note"] = fresh["notes"], fresh["note"]
+
+
+def save_master(root, recs, note_fn=None):
+    """Write the given records - only the ones a mutation touched - in one transaction (`note_fn(con)`, when given,
+    runs inside it: the item notes are written with the record). A constraint violation (a dependency on a missing
+    item, a priority out of range) surfaces as a usage error and rolls the whole write back."""
     con = open_rw(root)
     try:
         with con:
             for rec in recs:
                 write_item(con, rec)
+            if note_fn is not None:
+                note_fn(con)
     except sqlite3.IntegrityError as exc:
         raise UsageError(f"refusing an inconsistent master: {exc}")
     finally:
@@ -1146,12 +1310,12 @@ def ensure_schema(con):
     columns and `item_run_models`; 7: `item_dispatch`; 8: the work-stage lifecycles + `item_transit`; 9: the `records` view puts delivered in the open region;
     10: the `verifying` lifecycle + `item_verify_plans`/`item_verify_runs`; 11: `item_events`; 12: `item_queue`; 13: the
     `waiting` lifecycle + ITEMS_TRIGGERS; 14: the `auto-verify-failed` lifecycle; 15: `item_dispatch.effort`; 16: the
-    dispatch lifecycles mapped by LEGACY_LIFECYCLES + `item_acceptance`); refuse any other version. The whole upgrade is
+    dispatch lifecycles mapped by LEGACY_LIFECYCLES + `item_acceptance`; 18: `item_notes`); refuse any other version. The whole upgrade is
     one transaction, so a failure leaves the master as it was. Returns the version it upgraded from, or None."""
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1202,6 +1366,17 @@ def ensure_schema(con):
             for stmt in QUEUE_STATEMENTS:   # 12 -> 13: the merge queue (item 720; also sets user_version)
                 con.execute(stmt)
             _upgrade_queue_kinds(con)   # 16 -> 17: kind tooling -> repo
+            if not _has_table(con, "item_notes"):   # 18 -> 19: each non-empty `items.note` becomes the item's first entry
+                for stmt in NOTES_STATEMENTS:
+                    con.execute(stmt)
+                stamped = dict(con.execute("SELECT item, MAX(at) FROM item_events WHERE field = 'note'"
+                                           " AND item IS NOT NULL GROUP BY item").fetchall())
+                migrated = now_ts()
+                con.executemany(
+                    "INSERT INTO item_notes (num, at, session, author, text) VALUES (?,?,'','human',?)",
+                    [(num, stamped.get(num) or migrated, note) for num, note in con.execute(
+                        "SELECT num, note FROM items WHERE note <> '' ORDER BY num").fetchall()])
+                con.execute("UPDATE items SET note = ''")
             for stmt in ITEMS_TRIGGERS:   # 13 -> 14: the DAG guard + `waiting` (after the rebuild, which drops them)
                 con.execute(stmt)
     finally:
@@ -1317,7 +1492,7 @@ def read_verify(root):
     return plans, runs
 
 
-def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=(), accepts=()):
+def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vplans=(), vruns=(), accepts=(), notes=()):
     """`import`: rebuild the database from scratch (the schema drops and recreates every table but the
     append-only `item_events`, which gets the import's diff). Items
     go in before any dependency row, so the foreign keys never see a forward reference."""
@@ -1340,6 +1515,19 @@ def create_master(root, records, runs=(), rates=(), briefs=(), dispatch=(), vpla
                 write_item(con, dict(rec, depends_on=[]))
             con.executemany("INSERT INTO item_deps (num, depends_on) VALUES (?, ?)",
                             [(r["num"], d) for r in recs for d in r.get("depends_on") or []])
+            stored = [dict(n) for n in notes]
+            stored += [{"id": None, "num": r["num"], "at": None, "session": "", "author": "human",
+                        "text": str(r["note"]).strip(), "superseded_by": None}
+                       for r in recs if str(r.get("note") or "").strip()]   # a record carrying a plain `note`
+            top = max([n["id"] for n in stored if n.get("id")] or [0])
+            for n in sorted((n for n in stored if n.get("id")), key=lambda n: n["id"]):
+                con.execute("INSERT INTO item_notes (" + ",".join(NOTE_FIELDS) + ") VALUES (?,?,?,?,?,?,?)",
+                            [n[k] for k in NOTE_FIELDS])
+            for n in (n for n in stored if not n.get("id")):
+                top += 1
+                con.execute("INSERT INTO item_notes (" + ",".join(NOTE_FIELDS) + ") VALUES (?,?,?,?,?,?,?)",
+                            [top, n["num"], n.get("at") or now_ts(), n.get("session") or "", n["author"],
+                             n["text"], n.get("superseded_by")])
             for run in sorted(runs, key=run_sort_key):
                 insert_run(con, run)
             for b in sorted(briefs, key=lambda b: (b["num"], b["rev"])):
@@ -1699,6 +1887,10 @@ def cmd_show(args):
                     for d in r["depends_on"]))
             if r.get("_blocks"):
                 say("  blocks    : " + ", ".join(f"#{n}" for n in r["_blocks"]))
+            if r.get("notes"):
+                say("  notes     :")
+                for n in r["notes"]:
+                    say("    " + note_line(n))
             say(f"  what      : {r['what']}")
             say(f"  delivered : {r['delivered']}")
             say(f"  artifact  : {r['artifact']}")
@@ -1728,9 +1920,11 @@ def cmd_done(args):
     if args.pointer:
         rec["pointer"] = args.pointer
     rec["date"] = when
-    if args.note:
-        rec["note"] = args.note
-    save_master(_root, [rec])
+    note_text, note_author, note_session, _supersede, _clear = note_args(args)
+    save_master(_root, [rec], note_fn=(lambda con: apply_notes(
+        con, rec["num"], note_text, note_author, note_session, [], False)) if note_text else None)
+    if note_text:
+        refresh_notes(rec)
     annotate(records)
     say(f"done: {rec['id']} -> {rec['lifecycle']} ({when}); master written to {MASTER_REL}")
     if rec["lifecycle"] == "verifying":
@@ -1881,8 +2075,13 @@ def cmd_record(args):
     """
     records = load_master(_root)
     rec = resolve_one(records, args.key)
-    if args.note is not None and args.clear_note:
-        die_usage("--note and --clear-note are mutually exclusive")
+    note_text, note_author, note_session, note_supersede, note_clear = note_args(args)
+    unknown = [i for i in note_supersede if i not in {n["id"] for n in rec["notes"]}]
+    if unknown:
+        die_usage(f"item {rec['id']} has no note {', '.join(f'#{i}' for i in unknown)} (`roadmap show {rec['id']}`)")
+    note_append, note_retire = plan_notes(rec["notes"], note_text, note_author, note_supersede, note_clear)
+    note_effect = note_append or bool(note_retire)
+    note_flags = args.note is not None or args.clear_note or bool(args.supersede_note)
     given_evidence = [x for x in (args.evidence, args.append_evidence) if x is not None]
     if len(given_evidence) > 1:
         die_usage("--evidence and --append-evidence are mutually exclusive")
@@ -1896,10 +2095,6 @@ def cmd_record(args):
     edits = {}
     if args.lifecycle is not None:
         edits["lifecycle"] = delivery_lifecycle(rec["num"]) if args.lifecycle == "delivered" else args.lifecycle
-    if args.clear_note:
-        edits["note"] = ""
-    elif args.note is not None:
-        edits["note"] = args.note.strip()
     if args.clear_evidence:
         edits["delivered"] = ""
     elif args.evidence is not None:
@@ -1918,7 +2113,7 @@ def cmd_record(args):
         drop = parse_nums(args.no_depends_on, "--no-depends-on")
         deps = [d for d in rec.get("depends_on") or [] if d not in drop]
         edits["depends_on"] = deps + [d for d in add if d not in deps and d not in drop]
-    if not edits:
+    if not edits and not note_flags:
         die_usage("record needs at least one field flag "
                   "(--lifecycle, --priority, --depends-on, --note, --evidence, …); see --help")
     for field, val in edits.items():
@@ -1926,7 +2121,7 @@ def cmd_record(args):
             die_usage(f"--{field} must be a single line")
 
     changes = {f: v for f, v in edits.items() if rec.get(f) != v}
-    if not changes:
+    if not changes and not note_effect:
         say(f"record: {rec['id']} unchanged (nothing to write)")
         if args.json:
             print(json.dumps({"ok": True, "record": json_all(rec), "changed": {},
@@ -1951,14 +2146,18 @@ def cmd_record(args):
         usage_line, tag = usage_delta_segment(rec["id"])   # fail-soft: None unless a start mark exists
         if usage_line:
             rec["delivered"] = with_usage_segment(rec.get("delivered"), usage_line, tag)
-    save_master(_root, [rec])
+    save_master(_root, [rec], note_fn=(lambda con: apply_notes(
+        con, rec["num"], note_text, note_author, note_session, note_supersede, note_clear)) if note_flags else None)
+    if note_effect:
+        refresh_notes(rec)
     annotate(records)
     if usage_line:
         record_runs_from_usage(rec["num"])   # the same mark as item_runs rows (fail-soft)
     if usage_line and rec.get("lifecycle") in USAGE_FINAL_LIFECYCLES:
         usage_consume(rec["id"])
-    summary = ", ".join(f"{f}={one_line(v, 40) if isinstance(v, str) else v}"
-                        for f, v in changes.items())
+    summary = ", ".join([f"{f}={one_line(v, 40) if isinstance(v, str) else v}" for f, v in changes.items()]
+                        + ([f"note={one_line(note_text, 40)}"] if note_append else [])
+                        + ([f"retired {', '.join(f'#{i}' for i in note_retire)}"] if note_retire else []))
     say(f"record: {rec['id']} <- {summary}")
     say(f"master written to {master_path(_root)}")
     if "lifecycle" in changes:
@@ -1967,7 +2166,7 @@ def cmd_record(args):
             say_verifying(rec["num"])
     if args.json:
         print(json.dumps({"ok": True, "record": json_all(rec),
-                          "changed": {f: rec.get(f) for f in changes},
+                          "changed": {**{f: rec.get(f) for f in changes}, **({"note": rec["note"]} if note_effect else {})},
                           "written": True}, ensure_ascii=False, indent=2))
     return EXIT_OK
 
@@ -1977,6 +2176,7 @@ def cmd_check(args):
     findings, warnings = check_records(records, load_archives(_root))
     findings += check_runs(read_cost_tables(_root)[0], {r["num"] for r in records})
     findings += check_briefs_rows(read_briefs(_root), {r["num"] for r in records})
+    findings += check_notes_rows(read_notes(_root), {r["num"] for r in records})
     live = {t["num"] for t in transit_rows(_root, reconcile=False) if _pid_alive(t)}
     findings += [f"item {r['num']}: {r['lifecycle']} with no live process holding it "
                  f"(`roadmap transit status` puts it back)"
@@ -2053,6 +2253,10 @@ def cmd_vocab(args):
                  "units": "usd_api = API-equivalent $ (a main segment's status-line cost delta; NULL on an "
                           "agent row, whose $ is in its session's main segment)",
                  "views": ["item_cost", "route_cost"]},
+        "notes": {"table": "item_notes", "fields": list(NOTE_FIELDS), "authors": list(NOTE_AUTHORS),
+                  "write": "record N --note TEXT [--note-by human|session|queue] appends; --supersede-note ID[,ID] and "
+                           "--clear-note retire entries (no delete)",
+                  "read": "show N prints every entry; --json carries `notes` and `note` (the newest active text)"},
         "acceptance": {"table": "item_acceptance", "fields": list(ACCEPTANCE_FIELDS), "values": list(ACCEPTANCES),
                        "write": "run acceptance N pass|fail|not-run [--source S] (append-only)",
                        "read": "run status N: runs + last_acceptance (the newest row)"},
@@ -2076,7 +2280,7 @@ def cmd_vocab(args):
     say("depends_on        : item numbers this one waits on (item_deps); `#N` in the `waits` column "
         "until #N is verified/closed/gap (delivered still waits on the user's QA)")
     say()
-    say("records: " + ", ".join(FIELDS))
+    say("records: " + ", ".join(FIELDS) + "   (+ notes, item_notes: " + ", ".join(NOTE_FIELDS) + ")")
     say("default projection: " + ", ".join(DEFAULT_COLUMNS))
     say("brief projection  : " + ", ".join(BRIEF_COLUMNS))
     say("search fields     : " + ", ".join(SEARCH_FIELDS))
@@ -2118,13 +2322,14 @@ def cmd_add(args):
         "lifecycle": lifecycle,
         "priority": args.priority or DEFAULT_PRIORITY,
         "depends_on": parse_nums(args.depends_on, "--depends-on"),
-        "note": (args.note or "").strip(), "what": (args.what or "").strip(),
+        "note": "", "notes": [], "what": (args.what or "").strip(),
         "delivered": (args.evidence or "").strip(), "artifact": (args.artifact or "").strip(),
         "pointer": (args.pointer or "—").strip(), "date": args.date or _date.today().isoformat(),
     }
     for f, v in rec.items():
         if isinstance(v, str) and "\n" in v:
             die_usage(f"--{f} must be a single line")
+    note_text, note_author, note_session, _supersede, _clear = note_args(args)
     archives = load_archives(_root)
     baseline = set(check_records(records, archives)[0])
     records.append(rec)
@@ -2132,7 +2337,10 @@ def cmd_add(args):
     new_findings = [f for f in check_records(records, archives)[0] if f not in baseline]
     if new_findings:
         die_usage("refusing a master with new findings:\n  - " + "\n  - ".join(new_findings))
-    save_master(_root, [rec])
+    save_master(_root, [rec], note_fn=(lambda con: apply_notes(
+        con, num, note_text, note_author, note_session, [], False)) if note_text else None)
+    if note_text:
+        refresh_notes(rec)
     say(f"add: {rec['id']} [{lifecycle}] priority={rec['priority']}"
         + (f" waits on {', '.join(f'#{d}' for d in rec['depends_on'])}" if rec["depends_on"] else "")
         + f" -> {MASTER_REL}")
@@ -2156,20 +2364,21 @@ def cmd_import(args):
         except OSError as exc:
             die_usage(f"cannot read {src}: {exc}")
         where = src
-    records, runs, rates, briefs, dispatch, vplans, vruns, accepts = parse_stream(text, where)
+    records, runs, rates, briefs, dispatch, vplans, vruns, accepts, notes = parse_stream(text, where)
     if not records:
         die_usage(f"{where}: no records")
     findings, _warnings = check_records(records, load_archives(_root))
     findings += check_runs(runs, {r["num"] for r in records})
     findings += check_briefs_rows(briefs, {r["num"] for r in records})
+    findings += check_notes_rows(notes, {r["num"] for r in records})
     findings += [f"dispatch row for missing item #{d['num']}" for d in dispatch if d["num"] not in {r["num"] for r in records}]
     findings += [f"{kind} row for missing item #{v['num']}"
                  for kind, rows in (("vplan", vplans), ("vrun", vruns), ("acceptance", accepts))
                  for v in rows if v["num"] not in {r["num"] for r in records}]
     if findings:
         die_usage("refusing to import a master with findings:\n  - " + "\n  - ".join(findings))
-    create_master(_root, records, runs, rates, briefs, dispatch, vplans, vruns, accepts)
-    say(f"import: {len(records)} record(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s), "
+    create_master(_root, records, runs, rates, briefs, dispatch, vplans, vruns, accepts, notes)
+    say(f"import: {len(records)} record(s), {len(notes)} note(s), {len(runs)} run(s), {len(rates)} rate(s), {len(briefs)} brief(s), "
         f"{len(dispatch)} dispatch row(s), {len(vplans)} plan(s), {len(vruns)} attempt(s), "
         f"{len(accepts)} acceptance row(s) from {where} -> {MASTER_REL}")
     if args.json:
@@ -2188,7 +2397,7 @@ def cmd_dump(args):
         # a default rate is implied (import seeds it), so only an edited one is a dump line
         rates = [r for r in rates if (r["key"], r["value"], r["note"]) not in RATE_DEFAULTS]
         sys.stdout.write(jsonl_text(load_master(_root), runs, rates, read_briefs(_root), read_dispatch(_root),
-                                    *read_verify(_root), read_acceptance(_root)))
+                                    *read_verify(_root), read_acceptance(_root), read_notes(_root)))
     return EXIT_OK
 
 
@@ -2328,6 +2537,24 @@ def upsert_run(con, run):
             return "updated"
     insert_run(con, run)
     return "inserted"
+
+
+def check_notes_rows(notes, known):
+    """Findings for notes whose item or retiring entry does not exist."""
+    ids = {n["id"] for n in notes if n.get("id")}
+    by_id = {n["id"]: n for n in notes if n.get("id")}
+    out = []
+    for n in notes:
+        label = f"note #{n['id']}" if n.get("id") else f"a note of item #{n['num']}"
+        if n["num"] not in known:
+            out.append(f"{label}: no such item #{n['num']}")
+        sup = n.get("superseded_by")
+        if sup:
+            if sup not in ids:
+                out.append(f"{label}: superseded_by #{sup} points nowhere")
+            elif by_id[sup]["num"] != n["num"]:
+                out.append(f"{label}: superseded_by #{sup} belongs to item #{by_id[sup]['num']}")
+    return out
 
 
 def check_briefs_rows(briefs, known):
@@ -3852,7 +4079,8 @@ def build_parser():
     s.add_argument("--num", type=int, help="the item number (default: next-id)")
     s.add_argument("--qualifier", help="the parenthetical part of the id ('' for none)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="the lifecycle (default: open)")
-    s.add_argument("--note", help="short status qualifier")
+    s.add_argument("--note", help="the item's first note (appended to its note history)")
+    s.add_argument("--note-by", dest="note_by", choices=list(NOTE_AUTHORS), help=NOTE_BY_HELP)
     s.add_argument("--what", help="what is left to do (required for a non-terminal lifecycle)")
     s.add_argument("--evidence", help="verbatim excerpt of what shipped (sets `delivered`)")
     s.add_argument("--artifact", help="what carries it")
@@ -3869,7 +4097,8 @@ def build_parser():
     s.add_argument("--date", help="YYYY-MM-DD (default: today)")
     s.add_argument("--artifact", help="patch/branch/SQL file that carries it")
     s.add_argument("--pointer", help="L<n> into the verbatim archive (default: unchanged)")
-    s.add_argument("--note", help="short status qualifier")
+    s.add_argument("--note", help="append a note to the item's note history")
+    s.add_argument("--note-by", dest="note_by", choices=list(NOTE_AUTHORS), help=NOTE_BY_HELP)
     s.set_defaults(fn=cmd_done)
 
     s = sub.add_parser("verify", parents=[common],
@@ -3888,8 +4117,12 @@ def build_parser():
                        help="update one record's fields by number")
     s.add_argument("key", help="item number (or a legacy alias such as 234-first-half)")
     s.add_argument("--lifecycle", choices=list(LIFECYCLES), help="set the lifecycle")
-    s.add_argument("--note", help="set the status qualifier ('' clears it)")
-    s.add_argument("--clear-note", action="store_true", help="drop the status qualifier")
+    s.add_argument("--note", help="APPEND a note to the item's history (never replaces one; a repeat of the newest "
+                                  "active note by the same author is a no-op; '' = --clear-note)")
+    s.add_argument("--note-by", dest="note_by", choices=list(NOTE_AUTHORS), help=NOTE_BY_HELP)
+    s.add_argument("--supersede-note", dest="supersede_note", metavar="ID[,ID]",
+                   help="retire these notes (kept and shown as superseded; by the new note when --note is given)")
+    s.add_argument("--clear-note", action="store_true", help="retire every active note of the item (none is deleted)")
     s.add_argument("--evidence", help="replace `delivered` with this excerpt")
     s.add_argument("--append-evidence", help="append to `delivered`, joined with '; '")
     s.add_argument("--clear-evidence", action="store_true", help="empty `delivered`")

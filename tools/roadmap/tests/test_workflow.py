@@ -375,7 +375,7 @@ def test_schema_16_maps_every_dispatch_lifecycle_on_the_first_write(master, root
     got = {n: r["lifecycle"] for n, r in items(root).items()}
     assert got == {1: "open", 2: "open", 3: "in-progress", 4: "in-progress", 5: "integrating", 9: "waiting"}
     with sqlite3.connect(path) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 18
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 19
         assert con.execute("SELECT prev FROM item_transit WHERE num = 5").fetchone()[0] == "in-progress"
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -465,7 +465,7 @@ def test_schema_18_recreates_the_cost_views_without_quota_percent_or_amortized_d
     rc, out, _ = cli("migrate")
     assert rc == 0 and "upgraded from 17" in out
     with sqlite3.connect(path) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == 18
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION
         for view in ("item_cost", "route_cost", "agent_cost"):
             cols = [r[1] for r in con.execute(f"PRAGMA table_info({view})")]
             assert "usd_api" in cols and not {"pro_5h_pct", "pro_wk_pct", "usd_amortized"} & set(cols)

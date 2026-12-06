@@ -181,8 +181,8 @@ def test_parse_stream_reads_every_kind():
              json.dumps({"kind": "vplan", "num": 1, "rev": 1, "verdict": "auto", "created_at": "t", "source": "",
                          "body": "b"}),
              json.dumps({"kind": "acceptance", "num": 1, "at": "t", "acceptance": "pass", "source": "hook"})]
-    records, runs, rates, briefs, dispatch, vplans, vruns, accepts = rm.parse_stream("\n".join(lines))
-    assert [len(x) for x in (records, runs, rates, briefs, dispatch, vplans, vruns, accepts)] == [1, 0, 1, 1, 0, 1, 0, 1]
+    records, runs, rates, briefs, dispatch, vplans, vruns, accepts, notes = rm.parse_stream("\n".join(lines))
+    assert [len(x) for x in (records, runs, rates, briefs, dispatch, vplans, vruns, accepts, notes)] == [1, 0, 1, 1, 0, 1, 0, 1, 0]
 
 
 @pytest.mark.parametrize("line,expect", [

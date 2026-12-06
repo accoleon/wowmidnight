@@ -182,7 +182,7 @@ class Drain:
         self.head_log(num, extra)
         self.rm("queue", "set", str(num), "--state", "failed", "--note", reason[:300])
         self.rm("transit", "end", str(num), "--fail")
-        self.rm("record", str(num), "--lifecycle", "in-progress", "--note", f"queue: {reason}"[:300])
+        self.rm("record", str(num), "--lifecycle", "in-progress", "--note-by", "queue", "--note", f"queue: {reason}"[:300])
         self.notify(num, "failed")
 
     def land_head(self, h, evidence):
@@ -505,7 +505,7 @@ class Drain:
         if not steps:   # left verifying for the main session, never passed or failed on a plan it cannot read
             note = "queue: plan has no numbered steps (`vplan check`); not run"
             self.rm("queue", "set", str(num), "--note", note)
-            self.rm("record", str(num), "--note", note)
+            self.rm("record", str(num), "--note-by", "queue", "--note", note)
             self.say(f"item {num}: {note}; left verifying", num)
             self.notify(num, "verification not run")
             return
@@ -532,7 +532,7 @@ class Drain:
         if need_judge and verdict:
             if not self.quota_ok():
                 self.say(f"item {num}: judge deferred (quota)", num)
-                self.rm("record", str(num), "--note", "queue: judge deferred (quota)")
+                self.rm("record", str(num), "--note-by", "queue", "--note", "queue: judge deferred (quota)")
                 self.rm("queue", "set", str(num), "--note", "queue: judge deferred (quota)")
                 return
             verdict, text = self.judge(num, need_judge)
@@ -540,7 +540,7 @@ class Drain:
         if scheduled:
             note = f"queue: scheduled steps {scheduled} (>= 24 h later) not run"
             self.rm("queue", "set", str(num), "--note", note)
-            self.rm("record", str(num), "--note", note)
+            self.rm("record", str(num), "--note-by", "queue", "--note", note)
             if verdict:
                 self.say(f"item {num}: steps ok, {note}; left verifying", num)
                 return
