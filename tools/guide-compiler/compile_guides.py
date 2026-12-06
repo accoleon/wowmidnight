@@ -874,12 +874,19 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 lines[i] += " |complete " + xp_goal[0]
                 rxp_cov("xp", "condition: a kill-only step completes at its level")
     if chromie:
-        # The timeline choice runs before the step's other action rows: the quest it offers is taken after it.
+        # The timeline choice runs before the step's other action rows: the quest it offers is taken after it. A step
+        # with one `.chromietime` is that timeline's step: the gate is the step's, so its intro accept is skipped with
+        # the choice when Bot.ChromieTime.Expansion names another timeline.
+        step_gate = len(chromie) == 1
+        if step_gate:
+            lines.append("|only if chromiepolicy(%d)" % chromie[0][0])
         for expansion, el in chromie:
-            gate = "chromiepolicy(%d)" % expansion
+            gate = "" if step_gate else " |only if chromiepolicy(%d)" % expansion
             row = "talk Chromie##%d |gossip %d%s" % (RXP_CHROMIE_NPC, RXP_CHROMIE_GOSSIP, rxp_goto_text(first_goto))
-            lines.insert(first_action["at"] if first_action["at"] is not None else len(lines),
-                         row + " |only if " + gate + line_cond(el))
+            cond = line_cond(el)
+            if gate and cond:
+                cond = " and " + cond[len(" |only if "):]
+            lines.insert(first_action["at"] if first_action["at"] is not None else len(lines), row + gate + cond)
             RXP_EMITTED["talk"] += 1
             rxp_cov("chromietime", "row talk (the Chromie timeline choice, gated by chromie_policy)")
     return lines, meta

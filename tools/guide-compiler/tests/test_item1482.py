@@ -165,7 +165,7 @@ def test_chromietime_lowers_to_the_timeline_choice_row_before_the_accept():
     assert (talk["npc_id"], talk["quest_id"], talk["gossip_option_id"]) == (167032, None, 51901)
     assert talk["gossip_option_text"] == "(Recommended) Select a timeline."
     assert [(c["kind"], c["arg1"], c["op"], c["negate"]) for c in talk["conditions"]] == [("chromie_policy", 16, None, 0)]
-    assert not any(c["kind"] == "chromie_policy" for c in recs[1]["conditions"])
+    assert [(c["kind"], c["arg1"]) for c in recs[1]["conditions"]] == [("chromie_policy", 16)]   # the accept is the timeline's too
     assert outcomes("chromietime") == {"row talk (the Chromie timeline choice, gated by chromie_policy)": 1}
 
 
