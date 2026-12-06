@@ -274,11 +274,33 @@ per `.verb` in `functions.lua`). The front end writes each step as the text the 
   within 300 yd of the row's point (`npc_ids` when several). A `talk` row takes its objective's creature or, when
   the name is all there is, the Zygor name pass (`resolve_talk_npc_names`). Every other pass (the unspawned kill
   ids, the location fallback, respawn, scripted events, tc-probe) runs on RestedXP rows as on Zygor ones.
-* **Not compiled** (each is counted in `coverage.txt`): `#requires`, `.zone`, `.zoneskip`, `.subzone`,
-  `.scenario`, `.train`, `.vendor`, `.fly`, `.hs`, `.abandon`, `.achievement`, `.reputation` and the like have no
-  verb or condition kind; `.timer`, `.macro`, `.disablecheckbox`, `.line`, `.waypoint`, `.unitscan`, `.link`,
-  `#title`, `#arrowtext`, `#hidewindow`, `#optional`, `#loop` are display only; a `.goto` beyond the ones a row
-  starts at is a path point (below), not a row; a `.goto` whose zone is not a UiMapID is dropped.
+* **Scenarios, zones, achievements, spells, quest ids** (each outcome is counted in `coverage.txt`):
+
+  | RestedXP | lowering |
+  |---|---|
+  | `.isInScenario S[,label]` | the step's `only` condition `in_scenario` (`arg1` S); no id = `in_scenario` with `arg1` NULL (any scenario). A label's jump is the same walk when every step up to the label is skipped outside the same scenario (the compile checks this and counts it), so the label is not compiled as a jump |
+  | `.enterScenario S1,S2,..` | the step's `only` condition: not `in_scenario` S1 and not S2 (a skip while inside any listed scenario) |
+  | `.scenario stage,idx[,max]` | an `objective` row `Scenario ...` with the `complete` condition `scenario_criteria` (`arg1` ScenarioStep id, `arg2` the CriteriaTree id of the step's idx-th criterion, `arg3` max or NULL). `arg2` comes from the DB2s: ScenarioStep `Criteriatreeid`, then the CriteriaTree rows whose `Parent` is that tree by `OrderIndex` then id, a child with children of its own replaced by them; 0 when the DB2s give none (the runtime then tests the whole step). A `+stage` goal is dropped (complete at once) |
+  | `.zone text,M` | an `objective` row `Arrive ...` with the `complete` condition `ui_map` (`arg1` M) |
+  | `.zoneskip text,M[+M2/..][,flags]` | the step's `only` condition: not `ui_map` M, M2 (flag 1: `ui_map` M or M2) |
+  | `.subzoneskip text,area[,flags]` | the step's `only` condition: not `area_zone` and not `area_sub` of the area (flag 1: either; flag 2 is dropped) |
+  | `.achievementComplete id` / `.achievementIncomplete id` | the step's `only` condition `achievement` (`arg1` id): the step shows only when earned / only when not earned. A form with a criterion is dropped: the runtime reads whole achievements |
+  | `.achievement text,id` | an `objective` row `Earn ...` with the `complete` condition `achievement`; a criterion form is dropped |
+  | `.train text,spell[,flags]` | flag 1 (text only): the step's `only` condition `spell_known` negated (skipped once known; flag 2 reverses it); otherwise an `objective` row `Learn ...` with the `complete` condition `spell_known` (negated for flag 2). The server teaches class spells at level up (`Player::GiveLevel`: `LearnSpecializationSpells`, `LearnDefaultSkills`); the bots have no trainer visit, so a profession spell stays unknown |
+  | `.convertquest src,dst` | applied at compile time to the guide's quest ids (the addon applies the table to every quest id of the guide): an `.accept`, `.turnin`, `.dailyturnin`, `.complete` line of `src` becomes a line of `dst` under the conversion's `<<` tag (and the original under the tag no conversion has), and `.isOnQuest` and the like test the converted id the same way |
+  | `#requires L` | not compiled: the addon holds the step while step L is active; the runtime finishes or skips every step before it starts the next, and `sticky` is load-only, so the labelled step is never active when the step starts (`coverage.txt` counts whether the label precedes, follows or names no step) |
+
+  A goal row (`Scenario`, `Arrive`, `Earn`, `Learn`) takes the nearest `.goto` before it; a step with no `.goto`
+  has no point and the Zygor parser drops a row with no point as prose, so the compile counts that goal as dropped.
+* **Not compiled** (each is counted in `coverage.txt`): `.vendor`, `.fly`, `.hs`, `.abandon`, `.reputation`,
+  `.subzone` and the like have no verb or condition kind; `.timer`, `.macro`, `.disablecheckbox`, `.line`,
+  `.waypoint`, `.unitscan`, `.link`, `#title`, `#arrowtext`, `#hidewindow`, `#optional`, `#loop` are display only; a
+  `.goto` beyond the ones a row starts at is a path point (below), not a row; a `.goto` whose zone is not a UiMapID
+  is dropped.
+* **`#next`.** A value may list alternatives separated by `;` (the addon takes the first that names an active
+  guide): the first that names a compiled guide is the guide's `next`, the last when none does. The group before
+  the last `\` is the group of that alternative and of the ones after it. `coverage.txt` counts the links that name
+  no compiled guide (`rxp_next_unresolved`: the target and whether a guide of that name exists in another group).
 * **Class and race variants.** A step with `.complete` lines carrying `<<` tags (one quest per class variant) writes
   its `.mob` / `.use` / `.cast` / talk rows once per variant, each with its own `|q` and its `|only if`; no row is
   bound to the first variant, and no `Complete` row is added beside them. `.complete` lines with no tag keep the
@@ -783,7 +805,7 @@ negation is pruned (a contradiction folds to false). The server evaluates only l
     several areas is an OR of them), `aura` (`hasbuff`, arg1 = spell id, arg2 = stacks when given),
     `wmo_area` (arg1 = a WMOAreaTable id: a `subzone` name no AreaTable row has is the minimap text of a room
     inside a building; the lowest id of that name, and the server compares the current room's name with it),
-    `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any), `chromie_policy` (arg1 = UIChromieTimeExpansionInfo id: true when `Bot.ChromieTime.Expansion` resolves to it; the RestedXP `.chromietime N` row),
+    `in_vehicle`, `in_scenario` (`inscenario` / `inscenario(id)`, Parser.lua:964; arg1 = scenario id or NULL), `scenario_criteria` (`scenariocriteria(step, tree[, max])`, the RestedXP `.scenario` goal: arg1 = ScenarioStep id, arg2 = CriteriaTree id of the step's criterion or 0 for the whole step, arg3 = max or NULL; true while the bot's scenario is the step's and the step is done, a later step is current, or the criterion is complete / its progress is arg3), `walking` (not flying), `indoors`, `chromie_time` (arg1 = UnitChromieTimeID, NULL = any), `chromie_policy` (arg1 = UIChromieTimeExpansionInfo id: true when `Bot.ChromieTime.Expansion` resolves to it; the RestedXP `.chromietime N` row),
     `achievement` (arg1, arg2 = criteria or NULL), `phase` (arg1 = PhaseID: a map-art phase `C_Map.GetMapArtID(uimap)
     == art` resolved through UiMapXMapArt; the art without a phase is NOT any of the other arts' phases; the
     quest-defined phases expand to `quest_*` rows), `spell_known` (`knowspell` / `IsSpellKnown` / `IsPlayerSpell`),

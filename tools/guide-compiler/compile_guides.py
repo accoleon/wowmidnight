@@ -162,6 +162,8 @@ RXP_COVERAGE = Counter()
 RXP_EMITTED = Counter()          # the lowered line kinds `parse_zygor_steps` was given
 RXP_GUIDE_STATS = Counter()      # guide-level facts (guides, steps, includes, duplicates ...)
 RXP_INCLUDE_MISSING = Counter()
+RXP_NEXT_KEYS = set()            # the keys of the guides this compile lowers: the targets a `#next` can name
+RXP_NEXT_LOG = []                # (guide key, resolved `#next` key, names a compiled guide)
 
 
 def rxp_cov(name, outcome):
@@ -295,6 +297,23 @@ def rxp_parse_step(raw):
         elif code:
             elements.append({"cmd": None, "args": [], "text": code, "cond": cond, "raw": line})
     return {"cond": raw["cond"], "tags": tags, "elements": elements}
+
+
+def rxp_resolve_next(value, group, keys):
+    """The guide key a `#next` value names (functions.lua `next`): alternatives are separated by `;`, each is
+    `Group\\Name` (the group of an earlier alternative carries on to a later one that names none) or a bare name in
+    the guide's own group; the first that names a compiled guide wins, the last stays when none does."""
+    value = RXP_COLOR_RE.sub("", value).strip()
+    current, key = group, None
+    for alt in (a.strip() for a in value.split(";")):
+        if not alt:
+            continue
+        if "\\" in alt:
+            current, alt = (part.strip() for part in alt.rsplit("\\", 1))
+        key = "%s\\%s" % (current, alt)
+        if key in keys:
+            return key
+    return key or value
 
 
 def rxp_pick(entries, faction):
@@ -505,22 +524,18 @@ RXP_DISPLAY_ONLY = {
     "hideflytext": "a window flag", "cooldown": "a spell cooldown shown on the step", "wpradius": "a map marker radius",
     "clicknext": "a window button to the next guide", "emote": "a /emote the player types", "logout": "a window prompt",
     "pve": "a pvp/pve toggle hint", "pvp": "a pvp/pve toggle hint", "dmf": "a Darkmoon Faire hint", "skipgossip": "a gossip hint with no option id",
-    "enterscenario": "a scenario hint", "leavescenario": "a scenario hint", "xprate": "an xp-rate hint",
+    "leavescenario": "a scenario hint", "xprate": "an xp-rate hint",
 }
 # commands the bot's runtime has no row for
 RXP_UNMAPPED = {
-    "scenario": "scenario progress has no condition kind", "isinscenario": "an in-scenario skip has no row",
-    "train": "training is not a guide verb", "vendor": "a vendor stop has no verb", "fly": "a flight is the runtime's own travel",
+    "vendor": "a vendor stop has no verb", "fly": "a flight is the runtime's own travel",
     "noflyable": "a flying hint", "flyable": "a flying hint", "hs": "a hearthstone use is the runtime's own travel",
     "hsbatching": "a hearthstone hint", "abandon": "abandoning a quest has no verb", "daily": "a daily-quest hint",
-    "convertquest": "an alternate quest id", "acceptmap": "a map hint for accepting",
-    "achievement": "an achievement goal has no verb", "achievementcomplete": "an achievement skip has no condition",
-    "achievementincomplete": "an achievement skip has no condition", "reputation": "a reputation goal has no verb",
+    "acceptmap": "a map hint for accepting",
+    "reputation": "a reputation goal has no verb",
     "collectpet": "a pet goal has no verb", "collectcurrency": "a currency goal has no verb", "skill": "a skill goal has no verb",
     "questgoto": "a quest-log point", "deathskip": "a death skip", "group": "a group-quest hint",
     "isworldquestavailable": "a world quest skip has no condition", "subzone": "a subzone goal has no verb",
-    "subzoneskip": "a subzone skip has no condition", "zoneskip": "a zone skip has no condition kind",
-    "zone": "a zone arrival has no condition kind",
 }
 
 
@@ -565,15 +580,170 @@ def rxp_equippable_items():
     return _RXP_EQUIPPABLE
 
 
+_RXP_SCENARIO = None
+
+
+def rxp_scenario_tables():
+    """`(steps, children, scenarios)` of the client's scenario DB2s: `steps` {ScenarioStep id: Criteriatreeid},
+    `children` {CriteriaTree id: [(OrderIndex, id, CriteriaID)]}, `scenarios` {ScenarioStep id: ScenarioID}. All
+    empty when the DB2s cannot be read."""
+    global _RXP_SCENARIO
+    if _RXP_SCENARIO is None:
+        _RXP_SCENARIO = ({}, {}, {})
+        reader = os.path.join(str(repo_root()), "dev-tools", "wowdb2")
+        if WORLD_DBC and os.path.isdir(reader) and os.path.isdir(WORLD_DBC):
+            if reader not in sys.path:
+                sys.path.insert(0, reader)
+            try:
+                import wowdb2
+                step_rows = wowdb2.open_table("ScenarioStep", directory=WORLD_DBC).records
+                steps = {r.id: int(r["Criteriatreeid"] or 0) for r in step_rows}
+                scenarios = {r.id: int(r["ScenarioID"] or 0) for r in step_rows}
+                kids = defaultdict(list)
+                for r in wowdb2.open_table("CriteriaTree", directory=WORLD_DBC).records:
+                    if int(r["Parent"] or 0):
+                        kids[int(r["Parent"])].append((int(r["OrderIndex"] or 0), r.id, int(r["CriteriaID"] or 0)))
+                _RXP_SCENARIO = (steps, {k: sorted(v) for k, v in kids.items()}, scenarios)
+            except (ImportError, OSError, KeyError):
+                pass
+    return _RXP_SCENARIO
+
+
+def rxp_scenario_criterion(stage, index):
+    """`(CriteriaTree id, why)` of the `index`-th (1-based) criterion of ScenarioStep `stage`: the tree's children
+    by OrderIndex then id, a child that has children of its own replaced by them. The id is 0 and `why` names the
+    reason when the DB2s do not give one."""
+    steps, kids, _scenarios = rxp_scenario_tables()
+    if stage not in steps:
+        return 0, "ScenarioStep %d is not in the DB2s" % stage if steps else "the DB2s are not readable"
+    flat = []
+
+    def walk(tree, depth):
+        for _order, tid, _crit in kids.get(tree, ()):
+            if kids.get(tid) and depth < 8:
+                walk(tid, depth + 1)
+            else:
+                flat.append(tid)
+
+    walk(steps[stage], 0)
+    if not 1 <= index <= len(flat):
+        return 0, "criterion %d is past the step's %d" % (index, len(flat))
+    return flat[index - 1], None
+
+
+def rxp_and_cond(a, b):
+    """The `<<` text of A and B (either may be None)."""
+    return b if not a else a if not b else "(%s) (%s)" % (a, b)
+
+
+def rxp_convert_elements(elements, conv, ids_of=None):
+    """The step's elements with the guide's `.convertquest` table applied to the quest ids of its `.accept`,
+    `.turnin`, `.dailyturnin` and `.complete` lines: a line of a converted quest becomes one line per conversion
+    (the new id, under the conversion's `<<` tag) and, when every conversion is conditional, the original under
+    the tag that none of them applies."""
+    if not conv:
+        return elements
+    out = []
+    for el in elements:
+        cmd = (el["cmd"] or "").lower()
+        ids = _rxp_ids(el["args"][:1]) if cmd in ("accept", "turnin", "dailyturnin", "complete") else []
+        entries = conv.get(ids[0]) if ids else None
+        if not entries:
+            out.append(el)
+            continue
+        unconditional = False
+        none_of = None
+        own = re.fullmatch(r"\s*(alliance|horde)\s*", el["cond"] or "", re.I)
+        for dst, cond in entries:
+            tag = re.fullmatch(r"\s*(alliance|horde)\s*", cond or "", re.I)
+            if cond is None:
+                unconditional = True
+            else:
+                none_of = rxp_and_cond(none_of, "!(%s)" % cond)
+            if own and tag and own.group(1).lower() != tag.group(1).lower():
+                rxp_cov("convertquest applied", "ignored: the line's faction tag excludes the conversion's")
+                continue
+            out.append(dict(el, args=[str(dst)] + el["args"][1:], cond=rxp_and_cond(el["cond"], cond)))
+            rxp_cov("convertquest applied", "row %s: the quest id is the guide's converted id%s" % (cmd, " (under its tag)" if cond else ""))
+        if not unconditional:
+            if own and none_of and all(re.fullmatch(r"\s*%s\s*" % own.group(1), c or "", re.I) for _d, c in entries):
+                continue
+            out.append(dict(el, cond=rxp_and_cond(el["cond"], none_of)))
+    return out
+
+
+def rxp_quest_call(fn, ids, conv, stats):
+    """`fn(ids)` of a quest test (`haveq`, `completedq`, `readyq`) with the guide's `.convertquest` table applied: a
+    converted id is the new id where its tag holds and the old id where no conversion's tag does."""
+    if not any(i in conv for i in ids):
+        return "%s(%s)" % (fn, ",".join(str(i) for i in ids))
+    parts = []
+    for i in ids:
+        entries = conv.get(i)
+        if not entries:
+            parts.append("%s(%d)" % (fn, i))
+            continue
+        unconditional = False
+        none_of = []
+        for dst, cond in entries:
+            if cond is None:
+                unconditional = True
+                parts.append("%s(%d)" % (fn, dst))
+            else:
+                tag = rxp_cond_expr(cond, stats)
+                none_of.append("not (%s)" % tag)
+                parts.append("((%s) and %s(%d))" % (tag, fn, dst))
+        if not unconditional:
+            parts.append("(%s and %s(%d))" % (" and ".join(none_of), fn, i))
+        rxp_cov("convertquest applied", "condition %s: the quest id is the guide's converted id" % fn)
+    return " or ".join(parts)
+
+
+def rxp_gate(el, expr, stats):
+    """The `|only if` text that skips a step on the condition `expr` of a skip line `el` carrying its own `<<`:
+    a line the tag does not apply to is not loaded, so the step is gated only where the tag holds."""
+    if not el["cond"]:
+        return expr
+    tag = rxp_cond_expr(el["cond"], stats)
+    return "(not (%s)) or (%s)" % (tag, expr) if tag != "true" else expr
+
+
+def rxp_goal_text(prefix, text, fallback):
+    """One row's text: the verb-first-word `prefix` and the element's own text (colours, `|` and `#` removed)."""
+    body = rxp_clean(text).replace("#", "").strip() or fallback
+    return "%s %s" % (prefix, body)
+
+
+def rxp_requires_outcome(label, ctx):
+    """The coverage outcome of one `#requires` label. The addon holds a step while the labelled step is active (a
+    sticky step stays active beside the steps after it); the runtime finishes or skips a step before it starts the
+    next and loads `sticky` without acting on it, so a labelled step that comes first is never active when the
+    step starts."""
+    at = ctx.get("labels", {}).get(label)
+    here = ctx.get("order")
+    if at is None:
+        return "dropped: the label names no step of the guide, so the addon does not hold the step"
+    sticky = "a sticky step" if at in ctx.get("sticky_orders", ()) else "a plain step"
+    if here is None or at < here:
+        return "dropped: the labelled step (%s) comes first; the runtime finishes a step before the next" % sticky
+    if at == here:
+        return "dropped: the step names its own label"
+    return ("dropped: the labelled step (%s) comes later; the addon holds the step only while another sticky step is "
+            "active, and the runtime has none active between steps" % sticky)
+
+
 def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
     """`(lines, meta)`: the Zygor text of one step (without its `step` line) and what the guide pass keeps."""
     lines = []
     meta = {"sticky": False, "completewith": None, "label": None, "kills": False, "hunt_gotos": []}
     tags = step["tags"]
     stats = ctx["stats"]
+    if ctx.get("conv"):
+        step = dict(step, elements=rxp_convert_elements(step["elements"], ctx["conv"]))
     for tag in tags:
         if tag == "requires":
-            rxp_cov("#" + tag, "dropped: a step shown only after a label's step has no condition kind")
+            for label in re.findall(r"[^;]+", tags["requires"][0]):
+                rxp_cov("#requires", rxp_requires_outcome(label.strip(), ctx))
         elif tag in ("optional", "loop", "next", "chapter", "hidewindow", "title", "arrowtext", "subgroup", "df", "dmf",
                      "chapters", "internal", "hideflytext", "subweight"):
             rxp_cov("#" + tag, "ignored: display only")
@@ -839,12 +1009,13 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
             if not ids:
                 rxp_cov(cmd, "dropped: no quest id")
                 continue
-            joined = ",".join(str(i) for i in ids)
-            expr = {"isonquest": "haveq(%s)", "isnotonquest": "not haveq(%s)", "isquestturnedin": "completedq(%s)",
-                    "isquestavailable": "not completedq(%s)", "isquestcomplete": "readyq(%s)",
-                    "isquestnotcomplete": "not readyq(%s)"}[low] % joined
-            lines.append("|only if " + expr)
-            rxp_cov(cmd, "condition: step shows only when " + expr.split("(")[0])
+            fn, negated = {"isonquest": ("haveq", False), "isnotonquest": ("haveq", True),
+                           "isquestturnedin": ("completedq", False), "isquestavailable": ("completedq", True),
+                           "isquestcomplete": ("readyq", False), "isquestnotcomplete": ("readyq", True)}[low]
+            call = rxp_quest_call(fn, ids, ctx.get("conv") or {}, stats)
+            expr = "not " + (call if " or " not in call else "(%s)" % call) if negated else call
+            lines.append("|only if " + rxp_cond_wrap(expr))
+            rxp_cov(cmd, "condition: step shows only when %s%s" % ("not " if negated else "", fn))
         elif low == "itemcount":
             m = re.match(r"([<>]?)(=?)\s*(\d+)", "".join(args[1:2]))
             ids = _rxp_ids(args[:1]) if args else []
@@ -872,6 +1043,132 @@ def rxp_lower_step(step, extra_conds, ctx, fallback_goto=None):
                 chromie.append((ids[0], el))
             else:
                 rxp_cov(cmd, "dropped: no timeline id")
+        elif low == "isinscenario":
+            # the step is skipped while the player is not in the scenario (functions.lua isInScenario); the label
+            # of the long form moves the viewer to that step, which the steps between do as well when each is
+            # skipped outside the same scenario
+            nums = _rxp_ids(args[:1])
+            label = args[1].strip() if len(args) > 1 else None
+            expr = "inscenario(%d)" % nums[0] if nums else "inscenario"
+            lines.append("|only if " + rxp_cond_wrap(rxp_gate(el, expr, stats)))
+            note = ""
+            if label:
+                at = ctx.get("labels", {}).get(label)
+                here = ctx.get("order")
+                if at is None:
+                    note = " (the label names no step: no jump)"
+                elif here is not None and at > here and all(
+                        nums and nums[0] in ctx.get("scenario_gates", {}).get(o, ()) for o in range(here + 1, at)):
+                    note = " (the steps up to the label are skipped outside the same scenario: the jump is the same walk)"
+                else:
+                    note = " (the jump to the label is not compiled: steps between are not gated by the scenario)"
+            rxp_cov(cmd, "condition: skipped outside %s%s" % ("the scenario" if nums else "any scenario", note))
+        elif low == "enterscenario":
+            nums = _rxp_ids(args)
+            if not nums:
+                rxp_cov(cmd, "dropped: no scenario id")
+                continue
+            expr = "not (%s)" % " or ".join("inscenario(%d)" % n for n in nums)
+            lines.append("|only if " + rxp_cond_wrap(rxp_gate(el, expr, stats)))
+            rxp_cov(cmd, "condition: skipped inside the scenario")
+        elif low == "scenario":
+            stage_text = args[0].strip() if args else ""
+            if stage_text.startswith("+"):
+                rxp_cov(cmd, "dropped: a +stage goal is complete at once (ignoreProgress)")
+                continue
+            nums = _rxp_ids(args[:2])
+            if len(nums) < 2 or not stage_text.isdigit() or not args[1].strip().isdigit():
+                rxp_cov(cmd, "dropped: no stage or criterion index")
+                continue
+            stage, index = nums
+            if cur is None:
+                rxp_cov(cmd, "dropped: the step has no .goto, and a row with no point is dropped as prose")
+                continue
+            maxq = int(args[2]) if len(args) > 2 and args[2].strip().isdigit() else None
+            scenario_id = rxp_scenario_tables()[2].get(stage)
+            if not scenario_id:
+                rxp_cov(cmd, "dropped: the ScenarioStep is not in the DB2s, so the runtime reads the goal as unknown")
+                continue
+            tree, why = rxp_scenario_criterion(stage, index)
+            expr = "scenariocriteria(%d, %d%s)" % (stage, tree, ", %d" % maxq if maxq is not None else "")
+            # the goal is readable only inside the step's scenario (false outside it), so the row is skipped
+            # outside that scenario instead of waiting there for the step timeout
+            gate = "inscenario(%d)" % scenario_id
+            tag = rxp_cond_expr(el["cond"], stats) if el["cond"] else "true"
+            if tag != "true":
+                rxp_cov("<<", "condition: row line")
+                gate = "(%s) and %s" % (tag, gate)
+            emit("scenario", rxp_goal_text("Scenario", el["text"], "objective") + " |complete " + expr
+                 + " |only if " + rxp_cond_wrap(gate), cur, el, own_cond=False)
+            rxp_cov(cmd, "row scenario (scenario_criteria%s)" % ("" if tree else ", whole step: " + why))
+        elif low == "zone":
+            nums = _rxp_ids(args[:1])
+            if not nums or not args[0].strip().isdigit():
+                rxp_cov(cmd, "dropped: the zone is not a UiMapID")
+                continue
+            if cur is None:
+                rxp_cov(cmd, "dropped: the step has no .goto, and a row with no point is dropped as prose")
+                continue
+            emit("zone", rxp_goal_text("Arrive", el["text"], "in the zone") + " |complete currentmapid == %d" % nums[0], cur, el)
+            rxp_cov(cmd, "row zone (ui_map arrival)")
+        elif low == "zoneskip":
+            ids = [int(i) for i in re.findall(r"\d+", args[0])] if args and re.fullmatch(r"[\d+/]+", args[0].strip()) else []
+            if not ids:
+                rxp_cov(cmd, "dropped: the zone is not a UiMapID")
+                continue
+            flags = int(args[1]) if len(args) > 1 and args[1].strip().isdigit() else 0
+            inside = " or ".join("currentmapid == %d" % i for i in ids)
+            expr = inside if flags & 1 else "not (%s)" % inside
+            lines.append("|only if " + rxp_cond_wrap(rxp_gate(el, expr, stats)))
+            rxp_cov(cmd, "condition: skipped %s UiMap" % ("outside" if flags & 1 else "inside"))
+        elif low == "subzoneskip":
+            ids = _rxp_ids(args[:1])
+            flags = int(args[1]) if len(args) > 1 and args[1].strip().isdigit() else 0
+            if not ids:
+                rxp_cov(cmd, "dropped: no area id")
+                continue
+            if flags & 2:
+                rxp_cov(cmd, "dropped: flag 2 applies only where the player has no UiMap")
+                continue
+            inside = "areazone(%d) or areasub(%d)" % (ids[0], ids[0])
+            expr = inside if flags & 1 else "not (%s)" % inside
+            lines.append("|only if " + rxp_cond_wrap(rxp_gate(el, expr, stats)))
+            rxp_cov(cmd, "condition: skipped %s the area" % ("outside" if flags & 1 else "inside"))
+        elif low in ("achievementcomplete", "achievementincomplete", "achievement"):
+            ids = _rxp_ids(args)
+            criterion = ids[1] if len(ids) > 1 else 0
+            if not ids:
+                rxp_cov(cmd, "dropped: no achievement id")
+                continue
+            if criterion > 0:
+                rxp_cov(cmd, "dropped: a criterion of the achievement (the runtime reads whole achievements only)")
+                continue
+            if low == "achievement":
+                rxp_cov(cmd, "dropped: the runtime has no verb that earns an achievement, so a goal row would wait "
+                             "at its point until the step timeout")
+            else:
+                # skipStep with reverse for `Complete`: the step is skipped unless the achievement is earned
+                have = "achieved(%d)" % ids[0]
+                lines.append("|only if " + rxp_gate(el, have if low == "achievementcomplete" else "not " + have, stats))
+                rxp_cov(cmd, "condition: step shown only when the achievement is %s"
+                        % ("earned" if low == "achievementcomplete" else "not earned"))
+        elif low == "train":
+            ids = _rxp_ids(args[:1])
+            flags = int(args[1]) if len(args) > 1 and args[1].strip().isdigit() else 0
+            if not ids:
+                rxp_cov(cmd, "dropped: no spell id")
+                continue
+            known = "isspellknown(%d)" % ids[0]
+            if flags & 1:
+                # text only: the step is skipped once the spell is known (reversed: while it is not)
+                lines.append("|only if " + rxp_gate(el, known if flags & 2 else "not " + known, stats))
+                rxp_cov(cmd, "condition: step skipped %s" % ("while the spell is unknown" if flags & 2 else "once the spell is known"))
+            else:
+                rxp_cov(cmd, "dropped: bots learn class spells at level-up (Player::GiveLevel) and the runtime has no "
+                             "trainer verb, so a goal row is done at once or waits until the step timeout")
+        elif low == "convertquest":
+            rxp_cov(cmd, "step: applied to the quest ids of the guide's rows (%s)" % (
+                "conditional" if el["cond"] else "unconditional"))
         elif low in RXP_DISPLAY_ONLY:
             rxp_cov(cmd, "ignored: " + RXP_DISPLAY_ONLY[low])
         elif low in RXP_UNMAPPED:
@@ -915,10 +1212,31 @@ def rxp_compile_guide(guide, index):
     """`(guide record dict, zygor text, origins, metas)` of one parsed RXP guide."""
     stats = RXP_GUIDE_STATS
     expanded = rxp_expand(guide, index, stats)
-    ctx = {"stats": stats}
+    ctx = {"stats": stats, "labels": {}, "scenario_gates": {}, "sticky_orders": set(), "conv": {}}
+    for at, (step, extra, _o) in enumerate(expanded):
+        if "label" in step["tags"]:
+            ctx["labels"][step["tags"]["label"][0].strip()] = at          # the viewer keeps the last step of a label
+        if "completewith" in step["tags"] or "sticky" in step["tags"]:
+            ctx["sticky_orders"].add(at)
+        gates = {n for el in step["elements"] if (el["cmd"] or "").lower() == "isinscenario" for n in _rxp_ids(el["args"][:1])}
+        if gates:
+            ctx["scenario_gates"][at] = gates
+        # `.convertquest src,dst`: the guide's quest id table (functions.lua convertquest), read as the viewer
+        # does at the end of the load, so it holds for every row of the guide
+        for el in step["elements"]:
+            if (el["cmd"] or "").lower() == "convertquest":
+                ids = _rxp_ids(el["args"])
+                if len(ids) >= 2:
+                    cond = None
+                    for c in list(extra) + [step["cond"], el["cond"]]:
+                        cond = rxp_and_cond(cond, c)
+                    entry = (ids[1], cond)
+                    if entry not in ctx["conv"].setdefault(ids[0], []):
+                        ctx["conv"][ids[0]].append(entry)
     body, origins, metas = [], [], []
     own = [rxp_step_first_goto(step) for step, _e, _o in expanded]
     for order, (step, extra, origin) in enumerate(expanded):
+        ctx["order"] = order
         fallback = None
         if own[order] is None and "completewith" in step["tags"]:
             # a `#completewith` step with no point is done wherever the steps it runs beside are: the next point
@@ -942,9 +1260,8 @@ def rxp_compile_guide(guide, index):
         lo, hi = parse_level_band(guide["name"])
     nxt = rxp_pick(guide["fields"].get("next", []), guide["faction"])
     if nxt:
-        nxt = RXP_COLOR_RE.sub("", nxt).strip()
-        if "\\" not in nxt:
-            nxt = "%s\\%s" % (guide["group"], nxt)
+        nxt = rxp_resolve_next(nxt, guide["group"], RXP_NEXT_KEYS)
+        RXP_NEXT_LOG.append((guide["key"], nxt, nxt in RXP_NEXT_KEYS))
     rec = {
         "source": "rxp",
         "guide": guide["key"],
@@ -3897,7 +4214,8 @@ def parse_zygor_dungeon_steps(guide, body, uimap_index, go_index=None, stats=Non
 def coverage_report(db_cmd, records, out_path):
     w = tc_world(db_cmd)
     if w is None:
-        atomic_write(out_path, "coverage skipped: could not query the database\n")
+        atomic_write(out_path, "coverage skipped: could not query the database\n"
+                     + "".join(line + "\n" for line in rxp_coverage_lines(records)))
         return "coverage skipped (db query failed)"
     db_quests = w.ids("quest_template")
     db_starters = w.quests_with("starter")
@@ -4009,7 +4327,34 @@ def coverage_report(db_cmd, records, out_path):
 # the lowered line's first word -> the RestedXP lowering kind `RXP_EMITTED` counts it under
 RXP_RAW_KINDS = {"accept": "accept", "turnin": "turnin", "kill": "kill", "talk": "talk", "use": "use", "cast": "cast",
                  "collect": "collect", "fpath": "fpath", "home": "home", "buy": "buy", "complete": "complete",
-                 "reach": "ding", "go": "walk", "enter": "vehicle", "leave": "exitvehicle"}
+                 "reach": "ding", "go": "walk", "enter": "vehicle", "leave": "exitvehicle", "scenario": "scenario",
+                 "arrive": "zone", "earn": "achievement", "learn": "train"}
+
+
+def rxp_next_lines():
+    """The `#next` links of the compiled RestedXP guides: how many name a compiled guide and, for each that does
+    not, the target and why (the addon resolves a link by an exact group and name, so a renamed or misspelt target
+    is dead in the addon as well)."""
+    links = list(RXP_NEXT_LOG)
+    if not links:
+        return []
+    by_name = defaultdict(list)
+    for key in RXP_NEXT_KEYS:
+        by_name[key.rsplit("\\", 1)[-1].strip()].append(key.rsplit("\\", 1)[0])
+    bad = [(g, t) for g, t, ok in links if not ok]
+    out = ["rxp #next: %d link(s); %d name a compiled guide, %d do not"
+           % (len(links), len(links) - len(bad), len(bad))]
+    why = Counter()
+    for guide, target in sorted(set(bad)):
+        group, _, name = target.rpartition("\\")
+        elsewhere = sorted(g for g in by_name.get(name.strip(), ()) if g != group)
+        reason = ("the guide of that name is in group %s, the addon looks the name up in group %s only"
+                  % (", ".join(elsewhere), group) if elsewhere else
+                  "no compiled guide has that name in any group (a renamed or misspelt target)")
+        why["named group" if elsewhere else "no such name"] += 1
+        out.append("rxp_next_unresolved\t%s\t%s\t%s" % (guide, target, reason))
+    out.append("rxp #next unresolved by reason: " + ", ".join("%s=%d" % kv for kv in sorted(why.items())))
+    return out
 
 
 def rxp_coverage_lines(records):
@@ -4066,6 +4411,7 @@ def rxp_coverage_lines(records):
     for (race, faction, lo, hi, guide), classes in sorted(starters.items()):
         out.append("rxp starter row\trace %d\tfaction %d\tlevels %d-%d\t%s\tclasses %s"
                    % (race, faction, lo, hi, guide, ",".join(str(c) for c in classes)))
+    out += rxp_next_lines()
     out.append("rxp hunt points: %d step(s) attach path points to %d row(s)"
                % (g["hunt_points_steps"], g["hunt_points_rows"]))
     out.append("rxp rows: %d; with a world position %d; kill/talk rows %d, with npc_id %d; accept/turnin rows %d"
@@ -4267,8 +4613,11 @@ def main():
     RXP_GUIDE_STATS.clear()
     RXP_INCLUDE_MISSING.clear()
     RXP_MAP_META.clear()
+    RXP_NEXT_LOG.clear()
+    RXP_NEXT_KEYS.clear()
     if args.source in ("rxp", "all") and args.kind != "dungeons":
         rxp_guides, rxp_index = rxp_all_guides(args.client)
+        RXP_NEXT_KEYS.update(g["key"] for g in rxp_guides if g["steps"])
         rxp_seen = set()
         for rxp_guide in rxp_guides:
             if rxp_guide["key"] in rxp_seen:
@@ -6627,6 +6976,17 @@ def _inscenario(tr, args):   # Parser.lua:964: in a scenario (no id = any)
     return _leaf("in_scenario", tr.ints(args)[0]) if args else _leaf("in_scenario")
 
 
+def _scenariocriteria(tr, args):
+    """`scenariocriteria(step, tree[, max])`: the RestedXP `.scenario` goal. arg1 = ScenarioStep id, arg2 = the
+    CriteriaTree id of the step's criterion (0 = test the whole step), arg3 = the quantity the goal needs or NULL.
+    True while the bot's scenario is the step's, and the step is done, a later step is current, or the criterion's
+    tree is complete (progress >= arg3 when given)."""
+    vals = tr.ints(args)
+    if len(vals) not in (2, 3):
+        raise CondError("scenariocriteria arguments")
+    return _leaf("scenario_criteria", vals[0], vals[1], None, None, vals[2] if len(vals) == 3 else None)
+
+
 def _itemcount(tr, args):   # Parser.lua:776 itemcount(...): the summed count of the items
     ids = tr.ints(args)
     if len(ids) == 1:
@@ -6674,6 +7034,9 @@ COND_CALLS = {
     "heroic_dung": _no_args("heroic_dung"),      # item 1162: the dungeon is run on heroic difficulty
     "invehicle": _no_args("in_vehicle"),                                                       # :1227
     "inscenario": _inscenario,
+    "scenariocriteria": _scenariocriteria,
+    # an AreaTable id the player's zone / subarea is (the RestedXP `.subzoneskip id`)
+    "areazone": _one_int("area_zone"), "areasub": _one_int("area_sub"),
     # items, currencies, reputation: Parser.lua:776 itemcount / :798 curcount / :802 curmax / :1216 renown
     "itemcount": _itemcount,
     "curcount": _num("currency", "count", bare=lambda a: _leaf("currency", a[0], 0, ">"), nargs=1),
@@ -10063,8 +10426,7 @@ def rxp_next_entry(entries, race_word, faction):
 
 
 def rxp_next_key(group, value):
-    value = RXP_COLOR_RE.sub("", value).strip()
-    return value if "\\" in value else "%s\\%s" % (group, value)
+    return rxp_resolve_next(value, group, RXP_NEXT_KEYS)
 
 
 def rxp_map_rows(records):
