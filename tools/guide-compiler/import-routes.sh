@@ -118,12 +118,15 @@ if [ "$do_compile" = 1 ]; then
     else
         echo "bot_guide_step.item_count is absent: compiling without it"
     fi
+    # Both addons are compiled: routes.sql empties every non-native bot_guide_step row, bot_guide_next, bot_guide_class
+    # and the guide conditions, and re-inserts both sources' rows, so a one-source compile would lose the other's.
     echo "compiling guides..."
     "$repo/tools/guide-compiler/compile_guides.py" \
         ${npc_ids_flag[@]+"${npc_ids_flag[@]}"} \
         --client "$repo/client/_retail_" \
         --dbc "${DBC_DIR:-$repo/data/dbc/enUS}" \
         --kind routes \
+        --source all \
         --db "docker exec $container mysql -uroot -ptrinitycore world -N -e" \
         --out "$out" --coverage --sql
     # `--db` is passed explicitly on purpose (item 505): compile_guides runs the unlocated-step
@@ -237,6 +240,15 @@ kind="$repo/trinitycore/sql/updates/characters/master/2026_10_13_02_characters_b
 if [ -s "$kind" ]; then
     echo "deriving guide kinds ($(basename "$kind"))..."
     dbq -i "$container" "$db" < "$kind"
+fi
+
+# 5b. The RestedXP selection rows (source 'rxp', written by routes.sql) are leveling guides by construction: the kind
+#     step above reads Zygor's naming (`(N-M)` labels, the Zygor folders, a next chain) and would class most of them
+#     'side', so they are put back to 'zone' (only where the column exists).
+has_kind="$(dbq "$container" -N -e "SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA='$db' AND TABLE_NAME='bot_guide_map' AND COLUMN_NAME='kind';" 2>/dev/null || echo 0)"
+if [ "$has_kind" = 1 ]; then
+    dbq "$container" -N -e "UPDATE \`$db\`.bot_guide_map SET kind = 'zone' WHERE source = 'rxp';" >/dev/null
+    echo "rxp selection rows: $(dbq "$container" -N -e "SELECT COUNT(*) FROM \`$db\`.bot_guide_map WHERE source = 'rxp';" 2>/dev/null || echo 0), kind zone"
 fi
 
 # 6. Re-derive the post-cap `daily` rows (item 486): one per `Daily Guides\...`
