@@ -74,7 +74,7 @@ CFG=/etc/sway/config
 # client's Config.wtf carries as gxResolution, and the size the geometry gate checks.  The mounted
 # config is read-only, so the two lines that carry it are rewritten into a copy.
 RENDERED=/state/sway.conf
-sed -E -e "s|^set \$res .*|set \$res ${RES}|" \
+sed -E -e "s|^set [$]res .*|set \$res ${RES}|" \
        -e "s|^output HEADLESS-1 .*|output HEADLESS-1 mode ${RES}@60Hz position 0 0|" \
        "$CFG" > "$RENDERED"
 # A deterministic two-line rewrite, so check that it *landed* rather than validating the whole

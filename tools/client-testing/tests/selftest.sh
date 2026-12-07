@@ -124,6 +124,15 @@ python3 tools/client-testing/client-actions.py --schema >/dev/null 2>&1 \
     && note "client-actions.py --schema (the inventory the tool devices read)" \
     || bad "client-actions.py --schema"
 
+# client-entry.sh renders CLIENT_RESOLUTION into the sway config with an ERE sed; a bare `$` there is
+# an end-of-line anchor and matches nothing, so the pattern is checked against the real config line.
+sed_line="$(grep -F 'sed -E -e "s|^set' docker/client-entry.sh)"
+# shellcheck disable=SC2016  # the literal config line, not an expansion
+rendered="$(printf 'set $res 1280x720\n' | RES=1920x1080 bash -c "${sed_line%\\}" 2>&1)"
+# shellcheck disable=SC2016  # the literal config line, not an expansion
+[ "$rendered" = 'set $res 1920x1080' ] && note "client-entry.sh renders a non-default CLIENT_RESOLUTION into the sway config" \
+    || bad "client-entry.sh \$res rewrite (got: $rendered)"
+
 # --- client.sh: the op table, the dispatch arms and the DSL surface --------------------------
 # The table is what `--help` prints, what `--ops` publishes, and what the `wow_client` device builds
 # its parameter enum from; an op with an arm but no entry is invisible to the model, an entry with
