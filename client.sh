@@ -1262,8 +1262,8 @@ record)
         case "$codec" in h264) sw=libx264 ;; hevc) sw=libx265 ;; av1) sw=libsvtav1 ;; esac
         enc="${codec}_nvenc"
         if [ "$encoder" = nvenc ] && ! cx "ffmpeg -hide_banner -encoders 2>/dev/null | grep -qw $enc"; then
-            info "warning: the container has no $enc encoder - falling back to libx264 (software; far below real time at high resolution)"
-            enc=libx264
+            info "warning: the container has no $enc encoder - falling back to $sw (software; far below real time at high resolution)"
+            enc="$sw"
         elif [ "$encoder" = software ]; then
             enc="$sw"
         fi
@@ -1301,9 +1301,9 @@ record)
         [ -z "$out" ] || printf '%s  (%s)\n' "$out" "$(du -h "$out" | cut -f1)"
         printf '%s  (%s)\n' "$outmkv" "$(du -h "$outmkv" | cut -f1)"
         if command -v ffprobe >/dev/null 2>&1; then
-            printf 'ffprobe: %s\n' "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames:format=duration -of csv=p=0:s=' ' "$show" 2>&1 | tr '\n' ' ')"
+            printf 'ffprobe: %s\n' "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames:format=duration -of csv=p=0 "$show" 2>&1 | tr '\n' ' ')"
         else
-            printf 'ffprobe: %s\n' "$(cx 'ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames:format=duration -of csv=p=0:s=" " /tmp/rec.mkv' 2>&1 | tr '\n' ' ')"
+            printf 'ffprobe: %s\n' "$(cx 'ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames:format=duration -of csv=p=0 /tmp/rec.mkv' 2>&1 | tr '\n' ' ')"
         fi
         ;;
     status)
