@@ -1210,12 +1210,12 @@ def sample_fights(w, eid, wdiff, n, pages=WCL_RANKING_PAGES, seed=WCL_SEED):
 
 
 def reference(w, fights):
-    """Per Warcraft Logs spec icon, for DamageDone and HealingDone over the fights: the median per-second rate, median share of
+    """Per Warcraft Logs spec icon, for DamageDone and Healing over the fights: the median per-second rate, median share of
     the fight's total, sample count and, per spell id, the median share of the player's own total (a player without the spell
     counts 0) and the fraction of players that used it. The player's total includes its pets, as the table's `total` does."""
     acc = {"damage": {}, "healing": {}}
     for code, fid in fights:
-        for group, dtype in (("damage", "DamageDone"), ("healing", "HealingDone")):
+        for group, dtype in (("damage", "DamageDone"), ("healing", "Healing")):
             t = w.query(table_query(code, fid, dtype))["reportData"]["report"]["table"]["data"]
             seconds = t.get("totalTime", 0) / 1000
             ents = [e for e in t["entries"] if e.get("type") not in ("Pet", "NPC")]

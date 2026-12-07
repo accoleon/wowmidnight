@@ -512,7 +512,7 @@ def wcl_env(env, tmp_path):
                                               ("BBB", 5, 800_000, 1_200_000, 200_000, 300_000)):
         put(cache, table_q(code, fid, "DamageDone"), wcl_entries({"Shaman-Enhancement": enh, "Mage-Arcane": mage},
                                                                  {"Shaman-Enhancement": {100: a100, 777: 120_000}}))
-        put(cache, table_q(code, fid, "HealingDone"), wcl_entries({"Priest-Holy": heal, "Shaman-Enhancement": 1000}))
+        put(cache, table_q(code, fid, "Healing"), wcl_entries({"Priest-Holy": heal, "Shaman-Enhancement": 1000}))
     return env
 
 

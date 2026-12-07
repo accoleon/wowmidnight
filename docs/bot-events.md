@@ -107,7 +107,7 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
 14 -> 3, 15 -> 4, 16 -> 5; five-player 1 -> 1, 2 -> 2, 8 and 23 -> 10): `--kills` (default 30) distinct kill fights, drawn
 by a seeded shuffle of the report codes of `worldData.encounter(id).characterRankings(difficulty, metric: dps)` pages
 (`--wcl-pages`, `--wcl-seed`; `--wcl-fights code:id,...` names the fights), each fight's `table(dataType: DamageDone)` and
-`HealingDone` without a `sourceID` (one query each; the entries carry per-ability totals, so the per-spell reference costs
+`Healing` without a `sourceID` (one query each; the entries carry per-ability totals, so the per-spell reference costs
 no extra query). Beside each player it prints the spec's median DPS or HPS (`ref_dps`), the median share (`ref_share%`),
 the sample count (`ref_n`) and `vs_ref` = the player's rate / the median; beside each spell the spec's median share of
 its own total for that spell id (`ref_share%`, a player without the spell counts 0) and the share of the spec's players that
