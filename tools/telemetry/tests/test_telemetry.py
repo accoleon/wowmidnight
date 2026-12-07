@@ -3,7 +3,10 @@ from a slice's file) with one bot whose derived values are worked out by hand in
 
 Run: uv run --quiet --with pytest python -m pytest -q -p no:cacheprovider tools/telemetry/tests
 """
+import gzip
+import hashlib
 import json
+import os
 import sqlite3
 import subprocess
 from pathlib import Path
@@ -309,3 +312,227 @@ def test_set_aside_opens_immutable(sets):
     run(str(cur), "runs", "--since", "2025-10-09", "--until", "2025-10-09 12:00")
     assert not list(sets.glob("*.v*-shm"))
     wal.unlink()
+
+
+# ---------------------------------------------------------------- encounter report (schema 5)
+
+ENCOUNTER_SCHEMA = """
+CREATE TABLE encounter (id INTEGER PRIMARY KEY, run_id INTEGER, map INTEGER, instance_id INTEGER, difficulty INTEGER,
+  encounter_id INTEGER, name TEXT, lfg_dungeon INTEGER, group_size INTEGER, opened_ms INTEGER, ended_ms INTEGER, result TEXT);
+CREATE TABLE encounter_player (encounter INTEGER, guid INTEGER, name TEXT, class INTEGER, spec INTEGER, role TEXT,
+  is_bot INTEGER, strategy TEXT, item_level REAL, present_ms INTEGER, active_ms INTEGER, deaths INTEGER);
+CREATE TABLE encounter_spell (encounter INTEGER, guid INTEGER, source_entry INTEGER, spell INTEGER, kind TEXT,
+  amount INTEGER, overkill INTEGER, absorbed INTEGER, overheal INTEGER, hits INTEGER, crits INTEGER, max_hit INTEGER,
+  UNIQUE (encounter, guid, source_entry, spell, kind));
+CREATE TABLE encounter_target (encounter INTEGER, target_guid INTEGER, entry INTEGER, name TEXT, max_health INTEGER,
+  health_start INTEGER, health_end INTEGER, damage_all INTEGER, damage_players INTEGER, killed INTEGER);
+CREATE TABLE encounter_death (encounter INTEGER, guid INTEGER, t_ms INTEGER, spell INTEGER, killer_entry INTEGER,
+  killer_name TEXT);
+"""
+E0 = T0 + 5_000_000  # the pull; 100 s long
+SPELL_NAMES = {100: "Stormstrike", 101: "Lava Lash", 200: "Fire Nova", 300: "Smite", 400: "Heal", 401: "Power Word: Shield",
+               600: "Venom Spit", 601: "Coil"}
+
+
+def sp(enc, guid, entry, spell, kind, amount=0, overkill=0, absorbed=0, overheal=0, hits=0, crits=0, max_hit=0):
+    return (enc, guid, entry, spell, kind, amount, overkill, absorbed, overheal, hits, crits, max_hit)
+
+
+@pytest.fixture(scope="module")
+def enc_db(tmp_path_factory):
+    """Encounter 1: Nek'zali, raid finder, a 100 s kill. Botty (Enhancement bot, guid 1) + its pet 5001; Hume (Holy human
+    healer, guid 2). Botty damage 610000 + 190000 melee + 200000 pet = 1000000, Hume 100000: raid 1100000 = 11000 DPS.
+    Encounter 2: an open pull (ended_ms NULL)."""
+    path = tmp_path_factory.mktemp("enc") / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA)
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    con.execute("INSERT INTO encounter VALUES (1, 1, 3004, 17, 17, 3470, ?, 0, 2, ?, ?, 'kill')",
+                ("Nek'zali the Soulcoiler", E0, E0 + 100_000))
+    con.execute("INSERT INTO encounter VALUES (2, 1, 3004, 17, 17, 3470, ?, 0, 2, ?, NULL, 'interrupted')",
+                ("Nek'zali the Soulcoiler", E0 + 900_000))
+    con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 100000, ?, ?)", [
+        (1, "Botty", 7, 263, "dps", 1, "enhancement", 300.5, 80_000, 1),
+        (2, "Hume", 5, 257, "healer", 0, "", 310.0, 50_000, 0)])
+    con.executemany("INSERT INTO encounter_spell VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
+        sp(1, 1, 0, 100, "damage", 600_000, 0, 10_000, hits=20, crits=5, max_hit=40_000),
+        sp(1, 1, 0, 0, "damage", 190_000, 0, 0, hits=40, crits=8, max_hit=9_000),
+        sp(1, 1, 5001, 200, "damage", 200_000, 50_000, 0, hits=10, crits=0, max_hit=30_000),
+        sp(1, 1, 0, 100, "cast", hits=20), sp(1, 1, 0, 101, "cast", hits=40),
+        sp(1, 1, 9001, 600, "taken", 80_000, 0, 20_000, hits=4, max_hit=30_000),
+        sp(1, 2, 0, 300, "damage", 100_000, 0, 0, hits=10, crits=1, max_hit=15_000),
+        sp(1, 2, 0, 300, "cast", hits=10), sp(1, 2, 0, 400, "cast", hits=30),
+        sp(1, 2, 0, 400, "heal", 300_000, 0, 0, overheal=100_000, hits=30, crits=6, max_hit=20_000),
+        sp(1, 2, 0, 401, "absorb", 50_000, hits=5),
+        sp(1, 2, 9001, 600, "taken", 40_000, 0, 0, hits=2, max_hit=25_000),
+        sp(1, 2, 9001, 601, "taken", 10_000, 0, 0, hits=1, max_hit=10_000)])
+    # the boss and an add lose exactly the players' 1090000; the third target took 5000 from the environment
+    con.executemany("INSERT INTO encounter_target VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        (77, 9001, "Nek'zali the Soulcoiler", 1_000_000, 1_000_000, 0, 1_000_000, 1_000_000, 1),
+        (78, 9002, "Echo of Jawae", 200_000, 200_000, 110_000, 90_000, 90_000, 0),
+        (79, 9003, "Restless Amani", 50_000, 50_000, 45_000, 5_000, 0, 0)])
+    con.execute("INSERT INTO encounter_death VALUES (1, 1, ?, 600, 9001, 'Nek''zali the Soulcoiler')", (E0 + 60_000,))
+    con.commit()
+    con.close()
+    return str(path)
+
+
+@pytest.fixture
+def env(tmp_path):
+    cache = tmp_path / "cache" / "telemetry"
+    cache.mkdir(parents=True)
+    (cache / "spell-names.json").write_text(json.dumps({str(k): v for k, v in SPELL_NAMES.items()}))
+    return {**os.environ, "RUNTIME_ROOT": str(tmp_path), "WCL_ENV": str(tmp_path / "no-wcl.env")}
+
+
+def erun(db, env, *args, rc=0):
+    p = subprocess.run([str(CLI), db, *args], capture_output=True, text=True, env=env)
+    assert p.returncode == rc, p.stderr
+    return p
+
+
+def ereport(db, env, *args):
+    return json.loads(erun(db, env, "encounter", "1", "--json", *args).stdout)
+
+
+def test_encounters_list(enc_db, env):
+    rows_ = json.loads(erun(enc_db, env, "encounters", "--json").stdout)
+    assert [r["id"] for r in rows_] == [1, 2]
+    r = rows_[0]
+    assert (r["map"], r["encounter"], r["difficulty"], r["result"], r["duration"], r["players"], r["raid_dps"]) == (
+        3004, "Nek'zali the Soulcoiler (3470)", "Raid Finder", "kill", "1:40", "1/1", 11000)
+    assert r["start"].endswith(" PST") or r["start"].endswith(" PDT")
+    assert rows_[1]["result"] == "interrupted" and rows_[1]["duration"] == "" and rows_[1]["raid_dps"] is None
+    assert json.loads(erun(enc_db, env, "encounters", "--json", "--since", "2027-01-01").stdout) == []
+    assert "times P" in erun(enc_db, env, "encounters").stdout
+
+
+def test_encounter_damage_and_healing(enc_db, env):
+    rep = ereport(enc_db, env)
+    e = rep["encounter"]
+    assert (e["duration_s"], e["encounter_id"], e["result"]) == (100.0, 3470, "kill")
+    botty, hume = rep["damage"]
+    # Botty 600000 + 10000 absorbed + 190000 melee + 200000 pet (the pet's 50000 overkill is excluded) = 1000000
+    assert (botty["player"], botty["spec"], botty["amount"], botty["dps"]) == ("Botty", "Shaman-Enhancement", 1_000_000, 10000)
+    assert abs(botty["share"] - 100 * 1_000_000 / 1_100_000) < 1e-9
+    assert abs(hume["share"] - 100 * 100_000 / 1_100_000) < 1e-9
+    assert botty["active"] == 80.0 and hume["active"] == 50.0
+    assert botty["cpm"] == 36.0 and hume["cpm"] == 24.0          # 60 casts and 40 casts over 100 s
+    assert (botty["deaths"], hume["spec"], hume["dps"], botty["ilvl"], botty["bot"]) == (1, "Priest-Holy", 1000, 300.5, "bot")
+    (heal,) = rep["healing"]
+    # 300000 heal + 50000 absorb; overheal 100000 / (300000 + 100000) = 25 %
+    assert (heal["player"], heal["amount"], heal["hps"], heal["share"], heal["overheal"]) == ("Hume", 350_000, 3500, 100.0, 25.0)
+
+
+def test_encounter_spells_pets_taken_deaths(enc_db, env):
+    rep = ereport(enc_db, env, "--player", "botty")
+    by = {(r["source_entry"], r["spell"]): r for r in rep["spells"]}
+    assert {r["player"] for r in rep["spells"]} == {"Botty"}
+    ss = by[(0, 100)]
+    assert (ss["name"], ss["amount"], ss["hits"], ss["casts"], ss["crit"], ss["avg"]) == ("Stormstrike", 610_000, 20, 20, 25.0, 30500)
+    assert abs(ss["share"] - 61.0) < 1e-9
+    assert by[(0, 0)]["name"] == "Melee" and by[(0, 0)]["casts"] is None
+    pet = by[(5001, 200)]
+    assert (pet["source"], pet["amount"], pet["share"]) == ("pet 5001", 200_000, 20.0)
+    ab = {r["spell"]: r for r in rep["abilities"]}
+    assert (ab[600]["amount"], ab[600]["absorbed"], ab[600]["hits"], ab[600]["victims"], ab[600]["max_hit"]) == (
+        140_000, 20_000, 6, 2, 30_000)
+    assert ab[600]["attacker"] == "Nek'zali the Soulcoiler" and ab[600]["ability"] == "Venom Spit"
+    assert [(t["player"], t["amount"], t["absorbed"]) for t in rep["taken"]] == [("Botty", 100_000, 20_000), ("Hume", 50_000, 0)]
+    (d,) = rep["deaths"]
+    assert (d["t"], d["player"], d["ability"], d["killer"]) == ("1:00", "Botty", "Venom Spit", "Nek'zali the Soulcoiler")
+    assert "no player 'Zed'" in erun(enc_db, env, "encounter", "1", "--player", "Zed", rc=2).stderr
+
+
+def test_encounter_targets_check(enc_db, env):
+    rep = ereport(enc_db, env)
+    boss, add, env_hit = rep["targets"]
+    assert (boss["lost"], boss["damage_all"], boss["damage_players"], boss["all_vs_lost"]) == (1_000_000, 1_000_000, 1_000_000, 1.0)
+    assert (add["lost"], add["players_pct"], env_hit["damage_players"]) == (90_000, 100.0, 0)
+    c = rep["checks"]
+    # the players' damage rows (amount only) equal the targets' damage_players: 990000 + 100000 = 1090000
+    assert c["player_damage_rows"] == c["targets_damage_players"] == 1_090_000
+    assert c["targets_health_lost"] == 1_095_000 and c["targets_damage_all"] == 1_095_000
+    out = erun(enc_db, env, "encounter", "1").stdout
+    for head in ("Damage done", "Healing done", "Damage taken by player", "Damage taken by ability", "Spells", "Deaths",
+                 "Targets"):
+        assert f"\n{head}" in out
+    assert "check: health lost over the targets 1095000, damage_all 1095000, damage_players 1090000" in out
+
+
+def test_encounter_old_schema_and_missing(db, enc_db, env):
+    msg = "telemetry: bots-events.sqlite (schema 3) has no encounter tables (schema 5 adds them)\n"
+    assert run(db, "encounters", rc=2).stderr == msg
+    assert run(db, "encounter", "1", rc=2).stderr == msg
+    assert "no encounter 9" in erun(enc_db, env, "encounter", "9", rc=2).stderr
+
+
+# ---------------------------------------------------------------- Warcraft Logs reference from a fixture cache
+
+def put(cache, query, data):
+    path = cache / ("%s.json.gz" % hashlib.sha256(query.encode()).hexdigest()[:40])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(gzip.compress(json.dumps({"query": query, "fetched": 0, "data": data}).encode()))
+
+
+def wcl_entries(spec_totals, ability_totals=None):
+    ents = [dict(name="p%d" % i, type=s.split("-")[0], icon=s, total=t,
+                 abilities=[dict(guid=g, name="a", total=a) for g, a in (ability_totals or {}).get(s, {}).items()])
+            for i, (s, t) in enumerate(spec_totals.items())]
+    pet = dict(name="pet", type="Pet", icon="Pet", total=999_999)
+    return dict(reportData=dict(report=dict(table=dict(data=dict(totalTime=100_000, entries=ents + [pet])))))
+
+
+def fights_q(code):
+    return ('{ reportData { report(code: "%s") { code title startTime endTime zone { id } fights { id encounterID name '
+            'difficulty kill startTime endTime size fightPercentage bossPercentage gameZone { id } } } } }' % code)
+
+
+def table_q(code, fid, kind):
+    return '{ reportData { report(code: "%s") { table(dataType: %s, fightIDs: [%d]) } } }' % (code, kind, fid)
+
+
+@pytest.fixture
+def wcl_env(env, tmp_path):
+    cache = tmp_path / "cache" / "warcraftlogs"
+    rankings = dict(worldData=dict(encounter=dict(characterRankings=dict(
+        hasMorePages=False, rankings=[dict(report=dict(code=c, fightID=1)) for c in ("AAA", "BBB")]))))
+    put(cache, "{ worldData { encounter(id: 3470) { characterRankings(difficulty: 1, metric: dps, page: 1) } } }", rankings)
+
+    def fight(i, enc, diff, kill):
+        return dict(id=i, encounterID=enc, difficulty=diff, kill=kill, startTime=1000 * i, endTime=2000 * i)
+
+    # each report: a wipe, another encounter's kill, the kill wanted (AAA:3, BBB:5) and the same boss at difficulty 3
+    for code, start, fid in (("AAA", 1_000_000_000_000, 3), ("BBB", 1_100_000_000_000, 5)):
+        put(cache, fights_q(code), dict(reportData=dict(report=dict(code=code, startTime=start, fights=[
+            fight(1, 3470, 1, False), fight(2, 3421, 1, True), fight(fid, 3470, 1, True), fight(9, 3470, 3, True)]))))
+    # AAA:3 Enhancement 1200000 (ability 100 = 600000), Mage 800000; BBB:5 Enhancement 800000 (ability 100 = 200000)
+    for code, fid, enh, mage, a100, heal in (("AAA", 3, 1_200_000, 800_000, 600_000, 500_000),
+                                              ("BBB", 5, 800_000, 1_200_000, 200_000, 300_000)):
+        put(cache, table_q(code, fid, "DamageDone"), wcl_entries({"Shaman-Enhancement": enh, "Mage-Arcane": mage},
+                                                                 {"Shaman-Enhancement": {100: a100, 777: 120_000}}))
+        put(cache, table_q(code, fid, "HealingDone"), wcl_entries({"Priest-Holy": heal, "Shaman-Enhancement": 1000}))
+    return env
+
+
+def test_encounter_wcl_reference(enc_db, wcl_env):
+    rep = ereport(enc_db, wcl_env, "--wcl", "--offline")
+    botty, hume = rep["damage"]
+    # LFR (game difficulty 17) -> Warcraft Logs 1; the two kill fights give Enhancement 12000 and 8000 DPS: median 10000
+    assert (botty["ref_dps"], botty["vs_ref"], botty["ref_n"]) == (10000, 1.0, 2)
+    assert abs(botty["ref_share"] - 50.0) < 1e-9           # shares 0.6 and 0.4
+    assert hume["ref_dps"] is None                          # no Priest-Holy in the damage tables
+    (heal,) = rep["healing"]
+    assert (heal["ref_hps"], heal["vs_ref"], heal["ref_n"]) == (4000, 0.875, 2)   # 5000 and 3000 HPS; 3500 / 4000
+    ss = next(r for r in rep["spells"] if r["spell"] == 100 and r["source_entry"] == 0)
+    # ability 100 is 0.5 and 0.25 of the Enhancement player's total: median 0.375, used in both fights
+    assert abs(ss["ref_share"] - 37.5) < 1e-9 and ss["ref_used"] == 100.0
+    assert rep["reference"]["fights"] == 2 and rep["reference"]["wcl_difficulty"] == 1
+    out = erun(enc_db, wcl_env, "encounter", "1", "--wcl", "--offline").stdout
+    assert "reference: Warcraft Logs encounter 3470 difficulty 1, 2 kill fights" in out and "ref_dps" in out
+
+
+def test_encounter_wcl_offline_uncached(enc_db, env):
+    p = erun(enc_db, env, "encounter", "2", "--wcl", "--offline", rc=2)
+    assert "--offline: a Warcraft Logs query is not cached" in p.stderr

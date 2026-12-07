@@ -21,6 +21,12 @@ until). Without @KEY they read every file whose time span overlaps the range and
 (the key); a table a file's schema lacks is skipped for that file and named in the footer. Set-aside
 files open immutable (no -shm/lock); the current file opens mode=ro.
 
+Encounter report (schema 5 tables encounter, encounter_player, encounter_spell, encounter_target, encounter_death):
+`telemetry TARGET encounters [--since/--until]` lists the pulls; `telemetry TARGET encounter ID [--player NAME]
+[--wcl [--kills N]] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
+deaths, targets); --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
+"Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
+
 Derived values (each over stored rows only):
 
 \b
@@ -41,6 +47,7 @@ import glob
 import json
 import math
 import os
+import random
 import re
 import sqlite3
 import subprocess
@@ -51,6 +58,8 @@ from zoneinfo import ZoneInfo
 import click
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent / "lib"))
+import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
 LOCAL_TZ = ZoneInfo("America/Los_Angeles")
 CLASSES = ("dead", "transit", "combat", "retreat", "rest", "cast", "walking", "moving_other", "standing",
            "unclassified")
@@ -212,7 +221,7 @@ class Db:
 # ---------------------------------------------------------------- formatting
 
 
-RATIO_KEYS = ("eff", "act_pred")
+RATIO_KEYS = ("eff", "act_pred", "vs_ref")
 
 
 def fnum(v, nd=1):
@@ -873,6 +882,499 @@ def router(ctx, bot, outcome_, trip, attempt, run):
     cols += [("pred_s", "pred_s"), ("actual_s", "actual_s"), ("diff_s", "diff_s"), ("act/pred", "act_pred")]
     emit(ctx, cols, rows, footer=[totals_line(rows, "actual_s", "pred_s", "sum actual_s / sum pred_s"),
                                   f"rows: {rowcmd}"])
+
+
+# ---------------------------------------------------------------- encounter report
+
+ENCOUNTER_TABLES = ("encounter", "encounter_player", "encounter_spell", "encounter_target", "encounter_death")
+DIFFICULTY_NAMES = {1: "Normal", 2: "Heroic", 8: "Mythic+", 14: "Normal", 15: "Heroic", 16: "Mythic",
+                    17: "Raid Finder", 23: "Mythic"}
+CLASS_NAMES = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 6: "DeathKnight", 7: "Shaman",
+               8: "Mage", 9: "Warlock", 10: "Monk", 11: "Druid", 12: "DemonHunter", 13: "Evoker"}
+# ChrSpecialization.ID -> "Class-Spec" in Warcraft Logs' icon spelling (dev-tools/wowdb2/bin/wowdb2 get ChrSpecialization);
+# a starter (Initial) specialization is the class alone, as Warcraft Logs spells it.
+SPEC_NAMES = {
+    71: "Warrior-Arms", 72: "Warrior-Fury", 73: "Warrior-Protection",
+    65: "Paladin-Holy", 66: "Paladin-Protection", 70: "Paladin-Retribution",
+    253: "Hunter-BeastMastery", 254: "Hunter-Marksmanship", 255: "Hunter-Survival",
+    259: "Rogue-Assassination", 260: "Rogue-Outlaw", 261: "Rogue-Subtlety",
+    256: "Priest-Discipline", 257: "Priest-Holy", 258: "Priest-Shadow",
+    250: "DeathKnight-Blood", 251: "DeathKnight-Frost", 252: "DeathKnight-Unholy",
+    262: "Shaman-Elemental", 263: "Shaman-Enhancement", 264: "Shaman-Restoration",
+    62: "Mage-Arcane", 63: "Mage-Fire", 64: "Mage-Frost",
+    265: "Warlock-Affliction", 266: "Warlock-Demonology", 267: "Warlock-Destruction",
+    268: "Monk-Brewmaster", 270: "Monk-Mistweaver", 269: "Monk-Windwalker",
+    102: "Druid-Balance", 103: "Druid-Feral", 104: "Druid-Guardian", 105: "Druid-Restoration",
+    577: "DemonHunter-Havoc", 581: "DemonHunter-Vengeance", 1480: "DemonHunter-Devourer",
+    1467: "Evoker-Devastation", 1468: "Evoker-Preservation", 1473: "Evoker-Augmentation",
+    1446: "Warrior", 1451: "Paladin", 1448: "Hunter", 1453: "Rogue", 1452: "Priest", 1455: "DeathKnight",
+    1444: "Shaman", 1449: "Mage", 1454: "Warlock", 1450: "Monk", 1447: "Druid", 1456: "DemonHunter",
+    1465: "Evoker",
+}
+WCL_SEED = 1  # the seeded shuffle of the report codes
+WCL_RANKING_PAGES = 5
+
+
+def spec_name(spec, cls):
+    return SPEC_NAMES.get(spec) or CLASS_NAMES.get(cls) or f"class{cls}"
+
+
+class SpellNames:
+    """Spell names from DB2 (SpellName.db2 through dev-tools/wowdb2), cached as JSON under
+    $RUNTIME_ROOT/cache/telemetry; an id whose lookup fails prints as `spell <id>`."""
+
+    def __init__(self):
+        self.path = runtime_root() / "cache" / "telemetry" / "spell-names.json"
+        try:
+            self.names = {int(k): v for k, v in json.loads(self.path.read_text()).items()}
+        except (OSError, ValueError):
+            self.names = {}
+        self.dirty = False
+        self.table = None
+
+    def lookup(self, sid):
+        if sid == 0:
+            return "Melee"
+        if sid not in self.names:
+            name = self.db2(sid)
+            if name is None:
+                return f"spell {sid}"
+            self.names[sid] = name
+            self.dirty = True
+        return self.names[sid]
+
+    def db2(self, sid):
+        if self.table is None:
+            root = HERE.parents[1]
+            sys.path.insert(0, str(root / "dev-tools" / "wowdb2"))
+            try:
+                import wowdb2
+                data = os.environ.get("WOWDB2_DATA_DIR")
+                if not data:
+                    data = next((str(d) for d in (root / "data" / "dbc" / "enUS",
+                                                  main_checkout() / "data" / "dbc" / "enUS") if d.is_dir()), None)
+                self.table = wowdb2.open_table("SpellName", directory=data) if data else False
+            except Exception:
+                self.table = False
+        row = self.table.by_id.get(sid) if self.table else None
+        return row["Name"] if row else None
+
+    def save(self):
+        if self.dirty:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps({str(k): v for k, v in sorted(self.names.items())}))
+            except OSError:
+                pass
+
+
+def encounter_schema(db):
+    have = {r["name"] for r in db.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    if not all(t in have for t in ENCOUNTER_TABLES):
+        raise Fail(f"{db.path.name} (schema {db.version}) has no encounter tables (schema 5 adds them)")
+
+
+def etime(db, ms):
+    if ms is None:
+        return ""
+    t = dt.datetime.fromtimestamp(ms / 1000, dt.UTC if db.utc else LOCAL_TZ)
+    return t.strftime("%Y-%m-%d %H:%M:%S %Z")
+
+
+def mmss(sec):
+    return "" if sec is None else f"{int(sec) // 60}:{int(sec) % 60:02d}"
+
+
+def pct(a, b):
+    return None if not b else 100.0 * a / b
+
+
+def median(vals):
+    vals = sorted(vals)
+    return None if not vals else (vals[len(vals) // 2] if len(vals) % 2 else (vals[len(vals) // 2 - 1] + vals[len(vals) // 2]) / 2)
+
+
+@command
+@range_options
+@click.pass_context
+def encounters(ctx, since, until):
+    """One line per encounter: id, start time, map, encounter, difficulty, result, duration, players, raid DPS.
+
+    Players is bots/humans at the pull; raid DPS is the damage rows (amount + absorbed, overkill excluded) of
+    every player over the duration. One pull's tables: `encounter ID`.
+    """
+    db = ctx.obj["db"]
+    lo, hi, files, multi = scope(db, since, until)
+    cols = [("id", "id"), ("start", "start"), ("map", "map"), ("encounter", "encounter"), ("difficulty", "difficulty"),
+            ("result", "result"), ("duration", "duration"), ("players", "players"), ("raid_dps", "raid_dps")]
+    out, skipped = [], []
+    for key, d in files:
+        try:
+            encounter_schema(d)
+        except Fail as e:
+            if not multi:
+                raise
+            skipped.append(str(e))
+            continue
+        tf, ta = time_sql("e.opened_ms", lo, hi)
+        got = []
+        for e in d.q("SELECT e.*, (SELECT count(*) FROM encounter_player p WHERE p.encounter = e.id AND p.is_bot = 1) AS bots,"
+                     " (SELECT count(*) FROM encounter_player p WHERE p.encounter = e.id AND p.is_bot = 0) AS humans,"
+                     " (SELECT COALESCE(sum(s.amount + s.absorbed), 0) FROM encounter_spell s"
+                     "  WHERE s.encounter = e.id AND s.kind = 'damage') AS damage"
+                     f" FROM encounter e WHERE 1 = 1{tf} ORDER BY e.opened_ms, e.id", ta):
+            dur = secs(e["opened_ms"], e["ended_ms"])
+            got.append(dict(id=e["id"], start=etime(d, e["opened_ms"]), map=e["map"],
+                            encounter=f"{e['name']} ({e['encounter_id']})",
+                            difficulty=DIFFICULTY_NAMES.get(e["difficulty"], str(e["difficulty"])),
+                            result=e["result"] or "open", duration=mmss(dur),
+                            players=f"{e['bots']}/{e['humans']}",
+                            raid_dps=round(e["damage"] / dur) if dur else None))
+        out += with_file(cols, got, key, multi)[1]
+    if multi:
+        cols = [("file", "file")] + cols
+    footer = [f"({db.zone_note()}; players = bots/humans; raid_dps = damage rows / duration)"]
+    footer += [f"skipped: {s}" for s in skipped]
+    footer.append(f"one pull: tools/telemetry/telemetry {db.target} encounter <id>")
+    emit(ctx, cols, out, footer=footer)
+
+
+def damage_value(r):
+    return r["amount"] + r["absorbed"]
+
+
+def build_report(db, eid, names, player=None, top=10):
+    """Every table of one encounter as a dict of row lists (plain arithmetic over the stored rows)."""
+    encounter_schema(db)
+    enc = db.one("SELECT * FROM encounter WHERE id = ?", (eid,))
+    if enc is None:
+        raise Fail(f"no encounter {eid} in {db.path} (telemetry {db.target} encounters)")
+    players = db.q("SELECT * FROM encounter_player WHERE encounter = ? ORDER BY guid", (eid,))
+    spells = db.q("SELECT * FROM encounter_spell WHERE encounter = ?", (eid,))
+    targets = db.q("SELECT * FROM encounter_target WHERE encounter = ? ORDER BY damage_all DESC, target_guid", (eid,))
+    deaths = db.q("SELECT * FROM encounter_death WHERE encounter = ? ORDER BY t_ms, guid", (eid,))
+    open_ = enc["ended_ms"] is None
+    dur = (enc["ended_ms"] - enc["opened_ms"]) / 1000 if not open_ else max([p["present_ms"] for p in players] or [0]) / 1000
+    pname = {p["guid"]: p["name"] for p in players}
+    pspec = {p["guid"]: spec_name(p["spec"], p["class"]) for p in players}
+    entry_name = {t["entry"]: t["name"] for t in targets}
+    entry_name.update({d["killer_entry"]: d["killer_name"] for d in deaths if d["killer_entry"] and d["killer_name"]})
+
+    def source_label(entry):
+        return "" if entry == 0 else entry_name.get(entry, f"pet {entry}")
+
+    tot = {}   # guid -> {kind: summed}
+    for r in spells:
+        t = tot.setdefault(r["guid"], dict(damage=0, heal=0, absorb=0, overheal=0, heal_eff=0, taken=0, taken_abs=0,
+                                           casts=0, damage_raw=0))
+        if r["kind"] == "damage":
+            t["damage"] += damage_value(r)
+            t["damage_raw"] += r["amount"]
+        elif r["kind"] == "heal":
+            t["heal"] += r["amount"]
+            t["heal_eff"] += r["amount"]
+            t["overheal"] += r["overheal"]
+        elif r["kind"] == "absorb":
+            t["heal"] += r["amount"]
+        elif r["kind"] == "taken":
+            t["taken"] += damage_value(r)
+            t["taken_abs"] += r["absorbed"]
+        elif r["kind"] == "cast":
+            t["casts"] += r["hits"]
+    all_damage = sum(t["damage"] for t in tot.values())
+    all_heal = sum(t["heal"] for t in tot.values())
+    zero = dict(damage=0, heal=0, overheal=0, heal_eff=0, taken=0, taken_abs=0, casts=0, damage_raw=0)
+
+    damage_rows, heal_rows, taken_rows = [], [], []
+    for p in players:
+        t = tot.get(p["guid"], zero)
+        base = dict(player=p["name"], spec=pspec[p["guid"]], role=p["role"], ilvl=p["item_level"],
+                    bot="bot" if p["is_bot"] else "human")
+        damage_rows.append(dict(base, strategy=p["strategy"], amount=t["damage"], dps=round(t["damage"] / dur) if dur else None,
+                                share=pct(t["damage"], all_damage), active=pct(p["active_ms"], dur * 1000),
+                                cpm=t["casts"] / (dur / 60) if dur else None, deaths=p["deaths"]))
+        if t["heal"]:
+            heal_rows.append(dict(base, amount=t["heal"], hps=round(t["heal"] / dur) if dur else None,
+                                  share=pct(t["heal"], all_heal), overheal=pct(t["overheal"], t["heal_eff"] + t["overheal"])))
+        if t["taken"]:
+            taken_rows.append(dict(base, amount=t["taken"], absorbed=t["taken_abs"], dtps=round(t["taken"] / dur) if dur else None,
+                                   deaths=p["deaths"]))
+    damage_rows.sort(key=lambda r: -r["amount"])
+    heal_rows.sort(key=lambda r: -r["amount"])
+    taken_rows.sort(key=lambda r: -r["amount"])
+
+    by_ability = {}
+    for r in spells:
+        if r["kind"] != "taken":
+            continue
+        a = by_ability.setdefault((r["spell"], r["source_entry"]), dict(amount=0, absorbed=0, hits=0, max_hit=0, victims=set()))
+        a["amount"] += damage_value(r)
+        a["absorbed"] += r["absorbed"]
+        a["hits"] += r["hits"]
+        a["max_hit"] = max(a["max_hit"], r["max_hit"])
+        a["victims"].add(r["guid"])
+    all_taken = sum(a["amount"] for a in by_ability.values())
+    ability_rows = [dict(spell=sp, ability=names.lookup(sp), attacker="player" if src == 0 else
+                         entry_name.get(src, f"entry {src}"), amount=a["amount"], share=pct(a["amount"], all_taken),
+                         absorbed=a["absorbed"], hits=a["hits"], max_hit=a["max_hit"], victims=len(a["victims"]))
+                    for (sp, src), a in by_ability.items()]
+    ability_rows.sort(key=lambda r: (-r["amount"], r["spell"]))
+
+    casts = {(r["guid"], r["source_entry"], r["spell"]): r["hits"] for r in spells if r["kind"] == "cast"}
+    spell_rows = []
+    shown = [p for p in players if player is None or p["name"].lower() == player.lower()]
+    if player is not None and not shown:
+        raise Fail(f"no player {player!r} in encounter {eid} (players: {', '.join(p['name'] for p in players)})")
+    for p in shown:
+        t = tot.get(p["guid"], zero)
+        mine = [r for r in spells if r["guid"] == p["guid"] and r["kind"] in ("damage", "heal", "absorb")]
+        got = []
+        for r in mine:
+            val = damage_value(r) if r["kind"] == "damage" else r["amount"]
+            den = t["damage"] if r["kind"] == "damage" else t["heal"]
+            got.append(dict(player=p["name"], spec=pspec[p["guid"]], kind=r["kind"], source=source_label(r["source_entry"]),
+                            source_entry=r["source_entry"], spell=r["spell"], name=names.lookup(r["spell"]), amount=val,
+                            share=pct(val, den), hits=r["hits"], crit=pct(r["crits"], r["hits"]),
+                            avg=round(val / r["hits"]) if r["hits"] else None,
+                            casts=casts.get((p["guid"], r["source_entry"], r["spell"]))))
+        got.sort(key=lambda r: (r["kind"] != "damage", -r["amount"], r["spell"]))
+        spell_rows += got if not top else got[:top]
+
+    death_rows = [dict(t=mmss((d["t_ms"] - enc["opened_ms"]) / 1000), t_s=(d["t_ms"] - enc["opened_ms"]) / 1000,
+                       player=pname.get(d["guid"], str(d["guid"])), spell=d["spell"], ability=names.lookup(d["spell"]),
+                       killer=d["killer_name"] or (entry_name.get(d["killer_entry"], f"entry {d['killer_entry']}")
+                                                   if d["killer_entry"] else "player/unknown"))
+                  for d in deaths]
+    target_rows = [dict(entry=t["entry"], name=t["name"], max_health=t["max_health"], health_start=t["health_start"],
+                        health_end=t["health_end"], lost=t["health_start"] - t["health_end"], damage_all=t["damage_all"],
+                        damage_players=t["damage_players"], players_pct=pct(t["damage_players"], t["damage_all"]),
+                        all_vs_lost=ratio(t["damage_all"], t["health_start"] - t["health_end"]), killed=t["killed"])
+                   for t in targets]
+    raw_damage = sum(t["damage_raw"] for t in tot.values())
+    return dict(encounter=dict(id=enc["id"], encounter_id=enc["encounter_id"], name=enc["name"], difficulty=enc["difficulty"],
+                               map=enc["map"], result=enc["result"] or "open", opened_ms=enc["opened_ms"],
+                               ended_ms=enc["ended_ms"], duration_s=dur, group_size=enc["group_size"],
+                               lfg_dungeon=enc["lfg_dungeon"], run_id=enc["run_id"], instance_id=enc["instance_id"]),
+                damage=damage_rows, healing=heal_rows, taken=taken_rows, abilities=ability_rows, spells=spell_rows,
+                deaths=death_rows, targets=target_rows,
+                checks=dict(player_damage_rows=raw_damage, targets_damage_players=sum(t["damage_players"] for t in targets),
+                            targets_damage_all=sum(t["damage_all"] for t in targets),
+                            targets_health_lost=sum(t["health_start"] - t["health_end"] for t in targets)),
+                _specs={p["name"]: pspec[p["guid"]] for p in players})
+
+
+# ---------------------------------------------------------------- Warcraft Logs reference
+
+class TelWcl(wcllib.Wcl):
+    error = Fail
+
+
+def rankings_query(eid, diff, page):
+    return ("{ worldData { encounter(id: %d) { characterRankings(difficulty: %d, metric: dps, page: %d) } } }"
+            % (eid, diff, page))
+
+
+def fights_query(code):
+    return ('{ reportData { report(code: "%s") { code title startTime endTime zone { id } fights { id encounterID name '
+            'difficulty kill startTime endTime size fightPercentage bossPercentage gameZone { id } } } } }' % code)
+
+
+def table_query(code, fid, data_type):
+    return '{ reportData { report(code: "%s") { table(dataType: %s, fightIDs: [%d]) } } }' % (code, data_type, fid)
+
+
+def sample_fights(w, eid, wdiff, n, pages=WCL_RANKING_PAGES, seed=WCL_SEED):
+    """[(report code, fight id)] of n distinct kill fights of the encounter at the Warcraft Logs difficulty: the report codes of
+    characterRankings pages 1..pages, shuffled by `seed`, each report's kill fights of that encounter and difficulty (one per
+    start time, the same raid logged twice counts once)."""
+    codes = set()
+    for page in range(1, pages + 1):
+        cr = w.query(rankings_query(eid, wdiff, page))["worldData"]["encounter"]["characterRankings"]
+        codes.update(x["report"]["code"] for x in cr.get("rankings", []))
+        if not cr.get("hasMorePages"):
+            break
+    keys = sorted(codes)
+    random.Random(seed).shuffle(keys)
+    out, seen = [], set()
+    for code in keys:
+        if len(out) >= n:
+            break
+        rep = w.query(fights_query(code))["reportData"]["report"]
+        for f in rep["fights"]:
+            if f["encounterID"] == eid and f["kill"] and f["difficulty"] == wdiff:
+                k = round((rep["startTime"] + f["startTime"]) / 10000)
+                if k not in seen:
+                    seen.add(k)
+                    out.append((code, f["id"]))
+    return out[:n]
+
+
+def reference(w, fights):
+    """Per Warcraft Logs spec icon, for DamageDone and HealingDone over the fights: the median per-second rate, median share of
+    the fight's total, sample count and, per spell id, the median share of the player's own total (a player without the spell
+    counts 0) and the fraction of players that used it. The player's total includes its pets, as the table's `total` does."""
+    acc = {"damage": {}, "healing": {}}
+    for code, fid in fights:
+        for group, dtype in (("damage", "DamageDone"), ("healing", "HealingDone")):
+            t = w.query(table_query(code, fid, dtype))["reportData"]["report"]["table"]["data"]
+            seconds = t.get("totalTime", 0) / 1000
+            ents = [e for e in t["entries"] if e.get("type") not in ("Pet", "NPC")]
+            total = sum(e["total"] for e in ents)
+            if not total or not seconds:
+                continue
+            for e in ents:
+                s = acc[group].setdefault(e.get("icon", "?"), dict(rate=[], share=[], spells=[], overheal=[]))
+                s["rate"].append(e["total"] / seconds)
+                s["share"].append(e["total"] / total)
+                s["spells"].append({a["guid"]: a["total"] / e["total"] for a in e.get("abilities", []) if e["total"]})
+                if e.get("overheal") is not None and e["total"] + e["overheal"]:
+                    s["overheal"].append(100.0 * e["overheal"] / (e["total"] + e["overheal"]))
+    out = {}
+    for group, specs in acc.items():
+        out[group] = {}
+        for spec, s in specs.items():
+            ids = {sid for d in s["spells"] for sid in d}
+            n = len(s["rate"])
+            out[group][spec] = dict(
+                rate=median(s["rate"]), share=median(s["share"]), n=n, overheal=median(s["overheal"]),
+                spells={sid: dict(share=median([d.get(sid, 0.0) for d in s["spells"]]),
+                                  used=sum(1 for d in s["spells"] if sid in d) / n) for sid in ids})
+    return out
+
+
+def annotate(rep, ref):
+    """Add the reference columns beside each player's row (spec median, bot/median ratio, share, n)."""
+    for key, group, rate in (("damage", "damage", "dps"), ("healing", "healing", "hps")):
+        for r in rep[key]:
+            m = ref[group].get(r["spec"])
+            r["ref_" + rate] = round(m["rate"]) if m else None
+            r["vs_ref"] = ratio(r[rate], m["rate"]) if m else None
+            r["ref_share"] = 100 * m["share"] if m else None
+            r["ref_n"] = m["n"] if m else None
+            if key == "healing":
+                r["ref_overheal"] = m["overheal"] if m else None
+    specs = rep["_specs"]
+    for r in rep["spells"]:
+        group = "damage" if r["kind"] == "damage" else "healing"
+        m = ref[group].get(specs[r["player"]])
+        sp = m["spells"].get(r["spell"]) if m and r["source_entry"] == 0 else None
+        r["ref_share"] = 100 * sp["share"] if sp else None
+        r["ref_used"] = 100 * sp["used"] if sp else None
+
+
+def run_wcl(db, rep, kills, offline, fights_arg, pages, seed):
+    enc = rep["encounter"]
+    wdiff = wcllib.game_to_wcl_difficulty(enc["difficulty"], Fail)
+    w = TelWcl(runtime_root() / "cache" / "warcraftlogs", offline=offline)
+    before = w.rate()
+    if fights_arg:
+        try:
+            fights = [(c, int(f)) for c, f in (x.split(":") for x in fights_arg.split(","))]
+        except ValueError:
+            raise click.UsageError("--wcl-fights: use code:fightID,code:fightID,...")
+    else:
+        fights = sample_fights(w, enc["encounter_id"], wdiff, kills, pages, seed)
+    if not fights:
+        raise Fail(f"no Warcraft Logs kill fights of encounter {enc['encounter_id']} at difficulty {wdiff}")
+    ref = reference(w, fights)
+    after = w.rate()
+    spent = f"{after['pointsSpentThisHour'] - before['pointsSpentThisHour']:.1f} points" if before and after else "no points (offline)"
+    info = dict(encounter_id=enc["encounter_id"], wcl_difficulty=wdiff, fights=len(fights), live_queries=w.live,
+                cached_queries=w.cached, points_spent=(after["pointsSpentThisHour"] - before["pointsSpentThisHour"])
+                if before and after else 0, limit_per_hour=after["limitPerHour"] if after else None)
+    note = (f"reference: Warcraft Logs encounter {enc['encounter_id']} difficulty {wdiff}, {len(fights)} kill fights; "
+            f"{w.live} live queries, {w.cached} cached; {spent}")
+    return ref, info, note
+
+
+@command
+@click.argument("encounter_id", metavar="ID", type=int)
+@click.option("--player", help="Per-spell breakdown of this player only (name, case-insensitive).")
+@click.option("--top", type=click.IntRange(min=0), default=10, show_default=True,
+              help="Rows per ability list and spells per player (0 = all).")
+@click.option("--wcl", is_flag=True, help="Add the Warcraft Logs reference of the same encounter and difficulty.")
+@click.option("--kills", type=click.IntRange(min=1), default=30, show_default=True, help="Reference kill fights (--wcl).")
+@click.option("--offline", is_flag=True, help="--wcl reads only the response cache (no network, no credentials).")
+@click.option("--wcl-fights", help="--wcl: use these fights (code:fightID,...) instead of sampling.")
+@click.option("--wcl-pages", type=click.IntRange(min=1), default=WCL_RANKING_PAGES, show_default=True,
+              help="--wcl: characterRankings pages the report codes come from.")
+@click.option("--wcl-seed", type=int, default=WCL_SEED, show_default=True, help="--wcl: seed of the report-code shuffle.")
+@click.pass_context
+def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed):
+    """Warcraft-Logs-style tables of one pull (ID = the `id` of `encounters`).
+
+    \b
+    Damage done   amount = damage + absorbed (overkill excluded), DPS over the encounter duration, share of every
+                  player's damage, active % = active_ms / duration, casts per minute, deaths
+    Healing done  amount = heal + absorb rows, HPS, share, overheal % = overheal / (heal + overheal)
+    Damage taken  per player and by ability (--top rows)
+    Spells        per player: amount, share of the player's total of that kind, hits, crit %, average hit, casts;
+                  a pet or guardian row carries its owner's guid and the pet's entry name
+    Deaths        time into the fight, killing ability, killer
+    Targets       health lost (start - end) beside damage from all sources and from players + their pets
+    --wcl         beside each player: the spec's median DPS / HPS over --kills Warcraft Logs kill fights of the same
+                  DungeonEncounter id and difficulty (ref_dps, ref_share, ref_n), and our rate / that median (vs_ref);
+                  beside each spell: the spec's median share of its own total for that spell (ref_share) and the
+                  share of the spec's players that cast it (ref_used)
+    """
+    db = ctx.obj["db"]
+    names = SpellNames()
+    rep = build_report(db, encounter_id, names, player, top)
+    names.save()
+    ref = info = note = None
+    if wcl:
+        ref, info, note = run_wcl(db, rep, kills, offline, wcl_fights, wcl_pages, wcl_seed)
+        annotate(rep, ref)
+        names.save()
+    rep.pop("_specs")
+    if ctx.obj["json"]:
+        if info:
+            rep["reference"] = dict(info, damage=ref["damage"], healing=ref["healing"])
+        print(json.dumps(rep, separators=(",", ":"), default=lambda o: sorted(o) if isinstance(o, set) else str(o)))
+        return
+    e = rep["encounter"]
+    lim = (lambda rows: rows[:top]) if top else (lambda rows: rows)
+    print(f"encounter {e['id']}: {e['name']} ({e['encounter_id']}), {DIFFICULTY_NAMES.get(e['difficulty'], e['difficulty'])}, "
+          f"map {e['map']}, {e['result']}, {mmss(e['duration_s'])} ({e['duration_s']:.1f} s), group {e['group_size']}, "
+          f"started {etime(db, e['opened_ms'])}")
+
+    def section(title, cols, rows):
+        print(f"\n{title}")
+        if rows:
+            table(cols, rows)
+        else:
+            print("no rows")
+
+    refd = [("ref_dps", "ref_dps"), ("vs_ref", "vs_ref"), ("ref_share%", "ref_share"), ("ref_n", "ref_n")] if wcl else []
+    refh = [("ref_hps", "ref_hps"), ("vs_ref", "vs_ref"), ("ref_share%", "ref_share"), ("ref_ovh%", "ref_overheal"),
+            ("ref_n", "ref_n")] if wcl else []
+    section("Damage done", [("player", "player"), ("spec", "spec"), ("role", "role"), ("ilvl", "ilvl"), ("bot", "bot"),
+                            ("amount", "amount"), ("dps", "dps"), ("share%", "share"), ("active%", "active"),
+                            ("cast/min", "cpm"), ("deaths", "deaths")] + refd, rep["damage"])
+    section("Healing done", [("player", "player"), ("spec", "spec"), ("role", "role"), ("ilvl", "ilvl"), ("amount", "amount"),
+                             ("hps", "hps"), ("share%", "share"), ("overheal%", "overheal")] + refh, rep["healing"])
+    section("Damage taken by player", [("player", "player"), ("role", "role"), ("amount", "amount"), ("absorbed", "absorbed"),
+                                       ("dtps", "dtps"), ("deaths", "deaths")], rep["taken"])
+    section(f"Damage taken by ability{f' (top {top})' if top else ''}",
+            [("spell", "spell"), ("ability", "ability"), ("attacker", "attacker"), ("amount", "amount"), ("share%", "share"),
+             ("absorbed", "absorbed"), ("hits", "hits"), ("max_hit", "max_hit"), ("victims", "victims")], lim(rep["abilities"]))
+    refs = [("ref_share%", "ref_share"), ("ref_used%", "ref_used")] if wcl else []
+    section("Spells" + (f" of {player}" if player else "") + (f" (top {top} per player)" if top else ""),
+            [("player", "player"), ("kind", "kind"), ("source", "source"), ("spell", "spell"), ("name", "name"),
+             ("amount", "amount"), ("share%", "share"), ("hits", "hits"), ("crit%", "crit"), ("avg", "avg"),
+             ("casts", "casts")] + refs, rep["spells"])
+    section("Deaths", [("t", "t"), ("player", "player"), ("spell", "spell"), ("ability", "ability"), ("killer", "killer")],
+            rep["deaths"])
+    section("Targets", [("entry", "entry"), ("name", "name"), ("max_health", "max_health"), ("health_lost", "lost"),
+                        ("damage_all", "damage_all"), ("damage_players", "damage_players"), ("players%", "players_pct"),
+                        ("all/lost", "all_vs_lost"), ("killed", "killed")], rep["targets"])
+    c = rep["checks"]
+    print(f"\ncheck: health lost over the targets {c['targets_health_lost']}, damage_all {c['targets_damage_all']}, "
+          f"damage_players {c['targets_damage_players']}; player damage rows (amount only, absorbs and overkill excluded) "
+          f"{c['player_damage_rows']}")
+    if note:
+        print(note)
+    print(f"({db.zone_note()}; the rows: tools/telemetry/telemetry {db.target} encounter {encounter_id} --json)")
 
 
 def main():

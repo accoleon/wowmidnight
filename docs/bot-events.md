@@ -59,6 +59,62 @@ trip / hop open or close (`span`), so it never crosses a span boundary; a logout
 `shutdown`) before the spans close. A segment that would close in the ms it opened is not written. The cost is the
 `bot_activity` BotPerf timer (`Bot.Perf.Enable`).
 
+### Encounter report
+
+A boss encounter in a group instance (a DungeonEncounter pull, from engage to kill, wipe or unload) is recorded in five
+tables (schema version 5). Every `*_ms` is UTC epoch ms, `guid` is the player's ObjectGuid counter (the `guid` of the
+`bot` table) and every amount is a 64-bit integer.
+
+| table | rows |
+|---|---|
+| `encounter` | one per pull: `id`, `run_id`, `map`, `instance_id`, `difficulty` (TrinityCore Difficulty id: 17 raid finder, 14 normal, 15 heroic, 16 mythic, 1 / 2 / 8 / 23 five-player), `encounter_id` (the DungeonEncounter.db2 ID, the id Warcraft Logs uses), `name` (the DungeonEncounter name), `lfg_dungeon` (the LFGDungeons id of the instance's group, 0 = none), `group_size`, `opened_ms`, `ended_ms`, `result` (`kill` / `wipe` / `interrupted` = the instance unloaded or the server stopped before the end) |
+| `encounter_player` | one per player in the pull: `encounter`, `guid`, `name`, `class` (ChrClasses id), `spec` (ChrSpecialization id), `role` (`tank` / `healer` / `dps`), `is_bot`, `strategy` (the bot's rotation strategy name, empty for a human), `item_level` (average equipped item level at the pull, 1 decimal), `present_ms` (time in the instance during the pull), `active_ms` (the union of the player's cast, channel and GCD intervals; an overlap counts once), `deaths` |
+| `encounter_spell` | one per (`encounter`, `guid`, `source_entry`, `spell`, `kind`): `source_entry` is 0 for the player and the creature entry for its pet, guardian or totem (whose rows carry the owner's `guid`); `spell` is 0 for a melee swing; the columns are `amount`, `overkill`, `absorbed`, `overheal`, `hits`, `crits`, `max_hit` |
+| `encounter_target` | one per hostile creature that took damage in the pull: `encounter`, `target_guid`, `entry`, `name`, `max_health`, `health_start`, `health_end`, `damage_all` (health removed from all sources), `damage_players` (from players and their pets and guardians), `killed` |
+| `encounter_death` | one per player death: `encounter`, `guid`, `t_ms`, `spell` (the killing blow's spell, 0 = melee), `killer_entry` (0 = a player or unknown), `killer_name` |
+
+`encounter_spell.kind` selects what the columns hold: `damage` is damage done to a hostile unit (`amount` = health
+removed, `overkill` = the rest of a killing blow, `absorbed` = the part the victim's shields ate); `heal` is healing done
+(`amount` = effective heal, `overheal`); `absorb` is damage a shield the player cast absorbed on a friendly unit
+(`amount`, `hits`; Warcraft Logs counts it as healing); `taken` is damage the player (not its pet) took (`spell` = the
+attacker's spell, `source_entry` = the attacker's creature entry, 0 = a player; `amount`, `absorbed`, `hits`,
+`max_hit`); `cast` is the successful casts the player started (`hits` = the cast count, `amount` 0).
+
+`telemetry <target> encounters [--since/--until]` lists one line per pull: id, start (local time, labelled PDT or PST),
+map, encounter name and id, difficulty, result, duration, players (bots/humans) and raid DPS. A file written under a
+schema before 5 has no encounter tables: both subcommands then fail with one line naming the file and its schema.
+
+`telemetry <target> encounter ID [--player NAME] [--top N] [--wcl [--kills N]] [--json]` prints, for the pull with
+`encounter.id` = ID, the tables Warcraft Logs shows, each value computed from the rows:
+
+- Damage done: per player the spec ("Class-Spec" in Warcraft Logs' icon spelling, from the ChrSpecialization id), role,
+  item level, amount = `damage` rows' `amount + absorbed` over the player and its pets (overkill excluded, as Warcraft Logs'
+  DamageDone), DPS = amount / the encounter duration (`ended_ms - opened_ms`), share of every player's damage, active % =
+  `active_ms` / duration, casts per minute (`cast` rows' `hits`) and deaths.
+- Healing done: amount = `heal` + `absorb` rows' `amount`, HPS, share, overheal % = `overheal` / (`heal` amount +
+  `overheal`).
+- Damage taken, per player and by ability (`--top` rows): `amount + absorbed`, absorbed, hits, largest hit, the attacker's
+  name from the `encounter_target` or `encounter_death` rows (`entry <n>` when no row names it).
+- Spells, per player (or the `--player` one): per (source, spell, kind) the amount, share of the player's total of that
+  kind, hits, crit %, average hit and casts; a pet row is labelled with the pet's entry (its creature name when the
+  encounter's targets or killers carry that entry, else `pet <entry>`). Spell names come from SpellName.db2 through
+  `dev-tools/wowdb2` (cached in `$RUNTIME_ROOT/cache/telemetry/spell-names.json`); `spell <id>` when a lookup fails.
+- Deaths: time into the fight, killing ability and killer.
+- Targets: entry, name, max health, health lost (`health_start - health_end`), `damage_all` and `damage_players`; the
+  footer sums them against the players' `damage` rows, so a total that does not match a boss's health lost shows.
+
+`--wcl` adds the Warcraft Logs reference for the same DungeonEncounter id and difficulty (Difficulty 17 -> 1 raid finder,
+14 -> 3, 15 -> 4, 16 -> 5; five-player 1 -> 1, 2 -> 2, 8 and 23 -> 10): `--kills` (default 30) distinct kill fights, drawn
+by a seeded shuffle of the report codes of `worldData.encounter(id).characterRankings(difficulty, metric: dps)` pages
+(`--wcl-pages`, `--wcl-seed`; `--wcl-fights code:id,...` names the fights), each fight's `table(dataType: DamageDone)` and
+`HealingDone` without a `sourceID` (one query each; the entries carry per-ability totals, so the per-spell reference costs
+no extra query). Beside each player it prints the spec's median DPS or HPS (`ref_dps`), the median share (`ref_share%`),
+the sample count (`ref_n`) and `vs_ref` = the player's rate / the median; beside each spell the spec's median share of
+its own total for that spell id (`ref_share%`, a player without the spell counts 0) and the share of the spec's players that
+used it (`ref_used%`). Credentials are read from `~/.config/wcl.env` (`WCL_ID`, `WCL_SECRET`), never printed; responses
+are cached under `$RUNTIME_ROOT/cache/warcraftlogs` by the sha256 of the query text, and `--offline` reads only that
+cache. The client is `tools/lib/wcl.py`, shared with `tools/spawn-recon`. The command writes nothing to the event log.
+
 ## Names
 
 `subsystem.feature.type`, one naming scheme for events (and, as code and config move to it, for files and
@@ -367,7 +423,8 @@ A GM action on a bot is recorded under the subsystem it acts on, with `by = 'gm'
 `tools/telemetry/telemetry <live|slice|file> <view>` reads the file: `bots`, `runs`, a bot's `timeline`,
 `steps`, `attempts`, `trips`, a trip's `hops`, `segments`, and the arithmetic views `activity` (time per
 class: a span's own totals beside the sum over its segments), `efficiency` (straight-line yards / odometer) and
-`router` (the router's `cost_s` against the seconds taken); each derived value's definition is in its `--help`,
+`router` (the router's `cost_s` against the seconds taken), and the encounter report (`encounters`, `encounter`;
+[Encounter report](#encounter-report)); each derived value's definition is in its `--help`,
 and each summary prints the command that lists its rows.
 
 A file set aside at startup (`<file>.v<N>.<stamp>`) is read with the same views: `telemetry <target> files`
