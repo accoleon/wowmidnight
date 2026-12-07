@@ -1,13 +1,13 @@
 -------------------------------------------------------------------------------
 -- WowTestHarness / Modules/Screen.lua
 --
--- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of 36 one-pixel
+-- The addon half of the pixel bridge (roadmap item 243): a static, ONE-row bar of 41 one-pixel
 -- textures at the client window's top-left corner, whose colors are the state.  The loop the user
--- specified is (the bar grew from 30 cells to 36 in item 347, which added the selected-frame group,
--- ids 25-30: the frame's screen rect, IsEnabled and mouse focus, so a driver can aim at a protected
--- control and know whether it is clickable).
+-- specified is (ids 25-30 are the selected-frame group: the frame's screen rect, IsEnabled and mouse
+-- focus, so a driver can aim at a protected control and know whether it is clickable; ids 31-35 carry
+-- the Mythic+ state, which no chat route can deliver during a keystone).
 --
---     addon paints the matrix  ->  grim -g "0,0 36x1" -t ppm  ->  read-state.py  ->  JSON
+--     addon paints the matrix  ->  grim -g "0,0 41x1" -t ppm  ->  read-state.py  ->  JSON
 --
 -- so nothing here ever moves or resizes: the width is fixed and the origin is
 -- (0,0), which is what lets the reader's crop be a constant.  A field this client
@@ -37,10 +37,10 @@ local ADDON_NAME, WTH = ...
 local Screen = {}
 WTH.Screen = Screen
 
--- One row of 36 cells = 6 header + the 30 fields below.  Mirrors
+-- One row of 41 cells = 6 header + the 35 fields below.  Mirrors
 -- read-state.py's BAR_CELLS/BAR_ORIGIN; the decoder checks the magic and the
 -- declared field count, so a mismatch is reported as a bad bar, not as values.
-Screen.cells = 36
+Screen.cells = 41
 Screen.origin = { 0, 0 }
 
 local VERSION = 1
@@ -91,6 +91,13 @@ local FIELDS = {
 	{ 28, "ui_sel_h",          0,      1    },
 	{ 29, "ui_sel_enabled",    0,      1    },
 	{ 30, "ui_sel_hover",      0,      1    },
+	-- The Mythic+ state: during a running keystone the client is in chat messaging lockdown and no chat
+	-- route reaches the server, so the bar carries it.  No run -> mplus_map is nil -> field id 0.
+	{ 31, "mplus_map",         0,      1    },
+	{ 32, "mplus_level",       0,      1    },
+	{ 33, "mplus_deaths",      0,      1    },
+	{ 34, "mplus_time_lost",   0,      1    },
+	{ 35, "chat_lockdown",     0,      1    },
 }
 Screen.fields = FIELDS
 
@@ -224,6 +231,10 @@ local function frameSample(name)
 	return UI.sample[name]
 end
 
+local function activeRun()
+	return num(api("C_ChallengeMode.GetActiveChallengeMapID")[1]) ~= nil
+end
+
 Screen.Readers = {
 	health = function() return num(api("UnitHealth", "player")[1]) end,
 	health_max = function() return num(api("UnitHealthMax", "player")[1]) end,
@@ -286,6 +297,19 @@ Screen.Readers = {
 		return rem
 	end,
 	lfg_dungeon_id = function() return num(api("GetPartyLFGID")[1]) end,
+	-- The Mythic+ group: each value is a number or unavailable (nil, secret or absent API -> field id 0).
+	-- The client keeps the last run's keystone level and death count after the run ends, so the three run
+	-- values are unavailable whenever no challenge map is active.
+	mplus_map = function() return num(api("C_ChallengeMode.GetActiveChallengeMapID")[1]) end,
+	mplus_level = function() return activeRun() and num(api("C_ChallengeMode.GetActiveKeystoneInfo")[1]) or nil end,
+	mplus_deaths = function() return activeRun() and num(api("C_ChallengeMode.GetDeathCount")[1]) or nil end,
+	mplus_time_lost = function() return activeRun() and num(api("C_ChallengeMode.GetDeathCount")[2]) or nil end,
+	chat_lockdown = function()
+		local v = api("C_ChatInfo.InChatMessagingLockdown")[1]
+		if type(v) ~= "boolean" then return nil end
+		if issecretvalue and issecretvalue(v) then return nil end
+		return v and 1 or 0
+	end,
 	-- The selected-frame group: one snapshot per paint (Screen.Paint calls UIFrame.Sample() below), so
 	-- these six readers are lookups, not six rect computations.  Guarded by the module check because
 	-- this file must also load under the offline encoder selftest, where UIFrame.lua is not loaded and

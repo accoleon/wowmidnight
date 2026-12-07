@@ -179,11 +179,11 @@ The client call chain mirrored by `Blizzard_GroupFinder`'s `LFGDungeonReadyPopup
 ## The encoded state bar (`Modules/Screen.lua`)
 
 The addon's second output path: instead of SavedVariables (which the client only writes on
-logout/reload), it **paints** thirty fields into a static, one-row bar of 36 one-pixel textures at the
+logout/reload), it **paints** thirty-five fields into a static, one-row bar of 41 one-pixel textures at the
 window's top-left corner, and the compositor's own grabber reads it back:
 
 ```
-addon paints the matrix  ->  grim -g "0,0 36x1" -t ppm  ->  read-state.py  ->  JSON
+addon paints the matrix  ->  grim -g "0,0 41x1" -t ppm  ->  read-state.py  ->  JSON
 ```
 
 `tools/client-testing/read-state.py` is the **spec and the decoder**: the cell layout (three magic
