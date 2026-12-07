@@ -460,17 +460,17 @@ worldserver restart drops both clients. `--dry-run` prints every docker command 
 ### Reading state out of the client: the encoded pixel bar
 
 `./client.sh <slice> read` answers "what does the *client* think right now?" from pixels instead of
-logs. `Modules/Screen.lua` paints a **static, one-row bar of 36 one-pixel textures at the window's
+logs. `Modules/Screen.lua` paints a **static, one-row bar of 41 one-pixel textures at the window's
 top-left corner**, each cell a `(R,G,B)` triple: three magic cells, version + field count, a rolling
 sequence, a checksum, then one cell per field packed as `(value_hi, value_lo, field_id)`. The reader
 crops only that box and decodes it:
 
-    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 30 fields
+    ./client.sh <slice> read                  # JSON: sequence, checksum_ok, and the 35 fields
     ./client.sh <slice> read --raw            # keep the PPM instead
     grim -g "$(python3 tools/client-testing/read-state.py --box)" -t ppm - \
         | python3 tools/client-testing/read-state.py     # the same loop by hand
 
-Why a bar and not a screenshot: `grim` copies 36x1 pixels (a region capture - no PNG encoder, no
+Why a bar and not a screenshot: `grim` copies 41x1 pixels (a region capture - no PNG encoder, no
 `docker cp` of a frame), PPM is a header plus raw RGB so there is **no channel-order ambiguity**, and
 the magic cells make the read *self-checking* - a channel swap, a scaled bar or a torn paint is
 reported as a bad capture rather than decoded into plausible numbers. The affine convention

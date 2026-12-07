@@ -5,6 +5,10 @@
 -- whispers an addon message (prefix WTHQ, text "<id>\t<verb>\t<payload>") to this character; this
 -- module answers with chunked WTHR addon messages ("<id>\t<seq>/<total>\t<chunk>") that the server
 -- reassembles into one `WTH reply req=<id> player=<name> ok=<0|1> json=<json>` Server.log line.
+-- In chat messaging lockdown (a running keystone) the client neither delivers the request (no CHAT_MSG_ADDON)
+-- nor sends a reply (SendAddonMessage returns AddOnMessageLockdown, a whisper is dropped): the pixel bar's
+-- mplus_* and chat_lockdown fields (Modules/Screen.lua) carry the run state instead.
+-- A reply chunk that fails (neither success nor throttle) stops the reply and is recorded once as a probe.
 -- The reassembled body is "1"|"0" (ok) followed by the compact JSON.
 -- READ operations only.
 -------------------------------------------------------------------------------
@@ -46,6 +50,18 @@ local function sendRaw(text)
 	return r
 end
 
+local function lockdown()
+	local ok, v = pcall(function() return C_ChatInfo.InChatMessagingLockdown and C_ChatInfo.InChatMessagingLockdown() end)
+	if not ok or secret(v) then return nil end
+	return v and true or false
+end
+
+local function record(r)
+	r.kind = "rpc"
+	r.t = WTH.Now and WTH.Now() or nil
+	if WTH.AddRecord then WTH.AddRecord("probes", r, 200) end
+end
+
 local function isThrottle(r)
 	local E = Enum and Enum.SendAddonMessageResult
 	if E and r == E.AddonMessageThrottle then return true end
@@ -73,6 +89,13 @@ local function sendChunks(id, ok, json)
 			if tries > MAX_RETRIES then return end
 			stats.retries = stats.retries + 1
 			C_Timer.After(RETRY, step)
+			return
+		end
+		-- any other result (AddOnMessageLockdown during a keystone, a bad target, ...) means the chunk was
+		-- not sent: the reply stops here and the probe keeps the result code
+		if not isOk(r) then
+			stats.failed = (stats.failed or 0) + 1
+			record({ dir = "send-failed", id = id, seq = seq, result = secret(r) and "<secret>" or r, lockdown = lockdown() })
 			return
 		end
 		tries = 0
@@ -169,6 +192,17 @@ local function evalLua(src)
 	for i = 2, #packed do results[#results + 1] = sanitize(packed[i], 0) end
 	if #packed == 1 then results = {} end
 	return true, { results = results }
+end
+
+function Q.mplus()
+	local r = { lockdown = lockdown() }
+	pcall(function() r.activeMap = C_ChallengeMode.GetActiveChallengeMapID() end)
+	pcall(function() r.keystoneLevel = C_ChallengeMode.GetActiveKeystoneInfo() end)
+	pcall(function() local c, lost = C_ChallengeMode.GetDeathCount(); r.deathCount = c; r.deathTimeLost = lost end)
+	pcall(function() local _, elapsed, timerType = GetWorldElapsedTime(1); r.elapsed = elapsed; r.timerType = timerType end)
+	pcall(function() local _, _, difficultyID, _, _, _, _, instanceID = GetInstanceInfo(); r.difficultyID = difficultyID; r.instanceMapID = instanceID end)
+	for k, v in pairs(r) do r[k] = safe(v) end
+	return r
 end
 
 local function handle(id, verb, payload)

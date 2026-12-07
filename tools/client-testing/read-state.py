@@ -58,7 +58,7 @@ HEADER_CELLS = 6
 # catalog below; `BAR_BOX` is the single source for the `grim -g` box (the client.sh verb imports it).
 # The addon must also keep UI scale at 1 and draw on the topmost strata, or the cells blend.
 BAR_ORIGIN = (0, 0)
-BAR_CELLS = HEADER_CELLS + 30  # the 30 fields of the broad catalog
+BAR_CELLS = HEADER_CELLS + 35  # the 35 fields of the broad catalog
 BAR_BOX = f"{BAR_ORIGIN[0]},{BAR_ORIGIN[1]} {BAR_CELLS}x1"
 
 # The catalog (decided 2026-09-29: broad telemetry — player, position, target, auras, cooldowns, bags).
@@ -104,6 +104,13 @@ FIELDS = {
     28: ("ui_sel_h",       0.0,    1.0),
     29: ("ui_sel_enabled", 0.0,    1.0),
     30: ("ui_sel_hover",   0.0,    1.0),
+    # The Mythic+ state (C_ChallengeMode / C_ChatInfo): readable during a keystone, when no chat route
+    # works.  mplus_map is nil outside a run, so it is field id 0 there.
+    31: ("mplus_map",        0.0,    1.0),
+    32: ("mplus_level",      0.0,    1.0),
+    33: ("mplus_deaths",     0.0,    1.0),
+    34: ("mplus_time_lost",  0.0,    1.0),
+    35: ("chat_lockdown",    0.0,    1.0),
 }
 DEFAULT_CATALOG = {fid: name for fid, (name, _o, _s) in FIELDS.items()}
 
@@ -128,7 +135,15 @@ LUA_EXPECTED = {
     # is the point: two geometry sources, one conversion.  The two flags are 1 (enabled, focus frame).
     "ui_sel_x": 320, "ui_sel_y": 485, "ui_sel_w": 128, "ui_sel_h": 21,
     "ui_sel_enabled": 1, "ui_sel_hover": 1,
+    # The Mythic+ state: the stub's default is a running keystone (map 249, level 3, 1 death, 5 s lost,
+    # chat messaging lockdown on).
+    "mplus_map": 249, "mplus_level": 3, "mplus_deaths": 1, "mplus_time_lost": 5, "chat_lockdown": 1,
 }
+# The same stub run as `encoder-selftest.lua norun`: no keystone, so mplus_map (nil) is field id 0 and
+# absent; the other readers answer with zeros and the lockdown flag is 0.
+LUA_EXPECTED_NORUN = dict(
+    {k: v for k, v in LUA_EXPECTED.items() if not k.startswith("mplus_") and k != "chat_lockdown"},
+    mplus_level=0, mplus_deaths=0, mplus_time_lost=0, chat_lockdown=0)
 
 
 def parse_ppm(data: bytes):
@@ -236,7 +251,7 @@ def selftest() -> int:
         fails.append(f"round-trip mismatch: {decoded['fields']}")
     if decoded["sequence"] != 7:
         fails.append(f"sequence mismatch: {decoded['sequence']}")
-    if BAR_BOX != "0,0 36x1":
+    if BAR_BOX != "0,0 41x1":
         fails.append(f"the grim box must stay the constant the addon draws into: {BAR_BOX}")
 
     # the affine conventions: a coordinate comes back in yards (x carries the +17067 bias at 1 yd,
@@ -316,6 +331,17 @@ def selftest() -> int:
                              f"extra={sorted(set(got) - set(LUA_EXPECTED))}")
             if lua_bar["field_count"] != len(FIELDS):
                 fails.append(f"the Lua encoder declared {lua_bar['field_count']} field(s), expected {len(FIELDS)}")
+        norun = subprocess.run([lua, lua_test, "norun"], capture_output=True)
+        if norun.returncode != 0:
+            fails.append("the Lua encoder (no keystone) failed: "
+                         + (norun.stderr.decode(errors="replace").strip() or f"exit {norun.returncode}"))
+        else:
+            got = decode(parse_ppm(norun.stdout)[2])["fields"]
+            if got != LUA_EXPECTED_NORUN:
+                wrong = {k: (want, got[k]) for k, want in LUA_EXPECTED_NORUN.items() if k in got and got[k] != want}
+                fails.append("the Lua encoder's no-keystone bar disagrees: "
+                             f"wrong={wrong} missing={sorted(set(LUA_EXPECTED_NORUN) - set(got))} "
+                             f"extra={sorted(set(got) - set(LUA_EXPECTED_NORUN))}")
 
     for f in fails:
         print("FAIL:", f, file=sys.stderr)

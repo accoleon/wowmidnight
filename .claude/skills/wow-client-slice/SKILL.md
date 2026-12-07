@@ -42,7 +42,7 @@ alone, and a container's client world **presents once**, so `launch` restarts th
 Other ops worth knowing: `launch --no-harness` (parks the WowTestHarness overlay for clean shots),
 `launch --mods Interface` (Burralis custom files: `_retail_/mappings/*.txt` + `_retail_/files/<path>`
 replace Blizzard interface files), `addon install [--from <dir>] [--secure]`, `addon dump` (`/wth dump` +
-`/reload`, prints the JSON), `read [--wait-for field=value]` (decodes the addon's 30x1 state bar),
+`/reload`, prints the JSON), `read [--wait-for field=value]` (decodes the addon's 41x1 state bar),
 `attach <target>` / `detach` (an observer client on another slice's server: `docs/dev-stacks.md` ->
 Cross-slice observer).
 
@@ -107,7 +107,7 @@ deliberately skewed evidence only.
 |---|---|---|
 | `shot` | `grim` (the whole output) | wlr-screencopy; the output *is* the client |
 | `record` | `wf-recorder` | h264 mp4, for motion |
-| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 30x1 bar; `-o` and `-g` do not combine in grim, so no `-o`; PPM is raw RGB so the magic cells catch a channel swap |
+| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 41x1 bar; `-o` and `-g` do not combine in grim, so no `-o`; PPM is raw RGB so the magic cells catch a channel swap |
 | `key`, `type` | `keyinject` inside the container | needs the capability `client-inputd` holds; creates no device |
 | `enter-world` | `key Return` via `keyinject` | `characters.online` is the readiness signal |
 
