@@ -345,6 +345,15 @@ agent waits for the SavedVariables file (the human-in-the-loop dump above).
 `sway` stays the mode for **agent-driven pixel work** (`shot`/`record`); `wayland` is for the human's
 eyes.
 
+`record start` / `record stop` / `record status` capture the client display with `wf-recorder` on the
+GPU's nvenc encoder (`--codec h264|hevc|av1`, 60 fps by default, 12M up to 1080p and 45M above;
+`--encoder software` or a container without nvenc uses libx264, far below real time at 1080p and
+above).  The capture is a mkv while it runs - a mkv stays playable if the recorder is killed - and
+`stop` remuxes it to an mp4 and keeps both in the evidence directory; `record clip --seconds N` is
+the fixed-length libx264 clip.  The client renders at the config's `maxFPS`: `CLIENT_MAXFPS`
+(default 30, set beside `CLIENT_RESOLUTION` when the stack is created) writes `maxFPS` and `maxFPSBk`,
+so a 60 fps recording needs `CLIENT_MAXFPS=60`.
+
 #### Container-local, headless, X-free
 
 Wine renders through `winewayland.drv` into that compositor; there is **no X server anywhere**. The
@@ -543,7 +552,7 @@ this container's own:
 |---|---|
 | client image | ~1 GB |
 | client per slice | 0 new bytes for the tree + prefix (reflinked), a few MB of new state |
-| running client | ≈0.7 CPU, ~5 GB RAM, D3D12 swapchain on the GPU; frame rate pinned to the config's `maxFPS 30` |
+| running client | ≈0.7 CPU, ~5 GB RAM, D3D12 swapchain on the GPU; frame rate pinned to the config's `maxFPS` (`CLIENT_MAXFPS`, default 30) |
 | DB per stack | **1.5 GB of reflinked extents** (0 new bytes until a page is written) — `btrfs filesystem du stacks/active/<name>/mysql` shows it |
 | `data/` | shared read-only (30 GB; nothing writes it at runtime) — `--clone-data` reflinks a private copy if a test needs one |
 | memory | DB pool is `512M` per stack (the live one uses 4G) and the pool is 2–4 bots; four stacks ≈ one live stack's worth |

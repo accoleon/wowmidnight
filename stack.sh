@@ -185,6 +185,7 @@ CLIENT_IMAGE="${CLIENT_IMAGE:-trinitycore/wowclient:local}"
 CLIENT_ACCOUNT_NAME="${CLIENT_ACCOUNT_NAME:-test@test}"        # the auto-login written to login.txt
 CLIENT_ACCOUNT_PASS="${CLIENT_ACCOUNT_PASS:-test}"
 CLIENT_RESOLUTION="${CLIENT_RESOLUTION:-1280x720}"
+CLIENT_MAXFPS="${CLIENT_MAXFPS:-30}"                           # the client's maxFPS and maxFPSBk (Config.wtf); 60 for a 60 fps recording
 CLIENT_ADDONS_SRC="${CLIENT_ADDONS_SRC:-$ROOT/tools/client-testing/addons}"
 
 # log/info/die (and dbq, the shared MySQL call) are ONE definition, shared with client.sh and
@@ -785,7 +786,7 @@ cmd_new() {
         printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$dir/client/_retail_/login.txt"
         log "Configuring the client for this stack"
         local cw="$dir/client/_retail_/WTF/Config.wtf" kv
-        for kv in gxWindow:1 GxMaximize:1 gxResolution:$CLIENT_RESOLUTION maxFPS:30 maxFPSBk:30 \
+        for kv in gxWindow:1 GxMaximize:1 gxResolution:$CLIENT_RESOLUTION maxFPS:$CLIENT_MAXFPS maxFPSBk:$CLIENT_MAXFPS \
                   graphicsQuality:1 RAIDgraphicsQuality:1 Sound_MasterVolume:0 GxApi:D3D12; do
             wtf_set "$cw" "${kv%%:*}" "${kv#*:}"
         done
@@ -832,6 +833,7 @@ HOST_GID=$(id -g)
 CLIENT_UID=$(id -u)
 CLIENT_GID=$(id -g)
 CLIENT_RESOLUTION=$CLIENT_RESOLUTION
+CLIENT_MAXFPS=$CLIENT_MAXFPS
 CLIENT_DIR=./stacks/active/$name/client
 CLIENT_PREFIX_DIR=./stacks/active/$name/client-prefix
 CLIENT_STATE_DIR=./stacks/active/$name/client-state
