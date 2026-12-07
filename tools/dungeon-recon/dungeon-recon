@@ -699,7 +699,7 @@ class FloorFit:
 
 
 def _nearest(x, y, spawns):
-    return min((math.hypot(x - s.x, y - s.y), s) for s in spawns) if spawns else (math.inf, None)
+    return min(((math.hypot(x - s.x, y - s.y), s) for s in spawns), key=lambda t: t[0]) if spawns else (math.inf, None)
 
 
 def fit_floors(floors_by_id, spawns, assignments):

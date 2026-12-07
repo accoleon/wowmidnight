@@ -269,6 +269,14 @@ class ReconTest(unittest.TestCase):
             self.assertEqual((p.spread, p.status, p.zsrc), (0.0, "no_mesh", "no_mesh"))
         self.assertEqual(sorted(p.pack for p in miss), ["g3 (2 of 2)", "g3 (2 of 2)", "g4 (1 of 1)"])
 
+    def test_nearest_equidistant_spawns(self):
+        a, b = dr.Spawn(1, 7, 10.0, 0.0, 5.0, "A"), dr.Spawn(2, 7, 10.0, 0.0, 5.0, "A")
+        self.assertEqual(dr._nearest(0.0, 0.0, [a, b]), (10.0, a))
+        self.assertEqual(dr._nearest(0.0, 0.0, []), (math.inf, None))
+        fits = dr.fit_floors({7: dr.parse_mapper(page([pct(1020, -1980)]))},
+                             [dr.Spawn(1, 7, 1020, -1980, 5.0, "A"), dr.Spawn(2, 7, 1020, -1980, 5.0, "A")], UI)
+        self.assertEqual(fits["500/1"].uimap, 100)
+
     def test_kmeans_and_split(self):
         pts = [(0, 0), (1, 0), (0, 1), (50, 50), (51, 50)]
         got = sorted((round(x), round(y), len(m)) for x, y, m in dr.kmeans(pts, 2))
