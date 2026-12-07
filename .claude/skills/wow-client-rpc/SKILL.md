@@ -128,6 +128,12 @@ expect 'eval return {n=1+UnitHealth("player")}' '$ok' == 0      # the ok flag it
   taint execution even inside the carrier (`*** ForceTaint_Strong ***`), so there is no `seval` verb.
   Every protected action is a reviewed fixed verb.
 - **Not in world, no answer.** Glue screens (login, realm, character list) have no addon channel.
+- **Chat messaging lockdown.** For the whole of a running Mythic+ keystone the client is in chat
+  messaging lockdown: CHAT_MSG_ADDON is not delivered, `SendAddonMessage` returns 11
+  (AddOnMessageLockdown), and a `SendChatMessage` whisper from addon code never reaches the server, so
+  no `.wth` request is answered. Read the run from the pixel bar instead (`./client.sh <slice> read`):
+  `mplus_map` (unavailable when no run), `mplus_level`, `mplus_deaths`, `mplus_time_lost` (seconds) and
+  `chat_lockdown` (1 while locked).
 
 ## Adding a query or an action
 
