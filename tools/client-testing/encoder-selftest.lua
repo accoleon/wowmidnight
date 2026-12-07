@@ -123,12 +123,12 @@ _G.GetLFGMode = function() return nil end
 _G.IsInInstance = function() return false, "none" end
 
 -- The Mythic+ state: `lua encoder-selftest.lua norun` stubs a client with no keystone running (map nil
--- -> field id 0, the others a real 0 where the API answers); the default stub runs map 249 at level 3.
+-- -> field id 0; level and deaths keep the finished run's values, as the client does); the default stub runs map 249 at level 3.
 local NORUN = arg and arg[1] == "norun"
 _G.C_ChallengeMode = {
 	GetActiveChallengeMapID = function() if NORUN then return nil end return 249 end,
-	GetActiveKeystoneInfo = function() if NORUN then return 0, {}, false end return 3, {}, false end,
-	GetDeathCount = function() if NORUN then return 0, 0 end return 1, 5 end,
+	GetActiveKeystoneInfo = function() return 3, {}, false end,
+	GetDeathCount = function() return 1, 5 end,
 }
 _G.C_ChatInfo = { InChatMessagingLockdown = function() return not NORUN end }
 

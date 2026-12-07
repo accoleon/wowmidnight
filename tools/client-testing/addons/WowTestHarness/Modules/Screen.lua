@@ -231,6 +231,10 @@ local function frameSample(name)
 	return UI.sample[name]
 end
 
+local function activeRun()
+	return num(api("C_ChallengeMode.GetActiveChallengeMapID")[1]) ~= nil
+end
+
 Screen.Readers = {
 	health = function() return num(api("UnitHealth", "player")[1]) end,
 	health_max = function() return num(api("UnitHealthMax", "player")[1]) end,
@@ -294,10 +298,12 @@ Screen.Readers = {
 	end,
 	lfg_dungeon_id = function() return num(api("GetPartyLFGID")[1]) end,
 	-- The Mythic+ group: each value is a number or unavailable (nil, secret or absent API -> field id 0).
+	-- The client keeps the last run's keystone level and death count after the run ends, so the three run
+	-- values are unavailable whenever no challenge map is active.
 	mplus_map = function() return num(api("C_ChallengeMode.GetActiveChallengeMapID")[1]) end,
-	mplus_level = function() return num(api("C_ChallengeMode.GetActiveKeystoneInfo")[1]) end,
-	mplus_deaths = function() return num(api("C_ChallengeMode.GetDeathCount")[1]) end,
-	mplus_time_lost = function() return num(api("C_ChallengeMode.GetDeathCount")[2]) end,
+	mplus_level = function() return activeRun() and num(api("C_ChallengeMode.GetActiveKeystoneInfo")[1]) or nil end,
+	mplus_deaths = function() return activeRun() and num(api("C_ChallengeMode.GetDeathCount")[1]) or nil end,
+	mplus_time_lost = function() return activeRun() and num(api("C_ChallengeMode.GetDeathCount")[2]) or nil end,
 	chat_lockdown = function()
 		local v = api("C_ChatInfo.InChatMessagingLockdown")[1]
 		if type(v) ~= "boolean" then return nil end

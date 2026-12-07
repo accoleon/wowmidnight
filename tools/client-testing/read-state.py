@@ -139,11 +139,11 @@ LUA_EXPECTED = {
     # chat messaging lockdown on).
     "mplus_map": 249, "mplus_level": 3, "mplus_deaths": 1, "mplus_time_lost": 5, "chat_lockdown": 1,
 }
-# The same stub run as `encoder-selftest.lua norun`: no keystone, so mplus_map (nil) is field id 0 and
-# absent; the other readers answer with zeros and the lockdown flag is 0.
+# The same stub run as `encoder-selftest.lua norun`: no keystone, so every mplus_* field is id 0 and
+# absent (the stub keeps a finished run's level and deaths, as the client does); the lockdown flag is 0.
 LUA_EXPECTED_NORUN = dict(
     {k: v for k, v in LUA_EXPECTED.items() if not k.startswith("mplus_") and k != "chat_lockdown"},
-    mplus_level=0, mplus_deaths=0, mplus_time_lost=0, chat_lockdown=0)
+    chat_lockdown=0)
 
 
 def parse_ppm(data: bytes):
