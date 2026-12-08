@@ -89,22 +89,34 @@ def test_handles_match_case_insensitive_and_distinct(yu):
     assert not yu.handles_match(None, "@accoleon")
 
 
-def test_token_path_in_temp_home(yu, home):
-    assert yu.token_path("@AccoLeon") == home / ".config/wow-youtube-upload/token-accoleon.json"
+def test_env_path_and_token_key(yu, home, monkeypatch):
+    monkeypatch.delenv("YOUTUBE_ENV", raising=False)
+    assert yu.env_path() == home / ".config/youtube.env"
+    assert yu.token_key("@AccoLeon") == "YOUTUBE_REFRESH_TOKEN_ACCOLEON"
+    assert yu.token_key("kevin-xu.379") == "YOUTUBE_REFRESH_TOKEN_KEVIN_XU_379"
 
 
-def test_write_private_modes(yu, home):
-    p = yu.token_path("@accoleon")
-    yu.write_private(p, "{}")
+def test_write_env_keeps_other_lines_and_mode(yu, home, monkeypatch):
+    monkeypatch.delenv("YOUTUBE_ENV", raising=False)
+    p = yu.env_path()
+    p.parent.mkdir(parents=True)
+    p.write_text("# comment\nYOUTUBE_CLIENT_ID=abc\nOTHER=1\n")
+    yu.write_env({"YOUTUBE_CLIENT_ID": "xyz", "YOUTUBE_REFRESH_TOKEN_ACCOLEON": "r1"})
+    assert p.read_text() == "# comment\nYOUTUBE_CLIENT_ID=xyz\nOTHER=1\nYOUTUBE_REFRESH_TOKEN_ACCOLEON=r1\n"
     assert stat.S_IMODE(p.stat().st_mode) == 0o600
-    assert stat.S_IMODE(p.parent.stat().st_mode) == 0o700
-    yu.write_private(p, '{"a": 1}')
-    assert p.read_text() == '{"a": 1}'
-    assert stat.S_IMODE(p.stat().st_mode) == 0o600
+    assert yu.read_env()["YOUTUBE_REFRESH_TOKEN_ACCOLEON"] == "r1"
 
 
-def test_missing_token_says_run_auth(yu, home):
-    with pytest.raises(yu.ToolError, match="run `youtube-upload auth`"):
+def test_missing_client_says_where(yu, home, monkeypatch):
+    monkeypatch.delenv("YOUTUBE_ENV", raising=False)
+    with pytest.raises(yu.ToolError, match="YOUTUBE_CLIENT_ID"):
+        yu.load_credentials("@accoleon")
+
+
+def test_missing_token_says_run_auth(yu, home, monkeypatch):
+    monkeypatch.delenv("YOUTUBE_ENV", raising=False)
+    yu.write_env({"YOUTUBE_CLIENT_ID": "id", "YOUTUBE_CLIENT_SECRET": "s"})
+    with pytest.raises(yu.ToolError, match="run `youtube-upload auth"):
         yu.load_credentials("@accoleon")
 
 
@@ -284,4 +296,4 @@ def test_videos_lists_uploads_playlist(yu, home):
 def test_main_maps_errors_to_exit_2(yu, home, capsys, monkeypatch):
     monkeypatch.setattr(yu.sys, "argv", ["youtube-upload", "whoami", "--channel", "@accoleon"])
     assert yu.main() == 2
-    assert capsys.readouterr().err.startswith("youtube-upload: no token")
+    assert "youtube.env" in capsys.readouterr().err
