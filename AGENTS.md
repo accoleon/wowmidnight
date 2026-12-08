@@ -36,7 +36,9 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 3. **No live writes from tooling work.** Docs/tools/refactor work never runs `docker compose` against the
    live compose file, writes a live DB, or runs `work.sh integrate|promote` as a side effect.
    `configs/*.conf`, `docker-compose.yml`, `local_sql_fixes/` and a dirty `trinitycore/` are
-   **live-surface**: the main session changes them only with the user's approval; a subagent's Edit/Write to them is refused.
+   **live-surface**: a change reaches live as a committed part of a reviewed head the merge queue lands (the
+   queue restarts live and rolls the change back with a failed watch), or as a main-session edit with the user's
+   approval; a subagent's Edit/Write to the live checkout's copy is refused.
 
 ## Writing guidance
 
