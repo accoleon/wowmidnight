@@ -2000,6 +2000,7 @@ def cmd_verify(args):
     annotate(records)
     for rec in recs:
         if not args.fail:
+            record_runs_from_usage(rec["num"])
             usage_consume(rec["id"])
         say(f"verify: {rec['id']} -> {rec['lifecycle']} ({when}, {runner}{', failed' if args.fail else ''})")
         say_unblocked(rec, records)
@@ -3211,6 +3212,7 @@ def cmd_transit(args):
         die_usage(f"no transit row for {', '.join(f'#{n}' for n in missing)} (begin was never run, or the process died "
                   f"and the item was already put back)")
     stamp = now_ts()
+    delivered = []
     con = open_rw(_root)
     try:
         with con:
@@ -3233,8 +3235,12 @@ def cmd_transit(args):
                 say(f"transit: #{n} {h['lifecycle']} -> {to}")
                 if to == "verifying":
                     say_verifying(n)
+                if args.ok and to in USAGE_FINAL_LIFECYCLES:
+                    delivered.append(n)
     finally:
         con.close()
+    for n in delivered:   # the item left the work: mirror its runs now, no later `record` may come
+        record_runs_from_usage(n)
     refresh_statusline(_root)
     return EXIT_OK
 

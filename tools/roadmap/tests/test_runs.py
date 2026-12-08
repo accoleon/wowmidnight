@@ -117,3 +117,20 @@ def test_record_writes_a_main_row_and_one_agent_row_and_a_repeat_rewrites(master
     rm.record_runs_from_usage(1)
     runs, _ = rm.read_cost_tables(str(root))
     assert next(r for r in runs if r["source"] == "agent:abc")["note"] == rm.AGENT_NOTE_UNATTRIBUTED and len(runs) == 2
+
+
+def test_delivery_and_verify_mirror_the_runs_without_a_later_record(master, root, cli, monkeypatch):
+    """A queue landing ends with `transit end --ok` / `verify`, never a `record`: those write the run rows."""
+    master([rec(1), rec(2)])
+    delta = {"started_at": "2026-01-01T10:00:00Z", "now": "2026-01-01T11:00:00Z", "now_model": "claude-opus-5-5",
+             "segments": [{"started_at": "2026-01-01T10:00:00Z", "ended_at": "2026-01-01T10:30:00Z",
+                           "model": "claude-opus-5-5", "usd": 1.0, "duration_s": 1800, "note": "", "models": []}]}
+    out = {"delta": delta, "agents": {"agents": []}}
+    monkeypatch.setattr(rm, "_usage_tool", lambda verb, *a, **k: SimpleNamespace(returncode=0, stdout=json.dumps(out[verb]), stderr=""))
+    assert cli("transit", "begin", 1, "--to", "promoting", "--pid", 1)[0] == 0
+    assert cli("transit", "end", 1, "--ok")[0] == 0
+    runs, _ = rm.read_cost_tables(str(root))
+    assert [r["num"] for r in runs] == [1]
+    assert cli("verify", 2, "--force")[0] == 0
+    runs, _ = rm.read_cost_tables(str(root))
+    assert sorted(r["num"] for r in runs) == [1, 2]
