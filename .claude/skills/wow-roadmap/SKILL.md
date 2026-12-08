@@ -91,6 +91,10 @@ failed-landing lines.
    `Re-run`; `queue add` on `Approve…`. A head not named `i<N>` names its branch: `--kind slice --branch
    slice/<name>` for a slice, `--branch work/<name>` for an Agent worktree (Claude Code names it, e.g.
    `agent-…`); otherwise the queue looks for `work/i<N>`; a vplan, if the item has one, must pass `roadmap vplan check N`.
+   A slice item that needs a live config change carries it on a companion root-repo branch (default `work/i<N>`,
+   a diff in `configs/` only), reviewed with the slice and queued with it: `queue add N --kind slice --conf-branch
+   [<branch>] --conf-sha <reviewed tip>`; the drainer merges it into main before the promote and reverts it with a
+   failed watch. A repo head that changes `configs/` lands with a live restart and the watch.
    `queue add` refuses (exit 2) when the tip moved or a slice head fails the integration guards. The queue
    daemon (`tools/queue/drain serve`, started by `queue add` on demand, exits when the queue stays empty) lands
    it under the one landing lock - batched promote, bisect on a build failure, retag-and-reset rollback on a
