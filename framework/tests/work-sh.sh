@@ -423,7 +423,7 @@ check "promote --check called no real build" "$(grep -c 'build-trinitycore.sh $'
 check "promote --check called no compose" "$(grep -c 'up -d --force-recreate' "$FIX/calls.log" || true)" "0"
 printf 'wip\n' >> "$PR/trinitycore/src/keep.cpp"
 run wsh "$PR" promote --check
-check "promote --check <dirty tree> -> exit 1" "$RC" "1"
+check "promote --check <dirty tree> -> exit 78 (refused before any live change)" "$RC" "78"
 has   "promote --check names the failed gate" "$ERR" "the promotion checks failed"
 has   "promote --check reports the dirty tree" "$OUT" "uncommitted change"
 git -C "$PR/trinitycore" checkout -q -- src/keep.cpp

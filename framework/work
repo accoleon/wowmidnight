@@ -62,6 +62,15 @@ def die(reason):
     raise WorkError(reason)
 
 
+# `work promote` exits with this code when the promotion guards refuse, before the image is rebuilt or any live
+# container is touched: the queue drainer reads it as "live is untouched" (no restart, no hold).
+EXIT_PROMOTE_REFUSED = 78
+
+
+class PromoteRefused(WorkError):
+    pass
+
+
 def log(message):
     print(f"\n=== {message} ===")
 
@@ -599,13 +608,13 @@ def _promote_locked(args):
 
     log("Promotion guards (the live stack is the only one that publishes ports)")
     if not promote_gate():
-        die("the promotion checks failed - fix what the report above names, then retry")
+        raise PromoteRefused("the promotion checks failed - fix what the report above names, then retry")
     if check:
         info("--check: nothing rebuilt")
         return
     # Mutable-condition recheck, immediately before the write operations.
     if not promote_gate("--quiet"):
-        die("the promotion checks changed since the report above - fix what it names, then retry")
+        raise PromoteRefused("the promotion checks changed since the report above - fix what it names, then retry")
 
     if no_build:
         log("Keeping the image the caller built (--no-build)")
@@ -809,6 +818,9 @@ def entry():
         if not READINESS_GATE.is_file():
             die(f"missing {READINESS_GATE} (the shared readiness gate)")
         cli()
+    except PromoteRefused as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        sys.exit(EXIT_PROMOTE_REFUSED)
     except WorkError as exc:
         sys.stderr.write(f"error: {exc}\n")
         sys.exit(1)
