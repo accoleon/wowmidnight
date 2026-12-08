@@ -43,6 +43,7 @@ const log = [
 const r = H.scanLog(log, allow);
 check("scan counts", [r.scanned, r.levelled, r.allowed], [7, 6, 2]);
 check("scan offenders", r.offenders, ["ERROR Something new broke", "WARN  another new one"]);
+check("a saved respawn row of a deleted spawn is allowed", H.scanLog("ERROR Loading saved respawn time of 1765000000 for spawnid (0,12345) - spawn does not exist, ignoring\nERROR Loading saved respawn time of 1 for spawnid (2,3) - invalid spawn type, ignoring", allow).offenders, ["ERROR Loading saved respawn time of 1 for spawnid (2,3) - invalid spawn type, ignoring"]);
 check("no prefix => nothing levelled", H.scanLog("Could not load MMAP x\nBot a", allow).levelled, 0);
 check("comments/blank ignored", H.parseAllowlist("# c\n\n  \nfoo\n").length, 1);
 let threw = false; try { H.parseAllowlist("(\n"); } catch { threw = true; }

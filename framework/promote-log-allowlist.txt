@@ -66,3 +66,7 @@ Client tried to call not implemented method [A-Za-z]+\.[A-Za-z]+\(
 # only effect is TRIGGER_MISSILE to 375831, which the 12.x client data does not carry; the frogs' gossip hello gives
 # the credit, so the missing missile changes nothing a player or bot needs.
 ^Spell::EffectTriggerMissileSpell spell 375855 tried to trigger unknown spell 375831\.$
+# Map.cpp LoadRespawnTimes: a saved respawn row (characters.respawn) whose
+# spawn a migration deleted; the core ignores the row (no spawn, no respawn timer) and keeps it, so the line repeats at
+# every boot until the row is cleared. Only the creature (0) and gameobject (1) types are allowed.
+^Loading saved respawn time of [0-9]+ for spawnid \([01],[0-9]+\) - spawn does not exist, ignoring$
