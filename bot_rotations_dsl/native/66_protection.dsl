@@ -10,6 +10,10 @@ out_of_melee_rotation 1
 include _shared/recovery.dsl
 include _shared/leaving_paladin.dsl
 
+# 1. Devotion Aura 465 stays up in and out of combat: the paladin aura is a permanent self-buff that a
+#    death or a cancelled aura removes, and nothing else in this rotation recasts it.
+when knows(465) and ready(465) and not has_aura(465) -> cast 465 self
+
 # 2. Taunts: own target, off target (Hand of Reckoning 62124 is the class taunt).
 when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted

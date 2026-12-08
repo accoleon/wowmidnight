@@ -11,6 +11,10 @@ posture melee
 include _shared/recovery.dsl
 include _shared/leaving_paladin.dsl
 
+# 1. Devotion Aura 465 stays up in and out of combat: the paladin aura is a permanent self-buff that a
+#    death or a cancelled aura removes, and nothing else in this rotation recasts it.
+when knows(465) and ready(465) and not has_aura(465) -> cast 465 self
+
 # step 0: 96231 Rebuke
 # Roadmap item 269: the peel. The engine's class-taunt switch is gone - this is the tank's own
 # taunt spell, *discovered* from the class's ability data (the DSL token `taunt`) rather
