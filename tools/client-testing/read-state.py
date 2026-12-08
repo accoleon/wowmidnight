@@ -172,6 +172,12 @@ def parse_ppm(data: bytes):
     return width, height, pixels
 
 
+def magic_ok(pixels: bytes) -> bool:
+    """True when the first cells of a capture are the three magic triples."""
+    cells = [tuple(pixels[i:i + 3]) for i in range(0, min(len(pixels), len(MAGIC) * 3), 3)]
+    return cells == list(MAGIC)
+
+
 def decode(pixels: bytes, catalog: dict | None = None):
     """Decode a validated bar -> dict; raises ValueError with the reason otherwise."""
     cells = [(pixels[i], pixels[i + 1], pixels[i + 2]) for i in range(0, len(pixels) - 2, 3)]
@@ -282,6 +288,13 @@ def selftest() -> int:
         if "R and B look swapped - check the capture path, not the addon" not in str(e):
             fails.append(f"channel swap wording lost: {e}")
 
+    # the magic check the pointer recovery uses: an intact bar passes, a black cursor over cell 0 does not
+    good = parse_ppm(ppm(build_bar(fields)))[2]
+    if not magic_ok(good):
+        fails.append("magic_ok rejected an intact bar")
+    if magic_ok(b"\x00\x00\x00" + good[3:]):
+        fails.append("magic_ok accepted a covered magic cell")
+
     # a torn/partial paint must fail the checksum rather than return a wrong value
     try:
         decode(parse_ppm(ppm(build_bar(fields, break_checksum=True)))[2])
@@ -360,6 +373,16 @@ def main() -> int:
         return 0
     data = b""
     catalog = None
+    if "--check-magic" in argv:
+        # exit 0 when the capture's magic cells are intact, 1 when they are not (the bar is covered, or
+        # the client is mid-repaint), 2 when the input is not a PPM at all.  client.sh uses it to decide
+        # whether the pointer sits on the bar.
+        try:
+            with open(argv[argv.index("--from") + 1], "rb") as fh:
+                _, _, pixels = parse_ppm(fh.read())
+        except (OSError, ValueError, IndexError):
+            return 2
+        return 0 if magic_ok(pixels) else 1
     if "--from" in argv:
         with open(argv[argv.index("--from") + 1], "rb") as fh:
             data = fh.read()

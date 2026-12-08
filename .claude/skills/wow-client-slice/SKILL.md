@@ -109,7 +109,7 @@ deliberately skewed evidence only.
 |---|---|---|
 | `shot` | `grim` (the whole output) | wlr-screencopy; the output *is* the client |
 | `record` | `wf-recorder` | `record start`/`stop`/`status`: an open-ended nvenc recording (mkv while running, remuxed to mp4 on stop, both kept; 60 fps, 12M up to 1080p and 45M above; set `CLIENT_MAXFPS=60` for a 60 fps client); `record clip --seconds N`: a fixed-length libx264 mp4 |
-| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 41x1 bar; `-o` and `-g` do not combine in grim, so no `-o`; PPM is raw RGB so the magic cells catch a channel swap |
+| `read` | `grim -g "$(read-state.py --box)" -t ppm` | only the addon's 41x1 bar; `-o` and `-g` do not combine in grim, so no `-o`; PPM is raw RGB so the magic cells catch a channel swap; a pointer parked over the bar (0,0 after `launch`) covers them, so `read` then moves the pointer to the client-area centre once and re-captures |
 | `key`, `type` | `keyinject` inside the container | needs the capability `client-inputd` holds; creates no device |
 | `enter-world` | `key Return` via `keyinject` | `characters.online` is the readiness signal |
 

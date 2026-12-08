@@ -479,6 +479,11 @@ crops only that box and decodes it:
     grim -g "$(python3 tools/client-testing/read-state.py --box)" -t ppm - \
         | python3 tools/client-testing/read-state.py     # the same loop by hand
 
+The game draws its own mouse cursor into its surface and `grim` captures without the compositor cursor, so
+a pointer parked over the bar (at 0,0 right after `launch`) covers the magic cells. When they are not
+intact, `read` warps the seat pointer once to the client-area centre, re-captures and prints one info
+line; a pointer that leaves the magic cells intact is never moved.
+
 Why a bar and not a screenshot: `grim` copies 41x1 pixels (a region capture - no PNG encoder, no
 `docker cp` of a frame), PPM is a header plus raw RGB so there is **no channel-order ambiguity**, and
 the magic cells make the read *self-checking* - a channel swap, a scaled bar or a torn paint is

@@ -288,6 +288,30 @@ bar_capture() { # bar_capture <decoder> <out.ppm>
     docker cp "$CONTAINER:/tmp/bar.ppm" "$out" >/dev/null 2>&1
 }
 
+# The game draws its own mouse cursor into its surface, and grim captures without the compositor
+# cursor, so a pointer parked over the bar (0,0 right after `launch`) blacks out its cells.  When the
+# capture's magic cells are not intact, the seat pointer is warped to the client-area centre - far
+# from the bar at the top-left - at most once per `read` invocation (BAR_POINTER_MOVED), the bar is
+# re-captured for up to ~1 s while the game repaints, and one info line names the move.  A pointer a
+# test placed elsewhere is never touched while the magic cells decode; a failed warp (no sway seat)
+# leaves the original capture and its decode error.
+BAR_POINTER_MOVED=0
+bar_clear_pointer() { # bar_clear_pointer <decoder> <out.ppm> - 0 when the magic cells are intact afterwards
+    local decoder="$1" out="$2" px py n
+    python3 "$decoder" --from "$out" --check-magic >/dev/null 2>&1 && return 0
+    [ "$BAR_POINTER_MOVED" = 0 ] || return 1
+    BAR_POINTER_MOVED=1
+    px=$(( ${RES%x*} / 2 )); py=$(( ${RES#*x} / 2 ))
+    sway_cx "swaymsg seat - cursor set $px $py" >/dev/null 2>&1 || return 1
+    info "moved the pointer to $px,$py because the bar's magic cells were covered (a cursor parked on the bar)"
+    for n in 1 2 3 4 5; do
+        sleep 0.2
+        bar_capture "$decoder" "$out" || return 1
+        python3 "$decoder" --from "$out" --check-magic >/dev/null 2>&1 && return 0
+    done
+    return 1
+}
+
 # Numeric compare of one decoded value against the value `--wait-for NAME=VALUE` asked for: the
 # decoder writes the JSON's own number type (4321, 37.0), the argument is always a string.  Exit 0 on
 # a match, 1 when the name is absent or different, 2 when the input was not a decode at all (an empty
@@ -1548,7 +1572,8 @@ read)
     # The pixel bridge's reader (roadmap item 243): capture ONLY the addon's state bar - one row of
     # one-pixel cells at the client window's top-left - and decode it into JSON, through the shared
     # `bar_capture` above.  The same geometry gate `shot` uses applies, because a decorated window
-    # shifts the bar down by the caption's height.
+    # shifts the bar down by the caption's height.  A pointer parked over the bar (0,0 after `launch`)
+    # covers its magic cells; `read` then moves the pointer to the client-area centre once and re-captures.
     #
     # `--wait-for NAME=VALUE` re-captures until that field decodes to the value (numeric compare, so
     # the JSON's own number type is fine) and prints the final decode - the driver's replacement for a
@@ -1573,6 +1598,7 @@ read)
     if [ -z "$want" ]; then
         bar_capture "$decoder" "$out" \
             || die "no /tmp/bar.ppm in the container - the capture failed (is the client in world?)"
+        bar_clear_pointer "$decoder" "$out" || true
         if [ "$raw" = 1 ]; then
             printf '%s\n' "$out"
         else
@@ -1584,7 +1610,7 @@ read)
         i=0; last=''
         while :; do
             # a failed capture is a decode-less tick, not an error: the client may be mid-`/reload`
-            bar_capture "$decoder" "$out" || true
+            bar_capture "$decoder" "$out" && { bar_clear_pointer "$decoder" "$out" || true; }
             last="$(python3 "$decoder" --from "$out" 2>/dev/null || true)"
             if printf '%s' "$last" | bar_json_matches "$name" "$val"; then
                 printf '%s\n' "$last"
