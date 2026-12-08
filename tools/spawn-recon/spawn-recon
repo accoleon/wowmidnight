@@ -17,7 +17,6 @@ The parsers, the log analysis, the spec merge and the SQL rendering are standard
 websockets and wowdb2 are imported lazily so tools/tests/spawn-recon.py runs offline.
 """
 
-import base64
 import csv
 import gzip
 import hashlib
@@ -29,14 +28,12 @@ import os
 import re
 import subprocess
 import sys
-import time
-import urllib.error
-import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "lib"))
 import pageload  # noqa: E402  (the shared page loader; its browser is lazy)
+import wcl as _wcl  # noqa: E402  (the shared Warcraft Logs client)
 
 
 def main_checkout():
@@ -55,19 +52,16 @@ DB2_DIR = SHARED / "data" / "dbc" / "enUS"
 RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or MAIN.parent / "wowmidnight-runtime")
 WCL_CACHE = RUNTIME_ROOT / "cache" / "warcraftlogs"
 WOWHEAD_CACHE = RUNTIME_ROOT / "cache" / "wowhead"   # shared with dungeon-recon / spawn-scout: npc/<id>.html.gz
-WCL_ENV = Path(os.environ.get("WCL_ENV") or Path.home() / ".config" / "wcl.env")
-WCL_TOKEN_URL = "https://www.warcraftlogs.com/oauth/token"
-WCL_API_URL = "https://www.warcraftlogs.com/api/v2/client"
+WCL_ENV = _wcl.WCL_ENV
+WCL_TOKEN_URL = _wcl.WCL_TOKEN_URL
+WCL_API_URL = _wcl.WCL_API_URL
 
-# Warcraft Logs fight.difficulty for a 5-player dungeon. 10 (Mythic+) is what the API returns for keystone runs;
-# the others follow the game's DifficultyID (1 Normal, 2 Heroic, 23 Mythic; 8 is the game's keystone id).
-WCL_DIFFICULTY = {"normal": (1,), "heroic": (2,), "mythic": (23,), "mythic+": (10, 8)}
 # smart_scripts.Difficulties for the rows drafted from a difficulty's numbers
 GAME_DIFFICULTY = {"normal": "1", "heroic": "2", "mythic": "23", "mythic+": "8"}
-# A raid: Warcraft Logs' fight.difficulty (1 LFR, 3 Normal, 4 Heroic, 5 Mythic) and the game's DifficultyID
-# (17 / 14 / 15 / 16) for smart_scripts.Difficulties.
-WCL_RAID_DIFFICULTY = {"lfr": (1,), "normal": (3,), "heroic": (4,), "mythic": (5,)}
+# A raid: the game's DifficultyID (17 / 14 / 15 / 16) for smart_scripts.Difficulties.
 GAME_RAID_DIFFICULTY = {"lfr": "17", "normal": "14", "heroic": "15", "mythic": "16"}
+WCL_DIFFICULTY = _wcl.WCL_DIFFICULTY
+WCL_RAID_DIFFICULTY = _wcl.WCL_RAID_DIFFICULTY
 DIFFICULTY_CHOICES = ("lfr", "normal", "heroic", "mythic", "mythic+")
 DIFFICULTY_NAMES = {1: "Normal", 2: "Heroic", 3: "10 Normal", 4: "25 Normal", 5: "10 Heroic", 6: "25 Heroic",
                     7: "LFR (old)", 8: "Mythic+", 14: "Normal", 15: "Heroic", 16: "Mythic", 17: "LFR", 23: "Mythic"}
@@ -75,11 +69,7 @@ DIFFICULTY_NAMES = {1: "Normal", 2: "Heroic", 3: "10 Normal", 4: "25 Normal", 5:
 
 def wcl_difficulty(raid, difficulty):
     """Warcraft Logs fight.difficulty codes for a difficulty name, by instance type."""
-    table = WCL_RAID_DIFFICULTY if raid else WCL_DIFFICULTY
-    if difficulty not in table:
-        raise ReconError("difficulty %s does not exist for a %s (one of %s)" % (
-            difficulty, "raid" if raid else "dungeon", ", ".join(sorted(table))))
-    return table[difficulty]
+    return _wcl.wcl_difficulty(raid, difficulty, ReconError)
 
 
 def game_difficulty(raid, difficulty):
@@ -1335,95 +1325,22 @@ def gap(creature, world):
 # Warcraft Logs: client, cache, queries
 # ---------------------------------------------------------------------------
 
-WCL_PACE = 0.5  # s between live requests
-RATE_SQL = "{ rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn } }"
+WCL_PACE = _wcl.WCL_PACE  # s between live requests
+RATE_SQL = _wcl.RATE_SQL
 
 
 def read_wcl_env(path):
     """{WCL_ID, WCL_SECRET} from a KEY=VALUE file. The values are never printed or written anywhere."""
-    env = {}
-    p = Path(path)
-    if not p.exists():
-        raise ReconError("no Warcraft Logs credentials file %s (WCL_ID / WCL_SECRET)" % p)
-    for line in p.read_text().splitlines():
-        line = line.strip()
-        if "=" in line and not line.startswith("#"):
-            k, v = line.split("=", 1)
-            env[k.strip().removeprefix("export ").strip()] = v.strip().strip("'\"")
-    if not env.get("WCL_ID") or not env.get("WCL_SECRET"):
-        raise ReconError("%s lacks WCL_ID or WCL_SECRET" % p)
-    return env
+    return _wcl.read_wcl_env(path, ReconError)
 
 
-class Wcl:
-    """GraphQL with a response cache keyed by the query text (sha256). `transport(url, body, headers)` is
-    replaceable for a test; the default is urllib."""
+class Wcl(_wcl.Wcl):
+    """The shared client (tools/lib/wcl.py) raising ReconError and pacing by this module's WCL_PACE."""
 
-    def __init__(self, cache, offline=False, refresh=False, env_file=WCL_ENV, transport=None):
-        self.cache, self.offline, self.refresh, self.env_file = Path(cache), offline, refresh, env_file
-        self.transport = transport or _urllib_transport
-        self.token = None
-        self.live = 0
-        self.cached = 0
-        self._last = 0.0
+    error = ReconError
 
-    def path(self, query):
-        return self.cache / ("%s.json.gz" % hashlib.sha256(query.encode()).hexdigest()[:40])
-
-    def query(self, query, cache=True, refresh=None):
-        p = self.path(query)
-        if cache and p.exists() and not (self.refresh if refresh is None else refresh):
-            self.cached += 1
-            return json.loads(gzip.decompress(p.read_bytes()))["data"]
-        if self.offline:
-            raise ReconError("--offline: a Warcraft Logs query is not cached (%s)" % p.name)
-        data = self._post(query)
-        if cache:
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_bytes(gzip.compress(json.dumps({"query": query, "fetched": int(time.time()), "data": data})
-                                        .encode()))
-        return data
-
-    def _auth(self):
-        if self.token is None:
-            env = read_wcl_env(self.env_file)
-            basic = base64.b64encode(("%s:%s" % (env["WCL_ID"], env["WCL_SECRET"])).encode()).decode()
-            body = self.transport(WCL_TOKEN_URL, b"grant_type=client_credentials",
-                                  {"Authorization": "Basic " + basic,
-                                   "Content-Type": "application/x-www-form-urlencoded"})
-            self.token = body.get("access_token")
-            if not self.token:
-                raise ReconError("warcraftlogs: no access token in the OAuth reply")
-        return self.token
-
-    def _post(self, query):
-        wait = self._last + WCL_PACE - time.monotonic()
-        if wait > 0:
-            time.sleep(wait)
-        self._last = time.monotonic()
-        body = self.transport(WCL_API_URL, json.dumps({"query": query}).encode(),
-                              {"Authorization": "Bearer " + self._auth(), "Content-Type": "application/json"})
-        self.live += 1
-        if body.get("errors"):
-            raise ReconError("warcraftlogs: %s" % "; ".join(e.get("message", "?") for e in body["errors"])[:400])
-        return body["data"]
-
-    def rate(self):
-        """{limitPerHour, pointsSpentThisHour, pointsResetIn} (live, uncached) or None offline."""
-        if self.offline:
-            return None
-        return self._post(RATE_SQL)["rateLimitData"]
-
-
-def _urllib_transport(url, body, headers):
-    req = urllib.request.Request(url, data=body, headers=headers)
-    try:
-        with urllib.request.urlopen(req, timeout=60) as resp:
-            return json.load(resp)
-    except urllib.error.HTTPError as e:
-        raise ReconError("warcraftlogs: HTTP %d from %s" % (e.code, url.split("/")[2]))
-    except urllib.error.URLError as e:
-        raise ReconError("warcraftlogs unreachable (%s)" % e.reason)
+    def pace(self):
+        return WCL_PACE
 
 
 def wcl_dungeon_encounter(wcl, name):
