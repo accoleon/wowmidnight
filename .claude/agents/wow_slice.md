@@ -156,6 +156,12 @@ clock. Read the code path the task names, fix it, then run the task's check to s
    - **Acceptance checks go in one file**, `docs/evidence/<set>/<name>.check`, run with `observe <slice>
      check [--since-boot] <file>` (lines `db [database] "<SELECT>" <op> <v>` or `log [Log.log] "<re>" <op>
      <n>`; ops `== != < <= > >= ~=`): one PASS/FAIL table, re-run after every fix; the file is the evidence.
+   - **A boss fight is measured with the encounter report**: `tools/telemetry/telemetry <slice> encounters`
+     lists the pulls; `telemetry <slice> encounter <id> --wcl` prints each player's spec, DPS/HPS, active
+     time, per-spell breakdown and deaths beside the Warcraft Logs median of the same encounter and
+     difficulty. The run commits that output (and its `--json`) per pull under `docs/evidence/<set>/` and
+     reports the kill time and each bot's rate against its spec median (`vs_ref`). A hand-written query over
+     `Combat.damage.done` events does not stand in for it.
    - Prefer live evidence (log lines, console output, screenshots) over DB rows, and ask `logs` for exactly
      the marker and line count you need rather than dumping a stream.
 3. Commit inside the worktree - the curated evidence; raw windows go to the evidence archive (above):

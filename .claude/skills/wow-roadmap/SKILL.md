@@ -82,6 +82,8 @@ failed-landing lines.
    real character or bot can be in, or a test started from another run's leftover state, is a staging defect,
    not a code result); the cited lines exist in the slice's raw logs; the result moves the item's Done-when, checked against something the change did not
    compute (a DB2 row, the saved zone, the source addon's answer, the previous run's baseline).
+   A run that fights a boss is checked against its encounter report (`telemetry <slice> encounter <id>
+   --wcl`): the kill time and each spec's rate against the Warcraft Logs median.
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
    and committed on the slice branch in this session, and the new tip is reviewed.
