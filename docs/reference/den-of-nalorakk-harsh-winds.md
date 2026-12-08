@@ -60,7 +60,7 @@ is marked **observed** (video + time `m:ss`) or **inferred**.
 | spell | facts |
 |---|---|
 | 1252825 Harsh Winds | instant, duration index 21 (infinite): eff 0 periodic damage every 1000 ms (base points 3 on DifficultyID 2/8/23, 2 on DifficultyID 1); eff 1 aura 336 (mount restrictions); eff 2 aura 260 screen effect 1934. No movement-force or knockback effect: the push is a movement force the server sends separately. |
-| 1233904 Sheltered | aura 4 (dummy), infinite, target 25. **Inferred:** applied by a shelter areatrigger on the snowless patches and checked by the wind before it applies 1252825. |
+| 1233904 Sheltered | aura 4 (dummy), infinite, target 25. **Inferred:** applied by a shelter areatrigger on the shelter patches and checked by the wind before it applies 1252825. |
 | 1309947 Harsh Winter | aura 395 (areatrigger) -> 44242, 7-day channel; scripted as `at_den_of_nalorakk_harsh_winter` (10 yd, 1309951 + 1309964). |
 
 - The emote *"[Harsh Winds] begin to form."* has **no broadcast_text row** in the live hotfixes DB (searched by text
@@ -68,36 +68,48 @@ is marked **observed** (video + time `m:ss`) or **inferred**.
 - The Winter Squall 250478 is spawned once at (4519.3,-5300.5,72.9); its SmartAI only casts Harsh Winter on aggro.
 - The gauntlet packs (241869, 241872, 241874, 241876, 241911) are spawned from (4260,-5670) to (4556,-5394): the
   path runs from south-east to north-west (x rises, y rises) and ends at the Squall.
-- Nothing in the server code or data casts Harsh Winds 1252825 or Sheltered 1233904.
+- `instance_den_of_nalorakk.cpp` applies Harsh Winds 1252825 and Sheltered 1233904 by each player's position.
+- **The wind's streaks and sound** come from Wind Visual 1233875: SpellXSpellVisual 470024 -> SpellVisual 161413,
+  whose only SpellVisualEvent (504133) plays kit 231116 (six ModelAttach of `10xp_wind_10.m2` and SoundKit 319129)
+  from AreaTriggerStart to AreaTriggerEnd. The visual plays on an areatrigger that names 1233875 as its
+  SpellForVisuals; a cast of 1233875 and SMSG_PLAY_SPELL_VISUAL 161413 show nothing. Harsh Winds' own ScreenEffect
+  1934 ("World - Area Denial - Generic Wind - Speed Low") gives only a tint and the frostbite aura model
+  (SpellVisual 168010, kit 241896) on an unsheltered player.
 
-## Shelter positions (client ground textures)
+## Shelter positions (client ground textures and doodads)
 
-The shelters are the dirt patches the snow does not cover. They come from the client terrain, read from the
-CASC copy in `./client` with TrinityCore's vendored CascLib: the map-2825 WDT (FileDataID 6184659) `MAID` chunk
-names each tile's minimap and `tex0` files; the gauntlet lies on tiles row 23-24, column 41-42 (`tex0` 6186984,
-6186989, 6187044, 6187049). In each `MCNK` the `MCLY` layers and `MCAL` alpha maps (64x64 per chunk, 0.52 yd per
-pixel; layer weight = its alpha, base layer = 1 - the sum) give the dominant texture per pixel. Snow is
-1589955, 1594664, 1595538; ice 4183853, 4183856; dirt and leaves 5888025, 3893153, 5869897. The minimap tiles
-(512 px per tile) show the same patches in brown.
+The shelters are the bright brown leaf-and-dirt patches with boulders or ice blocks on them or at their rim. They
+come from the client terrain, read from the CASC copy in `./client` with TrinityCore's vendored CascLib: the map-2825
+WDT (FileDataID 6184659) `MAID` chunk names each tile's minimap, `tex0` and `obj0` files; the gauntlet lies on tiles
+row 23-24, column 41-42 (`tex0` 6186984, 6186989, 6187044, 6187049). In each `MCNK` the `MCLY` layers and `MCAL`
+alpha maps (64x64 per chunk, 0.52 yd per pixel; layer weight = its alpha, base layer = 1 - the sum) give the dominant
+texture per pixel. Snow is 1589955, 1594664, 1595538; ice 4183853, 4183856. Two ground textures are not snow:
 
-Dirt patches enclosed by snow, in path order from the dream edge to The Winter Squall (centre, extent, area):
+- **12zam_grass03 (5888025)**: the bright brown leaf-and-dirt patches at the sides of the route. Each has boulders
+  (the unk_exp11_59134xx models) within 0-3.7 yd, or 8dru_icechunk models / 10du_infinitedungeon_ice WMOs within
+  0.8-4 yd, in the `obj0` `MDDF`/`MODF` placements. These are the shelters.
+- **12zam_dirt02 (5869897)**: the dark dirt strips along the middle of the route, with no rocks. Open ground: the
+  wind reaches a player standing on them.
 
-| # | centre (x, y) | x range | y range | area yd² | nearby spawns |
-|---|---|---|---|---|---|
-| 1 | (4423.2, -5575.0) | 4416..4430 | -5583..-5566 | 174 | Terra Rumblers (4422,-5578), (4431,-5574) |
-| 2 | (4423.5, -5506.0) | 4413..4434 | -5516..-5496 | 273 | Frigid Maulers (4408,-5531), (4432,-5512) |
-| 3 | (4454.9, -5521.2) + (4463.7, -5520.0) | 4447..4466 | -5529..-5514 | 73 | Avatar of Determination (4449.6,-5498) |
-| 4 | (4515.6, -5523.6) | 4486..4544 | -5549..-5488 | 1367 | Frigid Maulers (4497,-5535), (4506,-5541); Frostfangs |
-| 5 | (4456.9, -5457.3) | 4449..4465 | -5465..-5449 | 190 | Glacial Revenant (4461,-5456), Frostfangs |
-| 6 | (4476.3, -5501.1) | 4469..4482 | -5510..-5491 | 64 | Terra Rumbler (4490,-5474) |
-| 7 | (4487.3, -5435.2) and (4484.3, -5480.5) | 4481..4491 | -5490..-5417 | 159 | a narrow strip along a ridge |
-| 8 | (4468.3, -5393.6) and (4488.0, -5393.8) | 4463..4491 | -5406..-5382 | 163 | Frigid Mauler (4479.8,-5427.5), Glacial Revenant (4496.1,-5383.2) |
-| 9 | (4504.2, -5346.6) and (4488.4, -5344.2) | 4485..4509 | -5363..-5335 | 124 | Avatar of Determination (4508.4,-5329.7) |
-| 10 | (4540.1, -5374.4) | 4521..4556 | -5382..-5368 | 336 | Frostfangs (4547-4556,-5380..-5394), beside the ice pool |
+10hgl_browngrass01 (3893153) does not appear in this stretch. Overhead client shots of every kept and dropped patch
+confirm the split.
 
-The Winter Squall stands at (4519.3,-5300.5), north of patch 9. The patches match A's fights: the first wind's
-Frigid Mauler pack (4432,-5512) stands in patch 2, and the Avatar of Determination fights (12:10-13:51) are at
-patches 3 and 9. **Inferred:** retail applies Sheltered 1233904 by areatriggers on these patches; their exact
+Shelters in path order from the dream edge to The Winter Squall (each fitted with axis-aligned ellipses of equal
+area; `ShelterPatches` in `instance_den_of_nalorakk.cpp` holds the same ellipses):
+
+| # | ellipses (centre x, y; radius x, y) | area yd² | rock or ice at the rim | nearby spawns |
+|---|---|---|---|---|
+| 1 | (4423.1,-5575.2; 6.3,5.2) | 103 | boulder 5913412 | Terra Rumblers (4422,-5578), (4431,-5574) |
+| 2 | (4402.7,-5531.5; 4.1,4.4) | 57 | boulders 5913409, 5913412, 5913417 | Frigid Mauler (4408,-5531) |
+| 3 | (4423.1,-5506.5; 9.4,9.2) | 273 | boulders 5913409, 5913411, 5913417; icechunk c02 | Frigid Mauler (4432,-5512) |
+| 4 | (4517.7,-5538.7; 11.7,9.0), (4499.0,-5533.3; 10.4,14.8), (4523.4,-5498.2; 9.6,9.2), (4533.6,-5515.9; 7.1,12.1) | 1359 | boulders on the ring; its centre is snow | Frigid Maulers (4497,-5535), (4506,-5541); Frostfangs |
+| 5 | (4456.5,-5457.8; 8.3,7.3) | 190 | boulders 5913408, 5913409, 5913417 | Glacial Revenant (4461,-5456), Frostfangs |
+| 6 | (4467.9,-5394.1; 5.3,4.9) | 83 | icechunk a01, c01, c03 | Frigid Mauler (4479.8,-5427.5) |
+| 7 | (4488.1,-5344.6; 3.6,3.5) | 39 | icechunk b02; ice02/ice03 WMOs | Avatar of Determination (4508.4,-5329.7) |
+| 8 | (4539.8,-5375.1; 16.9,6.5) | 346 | icechunk a01, b01, b02, c02 | Frostfangs (4547-4556,-5380..-5394), beside the ice pool |
+
+The Winter Squall stands at (4519.3,-5300.5), north of shelter 7. The first wind's Frigid Mauler pack (4432,-5512) in
+A stands on shelter 3. **Inferred:** retail applies Sheltered 1233904 by areatriggers on these patches; their exact
 retail shapes are not known, so the outlines above are the closest source.
 
 ## Open questions
