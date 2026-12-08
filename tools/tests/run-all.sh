@@ -61,6 +61,7 @@ SH_ALL=(
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
+    tools/youtube-upload/tests/selftest.sh
     # The boss-event compiler's fixtures + oracle rows read from the real scripts tree (pytest-skips when
     # the tree is absent), ~2.5 s, so full tier only (item 1047).
     tools/boss-event-compiler/tests/selftest.sh
@@ -208,6 +209,7 @@ SH_FAST=(
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
+    tools/youtube-upload/tests/selftest.sh
     tools/stack/tests/rm-guard.sh
     tools/stack/tests/run-alive.sh
     tools/stack/tests/new-base.sh

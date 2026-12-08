@@ -1301,9 +1301,9 @@ record)
         [ -z "$out" ] || printf '%s  (%s)\n' "$out" "$(du -h "$out" | cut -f1)"
         printf '%s  (%s)\n' "$outmkv" "$(du -h "$outmkv" | cut -f1)"
         if command -v ffprobe >/dev/null 2>&1; then
-            printf 'ffprobe: %s\n' "$(ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames:format=duration -of csv=p=0 "$show" 2>&1 | tr '\n' ' ')"
+            printf 'ffprobe: %s\n' "$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets:format=duration -of csv=p=0 "$show" 2>&1 | tr '\n' ' ')"
         else
-            printf 'ffprobe: %s\n' "$(cx 'ffprobe -v error -count_frames -select_streams v:0 -show_entries stream=nb_read_frames:format=duration -of csv=p=0 /tmp/rec.mkv' 2>&1 | tr '\n' ' ')"
+            printf 'ffprobe: %s\n' "$(cx 'ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets:format=duration -of csv=p=0 /tmp/rec.mkv' 2>&1 | tr '\n' ' ')"
         fi
         ;;
     status)

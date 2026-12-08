@@ -1,0 +1,432 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = [
+#   "click>=8.1,<9",
+#   "google-api-python-client>=2.100,<3",
+#   "google-auth>=2.20,<3",
+#   "google-auth-oauthlib>=1.2,<2",
+# ]
+# ///
+"""Upload videos to the user's YouTube channel through the official YouTube Data API v3."""
+
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+import click
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from google_auth_oauthlib.flow import InstalledAppFlow
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+from googleapiclient.http import MediaFileUpload
+
+SCOPES = [
+    "https://www.googleapis.com/auth/youtube.upload",
+    "https://www.googleapis.com/auth/youtube.readonly",
+]
+CHUNK_SIZE = 64 * 1024 * 1024
+POLL_INTERVAL = 10
+POLL_CAP = 20 * 60
+TITLE_MAX = 100
+DESCRIPTION_MAX_BYTES = 5000
+TAGS_MAX_CHARS = 500
+
+
+class ToolError(Exception):
+    """A known failure: printed as `youtube-upload: <reason>`, exit 2."""
+
+
+def normalize_handle(handle: str) -> str:
+    h = handle.strip().lstrip("@").casefold()
+    if not h or any(c.isspace() or c == "/" for c in h):
+        raise ToolError(f"invalid channel handle {handle!r}")
+    return "@" + h
+
+
+def env_path() -> Path:
+    """The credentials file: KEY=value lines, mode 0600 (`YOUTUBE_ENV` overrides the path)."""
+    return Path(os.environ.get("YOUTUBE_ENV") or Path(os.path.expanduser("~")) / ".config" / "youtube.env")
+
+
+def token_key(handle: str) -> str:
+    return "YOUTUBE_REFRESH_TOKEN_" + "".join(c if c.isalnum() else "_" for c in normalize_handle(handle)[1:]).upper()
+
+
+def read_env(path: Path | None = None) -> dict[str, str]:
+    path = path or env_path()
+    if not path.exists():
+        return {}
+    out = {}
+    for line in path.read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            out[k.strip()] = v.strip().strip('"').strip("'")
+    return out
+
+
+def write_env(updates: dict[str, str], path: Path | None = None) -> Path:
+    """Set keys in the env file, keeping its other lines; the file is created/kept at mode 0600."""
+    path = path or env_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text().splitlines() if path.exists() else []
+    seen = set()
+    for i, line in enumerate(lines):
+        k = line.split("=", 1)[0].strip() if "=" in line and not line.lstrip().startswith("#") else None
+        if k in updates:
+            lines[i] = f"{k}={updates[k]}"
+            seen.add(k)
+    lines += [f"{k}={v}" for k, v in updates.items() if k not in seen]
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write("\n".join(lines) + "\n")
+    path.chmod(0o600)
+    return path
+
+
+def client_config(env: dict[str, str]) -> dict:
+    cid, secret = env.get("YOUTUBE_CLIENT_ID"), env.get("YOUTUBE_CLIENT_SECRET")
+    if not cid or not secret:
+        raise ToolError(f"{env_path()} has no YOUTUBE_CLIENT_ID/YOUTUBE_CLIENT_SECRET; see tools/youtube-upload/README.md")
+    return {"installed": {"client_id": cid, "client_secret": secret,
+                          "auth_uri": "https://accounts.google.com/o/oauth2/auth",
+                          "token_uri": "https://oauth2.googleapis.com/token",
+                          "redirect_uris": ["http://localhost"]}}
+
+
+def handles_match(custom_url: str | None, handle: str) -> bool:
+    return bool(custom_url) and normalize_handle(custom_url) == normalize_handle(handle)
+
+
+def http_reason(e: HttpError) -> str:
+    try:
+        err = json.loads(e.content.decode())["error"]
+        reasons = {d.get("reason") for d in err.get("errors", [])}
+        msg = err.get("message", "")
+    except (ValueError, KeyError, AttributeError, TypeError):
+        reasons, msg = set(), str(e)
+    if reasons & {"quotaExceeded", "dailyLimitExceeded", "rateLimitExceeded", "uploadLimitExceeded"}:
+        return f"quota exceeded ({', '.join(sorted(r for r in reasons if r))}): {msg}"
+    return f"YouTube API error {e.resp.status}: {msg}"
+
+
+def load_credentials(handle: str) -> Credentials:
+    env = read_env()
+    conf = client_config(env)["installed"]
+    refresh = env.get(token_key(handle))
+    if not refresh:
+        raise ToolError(f"no {token_key(handle)} in {env_path()}; run `youtube-upload auth --channel "
+                        f"{normalize_handle(handle)}` first")
+    creds = Credentials(None, refresh_token=refresh, token_uri=conf["token_uri"], client_id=conf["client_id"],
+                        client_secret=conf["client_secret"], scopes=SCOPES)
+    try:
+        creds.refresh(Request())
+    except GoogleAuthError as e:
+        raise ToolError(f"token refresh failed ({e}); run `youtube-upload auth` again") from e
+    return creds
+
+
+def build_service(creds):
+    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+
+def get_service(handle: str):
+    return build_service(load_credentials(handle))
+
+
+def own_channel(service) -> dict:
+    items = service.channels().list(part="snippet", mine=True).execute().get("items", [])
+    if not items:
+        raise ToolError("the authorised Google account has no YouTube channel")
+    ch = items[0]
+    return {
+        "id": ch["id"],
+        "title": ch["snippet"].get("title", ""),
+        "customUrl": ch["snippet"].get("customUrl", ""),
+    }
+
+
+def require_channel(service, handle: str) -> dict:
+    ch = own_channel(service)
+    if not handles_match(ch["customUrl"], handle):
+        raise ToolError(
+            f"token is bound to channel {ch['customUrl'] or ch['id']!r} ({ch['title']}), not "
+            f"{normalize_handle(handle)}; refusing. Run `auth --channel {normalize_handle(handle)}` "
+            "and pick that channel on the consent screen"
+        )
+    return ch
+
+
+def channel_line(ch: dict) -> str:
+    return f"channel: {ch['title']}  customUrl={ch['customUrl']}  id={ch['id']}"
+
+
+def validate_metadata(title: str, description: str, tags: list[str]) -> None:
+    if not title.strip():
+        raise ToolError("title is empty")
+    if len(title) > TITLE_MAX:
+        raise ToolError(f"title is {len(title)} characters; the limit is {TITLE_MAX}")
+    if len(description.encode()) > DESCRIPTION_MAX_BYTES:
+        raise ToolError(f"description is {len(description.encode())} bytes; the limit is {DESCRIPTION_MAX_BYTES}")
+    for name, text in (("title", title), ("description", description), ("tags", ",".join(tags))):
+        if "<" in text or ">" in text:
+            raise ToolError(f"{name} contains '<' or '>', which YouTube rejects")
+    if sum(len(t) for t in tags) > TAGS_MAX_CHARS:
+        raise ToolError(f"tags total more than {TAGS_MAX_CHARS} characters")
+
+
+def parse_tags(tags: str) -> list[str]:
+    return [t.strip() for t in tags.split(",") if t.strip()]
+
+
+def build_body(title, description, visibility, category, tags, made_for_kids) -> dict:
+    snippet = {"title": title, "description": description, "categoryId": str(category)}
+    if tags:
+        snippet["tags"] = list(tags)
+    return {
+        "snippet": snippet,
+        "status": {"privacyStatus": visibility, "selfDeclaredMadeForKids": made_for_kids == "yes"},
+    }
+
+
+def video_url(video_id: str) -> str:
+    return f"https://www.youtube.com/watch?v={video_id}"
+
+
+def video_summary(v: dict) -> str:
+    st = v.get("status", {})
+    pd = v.get("processingDetails", {})
+    return (
+        f"id: {v['id']}\nurl: {video_url(v['id'])}\ntitle: {v['snippet']['title']}\n"
+        f"privacy: {st.get('privacyStatus')}\nupload: {st.get('uploadStatus')}\n"
+        f"processing: {pd.get('processingStatus', 'unknown')}"
+    )
+
+
+def get_video(service, video_id: str) -> dict:
+    items = service.videos().list(part="status,processingDetails,snippet", id=video_id).execute().get("items", [])
+    if not items:
+        raise ToolError(f"video {video_id} not found on this channel")
+    return items[0]
+
+
+def wait_processed(service, video_id: str) -> dict:
+    start = time.monotonic()
+    while True:
+        v = get_video(service, video_id)
+        ps = v.get("processingDetails", {}).get("processingStatus")
+        us = v.get("status", {}).get("uploadStatus")
+        if ps in ("succeeded", "failed") or us in ("failed", "rejected"):
+            return v
+        if time.monotonic() - start >= POLL_CAP:
+            raise ToolError(f"video {video_id} still processing after {POLL_CAP // 60} minutes; "
+                            f"check with `youtube-upload status {video_id}`")
+        print(f"processing: {ps or 'pending'} (upload {us})", flush=True)
+        time.sleep(POLL_INTERVAL)
+
+
+def verify_upload(video: dict, body: dict) -> list[str]:
+    """Return the problems found comparing the stored video with the request."""
+    problems = []
+    want, have = body["status"]["privacyStatus"], video.get("status", {}).get("privacyStatus")
+    if have != want:
+        problems.append(f"YouTube set visibility {have!r}, requested {want!r}")
+    for key in ("title", "description"):
+        if video["snippet"].get(key) != body["snippet"][key]:
+            problems.append(f"{key} did not round-trip")
+    ps = video.get("processingDetails", {}).get("processingStatus")
+    if ps != "succeeded" or video.get("status", {}).get("uploadStatus") in ("failed", "rejected"):
+        problems.append(f"processing ended as {ps!r} (upload {video.get('status', {}).get('uploadStatus')!r})")
+    return problems
+
+
+def do_upload(service, path: Path, body: dict) -> str:
+    media = MediaFileUpload(str(path), chunksize=CHUNK_SIZE, resumable=True)
+    request = service.videos().insert(part="snippet,status", body=body, media_body=media)
+    response = None
+    while response is None:
+        status, response = request.next_chunk()
+        if status:
+            print(f"uploaded {int(status.progress() * 100)}%", flush=True)
+    return response["id"]
+
+
+def list_uploads(service, limit: int) -> list[dict]:
+    chans = service.channels().list(part="contentDetails", mine=True).execute().get("items", [])
+    if not chans:
+        raise ToolError("the authorised Google account has no YouTube channel")
+    playlist = chans[0]["contentDetails"]["relatedPlaylists"]["uploads"]
+    ids, token = [], None
+    while len(ids) < limit:
+        r = service.playlistItems().list(
+            part="contentDetails", playlistId=playlist, maxResults=min(50, limit - len(ids)), pageToken=token
+        ).execute()
+        ids += [i["contentDetails"]["videoId"] for i in r.get("items", [])]
+        token = r.get("nextPageToken")
+        if not token:
+            break
+    videos = []
+    for i in range(0, len(ids), 50):
+        r = service.videos().list(part="snippet,status", id=",".join(ids[i:i + 50])).execute()
+        by_id = {v["id"]: v for v in r.get("items", [])}
+        videos += [by_id[x] for x in ids[i:i + 50] if x in by_id]
+    return videos
+
+
+class Handle(click.ParamType):
+    name = "@handle"
+
+    def convert(self, value, param, ctx):
+        try:
+            return normalize_handle(value)
+        except ToolError as e:
+            self.fail(str(e), param, ctx)
+
+
+HANDLE = Handle()
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Upload videos to a YouTube channel via the YouTube Data API v3 (OAuth, no browser automation)."""
+
+
+@cli.command()
+@click.option("--client-secret", type=click.Path(exists=True, dir_okay=False, path_type=Path),
+              help="OAuth Desktop-app client JSON; its id and secret are copied into the env file.")
+@click.option("--channel", type=HANDLE, required=True, help="The channel handle, e.g. @accoleon; a different one is refused.")
+@click.option("--port", type=int, default=8765, show_default=True,
+              help="Local port of the OAuth redirect (forward it with `ssh -L PORT:localhost:PORT` over SSH).")
+def auth(client_secret, channel, port):
+    """Authorise a channel in a browser and store its refresh token in the env file."""
+    if client_secret:
+        installed = json.loads(client_secret.read_text()).get("installed") or {}
+        write_env({"YOUTUBE_CLIENT_ID": installed["client_id"], "YOUTUBE_CLIENT_SECRET": installed["client_secret"]})
+    flow = InstalledAppFlow.from_client_config(client_config(read_env()), SCOPES)
+    creds = flow.run_local_server(port=port, open_browser=False, access_type="offline", prompt="consent",
+                                  authorization_prompt_message="Open this URL in a browser signed in to the channel's "
+                                  "Google account and pick the channel:\n{url}\n", timeout_seconds=900)
+    ch = own_channel(build_service(creds))
+    if not handles_match(ch["customUrl"], channel):
+        raise ToolError(
+            f"authorised channel is {ch['customUrl'] or ch['id']!r} ({ch['title']}), not {channel}; token "
+            "discarded. Run auth again and pick the right channel on the consent screen"
+        )
+    if not creds.refresh_token:
+        raise ToolError("Google returned no refresh token; revoke the app's access and run auth again")
+    path = write_env({token_key(channel): creds.refresh_token})
+    print(f"token: {token_key(channel)} in {path}")
+    print(channel_line(ch))
+
+
+@cli.command()
+@click.option("--channel", type=HANDLE, required=True)
+def whoami(channel):
+    """Print the authorised channel (title, customUrl, id)."""
+    print(channel_line(own_channel(get_service(channel))))
+
+
+@cli.command()
+@click.argument("file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--channel", type=HANDLE, required=True)
+@click.option("--title", required=True)
+@click.option("--description", default=None)
+@click.option("--description-file", type=click.Path(exists=True, dir_okay=False, path_type=Path))
+@click.option("--visibility", type=click.Choice(["public", "unlisted", "private"]), default="private",
+              show_default=True)
+@click.option("--category", default="20", show_default=True, help="YouTube categoryId (20 = Gaming).")
+@click.option("--tags", default="", help="Comma-separated tags.")
+@click.option("--made-for-kids", type=click.Choice(["yes", "no"]), default="no", show_default=True)
+@click.option("--dry-run", is_flag=True, help="Check the channel and metadata, print the request, send nothing.")
+def upload(file, channel, title, description, description_file, visibility, category, tags, made_for_kids,
+           dry_run):
+    """Upload FILE to CHANNEL and verify the stored video matches the request."""
+    if (description is None) == (description_file is None):
+        raise click.UsageError("give exactly one of --description and --description-file")
+    if description_file is not None:
+        description = description_file.read_text()
+    if not category.isdigit():
+        raise click.UsageError("--category must be a numeric categoryId")
+    tag_list = parse_tags(tags)
+    validate_metadata(title, description, tag_list)
+    service = get_service(channel)
+    print(channel_line(require_channel(service, channel)))
+    body = build_body(title, description, visibility, category, tag_list, made_for_kids)
+    if dry_run:
+        print(f"dry-run: would upload {file} ({file.stat().st_size} bytes) with:")
+        print(json.dumps(body, indent=2, ensure_ascii=False))
+        return
+    video_id = do_upload(service, file, body)
+    print(f"uploaded: {video_id}\nurl: {video_url(video_id)}", flush=True)
+    video = wait_processed(service, video_id)
+    print(video_summary(video))
+    problems = verify_upload(video, body)
+    if problems:
+        raise ToolError(f"video {video_id} ({video_url(video_id)}): " + "; ".join(problems))
+    print("verified: visibility, title and description match the request")
+
+
+@cli.command()
+@click.argument("video_id")
+@click.option("--channel", type=HANDLE, required=True)
+def status(video_id, channel):
+    """Print a video's privacy, upload/processing status, title and URL."""
+    service = get_service(channel)
+    require_channel(service, channel)
+    print(video_summary(get_video(service, video_id)))
+
+
+@cli.command()
+@click.option("--channel", type=HANDLE, required=True)
+@click.option("--limit", type=click.IntRange(1, 500), default=10, show_default=True)
+@click.option("--json", "as_json", is_flag=True, help="Print JSON.")
+def videos(channel, limit, as_json):
+    """List the channel's uploads (including private and unlisted) with their metadata."""
+    service = get_service(channel)
+    require_channel(service, channel)
+    rows = [
+        {
+            "id": v["id"],
+            "url": video_url(v["id"]),
+            "title": v["snippet"].get("title", ""),
+            "description": v["snippet"].get("description", ""),
+            "category": v["snippet"].get("categoryId", ""),
+            "privacy": v.get("status", {}).get("privacyStatus", ""),
+        }
+        for v in list_uploads(service, limit)
+    ]
+    if as_json:
+        print(json.dumps(rows, indent=2, ensure_ascii=False))
+        return
+    for r in rows:
+        print(f"{r['url']}  [{r['privacy']}]  category={r['category']}\n  title: {r['title']}")
+        print("  description: " + r["description"].replace("\n", "\n    "))
+
+
+def main() -> int:
+    try:
+        cli(standalone_mode=False)
+    except click.ClickException as e:
+        e.show()
+        return e.exit_code
+    except click.Abort:
+        print("Aborted!", file=sys.stderr)
+        return 1
+    except click.exceptions.Exit as e:
+        return e.exit_code
+    except ToolError as e:
+        print(f"youtube-upload: {e}", file=sys.stderr)
+        return 2
+    except HttpError as e:
+        print(f"youtube-upload: {http_reason(e)}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
