@@ -15,8 +15,15 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
 
   0. fails any head still `landing` (its lander died: under the lock nobody else is landing it);
   1. takes every `queued` head in queue order; a slice head is replayed onto `bots` (`work integrate <branch>`), a
-     repo head is merged into main and its worktree removed (`isolate remove`, no promote);
+     repo head is merged into main and its worktree removed (`isolate remove`, no promote); a repo head whose diff
+     touches `configs/` (bind-mounted into the live servers) also restarts the live servers on the merged files and
+     runs the watch, and a failed watch reverts the merge on main (`git revert -m 1`), restarts again and fails the head;
   2. a replay conflict fails that head only (log saved, item back to in-progress, `bots` restored to before it);
+  2b. a slice head enqueued with a companion conf branch (`roadmap queue add N --conf-branch [work/iN]`, a root-repo branch
+     whose diff against main touches only `configs/`) lands as one landing: every companion is merged into main just
+     before the promote, so the promote's restart reads it; a failed promote or watch reverts those merges on main
+     with the rollback (a held schema batch keeps them, as it keeps the binary), and a landed batch removes the
+     companion's worktree;
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
@@ -134,6 +141,9 @@ class Drain:
         self.prune_cmd = argv_of("WOW_QUEUE_PRUNE_CMD", [str(ROOT / "tools/framework/framework"), "prune", "prune"])
         self.docker = argv_of("WOW_QUEUE_DOCKER", ["docker"])
         self.compose_file = os.environ.get("WOW_QUEUE_COMPOSE_FILE") or str(ROOT / "docker-compose.yml")
+        # Restarts the live servers so they read the merged configs/ (the rollback re-stand uses the same argv).
+        self.restart_cmd = argv_of("WOW_QUEUE_RESTART_CMD", self.docker + ["compose", "-f", self.compose_file, "up", "-d",
+                                                                         "--force-recreate", "worldserver", "bnetserver"])
         self.isolate = argv_of("WOW_QUEUE_ISOLATE_CMD", [str(ROOT / "tools/isolate/isolate")])
         self.claude = argv_of("WOW_QUEUE_CLAUDE_CMD", ["claude"])
         self.usage = argv_of("WOW_USAGE_CMD", [str(ROOT / "tools/usage/usage")])
@@ -141,6 +151,7 @@ class Drain:
         self.batch = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}-{next(_SEQ)}"
         self.out = self.logdir / self.batch
         self.logs: dict[int, list[str]] = {}
+        self.conf_merges: list[tuple[str, str]] = []   # (conf branch, merge commit on main) not yet landed for good
         self.dirty_bots = False   # bots was reset: the bundle export is stale
 
     # ---- plumbing
@@ -212,6 +223,56 @@ class Drain:
     def publish(self):
         rc, out = sh(self.publish_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
         self.say(f"bundle re-export rc={rc}")
+        return rc == 0
+
+    # ---- merges into main (a repo head; a slice head's companion conf branch)
+    def main_unclean(self):
+        """-> why the main checkout cannot take a merge, else None."""
+        rc, cur = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.repo)
+        rc2, dirty = self.git("status", "--porcelain", "--untracked-files=no", cwd=self.repo)
+        if cur != "main" or dirty:
+            return f"the main checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "") + "; merge needs a clean main"
+        return None
+
+    def touches_conf(self, branch):
+        """True when the branch's diff against main changes a file under configs/ (live configuration)."""
+        rc, out = self.git("diff", "--name-only", f"main...{branch}", cwd=self.repo)
+        return rc == 0 and any(p.startswith("configs/") for p in out.splitlines())
+
+    def merge_main(self, branch, no_ff=False):
+        """Merge `branch` into main -> (merge commit sha or '', failure text or None). A conflict is aborted."""
+        why = self.main_unclean()
+        if why:
+            return "", why
+        rc, out = self.git("merge", "--no-edit", *(["--no-ff"] if no_ff else []), branch, cwd=self.repo)
+        if rc != 0:
+            self.git("merge", "--abort", cwd=self.repo)
+            return "", f"merge conflict into main\n{out}"
+        return self.tip("HEAD", cwd=self.repo), None
+
+    def revert_merge(self, branch, merge):
+        """Undo a merge on main with a revert commit (main may have moved since) -> failure text or None."""
+        why = self.main_unclean()
+        rc, out = (1, why) if why else self.git("revert", "-m", "1", "--no-edit", merge, cwd=self.repo)
+        if rc != 0:
+            self.git("revert", "--abort", cwd=self.repo)
+            self.say(f"REVERT FAILED for {branch} ({merge[:12]}) on main: {out}")
+            return out
+        self.say(f"reverted {branch} (merge {merge[:12]}) on main")
+        return None
+
+    def revert_conf(self):
+        """Revert every companion conf merge of this batch, newest first."""
+        failed = []
+        for branch, merge in reversed(self.conf_merges):
+            if self.revert_merge(branch, merge):
+                failed.append(branch)
+        self.conf_merges = []
+        return failed
+
+    def restart_live(self):
+        rc, out = sh(self.restart_cmd)
+        self.say(f"live restart rc={rc}" + ("" if rc == 0 else f": {out.strip()[:200]}"))
         return rc == 0
 
     # ---- the slice replay / build / promote
@@ -288,10 +349,13 @@ class Drain:
         self.say(f"ROLLBACK: {why}")
         migs = [Path(p).name for p in self.migrations(pre, post)]   # data-only: safe to re-run on a re-promote
         self.tag("prev", "local")
-        sh(self.docker + ["compose", "-f", self.compose_file, "up", "-d", "--force-recreate", "worldserver", "bnetserver"])
+        stuck = self.revert_conf()   # before the re-stand: the restarted servers read the reverted configs/
+        sh(self.restart_cmd)
         self.restore_bots(pre)
         self.publish()
         line = f"migrations applied by this batch stay applied: {', '.join(migs) if migs else '(none)'}"
+        if stuck:
+            line += f"\nCONF REVERT FAILED, merged conf stays on main: {', '.join(stuck)}"
         for h in heads:
             self.fail_head(h, f"{why}; batch rolled back to {pre[:12]}", f"{line}\n--- log ---\n{wlog}")
 
@@ -305,6 +369,9 @@ class Drain:
         for h in heads:
             if self.tip(f"refs/heads/{h['branch']}") != h["sha"]:
                 self.fail_head(h, f"branch {h['branch']} moved after approval ({h['sha'][:12]})")
+                continue
+            if h.get("conf_branch") and self.tip(f"refs/heads/{h['conf_branch']}", cwd=self.repo) != h["conf_sha"]:
+                self.fail_head(h, f"conf branch {h['conf_branch']} moved after approval ({h['conf_sha'][:12]})")
                 continue
             self.rm("transit", "begin", str(h["num"]), "--to", "integrating", "--pid", str(os.getpid()))
             why = self.integrate_one(h, tsan=False)
@@ -352,6 +419,15 @@ class Drain:
         for h in good:
             self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"bots {post[:12]}")
             self.rm("transit", "begin", str(h["num"]), "--to", "promoting", "--pid", str(os.getpid()))
+        failed_conf = self.merge_confs(good)
+        if failed_conf:
+            self.revert_conf()
+            self.restore_bots(pre)
+            self.tag("prev", "local")
+            self.publish()
+            for h in good:
+                self.fail_head(h, f"companion conf merge failed: {failed_conf}; batch not promoted, bots back to {pre[:12]}")
+            return []
         self.say(f"promote: {len(good)} head(s) {[h['num'] for h in good]}, bots {pre[:12]} -> {post[:12]}")
         rc, plog = sh(self.promote_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
         if rc == 0:
@@ -364,10 +440,33 @@ class Drain:
             self.rollback(good, pre, post, why, plog)
             return []
         self.record_promoted(post)
+        for branch, merge in self.conf_merges:
+            self.remove_worktree(branch)
+        self.conf_merges = []
         for h in good:
             self.rm("transit", "end", str(h["num"]), "--ok", "--evidence", f"queue batch {self.batch}, bots {post[:12]}")
-            self.land_head(h, f"promoted, bots {post[:12]}")
+            conf = f" + conf {h['conf_branch']}" if h.get("conf_branch") else ""
+            self.land_head(h, f"promoted, bots {post[:12]}{conf}")
         return good
+
+    def merge_confs(self, heads):
+        """Merge each head's companion conf branch into main (before the promote, whose restart reads it)
+        -> None, or the failure text of the first merge that failed (the merges so far stay in conf_merges)."""
+        for h in heads:
+            branch = h.get("conf_branch")
+            if not branch:
+                continue
+            merge, why = self.merge_main(branch, no_ff=True)
+            if why:
+                return f"{branch}: {why}"
+            self.conf_merges.append((branch, merge))
+            self.say(f"item {h['num']}: conf {branch} merged into main ({merge[:12]})", h["num"])
+        return None
+
+    def remove_worktree(self, branch):
+        name = branch.split("/", 1)[-1]
+        rc, out = sh(self.isolate + ["remove", name], cwd=str(self.repo))
+        self.say(f"isolate remove {name} rc={rc}" + ("" if rc == 0 else f": {out.strip()[:120]}"))
 
     # ---- the ThreadSanitizer gate, once per batch
     def tsan_needed(self, base, tip):
@@ -434,22 +533,30 @@ class Drain:
         if self.tip(f"refs/heads/{h['branch']}", cwd=self.repo) != h["sha"]:
             self.fail_head(h, f"branch {h['branch']} moved after approval ({h['sha'][:12]})")
             return False
-        rc, cur = self.git("rev-parse", "--abbrev-ref", "HEAD", cwd=self.repo)
-        rc2, dirty = self.git("status", "--porcelain", "--untracked-files=no", cwd=self.repo)
-        if cur != "main" or dirty:
-            self.fail_head(h, f"the main checkout is on '{cur}'" + (" with uncommitted changes" if dirty else "")
-                           + "; merge needs a clean main")
+        why = self.main_unclean()
+        if why:
+            self.fail_head(h, why)
             return False
-        rc, out = self.git("merge", "--no-edit", h["branch"], cwd=self.repo)
-        if rc != 0:
-            self.git("merge", "--abort", cwd=self.repo)
-            self.fail_head(h, "merge conflict into main", out)
+        conf = self.touches_conf(h["branch"])
+        merge, why = self.merge_main(h["branch"], no_ff=conf)
+        if why:
+            self.fail_head(h, why.split("\n", 1)[0], why)
             return False
+        if conf:   # configs/ is bind-mounted into the live servers: restart them on the merged files, watch, else revert
+            self.say(f"item {num}: merged {h['sha'][:12]} into main with a configs/ change; restarting live", num)
+            ok = self.restart_live()
+            rc, wlog = sh(self.watch_cmd, cwd=str(ROOT)) if ok else (1, "live restart failed")
+            if rc != 0:
+                reverted = self.revert_merge(h["branch"], merge) is None
+                self.restart_live()
+                self.fail_head(h, "live watch failed after the configs/ merge; " + ("merge reverted on main" if reverted
+                               else "REVERT FAILED, the merge stays on main"), wlog)
+                return False
         rc, out = sh(self.isolate + ["remove", name], cwd=str(self.repo))
         self.say(f"item {num}: merged into main; isolate remove {name} rc={rc}", num)
         self.rm("transit", "end", str(num), "--ok", "--evidence", f"merged {h['sha'][:12]}")
         self.rm("transit", "begin", str(num), "--to", "promoting", "--pid", str(os.getpid()))
-        self.rm("transit", "end", str(num), "--ok", "--evidence", "repo head: no promote")
+        self.rm("transit", "end", str(num), "--ok", "--evidence", "repo head: " + ("conf restart + watch passed" if conf else "no promote"))
         self.land_head(h, f"merged {h['sha'][:12]}" + ("" if rc == 0 else f" (isolate remove rc {rc}: {out.strip()[:120]})"))
         return True
 
@@ -656,9 +763,9 @@ class Daemon:
             return {"ok": False, "error": f"unknown op {op!r}"}
         num = int(req["num"])
         argv = ["queue", "add", str(num), "--direct", "--by", str(req.get("by") or "main")]
-        for k in ("sha", "kind", "branch"):
+        for k in ("sha", "kind", "branch", "conf_branch", "conf_sha"):
             if req.get(k):
-                argv += [f"--{k}", str(req[k])]
+                argv += [f"--{k.replace('_', '-')}", str(req[k])]
         if req.get("auto"):
             argv.append("--auto")
         with self.enqueue_lock:
@@ -774,7 +881,7 @@ def release():
 
 @cli.command()
 def selftest():
-    """The six offline scenarios (temp repos + temp master + fakes)."""
+    """The offline scenarios (temp repos + temp master + fakes)."""
     rc = subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "tests" / "selftest.py")]).returncode
     sys.exit(rc)
 

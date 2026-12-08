@@ -375,7 +375,7 @@ def test_schema_16_maps_every_dispatch_lifecycle_on_the_first_write(master, root
     got = {n: r["lifecycle"] for n, r in items(root).items()}
     assert got == {1: "open", 2: "open", 3: "in-progress", 4: "in-progress", 5: "integrating", 9: "waiting"}
     with sqlite3.connect(path) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 19
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 20
         assert con.execute("SELECT prev FROM item_transit WHERE num = 5").fetchone()[0] == "in-progress"
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
@@ -471,3 +471,61 @@ def test_schema_18_recreates_the_cost_views_without_quota_percent_or_amortized_d
             assert "usd_api" in cols and not {"pro_5h_pct", "pro_wk_pct", "usd_amortized"} & set(cols)
         assert con.execute("SELECT COUNT(*) FROM cost_rates").fetchone()[0] == 2   # history stays
     assert "already current" in cli("migrate")[1]
+
+
+def _commit_on(repo_path, branch, files):
+    run = lambda *a: subprocess.run(["git", "-C", str(repo_path), "-c", "user.name=t", "-c", "user.email=t@t", *a],
+                                    check=True, capture_output=True, text=True).stdout
+    run("checkout", "-q", "-b", branch, "main")
+    for name, text in files.items():
+        (repo_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (repo_path / name).write_text(text)
+    run("add", "-A")
+    run("commit", "-q", "-m", branch)
+    sha = run("rev-parse", "HEAD").strip()
+    run("checkout", "-q", "main")
+    return sha
+
+
+@pytest.fixture
+def guard(tmp_path, monkeypatch):
+    """The integration guard as a fake that targets the branch it is given."""
+    script = tmp_path / "guard"
+    script.write_text('#!/bin/bash\necho "${@: -1}"\n')
+    script.chmod(0o755)
+    monkeypatch.setenv("WOW_QUEUE_GUARD_CMD", str(script))
+
+
+def test_queue_add_records_a_companion_conf_branch_of_a_slice_head(master, repo, guard, cli, tmp_path):
+    clone = tmp_path / "clone"
+    subprocess.run(["git", "-C", str(clone), "branch", "slice/i1"], check=True)
+    conf = _commit_on(tmp_path / "repo", "work/i1", {"configs/worldserver.conf": "A=2\n"})
+    master([rec(1, "in-progress")], vplans=[PLAN])
+    rc, out, err = cli("queue", "add", 1, "--kind", "slice", "--conf-branch", "--conf-sha", conf[:10])
+    assert rc == 0, err
+    (row,) = rm._queue_rows()
+    assert (row["kind"], row["conf_branch"], row["conf_sha"]) == ("slice", "work/i1", conf)
+    assert f"conf work/i1 @ {conf[:12]}" in out
+
+
+@pytest.mark.parametrize("files,why", [({"configs/a.conf": "x\n", "README.md": "y\n"}, "outside configs/"),
+                                       ({}, "changes nothing")])
+def test_queue_add_refuses_a_conf_branch_that_leaves_configs(master, repo, guard, cli, tmp_path, files, why):
+    subprocess.run(["git", "-C", str(tmp_path / "clone"), "branch", "slice/i1"], check=True)
+    if files:
+        _commit_on(tmp_path / "repo", "work/i1", files)
+    else:
+        subprocess.run(["git", "-C", str(tmp_path / "repo"), "branch", "work/i1"], check=True)
+    master([rec(1, "in-progress")], vplans=[PLAN])
+    rc, _, err = cli("queue", "add", 1, "--kind", "slice", "--conf-branch")
+    assert rc == 2 and why in err and rm._queue_rows() == []
+
+
+def test_queue_add_refuses_a_moved_conf_tip_and_a_conf_branch_on_a_repo_head(master, repo, guard, cli, tmp_path):
+    subprocess.run(["git", "-C", str(tmp_path / "clone"), "branch", "slice/i1"], check=True)
+    _commit_on(tmp_path / "repo", "work/i1", {"configs/worldserver.conf": "A=2\n"})
+    master([rec(1, "in-progress")], vplans=[PLAN])
+    rc, _, err = cli("queue", "add", 1, "--kind", "slice", "--conf-branch", "--conf-sha", "deadbeef")
+    assert rc == 2 and "not the approved" in err
+    rc, _, err = cli("queue", "add", 1, "--kind", "repo", "--conf-branch", "work/i1")
+    assert rc == 2 and "slice head" in err and rm._queue_rows() == []

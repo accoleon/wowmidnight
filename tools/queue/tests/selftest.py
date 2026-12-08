@@ -4,7 +4,7 @@
 Each scenario builds its own temp tree: a framework-clone-like git repo (branch `bots` + `slice/iN` heads), a temp
 roadmap master (`ROADMAP_ROOT`), a temp landing lock, a per-scenario daemon socket name, and fake `guard`/`docker`/`build`/`promote`/`watch`/`claude`/
 `notify-send`/`usage` commands that append to one calls file. Nothing touches the real clone, stack or master and no
-model is called. Last line: `selftest: K/6 ok`. Every scenario but `daemon` enqueues in-process (WOW_QUEUE_DIRECT)
+model is called. Last line: `selftest: K/N ok`. Every scenario but `daemon` enqueues in-process (WOW_QUEUE_DIRECT)
 and drains with `drain run`; `daemon` goes through `roadmap queue add` -> the on-demand `drain serve` (item 736).
 """
 import json
@@ -39,7 +39,12 @@ echo "build-end $(date +%s.%N)" >> "$CALLS"
 if [ -e "$SRC/BREAK" ]; then echo "fake compile error: BREAK present"; exit 1; fi
 exit 0
 ''',
-    "promote": '#!/bin/bash\necho "promote $(git -C "$SRC" rev-parse bots)" >> "$CALLS"\n',
+    "promote": '''#!/bin/bash
+echo "promote $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+[ -n "$WOW_QUEUE_REPO" ] && echo "confat-promote $(git -C "$WOW_QUEUE_REPO" show main:configs/worldserver.conf)" >> "$CALLS"
+exit 0
+''',
+    "isolate": '#!/bin/bash\necho "isolate $*" >> "$CALLS"\n',
     "watch": '''#!/bin/bash
 echo "watch" >> "$CALLS"
 if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; fi
@@ -166,6 +171,35 @@ class Scenario:
 
     def bots_files(self):
         return set(self.git("ls-tree", "-r", "--name-only", "bots").splitlines())
+
+    # ---- the root repository (main + configs/), for repo heads and companion conf branches
+    def root(self):
+        r = self.t / "root"
+        self.git("init", "-q", "-b", "main", str(r), cwd=self.t)
+        (r / "configs").mkdir()
+        (r / "configs/worldserver.conf").write_text("A=1\n")
+        (r / "notes.txt").write_text("n\n")
+        self.git("add", "-A", cwd=r)
+        self.git("commit", "-qm", "base", cwd=r)
+        self.env.update(WOW_QUEUE_REPO=str(r), WOW_QUEUE_ISOLATE_CMD=str(self.t / "bin/isolate"))
+        return r
+
+    def root_branch(self, name, files, move_main=True):
+        """`name` from main adding `files`; main then gains a commit so the merge is a real two-parent merge."""
+        r = self.t / "root"
+        self.git("checkout", "-q", "-b", name, "main", cwd=r)
+        for path, text in files.items():
+            (r / path).parent.mkdir(parents=True, exist_ok=True)
+            (r / path).write_text(text)
+        self.git("add", "-A", cwd=r)
+        self.git("commit", "-qm", f"head {name}", cwd=r)
+        self.git("checkout", "-q", "main", cwd=r)
+        if move_main:
+            (r / "notes.txt").write_text(f"moved by {name}\n")
+            self.git("commit", "-qam", f"main moves past {name}", cwd=r)
+
+    def main_conf(self):
+        return self.git("show", "main:configs/worldserver.conf", cwd=self.t / "root")
 
     def done(self):
         shutil.rmtree(self.t, ignore_errors=True)
@@ -499,8 +533,122 @@ def schema_hold():
     s.done()
 
 
+def conf_slice():
+    """A slice head with a companion conf branch lands as one landing: the conf is merged into main before the one
+    promote; a failed watch reverts that merge on main and fails the head."""
+    s = Scenario("conf-slice")
+    r = s.root()
+    s.item(1, {"a.txt": "a\n"})
+    s.root_branch("work/i1", {"configs/worldserver.conf": "A=2\n"})
+    out = s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch").stdout
+    expect("conf work/i1" in out, out)
+    row = json.loads(s.rm("--json", "queue", "status").stdout)[0]
+    expect(row["conf_branch"] == "work/i1" and row["conf_sha"] == s.git("rev-parse", "work/i1", cwd=r), row)
+    s.drain()
+    expect(s.qstate(1) == "landed", s.qstate(1))
+    expect(s.main_conf() == "A=2", f"conf not on main: {s.main_conf()}")
+    expect(s.lines("confat-promote") == ["confat-promote A=2"], f"conf not on main before the promote: {s.lines('confat-promote')}")
+    expect(len(s.lines("promote ")) == 1 and "isolate remove i1" in s.lines("isolate"), (s.lines("promote "), s.lines("isolate")))
+    expect(not any(ln.startswith("docker compose") for ln in s.lines("docker")), "a landed batch restarted outside the promote")
+    s.done()
+    # a failed watch: the merge is reverted on main (a revert commit; main had moved), the head fails
+    s = Scenario("conf-slice-fail")
+    r = s.root()
+    s.item(1, {"a.txt": "a\n"})
+    s.root_branch("work/i1", {"configs/worldserver.conf": "A=2\n"})
+    expect(s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", "work/i1").returncode == 0, "add")
+    pre = s.git("rev-parse", "bots")
+    Path(s.t / "watchfail").touch()
+    s.drain()
+    expect(s.qstate(1) == "failed" and s.lifecycle(1) == "in-progress", (s.qstate(1), s.lifecycle(1)))
+    expect(s.lines("confat-promote") == ["confat-promote A=2"], "the conf was not merged for the promote")
+    expect(s.main_conf() == "A=1", f"conf merge not reverted on main: {s.main_conf()}")
+    expect(s.git("show", "-s", "--format=%s", "main", cwd=r).startswith("Revert"), s.git("log", "--oneline", cwd=r))
+    expect(s.git("show", "main:notes.txt", cwd=r) == "moved by work/i1", "the revert dropped main's later commit")
+    expect(s.git("rev-parse", "bots") == pre, "bots not reset")
+    expect(any(ln.startswith("docker compose") and "up" in ln for ln in s.lines("docker")), "no re-stand")
+    expect(not s.lines("isolate") and s.git("rev-parse", "--verify", "work/i1", cwd=r), "the conf branch was removed")
+    s.done()
+
+
+def conf_repo():
+    """A repo head whose diff touches configs/ restarts live and watches; one that does not lands as before."""
+    s = Scenario("conf-repo")
+    r = s.root()
+    s.item(3, None)
+    s.root_branch("work/i3", {"configs/worldserver.conf": "A=3\n"})
+    expect(s.rm("queue", "add", "3", "--kind", "repo").returncode == 0, "add 3")
+    s.drain()
+    expect(s.qstate(3) == "landed", s.qstate(3))
+    expect(s.main_conf() == "A=3", s.main_conf())
+    restarts = [ln for ln in s.lines("docker") if ln.startswith("docker compose") and "up" in ln]
+    expect(len(restarts) == 1 and len(s.lines("watch")) == 1 and "isolate remove i3" in s.lines("isolate"),
+           (restarts, s.lines("watch"), s.lines("isolate")))
+    expect(not s.lines("promote"), "a repo head promoted")
+    # no conf: no restart, no watch
+    s.item(5, None)
+    s.root_branch("work/i5", {"other.txt": "o\n"})
+    expect(s.rm("queue", "add", "5", "--kind", "repo").returncode == 0, "add 5")
+    s.drain()
+    expect(s.qstate(5) == "landed" and "isolate remove i5" in s.lines("isolate"), s.qstate(5))
+    expect(len([ln for ln in s.lines("docker") if ln.startswith("docker compose")]) == 1 and len(s.lines("watch")) == 1,
+           "a repo head without a configs/ change restarted or watched")
+    s.done()
+    # a failed watch: reverted on main, restarted again, the head failed and its branch kept
+    s = Scenario("conf-repo-fail")
+    r = s.root()
+    s.item(3, None)
+    s.root_branch("work/i3", {"configs/worldserver.conf": "A=3\n"})
+    expect(s.rm("queue", "add", "3", "--kind", "repo").returncode == 0, "add 3")
+    Path(s.t / "watchfail").touch()
+    s.drain()
+    expect(s.qstate(3) == "failed" and s.lifecycle(3) == "in-progress", (s.qstate(3), s.lifecycle(3)))
+    expect(s.main_conf() == "A=1", s.main_conf())
+    expect(len([ln for ln in s.lines("docker") if ln.startswith("docker compose") and "up" in ln]) == 2, s.lines("docker"))
+    expect(not s.lines("isolate") and s.git("rev-parse", "--verify", "work/i3", cwd=r), "the failed head's branch was removed")
+    expect("crash-looping" in s.rm("queue", "log", "3").stdout, "watch output not in the head log")
+    s.done()
+
+
+def conf_gate():
+    """`queue add` refuses a companion whose diff leaves configs/, whose tip moved, or that rides a repo head; a head
+    whose companion moves after the approval fails without a merge."""
+    s = Scenario("conf-gate")
+    r = s.root()
+    s.item(1, {"a.txt": "a\n"})
+    s.root_branch("work/i1", {"configs/worldserver.conf": "A=2\n", "notes.txt": "x\n"})
+    res = s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", check=False)
+    expect(res.returncode == 2 and "outside configs/" in res.stderr and "notes.txt" in res.stderr, res.stderr)
+    s.git("checkout", "-q", "work/i1", cwd=r)
+    s.git("reset", "-q", "--hard", "main", cwd=r)
+    (r / "configs/worldserver.conf").write_text("A=2\n")
+    s.git("commit", "-qam", "conf only", cwd=r)
+    tip = s.git("rev-parse", "HEAD", cwd=r)
+    s.git("checkout", "-q", "main", cwd=r)
+    res = s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", "--conf-sha", "deadbeef", check=False)
+    expect(res.returncode == 2 and "not the approved" in res.stderr, res.stderr)
+    res = s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", "work/none", check=False)
+    expect(res.returncode == 2 and "does not exist" in res.stderr, res.stderr)
+    s.item(2, None)
+    s.root_branch("work/i2", {"configs/worldserver.conf": "A=9\n"}, move_main=False)
+    res = s.rm("queue", "add", "2", "--kind", "repo", "--conf-branch", "work/i2", check=False)
+    expect(res.returncode == 2 and "slice head" in res.stderr, res.stderr)
+    expect(s.qstate(1) is None and s.qstate(2) is None, "a refused add inserted a row")
+    expect(s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", "--conf-sha", tip[:10], check=False).returncode == 0, "add")
+    # the companion moves after the approval: the head fails, nothing is merged or promoted
+    s.git("checkout", "-q", "work/i1", cwd=r)
+    (r / "configs/worldserver.conf").write_text("A=7\n")
+    s.git("commit", "-qam", "late edit", cwd=r)
+    s.git("checkout", "-q", "main", cwd=r)
+    s.drain()
+    expect(s.qstate(1) == "failed" and "moved after approval" in s.rm("queue", "log", "1").stdout, s.qstate(1))
+    expect(s.main_conf() == "A=1" and not s.lines("promote"), (s.main_conf(), s.lines("promote")))
+    s.done()
+
+
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("daemon", daemon)]
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("daemon", daemon),
+             ("conf-slice", conf_slice), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
 def main():

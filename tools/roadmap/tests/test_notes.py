@@ -113,7 +113,7 @@ def test_migration_turns_each_old_note_into_one_first_entry(master, root, cli):
     rc, out, _ = cli("migrate")
     assert rc == 0 and "upgraded from 18" in out
     with sqlite3.connect(rm.db_path(str(root))) as con:
-        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 19
+        assert con.execute("PRAGMA user_version").fetchone()[0] == rm.SCHEMA_VERSION == 20
         rows = con.execute("SELECT num, at, session, author, text, superseded_by FROM item_notes ORDER BY id").fetchall()
         assert con.execute("SELECT COUNT(*) FROM items WHERE note <> ''").fetchone()[0] == 0
     assert [(r[0], r[2], r[3], r[4], r[5]) for r in rows] == [(1, "", "human", "decided: x; held: y", None),

@@ -174,3 +174,19 @@ are history tables no verb writes; `dump` still prints them.
 every `record` mirrors an open `usage mark` into the item's rows: one `run` row per main segment (route `main`, `usd_api` =
 the segment's status-line $ delta) and one `run` row per subagent transcript naming the item (source `agent:<id>`,
 tokens, times and tool calls, no `$`). A repeated source rewrites its row, so it is idempotent.
+
+## Merge queue and live configuration
+
+`roadmap queue add N [--kind slice|repo] [--sha S] [--conf-branch [BRANCH]] [--conf-sha S]` approves a reviewed head and
+hands it to the queue daemon (`tools/queue/drain`), which lands it. `--conf-branch` rides a slice head: a root-repository
+branch (default `work/i<N>`) whose diff against main touches only `configs/` is recorded with its tip
+(`item_queue.conf_branch`, `conf_sha`) and lands with the slice head as one landing. The add refuses a branch that is
+missing, whose tip is not `--conf-sha`, that changes nothing, or whose diff leaves `configs/`; a head that changes more
+than `configs/` is its own `--kind repo` row.
+
+The drainer merges every companion conf branch into main just before the batch's promote, so the promote's restart reads
+it; a failed promote or live watch reverts those merges on main with a `git revert -m 1` commit and re-stands the
+servers. A held schema batch keeps the conf merged with the binary. A `repo` head whose diff touches `configs/` is
+merged, the servers restart, the live watch runs, and a failed watch reverts the merge, restarts again and fails the head;
+a repo head that leaves `configs/` alone lands without a restart. The queue table is operational state: `dump` and
+`import` leave it alone, and the schema-20 upgrade adds the two conf columns in place.
