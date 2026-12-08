@@ -2071,6 +2071,52 @@ def _object_name_key(name):
     return " ".join(w[:-1] if len(w) > 3 and w.endswith("s") else w for w in key.split())
 
 
+ZYP_KILL_CONTINUATION_RE = re.compile(r"^'\|(?:kill|defeat|slay)\b\s*", re.IGNORECASE)
+
+
+def bind_kill_continuation_ids(lines, kill_rows, block_rows, stats):
+    """The ids of a step's `'|kill A##id, B##id` continuation lines go to its kill rows.
+
+    `kill_rows` is [(line index, row)] of the step's kill rows. Every kill row whose own line names no id
+    takes them (npc_id = the first, npc_ids = all when there are several); when every kill row names an id,
+    the ids not yet there are appended to the npc_ids of the nearest kill row before the continuation line.
+    A step with no kill row is unchanged. In a step with a bound row, a text-goal row (`Slay #10# Foes |q 1/1`)
+    is dropped later and takes no ids.
+    """
+    if any(r.get("bound") for r in block_rows):
+        kill_rows = [(i, r) for i, r in kill_rows if not r.get("_droptext")]
+    if not kill_rows:
+        return
+    conts = []
+    for i, line in enumerate(lines):
+        m = ZYP_KILL_CONTINUATION_RE.match(line)
+        if m:
+            ids = [x for _n, x in line_target_ids("kill " + line[m.end():])]
+            if ids:
+                conts.append((i, ids))
+    if not conts:
+        return
+    all_ids = list(dict.fromkeys(x for _i, ids in conts for x in ids))
+    idless = [r for _i, r in kill_rows if r.get("npc_id") is None]
+    if idless:
+        for r in idless:
+            r["npc_id"] = all_ids[0]
+            if len(all_ids) > 1:
+                r["npc_ids"] = list(all_ids)
+            stats["kill_continuation_ids"] += 1
+        return
+    for i, ids in conts:
+        before = [r for j, r in kill_rows if j < i]
+        if not before:
+            continue
+        r = before[-1]
+        have = list(r.get("npc_ids") or [r["npc_id"]])
+        add = [x for x in ids if x not in have]
+        if add:
+            r["npc_ids"] = have + add
+            stats["kill_continuation_ids"] += 1
+
+
 def line_target_ids(s, tag=None):
     """Every `Name##id` of a target line's own text (before its first `|`): [(name, id)] in line order, ids unique.
 
@@ -2792,6 +2838,7 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
         # `'|accept B |or`); the group is marked only when it has two or more accept lines.
         or_accepts = sum(1 for l in lines if ZYP_OR_ACCEPT_RE.match(l))
 
+        kill_rows = []
         for line_no, s in enumerate(lines):
             # Item 861: `'|accept B |or` (Horde copies: `|accept B |or`) is a further alternative of an `|or`
             # accept group; the line compiles as the accept it names.
@@ -3229,7 +3276,10 @@ def parse_zygor_steps(guide, body, go_index=None, stats=None, origins=None, ches
             elif inside is not None and action not in ("accept", "turnin"):
                 # (a quest giver / ender keeps the npc fallback of its own spawns)
                 rec["inside_map"] = inside
+            if action == "kill":
+                kill_rows.append((line_no, rec))
             records.append(rec)
+        bind_kill_continuation_ids(lines, kill_rows, records[block_start:], stats)
         block_recs = records[block_start:]
         # Item 890: the `talk <vendor>` line of a buy block only opens the vendor window, which the
         # `buy` step does itself; bound to the purchase's objective it would gossip with the vendor
@@ -10211,6 +10261,7 @@ def finish(args, records, guide_count, stats=None, dungeon_guides=None, uimap_in
         gossip_rows = sum(1 for r in records if r.get("gossip_option_id") is not None)
         print("item 761:", f"{gossip_rows} row(s) with a gossip_option_id (Zygor's `|gossip N`),",
               f"{stats['gossip_tags']} `|gossip` tag(s), {stats['gossip_multi_steps']} step(s) naming more than one")
+        print("kill continuation lines:", f"{stats['kill_continuation_ids']} kill row(s) given ids by a `'|kill` line")
         text_rows = sum(1 for r in records if r.get("gossip_option_text"))
         text_only = sum(1 for r in records if r.get("gossip_option_text") and r.get("gossip_option_id") is None)
         print("item 1167:", f"{text_rows} row(s) with a gossip_option_text (`Select _\"...\"_`), {text_only} without a gossip_option_id")
