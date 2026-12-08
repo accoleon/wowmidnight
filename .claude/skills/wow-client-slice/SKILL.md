@@ -14,6 +14,8 @@ bnetserver/worldserver): describe a bug, then *observe* it.
 carrier and `.wth do`): the console asks the in-world client and Server.log gets one JSON line - no shot,
 OCR, typing or /reload. Keep shots/records for pixels and motion, and keyinject for the glue screens.
 
+**Recording a video** (a full run, a boss, a scene) is the `wow-client-recording` skill.
+
 ## Create and drive
 
 The op list is `./client.sh --ops` (JSON, with the client-action DSL's inventory) and
