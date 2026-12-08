@@ -163,6 +163,7 @@ SH_ALL=(
     # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
     "python3 tools/tests/spawn-recon.py"
     "python3 tools/tests/quest-prereqs.py"
+    "python3 tools/tests/addon-dump.py"
     # video-recon's matcher/parsers on tiny fixtures (roadmap 530): stdlib only, no video/GPU/DB.
     "python3 tools/tests/video-recon.py"
     # mmapbench corpus pick / perf CSV / cmp helpers on fixtures (roadmap 535): stdlib only.
@@ -260,6 +261,7 @@ SH_FAST=(
     # spawn-recon's parsers, log analysis, spec merge, notes and drafts on fixtures (item 1225): stdlib, no network.
     "python3 tools/tests/spawn-recon.py"
     "python3 tools/tests/quest-prereqs.py"
+    "python3 tools/tests/addon-dump.py"
     "python3 tools/tests/video-recon.py"
     "python3 tools/tests/mmapbench.py"
     # The BotEventLog schema guard's fixtures alone: hermetic, no trinitycore clone read (item 847).

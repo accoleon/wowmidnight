@@ -41,6 +41,7 @@ tools/youtube-upload/* | tools/youtube-upload/tests/selftest.sh ; @cross
 tools/travel-compiler/* | tools/travel-compiler/tests/selftest.sh ; @cross
 tools/tc-probe/* | tools/tc-probe/tests/selftest.sh ; tools/guide-compiler/tests/selftest.sh ; tools/travel-compiler/tests/selftest.sh ; @cross
 tools/client-testing/* | tools/client-testing/tests/selftest.sh ; @cross
+tools/client/* | python3 tools/tests/addon-dump.py ; tools/stack/tests/parse-selftest.sh ; @cross
 tools/observe/* | tools/tests/observe-console-eof.sh ; @cross
 tools/rotation-dsl/* | python3 tools/rotation-dsl/dslcheck.py --check-engine ; python3 tools/rotation-dsl/compile_dsl.py --check ; python3 tools/voidspark-compiler/contradictions.py
 bot_rotations_dsl/* | python3 tools/rotation-dsl/dslcheck.py --check-engine ; python3 tools/rotation-dsl/compile_dsl.py --check ; python3 tools/voidspark-compiler/contradictions.py

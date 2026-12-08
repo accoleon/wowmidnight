@@ -1527,9 +1527,13 @@ addon)
                 "$LUA" -e 'local f=assert(loadfile(arg[1])); local ok,t=pcall(f); if not ok then io.stderr:write(tostring(t).."\n"); os.exit(2) end; io.write(tostring(WowTestHarnessDB and WowTestHarnessDB.json or ""))' "$sv" \
                     > "$out.raw" 2>/dev/null || true
                 if [ -s "$out.raw" ]; then
-                    python3 "$ROOT/tools/client/json_pretty.py" "$out.raw" "$out" \
-                        && rm -f "$out.raw" && info "full dump: $out" && exit 0
-                    info "lua produced a dump but it did not parse as JSON; falling back to extraction"
+                    if jperr="$(python3 "$ROOT/tools/client/json_pretty.py" "$out.raw" "$out" 2>&1)"; then
+                        rm -f "$out.raw"
+                        printf '%s\n' "$jperr"
+                        info "full dump: $out"
+                        exit 0
+                    fi
+                    info "lua produced a dump but it did not parse as JSON ($(printf '%s' "$jperr" | tail -1)); falling back to extraction"
                 fi
                 rm -f "$out.raw"
             fi
