@@ -53,7 +53,8 @@ periodic save, `.save`/`saveall`).
   resources: the normal rotation at a training dummy. **Never** `.learn`, `.aura`, `.cast`, `.unaura`,
   `.modify power`, a DB spell/aura row or a bot strategy to stand in for that - except a line the task's
   `## Staging` fenced block lists verbatim - and never put a client-driven test character under bot control
-  (`bots login`/`bots strategy`).
+  (`bots login`/`bots strategy`), except a recording's camera character when the task is a recording (the
+  wow-client-recording skill): there the bot AI drives it and the run is the video, not a test verdict.
 - **GM is setup outside the mechanic only**: `.go xyz`/teleport, `.npc add`, `.revive`, `.cheat god`,
   `.modify hp`, `.cooldown` when the task asks, `saveall`, `.levelup`. A world-DB change (`spell_script_names`,
   `spell_proc`, creature rows) takes effect only after a worldserver restart or the matching `.reload`.
