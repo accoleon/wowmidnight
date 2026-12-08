@@ -228,6 +228,10 @@ local function onAddon(_, prefix, text, channel, sender)
 	if not sameChar(sender) then stats.rejected = stats.rejected + 1 return end
 	local id, verb, payload = string.match(text, "^(%d+)\t([^\t]*)\t?(.*)$")
 	if not id then stats.rejected = stats.rejected + 1 return end
+	if string.sub(verb, 1, 1) == "%" then
+		verb = string.sub(verb, 2)
+		payload = payload:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+	end
 	handle(id, verb, payload)
 end
 
