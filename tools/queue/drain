@@ -24,13 +24,19 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      before the promote, so the promote's restart reads it; a failed promote or watch reverts those merges on main
      with the rollback (a held schema batch keeps them, as it keeps the binary), and a landed batch removes the
      companion's worktree;
+  2c. right after the heads integrate, `work promote --check` (the promotion guards) runs on the batch tip, before the
+     ThreadSanitizer gate and the build: a blocker that names a migration file a head added fails that head only (the
+     rest is replayed and checked again), any other blocker fails the whole batch; either way bots goes back, nothing is
+     built, restarted or held;
   3. ONE build + promote for every slice head that integrated; a build failure bisects the batch (halves are
      re-integrated and rebuilt) so only the breaking head(s) fail;
   4. before the promote `trinitycore/trinitycore:local` is tagged `:prev`; a failed live watch retags it back,
      re-stands the worldserver, resets `bots` to the recorded pre-batch SHA and fails the whole batch (data migrations
      the batch applied stay applied, and the log says which). A batch that added a schema migration (CREATE/ALTER/
      DROP/RENAME TABLE) is HELD instead (item 764): no retag, `bots` and live stay on the new tip, every head fails,
-     and `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`;
+     and `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`. A promote that exits 78 (its guards
+     refused before the re-stand; live untouched) is neither: conf merges revert, `:prev` goes back to `:local`, bots
+     returns to the pre-batch SHA, every head fails with the guard text, and nothing restarts or holds;
      the passed watch (or the hold) moves `refs/promoted/bots`, the last promoted revision, to the batch's tip; a
      rollback leaves it alone, and after the heads land the drain runs the slice-branch prune once (best effort; it passes WOW_PRUNE=0 so
      `work integrate` never prunes);
@@ -75,6 +81,10 @@ QUOTA_JUDGE_MAX_H5 = 80   # 5h percent at and above which the judge is deferred
 # (or a held schema batch keeps the new binary live). Also named in stack.sh and framework/work (PROMOTED_REF):
 # keep the three equal.
 PROMOTED_REF = "refs/promoted/bots"
+
+# `framework/work promote` exits with this code when its guards refuse before it rebuilds or touches a live
+# container (EXIT_PROMOTE_REFUSED there): live is untouched, so nothing is restarted or held.
+PROMOTE_REFUSED_RC = 78
 
 
 class Fail(Exception):
@@ -131,6 +141,8 @@ class Drain:
         self.integrate_cmd = argv_of("WOW_QUEUE_INTEGRATE_CMD", self.work + ["integrate"])
         self.publish_cmd = argv_of("WOW_QUEUE_PUBLISH_CMD", self.work + ["publish"])
         self.promote_cmd = argv_of("WOW_QUEUE_PROMOTE_CMD", self.work + ["promote", "--no-build"])
+        # The promotion guards alone (read-only, no lock): run on the integrated batch before the gate and the build.
+        self.check_cmd = argv_of("WOW_QUEUE_CHECK_CMD", self.work + ["promote", "--check"])
         self.build_cmd = argv_of("WOW_QUEUE_BUILD_CMD", [str(ROOT / "build-trinitycore.sh")])
         # The batch's ThreadSanitizer gate (tools/tsan/tsan); none for a SRC that is not the tree it builds.
         real = self.src.resolve() == (ROOT / "trinitycore").resolve()
@@ -153,6 +165,7 @@ class Drain:
         self.logs: dict[int, list[str]] = {}
         self.conf_merges: list[tuple[str, str]] = []   # (conf branch, merge commit on main) not yet landed for good
         self.dirty_bots = False   # bots was reset: the bundle export is stale
+        self.added: dict[int, list[str]] = {}   # head num -> the files its replay added to bots
 
     # ---- plumbing
     def say(self, msg, num=None):
@@ -342,6 +355,81 @@ class Drain:
         for h in heads:
             self.fail_head(h, reason, f"pre-batch bots {pre}\n--- log ---\n{wlog}")
 
+    def refuse_before_restart(self, heads, pre, plog):
+        """`work promote` refused in its guards: no image was re-stood and no live container touched, so live still
+        runs the previous binary. Undo the batch (conf merges, :local, bots, bundle) without a restart or a hold;
+        `refs/promoted/bots` stays where it is."""
+        blockers = self.blockers_of(plog)
+        reason = f"promotion guards refused: {'; '.join(blockers) if blockers else 'see the log'}"
+        self.say(f"ROLLBACK without a restart: {reason}")
+        self.revert_conf()   # no restart: the live servers never read the merged configs/
+        self.tag("prev", "local")
+        self.restore_bots(pre)
+        self.publish()
+        for h in heads:
+            self.fail_head(h, f"{reason}; live untouched, batch rolled back to {pre[:12]}", plog)
+
+    @staticmethod
+    def blockers_of(text):
+        """The blockers of a promotion guards report: the `  - <blocker>` lines under `verdict  : BLOCKED`, else
+        the `guards: blocked - <blockers>` line."""
+        lines = text.splitlines()
+        for i, line in enumerate(lines):
+            if line.startswith("verdict  : BLOCKED"):
+                return [m.group(1) for m in (re.match(r"^  - (.*)$", ln) for ln in lines[i + 1:]) if m]
+        for line in lines:
+            if line.startswith("guards: blocked - "):
+                return [line.split("guards: blocked - ", 1)[1]]
+        return []
+
+    def note_added(self, h, before):
+        """Remember the files head `h`'s replay added after `before` (a guard blocker names them)."""
+        rc, out = self.git("diff", "--name-only", "--diff-filter=A", before, self.branch)
+        self.added[h["num"]] = out.splitlines() if rc == 0 else []
+
+    def blamed(self, heads, blocker):
+        """The heads that added a file whose name the blocker contains."""
+        return [h for h in heads
+                if any(len(Path(p).name) > 8 and Path(p).name in blocker for p in self.added.get(h["num"], []))]
+
+    def check_batch(self, heads, pre):
+        """The promotion guards on the integrated batch, before the ThreadSanitizer gate and the build (a refusal
+        found at the promote costs both, then a rollback). A blocker that names files a head added fails that head
+        only, and the rest is replayed and checked again; any other blocker (the tree, the roadmap, the wowdb2
+        tables, the live stack) belongs to the batch, so every head fails with the report. -> the heads that pass."""
+        while heads:
+            rc, out = sh(self.check_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+            if rc == 0:
+                return heads
+            blockers = self.blockers_of(out)
+            blame = {b: self.blamed(heads, b) for b in blockers}
+            if not blockers or not all(blame.values()):
+                text = "; ".join(blockers) or f"rc {rc}"
+                self.say(f"promotion guards refuse the batch before the build: {text}")
+                self.restore_bots(pre)
+                self.publish()
+                for h in heads:
+                    self.fail_head(h, f"promotion guards refused: {text}; nothing built or promoted, bots back to {pre[:12]}", out)
+                return []
+            bad = {h["num"]: [b for b in blockers if h in blame[b]] for h in heads if any(h in v for v in blame.values())}
+            self.say(f"promotion guards refuse head(s) {sorted(bad)} before the build; the rest is replayed")
+            self.restore_bots(pre)
+            rest = []
+            for h in heads:
+                if h["num"] in bad:
+                    self.fail_head(h, f"promotion guards refused: {'; '.join(bad[h['num']])}", out)
+                    continue
+                before = self.tip(self.branch)
+                why = self.integrate_one(h, tsan=False)
+                if why:
+                    self.fail_head(h, "replay conflict", why)
+                    continue
+                self.note_added(h, before)
+                rest.append(h)
+            heads = rest
+        self.publish()
+        return []
+
     def rollback(self, heads, pre, post, why, wlog):
         schema = self.schema_migrations(post, self.migrations(pre, post))
         if schema:
@@ -374,6 +462,7 @@ class Drain:
                 self.fail_head(h, f"conf branch {h['conf_branch']} moved after approval ({h['conf_sha'][:12]})")
                 continue
             self.rm("transit", "begin", str(h["num"]), "--to", "integrating", "--pid", str(os.getpid()))
+            before = self.tip(self.branch)
             why = self.integrate_one(h, tsan=False)
             if why:
                 # The guards refuse before any cherry-pick; only a failed pick is a conflict (item 664).
@@ -381,7 +470,9 @@ class Drain:
                 self.fail_head(h, f"guard refused: {'; '.join(refused)}" if refused else "replay conflict", why)
                 continue
             self.say(f"item {h['num']}: replayed onto {self.branch}", h["num"])
+            self.note_added(h, before)
             integrated.append(h)
+        integrated = self.check_batch(integrated, pre)
         integrated = self.tsan_batch(integrated, pre)
         if not integrated:
             if self.dirty_bots:
@@ -436,6 +527,9 @@ class Drain:
             why = "live watch failed"
         else:
             why = "promote failed"
+        if rc == PROMOTE_REFUSED_RC and why == "promote failed":
+            self.refuse_before_restart(good, pre, plog)
+            return []
         if rc != 0:
             self.rollback(good, pre, post, why, plog)
             return []

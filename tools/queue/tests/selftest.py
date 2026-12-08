@@ -39,8 +39,19 @@ echo "build-end $(date +%s.%N)" >> "$CALLS"
 if [ -e "$SRC/BREAK" ]; then echo "fake compile error: BREAK present"; exit 1; fi
 exit 0
 ''',
+    # `promote --check` of the integrated batch: blocked while $T/checkfail holds blocker lines (the guards' report shape).
+    "check": '''#!/bin/bash
+echo "check $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+[ -e "$T/checkfail" ] || exit 0
+echo "verdict  : BLOCKED - check(s) failed"
+sed 's/^/  - /' "$T/checkfail"
+exit 78
+''',
     "promote": '''#!/bin/bash
 echo "promote $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+if [ -e "$T/promote-refuse" ]; then
+    echo "verdict  : BLOCKED - 1 check(s) failed"; echo "  - $(cat "$T/promote-refuse")"; exit 78
+fi
 [ -n "$WOW_QUEUE_REPO" ] && echo "confat-promote $(git -C "$WOW_QUEUE_REPO" show main:configs/worldserver.conf)" >> "$CALLS"
 exit 0
 ''',
@@ -88,7 +99,7 @@ class Scenario:
             WOW_QUEUE_DIRECT="1", WOW_QUEUE_SOCKET=f"wow-queue-selftest-{t.name}", WOW_QUEUE_GRACE="2",
             WOW_QUEUE_DAEMON_CMD=f"{DRAIN} serve", WOW_QUEUE_GUARD_CMD=str(t / "bin/guard"), WOW_QUEUE_LOG_DIR=str(t / "runtime/queue/logs"),
             WOW_QUEUE_INTEGRATE_CMD=str(t / "bin/integrate"), WOW_QUEUE_PUBLISH_CMD=str(t / "bin/publish"),
-            WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"),
+            WOW_QUEUE_BUILD_CMD=str(t / "bin/build"), WOW_QUEUE_PROMOTE_CMD=str(t / "bin/promote"), WOW_QUEUE_CHECK_CMD=str(t / "bin/check"),
             WOW_QUEUE_WATCH_CMD=str(t / "bin/watch"), WOW_QUEUE_PRUNE_CMD=str(t / "bin/prune"), WOW_QUEUE_DOCKER=str(t / "bin/docker"),
             WOW_QUEUE_CLAUDE_CMD=str(t / "bin/claude"), WOW_NOTIFY_CMD=str(t / "bin/notify"),
             WOW_USAGE_CMD=str(t / "bin/usage"), WOW_QUEUE_TSAN_CMD=str(t / "bin/tsan"), WOW_QUEUE_COMPOSE_FILE=str(t / "compose.yml"),
@@ -388,6 +399,88 @@ def rollback_bisect():
     s.done()
 
 
+def promote_refused():
+    """`work promote` refusing in its guards (exit 78, before any re-stand) on a schema batch: the batch is undone
+    without a restart or a hold, bots is back to before it and the promoted ref stays."""
+    s = Scenario("refuse")
+    s.item(1, {"a.txt": "a\n"})
+    expect(s.add(1).returncode == 0, "add 1")
+    s.drain()
+    base = s.git("rev-parse", "bots")
+    expect(s.qstate(1) == "landed" and s.promoted() == base, "setup")
+    sql = "sql/updates/characters/master/2026_10_20_03_characters.sql"
+    s.item(2, {sql: "CREATE TABLE `bot_x` (id INT);\n"})
+    s.item(3, {"c.txt": "c\n"})
+    for n in (2, 3):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    Path(s.t / "promote-refuse").write_text("migrations: characters: 1 migration id(s) not newer than the newest applied row")
+    out = s.drain()
+    hold = s.t / "runtime/queue/HOLD"
+    expect(not hold.exists(), "a pre-restart refusal wrote HOLD")
+    expect(not any(ln.startswith("docker compose") for ln in s.lines("docker")), s.lines("docker"))
+    expect(s.git("rev-parse", "bots") == base and s.promoted() == base, ("bots/promoted moved", s.promoted()))
+    expect(f"docker tag {IMG}:prev {IMG}:local" in s.lines("docker tag"), s.lines("docker tag"))
+    for n in (2, 3):
+        log = s.rm("queue", "log", str(n)).stdout
+        expect(s.qstate(n) == "failed" and "promotion guards refused" in log and "not newer than the newest applied row" in log, (n, log[-300:]))
+        expect("HELD" not in log and s.lifecycle(n) == "in-progress", (n, log[-300:]))
+    # the next batch is not refused
+    (s.t / "promote-refuse").unlink()
+    s.item(4, {"d.txt": "d\n"})
+    expect(s.add(4).returncode == 0, "add 4")
+    s.drain()
+    expect(s.qstate(4) == "landed", s.qstate(4))
+    # a failed watch after the re-stand on the same kind of batch still holds
+    s.item(5, {"sql/updates/characters/master/2026_10_20_04_characters.sql": "ALTER TABLE t ADD c INT;\n"})
+    expect(s.add(5).returncode == 0, "add 5")
+    Path(s.t / "watchfail").touch()
+    s.drain()
+    expect(hold.exists(), "a failed watch on a schema batch must still hold")
+    s.done()
+
+
+def guards_before_build():
+    """The promotion guards run on the integrated batch before the gate and the build: a blocker naming one head's
+    migration fails that head only; an unattributed blocker fails the batch; neither builds."""
+    s = Scenario("check")
+    m1 = "sql/updates/world/master/2026_10_18_00_world.sql"
+    s.item(1, {m1: "DELETE FROM t WHERE id=1;\n"})
+    s.item(2, {"THREADS_b": "b\n"})
+    for n in (1, 2):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    pre = s.git("rev-parse", "bots")
+    Path(s.t / "checkfail").write_text("migrations: world: 1 migration id(s) not newer than the newest applied row (2026_10_18_00_world.sql)\n")
+    s.drain()
+    expect(s.qstate(1) == "failed" and s.qstate(2) == "failed", [s.qstate(n) for n in (1, 2)])
+    expect(not s.lines("build ") and not s.lines("tsan gate") and not s.lines("promote"), "built before the guards passed")
+    expect(len(s.lines("check ")) == 2 or s.qstate(2) == "failed", s.lines("check "))
+    log = s.rm("queue", "log", "2").stdout
+    expect("promotion guards refused" in log, log[-300:])
+    expect(s.git("rev-parse", "bots") == pre, "bots not restored")
+    # only the offending head fails when its migration is named; the rest builds and lands
+    (s.t / "calls.log").write_text("")
+    s.item(3, {"sql/updates/world/master/2026_10_18_01_world.sql": "DELETE FROM t WHERE id=2;\n"})
+    s.item(4, {"THREADS_d": "d\n"})
+    for n in (3, 4):
+        expect(s.add(n).returncode == 0, f"add {n}")
+    Path(s.t / "checkfail").write_text("migrations: world: 1 migration id(s) not newer than the newest applied row (2026_10_18_01_world.sql)\n")
+    # the fake check stops failing once the offending head is out of the tree
+    fake = s.t / "bin/check"
+    fake.write_text('''#!/bin/bash
+echo "check $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+if [ -e "$SRC/sql/updates/world/master/2026_10_18_01_world.sql" ]; then
+    echo "verdict  : BLOCKED - 1 check(s) failed"; sed 's/^/  - /' "$T/checkfail"; exit 78
+fi
+''')
+    s.drain()
+    expect(s.qstate(3) == "failed" and s.qstate(4) == "landed", [s.qstate(n) for n in (3, 4)])
+    expect(len(s.lines("check ")) == 2 and len(s.lines("build ")) == 1 and len(s.lines("promote")) == 1,
+           (s.lines("check "), s.lines("build "), s.lines("promote")))
+    files = s.bots_files()
+    expect("THREADS_d" in files and "sql/updates/world/master/2026_10_18_01_world.sql" not in files, files)
+    s.done()
+
+
 def tsan_batch():
     s = Scenario("tsan")
     s.item(1, {"a.txt": "a\n"})
@@ -647,7 +740,7 @@ def conf_gate():
 
 
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
-             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("daemon", daemon),
+             ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("daemon", daemon),
              ("conf-slice", conf_slice), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
