@@ -131,6 +131,26 @@ if [ ! -S "$XDG_RUNTIME_DIR/$GAME_DISPLAY" ] || ! ls "$XDG_RUNTIME_DIR"/sway-ipc
 fi
 echo "[client-entry] sway up ($GAME_DISPLAY, $(wc -l < /state/sway.log) log lines)"
 
+# The game's audio device: a PulseAudio server whose only sink is a null sink named `game`, on a
+# fixed socket (/tmp/pulse/native, the image's PULSE_SERVER).  Wine's winepulse plays into it
+# as CLIENT_UID (anonymous auth, a world-writable socket), and `client.sh record` captures
+# `game.monitor` beside the video.  There is no sound card in the container; without this server the
+# game has no output device and a take is silent.  A server that does not come up costs the takes
+# their audio only, so it warns instead of stopping the container.
+mkdir -p /tmp/pulse /tmp/pulse-home; chmod 755 /tmp/pulse
+rm -f /tmp/pulse/native
+HOME=/tmp/pulse-home pulseaudio --daemonize=yes --exit-idle-time=-1 --use-pid-file=no -n \
+    --load="module-null-sink sink_name=game rate=48000 channels=2 sink_properties=device.description=game" \
+    --load="module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse/native" \
+    --log-target=file:/state/pulseaudio.log > /dev/null 2>&1 || true
+for _ in $(seq 1 50); do [ -S /tmp/pulse/native ] && break; sleep 0.1; done
+if [ -S /tmp/pulse/native ]; then
+    chmod 777 /tmp/pulse/native
+    echo "[client-entry] audio up: PulseAudio null sink 'game' (unix:/tmp/pulse/native)"
+else
+    echo "[client-entry] warning: PulseAudio did not start - recordings carry no audio (see /state/pulseaudio.log)" >&2
+fi
+
 # The seat's keyboard and pointer capabilities have to be *held* for the whole session: winewayland
 # binds wl_keyboard/wl_pointer from the seat capability *bit* and tears the object down for good once
 # it clears (dlls/winewayland.drv/wayland.c), so a per-invocation injector cannot bring input back.
