@@ -242,6 +242,8 @@ def test_verify_round_trip_and_processing(yu):
     v = good_video(body)
     assert yu.verify_upload(v, body) == []
     v["snippet"]["description"] = "D "
+    assert yu.verify_upload(v, body) == []  # YouTube drops trailing whitespace
+    v["snippet"]["description"] = "D changed"
     assert any("description" in p for p in yu.verify_upload(v, body))
     v = good_video(body)
     v["processingDetails"]["processingStatus"] = "failed"

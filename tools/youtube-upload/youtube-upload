@@ -237,7 +237,7 @@ def verify_upload(video: dict, body: dict) -> list[str]:
     if have != want:
         problems.append(f"YouTube set visibility {have!r}, requested {want!r}")
     for key in ("title", "description"):
-        if video["snippet"].get(key) != body["snippet"][key]:
+        if (video["snippet"].get(key) or "").rstrip() != body["snippet"][key].rstrip():
             problems.append(f"{key} did not round-trip")
     ps = video.get("processingDetails", {}).get("processingStatus")
     if ps != "succeeded" or video.get("status", {}).get("uploadStatus") in ("failed", "rejected"):
@@ -350,6 +350,9 @@ def upload(file, channel, title, description, description_file, visibility, cate
         raise click.UsageError("give exactly one of --description and --description-file")
     if description_file is not None:
         description = description_file.read_text()
+    # YouTube stores the title and description without their trailing whitespace.
+    description = description.rstrip()
+    title = title.rstrip()
     if not category.isdigit():
         raise click.UsageError("--category must be a numeric categoryId")
     tag_list = parse_tags(tags)
