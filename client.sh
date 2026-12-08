@@ -86,7 +86,7 @@ CLIENT_OPS=(
     "close|[--wait SECS]|stop the launcher and the game already running in the container (SIGTERM, then SIGKILL after --wait SECS, default 5) - a no-op with a message when none is running; the world stays used, so the next launch restarts the container (item 366)"
     "enter-world|[--wait SECS]|press Return and wait until the character is in world (characters.online)"
     "shot|[--name LABEL] [--force] [--tmp]|screenshot the client area; prints the PNG path (--tmp keeps it out of the evidence dir)"
-    "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--force]]|record the client display: start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); prints the paths"
+    "record|[start [--codec h264, hevc, av1] [--fps N] [--bitrate B] [--encoder nvenc, software] [--no-audio] [--force], stop [--name LABEL], status, clip [--seconds N] [--fps N] [--no-audio] [--force]]|record the client display with the game audio (AAC from the container's PulseAudio sink): start/stop an open-ended nvenc recording (default 60 fps; 12M up to 1080p, 45M above; mkv kept beside the mp4), status of the running recorder, or a fixed-length clip (bare record --seconds N is a clip); prints the paths"
     "read|[--raw] [--force] [--wait-for NAME=VALUE] [--timeout SECS]|decode the addon's encoded state bar (item 243) into one JSON line"
     "screen|[--wait-for STATE] [--timeout SECS] [--no-shot] [--force] [--json]|name the client's screen state from a frame (in-world, character-list, login-glue, loading, unknown)"
     "key|<chord...>|tap a key or chord through keyinject (key shift+i is a chord, key a b is two taps)"
@@ -195,6 +195,18 @@ sway_cx() { cx "export SWAYSOCK=\$(ls -t /state/xdg/sway-ipc.* 2>/dev/null | hea
 # screenshot) nor inject synthetic input.  The agent's pixels and input exist only in `sway` mode, so
 # the verbs that need them refuse with an explanation instead of failing obscurely - or, worse,
 # letting grim/VNC reach the host's own desktop (docs/client-input-isolation.md).
+# The audio half of a take: the game plays into the container's PulseAudio null sink `game`
+# (docker/client-entry.sh), and wf-recorder captures its monitor as AAC beside the video.  A container
+# whose server is not up (an image built before it had one) records video only and says so.
+rec_audio_args() { # rec_audio_args <no_audio 0|1> - prints wf-recorder's audio options, or nothing
+    [ "$1" = 1 ] && return 0
+    if cx 'pactl info >/dev/null 2>&1 && pactl list short sources 2>/dev/null | grep -qw game.monitor'; then
+        printf '%s' '--audio=game.monitor --audio-backend=pulse -C aac'
+    else
+        info "warning: no PulseAudio sink 'game' in the client container - this take has no audio (an image older than docker/Dockerfile.wowclient: docker build -f docker/Dockerfile.wowclient -t ${CLIENT_IMAGE:-trinitycore/wowclient:local} docker, then recreate the client)" >&2
+    fi
+}
+
 require_sway() { # require_sway <op>
     [ "$MODE" = wayland ] || return 0
     die "'$1' needs the 'sway' display mode: in 'wayland' the client is a window on the HOST's own
@@ -1263,14 +1275,14 @@ record)
     sub=clip
     case "${1:-}" in
         start|stop|status|clip) sub="$1"; shift ;;
-        -h|--help) printf 'usage: client.sh <slice> record start [--codec h264|hevc|av1] [--fps N] [--bitrate B] [--encoder nvenc|software] [--force]\n       client.sh <slice> record stop [--name LABEL]\n       client.sh <slice> record status\n       client.sh <slice> record clip [--seconds N] [--fps N] [--force]\n'; exit 0 ;;
+        -h|--help) printf 'usage: client.sh <slice> record start [--codec h264|hevc|av1] [--fps N] [--bitrate B] [--encoder nvenc|software] [--no-audio] [--force]\n       client.sh <slice> record stop [--name LABEL]\n       client.sh <slice> record status\n       client.sh <slice> record clip [--seconds N] [--fps N] [--no-audio] [--force]\n'; exit 0 ;;
     esac
     case "$sub" in
     start)
-        codec=h264; fps=60; bitrate=""; encoder=nvenc; force=0
+        codec=h264; fps=60; bitrate=""; encoder=nvenc; force=0; no_audio=0
         while [ $# -gt 0 ]; do case "$1" in
             --codec) codec="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; --bitrate) bitrate="${2:?}"; shift ;;
-            --encoder) encoder="${2:?}"; shift ;; --force) force=1 ;;
+            --encoder) encoder="${2:?}"; shift ;; --force) force=1 ;; --no-audio) no_audio=1 ;;
             *) die "unknown option for record start: $1" ;; esac; shift; done
         case "$codec" in h264|hevc|av1) ;; *) die "record start: --codec is h264, hevc or av1 (got '$codec')" ;; esac
         case "$encoder" in nvenc|software) ;; *) die "record start: --encoder is nvenc or software (got '$encoder')" ;; esac
@@ -1294,12 +1306,13 @@ record)
         # A stale recorder is cleared by exact process name (never `pkill -f`, which matches this
         # command line); the capture is a mkv because it stays playable after a SIGKILL, unlike an mp4.
         cx "pkill -KILL -x wf-recorder || true; rm -f /tmp/rec.mkv /tmp/rec.mp4"
-        cx "setsid nohup wf-recorder -o HEADLESS-1 -f /tmp/rec.mkv -c $enc -r $fps -p b=$bits >/tmp/wf-recorder.log 2>&1 </dev/null &"
+        audio="$(rec_audio_args "$no_audio")"
+        cx "setsid nohup wf-recorder -o HEADLESS-1 -f /tmp/rec.mkv -c $enc -r $fps -p b=$bits $audio >/tmp/wf-recorder.log 2>&1 </dev/null &"
         sleep 2
         cx 'pgrep -x wf-recorder >/dev/null' \
             || die "wf-recorder did not stay up - read /tmp/wf-recorder.log (./client.sh $slice exec cat /tmp/wf-recorder.log)"
         cx 'date +%s > /tmp/rec.start'
-        log "Recording started $(date '+%Y-%m-%d %H:%M:%S %Z'): $enc, $fps fps, $bitrate, ${RES} (record stop finalizes it)"
+        log "Recording started $(date '+%Y-%m-%d %H:%M:%S %Z'): $enc, $fps fps, $bitrate, ${RES}, audio: $([ -n "$audio" ] && echo 'game.monitor aac' || echo none) (record stop finalizes it)"
         ;;
     stop)
         label=recording
@@ -1326,6 +1339,7 @@ record)
         printf '%s  (%s)\n' "$outmkv" "$(du -h "$outmkv" | cut -f1)"
         if command -v ffprobe >/dev/null 2>&1; then
             printf 'ffprobe: %s\n' "$(ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets:format=duration -of csv=p=0 "$show" 2>&1 | tr '\n' ' ')"
+            printf 'audio: %s\n' "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name,sample_rate,channels -of csv=p=0 "$show" 2>&1 | tr '\n' ' ' | sed 's/^ *$/none/')"
         else
             printf 'ffprobe: %s\n' "$(cx 'ffprobe -v error -count_packets -select_streams v:0 -show_entries stream=nb_read_packets:format=duration -of csv=p=0 /tmp/rec.mkv' 2>&1 | tr '\n' ' ')"
         fi
@@ -1339,8 +1353,8 @@ record)
         fi
         ;;
     clip)
-    secs=20; fps=15; force=0
-    while [ $# -gt 0 ]; do case "$1" in --seconds) secs="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; --force) force=1 ;; *) die "unknown option for record: $1" ;; esac; shift; done
+    secs=20; fps=15; force=0; no_audio=0
+    while [ $# -gt 0 ]; do case "$1" in --seconds) secs="${2:?}"; shift ;; --fps) fps="${2:?}"; shift ;; --force) force=1 ;; --no-audio) no_audio=1 ;; *) die "unknown option for record: $1" ;; esac; shift; done
     geometry_gate record "$force"
     harness_warning record
     mkdir -p "$EDIR"
@@ -1350,7 +1364,8 @@ record)
     # used to hang this op forever.  A stale recorder (or clip) from an earlier take is cleared first -
     # by exact process name inside the container (never `pkill -f`, which would match this command line).
     cx "pkill -KILL -x wf-recorder || true; rm -f /tmp/rec.mp4"
-    cx "timeout -k 5 -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps >/tmp/wf-recorder.log 2>&1; echo recorded"
+    audio="$(rec_audio_args "${no_audio:-0}")"
+    cx "timeout -k 5 -s INT $secs wf-recorder -o HEADLESS-1 -f /tmp/rec.mp4 -c libx264 -r $fps $audio >/tmp/wf-recorder.log 2>&1; echo recorded"
     rsize="$(cx 'stat -c %s /tmp/rec.mp4 2>/dev/null || echo 0' | tr -dc 0-9)"
     [ "${rsize:-0}" -ge 1024 ] || die "the take is missing or under 1 KB (${rsize:-0} bytes) - read /tmp/wf-recorder.log (./client.sh $slice exec cat /tmp/wf-recorder.log); a take needs screen damage (a static scene records 0 frames)"
     out="$EDIR/$(date +%Y%m%d-%H%M%S)-recording.mp4"

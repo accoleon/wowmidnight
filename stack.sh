@@ -785,9 +785,11 @@ cmd_new() {
         # which is why no GUI login is ever needed.
         printf '%s\n%s\n' "$CLIENT_ACCOUNT_NAME" "$CLIENT_ACCOUNT_PASS" > "$dir/client/_retail_/login.txt"
         log "Configuring the client for this stack"
+        # The game's sound plays into the container's PulseAudio null sink (no speaker anywhere), so
+        # it is on at full volume: a `client.sh record` take carries it.
         local cw="$dir/client/_retail_/WTF/Config.wtf" kv
         for kv in gxWindow:1 GxMaximize:1 gxResolution:$CLIENT_RESOLUTION maxFPS:$CLIENT_MAXFPS maxFPSBk:$CLIENT_MAXFPS \
-                  graphicsQuality:1 RAIDgraphicsQuality:1 Sound_MasterVolume:0 GxApi:D3D12; do
+                  graphicsQuality:1 RAIDgraphicsQuality:1 Sound_MasterVolume:1 GxApi:D3D12; do
             wtf_set "$cw" "${kv%%:*}" "${kv#*:}"
         done
         slice_client_addressing "$name"

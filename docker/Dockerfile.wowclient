@@ -98,10 +98,13 @@ RUN dpkg --add-architecture i386 && apt-get update && apt-get install -y --no-in
     procps psmisc iproute2 netcat-openbsd ca-certificates tini \
     # the i386 loader wine needs for its 32-bit host helpers (see the RUN's head)
     libc6:i386 libstdc++6:i386 \
-    # audio is optional for a test client (it runs muted by config); tolerant so a renamed
-    # time_t-transition package cannot fail the whole build. It reuses the index fetched above
-    # instead of paying a second `apt-get update`.
-    && (apt-get install -y --no-install-recommends libasound2t64 libpulse0 || true) \
+    # audio: a PulseAudio server with one null sink (`game`, started by client-entry.sh) is the
+    # game's output device - Wine's winepulse plays into it and `client.sh record` captures its
+    # monitor beside the video; pactl (pulseaudio-utils) is how client.sh checks the server is up.
+    pulseaudio pulseaudio-utils libpulse0 \
+    # tolerant so a renamed time_t-transition package cannot fail the whole build. It reuses the
+    # index fetched above instead of paying a second `apt-get update`.
+    && (apt-get install -y --no-install-recommends libasound2t64 || true) \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=inputtools /src/keyinject /src/client-inputd /usr/local/bin/
@@ -113,6 +116,10 @@ COPY --from=inputtools /src/keyinject /src/client-inputd /usr/local/bin/
 # wine's winewayland.drv.  They create the seat's virtual devices (keyboard + pointer); the
 # compositor runs the headless backend only, so no real input device is on the seat at all
 # (docs/client-input-isolation.md).
+
+# The game's PulseAudio server (started by client-entry.sh) listens on this socket; every process in
+# the container, the game launched through `docker exec` included, finds it from here.
+ENV PULSE_SERVER=unix:/tmp/pulse/native
 
 COPY client-entry.sh /usr/local/bin/client-entry.sh
 RUN chmod +x /usr/local/bin/client-entry.sh
