@@ -1312,7 +1312,7 @@ record)
         cx 'pgrep -x wf-recorder >/dev/null' \
             || die "wf-recorder did not stay up - read /tmp/wf-recorder.log (./client.sh $slice exec cat /tmp/wf-recorder.log)"
         cx 'date +%s > /tmp/rec.start'
-        log "Recording started $(date '+%Y-%m-%d %H:%M:%S %Z'): $enc, $fps fps, $bitrate, ${RES}, audio: ${audio:+game.monitor aac}${audio:-none} (record stop finalizes it)"
+        log "Recording started $(date '+%Y-%m-%d %H:%M:%S %Z'): $enc, $fps fps, $bitrate, ${RES}, audio: $([ -n "$audio" ] && echo 'game.monitor aac' || echo none) (record stop finalizes it)"
         ;;
     stop)
         label=recording

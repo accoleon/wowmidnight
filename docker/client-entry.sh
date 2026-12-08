@@ -137,9 +137,11 @@ echo "[client-entry] sway up ($GAME_DISPLAY, $(wc -l < /state/sway.log) log line
 # `game.monitor` beside the video.  There is no sound card in the container; without this server the
 # game has no output device and a take is silent.  A server that does not come up costs the takes
 # their audio only, so it warns instead of stopping the container.
-mkdir -p /tmp/pulse /tmp/pulse-home; chmod 755 /tmp/pulse
+# The server runs as root with its own runtime dir: PulseAudio refuses one owned by another uid, and
+# /state/xdg belongs to CLIENT_UID.
+mkdir -p /tmp/pulse /tmp/pulse-home /tmp/pulse-rt; chmod 755 /tmp/pulse; chmod 700 /tmp/pulse-rt
 rm -f /tmp/pulse/native
-HOME=/tmp/pulse-home pulseaudio --daemonize=yes --exit-idle-time=-1 --use-pid-file=no -n \
+XDG_RUNTIME_DIR=/tmp/pulse-rt HOME=/tmp/pulse-home pulseaudio --daemonize=yes --exit-idle-time=-1 --use-pid-file=no -n \
     --load="module-null-sink sink_name=game rate=48000 channels=2 sink_properties=device.description=game" \
     --load="module-native-protocol-unix auth-anonymous=1 socket=/tmp/pulse/native" \
     --log-target=file:/state/pulseaudio.log > /dev/null 2>&1 || true
