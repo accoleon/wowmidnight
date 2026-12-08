@@ -185,7 +185,7 @@ TEXT_FIELDS = ("qualifier", "aliases", "what", "delivered", "artifact", "pointer
 # identity; dependencies are a self-referencing relation). One row per item, so every mutation is a
 # single-row write; `region` is a CASE in the view, never a stored column a lifecycle change must
 # keep in step; `item_deps` is many-to-many, so an item may wait on several others.
-SCHEMA_VERSION = 19   # 19: the append-only item_notes table (`items.note` stays as an unused blank column); 18 (item 1013): the cost views drop the quota percent and the amortized $; 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
+SCHEMA_VERSION = 20   # 20: `item_queue.conf_branch`/`conf_sha` (a slice head's companion conf branch); 19: the append-only item_notes table (`items.note` stays as an unused blank column); 18 (item 1013): the cost views drop the quota percent and the amortized $; 17: the dispatch lifecycles mapped away + item_acceptance; 16 (item 983): `item_dispatch.effort`; 15 (item 739): `auto-verify-failed`; 14 (item 729): `waiting` + the item triggers; 13 (item 720): the item_queue merge queue; 12 (item 721): the append-only item_events log
 RUN_PHASES = ("run", "orchestration")
 RUN_ROUTES = ("deepseek", "sonnet", "haiku", "opus", "main", "other")   # deepseek: history rows only, no longer writable
 NEW_RUN_ROUTES = tuple(r for r in RUN_ROUTES if r != "deepseek")   # `run add --route`
@@ -839,14 +839,16 @@ QUEUE_KINDS = ("slice", "repo")   # repo: a branch of this repository (a work/ w
 QUEUE_KIND_ALIASES = {"tooling": "repo"}   # the kind's name before work/ worktrees; accepted on input, migrated in rows
 REPO_BRANCH_PREFIXES = ("work/", "tooling/")   # a repo head's default branch: work/i<N>, else the older tooling/i<N>
 QUEUE_FIELDS = ("id", "num", "kind", "branch", "sha", "approved_by", "approved_at", "state", "batch_id", "prev_sha",
-                "log", "updated_at", "note")
+                "log", "updated_at", "note", "conf_branch", "conf_sha")
+QUEUE_CONF_COLUMNS = ("conf_branch", "conf_sha")   # added at schema 20; '' = the head carries no companion conf branch
 QUEUE_STATEMENTS = (
     "CREATE TABLE IF NOT EXISTS item_queue ("
     " id INTEGER PRIMARY KEY, num INTEGER NOT NULL,"
     f" kind TEXT NOT NULL CHECK (kind IN {_sql_in(QUEUE_KINDS)}),"
     " branch TEXT NOT NULL, sha TEXT NOT NULL, approved_by TEXT NOT NULL DEFAULT '', approved_at TEXT NOT NULL,"
     f" state TEXT NOT NULL CHECK (state IN {_sql_in(QUEUE_STATES)}),"
-    " batch_id TEXT, prev_sha TEXT, log TEXT, updated_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '')",
+    " batch_id TEXT, prev_sha TEXT, log TEXT, updated_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',"
+    " conf_branch TEXT NOT NULL DEFAULT '', conf_sha TEXT NOT NULL DEFAULT '')",
     "CREATE INDEX IF NOT EXISTS item_queue_num ON item_queue(num, id)",
     f"PRAGMA user_version = {SCHEMA_VERSION}",
 )
@@ -875,10 +877,20 @@ def _upgrade_queue_kinds(con):
     con.execute("DROP INDEX IF EXISTS item_queue_num")
     for stmt in QUEUE_STATEMENTS:
         con.execute(stmt)
-    cols = ",".join(QUEUE_FIELDS)
-    sel = ",".join("CASE kind WHEN 'tooling' THEN 'repo' ELSE kind END" if f == "kind" else f for f in QUEUE_FIELDS)
+    old = {r[1] for r in con.execute("PRAGMA table_info(item_queue_old)")}
+    fields = [f for f in QUEUE_FIELDS if f in old]
+    cols = ",".join(fields)
+    sel = ",".join("CASE kind WHEN 'tooling' THEN 'repo' ELSE kind END" if f == "kind" else f for f in fields)
     con.execute(f"INSERT INTO item_queue ({cols}) SELECT {sel} FROM item_queue_old")
     con.execute("DROP TABLE item_queue_old")
+
+
+def _upgrade_queue_conf(con):
+    """Add the companion conf columns to an item_queue that predates schema 20; idempotent."""
+    have = {r[1] for r in con.execute("PRAGMA table_info(item_queue)")}
+    for col in QUEUE_CONF_COLUMNS:
+        if col not in have:
+            con.execute(f"ALTER TABLE item_queue ADD COLUMN {col} TEXT NOT NULL DEFAULT ''")
 
 
 def _has_table(con, name):
@@ -1145,7 +1157,7 @@ def load_master(root):
     con = connect_db(db_path(root))
     try:
         version = con.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
+        if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, SCHEMA_VERSION):   # an older master reads fine; any write upgrades it
             die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                       f"(rebuild it with `roadmap import <file>`)")
         rows = con.execute("SELECT * FROM items").fetchall()
@@ -1315,7 +1327,7 @@ def ensure_schema(con):
     version = con.execute("PRAGMA user_version").fetchone()[0]
     if version == SCHEMA_VERSION:
         return None
-    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18):
+    if version not in (2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19):
         die_usage(f"{MASTER_REL}: schema version {version}, expected {SCHEMA_VERSION} "
                   f"(rebuild it with `roadmap import <file>`)")
     # 4 -> 5 rebuilds `items` (verified column dropped, delivered+yes -> lifecycle verified); foreign keys
@@ -1366,6 +1378,8 @@ def ensure_schema(con):
             for stmt in QUEUE_STATEMENTS:   # 12 -> 13: the merge queue (item 720; also sets user_version)
                 con.execute(stmt)
             _upgrade_queue_kinds(con)   # 16 -> 17: kind tooling -> repo
+            _upgrade_queue_conf(con)    # 19 -> 20: the companion conf branch columns
+            con.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             if not _has_table(con, "item_notes"):   # 18 -> 19: each non-empty `items.note` becomes the item's first entry
                 for stmt in NOTES_STATEMENTS:
                     con.execute(stmt)
@@ -3364,8 +3378,34 @@ def _integration_guard(branch):
                      or [f"exit {p.returncode}, {branch} not among the targets"])
 
 
-def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
-    """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal)."""
+def _queue_conf_gate(num, kind, conf_branch, conf_sha):
+    """A slice head's companion conf branch -> (tip, None) or (None, refusal). The branch lives in this repository,
+    exists, is at the approved sha, and its diff against main touches only configs/."""
+    if kind != "slice":
+        return None, f"item {num}: --conf-branch rides a slice head; a repo head carries its configs/ change itself"
+    repo = _queue_repo("repo")
+    proc = _git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{conf_branch}")
+    tip = proc.stdout.strip()
+    if proc.returncode != 0 or not tip:
+        return None, f"item {num}: conf branch {conf_branch} does not exist in {repo}"
+    if conf_sha and not tip.startswith(conf_sha):
+        return None, f"item {num}: conf branch {conf_branch} tip is {tip[:12]}, not the approved {conf_sha[:12]}"
+    diff = _git(repo, "diff", "--name-only", f"main...{conf_branch}")
+    if diff.returncode != 0:
+        return None, f"item {num}: cannot diff {conf_branch} against main: {diff.stderr.strip()}"
+    files = diff.stdout.split()
+    if not files:
+        return None, f"item {num}: conf branch {conf_branch} changes nothing against main"
+    outside = [f for f in files if not f.startswith("configs/")]
+    if outside:
+        return None, (f"item {num}: conf branch {conf_branch} touches files outside configs/ ({', '.join(outside[:5])}); "
+                      f"a full repo head is a separate `queue add --kind repo` row")
+    return tip, None
+
+
+def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main", conf_branch=None, conf_sha=None):
+    """Approve and enqueue one head -> (row dict, None) or (None, one-line refusal). `conf_branch` names a companion
+    root-repo branch (configs/ only) that lands with a slice head as one landing."""
     require_item(_root, num)
     kind = QUEUE_KIND_ALIASES.get(kind, kind) or _queue_kind(num, branch)
     if kind is None:
@@ -3388,14 +3428,20 @@ def queue_add(num, sha=None, kind=None, branch=None, auto=False, by="main"):
         why = _integration_guard(branch)
         if why:
             return None, f"item {num}: the integration guards refuse {branch}:\n{why}"
+    conf_tip = ""
+    if conf_branch:
+        conf_tip, why = _queue_conf_gate(num, kind, conf_branch, conf_sha)
+        if why:
+            return None, why
     if any(r["num"] == num and r["state"] in ("queued", "landing") for r in _queue_rows(nums={num})):
         return None, f"item {num}: already in the queue"
     stamp = now_ts()
     con = open_rw(_root)
     try:
         with con:
-            cur = con.execute("INSERT INTO item_queue (num,kind,branch,sha,approved_by,approved_at,state,updated_at)"
-                              " VALUES (?,?,?,?,?,?, 'queued', ?)", (num, kind, branch, tip, "auto" if auto else by, stamp, stamp))
+            cur = con.execute("INSERT INTO item_queue (num,kind,branch,sha,approved_by,approved_at,state,updated_at,"
+                              "conf_branch,conf_sha) VALUES (?,?,?,?,?,?, 'queued', ?,?,?)",
+                              (num, kind, branch, tip, "auto" if auto else by, stamp, stamp, conf_branch or "", conf_tip))
             rid = cur.lastrowid
     finally:
         con.close()
@@ -3439,16 +3485,21 @@ def queue_wait(num, timeout, poll):
 def cmd_queue(args):
     op = args.queue_cmd
     if op == "add":
+        conf_branch = (args.conf_branch or f"work/i{args.num}") if args.conf_branch is not None else None
+        if args.conf_sha and conf_branch is None:
+            die_usage("--conf-sha needs --conf-branch")
         if args.direct or os.environ.get("WOW_QUEUE_DIRECT"):   # the daemon's own call (and the unit tests')
-            row, why = queue_add(args.num, args.sha, args.kind, args.branch, args.auto, by=args.by)
+            row, why = queue_add(args.num, args.sha, args.kind, args.branch, args.auto, by=args.by,
+                                 conf_branch=conf_branch, conf_sha=args.conf_sha)
         else:   # item 736: the daemon runs the gate and inserts; the reply is synchronous
             reply = queue_rpc({"op": "enqueue", "num": args.num, "sha": args.sha, "kind": args.kind,
-                               "branch": args.branch, "auto": args.auto})
+                               "branch": args.branch, "auto": args.auto, "conf_branch": conf_branch,
+                               "conf_sha": args.conf_sha})
             row, why = reply.get("row"), (None if reply.get("ok") else reply.get("error") or "the queue daemon refused")
         if why:
             die_usage(why)
         say(f"queue: item {args.num} enqueued ({row['kind']} {row['branch']} @ {row['sha'][:12]}, "
-            f"{row['approved_by']})")
+            f"{row['approved_by']})" + (f" + conf {row['conf_branch']} @ {row['conf_sha'][:12]}" if row["conf_branch"] else ""))
         return EXIT_OK
     if op == "status":
         rows = _queue_rows()
@@ -4242,6 +4293,10 @@ def build_parser():
     r.add_argument("--kind", choices=QUEUE_KINDS + tuple(QUEUE_KIND_ALIASES),
                    help="slice (a branch of the framework clone) | repo (a work/ worktree branch; `tooling` is the old name)")
     r.add_argument("--branch", help="default slice/i<N> | work/i<N> (or an existing tooling/i<N>)")
+    r.add_argument("--conf-branch", nargs="?", const="", metavar="BRANCH",
+                   help="a slice head's companion root-repo branch (default work/i<N>) whose diff against main touches "
+                        "only configs/; it merges into main before the batch's promote and reverts with a failed watch")
+    r.add_argument("--conf-sha", help="the companion branch's tip being approved (default: its current tip)")
     r.add_argument("--auto", action="store_true", help="the auto-vplan path: also needs the latest vplan verdict auto")
     r.add_argument("--direct", action="store_true", help=argparse.SUPPRESS)   # the queue daemon's in-process gate + insert
     r.add_argument("--by", default="main", help=argparse.SUPPRESS)

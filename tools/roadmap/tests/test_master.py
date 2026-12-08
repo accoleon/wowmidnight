@@ -212,3 +212,16 @@ def test_root_is_honoured_before_and_after_the_subcommand(master, root, capsys):
     for argv in (["--root", str(root), "ids"], ["ids", "--root", str(root)]):
         assert rm.main(argv) == 0
         assert capsys.readouterr().out.startswith("1\topen\tP3")
+
+
+def test_schema_19_queue_gains_the_conf_columns_and_keeps_its_rows(master, root):
+    master([rec(1)])
+    with db(root) as con:
+        con.executescript("INSERT INTO item_queue (num,kind,branch,sha,approved_at,state,updated_at)"
+                          " VALUES (1,'repo','work/i1','abc','t','landed','t');"
+                          "ALTER TABLE item_queue DROP COLUMN conf_branch; ALTER TABLE item_queue DROP COLUMN conf_sha;"
+                          "PRAGMA user_version = 19;")
+    rm.open_rw(str(root)).close()
+    assert version(root) == rm.SCHEMA_VERSION
+    (row,) = rm._queue_rows(str(root))
+    assert (row["sha"], row["conf_branch"], row["conf_sha"]) == ("abc", "", "")
