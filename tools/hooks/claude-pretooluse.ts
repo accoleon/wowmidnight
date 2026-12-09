@@ -20,6 +20,9 @@
  *   * the run guard: every slice/tooling run is attributed to a roadmap item. A `wow_*` Agent call whose
  *     description (or, failing that, prompt) names no `item N`/`#N` is refused; an attributed call passes
  *     (`roadmap record` reads the item's subagent transcripts through `usage agents`).
+ *   * the pace guard: a wow_slice Agent call runs `tools/usage/usage pace --json` (`WOW_USAGE_CMD` overrides);
+ *     at or over the slice cap the plan's weekly pace allows it asks, under it the call carries the headroom as
+ *     context; a failed or slow reading makes no decision.
  *   * the queue-add guard: `roadmap queue add N` passes when the item's last run reported
  *     `acceptance: pass`, or when this session holds the user's `Approve…` answer naming item N.
  *   * the observe nudge (`observe-db-nudge.ts`): a wow_slice run's single `observe <slice> db` calls are
@@ -138,8 +141,67 @@ export const OPUS_SLICE_ASK =
   "Sonnet runs the mechanical loop; opus is for tracing a cause. " +
   'Approve to run on opus anyway, or re-issue with model sonnet or a "## Trace" section.';
 
-/** The run guard for an Agent call: refuse an unattributed wow_* run. */
-export function agentRunDecision(ti: Record<string, unknown>): Decision {
+/** The fields of `tools/usage/usage pace --json` the pace guard reads. */
+export type Pace = {
+  wk_used?: number | null;
+  plan_pace?: number | null;
+  plan_unknown?: string | null;
+  api_spent?: number;
+  monthly_usd?: number;
+  slice_cap?: number | null;
+  live_slices?: number;
+  slice_room?: number | null;
+};
+
+/**
+ * The reason shown when a wow_slice run would exceed the slice cap the plan's weekly pace allows. A headless
+ * `claude -p` session turns the ask into a deny and reads this reason, so it also reads as a refusal.
+ */
+export const PACE_GUARD_ASK =
+  "pace-guard: {live} wow_slice runs are live and the plan's weekly pace ({pace}) allows {cap}. " +
+  "Wait for a running slice to finish before starting another; approve only to start it anyway.";
+/** The context added to a wow_slice run under the cap. */
+export const PACE_CONTEXT = "pace: weekly {wk}% used ({pace} of even), API ${spent} of ${monthly} this cycle; room for {room} more slice runs.";
+/** The context added when the plan's pace is unknown (no reading, or a stale one): no cap applies. */
+export const PACE_CONTEXT_UNKNOWN = "pace: the plan's weekly pace is unknown ({why}), so no slice cap applies; API ${spent} of ${monthly} this cycle.";
+
+function fill(template: string, v: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (m, k: string) => (k in v ? String(v[k]) : m));
+}
+
+/** `usage pace --json` ($WOW_USAGE_CMD, else tools/usage/usage); undefined on any failure (the guard fails open). */
+export function readPace(root: string): Pace | undefined {
+  try {
+    const argv = (process.env.WOW_USAGE_CMD ?? "").trim().split(/\s+/).filter(Boolean);
+    const [cmd, ...args] = argv.length ? argv : [join(root, "tools/usage/usage")];
+    const p = spawnSync(cmd!, [...args, "pace", "--json"], { encoding: "utf8", timeout: 2_000 });
+    if (p.status !== 0 || !p.stdout) return undefined;
+    const doc = JSON.parse(p.stdout) as Pace;
+    return doc && typeof doc === "object" ? doc : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The pace guard of a wow_slice Agent call: ask at or over the cap, else name the headroom; no reading, no decision. */
+export function paceDecision(pace: Pace | undefined): Decision {
+  if (!pace || typeof pace.live_slices !== "number") return undefined;
+  const money = { spent: (pace.api_spent ?? 0).toFixed(2), monthly: Math.round(pace.monthly_usd ?? 0) };
+  if (typeof pace.plan_pace !== "number" || typeof pace.slice_cap !== "number")
+    return { context: fill(PACE_CONTEXT_UNKNOWN, { ...money, why: pace.plan_unknown ?? "no reading" }) };
+  const p = pace.plan_pace.toFixed(2);
+  if (pace.live_slices >= pace.slice_cap)
+    return { ask: fill(PACE_GUARD_ASK, { live: pace.live_slices, pace: `${p} of even`, cap: pace.slice_cap }) };
+  return {
+    context: fill(PACE_CONTEXT, { ...money, wk: Math.round(pace.wk_used ?? 0), pace: p, room: pace.slice_cap - pace.live_slices }),
+  };
+}
+
+/**
+ * The run guard for an Agent call: refuse an unattributed wow_* run; ask before an opus wow_slice run without a
+ * `## Trace` section; then the pace guard for a wow_slice run (`pace` is only called for one).
+ */
+export function agentRunDecision(ti: Record<string, unknown>, pace: () => Pace | undefined = () => readPace(repoRoot())): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
   const item = itemOf(String(ti.description ?? "")) ?? itemOf(String(ti.prompt ?? ""));
   if (item === undefined && type.startsWith("wow_"))
@@ -150,6 +212,7 @@ export function agentRunDecision(ti: Record<string, unknown>): Decision {
     };
   if (type === "wow_slice" && /opus/i.test(String(ti.model ?? "")) && !/^##\s*Trace\b/m.test(String(ti.prompt ?? "")))
     return { ask: OPUS_SLICE_ASK };
+  if (type === "wow_slice") return paceDecision(pace());
   return undefined;
 }
 
@@ -362,7 +425,7 @@ export function decide(input: HookInput, root = repoRoot(), acceptance: (item: n
     return undefined;
   }
 
-  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti);
+  if (tool === "Agent" || tool === "Task") return agentRunDecision(ti, () => readPace(root));
 
   if (tool === "Edit" || tool === "Write" || tool === "NotebookEdit") {
     const path = String(ti.file_path ?? ti.notebook_path ?? "");

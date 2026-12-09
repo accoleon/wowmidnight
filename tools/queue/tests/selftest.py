@@ -71,7 +71,14 @@ if [ -e "$T/watchfail" ]; then echo "watch: worldserver crash-looping"; exit 1; 
     "claude": '#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\necho PASS\n',
     "notify": '#!/bin/bash\necho "notify $*" >> "$NOTIFY"\n',
     "guard": '#!/bin/bash\nif [ -e "$T/guardfail" ]; then echo "${@: -1} is in flight: a fake stack is up" >&2; exit 1; fi\necho "${@: -1}"\n',
-    "usage": '#!/bin/bash\necho \'{"h5": 20.0, "wk": 10.0}\'\n',
+    # `usage pace --json` prints $T/pace.json (default: plan billing on an even-ish pace); `ledger add` is recorded.
+    "usage": '''#!/bin/bash
+echo "usage $*" >> "$CALLS"
+if [ "$1" = pace ]; then
+    if [ -e "$T/pace.json" ]; then cat "$T/pace.json"; else echo '{"billing_choice": "plan", "plan_pace": 0.9}'; fi
+fi
+exit 0
+''',
     # tools/tsan/tsan: `needs` = the diff adds a THREADS* file; `gate` fails while the bots tree holds RACE.
     "tsan": '''#!/bin/bash
 if [ "$1" = needs ]; then
@@ -294,10 +301,12 @@ def auto_vplan():
     claude = s.lines("claude")
     expect(len(claude) == 1 and "healthy status" in claude[0], f"claude calls: {claude}")
     expect("hello-queue" not in claude[0], "the exact-match item went to the judge")
-    # a quota refusal defers the judge and leaves the item verifying
+    expect("--output-format json" in claude[0] and "--max-budget-usd" not in claude[0], f"plan judge argv: {claude}")
+    expect(s.lines("usage pace --json") and not s.lines("usage ledger"), "a plan-billed judge wrote the API ledger")
+    # under auto, a plan choice with the weekly pace over 1.3 defers the judge and leaves the item verifying
     s2 = Scenario("auto-quota")
     s2.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2.t / "bin/usage").write_text('#!/bin/bash\necho \'{"h5": 85.0, "wk": 40.0}\'\n')
+    (s2.t / "pace.json").write_text('{"billing_choice": "plan", "plan_pace": 1.4, "h5": 99.0}')
     expect(s2.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
     expect(s2.rm("record", "1", "--note-by", "human", "--note", "HAND-OFF: keep me", check=False).returncode == 0, "note")
     s2.drain()
@@ -311,13 +320,49 @@ def auto_vplan():
     s2a = Scenario("auto-quota-api")
     s2a.env["WOW_CLAUDE_BILLING"] = "api"
     s2a.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
-    (s2a.t / "bin/usage").write_text('#!/bin/bash\necho \'{"h5": 85.0, "wk": 40.0}\'\n')
+    (s2a.t / "pace.json").write_text('{"billing_choice": "plan", "plan_pace": 1.4}')
     expect(s2a.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
     s2a.drain()
     expect(s2a.lifecycle(1) == "verified", f"api-billed judge item is {s2a.lifecycle(1)}")
     claude = s2a.lines("claude")
     expect(len(claude) == 1 and "--max-budget-usd" in claude[0], f"api judge calls: {claude}")
+    expect(not s2a.lines("usage pace"), "an explicit api billing asked usage pace")
     s2a.done()
+    # a plan pace under 1.3 (here 1.2, over the old 5h-style reserve) does not defer; an unknown pace never does
+    for name, pace in (("auto-pace-ok", '{"billing_choice": "plan", "plan_pace": 1.2}'),
+                       ("auto-pace-unknown", '{"billing_choice": "plan", "plan_pace": null}')):
+        sp = Scenario(name)
+        sp.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+        (sp.t / "pace.json").write_text(pace)
+        expect(sp.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+        sp.drain()
+        expect(sp.lifecycle(1) == "verified", f"{name}: {sp.lifecycle(1)}")
+        sp.done()
+    # auto choosing api: the judge goes on the API key, its json result is parsed and its cost lands in the ledger
+    s2b = Scenario("auto-api-ledger")
+    s2b.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+    (s2b.t / "pace.json").write_text('{"billing_choice": "api", "plan_pace": 1.9}')
+    (s2b.t / "bin/claude").write_text('#!/bin/bash\necho "claude $*" | tr "\\n" " " >> "$CALLS"\necho >> "$CALLS"\n'
+                                      'echo "a warning on stderr" >&2\n'
+                                      'echo \'{"type":"result","result":"Looks fine.\\nPASS","total_cost_usd":0.0123}\'\n')
+    expect(s2b.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s2b.drain()
+    expect(s2b.lifecycle(1) == "verified", f"api auto judge item is {s2b.lifecycle(1)}")
+    claude = s2b.lines("claude")
+    expect(len(claude) == 1 and "--max-budget-usd" in claude[0] and "--output-format json" in claude[0], claude)
+    ledger = s2b.lines("usage ledger add")
+    expect(ledger == ["usage ledger add --tool drain-judge --cost 0.0123 --model sonnet --note item 1"], ledger)
+    s2b.done()
+    # a json FAIL verdict and a failing ledger write: the item fails on the verdict, the ledger never breaks the drain
+    s2c = Scenario("auto-api-fail-json")
+    s2c.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+    (s2c.t / "pace.json").write_text('{"billing_choice": "api", "plan_pace": 1.0}')
+    (s2c.t / "bin/claude").write_text('#!/bin/bash\necho \'{"type":"result","result":"FAIL: no healthy status","total_cost_usd":0.02}\'\n')
+    (s2c.t / "bin/usage").write_text('#!/bin/bash\n[ "$1" = pace ] && cat "$T/pace.json" && exit 0\nexit 9\n')
+    expect(s2c.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s2c.drain()
+    expect(s2c.lifecycle(1) == "auto-verify-failed", s2c.lifecycle(1))
+    s2c.done()
     # a FAIL from the judge parks the item in auto-verify-failed (still shipped), never back at open
     s3 = Scenario("auto-fail")
     s3.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")

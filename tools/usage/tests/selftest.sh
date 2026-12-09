@@ -301,4 +301,8 @@ check "ROADMAP_DB wins when no root is named" "$TMP/x.sqlite" \
 check "RUNTIME_ROOT names the shared master" "$TMP/rt/roadmap/items.sqlite" \
   "$(env -u WOW_ROADMAP_ROOT -u ROADMAP_DB RUNTIME_ROOT="$TMP/rt" bash -c "$(declare -f pyusage); TOOL='$TOOL'; pyusage 'mod.roadmap_db_path()'")"
 
+# pace and the API ledger: the edge cases live in test_pace.py (unittest, its own temp dirs)
+run python3 "$HERE/test_pace.py"; exit_is "pace/ledger unit tests" 0 "$RC"
+[ "$RC" = 0 ] || printf '%s\n' "$OUT" >&2
+
 finish usage

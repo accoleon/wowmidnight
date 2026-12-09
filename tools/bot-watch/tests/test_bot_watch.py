@@ -27,6 +27,22 @@ loader.exec_module(bw)
 DWELL = 15 * 60
 SHIPPED_RULES = bw.RULES_FILE
 
+# A fake `usage` for every test: `pace` prints $FAKE_PACE, each call is appended to $FAKE_USAGE_LOG (or a scratch
+# file), so no test reaches the real usage ledger.
+import atexit
+import shutil
+import tempfile
+_FAKE_DIR = Path(tempfile.mkdtemp(prefix="bot-watch-usage-"))
+atexit.register(shutil.rmtree, _FAKE_DIR, True)
+FAKE_USAGE = _FAKE_DIR / "usage"
+FAKE_USAGE.write_text("#!/usr/bin/env python3\nimport os, sys\n"
+                      f"open(os.environ.get('FAKE_USAGE_LOG', {str(_FAKE_DIR / 'calls.log')!r}), 'a')"
+                      ".write(' '.join(sys.argv[1:]) + '\\n')\n"
+                      "if sys.argv[1] == 'pace': print(os.environ.get('FAKE_PACE', '{}'))\n"
+                      "sys.exit(int(os.environ.get('FAKE_USAGE_RC', '0')))\n")
+FAKE_USAGE.chmod(0o755)
+bw.USAGE_CMD = [str(FAKE_USAGE)]
+
 
 def row(level=10, xp=100, step=5, x=100, y=100, map=1, online=True, reason=""):
     return bw.Row(online, level, xp, x, y, map, step, reason)
@@ -720,12 +736,81 @@ def test_spend_is_per_local_day(tmp_path):
     assert bw.spend_today(tmp_path / "bad.json") == 0.0
 
 
-def test_diagnosis_billing_plan_is_not_counted(tmp_path):
+def test_diagnosis_billing_plan_is_not_counted(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
     live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
     live.diag_cost = 1.0
     with pytest.raises(bw.Stop):
         run(live, tmp_path, diagnosis_billing="plan")
     assert live.diag_calls[0][2] == "plan" and not (tmp_path / "spend.json").exists()
+    assert not (tmp_path / "usage.log").exists()
+
+
+def usage_calls(tmp_path):
+    p = tmp_path / "usage.log"
+    return p.read_text().splitlines() if p.exists() else []
+
+
+def test_api_diagnosis_cost_goes_into_the_ledger(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    live.diag_cost = 0.75
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path)
+    calls = usage_calls(tmp_path)
+    assert len(calls) == 1 and calls[0].startswith("ledger add --tool bot-watch --cost 0.75 --model sonnet --note diagnosis ")
+
+
+def test_a_failed_ledger_write_never_stops_the_watch(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
+    monkeypatch.setenv("FAKE_USAGE_RC", "2")
+    live = FakeLive([STOPPED, DONE], [result_json(status="restage_only")])
+    live.diag_cost = 0.5
+    assert run(live, tmp_path) == 0
+    assert "ledger write failed" in capsys.readouterr().out
+    assert bw.spend_today(tmp_path / "spend.json") == 0.5      # spend.json and its daily cap still work
+
+
+def test_api_fix_session_goes_into_the_ledger(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
+    live = FakeLive([STOPPED, DONE], [result_json(status="restage_only")])
+    assert run(live, tmp_path, diagnosis_billing="plan", fix_billing="api") == 0
+    calls = usage_calls(tmp_path)
+    assert len(calls) == 1 and calls[0].startswith("ledger add --tool bot-watch --cost 0.0 --model opus --note fix claude-1 ")
+
+
+@pytest.mark.parametrize("pace,which,want", [
+    ('{"billing_choice": "api"}', "/bin/claude-api", "api"),
+    ('{"billing_choice": "plan"}', "/bin/claude-api", "plan"),
+    ("not json", "/bin/claude-api", "plan"),
+    ('{"billing_choice": "api"}', None, "plan"),           # no wrapper on PATH
+])
+def test_auto_diagnosis_billing_takes_the_pace_choice(tmp_path, monkeypatch, pace, which, want):
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
+    monkeypatch.setenv("FAKE_PACE", pace)
+    monkeypatch.setattr(bw.shutil, "which", lambda name: which)
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path, diagnosis_billing="auto")
+    assert live.diag_calls[0][2] == want
+    assert usage_calls(tmp_path)[0] == "pace --json"
+
+
+def test_auto_api_choice_still_honours_the_daily_cap(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
+    monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "api"}')
+    monkeypatch.setattr(bw.shutil, "which", lambda name: "/bin/" + name)
+    (tmp_path / "spend.json").write_text(json.dumps({bw.today(): 25.5}))
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path, diagnosis_billing="auto")
+    assert live.diag_calls[0][2] == "plan"
+
+
+def test_run_defaults_diagnosis_billing_to_auto():
+    opt = next(p for p in bw.run.params if p.name == "diagnosis_billing")
+    assert opt.default == "auto" and "auto" in opt.type.choices
 
 
 def test_fix_prompt_carries_diagnosis_and_picks_sonnet(tmp_path):

@@ -45,16 +45,21 @@ the bot's last 60 `bots-events.sqlite` rows. Each triage outcome is one log line
      `bot_stopped` and `character_bot_route` rows; only `open` and `in-progress` items whose text names the id):
      no fix starts, the bot is resumed once, and if the same signature returns the run stops naming the item (a
      session already owns it).
-2. **Diagnosis.** A new stall gets a read-only `claude-api` session (`--diagnosis-model`, `--permission-mode
+2. **Diagnosis.** A new stall gets a read-only session (`--diagnosis-model`, `--permission-mode
    dontAsk`, `--max-budget-usd`) whose tools are Read, Grep, Glob, `tools/roadmap/roadmap search|show`,
    `tools/traps/traps search|show`, `tools/observe/observe live db|logs` and `tools/telemetry/telemetry live`.
+   `--diagnosis-billing auto` (the default) asks `tools/usage/usage pace` per diagnosis and takes its
+   `billing_choice`: the API key through `claude-api` when the monthly credit is further behind its pace than the
+   plan's weekly limit, else the plan; `api` or `plan` pin it.
    It ends with `BOT_WATCH_DIAGNOSIS {json}` (the last such line wins; an unparseable line is `give_up`):
    `verdict` (`restage_only`, `code_fix`, `give_up`), `restage` (steps), `item` (an open item, or null with `what`
    for a new one), `cause`, `code_paths` (file:line), `staging` (stage-file or GM lines), `time_budget_min`,
    `trace` (true only when the slice must trace the cause itself) and `note`.
    Each API-billed diagnosis adds its `total_cost_usd` to the local day's total in
    `$RUNTIME_ROOT/bot-watch/spend.json` (`{"YYYY-MM-DD": usd}`, the last 30 days kept). At `--daily-api-usd` the
-   diagnosis runs on the plan instead (`claude` under `~/.claude-personal`) and one line says so.
+   diagnosis runs on the plan instead (`claude` under `~/.claude-personal`) and one line says so. Every API-billed
+   session (diagnosis, and a fix under `--fix-billing api`) is also appended to the API credit's ledger
+   (`usage ledger add --tool bot-watch`); a failed ledger write is logged and never stops the watch.
 3. **Fix.** `restage_only` runs the diagnosis's restage steps and resumes the bot: no plan session. `give_up`
    stops the run. `code_fix` starts the plan-billed `claude -p` session (`--model`, `--fix-billing`) with the
    diagnosis and the packet: it claims the named item or mints one from `what`, runs the `wow_slice` (sonnet; opus

@@ -23,6 +23,16 @@ absent in an API-key session: the commands then say "unavailable" and exit 3.
                                       transcripts in a time window: `delta --json` attaches them to every segment;
                                       --rows takes [{key, item, kind: main|sub, since, until, session?}] and prints
                                       {key: [models]} (the history backfill)
+  usage pace [--json|--prompt-line]   the plan's weekly pace and the API credit's monthly pace (1.0 = even use over
+                                      the cycle), billing_choice (api | plan: whichever is further behind its pace),
+                                      the wow_slice cap the weekly pace allows, the live wow_slice runs and the room
+                                      left; config $RUNTIME_ROOT/usage/api-credit.json (written with defaults when
+                                      missing); writes $STATE/usage-pace.json for the status line; --prompt-line
+                                      prints at most one line for a prompt hook while the plan is off pace
+  usage ledger add --tool T --cost USD [--model M] [--note N]
+                                      append one API-billed run to $RUNTIME_ROOT/usage/api-ledger.jsonl
+  usage ledger show [--cycle] [--json]
+                                      the ledger rows and their total (--cycle: since the last credit refill)
 
 Main-session work is marked with no manual step. A mark holds `segments` ([{start, end}], end null while open):
 the UserPromptSubmit hook (`on-prompt`) opens or resumes one when a prompt names exactly one open item (`item N`,
@@ -83,10 +93,9 @@ def read_quota(now=None):
             data = json.load(f)
         age = max(0, now - os.path.getmtime(path))
         rl = data["rate_limits"]
-        h5, wk = rl["five_hour"], rl["seven_day"]
-        out = {"h5": float(h5["used_percentage"]), "wk": float(wk["used_percentage"]),
-               "h5_resets_at": int(h5["resets_at"]), "wk_resets_at": int(wk["resets_at"]),
-               "age_s": age}
+        wk = rl["seven_day"]
+        out = {**h5_fields(rl.get("five_hour")), "wk": float(wk["used_percentage"]),
+               "wk_resets_at": int(wk["resets_at"]), "age_s": age}
     except (KeyError, TypeError):
         # A status-line tick without rate_limits (a fresh session before its first reply, a window that
         # just reset) overwrites the snapshot; the history keeps the last real reading (item 574).
@@ -104,6 +113,14 @@ def read_quota(now=None):
     return out
 
 
+def h5_fields(h5):
+    """The 5-hour window's fields; None when the plan has no 5-hour limit (its rate_limits omit five_hour)."""
+    try:
+        return {"h5": float(h5["used_percentage"]), "h5_resets_at": int(h5["resets_at"])}
+    except (KeyError, TypeError, ValueError):
+        return {"h5": None, "h5_resets_at": None}
+
+
 def last_history_reading(now):
     """-> read_quota's dict from the newest usage-history.jsonl row (age from its ts), or None."""
     try:
@@ -116,8 +133,8 @@ def last_history_reading(now):
     for line in reversed(tail):
         try:
             r = json.loads(line)
-            out = {"h5": float(r["h5"]), "wk": float(r["wk"]), "h5_resets_at": int(r["h5_resets_at"]),
-                   "wk_resets_at": int(r["wk_resets_at"]), "age_s": max(0, now - float(r["ts"]))}
+            out = {**h5_fields({"used_percentage": r.get("h5"), "resets_at": r.get("h5_resets_at")}),
+                   "wk": float(r["wk"]), "wk_resets_at": int(r["wk_resets_at"]), "age_s": max(0, now - float(r["ts"]))}
         except (ValueError, KeyError, TypeError):
             continue
         out["usd"] = r.get("usd") if isinstance(r.get("usd"), (int, float)) else None
@@ -133,7 +150,7 @@ def unavailable():
 
 
 def pct(x):
-    return f"{x:.0f}"
+    return "-" if x is None else f"{x:.0f}"
 
 
 def dur(seconds):
@@ -157,10 +174,11 @@ def cmd_now(args):
         print(f"usage: warning: reading is {q['age_s']:.0f}s old (>{STALE_S}s); is the status line running?",
               file=sys.stderr)
     if args.json:
-        print(json.dumps({**q, "h5_resets_in_s": q["h5_resets_at"] - now, "wk_resets_in_s": q["wk_resets_at"] - now}))
+        h5_in = q["h5_resets_at"] - now if q["h5_resets_at"] is not None else None
+        print(json.dumps({**q, "h5_resets_in_s": h5_in, "wk_resets_in_s": q["wk_resets_at"] - now}))
     else:
-        print(f"5h {pct(q['h5'])}% (resets {dur(q['h5_resets_at'] - now)}) · "
-              f"wk {pct(q['wk'])}% (resets {dur(q['wk_resets_at'] - now)}) · reading {q['age_s']:.0f}s old")
+        h5 = f"5h {pct(q['h5'])}% (resets {dur(q['h5_resets_at'] - now)}) · " if q["h5"] is not None else ""
+        print(f"{h5}wk {pct(q['wk'])}% (resets {dur(q['wk_resets_at'] - now)}) · reading {q['age_s']:.0f}s old")
     return EXIT_OK
 
 
@@ -433,6 +451,8 @@ def span(a, b):
     """`5h a→b% wk c→d%` between two snapshots; a window that reset in between is named, never subtracted."""
     parts = []
     for key, label in (("h5", "5h"), ("wk", "wk")):
+        if a.get(key) is None or b.get(key) is None:   # a plan without that window
+            continue
         if window_reset(a, b, key):
             parts.append(f"{label} window reset during run")
         else:
@@ -453,7 +473,7 @@ def window_reset(a, b, key):
 
 def pct_delta(a, b, key):
     """b - a of one quota percentage, None when its window reset in between (never subtracted)."""
-    if window_reset(a, b, key):
+    if a.get(key) is None or b.get(key) is None or window_reset(a, b, key):
         return None
     return round(b[key] - a[key], 2)
 
@@ -766,6 +786,329 @@ def cmd_agents(args):
     return EXIT_OK
 
 
+# ---- pace: spread the plan's weekly limit and the monthly API credit evenly over their cycles --------------
+# A pace is used / (budget * elapsed share of the cycle): 1.0 is even, below 1.0 is behind (room to spend).
+WEEK_S = 7 * 86400
+PACE_EARLY_S = 3600          # in a cycle's first hour the pace is undefined and read as 1.0
+PLAN_STALE_S = 3600          # an older plan reading leaves the plan pace unknown: no throttling from it
+API_MIN_LEFT_USD = 5.0       # billing_choice is never api with less credit left than this
+LIVE_RUN_S = 6 * 3600        # a subagent transcript unwritten for longer is not a live run (tools/progress STALE_S)
+SLICE_AGENT = "wow_slice"
+CREDIT_DEFAULTS = {
+    "_comment": ("monthly_usd: the API credit that refills at 00:00 `tz` on `refill_day` of each month. "
+                 "slice_cap = base_slices + the delta of the first band [pace, delta] whose pace the plan's weekly "
+                 "pace is under (at or above the last band's pace: the last delta), never under min_slices; "
+                 "an unknown plan pace (no reading, or one older than an hour) sets no cap. "
+                 "`pace --prompt-line` prints its line only when the plan's pace is over prompt_line_over or under "
+                 "prompt_line_under. first_cycle {start, end} (YYYY-MM-DD, 00:00 `tz`) is a cycle that does not "
+                 "follow refill_day, e.g. a credit claimed mid-month whose first refill is the following month's "
+                 "refill_day; it applies while start <= now < end."),
+    "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
+    "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
+    "prompt_line_over": 1.15, "prompt_line_under": 0.8,
+}
+PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
+PROMPT_LINE = ("pace: plan weekly {wk:.0f}% used, {plan:.2f}× of even pace; API ${spent:.2f} of ${monthly:.0f} this "
+               "cycle ({api:.2f}× of even), refills {refill}; room for {room} more slice runs - size parallel work to "
+               "fit, prefer sonnet unless a cause must be traced.")
+
+
+def runtime_root():
+    return os.environ.get("RUNTIME_ROOT") or os.path.join(os.path.dirname(main_checkout()), "wowmidnight-runtime")
+
+
+def credit_path():
+    return os.path.join(runtime_root(), "usage", "api-credit.json")
+
+
+def ledger_path():
+    return os.path.join(runtime_root(), "usage", "api-ledger.jsonl")
+
+
+def pace_cache_path():
+    return os.path.join(state_dir(), "usage-pace.json")
+
+
+def load_credit(path=None):
+    """The credit config, written with the defaults when missing; a missing key takes its default."""
+    path = path or credit_path()
+    try:
+        with open(path) as f:
+            cfg = json.load(f)
+        if not isinstance(cfg, dict):
+            raise ValueError("not an object")
+    except FileNotFoundError:
+        cfg = {}
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as f:
+                json.dump(CREDIT_DEFAULTS, f, indent=1)
+                f.write("\n")
+        except OSError:
+            pass
+    except (OSError, ValueError) as exc:
+        print(f"usage: {path} unreadable ({exc}); using the defaults", file=sys.stderr)
+        cfg = {}
+    return {**CREDIT_DEFAULTS, **cfg}
+
+
+def cycle_bounds(now, cfg):
+    """-> (cycle start, next refill) as unix seconds: `first_cycle` while now is inside it, else refill_bounds."""
+    first = cfg.get("first_cycle")
+    if isinstance(first, dict) and first.get("start") and first.get("end"):
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(cfg["tz"])
+        try:
+            start = datetime.strptime(first["start"], "%Y-%m-%d").replace(tzinfo=zone).timestamp()
+            end = datetime.strptime(first["end"], "%Y-%m-%d").replace(tzinfo=zone).timestamp()
+        except ValueError:
+            start = end = 0
+        if start <= now < end:
+            return start, end
+    return refill_bounds(now, cfg["refill_day"], cfg["tz"])
+
+
+def refill_bounds(now, refill_day, tz):
+    """-> (the last refill, the next refill) as unix seconds: 00:00 in `tz` on `refill_day` (the month's last day
+    in a shorter month)."""
+    from zoneinfo import ZoneInfo
+    import calendar
+    zone = ZoneInfo(tz)
+
+    def at(y, m):
+        d = min(int(refill_day), calendar.monthrange(y, m)[1])
+        return datetime(y, m, d, tzinfo=zone).timestamp()
+
+    local = datetime.fromtimestamp(now, zone)
+    y, m = local.year, local.month
+    start = at(y, m)
+    if start > now:
+        y, m = (y - 1, 12) if m == 1 else (y, m - 1)
+        start = at(y, m)
+    ny, nm = (y + 1, 1) if m == 12 else (y, m + 1)
+    return start, at(ny, nm)
+
+
+def ledger_rows(path=None):
+    """Every well-formed ledger line as a dict with a numeric `ts_s`; malformed lines are skipped."""
+    rows = []
+    try:
+        with open(path or ledger_path()) as f:
+            for line in f:
+                try:
+                    r = json.loads(line)
+                    r["ts_s"] = _ts(r["ts"])
+                    r["cost_usd"] = float(r["cost_usd"])
+                except (ValueError, KeyError, TypeError):
+                    continue
+                if r["ts_s"] is not None:
+                    rows.append(r)
+    except OSError:
+        pass
+    return rows
+
+
+def cycle_pace(used, budget, elapsed_s, length_s):
+    """used / (budget * elapsed share); 1.0 (even) in the cycle's first hour, where the share is too small."""
+    if elapsed_s < PACE_EARLY_S or budget <= 0:
+        return 1.0
+    return used / (budget * min(1.0, elapsed_s / length_s))
+
+
+def slice_cap(plan_pace, cfg):
+    if plan_pace is None:
+        return None
+    bands = cfg["bands"] or [[0, 0]]
+    delta = next((d for thr, d in bands if plan_pace < thr), bands[-1][1])
+    return max(int(cfg["min_slices"]), int(cfg["base_slices"]) + int(delta))
+
+
+def slice_roots():
+    """The Claude Code project dirs whose subagent transcripts count as this repo's runs (the dirs
+    tools/progress/progress scans: ~/.claude-personal and ~/.claude-api); WOW_TRANSCRIPT_ROOTS overrides."""
+    env = os.environ.get("WOW_TRANSCRIPT_ROOTS")
+    if env is not None:
+        return [p for p in env.split(os.pathsep) if p]
+    prefix = re.sub(r"[/.]", "-", main_checkout(ROOT))
+    home = os.path.expanduser("~")
+    out = []
+    for cfg in (os.path.join(home, ".claude-personal"), os.path.join(home, ".claude-api")):
+        out += sorted(glob.glob(os.path.join(cfg, "projects", glob.escape(prefix) + "*")))
+    return out
+
+
+def live_slices(now, roots=None):
+    """wow_slice runs in flight, as tools/progress/progress finds live runs: a subagent transcript written in the
+    last 6 h whose .meta.json is not finished. Only those transcripts' meta files are read."""
+    n = 0
+    for root in slice_roots() if roots is None else roots:
+        for p in glob.glob(os.path.join(root, "*", "subagents", "agent-*.jsonl")):
+            try:
+                if now - os.path.getmtime(p) > LIVE_RUN_S:
+                    continue
+                with open(p[:-len(".jsonl")] + ".meta.json") as f:
+                    meta = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(meta, dict) and meta.get("agentType") == SLICE_AGENT and not meta.get("finished"):
+                n += 1
+    return n
+
+
+def pace_data(q, cfg, rows, live, now):
+    """The `pace --json` document from a quota reading (or None), the credit config, the ledger rows and the live
+    wow_slice count; pure."""
+    plan = {"wk_used": None, "week_elapsed": None, "plan_pace": None, "reading_age_s": None, "plan_unknown": None}
+    if q is None:
+        plan["plan_unknown"] = "no plan reading"
+    else:
+        resets_in = q["wk_resets_at"] - now
+        elapsed = WEEK_S - resets_in
+        plan.update(wk_used=q["wk"], week_elapsed=round(1 - resets_in / WEEK_S, 4), reading_age_s=int(q["age_s"]))
+        if q["age_s"] > PLAN_STALE_S:
+            plan["plan_unknown"] = f"the reading is {dur(q['age_s'])} old"
+        elif resets_in <= 0:
+            plan["plan_unknown"] = "the week reset after the reading"
+        else:
+            plan["plan_pace"] = round(cycle_pace(q["wk"], 100.0, elapsed, WEEK_S), 4)
+    start, nxt = cycle_bounds(now, cfg)
+    monthly = float(cfg["monthly_usd"])
+    spent = round(sum(r["cost_usd"] for r in rows if start <= r["ts_s"] <= now), 6)
+    api_pace = round(cycle_pace(spent, monthly, now - start, nxt - start), 4)
+    api_left = round(monthly - spent, 6)
+    plan_cmp = plan["plan_pace"] if plan["plan_pace"] is not None else 1.0
+    choice = "api" if api_pace < plan_cmp and api_left > API_MIN_LEFT_USD else "plan"
+    cap = slice_cap(plan["plan_pace"], cfg)
+    return {**plan, "api_spent": spent, "monthly_usd": monthly, "cycle_start": iso(start), "next_refill": iso(nxt),
+            "cycle_elapsed": round((now - start) / (nxt - start), 4), "api_pace": api_pace, "api_left": api_left,
+            "billing_choice": choice, "slice_cap": cap, "live_slices": live,
+            "slice_room": None if cap is None else cap - live, "ledger": ledger_path(), "generated_at": iso(now)}
+
+
+def write_pace_cache(doc):
+    """The status line reads this file instead of scanning transcripts (fail-soft)."""
+    path = pace_cache_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(doc, f)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def local_time(text, tz):
+    from zoneinfo import ZoneInfo
+    return datetime.fromtimestamp(_ts(text), ZoneInfo(tz)).strftime("%Y-%m-%d %H:%M %Z")
+
+
+def cached_pace(now):
+    """The pace cache when it was written in the last PACE_CACHE_FRESH_S seconds, else None."""
+    try:
+        with open(pace_cache_path()) as f:
+            doc = json.load(f)
+        if isinstance(doc, dict) and 0 <= now - _ts(doc["generated_at"]) <= PACE_CACHE_FRESH_S:
+            return doc
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def prompt_line(doc, cfg):
+    """The context line for a prompt hook, or "" while the plan's pace is inside [under, over], unknown or stale."""
+    p = doc.get("plan_pace")
+    if not isinstance(p, (int, float)) or doc.get("plan_unknown") or (doc.get("reading_age_s") or 0) > PLAN_STALE_S:
+        return ""
+    if float(cfg["prompt_line_under"]) <= p <= float(cfg["prompt_line_over"]):
+        return ""
+    from zoneinfo import ZoneInfo
+    refill = datetime.fromtimestamp(_ts(doc["next_refill"]), ZoneInfo(cfg["tz"])).strftime("%Y-%m-%d")
+    room = doc.get("slice_room")
+    return PROMPT_LINE.format(wk=doc["wk_used"], plan=p, spent=doc["api_spent"], monthly=doc["monthly_usd"],
+                              api=doc["api_pace"], refill=refill, room=max(0, room) if room is not None else "any")
+
+
+def cmd_prompt_line():
+    """`pace --prompt-line`: at most one line, nothing on any failure; always exit 0 (a hook's output)."""
+    try:
+        now = time.time()
+        cfg = load_credit()
+        doc = cached_pace(now)
+        if doc is None:
+            doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices(now), now)
+            write_pace_cache(doc)
+        line = prompt_line(doc, cfg)
+        if line:
+            print(line)
+    except Exception:   # noqa: BLE001 - a prompt hook never fails the prompt
+        pass
+    return EXIT_OK
+
+
+def cmd_pace(args):
+    if args.prompt_line:
+        return cmd_prompt_line()
+    now = time.time()
+    cfg = load_credit()
+    doc = pace_data(read_quota(now), cfg, ledger_rows(), live_slices(now), now)
+    write_pace_cache(doc)
+    if args.json:
+        print(json.dumps(doc))
+        return EXIT_OK
+    if doc["plan_pace"] is not None:
+        plan = (f"plan: wk {pct(doc['wk_used'])}% used, {doc['week_elapsed'] * 100:.0f}% of the week elapsed, "
+                f"pace {doc['plan_pace']:.2f} of even (reading {doc['reading_age_s']}s old)")
+    else:
+        plan = f"plan: pace unknown ({doc['plan_unknown']}); no throttling from it"
+    print(plan)
+    print(f"api:  ${doc['api_spent']:.2f} of ${doc['monthly_usd']:.0f} spent, "
+          f"{doc['cycle_elapsed'] * 100:.0f}% of the cycle elapsed, pace {doc['api_pace']:.2f} of even, "
+          f"${doc['api_left']:.2f} left; refills {local_time(doc['next_refill'], cfg['tz'])}")
+    print(f"billing_choice: {doc['billing_choice']}")
+    cap = "no cap" if doc["slice_cap"] is None else f"cap {doc['slice_cap']}, room {doc['slice_room']}"
+    print(f"slices: {doc['live_slices']} live wow_slice runs, {cap}")
+    return EXIT_OK
+
+
+def cmd_ledger_add(args):
+    row = {"ts": iso(time.time()), "tool": args.tool, "cost_usd": round(args.cost, 6), "model": args.model or "",
+           "note": args.note or ""}
+    path = ledger_path()
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "a") as f:
+            f.write(json.dumps(row) + "\n")
+    except OSError as exc:
+        print(f"usage: ledger add: {exc}", file=sys.stderr)
+        return EXIT_USAGE
+    return EXIT_OK
+
+
+def cmd_ledger_show(args):
+    rows = ledger_rows()
+    if args.cycle:
+        cfg = load_credit()
+        now = time.time()
+        start, _nxt = cycle_bounds(now, cfg)
+        rows = [r for r in rows if start <= r["ts_s"] <= now]
+    total = round(sum(r["cost_usd"] for r in rows), 6)
+    if args.json:
+        print(json.dumps({"rows": [{k: v for k, v in r.items() if k != "ts_s"} for r in rows], "total_usd": total}))
+        return EXIT_OK
+    for r in rows:
+        print(f"{r['ts']}  ${r['cost_usd']:.4f}  {r.get('tool', '')}  {r.get('model', '')}  {r.get('note', '')}".rstrip())
+    print(f"total ${total:.2f} ({len(rows)} runs{', this cycle' if args.cycle else ''})")
+    return EXIT_OK
+
+
+def nonneg_float(text):
+    v = float(text)
+    if v < 0 or v != v:
+        raise argparse.ArgumentTypeError("must be a number >= 0")
+    return v
+
+
 def build_parser():
     p = argparse.ArgumentParser(prog="usage", description="Claude plan quota meter.")
     sub = p.add_subparsers(dest="cmd", required=True)
@@ -802,6 +1145,24 @@ def build_parser():
     s = sub.add_parser("models", help="per-model transcript tokens for a batch of windows (the backfill)")
     s.add_argument("--rows", required=True, help="JSON file (or - for stdin) of [{key, item, kind, since, until, session?}]")
     s.set_defaults(fn=cmd_models)
+    s = sub.add_parser("pace", help="the plan's weekly pace, the API credit's monthly pace, the billing choice, the slice cap")
+    s.add_argument("--json", action="store_true")
+    s.add_argument("--prompt-line", action="store_true",
+                   help="at most one context line for a prompt hook, only while the plan's pace is outside "
+                        "[prompt_line_under, prompt_line_over]; reuses a fresh pace cache; always exits 0")
+    s.set_defaults(fn=cmd_pace)
+    s = sub.add_parser("ledger", help="the local ledger of API-billed headless runs")
+    lsub = s.add_subparsers(dest="ledger_cmd", required=True)
+    a = lsub.add_parser("add", help="append one API-billed run")
+    a.add_argument("--tool", required=True)
+    a.add_argument("--cost", type=nonneg_float, required=True, help="total_cost_usd of the run")
+    a.add_argument("--model")
+    a.add_argument("--note")
+    a.set_defaults(fn=cmd_ledger_add)
+    a = lsub.add_parser("show", help="the ledger rows and their total")
+    a.add_argument("--cycle", action="store_true", help="only the current credit cycle (since the last refill)")
+    a.add_argument("--json", action="store_true")
+    a.set_defaults(fn=cmd_ledger_show)
     return p
 
 
