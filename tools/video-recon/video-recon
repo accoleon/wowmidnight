@@ -1281,7 +1281,7 @@ def main():
     @click.option("--model", default=VLM_DEFAULT, show_default=True, envvar="VIDEO_RECON_VLM",
                   help="Hugging Face GGUF repo[:quant] for llama-server -hf (env VIDEO_RECON_VLM)")
     @click.option("--max-tokens", type=int, default=64, show_default=True)
-    @click.option("--escalate", "escalate", type=click.Choice(["auto", "never", "always"]), default="auto",
+    @click.option("--escalate", "escalate", type=click.Choice(["auto", "never", "always"]), default="never",
                   show_default=True, help="re-ask frames with DeepSeek: auto = empty local answers, and all frames "
                   "for count, judgement and uncropped text questions")
     @click.option("--question-kind", type=click.Choice(["auto", *QUESTION_KINDS]), default="auto", show_default=True)

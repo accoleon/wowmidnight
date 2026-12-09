@@ -858,7 +858,12 @@ class EscalationTest(unittest.TestCase):
         env = dict(os.environ, PATH=str(fb) + os.pathsep + os.environ["PATH"], VIDEO_RECON_LLAMA_SERVER=str(b),
                    FAKE_ARGV=str(self.d / "argv.json"), VIDEO_RECON_DEEPSEEK_URL=self.base,
                    VIDEO_RECON_DEEPSEEK_KEY_FILE=str(self.keyfile))
-        cmd = [str(TOOL), "look", str(video), "--at", "1,2", "--question", "How many urns?", "--out", str(out)]
+        base_cmd = [str(TOOL), "look", str(video), "--at", "1,2", "--question", "How many urns?", "--out", str(out)]
+        # the default sends nothing to DeepSeek, even with a key present
+        r = subprocess.run(base_cmd, env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertNotIn("escalation", json.loads((out / "look.json").read_text()))
+        cmd = base_cmd + ["--escalate", "auto"]
         r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stderr)
         res = json.loads((out / "look.json").read_text())
@@ -876,7 +881,7 @@ class EscalationTest(unittest.TestCase):
         self.assertEqual(r.stdout.count("escalation skipped"), 1)
         self.assertEqual(json.loads((out / "look.json").read_text())["frames"][0]["source"], "local")
         # never: today's output, no escalation fields
-        r = subprocess.run(cmd + ["--escalate", "never"], env=env, capture_output=True, text=True, timeout=300)
+        r = subprocess.run(base_cmd + ["--escalate", "never"], env=env, capture_output=True, text=True, timeout=300)
         self.assertEqual(r.returncode, 0, r.stderr)
         res = json.loads((out / "look.json").read_text())
         self.assertNotIn("escalation", res)

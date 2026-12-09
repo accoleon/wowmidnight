@@ -61,11 +61,12 @@ After the local pass (and after `llama-server` has stopped) `look` re-asks frame
 `deepseek-flash` (OpenAI-style `POST {base}/chat/completions`, temperature 0, `max_tokens` 2000,
 `reasoning_effort` low, the frame as a base64 `image_url`, " Answer briefly." appended; up to 6 requests in parallel).
 
-- `auto` (default): `--question-kind auto` classifies the question by its words: `count` (how many, number of,
+- `never` (default): no DeepSeek call; DeepSeek credits are topped up by hand, so escalation is asked for per run.
+- `auto`: `--question-kind auto` classifies the question by its words: `count` (how many, number of,
   count), `text` (quote, read, name, label, spell, written), `judgement` (colour, ground, terrain, position, where,
   which side, distance, brown, snow), else `presence`. Every frame is escalated for `count` and `judgement`, and for
-  `text` without `--crop`; otherwise only frames whose local answer is empty. `always` escalates every frame, `never`
-  keeps today's output exactly (no escalation fields). `--question-kind` overrides the classifier.
+  `text` without `--crop`; otherwise only frames whose local answer is empty. `always` escalates every frame; `never`
+  writes no escalation fields. `--question-kind` overrides the classifier.
 - An empty DeepSeek answer is retried once at effort high; if it stays empty the local answer stands.
 - `--max-escalate N` (default 120) caps the frames sent per run (empty local answers first).
 - The key is read at run time from `~/.config/deepseek/api-key` (`VIDEO_RECON_DEEPSEEK_KEY_FILE` overrides); it is
