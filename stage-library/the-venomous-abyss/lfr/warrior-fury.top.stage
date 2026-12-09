@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Warrior Fury, tier top
-# sample: n 82 characters, item level p25 290 / p50 302.5 / p90 327.9
+# sample: n 65 characters, item level p25 287 / p50 300 / p90 328
 # chosen: item level 335, report jx7PmhK18gbVD3fd fight 31
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template warrior_fury_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836
     chest=,id=271459,bonus_id=13334/6652/12854/13690/13698/1587,enchant_id=7987
     shirt=,id=98543
-    tabard=,id=36941
     wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8793/13836/13696,gem_id=240967
     hands=,id=237836,bonus_id=12214/13667/12497/13751/14001/8793/13836
     waist=,id=268259,bonus_id=40/13696/13662/13334/12854

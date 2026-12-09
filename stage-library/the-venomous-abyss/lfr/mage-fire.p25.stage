@@ -1,24 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Mage Fire, tier p25
-# sample: n 26 characters, item level p25 278 / p50 290 / p90 326
-# chosen: item level 277, report NpkMz13X86twqaKc fight 2
+# sample: n 24 characters, item level p25 276 / p50 283.5 / p90 319
+# chosen: item level 276, report NbhdmGRa8XHY6TLF fight 2
 # one real logged character's whole loadout; no player name is in this file
 
 template mage_fire_p25
   spec Fire
-  talents C8DAAAAAAAAAAAAAAAAAAAAAAMzgZZmZmFMzIzMzMAAAGAwMz0sssNDAwmZmx2YmZGLAAAAAYzMjZAAgxMMmZmZmlBgZGwMGDmhxA
+  talents C8DAAAAAAAAAAAAAAAAAAAAAAYGmZbmZmlx8AzIjZmBAAwAAmZmmltlZAA2MzYMz8Aj5BWAAAAAAzMzMAAghZGzMzMzmBwMDMzYGDzwFA
   gear
-    head=,id=270354,bonus_id=12818/13659/13554/13663
-    neck=,id=256969,bonus_id=12825/40/13668
-    shoulder=,id=239675,bonus_id=12247/12246/12496
-    back=,id=257022,bonus_id=12826/6652/13662
-    chest=,id=256984,bonus_id=12825/6652/13662
-    wrist=,id=251154,bonus_id=12835/6652/13696/13662/12699/11215
-    hands=,id=256980,bonus_id=12825/40/13662
-    waist=,id=257020,bonus_id=12779/6652/13534/13577
-    legs=,id=270355,bonus_id=12818/13659/13663
-    feet=,id=251137,bonus_id=12835/6652/13662/12699/11215
-    finger1=,id=256986,bonus_id=12826/6652/13668
-    finger2=,id=256972,bonus_id=12826/6652/13668
-    trinket1=,id=273794,bonus_id=12835/6652/12699/11215
-    trinket2=,id=250259,bonus_id=12835/6652/12699/11215
-    main_hand=,id=257007,bonus_id=12827/43
+    head=,id=271564,bonus_id=6652/12826/13695/13692/13698/1535
+    neck=,id=272229,bonus_id=6652/13668/13663/12821
+    shoulder=,id=272236,bonus_id=12817/6652/13663
+    back=,id=266209,bonus_id=12817/42/13663
+    chest=,id=271567,bonus_id=6652/13690/13698/12830
+    wrist=,id=239648,bonus_id=12214/13667/12497/12066/12667
+    hands=,id=271565,bonus_id=6652/13691/13697/12827
+    waist=,id=271561,bonus_id=6652/12833/13696/1545
+    legs=,id=276027,bonus_id=12817/6652/13663/11311
+    feet=,id=272232,bonus_id=12833/41/11215/13662
+    finger1=,id=256972,bonus_id=12825/6652/13668
+    finger2=,id=268290,bonus_id=6652/13668/13332/13789,enchant_id=8021,gem_id=240884
+    trinket1=,id=274497,bonus_id=12817/6652
+    trinket2=,id=251791,bonus_id=6652/12817
+    main_hand=,id=272266,bonus_id=12833/6652/11215
+    off_hand=,id=272275,bonus_id=12826/6652

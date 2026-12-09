@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Paladin Retribution, tier p90
-# sample: n 313 characters, item level p25 291 / p50 315 / p90 329
+# sample: n 233 characters, item level p25 293 / p50 316 / p90 329
 # chosen: item level 329, report LMKQ9Faw2Jx7zfq6 fight 6
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template paladin_retribution_p90
     back=,id=239656,bonus_id=12214/12497/13751/14001/12715/8793/13836
     chest=,id=271468,bonus_id=13334/6652/13690/13698/13696/12854,enchant_id=7987
     shirt=,id=268274
-    tabard=,id=52252
     wrist=,id=237834,bonus_id=12214/12497/13751/14001/13454/8960/8793/13836/13696
     hands=,id=271466,bonus_id=13334/6652/13691/13697/12846
     waist=,id=268259,bonus_id=6652/13696/13662/13334/12854

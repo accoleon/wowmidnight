@@ -1,25 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Demon Hunter Devourer, tier p25
-# sample: n 50 characters, item level p25 286.5 / p50 310 / p90 329
-# chosen: item level 286, report hYwnzja94tdTgMA2 fight 2
+# sample: n 44 characters, item level p25 289 / p50 316.5 / p90 330.7
+# chosen: item level 289, report ARagcpJ2N4XWwhL1 fight 12
 # one real logged character's whole loadout; no player name is in this file
 
 template demonhunter_devourer_p25
   spec Devourer
-  talents CgcBAAAAAAAAAAAAAAAAAAAAAAA2mxMzMzYmBzMAAAAAAALGz24BMDAAAAAAAADzwMzMzMzMzMMziZMWkFmZmZWabmZGADDAADzwYGA
+  talents CgcBAAAAAAAAAAAAAAAAAAAAAAA2MmZmxMzgZegBAAAAAAYhZ2GzMAAAAAAAAYGzwYmZmZmZmxMzyMD202CAAMAPwYmZWmZmmlZ2GmhxMA
   gear
-    head=,id=276018,bonus_id=6652/13696/13663/12822
-    neck=,id=251234,bonus_id=12820/13438/6652/13668/12698
-    shoulder=,id=251146,bonus_id=13439/6652/13662/12699/12836
-    back=,id=259359,bonus_id=6652/13662/12830
-    chest=,id=277787,bonus_id=12825/6652/13662
-    wrist=,id=251183,bonus_id=12833/13439/6652/13696/13662/12699
-    hands=,id=251124,bonus_id=12833/13439/6652/13662/12699
-    waist=,id=251189,bonus_id=12836/13439/6652/13696/13662/12699
-    legs=,id=159329,bonus_id=12833/13439/42/13662/12699
-    feet=,id=276006,bonus_id=12820/6652/13663
-    finger1=,id=251217,bonus_id=13660/13436/13668
-    finger2=,id=256985,bonus_id=12820/6652/13668
-    trinket1=,id=250225,bonus_id=12841/13440/6652/12699
-    trinket2=,id=250214,bonus_id=12833/13439/6652/12699
-    main_hand=,id=276053,bonus_id=12817/6652
-    off_hand=,id=160216,bonus_id=12833/13439/6652/12701
+    head=,id=271537,bonus_id=6652/13696/13692/13698/12835
+    neck=,id=231455,bonus_id=12827/13668
+    shoulder=,id=277890,bonus_id=12833/6652/13662
+    back=,id=150380,bonus_id=13662/12699/12828
+    chest=,id=193764,bonus_id=12834/13440/6652/13662/12699
+    wrist=,id=272246,bonus_id=13935/13663
+    hands=,id=159337,bonus_id=12820/13438/6652/13663/12698
+    waist=,id=231479,bonus_id=13696/13663/12835
+    legs=,id=231449,bonus_id=12833/13663
+    feet=,id=271539,bonus_id=6652/13440/12844
+    finger1=,id=226047,bonus_id=12825/13668/11311
+    finger2=,id=231493,bonus_id=12833/13668
+    trinket1=,id=251784,bonus_id=12827/6652
+    trinket2=,id=270170,bonus_id=6652/13334/12844
+    main_hand=,id=273793,bonus_id=13438/6652/12700/12822
+    off_hand=,id=186468,bonus_id=12701/12828

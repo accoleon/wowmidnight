@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Mythic - Hunter Marksmanship, tier p90
-# sample: n 25 characters, item level p25 336 / p50 338 / p90 339
+# sample: n 76 characters, item level p25 335 / p50 338 / p90 339
 # chosen: item level 339, report PrcYt94XzgJD1Vwa fight 12
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template hunter_marksmanship_p90
     back=,id=268253,bonus_id=41/13662/13335/13848
     chest=,id=271495,bonus_id=6652/13335/13846/13848/13690/13698/1597,enchant_id=7987
     shirt=,id=268274
-    tabard=,id=224166
     wrist=,id=244584,bonus_id=12214/13695/12497/13751/14001/8960/12384/8795/13836/13696,gem_id=240967
     hands=,id=271493,bonus_id=13334/6652/12854/14049/13691/13697/1587
     waist=,id=268216,bonus_id=6652/13696/13662/13335/12854/13695,gem_id=240890

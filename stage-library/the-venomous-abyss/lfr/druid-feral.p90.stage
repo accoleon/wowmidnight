@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Druid Feral, tier p90
-# sample: n 56 characters, item level p25 287.75 / p50 300.5 / p90 329
+# sample: n 44 characters, item level p25 287.75 / p50 319 / p90 329
 # chosen: item level 329, report aPLMH7xADjg1JB2r fight 9
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template druid_feral_p90
     back=,id=271523,bonus_id=13334/6652/12854
     chest=,id=271531,bonus_id=6652/13440/13690/13698/12854,enchant_id=7987
     shirt=,id=17723
-    tabard=,id=69210
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
     hands=,id=271529,bonus_id=13691/13440/6652/13697/12846
     waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8792/13836/13696

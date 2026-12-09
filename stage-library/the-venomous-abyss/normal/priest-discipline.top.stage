@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Priest Discipline, tier top
-# sample: n 4 characters, item level p25 294.5 / p50 313 / p90 325
+# sample: n 10 characters, item level p25 302.75 / p50 313 / p90 334.1
 # chosen: item level 335, report VpDXwGBK4A1CyN3R fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template priest_discipline_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8790/13836
     chest=,id=271558,bonus_id=13334/42/13690/13698/12854,enchant_id=7987
     shirt=,id=268274
-    tabard=,id=43349
     wrist=,id=268228,bonus_id=6652/13696/13662/13334/12854
     hands=,id=271556,bonus_id=13334/13691/42/13697/12854
     waist=,id=239649,bonus_id=12214/13695/12497/13751/14001/8960/12384/8793/13836/13696,gem_id=240902

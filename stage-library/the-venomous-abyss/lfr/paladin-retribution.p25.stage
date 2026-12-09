@@ -1,25 +1,24 @@
 # stage-library: The Venomous Abyss, Raid Finder - Paladin Retribution, tier p25
-# sample: n 313 characters, item level p25 291 / p50 315 / p90 329
-# chosen: item level 291, report X4ndr6gHah7f9wkx fight 9
+# sample: n 233 characters, item level p25 293 / p50 316 / p90 329
+# chosen: item level 293, report 9a2pJ1TGtQ8WRC7V fight 1
 # one real logged character's whole loadout; no player name is in this file
 
 template paladin_retribution_p25
   spec Retribution
-  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANbbzMzywMjBAAAAAYUGzwMjtxsNMz2MGjZGmxGbDDAAMz02Mz2MAgNADAGzwMYGDbYZGMMmxgB
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZZZmZ2mZmZmBAAAAAYmyAMjFzsMMzyMDjZGDWYDAz2sNzMbNAAAwCghBzMMDgxMzAYmZGjZMYA
   gear
-    head=,id=251126,bonus_id=13438/6652/13695/13663/12698/12822
-    neck=,id=249368,bonus_id=6652/13668/13333/12790
-    shoulder=,id=171873,bonus_id=8902/12841/7756/13662/12699
-    back=,id=268248,bonus_id=6652/13662/13332/12833
-    chest=,id=273787,bonus_id=13438/6652/13662/12699/12829
-    tabard=,id=178120
-    wrist=,id=256965,bonus_id=6652/13696/13662/12829
-    hands=,id=268220,bonus_id=43/13662/13332/12833
-    waist=,id=159442,bonus_id=13438/6652/13696/13662/12699/12829
-    legs=,id=271464,bonus_id=13332/13693/6652/13698/12829
-    feet=,id=156056,bonus_id=8902/12841/7756/13662/12699/41
-    finger1=,id=256971,bonus_id=6652/13668/12829
-    finger2=,id=256986,bonus_id=40/13668/12829
-    trinket1=,id=156458,bonus_id=7756/12833
-    trinket2=,id=270163,bonus_id=6652/13332/12833/13696
+    head=,id=271465,bonus_id=13333/13692/6652/13696/13698/12836
+    neck=,id=256969,bonus_id=6652/13668/12830
+    shoulder=,id=271463,bonus_id=13694/6652/13697/12830
+    back=,id=271460,bonus_id=6652/12830
+    chest=,id=271468,bonus_id=6652/12830/13690/13698/1548
+    wrist=,id=237834,bonus_id=12214/13667/12495/13751/14001/12686/8960/13696
+    hands=,id=272257,bonus_id=12833/40/13662
+    waist=,id=271462,bonus_id=6652/13332/13696/12830
+    legs=,id=271464,bonus_id=13693/6652/13698/12830
+    feet=,id=271467,bonus_id=41/12833/13332/13696/1545
+    finger1=,id=275529,bonus_id=6652/13668/12828
+    finger2=,id=256986,bonus_id=12826/6652/13668
+    trinket1=,id=274493,bonus_id=6652/12830
+    trinket2=,id=274496,bonus_id=6652/12827
     main_hand=,id=257006,bonus_id=6652/12830

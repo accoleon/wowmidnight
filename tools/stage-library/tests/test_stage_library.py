@@ -309,11 +309,14 @@ class FromReport(unittest.TestCase):
         self.assertNotRegex(text, r"Player\d")
         for b in bots:
             self.assertRegex(b, r"^bot [A-Z][a-z]{1,11} [A-Za-z]+ (Male|Female) [A-Za-z]+ [A-Za-z]+ 90$")
-        # every gear slot of the log is a line
+        # every gear slot of the log is a line, except the tabard
         fx = fixture_fight()
-        n_gear = sum(sl.equipped_count(p["combatantInfo"]["gear"]) for ps in fx["player_details"]["reportData"][
-            "report"]["playerDetails"]["data"]["playerDetails"].values() for p in ps)
-        self.assertEqual(len(re.findall(r"^    [a-z_0-9]+=,id=", text, re.M)), n_gear)
+        gear = [g for ps in fx["player_details"]["reportData"]["report"]["playerDetails"]["data"][
+            "playerDetails"].values() for p in ps for g in p["combatantInfo"]["gear"]]
+        tabards = sum(1 for g in gear if g.get("id") and g.get("slot") == 17)
+        self.assertGreater(tabards, 0)
+        self.assertEqual(len(re.findall(r"^    [a-z_0-9]+=,id=", text, re.M)), sl.equipped_count(gear) - tabards)
+        self.assertNotIn("tabard=", text)
 
     def test_party_for_five(self):
         specs, talents = data()

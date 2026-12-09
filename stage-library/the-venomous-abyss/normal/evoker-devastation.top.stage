@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Evoker Devastation, tier top
-# sample: n 7 characters, item level p25 305 / p50 319 / p90 332.6
+# sample: n 12 characters, item level p25 305.75 / p50 323.5 / p90 334.6
 # chosen: item level 329, report cP3wVDbdHyvmJzjB fight 29
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template evoker_devastation_top
     back=,id=251132,bonus_id=13440/6652/13662/12699/12846
     chest=,id=271504,bonus_id=13334/6652/13846/12854/13690/13698/1587,enchant_id=7987
     shirt=,id=151116
-    tabard=,id=202090
     wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240967
     hands=,id=271502,bonus_id=13691/13440/6652/13697/12854,enchant_id=8729
     waist=,id=271498,bonus_id=12846/13695/1574,gem_id=240890

@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Priest Holy, tier p90
-# sample: n 123 characters, item level p25 290 / p50 314 / p90 329
+# sample: n 114 characters, item level p25 286.25 / p50 313.5 / p90 329
 # chosen: item level 329, report kTRmbaqGhzgvXCK8 fight 8
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template priest_holy_p90
     back=,id=271550,bonus_id=6652/13440/12846
     chest=,id=271558,bonus_id=13690/13440/6652/13698/12854,enchant_id=7987
     shirt=,id=52019
-    tabard=,id=46874
     wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
     hands=,id=271556,bonus_id=43/13691/13697/12846
     waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8791/13836/13696

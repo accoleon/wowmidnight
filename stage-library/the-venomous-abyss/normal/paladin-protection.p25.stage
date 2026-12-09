@@ -1,6 +1,6 @@
 # stage-library: The Venomous Abyss, Normal - Paladin Protection, tier p25
-# sample: n 14 characters, item level p25 323 / p50 324.5 / p90 330.7
-# chosen: item level 323, report LxBthWFHv3DV9cXp fight 1
+# sample: n 26 characters, item level p25 322.25 / p50 325 / p90 331.5
+# chosen: item level 322, report Kd7Lb81XCQkmwzpP fight 34
 # one real logged character's whole loadout; no player name is in this file
 
 template paladin_protection_p25
@@ -20,6 +20,6 @@ template paladin_protection_p25
     finger1=,id=268266,bonus_id=6652/13668/13334/12846,enchant_id=8025,gem_id=240888
     finger2=,id=268249,bonus_id=6652/13668/13334/12850,enchant_id=8027,gem_id=240912
     trinket1=,id=270175,bonus_id=6652/13334/12850
-    trinket2=,id=270173,bonus_id=6652/13333/12846
+    trinket2=,id=270173,bonus_id=6652/13334/12849
     main_hand=,id=268209,bonus_id=40/13334/12851,enchant_id=8039
     off_hand=,id=272276,bonus_id=6652/12846

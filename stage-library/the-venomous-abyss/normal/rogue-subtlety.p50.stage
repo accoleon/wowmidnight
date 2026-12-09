@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Rogue Subtlety, tier p50
-# sample: n 27 characters, item level p25 316.5 / p50 326 / p90 334
+# sample: n 63 characters, item level p25 308.5 / p50 326 / p90 334
 # chosen: item level 326, report ar4hDmBnZLwMqC8y fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -12,7 +12,6 @@ template rogue_subtlety_p50
     shoulder=,id=271508,bonus_id=13334/13694/6652/13697/12846,enchant_id=8031
     back=,id=159288,bonus_id=13440/6652/13662/12699/12846
     chest=,id=281236,bonus_id=6652/13662/13334/14049/12851,enchant_id=7987
-    tabard=,id=43349
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
     hands=,id=271511,bonus_id=13334/13691/6652/13697/12846,enchant_id=8727
     waist=,id=271507,bonus_id=12846/13334/6652/13696/1574

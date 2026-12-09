@@ -229,10 +229,13 @@ SLOT_ORDER = ["head", "neck", "shoulder", "back", "chest", "shirt", "tabard", "w
 
 def gear_lines(gear):
     """SimulationCraft slot lines `<slot>=,id=N,bonus_id=a/b,enchant_id=N,gem_id=a/b` for every equipped slot
-    of a combatantInfo gear[], in the grammar's slot order. An empty slot (id 0) writes no line."""
+    of a combatantInfo gear[], in the grammar's slot order. An empty slot (id 0) writes no line, and neither does
+    the tabard: it has no stats, and most tabards need the logged player's faction, race or reputation rank."""
     by_slot = {}
     for g in gear:
         slot = WCL_SLOT.get(g.get("slot"))
+        if slot == "tabard":
+            continue
         if slot is None or not g.get("id"):
             continue
         parts = ["%s=" % slot, "id=%d" % g["id"]]

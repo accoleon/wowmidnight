@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Mythic - Warrior Protection, tier p50
-# sample: n 6 characters, item level p25 336 / p50 336 / p90 338
+# sample: n 15 characters, item level p25 334.5 / p50 336 / p90 338
 # chosen: item level 336, report hxyg81FpvTYf7DaG fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template warrior_protection_p50
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/12715/8793/13836
     chest=,id=271459,bonus_id=13334/40/13690/13698/12854,enchant_id=7987
     shirt=,id=98543
-    tabard=,id=52252
     wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
     hands=,id=271457,bonus_id=12854/13335/13691/6652/13697,enchant_id=8727
     waist=,id=268244,bonus_id=6652/13696/13662/13335/12854

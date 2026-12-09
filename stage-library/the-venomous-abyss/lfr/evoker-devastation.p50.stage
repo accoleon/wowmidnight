@@ -1,26 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Evoker Devastation, tier p50
-# sample: n 33 characters, item level p25 296 / p50 318 / p90 331.8
-# chosen: item level 318, report D4jPqtVpQ79RTNvg fight 3
+# sample: n 27 characters, item level p25 296.5 / p50 324 / p90 332.4
+# chosen: item level 324, report 639xrwQV4d8JNkHc fight 1
 # one real logged character's whole loadout; no player name is in this file
 
 template evoker_devastation_p50
   spec Devastation
-  talents CsbBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjZwMDzwMgBjZaMzMNzM2mZmZmZmZmZGwMmZGzMLzMDMwYwGsMGN2GAzAwGGYmBz4BA
+  talents CsbBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjZgZYGmBMYMTzMzMNzM2mhZmZmZmZGwMzMGzMbjZgBGD2glxox2AYGA2wMYmBDD
   gear
-    head=,id=271501,bonus_id=6652/13696/13692/13698/12846
-    neck=,id=272229,bonus_id=12842/13668
-    shoulder=,id=271499,bonus_id=41/13694/13697/12846
-    back=,id=271496,bonus_id=12846/6652/1574
-    chest=,id=271504,bonus_id=6652/13690/13698/12846
-    shirt=,id=42361
-    tabard=,id=198732
-    wrist=,id=271497,bonus_id=12846/6652/13696/1574
-    hands=,id=271502,bonus_id=40/13691/13697/12846,enchant_id=8727
-    waist=,id=271498,bonus_id=6652/13696/12846
-    legs=,id=271500,bonus_id=6652/13693/13698/12846
-    feet=,id=271503,bonus_id=6652/12846
-    finger1=,id=272147,bonus_id=12841/6652/13668
-    finger2=,id=275528,bonus_id=12841/6652/13668
-    trinket1=,id=251784,bonus_id=12841/6652
-    trinket2=,id=274493,bonus_id=12841/6652
-    main_hand=,id=272273,bonus_id=12856
+    head=,id=271501,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017
+    neck=,id=273781,bonus_id=13440/6652/13668/12699/12846,gem_id=240983
+    shoulder=,id=271499,bonus_id=6652/13694/13697/12846,enchant_id=7973
+    back=,id=193763,bonus_id=13440/6652/13662/12699/12846
+    chest=,id=271504,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    hands=,id=271502,bonus_id=13691/13440/6652/13697/12850
+    waist=,id=244581,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    legs=,id=271500,bonus_id=13693/13440/6652/13698/12854,enchant_id=7935
+    feet=,id=159388,bonus_id=13440/6652/13662/12699/12846,enchant_id=7963
+    finger1=,id=159459,bonus_id=13440/6652/13668/12699/12850,enchant_id=7967,gem_id=240906
+    finger2=,id=273792,bonus_id=6652/13668/12850,enchant_id=7967,gem_id=240906
+    trinket1=,id=273794,bonus_id=13440/6652/12699/12854
+    trinket2=,id=250224,bonus_id=13440/42/12699/12854
+    main_hand=,id=273780,bonus_id=13440/6652/12701/12846,enchant_id=8689
+    off_hand=,id=273779,bonus_id=13440/6652/12699/12846

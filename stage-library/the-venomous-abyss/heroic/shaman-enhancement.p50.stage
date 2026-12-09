@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Heroic - Shaman Enhancement, tier p50
-# sample: n 8 characters, item level p25 325.5 / p50 331 / p90 335
+# sample: n 25 characters, item level p25 321 / p50 331 / p90 335
 # chosen: item level 331, report zPYhj9WDmk8CFwTN fight 9
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template shaman_enhancement_p50
     back=,id=268253,bonus_id=6652/13662/13335/13848
     chest=,id=271876,bonus_id=6652/13662/13334/13846/12846,enchant_id=7987
     shirt=,id=52019
-    tabard=,id=210469
     wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8795/13836/13696,gem_id=240906
     hands=,id=271484,bonus_id=6652/13335/13691/13697/12854
     waist=,id=268254,bonus_id=6652/13696/13662/13335/12854

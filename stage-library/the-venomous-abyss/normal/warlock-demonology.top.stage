@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Warlock Demonology, tier top
-# sample: n 33 characters, item level p25 308 / p50 324 / p90 332
+# sample: n 73 characters, item level p25 313 / p50 327 / p90 334
 # chosen: item level 333, report VpDXwGBK4A1CyN3R fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template warlock_demonology_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
     chest=,id=271549,bonus_id=12854/13690/13698/1587,enchant_id=7987
     shirt=,id=268274
-    tabard=,id=45585
     wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
     hands=,id=271547,bonus_id=13334/6652/13691/13697/12854,enchant_id=8730
     waist=,id=268257,bonus_id=6652/13696/13662/13334/12854/13695,gem_id=240890

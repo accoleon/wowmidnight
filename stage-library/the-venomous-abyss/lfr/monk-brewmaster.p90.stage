@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Monk Brewmaster, tier p90
-# sample: n 24 characters, item level p25 306.75 / p50 323.5 / p90 328.7
+# sample: n 17 characters, item level p25 321 / p50 325 / p90 329
 # chosen: item level 329, report FJDgYPyL9m7nqTNV fight 15
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template monk_brewmaster_p90
     back=,id=268248,bonus_id=40/13662/13335/12854
     chest=,id=271522,bonus_id=6652/13335/12854/13690/13698/1587
     shirt=,id=169878
-    tabard=,id=233288
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/13454/8960/8795/13836/13696
     hands=,id=271520,bonus_id=6652/13440/13691/13697/12846
     waist=,id=268256,bonus_id=6652/13696/13662/13334/12854

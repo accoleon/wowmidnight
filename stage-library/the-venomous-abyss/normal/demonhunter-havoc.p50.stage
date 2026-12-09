@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Demon Hunter Havoc, tier p50
-# sample: n 19 characters, item level p25 322 / p50 326 / p90 331.2
+# sample: n 44 characters, item level p25 317.75 / p50 326 / p90 333.7
 # chosen: item level 326, report JdX4hKrWxfTtgVzn fight 2
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template demonhunter_havoc_p50
     back=,id=193763,bonus_id=13440/42/13662/12699/12846
     chest=,id=271540,bonus_id=6652/13335/13690/13698/12854,enchant_id=7987
     shirt=,id=151116
-    tabard=,id=36941
     wrist=,id=271533,bonus_id=12846/13696/1574
     hands=,id=251124,bonus_id=13440/6652/13662/12699/12846
     waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696

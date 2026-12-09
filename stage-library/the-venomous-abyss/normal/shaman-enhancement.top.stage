@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Shaman Enhancement, tier top
-# sample: n 10 characters, item level p25 306.25 / p50 317.5 / p90 329.4
+# sample: n 21 characters, item level p25 304 / p50 318 / p90 333
 # chosen: item level 334, report VpDXwGBK4A1CyN3R fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template shaman_enhancement_top
     back=,id=271478,bonus_id=13334/6652/12854/1587
     chest=,id=271876,bonus_id=6652/13662/13334/13846/12854,enchant_id=7987
     shirt=,id=151116
-    tabard=,id=161328
     wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
     hands=,id=271484,bonus_id=13334/6652/14049/13691/13697/12854,enchant_id=8727
     waist=,id=268254,bonus_id=6652/13696/13662/13335/12854

@@ -1,26 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Paladin Holy, tier p50
-# sample: n 149 characters, item level p25 297 / p50 323 / p90 329
-# chosen: item level 323, report pgHRAdjFza2rb6LW fight 12
+# sample: n 111 characters, item level p25 297.5 / p50 320 / p90 329
+# chosen: item level 320, report wdR637n4L1JNWpxY fight 1
 # one real logged character's whole loadout; no player name is in this file
 
 template paladin_holy_p50
   spec Holy
-  talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAADWGzMzMjZmZBmZYZsZmFjmYYMzMMmtMAMAsB2YZmZmlZbmZ2aAAAAWAzgNPAMjBzAAYmhZMGGA
+  talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAAD2GzwMzyMzsAzMsM2MziRTMLGzMDjZLDADAbgNWmZmZZ2mZmtGAAAgF2YgNgZ2GMDAgZGmxYYA
   gear
-    head=,id=271465,bonus_id=6652/13696/13692/13698/12846,enchant_id=7961
-    neck=,id=251142,bonus_id=6652/13668/12851,gem_id=240983
-    shoulder=,id=271463,bonus_id=6652/13694/13697/12846,enchant_id=8031
-    back=,id=271460,bonus_id=12846/13334/40/1574
-    chest=,id=271468,bonus_id=13690/13440/6652/13698/12854,enchant_id=7987
-    tabard=,id=157756
-    wrist=,id=271461,bonus_id=6652/13696/13440/12846
-    hands=,id=271466,bonus_id=6652/13691/13697/12846
-    waist=,id=271462,bonus_id=6652/13696/12846
-    legs=,id=271464,bonus_id=6652/12854/13440/13693/13698/1587,enchant_id=7935
-    feet=,id=271467,bonus_id=6652/12842/1561,enchant_id=7993
-    finger1=,id=273792,bonus_id=13440/6652/13668/12699/12854,enchant_id=7969,gem_id=240900
-    finger2=,id=158366,bonus_id=13440/6652/13668/12699/12846,enchant_id=8025,gem_id=240900
-    trinket1=,id=273649,bonus_id=13440/6652/12699/12843
-    trinket2=,id=250215,bonus_id=12849/6652
-    main_hand=,id=237843,bonus_id=12214/13667/12497/13751/14001/12693/8960/8793/13836
-    off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836
+    head=,id=271465,bonus_id=6652/13696/13440/13692/13698/12853,enchant_id=7961
+    neck=,id=251234,bonus_id=12843/13440/6652/13668/12699,gem_id=240983
+    shoulder=,id=271463,bonus_id=6652/13440/13694/13697/12852,enchant_id=8031
+    back=,id=251190,bonus_id=12849/13440/6652/13662/12699
+    chest=,id=271468,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    wrist=,id=159425,bonus_id=12843/13440/6652/13696/13662/12699
+    hands=,id=271466,bonus_id=6652/12849/13440/13691/13697/1571
+    waist=,id=159418,bonus_id=12843/13440/6652/13696/13662/12699
+    legs=,id=271464,bonus_id=6652/13440/13693/13698/12846,enchant_id=7935
+    feet=,id=244463,bonus_id=12214/13667/8960/12497/13751/14001/8790/13836,enchant_id=7993
+    finger1=,id=252258,bonus_id=12849/13440/6652/13668/12699,enchant_id=8025,gem_id=240906
+    finger2=,id=159459,bonus_id=12842/13440/6652/13668/12699,enchant_id=8025,gem_id=240906
+    trinket1=,id=250214,bonus_id=12849/13440/6652/12699
+    trinket2=,id=250255,bonus_id=13440/6652/12699/12845
+    main_hand=,id=237843,bonus_id=12214/13667/12497/13751/14001/12693/8960/8790/13836,enchant_id=8039
+    off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8793/13836

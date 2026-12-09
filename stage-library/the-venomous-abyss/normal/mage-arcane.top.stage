@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Mage Arcane, tier top
-# sample: n 31 characters, item level p25 312 / p50 325 / p90 332
+# sample: n 87 characters, item level p25 318.5 / p50 328 / p90 335
 # chosen: item level 338, report WKMJ4BkbYc3q2mL9 fight 20
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template mage_arcane_top
     back=,id=268253,bonus_id=6652/13662/13335/13848
     chest=,id=271567,bonus_id=13335/13690/6652/13698/12854,enchant_id=7987
     shirt=,id=10056
-    tabard=,id=168100
     wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
     hands=,id=271565,bonus_id=6652/13335/13848/13691/13697/1597
     waist=,id=268257,bonus_id=6652/13696/13662/13335/12854

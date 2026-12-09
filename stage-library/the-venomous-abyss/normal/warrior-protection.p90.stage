@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Warrior Protection, tier p90
-# sample: n 15 characters, item level p25 307 / p50 317 / p90 332
+# sample: n 27 characters, item level p25 302 / p50 322 / p90 332
 # chosen: item level 332, report hntcvRFHmK2aj6d7 fight 52
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template warrior_protection_p90
     back=,id=271451,bonus_id=12846/6652/13440/1574
     chest=,id=271459,bonus_id=13334/6652/13690/13698/12854,enchant_id=7987
     shirt=,id=138385
-    tabard=,id=46874
     wrist=,id=237834,bonus_id=12214/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240983
     hands=,id=271457,bonus_id=12846/13334/6652/13691/13697/1574,enchant_id=8727
     waist=,id=271453,bonus_id=13334/6652/13696/12854

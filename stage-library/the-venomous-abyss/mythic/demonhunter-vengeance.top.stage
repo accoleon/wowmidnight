@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Mythic - Demon Hunter Vengeance, tier top
-# sample: n 7 characters, item level p25 332 / p50 334 / p90 336.2
+# sample: n 10 characters, item level p25 332 / p50 334 / p90 338
 # chosen: item level 336, report ZmYbK6vFh9qwgX7y fight 23
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template demonhunter_vengeance_top
     back=,id=272225,bonus_id=13662/12854
     chest=,id=271540,bonus_id=13334/6652/12854/14049/13690/13698/1587,enchant_id=7987
     shirt=,id=52019
-    tabard=,id=232908
     wrist=,id=244576,bonus_id=12214/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240983
     hands=,id=271538,bonus_id=6652/13335/12854/13691/13697/1587,enchant_id=8727
     waist=,id=268256,bonus_id=6652/13695/13662/13335/13848,gem_id=240908

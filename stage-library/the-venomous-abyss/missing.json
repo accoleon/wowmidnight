@@ -1,28 +1,6 @@
 {
  "heroic": {},
  "lfr": {},
- "mythic": {
-  "256": {
-   "p25": "no sample",
-   "p50": "no sample",
-   "p90": "no sample"
-  },
-  "260": {
-   "p25": "no sample",
-   "p50": "no sample",
-   "p90": "no sample"
-  }
- },
- "normal": {
-  "1473": {
-   "p25": "no sample",
-   "p50": "no sample",
-   "p90": "no sample"
-  },
-  "260": {
-   "p25": "no sample",
-   "p50": "no sample",
-   "p90": "no sample"
-  }
- }
+ "mythic": {},
+ "normal": {}
 }

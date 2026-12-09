@@ -1,26 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Warrior Fury, tier p25
-# sample: n 82 characters, item level p25 290 / p50 302.5 / p90 327.9
-# chosen: item level 290, report FmxtkjTL3hANDnwJ fight 24
+# sample: n 65 characters, item level p25 287 / p50 300 / p90 328
+# chosen: item level 287, report GPx8Qm2rKwgv91da fight 3
 # one real logged character's whole loadout; no player name is in this file
 
 template warrior_fury_p25
   spec Fury
-  talents CgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGDzMmZ2MzMzMDjZmZGzMzsMzMGzMbDzMAAQM2WGYBMgZYCMDbAzMM2AAgZGDjZMGMG
+  talents CgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGDzMmZ2MzMzMDjZmZmZGzsMjxMjZzMzMAAQMW2GYBMgZYCMDbAzMbGAAgZGGzywYwYA
   gear
-    head=,id=271456,bonus_id=12827/13332/13692/6652/13696/13698
-    neck=,id=268265,bonus_id=6652/13668/13332/13987/12829
-    shoulder=,id=277766,bonus_id=12827/6652/13662
-    back=,id=272227,bonus_id=12825/6652/13662
-    chest=,id=272255,bonus_id=12833/43/13662
-    shirt=,id=89194
-    wrist=,id=277764,bonus_id=12833/6652/13696/13662
-    hands=,id=272257,bonus_id=12834/6652/13662
-    waist=,id=277765,bonus_id=12825/6652/13696/13662
-    legs=,id=272259,bonus_id=12833/6652/13662
-    feet=,id=268260,bonus_id=6652/13662/13332/12833
-    finger1=,id=279009,bonus_id=12833/6652/13668
-    finger2=,id=158366,bonus_id=13438/42/13668/12699/12830,gem_id=241144
-    trinket1=,id=270173,bonus_id=6652/13332/12830
-    trinket2=,id=274493,bonus_id=12834/6652
-    main_hand=,id=277809,bonus_id=12833/6652
-    off_hand=,id=268214,bonus_id=6652/13332/12827,enchant_id=7978
+    head=,id=117355,bonus_id=12825/13696
+    neck=,id=275531,bonus_id=12841/6652/13668
+    shoulder=,id=275493,bonus_id=12825/43/13662
+    back=,id=272226,bonus_id=12834/6652/13662
+    chest=,id=284219,bonus_id=12833/6652/13662
+    wrist=,id=256965,bonus_id=12818/6652/13696/13663
+    hands=,id=275491,bonus_id=12833/40/13662
+    waist=,id=257017,bonus_id=12826/6652/13696/13662
+    legs=,id=277898,bonus_id=12833/6652/13662
+    feet=,id=270481,bonus_id=13650/13657
+    finger1=,id=272147,bonus_id=12826/6652/13668
+    finger2=,id=275528,bonus_id=12833/6652/13668
+    trinket1=,id=264507,bonus_id=12825
+    trinket2=,id=270164,bonus_id=6652/13333/12834
+    main_hand=,id=272280,bonus_id=12835/6652
+    off_hand=,id=272274,bonus_id=12833/6652

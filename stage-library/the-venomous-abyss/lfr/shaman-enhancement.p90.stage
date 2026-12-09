@@ -1,6 +1,6 @@
 # stage-library: The Venomous Abyss, Raid Finder - Shaman Enhancement, tier p90
-# sample: n 42 characters, item level p25 291.25 / p50 310 / p90 328.9
-# chosen: item level 329, report X4ndr6gHah7f9wkx fight 9
+# sample: n 39 characters, item level p25 288.5 / p50 308 / p90 329.2
+# chosen: item level 329, report X4ndr6gHah7f9wkx fight 2
 # one real logged character's whole loadout; no player name is in this file
 
 template shaman_enhancement_p90
@@ -13,7 +13,6 @@ template shaman_enhancement_p90
     back=,id=251132,bonus_id=13440/6652/13662/12699/12846
     chest=,id=271486,bonus_id=13334/6652/13846/13690/13698/12854/13696,enchant_id=7987
     shirt=,id=52019
-    tabard=,id=52252
     wrist=,id=244584,bonus_id=12214/12497/13751/14001/8960/12384/8793/13836/13696
     hands=,id=271484,bonus_id=12846/6652/13440/13691/13697/1574,enchant_id=2603
     waist=,id=251228,bonus_id=13440/6652/13696/13662/12699/12846

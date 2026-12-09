@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Heroic - Paladin Retribution, tier p25
-# sample: n 57 characters, item level p25 329 / p50 333 / p90 335
+# sample: n 115 characters, item level p25 329 / p50 334 / p90 335
 # chosen: item level 329, report ZcAKgxfD3C48TPqm fight 5
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template paladin_retribution_p25
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836
     chest=,id=271468,bonus_id=6652/13440/13690/13698/12854,enchant_id=7987
     shirt=,id=98091
-    tabard=,id=52252
     wrist=,id=251133,bonus_id=6652/13696/13662/12854
     hands=,id=271466,bonus_id=13334/6652/12854/13691/13697/1587,enchant_id=8727
     waist=,id=268259,bonus_id=6652/13696/13662/13334/12854

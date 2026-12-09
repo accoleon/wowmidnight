@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Druid Guardian, tier top
-# sample: n 64 characters, item level p25 298.75 / p50 322.5 / p90 329.7
+# sample: n 59 characters, item level p25 301.5 / p50 319 / p90 330.4
 # chosen: item level 333, report 86TkYJBy1tfRmgQN fight 56
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template druid_guardian_top
     back=,id=193763,bonus_id=13440/42/13662/12699/12846
     chest=,id=271531,bonus_id=13334/6652/13690/13698/12854,enchant_id=7987
     shirt=,id=11840
-    tabard=,id=210424
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
     hands=,id=271529,bonus_id=6652/13440/13691/13697/12846
     waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696

@@ -1,25 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Monk Windwalker, tier p25
-# sample: n 69 characters, item level p25 292 / p50 313 / p90 330
-# chosen: item level 292, report hYyfZT9FbncrP64H fight 18
+# sample: n 55 characters, item level p25 291 / p50 304 / p90 329.6
+# chosen: item level 291, report xrp4vKgnPQMzaZDt fight 71
 # one real logged character's whole loadout; no player name is in this file
 
 template monk_windwalker_p25
   spec Windwalker
-  talents C0QAAAAAAAAAAAAAAAAAAAAAAYGmBMDbzM2mZGAAAAAAAAAAAYZYEmxGGwMGmZmBzyYmhZZmAAWmxyMzMzMzMAA2AgZZWamZmNAAmZAglZGwAG
+  talents C0QAAAAAAAAAAAAAAAAAAAAAAMzYM2GGsMzMbzAAAAAAAAAAAAsMMaGzwwALzYYmZmhZbYGmFTAALmZbmZMmZGAALmllZZMBAAMGAzAMWGAzMzmLA
   gear
-    head=,id=271519,bonus_id=13332/13692/6652/13695/13698/12830
-    neck=,id=277886,bonus_id=12841/6652/13668
-    shoulder=,id=257000,bonus_id=12820/6652/13663
-    back=,id=268248,bonus_id=6652/13662/13332/12833
-    chest=,id=281236,bonus_id=6652/13662/13332/12833/14049
-    tabard=,id=64884
-    wrist=,id=251135,bonus_id=13438/6652/13696/13663/12698/12822
-    hands=,id=280033,bonus_id=12833/6652/13662
-    waist=,id=268227,bonus_id=43/13696/13662/13332/12835
-    legs=,id=271518,bonus_id=12835/13333/13693/6652/13698
-    feet=,id=268261,bonus_id=6652/13662/13332/12833
-    finger1=,id=251136,bonus_id=13438/41/13668/12699/12830
-    finger2=,id=281029,bonus_id=6652/13668/13332/12833
-    trinket1=,id=273796,bonus_id=12820/13438/41/12698
-    trinket2=,id=270164,bonus_id=6652/13333/12835
-    main_hand=,id=268215,bonus_id=40/13332/13846/12830
+    head=,id=271519,bonus_id=12827/13332/13692/6652/13696/13698
+    neck=,id=272229,bonus_id=12826/6652/13668/11215
+    shoulder=,id=271517,bonus_id=43/12834/13694/13697/1548
+    back=,id=264595,bonus_id=12817/42/13663/11311
+    chest=,id=271522,bonus_id=6652/12841/13690/13698/1558
+    shirt=,id=98543
+    wrist=,id=272246,bonus_id=12841/6652/13696/13662
+    hands=,id=271520,bonus_id=6652/12833/13691/13697/1545
+    waist=,id=272245,bonus_id=12834/6652/13696/13662
+    legs=,id=257004,bonus_id=12826/6652/13662
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793
+    finger1=,id=272147,bonus_id=12826/6652/13668/11215
+    finger2=,id=275529,bonus_id=12833/6652/13668
+    trinket1=,id=251785,bonus_id=12819/6652
+    trinket2=,id=270173,bonus_id=6652/13333/12836
+    main_hand=,id=237847,bonus_id=12214/13667/12497/13751/14004/8793,enchant_id=8689

@@ -1,26 +1,24 @@
 # stage-library: The Venomous Abyss, Mythic - Monk Brewmaster, tier p25
-# sample: n 4 characters, item level p25 335.25 / p50 336.5 / p90 337
-# chosen: item level 336, report xN2kT1dRMPzXHJfL fight 36
+# sample: n 12 characters, item level p25 334 / p50 336 / p90 337
+# chosen: item level 334, report gQRXc1GF26TqDxWK fight 56
 # one real logged character's whole loadout; no player name is in this file
 
 template monk_brewmaster_p25
   spec Brewmaster
-  talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAwMbbGzYGWmxGmZMAAAAAAALLYEzMwMMzGDmZmZY2GmxMLDLb22GziZBAA2AAAAz2s0MzMLmhNAmZYaMAAgB
+  talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAwMbbGz4BGWmxGzMjBAAAAAAYZBjYmBmhxGDmZmZMzGzMmZZYZz22sNLGAAwGAAAY2mlmZmZxMsBwMDTjBAAMA
   gear
-    head=,id=271519,bonus_id=6652/12854/13696/13692/13698/1587/13695,enchant_id=7961,gem_id=240914
-    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240914
-    shoulder=,id=271517,bonus_id=12846/43/13440/13694/13697/1574,enchant_id=8031
-    back=,id=268248,bonus_id=6652/13662/13335/12854
-    chest=,id=271522,bonus_id=13335/13690/6652/13698/12854,enchant_id=7987
-    shirt=,id=41249
-    tabard=,id=69210
-    wrist=,id=244576,bonus_id=12214/13695/12497/13751/14001/13454/8960/8795/13836/13696,gem_id=240914
-    hands=,id=271520,bonus_id=6652/12854/13691/13697/1587,enchant_id=8727
-    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8795/13836/13696
-    legs=,id=271518,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
-    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8795/13836,enchant_id=7993
-    finger1=,id=251513,bonus_id=12214/8960/13667/12497/13751/14001/13836,enchant_id=7967,gem_id=240914
-    finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8795/13836,enchant_id=7967,gem_id=240914
-    trinket1=,id=270168,bonus_id=41/13335/13848
-    trinket2=,id=270173,bonus_id=40/13335/13848
-    main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689
+    head=,id=271519,bonus_id=13696/13692/13698/12854,enchant_id=7959
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240983/240914
+    shoulder=,id=271517,bonus_id=13334/13694/6652/13697/13696/12854,enchant_id=8029
+    back=,id=268248,bonus_id=6652/13662/13334/12854
+    chest=,id=271522,bonus_id=12854/13335/13690/43/13698,enchant_id=7985
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836/13696
+    hands=,id=244575,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836
+    waist=,id=268227,bonus_id=6652/13696/13662/13334/12854
+    legs=,id=271518,bonus_id=12854/13335/13693/6652/13698,enchant_id=8159
+    feet=,id=272240,bonus_id=6652/13662/12846,enchant_id=8019
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8795/13836,enchant_id=8027,gem_id=240914
+    finger2=,id=268252,bonus_id=6652/13668/13334/12854,enchant_id=8027,gem_id=240914
+    trinket1=,id=270175,bonus_id=6652/13334/12854
+    trinket2=,id=270160,bonus_id=6652/13334/12856
+    main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8039

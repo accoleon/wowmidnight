@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Rogue Outlaw, tier top
-# sample: n 23 characters, item level p25 283.5 / p50 291 / p90 326.8
+# sample: n 18 characters, item level p25 277.75 / p50 289.5 / p90 326
 # chosen: item level 329, report yvk2Qa1PtCKmwzWX fight 12
 # one real logged character's whole loadout; no player name is in this file
 
@@ -12,7 +12,6 @@ template rogue_outlaw_top
     shoulder=,id=271508,bonus_id=6652/13440/13694/13697/12846,enchant_id=8031
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8795/13836
     chest=,id=271513,bonus_id=13334/6652/14049/13690/13698/12846,enchant_id=7987
-    tabard=,id=157758
     wrist=,id=268240,bonus_id=6652/13696/13662/13334/12846
     hands=,id=271511,bonus_id=6652/13440/13691/13697/12853
     waist=,id=244573,bonus_id=12214/12497/13751/14001/8960/12384/8795/13836/13696

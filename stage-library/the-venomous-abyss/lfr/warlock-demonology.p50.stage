@@ -1,25 +1,26 @@
 # stage-library: The Venomous Abyss, Raid Finder - Warlock Demonology, tier p50
-# sample: n 159 characters, item level p25 297 / p50 321 / p90 329
-# chosen: item level 321, report JyRHdtaQZK8Dmgh4 fight 50
+# sample: n 102 characters, item level p25 296.25 / p50 320 / p90 329
+# chosen: item level 320, report 7PY1ckaDr8mQvKAh fight 6
 # one real logged character's whole loadout; no player name is in this file
 
 template warlock_demonology_p50
   spec Demonology
-  talents CoQAAAAAAAAAAAAAAAAAAAAAAwMmZGNbMz2MzMzyAAAAAAAAGzYYBGYbYhGWMmZsMLzMzYGAYmxYmZmBgZMjFAAwYmZGDDLzYAD
+  talents CoQAAAAAAAAAAAAAAAAAAAAAAgZmZGNLM2m5BGz2AAAAAAAM2WGYADYG2CM2MzYsMLzMzYGAwMmZmBYmZmZGmNAAwYmZmZMYZGDYA
   gear
-    head=,id=271546,bonus_id=13334/6652/13846/13696/13692/13698/12851
-    neck=,id=268265,bonus_id=6652/13668/13334/12849/13987,gem_id=240908/240967
-    shoulder=,id=271544,bonus_id=6652/13694/13697/12846,enchant_id=7999
-    back=,id=272226,bonus_id=6652/13662/12846
-    chest=,id=271549,bonus_id=13334/13690/6652/13698/12846,enchant_id=7986
-    wrist=,id=272238,bonus_id=6652/13695/13662/12846,gem_id=240866
-    hands=,id=271547,bonus_id=6652/13691/13697/12846,enchant_id=8727
-    waist=,id=268257,bonus_id=6652/13696/13662/13334/12846
-    legs=,id=271545,bonus_id=12846/6652/13693/13698/1574,enchant_id=7935
-    feet=,id=239654,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13835,enchant_id=7963
-    finger1=,id=268252,bonus_id=41/13668/13334/12850,enchant_id=7967,gem_id=240890
-    finger2=,id=279010,bonus_id=6652/13668/12838,enchant_id=7995,gem_id=240882
-    trinket1=,id=281215,bonus_id=6652/13334/12850
-    trinket2=,id=270164,bonus_id=6652/13334/12850
-    main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
-    off_hand=,id=272275,bonus_id=6652/12848
+    head=,id=271546,bonus_id=13334/6652/12849/13696/13692/13698/1571,enchant_id=7991
+    neck=,id=268250,bonus_id=6652/13668/13334/12846,gem_id=240890
+    shoulder=,id=268241,bonus_id=6652/13662/13334/12846,enchant_id=7973
+    back=,id=272225,bonus_id=41/13662/12844
+    chest=,id=271549,bonus_id=6652/13690/13698/12846,enchant_id=7987
+    shirt=,id=3342
+    wrist=,id=159263,bonus_id=13440/6652/13696/13662/12699/12846
+    hands=,id=271547,bonus_id=12846/6652/13691/13697/1574
+    waist=,id=272237,bonus_id=6652/13696/13662/12842
+    legs=,id=271545,bonus_id=13334/6652/13693/13698/12846,enchant_id=7935
+    feet=,id=272232,bonus_id=6652/13662/12838,enchant_id=8019
+    finger1=,id=268249,bonus_id=6652/13668/13334/12850,enchant_id=7967,gem_id=240890
+    finger2=,id=268252,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240983
+    trinket1=,id=270170,bonus_id=6652/13334/12846
+    trinket2=,id=273794,bonus_id=13440/6652/12699/12854
+    main_hand=,id=160216,bonus_id=13440/40/12701/12846,enchant_id=8039
+    off_hand=,id=159667,bonus_id=13440/6652/12699/12846

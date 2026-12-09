@@ -1,27 +1,25 @@
 # stage-library: The Venomous Abyss, Normal - Rogue Assassination, tier p90
-# sample: n 9 characters, item level p25 309 / p50 327 / p90 333.4
-# chosen: item level 333, report 4F1K3PnZjfBYwybq fight 8
+# sample: n 18 characters, item level p25 309.75 / p50 327 / p90 335
+# chosen: item level 335, report thHPV7kXDTcwg4am fight 64
 # one real logged character's whole loadout; no player name is in this file
 
 template rogue_assassination_p90
   spec Assassination
-  talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsNDGAAAAAY2GsNDAAAAAIbzMzMzMjxyMzMbzsMzMzYGzYMmZMMAGYBmxoxsBYbAbGAMzMGD
+  talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsYwAAAAAAWGsNDAAAAAIbzMzMzMjx2MzMbzsMzMzYMzYMmZGzMAGYBmxoxsAYbAbGAMzMGD
   gear
-    head=,id=271875,bonus_id=6652/13696/13662/13334/13847/12854,enchant_id=7991
-    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240906/240898
-    shoulder=,id=271508,bonus_id=13694/13697/12854,enchant_id=8001
-    back=,id=272225,bonus_id=6652/13662/12846
-    chest=,id=271513,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987
-    shirt=,id=3342
-    tabard=,id=210424
-    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/13767/8960/8790/13836/13696
-    hands=,id=271511,bonus_id=13334/13691/6652/12846/13658,enchant_id=8727
-    waist=,id=268256,bonus_id=6652/13696/13662/13334/12850
-    legs=,id=271509,bonus_id=13334/13693/6652/13698/12854,enchant_id=8159
-    feet=,id=268261,bonus_id=6652/13662/13334/12854,enchant_id=8019
-    finger1=,id=268249,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240890
-    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240967
+    head=,id=271510,bonus_id=13334/6652/13696/13847/13692/13698/12854,enchant_id=8017
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240908/240983
+    shoulder=,id=244572,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=8001
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+    chest=,id=271513,bonus_id=13334/41/12854/14049/13690/13698/1587,enchant_id=7987
+    wrist=,id=268240,bonus_id=6652/13696/13662/13335/12854
+    hands=,id=271511,bonus_id=12854/13335/13691/6652/13697,enchant_id=8727
+    waist=,id=271507,bonus_id=6652/13335/12854/13696/1587
+    legs=,id=271509,bonus_id=13334/6652/13693/13698/12854,enchant_id=8159
+    feet=,id=244772,bonus_id=12214/13667/12497/13751/14001/11136/12715/13836,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240908
+    finger2=,id=268249,bonus_id=40/13668/13335/12854,enchant_id=7967,gem_id=240908
     trinket1=,id=270175,bonus_id=6652/13334/12856
-    trinket2=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270173,bonus_id=6652/13334/12856
     main_hand=,id=271093,bonus_id=6652/13334/12856,enchant_id=8689
-    off_hand=,id=237837,bonus_id=12214/13667/13852/12497/13751/14001/13771/8960/8790/13836,enchant_id=8689
+    off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/12705/8960/8790/13836,enchant_id=8689

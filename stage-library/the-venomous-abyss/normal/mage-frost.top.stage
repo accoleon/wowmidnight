@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Mage Frost, tier top
-# sample: n 10 characters, item level p25 315.25 / p50 324 / p90 333.2
+# sample: n 25 characters, item level p25 313 / p50 326 / p90 334
 # chosen: item level 335, report Rmjk4fMKytpV3nca fight 23
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template mage_frost_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8790/13836
     chest=,id=271567,bonus_id=13334/6652/12854/13690/13698/1587,enchant_id=7987
     shirt=,id=18231
-    tabard=,id=210501
     wrist=,id=271560,bonus_id=6652/12854/13696/13695/1587,gem_id=240906
     hands=,id=239653,bonus_id=12214/13667/12497/13751/14001/8792/13836
     waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696

@@ -1,25 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Priest Shadow, tier p25
-# sample: n 73 characters, item level p25 286 / p50 302 / p90 328
-# chosen: item level 286, report D7HRZM4nKqvPxY9m fight 18
+# sample: n 59 characters, item level p25 292 / p50 311 / p90 329
+# chosen: item level 291, report g6RycQ1G4VFtzLB8 fight 4
 # one real logged character's whole loadout; no player name is in this file
 
 template priest_shadow_p25
   spec Shadow
-  talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDGAAAAAAAAAAAghZxMzMLzMmZWmZYmx2MGzYGLDNDLmJzMYmZGAIAz2stBmNGgBzwYMzMzCzgZGMwA
+  talents CIQAAAAAAAAAAAAAAAAAAAAAAMMzCDAAAAAAAAAAAwwsYmZmlZGzMLzMMjZzMjZmZswkhFz0AMDwMbmhZzAQGjFAMYGGzMzYWYmllBYG8BA
   gear
-    head=,id=272234,bonus_id=12833/40/13696/11215/13662
-    neck=,id=282426,bonus_id=13668/12788/8902
-    shoulder=,id=271553,bonus_id=6652/13694/13697/12830
-    back=,id=271550,bonus_id=12833/13332/42/13696/1545
-    chest=,id=270530,bonus_id=13650/13657
-    wrist=,id=271551,bonus_id=6652/12833/13332/13696/1545
-    hands=,id=271556,bonus_id=6652/12833/13691/13697/1545
-    waist=,id=271552,bonus_id=6652/12833/13696/1545
-    legs=,id=271554,bonus_id=6652/13693/13698/12830
-    feet=,id=268218,bonus_id=6652/13662/13332/12833
-    finger1=,id=268266,bonus_id=6652/13668/13332/12825
-    finger2=,id=268249,bonus_id=6652/13668/13332/12827
-    trinket1=,id=270169,bonus_id=6652/13332/12833
-    trinket2=,id=270167,bonus_id=6652/13332/12825
-    main_hand=,id=272270,bonus_id=12833/6652/11215
-    off_hand=,id=272275,bonus_id=12833/6652/11215
+    head=,id=271555,bonus_id=6652/12833/13696/13692/13698/1545
+    neck=,id=272229,bonus_id=6652/13668/11215/12828
+    shoulder=,id=271553,bonus_id=6652/12834/13694/13697/1548
+    back=,id=272230,bonus_id=12834/6652/13662
+    chest=,id=271558,bonus_id=6652/12830/13690/13698/1548
+    shirt=,id=4334
+    wrist=,id=272238,bonus_id=12833/6652/13695/11215/13662
+    hands=,id=271556,bonus_id=6652/12834/13691/13697/1548
+    waist=,id=272237,bonus_id=12819/6652/13696/13663
+    legs=,id=250050,bonus_id=13334/6652/12796/13339/13575/3154
+    feet=,id=272232,bonus_id=12841/6652/13662
+    finger1=,id=264598,bonus_id=12817/6652/13668/11311
+    finger2=,id=272149,bonus_id=12834/6652/13668
+    trinket1=,id=248583,bonus_id=13183/12834/6652
+    trinket2=,id=251792,bonus_id=12834/6652
+    main_hand=,id=272273,bonus_id=6652/12837

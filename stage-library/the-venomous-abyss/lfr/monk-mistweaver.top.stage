@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Monk Mistweaver, tier top
-# sample: n 45 characters, item level p25 303 / p50 319 / p90 328.6
+# sample: n 32 characters, item level p25 295.75 / p50 315.5 / p90 328.8
 # chosen: item level 335, report fBW4nkbmaTMDJ1Hc fight 2
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template monk_mistweaver_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
     chest=,id=271522,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=8013
     shirt=,id=167177
-    tabard=,id=63379
     wrist=,id=268240,bonus_id=6652/13696/13662/13335/12854
     hands=,id=271520,bonus_id=13691/13697/12854,enchant_id=8730
     waist=,id=244573,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240890

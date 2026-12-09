@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Mythic - Rogue Assassination, tier top
-# sample: n 9 characters, item level p25 333 / p50 334 / p90 337.4
+# sample: n 27 characters, item level p25 333.5 / p50 335 / p90 338
 # chosen: item level 339, report LGja1nbrVJfyT4Y7 fight 34
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template rogue_assassination_top
     back=,id=268253,bonus_id=42/13662/13335/13848
     chest=,id=271513,bonus_id=13334/6652/14049/13690/13698/12854,enchant_id=7987
     shirt=,id=45037
-    tabard=,id=172652
     wrist=,id=268240,bonus_id=6652/13695/13662/13335/12854,gem_id=240906
     hands=,id=271511,bonus_id=6652/13335/12854/13691/13697/1587
     waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240906

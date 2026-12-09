@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Death Knight Blood, tier top
-# sample: n 65 characters, item level p25 304 / p50 326 / p90 330
+# sample: n 48 characters, item level p25 307.75 / p50 326.5 / p90 331
 # chosen: item level 334, report 6fT8PyBvjampGZ2Y fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template deathknight_blood_top
     back=,id=271469,bonus_id=6652/13440/12846
     chest=,id=271477,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987
     shirt=,id=52019
-    tabard=,id=52252
     wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
     hands=,id=271475,bonus_id=13334/6652/13691/13697/12846
     waist=,id=268244,bonus_id=6652/13695/13662/13335/12854,gem_id=240908

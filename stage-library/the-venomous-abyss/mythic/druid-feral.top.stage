@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Mythic - Druid Feral, tier top
-# sample: n 2 characters, item level p25 338 / p50 338 / p90 338
+# sample: n 5 characters, item level p25 338 / p50 338 / p90 338.6
 # chosen: item level 339, report BcAkFqa4Mb1Zd7Rh fight 41
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template druid_feral_top
     back=,id=268253,bonus_id=6652/13662/13335/13848
     chest=,id=271531,bonus_id=6652/13335/14049/13690/13698/12854,enchant_id=7987
     shirt=,id=5107
-    tabard=,id=149447
     wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8793/13836/13696,gem_id=240890
     hands=,id=271529,bonus_id=13335/12854/43/13691/13697/1587,enchant_id=8730
     waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240890

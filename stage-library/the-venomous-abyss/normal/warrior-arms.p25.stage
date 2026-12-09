@@ -1,25 +1,25 @@
 # stage-library: The Venomous Abyss, Normal - Warrior Arms, tier p25
-# sample: n 39 characters, item level p25 313.5 / p50 328 / p90 335
-# chosen: item level 312, report pfv9qRtwhb472mZ3 fight 10
+# sample: n 84 characters, item level p25 314.75 / p50 328.5 / p90 335
+# chosen: item level 315, report FVBnD97XK1cm83Ng fight 63
 # one real logged character's whole loadout; no player name is in this file
 
 template warrior_arms_p25
   spec Arms
-  talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphZGzMWmZmZGMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhx2ALzsNAzMAYGGA
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphZGzMLmZmZGMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhx2ALzsNAzMAYGGA
   gear
-    head=,id=271456,bonus_id=13692/6652/13696/13698/12846
-    neck=,id=268250,bonus_id=6652/13668/13332/12830
-    shoulder=,id=271454,bonus_id=12841/13333/13694/6652/13697
-    back=,id=193763,bonus_id=13440/6652/13662/12699/12846
-    chest=,id=271459,bonus_id=6652/13440/13690/13698/12846
-    tabard=,id=161328
-    wrist=,id=171675,bonus_id=8902/7756/13695/13662/12699/12844
-    hands=,id=271457,bonus_id=41/13440/13691/13697/12846,enchant_id=8727
-    waist=,id=268259,bonus_id=6652/13696/13662/13333/12841
-    legs=,id=271455,bonus_id=6652/13708/13332/13693/13698/12835
-    feet=,id=272256,bonus_id=12850/13662,enchant_id=7963
-    finger1=,id=251136,bonus_id=12834/13440/6652/13668/12699,enchant_id=7995
-    finger2=,id=268252,bonus_id=6652/13668/13332/12837,enchant_id=7995
-    trinket1=,id=270175,bonus_id=6652/13333/12846
-    trinket2=,id=270173,bonus_id=6652/13333/12846
-    main_hand=,id=193755,bonus_id=13440/6652/12701/12846,enchant_id=8689
+    head=,id=271456,bonus_id=6652/13333/14049/13696/13692/13698/12846,enchant_id=8017
+    neck=,id=272229,bonus_id=41/13668/12838
+    shoulder=,id=271454,bonus_id=6652/13694/13697/12838,enchant_id=8001
+    back=,id=271451,bonus_id=6652/12838
+    chest=,id=239036,bonus_id=13440/6652/13662/12699/12846,enchant_id=7987
+    shirt=,id=167223
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    hands=,id=271457,bonus_id=13691/6652/13697/12846
+    waist=,id=159418,bonus_id=13439/6652/13696/13662/12699/12838
+    legs=,id=271455,bonus_id=6652/13708/13333/13693/13698/12838,enchant_id=8163
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836,enchant_id=7963
+    finger1=,id=252258,bonus_id=13440/6652/13668/12699/12846,gem_id=240905
+    finger2=,id=251136,bonus_id=13439/6652/13668/12699/12838,enchant_id=7967,gem_id=240899
+    trinket1=,id=270175,bonus_id=6652/13332/12838
+    trinket2=,id=270165,bonus_id=42/13333/12838
+    main_hand=,id=272280,bonus_id=6652/12846,enchant_id=8688

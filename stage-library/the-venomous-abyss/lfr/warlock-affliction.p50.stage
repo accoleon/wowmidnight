@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Warlock Affliction, tier p50
-# sample: n 35 characters, item level p25 297.5 / p50 312 / p90 327.2
+# sample: n 26 characters, item level p25 296.25 / p50 311.5 / p90 328.5
 # chosen: item level 312, report dKXQCVMFxL7bNrgf fight 5
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template warlock_affliction_p50
     back=,id=155981,bonus_id=8902/7756/13662/12699/41/12846
     chest=,id=271549,bonus_id=6652/12838/13690/13698/1561
     shirt=,id=16059
-    tabard=,id=45585
     wrist=,id=275498,bonus_id=6652/13696/13662/12846
     hands=,id=271547,bonus_id=6652/13691/13697/12838
     waist=,id=155932,bonus_id=7756/13696/13662/12838

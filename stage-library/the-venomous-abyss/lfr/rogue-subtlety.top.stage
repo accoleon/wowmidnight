@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Rogue Subtlety, tier top
-# sample: n 99 characters, item level p25 301 / p50 325 / p90 332
+# sample: n 74 characters, item level p25 298 / p50 326 / p90 333.4
 # chosen: item level 331, report 9fG18zdHBKcYvQgr fight 4
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template rogue_subtlety_top
     back=,id=251132,bonus_id=13440/6652/13662/12699/12846
     chest=,id=281236,bonus_id=6652/13662/13334/14049/12854,enchant_id=7987
     shirt=,id=151116
-    tabard=,id=69210
     wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240892
     hands=,id=271511,bonus_id=6652/13335/13691/13697/12854,enchant_id=8730
     waist=,id=268256,bonus_id=6652/13696/13662/13334/12853

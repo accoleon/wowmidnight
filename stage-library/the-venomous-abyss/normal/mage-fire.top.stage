@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Mage Fire, tier top
-# sample: n 2 characters, item level p25 317.5 / p50 319 / p90 321.4
+# sample: n 5 characters, item level p25 288 / p50 316 / p90 323.8
 # chosen: item level 330, report yqgw81AC2W6NnQF4 fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template mage_fire_top
     back=,id=251190,bonus_id=13440/6652/13662/12699/12846
     chest=,id=271567,bonus_id=12846/6652/13440/13690/13698/1574,enchant_id=7987
     shirt=,id=268274
-    tabard=,id=127369
     wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240916
     hands=,id=271565,bonus_id=13335/13691/6652/13697/12854
     waist=,id=272237,bonus_id=6652/13696/13662/12846

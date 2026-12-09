@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Shaman Elemental, tier top
-# sample: n 30 characters, item level p25 305 / p50 325.5 / p90 333
+# sample: n 67 characters, item level p25 314.5 / p50 330 / p90 335
 # chosen: item level 332, report 1JWw97qKbV2vyhtm fight 38
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template shaman_elemental_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836
     chest=,id=271486,bonus_id=13334/6652/13846/13690/13698/12854,enchant_id=7987
     shirt=,id=152554
-    tabard=,id=46874
     wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240967
     hands=,id=271484,bonus_id=13334/6652/14049/13691/13697/12854,enchant_id=8727
     waist=,id=251228,bonus_id=13440/6652/13696/13662/12699/12854

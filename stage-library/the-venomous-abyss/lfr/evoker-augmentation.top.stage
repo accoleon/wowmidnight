@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Evoker Augmentation, tier top
-# sample: n 8 characters, item level p25 288.75 / p50 315.5 / p90 328.3
+# sample: n 6 characters, item level p25 307 / p50 322 / p90 329.5
 # chosen: item level 329, report D7HRZM4nKqvPxY9m fight 18
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template evoker_augmentation_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13835
     chest=,id=271504,bonus_id=13334/6652/13846/13690/13698/12854,enchant_id=7987
     shirt=,id=3426
-    tabard=,id=194675
     wrist=,id=271497,bonus_id=12846/13334/6652/13696/1574
     hands=,id=271502,bonus_id=13334/6652/14049/13691/13697/12851
     waist=,id=268216,bonus_id=6652/13696/13662/13335/12850

@@ -1,25 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Death Knight Unholy, tier p50
-# sample: n 67 characters, item level p25 285 / p50 313 / p90 329
-# chosen: item level 313, report hZYkHCWrRxM6D9A4 fight 1
+# sample: n 54 characters, item level p25 295.75 / p50 319 / p90 329
+# chosen: item level 319, report 8fAD2VCbjFNHkP9J fight 1
 # one real logged character's whole loadout; no player name is in this file
 
 template deathknight_unholy_p50
   spec Unholy
-  talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMjZMDDz2MzMTzmZmZMjBAAAAAAAgZGGDAWmxMz2MzYMDYzsZYgBmNGasgBMDAjZmxMAzMzYMA
+  talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMjZMDDz2MzMTjZmxYGDAAAAAAAAzDMMGAsMDzsZmxMzYgBmxiGLbA2GsBgZAMzMzMmBzMYmZMA
   gear
     head=,id=271474,bonus_id=6652/13696/13692/13698/12846,enchant_id=7991
-    neck=,id=268265,bonus_id=6652/13668/13332/13987/12838
-    shoulder=,id=271472,bonus_id=6652/13694/13697/12846,enchant_id=7973
-    back=,id=272225,bonus_id=6652/13662/12838
-    chest=,id=271477,bonus_id=13333/13690/6652/13698/12838
-    shirt=,id=41254
-    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13835/13696
-    hands=,id=271475,bonus_id=13691/6652/13697/12846
-    waist=,id=272261,bonus_id=12841/6652/13696/13662
+    neck=,id=268250,bonus_id=6652/13668/13334/12846,gem_id=240906
+    shoulder=,id=268226,bonus_id=6652/13662/13334/12846,enchant_id=7971
+    back=,id=271469,bonus_id=6652/12842/1561
+    chest=,id=271477,bonus_id=13690/6652/13698/12846,enchant_id=7987
+    shirt=,id=6833
+    wrist=,id=271470,bonus_id=6652/13695/12846,gem_id=240890
+    hands=,id=271475,bonus_id=42/13691/13697/12846
+    waist=,id=268259,bonus_id=6652/13696/13662/13333/12838
     legs=,id=271473,bonus_id=13693/6652/13698/12846,enchant_id=8159
-    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13835,enchant_id=8019
-    finger1=,id=272149,bonus_id=12841/6652/13668,enchant_id=7967,gem_id=240908
-    finger2=,id=275526,bonus_id=6652/13668/12838,enchant_id=7967
-    trinket1=,id=270175,bonus_id=6652/13332/12838
-    trinket2=,id=265657,bonus_id=12841/6652
-    main_hand=,id=272280,bonus_id=6652/12846,enchant_id=6245
+    feet=,id=271476,bonus_id=12846/6652/1574,enchant_id=8019
+    finger1=,id=272149,bonus_id=6652/13668/12842,enchant_id=7967,gem_id=240906
+    finger2=,id=272150,bonus_id=6652/13668/12842,enchant_id=7967,gem_id=240890
+    trinket1=,id=270164,bonus_id=6652/13334/12850
+    trinket2=,id=270165,bonus_id=6652/13334/12850
+    main_hand=,id=237842,bonus_id=12214/12497/13751/14004/12693/8960/8791/13836,enchant_id=3368

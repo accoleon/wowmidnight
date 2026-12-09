@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Hunter Marksmanship, tier top
-# sample: n 11 characters, item level p25 303.5 / p50 319 / p90 334
+# sample: n 33 characters, item level p25 317 / p50 327 / p90 336.6
 # chosen: item level 334, report qADRB72LGpdZbmhw fight 67
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template hunter_marksmanship_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836
     chest=,id=271495,bonus_id=13334/6652/13846/13690/13698/12854,enchant_id=7987
     shirt=,id=268274
-    tabard=,id=35280
     wrist=,id=268217,bonus_id=6652/13696/13662/13335/12854
     hands=,id=271493,bonus_id=13334/6652/14049/13691/13697/12854,enchant_id=8727
     waist=,id=268254,bonus_id=6652/13695/13662/13335/12854,gem_id=240914

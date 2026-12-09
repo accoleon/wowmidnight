@@ -1,26 +1,26 @@
 # stage-library: The Venomous Abyss, Mythic - Mage Frost, tier p90
-# sample: n 8 characters, item level p25 332.5 / p50 335 / p90 337.3
-# chosen: item level 337, report aqRJTrNDxtjPHG9Q fight 79
+# sample: n 13 characters, item level p25 334 / p50 335 / p90 337.8
+# chosen: item level 338, report 4nzDFcZV2YWQb8JP fight 53
 # one real logged character's whole loadout; no player name is in this file
 
 template mage_frost_p90
   spec Frost
-  talents CAEAAAAAAAAAAAAAAAAAAAAAAYGLjlZmZWGzMTMjZMzMzMLmZmxMmBAAAmZmZZZmpNAAAAAAYDgtlxMzMY2GGzwCAAAzsBMDMgZwwA
+  talents CAEAAAAAAAAAAAAAAAAAAAAAAYGGLzMPwsMmZEzMGzYmZWMzMzMMzsMTzMLzCAAAsAAALAAAAAstMmZmZY2mxMzYbBAAAMzgZgBMwHwA
   gear
-    head=,id=271564,bonus_id=13334/6652/13846/12854/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240890
-    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240967/240900
+    head=,id=271564,bonus_id=6652/13335/13846/13696/13848/13692/13698/1597/13695,enchant_id=8017,gem_id=240908
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240906
     shoulder=,id=271562,bonus_id=13335/13694/6652/13697/12854,enchant_id=8001
-    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836
+    back=,id=268253,bonus_id=6652/13662/13335/13848
     chest=,id=271567,bonus_id=6652/13335/12854/13690/13698/1587,enchant_id=7987
     shirt=,id=268274
-    wrist=,id=268228,bonus_id=41/13696/13662/13335/12854
-    hands=,id=271565,bonus_id=6652/13335/13848/13691/13697/1597
-    waist=,id=239664,bonus_id=12214/13667/8960/12497/13751/14001/13836/13696
-    legs=,id=271563,bonus_id=13334/6652/12854/14049/13693/13698/1587,enchant_id=7935
-    feet=,id=268255,bonus_id=6652/13662/13335/13848,enchant_id=7963
-    finger1=,id=268252,bonus_id=40/13668/13335/12854,enchant_id=7967,gem_id=240906
-    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240916
-    trinket1=,id=281215,bonus_id=6652/13334/12856
-    trinket2=,id=270164,bonus_id=42/13335/12856
-    main_hand=,id=271092,bonus_id=6652/13334/13696/12856,enchant_id=8689
-    off_hand=,id=268263,bonus_id=40/13335/12856
+    wrist=,id=268228,bonus_id=6652/13695/13662/13335/12854,gem_id=240908
+    hands=,id=239653,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836
+    waist=,id=268257,bonus_id=6652/13696/13662/13335/12854/13695,gem_id=240908
+    legs=,id=271563,bonus_id=13334/12854/42/14049/13693/13698/1587,enchant_id=7937
+    feet=,id=268255,bonus_id=6652/13662/13335/13848,enchant_id=7993
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240906
+    finger2=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=270164,bonus_id=6652/13334/13696/12856
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=245769,bonus_id=12214/13667/13852/12497/13751/14001/13771/8960/8790/13836

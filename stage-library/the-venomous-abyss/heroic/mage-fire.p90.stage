@@ -1,26 +1,26 @@
 # stage-library: The Venomous Abyss, Heroic - Mage Fire, tier p90
-# sample: n 2 characters, item level p25 295 / p50 307 / p90 326.2
-# chosen: item level 331, report MWpQjaKxrvTBPnkH fight 32
+# sample: n 8 characters, item level p25 327.5 / p50 330.5 / p90 335
+# chosen: item level 335, report 2ZJf46p8QWDBbvAX fight 6
 # one real logged character's whole loadout; no player name is in this file
 
 template mage_fire_p90
   spec Fire
-  talents C8DAAAAAAAAAAAAAAAAAAAAAAwwYZmZmFmZGZmxAAAwAAmZmmlttZAA2MzM2mZmZGAAAAAwiZmZmBAAzYMzMzYmZZAYmBMjBMDjB
+  talents C8DAAAAAAAAAAAAAAAAAAAAAAYGGLzMzswMzIzMzAAAwAAmZmmlttZAA2MzM2mZmZGLAAAAAYxMzMDAAMjxMzMjZmlBgZGgxAmhxA
   gear
-    head=,id=271564,bonus_id=13334/6652/13846/13696/13692/13698/12854,enchant_id=7991
-    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240916
-    shoulder=,id=271562,bonus_id=13334/13694/6652/13697/12854,enchant_id=7973
-    back=,id=251132,bonus_id=13440/6652/13662/12699/12846
-    chest=,id=271567,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
-    shirt=,id=268274
-    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240916
-    hands=,id=271565,bonus_id=13334/6652/12854/13691/13697/1587
+    head=,id=271564,bonus_id=13334/6652/13846/12854/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240900
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240967/240916
+    shoulder=,id=271562,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271567,bonus_id=6652/13335/12854/13690/13698/1587,enchant_id=7987
+    shirt=,id=42377
+    wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/12715/8792/13836/13696
+    hands=,id=239653,bonus_id=12214/13667/12497/13751/14001/8792/13836,enchant_id=8729
     waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
-    legs=,id=271563,bonus_id=6652/13440/13693/13698/12854,enchant_id=7935
-    feet=,id=268255,bonus_id=6652/13662/13334/12854,enchant_id=8019
-    finger1=,id=272150,bonus_id=6652/13668/12846,enchant_id=7967,gem_id=240916
-    finger2=,id=272147,bonus_id=13668/12853,enchant_id=7967,gem_id=240916
-    trinket1=,id=270167,bonus_id=6652/13334/12854
-    trinket2=,id=270164,bonus_id=6652/13334/12854
-    main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
-    off_hand=,id=268197,bonus_id=6652/13334/12854
+    legs=,id=271563,bonus_id=6652/13335/12854/13693/13698/1587,enchant_id=7937
+    feet=,id=268255,bonus_id=6652/13662/13335/13848,enchant_id=7963
+    finger1=,id=268266,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240892
+    finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8792/13836,enchant_id=7967,gem_id=240910
+    trinket1=,id=270167,bonus_id=6652/13335/12856
+    trinket2=,id=270164,bonus_id=6652/13335/12854/13696
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=245769,bonus_id=12214/13667/13852/12497/13751/14001/13771/8960/8792/13836

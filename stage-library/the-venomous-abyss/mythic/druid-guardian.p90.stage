@@ -1,24 +1,24 @@
 # stage-library: The Venomous Abyss, Mythic - Druid Guardian, tier p90
-# sample: n 7 characters, item level p25 333 / p50 335 / p90 337.8
-# chosen: item level 337, report xH3JNdbQ74wBDPAv fight 53
+# sample: n 15 characters, item level p25 333.5 / p50 335 / p90 339
+# chosen: item level 339, report CL9YzxrwJ1dnT6fZ fight 7
 # one real logged character's whole loadout; no player name is in this file
 
 template druid_guardian_p90
   spec Guardian
-  talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYGjZ2MLGMLLDMbMGNRzMzyMzMzYMDDAAAAAYmZbGwy2MDGz2AYCAAAYDzYALmBDYzy2AMzAYA
+  talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYGjZ2MLGMLbDMMjRT0MzsMzMzMGzwAAAAAAmZ2mBssNzgxsNAmAAAA2wMGwiZwA2ssNAzMAG
   gear
-    head=,id=271528,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597
-    neck=,id=271638,bonus_id=41/13668/13335/10844/12856,gem_id=240906
-    shoulder=,id=271526,bonus_id=13694/13440/6652/13697/12854,enchant_id=7973
+    head=,id=271528,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597/13695,enchant_id=7961,gem_id=240906
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240906/240906
+    shoulder=,id=271526,bonus_id=13694/13440/6652/13697/12854,enchant_id=8031
     back=,id=268253,bonus_id=6652/13662/13335/13848
     chest=,id=271531,bonus_id=13334/6652/12854/14049/13690/13698/1587,enchant_id=7987
     wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240906
-    hands=,id=244575,bonus_id=12214/13667/12497/13751/14001/8792/13836
-    waist=,id=271436,bonus_id=6652/13696/13662/13335/10844/13695/12854,gem_id=240906
+    hands=,id=271529,bonus_id=6652/13335/13691/13697/12854
+    waist=,id=268256,bonus_id=6652/13696/13662/13335/13848/13695,gem_id=240906
     legs=,id=271527,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
     feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836,enchant_id=7993
     finger1=,id=281029,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240983
-    finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240906
+    finger2=,id=272147,bonus_id=13668/12854,enchant_id=7967,gem_id=240906
     trinket1=,id=270175,bonus_id=6652/13335/13848
-    trinket2=,id=270165,bonus_id=6652/13335/12856
-    main_hand=,id=268215,bonus_id=6652/13334/13846/12856,enchant_id=8689
+    trinket2=,id=270173,bonus_id=6652/13335/13848
+    main_hand=,id=268215,bonus_id=6652/13335/13848/13846,enchant_id=8689

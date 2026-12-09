@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Priest Holy, tier top
-# sample: n 29 characters, item level p25 307 / p50 321 / p90 332
+# sample: n 64 characters, item level p25 311 / p50 325 / p90 333.7
 # chosen: item level 329, report DGmf3C9vcy4V78rn fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template priest_holy_top
     back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8793/13836
     chest=,id=271558,bonus_id=13334/6652/12854/13696/13690/13698/1587,enchant_id=7987
     shirt=,id=89195
-    tabard=,id=52252
     wrist=,id=268228,bonus_id=6652/13696/13662/13334/12846
     hands=,id=271556,bonus_id=13691/13440/6652/13697/12854
     waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696

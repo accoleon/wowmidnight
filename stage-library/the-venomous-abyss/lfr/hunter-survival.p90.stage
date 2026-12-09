@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Hunter Survival, tier p90
-# sample: n 14 characters, item level p25 312 / p50 323.5 / p90 327.4
+# sample: n 11 characters, item level p25 313 / p50 325 / p90 328
 # chosen: item level 328, report 89mN3zhFT2krJZDj fight 11
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template hunter_survival_p90
     back=,id=193763,bonus_id=13440/6652/13662/12699/12850
     chest=,id=271495,bonus_id=13334/13690/6652/13698/12853,enchant_id=7987
     shirt=,id=151116
-    tabard=,id=69210
     wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
     hands=,id=271493,bonus_id=12850/6652/13691/13697/1574
     waist=,id=244581,bonus_id=12214/13667/12497/13751/14001/12715/8793/13836/13696

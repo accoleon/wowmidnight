@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Normal - Hunter Beast Mastery, tier p50
-# sample: n 47 characters, item level p25 313 / p50 327 / p90 334.4
+# sample: n 94 characters, item level p25 316 / p50 327.5 / p90 335
 # chosen: item level 327, report nM6ytfbKhJxPpaQd fight 24
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template hunter_beastmastery_p50
     back=,id=251132,bonus_id=13440/6652/13662/12699/12846
     chest=,id=271495,bonus_id=13334/6652/13846/13690/13698/12854,enchant_id=7987
     shirt=,id=167223
-    tabard=,id=267280
     wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
     hands=,id=271493,bonus_id=12846/6652/13440/13691/13697/1574
     waist=,id=251155,bonus_id=13440/40/13696/13662/12699/12846

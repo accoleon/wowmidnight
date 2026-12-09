@@ -1,5 +1,5 @@
 # stage-library: The Venomous Abyss, Raid Finder - Demon Hunter Vengeance, tier top
-# sample: n 16 characters, item level p25 293.75 / p50 325 / p90 329.5
+# sample: n 10 characters, item level p25 300.75 / p50 323.5 / p90 328.2
 # chosen: item level 330, report trBCXRWqf2HFPhbY fight 1
 # one real logged character's whole loadout; no player name is in this file
 
@@ -13,7 +13,6 @@ template demonhunter_vengeance_top
     back=,id=251132,bonus_id=13440/6652/13662/12699/12846
     chest=,id=271540,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
     shirt=,id=52019
-    tabard=,id=52252
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
     hands=,id=271538,bonus_id=13334/13691/6652/13697/12854,enchant_id=8727
     waist=,id=268256,bonus_id=6652/13696/13662/13334/12846

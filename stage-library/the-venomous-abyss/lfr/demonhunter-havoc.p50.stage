@@ -1,27 +1,25 @@
 # stage-library: The Venomous Abyss, Raid Finder - Demon Hunter Havoc, tier p50
-# sample: n 91 characters, item level p25 292.5 / p50 310 / p90 328
-# chosen: item level 310, report GrzwBAgxbRmPXLMC fight 34
+# sample: n 74 characters, item level p25 292.25 / p50 311 / p90 328
+# chosen: item level 311, report 18Xc2MATnbFdr7Wf fight 1
 # one real logged character's whole loadout; no player name is in this file
 
 template demonhunter_havoc_p50
   spec Havoc
-  talents CEkAAAAAAAAAAAAAAAAAAAAAAYmZGzMz2MmZmZGzkxMDAAAAAAY2egZGzgZwDMjlZmHYmxMDsMw2sZGDzGTjZmxwGAAAwAAAAYmBDAAAAD
+  talents CEkAAAAAAAAAAAAAAAAAAAAAAYmZmZmZ2mxMzMmZmMmZAAAAAAAzixsNDzMwM2mZmZmtxDALDsNbmxwsw0YmZMsBAAAMAAAAmZwAAAAwA
   gear
-    head=,id=268219,bonus_id=6652/13696/13662/13334/12842
-    neck=,id=268265,bonus_id=6652/13668/13333/13987/12838
-    shoulder=,id=271535,bonus_id=6652/13440/13694/13697/12854
-    back=,id=275523,bonus_id=12833/6652/13662
-    chest=,id=271540,bonus_id=6652/12841/13690/13698/1558
-    shirt=,id=151116
-    tabard=,id=232908
-    wrist=,id=159300,bonus_id=12843/13440/6652/13696/13662/12699
-    hands=,id=271538,bonus_id=6652/12843/13440/13691/13697/1564
-    waist=,id=251235,bonus_id=12833/13439/6652/13696/13662/12699
-    legs=,id=271536,bonus_id=6652/12849/13440/13693/13698/1571
-    feet=,id=171708,bonus_id=8902/12841/7756/13662/12699
-    finger1=,id=251148,bonus_id=12843/13440/6652/13668/12699
-    finger2=,id=251136,bonus_id=12843/13440/40/13668/12699
-    trinket1=,id=250228,bonus_id=12843/13440/6652/12699
-    trinket2=,id=159617,bonus_id=12843/13440/6652/12699
-    main_hand=,id=237839,bonus_id=12214/13667/12497/13751/14001/13771/8960/8792/13836,enchant_id=7983
-    off_hand=,id=273793,bonus_id=12843/13440/6652/12701
+    head=,id=271537,bonus_id=13692/6652/13696/13698/12844
+    neck=,id=272228,bonus_id=6652/13668/12844
+    shoulder=,id=272244,bonus_id=6652/13662/12844
+    back=,id=156045,bonus_id=8902/7756/13662/12699/12844
+    chest=,id=171680,bonus_id=8902/7756/13662/12699/12844
+    wrist=,id=272246,bonus_id=41/13696/13662/12844
+    hands=,id=272241,bonus_id=6652/13662/12844
+    waist=,id=272245,bonus_id=6652/13695/13662/12844
+    legs=,id=272243,bonus_id=42/13662/12844
+    feet=,id=272240,bonus_id=6652/13662/12844
+    finger1=,id=275526,bonus_id=12841/6652/13668
+    finger2=,id=272150,bonus_id=6652/13668/12838
+    trinket1=,id=274493,bonus_id=6652/12841
+    trinket2=,id=251792,bonus_id=12841/6652
+    main_hand=,id=251885,bonus_id=6652/12841
+    off_hand=,id=251884,bonus_id=6652/12841
