@@ -1,0 +1,449 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pytest>=8,<10", "plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""Offline tests of tools/bot-watch/bot-watch: the detector, the result parser, the restage validator and the run
+loop with an injected fake for every db, console, queue and claude call. No stack, no model call.
+
+Run: `tools/bot-watch/tests/selftest.sh`.
+"""
+
+import importlib.util
+import sqlite3
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+
+TOOL = Path(__file__).resolve().parents[1] / "bot-watch"
+loader = SourceFileLoader("bot_watch", str(TOOL))
+spec = importlib.util.spec_from_loader("bot_watch", loader)
+bw = importlib.util.module_from_spec(spec)
+sys.modules["bot_watch"] = bw
+loader.exec_module(bw)
+
+DWELL = 15 * 60
+
+
+def row(level=10, xp=100, step=5, x=100, y=100, map=1, online=True, reason=""):
+    return bw.Row(online, level, xp, x, y, map, step, reason)
+
+
+def feed(det, rows, dt=120):
+    """Poll every row dt seconds apart; return the verdict kinds."""
+    return [(v.kind if (v := det.poll(r, i * dt)) else None) for i, r in enumerate(rows)]
+
+
+# ---- detector -------------------------------------------------------------------------------
+
+def test_done_at_target():
+    d = bw.Detector(90, DWELL)
+    assert d.poll(row(level=90), 0).kind == "done"
+    assert d.poll(row(level=91), 1).kind == "done"
+
+
+def test_stopped_wins_over_offline():
+    d = bw.Detector(90, DWELL)
+    v = d.poll(row(online=False, reason="stuck-loop", step=7), 0)
+    assert (v.kind, v.reason, v.step) == ("stopped", "stuck-loop", 7)
+
+
+def test_offline_three_polls():
+    d = bw.Detector(90, DWELL)
+    assert feed(d, [row(online=False)] * 3) == [None, None, "offline"]
+
+
+def test_offline_resets_when_online():
+    d = bw.Detector(90, DWELL)
+    rows = [row(online=False, xp=1), row(online=False, xp=2), row(xp=3), row(online=False, xp=4), row(online=False, xp=5)]
+    assert feed(d, rows) == [None] * 5
+
+
+def test_no_progress_five_polls_and_cell_tolerance():
+    d = bw.Detector(90, DWELL)
+    rows = [row(x=100 + i % 3, y=101) for i in range(5)]      # all in the same //5 cell
+    assert feed(d, rows) == [None, None, None, None, "no-progress"]
+
+
+def test_progress_resets_the_signature_count():
+    d = bw.Detector(90, DWELL)
+    rows = [row()] * 4 + [row(xp=101)] + [row(xp=101)] * 3
+    assert feed(d, rows) == [None] * 8
+    assert d.poll(row(xp=101), 9 * 120).kind == "no-progress"
+
+
+def test_step_dwell_not_before_the_limit():
+    d = bw.Detector(90, DWELL)
+    assert d.poll(row(step=5, xp=1), 0) is None
+    assert d.poll(row(step=5, xp=2), DWELL - 1) is None
+    assert d.poll(row(step=5, xp=3), DWELL).kind == "step-dwell"
+
+
+def test_raising_furthest_resets_the_clock():
+    d = bw.Detector(90, DWELL)
+    d.poll(row(step=5, xp=1), 0)
+    d.poll(row(step=6, xp=2), DWELL - 1)
+    assert d.poll(row(step=6, xp=3), DWELL + 100) is None
+    assert d.poll(row(step=6, xp=4), 2 * DWELL - 1).kind == "step-dwell"
+
+
+def test_drop_of_twenty_is_not_a_reset_drop_of_twentyone_is():
+    d = bw.Detector(90, DWELL)
+    d.poll(row(step=100, xp=1), 0)
+    assert d.poll(row(step=80, xp=2), DWELL).kind == "step-dwell"      # 20 below: same guide
+    d = bw.Detector(90, DWELL)
+    d.poll(row(step=100, xp=1), 0)
+    assert d.poll(row(step=79, xp=2), DWELL) is None                    # 21 below: a new guide, furthest = 79
+    assert d.furthest == 79
+    assert d.poll(row(step=79, xp=3), 2 * DWELL - 1) is None
+    assert d.poll(row(step=79, xp=4), 2 * DWELL).kind == "step-dwell"
+
+
+def test_no_step_no_dwell():
+    d = bw.Detector(90, DWELL)
+    assert d.poll(row(step=None, xp=1), 0) is None
+    assert d.poll(row(step=None, xp=2), 10 * DWELL) is None
+
+
+# ---- poll row parsing -----------------------------------------------------------------------
+
+def test_parse_poll():
+    head = "online\tlevel\txp\tx\ty\tmap\tstep\treason"
+    r = bw.parse_poll(f"{head}\n1\t12\t300\t-1234\t55\t0\t17\t\n")
+    assert r == bw.Row(True, 12, 300, -1234, 55, 0, 17, "")
+    r = bw.parse_poll(f"{head}\n0\t12\t300\t1\t2\t0\t\tno path\n")
+    assert (r.online, r.step, r.reason) == (False, None, "no path")
+    with pytest.raises(bw.WatchError):
+        bw.parse_poll(head + "\n")
+
+
+# ---- result parser --------------------------------------------------------------------------
+
+def line(s):
+    return "BOT_WATCH_RESULT " + s
+
+
+def test_last_line_wins_and_junk_ignored():
+    text = "\n".join(["thinking", line('{"status": "give_up", "note": "old"}'), "BOT_WATCH_RESULT", "noise {",
+                       line('{"status": "queued", "item": 7, "restage": [{"sleep": 5}], "note": "n"}'), "trailing"])
+    assert bw.parse_result(text) == {"status": "queued", "note": "n", "item": 7, "restage": [{"sleep": 5}]}
+
+
+def test_last_line_unparseable_is_give_up_not_an_earlier_line():
+    text = line('{"status": "restage_only", "restage": []}') + "\n" + line("{nope")
+    assert bw.parse_result(text)["status"] == "give_up"
+
+
+def test_missing_line_is_give_up():
+    assert bw.parse_result("")["status"] == "give_up"
+    assert bw.parse_result("no result here\n")["status"] == "give_up"
+    assert bw.parse_result(None)["status"] == "give_up"
+
+
+def test_restage_only_and_give_up():
+    assert bw.parse_result(line('{"status": "restage_only", "restage": [], "note": "x"}')) == \
+        {"status": "restage_only", "note": "x", "restage": []}
+    assert bw.parse_result(line('{"status": "give_up", "note": "why"}')) == {"status": "give_up", "note": "why"}
+
+
+@pytest.mark.parametrize("payload", [
+    '[1]', '{"status": "other"}', '{"status": "queued", "restage": []}', '{"status": "queued", "item": "7"}',
+    '{"status": "queued", "item": 0}', '{"status": "queued", "item": true}',
+    '{"status": "restage_only", "restage": "x"}', '{"status": "restage_only", "note": 3}',
+    '{"status": "restage_only", "restage": [{"db": "auth", "sql": "x"}]}',
+    '{"status": "restage_only", "restage": [{"console": "server shutdown"}]}',
+])
+def test_malformed_results_are_give_up(payload):
+    assert bw.parse_result(line(payload))["status"] == "give_up"
+
+
+# ---- restage step validator -----------------------------------------------------------------
+
+@pytest.mark.parametrize("step", [
+    {"db": "characters", "sql": "UPDATE bot_stopped SET step=3 WHERE guid=1"},
+    {"db": "world", "sql": "SELECT 1"},
+    {"console": ".bots resume Foo"},
+    {"wait_online": True},
+    {"sleep": 0}, {"sleep": 2.5}, {"sleep": 3600},
+])
+def test_valid_steps(step):
+    assert bw.validate_step(step) == step
+
+
+@pytest.mark.parametrize("step", [
+    {}, [], "x", None,
+    {"db": "auth", "sql": "x"}, {"db": "world"}, {"db": "world", "sql": " "}, {"db": "world", "sql": 3},
+    {"db": "world", "sql": "x", "extra": 1},
+    {"console": "bots resume"}, {"console": ".server shutdown 1"}, {"console": 5}, {"console": ".bots x", "sleep": 1},
+    {"wait_online": False}, {"wait_online": 1},
+    {"sleep": -1}, {"sleep": 3601}, {"sleep": "5"}, {"sleep": True},
+    {"unknown": 1},
+])
+def test_invalid_steps(step):
+    with pytest.raises(ValueError):
+        bw.validate_step(step)
+
+
+# ---- the stream renderer --------------------------------------------------------------------
+
+def render(events):
+    out = []
+    r = bw.StreamRenderer(emit=out.append, clock=lambda: "12:00:00")
+    for ev in events:
+        r.feed(ev if isinstance(ev, str) else bw.json.dumps(ev))
+    return r, out
+
+
+def test_stream_renderer():
+    j = bw.json
+    events = [
+        {"type": "system", "subtype": "init"},
+        {"type": "assistant", "parent_tool_use_id": None, "message": {"content": [
+            {"type": "text", "text": "Looking at the stop.\nSecond line."},
+            {"type": "tool_use", "name": "Bash", "input": {"command": "git status\n--short", "description": "check"}},
+            {"type": "tool_use", "name": "Read", "input": {"file_path": "/a/b.cpp"}},
+            {"type": "tool_use", "name": "Agent", "input": {"description": "item 5: fix", "prompt": "P" * 400}}]}},
+        {"type": "assistant", "parent_tool_use_id": "toolu_1", "message": {"content": [
+            {"type": "text", "text": "slice agent text"},
+            {"type": "tool_use", "name": "Grep", "input": {"command": "x"}}]}},
+        {"type": "user", "parent_tool_use_id": "toolu_1", "message": {"content": [
+            {"type": "tool_result", "is_error": True, "content": "boom\ndetail"},
+            {"type": "tool_result", "is_error": False, "content": "fine"}]}},
+        "not json",
+        {"type": "rate_limit_event"},
+        {"type": "result", "subtype": "success", "result": "done\nBOT_WATCH_RESULT {\"status\": \"give_up\", \"note\": \"n\"}"},
+    ]
+    r, out = render(events)
+    assert out[:3] == ["12:00:00 Looking at the stop.", "12:00:00 Second line.", "12:00:00 [Bash] check"]
+    assert out[3] == "12:00:00 [Read] /a/b.cpp"
+    assert out[4] == "12:00:00 [Agent] item 5: fix"
+    assert out[5:8] == ["12:00:00   \u2502 slice agent text", "12:00:00   \u2502 [Grep] x",
+                        "12:00:00   \u2502 [tool error] boom"]
+    assert len(out) == 8
+    assert bw.parse_result(r.result) == {"status": "give_up", "note": "n"}
+
+
+def test_stream_without_result_event():
+    r, _ = render([{"type": "assistant", "parent_tool_use_id": None, "message": {"content": []}}])
+    assert r.result is None
+
+
+# ---- the context packet ---------------------------------------------------------------------
+
+def make_events(path, n=70, guid=9):
+    con = sqlite3.connect(path)
+    con.execute("CREATE TABLE event (id INTEGER PRIMARY KEY, run_id TEXT, t INTEGER, guid INTEGER, subsystem TEXT, "
+                "feature TEXT, type TEXT, \"by\" TEXT, map INTEGER, x REAL, y REAL, z REAL, level INTEGER, payload TEXT)")
+    for i in range(1, n + 1):
+        con.execute("INSERT INTO event VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (i, "r", 1_700_000_000_000 + i * 1000, guid if i % 2 else 1, "s", "f", "t", "b", 0, 1, 2, 3, 10,
+                     "p" * 400))
+    con.commit()
+    con.close()
+
+
+def test_events_tail(tmp_path):
+    db = tmp_path / "e.sqlite"
+    make_events(db)
+    out = bw.events_tail(9, db).splitlines()
+    assert out[0].startswith("id\trun_id\ttime")
+    assert len(out) == 1 + 35                      # 35 rows of guid 9 exist, fewer than 60
+    assert all(len(r.split("\t")[-1]) == 300 for r in out[1:])
+    assert out[1].split("\t")[0] == "1" and out[-1].split("\t")[0] == "69"
+    make_events(tmp_path / "f.sqlite", n=200, guid=9)
+    assert len(bw.events_tail(9, tmp_path / "f.sqlite").splitlines()) == 1 + 60
+
+
+def test_events_tail_is_read_only_and_tolerates_a_missing_file(tmp_path):
+    assert "unavailable" in bw.events_tail(9, tmp_path / "missing.sqlite")
+    assert not (tmp_path / "missing.sqlite").exists()
+
+
+# ---- fakes ----------------------------------------------------------------------------------
+
+class FakeLive:
+    def __init__(self, rows, claude_results=(), queue_waits=((0, "landed"),), online_after=0):
+        self.rows = list(rows)
+        self.claude_results = list(claude_results)
+        self.queue_waits = list(queue_waits)
+        self.consoles, self.dbs, self.prompts = [], [], []
+        self.status_text = "(queue empty)"
+        self.online_polls = online_after
+
+    def db(self, sql, database="characters"):
+        self.dbs.append((database, sql))
+        if sql.startswith("SELECT c.online"):
+            r = self.rows.pop(0) if len(self.rows) > 1 else self.rows[0]
+            return "online\tlevel\txp\tx\ty\tmap\tstep\treason\n" + "\t".join(map(str, r)) + "\n"
+        if "SELECT online" in sql:
+            self.online_polls -= 1
+            return "online\n" + ("1" if self.online_polls < 0 else "0") + "\n"
+        return "col\nval\n"
+
+    def console(self, line):
+        self.consoles.append(line)
+        return ""
+
+    def queue_wait(self, item):
+        return self.queue_waits.pop(0)
+
+    def queue_status(self):
+        return self.status_text
+
+    def claude(self, argv, logdir, tag):
+        self.prompts.append((tag, argv))
+        return self.claude_results.pop(0)
+
+
+def result_json(**kw):
+    import json
+    return "text\n" + line(json.dumps(kw))
+
+
+ARGS = dict(to_level=20, interval=1, dwell_min=15, model="opus", permission_mode="auto", max_fixes=None)
+STOPPED = (0, 10, 5, 1, 1, 0, 4, "no path")        # online, level, xp, x, y, map, step, reason
+DONE = (1, 20, 0, 1, 1, 0, 9, "")
+
+
+def run(live, tmp_path, **over):
+    args = {**ARGS, **over}
+    bw.EVENTS_DB = tmp_path / "none.sqlite"
+    return bw.run_loop(live, args, "Foo", 5, sleep=lambda s: None, clock=lambda: 0.0, logroot=tmp_path / "logs")
+
+
+def test_done_immediately(tmp_path):
+    live = FakeLive([DONE])
+    assert run(live, tmp_path) == 0
+    assert live.consoles == [".bots save Foo"]
+
+
+def test_queued_fix_then_restage_then_done(tmp_path):
+    steps = [{"db": "characters", "sql": "UPDATE bot_stopped SET step=3 WHERE guid=5"}, {"wait_online": True}]
+    live = FakeLive([STOPPED, DONE], [result_json(status="queued", item=77, restage=steps, note="n")],
+                    online_after=1)
+    assert run(live, tmp_path) == 0
+    assert live.consoles[-2:] == [".bots resume Foo", ".bots save Foo"]
+    assert ("characters", "UPDATE bot_stopped SET step=3 WHERE guid=5") in live.dbs
+    assert (tmp_path / "logs" / "Foo").is_dir()
+    argv = live.prompts[0][1]
+    assert argv[:8] == ["-p", "--model", "opus", "--permission-mode", "auto", "--output-format", "stream-json", "--verbose"]
+    assert "no path" in argv[-1] and "guid 5" in argv[-1]
+
+
+def test_a_resume_step_suppresses_the_final_resume(tmp_path):
+    live = FakeLive([STOPPED, DONE], [result_json(status="restage_only", restage=[{"console": ".bots resume Foo"}])])
+    run(live, tmp_path)
+    assert live.consoles.count(".bots resume Foo") == 1
+
+
+def test_give_up_stops(tmp_path):
+    live = FakeLive([STOPPED], [result_json(status="give_up", note="cannot")])
+    with pytest.raises(bw.Stop, match="gave up"):
+        run(live, tmp_path)
+
+
+def test_missing_result_stops(tmp_path):
+    live = FakeLive([STOPPED], ["no line"])
+    with pytest.raises(bw.Stop, match="gave up"):
+        run(live, tmp_path)
+
+
+def test_landing_failure_runs_one_followup(tmp_path):
+    live = FakeLive([STOPPED, DONE],
+                    [result_json(status="queued", item=7), result_json(status="queued", item=7)],
+                    queue_waits=[(1, "queue #1 item 7 failed - bad"), (0, "landed")])
+    assert run(live, tmp_path) == 0
+    assert [t for t, _ in live.prompts] == ["claude-1", "claude-2"]
+    assert "queue #1 item 7 failed - bad" in live.prompts[1][1][-1] and "item 7" in live.prompts[1][1][-1]
+
+
+def test_second_landing_failure_stops(tmp_path):
+    live = FakeLive([STOPPED], [result_json(status="queued", item=7)] * 2,
+                    queue_waits=[(1, "failed"), (1, "failed again")])
+    with pytest.raises(bw.Stop, match="failed to land twice"):
+        run(live, tmp_path)
+
+
+def test_queue_wait_timeout_rewaits_while_queued(tmp_path):
+    live = FakeLive([STOPPED, DONE], [result_json(status="queued", item=7)],
+                    queue_waits=[(1, "item 7 still queued after 2700s - timed out"), (0, "ok")])
+    live.status_text = "#3 item 7 slice slice/x@abcdef queued\ndaemon: pid 1, idle"
+    assert run(live, tmp_path) == 0
+
+
+def test_timeout_with_item_gone_is_a_failure(tmp_path):
+    live = FakeLive([STOPPED], [result_json(status="queued", item=7)] * 2,
+                    queue_waits=[(1, "timed out"), (1, "x")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path)
+
+
+def test_same_signature_after_a_fix_twice_stops(tmp_path):
+    live = FakeLive([STOPPED], [result_json(status="restage_only")] * 5)
+    with pytest.raises(bw.Stop, match="came back after a fix twice"):
+        run(live, tmp_path)
+    assert len(live.prompts) == 2
+
+
+def test_different_signature_does_not_count(tmp_path):
+    other = (0, 10, 5, 1, 1, 0, 4, "other")
+    live = FakeLive([STOPPED, other, STOPPED, DONE], [result_json(status="restage_only")] * 3)
+    assert run(live, tmp_path) == 0
+
+
+def test_max_fixes(tmp_path):
+    other = (0, 10, 5, 1, 1, 0, 4, "other")
+    live = FakeLive([STOPPED, other], [result_json(status="restage_only")] * 3)
+    with pytest.raises(bw.Stop, match="--max-fixes 1"):
+        run(live, tmp_path, max_fixes=1)
+    assert len(live.prompts) == 1
+
+
+def test_wait_online_timeout_stops(tmp_path, monkeypatch):
+    monkeypatch.setattr(bw, "WAIT_ONLINE_S", 0)
+    live = FakeLive([STOPPED], [result_json(status="restage_only", restage=[{"wait_online": True}])],
+                    online_after=100)
+    with pytest.raises(bw.Stop, match="not online"):
+        run(live, tmp_path)
+
+
+def test_lookup_guid_rejects_odd_names():
+    class L:
+        def db(self, sql, database="characters"):
+            return "guid\n12\n"
+    assert bw.lookup_guid(L(), "Foo") == 12
+    with pytest.raises(bw.WatchError):
+        bw.lookup_guid(L(), "x' OR '1'='1")
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
+
+
+# ---- live-restart retries -------------------------------------------------------------------
+
+def test_with_retries_rides_out_a_live_restart():
+    calls, slept = [], []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise bw.WatchError("observe live db failed (rc 1)")
+        return "ok"
+
+    assert bw.with_retries(flaky, sleep=slept.append, log=lambda m: None) == "ok"
+    assert len(calls) == 3 and slept == [bw.LIVE_RETRY_S] * 2
+
+
+def test_with_retries_gives_up_after_the_last_attempt():
+    def down():
+        raise bw.WatchError("down")
+
+    with pytest.raises(bw.WatchError):
+        bw.with_retries(down, sleep=lambda s: None, log=lambda m: None)
+
+
+def test_prompt_names_the_zygor_dir():
+    assert str(bw.ZYGOR_DIR) in bw.build_prompt("Bot", 1, "packet")

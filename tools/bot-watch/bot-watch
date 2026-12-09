@@ -1,0 +1,688 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""bot-watch - keep one live questing bot unstuck.
+
+`check` polls the bot once and prints the state line plus any stuck verdict. `run` polls until a verdict, builds
+a context packet, hands it to one headless `claude -p` session that carries the bot from diagnosis to a queued
+fix, waits for the landing, replays the restage steps the session reports, resumes the bot and polls again.
+The `claude -p` call is the only model work; the poll, the detector, the landing wait and the restage are fixed
+code.
+"""
+
+import datetime
+import json
+import os
+import re
+import sqlite3
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass
+from pathlib import Path
+
+import click
+import psutil
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or "/home/accoleon/wowmidnight-runtime")
+OBSERVE = ROOT / "tools" / "observe" / "observe"
+ROADMAP = ROOT / "tools" / "roadmap" / "roadmap"
+EVENTS_DB = ROOT / "logs" / "worldserver" / "bots-events.sqlite"
+ZYGOR_DIR = (RUNTIME_ROOT / "client-70961" / "_retail_" / "Interface" / "AddOns" / "ZygorGuidesViewer"
+             / "Guides-Retail" / "Leveling")
+STACKS_ACTIVE = RUNTIME_ROOT / "stacks" / "active"
+
+OFFLINE_POLLS = 3
+SAME_SIGNATURE_POLLS = 5
+GUIDE_RESET_DROP = 20
+CLAUDE_TIMEOUT_S = 4 * 3600
+WAIT_ONLINE_S = 180
+RESTART_SLEEP_S = 60
+EVENT_ROWS = 60
+PAYLOAD_CHARS = 300
+RESULT_PREFIX = "BOT_WATCH_RESULT "
+LIVE_RETRIES = 10           # a live restart (any session's landing) makes observe fail for a few minutes
+LIVE_RETRY_S = 30
+PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
+BOT_NAME_RE = re.compile(r"[A-Za-z]+")
+
+
+class WatchError(Exception):
+    """A known failure: printed as `bot-watch: <reason>`, exit 2."""
+
+
+class Stop(Exception):
+    """The run ends with exit 1 and this message."""
+
+
+def say(msg):
+    click.echo(f"{datetime.datetime.now().strftime('%H:%M:%S')} {msg}")
+
+
+# ---- poll rows and the detector -------------------------------------------------------------
+
+POLL_SQL = (
+    "SELECT c.online,c.level,c.xp,ROUND(c.position_x),ROUND(c.position_y),c.map,IFNULL(r.step,''),"
+    "IFNULL(s.reason,'') FROM characters c LEFT JOIN character_bot_route r ON r.guid=c.guid "
+    "LEFT JOIN bot_stopped s ON s.guid=c.guid WHERE c.guid={guid}"
+)
+
+
+@dataclass(frozen=True)
+class Row:
+    online: bool
+    level: int
+    xp: int
+    x: int
+    y: int
+    map: int
+    step: int | None
+    reason: str
+
+
+def parse_tsv(text):
+    """TSV with a header line -> list of dicts keyed by the header (an empty answer -> [])."""
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return []
+    head = lines[0].split("\t")
+    return [dict(zip(head, ln.split("\t"))) for ln in lines[1:]]
+
+
+def parse_poll(text):
+    lines = [ln for ln in text.splitlines() if ln.strip()]
+    if len(lines) < 2:
+        raise WatchError("the poll query returned no row")
+    f = lines[1].split("\t")
+    if len(f) != 8:
+        raise WatchError(f"the poll row has {len(f)} columns, not 8: {lines[1]!r}")
+
+    def num(s):
+        return int(float(s)) if s not in ("", "NULL") else 0
+
+    return Row(f[0] == "1", num(f[1]), num(f[2]), num(f[3]), num(f[4]), num(f[5]),
+               int(f[6]) if f[6] not in ("", "NULL") else None, "" if f[7] == "NULL" else f[7])
+
+
+def state_line(bot, row):
+    step = row.step if row.step is not None else "-"
+    return (f"{bot} online={int(row.online)} level={row.level} xp={row.xp} step={step} "
+            f"pos=({row.x},{row.y}) map={row.map} stop={row.reason or '-'}")
+
+
+@dataclass(frozen=True)
+class Verdict:
+    kind: str       # done | stopped | offline | no-progress | step-dwell
+    step: int | None = None
+    reason: str = ""
+
+    @property
+    def signature(self):
+        return (self.kind, self.step, self.reason)
+
+    def line(self):
+        if self.kind == "done":
+            return "DONE"
+        return f"STUCK {self.kind}" + (f" ({self.reason})" if self.kind == "stopped" else "")
+
+
+class Detector:
+    """The stuck rules over a sequence of poll rows; `now` is injected so tests need no clock."""
+
+    def __init__(self, target_level, dwell_s):
+        self.target, self.dwell_s = target_level, dwell_s
+        self.offline = 0
+        self.same = 0
+        self.last_sig = None
+        self.furthest = None
+        self.furthest_at = None
+
+    def poll(self, row, now):
+        if row.level >= self.target:
+            return Verdict("done", row.step)
+        if row.reason:
+            return Verdict("stopped", row.step, row.reason)
+        self.offline = 0 if row.online else self.offline + 1
+        if self.offline >= OFFLINE_POLLS:
+            return Verdict("offline", row.step)
+        sig = (row.level, row.xp, row.step, row.x // 5, row.y // 5, row.map)
+        self.same = self.same + 1 if sig == self.last_sig else 1
+        self.last_sig = sig
+        if self.same >= SAME_SIGNATURE_POLLS:
+            return Verdict("no-progress", row.step)
+        if row.step is not None:
+            # A drop of more than GUIDE_RESET_DROP steps is a new guide: furthest restarts from there.
+            if self.furthest is None or row.step > self.furthest or self.furthest - row.step > GUIDE_RESET_DROP:
+                self.furthest, self.furthest_at = row.step, now
+            elif now - self.furthest_at >= self.dwell_s:
+                return Verdict("step-dwell", row.step)
+        return None
+
+
+# ---- the result line and restage steps ------------------------------------------------------
+
+STATUSES = ("queued", "restage_only", "give_up")
+
+
+def validate_step(step):
+    """Return the step unchanged, or raise ValueError naming what is wrong."""
+    if not isinstance(step, dict) or not step:
+        raise ValueError(f"restage step is not an action object: {step!r}")
+    if "db" in step:
+        if set(step) != {"db", "sql"}:
+            raise ValueError(f"db step needs exactly db and sql: {step!r}")
+        if step["db"] not in ("characters", "world"):
+            raise ValueError(f"db step database must be characters or world: {step!r}")
+        if not isinstance(step["sql"], str) or not step["sql"].strip():
+            raise ValueError(f"db step sql is empty: {step!r}")
+    elif len(step) != 1:
+        raise ValueError(f"restage step has extra keys: {step!r}")
+    elif "console" in step:
+        if not isinstance(step["console"], str) or not step["console"].startswith(".bots "):
+            raise ValueError(f"console step must be a `.bots ` line: {step!r}")
+    elif "wait_online" in step:
+        if step["wait_online"] is not True:
+            raise ValueError(f"wait_online must be true: {step!r}")
+    elif "sleep" in step:
+        s = step["sleep"]
+        if isinstance(s, bool) or not isinstance(s, (int, float)) or not 0 <= s <= 3600:
+            raise ValueError(f"sleep must be 0..3600 seconds: {step!r}")
+    else:
+        raise ValueError(f"unknown restage step: {step!r}")
+    return step
+
+
+def parse_result(text):
+    """The last BOT_WATCH_RESULT line -> a validated dict; anything else -> give_up with the reason."""
+    last = None
+    for ln in (text or "").splitlines():
+        if ln.startswith(RESULT_PREFIX):
+            last = ln[len(RESULT_PREFIX):]
+    if last is None:
+        return {"status": "give_up", "note": "no BOT_WATCH_RESULT line"}
+    try:
+        obj = json.loads(last)
+        if not isinstance(obj, dict):
+            raise ValueError("result is not an object")
+        status = obj.get("status")
+        if status not in STATUSES:
+            raise ValueError(f"unknown status {status!r}")
+        note = obj.get("note", "")
+        if not isinstance(note, str):
+            raise ValueError("note is not a string")
+        out = {"status": status, "note": note}
+        if status == "give_up":
+            return out
+        steps = obj.get("restage", [])
+        if not isinstance(steps, list):
+            raise ValueError("restage is not a list")
+        out["restage"] = [validate_step(s) for s in steps]
+        if status == "queued":
+            item = obj.get("item")
+            if isinstance(item, bool) or not isinstance(item, int) or item <= 0:
+                raise ValueError(f"queued needs a positive integer item: {item!r}")
+            out["item"] = item
+        return out
+    except ValueError as e:     # json.JSONDecodeError is a ValueError
+        return {"status": "give_up", "note": f"unparseable result line: {e}"}
+
+
+TOOL_ARG_KEYS = ("description", "command", "file_path", "prompt")
+TOOL_LINE_CHARS = 160
+SUB_PREFIX = "  \u2502 "
+
+
+def _first_line(text, limit=TOOL_LINE_CHARS):
+    return str(text).strip().splitlines()[0][:limit] if str(text).strip() else ""
+
+
+def tool_summary(block):
+    """`Name: first of description/command/file_path/prompt` (one line, ~160 chars); an Agent adds its description."""
+    inp = block.get("input") or {}
+    detail = next((_first_line(inp[k]) for k in TOOL_ARG_KEYS if inp.get(k)), "")
+    name = block.get("name", "?")
+    if name in ("Agent", "Task") and inp.get("description") and detail != _first_line(inp["description"]):
+        detail = f"{_first_line(inp['description'])} | {detail}"
+    return f"[{name}] {detail}"[:TOOL_LINE_CHARS + 40]
+
+
+class StreamRenderer:
+    """Turns `claude -p --output-format stream-json --verbose` lines into terminal lines as they arrive.
+
+    A subagent event (non-null parent_tool_use_id) is printed with an indent prefix. `result` holds the text of
+    the final `result` event."""
+
+    def __init__(self, emit=None, clock=None):
+        self.emit = emit or (lambda s: (click.echo(s), sys.stdout.flush()))
+        self.clock = clock or (lambda: datetime.datetime.now().strftime("%H:%M:%S"))
+        self.result = None
+
+    def _out(self, text, sub):
+        for ln in text.splitlines() or [""]:
+            self.emit(f"{self.clock()} {SUB_PREFIX if sub else ''}{ln}")
+
+    def feed(self, raw):
+        try:
+            ev = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(ev, dict):
+            return
+        sub = ev.get("parent_tool_use_id") is not None
+        kind = ev.get("type")
+        if kind == "result":
+            if isinstance(ev.get("result"), str):
+                self.result = ev["result"]
+            return
+        content = (ev.get("message") or {}).get("content")
+        if kind not in ("assistant", "user") or not isinstance(content, list):
+            return
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if kind == "assistant" and block.get("type") == "text" and block.get("text", "").strip():
+                self._out(block["text"].rstrip(), sub)
+            elif kind == "assistant" and block.get("type") == "tool_use":
+                self._out(tool_summary(block), sub)
+            elif kind == "user" and block.get("type") == "tool_result" and block.get("is_error"):
+                body = block.get("content")
+                if isinstance(body, list):
+                    body = " ".join(b.get("text", "") for b in body if isinstance(b, dict))
+                self._out(f"[tool error] {_first_line(body or '')}", sub)
+
+
+# ---- the live calls (injected in tests) -----------------------------------------------------
+
+class Live:
+    """observe, claude and roadmap through plumbum; tests substitute a fake with the same methods."""
+
+    def db(self, sql, database="characters"):
+        rc, out, err = local[str(OBSERVE)]["live", "db", "--database", database, sql].run(retcode=None)
+        if rc != 0:
+            raise WatchError(f"observe live db failed (rc {rc}): {(err or out).strip()[:300]}")
+        return out
+
+    def console(self, line):
+        rc, out, err = local[str(OBSERVE)]["live", "console", line].run(retcode=None)
+        if rc != 0:
+            raise WatchError(f"observe live console {line!r} failed (rc {rc}): {(err or out).strip()[:300]}")
+        return out
+
+    def queue_wait(self, item):
+        rc, out, err = local[str(ROADMAP)]["queue", "wait", str(item)].run(retcode=None)
+        return rc, out + err
+
+    def queue_status(self):
+        rc, out, err = local[str(ROADMAP)]["queue", "status"].run(retcode=None)
+        return out + err
+
+    def claude(self, argv, logdir, tag):
+        """Run claude with cwd = the repo root, rendering its stream live; the raw stream and stderr go to logdir.
+        Returns the final text of the `result` event ('' when there was none)."""
+        out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
+        renderer = StreamRenderer()
+        with out_path.open("wb") as fo, err_path.open("wb") as fe:
+            proc = local["claude"][argv].with_cwd(str(ROOT)).popen(stdout=subprocess.PIPE, stderr=fe)
+            timer = threading.Timer(CLAUDE_TIMEOUT_S, kill_tree, [proc.pid])
+            timer.start()
+            try:
+                for raw in proc.stdout:
+                    fo.write(raw)
+                    fo.flush()
+                    renderer.feed(raw.decode("utf-8", "replace"))
+                proc.wait()
+            finally:
+                timer.cancel()
+            if proc.returncode in (-9, -15) and renderer.result is None:
+                raise Stop(f"claude timed out after {CLAUDE_TIMEOUT_S // 3600} h (logs in {logdir})")
+        return renderer.result or ""
+
+
+def kill_tree(pid):
+    try:
+        procs = psutil.Process(pid).children(recursive=True)[::-1] + [psutil.Process(pid)]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+
+
+def lookup_guid(live, bot):
+    if not BOT_NAME_RE.fullmatch(bot):
+        raise WatchError(f"bad bot name: {bot!r}")
+    rows = parse_tsv(live.db(f"SELECT guid FROM characters WHERE name='{bot}'"))
+    if len(rows) != 1:
+        raise WatchError(f"no single character named {bot} ({len(rows)} rows)")
+    return int(rows[0]["guid"])
+
+
+def with_retries(fn, sleep=time.sleep, log=say, what="live call"):
+    """Run fn, retrying a WatchError LIVE_RETRIES times LIVE_RETRY_S apart: live is down while it restarts."""
+    for attempt in range(1, LIVE_RETRIES + 1):
+        try:
+            return fn()
+        except WatchError as e:
+            if attempt == LIVE_RETRIES:
+                raise
+            log(f"{what} failed ({e}); retry {attempt}/{LIVE_RETRIES - 1} in {LIVE_RETRY_S}s")
+            sleep(LIVE_RETRY_S)
+
+
+def poll_once(live, bot, guid):
+    live.console(f".bots save {bot}")
+    return parse_poll(live.db(POLL_SQL.format(guid=guid)))
+
+
+# ---- the context packet ---------------------------------------------------------------------
+
+EVENT_HEAD = "id\trun_id\ttime\tguid\tsubsystem\tfeature\ttype\tby\tmap\tx\ty\tz\tlevel\tpayload"
+
+
+def events_tail(guid, db_path=None, rows=EVENT_ROWS):
+    """The last `rows` event rows of the bot, oldest first, read-only; payload cut to PAYLOAD_CHARS."""
+    try:
+        con = sqlite3.connect(f"file:{db_path or EVENTS_DB}?mode=ro", uri=True)
+        try:
+            cur = con.execute(
+                "SELECT id, run_id, time(t/1000,'unixepoch','localtime'), guid, subsystem, feature, type, \"by\", "
+                "map, x, y, z, level, substr(payload,1,?) FROM (SELECT * FROM event WHERE guid=? "
+                "ORDER BY id DESC LIMIT ?) ORDER BY id", (PAYLOAD_CHARS, guid, rows))
+            lines = ["\t".join("" if v is None else str(v) for v in r) for r in cur]
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        return f"(bots-events unavailable: {e})"
+    return "\n".join([EVENT_HEAD] + lines)
+
+
+def build_packet(live, bot, guid, verdict, row, events_path=None):
+    stopped = live.db(f"SELECT * FROM bot_stopped WHERE guid={guid}").strip() or "(no row)"
+    route = live.db(f"SELECT * FROM character_bot_route WHERE guid={guid}").strip() or "(no row)"
+    return "\n".join([
+        f"verdict: {verdict.line()}", f"state: {state_line(bot, row)}", "",
+        "bot_stopped:", stopped, "", "character_bot_route:", route, "",
+        f"last {EVENT_ROWS} rows of bots-events.sqlite event (guid {guid}):", events_tail(guid, events_path),
+    ]) + "\n"
+
+
+# ---- the prompt -----------------------------------------------------------------------------
+
+PROMPT = """\
+You are a headless session (`claude -p`): there is no user to ask. You carry ONE stuck questing bot from diagnosis
+to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap skill. Bot: {bot} (guid {guid}).
+
+## Context packet
+{packet}
+## Steps, in order
+1. Diagnose from the packet, logs/worldserver/bots-events.sqlite, `bot_guide_step` in the characters DB (guide,
+   step_order = the Zygor step number, action, quest_id, objective_index, npc_id, gameobject_id, spell_id,
+   complete_cond), the world DB, the Zygor guides in {zygor} and third-party-cores.
+2. Run `tools/roadmap/roadmap search` first. Claim the open match (`roadmap record N --lifecycle in-progress`), or
+   reopen a delivered item as a P3 regression, or mint a new P3 item with `roadmap add`.
+3. Run ONE `wow_slice` Agent call (description `item N: ...`; the prompt holds the cause by file:line, the
+   observable, a `## Staging` block and the budget). It must NOT run in the background: headless `-p` ends when
+   the main turn ends, so wait for the agent.
+4. Review the diff as critical reviewer: `git -C <tree> diff bots...HEAD`, where the tree is
+   /home/accoleon/wowmidnight-runtime/stacks/active/<slice>/tree; a clean `git status --short`; check the
+   slice report's claims against the slice's raw logs.
+5. `git rebase bots` in the tree. Run `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If a
+   migration id is not newer than live's newest applied
+   (`tools/observe/observe live db --database world "SELECT name FROM updates ORDER BY name DESC LIMIT 1"`),
+   renumber it with `wow-sql-migration next` and `git mv`, then amend.
+6. `roadmap run acceptance N pass --source "..."`, then `./stack.sh down <slice>`. Then, as a separate command
+   after the check passed: `roadmap queue add N --sha <full sha> --kind slice --branch slice/<name>`. Do not wait
+   for the landing; the calling script does.
+7. End with exactly one final line, `BOT_WATCH_RESULT ` followed by a JSON object:
+   {{"status": "queued", "item": N, "restage": [STEP...], "note": "..."}}
+   {{"status": "restage_only", "restage": [STEP...], "note": "..."}}   (no code change needed: a state/data fix on
+   live, or a fix that already landed)
+   {{"status": "give_up", "note": "..."}}
+   Each STEP is one of {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
+   {{"wait_online": true}} (polls characters.online=1 for up to 3 min), {{"sleep": seconds}}.
+   The script runs the steps in order after the landing and the live restart, then sends `.bots resume {bot}`
+   unless a step already did. An empty restage list means a plain resume.
+
+## Restage knowledge
+- `guide stage` needs the bot online with goal questing.
+- A stopped bot is offline. To move its cursor while offline:
+  `UPDATE character_bot_route SET step=<idx>, step_order=<zygor>, fail_step=NULL, step_attempts=0 WHERE guid={guid}`
+  and `UPDATE bot_stopped SET step=<idx> WHERE guid={guid}`; the resume retries `bot_stopped.step`.
+- A self-credited objective is undone by deleting its `character_queststatus_objectives` row.
+- A missing item is given by `.bots goal {bot} none`, `.bots resume {bot}`, wait_online,
+  `.bots give {bot} <item> 1`, then `.bots goal {bot} questing`.
+
+## Constraints
+- Never create memory files.
+- No edits to CLAUDE.md, AGENTS.md, skills or docs/*.md.
+- No edits to configs/*.conf, docker-compose.yml or local_sql_fixes/, and no new conf keys (use code constants).
+- Code and SQL comments state the rule only, with no item, quest, creature or spell ids.
+- Roadmap records use neutral words.
+- LoreWalker (`docker exec lw1215-mysql`) is read-only, and only the main session (you) may read it: export TSVs
+  to `build/iN/` for the slice agent.
+- Do not `git fetch` in trinitycore/.
+- Do not queue other sessions' items.
+- Times to the user are America/Los_Angeles.
+"""
+
+FOLLOWUP_PROMPT = """\
+The fix you queued for item {item} (bot {bot}, guid {guid}) failed to land. The landing output follows.
+
+{failure}
+
+Diagnose the failure and correct the head (same constraints and steps 3-6 as before: slice review, rebase,
+migration check, acceptance, then `roadmap queue add {item} ...`); do not wait for the landing. End with exactly
+one final `BOT_WATCH_RESULT ` line (queued with item {item}, restage_only, or give_up), same JSON format as before.
+Constraints: never create memory files; no edits to CLAUDE.md, AGENTS.md, skills, docs/*.md, configs/*.conf,
+docker-compose.yml or local_sql_fixes/; roadmap records use neutral words; do not `git fetch` in trinitycore/.
+"""
+
+
+def build_prompt(bot, guid, packet):
+    return PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR)
+
+
+# ---- restage --------------------------------------------------------------------------------
+
+def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
+    resumed = False
+    for step in steps:
+        validate_step(step)
+        if "db" in step:
+            log(f"restage db {step['db']}: {step['sql'][:120]}")
+            with_retries(lambda: live.db(step["sql"], step["db"]), sleep, log, "restage db")
+        elif "console" in step:
+            log(f"restage console: {step['console']}")
+            with_retries(lambda: live.console(step["console"]), sleep, log, "restage console")
+            resumed = resumed or step["console"].split()[:3] == [".bots", "resume", bot]
+        elif "wait_online" in step:
+            log("restage wait_online")
+            deadline = time.monotonic() + WAIT_ONLINE_S
+            while True:
+                rows = parse_tsv(with_retries(lambda: live.db(f"SELECT online FROM characters WHERE guid={guid}"),
+                                              sleep, log, "wait_online poll"))
+                if rows and rows[0]["online"] == "1":
+                    break
+                if time.monotonic() >= deadline:
+                    raise Stop(f"{bot} not online after {WAIT_ONLINE_S}s in a wait_online step")
+                sleep(5)
+        else:
+            log(f"restage sleep {step['sleep']}")
+            sleep(step["sleep"])
+    if not resumed:
+        with_retries(lambda: live.console(f".bots resume {bot}"), sleep, log, "resume")
+        log(f"resumed {bot}")
+
+
+# ---- the run loop ---------------------------------------------------------------------------
+
+def wait_landing(live, item, log=say):
+    """roadmap queue wait, re-run while it timed out with the item still queued/landing. -> (landed, text)."""
+    while True:
+        rc, text = live.queue_wait(item)
+        if rc == 0:
+            return True, text
+        if "timed out" in text and re.search(rf"\bitem {item} .*\b(queued|landing)\b", live.queue_status()):
+            log(f"item {item} still in the queue; waiting again")
+            continue
+        return False, text
+
+
+def claude_step(live, argv_base, prompt, logdir, tag):
+    text = live.claude(argv_base + [prompt], logdir, tag)
+    (logdir / f"{tag}.result.txt").write_text(text)
+    return parse_result(text)
+
+
+def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=time.sleep):
+    """One fix cycle: packet, claude, landing, restage. Raises Stop to end the run."""
+    packet = build_packet(live, bot, guid, verdict, row)
+    (logdir / "packet.txt").write_text(packet)
+    argv = ["-p", "--model", args["model"], "--permission-mode", args["permission_mode"], "--output-format", "stream-json", "--verbose"]
+    for d in (STACKS_ACTIVE, ZYGOR_DIR):
+        if d.is_dir():
+            argv += ["--add-dir", str(d)]
+    log(f"{verdict.line()}; asking claude ({args['model']}); logs {logdir}")
+    res = claude_step(live, argv, build_prompt(bot, guid, packet), logdir, "claude-1")
+    log(f"claude: {res['status']} - {res['note'][:200]}")
+    if res["status"] == "give_up":
+        raise Stop(f"claude gave up: {res['note']}")
+    if res["status"] == "queued":
+        log(f"item {res['item']} queued; waiting for the landing")
+        landed, text = wait_landing(live, res["item"], log)
+        if not landed:
+            item = res["item"]
+            log(f"item {item} landing failed")
+            res = claude_step(live, argv, FOLLOWUP_PROMPT.format(item=item, bot=bot, guid=guid, failure=text),
+                              logdir, "claude-2")
+            log(f"claude follow-up: {res['status']} - {res['note'][:200]}")
+            if res["status"] == "give_up":
+                raise Stop(f"claude gave up after a landing failure: {res['note']}")
+            if res["status"] == "queued":
+                landed, text = wait_landing(live, res["item"], log)
+                if not landed:
+                    raise Stop(f"item {res['item']} failed to land twice: {text.strip()[-300:]}")
+        if res["status"] == "queued":
+            log(f"item {res['item']} landed; sleeping {RESTART_SLEEP_S}s for the live restart")
+            sleep(RESTART_SLEEP_S)
+    run_restage(live, bot, guid, res["restage"], sleep, log)
+
+
+def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=None):
+    fixes, strikes, last_fixed = 0, 0, None
+    det = Detector(args["to_level"], args["dwell_min"] * 60)
+    while True:
+        row = with_retries(lambda: poll_once(live, bot, guid), sleep, say, "poll")
+        verdict = det.poll(row, clock())
+        say(state_line(bot, row))
+        if verdict is None:
+            sleep(args["interval"])
+            continue
+        if verdict.kind == "done":
+            say(f"DONE {bot} reached level {row.level}")
+            return 0
+        if last_fixed is not None and verdict.signature == last_fixed:
+            strikes += 1
+            if strikes >= 2:
+                raise Stop(f"the same stuck signature {verdict.signature} came back after a fix twice")
+        else:
+            strikes = 0
+        if args["max_fixes"] is not None and fixes >= args["max_fixes"]:
+            raise Stop(f"--max-fixes {args['max_fixes']} reached; still {verdict.line()}")
+        stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        logdir = (logroot or RUNTIME_ROOT / "bot-watch") / bot / stamp
+        logdir.mkdir(parents=True, exist_ok=True)
+        handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep)
+        fixes += 1
+        last_fixed = verdict.signature
+        det = Detector(args["to_level"], args["dwell_min"] * 60)
+        say(f"fix {fixes} applied; polling again")
+
+
+# ---- CLI ------------------------------------------------------------------------------------
+
+def die(reason):
+    click.echo(f"bot-watch: {reason}", err=True)
+    sys.exit(2)
+
+
+@click.group(context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Keep one live questing bot unstuck: poll, detect a stall, hand it to one `claude -p` session, restage."""
+
+
+@cli.command()
+@click.argument("bot")
+@click.option("--to-level", type=click.IntRange(1, 90), default=90, show_default=True)
+@click.option("--dwell-min", type=click.IntRange(1), default=15, show_default=True,
+              help="minutes without a new furthest guide step before step-dwell")
+def check(bot, to_level, dwell_min):
+    """One poll of BOT: print the state line and any stuck verdict (exit 0 ok or DONE, 1 stuck).
+
+    One poll can only show DONE or a stop reason; offline, no-progress and step-dwell need the repeated polls of `run`.
+    """
+    live = Live()
+    guid = lookup_guid(live, bot)
+    row = poll_once(live, bot, guid)
+    click.echo(state_line(bot, row))
+    v = Detector(to_level, dwell_min * 60).poll(row, time.time())
+    if v is not None:
+        click.echo(v.line())
+        sys.exit(0 if v.kind == "done" else 1)
+
+
+@cli.command()
+@click.argument("bot")
+@click.option("--to-level", type=click.IntRange(1, 90), default=90, show_default=True)
+@click.option("--interval", type=click.IntRange(1), default=120, show_default=True, help="seconds between polls")
+@click.option("--dwell-min", type=click.IntRange(1), default=15, show_default=True,
+              help="minutes without a new furthest guide step before step-dwell")
+@click.option("--model", default="opus", show_default=True)
+@click.option("--permission-mode", type=click.Choice(PERMISSION_MODES), default="auto", show_default=True,
+              help="passed to `claude --permission-mode`. Headless mode denies anything outside the project "
+                   "allow list unless the mode allows it (a denied tool call fails instead of prompting)")
+@click.option("--max-fixes", type=click.IntRange(1), default=None, help="stop after this many fix cycles")
+@click.option("--dry-run", is_flag=True, help="print the packet and the prompt for the current state and run nothing")
+def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, dry_run):
+    """Poll BOT until DONE, fixing each stuck verdict through one headless claude session.
+
+    Stops with exit 1 when the same stuck signature (kind, step, stop reason) returns right after a fix twice,
+    --max-fixes is reached, or claude gives up.
+    """
+    live = Live()
+    guid = lookup_guid(live, bot)
+    if dry_run:
+        row = poll_once(live, bot, guid)
+        v = Detector(to_level, dwell_min * 60).poll(row, time.time()) or Verdict("none", row.step, row.reason)
+        packet = build_packet(live, bot, guid, v, row)
+        click.echo(packet)
+        click.echo(build_prompt(bot, guid, packet))
+        return
+    args = dict(to_level=to_level, interval=interval, dwell_min=dwell_min, model=model,
+                permission_mode=permission_mode, max_fixes=max_fixes)
+    try:
+        sys.exit(run_loop(live, args, bot, guid))
+    except Stop as e:
+        say(f"STOP {e}")
+        click.echo(f"bot-watch: {e}", err=True)
+        sys.exit(1)
+    except KeyboardInterrupt:
+        sys.exit(130)
+
+
+def main():
+    try:
+        cli(standalone_mode=True)
+    except WatchError as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    main()
