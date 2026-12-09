@@ -1050,12 +1050,23 @@ fake_docker <<'FAKE'
 printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
 cat >"$DOCKER_STDIN" 2>/dev/null || true
 cat "$SS_REPLY"
+if [ -n "${SS_BOTSLOG_LINE:-}" ]; then
+    printf '%s\n' "$SS_BOTSLOG_LINE" >>"$SS_BOTSLOG"
+fi
+if [ -n "${SS_ROLL:-}" ]; then
+    mv "$SS_BOTSLOG" "$SS_BOTSLOG.20260101"
+    printf 'new file line\n' >"$SS_BOTSLOG"
+fi
 FAKE
+export SS_BOTSLOG="$ROOT/stacks/active/testslice/logs/worldserver/Bots.log"
+printf 'old line\n' >"$SS_BOTSLOG"
+export SS_BOTSLOG_LINE="Stage save 'stuck.stage': 1 characters, 3 lines -> /logs/stage/saved/stuck.stage"
 : >"$DOCKER_LOG"
-printf "Stage save 'stuck.stage': 1 characters, 3 lines -> /logs/stage/saved/stuck.stage\n" >"$SS_REPLY"
+printf "Stage save 'stuck.stage' started: 1 characters\n" >"$SS_REPLY"
 run_split testslice stage-save stuck Andra --as Bob
 exit_is "stage-save: a clean save exits 0" 0 "$RC"
-contains "stage-save: the reply is printed" "Stage save 'stuck.stage': 1 characters, 3 lines" "$OUT"
+contains "stage-save: the started reply is printed" "Stage save 'stuck.stage' started: 1 characters" "$OUT"
+contains "stage-save: the written line is printed" "Stage save 'stuck.stage': 1 characters, 3 lines" "$OUT"
 contains "stage-save: .stage is added and the line sent" "WOW_RA_LINE='bots stage save stuck.stage Andra as Bob'" "$(cat "$DOCKER_STDIN")"
 SAVEDIR="$RUNTIME_ROOT/stage-saves/testslice"
 COPY="$(find "$SAVEDIR" -name "2*-stuck.stage" | head -1)"
@@ -1076,9 +1087,23 @@ exit_is "stage-save: a name with a space is refused" 2 "$RC"
 run_split testslice stage-save ../evil Andra
 absent "stage-save: a refused name never reaches the console" "ARGS:" "$(cat "$DOCKER_LOG")"
 printf 'No such character: Zed\n' >"$SS_REPLY"
+rm -f "$SAVEDIR"/*
 run_split testslice stage-save stuck Zed
-exit_is "stage-save: a reply without the Stage save line exits 1" 1 "$RC"
+exit_is "stage-save: a reply without the started line exits 1" 1 "$RC"
 contains "stage-save: the reply is printed on failure" "No such character: Zed" "$OUT"
+check "stage-save: no copy without started" "0" "$(find "$SAVEDIR" -type f | wc -l)"
+printf "Stage save 'stuck.stage' started: 1 characters\n" >"$SS_REPLY"
+SS_BOTSLOG_LINE="Stage save 'stuck.stage' failed: character 'Zed' not found" run_split testslice stage-save stuck Zed --timeout 3
+exit_is "stage-save: a failed line exits 1" 1 "$RC"
+contains "stage-save: the failure reason is printed" "character 'Zed' not found" "$OUT$ERR"
+check "stage-save: no copy after failed" "0" "$(find "$SAVEDIR" -type f | wc -l)"
+SS_BOTSLOG_LINE="" run_split testslice stage-save stuck Andra --timeout 1
+exit_is "stage-save: no written line within --timeout exits 1" 1 "$RC"
+check "stage-save: no copy without the written line" "0" "$(find "$SAVEDIR" -type f | wc -l)"
+SS_ROLL=1 run_split testslice stage-save stuck Andra --timeout 3
+exit_is "stage-save: a Bots.log roll between send and written still finds the line" 0 "$RC"
+contains "stage-save: written line read from the rotated file" "Stage save 'stuck.stage': 1 characters, 3 lines" "$OUT"
+check "stage-save: copy made after the roll" "1" "$(find "$SAVEDIR" -name 'latest-stuck.stage' | wc -l)"
 run_split testslice stage-saves
 exit_is "stage-saves: lists" 0 "$RC"
 contains "stage-saves: the file is listed" "-stuck.stage" "$OUT"

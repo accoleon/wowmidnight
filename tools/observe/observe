@@ -1669,7 +1669,7 @@ def op_sample_report(file, as_json):
 
 
 _STAGE_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
-_STAGE_REPLY_RE = re.compile(rb"^Stage save '([^']*)': (\d+) characters, (\d+) lines -> (.+)$", re.M)
+_STAGE_STARTED_RE = re.compile(rb"^Stage save '([^']*)' started: (\d+) characters", re.M)
 
 
 def _stage_saves_dir(target):
@@ -1677,8 +1677,48 @@ def _stage_saves_dir(target):
     return landing_lock.runtime_root() / "stage-saves" / target.name
 
 
-def op_stage_save(target, name, chars, names, wait):
-    """Save characters as a stage file on the target, then copy it under $RUNTIME_ROOT/stage-saves."""
+class _LogTail:
+    """New complete lines appended to a worldserver log since construction; follows a size rotation."""
+
+    def __init__(self, path):
+        self.path = path
+        self.offset = os.path.getsize(path) if os.path.isfile(path) else 0
+        self.ino = _ino(Path(path)) if os.path.isfile(path) else None
+        self.pending = b""
+
+    @staticmethod
+    def _read_from(path, offset):
+        with open(path, "rb") as f:
+            f.seek(offset)
+            return f.read()
+
+    def poll(self):
+        data = b""
+        if os.path.isfile(self.path):
+            cur = _ino(Path(self.path))
+            if self.ino is not None and cur != self.ino:
+                base = os.path.basename(self.path) + "."
+                for e in os.scandir(os.path.dirname(self.path)):
+                    if e.name.startswith(base) and e.inode() == self.ino and not e.name.endswith(".gz"):
+                        data += self._read_from(e.path, self.offset)
+                self.offset = 0
+            elif os.path.getsize(self.path) < self.offset:
+                self.offset = 0
+            self.ino = cur
+            new = self._read_from(self.path, self.offset)
+            self.offset += len(new)
+            data += new
+        data = self.pending + data
+        end = data.rfind(b"\n")
+        self.pending = data[end + 1:]
+        return data[:end + 1].split(b"\n") if end >= 0 else []
+
+
+def op_stage_save(target, name, chars, names, wait, timeout_s):
+    """Save characters as a stage file on the target, then copy it under $RUNTIME_ROOT/stage-saves.
+
+    The console replies `started` at once; the file is complete when Bots.log has the written line.
+    """
     if _STAGE_NAME_RE.fullmatch(name) is None:
         die(f"bad stage file name '{name}': one plain word of letters, digits and ._- (no leading dot)")
     if "." not in name:
@@ -1692,18 +1732,41 @@ def op_stage_save(target, name, chars, names, wait):
         if not all(name_list) or any(re.search(r"\s", n) for n in name_list):
             die(f"bad --as list '{names}': names separated by commas")
         line += f" as {','.join(name_list)}"
+    tail = _LogTail(os.path.join(os.path.dirname(target.logfile), "Bots.log"))
     rc, answer = console_capture(target.prefix, line, wait)
     if rc == 124:
         die(f"stage-save: console timed out after {wait}s")
     reply = answer if answer.endswith(b"\n") or not answer else answer + b"\n"
-    if rc != 0 or _STAGE_REPLY_RE.search(answer) is None:
+    started = _STAGE_STARTED_RE.search(answer)
+    if rc != 0 or started is None or started.group(1) != name.encode():
         _write(reply)
-        _werr(f"observe: stage-save: no `Stage save '{name}':` line in the reply\n".encode())
+        _werr(f"observe: stage-save: no `Stage save '{name}' started:` line in the reply\n".encode())
         sys.exit(1)
+    quoted = re.escape(name.encode())
+    written = re.compile(rb"Stage save '" + quoted + rb"': (\d+) characters, (\d+) lines -> ")
+    failed = re.compile(rb"Stage save '" + quoted + rb"' failed: (.*)")
+    t0 = time.monotonic()
+    done = None
+    while done is None:
+        for ln in tail.poll():
+            m = failed.search(ln)
+            if m:
+                _write(reply + ln + b"\n")
+                _werr(b"observe: stage-save failed: " + m.group(1) + b"\n")
+                sys.exit(1)
+            if written.search(ln):
+                done = ln
+                break
+        if done is None:
+            if time.monotonic() - t0 >= timeout_s:
+                _write(reply)
+                _werr(f"observe: stage-save: no written line in Bots.log after {timeout_s}s\n".encode())
+                sys.exit(1)
+            time.sleep(0.2)
     src = Path(target.logfile).parent / "stage" / "saved" / name
     if not src.is_file():
-        _write(reply)
-        _werr(f"observe: stage-save: the server replied but {src} is not there\n".encode())
+        _write(reply + done + b"\n")
+        _werr(f"observe: stage-save: Bots.log reports the file written but {src} is not there\n".encode())
         sys.exit(1)
     dest_dir = _stage_saves_dir(target)
     dest_dir.mkdir(parents=True, exist_ok=True)
@@ -1712,7 +1775,7 @@ def op_stage_save(target, name, chars, names, wait):
     shutil.copyfile(src, dest)
     shutil.copyfile(src, dest_dir / f"latest-{name}")
     slice_hint = "<slice>" if target.live else target.name
-    _write(reply + f"saved: {dest}\nnext: ./stack.sh stage {slice_hint} {dest}\n".encode())
+    _write(reply + done + b"\n" + f"saved: {dest}\nnext: ./stack.sh stage {slice_hint} {dest}\n".encode())
 
 
 def _stage_header_chars(path):
@@ -1788,19 +1851,22 @@ def console(target, wait, max_bytes, max_lines, line):
 @click.option("--as", "names", default=None, help="comma-separated new bot names, one per character")
 @click.option("--wait", type=click.IntRange(1, 300), default=30, show_default=True,
               help="bound the remote-console exchange this many seconds")
+@click.option("--timeout", "timeout_s", type=click.IntRange(1, 600), default=60, show_default=True,
+              help="wait this many seconds for the written line in Bots.log")
 @click.argument("file")
 @click.argument("chars")
 @click.pass_obj
-def stage_save(target, names, wait, file, chars):
+def stage_save(target, names, wait, timeout_s, file, chars):
     """Save characters as a stage file: `stage-save <file> <char>[,<char>...] [--as <Name>[,...]]`.
 
-    Sends `bots stage save` through the console path, then copies the written file from the target's
+    Sends `bots stage save` through the console path (the reply must say `started`), waits for the
+    `Stage save '<file>':` written line in Bots.log (a `failed:` line exits 1), then copies the file from the target's
     logs folder to $RUNTIME_ROOT/stage-saves/<target>/<UTC stamp>-<file> (outside git: it can hold player
     data) and refreshes latest-<file> beside it. Prints the path and the `./stack.sh stage` command.
     Exit 1 when the reply has no `Stage save '<file>':` line (the reply is printed).
     """
     install_stop_handlers()
-    op_stage_save(target, file, chars, names, wait)
+    op_stage_save(target, file, chars, names, wait, timeout_s)
 
 
 @cli.command(name="stage-saves")
