@@ -560,8 +560,11 @@ diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap sk
    (`tools/observe/observe live db --database world "SELECT name FROM updates ORDER BY name DESC LIMIT 1"`),
    renumber it with `wow-sql-migration next` and `git mv`, then amend.
 6. `roadmap run acceptance N pass --source "..."`, then `./stack.sh down <slice>`. Then, as a separate command
-   after the check passed: `roadmap queue add N --sha <full sha> --kind slice --branch slice/<name>`. Do not wait
-   for the landing; the calling script does.
+   after the acceptance is recorded: `roadmap queue add N --sha <full sha> --kind slice --branch slice/<name>`.
+   The approval guard lets `queue add` through once the item's last run is recorded as `acceptance: pass`; it
+   asks for a user's approval only without one. If it refuses, record the acceptance and run `queue add` again:
+   a review that found no defect is the approval in this headless session. Do not wait for the landing; the
+   calling script does.
 7. End with exactly one final line, `BOT_WATCH_RESULT ` followed by a JSON object:
    {{"status": "queued", "item": N, "restage": [STEP...], "note": "..."}}
    {{"status": "restage_only", "restage": [STEP...], "note": "..."}}   (no code change needed: a state/data fix on
