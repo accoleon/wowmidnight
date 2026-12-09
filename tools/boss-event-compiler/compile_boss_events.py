@@ -380,7 +380,12 @@ SITE_RES = (
     re.compile(r"\bswitch\s*\(\s*events\s*\.\s*ExecuteEvent\s*\(\s*\)\s*\)\s*\{"),
 )
 LABEL_RE = re.compile(r"\bcase\s+([\w:]+?)\s*(?<!:):(?!:)|\bdefault\s*:")
-CAST_RE = re.compile(r"(?<![\w>.])(?:me\s*->\s*)?\b(DoCastVictim|DoCastAOE|DoCastSelf|DoCast|CastSpell)\s*\(")
+# Wrapper methods that take the spell as their first argument: name -> index of the target argument (None: cast at a
+# position, which is an area cast). `Cast(spellId, target, ...)` and `CastAt(spellId, position, ...)` are the
+# Venomous Abyss boss AI's own helpers around `me->CastSpell`.
+WRAPPER_CASTS = {"Cast": 1, "CastAt": None}
+CAST_RE = re.compile(r"(?<![\w>.])(?:me\s*->\s*)?\b(DoCastVictim|DoCastAOE|DoCastSelf|DoCast|CastSpell|"
+                     + "|".join(WRAPPER_CASTS) + r")\s*\(")
 TARGET_VAR_RE = re.compile(
     r"\b(?:Unit|Player|Creature|auto)\s*\*?\s+(\w+)\s*=\s*(?:([^;]*?SelectTarget\s*\(\s*SelectTargetMethod\s*::\s*(\w+)(?:\s*,\s*([^,)]+))?)|"
     r"(me\s*->\s*GetVictim\s*\(\s*\)))")
@@ -436,7 +441,7 @@ def spell_exprs(arg: str) -> list[str]:
 
 
 KEYWORDS = {"if", "for", "while", "switch", "catch", "return", "sizeof", "decltype", "static_assert", "else", "do"}
-CAST_NAMES = {"DoCastVictim", "DoCastAOE", "DoCastSelf", "DoCast", "CastSpell"}
+CAST_NAMES = {"DoCastVictim", "DoCastAOE", "DoCastSelf", "DoCast", "CastSpell", *WRAPPER_CASTS}
 SPEC_RE = re.compile(r"^(?:(?:public|private|protected)\s*:\s*)+")
 DECL_RE = re.compile(
     r"^(?:(?:static|mutable|const|constexpr|inline)\s+)*(?!(?:return|using|typedef|friend|enum|struct|class|union)\b)"
@@ -803,6 +808,12 @@ class Extractor:
                     spell_arg, kind = args[1], target_kind(args[0], tvars)
                 else:
                     continue
+            elif fn in WRAPPER_CASTS:  # Cast(spell, target, ...) / CastAt(spell, position, ...)
+                if not args:
+                    continue
+                ti = WRAPPER_CASTS[fn]
+                spell_arg = args[0]
+                kind = "aoe" if ti is None else target_kind(args[ti], tvars) if len(args) > ti else "other"
             else:  # CastSpell(target, spell, ...)
                 if len(args) < 2:
                     continue

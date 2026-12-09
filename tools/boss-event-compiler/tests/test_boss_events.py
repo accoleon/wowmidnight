@@ -291,6 +291,40 @@ def test_helper_calls_are_followed_to_depth_two_cycle_safe(tmp_path):
     assert r[("boss_h", 4, 15)] == "victim"  # out-of-class `boss_h::OutOfClass` body
 
 
+def test_wrapper_casts_cast_and_castat_in_a_base_class_are_recognised(tmp_path):
+    ex = build(tmp_path, {"w.cpp": """
+        enum { EVENT_A = 1, EVENT_B, SPELL_1 = 11, SPELL_2, SPELL_3, SPELL_4 };
+        struct base_w : public BossAI
+        {
+            void Cast(uint32 spellId, Unit* target, bool triggered) { me->CastSpell(target, spellId, triggered); }
+            void CastAt(uint32 spellId, Position const& pos) { me->CastSpell(pos, spellId, true); }
+        };
+        struct boss_w : public base_w
+        {
+            void ExecuteEvent(uint32 eventId) override
+            {
+                switch (eventId)
+                {
+                    case EVENT_A:
+                        Cast(SPELL_1, me, true);
+                        Cast(SPELL_2, me->GetVictim(), false);
+                        CastAt(SPELL_3, me->GetPosition(), "note");
+                        break;
+                    case EVENT_B:
+                        Cast(EVENT_A == 1 ? SPELL_3 : SPELL_4, RandomTarget(), false);
+                        obj->Cast(SPELL_4, me, true);
+                        break;
+                }
+            }
+        };
+        void AddSC() { RegisterCreatureAI(boss_w); }
+    """})
+    r = rows(ex)
+    assert r[("boss_w", 1, 11)] == "self" and r[("boss_w", 1, 12)] == "victim" and r[("boss_w", 1, 13)] == "aoe"
+    assert r[("boss_w", 2, 13)] == "other" and r[("boss_w", 2, 14)] == "other"
+    assert ("boss_w", 1, 14) not in r  # `obj->Cast` is another object's method
+
+
 def test_member_variable_spells_are_alternatives(tmp_path):
     ex = build(tmp_path, {"m.cpp": """
         enum { EVENT_A = 1, EVENT_B, SPELL_X = 50, SPELL_Y, SPELL_Z, SPELL_W };
@@ -447,8 +481,8 @@ def test_real_tree_den_of_nalorakk_oracles():
     ex = C.build(REAL)
     r = rows(ex)
     den = "boss_nalorakk_loa_of_war"
-    assert r[(den, 2, 1242860)] == "victim"  # CastEchoingMaul() helper; `echoAI->CastEchoingMaul(tank)` is not followed
-    assert ex.rows[(den, 2, 1242860)][1].endswith("boss_nalorakk_loa_of_war.cpp:336")
+    # Echoing Maul is cast from the energy thresholds, not from an event case: no event row carries it
+    assert [k for k in r if k[0] == den and k[2] == 1242860] == []
     assert [k for k in r if k[0] == den and k[1] == 1] == []  # EVENT_ENERGY polls every 1 s
     assert r[("boss_the_hoardmonger", 2, 1234681)] == "self" and r[("boss_the_hoardmonger", 2, 1235125)] == "self"
     assert r[("boss_the_hoardmonger", 3, 1234021)] == "victim" and r[("boss_the_hoardmonger", 3, 1235129)] == "victim"
