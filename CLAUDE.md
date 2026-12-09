@@ -37,9 +37,11 @@ landing; parallel items run in separate sessions.
 
 | work | how |
 |---|---|
-| a change that needs a server run | `wow_slice` Agent call from the session that claimed the item (sonnet; opus when the run has to trace a cause) |
+| a change that needs a server run | `wow_slice` Agent call from the session that claimed the item (sonnet; opus when the run has to trace a cause, named in a `## Trace` section of the prompt) |
 | root-repo tooling | `wow_tooling` Agent call, `isolation: "worktree"` |
 | a wide search | `Explore` |
+| web research (wowhead, Icy Veins, SimulationCraft, Warcraft Logs, third-party cores, addons) | `tools/research/research "<question>"` with Bash `run_in_background` (Sonnet on the API credits, capped), then read its findings file |
+| the state of a running Agent run | `tools/progress/progress` (`--item N`) before reading its transcript |
 
 Concise writing never limits how much code a review or a fix reads.
 
