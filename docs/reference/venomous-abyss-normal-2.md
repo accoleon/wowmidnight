@@ -61,6 +61,17 @@ strength is outmatched!" 313065, "It hurts! Make it stop!" 313060, "Shadow seeps
 here" 313128/313148, "Your fear fuels my crusade." 313098. Entombed Sentinels: "Wither with her poison." 312400, "Her
 bloodvenom rains." 312399. Nek'zali: "De first coil unwinds..." 310491, "...livin' seal..." 312997.
 
+## Compared with `venomous-abyss-normal-clear.md`
+
+- Kill order, subzone route and boss names agree.
+- Zul'jarra agrees: 312359 there at 0:38:20 on the return to the Pit of Fangs after Vashnik; 312360 at 1:12:02,
+  after the Pit arrival at 1:11:12 and ~2 min after Sszorak's kill at 1:10:03.
+- Pulls differ: that group kills every boss in one pull and wipes once on the Frightmaw trash pack; this group
+  needs four pulls on The Coiled Altar and two on Ula'tek. Its encounter lengths stay the reference.
+- Venomous Heart is in that video too (target tooltip "Venomous Heart, Level ?? (Boss) Beast" at 1:33:30, Ula'tek
+  +2:16, beside the emotes "Ula'tek marks you for ..." and "Ula'tek prepares a surge of ..."); that doc does not
+  list it. Neither emote text is in hotfixes.broadcast_text.
+
 ## Media manifest (untracked)
 
 | url | file | sha256 | duration (s) | section |
