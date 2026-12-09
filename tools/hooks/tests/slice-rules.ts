@@ -84,7 +84,27 @@ const FILES: Record<string, string> = {
   "/w/unaura.stage": ".bots set Alpha unaura 5\n",
   "/w/listed.stage": ".modify power rage 500\n",
 };
-const sctx: SliceCtx = { ...ctx, cwd: "/w", file: (p) => FILES[p] };
+Object.assign(FILES, {
+  "/r/stage-library/z/h/dk-blood.t1.stage": "bot X\n  level 80\n",
+  "/r/stage-library/z/h/bad.stage": "bot X\n  .aura 555\n",
+  "/r/stage-library/z/h/nest.stage": "include library/z/h/bad.stage\n",
+  "/w/inc-ok.stage": "include library/z/h/dk-blood.t1.stage\ninclude sub/local.stage\nbot Y\n",
+  "/w/sub/local.stage": "bot L\n  level 5\n",
+  "/w/inc-bad.stage": "include library/z/h/nest.stage\n",
+  "/w/inc-miss.stage": "include library/z/h/none.stage\n",
+  "/w/inc-localbad.stage": "include sub/bad.stage\n",
+  "/w/sub/bad.stage": "  .learn 1\n",
+  "/w/cyc-a.stage": "include cyc-b.stage\nbot A\n",
+  "/w/cyc-b.stage": "include cyc-a.stage\n",
+  "/w/indented-inc.stage": "bot A\n  include library/z/h/bad.stage\n",
+});
+const sctx: SliceCtx = { ...ctx, cwd: "/w", root: "/r", file: (p) => FILES[p] };
+check("stage: includes (library + local) pass", "./stack.sh stage s1 inc-ok.stage", "allow", sctx);
+check("stage: escape in a nested library include refused", "./stack.sh stage s1 inc-bad.stage", "deny", sctx, "bad.stage");
+check("stage: escape in a local include refused", "./stack.sh stage s1 inc-localbad.stage", "deny", sctx);
+check("stage: unreadable include refused", "./stack.sh stage s1 inc-miss.stage", "deny", sctx, "could not be read");
+check("stage: include cycle terminates and passes", "./stack.sh stage s1 cyc-a.stage", "allow", sctx);
+check("stage: indented include is not followed", "./stack.sh stage s1 indented-inc.stage", "allow", sctx);
 check("stage: structured file passes", "./stack.sh stage s1 struct.stage", "allow", sctx);
 check("stage: indented escape .aura refused", "./stack.sh stage s1 escaura.stage", "deny", sctx, "escape line");
 check("stage: indented escape .bots aura refused", "./stack.sh stage s1 escbots.stage", "deny", sctx);

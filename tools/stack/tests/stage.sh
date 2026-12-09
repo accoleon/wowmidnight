@@ -41,7 +41,7 @@ console)
     [ "${FAKE_RESULT:-clean}" = none ] && exit 0
     mkdir -p "$ld/stage"
     if [ "${FAKE_RESULT:-clean}" = fail ]; then
-        printf 'L1 ok 3 .bots login A | ok\nL2 fail 5 .bots set A x | no\nL3 exists 1 .bots login B | there\n' > "$ld/stage/$f.out"
+        printf 'L1 ok 3 .bots login A | ok\nL2 fail 5 .bots set A x | no\nL3 exists 1 .bots login B | there\nLlibrary/a.stage:4 ok 1 x | ok\nLlibrary/a.stage:5 fail 1 y | no\n' > "$ld/stage/$f.out"
         echo "Stage '$f' done: 3 lines, 1 ok, 1 failed, 0 refused, 0 timed out, 9 ms" >> "$ld/Bots.log"
     else
         printf 'L1 ok 3 .bots login A | ok\n' > "$ld/stage/$f.out"
@@ -86,7 +86,9 @@ ok "a repeat run counts the done lines already there"
 FAKE_RESULT=fail "$S" stage s1 "$TMP/set1.stage" > "$TMP/o3" 2>&1 && fail "failed run exited 0"
 grep -q 'L2 fail' "$TMP/o3" || fail "fail line not printed: $(cat "$TMP/o3")"
 grep -q 'L3 exists' "$TMP/o3" && fail "exists line printed"
-ok "failed line: exit 1 and listed"
+grep -q 'Llibrary/a.stage:5 fail' "$TMP/o3" || fail "included-file fail line not printed: $(cat "$TMP/o3")"
+grep -q 'Llibrary/a.stage:4 ok' "$TMP/o3" && fail "included-file ok line printed"
+ok "failed line: exit 1 and listed (L<file>:<n> ids included)"
 
 # 4. no done line: exit 1 (observe wait timed out)
 FAKE_RESULT=none "$S" stage s1 "$TMP/set1.stage" --timeout 5 > "$TMP/o4" 2>&1 && fail "no done line exited 0"
@@ -98,6 +100,18 @@ rc=0; "$S" stage s1 "$TMP/nope" > /dev/null 2>&1 || rc=$?; [ "$rc" = 2 ] || fail
 rc=0; "$S" stage s1 "$TMP/set1.stage" --timeout x > /dev/null 2>&1 || rc=$?; [ "$rc" = 2 ] || fail "bad timeout rc=$rc"
 rc=0; "$S" stage s1 "$TMP/set1.stage" --bogus > /dev/null 2>&1 || rc=$?; [ "$rc" = 2 ] || fail "bad flag rc=$rc"
 ok "usage errors exit 2"
+
+# 5b. stage-library: absent -> no library dir; present -> a current copy, stale files gone
+[ ! -e "$D/stage/library" ] || fail "library dir made without a stage-library/"
+mkdir -p "$R/stage-library/z/h"
+echo a > "$R/stage-library/z/h/a.stage"
+"$S" stage s1 "$TMP/set1.stage" > /dev/null 2>&1 || fail "run with library"
+[ -f "$D/stage/library/z/h/a.stage" ] || fail "library not copied"
+echo stale > "$D/stage/library/z/h/old.stage"
+rm "$R/stage-library/z/h/a.stage"; echo b > "$R/stage-library/z/h/b.stage"
+"$S" stage s1 "$TMP/set1.stage" > /dev/null 2>&1 || fail "second run with library"
+[ -f "$D/stage/library/z/h/b.stage" ] && [ ! -e "$D/stage/library/z/h/a.stage" ] && [ ! -e "$D/stage/library/z/h/old.stage" ] || fail "library not a current copy"
+ok "stage-library synced before the run, nothing stale"
 
 # 6. the help text lists it
 "$S" help | grep -q 'stack.sh stage <name> <file>' || fail "help lacks stage"

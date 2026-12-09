@@ -35,6 +35,8 @@ export type SliceCtx = {
   /** The text of a stage file (relative paths against `cwd`), or undefined when it cannot be read. */
   file?: (path: string) => string | undefined;
   cwd?: string;
+  /** The repo root holding stage-library/ (default: this checkout). */
+  root?: string;
 };
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -231,10 +233,24 @@ function stageRule(cmd: string, ctx: SliceCtx): Refusal | undefined {
   if (files.length === 0) return undefined;
   const read = ctx.file ?? ((p: string) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } });
   let staged: string[] | undefined;
-  for (const f of files) {
-    const text = read(resolve(ctx.cwd ?? process.cwd(), f));
-    if (text === undefined) return { ...R_STAGE, why: `${R_STAGE.why}; the stage file ${f} could not be read` };
+  const root = ctx.root ?? ROOT;
+  const seen = new Set<string>();
+  // One file's lines, then its `include <path>` files (column 0) recursively; `library/...` resolves
+  // under the repo's stage-library/, any other path against the top file's directory.
+  const check = (path: string, shown: string, topDir: string): Refusal | undefined => {
+    if (seen.has(path)) return undefined;
+    seen.add(path);
+    const text = read(path);
+    if (text === undefined) return { ...R_STAGE, why: `${R_STAGE.why}; the stage file ${shown} could not be read` };
     for (const raw of text.split("\n")) {
+      const inc = /^include\s+(\S+)/.exec(raw);
+      if (inc) {
+        const ip = inc[1]!;
+        const target = ip.startsWith("library/") ? resolve(root, "stage-library", ip.slice("library/".length)) : resolve(topDir, ip);
+        const r = check(target, ip, topDir);
+        if (r) return r;
+        continue;
+      }
       const line = raw.trim();
       if (line === "" || line.startsWith("#")) continue;
       if (!line.startsWith(".")) continue;
@@ -242,11 +258,17 @@ function stageRule(cmd: string, ctx: SliceCtx): Refusal | undefined {
       if (!bad) continue;
       if (staged === undefined) {
         const task = ctx.task?.();
-        if (task === undefined) return { ...R_STAGE, why: `${R_STAGE.why}; \`${line}\` in ${f} ${bad}, and the run's task could not be read for its ## Staging block` };
+        if (task === undefined) return { ...R_STAGE, why: `${R_STAGE.why}; \`${line}\` in ${shown} ${bad}, and the run's task could not be read for its ## Staging block` };
         staged = stagingLines(task);
       }
-      if (!staged.some((s) => s.includes(line))) return { ...R_STAGE, why: `${R_STAGE.why} (\`${line}\` in ${f} ${bad} and is not in the task's ## Staging block)` };
+      if (!staged.some((x) => x.includes(line))) return { ...R_STAGE, why: `${R_STAGE.why} (\`${line}\` in ${shown} ${bad} and is not in the task's ## Staging block)` };
     }
+    return undefined;
+  };
+  for (const f of files) {
+    const full = resolve(ctx.cwd ?? process.cwd(), f);
+    const r = check(full, f, dirname(full));
+    if (r) return r;
   }
   return undefined;
 }

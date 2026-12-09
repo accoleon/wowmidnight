@@ -789,6 +789,7 @@ cmd_new() {
     # 3a. the stage directory (mounted read-only at /stage), and with --stage the file the worldserver
     #     runs at startup: the key is replaced when the copied conf has it, appended when it has not.
     mkdir -p "$dir/stage"
+    sync_stage_library "$name"
     if [ -n "$stage_file" ]; then
         cp -f "$stage_file" "$dir/stage/$(basename "$stage_file")"
         if grep -qE '^Bot\.Stage\.File *=' "$dir/configs/bots.d/bots.conf"; then
@@ -1379,6 +1380,16 @@ stage_check_file() {
     printf '%s/%s\n' "$(cd "$(dirname "$f")" && pwd)" "$(basename "$f")"
 }
 
+# sync_stage_library <name> - stacks/active/<name>/stage/library becomes a current copy of the repo's
+# stage-library/ (nothing stale is kept); no-op while the repo has no stage-library/.
+sync_stage_library() {
+    [ -d "$ROOT/stage-library" ] || return 0
+    local d="$ACTIVE/$1/stage/library"
+    mkdir -p "$ACTIVE/$1/stage"
+    rm -rf "$d"
+    cp -a "$ROOT/stage-library" "$d"
+}
+
 # stage_done_count <name> <base> - how many "Stage '<base>' done:" lines Bots.log holds now.
 stage_done_count() {
     local log="$ACTIVE/$1/logs/worldserver/Bots.log" n=0
@@ -1405,7 +1416,7 @@ stage_wait_report() {
     printf '%s\n' "$done_line"
     outf="$ACTIVE/$name/logs/worldserver/stage/$base.out"
     if [ -f "$outf" ]; then
-        nonok="$(grep -avE '^L[0-9]+ (ok|exists) ' "$outf" || true)"
+        nonok="$(grep -avE '^L[^ ]+ (ok|exists) ' "$outf" || true)"
         [ -z "$nonok" ] || printf '%s\n' "$nonok"
     else
         printf 'note: %s is missing\n' "$outf" >&2
@@ -1438,6 +1449,7 @@ cmd_stage() {
     file="$(stage_check_file "$file")" || exit 2
     local base; base="$(basename "$file")"
     ensure_stage_dir "$name"
+    sync_stage_library "$name"
     local dest="$ACTIVE/$name/stage/$base"
     [ "$file" -ef "$dest" ] || cp -f "$file" "$dest"
     local before; before="$(stage_done_count "$name" "$base")"
