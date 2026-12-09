@@ -57,12 +57,15 @@ console)
     *)    printf 'L1 ok 3 .bots login A | ok\n' > "$ld/stage/$f.out"; echo "$done1" >> "$ld/Bots.log" ;;
     esac
     echo "Stage '$f' started: 1 lines" ;;
+mark)
+    while [ $# -gt 0 ]; do case "$1" in --log) shift ;; *) cur="$1" ;; esac; shift; done
+    if [ -f "$ld/Bots.log" ]; then stat -c %s "$ld/Bots.log" > "$cur"; else echo 0 > "$cur"; fi ;;
 wait)
-    from=file; c=1; t=30
-    while [ $# -gt 0 ]; do case "$1" in --grep) g="$2"; shift ;; --count) c="$2"; shift ;; --from) from="$2"; shift ;; --timeout) t="$2"; shift ;; esac; shift; done
-    echo "wait: from=$from count=$c" >> "$sd/wait.args"
+    from=file; c=1; t=30; cur=""
+    while [ $# -gt 0 ]; do case "$1" in --grep) g="$2"; shift ;; --count) c="$2"; shift ;; --from) from="$2"; shift ;; --cursor) cur="$2"; shift ;; --timeout) t="$2"; shift ;; esac; shift; done
+    echo "wait: from=$from cursor=${cur:+yes} count=$c" >> "$sd/wait.args"
     off=0
-    if [ "$from" = now ] && [ -f "$ld/Bots.log" ]; then off="$(stat -c %s "$ld/Bots.log")"; fi
+    [ -z "$cur" ] || off="$(cat "$cur")"
     for _ in $(seq $(( t * 10 ))); do
         if [ -f "$ld/Bots.log" ]; then
             sz="$(stat -c %s "$ld/Bots.log")"; [ "$sz" -ge "$off" ] || off=0
@@ -97,9 +100,9 @@ ok "clean run: copied, sent, summary, exit 0, env repaired"
 
 # 2. a second run waits only for a done line written after its send (the first run's line is in the log)
 "$S" stage s1 "$TMP/set1.stage" > "$TMP/o2" 2>&1 || fail "second run: $(cat "$TMP/o2")"
-tail -1 "$D/wait.args" | grep -q 'from=now' || fail "wait args: $(cat "$D/wait.args")"
+tail -1 "$D/wait.args" | grep -q 'cursor=yes' || fail "wait args: $(cat "$D/wait.args")"
 [ "$(grep -c '^STAGE_DIR=' "$D/.env")" = 1 ] || fail "STAGE_DIR duplicated"
-ok "a repeat run waits from now, not on the earlier done line"
+ok "a repeat run waits from its cursor, not on the earlier done line"
 
 # 2b. a refused start (one run at a time, ...) exits 1 at once with the reply, without waiting
 start="$(date +%s)"
@@ -114,6 +117,12 @@ printf 'L9 fail 1 .bots x | kept\n' > "$D/logs/worldserver/stage/set1.stage.out"
 FAKE_RESULT=hold "$S" stage s1 "$TMP/set1.stage" > "$TMP/o2c" 2>&1 || fail "hold run: $(cat "$TMP/o2c")"
 grep -q 'L9 fail' "$TMP/o2c" || fail ".out was removed or ignored: $(cat "$TMP/o2c")"
 ok "the .out is left for the worldserver to truncate"
+
+# 2e. an instant run: the done line is in the log before the wait starts (the fake console writes it
+# before it replies), and it still matches - the cursor was taken before the send
+FAKE_RESULT=clean "$S" stage s1 "$TMP/set1.stage" --timeout 20 > "$TMP/o2e" 2>&1 || fail "instant run: $(cat "$TMP/o2e")"
+grep -q "Stage 'set1.stage' done" "$TMP/o2e" || fail "instant run: no summary"
+ok "a run finished before the wait starts is matched"
 
 # 2d. Bots.log rolls between the send and the done line: still matched
 FAKE_RESULT=roll "$S" stage s1 "$TMP/set1.stage" --timeout 20 > "$TMP/o2d" 2>&1 || fail "roll run: $(cat "$TMP/o2d")"

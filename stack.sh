@@ -1454,7 +1454,7 @@ cmd_stage() {
     local base; base="$(basename "$file")"
     ensure_stage_dir "$name"
     [ "$tmo" -le 3000 ] || tmo=3000
-    local lock="$ACTIVE/$name/stage/.lock" wtmp wpid reply wrc=0
+    local lock="$ACTIVE/$name/stage/.lock" cur reply wout wrc=0
     # One stage call at a time per slice, until the worldserver has answered `started` (the file and its
     # includes are parsed by then): a second call's library swap cannot pull files from under the parse.
     exec 9>"$lock"
@@ -1462,23 +1462,22 @@ cmd_stage() {
     sync_stage_library "$name"
     local dest="$ACTIVE/$name/stage/$base"
     [ "$file" -ef "$dest" ] || cp -f "$file" "$dest"
-    # The wait starts at the end of Bots.log as it is now, before the send, so only a line written after
-    # the send matches, and a roll of the log (size, reload, restart) cannot lose it.
-    wtmp="$(mktemp)"
-    "$ROOT/tools/observe/observe" "$name" wait --log Bots.log --from now --grep "$(stage_done_re "$base")" \
-        --lines 1 --timeout "$tmo" > "$wtmp" 2>&1 9>&- &
-    wpid=$!
+    # The cursor marks the end of Bots.log before the send: only a line written after it matches, a run
+    # that ends before the wait starts is still found, and a roll of the log cannot lose it.
+    cur="$(mktemp)"
+    "$ROOT/tools/observe/observe" "$name" mark --log Bots.log "$cur" || { rm -f "$cur" "$cur.ino"; die "could not mark Bots.log"; }
     reply="$("$ROOT/tools/observe/observe" "$name" console "bots stage $base" 2>&1)" || true
+    exec 9>&-
     case "$reply" in
         *"Stage '$base' started:"*) ;;
-        *)  kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true; rm -f "$wtmp"
+        *)  rm -f "$cur" "$cur.ino"
             printf '%s\n' "$reply"
             printf "error: the worldserver did not start 'bots stage %s'\n" "$base" >&2
             exit 1 ;;
     esac
-    exec 9>&-
-    wait "$wpid" || wrc=$?
-    local wout; wout="$(cat "$wtmp")"; rm -f "$wtmp"
+    wout="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --cursor "$cur" --grep "$(stage_done_re "$base")" \
+        --lines 1 --timeout "$tmo")" || wrc=$?
+    rm -f "$cur" "$cur.ino"
     stage_report "$name" "$base" "$wrc" "$wout" || exit 1
 }
 
