@@ -24,7 +24,8 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      before the promote, so the promote's restart reads it; a failed promote or watch reverts those merges on main
      with the rollback (a held schema batch keeps them, as it keeps the binary), and a landed batch removes the
      companion's worktree;
-  2c. right after the heads integrate, `work promote --check` (the promotion guards) runs on the batch tip, before the
+  2c. right after the heads integrate, `work promote --check` (the promotion guards; it reads each companion conf
+     branch's configs/ files through WOW_GUARDS_EXTRA_CONF, as main has not merged them yet) runs on the batch tip, before the
      ThreadSanitizer gate and the build: a blocker that names a migration file a head added fails that head only (the
      rest is replayed and checked again), any other blocker fails the whole batch; either way bots goes back, nothing is
      built, restarted or held;
@@ -55,6 +56,7 @@ import shlex
 import socketserver
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -392,13 +394,33 @@ class Drain:
         return [h for h in heads
                 if any(len(Path(p).name) > 8 and Path(p).name in blocker for p in self.added.get(h["num"], []))]
 
+    def conf_copies(self, heads, tmp):
+        """The companion conf branches' copies of the conf files (`git show <conf_sha>:configs/...`), written under
+        `tmp` -> their paths; main does not carry them until the merge, which follows the guards."""
+        paths = []
+        for h in heads:
+            if not h.get("conf_branch"):
+                continue
+            for name in ("configs/bots.d/bots.conf", "configs/worldserver.conf"):
+                rc, text = self.git("show", f"{h['conf_sha']}:{name}", cwd=self.repo)
+                if rc == 0:
+                    f = tmp / f"{h['num']}-{Path(name).name}"
+                    f.write_text(text + "\n")
+                    paths.append(str(f))
+        return paths
+
     def check_batch(self, heads, pre):
         """The promotion guards on the integrated batch, before the ThreadSanitizer gate and the build (a refusal
         found at the promote costs both, then a rollback). A blocker that names files a head added fails that head
         only, and the rest is replayed and checked again; any other blocker (the tree, the roadmap, the wowdb2
         tables, the live stack) belongs to the batch, so every head fails with the report. -> the heads that pass."""
         while heads:
-            rc, out = sh(self.check_cmd, cwd=str(ROOT), env=dict(os.environ, SRC=str(self.src), BRANCH=self.branch))
+            with tempfile.TemporaryDirectory(prefix="queue-conf-") as tmp:
+                env = dict(os.environ, SRC=str(self.src), BRANCH=self.branch)
+                extra = self.conf_copies(heads, Path(tmp))
+                if extra:
+                    env["WOW_GUARDS_EXTRA_CONF"] = ":".join(extra)
+                rc, out = sh(self.check_cmd, cwd=str(ROOT), env=env)
             if rc == 0:
                 return heads
             blockers = self.blockers_of(out)

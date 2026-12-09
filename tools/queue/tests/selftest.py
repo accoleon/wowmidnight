@@ -42,6 +42,12 @@ exit 0
     # `promote --check` of the integrated batch: blocked while $T/checkfail holds blocker lines (the guards' report shape).
     "check": '''#!/bin/bash
 echo "check $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+# $T/needkey: the key the code reads; unset in main's conf and in the companion copies means a blocker.
+if [ -e "$T/needkey" ]; then
+    key=$(cat "$T/needkey")
+    { git -C "$WOW_QUEUE_REPO" show main:configs/worldserver.conf; for f in ${WOW_GUARDS_EXTRA_CONF//:/ }; do cat "$f"; done; } | grep -q "^$key=" || {
+        echo "verdict  : BLOCKED - 1 check(s) failed"; echo "  - 1 conf key(s) the code reads are unset in configs/worldserver.conf ($key)"; exit 78; }
+fi
 [ -e "$T/checkfail" ] || exit 0
 echo "verdict  : BLOCKED - check(s) failed"
 sed 's/^/  - /' "$T/checkfail"
@@ -664,6 +670,30 @@ def conf_slice():
     s.done()
 
 
+def conf_check():
+    """The guards of a batch see a head's companion conf branch: the key its code reads is set by the branch, so the
+    head passes before the merge; without the branch the same head is refused, and main is untouched."""
+    s = Scenario("conf-check")
+    r = s.root()
+    s.item(1, {"a.txt": "a\n"})
+    s.root_branch("work/i1", {"configs/worldserver.conf": "A=1\nNewKey=5\n"})
+    Path(s.t / "needkey").write_text("NewKey")
+    expect(s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", "work/i1").returncode == 0, "add")
+    s.drain()
+    expect(s.qstate(1) == "landed", s.qstate(1))
+    expect(s.main_conf() == "A=1\nNewKey=5", s.main_conf())
+    s.done()
+    s = Scenario("conf-check-missing")
+    r = s.root()
+    s.item(1, {"a.txt": "a\n"})
+    Path(s.t / "needkey").write_text("NewKey")
+    expect(s.rm("queue", "add", "1", "--kind", "slice").returncode == 0, "add")
+    s.drain()
+    expect(s.qstate(1) == "failed" and not s.lines("promote "), (s.qstate(1), s.lines("promote ")))
+    expect(s.main_conf() == "A=1", s.main_conf())
+    s.done()
+
+
 def conf_repo():
     """A repo head whose diff touches configs/ restarts live and watches; one that does not lands as before."""
     s = Scenario("conf-repo")
@@ -741,7 +771,7 @@ def conf_gate():
 
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
              ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("daemon", daemon),
-             ("conf-slice", conf_slice), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
+             ("conf-slice", conf_slice), ("conf-check", conf_check), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
 def main():
