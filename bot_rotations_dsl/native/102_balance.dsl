@@ -42,5 +42,7 @@ when knows(274281) and ready(274281) and in_combat and not own_aura_up(274281) a
 when knows(191034) and ready(191034) and in_combat and has_aura(393942) -> cast 191034
 when knows(78674) and ready(78674) and in_combat and affordable(78674) -> cast 78674
 when knows(194153) and ready(194153) and in_combat and target_enemies_within(8) >= 3 -> cast 194153
+# Lunar Calling 429523 (Elune's Chosen): Starfire is the filler on any number of targets.
+when knows(429523) and knows(194153) and ready(194153) and in_combat -> cast 194153
 when knows(190984) and ready(190984) and in_combat -> cast 190984
 when knows(194153) and ready(194153) and in_combat -> cast 194153

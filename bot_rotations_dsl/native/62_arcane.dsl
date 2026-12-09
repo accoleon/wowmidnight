@@ -54,8 +54,9 @@ when knows(44425) and ready(44425) and in_combat and victim and max_power(16) > 
 when knows(44425) and ready(44425) and in_combat and victim and power(16) >= 1 and self_mana_pct < 15 -> cast 44425 victim
 # Evocation below 10 percent mana (level 27).
 when knows(12051) and ready(12051) and in_combat and self_mana_pct < 10 -> cast 12051 self
-# Charge builders ahead of Arcane Blast: Prismatic Bolt, Arcane Orb below 3 charges, Arcane Explosion with 3+ enemies within 10 yards.
-when knows(1295924) and ready(1295924) and in_combat and victim -> cast 1295924 victim
+# Charge builders ahead of Arcane Blast: Prismatic Bolt (the Arcane Blast button while Prismatic Bolt! 1295942 is up: the
+# cast resolves the override), Arcane Orb below 3 charges, Arcane Explosion with 3+ enemies within 10 yards.
+when knows(30451) and has_aura(1295942) and ready(30451) and in_combat and victim -> cast 30451 victim
 when knows(153626) and ready(153626) and in_combat and victim and power(16) < 3 -> cast 153626 victim
 when knows(1449) and ready(1449) and in_combat and enemies_within(10) >= 3 and power(16) < max_power(16) -> cast 1449 self
 # Item 1317: two melee enemies on the bot with mana to spare: Arcane Explosion.

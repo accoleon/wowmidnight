@@ -48,4 +48,6 @@ when knows(442726) and ready(442726) and in_combat and not own_aura_up(442726) a
 when knows(205180) and ready(205180) and in_combat and not own_aura_up(205180) and not weapon_imbued(205180) and not poison_class_up(205180) and not heal_not_needed(205180) and not dot_still_running(205180) -> cast 205180
 when knows(1257052) and ready(1257052) and in_combat and not own_aura_up(1257052) and not weapon_imbued(1257052) and not poison_class_up(1257052) and not heal_not_needed(1257052) and not dot_still_running(1257052) -> cast 1257052
 when knows(27243) and ready(27243) and in_combat and affordable(27243) and target_enemies_within(10) >= 3 and not own_aura_up(27243) -> cast 27243
+# Shadow Bolt's button: Drain Soul 198590 with the Drain Soul talent 388667, Malefic Grasp 1261153 while Darkglare is out
+# (Malefic Grasp 1261149); the cast resolves the override.
 when knows(686) and ready(686) and in_combat -> cast 686
