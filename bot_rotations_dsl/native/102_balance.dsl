@@ -37,6 +37,9 @@ when knows(1233346) and ready(1233346) and in_combat and not own_aura_up(1233346
 when knows(391528) and ready(391528) and in_combat and not own_aura_up(391528) and not weapon_imbued(391528) and not poison_class_up(391528) and not heal_not_needed(391528) and not dot_still_running(391528) -> cast 391528
 when knows(88747) and ready(88747) and in_combat and not own_aura_up(88747) and not weapon_imbued(88747) and not poison_class_up(88747) and not heal_not_needed(88747) and not dot_still_running(88747) -> cast 88747
 when knows(274281) and ready(274281) and in_combat and not own_aura_up(274281) and not weapon_imbued(274281) and not poison_class_up(274281) and not heal_not_needed(274281) and not dot_still_running(274281) -> cast 274281
+# Starweaver: Starweaver's Warp 393942 makes the next Starfall free - it is spent on Starfall ahead of Starsurge
+# (the proc is the single-target Starfall's reason to be cast at all).
+when knows(191034) and ready(191034) and in_combat and has_aura(393942) -> cast 191034
 when knows(78674) and ready(78674) and in_combat and affordable(78674) -> cast 78674
 when knows(194153) and ready(194153) and in_combat and target_enemies_within(8) >= 3 -> cast 194153
 when knows(190984) and ready(190984) and in_combat -> cast 190984

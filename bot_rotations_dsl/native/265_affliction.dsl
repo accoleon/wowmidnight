@@ -38,6 +38,10 @@ when knows(108503) and self_level >= 10 and ready(108503) and in_combat and has_
 # Soul Shards on one target; Seed of Corruption only on 3+ targets; Shadow Bolt fills.
 when knows(980) and ready(980) and in_combat and target_aura_remaining(980) <= 5400 -> cast 980
 when knows(172) and ready(172) and in_combat and target_aura_remaining(445474) <= 4000 and target_aura_remaining(146739) <= 4000 -> cast 172
+# While the bot moves the cast-time spells (Unstable Affliction, Haunt, Shadow Bolt) cannot start: the instants
+# fill - Agony and Wither refreshed early (inside their last 8 s) rather than the global cooldown going unused.
+when is_moving and knows(980) and ready(980) and in_combat and target_aura_remaining(980) <= 8000 -> cast 980
+when is_moving and knows(172) and ready(172) and in_combat and target_aura_remaining(445474) <= 8000 and target_aura_remaining(146739) <= 8000 -> cast 172
 when knows(1259790) and ready(1259790) and in_combat and affordable(1259790) -> cast 1259790
 when knows(48181) and ready(48181) and in_combat and not own_aura_up(48181) and not weapon_imbued(48181) and not poison_class_up(48181) and not heal_not_needed(48181) and not dot_still_running(48181) -> cast 48181
 when knows(442726) and ready(442726) and in_combat and not own_aura_up(442726) and not weapon_imbued(442726) and not poison_class_up(442726) and not heal_not_needed(442726) and not dot_still_running(442726) -> cast 442726
