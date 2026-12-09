@@ -6,10 +6,11 @@
 """bot-watch - keep one live questing bot unstuck.
 
 `check` polls the bot once and prints the state line plus any stuck verdict. `run` polls until a verdict, builds
-a context packet, hands it to one headless `claude -p` session that carries the bot from diagnosis to a queued
-fix, waits for the landing, replays the restage steps the session reports, resumes the bot and polls again.
-The `claude -p` call is the only model work; the poll, the detector, the landing wait and the restage are fixed
-code.
+a context packet and handles the stall in three stages: a triage without a model (a fix already applied, a
+restage-only rule, an open roadmap item that covers the stall); a read-only diagnosis session (`claude-api`
+Sonnet by default); and, only for a code fix, one plan-billed `claude -p` session that carries the diagnosis to a
+queued fix. It then waits for the landing, replays the restage steps, resumes the bot and polls again. The poll,
+the detector, the triage, the landing wait and the restage are fixed code.
 """
 
 import datetime
@@ -48,11 +49,26 @@ CLAUDE_CONFIG_DIR = Path.home() / ".claude-personal"   # the personal account's 
 CLAUDE_CMDS = {"plan": "claude", "api": "claude-api"}
 BILLING_ENV = "WOW_CLAUDE_BILLING"
 DEFAULT_MAX_BUDGET_USD = 20.0
+DEFAULT_DIAGNOSIS_BUDGET_USD = 2.0
+DEFAULT_DAILY_API_USD = 25.0
+DIAGNOSIS_MODEL = "sonnet"
+RULES_FILE = Path(__file__).resolve().parent / "restage-rules.json"
+SPEND_FILE = RUNTIME_ROOT / "bot-watch" / "spend.json"
+# The diagnosis session's tools: reads and the project's read-only CLIs (`--allowedTools` takes `Bash(prefix:*)`).
+DIAGNOSIS_TOOLS = ",".join([
+    "Read", "Grep", "Glob",
+    "Bash(tools/roadmap/roadmap search:*)", "Bash(tools/roadmap/roadmap show:*)",
+    "Bash(tools/traps/traps search:*)", "Bash(tools/traps/traps show:*)",
+    "Bash(tools/observe/observe live db:*)", "Bash(tools/observe/observe live logs:*)",
+    "Bash(tools/telemetry/telemetry live:*)",
+])
 WAIT_ONLINE_S = 180
 RESTART_SLEEP_S = 60
 EVENT_ROWS = 60
 PAYLOAD_CHARS = 300
 RESULT_PREFIX = "BOT_WATCH_RESULT "
+DIAGNOSIS_PREFIX = "BOT_WATCH_DIAGNOSIS "
+OPEN_LIFECYCLES = ("open", "in-progress")
 LIVE_RETRIES = 10           # a live restart (any session's landing) makes observe fail for a few minutes
 LIVE_RETRY_S = 30
 PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
@@ -239,6 +255,69 @@ def parse_result(text):
         return {"status": "give_up", "note": f"unparseable result line: {e}"}
 
 
+VERDICTS = ("restage_only", "code_fix", "give_up")
+
+
+def _str_list(obj, key):
+    val = obj.get(key, [])
+    if isinstance(val, str):
+        val = [val] if val.strip() else []
+    if not isinstance(val, list) or not all(isinstance(v, str) for v in val):
+        raise ValueError(f"{key} is not a list of strings")
+    return val
+
+
+def parse_diagnosis(text):
+    """The last BOT_WATCH_DIAGNOSIS line -> a validated dict; anything else -> give_up with the reason."""
+    last = None
+    for ln in (text or "").splitlines():
+        if ln.startswith(DIAGNOSIS_PREFIX):
+            last = ln[len(DIAGNOSIS_PREFIX):]
+    if last is None:
+        return {"verdict": "give_up", "note": "no BOT_WATCH_DIAGNOSIS line"}
+    try:
+        obj = json.loads(last)
+        if not isinstance(obj, dict):
+            raise ValueError("diagnosis is not an object")
+        verdict = obj.get("verdict")
+        if verdict not in VERDICTS:
+            raise ValueError(f"unknown verdict {verdict!r}")
+        note = obj.get("note", "")
+        if not isinstance(note, str):
+            raise ValueError("note is not a string")
+        out = {"verdict": verdict, "note": note}
+        if verdict == "give_up":
+            return out
+        steps = obj.get("restage", [])
+        if not isinstance(steps, list):
+            raise ValueError("restage is not a list")
+        out["restage"] = [validate_step(st) for st in steps]
+        if verdict == "restage_only":
+            return out
+        item = obj.get("item")
+        if item is not None and (isinstance(item, bool) or not isinstance(item, int) or item <= 0):
+            raise ValueError(f"item must be a positive integer or null: {item!r}")
+        what = obj.get("what", "")
+        if not isinstance(what, str):
+            raise ValueError("what is not a string")
+        if item is None and not what.strip():
+            raise ValueError("code_fix needs an item or a `what` for a new one")
+        cause = obj.get("cause", "")
+        if not isinstance(cause, str) or not cause.strip():
+            raise ValueError("code_fix needs a cause")
+        budget = obj.get("time_budget_min", 60)
+        if isinstance(budget, bool) or not isinstance(budget, (int, float)) or budget <= 0:
+            raise ValueError(f"time_budget_min must be a positive number: {budget!r}")
+        trace = obj.get("trace", False)
+        if not isinstance(trace, bool):
+            raise ValueError("trace is not a boolean")
+        out.update(item=item, what=what, cause=cause, code_paths=_str_list(obj, "code_paths"),
+                   staging=_str_list(obj, "staging"), time_budget_min=budget, trace=trace)
+        return out
+    except ValueError as e:     # json.JSONDecodeError is a ValueError
+        return {"verdict": "give_up", "note": f"unparseable diagnosis line: {e}"}
+
+
 TOOL_ARG_KEYS = ("description", "command", "file_path", "prompt")
 TOOL_LINE_CHARS = 160
 SUB_PREFIX = "  \u2502 "
@@ -268,6 +347,7 @@ class StreamRenderer:
         self.emit = emit or (lambda s: (click.echo(s), sys.stdout.flush()))
         self.clock = clock or (lambda: datetime.datetime.now().strftime("%H:%M:%S"))
         self.result = None
+        self.cost = 0.0
 
     def _out(self, text, sub):
         for ln in text.splitlines() or [""]:
@@ -285,6 +365,9 @@ class StreamRenderer:
         if kind == "result":
             if isinstance(ev.get("result"), str):
                 self.result = ev["result"]
+            cost = ev.get("total_cost_usd")
+            if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                self.cost = float(cost)
             return
         msg = ev.get("message")
         content = msg.get("content") if isinstance(msg, dict) else None
@@ -311,6 +394,7 @@ class Live:
 
     def __init__(self, billing="plan"):
         self.billing = billing
+        self.last_cost = 0.0     # total_cost_usd of the last claude session's result event
 
     def db(self, sql, database="characters"):
         rc, out, err = local[str(OBSERVE)]["live", "db", "--database", database, sql].run(retcode=None)
@@ -332,15 +416,24 @@ class Live:
         rc, out, err = local[str(ROADMAP)]["queue", "status"].run(retcode=None)
         return out + err
 
-    def claude(self, argv, prompt, logdir, tag):
+    def roadmap_search(self, pattern):
+        """Open items matching the regex, as the roadmap's table (read-only)."""
+        rc, out, err = local[str(ROADMAP)]["search", pattern, "--part", "open", "--fields", "id,lifecycle,what",
+                                           "--full"].run(retcode=None)
+        if rc != 0:
+            raise WatchError(f"roadmap search failed (rc {rc}): {(err or out).strip()[:300]}")
+        return out
+
+    def claude(self, argv, prompt, logdir, tag, billing=None):
         """Run claude with cwd = the repo root and the prompt on stdin (`--add-dir` takes every argument after it,
         so a positional prompt there is read as a directory), rendering its stream live; the raw stream and stderr
         go to logdir. Returns the final text of the `result` event; with none, claude's stderr tail."""
+        billing = billing or self.billing
         out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
         renderer = StreamRenderer()
         with out_path.open("wb") as fo, err_path.open("wb") as fe:
-            cmd = local[CLAUDE_CMDS[self.billing]][argv].with_cwd(str(ROOT))
-            if self.billing == "plan":
+            cmd = local[CLAUDE_CMDS[billing]][argv].with_cwd(str(ROOT))
+            if billing == "plan":
                 cmd = cmd.with_env(CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR))
             proc = cmd.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe)
             proc.stdin.write(prompt.encode())
@@ -359,6 +452,7 @@ class Live:
                     kill_tree(proc.pid)
             if proc.returncode in (-9, -15) and renderer.result is None:
                 raise Stop(f"claude timed out after {CLAUDE_TIMEOUT_S // 3600} h (logs in {logdir})")
+        self.last_cost = renderer.cost
         if renderer.result is None:
             err = err_path.read_text(errors="replace").strip().splitlines()
             raise Stop(f"claude exited {proc.returncode} with no result: {' | '.join(err[-3:])[:400]} (logs in {logdir})")
@@ -438,20 +532,23 @@ def build_packet(live, bot, guid, verdict, row, events_path=None):
 # ---- the prompt -----------------------------------------------------------------------------
 
 PROMPT = """\
-You are a headless session (`claude -p`): there is no user to ask. You carry ONE stuck questing bot from diagnosis
-to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap skill. Bot: {bot} (guid {guid}).
+You are a headless session (`claude -p`): there is no user to ask. You carry ONE stuck questing bot from a
+diagnosis to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap skill. Bot: {bot} (guid {guid}).
 
 ## Context packet
 {packet}
+## Diagnosis (a read-only session wrote it; re-check a claim against the code before the slice relies on it)
+{diagnosis}
+
 ## Steps, in order
-1. Diagnose from the packet, logs/worldserver/bots-events.sqlite, `bot_guide_step` in the characters DB (guide,
+1. Check the diagnosis against the code it names (`code_paths`), `bot_guide_step` in the characters DB (guide,
    step_order = the Zygor step number, action, quest_id, objective_index, npc_id, gameobject_id, spell_id,
    complete_cond), the world DB, the Zygor guides in {zygor} and third-party-cores.
-2. Run `tools/roadmap/roadmap search` first. Claim the open match (`roadmap record N --lifecycle in-progress`), or
-   reopen a delivered item as a P3 regression, or mint a new P3 item with `roadmap add`.
+2. {claim}
 3. Run ONE `wow_slice` Agent call (description `item N: ...`; the prompt holds the cause by file:line, the
-   observable, a `## Staging` block and the budget). It must NOT run in the background: headless `-p` ends when
-   the main turn ends, so wait for the agent.
+   observable, the diagnosis's `staging` lines as a `## Staging` block and a time budget of {budget} minutes).
+   {slice_model} It must NOT run in the background: headless `-p` ends when the main turn ends, so wait for the
+   agent.
 4. Review the diff as critical reviewer: `git -C <tree> diff bots...HEAD`, where the tree is
    /home/accoleon/wowmidnight-runtime/stacks/active/<slice>/tree; a clean `git status --short`; check the
    slice report's claims against the slice's raw logs.
@@ -470,7 +567,7 @@ to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap skill. Bot: 
    Each STEP is one of {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
    {{"wait_online": true}} (polls characters.online=1 for up to 3 min), {{"sleep": seconds}}.
    The script runs the steps in order after the landing and the live restart, then sends `.bots resume {bot}`
-   unless a step already did. An empty restage list means a plain resume.
+   unless a step already did. An empty restage list means a plain resume. Start from the diagnosis's `restage`.
 
 ## Restage knowledge
 - `guide stage` needs the bot online with goal questing.
@@ -507,8 +604,174 @@ docker-compose.yml or local_sql_fixes/; roadmap records use neutral words; do no
 """
 
 
-def build_prompt(bot, guid, packet):
-    return PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR)
+DIAGNOSIS_PROMPT = """\
+You are a headless read-only diagnosis session (`claude -p`): there is no user to ask and you change nothing. One
+stuck questing bot needs a cause, not a fix. Bot: {bot} (guid {guid}).
+
+## Context packet
+{packet}
+## What to do
+1. Find the cause from the packet, logs/worldserver/bots-events.sqlite, `bot_guide_step` in the characters DB
+   (guide, step_order = the Zygor step number, action, quest_id, objective_index, npc_id, gameobject_id, spell_id,
+   complete_cond), the world DB, the Zygor guides in {zygor} and the bots branch's code. Tools: Read, Grep, Glob,
+   `tools/roadmap/roadmap search|show`, `tools/traps/traps search|show`, `tools/observe/observe live db|logs`,
+   `tools/telemetry/telemetry live`; anything else is denied.
+2. Run `tools/roadmap/roadmap search` for the quest ids and the cause: an open or in-progress item that covers the
+   stall is `item`; a delivered one is a regression and goes in `what`.
+3. Decide the verdict: `restage_only` (a state or data fix on live is enough, or the fix already landed),
+   `code_fix` (the bots branch or its SQL must change), `give_up` (no cause found, or it needs the user).
+
+## Restage knowledge
+- `guide stage` needs the bot online with goal questing.
+- A stopped bot is offline. To move its cursor while offline:
+  `UPDATE character_bot_route SET step=<idx>, step_order=<zygor>, fail_step=NULL, step_attempts=0 WHERE guid={guid}`
+  and `UPDATE bot_stopped SET step=<idx> WHERE guid={guid}`; the resume retries `bot_stopped.step`.
+- A self-credited objective is undone by deleting its `character_queststatus_objectives` row.
+- A missing item is given by `.bots goal {bot} none`, `.bots resume {bot}`, wait_online,
+  `.bots give {bot} <item> 1`, then `.bots goal {bot} questing`.
+
+## Output
+End with exactly one final line, `BOT_WATCH_DIAGNOSIS ` followed by a JSON object:
+{{"verdict": "restage_only"|"code_fix"|"give_up", "restage": [STEP...], "item": N or null, "what": "...",
+  "cause": "...", "code_paths": ["file:line", ...], "staging": ["stage-file or GM line", ...],
+  "time_budget_min": N, "trace": true|false, "note": "..."}}
+- `restage`: each STEP is {{"db": "characters"|"world", "sql": "..."}}, {{"console": ".bots ..."}},
+  {{"wait_online": true}} or {{"sleep": seconds}}; the script runs them after any landing, then resumes the bot.
+- `item`: the existing open item that covers the stall, else null with `what` (one neutral sentence for a new item).
+- `staging`: the lines the slice needs to reproduce the stall (stage-file lines or `.bots` GM lines).
+- `trace`: true only when the cause is not yet traced to code and the slice itself must trace it.
+- `note`: for give_up, why.
+"""
+
+FIX_SLICE_SONNET = "The slice model is sonnet."
+FIX_SLICE_OPUS = ("The cause is not traced yet: the slice model is opus, and the Agent prompt MUST hold a `## Trace` "
+                  "section naming the cause to trace ({cause}); a headless session cannot answer the confirmation "
+                  "an opus `wow_slice` call without one raises.")
+
+
+def build_diagnosis_prompt(bot, guid, packet):
+    return DIAGNOSIS_PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR)
+
+
+def build_prompt(bot, guid, packet, diagnosis=None):
+    """The fix session's prompt (stage 3); `diagnosis` is a parse_diagnosis dict (None: a placeholder, for --dry-run)."""
+    d = diagnosis or {"verdict": "code_fix", "restage": [], "item": None, "what": "(from the diagnosis)",
+                      "cause": "(from the diagnosis)", "code_paths": [], "staging": [], "time_budget_min": 60,
+                      "trace": False}
+    if d.get("item"):
+        claim = (f"Run `tools/roadmap/roadmap show {d['item']}`, then claim item {d['item']} "
+                 f"(`roadmap record {d['item']} --lifecycle in-progress`); if it is delivered, reopen it as a P3 "
+                 "regression.")
+    else:
+        claim = (f"Run `tools/roadmap/roadmap search` once more, then mint a new P3 item with `roadmap add` for: "
+                 f"{d.get('what') or d['cause']}")
+    slice_model = FIX_SLICE_OPUS.format(cause=d["cause"]) if d.get("trace") else FIX_SLICE_SONNET
+    return PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR, claim=claim, slice_model=slice_model,
+                         diagnosis=json.dumps(d, indent=1), budget=d.get("time_budget_min") or 60)
+
+
+# ---- the daily API spend ---------------------------------------------------------------------
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def spend_today(path=None):
+    """Dollars the API-billed diagnosis sessions spent on the local day so far (a missing or unreadable file: 0)."""
+    try:
+        data = json.loads((path or SPEND_FILE).read_text())
+        return float(data.get(today(), 0.0))
+    except (OSError, ValueError, TypeError, AttributeError):
+        return 0.0
+
+
+def add_spend(usd, path=None):
+    path = path or SPEND_FILE
+    try:
+        data = json.loads(path.read_text())
+        data = data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        data = {}
+    data[today()] = round(spend_today(path) + usd, 6)
+    data = dict(sorted(data.items())[-30:])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=1) + "\n")
+
+
+# ---- triage (no model) ------------------------------------------------------------------------
+
+def load_rules(path=None):
+    """The restage-only rules: [{reason: regex, restage: [steps]}]; a missing file is an empty list."""
+    path = path or RULES_FILE
+    if not path.exists():
+        return []
+    try:
+        rules = json.loads(path.read_text()).get("rules", [])
+        for r in rules:
+            re.compile(r["reason"])
+            for st in r["restage"]:
+                validate_step(st)
+        return rules
+    except (ValueError, KeyError, TypeError, AttributeError, re.error) as e:
+        raise WatchError(f"{path}: bad rules file: {e}")
+
+
+def _section(packet, title):
+    lines = packet.splitlines()
+    if title not in lines:
+        return ""
+    out = []
+    for ln in lines[lines.index(title) + 1:]:
+        if not ln.strip():
+            break
+        out.append(ln)
+    return "\n".join(out)
+
+
+def packet_quest_ids(packet):
+    """The quest ids in the packet's bot_stopped and character_bot_route rows (columns named *quest*), in order."""
+    ids = []
+    for title in ("bot_stopped:", "character_bot_route:"):
+        for r in parse_tsv(_section(packet, title)):
+            for col, val in r.items():
+                if "quest" in col.lower() and val.isdigit() and int(val) > 0 and val not in ids:
+                    ids.append(val)
+    return ids
+
+
+def open_item_for(live, qids):
+    """(item, quest id) of the first open or in-progress roadmap item whose text names one of the quest ids."""
+    if not qids:
+        return None
+    out = live.roadmap_search(r"\b(?:" + "|".join(qids) + r")\b")
+    for ln in out.splitlines():
+        cells = [c.strip() for c in ln.strip().strip("|").split("|", 2)]
+        if len(cells) < 3 or not cells[0].isdigit() or cells[1] not in OPEN_LIFECYCLES:
+            continue
+        for q in qids:
+            if re.search(rf"\b{q}\b", cells[2]):
+                return int(cells[0]), q
+    return None
+
+
+def triage(live, verdict, packet, rules):
+    """Stage 1, no model: a restage-only rule, or an open roadmap item that covers the stall, or neither (new)."""
+    if verdict.kind == "stopped":
+        for r in rules:
+            if re.search(r["reason"], verdict.reason):
+                return {"kind": "rule", "rule": r["reason"], "restage": r["restage"]}
+    hit = open_item_for(live, packet_quest_ids(packet))
+    if hit:
+        return {"kind": "item", "item": hit[0], "quest": hit[1]}
+    return {"kind": "new"}
+
+
+def triage_line(t, ids):
+    if t["kind"] == "rule":
+        return f"triage: restage-only rule /{t['rule']}/ matches; applying {len(t['restage'])} step(s), no model"
+    if t["kind"] == "item":
+        return f"triage: open item {t['item']} names quest {t['quest']}; no fix started, resuming once"
+    return f"triage: a new stall (quest ids {','.join(ids) or '-'}); diagnosis next"
 
 
 # ---- restage --------------------------------------------------------------------------------
@@ -557,24 +820,72 @@ def wait_landing(live, item, log=say):
         return False, text
 
 
-def claude_step(live, argv_base, prompt, logdir, tag):
-    text = live.claude(argv_base, prompt, logdir, tag)
+def claude_step(live, argv_base, prompt, logdir, tag, billing="plan"):
+    text = live.claude(argv_base, prompt, logdir, tag, billing)
     (logdir / f"{tag}.result.txt").write_text(text)
     return parse_result(text)
 
 
-def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=time.sleep):
-    """One fix cycle: packet, claude, landing, restage. Raises Stop to end the run."""
+def diagnosis_argv(args):
+    argv = ["-p", "--model", args.get("diagnosis_model") or DIAGNOSIS_MODEL, "--permission-mode", "dontAsk",
+            "--output-format", "stream-json", "--verbose",
+            "--max-budget-usd", str(args.get("diagnosis_budget_usd") or DEFAULT_DIAGNOSIS_BUDGET_USD),
+            "--allowedTools", DIAGNOSIS_TOOLS]     # before --add-dir, which takes every argument after it
+    if ZYGOR_DIR.is_dir():
+        argv += ["--add-dir", str(ZYGOR_DIR)]
+    return argv
+
+
+def run_diagnosis(live, args, bot, guid, packet, logdir, log=say):
+    """Stage 2: one read-only session; on the API until the day's spend reaches --daily-api-usd, then on the plan."""
+    billing = args.get("diagnosis_billing", "api")
+    cap = args.get("daily_api_usd", DEFAULT_DAILY_API_USD)
+    if billing == "api" and spend_today() >= cap:
+        log(f"daily API spend {spend_today():.2f} USD reached the cap {cap:.2f}; diagnosing on the plan instead")
+        billing = "plan"
+    log(f"diagnosing ({args.get('diagnosis_model') or DIAGNOSIS_MODEL}, {billing}); logs {logdir}")
+    try:
+        text = live.claude(diagnosis_argv(args), build_diagnosis_prompt(bot, guid, packet), logdir, "diagnosis", billing)
+    finally:
+        if billing == "api":
+            add_spend(getattr(live, "last_cost", 0.0))
+    (logdir / "diagnosis.result.txt").write_text(text)
+    return parse_diagnosis(text)
+
+
+def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=time.sleep, state=None, rules=None):
+    """One stall: packet, triage, diagnosis, then restage or a plan-billed fix session, landing, restage.
+
+    `state["covered"]` maps a signature to the open item a triage found for it. Raises Stop to end the run."""
+    state = state if state is not None else {}
     packet = build_packet(live, bot, guid, verdict, row)
     (logdir / "packet.txt").write_text(packet)
+    t = triage(live, verdict, packet, load_rules() if rules is None else rules)
+    log(triage_line(t, packet_quest_ids(packet)))
+    if t["kind"] == "rule":
+        steps = json.loads(json.dumps(t["restage"]).replace("{bot}", bot).replace("{guid}", str(guid)))
+        run_restage(live, bot, guid, steps, sleep, log)
+        return
+    if t["kind"] == "item":
+        state.setdefault("covered", {})[verdict.signature] = t["item"]
+        run_restage(live, bot, guid, [], sleep, log)
+        return
+    diag = run_diagnosis(live, args, bot, guid, packet, logdir, log)
+    log(f"diagnosis: {diag['verdict']} - {(diag.get('cause') or diag.get('note') or '')[:200]}")
+    if diag["verdict"] == "give_up":
+        raise Stop(f"diagnosis gave up: {diag['note']}")
+    if diag["verdict"] == "restage_only":
+        run_restage(live, bot, guid, diag["restage"], sleep, log)
+        return
+    billing = args.get("fix_billing", "plan")
     argv = ["-p", "--model", args["model"], "--permission-mode", args["permission_mode"], "--output-format", "stream-json", "--verbose"]
-    if args.get("billing") == "api":   # before --add-dir, which takes every argument after it
+    if billing == "api":   # before --add-dir, which takes every argument after it
         argv += ["--max-budget-usd", str(args.get("max_budget_usd") or DEFAULT_MAX_BUDGET_USD)]
     for d in (STACKS_ACTIVE, ZYGOR_DIR):
         if d.is_dir():
             argv += ["--add-dir", str(d)]
-    log(f"{verdict.line()}; asking claude ({args['model']}, {args.get('billing', 'plan')}); logs {logdir}")
-    res = claude_step(live, argv, build_prompt(bot, guid, packet), logdir, "claude-1")
+    log(f"asking claude to fix ({args['model']}, {billing}); slice model {'opus' if diag['trace'] else 'sonnet'}")
+    res = claude_step(live, argv, build_prompt(bot, guid, packet, diag), logdir, "claude-1", billing)
     log(f"claude: {res['status']} - {res['note'][:200]}")
     if res["status"] == "give_up":
         raise Stop(f"claude gave up: {res['note']}")
@@ -585,7 +896,7 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
             item = res["item"]
             log(f"item {item} landing failed")
             res = claude_step(live, argv, FOLLOWUP_PROMPT.format(item=item, bot=bot, guid=guid, failure=text),
-                              logdir, "claude-2")
+                              logdir, "claude-2", billing)
             log(f"claude follow-up: {res['status']} - {res['note'][:200]}")
             if res["status"] == "give_up":
                 raise Stop(f"claude gave up after a landing failure: {res['note']}")
@@ -600,7 +911,7 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
 
 
 def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=None):
-    fixes, strikes, last_fixed = 0, 0, None
+    fixes, strikes, last_fixed, state = 0, 0, None, {}
     det = Detector(args["to_level"], args["dwell_min"] * 60)
     while True:
         row = with_retries(lambda: poll_once(live, bot, guid), sleep, say, "poll")
@@ -612,8 +923,13 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
         if verdict.kind == "done":
             say(f"DONE {bot} reached level {row.level}")
             return 0
+        item = state.get("covered", {}).get(verdict.signature)
+        if item is not None:
+            raise Stop(f"the stall {verdict.signature} came back after the resume; open item {item} covers it "
+                       f"and a session owns it")
         if last_fixed is not None and verdict.signature == last_fixed:
             strikes += 1
+            say(f"triage: signature {verdict.signature} matches the fix applied last; strike {strikes} of 2")
             if strikes >= 2:
                 raise Stop(f"the same stuck signature {verdict.signature} came back after a fix twice")
         else:
@@ -623,7 +939,8 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         logdir = (logroot or RUNTIME_ROOT / "bot-watch") / bot / stamp
         logdir.mkdir(parents=True, exist_ok=True)
-        handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep)
+        say(f"{verdict.line()}; logs {logdir}")
+        handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep, state)
         fixes += 1
         last_fixed = verdict.signature
         det = Detector(args["to_level"], args["dwell_min"] * 60)
@@ -668,37 +985,54 @@ def check(bot, to_level, dwell_min):
 @click.option("--interval", type=click.IntRange(1), default=120, show_default=True, help="seconds between polls")
 @click.option("--dwell-min", type=click.IntRange(1), default=15, show_default=True,
               help="minutes without a new furthest guide step before step-dwell")
-@click.option("--model", default="opus", show_default=True)
+@click.option("--model", default="opus", show_default=True, help="the model of the fix session (stage 3)")
 @click.option("--permission-mode", type=click.Choice(PERMISSION_MODES), default="auto", show_default=True,
               help="passed to `claude --permission-mode`. Headless mode denies anything outside the project "
                    "allow list unless the mode allows it (a denied tool call fails instead of prompting)")
 @click.option("--max-fixes", type=click.IntRange(1), default=None, help="stop after this many fix cycles")
-@click.option("--billing", type=click.Choice(sorted(CLAUDE_CMDS)), envvar=BILLING_ENV, default="plan", show_default=True,
-              help=f"plan: `claude` on the plan quota; api: the `claude-api` wrapper on the API key's credits "
-                   f"(default from ${BILLING_ENV})")
+@click.option("--diagnosis-model", default=DIAGNOSIS_MODEL, show_default=True, help="the model of the diagnosis session")
+@click.option("--diagnosis-billing", "--billing", "diagnosis_billing", type=click.Choice(sorted(CLAUDE_CMDS)),
+              envvar=BILLING_ENV, default="api", show_default=True,
+              help=f"billing of the diagnosis session: api = the `claude-api` wrapper on the API key's credits; plan = "
+                   f"`claude` on the plan quota (default from ${BILLING_ENV}). --billing is the older name of this option")
+@click.option("--diagnosis-budget-usd", type=click.FloatRange(min=0.01), default=DEFAULT_DIAGNOSIS_BUDGET_USD,
+              show_default=True, help="the dollar cap of each diagnosis session")
+@click.option("--daily-api-usd", type=click.FloatRange(min=0.01), default=DEFAULT_DAILY_API_USD, show_default=True,
+              help="the local day's API spend (spend.json) at which diagnosis falls back to the plan")
+@click.option("--fix-billing", type=click.Choice(sorted(CLAUDE_CMDS)), default="plan", show_default=True,
+              help="billing of the fix session (stage 3); the plan quota pays for the code fix")
 @click.option("--max-budget-usd", type=click.FloatRange(min=0.01), default=DEFAULT_MAX_BUDGET_USD, show_default=True,
-              help="with --billing api: the dollar cap of each claude session (a fix cycle runs one, or two "
-                   "after a failed landing)")
-@click.option("--dry-run", is_flag=True, help="print the packet and the prompt for the current state and run nothing")
-def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, billing, max_budget_usd, dry_run):
-    """Poll BOT until DONE, fixing each stuck verdict through one headless claude session.
+              help="with --fix-billing api: the dollar cap of each fix session (one, or two after a failed landing)")
+@click.option("--dry-run", is_flag=True, help="print the packet, the triage outcome and both prompts for the "
+                                              "current state and run nothing")
+def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, diagnosis_model, diagnosis_billing,
+        diagnosis_budget_usd, daily_api_usd, fix_billing, max_budget_usd, dry_run):
+    """Poll BOT until DONE, handling each stuck verdict in three stages: triage, diagnosis, fix.
 
     Stops with exit 1 when the same stuck signature (kind, step, stop reason) returns right after a fix twice,
-    --max-fixes is reached, or claude gives up.
+    an open roadmap item covers the stall and it comes back, --max-fixes is reached, or a session gives up.
     """
-    if billing == "api" and not dry_run and shutil.which(CLAUDE_CMDS["api"]) is None:
-        die(f"--billing api needs `{CLAUDE_CMDS['api']}` on PATH")
-    live = Live(billing)
+    if not dry_run:
+        for b in {diagnosis_billing, fix_billing}:
+            if b == "api" and shutil.which(CLAUDE_CMDS["api"]) is None:
+                die(f"billing api needs `{CLAUDE_CMDS['api']}` on PATH")
+    live = Live()
     guid = lookup_guid(live, bot)
     if dry_run:
         row = poll_once(live, bot, guid)
         v = Detector(to_level, dwell_min * 60).poll(row, time.time()) or Verdict("none", row.step, row.reason)
         packet = build_packet(live, bot, guid, v, row)
         click.echo(packet)
+        click.echo(triage_line(triage(live, v, packet, load_rules()), packet_quest_ids(packet)))
+        click.echo("\n=== diagnosis prompt ===")
+        click.echo(build_diagnosis_prompt(bot, guid, packet))
+        click.echo("=== fix prompt (the diagnosis is a placeholder) ===")
         click.echo(build_prompt(bot, guid, packet))
         return
     args = dict(to_level=to_level, interval=interval, dwell_min=dwell_min, model=model,
-                permission_mode=permission_mode, max_fixes=max_fixes, billing=billing, max_budget_usd=max_budget_usd)
+                permission_mode=permission_mode, max_fixes=max_fixes, diagnosis_model=diagnosis_model,
+                diagnosis_billing=diagnosis_billing, diagnosis_budget_usd=diagnosis_budget_usd,
+                daily_api_usd=daily_api_usd, fix_billing=fix_billing, max_budget_usd=max_budget_usd)
     try:
         sys.exit(run_loop(live, args, bot, guid))
     except Stop as e:

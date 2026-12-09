@@ -1,0 +1,4 @@
+{
+  "comment": "Restage-only rules, applied by bot-watch without a model call. `rules` is a list of {\"reason\": <regex searched in the bot_stopped reason>, \"restage\": [<restage step>...]}; the first match wins. A restage step is {\"db\": \"characters\"|\"world\", \"sql\": ...}, {\"console\": \".bots ...\"}, {\"wait_online\": true} or {\"sleep\": seconds}; `{bot}` and `{guid}` in a step string are replaced by the bot's name and guid. The bot is resumed after the steps unless a step already did. An empty list sends every stall to the diagnosis.",
+  "rules": []
+}
