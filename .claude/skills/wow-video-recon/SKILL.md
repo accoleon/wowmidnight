@@ -55,6 +55,14 @@ text similarity (>= 0.85 trust, 0.62-0.8 check the text). **alts** are other ids
 among them with evidence (`match.disambiguation` {previous, chosen, reason, scores}; the scoring is the README's
 "Disambiguation"), and a line with no evidence keeps its id. Read the `reason` of every re-pick; `--no-chains` turns it off.
 
+## What a frame shows
+
+For what a frame shows, run `video-recon look` before reading screenshots: it answers presence questions (is X on
+screen) and reads a UI label or bar with `--crop` on that element. Counts, small text without a crop, and terrain,
+colour or position judgements are checked against the frames in look.md, not taken from the model. The default model
+is Qwen2.5-VL 7B; `--model ggml-org/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M` is the cheaper choice for cropped text. The
+model loads for the run only.
+
 ## spec.json and the reviewer workflow
 
 `events[]`: `key` (stable), `t`, `kind` line|stage|gossip|zone|system|npcbox, `speaker`, `broadcast_text_id`, `db_text`,
