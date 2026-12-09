@@ -38,16 +38,6 @@ when knows(360995) and ready(360995) and target_projected_hp_pct <= 40 -> cast 3
 # Reversion on the tank: pre-applied in combat even at full health, refreshed in its last 3 s (any mana).
 when knows(366155) and ready(366155) and in_combat and group_tank and target_aura_remaining(366155) <= 3000 -> cast 366155 group_tank
 
-# Essence Burst 369299 up (the next Echo / Emerald Blossom / Disintegrate is free): spend it first.
-when knows(355913) and ready(355913) and has_aura(369299) and count(party_members, hp_pct <= 90) >= 2 -> cast 355913 lowest_friend
-when knows(364343) and ready(364343) and has_aura(369299) and lowest_friend_hp_pct <= 90 -> cast 364343 lowest_friend
-when knows(364343) and ready(364343) and has_aura(369299) and in_combat and group_tank and not target_aura(364343) -> cast 364343 group_tank
-when knows(356995) and ready(356995) and has_aura(369299) and victim and in_combat and not any(party_members, hp_pct <= 90) -> cast 356995 victim
-
-# Emerald Blossom with 3 Essence when 3+ members are hurt (ahead of Echo, so Echo does not starve it).
-when knows(355913) and ready(355913) and power(19) >= 3 and self_mana_pct >= 25 and count(party_members, hp_pct <= 85) >= 3 -> cast 355913 lowest_friend
-# Echo the tank (2 Essence) ahead of Verdant Embrace / Dream Breath while it is taking damage.
-when knows(364343) and ready(364343) and power(19) >= 2 and in_combat and group_tank and target_hp_pct <= 90 and not target_aura(364343) and (not knows(355913) or count(party_members, hp_pct <= 85) < 3) -> cast 364343 group_tank
 # Dream Breath at rank I (16 s HoT): 2+ members below 85 percent, or the tank below 70 percent; the payload turns the
 # bot to face the injured members (spell_evo_dream_breath).
 when knows(355936) and ready(355936) and in_combat and (self_mana_pct >= 25 or count(party_members, hp_pct <= 60) >= 2) and (count(party_members, hp_pct <= 85) >= 2 or (group_tank and group_tank_max_hp > 0 and (group_tank_hp * 100) / group_tank_max_hp <= 70)) -> cast 355936 empower 1
@@ -60,6 +50,16 @@ when knows(366155) and ready(366155) and self_mana_pct >= 25 -> cast 366155 firs
 # Spiritbloom / Temporal Anomaly (not known at level 22).
 when knows(367226) and ready(367226) and count(party_members, hp_pct <= 65) >= 2 -> cast 367226 lowest_friend
 when knows(373861) and ready(373861) and self_mana_pct >= 25 and count(party_members, hp_pct <= 80) >= 2 -> cast 373861
+# Essence Burst 369299 up (the next Echo / Emerald Blossom / Disintegrate is free): spend it first.
+when knows(355913) and ready(355913) and has_aura(369299) and count(party_members, hp_pct <= 90) >= 2 -> cast 355913 lowest_friend
+when knows(364343) and ready(364343) and has_aura(369299) and lowest_friend_hp_pct <= 90 -> cast 364343 lowest_friend
+when knows(364343) and ready(364343) and has_aura(369299) and in_combat and group_tank and not target_aura(364343) -> cast 364343 group_tank
+when knows(356995) and ready(356995) and has_aura(369299) and victim and in_combat and not any(party_members, hp_pct <= 90) -> cast 356995 victim
+
+# Emerald Blossom with 3 Essence when 3+ members are hurt (ahead of Echo, so Echo does not starve it).
+when knows(355913) and ready(355913) and power(19) >= 3 and self_mana_pct >= 25 and count(party_members, hp_pct <= 85) >= 3 -> cast 355913 lowest_friend
+# Echo the tank (2 Essence) ahead of Verdant Embrace / Dream Breath while it is taking damage.
+when knows(364343) and ready(364343) and power(19) >= 2 and in_combat and group_tank and target_hp_pct <= 90 and not target_aura(364343) and (not knows(355913) or count(party_members, hp_pct <= 85) < 3) -> cast 364343 group_tank
 # Echo on the most hurt member below 75 percent (2 Essence), or at 4+ Essence (near the cap) on anyone below 95 percent.
 when knows(364343) and ready(364343) and power(19) >= 2 and lowest_friend_hp_pct <= 75 -> cast 364343 lowest_friend
 when knows(364343) and ready(364343) and power(19) >= 4 and in_combat and lowest_friend_hp_pct <= 95 -> cast 364343 lowest_friend

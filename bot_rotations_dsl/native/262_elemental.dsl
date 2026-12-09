@@ -30,25 +30,17 @@ when knows(192106) and self_level >= 9 and ready(192106) and in_combat and not o
 when knows(318038) and self_level >= 10 and ready(318038) and in_combat and not own_aura_up(318038) and not weapon_imbued(334294) and not poison_class_up(318038) and not heal_not_needed(318038) and not dot_still_running(318038) -> cast 318038
 # step 5: 462757 Thunderstrike Ward
 when knows(462757) and self_level >= 10 and ready(462757) and in_combat and not own_aura_up(462757) and not weapon_imbued(462757) and not poison_class_up(462757) and not heal_not_needed(462757) and not dot_still_running(462757) -> cast 462757
-# step 6: 114050 Ascendance
-when knows(114050) and self_level >= 50 and ready(114050) and in_combat and not own_aura_up(114050) and not weapon_imbued(114050) and not poison_class_up(114050) and not heal_not_needed(114050) and not dot_still_running(114050) -> cast 114050
-# step 7: 188443 Chain Lightning
-when knows(188443) and self_level >= 24 and ready(188443) and in_combat and not own_aura_up(188443) and not weapon_imbued(188443) and not poison_class_up(188443) and not heal_not_needed(188443) and not dot_still_running(188443) -> cast 188443
-# step 8: 188196 Lightning Bolt
-when knows(188196) and self_level >= 1 and ready(188196) and in_combat and not own_aura_up(188196) and not weapon_imbued(188196) and not poison_class_up(188196) and not heal_not_needed(188196) and not dot_still_running(188196) -> cast 188196
-# step 9: 470411 Flame Shock
-when knows(470411) and self_level >= 10 and ready(470411) and victim and in_combat and not target_aura(188389) -> cast 470411 victim
-# step 10: 191634 Stormkeeper
-when knows(191634) and self_level >= 10 and ready(191634) and in_combat and not own_aura_up(191634) and not weapon_imbued(191634) and not poison_class_up(191634) and not heal_not_needed(191634) and not dot_still_running(191634) -> cast 191634
-# step 11: 51505 Lava Burst
-when knows(51505) and self_level >= 11 and ready(51505) and in_combat and not own_aura_up(51505) and not weapon_imbued(51505) and not poison_class_up(51505) and not heal_not_needed(51505) and not dot_still_running(51505) -> cast 51505
-# step 12: 61882 Earthquake
-when knows(61882) and self_level >= 10 and ready(61882) and in_combat and not own_aura_up(61882) and not weapon_imbued(61882) and not poison_class_up(61882) and not heal_not_needed(61882) and not dot_still_running(61882) -> cast 61882
-# step 13: 462620 Earthquake
-when knows(462620) and self_level >= 10 and ready(462620) and in_combat and not own_aura_up(462620) and not weapon_imbued(462620) and not poison_class_up(462620) and not heal_not_needed(462620) and not dot_still_running(462620) -> cast 462620
-# step 14: 443454 Ancestral Swiftness
-when knows(443454) and self_level >= 10 and ready(443454) and in_combat and not own_aura_up(443454) and not weapon_imbued(443454) and not poison_class_up(443454) and not heal_not_needed(443454) and not dot_still_running(443454) -> cast 443454
-# step 15: 117014 Elemental Blast
-when knows(117014) and self_level >= 10 and ready(117014) and in_combat and not own_aura_up(117014) and not weapon_imbued(117014) and not poison_class_up(117014) and not heal_not_needed(117014) and not dot_still_running(117014) -> cast 117014
-# step 16: 8042 Earth Shock
-when knows(8042) and self_level >= 10 and ready(8042) and in_combat and not own_aura_up(8042) and not weapon_imbued(8042) and not poison_class_up(8042) and not heal_not_needed(8042) and not dot_still_running(8042) -> cast 8042
+# Flame Shock refresh, Stormkeeper, Maelstrom spenders, Lava Burst, then Lightning Bolt;
+# Chain Lightning and Earthquake only on 2+ targets.
+when knows(470411) and ready(470411) and victim and in_combat and target_aura_remaining(188389) <= 5400 -> cast 470411 victim
+when knows(191634) and ready(191634) and in_combat and not own_aura_up(191634) and not weapon_imbued(191634) and not poison_class_up(191634) and not heal_not_needed(191634) and not dot_still_running(191634) -> cast 191634
+when knows(114050) and ready(114050) and in_combat and not own_aura_up(114050) and not weapon_imbued(114050) and not poison_class_up(114050) and not heal_not_needed(114050) and not dot_still_running(114050) -> cast 114050
+when knows(443454) and ready(443454) and in_combat and not own_aura_up(443454) and not weapon_imbued(443454) and not poison_class_up(443454) and not heal_not_needed(443454) and not dot_still_running(443454) -> cast 443454
+when knows(117014) and ready(117014) and in_combat and affordable(117014) -> cast 117014
+when knows(61882) and ready(61882) and in_combat and affordable(61882) and target_enemies_within(8) >= 2 -> cast 61882
+when knows(462620) and ready(462620) and in_combat and affordable(462620) and target_enemies_within(8) >= 2 -> cast 462620
+when knows(8042) and ready(8042) and in_combat and affordable(8042) and target_enemies_within(8) < 2 -> cast 8042
+when knows(51505) and ready(51505) and in_combat -> cast 51505
+when knows(188443) and ready(188443) and in_combat and target_enemies_within(10) >= 2 -> cast 188443
+when knows(462757) and ready(462757) and in_combat and not own_aura_up(462757) and not weapon_imbued(462757) and not poison_class_up(462757) and not heal_not_needed(462757) and not dot_still_running(462757) -> cast 462757
+when knows(188196) and ready(188196) and in_combat -> cast 188196

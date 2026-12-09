@@ -34,27 +34,20 @@ when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_
 when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
 # step 3: 108503 Grimoire of Sacrifice
 when knows(108503) and self_level >= 10 and ready(108503) and in_combat and has_pet and not has_aura(196099) -> cast 108503
-# step 4: 152108 Cataclysm
-when knows(152108) and self_level >= 10 and ready(152108) and in_combat and not own_aura_up(152108) and not weapon_imbued(152108) and not poison_class_up(152108) and not heal_not_needed(152108) and not dot_still_running(152108) -> cast 152108
-# step 5: 172 Corruption (the DoT is the triggered aura 146739)
-when knows(172) and self_level >= 10 and ready(172) and in_combat and target_aura_remaining(146739) <= 4000 -> cast 172
-# step 6: 686 Shadow Bolt
-when knows(686) and self_level >= 1 and ready(686) and in_combat and not own_aura_up(686) and not weapon_imbued(686) and not poison_class_up(686) and not heal_not_needed(686) and not dot_still_running(686) -> cast 686
-# step 7: 1122 Summon Infernal
-when knows(1122) and self_level >= 10 and ready(1122) and in_combat and not own_aura_up(1122) and not weapon_imbued(1122) and not poison_class_up(1122) and not heal_not_needed(1122) and not dot_still_running(1122) -> cast 1122
-# step 8: 442726 Malevolence
-when knows(442726) and self_level >= 10 and ready(442726) and in_combat and not own_aura_up(442726) and not weapon_imbued(442726) and not poison_class_up(442726) and not heal_not_needed(442726) and not dot_still_running(442726) -> cast 442726
-# step 9: 196447 Channel Demonfire
-when knows(196447) and self_level >= 10 and ready(196447) and in_combat and not own_aura_up(196447) and not weapon_imbued(196447) and not poison_class_up(196447) and not heal_not_needed(196447) and not dot_still_running(196447) -> cast 196447
-# step 10: 5740 Rain of Fire
-when knows(5740) and self_level >= 10 and ready(5740) and in_combat and not own_aura_up(5740) and not weapon_imbued(5740) and not poison_class_up(5740) and not heal_not_needed(5740) and not dot_still_running(5740) -> cast 5740
-# step 11: 1214467 Rain of Fire
-when knows(1214467) and self_level >= 10 and ready(1214467) and in_combat and not own_aura_up(1214467) and not weapon_imbued(1214467) and not poison_class_up(1214467) and not heal_not_needed(1214467) and not dot_still_running(1214467) -> cast 1214467
-# step 12: 6353 Soul Fire
-when knows(6353) and self_level >= 10 and ready(6353) and in_combat and not own_aura_up(6353) and not weapon_imbued(6353) and not poison_class_up(6353) and not heal_not_needed(6353) and not dot_still_running(6353) -> cast 6353
-# step 13: 17877 Shadowburn
-when knows(17877) and self_level >= 10 and ready(17877) and in_combat and not own_aura_up(17877) and not weapon_imbued(17877) and not poison_class_up(17877) and not heal_not_needed(17877) and not dot_still_running(17877) -> cast 17877
-# step 14: 17962 Conflagrate
-when knows(17962) and self_level >= 10 and ready(17962) and in_combat and not own_aura_up(17962) and not weapon_imbued(17962) and not poison_class_up(17962) and not heal_not_needed(17962) and not dot_still_running(17962) -> cast 17962
-# step 15: 116858 Chaos Bolt
-when knows(116858) and self_level >= 10 and ready(116858) and in_combat and not own_aura_up(116858) and not weapon_imbued(116858) and not poison_class_up(116858) and not heal_not_needed(116858) and not dot_still_running(116858) -> cast 116858
+# Corruption 172 resolves to Wither 445468, whose DoT aura is 445474 (Corruption's is 146739): the
+# refresh gate reads whichever aura is on the target. Chaos Bolt and Conflagrate spend before the filler;
+# Incinerate is the filler.
+when knows(152108) and ready(152108) and in_combat and not own_aura_up(152108) and not weapon_imbued(152108) and not poison_class_up(152108) and not heal_not_needed(152108) and not dot_still_running(152108) -> cast 152108
+when knows(172) and ready(172) and in_combat and target_aura_remaining(445474) <= 5400 and target_aura_remaining(146739) <= 5400 -> cast 172
+when knows(348) and ready(348) and in_combat and affordable(348) and target_aura_remaining(157736) <= 4500 -> cast 348
+when knows(1122) and ready(1122) and in_combat and not own_aura_up(1122) and not weapon_imbued(1122) and not poison_class_up(1122) and not heal_not_needed(1122) and not dot_still_running(1122) -> cast 1122
+when knows(442726) and ready(442726) and in_combat and not own_aura_up(442726) and not weapon_imbued(442726) and not poison_class_up(442726) and not heal_not_needed(442726) and not dot_still_running(442726) -> cast 442726
+when knows(5740) and ready(5740) and in_combat and affordable(5740) and target_enemies_within(8) >= 3 and not has_aura(5740) -> cast 5740
+when knows(1214467) and ready(1214467) and in_combat and affordable(1214467) and target_enemies_within(8) >= 3 and not has_aura(1214467) -> cast 1214467
+when knows(196447) and ready(196447) and in_combat and not own_aura_up(196447) and not weapon_imbued(196447) and not poison_class_up(196447) and not heal_not_needed(196447) and not dot_still_running(196447) -> cast 196447
+when knows(17962) and ready(17962) and in_combat -> cast 17962
+when knows(116858) and ready(116858) and in_combat and affordable(116858) -> cast 116858
+when knows(17877) and ready(17877) and in_combat and affordable(17877) and target_hp_pct <= 20 -> cast 17877
+when knows(6353) and ready(6353) and in_combat and affordable(6353) -> cast 6353
+when knows(29722) and ready(29722) and in_combat -> cast 29722
+when knows(686) and ready(686) and in_combat and not knows(29722) -> cast 686

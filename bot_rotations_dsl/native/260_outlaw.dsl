@@ -26,25 +26,17 @@ when knows(381637) and self_level >= 10 and ready(381637) and in_combat and not 
 when knows(5761) and self_level >= 54 and ready(5761) and in_combat and not own_aura_up(5761) and not weapon_imbued(5761) and not poison_class_up(5761) and not heal_not_needed(5761) and not dot_still_running(5761) -> cast 5761
 # step 6: 3408 Crippling Poison
 when knows(3408) and self_level >= 10 and ready(3408) and in_combat and not own_aura_up(3408) and not weapon_imbued(3408) and not poison_class_up(3408) and not heal_not_needed(3408) and not dot_still_running(3408) -> cast 3408
-# step 7: 1214909 Roll the Bones
-when knows(1214909) and self_level >= 19 and ready(1214909) and in_combat and not own_aura_up(1214909) and not weapon_imbued(1214909) and not poison_class_up(1214909) and not heal_not_needed(1214909) and not dot_still_running(1214909) -> cast 1214909
-# step 8: 8676 Ambush
-when knows(8676) and self_level >= 7 and ready(8676) and in_combat and not own_aura_up(8676) and not weapon_imbued(8676) and not poison_class_up(8676) and not heal_not_needed(8676) and not dot_still_running(8676) -> cast 8676
-# step 9: 13877 Blade Flurry
-when knows(13877) and self_level >= 13 and ready(13877) and in_combat and not own_aura_up(13877) and not weapon_imbued(13877) and not poison_class_up(13877) and not heal_not_needed(13877) and not dot_still_running(13877) -> cast 13877
-# step 10: 1277933 Preparation
-when knows(1277933) and self_level >= 10 and ready(1277933) and in_combat and not own_aura_up(1277933) and not weapon_imbued(1277933) and not poison_class_up(1277933) and not heal_not_needed(1277933) and not dot_still_running(1277933) -> cast 1277933
-# step 11: 13750 Adrenaline Rush
-when knows(13750) and self_level >= 10 and ready(13750) and in_combat and not own_aura_up(13750) and not weapon_imbued(13750) and not poison_class_up(13750) and not heal_not_needed(13750) and not dot_still_running(13750) -> cast 13750
-# step 12: 271877 Blade Rush
-when knows(271877) and self_level >= 10 and ready(271877) and in_combat and not own_aura_up(271877) and not weapon_imbued(271877) and not poison_class_up(271877) and not heal_not_needed(271877) and not dot_still_running(271877) -> cast 271877
-# step 13: 315341 Between the Eyes
-when knows(315341) and self_level >= 17 and ready(315341) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(315341) and not weapon_imbued(315341) and not poison_class_up(315341) and not heal_not_needed(315341) and not dot_still_running(315341) -> cast 315341
-# step 14: 196819 Eviscerate
-when knows(196819) and self_level >= 10 and ready(196819) and in_combat and power(4) >= max_power(4) - 1 and not own_aura_up(196819) and not weapon_imbued(196819) and not poison_class_up(196819) and not heal_not_needed(196819) and not dot_still_running(196819) -> cast 196819
-# step 15: 51690 Killing Spree
-when knows(51690) and self_level >= 10 and ready(51690) and in_combat and not own_aura_up(51690) and not weapon_imbued(51690) and not poison_class_up(51690) and not heal_not_needed(51690) and not dot_still_running(51690) -> cast 51690
-# step 16: 185763 Pistol Shot
-when knows(185763) and self_level >= 12 and ready(185763) and in_combat and not own_aura_up(185763) and not weapon_imbued(185763) and not poison_class_up(185763) and not heal_not_needed(185763) and not dot_still_running(185763) -> cast 185763
-# step 17: 193315 Sinister Strike
-when knows(193315) and self_level >= 10 and ready(193315) and in_combat and not own_aura_up(193315) and not weapon_imbued(193315) and not poison_class_up(193315) and not heal_not_needed(193315) and not dot_still_running(193315) -> cast 193315
+# Sinister Strike builds; Pistol Shot only on an Opportunity proc (195627); Dispatch (2098) is
+# the finisher beside Between the Eyes; the cooldowns follow SimulationCraft.
+when knows(1214909) and ready(1214909) and in_combat and not own_aura_up(1214909) and not weapon_imbued(1214909) and not poison_class_up(1214909) and not heal_not_needed(1214909) and not dot_still_running(1214909) -> cast 1214909
+when knows(13750) and ready(13750) and in_combat and not own_aura_up(13750) and not weapon_imbued(13750) and not poison_class_up(13750) and not heal_not_needed(13750) and not dot_still_running(13750) -> cast 13750
+when knows(13877) and ready(13877) and in_combat and not has_aura(13877) and target_enemies_within(8) >= 2 -> cast 13877
+when knows(271877) and ready(271877) and in_combat and not own_aura_up(271877) and not weapon_imbued(271877) and not poison_class_up(271877) and not heal_not_needed(271877) and not dot_still_running(271877) -> cast 271877
+when knows(51690) and ready(51690) and in_combat and not own_aura_up(51690) and not weapon_imbued(51690) and not poison_class_up(51690) and not heal_not_needed(51690) and not dot_still_running(51690) -> cast 51690
+when knows(1277933) and ready(1277933) and in_combat and not own_aura_up(1277933) and not weapon_imbued(1277933) and not poison_class_up(1277933) and not heal_not_needed(1277933) and not dot_still_running(1277933) -> cast 1277933
+when knows(8676) and ready(8676) and in_combat and not own_aura_up(8676) and not weapon_imbued(8676) and not poison_class_up(8676) and not heal_not_needed(8676) and not dot_still_running(8676) -> cast 8676
+when knows(315341) and ready(315341) and in_combat and affordable(315341) and power(4) >= max_power(4) - 1 -> cast 315341
+when knows(2098) and ready(2098) and in_combat and affordable(2098) and power(4) >= max_power(4) - 1 -> cast 2098
+when knows(196819) and ready(196819) and in_combat and affordable(196819) and not knows(2098) and power(4) >= max_power(4) - 1 -> cast 196819
+when knows(185763) and ready(185763) and in_combat and affordable(185763) and has_aura(195627) -> cast 185763
+when knows(193315) and ready(193315) and in_combat and affordable(193315) -> cast 193315

@@ -34,21 +34,14 @@ when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_
 when knows(104773) and self_level >= 4 and ready(104773) and in_combat and self_hp_pct <= 35 -> cast 104773 self
 # step 3: 108503 Grimoire of Sacrifice
 when knows(108503) and self_level >= 10 and ready(108503) and in_combat and has_pet and not has_aura(196099) -> cast 108503
-# step 4: 980 Agony
-when knows(980) and self_level >= 10 and ready(980) and in_combat and not own_aura_up(980) and not weapon_imbued(980) and not poison_class_up(980) and not heal_not_needed(980) and not dot_still_running(980) -> cast 980
-# step 5: 27243 Seed of Corruption
-when knows(27243) and self_level >= 10 and ready(27243) and in_combat and not own_aura_up(27243) and not weapon_imbued(27243) and not poison_class_up(27243) and not heal_not_needed(27243) and not dot_still_running(27243) -> cast 27243
-# step 6: 172 Corruption (the DoT is the triggered aura 146739)
-when knows(172) and self_level >= 10 and ready(172) and in_combat and target_aura_remaining(146739) <= 4000 -> cast 172
-# step 7: 1259790 Unstable Affliction
-when knows(1259790) and self_level >= 10 and ready(1259790) and in_combat and not own_aura_up(1259790) and not weapon_imbued(1259790) and not poison_class_up(1259790) and not heal_not_needed(1259790) and not dot_still_running(1259790) -> cast 1259790
-# step 8: 686 Shadow Bolt
-when knows(686) and self_level >= 1 and ready(686) and in_combat and not own_aura_up(686) and not weapon_imbued(686) and not poison_class_up(686) and not heal_not_needed(686) and not dot_still_running(686) -> cast 686
-# step 9: 48181 Haunt
-when knows(48181) and self_level >= 10 and ready(48181) and in_combat and not own_aura_up(48181) and not weapon_imbued(48181) and not poison_class_up(48181) and not heal_not_needed(48181) and not dot_still_running(48181) -> cast 48181
-# step 10: 442726 Malevolence
-when knows(442726) and self_level >= 10 and ready(442726) and in_combat and not own_aura_up(442726) and not weapon_imbued(442726) and not poison_class_up(442726) and not heal_not_needed(442726) and not dot_still_running(442726) -> cast 442726
-# step 11: 1257052 Dark Harvest
-when knows(1257052) and self_level >= 10 and ready(1257052) and in_combat and not own_aura_up(1257052) and not weapon_imbued(1257052) and not poison_class_up(1257052) and not heal_not_needed(1257052) and not dot_still_running(1257052) -> cast 1257052
-# step 12: 205180 Summon Darkglare
-when knows(205180) and self_level >= 10 and ready(205180) and in_combat and not own_aura_up(205180) and not weapon_imbued(205180) and not poison_class_up(205180) and not heal_not_needed(205180) and not dot_still_running(205180) -> cast 205180
+# Agony and Corruption (Wither 445474) refresh from their auras; Unstable Affliction spends
+# Soul Shards on one target; Seed of Corruption only on 3+ targets; Shadow Bolt fills.
+when knows(980) and ready(980) and in_combat and target_aura_remaining(980) <= 5400 -> cast 980
+when knows(172) and ready(172) and in_combat and target_aura_remaining(445474) <= 4000 and target_aura_remaining(146739) <= 4000 -> cast 172
+when knows(1259790) and ready(1259790) and in_combat and affordable(1259790) -> cast 1259790
+when knows(48181) and ready(48181) and in_combat and not own_aura_up(48181) and not weapon_imbued(48181) and not poison_class_up(48181) and not heal_not_needed(48181) and not dot_still_running(48181) -> cast 48181
+when knows(442726) and ready(442726) and in_combat and not own_aura_up(442726) and not weapon_imbued(442726) and not poison_class_up(442726) and not heal_not_needed(442726) and not dot_still_running(442726) -> cast 442726
+when knows(205180) and ready(205180) and in_combat and not own_aura_up(205180) and not weapon_imbued(205180) and not poison_class_up(205180) and not heal_not_needed(205180) and not dot_still_running(205180) -> cast 205180
+when knows(1257052) and ready(1257052) and in_combat and not own_aura_up(1257052) and not weapon_imbued(1257052) and not poison_class_up(1257052) and not heal_not_needed(1257052) and not dot_still_running(1257052) -> cast 1257052
+when knows(27243) and ready(27243) and in_combat and affordable(27243) and target_enemies_within(10) >= 3 and not own_aura_up(27243) -> cast 27243
+when knows(686) and ready(686) and in_combat -> cast 686

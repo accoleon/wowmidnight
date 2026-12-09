@@ -18,6 +18,8 @@ when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self
 when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_hp_pct <= 45 -> cast 109304 self
 # step 2: 288613 Trueshot
 when knows(288613) and self_level >= 10 and ready(288613) and in_combat and not own_aura_up(288613) and not weapon_imbued(288613) and not poison_class_up(288613) and not heal_not_needed(288613) and not dot_still_running(288613) -> cast 288613
+# the Moonlight Chakram override 1264949 while its aura 1264946 is up (Trueshot or Takedown); the Trueshot rule above never matches while 288613 is up.
+when knows(1264949) and ready(1264949) and in_combat and own_aura_up(1264946) -> cast 1264949
 # step 3: 260243 Volley
 when knows(260243) and self_level >= 10 and ready(260243) and in_combat and not own_aura_up(260243) and not weapon_imbued(260243) and not poison_class_up(260243) and not heal_not_needed(260243) and not dot_still_running(260243) -> cast 260243
 # step 4: 212431 Explosive Shot

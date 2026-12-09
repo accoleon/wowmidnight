@@ -29,20 +29,22 @@ when knows(102342) and ready(102342) and in_combat and target_projected_hp_pct <
 when knows(740) and ready(740) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 740
 # Item 1130: Swiftmend first on a member projected at or below 45 percent (instant, the largest single heal at level 22).
 when knows(18562) and ready(18562) and target_projected_hp_pct <= 45 -> cast 18562 party_member
-# Item 1130: Lifebloom kept on the tank - missing or 4.5 s or less left (the refresh window), in combat or once the tank is hurt.
-when knows(33763) and ready(33763) and group_tank and (in_combat or target_hp_pct <= 95) and target_aura_remaining(33763) <= 4500 -> cast 33763 group_tank
-# Item 1130: Rejuvenation kept on the tank - missing or 3.6 s or less left (30 percent of its 12 s).
-when knows(774) and ready(774) and group_tank and (in_combat or target_hp_pct <= 95) and target_aura_remaining(774) <= 3600 -> cast 774 group_tank
+# Lifebloom is refreshed on the tank only while it is hurt (a full-health refresh was 86 percent overheal).
+when knows(33763) and ready(33763) and group_tank and target_hp_pct <= 90 and target_aura_remaining(33763) <= 4500 -> cast 33763 group_tank
+# Rejuvenation on the tank only while it is hurt and mana lasts.
+when knows(774) and ready(774) and group_tank and target_hp_pct <= 90 and self_mana_pct >= 30 and target_aura_remaining(774) <= 3600 -> cast 774 group_tank
+# Wild Growth above every blanket Rejuvenation: 3+ members at 90 percent or less.
+when knows(48438) and ready(48438) and in_combat and self_mana_pct >= 20 and count(party_members, hp_pct <= 90) >= 3 and target_hp_pct <= 90 -> cast 48438 party_member
+# Tranquility when 8+ members are at 60 percent or less.
+when knows(740) and ready(740) and in_combat and count(party_members, hp_pct <= 60) >= 8 -> cast 740
 # Item 1033: pre-Rejuvenation: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
-when knows(774) and ready(774) -> cast 774 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(774))
+when knows(774) and ready(774) and self_mana_pct >= 40 -> cast 774 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(774))
 # Item 1130: Regrowth on a member projected at or below 49 percent, below the HoT upkeep rows.
 when knows(8936) and ready(8936) and target_projected_hp_pct <= 49 -> cast 8936 party_member
-# Item 1130: Wild Growth with two or more members at or below 85 percent.
-when knows(48438) and ready(48438) and count(party_members, hp_pct <= 85) >= 2 and target_hp_pct <= 85 -> cast 48438 party_member
 # Item 1130: Swiftmend on cooldown on a member at or below 75 percent.
 when knows(18562) and ready(18562) and target_hp_pct <= 75 -> cast 18562 party_member
-# Item 1130: Rejuvenation spread to every hurt member that has none.
-when knows(774) and ready(774) and in_combat -> cast 774 first(party_members, hp_pct <= 90 and not has_aura(774))
+# Rejuvenation spread to hurt members, only while mana holds above 40 percent.
+when knows(774) and ready(774) and in_combat and self_mana_pct >= 40 -> cast 774 first(party_members, hp_pct <= 85 and not has_aura(774))
 # Item 1130: Regrowth is the filler on a member projected at or below 85 percent.
 when knows(8936) and ready(8936) and target_hp_pct <= 85 -> cast 8936 party_member
 # step 6: 1126 Mark of the Wild
