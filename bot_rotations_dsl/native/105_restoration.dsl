@@ -29,6 +29,9 @@ when knows(102342) and ready(102342) and in_combat and target_projected_hp_pct <
 when knows(740) and ready(740) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 740
 # Item 1130: Swiftmend first on a member projected at or below 45 percent (instant, the largest single heal at level 22).
 when knows(18562) and ready(18562) and target_projected_hp_pct <= 45 -> cast 18562 party_member
+# With Lifetreading 1217941 (it replaces the Efflorescence button) Efflorescence grows beneath the Lifebloom target, so
+# Lifebloom stays on the tank through the fight.
+when knows(33763) and knows(1217941) and ready(33763) and in_combat and group_tank and target_aura_remaining(33763) <= 4500 -> cast 33763 group_tank
 # Lifebloom is refreshed on the tank only while it is hurt (a full-health refresh was 86 percent overheal).
 when knows(33763) and ready(33763) and group_tank and target_hp_pct <= 90 and target_aura_remaining(33763) <= 4500 -> cast 33763 group_tank
 # Rejuvenation on the tank only while it is hurt and mana lasts.
