@@ -1,0 +1,266 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""progress - what are the Claude Code Agent runs of this repo doing right now.
+
+A plain read of the subagent transcripts (`<config>/projects/<project-dir>/<session>/subagents/agent-<id>.jsonl`
+with its `.meta.json`) plus one read-only `docker ps` per slice. No model call.
+"""
+
+import datetime
+import json
+import re
+import sys
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import click
+from plumbum import local
+from plumbum.commands.processes import CommandNotFound
+
+LA = ZoneInfo("America/Los_Angeles")
+QUIET_S = 10 * 60
+STALE_S = 6 * 3600
+UNITS = r"(hours?|hrs?|h|minutes?|mins?|m)"
+NUM = r"(\d+(?:\.\d+)?)"
+
+
+@dataclass
+class Run:
+    agent_id: str
+    path: str
+    agent_type: str = ""
+    model: str = ""
+    description: str = ""
+    item: int | None = None
+    finished: bool = False
+    state: str = "live"  # live | done | stale
+    started: str = ""
+    last_ts: str = ""
+    mtime: float = 0.0
+    elapsed_s: int = 0
+    budget_s: int | None = None
+    budget_pct: int | None = None
+    idle_s: int = 0
+    quiet: bool = False
+    stale_h: float = 0.0
+    tool_calls: int = 0
+    tail: list[str] = field(default_factory=list)
+    last_text: str = ""
+    final_line: str = ""
+    slice: str = ""
+    container: str = "-"
+
+
+def repo_root() -> Path:
+    """The main checkout: a worktree under <root>/.claude/worktrees/<name> maps to <root>."""
+    here = Path(__file__).resolve().parents[2]
+    return here.parents[2] if here.parent.name == "worktrees" and here.parents[1].name == ".claude" else here
+
+
+def project_prefix(root: Path) -> str:
+    return re.sub(r"[/.]", "-", str(root))
+
+
+def default_configs() -> list[Path]:
+    return [p for p in (Path.home() / ".claude-personal", Path.home() / ".claude-api") if p.is_dir()]
+
+
+def discover(configs: list[Path], prefix: str) -> list[Path]:
+    out = []
+    for cfg in configs:
+        projects = cfg / "projects"
+        if projects.is_dir():
+            for pd in sorted(projects.iterdir()):
+                if pd.is_dir() and pd.name.startswith(prefix):
+                    out += sorted(pd.glob("*/subagents/agent-*.jsonl"))
+    return out
+
+
+def parse_ts(s: str | None) -> datetime.datetime | None:
+    try:
+        return datetime.datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except (ValueError, AttributeError):
+        return None
+
+
+def blocks(rec: dict) -> list[dict]:
+    content = (rec.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return [{"type": "text", "text": content}]
+    return [b for b in content or [] if isinstance(b, dict)]
+
+
+def summarize_call(block: dict) -> str:
+    name, inp = block.get("name", "?"), block.get("input") or {}
+    if name == "Bash":
+        arg = inp.get("command", "")
+    else:
+        arg = inp.get("file_path") or inp.get("path") or inp.get("pattern") or inp.get("description") or ""
+    return f"{name} {' '.join(str(arg).split())[:100]}".rstrip()
+
+
+def parse_budget(prompt: str) -> int | None:
+    """Seconds of the time budget the prompt names, or None."""
+    patterns = [
+        rf"budget\W{{0,12}}{NUM}\s*{UNITS}\b",
+        rf"{NUM}\s*{UNITS}\b\s*(?:wall[- ]?clock|budget)",
+        rf"\b{NUM}\s*(minutes?|mins?|hours?|hrs?)\b",
+    ]
+    for pat in patterns:
+        m = re.search(pat, prompt, re.I)
+        if m:
+            return int(float(m.group(1)) * (3600 if m.group(2).lower().startswith("h") else 60))
+    return None
+
+
+def find_item(*texts: str) -> int | None:
+    for t in texts:
+        m = re.search(r"\bitem\s+#?(\d+)|#(\d+)", t, re.I)
+        if m:
+            return int(m.group(1) or m.group(2))
+    return None
+
+
+def find_slice(prompt: str) -> str:
+    for pat in (r"Slice name:\s*`?([\w.-]+)", r"\b(slice-i\d+\w*)", r"stack\.sh new\s+([\w.-]+)",
+                r"stacks/active/([\w.-]+)"):
+        m = re.search(pat, prompt)
+        if m and len(m.group(1)) > 1:
+            return m.group(1)
+    return ""
+
+
+def container_status(slice_name: str) -> str:
+    if not slice_name:
+        return "-"
+    try:
+        cmd = local["docker"]["ps", "-a", "--filter", f"name=wow-{slice_name}-worldserver", "--format", "{{.Status}}"]
+        out = cmd.run(retcode=None)[1]
+    except CommandNotFound:
+        return "-"
+    return out.strip().splitlines()[0] if out.strip() else "-"
+
+
+def load_run(jsonl: Path, now: datetime.datetime) -> Run:
+    meta_path = jsonl.with_suffix(".meta.json")
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    run = Run(agent_id=jsonl.stem.removeprefix("agent-"), path=str(jsonl), agent_type=meta.get("agentType", ""),
+              model=meta.get("model", ""), description=meta.get("description", ""),
+              finished=bool(meta.get("finished")), mtime=jsonl.stat().st_mtime)
+    prompt, calls, seen, texts = "", [], set(), []
+    first = last = None
+    for line in jsonl.read_text(errors="replace").splitlines():
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        ts = parse_ts(rec.get("timestamp"))
+        if ts:
+            first = first or ts
+            last = ts
+        if rec.get("type") == "user" and not prompt:
+            prompt = "".join(b.get("text", "") for b in blocks(rec) if b.get("type") == "text")
+        elif rec.get("type") == "assistant":
+            for b in blocks(rec):
+                if b.get("type") == "tool_use" and b.get("id") not in seen:
+                    seen.add(b.get("id"))
+                    calls.append(summarize_call(b))
+                elif b.get("type") == "text" and b.get("text", "").strip():
+                    texts.append(b["text"].strip())
+    run.item = find_item(run.description, prompt)
+    run.slice = find_slice(prompt)
+    run.tool_calls = len(calls)
+    run.tail = calls
+    run.budget_s = parse_budget(prompt)
+    lines = [ln.strip() for ln in (texts[-1] if texts else "").splitlines() if ln.strip()]
+    run.last_text = lines[-1][:200] if lines else ""
+    run.final_line = lines[0][:200] if lines else ""
+    first = first or datetime.datetime.fromtimestamp(run.mtime, datetime.UTC)
+    last = last or first
+    run.started, run.last_ts = first.isoformat(), last.isoformat()
+    run.elapsed_s = max(0, int(((last if run.finished else now) - first).total_seconds()))
+    if run.budget_s:
+        run.budget_pct = round(100 * run.elapsed_s / run.budget_s)
+    run.idle_s = max(0, int((now - last).total_seconds()))
+    run.quiet = run.idle_s > QUIET_S
+    age = max(0.0, now.timestamp() - run.mtime)
+    if run.finished:
+        run.state = "done"
+    elif age > STALE_S:
+        run.state, run.stale_h = "stale", round(age / 3600, 1)
+    return run
+
+
+def collect(configs, prefix, now, since_h, show_all, item, tail) -> list[Run]:
+    runs = []
+    for jsonl in discover(configs, prefix):
+        run = load_run(jsonl, now)
+        recent = now.timestamp() - run.mtime <= since_h * 3600
+        if item is not None:
+            if run.item != item or (run.state != "live" and not recent):
+                continue
+        elif run.state != "live" and (not recent or (run.state == "done" and not show_all)):
+            continue
+        run.tail = run.tail[-tail:] if tail else []
+        runs.append(run)
+    runs.sort(key=lambda r: r.started, reverse=True)
+    for run in runs:
+        if run.state == "live":
+            run.container = container_status(run.slice)
+    return runs
+
+
+def fmt_dur(s: int) -> str:
+    h, rem = divmod(s, 3600)
+    return f"{h}h{rem // 60:02d}m" if h else f"{rem // 60}m{rem % 60:02d}s"
+
+
+def render(run: Run) -> str:
+    head = f"item {run.item if run.item is not None else '-'} · {run.agent_type} · {run.model} · {run.description}"
+    tag = {"live": "", "done": "  [done]", "stale": f"  [stale (no write for {run.stale_h:g}h)]"}[run.state]
+    started = datetime.datetime.fromisoformat(run.started).astimezone(LA).strftime("%Y-%m-%d %H:%M %Z")
+    budget = "-" if run.budget_s is None else f"{fmt_dur(run.budget_s)} ({run.budget_pct}% used)"
+    out = [head + tag, f"  started    {started}", f"  elapsed    {fmt_dur(run.elapsed_s)}    budget {budget}"]
+    if run.state == "live":
+        out.append(f"  idle       {fmt_dur(run.idle_s)}" + ("  quiet (idle > 10 min)" if run.quiet else ""))
+    out.append(f"  tool calls {run.tool_calls}")
+    out += [f"    {call}" for call in run.tail]
+    out.append(f"  final      {run.final_line or '-'}" if run.state == "done" else f"  last text  {run.last_text or '-'}")
+    if run.state == "live":
+        out.append(f"  slice      {run.slice or '-'}    container {run.container}")
+    return "\n".join(out)
+
+
+@click.command(context_settings={"help_option_names": ["-h", "--help"]})
+@click.option("--item", type=int, help="Only runs naming item N (finished ones within --since too).")
+@click.option("--all", "show_all", is_flag=True, help="Finished runs within --since too.")
+@click.option("--json", "as_json", is_flag=True, help="Machine-readable output.")
+@click.option("--since", "since_h", type=float, default=24, show_default=True, help="Hours of finished/stale runs.")
+@click.option("--tail", type=click.IntRange(min=0), default=3, show_default=True, help="Recent tool calls shown.")
+@click.option("--config-dir", "config_dirs", multiple=True, type=click.Path(path_type=Path),
+              help="Claude config dir (repeatable); default ~/.claude-personal and ~/.claude-api.")
+@click.option("--project-prefix", "prefix", help="Project dir name prefix; default derived from the repo root.")
+@click.option("--now", "now_s", hidden=True, help="ISO time to use as now (tests).")
+def main(item, show_all, as_json, since_h, tail, config_dirs, prefix, now_s):
+    """Progress of the live Claude Code Agent runs started from this repo."""
+    now = parse_ts(now_s) if now_s else datetime.datetime.now(datetime.UTC)
+    configs = list(config_dirs) or default_configs()
+    runs = collect(configs, prefix or project_prefix(repo_root()), now, since_h, show_all, item, tail)
+    if as_json:
+        click.echo(json.dumps([asdict(r) for r in runs], indent=2))
+    elif runs:
+        click.echo("\n\n".join(render(r) for r in runs))
+    else:
+        click.echo("no live runs")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except OSError as e:
+        print(f"progress: {e}", file=sys.stderr)
+        sys.exit(2)

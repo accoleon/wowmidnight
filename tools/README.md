@@ -18,6 +18,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `log-retention/` | `tools/log-retention/log-retention run` | rotated worldserver logs: gzip after 1 day, delete after 5, 10 GiB cap (`run`/`install`/`status`; an hourly user timer); `prune-logs.sh` dedupes the runtime logs |
 | `mmapbench/` | `tools/mmapbench/mmapbench --help` | benchmark/profiling harness for `mmaps_generator` against its experiment copy |
 | `observe/` | `tools/observe/observe <live|SLICE> snapshot` | read-only stack view: `snapshot` (readiness/binary/bots/migrations, absent evidence is `missing:<why>`), boot-scoped `logs --since-boot` / byte-cursor `--cursor FILE`, plus `console`/`exec`/`db`/`ready` |
+| `progress/` | `tools/progress/progress` | what the live Claude Code Agent runs are doing (item, elapsed vs budget, idle, last tool calls, slice container); no model call |
 | `queue/` | `tools/queue/drain status` | the local merge queue's drainer: `run` lands every queued head under the landing lock, `serve` is the daemon |
 | `quest-prereqs/` | `tools/quest-prereqs/quest-prereqs live --help` | classify bot-ledger quest prerequisite heads and emit breadcrumb SQL |
 | `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: `list`, `search`, `show`, `add`, `done`, `record`, `check`, `dispatch`, `vocab` (the closed enums as data) |
