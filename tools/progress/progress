@@ -197,7 +197,10 @@ def load_run(jsonl: Path, now: datetime.datetime) -> Run:
 
 def collect(configs, prefix, now, since_h, show_all, item, tail) -> list[Run]:
     runs = []
+    horizon = now.timestamp() - max(since_h * 3600, STALE_S)
     for jsonl in discover(configs, prefix):
+        if jsonl.stat().st_mtime < horizon:   # neither live, stale nor recent: never shown, so never parsed
+            continue
         run = load_run(jsonl, now)
         recent = now.timestamp() - run.mtime <= since_h * 3600
         if item is not None:
