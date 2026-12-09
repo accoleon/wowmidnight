@@ -1668,6 +1668,81 @@ def op_sample_report(file, as_json):
         print(f"verdict {start}: {v}")
 
 
+_STAGE_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
+_STAGE_REPLY_RE = re.compile(rb"^Stage save '([^']*)': (\d+) characters, (\d+) lines -> (.+)$", re.M)
+
+
+def _stage_saves_dir(target):
+    import landing_lock                     # tools/lib: the one runtime-root rule
+    return landing_lock.runtime_root() / "stage-saves" / target.name
+
+
+def op_stage_save(target, name, chars, names, wait):
+    """Save characters as a stage file on the target, then copy it under $RUNTIME_ROOT/stage-saves."""
+    if _STAGE_NAME_RE.fullmatch(name) is None:
+        die(f"bad stage file name '{name}': one plain word of letters, digits and ._- (no leading dot)")
+    if "." not in name:
+        name += ".stage"
+    char_list = [c.strip() for c in chars.split(",")]
+    if not all(char_list) or any(re.search(r"\s", c) for c in char_list):
+        die(f"bad character list '{chars}': names separated by commas")
+    line = f"bots stage save {name} {','.join(char_list)}"
+    if names:
+        name_list = [n.strip() for n in names.split(",")]
+        if not all(name_list) or any(re.search(r"\s", n) for n in name_list):
+            die(f"bad --as list '{names}': names separated by commas")
+        line += f" as {','.join(name_list)}"
+    rc, answer = console_capture(target.prefix, line, wait)
+    if rc == 124:
+        die(f"stage-save: console timed out after {wait}s")
+    reply = answer if answer.endswith(b"\n") or not answer else answer + b"\n"
+    if rc != 0 or _STAGE_REPLY_RE.search(answer) is None:
+        _write(reply)
+        _werr(f"observe: stage-save: no `Stage save '{name}':` line in the reply\n".encode())
+        sys.exit(1)
+    src = Path(target.logfile).parent / "stage" / "saved" / name
+    if not src.is_file():
+        _write(reply)
+        _werr(f"observe: stage-save: the server replied but {src} is not there\n".encode())
+        sys.exit(1)
+    dest_dir = _stage_saves_dir(target)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dest = dest_dir / f"{stamp}-{name}"
+    shutil.copyfile(src, dest)
+    shutil.copyfile(src, dest_dir / f"latest-{name}")
+    slice_hint = "<slice>" if target.live else target.name
+    _write(reply + f"saved: {dest}\nnext: ./stack.sh stage {slice_hint} {dest}\n".encode())
+
+
+def _stage_header_chars(path):
+    """The character lines in a saved file's header comment (its leading `#` lines)."""
+    found = []
+    try:
+        with open(path, "rb") as f:
+            for raw in f:
+                if not raw.startswith(b"#"):
+                    break
+                text = raw.decode("utf-8", "replace").lstrip("# ").rstrip()
+                if re.search(r"guid", text, re.I):
+                    found.append(text)
+    except OSError:
+        pass
+    return "; ".join(found) if found else "-"
+
+
+def op_stage_saves(target):
+    d = _stage_saves_dir(target)
+    files = [p for p in d.iterdir() if p.is_file() and not p.name.startswith("latest-")] if d.is_dir() else []
+    if not files:
+        print(f"no stage saves for {target.name} in {d}")
+        return
+    for p in sorted(files, key=lambda p: p.name, reverse=True):
+        st = p.stat()
+        when = datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        print(f"{when}  {p.name}  {st.st_size}  {_stage_header_chars(p)}")
+
+
 def resolve_target(target):
     if target == "live":
         return Target("live", "wowmidnight", "logs/worldserver/Server.log", True)
@@ -1684,8 +1759,8 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console`, `exec` and `wth` are the only mutating ops; `db`, `logs`, `snapshot`, `pool`, `health`,
-    `ready`, `wait` and `check` are read-only.
+    `console`, `exec`, `wth` and `stage-save` are the only mutating ops; `db`, `logs`, `snapshot`, `pool`,
+    `health`, `ready`, `wait`, `check` and `stage-saves` are read-only.
     """
     ctx.obj = resolve_target(target)
 
@@ -1709,7 +1784,33 @@ def console(target, wait, max_bytes, max_lines, line):
     op_console(target.prefix, line, wait, max_bytes, max_lines)
 
 
-@cli.command(name="exec", context_settings={"ignore_unknown_options": True})
+@cli.command(name="stage-save", context_settings={"ignore_unknown_options": True})
+@click.option("--as", "names", default=None, help="comma-separated new bot names, one per character")
+@click.option("--wait", type=click.IntRange(1, 300), default=30, show_default=True,
+              help="bound the remote-console exchange this many seconds")
+@click.argument("file")
+@click.argument("chars")
+@click.pass_obj
+def stage_save(target, names, wait, file, chars):
+    """Save characters as a stage file: `stage-save <file> <char>[,<char>...] [--as <Name>[,...]]`.
+
+    Sends `bots stage save` through the console path, then copies the written file from the target's
+    logs folder to $RUNTIME_ROOT/stage-saves/<target>/<UTC stamp>-<file> (outside git: it can hold player
+    data) and refreshes latest-<file> beside it. Prints the path and the `./stack.sh stage` command.
+    Exit 1 when the reply has no `Stage save '<file>':` line (the reply is printed).
+    """
+    install_stop_handlers()
+    op_stage_save(target, file, chars, names, wait)
+
+
+@cli.command(name="stage-saves")
+@click.pass_obj
+def stage_saves(target):
+    """List the target's saved stage files, newest first: time, file, size, characters in the header."""
+    op_stage_saves(target)
+
+
+@cli.command(name="exec",context_settings={"ignore_unknown_options": True})
 @click.option("--timeout", type=click.IntRange(1, 600), default=30, show_default=True)
 @click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
 @click.option("--max-lines", type=click.IntRange(1), default=500, show_default=True)

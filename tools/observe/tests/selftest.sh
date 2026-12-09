@@ -1038,4 +1038,53 @@ contains "health --json is forwarded" "--target live --json" "$(cat "$DOCKER_LOG
 run_split bad/slice health
 exit_is "health on a bad slice name is exit 2" 2 "$RC"
 
+# ------------------------------------------------------------------ stage-save / stage-saves (item 1633)
+cp "$REAL/tools/lib/landing_lock.py" "$ROOT/tools/lib/landing_lock.py"
+export RUNTIME_ROOT="$TMP/runtime"
+SAVED="$ROOT/stacks/active/testslice/logs/worldserver/stage/saved"
+mkdir -p "$SAVED"
+printf '# stack testslice\n# Andra guid 12 bot_stopped=stuck\nbot Andra\n' >"$SAVED/stuck.stage"
+export SS_REPLY="$TMP/ss-reply"
+fake_docker <<'FAKE'
+#!/usr/bin/env bash
+printf 'ARGS:%s\n' "$*" >>"$DOCKER_LOG"
+cat >"$DOCKER_STDIN" 2>/dev/null || true
+cat "$SS_REPLY"
+FAKE
+: >"$DOCKER_LOG"
+printf "Stage save 'stuck.stage': 1 characters, 3 lines -> /logs/stage/saved/stuck.stage\n" >"$SS_REPLY"
+run_split testslice stage-save stuck Andra --as Bob
+exit_is "stage-save: a clean save exits 0" 0 "$RC"
+contains "stage-save: the reply is printed" "Stage save 'stuck.stage': 1 characters, 3 lines" "$OUT"
+contains "stage-save: .stage is added and the line sent" "WOW_RA_LINE='bots stage save stuck.stage Andra as Bob'" "$(cat "$DOCKER_STDIN")"
+SAVEDIR="$RUNTIME_ROOT/stage-saves/testslice"
+COPY="$(find "$SAVEDIR" -name "2*-stuck.stage" | head -1)"
+check "stage-save: a stamped UTC copy is written" "yes" "$(basename "${COPY:-none}" | grep -qE '^[0-9]{8}T[0-9]{6}Z-stuck\.stage$' && echo yes || echo no)"
+check "stage-save: the copy matches the written file" "yes" "$(cmp -s "$COPY" "$SAVED/stuck.stage" && echo yes || echo no)"
+contains "stage-save: prints the next command" "next: ./stack.sh stage testslice $COPY" "$OUT"
+printf '# stack testslice\n# Andra guid 12\nbot Andra v2\n' >"$SAVED/stuck.stage"
+run_split testslice stage-save stuck Andra
+exit_is "stage-save: a second save exits 0" 0 "$RC"
+contains "stage-save: latest- is refreshed" "v2" "$(cat "$SAVEDIR/latest-stuck.stage")"
+run_split testslice stage-save ../evil Andra
+exit_is "stage-save: a path name is refused" 2 "$RC"
+run_split testslice stage-save .hidden Andra
+exit_is "stage-save: a leading dot is refused" 2 "$RC"
+run_split testslice stage-save 'a b' Andra
+exit_is "stage-save: a name with a space is refused" 2 "$RC"
+: >"$DOCKER_LOG"
+run_split testslice stage-save ../evil Andra
+absent "stage-save: a refused name never reaches the console" "ARGS:" "$(cat "$DOCKER_LOG")"
+printf 'No such character: Zed\n' >"$SS_REPLY"
+run_split testslice stage-save stuck Zed
+exit_is "stage-save: a reply without the Stage save line exits 1" 1 "$RC"
+contains "stage-save: the reply is printed on failure" "No such character: Zed" "$OUT"
+run_split testslice stage-saves
+exit_is "stage-saves: lists" 0 "$RC"
+contains "stage-saves: the file is listed" "-stuck.stage" "$OUT"
+contains "stage-saves: the header characters are shown" "Andra guid 12" "$OUT"
+absent "stage-saves: latest- is not listed" "latest-" "$OUT"
+run_split live stage-saves
+contains "stage-saves: an empty target says so" "no stage saves for live" "$OUT"
+
 finish "observe selftest"
