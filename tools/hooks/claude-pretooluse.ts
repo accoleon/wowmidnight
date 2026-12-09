@@ -48,6 +48,7 @@ export type HookInput = {
 
 export type Decision =
   | { deny: string }
+  | { ask: string }
   | { context: string }
   | undefined;
 
@@ -131,6 +132,12 @@ export function approvalsWriteRefusal(cmd: string): string | undefined {
   return undefined;
 }
 
+/** The reason shown when a wow_slice run is on opus without a "## Trace" section. */
+export const OPUS_SLICE_ASK =
+  'model-guard: this wow_slice run is on opus but its prompt has no "## Trace" section naming the cause to trace. ' +
+  "Sonnet runs the mechanical loop; opus is for tracing a cause. " +
+  'Approve to run on opus anyway, or re-issue with model sonnet or a "## Trace" section.';
+
 /** The run guard for an Agent call: refuse an unattributed wow_* run. */
 export function agentRunDecision(ti: Record<string, unknown>): Decision {
   const type = String(ti.subagent_type ?? "general-purpose");
@@ -141,6 +148,8 @@ export function agentRunDecision(ti: Record<string, unknown>): Decision {
         `run-guard: a ${type} run must name its roadmap item (\`item N\`/\`#N\` in the description); ` +
         `\`tools/roadmap/roadmap add\` mints one.`,
     };
+  if (type === "wow_slice" && /opus/i.test(String(ti.model ?? "")) && !/^##\s*Trace\b/m.test(String(ti.prompt ?? "")))
+    return { ask: OPUS_SLICE_ASK };
   return undefined;
 }
 
@@ -393,7 +402,9 @@ export function render(d: Decision): string {
   const out =
     "deny" in d
       ? { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: d.deny }
-      : { hookEventName: "PreToolUse", additionalContext: d.context };
+      : "ask" in d
+        ? { hookEventName: "PreToolUse", permissionDecision: "ask", permissionDecisionReason: d.ask }
+        : { hookEventName: "PreToolUse", additionalContext: d.context };
   return JSON.stringify({ hookSpecificOutput: out });
 }
 
