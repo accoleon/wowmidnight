@@ -88,9 +88,24 @@ def test_the_file_loads_and_the_summary_counts_and_reports_stale(tmp_path, capsy
     assert "STALE step-path override" in out
 
 
-def test_the_shipped_file_parses():
-    # Item 1231: the Den of Nalorakk blocks moved to dungeon_guides/den-of-nalorakk.guide; no block is left.
-    assert cg.load_step_path_overrides() == []
+def test_uimap_0_stores_no_floor_and_skips_the_floor_check():
+    recs = [kill(7)]
+    zero = [(GUIDE, "7", (7,), 0, 1.0, 1.0, 0, "t"), (GUIDE, "7", (7,), 1, 2.0, 1.0, 0, "t")]
+    assert cg.apply_step_path_overrides(recs, zero, UIMAP)[0] == 1
+    assert [p["loc_uimap"] for p in recs[0]["path_points"]] == [None, None]
+
+
+def test_the_shipped_file_parses_and_carries_the_tomb_of_ulatek_walks():
+    # Item 1219: the Den of Nalorakk blocks moved to dungeon_guides/den-of-nalorakk.guide; the Venomous Abyss
+    # walks of The Coiled Altar (Zul'jan, Hex Lord Malacrass) and Ula'tek are kept here, with no floor.
+    shipped = cg.load_step_path_overrides()
+    blocks = {}
+    for glob_, _text, ids, idx, x, y, ui, _src in shipped:
+        assert glob_ == "Dungeon Guides\\Midnight Raids\\Venomous Abyss" and ui == 0 and y == 0.0
+        blocks.setdefault(ids, []).append((idx, x))
+    assert blocks == {(259447, 257911): [(0, 1071.0), (1, 1112.0)],
+                      (24239, 259854): [(0, 1071.0), (1, 1112.0)],
+                      (268956,): [(0, 1203.0), (1, 1245.0)]}
 
 
 if __name__ == "__main__":

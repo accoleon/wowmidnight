@@ -5315,10 +5315,10 @@ def apply_step_path_overrides(records, overrides, uimap_index=None):
             m = r.get("map_id") or r["instance_map"]
             pts = sorted(pts)
             for _idx, _x, _y, ui in pts:
-                if by_map and ui not in by_map.get(m, ()):
+                if ui and by_map and ui not in by_map.get(m, ()):
                     raise SystemExit(f"step-path-overrides.tsv: UiMap {ui} is not a floor of map {m} "
                                      f"({r['guide']}, kill {r['npc_id']})")
-            r["path_points"] = [{"map_id": m, "x": x, "y": y, "loc_uimap": ui} for _i, x, y, ui in pts]
+            r["path_points"] = [{"map_id": m, "x": x, "y": y, "loc_uimap": ui or None} for _i, x, y, ui in pts]
             used.add(key)
             done += 1
     return done, [k for k in blocks if k not in used]

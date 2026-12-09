@@ -684,7 +684,7 @@ guide). `--sql` writes them to `routes_paths.sql` (`TRUNCATE TABLE bot_guide_ste
 point); `import-routes.sh` imports it only where the table exists and `--check` prints its row count.
 A dungeon step whose walk Zygor has no `path` for takes hand-kept points from `step-path-overrides.tsv`
 (`guide_glob kill_ids idx x y uimap_id source`; world x, y; `uimap_id` is the floor and has to be a floor of the
-instance map). The rows of one (guide, kill ids) pair are a block that replaces the Zygor path points of the
+instance map; `0` stores `loc_uimap` NULL, no floor). The rows of one (guide, kill ids) pair are a block that replaces the Zygor path points of the
 step whose kill row carries one of the ids (a step without a block keeps its compiled path); a block no step
 used prints as `STALE step-path override`, and the summary prints `dungeon step paths replaced by
 step-path-overrides.tsv: N step(s)`. A dungeon

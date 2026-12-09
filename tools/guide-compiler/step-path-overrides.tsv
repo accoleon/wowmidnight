@@ -5,7 +5,8 @@
 #               more than one (the entry a world-DB pass repoints it to, and Zygor's own id)
 #   idx         the point's place in the walk, from 0
 #   x, y        world coordinates on the guide's instance map
-#   uimap_id    the floor (UiMap) the point lies on; it has to be a floor of the instance map
+#   uimap_id    the floor (UiMap) the point lies on; it has to be a floor of the instance map; 0 = no floor
+#               (loc_uimap NULL): the runtime judges the point in 2D on the floor nearest the bot
 #   source      where the point comes from
 # The rows of one (guide_glob, kill_ids) pair are a block: a block replaces the Zygor `path` points of the
 # step it names (`bot_guide_step_path`, one row per point); a step with no block keeps its compiled path.
@@ -13,3 +14,9 @@
 # many steps a block replaced. Add a block only when Zygor has no `path` for the walk and the route is
 # reviewed (every leg FOLLOWABLE under dev-tools/nav-links).
 # A dungeon with a native guide file (dungeon_guides/, item 1231) walks from that file, so it has no block here.
+Dungeon Guides\Midnight Raids\Venomous Abyss	259447,257911	0	1071.0	0.0	0	The Tomb of Ula'tek walk (nav-links --routes FOLLOWABLE)
+Dungeon Guides\Midnight Raids\Venomous Abyss	259447,257911	1	1112.0	0.0	0	The Tomb of Ula'tek walk (nav-links --routes FOLLOWABLE)
+Dungeon Guides\Midnight Raids\Venomous Abyss	24239,259854	0	1071.0	0.0	0	The Tomb of Ula'tek walk (nav-links --routes FOLLOWABLE)
+Dungeon Guides\Midnight Raids\Venomous Abyss	24239,259854	1	1112.0	0.0	0	The Tomb of Ula'tek walk (nav-links --routes FOLLOWABLE)
+Dungeon Guides\Midnight Raids\Venomous Abyss	268956	0	1203.0	0.0	0	The Tomb of Ula'tek walk (nav-links --routes FOLLOWABLE)
+Dungeon Guides\Midnight Raids\Venomous Abyss	268956	1	1245.0	0.0	0	The Tomb of Ula'tek walk (nav-links --routes FOLLOWABLE)
