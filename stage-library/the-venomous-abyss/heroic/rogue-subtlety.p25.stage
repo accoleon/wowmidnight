@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Heroic - Rogue Subtlety, tier p25
+# sample: n 42 characters, item level p25 308.75 / p50 326.5 / p90 335
+# chosen: item level 308, report a:r3pjwXd4KZnyxBHY fight 1
+# one real logged character's whole loadout; no player name is in this file
+
+template rogue_subtlety_p25
+  spec Subtlety
+  talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMMjhZmZGzMbzYGbLzMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
+  gear
+    head=,id=263825,bonus_id=12793/6652/13534/13577
+    neck=,id=251173,bonus_id=12843/13440/6652/13668/12699
+    shoulder=,id=271508,bonus_id=12846/13334/6652/13694/13697/1574
+    back=,id=268253,bonus_id=6652/13662/13334/12849
+    chest=,id=271513,bonus_id=6652/12835/13333/14049/13690/13698/1551
+    wrist=,id=251135,bonus_id=12833/13439/6652/13696/13662/12699
+    hands=,id=271511,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=268256,bonus_id=6652/13696/13662/13334/12846
+    legs=,id=271509,bonus_id=12846/6652/13440/13693/13698/1574
+    feet=,id=159304,bonus_id=12833/13439/42/13662/12699
+    finger1=,id=251148,bonus_id=12843/13440/6652/13668/12699
+    finger2=,id=251136,bonus_id=12841/13440/6652/13668/12699
+    trinket1=,id=281215,bonus_id=6652/13334/12849
+    trinket2=,id=270173,bonus_id=6652/13334/12849
+    main_hand=,id=237837,bonus_id=12214/13667/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
+    off_hand=,id=159136,bonus_id=12833/13439/6652/12701

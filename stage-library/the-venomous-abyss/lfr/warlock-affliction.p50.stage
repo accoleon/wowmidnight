@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Raid Finder - Warlock Affliction, tier p50
+# sample: n 35 characters, item level p25 297.5 / p50 312 / p90 327.2
+# chosen: item level 312, report dKXQCVMFxL7bNrgf fight 5
+# one real logged character's whole loadout; no player name is in this file
+
+template warlock_affliction_p50
+  spec Affliction
+  talents CkQAAAAAAAAAAAAAAAAAAAAAAYMzMzImZsxMGDAAwMzysYmZZmBAGbbDMgBMDLBG2GAAAmBAAwMzYmZmZbwMMzMzMGmZmZAADYA
+  gear
+    head=,id=271546,bonus_id=13692/6652/13695/13698/12846,enchant_id=7959
+    neck=,id=277886,bonus_id=6652/13668/12844
+    shoulder=,id=277790,bonus_id=6652/13662/12830
+    back=,id=155981,bonus_id=8902/7756/13662/12699/41/12846
+    chest=,id=271549,bonus_id=6652/12838/13690/13698/1561
+    shirt=,id=16059
+    tabard=,id=45585
+    wrist=,id=275498,bonus_id=6652/13696/13662/12846
+    hands=,id=271547,bonus_id=6652/13691/13697/12838
+    waist=,id=155932,bonus_id=7756/13696/13662/12838
+    legs=,id=271545,bonus_id=40/13693/13698/12846,enchant_id=7937
+    feet=,id=268218,bonus_id=6652/13662/13333/12838,enchant_id=8019
+    finger1=,id=275528,bonus_id=6652/13668/12838,enchant_id=7967
+    finger2=,id=275526,bonus_id=6652/13668/12838,enchant_id=7967
+    trinket1=,id=274493,bonus_id=6652/12846
+    trinket2=,id=251785,bonus_id=6652/12838
+    main_hand=,id=244179,bonus_id=12214/13667/12497/13751/14001/12685/8960/8791/13835
+    off_hand=,id=272275,bonus_id=6652/12838

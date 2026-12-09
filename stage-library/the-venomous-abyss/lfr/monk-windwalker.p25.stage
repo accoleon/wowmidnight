@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Monk Windwalker, tier p25
+# sample: n 69 characters, item level p25 292 / p50 313 / p90 330
+# chosen: item level 292, report hYyfZT9FbncrP64H fight 18
+# one real logged character's whole loadout; no player name is in this file
+
+template monk_windwalker_p25
+  spec Windwalker
+  talents C0QAAAAAAAAAAAAAAAAAAAAAAYGmBMDbzM2mZGAAAAAAAAAAAYZYEmxGGwMGmZmBzyYmhZZmAAWmxyMzMzMzMAA2AgZZWamZmNAAmZAglZGwAG
+  gear
+    head=,id=271519,bonus_id=13332/13692/6652/13695/13698/12830
+    neck=,id=277886,bonus_id=12841/6652/13668
+    shoulder=,id=257000,bonus_id=12820/6652/13663
+    back=,id=268248,bonus_id=6652/13662/13332/12833
+    chest=,id=281236,bonus_id=6652/13662/13332/12833/14049
+    tabard=,id=64884
+    wrist=,id=251135,bonus_id=13438/6652/13696/13663/12698/12822
+    hands=,id=280033,bonus_id=12833/6652/13662
+    waist=,id=268227,bonus_id=43/13696/13662/13332/12835
+    legs=,id=271518,bonus_id=12835/13333/13693/6652/13698
+    feet=,id=268261,bonus_id=6652/13662/13332/12833
+    finger1=,id=251136,bonus_id=13438/41/13668/12699/12830
+    finger2=,id=281029,bonus_id=6652/13668/13332/12833
+    trinket1=,id=273796,bonus_id=12820/13438/41/12698
+    trinket2=,id=270164,bonus_id=6652/13333/12835
+    main_hand=,id=268215,bonus_id=40/13332/13846/12830

@@ -1,0 +1,4084 @@
+{
+ "code": "FixtureReport01",
+ "fight": 5,
+ "fights": {
+  "reportData": {
+   "report": {
+    "fights": [
+     {
+      "difficulty": 1,
+      "encounterID": 3470,
+      "id": 5,
+      "kill": true,
+      "name": "Nek'zali the Soulcoiler",
+      "size": 25
+     }
+    ]
+   }
+  }
+ },
+ "player_details": {
+  "reportData": {
+   "report": {
+    "playerDetails": {
+     "data": {
+      "playerDetails": {
+       "dps": [
+        {
+         "combatantInfo": {
+          "gear": [
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8960,
+             12384,
+             8790,
+             13836,
+             13696
+            ],
+            "id": 244579,
+            "itemLevel": 331,
+            "permanentEnchant": 8017,
+            "permanentEnchantName": "Enchant Helm - Empowered Rune of Avoidance",
+            "quality": 4,
+            "slot": 0
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13333,
+             13987,
+             12838
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_red.jpg",
+              "id": 240908,
+              "itemLevel": 295
+             },
+             {
+              "icon": "inv_12_profession_jewelcrafting_epic_gem_cut_green.jpg",
+              "id": 240983,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268265,
+            "itemLevel": 308,
+            "quality": 4,
+            "slot": 1
+           },
+           {
+            "bonusIDs": [
+             12846,
+             6652,
+             13440,
+             13694,
+             13697,
+             1574
+            ],
+            "id": 271499,
+            "itemLevel": 321,
+            "permanentEnchant": 8001,
+            "permanentEnchantName": "Enchant Shoulders - Amirdrassil's Grace",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 2
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 3
+           },
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13846,
+             13690,
+             13698,
+             12854
+            ],
+            "id": 271504,
+            "itemLevel": 334,
+            "permanentEnchant": 7987,
+            "permanentEnchantName": "Enchant Chest - Mark of the Worldsoul",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 4
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8791,
+             13836,
+             13696
+            ],
+            "id": 244581,
+            "itemLevel": 331,
+            "quality": 4,
+            "slot": 5
+           },
+           {
+            "bonusIDs": [
+             12846,
+             6652,
+             13440,
+             13693,
+             13698,
+             1574
+            ],
+            "id": 271500,
+            "itemLevel": 321,
+            "permanentEnchant": 7935,
+            "permanentEnchantName": "+41 Intellect & +115 Stamina",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 6
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13662,
+             13334,
+             12854
+            ],
+            "id": 268258,
+            "itemLevel": 334,
+            "permanentEnchant": 7963,
+            "permanentEnchantName": "Enchant Boots - Lynx's Dexterity",
+            "quality": 4,
+            "slot": 7
+           },
+           {
+            "bonusIDs": [
+             6652,
+             12854,
+             13440,
+             13695,
+             1587
+            ],
+            "id": 271497,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 8
+           },
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13691,
+             13697,
+             12854
+            ],
+            "id": 271502,
+            "itemLevel": 334,
+            "permanentEnchant": 8730,
+            "permanentEnchantName": "Ancient Hash'ey Battle Art: Eye of the Lynx",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 9
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13668,
+             12699,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_red.jpg",
+              "id": 240908,
+              "itemLevel": 295
+             }
+            ],
+            "id": 251136,
+            "itemLevel": 321,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 3,
+            "slot": 10
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13334,
+             12854
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_red.jpg",
+              "id": 240908,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268266,
+            "itemLevel": 334,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 4,
+            "slot": 11
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12854
+            ],
+            "id": 270164,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 12
+           },
+           {
+            "bonusIDs": [
+             41,
+             13334,
+             12854
+            ],
+            "id": 270167,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 13
+           },
+           {
+            "bonusIDs": [
+             12846,
+             6652,
+             13440,
+             1574
+            ],
+            "id": 271496,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 14
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14004,
+             13771,
+             8960,
+             8791,
+             13836
+            ],
+            "id": 245770,
+            "itemLevel": 331,
+            "permanentEnchant": 8039,
+            "permanentEnchantName": "Enchant Weapon - Acuity of the Ren'dorei",
+            "quality": 4,
+            "slot": 15
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 16
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 17
+           }
+          ],
+          "specIDs": [
+           1467
+          ],
+          "talentTree": [
+           {
+            "id": 115578,
+            "nodeID": 93272,
+            "rank": 1
+           },
+           {
+            "id": 115580,
+            "nodeID": 93274,
+            "rank": 2
+           },
+           {
+            "id": 115581,
+            "nodeID": 93275,
+            "rank": 1
+           },
+           {
+            "id": 115586,
+            "nodeID": 93279,
+            "rank": 1
+           },
+           {
+            "id": 115592,
+            "nodeID": 93284,
+            "rank": 1
+           },
+           {
+            "id": 115593,
+            "nodeID": 93285,
+            "rank": 1
+           },
+           {
+            "id": 115597,
+            "nodeID": 93289,
+            "rank": 1
+           },
+           {
+            "id": 115609,
+            "nodeID": 93300,
+            "rank": 1
+           },
+           {
+            "id": 115611,
+            "nodeID": 93302,
+            "rank": 2
+           },
+           {
+            "id": 115613,
+            "nodeID": 93304,
+            "rank": 1
+           },
+           {
+            "id": 115615,
+            "nodeID": 93306,
+            "rank": 1
+           },
+           {
+            "id": 115617,
+            "nodeID": 93308,
+            "rank": 1
+           },
+           {
+            "id": 115618,
+            "nodeID": 93309,
+            "rank": 1
+           },
+           {
+            "id": 115619,
+            "nodeID": 93310,
+            "rank": 2
+           },
+           {
+            "id": 115620,
+            "nodeID": 93311,
+            "rank": 1
+           },
+           {
+            "id": 115623,
+            "nodeID": 93313,
+            "rank": 1
+           },
+           {
+            "id": 115624,
+            "nodeID": 93314,
+            "rank": 1
+           },
+           {
+            "id": 115626,
+            "nodeID": 93315,
+            "rank": 1
+           },
+           {
+            "id": 115627,
+            "nodeID": 93316,
+            "rank": 1
+           },
+           {
+            "id": 115629,
+            "nodeID": 93318,
+            "rank": 1
+           },
+           {
+            "id": 115631,
+            "nodeID": 93319,
+            "rank": 1
+           },
+           {
+            "id": 115632,
+            "nodeID": 93320,
+            "rank": 1
+           },
+           {
+            "id": 115633,
+            "nodeID": 93321,
+            "rank": 1
+           },
+           {
+            "id": 115634,
+            "nodeID": 93322,
+            "rank": 1
+           },
+           {
+            "id": 115635,
+            "nodeID": 93323,
+            "rank": 1
+           },
+           {
+            "id": 115636,
+            "nodeID": 93324,
+            "rank": 1
+           },
+           {
+            "id": 115637,
+            "nodeID": 93325,
+            "rank": 1
+           },
+           {
+            "id": 115638,
+            "nodeID": 93326,
+            "rank": 1
+           },
+           {
+            "id": 115639,
+            "nodeID": 93327,
+            "rank": 1
+           },
+           {
+            "id": 115640,
+            "nodeID": 93328,
+            "rank": 1
+           },
+           {
+            "id": 115641,
+            "nodeID": 93329,
+            "rank": 2
+           },
+           {
+            "id": 115642,
+            "nodeID": 93330,
+            "rank": 1
+           },
+           {
+            "id": 115643,
+            "nodeID": 93331,
+            "rank": 1
+           },
+           {
+            "id": 115645,
+            "nodeID": 93332,
+            "rank": 1
+           },
+           {
+            "id": 115646,
+            "nodeID": 93333,
+            "rank": 1
+           },
+           {
+            "id": 115647,
+            "nodeID": 93334,
+            "rank": 1
+           },
+           {
+            "id": 115655,
+            "nodeID": 93341,
+            "rank": 1
+           },
+           {
+            "id": 115657,
+            "nodeID": 93343,
+            "rank": 1
+           },
+           {
+            "id": 115658,
+            "nodeID": 93344,
+            "rank": 1
+           },
+           {
+            "id": 115660,
+            "nodeID": 93345,
+            "rank": 1
+           },
+           {
+            "id": 115661,
+            "nodeID": 93346,
+            "rank": 1
+           },
+           {
+            "id": 115663,
+            "nodeID": 93348,
+            "rank": 1
+           },
+           {
+            "id": 115664,
+            "nodeID": 93349,
+            "rank": 2
+           },
+           {
+            "id": 115665,
+            "nodeID": 93350,
+            "rank": 1
+           },
+           {
+            "id": 115666,
+            "nodeID": 93351,
+            "rank": 1
+           },
+           {
+            "id": 115667,
+            "nodeID": 93352,
+            "rank": 1
+           },
+           {
+            "id": 115668,
+            "nodeID": 93353,
+            "rank": 1
+           },
+           {
+            "id": 115669,
+            "nodeID": 93354,
+            "rank": 1
+           },
+           {
+            "id": 115670,
+            "nodeID": 93355,
+            "rank": 2
+           },
+           {
+            "id": 115683,
+            "nodeID": 93366,
+            "rank": 1
+           },
+           {
+            "id": 116103,
+            "nodeID": 93715,
+            "rank": 1
+           },
+           {
+            "id": 117518,
+            "nodeID": 94921,
+            "rank": 1
+           },
+           {
+            "id": 117530,
+            "nodeID": 94933,
+            "rank": 1
+           },
+           {
+            "id": 117531,
+            "nodeID": 94934,
+            "rank": 1
+           },
+           {
+            "id": 117533,
+            "nodeID": 94936,
+            "rank": 1
+           },
+           {
+            "id": 117538,
+            "nodeID": 94941,
+            "rank": 1
+           },
+           {
+            "id": 117541,
+            "nodeID": 94944,
+            "rank": 1
+           },
+           {
+            "id": 117549,
+            "nodeID": 94952,
+            "rank": 1
+           },
+           {
+            "id": 117550,
+            "nodeID": 94953,
+            "rank": 1
+           },
+           {
+            "id": 120123,
+            "nodeID": 94943,
+            "rank": 1
+           },
+           {
+            "id": 120124,
+            "nodeID": 94928,
+            "rank": 1
+           },
+           {
+            "id": 123333,
+            "nodeID": 99827,
+            "rank": 1
+           },
+           {
+            "id": 128216,
+            "nodeID": 103843,
+            "rank": 1
+           },
+           {
+            "id": 136051,
+            "nodeID": 109793,
+            "rank": 1
+           },
+           {
+            "id": 136052,
+            "nodeID": 109794,
+            "rank": 1
+           },
+           {
+            "id": 136053,
+            "nodeID": 109795,
+            "rank": 1
+           },
+           {
+            "id": 136559,
+            "nodeID": 110064,
+            "rank": 1
+           },
+           {
+            "id": 137010,
+            "nodeID": 110414,
+            "rank": 1
+           },
+           {
+            "id": 115596,
+            "nodeID": 93288,
+            "rank": 1
+           },
+           {
+            "id": 115587,
+            "nodeID": 93280,
+            "rank": 1
+           },
+           {
+            "id": 115588,
+            "nodeID": 93281,
+            "rank": 2
+           },
+           {
+            "id": 115603,
+            "nodeID": 93295,
+            "rank": 2
+           },
+           {
+            "id": 115616,
+            "nodeID": 93307,
+            "rank": 1
+           },
+           {
+            "id": 115654,
+            "nodeID": 93340,
+            "rank": 1
+           },
+           {
+            "id": 115614,
+            "nodeID": 93305,
+            "rank": 1
+           },
+           {
+            "id": 117536,
+            "nodeID": 94939,
+            "rank": 1
+           },
+           {
+            "id": 115621,
+            "nodeID": 93312,
+            "rank": 1
+           }
+          ]
+         },
+         "guid": 153522566,
+         "icon": "Evoker-Devastation",
+         "id": 104,
+         "maxItemLevel": 328,
+         "minItemLevel": 328,
+         "name": "Player1",
+         "region": "US",
+         "server": "Fixture",
+         "specs": [
+          {
+           "count": 1,
+           "spec": "Devastation"
+          }
+         ],
+         "type": "Evoker"
+        },
+        {
+         "combatantInfo": {
+          "gear": [
+           {
+            "bonusIDs": [
+             13696,
+             13692,
+             13698,
+             12846
+            ],
+            "id": 271465,
+            "itemLevel": 321,
+            "permanentEnchant": 8017,
+            "permanentEnchantName": "Enchant Helm - Empowered Rune of Avoidance",
+            "quality": 4,
+            "setID": 2062,
+            "slot": 0
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13668,
+             12699,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_epic_gem_cut_green.jpg",
+              "id": 240983,
+              "itemLevel": 295
+             }
+            ],
+            "id": 273781,
+            "itemLevel": 321,
+            "quality": 3,
+            "slot": 1
+           },
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             12849,
+             13694,
+             13697,
+             1571
+            ],
+            "id": 271463,
+            "itemLevel": 318,
+            "permanentEnchant": 8001,
+            "permanentEnchantName": "Enchant Shoulders - Amirdrassil's Grace",
+            "quality": 4,
+            "setID": 2062,
+            "slot": 2
+           },
+           {
+            "id": 268274,
+            "itemLevel": 1,
+            "quality": 2,
+            "slot": 3
+           },
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13690,
+             13698,
+             12850
+            ],
+            "id": 271468,
+            "itemLevel": 321,
+            "permanentEnchant": 7987,
+            "permanentEnchantName": "Enchant Chest - Mark of the Worldsoul",
+            "quality": 4,
+            "setID": 2062,
+            "slot": 4
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13696,
+             13662,
+             13334,
+             12850
+            ],
+            "id": 268244,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 5
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13662,
+             12699,
+             12846
+            ],
+            "id": 273776,
+            "itemLevel": 321,
+            "permanentEnchant": 8159,
+            "permanentEnchantName": "+41 Agility/Strength & +115 Stamina",
+            "quality": 3,
+            "slot": 6
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13662,
+             13334,
+             12850
+            ],
+            "id": 268260,
+            "itemLevel": 321,
+            "permanentEnchant": 7963,
+            "permanentEnchantName": "Enchant Boots - Lynx's Dexterity",
+            "quality": 4,
+            "slot": 7
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13695,
+             13662,
+             12699,
+             12844
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 251133,
+            "itemLevel": 315,
+            "quality": 3,
+            "slot": 8
+           },
+           {
+            "bonusIDs": [
+             13334,
+             13691,
+             6652,
+             13697,
+             12846
+            ],
+            "id": 271466,
+            "itemLevel": 321,
+            "quality": 4,
+            "setID": 2062,
+            "slot": 9
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             8960,
+             12497,
+             13751,
+             14001,
+             13836
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 251513,
+            "itemLevel": 331,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 4,
+            "slot": 10
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13334,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_nature_green.jpg",
+              "id": 240888,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268249,
+            "itemLevel": 321,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 4,
+            "slot": 11
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12846
+            ],
+            "id": 270163,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 12
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12846
+            ],
+            "id": 270164,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 13
+           },
+           {
+            "bonusIDs": [
+             13440,
+             41,
+             13662,
+             12699,
+             12846
+            ],
+            "id": 251132,
+            "itemLevel": 321,
+            "quality": 3,
+            "slot": 14
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14004,
+             8791,
+             13836
+            ],
+            "id": 237846,
+            "itemLevel": 331,
+            "permanentEnchant": 8689,
+            "permanentEnchantName": "Rite of the Hash'ey",
+            "quality": 4,
+            "slot": 15,
+            "temporaryEnchant": 8052,
+            "temporaryEnchantName": "Thalassian Phoenix Oil"
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 16
+           },
+           {
+            "id": 69210,
+            "itemLevel": 1,
+            "quality": 4,
+            "slot": 17
+           }
+          ],
+          "specIDs": [
+           70
+          ],
+          "talentTree": [
+           {
+            "id": 102476,
+            "nodeID": 81507,
+            "rank": 1
+           },
+           {
+            "id": 102493,
+            "nodeID": 81523,
+            "rank": 1
+           },
+           {
+            "id": 102497,
+            "nodeID": 81525,
+            "rank": 1
+           },
+           {
+            "id": 102498,
+            "nodeID": 81526,
+            "rank": 1
+           },
+           {
+            "id": 102499,
+            "nodeID": 81527,
+            "rank": 1
+           },
+           {
+            "id": 102504,
+            "nodeID": 81532,
+            "rank": 1
+           },
+           {
+            "id": 102505,
+            "nodeID": 81533,
+            "rank": 1
+           },
+           {
+            "id": 102506,
+            "nodeID": 81534,
+            "rank": 1
+           },
+           {
+            "id": 102515,
+            "nodeID": 81541,
+            "rank": 1
+           },
+           {
+            "id": 102516,
+            "nodeID": 81542,
+            "rank": 1
+           },
+           {
+            "id": 102518,
+            "nodeID": 81543,
+            "rank": 1
+           },
+           {
+            "id": 102519,
+            "nodeID": 81544,
+            "rank": 1
+           },
+           {
+            "id": 102521,
+            "nodeID": 81545,
+            "rank": 1
+           },
+           {
+            "id": 102583,
+            "nodeID": 81597,
+            "rank": 1
+           },
+           {
+            "id": 102584,
+            "nodeID": 81598,
+            "rank": 1
+           },
+           {
+            "id": 102592,
+            "nodeID": 81605,
+            "rank": 1
+           },
+           {
+            "id": 102595,
+            "nodeID": 81607,
+            "rank": 1
+           },
+           {
+            "id": 102596,
+            "nodeID": 81608,
+            "rank": 1
+           },
+           {
+            "id": 102597,
+            "nodeID": 81609,
+            "rank": 1
+           },
+           {
+            "id": 102602,
+            "nodeID": 81614,
+            "rank": 1
+           },
+           {
+            "id": 102603,
+            "nodeID": 81615,
+            "rank": 1
+           },
+           {
+            "id": 102604,
+            "nodeID": 81616,
+            "rank": 1
+           },
+           {
+            "id": 102612,
+            "nodeID": 81621,
+            "rank": 2
+           },
+           {
+            "id": 102622,
+            "nodeID": 81630,
+            "rank": 2
+           },
+           {
+            "id": 102625,
+            "nodeID": 81632,
+            "rank": 1
+           },
+           {
+            "id": 114824,
+            "nodeID": 92686,
+            "rank": 1
+           },
+           {
+            "id": 114828,
+            "nodeID": 81521,
+            "rank": 1
+           },
+           {
+            "id": 114830,
+            "nodeID": 92689,
+            "rank": 1
+           },
+           {
+            "id": 115022,
+            "nodeID": 92838,
+            "rank": 1
+           },
+           {
+            "id": 115024,
+            "nodeID": 92839,
+            "rank": 1
+           },
+           {
+            "id": 115034,
+            "nodeID": 93009,
+            "rank": 2
+           },
+           {
+            "id": 115043,
+            "nodeID": 92854,
+            "rank": 1
+           },
+           {
+            "id": 115165,
+            "nodeID": 92952,
+            "rank": 2
+           },
+           {
+            "id": 115435,
+            "nodeID": 109373,
+            "rank": 1
+           },
+           {
+            "id": 115438,
+            "nodeID": 109371,
+            "rank": 1
+           },
+           {
+            "id": 115439,
+            "nodeID": 93160,
+            "rank": 2
+           },
+           {
+            "id": 115443,
+            "nodeID": 93164,
+            "rank": 2
+           },
+           {
+            "id": 115452,
+            "nodeID": 109372,
+            "rank": 1
+           },
+           {
+            "id": 115453,
+            "nodeID": 93173,
+            "rank": 1
+           },
+           {
+            "id": 115454,
+            "nodeID": 93174,
+            "rank": 1
+           },
+           {
+            "id": 115467,
+            "nodeID": 93181,
+            "rank": 1
+           },
+           {
+            "id": 115475,
+            "nodeID": 81512,
+            "rank": 1
+           },
+           {
+            "id": 115481,
+            "nodeID": 93189,
+            "rank": 1
+           },
+           {
+            "id": 117810,
+            "nodeID": 95177,
+            "rank": 1
+           },
+           {
+            "id": 117811,
+            "nodeID": 95178,
+            "rank": 1
+           },
+           {
+            "id": 117812,
+            "nodeID": 95179,
+            "rank": 1
+           },
+           {
+            "id": 117815,
+            "nodeID": 95182,
+            "rank": 1
+           },
+           {
+            "id": 117816,
+            "nodeID": 95183,
+            "rank": 1
+           },
+           {
+            "id": 117818,
+            "nodeID": 95184,
+            "rank": 1
+           },
+           {
+            "id": 117819,
+            "nodeID": 95185,
+            "rank": 1
+           },
+           {
+            "id": 117822,
+            "nodeID": 95186,
+            "rank": 1
+           },
+           {
+            "id": 117823,
+            "nodeID": 95187,
+            "rank": 1
+           },
+           {
+            "id": 117858,
+            "nodeID": 95181,
+            "rank": 1
+           },
+           {
+            "id": 123357,
+            "nodeID": 99837,
+            "rank": 1
+           },
+           {
+            "id": 128241,
+            "nodeID": 103851,
+            "rank": 2
+           },
+           {
+            "id": 128243,
+            "nodeID": 81618,
+            "rank": 1
+           },
+           {
+            "id": 128251,
+            "nodeID": 81631,
+            "rank": 1
+           },
+           {
+            "id": 128257,
+            "nodeID": 103861,
+            "rank": 1
+           },
+           {
+            "id": 128259,
+            "nodeID": 103863,
+            "rank": 1
+           },
+           {
+            "id": 128260,
+            "nodeID": 103864,
+            "rank": 1
+           },
+           {
+            "id": 128263,
+            "nodeID": 103867,
+            "rank": 1
+           },
+           {
+            "id": 135564,
+            "nodeID": 109368,
+            "rank": 1
+           },
+           {
+            "id": 135565,
+            "nodeID": 109369,
+            "rank": 1
+           },
+           {
+            "id": 136003,
+            "nodeID": 109745,
+            "rank": 1
+           },
+           {
+            "id": 136004,
+            "nodeID": 109746,
+            "rank": 1
+           },
+           {
+            "id": 136005,
+            "nodeID": 109747,
+            "rank": 1
+           },
+           {
+            "id": 136127,
+            "nodeID": 109867,
+            "rank": 1
+           },
+           {
+            "id": 136487,
+            "nodeID": 109999,
+            "rank": 1
+           },
+           {
+            "id": 136503,
+            "nodeID": 110012,
+            "rank": 1
+           },
+           {
+            "id": 136594,
+            "nodeID": 110093,
+            "rank": 1
+           },
+           {
+            "id": 136809,
+            "nodeID": 109374,
+            "rank": 1
+           },
+           {
+            "id": 137023,
+            "nodeID": 110419,
+            "rank": 1
+           },
+           {
+            "id": 137024,
+            "nodeID": 110419,
+            "rank": 2
+           },
+           {
+            "id": 137025,
+            "nodeID": 110419,
+            "rank": 1
+           },
+           {
+            "id": 102590,
+            "nodeID": 81603,
+            "rank": 1
+           },
+           {
+            "id": 102587,
+            "nodeID": 81600,
+            "rank": 1
+           },
+           {
+            "id": 117813,
+            "nodeID": 95180,
+            "rank": 1
+           },
+           {
+            "id": 133481,
+            "nodeID": 81510,
+            "rank": 1
+           }
+          ]
+         },
+         "guid": 200274684,
+         "icon": "Paladin-Retribution",
+         "id": 111,
+         "maxItemLevel": 322,
+         "minItemLevel": 322,
+         "name": "Player2",
+         "region": "US",
+         "server": "Fixture",
+         "specs": [
+          {
+           "count": 1,
+           "spec": "Retribution"
+          }
+         ],
+         "type": "Paladin"
+        },
+        {
+         "combatantInfo": {
+          "gear": [
+           {
+            "bonusIDs": [
+             6652,
+             13696,
+             13440,
+             13692,
+             13698,
+             12846
+            ],
+            "id": 271537,
+            "itemLevel": 321,
+            "permanentEnchant": 8017,
+            "permanentEnchantName": "Enchant Helm - Empowered Rune of Avoidance",
+            "quality": 4,
+            "setID": 2056,
+            "slot": 0
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_purple.jpg",
+              "id": 240896,
+              "itemLevel": 295
+             }
+            ],
+            "id": 272229,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 1
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13440,
+             13694,
+             13697,
+             12846
+            ],
+            "id": 271535,
+            "itemLevel": 321,
+            "permanentEnchant": 8001,
+            "permanentEnchantName": "Enchant Shoulders - Amirdrassil's Grace",
+            "quality": 4,
+            "setID": 2056,
+            "slot": 2
+           },
+           {
+            "id": 89195,
+            "itemLevel": 1,
+            "quality": 4,
+            "slot": 3
+           },
+           {
+            "bonusIDs": [
+             12846,
+             13334,
+             6652,
+             13690,
+             13698,
+             1574
+            ],
+            "id": 271540,
+            "itemLevel": 321,
+            "permanentEnchant": 7987,
+            "permanentEnchantName": "Enchant Chest - Mark of the Worldsoul",
+            "quality": 4,
+            "setID": 2056,
+            "slot": 4
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13696,
+             13662,
+             12699,
+             12852
+            ],
+            "id": 159317,
+            "itemLevel": 328,
+            "quality": 3,
+            "slot": 5
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8960,
+             12384,
+             8791,
+             13835
+            ],
+            "id": 244574,
+            "itemLevel": 318,
+            "quality": 4,
+            "slot": 6
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13440,
+             12845
+            ],
+            "id": 271539,
+            "itemLevel": 318,
+            "permanentEnchant": 7993,
+            "permanentEnchantName": "Enchant Boots - Shaladrassil's Roots",
+            "quality": 4,
+            "slot": 7
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13696,
+             13662,
+             13334,
+             12845
+            ],
+            "id": 268240,
+            "itemLevel": 318,
+            "quality": 4,
+            "slot": 8
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13691,
+             13697,
+             12846
+            ],
+            "id": 271538,
+            "itemLevel": 321,
+            "quality": 4,
+            "setID": 2056,
+            "slot": 9
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13668,
+             12699,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_purple.jpg",
+              "id": 240896,
+              "itemLevel": 295
+             }
+            ],
+            "id": 158366,
+            "itemLevel": 321,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 3,
+            "slot": 10
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_purple.jpg",
+              "id": 240896,
+              "itemLevel": 295
+             }
+            ],
+            "id": 277897,
+            "itemLevel": 321,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 4,
+            "slot": 11
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12850
+            ],
+            "id": 270168,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 12
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             12699,
+             12846
+            ],
+            "id": 193757,
+            "itemLevel": 321,
+            "quality": 3,
+            "slot": 13
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13440,
+             12844
+            ],
+            "id": 271532,
+            "itemLevel": 315,
+            "quality": 4,
+            "slot": 14
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             12701,
+             12854
+            ],
+            "id": 273780,
+            "itemLevel": 334,
+            "permanentEnchant": 8689,
+            "permanentEnchantName": "Rite of the Hash'ey",
+            "quality": 3,
+            "slot": 15,
+            "temporaryEnchant": 8052,
+            "temporaryEnchantName": "Thalassian Phoenix Oil"
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12853
+            ],
+            "id": 268201,
+            "itemLevel": 331,
+            "permanentEnchant": 8689,
+            "permanentEnchantName": "Rite of the Hash'ey",
+            "quality": 4,
+            "slot": 16,
+            "temporaryEnchant": 8052,
+            "temporaryEnchantName": "Thalassian Phoenix Oil"
+           },
+           {
+            "id": 69210,
+            "itemLevel": 1,
+            "quality": 4,
+            "slot": 17
+           }
+          ],
+          "specIDs": [
+           1480
+          ],
+          "talentTree": [
+           {
+            "id": 112838,
+            "nodeID": 90928,
+            "rank": 1
+           },
+           {
+            "id": 112839,
+            "nodeID": 90929,
+            "rank": 1
+           },
+           {
+            "id": 112841,
+            "nodeID": 90931,
+            "rank": 1
+           },
+           {
+            "id": 112844,
+            "nodeID": 90933,
+            "rank": 1
+           },
+           {
+            "id": 112845,
+            "nodeID": 90934,
+            "rank": 1
+           },
+           {
+            "id": 112846,
+            "nodeID": 90935,
+            "rank": 2
+           },
+           {
+            "id": 112847,
+            "nodeID": 90936,
+            "rank": 2
+           },
+           {
+            "id": 112848,
+            "nodeID": 90937,
+            "rank": 1
+           },
+           {
+            "id": 112849,
+            "nodeID": 90938,
+            "rank": 1
+           },
+           {
+            "id": 112851,
+            "nodeID": 90940,
+            "rank": 1
+           },
+           {
+            "id": 112852,
+            "nodeID": 90941,
+            "rank": 1
+           },
+           {
+            "id": 112853,
+            "nodeID": 90942,
+            "rank": 1
+           },
+           {
+            "id": 112859,
+            "nodeID": 90946,
+            "rank": 1
+           },
+           {
+            "id": 112862,
+            "nodeID": 90949,
+            "rank": 2
+           },
+           {
+            "id": 112863,
+            "nodeID": 90950,
+            "rank": 1
+           },
+           {
+            "id": 112918,
+            "nodeID": 91000,
+            "rank": 2
+           },
+           {
+            "id": 112919,
+            "nodeID": 91001,
+            "rank": 1
+           },
+           {
+            "id": 112921,
+            "nodeID": 91002,
+            "rank": 1
+           },
+           {
+            "id": 112925,
+            "nodeID": 91005,
+            "rank": 1
+           },
+           {
+            "id": 112926,
+            "nodeID": 91006,
+            "rank": 1
+           },
+           {
+            "id": 112927,
+            "nodeID": 91007,
+            "rank": 1
+           },
+           {
+            "id": 117755,
+            "nodeID": 90997,
+            "rank": 1
+           },
+           {
+            "id": 117758,
+            "nodeID": 95149,
+            "rank": 1
+           },
+           {
+            "id": 117759,
+            "nodeID": 95150,
+            "rank": 1
+           },
+           {
+            "id": 117762,
+            "nodeID": 95152,
+            "rank": 1
+           },
+           {
+            "id": 117767,
+            "nodeID": 95154,
+            "rank": 1
+           },
+           {
+            "id": 132278,
+            "nodeID": 107336,
+            "rank": 1
+           },
+           {
+            "id": 132280,
+            "nodeID": 107338,
+            "rank": 2
+           },
+           {
+            "id": 132281,
+            "nodeID": 107339,
+            "rank": 1
+           },
+           {
+            "id": 132282,
+            "nodeID": 107340,
+            "rank": 1
+           },
+           {
+            "id": 132283,
+            "nodeID": 107341,
+            "rank": 1
+           },
+           {
+            "id": 132284,
+            "nodeID": 107342,
+            "rank": 1
+           },
+           {
+            "id": 132285,
+            "nodeID": 107343,
+            "rank": 1
+           },
+           {
+            "id": 132286,
+            "nodeID": 107344,
+            "rank": 1
+           },
+           {
+            "id": 132287,
+            "nodeID": 107345,
+            "rank": 1
+           },
+           {
+            "id": 132288,
+            "nodeID": 107346,
+            "rank": 1
+           },
+           {
+            "id": 132289,
+            "nodeID": 107347,
+            "rank": 1
+           },
+           {
+            "id": 133106,
+            "nodeID": 107770,
+            "rank": 1
+           },
+           {
+            "id": 133107,
+            "nodeID": 107771,
+            "rank": 1
+           },
+           {
+            "id": 133110,
+            "nodeID": 107774,
+            "rank": 1
+           },
+           {
+            "id": 133111,
+            "nodeID": 107775,
+            "rank": 1
+           },
+           {
+            "id": 133370,
+            "nodeID": 107999,
+            "rank": 1
+           },
+           {
+            "id": 133511,
+            "nodeID": 108122,
+            "rank": 1
+           },
+           {
+            "id": 133512,
+            "nodeID": 108123,
+            "rank": 1
+           },
+           {
+            "id": 133538,
+            "nodeID": 108143,
+            "rank": 2
+           },
+           {
+            "id": 134149,
+            "nodeID": 108628,
+            "rank": 2
+           },
+           {
+            "id": 134251,
+            "nodeID": 108704,
+            "rank": 1
+           },
+           {
+            "id": 134279,
+            "nodeID": 108726,
+            "rank": 1
+           },
+           {
+            "id": 134280,
+            "nodeID": 108727,
+            "rank": 1
+           },
+           {
+            "id": 134330,
+            "nodeID": 108144,
+            "rank": 1
+           },
+           {
+            "id": 135659,
+            "nodeID": 109448,
+            "rank": 1
+           },
+           {
+            "id": 135660,
+            "nodeID": 109442,
+            "rank": 1
+           },
+           {
+            "id": 135661,
+            "nodeID": 109443,
+            "rank": 1
+           },
+           {
+            "id": 135662,
+            "nodeID": 109444,
+            "rank": 1
+           },
+           {
+            "id": 135663,
+            "nodeID": 109445,
+            "rank": 1
+           },
+           {
+            "id": 135664,
+            "nodeID": 109446,
+            "rank": 1
+           },
+           {
+            "id": 135665,
+            "nodeID": 109447,
+            "rank": 1
+           },
+           {
+            "id": 135669,
+            "nodeID": 109451,
+            "rank": 1
+           },
+           {
+            "id": 135670,
+            "nodeID": 109452,
+            "rank": 1
+           },
+           {
+            "id": 135671,
+            "nodeID": 109453,
+            "rank": 1
+           },
+           {
+            "id": 135672,
+            "nodeID": 109454,
+            "rank": 1
+           },
+           {
+            "id": 135673,
+            "nodeID": 109455,
+            "rank": 1
+           },
+           {
+            "id": 135736,
+            "nodeID": 109503,
+            "rank": 1
+           },
+           {
+            "id": 136131,
+            "nodeID": 109871,
+            "rank": 2
+           },
+           {
+            "id": 136501,
+            "nodeID": 110011,
+            "rank": 1
+           },
+           {
+            "id": 136502,
+            "nodeID": 90927,
+            "rank": 1
+           },
+           {
+            "id": 136691,
+            "nodeID": 110166,
+            "rank": 1
+           },
+           {
+            "id": 136693,
+            "nodeID": 110168,
+            "rank": 1
+           },
+           {
+            "id": 136697,
+            "nodeID": 110172,
+            "rank": 1
+           },
+           {
+            "id": 136810,
+            "nodeID": 109450,
+            "rank": 1
+           },
+           {
+            "id": 137014,
+            "nodeID": 110416,
+            "rank": 1
+           },
+           {
+            "id": 137015,
+            "nodeID": 110416,
+            "rank": 2
+           },
+           {
+            "id": 137016,
+            "nodeID": 110416,
+            "rank": 1
+           },
+           {
+            "id": 135667,
+            "nodeID": 109449,
+            "rank": 1
+           },
+           {
+            "id": 134272,
+            "nodeID": 108723,
+            "rank": 1
+           }
+          ]
+         },
+         "guid": 238047927,
+         "icon": "DemonHunter-Devourer",
+         "id": 108,
+         "maxItemLevel": 321,
+         "minItemLevel": 321,
+         "name": "Player6",
+         "region": "US",
+         "server": "Fixture",
+         "specs": [
+          {
+           "count": 1,
+           "spec": "Devourer"
+          }
+         ],
+         "type": "DemonHunter"
+        }
+       ],
+       "healers": [
+        {
+         "combatantInfo": {
+          "gear": [
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13846,
+             13696,
+             13692,
+             13698,
+             12854
+            ],
+            "id": 271555,
+            "itemLevel": 334,
+            "permanentEnchant": 7961,
+            "permanentEnchantName": "Enchant Helm - Empowered Hex of Leeching",
+            "quality": 4,
+            "setID": 2063,
+            "slot": 0
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13334,
+             13987,
+             12854
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_epic_gem_cut_green.jpg",
+              "id": 240983,
+              "itemLevel": 295
+             },
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268265,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 1
+           },
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13694,
+             13697,
+             12846
+            ],
+            "id": 271553,
+            "itemLevel": 321,
+            "permanentEnchant": 8031,
+            "permanentEnchantName": "Enchant Shoulders - Silvermoon's Mending",
+            "quality": 4,
+            "setID": 2063,
+            "slot": 2
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 3
+           },
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13690,
+             13698,
+             12846
+            ],
+            "id": 271558,
+            "itemLevel": 321,
+            "permanentEnchant": 7987,
+            "permanentEnchantName": "Enchant Chest - Mark of the Worldsoul",
+            "quality": 4,
+            "setID": 2063,
+            "slot": 4
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13696,
+             13662,
+             13334,
+             12850
+            ],
+            "id": 268232,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 5
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13440,
+             13693,
+             13698,
+             12846
+            ],
+            "id": 271554,
+            "itemLevel": 321,
+            "permanentEnchant": 7937,
+            "permanentEnchantName": "+41 Intellect & +4% Mana",
+            "quality": 4,
+            "setID": 2063,
+            "slot": 6
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13662,
+             13334,
+             12854
+            ],
+            "id": 268218,
+            "itemLevel": 334,
+            "permanentEnchant": 7993,
+            "permanentEnchantName": "Enchant Boots - Shaladrassil's Roots",
+            "quality": 4,
+            "slot": 7
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8960,
+             12384,
+             8790,
+             13836,
+             13696
+            ],
+            "id": 239648,
+            "itemLevel": 331,
+            "quality": 4,
+            "slot": 8
+           },
+           {
+            "bonusIDs": [
+             13691,
+             13697,
+             12846
+            ],
+            "id": 271556,
+            "itemLevel": 321,
+            "quality": 4,
+            "setID": 2063,
+            "slot": 9
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_frost_red.jpg",
+              "id": 240910,
+              "itemLevel": 295
+             }
+            ],
+            "id": 272148,
+            "itemLevel": 321,
+            "permanentEnchant": 7997,
+            "permanentEnchantName": "Enchant Ring - Nature's Fury",
+            "quality": 4,
+            "slot": 10
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13668,
+             12699,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 273792,
+            "itemLevel": 321,
+            "permanentEnchant": 8025,
+            "permanentEnchantName": "Enchant Ring - Silvermoon's Alacrity",
+            "quality": 3,
+            "slot": 11
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12854
+            ],
+            "id": 270162,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 12
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12846
+            ],
+            "id": 270167,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 13
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13662,
+             13334,
+             12854
+            ],
+            "id": 268253,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 14
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             12854
+            ],
+            "id": 271092,
+            "itemLevel": 334,
+            "permanentEnchant": 7983,
+            "permanentEnchantName": "Enchant Weapon - Berserker's Rage",
+            "quality": 4,
+            "slot": 15,
+            "temporaryEnchant": 8052,
+            "temporaryEnchantName": "Thalassian Phoenix Oil"
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             13771,
+             8960,
+             8793,
+             13836
+            ],
+            "id": 245769,
+            "itemLevel": 331,
+            "quality": 4,
+            "slot": 16
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 17
+           }
+          ],
+          "specIDs": [
+           257
+          ],
+          "talentTree": [
+           {
+            "id": 103676,
+            "nodeID": 103901,
+            "rank": 1
+           },
+           {
+            "id": 103677,
+            "nodeID": 109009,
+            "rank": 1
+           },
+           {
+            "id": 103733,
+            "nodeID": 103900,
+            "rank": 1
+           },
+           {
+            "id": 103743,
+            "nodeID": 82610,
+            "rank": 1
+           },
+           {
+            "id": 103745,
+            "nodeID": 82612,
+            "rank": 1
+           },
+           {
+            "id": 103747,
+            "nodeID": 82613,
+            "rank": 1
+           },
+           {
+            "id": 103748,
+            "nodeID": 82614,
+            "rank": 1
+           },
+           {
+            "id": 103750,
+            "nodeID": 82616,
+            "rank": 1
+           },
+           {
+            "id": 103751,
+            "nodeID": 82617,
+            "rank": 1
+           },
+           {
+            "id": 103752,
+            "nodeID": 82618,
+            "rank": 1
+           },
+           {
+            "id": 103754,
+            "nodeID": 82620,
+            "rank": 1
+           },
+           {
+            "id": 103755,
+            "nodeID": 82621,
+            "rank": 1
+           },
+           {
+            "id": 103756,
+            "nodeID": 82622,
+            "rank": 1
+           },
+           {
+            "id": 103762,
+            "nodeID": 82627,
+            "rank": 1
+           },
+           {
+            "id": 103765,
+            "nodeID": 82630,
+            "rank": 1
+           },
+           {
+            "id": 103766,
+            "nodeID": 82631,
+            "rank": 1
+           },
+           {
+            "id": 103773,
+            "nodeID": 82636,
+            "rank": 1
+           },
+           {
+            "id": 103774,
+            "nodeID": 82637,
+            "rank": 1
+           },
+           {
+            "id": 103775,
+            "nodeID": 82638,
+            "rank": 1
+           },
+           {
+            "id": 103776,
+            "nodeID": 82639,
+            "rank": 1
+           },
+           {
+            "id": 103779,
+            "nodeID": 82641,
+            "rank": 1
+           },
+           {
+            "id": 103780,
+            "nodeID": 82642,
+            "rank": 1
+           },
+           {
+            "id": 103818,
+            "nodeID": 82672,
+            "rank": 1
+           },
+           {
+            "id": 103821,
+            "nodeID": 82675,
+            "rank": 1
+           },
+           {
+            "id": 103823,
+            "nodeID": 82677,
+            "rank": 1
+           },
+           {
+            "id": 103825,
+            "nodeID": 82678,
+            "rank": 1
+           },
+           {
+            "id": 103833,
+            "nodeID": 82684,
+            "rank": 2
+           },
+           {
+            "id": 103834,
+            "nodeID": 82556,
+            "rank": 1
+           },
+           {
+            "id": 103835,
+            "nodeID": 82685,
+            "rank": 1
+           },
+           {
+            "id": 103836,
+            "nodeID": 82686,
+            "rank": 2
+           },
+           {
+            "id": 103837,
+            "nodeID": 82687,
+            "rank": 1
+           },
+           {
+            "id": 103840,
+            "nodeID": 82690,
+            "rank": 1
+           },
+           {
+            "id": 103841,
+            "nodeID": 109006,
+            "rank": 1
+           },
+           {
+            "id": 103846,
+            "nodeID": 82696,
+            "rank": 1
+           },
+           {
+            "id": 103847,
+            "nodeID": 82697,
+            "rank": 2
+           },
+           {
+            "id": 103852,
+            "nodeID": 82702,
+            "rank": 1
+           },
+           {
+            "id": 103853,
+            "nodeID": 82703,
+            "rank": 1
+           },
+           {
+            "id": 103867,
+            "nodeID": 82715,
+            "rank": 1
+           },
+           {
+            "id": 103868,
+            "nodeID": 82716,
+            "rank": 1
+           },
+           {
+            "id": 115884,
+            "nodeID": 82676,
+            "rank": 1
+           },
+           {
+            "id": 117276,
+            "nodeID": 94673,
+            "rank": 1
+           },
+           {
+            "id": 117277,
+            "nodeID": 94674,
+            "rank": 1
+           },
+           {
+            "id": 117282,
+            "nodeID": 94679,
+            "rank": 1
+           },
+           {
+            "id": 117290,
+            "nodeID": 94687,
+            "rank": 1
+           },
+           {
+            "id": 117292,
+            "nodeID": 94689,
+            "rank": 1
+           },
+           {
+            "id": 117293,
+            "nodeID": 94690,
+            "rank": 1
+           },
+           {
+            "id": 117294,
+            "nodeID": 94691,
+            "rank": 1
+           },
+           {
+            "id": 117301,
+            "nodeID": 94698,
+            "rank": 1
+           },
+           {
+            "id": 117303,
+            "nodeID": 94700,
+            "rank": 1
+           },
+           {
+            "id": 117278,
+            "nodeID": 94675,
+            "rank": 1
+           },
+           {
+            "id": 123292,
+            "nodeID": 99802,
+            "rank": 1
+           },
+           {
+            "id": 128331,
+            "nodeID": 103914,
+            "rank": 2
+           },
+           {
+            "id": 128333,
+            "nodeID": 103916,
+            "rank": 1
+           },
+           {
+            "id": 128612,
+            "nodeID": 104097,
+            "rank": 1
+           },
+           {
+            "id": 134283,
+            "nodeID": 108730,
+            "rank": 1
+           },
+           {
+            "id": 134284,
+            "nodeID": 108731,
+            "rank": 1
+           },
+           {
+            "id": 134844,
+            "nodeID": 109010,
+            "rank": 2
+           },
+           {
+            "id": 134846,
+            "nodeID": 109012,
+            "rank": 1
+           },
+           {
+            "id": 134849,
+            "nodeID": 109015,
+            "rank": 1
+           },
+           {
+            "id": 134859,
+            "nodeID": 109020,
+            "rank": 1
+           },
+           {
+            "id": 134860,
+            "nodeID": 109021,
+            "rank": 1
+           },
+           {
+            "id": 136039,
+            "nodeID": 109781,
+            "rank": 1
+           },
+           {
+            "id": 136040,
+            "nodeID": 109782,
+            "rank": 1
+           },
+           {
+            "id": 136041,
+            "nodeID": 109783,
+            "rank": 1
+           },
+           {
+            "id": 136157,
+            "nodeID": 109890,
+            "rank": 1
+           },
+           {
+            "id": 136993,
+            "nodeID": 110409,
+            "rank": 1
+           },
+           {
+            "id": 136994,
+            "nodeID": 110409,
+            "rank": 2
+           },
+           {
+            "id": 136995,
+            "nodeID": 110409,
+            "rank": 1
+           },
+           {
+            "id": 103869,
+            "nodeID": 82717,
+            "rank": 1
+           },
+           {
+            "id": 117286,
+            "nodeID": 94683,
+            "rank": 1
+           },
+           {
+            "id": 103870,
+            "nodeID": 82718,
+            "rank": 1
+           },
+           {
+            "id": 103735,
+            "nodeID": 82604,
+            "rank": 1
+           },
+           {
+            "id": 103744,
+            "nodeID": 82611,
+            "rank": 2
+           },
+           {
+            "id": 103770,
+            "nodeID": 82634,
+            "rank": 1
+           },
+           {
+            "id": 103771,
+            "nodeID": 82635,
+            "rank": 1
+           },
+           {
+            "id": 103819,
+            "nodeID": 82673,
+            "rank": 1
+           },
+           {
+            "id": 103855,
+            "nodeID": 82705,
+            "rank": 1
+           },
+           {
+            "id": 134852,
+            "nodeID": 109019,
+            "rank": 1
+           }
+          ]
+         },
+         "guid": 249541149,
+         "icon": "Priest-Holy",
+         "id": 3,
+         "maxItemLevel": 327,
+         "minItemLevel": 327,
+         "name": "Player3",
+         "region": "US",
+         "server": "Fixture",
+         "specs": [
+          {
+           "count": 1,
+           "spec": "Holy"
+          }
+         ],
+         "type": "Priest"
+        },
+        {
+         "combatantInfo": {
+          "gear": [
+           {
+            "bonusIDs": [
+             13334,
+             6652,
+             13696,
+             13847,
+             13692,
+             13698,
+             13695,
+             12854
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 271528,
+            "itemLevel": 334,
+            "permanentEnchant": 7961,
+            "permanentEnchantName": "Enchant Helm - Empowered Hex of Leeching",
+            "quality": 4,
+            "setID": 2057,
+            "slot": 0
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13334,
+             12846
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_epic_gem_cut_green.jpg",
+              "id": 240983,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268251,
+            "itemLevel": 321,
+            "quality": 4,
+            "slot": 1
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8793,
+             13836
+            ],
+            "id": 244572,
+            "itemLevel": 331,
+            "permanentEnchant": 8031,
+            "permanentEnchantName": "Enchant Shoulders - Silvermoon's Mending",
+            "quality": 4,
+            "slot": 2
+           },
+           {
+            "id": 151116,
+            "itemLevel": 1,
+            "quality": 3,
+            "slot": 3
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13335,
+             13690,
+             13698,
+             12854
+            ],
+            "id": 271531,
+            "itemLevel": 334,
+            "permanentEnchant": 7987,
+            "permanentEnchantName": "Enchant Chest - Mark of the Worldsoul",
+            "quality": 4,
+            "setID": 2057,
+            "slot": 4
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8793,
+             13836,
+             13696
+            ],
+            "id": 244573,
+            "itemLevel": 331,
+            "quality": 4,
+            "slot": 5
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13440,
+             13693,
+             13698,
+             12846
+            ],
+            "id": 271527,
+            "itemLevel": 321,
+            "permanentEnchant": 7937,
+            "permanentEnchantName": "+41 Intellect & +4% Mana",
+            "quality": 4,
+            "setID": 2057,
+            "slot": 6
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13662,
+             13335,
+             12854
+            ],
+            "id": 268247,
+            "itemLevel": 334,
+            "permanentEnchant": 7993,
+            "permanentEnchantName": "Enchant Boots - Shaladrassil's Roots",
+            "quality": 4,
+            "slot": 7
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             8960,
+             12384,
+             8793,
+             13836,
+             13696
+            ],
+            "id": 244576,
+            "itemLevel": 331,
+            "quality": 4,
+            "slot": 8
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13440,
+             13691,
+             13697,
+             12846
+            ],
+            "id": 271529,
+            "itemLevel": 321,
+            "quality": 4,
+            "setID": 2057,
+            "slot": 9
+           },
+           {
+            "bonusIDs": [
+             42,
+             13668,
+             12851
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 252258,
+            "itemLevel": 324,
+            "permanentEnchant": 8025,
+            "permanentEnchantName": "Enchant Ring - Silvermoon's Alacrity",
+            "quality": 3,
+            "slot": 10
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13334,
+             12854
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_void_green.jpg",
+              "id": 240892,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268266,
+            "itemLevel": 334,
+            "permanentEnchant": 8025,
+            "permanentEnchantName": "Enchant Ring - Silvermoon's Alacrity",
+            "quality": 4,
+            "slot": 11
+           },
+           {
+            "bonusIDs": [
+             40,
+             13335,
+             12854
+            ],
+            "id": 270162,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 12
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13335,
+             12854
+            ],
+            "id": 270164,
+            "itemLevel": 334,
+            "quality": 4,
+            "slot": 13
+           },
+           {
+            "bonusIDs": [
+             13440,
+             6652,
+             13662,
+             12699,
+             12846
+            ],
+            "id": 251190,
+            "itemLevel": 321,
+            "quality": 3,
+            "slot": 14
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13334,
+             13696,
+             12854
+            ],
+            "id": 271092,
+            "itemLevel": 334,
+            "permanentEnchant": 8039,
+            "permanentEnchantName": "Enchant Weapon - Acuity of the Ren'dorei",
+            "quality": 4,
+            "slot": 15,
+            "temporaryEnchant": 8052,
+            "temporaryEnchantName": "Thalassian Phoenix Oil"
+           },
+           {
+            "bonusIDs": [
+             12214,
+             13667,
+             12497,
+             13751,
+             14001,
+             12693,
+             8960,
+             8793,
+             13836
+            ],
+            "id": 245769,
+            "itemLevel": 331,
+            "quality": 4,
+            "slot": 16
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 17
+           }
+          ],
+          "specIDs": [
+           105
+          ],
+          "talentTree": [
+           {
+            "id": 103096,
+            "nodeID": 82045,
+            "rank": 1
+           },
+           {
+            "id": 103098,
+            "nodeID": 82047,
+            "rank": 1
+           },
+           {
+            "id": 103100,
+            "nodeID": 82049,
+            "rank": 1
+           },
+           {
+            "id": 103101,
+            "nodeID": 82050,
+            "rank": 1
+           },
+           {
+            "id": 103103,
+            "nodeID": 82051,
+            "rank": 1
+           },
+           {
+            "id": 103105,
+            "nodeID": 82052,
+            "rank": 1
+           },
+           {
+            "id": 103106,
+            "nodeID": 82053,
+            "rank": 1
+           },
+           {
+            "id": 103108,
+            "nodeID": 82054,
+            "rank": 1
+           },
+           {
+            "id": 103109,
+            "nodeID": 82055,
+            "rank": 1
+           },
+           {
+            "id": 103111,
+            "nodeID": 82057,
+            "rank": 1
+           },
+           {
+            "id": 103112,
+            "nodeID": 82058,
+            "rank": 1
+           },
+           {
+            "id": 103113,
+            "nodeID": 82059,
+            "rank": 1
+           },
+           {
+            "id": 103114,
+            "nodeID": 82060,
+            "rank": 1
+           },
+           {
+            "id": 103118,
+            "nodeID": 82063,
+            "rank": 1
+           },
+           {
+            "id": 103119,
+            "nodeID": 82064,
+            "rank": 1
+           },
+           {
+            "id": 103121,
+            "nodeID": 82065,
+            "rank": 1
+           },
+           {
+            "id": 103124,
+            "nodeID": 82068,
+            "rank": 2
+           },
+           {
+            "id": 103125,
+            "nodeID": 82069,
+            "rank": 1
+           },
+           {
+            "id": 103129,
+            "nodeID": 82073,
+            "rank": 1
+           },
+           {
+            "id": 103132,
+            "nodeID": 82076,
+            "rank": 1
+           },
+           {
+            "id": 103138,
+            "nodeID": 82080,
+            "rank": 2
+           },
+           {
+            "id": 103141,
+            "nodeID": 82082,
+            "rank": 1
+           },
+           {
+            "id": 103142,
+            "nodeID": 82083,
+            "rank": 1
+           },
+           {
+            "id": 103275,
+            "nodeID": 82198,
+            "rank": 1
+           },
+           {
+            "id": 103277,
+            "nodeID": 82199,
+            "rank": 1
+           },
+           {
+            "id": 103278,
+            "nodeID": 82200,
+            "rank": 1
+           },
+           {
+            "id": 103284,
+            "nodeID": 82206,
+            "rank": 1
+           },
+           {
+            "id": 103288,
+            "nodeID": 82210,
+            "rank": 1
+           },
+           {
+            "id": 103292,
+            "nodeID": 82214,
+            "rank": 2
+           },
+           {
+            "id": 103296,
+            "nodeID": 82218,
+            "rank": 1
+           },
+           {
+            "id": 103297,
+            "nodeID": 82219,
+            "rank": 1
+           },
+           {
+            "id": 103298,
+            "nodeID": 82220,
+            "rank": 1
+           },
+           {
+            "id": 103300,
+            "nodeID": 82222,
+            "rank": 1
+           },
+           {
+            "id": 103306,
+            "nodeID": 82228,
+            "rank": 1
+           },
+           {
+            "id": 103308,
+            "nodeID": 82230,
+            "rank": 1
+           },
+           {
+            "id": 103309,
+            "nodeID": 82231,
+            "rank": 1
+           },
+           {
+            "id": 103311,
+            "nodeID": 82233,
+            "rank": 2
+           },
+           {
+            "id": 103312,
+            "nodeID": 82234,
+            "rank": 1
+           },
+           {
+            "id": 103313,
+            "nodeID": 82235,
+            "rank": 1
+           },
+           {
+            "id": 103314,
+            "nodeID": 82236,
+            "rank": 1
+           },
+           {
+            "id": 103319,
+            "nodeID": 82240,
+            "rank": 1
+           },
+           {
+            "id": 103323,
+            "nodeID": 82243,
+            "rank": 2
+           },
+           {
+            "id": 103324,
+            "nodeID": 82244,
+            "rank": 1
+           },
+           {
+            "id": 112967,
+            "nodeID": 91044,
+            "rank": 1
+           },
+           {
+            "id": 114809,
+            "nodeID": 82074,
+            "rank": 1
+           },
+           {
+            "id": 117221,
+            "nodeID": 94621,
+            "rank": 1
+           },
+           {
+            "id": 117223,
+            "nodeID": 94623,
+            "rank": 1
+           },
+           {
+            "id": 117224,
+            "nodeID": 94624,
+            "rank": 1
+           },
+           {
+            "id": 117225,
+            "nodeID": 94625,
+            "rank": 1
+           },
+           {
+            "id": 117227,
+            "nodeID": 94627,
+            "rank": 1
+           },
+           {
+            "id": 117229,
+            "nodeID": 94628,
+            "rank": 1
+           },
+           {
+            "id": 117231,
+            "nodeID": 94629,
+            "rank": 1
+           },
+           {
+            "id": 117232,
+            "nodeID": 94630,
+            "rank": 1
+           },
+           {
+            "id": 117233,
+            "nodeID": 94631,
+            "rank": 1
+           },
+           {
+            "id": 119855,
+            "nodeID": 94622,
+            "rank": 1
+           },
+           {
+            "id": 123298,
+            "nodeID": 99806,
+            "rank": 1
+           },
+           {
+            "id": 123792,
+            "nodeID": 100173,
+            "rank": 1
+           },
+           {
+            "id": 123794,
+            "nodeID": 100175,
+            "rank": 1
+           },
+           {
+            "id": 123795,
+            "nodeID": 100176,
+            "rank": 1
+           },
+           {
+            "id": 123796,
+            "nodeID": 100177,
+            "rank": 1
+           },
+           {
+            "id": 123868,
+            "nodeID": 100223,
+            "rank": 1
+           },
+           {
+            "id": 128277,
+            "nodeID": 103876,
+            "rank": 1
+           },
+           {
+            "id": 128581,
+            "nodeID": 82232,
+            "rank": 1
+           },
+           {
+            "id": 128586,
+            "nodeID": 104082,
+            "rank": 1
+           },
+           {
+            "id": 128587,
+            "nodeID": 82229,
+            "rank": 1
+           },
+           {
+            "id": 128589,
+            "nodeID": 82207,
+            "rank": 1
+           },
+           {
+            "id": 128591,
+            "nodeID": 104085,
+            "rank": 1
+           },
+           {
+            "id": 128707,
+            "nodeID": 104125,
+            "rank": 1
+           },
+           {
+            "id": 128708,
+            "nodeID": 103874,
+            "rank": 1
+           },
+           {
+            "id": 135973,
+            "nodeID": 109715,
+            "rank": 1
+           },
+           {
+            "id": 135974,
+            "nodeID": 109716,
+            "rank": 1
+           },
+           {
+            "id": 135975,
+            "nodeID": 109717,
+            "rank": 1
+           },
+           {
+            "id": 137038,
+            "nodeID": 110424,
+            "rank": 1
+           },
+           {
+            "id": 137039,
+            "nodeID": 110424,
+            "rank": 2
+           },
+           {
+            "id": 137040,
+            "nodeID": 110424,
+            "rank": 1
+           },
+           {
+            "id": 137507,
+            "nodeID": 82079,
+            "rank": 1
+           },
+           {
+            "id": 103295,
+            "nodeID": 82217,
+            "rank": 1
+           },
+           {
+            "id": 117226,
+            "nodeID": 94626,
+            "rank": 1
+           },
+           {
+            "id": 128590,
+            "nodeID": 104084,
+            "rank": 1
+           },
+           {
+            "id": 103283,
+            "nodeID": 82205,
+            "rank": 1
+           }
+          ]
+         },
+         "guid": 225695002,
+         "icon": "Druid-Restoration",
+         "id": 99,
+         "maxItemLevel": 329,
+         "minItemLevel": 329,
+         "name": "Player4",
+         "region": "US",
+         "server": "Fixture",
+         "specs": [
+          {
+           "count": 1,
+           "spec": "Restoration"
+          }
+         ],
+         "type": "Druid"
+        },
+        {
+         "combatantInfo": {
+          "gear": [
+           {
+            "bonusIDs": [
+             12833,
+             6652,
+             13696,
+             13662
+            ],
+            "id": 275509,
+            "itemLevel": 292,
+            "permanentEnchant": 7959,
+            "permanentEnchantName": "Enchant Helm - Hex of Leeching",
+            "quality": 2,
+            "slot": 0
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             13333,
+             13987,
+             12837
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_epic_gem_cut_green.jpg",
+              "id": 240983,
+              "itemLevel": 295
+             },
+             {
+              "icon": "inv_12_profession_jewelcrafting_rare_gem_cut_nature_purple.jpg",
+              "id": 240900,
+              "itemLevel": 295
+             }
+            ],
+            "id": 268265,
+            "itemLevel": 305,
+            "quality": 4,
+            "slot": 1
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13694,
+             13697,
+             12837
+            ],
+            "id": 271499,
+            "itemLevel": 305,
+            "permanentEnchant": 8031,
+            "permanentEnchantName": "Enchant Shoulders - Silvermoon's Mending",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 2
+           },
+           {
+            "id": 0,
+            "itemLevel": 0,
+            "quality": 1,
+            "slot": 3
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13846,
+             12830,
+             13332,
+             13690,
+             13698,
+             1548
+            ],
+            "id": 271504,
+            "itemLevel": 295,
+            "permanentEnchant": 8013,
+            "permanentEnchantName": "Enchant Chest - Mark of the Magister",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 4
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13695,
+             11215,
+             13662,
+             12834
+            ],
+            "id": 272253,
+            "itemLevel": 295,
+            "quality": 4,
+            "slot": 5
+           },
+           {
+            "bonusIDs": [
+             13332,
+             13693,
+             6652,
+             13698,
+             12834
+            ],
+            "id": 271500,
+            "itemLevel": 295,
+            "permanentEnchant": 7937,
+            "permanentEnchantName": "+41 Intellect & +4% Mana",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 6
+           },
+           {
+            "bonusIDs": [
+             12841,
+             6652,
+             13662
+            ],
+            "id": 272248,
+            "itemLevel": 305,
+            "quality": 4,
+            "slot": 7
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13696,
+             13662,
+             13332,
+             12830
+            ],
+            "id": 268217,
+            "itemLevel": 295,
+            "quality": 4,
+            "slot": 8
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13691,
+             13697,
+             12837
+            ],
+            "id": 271502,
+            "itemLevel": 305,
+            "permanentEnchant": 8730,
+            "permanentEnchantName": "Ancient Hash'ey Battle Art: Eye of the Lynx",
+            "quality": 4,
+            "setID": 2058,
+            "slot": 9
+           },
+           {
+            "bonusIDs": [
+             12833,
+             41,
+             13668,
+             11215
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_uncommon_gem_cut_nature_purple.jpg",
+              "id": 240867,
+              "itemLevel": 278
+             }
+            ],
+            "id": 272149,
+            "itemLevel": 292,
+            "permanentEnchant": 7967,
+            "permanentEnchantName": "Enchant Ring - Eyes of the Eagle",
+            "quality": 4,
+            "slot": 10
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13668,
+             11311,
+             12822
+            ],
+            "gems": [
+             {
+              "icon": "inv_12_profession_jewelcrafting_uncommon_gem_cut_nature_purple.jpg",
+              "id": 240867,
+              "itemLevel": 278
+             }
+            ],
+            "id": 264599,
+            "itemLevel": 282,
+            "quality": 2,
+            "slot": 11
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13332,
+             12830
+            ],
+            "id": 270171,
+            "itemLevel": 295,
+            "quality": 4,
+            "slot": 12
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13332,
+             12830
+            ],
+            "id": 270167,
+            "itemLevel": 295,
+            "quality": 4,
+            "slot": 13
+           },
+           {
+            "bonusIDs": [
+             6652,
+             13662,
+             13332,
+             12833
+            ],
+            "id": 268248,
+            "itemLevel": 292,
+            "quality": 4,
+            "slot": 14
+           },
+           {
+            "bonusIDs": [
+             6652,
+             12837
+            ],
+            "id": 272266,
+            "itemLevel": 305,
+            "permanentEnchant": 8689,
+            "permanentEnchantName": "Rite of the Hash'ey",
+            "quality": 4,
+            "slot": 15
+           },
+           {
+            "bonusIDs": [
+             12841,
+             6652
+            ],
+            "id": 272275,
+            "itemLevel": 305,
+            "quality": 4,
+            "slot": 16
+           },
+           {
+            "id": 202197,
+            "itemLevel": 1,
+            "quality": 2,
+            "slot": 17
+           }
+          ],
+          "specIDs": [
+           1468
+          ],
+          "talentTree": [
+           {
+            "id": 115539,
+            "nodeID": 93237,
+            "rank": 1
+           },
+           {
+            "id": 115540,
+            "nodeID": 93238,
+            "rank": 1
+           },
+           {
+            "id": 115541,
+            "nodeID": 93239,
+            "rank": 1
+           },
+           {
+            "id": 115542,
+            "nodeID": 93240,
+            "rank": 1
+           },
+           {
+            "id": 115543,
+            "nodeID": 93241,
+            "rank": 1
+           },
+           {
+            "id": 115550,
+            "nodeID": 93246,
+            "rank": 2
+           },
+           {
+            "id": 115551,
+            "nodeID": 93247,
+            "rank": 2
+           },
+           {
+            "id": 115552,
+            "nodeID": 93248,
+            "rank": 1
+           },
+           {
+            "id": 115554,
+            "nodeID": 93250,
+            "rank": 1
+           },
+           {
+            "id": 115559,
+            "nodeID": 93255,
+            "rank": 1
+           },
+           {
+            "id": 115561,
+            "nodeID": 93257,
+            "rank": 1
+           },
+           {
+            "id": 115562,
+            "nodeID": 93258,
+            "rank": 1
+           },
+           {
+            "id": 115565,
+            "nodeID": 93260,
+            "rank": 1
+           },
+           {
+            "id": 115574,
+            "nodeID": 93268,
+            "rank": 2
+           },
+           {
+            "id": 115596,
+            "nodeID": 93288,
+            "rank": 1
+           },
+           {
+            "id": 115597,
+            "nodeID": 93289,
+            "rank": 1
+           },
+           {
+            "id": 115599,
+            "nodeID": 93291,
+            "rank": 1
+           },
+           {
+            "id": 115600,
+            "nodeID": 93292,
+            "rank": 2
+           },
+           {
+            "id": 115602,
+            "nodeID": 93294,
+            "rank": 1
+           },
+           {
+            "id": 115608,
+            "nodeID": 93299,
+            "rank": 1
+           },
+           {
+            "id": 115609,
+            "nodeID": 93300,
+            "rank": 1
+           },
+           {
+            "id": 115613,
+            "nodeID": 93304,
+            "rank": 1
+           },
+           {
+            "id": 115617,
+            "nodeID": 93308,
+            "rank": 1
+           },
+           {
+            "id": 115618,
+            "nodeID": 93309,
+            "rank": 1
+           },
+           {
+            "id": 115620,
+            "nodeID": 93311,
+            "rank": 1
+           },
+           {
+            "id": 115650,
+            "nodeID": 93336,
+            "rank": 1
+           },
+           {
+            "id": 115651,
+            "nodeID": 93337,
+            "rank": 1
+           },
+           {
+            "id": 115652,
+            "nodeID": 93338,
+            "rank": 1
+           },
+           {
+            "id": 115653,
+            "nodeID": 93339,
+            "rank": 1
+           },
+           {
+            "id": 115654,
+            "nodeID": 93340,
+            "rank": 1
+           },
+           {
+            "id": 115657,
+            "nodeID": 93343,
+            "rank": 1
+           },
+           {
+            "id": 115660,
+            "nodeID": 93345,
+            "rank": 1
+           },
+           {
+            "id": 115661,
+            "nodeID": 93346,
+            "rank": 1
+           },
+           {
+            "id": 115662,
+            "nodeID": 93347,
+            "rank": 2
+           },
+           {
+            "id": 115663,
+            "nodeID": 93348,
+            "rank": 1
+           },
+           {
+            "id": 115665,
+            "nodeID": 93350,
+            "rank": 1
+           },
+           {
+            "id": 115667,
+            "nodeID": 93352,
+            "rank": 1
+           },
+           {
+            "id": 115669,
+            "nodeID": 93354,
+            "rank": 1
+           },
+           {
+            "id": 115670,
+            "nodeID": 93355,
+            "rank": 2
+           },
+           {
+            "id": 117517,
+            "nodeID": 94920,
+            "rank": 1
+           },
+           {
+            "id": 117519,
+            "nodeID": 94922,
+            "rank": 1
+           },
+           {
+            "id": 117520,
+            "nodeID": 94923,
+            "rank": 1
+           },
+           {
+            "id": 117528,
+            "nodeID": 94931,
+            "rank": 1
+           },
+           {
+            "id": 117534,
+            "nodeID": 94937,
+            "rank": 1
+           },
+           {
+            "id": 117542,
+            "nodeID": 94945,
+            "rank": 1
+           },
+           {
+            "id": 117543,
+            "nodeID": 94946,
+            "rank": 1
+           },
+           {
+            "id": 117546,
+            "nodeID": 94949,
+            "rank": 1
+           },
+           {
+            "id": 123332,
+            "nodeID": 99826,
+            "rank": 1
+           },
+           {
+            "id": 123416,
+            "nodeID": 99857,
+            "rank": 1
+           },
+           {
+            "id": 128216,
+            "nodeID": 103843,
+            "rank": 1
+           },
+           {
+            "id": 128713,
+            "nodeID": 94956,
+            "rank": 1
+           },
+           {
+            "id": 133527,
+            "nodeID": 93267,
+            "rank": 1
+           },
+           {
+            "id": 136054,
+            "nodeID": 109796,
+            "rank": 1
+           },
+           {
+            "id": 136055,
+            "nodeID": 109797,
+            "rank": 1
+           },
+           {
+            "id": 136056,
+            "nodeID": 109798,
+            "rank": 1
+           },
+           {
+            "id": 137005,
+            "nodeID": 110413,
+            "rank": 1
+           },
+           {
+            "id": 137006,
+            "nodeID": 110413,
+            "rank": 2
+           },
+           {
+            "id": 137007,
+            "nodeID": 110413,
+            "rank": 1
+           },
+           {
+            "id": 117547,
+            "nodeID": 94950,
+            "rank": 1
+           },
+           {
+            "id": 115655,
+            "nodeID": 93341,
+            "rank": 1
+           },
+           {
+            "id": 115615,
+            "nodeID": 93306,
+            "rank": 1
+           },
+           {
+            "id": 115558,
+            "nodeID": 93254,
+            "rank": 2
+           },
+           {
+            "id": 115568,
+            "nodeID": 93263,
+            "rank": 2
+           },
+           {
+            "id": 115570,
+            "nodeID": 93264,
+            "rank": 1
+           },
+           {
+            "id": 115571,
+            "nodeID": 93265,
+            "rank": 1
+           },
+           {
+            "id": 115572,
+            "nodeID": 93266,
+            "rank": 1
+           },
+           {
+            "id": 115611,
+            "nodeID": 93302,
+            "rank": 2
+           },
+           {
+            "id": 115619,
+            "nodeID": 93310,
+            "rank": 2
+           },
+           {
+            "id": 115658,
+            "nodeID": 93344,
+            "rank": 1
+           },
+           {
+            "id": 125610,
+            "nodeID": 93351,
+            "rank": 1
+           },
+           {
+            "id": 115668,
+            "nodeID": 93353,
+            "rank": 1
+           },
+           {
+            "id": 116103,
+            "nodeID": 93715,
+            "rank": 1
+           },
+           {
+            "id": 123293,
+            "nodeID": 99803,
+            "rank": 1
+           },
+           {
+            "id": 136559,
+            "nodeID": 110064,
+            "rank": 1
+           }
+          ]
+         },
+         "guid": 235259495,
+         "icon": "Evoker-Preservation",
+         "id": 110,
+         "maxItemLevel": 297,
+         "minItemLevel": 297,
+         "name": "Player5",
+         "region": "US",
+         "server": "Fixture",
+         "specs": [
+          {
+           "count": 1,
+           "spec": "Preservation"
+          }
+         ],
+         "type": "Evoker"
+        }
+       ],
+       "tanks": []
+      }
+     }
+    }
+   }
+  }
+ }
+}

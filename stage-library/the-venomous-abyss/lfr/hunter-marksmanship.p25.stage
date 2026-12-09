@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Hunter Marksmanship, tier p25
+# sample: n 80 characters, item level p25 294 / p50 322.5 / p90 331
+# chosen: item level 294, report tYHXjkwf897rdZgQ fight 6
+# one real logged character's whole loadout; no player name is in this file
+
+template hunter_marksmanship_p25
+  spec Marksmanship
+  talents C4PAAAAAAAAAAAAAAAAAAAAAAwCMwMGNWGAzgNAAAAAAAAwMmZmhZMzMzMGMNzMMz22yMzMzMzMzAzywMDAAYYGmBYGbmZZGAMDMA
+  gear
+    head=,id=271492,bonus_id=13332/13692/6652/13696/13698/12830
+    neck=,id=256970,bonus_id=6652/13668/12822
+    shoulder=,id=271490,bonus_id=13332/13694/6652/13697/12830
+    back=,id=257022,bonus_id=6652/13662/12830
+    chest=,id=239034,bonus_id=13438/6652/13663/12698/12822
+    shirt=,id=10052
+    tabard=,id=83079
+    wrist=,id=159380,bonus_id=13438/6652/13695/13663/12698/12822
+    hands=,id=271493,bonus_id=13332/13691/41/13697/12830
+    waist=,id=257018,bonus_id=6652/13696/13662/12830
+    legs=,id=271491,bonus_id=13332/13693/6652/13698/12830
+    feet=,id=268233,bonus_id=41/13662/13332/12833/13696
+    finger1=,id=268249,bonus_id=6652/13668/13332/12830
+    finger2=,id=256971,bonus_id=6652/13668/12830
+    trinket1=,id=273796,bonus_id=13438/6652/12699/12830
+    trinket2=,id=270166,bonus_id=6652/13332/12830
+    main_hand=,id=268200,bonus_id=6652/13332/13696/12838

@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Warrior Arms, tier top
+# sample: n 134 characters, item level p25 290.75 / p50 323 / p90 330
+# chosen: item level 333, report 7NTK6ajdPqhwvHVZ fight 4
+# one real logged character's whole loadout; no player name is in this file
+
+template warrior_arms_top
+  spec Arms
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzMmZGAAAghphZGzMWmZmZGMmZAAAAAMzyMDIMWWGYBMgZYCMD2AzMM2GYZmlBYmBAzwA
+  gear
+    head=,id=237832,bonus_id=12214/13667/12497/13751/14001/8793/13836/13696,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240892
+    shoulder=,id=271454,bonus_id=6652/13440/13694/13697/12846,enchant_id=8031
+    back=,id=271451,bonus_id=13334/6652/12854/1587
+    chest=,id=271459,bonus_id=13334/6652/12854/13690/13698/1587/13696,enchant_id=7987
+    shirt=,id=167179
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    hands=,id=271457,bonus_id=13334/6652/13691/13697/12854,enchant_id=8730
+    waist=,id=271453,bonus_id=13334/40/12854/13696/1587
+    legs=,id=271455,bonus_id=13334/6652/13708/12854/13693/13698/1587,enchant_id=8163
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
+    finger1=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240892
+    finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8793/13836,enchant_id=7967,gem_id=240892
+    trinket1=,id=270173,bonus_id=6652/13334/13696/12856
+    trinket2=,id=270175,bonus_id=41/13334/12856
+    main_hand=,id=268213,bonus_id=41/13334/12856,enchant_id=8689

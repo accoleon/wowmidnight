@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Heroic - Mage Fire, tier p50
+# sample: n 2 characters, item level p25 295 / p50 307 / p90 326.2
+# chosen: item level 283, report V6NwvZxRJK4X9DPW fight 3
+# one real logged character's whole loadout; no player name is in this file
+
+template mage_fire_p50
+  spec Fire
+  talents C8DAAAAAAAAAAAAAAAAAAAAAAMzwMLzMzsgZGZmxAAAwAAmZmmlttZAA2MzM2mZmZGbAAAAAYzMzMDAAMjxMzMjZmtBgZGMMGwMMGA
+  gear
+    head=,id=271564,bonus_id=13334/6652/12842/13695/13692/13698/1561
+    neck=,id=265739,bonus_id=12825/6652/13668
+    shoulder=,id=271562,bonus_id=13334/12842/41/13694/13697/1561
+    back=,id=276175,bonus_id=12817/41/13663/11311
+    chest=,id=272231,bonus_id=12820/42/11215/13663
+    tabard=,id=168100
+    wrist=,id=272238,bonus_id=12841/6652/13696/13662
+    hands=,id=271565,bonus_id=12834/13333/13691/6652/13697
+    waist=,id=258918,bonus_id=13900/13663
+    legs=,id=281235,bonus_id=6652/13662/13333/12835/11215/14049
+    feet=,id=272232,bonus_id=6652/11215/13662/12827
+    finger1=,id=281029,bonus_id=6652/13668/13333/12835/11215
+    finger2=,id=258908,bonus_id=13900/13668
+    trinket1=,id=281215,bonus_id=6652/13333/12835/11215
+    trinket2=,id=280376,bonus_id=12833/42
+    main_hand=,id=258956,bonus_id=13901/6652

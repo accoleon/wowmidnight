@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Shaman Elemental, tier p25
+# sample: n 30 characters, item level p25 305 / p50 325.5 / p90 333
+# chosen: item level 304, report ar4hDmBnZLwMqC8y fight 1
+# one real logged character's whole loadout; no player name is in this file
+
+template shaman_elemental_p25
+  spec Elemental
+  talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbbzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmtZmZM2WMtxMz2YZmZmxwilZmlhxMzCAwAAzMGGGA
+  gear
+    head=,id=271483,bonus_id=13692/42/13696/13698/12846
+    neck=,id=272228,bonus_id=12834/6652/13668
+    shoulder=,id=271481,bonus_id=6652/13694/13697/12838
+    back=,id=272227,bonus_id=12834/6652/13662
+    chest=,id=271486,bonus_id=6652/13690/13698/12830
+    wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/13696
+    hands=,id=271484,bonus_id=6652/13691/13697/12835
+    waist=,id=257018,bonus_id=6652/13695/13662/12830
+    legs=,id=244582,bonus_id=12214/13667/12497/13751/14001
+    feet=,id=272248,bonus_id=12841/6652/13662
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001
+    finger2=,id=275527,bonus_id=12833/6652/13668
+    trinket1=,id=281215,bonus_id=6652/13333/12838
+    trinket2=,id=273796,bonus_id=13440/6652/12699/12846
+    main_hand=,id=272269,bonus_id=6652/12837
+    off_hand=,id=251196,bonus_id=13440/6652/12699/12846

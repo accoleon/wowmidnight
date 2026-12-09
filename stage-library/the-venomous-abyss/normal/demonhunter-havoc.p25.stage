@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Demon Hunter Havoc, tier p25
+# sample: n 19 characters, item level p25 322 / p50 326 / p90 331.2
+# chosen: item level 322, report FVBnD97XK1cm83Ng fight 63
+# one real logged character's whole loadout; no player name is in this file
+
+template demonhunter_havoc_p25
+  spec Havoc
+  talents CEkAAAAAAAAAAAAAAAAAAAAAAYgZmZ2MmZmxMzEmZAAAAAAAzyDMmtZeAzMz2MGLzMmZWmZYmtZ2mBDjlNmwYmxwCAAAAAAAYmBYAAAAYA
+  gear
+    head=,id=271537,bonus_id=13692/6652/13696/13698/12846
+    neck=,id=251234,bonus_id=13440/6652/13668/12699/12846
+    shoulder=,id=271535,bonus_id=12846/6652/13694/13697/1574
+    back=,id=251132,bonus_id=13440/6652/13662/12699/12846
+    chest=,id=271540,bonus_id=6652/13440/13690/13698/12846
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8791/13836/13696
+    hands=,id=271538,bonus_id=13691/13697/12846,enchant_id=8727
+    waist=,id=271534,bonus_id=12846/6652/13696/13440/1574
+    legs=,id=271536,bonus_id=12846/6652/13693/13698/1574,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/12685/8960/8791/13836
+    finger1=,id=272149,bonus_id=6652/13668/12846
+    finger2=,id=275526,bonus_id=6652/13668/12838
+    trinket1=,id=250228,bonus_id=13440/6652/12699/12854
+    trinket2=,id=270173,bonus_id=6652/13333/12848
+    main_hand=,id=268209,bonus_id=6652/13333/12838
+    off_hand=,id=237840,bonus_id=12214/13667/12497/13751/14001/12685/8960/8791/13836,enchant_id=8039

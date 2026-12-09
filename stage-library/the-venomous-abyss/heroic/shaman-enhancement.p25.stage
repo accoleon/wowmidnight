@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Heroic - Shaman Enhancement, tier p25
+# sample: n 8 characters, item level p25 325.5 / p50 331 / p90 335
+# chosen: item level 327, report X79PNjpAD3Cqa8nt fight 37
+# one real logged character's whole loadout; no player name is in this file
+
+template shaman_enhancement_p25
+  spec Enhancement
+  talents CcQAAAAAAAAAAAAAAAAAAAAAAMzMzgZmZmZmhZmZAAAAAAAAA2AsZGDbwCMDDNYBgZZGzYmlFjNmZWmZZmZmhhxMAAzwYmhRgZGMYMA
+  gear
+    head=,id=271483,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8015
+    neck=,id=251234,bonus_id=13440/6652/13668/12699/12846,gem_id=240983
+    shoulder=,id=271481,bonus_id=12846/13694/13697/1574,enchant_id=7999
+    back=,id=271478,bonus_id=13334/6652/12854/1587
+    chest=,id=271486,bonus_id=13334/6652/13846/13690/13698/12854,enchant_id=7987
+    shirt=,id=167082
+    tabard=,id=210501
+    wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
+    hands=,id=271484,bonus_id=6652/13440/13691/13697/12854,enchant_id=8727
+    waist=,id=271480,bonus_id=12846/6652/13696/1574
+    legs=,id=271482,bonus_id=13334/6652/13693/13698/12854,enchant_id=8159
+    feet=,id=271485,bonus_id=12846/42/1574,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240900
+    finger2=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=7965,gem_id=240899
+    trinket1=,id=270173,bonus_id=6652/13334/12854
+    trinket2=,id=273796,bonus_id=13440/6652/12699/12846
+    main_hand=,id=268209,bonus_id=6652/13334/12854,enchant_id=8689
+    off_hand=,id=237841,bonus_id=12214/12497/13751/14001/12693/8960/8793/13836,enchant_id=8689

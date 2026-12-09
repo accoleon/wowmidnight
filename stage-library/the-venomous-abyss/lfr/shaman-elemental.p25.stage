@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Shaman Elemental, tier p25
+# sample: n 135 characters, item level p25 288 / p50 307 / p90 330
+# chosen: item level 288, report cCbPtkhgBfxnKJq1 fight 2
+# one real logged character's whole loadout; no player name is in this file
+
+template shaman_elemental_p25
+  spec Elemental
+  talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMLbzMGjZZZhxMMDAAAAsYmNYADY2YCMLAwYmZGzstYaZMzYsYMzYmZzGzyMYmZZAgZGDgZGDz4DA
+  gear
+    head=,id=271483,bonus_id=13452/13576/13658/13554/13692/13698/12835,enchant_id=7991,gem_id=240916
+    neck=,id=240952,bonus_id=12245/13760/12497/13766/13658,gem_id=241144
+    shoulder=,id=271481,bonus_id=13452/13658/13694/13697/12838,enchant_id=8001
+    back=,id=270348,bonus_id=13659/13662/12830
+    chest=,id=271486,bonus_id=13452/13658/13690/13698/12838,enchant_id=7987
+    tabard=,id=69210
+    wrist=,id=270771,bonus_id=12833/13658/13662/13554/13452/13576,gem_id=240916
+    hands=,id=271484,bonus_id=13452/13658/13691/13697/12838
+    waist=,id=270487,bonus_id=13650/13657/13554
+    legs=,id=270490,bonus_id=13650/13657
+    feet=,id=271485,bonus_id=13452/13658/12838,enchant_id=7993
+    finger1=,id=240951,bonus_id=12245/13760/12496/13766/13658,enchant_id=8027,gem_id=240916
+    finger2=,id=240951,bonus_id=12245/13760/12497/13766/13658,enchant_id=8027,gem_id=240916
+    trinket1=,id=280097,bonus_id=13657
+    trinket2=,id=280118,bonus_id=13657
+    main_hand=,id=270824,bonus_id=13658/13452/12834,enchant_id=8039
+    off_hand=,id=270849,bonus_id=13658/13452/12834

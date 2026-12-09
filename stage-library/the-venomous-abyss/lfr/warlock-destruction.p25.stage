@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Warlock Destruction, tier p25
+# sample: n 71 characters, item level p25 283 / p50 294 / p90 321
+# chosen: item level 283, report tgJFRQHLVKWyqcvb fight 2
+# one real logged character's whole loadout; no player name is in this file
+
+template warlock_destruction_p25
+  spec Destruction
+  talents CsQAAAAAAAAAAAAAAAAAAAAAAYMzMzoZzwmZGjZxMzMLzwyiZAAwYGzMzmNYgZxoxMAmNsxAAADgZBAYmBzMzwsAAAYmZmBAwMDfA
+  gear
+    head=,id=268242,bonus_id=6652/13696/13662/13332/12825/11215,enchant_id=7988
+    neck=,id=263891,bonus_id=6652/13668/12817
+    shoulder=,id=239023,bonus_id=6652/12817/7756
+    back=,id=263799,bonus_id=6652/12817
+    chest=,id=277895,bonus_id=12833/6652/13662
+    wrist=,id=159263,bonus_id=12833/13439/6652/13696/13662/12699
+    hands=,id=231439,bonus_id=13662/12830
+    waist=,id=231451,bonus_id=13695/13662/12830
+    legs=,id=281235,bonus_id=6652/13662/13332/14049/12830
+    feet=,id=263783,bonus_id=6652/12817
+    finger1=,id=252258,bonus_id=12833/13439/6652/13668/12699,enchant_id=8020
+    finger2=,id=159459,bonus_id=12833/13439/6652/13668/12699,enchant_id=8020
+    trinket1=,id=159630,bonus_id=6652/12817/7756
+    trinket2=,id=159620,bonus_id=6652/12817/7756
+    main_hand=,id=271092,bonus_id=6652/13334/12846
+    off_hand=,id=231433,bonus_id=12833

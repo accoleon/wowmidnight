@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Mythic - Monk Mistweaver, tier p50
+# sample: n 17 characters, item level p25 329 / p50 333 / p90 335.4
+# chosen: item level 333, report T8drPmnfQZRNvYz4 fight 45
+# one real logged character's whole loadout; no player name is in this file
+
+template monk_mistweaver_p50
+  spec Mistweaver
+  talents C4QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAghFbjlhNLGzMLLzYDjZYmlltZGLMjmxMgBDGzyMzMDz2gBLmAAAAAAgFLzyysNzAAADYAmBMGGLyYGA
+  gear
+    head=,id=271519,bonus_id=13334/6652/13696/13847/13692/13698/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240906
+    shoulder=,id=271517,bonus_id=13694/13697/12854,enchant_id=8031
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+    chest=,id=271522,bonus_id=13334/6652/13690/13698/12846,enchant_id=8013
+    shirt=,id=16060
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    hands=,id=271520,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=271436,bonus_id=6652/13696/13662/13335/10844/12854
+    legs=,id=268225,bonus_id=6652/13662/13334/12846,enchant_id=7937
+    feet=,id=268247,bonus_id=6652/13662/13335/12854,enchant_id=7993
+    finger1=,id=268266,bonus_id=6652/13668/13335/12854,enchant_id=8025,gem_id=240890
+    finger2=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=8025,gem_id=240890
+    trinket1=,id=270162,bonus_id=6652/13335/12854
+    trinket2=,id=270167,bonus_id=6652/13335/12856
+    main_hand=,id=268211,bonus_id=6652/13335/13848,enchant_id=7983
+    off_hand=,id=268263,bonus_id=6652/13335/12856

@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Mythic - Hunter Survival, tier p25
+# sample: n 2 characters, item level p25 335.25 / p50 336.5 / p90 338.5
+# chosen: item level 334, report xH3JNdbQ74wBDPAv fight 53
+# one real logged character's whole loadout; no player name is in this file
+
+template hunter_survival_p25
+  spec Survival
+  talents C8PAAAAAAAAAAAAAAAAAAAAAAMWgBmxoxyAYGwmxMzYYZAAAAAAYGzMzgxYGzgx0MAAAAAwMWWmZmFzMzMzMzAAzYhZxYMjNDA
+  gear
+    head=,id=271492,bonus_id=13335/13692/6652/13696/13698/12854/13695,enchant_id=8017,gem_id=240890
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240890/240890
+    shoulder=,id=271490,bonus_id=12846/13334/6652/13694/13697/1574,enchant_id=8001
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8791/13836
+    chest=,id=271495,bonus_id=13334/6652/13846/12854/13690/13698/1587,enchant_id=7987
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240890
+    hands=,id=271493,bonus_id=6652/13335/12854/13691/13697/1587
+    waist=,id=244581,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240890
+    legs=,id=271491,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=268233,bonus_id=6652/13662/13335/12854,enchant_id=7963
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/12715/8791/13836,enchant_id=7967,gem_id=240983
+    finger2=,id=251136,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240890
+    trinket1=,id=270175,bonus_id=6652/13334/13696/12854
+    trinket2=,id=270173,bonus_id=6652/13335/13848
+    main_hand=,id=268213,bonus_id=6652/13335/13848,enchant_id=8689

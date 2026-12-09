@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Monk Brewmaster, tier p25
+# sample: n 2 characters, item level p25 309.75 / p50 318.5 / p90 332.5
+# chosen: item level 301, report 18KaGApBYM62V9vy fight 22
+# one real logged character's whole loadout; no player name is in this file
+
+template monk_brewmaster_p25
+  spec Brewmaster
+  talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAwMbbGzYGWmxGmZMAAAAAAALLYEzMYmhZ2YwMzMDz2wMGLDLb22GziZBAA2AAAAz2s0MzMLmhNAmZYaMAAgB
+  gear
+    head=,id=266430,bonus_id=13662/13696/12830
+    neck=,id=272228,bonus_id=13668/12843
+    shoulder=,id=250013,bonus_id=13340/13440/6652/13574/12798
+    back=,id=272227,bonus_id=6652/13662/12838
+    chest=,id=250018,bonus_id=13336/13440/40/13575/12805
+    tabard=,id=69210
+    wrist=,id=272246,bonus_id=12834/6652/13695/13662
+    hands=,id=271520,bonus_id=12842/41/13440/13691/13697/1561
+    waist=,id=159317,bonus_id=12844/13440/40/13696/13662/12699
+    legs=,id=271518,bonus_id=13333/13693/6652/13698/12838
+    feet=,id=258577,bonus_id=13439/41/13577/12699/12787
+    finger1=,id=162544,bonus_id=12836/13439/6652/13668/12699
+    finger2=,id=251148,bonus_id=13440/6652/13668/12699/12846
+    trinket1=,id=274498,bonus_id=12834/6652
+    trinket2=,id=250245,bonus_id=13440/6652/12699/12844
+    main_hand=,id=158370,bonus_id=13440/6652/12701/12846

@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Raid Finder - Druid Restoration, tier p50
+# sample: n 111 characters, item level p25 287 / p50 301 / p90 328
+# chosen: item level 301, report 86TkYJBy1tfRmgQN fight 56
+# one real logged character's whole loadout; no player name is in this file
+
+template druid_restoration_p50
+  spec Restoration
+  talents CkGAAAAAAAAAAAAAAAAAAAAAAMMmZZMjZmxsNMMzsMsZbGAAAAAAAAAAsMoZzw0MjZwsYmZmZZGegZAAAAAAAwAAAAAgZbmtmtZWsxYmBmZB0MAAzMAMA
+  gear
+    head=,id=271528,bonus_id=13334/6652/12849/13696/13847/13692/13698/1571,enchant_id=7961
+    neck=,id=265739,bonus_id=6652/13668/12830
+    shoulder=,id=271526,bonus_id=6652/12834/13694/13697/1548
+    back=,id=272230,bonus_id=6652/13662/12838
+    chest=,id=271531,bonus_id=13334/6652/13690/13698/12846,enchant_id=7987
+    shirt=,id=4333
+    tabard=,id=233288
+    wrist=,id=272246,bonus_id=12834/6652/13696/13662
+    hands=,id=272241,bonus_id=6652/11215/13662/12830
+    waist=,id=251166,bonus_id=12801/13440/6652/12667/13577/12699
+    legs=,id=271527,bonus_id=6652/13693/13698/12838,enchant_id=7937
+    feet=,id=268247,bonus_id=6652/13662/13332/12830
+    finger1=,id=272150,bonus_id=6652/13668/11215/12834
+    finger2=,id=272149,bonus_id=6652/13668/11215/12834
+    trinket1=,id=250256,bonus_id=13440/6652/12699/13654
+    trinket2=,id=249343,bonus_id=6652/13335/13654
+    main_hand=,id=273778,bonus_id=13440/6652/12701/12846
+    off_hand=,id=272275,bonus_id=6652/12846

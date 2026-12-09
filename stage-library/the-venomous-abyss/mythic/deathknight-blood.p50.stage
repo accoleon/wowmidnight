@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Mythic - Death Knight Blood, tier p50
+# sample: n 33 characters, item level p25 333 / p50 337 / p90 339
+# chosen: item level 337, report xjDmtRF2MzCHhNZd fight 71
+# one real logged character's whole loadout; no player name is in this file
+
+template deathknight_blood_p50
+  spec Blood
+  talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyMzwMmZmhZbmZmmZxMjZmxAAAAAmhZmZmZMzYAAzMzMzAAAYgBmxiGLbA2GwGgZMAAAzMAGA
+  gear
+    head=,id=271474,bonus_id=6652/13335/12854/13696/13692/13698/1587,enchant_id=7991
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240983/240908
+    shoulder=,id=271472,bonus_id=13334/43/13694/13697/12854,enchant_id=7973
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271477,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987
+    wrist=,id=268239,bonus_id=6652/13696/13662/13335/12854
+    hands=,id=271475,bonus_id=6652/13335/12854/13691/13697/1587
+    waist=,id=268259,bonus_id=6652/13696/13662/13335/13848
+    legs=,id=271473,bonus_id=13334/13693/43/13698/12846,enchant_id=8163
+    feet=,id=268260,bonus_id=6652/13662/13335/12854,enchant_id=8019
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=7967,gem_id=240908
+    finger2=,id=272149,bonus_id=13668/12854,enchant_id=7967,gem_id=240908
+    trinket1=,id=270173,bonus_id=6652/13335/13848
+    trinket2=,id=270175,bonus_id=6652/13335/13848
+    main_hand=,id=268214,bonus_id=6652/13335/12856,enchant_id=6245

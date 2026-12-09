@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Heroic - Death Knight Frost, tier p90
+# sample: n 32 characters, item level p25 328.5 / p50 333.5 / p90 335
+# chosen: item level 335, report a:Xjc3HMqKvPRgtz7h fight 31
+# one real logged character's whole loadout; no player name is in this file
+
+template deathknight_frost_p90
+  spec Frost
+  talents CsPAAAAAAAAAAAAAAAAAAAAAAMAmZMjZAz2MzMzMLzMjMjxYYmxgZmZmZmZmZAAAAAAAAAYMbDMgFwywEYsgZGzMDMAMMzAMzgB
+  gear
+    head=,id=271474,bonus_id=6652/13335/12854/13696/13692/13698/1587/13695,enchant_id=8017
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/13696/12856,gem_id=240983/240898
+    shoulder=,id=271472,bonus_id=13334/6652/13694/13697/12854,enchant_id=8001
+    back=,id=271469,bonus_id=13334/6652/12854/1587
+    chest=,id=271477,bonus_id=13334/6652/12854/13690/13698/1587,enchant_id=7987
+    wrist=,id=268239,bonus_id=6652/13696/13662/13335/13695/12854,gem_id=240908
+    hands=,id=237836,bonus_id=12214/13667/12497/13751/14001/13454/8960/8791/13836,enchant_id=8727
+    waist=,id=271471,bonus_id=13334/6652/12854/13696/1587/13695,gem_id=240898
+    legs=,id=271473,bonus_id=13334/6652/13708/13693/13698/13696/12854,enchant_id=8159
+    feet=,id=271476,bonus_id=6652/13335/12854/1587,enchant_id=7963
+    finger1=,id=251513,bonus_id=12214/13667/8960/12497/13751/14001/13836,enchant_id=7967,gem_id=240908
+    finger2=,id=272149,bonus_id=13668/12854,enchant_id=7967,gem_id=240898
+    trinket1=,id=270175,bonus_id=6652/13334/12856
+    trinket2=,id=281215,bonus_id=6652/13334/12856
+    main_hand=,id=268209,bonus_id=6652/13334/12856,enchant_id=3368
+    off_hand=,id=268202,bonus_id=6652/13334/13847/12856,enchant_id=3847

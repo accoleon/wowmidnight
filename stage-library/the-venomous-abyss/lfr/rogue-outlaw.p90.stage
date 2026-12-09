@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Raid Finder - Rogue Outlaw, tier p90
+# sample: n 23 characters, item level p25 283.5 / p50 291 / p90 326.8
+# chosen: item level 327, report JH21jAWrGnYvg7Qm fight 1
+# one real logged character's whole loadout; no player name is in this file
+
+template rogue_outlaw_p90
+  spec Outlaw
+  talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMzMzsNzMjZmxsAmZbaZw2MAAAAAAbLzMzwMzMziZmZbAAAAYmBAjZxwADMLsQLsxAMzgBG
+  gear
+    head=,id=271875,bonus_id=6652/13696/13662/13334/13847/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12852,gem_id=240967/240906
+    shoulder=,id=271508,bonus_id=12846/6652/13440/13694/13697/1574,enchant_id=8031
+    back=,id=193763,bonus_id=13440/6652/13662/12699/12846
+    chest=,id=271513,bonus_id=13690/13440/41/13698/12854,enchant_id=7987
+    shirt=,id=98091
+    tabard=,id=31404
+    wrist=,id=251135,bonus_id=13440/6652/13695/13662/12699/12846,gem_id=240906
+    hands=,id=271511,bonus_id=40/13691/13697/12846
+    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    legs=,id=271509,bonus_id=13334/13693/6652/13698/12846,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/12497/13751/14001/8960/12384/8790/13836,enchant_id=7993
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240916
+    finger2=,id=251148,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240890
+    trinket1=,id=270175,bonus_id=6652/13334/12846
+    trinket2=,id=270173,bonus_id=6652/13334/12854
+    main_hand=,id=268209,bonus_id=6652/13334/12854,enchant_id=7981
+    off_hand=,id=271093,bonus_id=6652/13334/12854,enchant_id=7981

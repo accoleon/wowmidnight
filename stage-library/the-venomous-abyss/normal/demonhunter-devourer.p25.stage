@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Demon Hunter Devourer, tier p25
+# sample: n 18 characters, item level p25 298 / p50 322.5 / p90 333
+# chosen: item level 297, report G24wZ9YbJFPpDXRN fight 21
+# one real logged character's whole loadout; no player name is in this file
+
+template demonhunter_devourer_p25
+  spec Devourer
+  talents CgcBAAAAAAAAAAAAAAAAAAAAAAAWmZmZmZmZmBmBAAAAAAYxY2GMDAAAAAAAAzYwYmZmxMzMMzyMjxm2WAAgBwYmZ2mZmmtZ2mZYMjB
+  gear
+    head=,id=271537,bonus_id=6652/13333/13696/13692/13698/12836
+    neck=,id=231436,bonus_id=13668/12835
+    shoulder=,id=271535,bonus_id=13694/13697/12830
+    back=,id=271532,bonus_id=12830
+    chest=,id=271540,bonus_id=13690/13698/12830
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/13696
+    hands=,id=271538,bonus_id=13691/13697/12830
+    waist=,id=271534,bonus_id=6652/12835/13333/13696/1551
+    legs=,id=271536,bonus_id=13693/13698/12830
+    feet=,id=250035,bonus_id=13334/6652/12798/3161
+    finger1=,id=226047,bonus_id=6652/13668/11311/12835
+    finger2=,id=150545,bonus_id=13668/12699/12830
+    trinket1=,id=246304,bonus_id=12214/13667/8960/12497/13751/14001
+    trinket2=,id=270161,bonus_id=6652/13333/12841
+    main_hand=,id=237838,bonus_id=12214/13667/12497/13751/14001/12693/8960
+    off_hand=,id=281056,bonus_id=6652/13332/11215/12830

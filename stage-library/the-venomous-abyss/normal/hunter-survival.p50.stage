@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Normal - Hunter Survival, tier p50
+# sample: n 5 characters, item level p25 297 / p50 307 / p90 331.2
+# chosen: item level 307, report fVJHkaXr2n8xMwdB fight 8
+# one real logged character's whole loadout; no player name is in this file
+
+template hunter_survival_p50
+  spec Survival
+  talents C8PAAAAAAAAAAAAAAAAAAAAAAMgxMGWgNYGGawixMzYGLDAAAAAAzMzMzwMGzYGMmmBAAAYAwMWWmZmFmZmZMzYAzsBgxYGLGAA
+  gear
+    head=,id=271492,bonus_id=6652/13333/12841/13696/13692/13698/1558
+    neck=,id=268265,bonus_id=6652/13668/13333/13987/12845,gem_id=240898/240898
+    shoulder=,id=271490,bonus_id=6652/13333/13694/13697/12838,enchant_id=8001
+    back=,id=268248,bonus_id=41/13662/13333/12838
+    chest=,id=271495,bonus_id=6652/12843/13440/13690/13698/1564,enchant_id=7987
+    shirt=,id=89192
+    tabard=,id=5976
+    wrist=,id=268217,bonus_id=42/13696/13662/13333/12841
+    hands=,id=268238,bonus_id=6652/13662/13333/12838
+    waist=,id=268254,bonus_id=6652/13696/13662/13333/12841
+    legs=,id=271491,bonus_id=6652/13333/13693/13698/12838
+    feet=,id=268233,bonus_id=6652/13662/13333/12838
+    finger1=,id=268266,bonus_id=6652/13668/13333/12838,enchant_id=7967,gem_id=240898
+    finger2=,id=268290,bonus_id=6652/13668/13334/13787,enchant_id=7967,gem_id=240983
+    trinket1=,id=270175,bonus_id=42/13333/12843
+    trinket2=,id=270164,bonus_id=6652/13332/13696/12838
+    main_hand=,id=268215,bonus_id=42/13333/13846/12843,enchant_id=8689

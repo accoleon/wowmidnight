@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Normal - Priest Shadow, tier top
+# sample: n 16 characters, item level p25 307.5 / p50 322.5 / p90 334
+# chosen: item level 335, report aWKyw86Jt2gGPBVf fight 28
+# one real logged character's whole loadout; no player name is in this file
+
+template priest_shadow_top
+  spec Shadow
+  talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDDAAAAAAAAAAAAmZxMmZbmxMz2MGzY2MzYmZGbIGLmpxAzAMzmZYWMAkxYBAzMgxMzMmNmZbZAmBDA
+  gear
+    head=,id=271555,bonus_id=13334/6652/13846/12854/13696/13692/13698/1587/13695,enchant_id=7991,gem_id=240906
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240983/240906
+    shoulder=,id=271553,bonus_id=13334/13694/6652/13697/13696/12854,enchant_id=8001
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+    chest=,id=271558,bonus_id=13690/13698/12854,enchant_id=7987
+    shirt=,id=89195
+    tabard=,id=69210
+    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240906
+    hands=,id=271556,bonus_id=13334/43/13691/13697/12854,enchant_id=8727
+    waist=,id=251222,bonus_id=13440/6652/13696/13662/12699/12854/13695,gem_id=240906
+    legs=,id=271554,bonus_id=13334/14049/43/13693/13698/12854,enchant_id=7935
+    feet=,id=271557,bonus_id=13334/6652/12854,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240906
+    finger2=,id=268249,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=281215,bonus_id=6652/13334/12856
+    trinket2=,id=270167,bonus_id=6652/13334/13696/12856
+    main_hand=,id=271092,bonus_id=6652/13334/12856,enchant_id=8689
+    off_hand=,id=268197,bonus_id=41/13335/12856

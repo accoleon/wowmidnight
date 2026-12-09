@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Mage Fire, tier p25
+# sample: n 26 characters, item level p25 278 / p50 290 / p90 326
+# chosen: item level 277, report NpkMz13X86twqaKc fight 2
+# one real logged character's whole loadout; no player name is in this file
+
+template mage_fire_p25
+  spec Fire
+  talents C8DAAAAAAAAAAAAAAAAAAAAAAMzgZZmZmFMzIzMzMAAAGAwMz0sssNDAwmZmx2YmZGLAAAAAYzMjZAAgxMMmZmZmlBgZGwMGDmhxA
+  gear
+    head=,id=270354,bonus_id=12818/13659/13554/13663
+    neck=,id=256969,bonus_id=12825/40/13668
+    shoulder=,id=239675,bonus_id=12247/12246/12496
+    back=,id=257022,bonus_id=12826/6652/13662
+    chest=,id=256984,bonus_id=12825/6652/13662
+    wrist=,id=251154,bonus_id=12835/6652/13696/13662/12699/11215
+    hands=,id=256980,bonus_id=12825/40/13662
+    waist=,id=257020,bonus_id=12779/6652/13534/13577
+    legs=,id=270355,bonus_id=12818/13659/13663
+    feet=,id=251137,bonus_id=12835/6652/13662/12699/11215
+    finger1=,id=256986,bonus_id=12826/6652/13668
+    finger2=,id=256972,bonus_id=12826/6652/13668
+    trinket1=,id=273794,bonus_id=12835/6652/12699/11215
+    trinket2=,id=250259,bonus_id=12835/6652/12699/11215
+    main_hand=,id=257007,bonus_id=12827/43
