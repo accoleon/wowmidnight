@@ -85,8 +85,13 @@ class Stop(Exception):
     """The run ends with exit 1 and this message."""
 
 
-def say(msg):
-    click.echo(f"{datetime.datetime.now().strftime('%H:%M:%S')} {msg}")
+GREEN, RED, GREY = "green", "red", "bright_black"   # poll lines, a stop or stall, anything from a claude call
+
+
+def say(msg, fg=None):
+    """One timestamped line; `fg` colours it on a terminal (click.echo drops the colour when stdout is not a tty)."""
+    line = f"{datetime.datetime.now().strftime('%H:%M:%S')} {msg}"
+    click.echo(click.style(line, fg=fg) if fg else line)
 
 
 # ---- poll rows and the detector -------------------------------------------------------------
@@ -346,7 +351,7 @@ class StreamRenderer:
     the final `result` event."""
 
     def __init__(self, emit=None, clock=None):
-        self.emit = emit or (lambda s: (click.echo(s), sys.stdout.flush()))
+        self.emit = emit or (lambda s: (click.echo(click.style(s, fg=GREY)), sys.stdout.flush()))
         self.clock = clock or (lambda: datetime.datetime.now().strftime("%H:%M:%S"))
         self.result = None
         self.cost = 0.0
@@ -887,9 +892,9 @@ def run_diagnosis(live, args, bot, guid, packet, logdir, log=say):
         billing = pace_billing()
     cap = args.get("daily_api_usd", DEFAULT_DAILY_API_USD)
     if billing == "api" and spend_today() >= cap:
-        log(f"daily API spend {spend_today():.2f} USD reached the cap {cap:.2f}; diagnosing on the plan instead")
+        log(f"daily API spend {spend_today():.2f} USD reached the cap {cap:.2f}; diagnosing on the plan instead", fg=GREY)
         billing = "plan"
-    log(f"diagnosing ({args.get('diagnosis_model') or DIAGNOSIS_MODEL}, {billing}); logs {logdir}")
+    log(f"diagnosing ({args.get('diagnosis_model') or DIAGNOSIS_MODEL}, {billing}); logs {logdir}", fg=GREY)
     try:
         text = live.claude(diagnosis_argv(args), build_diagnosis_prompt(bot, guid, packet), logdir, "diagnosis", billing)
     finally:
@@ -919,7 +924,7 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
         run_restage(live, bot, guid, [], sleep, log)
         return
     diag = run_diagnosis(live, args, bot, guid, packet, logdir, log)
-    log(f"diagnosis: {diag['verdict']} - {(diag.get('cause') or diag.get('note') or '')[:200]}")
+    log(f"diagnosis: {diag['verdict']} - {(diag.get('cause') or diag.get('note') or '')[:200]}", fg=GREY)
     if diag["verdict"] == "give_up":
         raise Stop(f"diagnosis gave up: {diag['note']}")
     if diag["verdict"] == "restage_only":
@@ -932,9 +937,9 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
     for d in (STACKS_ACTIVE, ZYGOR_DIR):
         if d.is_dir():
             argv += ["--add-dir", str(d)]
-    log(f"asking claude to fix ({args['model']}, {billing}); slice model {'opus' if diag['trace'] else 'sonnet'}")
+    log(f"asking claude to fix ({args['model']}, {billing}); slice model {'opus' if diag['trace'] else 'sonnet'}", fg=GREY)
     res = claude_step(live, argv, build_prompt(bot, guid, packet, diag), logdir, "claude-1", billing, log)
-    log(f"claude: {res['status']} - {res['note'][:200]}")
+    log(f"claude: {res['status']} - {res['note'][:200]}", fg=GREY)
     if res["status"] == "give_up":
         raise Stop(f"claude gave up: {res['note']}")
     if res["status"] == "queued":
@@ -945,7 +950,7 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
             log(f"item {item} landing failed")
             res = claude_step(live, argv, FOLLOWUP_PROMPT.format(item=item, bot=bot, guid=guid, failure=text),
                               logdir, "claude-2", billing, log)
-            log(f"claude follow-up: {res['status']} - {res['note'][:200]}")
+            log(f"claude follow-up: {res['status']} - {res['note'][:200]}", fg=GREY)
             if res["status"] == "give_up":
                 raise Stop(f"claude gave up after a landing failure: {res['note']}")
             if res["status"] == "queued":
@@ -964,7 +969,7 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
     while True:
         row = with_retries(lambda: poll_once(live, bot, guid), sleep, say, "poll")
         verdict = det.poll(row, clock())
-        say(state_line(bot, row))
+        say(state_line(bot, row), RED if row.reason or (verdict is not None and verdict.kind != "done") else GREEN)
         if verdict is None:
             sleep(args["interval"])
             continue
@@ -977,7 +982,7 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
                        f"and a session owns it")
         if last_fixed is not None and verdict.signature == last_fixed:
             strikes += 1
-            say(f"triage: signature {verdict.signature} matches the fix applied last; strike {strikes} of 2")
+            say(f"triage: signature {verdict.signature} matches the fix applied last; strike {strikes} of 2", RED)
             if strikes >= 2:
                 raise Stop(f"the same stuck signature {verdict.signature} came back after a fix twice")
         else:
@@ -987,7 +992,7 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
         stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
         logdir = (logroot or RUNTIME_ROOT / "bot-watch") / bot / stamp
         logdir.mkdir(parents=True, exist_ok=True)
-        say(f"{verdict.line()}; logs {logdir}")
+        say(f"{verdict.line()}; logs {logdir}", RED)
         handle_stuck(live, args, bot, guid, verdict, row, logdir, say, sleep, state)
         fixes += 1
         last_fixed = verdict.signature
@@ -1085,7 +1090,7 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
     try:
         sys.exit(run_loop(live, args, bot, guid))
     except Stop as e:
-        say(f"STOP {e}")
+        say(f"STOP {e}", RED)
         click.echo(f"bot-watch: {e}", err=True)
         sys.exit(1)
     except KeyboardInterrupt:
