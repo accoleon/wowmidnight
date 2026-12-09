@@ -25,6 +25,7 @@ sys.modules["bot_watch"] = bw
 loader.exec_module(bw)
 
 DWELL = 15 * 60
+SHIPPED_RULES = bw.RULES_FILE
 
 
 def row(level=10, xp=100, step=5, x=100, y=100, map=1, online=True, reason=""):
@@ -264,9 +265,17 @@ def test_events_tail_is_read_only_and_tolerates_a_missing_file(tmp_path):
 # ---- fakes ----------------------------------------------------------------------------------
 
 class FakeLive:
-    def __init__(self, rows, claude_results=(), queue_waits=((0, "landed"),), online_after=0):
+    def __init__(self, rows, claude_results=(), queue_waits=((0, "landed"),), online_after=0, diagnoses=None,
+                 roadmap=""):
         self.rows = list(rows)
         self.claude_results = list(claude_results)
+        self.diagnoses = list(diagnoses if diagnoses is not None else [DIAG_CODE_FIX] * 10)
+        self.diag_calls = []          # (argv, prompt, billing) of each diagnosis session
+        self.fix_billings = []
+        self.last_cost = 0.0
+        self.diag_cost = 0.0
+        self.roadmap = roadmap
+        self.searches = []
         self.queue_waits = list(queue_waits)
         self.consoles, self.dbs, self.prompts = [], [], []
         self.status_text = "(queue empty)"
@@ -292,8 +301,17 @@ class FakeLive:
     def queue_status(self):
         return self.status_text
 
-    def claude(self, argv, prompt, logdir, tag):
+    def roadmap_search(self, pattern):
+        self.searches.append(pattern)
+        return self.roadmap
+
+    def claude(self, argv, prompt, logdir, tag, billing=None):
         assert prompt not in argv
+        if tag == "diagnosis":
+            self.diag_calls.append((argv, prompt, billing))
+            self.last_cost = self.diag_cost
+            return self.diagnoses.pop(0)
+        self.fix_billings.append(billing)
         self.prompts.append((tag, argv + [prompt]))
         return self.claude_results.pop(0)
 
@@ -303,7 +321,18 @@ def result_json(**kw):
     return "text\n" + line(json.dumps(kw))
 
 
-ARGS = dict(to_level=20, interval=1, dwell_min=15, model="opus", permission_mode="auto", max_fixes=None)
+def diag_json(**kw):
+    import json
+    return "text\nBOT_WATCH_DIAGNOSIS " + json.dumps(kw)
+
+
+DIAG_CODE_FIX = diag_json(verdict="code_fix", item=None, what="a new stall", cause="the router skips the step",
+                          code_paths=["a.cpp:1"], staging=[".bots goal Foo questing"], time_budget_min=45,
+                          trace=False)
+
+
+ARGS = dict(to_level=20, interval=1, dwell_min=15, model="opus", permission_mode="auto", max_fixes=None,
+            diagnosis_billing="api", fix_billing="plan", daily_api_usd=25.0, diagnosis_budget_usd=2.0)
 STOPPED = (0, 10, 5, 1, 1, 0, 4, "no path")        # online, level, xp, x, y, map, step, reason
 DONE = (1, 20, 0, 1, 1, 0, 9, "")
 
@@ -311,6 +340,8 @@ DONE = (1, 20, 0, 1, 1, 0, 9, "")
 def run(live, tmp_path, **over):
     args = {**ARGS, **over}
     bw.EVENTS_DB = tmp_path / "none.sqlite"
+    bw.SPEND_FILE = tmp_path / "spend.json"
+    bw.RULES_FILE = tmp_path / "no-rules.json"
     return bw.run_loop(live, args, "Foo", 5, sleep=lambda s: None, clock=lambda: 0.0, logroot=tmp_path / "logs")
 
 
@@ -473,17 +504,17 @@ def test_live_claude_runs_under_the_personal_config_dir(tmp_path):
     assert out == str(bw.CLAUDE_CONFIG_DIR) and out.endswith("/.claude-personal")
 
 
-def test_api_billing_caps_each_session_before_add_dir(tmp_path, monkeypatch):
+def test_api_fix_billing_caps_the_session_before_add_dir(tmp_path, monkeypatch):
     monkeypatch.setattr(bw, "STACKS_ACTIVE", tmp_path)   # an existing dir, so --add-dir is passed
     live = FakeLive([STOPPED], [result_json(status="give_up", note="n")])
     with pytest.raises(bw.Stop):
-        run(live, tmp_path, billing="api", max_budget_usd=5.0)
+        run(live, tmp_path, fix_billing="api", max_budget_usd=5.0)
     argv = live.prompts[0][1]
     cap = argv.index("--max-budget-usd")
     assert argv[cap + 1] == "5.0" and cap < argv.index("--add-dir")
 
 
-def test_plan_billing_passes_no_budget_cap(tmp_path):
+def test_plan_fix_billing_passes_no_budget_cap(tmp_path):
     live = FakeLive([STOPPED], [result_json(status="give_up", note="n")])
     with pytest.raises(bw.Stop):
         run(live, tmp_path)
@@ -520,3 +551,234 @@ def test_live_claude_without_a_result_stops_with_stderr(tmp_path):
     fake.chmod(0o755)
     with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"), pytest.raises(bw.Stop, match="no prompt"):
         bw.Live().claude(["-p"], "x", tmp_path, "c")
+
+
+# ---- three stages: triage, diagnosis, fix ---------------------------------------------------
+
+STEP_RESUME = {"console": ".bots resume Foo"}
+
+
+def quest_live(rows=(STOPPED, DONE), *a, **kw):
+    """A FakeLive whose bot_stopped row carries quest 4242, so the triage has an id to search for."""
+    live = FakeLive(rows, *a, **kw)
+    plain = live.db
+
+    def db(sql, database="characters"):
+        if sql.startswith("SELECT * FROM bot_stopped"):
+            live.dbs.append((database, sql))
+            return "guid\tstep\tquest_id\treason\n5\t4\t4242\tno path\n"
+        return plain(sql, database)
+
+    live.db = db
+    return live
+
+
+def write_rules(tmp_path, rules):
+    import json
+    path = tmp_path / "rules.json"
+    path.write_text(json.dumps({"comment": "c", "rules": rules}))
+    return path
+
+
+def test_shipped_rules_file_is_an_empty_list_with_a_comment():
+    import json
+    data = json.loads(SHIPPED_RULES.read_text())
+    assert data["rules"] == [] and data["comment"]
+    assert bw.load_rules(SHIPPED_RULES) == []
+
+
+def test_triage_rule_restages_without_a_model(tmp_path):
+    rules = write_rules(tmp_path, [{"reason": "^no pa", "restage": [
+        {"db": "characters", "sql": "UPDATE bot_stopped SET step=3 WHERE guid={guid}"}, STEP_RESUME]}])
+    live = quest_live()
+    args = {**ARGS}
+    bw.EVENTS_DB = tmp_path / "none.sqlite"
+    bw.SPEND_FILE = tmp_path / "spend.json"
+    bw.RULES_FILE = rules
+    try:
+        assert bw.run_loop(live, args, "Foo", 5, sleep=lambda s: None, clock=lambda: 0.0,
+                           logroot=tmp_path / "l") == 0
+    finally:
+        bw.RULES_FILE = tmp_path / "no-rules.json"
+    assert ("characters", "UPDATE bot_stopped SET step=3 WHERE guid=5") in live.dbs
+    assert live.consoles.count(".bots resume Foo") == 1
+    assert not live.diag_calls and not live.prompts and not live.searches
+
+
+def test_triage_signature_already_fixed_is_the_strikes_rule(tmp_path, capsys):
+    live = FakeLive([STOPPED], [result_json(status="restage_only")] * 5)
+    with pytest.raises(bw.Stop, match="came back after a fix twice"):
+        run(live, tmp_path)
+    assert "triage: signature" in capsys.readouterr().out
+    assert len(live.diag_calls) == 2
+
+
+def test_triage_open_item_resumes_once_then_stops_naming_it(tmp_path):
+    live = quest_live([STOPPED], roadmap="| # | lifecycle | what |\n|---|---|---|\n"
+                                         "| 901 | in-progress | quest 4242 loops at the vendor |\n")
+    with pytest.raises(bw.Stop, match="item 901.*owns it"):
+        run(live, tmp_path)
+    assert live.consoles.count(".bots resume Foo") == 1
+    assert live.searches and "4242" in live.searches[0]
+    assert not live.diag_calls and not live.prompts
+
+
+def test_triage_ignores_items_that_are_not_open_or_do_not_name_the_quest(tmp_path):
+    table = "| 1 | parked | quest 4242 old |\n| 2 | open | quest 4243 other |\n| 3 | delivered | quest 4242 |\n"
+    live = quest_live([STOPPED, DONE], [result_json(status="restage_only")], roadmap=table)
+    assert run(live, tmp_path) == 0
+    assert len(live.diag_calls) == 1
+
+
+def test_packet_quest_ids_reads_quest_columns():
+    packet = "verdict: x\n\nbot_stopped:\nguid\tquest_id\treason\n5\t77\tr\n\ncharacter_bot_route:\nguid\tquest\n5\t0\n\n"
+    assert bw.packet_quest_ids(packet) == ["77"]
+
+
+def test_diagnosis_parse():
+    d = bw.parse_diagnosis(DIAG_CODE_FIX)
+    assert d["verdict"] == "code_fix" and d["trace"] is False and d["time_budget_min"] == 45
+    assert d["item"] is None and d["code_paths"] == ["a.cpp:1"]
+    assert bw.parse_diagnosis(diag_json(verdict="restage_only", restage=[STEP_RESUME]))["restage"] == [STEP_RESUME]
+    assert bw.parse_diagnosis(diag_json(verdict="give_up", note="x")) == {"verdict": "give_up", "note": "x"}
+    last = "BOT_WATCH_DIAGNOSIS " + '{"verdict": "give_up", "note": "first"}\n' + diag_json(verdict="restage_only")
+    assert bw.parse_diagnosis(last)["verdict"] == "restage_only"
+
+
+@pytest.mark.parametrize("text", [
+    "no line", "BOT_WATCH_DIAGNOSIS {bad", "BOT_WATCH_DIAGNOSIS []",
+    diag_json(verdict="maybe"),
+    diag_json(verdict="code_fix", cause="c"),                                   # no item and no what
+    diag_json(verdict="code_fix", what="w"),                                    # no cause
+    diag_json(verdict="code_fix", what="w", cause="c", trace="yes"),
+    diag_json(verdict="restage_only", restage=[{"console": "no"}]),
+])
+def test_diagnosis_unparseable_is_give_up(text):
+    d = bw.parse_diagnosis(text)
+    assert d["verdict"] == "give_up" and d["note"]
+
+
+def test_unparseable_diagnosis_stops_the_run(tmp_path):
+    live = FakeLive([STOPPED], diagnoses=["garbage"])
+    with pytest.raises(bw.Stop, match="diagnosis gave up"):
+        run(live, tmp_path)
+    assert not live.prompts
+
+
+def test_restage_only_diagnosis_starts_no_plan_session(tmp_path):
+    live = FakeLive([STOPPED, DONE], diagnoses=[diag_json(verdict="restage_only", restage=[STEP_RESUME])])
+    assert run(live, tmp_path) == 0
+    assert not live.prompts and live.consoles.count(".bots resume Foo") == 1
+
+
+def test_diagnosis_argv_caps_before_add_dir_and_is_read_only(tmp_path, monkeypatch):
+    monkeypatch.setattr(bw, "ZYGOR_DIR", tmp_path)
+    live = FakeLive([STOPPED], [result_json(status="give_up", note="n")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path, diagnosis_budget_usd=1.5)
+    argv, prompt, billing = live.diag_calls[0]
+    assert billing == "api" and "guid 5" in prompt and "BOT_WATCH_DIAGNOSIS" in prompt
+    cap = argv.index("--max-budget-usd")
+    assert argv[cap + 1] == "1.5" and cap < argv.index("--add-dir")
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    assert argv[argv.index("--model") + 1] == "sonnet"
+    tools = argv[argv.index("--allowedTools") + 1]
+    assert tools.startswith("Read,Grep,Glob,") and "Bash(tools/roadmap/roadmap search:*)" in tools
+    assert "Edit" not in tools and "Write" not in tools
+
+
+def test_diagnosis_cost_goes_into_the_spend_file(tmp_path):
+    import json
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    live.diag_cost = 0.75
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path)
+    assert json.loads((tmp_path / "spend.json").read_text()) == {bw.today(): 0.75}
+    assert bw.spend_today(tmp_path / "spend.json") == 0.75
+
+
+def test_daily_cap_moves_the_diagnosis_to_the_plan(tmp_path, capsys):
+    import json
+    (tmp_path / "spend.json").write_text(json.dumps({bw.today(): 25.5}))
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    live.diag_cost = 3.0
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path)
+    assert live.diag_calls[0][2] == "plan"
+    assert "diagnosing on the plan instead" in capsys.readouterr().out
+    assert bw.spend_today(tmp_path / "spend.json") == 25.5     # plan sessions add nothing
+
+
+def test_spend_is_per_local_day(tmp_path):
+    import json
+    path = tmp_path / "spend.json"
+    path.write_text(json.dumps({"2000-01-01": 99.0}))
+    assert bw.spend_today(path) == 0.0
+    bw.add_spend(1.0, path)
+    assert bw.spend_today(path) == 1.0
+    (tmp_path / "bad.json").write_text("{")
+    assert bw.spend_today(tmp_path / "bad.json") == 0.0
+
+
+def test_diagnosis_billing_plan_is_not_counted(tmp_path):
+    live = FakeLive([STOPPED], diagnoses=[diag_json(verdict="give_up")])
+    live.diag_cost = 1.0
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path, diagnosis_billing="plan")
+    assert live.diag_calls[0][2] == "plan" and not (tmp_path / "spend.json").exists()
+
+
+def test_fix_prompt_carries_diagnosis_and_picks_sonnet(tmp_path):
+    live = FakeLive([STOPPED, DONE], [result_json(status="restage_only")])
+    assert run(live, tmp_path) == 0
+    argv = live.prompts[0][1]
+    prompt = argv[-1]
+    assert "the router skips the step" in prompt and "a.cpp:1" in prompt and "no path" in prompt
+    assert "The slice model is sonnet." in prompt and "## Trace" not in prompt
+    assert "mint a new P3 item" in prompt and "a new stall" in prompt
+    assert live.fix_billings == ["plan"] and "--max-budget-usd" not in argv
+
+
+def test_fix_prompt_picks_opus_with_a_trace_section(tmp_path):
+    d = diag_json(verdict="code_fix", item=1234, cause="unknown loop in step 4", code_paths=[], staging=[],
+                  time_budget_min=60, trace=True)
+    live = FakeLive([STOPPED, DONE], [result_json(status="restage_only")], diagnoses=[d])
+    assert run(live, tmp_path) == 0
+    prompt = live.prompts[0][1][-1]
+    assert "slice model is opus" in prompt and "## Trace" in prompt and "unknown loop in step 4" in prompt
+    assert "claim item 1234" in prompt and "mint a new" not in prompt
+
+
+def test_dry_run_prompts_hold_a_placeholder_diagnosis():
+    assert "(from the diagnosis)" in bw.build_prompt("Bot", 1, "packet")
+    assert "BOT_WATCH_DIAGNOSIS" in bw.build_diagnosis_prompt("Bot", 1, "packet")
+
+
+def test_live_claude_billing_argument_overrides_the_default(tmp_path):
+    fake = tmp_path / "bin" / "claude-api"
+    fake.parent.mkdir()
+    fake.write_text("#!/usr/bin/env python3\nimport json, sys\nsys.stdin.read()\n"
+                    "print(json.dumps({'type': 'result', 'result': 'api', 'total_cost_usd': 0.42}))\n")
+    fake.chmod(0o755)
+    live = bw.Live("plan")
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"):
+        assert live.claude(["-p"], "x", tmp_path, "c", "api") == "api"
+    assert live.last_cost == 0.42
+
+
+def test_live_claude_stage_argv_and_stdin(tmp_path, monkeypatch):
+    """The real diagnosis argv through a fake `claude-api`: cap before --add-dir, the prompt on stdin."""
+    import json
+    fake = tmp_path / "bin" / "claude-api"
+    fake.parent.mkdir()
+    fake.write_text("#!/usr/bin/env python3\nimport json, sys\n"
+                    "print(json.dumps({'type': 'result', 'result': json.dumps(sys.argv[1:]) + '|' + sys.stdin.read()}))\n")
+    fake.chmod(0o755)
+    monkeypatch.setattr(bw, "ZYGOR_DIR", tmp_path)
+    argv = bw.diagnosis_argv({"diagnosis_budget_usd": 2.0})
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"):
+        out = bw.Live().claude(argv, "the prompt", tmp_path, "c", "api")
+    got, stdin = out.split("|", 1)
+    got = json.loads(got)
+    assert stdin == "the prompt" and "the prompt" not in got
+    assert got.index("--max-budget-usd") < got.index("--add-dir") and got.index("--allowedTools") < got.index("--add-dir")
