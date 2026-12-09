@@ -77,6 +77,9 @@ import vplan_steps  # noqa: E402
 
 
 QUOTA_JUDGE_MAX_H5 = 80   # 5h percent at and above which the judge is deferred
+# WOW_CLAUDE_BILLING=api: the judge runs through the `claude-api` wrapper (the API key's credits, capped per call)
+# instead of `claude` on the plan quota, so the plan's 5h reading does not gate it.
+JUDGE_MAX_BUDGET_USD = 1.0
 
 
 # The last promoted revision of the branch: a ref in the TrinityCore repo, moved only once the live watch passes
@@ -159,7 +162,8 @@ class Drain:
         self.restart_cmd = argv_of("WOW_QUEUE_RESTART_CMD", self.docker + ["compose", "-f", self.compose_file, "up", "-d",
                                                                          "--force-recreate", "worldserver", "bnetserver"])
         self.isolate = argv_of("WOW_QUEUE_ISOLATE_CMD", [str(ROOT / "tools/isolate/isolate")])
-        self.claude = argv_of("WOW_QUEUE_CLAUDE_CMD", ["claude"])
+        self.billing_api = os.environ.get("WOW_CLAUDE_BILLING") == "api"
+        self.claude = argv_of("WOW_QUEUE_CLAUDE_CMD", ["claude-api" if self.billing_api else "claude"])
         self.usage = argv_of("WOW_USAGE_CMD", [str(ROOT / "tools/usage/usage")])
         self.logdir = Path(os.environ.get("WOW_QUEUE_LOG_DIR") or runtime() / "queue" / "logs")
         self.batch = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}-{next(_SEQ)}"
@@ -703,6 +707,8 @@ class Drain:
 
     def quota_ok(self):
         """The judge spends quota: run it only while the 5h reading is under the main session's reserve."""
+        if self.billing_api:
+            return True
         rc, out = sh(self.usage + ["now", "--json"], timeout=30)
         try:
             h5 = json.loads(out).get("h5")
@@ -716,7 +722,8 @@ class Drain:
                   + "\n\n".join(f"Step {n}: ran `{cmd}` (exit {rc})\nExpected: {exp}\nOutput:\n{out[-3000:]}"
                               for n, cmd, exp, rc, out in results))
         env = dict(os.environ, CLAUDE_CONFIG_DIR=os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude-personal"))
-        rc, out = sh(self.claude + ["-p", "--model", "sonnet", "--output-format", "text", prompt], env=env, timeout=600)
+        cap = ["--max-budget-usd", str(JUDGE_MAX_BUDGET_USD)] if self.billing_api else []
+        rc, out = sh(self.claude + ["-p", "--model", "sonnet", "--output-format", "text"] + cap + [prompt], env=env, timeout=600)
         lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
         verdict = next((ln for ln in reversed(lines) if re.match(r"(?i)(pass|fail)", ln)), "")
         return (verdict.lower().startswith("pass"), verdict or f"judge gave no verdict (rc {rc})")

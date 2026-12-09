@@ -16,6 +16,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -42,6 +43,11 @@ SAME_SIGNATURE_POLLS = 5
 GUIDE_RESET_DROP = 20
 CLAUDE_TIMEOUT_S = 4 * 3600
 CLAUDE_CONFIG_DIR = Path.home() / ".claude-personal"   # the personal account's config, as the `claude-personal` alias sets
+# plan: `claude` under CLAUDE_CONFIG_DIR, the plan quota. api: the `claude-api` wrapper, which bills the Anthropic API
+# key (its own config dir and key file) and takes a --max-budget-usd cap per session.
+CLAUDE_CMDS = {"plan": "claude", "api": "claude-api"}
+BILLING_ENV = "WOW_CLAUDE_BILLING"
+DEFAULT_MAX_BUDGET_USD = 20.0
 WAIT_ONLINE_S = 180
 RESTART_SLEEP_S = 60
 EVENT_ROWS = 60
@@ -302,6 +308,9 @@ class StreamRenderer:
 class Live:
     """observe, claude and roadmap through plumbum; tests substitute a fake with the same methods."""
 
+    def __init__(self, billing="plan"):
+        self.billing = billing
+
     def db(self, sql, database="characters"):
         rc, out, err = local[str(OBSERVE)]["live", "db", "--database", database, sql].run(retcode=None)
         if rc != 0:
@@ -329,7 +338,9 @@ class Live:
         out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
         renderer = StreamRenderer()
         with out_path.open("wb") as fo, err_path.open("wb") as fe:
-            cmd = local["claude"][argv].with_cwd(str(ROOT)).with_env(CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR))
+            cmd = local[CLAUDE_CMDS[self.billing]][argv].with_cwd(str(ROOT))
+            if self.billing == "plan":
+                cmd = cmd.with_env(CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR))
             proc = cmd.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe)
             proc.stdin.write(prompt.encode())
             proc.stdin.close()
@@ -554,10 +565,12 @@ def handle_stuck(live, args, bot, guid, verdict, row, logdir, log=say, sleep=tim
     packet = build_packet(live, bot, guid, verdict, row)
     (logdir / "packet.txt").write_text(packet)
     argv = ["-p", "--model", args["model"], "--permission-mode", args["permission_mode"], "--output-format", "stream-json", "--verbose"]
+    if args.get("billing") == "api":   # before --add-dir, which takes every argument after it
+        argv += ["--max-budget-usd", str(args.get("max_budget_usd") or DEFAULT_MAX_BUDGET_USD)]
     for d in (STACKS_ACTIVE, ZYGOR_DIR):
         if d.is_dir():
             argv += ["--add-dir", str(d)]
-    log(f"{verdict.line()}; asking claude ({args['model']}); logs {logdir}")
+    log(f"{verdict.line()}; asking claude ({args['model']}, {args.get('billing', 'plan')}); logs {logdir}")
     res = claude_step(live, argv, build_prompt(bot, guid, packet), logdir, "claude-1")
     log(f"claude: {res['status']} - {res['note'][:200]}")
     if res["status"] == "give_up":
@@ -657,14 +670,22 @@ def check(bot, to_level, dwell_min):
               help="passed to `claude --permission-mode`. Headless mode denies anything outside the project "
                    "allow list unless the mode allows it (a denied tool call fails instead of prompting)")
 @click.option("--max-fixes", type=click.IntRange(1), default=None, help="stop after this many fix cycles")
+@click.option("--billing", type=click.Choice(sorted(CLAUDE_CMDS)), envvar=BILLING_ENV, default="plan", show_default=True,
+              help=f"plan: `claude` on the plan quota; api: the `claude-api` wrapper on the API key's credits "
+                   f"(default from ${BILLING_ENV})")
+@click.option("--max-budget-usd", type=click.FloatRange(min=0.01), default=DEFAULT_MAX_BUDGET_USD, show_default=True,
+              help="with --billing api: the dollar cap of each claude session (a fix cycle runs one, or two "
+                   "after a failed landing)")
 @click.option("--dry-run", is_flag=True, help="print the packet and the prompt for the current state and run nothing")
-def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, dry_run):
+def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, billing, max_budget_usd, dry_run):
     """Poll BOT until DONE, fixing each stuck verdict through one headless claude session.
 
     Stops with exit 1 when the same stuck signature (kind, step, stop reason) returns right after a fix twice,
     --max-fixes is reached, or claude gives up.
     """
-    live = Live()
+    if billing == "api" and not dry_run and shutil.which(CLAUDE_CMDS["api"]) is None:
+        die(f"--billing api needs `{CLAUDE_CMDS['api']}` on PATH")
+    live = Live(billing)
     guid = lookup_guid(live, bot)
     if dry_run:
         row = poll_once(live, bot, guid)
@@ -674,7 +695,7 @@ def run(bot, to_level, interval, dwell_min, model, permission_mode, max_fixes, d
         click.echo(build_prompt(bot, guid, packet))
         return
     args = dict(to_level=to_level, interval=interval, dwell_min=dwell_min, model=model,
-                permission_mode=permission_mode, max_fixes=max_fixes)
+                permission_mode=permission_mode, max_fixes=max_fixes, billing=billing, max_budget_usd=max_budget_usd)
     try:
         sys.exit(run_loop(live, args, bot, guid))
     except Stop as e:

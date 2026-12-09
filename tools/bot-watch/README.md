@@ -9,6 +9,7 @@ model is called only on a stall, and each call starts from a fresh context holdi
 tools/bot-watch/bot-watch check <bot>            # one poll: the state line, DONE or a stop reason (exit 1 stuck)
 tools/bot-watch/bot-watch run <bot> --dry-run    # the context packet and the prompt a stall would send; runs nothing
 tools/bot-watch/bot-watch run <bot>              # the watch-and-fix loop (the user launches it in a terminal)
+tools/bot-watch/bot-watch run <bot> --billing api --model sonnet --max-budget-usd 20   # on the API key's credits
 ```
 
 `run` options: `--to-level` (default 90), `--interval` (seconds between polls, 120), `--dwell-min` (15),
@@ -31,8 +32,10 @@ restarts it.
 
 1. The context packet: the verdict, the state line, the `bot_stopped` and `character_bot_route` rows and the
    bot's last 60 `bots-events.sqlite` rows.
-2. `claude -p --output-format stream-json --verbose` with the prompt, under the personal account
-   (`CLAUDE_CONFIG_DIR=~/.claude-personal`, what the `claude-personal` alias sets); the terminal shows the session as it
+2. `claude -p --output-format stream-json --verbose` with the prompt. `--billing plan` (the default) runs `claude`
+   under the personal account (`CLAUDE_CONFIG_DIR=~/.claude-personal`, what the `claude-personal` alias sets) on the
+   plan quota; `--billing api` (or `WOW_CLAUDE_BILLING=api`) runs the `claude-api` wrapper, which bills the Anthropic
+   API key, with `--max-budget-usd` (default 20) capping each session. The terminal shows the session as it
    runs (assistant text, one line per tool call, the slice agent's lines indented under `│`).
 3. The session ends with `BOT_WATCH_RESULT {...}`: `queued` (item and restage steps), `restage_only` or
    `give_up`. Restage steps: `{"db": "characters"|"world", "sql": ...}`, `{"console": ".bots ..."}`,

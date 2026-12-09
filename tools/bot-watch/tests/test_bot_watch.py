@@ -473,6 +473,35 @@ def test_live_claude_runs_under_the_personal_config_dir(tmp_path):
     assert out == str(bw.CLAUDE_CONFIG_DIR) and out.endswith("/.claude-personal")
 
 
+def test_api_billing_caps_each_session_before_add_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(bw, "STACKS_ACTIVE", tmp_path)   # an existing dir, so --add-dir is passed
+    live = FakeLive([STOPPED], [result_json(status="give_up", note="n")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path, billing="api", max_budget_usd=5.0)
+    argv = live.prompts[0][1]
+    cap = argv.index("--max-budget-usd")
+    assert argv[cap + 1] == "5.0" and cap < argv.index("--add-dir")
+
+
+def test_plan_billing_passes_no_budget_cap(tmp_path):
+    live = FakeLive([STOPPED], [result_json(status="give_up", note="n")])
+    with pytest.raises(bw.Stop):
+        run(live, tmp_path)
+    assert "--max-budget-usd" not in live.prompts[0][1]
+
+
+def test_live_claude_api_runs_the_wrapper_without_the_personal_config_dir(tmp_path):
+    """The `claude-api` wrapper sets its own config dir; bot-watch does not force the personal one on it."""
+    fake = tmp_path / "bin" / "claude-api"
+    fake.parent.mkdir()
+    fake.write_text("#!/usr/bin/env python3\nimport json, os\n"
+                    "print(json.dumps({'type': 'result', 'result': os.environ.get('CLAUDE_CONFIG_DIR', '')}))\n")
+    fake.chmod(0o755)
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}", CLAUDE_CONFIG_DIR="/elsewhere"):
+        out = bw.Live("api").claude(["-p"], "x", tmp_path, "c")
+    assert out == "/elsewhere"
+
+
 def test_live_claude_without_a_result_stops_with_stderr(tmp_path):
     fake = tmp_path / "bin" / "claude"
     fake.parent.mkdir()

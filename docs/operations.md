@@ -161,6 +161,22 @@ cannot prompt for the password and `sudo -n` fails. Prepare and check the files 
 hand over one copy-pasteable `sudo` line for the user to run in a separate terminal, then verify the result
 yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
+## Headless Claude billing
+
+The tools that start their own headless `claude -p` session - bot-watch's fix cycle and the queue drainer's
+verification judge - bill the plan quota by default, as the personal account (`CLAUDE_CONFIG_DIR=~/.claude-personal`).
+`WOW_CLAUDE_BILLING=api` in the environment switches both to the `claude-api` wrapper, which bills the Anthropic API
+key's credits instead; `bot-watch run --billing api` does the same for one run. Every API-billed session carries
+`--max-budget-usd`: 20 per bot-watch session by default (its `--max-budget-usd`), 1 per judge call, and the judge's
+plan-quota gate does not apply to it. The queue daemon inherits the environment of the session that starts it, so the
+variable reaches the judge from the next daemon start. Interactive sessions and their Agent-tool subagents always
+bill the plan.
+
+The wrapper is per-user setup outside the repo: `~/.local/bin/claude-api` reads the key from
+`~/.config/anthropic/api-key` (mode 600; `CLAUDE_API_KEY_FILE` names another file), refuses to run without one, and
+runs `claude` with `ANTHROPIC_API_KEY` set and its own config dir `~/.claude-api`, which trusts the workspace
+separately (`projects["<repo>"].hasTrustDialogAccepted` in its `.claude.json`). `claude-api auth status` shows
+`"authMethod": "api_key"`.
 
 ## Landing through the queue
 
@@ -179,7 +195,7 @@ One batch: integrate every queued head in order (a conflict fails only that head
 batch (a build failure bisects the batch), `:local` tagged `:prev` first and retagged + `bots` reset to the recorded
 SHA when the live watch fails (the log names the migrations that stay applied); a batch that added a schema
 migration is held instead (no retag, `$RUNTIME_ROOT/queue/HOLD` refuses slice heads until `drain release`), then the plan of each auto-vplan head
-is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one quota-gated headless judge).
+is run and `roadmap verify N --auto|--fail` recorded (mechanical match first, else one headless judge: quota-gated on the plan, capped on the API key - *Headless Claude billing* above).
 Tooling heads are merged into main and removed with `isolate remove`, no promote. `tools/queue/drain
 install|status|release|run [--dry-run]|selftest`; `roadmap queue status|log N|wait N|drop N` to look, wait for the outcome, or withdraw.
 

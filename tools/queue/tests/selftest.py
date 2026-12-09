@@ -112,6 +112,7 @@ class Scenario:
             GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@t", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@t",
             GIT_CONFIG_GLOBAL="/dev/null", GIT_CONFIG_SYSTEM="/dev/null")
         self.env.pop("WOW_LANDING_LOCK_HELD", None)
+        self.env.pop("WOW_CLAUDE_BILLING", None)
         self.env.pop("ROADMAP_DB", None)
         self.env.pop("WOW_ROADMAP_CMD", None)
         (t / "runtime/locks").mkdir(parents=True)
@@ -306,6 +307,17 @@ def auto_vplan():
     expect("judge deferred (quota)" in s2.rm("show", "1", "--fields", "note").stdout, "no quota note")
     expect(not s2.lines("claude"), "claude called despite the quota gate")
     s2.done()
+    # WOW_CLAUDE_BILLING=api: the judge bills the API key, so a full plan does not defer it, and each call is capped
+    s2a = Scenario("auto-quota-api")
+    s2a.env["WOW_CLAUDE_BILLING"] = "api"
+    s2a.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
+    (s2a.t / "bin/usage").write_text('#!/bin/bash\necho \'{"h5": 85.0, "wk": 40.0}\'\n')
+    expect(s2a.rm("queue", "add", "1", "--kind", "slice", "--auto", check=False).returncode == 0, "add")
+    s2a.drain()
+    expect(s2a.lifecycle(1) == "verified", f"api-billed judge item is {s2a.lifecycle(1)}")
+    claude = s2a.lines("claude")
+    expect(len(claude) == 1 and "--max-budget-usd" in claude[0], f"api judge calls: {claude}")
+    s2a.done()
     # a FAIL from the judge parks the item in auto-verify-failed (still shipped), never back at open
     s3 = Scenario("auto-fail")
     s3.item(1, {"a.txt": "a\n"}, plan="1. Run `echo status ok`. Expected: the output reports a healthy status.\n")
