@@ -95,7 +95,8 @@ def test_the_den_override_blocks_are_gone():
     tsv = open(os.path.join(HERE, "..", "step-path-overrides.tsv"), encoding="utf-8").read()
     assert "Den of Nalorakk" not in tsv.replace("dungeon_guides/", "") or all(
         l.startswith("#") for l in tsv.splitlines() if "Den of Nalorakk" in l)
-    assert cg.load_step_path_overrides(os.path.join(HERE, "..", "step-path-overrides.tsv")) == []
+    rows = cg.load_step_path_overrides(os.path.join(HERE, "..", "step-path-overrides.tsv"))
+    assert not [r for r in rows if "Den of Nalorakk" in r[0]]
     kill = open(os.path.join(HERE, "..", "kill-id-overrides.tsv"), encoding="utf-8").read()
     assert not any(l.strip() and not l.startswith("#") and "Den of Nalorakk" in l for l in kill.splitlines())
 
