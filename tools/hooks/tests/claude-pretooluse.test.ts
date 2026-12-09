@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { decide } from "../claude-pretooluse.ts";
+import { decide, render } from "../claude-pretooluse.ts";
 
 function verdict(command: string): "allow" | "deny" | "context" {
   const d = decide({ cwd: process.cwd(), tool_name: "Bash", tool_input: { command } }, process.cwd());
@@ -73,9 +73,20 @@ describe("run guard (roadmap 423)", () => {
     expect(agent({ subagent_type: "Explore", description: "find callers", prompt: "search" })).toBeUndefined();
   });
 
+  test("an opus wow_slice run without a Trace section asks", () => {
+    const d = agent({ subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" });
+    expect(d !== undefined && "ask" in d && d.ask.startsWith("model-guard:")).toBe(true);
+    expect(JSON.parse(render(d)).hookSpecificOutput.permissionDecision).toBe("ask");
+    expect(agent({ subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" })).toBeUndefined();
+    expect(agent({ subagent_type: "wow_slice", description: "item 12 run", prompt: "x" })).toBeUndefined();
+    expect(agent({ subagent_type: "wow_tooling", model: "opus", description: "item 12 run", prompt: "x" })).toBeUndefined();
+    const miss = agent({ subagent_type: "wow_slice", model: "opus", description: "run", prompt: "x" });
+    expect(miss !== undefined && "deny" in miss).toBe(true);
+  });
+
   test("an attributed Agent run passes unmarked", () => {
     expect(agent({ subagent_type: "wow_tooling", description: "item 384 observe bounded", prompt: "x" })).toBeUndefined();
-    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "x" })).toBeUndefined();
+    expect(agent({ subagent_type: "wow_slice", model: "opus", description: "#412 debug", prompt: "## Trace\ncause" })).toBeUndefined();
     expect(agent({ subagent_type: "general-purpose", description: "research", prompt: "for roadmap 401 only" })).toBeUndefined();
   });
 
