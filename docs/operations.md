@@ -163,14 +163,18 @@ yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
 ## Headless Claude billing
 
-The tools that start their own headless `claude -p` session - bot-watch's fix cycle and the queue drainer's
-verification judge - bill the plan quota by default, as the personal account (`CLAUDE_CONFIG_DIR=~/.claude-personal`).
-`WOW_CLAUDE_BILLING=api` in the environment switches both to the `claude-api` wrapper, which bills the Anthropic API
-key's credits instead; `bot-watch run --billing api` does the same for one run. Every API-billed session carries
-`--max-budget-usd`: 20 per bot-watch session by default (its `--max-budget-usd`), 1 per judge call, and the judge's
+The queue drainer's verification judge bills the plan quota by default, as the personal account
+(`CLAUDE_CONFIG_DIR=~/.claude-personal`). `WOW_CLAUDE_BILLING=api` in the environment switches it to the `claude-api`
+wrapper, which bills the Anthropic API key's credits instead, with `--max-budget-usd` 1 per judge call; the judge's
 plan-quota gate does not apply to it. The queue daemon inherits the environment of the session that starts it, so the
 variable reaches the judge from the next daemon start. Interactive sessions and their Agent-tool subagents always
 bill the plan.
+
+bot-watch handles a stall in three stages: rule triage with no model; a read-only Sonnet diagnosis that bills the API
+key through `claude-api` (`--max-budget-usd` 2 per diagnosis, 25 USD a day tracked in
+`$RUNTIME_ROOT/bot-watch/spend.json`, then the plan); and a fix session that bills the plan (`--fix-billing api` moves
+it to the key, capped by `--max-budget-usd`, default 20). `WOW_CLAUDE_BILLING` and `--billing` set the diagnosis stage
+only.
 
 The wrapper is per-user setup outside the repo: `~/.local/bin/claude-api` reads the key from
 `~/.config/anthropic/api-key` (mode 600; `CLAUDE_API_KEY_FILE` names another file), refuses to run without one, and
