@@ -37,8 +37,8 @@ def run(*cmd, cwd=None):
     return subprocess.run([str(c) for c in cmd], cwd=cwd, capture_output=True, text=True)
 
 
-def check(repo, ref=REF):
-    return run(CHECK, "--repo", repo, "--ref", ref)
+def check(repo, ref=REF, *extra):
+    return run(CHECK, "--repo", repo, "--ref", ref, *extra)
 
 
 def sql_name(repo, ref):
@@ -107,6 +107,46 @@ def mutate(repo, sql):
     raise SystemExit("boss-event-ref: no SQL row with a case label to mutate")
 
 
+FAKE_COMPILER = """#!/usr/bin/env python3
+import sys
+sys.exit(0 if "-- compiler-v2" in open(sys.argv[sys.argv.index("--check") + 1]).read() else 1)
+"""
+
+
+def pending_cases(tmp, report):
+    """A compiler change lands with its regenerated SQL on an unlanded slice branch: --pending-slices accepts it."""
+    os.makedirs(os.path.join(tmp, "pend"))
+    repo, sql, g = scratch_repo(os.path.join(tmp, "pend"), None)
+    fake = Path(tmp, "fake-compiler.py")
+    fake.write_text(FAKE_COMPILER)
+    fake.chmod(0o755)
+
+    def git(*a):
+        subprocess.run([*g, *a], check=True, capture_output=True)
+
+    r = check(repo, REF, "--compiler", fake)
+    report(r.returncode == 1, f"pending: a new compiler against the old SQL on {REF} is stale (rc {r.returncode})")
+    r = check(repo, REF, "--compiler", fake, "--pending-slices")
+    report(r.returncode == 1, f"pending: no slice branch yet, still stale (rc {r.returncode})")
+    git("checkout", "-q", "-b", "slice/regen", REF)
+    Path(repo, sql).write_text(Path(repo, sql).read_text() + "\n-- compiler-v2\n")
+    git("commit", "-qam", "regenerated")
+    git("checkout", "-q", REF)
+    r = check(repo, REF, "--compiler", fake)
+    report(r.returncode == 1, f"pending: without --pending-slices the strict check still refuses (rc {r.returncode})")
+    r = check(repo, REF, "--compiler", fake, "--pending-slices")
+    report(r.returncode == 0 and "unlanded slice/regen" in r.stdout, f"pending: the regenerated SQL on slice/regen passes (rc {r.returncode})")
+    r = check(repo, "slice/regen", "--compiler", fake)
+    report(r.returncode == 0, f"pending: the compiler is current against the slice branch itself (rc {r.returncode})")
+    what = mutate(repo, sql)
+    git("commit", "-qam", "boss script change, SQL not regenerated")
+    r = check(repo, REF, "--pending-slices")
+    report(r.returncode == 1 and "is stale" in r.stderr, f"pending: a boss script change without regenerated SQL is refused ({what})")
+    git("merge", "-q", "--no-edit", "slice/regen")
+    r = check(repo, REF, "--compiler", fake, "--pending-slices")
+    report(r.returncode == 0, f"pending: once the slice is landed in {REF} it is checked directly (rc {r.returncode})")
+
+
 def main():
     fails = 0
 
@@ -143,8 +183,10 @@ def main():
         r = check(repo, "two")
         report(r.returncode == 1 and "exactly one is required" in r.stderr, f"fixture: several SQL files fail (rc {r.returncode})")
 
+        pending_cases(tmp, report)
+
     if have_clone:
-        r = check(CLONE)
+        r = check(CLONE, REF, "--pending-slices")
         print("      " + (r.stdout + r.stderr).strip().replace("\n", "\n      "))
         report(r.returncode == 0, f"trinitycore {REF}: bot_boss_event_cast is current (rc {r.returncode})")
     print(f"boss-event-ref: {'FAIL' if fails else 'ok'} ({fails} failing)")

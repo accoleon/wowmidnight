@@ -3384,9 +3384,13 @@ def _integration_guard(branch):
                      or [f"exit {p.returncode}, {branch} not among the targets"])
 
 
+QUEUE_COMPANION_PATHS = ("configs/", "tools/boss-event-compiler/")
+
+
 def _queue_conf_gate(num, kind, conf_branch, conf_sha):
     """A slice head's companion conf branch -> (tip, None) or (None, refusal). The branch lives in this repository,
-    exists, is at the approved sha, and its diff against main touches only configs/."""
+    exists, is at the approved sha, and its diff against main touches only configs/ and tools/boss-event-compiler/
+    (a compiler change lands with the regenerated SQL the slice carries)."""
     if kind != "slice":
         return None, f"item {num}: --conf-branch rides a slice head; a repo head carries its configs/ change itself"
     repo = _queue_repo("repo")
@@ -3402,9 +3406,9 @@ def _queue_conf_gate(num, kind, conf_branch, conf_sha):
     files = diff.stdout.split()
     if not files:
         return None, f"item {num}: conf branch {conf_branch} changes nothing against main"
-    outside = [f for f in files if not f.startswith("configs/")]
+    outside = [f for f in files if not f.startswith(QUEUE_COMPANION_PATHS)]
     if outside:
-        return None, (f"item {num}: conf branch {conf_branch} touches files outside configs/ ({', '.join(outside[:5])}); "
+        return None, (f"item {num}: conf branch {conf_branch} touches files outside configs/ and tools/boss-event-compiler/ ({', '.join(outside[:5])}); "
                       f"a full repo head is a separate `queue add --kind repo` row")
     return tip, None
 
@@ -4299,9 +4303,9 @@ def build_parser():
     r.add_argument("--kind", choices=QUEUE_KINDS + tuple(QUEUE_KIND_ALIASES),
                    help="slice (a branch of the framework clone) | repo (a work/ worktree branch; `tooling` is the old name)")
     r.add_argument("--branch", help="default slice/i<N> | work/i<N> (or an existing tooling/i<N>)")
-    r.add_argument("--conf-branch", nargs="?", const="", metavar="BRANCH",
+    r.add_argument("--conf-branch", "--tool-branch", nargs="?", const="", metavar="BRANCH",
                    help="a slice head's companion root-repo branch (default work/i<N>) whose diff against main touches "
-                        "only configs/; it merges into main before the batch's promote and reverts with a failed watch")
+                        "only configs/ and tools/boss-event-compiler/; it merges into main before the batch's promote and reverts with a failed watch")
     r.add_argument("--conf-sha", help="the companion branch's tip being approved (default: its current tip)")
     r.add_argument("--auto", action="store_true", help="the auto-vplan path: also needs the latest vplan verdict auto")
     r.add_argument("--direct", action="store_true", help=argparse.SUPPRESS)   # the queue daemon's in-process gate + insert

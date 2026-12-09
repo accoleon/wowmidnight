@@ -42,6 +42,8 @@ exit 0
     # `promote --check` of the integrated batch: blocked while $T/checkfail holds blocker lines (the guards' report shape).
     "check": '''#!/bin/bash
 echo "check $(git -C "$SRC" rev-parse bots)" >> "$CALLS"
+# a companion branch's boss-event compiler reaches the guards as a file; the call log records its first line.
+[ -n "$WOW_GUARDS_EXTRA_COMPILER" ] && echo "compiler $(head -1 "$WOW_GUARDS_EXTRA_COMPILER")" >> "$CALLS"
 # $T/needkey: the key the code reads; unset in main's conf and in the companion copies means a blocker.
 if [ -e "$T/needkey" ]; then
     key=$(cat "$T/needkey")
@@ -727,6 +729,29 @@ def conf_slice():
     s.done()
 
 
+def tool_branch():
+    """A companion branch that changes the boss-event compiler hands the guards its copy before the merge; a branch
+    that touches another file under tools/ is refused at the gate."""
+    s = Scenario("tool-branch")
+    s.root()
+    s.item(1, {"a.txt": "a\n"})
+    rel = "tools/boss-event-compiler/compile_boss_events.py"
+    s.root_branch("work/i1", {rel: "# compiler-v2\n"})
+    out = s.rm("queue", "add", "1", "--kind", "slice", "--tool-branch", "work/i1").stdout
+    expect("conf work/i1" in out, out)
+    s.drain()
+    expect(s.qstate(1) == "landed", s.qstate(1))
+    expect(s.lines("compiler ") == ["compiler # compiler-v2"], s.lines("compiler "))
+    s.done()
+    s = Scenario("tool-branch-outside")
+    s.root()
+    s.item(1, {"a.txt": "a\n"})
+    s.root_branch("work/i1", {rel: "# compiler-v2\n", "tools/other/x.py": "x\n"})
+    res = s.rm("queue", "add", "1", "--kind", "slice", "--conf-branch", "work/i1", check=False)
+    expect(res.returncode == 2 and "outside configs/ and tools/boss-event-compiler/" in res.stderr, res.stderr)
+    s.done()
+
+
 def conf_check():
     """The guards of a batch see a head's companion conf branch: the key its code reads is set by the branch, so the
     head passes before the merge; without the branch the same head is refused, and main is untouched."""
@@ -828,7 +853,7 @@ def conf_gate():
 
 SCENARIOS = [("two-sessions", two_sessions), ("conflict", conflict), ("auto-vplan", auto_vplan), ("plan-shapes", plan_shapes), ("lock", lock),
              ("rollback-bisect", rollback_bisect), ("schema-hold", schema_hold), ("tsan-batch", tsan_batch), ("promote-refused", promote_refused), ("guards-before-build", guards_before_build), ("daemon", daemon),
-             ("conf-slice", conf_slice), ("conf-check", conf_check), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
+             ("conf-slice", conf_slice), ("conf-check", conf_check), ("tool-branch", tool_branch), ("conf-repo", conf_repo), ("conf-gate", conf_gate)]
 
 
 def main():

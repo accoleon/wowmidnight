@@ -179,12 +179,13 @@ tokens, times and tool calls, no `$`). A repeated source rewrites its row, so it
 
 `roadmap queue add N [--kind slice|repo] [--sha S] [--conf-branch [BRANCH]] [--conf-sha S]` approves a reviewed head and
 hands it to the queue daemon (`tools/queue/drain`), which lands it. `--conf-branch` rides a slice head: a root-repository
-branch (default `work/i<N>`) whose diff against main touches only `configs/` is recorded with its tip
+branch (default `work/i<N>`; `--tool-branch` is the same option) whose diff against main touches only `configs/` and
+`tools/boss-event-compiler/` is recorded with its tip
 (`item_queue.conf_branch`, `conf_sha`) and lands with the slice head as one landing. The add refuses a branch that is
-missing, whose tip is not `--conf-sha`, that changes nothing, or whose diff leaves `configs/`; a head that changes more
-than `configs/` is its own `--kind repo` row.
+missing, whose tip is not `--conf-sha`, that changes nothing, or whose diff leaves those two paths; a head that changes more
+than them is its own `--kind repo` row.
 
-The drainer merges every companion conf branch into main just before the batch's promote, so the promote's restart reads
+The drainer merges every companion branch into main just before the batch's promote, so the promote's restart reads
 it; a failed promote or live watch reverts those merges on main with a `git revert -m 1` commit and re-stands the
 servers. A held schema batch keeps the conf merged with the binary. A `repo` head whose diff touches `configs/` is
 merged, the servers restart, the live watch runs, and a failed watch reverts the merge, restarts again and fails the head;

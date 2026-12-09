@@ -30,7 +30,7 @@ leaves it stale. `check_ref.py` checks a git ref, not the working tree: it extra
 `*_characters_bot_boss_event_cast.sql` at the ref (`git archive`) into a temp dir and runs `--check` on them.
 
 ```bash
-tools/boss-event-compiler/check_ref.py [--repo trinitycore] [--ref bots]   # 0 current, 1 stale / not exactly one SQL file, 2 unreadable ref
+tools/boss-event-compiler/check_ref.py [--repo trinitycore] [--ref bots] [--compiler FILE] [--pending-slices]   # 0 current, 1 stale / not exactly one SQL file, 2 unreadable ref
 ```
 
 A stale file prints the regenerate command; run it in the clone and commit the result on `bots` (the file is
@@ -119,3 +119,18 @@ and spells with no AISpellInfo entry -> the creature itself. The runtime classif
 - Event ids scheduled or dispatched through a non-constant expression; ids outside 1..65535.
 - Difficulty-specific spell ids behind `DUNGEON_MODE` / `RAID_MODE` yield one row for every id (not keyed by difficulty).
 - Preprocessor conditionals (`#if`) are not evaluated; every branch is read.
+
+## Landing a compiler change with its SQL
+
+A compiler change makes the SQL on `bots` stale, and the SQL regenerated on a slice branch is stale against the
+compiler on main, so neither can land first. They land as a pair:
+
+1. The compiler change is committed on a root `work/<name>` branch and the regenerated SQL on a `slice/<name>` branch of the clone. The
+   root pre-commit (`check_ref.py --pending-slices`) passes when `bots` is stale but an unlanded `slice/*` branch
+   (not in `bots`, carrying a different SQL file) is current under the new compiler. A boss script change whose SQL is
+   not regenerated on any slice branch still fails.
+2. `roadmap queue add N --kind slice --tool-branch work/<name>` queues the slice with the root branch as its companion
+   (its diff against main may touch only `configs/` and `tools/boss-event-compiler/`). The drainer's promotion
+   guard (`WOW_GUARDS_EXTRA_COMPILER`, the strict `check_ref.py --compiler FILE`, no pending-slices leniency) runs
+   the companion's compiler against the batch tip, so a slice whose SQL does not match the new compiler is still
+   refused. The drainer merges the companion into main before the promote and reverts it with a failed promote or watch.
