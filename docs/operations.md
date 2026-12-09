@@ -163,18 +163,16 @@ yourself (`systemctl is-enabled|is-active`, `journalctl -u`).
 
 ## Headless Claude billing
 
-The queue drainer's verification judge bills the plan quota by default, as the personal account
-(`CLAUDE_CONFIG_DIR=~/.claude-personal`). `WOW_CLAUDE_BILLING=api` in the environment switches it to the `claude-api`
-wrapper, which bills the Anthropic API key's credits instead, with `--max-budget-usd` 1 per judge call; the judge's
-plan-quota gate does not apply to it. The queue daemon inherits the environment of the session that starts it, so the
-variable reaches the judge from the next daemon start. Interactive sessions and their Agent-tool subagents always
-bill the plan.
-
-bot-watch handles a stall in three stages: rule triage with no model; a read-only Sonnet diagnosis that bills the API
-key through `claude-api` (`--max-budget-usd` 2 per diagnosis, 25 USD a day tracked in
-`$RUNTIME_ROOT/bot-watch/spend.json`, then the plan); and a fix session that bills the plan (`--fix-billing api` moves
-it to the key, capped by `--max-budget-usd`, default 20). `WOW_CLAUDE_BILLING` and `--billing` set the diagnosis stage
-only.
+Headless jobs bill whichever of two refilling budgets is further behind its pace: the plan's weekly limit and the
+Anthropic API key's monthly credit (`tools/usage/usage pace`; 1.0 is even use over the cycle). `WOW_CLAUDE_BILLING=auto`
+is the default of research, the bot-watch diagnosis and the queue drainer's judge, and takes `pace`'s `billing_choice`;
+`api` or `plan` pins it. API-billed runs go through the `claude-api` wrapper with a `--max-budget-usd` cap: 1 per judge
+call, 2 per diagnosis, 3 per research run; each one's `total_cost_usd` is appended to
+`$RUNTIME_ROOT/usage/api-ledger.jsonl` (`usage ledger show --cycle`). The credit, its refill day, a first cycle that
+does not follow it, and the slice bands are in `$RUNTIME_ROOT/usage/api-credit.json`. A plan-billed judge is deferred
+while the plan's weekly pace is above 1.3. bot-watch also keeps its local-day API cap (`--daily-api-usd`,
+`spend.json`); its fix session bills the plan unless `--fix-billing api`. The queue daemon inherits the environment of
+the session that starts it. Interactive sessions and their Agent-tool subagents always bill the plan.
 
 The wrapper is per-user setup outside the repo: `~/.local/bin/claude-api` reads the key from
 `~/.config/anthropic/api-key` (mode 600; `CLAUDE_API_KEY_FILE` names another file), refuses to run without one, and

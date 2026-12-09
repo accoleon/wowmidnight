@@ -46,6 +46,8 @@ landing; parallel items run in separate sessions.
 Concise writing never limits how much code a review or a fix reads.
 
 - **Every `wow_*` Agent call names its item**: exactly one `item N`/`#N` in the description.
+- **The plan's weekly pace caps the live `wow_slice` runs** (`tools/usage/usage pace`): the PreToolUse hook asks before
+  a run past the cap and names the room under it; wait for a running slice before starting another.
 - **The Agent prompt is the run's task**: the cause or code path, the observable, a `## Staging` block, the
   time budget. Nothing is stored as a brief.
 - **The session that ran it reviews it** as its critical reviewer: whether the branch's C++ and SQL make
