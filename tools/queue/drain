@@ -20,12 +20,12 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      runs the watch, and a failed watch reverts the merge on main (`git revert -m 1`), restarts again and fails the head;
   2. a replay conflict fails that head only (log saved, item back to in-progress, `bots` restored to before it);
   2b. a slice head enqueued with a companion conf branch (`roadmap queue add N --conf-branch [work/iN]`, a root-repo branch
-     whose diff against main touches only `configs/`) lands as one landing: every companion is merged into main just
+     whose diff against main touches only `configs/` and `tools/boss-event-compiler/`) lands as one landing: every companion is merged into main just
      before the promote, so the promote's restart reads it; a failed promote or watch reverts those merges on main
      with the rollback (a held schema batch keeps them, as it keeps the binary), and a landed batch removes the
      companion's worktree;
   2c. right after the heads integrate, `work promote --check` (the promotion guards; it reads each companion conf
-     branch's configs/ files through WOW_GUARDS_EXTRA_CONF, as main has not merged them yet) runs on the batch tip, before the
+     branch's configs/ files through WOW_GUARDS_EXTRA_CONF and its boss-event compiler through WOW_GUARDS_EXTRA_COMPILER, as main has not merged them yet) runs on the batch tip, before the
      ThreadSanitizer gate and the build: a blocker that names a migration file a head added fails that head only (the
      rest is replayed and checked again), any other blocker fails the whole batch; either way bots goes back, nothing is
      built, restarted or held;
@@ -416,6 +416,23 @@ class Drain:
                     paths.append(str(f))
         return paths
 
+    def compiler_copy(self, heads, tmp):
+        """The boss-event compiler of the last companion branch whose diff against main changes it
+        (`git show <conf_sha>:tools/boss-event-compiler/...`), written under `tmp` -> its path or None."""
+        rel = "tools/boss-event-compiler/compile_boss_events.py"
+        found = None
+        for h in heads:
+            if not h.get("conf_branch"):
+                continue
+            rc, names = self.git("diff", "--name-only", f"main...{h['conf_sha']}", "--", rel, cwd=self.repo)
+            rc2, text = self.git("show", f"{h['conf_sha']}:{rel}", cwd=self.repo)
+            if rc == 0 and rc2 == 0 and names.strip():
+                f = tmp / "compile_boss_events.py"
+                f.write_text(text + "\n")
+                f.chmod(0o755)
+                found = str(f)
+        return found
+
     def check_batch(self, heads, pre):
         """The promotion guards on the integrated batch, before the ThreadSanitizer gate and the build (a refusal
         found at the promote costs both, then a rollback). A blocker that names files a head added fails that head
@@ -427,6 +444,9 @@ class Drain:
                 extra = self.conf_copies(heads, Path(tmp))
                 if extra:
                     env["WOW_GUARDS_EXTRA_CONF"] = ":".join(extra)
+                compiler = self.compiler_copy(heads, Path(tmp))
+                if compiler:
+                    env["WOW_GUARDS_EXTRA_COMPILER"] = compiler
                 rc, out = sh(self.check_cmd, cwd=str(ROOT), env=env)
             if rc == 0:
                 return heads

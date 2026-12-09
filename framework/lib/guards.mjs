@@ -344,7 +344,11 @@ export function bossEventDriftCheck(runner) {
     return { status: "skipped", detail: `${cfg.bossEventCheck} is not in this tree` };
   if (!existsSync(`${runner.root}/${cfg.tree}`)) return { status: "skipped", detail: `no ${cfg.tree} clone in this tree` };
   if (runner.run("uv", ["--version"]).code !== 0) return { status: "skipped", detail: "uv is not installed" };
-  const r = runner.run(`${runner.root}/${cfg.bossEventCheck}`, ["--repo", cfg.tree, "--ref", cfg.branch]);
+  // The queue passes the compiler a companion root branch carries (main has not merged it yet).
+  const compiler = process.env.WOW_GUARDS_EXTRA_COMPILER;
+  const r = runner.run(`${runner.root}/${cfg.bossEventCheck}`, [
+    "--repo", cfg.tree, "--ref", cfg.branch, ...(compiler ? ["--compiler", compiler] : []),
+  ]);
   const last = (t) => t.split("\n").filter(Boolean).pop() || `exit ${r.code}`;
   if (r.code === 0) return { status: "ok", detail: last(r.out) };
   if (r.code === 2) return { status: "skipped", detail: last(r.err) };
