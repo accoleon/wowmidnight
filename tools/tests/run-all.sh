@@ -56,6 +56,7 @@ SH_ALL=(
     tools/build/tests/selftest.sh
     tools/bot-config/tests/selftest.sh
     tools/bot-watch/tests/selftest.sh
+    tools/item-watch/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
     tools/leveling/tests/selftest.sh
@@ -211,6 +212,7 @@ SH_FAST=(
     tools/hooks/tests/subagent-acceptance.sh
     tools/bot-config/tests/selftest.sh
     tools/bot-watch/tests/selftest.sh
+    tools/item-watch/tests/selftest.sh
     tools/client-testing/tests/selftest.sh
     tools/guide-compiler/tests/selftest.sh
     tools/leveling/tests/selftest.sh
