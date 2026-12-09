@@ -802,16 +802,20 @@ class VisionServer:
             if log is not subprocess.DEVNULL:
                 log.close()
         deadline = time.monotonic() + self.ready_timeout
-        while time.monotonic() < deadline:
-            if self.proc.poll() is not None:
-                raise RuntimeError("%s exited (%s) before it was ready%s" % (self.binary, self.proc.returncode, self._tail()))
-            try:
-                with urllib.request.urlopen("http://127.0.0.1:%d/health" % self.port, timeout=5) as r:
-                    if r.status == 200:
-                        return self
-            except (urllib.error.URLError, OSError):
-                pass
-            time.sleep(0.5)
+        try:   # __exit__ does not run when __enter__ raises: an interrupt here must not leave the server on the GPU
+            while time.monotonic() < deadline:
+                if self.proc.poll() is not None:
+                    raise RuntimeError("%s exited (%s) before it was ready%s" % (self.binary, self.proc.returncode, self._tail()))
+                try:
+                    with urllib.request.urlopen("http://127.0.0.1:%d/health" % self.port, timeout=5) as r:
+                        if r.status == 200:
+                            return self
+                except (urllib.error.URLError, OSError):
+                    pass
+                time.sleep(0.5)
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
         self.__exit__(None, None, None)
         raise RuntimeError("%s not ready after %.0f s%s" % (self.binary, self.ready_timeout, self._tail()))
 
