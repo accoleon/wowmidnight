@@ -860,20 +860,28 @@ def dedup_answers(rows):
             runs[-1]["t_end"] = r["t"]
             runs[-1]["n"] += 1
         else:
-            runs.append({"key": key, "t": r["t"], "t_end": r["t"], "answer": r["answer"], "frame": r["frame"], "n": 1})
+            runs.append({"key": key, "t": r["t"], "t_end": r["t"], "answer": r["answer"], "frame": r["frame"], "n": 1,
+                         "source": r.get("source", "local")})
     for x in runs:
         del x["key"]
     return runs
 
 
 def look_markdown(result):
+    esc = result.get("escalation")
+    head = "| time | answer | frame |" + (" DS |" if esc else "")
     rows = ["# look: %s" % result["question"], "",
             "video `%s`, model `%s`, %d frames, %.1f s" % (result["video"], result["model"], len(result["frames"]),
-                                                           result["wall_s"]), "",
-            "| time | answer | frame |", "|---|---|---|"]
+                                                           result["wall_s"])]
+    if esc:
+        rows.append("escalation: %s, %d frames, %s prompt + %s completion tokens%s" % (
+            esc["backend"], esc["frames"], esc["prompt_tokens"], esc["completion_tokens"],
+            "; skipped: %s" % esc["skipped"] if esc.get("skipped") else ""))
+    rows += ["", head, "|---|---|---|" + ("---|" if esc else "")]
     for r in dedup_answers(result["frames"]):
         t = fmt_t(r["t"]) if r["n"] == 1 else "%s-%s (%d)" % (fmt_t(r["t"]), fmt_t(r["t_end"]), r["n"])
-        rows.append("| %s | %s | %s |" % (t, r["answer"].replace("|", "\\|"), r["frame"]))
+        rows.append("| %s | %s | %s |%s" % (t, r["answer"].replace("|", "\\|"), r["frame"],
+                                           (" DS |" if r.get("source") == "deepseek" else "  |") if esc else ""))
     return "\n".join(rows) + "\n"
 
 
@@ -887,6 +895,123 @@ def look_frames(frames, question, model, binary, log_path, max_tokens=64, echo=N
             if echo:
                 echo("%s  %s" % (fmt_t(t), ans))
     return out
+
+
+DEEPSEEK_URL = "https://api.deepseek.com"
+DEEPSEEK_MODEL = "deepseek-flash"
+DEEPSEEK_KEY_FILE = Path.home() / ".config" / "deepseek" / "api-key"
+QUESTION_KINDS = ("presence", "text", "count", "judgement")
+_KIND_RES = (
+    ("count", re.compile(r"\bhow many\b|\bnumber of\b|\bcount")),
+    ("text", re.compile(r"\bquot|\bread\b|\bnames?\b|\blabels?\b|\bspells?\b|\bwritten\b")),
+    ("judgement", re.compile(r"\bcolou?rs?\b|\bground\b|\bterrain\b|\bposition|\bwhere\b|\bwhich side\b"
+                             r"|\bdistance\b|\bbrown\b|\bsnow")),
+)
+
+
+def classify_question(question):
+    """presence | text | count | judgement, from the question's words (count wins over text over judgement)."""
+    q = question.lower()
+    for kind, rx in _KIND_RES:
+        if rx.search(q):
+            return kind
+    return "presence"
+
+
+def plan_escalation(mode, kind, cropped, rows):
+    """Indices of the rows DeepSeek re-asks. auto: every row for a count or judgement question, or a text question
+    without --crop; otherwise only rows whose local answer is empty."""
+    if mode == "never":
+        return []
+    if mode == "always" or kind in ("count", "judgement") or (kind == "text" and not cropped):
+        return list(range(len(rows)))
+    return [i for i, r in enumerate(rows) if not r["answer"].strip()]
+
+
+def deepseek_ask(png, question, key, base, effort="low", timeout=180):
+    """One chat completion -> (text, usage). Raises RuntimeError with the HTTP status or reason (never the key)."""
+    import base64
+    import urllib.error
+    import urllib.request
+
+    url = "data:image/png;base64," + base64.b64encode(Path(png).read_bytes()).decode()
+    body = {"model": DEEPSEEK_MODEL, "temperature": 0, "max_tokens": 2000, "reasoning_effort": effort,
+            "messages": [{"role": "user", "content": [{"type": "text", "text": question + " Answer briefly."},
+                                                      {"type": "image_url", "image_url": {"url": url}}]}]}
+    req = urllib.request.Request(base.rstrip("/") + "/chat/completions", data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + key})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            reply = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        e.close()
+        raise RuntimeError("HTTP %d %s" % (e.code, e.reason))
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        raise RuntimeError("request failed: %s" % type(e).__name__)
+    try:
+        text = reply["choices"][0]["message"].get("content") or ""
+    except (KeyError, IndexError, TypeError, AttributeError):
+        raise RuntimeError("unexpected reply shape")
+    return " ".join(text.split()), reply.get("usage") or {}
+
+
+def escalate_frames(rows, question, mode, kind, cropped, max_escalate=120, key_file=None, base=None, jobs=6):
+    """Re-ask chosen rows with DeepSeek, in place: each row gets `local`, `source`, and `deepseek` when asked; `answer`
+    becomes the DeepSeek text when it is non-empty. Returns {backend, frames, prompt_tokens, completion_tokens, skipped}.
+    A missing key or a failed request skips with a reason and the local answers stand."""
+    import os
+
+    info = {"backend": DEEPSEEK_MODEL, "mode": mode, "kind": kind, "frames": 0, "prompt_tokens": 0,
+            "completion_tokens": 0, "skipped": None}
+    for r in rows:
+        r["local"], r["source"] = r["answer"], "local"
+    idx = plan_escalation(mode, kind, cropped, rows)
+    if not idx:
+        return info
+    if len(idx) > max_escalate:   # empty local answers first, then in time order
+        idx = sorted(sorted(idx, key=lambda i: bool(rows[i]["local"].strip()))[:max_escalate])
+        info["skipped"] = "capped at --max-escalate %d" % max_escalate
+    key_file = Path(key_file or os.environ.get("VIDEO_RECON_DEEPSEEK_KEY_FILE") or DEEPSEEK_KEY_FILE)
+    try:
+        key = key_file.read_text().strip()
+    except OSError:
+        key = ""
+    if not key:
+        info["skipped"] = "no DeepSeek key in %s" % key_file
+        return info
+    base = base or os.environ.get("VIDEO_RECON_DEEPSEEK_URL") or DEEPSEEK_URL
+    usage = {"prompt_tokens": 0, "completion_tokens": 0}
+
+    def ask_one(i):
+        used = []
+        text, u = deepseek_ask(rows[i]["frame"], question, key, base, "low")
+        used.append(u)
+        if not text:
+            text, u = deepseek_ask(rows[i]["frame"], question, key, base, "high")
+            used.append(u)
+        return i, text, used
+
+    errors = []
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        futs = [pool.submit(ask_one, i) for i in idx]
+        for f in futs:
+            try:
+                i, text, used = f.result()
+            except RuntimeError as e:
+                errors.append(str(e))
+                continue
+            for u in used:
+                usage["prompt_tokens"] += int(u.get("prompt_tokens") or 0)
+                usage["completion_tokens"] += int(u.get("completion_tokens") or 0)
+            info["frames"] += 1
+            rows[i]["deepseek"] = text
+            if text:
+                rows[i]["answer"], rows[i]["source"] = text, "deepseek"
+    info.update(prompt_tokens=usage["prompt_tokens"], completion_tokens=usage["completion_tokens"])
+    if errors:
+        why = "%d of %d requests failed (%s)" % (len(errors), len(idx), errors[0])
+        info["skipped"] = "%s; %s" % (info["skipped"], why) if info["skipped"] else why
+    return info
 
 
 # ----------------------------------------------------------------------------- CLI
@@ -1156,15 +1281,21 @@ def main():
     @click.option("--model", default=VLM_DEFAULT, show_default=True, envvar="VIDEO_RECON_VLM",
                   help="Hugging Face GGUF repo[:quant] for llama-server -hf (env VIDEO_RECON_VLM)")
     @click.option("--max-tokens", type=int, default=64, show_default=True)
+    @click.option("--escalate", "escalate", type=click.Choice(["auto", "never", "always"]), default="auto",
+                  show_default=True, help="re-ask frames with DeepSeek: auto = empty local answers, and all frames "
+                  "for count, judgement and uncropped text questions")
+    @click.option("--question-kind", type=click.Choice(["auto", *QUESTION_KINDS]), default="auto", show_default=True)
+    @click.option("--max-escalate", type=int, default=120, show_default=True, help="most frames sent to DeepSeek per run")
     @click.option("--name", default="look", show_default=True, help="file name prefix when VIDEO is a URL")
     @click.option("--media-dir", type=click.Path(path_type=Path), default=reconlib.MEDIA_DIR, show_default=True,
                   help="where a URL's section is downloaded")
     @click.option("--cookies-from-browser", "cookies_from_browser", default="firefox", show_default=True,
                   envvar="VIDEO_RECON_COOKIES_FROM_BROWSER")
     @click.option("--no-cookies", is_flag=True)
-    def look(video, start, end, fps, at, question, crop, out_dir, model, max_tokens, name, media_dir,
-             cookies_from_browser, no_cookies):
-        """Ask a local vision model (llama.cpp, loaded for this run only) a question about each sampled frame."""
+    def look(video, start, end, fps, at, question, crop, out_dir, model, max_tokens, escalate, question_kind,
+             max_escalate, name, media_dir, cookies_from_browser, no_cookies):
+        """Ask a local vision model (llama.cpp, loaded for this run only) a question about each sampled frame;
+        DeepSeek re-asks the frames --escalate selects."""
         import os
         import time
 
@@ -1200,8 +1331,19 @@ def main():
             rows = look_frames(frames, question, model, binary, out_dir / "llama-server.log", max_tokens, click.echo)
         except (RuntimeError, OSError) as e:
             die(str(e))
+        kind = classify_question(question) if question_kind == "auto" else question_kind
+        esc = None
+        if escalate != "never":   # the local server has stopped by now
+            esc = escalate_frames(rows, question, escalate, kind, bool(box), max_escalate)
+            if esc["skipped"]:
+                click.echo("escalation skipped: %s" % esc["skipped"])
+            for r in rows:
+                if r.get("source") == "deepseek":
+                    click.echo("%s  DS  %s" % (fmt_t(r["t"]), r["answer"]))
         result = {"video": str(path), "source": video, "question": question, "model": model, "crop": box,
                   "frames": rows, "wall_s": round(time.monotonic() - t0, 1)}
+        if esc:
+            result["escalation"] = esc
         (out_dir / "look.json").write_text(json.dumps(result, indent=1))
         (out_dir / "look.md").write_text(look_markdown(result))
         click.echo("look: %d frames in %.1f s -> %s" % (len(rows), result["wall_s"], out_dir / "look.md"))
