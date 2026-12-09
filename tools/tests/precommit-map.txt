@@ -40,6 +40,8 @@ tools/guide-compiler/* | tools/guide-compiler/tests/selftest.sh ; python3 tools/
 tools/research/* | tools/research/tests/selftest.sh ; @cross
 tools/leveling/* | tools/leveling/tests/selftest.sh ; @cross
 tools/youtube-upload/* | tools/youtube-upload/tests/selftest.sh ; @cross
+tools/video-recon/* | python3 tools/tests/video-recon.py ; @cross
+tools/tests/video-recon.py | python3 tools/tests/video-recon.py
 tools/travel-compiler/* | tools/travel-compiler/tests/selftest.sh ; @cross
 tools/tc-probe/* | tools/tc-probe/tests/selftest.sh ; tools/guide-compiler/tests/selftest.sh ; tools/travel-compiler/tests/selftest.sh ; @cross
 tools/client-testing/* | tools/client-testing/tests/selftest.sh ; @cross

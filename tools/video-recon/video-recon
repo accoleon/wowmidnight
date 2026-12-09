@@ -1,6 +1,6 @@
 #!/usr/bin/env -S uv run --quiet --script
 # /// script
-# requires-python = ">=3.12"
+# requires-python = ">=3.12,<3.15"
 # dependencies = ["click>=8.1", "faster-whisper>=1.1", "numpy", "nvidia-cublas-cu12", "nvidia-cudnn-cu12==9.*"]
 # ///
 """video-recon - turn a retail gameplay video into a reconstruction timeline (roadmap item 530).
@@ -12,6 +12,7 @@ zone change happen, and which game rows do they correspond to.
   ocr      sampled frames -> tesseract on fixed regions -> ocr.json (changes only)
   merge    speech.json + ocr.json + hotfixes.broadcast_text + ScenarioStep -> timeline.json/.md
   run      all three
+  look     sampled frames -> a local vision model (llama-server, loaded for the run) -> look.json/.md
 
 Three text sources feed the "line" events, best first: the chat log region (exact text, in-game
 clock, speaker), the NPC dialogue box / gossip window, and the whisper transcript (voice start).
@@ -719,6 +720,175 @@ def to_markdown(events, title):
     return "\n".join(rows) + "\n"
 
 
+# ----------------------------------------------------------------------------- look (local vision model)
+
+# An official ggml-org GGUF build; `-hf` fetches the weights and the matching mmproj into the Hugging Face cache once.
+VLM_DEFAULT = "ggml-org/Qwen2.5-VL-7B-Instruct-GGUF:Q4_K_M"
+VLM_SYSTEM = ("You see one frame of a World of Warcraft gameplay video. Answer the question about this frame "
+              "in one short line, with no preamble.")
+
+
+def look_times(start, end, fps, at):
+    """Video seconds to sample, in order: the --at list, or start..end at fps."""
+    if at:
+        return sorted({float(x) for x in at.split(",") if x.strip()})
+    if not end or end <= start:
+        raise ValueError("--end must be after --start (or pass --at T,T,...)")
+    n = int((end - start) * fps + 1e-9) + 1
+    return [round(start + i / fps, 2) for i in range(n)]
+
+
+def parse_crop(crop):
+    if not crop:
+        return None
+    parts = [int(x) for x in crop.split(",")]
+    if len(parts) != 4 or parts[2] <= 0 or parts[3] <= 0:
+        raise ValueError("--crop is x,y,w,h in video pixels")
+    return parts
+
+
+def extract_look_frames(video, times, base, crop, frames, fps=None):
+    """PNG frames of `video` at video seconds `times` -> [(t, path)]. `base` is the video second the file's 0 is
+    (non-zero for a downloaded section). With `fps` one ffmpeg pass samples the window, as extract_regions does;
+    an --at list seeks once per timestamp."""
+    frames.mkdir(parents=True, exist_ok=True)
+    vf = ["crop=%d:%d:%d:%d" % (crop[2], crop[3], crop[0], crop[1])] if crop else []
+    if fps:
+        cmd = ["ffmpeg", "-v", "error", "-y", "-ss", str(max(times[0] - base, 0.0)),
+               "-t", str(times[-1] - times[0] + 1.0 / fps), "-i", str(video),
+               "-vf", ",".join(["fps=%s" % fps] + vf), str(frames / "%05d.png")]
+        run(cmd)
+        files = sorted(frames.glob("*.png"))[:len(times)]
+        return list(zip(times, files))
+    out = []
+    for i, t in enumerate(times):
+        path = frames / ("%05d.png" % (i + 1))
+        cmd = ["ffmpeg", "-v", "error", "-y", "-ss", str(max(t - base, 0.0)), "-i", str(video), "-frames:v", "1"]
+        run(cmd + (["-vf", ",".join(vf)] if vf else []) + [str(path)])
+        out.append((t, path))
+    return out
+
+
+def free_port():
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class VisionServer:
+    """llama-server for one tool run: started on a free localhost port, stopped (GPU freed) on exit."""
+
+    def __init__(self, model, binary="llama-server", log_path=None, ctx=8192, ready_timeout=1800.0):
+        self.model, self.binary, self.ctx, self.ready_timeout = model, binary, ctx, ready_timeout
+        self.log_path = Path(log_path) if log_path else None
+        self.proc = None
+        self.port = 0
+
+    def __enter__(self):
+        import time
+        import urllib.error
+        import urllib.request
+
+        self.port = free_port()
+        cmd = [self.binary, "-hf", self.model, "--host", "127.0.0.1", "--port", str(self.port),
+               "-ngl", "99", "-c", str(self.ctx), "-np", "1", "--no-webui"]
+        log = open(self.log_path, "wb") if self.log_path else subprocess.DEVNULL
+        try:
+            self.proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT)
+        except FileNotFoundError:
+            raise RuntimeError("%s not found (llama.cpp's server; VIDEO_RECON_LLAMA_SERVER overrides)" % self.binary)
+        finally:
+            if log is not subprocess.DEVNULL:
+                log.close()
+        deadline = time.monotonic() + self.ready_timeout
+        try:   # __exit__ does not run when __enter__ raises: an interrupt here must not leave the server on the GPU
+            while time.monotonic() < deadline:
+                if self.proc.poll() is not None:
+                    raise RuntimeError("%s exited (%s) before it was ready%s" % (self.binary, self.proc.returncode, self._tail()))
+                try:
+                    with urllib.request.urlopen("http://127.0.0.1:%d/health" % self.port, timeout=5) as r:
+                        if r.status == 200:
+                            return self
+                except (urllib.error.URLError, OSError):
+                    pass
+                time.sleep(0.5)
+        except BaseException:
+            self.__exit__(None, None, None)
+            raise
+        self.__exit__(None, None, None)
+        raise RuntimeError("%s not ready after %.0f s%s" % (self.binary, self.ready_timeout, self._tail()))
+
+    def _tail(self):
+        if not self.log_path or not self.log_path.exists():
+            return ""
+        return "; log %s:\n%s" % (self.log_path, "\n".join(self.log_path.read_text(errors="replace").splitlines()[-15:]))
+
+    def __exit__(self, *exc):
+        if self.proc and self.proc.poll() is None:
+            self.proc.terminate()
+            try:
+                self.proc.wait(30)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+                self.proc.wait()
+        return False
+
+    def ask(self, png, question, max_tokens=64):
+        import base64
+        import urllib.request
+
+        url = "data:image/png;base64," + base64.b64encode(Path(png).read_bytes()).decode()
+        body = {"messages": [{"role": "system", "content": VLM_SYSTEM},
+                             {"role": "user", "content": [{"type": "image_url", "image_url": {"url": url}},
+                                                          {"type": "text", "text": question}]}],
+                "temperature": 0, "max_tokens": max_tokens}
+        req = urllib.request.Request("http://127.0.0.1:%d/v1/chat/completions" % self.port,
+                                     data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            reply = json.loads(r.read())
+        return " ".join((reply["choices"][0]["message"]["content"] or "").split())
+
+
+def dedup_answers(rows):
+    """Consecutive rows with the same answer (case and trailing punctuation ignored) -> one run
+    {t, t_end, answer, frame, n}; the frame is the run's first."""
+    runs = []
+    for r in rows:
+        key = r["answer"].strip().rstrip(".").lower()
+        if runs and runs[-1]["key"] == key:
+            runs[-1]["t_end"] = r["t"]
+            runs[-1]["n"] += 1
+        else:
+            runs.append({"key": key, "t": r["t"], "t_end": r["t"], "answer": r["answer"], "frame": r["frame"], "n": 1})
+    for x in runs:
+        del x["key"]
+    return runs
+
+
+def look_markdown(result):
+    rows = ["# look: %s" % result["question"], "",
+            "video `%s`, model `%s`, %d frames, %.1f s" % (result["video"], result["model"], len(result["frames"]),
+                                                           result["wall_s"]), "",
+            "| time | answer | frame |", "|---|---|---|"]
+    for r in dedup_answers(result["frames"]):
+        t = fmt_t(r["t"]) if r["n"] == 1 else "%s-%s (%d)" % (fmt_t(r["t"]), fmt_t(r["t_end"]), r["n"])
+        rows.append("| %s | %s | %s |" % (t, r["answer"].replace("|", "\\|"), r["frame"]))
+    return "\n".join(rows) + "\n"
+
+
+def look_frames(frames, question, model, binary, log_path, max_tokens=64, echo=None):
+    """Ask the vision model `question` about each (t, png); [{t, answer, frame}]."""
+    out = []
+    with VisionServer(model, binary, log_path) as srv:
+        for t, png in frames:
+            ans = srv.ask(png, question, max_tokens)
+            out.append({"t": t, "answer": ans, "frame": str(png)})
+            if echo:
+                echo("%s  %s" % (fmt_t(t), ans))
+    return out
+
+
 # ----------------------------------------------------------------------------- CLI
 
 def run_item(out_dir):
@@ -972,6 +1142,69 @@ def main():
         ctx.invoke(merge_cmd, out_dir=out_dir, title=title, **m)
         if item:
             (out_dir / "run.json").write_text(json.dumps({"item": item}))
+
+    @cli.command("look")
+    @click.argument("video")
+    @click.option("--start", type=float, default=0.0, help="video seconds")
+    @click.option("--end", type=float, default=0.0, help="video seconds (with --fps)")
+    @click.option("--fps", type=float, default=1.0, show_default=True, help="frames per second in start..end")
+    @click.option("--at", help="comma-separated video seconds instead of --fps sampling")
+    @click.option("--question", required=True, help="asked of every frame")
+    @click.option("--crop", help="x,y,w,h in video pixels: ask about this part of the frame only")
+    @click.option("--out", "out_dir", type=click.Path(path_type=Path), default=ROOT / "build" / "video-recon" / "look",
+                  show_default=True, help="output dir (look.json, look.md, frames/)")
+    @click.option("--model", default=VLM_DEFAULT, show_default=True, envvar="VIDEO_RECON_VLM",
+                  help="Hugging Face GGUF repo[:quant] for llama-server -hf (env VIDEO_RECON_VLM)")
+    @click.option("--max-tokens", type=int, default=64, show_default=True)
+    @click.option("--name", default="look", show_default=True, help="file name prefix when VIDEO is a URL")
+    @click.option("--media-dir", type=click.Path(path_type=Path), default=reconlib.MEDIA_DIR, show_default=True,
+                  help="where a URL's section is downloaded")
+    @click.option("--cookies-from-browser", "cookies_from_browser", default="firefox", show_default=True,
+                  envvar="VIDEO_RECON_COOKIES_FROM_BROWSER")
+    @click.option("--no-cookies", is_flag=True)
+    def look(video, start, end, fps, at, question, crop, out_dir, model, max_tokens, name, media_dir,
+             cookies_from_browser, no_cookies):
+        """Ask a local vision model (llama.cpp, loaded for this run only) a question about each sampled frame."""
+        import os
+        import time
+
+        t0 = time.monotonic()
+        try:
+            times = look_times(start, end, fps, at)
+            box = parse_crop(crop)
+        except ValueError as e:
+            die(str(e))
+        if not times:
+            die("no frames to look at")
+        base = 0.0
+        if re.match(r"https?://", video):
+            lo, hi = min(times), max(times)
+            try:
+                m = reconlib.fetch(video, name, lo, hi + 1, media_dir,
+                                   cookies_from_browser=None if no_cookies else cookies_from_browser)
+            except (RuntimeError, OSError) as e:
+                die(str(e))
+            path, base = Path(m["file"]), lo
+        else:
+            path = Path(video)
+            if not path.exists():
+                die("no such video: %s" % video)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        frames_dir = out_dir / "frames"
+        shutil.rmtree(frames_dir, ignore_errors=True)
+        frames = extract_look_frames(path, times, base, box, frames_dir, None if at else fps)
+        if not frames:
+            die("ffmpeg produced no frames for %s" % path)
+        binary = os.environ.get("VIDEO_RECON_LLAMA_SERVER", "llama-server")
+        try:
+            rows = look_frames(frames, question, model, binary, out_dir / "llama-server.log", max_tokens, click.echo)
+        except (RuntimeError, OSError) as e:
+            die(str(e))
+        result = {"video": str(path), "source": video, "question": question, "model": model, "crop": box,
+                  "frames": rows, "wall_s": round(time.monotonic() - t0, 1)}
+        (out_dir / "look.json").write_text(json.dumps(result, indent=1))
+        (out_dir / "look.md").write_text(look_markdown(result))
+        click.echo("look: %d frames in %.1f s -> %s" % (len(rows), result["wall_s"], out_dir / "look.md"))
 
     cli()
 

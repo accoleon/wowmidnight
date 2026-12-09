@@ -568,5 +568,123 @@ class FetchTest(unittest.TestCase):
                 self.assertNotIn("--cookies-from-browser", c)
 
 
+FAKE_SERVER = r"""#!/usr/bin/env python3
+import base64, json, os, sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+args = sys.argv[1:]
+with open(os.environ["FAKE_ARGV"], "w") as f:
+    json.dump(args, f)
+if os.environ.get("FAKE_FAIL"):
+    print("model load failed: out of memory", flush=True)
+    sys.exit(3)
+port = int(args[args.index("--port") + 1])
+class H(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+    def _send(self, obj):
+        b = json.dumps(obj).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+    def do_GET(self):
+        self._send({"status": "ok"})
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        parts = body["messages"][1]["content"]
+        img = base64.b64decode(parts[0]["image_url"]["url"].split(",", 1)[1]).decode()
+        self._send({"choices": [{"message": {"content": "%s | %s" % (img, parts[1]["text"])}}]})
+HTTPServer(("127.0.0.1", port), H).serve_forever()
+"""
+
+
+class LookTest(unittest.TestCase):
+    def test_times(self):
+        self.assertEqual(vr.look_times(10, 12, 1, None), [10, 11, 12])
+        self.assertEqual(vr.look_times(10, 11, 2, None), [10, 10.5, 11])
+        self.assertEqual(vr.look_times(0, 0, 1, "463.5, 461,461"), [461.0, 463.5])
+        with self.assertRaises(ValueError):
+            vr.look_times(10, 0, 1, None)
+
+    def test_crop(self):
+        self.assertEqual(vr.parse_crop("1500,300,400,200"), [1500, 300, 400, 200])
+        self.assertIsNone(vr.parse_crop(None))
+        for bad in ("1,2,3", "1,2,0,4"):
+            with self.assertRaises(ValueError):
+                vr.parse_crop(bad)
+
+    def test_frame_argv(self):
+        calls = []
+        orig = vr.run
+        vr.run = lambda cmd, **kw: calls.append(cmd)
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                got = vr.extract_look_frames(Path("v.mp4"), [461.0, 463.0], 455.0, [10, 20, 300, 200], Path(d) / "f")
+        finally:
+            vr.run = orig
+        self.assertEqual([t for t, _ in got], [461.0, 463.0])
+        self.assertEqual(calls[0][calls[0].index("-ss") + 1], "6.0")
+        self.assertIn("crop=300:200:10:20", calls[1])
+        self.assertEqual(calls[1][-1], str(got[1][1]))
+
+    def test_dedup_and_markdown(self):
+        rows = [{"t": 1.0, "answer": "No", "frame": "a"}, {"t": 2.0, "answer": "no.", "frame": "b"},
+                {"t": 3.0, "answer": "Yes | six", "frame": "c"}, {"t": 4.0, "answer": "No", "frame": "d"}]
+        runs = vr.dedup_answers(rows)
+        self.assertEqual([(r["t"], r["t_end"], r["n"], r["frame"]) for r in runs],
+                         [(1.0, 2.0, 2, "a"), (3.0, 3.0, 1, "c"), (4.0, 4.0, 1, "d")])
+        md = vr.look_markdown({"question": "q", "video": "v", "model": "m", "frames": rows, "wall_s": 1.5})
+        self.assertIn("| 0:01.00-0:02.00 (2) | No | a |", md)
+        self.assertIn("Yes \\| six", md)
+        self.assertEqual(md.count("\n| 0:"), 3)
+
+    def _fake(self, d):
+        import os
+        b = Path(d) / "llama-server"
+        b.write_text(FAKE_SERVER.replace("/usr/bin/env python3", __import__("sys").executable, 1))
+        b.chmod(0o755)
+        os.environ["FAKE_ARGV"] = str(Path(d) / "argv.json")
+        return b
+
+    def test_server_answers_each_frame_and_stops(self):
+        import json
+        with tempfile.TemporaryDirectory() as d:
+            b = self._fake(d)
+            frames = []
+            for i, txt in enumerate(("urn", "pot")):
+                p = Path(d) / ("%d.png" % i)
+                p.write_text(txt)
+                frames.append((461.0 + i, p))
+            srv = vr.VisionServer("org/Model-GGUF:Q4_K_M", str(b), Path(d) / "s.log", ready_timeout=30)
+            with srv:
+                answers = [srv.ask(p, "what is it?") for _, p in frames]
+            self.assertEqual(answers, ["urn | what is it?", "pot | what is it?"])
+            self.assertIsNotNone(srv.proc.poll())  # stopped: the GPU is freed after the run
+            argv = json.loads((Path(d) / "argv.json").read_text())
+            self.assertEqual(argv[argv.index("-hf") + 1], "org/Model-GGUF:Q4_K_M")
+            self.assertEqual(argv[argv.index("--host") + 1], "127.0.0.1")
+            rows = vr.look_frames(frames, "q", "m", str(b), Path(d) / "s.log")
+            self.assertEqual([r["answer"] for r in rows], ["urn | q", "pot | q"])
+
+    def test_server_that_dies_reports_its_log(self):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            b = self._fake(d)
+            os.environ["FAKE_FAIL"] = "1"
+            try:
+                with self.assertRaises(RuntimeError) as cm:
+                    with vr.VisionServer("m", str(b), Path(d) / "s.log", ready_timeout=30):
+                        pass
+            finally:
+                del os.environ["FAKE_FAIL"]
+            self.assertIn("out of memory", str(cm.exception))
+
+    def test_missing_binary(self):
+        with self.assertRaises(RuntimeError):
+            with vr.VisionServer("m", "/nonexistent/llama-server", None, ready_timeout=5):
+                pass
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -23,10 +23,54 @@ Outputs go to `--out` (default `build/video-recon/`, git-ignored): `audio.wav`, 
 | `fetch URL --name N [--start --end] [--cookies-from-browser BROWSER[:PROFILE] \| --no-cookies]` | yt-dlp 1080p mp4 -> `/home/accoleon/wowmidnight-runtime/reference-media/N-<id>.mp4`; prints a Media manifest row for `docs/reference/N.md`; skipped when the file and its `.sha256` sidecar match; yt-dlp reads browser cookies (default `firefox`, env `VIDEO_RECON_COOKIES_FROM_BROWSER`, `--no-cookies` to drop) | network |
 | `spec --out DIR [--item N]` | `timeline.json` -> `spec.json`: events with chain/ConversationLine ids, delays, trigger guesses (+evidence, alternatives), `confirmed: null`; re-running keeps reviewer edits | ~3 s |
 | `drafts --out DIR [--item N]` | reviewed `spec.json` -> `DIR/drafts/{conversation,creature_text,skipped}.sql` (placeholders, triggers as comments) | instant |
+| `look VIDEO\|URL --question Q (--start S --end E [--fps 1] \| --at T,T,...) [--crop x,y,w,h] [--model HF_ID]` | ask a local vision model the question about each sampled frame -> `look.json`, `look.md` (see below) | uv + model load ~5 s (cached weights), then ~2 s per full 1080p frame (7B), ~0.2 s per small crop |
 
 `--item N` names the roadmap item in the drafts header (`-- video-recon DRAFT for 'name' (roadmap item N).`); `spec` stores it in `spec.json`, `drafts --item` overrides it, and with no item the phrase is left out.
 
 The workflow for agents (review, commit, slice adoption) is the wow-video-recon skill.
+
+## Asking a local vision model about frames (`look`)
+
+```bash
+tools/video-recon/video-recon look $V --at 456,461,463 \
+    --question "Are there bright yellow translucent urn shapes standing on the ground? Answer yes or no."
+tools/video-recon/video-recon look https://youtu.be/Yge9HQFnKEQ --start 620 --end 700 --fps 1 \
+    --crop 1150,190,250,440 --question "Quote the spell name on any timer bar label in this image, or answer none."
+```
+
+- Frames come from ffmpeg (`--fps` over `--start..--end` in one pass, or one seek per `--at` second), cropped
+  with `--crop x,y,w,h` (video pixels), into `OUT/frames/`. A URL is fetched like `fetch` (only the sampled
+  section, `--name` prefix, browser cookies) into `--media-dir` (default the reference-media dir); times stay video seconds.
+- The model runs in llama.cpp's `llama-server`, started by the command on a free `127.0.0.1` port and stopped at
+  the end of the run, so the GPU is free again afterwards (no standing server). Each frame is one
+  `/v1/chat/completions` request (temperature 0, `--max-tokens` 64) with the frame as a base64 `image_url`.
+  `llama-mtmd-cli` is not used: given several images it answers once about all of them, and one process per frame
+  reloads the model each time.
+- `--model` (env `VIDEO_RECON_VLM`) is a Hugging Face GGUF repo with an mmproj, `repo[:quant]`, passed to
+  `llama-server -hf`; the first run downloads it into `~/.cache/huggingface/hub`. Default:
+  `ggml-org/Qwen2.5-VL-7B-Instruct-GGUF:Q4_K_M` (about 7.5 GB of VRAM in use while it runs);
+  `ggml-org/Qwen2.5-VL-3B-Instruct-GGUF:Q4_K_M` is the smaller option. `VIDEO_RECON_LLAMA_SERVER` overrides the
+  server binary (the tests use a fake one).
+- Output: `look.json` (`frames`: `{t, answer, frame}` per frame, plus the question, model, crop and wall time),
+  `look.md` (a table: time, answer, frame path; consecutive identical answers are one row with the time range and
+  the frame count), and `llama-server.log`. The command prints each answer, the md path and the wall time.
+
+### Vision model accuracy
+
+Measured on reference videos whose answers a reviewed reconstruction states (Q4_K_M, temperature 0):
+
+| question kind | example | 7B | 3B |
+|---|---|---|---|
+| is a distinctive object on screen (yes/no) | yellow offering urns, Hoardmonger video 456-484 s | right on 11/11 frames | right on 11/11 |
+| read a label, cropped to the UI element | `<Cast: Harsh Winds>` / Harsh Winds on the boss-timer bar, 81 frames | every warning and wind found at the right seconds; a nameplate inside the crop is read too | same |
+| read a label, full frame | the same timer label at 11 key seconds | 10/11 | 9/11 |
+| read a small cast bar | "Placing Offering" | full frame: missed; cropped to the bar: 2/3 frames (an occluded third misread) | same |
+| count objects | six urns | wrong (2-5) | wrong (0-4) |
+| judge ground texture | party on a brown shelter patch or on snow | 2/5 | 0/5 |
+
+Use it for presence questions and for reading text with `--crop` on the UI element; do not trust counts or
+judgements of terrain, colour patches or positions without looking at the frames. Peak extra VRAM on full
+1080p frames: about 7.6 GB (7B), 5.0 GB (3B); on small crops about 6.3 GB and 3.9 GB.
 
 ## The game rows (the matcher's side)
 
@@ -99,4 +143,5 @@ row with a SoundKit, then the lowest id, and the others are listed as `alts` - *
 - Limits: OCR region boxes assume the reference video's UI layout; 1 fps samples give +-1 s; voice-over timing
   comes from whisper (`start` of the segment), chat time is the first sample that showed the line.
 
-Tests: `python3 tools/tests/video-recon.py` (in `./check.sh`), stdlib only, tiny fixtures.
+Tests: `python3 tools/tests/video-recon.py` (in `./check.sh`), stdlib only, tiny fixtures; `look` runs against a
+fake `llama-server` (a stdlib HTTP server), never a model.
