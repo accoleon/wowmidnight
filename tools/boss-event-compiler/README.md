@@ -55,6 +55,7 @@ is missing).
 | `DoCastSelf(S)`, `DoCast(me, S)`, `me->CastSpell(me, S, ...)` | `self` |
 | `DoCast(t, S)` / `me->CastSpell(t, S)` where `t` is `SelectTarget(SelectTargetMethod::MaxThreat ...)` or `me->GetVictim()` (inline or via a local variable) | `victim` |
 | the same with `Random`, `MinDistance`, `MaxDistance`, `MinThreat` | `random` |
+| `Cast(S, target, ...)` (target classified as above), `CastAt(S, position, ...)` (`aoe`): the wrapper names in `WRAPPER_CASTS` | as the target |
 | bare `DoCast(S)` | `spellinfo` |
 | any other target expression | `other` |
 
