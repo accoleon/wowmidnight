@@ -420,3 +420,30 @@ def test_lookup_guid_rejects_odd_names():
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q", "-p", "no:cacheprovider"]))
+
+
+# ---- live-restart retries -------------------------------------------------------------------
+
+def test_with_retries_rides_out_a_live_restart():
+    calls, slept = [], []
+
+    def flaky():
+        calls.append(1)
+        if len(calls) < 3:
+            raise bw.WatchError("observe live db failed (rc 1)")
+        return "ok"
+
+    assert bw.with_retries(flaky, sleep=slept.append, log=lambda m: None) == "ok"
+    assert len(calls) == 3 and slept == [bw.LIVE_RETRY_S] * 2
+
+
+def test_with_retries_gives_up_after_the_last_attempt():
+    def down():
+        raise bw.WatchError("down")
+
+    with pytest.raises(bw.WatchError):
+        bw.with_retries(down, sleep=lambda s: None, log=lambda m: None)
+
+
+def test_prompt_names_the_zygor_dir():
+    assert str(bw.ZYGOR_DIR) in bw.build_prompt("Bot", 1, "packet")

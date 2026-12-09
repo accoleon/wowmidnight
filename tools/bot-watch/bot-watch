@@ -46,6 +46,8 @@ RESTART_SLEEP_S = 60
 EVENT_ROWS = 60
 PAYLOAD_CHARS = 300
 RESULT_PREFIX = "BOT_WATCH_RESULT "
+LIVE_RETRIES = 10           # a live restart (any session's landing) makes observe fail for a few minutes
+LIVE_RETRY_S = 30
 PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
 BOT_NAME_RE = re.compile(r"[A-Za-z]+")
 
@@ -362,6 +364,18 @@ def lookup_guid(live, bot):
     return int(rows[0]["guid"])
 
 
+def with_retries(fn, sleep=time.sleep, log=say, what="live call"):
+    """Run fn, retrying a WatchError LIVE_RETRIES times LIVE_RETRY_S apart: live is down while it restarts."""
+    for attempt in range(1, LIVE_RETRIES + 1):
+        try:
+            return fn()
+        except WatchError as e:
+            if attempt == LIVE_RETRIES:
+                raise
+            log(f"{what} failed ({e}); retry {attempt}/{LIVE_RETRIES - 1} in {LIVE_RETRY_S}s")
+            sleep(LIVE_RETRY_S)
+
+
 def poll_once(live, bot, guid):
     live.console(f".bots save {bot}")
     return parse_poll(live.db(POLL_SQL.format(guid=guid)))
@@ -410,9 +424,7 @@ to a queued fix, following AGENTS.md, CLAUDE.md and the wow-roadmap skill. Bot: 
 ## Steps, in order
 1. Diagnose from the packet, logs/worldserver/bots-events.sqlite, `bot_guide_step` in the characters DB (guide,
    step_order = the Zygor step number, action, quest_id, objective_index, npc_id, gameobject_id, spell_id,
-   complete_cond), the world DB, the Zygor guides in
-   client-70961/_retail_/Interface/AddOns/ZygorGuidesViewer/Guides-Retail/Leveling (your additional dir) and
-   third-party-cores.
+   complete_cond), the world DB, the Zygor guides in {zygor} and third-party-cores.
 2. Run `tools/roadmap/roadmap search` first. Claim the open match (`roadmap record N --lifecycle in-progress`), or
    reopen a delivered item as a P3 regression, or mint a new P3 item with `roadmap add`.
 3. Run ONE `wow_slice` Agent call (description `item N: ...`; the prompt holds the cause by file:line, the
@@ -474,7 +486,7 @@ docker-compose.yml or local_sql_fixes/; roadmap records use neutral words; do no
 
 
 def build_prompt(bot, guid, packet):
-    return PROMPT.format(bot=bot, guid=guid, packet=packet)
+    return PROMPT.format(bot=bot, guid=guid, packet=packet, zygor=ZYGOR_DIR)
 
 
 # ---- restage --------------------------------------------------------------------------------
@@ -485,16 +497,17 @@ def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
         validate_step(step)
         if "db" in step:
             log(f"restage db {step['db']}: {step['sql'][:120]}")
-            live.db(step["sql"], step["db"])
+            with_retries(lambda: live.db(step["sql"], step["db"]), sleep, log, "restage db")
         elif "console" in step:
             log(f"restage console: {step['console']}")
-            live.console(step["console"])
+            with_retries(lambda: live.console(step["console"]), sleep, log, "restage console")
             resumed = resumed or step["console"].split()[:3] == [".bots", "resume", bot]
         elif "wait_online" in step:
             log("restage wait_online")
             deadline = time.monotonic() + WAIT_ONLINE_S
             while True:
-                rows = parse_tsv(live.db(f"SELECT online FROM characters WHERE guid={guid}"))
+                rows = parse_tsv(with_retries(lambda: live.db(f"SELECT online FROM characters WHERE guid={guid}"),
+                                              sleep, log, "wait_online poll"))
                 if rows and rows[0]["online"] == "1":
                     break
                 if time.monotonic() >= deadline:
@@ -504,7 +517,7 @@ def run_restage(live, bot, guid, steps, sleep=time.sleep, log=say):
             log(f"restage sleep {step['sleep']}")
             sleep(step["sleep"])
     if not resumed:
-        live.console(f".bots resume {bot}")
+        with_retries(lambda: live.console(f".bots resume {bot}"), sleep, log, "resume")
         log(f"resumed {bot}")
 
 
@@ -566,7 +579,7 @@ def run_loop(live, args, bot, guid, sleep=time.sleep, clock=time.time, logroot=N
     fixes, strikes, last_fixed = 0, 0, None
     det = Detector(args["to_level"], args["dwell_min"] * 60)
     while True:
-        row = poll_once(live, bot, guid)
+        row = with_retries(lambda: poll_once(live, bot, guid), sleep, say, "poll")
         verdict = det.poll(row, clock())
         say(state_line(bot, row))
         if verdict is None:
