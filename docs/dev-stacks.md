@@ -109,6 +109,9 @@ slice worktrees  ──queue: integrate──▶  bots  ──queue: one build +
                                     # Dungeon Finder seat printed, then it waits until `.bots list`
                                     # shows exactly that set twice 40 s apart. Recipe and the rules
                                     # behind it: the wow-bot-commands skill, "Stage named bots"
+./stack.sh stage slice-foo raid.stage   # stage the bots a stage file describes (docs/bot-stage-files.md):
+                                    # copied to stacks/active/slice-foo/stage, run, summary printed;
+                                    # `./stack.sh new slice-foo --stage raid.stage` stages at first boot
 ./stack.sh hold slice-foo "item N: <one line>"   # hand back: mark 'awaiting review' (stops the
                                     # session sweeps reaping it; ./stack.sh release slice-foo drops it)
 ./stack.sh down slice-foo           # stop the containers without destroying the stack
@@ -163,7 +166,8 @@ channel, its credentials and the stdin hazard are in [`operations.md`](operation
    `--no-wait` skips the worldserver's first boot when the slice is about to be built anyway, and
    `--with-client --launch` reaches the client's character list in the same call (see *Commands*).
    The slice is isolated (nothing is shared with the live stack or any other slice), so staging a scenario
-   is free - but stage it **through the server**: the GM commands the task lists, `.bots`, the client. The
+   is free - but stage it **through the server**: a stage file for the bots (`./stack.sh stage`, the `wow-bot-staging`
+   skill), the GM commands the task lists, the client. The
    worldserver holds online characters in memory and is not synchronous with the DB, so a `characters`-DB
    write under a running worldserver never reaches the in-game character (and the next save overwrites it).
    The bot roster (`character_bot_roster.enabled`) is the exception: the pool re-reads it every 30 s, which
