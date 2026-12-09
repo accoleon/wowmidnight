@@ -321,13 +321,17 @@ class Live:
         rc, out, err = local[str(ROADMAP)]["queue", "status"].run(retcode=None)
         return out + err
 
-    def claude(self, argv, logdir, tag):
-        """Run claude with cwd = the repo root, rendering its stream live; the raw stream and stderr go to logdir.
-        Returns the final text of the `result` event ('' when there was none)."""
+    def claude(self, argv, prompt, logdir, tag):
+        """Run claude with cwd = the repo root and the prompt on stdin (`--add-dir` takes every argument after it,
+        so a positional prompt there is read as a directory), rendering its stream live; the raw stream and stderr
+        go to logdir. Returns the final text of the `result` event; with none, claude's stderr tail."""
         out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
         renderer = StreamRenderer()
         with out_path.open("wb") as fo, err_path.open("wb") as fe:
-            proc = local["claude"][argv].with_cwd(str(ROOT)).popen(stdout=subprocess.PIPE, stderr=fe)
+            proc = local["claude"][argv].with_cwd(str(ROOT)).popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                                                   stderr=fe)
+            proc.stdin.write(prompt.encode())
+            proc.stdin.close()
             timer = threading.Timer(CLAUDE_TIMEOUT_S, kill_tree, [proc.pid])
             timer.start()
             try:
@@ -340,7 +344,10 @@ class Live:
                 timer.cancel()
             if proc.returncode in (-9, -15) and renderer.result is None:
                 raise Stop(f"claude timed out after {CLAUDE_TIMEOUT_S // 3600} h (logs in {logdir})")
-        return renderer.result or ""
+        if renderer.result is None:
+            err = err_path.read_text(errors="replace").strip().splitlines()
+            raise Stop(f"claude exited {proc.returncode} with no result: {' | '.join(err[-3:])[:400]} (logs in {logdir})")
+        return renderer.result
 
 
 def kill_tree(pid):
@@ -536,7 +543,7 @@ def wait_landing(live, item, log=say):
 
 
 def claude_step(live, argv_base, prompt, logdir, tag):
-    text = live.claude(argv_base + [prompt], logdir, tag)
+    text = live.claude(argv_base, prompt, logdir, tag)
     (logdir / f"{tag}.result.txt").write_text(text)
     return parse_result(text)
 

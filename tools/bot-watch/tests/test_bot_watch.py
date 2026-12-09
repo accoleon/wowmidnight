@@ -292,8 +292,9 @@ class FakeLive:
     def queue_status(self):
         return self.status_text
 
-    def claude(self, argv, logdir, tag):
-        self.prompts.append((tag, argv))
+    def claude(self, argv, prompt, logdir, tag):
+        assert prompt not in argv
+        self.prompts.append((tag, argv + [prompt]))
         return self.claude_results.pop(0)
 
 
@@ -447,3 +448,24 @@ def test_with_retries_gives_up_after_the_last_attempt():
 
 def test_prompt_names_the_zygor_dir():
     assert str(bw.ZYGOR_DIR) in bw.build_prompt("Bot", 1, "packet")
+
+
+def test_live_claude_sends_the_prompt_on_stdin(tmp_path):
+    """A fake `claude` echoes stdin back as the result event: the prompt reaches it even after --add-dir."""
+    fake = tmp_path / "bin" / "claude"
+    fake.parent.mkdir()
+    fake.write_text("#!/usr/bin/env python3\nimport json, sys\n"
+                    "print(json.dumps({'type': 'result', 'result': sys.stdin.read()}))\n")
+    fake.chmod(0o755)
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"):   # plumbum resolves through its own env
+        out = bw.Live().claude(["-p", "--add-dir", str(tmp_path)], "the prompt", tmp_path, "c")
+    assert out == "the prompt"
+
+
+def test_live_claude_without_a_result_stops_with_stderr(tmp_path):
+    fake = tmp_path / "bin" / "claude"
+    fake.parent.mkdir()
+    fake.write_text("#!/bin/sh\necho 'Error: no prompt' >&2\nexit 1\n")
+    fake.chmod(0o755)
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"), pytest.raises(bw.Stop, match="no prompt"):
+        bw.Live().claude(["-p"], "x", tmp_path, "c")
