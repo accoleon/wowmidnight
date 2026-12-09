@@ -15,6 +15,11 @@ out_of_melee_rotation 0
 # 70% and is otherwise the damage filler on the victim (never a cast with no target: a positive spell with no target goes
 # to the bot itself); the non-emergency heals stop below 25% mana, the damage rows below 40%.
 
+# The raid haste spell at a raid boss (at least 80 M maximum health; raid finder trash and adds stay under 50 M), while the
+# bot carries no exhaustion aura: Sated 57724, Exhaustion 57723, Temporal Displacement 80354, Exhaustion 390435,
+# Fatigued 264689, Insanity 95809.
+when knows(390386) and ready(390386) and in_combat and victim and victim_max_hp >= 80000000 and not (has_aura(57724) or has_aura(57723) or has_aura(80354) or has_aura(390435) or has_aura(264689) or has_aura(95809)) -> cast 390386
+
 include _shared/recovery.dsl
 include _shared/leaving_evoker.dsl
 
