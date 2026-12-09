@@ -20,6 +20,9 @@ when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_h
 when knows(33206) and ready(33206) -> cast 33206 first(party_members, deadly and deadly_by_ability)
 # Item 1033: Power Word: Barrier when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
 when knows(62618) and ready(62618) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 62618
+# A raid cooldown on the raid's damage taken: five or more members at 70 percent or less in a raid of ten or more
+# (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
+when knows(62618) and ready(62618) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 62618
 # step 1b: 33206 Pain Suppression
 # Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 30 percent.
 when knows(33206) and ready(33206) and in_combat and target_projected_hp_pct <= 30 -> cast 33206 party_member

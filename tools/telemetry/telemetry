@@ -45,6 +45,7 @@ import datetime as dt
 import functools
 import glob
 import json
+from collections import Counter
 import math
 import os
 import random
@@ -1053,6 +1054,8 @@ def build_report(db, eid, names, player=None, top=10):
     spells = db.q("SELECT * FROM encounter_spell WHERE encounter = ?", (eid,))
     targets = db.q("SELECT * FROM encounter_target WHERE encounter = ? ORDER BY damage_all DESC, target_guid", (eid,))
     deaths = db.q("SELECT * FROM encounter_death WHERE encounter = ? ORDER BY t_ms, guid", (eid,))
+    have_notes = db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'encounter_note'") is not None
+    notes = db.q("SELECT * FROM encounter_note WHERE encounter = ? ORDER BY t_ms", (eid,)) if have_notes else []
     open_ = enc["ended_ms"] is None
     dur = (enc["ended_ms"] - enc["opened_ms"]) / 1000 if not open_ else max([p["present_ms"] for p in players] or [0]) / 1000
     pname = {p["guid"]: p["name"] for p in players}
@@ -1157,6 +1160,8 @@ def build_report(db, eid, names, player=None, top=10):
                                lfg_dungeon=enc["lfg_dungeon"], run_id=enc["run_id"], instance_id=enc["instance_id"]),
                 damage=damage_rows, healing=heal_rows, taken=taken_rows, abilities=ability_rows, spells=spell_rows,
                 deaths=death_rows, targets=target_rows,
+                notes=[dict(t=mmss(n["t_ms"] / 1000), t_s=n["t_ms"] / 1000, key=n["key"], value=n["value"], text=n["text"]) for n in notes],
+                note_counts=[dict(key=k, n=c) for k, c in sorted(Counter(n["key"] for n in notes).items())],
                 checks=dict(player_damage_rows=raw_damage, targets_damage_players=sum(t["damage_players"] for t in targets),
                             targets_damage_all=sum(t["damage_all"] for t in targets),
                             targets_health_lost=sum(t["health_start"] - t["health_end"] for t in targets)),
@@ -1365,6 +1370,9 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
              ("casts", "casts")] + refs, rep["spells"])
     section("Deaths", [("t", "t"), ("player", "player"), ("spell", "spell"), ("ability", "ability"), ("killer", "killer")],
             rep["deaths"])
+    section("Encounter notes (boss script lines, raid cooldowns)", [("t", "t"), ("key", "key"), ("value", "value"), ("text", "text")],
+            rep["notes"])
+    section("Encounter note counts", [("key", "key"), ("n", "n")], rep["note_counts"])
     section("Targets", [("entry", "entry"), ("name", "name"), ("max_health", "max_health"), ("health_lost", "lost"),
                         ("damage_all", "damage_all"), ("damage_players", "damage_players"), ("players%", "players_pct"),
                         ("all/lost", "all_vs_lost"), ("killed", "killed")], rep["targets"])
