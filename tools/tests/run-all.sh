@@ -60,6 +60,7 @@ SH_ALL=(
     tools/guide-compiler/tests/selftest.sh
     tools/leveling/tests/selftest.sh
     tools/progress/tests/selftest.sh
+    tools/research/tests/selftest.sh
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh
@@ -214,6 +215,7 @@ SH_FAST=(
     tools/guide-compiler/tests/selftest.sh
     tools/leveling/tests/selftest.sh
     tools/progress/tests/selftest.sh
+    tools/research/tests/selftest.sh
     tools/tc-probe/tests/selftest.sh
     tools/telemetry/tests/selftest.sh
     tools/travel-compiler/tests/selftest.sh

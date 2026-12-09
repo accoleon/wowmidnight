@@ -21,6 +21,7 @@ Where a directory has its own `README.md`, that is the full command set; the tab
 | `progress/` | `tools/progress/progress` | what the live Claude Code Agent runs are doing (item, elapsed vs budget, idle, last tool calls, slice container); no model call |
 | `queue/` | `tools/queue/drain status` | the local merge queue's drainer: `run` lands every queued head under the landing lock, `serve` is the daemon |
 | `quest-prereqs/` | `tools/quest-prereqs/quest-prereqs live --help` | classify bot-ledger quest prerequisite heads and emit breadcrumb SQL |
+| `research/` | `tools/research/research "QUESTION"` | one web/code research question as a headless Claude Code job billed to the API credits; findings in `$RUNTIME_ROOT/research/<stamp>-<slug>/findings.md` (`list`, `show`) |
 | `roadmap/` | `tools/roadmap/roadmap list` | the roadmap item master: `list`, `search`, `show`, `add`, `done`, `record`, `check`, `dispatch`, `vocab` (the closed enums as data) |
 | `rotation-dsl/` | `python3 tools/rotation-dsl/compile_dsl.py` | `bot_rotations_dsl/*.dsl` -> `bot_rotation_strategies` rows |
 | `spawn-recon/` | `tools/spawn-recon/spawn-recon sources DenOfNalorakk --map 2825 --target live` | creature behavior (abilities, trigger, timing, target) from Warcraft Logs casts, LittleWigs/DBM, Mythic Dungeon Tools and DB2 into a reviewed spec and SmartAI drafts (read-only) |
