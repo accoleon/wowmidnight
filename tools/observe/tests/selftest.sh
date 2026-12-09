@@ -1112,4 +1112,33 @@ absent "stage-saves: latest- is not listed" "latest-" "$OUT"
 run_split live stage-saves
 contains "stage-saves: an empty target says so" "no stage saves for live" "$OUT"
 
+# ------------------------------------------------------------------ mark / wait --cursor (item 1633)
+BL="$ROOT/stacks/active/testslice/logs/worldserver/Bots.log"
+CUR="$TMP/mark.cursor"
+rm -f "$BL".2*
+printf 'before the mark ZZ\n' >"$BL"
+run_split testslice mark --log Bots.log "$CUR"
+exit_is "mark: exits 0" 0 "$RC"
+check "mark: writes the byte size" "$(wc -c <"$BL")" "$(cat "$CUR")"
+run_split testslice wait --log Bots.log --grep 'ZZ' --cursor "$CUR" --timeout 1 --interval 0.2 --no-watch
+exit_is "wait --cursor: a line before the mark does not match" 1 "$RC"
+printf 'after the mark ZZ\n' >>"$BL"
+run_split testslice wait --log Bots.log --grep 'ZZ' --cursor "$CUR" --timeout 3 --interval 0.2 --no-watch
+exit_is "wait --cursor: a line written between mark and wait matches" 0 "$RC"
+contains "wait --cursor: it is the later line" "after the mark ZZ" "$OUT"
+absent "wait --cursor: not the earlier line" "before the mark" "$OUT"
+printf 'x\n' >>"$BL"
+run_split testslice mark --log Bots.log "$CUR"
+printf 'in the old file ZZ\n' >>"$BL"
+mv "$BL" "$BL.20260102"
+printf 'in the new file ZZ\n' >"$BL"
+run_split testslice wait --log Bots.log --grep 'ZZ' --count 2 --cursor "$CUR" --timeout 3 --interval 0.2 --no-watch
+exit_is "wait --cursor: a roll between mark and line matches both files" 0 "$RC"
+contains "wait --cursor: the rotated copy's line" "in the old file ZZ" "$OUT"
+contains "wait --cursor: the new file's line" "in the new file ZZ" "$OUT"
+run_split testslice wait --grep 'ZZ' --cursor "$CUR" --from now
+exit_is "wait: --cursor with --from is a usage error" 2 "$RC"
+rm -f "$BL".2*
+printf "old line\n" >"$BL"
+
 finish "observe selftest"
