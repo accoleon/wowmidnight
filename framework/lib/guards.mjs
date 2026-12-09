@@ -1415,7 +1415,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
 
   // ---- the missing-live-conf-key scan (the `Missing name …` WARN trap) ----
   const scanned = confKeys(runner);
-  const confRun = run("grep", ["-hoE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", cfg.liveConf, cfg.botsConf]);
+  const confRun = run("grep", ["-hoE", "^[[:space:]]*[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", cfg.liveConf, cfg.botsConf, ...extraConfFiles()]);
   const confSet = lines(confRun.out).map((l) => l.trim().replace(/\s*=$/, "")).filter(Boolean);
   const verdict = confScanVerdict(scanned.read, confSet);
   const conf = {
@@ -1543,6 +1543,15 @@ function defaultExpr(content, after) {
 }
 
 /**
+ * The bots conf files a scan reads besides `cfg.botsConf`: the files `WOW_GUARDS_EXTRA_CONF` names (a
+ * `:`-separated list; the merge queue passes each companion conf branch's copy so the keys the branch adds
+ * count as set before the branch is merged).
+ */
+function extraConfFiles() {
+  return (process.env.WOW_GUARDS_EXTRA_CONF ?? "").split(":").filter(Boolean);
+}
+
+/**
  * The tree's own conf template *plus* our own conf file - what an unresolved C++ symbol's value actually
  * is, from the code's own list. The framework's keys left `worldserver.conf.dist` on 2026-09-30
  * (roadmap item 303) and live in `configs/bots.d/bots.conf`, which ConfigMgr reads through the config
@@ -1553,7 +1562,7 @@ export function confKeys(runner) {
   const cfg = runner.cfg;
   const { run, gitc } = runner;
   const dist = new Map();
-  for (const file of [cfg.distConf, cfg.botsConf]) {
+  for (const file of [cfg.distConf, cfg.botsConf, ...extraConfFiles()]) {
     const r = run("grep", ["-hE", "^[A-Za-z][A-Za-z0-9_.]*[[:space:]]*=", file]);
     for (const line of lines(r.out)) {
       const hit = /^\s*([A-Za-z][A-Za-z0-9_.]*)\s*=\s*(.*?)\s*$/.exec(line);
