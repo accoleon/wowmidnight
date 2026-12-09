@@ -5,13 +5,12 @@
 # when the cache is older than 60 s, so a redraw never waits on docker.
 STATE=${WOW_STATE_DIR:-$HOME/.cache/wowmidnight}
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-# Rate-projection constants (item 495). The status line colours the 5h/wk percentages by the
-# projected end-of-window rate, not the current level, mirroring the pace logic in
-# tools/usage/usage (route()/decide(), ~line 505: FILL/RESERVE). RATE_SUSTAINABLE is the projected %
-# at/above which the burn is not sustainable; the RATE_GUARD_* fractions suppress projection early
-# in a window, where too little time has elapsed to extrapolate (5h: 30 min, wk: 1 day = 1/7).
+# Rate-projection constants (item 495). The status line colours the weekly percentage by the
+# projected end-of-window rate, not the current level. RATE_SUSTAINABLE is the projected %
+# at/above which the burn is not sustainable; RATE_GUARD_WK suppresses projection early in the
+# week, where too little time has elapsed to extrapolate (1 day = 1/7). The plan has no 5-hour
+# window, so only the weekly one is shown.
 RATE_SUSTAINABLE=90
-RATE_GUARD_5H=0.10
 RATE_GUARD_WK=0.142857
 in=$(cat) # the session JSON on stdin: context window, model, cost
 # One clock read per redraw; WOW_NOW pins it (tools/hooks/tests/statusline.sh, item 525).
@@ -54,29 +53,50 @@ JQDEF='
 '
 # context: used tokens / window and percent, from the session JSON (empty if the fields are absent)
 ctx=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$now" \
-  --argjson sustain "$RATE_SUSTAINABLE" --argjson g5 "$RATE_GUARD_5H" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
+  --argjson sustain "$RATE_SUSTAINABLE" "$JQDEF"'
   .context_window as $c | select($c != null) |
   (($c.current_usage // {}) | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.cache_read_input_tokens // 0)) as $u |
   ($c.context_window_size // 0) as $w |
   (if $w > 0 and $u > 0 then ($u * 100 / $w | floor) else ($c.used_percentage // empty | floor) end) as $p |
   (if $u > 0 then (($u / 1000 | floor | tostring) + "k") else "?" end) as $uk |
   lab("ctx ") + pct($p) + lab(" (" + $uk + (if $w > 0 then "/" + (($w / 1000 | floor | tostring) + "k") else "" end) + ")")' 2>/dev/null)
-# subscription limits: 5-hour and weekly use + time to reset (absent for API-key sessions)
+# subscription limit: weekly use + time to reset (absent for API-key sessions)
 lim=$(printf '%s' "$in" | jq -r --argjson nc "$nc" --argjson now "$now" \
-  --argjson sustain "$RATE_SUSTAINABLE" --argjson g5 "$RATE_GUARD_5H" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
+  --argjson sustain "$RATE_SUSTAINABLE" --argjson gwk "$RATE_GUARD_WK" "$JQDEF"'
   def left: (. - $now) as $d | if $d <= 0 then "now" elif $d >= 86400 then "\($d/86400|floor)d\(($d%86400)/3600|floor)h" elif $d >= 3600 then "\($d/3600|floor)h\(($d%3600)/60|floor)m" else "\($d/60|floor)m" end;
   def seg($k; $n; $window; $guard): .rate_limits[$k] // empty
     | (if .resets_at then (.resets_at|tonumber) else null end) as $ra
     | lab($n + " ") + ratepct(.used_percentage|floor; $ra; $window; $guard)
       + (if $ra then " " + c(36) + "↻" + ($ra|left) + rs else "" end);
-  [seg("five_hour"; "5h"; 18000; $g5), seg("seven_day"; "wk"; 604800; $gwk)] | join(c(2) + " · " + rs)' 2>/dev/null)
+  [seg("seven_day"; "wk"; 604800; $gwk)] | join(c(2) + " · " + rs)' 2>/dev/null)
+# API credit and slice room: the cycle start, credit and slice room from the cache `usage pace` writes (the
+# PreToolUse pace guard and statusline-refresh.sh run it), the spend summed from the ledger since that start
+pace="$STATE/usage-pace.json"
+api=""
+if [ -f "$pace" ]; then
+  IFS=$'\t' read -r p_start p_monthly p_room p_ledger < <(jq -r \
+    '[.cycle_start // "", (.monthly_usd // 0 | floor), (.slice_room // "-"), .ledger // ""] | @tsv' "$pace" 2>/dev/null)
+  spent=0
+  if [ -n "${p_ledger:-}" ] && [ -f "$p_ledger" ]; then
+    spent=$(jq -nR --arg start "${p_start:-}" \
+      '[inputs | fromjson? | select(type == "object" and (.ts // "") >= $start) | (.cost_usd // 0)] | add // 0' \
+      "$p_ledger" 2>/dev/null || echo 0)
+  fi
+  api=$(jq -nr --argjson nc "$nc" --argjson now "$now" --argjson sustain "$RATE_SUSTAINABLE" --argjson spent "${spent:-0}" --arg monthly "${p_monthly:-0}" --arg room "${p_room:--}" "$JQDEF"'
+    def money: (. * 100 | round) as $c | "\($c / 100 | floor)." + ($c % 100 | tostring | if length < 2 then "0" + . else . end);
+    lab("api ") + "$" + ($spent | money) + lab("/$" + $monthly)
+      + (if $room == "-" then "" else c(2) + " · " + rs + lab("room ")
+           + c(if ($room | tonumber) <= 0 then 31 else 32 end) + $room + rs end)' 2>/dev/null)
+fi
 mkdir -p "$STATE"; printf '%s' "$in" >"$STATE/statusline-input.json" 2>/dev/null # last session JSON, for field debugging
 # quota history (roadmap 423): one line per reading, so `usage` can price any past interval (the main-work
 # fallback); trimmed by size to roughly the last week
 hist="$STATE/usage-history.jsonl"
-printf '%s' "$in" | jq -c --argjson now "$now" 'select(.rate_limits.five_hour and .rate_limits.seven_day) |
-  {ts: $now, h5: .rate_limits.five_hour.used_percentage, wk: .rate_limits.seven_day.used_percentage,
-   h5_resets_at: (.rate_limits.five_hour.resets_at|tonumber), wk_resets_at: (.rate_limits.seven_day.resets_at|tonumber),
+# (h5 is null on a plan without the 5-hour window)
+printf '%s' "$in" | jq -c --argjson now "$now" 'select(.rate_limits.seven_day) |
+  {ts: $now, h5: (.rate_limits.five_hour.used_percentage // null), wk: .rate_limits.seven_day.used_percentage,
+   h5_resets_at: (.rate_limits.five_hour.resets_at // null | if . == null then null else tonumber end),
+   wk_resets_at: (.rate_limits.seven_day.resets_at|tonumber),
    usd: .cost.total_cost_usd, session_id, model: (.model.id // "")}' >>"$hist" 2>/dev/null
 if [ "$(stat -c %s "$hist" 2>/dev/null || echo 0)" -gt 4000000 ]; then
   tail -n 20000 "$hist" >"$hist.tmp" 2>/dev/null && mv -f "$hist.tmp" "$hist"
@@ -116,4 +136,5 @@ fi
 if [ "$nc" = 0 ]; then sep=$'\033[2m | \033[0m'; else sep=" | "; fi
 out="$ctx"
 [ -n "$lim" ] && out="${out:+$out$sep}$lim"
+[ -n "$api" ] && out="${out:+$out$sep}$api"
 if [ -n "$out" ]; then printf '%s%s%s\n' "$out" "$sep" "$line"; else printf '%s\n' "$line"; fi

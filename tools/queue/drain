@@ -42,7 +42,7 @@ Each batch holds the landing lock (`tools/lib/landing_lock.py`, the same flock `
      rollback leaves it alone, and after the heads land the drain runs the slice-branch prune once (best effort; it passes WOW_PRUNE=0 so
      `work integrate` never prunes);
   5. per landed head whose vplan is `auto`: run the plan's commands, judge mechanically (exact substring / exit code)
-     else with ONE headless `claude -p` (quota-gated), then `roadmap verify N --auto|--fail`.
+     else with ONE headless `claude -p` (billed by `usage pace`, deferred on a plan running over its weekly pace), then `roadmap verify N --auto|--fail`.
 
 Every external command is an env-overridable argv (WOW_QUEUE_*_CMD, WOW_ROADMAP_CMD, WOW_NOTIFY_CMD, WOW_USAGE_CMD)
 so `drain selftest` runs the whole flow against a temp repo and a temp master with fakes: no docker, no model.
@@ -76,10 +76,12 @@ import landing_lock  # noqa: E402
 import vplan_steps  # noqa: E402
 
 
-QUOTA_JUDGE_MAX_H5 = 80   # 5h percent at and above which the judge is deferred
-# WOW_CLAUDE_BILLING=api: the judge runs through the `claude-api` wrapper (the API key's credits, capped per call)
-# instead of `claude` on the plan quota, so the plan's 5h reading does not gate it.
+# WOW_CLAUDE_BILLING picks the judge's billing: api runs it through the `claude-api` wrapper (the API key's credits,
+# capped per call), plan through `claude` on the plan quota, auto (the default) takes `usage pace`'s billing_choice.
+# A plan-billed judge is deferred while the plan's weekly pace is above QUOTA_JUDGE_MAX_PACE (unknown: never).
+QUOTA_JUDGE_MAX_PACE = 1.3
 JUDGE_MAX_BUDGET_USD = 1.0
+BILLINGS = ("api", "plan", "auto")
 
 
 # The last promoted revision of the branch: a ref in the TrinityCore repo, moved only once the live watch passes
@@ -162,8 +164,9 @@ class Drain:
         self.restart_cmd = argv_of("WOW_QUEUE_RESTART_CMD", self.docker + ["compose", "-f", self.compose_file, "up", "-d",
                                                                          "--force-recreate", "worldserver", "bnetserver"])
         self.isolate = argv_of("WOW_QUEUE_ISOLATE_CMD", [str(ROOT / "tools/isolate/isolate")])
-        self.billing_api = os.environ.get("WOW_CLAUDE_BILLING") == "api"
-        self.claude = argv_of("WOW_QUEUE_CLAUDE_CMD", ["claude-api" if self.billing_api else "claude"])
+        billing = (os.environ.get("WOW_CLAUDE_BILLING") or "auto").strip().lower()
+        self.billing = billing if billing in BILLINGS else "auto"
+        self.claude_override = argv_of("WOW_QUEUE_CLAUDE_CMD", [])
         self.usage = argv_of("WOW_USAGE_CMD", [str(ROOT / "tools/usage/usage")])
         self.logdir = Path(os.environ.get("WOW_QUEUE_LOG_DIR") or runtime() / "queue" / "logs")
         self.batch = time.strftime("%Y%m%dT%H%M%S") + f"-{os.getpid()}-{next(_SEQ)}"
@@ -705,26 +708,56 @@ class Drain:
             checks.append(span in output or _re_hit(span, output))
         return bool(checks) and all(checks)
 
-    def quota_ok(self):
-        """The judge spends quota: run it only while the 5h reading is under the main session's reserve."""
-        if self.billing_api:
-            return True
-        rc, out = sh(self.usage + ["now", "--json"], timeout=30)
+    def pace(self):
+        """`usage pace --json` as a dict; {} when it fails (an unknown pace: no deferral, plan billing)."""
+        rc, out = sh(self.usage + ["pace", "--json"], timeout=30)
         try:
-            h5 = json.loads(out).get("h5")
+            doc = json.loads(out.strip().splitlines()[-1]) if rc == 0 and out.strip() else {}
         except ValueError:
-            return False
-        return isinstance(h5, (int, float)) and h5 < QUOTA_JUDGE_MAX_H5
+            return {}
+        return doc if isinstance(doc, dict) else {}
 
-    def judge(self, num, results):
+    def judge_billing(self):
+        """-> (billing "api" | "plan", run now). A plan-billed judge waits while the weekly pace is over
+        QUOTA_JUDGE_MAX_PACE; an API-billed one is capped per call instead."""
+        if self.billing == "api":
+            return "api", True
+        doc = self.pace()
+        billing = "api" if self.billing == "auto" and doc.get("billing_choice") == "api" else "plan"
+        if billing == "api":
+            return billing, True
+        p = doc.get("plan_pace")
+        return billing, not (isinstance(p, (int, float)) and p > QUOTA_JUDGE_MAX_PACE)
+
+    @staticmethod
+    def judge_output(out):
+        """-> (result text, total_cost_usd or None) of `claude -p --output-format json`; a non-JSON output is the
+        text itself (an older claude, a wrapper's error)."""
+        for cand in [out.strip()] + list(reversed(out.strip().splitlines())):
+            try:
+                doc = json.loads(cand)
+            except ValueError:
+                continue
+            if isinstance(doc, dict) and "result" in doc:
+                cost = doc.get("total_cost_usd")
+                return str(doc.get("result") or ""), cost if isinstance(cost, (int, float)) else None
+        return out, None
+
+    def judge(self, num, results, billing="plan"):
         prompt = ("You judge a live verification. For each step compare the output with the expected text. "
                   "Answer with exactly one line: `PASS` or `FAIL: <what differs>`.\n\n"
                   + "\n\n".join(f"Step {n}: ran `{cmd}` (exit {rc})\nExpected: {exp}\nOutput:\n{out[-3000:]}"
                               for n, cmd, exp, rc, out in results))
         env = dict(os.environ, CLAUDE_CONFIG_DIR=os.environ.get("CLAUDE_CONFIG_DIR") or str(Path.home() / ".claude-personal"))
-        cap = ["--max-budget-usd", str(JUDGE_MAX_BUDGET_USD)] if self.billing_api else []
-        rc, out = sh(self.claude + ["-p", "--model", "sonnet", "--output-format", "text"] + cap + [prompt], env=env, timeout=600)
-        lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+        api = billing == "api"
+        claude = self.claude_override or ["claude-api" if api else "claude"]
+        cap = ["--max-budget-usd", str(JUDGE_MAX_BUDGET_USD)] if api else []
+        rc, out = sh(claude + ["-p", "--model", "sonnet", "--output-format", "json"] + cap + [prompt], env=env, timeout=600)
+        text, cost = self.judge_output(out)
+        if api and cost is not None:   # the ledger is best-effort: a failed write never fails the judge
+            sh(self.usage + ["ledger", "add", "--tool", "drain-judge", "--cost", str(cost), "--model", "sonnet",
+                             "--note", f"item {num}"], timeout=30)
+        lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
         verdict = next((ln for ln in reversed(lines) if re.match(r"(?i)(pass|fail)", ln)), "")
         return (verdict.lower().startswith("pass"), verdict or f"judge gave no verdict (rc {rc})")
 
@@ -760,12 +793,13 @@ class Drain:
                 evidence.append(f"step {n} `{cmd}`: matched ({exp[:60]})")
         verdict = not timed_out
         if need_judge and verdict:
-            if not self.quota_ok():
+            billing, ok = self.judge_billing()
+            if not ok:
                 self.say(f"item {num}: judge deferred (quota)", num)
                 self.rm("record", str(num), "--note-by", "queue", "--note", "queue: judge deferred (quota)")
                 self.rm("queue", "set", str(num), "--note", "queue: judge deferred (quota)")
                 return
-            verdict, text = self.judge(num, need_judge)
+            verdict, text = self.judge(num, need_judge, billing)
             evidence.append("claude judge: " + text[:200])
         if scheduled:
             note = f"queue: scheduled steps {scheduled} (>= 24 h later) not run"

@@ -70,6 +70,9 @@ vfy=$(tools/roadmap/roadmap ids --status verifying 2>/dev/null | cut -f1 | paste
 vfl=$(tools/roadmap/roadmap ids --status auto-verify-failed 2>/dev/null | cut -f1 | paste -sd, -)
 [ -n "$vfl" ] && disp="$disp | vfail:$vfl"
 
+# the plan/API pace cache the status line's `api $S/$M · room R` segment reads ($STATE/usage-pace.json)
+timeout 5 tools/usage/usage pace --json >/dev/null 2>&1 || true
+
 tmp=$(mktemp "$STATE/statusline.XXXXXX")
 printf '%s | slices:%s | open:%s%s%s\n' "$drift" "$stacks" "${open:-?}" "$attn" "$disp" >"$tmp"
 mv -f "$tmp" "$STATE/statusline"

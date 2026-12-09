@@ -5,8 +5,9 @@
 # ///
 """research - run one web/code research question as a headless Claude Code job and keep the findings.
 
-`research "<question>"` starts one `claude -p` session (billed to the Anthropic API credits by default, through
-the per-user `claude-api` wrapper) with read-only tools, prints one line per tool call and writes a run dir
+`research "<question>"` starts one `claude -p` session (billed by default to whichever of the plan and the Anthropic
+API credits `usage pace` chooses; the credits through the per-user `claude-api` wrapper, each such run's cost recorded
+in the `usage ledger`) with read-only tools, prints one line per tool call and writes a run dir
 `$RUNTIME_ROOT/research/<UTC stamp>-<slug>/` holding the prompt, the raw stream, stderr, `findings.md` and
 `meta.json`. `research list` shows recent runs; `research show <stamp-prefix>` prints a run's findings.
 """
@@ -29,6 +30,8 @@ from plumbum import local
 ROOT = Path(__file__).resolve().parents[2]
 CLAUDE_CMDS = {"plan": "claude", "api": "claude-api"}
 BILLING_ENV = "WOW_CLAUDE_BILLING"
+BILLINGS = ("api", "auto", "plan")    # auto: `usage pace`'s billing_choice (plan when it cannot be read)
+USAGE_ENV = "WOW_USAGE_CMD"
 PLAN_CONFIG_DIR = Path.home() / ".claude-personal"
 ALLOWED_TOOLS = "WebSearch,WebFetch,Read,Grep,Glob,Bash(dev-tools/wowdb2/bin/wowdb2:*),Bash(rg:*)"
 TOOL_ARG_KEYS = ("query", "url", "pattern", "description", "command", "file_path", "prompt")
@@ -53,6 +56,35 @@ What the sources do not settle.
 
 Make no code changes and edit no files. End the session with the report as your final message.
 """
+
+
+def usage_argv():
+    env = os.environ.get(USAGE_ENV)
+    return env.split() if env else [str(ROOT / "tools" / "usage" / "usage")]
+
+
+def resolve_billing(billing):
+    """auto -> the billing `usage pace --json` chooses (whichever of the plan and the API credit is further behind
+    its pace); plan when the pace cannot be read."""
+    if billing != "auto":
+        return billing
+    try:
+        p = subprocess.run(usage_argv() + ["pace", "--json"], capture_output=True, text=True, timeout=30)
+        choice = json.loads(p.stdout).get("billing_choice") if p.returncode == 0 else None
+    except (OSError, ValueError, AttributeError, subprocess.TimeoutExpired):
+        choice = None
+    return choice if choice in CLAUDE_CMDS else "plan"
+
+
+def ledger_add(cost, model, note):
+    """Record one API-billed run in the usage ledger; a failure is reported and never fails the run."""
+    try:
+        p = subprocess.run(usage_argv() + ["ledger", "add", "--tool", "research", "--cost", str(cost),
+                                           "--model", model, "--note", note], capture_output=True, text=True, timeout=30)
+        if p.returncode != 0:
+            raise OSError((p.stderr or p.stdout).strip()[:200] or f"exit {p.returncode}")
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        click.echo(f"research: ledger write failed: {exc}", err=True)
 
 
 def runtime_root():
@@ -197,8 +229,9 @@ def cli():
 @click.option("--max-budget-usd", type=float, default=3.0, show_default=True, help="Spend cap for the session.")
 @click.option("--out", "out", type=click.Path(dir_okay=False), help="Also copy findings.md here.")
 @click.option("--timeout-min", type=float, default=30.0, show_default=True)
-@click.option("--billing", type=click.Choice(sorted(CLAUDE_CMDS)), envvar=BILLING_ENV, default="api", show_default=True,
-              help="api: the `claude-api` wrapper (API credits). plan: `claude` under ~/.claude-personal.")
+@click.option("--billing", type=click.Choice(BILLINGS), envvar=BILLING_ENV, default="auto", show_default=True,
+              help="api: the `claude-api` wrapper (API credits). plan: `claude` under ~/.claude-personal. "
+                   "auto: whichever `usage pace` chooses (the one further behind its pace).")
 def ask(question, context, context_file, model, max_budget_usd, out, timeout_min, billing):
     """Research QUESTION and write the findings to the run dir."""
     if not question.strip():
@@ -207,6 +240,9 @@ def ask(question, context, context_file, model, max_budget_usd, out, timeout_min
         raise click.UsageError("use --context or --context-file, not both")
     if max_budget_usd <= 0 or timeout_min <= 0:
         raise click.UsageError("--max-budget-usd and --timeout-min must be positive")
+    requested, billing = billing, resolve_billing(billing)
+    if requested == "auto" and billing == "api" and shutil.which(CLAUDE_CMDS["api"]) is None:
+        billing = "plan"
     if shutil.which(CLAUDE_CMDS[billing]) is None:
         raise click.UsageError(f"--billing {billing} needs `{CLAUDE_CMDS[billing]}` on PATH")
     if context_file:
@@ -228,6 +264,8 @@ def ask(question, context, context_file, model, max_budget_usd, out, timeout_min
             "num_turns": (result or {}).get("num_turns"), "exit_status": rc, "timed_out": timed_out,
             "has_findings": text is not None}
     (rundir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    if billing == "api" and isinstance(meta["cost_usd"], (int, float)):
+        ledger_add(meta["cost_usd"], model, rundir.name)
     if text is None:
         why = "timed out" if timed_out else f"claude exited {rc} with no result"
         click.echo(f"research: {why}: {stderr_tail(rundir)} (logs in {rundir})", err=True)

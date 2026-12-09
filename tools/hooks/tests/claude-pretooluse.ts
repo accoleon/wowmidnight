@@ -5,10 +5,16 @@
  *
  * Drives `decide()` directly (no session, no model) over the command shapes each rule exists for.
  */
-import { decide, render, type HookInput } from "../claude-pretooluse.ts";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PACE_GUARD_ASK, decide, render, type HookInput } from "../claude-pretooluse.ts";
 import { NUDGE_AFTER, dbCallsIn, runKey } from "../observe-db-nudge.ts";
 
 const ROOT = process.cwd();
+// The pace guard runs `usage pace` on a wow_slice Agent call: a missing command fails open (no decision), so the
+// cases below that are not about pace see none; the pace cases point WOW_USAGE_CMD at a fake.
+process.env.WOW_USAGE_CMD = "/nonexistent/usage";
 let failed = 0;
 
 function check(name: string, input: HookInput, want: "allow" | "deny" | "context"): void {
@@ -230,6 +236,59 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
     failed++;
     console.log("FAIL render ask shape");
   }
+}
+
+// pace guard: a fake `usage` prints the pace document; ask at/over the cap, context under it, fail open otherwise
+{
+  const dir = mkdtempSync(join(tmpdir(), "pace-guard-"));
+  const fake = (name: string, body: string): string => {
+    const p = join(dir, name);
+    writeFileSync(p, `#!/bin/sh\n${body}\n`);
+    chmodSync(p, 0o755);
+    return p;
+  };
+  const doc = (o: Record<string, unknown>) =>
+    JSON.stringify({ wk_used: 40, plan_pace: 1.21, plan_unknown: null, api_spent: 12.5, monthly_usd: 200, slice_cap: 2, live_slices: 1, slice_room: 1, ...o });
+  const ag = (ti: Record<string, unknown>) => decide({ cwd: ROOT, tool_name: "Agent", tool_input: ti }, ROOT);
+  const slice = { subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" };
+  const cases: [string, string, Record<string, unknown>, string, string][] = [
+    ["under the cap: context", fake("under", `echo '${doc({})}'`), slice, "context",
+      "pace: weekly 40% used (1.21 of even), API $12.50 of $200 this cycle; room for 1 more slice runs."],
+    ["at the cap: ask", fake("at", `echo '${doc({ live_slices: 2, slice_room: 0 })}'`), slice, "ask",
+      "pace-guard: 2 wow_slice runs are live and the plan's weekly pace (1.21 of even) allows 2. Wait for a running slice to finish before starting another; approve only to start it anyway."],
+    ["over the cap: ask", fake("over", `echo '${doc({ live_slices: 5, slice_room: -3 })}'`), slice, "ask", "pace-guard: 5 wow_slice runs"],
+    ["unknown plan pace: context, no cap", fake("unknown", `echo '${doc({ plan_pace: null, slice_cap: null, slice_room: null, plan_unknown: "the reading is 2h0m old", live_slices: 9 })}'`),
+      slice, "context", "pace: the plan's weekly pace is unknown (the reading is 2h0m old), so no slice cap applies; API $12.50 of $200 this cycle."],
+    ["usage fails: fail open", fake("fails", "exit 3"), slice, "none", ""],
+    ["usage prints junk: fail open", fake("junk", "echo not-json"), slice, "none", ""],
+    ["usage hangs: fail open within the timeout", fake("hangs", "sleep 5"), slice, "none", ""],
+    ["opus ask wins over the cap", fake("at2", `echo '${doc({ live_slices: 2 })}'`), { ...slice, model: "opus" }, "ask", "model-guard:"],
+    ["item deny wins over the cap", fake("at3", `echo '${doc({ live_slices: 2 })}'`), { ...slice, description: "run" }, "deny", "run-guard:"],
+    ["wow_tooling is not paced", fake("at4", `echo '${doc({ live_slices: 9 })}'`), { ...slice, subagent_type: "wow_tooling" }, "none", ""],
+  ];
+  for (const [n, cmd, ti, want, text] of cases) {
+    process.env.WOW_USAGE_CMD = cmd;
+    const t0 = Date.now();
+    const d = ag(ti);
+    const ms = Date.now() - t0;
+    const got = d === undefined ? "none" : "deny" in d ? "deny" : "ask" in d ? "ask" : "context";
+    const msg = d === undefined ? "" : "deny" in d ? d.deny : "ask" in d ? d.ask : d.context;
+    const ok = got === want && msg.startsWith(text) && ms < 3_000;
+    if (!ok) failed++;
+    console.log(`${ok ? "ok  " : "FAIL"} pace-guard: ${n} (want ${want}, got ${got}: ${msg}; ${ms} ms)`);
+  }
+  if (!PACE_GUARD_ASK.startsWith("pace-guard:")) {
+    failed++;
+    console.log("FAIL pace-guard constant");
+  }
+  process.env.WOW_USAGE_CMD = fake("render", `echo '${doc({ live_slices: 2 })}'`);
+  const r = JSON.parse(render(ag(slice)));
+  if (r.hookSpecificOutput?.permissionDecision !== "ask" || !String(r.hookSpecificOutput?.permissionDecisionReason).startsWith("pace-guard:")) {
+    failed++;
+    console.log("FAIL pace-guard render ask shape");
+  }
+  process.env.WOW_USAGE_CMD = "/nonexistent/usage";
+  rmSync(dir, { recursive: true, force: true });
 }
 
 console.log(failed ? `claude-pretooluse selftest: ${failed} FAILED` : "claude-pretooluse selftest: ALL OK");

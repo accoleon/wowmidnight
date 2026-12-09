@@ -12,6 +12,9 @@ import { join } from "node:path";
 
 import { decide, render } from "../claude-pretooluse.ts";
 
+// The pace guard of a wow_slice Agent call fails open on a missing `usage` command: these cases see no pace decision.
+process.env.WOW_USAGE_CMD = "/nonexistent/usage";
+
 function verdict(command: string): "allow" | "deny" | "context" {
   const d = decide({ cwd: process.cwd(), tool_name: "Bash", tool_input: { command } }, process.cwd());
   return d === undefined ? "allow" : "deny" in d ? "deny" : "context";

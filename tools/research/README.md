@@ -10,10 +10,13 @@ tools/research/research list
 tools/research/research show 20261208
 ```
 
-- Billing: `--billing api` (default; the `WOW_CLAUDE_BILLING` variable sets the default) runs the per-user
-  `claude-api` wrapper, which bills the Anthropic API key (see `docs/operations.md`, "Headless Claude billing");
-  the tool refuses with a message when `claude-api` is not on PATH. `--billing plan` runs `claude` with
-  `CLAUDE_CONFIG_DIR=~/.claude-personal`.
+- Billing: `--billing auto` (default; the `WOW_CLAUDE_BILLING` variable sets the default) takes
+  `tools/usage/usage pace`'s `billing_choice` (plan when the pace cannot be read or `claude-api` is missing).
+  `--billing api` runs the per-user `claude-api` wrapper, which bills the Anthropic API key (see
+  `docs/operations.md`, "Headless Claude billing"); the tool refuses with a message when `claude-api` is not on
+  PATH. `--billing plan` runs `claude` with `CLAUDE_CONFIG_DIR=~/.claude-personal`. An API-billed run's
+  `total_cost_usd` is appended to the credit's ledger (`usage ledger add --tool research`); a failed ledger write
+  is reported and never fails the run.
 - The session is capped by `--max-budget-usd` (default 3) and `--timeout-min` (default 30), runs with cwd = the
   repo root, `--permission-mode dontAsk` and only `WebSearch`, `WebFetch`, `Read`, `Grep`, `Glob`,
   `Bash(rg:*)` and `Bash(dev-tools/wowdb2/bin/wowdb2:*)`. `third-party-cores/` and the client AddOns directory

@@ -46,7 +46,15 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("RUNTIME_ROOT", str(runtime))
     monkeypatch.setenv("FAKE_DUMP", str(tmp_path / "dump.json"))
     monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
-    monkeypatch.delenv("WOW_CLAUDE_BILLING", raising=False)
+    monkeypatch.setenv("WOW_CLAUDE_BILLING", "api")     # the tests pin billing; the auto tests below unset it
+    usage = bindir / "usage"   # a fake `usage`: `pace` prints $FAKE_PACE, every call is appended to usage.log
+    usage.write_text("#!/usr/bin/env python3\nimport os, sys\n"
+                     "open(os.environ['FAKE_USAGE_LOG'], 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+                     "if sys.argv[1] == 'pace': print(os.environ.get('FAKE_PACE', '{}'))\n"
+                     "sys.exit(int(os.environ.get('FAKE_USAGE_RC', '0')))\n")
+    usage.chmod(0o755)
+    monkeypatch.setenv("WOW_USAGE_CMD", str(usage))
+    monkeypatch.setenv("FAKE_USAGE_LOG", str(tmp_path / "usage.log"))
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     with rs.local.env(PATH=os.environ["PATH"], FAKE_DUMP=str(tmp_path / "dump.json"),   # plumbum has its own env
                       CLAUDE_CONFIG_DIR="/elsewhere"):
@@ -154,6 +162,62 @@ def test_list_and_show(env):
 
 def test_empty_question_is_a_usage_error(env):
     assert invoke("   ").exit_code == 2
+
+
+def usage_log(env):
+    p = env / "usage.log"
+    return p.read_text().splitlines() if p.exists() else []
+
+
+def test_api_run_writes_the_ledger(env):
+    install(env, "claude-api", FAKE_OK)
+    assert invoke("q").exit_code == 0
+    run = only_run(env)
+    assert usage_log(env) == [f"ledger add --tool research --cost 0.1234 --model sonnet --note {run.name}"]
+
+
+def test_plan_run_writes_no_ledger(env):
+    install(env, "claude", FAKE_OK)
+    assert invoke("q", "--billing", "plan").exit_code == 0
+    assert usage_log(env) == []
+
+
+def test_a_failed_ledger_write_never_fails_the_run(env, monkeypatch):
+    install(env, "claude-api", FAKE_OK)
+    monkeypatch.setenv("FAKE_USAGE_RC", "2")
+    r = invoke("q")
+    assert r.exit_code == 0 and "ledger write failed" in r.output
+    assert (only_run(env) / "findings.md").exists()
+
+
+def test_auto_is_the_default_and_takes_the_pace_choice(env, monkeypatch):
+    monkeypatch.delenv("WOW_CLAUDE_BILLING")
+    install(env, "claude-api", FAKE_OK)
+    install(env, "claude", FAKE_OK)
+    monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "api"}')
+    assert invoke("q").exit_code == 0
+    assert json.loads((only_run(env) / "meta.json").read_text())["billing"] == "api"
+    assert usage_log(env)[0] == "pace --json" and usage_log(env)[1].startswith("ledger add --tool research")
+
+
+def test_auto_plan_choice_and_unreadable_pace_fall_to_the_plan(env, monkeypatch):
+    install(env, "claude", FAKE_OK)
+    install(env, "claude-api", FAKE_OK)
+    monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "plan"}')
+    assert invoke("q1", "--billing", "auto").exit_code == 0
+    monkeypatch.setenv("FAKE_PACE", "not json")
+    assert invoke("q2", "--billing", "auto").exit_code == 0
+    runs = sorted((env / "runtime" / "research").iterdir())
+    assert [json.loads((d / "meta.json").read_text())["billing"] for d in runs] == ["plan", "plan"]
+    assert usage_log(env) == ["pace --json", "pace --json"]
+
+
+def test_auto_api_choice_without_the_wrapper_falls_to_the_plan(env, monkeypatch):
+    install(env, "claude", FAKE_OK)
+    monkeypatch.setenv("FAKE_PACE", '{"billing_choice": "api"}')
+    monkeypatch.setattr(rs.shutil, "which", lambda name: None if name == "claude-api" else "/bin/" + name)
+    assert invoke("q", "--billing", "auto").exit_code == 0
+    assert json.loads((only_run(env) / "meta.json").read_text())["billing"] == "plan"
 
 
 if __name__ == "__main__":

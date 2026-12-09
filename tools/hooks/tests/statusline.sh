@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# statusline.sh - the status line's rate-based 5h/wk colouring (item 495): a synthetic session JSON
-# on stdin, a fresh cache file so the detached refresh never runs, no docker. Covers the projected
-# bands for both windows, the early-window guard (level colour, no marker), the missing-resets_at
-# fallback and NO_COLOR.
+# statusline.sh - the status line's rate-based weekly colouring (item 495) and its API credit segment: a
+# synthetic session JSON on stdin, a fresh cache file so the detached refresh never runs, no docker. Covers the
+# projected bands, the early-window guard (level colour, no marker), the missing-resets_at fallback, NO_COLOR,
+# the dropped 5-hour window, and the `api $S/$M · room R` segment read from the `usage pace` cache and the ledger.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOOL="$HERE/../statusline.sh"
@@ -18,7 +18,6 @@ NOW="$(date +%s)"
 # is computed against exactly NOW, however slow the run or wherever a minute boundary falls.
 export WOW_NOW="$NOW"
 ESC=$'\033'
-H5=18000   # five_hour window, seconds
 WK=604800  # seven_day window, seconds
 
 # A fresh cache (mtime now) keeps statusline.sh from launching statusline-refresh.sh detached.
@@ -26,59 +25,82 @@ sl() { # json -> $OUT, $RC
     printf 'wow: cached' >"$CACHE"
     OUT="$(printf '%s' "$1" | "$TOOL" 2>&1)"; RC=$?
 }
-json() { # h5 h5_resets wk wk_resets
-    printf '{"rate_limits":{"five_hour":{"used_percentage":%s,"resets_at":%s},"seven_day":{"used_percentage":%s,"resets_at":%s}}}' \
-        "$1" "$2" "$3" "$4"
+json() { # wk wk_resets
+    printf '{"rate_limits":{"seven_day":{"used_percentage":%s,"resets_at":%s}}}' "$1" "$2"
 }
-json_no_reset() { # h5 wk
-    printf '{"rate_limits":{"five_hour":{"used_percentage":%s},"seven_day":{"used_percentage":%s}}}' "$1" "$2"
+json_no_reset() { # wk
+    printf '{"rate_limits":{"seven_day":{"used_percentage":%s}}}' "$1"
 }
 
-# ---- green: both windows project under the sustainable rate (5h 20%, 2.5 h elapsed; wk 11%, 4 d)
-sl "$(json 20 "$((NOW + H5 - 9000))" 11 "$((NOW + WK - 345600))")"
+# ---- green: the week projects under the sustainable rate (11%, 4 d elapsed)
+sl "$(json 11 "$((NOW + WK - 345600))")"
 exit_is "green case exits 0" 0 "$RC"
-contains "5h project 40% is green" "${ESC}[32m20%" "$OUT"
 contains "wk project 26% is green" "${ESC}[32m11%" "$OUT"
-contains "5h green shows expected 50%" "/50%" "$OUT"
 contains "wk green shows expected 57%" "/57%" "$OUT"
 
 # The expected values still sit mid-integer (item 536 F4), now as margin rather than the only guard.
-# ---- yellow: projected 90 < p < 100 (48/0.4967 = 96.6; 46/0.4970 = 92.5)
-sl "$(json 48 "$((NOW + 9060))" 46 "$((NOW + 304200))")"
-contains "5h project 96% is yellow" "${ESC}[33m48%" "$OUT"
-contains "5h yellow shows expected 49%" "48%${ESC}[0m${ESC}[2m/49%" "$OUT"
+# ---- yellow: projected 90 < p < 100 (46/0.4970 = 92.5)
+sl "$(json 46 "$((NOW + 304200))")"
 contains "wk project 92% is yellow" "${ESC}[33m46%" "$OUT"
 contains "wk yellow shows expected 49%" "46%${ESC}[0m${ESC}[2m/49%" "$OUT"
 
-# ---- red: projected >= 100 (75/0.495 = 151.5; 70/0.4970 = 140.8); the level threshold would not be red yet
-sl "$(json 75 "$((NOW + 9090))" 70 "$((NOW + 304200))")"
-contains "5h project 151% is red" "${ESC}[31m75%" "$OUT"
-contains "5h red shows expected 49%" "75%${ESC}[0m${ESC}[2m/49%" "$OUT"
+# ---- red: projected >= 100 (70/0.4970 = 140.8); the level threshold would not be red yet
+sl "$(json 70 "$((NOW + 304200))")"
 contains "wk project 140% is red" "${ESC}[31m70%" "$OUT"
 contains "wk red shows expected 49%" "70%${ESC}[0m${ESC}[2m/49%" "$OUT"
 
-# ---- early-window guard: too little elapsed, colour by level (expected still shown)
-# 5h: 10 min elapsed (600/18000 = 0.033 < 0.10) -> 60% level-yellow
-# wk: 12 h elapsed (43200/604800 = 0.071 < 1/7)  -> 55% level-yellow
-sl "$(json 60 "$((NOW + H5 - 600))" 55 "$((NOW + WK - 43200))")"
-contains "5h guard colours 60% by level (yellow)" "${ESC}[33m60%" "$OUT"
+# ---- early-window guard: 12 h elapsed (43200/604800 = 0.071 < 1/7) -> 55% level-yellow
+sl "$(json 55 "$((NOW + WK - 43200))")"
 contains "wk guard colours 55% by level (yellow)" "${ESC}[33m55%" "$OUT"
-contains "5h guard shows expected 3%" "/3%" "$OUT"
 contains "wk guard shows expected 7%" "/7%" "$OUT"
 
 # ---- missing resets_at: fall back to level colouring
-sl "$(json_no_reset 60 20)"
-contains "5h no resets_at: 60% level-yellow" "${ESC}[33m60%" "$OUT"
+sl "$(json_no_reset 20)"
 contains "wk no resets_at: 20% level-green" "${ESC}[32m20%" "$OUT"
 absent "no resets_at shows no expected" "%${ESC}[0m${ESC}[2m/" "$OUT"
 
+# ---- the plan has no 5-hour window: a five_hour block, if sent, is not shown; the history still records wk
+rm -f "$WOW_STATE_DIR/usage-history.jsonl"
+sl '{"rate_limits":{"five_hour":{"used_percentage":77,"resets_at":'"$((NOW + 600))"'},"seven_day":{"used_percentage":12,"resets_at":'"$((NOW + 86400))"'}}}'
+absent "no 5h segment" "5h" "$OUT"
+absent "the five_hour percentage is not shown" "77%" "$OUT"
+sl "$(json 13 "$((NOW + 86400))")"
+check "history records a seven_day-only reading with a null h5" "null 13" \
+  "$(tail -1 "$WOW_STATE_DIR/usage-history.jsonl" | jq -r '"\(.h5) \(.wk)"')"
+
 # ---- NO_COLOR: no escape codes at all
 export NO_COLOR=1
-sl "$(json 59 "$((NOW + 2730))" 36 "$((NOW + WK - 504000))")"
+sl "$(json 36 "$((NOW + 2730))")"
 unset NO_COLOR
-contains "NO_COLOR still prints the percentages" "59%" "$OUT"
+contains "NO_COLOR still prints the percentage" "36%" "$OUT"
 contains "NO_COLOR still prints the reset time" "↻45m" "$OUT"
 absent "NO_COLOR emits no escapes" "${ESC}[" "$OUT"
+
+# ---- the API credit segment: the cached pace names the cycle start, credit, room and ledger; the spend is the
+# ledger's sum since the cycle start (an earlier row and a malformed line are skipped)
+LEDGER="$TMP/api-ledger.jsonl"
+printf '%s\n' '{"ts":"2026-11-20T10:00:00Z","tool":"research","cost_usd":1.5}' '{"ts":"2026-11-01T00:00:00Z","cost_usd":9}' \
+  'not json' '{"ts":"2026-12-01T00:00:00Z","tool":"bot-watch","cost_usd":0.255}' >"$LEDGER"
+pace_cache() { # room -> the usage pace cache
+    printf '{"cycle_start":"2026-11-10T08:00:00Z","monthly_usd":200.0,"slice_room":%s,"ledger":"%s"}' "$1" "$LEDGER" \
+      >"$WOW_STATE_DIR/usage-pace.json"
+}
+pace_cache 2
+export NO_COLOR=1
+sl "$(json 20 "$((NOW + 300000))")"
+contains "api spend this cycle and the credit, with the room" "| api \$1.76/\$200 · room 2 |" "$OUT"
+pace_cache null
+sl "$(json 20 "$((NOW + 300000))")"
+contains "no cap: no room shown" "| api \$1.76/\$200 |" "$OUT"
+rm -f "$LEDGER"; pace_cache 0
+sl "$(json 20 "$((NOW + 300000))")"
+contains "no ledger yet: \$0.00" "api \$0.00/\$200 · room 0" "$OUT"
+unset NO_COLOR
+sl "$(json 20 "$((NOW + 300000))")"
+contains "no room is red" "${ESC}[31m0${ESC}[0m" "$OUT"
+rm -f "$WOW_STATE_DIR/usage-pace.json"
+sl "$(json 20 "$((NOW + 300000))")"
+absent "no pace cache: no api segment" "api " "$OUT"
 
 
 # ---- stale cache (item 539): past 120 s the cached facts carry "(Nm ago)"; a fresh one never does.
