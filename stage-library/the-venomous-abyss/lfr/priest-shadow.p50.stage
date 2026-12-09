@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Priest Shadow, tier p50
+# sample: n 59 characters, item level p25 292 / p50 311 / p90 329
+# chosen: item level 311, report qkVgT9yx2GHmhdPK fight 46
+# one real logged character's whole loadout; no player name is in this file
+
+template priest_shadow_p50
+  spec Shadow
+  talents CIQAAAAAAAAAAAAAAAAAAAAAAMMjZGAAAAAAAAAAAgBLmxYZmhZWmZYG2mZGzMzYDZGLmpBYmZGAIAz2stAmNGgZmBGzMzY2GzgZGMDGA
+  gear
+    head=,id=271555,bonus_id=6652/13695/13692/13698/12846
+    neck=,id=275531,bonus_id=6652/13668/12838
+    shoulder=,id=271553,bonus_id=6652/13694/13697/12846
+    back=,id=272230,bonus_id=6652/13662/12842
+    chest=,id=271558,bonus_id=6652/12834/13690/13698/1548
+    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8793/13836/13696
+    hands=,id=271556,bonus_id=13691/6652/13697/12846
+    waist=,id=272237,bonus_id=6652/13696/13662/12842
+    legs=,id=271554,bonus_id=6652/13693/13698/12846
+    feet=,id=272232,bonus_id=6652/13662/12842
+    finger1=,id=275526,bonus_id=6652/13668/12842
+    finger2=,id=272150,bonus_id=6652/13668/12842
+    trinket1=,id=251785,bonus_id=6652/12842
+    trinket2=,id=251792,bonus_id=6652/12842
+    main_hand=,id=272273,bonus_id=12841/6652

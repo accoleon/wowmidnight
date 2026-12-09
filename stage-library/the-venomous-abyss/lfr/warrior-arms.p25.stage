@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Warrior Arms, tier p25
+# sample: n 109 characters, item level p25 296 / p50 323 / p90 331
+# chosen: item level 296, report LMKQ9Faw2Jx7zfq6 fight 6
+# one real logged character's whole loadout; no player name is in this file
+
+template warrior_arms_p25
+  spec Arms
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzwMmZAAAAAMWmZgJMW2GYBMgZYCMD2AzMMWGMLzsNAzMAYGGA
+  gear
+    head=,id=272258,bonus_id=6652/13696/13662/12842
+    neck=,id=272229,bonus_id=12841/6652/13668
+    shoulder=,id=272260,bonus_id=6652/13662/12842
+    back=,id=275522,bonus_id=12833/6652/13662
+    chest=,id=271459,bonus_id=13332/13690/41/13698/12830
+    wrist=,id=276641,bonus_id=13662/13696/12830
+    hands=,id=271457,bonus_id=13332/13691/6652/13697/12830
+    waist=,id=49808,bonus_id=12801/13440/6652/12667/13577/12699
+    legs=,id=271455,bonus_id=13332/13693/6652/13698/12830
+    feet=,id=272256,bonus_id=41/13662/12842
+    finger1=,id=272150,bonus_id=12834/6652/13668
+    finger2=,id=272148,bonus_id=12834/6652/13668
+    trinket1=,id=274496,bonus_id=12841/6652
+    trinket2=,id=248583,bonus_id=13183/12833/6652/11215
+    main_hand=,id=268214,bonus_id=6652/13332/12830

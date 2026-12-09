@@ -70,8 +70,9 @@ periodic save, `.save`/`saveall`).
   test starts from clean state. Moving bots that are mid-run back to an earlier point of the same dungeon or
   scenario carries the run's state with them (its guide step, encounters, world states, fights), so what
   follows tests that leftover state, not the code. A new run starts in a fresh instance with bots that left the
-  last one. A geared level-90 party is staged with `.bots gear all provision mythic` (the `wow-bot-commands`
-  skill), not hand-kept `.bots give` item lists. Count the bot's real outcome: wait on the mechanic's line for any qualifying target; a match at
+  last one. A run's bots are staged from one stage file (`./stack.sh new <slice> --stage <file>` or `./stack.sh stage
+  <slice> <file>`, the `wow-bot-staging` skill), never with `.bots` lines sent one by one: `gear provision
+  <role> <context>` for a party geared for its content, a SimulationCraft `gear`/`simc` block for exact items. Count the bot's real outcome: wait on the mechanic's line for any qualifying target; a match at
   another target than the staged one is the pass.
 - **Stage parties in parallel.** Each party gets its own instance copy, so several parties can stand on the
   same staging spot of one dungeon and pull at once. Two uses: the same class, spec and build in several

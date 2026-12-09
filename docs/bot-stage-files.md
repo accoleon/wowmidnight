@@ -1,0 +1,186 @@
+# Bot stage files
+
+A stage file (`<name>.stage`, UTF-8) describes the end state of a set of bots: who they are, their talents,
+gear, bags, quest state, reputations, skills, position, route and goal, and the party or raid they form. The
+worldserver parses and validates the whole file, then converges every bot to it asynchronously, one lane per
+bot. Running the same file again gives the same set. The reverse, `.bots stage save`, writes a character's
+state as a stage file.
+
+## Lexical
+
+- `#` to the end of a line is a comment; SimulationCraft's own `# ...` bag-item lines inside a `simc` block
+  are comments too. Blank lines are ignored; a line may end in CRLF.
+- A block starts at column 0. Its properties are the following lines indented by any whitespace. A `simc`,
+  `gear` or `bags` property opens a nested block: the lines indented deeper than it.
+- Keywords and race, class, spec, gender and slot words are case-insensitive. A race, class or spec name
+  matches its DB2 name (ChrRaces, ChrClasses, ChrSpecialization) with spaces, hyphens, underscores and
+  apostrophes removed: `NightElf`, `night-elf`, `deathknight`, `BeastMastery`.
+
+## Blocks
+
+```
+include <path>                   # another stage file, relative to Bot.Stage.Dir (library/... for the library)
+
+defaults                         # properties every bot gets unless it sets its own
+  <property>...
+
+template <TemplateName>          # a named property set; not a bot
+  <property>...
+
+bot <Name>[,<Name>...] [<word>...] [from <TemplateName>]
+  <property>...
+
+bots <count> [<word>...] [from <TemplateName>]   # <count> bots with generated names
+  <property>...
+
+party <Leader>,<Name>,...        # 2-5 bots; formed once every named bot is ready
+raid  <Leader>,<Name>,...        # 2-40 bots; converted to a raid, then the rest invited
+```
+
+- **include** merges the other file's blocks as if written at that point. Includes nest; an absolute path,
+  `..` or `\` is refused, and a cycle, a missing file or a template or bot defined twice across files is an
+  error that names both places.
+- **Header words** (`bot`/`bots` line) are resolved by vocabulary, in any order: a race, a gender
+  (`male`/`female`), `alliance` or `horde` (the faction of a race that has both; without it the race's
+  default form is used and `check` warns), a class, a spec of that class, and a number (the level).
+  `bot TankA Human Male DeathKnight Blood 90`.
+- **A name list** (`bot Aria,Bren,Cael from Healer`, spaces after the commas allowed) stamps the block once
+  per name. Names follow the game's character-name rules.
+- **Generated names** (`bots <count>`) are the same for the same file, block line and index. A generated
+  name is never one a player character holds; an existing bot of that name, race and class is reused.
+- **Precedence**, lowest first: `defaults`, the template, the `simc` block, the header words, the bot's own
+  property lines. A quest named on two layers takes the higher layer's state; escape lines add up in layer
+  order.
+
+## Properties
+
+| property | end state |
+|---|---|
+| `level <n>` | the bot is exactly level n (up or down) |
+| `spec <name>` | the active specialization |
+| `talents <export string>` | the Blizzard talent loadout export string, decoded against the spec's tree; the bot's talents are exactly that loadout (ranks the level cannot buy are reported) |
+| `gear provision [tank\|healer\|dps] [normal\|heroic\|mythic\|mplus <n>\|raid]` | `BotGearMgr::ProvisionOnCommand`'s set |
+| `gear` + nested SimulationCraft slot lines | the equipped set is exactly the listed slots; unlisted equipment slots are emptied, bags are untouched. The set is pinned: the automatic gear pass leaves it alone, across restarts, until `.bots delete` or an operator's `.bots gear <bot> provision` |
+| `simc` + a pasted `/simc` export | its `level`, `race`, `spec`, `talents` and slot lines; a profile with no slot lines sets no gear; other keys are ignored |
+| `bags` + nested lines `<bag>.<slot>=,id=<item>[,count=<n>][,bonus_id=a/b][,enchant_id=n][,gem_id=a/b]` | bag 0 is the backpack (slots from `INVENTORY_SLOT_ITEM_START`), bags 1-4 the equipped bags, the containers themselves `bag1=,id=<item>` ... `bag4=`; the carried items are exactly the listed ones (bank untouched) |
+| `money <copper>` | the money |
+| `reputation <factionId> <standing>` | the faction's standing value, one line per faction |
+| `currency <currencyId> <amount>` | the currency amount, one line per currency |
+| `skill <skillLineId> <value>/<max>` | a profession or secondary skill at that value and maximum |
+| `spells <spellId>...` | learned spells a restore does not get back on its own (trainer, recipe, riding, quest-reward spells); never a stand-in for the spell a test exercises |
+| `quests rewarded <id>...` | each quest is rewarded |
+| `quest <id> held [<n>/<max> ...]` | the quest is in the log, its objectives at the given counts in objective order (`StorageIndex`); no counts = just accepted |
+| `quest <id> complete` | the quest is in the log with every objective complete |
+| `route "<guide key>" step <n>` | the bot's guide route and step (`.bots guide stage`'s staging) |
+| `chromietime <timeline\|off>` | the Chromie Time era |
+| `at <game_tele name>` / `at <map> <x> <y> <z> [<o>]` / `at quest <id>` / `at creature <entry>` | the bot's position |
+| `goal <goal>` | `.bots goal`'s goal |
+| `.bots <verb> ...` | an escape line: the console command, in this bot's lane, after the bot's state is applied, in file order |
+
+Quests, reputations, currencies, skills and spells the file does not name are left as they are.
+
+### SimulationCraft slot lines
+
+`<slot>=[<name>],id=<itemId>[,bonus_id=a/b/c][,enchant_id=n][,gem_id=a/b][,crafted_stats=a/b][,crafting_quality=n][,context=n]`
+
+Slots: `head neck shoulder back chest shirt tabard wrist hands waist legs feet finger1 finger2 trinket1
+trinket2 main_hand off_hand`. Unknown keys on a slot line are warnings.
+
+## Validation (before any bot is touched)
+
+Every name and id is resolved and checked: race, class, spec, gender and faction word; the spec belongs to
+the class and the race can be that class; the level is a number in range; item ids, bonus lists, enchants
+(the enchant's item class and slot) and gems (against the item's sockets with its bonus lists); the item
+fits its slot, the class's armor type and weapon proficiency, two-handers and off-hand weapons (dual wield,
+Titan's Grip); unique-equipped items and equip limit categories; quest ids and objective indexes;
+game_tele names, map coordinates, Chromie Time timelines, `gear provision` arguments, factions, currencies,
+skill lines, spells and guide steps; templates and includes; the talent string decodes for the spec; a
+party or raid has no member twice, no bot in two groups and one faction. A bot name held by a player
+character is a warning, and its run line fails without touching the character. Any error refuses the whole
+file, listing every error with its file and line; `.bots stage check <file>` runs this pass alone and lists
+the bots it would stage.
+
+## Execution
+
+Per bot, in this order: create (or reuse a roster bot of the same race and class) as a `staged` bot -> login
+-> level -> spec -> talents (waits until applied) -> gear -> bags, money, reputations, currencies, skills,
+spells -> quests -> route -> Chromie Time -> position (waits until the teleport ends) -> goal -> escape
+lines. Bots run concurrently; a line that needs an online bot waits until it is in world and able to take
+it (login, teleport, combat, stun, a cast that locks equipping), at most `Bot.Stage.WaitTimeout`. A
+`party`/`raid` block runs once every bot it names has finished. A failed line is reported and the run goes
+on; a failed create skips that bot's other lines. Creating a bot never blocks the world thread: its game
+account and character row are written asynchronously, one account allocation at a time.
+
+## Running a stage file
+
+| how | command |
+|---|---|
+| a new slice | `./stack.sh new <slice> --stage <path>`: returns once the set is staged, with the summary and the time from `new` |
+| a running slice | `./stack.sh stage <slice> <path> [--timeout S]`: exit 0 only when no line failed, was refused or timed out |
+| validate only | `.bots stage check <file>` |
+| on demand, by hand | `.bots stage <file>` (returns at once); `.bots stage status` for progress |
+| at worldserver start | `Bot.Stage.File = "<file>"` in `bots.conf` |
+
+Files are read from `Bot.Stage.Dir` (`/stage`; a slice mounts `stacks/active/<slice>/stage` there, and
+`stack.sh stage` copies the root repo's `stage-library/` to its `library/`). A file argument is a bare
+name. One run at a time.
+
+## Results
+
+- `/logs/stage/<file>.out`: one line per action as it finishes,
+  `L<line> <ok|fail|refused|timeout|exists> <ms> <bot> <action> | <reply>` (`L<file>:<line>` for a line from
+  an included file); then one summary line per bot, e.g.
+  `TankA: created, Alliance, level 90, Blood, talents 82/82, gear 16/16 ilvl 678, at Dornogal, goal none`;
+  then the done line.
+- `Bots.log` ends the run with
+  `Stage '<file>' done: <n> lines, <ok> ok, <fail> failed, <refused> refused, <timeout> timed out, <ms> ms`
+  and the runner's longest world update.
+
+## The stage library
+
+`stage-library/<raid>/<difficulty>/<class>-<spec>.<tier>.stage` holds one `template` each
+(`<class>_<spec>_<tier>`, e.g. `deathknight_blood_p50`): `spec`, `talents` and a `gear` block. A template is
+the whole loadout of one real logged character: the one nearest the tier's item-level percentile (`p25`,
+`p50`, `p90`) of that spec at that difficulty, or (`top`) the best-ranked character of that spec. The header
+holds the sample size, the percentiles and the source report and fight; no player name.
+`stage-library/README.md` lists the coverage.
+
+```
+include library/the-venomous-abyss/heroic/deathknight-blood.p50.stage
+bot TankA human male deathknight blood 90 from deathknight_blood_p50
+```
+
+`tools/stage-library/stage-library` writes stage files from Warcraft Logs: `from-report <code> --fight <id>`
+turns one logged fight into a stage file (every player a bot with a generated name, its spec, talents and
+exact gear, and a `raid` or `party` block); `build --zone <id>` rebuilds the library.
+
+## Saving a character
+
+`.bots stage save <file> <char>[,<char>...] [as <Name>[,<Name>...]]` writes the characters' state as a stage
+file: identity, level, spec and faction, the talent loadout as an export string, gear, bags, money, position,
+the quest log (rewarded, and held with objective counts), route and step, goal, Chromie Time, reputations,
+currencies, skills and learned spells. Characters saved together that share a group get a `party`/`raid`
+block.
+
+- It runs on any stack, live included: it reads the character and writes `<LogsDir>/stage/saved/<file>`,
+  never the database. An online character is read from memory; an offline one (a stopped bot) from its saved
+  rows, after its own logout save has committed.
+- A bot keeps its name unless `as` gives one; a player character is saved only `as` a new bot name, and
+  staging the file never touches the original.
+- The header names the stack, the time (UTC) and each character as `# <name> guid <n> ...`, with the bot's
+  stop reason and route.
+- The command replies `Stage save '<file>' started: <n> characters`; Bots.log gets
+  `Stage save '<file>': <n> characters, <m> lines -> <path>` once the file is complete, or
+  `Stage save '<file>' failed: <reason>`.
+- `tools/observe/observe <target> stage-save <file> <char>[,...] [--as <Name>[,...]]` sends it, waits for that
+  line, copies the file to `$RUNTIME_ROOT/stage-saves/<target>/<stamp>-<file>` (outside git: it can hold player
+  data) and prints the `./stack.sh stage` command; `observe <target> stage-saves` lists them.
+
+Staging a saved file and saving the copy again gives the same file, except the header and the name.
+
+## What a stage file may stage
+
+A stage file is GM setup under the same rules as a console line: the `<engine>` block of
+`.claude/agents/wow_slice.md`. The slice guard reads a file passed to `stack.sh stage`/`--stage` and every
+file it includes, and refuses a non-`.bots` escape line or a `.bots aura` / `.bots set ... unaura` line that
+the task's `## Staging` block does not list.

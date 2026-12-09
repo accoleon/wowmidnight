@@ -1043,13 +1043,48 @@ def _grep_lines(data, re_):
     return [ln for ln in clean(out).split(b"\n") if ln]
 
 
-def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch):
+def _read_from(path, offset):
+    with open(path, "rb") as f:
+        f.seek(offset)
+        return f.read()
+
+
+def _cursor_ino_path(cursor):
+    return str(cursor) + ".ino"
+
+
+def _read_cursor_ino(cursor):
+    try:
+        return int(Path(_cursor_ino_path(cursor)).read_text().strip())
+    except (OSError, ValueError):
+        return None
+
+
+def op_mark(target, log, cursor):
+    """Write the log's current byte size to the cursor file (and its inode beside it, for a roll check)."""
+    if "/" in log or log in ("", ".", ".."):
+        die(f"--log is a file name under logs/worldserver/, got {log}")
+    path = os.path.join(os.path.dirname(target.logfile), log)
+    exists = os.path.isfile(path)
+    _write_cursor(cursor, os.path.getsize(path) if exists else 0)
+    try:
+        if exists:
+            Path(_cursor_ino_path(cursor)).write_text(str(_ino(Path(path))))
+        else:
+            _unlink(_cursor_ino_path(cursor))
+    except OSError as e:
+        die(f"cannot write cursor {cursor}: {e}")
+
+
+def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch, cursor=None, result=None):
     """Poll a worldserver log for `count` lines matching `grep` (item 447).
 
     Replaces the hand-rolled `until grep -q ...; do sleep N; done` / `docker inspect` loops slices
     wrote 204 times in four days. Only appended bytes are read each poll (complete lines only); a
     shrunken file is a rotation and restarts at 0. Exit 0 matched, 1 timeout, 3 the worldserver
-    stopped or restarted (unless --no-watch), 2 usage.
+    stopped or restarted (unless --no-watch), 2 usage. `cursor` (a file `mark` wrote) starts the count at
+    the marked byte offset, reading a rotated copy's bytes after it first. A list `result` collects the
+    matching lines and the call returns the exit code instead of printing and exiting.
     """
     rc, _ = run_bytes(local["grep"]["-E", "-e", grep],
                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -1066,7 +1101,21 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
     size = os.path.getsize(path) if os.path.isfile(path) else 0
     hits = deque(maxlen=lines)
     seen = 0
-    if start_from == "now":
+    ino = None
+    if cursor is not None:
+        offset = _read_cursor(cursor)
+        ino = _read_cursor_ino(cursor)
+        if ino is None and size < offset:
+            # No inode recorded: the rotated copy is the newest `<log>.<stamp>` file.
+            rotated = [e for e in os.scandir(os.path.dirname(path))
+                       if e.name.startswith(log + ".") and not e.name.endswith(".gz")]
+            if rotated:
+                newest = max(rotated, key=lambda e: e.stat().st_mtime)
+                found = _grep_lines(_read_from(newest.path, offset), grep)
+                seen += len(found)
+                hits.extend(found)
+            offset = 0
+    elif start_from == "now":
         offset = size
     elif start_from == "boot" and log == "Server.log":
         offset = (_last_marker_end(path, _BOOT_MARKER) or 0) if size else 0
@@ -1083,7 +1132,10 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
         offset = 0
     else:
         offset = 0
-    ino = _ino(Path(path)) if size else None
+    if cursor is None:
+        ino = _ino(Path(path)) if size else None
+    elif ino is None and size:
+        ino = _ino(Path(path))
     while True:
         if os.path.isfile(path):
             size = os.path.getsize(path)
@@ -1116,6 +1168,9 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
                     hits.extend(found)
                     offset += end + 1
         elapsed = int(time.monotonic() - t0)
+        if seen >= count and result is not None:
+            result.extend(hits)
+            return 0
         if seen >= count:
             _write(b"matched /%s/ x%d after %ds (%s)\n" % (_b(grep), seen, elapsed, _b(log))
                    + b"\n".join(hits) + b"\n")
@@ -1129,6 +1184,9 @@ def op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, wa
                        % (elapsed, state0, state or b"gone", _b(grep), seen, count)
                        + b"--- Server.log tail\n" + tail)
                 sys.exit(3)
+        if elapsed >= timeout_s and result is not None:
+            result.extend(hits)
+            return 1
         if elapsed >= timeout_s:
             _write(b"timeout after %ds: /%s/ matched %d/%d in %s\n" % (elapsed, _b(grep), seen, count, _b(log))
                    + b"\n".join(hits) + (b"\n" if hits else b""))
@@ -1668,6 +1726,118 @@ def op_sample_report(file, as_json):
         print(f"verdict {start}: {v}")
 
 
+_STAGE_NAME_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*")
+_STAGE_STARTED_RE = re.compile(rb"^Stage save '([^']*)' started: (\d+) characters", re.M)
+
+
+def _stage_saves_dir(target):
+    import landing_lock                     # tools/lib: the one runtime-root rule
+    return landing_lock.runtime_root() / "stage-saves" / target.name
+
+
+def op_stage_save(target, name, chars, names, wait, timeout_s):
+    """Save characters as a stage file on the target, then copy it under $RUNTIME_ROOT/stage-saves.
+
+    The console replies `started` at once; the file is complete when Bots.log has the written line.
+    """
+    if _STAGE_NAME_RE.fullmatch(name) is None:
+        die(f"bad stage file name '{name}': one plain word of letters, digits and ._- (no leading dot)")
+    if "." not in name:
+        name += ".stage"
+    char_list = [c.strip() for c in chars.split(",")]
+    if not all(char_list) or any(re.search(r"\s", c) for c in char_list):
+        die(f"bad character list '{chars}': names separated by commas")
+    line = f"bots stage save {name} {','.join(char_list)}"
+    if names:
+        name_list = [n.strip() for n in names.split(",")]
+        if not all(name_list) or any(re.search(r"\s", n) for n in name_list):
+            die(f"bad --as list '{names}': names separated by commas")
+        line += f" as {','.join(name_list)}"
+    cursor_dir = tempfile.mkdtemp(prefix="observe-stage-save.")
+    cursor = os.path.join(cursor_dir, "bots.cursor")
+    try:
+        op_mark(target, "Bots.log", cursor)
+        done = _stage_save_run(target, name, line, wait, timeout_s, cursor)
+    finally:
+        shutil.rmtree(cursor_dir, ignore_errors=True)
+    _stage_save_copy(target, name, done)
+
+
+def _stage_save_run(target, name, line, wait, timeout_s, cursor):
+    """Send the line, require `started`, wait for the written line from the mark; returns (reply, line)."""
+    rc, answer = console_capture(target.prefix, line, wait)
+    if rc == 124:
+        die(f"stage-save: console timed out after {wait}s")
+    reply = answer if answer.endswith(b"\n") or not answer else answer + b"\n"
+    started = _STAGE_STARTED_RE.search(answer)
+    if rc != 0 or started is None or started.group(1) != name.encode():
+        _write(reply)
+        _werr(f"observe: stage-save: no `Stage save '{name}' started:` line in the reply\n".encode())
+        sys.exit(1)
+    quoted = re.escape(name.encode())
+    written = re.compile(rb"Stage save '" + quoted + rb"': (\d+) characters, (\d+) lines -> ")
+    failed = re.compile(rb"Stage save '" + quoted + rb"' failed: (.*)")
+    ere = "Stage save '" + name.replace(".", "[.]") + "'(: [0-9]+ characters, [0-9]+ lines -> | failed: )"
+    hits = []
+    op_wait(target, ere, 1, "Bots.log", None, timeout_s, 0.2, 1, False, cursor=cursor, result=hits)
+    for ln in hits:
+        m = failed.search(ln)
+        if m:
+            _write(reply + ln + b"\n")
+            _werr(b"observe: stage-save failed: " + m.group(1) + b"\n")
+            sys.exit(1)
+    if not hits or not written.search(hits[-1]):
+        _write(reply)
+        _werr(f"observe: stage-save: no written line in Bots.log after {timeout_s}s\n".encode())
+        sys.exit(1)
+    return reply, hits[-1]
+
+
+def _stage_save_copy(target, name, done):
+    reply, done = done
+    src = Path(target.logfile).parent / "stage" / "saved" / name
+    if not src.is_file():
+        _write(reply + done + b"\n")
+        _werr(f"observe: stage-save: Bots.log reports the file written but {src} is not there\n".encode())
+        sys.exit(1)
+    dest_dir = _stage_saves_dir(target)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.datetime.now(datetime.timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    dest = dest_dir / f"{stamp}-{name}"
+    shutil.copyfile(src, dest)
+    shutil.copyfile(src, dest_dir / f"latest-{name}")
+    slice_hint = "<slice>" if target.live else target.name
+    _write(reply + done + b"\n" + f"saved: {dest}\nnext: ./stack.sh stage {slice_hint} {dest}\n".encode())
+
+
+def _stage_header_chars(path):
+    """The character lines in a saved file's header comment (its leading `#` lines)."""
+    found = []
+    try:
+        with open(path, "rb") as f:
+            for raw in f:
+                if not raw.startswith(b"#"):
+                    break
+                text = raw.decode("utf-8", "replace").lstrip("# ").rstrip()
+                if re.search(r"guid", text, re.I):
+                    found.append(text)
+    except OSError:
+        pass
+    return "; ".join(found) if found else "-"
+
+
+def op_stage_saves(target):
+    d = _stage_saves_dir(target)
+    files = [p for p in d.iterdir() if p.is_file() and not p.name.startswith("latest-")] if d.is_dir() else []
+    if not files:
+        print(f"no stage saves for {target.name} in {d}")
+        return
+    for p in sorted(files, key=lambda p: p.name, reverse=True):
+        st = p.stat()
+        when = datetime.datetime.fromtimestamp(st.st_mtime, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        print(f"{when}  {p.name}  {st.st_size}  {_stage_header_chars(p)}")
+
+
 def resolve_target(target):
     if target == "live":
         return Target("live", "wowmidnight", "logs/worldserver/Server.log", True)
@@ -1684,8 +1854,8 @@ def resolve_target(target):
 def cli(ctx, target):
     """observe - look at a running stack (a slice or the live one).
 
-    `console`, `exec` and `wth` are the only mutating ops; `db`, `logs`, `snapshot`, `pool`, `health`,
-    `ready`, `wait` and `check` are read-only.
+    `console`, `exec`, `wth` and `stage-save` are the only mutating ops; `db`, `logs`, `snapshot`, `pool`,
+    `health`, `ready`, `wait`, `check` and `stage-saves` are read-only.
     """
     ctx.obj = resolve_target(target)
 
@@ -1709,7 +1879,46 @@ def console(target, wait, max_bytes, max_lines, line):
     op_console(target.prefix, line, wait, max_bytes, max_lines)
 
 
-@cli.command(name="exec", context_settings={"ignore_unknown_options": True})
+@cli.command(name="stage-save", context_settings={"ignore_unknown_options": True})
+@click.option("--as", "names", default=None, help="comma-separated new bot names, one per character")
+@click.option("--wait", type=click.IntRange(1, 300), default=30, show_default=True,
+              help="bound the remote-console exchange this many seconds")
+@click.option("--timeout", "timeout_s", type=click.IntRange(1, 600), default=60, show_default=True,
+              help="wait this many seconds for the written line in Bots.log")
+@click.argument("file")
+@click.argument("chars")
+@click.pass_obj
+def stage_save(target, names, wait, timeout_s, file, chars):
+    """Save characters as a stage file: `stage-save <file> <char>[,<char>...] [--as <Name>[,...]]`.
+
+    Sends `bots stage save` through the console path (the reply must say `started`), waits for the
+    `Stage save '<file>':` written line in Bots.log (a `failed:` line exits 1), then copies the file from the target's
+    logs folder to $RUNTIME_ROOT/stage-saves/<target>/<UTC stamp>-<file> (outside git: it can hold player
+    data) and refreshes latest-<file> beside it. Prints the path and the `./stack.sh stage` command.
+    Exit 1 when the reply has no `Stage save '<file>':` line (the reply is printed).
+    """
+    install_stop_handlers()
+    op_stage_save(target, file, chars, names, wait, timeout_s)
+
+
+@cli.command()
+@click.option("--log", default="Server.log", show_default=True,
+              help="a file under the target's logs/worldserver/ (e.g. Bots.log)")
+@click.argument("cursor", type=click.Path())
+@click.pass_obj
+def mark(target, log, cursor):
+    """Write the log's current byte size to CURSOR (and its inode to CURSOR.ino); `wait --cursor` reads from there."""
+    op_mark(target, log, cursor)
+
+
+@cli.command(name="stage-saves")
+@click.pass_obj
+def stage_saves(target):
+    """List the target's saved stage files, newest first: time, file, size, characters in the header."""
+    op_stage_saves(target)
+
+
+@cli.command(name="exec",context_settings={"ignore_unknown_options": True})
 @click.option("--timeout", type=click.IntRange(1, 600), default=30, show_default=True)
 @click.option("--max-bytes", type=click.IntRange(1, 1048576), default=65536, show_default=True)
 @click.option("--max-lines", type=click.IntRange(1), default=500, show_default=True)
@@ -1868,10 +2077,12 @@ def ready(target, wait, marker):
               help="succeed once this many matching lines have been seen")
 @click.option("--log", default="Server.log", show_default=True,
               help="a file under the target's logs/worldserver/ (e.g. Bots.log)")
-@click.option("--from", "start_from", type=click.Choice(["file", "boot", "now"]), default="file",
-              show_default=True,
-              help="count from the file start, this boot (Server.log: its last marker; another log: its rotated "
-                   "copies since the boot too), or only new lines")
+@click.option("--from", "start_from", type=click.Choice(["file", "boot", "now"]), default=None,
+              help="count from the file start (default), this boot (Server.log: its last marker; another log: its "
+                   "rotated copies since the boot too), or only new lines")
+@click.option("--cursor", "cursor", type=click.Path(), default=None,
+              help="count only lines after the offset `observe <target> mark` wrote to this file (a roll since the "
+                   "mark reads the rotated copy's bytes after it, then the new file); excludes --from")
 @click.option("--timeout", "timeout_s", type=click.IntRange(1, 3000), default=300, show_default=True,
               help="seconds; give the Bash tool a larger timeout, or run it in the background")
 @click.option("--interval", type=click.FloatRange(0.2, 60), default=3, show_default=True)
@@ -1880,8 +2091,8 @@ def ready(target, wait, marker):
 @click.option("--watch/--no-watch", default=True, show_default=True,
               help="exit 3 when the worldserver container stops or restarts")
 @click.pass_obj
-def wait(target, grep, for_s, db_sql, online, console_line, count, log, start_from, timeout_s, interval,
-         lines, watch):
+def wait(target, grep, for_s, db_sql, online, console_line, count, log, start_from, cursor, timeout_s,
+         interval, lines, watch):
     """Block until a condition holds; exit 0 held, 1 timeout, 3 server died.
 
     The one wait loop for slices (items 447, 548): no `sleep`, `until`/`while` loop or never-matching
@@ -1890,6 +2101,10 @@ def wait(target, grep, for_s, db_sql, online, console_line, count, log, start_fr
     (the Server.log tail on exit 3).
     """
     install_stop_handlers()
+    if cursor is not None and start_from is not None:
+        die("--cursor and --from exclude each other")
+    if cursor is not None and not os.path.isfile(cursor):
+        die(f"--cursor {cursor}: no such file (write it with `observe {target.name} mark --log {log} {cursor}`)")
     given = [n for n, v in (("--for", for_s), ("--db", db_sql), ("--online", online),
                             ("--console", console_line)) if v is not None]
     if len(given) > 1:
@@ -1912,7 +2127,9 @@ def wait(target, grep, for_s, db_sql, online, console_line, count, log, start_fr
     elif console_line is not None:
         op_wait_poll(target, "console", console_line, grep, timeout_s, interval, watch)
     else:
-        op_wait(target, grep, count, log, start_from, timeout_s, interval, lines, watch)
+        if cursor is not None and not (for_s is None and db_sql is None and online is None and console_line is None):
+            die("--cursor applies to a --grep log wait only")
+        op_wait(target, grep, count, log, start_from or "file", timeout_s, interval, lines, watch, cursor=cursor)
 
 
 @cli.command(context_settings={"ignore_unknown_options": True})

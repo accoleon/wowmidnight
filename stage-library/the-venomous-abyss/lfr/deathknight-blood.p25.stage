@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Death Knight Blood, tier p25
+# sample: n 48 characters, item level p25 307.75 / p50 326.5 / p90 331
+# chosen: item level 308, report ARagcpJ2N4XWwhL1 fight 12
+# one real logged character's whole loadout; no player name is in this file
+
+template deathknight_blood_p25
+  spec Blood
+  talents CoPAAAAAAAAAAAAAAAAAAAAAAwYWGzwMmZmhZzMz0MLzMzMmxAAAAAmZmZmZmZYGjBAjZmZGAAADMwMW0YZDw2A2AMjZAAAzMgxA
+  gear
+    head=,id=271474,bonus_id=13696/13692/13698/12846,enchant_id=7959
+    neck=,id=268265,bonus_id=6652/13668/13332/13987/12838
+    shoulder=,id=271472,bonus_id=13694/13697/12846,enchant_id=8029
+    back=,id=272225,bonus_id=12841/6652/13662
+    chest=,id=271477,bonus_id=6652/12841/13690/13698/1558,enchant_id=7956
+    wrist=,id=272262,bonus_id=12842/13696/13662
+    hands=,id=271475,bonus_id=6652/13691/13697/12846,enchant_id=8727
+    waist=,id=272261,bonus_id=12841/6652/13696/13662
+    legs=,id=271473,bonus_id=6652/13708/13332/13693/13698/12838
+    feet=,id=271476,bonus_id=12842/1561
+    finger1=,id=281029,bonus_id=6652/13668/13332/12838,enchant_id=7995
+    finger2=,id=272147,bonus_id=12841/6652/13668,enchant_id=7995
+    trinket1=,id=270173,bonus_id=6652/13332/12830
+    trinket2=,id=270175,bonus_id=42/13332/12838
+    main_hand=,id=268213,bonus_id=6652/13332/12838,enchant_id=6241

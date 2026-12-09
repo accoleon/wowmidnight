@@ -50,6 +50,10 @@ Behaviour that is not obvious from the table:
 
 ### Stage named bots (a slice party)
 
+A test's named set is staged from a stage file (the `wow-bot-staging` skill). Its bots are pool mode
+`staged`, outside the pool's slots, and its `party`/`raid` block forms the group. The roster recipe below
+is for a set of the pool's own existing bots.
+
 The pool keeps the first `TargetOnline() = min(Bot.AutoLogin.Max, enabled roster rows)` **enabled** roster
 bots online **in guid order** (`BotPoolMgr` reconcile every 5 s, roster re-read every 30 s); `Max = 0` means
 no cap, and `Min = 0` with `Max = 0` turns the pool off. `.bots login <name>` only sets `enabled = 1`, so a bot

@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Warlock Demonology, tier p25
+# sample: n 73 characters, item level p25 313 / p50 327 / p90 334
+# chosen: item level 313, report FVBnD97XK1cm83Ng fight 63
+# one real logged character's whole loadout; no player name is in this file
+
+template warlock_demonology_p25
+  spec Demonology
+  talents CoQAAAAAAAAAAAAAAAAAAAAAAwMmZGNbMMzMzsMAAAAAAAgxMGWgB2GWohFjZGLzyMzMmBAmZMzMmZAmZGzMAAAjZmZMMsMjBMA
+  gear
+    head=,id=271546,bonus_id=6652/13846/13333/13696/13692/13698/12838,enchant_id=8015
+    neck=,id=273781,bonus_id=13440/6652/13668/12699/12846,gem_id=240906
+    shoulder=,id=271544,bonus_id=13334/6652/13694/13697/12846,enchant_id=8001
+    back=,id=272225,bonus_id=12834/6652/13662
+    chest=,id=271549,bonus_id=12851/6652/13690/13698/1577,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=277788,bonus_id=6652/13696/13662/12828
+    hands=,id=272233,bonus_id=12833/6652/11215/13662
+    waist=,id=251222,bonus_id=13440/6652/13696/13662/12699/12838
+    legs=,id=271545,bonus_id=6652/13693/13698/12838,enchant_id=7935
+    feet=,id=272232,bonus_id=6652/13662/12846,enchant_id=7963
+    finger1=,id=252258,bonus_id=12835/6652/13668/12699/11215,enchant_id=7995,gem_id=240906
+    finger2=,id=272148,bonus_id=6652/13668/12846,enchant_id=7995,gem_id=240906
+    trinket1=,id=274493,bonus_id=40/12846
+    trinket2=,id=273794,bonus_id=13440/6652/12699/12846
+    main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/12693/8960/8790/13836,enchant_id=8039

@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Monk Brewmaster, tier p50
+# sample: n 17 characters, item level p25 321 / p50 325 / p90 329
+# chosen: item level 325, report GrzwBAgxbRmPXLMC fight 34
+# one real logged character's whole loadout; no player name is in this file
+
+template monk_brewmaster_p50
+  spec Brewmaster
+  talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAwMLbGDGz2M2YmZMAAAAAAALLgYmBmhxGjxMzMjZ2YmxMbDLbzy2sNMLAAwGAAAY2mlmZmZjhFAmZYaMAAgB
+  gear
+    head=,id=271519,bonus_id=6652/13696/13692/13698/12854,enchant_id=8017
+    neck=,id=251142,bonus_id=6652/13668/12851,gem_id=240967
+    shoulder=,id=271517,bonus_id=6652/13694/13697/12850,enchant_id=8031
+    back=,id=275524,bonus_id=6652/13662/12846
+    chest=,id=271522,bonus_id=13690/13440/6652/13698/12850,enchant_id=7987
+    wrist=,id=271515,bonus_id=6652/12849/13696/13440/1571
+    hands=,id=271520,bonus_id=6652/13691/13697/12846,enchant_id=8727
+    waist=,id=272245,bonus_id=6652/13696/13662/12838
+    legs=,id=271518,bonus_id=12850/6652/13693/13698/1574,enchant_id=8159
+    feet=,id=272240,bonus_id=6652/13662/12846,enchant_id=7963
+    finger1=,id=272148,bonus_id=13668/12854,enchant_id=7997,gem_id=240910
+    finger2=,id=281029,bonus_id=6652/13668/13334/12850,enchant_id=7997,gem_id=240914
+    trinket1=,id=274493,bonus_id=6652/12846
+    trinket2=,id=250244,bonus_id=6652/12854
+    main_hand=,id=272272,bonus_id=12856,enchant_id=8689

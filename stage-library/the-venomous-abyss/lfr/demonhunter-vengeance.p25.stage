@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Demon Hunter Vengeance, tier p25
+# sample: n 10 characters, item level p25 300.75 / p50 323.5 / p90 328.2
+# chosen: item level 294, report hr1HWRCGzJNKMgv2 fight 1
+# one real logged character's whole loadout; no player name is in this file
+
+template demonhunter_vengeance_p25
+  spec Vengeance
+  talents CUkAAAAAAAAAAAAAAAAAAAAAAAAMjZmZmxMmMmBziZMjxMjZYGzMzYYmZmx2YmtxwAAAAAAAAgZGbAAAAYgZmZmZptZmZAwMAAAAG
+  gear
+    head=,id=256996,bonus_id=6652/13696/13662/12830
+    neck=,id=268291,bonus_id=6652/13668/13334/13787,gem_id=240983
+    shoulder=,id=276022,bonus_id=6652/13662/11311/12830,enchant_id=8001
+    back=,id=259359,bonus_id=6652/13662/12830
+    chest=,id=256983,bonus_id=6652/13662/12830
+    wrist=,id=276002,bonus_id=6652/13696/13663/11311/12822
+    hands=,id=276178,bonus_id=6652/13662/11311/12830
+    waist=,id=277781,bonus_id=42/13696/13662/12830
+    legs=,id=257004,bonus_id=6652/13662/12830,enchant_id=7938
+    feet=,id=276006,bonus_id=6652/13662/11311/12830,enchant_id=7963
+    finger1=,id=276171,bonus_id=6652/13668/11311/12830,enchant_id=7967,gem_id=240900
+    finger2=,id=281029,bonus_id=6652/13668/13332/11215/12830,enchant_id=7967,gem_id=240898
+    trinket1=,id=281215,bonus_id=6652/13332/11215/12830
+    trinket2=,id=270167,bonus_id=6652/13333/11215/12834
+    main_hand=,id=268201,bonus_id=6652/13333/11215/12837,enchant_id=8689
+    off_hand=,id=276166,bonus_id=6652/11311/12830,enchant_id=8689

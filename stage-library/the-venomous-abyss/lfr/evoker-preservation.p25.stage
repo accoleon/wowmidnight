@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Evoker Preservation, tier p25
+# sample: n 28 characters, item level p25 292.5 / p50 304 / p90 330
+# chosen: item level 293, report 9NQ1gtkdMpTaby74 fight 2
+# one real logged character's whole loadout; no player name is in this file
+
+template evoker_preservation_p25
+  spec Preservation
+  talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYGzmhZmZbAAAMjZMwYGZmZAAAAmZmJzYm5BmlZmBAzYGYBsAmhJwmhNDzAMzMGA
+  gear
+    head=,id=193765,bonus_id=12834/42/13696/13662/12699/11215
+    neck=,id=273781,bonus_id=12833/13439/6652/13668/12699
+    shoulder=,id=251184,bonus_id=12833/13439/6652/13662/12699
+    back=,id=251190,bonus_id=12833/13439/6652/13662/12699
+    chest=,id=251233,bonus_id=12833/13439/6652/13662/12699
+    wrist=,id=272254,bonus_id=12841/6652/13696/13662
+    hands=,id=193752,bonus_id=12833/13439/6652/13662/12699
+    waist=,id=277773,bonus_id=6652/13696/13662/12830
+    legs=,id=277775,bonus_id=6652/13662/12835
+    feet=,id=151320,bonus_id=12801/13440/6652/13577/12699,enchant_id=7993
+    finger1=,id=162544,bonus_id=12843/13440/6652/13668/12699,enchant_id=8025,gem_id=240892
+    finger2=,id=240949,bonus_id=12214/13667/12497/12066/8793/13622,enchant_id=7994,gem_id=240983
+    trinket1=,id=264507,bonus_id=12830
+    trinket2=,id=250259,bonus_id=12833/13439/6652/12699
+    main_hand=,id=251111,bonus_id=13440/6652/12701/13654,enchant_id=8039
+    off_hand=,id=245769,bonus_id=12214/13667/12497/12066/12693/8960/8793/13622

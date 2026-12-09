@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Priest Holy, tier p25
+# sample: n 114 characters, item level p25 286.25 / p50 313.5 / p90 329
+# chosen: item level 286, report fAmzGaD8JyBcv7Yq fight 3
+# one real logged character's whole loadout; no player name is in this file
+
+template priest_holy_p25
+  spec Holy
+  talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAgZmxsMMjZGDzwYZmZmBAAAwMmlZGzMzMgZGDYmCgZWwQYMbDwYgFzMzCAzYmxYwMAzMzAD
+  gear
+    head=,id=271555,bonus_id=6652/13846/12833/13332/13696/13692/13698/1545,enchant_id=7989
+    neck=,id=273781,bonus_id=13438/6652/13668/12699/12829,gem_id=240983
+    shoulder=,id=271553,bonus_id=12834/13333/13694/6652/13697,enchant_id=7973
+    back=,id=268253,bonus_id=6652/13662/13332/12828
+    chest=,id=271558,bonus_id=12835/13333/13690/6652/13698,enchant_id=8013
+    wrist=,id=268228,bonus_id=6652/13695/13662/13332/12830,gem_id=240866
+    hands=,id=271556,bonus_id=13332/13691/6652/13697/12834
+    waist=,id=268257,bonus_id=6652/13696/13662/13332/12827
+    legs=,id=271554,bonus_id=13693/12828/13438/6652/13698,enchant_id=7937
+    feet=,id=251137,bonus_id=12828/13438/6652/13662/12699,enchant_id=8019
+    finger1=,id=133211,bonus_id=6652/8811/7756/13668/12821,enchant_id=7995,gem_id=169220
+    finger2=,id=144129,bonus_id=6652/8812/7756/13668/12821,enchant_id=7995,gem_id=153715
+    trinket1=,id=250255,bonus_id=13438/6652/12698/12822
+    trinket2=,id=270556,bonus_id=13650/13657
+    main_hand=,id=158369,bonus_id=13438/6652/12700/12822
+    off_hand=,id=273779,bonus_id=13438/6652/12698/12822

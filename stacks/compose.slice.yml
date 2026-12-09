@@ -23,7 +23,7 @@
 #     slice stack is slice verification, not fleet load
 #
 # INTERPOLATED FROM THE PER-STACK .env: STACK_NAME, STACK_DIR, LOGS_DIR,
-# CONFIGS_DIR, DEPLOY_DIR, DATA_DIR (default ./data), DB_BUFFER_POOL.
+# CONFIGS_DIR, STAGE_DIR, DEPLOY_DIR, DATA_DIR (default ./data), DB_BUFFER_POOL.
 
 services:
   db:
@@ -125,6 +125,9 @@ services:
       - ./tdb/TDB_full_world_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_world_1210.26091_2026_09_09.sql:ro
       - ./tdb/TDB_full_hotfixes_1210.26091_2026_09_09.sql:/home/circleci/TDB_full_hotfixes_1210.26091_2026_09_09.sql:ro
       - ${LOGS_DIR}/worldserver:/logs
+      # The stage files `.bots stage <file>` reads (Bot.Stage.Dir, default /stage); stack.sh creates
+      # the directory (ensure_stage_dir) so the bind source always exists.
+      - ${STAGE_DIR}:/stage:ro
     # `docker exec -it wow-<name>-worldserver bash` for the binary, the pty
     # console is `stack.sh console <name>`.
 

@@ -1,0 +1,1109 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.1,<9"]
+# ///
+"""stage-library - stage files from Warcraft Logs.
+
+A stage file is what the worldserver's `.bots stage` runs to create and gear bots (the grammar is the
+wow-bot-staging skill's). This tool writes them from logged fights:
+
+  from-report CODE --fight ID   one logged fight -> a stage file: a bot per player (generated name, race,
+                                class, spec, level, talent export string, every gear slot) and a raid or
+                                party block.
+  build --zone ID               the committed library stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage:
+                                per spec and tier (p25, p50, p90 of the spec's item levels, top parse) the whole
+                                loadout of one real logged character, as a template.
+  readme                        regenerate stage-library/README.md (the coverage table) from the files.
+
+Source: Warcraft Logs API v2 through the shared client tools/lib/wcl.py (credentials WCL_ID / WCL_SECRET in
+~/.config/wcl.env, never printed), every response cached under $RUNTIME_ROOT/cache/warcraftlogs keyed by the
+sha256 of the query text, so a command resumes from the cache and prints the points it spent. Client data
+(specializations, races, the talent trees) is read from the DB2 files through dev-tools/wowdb2.
+
+The talent export string is the inverse of the worldserver's decoder (BotTalentMgr.cpp DecodeExportString):
+`encode_export` here and `decode_export`, its Python port, round-trip.
+
+No player name is written to a file: bot names are generated, headers carry item levels only.
+"""
+
+import gzip
+import hashlib
+import json
+import math
+import os
+import re
+import sys
+import time
+from collections import defaultdict
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import wcl as _wcl  # noqa: E402  (the shared Warcraft Logs client)
+
+
+def main_checkout():
+    """The main checkout: a linked worktree lives under <main>/.claude/worktrees/."""
+    parts = ROOT.parts
+    if ".claude" in parts and "worktrees" in parts:
+        return Path(*parts[: parts.index(".claude")])
+    return ROOT
+
+
+MAIN = main_checkout()
+SHARED = ROOT if (ROOT / "data").exists() else MAIN  # the tree that has data/ (dbc)
+DB2_DIR = SHARED / "data" / "dbc" / "enUS"
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or MAIN.parent / "wowmidnight-runtime")
+WCL_CACHE = RUNTIME_ROOT / "cache" / "warcraftlogs"
+LIBRARY = ROOT / "stage-library"
+
+MAX_LEVEL = 90  # the content's maximum level (Midnight)
+TIERS = ("p25", "p50", "p90", "top")
+TIER_PERCENT = {"p25": 25, "p50": 50, "p90": 90}
+# Warcraft Logs fight.difficulty -> (name, slug)
+DIFFICULTIES = {1: ("Raid Finder", "lfr"), 3: ("Normal", "normal"), 4: ("Heroic", "heroic"), 5: ("Mythic", "mythic")}
+RAID_BOT_LIMIT = 40
+MIN_GEAR_SLOTS = 10  # a loadout with fewer equipped slots is a partial log row, not a character
+
+
+class StageError(Exception):
+    """A known failure: printed as `stage-library: <reason>`, exit 2."""
+
+
+class BudgetExhausted(StageError):
+    """The hourly Warcraft Logs points are spent; the cache keeps everything fetched, so a rerun resumes."""
+
+
+def pct(values, q):
+    """Linear-interpolated percentile (numpy's default), None for no values."""
+    v = sorted(values)
+    if not v:
+        return None
+    k = (len(v) - 1) * q / 100.0
+    lo, hi = math.floor(k), math.ceil(k)
+    return v[lo] + (v[hi] - v[lo]) * (k - lo)
+
+
+def num(x):
+    """A number as the header prints it: no trailing .0."""
+    return ("%g" % x) if isinstance(x, float) else str(x)
+
+
+def word(s):
+    """The grammar's word for a DB2 name: spaces, hyphens, underscores and apostrophes removed."""
+    return re.sub(r"[ \-_']", "", str(s))
+
+
+def sha_int(*parts):
+    return int.from_bytes(hashlib.sha256("|".join(str(p) for p in parts).encode()).digest()[:8], "big")
+
+
+# ---------------------------------------------------------------------------
+# Client data (DB2)
+# ---------------------------------------------------------------------------
+
+def open_db2(dbc):
+    sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+    from wowdb2 import open_table  # noqa: E402
+
+    def table(name):
+        return open_table(name, directory=str(dbc))
+
+    return table
+
+
+class Specs:
+    """ChrSpecialization / ChrClasses / ChrRaces: the names the stage file's header words use."""
+
+    def __init__(self, dbc=DB2_DIR):
+        table = open_db2(dbc)
+        self.class_name = {r.id: r.get("Name") for r in table("ChrClasses").records}
+        self.spec = {}   # spec id -> {class_id, name, role}
+        for r in table("ChrSpecialization").records:
+            if r.get("ClassID") and r.get("OrderIndex") < 4:
+                self.spec[r.id] = {"class_id": r.get("ClassID"), "name": r.get("Name"), "role": r.get("Role")}
+        races = table("ChrRaces").records
+        self.race_name = {r.id: r.get("Name") for r in races}
+        self.race_playable = {r.id: r.get("PlayableRaceBit") >= 0 and r.get("Alliance") in (0, 1) for r in races}
+        self.race_faction = {r.id: r.get("Alliance") for r in races}   # 0 Alliance, 1 Horde
+        self.race_bit = {r.id: r.get("PlayableRaceBit") for r in races}
+        self.race_class_mask = self._class_race_masks(table)
+
+    def _class_race_masks(self, table):
+        """{class id: race mask} from the class skill lines (category 7) whose SkillRaceClassInfo restricts races."""
+        lines = {r.id for r in table("SkillLine").records if r.get("CategoryID") == 7}
+        out = {}
+        for r in table("SkillRaceClassInfo").records:
+            if r.parent_id in lines and r.get("RaceMask1") != -1:
+                for c in range(1, 14):
+                    if r.get("ClassMask") & (1 << (c - 1)):
+                        out[c] = r.get("RaceMask1") & 0xFFFFFFFF
+        return out
+
+    def class_word(self, spec_id):
+        return word(self.class_name[self.spec[spec_id]["class_id"]])
+
+    def spec_word(self, spec_id):
+        return word(self.spec[spec_id]["name"])
+
+    def allowed(self, class_id, race_id):
+        """The race is playable, of the faction's side, and not excluded by the class skill line's race mask."""
+        if not self.race_playable.get(race_id):
+            return False
+        mask = self.race_class_mask.get(class_id)
+        return mask is None or bool(mask & (1 << self.race_bit[race_id]))
+
+
+# Race ids (ChrRaces) valid for a class, per faction, in the game's own class/race rules. ChrRaces.db2 lists
+# the playable races and the druid skill line lists its races, but no client file lists the other class/race
+# combinations (the server reads them from playercreateinfo), so the table keeps to combinations that exist in
+# every game version; `race_for` checks each against ChrRaces and the druid race mask.
+CLASS_RACES = {
+    "alliance": {
+        1: (1, 3), 2: (1, 3, 11), 3: (3, 4), 4: (1, 4, 7), 5: (1, 3, 4, 11), 6: (1, 3, 4), 7: (3, 11),
+        8: (1, 7, 11), 9: (1, 7), 10: (1, 3, 4, 7, 11), 11: (4, 22), 12: (4,), 13: (52,),
+    },
+    "horde": {
+        1: (2, 5, 6, 8, 10), 2: (6, 10), 3: (2, 6, 8, 10), 4: (2, 5, 8, 10), 5: (5, 6, 8, 10), 6: (2, 5, 6, 8, 10),
+        7: (2, 6, 8), 8: (5, 8, 10), 9: (2, 5, 10), 10: (2, 5, 6, 8, 10), 11: (6, 8), 12: (10,), 13: (70,),
+    },
+}
+
+
+def faction_for(code, fight):
+    return ("alliance", "horde")[sha_int("faction", code, fight) % 2]
+
+
+def race_for(specs, faction, class_id, code, fight, index):
+    """(race word, 'male'|'female') for bot `index`: deterministic per report, fight and index, from the
+    races the class allows in the file's faction."""
+    races = [r for r in CLASS_RACES[faction][class_id] if specs.allowed(class_id, r)]
+    if not races:
+        raise StageError("no race for class %d in %s" % (class_id, faction))
+    h = sha_int("race", code, fight, index)
+    return word(specs.race_name[races[h % len(races)]]), ("male", "female")[(h >> 20) & 1]
+
+
+# ---------------------------------------------------------------------------
+# Names
+# ---------------------------------------------------------------------------
+
+_ONSET = ["b", "d", "f", "g", "h", "k", "l", "m", "n", "r", "s", "t", "v", "z", "br", "dr", "kr", "th", "sh", "tr",
+          "gl", "fl", "ch", "vl"]
+_NUCLEUS = ["a", "e", "i", "o", "u", "ae", "ia", "ou", "ei", "ar", "or", "el"]
+_CODA = ["", "", "n", "r", "s", "l", "th", "x", "m", "k"]
+
+
+def gen_name(seed, used, avoid=()):
+    """A letters-only name of 2-12 characters from a hash of `seed`, not in `used` and not any `avoid` name
+    (compared case-insensitively). A collision derives the next candidate from the same seed."""
+    banned = {a.lower() for a in avoid}
+    for attempt in range(1000):
+        h = hashlib.sha256(("%s|%d" % (seed, attempt)).encode()).digest()
+        syllables = 2 + h[0] % 2
+        parts = []
+        for i in range(syllables):
+            parts.append(_ONSET[h[1 + 3 * i] % len(_ONSET)] + _NUCLEUS[h[2 + 3 * i] % len(_NUCLEUS)])
+        parts.append(_CODA[h[12] % len(_CODA)])
+        name = "".join(parts)[:12].capitalize()
+        if 2 <= len(name) <= 12 and name.isalpha() and name.lower() not in banned and name not in used:
+            used.add(name)
+            return name
+    raise StageError("no free generated name for %s" % seed)
+
+
+# ---------------------------------------------------------------------------
+# Gear
+# ---------------------------------------------------------------------------
+
+# Warcraft Logs combatantInfo gear[].slot -> SimulationCraft slot name. The list is the 18 equipment slots in
+# the order the logs write them (0 head ... 16 off hand, 17 tabard).
+WCL_SLOT = {0: "head", 1: "neck", 2: "shoulder", 3: "shirt", 4: "chest", 5: "waist", 6: "legs", 7: "feet",
+            8: "wrist", 9: "hands", 10: "finger1", 11: "finger2", 12: "trinket1", 13: "trinket2", 14: "back",
+            15: "main_hand", 16: "off_hand", 17: "tabard"}
+# The grammar's slot order in a gear block.
+SLOT_ORDER = ["head", "neck", "shoulder", "back", "chest", "shirt", "tabard", "wrist", "hands", "waist", "legs",
+              "feet", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand"]
+
+
+def gear_lines(gear):
+    """SimulationCraft slot lines `<slot>=,id=N,bonus_id=a/b,enchant_id=N,gem_id=a/b` for every equipped slot
+    of a combatantInfo gear[], in the grammar's slot order. An empty slot (id 0) writes no line, and neither does
+    the tabard: it has no stats, and most tabards need the logged player's faction, race or reputation rank."""
+    by_slot = {}
+    for g in gear:
+        slot = WCL_SLOT.get(g.get("slot"))
+        if slot == "tabard":
+            continue
+        if slot is None or not g.get("id"):
+            continue
+        parts = ["%s=" % slot, "id=%d" % g["id"]]
+        if g.get("bonusIDs"):
+            parts.append("bonus_id=" + "/".join(str(b) for b in g["bonusIDs"]))
+        if g.get("permanentEnchant"):
+            parts.append("enchant_id=%d" % g["permanentEnchant"])
+        gems = [x["id"] if isinstance(x, dict) else x for x in g.get("gems") or []]
+        gems = [x for x in gems if x]
+        if gems:
+            parts.append("gem_id=" + "/".join(str(x) for x in gems))
+        by_slot[slot] = ",".join(parts)
+    return [by_slot[s] for s in SLOT_ORDER if s in by_slot]
+
+
+def equipped_count(gear):
+    return sum(1 for g in gear if g.get("id") and g.get("slot") in WCL_SLOT)
+
+
+# ---------------------------------------------------------------------------
+# Talent export strings (the inverse of BotTalentMgr.cpp DecodeExportString)
+# ---------------------------------------------------------------------------
+
+ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+EXPORT_VERSION = 2
+TYPE_TIERED, TYPE_SELECTION, TYPE_SUBTREE_SELECTION = 1, 2, 3
+COND_AVAILABLE, COND_VISIBLE, COND_GRANTED = 0, 1, 2
+COND_IS_SUFFICIENT = 0x4
+
+
+class TalentError(StageError):
+    pass
+
+
+class BitWriter:
+    """Base64 characters of 6 bits, filled least-significant bit first; a multi-bit field is little-endian."""
+
+    def __init__(self):
+        self.bits = []
+
+    def write(self, value, width):
+        for i in range(width):
+            self.bits.append((value >> i) & 1)
+
+    def text(self):
+        bits = self.bits + [0] * (-len(self.bits) % 6)
+        return "".join(ALPHABET[sum(b << j for j, b in enumerate(bits[i:i + 6]))] for i in range(0, len(bits), 6))
+
+
+class BitReader:
+    def __init__(self, text):
+        self.values = []
+        self.invalid = False
+        for c in text:
+            v = ALPHABET.find(c)
+            if v < 0:
+                self.invalid = True
+                return
+            self.values.append(v)
+        self.pos = 0
+        self.overrun = False
+
+    def read(self, width):
+        value = 0
+        for i in range(width):
+            index = self.pos // 6
+            if index >= len(self.values):
+                self.overrun = True
+                return 0
+            value |= ((self.values[index] >> (self.pos % 6)) & 1) << i
+            self.pos += 1
+        return value
+
+    def bits_left(self):
+        return max(0, len(self.values) * 6 - self.pos)
+
+
+class Talents:
+    """The class talent trees from DB2 (TraitTreeLoadout via the class skill lines, TraitNode,
+    TraitNodeXTraitNodeEntry, TraitNodeEntry and the grant conditions)."""
+
+    def __init__(self, dbc=DB2_DIR):
+        table = open_db2(dbc)
+        self.specs = {r.id: r.get("ClassID") for r in table("ChrSpecialization").records if r.get("ClassID")}
+        lines = {r.id for r in table("SkillLine").records if r.get("CategoryID") == 7}
+        line_trees = defaultdict(set)
+        for r in table("SkillLineXTraitTree").records:
+            line_trees[r.parent_id].add(r.get("TraitTreeID"))
+        self.class_tree = {}
+        for r in table("SkillRaceClassInfo").records:
+            if r.parent_id in lines:
+                for c in range(1, 14):
+                    if r.get("ClassMask") & (1 << (c - 1)):
+                        self.class_tree.setdefault(c, set()).update(line_trees[r.parent_id])
+        self.node = {}
+        self.tree_nodes = defaultdict(list)
+        for r in table("TraitNode").records:
+            self.node[r.id] = (r.get("TraitTreeID"), r.get("Type"), r.get("TraitSubTreeID"))
+            self.tree_nodes[r.get("TraitTreeID")].append(r.id)
+        for ids in self.tree_nodes.values():
+            ids.sort()
+        self.entry_max = {r.id: r.get("MaxRanks") for r in table("TraitNodeEntry").records}
+        self.entry_subtree = {r.id: r.get("TraitSubTreeID") for r in table("TraitNodeEntry").records}
+        links = defaultdict(list)
+        for r in table("TraitNodeXTraitNodeEntry").records:
+            links[r.get("TraitNodeID")].append((r.get("Index"), r.get("TraitNodeEntryID")))
+        self.node_entries = {n: sorted(v) for n, v in links.items()}
+        self._table = table
+        self._grants = {}
+        self._conds = None
+
+    def tree_for_spec(self, spec_id):
+        cls = self.specs.get(spec_id)
+        trees = self.class_tree.get(cls, set())
+        if len(trees) != 1:
+            raise TalentError("specialization %s: %d class trees" % (spec_id, len(trees)))
+        return next(iter(trees))
+
+    def _load_conds(self):
+        table = self._table
+        self._conds = {r.id: (r.get("CondType"), r.get("GrantedRanks"), r.get("SpecSetID"), r.get("Flags"))
+                       for r in table("TraitCond").records}
+        self._spec_sets = defaultdict(set)
+        for r in table("SpecSetMember").records:
+            self._spec_sets[r.parent_id].add(r.get("ChrSpecializationID"))
+        self._node_conds = defaultdict(list)
+        for r in table("TraitNodeXTraitCond").records:
+            self._node_conds[r.get("TraitNodeID")].append(r.get("TraitCondID"))
+        self._entry_conds = defaultdict(list)
+        for r in table("TraitNodeEntryXTraitCond").records:
+            self._entry_conds[r.get("TraitNodeEntryID")].append(r.get("TraitCondID"))
+        group_conds = defaultdict(list)
+        for r in table("TraitNodeGroupXTraitCond").records:
+            group_conds[r.get("TraitNodeGroupID")].append(r.get("TraitCondID"))
+        self._node_group_conds = defaultdict(list)
+        for r in table("TraitNodeGroupXTraitNode").records:
+            self._node_group_conds[r.get("TraitNodeID")].extend(group_conds.get(r.get("TraitNodeGroupID"), []))
+
+    def granted_ranks(self, spec_id):
+        """{(node, entry): ranks} the core grants a character of the spec for free: the Granted conditions
+        (TraitCond type 2) on a node, its groups or an entry whose specialization set holds the spec, on a node
+        whose Visible and Available conditions the spec meets (the core's GetGrantedTraitEntriesForConfig; the
+        quest, level, currency and rank conditions are taken as met at the maximum level)."""
+        if spec_id in self._grants:
+            return self._grants[spec_id]
+        if self._conds is None:
+            self._load_conds()
+        conds = self._conds
+
+        def passes(cid):
+            _, _, spec_set, _ = conds[cid]
+            return not spec_set or spec_id in self._spec_sets[spec_set]
+
+        def meets(node, entry, kind):
+            failed = False
+            for source in (self._node_conds[node], self._node_group_conds[node], self._entry_conds[entry]):
+                for cid in source:
+                    if conds[cid][0] != kind:
+                        continue
+                    if not passes(cid):
+                        failed = True
+                    elif conds[cid][3] & COND_IS_SUFFICIENT:
+                        return True
+            return not failed
+
+        out = defaultdict(int)
+        tree = self.tree_for_spec(spec_id)
+        for node in self.tree_nodes[tree]:
+            for _, entry in self.node_entries.get(node, []):
+                if not (meets(node, entry, COND_VISIBLE) and meets(node, entry, COND_AVAILABLE)):
+                    continue
+                for source in (self._entry_conds[entry], self._node_conds[node], self._node_group_conds[node]):
+                    for cid in source:
+                        if conds[cid][0] == COND_GRANTED and passes(cid):
+                            out[(node, entry)] += conds[cid][1]
+        grants = {k: min(v, self.entry_max.get(k[1], v)) for k, v in out.items()}
+        self._grants[spec_id] = grants
+        return grants
+
+    def purchases(self, spec_id, wcl_tree):
+        """{node: [(entry, purchased ranks)]} and the set of nodes active only by a grant, from a Warcraft Logs
+        talentTree [{id: entry, rank, nodeID}]: the logged rank minus the ranks the core grants."""
+        tree = self.tree_for_spec(spec_id)
+        grants = self.granted_ranks(spec_id)
+        ranks = defaultdict(int)
+        for t in wcl_tree:
+            if t.get("rank", 0) > 0:
+                ranks[(t["nodeID"], t["id"])] += t["rank"]
+        bought = {}
+        granted_only = set()
+        for (node, entry), rank in ranks.items():
+            if self.node.get(node, (None,))[0] != tree:
+                raise TalentError("node %d is not in the class tree %d of specialization %d" % (node, tree, spec_id))
+            if entry not in [e for _, e in self.node_entries.get(node, [])]:
+                raise TalentError("entry %d is not an entry of node %d" % (entry, node))
+            paid = rank - grants.get((node, entry), 0)
+            if paid > 0:
+                bought.setdefault(node, []).append((entry, paid))
+            else:
+                granted_only.add(node)
+        return bought, granted_only
+
+    def encode(self, spec_id, wcl_tree):
+        """The client's loadout export string for a Warcraft Logs talentTree (tree hash zero: the decoder and the
+        client's importer skip a zero hash)."""
+        tree = self.tree_for_spec(spec_id)
+        bought, granted_only = self.purchases(spec_id, wcl_tree)
+        w = BitWriter()
+        w.write(EXPORT_VERSION, 8)
+        w.write(spec_id, 16)
+        w.write(0, 128)
+        for node in self.tree_nodes[tree]:
+            if node in bought:
+                entries = self.node_entries[node]
+                node_type = self.node[node][1]
+                total = sum(p for _, p in bought[node])
+                w.write(1, 1)
+                w.write(1, 1)
+                if node_type == TYPE_TIERED:
+                    maximum = sum(self.entry_max[e] for _, e in entries)
+                    chosen = None
+                else:
+                    if len(bought[node]) != 1:
+                        raise TalentError("choice node %d holds %d entries" % (node, len(bought[node])))
+                    maximum = self.entry_max[bought[node][0][0]]
+                    chosen = [e for _, e in entries].index(bought[node][0][0])
+                partial = total != maximum
+                w.write(int(partial), 1)
+                if partial:
+                    w.write(total, 6)
+                # a node with several entries is a choice whatever its type: the index is the only way to say which
+                choice = node_type != TYPE_TIERED and (node_type != 0 or len(entries) > 1)
+                w.write(int(choice), 1)
+                if choice:
+                    w.write(chosen, 2)
+            elif node in granted_only:
+                w.write(1, 1)
+                w.write(0, 1)
+            else:
+                w.write(0, 1)
+        return w.text()
+
+    def decode(self, text, spec_id):
+        """The Python port of DecodeExportString. Returns {'ranks': [(node, entry)] one per paid rank in node
+        order, 'selected', 'purchased', 'granted', 'hero_subtree', 'bits_left', 'nodes': {node: (entry, rank)}}
+        or raises TalentError with the decoder's error text."""
+        reader = BitReader(text)
+        if reader.invalid:
+            raise TalentError("bad_character")
+        version = reader.read(8)
+        export_spec = reader.read(16)
+        for _ in range(16):
+            reader.read(8)
+        if version != EXPORT_VERSION:
+            raise TalentError("version_%d" % version)
+        if export_spec != spec_id:
+            raise TalentError("spec_%d" % export_spec)
+        tree = self.tree_for_spec(spec_id)
+        out = {"ranks": [], "selected": 0, "purchased": 0, "granted": 0, "hero_subtree": 0, "nodes": {},
+               "granted_nodes": []}
+        hero_nodes = []
+        for node in self.tree_nodes[tree]:
+            if not reader.read(1):
+                continue
+            out["selected"] += 1
+            if not reader.read(1):
+                out["granted"] += 1
+                out["granted_nodes"].append(node)
+                continue
+            out["purchased"] += 1
+            partial = reader.read(1)
+            partial_rank = reader.read(6) if partial else 0
+            choice = reader.read(1)
+            choice_index = reader.read(2) if choice else 0
+            if reader.overrun:
+                break
+            entries = self.node_entries.get(node)
+            if not entries:
+                raise TalentError("node_%d_no_entry" % node)
+            node_type = self.node[node][1]
+            if node_type == TYPE_TIERED:
+                total = sum(self.entry_max.get(e, 0) for _, e in entries)
+                want = partial_rank if partial else total
+                if want <= 0 or want > total:
+                    raise TalentError("node_%d_rank_%d" % (node, want))
+                for _, e in entries:
+                    for _ in range(self.entry_max.get(e, 0)):
+                        if want > 0:
+                            out["ranks"].append((node, e))
+                            out["nodes"][node] = (e, out["nodes"].get(node, (e, 0))[1] + 1)
+                            want -= 1
+            else:
+                if choice_index >= len(entries):
+                    raise TalentError("node_%d_choice_%d" % (node, choice_index))
+                e = entries[choice_index][1]
+                maximum = self.entry_max.get(e)
+                want = 0 if maximum is None else (partial_rank if partial else maximum)
+                if maximum is None or want <= 0 or want > maximum:
+                    raise TalentError("node_%d_rank_%d" % (node, want))
+                if node_type == TYPE_SUBTREE_SELECTION:
+                    out["hero_subtree"] = self.entry_subtree[e]
+                for _ in range(want):
+                    out["ranks"].append((node, e))
+                out["nodes"][node] = (e, want)
+            if self.node[node][2]:
+                hero_nodes.append(self.node[node][2])
+        if reader.overrun:
+            raise TalentError("truncated")
+        for sub in hero_nodes:
+            if sub != out["hero_subtree"]:
+                raise TalentError("hero_node_in_subtree_%d_selected_%d" % (sub, out["hero_subtree"]))
+        out["bits_left"] = reader.bits_left()
+        return out
+
+    def encode_ranks(self, spec_id, rows):
+        """The export string for a list of (node, entry) purchases (one per rank, bot_talent_build's rows)."""
+        wcl_tree = defaultdict(int)
+        for node, entry in rows:
+            wcl_tree[(node, entry)] += 1
+        grants = self.granted_ranks(spec_id)
+        tree = [{"nodeID": n, "id": e, "rank": r + grants.get((n, e), 0)} for (n, e), r in wcl_tree.items()]
+        return self.encode(spec_id, tree)
+
+
+# ---------------------------------------------------------------------------
+# Warcraft Logs
+# ---------------------------------------------------------------------------
+
+class Wcl(_wcl.Wcl):
+    """The shared client raising StageError, with the points it spent and an hourly budget guard."""
+
+    error = StageError
+
+    def __init__(self, *a, reserve=40, wait=False, log=None, **kw):
+        super().__init__(*a, **kw)
+        self.reserve, self.wait, self.log = reserve, wait, log or (lambda m: None)
+        self.start = None      # pointsSpentThisHour at the first live request
+        self.snap = None       # last {limitPerHour, pointsSpentThisHour, pointsResetIn}
+        self.since_snap = 0    # live requests since the snapshot
+        self.slept_resets = 0
+        self.spent_before_reset = 0
+
+    def _post(self, query):
+        if query != _wcl.RATE_SQL:
+            self._guard()
+            self.since_snap += 1
+        return super()._post(query)
+
+    def _snapshot(self):
+        self.snap = super()._post(_wcl.RATE_SQL)["rateLimitData"]
+        self.since_snap = 0
+        if self.start is None:
+            self.start = self.snap["pointsSpentThisHour"]
+        return self.snap
+
+    def _guard(self):
+        if self.snap is None:
+            self._snapshot()
+        est = self.snap["pointsSpentThisHour"] + 4 * self.since_snap
+        if self.snap["limitPerHour"] - est >= self.reserve:
+            return
+        self._snapshot()
+        while self.snap["limitPerHour"] - self.snap["pointsSpentThisHour"] < self.reserve:
+            reset = int(self.snap["pointsResetIn"]) + 5
+            if not self.wait:
+                raise BudgetExhausted("the hourly Warcraft Logs points are spent (%s of %s, resets in %d s); rerun "
+                                      "to resume from the cache, or pass --wait" % (
+                                          self.snap["pointsSpentThisHour"], self.snap["limitPerHour"], reset))
+            self.spent_before_reset += self.snap["pointsSpentThisHour"] - (self.start or 0)
+            self.log("points spent (%s of %s); waiting %d s for the hourly reset" % (
+                self.snap["pointsSpentThisHour"], self.snap["limitPerHour"], reset))
+            time.sleep(reset)
+            self.start = 0
+            self._snapshot()
+            self.start = 0
+
+    def points_used(self):
+        """Points spent by this run's live requests (0 for a fully cached run)."""
+        if self.offline or not self.live:
+            return 0
+        now = self._snapshot()
+        return self.spent_before_reset + now["pointsSpentThisHour"] - (self.start or 0)
+
+    def pace(self):
+        return _wcl.WCL_PACE
+
+
+def q_player_details(code, fight):
+    return ('{ reportData { report(code: "%s") { playerDetails(fightIDs: [%d], includeCombatantInfo: true) } } }'
+            % (code, fight))
+
+
+def q_fight(code, fight):
+    return ('{ reportData { report(code: "%s") { fights(fightIDs: [%d]) { id encounterID name difficulty kill '
+            'size } } } }' % (code, fight))
+
+
+def q_rankings(encounter, difficulty, metric="dps", page=1, cls=None, spec=None):
+    extra = ""
+    if cls:
+        extra = ', className: "%s", specName: "%s"' % (cls, spec)
+    return ("{ worldData { encounter(id: %d) { characterRankings(difficulty: %d, metric: %s%s, page: %d) } } }"
+            % (encounter, difficulty, metric, extra, page))
+
+
+Q_ZONES = "{ worldData { expansions { id zones { id name difficulties { id } encounters { id name } } } } }"
+
+
+def valid_code(code):
+    if not re.fullmatch(r"(?:a:)?[A-Za-z0-9]{8,32}", code):
+        raise StageError("not a report code: %r" % code)
+    return code
+
+
+def players_of(details):
+    """The fight's players as one list: tanks, healers, then damage dealers, each by Warcraft Logs id."""
+    pd = details["reportData"]["report"]["playerDetails"]["data"]["playerDetails"]
+    out = []
+    for role in ("tanks", "healers", "dps"):
+        for p in sorted(pd.get(role, []), key=lambda x: x.get("id", 0)):
+            p = dict(p)
+            p["_role"] = role
+            out.append(p)
+    return out
+
+
+def cinfo(p):
+    """A player's combatantInfo (the log holds an empty list for a player it has no snapshot of)."""
+    ci = p.get("combatantInfo")
+    return ci if isinstance(ci, dict) else {}
+
+
+def player_spec(p, specs):
+    ci = cinfo(p)
+    for s in ci.get("specIDs") or []:
+        if s in specs.spec:
+            return s
+    return None
+
+
+def loadout_of(p, specs, talents):
+    """{spec, ilvl, gear[], talents (export string or None, with the reason)} for one logged player, or None
+    for a row without a specialization or with fewer than MIN_GEAR_SLOTS equipped slots."""
+    ci = cinfo(p)
+    spec = player_spec(p, specs)
+    if spec is None or equipped_count(ci.get("gear") or []) < MIN_GEAR_SLOTS:
+        return None
+    text, why = None, "no talents in the log"
+    if ci.get("talentTree"):
+        try:
+            text = talents.encode(spec, ci["talentTree"])
+        except TalentError as e:
+            why = str(e)
+    return {"spec": spec, "ilvl": p.get("maxItemLevel") or p.get("minItemLevel") or 0, "gear": ci["gear"],
+            "talents": text, "talents_why": None if text else why}
+
+
+def block_lines(spec_name, loadout):
+    out = ["  spec %s" % spec_name]
+    if loadout["talents"]:
+        out.append("  talents %s" % loadout["talents"])
+    out.append("  gear")
+    out.extend("    " + line for line in gear_lines(loadout["gear"]))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# from-report
+# ---------------------------------------------------------------------------
+
+def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None):
+    code = valid_code(code)
+    info = wcl.query(q_fight(code, fight))["reportData"]["report"]["fights"]
+    if not info:
+        raise StageError("report %s has no fight %d" % (code, fight))
+    f = info[0]
+    details = wcl.query(q_player_details(code, fight))
+    players = players_of(details)
+    if not players:
+        raise StageError("fight %d of %s has no players" % (fight, code))
+    faction = faction_for(code, fight)
+    used = set()
+    bots = []
+    for i, p in enumerate(players):
+        lo = loadout_of(p, specs, talents)
+        if lo is None:
+            continue
+        spec = lo["spec"]
+        class_id = specs.spec[spec]["class_id"]
+        race, gender = race_for(specs, faction, class_id, code, fight, i)
+        name = gen_name("%s|%d|%d" % (code, fight, i), used, avoid=[p.get("name", "")])
+        bots.append({"name": name, "race": race, "gender": gender, "class": specs.class_word(spec),
+                     "spec": specs.spec_word(spec), "spec_name": specs.spec[spec]["name"], "lo": lo})
+    if not bots:
+        raise StageError("fight %d of %s: no player with a specialization and gear" % (fight, code))
+    if len(bots) > RAID_BOT_LIMIT:
+        raise StageError("%d players: a raid block holds %d" % (len(bots), RAID_BOT_LIMIT))
+    diff = DIFFICULTIES.get(f["difficulty"], ("difficulty %s" % f["difficulty"], "d%s" % f["difficulty"]))[0]
+    lines = ["# stage-library from-report: report %s, fight %d" % (code, fight),
+             "# encounter: %s (%s), difficulty: %s, %s, %d players" % (
+                 f.get("name") or "?", f.get("encounterID"), diff, "kill" if f.get("kill") else "wipe", len(bots)),
+             "# bot item level (Warcraft Logs average equipped):"]
+    for b in bots:
+        lines.append("#   %-12s %-12s %-14s %s" % (b["name"], b["class"], b["spec"], num(b["lo"]["ilvl"])))
+    missing = [b for b in bots if not b["lo"]["talents"]]
+    for b in missing:
+        lines.append("# %s: no talents line (%s)" % (b["name"], b["lo"]["talents_why"]))
+    lines.append("# bot names are generated; no player name is in this file")
+    lines.append("")
+    for b in bots:
+        lines.append("bot %s %s %s %s %s %d" % (b["name"], b["race"], b["gender"].capitalize(), b["class"],
+                                                  b["spec"], level))
+        lines.extend(block_lines(b["spec_name"], b["lo"])[1:])
+        lines.append("")
+    names = ",".join(b["name"] for b in bots)
+    lines.append(("party " if len(bots) <= 5 else "raid ") + names)
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# build
+# ---------------------------------------------------------------------------
+
+def zone_info(wcl, zone):
+    for ex in wcl.query(Q_ZONES)["worldData"]["expansions"]:
+        for z in ex["zones"]:
+            if z["id"] == zone:
+                return z
+    raise StageError("no Warcraft Logs zone %d" % zone)
+
+
+def slug(s):
+    return re.sub(r"[^a-z0-9]+", "-", str(s).lower()).strip("-")
+
+
+def collect_fights(wcl, encounters, difficulty, pages, log):
+    """{(code, fight): {start, encounter}} from the encounters' characterRankings pages (every row is one
+    character's kill, with its report code and fight id), and the encounters that have rankings."""
+    fights = {}
+    have = []
+    for enc in encounters:
+        rows = 0
+        for page in range(1, pages + 1):
+            data = wcl.query(q_rankings(enc, difficulty, "dps", page))["worldData"]["encounter"]["characterRankings"]
+            for r in data.get("rankings") or []:
+                rep = r.get("report") or {}
+                if not rep.get("code"):
+                    continue
+                key = (rep["code"], rep["fightID"])
+                rows += 1
+                if key not in fights or r["startTime"] > fights[key]["start"]:
+                    fights[key] = {"start": r["startTime"], "encounter": enc}
+            if not data.get("hasMorePages"):
+                break
+        if rows:
+            have.append(enc)
+        log("  encounter %d: %d ranking rows" % (enc, rows))
+    return fights, have
+
+
+def pick_fights(wcl, fights, new_limit, seed):
+    """Every fight whose playerDetails is cached, then up to `new_limit` more in a seeded order."""
+    keyed = sorted(fights, key=lambda k: sha_int(seed, k[0], k[1]))
+    cached = [k for k in keyed if wcl.path(q_player_details(*k)).exists()]
+    fresh = [k for k in keyed if k not in set(cached)][:new_limit]
+    return cached + fresh
+
+
+def character_key(p):
+    return (p.get("name"), p.get("server"), p.get("region"))
+
+
+def sample_characters(wcl, specs, talents, picked, fights, log, deadline=None):
+    """{character key: record} one row per character (the latest kill) with a usable loadout, plus the number
+    of fights read. A fight the budget cannot reach stops the sample (what was read is kept)."""
+    chars = {}
+    read = 0
+    for code, fight in picked:
+        try:
+            details = wcl.query(q_player_details(code, fight))
+        except BudgetExhausted:
+            log("  budget exhausted after %d fights" % read)
+            raise
+        read += 1
+        start = fights[(code, fight)]["start"]
+        for p in players_of(details):
+            lo = loadout_of(p, specs, talents)
+            if lo is None or not lo["talents"]:
+                continue
+            key = character_key(p)
+            if key not in chars or start > chars[key]["start"]:
+                chars[key] = dict(lo, start=start, code=code, fight=fight)
+    return chars, read
+
+
+def choose_tier(records, tier):
+    """The one real character whose item level is nearest the tier's percentile of the spec's item levels."""
+    target = pct([r["ilvl"] for r in records], TIER_PERCENT[tier])
+    return min(records, key=lambda r: (abs(r["ilvl"] - target), sha_int("tie", r["code"], r["fight"], r["ilvl"])))
+
+
+def top_ranked(wcl, specs, talents, spec_id, difficulty, encounter):
+    """The best-ranked character of the spec on the encounter (metric hps for healers, dps otherwise) as a
+    loadout record, or None when the spec has no ranking."""
+    s = specs.spec[spec_id]
+    metric = "hps" if s["role"] == 1 else "dps"
+    cls = specs.class_word(spec_id)
+    data = wcl.query(q_rankings(encounter, difficulty, metric, 1, cls, specs.spec_word(spec_id)))
+    rows = data["worldData"]["encounter"]["characterRankings"].get("rankings") or []
+    for r in rows:
+        rep = r.get("report") or {}
+        if not rep.get("code"):
+            continue
+        for p in players_of(wcl.query(q_player_details(rep["code"], rep["fightID"]))):
+            if p.get("name") != r.get("name"):
+                continue
+            lo = loadout_of(p, specs, talents)
+            if lo and lo["talents"] and lo["spec"] == spec_id:
+                return dict(lo, start=r["startTime"], code=rep["code"], fight=rep["fightID"])
+    return None
+
+
+def template_text(zone_name, diff_name, specs, spec_id, tier, rec, stats):
+    stem = "%s-%s.%s" % (specs.class_word(spec_id).lower(), specs.spec_word(spec_id).lower(), tier)
+    tname = re.sub(r"[.\-]", "_", stem)
+    lines = ["# stage-library: %s, %s - %s %s, tier %s" % (zone_name, diff_name, specs.class_name[
+                 specs.spec[spec_id]["class_id"]], specs.spec[spec_id]["name"], tier),
+             "# sample: n %d characters, item level p25 %s / p50 %s / p90 %s" % (
+                 stats["n"], num(stats["p25"]), num(stats["p50"]), num(stats["p90"])),
+             "# chosen: item level %s, report %s fight %d" % (num(rec["ilvl"]), rec["code"], rec["fight"]),
+             "# one real logged character's whole loadout; no player name is in this file", "",
+             "template %s" % tname]
+    lines.extend(block_lines(specs.spec[spec_id]["name"], rec))
+    return stem, "\n".join(lines) + "\n"
+
+
+def build_difficulty(wcl, specs, talents, zone, zinfo, difficulty, opts, log):
+    dname, dslug = DIFFICULTIES[difficulty]
+    out_dir = LIBRARY / slug(zinfo["name"]) / dslug
+    encounters = [e["id"] for e in zinfo["encounters"]] if not opts["encounters"] else opts["encounters"]
+    log("difficulty %d %s: rankings" % (difficulty, dname))
+    fights, have = collect_fights(wcl, encounters, difficulty, opts["pages"], log)
+    if not have:
+        return {"error": "no rankings at this difficulty"}
+    picked = pick_fights(wcl, fights, opts["fights"], "%d|%d" % (zone, difficulty))
+    log("  %d ranked fights, reading %d (%d cached)" % (len(fights), len(picked), sum(
+        1 for k in picked if wcl.path(q_player_details(*k)).exists())))
+    status = {"fights": len(picked), "specs": {}}
+    try:
+        chars, read = sample_characters(wcl, specs, talents, picked, fights, log)
+    except BudgetExhausted as e:
+        return {"error": str(e), "rate": True}
+    by_spec = defaultdict(list)
+    for rec in chars.values():
+        by_spec[rec["spec"]].append(rec)
+    last = opts["top_encounter"] or have[-1]
+    status["top_encounter"] = last
+    status["characters"] = len(chars)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    for spec_id in sorted(specs.spec, key=lambda s: (specs.spec[s]["class_id"], specs.spec[s]["name"])):
+        records = by_spec.get(spec_id, [])
+        entry = {"n": len(records), "tiers": [], "missing": {}}
+        status["specs"][spec_id] = entry
+        ilvls = [r["ilvl"] for r in records]
+        stats = {"n": len(records), "p25": pct(ilvls, 25), "p50": pct(ilvls, 50), "p90": pct(ilvls, 90)}
+        for tier in TIERS:
+            try:
+                if tier == "top":
+                    rec = top_ranked(wcl, specs, talents, spec_id, difficulty, last)
+                    if rec is None:
+                        entry["missing"][tier] = "no ranking on encounter %d" % last
+                        continue
+                    if not records:
+                        stats = {"n": 0, "p25": rec["ilvl"], "p50": rec["ilvl"], "p90": rec["ilvl"]}
+                elif not records:
+                    entry["missing"][tier] = "no sample"
+                    continue
+                else:
+                    rec = choose_tier(records, tier)
+            except BudgetExhausted as e:
+                entry["missing"][tier] = "rate: %s" % e
+                continue
+            stem, text = template_text(zinfo["name"], dname, specs, spec_id, tier, rec, stats)
+            (out_dir / (stem + ".stage")).write_text(text)
+            entry["tiers"].append(tier)
+    return status
+
+
+# ---------------------------------------------------------------------------
+# Coverage README
+# ---------------------------------------------------------------------------
+
+def scan_library(lib, specs):
+    """{zone slug: {difficulty slug: {spec id: {tier: file path}}}} from the files' names, and the sample
+    n per spec from each file's header."""
+    out = {}
+    names = {(specs.class_word(s).lower(), specs.spec_word(s).lower()): s for s in specs.spec}
+    for path in sorted(lib.glob("*/*/*.stage")):
+        m = re.fullmatch(r"([a-z]+)-([a-z]+)\.(p25|p50|p90|top)\.stage", path.name)
+        if not m or (m.group(1), m.group(2)) not in names:
+            continue
+        sid = names[(m.group(1), m.group(2))]
+        head = path.read_text().splitlines()[:4]
+        n = None
+        for line in head:
+            mm = re.match(r"# sample: n (\d+)", line)
+            if mm:
+                n = int(mm.group(1))
+        out.setdefault(path.parts[-3], {}).setdefault(path.parts[-2], {}).setdefault(sid, {})[m.group(3)] = n
+    return out
+
+
+def render_readme(lib, specs):
+    cover = scan_library(lib, specs)
+    lines = ["# stage-library", "",
+             "Generated by `tools/stage-library/stage-library readme` (also at the end of `build`); do not edit.", "",
+             "Each file is one `template` holding the whole loadout (gear, enchants, gems, talents) of one real "
+             "logged character from Warcraft Logs, no player name. Path: `<zone>/<difficulty>/<class>-<spec>.<tier>.stage`; "
+             "tiers p25, p50, p90 are the characters whose item level is nearest that percentile of the spec's "
+             "sample, `top` is the best-ranked character of the spec on the zone's last encounter. Use a template "
+             "with `include <path>` and `bot <Name> ... from <template>`.", ""]
+    for zone, diffs in cover.items():
+        lines += ["## %s" % zone, ""]
+        order = [d[1] for d in DIFFICULTIES.values() if d[1] in diffs]
+        total = {d: sum(len(t) for t in diffs[d].values()) for d in order}
+        lines.append("Files: " + ", ".join("%s %d of %d" % (d, total[d], len(specs.spec) * len(TIERS)) for d in order))
+        lines.append("")
+        lines.append("| class | spec | " + " | ".join(order) + " |")
+        lines.append("|---|---|" + "---|" * len(order))
+        for sid in sorted(specs.spec, key=lambda s: (specs.spec[s]["class_id"], specs.spec[s]["name"])):
+            cells = []
+            for d in order:
+                tiers = diffs[d].get(sid, {})
+                n = next((v for v in tiers.values() if v is not None), None)
+                mark = " ".join(t for t in TIERS if t in tiers) or "-"
+                cells.append("%s%s" % (mark, "" if n is None else " (n %d)" % n))
+            lines.append("| %s | %s | %s |" % (specs.class_name[specs.spec[sid]["class_id"]], specs.spec[sid]["name"],
+                                                " | ".join(cells)))
+        lines.append("")
+        miss = LIBRARY / zone / "missing.json"
+        if miss.exists():
+            data = json.loads(miss.read_text())
+            lines += ["Missing, with the reason from the last build:", ""]
+            for d in order:
+                for sid, reasons in sorted(data.get(d, {}).items(), key=lambda kv: int(kv[0])):
+                    sid = int(sid)
+                    if sid in specs.spec and reasons:
+                        lines.append("- %s %s %s: %s" % (d, specs.class_name[specs.spec[sid]["class_id"]],
+                                                         specs.spec[sid]["name"], "; ".join(
+                                                             "%s %s" % (t, r) for t, r in sorted(reasons.items()))))
+            lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+# ---------------------------------------------------------------------------
+# CLI
+# ---------------------------------------------------------------------------
+
+def make_wcl(offline, cache, reserve, wait, refresh=False):
+    return Wcl(cache, offline=offline, refresh=refresh, reserve=reserve, wait=wait,
+               log=lambda m: print("stage-library: " + m, file=sys.stderr))
+
+
+def points_line(wcl):
+    if wcl.offline or not wcl.live:
+        return "points used: 0 (%d cached responses, %d live requests)" % (wcl.cached, wcl.live)
+    snap = wcl.snap
+    return "points used: %d (%d live requests, %d cached; %s of %s spent this hour, resets in %s s)" % (
+        wcl.points_used(), wcl.live, wcl.cached, wcl.snap["pointsSpentThisHour"], snap["limitPerHour"],
+        snap["pointsResetIn"])
+
+
+def main():
+    import click
+
+    @click.group(context_settings={"help_option_names": ["-h", "--help"]})
+    def cli():
+        """Stage files from Warcraft Logs: one fight, or the committed library."""
+
+    common = [
+        click.option("--offline", is_flag=True, help="read only the cache"),
+        click.option("--cache", type=click.Path(file_okay=False), default=str(WCL_CACHE), show_default=True),
+        click.option("--reserve", type=int, default=40, show_default=True,
+                     help="stop (or wait) when fewer points than this remain this hour"),
+        click.option("--wait", is_flag=True, help="sleep to the hourly reset instead of stopping when out of points"),
+        click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True),
+    ]
+
+    def with_common(f):
+        for opt in reversed(common):
+            f = opt(f)
+        return f
+
+    @cli.command("from-report")
+    @click.argument("code")
+    @click.option("--fight", type=int, required=True, help="the fight id in the report")
+    @click.option("--out", "out", type=click.Path(dir_okay=False), help="write here (default: stdout)")
+    @click.option("--level", type=int, default=MAX_LEVEL, show_default=True)
+    @with_common
+    def from_report(code, fight, out, level, offline, cache, reserve, wait, dbc):
+        """One logged fight as a stage file: a bot per player and a raid (or party) block."""
+        wcl = make_wcl(offline, cache, reserve, wait)
+        specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
+        text = render_report(wcl, specs, talents, code, fight, level)
+        if out:
+            Path(out).write_text(text)
+        else:
+            sys.stdout.write(text)
+        print("stage-library: " + points_line(wcl), file=sys.stderr)
+
+    @cli.command("build")
+    @click.option("--zone", type=int, required=True, help="Warcraft Logs zone id (53 The Venomous Abyss)")
+    @click.option("--difficulty", default="1,3,4,5", show_default=True,
+                  help="Warcraft Logs difficulty ids: 1 LFR, 3 normal, 4 heroic, 5 mythic")
+    @click.option("--fights", type=int, default=30, show_default=True,
+                  help="fights to read beyond the ones already cached, per difficulty")
+    @click.option("--pages", type=int, default=2, show_default=True, help="characterRankings pages per encounter")
+    @click.option("--encounters", help="encounter ids (default: the zone's encounters that have rankings)")
+    @click.option("--top-encounter", type=int, help="the encounter whose best parse is `top` (default: the zone's last)")
+    @with_common
+    def build(zone, difficulty, fights, pages, encounters, top_encounter, offline, cache, reserve, wait, dbc):
+        """Write stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage."""
+        wcl = make_wcl(offline, cache, reserve, wait)
+        log = lambda m: print("stage-library: " + m, file=sys.stderr)  # noqa: E731
+        specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
+        zinfo = zone_info(wcl, zone)
+        diffs = [int(x) for x in difficulty.split(",")]
+        for d in diffs:
+            if d not in DIFFICULTIES or d not in [x["id"] for x in zinfo["difficulties"]]:
+                raise StageError("zone %d has no difficulty %d" % (zone, d))
+        opts = {"fights": fights, "pages": pages, "top_encounter": top_encounter,
+                "encounters": [int(x) for x in encounters.split(",")] if encounters else None}
+        zdir = LIBRARY / slug(zinfo["name"])
+        missing_path = zdir / "missing.json"
+        missing = json.loads(missing_path.read_text()) if missing_path.exists() else {}
+        for d in diffs:
+            res = build_difficulty(wcl, specs, talents, zone, zinfo, d, opts, log)
+            dslug = DIFFICULTIES[d][1]
+            if "error" in res:
+                log("difficulty %d: %s" % (d, res["error"]))
+                missing[dslug] = {str(s): {t: res["error"] for t in TIERS} for s in specs.spec}
+                continue
+            missing[dslug] = {str(s): e["missing"] for s, e in res["specs"].items() if e["missing"]}
+            log("difficulty %d: %d characters from %d fights, top encounter %s" % (
+                d, res["characters"], res["fights"], res["top_encounter"]))
+        zdir.mkdir(parents=True, exist_ok=True)
+        missing_path.write_text(json.dumps(missing, indent=1, sort_keys=True) + "\n")
+        (LIBRARY / "README.md").write_text(render_readme(LIBRARY, specs))
+        print("stage-library: " + points_line(wcl), file=sys.stderr)
+
+    @cli.command("readme")
+    @click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True)
+    def readme(dbc):
+        """Regenerate stage-library/README.md (the coverage table) from the files."""
+        (LIBRARY / "README.md").write_text(render_readme(LIBRARY, Specs(Path(dbc))))
+
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Abort:
+        sys.exit(130)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(e.exit_code)
+    except (StageError, OSError) as e:
+        print("stage-library: %s" % e, file=sys.stderr)
+        sys.exit(2)
+    sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

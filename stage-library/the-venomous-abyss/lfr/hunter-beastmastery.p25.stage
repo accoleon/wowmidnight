@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Hunter Beast Mastery, tier p25
+# sample: n 243 characters, item level p25 291.5 / p50 312 / p90 329
+# chosen: item level 291, report YFCJXaBy6fQ4b9ZG fight 8
+# one real logged character's whole loadout; no player name is in this file
+
+template hunter_beastmastery_p25
+  spec Beast Mastery
+  talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsBzwQDbAAYGPwMzsMzwMzMjZGMzYmhZGzMzYbmZYMDLDNDAAAAAAAAmHYMzAmZDAzCYbAYA
+  gear
+    head=,id=272250,bonus_id=6652/13696/13662/12837
+    neck=,id=272229,bonus_id=6652/13668/12830
+    shoulder=,id=256999,bonus_id=12825/43/13662
+    back=,id=272227,bonus_id=12841/41/13662
+    chest=,id=275507,bonus_id=12833/6652/13662
+    wrist=,id=272254,bonus_id=12834/6652/13696/13662
+    hands=,id=272249,bonus_id=12834/6652/13662,enchant_id=8727
+    waist=,id=272253,bonus_id=12834/6652/13696/13662
+    legs=,id=272251,bonus_id=6652/13663/12819
+    feet=,id=272248,bonus_id=12826/6652/13662
+    finger1=,id=256986,bonus_id=12827/6652/13668
+    finger2=,id=275527,bonus_id=12825/41/13668
+    trinket1=,id=265657,bonus_id=12842
+    trinket2=,id=274496,bonus_id=6652/12833
+    main_hand=,id=272278,bonus_id=12834/6652

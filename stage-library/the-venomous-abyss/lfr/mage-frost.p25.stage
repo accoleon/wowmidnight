@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Mage Frost, tier p25
+# sample: n 76 characters, item level p25 291 / p50 306.5 / p90 328.5
+# chosen: item level 291, report aPLMH7xADjg1JB2r fight 9
+# one real logged character's whole loadout; no player name is in this file
+
+template mage_frost_p25
+  spec Frost
+  talents CAEAAAAAAAAAAAAAAAAAAAAAAMzsZsMzMziNzMxMjZmZmZmFzMzMzMmZZmmZWmFAAAYBAA2AAAALAstNmZmBzmxMzM2AAAAzMYADA8BA
+  gear
+    head=,id=271874,bonus_id=6652/13696/13662/13333/12836/13846,enchant_id=7991
+    neck=,id=268251,bonus_id=6652/13668/13332/12834
+    shoulder=,id=257001,bonus_id=6652/13662/12830
+    back=,id=156322,bonus_id=7756/13662/12834
+    chest=,id=250063,bonus_id=6652/13336/13575/12797
+    shirt=,id=41251
+    wrist=,id=249636,bonus_id=6652/12667/13577/12790
+    hands=,id=250061,bonus_id=6652/13337/13574/12796
+    waist=,id=257020,bonus_id=6652/13696/13662/12830
+    legs=,id=271563,bonus_id=12834/13693/13698/1548
+    feet=,id=277794,bonus_id=6652/13662/12830
+    finger1=,id=256971,bonus_id=6652/13668/12830
+    finger2=,id=268252,bonus_id=6652/13668/13332/12833
+    trinket1=,id=274493,bonus_id=6652/12834
+    trinket2=,id=155947,bonus_id=8902/12841/7756/12699
+    main_hand=,id=277807,bonus_id=6652/12836

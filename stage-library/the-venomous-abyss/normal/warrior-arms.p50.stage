@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Warrior Arms, tier p50
+# sample: n 84 characters, item level p25 314.75 / p50 328.5 / p90 335
+# chosen: item level 329, report WKMJ4BkbYc3q2mL9 fight 20
+# one real logged character's whole loadout; no player name is in this file
+
+template warrior_arms_p50
+  spec Arms
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzMmZGAAAghphZGzMbmZmZGMmZAAAAAMzyMDIMW2GYBMgZYCMD2AzMM2GYZmlBYmBAzwA
+  gear
+    head=,id=271456,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=7991
+    neck=,id=273781,bonus_id=13440/6652/13668/12699/12854,gem_id=240894
+    shoulder=,id=271454,bonus_id=13694/13440/6652/13697/12854,enchant_id=8031
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836
+    chest=,id=268222,bonus_id=41/13662/13334/12854,enchant_id=7987
+    shirt=,id=4333
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
+    hands=,id=271457,bonus_id=13691/13440/40/13697/12854,enchant_id=8728
+    waist=,id=237830,bonus_id=12214/13667/12497/13751/14001/8792/13836/13696
+    legs=,id=271455,bonus_id=13693/13698/12854,enchant_id=8159
+    feet=,id=171696,bonus_id=8902/7756/13662/12699/12846,enchant_id=8019
+    finger1=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=8025,gem_id=240894
+    finger2=,id=159459,bonus_id=13440/6652/13668/12699/12846,enchant_id=8025,gem_id=240894
+    trinket1=,id=270175,bonus_id=40/13334/12854
+    trinket2=,id=270173,bonus_id=6652/13334/12856
+    main_hand=,id=272280,bonus_id=6652/12846,enchant_id=8689

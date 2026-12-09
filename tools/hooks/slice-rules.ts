@@ -10,7 +10,11 @@
  *      line appears verbatim in the run's task `## Staging` fenced block (the Agent call's prompt);
  *   3. `.bots login|strategy` naming a character of the slice's client account while its client runs;
  *   4. any single `sleep N` with N > 60 s;
- *   5. `client.sh` output sent to /dev/null inside a for/while/until loop.
+ *   5. `client.sh` output sent to /dev/null inside a for/while/until loop;
+ *   6. a stage file (`stack.sh stage <n> <file>`, `stack.sh new ... --stage <file>`, a copy into a slice's
+ *      `stage/` directory) with an escape line (first non-blank character `.`) that is not a `.bots` line,
+ *      or is `.bots aura ...` / `.bots set ... unaura`, unless the task's ## Staging block lists it; the
+ *      structured lines (blocks, properties, SimulationCraft slots, comments) pass.
  * Not covered: a sum of sleeps in a loop; `docker exec ... mysql`; a client attached to another slice.
  */
 import { spawnSync } from "node:child_process";
@@ -28,6 +32,11 @@ export type SliceCtx = {
   task?: () => string | undefined;
   /** The slice client's running state and its account's character names. */
   client?: (slice: string) => ClientState;
+  /** The text of a stage file (relative paths against `cwd`), or undefined when it cannot be read. */
+  file?: (path: string) => string | undefined;
+  cwd?: string;
+  /** The repo root holding stage-library/ (default: this checkout). */
+  root?: string;
 };
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -185,6 +194,85 @@ function templateRule(cmd: string): Refusal | undefined {
   return TEMPLATE.test(cmd) ? R_TEMPLATE : undefined;
 }
 
+// ---- stage files ------------------------------------------------------------------------------
+
+const R_STAGE: Refusal = {
+  why: "a stage file's escape lines run as console commands and bypass the console-line rules",
+  route: "an escape line in a stage file is a `.bots` line other than `.bots aura` / `.bots set ... unaura`; any other dot-command only as the task's ## Staging block lists the line",
+};
+const STAGE_RUN = /\bstack\.sh\s+stage\s+(?:--\s+)?[\w.-]+\s+(?:--\s+)?("[^"]+"|'[^']+'|[^\s;&|<>]+)/g;
+const STAGE_NEW = /\bstack\.sh\s+new\b[^\n;&|]*?--stage(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|<>]+)/g;
+const STAGE_DIR_TOKEN = /stacks\/active\/[\w.-]+\/stage(?:\/|$)/;
+const unquote = (t: string): string => t.replace(/^(["'])(.*)\1$/, "$2");
+
+/** The stage-file paths a command line hands to the runner, or a marker for a write the hook cannot read back. */
+function stageFiles(cmd: string): { files: string[]; blindWrite: boolean } {
+  const files: string[] = [];
+  let blindWrite = false;
+  for (const m of cmd.matchAll(STAGE_RUN)) files.push(unquote(m[1]!));
+  for (const m of cmd.matchAll(STAGE_NEW)) files.push(unquote(m[1]!));
+  for (const piece of cmd.split(/;|\n|\|\||&&|\|/)) {
+    const toks = piece.trim().split(/\s+/).map(unquote);
+    const verb = toks.findIndex((t) => /^(?:cp|mv|install|rsync|ln)$/.test(t.replace(/^.*\//, "")));
+    const dest = toks[toks.length - 1] ?? "";
+    if (verb >= 0 && STAGE_DIR_TOKEN.test(dest)) {
+      const src = toks.slice(verb + 1, -1).filter((t) => !t.startsWith("-"));
+      if (src.length === 0) blindWrite = true;
+      for (const t of src) files.push(t);
+      continue;
+    }
+    // a redirect or `tee` straight into a stage directory writes content the hook never sees
+    if (/(?:>>?\s*|\btee\s+(?:-a\s+)?)\S*stacks\/active\/[\w.-]+\/stage\//.test(piece)) blindWrite = true;
+  }
+  return { files, blindWrite };
+}
+
+function stageRule(cmd: string, ctx: SliceCtx): Refusal | undefined {
+  const { files, blindWrite } = stageFiles(cmd);
+  if (blindWrite) return { ...R_STAGE, why: `${R_STAGE.why}; a write straight into a stage directory cannot be checked`, route: "write the file elsewhere, then run `stack.sh stage <n> <file>` in a later command" };
+  if (files.length === 0) return undefined;
+  const read = ctx.file ?? ((p: string) => { try { return readFileSync(p, "utf8"); } catch { return undefined; } });
+  let staged: string[] | undefined;
+  const root = ctx.root ?? ROOT;
+  const seen = new Set<string>();
+  // One file's lines, then its `include <path>` files (column 0) recursively; `library/...` resolves
+  // under the repo's stage-library/, any other path against the top file's directory.
+  const check = (path: string, shown: string, topDir: string): Refusal | undefined => {
+    if (seen.has(path)) return undefined;
+    seen.add(path);
+    const text = read(path);
+    if (text === undefined) return { ...R_STAGE, why: `${R_STAGE.why}; the stage file ${shown} could not be read` };
+    for (const raw of text.split("\n")) {
+      const inc = /^include\s+(\S+)/.exec(raw);
+      if (inc) {
+        const ip = inc[1]!;
+        const target = ip.startsWith("library/") ? resolve(root, "stage-library", ip.slice("library/".length)) : resolve(topDir, ip);
+        const r = check(target, ip, topDir);
+        if (r) return r;
+        continue;
+      }
+      const line = raw.trim();
+      if (line === "" || line.startsWith("#")) continue;
+      if (!line.startsWith(".")) continue;
+      const bad = !/^\.bots\s/i.test(line) ? "is an escape line that is not a `.bots` line" : /^\.bots\s+aura\b/i.test(line) || /^\.bots\s+set\b.*\bunaura\b/i.test(line) ? "stands in for the mechanic under test" : "";
+      if (!bad) continue;
+      if (staged === undefined) {
+        const task = ctx.task?.();
+        if (task === undefined) return { ...R_STAGE, why: `${R_STAGE.why}; \`${line}\` in ${shown} ${bad}, and the run's task could not be read for its ## Staging block` };
+        staged = stagingLines(task);
+      }
+      if (!staged.some((x) => x.includes(line))) return { ...R_STAGE, why: `${R_STAGE.why} (\`${line}\` in ${shown} ${bad} and is not in the task's ## Staging block)` };
+    }
+    return undefined;
+  };
+  for (const f of files) {
+    const full = resolve(ctx.cwd ?? process.cwd(), f);
+    const r = check(full, f, dirname(full));
+    if (r) return r;
+  }
+  return undefined;
+}
+
 // ---- the entry points -------------------------------------------------------------------------
 
 /** The refusal for a shell command line a wow_slice run is about to execute, or undefined. */
@@ -199,5 +287,5 @@ export function sliceRule(cmdLine: string, ctx: SliceCtx = {}): Refusal | undefi
     const bad = gm.filter((g) => !staged.some((s) => s.includes(g)));
     if (bad.length > 0) return { ...R_GM, why: `${R_GM.why} (\`${bad[0]}\` is not in the task's ## Staging block)` };
   }
-  return botsRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd) ?? templateRule(cmd);
+  return botsRule(cmd, ctx) ?? stageRule(cmd, ctx) ?? sleepRule(cmd) ?? nullLoopRule(cmd) ?? templateRule(cmd);
 }

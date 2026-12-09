@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Priest Discipline, tier p50
+# sample: n 10 characters, item level p25 302.75 / p50 313 / p90 334.1
+# chosen: item level 308, report YQxf8937mGDdphcy fight 22
+# one real logged character's whole loadout; no player name is in this file
+
+template priest_discipline_p50
+  spec Discipline
+  talents CAQAAAAAAAAAAAAAAAAAAAAAAADsMmxyYmBzgZbmtZmZmZmBAAAAAAAAAgZYZGMzMDzwMgpZamBzMAAAz2stAGbGAAGjZGDzMYmBjgB
+  gear
+    head=,id=271555,bonus_id=6652/13696/13692/13698/12842,enchant_id=8017
+    neck=,id=268250,bonus_id=6652/13668/13333/12838,gem_id=240860
+    shoulder=,id=271553,bonus_id=6652/13694/13697/12838,enchant_id=7999
+    back=,id=275525,bonus_id=42/13662/12838
+    chest=,id=271558,bonus_id=6652/13690/13698/12838
+    shirt=,id=10054
+    wrist=,id=272238,bonus_id=41/13696/13662/12842
+    hands=,id=272233,bonus_id=6652/13662/12842,enchant_id=8730
+    waist=,id=268232,bonus_id=6652/13695/13662/13333/12842,gem_id=240891
+    legs=,id=271554,bonus_id=6652/13693/13698/12842,enchant_id=7937
+    feet=,id=272232,bonus_id=12842/13662,enchant_id=7963
+    finger1=,id=275526,bonus_id=6652/13668/12842,enchant_id=8021,gem_id=240858
+    finger2=,id=275527,bonus_id=6652/13668/12842,enchant_id=8025,gem_id=240860
+    trinket1=,id=270169,bonus_id=6652/13333/12842
+    trinket2=,id=280835,bonus_id=6652/13333/12838
+    main_hand=,id=171731,bonus_id=8902/7756/12701/40/12842,enchant_id=7982

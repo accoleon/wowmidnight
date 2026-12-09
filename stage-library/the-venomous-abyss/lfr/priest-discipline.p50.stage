@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Priest Discipline, tier p50
+# sample: n 30 characters, item level p25 285 / p50 297 / p90 323.3
+# chosen: item level 297, report fAmzGaD8JyBcv7Yq fight 3
+# one real logged character's whole loadout; no player name is in this file
+
+template priest_discipline_p50
+  spec Discipline
+  talents CAQAAAAAAAAAAAAAAAAAAAAAAADsMzMWYMGzgZzsNzMzMzMDAAAAAAAAAgxYZGMzMjNjZGsZamYwMDAAwsNbLgxmBAgxMzMGMDmZwIYG
+  gear
+    head=,id=272234,bonus_id=12834/6652/13696/13662
+    neck=,id=275530,bonus_id=12833/6652/13668
+    shoulder=,id=272236,bonus_id=12841/6652/13662
+    back=,id=272230,bonus_id=12842/13662
+    chest=,id=272231,bonus_id=12834/6652/13662
+    wrist=,id=275498,bonus_id=12833/6652/13696/13662
+    hands=,id=272233,bonus_id=12841/6652/13662,enchant_id=8727
+    waist=,id=272237,bonus_id=12841/6652/13696/13662
+    legs=,id=272235,bonus_id=12834/6652/13662
+    feet=,id=272232,bonus_id=12834/6652/13662
+    finger1=,id=275529,bonus_id=12833/6652/13668
+    finger2=,id=277897,bonus_id=12841/42/13668
+    trinket1=,id=251783,bonus_id=12834/41
+    trinket2=,id=280835,bonus_id=6652/13332/12827
+    main_hand=,id=272270,bonus_id=12834/6652
+    off_hand=,id=272275,bonus_id=12834/40

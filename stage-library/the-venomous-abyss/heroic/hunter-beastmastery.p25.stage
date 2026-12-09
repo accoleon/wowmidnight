@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Heroic - Hunter Beast Mastery, tier p25
+# sample: n 89 characters, item level p25 327 / p50 332 / p90 335
+# chosen: item level 327, report a1F73bP9DNB6RW8r fight 26
+# one real logged character's whole loadout; no player name is in this file
+
+template hunter_beastmastery_p25
+  spec Beast Mastery
+  talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsBzwQDbAAYGzMzsMzwMzMjZGMzYmhZGzMzYbmZMjZwYaGAAAAAAAAMGjBMzGgFzCYbAA
+  gear
+    head=,id=271492,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8014
+    neck=,id=251234,bonus_id=6652/13668/12846
+    shoulder=,id=271490,bonus_id=13334/13694/6652/13697/12846,enchant_id=7970
+    back=,id=271487,bonus_id=6652/12854
+    chest=,id=271495,bonus_id=12846/6652/13440/13690/13698/1574
+    wrist=,id=268217,bonus_id=6652/13696/13662/13334/12846
+    hands=,id=272249,bonus_id=43/13662/12846
+    waist=,id=251155,bonus_id=13440/6652/13696/13662/12699/12846
+    legs=,id=271491,bonus_id=6652/12854/13693/13698/1587
+    feet=,id=268258,bonus_id=6652/13662/13334/12854
+    finger1=,id=158366,bonus_id=6652/13668/12854,enchant_id=7969,gem_id=240898
+    finger2=,id=251194,bonus_id=13440/42/13668/12699/12846,enchant_id=7964
+    trinket1=,id=250228,bonus_id=6652/12854
+    trinket2=,id=270164,bonus_id=41/13334/12856
+    main_hand=,id=268200,bonus_id=6652/13334/12854

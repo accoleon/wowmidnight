@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Warrior Fury, tier p50
+# sample: n 65 characters, item level p25 287 / p50 300 / p90 328
+# chosen: item level 300, report 9a2pJ1TGtQ8WRC7V fight 1
+# one real logged character's whole loadout; no player name is in this file
+
+template warrior_fury_p50
+  spec Fury
+  talents CgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGDzMmZ2MzMzMDjZmZmZmZmlZMmZMbmZmBAAixy2AbgBMDTgZYDYmhxGAAMzwYMMGMG
+  gear
+    head=,id=271456,bonus_id=13334/6652/12843/14049/13696/13692/13698/1564,enchant_id=8015
+    neck=,id=268291,bonus_id=6652/13668/13335/13786,gem_id=240983
+    shoulder=,id=271454,bonus_id=6652/12833/13439/13694/13697/1545,enchant_id=8031
+    back=,id=251190,bonus_id=12833/13439/41/13662/12699
+    chest=,id=271459,bonus_id=6652/12833/13439/13690/13698/1545,enchant_id=7987
+    wrist=,id=251133,bonus_id=12833/13439/6652/13695/13662/12699,gem_id=240892
+    hands=,id=271457,bonus_id=6652/12835/13691/13697/1551
+    waist=,id=268289,bonus_id=43/12667/13577/13335/13786
+    legs=,id=249951,bonus_id=13339/12801/13440/6652/13575,enchant_id=8163
+    feet=,id=277770,bonus_id=6652/13662/12830,enchant_id=8019
+    finger1=,id=268290,bonus_id=6652/13668/13335/13786,enchant_id=7967,gem_id=240892
+    finger2=,id=272149,bonus_id=12841/6652/13668,enchant_id=7967,gem_id=240906
+    trinket1=,id=268292,bonus_id=6652/13335/13786
+    trinket2=,id=270165,bonus_id=6652/13333/12838
+    main_hand=,id=280799,bonus_id=40/13334/12852,enchant_id=8689
+    off_hand=,id=273782,bonus_id=12849/13440/6652/12701,enchant_id=8689

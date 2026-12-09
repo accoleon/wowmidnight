@@ -59,8 +59,9 @@ failed-landing lines.
      `CORES` list in `tools/framework/lib/wow_update_third_party_cores.ts` and is fetched with `framework cores
      pull`, never a hand clone.
    A **slice** item's scope names three things: **the observable** - the exact log/console/db line that proves
-   it; **the staged state** - the GM commands (`.go`, `.tele`, `.bots ...`, `.wth`) that put the bot where the
-   line fires within minutes, and how many parties run it at once (the `wow_slice` agent's parallel-party
+   it; **the staged state** - a stage file for the bots (the `wow-bot-staging` skill: race, class, spec,
+   level, talents, gear, quests, position, group) plus any other GM commands (`.go`, `.wth`) that put the bot
+   where the line fires within minutes, and how many parties run it at once (the `wow_slice` agent's parallel-party
    rule); **the time budget** - minutes of run. Acceptance names the test it needs: a GM-staged test
    (state -> trigger -> line) shows one mechanic works; a claim that bots reach or complete it needs an organic
    run (the `wow_slice` agent's staging rule). **Pick the test target from data, never by trial runs**: query
@@ -68,8 +69,8 @@ failed-landing lines.
    `tools/dungeon-scout`).
 2. **Run**: one `wow_slice` Agent call, `run_in_background: true` (the session is notified when it ends),
    description `item N: <one line>`, model sonnet (opus when the run has to trace a cause). The prompt holds the
-   cause or code path (file:line), the observable, a `## Staging` fenced block with every GM line the run may
-   stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
+   cause or code path (file:line), the observable, a `## Staging` fenced block naming the stage file and every other GM line the
+   run may stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
 3. **Review** (this session, with the scope's context). The session is the run's **critical reviewer**: it
    decides from the code whether the change makes sense and fixes the item's problem. The report is the run's
    claims; a log count confirms what the code shows and is not the review.

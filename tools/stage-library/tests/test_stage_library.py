@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Offline test for tools/stage-library: the talent export string encoder against a Python port of the
+worldserver's decoder (round trips), the Warcraft Logs slot -> SimulationCraft slot map, the bot name
+generator, the percentile pick, the budget guard against a fake transport, and a golden `from-report` output
+from a fixture cache.
+
+No network, no model, no database. The class talent trees, races and specializations are read from the client
+DB2 files (data/dbc/enUS of the main checkout); a test that needs them is skipped when they are absent.
+"""
+
+import gzip
+import hashlib
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+TOOL = HERE.parent / "stage-library"
+FIXTURES = HERE / "fixtures"
+
+
+def load_tool():
+    loader = SourceFileLoader("stage_library_under_test", str(TOOL))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[loader.name] = module
+    loader.exec_module(module)
+    return module
+
+
+sl = load_tool()
+HAVE_DB2 = (sl.DB2_DIR / "TraitNode.db2").exists()
+needs_db2 = unittest.skipUnless(HAVE_DB2, "client DB2 files (data/dbc/enUS) not found")
+
+_cache = {}
+
+
+def data():
+    if "specs" not in _cache:
+        _cache["specs"] = sl.Specs()
+        _cache["talents"] = sl.Talents()
+    return _cache["specs"], _cache["talents"]
+
+
+def fixture_fight():
+    return json.loads((FIXTURES / "fight.json").read_text())
+
+
+def put_cache(cache, query, data_):
+    p = Path(cache) / ("%s.json.gz" % hashlib.sha256(query.encode()).hexdigest()[:40])
+    p.write_bytes(gzip.compress(json.dumps({"query": query, "fetched": 0, "data": data_}).encode()))
+
+
+def fixture_cache(cache):
+    fx = fixture_fight()
+    put_cache(cache, sl.q_fight(fx["code"], fx["fight"]), fx["fights"])
+    put_cache(cache, sl.q_player_details(fx["code"], fx["fight"]), fx["player_details"])
+    return fx
+
+
+class SlotMap(unittest.TestCase):
+    def test_every_slot_is_named_once(self):
+        self.assertEqual(sorted(sl.WCL_SLOT), list(range(18)))
+        self.assertEqual(len(set(sl.WCL_SLOT.values())), 18)
+        self.assertEqual(sorted(sl.WCL_SLOT.values()), sorted(sl.SLOT_ORDER))
+
+    def test_known_slots(self):
+        m = sl.WCL_SLOT
+        self.assertEqual([m[0], m[1], m[2], m[4], m[5], m[6], m[7], m[8], m[9]],
+                         ["head", "neck", "shoulder", "chest", "waist", "legs", "feet", "wrist", "hands"])
+        self.assertEqual([m[10], m[11], m[12], m[13], m[14], m[15], m[16], m[17]],
+                         ["finger1", "finger2", "trinket1", "trinket2", "back", "main_hand", "off_hand", "tabard"])
+
+    def test_lines(self):
+        gear = [
+            {"slot": 14, "id": 5, "bonusIDs": [1, 2, 3]},
+            {"slot": 0, "id": 7, "bonusIDs": [], "permanentEnchant": 99, "gems": [{"id": 11}, {"id": 12}]},
+            {"slot": 17, "id": 0},
+            {"slot": 15, "id": 9, "gems": [13]},
+            {"slot": 3, "id": 4},
+        ]
+        self.assertEqual(sl.gear_lines(gear), [
+            "head=,id=7,enchant_id=99,gem_id=11/12",
+            "back=,id=5,bonus_id=1/2/3",
+            "shirt=,id=4",
+            "main_hand=,id=9,gem_id=13",
+        ])
+
+
+class Names(unittest.TestCase):
+    def test_letters_only_unique_deterministic(self):
+        used = set()
+        names = [sl.gen_name("CODE|7|%d" % i, used) for i in range(400)]
+        self.assertEqual(len(set(names)), 400)
+        for n in names:
+            self.assertRegex(n, r"^[A-Z][a-z]+$")
+            self.assertTrue(2 <= len(n) <= 12, n)
+        again = set()
+        self.assertEqual(names, [sl.gen_name("CODE|7|%d" % i, again) for i in range(400)])
+
+    def test_collision_and_player_name_avoided(self):
+        first = sl.gen_name("s", set())
+        used = {first}
+        second = sl.gen_name("s", used)
+        self.assertNotEqual(first, second)
+        third = sl.gen_name("s", set(), avoid=[first.upper()])
+        self.assertNotEqual(third.lower(), first.lower())
+
+
+class Percentiles(unittest.TestCase):
+    def test_nearest_real_character(self):
+        recs = [{"ilvl": v, "code": "c", "fight": i} for i, v in enumerate([280, 290, 300, 320, 330])]
+        self.assertEqual(sl.choose_tier(recs, "p25", )["ilvl"], 290)   # percentile 25 = 290
+        self.assertEqual(sl.choose_tier(recs, "p50")["ilvl"], 300)
+        self.assertEqual(sl.choose_tier(recs, "p90")["ilvl"], 330)     # percentile 90 = 326
+        self.assertEqual(sl.choose_tier(recs[:1], "p90")["ilvl"], 280)
+
+    def test_tie_is_deterministic(self):
+        recs = [{"ilvl": v, "code": "c", "fight": i} for i, v in enumerate([300, 310])]
+        self.assertEqual(sl.choose_tier(recs, "p50"), sl.choose_tier(list(reversed(recs)), "p50"))
+
+    def test_pct(self):
+        self.assertEqual(sl.pct([1, 2, 3, 4], 50), 2.5)
+        self.assertIsNone(sl.pct([], 50))
+
+
+class BudgetGuard(unittest.TestCase):
+    def fake(self, spent, calls):
+        def transport(url, body, headers):
+            if "oauth" in url:
+                return {"access_token": "x"}
+            q = json.loads(body)["query"]
+            calls.append(q)
+            if "rateLimitData" in q:
+                return {"data": {"rateLimitData": {"limitPerHour": 1000, "pointsSpentThisHour": spent,
+                                                   "pointsResetIn": 120}}}
+            return {"data": {"ok": 1}}
+        return transport
+
+    def test_stops_when_points_are_spent(self):
+        with tempfile.TemporaryDirectory() as d:
+            env = Path(d) / "wcl.env"
+            env.write_text("WCL_ID=a\nWCL_SECRET=b\n")
+            calls = []
+            w = sl.Wcl(d, env_file=env, transport=self.fake(990, calls), reserve=40)
+            with self.assertRaises(sl.BudgetExhausted):
+                w.query("{ a }")
+            self.assertFalse([c for c in calls if "rateLimitData" not in c])
+
+    def test_cached_query_costs_nothing(self):
+        with tempfile.TemporaryDirectory() as d:
+            put_cache(d, "{ a }", {"ok": 1})
+            w = sl.Wcl(d, offline=True)
+            self.assertEqual(w.query("{ a }"), {"ok": 1})
+            self.assertEqual(w.points_used(), 0)
+            with self.assertRaises(sl.StageError):
+                w.query("{ b }")
+
+
+@needs_db2
+class Races(unittest.TestCase):
+    def test_table_races_are_playable_and_allowed(self):
+        specs, _ = data()
+        for faction, table in sl.CLASS_RACES.items():
+            self.assertEqual(sorted(table), list(range(1, 14)))
+            for class_id, races in table.items():
+                for r in races:
+                    self.assertTrue(specs.allowed(class_id, r), (faction, class_id, r))
+                    self.assertEqual(specs.race_faction[r], 0 if faction == "alliance" else 1, (faction, r))
+
+    def test_deterministic(self):
+        specs, _ = data()
+        a = [sl.race_for(specs, "horde", 5, "CODE", 3, i) for i in range(20)]
+        self.assertEqual(a, [sl.race_for(specs, "horde", 5, "CODE", 3, i) for i in range(20)])
+
+
+@needs_db2
+class TalentExport(unittest.TestCase):
+    def wcl_players(self):
+        specs, _ = data()
+        out = []
+        for role, ps in fixture_fight()["player_details"]["reportData"]["report"]["playerDetails"]["data"][
+                "playerDetails"].items():
+            for p in ps:
+                out.append((p["combatantInfo"]["specIDs"][0], p["combatantInfo"]["talentTree"]))
+        return out
+
+    def test_wcl_trees_round_trip(self):
+        _, talents = data()
+        players = self.wcl_players()
+        self.assertGreaterEqual(len(players), 5)
+        for spec_id, tree in players:
+            text = talents.encode(spec_id, tree)
+            dec = talents.decode(text, spec_id)
+            bought, granted_only = talents.purchases(spec_id, tree)
+            want = sorted((n, e, r) for n, v in bought.items() for e, r in v)
+            got = {}
+            for k in dec["ranks"]:
+                got[k] = got.get(k, 0) + 1
+            self.assertEqual(want, sorted((n, e, r) for (n, e), r in got.items()), spec_id)
+            self.assertEqual(sorted(granted_only), sorted(dec["granted_nodes"]), spec_id)
+            self.assertEqual(self.reencode(talents, spec_id, dec), text, spec_id)
+            # the logged ranks are the paid ranks plus the ranks the core grants
+            logged = {}
+            for t in tree:
+                logged[(t["nodeID"], t["id"])] = logged.get((t["nodeID"], t["id"]), 0) + t["rank"]
+            grants = talents.granted_ranks(spec_id)
+            for key, rank in logged.items():
+                self.assertEqual(rank, got.get(key, 0) + min(rank, grants.get(key, 0)), (spec_id, key))
+            self.assertEqual(dec["bits_left"] < 6, True)
+
+    @staticmethod
+    def reencode(talents, spec_id, dec):
+        """The string rebuilt from a decoding: paid ranks plus the grants, and the granted-only nodes."""
+        grants = talents.granted_ranks(spec_id)
+        ranks = {}
+        for k in dec["ranks"]:
+            ranks[k] = ranks.get(k, 0) + 1
+        tree = [{"nodeID": n, "id": e, "rank": r + grants.get((n, e), 0)} for (n, e), r in ranks.items()]
+        for node in dec["granted_nodes"]:
+            entry = next(e for (n, e) in grants if n == node)
+            tree.append({"nodeID": node, "id": entry, "rank": grants[(node, entry)]})
+        return talents.encode(spec_id, tree)
+
+    def test_header(self):
+        _, talents = data()
+        spec_id, tree = self.wcl_players()[0]
+        text = talents.encode(spec_id, tree)
+        r = sl.BitReader(text)
+        self.assertEqual((r.read(8), r.read(16)), (2, spec_id))
+        self.assertEqual([r.read(8) for _ in range(16)], [0] * 16)
+
+    def test_decoder_errors(self):
+        _, talents = data()
+        spec_id, tree = self.wcl_players()[0]
+        text = talents.encode(spec_id, tree)
+        with self.assertRaisesRegex(sl.TalentError, "spec_"):
+            talents.decode(text, spec_id + 1)
+        with self.assertRaisesRegex(sl.TalentError, "bad_character"):
+            talents.decode("!!!", spec_id)
+        with self.assertRaisesRegex(sl.TalentError, "truncated"):
+            talents.decode(text[:40], spec_id)
+
+    def test_bit_order(self):
+        w = sl.BitWriter()
+        w.write(0b101, 3)
+        w.write(1, 1)
+        w.write(0x3F, 6)
+        self.assertEqual(w.text(), "9P")   # bits 1,0,1,1 | 1,1,1,1,1,1: 0b111101 = 61 -> 9, 0b001111 = 15 -> P
+
+    def test_bot_talent_build_round_trip(self):
+        """Every spec's compiled purchase list (the rows of characters.bot_talent_build, built from the local
+        Zygor addon by tools/talent-compiler) survives encode -> decode, and decode -> encode gives the string."""
+        addon = sl.MAIN / "client" / "_retail_" / "Interface" / "AddOns" / "ZygorGuidesViewer"
+        if not addon.exists() or not subprocess.run(["which", "lua"], capture_output=True).returncode == 0:
+            self.skipTest("the Zygor addon or lua is absent: no compiled bot_talent_build rows")
+        _, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / "talents.sql"
+            r = subprocess.run([sys.executable, str(sl.ROOT / "tools" / "talent-compiler" / "compile_talents.py"),
+                                "--addon", str(addon), "--dbc", str(sl.DB2_DIR), "--out", str(out)],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            rows = {}
+            for m in re.finditer(r"^\((\d+),(\d+),(\d+),(\d+)\)", out.read_text(), re.M):
+                rows.setdefault(int(m.group(1)), []).append((int(m.group(3)), int(m.group(4))))
+        self.assertGreaterEqual(len(rows), 30)
+        for spec_id, steps in rows.items():
+            text = talents.encode_ranks(spec_id, steps)
+            dec = talents.decode(text, spec_id)
+            self.assertEqual(sorted(dec["ranks"]), sorted(steps), spec_id)
+            self.assertEqual(self.reencode(talents, spec_id, dec), text, spec_id)
+
+
+@needs_db2
+class FromReport(unittest.TestCase):
+    def render(self):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            w = sl.Wcl(d, offline=True)
+            return sl.render_report(w, specs, talents, fx["code"], fx["fight"]), w
+
+    def test_golden(self):
+        text, w = self.render()
+        golden = FIXTURES / "from-report.golden.stage"
+        if os.environ.get("UPDATE_GOLDEN"):
+            golden.write_text(text)
+        self.assertEqual(text, golden.read_text())
+        self.assertEqual(w.points_used(), 0)
+
+    def test_shape(self):
+        text, _ = self.render()
+        lines = text.splitlines()
+        bots = [l for l in lines if l.startswith("bot ")]
+        self.assertEqual(len(bots), 6)
+        self.assertEqual(len([l for l in lines if l.startswith(("raid ", "party "))]), 1)
+        self.assertTrue(lines[-1].startswith("raid "))   # 6 bots
+        names = [b.split()[1] for b in bots]
+        self.assertEqual(lines[-1].split()[1].split(","), names)
+        self.assertEqual(len(set(names)), 6)
+        self.assertNotRegex(text, r"Player\d")
+        for b in bots:
+            self.assertRegex(b, r"^bot [A-Z][a-z]{1,11} [A-Za-z]+ (Male|Female) [A-Za-z]+ [A-Za-z]+ 90$")
+        # every gear slot of the log is a line, except the tabard
+        fx = fixture_fight()
+        gear = [g for ps in fx["player_details"]["reportData"]["report"]["playerDetails"]["data"][
+            "playerDetails"].values() for p in ps for g in p["combatantInfo"]["gear"]]
+        tabards = sum(1 for g in gear if g.get("id") and g.get("slot") == 17)
+        self.assertGreater(tabards, 0)
+        self.assertEqual(len(re.findall(r"^    [a-z_0-9]+=,id=", text, re.M)), sl.equipped_count(gear) - tabards)
+        self.assertNotIn("tabard=", text)
+
+    def test_party_for_five(self):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            details = fx["player_details"]
+            pd = details["reportData"]["report"]["playerDetails"]["data"]["playerDetails"]
+            pd["dps"] = pd["dps"][:2]
+            put_cache(d, sl.q_player_details(fx["code"], fx["fight"]), details)
+            text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
+        self.assertTrue(text.splitlines()[-1].startswith("party "))
+
+
+@needs_db2
+class Library(unittest.TestCase):
+    """The committed stage-library/ files: each one a single template whose talents decode and whose gear is
+    complete, with a header that names no player."""
+
+    def test_files(self):
+        specs, talents = data()
+        by_stem = {"%s-%s" % (specs.class_word(s).lower(), specs.spec_word(s).lower()): s for s in specs.spec}
+        files = sorted(sl.LIBRARY.glob("*/*/*.stage"))
+        if not files:
+            self.skipTest("no stage-library files")
+        for path in files:
+            m = re.fullmatch(r"([a-z]+-[a-z]+)\.(p25|p50|p90|top)\.stage", path.name)
+            self.assertTrue(m, path.name)
+            text = path.read_text()
+            lines = text.splitlines()
+            self.assertEqual([l for l in lines if re.match(r"\S", l) and not l.startswith("#")],
+                             ["template " + re.sub(r"[.\-]", "_", path.name[:-len(".stage")])], path)
+            spec_id = by_stem[m.group(1)]
+            talent = [l.split()[1] for l in lines if l.startswith("  talents ")]
+            self.assertEqual(len(talent), 1, path)
+            talents.decode(talent[0], spec_id)
+            self.assertIn("  spec " + specs.spec[spec_id]["name"], lines, path)
+            self.assertGreaterEqual(len([l for l in lines if re.match(r"    [a-z_0-9]+=,id=\d+", l)]), sl.MIN_GEAR_SLOTS)
+            self.assertTrue(all(l.startswith("#") for l in lines[:4]), path)
+            self.assertRegex(lines[2], r"^# chosen: item level [\d.]+, report [\w:]+ fight \d+$", path)
+
+    def test_template_text(self):
+        specs, _ = data()
+        spec_id = next(s for s in specs.spec if specs.spec[s]["name"] == "Beast Mastery")
+        rec = {"ilvl": 316, "code": "Abc12345", "fight": 4, "spec": spec_id, "talents": "CAAA",
+               "gear": [{"slot": 0, "id": 1}]}
+        stem, text = sl.template_text("The Venomous Abyss", "Raid Finder", specs, spec_id, "p50", rec,
+                                      {"n": 12, "p25": 300, "p50": 312.5, "p90": 325})
+        self.assertEqual(stem, "hunter-beastmastery.p50")
+        self.assertIn("template hunter_beastmastery_p50\n  spec Beast Mastery\n  talents CAAA\n  gear\n    head=,id=1", text)
+        self.assertIn("# sample: n 12 characters, item level p25 300 / p50 312.5 / p90 325", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

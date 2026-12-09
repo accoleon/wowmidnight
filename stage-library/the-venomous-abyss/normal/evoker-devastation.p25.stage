@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Evoker Devastation, tier p25
+# sample: n 12 characters, item level p25 305.75 / p50 323.5 / p90 334.6
+# chosen: item level 306, report YQxf8937mGDdphcy fight 22
+# one real logged character's whole loadout; no player name is in this file
+
+template evoker_devastation_p25
+  spec Devastation
+  talents CsbBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwYMDmZYGMDMYMTjZmpZmx2MzMzMzMzMzAmxMzYmZZmZgBGD2glxox2AYGA2wAzMY4BA
+  gear
+    head=,id=271501,bonus_id=12833/13333/43/13695/13692/13698/1545,enchant_id=8015
+    neck=,id=272229,bonus_id=12841/6652/13668
+    shoulder=,id=271499,bonus_id=13333/13694/6652/13697/12838,enchant_id=7973
+    back=,id=239656,bonus_id=12214/13667/12497/12066/8960/12384/8790/13622
+    chest=,id=271504,bonus_id=42/13440/13690/13698/12846,enchant_id=7986
+    wrist=,id=272254,bonus_id=12826/6652/13696/11215/13662
+    hands=,id=249998,bonus_id=6652/13440/13337/13574/12806
+    waist=,id=251228,bonus_id=13440/42/13696/13662/12699/12846
+    legs=,id=271500,bonus_id=6652/12833/13693/13698/1545,enchant_id=7939
+    feet=,id=272248,bonus_id=12842/13662,enchant_id=7963
+    finger1=,id=272150,bonus_id=6652/13668/12836,enchant_id=7967,gem_id=240872
+    finger2=,id=268249,bonus_id=6652/13668/13333/13696/12846,enchant_id=7967,gem_id=240872
+    trinket1=,id=250214,bonus_id=13440/6652/12699/12838
+    trinket2=,id=251784,bonus_id=6652/12846
+    main_hand=,id=272266,bonus_id=6652/12846,enchant_id=8689
+    off_hand=,id=272275,bonus_id=6652/12846

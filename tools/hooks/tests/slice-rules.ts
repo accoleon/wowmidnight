@@ -73,6 +73,57 @@ check("template: refused", "./stack.sh template", "deny");
 check("template: refused after cd", "cd /x && /home/u/wowmidnight/stack.sh template --force", "deny");
 check("template: list allowed", "./stack.sh list", "allow");
 
+// 7 stage files: only `.bots` lines; `.bots aura` / `.bots set ... unaura` only when the Staging block lists the line
+const FILES: Record<string, string> = {
+  "/w/good.stage": "# a comment\n\n.bots login Alpha\n.bots set Alpha strategy +x\n",
+  "/w/raw.stage": ".bots login Alpha\n.learn 204019\n",
+  "/w/struct.stage": "defaults\n  level 90\ntemplate Healer\n  spec Holy\nbot Aria,Bren Human Female Paladin 80 from Healer\n  talents CYEAAAAA\n  gear\n    head=,id=1,bonus_id=2/3\n  simc\n    # bag item\n    trinket1=,id=5\n  at quest 123\n  quest 5 held 1/3\n  .bots goal x\nbots 3 DeathKnight Blood\nparty Aria,Bren\n",
+  "/w/escaura.stage": "bot A\n  level 5\n  .aura 777\n",
+  "/w/escbots.stage": "bot A\n    .bots aura A 9\n",
+  "/w/aura.stage": ".bots aura Alpha 12345\n",
+  "/w/unaura.stage": ".bots set Alpha unaura 5\n",
+  "/w/listed.stage": ".modify power rage 500\n",
+};
+Object.assign(FILES, {
+  "/r/stage-library/z/h/dk-blood.t1.stage": "bot X\n  level 80\n",
+  "/r/stage-library/z/h/bad.stage": "bot X\n  .aura 555\n",
+  "/r/stage-library/z/h/nest.stage": "include library/z/h/bad.stage\n",
+  "/w/inc-ok.stage": "include library/z/h/dk-blood.t1.stage\ninclude sub/local.stage\nbot Y\n",
+  "/w/sub/local.stage": "bot L\n  level 5\n",
+  "/w/inc-bad.stage": "include library/z/h/nest.stage\n",
+  "/w/inc-miss.stage": "include library/z/h/none.stage\n",
+  "/w/inc-localbad.stage": "include sub/bad.stage\n",
+  "/w/sub/bad.stage": "  .learn 1\n",
+  "/w/cyc-a.stage": "include cyc-b.stage\nbot A\n",
+  "/w/cyc-b.stage": "include cyc-a.stage\n",
+  "/w/indented-inc.stage": "bot A\n  include library/z/h/bad.stage\n",
+});
+const sctx: SliceCtx = { ...ctx, cwd: "/w", root: "/r", file: (p) => FILES[p] };
+check("stage: includes (library + local) pass", "./stack.sh stage s1 inc-ok.stage", "allow", sctx);
+check("stage: escape in a nested library include refused", "./stack.sh stage s1 inc-bad.stage", "deny", sctx, "bad.stage");
+check("stage: escape in a local include refused", "./stack.sh stage s1 inc-localbad.stage", "deny", sctx);
+check("stage: unreadable include refused", "./stack.sh stage s1 inc-miss.stage", "deny", sctx, "could not be read");
+check("stage: include cycle terminates and passes", "./stack.sh stage s1 cyc-a.stage", "allow", sctx);
+check("stage: indented include is not followed", "./stack.sh stage s1 indented-inc.stage", "allow", sctx);
+check("stage: structured file passes", "./stack.sh stage s1 struct.stage", "allow", sctx);
+check("stage: indented escape .aura refused", "./stack.sh stage s1 escaura.stage", "deny", sctx, "escape line");
+check("stage: indented escape .bots aura refused", "./stack.sh stage s1 escbots.stage", "deny", sctx);
+check("stage: escape .aura listed in Staging allowed", "./stack.sh stage s1 escaura.stage", "allow", { ...sctx, task: () => "## Staging\n```\n.aura 777\n```\n" });
+check("stage: clean file via stack.sh stage allowed", "./stack.sh stage s1 good.stage", "allow", sctx);
+check("stage: non-.bots line refused", "./stack.sh stage s1 raw.stage", "deny", sctx, "not a `.bots` line");
+check("stage: .bots aura refused", "./stack.sh stage s1 /w/aura.stage --timeout 60", "deny", sctx, "aura");
+check("stage: .bots set unaura refused", "./stack.sh stage s1 unaura.stage", "deny", sctx);
+check("stage: new --stage refused", "./stack.sh new s1 --bots 2 --stage raw.stage", "deny", sctx);
+check("stage: new --stage clean allowed", "./stack.sh new s1 --bots 2 --stage good.stage", "allow", sctx);
+check("stage: copy into the stage dir refused", "cp raw.stage stacks/active/s1/stage/", "deny", sctx);
+check("stage: copy of a clean file allowed", "cp good.stage stacks/active/s1/stage/x.stage", "allow", sctx);
+check("stage: copy elsewhere not checked", "cp raw.stage /tmp/x.stage", "allow", sctx);
+check("stage: heredoc write into the stage dir refused", "cat > stacks/active/s1/stage/x <<EOF\n.learn 1\nEOF", "deny", sctx, "cannot be checked");
+check("stage: unreadable file refused", "./stack.sh stage s1 missing.stage", "deny", sctx, "could not be read");
+check("stage: Staging-listed line allowed", "./stack.sh stage s1 listed.stage", "allow", sctx);
+check("stage: aura listed in Staging allowed", "./stack.sh stage s1 aura.stage", "allow", { ...sctx, task: () => "## Staging\n```\n.bots aura Alpha 12345\n```\n" });
+check("stage: unreadable task refused for a bad line", "./stack.sh stage s1 raw.stage", "deny", { ...sctx, task: undefined }, "could not be read");
+
 const tc = (name: string, got: string, want: string) => {
   if (got !== want) failed++;
   console.log(`${got === want ? "ok  " : "FAIL"} ${name} (want ${want}, got ${got})`);

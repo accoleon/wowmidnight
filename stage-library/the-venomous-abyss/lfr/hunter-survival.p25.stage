@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Hunter Survival, tier p25
+# sample: n 11 characters, item level p25 313 / p50 325 / p90 328
+# chosen: item level 311, report xtfMAVh3492kbDpC fight 12
+# one real logged character's whole loadout; no player name is in this file
+
+template hunter_survival_p25
+  spec Survival
+  talents C8PAAAAAAAAAAAAAAAAAAAAAAMgxMG2gFYGGawiZmZmZYZAAAAAAYGzMzwMGGzgx0MAAAADAwyyMzsYmZmZmxMDYmNAMGzMLGAA
+  gear
+    head=,id=271492,bonus_id=13692/6652/13696/13698/12846
+    neck=,id=272229,bonus_id=6652/13668/12842
+    shoulder=,id=271490,bonus_id=6652/13694/13697/12846
+    back=,id=279220,bonus_id=6652/13662/12838
+    chest=,id=271495,bonus_id=43/13690/13698/12846
+    shirt=,id=151116
+    wrist=,id=272254,bonus_id=6652/13695/12841/13662
+    hands=,id=271493,bonus_id=13691/6652/13697/12846,enchant_id=8727
+    waist=,id=275505,bonus_id=6652/13696/13662/12838
+    legs=,id=271491,bonus_id=6652/13693/13698/12846
+    feet=,id=268258,bonus_id=6652/13662/13333/12838
+    finger1=,id=272147,bonus_id=6652/13668/12843
+    finger2=,id=275529,bonus_id=6652/13668/12842
+    trinket1=,id=274496,bonus_id=12842
+    trinket2=,id=251784,bonus_id=6652/12841
+    main_hand=,id=277805,bonus_id=41/12838
+    off_hand=,id=272268,bonus_id=6652/12838

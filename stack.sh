@@ -12,6 +12,7 @@
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch
+#                   --stage FILE
 #                   --bots N          the pool size (default 2): sets Bot.AutoLogin.Min, and
 #                                     Bot.AutoLogin.Max too unless --max overrides it. It sets a
 #                                     COUNT, not a choice: the pool keeps the first min(Max, enabled
@@ -65,7 +66,17 @@
 #                                          tools/observe/observe <name> logs --what <what>
 #   ./stack.sh console <name> [ "<line>" ] attach the worldserver pty console; with a line it goes
 #                                          through tools/observe/observe <name> console instead
-#   ./stack.sh exec  <name> <cmd...>       docker exec inside the worldserver (a tty only when the
+#   ./stack.sh stage <name> <file> [--timeout S]
+#                                          run a stage file (`.bots` lines) on the slice: copy it to
+#                                          stacks/active/<name>/stage/ (/stage in the container), send
+#                                          `bots stage <file>` through observe console, wait (default
+#                                          600 s) for the Bots.log "Stage '<file>' done" line, print it
+#                                          and every logs/worldserver/stage/<file>.out line that is
+#                                          not ok/exists. Exit 0 only with 0 failed/refused/timed out;
+#                                          1 otherwise; 2 on a usage error. `new ... --stage <file>`
+#                                          sets Bot.Stage.File so the first boot runs it, waits for the
+#                                          done line and prints the time from `new` to staged.
+#   ./stack.sh exec  <name> <cmd...>      docker exec inside the worldserver (a tty only when the
 #                                          caller has one; otherwise tools/observe/observe exec)
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
 #   ./stack.sh db --batch <name> "<sql>"   the same as machine-readable rows (mysql -N -B: tab
@@ -612,7 +623,7 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--stage FILE]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
@@ -620,7 +631,8 @@ cmd_new() {
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
     local bots=2 max="" branch="slice/$name" from="" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
-    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0
+    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0 stage_file="" new_t0
+    new_t0="$(date +%s)"
     while [ $# -gt 0 ]; do
         case "$1" in
             --bots)      bots="${2:?}"; shift ;;
@@ -637,9 +649,14 @@ cmd_new() {
             --reuse)           fresh=0 ;;   # the default; accepted for symmetry with --fresh
             --fresh)           fresh=1 ;;
             --no-sweep)        do_sweep=0 ;;
+            --stage)           stage_file="${2:?--stage needs a file}"; shift ;;
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
+    if [ -n "$stage_file" ]; then
+        # Checked before anything is created: a bad file must not leave a half-built slice behind.
+        stage_file="$(stage_check_file "$stage_file")" || exit 2
+    fi
     # `--launch` is the second half of `--with-client`: without a client container there is nothing
     # to launch, and only the slice's own client has the .env/namespace a launch drives. Die here,
     # before the worktree and DB clone, rather than silently skip the launch after the stack is up.
@@ -769,6 +786,20 @@ cmd_new() {
     grep -E '^(Bot\.AutoLogin\.(Min|Max))' "$dir/configs/bots.d/bots.conf" | sed 's/^/  /'
     grep -E '^WorldServerPort' "$dir/configs/worldserver.conf" | sed 's/^/  /'
 
+    # 3a. the stage directory (mounted read-only at /stage), and with --stage the file the worldserver
+    #     runs at startup: the key is replaced when the copied conf has it, appended when it has not.
+    mkdir -p "$dir/stage"
+    sync_stage_library "$name"
+    if [ -n "$stage_file" ]; then
+        cp -f "$stage_file" "$dir/stage/$(basename "$stage_file")"
+        if grep -qE '^Bot\.Stage\.File *=' "$dir/configs/bots.d/bots.conf"; then
+            sed -i -E "s|^Bot\.Stage\.File *=.*|Bot.Stage.File = \"$(basename "$stage_file")\"|" "$dir/configs/bots.d/bots.conf"
+        else
+            printf 'Bot.Stage.File = "%s"\n' "$(basename "$stage_file")" >> "$dir/configs/bots.d/bots.conf"
+        fi
+        grep -E '^Bot\.Stage\.File' "$dir/configs/bots.d/bots.conf" | sed 's/^/  /'
+    fi
+
     # 3b. the headless game client + its Wine prefix, when asked for. Both are reflinked from
     #     stacks/client-template (created once by `stack.sh template --with-client`), so a slice
     #     starts from the same tree the live stack's own client uses at 0 new bytes (~2 s).
@@ -825,6 +856,7 @@ STACK_NAME=$name
 STACK_DIR=./stacks/active/$name
 LOGS_DIR=./stacks/active/$name/logs
 CONFIGS_DIR=./stacks/active/$name/configs
+STAGE_DIR=./stacks/active/$name/stage
 DEPLOY_DIR=./stacks/active/$name/deploy
 DATA_DIR=$data_dir
 DB_BUFFER_POOL=512M
@@ -942,6 +974,26 @@ EOF
     if [ "$launch" = 1 ]; then
         log "Launching the slice's client (--launch)"
         "$ROOT/client.sh" "$name" launch
+    fi
+
+    # `--stage`: the worldserver runs the file at startup (Bot.Stage.File); the set is staged when
+    # Bots.log carries the done line. A failed line is reported, not fatal to the slice; a run that
+    # never finishes is.
+    if [ -n "$stage_file" ]; then
+        if [ "$no_start" = 1 ] || [ "$no_wait" = 1 ]; then
+            info "stage '$(basename "$stage_file")': not awaited ($([ "$no_start" = 1 ] && echo --no-start || echo --no-wait)) - it runs at the worldserver's startup"
+        else
+            log "Waiting for the stage run"
+            local stage_rc=0
+            local sb wout wrc=0; sb="$(basename "$stage_file")"
+            # The startup run belongs to this boot, so its done line is the first one in the new log.
+            wout="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --from file --grep "$(stage_done_re "$sb")" \
+                --lines 1 --timeout "${STAGE_TIMEOUT:-600}")" || wrc=$?
+            stage_report "$name" "$sb" "$wrc" "$wout" || stage_rc=$?
+            info "staged in $(( $(date +%s) - new_t0 )) s from the start of new"
+            [ "$stage_rc" = 2 ] && die "stage '$(basename "$stage_file")' did not finish (see above)"
+            [ "$stage_rc" = 0 ] || info "warning: the stage run had failed/refused/timed-out lines (listed above)"
+        fi
     fi
 
     # No `cmd_status` here any more: it cost a second `compose ps`, a `worldserver --version` exec of
@@ -1313,6 +1365,120 @@ cmd_logs() {
         client)      docker logs -f "wow-$name-client" ;;
         *)           docker logs -f "wow-$name-$what" ;;
     esac
+}
+
+# ---------------------------------------------------------------------------
+# stage files: `.bots stage <file>` runs the `.bots` lines of <Bot.Stage.Dir>/<file> (/stage in the
+# container = stacks/active/<n>/stage) and ends with one Bots.log line, "Stage '<file>' done: ...";
+# each line's result goes to logs/worldserver/stage/<file>.out.
+# ---------------------------------------------------------------------------
+
+# stage_check_file <path> - print the absolute path of a readable stage file whose name is one plain
+# word (it is sent as `bots stage <name>` and written into bots.conf); else say why on stderr, rc 1.
+stage_check_file() {
+    local f="$1"
+    [ -f "$f" ] && [ -r "$f" ] || { printf 'error: stage file %s is not a readable file\n' "$f" >&2; return 1; }
+    case "$(basename "$f")" in
+        *[!A-Za-z0-9._-]*|.*) printf 'error: stage file name %s: use letters, digits, ._- only (no leading dot)\n' "$(basename "$f")" >&2; return 1 ;;
+    esac
+    printf '%s/%s\n' "$(cd "$(dirname "$f")" && pwd)" "$(basename "$f")"
+}
+
+# sync_stage_library <name> - stacks/active/<name>/stage/library becomes a current copy of the repo's
+# stage-library/ (nothing stale is kept); no-op while the repo has no stage-library/.
+sync_stage_library() {
+    [ -d "$ROOT/stage-library" ] || return 0
+    local d="$ACTIVE/$1/stage/library" n="$ACTIVE/$1/stage/library.new.$$"
+    mkdir -p "$ACTIVE/$1/stage"
+    rm -rf "$n"
+    cp -a "$ROOT/stage-library" "$n"
+    # One rename swaps the copy in (the exchange keeps a library in place at every instant); the
+    # two-rename form is the fallback where `mv --exchange` is missing or the library is new.
+    if [ -d "$d" ] && mv -T --exchange "$n" "$d" 2>/dev/null; then
+        rm -rf "$n"
+    else
+        [ ! -d "$d" ] || mv -T "$d" "$n.old"
+        mv -T "$n" "$d"
+        rm -rf "$n.old"
+    fi
+}
+
+# stage_done_re <base> - the Bots.log done line of <base>, as an ERE.
+stage_done_re() { printf "Stage '%s' done:" "$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"; }
+
+# stage_report <name> <base> <observe-wait-rc> <observe-wait-output> - what the finished wait found: the
+# summary and every .out line that is not ok/exists. rc 0 all clean; 1 a failed/refused/timed-out line;
+# 2 no done line (timeout or the worldserver stopped).
+stage_report() {
+    local name="$1" base="$2" rc="$3" out="$4" done_line outf nonok
+    if [ "$rc" != 0 ]; then
+        printf '%s\n' "$out"
+        printf 'error: no "Stage %s done" line (observe wait exit %s)\n' "'$base'" "$rc" >&2
+        return 2
+    fi
+    done_line="$(printf '%s\n' "$out" | grep -a "Stage '.*' done:" | tail -1)"
+    printf '%s\n' "$done_line"
+    outf="$ACTIVE/$name/logs/worldserver/stage/$base.out"
+    if [ -f "$outf" ]; then
+        nonok="$(grep -avE '^L[^ ]+ (ok|exists) ' "$outf" || true)"
+        [ -z "$nonok" ] || printf '%s\n' "$nonok"
+    else
+        printf 'note: %s is missing\n' "$outf" >&2
+    fi
+    # The counts, from the summary line: failed, refused, timed out.
+    local f r t
+    f="$(printf '%s' "$done_line" | sed -nE 's/.* ([0-9]+) failed,.*/\1/p')"
+    r="$(printf '%s' "$done_line" | sed -nE 's/.* ([0-9]+) refused,.*/\1/p')"
+    t="$(printf '%s' "$done_line" | sed -nE 's/.* ([0-9]+) timed out,.*/\1/p')"
+    if [ -z "$f$r$t" ]; then
+        printf 'error: could not read the counts from the done line\n' >&2
+        return 1
+    fi
+    [ "${f:-0}" = 0 ] && [ "${r:-0}" = 0 ] && [ "${t:-0}" = 0 ]
+}
+
+cmd_stage() {
+    local name="${1:-}" file="${2:-}" tmo=600
+    shift 2 2>/dev/null || true
+    local usage="usage: stack.sh stage <name> <file> [--timeout S]"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            --timeout) tmo="${2:-}"; shift 2 2>/dev/null || { echo "error: --timeout needs seconds ($usage)" >&2; exit 2; } ;;
+            *) echo "error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
+        esac
+    done
+    if [ -z "$name" ] || [ -z "$file" ]; then echo "error: $usage" >&2; exit 2; fi
+    case "$tmo" in ''|*[!0-9]*|0) echo "error: --timeout needs a positive number of seconds ($usage)" >&2; exit 2 ;; esac
+    require_stack "$name"
+    file="$(stage_check_file "$file")" || exit 2
+    local base; base="$(basename "$file")"
+    ensure_stage_dir "$name"
+    [ "$tmo" -le 3000 ] || tmo=3000
+    local lock="$ACTIVE/$name/stage/.lock" cur reply wout wrc=0
+    # One stage call at a time per slice, until the worldserver has answered `started` (the file and its
+    # includes are parsed by then): a second call's library swap cannot pull files from under the parse.
+    exec 9>"$lock"
+    flock 9
+    sync_stage_library "$name"
+    local dest="$ACTIVE/$name/stage/$base"
+    [ "$file" -ef "$dest" ] || cp -f "$file" "$dest"
+    # The cursor marks the end of Bots.log before the send: only a line written after it matches, a run
+    # that ends before the wait starts is still found, and a roll of the log cannot lose it.
+    cur="$(mktemp)"
+    "$ROOT/tools/observe/observe" "$name" mark --log Bots.log "$cur" || { rm -f "$cur" "$cur.ino"; die "could not mark Bots.log"; }
+    reply="$("$ROOT/tools/observe/observe" "$name" console "bots stage $base" 2>&1)" || true
+    exec 9>&-
+    case "$reply" in
+        *"Stage '$base' started:"*) ;;
+        *)  rm -f "$cur" "$cur.ino"
+            printf '%s\n' "$reply"
+            printf "error: the worldserver did not start 'bots stage %s'\n" "$base" >&2
+            exit 1 ;;
+    esac
+    wout="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --cursor "$cur" --grep "$(stage_done_re "$base")" \
+        --lines 1 --timeout "$tmo")" || wrc=$?
+    rm -f "$cur" "$cur.ino"
+    stage_report "$name" "$base" "$wrc" "$wout" || exit 1
 }
 
 cmd_console() {
@@ -1982,6 +2148,7 @@ case "${1:-}" in
     party)    shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_party "$@" ;;
     logs)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_logs "${1:?usage: stack.sh logs <name> [worldserver|db|client] [--no-follow|--lines N|--grep RE]}" "${@:2}" ;;
     console)  shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_console "${1:?usage: stack.sh console <name> [\"<line>\"]}" "${@:2}" ;;
+    stage)    shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_stage "$@" ;;
     exec)     shift; if [ "${1:-}" = "--" ]; then shift; fi; cmd_exec "${1:?usage: stack.sh exec <name> <cmd...>}" "${@:2}" ;;
     db)       shift; batch=0
               while :; do case "${1:-}" in --) shift ;; --batch) batch=1; shift ;; *) break ;; esac; done

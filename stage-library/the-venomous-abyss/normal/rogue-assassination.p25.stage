@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Rogue Assassination, tier p25
+# sample: n 18 characters, item level p25 309.75 / p50 327 / p90 335
+# chosen: item level 309, report yqJKYHnMw2dc4ZDN fight 5
+# one real logged character's whole loadout; no player name is in this file
+
+template rogue_assassination_p25
+  spec Assassination
+  talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDGAAAAAYWGsNDAAAAAotlxMzMzMGbzMzsNzyMz8AmxMjxwMjxAsZWGYALglhJwwiBzMAjxA
+  gear
+    head=,id=271875,bonus_id=6652/13695/13662/13333/13847/12845,enchant_id=8017,gem_id=240872
+    neck=,id=268265,bonus_id=6652/13668/13333/13987/12844,gem_id=240983
+    shoulder=,id=271508,bonus_id=13333/13694/6652/13697/12838,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13333/12838
+    chest=,id=271513,bonus_id=13333/13690/6652/13698/12838,enchant_id=7987
+    wrist=,id=159300,bonus_id=13440/6652/13696/13662/12699/12842
+    hands=,id=271511,bonus_id=13333/13691/41/13697/12838
+    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8790/13696
+    legs=,id=271509,bonus_id=13333/13693/6652/13698/12838
+    feet=,id=268247,bonus_id=6652/13662/13333/12838,enchant_id=7963
+    finger1=,id=268249,bonus_id=6652/13668/13333/12838,enchant_id=7967,gem_id=240872
+    finger2=,id=268252,bonus_id=6652/13668/13333/12838
+    trinket1=,id=281215,bonus_id=6652/13333/12838
+    trinket2=,id=270175,bonus_id=42/13333/12838
+    main_hand=,id=271093,bonus_id=6652/13333/12846
+    off_hand=,id=275070,bonus_id=13440/6652/12701/12843

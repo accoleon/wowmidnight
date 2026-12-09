@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Mythic - Shaman Restoration, tier top
+# sample: n 59 characters, item level p25 334 / p50 335 / p90 338
+# chosen: item level 338, report MW9DvnwX7H2CZABh fight 14
+# one real logged character's whole loadout; no player name is in this file
+
+template shaman_restoration_top
+  spec Restoration
+  talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssNzMzYMzYmBjFYDmxiGbDgZgNzgBbjZmpZbZmhZmBLzMzMGMLDAAAMzMYmBAGMD
+  gear
+    head=,id=271483,bonus_id=13335/41/13696/13692/13698/13695/12854,enchant_id=7961,gem_id=240898
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240969/240910
+    shoulder=,id=268231,bonus_id=6652/13662/13335/13848,enchant_id=8031
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271486,bonus_id=13335/13690/6652/13698/12854,enchant_id=8013
+    shirt=,id=268274
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8795/13836/13696,gem_id=240910
+    hands=,id=271484,bonus_id=6652/13335/12854/13691/13697/1587
+    waist=,id=268216,bonus_id=6652/13695/13662/13335/12854,gem_id=240910
+    legs=,id=271482,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=7937
+    feet=,id=271440,bonus_id=41/13662/13335/10844/12854,enchant_id=7993
+    finger1=,id=268252,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240890
+    finger2=,id=272148,bonus_id=13668/12854,enchant_id=7967,gem_id=240914
+    trinket1=,id=281215,bonus_id=41/13335/12856
+    trinket2=,id=270162,bonus_id=6652/13335/12856
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8790/13836

@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Druid Guardian, tier p25
+# sample: n 59 characters, item level p25 301.5 / p50 319 / p90 330.4
+# chosen: item level 298, report 7PY1ckaDr8mQvKAh fight 6
+# one real logged character's whole loadout; no player name is in this file
+
+template druid_guardian_p25
+  spec Guardian
+  talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYGjZ2MLGMLLDMbwoJamZWmZmZGjZMDAAAAAYGbzAW2mZwY2GATAAAAbYmBYxMYAbW2GgZGAD
+  gear
+    head=,id=271528,bonus_id=13334/6652/12841/13696/13692/13698/1558
+    neck=,id=268265,bonus_id=6652/13668/13332/13987/12837,gem_id=240906
+    shoulder=,id=271526,bonus_id=13332/13694/6652/13697/12830
+    back=,id=279220,bonus_id=6652/13662/12836
+    chest=,id=271531,bonus_id=6652/12841/13440/13690/13698/1558
+    wrist=,id=272246,bonus_id=6652/13696/11215/13663/12822
+    hands=,id=250025,bonus_id=13337/13440/6652/13574/12802
+    waist=,id=272245,bonus_id=12834/6652/13696/13662
+    legs=,id=271527,bonus_id=13693/13440/6652/13698/12845
+    feet=,id=277786,bonus_id=6652/13662/12830
+    finger1=,id=256972,bonus_id=6652/13668/12830,enchant_id=7967,gem_id=240906
+    finger2=,id=268252,bonus_id=6652/13668/13332/12834,enchant_id=7967,gem_id=240871
+    trinket1=,id=249343,bonus_id=6652/13333/12790
+    trinket2=,id=193701,bonus_id=13440/6652/12699/13654
+    main_hand=,id=171517,bonus_id=8902/7756/12701/12846

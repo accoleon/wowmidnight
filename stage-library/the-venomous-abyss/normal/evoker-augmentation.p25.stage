@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Evoker Augmentation, tier p25
+# sample: n 5 characters, item level p25 306 / p50 330 / p90 333.2
+# chosen: item level 306, report qADRB72LGpdZbmhw fight 67
+# one real logged character's whole loadout; no player name is in this file
+
+template evoker_augmentation_p25
+  spec Augmentation
+  talents CEcBAAAAAAAAAAAAAAAAAAAAAMMzMbzMzgZYmZZGzMjZ2AAAAAAAAYmhxMYM1YmZGAAAAMjZMmZ2GzMwMMwYGLsADMDDNwCGjZGAYA
+  gear
+    head=,id=271501,bonus_id=6652/13696/13440/13692/13698/12846
+    neck=,id=251142,bonus_id=12834/13440/6652/13668/12699
+    shoulder=,id=272252,bonus_id=6652/13662/12836
+    back=,id=251132,bonus_id=12843/13440/6652/13662/12699
+    chest=,id=271504,bonus_id=6652/12830/13690/13698/1548
+    wrist=,id=272254,bonus_id=6652/13696/13662/12836
+    hands=,id=271502,bonus_id=6652/12842/13440/13691/13697/1561
+    waist=,id=268254,bonus_id=6652/13695/13662/13333/12835
+    legs=,id=271500,bonus_id=6652/12830/13693/13698/1548
+    feet=,id=268233,bonus_id=6652/13662/13333/12835
+    finger1=,id=159459,bonus_id=12842/13440/6652/13668/12699
+    finger2=,id=272149,bonus_id=6652/13668/12843
+    trinket1=,id=270170,bonus_id=6652/13333/12838
+    trinket2=,id=251792,bonus_id=12842
+    main_hand=,id=160216,bonus_id=12849/13440/6652/12701
+    off_hand=,id=159667,bonus_id=13440/6652/12699/12845

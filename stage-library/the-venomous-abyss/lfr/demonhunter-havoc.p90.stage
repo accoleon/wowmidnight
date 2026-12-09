@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Demon Hunter Havoc, tier p90
+# sample: n 74 characters, item level p25 292.25 / p50 311 / p90 328
+# chosen: item level 328, report PXap7B12D83RGTVr fight 2
+# one real logged character's whole loadout; no player name is in this file
+
+template demonhunter_havoc_p90
+  spec Havoc
+  talents CEkAAAAAAAAAAAAAAAAAAAAAAYgZmZ2MmZmxMzkxMDAAAAAAYWegxsNDzMz2MzYZmxMWmZYmlZ2mBDjlNmwYmxwCAAAAAAAYmBYAAAAYA
+  gear
+    head=,id=271537,bonus_id=13334/6652/13696/13847/13692/13698/12854,enchant_id=8017
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854/13696,gem_id=240967/240906
+    shoulder=,id=268246,bonus_id=6652/13662/13335/12853,enchant_id=8001
+    back=,id=251132,bonus_id=13440/6652/13662/12699/12846
+    chest=,id=271540,bonus_id=12846/6652/13440/13690/13698/1574,enchant_id=7987
+    shirt=,id=6097
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240898
+    hands=,id=271538,bonus_id=13334/13691/6652/13697/12846
+    waist=,id=271534,bonus_id=6652/13335/13696/12853
+    legs=,id=271536,bonus_id=6652/13440/13693/13698/12846,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/12715/8791/13836,enchant_id=8019
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=7967,gem_id=240916
+    finger2=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240898
+    trinket1=,id=270175,bonus_id=6652/13334/12854
+    trinket2=,id=270173,bonus_id=6652/13334/12854
+    main_hand=,id=268209,bonus_id=6652/13334/12854,enchant_id=8689
+    off_hand=,id=237840,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689

@@ -15,6 +15,7 @@ developed on the clone's committed `bots` branch (distributed as `framework/bots
 | the decision-digest format | [`docs/decision-digest.md`](docs/decision-digest.md) |
 | traps, by subsystem | `tools/traps/traps show <id>` / `search`; narrative [`docs/traps.md`](docs/traps.md), enforcement [`docs/traps-index.md`](docs/traps-index.md), guards in `./check.sh` |
 | per-slice stacks + the `wow_slice` contract | [`docs/dev-stacks.md`](docs/dev-stacks.md) |
+| a slice's bots (race, class, spec, level, talents, gear, quests, group) from one file | the `wow-bot-staging` skill; [`docs/bot-stage-files.md`](docs/bot-stage-files.md) |
 | build tooling / Docker image | [`docs/build-tooling.md`](docs/build-tooling.md) |
 | Python CLI house style | [`docs/python-tooling.md`](docs/python-tooling.md) |
 | what a bot did (structured events per bot, SQLite) | `tools/telemetry/telemetry --help`; [`docs/bot-events.md`](docs/bot-events.md) |

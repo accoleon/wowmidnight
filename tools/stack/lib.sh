@@ -195,11 +195,22 @@ compose_files() { # compose_files <name>
     return 0
 }
 
+# ensure_stage_dir <name> - the slice's stage directory (mounted at /stage) exists and its .env names
+# it, so the compose file's `${STAGE_DIR}` bind source is never missing: a slice created before the
+# mount existed gets both on its next compose call. Idempotent; a name with no .env is left alone.
+ensure_stage_dir() {
+    local f; f="$(env_file "$1")"
+    [ -f "$f" ] || return 0
+    grep -q '^STAGE_DIR=' "$f" || printf 'STAGE_DIR=./stacks/active/%s/stage\n' "$1" >> "$f"
+    mkdir -p "$(stack_dir "$1")/stage"
+}
+
 # compose_slice <name> <compose args...> - docker compose for a slice, addressed through its .env.
 # It deliberately does NOT repair a stale .env: normalize_client_env stays with stack.sh, the tool
 # that knows the sway paths.
 compose_slice() {
     local name="$1"; shift
+    ensure_stage_dir "$name"
     local -a files=(); local x
     while IFS= read -r x; do files+=("$x"); done < <(compose_files "$name")
     docker compose -p "wow-$name" --env-file "$(env_file "$name")" "${files[@]}" "$@"
