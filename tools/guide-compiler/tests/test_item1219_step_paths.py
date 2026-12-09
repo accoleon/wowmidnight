@@ -101,8 +101,10 @@ def test_the_shipped_file_parses_and_carries_the_tomb_of_ulatek_walks():
     shipped = cg.load_step_path_overrides()
     blocks = {}
     for glob_, _text, ids, idx, x, y, ui, _src in shipped:
-        assert glob_ == "Dungeon Guides\\Midnight Raids\\Venomous Abyss" and ui == 0 and y == 0.0
+        assert glob_ == "Dungeon Guides\\Midnight Raids\\Venomous Abyss" and ui == 0
         blocks.setdefault(ids, []).append((idx, x))
+    sszorak = blocks.pop((257347,))
+    assert [i for i, _x in sszorak] == list(range(13)) and sszorak[0][1] == 698.6 and sszorak[-1][1] == 357.0
     assert blocks == {(259447, 257911): [(0, 1071.0), (1, 1112.0)],
                       (24239, 259854): [(0, 1071.0), (1, 1112.0)],
                       (268956,): [(0, 1203.0), (1, 1245.0)]}
