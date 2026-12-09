@@ -31,26 +31,23 @@ when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
 # step 2: 6673 Battle Shout
 when knows(6673) and self_level >= 10 and ready(6673) and not has_aura(6673) -> cast 6673 self
-# step 3: 6343 Thunder Clap
-when knows(6343) and self_level >= 10 and ready(6343) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 6343 victim
-# step 4: 190411 Whirlwind
-when knows(190411) and self_level >= 10 and ready(190411) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 190411 victim
-# step 5: 1719 Recklessness
-when knows(1719) and self_level >= 10 and ready(1719) and in_combat and not has_aura(1719) -> cast 1719 self
-# step 6: 107574 Avatar
-when knows(107574) and self_level >= 10 and ready(107574) and in_combat and not has_aura(107574) -> cast 107574 self
-# step 7: 385059 Odyn's Fury
-when knows(385059) and self_level >= 10 and ready(385059) and in_combat and not own_aura_up(385059) and not weapon_imbued(385059) and not poison_class_up(385059) and not heal_not_needed(385059) and not dot_still_running(385059) -> cast 385059
-# step 8: 184367 Rampage
-when knows(184367) and self_level >= 10 and ready(184367) and victim and in_combat and self_power >= 80 -> cast 184367 victim
-# step 9: 227847 Bladestorm
-when knows(227847) and self_level >= 10 and ready(227847) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 227847 victim
-# step 10: 5308 Execute
-when knows(5308) and self_level >= 10 and ready(5308) and victim and in_combat and target_hp_pct <= 35 -> cast 5308 victim
-# step 11: 23881 Bloodthirst
-when knows(23881) and self_level >= 10 and ready(23881) and in_combat and not own_aura_up(23881) and not weapon_imbued(23881) and not poison_class_up(23881) and not heal_not_needed(23881) and not dot_still_running(23881) -> cast 23881
-# step 12: 85288 Raging Blow
-when knows(85288) and self_level >= 10 and ready(85288) and in_combat and not own_aura_up(85288) and not weapon_imbued(85288) and not poison_class_up(85288) and not heal_not_needed(85288) and not dot_still_running(85288) -> cast 85288
+# SimulationCraft midnight warrior_fury (slayer list): Rampage keeps Enrage 184362 up - first when Enrage is about
+# to end, then at the rage cap; Bladestorm and Execute inside Recklessness; Raging Blow and Bloodthirst build rage
+# and proc Enrage; Whirlwind first on 2+ targets only when its cleave buff 85739 is down.
+when knows(190411) and ready(190411) and victim and in_combat and target_enemies_within(10) >= 2 and not has_aura(85739) -> cast 190411 victim
+when knows(1719) and ready(1719) and in_combat and victim and not has_aura(1719) -> cast 1719 self
+when knows(107574) and ready(107574) and in_combat and victim and not has_aura(107574) -> cast 107574 self
+when knows(184367) and ready(184367) and victim and in_combat and affordable(184367) and self_aura_remaining(184362) < 1500 -> cast 184367 victim
+when knows(184367) and ready(184367) and victim and in_combat and self_power >= 95 -> cast 184367 victim
+when knows(227847) and ready(227847) and victim and in_combat and (has_aura(1719) or target_enemies_within(10) >= 2) -> cast 227847 victim
+when knows(5308) and ready(5308) and victim and in_combat and has_aura(280776) -> cast 5308 victim
+when knows(385059) and ready(385059) and victim and in_combat -> cast 385059 victim
+when knows(5308) and ready(5308) and victim and in_combat and target_hp_pct <= 35 -> cast 5308 victim
+when knows(85288) and ready(85288) and victim and in_combat -> cast 85288 victim
+when knows(184367) and ready(184367) and victim and in_combat and affordable(184367) -> cast 184367 victim
+when knows(23881) and ready(23881) and victim and in_combat -> cast 23881 victim
+when knows(190411) and ready(190411) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 190411 victim
+when knows(6343) and ready(6343) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 6343 victim
 # step 13: 57755 Heroic Throw
 when knows(57755) and self_level >= 10 and ready(57755) and in_combat and not own_aura_up(57755) and not weapon_imbued(57755) and not poison_class_up(57755) and not heal_not_needed(57755) and not dot_still_running(57755) -> cast 57755
 # step 14: 1464 Slam

@@ -73,8 +73,9 @@ when knows(85673) and ready(85673) and power(9) >= 3 and target_projected_hp_pct
 when knows(82326) and ready(82326) and in_combat and self_mana_pct >= 30 and target_projected_hp_pct < 75 and not ready(20473) and not has_aura(54149) -> cast 82326 party_member
 when knows(82326) and ready(82326) and in_combat and self_mana_pct >= 40 and target_projected_hp_pct < 60 -> cast 82326 party_member
 when knows(19750) and ready(19750) and in_combat and target_projected_hp_pct < 90 -> cast 19750 party_member
-# step 10: 53563 Beacon of Light, on the tank only and recast only while the tank lacks it.
-when knows(53563) and self_level >= 16 and ready(53563) and any(party_members, role == tank and not has_aura(53563)) -> cast 53563 first(party_members, role == tank and not has_aura(53563))
+# step 10: 53563 Beacon of Light, on a tank, recast only while no tank carries it: one beacon moves between two tanks,
+# so "a tank lacks it" recast it every global cooldown in a two-tank raid.
+when knows(53563) and self_level >= 16 and ready(53563) and any(party_members, role == tank) and not any(party_members, role == tank and has_aura(53563)) -> cast 53563 first(party_members, role == tank)
 # Item 1117: Holy Armaments (Lightsmith), whenever ready in combat (2 shared charges, 60 s), above the damage rows. The
 # talent teaches Holy Bulwark 432459; after a Holy Bulwark the Holy Armament Override 432478 turns the button into Sacred
 # Weapon 432472 until a Sacred Weapon turns it back, so the rows cast 432459 and the engine casts what the button casts

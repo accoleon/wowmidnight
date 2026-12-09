@@ -35,6 +35,9 @@ when knows(33763) and ready(33763) and group_tank and target_hp_pct <= 90 and ta
 when knows(774) and ready(774) and group_tank and target_hp_pct <= 90 and self_mana_pct >= 30 and target_aura_remaining(774) <= 3600 -> cast 774 group_tank
 # Wild Growth above every blanket Rejuvenation: 3+ members at 90 percent or less.
 when knows(48438) and ready(48438) and in_combat and self_mana_pct >= 20 and count(party_members, hp_pct <= 90) >= 3 and target_hp_pct <= 90 -> cast 48438 party_member
+# Efflorescence 145205: a 30 s ground heal under the tank, recast only once the bot's own area is gone
+# (no cooldown and no caster aura, so `areatrigger_active` is the only thing that stops a recast every GCD).
+when knows(145205) and ready(145205) and in_combat and group_tank and not areatrigger_active(145205) -> cast_at 145205 at group_tank
 # Tranquility when 8+ members are at 60 percent or less.
 when knows(740) and ready(740) and in_combat and count(party_members, hp_pct <= 60) >= 8 -> cast 740
 # Item 1033: pre-Rejuvenation: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).

@@ -204,6 +204,7 @@ GATES.update({
     "pet_can_bloodlust":           ("bool", 0),
     "pet_aura_remaining":          ("int",  1),   # local://voidspark266-undeclared-names.txt - arg = spell id; find_pet_aura(id)->remaining.count() (ShouldBarbedShot / ShouldWildThrash)
     "pet_is_summon_of":            ("bool", 1),   # arg = summon spell id; 1 iff the bot's pet entry == that spell's SUMMON_PET MiscValue (Pet::Create sets the entry synchronously; the spellbook pet_has_spell reads is filled async)
+    "areatrigger_active":          ("bool", 1),   # arg = spell id; 1 iff the bot owns an area trigger created by that spell (Unit::GetAreaTrigger) - Efflorescence 145205
     "pet_has_spell":               ("bool", 1),   # local://voidspark266-undeclared-names.txt - arg = spell id; closes the two-emitter pet idiom (does the pet's own spellbook have it?)
     "charges":                     ("int",  1),   # local://voidspark266-undeclared-names.txt - arg = spell id; the bot's banked charges (BARBED_SHOT >= 2, ShouldBarbedShot)
     # value-helper selectors (pointer gates; action targets via `at`, §5)
