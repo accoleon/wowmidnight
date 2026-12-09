@@ -497,6 +497,12 @@ def test_prompt_names_the_zygor_dir():
     assert str(bw.ZYGOR_DIR) in bw.build_prompt("Bot", 1, "packet")
 
 
+def test_prompt_records_acceptance_before_queue_and_retries_a_refusal():
+    text = bw.build_prompt("Bot", 1, "packet")
+    assert text.index("roadmap run acceptance N pass") < text.index("roadmap queue add N")
+    assert "If it refuses, record the acceptance and run `queue add` again" in text
+
+
 def test_live_claude_sends_the_prompt_on_stdin(tmp_path):
     """A fake `claude` echoes stdin back as the result event: the prompt reaches it even after --add-dir."""
     fake = tmp_path / "bin" / "claude"

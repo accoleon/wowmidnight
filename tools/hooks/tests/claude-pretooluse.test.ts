@@ -160,6 +160,12 @@ describe("queue add approval guard (item 664)", () => {
     expect(denied(bash("tools/roadmap/roadmap queue add 664 --sha abc", [], "s1", "not-run"))).toContain("approval-guard");
   });
 
+  test("the refusal names the acceptance-pass route as well as the user's approval", () => {
+    const why = denied(bash("tools/roadmap/roadmap queue add 664 --sha abc", [], "s1", "not-run"));
+    expect(why).toContain("roadmap run acceptance 664 pass");
+    expect(why).toContain("AskUserQuestion");
+  });
+
   test("the approvals ledger is not the model's to write", () => {
     expect(denied(bash("echo x >> /r/roadmap/approvals.jsonl", []))).toContain("approval-guard");
     expect(bash("tail -3 /r/roadmap/approvals.jsonl", [])).toBeUndefined();

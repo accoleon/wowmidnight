@@ -124,7 +124,7 @@ export function queueApprovalRefusal(cmd: string, session: string | undefined, r
   if (acceptance(item, root) === "pass") return undefined;
   const approved = approvals(root).filter((a) => a.item === item && (!session || a.session_id === session) && /^\s*approve/i.test(a.answer));
   if (approved.length) return undefined;
-  return `approval-guard: \`queue add ${item}\` needs the user's approval in this session. Put the review to them first with AskUserQuestion (a question naming "item ${item}": the findings by path:line and what the run settled or did not against Done-when; options Approve… / Hold / Re-run), then queue on an "Approve…" answer.`;
+  return `approval-guard: \`queue add ${item}\` needs either item ${item}'s last run recorded as \`acceptance: pass\` (\`roadmap run acceptance ${item} pass --source "…"\` after a review that found no defect, then queue add again) or the user's approval in this session: put the review to them with AskUserQuestion (a question naming "item ${item}": the findings by path:line and what the run settled or did not against Done-when; options Approve… / Hold / Re-run), then queue on an "Approve…" answer.`;
 }
 
 /** The approvals ledger is the hook's to write, never the model's. */
