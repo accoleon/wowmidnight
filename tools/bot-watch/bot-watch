@@ -286,7 +286,8 @@ class StreamRenderer:
             if isinstance(ev.get("result"), str):
                 self.result = ev["result"]
             return
-        content = (ev.get("message") or {}).get("content")
+        msg = ev.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
         if kind not in ("assistant", "user") or not isinstance(content, list):
             return
         for block in content:
@@ -354,6 +355,8 @@ class Live:
                 proc.wait()
             finally:
                 timer.cancel()
+                if proc.poll() is None:   # an error or Ctrl-C here must not leave a billed session running
+                    kill_tree(proc.pid)
             if proc.returncode in (-9, -15) and renderer.result is None:
                 raise Stop(f"claude timed out after {CLAUDE_TIMEOUT_S // 3600} h (logs in {logdir})")
         if renderer.result is None:

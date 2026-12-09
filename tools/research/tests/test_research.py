@@ -103,6 +103,17 @@ def test_argv_shape_and_prompt_on_stdin(env):
     assert dump["config"] == "/elsewhere"   # the wrapper sets its own config dir; research does not force one
 
 
+def test_a_string_message_event_is_skipped(env):
+    """Claude Code emits some events whose `message` is a plain string; they are not tool calls."""
+    install(env, "claude-api", "#!/usr/bin/env python3\nimport json, sys\nsys.stdin.read()\n"
+            "print(json.dumps({'type': 'system', 'message': 'a status string'}))\n"
+            "print(json.dumps({'type': 'assistant', 'message': 'also a string'}))\n"
+            "print(json.dumps({'type': 'result', 'result': '## Answer\\nok', 'total_cost_usd': 0.01}))\n")
+    r = invoke("does it parse")
+    assert r.exit_code == 0, r.output
+    assert (only_run(env) / "findings.md").read_text().startswith("## Answer")
+
+
 def test_out_copies_findings(env):
     install(env, "claude-api", FAKE_OK)
     dest = env / "x" / "f.md"

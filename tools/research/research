@@ -116,7 +116,8 @@ class Stream:
         if ev.get("type") == "result":
             self.result = ev
             return
-        content = (ev.get("message") or {}).get("content")
+        msg = ev.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
         if ev.get("type") != "assistant" or not isinstance(content, list):
             return
         stamp = datetime.datetime.now().strftime("%H:%M:%S")
@@ -164,6 +165,8 @@ def run_claude(billing, argv, prompt, rundir, timeout_s, emit=None):
             proc.wait()
         finally:
             timer.cancel()
+            if proc.poll() is None:   # an error or Ctrl-C here must not leave a billed session running
+                kill_tree(proc.pid)
     return stream.result, proc.returncode, bool(timed_out)
 
 
