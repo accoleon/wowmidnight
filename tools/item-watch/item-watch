@@ -1,0 +1,644 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""item-watch - carry a list or range of roadmap items from claim to landing, one headless session per item.
+
+A script loop with no model context of its own. For each item it decides skip or run, waits for room under the
+`wow_slice` pace cap, starts one plan-billed `claude -p` session that follows the wow-roadmap item flow, parses the
+session's final ITEM_WATCH_RESULT line, waits for a queued item's landing and, after a failed landing, starts one
+follow-up session. The only state is the JSON file under $RUNTIME_ROOT/item-watch/<stamp>/.
+"""
+
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import click
+import psutil
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNTIME_ROOT = Path(os.environ.get("RUNTIME_ROOT") or "/home/accoleon/wowmidnight-runtime")
+STATE_ROOT = RUNTIME_ROOT / "item-watch"
+STACKS_ACTIVE = RUNTIME_ROOT / "stacks" / "active"
+ROADMAP = ROOT / "tools" / "roadmap" / "roadmap"
+USAGE_CMD = None   # the `usage` argv; None: $WOW_USAGE_CMD, else tools/usage/usage (tests set a fake)
+CLAUDE_TIMEOUT_S = 6 * 3600
+CLAUDE_CONFIG_DIR = Path.home() / ".claude-personal"   # the personal account's config: plan billing
+PERMISSION_MODES = ["acceptEdits", "auto", "bypassPermissions", "manual", "dontAsk", "plan"]
+RESULT_PREFIX = "ITEM_WATCH_RESULT "
+RUNNABLE = ("open", "in-progress")
+TERMINAL = ("landed", "hold", "give_up", "skipped")
+MAX_PARALLEL = 3
+PACE_POLL_S = 300
+SLICE_GRACE_S = 900   # a session started this recently may not have launched its slice yet: it counts against the room
+MAX_ITEMS = 500
+
+
+class WatchError(Exception):
+    """A known failure: printed as `item-watch: <reason>`, exit 2."""
+
+
+class Stop(Exception):
+    """The whole loop ends with exit 1 and this message."""
+
+
+class SessionError(Exception):
+    """A claude session ended without a result (timeout, crash); the item is given up with this reason."""
+
+
+def say(msg):
+    click.echo(f"{datetime.datetime.now().strftime('%H:%M:%S')} {msg}")
+
+
+def die(msg):
+    click.echo(f"item-watch: {msg}", err=True)
+    sys.exit(2)
+
+
+# ---- the item list ---------------------------------------------------------------------------
+
+def parse_items(spec):
+    """`1612-1625`, `1612,1615,1620-1622` -> ordered unique item numbers."""
+    out = []
+    for part in spec.split(","):
+        m = re.fullmatch(r"\s*(\d+)(?:\s*-\s*(\d+))?\s*", part)
+        if not m:
+            raise WatchError(f"bad item list {spec!r}: {part!r} is not N or A-B")
+        lo = int(m.group(1))
+        hi = int(m.group(2) or lo)
+        if lo < 1 or hi < lo:
+            raise WatchError(f"bad item range {part.strip()!r}")
+        if hi - lo >= MAX_ITEMS:
+            raise WatchError(f"more than {MAX_ITEMS} items in {part.strip()!r}")
+        out += [n for n in range(lo, hi + 1) if n not in out]
+    return out
+
+
+# ---- the result line ---------------------------------------------------------------------------
+
+def parse_result(text, item):
+    """The last ITEM_WATCH_RESULT line -> a validated dict; anything else -> give_up with the parse error."""
+    last = None
+    for ln in (text or "").splitlines():
+        if ln.startswith(RESULT_PREFIX):
+            last = ln[len(RESULT_PREFIX):]
+    if last is None:
+        return {"outcome": "give_up", "item": item, "reason": "parse error: no ITEM_WATCH_RESULT line"}
+    try:
+        obj = json.loads(last)
+        if not isinstance(obj, dict):
+            raise ValueError("result is not an object")
+        outcome = obj.get("outcome")
+        if outcome not in ("queued", "hold", "give_up"):
+            raise ValueError(f"unknown outcome {outcome!r}")
+        if obj.get("item") != item or isinstance(obj.get("item"), bool):
+            raise ValueError(f"item must be {item}: {obj.get('item')!r}")
+        out = {"outcome": outcome, "item": item}
+        if outcome == "queued":
+            sha = obj.get("sha")
+            if not isinstance(sha, str) or not re.fullmatch(r"[0-9a-f]{7,40}", sha):
+                raise ValueError(f"queued needs a hex sha: {sha!r}")
+            out["sha"] = sha
+            return out
+        reason = obj.get("reason")
+        if not isinstance(reason, str) or not reason.strip():
+            raise ValueError("reason must be a non-empty string")
+        out["reason"] = reason
+        if outcome == "hold":
+            branch = obj.get("branch")
+            if not isinstance(branch, str) or not re.fullmatch(r"hold/[\w./-]+", branch):
+                raise ValueError(f"hold needs a hold/<name> branch: {branch!r}")
+            out["branch"] = branch
+        return out
+    except ValueError as e:     # json.JSONDecodeError is a ValueError
+        return {"outcome": "give_up", "item": item, "reason": f"parse error: unparseable result line: {e}"}
+
+
+# ---- the prompts ---------------------------------------------------------------------------
+
+CONSTRAINTS = """\
+## Constraints
+- Never create memory files. No edits to CLAUDE.md, AGENTS.md, `.claude/`, skills or docs/*.md.
+- No edits to configs/*.conf, docker-compose.yml or local_sql_fixes/, and no new conf keys (use code constants).
+- Never run `docker compose`, `./build-trinitycore.sh`, `framework/work.sh integrate|promote` or
+  `tools/framework/framework integration integrate|promotion promote`: in this headless session a command the
+  settings ask about is refused, not asked.
+- Do not `git fetch` in trinitycore/. Do not queue or touch other sessions' items.
+- Code and SQL comments state the rule only, with no item numbers or dates. Roadmap records use neutral words.
+- Times to the user are America/Los_Angeles.
+"""
+
+RESULT_CONTRACT = """\
+## Final line
+End with exactly one final line, `ITEM_WATCH_RESULT ` followed by one JSON object, nothing after it:
+- `{{"outcome":"queued","item":{item},"sha":"<full sha of the reviewed tip>"}}` ONLY when the run's report says
+  `acceptance: pass`, your critical review's verdict is solved, and you ran `roadmap queue add {item} ...`
+  yourself. Do not wait for the landing; the calling script does.
+- `{{"outcome":"hold","item":{item},"branch":"hold/<name>","reason":"..."}}` for anything that needs the
+  user's approval (a design choice, extra scope, a finding you cannot settle, an acceptance that is not pass).
+  First rename the slice branch to `hold/<name>`, reap the stack with `./stack.sh rm <slice> --keep-branch`, and
+  record `roadmap record {item} --note "..."` naming the findings by path:line.
+- `{{"outcome":"give_up","item":{item},"reason":"..."}}` when the item cannot be carried.
+"""
+
+PROMPT = """\
+work on {item}
+
+You are a headless session (`claude -p`): there is no user to ask. Carry roadmap item {item} from claim to a
+queued landing, following AGENTS.md, CLAUDE.md and the wow-roadmap skill (claim, scope, run, review, land) and the
+wow-patch-review skill.
+
+## Steps, in order
+1. Read the record: `tools/roadmap/roadmap show {item}`. The prompt above claimed it. If the record is held by
+   another session or already delivered, end with give_up.
+2. Scope the change from the record and the code it names (`wow-roadmap`).
+3. Run ONE `wow_slice` Agent call (description naming `item {item}`; the cause or code path, the observable, a
+   `## Staging` block and a time budget). It must NOT run in the background: headless `-p` ends when the main
+   turn ends, so wait for the agent.
+4. Review as the critical reviewer (wow-roadmap, wow-patch-review): the branch's diff, a clean
+   `git status --short`, the report's claims against the slice's raw logs. A failed run is debugged here before
+   another Agent call.
+5. If solved and the report says `acceptance: pass`: `git rebase bots` in the tree, run
+   `tools/sql-migration/wow-sql-migration check` when the change has SQL, record `roadmap run acceptance {item}
+   pass --source "..."`, `./stack.sh down <slice>`, then as a separate command
+   `roadmap queue add {item} --sha <full sha> --kind slice --branch slice/<name>`.
+6. Otherwise hold or give up as the final line says.
+{extra}
+{contract}
+{constraints}"""
+
+RETRY_EXTRA = """
+## Earlier attempt
+An earlier session on this item ended without a queued result: {reason}
+Check the record's notes and `git branch --list 'hold/*' 'slice/*'` for what it left, then continue or start over.
+"""
+
+FOLLOWUP_PROMPT = """\
+work on {item}
+
+The fix you queued for item {item} (sha {sha}) failed to land. The landing output follows.
+
+{failure}
+
+Diagnose the failure and correct the head: same steps 3-5 as the item flow (slice review, rebase, migration check,
+acceptance, `roadmap queue add {item} ...`). Do not wait for the landing.
+
+{contract}
+{constraints}"""
+
+
+def build_prompt(item, previous=None):
+    extra = RETRY_EXTRA.format(reason=previous) if previous else ""
+    return PROMPT.format(item=item, extra=extra, contract=RESULT_CONTRACT.format(item=item), constraints=CONSTRAINTS)
+
+
+def build_followup(item, sha, failure):
+    return FOLLOWUP_PROMPT.format(item=item, sha=sha, failure=failure.strip()[-1500:],
+                                  contract=RESULT_CONTRACT.format(item=item), constraints=CONSTRAINTS)
+
+
+# ---- the stream ---------------------------------------------------------------------------
+
+TOOL_ARG_KEYS = ("description", "command", "file_path", "pattern", "prompt")
+TOOL_LINE_CHARS = 160
+
+
+def _first_line(text):
+    return str(text).strip().splitlines()[0][:TOOL_LINE_CHARS] if str(text).strip() else ""
+
+
+def tool_summary(block):
+    inp = block.get("input") or {}
+    detail = next((_first_line(inp[k]) for k in TOOL_ARG_KEYS if inp.get(k)), "")
+    name = block.get("name", "?")
+    if name in ("Agent", "Task") and inp.get("description") and detail != _first_line(inp["description"]):
+        detail = f"{_first_line(inp['description'])} | {detail}"
+    return f"[{name}] {detail}"[:TOOL_LINE_CHARS + 40]
+
+
+class StreamRenderer:
+    """Turns `claude -p --output-format stream-json --verbose` lines into terminal lines; `result` holds the text of
+    the final `result` event."""
+
+    def __init__(self, emit):
+        self.emit = emit
+        self.result = None
+
+    def feed(self, raw):
+        try:
+            ev = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(ev, dict):
+            return
+        sub = "  > " if ev.get("parent_tool_use_id") is not None else ""
+        kind = ev.get("type")
+        if kind == "result":
+            if isinstance(ev.get("result"), str):
+                self.result = ev["result"]
+            return
+        msg = ev.get("message")
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if kind not in ("assistant", "user") or not isinstance(content, list):
+            return
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if kind == "assistant" and block.get("type") == "text" and block.get("text", "").strip():
+                for ln in block["text"].rstrip().splitlines():
+                    self.emit(f"{sub}{ln}")
+            elif kind == "assistant" and block.get("type") == "tool_use":
+                self.emit(f"{sub}{tool_summary(block)}")
+            elif kind == "user" and block.get("type") == "tool_result" and block.get("is_error"):
+                body = block.get("content")
+                if isinstance(body, list):
+                    body = " ".join(b.get("text", "") for b in body if isinstance(b, dict))
+                self.emit(f"{sub}[tool error] {_first_line(body or '')}")
+
+
+def kill_tree(pid):
+    try:
+        procs = psutil.Process(pid).children(recursive=True)[::-1] + [psutil.Process(pid)]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+
+
+# ---- the live calls (injected in tests) -----------------------------------------------------
+
+def usage_argv():
+    if USAGE_CMD:
+        return list(USAGE_CMD)
+    env = os.environ.get("WOW_USAGE_CMD")
+    return env.split() if env else [str(ROOT / "tools" / "usage" / "usage")]
+
+
+class Live:
+    """roadmap, usage and claude; tests substitute a fake with the same methods."""
+
+    def show(self, item):
+        """The roadmap record as a dict (read-only), None when no item has that number."""
+        rc, out, err = local[str(ROADMAP)]["show", str(item), "--json"].run(retcode=None)
+        if rc != 0:
+            if "no item matches" in err + out:
+                return None
+            raise WatchError(f"roadmap show {item} failed (rc {rc}): {(err or out).strip()[:300]}")
+        data = json.loads(out)
+        return data[0] if isinstance(data, list) else data
+
+    def pace(self):
+        """`usage pace --json` as a dict: slice_room, live_slices, slice_cap."""
+        p = subprocess.run(usage_argv() + ["pace", "--json"], capture_output=True, text=True, timeout=60)
+        if p.returncode != 0:
+            raise WatchError(f"usage pace failed (rc {p.returncode}): {(p.stderr or p.stdout).strip()[:300]}")
+        return json.loads(p.stdout)
+
+    def queue_wait(self, item):
+        rc, out, err = local[str(ROADMAP)]["queue", "wait", str(item)].run(retcode=None)
+        return rc, out + err
+
+    def queue_status(self):
+        rc, out, err = local[str(ROADMAP)]["queue", "status"].run(retcode=None)
+        return out + err
+
+    def claude(self, argv, prompt, logdir, tag, emit):
+        """Run plan-billed claude with cwd = the repo root and the prompt on stdin (`--add-dir` takes every argument
+        after it), rendering the stream through emit; the raw stream and stderr go to logdir. Returns the final
+        text of the `result` event."""
+        out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
+        renderer = StreamRenderer(emit)
+        with out_path.open("wb") as fo, err_path.open("wb") as fe:
+            cmd = local["claude"][argv].with_cwd(str(ROOT)).with_env(CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR))
+            proc = cmd.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe)
+            proc.stdin.write(prompt.encode())
+            proc.stdin.close()
+            timer = threading.Timer(CLAUDE_TIMEOUT_S, kill_tree, [proc.pid])
+            timer.start()
+            try:
+                for raw in proc.stdout:
+                    fo.write(raw)
+                    fo.flush()
+                    renderer.feed(raw.decode("utf-8", "replace"))
+                proc.wait()
+            finally:
+                timer.cancel()
+                if proc.poll() is None:   # an error or Ctrl-C must not leave a billed session running
+                    kill_tree(proc.pid)
+            if proc.returncode in (-9, -15) and renderer.result is None:
+                raise SessionError(f"claude timed out after {CLAUDE_TIMEOUT_S // 3600} h")
+        if renderer.result is None:
+            err = err_path.read_text(errors="replace").strip().splitlines()
+            raise SessionError(f"claude exited {proc.returncode} with no result: {' | '.join(err[-3:])[:400]}")
+        return renderer.result
+
+
+def wait_landing(live, item, log=say):
+    """roadmap queue wait, re-run while it timed out with the item still queued/landing. -> (landed, text)."""
+    while True:
+        rc, text = live.queue_wait(item)
+        if rc == 0:
+            return True, text
+        if "timed out" in text and re.search(rf"\bitem {item} .*\b(queued|landing)\b", live.queue_status()):
+            log(f"item {item} still in the queue; waiting again")
+            continue
+        return False, text
+
+
+# ---- the state file ---------------------------------------------------------------------------
+
+class State:
+    """items: {n: {status, attempts, followups, sessions, sha, outcome, note}}; status is pending, running, queued or a
+    terminal one (landed, hold, give_up, skipped). Saved after every change."""
+
+    def __init__(self, path, items=None, args=None):
+        self.path = path
+        self.lock = threading.RLock()
+        self.args = args or {}
+        self.items = {n: dict(status="pending", attempts=0, followups=0, sessions=0, sha="", outcome="", note="")
+                      for n in (items or [])}
+
+    @classmethod
+    def load(cls, path):
+        try:
+            data = json.loads(path.read_text())
+            st = cls(path, args=data["args"])
+            st.items = {int(k): v for k, v in data["items"].items()}
+        except (OSError, ValueError, KeyError, AttributeError) as e:
+            raise WatchError(f"cannot read state file {path}: {e}")
+        return st
+
+    def update(self, item, **fields):
+        with self.lock:
+            self.items[item].update(fields)
+            self.save()
+
+    def save(self):
+        with self.lock:
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({"args": self.args, "items": {str(k): v for k, v in self.items.items()}},
+                                      indent=1))
+            tmp.replace(self.path)
+
+
+# ---- the loop ---------------------------------------------------------------------------
+
+def decide(rec, status):
+    """(run, reason) for one item's roadmap record and its state status.
+
+    The prompt-context hook calls an in-progress item held by another session unless this session took it; here
+    the loop's own state is the claim, so an in-progress item runs only when an earlier session of this loop
+    started it."""
+    if rec is None:
+        return False, "no such item"
+    lifecycle = rec.get("lifecycle")
+    if lifecycle not in RUNNABLE:
+        return False, f"lifecycle {lifecycle} is not open or in-progress"
+    if lifecycle == "in-progress" and status not in ("running", "queued"):
+        return False, "in-progress: held by another session"
+    return True, f"lifecycle {lifecycle}"
+
+
+def session_argv(model, permission_mode):
+    argv = ["-p", "--model", model, "--permission-mode", permission_mode, "--output-format", "stream-json",
+            "--verbose"]
+    if STACKS_ACTIVE.is_dir():   # last: --add-dir takes every argument after it
+        argv += ["--add-dir", str(STACKS_ACTIVE)]
+    return argv
+
+
+class Runner:
+    def __init__(self, live, state, logdir, args, log=say, sleep=time.sleep, clock=time.time):
+        self.live, self.st, self.logdir, self.args = live, state, logdir, args
+        self.log, self.sleep, self.clock = log, sleep, clock
+        self.stop = threading.Event()
+        self.stop_reason = None
+        self.pace_lock = threading.Lock()
+        self.starts = []
+
+    def say(self, item, msg):
+        self.log(f"[item {item}] {msg}")
+
+    def halt(self, reason):
+        if not self.stop.is_set():
+            self.stop_reason = reason
+        self.stop.set()
+
+    def wait_for_room(self, item):
+        """Hold until `usage pace` shows room under the wow_slice cap; Stop with --no-wait or after a halt."""
+        while True:
+            with self.pace_lock:
+                if self.stop.is_set():
+                    raise Stop(self.stop_reason or "stopped")
+                p = self.live.pace()
+                now = self.clock()
+                self.starts = [t for t in self.starts if now - t < SLICE_GRACE_S]
+                room = p.get("slice_room", 0) - len(self.starts)
+                if room >= 1:
+                    self.starts.append(now)
+                    return
+                msg = (f"no slice room ({p.get('live_slices')} live runs, cap {p.get('slice_cap')}, "
+                       f"{len(self.starts)} sessions just started)")
+            if self.args.get("no_wait"):
+                raise Stop(f"{msg}; --no-wait (item {item} stays pending)")
+            self.say(item, f"{msg}; checking again in {self.args['pace_interval']}s")
+            self.sleep(self.args["pace_interval"])
+
+    def session(self, item, prompt):
+        """One claude session -> a parsed result; a session that dies is a give_up carrying the reason."""
+        rec = self.st.items[item]
+        self.st.update(item, sessions=rec["sessions"] + 1)
+        tag = f"{item}-{rec['sessions']}"
+        argv = session_argv(self.args["model"], self.args["permission_mode"])
+        self.say(item, f"session {tag} ({self.args['model']}); logs {self.logdir}/{tag}.*")
+        died = None
+        try:
+            text = self.live.claude(argv, prompt, self.logdir, tag, lambda s: self.say(item, s))
+        except SessionError as e:
+            text, died = f"session error: {e}", f"session error: {e}"
+        (self.logdir / f"{tag}.result.txt").write_text(text)
+        res = parse_result(text, item)
+        if died:
+            res["reason"] = died
+        return res
+
+    def apply(self, item, res):
+        note = res.get("reason") or res.get("sha") or ""
+        sha = res.get("sha") or self.st.items[item]["sha"]
+        self.st.update(item, status=res["outcome"], outcome=res["outcome"], note=note, sha=sha)
+        extra = f" branch {res['branch']}" if res["outcome"] == "hold" else ""
+        self.say(item, f"result {res['outcome']}{extra}: {note[:200]}")
+
+    def work(self, item):
+        rec = self.st.items[item]
+        if rec["status"] in TERMINAL:
+            self.say(item, f"already {rec['status']} (state file)")
+            return
+        if rec["status"] != "queued":
+            if self.stop.is_set():
+                return
+            run, reason = decide(self.live.show(item), rec["status"])
+            if not run:
+                self.st.update(item, status="skipped", note=reason)
+                self.say(item, f"skip: {reason}")
+                return
+            self.say(item, f"run: {reason}")
+            if rec["status"] == "running":   # a session this loop started was cut off: it does not count
+                self.st.update(item, attempts=rec["attempts"] - 1)
+            previous = None
+            while rec["attempts"] < self.args["max_attempts"]:
+                try:
+                    self.wait_for_room(item)
+                except Stop as e:
+                    self.halt(str(e))
+                    return
+                self.st.update(item, status="running", attempts=rec["attempts"] + 1)
+                res = self.session(item, build_prompt(item, previous))
+                self.apply(item, res)
+                if res["outcome"] != "give_up":
+                    break
+                previous = res["reason"]
+            if rec["status"] != "queued":
+                return
+        self.land(item)
+
+    def land(self, item):
+        rec = self.st.items[item]
+        self.say(item, f"queued at {rec['sha'][:12]}; waiting for the landing")
+        landed, text = wait_landing(self.live, item, lambda m: self.say(item, m))
+        if landed:
+            self.st.update(item, status="landed")
+            self.say(item, "landed")
+            return
+        if rec["followups"] >= 1:
+            self.halt(f"item {item} failed to land twice: {text.strip()[-300:]}")
+            return
+        self.say(item, "landing failed; one follow-up session")
+        try:
+            self.wait_for_room(item)
+        except Stop as e:
+            self.halt(str(e))
+            return
+        self.st.update(item, followups=rec["followups"] + 1)
+        res = self.session(item, build_followup(item, rec["sha"], text))
+        self.apply(item, res)
+        if res["outcome"] == "queued":
+            self.land(item)
+
+    def run(self):
+        items = sorted(n for n, r in self.st.items.items() if r["status"] not in TERMINAL)
+        with ThreadPoolExecutor(max_workers=self.args["parallel"]) as pool:
+            for fut in [pool.submit(self._guard, n) for n in items]:
+                fut.result()
+        if self.stop_reason:
+            raise Stop(self.stop_reason)
+
+    def _guard(self, item):
+        try:
+            self.work(item)
+        except WatchError as e:
+            self.halt(f"item {item}: {e}")
+
+
+def summary(st):
+    lines = []
+    for n, r in sorted(st.items.items()):
+        tail = f" - {r['note'][:160]}" if r["note"] else ""
+        lines.append(f"item {n}: {r['status']}{tail}")
+    return "\n".join(lines)
+
+
+# ---- the CLI ---------------------------------------------------------------------------
+
+@click.group()
+def cli():
+    """Carry roadmap items from claim to landing, one headless claude session per item."""
+
+
+@cli.command()
+@click.argument("items", required=False)
+@click.option("--resume", "resume_dir", type=click.Path(path_type=Path), help="continue the run in this state directory")
+@click.option("--parallel", type=click.IntRange(1, MAX_PARALLEL), default=1, show_default=True,
+              help="sessions at once (the limit is 3 Claude Code sessions)")
+@click.option("--max-attempts", type=click.IntRange(1), default=1, show_default=True,
+              help="sessions per item before it is given up (a landing follow-up is separate)")
+@click.option("--model", default="opus", show_default=True, help="the model of each session")
+@click.option("--permission-mode", type=click.Choice(PERMISSION_MODES), default="auto", show_default=True,
+              help="passed to `claude --permission-mode`; headless, a call the mode does not allow is refused")
+@click.option("--no-wait", is_flag=True, help="stop the loop when the slice cap has no room instead of waiting")
+@click.option("--pace-interval", type=click.IntRange(1), default=PACE_POLL_S, show_default=True,
+              help="seconds between pace checks while waiting for slice room")
+@click.option("--dry-run", is_flag=True, help="print each item's skip decision and prompt; start no session")
+def run(items, resume_dir, parallel, max_attempts, model, permission_mode, no_wait, pace_interval, dry_run):
+    """Run ITEMS (`1612-1625`, `1612,1615,1620-1622`), or continue with --resume STATEDIR.
+
+    Exit 0 when every item is settled (landed, hold, give_up, skipped), 1 when the loop stopped (a second failed
+    landing, --no-wait with no slice room), 2 on a usage or tooling error.
+    """
+    live = Live()
+    args = dict(parallel=parallel, max_attempts=max_attempts, model=model, permission_mode=permission_mode,
+                no_wait=no_wait, pace_interval=pace_interval)
+    if dry_run:
+        sys.exit(dry_run_report(live, parse_items(items or ""), args))
+    if resume_dir:
+        if not (resume_dir / "state.json").is_file():
+            raise WatchError(f"no state.json in {resume_dir}")
+        state = State.load(resume_dir / "state.json")
+        args = {**state.args, "no_wait": no_wait}
+        logdir = resume_dir
+    else:
+        if not items:
+            raise WatchError("give an item list or --resume STATEDIR")
+        logdir = STATE_ROOT / datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+        logdir.mkdir(parents=True)
+        state = State(logdir / "state.json", parse_items(items), args)
+        state.save()
+    say(f"state dir {logdir}")
+    runner = Runner(live, state, logdir, args)
+    code = 0
+    try:
+        runner.run()
+    except Stop as e:
+        say(f"STOP {e}")
+        click.echo(f"item-watch: {e}", err=True)
+        code = 1
+    except KeyboardInterrupt:
+        code = 130
+    click.echo(summary(state))
+    sys.exit(code)
+
+
+def dry_run_report(live, items, args):
+    p = live.pace()
+    click.echo(f"pace: {p.get('live_slices')} live wow_slice runs, cap {p.get('slice_cap')}, room {p.get('slice_room')}")
+    click.echo(f"session argv: claude {' '.join(session_argv(args['model'], args['permission_mode']))}")
+    for n in items:
+        run_it, reason = decide(live.show(n), "pending")
+        click.echo(f"\n=== item {n}: {'run' if run_it else 'skip'} - {reason} ===")
+        if run_it:
+            click.echo(build_prompt(n))
+    return 0
+
+
+def main():
+    try:
+        cli(standalone_mode=True)
+    except WatchError as e:
+        die(str(e))
+
+
+if __name__ == "__main__":
+    main()
