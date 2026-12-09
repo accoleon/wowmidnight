@@ -208,5 +208,29 @@ if (out.hookSpecificOutput?.permissionDecision !== "deny") {
   console.log("FAIL render shape");
 }
 
+// model guard: opus wow_slice without a "## Trace" section asks
+{
+  const ag = (ti: Record<string, unknown>) => decide({ cwd: ROOT, tool_name: "Agent", tool_input: ti }, ROOT);
+  const kind = (d: ReturnType<typeof decide>) => (d === undefined ? "none" : "deny" in d ? "deny" : "ask" in d ? "ask" : "context");
+  const cases: [string, Record<string, unknown>, string][] = [
+    ["opus, no Trace", { subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" }, "ask"],
+    ["opus, Trace section", { subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "a\n## Trace\ncause" }, "none"],
+    ["sonnet", { subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" }, "none"],
+    ["absent model", { subagent_type: "wow_slice", description: "item 12 run", prompt: "x" }, "none"],
+    ["wow_tooling opus", { subagent_type: "wow_tooling", model: "opus", description: "item 12 run", prompt: "x" }, "none"],
+    ["item missing still denies", { subagent_type: "wow_slice", model: "opus", description: "run", prompt: "x" }, "deny"],
+  ];
+  for (const [n, ti, want] of cases) {
+    const got = kind(ag(ti));
+    if (got !== want) failed++;
+    console.log(`${got === want ? "ok  " : "FAIL"} model-guard: ${n} (want ${want}, got ${got})`);
+  }
+  const r = JSON.parse(render(ag(cases[0][1])));
+  if (r.hookSpecificOutput?.permissionDecision !== "ask" || !String(r.hookSpecificOutput?.permissionDecisionReason).startsWith("model-guard:")) {
+    failed++;
+    console.log("FAIL render ask shape");
+  }
+}
+
 console.log(failed ? `claude-pretooluse selftest: ${failed} FAILED` : "claude-pretooluse selftest: ALL OK");
 process.exit(failed ? 1 : 0);
