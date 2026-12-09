@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Normal - Monk Windwalker, tier p50
+# sample: n 11 characters, item level p25 319 / p50 324 / p90 335
+# chosen: item level 324, report mxVMP7NbKf963dC8 fight 9
+# one real logged character's whole loadout; no player name is in this file
+
+template monk_windwalker_p50
+  spec Windwalker
+  talents C0QAAAAAAAAAAAAAAAAAAAAAAMzYM2GGsMzMbzAAAAAAAAAAAAsMMaGzwwALzYYmZmhZbYGmFTAALmZbmZMmZGAALmllZZMBAAMGAzAMWGAzMzmLA
+  gear
+    head=,id=271519,bonus_id=13692/6652/13696/13698/12846/13695,enchant_id=8017,gem_id=240900
+    neck=,id=272229,bonus_id=13668/12853,gem_id=240983
+    shoulder=,id=271517,bonus_id=6652/13694/13697/12846,enchant_id=8001
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836
+    chest=,id=271522,bonus_id=6652/13690/13698/12846,enchant_id=7987
+    shirt=,id=6796
+    tabard=,id=69210
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8793/13835/13696,gem_id=240900
+    hands=,id=271520,bonus_id=13691/6652/13697/12846,enchant_id=8730
+    waist=,id=271516,bonus_id=6652/13696/12846
+    legs=,id=271518,bonus_id=6652/13693/13698/12846,enchant_id=8159
+    feet=,id=156102,bonus_id=8902/7756/13662/12699/41/12846,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13333/12846,enchant_id=7967,gem_id=240900
+    finger2=,id=272147,bonus_id=41/13668/12846,enchant_id=7967,gem_id=240900
+    trinket1=,id=265657,bonus_id=6652/12846
+    trinket2=,id=274493,bonus_id=6652/12846
+    main_hand=,id=245771,bonus_id=12214/13852/12497/13751/14004/12715/8793/13836,enchant_id=8689

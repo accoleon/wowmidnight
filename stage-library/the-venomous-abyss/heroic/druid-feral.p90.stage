@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Heroic - Druid Feral, tier p90
+# sample: n 3 characters, item level p25 291 / p50 292 / p90 299.2
+# chosen: item level 301, report g4MkBzLWtQnwA769 fight 26
+# one real logged character's whole loadout; no player name is in this file
+
+template druid_feral_p90
+  spec Feral
+  talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjZWYmZmxY2WmBbzMzYmZAAAAYJY2MMmZUzYWmZmZGjZMDAAAAAAwAAAAAAMbzs0sMzyGYmHAYxMYAAMzAgB
+  gear
+    head=,id=193751,bonus_id=12833/13439/43/13696/13662/12699
+    neck=,id=251234,bonus_id=12835/6652/13668/12699/11215,gem_id=240892
+    shoulder=,id=273774,bonus_id=12842/13440/6652/13662/12699
+    back=,id=251132,bonus_id=12843/13440/6652/13662/12699
+    chest=,id=281236,bonus_id=40/13662/13333/12835/11215/14049
+    wrist=,id=250020,bonus_id=6652/12667/13440/12806
+    hands=,id=268234,bonus_id=6652/13662/13333/12835/11215
+    waist=,id=159301,bonus_id=12836/13439/6652/13696/13662/12699
+    legs=,id=251198,bonus_id=12843/13440/6652/13662/12699
+    feet=,id=251153,bonus_id=12833/13439/6652/13662/12699
+    finger1=,id=281029,bonus_id=6652/13668/13333/12836,enchant_id=7965,gem_id=240892
+    finger2=,id=162544,bonus_id=12843/13440/6652/13668/12699,enchant_id=7965,gem_id=240892
+    trinket1=,id=250144,bonus_id=13440/6652/12699/13654
+    trinket2=,id=281215,bonus_id=6652/13334/12849
+    main_hand=,id=258529,bonus_id=13440/6652/12701/13654,enchant_id=8039

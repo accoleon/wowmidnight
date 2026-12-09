@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Mythic - Evoker Augmentation, tier top
+# sample: n 24 characters, item level p25 331.5 / p50 336 / p90 338
+# chosen: item level 338, report 3m6zD9vW8jgqnyJF fight 9
+# one real logged character's whole loadout; no player name is in this file
+
+template evoker_augmentation_top
+  spec Augmentation
+  talents CEcBAAAAAAAAAAAAAAAAAAAAAMMmZbmZmxyAzsMzMzMmBAAAAAMAAwMDMmZM1YmZGAAAAMjZMmZWGzMwMLGYMjFWgBmhhGYBjxMDAM
+  gear
+    head=,id=271501,bonus_id=6652/13335/13696/13692/13698/12854/13695,enchant_id=8017,gem_id=240898
+    neck=,id=271638,bonus_id=6652/13668/13335/10844/12856,gem_id=240898
+    shoulder=,id=271499,bonus_id=6652/13335/13848/13694/13697/1597,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271504,bonus_id=6652/13335/13846/13848/13690/13698/1597,enchant_id=7987
+    wrist=,id=244584,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240983
+    hands=,id=271502,bonus_id=6652/13335/14049/13691/13697/12854
+    waist=,id=244581,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240908
+    legs=,id=271500,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=7935
+    feet=,id=268258,bonus_id=6652/13662/13335/12854,enchant_id=7963
+    finger1=,id=281029,bonus_id=6652/13668/13335/12854,enchant_id=7969,gem_id=240898
+    finger2=,id=268249,bonus_id=6652/13668/13335/12854,enchant_id=7969,gem_id=240898
+    trinket1=,id=270168,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=6652/13335/12856
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8689
+    off_hand=,id=268263,bonus_id=6652/13335/12856

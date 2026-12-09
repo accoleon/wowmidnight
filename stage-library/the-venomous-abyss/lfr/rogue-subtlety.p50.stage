@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Raid Finder - Rogue Subtlety, tier p50
+# sample: n 99 characters, item level p25 301 / p50 325 / p90 332
+# chosen: item level 325, report 7p6dP4qACVn8zgMw fight 7
+# one real logged character's whole loadout; no player name is in this file
+
+template rogue_subtlety_p50
+  spec Subtlety
+  talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbbjxMDDzMzMzw8AbzYGbbzMzMzMjBjZ2GAAAAGMmFzyADYBsMMBmFMDzMAzYA
+  gear
+    head=,id=271510,bonus_id=6652/13440/13695/13692/13698/12846,enchant_id=8017,gem_id=240983
+    neck=,id=251142,bonus_id=13440/6652/13668/12699/12846,gem_id=240898
+    shoulder=,id=271508,bonus_id=40/13440/13694/13697/12846,enchant_id=8001
+    back=,id=251190,bonus_id=13440/6652/13662/12699/12846
+    chest=,id=271513,bonus_id=6652/13440/13690/13698/12854,enchant_id=7987
+    shirt=,id=167213
+    tabard=,id=46874
+    wrist=,id=251135,bonus_id=13440/6652/13696/13662/12699/12846
+    hands=,id=271511,bonus_id=6652/13440/13691/13697/12854
+    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    legs=,id=244574,bonus_id=12214/13667/12497/13751/14001/8793/13836,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=7963
+    finger1=,id=251136,bonus_id=6652/13668/12851,enchant_id=7967,gem_id=240898
+    finger2=,id=273792,bonus_id=13440/6652/13668/12699/12850,enchant_id=7967,gem_id=240898
+    trinket1=,id=250215,bonus_id=13440/41/12699/12850
+    trinket2=,id=251792,bonus_id=42/12846
+    main_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
+    off_hand=,id=193756,bonus_id=13440/6652/12701/12846,enchant_id=8689

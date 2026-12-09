@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Raid Finder - Rogue Outlaw, tier p25
+# sample: n 23 characters, item level p25 283.5 / p50 291 / p90 326.8
+# chosen: item level 284, report m29XzjhbKJ6FMALr fight 14
+# one real logged character's whole loadout; no player name is in this file
+
+template rogue_outlaw_p25
+  spec Outlaw
+  talents CQQAAAAAAAAAAAAAAAAAAAAAAAgxyMzYMDGzMzYGPgZbxMzMLTbDWmBAAAAAw2MzMMzMzwMzsNAAAAMzAGYDmxoxsBYbgFGAMzMDmB
+  gear
+    head=,id=271510,bonus_id=6652/12833/13696/13692/13698/1545
+    neck=,id=268265,bonus_id=6652/13668/13332/12833/13987
+    shoulder=,id=271508,bonus_id=6652/13332/12838/13694/13697/1561
+    back=,id=268248,bonus_id=42/13662/13332/12830
+    chest=,id=271513,bonus_id=6652/12825/13332/13690/13698/1532
+    shirt=,id=98543
+    tabard=,id=46874
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/12685/8960/8792/13696
+    hands=,id=244575,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792
+    waist=,id=268227,bonus_id=6652/13696/13662/13333/12834
+    legs=,id=271509,bonus_id=13693/13438/6652/13698/12830
+    feet=,id=268261,bonus_id=6652/13662/13332/12827
+    finger1=,id=249920,bonus_id=6652/13668/13332/12782
+    finger2=,id=268290,bonus_id=6652/13668/13332/13789
+    trinket1=,id=249805,bonus_id=42/13334/12794
+    trinket2=,id=188490,bonus_id=7756/12822
+    main_hand=,id=263903,bonus_id=6652/12789
+    off_hand=,id=270930,bonus_id=6652/13332/12830

@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Druid Balance, tier p25
+# sample: n 109 characters, item level p25 292 / p50 314 / p90 330
+# chosen: item level 292, report GYLQW9vt3HV2ydJf fight 2
+# one real logged character's whole loadout; no player name is in this file
+
+template druid_balance_p25
+  spec Balance
+  talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWomZrZMzMDMmFzMzMYwYWmZZmlxMjN2mZZMmZshBADw22YDTzMLDAAAA2YGzMYzYGDAMzAglBA
+  gear
+    head=,id=271528,bonus_id=13692/13438/6652/13696/13698/12830,enchant_id=7959
+    neck=,id=268251,bonus_id=6652/13668/13333/12835,gem_id=240896
+    shoulder=,id=271526,bonus_id=6652/13332/12834/13694/13697/1548
+    back=,id=127561,bonus_id=7756/12822
+    chest=,id=188414,bonus_id=7756/12819
+    shirt=,id=42361
+    tabard=,id=45583
+    wrist=,id=268240,bonus_id=6652/13696/13662/13332/12834
+    hands=,id=127514,bonus_id=7756/12822
+    waist=,id=251189,bonus_id=13438/6652/13696/13662/12699/12830
+    legs=,id=271527,bonus_id=13332/13693/6652/13698/12830
+    feet=,id=133418,bonus_id=7756/12822
+    finger1=,id=281029,bonus_id=6652/13668/13332/12830,enchant_id=7965,gem_id=240896
+    finger2=,id=268252,bonus_id=6652/13668/13333/12835,enchant_id=8021,gem_id=240856
+    trinket1=,id=270167,bonus_id=6652/13333/12834
+    trinket2=,id=270169,bonus_id=6652/13332/12828
+    main_hand=,id=173273,bonus_id=8902/12841/7756/12701,enchant_id=7979

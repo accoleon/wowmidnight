@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Mage Frost, tier p25
+# sample: n 10 characters, item level p25 315.25 / p50 324 / p90 333.2
+# chosen: item level 313, report A2VRCThPL7fHKagM fight 21
+# one real logged character's whole loadout; no player name is in this file
+
+template mage_frost_p25
+  spec Frost
+  talents CAEAAAAAAAAAAAAAAAAAAAAAAYGGLzMzsMmZmYmZGzMzMziZmZMjZAAAgZmZWWmZaDAAAAAA2AYbZMzMDmthxMsAAAwMbAzADYGMMA
+  gear
+    head=,id=239047,bonus_id=12843/13440/6652/13696/13662/12699,enchant_id=8017
+    neck=,id=251142,bonus_id=12843/13440/6652/13668/12699,gem_id=240983
+    shoulder=,id=271562,bonus_id=6652/12843/13440/13694/13697/1564,enchant_id=8001
+    back=,id=268248,bonus_id=6652/13662/13333/12838
+    chest=,id=271567,bonus_id=6652/12849/13690/13698/1571,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    hands=,id=271565,bonus_id=6652/12841/13691/13697/1558
+    waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    legs=,id=271563,bonus_id=6652/12849/13440/13693/13698/1571,enchant_id=7935
+    feet=,id=268282,bonus_id=6652/13577/13335/13786,enchant_id=7963
+    finger1=,id=251194,bonus_id=12843/13440/6652/13668/12699,enchant_id=7967,gem_id=240898
+    finger2=,id=251136,bonus_id=12849/6652/13668,enchant_id=7967,gem_id=240898
+    trinket1=,id=281215,bonus_id=6652/13332/11215/12830
+    trinket2=,id=171644,bonus_id=7756/12838
+    main_hand=,id=251123,bonus_id=6652/12850,enchant_id=8039

@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Normal - Mage Arcane, tier p25
+# sample: n 31 characters, item level p25 312 / p50 325 / p90 332
+# chosen: item level 314, report ar4hDmBnZLwMqC8y fight 1
+# one real logged character's whole loadout; no player name is in this file
+
+template mage_arcane_p25
+  spec Arcane
+  talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMzAAAwAAmZmmlllZAAsBAwGMzMsZZGzsMjxMzMzwGzYGzAAMAAADwMDMzAghZmB
+  gear
+    head=,id=271874,bonus_id=6652/13696/13662/13333/13846/12838
+    neck=,id=251142,bonus_id=13440/6652/13668/12699/12846
+    shoulder=,id=271562,bonus_id=6652/13439/13694/13697/12838,enchant_id=7973
+    back=,id=251190,bonus_id=13440/6652/13662/12699/12843
+    chest=,id=271567,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    tabard=,id=45585
+    wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8795/13836/13696
+    hands=,id=271565,bonus_id=6652/13333/13691/13697/12838
+    waist=,id=268257,bonus_id=6652/13695/13662/13332/12830,gem_id=240907
+    legs=,id=271563,bonus_id=6652/13440/13693/13698/12846,enchant_id=7937
+    feet=,id=251137,bonus_id=13440/6652/13662/12699/12846,enchant_id=8019
+    finger1=,id=279010,bonus_id=6652/13668/12838
+    finger2=,id=252258,bonus_id=13440/6652/13668/12699/12843
+    trinket1=,id=270164,bonus_id=6652/13333/12846
+    trinket2=,id=281215,bonus_id=6652/13333/12838
+    main_hand=,id=268211,bonus_id=6652/13334/12844,enchant_id=7981
+    off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836

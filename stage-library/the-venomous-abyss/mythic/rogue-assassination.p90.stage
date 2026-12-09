@@ -1,0 +1,27 @@
+# stage-library: The Venomous Abyss, Mythic - Rogue Assassination, tier p90
+# sample: n 9 characters, item level p25 333 / p50 334 / p90 337.4
+# chosen: item level 337, report jPqBLMd1v647fFZN fight 62
+# one real logged character's whole loadout; no player name is in this file
+
+template rogue_assassination_p90
+  spec Assassination
+  talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDGAAAAAYWGsNDAAAAAottxMzMzMGbzMzsNzyMz8AmxMjxwMjxAYgFYGjGzGgtBsZAwMzYMA
+  gear
+    head=,id=271510,bonus_id=6652/13335/13696/13847/13848/13692/13698/1597,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13335/13848/13987,gem_id=240898/240890
+    shoulder=,id=271508,bonus_id=12854/13694/13697/1587,enchant_id=8031
+    back=,id=271505,bonus_id=6652/13335/13848/1597
+    chest=,id=271513,bonus_id=6652/13690/13698/12846,enchant_id=7987
+    shirt=,id=167222
+    tabard=,id=178991
+    wrist=,id=244576,bonus_id=12214/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240983
+    hands=,id=271511,bonus_id=6652/13440/13691/13697/12854,enchant_id=8730
+    waist=,id=271507,bonus_id=6652/13335/13696/13848/1597
+    legs=,id=271509,bonus_id=6652/13335/13848/13693/13698/1597,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7963
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240908
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240898
+    trinket1=,id=270175,bonus_id=6652/13335/13848
+    trinket2=,id=281215,bonus_id=41/13334/12856
+    main_hand=,id=268264,bonus_id=6652/13335/12856,enchant_id=8689
+    off_hand=,id=237837,bonus_id=12214/13852/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689

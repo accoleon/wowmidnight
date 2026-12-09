@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Druid Feral, tier p90
+# sample: n 56 characters, item level p25 287.75 / p50 300.5 / p90 329
+# chosen: item level 329, report aPLMH7xADjg1JB2r fight 9
+# one real logged character's whole loadout; no player name is in this file
+
+template druid_feral_p90
+  spec Feral
+  talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAwghxYmZmxstwyMLzMzYmZAAAAYLY2gxMjaGzCzMzYMzMAAAAAAAGAAAANzysMzMDAYBMzAsYmhBAAwMbYA
+  gear
+    head=,id=271528,bonus_id=13692/6652/13696/13698/12846,enchant_id=7991
+    neck=,id=268250,bonus_id=6652/13668/13334/12854,gem_id=240894
+    shoulder=,id=244572,bonus_id=12214/13667/12497/13751/14001/8792/13836,enchant_id=7973
+    back=,id=271523,bonus_id=13334/6652/12854
+    chest=,id=271531,bonus_id=6652/13440/13690/13698/12854,enchant_id=7987
+    shirt=,id=17723
+    tabard=,id=69210
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836/13696
+    hands=,id=271529,bonus_id=13691/13440/6652/13697/12846
+    waist=,id=244573,bonus_id=12214/13667/12497/13751/14001/8792/13836/13696
+    legs=,id=271527,bonus_id=6652/13693/13698/12846,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8792/13836,enchant_id=8019
+    finger1=,id=159459,bonus_id=13440/41/13668/12699/12846,enchant_id=8025,gem_id=240983
+    finger2=,id=268266,bonus_id=6652/13668/13334/12854,enchant_id=8025,gem_id=240894
+    trinket1=,id=250228,bonus_id=13440/42/12699/12854
+    trinket2=,id=193757,bonus_id=13440/6652/12699/12853
+    main_hand=,id=245771,bonus_id=12214/12497/13751/14004/12693/8960/8792/13836,enchant_id=7983

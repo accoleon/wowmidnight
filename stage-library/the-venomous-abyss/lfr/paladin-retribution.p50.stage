@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Raid Finder - Paladin Retribution, tier p50
+# sample: n 313 characters, item level p25 291 / p50 315 / p90 329
+# chosen: item level 315, report CTYrQB7DF1GghtXd fight 28
+# one real logged character's whole loadout; no player name is in this file
+
+template paladin_retribution_p50
+  spec Retribution
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZZbmZWGzYGAAAAAAzUmlZYmx2Y2GmZbGjxYYGLsBgZZ2mZmtGAAAYBwAgxMbAzYmZDYmZYMjBD
+  gear
+    head=,id=271465,bonus_id=13692/43/13696/13698/12846
+    neck=,id=272229,bonus_id=12841/6652/13668
+    shoulder=,id=271463,bonus_id=12846/6652/13694/13697/1574
+    back=,id=275522,bonus_id=6652/13662/12837
+    chest=,id=271468,bonus_id=13690/6652/13698/12846,enchant_id=7957
+    shirt=,id=169878
+    tabard=,id=233290
+    wrist=,id=272262,bonus_id=6652/13696/13662/12846
+    hands=,id=271466,bonus_id=6652/13691/13697/12846,enchant_id=8728
+    waist=,id=277765,bonus_id=41/13696/13662/12835
+    legs=,id=271464,bonus_id=13693/6652/13698/12846,enchant_id=8159
+    feet=,id=272256,bonus_id=12841/41/13662
+    finger1=,id=272149,bonus_id=6652/13668/12837
+    finger2=,id=272147,bonus_id=6652/13668/12846,enchant_id=7969
+    trinket1=,id=270173,bonus_id=42/13333/12838
+    trinket2=,id=281215,bonus_id=6652/13332/12838
+    main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791/13836,enchant_id=8039

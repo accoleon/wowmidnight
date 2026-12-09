@@ -1,0 +1,26 @@
+# stage-library: The Venomous Abyss, Heroic - Paladin Protection, tier p90
+# sample: n 13 characters, item level p25 328 / p50 334 / p90 335
+# chosen: item level 335, report LXRJwT6zq7gy4VGW fight 40
+# one real logged character's whole loadout; no player name is in this file
+
+template paladin_protection_p90
+  spec Protection
+  talents CIEAAAAAAAAAAAAAAAAAAAAAAsNzDYWmZMzMzMsMGzywyMGAgBAAAAAApZmlZGzMMmtAgBGwMYbAAAAwMzy2SLzMWsthBwYMDjBAzMAwAMWA
+  gear
+    head=,id=271465,bonus_id=13334/6652/12854/14049/13696/13692/13698/1587/13695,enchant_id=8017,gem_id=240894
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12856,gem_id=240894/240894
+    shoulder=,id=271463,bonus_id=6652/13440/13694/13697/12854,enchant_id=8001
+    back=,id=272225,bonus_id=13662/12854
+    chest=,id=271468,bonus_id=43/13440/13690/13698/12854,enchant_id=7987
+    tabard=,id=69210
+    wrist=,id=251133,bonus_id=6652/13695/13662/12854,gem_id=240894
+    hands=,id=271466,bonus_id=12854/13691/13697/1587
+    waist=,id=268259,bonus_id=6652/13696/13662/13334/12854/13695,gem_id=240894
+    legs=,id=271878,bonus_id=6652/13662/13334/13708/12854,enchant_id=8159
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836,enchant_id=7963
+    finger1=,id=273792,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240894
+    finger2=,id=281029,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240983
+    trinket1=,id=270173,bonus_id=6652/13334/12856
+    trinket2=,id=270175,bonus_id=6652/13334/12856
+    main_hand=,id=268209,bonus_id=6652/13334/12856,enchant_id=8689
+    off_hand=,id=237831,bonus_id=12214/13667/13852/12497/13751/14001/8960/12384/8790/13836

@@ -1,0 +1,24 @@
+# stage-library: The Venomous Abyss, Raid Finder - Death Knight Unholy, tier p25
+# sample: n 67 characters, item level p25 285 / p50 313 / p90 329
+# chosen: item level 286, report Rhx4G9wjnMd2YTz1 fight 14
+# one real logged character's whole loadout; no player name is in this file
+
+template deathknight_unholy_p25
+  spec Unholy
+  talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMjZMzYY2mZmZaWMzYmZMAAAAAAAAMPwwYAwyMMzmZGzMjBGYGLassBYbwGAmBwMzMzYGMzAjxA
+  gear
+    head=,id=272258,bonus_id=6652/13695/13662/12838,enchant_id=7961,gem_id=240983
+    neck=,id=272229,bonus_id=12833/6652/13668/11215,gem_id=240904
+    shoulder=,id=272260,bonus_id=12834/6652/13662,enchant_id=8031
+    back=,id=275523,bonus_id=12841/6652/13662
+    chest=,id=251151,bonus_id=13438/6652/13663/12698/12822
+    wrist=,id=109878,bonus_id=6652/8812/13828/7756
+    hands=,id=272257,bonus_id=12834/6652/13662
+    waist=,id=278905,bonus_id=13844
+    legs=,id=272259,bonus_id=12841/6652/13662,enchant_id=8159
+    feet=,id=272256,bonus_id=12833/6652/11215/13662,enchant_id=7993
+    finger1=,id=272149,bonus_id=6652/13668/11215/12838,enchant_id=7967,gem_id=240904
+    finger2=,id=272150,bonus_id=12834/6652/13668,enchant_id=7967,gem_id=240904
+    trinket1=,id=280376,bonus_id=12820/6652
+    trinket2=,id=274499,bonus_id=12834/6652
+    main_hand=,id=259358,bonus_id=6652/12830,enchant_id=6245

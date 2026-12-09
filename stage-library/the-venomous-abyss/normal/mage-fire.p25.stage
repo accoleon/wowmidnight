@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Mage Fire, tier p25
+# sample: n 2 characters, item level p25 317.5 / p50 319 / p90 321.4
+# chosen: item level 316, report RamA1NZrW3jMCfyH fight 37
+# one real logged character's whole loadout; no player name is in this file
+
+template mage_fire_p25
+  spec Fire
+  talents C8DAAAAAAAAAAAAAAAAAAAAAAYGGLzMzswDMDZmZGAAAGAwMz0sssNDAwmZmx2MzMzYBAAAAALmZmZGAAMjxMzMjZmtBgZGgxAmhxA
+  gear
+    head=,id=250060,bonus_id=6652/13440/13338/13575/12806/13534,enchant_id=8017,gem_id=240892
+    neck=,id=251142,bonus_id=6652/13668/12699/11215/12838,gem_id=240894
+    shoulder=,id=271562,bonus_id=13334/6652/12842/13694/13697/1561,enchant_id=8001
+    back=,id=193763,bonus_id=12836/13439/6652/13662/12699
+    chest=,id=271567,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240983
+    hands=,id=271565,bonus_id=41/12849/13440/13691/13697/1571,enchant_id=8730
+    waist=,id=251185,bonus_id=12849/13440/6652/13696/13662/12699/13695,gem_id=240916
+    legs=,id=271563,bonus_id=13334/6652/13693/13698/12846,enchant_id=7935
+    feet=,id=239654,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792/13836,enchant_id=7963
+    finger1=,id=272147,bonus_id=12850/13668,enchant_id=7967,gem_id=240916
+    finger2=,id=273792,bonus_id=12843/13440/6652/13668/12699
+    trinket1=,id=250144,bonus_id=13440/6652/12699/13654
+    trinket2=,id=273649,bonus_id=12849/6652
+    main_hand=,id=159137,bonus_id=13440/6652/12701/12854,enchant_id=8039
+    off_hand=,id=251191,bonus_id=13440/40/12699/12853

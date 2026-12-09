@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Normal - Paladin Holy, tier p25
+# sample: n 23 characters, item level p25 305.5 / p50 326 / p90 335.8
+# chosen: item level 310, report 7XGjVrBdxmKpqRYb fight 18
+# one real logged character's whole loadout; no player name is in this file
+
+template paladin_holy_p25
+  spec Holy
+  talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAAw2MzMjZMzYxYmZYZwMLmpJGGzMDjZLDADYYDsxyMmZZ2mZmtGAAAgFAYzwYGzwMAAmZYGjhB
+  gear
+    head=,id=271465,bonus_id=13696/13692/13698/12846,enchant_id=7961
+    neck=,id=272229,bonus_id=6652/13668/12846,gem_id=240983
+    shoulder=,id=272260,bonus_id=12834/6652/13662
+    back=,id=251132,bonus_id=12843/13440/6652/13662/12699
+    chest=,id=271468,bonus_id=6652/12834/13690/13698/1548,enchant_id=8013
+    wrist=,id=272262,bonus_id=12841/6652/13696/13662
+    hands=,id=271466,bonus_id=6652/12841/13691/13697/1558
+    waist=,id=272261,bonus_id=12841/6652/13696/13662
+    legs=,id=271464,bonus_id=13333/13693/6652/13698/12836,enchant_id=7939
+    feet=,id=272256,bonus_id=13662/12846
+    finger1=,id=162544,bonus_id=13440/6652/13668/12699/12846,enchant_id=8025,gem_id=240890
+    finger2=,id=272150,bonus_id=6652/13668/12838,enchant_id=8025,gem_id=240890
+    trinket1=,id=251783,bonus_id=12841/6652
+    trinket2=,id=250255,bonus_id=13440/6652/12699/12843
+    main_hand=,id=237843,bonus_id=12214/12497/13751/14001/12693/8960/8792/13836,enchant_id=8039
+    off_hand=,id=193754,bonus_id=12849/13440/6652/12699

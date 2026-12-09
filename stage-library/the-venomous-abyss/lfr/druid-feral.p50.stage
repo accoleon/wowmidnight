@@ -1,0 +1,25 @@
+# stage-library: The Venomous Abyss, Raid Finder - Druid Feral, tier p50
+# sample: n 56 characters, item level p25 287.75 / p50 300.5 / p90 329
+# chosen: item level 300, report J1TDYHXyv8mWM4Ka fight 8
+# one real logged character's whole loadout; no player name is in this file
+
+template druid_feral_p50
+  spec Feral
+  talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAwMzMz2YmhZmx22MbDmZmxMDAAAAbhZYYmZmpmxsYmZmxMzAAAAAAAgBAAAQzsMLzMzAAWAzMALMYAAAMzCuAA
+  gear
+    head=,id=271438,bonus_id=6652/13696/13662/13334/10844/12846
+    neck=,id=251142,bonus_id=13438/6652/13668/12699/12830
+    shoulder=,id=277782,bonus_id=6652/13662/12830
+    back=,id=272230,bonus_id=12841/6652/13662
+    chest=,id=239048,bonus_id=13438/6652/13663/12698/12822
+    tabard=,id=233288
+    wrist=,id=256967,bonus_id=6652/13696/13662/12830
+    hands=,id=272241,bonus_id=6652/13662/12830
+    waist=,id=251235,bonus_id=13438/6652/13695/13662/12699/12830
+    legs=,id=277783,bonus_id=6652/13662/12838
+    feet=,id=272240,bonus_id=6652/13662/12838
+    finger1=,id=272147,bonus_id=6652/13668/12843
+    finger2=,id=279009,bonus_id=12833/6652/13668
+    trinket1=,id=265657,bonus_id=6652/12845
+    trinket2=,id=274497,bonus_id=6652/12830
+    main_hand=,id=277806,bonus_id=6652/12835
