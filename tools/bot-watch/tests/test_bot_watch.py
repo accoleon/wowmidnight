@@ -502,6 +502,17 @@ def test_live_claude_api_runs_the_wrapper_without_the_personal_config_dir(tmp_pa
     assert out == "/elsewhere"
 
 
+def test_live_claude_skips_events_whose_message_is_a_string(tmp_path):
+    fake = tmp_path / "bin" / "claude"
+    fake.parent.mkdir()
+    fake.write_text("#!/usr/bin/env python3\nimport json, sys\nsys.stdin.read()\n"
+                    "print(json.dumps({'type': 'assistant', 'message': 'a string'}))\n"
+                    "print(json.dumps({'type': 'result', 'result': 'ok'}))\n")
+    fake.chmod(0o755)
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}"):
+        assert bw.Live().claude(["-p"], "x", tmp_path, "c") == "ok"
+
+
 def test_live_claude_without_a_result_stops_with_stderr(tmp_path):
     fake = tmp_path / "bin" / "claude"
     fake.parent.mkdir()

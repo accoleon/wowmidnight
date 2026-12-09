@@ -17,7 +17,7 @@ captures it with `wf-recorder` on the GPU's NVENC encoder, inside the client con
 | codec | hevc (h265), NVENC | `record start --codec hevc` |
 | bitrate | 45M at 4k, 12M up to 1080p | `record start` picks it from the resolution |
 | overlay | none | `./client.sh <slice> launch --no-harness` |
-| camera | the self-bot: the bot AI drives the client's own character as a party member | see *The camera* |
+| camera | the self-bot tank: the client's own character, in the tank role, is driven by the bot AI as a group member, so the video shows the tank's own view, party/raid frames and meters | see *The camera* |
 | start | the moment the character is in the world, before the group finder opens | `record start` right after `launch`, before `enter-world` |
 | stop | 5 s after the final boss dies | see *The end signal* |
 
@@ -53,21 +53,37 @@ CLIENT_RESOLUTION=3840x2160 CLIENT_MAXFPS=60 ./stack.sh new <slice> --bots <part
   A take trimmed to the end signal is a `-c copy` cut (`ffmpeg -i in.mp4 -t <s> -c copy out.mp4`).
 * Publishing a take is the `wow-upload-youtube` skill.
 
+## Starting fast
+
+The slice and its worldserver are ready about 2 minutes after `./stack.sh new`. Everything after that is
+the run's own steps, so:
+
+* The run's `Bot.*` keys go in before the first boot: `./stack.sh new <slice> --no-start ...`, edit
+  `stacks/active/<slice>/configs/bots.d/bots.conf`, then `./stack.sh up <slice>`. On a running slice a key
+  changes with `tools/observe/observe <slice> console 'reload config'`, not with a restart.
+* `./stack.sh new ... --with-client --launch` starts the client in the same call, so its roughly 4 minutes
+  of 4k start-up overlap the bot staging.
+* Staging goes in as one batch: the console lines piped through `./stack.sh console <slice>` in a single
+  command, or one SQL file applied with the worldserver stopped. Never one tool call per line.
+
 ## The camera
 
-**Self-bot (default).** `.bots self on [name]` hands a logged-in client's character to the framework's bot
+**Self-bot tank (default).** `.bots self on [name]` hands a logged-in client's character to the framework's bot
 AI: the server takes its movement (`Player::SetClientControl` off, kept off across fears and world ports),
 the finder sees it as the waiting player and fills the party around it, and inside the run it is a party bot
 that heals, tanks or fights and dodges mechanics like the others. The client still renders and records it.
 `.bots self off` (or the client logging out) hands it back. Seen in a take: "Can't do that while moving"
 when a cast meets a server spline, "You are now Away: AFK", and the talent manager re-applying its build.
+The camera character queues as tank (a tank spec at the content's level and item level); a request that names
+only bots, or a raid, still uses the self-bot tank.
 
-**Viewpoint camera (the bots alone).** For a video of an all-bot party: the client character is a GM
-outside the group (`.gm on`, `.gm visible off`) and `.bots view <bot>` puts its camera on the bot
-(`Player::SetViewpoint`, as Mind Vision does); `BotMgr` teleports the observer onto every map and instance
-the bot enters and re-attaches, and `.bots view off` ends it. The all-bot party queues itself
-(`Bot.Dungeon.QueueWithoutPlayer = 1`, `Bot.Dungeon.DungeonId`); set `QueueWithoutPlayer` back to 0 right
-after the stop signal, or the party re-queues and the camera follows it into the next run.
+**Viewpoint camera (only when asked for).** When a request asks for an outside camera: the client
+character is a GM outside the group (`.gm on`, `.gm visible off`) and `.bots view <bot>` puts its camera on
+the bot (`Player::SetViewpoint`, as Mind Vision does); `BotMgr` teleports the observer onto every map and
+instance the bot enters and re-attaches, and `.bots view off` ends it. It hides the followed bot's party and
+raid frames. The all-bot party queues itself (`Bot.Dungeon.QueueWithoutPlayer = 1`,
+`Bot.Dungeon.DungeonId`); set `QueueWithoutPlayer` back to 0 right after the stop signal, or the party
+re-queues and the camera follows it into the next run.
 
 ## The end signal
 
