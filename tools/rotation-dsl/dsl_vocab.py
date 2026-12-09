@@ -89,6 +89,9 @@ GATES: dict[str, tuple[str, int]] = {
     "victim_info": ("ptr", 0),
     "victim_hp": ("int", 0),
     "victim_max_hp": ("int", 0),
+    # The bot's victim is an encounter's walking add (a spread add of a policy of its map), alive and on the move:
+    # a slow, root, stun or knockback rule holds it away from where it walks.
+    "victim_walking_add": ("bool", 0),
     # Item 344, the target half: `Args[0]` filters the victim's harmful auras by `DispelType`
     # (`target_dispellable(9)` is the Soothe/Tranquilizing Shot enrage check of 102/103/104/105 -
     # without the filter it fired on any dispellable debuff, spending the rule on a non-enrage).

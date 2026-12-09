@@ -20,6 +20,8 @@ include _shared/leaving_shaman.dsl
 when knows(8004) and self_level >= 4 and ready(8004) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8004 self
 # step 0: 57994 Wind Shear
 when knows(57994) and self_level >= 12 and ready(57994) and victim and in_combat and interruptible_caster -> cast 57994 victim
+# An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
+when knows(196840) and ready(196840) and in_combat and victim and victim_walking_add and not target_aura(196840) -> cast 196840 victim
 # step 1: 108271 Astral Shift
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self_deadly and not has_aura(108271) -> cast 108271 self

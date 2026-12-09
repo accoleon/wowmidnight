@@ -25,6 +25,9 @@ when victim and knows(100) and target_distance > 8 and target_distance <= 25 and
 # position (Spell::InitExplicitTargets), and Heroic Leap (Damage) 52174 hits it on landing.
 when victim and knows(6544) and target_distance > 25 and target_distance <= 40 and ready(6544) -> cast 6544 victim
 when knows(6552) and self_level >= 7 and ready(6552) and victim and in_combat and interruptible_caster -> cast 6552 victim
+# An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
+when knows(12323) and ready(12323) and in_combat and victim and victim_walking_add and enemies_within(12) >= 1 and not target_aura(12323) -> cast 12323 self
+when knows(1715) and ready(1715) and in_combat and victim and victim_walking_add and not target_aura(1715) -> cast 1715 victim
 # step 1: 184364 Enraged Regeneration
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_deadly and not has_aura(184364) -> cast 184364 self

@@ -29,6 +29,8 @@ when first_gather and not in_combat and not is_moving and enemies_within(15) == 
 
 # step 0: 2139 Counterspell
 when knows(2139) and self_level >= 7 and ready(2139) and victim and in_combat and interruptible_caster -> cast 2139 victim
+# An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
+when knows(122) and ready(122) and in_combat and victim and victim_walking_add and enemies_within(10) >= 1 and not target_aura(122) -> cast 122 self
 # step 1: 45438 Ice Block
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(45438) and self_level >= 10 and ready(45438) and in_combat and self_deadly and not has_aura(45438) -> cast 45438 self

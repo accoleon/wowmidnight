@@ -13,6 +13,8 @@ include _shared/leaving_warlock.dsl
 # Conjured items (roadmap item 668, 471 Phase 4a): inside a rest, with no healthstone in the bags,
 # create one - 6201 casts 23517 (Healthstone 5512), which the in-combat healthstone rule uses. Only
 # inside a rest (user 2026-10-27): the rest holds the bot still for the 3 s cast.
+# An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
+when knows(334275) and ready(334275) and in_combat and victim and victim_walking_add and not target_aura(334275) -> cast 334275 victim
 when not in_combat and not is_moving and resting and enemies_within(15) == 0 and carries(healthstone) == 0 and knows(6201) and ready(6201) -> cast 6201 self
 #
 # Soulwell (roadmap item 869, 471 Phase 4b): at an LFG run's first gather, before the first pull,
