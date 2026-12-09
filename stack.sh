@@ -985,7 +985,11 @@ EOF
         else
             log "Waiting for the stage run"
             local stage_rc=0
-            stage_wait_report "$name" "$(basename "$stage_file")" 0 "${STAGE_TIMEOUT:-600}" || stage_rc=$?
+            local sb wout wrc=0; sb="$(basename "$stage_file")"
+            # The startup run belongs to this boot, so its done line is the first one in the new log.
+            wout="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --from file --grep "$(stage_done_re "$sb")" \
+                --lines 1 --timeout "${STAGE_TIMEOUT:-600}")" || wrc=$?
+            stage_report "$name" "$sb" "$wrc" "$wout" || stage_rc=$?
             info "staged in $(( $(date +%s) - new_t0 )) s from the start of new"
             [ "$stage_rc" = 2 ] && die "stage '$(basename "$stage_file")' did not finish (see above)"
             [ "$stage_rc" = 0 ] || info "warning: the stage run had failed/refused/timed-out lines (listed above)"
@@ -1384,29 +1388,29 @@ stage_check_file() {
 # stage-library/ (nothing stale is kept); no-op while the repo has no stage-library/.
 sync_stage_library() {
     [ -d "$ROOT/stage-library" ] || return 0
-    local d="$ACTIVE/$1/stage/library"
+    local d="$ACTIVE/$1/stage/library" n="$ACTIVE/$1/stage/library.new.$$"
     mkdir -p "$ACTIVE/$1/stage"
-    rm -rf "$d"
-    cp -a "$ROOT/stage-library" "$d"
+    rm -rf "$n"
+    cp -a "$ROOT/stage-library" "$n"
+    # One rename swaps the copy in (the exchange keeps a library in place at every instant); the
+    # two-rename form is the fallback where `mv --exchange` is missing or the library is new.
+    if [ -d "$d" ] && mv -T --exchange "$n" "$d" 2>/dev/null; then
+        rm -rf "$n"
+    else
+        [ ! -d "$d" ] || mv -T "$d" "$n.old"
+        mv -T "$n" "$d"
+        rm -rf "$n.old"
+    fi
 }
 
-# stage_done_count <name> <base> - how many "Stage '<base>' done:" lines Bots.log holds now.
-stage_done_count() {
-    local log="$ACTIVE/$1/logs/worldserver/Bots.log" n=0
-    [ -f "$log" ] && n="$(grep -acF "Stage '$2' done:" "$log" || true)"
-    printf '%s\n' "${n:-0}"
-}
+# stage_done_re <base> - the Bots.log done line of <base>, as an ERE.
+stage_done_re() { printf "Stage '%s' done:" "$(printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g')"; }
 
-# stage_wait_report <name> <base> <done-lines-before> <timeout-s> - one `observe wait` for the
-# (before+1)th done line (so a line from an earlier run of the same file never satisfies it), then the
+# stage_report <name> <base> <observe-wait-rc> <observe-wait-output> - what the finished wait found: the
 # summary and every .out line that is not ok/exists. rc 0 all clean; 1 a failed/refused/timed-out line;
 # 2 no done line (timeout or the worldserver stopped).
-stage_wait_report() {
-    local name="$1" base="$2" before="$3" tmo="$4" out rc=0 done_line outf nonok
-    [ "$tmo" -le 3000 ] || tmo=3000
-    out="$("$ROOT/tools/observe/observe" "$name" wait --log Bots.log --from file \
-        --grep "Stage '$(printf '%s' "$base" | sed 's/[][\.*^$+?(){}|/]/\\&/g')' done:" \
-        --count $(( before + 1 )) --lines 1 --timeout "$tmo")" || rc=$?
+stage_report() {
+    local name="$1" base="$2" rc="$3" out="$4" done_line outf nonok
     if [ "$rc" != 0 ]; then
         printf '%s\n' "$out"
         printf 'error: no "Stage %s done" line (observe wait exit %s)\n' "'$base'" "$rc" >&2
@@ -1449,13 +1453,33 @@ cmd_stage() {
     file="$(stage_check_file "$file")" || exit 2
     local base; base="$(basename "$file")"
     ensure_stage_dir "$name"
+    [ "$tmo" -le 3000 ] || tmo=3000
+    local lock="$ACTIVE/$name/stage/.lock" wtmp wpid reply wrc=0
+    # One stage call at a time per slice, until the worldserver has answered `started` (the file and its
+    # includes are parsed by then): a second call's library swap cannot pull files from under the parse.
+    exec 9>"$lock"
+    flock 9
     sync_stage_library "$name"
     local dest="$ACTIVE/$name/stage/$base"
     [ "$file" -ef "$dest" ] || cp -f "$file" "$dest"
-    local before; before="$(stage_done_count "$name" "$base")"
-    rm -f "$ACTIVE/$name/logs/worldserver/stage/$base.out" 2>/dev/null || true
-    "$ROOT/tools/observe/observe" "$name" console "bots stage $base" || { echo "error: the console refused 'bots stage $base'" >&2; exit 1; }
-    stage_wait_report "$name" "$base" "$before" "$tmo" || exit 1
+    # The wait starts at the end of Bots.log as it is now, before the send, so only a line written after
+    # the send matches, and a roll of the log (size, reload, restart) cannot lose it.
+    wtmp="$(mktemp)"
+    "$ROOT/tools/observe/observe" "$name" wait --log Bots.log --from now --grep "$(stage_done_re "$base")" \
+        --lines 1 --timeout "$tmo" > "$wtmp" 2>&1 9>&- &
+    wpid=$!
+    reply="$("$ROOT/tools/observe/observe" "$name" console "bots stage $base" 2>&1)" || true
+    case "$reply" in
+        *"Stage '$base' started:"*) ;;
+        *)  kill "$wpid" 2>/dev/null || true; wait "$wpid" 2>/dev/null || true; rm -f "$wtmp"
+            printf '%s\n' "$reply"
+            printf "error: the worldserver did not start 'bots stage %s'\n" "$base" >&2
+            exit 1 ;;
+    esac
+    exec 9>&-
+    wait "$wpid" || wrc=$?
+    local wout; wout="$(cat "$wtmp")"; rm -f "$wtmp"
+    stage_report "$name" "$base" "$wrc" "$wout" || exit 1
 }
 
 cmd_console() {

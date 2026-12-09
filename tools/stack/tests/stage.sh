@@ -28,31 +28,50 @@ for e in "$REAL"/tools/*; do
     case "$b" in stack|observe) ;; *) ln -s "$e" "$R/tools/$b" ;; esac
 done
 for e in "$REAL"/tools/stack/*; do ln -s "$e" "$R/tools/stack/$(basename "$e")"; done
-# The fake observe: `console "bots stage F"` appends the done line (and a .out) to the slice's Bots.log
-# per $FAKE_RESULT (clean|fail|none); `wait` honours --count against the done lines in that log.
+# The fake observe. `console "bots stage F"` (after a short delay, so a wait started first is armed)
+# answers per $FAKE_RESULT: clean|fail (started + .out + done line), hold (started + done line, .out
+# untouched), roll (started, Bots.log rolled, done line in the new file), none (started, no done line),
+# refuse (the one-run-at-a-time reply). `wait` honours --from now|file, --count and --timeout against
+# Bots.log, following a roll (a smaller file restarts at 0).
 cat > "$R/tools/observe/observe" <<'EOF'
 #!/usr/bin/env bash
 slice="$1"; op="$2"; shift 2
-ld="$(dirname "$0")/../../stacks/active/$slice/logs/worldserver"
+sd="$(dirname "$0")/../../stacks/active/$slice"
+ld="$sd/logs/worldserver"
 case "$op" in
 console)
-    echo "$*" >> "$ld/../../console.sent"
+    echo "$*" >> "$sd/console.sent"
     f="${*#bots stage }"
-    [ "${FAKE_RESULT:-clean}" = none ] && exit 0
+    sleep 0.3
+    r="${FAKE_RESULT:-clean}"
+    [ "$r" = refuse ] && { echo "Stage '$f' is running (1 of 3 lines); one run at a time."; exit 0; }
     mkdir -p "$ld/stage"
-    if [ "${FAKE_RESULT:-clean}" = fail ]; then
-        printf 'L1 ok 3 .bots login A | ok\nL2 fail 5 .bots set A x | no\nL3 exists 1 .bots login B | there\nLlibrary/a.stage:4 ok 1 x | ok\nLlibrary/a.stage:5 fail 1 y | no\n' > "$ld/stage/$f.out"
-        echo "Stage '$f' done: 3 lines, 1 ok, 1 failed, 0 refused, 0 timed out, 9 ms" >> "$ld/Bots.log"
-    else
-        printf 'L1 ok 3 .bots login A | ok\n' > "$ld/stage/$f.out"
-        echo "Stage '$f' done: 1 lines, 1 ok, 0 failed, 0 refused, 0 timed out, 3 ms" >> "$ld/Bots.log"
-    fi ;;
+    done1="Stage '$f' done: 1 lines, 1 ok, 0 failed, 0 refused, 0 timed out, 3 ms"
+    case "$r" in
+    none) ;;
+    hold) echo "$done1" >> "$ld/Bots.log" ;;
+    roll) mv "$ld/Bots.log" "$ld/Bots.log.1"; echo "$done1" > "$ld/Bots.log"
+          printf 'L1 ok 3 .bots login A | ok\n' > "$ld/stage/$f.out" ;;
+    fail) printf 'L1 ok 3 .bots login A | ok\nL2 fail 5 .bots set A x | no\nL3 exists 1 .bots login B | there\nLlibrary/a.stage:4 ok 1 x | ok\nLlibrary/a.stage:5 fail 1 y | no\n' > "$ld/stage/$f.out"
+          echo "Stage '$f' done: 3 lines, 1 ok, 1 failed, 0 refused, 0 timed out, 9 ms" >> "$ld/Bots.log" ;;
+    *)    printf 'L1 ok 3 .bots login A | ok\n' > "$ld/stage/$f.out"; echo "$done1" >> "$ld/Bots.log" ;;
+    esac
+    echo "Stage '$f' started: 1 lines" ;;
 wait)
-    while [ $# -gt 0 ]; do case "$1" in --grep) g="$2"; shift ;; --count) c="$2"; shift ;; esac; shift; done
-    echo "wait: $g count=$c" >> "$ld/../../wait.args"
-    n="$(grep -acE "$g" "$ld/Bots.log" 2>/dev/null || true)"
-    [ "${n:-0}" -ge "$c" ] || { echo "timeout"; exit 1; }
-    echo "matched"; grep -aE "$g" "$ld/Bots.log" | tail -1 ;;
+    from=file; c=1; t=30
+    while [ $# -gt 0 ]; do case "$1" in --grep) g="$2"; shift ;; --count) c="$2"; shift ;; --from) from="$2"; shift ;; --timeout) t="$2"; shift ;; esac; shift; done
+    echo "wait: from=$from count=$c" >> "$sd/wait.args"
+    off=0
+    if [ "$from" = now ] && [ -f "$ld/Bots.log" ]; then off="$(stat -c %s "$ld/Bots.log")"; fi
+    for _ in $(seq $(( t * 10 ))); do
+        if [ -f "$ld/Bots.log" ]; then
+            sz="$(stat -c %s "$ld/Bots.log")"; [ "$sz" -ge "$off" ] || off=0
+            n="$(tail -c +$(( off + 1 )) "$ld/Bots.log" | grep -acE "$g" || true)"
+            if [ "${n:-0}" -ge "$c" ]; then echo matched; tail -c +$(( off + 1 )) "$ld/Bots.log" | grep -aE "$g" | tail -1; exit 0; fi
+        fi
+        sleep 0.1
+    done
+    echo "timeout"; exit 1 ;;
 esac
 EOF
 chmod +x "$R/tools/observe/observe"
@@ -76,11 +95,30 @@ grep -q 'L1 ok' "$TMP/o1" && fail "an ok line was printed"
 grep -q '^STAGE_DIR=./stacks/active/s1/stage$' "$D/.env" || fail "STAGE_DIR missing from .env"
 ok "clean run: copied, sent, summary, exit 0, env repaired"
 
-# 2. a second run waits for the SECOND done line (count 2), not the first run's
+# 2. a second run waits only for a done line written after its send (the first run's line is in the log)
 "$S" stage s1 "$TMP/set1.stage" > "$TMP/o2" 2>&1 || fail "second run: $(cat "$TMP/o2")"
-tail -1 "$D/wait.args" | grep -q 'count=2' || fail "wait args: $(cat "$D/wait.args")"
+tail -1 "$D/wait.args" | grep -q 'from=now' || fail "wait args: $(cat "$D/wait.args")"
 [ "$(grep -c '^STAGE_DIR=' "$D/.env")" = 1 ] || fail "STAGE_DIR duplicated"
-ok "a repeat run counts the done lines already there"
+ok "a repeat run waits from now, not on the earlier done line"
+
+# 2b. a refused start (one run at a time, ...) exits 1 at once with the reply, without waiting
+start="$(date +%s)"
+FAKE_RESULT=refuse "$S" stage s1 "$TMP/set1.stage" --timeout 60 > "$TMP/o2b" 2>&1 && fail "refused start exited 0"
+[ $(( $(date +%s) - start )) -lt 15 ] || fail "refused start waited"
+grep -q 'one run at a time' "$TMP/o2b" || fail "reply not printed: $(cat "$TMP/o2b")"
+ok "a refused start exits 1 at once and prints the reply"
+
+# 2c. a running run's .out is not unlinked: a stale non-ok line is still reported
+mkdir -p "$D/logs/worldserver/stage"
+printf 'L9 fail 1 .bots x | kept\n' > "$D/logs/worldserver/stage/set1.stage.out"
+FAKE_RESULT=hold "$S" stage s1 "$TMP/set1.stage" > "$TMP/o2c" 2>&1 || fail "hold run: $(cat "$TMP/o2c")"
+grep -q 'L9 fail' "$TMP/o2c" || fail ".out was removed or ignored: $(cat "$TMP/o2c")"
+ok "the .out is left for the worldserver to truncate"
+
+# 2d. Bots.log rolls between the send and the done line: still matched
+FAKE_RESULT=roll "$S" stage s1 "$TMP/set1.stage" --timeout 20 > "$TMP/o2d" 2>&1 || fail "roll run: $(cat "$TMP/o2d")"
+grep -q "Stage 'set1.stage' done" "$TMP/o2d" || fail "roll: no summary: $(cat "$TMP/o2d")"
+ok "a Bots.log roll after the send still matches"
 
 # 3. failed line: exit 1, non-ok .out lines printed, exists/ok not
 FAKE_RESULT=fail "$S" stage s1 "$TMP/set1.stage" > "$TMP/o3" 2>&1 && fail "failed run exited 0"
@@ -91,7 +129,7 @@ grep -q 'Llibrary/a.stage:4 ok' "$TMP/o3" && fail "included-file ok line printed
 ok "failed line: exit 1 and listed (L<file>:<n> ids included)"
 
 # 4. no done line: exit 1 (observe wait timed out)
-FAKE_RESULT=none "$S" stage s1 "$TMP/set1.stage" --timeout 5 > "$TMP/o4" 2>&1 && fail "no done line exited 0"
+FAKE_RESULT=none "$S" stage s1 "$TMP/set1.stage" --timeout 1 > "$TMP/o4" 2>&1 && fail "no done line exited 0"
 ok "no done line: exit 1"
 
 # 5. usage errors: exit 2
