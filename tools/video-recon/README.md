@@ -55,6 +55,27 @@ tools/video-recon/video-recon look https://youtu.be/Yge9HQFnKEQ --start 620 --en
   `look.md` (a table: time, answer, frame path; consecutive identical answers are one row with the time range and
   the frame count), and `llama-server.log`. The command prints each answer, the md path and the wall time.
 
+### Escalation to DeepSeek (`--escalate auto|never|always`)
+
+After the local pass (and after `llama-server` has stopped) `look` re-asks frames with DeepSeek's
+`deepseek-flash` (OpenAI-style `POST {base}/chat/completions`, temperature 0, `max_tokens` 2000,
+`reasoning_effort` low, the frame as a base64 `image_url`, " Answer briefly." appended; up to 6 requests in parallel).
+
+- `auto` (default): `--question-kind auto` classifies the question by its words: `count` (how many, number of,
+  count), `text` (quote, read, name, label, spell, written), `judgement` (colour, ground, terrain, position, where,
+  which side, distance, brown, snow), else `presence`. Every frame is escalated for `count` and `judgement`, and for
+  `text` without `--crop`; otherwise only frames whose local answer is empty. `always` escalates every frame, `never`
+  keeps today's output exactly (no escalation fields). `--question-kind` overrides the classifier.
+- An empty DeepSeek answer is retried once at effort high; if it stays empty the local answer stands.
+- `--max-escalate N` (default 120) caps the frames sent per run (empty local answers first).
+- The key is read at run time from `~/.config/deepseek/api-key` (`VIDEO_RECON_DEEPSEEK_KEY_FILE` overrides); it is
+  never printed, logged or put in argv. `VIDEO_RECON_DEEPSEEK_URL` overrides the base URL (default
+  `https://api.deepseek.com`; the tests use a fake endpoint).
+- No key file or a failed request: one `escalation skipped: <reason>` line, the run succeeds with the local answers.
+- `look.json`: each frame keeps `answer` (final), `local`, `deepseek` (when asked) and `source` (`local`|`deepseek`);
+  `escalation` is `{backend, mode, kind, frames, prompt_tokens, completion_tokens, skipped}`. `look.md` adds a `DS`
+  column marking DeepSeek answers and an escalation line with the token counts; rows are deduplicated on the final answer.
+
 ### Vision model accuracy
 
 Measured on reference videos whose answers a reviewed reconstruction states (Q4_K_M, temperature 0):
@@ -144,4 +165,4 @@ row with a SoundKit, then the lowest id, and the others are listed as `alts` - *
   comes from whisper (`start` of the segment), chat time is the first sample that showed the line.
 
 Tests: `python3 tools/tests/video-recon.py` (in `./check.sh`), stdlib only, tiny fixtures; `look` runs against a
-fake `llama-server` (a stdlib HTTP server), never a model.
+fake `llama-server` and a fake DeepSeek endpoint (stdlib HTTP servers), never a model.

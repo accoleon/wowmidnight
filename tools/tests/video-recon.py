@@ -686,5 +686,202 @@ class LookTest(unittest.TestCase):
                 pass
 
 
+class EscalationTest(unittest.TestCase):
+    KEY = "sk-test-secret-0123456789"
+
+    def setUp(self):
+        import base64
+        import json
+        import threading
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+
+        self.requests = []
+        outer = self
+
+        class H(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                parts = body["messages"][0]["content"]
+                img = base64.b64decode(parts[1]["image_url"]["url"].split(",", 1)[1]).decode()
+                outer.requests.append({"img": img, "effort": body["reasoning_effort"], "auth": self.headers["Authorization"],
+                                       "text": parts[0]["text"], "model": body["model"], "max_tokens": body["max_tokens"]})
+                if img == "boom":
+                    self.send_response(500)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                text = "" if img == "empty" or (img == "retry" and body["reasoning_effort"] == "low") else "ds-" + img
+                b = json.dumps({"choices": [{"message": {"content": text}}],
+                                "usage": {"prompt_tokens": 100, "completion_tokens": 5}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(b)))
+                self.end_headers()
+                self.wfile.write(b)
+
+        self.srv = HTTPServer(("127.0.0.1", 0), H)
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.base = "http://127.0.0.1:%d" % self.srv.server_port
+        self.tmp = tempfile.TemporaryDirectory()
+        self.d = Path(self.tmp.name)
+        self.keyfile = self.d / "key"
+        self.keyfile.write_text(self.KEY + "\n")
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.tmp.cleanup()
+
+    def rows(self, spec):
+        out = []
+        for i, (img, local) in enumerate(spec):
+            p = self.d / ("%d.png" % i)
+            p.write_text(img)
+            out.append({"t": 460.0 + i, "answer": local, "frame": str(p)})
+        return out
+
+    def esc(self, rows, mode="auto", kind="count", cropped=False, **kw):
+        return vr.escalate_frames(rows, "q", mode, kind, cropped, key_file=self.keyfile, base=self.base, **kw)
+
+    def test_classifier(self):
+        c = vr.classify_question
+        self.assertEqual(c("How many urns are on the ground?"), "count")
+        self.assertEqual(c("What is the number of bars?"), "count")
+        self.assertEqual(c("Quote the spell name on the cast bar, or none."), "text")
+        self.assertEqual(c("What colour is the ground?"), "judgement")
+        self.assertEqual(c("Which side of the boss is the party on?"), "judgement")
+        self.assertEqual(c("Is there snow?"), "judgement")
+        self.assertEqual(c("Are there yellow urn shapes? Answer yes or no."), "presence")
+        self.assertEqual(c("Is a dog visible?"), "presence")
+
+    def test_plan(self):
+        rows = [{"answer": "a"}, {"answer": ""}]
+        self.assertEqual(vr.plan_escalation("auto", "presence", False, rows), [1])
+        self.assertEqual(vr.plan_escalation("auto", "text", True, rows), [1])
+        self.assertEqual(vr.plan_escalation("auto", "text", False, rows), [0, 1])
+        self.assertEqual(vr.plan_escalation("auto", "count", True, rows), [0, 1])
+        self.assertEqual(vr.plan_escalation("auto", "judgement", True, rows), [0, 1])
+        self.assertEqual(vr.plan_escalation("always", "presence", True, rows), [0, 1])
+        self.assertEqual(vr.plan_escalation("never", "count", False, rows), [])
+
+    def test_count_escalates_all_and_sums_tokens(self):
+        rows = self.rows([("u1", "5"), ("u2", "5")])
+        info = self.esc(rows)
+        self.assertEqual([r["answer"] for r in rows], ["ds-u1", "ds-u2"])
+        self.assertEqual([(r["local"], r["source"], r["deepseek"]) for r in rows],
+                         [("5", "deepseek", "ds-u1"), ("5", "deepseek", "ds-u2")])
+        self.assertEqual((info["frames"], info["prompt_tokens"], info["completion_tokens"], info["skipped"]),
+                         (2, 200, 10, None))
+        self.assertEqual(info["backend"], "deepseek-flash")
+        r0 = self.requests[0]
+        self.assertEqual((r0["model"], r0["effort"], r0["max_tokens"], r0["auth"]),
+                         ("deepseek-flash", "low", 2000, "Bearer " + self.KEY))
+        self.assertTrue(r0["text"].endswith(" Answer briefly."))
+
+    def test_presence_escalates_only_empty(self):
+        rows = self.rows([("a", "yes"), ("b", "")])
+        info = self.esc(rows, kind="presence")
+        self.assertEqual([r["source"] for r in rows], ["local", "deepseek"])
+        self.assertEqual([r["answer"] for r in rows], ["yes", "ds-b"])
+        self.assertNotIn("deepseek", rows[0])
+        self.assertEqual(info["frames"], 1)
+
+    def test_never_and_always(self):
+        rows = self.rows([("a", "yes")])
+        self.esc(rows, mode="never", kind="count")
+        self.assertEqual(self.requests, [])
+        self.assertEqual(rows[0]["answer"], "yes")
+        self.esc(rows, mode="always", kind="presence")
+        self.assertEqual(rows[0]["answer"], "ds-a")
+
+    def test_missing_key_skips(self):
+        rows = self.rows([("a", "5")])
+        info = vr.escalate_frames(rows, "q", "auto", "count", False, key_file=self.d / "none", base=self.base)
+        self.assertIn("no DeepSeek key", info["skipped"])
+        self.assertEqual((rows[0]["answer"], rows[0]["source"]), ("5", "local"))
+        self.assertEqual(self.requests, [])
+
+    def test_http_error_keeps_local_answer(self):
+        rows = self.rows([("boom", "5"), ("ok", "4")])
+        info = self.esc(rows)
+        self.assertIn("1 of 2 requests failed (HTTP 500", info["skipped"])
+        self.assertEqual([r["answer"] for r in rows], ["5", "ds-ok"])
+        self.assertEqual(info["frames"], 1)
+
+    def test_empty_answer_retries_once_at_high(self):
+        rows = self.rows([("retry", ""), ("empty", "local")])
+        info = self.esc(rows)
+        self.assertEqual(rows[0]["answer"], "ds-retry")
+        self.assertEqual([q["effort"] for q in self.requests if q["img"] == "retry"].count("high"), 1)
+        self.assertEqual([q["effort"] for q in self.requests if q["img"] == "empty"], ["low", "high"])
+        self.assertEqual((rows[1]["answer"], rows[1]["source"], rows[1]["deepseek"]), ("local", "local", ""))
+        self.assertEqual(info["prompt_tokens"], 400)  # 2 + 2 requests
+
+    def test_cap_prefers_empty_answers(self):
+        rows = self.rows([("a", "x"), ("b", ""), ("c", "x")])
+        info = self.esc(rows, max_escalate=2)
+        self.assertEqual([r["source"] for r in rows], ["deepseek", "deepseek", "local"])
+        self.assertIn("capped at --max-escalate 2", info["skipped"])
+        self.assertEqual(len(self.requests), 2)
+
+    def test_markdown_marks_deepseek_and_dedups_final_answers(self):
+        rows = self.rows([("u", "5"), ("u", "6")])
+        for r in rows:
+            r["answer"], r["source"] = "ds-u", "deepseek"
+        esc = {"backend": "deepseek-flash", "frames": 2, "prompt_tokens": 200, "completion_tokens": 10, "skipped": None}
+        md = vr.look_markdown({"question": "q", "video": "v", "model": "m", "frames": rows, "wall_s": 1.0, "escalation": esc})
+        self.assertIn("| time | answer | frame | DS |", md)
+        self.assertEqual(md.count("\n| 7:"), 1)
+        self.assertIn("| DS |", md.splitlines()[-1])
+        self.assertIn("200 prompt + 10 completion", md)
+        plain = vr.look_markdown({"question": "q", "video": "v", "model": "m", "frames": rows, "wall_s": 1.0})
+        self.assertNotIn("DS", plain.replace("ds-u", ""))
+
+    def test_cli_end_to_end_never_leaks_key(self):
+        import json
+        import os
+        import subprocess
+        import sys
+        b = Path(self.d) / "llama-server"
+        b.write_text(FAKE_SERVER.replace("/usr/bin/env python3", sys.executable, 1))
+        b.chmod(0o755)
+        fb = self.d / "bin"
+        fb.mkdir()
+        ff = fb / "ffmpeg"   # writes "urn" as the frame's "png"
+        ff.write_text("#!%s\nimport sys\nopen(sys.argv[-1], 'w').write('urn')\n" % sys.executable)
+        ff.chmod(0o755)
+        video = self.d / "v.mp4"
+        video.write_text("x")
+        out = self.d / "out"
+        env = dict(os.environ, PATH=str(fb) + os.pathsep + os.environ["PATH"], VIDEO_RECON_LLAMA_SERVER=str(b),
+                   FAKE_ARGV=str(self.d / "argv.json"), VIDEO_RECON_DEEPSEEK_URL=self.base,
+                   VIDEO_RECON_DEEPSEEK_KEY_FILE=str(self.keyfile))
+        cmd = [str(TOOL), "look", str(video), "--at", "1,2", "--question", "How many urns?", "--out", str(out)]
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        res = json.loads((out / "look.json").read_text())
+        self.assertEqual([f["source"] for f in res["frames"]], ["deepseek", "deepseek"])
+        self.assertEqual(res["frames"][0]["local"], "urn | How many urns?")
+        self.assertEqual(res["escalation"]["frames"], 2)
+        self.assertEqual(res["escalation"]["prompt_tokens"], 200)
+        self.assertIn("| DS |", (out / "look.md").read_text())
+        blob = r.stdout + r.stderr + (out / "look.json").read_text() + (out / "look.md").read_text()
+        self.assertNotIn(self.KEY, blob)
+        # no key file: the run still succeeds with the local answers and one skip line
+        env["VIDEO_RECON_DEEPSEEK_KEY_FILE"] = str(self.d / "absent")
+        r = subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.count("escalation skipped"), 1)
+        self.assertEqual(json.loads((out / "look.json").read_text())["frames"][0]["source"], "local")
+        # never: today's output, no escalation fields
+        r = subprocess.run(cmd + ["--escalate", "never"], env=env, capture_output=True, text=True, timeout=300)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        res = json.loads((out / "look.json").read_text())
+        self.assertNotIn("escalation", res)
+        self.assertNotIn("source", res["frames"][0])
+
+
 if __name__ == "__main__":
     unittest.main()
