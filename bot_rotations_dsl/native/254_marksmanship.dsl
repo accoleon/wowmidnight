@@ -24,16 +24,16 @@ when knows(1264949) and ready(1264949) and in_combat and own_aura_up(1264946) ->
 when knows(260243) and self_level >= 10 and ready(260243) and in_combat and not own_aura_up(260243) and not weapon_imbued(260243) and not poison_class_up(260243) and not heal_not_needed(260243) and not dot_still_running(260243) -> cast 260243
 # step 4: 212431 Explosive Shot
 when knows(212431) and self_level >= 10 and ready(212431) and in_combat and not own_aura_up(212431) and not weapon_imbued(212431) and not poison_class_up(212431) and not heal_not_needed(212431) and not dot_still_running(212431) -> cast 212431
-# step 5: 257620 Multi-Shot
-when knows(257620) and self_level >= 10 and ready(257620) and in_combat and not own_aura_up(257620) and not weapon_imbued(257620) and not poison_class_up(257620) and not heal_not_needed(257620) and not dot_still_running(257620) -> cast 257620
+# step 5: 257620 Multi-Shot, on three or more enemies around the victim (Trick Shots); on fewer the single-target shots below deal more
+when knows(257620) and target_enemies_within(10) >= 3 and self_level >= 10 and ready(257620) and in_combat and not own_aura_up(257620) and not weapon_imbued(257620) and not poison_class_up(257620) and not heal_not_needed(257620) and not dot_still_running(257620) -> cast 257620
 # step 6: 53351 Kill Shot
 when knows(53351) and self_level >= 42 and ready(53351) and in_combat and not own_aura_up(53351) and not weapon_imbued(53351) and not poison_class_up(53351) and not heal_not_needed(53351) and not dot_still_running(53351) -> cast 53351
 # step 7: 257044 Rapid Fire
 when knows(257044) and self_level >= 10 and ready(257044) and in_combat and not own_aura_up(257044) and not weapon_imbued(257044) and not poison_class_up(257044) and not heal_not_needed(257044) and not dot_still_running(257044) -> cast 257044
 # step 8: 19434 Aimed Shot
 when knows(19434) and self_level >= 10 and ready(19434) and in_combat and not own_aura_up(19434) and not weapon_imbued(19434) and not poison_class_up(19434) and not heal_not_needed(19434) and not dot_still_running(19434) -> cast 19434
-# step 9: 2643 Multi-Shot
-when knows(2643) and self_level >= 23 and ready(2643) and in_combat and not own_aura_up(2643) and not weapon_imbued(2643) and not poison_class_up(2643) and not heal_not_needed(2643) and not dot_still_running(2643) -> cast 2643
+# step 9: 2643 Multi-Shot, on three or more enemies around the victim (Trick Shots); on fewer the single-target shots below deal more
+when knows(2643) and target_enemies_within(10) >= 3 and self_level >= 23 and ready(2643) and in_combat and not own_aura_up(2643) and not weapon_imbued(2643) and not poison_class_up(2643) and not heal_not_needed(2643) and not dot_still_running(2643) -> cast 2643
 # step 10: 185358 Arcane Shot
 when knows(185358) and self_level >= 10 and ready(185358) and in_combat and not own_aura_up(185358) and not weapon_imbued(185358) and not poison_class_up(185358) and not heal_not_needed(185358) and not dot_still_running(185358) -> cast 185358
 # step 11: 56641 Steady Shot
