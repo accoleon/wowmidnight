@@ -93,6 +93,7 @@ SH_ALL=(
     # The running worldserver's rev vs the slice tree's HEAD (the seeded-host-build trap), against a
     # stub docker and a real temp worktree - docker-free, ~60 ms.
     tools/stack/tests/slice-rev-guard.sh
+    tools/stack/tests/stage.sh
     tools/stack/tests/dev-loop-build-fail.sh
     tools/stack/tests/parse-selftest.sh
     tools/status/tests/selftest.sh
@@ -217,6 +218,7 @@ SH_FAST=(
     tools/stack/tests/list-align.sh
     tools/stack/tests/relocate-selftest.sh
     tools/stack/tests/slice-rev-guard.sh
+    tools/stack/tests/stage.sh
     tools/stack/tests/dev-loop-build-fail.sh
     tools/stack/tests/parse-selftest.sh
     tools/status/tests/selftest.sh

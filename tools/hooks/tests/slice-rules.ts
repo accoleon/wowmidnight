@@ -73,6 +73,30 @@ check("template: refused", "./stack.sh template", "deny");
 check("template: refused after cd", "cd /x && /home/u/wowmidnight/stack.sh template --force", "deny");
 check("template: list allowed", "./stack.sh list", "allow");
 
+// 7 stage files: only `.bots` lines; `.bots aura` / `.bots set ... unaura` only when the Staging block lists the line
+const FILES: Record<string, string> = {
+  "/w/good.stage": "# a comment\n\n.bots login Alpha\n.bots set Alpha strategy +x\n",
+  "/w/raw.stage": ".bots login Alpha\n.learn 204019\n",
+  "/w/aura.stage": ".bots aura Alpha 12345\n",
+  "/w/unaura.stage": ".bots set Alpha unaura 5\n",
+  "/w/listed.stage": ".modify power rage 500\n",
+};
+const sctx: SliceCtx = { ...ctx, cwd: "/w", file: (p) => FILES[p] };
+check("stage: clean file via stack.sh stage allowed", "./stack.sh stage s1 good.stage", "allow", sctx);
+check("stage: non-.bots line refused", "./stack.sh stage s1 raw.stage", "deny", sctx, "not a `.bots` line");
+check("stage: .bots aura refused", "./stack.sh stage s1 /w/aura.stage --timeout 60", "deny", sctx, "aura");
+check("stage: .bots set unaura refused", "./stack.sh stage s1 unaura.stage", "deny", sctx);
+check("stage: new --stage refused", "./stack.sh new s1 --bots 2 --stage raw.stage", "deny", sctx);
+check("stage: new --stage clean allowed", "./stack.sh new s1 --bots 2 --stage good.stage", "allow", sctx);
+check("stage: copy into the stage dir refused", "cp raw.stage stacks/active/s1/stage/", "deny", sctx);
+check("stage: copy of a clean file allowed", "cp good.stage stacks/active/s1/stage/x.stage", "allow", sctx);
+check("stage: copy elsewhere not checked", "cp raw.stage /tmp/x.stage", "allow", sctx);
+check("stage: heredoc write into the stage dir refused", "cat > stacks/active/s1/stage/x <<EOF\n.learn 1\nEOF", "deny", sctx, "cannot be checked");
+check("stage: unreadable file refused", "./stack.sh stage s1 missing.stage", "deny", sctx, "could not be read");
+check("stage: Staging-listed line allowed", "./stack.sh stage s1 listed.stage", "allow", sctx);
+check("stage: aura listed in Staging allowed", "./stack.sh stage s1 aura.stage", "allow", { ...sctx, task: () => "## Staging\n```\n.bots aura Alpha 12345\n```\n" });
+check("stage: unreadable task refused for a bad line", "./stack.sh stage s1 raw.stage", "deny", { ...sctx, task: undefined }, "could not be read");
+
 const tc = (name: string, got: string, want: string) => {
   if (got !== want) failed++;
   console.log(`${got === want ? "ok  " : "FAIL"} ${name} (want ${want}, got ${got})`);
