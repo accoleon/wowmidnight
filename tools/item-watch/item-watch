@@ -168,10 +168,14 @@ wow-patch-review skill.
 4. Review as the critical reviewer (wow-roadmap, wow-patch-review): the branch's diff, a clean
    `git status --short`, the report's claims against the slice's raw logs. A failed run is debugged here before
    another Agent call.
-5. If solved and the report says `acceptance: pass`: `git rebase bots` in the tree, run
-   `tools/sql-migration/wow-sql-migration check` when the change has SQL, record `roadmap run acceptance {item}
-   pass --source "..."`, `./stack.sh down <slice>`, then as a separate command
-   `roadmap queue add {item} --sha <full sha> --kind slice --branch slice/<name>`.
+5. If solved and the report says `acceptance: pass`: `git rebase bots` in the tree. Run
+   `tools/sql-migration/wow-sql-migration check --tree <tree> --stack live`. If a migration id is not newer than
+   live's newest applied (`tools/observe/observe live db --database world "SELECT name FROM updates ORDER BY name
+   DESC LIMIT 1"`), renumber it with `wow-sql-migration next` and `git mv`, then amend. Record
+   `roadmap run acceptance {item} pass --source "..."`, `./stack.sh down <slice>`, then as a separate command
+   `roadmap queue add {item} --sha <full sha> --kind slice --branch slice/<name>`. The approval guard lets
+   `queue add` through once the item's last run is recorded as `acceptance: pass`; if it refuses, record the
+   acceptance and run `queue add` again: a review that found no defect is the approval in this headless session.
 6. Otherwise hold or give up as the final line says.
 {extra}
 {contract}
