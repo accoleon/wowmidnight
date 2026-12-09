@@ -1,0 +1,149 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["pytest>=8,<10", "plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""Offline tests of tools/research/research with a fake `claude-api` / `claude` executable on PATH. No model call.
+
+Run: `tools/research/tests/selftest.sh`.
+"""
+
+import importlib.util
+import json
+import os
+import sys
+from importlib.machinery import SourceFileLoader
+from pathlib import Path
+
+import pytest
+from click.testing import CliRunner
+
+TOOL = Path(__file__).resolve().parents[1] / "research"
+loader = SourceFileLoader("research_tool", str(TOOL))
+spec = importlib.util.spec_from_loader("research_tool", loader)
+rs = importlib.util.module_from_spec(spec)
+sys.modules["research_tool"] = rs
+loader.exec_module(rs)
+
+FAKE_OK = """#!/usr/bin/env python3
+import json, os, sys
+prompt = sys.stdin.read()
+json.dump({"argv": sys.argv[1:], "prompt": prompt, "config": os.environ.get("CLAUDE_CONFIG_DIR")},
+          open(os.environ["FAKE_DUMP"], "w"))
+print(json.dumps({"type": "assistant", "message": {"content": [
+    {"type": "tool_use", "name": "WebSearch", "input": {"query": "bloodshed cooldown"}}]}}))
+print(json.dumps({"type": "result", "result": "## Answer\\nyes", "total_cost_usd": 0.1234, "num_turns": 3}))
+"""
+FAKE_FAIL = "#!/bin/sh\ncat >/dev/null\necho 'boom: no credit' >&2\nexit 3\n"
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    runtime = tmp_path / "runtime"
+    (runtime / "client-70961/_retail_/Interface/AddOns").mkdir(parents=True)
+    monkeypatch.setenv("RUNTIME_ROOT", str(runtime))
+    monkeypatch.setenv("FAKE_DUMP", str(tmp_path / "dump.json"))
+    monkeypatch.setenv("PATH", f"{bindir}:{os.environ['PATH']}")
+    monkeypatch.delenv("WOW_CLAUDE_BILLING", raising=False)
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    with rs.local.env(PATH=os.environ["PATH"], FAKE_DUMP=str(tmp_path / "dump.json"),   # plumbum has its own env
+                      CLAUDE_CONFIG_DIR="/elsewhere"):
+        yield tmp_path
+
+
+def install(env, name, body):
+    p = env / "bin" / name
+    p.write_text(body)
+    p.chmod(0o755)
+
+
+def invoke(*args):
+    return CliRunner().invoke(rs.cli, list(args))
+
+
+def only_run(env):
+    runs = list((env / "runtime" / "research").iterdir())
+    assert len(runs) == 1
+    return runs[0]
+
+
+def test_run_writes_the_run_dir_and_meta(env):
+    install(env, "claude-api", FAKE_OK)
+    r = invoke("Does Bloodshed matter?", "--context", "BM hunter", "--max-budget-usd", "2")
+    assert r.exit_code == 0, r.output
+    run = only_run(env)
+    assert (run / "findings.md").read_text() == "## Answer\nyes\n"
+    assert "Does Bloodshed matter?" in (run / "prompt.txt").read_text()
+    assert "BM hunter" in (run / "prompt.txt").read_text()
+    assert (run / "stream.jsonl").read_text().count("\n") == 2 and (run / "err.log").exists()
+    meta = json.loads((run / "meta.json").read_text())
+    assert meta["cost_usd"] == 0.1234 and meta["num_turns"] == 3 and meta["billing"] == "api"
+    assert meta["model"] == "sonnet" and meta["exit_status"] == 0
+    assert "[WebSearch] bloodshed cooldown" in r.output
+    assert str(run / "findings.md") in r.output and "$0.1234" in r.output
+
+
+def test_argv_shape_and_prompt_on_stdin(env):
+    install(env, "claude-api", FAKE_OK)
+    assert invoke("q", "--max-budget-usd", "2").exit_code == 0
+    dump = json.loads((env / "dump.json").read_text())
+    argv = dump["argv"]
+    assert argv[0] == "-p" and argv[argv.index("--model") + 1] == "sonnet"
+    assert argv[argv.index("--max-budget-usd") + 1] == "2.0"
+    assert argv[argv.index("--permission-mode") + 1] == "dontAsk"
+    assert "WebSearch" in argv[argv.index("--allowedTools") + 1]
+    assert "stream-json" in argv and "--verbose" in argv
+    add = argv.index("--add-dir")
+    assert argv[-1].endswith("Interface/AddOns")
+    assert not any(a.startswith("-") for a in argv[add + 1:])
+    assert "q" not in argv[add:]
+    assert "## Answer" in dump["prompt"] and "## Open questions" in dump["prompt"]
+    assert dump["config"] == "/elsewhere"   # the wrapper sets its own config dir; research does not force one
+
+
+def test_out_copies_findings(env):
+    install(env, "claude-api", FAKE_OK)
+    dest = env / "x" / "f.md"
+    assert invoke("q", "--out", str(dest)).exit_code == 0
+    assert dest.read_text() == "## Answer\nyes\n"
+
+
+def test_plan_billing_uses_claude_under_the_personal_config(env):
+    install(env, "claude", FAKE_OK)
+    assert invoke("q", "--billing", "plan").exit_code == 0
+    assert json.loads((env / "dump.json").read_text())["config"].endswith("/.claude-personal")
+
+
+def test_no_result_exits_1_with_stderr(env):
+    install(env, "claude-api", FAKE_FAIL)
+    r = invoke("q")
+    assert r.exit_code == 1 and "no credit" in r.output
+    assert not (only_run(env) / "findings.md").exists()
+
+
+def test_missing_claude_api_is_refused(env, monkeypatch):
+    monkeypatch.setattr(rs.shutil, "which", lambda name: None)
+    r = invoke("q")
+    assert r.exit_code == 2 and "claude-api" in r.output
+    assert not (env / "runtime" / "research").exists()
+
+
+def test_list_and_show(env):
+    install(env, "claude-api", FAKE_OK)
+    assert invoke("first question").exit_code == 0
+    r = invoke("list")
+    assert r.exit_code == 0 and "first question" in r.output and "$0.12" in r.output and "ok" in r.output
+    stamp = only_run(env).name[:8]
+    s = invoke("show", stamp)
+    assert s.exit_code == 0 and s.output == "## Answer\nyes\n"
+    assert invoke("show", "1999").exit_code == 2
+
+
+def test_empty_question_is_a_usage_error(env):
+    assert invoke("   ").exit_code == 2
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q", *sys.argv[1:]]))

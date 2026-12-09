@@ -36,6 +36,7 @@ tools/stack/* | tools/stack/tests/rm-guard.sh ; tools/stack/tests/new-base.sh ; 
 tools/tdb-port/* | tools/tdb-port/tests/selftest.sh ; @cross
 tools/boss-event-compiler/* | tools/boss-event-compiler/tests/selftest.sh ; python3 tools/tests/boss-event-ref.py ; @cross
 tools/guide-compiler/* | tools/guide-compiler/tests/selftest.sh ; python3 tools/tests/guide-action-sync.py --fixtures ; @cross
+tools/research/* | tools/research/tests/selftest.sh ; @cross
 tools/leveling/* | tools/leveling/tests/selftest.sh ; @cross
 tools/youtube-upload/* | tools/youtube-upload/tests/selftest.sh ; @cross
 tools/travel-compiler/* | tools/travel-compiler/tests/selftest.sh ; @cross

@@ -1,0 +1,283 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["plumbum>=2.0,<3", "psutil>=7.2,<8", "click>=8.5,<9"]
+# ///
+"""research - run one web/code research question as a headless Claude Code job and keep the findings.
+
+`research "<question>"` starts one `claude -p` session (billed to the Anthropic API credits by default, through
+the per-user `claude-api` wrapper) with read-only tools, prints one line per tool call and writes a run dir
+`$RUNTIME_ROOT/research/<UTC stamp>-<slug>/` holding the prompt, the raw stream, stderr, `findings.md` and
+`meta.json`. `research list` shows recent runs; `research show <stamp-prefix>` prints a run's findings.
+"""
+
+import datetime
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+import click
+import psutil
+from plumbum import local
+
+ROOT = Path(__file__).resolve().parents[2]
+CLAUDE_CMDS = {"plan": "claude", "api": "claude-api"}
+BILLING_ENV = "WOW_CLAUDE_BILLING"
+PLAN_CONFIG_DIR = Path.home() / ".claude-personal"
+ALLOWED_TOOLS = "WebSearch,WebFetch,Read,Grep,Glob,Bash(dev-tools/wowdb2/bin/wowdb2:*),Bash(rg:*)"
+TOOL_ARG_KEYS = ("query", "url", "pattern", "description", "command", "file_path", "prompt")
+TOOL_LINE_CHARS = 160
+
+SOURCES = """\
+- This repo and `trinitycore/`: `rg` for the mechanic, the quest/creature/spell id and the error text; a web search for the same.
+- Quest, NPC, spawn, phase and world defects: `rg -n '<id>' third-party-cores/` (RoleplayCore, stefalwow, Voidspark and CataclysmPreservationProject carry scripts and SQL TrinityCore master lacks); the client's questing addons (`ZygorGuidesViewer`, `RXPGuides`, `BtWQuests` under the client AddOns directory: the step order, NPC ids, coordinates and prerequisites a player sees); Questie's database (`github.com/Questie/Questie`: Classic-era quest starters, enders and spawns).
+- Core (C++) defects: TrinityCore upstream, its issues and pull requests (`github.com/TrinityCore/TrinityCore`). A fix upstream is taken, not rewritten.
+- Bot behaviour defects (movement, stuck recovery, quest pickup, group play): how the other bot frameworks solve it - mod-playerbots (`third-party-cores/azerothcore-wotlk/modules/mod-playerbots/`), LoA-Pandaria-Playerbots, and the 12.0.7 `pbot` bots (`third-party-cores/wow-midnight-server/bots/src/`).
+- Spells, talents, rotations and ability mechanics: SimulationCraft's action priority lists (`github.com/simulationcraft/simc`, branch `midnight`, `ActionPriorityLists/default/<class>_<spec>.simc`), QuestionablyEpic's healer data (`github.com/Voulk/QuestionablyEpic`), Icy Veins, wowhead and Warcraft Logs for real players' cast order, buff uptime and target choice. DB2 (`dev-tools/wowdb2/bin/wowdb2`) is the ground truth for a spell's data; these sources tell how players use it.
+"""
+
+CONTRACT = """\
+Write a markdown report with exactly these sections:
+## Answer
+A direct answer to the question.
+## Findings
+Each claim on its own bullet with its source: a URL, or a path:line in this repo or a third-party core.
+## Open questions
+What the sources do not settle.
+
+Make no code changes and edit no files. End the session with the report as your final message.
+"""
+
+
+def runtime_root():
+    return Path(os.environ.get("RUNTIME_ROOT") or "/home/accoleon/wowmidnight-runtime")
+
+
+def runs_dir():
+    return runtime_root() / "research"
+
+
+def build_prompt(question, context):
+    parts = [f"Research question:\n{question.strip()}\n"]
+    if context and context.strip():
+        parts.append(f"Context:\n{context.strip()}\n")
+    parts.append(f"Places to look:\n{SOURCES}")
+    parts.append(CONTRACT)
+    return "\n".join(parts)
+
+
+def build_argv(model, max_budget_usd):
+    argv = ["-p", "--model", model, "--output-format", "stream-json", "--verbose",
+            "--max-budget-usd", str(max_budget_usd), "--permission-mode", "dontAsk",
+            "--allowedTools", ALLOWED_TOOLS]
+    dirs = [ROOT / "third-party-cores",
+            runtime_root() / "client-70961" / "_retail_" / "Interface" / "AddOns"]
+    dirs = [str(d) for d in dirs if d.is_dir()]
+    if dirs:
+        argv += ["--add-dir", *dirs]      # takes every following argument: last, the prompt goes on stdin
+    return argv
+
+
+def slugify(text, limit=40):
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:limit].strip("-") or "question"
+
+
+def _first_line(text, limit=TOOL_LINE_CHARS):
+    text = str(text).strip()
+    return text.splitlines()[0][:limit] if text else ""
+
+
+def tool_summary(block):
+    inp = block.get("input") or {}
+    detail = next((_first_line(inp[k]) for k in TOOL_ARG_KEYS if inp.get(k)), "")
+    return f"[{block.get('name', '?')}] {detail}"[:TOOL_LINE_CHARS + 40]
+
+
+class Stream:
+    """Folds stream-json lines: prints one line per tool call and keeps the `result` event."""
+
+    def __init__(self, emit=None):
+        self.emit = emit or (lambda s: (click.echo(s), sys.stdout.flush()))
+        self.result = None
+
+    def feed(self, raw):
+        try:
+            ev = json.loads(raw)
+        except ValueError:
+            return
+        if not isinstance(ev, dict):
+            return
+        if ev.get("type") == "result":
+            self.result = ev
+            return
+        content = (ev.get("message") or {}).get("content")
+        if ev.get("type") != "assistant" or not isinstance(content, list):
+            return
+        stamp = datetime.datetime.now().strftime("%H:%M:%S")
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use":
+                self.emit(f"{stamp} {tool_summary(block)}")
+
+
+def kill_tree(pid):
+    try:
+        procs = psutil.Process(pid).children(recursive=True)[::-1] + [psutil.Process(pid)]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+
+
+def run_claude(billing, argv, prompt, rundir, timeout_s, emit=None):
+    """Run claude (cwd = repo root, prompt on stdin); the raw stream and stderr go to rundir. Returns
+    (result event or None, exit code, timed_out)."""
+    stream = Stream(emit)
+    cmd = local[CLAUDE_CMDS[billing]][argv].with_cwd(str(ROOT))
+    if billing == "plan":
+        cmd = cmd.with_env(CLAUDE_CONFIG_DIR=str(PLAN_CONFIG_DIR))
+    timed_out = []
+
+    def expire(pid):
+        timed_out.append(True)
+        kill_tree(pid)
+
+    with (rundir / "stream.jsonl").open("wb") as fo, (rundir / "err.log").open("wb") as fe:
+        proc = cmd.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe)
+        proc.stdin.write(prompt.encode())
+        proc.stdin.close()
+        timer = threading.Timer(timeout_s, expire, [proc.pid])
+        timer.start()
+        try:
+            for raw in proc.stdout:
+                fo.write(raw)
+                fo.flush()
+                stream.feed(raw.decode("utf-8", "replace"))
+            proc.wait()
+        finally:
+            timer.cancel()
+    return stream.result, proc.returncode, bool(timed_out)
+
+
+def stderr_tail(rundir):
+    lines = (rundir / "err.log").read_text(errors="replace").strip().splitlines()
+    return " | ".join(lines[-3:])[:400]
+
+
+class Group(click.Group):
+    """`research "<question>"` runs `ask`; `list` and `show` are subcommands."""
+
+    def resolve_command(self, ctx, args):
+        if args and args[0] not in self.commands and not args[0].startswith("-"):
+            return "ask", self.commands["ask"], args
+        return super().resolve_command(ctx, args)
+
+
+@click.group(cls=Group, context_settings={"help_option_names": ["-h", "--help"]})
+def cli():
+    """Run a research question as a headless Claude Code job: research "QUESTION" [options] (see `research ask --help`)."""
+
+
+@cli.command()
+@click.argument("question")
+@click.option("--context", "context", default=None, help="Extra context text for the prompt.")
+@click.option("--context-file", type=click.Path(exists=True, dir_okay=False), help="Read the context from a file.")
+@click.option("--model", default="sonnet", show_default=True)
+@click.option("--max-budget-usd", type=float, default=3.0, show_default=True, help="Spend cap for the session.")
+@click.option("--out", "out", type=click.Path(dir_okay=False), help="Also copy findings.md here.")
+@click.option("--timeout-min", type=float, default=30.0, show_default=True)
+@click.option("--billing", type=click.Choice(sorted(CLAUDE_CMDS)), envvar=BILLING_ENV, default="api", show_default=True,
+              help="api: the `claude-api` wrapper (API credits). plan: `claude` under ~/.claude-personal.")
+def ask(question, context, context_file, model, max_budget_usd, out, timeout_min, billing):
+    """Research QUESTION and write the findings to the run dir."""
+    if not question.strip():
+        raise click.UsageError("the question is empty")
+    if context and context_file:
+        raise click.UsageError("use --context or --context-file, not both")
+    if max_budget_usd <= 0 or timeout_min <= 0:
+        raise click.UsageError("--max-budget-usd and --timeout-min must be positive")
+    if shutil.which(CLAUDE_CMDS[billing]) is None:
+        raise click.UsageError(f"--billing {billing} needs `{CLAUDE_CMDS[billing]}` on PATH")
+    if context_file:
+        context = Path(context_file).read_text()
+    now = datetime.datetime.now(datetime.timezone.utc)
+    rundir = runs_dir() / f"{now.strftime('%Y%m%dT%H%M%SZ')}-{slugify(question)}"
+    rundir.mkdir(parents=True, exist_ok=True)
+    prompt = build_prompt(question, context)
+    (rundir / "prompt.txt").write_text(prompt)
+    click.echo(f"research: {rundir}")
+    started = time.monotonic()
+    result, rc, timed_out = run_claude(billing, build_argv(model, max_budget_usd), prompt, rundir,
+                                       timeout_min * 60)
+    text = result.get("result") if result and not result.get("is_error") else None
+    text = text if isinstance(text, str) and text.strip() else None
+    meta = {"question": question, "model": model, "billing": billing, "started": now.isoformat(),
+            "cost_usd": (result or {}).get("total_cost_usd"),
+            "duration_s": round(time.monotonic() - started, 1),
+            "num_turns": (result or {}).get("num_turns"), "exit_status": rc, "timed_out": timed_out,
+            "has_findings": text is not None}
+    (rundir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    if text is None:
+        why = "timed out" if timed_out else f"claude exited {rc} with no result"
+        click.echo(f"research: {why}: {stderr_tail(rundir)} (logs in {rundir})", err=True)
+        sys.exit(1)
+    findings = rundir / "findings.md"
+    findings.write_text(text if text.endswith("\n") else text + "\n")
+    if out:
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(findings, out)
+    cost = meta["cost_usd"]
+    click.echo(f"findings: {findings}")
+    click.echo(f"cost: {'$%.4f' % cost if isinstance(cost, (int, float)) else 'unknown'}")
+
+
+def run_dirs():
+    root = runs_dir()
+    return sorted((d for d in root.iterdir() if d.is_dir()), reverse=True) if root.is_dir() else []
+
+
+def read_meta(d):
+    try:
+        return json.loads((d / "meta.json").read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+@cli.command("list")
+@click.option("-n", "limit", type=int, default=20, show_default=True)
+def list_runs(limit):
+    """Recent runs: stamp, cost, status, question."""
+    for d in run_dirs()[:limit]:
+        m = read_meta(d)
+        cost = m.get("cost_usd")
+        status = "ok" if m.get("has_findings") else ("failed" if m else "no-meta")
+        click.echo(f"{d.name}  {'$%.2f' % cost if isinstance(cost, (int, float)) else '-':>7}  {status:<7}  "
+                   f"{_first_line(m.get('question', ''), 80)}")
+
+
+@cli.command()
+@click.argument("stamp_prefix")
+def show(stamp_prefix):
+    """Print a run's findings.md."""
+    hits = [d for d in run_dirs() if d.name.startswith(stamp_prefix)]
+    if not hits:
+        raise click.UsageError(f"no run matches {stamp_prefix!r}")
+    if len(hits) > 1:
+        raise click.UsageError(f"{stamp_prefix!r} is ambiguous: {', '.join(d.name for d in hits[:5])}")
+    f = hits[0] / "findings.md"
+    if not f.is_file():
+        click.echo(f"research: {hits[0].name} has no findings (logs in {hits[0]})", err=True)
+        sys.exit(1)
+    click.echo(f.read_text(), nl=False)
+
+
+if __name__ == "__main__":
+    cli()
