@@ -1,0 +1,40 @@
+# progress
+
+`tools/progress/progress` answers "what is the progress?" for the Claude Code Agent runs (`wow_slice`,
+`wow_tooling`, any subagent) started from sessions in this repo. It is a plain read: no model call, one
+read-only `docker ps` per live slice.
+
+## What it reads
+
+- `<config>/projects/<project-dir>/<session-id>/subagents/agent-<id>.jsonl` and its `agent-<id>.meta.json`
+  (`agentType`, `description`, `model`, `finished`). `<config>` is each existing one of `~/.claude-personal`
+  and `~/.claude-api` (`--config-dir`, repeatable, overrides). `<project-dir>` is every directory under
+  `projects/` whose name starts with the repo root path with `/` and `.` turned into `-` (worktree and
+  sub-directory projects share the prefix; `--project-prefix` overrides).
+- The first user record is the run's prompt: the item number, the slice name (`Slice name: X`, `slice-iNNNN`,
+  `./stack.sh new X`, `stacks/active/X`) and the time budget (`Time budget: 3 h`, `budget: 90 min`,
+  `2 h wall clock`, `45 minutes`) come from it; the item number also from the description.
+- The slice's container status: `docker ps -a --filter name=wow-<slice>-worldserver --format '{{.Status}}'`.
+  No docker, no slice or no container prints `-`.
+
+## Output
+
+One block per run, newest first: `item N · type · model · description`, then started (America/Los_Angeles,
+PST/PDT), elapsed, budget and elapsed as a percentage of it, idle (seconds since the last record; `quiet`
+when over 10 minutes), tool call count, the last tool calls (Bash command or file path, 100 characters),
+the last assistant text line and the slice with its container status. A run whose meta is not finished
+and whose transcript has not been written for over 6 hours is `stale (no write for Xh)`, not live. A
+finished run shows `[done]` and the first line of its final text.
+
+## Flags
+
+| flag | meaning |
+|---|---|
+| (none) | live runs, plus stale runs within `--since` |
+| `--item N` | only runs naming item N, finished ones within `--since` too |
+| `--all` | finished runs within `--since` too |
+| `--json` | the same data as a JSON list |
+| `--since HOURS` | window for finished and stale runs (default 24) |
+| `--tail N` | recent tool calls shown (default 3) |
+
+Tests: `tools/progress/tests/selftest.sh` (synthetic transcripts, fake docker, offline).
