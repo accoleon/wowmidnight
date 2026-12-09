@@ -462,6 +462,17 @@ def test_live_claude_sends_the_prompt_on_stdin(tmp_path):
     assert out == "the prompt"
 
 
+def test_live_claude_runs_under_the_personal_config_dir(tmp_path):
+    fake = tmp_path / "bin" / "claude"
+    fake.parent.mkdir()
+    fake.write_text("#!/usr/bin/env python3\nimport json, os\n"
+                    "print(json.dumps({'type': 'result', 'result': os.environ.get('CLAUDE_CONFIG_DIR', '')}))\n")
+    fake.chmod(0o755)
+    with bw.local.env(PATH=f"{fake.parent}:{bw.local.env['PATH']}", CLAUDE_CONFIG_DIR="/elsewhere"):
+        out = bw.Live().claude(["-p"], "x", tmp_path, "c")
+    assert out == str(bw.CLAUDE_CONFIG_DIR) and out.endswith("/.claude-personal")
+
+
 def test_live_claude_without_a_result_stops_with_stderr(tmp_path):
     fake = tmp_path / "bin" / "claude"
     fake.parent.mkdir()

@@ -31,7 +31,8 @@ restarts it.
 
 1. The context packet: the verdict, the state line, the `bot_stopped` and `character_bot_route` rows and the
    bot's last 60 `bots-events.sqlite` rows.
-2. `claude -p --output-format stream-json --verbose` with the prompt; the terminal shows the session as it
+2. `claude -p --output-format stream-json --verbose` with the prompt, under the personal account
+   (`CLAUDE_CONFIG_DIR=~/.claude-personal`, what the `claude-personal` alias sets); the terminal shows the session as it
    runs (assistant text, one line per tool call, the slice agent's lines indented under `│`).
 3. The session ends with `BOT_WATCH_RESULT {...}`: `queued` (item and restage steps), `restage_only` or
    `give_up`. Restage steps: `{"db": "characters"|"world", "sql": ...}`, `{"console": ".bots ..."}`,

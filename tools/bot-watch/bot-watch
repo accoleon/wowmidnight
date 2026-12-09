@@ -41,6 +41,7 @@ OFFLINE_POLLS = 3
 SAME_SIGNATURE_POLLS = 5
 GUIDE_RESET_DROP = 20
 CLAUDE_TIMEOUT_S = 4 * 3600
+CLAUDE_CONFIG_DIR = Path.home() / ".claude-personal"   # the personal account's config, as the `claude-personal` alias sets
 WAIT_ONLINE_S = 180
 RESTART_SLEEP_S = 60
 EVENT_ROWS = 60
@@ -328,8 +329,8 @@ class Live:
         out_path, err_path = logdir / f"{tag}.stream.jsonl", logdir / f"{tag}.err.log"
         renderer = StreamRenderer()
         with out_path.open("wb") as fo, err_path.open("wb") as fe:
-            proc = local["claude"][argv].with_cwd(str(ROOT)).popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                                                   stderr=fe)
+            cmd = local["claude"][argv].with_cwd(str(ROOT)).with_env(CLAUDE_CONFIG_DIR=str(CLAUDE_CONFIG_DIR))
+            proc = cmd.popen(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=fe)
             proc.stdin.write(prompt.encode())
             proc.stdin.close()
             timer = threading.Timer(CLAUDE_TIMEOUT_S, kill_tree, [proc.pid])
