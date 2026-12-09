@@ -77,11 +77,18 @@ check("template: list allowed", "./stack.sh list", "allow");
 const FILES: Record<string, string> = {
   "/w/good.stage": "# a comment\n\n.bots login Alpha\n.bots set Alpha strategy +x\n",
   "/w/raw.stage": ".bots login Alpha\n.learn 204019\n",
+  "/w/struct.stage": "defaults\n  level 90\ntemplate Healer\n  spec Holy\nbot Aria,Bren Human Female Paladin 80 from Healer\n  talents CYEAAAAA\n  gear\n    head=,id=1,bonus_id=2/3\n  simc\n    # bag item\n    trinket1=,id=5\n  at quest 123\n  quest 5 held 1/3\n  .bots goal x\nbots 3 DeathKnight Blood\nparty Aria,Bren\n",
+  "/w/escaura.stage": "bot A\n  level 5\n  .aura 777\n",
+  "/w/escbots.stage": "bot A\n    .bots aura A 9\n",
   "/w/aura.stage": ".bots aura Alpha 12345\n",
   "/w/unaura.stage": ".bots set Alpha unaura 5\n",
   "/w/listed.stage": ".modify power rage 500\n",
 };
 const sctx: SliceCtx = { ...ctx, cwd: "/w", file: (p) => FILES[p] };
+check("stage: structured file passes", "./stack.sh stage s1 struct.stage", "allow", sctx);
+check("stage: indented escape .aura refused", "./stack.sh stage s1 escaura.stage", "deny", sctx, "escape line");
+check("stage: indented escape .bots aura refused", "./stack.sh stage s1 escbots.stage", "deny", sctx);
+check("stage: escape .aura listed in Staging allowed", "./stack.sh stage s1 escaura.stage", "allow", { ...sctx, task: () => "## Staging\n```\n.aura 777\n```\n" });
 check("stage: clean file via stack.sh stage allowed", "./stack.sh stage s1 good.stage", "allow", sctx);
 check("stage: non-.bots line refused", "./stack.sh stage s1 raw.stage", "deny", sctx, "not a `.bots` line");
 check("stage: .bots aura refused", "./stack.sh stage s1 /w/aura.stage --timeout 60", "deny", sctx, "aura");

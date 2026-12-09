@@ -12,8 +12,9 @@
  *   4. any single `sleep N` with N > 60 s;
  *   5. `client.sh` output sent to /dev/null inside a for/while/until loop;
  *   6. a stage file (`stack.sh stage <n> <file>`, `stack.sh new ... --stage <file>`, a copy into a slice's
- *      `stage/` directory) with a line that is not a `.bots` line (comments and blank lines pass) or is
- *      `.bots aura ...` / `.bots set ... unaura`, unless that line is in the task's ## Staging block.
+ *      `stage/` directory) with an escape line (first non-blank character `.`) that is not a `.bots` line,
+ *      or is `.bots aura ...` / `.bots set ... unaura`, unless the task's ## Staging block lists it; the
+ *      structured lines (blocks, properties, SimulationCraft slots, comments) pass.
  * Not covered: a sum of sleeps in a loop; `docker exec ... mysql`; a client attached to another slice.
  */
 import { spawnSync } from "node:child_process";
@@ -194,8 +195,8 @@ function templateRule(cmd: string): Refusal | undefined {
 // ---- stage files ------------------------------------------------------------------------------
 
 const R_STAGE: Refusal = {
-  why: "a stage file runs its lines as the worldserver's `.bots` commands and bypasses the console-line rules",
-  route: "a stage file holds only `.bots` lines (and comments); `.bots aura` / `.bots set ... unaura` only as the task's ## Staging block lists the line",
+  why: "a stage file's escape lines run as console commands and bypass the console-line rules",
+  route: "an escape line in a stage file is a `.bots` line other than `.bots aura` / `.bots set ... unaura`; any other dot-command only as the task's ## Staging block lists the line",
 };
 const STAGE_RUN = /\bstack\.sh\s+stage\s+(?:--\s+)?[\w.-]+\s+(?:--\s+)?("[^"]+"|'[^']+'|[^\s;&|<>]+)/g;
 const STAGE_NEW = /\bstack\.sh\s+new\b[^\n;&|]*?--stage(?:=|\s+)("[^"]+"|'[^']+'|[^\s;&|<>]+)/g;
@@ -236,7 +237,8 @@ function stageRule(cmd: string, ctx: SliceCtx): Refusal | undefined {
     for (const raw of text.split("\n")) {
       const line = raw.trim();
       if (line === "" || line.startsWith("#")) continue;
-      const bad = !/^\.bots\s/i.test(line) ? "is not a `.bots` line" : /^\.bots\s+aura\b/i.test(line) || /^\.bots\s+set\b.*\bunaura\b/i.test(line) ? "stands in for the mechanic under test" : "";
+      if (!line.startsWith(".")) continue;
+      const bad = !/^\.bots\s/i.test(line) ? "is an escape line that is not a `.bots` line" : /^\.bots\s+aura\b/i.test(line) || /^\.bots\s+set\b.*\bunaura\b/i.test(line) ? "stands in for the mechanic under test" : "";
       if (!bad) continue;
       if (staged === undefined) {
         const task = ctx.task?.();
