@@ -53,6 +53,17 @@ class RefillBounds(unittest.TestCase):
         start, nxt = us.refill_bounds(la(2027, 1, 5), 10, "America/Los_Angeles")
         self.assertEqual((start, nxt), (la(2026, 12, 10), la(2027, 1, 10)))
 
+    def test_first_cycle_overrides_the_refill_day_while_inside_it(self):
+        cfg = {**CFG, "first_cycle": {"start": "2026-12-09", "end": "2027-01-10"}}
+        self.assertEqual(us.cycle_bounds(la(2026, 12, 9, 12), cfg), (la(2026, 12, 9), la(2027, 1, 10)))
+        self.assertEqual(us.cycle_bounds(la(2027, 1, 9, 23), cfg), (la(2026, 12, 9), la(2027, 1, 10)))
+        # after it, the monthly rule
+        self.assertEqual(us.cycle_bounds(la(2027, 1, 20), cfg), (la(2027, 1, 10), la(2027, 2, 10)))
+        # unset or malformed: the monthly rule
+        self.assertEqual(us.cycle_bounds(la(2026, 12, 9, 12), CFG), (la(2026, 11, 10), la(2026, 12, 10)))
+        bad = {**CFG, "first_cycle": {"start": "soon", "end": "later"}}
+        self.assertEqual(us.cycle_bounds(la(2026, 12, 9, 12), bad), (la(2026, 11, 10), la(2026, 12, 10)))
+
     def test_short_month_clamps_the_day(self):
         start, nxt = us.refill_bounds(la(2027, 2, 15), 31, "America/Los_Angeles")
         self.assertEqual((start, nxt), (la(2027, 1, 31), la(2027, 2, 28)))
@@ -93,7 +104,7 @@ class Pace(unittest.TestCase):
         self.assertIn("reset", d["plan_unknown"])
 
     def test_bands(self):
-        cases = [(0.5, 5), (0.79, 5), (0.8, 4), (0.99, 4), (1.0, 3), (1.14, 3), (1.15, 2), (1.29, 2), (1.3, 2), (3.0, 2)]
+        cases = [(0.09, 8), (0.49, 8), (0.5, 5), (0.79, 5), (0.8, 4), (0.99, 4), (1.0, 3), (1.14, 3), (1.15, 2), (1.29, 2), (1.3, 2), (3.0, 2)]
         for pace, cap in cases:
             self.assertEqual(us.slice_cap(pace, CFG), cap, pace)
         self.assertIsNone(us.slice_cap(None, CFG))
@@ -226,7 +237,7 @@ class Cli(unittest.TestCase):
         self.assertEqual((d["slice_cap"], d["live_slices"], d["slice_room"]), (5, 1, 4))
         self.assertEqual(d["api_spent"], 1.5)
         cfg = json.loads((self.t / "rt" / "usage" / "api-credit.json").read_text())
-        self.assertEqual(cfg["bands"], [[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]])
+        self.assertEqual(cfg["bands"], us.CREDIT_DEFAULTS["bands"])
         self.assertIn("_comment", cfg)
         cache = json.loads((self.t / "state" / "usage-pace.json").read_text())
         self.assertEqual(cache["slice_room"], 4)

@@ -800,9 +800,11 @@ CREDIT_DEFAULTS = {
                  "pace is under (at or above the last band's pace: the last delta), never under min_slices; "
                  "an unknown plan pace (no reading, or one older than an hour) sets no cap. "
                  "`pace --prompt-line` prints its line only when the plan's pace is over prompt_line_over or under "
-                 "prompt_line_under."),
+                 "prompt_line_under. first_cycle {start, end} (YYYY-MM-DD, 00:00 `tz`) is a cycle that does not "
+                 "follow refill_day, e.g. a credit claimed mid-month whose first refill is the following month's "
+                 "refill_day; it applies while start <= now < end."),
     "monthly_usd": 200, "refill_day": 10, "tz": "America/Los_Angeles", "base_slices": 3,
-    "bands": [[0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1,
+    "bands": [[0.5, 5], [0.8, 2], [1.0, 1], [1.15, 0], [1.3, -1]], "min_slices": 1, "first_cycle": None,
     "prompt_line_over": 1.15, "prompt_line_under": 0.8,
 }
 PACE_CACHE_FRESH_S = 60      # --prompt-line reuses a pace cache younger than this
@@ -848,6 +850,22 @@ def load_credit(path=None):
         print(f"usage: {path} unreadable ({exc}); using the defaults", file=sys.stderr)
         cfg = {}
     return {**CREDIT_DEFAULTS, **cfg}
+
+
+def cycle_bounds(now, cfg):
+    """-> (cycle start, next refill) as unix seconds: `first_cycle` while now is inside it, else refill_bounds."""
+    first = cfg.get("first_cycle")
+    if isinstance(first, dict) and first.get("start") and first.get("end"):
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(cfg["tz"])
+        try:
+            start = datetime.strptime(first["start"], "%Y-%m-%d").replace(tzinfo=zone).timestamp()
+            end = datetime.strptime(first["end"], "%Y-%m-%d").replace(tzinfo=zone).timestamp()
+        except ValueError:
+            start = end = 0
+        if start <= now < end:
+            return start, end
+    return refill_bounds(now, cfg["refill_day"], cfg["tz"])
 
 
 def refill_bounds(now, refill_day, tz):
@@ -953,7 +971,7 @@ def pace_data(q, cfg, rows, live, now):
             plan["plan_unknown"] = "the week reset after the reading"
         else:
             plan["plan_pace"] = round(cycle_pace(q["wk"], 100.0, elapsed, WEEK_S), 4)
-    start, nxt = refill_bounds(now, cfg["refill_day"], cfg["tz"])
+    start, nxt = cycle_bounds(now, cfg)
     monthly = float(cfg["monthly_usd"])
     spent = round(sum(r["cost_usd"] for r in rows if start <= r["ts_s"] <= now), 6)
     api_pace = round(cycle_pace(spent, monthly, now - start, nxt - start), 4)
@@ -1072,7 +1090,7 @@ def cmd_ledger_show(args):
     if args.cycle:
         cfg = load_credit()
         now = time.time()
-        start, _nxt = refill_bounds(now, cfg["refill_day"], cfg["tz"])
+        start, _nxt = cycle_bounds(now, cfg)
         rows = [r for r in rows if start <= r["ts_s"] <= now]
     total = round(sum(r["cost_usd"] for r in rows), 6)
     if args.json:
