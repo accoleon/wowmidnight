@@ -84,7 +84,7 @@ attacker's spell, `source_entry` = the attacker's creature entry, 0 = a player; 
 map, encounter name and id, difficulty, result, duration, players (bots/humans) and raid DPS. A file written under a
 schema before 5 has no encounter tables: both subcommands then fail with one line naming the file and its schema.
 
-`telemetry <target> encounter ID [--player NAME] [--top N] [--wcl [--kills N]] [--json]` prints, for the pull with
+`telemetry <target> encounter ID [--player NAME] [--top N] [--wcl [--kills N]] [--ref [FILE]] [--json]` prints, for the pull with
 `encounter.id` = ID, the tables Warcraft Logs shows, each value computed from the rows:
 
 - Damage done: per player the spec ("Class-Spec" in Warcraft Logs' icon spelling, from the ChrSpecialization id), role,
@@ -114,6 +114,31 @@ its own total for that spell id (`ref_share%`, a player without the spell counts
 used it (`ref_used%`). Credentials are read from `~/.config/wcl.env` (`WCL_ID`, `WCL_SECRET`), never printed; responses
 are cached under `$RUNTIME_ROOT/cache/warcraftlogs` by the sha256 of the query text, and `--offline` reads only that
 cache. The client is `tools/lib/wcl.py`, shared with `tools/spawn-recon`. The command writes nothing to the event log.
+
+`--ref` compares the pull with one stored retail kill of the same boss: FILE, or else the single
+`docs/reference/*-wcl/<encounter_id>-*.json` under the repo root. The JSON is written by the `wclref.py` beside it, from
+Warcraft Logs' tables of that kill (`wclref.py --rebuild RAWDIR` rewrites every reference from the cached responses
+alone and sends no query). `--ref` prints, and `--json` carries under `ref`:
+
+- Kill time against the band `R` .. `R × 1.25` (`R` = the reference kill time): `in band`, `faster than the reference:
+  mechanics missing or broken` below `R`, `too slow` above the band; a wipe gets no band.
+- Damage taken by ability, every row (no `--top` cut), in Warcraft Logs' grouping: `table(dataType: DamageTaken,
+  hostilityType: Friendlies, viewBy: Ability)` has one row per ability id with every source merged, so the pull's
+  `taken` rows are summed by spell alone, melee (spell 0) becomes Warcraft Logs' ability 1, and the amount is
+  `amount + absorbed` (the table's `total`, which includes absorbed damage). Columns: our k/s and the reference k/s
+  (each over its own kill time), ratio, hits (Warcraft Logs: hits + ticks) and players hit (Warcraft Logs lists at most 5
+  targets per ability, printed `5+`). An ability matches by spell id; the rows left match by equal name (`name match`);
+  the rest are `ref only` or `ours only`. Each row is flagged `missing` (reference > 0, ours 0), `low` (ratio < 0.75),
+  `high` (> 1.33, or ours only) or `ok`; rows sort by the reference k/s, and a total line compares the sums. Below the
+  table, each boss cast id of the reference that is no row of it, with the row of the same name when there is one (a
+  boss often casts one id and deals the damage with another). The reference also counts damage the players deal
+  themselves (self-damage spells, trinkets), and pets; `taken` rows hold the players' own damage taken only.
+- Raid damage done per second against the reference; by target entry, our `damage_players` (health removed) against
+  the reference's damage to that entry; per spec, the median DPS of our players of the spec against the median of the
+  reference's players of the same spec (`n/a` when the reference has none), and the reference's specs the pull lacks.
+- The reference's boss casts (spell id, name, count, seconds into the fight). The event log records no boss casts and
+  no time per cast, and the output says so; it prints our `stage` notes beside the reference's phase times, then every
+  encounter note except `cooldown`.
 
 ## Names
 

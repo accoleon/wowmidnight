@@ -1,0 +1,635 @@
+{
+ "encounter_id": 3497,
+ "difficulty": "raid finder",
+ "wcl_difficulty": 1,
+ "size": 25,
+ "report": "McpgXA4FQndCBKh8",
+ "fight": 1,
+ "duration_s": 90.357,
+ "phases": [
+  {
+   "id": 1,
+   "t_s": 0.0
+  },
+  {
+   "id": 3,
+   "t_s": 45.023
+  }
+ ],
+ "deaths": 1,
+ "damage_taken": {
+  "amount": 40626519,
+  "per_s": 449622.2650154388,
+  "by_spell": {
+   "1295450": {
+    "name": "Malevolent Presence",
+    "amount": 22601879,
+    "absorbed": 8370456,
+    "per_s": 250139.7678099096,
+    "hits": 1088,
+    "misses": 3,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Mor'zahi"
+   },
+   "1294334": {
+    "name": "Blink Nova",
+    "amount": 6050489,
+    "absorbed": 2208593,
+    "per_s": 66962.03946567504,
+    "hits": 49,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Scrollsage Epu"
+   },
+   "1308853": {
+    "name": "Splinters",
+    "amount": 4347741,
+    "absorbed": 746923,
+    "per_s": 48117.36777449451,
+    "hits": 150,
+    "misses": 1,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Trader Gebbo"
+   },
+   "1": {
+    "name": "Melee",
+    "amount": 2866323,
+    "absorbed": 2170389,
+    "per_s": 31722.201932335072,
+    "hits": 52,
+    "misses": 26,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "First Mate Nema, Scrollsage Epu"
+   },
+   "1291935": {
+    "name": "Throw Junk",
+    "amount": 1316359,
+    "absorbed": 123101,
+    "per_s": 14568.423033079895,
+    "hits": 8,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Trader Gebbo"
+   },
+   "1292764": {
+    "name": "Evil Eyes",
+    "amount": 937490,
+    "absorbed": 78216,
+    "per_s": 10375.399803003642,
+    "hits": 7,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Creepy Statue"
+   },
+   "1300237": {
+    "name": "Mighty Thud",
+    "amount": 849231,
+    "absorbed": 370436,
+    "per_s": 9398.618812045554,
+    "hits": 16,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "First Mate Nema"
+   },
+   "1306127": {
+    "name": "Throw Junk",
+    "amount": 325505,
+    "absorbed": 139141,
+    "per_s": 3602.4325730159258,
+    "hits": 2,
+    "misses": 1,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Trader Gebbo"
+   },
+   "1310616": {
+    "name": "Shredding Shards",
+    "amount": 311683,
+    "absorbed": 233466,
+    "per_s": 3449.461580176411,
+    "hits": 14,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Scrollsage Epu"
+   },
+   "210380": {
+    "name": "Blessing of Dawn",
+    "amount": 290624,
+    "absorbed": 54417,
+    "per_s": 3216.397180074593,
+    "hits": 18,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Paladin-Protection"
+   },
+   "1309786": {
+    "name": "Refraction",
+    "amount": 238592,
+    "absorbed": 53775,
+    "per_s": 2640.5480482973094,
+    "hits": 174,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "124255": {
+    "name": "Stagger",
+    "amount": 237579,
+    "absorbed": 119003,
+    "per_s": 2629.3369633785983,
+    "hits": 144,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Monk-Brewmaster"
+   },
+   "1292299": {
+    "name": "Seriously Sharp Seashell",
+    "amount": 125140,
+    "absorbed": 28818,
+    "per_s": 1384.950806246334,
+    "hits": 76,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Hunter-BeastMastery, Paladin-Retribution, DemonHunter-Devourer, Priest-Shadow"
+   },
+   "32409": {
+    "name": "Shadow Word: Death",
+    "amount": 117046,
+    "absorbed": 40058,
+    "per_s": 1295.3727990083778,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Environment"
+   },
+   "1302265": {
+    "name": "Omnium Folio",
+    "amount": 10838,
+    "absorbed": 9208,
+    "per_s": 119.94643469792047,
+    "hits": 20,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Monk-Brewmaster"
+   }
+  }
+ },
+ "damage_done": {
+  "amount": 439269001,
+  "per_s": 4861482.796020231,
+  "targets": [
+   {
+    "entry": 261843,
+    "name": "Scrollsage Epu",
+    "type": "Boss",
+    "amount": 153881255,
+    "per_s": 1703036.3447214935
+   },
+   {
+    "entry": 261848,
+    "name": "Trader Gebbo",
+    "type": "Boss",
+    "amount": 149537863,
+    "per_s": 1654967.1082483926
+   },
+   {
+    "entry": 261835,
+    "name": "First Mate Nema",
+    "type": "Boss",
+    "amount": 135849883,
+    "per_s": 1503479.3430503448
+   }
+  ],
+  "players": [
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 52602782,
+    "per_s": 582166.0967052912
+   },
+   {
+    "spec": "Mage-Frost",
+    "type": "Mage",
+    "amount": 38867468,
+    "per_s": 430154.47613355913
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 34703478,
+    "per_s": 384070.7194793984
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 32282840,
+    "per_s": 357281.0075589052
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 29450227,
+    "per_s": 325931.88131522737
+   },
+   {
+    "spec": "DeathKnight-Unholy",
+    "type": "DeathKnight",
+    "amount": 28794855,
+    "per_s": 318678.7409940569
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 26003881,
+    "per_s": 287790.4423564306
+   },
+   {
+    "spec": "Priest-Shadow",
+    "type": "Priest",
+    "amount": 24252575,
+    "per_s": 268408.36902508937
+   },
+   {
+    "spec": "Rogue-Assassination",
+    "type": "Rogue",
+    "amount": 22776443,
+    "per_s": 252071.70446119283
+   },
+   {
+    "spec": "DemonHunter-Devourer",
+    "type": "DemonHunter",
+    "amount": 22302136,
+    "per_s": 246822.44873114425
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 19398046,
+    "per_s": 214682.27143442124
+   },
+   {
+    "spec": "Druid-Guardian",
+    "type": "Druid",
+    "amount": 19187845,
+    "per_s": 212355.93257854955
+   },
+   {
+    "spec": "Warrior-Arms",
+    "type": "Warrior",
+    "amount": 16303832,
+    "per_s": 180437.95168055603
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 14222658,
+    "per_s": 157405.15953384907
+   },
+   {
+    "spec": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 12865659,
+    "per_s": 142386.96503867992
+   },
+   {
+    "spec": "Druid-Balance",
+    "type": "Druid",
+    "amount": 12159182,
+    "per_s": 134568.23489048996
+   },
+   {
+    "spec": "Monk-Brewmaster",
+    "type": "Monk",
+    "amount": 9905347,
+    "per_s": 109624.56699536284
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 9201130,
+    "per_s": 101830.84874442489
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 4652986,
+    "per_s": 51495.5786491362
+   },
+   {
+    "spec": "Priest-Discipline",
+    "type": "Priest",
+    "amount": 4166308,
+    "per_s": 46109.41044966079
+   },
+   {
+    "spec": "Evoker-Preservation",
+    "type": "Evoker",
+    "amount": 2517546,
+    "per_s": 27862.21322089047
+   },
+   {
+    "spec": "Shaman-Restoration",
+    "type": "Shaman",
+    "amount": 832838,
+    "per_s": 9217.194019279083
+   },
+   {
+    "spec": "Druid-Restoration",
+    "type": "Druid",
+    "amount": 790404,
+    "per_s": 8747.567980344633
+   },
+   {
+    "spec": "Paladin-Protection",
+    "type": "Paladin",
+    "amount": 668601,
+    "per_s": 7399.5484577841235
+   },
+   {
+    "spec": "Priest-Holy",
+    "type": "Priest",
+    "amount": 359934,
+    "per_s": 3983.465586506856
+   }
+  ]
+ },
+ "casts": {
+  "1291933": {
+   "name": null,
+   "n": 4,
+   "t_s": [
+    23.0,
+    27.0,
+    70.5,
+    74.5
+   ]
+  },
+  "1291934": {
+   "name": null,
+   "n": 28,
+   "t_s": [
+    23.0,
+    23.0,
+    23.0,
+    23.0,
+    23.0,
+    23.0,
+    23.0,
+    27.0,
+    27.0,
+    27.0,
+    27.0,
+    27.0,
+    27.0,
+    27.0,
+    70.5,
+    70.5,
+    70.5,
+    70.5,
+    70.5,
+    70.5,
+    70.5,
+    74.5,
+    74.5,
+    74.5,
+    74.5,
+    74.5,
+    74.5,
+    74.5
+   ]
+  },
+  "1292758": {
+   "name": null,
+   "n": 56,
+   "t_s": [
+    40.9,
+    40.9,
+    40.9,
+    40.9,
+    40.9,
+    40.9,
+    40.9,
+    41.5,
+    41.5,
+    41.5,
+    41.5,
+    41.5,
+    41.5,
+    41.5,
+    42.1,
+    42.1,
+    42.1,
+    42.1,
+    42.1,
+    42.1,
+    42.1,
+    42.8,
+    42.8,
+    42.8,
+    42.8,
+    42.8,
+    42.8,
+    42.8,
+    43.4,
+    43.4,
+    43.4,
+    43.4,
+    43.4,
+    43.4,
+    43.4,
+    44.0,
+    44.0,
+    44.0,
+    44.0,
+    44.0,
+    44.0,
+    44.0,
+    44.6,
+    44.6,
+    44.6,
+    44.6,
+    44.6,
+    44.6,
+    44.6,
+    45.3,
+    45.3,
+    45.3,
+    45.3,
+    45.3,
+    45.3,
+    45.3
+   ]
+  },
+  "1292796": {
+   "name": null,
+   "n": 7,
+   "t_s": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+   ]
+  },
+  "1295854": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    30.0,
+    77.4
+   ]
+  },
+  "1296021": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    17.0,
+    48.0
+   ]
+  },
+  "1296025": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    10.0,
+    41.0
+   ]
+  },
+  "1296062": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    22.0,
+    38.0
+   ]
+  },
+  "1296094": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    60.5
+   ]
+  },
+  "1296095": {
+   "name": null,
+   "n": 3,
+   "t_s": [
+    60.5,
+    62.5,
+    64.5
+   ]
+  },
+  "1296133": {
+   "name": null,
+   "n": 3,
+   "t_s": [
+    61.1,
+    63.0,
+    65.0
+   ]
+  },
+  "1296135": {
+   "name": null,
+   "n": 3,
+   "t_s": [
+    60.5,
+    62.5,
+    64.5
+   ]
+  },
+  "1296227": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    90.0
+   ]
+  },
+  "1296975": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    45.0
+   ]
+  },
+  "1297075": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    0.0
+   ]
+  },
+  "1306137": {
+   "name": null,
+   "n": 7,
+   "t_s": [
+    31.0,
+    31.0,
+    31.0,
+    31.0,
+    31.0,
+    31.0,
+    31.0
+   ]
+  },
+  "1306145": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    31.0
+   ]
+  },
+  "1310616": {
+   "name": "Shredding Shards",
+   "n": 14,
+   "t_s": [
+    30.5,
+    31.0,
+    31.5,
+    32.0,
+    32.5,
+    33.0,
+    33.5,
+    78.0,
+    78.5,
+    79.0,
+    79.5,
+    79.9,
+    80.5,
+    81.0
+   ]
+  }
+ },
+ "ability_names": {
+  "1": "Melee",
+  "32409": "Shadow Word: Death",
+  "124255": "Stagger",
+  "210380": "Blessing of Dawn",
+  "1291935": "Throw Junk",
+  "1292299": "Seriously Sharp Seashell",
+  "1292764": "Evil Eyes",
+  "1294334": "Blink Nova",
+  "1295450": "Malevolent Presence",
+  "1300237": "Mighty Thud",
+  "1302265": "Omnium Folio",
+  "1306127": "Throw Junk",
+  "1308853": "Splinters",
+  "1309786": "Refraction",
+  "1310616": "Shredding Shards"
+ }
+}

@@ -23,8 +23,9 @@ files open immutable (no -shm/lock); the current file opens mode=ro.
 
 Encounter report (schema 5 tables encounter, encounter_player, encounter_spell, encounter_target, encounter_death):
 `telemetry TARGET encounters [--since/--until]` lists the pulls; `telemetry TARGET encounter ID [--player NAME]
-[--wcl [--kills N]] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
-deaths, targets); --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
+[--wcl [--kills N]] [--ref [FILE]] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
+deaths, targets); --ref compares it with the stored retail kill (docs/reference/*-wcl/<encounter_id>-*.json);
+--wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
 
 Derived values (each over stored rows only):
@@ -1292,6 +1293,250 @@ def run_wcl(db, rep, kills, offline, fights_arg, pages, seed):
     return ref, info, note
 
 
+# ---------------------------------------------------------------- stored retail reference kill (--ref)
+
+REF_GLOB = "docs/reference/*-wcl/%d-*.json"
+REF_BAND = 1.25          # the kill-time band is R .. R * REF_BAND
+REF_LOW, REF_HIGH = 0.75, 1.33
+WCL_MELEE = 1            # Warcraft Logs' ability id of every melee swing (ours: spell 0)
+
+
+def find_reference(encounter_id, path):
+    """(path, document) of the reference kill: FILE, or docs/reference/*-wcl/<encounter_id>-*.json under the repo root."""
+    if path:
+        p = Path(path)
+    else:
+        root = HERE.parents[1]
+        found = sorted(root.glob(REF_GLOB % encounter_id))
+        if not found:
+            raise Fail(f"no reference kill for encounter {encounter_id} ({root / (REF_GLOB % encounter_id)}); --ref FILE names one")
+        if len(found) > 1:
+            raise Fail(f"{len(found)} reference kills for encounter {encounter_id}: {', '.join(str(f) for f in found)}; "
+                       "--ref FILE picks one")
+        p = found[0]
+    try:
+        return p, json.loads(p.read_text())
+    except OSError as e:
+        raise Fail(f"cannot read reference {p}: {e.strerror}")
+    except ValueError as e:
+        raise Fail(f"reference {p} is not JSON: {e}")
+
+
+def ref_flag(ours, refv):
+    if refv and not ours:
+        return "missing"
+    r = ratio(ours, refv)
+    if r is None:
+        return "high" if ours else "ok"
+    return "low" if r < REF_LOW else "high" if r > REF_HIGH else "ok"
+
+
+def kill_band(dur, result, ref_s):
+    hi = ref_s * REF_BAND
+    if result != "kill":
+        verdict = f"not a kill ({result}): no band"
+    elif dur < ref_s:
+        verdict = "faster than the reference: mechanics missing or broken"
+    elif dur > hi:
+        verdict = "too slow"
+    else:
+        verdict = "in band"
+    return dict(ours_s=dur, ref_s=ref_s, band_lo_s=ref_s, band_hi_s=hi, ratio=ratio(dur, ref_s), verdict=verdict)
+
+
+def taken_vs_ref(spells, names, entry_name, dur, ref):
+    """Damage taken by ability in Warcraft Logs' grouping (ability id alone, every source merged, melee = id 1; amount =
+    amount + absorbed) beside the reference rows: matched by id, then by equal name among the rows left."""
+    ours = {}
+    for r in spells:
+        if r["kind"] != "taken":
+            continue
+        sid = WCL_MELEE if r["spell"] == 0 else r["spell"]
+        a = ours.setdefault(sid, dict(name=names.lookup(r["spell"]), amount=0, hits=0, victims=set(), sources=set()))
+        a["amount"] += damage_value(r)
+        a["hits"] += r["hits"]
+        a["victims"].add(r["guid"])
+        a["sources"].add("player" if r["source_entry"] == 0 else entry_name.get(r["source_entry"], f"entry {r['source_entry']}"))
+    refs = {int(k): v for k, v in ref["damage_taken"]["by_spell"].items()}
+    ref_s = ref["duration_s"]
+    groups = [([sid], [sid], "id") for sid in sorted(set(ours) & set(refs))]
+    left_o = {sid for sid in ours if sid not in refs}
+    left_r = {sid for sid in refs if sid not in ours}
+    by_name_o, by_name_r = {}, {}
+    for sid in sorted(left_o):
+        by_name_o.setdefault(ours[sid]["name"].lower(), []).append(sid)
+    for sid in sorted(left_r):
+        by_name_r.setdefault(refs[sid]["name"].lower(), []).append(sid)
+    for nm in sorted(set(by_name_o) & set(by_name_r)):
+        groups.append((by_name_o[nm], by_name_r[nm], "name match"))
+        left_o -= set(by_name_o[nm])
+        left_r -= set(by_name_r[nm])
+    groups += [([sid], [], "ours only") for sid in sorted(left_o)] + [([], [sid], "ref only") for sid in sorted(left_r)]
+    rows = []
+    for o_ids, r_ids, match in groups:
+        amount = sum(ours[s]["amount"] for s in o_ids)
+        ref_amount = sum(refs[s]["amount"] for s in r_ids)
+        ps, ref_ps = (amount / dur if dur else 0), ref_amount / ref_s
+        capped = any(refs[s].get("players_hit_capped") for s in r_ids)
+        ref_hit = max([refs[s]["players_hit"] for s in r_ids] or [0])
+        rows.append(dict(
+            spell="/".join(str(s) for s in o_ids) if o_ids else "", ref_spell="/".join(str(s) for s in r_ids) if r_ids else "",
+            ability=(ours[o_ids[0]]["name"] if o_ids else refs[r_ids[0]]["name"]), match=match,
+            source=", ".join(sorted(set().union(*[ours[s]["sources"] for s in o_ids]))) if o_ids else
+            ", ".join(refs[s].get("source") or "" for s in r_ids),
+            amount=amount, ks=ps / 1000, ref_amount=ref_amount, ref_ks=ref_ps / 1000, vs_ref=ratio(ps, ref_ps),
+            flag=ref_flag(ps, ref_ps), hits=sum(ours[s]["hits"] for s in o_ids),
+            ref_hits=sum(refs[s]["hits"] for s in r_ids),
+            players_hit=len(set().union(*[ours[s]["victims"] for s in o_ids])) if o_ids else 0,
+            ref_players_hit=ref_hit, ref_players_hit_capped=capped,
+            ref_hit_txt=(f"{ref_hit}+" if capped else str(ref_hit)) if r_ids else ""))
+    rows.sort(key=lambda r: (-r["ref_ks"], -r["ks"], r["ability"]))
+    amount = sum(a["amount"] for a in ours.values())
+    total = dict(amount=amount, ks=(amount / dur if dur else 0) / 1000, ref_amount=ref["damage_taken"]["amount"],
+                 ref_ks=ref["damage_taken"]["per_s"] / 1000)
+    total["vs_ref"] = ratio(total["ks"], total["ref_ks"])
+    total["flag"] = ref_flag(total["ks"], total["ref_ks"])
+    return rows, total
+
+
+def casts_vs_ref(ref, rows, names):
+    """The reference's boss casts; for each cast id that is no row of the damage-taken table, the row (if any) whose
+    ability carries the same name."""
+    in_table = {int(s) for r in rows for s in (r["spell"].split("/") + r["ref_spell"].split("/")) if s}
+    by_name = {}
+    for r in rows:
+        by_name.setdefault(r["ability"].lower(), r["ref_spell"] or r["spell"])
+    out = []
+    for sid, c in sorted(ref.get("casts", {}).items(), key=lambda kv: (kv[1]["t_s"][:1] or [0], int(kv[0]))):
+        sid = int(sid)
+        name = c.get("name") or names.lookup(sid)
+        out.append(dict(spell=sid, name=name, n=c["n"], times=", ".join(f"{t:.1f}" for t in c["t_s"]),
+                        t_s=c["t_s"], in_table=sid in in_table,
+                        damage_as="" if sid in in_table else by_name.get(name.lower(), "")))
+    return out
+
+
+def ref_report(db, rep, ref, ref_path, names):
+    """Every --ref comparison of one pull against the stored reference kill (plain arithmetic over both)."""
+    e = rep["encounter"]
+    eid, dur = e["id"], e["duration_s"]
+    spells = db.q("SELECT * FROM encounter_spell WHERE encounter = ?", (eid,))
+    targets = db.q("SELECT * FROM encounter_target WHERE encounter = ?", (eid,))
+    deaths = db.q("SELECT * FROM encounter_death WHERE encounter = ?", (eid,))
+    entry_name = {t["entry"]: t["name"] for t in targets}
+    entry_name.update({d["killer_entry"]: d["killer_name"] for d in deaths if d["killer_entry"] and d["killer_name"]})
+    ref_s = ref["duration_s"]
+
+    taken, taken_total = taken_vs_ref(spells, names, entry_name, dur, ref)
+
+    our_done = sum(r["amount"] for r in rep["damage"])
+    done = dict(amount=our_done, ks=(our_done / dur if dur else 0) / 1000, ref_amount=ref["damage_done"]["amount"],
+                ref_ks=ref["damage_done"]["per_s"] / 1000)
+    done["vs_ref"] = ratio(done["ks"], done["ref_ks"])
+    tg = {}
+    for t in targets:
+        a = tg.setdefault(t["entry"], dict(entry=t["entry"], name=t["name"], count=0, amount=0))
+        a["count"] += 1
+        a["amount"] += t["damage_players"]
+    for r in ref["damage_done"]["targets"]:
+        a = tg.setdefault(r["entry"], dict(entry=r["entry"], name=r["name"], count=0, amount=0))
+        a["ref_amount"] = a.get("ref_amount", 0) + r["amount"]
+    target_rows = []
+    for a in tg.values():
+        a.setdefault("ref_amount", 0)
+        a.update(m=a["amount"] / 1e6, ref_m=a["ref_amount"] / 1e6, vs_ref=ratio(a["amount"], a["ref_amount"]),
+                 flag=ref_flag(a["amount"], a["ref_amount"]))
+        target_rows.append(a)
+    target_rows.sort(key=lambda r: (-r["ref_amount"], -r["amount"], r["entry"]))
+
+    ref_specs = {}
+    for p in ref["damage_done"]["players"]:
+        if p.get("type") not in ("Pet", "NPC"):
+            ref_specs.setdefault(p["spec"], []).append(p["per_s"])
+    ours_specs = {}
+    for r in rep["damage"]:
+        ours_specs.setdefault(r["spec"], []).append(r["dps"] or 0)
+    spec_rows = []
+    for spec, vals in sorted(ours_specs.items(), key=lambda kv: -median(kv[1])):
+        rv = ref_specs.get(spec)
+        m, rm = median(vals), (median(rv) if rv else None)
+        spec_rows.append(dict(spec=spec, n=len(vals), ks=m / 1000, ref_n=len(rv) if rv else 0,
+                              ref_ks=rm / 1000 if rm is not None else None, vs_ref=ratio(m, rm) if rv else None,
+                              flag=ref_flag(m, rm) if rv else "n/a"))
+    ref_only_specs = sorted(set(ref_specs) - set(ours_specs))
+
+    casts = casts_vs_ref(ref, taken, names)
+    have_notes = db.one("SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'encounter_note'") is not None
+    notes = db.q("SELECT * FROM encounter_note WHERE encounter = ? AND key != 'cooldown' ORDER BY t_ms", (eid,)) \
+        if have_notes else []
+    stages = [n["t_ms"] / 1000 for n in notes if n["key"] == "stage"]
+    phases = ref.get("phases") or []
+    phase_rows = [dict(phase=i + 1, ref_t_s=phases[i]["t_s"] if i < len(phases) else None,
+                       t_s=stages[i] if i < len(stages) else None) for i in range(max(len(phases), len(stages)))]
+    for r in phase_rows:
+        r["ref_t"], r["t"] = mmss(r["ref_t_s"]), mmss(r["t_s"])
+    return dict(
+        file=str(ref_path), report=ref.get("report"), fight=ref.get("fight"), encounter_id=ref.get("encounter_id"),
+        kill=kill_band(dur, e["result"], ref_s), damage_taken=taken, damage_taken_total=taken_total,
+        damage_done=done, damage_done_targets=target_rows, specs=spec_rows, ref_only_specs=ref_only_specs,
+        casts=casts, cast_times=None,
+        cast_times_note="our tables carry no per-cast times: encounter_spell `cast` rows count the players' own casts "
+        "and carry no time, and the boss's casts are not recorded",
+        phases=phase_rows,
+        script_notes=[dict(t=mmss(n["t_ms"] / 1000), t_s=n["t_ms"] / 1000, key=n["key"], text=n["text"]) for n in notes])
+
+
+def print_ref(r):
+    k = r["kill"]
+    print(f"\nReference kill: Warcraft Logs {r['report']}#{r['fight']} ({r['file']})")
+    print(f"kill time {k['ours_s']:.1f} s against the reference {k['ref_s']:.1f} s, band {k['band_lo_s']:.1f} - "
+          f"{k['band_hi_s']:.1f} s (x{REF_BAND}): {k['verdict']}")
+    print(f"\nDamage taken by ability against the reference (Warcraft Logs' grouping: one row per ability id, every source "
+          f"merged, melee = 1; amount + absorbed; ratio = ours k/s / reference k/s; low < {REF_LOW}, high > {REF_HIGH})")
+    rows = r["damage_taken"]
+    if rows:
+        table([("spell", "spell"), ("ref_spell", "ref_spell"), ("ability", "ability"), ("source", "source"),
+               ("match", "match"), ("k/s", "ks"), ("ref_k/s", "ref_ks"), ("ratio", "vs_ref"), ("flag", "flag"),
+               ("hits", "hits"), ("ref_hits", "ref_hits"), ("players", "players_hit"), ("ref_players", "ref_hit_txt")], rows)
+    else:
+        print("no rows")
+    t = r["damage_taken_total"]
+    print(f"total {t['ks']:.1f} k/s against the reference {t['ref_ks']:.1f} k/s: ratio {fnum(t['vs_ref'], 2)} {t['flag']}"
+          " (ref_players 5+: Warcraft Logs lists at most 5 targets per ability)")
+    off = [c for c in r["casts"] if not c["in_table"]]
+    if off:
+        print("boss casts whose spell id is no row above (a cast id differs from the id that deals the damage):")
+        for c in off:
+            dmg = f"; the damage row of the same name: {c['damage_as']}" if c["damage_as"] else ""
+            print(f"  {c['spell']} {c['name']}: n {c['n']}{dmg}")
+    d = r["damage_done"]
+    print(f"\nRaid damage done {d['ks']:.1f} k/s against the reference {d['ref_ks']:.1f} k/s: ratio "
+          f"{fnum(d['vs_ref'], 2)}")
+    print("by target (ours = damage_players: health removed by players and pets; reference = Warcraft Logs' total)")
+    table([("entry", "entry"), ("name", "name"), ("units", "count"), ("M", "m"), ("ref_M", "ref_m"), ("ratio", "vs_ref"),
+           ("flag", "flag")], r["damage_done_targets"])
+    print("\nDPS per spec (median over the spec's players) against the reference kill's same spec")
+    table([("spec", "spec"), ("n", "n"), ("k/s", "ks"), ("ref_n", "ref_n"), ("ref_k/s", "ref_ks"), ("ratio", "vs_ref"),
+           ("flag", "flag")], r["specs"])
+    if r["ref_only_specs"]:
+        print(f"reference specs absent from the pull: {', '.join(r['ref_only_specs'])}")
+    print("\nBoss casts: the reference timeline (s into the fight)")
+    if r["casts"]:
+        table([("spell", "spell"), ("name", "name"), ("n", "n"), ("times", "times")], r["casts"])
+    else:
+        print("no rows")
+    print(f"ours: {r['cast_times_note']}. Below: our stage notes beside the reference phases, then the timed "
+          "boss-script notes.")
+    if r["phases"]:
+        table([("phase", "phase"), ("ref_t", "ref_t"), ("ref_s", "ref_t_s"), ("t", "t"), ("s", "t_s")], r["phases"])
+    else:
+        print("no phases in either")
+    if r["script_notes"]:
+        table([("t", "t"), ("key", "key"), ("text", "text")], r["script_notes"])
+    else:
+        print("no encounter notes besides cooldowns")
+
+
 @command
 @click.argument("encounter_id", metavar="ID", type=int)
 @click.option("--player", help="Per-spell breakdown of this player only (name, case-insensitive).")
@@ -1304,8 +1549,10 @@ def run_wcl(db, rep, kills, offline, fights_arg, pages, seed):
 @click.option("--wcl-pages", type=click.IntRange(min=1), default=WCL_RANKING_PAGES, show_default=True,
               help="--wcl: characterRankings pages the report codes come from.")
 @click.option("--wcl-seed", type=int, default=WCL_SEED, show_default=True, help="--wcl: seed of the report-code shuffle.")
+@click.option("--ref", "ref_file", is_flag=False, flag_value="", default=None, metavar="[FILE]",
+              help="Compare with the stored retail reference kill (FILE, or docs/reference/*-wcl/<encounter_id>-*.json).")
 @click.pass_context
-def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed):
+def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file):
     """Warcraft-Logs-style tables of one pull (ID = the `id` of `encounters`).
 
     \b
@@ -1321,6 +1568,10 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   DungeonEncounter id and difficulty (ref_dps, ref_share, ref_n), and our rate / that median (vs_ref);
                   beside each spell: the spec's median share of its own total for that spell (ref_share) and the
                   share of the spec's players that cast it (ref_used)
+    --ref         against the stored retail reference kill of the same DungeonEncounter id: the kill time against the
+                  band R .. R x 1.25; damage taken by ability in Warcraft Logs' grouping (ability id alone, melee = 1,
+                  amount + absorbed), every row, per second beside the reference, flagged missing / low (< 0.75) /
+                  high (> 1.33) / ok; raid damage done, by target and per spec; the reference's boss cast timeline
     """
     db = ctx.obj["db"]
     names = SpellNames()
@@ -1330,6 +1581,10 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     if wcl:
         ref, info, note = run_wcl(db, rep, kills, offline, wcl_fights, wcl_pages, wcl_seed)
         annotate(rep, ref)
+        names.save()
+    if ref_file is not None:
+        ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], ref_file)
+        rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names)
         names.save()
     rep.pop("_specs")
     if ctx.obj["json"]:
@@ -1382,6 +1637,8 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
           f"{c['player_damage_rows']}")
     if note:
         print(note)
+    if "ref" in rep:
+        print_ref(rep["ref"])
     print(f"({db.zone_note()}; the rows: tools/telemetry/telemetry {db.target} encounter {encounter_id} --json)")
 
 
