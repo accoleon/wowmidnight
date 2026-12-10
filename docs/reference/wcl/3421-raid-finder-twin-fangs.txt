@@ -1,4 +1,4 @@
-reference 9YMvchz32nfwg7qX#6: encounter 3421, raid finder, 25 players, kill 122.4 s, no wipe before it; phases at []; raid damage taken 740 k/s; deaths 0
+reference 9YMvchz32nfwg7qX#6: encounter 3421 The Twin Fangs, raid finder, 25 players, kill 122.4 s, no wipe before it; phases at []; raid damage taken 740 k/s; deaths 0
   raid damage done 4.42 M/s by target:
     257361 Vexhul: 267.1 M
     257368 Ithraz: 267.1 M
@@ -68,29 +68,29 @@ per spec (median k/s per player), median item level 327.0
   Warrior-Arms              2  damage    165.8  healing      8.8  taken     31.9
   Warrior-Fury              1  damage    223.1  healing      5.3  taken     24.3
 
-median damage taken per second by ability over 1 kills (0 where absent)
-   1294976 Toxic Fumes                         359.4 k/s  in 1/1
-   1290480 Eternal Venom                        96.1 k/s  in 1/1
-         1 Melee                                54.0 k/s  in 1/1
-   1290878 Coiling Ichor                        40.5 k/s  in 1/1
-   1289153 Stone Breaker                        40.5 k/s  in 1/1
-   1292806 Stir the Depths                      29.3 k/s  in 1/1
-   1289237 Caustic Deluge                       20.4 k/s  in 1/1
-   1290662 Ravenous Feast                       17.1 k/s  in 1/1
-   1289201 Caustic Globule                      17.0 k/s  in 1/1
-   1310371 Stone Breaker                        15.8 k/s  in 1/1
-   1308122 Venomous Emergence                   15.0 k/s  in 1/1
-    210380 Blessing of Dawn                      6.5 k/s  in 1/1
-   1289994 Caustic Deluge                        5.1 k/s  in 1/1
-   1297338 Deadly Venom                          4.9 k/s  in 1/1
-   1293295 Corrosive Spit                        3.7 k/s  in 1/1
-   1303196 Eternal Venom                         3.0 k/s  in 1/1
-   1310287 Flames of Ula'tek                     2.9 k/s  in 1/1
-   1292807 Stir the Depths                       2.7 k/s  in 1/1
-   1309786 Refraction                            1.8 k/s  in 1/1
-   1292552 Congealed Gore                        1.7 k/s  in 1/1
-     32409 Shadow Word: Death                    1.1 k/s  in 1/1
-   1292299 Seriously Sharp Seashell              1.0 k/s  in 1/1
-   1302265 Omnium Folio                          0.1 k/s  in 1/1
-      6940 Blessing of Sacrifice                 0.1 k/s  in 1/1
-   1289154 Stone Breaker                         0.0 k/s  in 1/1
+damage taken per second by ability (the kill)
+   1294976 Toxic Fumes                         359.4 k/s
+   1290480 Eternal Venom                        96.1 k/s
+         1 Melee                                54.0 k/s
+   1290878 Coiling Ichor                        40.5 k/s
+   1289153 Stone Breaker                        40.5 k/s
+   1292806 Stir the Depths                      29.3 k/s
+   1289237 Caustic Deluge                       20.4 k/s
+   1290662 Ravenous Feast                       17.1 k/s
+   1289201 Caustic Globule                      17.0 k/s
+   1310371 Stone Breaker                        15.8 k/s
+   1308122 Venomous Emergence                   15.0 k/s
+    210380 Blessing of Dawn                      6.5 k/s
+   1289994 Caustic Deluge                        5.1 k/s
+   1297338 Deadly Venom                          4.9 k/s
+   1293295 Corrosive Spit                        3.7 k/s
+   1303196 Eternal Venom                         3.0 k/s
+   1310287 Flames of Ula'tek                     2.9 k/s
+   1292807 Stir the Depths                       2.7 k/s
+   1309786 Refraction                            1.8 k/s
+   1292552 Congealed Gore                        1.7 k/s
+     32409 Shadow Word: Death                    1.1 k/s
+   1292299 Seriously Sharp Seashell              1.0 k/s
+   1302265 Omnium Folio                          0.1 k/s
+      6940 Blessing of Sacrifice                 0.1 k/s
+   1289154 Stone Breaker                         0.0 k/s

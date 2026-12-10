@@ -694,9 +694,9 @@ def test_ref_text_and_lookup(ref_db, ref_env, tmp_path):
     assert "  1000 Coil: n 2; the damage row of the same name: 701" in out
     tail = out.split("Damage taken by ability against the reference")[1].split("\ntotal ")[0]
     assert len(tail.strip().splitlines()) == 1 + 1 + 6       # the title, the header and every row: no --top cut
-    # without FILE: docs/reference/*-wcl/3470-*.json in the repo
+    # without FILE: docs/reference/wcl/3470-raid-finder-*.json in the repo
     found = json.loads(erun(ref_db, env, "encounter", "1", "--json", "--ref").stdout)["ref"]["file"]
-    assert found.endswith("docs/reference/venomous-abyss-wcl/3470-nekzali.json")
+    assert found.endswith("docs/reference/wcl/3470-raid-finder-nekzali.json")
     bad = tmp_path / "bad.json"
     bad.write_text("{")
     assert "is not JSON" in erun(ref_db, env, "encounter", "1", "--ref", str(bad), rc=2).stderr
@@ -790,8 +790,17 @@ def test_ref_without_player_fields_still_works(ref_db, ref_env):
     assert "The reference file has no player data" in out and "Raid totals" not in out
 
 
+def test_ref_lookup_by_difficulty(tel):
+    root = Path(CLI).resolve().parents[2]
+    path, doc = tel.find_reference(3470, 17, "")
+    assert path == root / "docs" / "reference" / "wcl" / "3470-raid-finder-nekzali.json" and doc["encounter_id"] == 3470
+    for difficulty in (16, 99):                    # no stored mythic reference; no token for 99
+        with pytest.raises(tel.Fail):
+            tel.find_reference(3470, difficulty, "")
+
+
 def test_stored_references_keep_the_fields_the_report_reads():
-    for f in sorted((Path(__file__).resolve().parents[3] / "docs" / "reference").glob("*-wcl/*.json")):
+    for f in sorted((Path(__file__).resolve().parents[3] / "docs" / "reference").glob("wcl/*.json")):
         for p in json.loads(f.read_text()).get("players", []):
             assert {"name", "spec", "role", "item_level", "damage_done", "healing_done", "damage_taken",
                     "cooldown_casts"} <= set(p), f

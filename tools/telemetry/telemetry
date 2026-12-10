@@ -24,7 +24,7 @@ files open immutable (no -shm/lock); the current file opens mode=ro.
 Encounter report (schema 5 tables encounter, encounter_player, encounter_spell, encounter_target, encounter_death):
 `telemetry TARGET encounters [--since/--until]` lists the pulls; `telemetry TARGET encounter ID [--player NAME]
 [--wcl [--kills N]] [--ref [FILE]] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
-deaths, targets); --ref compares it with the stored retail kill (docs/reference/*-wcl/<encounter_id>-*.json);
+deaths, targets); --ref compares it with the stored retail kill (docs/reference/wcl/<encounter_id>-<difficulty>-*.json);
 --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
 
@@ -1367,24 +1367,31 @@ def run_wcl(db, rep, kills, offline, fights_arg, pages, seed):
 
 # ---------------------------------------------------------------- stored retail reference kill (--ref)
 
-REF_GLOB = "docs/reference/*-wcl/%d-*.json"
+REF_GLOB = "docs/reference/wcl/%d-%s-*.json"
+# the game's DifficultyID -> the difficulty token of a stored reference's file name (tools/wcl-ref/wcl-ref)
+REF_DIFFICULTY = {17: "raid-finder", 14: "normal", 15: "heroic", 16: "mythic", 1: "dungeon-normal", 2: "dungeon-heroic",
+                  23: "dungeon-mythic", 8: "dungeon-mythic-plus"}
 REF_BAND = 1.25          # the kill-time band is R .. R * REF_BAND
 REF_LOW, REF_HIGH = 0.75, 1.33
 WCL_MELEE = 1            # Warcraft Logs' ability id of every melee swing (ours: spell 0)
 
 
-def find_reference(encounter_id, path):
-    """(path, document) of the reference kill: FILE, or docs/reference/*-wcl/<encounter_id>-*.json under the repo root."""
+def find_reference(encounter_id, difficulty, path):
+    """(path, document) of the reference kill: FILE, or docs/reference/wcl/<encounter_id>-<difficulty>-*.json under the repo root."""
     if path:
         p = Path(path)
     else:
+        token = REF_DIFFICULTY.get(difficulty)
+        if token is None:
+            raise Fail(f"no reference difficulty for game difficulty {difficulty}; --ref FILE names one")
         root = HERE.parents[1]
-        found = sorted(root.glob(REF_GLOB % encounter_id))
+        found = sorted(root.glob(REF_GLOB % (encounter_id, token)))
         if not found:
-            raise Fail(f"no reference kill for encounter {encounter_id} ({root / (REF_GLOB % encounter_id)}); --ref FILE names one")
+            raise Fail(f"no reference kill for encounter {encounter_id} at {token} ({root / (REF_GLOB % (encounter_id, token))}); "
+                       f"tools/wcl-ref/wcl-ref fetch {encounter_id} --difficulty ... stores one, or --ref FILE names one")
         if len(found) > 1:
-            raise Fail(f"{len(found)} reference kills for encounter {encounter_id}: {', '.join(str(f) for f in found)}; "
-                       "--ref FILE picks one")
+            raise Fail(f"{len(found)} reference kills for encounter {encounter_id} at {token}: "
+                       f"{', '.join(str(f) for f in found)}; --ref FILE picks one")
         p = found[0]
     try:
         return p, json.loads(p.read_text())
@@ -1646,7 +1653,7 @@ def ref_report(db, rep, ref, ref_path, names, cds):
 def print_players(pl):
     if pl is None:
         print("\nThe reference file has no player data (raid totals, per role, per spec and cooldowns): "
-              "docs/reference/*-wcl/wclref.py writes it")
+              "tools/wcl-ref/wcl-ref fetch writes it")
         return
     print(f"\nRaid totals against the reference (k/s: ours over {pl['ours_s']:.1f} s, the reference over {pl['ref_s']:.1f} s)")
     table([("metric", "metric"), ("k/s", "ks"), ("ref_k/s", "ref_ks"), ("ratio", "vs_ref")], pl["raid"])
@@ -1726,7 +1733,7 @@ def print_ref(r):
               help="--wcl: characterRankings pages the report codes come from.")
 @click.option("--wcl-seed", type=int, default=WCL_SEED, show_default=True, help="--wcl: seed of the report-code shuffle.")
 @click.option("--ref", "ref_file", is_flag=False, flag_value="", default=None, metavar="[FILE]",
-              help="Compare with the stored retail reference kill (FILE, or docs/reference/*-wcl/<encounter_id>-*.json).")
+              help="Compare with the stored retail reference kill (FILE, or docs/reference/wcl/<encounter_id>-<difficulty>-*.json).")
 @click.pass_context
 def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file):
     """Warcraft-Logs-style tables of one pull (ID = the `id` of `encounters`).
@@ -1759,7 +1766,7 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
         annotate(rep, ref)
         names.save()
     if ref_file is not None:
-        ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], ref_file)
+        ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], rep["encounter"]["difficulty"], ref_file)
         cds = SpellCooldowns()
         rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds)
         names.save()

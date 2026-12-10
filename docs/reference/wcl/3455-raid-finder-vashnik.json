@@ -1,7 +1,9 @@
 {
  "encounter_id": 3455,
+ "encounter_name": "Vashnik the Malignant",
  "difficulty": "raid finder",
  "wcl_difficulty": 1,
+ "game_difficulty": 17,
  "size": 25,
  "report": "cY1WpzC3hx7DLfRN",
  "fight": 11,

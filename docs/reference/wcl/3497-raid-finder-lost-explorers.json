@@ -1,7 +1,9 @@
 {
  "encounter_id": 3497,
+ "encounter_name": "The Lost Explorers",
  "difficulty": "raid finder",
  "wcl_difficulty": 1,
+ "game_difficulty": 17,
  "size": 25,
  "report": "McpgXA4FQndCBKh8",
  "fight": 1,

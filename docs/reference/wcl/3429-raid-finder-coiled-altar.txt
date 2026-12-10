@@ -1,4 +1,4 @@
-reference jvmKYVnT6rNxa2WD#7: encounter 3429, raid finder, 25 players, kill 185.7 s, no wipe before it; phases at [0.0, 51.6, 117.6, 155.8]; raid damage taken 591 k/s; deaths 0
+reference jvmKYVnT6rNxa2WD#7: encounter 3429 The Coiled Altar, raid finder, 25 players, kill 185.7 s, no wipe before it; phases at [0.0, 51.6, 117.6, 155.8]; raid damage taken 591 k/s; deaths 0
   raid damage done 2.46 M/s by target:
     257911 Zul'jan: 312.9 M
     259854 Hex Lord Malacrass: 144.0 M
@@ -79,37 +79,37 @@ per spec (median k/s per player), median item level 308.0
   Warlock-Affliction        1  damage    102.3  healing     10.1  taken     27.3
   Warrior-Arms              1  damage    201.3  healing     11.5  taken     22.8
 
-median damage taken per second by ability over 1 kills (0 where absent)
-   1288635 Dreadful Presence                   200.6 k/s  in 1/1
-   1287722 Spirit Erasure                      151.4 k/s  in 1/1
-   1282408 Coalesced Venom                     103.9 k/s  in 1/1
-   1282512 Fangs of the Coiled Altar            27.8 k/s  in 1/1
-   1299838 Venom Rupture                        20.2 k/s  in 1/1
-         1 Melee                                10.9 k/s  in 1/1
-   1307184 Dread Bolt                            8.1 k/s  in 1/1
-   1306906 Venomfang                             8.0 k/s  in 1/1
-   1312630 Soul Sever                            7.6 k/s  in 1/1
-   1298795 Corrupted Toxin                       7.5 k/s  in 1/1
-   1307009 Despair                               7.3 k/s  in 1/1
-   1299684 Sever                                 7.2 k/s  in 1/1
-   1300322 Twinfang Toxin                        5.7 k/s  in 1/1
-   1282288 Volatile Venom                        5.6 k/s  in 1/1
-   1283290 Noxious Ground                        4.1 k/s  in 1/1
-   1310883 Gloombomb                             3.4 k/s  in 1/1
-   1285017 Axegrinder                            3.3 k/s  in 1/1
-    466930 Black Arrow                           2.6 k/s  in 1/1
-   1309786 Refraction                            2.0 k/s  in 1/1
-   1286620 Soul Sever                            1.4 k/s  in 1/1
-         3 Falling                               0.7 k/s  in 1/1
-    387846 Fel Armor                             0.6 k/s  in 1/1
-    471990 Bear Summon (Howl of the Pack Leader)      0.4 k/s  in 1/1
-   1292299 Seriously Sharp Seashell              0.4 k/s  in 1/1
-    357208 Fire Breath                           0.3 k/s  in 1/1
-   1264618 Sylvan Beckoning (Swiftmend)          0.2 k/s  in 1/1
-    443763 Arcane Splinter                       0.1 k/s  in 1/1
-    118459 Beast Cleave                          0.1 k/s  in 1/1
-   1302265 Omnium Folio                          0.1 k/s  in 1/1
-      7268 Arcane Missiles                       0.1 k/s  in 1/1
-    450591 Shared Fate                           0.0 k/s  in 1/1
-    459497 Nimble Flurry                         0.0 k/s  in 1/1
-    459560 Laceration                            0.0 k/s  in 1/1
+damage taken per second by ability (the kill)
+   1288635 Dreadful Presence                   200.6 k/s
+   1287722 Spirit Erasure                      151.4 k/s
+   1282408 Coalesced Venom                     103.9 k/s
+   1282512 Fangs of the Coiled Altar            27.8 k/s
+   1299838 Venom Rupture                        20.2 k/s
+         1 Melee                                10.9 k/s
+   1307184 Dread Bolt                            8.1 k/s
+   1306906 Venomfang                             8.0 k/s
+   1312630 Soul Sever                            7.6 k/s
+   1298795 Corrupted Toxin                       7.5 k/s
+   1307009 Despair                               7.3 k/s
+   1299684 Sever                                 7.2 k/s
+   1300322 Twinfang Toxin                        5.7 k/s
+   1282288 Volatile Venom                        5.6 k/s
+   1283290 Noxious Ground                        4.1 k/s
+   1310883 Gloombomb                             3.4 k/s
+   1285017 Axegrinder                            3.3 k/s
+    466930 Black Arrow                           2.6 k/s
+   1309786 Refraction                            2.0 k/s
+   1286620 Soul Sever                            1.4 k/s
+         3 Falling                               0.7 k/s
+    387846 Fel Armor                             0.6 k/s
+    471990 Bear Summon (Howl of the Pack Leader)      0.4 k/s
+   1292299 Seriously Sharp Seashell              0.4 k/s
+    357208 Fire Breath                           0.3 k/s
+   1264618 Sylvan Beckoning (Swiftmend)          0.2 k/s
+    443763 Arcane Splinter                       0.1 k/s
+    118459 Beast Cleave                          0.1 k/s
+   1302265 Omnium Folio                          0.1 k/s
+      7268 Arcane Missiles                       0.1 k/s
+    450591 Shared Fate                           0.0 k/s
+    459497 Nimble Flurry                         0.0 k/s
+    459560 Laceration                            0.0 k/s

@@ -115,10 +115,13 @@ used it (`ref_used%`). Credentials are read from `~/.config/wcl.env` (`WCL_ID`, 
 are cached under `$RUNTIME_ROOT/cache/warcraftlogs` by the sha256 of the query text, and `--offline` reads only that
 cache. The client is `tools/lib/wcl.py`, shared with `tools/spawn-recon`. The command writes nothing to the event log.
 
-`--ref` compares the pull with one stored retail kill of the same boss: FILE, or else the single
-`docs/reference/*-wcl/<encounter_id>-*.json` under the repo root. The JSON is written by the `wclref.py` beside it, from
-Warcraft Logs' tables of that kill (`wclref.py --rebuild RAWDIR` rewrites every reference from the cached responses
-alone and sends no query). `--ref` prints, and `--json` carries under `ref`:
+`--ref` compares the pull with one stored retail kill of the same boss and difficulty: FILE, or else the single
+`docs/reference/wcl/<encounter_id>-<difficulty>-*.json` under the repo root, the difficulty token coming from the pull's
+game difficulty (17 `raid-finder`, 14 `normal`, 15 `heroic`, 16 `mythic`; dungeon 1 `dungeon-normal`, 2 `dungeon-heroic`,
+23 `dungeon-mythic`, 8 `dungeon-mythic-plus`). `tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D` writes the JSON, a
+text and the `.stage` of the same kill from Warcraft Logs' tables and events (`wcl-ref rebuild` rewrites every reference from
+the cached responses alone and sends no query; `tools/wcl-ref/README.md`). `--ref` prints, and `--json` carries under
+`ref`:
 
 - Kill time against the band `R` .. `R × 1.25` (`R` = the reference kill time): `in band`, `faster than the reference:
   mechanics missing or broken` below `R`, `too slow` above the band; a wipe gets no band.
@@ -136,6 +139,21 @@ alone and sends no query). `--ref` prints, and `--json` carries under `ref`:
 - Raid damage done per second against the reference; by target entry, our `damage_players` (health removed) against
   the reference's damage to that entry; per spec, the median DPS of our players of the spec against the median of the
   reference's players of the same spec (`n/a` when the reference has none), and the reference's specs the pull lacks.
+- Per player (`ref.players`; one line saying so when the reference file has no `players`, as an older file): the reference's
+  per-player damage, healing and damage taken per second over its tables' `totalTime`, ours over the pull's duration, all
+  in k/s. Role comes from the spec: tank for Warrior-Protection, Paladin-Protection, DeathKnight-Blood,
+  DemonHunter-Vengeance, Druid-Guardian and Monk-Brewmaster; healer for Priest-Holy, Priest-Discipline, Paladin-Holy,
+  Shaman-Restoration, Druid-Restoration, Monk-Mistweaver and Evoker-Preservation; damage otherwise.
+  - Raid totals: DPS, HPS and DTPS (summed over the players) beside the reference's, and the ratio.
+  - Per role: players ours/reference, the summed DPS, HPS and DTPS and ratios.
+  - Per spec: players ours/reference, the median per player of DPS, HPS and DTPS and ratios (blank when one side has no
+    player of the spec); specs sort tank, healer, damage.
+  - Cooldowns per spec: casts of spells with a 60 s or longer cooldown, summed over the spec's players, ours from the
+    `cast` rows of `encounter_spell` (the players' own casts), the reference's from its cast events; spell ids with one
+    name add up. A spell is a cooldown when its own DB2 `SpellCooldowns` row (DifficultyID 0) has the larger of
+    `RecoveryTime` and `CategoryRecoveryTime` of 60000 ms or more; a spell with no row counts when every spell of its
+    name has such a row. The lookup is cached in `$RUNTIME_ROOT/cache/telemetry/spell-cooldowns.json`.
+  - Median item level of the players, ours and the reference's.
 - The reference's boss casts (spell id, name, count, seconds into the fight). The event log records no boss casts and
   no time per cast, and the output says so; it prints our `stage` notes beside the reference's phase times, then every
   encounter note except `cooldown`.

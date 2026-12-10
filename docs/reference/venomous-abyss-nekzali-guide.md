@@ -38,7 +38,7 @@ Rend at the edge, deal with the adds) but several of its details are wrong:
 
 ### Retail data
 
-- **Reference kill**: `docs/reference/venomous-abyss-wcl/3470-nekzali.txt`, report `Qd8PDF6ZC7MtLWXG#22`. A
+- **Reference kill**: `docs/reference/wcl/3470-raid-finder-nekzali.txt`, report `Qd8PDF6ZC7MtLWXG#22`. A
   25-player raid finder kill in 192.0 s with no deaths and no wipe before it. Raid damage taken was 418.6 k/s
   (418.6 is the sum of the ability rows; the header rounds it to 419). The cast times below come from that file
   and from the same fight's enemy cast events: `begincast` and `cast` with source and instance. Those events are
