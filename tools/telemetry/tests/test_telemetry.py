@@ -767,7 +767,8 @@ def test_ref_players_cooldowns(ref_db, ref_players_env):
     # Lightning Bolt (no cooldown) is left out; the reference's two Bloodlust ids add up by name: 1 + 2 + 1
     assert [(c["name"], c["n"]) for c in enh["ours"]] == [("Bloodlust", 2)]
     assert [(c["name"], c["n"], c["spells"]) for c in enh["ref"]] == [("Bloodlust", 4, [2825, 2826])]
-    assert (enh["ours_txt"], enh["ref_txt"]) == ("Bloodlust 2", "Bloodlust 4")
+    assert (enh["ours_txt"], enh["ref_txt"]) == ("Bloodlust 2 (1.20/min)", "Bloodlust 4 (0.60/min)")
+    assert enh["vs_txt"] == "Bloodlust 2.00 high (review)" and enh["ours"][0]["flag"] == "high"
     assert [(c["name"], c["n"]) for c in cds["Priest-Holy"]["ours"]] == [("Guardian Spirit", 1)]
     assert cds["Priest-Holy"]["ref_txt"] == "-"
 
@@ -778,7 +779,7 @@ def test_ref_players_text(ref_db, ref_players_env):
     assert "Raid totals against the reference (k/s: ours over 100.0 s, the reference over 200.0 s)" in out
     assert "median item level: ours 305.2, reference 295.0" in out
     assert "Per role: players and summed k/s" in out and "Per spec: players and median k/s per player" in out
-    assert "Cooldowns used per spec" in out and "Bloodlust 2" in out and "Bloodlust 4" in out
+    assert "Cooldowns used per spec" in out and "Bloodlust 2 (1.20/min)" in out and "Bloodlust 4 (0.60/min)" in out
 
 
 def test_ref_without_player_fields_still_works(ref_db, ref_env):
@@ -904,7 +905,7 @@ def pair_ref(tmp_path, ref_env):
         damage_taken=dict(amount=0, per_s=0.0),
         abilities=dict(damage={"100": ability("Stormstrike", 1_600_000, 20), "17": ability("Lightning Bolt", 100_000, 10)},
                        healing={}),
-        cooldown_casts={"2825": dict(name="Bloodlust", n=3, cooldown_s=300.0),
+        cooldown_casts={"2825": dict(name="Bloodlust", n=4, cooldown_s=300.0),
                         "47788": dict(name="Guardian Spirit", n=1, cooldown_s=180.0)},
         buffs_received={"10060": dict(name="Power Infusion", n=2, uptime_s=30.0, uptime_pct=15.0,
                                       sources={"Priest-Discipline 1": 2})})
@@ -944,7 +945,7 @@ def test_players_pair_by_stage_label(ref_db, ref_env, tmp_path):
     assert ab[("Lightning Bolt", "damage")]["flag"] == ""            # 9 casts against 10, no damage row of its own
     assert [a["ability"] for a in p["abilities"]][:2] == ["Stormstrike", "Lightning Bolt"]   # the reference's share first
     cd = {c["ability"]: c for c in p["cooldowns"]}
-    assert (cd["Bloodlust"]["n"], cd["Bloodlust"]["ref_n"], cd["Bloodlust"]["flag"]) == (2, 3, "")
+    assert (cd["Bloodlust"]["n"], cd["Bloodlust"]["ref_n"], cd["Bloodlust"]["flag"]) == (2, 4, "")
     assert (cd["Guardian Spirit"]["n"], cd["Guardian Spirit"]["ref_n"], cd["Guardian Spirit"]["flag"]) == (0, 1, "missing")
     assert [(b["buff"], b["ours_raid_casts"], b["flag"]) for b in p["buffs"]] == [("Power Infusion", 0, "missing")]
     # the gaps: the missing buff and cooldown first (larger reference count first), then the per-cast gap
@@ -953,7 +954,7 @@ def test_players_pair_by_stage_label(ref_db, ref_env, tmp_path):
     assert abs(pp["gaps"][2]["impact_ks"] - 30000 * 20 / 100 / 1000) < 1e-9
     assert "no `.bots stats` data" in pp["stats_note"]
     out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
-    assert "Botty  Shaman-Enhancement  against Shaman-Enhancement 1" in out and "Guardian Spirit 0/1 MISSING" in out
+    assert "Botty  Shaman-Enhancement  against Shaman-Enhancement 1" in out and "Guardian Spirit 0/1 (0.00/0.30 per min) MISSING" in out
     assert "Biggest mechanical gaps over the raid: 3" in out
 
 
@@ -1136,7 +1137,7 @@ def test_review_gap_kinds_ranked_with_the_rest(ref_db, ref_env, tmp_path):
 
 def test_review_not_raised_inside_the_band(ref_db, ref_env, tmp_path):
     # ours 10 k/s damage against 8 (1.25), per cast 50000 against 40000 (1.25), 9 casts against 8, taken 5.8 against 7 (0.83),
-    # Bloodlust 2 against 1 (the reference + 1)
+    # Bloodlust 2 in 100 s against 4 in 200 s (the same per minute)
     env, ref, stage = review_pair_ref(tmp_path, ref_env)
     doc = json.loads(ref.read_text())
     pl = doc["players"][0]
@@ -1144,7 +1145,7 @@ def test_review_not_raised_inside_the_band(ref_db, ref_env, tmp_path):
                                  "17": dict(name="Lightning Bolt", amount=30_000, casts=8, per_cast=3750.0)}
     pl["damage_done"] = dict(amount=1_600_000, per_s=8000.0)
     pl["damage_taken"] = dict(amount=1_400_000, per_s=7000.0)
-    pl["cooldown_casts"] = {"2825": dict(name="Bloodlust", n=1, cooldown_s=300.0)}
+    pl["cooldown_casts"] = {"2825": dict(name="Bloodlust", n=4, cooldown_s=300.0)}
     ref.write_text(json.dumps(doc))
     pp = json.loads(erun(pair_db(ref_db, tmp_path), env, "encounter", "1", "--json", "--ref", str(ref), "--players",
                          "--stage", str(stage)).stdout)["ref"]
@@ -1306,3 +1307,47 @@ def test_stages_reference_stage_starts_field_overrides_phases(stage_db, stage_en
     # without the field the reference's phases (0, 50) are the stage starts, and no ability is avoidable
     base = stages_of(stage_db, stage_env)
     assert [s["ref_lo_s"] for s in base["stages"]] == [0.0, 50.0] and base["avoidable"] == []
+
+
+# ---------------------------------------------------------------- triggered spells are not casts; casts per minute
+
+def triggered_cooldowns(tel):
+    """204066 (own row, 60 s) triggers 1270292 through a SpellEffect; 204069 and 414613 are named like it but have no
+    cooldown row of their own."""
+    names = {204066: "Lunar Beam", 1270292: "Lunar Beam", 204069: "Lunar Beam", 414613: "Lunar Beam", 19574: "Bestial Wrath"}
+    return tel.wcllib.Cooldowns.from_tables({204066: 60000, 19574: 90000}, names, {1270292: {204066}})
+
+
+def test_real_casts_drop_triggered_spells(tel):
+    c = triggered_cooldowns(tel)
+    assert c.ms(204069) == 60000 and not c.own(204069) and c.own(204066)      # the name fallback made it look like a cooldown
+    ours = {204066: 9, 204069: 99, 414613: 99, 19574: 81, 1270292: 9}
+    assert tel.real_casts(c, ours, True) == {204066: 9, 19574: 81}
+    # the reference file holds only real casts, but a trigger id beside its parent is the parent's cast
+    assert tel.real_casts(c, {204066: 5, 1270292: 5, 19574: 7}, False) == {204066: 5, 19574: 7}
+    # the child alone (its parent not cast by that player) stays
+    assert tel.real_casts(c, {1270292: 5}, False) == {1270292: 5}
+
+
+def test_cooldown_per_minute_and_flag(tel):
+    assert tel.per_minute(81, 6, 407.1) == pytest.approx(81 / 6 / (407.1 / 60))
+    assert tel.per_minute(1, 0, 100) is None and tel.per_minute(1, 1, 0) is None
+    assert tel.cooldown_flag(1.4, 1.0) == "high" and tel.cooldown_flag(1.3, 1.0) == ""
+    assert tel.cooldown_flag(0.5, 1.0) == "low" and tel.cooldown_flag(1.0, 0) == "high" and tel.cooldown_flag(0, 1.0) == ""
+
+
+def test_archived_encounter_counts_real_casts(tel):
+    root = Path(CLI).resolve().parents[2]
+    archive = Path("/home/accoleon/wowmidnight/stacks/evidence-archive-20261210/docs/evidence/i1723c/bots-events.sqlite")
+    ref = root / "docs" / "reference" / "wcl" / "3470-raid-finder-nekzali.json"
+    try:
+        tel.open_db2("SpellName")
+    except tel.Fail:
+        pytest.skip("no DB2 data on this host")
+    if not archive.is_file():
+        pytest.skip("the archived events file is not on this host")
+    out = subprocess.run([str(CLI), str(archive), "encounter", "7", "--ref", str(ref)], capture_output=True, text=True).stdout
+    row = next(line for line in out.splitlines() if line.startswith("Druid-Guardian") and "Lunar Beam" in line)
+    assert "Lunar Beam 9 (1.33/min)" in row and "Lunar Beam 5 (1.56/min)" in row
+    assert "Bestial Wrath 81 (1.99/min)" in out and "Bestial Wrath 37 (1.93/min)" in out
+    assert "Soul Immolation 14 " in out and "Soul Immolation 5 " in out
