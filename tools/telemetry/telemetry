@@ -1630,7 +1630,7 @@ def find_stage_labels(db, ref_path, explicit):
     return labels, used
 
 
-def our_stats(db, guids):
+def our_stats(db, guids, eid=None):
     """{guid: stats dict} from the latest `.bots stats` event of each bot (an event of type `stats` whose payload is a JSON
     object of stat values); empty when the events DB holds none."""
     try:
@@ -1644,8 +1644,10 @@ def our_stats(db, guids):
                 v = json.loads(r["payload"])
             except ValueError:
                 continue
-            if isinstance(v, dict):
-                out[r["guid"]] = v
+            # the pull's own snapshot (Encounter.pull.stats carries `encounter`) wins over a later or unrelated one
+            if isinstance(v, dict) and (eid is None or v.get("encounter") in (None, eid)):
+                if v.get("encounter") == eid or r["guid"] not in out or out[r["guid"]].get("encounter") != eid:
+                    out[r["guid"]] = v
     return out
 
 
@@ -1694,14 +1696,29 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
     if not theirs:
         raise Fail("the reference file has no player data: tools/wcl-ref/wcl-ref rebuild --online writes it")
     players = [p for p in db.q("SELECT * FROM encounter_player WHERE encounter = ? AND is_bot = 1 ORDER BY guid", (eid,))]
-    rows = db.q("SELECT guid, spell, kind, amount, absorbed, hits FROM encounter_spell WHERE encounter = ? AND source_entry = 0",
+    # pet, guardian and totem rows (source_entry != 0) count their damage and healing on the owner, the way Warcraft
+    # Logs folds them; their casts do not count as the owner's
+    rows = db.q("SELECT guid, source_entry, spell, kind, amount, absorbed, hits FROM encounter_spell WHERE encounter = ?",
                 (eid,))
+    try:
+        aura_rows = db.q("SELECT guid, spell, source_name, applications, uptime_ms FROM encounter_aura WHERE encounter = ?",
+                         (eid,))
+    except MissingTable:
+        aura_rows = None
+    received = {}
+    for a in aura_rows or []:
+        b = received.setdefault(a["guid"], {}).setdefault(names.lookup(a["spell"]), dict(n=0, uptime_ms=0, sources=set()))
+        b["n"] += a["applications"]
+        b["uptime_ms"] = max(b["uptime_ms"], a["uptime_ms"]) if b["sources"] else a["uptime_ms"]
+        b["sources"].add(a["source_name"] or "?")
     ours, raid_casts = {}, {}
     spec_of = {p["guid"]: spec_name(p["spec"], p["class"]) for p in players}
     for r in rows:
         nm = names.lookup(r["spell"])
         o = ours.setdefault(r["guid"], dict(damage={}, healing={}, cooldowns={}))
         if r["kind"] == "cast":
+            if r["source_entry"]:
+                continue
             c = raid_casts.setdefault(nm, dict(n=0, specs={}))
             c["n"] += r["hits"]
             sp = spec_of.get(r["guid"], "?")
@@ -1713,7 +1730,7 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
         elif r["kind"] in ("damage", "heal", "absorb"):
             d = o["damage"] if r["kind"] == "damage" else o["healing"]
             d.setdefault(nm, dict(casts=0, amount=0))["amount"] += damage_value(r) if r["kind"] == "damage" else r["amount"]
-    stats = our_stats(db, {p["guid"] for p in players})
+    stats = our_stats(db, {p["guid"] for p in players}, eid)
     pairs, unpaired, gaps = [], [], []
     for p in players:
         label = labels.get(p["name"].lower())
@@ -1743,11 +1760,16 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                           flag="missing" if cd_ref.get(n, 0) >= 1 and not o["cooldowns"].get(n, 0) else "")
                      for n in sorted(set(o["cooldowns"]) | set(cd_ref), key=lambda n: (-cd_ref.get(n, 0), n))]
         buffs = []
+        got_buffs = received.get(p["guid"], {})
         for b in (rp.get("buffs_received") or {}).values():
             rc = raid_casts.get(b["name"], dict(n=0, specs={}))
+            g = got_buffs.get(b["name"])
             buffs.append(dict(buff=b["name"], ref_n=b["n"], ref_uptime_s=b["uptime_s"], ref_sources=sorted(b["sources"]),
                               ours_raid_casts=rc["n"], ours_sources=sorted(rc["specs"]),
-                              flag="missing" if not rc["n"] else ""))
+                              ours_n=g["n"] if g else (0 if aura_rows is not None else None),
+                              ours_uptime_s=g["uptime_ms"] / 1000 if g else 0.0,
+                              ours_from=sorted(g["sources"]) if g else [],
+                              flag="missing" if (not g if aura_rows is not None else not rc["n"]) else ""))
         got = {"damage": sum(v["amount"] for v in o["damage"].values()), "healing": sum(v["amount"] for v in o["healing"].values())}
         pair = dict(bot=p["name"], label=label, spec=spec_of[p["guid"]], role=p["role"],
                     ilvl=p["item_level"], ref_ilvl=rp.get("item_level"),
@@ -1809,8 +1831,10 @@ def print_pairs(pp):
             print("  cooldown casts (ours / reference): " + ", ".join(
                 f"{c['ability']} {c['n']}/{c['ref_n']}{' MISSING' if c['flag'] else ''}" for c in p["cooldowns"]))
         for b in p["buffs"]:
+            ours = (f"ours {b['ours_n']}x, {b['ours_uptime_s']:.0f} s from {', '.join(b['ours_from']) or '-'}"
+                    if b.get("ours_n") is not None else f"our raid cast it {b['ours_raid_casts']}x")
             print(f"  received {b['buff']}: reference {b['ref_n']}x, {b['ref_uptime_s']:.0f} s from {', '.join(b['ref_sources']) or '?'}; "
-                  f"our raid cast it {b['ours_raid_casts']}x{' MISSING' if b['flag'] else ''}")
+                  f"{ours}{' MISSING' if b['flag'] else ''}")
     if pp["unpaired"]:
         print("\nno reference player in the stage files for: " + ", ".join(f"{u['bot']} ({u['spec']})" for u in pp["unpaired"]))
     if pp["stats_note"]:
