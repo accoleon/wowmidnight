@@ -282,7 +282,8 @@ def test_events_tail_is_read_only_and_tolerates_a_missing_file(tmp_path):
 
 class FakeLive:
     def __init__(self, rows, claude_results=(), queue_waits=((0, "landed"),), online_after=0, diagnoses=None,
-                 roadmap=""):
+                 roadmap="", lifecycles=("in-progress",)):
+        self.lifecycles = list(lifecycles)
         self.rows = list(rows)
         self.claude_results = list(claude_results)
         self.diagnoses = list(diagnoses if diagnoses is not None else [DIAG_CODE_FIX] * 10)
@@ -316,6 +317,9 @@ class FakeLive:
 
     def queue_status(self):
         return self.status_text
+
+    def item_lifecycle(self, item):
+        return self.lifecycles.pop(0) if len(self.lifecycles) > 1 else self.lifecycles[0]
 
     def roadmap_search(self, pattern):
         self.searches.append(pattern)
@@ -635,14 +639,42 @@ def test_triage_signature_already_fixed_is_the_strikes_rule(tmp_path, capsys):
     assert len(live.diag_calls) == 2
 
 
-def test_triage_open_item_resumes_once_then_stops_naming_it(tmp_path):
-    live = quest_live([STOPPED], roadmap="| # | lifecycle | what |\n|---|---|---|\n"
-                                         "| 901 | in-progress | quest 4242 loops at the vendor |\n")
-    with pytest.raises(bw.Stop, match="item 901.*owns it"):
-        run(live, tmp_path)
-    assert live.consoles.count(".bots resume Foo") == 1
+def item_table(lifecycle):
+    return f"| # | lifecycle | what |\n|---|---|---|\n| 901 | {lifecycle} | quest 4242 loops at the vendor |\n"
+
+
+def test_triage_owned_item_resumes_once_then_waits_for_it_to_land(tmp_path, capsys):
+    live = quest_live([STOPPED, STOPPED, DONE], roadmap=item_table("in-progress"),
+                      lifecycles=["in-progress", "in-progress", "delivered"])
+    sleeps = []
+    args = {**ARGS}
+    bw.EVENTS_DB = tmp_path / "none.sqlite"
+    assert bw.run_loop(live, args, "Foo", 5, sleep=sleeps.append, clock=lambda: 0.0, logroot=tmp_path / "l") == 0
     assert live.searches and "4242" in live.searches[0]
     assert not live.diag_calls and not live.prompts
+    assert sleeps.count(bw.ITEM_POLL_S) == 2 and bw.RESTART_SLEEP_S in sleeps
+    assert live.consoles.count(".bots resume Foo") == 2   # the resume once, then the restage after the landing
+    assert "item 901 (in-progress) names quest 4242" in capsys.readouterr().out
+
+
+def test_triage_owned_item_back_to_open_runs_a_diagnosis(tmp_path):
+    live = quest_live([STOPPED, STOPPED, DONE], [result_json(status="restage_only")], roadmap=item_table("in-progress"),
+                      lifecycles=["in-progress", "open"])
+    tables = [item_table("in-progress"), item_table("open")]
+    live.roadmap_search = lambda pattern: tables.pop(0) if len(tables) > 1 else tables[0]
+    assert run(live, tmp_path) == 0
+    assert len(live.diag_calls) == 1
+
+
+def test_triage_open_item_goes_to_the_diagnosis_and_the_fix_claims_it(tmp_path, capsys):
+    live = quest_live([STOPPED, DONE], [result_json(status="queued", item=901)], roadmap=item_table("open"))
+    assert run(live, tmp_path) == 0
+    assert len(live.diag_calls) == 1
+    assert "roadmap: open item 901 names quest 4242; no session holds it" in live.diag_calls[0][1]
+    assert "triage: open item 901 names quest 4242; no session holds it; diagnosis next" in capsys.readouterr().out
+    fix_prompt = live.prompts[0][1][-1]
+    assert "claim item 901" in fix_prompt and "roadmap: open item 901" in fix_prompt
+    assert "owns it" not in capsys.readouterr().out
 
 
 def test_triage_ignores_items_that_are_not_open_or_do_not_name_the_quest(tmp_path):

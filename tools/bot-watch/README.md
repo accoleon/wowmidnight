@@ -41,10 +41,17 @@ the bot's last 60 `bots-events.sqlite` rows. Each triage outcome is one log line
 1. **Triage, no model.**
    - The signature (kind, guide step, stop reason) matches the fix applied last: the strikes rule below.
    - The stop reason matches a rule in `restage-rules.json`: its restage steps run, then the bot resumes.
-   - An open roadmap item names a quest id from the packet (`roadmap search` over the `quest*` columns of the
-     `bot_stopped` and `character_bot_route` rows; only `open` and `in-progress` items whose text names the id):
-     no fix starts, the bot is resumed once, and if the same signature returns the run stops naming the item (a
-     session already owns it).
+   - A roadmap item names a quest id from the packet (`roadmap search` over the `quest*` columns of the
+     `bot_stopped` and `character_bot_route` rows; only `open`, `in-progress`, `integrating`, `integrated` and
+     `promoting` items whose text names the id):
+     - `in-progress`, `integrating`, `integrated` or `promoting` means a session or the merge queue holds it. No
+       fix starts and the bot is resumed once. If the same signature returns, the run waits with no cap, polling
+       the item's lifecycle every 300 s and logging each change and once an hour. When the item is `open` again,
+       the stall is handled as a new one; in any other lifecycle (delivered, verifying, parked, ...) the run
+       sleeps 60 s first if the item landed, restages, resets the detector and polls again.
+     - `open` means nobody holds it. There is no resume: the diagnosis runs at once with a `roadmap:` line in the
+       packet naming the item, and a `code_fix` diagnosis with a null `item` takes that item, so the fix session
+       claims it.
 2. **Diagnosis.** A new stall gets a read-only session (`--diagnosis-model`, `--permission-mode
    dontAsk`, `--max-budget-usd`) whose tools are Read, Grep, Glob, `tools/roadmap/roadmap search|show`,
    `tools/traps/traps search|show`, `tools/observe/observe live db|logs` and `tools/telemetry/telemetry live`.
@@ -74,8 +81,7 @@ unless a step resumed it. The terminal shows each session as it runs (assistant 
 slice agent's lines indented under `│`).
 
 `run` stops (exit 1) on `give_up` (either session), on `--max-fixes`, when the same verdict (kind, step, stop
-reason) returns right after a fix twice, when it returns after a triage found an open item, or when a landing fails
-twice. Exit 2 is a known failure (`bot-watch: <reason>`).
+reason) returns right after a fix twice, or when a landing fails twice. A wait for a held item is not a fix and counts toward neither limit. Exit 2 is a known failure (`bot-watch: <reason>`).
 
 ## restage-rules.json
 
