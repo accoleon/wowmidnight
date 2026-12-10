@@ -15,6 +15,9 @@ wow-bot-staging skill's). This tool writes them from logged fights:
                                 per spec and tier (p25, p50, p90 of the spec's item levels, top parse) the whole
                                 loadout of one real logged character, as a template.
   readme                        regenerate stage-library/README.md (the coverage table) from the files.
+  check [PATH...]               a report on stage files and directories (default stage-library/): main stat against
+                                the spec, items the class cannot use, an off hand behind a two-hander, role against
+                                seat, loadout quality, unknown ids. `# intended: <reason>` acknowledges a finding.
 
 Source: Warcraft Logs API v2 through the shared client tools/lib/wcl.py (credentials WCL_ID / WCL_SECRET in
 ~/.config/wcl.env, never printed), every response cached under $RUNTIME_ROOT/cache/warcraftlogs keyed by the
@@ -991,6 +994,744 @@ def render_readme(lib, specs):
 
 
 # ---------------------------------------------------------------------------
+# check: a report on stage files and the library
+# ---------------------------------------------------------------------------
+#
+# The check resolves a stage file as the runner does (BotStageFile.cpp: include, defaults, template, simc block,
+# header words, the bot's own lines; gear as a `gear` block, a `simc` block or `.bots give` escape lines) and prints
+# what looks wrong for the bot's spec. It is a report: a deliberate oddity carries `# intended: <reason>` on its line
+# (the stage parser ignores everything after `#`) or on the bot's or template's header line, and prints as acknowledged.
+
+INTENDED = re.compile(r"#\s*intended:\s*(.*?)\s*$")
+SLOT_INDEX = {"head": 0, "neck": 1, "shoulder": 2, "shoulders": 2, "shirt": 3, "chest": 4, "waist": 5, "legs": 6,
+              "feet": 7, "wrist": 8, "wrists": 8, "hands": 9, "finger1": 10, "finger2": 11, "trinket1": 12,
+              "trinket2": 13, "back": 14, "main_hand": 15, "off_hand": 16, "tabard": 18}
+SLOT_NAME = {0: "head", 1: "neck", 2: "shoulder", 3: "shirt", 4: "chest", 5: "waist", 6: "legs", 7: "feet", 8: "wrist",
+             9: "hands", 10: "finger1", 11: "finger2", 12: "trinket1", 13: "trinket2", 14: "back", 15: "main_hand",
+             16: "off_hand", 17: "ranged", 18: "tabard"}
+MAIN_HAND, OFF_HAND = 15, 16
+# The slots every loadout fills (shirt, tabard and the off hand are optional).
+REQUIRED_SLOTS = (0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
+PERFORMING_TIERS = ("p50", "p90", "top")   # the library tiers meant to perform; p25 is the gear floor
+FAR_BELOW_ILVL = 40                        # an item this far under the loadout's median item level is flagged
+KINDS = ("main-stat", "weapon", "role", "loadout", "unknown-id", "parse")
+STR, AGI, INT = 4, 3, 5
+STAT_NAME = {STR: "strength", AGI: "agility", INT: "intellect"}
+# ItemSparse StatModifierBonusStat: 3 agility, 4 strength, 5 intellect; 71-74 hybrids (ITEM_MOD_AGI_STR_INT ...).
+STAT_SETS = {AGI: {AGI}, STR: {STR}, INT: {INT}, 71: {AGI, STR, INT}, 72: {AGI, STR}, 73: {AGI, INT}, 74: {STR, INT}}
+# ChrSpecialization.PrimaryStatPriority: 0 and 1 intellect, 2 and 3 agility, 4 and 5 strength.
+PRIMARY_OF_CODE = {0: INT, 1: INT, 2: AGI, 3: AGI, 4: STR, 5: STR}
+# ItemTemplate::GetSkill: weapon subclass -> skill line, armor subclass -> skill line.
+WEAPON_SKILL = {0: 44, 1: 172, 2: 45, 3: 46, 4: 54, 5: 160, 6: 229, 7: 43, 8: 55, 9: 2152, 10: 136, 13: 473,
+                15: 173, 18: 226, 19: 228, 20: 356}
+ARMOR_SKILL = {1: 415, 2: 414, 3: 413, 4: 293, 6: 433}
+SKILL_DUAL_WIELD = 118
+INV_ONE_HAND = (13, 21)            # INVTYPE_WEAPON, INVTYPE_WEAPONMAINHAND
+INV_OFF_HAND_WEAPON = (13, 22)     # INVTYPE_WEAPON, INVTYPE_WEAPONOFFHAND
+INV_TWO_HAND = (17, 15, 26)        # INVTYPE_2HWEAPON, INVTYPE_RANGED, INVTYPE_RANGEDRIGHT
+ITEM_FLAG3_ALWAYS_ALLOW_DUAL_WIELD = 0x00080000
+EFFECT_LEARN_SPELL, EFFECT_DUAL_WIELD, EFFECT_TITAN_GRIP = 36, 40, 155
+BONUS_ITEM_LEVEL, BONUS_STAT, BONUS_ITEM_LEVEL_BASE = 1, 2, 42
+# Bonus rows that set the level through a scaling curve or an upgrade track (the rows are not evaluated here).
+BONUS_LEVEL_FROM_TRACK = (11, 13, 49)
+GOALS = {"none": "none", "leveling": "leveling", "level": "leveling", "raiding": "raiding", "raid": "raiding",
+         "dungeoning": "dungeoning", "dungeon": "dungeoning", "dungeons": "dungeoning", "pvping": "pvping",
+         "pvp": "pvping", "questing": "questing", "quest": "questing", "archaeology": "archaeology",
+         "arch": "archaeology"}
+ROLE_NAME = {0: "tank", 1: "healer", 2: "damage"}
+
+
+class Finding:
+    def __init__(self, file, line, bot, kind, detail, ack=None):
+        self.file, self.line, self.bot, self.kind, self.detail, self.ack = file, line, bot, kind, detail, ack
+
+    def text(self, shown):
+        what = ("acknowledged: %s (%s)" % (self.ack, self.detail)) if self.ack is not None else self.detail
+        return "%s:%d: %s: %s: %s" % (shown(self.file), self.line, self.bot, self.kind, what)
+
+
+class Item:
+    """One equipped (or given) item of a stage file, with the place it came from."""
+
+    def __init__(self, item_id, bonus, enchant, gems, ln, slot=None):
+        self.id, self.bonus, self.enchant, self.gems = item_id, bonus, enchant, gems
+        self.ln, self.slot = ln, slot
+
+
+class DataBase:
+    """Client data the check reads: ItemSparse, Item, ItemBonus, ItemSet(Spell), skills, spec spells, spell names."""
+
+    def __init__(self, dbc=DB2_DIR):
+        self.specs = Specs(dbc)
+        self.table = open_db2(dbc)
+        self._item_cache = {}
+        self._tables = {}
+
+    def by_id(self, name):
+        if name not in self._tables:
+            self._tables[name] = self.table(name).by_id
+        return self._tables[name]
+
+    def records(self, name):
+        return self.table(name).records
+
+    @property
+    def sparse(self):
+        return self.by_id("ItemSparse")
+
+    def bonus_lists(self):
+        if "bonus" not in self._tables:
+            rows = {}
+            for r in self.records("ItemBonus"):
+                rows.setdefault(r.parent_id, []).append((r["Type"], [r["Value%d" % k] for k in range(1, 5)]))
+            self._tables["bonus"] = rows
+        return self._tables["bonus"]
+
+    def item(self, item_id, bonus=()):
+        """{stats, inv, klass, sub, allow, ilvl, set_id, flags3, name, gem} for an item; None when it is unknown."""
+        row = self.sparse.get(item_id)
+        if row is None:
+            return None
+        base = self._item_cache.get(item_id)
+        if base is None:
+            stats = set()
+            for k in range(1, 11):
+                stats |= STAT_SETS.get(row["StatModifierBonusStat%d" % k], set())
+            head = self.by_id("Item").get(item_id)
+            base = {"stats": stats, "inv": row["InventoryType"], "allow": row["AllowableClass"],
+                    "ilvl": row["ItemLevel"], "set_id": row["ItemSet"], "flags3": row["Flags3"],
+                    "name": row["Display"], "gem": bool(row["GemProperties"]),
+                    "klass": head["ClassID"] if head else -1, "sub": head["SubclassID"] if head else -1}
+            self._item_cache[item_id] = base
+        out = dict(base)
+        out["stats"] = set(base["stats"])
+        delta, level_base, priority = 0, None, 1 << 30
+        out["measured"] = not row["PlayerLevelToItemLevelCurveID"]
+        for b in bonus:
+            for typ, v in self.bonus_lists().get(b, ()):
+                if typ in BONUS_LEVEL_FROM_TRACK:
+                    out["measured"] = False
+                elif typ == BONUS_ITEM_LEVEL:
+                    delta += v[0]
+                elif typ == BONUS_STAT:
+                    out["stats"] |= STAT_SETS.get(v[0], set())
+                elif typ == BONUS_ITEM_LEVEL_BASE and v[1] < priority:
+                    level_base, priority = v[0], v[1]
+        out["ilvl"] = (base["ilvl"] if level_base is None else level_base) + delta
+        return out
+
+    def spec_primary(self, spec_id):
+        code = self.by_id("ChrSpecialization")[spec_id]["PrimaryStatPriority"]
+        return PRIMARY_OF_CODE.get(code)
+
+    def class_has_skill(self, skill, class_id):
+        for r in self.records("SkillRaceClassInfo"):
+            if r.parent_id == skill and (r["ClassMask"] <= 0 or r["ClassMask"] & (1 << (class_id - 1))):
+                return True
+        return False
+
+    def class_skill_available(self, skill, class_id):
+        for r in self.records("SkillRaceClassInfo"):
+            if (r.parent_id == skill and r["Availability"] == 1
+                    and (r["ClassMask"] <= 0 or r["ClassMask"] & (1 << (class_id - 1)))):
+                return True
+        return False
+
+    def spec_spell_effects(self):
+        """{spec id: set of spell effect numbers its specialization spells have, one learned spell deep}."""
+        if "effects" not in self._tables:
+            effects, learn = {}, {}
+            for r in self.records("SpellEffect"):
+                if r["Effect"] in (EFFECT_DUAL_WIELD, EFFECT_TITAN_GRIP, EFFECT_LEARN_SPELL) and r["DifficultyID"] == 0:
+                    effects.setdefault(r.parent_id, set()).add(r["Effect"])
+                    if r["Effect"] == EFFECT_LEARN_SPELL and r["EffectTriggerSpell"]:
+                        learn.setdefault(r.parent_id, []).append(r["EffectTriggerSpell"])
+            out = {}
+            for r in self.records("SpecializationSpells"):
+                got = out.setdefault(r.parent_id, set())
+                got |= effects.get(r["SpellID"], set())
+                for learned in learn.get(r["SpellID"], ()):
+                    got |= effects.get(learned, set())
+            self._tables["effects"] = out
+        return self._tables["effects"]
+
+    def can_dual_wield(self, class_id, spec_id):
+        if self.class_skill_available(SKILL_DUAL_WIELD, class_id):
+            return True
+        return EFFECT_DUAL_WIELD in self.spec_spell_effects().get(spec_id, ())
+
+    def can_titan_grip(self, spec_id):
+        return EFFECT_TITAN_GRIP in self.spec_spell_effects().get(spec_id, ())
+
+    def season_set(self, spec_id):
+        """(set id, name, member item ids) of the spec's newest class set: the highest ItemSet id with a 4-piece
+        bonus (ItemSetSpell) for the spec."""
+        if "sets" not in self._tables:
+            by_spec = {}
+            for r in self.records("ItemSetSpell"):
+                if r["Threshold"] == 4 and r["ChrSpecID"]:
+                    by_spec.setdefault(r["ChrSpecID"], set()).add(r.parent_id)
+            self._tables["sets"] = by_spec
+        best = None
+        sets = self.by_id("ItemSet")
+        for set_id in self._tables["sets"].get(spec_id, ()):
+            row = sets.get(set_id)
+            members = [row["ItemID%d" % k] for k in range(1, 18) if row and row["ItemID%d" % k]]
+            if best is None or set_id > best[0]:
+                best = (set_id, set_id, row["Name"] if row else "", members)
+        return best[1:] if best else None
+
+    def spell_exists(self, spell_id):
+        return spell_id in self.by_id("SpellName")
+
+    def enchant_exists(self, enchant_id):
+        return enchant_id in self.by_id("SpellItemEnchantment")
+
+
+class Prop:
+    def __init__(self, file, no, key, rest, nested, text):
+        self.file, self.no, self.key, self.rest, self.nested, self.text = file, no, key, rest, nested, text
+
+
+class Block:
+    def __init__(self, file, no, kind, words, text):
+        self.file, self.no, self.kind, self.words, self.text = file, no, kind, words, text
+        self.props = []
+
+
+class SLine:
+    def __init__(self, file, no, raw):
+        self.file, self.no, self.raw = file, no, raw
+        self.code = raw.split("#", 1)[0]
+        m = INTENDED.search(raw)
+        self.intended = m.group(1) if m else None
+        self.indent = len(self.code) - len(self.code.lstrip(" \t"))
+        self.body = self.code.strip()
+
+
+class Reader:
+    """A stage file with its includes expanded, as BotStageMgr does: `library/` is the library directory, any other
+    path is relative to the top file's directory (the runner's Bot.Stage.Dir)."""
+
+    def __init__(self, library):
+        self.library = Path(library)
+        self.problems = []   # (file, line, text)
+
+    def resolve(self, include, top_dir):
+        if include.startswith("library/"):
+            return self.library / include[len("library/"):]
+        return top_dir / include
+
+    def lines(self, path, top_dir=None, stack=(), top=True):
+        path = Path(path)
+        top_dir = top_dir or path.parent
+        out = []
+        for no, raw in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            ln = SLine(path, no, raw)
+            words = ln.body.split()
+            if ln.body and not ln.code[:1].isspace() and words[0].lower() == "include":
+                if len(words) != 2:
+                    self.problems.append((path, no, "usage: include <path>"))
+                    continue
+                target = self.resolve(words[1], top_dir)
+                if target in stack or target == path:
+                    self.problems.append((path, no, "include cycle: %s" % words[1]))
+                elif not target.is_file():
+                    self.problems.append((path, no, "include %s: no such file (%s)" % (words[1], target)))
+                else:
+                    out += [(x, False) for x, _ in self.lines(target, top_dir, stack + (path,), False)]
+                continue
+            out.append((ln, top))
+        return out
+
+
+def lex(lines):
+    """Blocks of (SLine, from the top file) pairs: a block starts at column 0, its properties are the indented lines,
+    a nested block the lines indented deeper than its property."""
+    blocks, i = [], 0
+    flat = [(ln, top) for ln, top in lines if ln.body]
+    while i < len(flat):
+        ln, top = flat[i]
+        i += 1
+        if ln.indent == 0:
+            words = ln.body.split()
+            block = Block(ln.file, ln.no, words[0].lower(), words[1:], ln)
+            block.top = top
+            blocks.append(block)
+            continue
+        if not blocks:
+            continue
+        sp = ln.body.split(None, 1)
+        nested = []
+        while i < len(flat) and flat[i][0].indent > ln.indent:
+            nested.append(flat[i][0])
+            i += 1
+        blocks[-1].props.append(Prop(ln.file, ln.no, sp[0].lower(), sp[1].strip() if len(sp) > 1 else "", nested, ln))
+    return blocks
+
+
+def slot_line(ln):
+    """An Item from a `<slot>=[<name>],id=<n>,...` line, or None when the line is no slot line."""
+    fields = ln.body.split(",")
+    if "=" not in fields[0]:
+        return None
+    slot = SLOT_INDEX.get(fields[0].split("=", 1)[0].strip().lower())
+    if slot is None:
+        return None
+    keys = {}
+    for f in fields[1:]:
+        k, _, v = f.partition("=")
+        keys[k.strip().lower()] = v.strip()
+
+    def ids(value):
+        return [int(x) for x in (value or "").split("/") if x.strip().lstrip("-").isdigit()]
+
+    item_id = int(keys["id"]) if keys.get("id", "").isdigit() else 0
+    enchant = int(keys["enchant_id"]) if keys.get("enchant_id", "").isdigit() else 0
+    return Item(item_id, ids(keys.get("bonus_id")), enchant, ids(keys.get("gem_id")), ln, slot)
+
+
+class Props:
+    """One layer of a bot's properties."""
+
+    def __init__(self):
+        self.level = self.spec = self.klass = self.talents = self.goal = None
+        self.gear = None           # {slot: Item}
+        self.gear_line = None
+        self.provision = None      # (role word or None, SLine)
+        self.escapes = []          # (words after `.bots`, SLine)
+        self.spells = []           # (id, SLine)
+
+    def merge(self, over):
+        for key in ("level", "spec", "klass", "talents", "goal"):
+            if getattr(over, key) is not None:
+                setattr(self, key, getattr(over, key))
+        if over.gear is not None:
+            self.gear, self.gear_line, self.provision = over.gear, over.gear_line, None
+        if over.provision is not None:
+            self.provision, self.gear = over.provision, None
+        self.escapes += over.escapes
+        self.spells += over.spells
+
+
+class Resolver:
+    def __init__(self, data):
+        self.data = data
+        specs = data.specs
+        self.class_by_word = {word(n).lower(): c for c, n in specs.class_name.items() if c < 14}
+        self.specs_of = {}
+        for sid, s in specs.spec.items():
+            self.specs_of.setdefault(s["class_id"], {})[word(s["name"]).lower()] = sid
+
+    def spec_for(self, klass, text):
+        text = word(text).lower()
+        if klass and text in self.specs_of.get(klass, {}):
+            return self.specs_of[klass][text]
+        return None
+
+    def read_gear(self, prop, simc, props, problems):
+        gear = {}
+        for ln in prop.nested:
+            key, _, value = ln.body.partition("=")
+            key, value = key.strip().lower(), value.strip().strip('"')
+            if key in SLOT_INDEX:
+                item = slot_line(ln)
+                if item:
+                    gear[item.slot] = item
+            elif simc:
+                if key == "level" and value.isdigit():
+                    props.level = int(value)
+                elif key == "spec":
+                    props.spec = value
+                elif key == "talents":
+                    props.talents = value
+                elif word(key).lower() in self.class_by_word:
+                    props.klass = self.class_by_word[word(key).lower()]
+            else:
+                problems.append((ln.file, ln.no, "%r is not a slot line" % ln.body))
+        if gear:
+            props.gear, props.gear_line = gear, prop.text
+
+    def layer(self, block_props, problems):
+        own, simc = Props(), Props()
+        for p in block_props:
+            if p.key == "level" and p.rest.isdigit():
+                own.level = int(p.rest)
+            elif p.key == "spec" and p.rest:
+                own.spec = p.rest
+            elif p.key == "talents" and p.rest:
+                own.talents = p.rest.split()[0]
+            elif p.key == "goal" and p.rest:
+                own.goal = (GOALS.get(p.rest.split()[0].lower()), p.text)
+            elif p.key == "gear":
+                words = p.rest.lower().split()
+                if words and words[0] == "provision":
+                    role = next((w for w in words[1:] if w in ("tank", "healer", "dps")), None)
+                    own.provision, own.gear = (role, p.text), None
+                elif not words:
+                    self.read_gear(p, False, own, problems)
+            elif p.key == "simc":
+                self.read_gear(p, True, simc, problems)
+            elif p.key in (".bots", "bots") or p.key.startswith(".bots"):
+                text = (p.key + " " + p.rest).strip().lstrip(".")
+                own.escapes.append((text.split()[1:], p.text))
+            elif p.key == "spells":
+                own.spells += [(int(x), p.text) for x in p.rest.split() if x.isdigit()]
+        return own, simc
+
+    def header(self, words):
+        """(Props, template name) from header words: a class, a spec of that class, a level, `from <template>`."""
+        props, template, specs = Props(), None, []
+        i = 0
+        while i < len(words):
+            w = words[i]
+            i += 1
+            if w.lower() == "from" and i < len(words):
+                template = words[i]
+                i += 1
+            elif w.isdigit():
+                props.level = int(w)
+            elif word(w).lower() in self.class_by_word:
+                props.klass = self.class_by_word[word(w).lower()]
+            else:
+                specs.append(w)
+        for w in specs:
+            if props.klass and self.spec_for(props.klass, w):
+                props.spec = w
+        return props, template
+
+
+def apply_gives(gear, escapes, bot):
+    """`.bots give <bot> <item> [count] [context] [bonus;ids|-] [slot]` with a slot equips that item there."""
+    for words, ln in escapes:
+        if not words or words[0].lower() != "give" or len(words) < 3 or words[1] != bot:
+            continue
+        if not words[2].isdigit():
+            continue
+        rest = words[3:]
+        slot = int(rest[3]) if len(rest) >= 4 and rest[3].isdigit() else None
+        if slot is None:
+            continue
+        bonus = []
+        if len(rest) >= 3 and rest[2] != "-":
+            bonus = [int(x) for x in rest[2].split(";") if x.lstrip("-").isdigit() and int(x)]
+        gear[slot] = Item(int(words[2]), bonus, 0, [], ln, slot)
+    return gear
+
+
+class Unit:
+    """One bot (or template) of a stage file after the layers are merged."""
+
+    def __init__(self, name, block, props, tier=None, template=False):
+        self.name, self.block, self.props, self.tier, self.is_template = name, block, props, tier, template
+
+
+def units_of(blocks, res):
+    """Every bot and every top-file template, its properties merged in the runner's precedence order."""
+    defaults, templates, units, groups = Props(), {}, [], []
+    problems = []
+    for b in blocks:
+        if b.kind == "defaults":
+            own, simc = res.layer(b.props, problems)
+            defaults.merge(simc)
+            defaults.merge(own)
+    for b in blocks:
+        if b.kind == "template" and b.words:
+            own, simc = res.layer(b.props, problems)
+            merged = Props()
+            merged.merge(simc)
+            merged.merge(own)
+            templates[b.words[0]] = (merged, b)
+    for b in blocks:
+        if b.kind == "template" and b.words and b.top:
+            merged, _ = templates[b.words[0]]
+            full = Props()
+            full.merge(merged)
+            tier = b.words[0].rsplit("_", 1)[-1]
+            parts = b.words[0].split("_")
+            if parts[0].lower() in res.class_by_word:
+                full.klass = res.class_by_word[parts[0].lower()]
+            unit = Unit("template:" + b.words[0], b, full, tier if tier in TIERS else None, True)
+            units.append(unit)
+        elif b.kind in ("bot", "bots") and b.words and b.top:
+            words = list(b.words)
+            names = []
+            if b.kind == "bot":
+                joined = words.pop(0)
+                while words and (joined.endswith(",") or words[0].startswith(",")):
+                    joined += words.pop(0)
+                names = [n for n in joined.split(",") if n]
+            else:
+                words.pop(0)
+                names = ["bots@L%d" % b.no]
+            head, template = res.header(words)
+            own, simc = res.layer(b.props, problems)
+            full = Props()
+            full.merge(defaults)
+            tier = None
+            if template and template in templates:
+                full.merge(templates[template][0])
+                tier = template.rsplit("_", 1)[-1] if template.rsplit("_", 1)[-1] in TIERS else None
+            full.merge(simc)
+            full.merge(head)
+            full.merge(own)
+            for n in names:
+                p = Props()
+                p.merge(full)
+                units.append(Unit(n, b, p, tier))
+        elif b.kind in ("party", "raid"):
+            names = [n.strip() for n in " ".join(b.words).split(",") if n.strip()]
+            groups.append((b.kind, names, b))
+    return units, groups, problems
+
+
+def check_stage(path, data, res, reader):
+    """Findings for one top-level stage file."""
+    findings = []
+
+    def add(unit, ln, kind, detail):
+        ack = ln.intended if ln is not None and ln.intended is not None else None
+        if ack is None and unit.block.text.intended is not None:
+            ack = unit.block.text.intended
+        file, line = (ln.file, ln.no) if ln is not None else (unit.block.file, unit.block.no)
+        findings.append(Finding(file, line, unit.name, kind, detail, ack))
+
+    reader.problems = []
+    blocks = lex(reader.lines(path))
+    units, groups, problems = units_of(blocks, res)
+    for file, no, text in reader.problems + problems:
+        findings.append(Finding(file, no, "-", "parse", text))
+    member_of = {}
+    for kind, names, block in groups:
+        for n in names:
+            member_of[n] = (kind, names, block)
+    raid_file = any(k == "raid" for k, _, _ in groups)
+    for u in units:
+        if u.props.goal and u.props.goal[0] == "raiding":
+            raid_file = True
+    for u in units:
+        gear = dict(u.props.gear or {})
+        apply_gives(gear, u.props.escapes, u.name)
+        specid = res.spec_for(u.props.klass, u.props.spec) if u.props.klass and u.props.spec else None
+        if u.is_template and u.props.klass is None and u.props.spec:
+            hits = [c for c, s in res.specs_of.items() if word(u.props.spec).lower() in s]
+            if len(hits) == 1:
+                u.props.klass = hits[0]
+                specid = res.spec_for(hits[0], u.props.spec)
+        check_unknown(u, gear, data, add)
+        if specid is None:
+            continue
+        check_main_stat(u, gear, specid, data, res, add)
+        check_weapons(u, gear, specid, data, add)
+        check_role(u, specid, data, member_of, groups, add)
+        performing = (u.tier in PERFORMING_TIERS) if u.is_template else raid_file
+        if performing and gear:
+            check_loadout(u, gear, specid, data, add)
+    check_groups(units, groups, res, data, findings)
+    return findings
+
+
+def item_label(item, info):
+    return "%d %s" % (item.id, info["name"] if info and info["name"] else "?")
+
+
+def check_unknown(unit, gear, data, add):
+    for slot, item in sorted(gear.items()):
+        ln = item.ln
+        info = data.item(item.id) if item.id else None
+        where = "slot %s" % SLOT_NAME.get(slot, slot)
+        if info is None:
+            add(unit, ln, "unknown-id", "%s: item %d is not in ItemSparse" % (where, item.id))
+            continue
+        for b in item.bonus:
+            if b not in data.bonus_lists():
+                add(unit, ln, "unknown-id", "%s item %d: bonus list %d is not in ItemBonus" % (where, item.id, b))
+        if item.enchant and not data.enchant_exists(item.enchant):
+            add(unit, ln, "unknown-id", "%s item %d: enchant %d is not in SpellItemEnchantment" % (where, item.id, item.enchant))
+        for g in item.gems:
+            ginfo = data.item(g)
+            if ginfo is None or not ginfo["gem"]:
+                add(unit, ln, "unknown-id", "%s item %d: gem %d is not a gem item in ItemSparse" % (where, item.id, g))
+    for sid, ln in unit.props.spells:
+        if not data.spell_exists(sid):
+            add(unit, ln, "unknown-id", "spell %d is not in SpellName" % sid)
+
+
+def check_main_stat(unit, gear, specid, data, res, add):
+    primary = data.spec_primary(specid)
+    if primary is None:
+        return
+    spec = data.specs.spec[specid]
+    for slot, item in sorted(gear.items()):
+        info = data.item(item.id, item.bonus)
+        if info is None or not info["stats"] or primary in info["stats"]:
+            continue
+        have = "/".join(STAT_NAME[s] for s in sorted(info["stats"]))
+        add(unit, item.ln, "main-stat", "%s item %s has %s; %s %s wants %s" % (
+            SLOT_NAME.get(slot, slot), item_label(item, info), have, data.specs.class_name[spec["class_id"]],
+            spec["name"], STAT_NAME[primary]))
+
+
+def check_weapons(unit, gear, specid, data, add):
+    spec = data.specs.spec[specid]
+    cls = spec["class_id"]
+    label = "%s %s" % (data.specs.class_name[cls], spec["name"])
+    for slot, item in sorted(gear.items()):
+        info = data.item(item.id, item.bonus)
+        if info is None:
+            continue
+        ln = item.ln
+        skill = (WEAPON_SKILL if info["klass"] == 2 else ARMOR_SKILL if info["klass"] == 4 else {}).get(info["sub"])
+        if info["klass"] in (2, 4) and skill and not data.class_has_skill(skill, cls):
+            what = "weapon" if info["klass"] == 2 else "armor"
+            add(unit, ln, "weapon", "%s item %s: %s subclass %d needs skill %d, which %s never has" % (
+                SLOT_NAME.get(slot, slot), item_label(item, info), what, info["sub"], skill, label))
+        allow = info["allow"]
+        if allow not in (0, -1) and not allow & (1 << (cls - 1)):
+            add(unit, ln, "weapon", "%s item %s: %s is not among its allowable classes" % (
+                SLOT_NAME.get(slot, slot), item_label(item, info), label))
+    main, off = gear.get(MAIN_HAND), gear.get(OFF_HAND)
+    mi = data.item(main.id, main.bonus) if main else None
+    oi = data.item(off.id, off.bonus) if off else None
+    dual = data.can_dual_wield(cls, specid)
+    grip = dual and data.can_titan_grip(specid)
+    if mi and oi and mi["inv"] in INV_TWO_HAND and not grip:
+        add(unit, off.ln, "weapon", "off_hand item %s behind the two-hander %s in main_hand (no Titan's Grip)" % (
+            item_label(off, oi), item_label(main, mi)))
+    elif oi and oi["klass"] == 2:
+        if oi["inv"] == 17 and not grip:
+            add(unit, off.ln, "weapon", "two-handed off_hand item %s needs Titan's Grip" % item_label(off, oi))
+        elif ((oi["inv"] == 13 or (oi["inv"] == 22 and not oi["flags3"] & ITEM_FLAG3_ALWAYS_ALLOW_DUAL_WIELD))
+              and not dual):
+            add(unit, off.ln, "weapon", "second weapon %s in off_hand and %s cannot dual wield" % (
+                item_label(off, oi), label))
+
+
+def check_role(unit, specid, data, member_of, groups, add):
+    spec = data.specs.spec[specid]
+    role = spec["role"]
+    prov = unit.props.provision
+    if prov and prov[0]:
+        want = {"tank": 0, "healer": 1, "dps": 2}[prov[0]]
+        if want != role:
+            add(unit, prov[1], "role", "gear provision %s, and %s %s is a %s spec" % (
+                prov[0], data.specs.class_name[spec["class_id"]], spec["name"], ROLE_NAME.get(role, role)))
+    goal = unit.props.goal[0] if unit.props.goal else None
+    seat = member_of.get(unit.name)
+    line = unit.props.goal[1] if unit.props.goal else None
+    if seat and goal:
+        kind = seat[0]
+        if kind == "raid" and goal in ("questing", "leveling", "archaeology", "pvping", "dungeoning"):
+            add(unit, line, "role", "goal %s on a seat of the raid block at line %d" % (goal, seat[2].no))
+        if kind == "party" and goal in ("questing", "leveling", "archaeology", "pvping", "raiding"):
+            add(unit, line, "role", "goal %s on a seat of the party block at line %d" % (goal, seat[2].no))
+
+
+def check_groups(units, groups, res, data, findings):
+    by_name = {u.name: u for u in units}
+    for kind, names, block in groups:
+        roles = []
+        for n in names:
+            u = by_name.get(n)
+            specid = res.spec_for(u.props.klass, u.props.spec) if u and u.props.klass and u.props.spec else None
+            roles.append(data.specs.spec[specid]["role"] if specid else None)
+        if None in roles:
+            continue
+        tanks, healers, size = roles.count(0), roles.count(1), len(roles)
+        problems = []
+        if kind == "party" and size == 5 and (tanks != 1 or healers != 1):
+            problems.append("a party of 5 needs one tank and one healer, has %d tank(s) and %d healer(s)" % (tanks, healers))
+        if kind == "raid":
+            want_tanks, want_healers = (2 if size >= 10 else 1), -(-size // 6)
+            if tanks < want_tanks or healers < want_healers:
+                problems.append("a raid of %d needs %d tank(s) and %d healer(s), has %d and %d" % (
+                    size, want_tanks, want_healers, tanks, healers))
+        for p in problems:
+            ack = block.text.intended
+            findings.append(Finding(block.file, block.no, kind, "role", p, ack))
+    grouped = {n for _, names, _ in groups for n in names}
+    loose = [u for u in units if not u.is_template and u.props.goal and u.props.goal[0] == "raiding" and u.name not in grouped]
+    if loose:
+        first = loose[0]
+        ack = first.props.goal[1].intended
+        findings.append(Finding(first.props.goal[1].file, first.props.goal[1].no, "*", "role", "%d bot(s) have goal raiding and no party or "
+                                "raid block names them (%s%s)" % (len(loose), ", ".join(u.name for u in loose[:4]),
+                                                                  ", ..." if len(loose) > 4 else ""), ack))
+
+
+def check_loadout(unit, gear, specid, data, add):
+    spec = data.specs.spec[specid]
+    for slot in REQUIRED_SLOTS:
+        if slot not in gear:
+            add(unit, None, "loadout", "slot %s is empty" % SLOT_NAME[slot])
+    season = data.season_set(specid)
+    if season:
+        set_id, name, members = season
+        pieces = [i for i in gear.values() if (lambda x: x and x["set_id"] == set_id)(data.item(i.id))]
+        if len(pieces) < 4:
+            add(unit, None, "loadout", "%d of the 4 tier pieces of %s %s's set %d (%s)" % (
+                len(pieces), data.specs.class_name[spec["class_id"]], spec["name"], set_id, name))
+    levels = {}
+    for slot, item in gear.items():
+        info = data.item(item.id, item.bonus)
+        if info and slot in REQUIRED_SLOTS and info["ilvl"] > 0 and info["measured"]:
+            levels[slot] = info["ilvl"]
+    if len(levels) >= 4:
+        ordered = sorted(levels.values())
+        median = ordered[len(ordered) // 2]
+        for slot, lvl in sorted(levels.items()):
+            if lvl < median - FAR_BELOW_ILVL:
+                item = gear[slot]
+                add(unit, item.ln, "loadout", "%s item %s has item level %d, the loadout's median is %d" % (
+                    SLOT_NAME[slot], item_label(item, data.item(item.id)), lvl, median))
+
+
+def stage_paths(args, library):
+    out = []
+    for a in args or [str(library)]:
+        p = Path(a)
+        if p.is_dir():
+            out += sorted(p.rglob("*.stage"))
+        elif p.is_file():
+            out.append(p)
+        else:
+            raise StageError("%s: no such file or directory" % a)
+    return out
+
+
+def run_check(paths, library, dbc, out=sys.stdout, data=None):
+    """Print the report; return (findings, unacknowledged count)."""
+    data = data or DataBase(Path(dbc))
+    res = Resolver(data)
+    reader = Reader(library)
+    shown = lambda p: _shown(p)  # noqa: E731
+    total, open_ = [], 0
+    for path in paths:
+        found = check_stage(path, data, res, reader)
+        found.sort(key=lambda f: (str(f.file), f.line, f.bot, f.kind))
+        for f in found:
+            print(f.text(shown), file=out)
+        ack = sum(1 for f in found if f.ack is not None)
+        kinds = {}
+        for f in found:
+            kinds[f.kind] = kinds.get(f.kind, 0) + 1
+        by_kind = ", ".join("%s %d" % (k, kinds[k]) for k in KINDS if k in kinds)
+        print("%s: %d finding(s), %d acknowledged%s" % (shown(path), len(found), ack,
+                                                       " (%s)" % by_kind if by_kind else ""), file=out)
+        total += found
+        open_ += len(found) - ack
+    return total, open_
+
+
+def _shown(path):
+    p = Path(path).resolve()
+    try:
+        return str(p.relative_to(Path.cwd()))
+    except ValueError:
+        return str(p)
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -1091,6 +1832,21 @@ def main():
     def readme(dbc):
         """Regenerate stage-library/README.md (the coverage table) from the files."""
         (LIBRARY / "README.md").write_text(render_readme(LIBRARY, Specs(Path(dbc))))
+
+    @cli.command("check")
+    @click.argument("paths", nargs=-1)
+    @click.option("--strict", is_flag=True, help="exit 1 when a finding is not acknowledged (a report otherwise: exit 0)")
+    @click.option("--library", type=click.Path(file_okay=False), default=str(LIBRARY), show_default=True,
+                  help="the directory `include library/...` resolves to")
+    @click.option("--dbc", type=click.Path(file_okay=False), default=str(DB2_DIR), show_default=True)
+    def check(paths, strict, library, dbc):
+        """Report what looks wrong in stage files (default: stage-library/): gear of another main stat, an item
+        the class cannot use, an off hand behind a two-hander, a role that does not fit its seat, a thin loadout,
+        unknown ids. `# intended: <reason>` on a line (or a bot's header line) acknowledges its findings."""
+        files = stage_paths(paths, library)
+        _, unacknowledged = run_check(files, Path(library), dbc)
+        if strict and unacknowledged:
+            sys.exit(1)
 
     try:
         cli(standalone_mode=False)
