@@ -319,7 +319,7 @@ verify_binary() {
 # with no deploy/<bin> (a slice that never ran dev-loop), or whose file is not the recorded one, is
 # left alone.
 restore_slice_deploy() {
-    local name="$1" dir bin container want have
+    local name="$1" dir bin container want have saved
     dir="$(stack_dir "$name")/deploy"
     for bin in worldserver bnetserver; do
         container="wow-$name-$bin"
@@ -330,9 +330,18 @@ restore_slice_deploy() {
         have="$(docker exec "$container" md5sum "/usr/local/bin/$bin" 2>/dev/null | awk '{ print $1 }' || true)"
         [ "$want" != "$have" ] || continue
         info "$container was recreated from the image: restoring the slice's deployed $bin ($want)"
+        # The image's binary is kept until the restored one passes the ldd check, so a failure puts it back.
+        saved="$dir/$bin.image"
+        rm -f "$saved"
+        docker cp "$container:/usr/local/bin/$bin" "$saved" >/dev/null 2>&1 || true
+        [ -f "$saved" ] || die "cannot save $container's $bin before restoring it: no rollback copy exists, nothing was copied"
         docker cp "$dir/$bin" "$container:/usr/local/bin/$bin"
-        verify_binary "$container" "$bin" \
-            || die "the restored $bin cannot resolve its libraries in $container (see: docker exec $container ldd /usr/local/bin/$bin)"
+        if ! verify_binary "$container" "$bin"; then
+            docker cp "$saved" "$container:/usr/local/bin/$bin" >/dev/null
+            rm -f "$saved"
+            die "the restored $bin cannot resolve its libraries in $container: rolled back, the container still runs the image's binary; run ./dev-loop.sh --stack $name --force (see: docker exec $container ldd /usr/local/bin/$bin)"
+        fi
+        rm -f "$saved"
         docker restart "$container" >/dev/null
     done
 }

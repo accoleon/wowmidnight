@@ -31,14 +31,20 @@ case "${1:-}" in
         ctr="$2"; shift 2
         case "$1" in
             md5sum) [ -f "$FAKE/md5-$ctr" ] && printf '%s  %s\n' "$(cat "$FAKE/md5-$ctr")" "$2"; exit 0 ;;
-            ldd) echo 'libc.so.6 => /lib/libc.so.6'; exit 0 ;;
+            ldd) if [ -e "$FAKE/ldd-fail" ]; then echo 'libx.so => not found'; exit 0; fi
+                 echo 'libc.so.6 => /lib/libc.so.6'; exit 0 ;;
             /usr/local/bin/worldserver)
                 [ -s "$FAKE/rev" ] || exit 1
                 printf 'TrinityCore rev. %s 2026-10-07 07:59:04 -0700 (slice/probe branch) (Linux, x86_64, Release, Static)\n' "$(cat "$FAKE/rev")"
                 exit 0 ;;
         esac
         exit 0 ;;
-    cp) echo "cp $2 $3" >> "$FAKE/calls"; exit 0 ;;
+    cp) echo "cp $2 $3" >> "$FAKE/calls"
+        case "$2" in
+            *:*) printf 'image binary\n' > "$3" ;;                       # out of the container
+            *) case "$3" in *:*) cp "$2" "$FAKE/ctrbin-${3%%:*}" ;; esac ;; # into it
+        esac
+        exit 0 ;;
     restart) echo "restart $2" >> "$FAKE/calls"; exit 0 ;;
 esac
 exit 0
@@ -95,6 +101,20 @@ printf 'edited by hand\n' > "$S/deploy/worldserver"
 restore
 [ ! -s "$FAKE/calls" ] || fail "a deploy file that is not the recorded one was copied"
 ok "a deploy file that differs from .last-worldserver.md5 is not copied"
+
+# the ldd check fails on the restored binary: the image's binary goes back, no restart, non-zero
+printf 'slice binary\n' > "$S/deploy/worldserver"
+echo imagemd5 > "$FAKE/md5-wow-p1-worldserver"
+touch "$FAKE/ldd-fail"
+restore
+rm -f "$FAKE/ldd-fail"
+[ "$RC" != 0 ] || fail "a failed ldd check exited 0: $OUT"
+printf '%s' "$OUT" | grep -q "rolled back, the container still runs the image's binary" || fail "no rollback message: $OUT"
+printf '%s' "$OUT" | grep -q "dev-loop.sh --stack p1 --force" || fail "no remedy: $OUT"
+[ "$(cat "$FAKE/ctrbin-wow-p1-worldserver")" = "image binary" ] || fail "the container's binary is not the original"
+! grep -q '^restart' "$FAKE/calls" || fail "a rolled-back container was restarted"
+[ ! -e "$S/deploy/worldserver.image" ] || fail "the temp copy was left behind"
+ok "a failed ldd check rolls the image binary back, restarts nothing and fails"
 
 # --- dev-loop's revision check ------------------------------------------------------------------
 dl() { # dl <function and args...> with the dev-loop flags in $DL_FLAGS -> OUT, RC
