@@ -22,25 +22,37 @@ when knows(116095) and ready(116095) and in_combat and victim and victim_walking
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_deadly and not has_aura(115203) -> cast 115203 self
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_hp_pct <= 35 -> cast 115203 self
-# Item 855: plain priority from the patch-12.1.5 Windwalker priority (Method, Maxroll, Icy Veins).
-# Crackling Jade Lightning is not a rotation rule. No repeat-cast gate: Mastery: Combo Strikes
-# (115636) is a dummy aura with no spell script here, and Tiger Palm is the only chi generator.
-# A talent rule is skipped by `knows(id)` unless the bot bought it. Chi is power(12) (DB2
-# SpellPower costs: Blackout Kick 3, Rising Sun Kick 2, Fists of Fury 3, Spinning Crane Kick 2,
-# Strike of the Windlord 2); Tiger Palm costs 50 energy and gives 2 chi.
+# Single-target priority after SimulationCraft's midnight Windwalker list (default_st). Chi is power(12); energy is power(3).
+# Mastery: Combo Strikes rewards an ability that is not a repeat of the previous one, so each generator and spender skips a
+# repeat of last_cast_spell_id. Tiger Palm costs 50 energy and gives 2 chi.
+# Zenith (charges): on cooldown in combat; the Zenith Stomp talent stomps on activation.
+when knows(1249625) and ready(1249625) and in_combat and victim and not has_aura(1249625) -> cast 1249625
 # Touch of Death
 when knows(322109) and ready(322109) and in_combat -> cast 322109
+# Whirling Dragon Punch: usable while Rising Sun Kick and Fists of Fury are both on cooldown (the 196742 aura)
+when knows(152175) and ready(152175) and in_combat and has_aura(196742) and last_cast_spell_id != 152175 -> cast 152175
+# Tiger Palm before energy caps
+when knows(100780) and ready(100780) and in_combat and not has_aura(1249625) and power(12) < 4 and power(3) >= max_power(3) - 30 and aura_stacks(116768) < 2 and last_cast_spell_id != 100780 -> cast 100780
 # Strike of the Windlord
-when knows(392983) and ready(392983) and in_combat and power(12) >= 2 -> cast 392983
-# Rising Sun Kick
-when knows(107428) and ready(107428) and in_combat and power(12) >= 2 -> cast 107428
+when knows(392983) and ready(392983) and in_combat and power(12) >= 2 and last_cast_spell_id != 392983 -> cast 392983
 # Fists of Fury
-when knows(113656) and ready(113656) and in_combat and power(12) >= 3 -> cast 113656
-# Whirling Dragon Punch
-when knows(152175) and ready(152175) and in_combat -> cast 152175
-# Blackout Kick
-when knows(100784) and ready(100784) and in_combat and power(12) >= 3 -> cast 100784
-# Spinning Crane Kick: 3+ enemies within 8 yd only
-when knows(101546) and ready(101546) and in_combat and enemies_within(8) >= 3 and power(12) >= 2 -> cast 101546
-# Tiger Palm
+when knows(113656) and ready(113656) and in_combat and power(12) >= 3 and last_cast_spell_id != 113656 -> cast 113656
+# Rushing Wind Kick replaces Rising Sun Kick while 1250554 is up
+when has_aura(1250554) and ready(467307) and in_combat and victim and last_cast_spell_id != 467307 -> cast 467307 victim
+# Rising Sun Kick
+when knows(107428) and ready(107428) and in_combat and power(12) >= 2 and last_cast_spell_id != 107428 -> cast 107428
+# Blackout Kick at two Blackout Kick! stacks
+when knows(100784) and ready(100784) and in_combat and aura_stacks(116768) >= 2 and last_cast_spell_id != 100784 -> cast 100784
+# Spinning Crane Kick: a free one from Dance of Chi-Ji, or 3+ enemies within 8 yd
+when knows(101546) and ready(101546) and in_combat and has_aura(325202) and last_cast_spell_id != 101546 -> cast 101546
+when knows(101546) and ready(101546) and in_combat and enemies_within(8) >= 3 and power(12) >= 2 and last_cast_spell_id != 101546 -> cast 101546
+# Tiger Palm at low chi
+when knows(100780) and ready(100780) and in_combat and power(12) < 2 and last_cast_spell_id != 100780 -> cast 100780
+# Blackout Kick with Blackout Kick! or chi to spend
+when knows(100784) and ready(100784) and in_combat and has_aura(116768) and last_cast_spell_id != 100784 -> cast 100784
+when knows(100784) and ready(100784) and in_combat and power(12) >= 3 and last_cast_spell_id != 100784 -> cast 100784
+# Tiger Palm below the chi cap
+when knows(100780) and ready(100780) and in_combat and power(12) < 5 and last_cast_spell_id != 100780 -> cast 100780
+# Fallback when every combo strike is a repeat
+when knows(100784) and ready(100784) and in_combat and power(12) >= 1 and last_cast_spell_id != 100784 -> cast 100784
 when knows(100780) and ready(100780) and in_combat -> cast 100780

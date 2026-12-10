@@ -26,17 +26,25 @@ when knows(381637) and self_level >= 10 and ready(381637) and in_combat and not 
 when knows(5761) and self_level >= 54 and ready(5761) and in_combat and not own_aura_up(5761) and not weapon_imbued(5761) and not poison_class_up(5761) and not heal_not_needed(5761) and not dot_still_running(5761) -> cast 5761
 # step 6: 3408 Crippling Poison
 when knows(3408) and self_level >= 10 and ready(3408) and in_combat and not own_aura_up(3408) and not weapon_imbued(3408) and not poison_class_up(3408) and not heal_not_needed(3408) and not dot_still_running(3408) -> cast 3408
-# Sinister Strike builds; Pistol Shot only on an Opportunity proc (195627); Dispatch (2098) is
-# the finisher beside Between the Eyes; the cooldowns follow SimulationCraft.
-when knows(1214909) and ready(1214909) and in_combat and not own_aura_up(1214909) and not weapon_imbued(1214909) and not poison_class_up(1214909) and not heal_not_needed(1214909) and not dot_still_running(1214909) -> cast 1214909
-when knows(13750) and ready(13750) and in_combat and not own_aura_up(13750) and not weapon_imbued(13750) and not poison_class_up(13750) and not heal_not_needed(13750) and not dot_still_running(13750) -> cast 13750
+# Single-target priority after SimulationCraft's midnight Outlaw list. Combo points are power(4); energy is power(3).
+# Roll the Bones 1214909 lands on one set aura: One of a Kind 1214933, Double Trouble 1214934, Triple Threat 1214935, Jackpot 1214937.
+# Cooldowns: Adrenaline Rush, Blade Flurry at 2+ targets, Roll the Bones when no set is up or to raise One of a Kind with
+# Loaded Dice 256171, Keep It Rolling at Triple Threat or better, Blade Rush outside Adrenaline Rush, Preparation.
+when knows(13750) and ready(13750) and in_combat and victim and not has_aura(13750) -> cast 13750
 when knows(13877) and ready(13877) and in_combat and not has_aura(13877) and target_enemies_within(8) >= 2 -> cast 13877
-when knows(271877) and ready(271877) and in_combat and not own_aura_up(271877) and not weapon_imbued(271877) and not poison_class_up(271877) and not heal_not_needed(271877) and not dot_still_running(271877) -> cast 271877
-when knows(51690) and ready(51690) and in_combat and not own_aura_up(51690) and not weapon_imbued(51690) and not poison_class_up(51690) and not heal_not_needed(51690) and not dot_still_running(51690) -> cast 51690
-when knows(1277933) and ready(1277933) and in_combat and not own_aura_up(1277933) and not weapon_imbued(1277933) and not poison_class_up(1277933) and not heal_not_needed(1277933) and not dot_still_running(1277933) -> cast 1277933
-when knows(8676) and ready(8676) and in_combat and not own_aura_up(8676) and not weapon_imbued(8676) and not poison_class_up(8676) and not heal_not_needed(8676) and not dot_still_running(8676) -> cast 8676
+when knows(1214909) and ready(1214909) and in_combat and victim and not has_aura(1214933) and not has_aura(1214934) and not has_aura(1214935) and not has_aura(1214937) -> cast 1214909
+when knows(1214909) and ready(1214909) and in_combat and victim and has_aura(1214933) and has_aura(256171) -> cast 1214909
+when knows(381989) and ready(381989) and in_combat and (has_aura(1214935) or has_aura(1214937)) -> cast 381989
+when knows(271877) and ready(271877) and in_combat and victim and not has_aura(13750) -> cast 271877 victim
+when knows(1277933) and ready(1277933) and in_combat and cd_remaining(13750) > 30000 and cd_remaining(315341) > 0 and cd_remaining(51690) > 0 -> cast 1277933
+# Finishers at one below the combo point cap: Between the Eyes, Killing Spree, Dispatch (Eviscerate without Dispatch).
 when knows(315341) and ready(315341) and in_combat and affordable(315341) and power(4) >= max_power(4) - 1 -> cast 315341
+when knows(51690) and ready(51690) and in_combat and victim and affordable(51690) and power(4) >= max_power(4) - 1 -> cast 51690 victim
 when knows(2098) and ready(2098) and in_combat and affordable(2098) and power(4) >= max_power(4) - 1 -> cast 2098
 when knows(196819) and ready(196819) and in_combat and affordable(196819) and not knows(2098) and power(4) >= max_power(4) - 1 -> cast 196819
-when knows(185763) and ready(185763) and in_combat and affordable(185763) and has_aura(195627) -> cast 185763
+# Builders: Pistol Shot spends Opportunity 195627 while its shots fit under the combo point cap; Ambush
+# only while it is usable (Audacity or stealth); Sinister Strike otherwise.
+when knows(185763) and ready(185763) and in_combat and affordable(185763) and has_aura(195627) and power(4) <= max_power(4) - 2 -> cast 185763
+when knows(8676) and ready(8676) and in_combat and affordable(8676) and (has_aura(386270) or has_aura(1784) or has_aura(11327)) -> cast 8676
 when knows(193315) and ready(193315) and in_combat and affordable(193315) -> cast 193315
+when knows(185763) and ready(185763) and in_combat and affordable(185763) and has_aura(195627) -> cast 185763
