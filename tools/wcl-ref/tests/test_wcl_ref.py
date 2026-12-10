@@ -287,13 +287,31 @@ def test_cooldown_cache_follows_the_db2_build(ref, tmp_path):
         def find(self, **kw):
             return [r for r in self.rows if all(r[k] == v for k, v in kw.items())]
 
-    tables = {"SpellCooldowns": Table([Row(1, DifficultyID=0, RecoveryTime=120000, CategoryRecoveryTime=0)]),
-              "SpellName": Table([Row(1, Name="Big")])}
+    class Category(dict):
+        id = 0
+
+    def category(cid, ms):
+        c = Category(ChargeRecoveryTime=ms)
+        c.id = cid
+        return c
+
+    shield = [Row(871, DifficultyID=0, RecoveryTime=8000, CategoryRecoveryTime=0),        # Shield Wall: 8 s of its own row
+              Row(98008, DifficultyID=0, RecoveryTime=0, CategoryRecoveryTime=0)]         # Spirit Link Totem: 0
+    charges = Table([Row(871, DifficultyID=0, ChargeCategory=1929), Row(98008, DifficultyID=0, ChargeCategory=1540),
+                     Row(5, DifficultyID=0, ChargeCategory=0), Row(1, DifficultyID=14, ChargeCategory=1929)])
+    charges.records = []
+    recovery = Table([])
+    recovery.records = [category(1929, 180000), category(1540, 180000)]
+    tables = {"SpellCooldowns": Table([Row(1, DifficultyID=0, RecoveryTime=120000, CategoryRecoveryTime=0)] + shield),
+              "SpellName": Table([Row(1, Name="Big"), Row(871, Name="Shield Wall"), Row(98008, Name="Spirit Link Totem")]),
+              "SpellCategories": charges, "SpellCategory": recovery}
     c = wl.Cooldowns(tmp_path, open_table=tables.__getitem__, build="b1")
-    assert c.ms(1) == 120000 and c.names == {1: "Big"}
+    # a spell on charges recovers through its charge category: the larger of that and its own row
+    assert (c.ms(1), c.ms(871), c.ms(98008)) == (120000, 180000, 180000)
+    assert c.names[871] == "Shield Wall"
     c.save()
     doc = json.loads((tmp_path / "spell-cooldowns.json").read_text())
-    assert doc == {"build": "b1", "ms": {"1": 120000}}
+    assert doc == {"build": "b1", "ms": {"1": 120000, "871": 180000, "98008": 180000}}
 
     def unreadable(name):
         raise AssertionError("DB2 read")

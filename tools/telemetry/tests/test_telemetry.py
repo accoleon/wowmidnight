@@ -852,12 +852,19 @@ def test_cooldown_rule(tel, tmp_path, monkeypatch):
                            cd(11, rec=120000), cd(21, rec=120000), cd(22, rec=30000), cd(31, rec=60000), cd(32)])
     spells = FakeTable([FakeRow(s, Name=n) for s, n in (
         (1, "Own"), (2, "Category"), (3, "Short"), (4, "Other difficulty"), (10, "Twin"), (11, "Twin"),
-        (20, "Mixed"), (21, "Mixed"), (22, "Mixed"), (30, "Zero"), (31, "Zero"), (32, "Zero"), (40, "Alone"))])
-    monkeypatch.setattr(tel, "open_db2", lambda name: {"SpellCooldowns": cooldowns, "SpellName": spells}[name])
+        (20, "Mixed"), (21, "Mixed"), (22, "Mixed"), (30, "Zero"), (31, "Zero"), (32, "Zero"), (40, "Alone"), (5, "Charged"), (6, "Plain"))])
+    class Cat(FakeRow):
+        id = property(lambda self: self.parent_id)
+    categories = FakeTable([FakeRow(5, DifficultyID=0, ChargeCategory=77), FakeRow(6, DifficultyID=0, ChargeCategory=0)])
+    categories.records = []
+    charge = FakeTable([])
+    charge.records = [Cat(77, ChargeRecoveryTime=180000)]
+    tables = {"SpellCooldowns": cooldowns, "SpellName": spells, "SpellCategories": categories, "SpellCategory": charge}
+    monkeypatch.setattr(tel, "open_db2", lambda name: tables[name])
     monkeypatch.setattr(tel, "runtime_root", lambda: tmp_path)
     dbc = tmp_path / "data" / "dbc" / "enUS"
     dbc.mkdir(parents=True)
-    for t in ("SpellCooldowns", "SpellName"):
+    for t in ("SpellCooldowns", "SpellCategories", "SpellCategory", "SpellName"):
         (dbc / (t + ".db2")).write_bytes(b"x" * 10)
     (tmp_path / "data" / "BUILD").write_text("build=100\n")
     monkeypatch.setenv("WOWDB2_DATA_DIR", str(dbc))
@@ -871,6 +878,7 @@ def test_cooldown_rule(tel, tmp_path, monkeypatch):
     assert (c.ms(21), c.ms(22)) == (120000, 30000)    # their own rows
     assert c.ms(30) == 0                              # no row; a spell named Zero has a row of 0
     assert c.ms(40) == 0                              # no row and no other spell of the name
+    assert c.ms(5) == 180000 and c.ms(6) == 0         # a charge category's recovery counts
     c.save()
     doc = json.loads((tmp_path / "cache" / "spell-cooldowns.json").read_text())
     assert doc["ms"]["10"] == 120000 and doc["build"].startswith("100|")

@@ -285,13 +285,13 @@ def db2_dir(error=WclError):
 
 def db2_build(data):
     """The identity of the client data a cache is keyed to: the extracted build (data/BUILD) and the size and mtime of
-    the two tables the cooldowns read."""
+    the tables the cooldowns read, and the version of the rule."""
     build = ""
     marker = Path(data).parent.parent / "BUILD"
     if marker.is_file():
         build = next((ln.split("=", 1)[1] for ln in marker.read_text().splitlines() if ln.startswith("build=")), "")
-    parts = [build]
-    for t in ("SpellCooldowns", "SpellName"):
+    parts = [build, "charges"]
+    for t in ("SpellCooldowns", "SpellCategories", "SpellCategory", "SpellName"):
         st = (Path(data) / (t + ".db2")).stat()
         parts.append("%d:%d" % (st.st_size, st.st_mtime_ns))
     return "|".join(parts)
@@ -299,7 +299,8 @@ def db2_build(data):
 
 class Cooldowns:
     """Cooldown milliseconds of a spell from DB2 (SpellCooldowns, DifficultyID 0): the larger of RecoveryTime and
-    CategoryRecoveryTime of its own row. A spell with no row takes the cooldown of the spells of its name when every one
+    CategoryRecoveryTime of its own row and of the ChargeRecoveryTime of its SpellCategories row's charge category (a spell on
+    charges, such as Shield Wall, recovers through that category). A spell with no row takes the cooldown of the spells of its name when every one
     of them has a row of COOLDOWN_MS or more; otherwise 0. Answers are cached as JSON (`<cache>/spell-cooldowns.json`)
     keyed to the DB2 build: a cache written for other client data is discarded. A lenient lookup that cannot read DB2
     answers 0 and caches nothing. `open_table(name)` and `build` are replaceable for a test."""
@@ -343,6 +344,11 @@ class Cooldowns:
             cd = {}
             for r in self._open("SpellCooldowns").find(DifficultyID=0):
                 cd[r.parent_id] = max(cd.get(r.parent_id, 0), r["RecoveryTime"], r["CategoryRecoveryTime"])
+            charge = {r.id: r["ChargeRecoveryTime"] for r in self._open("SpellCategory").records}
+            for r in self._open("SpellCategories").find(DifficultyID=0):
+                ms = charge.get(r["ChargeCategory"], 0)
+                if ms:
+                    cd[r.parent_id] = max(cd.get(r.parent_id, 0), ms)
             names = {k: r["Name"] for k, r in self._open("SpellName").by_id.items()}
             by_name = {}
             for sid, ms in cd.items():

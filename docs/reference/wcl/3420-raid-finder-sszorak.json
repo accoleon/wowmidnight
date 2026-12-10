@@ -595,6 +595,11 @@
     "per_s": 32687.641034542612
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "2983": {
      "name": "Sprint",
      "n": 1,
@@ -749,6 +754,11 @@
     "per_s": 33969.305097494645
    },
    "cooldown_casts": {
+    "357210": {
+     "name": "Deep Breath",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "370553": {
      "name": "Tip the Scales",
      "n": 2,
@@ -2006,10 +2016,20 @@
     "per_s": 25570.08331886825
    },
    "cooldown_casts": {
+    "198589": {
+     "name": "Blur",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
     "1236994": {
      "name": "Potion of Recklessness",
      "n": 1,
      "cooldown_s": 300.0
+    },
+    "1241937": {
+     "name": "Soul Immolation",
+     "n": 3,
+     "cooldown_s": 60.0
     },
     "1250533": {
      "name": "Freightrunner's Flask",
@@ -2153,6 +2173,11 @@
     "84714": {
      "name": "Frozen Orb",
      "n": 5,
+     "cooldown_s": 60.0
+    },
+    "205021": {
+     "name": "Ray of Frost",
+     "n": 4,
      "cooldown_s": 60.0
     },
     "342245": {
@@ -3702,6 +3727,11 @@
      "n": 2,
      "cooldown_s": 60.0
     },
+    "61336": {
+     "name": "Survival Instincts",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "77761": {
      "name": "Stampeding Roar",
      "n": 1,
@@ -3881,6 +3911,11 @@
     "per_s": 34091.441011398485
    },
    "cooldown_casts": {
+    "98008": {
+     "name": "Spirit Link Totem",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "192077": {
      "name": "Wind Rush Totem",
      "n": 1,

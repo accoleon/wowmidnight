@@ -1443,6 +1443,11 @@
      "n": 3,
      "cooldown_s": 90.0
     },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
     "1250533": {
      "name": "Freightrunner's Flask",
      "n": 1,
@@ -1770,6 +1775,11 @@
     "per_s": 16384.574521066435
    },
    "cooldown_casts": {
+    "1856": {
+     "name": "Vanish",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
     "5277": {
      "name": "Evasion",
      "n": 1,
@@ -1920,6 +1930,11 @@
     "per_s": 11894.330267715839
    },
    "cooldown_casts": {
+    "1241937": {
+     "name": "Soul Immolation",
+     "n": 4,
+     "cooldown_s": 60.0
+    },
     "1250533": {
      "name": "Freightrunner's Flask",
      "n": 1,
@@ -2055,6 +2070,11 @@
      "name": "Arcane Surge",
      "n": 1,
      "cooldown_s": 90.0
+    },
+    "414658": {
+     "name": "Ice Cold",
+     "n": 1,
+     "cooldown_s": 240.0
     },
     "1250533": {
      "name": "Freightrunner's Flask",
@@ -2842,6 +2862,11 @@
     "per_s": 15560.653850836128
    },
    "cooldown_casts": {
+    "102560": {
+     "name": "Incarnation: Chosen of Elune",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "205636": {
      "name": "Force of Nature",
      "n": 1,
@@ -3031,6 +3056,11 @@
      "name": "Exploding Keg",
      "n": 1,
      "cooldown_s": 60.0
+    },
+    "1241059": {
+     "name": "Celestial Infusion",
+     "n": 2,
+     "cooldown_s": 90.0
     }
    }
   },
@@ -3147,6 +3177,11 @@
     "19574": {
      "name": "Bestial Wrath",
      "n": 3,
+     "cooldown_s": 90.0
+    },
+    "264735": {
+     "name": "Survival of the Fittest",
+     "n": 1,
      "cooldown_s": 90.0
     }
    }
@@ -3613,6 +3648,11 @@
     "per_s": 15259.83598393041
    },
    "cooldown_casts": {
+    "363916": {
+     "name": "Obsidian Scales",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
     "370537": {
      "name": "Stasis",
      "n": 1,
@@ -3764,6 +3804,11 @@
     "per_s": 14212.73393317618
    },
    "cooldown_casts": {
+    "98008": {
+     "name": "Spirit Link Totem",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
     "114052": {
      "name": "Ascendance",
      "n": 1,
@@ -4161,6 +4206,11 @@
     "per_s": 15039.399271777505
    },
    "cooldown_casts": {
+    "2050": {
+     "name": "Holy Word: Serenity",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
     "64843": {
      "name": "Divine Hymn",
      "n": 1,
