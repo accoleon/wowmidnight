@@ -25,7 +25,7 @@ when first_gather and not in_combat and not is_moving and enemies_within(15) == 
 # step 0: 319836 Fire Blast
 when knows(319836) and self_level >= 2 and ready(319836) and in_combat and not own_aura_up(319836) and not weapon_imbued(319836) and not poison_class_up(319836) and not heal_not_needed(319836) and not dot_still_running(319836) -> cast 319836
 # step 1: 1459 Arcane Intellect
-when knows(1459) and self_level >= 8 and ready(1459) and not has_aura(1459) -> cast 1459 self
+when knows(1459) and self_level >= 8 and ready(1459) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1459)) -> cast 1459 self
 # step 2: 116 Frostbolt
 when knows(116) and self_level >= 1 and ready(116) and in_combat and not own_aura_up(116) and not weapon_imbued(116) and not poison_class_up(116) and not heal_not_needed(116) and not dot_still_running(116) -> cast 116
 # step 3: 1449 Arcane Explosion - only with an enemy inside its 10-yard radius (SpellEffect 281175, SpellRadius 13)

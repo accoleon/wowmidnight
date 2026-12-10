@@ -39,7 +39,7 @@ when knows(122) and ready(122) and in_combat and not (group_tank and group_tank_
 when knows(120) and ready(120) and victim and in_combat and melee_attackers_within(8) >= 3 -> cast 120 victim
 when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 3 and self_mana_pct >= 15 -> cast 1449 self
 # Arcane Intellect.
-when knows(1459) and self_level >= 8 and ready(1459) and in_combat and not own_aura_up(1459) and not weapon_imbued(1459) and not poison_class_up(1459) and not heal_not_needed(1459) and not dot_still_running(1459) -> cast 1459
+when knows(1459) and self_level >= 8 and ready(1459) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1459)) and not weapon_imbued(1459) and not poison_class_up(1459) and not heal_not_needed(1459) and not dot_still_running(1459) -> cast 1459
 # Single target, after the retail raid finder cast mix on Nek'zali (Ice Lance 17/min, Flurry 5.3, Frostbolt and Frostfire Bolt 9,
 # Glacial Spike 3.5, Ray of Frost 1.3, Frozen Orb 1.2). Every damage rule names the victim.
 # Frozen Orb on cooldown.

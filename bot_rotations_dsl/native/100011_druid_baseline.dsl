@@ -17,7 +17,7 @@ include _shared/leaving_druid.dsl
 # The tank's own taunt, discovered from the class's ability data (the DSL token `taunt`).
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 # 1126 Mark of the Wild
-when knows(1126) and self_level >= 9 and ready(1126) and not has_aura(1126) -> cast 1126 self
+when knows(1126) and self_level >= 9 and ready(1126) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(1126)) -> cast 1126 self
 # 8936 Regrowth: the self-heal at low health, standing still (it has a cast time).
 when knows(8936) and ready(8936) and in_combat and self_hp_pct <= 50 and not is_moving -> cast 8936 self
 # 8921 Moonfire: the cast is a dummy; the DoT on the target is aura 164812. Also the instant cast

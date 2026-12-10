@@ -62,7 +62,7 @@ when knows(194509) and self_level >= 10 and ready(194509) and count(party_member
 # step 4: 2061 Flash Heal - item 1128: from 70 percent (was 60), the band below which the damage spells stop; below 40 percent mana from 50 percent.
 when knows(2061) and self_level >= 10 and ready(2061) and target_hp_pct <= 70 and (self_mana_pct >= 40 or target_hp_pct <= 50) -> cast 2061 party_member
 # step 5: 21562 Power Word: Fortitude
-when knows(21562) and self_level >= 6 and ready(21562) and in_combat and not own_aura_up(21562) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
+when knows(21562) and self_level >= 6 and ready(21562) and any(party_members, hp_pct > 0 and distance <= 40 and not has_aura(21562)) and not weapon_imbued(21562) and not poison_class_up(21562) and not heal_not_needed(21562) and not dot_still_running(21562) -> cast 21562
 # Item 1128: no damage spell while a member is below 70 percent; with a hurt member, damage only while Atonement (194384) is on someone (or the bot has no Atonement talent 81749, or is ungrouped). Penance on the enemy before Mind Blast and Smite. Below 40 percent mana no Shadow Word: Pain or Mind Blast: Smite and Penance cost the least.
 # step 6: 589 Shadow Word: Pain
 when knows(589) and self_level >= 10 and ready(589) and in_combat and not own_aura_up(589) and not weapon_imbued(589) and not poison_class_up(589) and not heal_not_needed(589) and not dot_still_running(589) and self_mana_pct >= 40 and count(party_members, hp_pct < 40) <= 2 and (group_members <= 1 or not has_aura(81749) or count(party_members, has_aura(194384)) >= 1 or count(party_members, hp_pct <= 90) == 0) -> cast 589
