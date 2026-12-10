@@ -33,8 +33,8 @@ when knows(883) and self_level >= 10 and ready(883) and in_combat and not has_pe
 when knows(19574) and self_level >= 20 and ready(19574) and in_combat and not own_aura_up(19574) and not weapon_imbued(19574) and not poison_class_up(19574) and not heal_not_needed(19574) and not dot_still_running(19574) -> cast 19574
 # 321530 Bloodshed: the pet's bleed on the victim (the shot's script makes the pet cast 321538), on cooldown
 when knows(321530) and ready(321530) and in_combat and has_pet and victim -> cast 321530
-# step 5: 1264359 Wild Thrash
-when knows(1264359) and self_level >= 10 and ready(1264359) and in_combat and not own_aura_up(1264359) and not weapon_imbued(1264359) and not poison_class_up(1264359) and not heal_not_needed(1264359) and not dot_still_running(1264359) -> cast 1264359
+# step 5: 1264359 Wild Thrash: the pet's area attack (35 Focus), its bonus from 2 enemies; on one target the Focus goes to Kill Command and Cobra Shot
+when knows(1264359) and self_level >= 10 and ready(1264359) and in_combat and victim and target_enemies_within(8) >= 2 and not own_aura_up(1264359) and not weapon_imbued(1264359) and not poison_class_up(1264359) and not heal_not_needed(1264359) and not dot_still_running(1264359) -> cast 1264359
 # step 6: 466930 Black Arrow
 when knows(466930) and self_level >= 10 and ready(466930) and in_combat and not own_aura_up(466930) and not weapon_imbued(466930) and not poison_class_up(466930) and not heal_not_needed(466930) and not dot_still_running(466930) -> cast 466930
 # step 7: 34026 Kill Command
