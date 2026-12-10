@@ -490,7 +490,7 @@
     },
     "282449": {
      "name": "Secret Technique",
-     "n": 12
+     "n": 11
     },
     "426591": {
      "name": "Goremaw's Bite",
@@ -516,8 +516,8 @@
      "280720": {
       "name": "Secret Technique",
       "amount": 3079944,
-      "casts": 18,
-      "per_cast": 171108.0
+      "casts": 17,
+      "per_cast": 181173.17647058822
      },
      "386081": {
       "name": "Lingering Shadow",
@@ -816,7 +816,7 @@
     },
     "12294": {
      "name": "Mortal Strike",
-     "n": 47
+     "n": 45
     },
     "23920": {
      "name": "Spell Reflection",
@@ -860,8 +860,8 @@
      "12294": {
       "name": "Mortal Strike",
       "amount": 6085427,
-      "casts": 47,
-      "per_cast": 129477.17021276595
+      "casts": 45,
+      "per_cast": 135231.7111111111
      },
      "5308": {
       "name": "Execute",
@@ -1147,7 +1147,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 97
+     "n": 81
     }
    },
    "abilities": {
@@ -1179,8 +1179,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 2006059,
-      "casts": 97,
-      "per_cast": 20681.0206185567
+      "casts": 81,
+      "per_cast": 24766.16049382716
      }
     },
     "healing": {
@@ -1451,7 +1451,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 96
+     "n": 78
     },
     "1236994": {
      "name": "Potion of Recklessness",
@@ -1491,8 +1491,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 2087499,
-      "casts": 96,
-      "per_cast": 21744.78125
+      "casts": 78,
+      "per_cast": 26762.80769230769
      }
     },
     "healing": {
@@ -1621,7 +1621,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 101
+     "n": 84
     },
     "1236616": {
      "name": "Light's Potential",
@@ -1661,8 +1661,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 1986436,
-      "casts": 101,
-      "per_cast": 19667.68316831683
+      "casts": 84,
+      "per_cast": 23648.04761904762
      }
     },
     "healing": {
@@ -1913,7 +1913,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 214
+     "n": 89
     },
     "1226019": {
      "name": "Reap",
@@ -2243,7 +2243,7 @@
     },
     "1259790": {
      "name": "Unstable Affliction",
-     "n": 32
+     "n": 31
     },
     "1261153": {
      "name": "Malefic Grasp",
@@ -2259,8 +2259,8 @@
      "1259790": {
       "name": "Unstable Affliction",
       "amount": 3999347,
-      "casts": 32,
-      "per_cast": 124979.59375
+      "casts": 31,
+      "per_cast": 129011.19354838709
      },
      "980": {
       "name": "Agony",
@@ -2362,7 +2362,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 23
+     "n": 22
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -2412,14 +2412,14 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 4402961,
-      "casts": 23,
-      "per_cast": 191433.08695652173
+      "casts": 22,
+      "per_cast": 200134.5909090909
      },
      "447419": {
       "name": "Lava Burst",
       "amount": 3320910,
-      "casts": 23,
-      "per_cast": 144387.39130434784
+      "casts": 22,
+      "per_cast": 150950.45454545456
      },
      "188196": {
       "name": "Lightning Bolt",
@@ -3438,7 +3438,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 4
+     "n": 2
     },
     "15407": {
      "name": "Mind Flay",
@@ -3462,7 +3462,7 @@
     },
     "341263": {
      "name": "Shadowy Apparition",
-     "n": 43
+     "n": 33
     },
     "450983": {
      "name": "Void Blast",
@@ -3502,8 +3502,8 @@
      "147193": {
       "name": "Shadowy Apparition",
       "amount": 386046,
-      "casts": 43,
-      "per_cast": 8977.813953488372
+      "casts": 33,
+      "per_cast": 11698.363636363636
      }
     },
     "healing": {
@@ -3555,7 +3555,7 @@
    "cooldown_casts": {
     "10060": {
      "name": "Power Infusion",
-     "n": 4,
+     "n": 2,
      "cooldown_s": 120.0
     }
    }
@@ -3623,7 +3623,7 @@
     },
     "192081": {
      "name": "Ironfur",
-     "n": 32
+     "n": 31
     },
     "204066": {
      "name": "Lunar Beam",
@@ -3778,7 +3778,7 @@
    "cast_counts": {
     "1064": {
      "name": "Chain Heal",
-     "n": 24
+     "n": 23
     },
     "2645": {
      "name": "Ghost Wolf",
@@ -3874,8 +3874,8 @@
      "1064": {
       "name": "Chain Heal",
       "amount": 3476615,
-      "casts": 24,
-      "per_cast": 144858.95833333334
+      "casts": 23,
+      "per_cast": 151157.1739130435
      },
      "1267745": {
       "name": "Stormstream Totem",
@@ -4192,7 +4192,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 83
+     "n": 32
     },
     "1241413": {
      "name": "Hammer of Wrath",
@@ -4374,7 +4374,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 48
+     "n": 22
     }
    },
    "abilities": {

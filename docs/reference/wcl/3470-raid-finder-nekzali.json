@@ -486,7 +486,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 277
+     "n": 114
     },
     "1226019": {
      "name": "Reap",
@@ -1268,7 +1268,7 @@
     },
     "385061": {
      "name": "Odyn's Fury Off-Hand",
-     "n": 6
+     "n": 3
     },
     "385062": {
      "name": "Odyn's Fury",
@@ -1435,7 +1435,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 5
+     "n": 4
     }
    },
    "abilities": {
@@ -1686,7 +1686,7 @@
     },
     "370454": {
      "name": "Charged Blast",
-     "n": 146
+     "n": 84
     },
     "370553": {
      "name": "Tip the Scales",
@@ -2026,7 +2026,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 44
+     "n": 13
     },
     "454351": {
      "name": "Avenging Wrath",
@@ -2038,7 +2038,7 @@
     },
     "1236942": {
      "name": "Divine Hammer",
-     "n": 8
+     "n": 7
     },
     "1250580": {
      "name": "Seed of the Devouring Wild",
@@ -2352,7 +2352,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 51
+     "n": 17
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -2513,7 +2513,7 @@
     },
     "192081": {
      "name": "Ironfur",
-     "n": 46
+     "n": 42
     },
     "204066": {
      "name": "Lunar Beam",
@@ -2854,7 +2854,7 @@
     },
     "385061": {
      "name": "Odyn's Fury Off-Hand",
-     "n": 6
+     "n": 3
     },
     "385062": {
      "name": "Odyn's Fury",
@@ -3182,7 +3182,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 45
+     "n": 13
     },
     "454351": {
      "name": "Avenging Wrath",
@@ -3194,7 +3194,7 @@
     },
     "1236942": {
      "name": "Divine Hammer",
-     "n": 11
+     "n": 9
     }
    },
    "abilities": {
@@ -3214,8 +3214,8 @@
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 1132875,
-      "casts": 45,
-      "per_cast": 25175.0
+      "casts": 13,
+      "per_cast": 87144.23076923077
      },
      "427453": {
       "name": "Hammer of Light",
@@ -3486,7 +3486,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 4
+     "n": 2
     },
     "32379": {
      "name": "Shadow Word: Death",
@@ -3603,7 +3603,7 @@
    "cooldown_casts": {
     "10060": {
      "name": "Power Infusion",
-     "n": 4,
+     "n": 2,
      "cooldown_s": 120.0
     },
     "472433": {
@@ -3968,7 +3968,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 126
+     "n": 51
     }
    },
    "abilities": {

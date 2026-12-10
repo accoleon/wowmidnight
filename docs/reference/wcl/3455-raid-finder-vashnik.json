@@ -515,7 +515,7 @@
     },
     "282449": {
      "name": "Secret Technique",
-     "n": 26
+     "n": 14
     },
     "319175": {
      "name": "Black Powder",
@@ -549,8 +549,8 @@
      "280720": {
       "name": "Secret Technique",
       "amount": 10038482,
-      "casts": 39,
-      "per_cast": 257396.97435897434
+      "casts": 27,
+      "per_cast": 371795.6296296296
      },
      "319175": {
       "name": "Black Powder",
@@ -1348,7 +1348,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 25
+     "n": 23
     }
    },
    "abilities": {
@@ -1789,7 +1789,7 @@
     },
     "434144": {
      "name": "Infliction of Sorrow",
-     "n": 27
+     "n": 26
     }
    },
    "abilities": {
@@ -2651,7 +2651,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 4
+     "n": 2
     },
     "15286": {
      "name": "Vampiric Embrace",
@@ -2679,11 +2679,11 @@
     },
     "341263": {
      "name": "Shadowy Apparition",
-     "n": 109
+     "n": 69
     },
     "450983": {
      "name": "Void Blast",
-     "n": 17
+     "n": 16
     },
     "1227280": {
      "name": "Tentacle Slam",
@@ -2735,8 +2735,8 @@
      "147193": {
       "name": "Shadowy Apparition",
       "amount": 1042016,
-      "casts": 109,
-      "per_cast": 9559.779816513761
+      "casts": 69,
+      "per_cast": 15101.68115942029
      }
     },
     "healing": {
@@ -2807,7 +2807,7 @@
    "cooldown_casts": {
     "10060": {
      "name": "Power Infusion",
-     "n": 4,
+     "n": 2,
      "cooldown_s": 120.0
     },
     "15286": {
@@ -3640,7 +3640,7 @@
     },
     "185763": {
      "name": "Pistol Shot",
-     "n": 93
+     "n": 37
     },
     "193315": {
      "name": "Sinister Strike",
@@ -3656,7 +3656,7 @@
     },
     "452538": {
      "name": "Fatebound Coin (Tails)",
-     "n": 29
+     "n": 28
     },
     "1214909": {
      "name": "Roll the Bones",
@@ -3686,8 +3686,8 @@
      "185763": {
       "name": "Pistol Shot",
       "amount": 1138026,
-      "casts": 93,
-      "per_cast": 12236.838709677419
+      "casts": 37,
+      "per_cast": 30757.45945945946
      },
      "193315": {
       "name": "Sinister Strike",
@@ -4026,7 +4026,7 @@
     },
     "185763": {
      "name": "Pistol Shot",
-     "n": 86
+     "n": 66
     },
     "193315": {
      "name": "Sinister Strike",
@@ -4066,8 +4066,8 @@
      "185763": {
       "name": "Pistol Shot",
       "amount": 1143951,
-      "casts": 86,
-      "per_cast": 13301.755813953489
+      "casts": 66,
+      "per_cast": 17332.590909090908
      },
      "1": {
       "name": "Melee",
@@ -4201,7 +4201,7 @@
     },
     "204255": {
      "name": "Soul Fragment",
-     "n": 115
+     "n": 62
     },
     "204596": {
      "name": "Sigil of Flame",
@@ -4811,7 +4811,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 76
+     "n": 36
     },
     "1236648": {
      "name": "Lightfused Mana Potion",

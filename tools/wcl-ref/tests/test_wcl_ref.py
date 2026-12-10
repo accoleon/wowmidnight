@@ -70,8 +70,8 @@ def test_players_of(ref):
         DamageDone=dict(totalTime=100000, entries=[entry(2, "Bb", "Warrior-Arms", 20_000_000, 310), entry(1, "Aa", "Priest-Holy", 100_000)]),
         DamageTaken=dict(totalTime=100000, entries=[entry(3, "Cc", "Warrior-Protection", 3_000_000, 305)]),
         Casts=dict(totalTime=100000, entries=[]))
-    events = [dict(type="cast", sourceID=2, abilityGameID=500, timestamp=1), dict(type="cast", sourceID=2, abilityGameID=500, timestamp=2),
-              dict(type="cast", sourceID=2, abilityGameID=500, timestamp=2),   # the same cast logged again (on its target): once
+    events = [dict(type="cast", sourceID=2, abilityGameID=500, timestamp=1000), dict(type="cast", sourceID=2, abilityGameID=500, timestamp=61000),
+              dict(type="cast", sourceID=2, abilityGameID=500, timestamp=61017),   # the same cast logged again on its caster, 17 ms later: once
               dict(type="cast", sourceID=2, abilityGameID=501, timestamp=3), dict(type="begincast", sourceID=2, abilityGameID=500, timestamp=4),
               dict(type="cast", sourceID=9, abilityGameID=500, timestamp=5), dict(type="cast", sourceID=1, abilityGameID=777, timestamp=6)]
     d = dict(tables=tables, cast_events=events, actors=[dict(id=1), dict(id=2), dict(id=3)])
@@ -162,7 +162,7 @@ def test_players_carry_abilities_stats_and_received_buffs(ref):
                                                    e(2, "Ww", "Warrior-Arms", 9_000_000, [ab(7, "Slam", 300)], 95000)]),
         DamageTaken=dict(totalTime=100000, entries=[]), Casts=dict(totalTime=100000, entries=[]))
     stamp = iter(range(1000))
-    cast = lambda src, sid: dict(type="cast", sourceID=src, abilityGameID=sid, timestamp=next(stamp))
+    cast = lambda src, sid: dict(type="cast", sourceID=src, abilityGameID=sid, timestamp=1000 * next(stamp))
     events = [cast(1, 8) for _ in range(4)] + [cast(1, 9) for _ in range(3)] + [cast(1, 10060)]
     pi = [dict(timestamp=1000, type="applybuff", sourceID=1, targetID=2), dict(timestamp=1000, type="applybuff", sourceID=1, targetID=1),
           dict(timestamp=11000, type="removebuff", sourceID=1, targetID=2), dict(timestamp=11000, type="removebuff", sourceID=1, targetID=1),
@@ -458,7 +458,7 @@ def test_players_without_spec_counts_every_player(ref, tmp_path, monkeypatch):
     assert "Class-Spec" in str(r.exception)
 
 
-def test_summarize_counts_one_cast_per_source_and_timestamp(ref):
-    evs = [dict(type="cast", sourceID=1, targetID=2, timestamp=9700), dict(type="cast", sourceID=1, targetID=1, timestamp=9700),
-           dict(type="cast", sourceID=1, targetID=2, timestamp=160700), dict(type="cast", sourceID=1, targetID=1, timestamp=160700)]
+def test_summarize_counts_one_cast_per_source_and_ability_within_the_window(ref):
+    evs = [dict(type="cast", sourceID=1, targetID=2, timestamp=9700), dict(type="cast", sourceID=1, targetID=1, timestamp=9717),
+           dict(type="cast", sourceID=1, targetID=2, timestamp=160700), dict(type="cast", sourceID=1, targetID=1, timestamp=160717)]
     assert ref.summarize(evs, 0)["casts"] == 2

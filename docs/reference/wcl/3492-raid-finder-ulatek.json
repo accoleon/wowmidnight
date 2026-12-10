@@ -663,7 +663,7 @@
     },
     "282449": {
      "name": "Secret Technique",
-     "n": 36
+     "n": 23
     },
     "319175": {
      "name": "Black Powder",
@@ -697,8 +697,8 @@
      "280720": {
       "name": "Secret Technique",
       "amount": 16381837,
-      "casts": 54,
-      "per_cast": 303367.35185185185
+      "casts": 41,
+      "per_cast": 399557.0
      },
      "279043": {
       "name": "Shadow Blades",
@@ -884,7 +884,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 165
+     "n": 134
     },
     "427453": {
      "name": "Hammer of Light",
@@ -892,7 +892,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 82
+     "n": 23
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -900,7 +900,7 @@
     },
     "1236942": {
      "name": "Divine Hammer",
-     "n": 10
+     "n": 7
     },
     "1262857": {
      "name": "Potent Healing Potion",
@@ -930,14 +930,14 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 4215592,
-      "casts": 165,
-      "per_cast": 25549.042424242423
+      "casts": 134,
+      "per_cast": 31459.641791044774
      },
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 3928296,
-      "casts": 82,
-      "per_cast": 47906.04878048781
+      "casts": 23,
+      "per_cast": 170795.47826086957
      }
     },
     "healing": {
@@ -1045,7 +1045,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 50
+     "n": 48
     },
     "114050": {
      "name": "Ascendance",
@@ -1105,8 +1105,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 9109744,
-      "casts": 50,
-      "per_cast": 182194.88
+      "casts": 48,
+      "per_cast": 189786.33333333334
      },
      "117014": {
       "name": "Elemental Blast",
@@ -1117,8 +1117,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 4210524,
-      "casts": 50,
-      "per_cast": 84210.48
+      "casts": 48,
+      "per_cast": 87719.25
      },
      "188196": {
       "name": "Lightning Bolt",
@@ -1466,7 +1466,7 @@
     },
     "452538": {
      "name": "Fatebound Coin (Tails)",
-     "n": 46
+     "n": 37
     },
     "1247227": {
      "name": "Crimson Tempest",
@@ -2070,7 +2070,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 7
+     "n": 6
     }
    },
    "abilities": {
@@ -2248,7 +2248,7 @@
     },
     "192081": {
      "name": "Ironfur",
-     "n": 30
+     "n": 27
     },
     "204066": {
      "name": "Lunar Beam",
@@ -2475,7 +2475,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 24
+     "n": 23
     }
    },
    "abilities": {
@@ -2668,7 +2668,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 149
+     "n": 134
     }
    },
    "abilities": {
@@ -2700,8 +2700,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 1987330,
-      "casts": 149,
-      "per_cast": 13337.78523489933
+      "casts": 134,
+      "per_cast": 14830.820895522387
      }
     },
     "healing": {
@@ -3481,7 +3481,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 71
+     "n": 58
     },
     "1297761": {
      "name": "Voracious Heart of Ula'tek",
@@ -3511,8 +3511,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 1229523,
-      "casts": 71,
-      "per_cast": 17317.225352112677
+      "casts": 58,
+      "per_cast": 21198.672413793105
      },
      "24275": {
       "name": "Hammer of Wrath",
@@ -4146,7 +4146,7 @@
     },
     "204255": {
      "name": "Soul Fragment",
-     "n": 281
+     "n": 145
     },
     "204596": {
      "name": "Sigil of Flame",
@@ -4365,7 +4365,7 @@
     },
     "431398": {
      "name": "Empyrean Hammer",
-     "n": 30
+     "n": 6
     },
     "461867": {
      "name": "Sacrosanct Crusade",
@@ -4393,8 +4393,8 @@
      "431398": {
       "name": "Empyrean Hammer",
       "amount": 818422,
-      "casts": 30,
-      "per_cast": 27280.733333333334
+      "casts": 6,
+      "per_cast": 136403.66666666666
      },
      "427453": {
       "name": "Hammer of Light",
@@ -4501,7 +4501,7 @@
     },
     "596": {
      "name": "Prayer of Healing",
-     "n": 41
+     "n": 39
     },
     "1706": {
      "name": "Levitate",
@@ -4589,8 +4589,8 @@
      "596": {
       "name": "Prayer of Healing",
       "amount": 8259522,
-      "casts": 41,
-      "per_cast": 201451.75609756098
+      "casts": 39,
+      "per_cast": 211782.61538461538
      },
      "77489": {
       "name": "Echo of Light",
@@ -4738,7 +4738,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 229
+     "n": 89
     }
    },
    "abilities": {
@@ -4878,7 +4878,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 8
+     "n": 4
     },
     "14914": {
      "name": "Holy Fire",
@@ -4934,7 +4934,7 @@
     },
     "1262763": {
      "name": "Benediction",
-     "n": 55
+     "n": 54
     }
    },
    "abilities": {
@@ -5024,7 +5024,7 @@
     },
     "10060": {
      "name": "Power Infusion",
-     "n": 8,
+     "n": 4,
      "cooldown_s": 120.0
     },
     "19236": {
@@ -5136,7 +5136,7 @@
     },
     "415388": {
      "name": "Reclamation",
-     "n": 176
+     "n": 78
     }
    },
    "abilities": {
@@ -5342,7 +5342,7 @@
     },
     "1265991": {
      "name": "Twin Flame",
-     "n": 45
+     "n": 38
     }
    },
    "abilities": {
