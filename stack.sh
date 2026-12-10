@@ -36,7 +36,8 @@
 #                                     rebuilt anyway: `./dev-loop.sh --stack <name>` boots it again at
 #                                     the end of that build, and that boot is the real gate
 #                   --no-start        create the worktree, DB clone, configs and .env, but start no
-#                                     container (./stack.sh up <name> does that later)
+#                                     container (./stack.sh up <name> does that later, with the
+#                                     --with-client realm repoint and client account it skipped)
 #                   --allow-build-mismatch  `new` refuses when the client build the slice's core
 #                                     expects (newest build_info row in its sql/updates/auth) is not
 #                                     the build in data/BUILD - the worldserver would crash-loop on
@@ -389,6 +390,38 @@ slice_realmlist() { # slice_realmlist <name> - the realm the bnetserver advertis
          SELECT CONCAT(address, ':', port) FROM realmlist WHERE id=1;" 2>/dev/null)" || true
     [ "$row" = "127.0.0.1:8185" ] \
         || die "stack '$name': the auth realmlist is '${row:-unreadable}' after the repoint, expected 127.0.0.1:8185 - this slice's client would join whatever realm that names"
+}
+
+slice_client_setup() { # slice_client_setup <name> - the client half of a slice's first start
+    # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
+    # snapshot inherits the live stack's address - so it must be repointed at this stack's
+    # worldserver before any client logs in, and the bnetserver restarted to re-read it.
+    # `new` runs this when it starts the stack; `up` runs it for a client stack whose .env has no
+    # CLIENT_ACCOUNT_ID yet (one created with --no-start), so the line doubles as the done marker.
+    local name="$1" acct_id env; env="$(env_file "$name")"
+    slice_realmlist "$name"
+    compose "$name" restart bnetserver >/dev/null 2>&1 || true
+    # The game account the client logs in with (from login.txt): client.sh needs it to answer
+    # "is the client in the world" from characters.online, without knowing a character name.
+    acct_id="$(dbq "wow-$name-db" -N -B auth -e \
+        "SELECT a.id FROM account a JOIN battlenet_accounts b ON a.battlenet_account=b.id
+         WHERE LOWER(b.email)=LOWER('${CLIENT_ACCOUNT_NAME}') ORDER BY a.id LIMIT 1;" 2>/dev/null | tr -dc 0-9)"
+    sed -i '/^CLIENT_ACCOUNT_ID=/d' "$env"
+    printf 'CLIENT_ACCOUNT_ID=%s\n' "${acct_id:-0}" >> "$env"
+    if [ -z "$acct_id" ]; then
+        info "warning: no game account for ${CLIENT_ACCOUNT_NAME} in this slice's auth DB -"
+        info "         ./client.sh $name enter-world will fall back to the socket check"
+    fi
+    info "client account: ${CLIENT_ACCOUNT_NAME} (game account id ${acct_id:-unknown})"
+}
+
+# slice_client_pending <name> - a client stack whose client setup has not run yet.
+slice_client_pending() {
+    local env; env="$(env_file "$1")"
+    case "$(sed -n 's/^COMPOSE_PROFILES=//p' "$env" 2>/dev/null | tail -1)" in
+        *client*) ! grep -q '^CLIENT_ACCOUNT_ID=' "$env" ;;
+        *) return 1 ;;
+    esac
 }
 
 install_client_addons() { # install_client_addons <name> - the agent-facing test addons
@@ -931,25 +964,7 @@ EOF
     ensure_slice_guides "$name" || true
 
     if [ "$with_client" = 1 ]; then
-        # The realm the bnetserver hands the client is read from the slice's own auth DB, and the
-        # snapshot inherits the live stack's address - so it must be repointed at this stack's
-        # worldserver before any client logs in, and the bnetserver restarted to re-read it.
-        slice_realmlist "$name"
-        compose "$name" restart bnetserver >/dev/null 2>&1 || true
-        # The game account the client logs in with (from login.txt): client.sh needs it to answer
-        # "is the client in the world" from characters.online, without knowing a character name.
-        local acct_id
-        acct_id="$(dbq "wow-$name-db" -N -B auth -e \
-            "SELECT a.id FROM account a JOIN battlenet_accounts b ON a.battlenet_account=b.id
-             WHERE LOWER(b.email)=LOWER('${CLIENT_ACCOUNT_NAME}') ORDER BY a.id LIMIT 1;" 2>/dev/null | tr -dc 0-9)"
-        if [ -n "$acct_id" ]; then
-            printf 'CLIENT_ACCOUNT_ID=%s\n' "$acct_id" >> "$(env_file "$name")"
-        else
-            printf 'CLIENT_ACCOUNT_ID=0\n' >> "$(env_file "$name")"
-            info "warning: no game account for ${CLIENT_ACCOUNT_NAME} in this slice's auth DB -"
-            info "         ./client.sh $name enter-world will fall back to the socket check"
-        fi
-        info "client account: ${CLIENT_ACCOUNT_NAME} (game account id ${acct_id:-unknown})"
+        slice_client_setup "$name"
         info "client is up (nothing runs in it until ./client.sh $name launch)"
     fi
     # `--no-wait` skips only the worldserver gate: the DB gate above (wait_healthy) and the guide
@@ -1534,7 +1549,11 @@ compose_up_tolerant() {
     info "          does not - see docs/traps.md -> Client slice input and rendering)"
 }
 
-cmd_up()   { local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; wait_healthy "$n"; wait_world_ready "$n"; ensure_slice_rev "$n"; }
+cmd_up() {
+    local n="$1"; require_stack "$n"; seed_client_machine_id "$n"; compose_up_tolerant "$n"; wait_healthy "$n"
+    if slice_client_pending "$n"; then slice_client_setup "$n"; fi
+    wait_world_ready "$n"; ensure_slice_rev "$n"
+}
 cmd_down() { local n="$1"; require_stack "$n"; compose "$n" stop; }
 
 # rev <name> - the running worldserver's revision against the tree's HEAD (trap
