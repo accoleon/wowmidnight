@@ -113,6 +113,13 @@ Per database, over the whole scan set, recursively, only `*.sql`
   reading `information_schema` anywhere in the file, or creates one without `IF NOT
   EXISTS`. The slice guide import gives a slice live's guide tables and columns before the
   slice's first boot, so that file then fails the boot (duplicate column / table exists).
+  `reapply-reverts`: a non-archived `drift` file whose `DELETE FROM <table> WHERE <col>
+  BETWEEN a AND b` / `IN (…)` / `= n` removes a key range that a later-sorted, applied
+  tree or local file also names (a `DELETE` or `UPDATE` WHERE literal or overlapping `BETWEEN`,
+  or the first value of an `INSERT`/`REPLACE` tuple, on the same table). The updater
+  re-applies the changed file alone, so the later file's rows are undone; leave the file as
+  applied and put the change in a new migration (`wow-sql-migration next`). A drifted file with
+  no range `DELETE`, a later file outside the range, and archived drift are not blocked.
 * **warnings** — `drift`: an applied row whose file is present but whose recorded
   hash differs from `sha1(file)` (the updater re-applies a changed file next boot);
   `orphan`: an applied row whose file is gone from every stream;
@@ -126,7 +133,7 @@ Default database set: the known databases (`world`, `characters`, `auth`,
 `hotfixes`) that have at least one scanned stream directory present.
 
 Human output: one `files= applied= pending= newest=` line per db, one line per
-finding (`BLOCKER duplicate|stale|unguarded-guide-ddl`, `WARNING drift|orphan|rename-collision`),
+finding (`BLOCKER duplicate|stale|unguarded-guide-ddl|reapply-reverts`, `WARNING drift|orphan|rename-collision`),
 then `verdict: ok|blocked`.
 
 `--json` schema (the guard reads this; it is frozen):
@@ -141,6 +148,7 @@ then `verdict: ok|blocked`.
          "archivedDrift":[{"name":"…","recorded":"…","actual":"…","stream":"archived"}],
          "orphans":["…"],
          "renameCollisions":[{"name":"…","appliedName":"…"}],
+         "reapplyReverts":[{"name":"…","later":"…","table":"creature"}],
          "unguardedGuideDdl":[{"name":"…","tables":["bot_guide_step"]}],
          "error":null}],
  "blockers":["…"],"warnings":["…"]}

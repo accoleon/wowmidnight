@@ -1461,6 +1461,7 @@ export async function promotionSnapshot(runner, cfg = runner.cfg) {
       archivedDrift: s.archivedDrift ?? [],
       orphans: s.orphans ?? [],
       renameCollisions: s.renameCollisions ?? [],
+      reapplyReverts: s.reapplyReverts ?? [],
     }));
   } catch (err) {
     const detail = (sqlRun.err || "").split("\n").filter(Boolean).pop();
