@@ -24,10 +24,14 @@ when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self
 when knows(108271) and self_level >= 42 and ready(108271) and in_combat and self_hp_pct <= 35 -> cast 108271 self
 # Item 1033: Spirit Link Totem when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
 when knows(98008) and ready(98008) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 98008
-# A raid cooldown on the raid's damage taken: five or more members at 70 percent or less in a raid of ten or more
+# A raid cooldown on the raid's damage taken: an encounter's raid damage event (raid_cooldown_window, the boss
+# timeline's window after the event), or five or more members at 70 percent or less in a raid of ten or more
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
-when knows(108280) and ready(108280) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 108280
-when knows(98008) and ready(98008) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 98008
+when knows(108280) and ready(108280) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 108280
+when knows(98008) and ready(98008) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 98008
+# The healer's dispel (Purify Spirit) on a party member carrying a debuff it removes; an encounter's carried aura waits
+# for its drop spot (BotEncounter::DispelHeld).
+when knows(77130) and ready(77130) and in_combat and dispel_magic_curse -> cast 77130 dispel_magic_curse
 # Item 1033: pre-Riptide: the first member with enemy damage worth 15 percent of its health landing within Bot.Heal.LeadMs (item 995, from Discipline's Power Word: Shield row).
 when knows(61295) and ready(61295) -> cast 61295 first(party_members, incoming_pct(lead_absorb) >= 15 and not has_aura(61295))
 # Item 1033: top off with Healing Surge the member projected below 60 percent (item 1125: was 50).

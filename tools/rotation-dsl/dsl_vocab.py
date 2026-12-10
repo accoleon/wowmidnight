@@ -260,6 +260,7 @@ GATES.update({
     "group_cooldown_claimed":      ("bool", 0),   # a group cooldown stands for this window, or a party healer still has the first call
     "deadly_count":                ("int",  0),   # party members projected deadly within the horizon
     "group_cooldown_members":      ("int",  0),   # Bot.Timeline.GroupCooldownMembers (99 with the key off)
+    "raid_cooldown_window":        ("bool", 0),   # an encounter raid damage event's window (BotEncounter::RaidCooldownWindow)
     "deadly":                      ("bool", 0),
     "deadly_by_ability":           ("bool", 0),
     "external_claimed":            ("bool", 0),

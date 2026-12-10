@@ -27,9 +27,13 @@ when knows(102342) and ready(102342) -> cast 102342 first(party_members, deadly 
 when knows(102342) and ready(102342) and in_combat and target_projected_hp_pct <= 50 -> cast 102342 party_member
 # Item 1033: Tranquility when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
 when knows(740) and ready(740) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 740
-# A raid cooldown on the raid's damage taken: five or more members at 70 percent or less in a raid of ten or more
+# A raid cooldown on the raid's damage taken: an encounter's raid damage event (raid_cooldown_window, the boss
+# timeline's window after the event), or five or more members at 70 percent or less in a raid of ten or more
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
-when knows(740) and ready(740) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 740
+when knows(740) and ready(740) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 740
+# The healer's dispel (Nature's Cure) on a party member carrying a debuff it removes; an encounter's carried aura waits
+# for its drop spot (BotEncounter::DispelHeld).
+when knows(88423) and ready(88423) and in_combat and dispel_target -> cast 88423 dispel_target
 # Item 1130: Swiftmend first on a member projected at or below 45 percent (instant, the largest single heal at level 22).
 when knows(18562) and ready(18562) and target_projected_hp_pct <= 45 -> cast 18562 party_member
 # With Lifetreading 1217941 (it replaces the Efflorescence button) Efflorescence grows beneath the Lifebloom target, so

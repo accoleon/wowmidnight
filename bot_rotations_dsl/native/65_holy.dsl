@@ -29,9 +29,13 @@ when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pc
 when knows(6940) and ready(6940) -> cast 6940 first(party_members, deadly and deadly_by_ability and not is_self)
 # Item 1033: Aura Mastery when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim); healers have the first call.
 when knows(31821) and ready(31821) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 31821
-# A raid cooldown on the raid's damage taken: five or more members at 70 percent or less in a raid of ten or more
+# A raid cooldown on the raid's damage taken: an encounter's raid damage event (raid_cooldown_window, the boss
+# timeline's window after the event), or five or more members at 70 percent or less in a raid of ten or more
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
-when knows(31821) and ready(31821) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 31821
+when knows(31821) and ready(31821) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 31821
+# The healer's dispel (Cleanse) on a party member carrying a debuff it removes; an encounter's carried aura waits
+# for its drop spot (BotEncounter::DispelHeld).
+when knows(4987) and ready(4987) and in_combat and dispel_magic_disease_poison -> cast 4987 dispel_magic_disease_poison
 # step 1b: 6940 Blessing of Sacrifice
 # Item 766: on the tank (the blessing cannot be cast on the paladin itself), when the tank's health
 # 2.5 s ahead is at or below 30 percent and the paladin is above 80 percent.

@@ -35,10 +35,14 @@ when knows(357170) and ready(357170) and group_tank and group_tank_hp > 0 and ta
 # Item 1033: Rewind / Zephyr when Bot.Timeline.GroupCooldownMembers members are projected deadly, one per window (party claim).
 when knows(363534) and ready(363534) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 363534
 when knows(374227) and ready(374227) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 374227
-# A raid cooldown on the raid's damage taken: five or more members at 70 percent or less in a raid of ten or more
+# A raid cooldown on the raid's damage taken: an encounter's raid damage event (raid_cooldown_window, the boss
+# timeline's window after the event), or five or more members at 70 percent or less in a raid of ten or more
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
-when knows(359816) and ready(359816) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast_at 359816 at lowest_friend
-when knows(363534) and ready(363534) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 363534
+when knows(359816) and ready(359816) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast_at 359816 at lowest_friend
+when knows(363534) and ready(363534) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 363534
+# The healer's dispel (Naturalize) on a party member carrying a debuff it removes; an encounter's carried aura waits
+# for its drop spot (BotEncounter::DispelHeld).
+when knows(360823) and ready(360823) and in_combat and dispel_magic_poison -> cast 360823 dispel_magic_poison
 # Rewind: 3+ members at <= 30 percent.
 when knows(363534) and ready(363534) and count(party_members, hp_pct <= 30) >= 3 -> cast 363534
 

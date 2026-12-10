@@ -54,10 +54,14 @@ when knows(115310) and ready(115310) and deadly_count >= group_cooldown_members 
 # Item 1188: Restoral 388615 (the Revival choice node: "Heals all party and raid members within 40 yds" and clears Poison and Disease)
 # is the group cooldown when the build takes it: on the same deadly projection as Revival, else with 3 members at or below 60 percent.
 when knows(388615) and ready(388615) and deadly_count >= group_cooldown_members and not group_cooldown_claimed -> cast 388615
-# A raid cooldown on the raid's damage taken: five or more members at 70 percent or less in a raid of ten or more
+# A raid cooldown on the raid's damage taken: an encounter's raid damage event (raid_cooldown_window, the boss
+# timeline's window after the event), or five or more members at 70 percent or less in a raid of ten or more
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
-when knows(115310) and ready(115310) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 115310
-when knows(388615) and ready(388615) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 70) >= 5 and not group_cooldown_claimed -> cast 388615
+when knows(115310) and ready(115310) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 115310
+when knows(388615) and ready(388615) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 388615
+# The healer's dispel (Detox) on a party member carrying a debuff it removes; an encounter's carried aura waits
+# for its drop spot (BotEncounter::DispelHeld).
+when knows(115450) and ready(115450) and in_combat and dispel_magic_disease_poison -> cast 115450 dispel_magic_disease_poison
 when knows(388615) and ready(388615) and in_combat and count(party_members, hp_pct <= 60) >= 3 -> cast 388615
 # Item 1188: Invoke Chi-Ji 325197 (2 min, 25 s): the fistweaving healing cooldown - its gusts come from Blackout Kick, Rising Sun Kick and
 # Spinning Crane Kick, so it is cast in combat with an enemy to kick once Ancient Teachings puts the monk in melee and a member is at or
