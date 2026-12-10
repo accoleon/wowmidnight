@@ -309,7 +309,7 @@ class Cooldowns:
     answers 0 and caches nothing. `open_table(name)` and `build` are replaceable for a test."""
 
     def __init__(self, cache=None, open_table=None, build=None, error=WclError, lenient=False):
-        self.error, self.lenient, self._open, self._tables = error, lenient, open_table, None
+        self.error, self.lenient, self._open, self._tables, self._triggers = error, lenient, open_table, None, None
         self.path = Path(cache) / "spell-cooldowns.json" if cache else None
         self.cache, self.dirty = {}, False
         if self.path:
@@ -327,9 +327,11 @@ class Cooldowns:
                 pass
 
     @classmethod
-    def from_tables(cls, cd, names):
-        """A lookup over ready tables: {spell id: cooldown ms of its own row} and {spell id: name}."""
+    def from_tables(cls, cd, names, triggers=None):
+        """A lookup over ready tables: {spell id: cooldown ms of its own row}, {spell id: name} and {triggered spell id:
+        ids of the spells whose SpellEffect triggers it}."""
         c = cls()
+        c._triggers = {k: set(v) for k, v in (triggers or {}).items()}
         by_name = {}
         for sid, ms in cd.items():
             if sid in names:
@@ -363,6 +365,34 @@ class Cooldowns:
     @property
     def names(self):
         return self.tables()[1]
+
+    def own(self, sid):
+        """True when the spell has a cooldown row of its own (DifficultyID 0), or when DB2 cannot be read (a lenient lookup
+        then cannot tell). A spell without one takes its cooldown from the spells of its name (`ms`), which is how a spell
+        a player's cast triggers looks like a cooldown."""
+        try:
+            return sid in self.tables()[0]
+        except Exception:
+            if not self.lenient:
+                raise
+            return True
+
+    def triggered_by(self, sid):
+        """The ids of the spells whose SpellEffect triggers this spell (an EffectTriggerSpell naming it), the parents Warcraft
+        Logs folds a triggered spell's cast into; empty when DB2 cannot be read (lenient)."""
+        if self._triggers is None:
+            try:
+                self.tables()
+                found = {}
+                for r in self._open("SpellEffect").records:
+                    if r["EffectTriggerSpell"] and r.parent_id != r["EffectTriggerSpell"]:
+                        found.setdefault(r["EffectTriggerSpell"], set()).add(r.parent_id)
+            except Exception:
+                if not self.lenient:
+                    raise
+                found = {}
+            self._triggers = found
+        return self._triggers.get(sid, set())
 
     def ms(self, sid):
         if sid not in self.cache:

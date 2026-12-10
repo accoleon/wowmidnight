@@ -280,6 +280,19 @@ def ratio(a, b):
     return None if a is None or not b else a / b
 
 
+def real_casts(cds, counts, own_row):
+    """The casts a player made itself out of {spell id: casts}: a spell whose SpellEffect another counted spell triggers is
+    that spell's effect, not a cast of its own (Warcraft Logs reports the parent); with `own_row` a spell without a cooldown
+    row of its own is dropped too (our events log a triggered spell as a cast; the reference file holds only real ones)."""
+    return {sid: n for sid, n in counts.items()
+            if not (own_row and not cds.own(sid)) and not any(q != sid and q in counts for q in cds.triggered_by(sid))}
+
+
+def per_minute(n, players, seconds):
+    """Casts per player per minute of the fight; None without a duration or players."""
+    return n / players / (seconds / 60) if players and seconds else None
+
+
 def dist2(a, b):
     if a is None or b is None or a["map"] != b["map"] or a["x"] is None or b["x"] is None:
         return None
@@ -1408,6 +1421,17 @@ def ref_flag(ours, refv):
     return "low" if r < REF_LOW else "high" if r > REF_HIGH else "ok"
 
 
+def cooldown_flag(ours_pm, ref_pm):
+    """high when a cooldown's casts per minute exceed the reference's by more than REF_HIGH (or ours cast it and the
+    reference never did); low under REF_LOW. A high one is the review."""
+    if not ours_pm:
+        return ""
+    if not ref_pm:
+        return "high"
+    r = ours_pm / ref_pm
+    return "high" if r > REF_HIGH else "low" if r < REF_LOW else ""
+
+
 def review_flag(key, r):
     """(flag, review) of a rate ratio (ours over the reference): flag high above REF_HIGH, low under REF_LOW; review when ours
     is the better side of it: more damage or healing done, less damage taken."""
@@ -1566,15 +1590,24 @@ def per_player_ref(db, rep, ref, names, cds):
     got = {sp: dict(ours={}, ref={}, ref_names={}) for sp in all_specs}
     cast_spec = {r["guid"]: spec_name(r["spec"], r["class"]) for r in
                  db.q("SELECT guid, spec, class FROM encounter_player WHERE encounter = ?", (eid,))}
+    cast_by = {}
     for r in db.q("SELECT guid, spell, hits FROM encounter_spell WHERE encounter = ? AND kind = 'cast' AND source_entry = 0",
                   (eid,)):
-        if r["guid"] in cast_spec and cds.ms(r["spell"]) >= COOLDOWN_MS:
-            c = got[cast_spec[r["guid"]]]["ours"]
+        if r["guid"] in cast_spec:
+            c = cast_by.setdefault(r["guid"], {})
             c[r["spell"]] = c.get(r["spell"], 0) + r["hits"]
+    for guid, counts in cast_by.items():
+        c = got[cast_spec[guid]]["ours"]
+        for sid, n in real_casts(cds, counts, True).items():
+            if cds.ms(sid) >= COOLDOWN_MS:
+                c[sid] = c.get(sid, 0) + n
+    ref_s = ref.get("table_duration_s") or ref["duration_s"]
     for p in ref["players"]:
+        kept = real_casts(cds, {int(sid): c["n"] for sid, c in (p.get("cooldown_casts") or {}).items()}, False)
         for sid, c in (p.get("cooldown_casts") or {}).items():
             g = got[p["spec"]]
-            g["ref"][int(sid)] = g["ref"].get(int(sid), 0) + c["n"]
+            if int(sid) in kept:
+                g["ref"][int(sid)] = g["ref"].get(int(sid), 0) + c["n"]
             g["ref_names"][int(sid)] = c["name"]
 
     def listing(counts, name):
@@ -1589,12 +1622,25 @@ def per_player_ref(db, rep, ref, names, cds):
     cooldowns = []
     for sp in all_specs:
         g = got[sp]
+        n_ours, n_ref = sum(p["spec"] == sp for p in ours), sum(p["spec"] == sp for p in theirs)
         o, t = listing(g["ours"], names.lookup), listing(g["ref"], g["ref_names"].get)
-        cooldowns.append(dict(spec=sp, n=sum(p["spec"] == sp for p in ours), ref_n=sum(p["spec"] == sp for p in theirs),
-                              ours=o, ref=t, ours_txt=", ".join(f"{c['name']} {c['n']}" for c in o) or "-",
-                              ref_txt=", ".join(f"{c['name']} {c['n']}" for c in t) or "-"))
+        for c in o:
+            c["per_min"] = per_minute(c["n"], n_ours, dur)
+        for c in t:
+            c["per_min"] = per_minute(c["n"], n_ref, ref_s)
+        ref_pm = {c["name"]: c["per_min"] for c in t}
+        for c in o:
+            c["ref_per_min"] = ref_pm.get(c["name"])
+            c["vs_ref"] = ratio(c["per_min"], c["ref_per_min"])
+            c["flag"] = cooldown_flag(c["per_min"], c["ref_per_min"])
+        cooldowns.append(dict(
+            spec=sp, n=n_ours, ref_n=n_ref, ours=o, ref=t,
+            ours_txt=", ".join(f"{c['name']} {c['n']} ({fnum(c['per_min'], 2)}/min)" for c in o) or "-",
+            ref_txt=", ".join(f"{c['name']} {c['n']} ({fnum(c['per_min'], 2)}/min)" for c in t) or "-",
+            vs_txt=", ".join(f"{c['name']} {fnum(c['vs_ref'], 2)}{' high (review)' if c['flag'] == 'high' else ''}"
+                             for c in o if c["vs_ref"] is not None or c["flag"]) or "-"))
     return dict(
-        ours_s=dur, ref_s=ref.get("table_duration_s") or ref["duration_s"], raid=raid, roles=roles, specs=spec_rows,
+        ours_s=dur, ref_s=ref_s, raid=raid, roles=roles, specs=spec_rows,
         cooldowns=cooldowns,
         item_level=dict(ours=median([p["ilvl"] for p in ours if p["ilvl"]]), ref=median([p["ilvl"] for p in theirs if p["ilvl"]])))
 
@@ -1746,7 +1792,7 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
         b["n"] += a["applications"]
         b["uptime_ms"] = max(b["uptime_ms"], a["uptime_ms"]) if b["sources"] else a["uptime_ms"]
         b["sources"].add(a["source_name"] or "?")
-    ours, raid_casts = {}, {}
+    ours, raid_casts, cast_by = {}, {}, {}
     spec_of = {p["guid"]: spec_name(p["spec"], p["class"]) for p in players}
     for r in rows:
         nm = names.lookup(r["spell"])
@@ -1760,11 +1806,16 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
             c["specs"][sp] = c["specs"].get(sp, 0) + r["hits"]
             for d in (o["damage"], o["healing"]):
                 d.setdefault(nm, dict(casts=0, amount=0))["casts"] += r["hits"]
-            if cds.ms(r["spell"]) >= COOLDOWN_MS:
-                o["cooldowns"][nm] = o["cooldowns"].get(nm, 0) + r["hits"]
+            cast_by.setdefault(r["guid"], {}).setdefault(r["spell"], 0)
+            cast_by[r["guid"]][r["spell"]] += r["hits"]
         elif r["kind"] in ("damage", "heal", "absorb"):
             d = o["damage"] if r["kind"] == "damage" else o["healing"]
             d.setdefault(nm, dict(casts=0, amount=0))["amount"] += damage_value(r) if r["kind"] == "damage" else r["amount"]
+    for guid, counts in cast_by.items():
+        for sid, n in real_casts(cds, counts, True).items():
+            if cds.ms(sid) >= COOLDOWN_MS:
+                nm = names.lookup(sid)
+                ours[guid]["cooldowns"][nm] = ours[guid]["cooldowns"].get(nm, 0) + n
     stats = our_stats(db, {p["guid"] for p in players}, eid)
     taken_by = {}
     for r in rows:
@@ -1793,9 +1844,14 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
         ab = [r for r in ab if r["amount"] or r["ref_amount"]]
         ab.sort(key=lambda r: (-r["share"], -r["amount"], r["kind"], r["ability"]))
         cd_ref = {}
-        for c in (rp.get("cooldown_casts") or {}).values():
-            cd_ref[c["name"]] = cd_ref.get(c["name"], 0) + c["n"]
+        rp_cd = rp.get("cooldown_casts") or {}
+        kept = real_casts(cds, {int(sid): c["n"] for sid, c in rp_cd.items()}, False)
+        for sid, c in rp_cd.items():
+            if int(sid) in kept:
+                cd_ref[c["name"]] = cd_ref.get(c["name"], 0) + c["n"]
+        ref_s = ref.get("table_duration_s") or ref["duration_s"]
         cooldowns = [dict(ability=n, n=o["cooldowns"].get(n, 0), ref_n=cd_ref.get(n, 0),
+                          per_min=per_minute(o["cooldowns"].get(n, 0), 1, dur), ref_per_min=per_minute(cd_ref.get(n, 0), 1, ref_s),
                           flag="missing" if cd_ref.get(n, 0) >= 1 and not o["cooldowns"].get(n, 0) else "")
                      for n in sorted(set(o["cooldowns"]) | set(cd_ref), key=lambda n: (-cd_ref.get(n, 0), n))]
         buffs = []
@@ -1839,9 +1895,11 @@ def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
                 gaps.append(review_gap(what, p["name"], label, pair["spec"], key, f"{o:.1f} k/s", f"{rv:.1f} k/s",
                                        abs(o - rv), o / rv))
         for c in cooldowns:
-            if c["n"] > c["ref_n"] + 1:
-                gaps.append(review_gap("cooldown high", p["name"], label, pair["spec"], c["ability"], f"{c['n']} casts",
-                                       f"{c['ref_n']} casts", None, c["n"] / c["ref_n"] if c["ref_n"] else None))
+            if c["n"] >= 2 and cooldown_flag(c["per_min"], c["ref_per_min"]) == "high":
+                gaps.append(review_gap("cooldown high", p["name"], label, pair["spec"], c["ability"],
+                                       f"{c['n']} casts, {fnum(c['per_min'], 2)}/min",
+                                       f"{c['ref_n']} casts, {fnum(c['ref_per_min'], 2)}/min", None,
+                                       ratio(c["per_min"], c["ref_per_min"])))
         for r in ab:
             if r["flag"].startswith("per-cast") and dur and not (
                     r["share"] >= PAIR_MIN_SHARE and r["per_cast_vs"] is not None and r["per_cast_vs"] > REF_HIGH):
@@ -1893,7 +1951,8 @@ def print_pairs(pp):
             print("  no abilities")
         if p["cooldowns"]:
             print("  cooldown casts (ours / reference): " + ", ".join(
-                f"{c['ability']} {c['n']}/{c['ref_n']}{' MISSING' if c['flag'] else ''}" for c in p["cooldowns"]))
+                f"{c['ability']} {c['n']}/{c['ref_n']} ({fnum(c['per_min'], 2)}/{fnum(c['ref_per_min'], 2)} per min)"
+                f"{' MISSING' if c['flag'] else ''}" for c in p["cooldowns"]))
         for b in p["buffs"]:
             ours = (f"ours {b['ours_n']}x, {b['ours_uptime_s']:.0f} s from {', '.join(b['ours_from']) or '-'}"
                     if b.get("ours_n") is not None else f"our raid cast it {b['ours_raid_casts']}x")
@@ -2028,8 +2087,11 @@ def print_players(pl):
     table([("role", "role")] + cols + [("flags", "marks")], pl["roles"])
     print("\nPer spec: players and median k/s per player")
     table([("spec", "spec"), ("role", "role")] + cols, pl["specs"])
-    print("\nCooldowns used per spec: casts of spells with a DB2 cooldown of 60 s or more, summed over the spec's players")
-    table([("spec", "spec"), ("n", "n"), ("ref_n", "ref_n"), ("ours", "ours_txt"), ("reference", "ref_txt")], pl["cooldowns"])
+    print("\nCooldowns used per spec: casts of spells with a DB2 cooldown of 60 s or more, summed over the spec's players; "
+          f"/min = casts per player per minute of the fight (ours {pl['ours_s']:.0f} s, the reference {pl['ref_s']:.0f} s); "
+          "a spell another cast triggers is not a cast")
+    table([("spec", "spec"), ("n", "n"), ("ref_n", "ref_n"), ("ours", "ours_txt"), ("reference", "ref_txt"),
+           ("ratio per minute", "vs_txt")], pl["cooldowns"])
 
 
 def print_ref(r):
