@@ -1059,3 +1059,100 @@ def test_compare_refuses_what_it_cannot_compare(enc_db, env):
     assert "needs two or more" in erun(enc_db, env, "encounter", "1", "--compare", rc=2).stderr
     assert "not ID or SLICE:ID" in erun(enc_db, env, "encounter", "1,x", "--compare", rc=2).stderr
     assert "need --compare" in erun(enc_db, env, "encounter", "1,2", rc=2).stderr
+
+
+# ---------------------------------------------------------------- --ref review: ours better than the reference beyond the band
+
+def test_review_raid_role_and_taken_rows(ref_db, ref_players_env):
+    r = ref_report_of(ref_db, ref_players_env)
+    raid = {x["metric"]: x for x in r["players"]["raid"]}
+    # DPS 11 / 22.5 is low and worse, HPS 5 / 4.1 inside the band, DTPS 6.4 / 12 = 0.53 is under 0.75 and better
+    assert (raid["DPS"]["flag"], raid["DPS"]["review"]) == ("low", False)
+    assert (raid["HPS"]["flag"], raid["HPS"]["review"]) == ("", False)
+    assert (raid["DTPS"]["flag"], raid["DTPS"]["review"], raid["DTPS"]["mark"]) == ("low", True, "low (review)")
+    roles = {x["role"]: x for x in r["players"]["roles"]}
+    # healer damage 1.0 against 0.5 is high and better; the dps role's damage taken is over the band but worse
+    assert roles["healer"]["review"] == ["dps", "dtps"] and "dps high (review)" in roles["healer"]["marks"]  # dtps 0.6 against 2.0
+    assert roles["dps"]["review"] == [] and "dtps high" in roles["dps"]["marks"] and "(review)" not in roles["dps"]["marks"]
+    # damage taken by ability: Venom Spit 1.4 against 5.0 is low (review), Bite 4.0 against 1.0 high (not review)
+    taken = {x["ability"]: x for x in r["damage_taken"]}
+    assert (taken["Venom Spit"]["flag"], taken["Venom Spit"]["review"]) == ("low", True)
+    assert (taken["Bite"]["flag"], taken["Bite"]["review"]) == ("high", False)
+    assert r["damage_taken_total"]["review"] is True          # 6.4 against 8.7 k/s = 0.74
+    review = r["review"]
+    assert {(x["scope"], x["what"], x["ability"]) for x in review} >= {
+        ("raid", "damage taken low", "total"), ("ability", "damage taken low", "Venom Spit"), ("raid", "DTPS", "DTPS"),
+        ("role", "dps", "healer")}
+    assert all(x["ability"] != "Bite" for x in review)
+    assert all(x["check"] for x in review)
+
+
+def test_review_text_marks_and_footer(ref_db, ref_players_env):
+    env, ref = ref_players_env
+    out = erun(ref_db, env, "encounter", "1", "--ref", ref).stdout
+    n = len(ref_report_of(ref_db, ref_players_env)["review"])
+    assert "(review: missing or weak mechanic, or positioning)" in out
+    assert "low (review)" in out and "dps high (review)" in out
+    assert [l[:len(f"review: {n} items whe")] for l in out.splitlines() if l.startswith("review: ")] == [f"review: {n} items whe"]
+
+
+def review_pair_ref(tmp_path, ref_env):
+    """A reference player whose Stormstrike is 600000 over 20 casts (30000 per cast; ours 50000), Lightning Bolt 3 casts (ours 9),
+    damage 6 k/s (ours 10), taking 20 k/s (ours 5.8) and no cooldowns (ours Bloodlust twice)."""
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    doc = json.loads(ref.read_text())
+    pl = doc["players"][0]
+    pl["abilities"]["damage"] = {"100": dict(name="Stormstrike", amount=600_000, casts=20, per_cast=30000.0),
+                                 "17": dict(name="Lightning Bolt", amount=30_000, casts=3, per_cast=10000.0)}
+    pl["damage_done"] = dict(amount=1_200_000, per_s=6000.0)
+    pl["damage_taken"] = dict(amount=4_000_000, per_s=20_000.0)
+    pl["cooldown_casts"] = {}
+    pl["buffs_received"] = {}
+    ref.write_text(json.dumps(doc))
+    return env, ref, stage
+
+
+def test_review_gap_kinds_ranked_with_the_rest(ref_db, ref_env, tmp_path):
+    env, ref, stage = review_pair_ref(tmp_path, ref_env)
+    db = pair_db(ref_db, tmp_path)
+    pp = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
+    got = {(g["what"], g["ability"]): g for g in pp["pairs"]["gaps"] if g["kind"] == "review"}
+    assert set(got) == {("per-cast high", "Stormstrike"), ("casts high", "Lightning Bolt"), ("dps high", "dps"),
+                        ("damage taken low", "dtps"), ("cooldown high", "Bloodlust")}
+    ss = got[("per-cast high", "Stormstrike")]
+    assert abs(ss["ratio"] - 50000 / 30000) < 1e-9 and abs(ss["impact_ks"] - 20000 * 20 / 100 / 1000) < 1e-9
+    assert ss["note"] == "per-cast high: check the spell's numbers (wowdb2 spell ID) and modifiers"
+    assert got[("damage taken low", "dtps")]["note"] == \
+        "damage taken low: check positioning and the boss mechanics that should hit this player"
+    assert abs(got[("damage taken low", "dtps")]["impact_ks"] - (20.0 - 5.8)) < 1e-9
+    assert abs(got[("dps high", "dps")]["impact_ks"] - 4.0) < 1e-9
+    assert got[("casts high", "Lightning Bolt")]["ours"] == "9 casts" and got[("cooldown high", "Bloodlust")]["impact_ks"] is None
+    # the old per-cast row of the same ability is not repeated for a review entry
+    assert not [g for g in pp["pairs"]["gaps"] if g["kind"] == "per-cast"]
+    ks = [g["impact_ks"] for g in pp["pairs"]["gaps"]]
+    assert ks == sorted(ks, key=lambda v: -(v or 0)) and [g["rank"] for g in pp["pairs"]["gaps"]] == list(range(1, len(ks) + 1))
+    assert {x["what"] for x in pp["review"] if x["scope"] == "bot"} == {w for w, _ in got}
+
+
+def test_review_not_raised_inside_the_band(ref_db, ref_env, tmp_path):
+    # ours 10 k/s damage against 8 (1.25), per cast 50000 against 40000 (1.25), 9 casts against 8, taken 5.8 against 7 (0.83),
+    # Bloodlust 2 against 1 (the reference + 1)
+    env, ref, stage = review_pair_ref(tmp_path, ref_env)
+    doc = json.loads(ref.read_text())
+    pl = doc["players"][0]
+    pl["abilities"]["damage"] = {"100": dict(name="Stormstrike", amount=800_000, casts=20, per_cast=40000.0),
+                                 "17": dict(name="Lightning Bolt", amount=30_000, casts=8, per_cast=3750.0)}
+    pl["damage_done"] = dict(amount=1_600_000, per_s=8000.0)
+    pl["damage_taken"] = dict(amount=1_400_000, per_s=7000.0)
+    pl["cooldown_casts"] = {"2825": dict(name="Bloodlust", n=1, cooldown_s=300.0)}
+    ref.write_text(json.dumps(doc))
+    pp = json.loads(erun(pair_db(ref_db, tmp_path), env, "encounter", "1", "--json", "--ref", str(ref), "--players",
+                         "--stage", str(stage)).stdout)["ref"]
+    assert [g for g in pp["pairs"]["gaps"] if g["kind"] == "review"] == []
+    assert [x for x in pp["review"] if x["scope"] == "bot"] == []
+
+
+def test_review_gap_text(ref_db, ref_env, tmp_path):
+    env, ref, stage = review_pair_ref(tmp_path, ref_env)
+    out = erun(pair_db(ref_db, tmp_path), env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "5 of them review" in out and "review: per-cast high" in out and "review: damage taken low" in out
