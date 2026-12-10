@@ -83,11 +83,10 @@ failed-landing lines.
    real character or bot can be in, or a test started from another run's leftover state, is a staging defect,
    not a code result); the cited lines exist in the slice's raw logs; the result moves the item's Done-when, checked against something the change did not
    compute (a DB2 row, the saved zone, the source addon's answer, the previous run's baseline).
-   A run that fights a boss is checked against its encounter report (`telemetry <slice> encounter <id>
-   --wcl`): the kill time and each spec's rate against the Warcraft Logs median.
-   A run that fights a boss is also checked against the Warcraft Logs median damage taken by ability: each ability
-   over 5 k/s on retail within 0.75-1.33 of its median, avoidable damage at or below it; a missing or weaker
-   mechanic fails the acceptance.
+   A run that fights a boss is checked against the boss's stored reference kill (`docs/reference/<raid>-wcl/`, one
+   top-ranked Warcraft Logs kill with no wipe, queried once and cached): the kill time within the reference's plus
+   25%; each spec's damage; each ability's damage taken over 5 k/s within 0.75-1.33 of the reference, avoidable
+   damage at or below it; a missing or weaker mechanic fails the acceptance.
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
    and committed on the slice branch in this session, and the new tip is reviewed.
