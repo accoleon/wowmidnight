@@ -150,7 +150,16 @@ amount per cast beside the reference player's, most of the reference's share fir
 reference's, `MISSING` for 0 against 1 or more; and the external buffs the reference player received (Power Infusion and the
 like, with the source spec and uptime) against the casts of that spell by our raid (the events DB holds no buff rows).
 The ranked list of gaps over the raid puts missing cooldowns and external buffs first (larger reference count first), then
-per-cast gaps by the k/s they move; `--json` carries the pairs and the gaps under `ref.pairs`.
+the per-cast gaps and the `review` entries by the k/s they move; `--json` carries the pairs and the gaps under `ref.pairs`.
+A `review` entry is a number where our bot does better than the reference player, an unverified sandbox value to check and
+not evidence of good play: a per-ability amount per cast or cast count above 1.33 times the reference player's, a bot's
+damage or healing per second above 1.33 times, a bot's damage taken per second under 0.75 times, or cooldown casts above the
+reference's count + 1. Each entry names what to check (the spell's numbers by wowdb2 spell ID and its modifiers; positioning
+and the boss mechanics that should hit the player).
+
+`review`: the raid totals and per-role rows mark `review` where ours is better than the reference beyond 1.33 (damage taken
+under 0.75), beside `high` / `low`; damage taken by ability keeps `low` and adds "(review: missing or weak mechanic, or
+positioning)"; the report ends with one line counting the review items; `--json` carries them as `ref.review`.
 
 - Kill time against the band `R` .. `R × 1.25` (`R` = the reference kill time): `in band`, `faster than the reference:
   mechanics missing or broken` below `R`, `too slow` above the band; a wipe gets no band.
