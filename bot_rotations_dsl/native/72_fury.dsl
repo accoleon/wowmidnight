@@ -47,9 +47,11 @@ when knows(227847) and ready(227847) and victim and in_combat and (has_aura(1719
 when knows(5308) and ready(5308) and victim and in_combat and has_aura(52437) -> cast 5308 victim
 when knows(385059) and ready(385059) and victim and in_combat -> cast 385059 victim
 when knows(5308) and ready(5308) and victim and in_combat and target_hp_pct <= 35 -> cast 5308 victim
+# Bloodthirst (Bloodbath under Recklessness) before Raging Blow and the unconditional Rampage: the reference Fury casts
+# Bloodthirst and Bloodbath as often as Raging Blow and Crushing Blow.
+when knows(23881) and ready(23881) and victim and in_combat -> cast 23881 victim
 when knows(85288) and ready(85288) and victim and in_combat -> cast 85288 victim
 when knows(184367) and ready(184367) and victim and in_combat and affordable(184367) -> cast 184367 victim
-when knows(23881) and ready(23881) and victim and in_combat -> cast 23881 victim
 when knows(190411) and ready(190411) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 190411 victim
 when knows(6343) and ready(6343) and victim and in_combat and target_enemies_within(10) >= 2 -> cast 6343 victim
 # step 13: 57755 Heroic Throw
