@@ -24,7 +24,9 @@ when knows(351338) and self_level >= 10 and ready(351338) and victim and in_comb
 when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self_deadly and not has_aura(363916) -> cast 363916 self
 when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self_hp_pct <= 35 -> cast 363916 self
 # step 2: 364342 Blessing of the Bronze
-when knows(364342) and self_level >= 30 and ready(364342) and in_combat and not own_aura_up(364342) and not weapon_imbued(364342) and not poison_class_up(364342) and not heal_not_needed(364342) and not dot_still_running(364342) -> cast 364342
+# Blessing of the Bronze: the cast 364342 is not an aura; the evoker's own buff is 381748, so the gate reads it
+# (the 364342 aura gate never held and recast it on every cooldown).
+when knows(364342) and self_level >= 30 and ready(364342) and in_combat and not has_aura(381748) -> cast 364342
 # step 3: 409311 Prescience
 when knows(409311) and self_level >= 10 and ready(409311) and in_combat and not own_aura_up(409311) and not weapon_imbued(409311) and not poison_class_up(409311) and not heal_not_needed(409311) and not dot_still_running(409311) -> cast 409311
 # step 4: 395152 Ebon Might

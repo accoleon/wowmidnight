@@ -81,7 +81,9 @@ when knows(361469) and ready(361469) and target_projected_hp_pct <= 45 -> cast 3
 when knows(361469) and ready(361469) and self_mana_pct >= 25 and target_projected_hp_pct <= 70 -> cast 361469 party_member
 
 # step 4: 364342 Blessing of the Bronze
-when knows(364342) and self_level >= 30 and ready(364342) and in_combat and not own_aura_up(364342) and not weapon_imbued(364342) and not poison_class_up(364342) and not heal_not_needed(364342) and not dot_still_running(364342) -> cast 364342
+# Blessing of the Bronze: the cast 364342 is not an aura; the evoker's own buff is 381748, so the gate reads it
+# (the 364342 aura gate never held and recast it on every cooldown).
+when knows(364342) and self_level >= 30 and ready(364342) and in_combat and not has_aura(381748) -> cast 364342
 # Damage, only while nobody is at or below 90 percent: Fire Breath (rank I) on cooldown, Disintegrate with 3+ Essence,
 # Azure Strike while moving, Living Flame on the victim (Essence Burst fishing) while mana is at 40 percent or more.
 when knows(357208) and ready(357208) and in_combat and victim and self_mana_pct >= 40 and not any(party_members, hp_pct <= 90) -> cast 357208 victim empower 1
