@@ -40,6 +40,27 @@ reference Qd8PDF6ZC7MtLWXG#22: encounter 3470, raid finder, 25 players, kill 192
     Paladin-Holy                    3.3 k/s
     Druid-Restoration               1.9 k/s
 
+per role over 25 players, 192.0 s (summed k/s)
+  tank     2 players  damage     81.2  healing     21.4  taken     43.7
+  healer   5 players  damage     39.1  healing    329.4  taken     82.5
+  dps     18 players  damage   1601.0  healing     68.3  taken    292.4
+per spec (median k/s per player), median item level 294.0
+  Druid-Guardian            1  damage     53.6  healing     15.5  taken     28.5
+  Warrior-Protection        1  damage     27.6  healing      5.9  taken     15.2
+  Druid-Restoration         2  damage      0.9  healing     55.1  taken     14.2
+  Monk-Mistweaver           1  damage     10.2  healing     56.0  taken     20.4
+  Paladin-Holy              1  damage      3.3  healing     55.0  taken     17.7
+  Priest-Discipline         1  damage     23.7  healing    108.1  taken     16.0
+  DeathKnight-Frost         1  damage     52.5  healing      4.3  taken     19.1
+  DemonHunter-Devourer      1  damage    288.7  healing     10.8  taken     13.9
+  Druid-Balance             1  damage     58.0  healing      1.0  taken     13.7
+  Evoker-Devastation        1  damage     65.4  healing      2.8  taken     17.9
+  Hunter-BeastMastery       6  damage    105.1  healing      2.1  taken     13.9
+  Mage-Arcane               1  damage    135.1  healing      2.1  taken     11.7
+  Paladin-Retribution       4  damage     58.9  healing      5.6  taken     16.1
+  Warrior-Arms              1  damage      5.4  healing      1.2  taken     25.0
+  Warrior-Fury              2  damage     71.0  healing      5.4  taken     19.1
+
 median damage taken per second by ability over 1 kills (0 where absent)
    1288772 Soulcoil Rite                       132.9 k/s  in 1/1
    1292034 Possession Barrage                   71.3 k/s  in 1/1

@@ -223,7 +223,7 @@ class Db:
 # ---------------------------------------------------------------- formatting
 
 
-RATIO_KEYS = ("eff", "act_pred", "vs_ref")
+RATIO_KEYS = ("eff", "act_pred", "vs_ref", "dps_vs", "hps_vs", "dtps_vs")
 
 
 def fnum(v, nd=1):
@@ -970,6 +970,78 @@ class SpellNames:
                 pass
 
 
+COOLDOWN_MS = 60000   # a spell is a cooldown when its own DB2 row recovers in this long or longer
+
+
+def open_db2(name):
+    """A DB2 table through dev-tools/wowdb2 (WOWDB2_DATA_DIR, else data/dbc/enUS of this checkout or the main one)."""
+    root = HERE.parents[1]
+    sys.path.insert(0, str(root / "dev-tools" / "wowdb2"))
+    import wowdb2
+    data = os.environ.get("WOWDB2_DATA_DIR")
+    if not data:
+        data = next((str(d) for d in (root / "data" / "dbc" / "enUS", main_checkout() / "data" / "dbc" / "enUS")
+                     if d.is_dir()), None)
+    if not data:
+        raise Fail("no data/dbc/enUS (WOWDB2_DATA_DIR names a DB2 directory)")
+    return wowdb2.open_table(name, directory=data)
+
+
+class SpellCooldowns:
+    """Cooldown milliseconds of a spell from DB2, cached as JSON beside the spell names: the larger of RecoveryTime
+    and CategoryRecoveryTime of its own SpellCooldowns row (DifficultyID 0). A spell with no row takes the cooldown of
+    the spells of its name when every one of them has a row of COOLDOWN_MS or more; otherwise 0. A lookup that cannot
+    read DB2 answers 0 and is not cached."""
+
+    def __init__(self):
+        self.path = runtime_root() / "cache" / "telemetry" / "spell-cooldowns.json"
+        try:
+            self.cache = {int(k): v for k, v in json.loads(self.path.read_text()).items()}
+        except (OSError, ValueError):
+            self.cache = {}
+        self.dirty = False
+        self.tables = None
+
+    def ms(self, sid):
+        if sid not in self.cache:
+            got = self.db2(sid)
+            if got is None:
+                return 0
+            self.cache[sid] = got
+            self.dirty = True
+        return self.cache[sid]
+
+    def db2(self, sid):
+        if self.tables is None:
+            try:
+                cd = {}
+                for r in open_db2("SpellCooldowns").find(DifficultyID=0):
+                    cd[r.parent_id] = max(cd.get(r.parent_id, 0), r["RecoveryTime"], r["CategoryRecoveryTime"])
+                names = {k: r["Name"] for k, r in open_db2("SpellName").by_id.items()}
+                by_name = {}
+                for k, v in cd.items():
+                    if k in names:
+                        by_name.setdefault(names[k], []).append(v)
+                self.tables = (cd, names, by_name)
+            except Exception:
+                self.tables = False
+        if not self.tables:
+            return None
+        cd, names, by_name = self.tables
+        if sid in cd:
+            return cd[sid]
+        rows = by_name.get(names.get(sid), [])
+        return max(rows) if rows and min(rows) >= COOLDOWN_MS else 0
+
+    def save(self):
+        if self.dirty:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps({str(k): v for k, v in sorted(self.cache.items())}))
+            except OSError:
+                pass
+
+
 def encounter_schema(db):
     have = {r["name"] for r in db.q("SELECT name FROM sqlite_master WHERE type = 'table'")}
     if not all(t in have for t in ENCOUNTER_TABLES):
@@ -1416,7 +1488,92 @@ def casts_vs_ref(ref, rows, names):
     return out
 
 
-def ref_report(db, rep, ref, ref_path, names):
+TANK_SPECS = {"Warrior-Protection", "Paladin-Protection", "DeathKnight-Blood", "DemonHunter-Vengeance", "Druid-Guardian",
+              "Monk-Brewmaster"}
+HEALER_SPECS = {"Priest-Holy", "Priest-Discipline", "Paladin-Holy", "Shaman-Restoration", "Druid-Restoration",
+                "Monk-Mistweaver", "Evoker-Preservation"}
+ROLES = ("tank", "healer", "dps")
+RATE_KEYS = (("dps", "DPS"), ("hps", "HPS"), ("dtps", "DTPS"))
+
+
+def spec_role(spec):
+    """The role of a spec in Warcraft Logs' icon spelling: tank and healer specs by name, every other spec damage."""
+    return "tank" if spec in TANK_SPECS else "healer" if spec in HEALER_SPECS else "dps"
+
+
+def per_player_ref(db, rep, ref, names, cds):
+    """The reference's raid totals, per role, per spec, cooldowns and median item level beside ours (k/s; ours over our
+    kill time, the reference's over its tables' totalTime); None when the reference file has no `players`."""
+    if not ref.get("players"):
+        return None
+    eid, dur = rep["encounter"]["id"], rep["encounter"]["duration_s"]
+    mine = {}
+    for r in rep["damage"]:
+        mine[r["player"]] = dict(spec=r["spec"], ilvl=r["ilvl"], dps=r["amount"], hps=0, dtps=0)
+    for r in rep["healing"]:
+        mine[r["player"]]["hps"] = r["amount"]
+    for r in rep["taken"]:
+        mine[r["player"]]["dtps"] = r["amount"]
+    for p in mine.values():
+        for k, _ in RATE_KEYS:
+            p[k] = p[k] / dur / 1000 if dur else 0
+    ours = list(mine.values())
+    theirs = [dict(spec=p["spec"], ilvl=p.get("item_level"), dps=p["damage_done"]["per_s"] / 1000,
+                   hps=p["healing_done"]["per_s"] / 1000, dtps=p["damage_taken"]["per_s"] / 1000) for p in ref["players"]]
+    raid = [dict(metric=label, ks=sum(p[k] for p in ours), ref_ks=sum(p[k] for p in theirs)) for k, label in RATE_KEYS]
+    for r in raid:
+        r["vs_ref"] = ratio(r["ks"], r["ref_ks"])
+
+    def compare(o, t, agg, **head):
+        row = dict(head, n=len(o), ref_n=len(t))
+        for k, _ in RATE_KEYS:
+            a, b = (agg([p[k] for p in o]) if o else None), (agg([p[k] for p in t]) if t else None)
+            row.update({k: a, "ref_" + k: b, k + "_vs": ratio(a, b)})
+        return row
+
+    all_specs = sorted({p["spec"] for p in ours + theirs}, key=lambda sp: (ROLES.index(spec_role(sp)), sp))
+    roles = [compare([p for p in ours if spec_role(p["spec"]) == role], [p for p in theirs if spec_role(p["spec"]) == role],
+                     sum, role=role) for role in ROLES]
+    spec_rows = [compare([p for p in ours if p["spec"] == sp], [p for p in theirs if p["spec"] == sp], median, spec=sp,
+                         role=spec_role(sp)) for sp in all_specs]
+
+    got = {sp: dict(ours={}, ref={}, ref_names={}) for sp in all_specs}
+    cast_spec = {r["guid"]: spec_name(r["spec"], r["class"]) for r in
+                 db.q("SELECT guid, spec, class FROM encounter_player WHERE encounter = ?", (eid,))}
+    for r in db.q("SELECT guid, spell, hits FROM encounter_spell WHERE encounter = ? AND kind = 'cast' AND source_entry = 0",
+                  (eid,)):
+        if r["guid"] in cast_spec and cds.ms(r["spell"]) >= COOLDOWN_MS:
+            c = got[cast_spec[r["guid"]]]["ours"]
+            c[r["spell"]] = c.get(r["spell"], 0) + r["hits"]
+    for p in ref["players"]:
+        for sid, c in (p.get("cooldown_casts") or {}).items():
+            g = got[p["spec"]]
+            g["ref"][int(sid)] = g["ref"].get(int(sid), 0) + c["n"]
+            g["ref_names"][int(sid)] = c["name"]
+
+    def listing(counts, name):
+        """One row per spell name (ids that share a name add up), most casts first."""
+        merged = {}
+        for sid, n in sorted(counts.items()):
+            row = merged.setdefault(name(sid), dict(spell=sid, name=name(sid), n=0, spells=[]))
+            row["n"] += n
+            row["spells"].append(sid)
+        return sorted(merged.values(), key=lambda r: (-r["n"], r["name"]))
+
+    cooldowns = []
+    for sp in all_specs:
+        g = got[sp]
+        o, t = listing(g["ours"], names.lookup), listing(g["ref"], g["ref_names"].get)
+        cooldowns.append(dict(spec=sp, n=sum(p["spec"] == sp for p in ours), ref_n=sum(p["spec"] == sp for p in theirs),
+                              ours=o, ref=t, ours_txt=", ".join(f"{c['name']} {c['n']}" for c in o) or "-",
+                              ref_txt=", ".join(f"{c['name']} {c['n']}" for c in t) or "-"))
+    return dict(
+        ours_s=dur, ref_s=ref.get("table_duration_s") or ref["duration_s"], raid=raid, roles=roles, specs=spec_rows,
+        cooldowns=cooldowns,
+        item_level=dict(ours=median([p["ilvl"] for p in ours if p["ilvl"]]), ref=median([p["ilvl"] for p in theirs if p["ilvl"]])))
+
+
+def ref_report(db, rep, ref, ref_path, names, cds):
     """Every --ref comparison of one pull against the stored reference kill (plain arithmetic over both)."""
     e = rep["encounter"]
     eid, dur = e["id"], e["duration_s"]
@@ -1482,8 +1639,26 @@ def ref_report(db, rep, ref, ref_path, names):
         casts=casts, cast_times=None,
         cast_times_note="our tables carry no per-cast times: encounter_spell `cast` rows count the players' own casts "
         "and carry no time, and the boss's casts are not recorded",
-        phases=phase_rows,
+        phases=phase_rows, players=per_player_ref(db, rep, ref, names, cds),
         script_notes=[dict(t=mmss(n["t_ms"] / 1000), t_s=n["t_ms"] / 1000, key=n["key"], text=n["text"]) for n in notes])
+
+
+def print_players(pl):
+    if pl is None:
+        print("\nThe reference file has no player data (raid totals, per role, per spec and cooldowns): "
+              "docs/reference/*-wcl/wclref.py writes it")
+        return
+    print(f"\nRaid totals against the reference (k/s: ours over {pl['ours_s']:.1f} s, the reference over {pl['ref_s']:.1f} s)")
+    table([("metric", "metric"), ("k/s", "ks"), ("ref_k/s", "ref_ks"), ("ratio", "vs_ref")], pl["raid"])
+    il = pl["item_level"]
+    print(f"median item level: ours {fnum(il['ours'] and float(il['ours']))}, reference {fnum(il['ref'] and float(il['ref']))}")
+    cols = [("n", "n"), ("ref_n", "ref_n")] + [c for k, _ in RATE_KEYS for c in ((k, k), ("ref_" + k, "ref_" + k), ("ratio", k + "_vs"))]
+    print("\nPer role: players and summed k/s (DPS damage done, HPS healing done, DTPS damage taken)")
+    table([("role", "role")] + cols, pl["roles"])
+    print("\nPer spec: players and median k/s per player")
+    table([("spec", "spec"), ("role", "role")] + cols, pl["specs"])
+    print("\nCooldowns used per spec: casts of spells with a DB2 cooldown of 60 s or more, summed over the spec's players")
+    table([("spec", "spec"), ("n", "n"), ("ref_n", "ref_n"), ("ours", "ours_txt"), ("reference", "ref_txt")], pl["cooldowns"])
 
 
 def print_ref(r):
@@ -1520,6 +1695,7 @@ def print_ref(r):
            ("flag", "flag")], r["specs"])
     if r["ref_only_specs"]:
         print(f"reference specs absent from the pull: {', '.join(r['ref_only_specs'])}")
+    print_players(r["players"])
     print("\nBoss casts: the reference timeline (s into the fight)")
     if r["casts"]:
         table([("spell", "spell"), ("name", "name"), ("n", "n"), ("times", "times")], r["casts"])
@@ -1584,8 +1760,10 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
         names.save()
     if ref_file is not None:
         ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], ref_file)
-        rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names)
+        cds = SpellCooldowns()
+        rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds)
         names.save()
+        cds.save()
     rep.pop("_specs")
     if ctx.obj["json"]:
         if info:

@@ -435,6 +435,954 @@
    }
   ]
  },
+ "table_duration_s": 210.571,
+ "median_item_level": 291,
+ "players": [
+  {
+   "name": "Prophethood",
+   "spec": "Rogue-Subtlety",
+   "role": "dps",
+   "item_level": 331,
+   "damage_done": {
+    "amount": 69848962,
+    "per_s": 331712.16359327734
+   },
+   "healing_done": {
+    "amount": 3176485,
+    "per_s": 15085.101937113848
+   },
+   "damage_taken": {
+    "amount": 3689133,
+    "per_s": 17519.663201485484
+   },
+   "cooldown_casts": {
+    "2983": {
+     "name": "Sprint",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "31224": {
+     "name": "Cloak of Shadows",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "121471": {
+     "name": "Shadow Blades",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 3,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Doveknight",
+   "spec": "DeathKnight-Unholy",
+   "role": "dps",
+   "item_level": 330,
+   "damage_done": {
+    "amount": 49223097,
+    "per_s": 233760.09516980022
+   },
+   "healing_done": {
+    "amount": 3491152,
+    "per_s": 16579.453011098394
+   },
+   "damage_taken": {
+    "amount": 5244055,
+    "per_s": 24903.975381225337
+   },
+   "cooldown_casts": {
+    "42650": {
+     "name": "Army of the Dead",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
+    "48707": {
+     "name": "Anti-Magic Shell",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 3,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Skobain",
+   "spec": "Warrior-Arms",
+   "role": "dps",
+   "item_level": 325,
+   "damage_done": {
+    "amount": 36825973,
+    "per_s": 174886.25214298264
+   },
+   "healing_done": {
+    "amount": 3312685,
+    "per_s": 15731.914651115301
+   },
+   "damage_taken": {
+    "amount": 4172420,
+    "per_s": 19814.789310968747
+   },
+   "cooldown_casts": {
+    "107574": {
+     "name": "Avatar",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 7,
+     "cooldown_s": 90.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Köjaxx",
+   "spec": "Warrior-Arms",
+   "role": "dps",
+   "item_level": 318,
+   "damage_done": {
+    "amount": 27778499,
+    "per_s": 131919.87025753784
+   },
+   "healing_done": {
+    "amount": 2521134,
+    "per_s": 11972.845263592802
+   },
+   "damage_taken": {
+    "amount": 3900601,
+    "per_s": 18523.923047333203
+   },
+   "cooldown_casts": {
+    "18499": {
+     "name": "Berserker Rage",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "107574": {
+     "name": "Avatar",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "118038": {
+     "name": "Die by the Sword",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 6,
+     "cooldown_s": 90.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 2,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Sinniper",
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 299,
+   "damage_done": {
+    "amount": 24947846,
+    "per_s": 118477.12173091261
+   },
+   "healing_done": {
+    "amount": 2149048,
+    "per_s": 10205.811816441961
+   },
+   "damage_taken": {
+    "amount": 4548609,
+    "per_s": 21601.307872404082
+   },
+   "cooldown_casts": {
+    "6262": {
+     "name": "Healthstone",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 7,
+     "cooldown_s": 90.0
+    },
+    "109304": {
+     "name": "Exhilaration",
+     "n": 3,
+     "cooldown_s": 120.0
+    },
+    "272678": {
+     "name": "Primal Rage",
+     "n": 1,
+     "cooldown_s": 360.0
+    },
+    "1234768": {
+     "name": "Silvermoon Health Potion",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Noahwallker",
+   "spec": "Shaman-Elemental",
+   "role": "dps",
+   "item_level": 316,
+   "damage_done": {
+    "amount": 19791392,
+    "per_s": 93989.16280019566
+   },
+   "healing_done": {
+    "amount": 3381630,
+    "per_s": 16059.333906378371
+   },
+   "damage_taken": {
+    "amount": 4678628,
+    "per_s": 22218.767066690096
+   },
+   "cooldown_casts": {
+    "6262": {
+     "name": "Healthstone",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "32182": {
+     "name": "Heroism",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "59547": {
+     "name": "Gift of the Naaru",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "108271": {
+     "name": "Astral Shift",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "114050": {
+     "name": "Ascendance",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "191634": {
+     "name": "Stormkeeper",
+     "n": 4,
+     "cooldown_s": 60.0
+    },
+    "198103": {
+     "name": "Earth Elemental",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "378081": {
+     "name": "Nature's Swiftness",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Nzot",
+   "spec": "DeathKnight-Blood",
+   "role": "tank",
+   "item_level": 330,
+   "damage_done": {
+    "amount": 18597555,
+    "per_s": 88319.64040632376
+   },
+   "healing_done": {
+    "amount": 12509533,
+    "per_s": 59407.67247151792
+   },
+   "damage_taken": {
+    "amount": 17227259,
+    "per_s": 81812.11562845786
+   },
+   "cooldown_casts": {
+    "48707": {
+     "name": "Anti-Magic Shell",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "48743": {
+     "name": "Death Pact",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "49028": {
+     "name": "Dancing Rune Weapon",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "55233": {
+     "name": "Vampiric Blood",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "61999": {
+     "name": "Raise Ally",
+     "n": 1,
+     "cooldown_s": 600.0
+    },
+    "108199": {
+     "name": "Gorefiend's Grasp",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Vemfu",
+   "spec": "Monk-Windwalker",
+   "role": "dps",
+   "item_level": 274,
+   "damage_done": {
+    "amount": 17177565,
+    "per_s": 81576.11921869584
+   },
+   "healing_done": {
+    "amount": 785576,
+    "per_s": 3730.6941601645053
+   },
+   "damage_taken": {
+    "amount": 4143120,
+    "per_s": 19675.643844593986
+   },
+   "cooldown_casts": {
+    "115203": {
+     "name": "Fortifying Brew",
+     "n": 1,
+     "cooldown_s": 360.0
+    },
+    "122470": {
+     "name": "Touch of Karma",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "322109": {
+     "name": "Touch of Death",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "1250533": {
+     "name": "Freightrunner's Flask",
+     "n": 3,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Newahhclass",
+   "spec": "Evoker-Augmentation",
+   "role": "dps",
+   "item_level": 292,
+   "damage_done": {
+    "amount": 15337364,
+    "per_s": 72837.01934264452
+   },
+   "healing_done": {
+    "amount": 2089626,
+    "per_s": 9923.617212246701
+   },
+   "damage_taken": {
+    "amount": 5005691,
+    "per_s": 23771.986645834422
+   },
+   "cooldown_casts": {
+    "6262": {
+     "name": "Healthstone",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "370553": {
+     "name": "Tip the Scales",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "442204": {
+     "name": "Breath of Eons",
+     "n": 2,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Inalothal",
+   "spec": "Rogue-Subtlety",
+   "role": "dps",
+   "item_level": 305,
+   "damage_done": {
+    "amount": 14549046,
+    "per_s": 69093.30344634352
+   },
+   "healing_done": {
+    "amount": 1691596,
+    "per_s": 8033.375915961838
+   },
+   "damage_taken": {
+    "amount": 4373997,
+    "per_s": 20772.076876682924
+   },
+   "cooldown_casts": {
+    "1262857": {
+     "name": "Potent Healing Potion",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Milleminda",
+   "spec": "Rogue-Assassination",
+   "role": "dps",
+   "item_level": 289,
+   "damage_done": {
+    "amount": 13747203,
+    "per_s": 65285.35743288487
+   },
+   "healing_done": {
+    "amount": 1543932,
+    "per_s": 7332.120757369248
+   },
+   "damage_taken": {
+    "amount": 4740017,
+    "per_s": 22510.302938201366
+   },
+   "cooldown_casts": {
+    "360194": {
+     "name": "Deathmark",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "385627": {
+     "name": "Kingsbane",
+     "n": 3,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Preach",
+   "spec": "Priest-Shadow",
+   "role": "dps",
+   "item_level": 276,
+   "damage_done": {
+    "amount": 13035872,
+    "per_s": 61907.252185723584
+   },
+   "healing_done": {
+    "amount": 2335221,
+    "per_s": 11089.945908980819
+   },
+   "damage_taken": {
+    "amount": 5883665,
+    "per_s": 27941.47817125815
+   },
+   "cooldown_casts": {
+    "10060": {
+     "name": "Power Infusion",
+     "n": 4,
+     "cooldown_s": 120.0
+    },
+    "15286": {
+     "name": "Vampiric Embrace",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "228260": {
+     "name": "Voidform",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "1262857": {
+     "name": "Potent Healing Potion",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1291894": {
+     "name": "Soulcoiler Ritual Vessel",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "1307641": {
+     "name": "Latent Purifier",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Cekin",
+   "spec": "Warlock-Destruction",
+   "role": "dps",
+   "item_level": 282,
+   "damage_done": {
+    "amount": 11621577,
+    "per_s": 55190.77650768624
+   },
+   "healing_done": {
+    "amount": 1721196,
+    "per_s": 8173.946079944531
+   },
+   "damage_taken": {
+    "amount": 3954417,
+    "per_s": 18779.494802228226
+   },
+   "cooldown_casts": {
+    "1122": {
+     "name": "Summon Infernal",
+     "n": 3,
+     "cooldown_s": 120.0
+    },
+    "442726": {
+     "name": "Malevolence",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
+    "452930": {
+     "name": "Demonic Healthstone",
+     "n": 2,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Novacaine",
+   "spec": "DeathKnight-Unholy",
+   "role": "dps",
+   "item_level": 273,
+   "damage_done": {
+    "amount": 10631118,
+    "per_s": 50487.09461416814
+   },
+   "healing_done": {
+    "amount": 1074563,
+    "per_s": 5103.091118910012
+   },
+   "damage_taken": {
+    "amount": 4628309,
+    "per_s": 21979.802536911542
+   },
+   "cooldown_casts": {
+    "42650": {
+     "name": "Army of the Dead",
+     "n": 3,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Callavaei",
+   "spec": "Warlock-Demonology",
+   "role": "dps",
+   "item_level": 273,
+   "damage_done": {
+    "amount": 10348634,
+    "per_s": 49145.58035057059
+   },
+   "healing_done": {
+    "amount": 1888108,
+    "per_s": 8966.609837062084
+   },
+   "damage_taken": {
+    "amount": 5423324,
+    "per_s": 25755.322432813635
+   },
+   "cooldown_casts": {
+    "108416": {
+     "name": "Dark Pact",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "265187": {
+     "name": "Summon Demonic Tyrant",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
+    "452930": {
+     "name": "Demonic Healthstone",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "1250508": {
+     "name": "Emberwing Heatwave",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "1276467": {
+     "name": "Grimoire: Fel Ravager",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "1276672": {
+     "name": "Summon Doomguard",
+     "n": 2,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Israela",
+   "spec": "DeathKnight-Frost",
+   "role": "dps",
+   "item_level": 282,
+   "damage_done": {
+    "amount": 9674953,
+    "per_s": 45946.274653204855
+   },
+   "healing_done": {
+    "amount": 2531350,
+    "per_s": 12021.360966134938
+   },
+   "damage_taken": {
+    "amount": 4797573,
+    "per_s": 22783.635923275284
+   },
+   "cooldown_casts": {
+    "46585": {
+     "name": "Raise Dead",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "48792": {
+     "name": "Icebound Fortitude",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "49039": {
+     "name": "Lichborne",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "59545": {
+     "name": "Gift of the Naaru",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "279302": {
+     "name": "Frostwyrm's Fury",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
+    "1250580": {
+     "name": "Seed of the Devouring Wild",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1265384": {
+     "name": "Frostwyrm's Fury",
+     "n": 3,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Kierionn",
+   "spec": "Rogue-Outlaw",
+   "role": "dps",
+   "item_level": 284,
+   "damage_done": {
+    "amount": 8400493,
+    "per_s": 39893.874275185095
+   },
+   "healing_done": {
+    "amount": 579546,
+    "per_s": 2752.25933295658
+   },
+   "damage_taken": {
+    "amount": 3969499,
+    "per_s": 18851.11909997103
+   },
+   "cooldown_casts": {
+    "2094": {
+     "name": "Blind",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "13750": {
+     "name": "Adrenaline Rush",
+     "n": 1,
+     "cooldown_s": 180.0
+    }
+   }
+  },
+  {
+   "name": "Mordayna",
+   "spec": "DemonHunter-Havoc",
+   "role": "dps",
+   "item_level": 291,
+   "damage_done": {
+    "amount": 7896625,
+    "per_s": 37501.00916080562
+   },
+   "healing_done": {
+    "amount": 1378250,
+    "per_s": 6545.29826044422
+   },
+   "damage_taken": {
+    "amount": 3713887,
+    "per_s": 17637.21975010804
+   },
+   "cooldown_casts": {
+    "370965": {
+     "name": "The Hunt",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1260633": {
+     "name": "Gloom-Spattered Dreadscale",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Heimlichkeit",
+   "spec": "Rogue-Outlaw",
+   "role": "dps",
+   "item_level": 304,
+   "damage_done": {
+    "amount": 4328535,
+    "per_s": 20556.1782011768
+   },
+   "healing_done": {
+    "amount": 509325,
+    "per_s": 2418.780363867769
+   },
+   "damage_taken": {
+    "amount": 4349357,
+    "per_s": 20655.061713151383
+   },
+   "cooldown_casts": {
+    "51690": {
+     "name": "Killing Spree",
+     "n": 2,
+     "cooldown_s": 180.0
+    },
+    "271877": {
+     "name": "Blade Rush",
+     "n": 5,
+     "cooldown_s": 60.0
+    },
+    "381989": {
+     "name": "Keep It Rolling",
+     "n": 1,
+     "cooldown_s": 360.0
+    }
+   }
+  },
+  {
+   "name": "Shadowblade",
+   "spec": "DemonHunter-Vengeance",
+   "role": "tank",
+   "item_level": 275,
+   "damage_done": {
+    "amount": 2863520,
+    "per_s": 13598.833647558306
+   },
+   "healing_done": {
+    "amount": 2983892,
+    "per_s": 14170.47931576523
+   },
+   "damage_taken": {
+    "amount": 7547342,
+    "per_s": 35842.266978833744
+   },
+   "cooldown_casts": {}
+  },
+  {
+   "name": "Ashalana",
+   "spec": "Druid-Restoration",
+   "role": "healer",
+   "item_level": 286,
+   "damage_done": {
+    "amount": 861657,
+    "per_s": 4092.0022225282682
+   },
+   "healing_done": {
+    "amount": 14858167,
+    "per_s": 70561.31661054942
+   },
+   "damage_taken": {
+    "amount": 4590111,
+    "per_s": 21798.400539485494
+   },
+   "cooldown_casts": {
+    "740": {
+     "name": "Tranquility",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "391528": {
+     "name": "Convoke the Spirits",
+     "n": 3,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Ridea",
+   "spec": "Monk-Mistweaver",
+   "role": "healer",
+   "item_level": 277,
+   "damage_done": {
+    "amount": 509003,
+    "per_s": 2417.251188435255
+   },
+   "healing_done": {
+    "amount": 10317373,
+    "per_s": 48997.12211083197
+   },
+   "damage_taken": {
+    "amount": 2992257,
+    "per_s": 14210.20463406642
+   },
+   "cooldown_casts": {
+    "443028": {
+     "name": "Celestial Conduit",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Hissyfits",
+   "spec": "Priest-Holy",
+   "role": "healer",
+   "item_level": 279,
+   "damage_done": {
+    "amount": 225128,
+    "per_s": 1069.1310769289219
+   },
+   "healing_done": {
+    "amount": 13482777,
+    "per_s": 64029.600467300814
+   },
+   "damage_taken": {
+    "amount": 3593471,
+    "per_s": 17065.365126251952
+   },
+   "cooldown_casts": {
+    "19236": {
+     "name": "Desperate Prayer",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "64843": {
+     "name": "Divine Hymn",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "64844": {
+     "name": "Divine Hymn",
+     "n": 5,
+     "cooldown_s": 180.0
+    },
+    "120517": {
+     "name": "Halo",
+     "n": 2,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Khåz",
+   "spec": "Paladin-Holy",
+   "role": "healer",
+   "item_level": 292,
+   "damage_done": {
+    "amount": 25411,
+    "per_s": 120.67663638392752
+   },
+   "healing_done": {
+    "amount": 17772430,
+    "per_s": 84401.12836050548
+   },
+   "damage_taken": {
+    "amount": 4031969,
+    "per_s": 19147.788631862888
+   },
+   "cooldown_casts": {
+    "375576": {
+     "name": "Divine Toll",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "1236648": {
+     "name": "Lightfused Mana Potion",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Gyareny",
+   "spec": "Druid-Restoration",
+   "role": "healer",
+   "item_level": 291,
+   "damage_done": {
+    "amount": 0,
+    "per_s": 0.0
+   },
+   "healing_done": {
+    "amount": 13651945,
+    "per_s": 64832.977950430024
+   },
+   "damage_taken": {
+    "amount": 4706928,
+    "per_s": 22353.163541038415
+   },
+   "cooldown_casts": {
+    "740": {
+     "name": "Tranquility",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "132158": {
+     "name": "Nature's Swiftness",
+     "n": 3,
+     "cooldown_s": 60.0
+    }
+   }
+  }
+ ],
  "casts": {
   "1280935": {
    "name": "Dripping Fangs",

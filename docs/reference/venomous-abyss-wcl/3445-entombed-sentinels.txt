@@ -37,6 +37,27 @@ reference Zpzt2gDQGhFVwYBm#10: encounter 3445, raid finder, 25 players, kill 145
     Priest-Holy                    14.6 k/s
     Druid-Restoration               0.9 k/s
 
+per role over 25 players, 145.4 s (summed k/s)
+  tank     2 players  damage    109.7  healing     52.9  taken     99.9
+  healer   5 players  damage     43.8  healing    320.9  taken     79.3
+  dps     18 players  damage   2206.8  healing     88.2  taken    282.7
+per spec (median k/s per player), median item level 324.0
+  DeathKnight-Blood         1  damage     52.1  healing     25.5  taken     52.4
+  Paladin-Protection        1  damage     57.6  healing     27.5  taken     47.4
+  Druid-Restoration         1  damage      0.9  healing     52.0  taken     21.7
+  Priest-Holy               4  damage      7.3  healing     76.3  taken     16.6
+  DeathKnight-Unholy        2  damage     88.5  healing      3.9  taken     15.6
+  DemonHunter-Devourer      1  damage     35.9  healing      5.0  taken     13.5
+  Druid-Balance             2  damage    190.7  healing      0.8  taken     10.3
+  Hunter-BeastMastery       2  damage    118.5  healing      1.1  taken     16.3
+  Mage-Arcane               1  damage    172.7  healing      3.5  taken      9.4
+  Mage-Frost                1  damage     46.7  healing      7.1  taken      7.3
+  Paladin-Retribution       4  damage    102.4  healing      6.0  taken     16.3
+  Rogue-Assassination       1  damage    118.6  healing      5.3  taken     21.0
+  Warlock-Demonology        2  damage    164.0  healing      6.7  taken     13.6
+  Warlock-Destruction       1  damage     98.8  healing      9.5  taken     23.4
+  Warrior-Arms              1  damage    194.8  healing      9.2  taken     22.0
+
 median damage taken per second by ability over 1 kills (0 where absent)
    1284506 Mark of Blood                       118.5 k/s  in 1/1
    1284500 Mark of Acid                        117.8 k/s  in 1/1

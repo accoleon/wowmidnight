@@ -1,7 +1,7 @@
 """Offline fixture test for tools/telemetry/telemetry: a hand-built event-log file (the schema-3 tables, copied
 from a slice's file) with one bot whose derived values are worked out by hand in the comments. No docker.
 
-Run: uv run --quiet --with pytest python -m pytest -q -p no:cacheprovider tools/telemetry/tests
+Run: uv run --quiet --with pytest --with click python -m pytest -q -p no:cacheprovider tools/telemetry/tests
 """
 import gzip
 import hashlib
@@ -540,7 +540,7 @@ def test_encounter_wcl_offline_uncached(enc_db, env):
 
 # ---------------------------------------------------------------- --ref: the stored retail reference kill
 
-REF_SPELLS = {602: "Fang", 603: "Bite", 701: "Coil", 800: "Tail Lash", 1000: "Coil", 1001: "Summon"}
+REF_SPELLS = {17: "Lightning Bolt", 2825: "Bloodlust", 47788: "Guardian Spirit", 602: "Fang", 603: "Bite", 701: "Coil", 800: "Tail Lash", 1000: "Coil", 1001: "Summon"}
 
 
 def ref_ability(name, amount, hits, players, capped=False, source="Nek'zali the Soulcoiler"):
@@ -597,7 +597,11 @@ def ref_db(tmp_path_factory):
         # Coil 601 against the reference's Coil 701: a name match, 0.1 k/s each
         sp(1, 2, 9001, 601, "taken", 10_000, hits=1),
         # Fang: ours only; Bite 400000 = 4.0 k/s against 1.0: high
-        sp(1, 1, 9001, 602, "taken", 30_000, hits=3), sp(1, 1, 9002, 603, "taken", 400_000, hits=8)])
+        sp(1, 1, 9001, 602, "taken", 30_000, hits=3), sp(1, 1, 9002, 603, "taken", 400_000, hits=8),
+        # Hume heals 500000 = 5 k/s; casts: Bloodlust 2825 (300 s cooldown) twice and Lightning Bolt 17 nine times by Botty,
+        # Guardian Spirit 47788 (180 s) once by Hume
+        sp(1, 2, 0, 400, "heal", 500_000, hits=30),
+        sp(1, 1, 0, 2825, "cast", hits=2), sp(1, 1, 0, 17, "cast", hits=9), sp(1, 2, 0, 47788, "cast", hits=1)])
     con.executemany("INSERT INTO encounter_target VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
         (77, 9001, "Nek'zali the Soulcoiler", 1_000_000, 1_000_000, 0, 1_000_000, 1_000_000, 1),
         (78, 9002, "Echo of Jawae", 200_000, 200_000, 110_000, 90_000, 90_000, 0),
@@ -614,6 +618,9 @@ def ref_db(tmp_path_factory):
 def ref_env(env, tmp_path):
     cache = tmp_path / "cache" / "telemetry" / "spell-names.json"
     cache.write_text(json.dumps({**json.loads(cache.read_text()), **{str(k): v for k, v in REF_SPELLS.items()}}))
+    # the cooldown lookup is seeded too, so no test reads DB2
+    (tmp_path / "cache" / "telemetry" / "spell-cooldowns.json").write_text(json.dumps(
+        {"17": 0, "2825": 300000, "47788": 180000}))
     ref = tmp_path / "3470-test.json"
     ref.write_text(json.dumps(REF_DOC))
     return env, str(ref)
@@ -693,3 +700,166 @@ def test_ref_text_and_lookup(ref_db, ref_env, tmp_path):
     bad = tmp_path / "bad.json"
     bad.write_text("{")
     assert "is not JSON" in erun(ref_db, env, "encounter", "1", "--ref", str(bad), rc=2).stderr
+
+
+# ---------------------------------------------------------------- --ref: per player (roles, specs, cooldowns)
+
+def ref_player(name, spec, ilvl, dps, hps, dtps, cooldowns=None):
+    row = lambda v: dict(amount=v * 200, per_s=v)
+    return dict(name=name, spec=spec, role="x", item_level=ilvl, damage_done=row(dps), healing_done=row(hps),
+                damage_taken=row(dtps), cooldown_casts=cooldowns or {})
+
+
+# 200 s kill; per second: damage 8000 + 12000 + 500 + 2000 = 22500, healing 4100, taken 12000
+REF_PLAYERS = [
+    ref_player("a", "Shaman-Enhancement", 290, 8000, 0, 1000, {"2825": dict(name="Bloodlust", n=1, cooldown_s=300.0)}),
+    ref_player("b", "Shaman-Enhancement", 300, 12000, 0, 3000, {"2825": dict(name="Bloodlust", n=2, cooldown_s=300.0),
+                                                                "2826": dict(name="Bloodlust", n=1, cooldown_s=300.0)}),
+    ref_player("c", "Priest-Holy", 280, 500, 4000, 2000),
+    ref_player("d", "Warrior-Protection", 310, 2000, 100, 6000)]
+
+
+@pytest.fixture
+def ref_players_env(ref_env, tmp_path):
+    env, _ = ref_env
+    ref = tmp_path / "3470-players.json"
+    ref.write_text(json.dumps(dict(REF_DOC, table_duration_s=200.0, players=REF_PLAYERS)))
+    return env, str(ref)
+
+
+def test_ref_players_roles_and_totals(ref_db, ref_players_env):
+    p = ref_report_of(ref_db, ref_players_env)["players"]
+    assert (p["ours_s"], p["ref_s"]) == (100.0, 200.0)
+    # ours: Botty 1000000 damage, taken 580000; Hume 100000 damage, 500000 healing, taken 60000
+    raid = {r["metric"]: r for r in p["raid"]}
+    assert (raid["DPS"]["ks"], raid["DPS"]["ref_ks"]) == (11.0, 22.5)
+    assert abs(raid["DPS"]["vs_ref"] - 11.0 / 22.5) < 1e-9
+    assert (raid["HPS"]["ks"], raid["HPS"]["ref_ks"]) == (5.0, 4.1)
+    assert abs(raid["DTPS"]["ks"] - 6.4) < 1e-9 and raid["DTPS"]["ref_ks"] == 12.0
+    roles = {r["role"]: r for r in p["roles"]}
+    # the role comes from the spec: Enhancement is damage, Priest-Holy a healer, Warrior-Protection a tank
+    assert (roles["tank"]["n"], roles["tank"]["ref_n"], roles["tank"]["dps"], roles["tank"]["ref_dps"]) == (0, 1, None, 2.0)
+    assert roles["tank"]["dps_vs"] is None
+    assert (roles["healer"]["n"], roles["healer"]["ref_n"]) == (1, 1)
+    assert (roles["healer"]["dps"], roles["healer"]["ref_dps"], roles["healer"]["dps_vs"]) == (1.0, 0.5, 2.0)
+    assert (roles["healer"]["hps"], roles["healer"]["ref_hps"], roles["healer"]["hps_vs"]) == (5.0, 4.0, 1.25)
+    assert (roles["dps"]["n"], roles["dps"]["ref_n"], roles["dps"]["dps"], roles["dps"]["ref_dps"]) == (1, 2, 10.0, 20.0)
+    assert [r["role"] for r in p["roles"]] == ["tank", "healer", "dps"]
+
+
+def test_ref_players_spec_medians_and_item_level(ref_db, ref_players_env):
+    p = ref_report_of(ref_db, ref_players_env)["players"]
+    specs = {r["spec"]: r for r in p["specs"]}
+    enh = specs["Shaman-Enhancement"]
+    # the reference's median of 8000 and 12000 is 10000 = Botty's 10000
+    assert (enh["n"], enh["ref_n"], enh["dps"], enh["ref_dps"], enh["dps_vs"]) == (1, 2, 10.0, 10.0, 1.0)
+    assert (enh["dtps"], enh["ref_dtps"]) == (5.8, 2.0)
+    assert specs["Priest-Holy"]["role"] == "healer" and specs["Priest-Holy"]["hps_vs"] == 1.25
+    assert specs["Warrior-Protection"]["n"] == 0 and specs["Warrior-Protection"]["dps"] is None
+    assert [r["spec"] for r in p["specs"]] == ["Warrior-Protection", "Priest-Holy", "Shaman-Enhancement"]   # tank, healer, dps
+    assert p["item_level"] == dict(ours=305.25, ref=295.0)
+
+
+def test_ref_players_cooldowns(ref_db, ref_players_env):
+    p = ref_report_of(ref_db, ref_players_env)["players"]
+    cds = {r["spec"]: r for r in p["cooldowns"]}
+    enh = cds["Shaman-Enhancement"]
+    # Lightning Bolt (no cooldown) is left out; the reference's two Bloodlust ids add up by name: 1 + 2 + 1
+    assert [(c["name"], c["n"]) for c in enh["ours"]] == [("Bloodlust", 2)]
+    assert [(c["name"], c["n"], c["spells"]) for c in enh["ref"]] == [("Bloodlust", 4, [2825, 2826])]
+    assert (enh["ours_txt"], enh["ref_txt"]) == ("Bloodlust 2", "Bloodlust 4")
+    assert [(c["name"], c["n"]) for c in cds["Priest-Holy"]["ours"]] == [("Guardian Spirit", 1)]
+    assert cds["Priest-Holy"]["ref_txt"] == "-"
+
+
+def test_ref_players_text(ref_db, ref_players_env):
+    env, ref = ref_players_env
+    out = erun(ref_db, env, "encounter", "1", "--ref", ref).stdout
+    assert "Raid totals against the reference (k/s: ours over 100.0 s, the reference over 200.0 s)" in out
+    assert "median item level: ours 305.2, reference 295.0" in out
+    assert "Per role: players and summed k/s" in out and "Per spec: players and median k/s per player" in out
+    assert "Cooldowns used per spec" in out and "Bloodlust 2" in out and "Bloodlust 4" in out
+
+
+def test_ref_without_player_fields_still_works(ref_db, ref_env):
+    r = ref_report_of(ref_db, ref_env)
+    assert r["players"] is None
+    assert r["kill"]["verdict"].startswith("faster")                   # the rest of the report is unchanged
+    env, ref = ref_env
+    out = erun(ref_db, env, "encounter", "1", "--ref", ref).stdout
+    assert "The reference file has no player data" in out and "Raid totals" not in out
+
+
+def test_stored_references_keep_the_fields_the_report_reads():
+    for f in sorted((Path(__file__).resolve().parents[3] / "docs" / "reference").glob("*-wcl/*.json")):
+        for p in json.loads(f.read_text()).get("players", []):
+            assert {"name", "spec", "role", "item_level", "damage_done", "healing_done", "damage_taken",
+                    "cooldown_casts"} <= set(p), f
+            assert p["role"] in ("tank", "healer", "dps")
+
+
+# ---------------------------------------------------------------- the role and cooldown definitions, in process
+
+@pytest.fixture(scope="module")
+def tel():
+    pytest.importorskip("click")
+    import importlib.machinery
+    import importlib.util
+    loader = importlib.machinery.SourceFileLoader("telemetry_cli", str(CLI))
+    mod = importlib.util.module_from_spec(importlib.util.spec_from_loader("telemetry_cli", loader))
+    loader.exec_module(mod)
+    return mod
+
+
+def test_roles_from_spec(tel):
+    for spec in ("Warrior-Protection", "Paladin-Protection", "DeathKnight-Blood", "DemonHunter-Vengeance", "Druid-Guardian",
+                 "Monk-Brewmaster"):
+        assert tel.spec_role(spec) == "tank"
+    for spec in ("Priest-Holy", "Priest-Discipline", "Paladin-Holy", "Shaman-Restoration", "Druid-Restoration",
+                 "Monk-Mistweaver", "Evoker-Preservation"):
+        assert tel.spec_role(spec) == "healer"
+    for spec in ("Warrior-Arms", "Druid-Balance", "Evoker-Augmentation", "Warrior", "Paladin-Retribution", "Priest-Shadow"):
+        assert tel.spec_role(spec) == "dps"
+
+
+class FakeRow(dict):
+    def __init__(self, parent_id, **kw):
+        super().__init__(**kw)
+        self.parent_id = parent_id
+
+
+class FakeTable:
+    def __init__(self, rows):
+        self.rows = rows
+        self.by_id = {r.parent_id: r for r in rows}
+
+    def find(self, **kw):
+        return [r for r in self.rows if all(r[k] == v for k, v in kw.items())]
+
+
+def test_cooldown_rule(tel, tmp_path, monkeypatch):
+    cd = lambda sid, rec=0, cat=0, diff=0: FakeRow(sid, DifficultyID=diff, RecoveryTime=rec, CategoryRecoveryTime=cat)
+    cooldowns = FakeTable([cd(1, rec=120000), cd(2, cat=90000), cd(3, rec=59999), cd(4, rec=300000, diff=14),
+                           cd(11, rec=120000), cd(21, rec=120000), cd(22, rec=30000), cd(31, rec=60000), cd(32)])
+    spells = FakeTable([FakeRow(s, Name=n) for s, n in (
+        (1, "Own"), (2, "Category"), (3, "Short"), (4, "Other difficulty"), (10, "Twin"), (11, "Twin"),
+        (20, "Mixed"), (21, "Mixed"), (22, "Mixed"), (30, "Zero"), (31, "Zero"), (32, "Zero"), (40, "Alone"))])
+    monkeypatch.setattr(tel, "open_db2", lambda name: {"SpellCooldowns": cooldowns, "SpellName": spells}[name])
+    monkeypatch.setattr(tel, "runtime_root", lambda: tmp_path)
+    c = tel.SpellCooldowns()
+    assert c.ms(1) == 120000                          # its own row
+    assert c.ms(2) == 90000                           # the larger of RecoveryTime and CategoryRecoveryTime
+    assert c.ms(3) == 59999 and c.ms(3) < tel.COOLDOWN_MS
+    assert c.ms(4) == 0                               # a row of another difficulty is no row
+    assert c.ms(10) == 120000                         # no row; the only spell named Twin with a row recovers in 120 s
+    assert c.ms(20) == 0                              # no row; a spell named Mixed recovers in 30 s
+    assert (c.ms(21), c.ms(22)) == (120000, 30000)    # their own rows
+    assert c.ms(30) == 0                              # no row; a spell named Zero has a row of 0
+    assert c.ms(40) == 0                              # no row and no other spell of the name
+    c.save()
+    assert json.loads((tmp_path / "cache" / "telemetry" / "spell-cooldowns.json").read_text())["10"] == 120000
+
+    def fail(name):
+        raise AssertionError("DB2 read")
+    monkeypatch.setattr(tel, "open_db2", fail)
+    assert tel.SpellCooldowns().ms(10) == 120000      # answered from the cache file

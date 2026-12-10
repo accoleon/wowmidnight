@@ -33,6 +33,32 @@ reference cY1WpzC3hx7DLfRN#11: encounter 3455, raid finder, 25 players, kill 210
     Priest-Holy                     1.1 k/s
     Paladin-Holy                    0.1 k/s
 
+per role over 25 players, 210.6 s (summed k/s)
+  tank     2 players  damage    101.9  healing     73.6  taken    117.7
+  healer   5 players  damage      7.7  healing    332.8  taken     94.6
+  dps     18 players  damage   1734.2  healing    171.7  taken    385.7
+per spec (median k/s per player), median item level 291.0
+  DeathKnight-Blood         1  damage     88.3  healing     59.4  taken     81.8
+  DemonHunter-Vengeance     1  damage     13.6  healing     14.2  taken     35.8
+  Druid-Restoration         2  damage      2.0  healing     67.7  taken     22.1
+  Monk-Mistweaver           1  damage      2.4  healing     49.0  taken     14.2
+  Paladin-Holy              1  damage      0.1  healing     84.4  taken     19.1
+  Priest-Holy               1  damage      1.1  healing     64.0  taken     17.1
+  DeathKnight-Frost         1  damage     45.9  healing     12.0  taken     22.8
+  DeathKnight-Unholy        2  damage    142.1  healing     10.8  taken     23.4
+  DemonHunter-Havoc         1  damage     37.5  healing      6.5  taken     17.6
+  Evoker-Augmentation       1  damage     72.8  healing      9.9  taken     23.8
+  Hunter-BeastMastery       1  damage    118.5  healing     10.2  taken     21.6
+  Monk-Windwalker           1  damage     81.6  healing      3.7  taken     19.7
+  Priest-Shadow             1  damage     61.9  healing     11.1  taken     27.9
+  Rogue-Assassination       1  damage     65.3  healing      7.3  taken     22.5
+  Rogue-Outlaw              2  damage     30.2  healing      2.6  taken     19.8
+  Rogue-Subtlety            2  damage    200.4  healing     11.6  taken     19.1
+  Shaman-Elemental          1  damage     94.0  healing     16.1  taken     22.2
+  Warlock-Demonology        1  damage     49.1  healing      9.0  taken     25.8
+  Warlock-Destruction       1  damage     55.2  healing      8.2  taken     18.8
+  Warrior-Arms              2  damage    153.4  healing     13.9  taken     19.2
+
 median damage taken per second by ability over 1 kills (0 where absent)
    1284561 Toxic Vapor                         116.8 k/s  in 1/1
    1281925 Plague Froth                        112.5 k/s  in 1/1

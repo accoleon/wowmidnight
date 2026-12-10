@@ -56,6 +56,28 @@ reference TA6WaHcbQm1gdvMz#8: encounter 3492, raid finder, 25 players, kill 415.
     Paladin-Holy                    0.6 k/s
     custom-icon-inv_misc_herb_nightmarevine.jpg      0.5 k/s
 
+per role over 25 players, 415.5 s (summed k/s)
+  tank     2 players  damage     78.0  healing     67.7  taken    101.0
+  healer   5 players  damage      9.9  healing    547.2  taken    179.0
+  dps     18 players  damage   1051.7  healing    136.1  taken    503.9
+per spec (median k/s per player), median item level 290.0
+  DemonHunter-Vengeance     1  damage     27.7  healing     23.9  taken     44.5
+  Druid-Guardian            1  damage     50.4  healing     43.7  taken     56.5
+  Evoker-Preservation       1  damage      0.0  healing     73.8  taken     36.1
+  Paladin-Holy              2  damage      1.3  healing    104.8  taken     36.0
+  Priest-Holy               2  damage      3.7  healing    131.9  taken     35.5
+  Druid-Balance             1  damage     58.8  healing      3.2  taken     33.5
+  Druid-Feral               1  damage     37.6  healing      7.1  taken     30.2
+  Hunter-BeastMastery       2  damage     49.5  healing      2.8  taken     27.3
+  Hunter-Marksmanship       1  damage     33.4  healing      4.0  taken     32.3
+  Mage-Arcane               1  damage     30.8  healing      3.5  taken     11.5
+  Monk-Windwalker           1  damage     65.9  healing      7.3  taken     28.9
+  Paladin-Retribution       4  damage     39.2  healing      6.2  taken     21.6
+  Rogue-Assassination       1  damage     74.2  healing     14.0  taken     36.3
+  Rogue-Subtlety            2  damage    117.8  healing     10.4  taken     22.8
+  Shaman-Elemental          2  damage     75.1  healing     10.3  taken     35.6
+  Warrior-Arms              2  damage     35.7  healing      6.8  taken     35.9
+
 median damage taken per second by ability over 1 kills (0 where absent)
    1286835 Necrotic Vapors                     380.2 k/s  in 1/1
    1287265 Spectral Coils                       71.7 k/s  in 1/1

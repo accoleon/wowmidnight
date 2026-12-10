@@ -39,6 +39,29 @@ reference tCNKL8W2hpzHYmRF#1: encounter 3420, raid finder, 25 players, kill 138.
     Paladin-Holy                    1.3 k/s
     abilities/spell_shadow_skull.jpg      0.1 k/s
 
+per role over 25 players, 138.3 s (summed k/s)
+  tank     3 players  damage    189.5  healing     70.1  taken    104.6
+  healer   4 players  damage     34.9  healing    522.5  taken    140.4
+  dps     18 players  damage   2880.1  healing    124.1  taken    488.4
+per spec (median k/s per player), median item level 327.0
+  DeathKnight-Blood         2  damage     73.7  healing     29.0  taken     43.2
+  Druid-Guardian            1  damage     42.1  healing     12.1  taken     18.1
+  Druid-Restoration         1  damage     13.8  healing    158.6  taken     35.8
+  Paladin-Holy              2  damage      3.5  healing    111.7  taken     35.3
+  Shaman-Restoration        1  damage     14.1  healing    140.6  taken     34.1
+  DemonHunter-Devourer      1  damage    190.2  healing     12.2  taken     25.6
+  Evoker-Devastation        1  damage    228.1  healing      4.6  taken     34.0
+  Hunter-Marksmanship       1  damage    198.3  healing      7.2  taken     26.9
+  Mage-Arcane               4  damage    128.2  healing      3.4  taken     22.5
+  Mage-Frost                1  damage    173.6  healing      2.2  taken     24.4
+  Paladin-Retribution       3  damage    197.9  healing      7.5  taken     28.6
+  Priest-Shadow             1  damage     43.4  healing      5.3  taken     25.1
+  Rogue-Subtlety            1  damage    279.9  healing     12.5  taken     32.7
+  Shaman-Elemental          2  damage    102.2  healing      6.9  taken     30.3
+  Warlock-Affliction        1  damage    148.8  healing     11.9  taken     32.2
+  Warlock-Destruction       1  damage     88.6  healing     11.0  taken     23.9
+  Warrior-Arms              1  damage    215.4  healing     12.7  taken     31.5
+
 median damage taken per second by ability over 1 kills (0 where absent)
    1285965 Ula'tek's Presence                  230.0 k/s  in 1/1
    1285998 Mutilated Gash                      225.7 k/s  in 1/1

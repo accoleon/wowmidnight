@@ -44,6 +44,30 @@ reference 9YMvchz32nfwg7qX#6: encounter 3421, raid finder, 25 players, kill 122.
     Priest-Holy                    12.2 k/s
     custom-icon-inv_misc_herb_nightmarevine.jpg      7.5 k/s
 
+per role over 25 players, 122.4 s (summed k/s)
+  tank     2 players  damage    255.7  healing     77.5  taken    125.9
+  healer   5 players  damage    149.7  healing    549.9  taken    150.5
+  dps     18 players  damage   4011.9  healing    121.2  taken    463.3
+per spec (median k/s per player), median item level 327.0
+  DeathKnight-Blood         1  damage    153.8  healing     46.4  taken     75.2
+  Paladin-Protection        1  damage    102.0  healing     31.1  taken     50.7
+  Paladin-Holy              1  damage     30.4  healing    106.3  taken     33.6
+  Priest-Discipline         1  damage     23.8  healing    120.3  taken     25.2
+  Priest-Holy               1  damage     12.2  healing    133.0  taken     23.1
+  Shaman-Restoration        2  damage     41.6  healing     95.2  taken     34.3
+  DeathKnight-Frost         2  damage    342.0  healing     16.9  taken     23.3
+  Druid-Balance             1  damage    255.8  healing      0.0  taken     25.3
+  Hunter-BeastMastery       3  damage    221.8  healing      0.8  taken     25.0
+  Hunter-Marksmanship       2  damage     99.1  healing      4.1  taken     23.2
+  Mage-Arcane               1  damage    307.8  healing      0.0  taken     19.3
+  Mage-Frost                1  damage    230.2  healing     10.1  taken     21.2
+  Paladin-Retribution       2  damage    202.6  healing      5.5  taken     30.7
+  Priest-Shadow             1  damage    222.5  healing     18.4  taken     23.4
+  Rogue-Assassination       1  damage    207.1  healing      6.3  taken     28.4
+  Shaman-Elemental          1  damage    231.3  healing      5.9  taken     22.4
+  Warrior-Arms              2  damage    165.8  healing      8.8  taken     31.9
+  Warrior-Fury              1  damage    223.1  healing      5.3  taken     24.3
+
 median damage taken per second by ability over 1 kills (0 where absent)
    1294976 Toxic Fumes                         359.4 k/s  in 1/1
    1290480 Eternal Venom                        96.1 k/s  in 1/1
