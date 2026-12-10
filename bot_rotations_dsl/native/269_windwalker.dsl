@@ -38,12 +38,12 @@ when knows(152175) and ready(152175) and in_combat and has_aura(196742) and last
 when knows(100780) and ready(100780) and in_combat and not has_aura(1249625) and power(12) < 4 and power(3) >= max_power(3) - 30 and aura_stacks(116768) < 2 and last_cast_spell_id != 100780 -> cast 100780
 # Strike of the Windlord
 when knows(392983) and ready(392983) and in_combat and power(12) >= 2 and last_cast_spell_id != 392983 -> cast 392983
-# Fists of Fury
-when knows(113656) and ready(113656) and in_combat and power(12) >= 3 and last_cast_spell_id != 113656 -> cast 113656
+# Fists of Fury whenever its Chi cost is met (Harmonic Combo and Zenith lower it below 3)
+when knows(113656) and ready(113656) and in_combat and affordable(113656) and last_cast_spell_id != 113656 -> cast 113656
 # Rushing Wind Kick replaces Rising Sun Kick while 1250554 is up
 when has_aura(1250554) and ready(467307) and in_combat and victim and last_cast_spell_id != 467307 -> cast 467307 victim
-# Rising Sun Kick
-when knows(107428) and ready(107428) and in_combat and power(12) >= 2 and last_cast_spell_id != 107428 -> cast 107428
+# Rising Sun Kick whenever its Chi cost is met (Zenith lowers it)
+when knows(107428) and ready(107428) and in_combat and affordable(107428) and last_cast_spell_id != 107428 -> cast 107428
 # Blackout Kick at two Blackout Kick! stacks
 when knows(100784) and ready(100784) and in_combat and aura_stacks(116768) >= 2 and last_cast_spell_id != 100784 -> cast 100784
 # Spinning Crane Kick: a free one from Dance of Chi-Ji, or 3+ enemies within 8 yd
