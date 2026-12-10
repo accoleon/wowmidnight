@@ -1,4 +1,4 @@
-reference 9YMvchz32nfwg7qX#6: encounter 3421 The Twin Fangs, raid finder, 25 players, kill 122.4 s, no wipe before it; phases at []; raid damage taken 740 k/s; deaths 0
+reference 9YMvchz32nfwg7qX#6: encounter 3421 The Twin Fangs, raid-finder, 25 players, kill 122.4 s, no wipe before it; phases at []; raid damage taken 740 k/s; deaths 0
   raid damage done 4.42 M/s by target:
     257361 Vexhul: 267.1 M
     257368 Ithraz: 267.1 M

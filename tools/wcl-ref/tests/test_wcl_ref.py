@@ -24,14 +24,15 @@ def ref():
 
 def test_difficulty_tokens_and_stems(ref):
     assert ref.token("raid finder") == "raid-finder" and ref.token("dungeon mythic+") == "dungeon-mythic-plus"
-    assert ref.parse_stem("3470-raid-finder-nekzali") == (3470, "raid finder")
+    assert ref.parse_stem("3470-raid-finder-nekzali") == (3470, "raid-finder")
     assert ref.parse_stem("3470-mythic-nekzali") == (3470, "mythic")
-    assert ref.parse_stem("1234-dungeon-mythic-plus-some-boss") == (1234, "dungeon mythic+")
-    assert ref.parse_stem("1234-dungeon-mythic-some-boss") == (1234, "dungeon mythic")
+    assert ref.parse_stem("1234-dungeon-mythic-plus-some-boss") == (1234, "dungeon-mythic-plus")
+    assert ref.parse_stem("1234-dungeon-mythic-some-boss") == (1234, "dungeon-mythic")
     assert ref.slugify("Nek'zali the Soulcoiler") == "nekzali-the-soulcoiler"
     # the game's DifficultyID and Warcraft Logs' difficulty of each name
-    assert [ref.DIFFICULTIES[n][:2] for n in ("raid finder", "normal", "heroic", "mythic")] == [(1, 17), (3, 14), (4, 15), (5, 16)]
-    assert ref.DIFFICULTIES["dungeon mythic+"][:2] == (10, 8)
+    assert [ref.DIFFICULTIES[n][:2] for n in ("raid-finder", "normal", "heroic", "mythic")] == [(1, 17), (3, 14), (4, 15), (5, 16)]
+    assert ref.DIFFICULTIES["dungeon-mythic-plus"][:2] == (10, 8)
+    assert ref.DIFFICULTIES["dungeon-mythic"][:2] == (10, 23)
 
 
 def test_roles(ref):
@@ -41,13 +42,10 @@ def test_roles(ref):
 
 
 def test_cooldown_rule(ref):
-    c = ref.Cooldowns.__new__(ref.Cooldowns)
-    c.cd = {1: 120000, 2: 90000, 3: 59999, 11: 120000, 21: 120000, 22: 30000, 31: 60000, 32: 0}
-    c.names = {1: "Own", 2: "Cat", 3: "Short", 10: "Twin", 11: "Twin", 20: "Mixed", 21: "Mixed", 22: "Mixed", 30: "Zero",
-               31: "Zero", 32: "Zero", 40: "Alone"}
-    c.by_name = {}
-    for sid, ms in c.cd.items():
-        c.by_name.setdefault(c.names[sid], []).append(ms)
+    cd = {1: 120000, 2: 90000, 3: 59999, 11: 120000, 21: 120000, 22: 30000, 31: 60000, 32: 0}
+    names = {1: "Own", 2: "Cat", 3: "Short", 10: "Twin", 11: "Twin", 20: "Mixed", 21: "Mixed", 22: "Mixed", 30: "Zero",
+             31: "Zero", 32: "Zero", 40: "Alone"}
+    c = ref.wcllib.Cooldowns.from_tables(cd, names)
     assert (c.ms(1), c.ms(2), c.ms(3)) == (120000, 90000, 59999)
     assert c.ms(10) == 120000        # no row; the spells named Twin that have a row all recover in 60 s or more
     assert c.ms(20) == 0             # no row; a spell named Mixed recovers in 30 s
@@ -95,46 +93,42 @@ def put(cache, query, data):
     p.write_bytes(gzip.compress(json.dumps({"query": query, "fetched": 1, "data": data}).encode()))
 
 
-def test_legacy_cache_is_rekeyed_and_pick_rule(ref, tmp_path):
-    legacy, cache = tmp_path / "wcl", tmp_path / "warcraftlogs"
-    legacy.mkdir()
-
-    def old(query, variables, data):
-        key = hashlib.sha256(json.dumps([query, variables], sort_keys=True).encode()).hexdigest()
-        (legacy / (key + ".json")).write_text(json.dumps({"data": data}))
-
+def test_pick_rule(ref, tmp_path):
+    cache = tmp_path / "warcraftlogs"
     rankings = [dict(size=10, report=dict(code="SMALL", fightID=1)),
                 dict(size=25, report=dict(code="WIPED", fightID=5)),
                 dict(size=25, report=dict(code="CLEAN", fightID=3))]
-    text, old_pair = ref.q_rankings(3470, 1)
-    old(*old_pair, {"worldData": {"encounter": {"characterRankings": {"rankings": rankings}}}})
+    put(cache, ref.q_rankings(3470, 1), {"worldData": {"encounter": {"characterRankings": {"rankings": rankings}}}})
     fights = {"WIPED": [dict(id=4, encounterID=3470, difficulty=1, kill=False, startTime=0, endTime=1),
                         dict(id=5, encounterID=3470, difficulty=1, kill=True, startTime=0, endTime=1)],
               "CLEAN": [dict(id=2, encounterID=3470, difficulty=3, kill=False, startTime=0, endTime=1),   # another difficulty
                         dict(id=3, encounterID=3470, difficulty=1, kill=True, startTime=0, endTime=1)]}
     for code, fs in fights.items():
-        old(*ref.q_fights(code)[1], {"reportData": {"report": {"fights": fs}}})
-    w = ref.Wcl(cache, offline=True, legacy=legacy)
+        put(cache, ref.q_fights(code), {"reportData": {"report": {"fights": fs}}})
+    w = ref.Wcl(cache, offline=True)
     # the size-10 ranking is skipped, the report with a wipe before its kill is skipped, the clean one is the reference
-    assert ref.pick(w, 3470, 1, 25) == ("CLEAN", 3)
-    assert w.imported == 3 and w.live == 0
-    # the responses now sit under the new keys: a second client without the legacy cache reads them
-    w2 = ref.Wcl(cache, offline=True)
-    assert ref.pick(w2, 3470, 1, 25) == ("CLEAN", 3) and w2.imported == 0
-    # another difficulty has no earlier cache entry and offline refuses to query
+    assert ref.pick(w, 3470, 1, 25) == ("CLEAN", 3) and w.live == 0
+    # another difficulty has no cache entry and offline refuses to query
     with pytest.raises(ref.Fail, match="not cached"):
-        ref.pick(w2, 3470, 3, 25)
+        ref.pick(w, 3470, 3, 25)
 
 
 def test_query_texts_are_stable(ref):
     # the text is the cache key: a change here orphans every stored response
-    assert ref.q_table("C", 7, "Healing")[0] == '{ reportData { report(code: "C") { table(dataType: Healing, fightIDs: [7]) } } }'
-    assert ref.q_events("C", 7, None)[0] == ('{ reportData { report(code: "C") { events(dataType: Casts, hostilityType: Friendlies, '
-                                             'fightIDs: [7], limit: 10000) { data nextPageTimestamp } } } }')
-    assert "startTime: 99" in ref.q_events("C", 7, 99)[0]
-    new, (old_text, variables) = ref.q_combined("C", 7)
+    assert ref.q_table("C", 7, "Healing") == '{ reportData { report(code: "C") { table(dataType: Healing, fightIDs: [7]) } } }'
+    assert ref.q_events("C", 7, None) == ('{ reportData { report(code: "C") { events(dataType: Casts, hostilityType: Friendlies, '
+                                          'fightIDs: [7], limit: 10000) { data nextPageTimestamp } } } }')
+    assert "startTime: 99" in ref.q_events("C", 7, 99)
+    new = ref.q_combined("C", 7)
     assert 'report(code:"C")' in new and "[7]" in new and "$" not in new
-    assert variables == {"c": "C", "f": [7]} and "$f" in old_text
+    assert ref.q_rankings(3470, 1) == "{ worldData { encounter(id: 3470) { characterRankings(difficulty: 1, metric: dps) } } }"
+    # a spec's ranking is the text stage-library sends: both read one cached response
+    assert ref.q_spec_rankings(3470, 1, "Priest-Discipline", "hps") == (
+        '{ worldData { encounter(id: 3470) { characterRankings(difficulty: 1, metric: hps, className: "Priest", '
+        'specName: "Discipline", page: 1) } } }')
+    assert ref.q_ability_events("C", 7, [1292034, 5], None) == (
+        '{ reportData { report(code: "C") { events(dataType: All, fightIDs: [7], filterExpression: "ability.id in (1292034,5)", '
+        'limit: 10000) { data nextPageTimestamp } } } }')
 
 
 def test_budget_guard(ref, tmp_path):
@@ -152,9 +146,9 @@ def test_budget_guard(ref, tmp_path):
     env = tmp_path / "wcl.env"
     env.write_text("WCL_ID=a\nWCL_SECRET=b\n")
     w = ref.Wcl(tmp_path / "cache", reserve=40, env_file=env, transport=transport)
-    with pytest.raises(ref.BudgetExhausted, match="resets in 120 s"):
-        w.ask(*ref.q_name(1))
-    assert len(calls) == 1 and "rateLimitData" in calls[0]       # no data query was sent
+    with pytest.raises(ref.BudgetExhausted, match="resets in 125 s"):
+        w.query(ref.q_name(1))
+    assert calls and all("rateLimitData" in c for c in calls)       # no data query was sent
 
 
 def test_players_carry_abilities_stats_and_received_buffs(ref):
@@ -200,8 +194,8 @@ def test_fetch_refuses_to_replace_a_stored_reference(ref, tmp_path, monkeypatch)
     r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "raid finder", "--offline"], standalone_mode=False)
     assert isinstance(r.exception, ref.Fail) and "--replace" in str(r.exception) and "rebuild --online" in str(r.exception)
     # another difficulty has none stored: it goes on to query (the empty offline cache refuses)
-    r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "heroic", "--offline", "--cache", str(tmp_path / "c"),
-                                     "--legacy-cache", str(tmp_path / "l")], standalone_mode=False)
+    r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "heroic", "--offline", "--cache", str(tmp_path / "c")],
+                           standalone_mode=False)
     assert isinstance(r.exception, ref.Fail) and "not cached" in str(r.exception)
 
 
@@ -212,7 +206,220 @@ def test_rebuild_help_names_exit_code_two(ref):
 
 
 def test_buff_query_texts_are_stable(ref):
-    assert ref.q_buff_events("C", 7, 10060, None)[0] == (
+    assert ref.q_buff_events("C", 7, 10060, None) == (
         '{ reportData { report(code: "C") { events(dataType: Buffs, hostilityType: Friendlies, fightIDs: [7], abilityID: 10060, '
         'limit: 10000) { data nextPageTimestamp } } } }')
-    assert ref.q_details("C", 7)[0] == '{ reportData { report(code: "C") { playerDetails(fightIDs: [7], includeCombatantInfo: true) } } }'
+    assert ref.q_details("C", 7) == '{ reportData { report(code: "C") { playerDetails(fightIDs: [7], includeCombatantInfo: true) } } }'
+
+
+# ---------------------------------------------------------------- the shared layer (tools/lib/wcl.py)
+
+def test_difficulty_vocabulary_and_aliases(ref):
+    wl = ref.wcllib
+    for word in ("raid-finder", "raid finder", "lfr", "Raid_Finder", "LFR"):
+        assert wl.difficulty_name(word) == "raid-finder"
+    for word in ("mythic+", "dungeon mythic+", "dungeon-mythic-plus", "mythic-plus"):
+        assert wl.difficulty_name(word) == "dungeon-mythic-plus"
+    assert wl.difficulty_name("dungeon mythic") == "dungeon-mythic" and wl.difficulty_name("mythic") == "mythic"
+    # stage-library's numeric raid difficulties are accepted only where asked for
+    assert [wl.difficulty_name(x, numeric=True) for x in "1345"] == ["raid-finder", "normal", "heroic", "mythic"]
+    with pytest.raises(wl.WclError, match="is unknown"):
+        wl.difficulty_name("3")
+    with pytest.raises(wl.WclError, match="is unknown"):
+        wl.difficulty_name("easy")
+    # one map: a dungeon's mythic and mythic+ fights both carry fight.difficulty 10; the game ids 23 and 8 are not Warcraft Logs codes
+    assert wl.wcl_difficulty(False, "mythic") == wl.wcl_difficulty(False, "mythic+") == wl.wcl_difficulty(False, "dungeon-mythic") == (10,)
+    assert wl.game_difficulty(False, "mythic") == 23 and wl.game_difficulty(False, "mythic+") == 8
+    assert [wl.wcl_difficulty(True, d) for d in ("lfr", "normal", "heroic", "mythic")] == [(1,), (3,), (4,), (5,)]
+    assert wl.game_to_wcl_difficulty(23) == wl.game_to_wcl_difficulty(8) == 10 and wl.game_to_wcl_difficulty(17) == 1
+    with pytest.raises(wl.WclError, match="dungeon-normal does not exist for a raid"):
+        wl.wcl_difficulty(True, "dungeon-normal")
+    with pytest.raises(wl.WclError, match="lfr does not exist for a dungeon"):
+        wl.wcl_difficulty(False, "lfr")
+
+
+def test_every_difficulty_word_selects_the_stored_reference(ref, tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path)
+    monkeypatch.setattr(ref, "ROOT", tmp_path)
+    (tmp_path / "3470-raid-finder-x.txt").write_text("text\n")
+    for word in ("raid-finder", "raid finder", "lfr"):
+        r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", word])
+        assert r.exit_code == 0 and "text" in r.output, word
+    r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", "heroic"], standalone_mode=False)
+    assert isinstance(r.exception, ref.Fail) and "no stored reference" in str(r.exception)
+    r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", "easy"])
+    assert r.exit_code == 2 and "is unknown" in r.output
+
+
+def test_budget_guard_waits_for_the_reset(ref, tmp_path, monkeypatch):
+    wl = ref.wcllib
+    spent = iter([990, 990, 5, 5, 5, 5])
+    slept = []
+
+    def transport(url, body, headers):
+        if url.endswith("/token"):
+            return {"access_token": "t"}
+        if "rateLimitData" in json.loads(body)["query"]:
+            return {"data": {"rateLimitData": {"limitPerHour": 1000, "pointsSpentThisHour": next(spent), "pointsResetIn": 120}}}
+        return {"data": {"ok": 1}}
+
+    monkeypatch.setattr(wl.time, "sleep", lambda s: slept.append(s))
+    env = tmp_path / "wcl.env"
+    env.write_text("WCL_ID=a\nWCL_SECRET=b\n")
+    w = wl.GuardedWcl(tmp_path / "cache", reserve=40, wait=True, env_file=env, transport=transport, log=lambda m: None)
+    assert w.query("{ a }") == {"ok": 1}
+    assert 125 in slept
+
+
+def test_cooldown_cache_follows_the_db2_build(ref, tmp_path):
+    wl = ref.wcllib
+
+    class Row(dict):
+        def __init__(self, parent_id, **kw):
+            super().__init__(**kw)
+            self.parent_id = parent_id
+
+    class Table:
+        def __init__(self, rows):
+            self.rows, self.by_id = rows, {r.parent_id: r for r in rows}
+
+        def find(self, **kw):
+            return [r for r in self.rows if all(r[k] == v for k, v in kw.items())]
+
+    tables = {"SpellCooldowns": Table([Row(1, DifficultyID=0, RecoveryTime=120000, CategoryRecoveryTime=0)]),
+              "SpellName": Table([Row(1, Name="Big")])}
+    c = wl.Cooldowns(tmp_path, open_table=tables.__getitem__, build="b1")
+    assert c.ms(1) == 120000 and c.names == {1: "Big"}
+    c.save()
+    doc = json.loads((tmp_path / "spell-cooldowns.json").read_text())
+    assert doc == {"build": "b1", "ms": {"1": 120000}}
+
+    def unreadable(name):
+        raise AssertionError("DB2 read")
+    assert wl.Cooldowns(tmp_path, open_table=unreadable, build="b1").ms(1) == 120000     # same build: the cache answers
+    with pytest.raises(AssertionError):                                                     # a new build: DB2 is read again
+        wl.Cooldowns(tmp_path, open_table=unreadable, build="b2").ms(1)
+    assert wl.Cooldowns(tmp_path, open_table=unreadable, build="b2", lenient=True).ms(1) == 0
+
+
+# ---------------------------------------------------------------- events and players
+
+def run_cli(ref, *args):
+    from click.testing import CliRunner
+    return CliRunner().invoke(ref.cli, list(args), standalone_mode=False)
+
+
+def events_fixture(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    (tmp_path / "ref").mkdir()
+    (tmp_path / "ref" / "3470-raid-finder-x.json").write_text(json.dumps(dict(report="R", fight=7, encounter_name="Nek")))
+    cache = tmp_path / "cache"
+    put(cache, ref.q_fights("R"), {"reportData": {"report": {"fights": [
+        dict(id=7, encounterID=3470, difficulty=1, kill=True, startTime=1000, endTime=201000)]}}})
+    put(cache, ref.q_actors_all("R"), {"reportData": {"report": {"masterData": {
+        "actors": [dict(id=1, name="Boss", type="NPC", subType="Boss"), dict(id=2, name="Pri", type="Player", subType="Priest"),
+                   dict(id=3, name="War", type="Player", subType="Warrior")],
+        "abilities": [dict(gameID=555, name="Barrage")]}}}})
+    put(cache, ref.q_details("R", 7), {"reportData": {"report": {"playerDetails": {"data": {"playerDetails": {
+        "healers": [dict(id=2, icon="Priest-Discipline")], "dps": [dict(id=3, icon="Warrior-Arms")], "tanks": []}}}}}})
+    cast = lambda t: dict(timestamp=t, type="cast", sourceID=1, abilityGameID=555)
+    dmg = lambda t, tgt, amount, **kw: dict(timestamp=t, type="damage", sourceID=1, targetID=tgt, abilityGameID=555, amount=amount, **kw)
+    put(cache, ref.q_ability_events("R", 7, [555], None), {"reportData": {"report": {"events": {"data": [
+        cast(11000), dmg(11000, 2, 1000, x=5, y=6), dmg(11000, 3, 3000, absorbed=500),
+        cast(41000), dmg(41000, 2, 2000), dmg(41000, 3, 4000), {"timestamp": 41000, "type": "applydebuff", "sourceID": 1,
+                                                                  "targetID": 2, "abilityGameID": 555}],
+        "nextPageTimestamp": None}}}})
+    return cache
+
+
+def test_events_timeline_and_summary(ref, tmp_path, monkeypatch):
+    cache = events_fixture(ref, tmp_path, monkeypatch)
+    r = run_cli(ref, "events", "3470", "--ability", "555", "--offline", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    doc = json.loads(r.stdout)
+    k = doc["kills"][0]
+    assert (k["report"], k["fight"], k["reference"], k["duration_s"]) == ("R", 7, True, 200.0)
+    first = k["events"][1]                      # the first damage event: seconds from the pull, units named, x and y kept
+    assert (first["t_s"], first["type"], first["source"], first["target"]) == (10.0, "damage", "Boss", "Priest-Discipline#2")
+    assert (first["amount"], first["x"], first["y"], first["ability_name"]) == (1000, 5, 6, "Barrage")
+    s = k["summary"]["555"]
+    assert s["first_s"] == 10.0 and s["casts"] == 2 and s["types"] == {"cast": 2, "damage": 4, "applydebuff": 1}
+    assert s["interval_s"]["median"] == 30.0                     # between the casts of the one source
+    assert s["volleys"] == 2 and s["targets_per_volley"]["median"] == 2.0
+    # amount per target hit: damage + absorbed of one volley and target
+    assert sorted(s["amount_per_target"][x] for x in ("min", "max")) == [1000, 4000] and s["amount_per_target"]["n"] == 4
+    text = run_cli(ref, "events", "3470", "--ability", "555", "--offline", "--cache", str(cache)).stdout
+    assert "Priest-Discipline#2" in text and "summary per ability" in text and "interval 30.0" in text
+
+
+def test_events_type_filter_and_difficulty(ref, tmp_path, monkeypatch):
+    cache = events_fixture(ref, tmp_path, monkeypatch)
+    r = run_cli(ref, "events", "3470", "--ability", "555", "--offline", "--cache", str(cache), "--json",
+                "--type", "applydebuff", "--difficulty", "lfr")
+    doc = json.loads(r.stdout)
+    assert [e["type"] for e in doc["kills"][0]["events"]] == ["applydebuff"] and doc["difficulty"] == "raid-finder"
+    # a second stored difficulty makes the choice ambiguous without --difficulty
+    (tmp_path / "ref" / "3470-heroic-x.json").write_text("{}")
+    r = run_cli(ref, "events", "3470", "--ability", "555", "--offline", "--cache", str(cache))
+    assert isinstance(r.exception, ref.Fail) and "pass --difficulty" in str(r.exception)
+    r = run_cli(ref, "events", "3470", "--ability", "x", "--offline", "--cache", str(cache))
+    assert "ability ids" in r.output or "ability ids" in str(r.exception)
+
+
+def details(*players):
+    roles = {"tanks": [], "healers": [], "dps": []}
+    for role, p in players:
+        roles[role].append(p)
+    return {"reportData": {"report": {"playerDetails": {"data": {"playerDetails": roles}}}}}
+
+
+def combatant(pid, name, icon, ilvl, crit, talents):
+    stats = {"Intellect": dict(min=3000, max=3000 + pid), "Crit": dict(min=crit, max=crit), "Haste": dict(min=500, max=500),
+             "Mastery": dict(min=400, max=400), "Versatility": dict(min=100, max=100), "Stamina": dict(min=9, max=9),
+             "Item Level": dict(min=ilvl, max=ilvl)}
+    return dict(id=pid, name=name, icon=icon, combatantInfo=dict(stats=stats, talentTree=[dict(id=t, rank=1, nodeID=t) for t in talents]))
+
+
+def test_players_census_over_ranked_kills(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    monkeypatch.setattr(ref, "talent_names", lambda ids: {i: f"Talent {i}" for i in ids})
+    (tmp_path / "ref").mkdir()
+    (tmp_path / "ref" / "3470-raid-finder-x.json").write_text(json.dumps(dict(report="R", fight=7, encounter_name="Nek")))
+    cache = tmp_path / "cache"
+    rank = lambda name, code, fid: dict(name=name, size=25, report=dict(code=code, fightID=fid))
+    put(cache, ref.q_spec_rankings(3470, 1, "Priest-Discipline", "hps"), {"worldData": {"encounter": {"characterRankings": {
+        "rankings": [rank("A", "K1", 1), rank("B", "K2", 2), rank("A", "K1", 1), rank("C", "K3", 3)]}}}})
+    put(cache, ref.q_details("K1", 1), details(("healers", combatant(5, "A", "Priest-Discipline", 330, 700, [1, 2, 3])),
+                                               ("dps", combatant(6, "Other", "Warrior-Arms", 300, 900, [9]))))
+    put(cache, ref.q_details("K2", 2), details(("healers", combatant(5, "B", "Priest-Discipline", 334, 800, [1, 2, 4]))))
+    r = run_cli(ref, "players", "3470", "--kills", "2", "--spec", "Priest-Discipline", "--offline", "--cache", str(cache), "--json")
+    assert r.exception is None, r.exception
+    doc = json.loads(r.stdout)
+    assert [k["report"] for k in doc["kills"]] == ["K1", "K2"] and doc["players"] == 2 and list(doc["specs"]) == ["Priest-Discipline"]
+    c = doc["specs"]["Priest-Discipline"]
+    assert (c["role"], c["n"], c["item_level"]["median"], c["item_level"]["min"], c["item_level"]["max"]) == ("healer", 2, 332.0, 330, 334)
+    assert c["stats"]["Crit"]["median"] == 750.0 and c["primary"]["Intellect"]["max"] == 3005
+    t = c["talents"]
+    assert (t["distinct"], t["with_talents"], t["top_loadouts"][0]["n"]) == (2, 2, 1)
+    assert {e["id"]: e["n"] for e in t["entries"]} == {1: 2, 2: 2, 3: 1, 4: 1} and t["entries"][0]["name"] == "Talent 1"
+    assert all("name" not in p for p in doc["roster"])                       # no retail character name
+    text = run_cli(ref, "players", "3470", "--kills", "2", "--spec", "Priest-Discipline", "--offline", "--cache", str(cache)).stdout
+    assert "item level median 332.0 (330-334)" in text and "3 Talent 3 x1" in text and "in every loadout: 2; in some: 2" in text
+
+
+def test_players_without_spec_counts_every_player(ref, tmp_path, monkeypatch):
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path / "ref")
+    monkeypatch.setattr(ref, "talent_names", lambda ids: {})
+    cache = tmp_path / "cache"
+    put(cache, ref.q_rankings(3470, 1), {"worldData": {"encounter": {"characterRankings": {
+        "rankings": [dict(name="A", size=25, report=dict(code="K1", fightID=1))]}}}})
+    put(cache, ref.q_details("K1", 1), details(("healers", combatant(5, "A", "Priest-Discipline", 330, 700, [1])),
+                                               ("dps", combatant(6, "B", "Warrior-Arms", 300, 900, [])),
+                                               ("tanks", combatant(7, "C", "Warrior-Protection", 310, 600, [2]))))
+    r = run_cli(ref, "players", "3470", "--difficulty", "raid finder", "--kills", "1", "--offline", "--cache", str(cache), "--json")
+    doc = json.loads(r.stdout)
+    assert list(doc["specs"]) == ["Warrior-Protection", "Priest-Discipline", "Warrior-Arms"]        # tank, healer, damage
+    assert doc["specs"]["Warrior-Arms"]["talents"]["with_talents"] == 0
+    r = run_cli(ref, "players", "3470", "--difficulty", "raid finder", "--spec", "Priest", "--offline")
+    assert "Class-Spec" in str(r.exception)

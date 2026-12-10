@@ -872,6 +872,21 @@ class RaidTest(unittest.TestCase):
         with self.assertRaisesRegex(sr.ReconError, "mythic\\+ does not exist for a raid"):
             sr.game_difficulty(True, "mythic+")
 
+    def test_difficulty_vocabulary_and_dungeon_mythic_code(self):
+        # a dungeon encounter's fights carry fight.difficulty 10 (Mythic and Mythic+), never 23: one map for every tool
+        self.assertEqual(sr.wcl_difficulty(False, "mythic"), (10,))
+        self.assertEqual(sr.wcl_difficulty(False, "mythic+"), (10,))
+        self.assertEqual(sr.game_difficulty(False, "mythic"), "23")
+        for word, short in (("raid-finder", "lfr"), ("raid finder", "lfr"), ("lfr", "lfr"), ("dungeon-mythic-plus", "mythic+"),
+                            ("dungeon mythic+", "mythic+"), ("mythic+", "mythic+"), ("dungeon-mythic", "mythic"),
+                            ("dungeon-normal", "normal"), ("heroic", "heroic")):
+            self.assertEqual(sr.short_difficulty(word), short, word)
+        self.assertEqual(sr.wcl_difficulty(False, "dungeon-heroic"), (2,))
+        with self.assertRaisesRegex(sr.ReconError, "is unknown"):
+            sr.short_difficulty("easy")
+        with self.assertRaisesRegex(sr.ReconError, "dungeon-normal does not exist for a raid"):
+            sr.wcl_difficulty(True, "dungeon-normal")
+
     def test_raid_kills_and_fight_start(self):
         ranks = {"worldData": {"encounter": {"fightRankings": {"rankings": [
             {"report": {"code": c, "fightID": i}} for i, c in enumerate("AABCDEFGH", 1)]}}}}

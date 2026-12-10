@@ -23,10 +23,12 @@ files open immutable (no -shm/lock); the current file opens mode=ro.
 
 Encounter report (schema 5 tables encounter, encounter_player, encounter_spell, encounter_target, encounter_death):
 `telemetry TARGET encounters [--since/--until]` lists the pulls; `telemetry TARGET encounter ID [--player NAME]
-[--wcl [--kills N]] [--ref [FILE]] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
+[--wcl [--kills N]] [--ref [FILE]] [--difficulty D] [--json]` prints Warcraft-Logs-style tables of one pull (damage, healing, damage taken, spells,
 deaths, targets); --ref compares it with the stored retail kill (docs/reference/wcl/<encounter_id>-<difficulty>-*.json);
 --wcl adds the Warcraft Logs reference of the same encounter and difficulty (docs/bot-events.md,
 "Encounter report"; credentials ~/.config/wcl.env, responses cached under $RUNTIME_ROOT/cache/warcraftlogs).
+`telemetry TARGET encounter A,B[,C] --compare` puts pulls of one encounter side by side (ID or SLICE:ID each): per spec
+and ability the casts and amount per cast, and damage taken by ability.
 
 Derived values (each over stored rows only):
 
@@ -970,7 +972,7 @@ class SpellNames:
                 pass
 
 
-COOLDOWN_MS = 60000   # a spell is a cooldown when its own DB2 row recovers in this long or longer
+COOLDOWN_MS = wcllib.COOLDOWN_MS
 
 
 def open_db2(name):
@@ -987,59 +989,10 @@ def open_db2(name):
     return wowdb2.open_table(name, directory=data)
 
 
-class SpellCooldowns:
-    """Cooldown milliseconds of a spell from DB2, cached as JSON beside the spell names: the larger of RecoveryTime
-    and CategoryRecoveryTime of its own SpellCooldowns row (DifficultyID 0). A spell with no row takes the cooldown of
-    the spells of its name when every one of them has a row of COOLDOWN_MS or more; otherwise 0. A lookup that cannot
-    read DB2 answers 0 and is not cached."""
-
-    def __init__(self):
-        self.path = runtime_root() / "cache" / "telemetry" / "spell-cooldowns.json"
-        try:
-            self.cache = {int(k): v for k, v in json.loads(self.path.read_text()).items()}
-        except (OSError, ValueError):
-            self.cache = {}
-        self.dirty = False
-        self.tables = None
-
-    def ms(self, sid):
-        if sid not in self.cache:
-            got = self.db2(sid)
-            if got is None:
-                return 0
-            self.cache[sid] = got
-            self.dirty = True
-        return self.cache[sid]
-
-    def db2(self, sid):
-        if self.tables is None:
-            try:
-                cd = {}
-                for r in open_db2("SpellCooldowns").find(DifficultyID=0):
-                    cd[r.parent_id] = max(cd.get(r.parent_id, 0), r["RecoveryTime"], r["CategoryRecoveryTime"])
-                names = {k: r["Name"] for k, r in open_db2("SpellName").by_id.items()}
-                by_name = {}
-                for k, v in cd.items():
-                    if k in names:
-                        by_name.setdefault(names[k], []).append(v)
-                self.tables = (cd, names, by_name)
-            except Exception:
-                self.tables = False
-        if not self.tables:
-            return None
-        cd, names, by_name = self.tables
-        if sid in cd:
-            return cd[sid]
-        rows = by_name.get(names.get(sid), [])
-        return max(rows) if rows and min(rows) >= COOLDOWN_MS else 0
-
-    def save(self):
-        if self.dirty:
-            try:
-                self.path.parent.mkdir(parents=True, exist_ok=True)
-                self.path.write_text(json.dumps({str(k): v for k, v in sorted(self.cache.items())}))
-            except OSError:
-                pass
+def SpellCooldowns():
+    """The shared cooldown lookup (tools/lib/wcl.py), cached under $RUNTIME_ROOT/cache and tied to the DB2 build; a lookup
+    that cannot read DB2 answers 0."""
+    return wcllib.Cooldowns(runtime_root() / "cache", open_table=open_db2, error=Fail, lenient=True)
 
 
 def encounter_schema(db):
@@ -1386,9 +1339,9 @@ def annotate(rep, ref):
         r["ref_used"] = 100 * sp["used"] if sp else None
 
 
-def run_wcl(db, rep, kills, offline, fights_arg, pages, seed):
+def run_wcl(db, rep, kills, offline, fights_arg, pages, seed, difficulty=None):
     enc = rep["encounter"]
-    wdiff = wcllib.game_to_wcl_difficulty(enc["difficulty"], Fail)
+    wdiff = wcllib.DIFFICULTIES[difficulty]["wcl"][0] if difficulty else wcllib.game_to_wcl_difficulty(enc["difficulty"], Fail)
     w = TelWcl(runtime_root() / "cache" / "warcraftlogs", offline=offline)
     before = w.rate()
     if fights_arg:
@@ -1415,8 +1368,7 @@ def run_wcl(db, rep, kills, offline, fights_arg, pages, seed):
 
 REF_GLOB = "docs/reference/wcl/%d-%s-*.json"
 # the game's DifficultyID -> the difficulty token of a stored reference's file name (tools/wcl-ref/wcl-ref)
-REF_DIFFICULTY = {17: "raid-finder", 14: "normal", 15: "heroic", 16: "mythic", 1: "dungeon-normal", 2: "dungeon-heroic",
-                  23: "dungeon-mythic", 8: "dungeon-mythic-plus"}
+REF_DIFFICULTY = wcllib.GAME_TO_DIFFICULTY
 REF_BAND = 1.25          # the kill-time band is R .. R * REF_BAND
 REF_LOW, REF_HIGH = 0.75, 1.33
 WCL_MELEE = 1            # Warcraft Logs' ability id of every melee swing (ours: spell 0)
@@ -1427,7 +1379,7 @@ def find_reference(encounter_id, difficulty, path):
     if path:
         p = Path(path)
     else:
-        token = REF_DIFFICULTY.get(difficulty)
+        token = difficulty if isinstance(difficulty, str) else REF_DIFFICULTY.get(difficulty)
         if token is None:
             raise Fail(f"no reference difficulty for game difficulty {difficulty}; --ref FILE names one")
         root = HERE.parents[1]
@@ -1541,17 +1493,9 @@ def casts_vs_ref(ref, rows, names):
     return out
 
 
-TANK_SPECS = {"Warrior-Protection", "Paladin-Protection", "DeathKnight-Blood", "DemonHunter-Vengeance", "Druid-Guardian",
-              "Monk-Brewmaster"}
-HEALER_SPECS = {"Priest-Holy", "Priest-Discipline", "Paladin-Holy", "Shaman-Restoration", "Druid-Restoration",
-                "Monk-Mistweaver", "Evoker-Preservation"}
-ROLES = ("tank", "healer", "dps")
+ROLES = wcllib.ROLES
+spec_role = wcllib.spec_role
 RATE_KEYS = (("dps", "DPS"), ("hps", "HPS"), ("dtps", "DTPS"))
-
-
-def spec_role(spec):
-    """The role of a spec in Warcraft Logs' icon spelling: tank and healer specs by name, every other spec damage."""
-    return "tank" if spec in TANK_SPECS else "healer" if spec in HEALER_SPECS else "dps"
 
 
 def per_player_ref(db, rep, ref, names, cds):
@@ -2023,8 +1967,136 @@ def print_ref(r):
         print("no encounter notes besides cooldowns")
 
 
+# ---------------------------------------------------------------- --compare: pull against pull
+
+def parse_pulls(arg):
+    """[(slice or None, encounter row id)] of `A,B[,C]`: each `ID` (a pull of TARGET) or `SLICE:ID` (a pull of another target)."""
+    pulls = []
+    for part in arg.split(","):
+        where, _, num = part.strip().rpartition(":")
+        if not num.isdigit():
+            raise click.UsageError(f"--compare: {part!r} is not ID or SLICE:ID (ID = the `id` of `encounters`)")
+        pulls.append((where or None, int(num)))
+    if len(pulls) < 2:
+        raise click.UsageError("--compare needs two or more pulls: encounter A,B[,C] (ID or SLICE:ID each)")
+    return pulls
+
+
+def compare_reports(reps, labels, top):
+    """{pulls, specs, spells, taken} side by side for the reports of several pulls (build_report with every spell row).
+    spells: per spec, kind and spell id the casts and the amount per cast of the spec's players summed; taken: damage taken
+    by ability and attacker per second; specs: players and damage, healing and damage taken per player and second."""
+    def spec_totals(rep):
+        dur = rep["encounter"]["duration_s"] or 1
+        out = {}
+        for key, rows in (("dps", rep["damage"]), ("hps", rep["healing"]), ("dtps", rep["taken"])):
+            for r in rows:
+                s = out.setdefault(r["spec"], dict(n=0, dps=0, hps=0, dtps=0))
+                s[key] += r["amount"] / dur
+        for r in rep["damage"]:
+            out[r["spec"]]["n"] += 1
+        return out
+
+    totals = [spec_totals(r) for r in reps]
+    specs = sorted({s for t in totals for s in t}, key=lambda sp: (ROLES.index(spec_role(sp)), sp))
+    spec_rows = []
+    for sp in specs:
+        row = dict(spec=sp, role=spec_role(sp))
+        for i, t in enumerate(totals):
+            s = t.get(sp)
+            row.update({f"n{i}": s["n"] if s else None, f"dps{i}": s["dps"] / s["n"] if s else None,
+                        f"hps{i}": s["hps"] / s["n"] if s else None, f"dtps{i}": s["dtps"] / s["n"] if s else None})
+        spec_rows.append(row)
+
+    spells = {}
+    for i, rep in enumerate(reps):
+        for r in rep["spells"]:
+            a = spells.setdefault((r["spec"], r["kind"], r["spell"]), dict(name=r["name"], pulls={}))
+            p = a["pulls"].setdefault(i, dict(amount=0, casts=None, hits=0))
+            p["amount"] += r["amount"]
+            p["hits"] += r["hits"]
+            if r["casts"] is not None:
+                p["casts"] = (p["casts"] or 0) + r["casts"]
+    spell_rows = []
+    for (sp, kind, spell), a in spells.items():
+        row = dict(spec=sp, kind=kind, spell=spell, ability=a["name"], _rank=max(p["amount"] for p in a["pulls"].values()))
+        for i in range(len(reps)):
+            p = a["pulls"].get(i)
+            row[f"casts{i}"] = p["casts"] if p else None
+            row[f"amount{i}"] = p["amount"] if p else None
+            row[f"per_cast{i}"] = round(p["amount"] / p["casts"]) if p and p["casts"] else None
+        spell_rows.append(row)
+    spell_rows.sort(key=lambda r: (specs.index(r["spec"]), r["kind"] != "damage", -r["_rank"], r["spell"]))
+    if top:
+        kept, seen = [], {}
+        for r in spell_rows:
+            seen[(r["spec"], r["kind"])] = seen.get((r["spec"], r["kind"]), 0) + 1
+            if seen[(r["spec"], r["kind"])] <= top:
+                kept.append(r)
+        spell_rows = kept
+
+    taken = {}
+    for i, rep in enumerate(reps):
+        dur = rep["encounter"]["duration_s"] or 1
+        for r in rep["abilities"]:
+            a = taken.setdefault((r["spell"], r["attacker"]), dict(ability=r["ability"], pulls={}))
+            a["pulls"][i] = a["pulls"].get(i, 0) + r["amount"] / dur
+    taken_rows = []
+    for (spell, attacker), a in taken.items():
+        row = dict(spell=spell, ability=a["ability"], attacker=attacker, _rank=max(a["pulls"].values()))
+        for i in range(len(reps)):
+            row[f"taken{i}"] = a["pulls"].get(i)
+        taken_rows.append(row)
+    taken_rows.sort(key=lambda r: (-r["_rank"], r["spell"]))
+    if top:
+        taken_rows = taken_rows[:top]
+    for r in spell_rows + taken_rows:
+        del r["_rank"]
+    keys = ("id", "encounter_id", "name", "difficulty", "result", "duration_s", "group_size")
+    return dict(pulls=[dict(label=lab, **{k: r["encounter"][k] for k in keys}) for lab, r in zip(labels, reps)],
+                specs=spec_rows, spells=spell_rows, taken=taken_rows)
+
+
+def run_compare(ctx, arg, top):
+    base = ctx.obj["db"]
+    dbs, reps, labels = {}, [], []
+    names = SpellNames()
+    for where, num in parse_pulls(arg):
+        db = base if where is None else dbs.setdefault(where, Db(where, base.utc))
+        reps.append(build_report(db, num, names, None, 0))
+        labels.append(f"{where or base.target}:{num}")
+    names.save()
+    eids = {r["encounter"]["encounter_id"] for r in reps}
+    if len(eids) > 1:
+        raise Fail(f"--compare: the pulls are of different encounters ({', '.join(str(e) for e in sorted(eids))})")
+    out = compare_reports(reps, labels, top)
+    if ctx.obj["json"]:
+        print(json.dumps(out, separators=(",", ":"), default=str))
+        return
+    n = len(reps)
+    print("pulls compared (a column group per pull, in the order given):")
+    table([("pull", "label"), ("encounter", "name"), ("difficulty", "difficulty"), ("result", "result"), ("s", "duration_s"),
+           ("group", "group_size")],
+          [dict(p, difficulty=DIFFICULTY_NAMES.get(p["difficulty"], p["difficulty"])) for p in out["pulls"]])
+    cols = [("spec", "spec"), ("role", "role")]
+    for key in ("n", "dps", "hps", "dtps"):
+        cols += [(f"{key}[{i}]", f"{key}{i}") for i in range(n)]
+    print("\nPer spec: players, and damage / healing / damage taken per player and second")
+    table(cols, out["specs"])
+    cols = [("spec", "spec"), ("kind", "kind"), ("spell", "spell"), ("ability", "ability")]
+    for key in ("casts", "per_cast", "amount"):
+        cols += [(f"{key}[{i}]", f"{key}{i}") for i in range(n)]
+    print(f"\nSpells per spec{f' (top {top} per spec and kind)' if top else ''}: casts, amount per cast and amount of the "
+          "spec's players summed")
+    table(cols, out["spells"])
+    cols = [("spell", "spell"), ("ability", "ability"), ("attacker", "attacker")] + [(f"taken/s[{i}]", f"taken{i}") for i in range(n)]
+    print(f"\nDamage taken by ability per second{f' (top {top})' if top else ''}")
+    table(cols, out["taken"])
+    print("\n" + "  ".join(f"[{i}] = {lab}" for i, lab in enumerate(labels)))
+
+
 @command
-@click.argument("encounter_id", metavar="ID", type=int)
+@click.argument("encounter_id", metavar="ID")
 @click.option("--player", help="Per-spell breakdown of this player only (name, case-insensitive).")
 @click.option("--top", type=click.IntRange(min=0), default=10, show_default=True,
               help="Rows per ability list and spells per player (0 = all).")
@@ -2041,8 +2113,14 @@ def print_ref(r):
               help="--ref: pair each bot with its own reference player (by the label in its stage file) and list the biggest gaps.")
 @click.option("--stage", "stage_files", multiple=True, type=click.Path(dir_okay=False),
               help="--players: the stage file(s) the bots were staged from (default: the slice's stage folder).")
+@click.option("--difficulty", metavar="D",
+              help="--wcl and --ref use this difficulty instead of the pull's own: " + wcllib.DIFFICULTY_WORDS +
+                   " (also lfr, raid finder, mythic+).")
+@click.option("--compare", is_flag=True,
+              help="ID is A,B[,C]: pulls of this target (ID) or another (SLICE:ID), side by side per spec and ability.")
 @click.pass_context
-def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file, players, stage_files):
+def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file, players, stage_files,
+              difficulty, compare):
     """Warcraft-Logs-style tables of one pull (ID = the `id` of `encounters`).
 
     \b
@@ -2062,6 +2140,9 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   band R .. R x 1.25; damage taken by ability in Warcraft Logs' grouping (ability id alone, melee = 1,
                   amount + absorbed), every row, per second beside the reference, flagged missing / low (< 0.75) /
                   high (> 1.33) / ok; raid damage done, by target and per spec; the reference's boss cast timeline
+    --compare     ID is A,B[,C], pulls of this target (ID) or another (SLICE:ID): per spec the players and damage,
+                  healing and damage taken per player and second; per spec and spell the casts, amount per cast and
+                  amount (every pull in its own column group); damage taken by ability per second
     --players     with --ref: each bot against its own reference player, found by the `# reference-player:` label
                   above its `bot` line in the stage file (the `--stage` files, else the slice's stage folder files
                   whose `# reference:` header names the reference); per pair item level, stats, active time, damage
@@ -2070,6 +2151,14 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   external buffs received; then the ranked gaps over the raid
     """
     db = ctx.obj["db"]
+    if compare:
+        if wcl or ref_file is not None or player:
+            raise click.UsageError("--compare takes no --wcl, --ref or --player")
+        return run_compare(ctx, encounter_id, top)
+    if not encounter_id.isdigit():
+        raise click.UsageError(f"ID: {encounter_id!r} is not a number (A,B[,C] and SLICE:ID need --compare)")
+    encounter_id = int(encounter_id)
+    dname = wcllib.difficulty_name(difficulty, Fail) if difficulty else None
     if (players or stage_files) and ref_file is None:
         raise click.UsageError("--players and --stage need --ref")
     names = SpellNames()
@@ -2077,11 +2166,11 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     names.save()
     ref = info = note = None
     if wcl:
-        ref, info, note = run_wcl(db, rep, kills, offline, wcl_fights, wcl_pages, wcl_seed)
+        ref, info, note = run_wcl(db, rep, kills, offline, wcl_fights, wcl_pages, wcl_seed, dname)
         annotate(rep, ref)
         names.save()
     if ref_file is not None:
-        ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], rep["encounter"]["difficulty"], ref_file)
+        ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], dname or rep["encounter"]["difficulty"], ref_file)
         cds = SpellCooldowns()
         rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds, players, stage_files, top)
         names.save()

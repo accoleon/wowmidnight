@@ -37,7 +37,6 @@ import math
 import os
 import re
 import sys
-import time
 from collections import defaultdict
 from pathlib import Path
 
@@ -64,7 +63,7 @@ LIBRARY = ROOT / "stage-library"
 MAX_LEVEL = 90  # the content's maximum level (Midnight)
 TIERS = ("p25", "p50", "p90", "top")
 TIER_PERCENT = {"p25": 25, "p50": 50, "p90": 90}
-# Warcraft Logs fight.difficulty -> (name, slug)
+# Warcraft Logs fight.difficulty -> (name, directory slug); the directory of raid finder stays `lfr`
 DIFFICULTIES = {1: ("Raid Finder", "lfr"), 3: ("Normal", "normal"), 4: ("Heroic", "heroic"), 5: ("Mythic", "mythic")}
 RAID_BOT_LIMIT = 40
 MIN_GEAR_SLOTS = 10  # a loadout with fewer equipped slots is a partial log row, not a character
@@ -575,60 +574,11 @@ class Talents:
 # Warcraft Logs
 # ---------------------------------------------------------------------------
 
-class Wcl(_wcl.Wcl):
-    """The shared client raising StageError, with the points it spent and an hourly budget guard."""
+class Wcl(_wcl.GuardedWcl):
+    """The shared client raising StageError, with the points it spent and the hourly budget guard."""
 
     error = StageError
-
-    def __init__(self, *a, reserve=40, wait=False, log=None, **kw):
-        super().__init__(*a, **kw)
-        self.reserve, self.wait, self.log = reserve, wait, log or (lambda m: None)
-        self.start = None      # pointsSpentThisHour at the first live request
-        self.snap = None       # last {limitPerHour, pointsSpentThisHour, pointsResetIn}
-        self.since_snap = 0    # live requests since the snapshot
-        self.slept_resets = 0
-        self.spent_before_reset = 0
-
-    def _post(self, query):
-        if query != _wcl.RATE_SQL:
-            self._guard()
-            self.since_snap += 1
-        return super()._post(query)
-
-    def _snapshot(self):
-        self.snap = super()._post(_wcl.RATE_SQL)["rateLimitData"]
-        self.since_snap = 0
-        if self.start is None:
-            self.start = self.snap["pointsSpentThisHour"]
-        return self.snap
-
-    def _guard(self):
-        if self.snap is None:
-            self._snapshot()
-        est = self.snap["pointsSpentThisHour"] + 4 * self.since_snap
-        if self.snap["limitPerHour"] - est >= self.reserve:
-            return
-        self._snapshot()
-        while self.snap["limitPerHour"] - self.snap["pointsSpentThisHour"] < self.reserve:
-            reset = int(self.snap["pointsResetIn"]) + 5
-            if not self.wait:
-                raise BudgetExhausted("the hourly Warcraft Logs points are spent (%s of %s, resets in %d s); rerun "
-                                      "to resume from the cache, or pass --wait" % (
-                                          self.snap["pointsSpentThisHour"], self.snap["limitPerHour"], reset))
-            self.spent_before_reset += self.snap["pointsSpentThisHour"] - (self.start or 0)
-            self.log("points spent (%s of %s); waiting %d s for the hourly reset" % (
-                self.snap["pointsSpentThisHour"], self.snap["limitPerHour"], reset))
-            time.sleep(reset)
-            self.start = 0
-            self._snapshot()
-            self.start = 0
-
-    def points_used(self):
-        """Points spent by this run's live requests (0 for a fully cached run)."""
-        if self.offline or not self.live:
-            return 0
-        now = self._snapshot()
-        return self.spent_before_reset + now["pointsSpentThisHour"] - (self.start or 0)
+    budget_error = BudgetExhausted
 
     def pace(self):
         return _wcl.WCL_PACE
@@ -1785,18 +1735,21 @@ def _shown(path):
 # CLI
 # ---------------------------------------------------------------------------
 
+def raid_difficulty_id(word):
+    """The Warcraft Logs fight.difficulty of a raid difficulty word (raid-finder, lfr, normal, heroic, mythic or 1, 3, 4, 5)."""
+    name = _wcl.difficulty_name(word, StageError, numeric=True)
+    if not _wcl.DIFFICULTIES[name]["raid"]:
+        raise StageError("difficulty %s is a dungeon difficulty; the library is built from raids" % word)
+    return _wcl.DIFFICULTIES[name]["wcl"][0]
+
+
 def make_wcl(offline, cache, reserve, wait, refresh=False):
     return Wcl(cache, offline=offline, refresh=refresh, reserve=reserve, wait=wait,
                log=lambda m: print("stage-library: " + m, file=sys.stderr))
 
 
 def points_line(wcl):
-    if wcl.offline or not wcl.live:
-        return "points used: 0 (%d cached responses, %d live requests)" % (wcl.cached, wcl.live)
-    snap = wcl.snap
-    return "points used: %d (%d live requests, %d cached; %s of %s spent this hour, resets in %s s)" % (
-        wcl.points_used(), wcl.live, wcl.cached, wcl.snap["pointsSpentThisHour"], snap["limitPerHour"],
-        snap["pointsResetIn"])
+    return wcl.points_line()
 
 
 def main():
@@ -1843,8 +1796,9 @@ def main():
 
     @cli.command("build")
     @click.option("--zone", type=int, required=True, help="Warcraft Logs zone id (53 The Venomous Abyss)")
-    @click.option("--difficulty", default="1,3,4,5", show_default=True,
-                  help="Warcraft Logs difficulty ids: 1 LFR, 3 normal, 4 heroic, 5 mythic")
+    @click.option("--difficulty", default="raid-finder,normal,heroic,mythic", show_default=True,
+                  help="raid difficulties, comma-separated: raid-finder (lfr), normal, heroic, mythic; a Warcraft Logs "
+                       "difficulty id (1, 3, 4, 5) is accepted too")
     @click.option("--fights", type=int, default=30, show_default=True,
                   help="fights to read beyond the ones already cached, per difficulty")
     @click.option("--pages", type=int, default=2, show_default=True, help="characterRankings pages per encounter")
@@ -1857,7 +1811,7 @@ def main():
         log = lambda m: print("stage-library: " + m, file=sys.stderr)  # noqa: E731
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
         zinfo = zone_info(wcl, zone)
-        diffs = [int(x) for x in difficulty.split(",")]
+        diffs = [raid_difficulty_id(x) for x in difficulty.split(",")]
         for d in diffs:
             if d not in DIFFICULTIES or d not in [x["id"] for x in zinfo["difficulties"]]:
                 raise StageError("zone %d has no difficulty %d" % (zone, d))

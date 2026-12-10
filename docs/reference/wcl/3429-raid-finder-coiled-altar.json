@@ -1,7 +1,7 @@
 {
  "encounter_id": 3429,
  "encounter_name": "The Coiled Altar",
- "difficulty": "raid finder",
+ "difficulty": "raid-finder",
  "wcl_difficulty": 1,
  "game_difficulty": 17,
  "size": 25,

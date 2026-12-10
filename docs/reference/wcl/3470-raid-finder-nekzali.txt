@@ -1,4 +1,4 @@
-reference Qd8PDF6ZC7MtLWXG#22: encounter 3470 Nek'zali the Soulcoiler, raid finder, 25 players, kill 192.0 s, no wipe before it; phases at [0.0, 78.6, 131.9]; raid damage taken 419 k/s; deaths 0
+reference Qd8PDF6ZC7MtLWXG#22: encounter 3470 Nek'zali the Soulcoiler, raid-finder, 25 players, kill 192.0 s, no wipe before it; phases at [0.0, 78.6, 131.9]; raid damage taken 419 k/s; deaths 0
   raid damage done 1.72 M/s by target:
     259927 Nek'zali the Soulcoiler: 223.0 M
     263050 Echo of Jawae: 85.9 M

@@ -37,7 +37,7 @@ to `build/spawn-recon/<englishName slug>` (`den-of-nalorakk`); `logs`, `spec` an
 | `--browser` | `sources`/`spec`, debug: skip the plain fetch and load every page in Firefox |
 | `--guide-refresh` | `spec`: load the `--guide` pages again, replacing their cache entries |
 | `--guide-comments` | `spec`: also read a guide's comment tabs (skipped by default) |
-| `--difficulty` | `normal`, `heroic`, `mythic`, `mythic+` (a dungeon), `lfr`, `normal`, `heroic`, `mythic` (a raid): `logs` pulls that difficulty's fights; `spec` takes timings from that difficulty's `logs-<difficulty>.json` only |
+| `--difficulty` | the words every Warcraft Logs tool takes (`raid-finder\|normal\|heroic\|mythic\|dungeon-normal\|dungeon-heroic\|dungeon-mythic\|dungeon-mythic-plus`; `lfr`, `raid finder` and `mythic+` are aliases). A raid: `raid-finder`, `normal`, `heroic`, `mythic`; a dungeon: `normal`, `heroic`, `mythic` (the same as `dungeon-normal`, ...) and `mythic+` (`dungeon-mythic-plus`). `logs` pulls that difficulty's fights; `spec` takes timings from that difficulty's `logs-<name>.json` only; the files keep the short names `lfr`, `normal`, `heroic`, `mythic`, `mythic+` |
 | `--reports K` | `logs`: runs to analyse (default 20); a raid: kills per encounter |
 | `--trash` | `logs`, a raid: the trash pulls of the reports of the encounters' kills instead of the encounter kills (Trash) |
 | `--scan-pages P` | `logs` below Mythic+: pages of 50 recent reports of the dungeon's Warcraft Logs zone to scan (about 50 points a page) |
@@ -136,7 +136,8 @@ the points spent (`rateLimitData` before and after) and refuses to start with un
 - **Mythic+**: the dungeon's encounter in the newest Mythic+ zone (not PTR/Beta), its `characterRankings` give
   distinct (report, fight) runs; each run is one fight. Fight difficulty 10.
 - **Normal / Heroic / Mythic**: Warcraft Logs ranks no 5-player dungeon below Mythic+, so `logs` scans the zone's
-  recent reports for fights on the map with that difficulty (1 / 2 / 23); every fight on the map in a report
+  recent reports for fights on the map with that difficulty (Warcraft Logs fight.difficulty 1 / 2 / 10; a dungeon
+  fight is never 23, and Mythic and Mythic+ both carry 10); every fight on the map in a report
   with one difficulty is used (a report mixing two is counted, not used). The scan prints the reports with
   fights on the map by difficulty.
 

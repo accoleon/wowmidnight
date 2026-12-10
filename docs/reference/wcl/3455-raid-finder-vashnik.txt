@@ -1,4 +1,4 @@
-reference cY1WpzC3hx7DLfRN#11: encounter 3455 Vashnik the Malignant, raid finder, 25 players, kill 210.6 s, no wipe before it; phases at []; raid damage taken 598 k/s; deaths 1
+reference cY1WpzC3hx7DLfRN#11: encounter 3455 Vashnik the Malignant, raid-finder, 25 players, kill 210.6 s, no wipe before it; phases at []; raid damage taken 598 k/s; deaths 1
   raid damage done 1.85 M/s by target:
     259181 Vashnik: 322.0 M
     260895 Shrouded Venom: 48.3 M

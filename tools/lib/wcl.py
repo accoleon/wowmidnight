@@ -1,4 +1,4 @@
-"""Warcraft Logs API v2 client shared by tools/spawn-recon and tools/telemetry.
+"""Warcraft Logs API v2 client shared by the Warcraft Logs tools (spawn-recon, telemetry, stage-library, wcl-ref).
 
 GraphQL over the client-credentials OAuth flow with a response cache keyed by the sha256 of the query text
 (`<cache>/<sha256[:40]>.json.gz`). Credentials come from a KEY=VALUE file (WCL_ID / WCL_SECRET) and are never
@@ -11,6 +11,8 @@ import gzip
 import hashlib
 import json
 import os
+import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -22,30 +24,84 @@ WCL_API_URL = "https://www.warcraftlogs.com/api/v2/client"
 WCL_PACE = 0.5  # s between live requests
 RATE_SQL = "{ rateLimitData { limitPerHour pointsSpentThisHour pointsResetIn } }"
 
-# Warcraft Logs fight.difficulty for a 5-player dungeon. 10 (Mythic+) is what the API returns for keystone runs;
-# the others follow the game's DifficultyID (1 Normal, 2 Heroic, 23 Mythic; 8 is the game's keystone id).
-WCL_DIFFICULTY = {"normal": (1,), "heroic": (2,), "mythic": (23,), "mythic+": (10, 8)}
-# A raid: Warcraft Logs' fight.difficulty (1 LFR, 3 Normal, 4 Heroic, 5 Mythic).
-WCL_RAID_DIFFICULTY = {"lfr": (1,), "normal": (3,), "heroic": (4,), "mythic": (5,)}
-# The game's DifficultyID (what the server records) -> Warcraft Logs fight.difficulty.
-GAME_TO_WCL_DIFFICULTY = {17: 1, 14: 3, 15: 4, 16: 5, 1: 1, 2: 2, 8: 10, 23: 10}
+# One difficulty vocabulary for every tool: name -> the Warcraft Logs fight.difficulty codes, the game's DifficultyID
+# (what the server records) and the default group size. A raid: 1 raid finder, 3 normal, 4 heroic, 5 mythic. A dungeon
+# encounter's fights carry fight.difficulty 10 for Mythic and Mythic+ alike (keystone runs add keystoneLevel; no dungeon
+# fight reports 23 or 8); a dungeon's normal and heroic follow the game's ids (1, 2).
+DIFFICULTIES = {
+    "raid-finder": dict(raid=True, wcl=(1,), game=17, size=25),
+    "normal": dict(raid=True, wcl=(3,), game=14, size=25),
+    "heroic": dict(raid=True, wcl=(4,), game=15, size=25),
+    "mythic": dict(raid=True, wcl=(5,), game=16, size=20),
+    "dungeon-normal": dict(raid=False, wcl=(1,), game=1, size=5),
+    "dungeon-heroic": dict(raid=False, wcl=(2,), game=2, size=5),
+    "dungeon-mythic": dict(raid=False, wcl=(10,), game=23, size=5),
+    "dungeon-mythic-plus": dict(raid=False, wcl=(10,), game=8, size=5),
+}
+DIFFICULTY_WORDS = "|".join(DIFFICULTIES)   # for a --difficulty help text
+DIFFICULTY_ALIASES = {"lfr": "raid-finder", "mythic-plus": "dungeon-mythic-plus"}
+NUMERIC_RAID_DIFFICULTY = {"1": "raid-finder", "3": "normal", "4": "heroic", "5": "mythic"}   # a raid's fight.difficulty
+# The game's DifficultyID -> Warcraft Logs fight.difficulty, and -> the difficulty name.
+GAME_TO_WCL_DIFFICULTY = {d["game"]: d["wcl"][0] for d in DIFFICULTIES.values()}
+GAME_TO_DIFFICULTY = {d["game"]: n for n, d in DIFFICULTIES.items()}
+
+# Warcraft Logs spells a spec as the icon `Class-Spec`; every spec outside these two sets is damage.
+TANK_SPECS = {"Warrior-Protection", "Paladin-Protection", "DeathKnight-Blood", "DemonHunter-Vengeance", "Druid-Guardian",
+              "Monk-Brewmaster"}
+HEALER_SPECS = {"Priest-Holy", "Priest-Discipline", "Paladin-Holy", "Shaman-Restoration", "Druid-Restoration",
+                "Monk-Mistweaver", "Evoker-Preservation"}
+ROLES = ("tank", "healer", "dps")
+COOLDOWN_MS = 60000   # a spell is a cooldown when its own DB2 row recovers in this long or longer
+
+
+def spec_role(spec):
+    return "tank" if spec in TANK_SPECS else "healer" if spec in HEALER_SPECS else "dps"
 
 
 class WclError(Exception):
     """A known Warcraft Logs failure (credentials, HTTP, GraphQL errors, an uncached query offline)."""
 
 
-def wcl_difficulty(raid, difficulty, error=WclError):
-    """Warcraft Logs fight.difficulty codes for a difficulty name, by instance type."""
-    table = WCL_RAID_DIFFICULTY if raid else WCL_DIFFICULTY
-    if difficulty not in table:
+class BudgetExhausted(WclError):
+    """The hourly Warcraft Logs points are spent; the cache keeps everything fetched, so a rerun resumes."""
+
+
+def difficulty_name(text, error=WclError, numeric=False):
+    """The canonical name of a difficulty word: `raid finder`, `raid_finder` and `lfr` -> raid-finder, `mythic+` and
+    `dungeon mythic+` -> dungeon-mythic-plus. `numeric` also accepts a raid's Warcraft Logs fight.difficulty (1, 3, 4, 5)."""
+    word = str(text).strip().lower().replace("+", "-plus").replace(" ", "-").replace("_", "-")
+    if numeric and word in NUMERIC_RAID_DIFFICULTY:
+        return NUMERIC_RAID_DIFFICULTY[word]
+    word = DIFFICULTY_ALIASES.get(word, word)
+    if word in DIFFICULTIES:
+        return word
+    raise error("difficulty %s is unknown (one of %s; also lfr, raid finder, mythic+)" % (text, ", ".join(DIFFICULTIES)))
+
+
+def resolve_difficulty(text, raid, error=WclError):
+    """The canonical name of a difficulty word for a raid or a dungeon: `normal`, `heroic` and `mythic` name the
+    instance's own difficulty (dungeon-normal for a dungeon); raid-finder is raids only, dungeon-* dungeons only."""
+    name = difficulty_name(text, error)
+    if not raid and name in ("normal", "heroic", "mythic"):
+        name = "dungeon-" + name
+    if DIFFICULTIES[name]["raid"] != bool(raid):
         raise error("difficulty %s does not exist for a %s (one of %s)" % (
-            difficulty, "raid" if raid else "dungeon", ", ".join(sorted(table))))
-    return table[difficulty]
+            text, "raid" if raid else "dungeon", ", ".join(n for n, d in DIFFICULTIES.items() if d["raid"] == bool(raid))))
+    return name
+
+
+def wcl_difficulty(raid, difficulty, error=WclError):
+    """Warcraft Logs fight.difficulty codes for a difficulty word, by instance type."""
+    return DIFFICULTIES[resolve_difficulty(difficulty, raid, error)]["wcl"]
+
+
+def game_difficulty(raid, difficulty, error=WclError):
+    """The game's DifficultyID for a difficulty word, by instance type."""
+    return DIFFICULTIES[resolve_difficulty(difficulty, raid, error)]["game"]
 
 
 def game_to_wcl_difficulty(game_difficulty, error=WclError):
-    """Warcraft Logs fight.difficulty for a game DifficultyID (17 -> 1, 14 -> 3, 15 -> 4, 16 -> 5, 1/2/23 as is)."""
+    """Warcraft Logs fight.difficulty for a game DifficultyID (17 -> 1, 14 -> 3, 15 -> 4, 16 -> 5, 23 -> 10)."""
     if game_difficulty not in GAME_TO_WCL_DIFFICULTY:
         raise error("no Warcraft Logs difficulty for game difficulty %s" % game_difficulty)
     return GAME_TO_WCL_DIFFICULTY[game_difficulty]
@@ -142,3 +198,182 @@ class Wcl:
         if self.offline:
             return None
         return self._post(RATE_SQL)["rateLimitData"]
+
+
+class GuardedWcl(Wcl):
+    """The client with an hourly points guard: a live request first checks the points left (a rateLimitData snapshot,
+    refreshed after every 4 estimated points) and stops with `budget_error` when fewer than `reserve` remain, or sleeps
+    to the hourly reset with `wait`. It counts the points its live requests spent."""
+
+    budget_error = BudgetExhausted
+
+    def __init__(self, *a, reserve=40, wait=False, log=None, **kw):
+        super().__init__(*a, **kw)
+        self.reserve, self.wait, self.log = reserve, wait, log or (lambda m: None)
+        self.start = None      # pointsSpentThisHour at the first live request
+        self.snap = None       # last {limitPerHour, pointsSpentThisHour, pointsResetIn}
+        self.since_snap = 0    # live requests since the snapshot
+        self.spent_before_reset = 0
+
+    def _post(self, query):
+        if query != RATE_SQL:
+            self._guard()
+            self.since_snap += 1
+        return super()._post(query)
+
+    def _snapshot(self):
+        self.snap = super()._post(RATE_SQL)["rateLimitData"]
+        self.since_snap = 0
+        if self.start is None:
+            self.start = self.snap["pointsSpentThisHour"]
+        return self.snap
+
+    def _guard(self):
+        if self.snap is None:
+            self._snapshot()
+        est = self.snap["pointsSpentThisHour"] + 4 * self.since_snap
+        if self.snap["limitPerHour"] - est >= self.reserve:
+            return
+        self._snapshot()
+        while self.snap["limitPerHour"] - self.snap["pointsSpentThisHour"] < self.reserve:
+            reset = int(self.snap["pointsResetIn"]) + 5
+            if not self.wait:
+                raise self.budget_error("the hourly Warcraft Logs points are spent (%s of %s, resets in %d s); rerun "
+                                        "to resume from the cache, or pass --wait" % (
+                                            self.snap["pointsSpentThisHour"], self.snap["limitPerHour"], reset))
+            self.spent_before_reset += self.snap["pointsSpentThisHour"] - (self.start or 0)
+            self.log("points spent (%s of %s); waiting %d s for the hourly reset" % (
+                self.snap["pointsSpentThisHour"], self.snap["limitPerHour"], reset))
+            time.sleep(reset)
+            self.start = 0
+            self._snapshot()
+            self.start = 0
+
+    def points_used(self):
+        """Points spent by this run's live requests (0 for a fully cached run)."""
+        if self.offline or not self.live:
+            return 0
+        now = self._snapshot()
+        return self.spent_before_reset + now["pointsSpentThisHour"] - (self.start or 0)
+
+    def points_line(self):
+        if self.offline or not self.live:
+            return "points used: 0 (%d cached responses, %d live requests)" % (self.cached, self.live)
+        used = self.points_used()
+        return "points used: %d (%d live requests, %d cached; %s of %s spent this hour, resets in %s s)" % (
+            used, self.live, self.cached, self.snap["pointsSpentThisHour"], self.snap["limitPerHour"],
+            self.snap["pointsResetIn"])
+
+
+# ---------------------------------------------------------------- cooldowns from DB2
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def db2_dir(error=WclError):
+    """The client's DB2 directory: $WOWDB2_DATA_DIR, else data/dbc/enUS of this checkout or the main one."""
+    data = os.environ.get("WOWDB2_DATA_DIR")
+    if not data:
+        common = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                capture_output=True, text=True).stdout.strip()
+        data = next((str(d) for d in (ROOT / "data" / "dbc" / "enUS", Path(common).parent / "data" / "dbc" / "enUS")
+                     if d.is_dir()), None)
+    if not data:
+        raise error("no data/dbc/enUS (WOWDB2_DATA_DIR names a DB2 directory)")
+    return Path(data)
+
+
+def db2_build(data):
+    """The identity of the client data a cache is keyed to: the extracted build (data/BUILD) and the size and mtime of
+    the two tables the cooldowns read."""
+    build = ""
+    marker = Path(data).parent.parent / "BUILD"
+    if marker.is_file():
+        build = next((ln.split("=", 1)[1] for ln in marker.read_text().splitlines() if ln.startswith("build=")), "")
+    parts = [build]
+    for t in ("SpellCooldowns", "SpellName"):
+        st = (Path(data) / (t + ".db2")).stat()
+        parts.append("%d:%d" % (st.st_size, st.st_mtime_ns))
+    return "|".join(parts)
+
+
+class Cooldowns:
+    """Cooldown milliseconds of a spell from DB2 (SpellCooldowns, DifficultyID 0): the larger of RecoveryTime and
+    CategoryRecoveryTime of its own row. A spell with no row takes the cooldown of the spells of its name when every one
+    of them has a row of COOLDOWN_MS or more; otherwise 0. Answers are cached as JSON (`<cache>/spell-cooldowns.json`)
+    keyed to the DB2 build: a cache written for other client data is discarded. A lenient lookup that cannot read DB2
+    answers 0 and caches nothing. `open_table(name)` and `build` are replaceable for a test."""
+
+    def __init__(self, cache=None, open_table=None, build=None, error=WclError, lenient=False):
+        self.error, self.lenient, self._open, self._tables = error, lenient, open_table, None
+        self.path = Path(cache) / "spell-cooldowns.json" if cache else None
+        self.cache, self.dirty = {}, False
+        if self.path:
+            try:
+                if build is None:
+                    build = db2_build(db2_dir(error))
+            except (OSError, WclError):
+                build = None
+            self.build = build
+            try:
+                doc = json.loads(self.path.read_text())
+                if build is not None and doc.get("build") == build:
+                    self.cache = {int(k): v for k, v in doc["ms"].items()}
+            except (OSError, ValueError, KeyError, AttributeError):
+                pass
+
+    @classmethod
+    def from_tables(cls, cd, names):
+        """A lookup over ready tables: {spell id: cooldown ms of its own row} and {spell id: name}."""
+        c = cls()
+        by_name = {}
+        for sid, ms in cd.items():
+            if sid in names:
+                by_name.setdefault(names[sid], []).append(ms)
+        c._tables = (dict(cd), dict(names), by_name)
+        return c
+
+    def tables(self):
+        if self._tables is None:
+            if self._open is None:
+                sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+                import wowdb2
+                data = db2_dir(self.error)
+                self._open = lambda name: wowdb2.open_table(name, directory=str(data))
+            cd = {}
+            for r in self._open("SpellCooldowns").find(DifficultyID=0):
+                cd[r.parent_id] = max(cd.get(r.parent_id, 0), r["RecoveryTime"], r["CategoryRecoveryTime"])
+            names = {k: r["Name"] for k, r in self._open("SpellName").by_id.items()}
+            by_name = {}
+            for sid, ms in cd.items():
+                if sid in names:
+                    by_name.setdefault(names[sid], []).append(ms)
+            self._tables = (cd, names, by_name)
+        return self._tables
+
+    @property
+    def names(self):
+        return self.tables()[1]
+
+    def ms(self, sid):
+        if sid not in self.cache:
+            try:
+                cd, names, by_name = self.tables()
+            except Exception:
+                if not self.lenient:
+                    raise
+                return 0
+            rows = by_name.get(names.get(sid), [])
+            got = cd[sid] if sid in cd else max(rows) if rows and min(rows) >= COOLDOWN_MS else 0
+            self.cache[sid] = got
+            self.dirty = True
+        return self.cache[sid]
+
+    def save(self):
+        if self.dirty and self.path:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps({"build": self.build, "ms": {str(k): v for k, v in sorted(self.cache.items())}}))
+            except OSError:
+                return
+            self.dirty = False
