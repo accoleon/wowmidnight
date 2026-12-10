@@ -25,19 +25,28 @@ when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self
 when knows(363916) and self_level >= 60 and ready(363916) and in_combat and self_hp_pct <= 35 -> cast 363916 self
 # Azure Strike only on 2+ targets or on the move; Living Flame is the filler; Disintegrate
 # and Pyre spend Essence.
-when knows(364342) and ready(364342) and in_combat and not own_aura_up(364342) and not weapon_imbued(364342) and not poison_class_up(364342) and not heal_not_needed(364342) and not dot_still_running(364342) -> cast 364342
+# Blessing of the Bronze: the buff on the evoker is 381748 (the cast 364342 is not an aura), so the gate reads it.
+when knows(364342) and ready(364342) and in_combat and not has_aura(381748) -> cast 364342
 when knows(375087) and ready(375087) and in_combat and not own_aura_up(375087) and not weapon_imbued(375087) and not poison_class_up(375087) and not heal_not_needed(375087) and not dot_still_running(375087) -> cast 375087
-# Fire Breath: released at rank 1 on one or two targets (the longest damage over time, the shortest empower);
-# the full empower only on 3+ targets.
-when knows(357208) and ready(357208) and in_combat and victim and target_enemies_within(8) >= 3 -> cast 357208 victim
-when knows(357208) and ready(357208) and in_combat and victim -> cast 357208 victim empower 1
-when knows(370553) and ready(370553) and in_combat and not own_aura_up(370553) and not weapon_imbued(370553) and not poison_class_up(370553) and not heal_not_needed(370553) and not dot_still_running(370553) -> cast 370553
-# Eternity Surge: rank 1 on one or two targets, the full empower on 3+.
-when knows(359073) and ready(359073) and in_combat and victim and target_enemies_within(12) >= 3 -> cast 359073 victim
+# Empower ranks after SimulationCraft's midnight Scalecommander list (Mass Disintegrate). Eternity Surge with Eternity's
+# Span and Star Salvo strikes twice the rank's targets: rank 4 on 7+ enemies, 3 on 5-6, 2 on 3-4, else rank 1.
+when knows(359073) and ready(359073) and in_combat and victim and target_enemies_within(12) >= 7 -> cast 359073 victim
+when knows(359073) and ready(359073) and in_combat and victim and target_enemies_within(12) >= 5 -> cast 359073 victim empower 3
+when knows(359073) and ready(359073) and in_combat and victim and target_enemies_within(12) >= 3 -> cast 359073 victim empower 2
 when knows(359073) and ready(359073) and in_combat and victim -> cast 359073 victim empower 1
-# Deep Breath flies to the target's spot (minimum range 15 yards, maximum 50) and burns the enemies on the way.
-when knows(357210) and ready(357210) and in_combat and victim and target_distance >= 16 and target_distance <= 45 -> cast_at 357210 at victim
-when knows(357211) and ready(357211) and in_combat and victim and affordable(357211) and target_enemies_within(10) >= 3 -> cast 357211 victim
+# Tip the Scales releases the next empower at its full rank at once: spent on a ready Fire Breath.
+when knows(370553) and ready(370553) and ready(357208) and in_combat and victim and not has_aura(370553) -> cast 370553
+# Fire Breath: the rank matches the enemy count up to 4 (rank 1 on one target or more than 4).
+when knows(357208) and ready(357208) and in_combat and victim and has_aura(370553) -> cast 357208 victim
+when knows(357208) and ready(357208) and in_combat and victim and target_enemies_within(8) == 4 -> cast 357208 victim
+when knows(357208) and ready(357208) and in_combat and victim and target_enemies_within(8) == 3 -> cast 357208 victim empower 3
+when knows(357208) and ready(357208) and in_combat and victim and target_enemies_within(8) == 2 -> cast 357208 victim empower 2
+when knows(357208) and ready(357208) and in_combat and victim -> cast 357208 victim empower 1
+# Deep Breath flies to the target's spot (minimum range 15 yards, maximum 50) and burns the enemies on the way: on 2+ enemies.
+when knows(357210) and ready(357210) and in_combat and victim and target_distance >= 16 and target_distance <= 45 and target_enemies_within(12) >= 2 -> cast_at 357210 at victim
+# Disintegrate spends the Mass Disintegrate stacks (436336) first; Pyre only on 5+ enemies without them.
+when knows(356995) and ready(356995) and in_combat and affordable(356995) and not is_moving and has_aura(436336) -> cast 356995
+when knows(357211) and ready(357211) and in_combat and victim and affordable(357211) and target_enemies_within(10) >= 5 -> cast 357211 victim
 when knows(356995) and ready(356995) and in_combat and affordable(356995) and not is_moving -> cast 356995
 # Azure Strike is the moving filler; standing, Living Flame fills (Azure Strike is only the last resort below).
 when knows(362969) and ready(362969) and in_combat and victim and is_moving -> cast 362969 victim

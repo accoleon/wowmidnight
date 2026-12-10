@@ -40,23 +40,26 @@ when knows(11426) and ready(11426) and in_combat and not has_aura(11426) and (me
 when knows(122) and ready(122) and in_combat and not (group_tank and group_tank_hp > 0) and (melee_attackers_within(8) >= 2 or (melee_attackers_within(8) >= 1 and self_hp_pct <= 60)) -> cast 122 self
 when knows(120) and ready(120) and victim and in_combat and melee_attackers_within(8) >= 3 -> cast 120 victim
 when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 3 and self_mana_pct >= 15 -> cast 1449 self
-# step 2: 30455 Ice Lance
-when knows(30455) and self_level >= 10 and ready(30455) and victim and in_combat and has_aura(44544) and aura_stacks(44544) >= 2 -> cast 30455 victim
-# step 3: 1459 Arcane Intellect
+# Arcane Intellect.
 when knows(1459) and self_level >= 8 and ready(1459) and in_combat and not own_aura_up(1459) and not weapon_imbued(1459) and not poison_class_up(1459) and not heal_not_needed(1459) and not dot_still_running(1459) -> cast 1459
-# step 4: 205021 Ray of Frost
-when knows(205021) and self_level >= 10 and ready(205021) and in_combat and not own_aura_up(205021) and not weapon_imbued(205021) and not poison_class_up(205021) and not heal_not_needed(205021) and not dot_still_running(205021) -> cast 205021
-# step 5: 84714 Frozen Orb
-when knows(84714) and self_level >= 10 and ready(84714) and in_combat and not own_aura_up(84714) and not weapon_imbued(84714) and not poison_class_up(84714) and not heal_not_needed(84714) and not dot_still_running(84714) -> cast 84714
-# step 6: 190356 Blizzard (item 1317: from the level it is learned, at 3+ enemies on the target or on the bot)
+# Single target, after the retail raid finder cast mix on Nek'zali (Ice Lance 17/min, Flurry 5.3, Frostbolt and Frostfire Bolt 9,
+# Glacial Spike 3.5, Ray of Frost 1.3, Frozen Orb 1.2). Every damage rule names the victim.
+# Frozen Orb on cooldown.
+when knows(84714) and ready(84714) and in_combat and victim -> cast 84714 victim
+# Blizzard at 3+ enemies on the target or on the bot.
 when knows(190356) and ready(190356) and victim and in_combat and (target_enemies_within(10) >= 3 or melee_attackers_within(10) >= 3) -> cast_at 190356 at victim
-# step 7: 199786 Glacial Spike
-when knows(199786) and self_level >= 10 and ready(199786) and victim and in_combat and has_aura(1222865) -> cast 199786 victim
-# Item 1317: Ice Lance on a Fingers of Frost proc or 4+ Freezing 1221389 stacks; Fire Blast while Ice Lance is not learned; Arcane Explosion on two melee enemies.
+# Glacial Spike: the Frostbolt button while the Icicles transform 1222865 is up (the cast resolves the override).
+when knows(116) and has_aura(1222865) and ready(116) and in_combat and victim and not is_moving -> cast 116 victim
+# Ray of Frost on cooldown, standing.
+when knows(205021) and ready(205021) and in_combat and victim and not is_moving -> cast 205021 victim
+# Ice Lance on a Fingers of Frost 44544 charge or 4+ Freezing 1221389 stacks to shatter.
 when knows(30455) and ready(30455) and victim and in_combat and (has_aura(44544) or target_aura_stacks(1221389) >= 4) -> cast 30455 victim
+# Flurry builds Freezing when the victim carries fewer than 4.
+when knows(44614) and ready(44614) and victim and in_combat and target_aura_stacks(1221389) < 4 -> cast 44614 victim
+# Fire Blast while Ice Lance is not learned; Arcane Explosion on two melee enemies.
 when knows(319836) and not knows(30455) and ready(319836) and victim and in_combat -> cast 319836 victim
 when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 2 and self_mana_pct >= 40 -> cast 1449 self
-# step 8: 116 Frostbolt
-when knows(116) and self_level >= 1 and ready(116) and in_combat and not own_aura_up(116) and not weapon_imbued(116) and not poison_class_up(116) and not heal_not_needed(116) and not dot_still_running(116) -> cast 116
-# step 9: 44614 Flurry
-when knows(44614) and self_level >= 19 and ready(44614) and in_combat and not own_aura_up(44614) and not weapon_imbued(44614) and not poison_class_up(44614) and not heal_not_needed(44614) and not dot_still_running(44614) -> cast 44614
+# Frostbolt: the builder and the filler.
+when knows(116) and ready(116) and in_combat and victim and not is_moving -> cast 116 victim
+# Moving: Ice Lance.
+when knows(30455) and ready(30455) and in_combat and victim -> cast 30455 victim

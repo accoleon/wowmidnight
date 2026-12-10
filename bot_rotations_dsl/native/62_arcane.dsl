@@ -51,20 +51,24 @@ when knows(235450) and ready(235450) and in_combat and not has_aura(235450) and 
 when knows(122) and ready(122) and in_combat and not (group_tank and group_tank_hp > 0) and (melee_attackers_within(8) >= 2 or (melee_attackers_within(8) >= 1 and self_hp_pct <= 60)) -> cast 122 self
 when knows(1449) and ready(1449) and in_combat and melee_attackers_within(10) >= 3 and self_mana_pct >= 15 -> cast 1449 self
 
-# Cooldowns: Touch of the Magi at zero charges (it grants 4), Arcane Surge on cooldown.
-when knows(321507) and ready(321507) and in_combat and victim and power(16) == 0 -> cast 321507 victim
+# Cooldowns: Arcane Surge on cooldown; Touch of the Magi at zero charges (it grants 4) inside Arcane Surge 365362 or with
+# Arcane Surge more than 30 s away (actions.cooldowns: touch_of_the_magi,if=...&(buff.arcane_surge.up|cooldown.arcane_surge.remains>30)).
 when knows(365350) and ready(365350) and in_combat and victim -> cast 365350 victim
+when knows(321507) and ready(321507) and in_combat and victim and power(16) == 0 and (has_aura(365362) or not knows(365350) or cd_remaining(365350) > 30000) -> cast 321507 victim
 # Sunfury single target (SimulationCraft midnight mage_arcane.simc, actions.sunfury): Arcane Salvo 1242974 (2 stacks per
 # Arcane Blast, 1 per Arcane Orb, 4 per Prismatic Bolt, 20 at most) adds 3 percent Arcane Barrage damage per stack, a
 # 1 percent per stack chance of Prismatic Bolt, and with Glorious Incandescence one Meteorite per 8 stacks. Arcane Blast
 # at 4 Arcane Charges fills until the Salvo is full; Arcane Missiles spends Clearcasting 263725 below 12 stacks.
+# Arcane Soul 451038 (after Arcane Surge ends): every Arcane Barrage grants Clearcasting and Arcane Charges and keeps the
+# Salvo, so Arcane Barrage is cast for as long as it is up (actions.sunfury: arcane_barrage,if=buff.arcane_soul.up).
+when knows(44425) and ready(44425) and in_combat and victim and has_aura(451038) -> cast 44425 victim
 when knows(5143) and ready(5143) and in_combat and victim and has_aura(263725) and aura_stacks(1242974) < 12 -> cast 5143 victim
 # Prismatic Bolt (the Arcane Blast button while Prismatic Bolt! 1295942 is up: the cast resolves the override).
 when knows(30451) and has_aura(1295942) and ready(30451) and in_combat and victim -> cast 30451 victim
-# Arcane Barrage at the maximum Arcane Charges with a full Salvo, or with Clearcasting and 12+ stacks; with 9+ stacks when
+# Arcane Barrage at the maximum Arcane Charges with a full Salvo (25 stacks with the Sunfury talents), or with Clearcasting and 12+ stacks; with 9+ stacks when
 # Touch of the Magi is ready (the Barrage empties the charges Touch of the Magi refills); with any charge when mana is under
 # 15 percent.
-when knows(44425) and ready(44425) and in_combat and victim and max_power(16) > 0 and power(16) >= max_power(16) and (aura_stacks(1242974) >= 20 or (has_aura(263725) and aura_stacks(1242974) >= 12)) -> cast 44425 victim
+when knows(44425) and ready(44425) and in_combat and victim and max_power(16) > 0 and power(16) >= max_power(16) and (aura_stacks(1242974) >= 25 or (has_aura(263725) and aura_stacks(1242974) >= 12)) -> cast 44425 victim
 when knows(44425) and ready(44425) and in_combat and victim and power(16) >= 1 and aura_stacks(1242974) > 8 and knows(321507) and ready(321507) -> cast 44425 victim
 when knows(44425) and ready(44425) and in_combat and victim and power(16) >= 1 and self_mana_pct < 15 -> cast 44425 victim
 # Evocation below 10 percent mana (level 27).

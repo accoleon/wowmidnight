@@ -44,11 +44,13 @@ when knows(470411) and ready(470411) and victim and in_combat and target_aura_re
 when knows(191634) and ready(191634) and in_combat and not own_aura_up(191634) and not weapon_imbued(191634) and not poison_class_up(191634) and not heal_not_needed(191634) and not dot_still_running(191634) -> cast 191634
 when knows(114050) and ready(114050) and in_combat and not own_aura_up(114050) and not weapon_imbued(114050) and not poison_class_up(114050) and not heal_not_needed(114050) and not dot_still_running(114050) -> cast 114050
 when knows(443454) and ready(443454) and in_combat and not own_aura_up(443454) and not weapon_imbued(443454) and not poison_class_up(443454) and not heal_not_needed(443454) and not dot_still_running(443454) -> cast 443454
-when knows(117014) and ready(117014) and in_combat and affordable(117014) -> cast 117014
-when knows(61882) and ready(61882) and in_combat and affordable(61882) and target_enemies_within(8) >= 2 -> cast 61882
-when knows(462620) and ready(462620) and in_combat and affordable(462620) and target_enemies_within(8) >= 2 -> cast 462620
-when knows(8042) and ready(8042) and in_combat and affordable(8042) and target_enemies_within(8) < 2 -> cast 8042
-when knows(51505) and ready(51505) and in_combat -> cast 51505
+# The Maelstrom spenders go out under Master of the Elements (260734, the buff a Lava Burst leaves) or near the Maelstrom
+# cap; otherwise Lava Burst comes first and opens the buff (SimulationCraft's midnight single-target list).
+when knows(117014) and ready(117014) and in_combat and affordable(117014) and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 117014
+when knows(61882) and ready(61882) and in_combat and affordable(61882) and target_enemies_within(8) >= 2 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 61882
+when knows(462620) and ready(462620) and in_combat and affordable(462620) and target_enemies_within(8) >= 2 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 462620
+when knows(8042) and ready(8042) and in_combat and affordable(8042) and target_enemies_within(8) < 2 and (has_aura(260734) or max_power(11) - power(11) < 15) -> cast 8042
+when knows(51505) and ready(51505) and in_combat and not has_aura(260734) -> cast 51505
 when knows(188443) and ready(188443) and in_combat and target_enemies_within(10) >= 2 -> cast 188443
 when knows(462757) and ready(462757) and in_combat and not own_aura_up(462757) and not weapon_imbued(462757) and not poison_class_up(462757) and not heal_not_needed(462757) and not dot_still_running(462757) -> cast 462757
 when knows(188196) and ready(188196) and in_combat -> cast 188196
