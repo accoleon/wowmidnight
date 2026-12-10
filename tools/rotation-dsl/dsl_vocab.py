@@ -92,6 +92,10 @@ GATES: dict[str, tuple[str, int]] = {
     # The bot's victim is an encounter's walking add (a spread add of a policy of its map), alive and on the move:
     # a slow, root, stun or knockback rule holds it away from where it walks.
     "victim_walking_add": ("bool", 0),
+    # The victim carries a movement slow from anyone (a second slow changes nothing: the strongest one holds).
+    "victim_slowed": ("bool", 0),
+    # The victim's stun diminishing level (0 none).
+    "victim_stun_dr": ("int", 0),
     # Item 344, the target half: `Args[0]` filters the victim's harmful auras by `DispelType`
     # (`target_dispellable(9)` is the Soothe/Tranquilizing Shot enrage check of 102/103/104/105 -
     # without the filter it fired on any dispellable debuff, spending the rule on a non-enrage).
@@ -217,6 +221,8 @@ GATES.update({
     "prescience_target":           ("ptr",  0),
     "hammer_of_justice_target":    ("ptr",  0),
     "hamstring_target":            ("ptr",  0),
+    # The walking add of the bot's encounter a grip pulls away from the boss's home, never onto the ranged stand.
+    "walking_add_grip_target":     ("ptr",  0),
     "dispel_target":               ("ptr",  0),
     "dispel_curse_poison":         ("ptr",  0),
     "dispel_disease_poison":       ("ptr",  0),

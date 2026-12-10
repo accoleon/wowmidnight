@@ -21,7 +21,7 @@ when knows(465) and ready(465) and not has_aura(465) -> cast 465 self
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(96231) and self_level >= 27 and ready(96231) and victim and in_combat and interruptible_caster -> cast 96231 victim
 # An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
-when knows(853) and ready(853) and in_combat and victim and victim_walking_add and not target_aura(853) -> cast 853 victim
+when knows(853) and ready(853) and in_combat and victim and victim_walking_add and victim_stun_dr == 0 and not target_aura(853) -> cast 853 victim
 # step 1: 498 Divine Protection
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(498) and self_level >= 26 and ready(498) and in_combat and self_deadly and not has_aura(498) -> cast 498 self

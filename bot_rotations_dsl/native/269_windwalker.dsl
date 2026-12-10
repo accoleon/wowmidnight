@@ -17,7 +17,8 @@ include _shared/leaving_monk.dsl
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(116705) and self_level >= 18 and ready(116705) and victim and in_combat and interruptible_caster -> cast 116705 victim
 # An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
-when knows(116095) and ready(116095) and in_combat and victim and victim_walking_add and not target_aura(116095) -> cast 116095 victim
+when knows(116095) and ready(116095) and in_combat and victim and victim_walking_add and not victim_slowed and not target_aura(116095) -> cast 116095 victim
+when knows(119381) and ready(119381) and in_combat and victim and victim_walking_add and victim_stun_dr == 0 and enemies_within(6) >= 1 -> cast 119381 self
 # step 1: 115203 Fortifying Brew
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self_deadly and not has_aura(115203) -> cast 115203 self

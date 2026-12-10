@@ -20,7 +20,7 @@ when knows(136) and not in_combat and has_pet and pet_hp_pct <= 80 and not find_
 # step 0: 147362 Counter Shot
 when knows(147362) and self_level >= 18 and ready(147362) and victim and in_combat and interruptible_caster -> cast 147362 victim
 # An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
-when knows(5116) and ready(5116) and in_combat and victim and victim_walking_add and not target_aura(5116) -> cast 5116 victim
+when knows(5116) and ready(5116) and in_combat and victim and victim_walking_add and not victim_slowed and not target_aura(5116) -> cast 5116 victim
 # step 1: 109304 Exhilaration
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(109304) and self_level >= 10 and ready(109304) and in_combat and self_deadly and not has_aura(109304) -> cast 109304 self

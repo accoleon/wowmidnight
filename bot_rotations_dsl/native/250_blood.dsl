@@ -22,6 +22,9 @@ when knows(51052) and ready(51052) and deadly_count >= group_cooldown_members an
 when in_combat and role == tank and target_loose and ready(taunt) -> cast taunt victim
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when in_combat and role == tank and knows(49576) and untaunted_enemy(30) and not ready(taunt) and ready(49576) -> cast 49576 untaunted
+# An encounter's walking add close to where it must not arrive: Death Grip pulls it back to the Death Knight, never onto
+# the ranged stand (`walking_add_grip_target`).
+when knows(49576) and ready(49576) and in_combat and walking_add_grip_target -> cast 49576 walking_add_grip_target
 when in_combat and role == tank and knows(108199) and loose_enemies(15) >= 3 and ready(108199) -> cast 108199
 
 # 3. Interrupt: Mind Freeze 47528.
