@@ -70,14 +70,37 @@ Each refuses the whole run (exit 1, nothing written) with `file:line: what`:
 - a walk or kill on a UiMap that is not a declared floor, a walk with no kill after it, a gate whose boss has no
   `kill`, two files for one map.
 
+## Raid finder wing guides
+
+A raid file (`raid NAME`) holds one guide per raid finder wing: a `wing` line opens it, and the dungeon guide lines
+after it (`floor`, `faction`, `levels`, `tip`, `use`, `gate`, `with`, `walk`, `kill`) belong to it until the next
+`wing` line. Encounter blocks may stand before, between or after the wings.
+
+```
+raid The Venomous Abyss
+map 3004
+wing 3316 | The Soulcoilers      # the LFGDungeons id of the wing (DifficultyID 17) and its name
+floor 1 2606
+walk X Y Z UIMAP | label
+kill ENTRY X Y UIMAP | boss name
+```
+
+Each wing compiles like a dungeon guide, keyed `NAME: wing name`, into one `bot_dungeon_guide` row with
+`lfg_dungeon_id` set (the migration adds the column when it is missing; 0 is a map's own guide). The wings share the
+map's step id range in file order, and the map's `bot_instance_route` holds the entrance and every wing's boss rows.
+A raid file with wing guides also removes the map's rows of every other source (`bot_guide_step` and their
+`bot_guide_step_path`). The worldserver gives a raid finder instance (the LFGDungeons id it was created for, else
+the party's finder dungeon) only its own wing's guide (`BotGuideMgr::GetDungeonRoute`), never another source's guide
+of a map with a native guide. Compile checks: a repeated wing id, a dungeon line outside a `wing` block, and every
+dungeon guide check per wing.
+
 ## Encounter blocks
 
 A guide file also holds the encounter policies the bots fight its bosses by: one `encounter` block per boss,
 compiled by `--encounters` into its own characters-DB migration and loaded by the worldserver into
 `BotEncounter::Policy` (`BotEncounter::LoadPolicies`, at startup and on `.bots encounter reload`; `.bots encounter
-dump` prints every loaded field). A raid has no dungeon guide, so a raid's file starts `raid NAME` instead of
-`dungeon NAME` and holds only `map` and encounter blocks: it adds no guide step (the raid finder walks the wing by its own
-route). Block order is the order the worldserver tries the policies in (the first whose boss is engaged near the bot).
+dump` prints every loaded field). A raid's file starts `raid NAME` instead of
+`dungeon NAME` and holds `map`, encounter blocks and its raid finder wing guides (above). Block order is the order the worldserver tries the policies in (the first whose boss is engaged near the bot).
 
 ```
 raid The Venomous Abyss

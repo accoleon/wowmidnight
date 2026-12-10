@@ -1,32 +1,73 @@
-# The Venomous Abyss (raid map 3004): the encounter policies the bots fight its bosses by.
-# Compiled by tools/dungeon-guide/compile_dungeon_guide.py --encounters into the characters-DB tables bot_encounter,
-# bot_encounter_unit, bot_encounter_soak, bot_encounter_hold_cast, bot_encounter_walk_out, bot_encounter_raid_cooldown
-# and bot_encounter_tactic; the grammar is tools/dungeon-guide/README.md. A `raid` file holds encounter blocks only: the
-# raid finder walks the wing by its own route, so this file adds no guide steps for the map.
+# The Venomous Abyss (raid map 3004): the raid finder wing guides and the encounter policies the bots fight its bosses by.
+# Compiled by tools/dungeon-guide/compile_dungeon_guide.py: the `wing` blocks into the native guide rows of the map
+# (bot_guide_step, bot_guide_step_path, bot_dungeon_guide with its lfg_dungeon_id, bot_instance_route), the encounter
+# blocks (--encounters) into the characters-DB tables bot_encounter, bot_encounter_unit, bot_encounter_soak,
+# bot_encounter_hold_cast, bot_encounter_walk_out, bot_encounter_raid_cooldown and bot_encounter_tactic; the grammar is
+# tools/dungeon-guide/README.md. A raid finder instance walks only its own wing's guide (the LFGDungeons id it was
+# created for); the map has no Zygor guide.
 #
 # The blocks keep the order the worldserver tries them in (the first whose boss is engaged near the bot applies).
 
 raid The Venomous Abyss
 map 3004
 
+# The Soulcoilers (raid finder wing 3316): the raid zones in at the west end of the entry corridor (world_safe_locs
+# 200074, (-45, 0, 557.8)) and walks east. The corridor's Venomfang Juggernauts (60, +-5), the stair down on the south
+# side of the corridor's end (the navmesh has no way down at its middle), the Venomfang Seers and Assassins on the
+# landing (107-112, z 540) and the Juggernauts at the Soulcoil Well (160-174, z 522); Nek'zali the Soulcoiler is
+# pulled from the entrance side of the well. Then on east past the Juggernauts and Seers (292-299), the Writhing
+# Behemoth (350, 24), the pack at (364-369), round the south side of the pillar wall at x 380, past Gorefang the Reaver
+# (409) and down the ramp into the Pit of Fangs (z 465): the Venomfang Infusers (587, +-6), the Hatchlings of Vexhul
+# and The Twin Fangs (691, +-16). Points from the item 1721 raid finder walk and the navmesh (data/mmaps), trash from
+# the wing's spawns (the instance keeps only the trash spawn points of the wing's sections).
+wing 3316 | The Soulcoilers
+floor 1 2606
+floor 2 2607
+walk 27 -6 554 2606 | entry corridor
+walk 52 -2 553 2606 | the corridor Juggernauts
+walk 93 -30 553.5 2606 | the corridor's end, south side
+walk 112 -47 553.4 2606 | the head of the stair down
+walk 114 -30 545.7 2606 | the stair
+walk 110 -10 540.4 2606 | the Seers and Assassins landing
+walk 140 -6 531 2606 | the steps down to the well
+walk 160 0 522 2606 | the Juggernauts at the Soulcoil Well
+kill 259927 190 0 2606 | Nek'zali the Soulcoiler
+walk 240 0 522 2606 | past the Soulcoil Well
+walk 295 0 522.3 2606 | the Juggernauts and Seers
+walk 330 0 520 2606 | the hall
+walk 366 0 516.4 2606 | the Juggernauts and Assassin
+walk 378 -40 516.6 2606 | round the south side of the pillar wall
+walk 416 -10.7 516.7 2606 | Gorefang the Reaver
+walk 452 -13 511 2606 | the head of the ramp
+walk 479 -5.7 508.5 2606 | the ramp
+walk 512 0.4 484.8 2606 | the ramp, lower
+walk 547 2.4 467.3 2607 | the floor of the Pit of Fangs
+walk 587 0 468.4 2607 | the Venomfang Infusers
+walk 640 0 464.5 2607 | the Hatchlings of Vexhul
+# The Twin Fangs: the step names Vexhul, so the instance route's boss row carries a creature name the raid finder wing
+# filter knows.
+kill 257361 691 0 2607 | Vexhul
+
 # Nek'zali the Soulcoiler. Tether of Awakening shields her while the two Echoes of Jawae live, so the Echoes die first,
-# then the Restless Amani that walk to the Soulcoil Well. Each Echo's Hungering Pyre splits over the players within
-# 10 yd: ten members soak it. Hollowing Strikes stacks on her tank; the other tank takes her at six stacks, after any
-# Possession Barrage has resolved. The Soulcoil Well (areatrigger 41698, an 8 yd sphere at her home) hurts whoever stands
-# in it: she is held 10 yd from its centre on the entrance side (west), the ranged stand 28 yd and the healers 23 yd from
-# it on her side. An Essence Rend bearer leaves its Latent Cultist 30 yd or more from the well, and its dispel waits until
-# the bearer is clear of the others or 8 s of the aura are left; the Cultist bursts (1292899) at that spot 5.1 s after
-# the aura ends. The target of Possession Barrage walks 30 yd away from the raid for the cast, and the other tank taunts
-# her when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition, Ritual of Awakening and
-# Invoke from 28 to 40 s after each cast.
+# then the Restless Amani that walk to the Soulcoil Well. Each Echo's Hungering Pyre splits over the players within 10
+# yd: fifteen members and its target soak it, the raid finder reference kill's sixteen soakers a Pyre. Hollowing Strikes
+# stacks on her tank; the other tank takes her at ten stacks (retail raid finder tanks take over at 10-23), after any
+# Possession Barrage has resolved. The Soulcoil Well (areatrigger 41698, an 8 yd sphere at her home) hurts whoever
+# stands in it: she is held 10 yd from its centre on the entrance side (west), the ranged stand 28 yd and the healers 23
+# yd from it on her side. An Essence Rend bearer leaves its Latent Cultist 30 yd or more from the well, and its dispel
+# waits until the bearer is clear of the others or 8 s of the aura are left; the Cultist bursts (1292899) at that spot
+# 5.1 s after the aura ends. Possession Barrage strikes every player, less the farther its echoes fly from her to its
+# target: the target walks 30 yd away from the raid, which stands at her, for the cast, and the other tank taunts her
+# when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition, Ritual of Awakening and Invoke
+# from 28 to 40 s after each cast.
 encounter 3470 | Nek'zali the Soulcoiler
   boss 259927 | Nek'zali the Soulcoiler
   priority 263050 | Echo of Jawae
   priority 261509 | Restless Amani
   spread 261509 | Restless Amani, walking to the well
   shield 1289696 | Tether of Awakening
-  soak 263050 1289855 radius 10 soakers 10 | Hungering Pyre
-  tank_swap 1284109 stacks 6 hold 1284103 | Hollowing Strikes; never during Possession Barrage
+  soak 263050 1289855 radius 10 soakers 15 | Hungering Pyre
+  tank_swap 1284109 stacks 10 hold 1284103 | Hollowing Strikes; never during Possession Barrage
   no_go 8 | the Soulcoil Well
   stand boss 10 bearing 180deg ranged 28 healer 23 ranged_arc 1.22rad healer_arc 0.87rad
   carried 1287434 min 30 dispel_min 30 dispel_clear 8 burst 1292899 burst_delay_ms 5100 dispel_wait_left_ms 8000 | Essence Rend
