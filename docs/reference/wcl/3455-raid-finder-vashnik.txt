@@ -1,0 +1,84 @@
+reference cY1WpzC3hx7DLfRN#11: encounter 3455 Vashnik the Malignant, raid finder, 25 players, kill 210.6 s, no wipe before it; phases at []; raid damage taken 598 k/s; deaths 1
+  raid damage done 1.85 M/s by target:
+    259181 Vashnik: 322.0 M
+    260895 Shrouded Venom: 48.3 M
+    260905 Burning Venom: 18.6 M
+    cast 1280935 Dripping Fangs: n 8 [10.0, 28.0, 61.0, 91.0, 112.0, 145.0, 175.0, 196.0]
+    cast 1284663 : n 3 [24.0, 108.0, 192.0]
+    cast 1285979 Caustic Surge: n 4 [43.5, 44.6, 139.1, 140.2]
+  damage done per player (25):
+    Rogue-Subtlety                331.7 k/s
+    DeathKnight-Unholy            233.8 k/s
+    Warrior-Arms                  174.9 k/s
+    Warrior-Arms                  131.9 k/s
+    Hunter-BeastMastery           118.5 k/s
+    Shaman-Elemental               94.0 k/s
+    DeathKnight-Blood              88.3 k/s
+    Monk-Windwalker                81.6 k/s
+    Evoker-Augmentation            72.8 k/s
+    Rogue-Subtlety                 69.1 k/s
+    Rogue-Assassination            65.3 k/s
+    Priest-Shadow                  61.9 k/s
+    Warlock-Destruction            55.2 k/s
+    DeathKnight-Unholy             50.5 k/s
+    Warlock-Demonology             49.1 k/s
+    DeathKnight-Frost              45.9 k/s
+    Rogue-Outlaw                   39.9 k/s
+    DemonHunter-Havoc              37.5 k/s
+    Rogue-Outlaw                   20.6 k/s
+    DemonHunter-Vengeance          13.6 k/s
+    Druid-Restoration               4.1 k/s
+    custom-icon-inv_misc_herb_nightmarevine.jpg      3.2 k/s
+    Monk-Mistweaver                 2.4 k/s
+    Priest-Holy                     1.1 k/s
+    Paladin-Holy                    0.1 k/s
+
+per role over 25 players, 210.6 s (summed k/s)
+  tank     2 players  damage    101.9  healing     73.6  taken    117.7
+  healer   5 players  damage      7.7  healing    332.8  taken     94.6
+  dps     18 players  damage   1734.2  healing    171.7  taken    385.7
+per spec (median k/s per player), median item level 291.0
+  DeathKnight-Blood         1  damage     88.3  healing     59.4  taken     81.8
+  DemonHunter-Vengeance     1  damage     13.6  healing     14.2  taken     35.8
+  Druid-Restoration         2  damage      2.0  healing     67.7  taken     22.1
+  Monk-Mistweaver           1  damage      2.4  healing     49.0  taken     14.2
+  Paladin-Holy              1  damage      0.1  healing     84.4  taken     19.1
+  Priest-Holy               1  damage      1.1  healing     64.0  taken     17.1
+  DeathKnight-Frost         1  damage     45.9  healing     12.0  taken     22.8
+  DeathKnight-Unholy        2  damage    142.1  healing     10.8  taken     23.4
+  DemonHunter-Havoc         1  damage     37.5  healing      6.5  taken     17.6
+  Evoker-Augmentation       1  damage     72.8  healing      9.9  taken     23.8
+  Hunter-BeastMastery       1  damage    118.5  healing     10.2  taken     21.6
+  Monk-Windwalker           1  damage     81.6  healing      3.7  taken     19.7
+  Priest-Shadow             1  damage     61.9  healing     11.1  taken     27.9
+  Rogue-Assassination       1  damage     65.3  healing      7.3  taken     22.5
+  Rogue-Outlaw              2  damage     30.2  healing      2.6  taken     19.8
+  Rogue-Subtlety            2  damage    200.4  healing     11.6  taken     19.1
+  Shaman-Elemental          1  damage     94.0  healing     16.1  taken     22.2
+  Warlock-Demonology        1  damage     49.1  healing      9.0  taken     25.8
+  Warlock-Destruction       1  damage     55.2  healing      8.2  taken     18.8
+  Warrior-Arms              2  damage    153.4  healing     13.9  taken     19.2
+
+damage taken per second by ability (the kill)
+   1284561 Toxic Vapor                         116.8 k/s
+   1281925 Plague Froth                        112.5 k/s
+   1295798 Plague Wave                          98.4 k/s
+   1305901 Burning Presence                     69.1 k/s
+         1 Melee                                47.1 k/s
+   1280934 Dripping Fangs                       34.5 k/s
+   1295209 Caustic Explosion                    24.1 k/s
+   1298583 Gloom Expulsion                      23.5 k/s
+   1298587 Conflagrating Expulsion              21.7 k/s
+   1285979 Caustic Surge                        15.6 k/s
+   1302489 Stygian Burst                         9.6 k/s
+   1305833 Congealing Bolt                       6.8 k/s
+   1280935 Dripping Fangs                        5.8 k/s
+   1291467 Virulent Fumes                        3.8 k/s
+   1295173 Exploding Infection                   2.8 k/s
+   1294994 Stygian Infection                     2.3 k/s
+   1286737 Umbral Ejection                       1.6 k/s
+    387846 Fel Armor                             0.8 k/s
+      6940 Blessing of Sacrifice                 0.6 k/s
+    413924 Stretch Time                          0.3 k/s
+     32409 Shadow Word: Death                    0.2 k/s
+    453286 Set Fire to the Pain                  0.0 k/s

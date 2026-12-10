@@ -1,0 +1,502 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# requires-python = ">=3.12"
+# dependencies = ["click>=8.5,<9"]
+# ///
+"""wcl-ref - the retail reference kill of any dungeon or raid encounter, stored in the repo (tools/wcl-ref/README.md).
+
+  wcl-ref fetch ENCOUNTER --difficulty D [--size N]   pick the reference kill, write docs/reference/wcl/<stem>.json, .txt, .stage
+  wcl-ref rebuild [--stage]                           rewrite every stored reference from the response cache alone
+  wcl-ref show ENCOUNTER [--difficulty D]             print the stored text
+
+The stem is <encounter>-<difficulty>-<slug>. The kill is the first ranked kill of the size on the first page of the
+encounter's character rankings (default order) whose report holds no wipe of the encounter before it. The JSON holds
+every number of the text, unrounded (damage taken by ability and damage done by target keyed by spell id, per player
+the spec, role, item level, damage done, healing done, damage taken and the cooldown casts, the boss casts and the
+phases); `telemetry TARGET encounter ID --ref` reads it. The .stage is `stage-library from-report` of the same report
+and fight. Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs
+(the cache of an earlier fetcher under $RUNTIME_ROOT/cache/wcl is re-keyed on first use), credentials come from
+~/.config/wcl.env (never printed), and a fetch stops when fewer than --reserve points remain this hour.
+"""
+import gzip
+import hashlib
+import json
+import os
+import statistics
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import click
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+sys.path.insert(0, str(ROOT / "tools" / "lib"))
+import wcl as wcllib  # noqa: E402  (the shared Warcraft Logs client)
+
+REF_DIR = ROOT / "docs" / "reference" / "wcl"
+STAGE_LIBRARY = ROOT / "tools" / "stage-library" / "stage-library"
+COOLDOWN_MS = 60000   # a spell is a cooldown when its own DB2 row recovers in this long or longer
+ROLES = ("tank", "healer", "dps")
+# role of a player from the spec (Warcraft Logs' icon spelling); every other spec is damage
+TANKS = {"Warrior-Protection", "Paladin-Protection", "DeathKnight-Blood", "DemonHunter-Vengeance", "Druid-Guardian",
+         "Monk-Brewmaster"}
+HEALERS = {"Priest-Holy", "Priest-Discipline", "Paladin-Holy", "Shaman-Restoration", "Druid-Restoration", "Monk-Mistweaver",
+           "Evoker-Preservation"}
+# difficulty name -> (Warcraft Logs fight.difficulty, the game's DifficultyID, default size)
+DIFFICULTIES = {
+    "raid finder": (1, 17, 25), "normal": (3, 14, 25), "heroic": (4, 15, 25), "mythic": (5, 16, 20),
+    "dungeon normal": (1, 1, 5), "dungeon heroic": (2, 2, 5), "dungeon mythic": (10, 23, 5), "dungeon mythic+": (10, 8, 5),
+}
+TABLES = ("Healing", "DamageDone", "DamageTaken", "Casts")
+
+
+def token(difficulty):
+    """The file-name token of a difficulty: `raid-finder`, `dungeon-mythic-plus`."""
+    return difficulty.replace("+", " plus").replace(" ", "-")
+
+
+class Fail(Exception):
+    pass
+
+
+class BudgetExhausted(Fail):
+    pass
+
+
+def role_of(spec):
+    return "tank" if spec in TANKS else "healer" if spec in HEALERS else "dps"
+
+
+# ---------------------------------------------------------------- Warcraft Logs client
+
+class Wcl(wcllib.Wcl):
+    """The shared client raising Fail, with an hourly points guard and the import of an earlier fetcher's cache: a query
+    that carries its old (query, variables) pair is answered from `legacy` (files named sha256 of
+    json.dumps([query, variables], sort_keys=True)) when the cache lacks it, and stored under its own key."""
+
+    error = Fail
+
+    def __init__(self, *a, reserve=40, legacy=None, log=print, **kw):
+        super().__init__(*a, **kw)
+        self.reserve, self.legacy, self.log = reserve, Path(legacy) if legacy else None, log
+        self.snap = None
+        self.since_snap = 0
+        self.imported = 0
+
+    def ask(self, query, old=None):
+        p = self.path(query)
+        if old and not p.exists() and self.legacy:
+            f = self.legacy / (hashlib.sha256(json.dumps(list(old), sort_keys=True).encode()).hexdigest() + ".json")
+            if f.exists():
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(gzip.compress(json.dumps({"query": query, "fetched": int(f.stat().st_mtime),
+                                                        "data": json.loads(f.read_text())["data"]}).encode()))
+                self.imported += 1
+        return self.query(query)
+
+    def _post(self, query):
+        if query != wcllib.RATE_SQL:
+            if self.snap is None or self.snap["limitPerHour"] - self.snap["pointsSpentThisHour"] - 4 * self.since_snap < self.reserve:
+                self.snap = super()._post(wcllib.RATE_SQL)["rateLimitData"]
+                self.since_snap = 0
+                if self.snap["limitPerHour"] - self.snap["pointsSpentThisHour"] < self.reserve:
+                    raise BudgetExhausted(f"the hourly Warcraft Logs points are spent ({self.snap['pointsSpentThisHour']} of "
+                                          f"{self.snap['limitPerHour']}, resets in {self.snap['pointsResetIn']} s); rerun to "
+                                          "resume from the cache")
+            self.since_snap += 1
+        return super()._post(query)
+
+
+# the queries: the text sent (cache key) and, where an earlier fetcher asked it, its (query, variables) pair
+def q_rankings(enc, wdiff):
+    old = ("query{worldData{encounter(id:%d){characterRankings(difficulty:1, metric:dps)}}}" % enc, {}) if wdiff == 1 else None
+    return "{ worldData { encounter(id: %d) { characterRankings(difficulty: %d, metric: dps) } } }" % (enc, wdiff), old
+
+
+def q_name(enc):
+    return "{ worldData { encounter(id: %d) { name } } }" % enc, None
+
+
+def q_fights(code):
+    return ('{ reportData { report(code: "%s") { fights { id encounterID difficulty kill startTime endTime } } } }' % code,
+            ("query($c:String!){reportData{report(code:$c){fights{id encounterID difficulty kill startTime endTime}}}}", {"c": code}))
+
+
+COMBINED = """query($c:String!,$f:[Int]!){reportData{report(code:$c){fights(fightIDs:$f){startTime endTime phaseTransitions{id startTime}}
+  dt: table(fightIDs:$f, dataType:DamageTaken, hostilityType:Friendlies, viewBy:Ability)
+  dd: table(fightIDs:$f, dataType:DamageDone, hostilityType:Friendlies, viewBy:Target)
+  deaths: table(fightIDs:$f, dataType:Deaths)
+  players: table(fightIDs:$f, dataType:DamageDone, hostilityType:Friendlies)
+  casts: events(fightIDs:$f, dataType:Casts, hostilityType:Enemies, limit:5000){data}}}}"""
+
+
+def q_combined(code, fid):
+    new = COMBINED.replace("query($c:String!,$f:[Int]!)", "query").replace("$c", '"%s"' % code).replace("$f", "[%d]" % fid)
+    return new, (COMBINED, {"c": code, "f": [fid]})
+
+
+def q_table(code, fid, data_type):
+    return ('{ reportData { report(code: "%s") { table(dataType: %s, fightIDs: [%d]) } } }' % (code, data_type, fid),
+            ("query($c:String!,$f:[Int]!){reportData{report(code:$c){table(dataType:%s, fightIDs:$f)}}}" % data_type,
+             {"c": code, "f": [fid]}))
+
+
+def q_events(code, fid, start):
+    after = "" if start is None else ", startTime: %s" % start
+    return ('{ reportData { report(code: "%s") { events(dataType: Casts, hostilityType: Friendlies, fightIDs: [%d]%s, limit: 10000) '
+            '{ data nextPageTimestamp } } } }' % (code, fid, after),
+            ("query($c:String!,$f:[Int]!,$s:Float){reportData{report(code:$c){events(dataType:Casts, hostilityType:Friendlies, "
+             "fightIDs:$f, startTime:$s, limit:10000){data nextPageTimestamp}}}}", {"c": code, "f": [fid], "s": start}))
+
+
+def q_actors(code):
+    return ('{ reportData { report(code: "%s") { masterData { actors(type: "Player") { id name subType } } } } }' % code,
+            ('query($c:String!){reportData{report(code:$c){masterData{actors(type:"Player"){id name subType}}}}}', {"c": code}))
+
+
+def report_of(w, query):
+    return w.ask(*query)["reportData"]["report"]
+
+
+def pick(w, enc, wdiff, size):
+    """(report code, fight id): the first ranked kill of the size whose report has no wipe of the encounter before it."""
+    ranked = w.ask(*q_rankings(enc, wdiff))["worldData"]["encounter"]["characterRankings"]["rankings"]
+    tried = set()
+    for r in ranked:
+        code, fid = r["report"]["code"], r["report"]["fightID"]
+        if r.get("size") not in (None, size) or (code, fid) in tried:
+            continue
+        tried.add((code, fid))
+        fights = report_of(w, q_fights(code))["fights"]
+        before = [f for f in fights if f["encounterID"] == enc and f["difficulty"] == wdiff and f["id"] <= fid]
+        if not any(not f["kill"] for f in before):
+            return code, fid
+    raise Fail(f"no ranked kill of size {size} without an earlier wipe on the first rankings page of encounter {enc}")
+
+
+def fetch_fight(w, code, fid):
+    """The report data of one fight: the combined query, the four tables, the friendly cast events and the actors."""
+    d = report_of(w, q_combined(code, fid))
+    d["tables"] = {t: report_of(w, q_table(code, fid, t))["table"]["data"] for t in TABLES}
+    events, start = [], None
+    while True:
+        e = report_of(w, q_events(code, fid, start))["events"]
+        events += e["data"]
+        start = e.get("nextPageTimestamp")
+        if not start:
+            break
+    d["cast_events"] = events
+    d["actors"] = report_of(w, q_actors(code))["masterData"]["actors"]
+    return d
+
+
+# ---------------------------------------------------------------- cooldowns from DB2
+
+class Cooldowns:
+    """Cooldown milliseconds of a spell from DB2 (SpellCooldowns, DifficultyID 0): the larger of RecoveryTime and
+    CategoryRecoveryTime of its own row. A spell with no row takes the cooldown of the spells of its name when every
+    one of them has a row of COOLDOWN_MS or more; otherwise 0."""
+
+    def __init__(self):
+        sys.path.insert(0, str(ROOT / "dev-tools" / "wowdb2"))
+        import wowdb2
+        data = os.environ.get("WOWDB2_DATA_DIR")
+        if not data:
+            common = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                                    capture_output=True, text=True).stdout.strip()
+            data = next((str(d) for d in (ROOT / "data" / "dbc" / "enUS", Path(common).parent / "data" / "dbc" / "enUS")
+                         if d.is_dir()), None)
+        if not data:
+            raise Fail("no data/dbc/enUS (WOWDB2_DATA_DIR names a DB2 directory)")
+        self.cd = {}
+        for r in wowdb2.open_table("SpellCooldowns", directory=data).find(DifficultyID=0):
+            self.cd[r.parent_id] = max(self.cd.get(r.parent_id, 0), r["RecoveryTime"], r["CategoryRecoveryTime"])
+        self.names = {k: r["Name"] for k, r in wowdb2.open_table("SpellName", directory=data).by_id.items()}
+        self.by_name = {}
+        for sid, ms in self.cd.items():
+            if sid in self.names:
+                self.by_name.setdefault(self.names[sid], []).append(ms)
+
+    def ms(self, sid):
+        if sid in self.cd:
+            return self.cd[sid]
+        rows = self.by_name.get(self.names.get(sid), [])
+        return max(rows) if rows and min(rows) >= COOLDOWN_MS else 0
+
+
+# ---------------------------------------------------------------- the document
+
+def players_of(d, cooldowns):
+    """(duration s, players): per player the spec, role, item level, damage done, healing done and damage taken (amount
+    and per second over the tables' totalTime) and the cooldown casts counted from the friendly cast events (the Casts
+    table cuts each player's ability list)."""
+    t = d["tables"]
+    dur = t["Healing"]["totalTime"] / 1000
+    actors = {a["id"] for a in d["actors"]}   # the report's players: the tables also list pets and other units
+    ident = {}
+    for dt in TABLES[:3]:
+        for e in t[dt]["entries"]:
+            if e["id"] in actors:
+                i = ident.setdefault(e["id"], dict(name=e["name"], spec=e.get("icon"), ilvl=e.get("itemLevel")))
+                i["spec"] = i["spec"] or e.get("icon")
+                i["ilvl"] = i["ilvl"] or e.get("itemLevel")
+    ability = {a["guid"]: a["name"] for dt in TABLES for e in t[dt]["entries"] for a in e.get("abilities", []) if a.get("name")}
+    casts = {}
+    for ev in d["cast_events"]:
+        if ev.get("type") == "cast" and ev.get("sourceID") in ident:
+            c = casts.setdefault(ev["sourceID"], {})
+            c[ev["abilityGameID"]] = c.get(ev["abilityGameID"], 0) + 1
+    totals = {dt: {e["id"]: e["total"] for e in t[dt]["entries"]} for dt in TABLES[:3]}
+    rows, seen = [], {}
+    for pid, i in sorted(ident.items(), key=lambda kv: -totals["DamageDone"].get(kv[0], 0)):
+        # a stored reference names no retail player: the label is the spec and its rank by damage done
+        seen[i["spec"]] = seen.get(i["spec"], 0) + 1
+        row = dict(name=f'{i["spec"]} {seen[i["spec"]]}', spec=i["spec"], role=role_of(i["spec"]), item_level=i["ilvl"])
+        for k, dt in (("damage_done", "DamageDone"), ("healing_done", "Healing"), ("damage_taken", "DamageTaken")):
+            row[k] = dict(amount=totals[dt].get(pid, 0), per_s=totals[dt].get(pid, 0) / dur)
+        row["cooldown_casts"] = {str(sid): dict(name=cooldowns.names.get(sid) or ability.get(sid) or str(sid), n=n,
+                                                cooldown_s=cooldowns.ms(sid) / 1000)
+                                 for sid, n in sorted(casts.get(pid, {}).items()) if cooldowns.ms(sid) >= COOLDOWN_MS}
+        rows.append(row)
+    return dur, rows
+
+
+def who(name, typ, icon):
+    """A creature's name; a player as its spec icon (Class-Spec): the damage-taken sources name no player."""
+    return name if typ in (None, "NPC", "Boss", "Pet") else (icon or typ)
+
+
+def player_text(dur, players):
+    """Per role and per spec lines of the text: players, summed and median k/s of damage, healing and damage taken."""
+    def k(rows, key, f):
+        return f(r[key]["per_s"] for r in rows) / 1e3
+
+    ilvl = statistics.median([p["item_level"] for p in players if p["item_level"]] or [0])
+    out = [f"\nper role over {len(players)} players, {dur:.1f} s (summed k/s)"]
+    for role in ROLES:
+        rows = [p for p in players if p["role"] == role]
+        out.append(f"  {role:<7} {len(rows):>2} players  damage {k(rows, 'damage_done', sum):8.1f}  healing "
+                   f"{k(rows, 'healing_done', sum):8.1f}  taken {k(rows, 'damage_taken', sum):8.1f}")
+    out.append(f"per spec (median k/s per player), median item level {ilvl:.1f}")
+    for spec in sorted({p["spec"] for p in players}, key=lambda s: (ROLES.index(role_of(s)), s)):
+        rows = [p for p in players if p["spec"] == spec]
+        out.append(f"  {spec:<24} {len(rows):>2}  damage {k(rows, 'damage_done', statistics.median):8.1f}  healing "
+                   f"{k(rows, 'healing_done', statistics.median):8.1f}  taken {k(rows, 'damage_taken', statistics.median):8.1f}")
+    return out
+
+
+def build(enc, difficulty, size, name, code, fid, d, cooldowns):
+    """(text, json document) of one reference kill."""
+    wdiff, game, _ = DIFFICULTIES[difficulty]
+    out = []
+    f = d["fights"][0]
+    dur = (f["endTime"] - f["startTime"]) / 1000
+    ents = d["dt"]["data"]["entries"]
+    tot = sum(e["total"] for e in ents)
+    phases = [dict(id=p["id"], t_s=(p["startTime"] - f["startTime"]) / 1000) for p in f.get("phaseTransitions") or []]
+    deaths = len(d["deaths"]["data"]["entries"])
+    out.append(f"reference {code}#{fid}: encounter {enc}{' ' + name if name else ''}, {difficulty}, {size} players, kill {dur:.1f} s, no wipe "
+               f"before it; phases at {[round(p['t_s'], 1) for p in phases]}; raid damage taken {tot / dur / 1e3:.0f} k/s; "
+               f"deaths {deaths}")
+    dd = d["dd"]["data"]["entries"]
+    out.append(f"  raid damage done {sum(e['total'] for e in dd) / dur / 1e6:.2f} M/s by target:")
+    for e in sorted(dd, key=lambda e: -e["total"])[:10]:
+        out.append(f"    {e.get('guid')} {e.get('name')}: {e['total'] / 1e6:.1f} M")
+    casts = {}
+    for ev in d["casts"]["data"]:
+        if ev.get("type") == "cast":
+            casts.setdefault(ev["abilityGameID"], []).append(round((ev["timestamp"] - f["startTime"]) / 1000, 1))
+    names = {e["guid"]: e["name"] for e in ents}
+    for aid, ts in sorted(casts.items()):
+        out.append(f"    cast {aid} {names.get(aid, '')}: n {len(ts)} {ts[:14]}")
+    pl = d["players"]["data"]["entries"]
+    out.append(f"  damage done per player ({len(pl)}):")
+    for e in sorted(pl, key=lambda e: -e["total"]):
+        out.append(f"    {e.get('icon', '?'):<26} {e['total'] / dur / 1e3:8.1f} k/s")
+    tdur, players = players_of(d, cooldowns)
+    out += player_text(tdur, players)
+    out.append("\ndamage taken per second by ability (the kill)")
+    for e in sorted(ents, key=lambda e: -e["total"]):
+        out.append(f"  {e['guid']:>8} {e['name']:<32} {e['total'] / dur / 1e3:8.1f} k/s")
+    doc = dict(
+        encounter_id=enc, encounter_name=name, difficulty=difficulty, wcl_difficulty=wdiff, game_difficulty=game, size=size,
+        report=code, fight=fid, duration_s=dur, phases=phases, deaths=deaths,
+        damage_taken=dict(amount=tot, per_s=tot / dur, by_spell={str(e["guid"]): dict(
+            name=e["name"], amount=e["total"], absorbed=e["total"] - e.get("totalReduced", e["total"]), per_s=e["total"] / dur,
+            hits=e.get("hitCount", 0) + e.get("tickCount", 0), misses=e.get("missCount", 0) + e.get("tickMissCount", 0),
+            players_hit=len(e.get("targets") or []), players_hit_capped=len(e.get("targets") or []) >= 5,
+            source=", ".join(dict.fromkeys(who(s.get("name"), s.get("type"), s.get("icon")) for s in e.get("sources") or [])) or
+            who(e.get("actorName"), e.get("actorType"), e.get("actorIcon")))
+            for e in sorted(ents, key=lambda e: -e["total"])}),
+        damage_done=dict(
+            amount=sum(e["total"] for e in dd), per_s=sum(e["total"] for e in dd) / dur,
+            targets=[dict(entry=e.get("guid"), name=who(e.get("name"), e.get("type"), e.get("icon")), type=e.get("type"),
+                          amount=e["total"], per_s=e["total"] / dur) for e in sorted(dd, key=lambda e: -e["total"])],
+            players=[dict(spec=e.get("icon", "?"), type=e.get("type"), amount=e["total"], per_s=e["total"] / dur)
+                     for e in sorted(pl, key=lambda e: -e["total"])]),
+        table_duration_s=tdur, median_item_level=statistics.median([p["item_level"] for p in players if p["item_level"]] or [0]),
+        players=players,
+        casts={str(aid): dict(name=names.get(aid), n=len(ts), t_s=ts) for aid, ts in sorted(casts.items())},
+        ability_names={str(k): v for k, v in sorted(names.items())})
+    return "\n".join(out) + "\n", doc
+
+
+def write(stem, text, doc):
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    stem.with_suffix(".txt").write_text(text)
+    stem.with_suffix(".json").write_text(json.dumps(doc, indent=1, ensure_ascii=False) + "\n")
+
+
+def slugify(name):
+    return "-".join("".join(c for c in w.lower() if c.isalnum()) for w in name.replace("'", "").split() if w)
+
+
+def existing(enc, difficulty):
+    return sorted(REF_DIR.glob(f"{enc}-{token(difficulty)}-*.json"))
+
+
+def parse_stem(stem):
+    """(encounter id, difficulty name) of a file stem `<encounter>-<difficulty token>-<slug>`."""
+    enc, rest = stem.split("-", 1)
+    for name in sorted(DIFFICULTIES, key=lambda n: -len(token(n))):
+        if rest.startswith(token(name) + "-"):
+            return int(enc), name
+    raise Fail(f"{stem}: no known difficulty after the encounter id")
+
+
+def stage_file(code, fid, out, offline, cache, reserve):
+    cmd = [str(STAGE_LIBRARY), "from-report", code, "--fight", str(fid), "--out", str(out), "--cache", str(cache),
+           "--reserve", str(reserve)] + (["--offline"] if offline else [])
+    p = subprocess.run(cmd, capture_output=True, text=True)
+    if p.returncode:
+        raise (BudgetExhausted if "points are spent" in p.stderr else Fail)(
+            f"stage-library from-report {code} --fight {fid} failed: {p.stderr.strip().splitlines()[-1] if p.stderr.strip() else p.returncode}")
+    print(p.stderr.strip())
+
+
+def runtime_root():
+    if os.environ.get("RUNTIME_ROOT"):
+        return Path(os.environ["RUNTIME_ROOT"])
+    common = subprocess.run(["git", "-C", str(HERE), "rev-parse", "--path-format=absolute", "--git-common-dir"],
+                            capture_output=True, text=True).stdout.strip()
+    return (Path(common).parent if common else ROOT).parent / "wowmidnight-runtime"
+
+
+def common_options(f):
+    for opt in (
+        click.option("--cache", type=click.Path(file_okay=False), default=None,
+                     help="response cache (default $RUNTIME_ROOT/cache/warcraftlogs)"),
+        click.option("--legacy-cache", type=click.Path(file_okay=False), default=None,
+                     help="an earlier fetcher's cache to re-key (default $RUNTIME_ROOT/cache/wcl)"),
+        click.option("--reserve", type=int, default=40, show_default=True,
+                     help="stop when fewer points than this remain this hour"),
+    ):
+        f = opt(f)
+    return f
+
+
+def make_client(cache, legacy, reserve, offline):
+    root = runtime_root()
+    legacy = Path(legacy) if legacy else root / "cache" / "wcl"
+    return Wcl(cache or root / "cache" / "warcraftlogs", offline=offline, reserve=reserve,
+               legacy=legacy if legacy.is_dir() else None)
+
+
+@click.group(context_settings=dict(help_option_names=["-h", "--help"]))
+def cli():
+    """The retail reference kill of a dungeon or raid encounter, stored under docs/reference/wcl."""
+
+
+@cli.command()
+@click.argument("encounter", type=int)
+@click.option("--difficulty", "difficulty", type=click.Choice(sorted(DIFFICULTIES)), required=True)
+@click.option("--size", type=int, help="players of the kill (default: 25 raid finder, normal, heroic; 20 mythic; 5 dungeon)")
+@click.option("--slug", help="the file-name slug (default: the stored file's, else the encounter's name)")
+@click.option("--no-stage", is_flag=True, help="skip the .stage file")
+@click.option("--offline", is_flag=True, help="read only the cache")
+@common_options
+def fetch(encounter, difficulty, size, slug, no_stage, offline, cache, legacy_cache, reserve):
+    """Pick the reference kill of ENCOUNTER and write its .json, .txt and .stage."""
+    wdiff, _, default_size = DIFFICULTIES[difficulty]
+    size = size or default_size
+    w = make_client(cache, legacy_cache, reserve, offline)
+    try:
+        code, fid = pick(w, encounter, wdiff, size)
+        name = w.ask(*q_name(encounter))["worldData"]["encounter"]["name"]
+        old = existing(encounter, difficulty)
+        stem = old[0].with_suffix("") if old else REF_DIR / f"{encounter}-{token(difficulty)}-{slug or slugify(name)}"
+        write(stem, *build(encounter, difficulty, size, name, code, fid, fetch_fight(w, code, fid), Cooldowns()))
+        print(f"{stem.relative_to(ROOT)}.json, .txt  ({code}#{fid}; {w.live} live queries, {w.cached} cached, "
+              f"{w.imported} re-keyed from the earlier cache)")
+        if not no_stage:
+            stage_file(code, fid, stem.with_suffix(".stage"), offline, w.cache, reserve)
+            print(f"{stem.relative_to(ROOT)}.stage")
+    except BudgetExhausted as e:
+        raise Fail(f"{e}; the files written so far stay")
+
+
+@cli.command()
+@click.option("--stage", is_flag=True, help="also rewrite each .stage from the stage-library cache")
+@common_options
+def rebuild(stage, cache, legacy_cache, reserve):
+    """Rewrite every stored reference from the response cache alone (no query; exit 1 when a response is missing)."""
+    files = sorted(REF_DIR.glob("*.json"))
+    if not files:
+        raise Fail(f"no reference in {REF_DIR}")
+    w = make_client(cache, legacy_cache, reserve, True)
+    cooldowns = Cooldowns()
+    missing = []
+    for f in files:
+        enc, difficulty = parse_stem(f.stem)
+        old = json.loads(f.read_text())
+        try:
+            d = fetch_fight(w, old["report"], old["fight"])
+            name = old.get("encounter_name")
+            write(f.with_suffix(""), *build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns))
+            if stage:
+                stage_file(old["report"], old["fight"], f.with_suffix(".stage"), True, w.cache, reserve)
+            print(f"{f.stem}.json, .txt" + (", .stage" if stage else ""))
+        except Fail as e:
+            print(f"wcl-ref: {f.stem}: {e}", file=sys.stderr)
+            missing.append(f.stem)
+    if missing:
+        raise Fail("not rebuilt (responses missing from the cache): " + ", ".join(missing))
+
+
+@cli.command()
+@click.argument("encounter", type=int)
+@click.option("--difficulty", type=click.Choice(sorted(DIFFICULTIES)))
+def show(encounter, difficulty):
+    """Print the stored text of the reference kills of ENCOUNTER."""
+    files = sorted(REF_DIR.glob(f"{encounter}-*.txt"))
+    if difficulty:
+        files = [f for f in files if f.name.startswith(f"{encounter}-{token(difficulty)}-")]
+    if not files:
+        raise Fail(f"no stored reference for encounter {encounter}" + (f" at {difficulty}" if difficulty else "")
+                   + f" in {REF_DIR}; wcl-ref fetch {encounter} --difficulty D")
+    for f in files:
+        print(f"# {f.relative_to(ROOT)}")
+        print(f.read_text(), end="")
+
+
+def main():
+    try:
+        cli(standalone_mode=False)
+    except click.exceptions.Exit as e:
+        sys.exit(e.exit_code)
+    except click.ClickException as e:
+        e.show()
+        sys.exit(2)
+    except click.Abort:
+        sys.exit(130)
+    except Fail as e:
+        print(f"wcl-ref: {e}", file=sys.stderr)
+        sys.exit(2)
+    except BrokenPipeError:
+        sys.exit(0)
+
+
+if __name__ == "__main__":
+    main()

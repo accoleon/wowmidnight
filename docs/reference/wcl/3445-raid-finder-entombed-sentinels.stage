@@ -1,0 +1,526 @@
+# stage-library from-report: report Zpzt2gDQGhFVwYBm, fight 10
+# encounter: Entombed Sentinels (3445), difficulty: Raid Finder, kill, 25 players
+# bot item level (Warcraft Logs average equipped):
+#   Manae        DeathKnight  Blood          326
+#   Krarlorn     Paladin      Protection     326
+#   Mifex        Priest       Holy           330
+#   Zokrae       Priest       Holy           288
+#   Raglum       Priest       Holy           280
+#   Vormeikian   Priest       Holy           327
+#   Neigebeth    Druid        Restoration    323
+#   Farzushan    Warlock      Destruction    324
+#   Foleteis     Paladin      Retribution    288
+#   Sicho        Druid        Balance        332
+#   Krudraethir  Paladin      Retribution    329
+#   Leidrarn     Mage         Arcane         327
+#   Doukidell    Paladin      Retribution    299
+#   Diavlemar    Warlock      Demonology     326
+#   Bredeithel   Warlock      Demonology     324
+#   Rudroun      Hunter       BeastMastery   329
+#   Laevohorm    DeathKnight  Unholy         328
+#   Brilor       Hunter       BeastMastery   307
+#   Vliarelr     Rogue        Assassination  322
+#   Tizouth      Paladin      Retribution    318
+#   Bichaeker    Warrior      Arms           329
+#   Glarsoraer   DeathKnight  Unholy         295
+#   Thahors      Druid        Balance        308
+#   Farkraedru   Mage         Frost          295
+#   Vlumakran    DemonHunter  Devourer       297
+# bot names are generated; no player name is in this file
+
+bot Manae Human Male DeathKnight Blood 90
+  talents CoPAAAAAAAAAAAAAAAAAAAAAAwYWmZGmxMzMMLzMz0MLGzMmxAAAAAzMmZmZmZYGjBAjZmZGAAgxsNwAWALDTghFAzwMAAmZAMMA
+  gear
+    head=,id=271474,bonus_id=13334/13692/6652/13696/13698/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12852,gem_id=240983/240904
+    shoulder=,id=271472,bonus_id=6652/13694/13697/12846,enchant_id=8031
+    back=,id=251132,bonus_id=13440/6652/13662/12699/12854
+    chest=,id=271477,bonus_id=6652/13440/13690/13698/12846,enchant_id=7957
+    shirt=,id=52019
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240904
+    hands=,id=271475,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=272261,bonus_id=6652/13696/13662/12846
+    legs=,id=271878,bonus_id=6652/13662/13334/13708/12846,enchant_id=8159
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836,enchant_id=8019
+    finger1=,id=158366,bonus_id=13440/6652/13668/12699/12846,enchant_id=7997,gem_id=240904
+    finger2=,id=268249,bonus_id=42/13668/13334/12854,enchant_id=7997,gem_id=240904
+    trinket1=,id=270173,bonus_id=6652/13334/12846
+    trinket2=,id=270175,bonus_id=6652/13334/12846
+    main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=3368
+
+bot Krarlorn Draenei Male Paladin Protection 90
+  talents CIEAAAAAAAAAAAAAAAAAAAAAAsZmtZZMjZmZmZZbMGjZZGDAwAAAAAAgmmZWMjZGGzWbAYgBMD2AAAzMtNzsMDAwGLYAwYGGDAwyMAzMgxC
+  gear
+    head=,id=271465,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017
+    neck=,id=251142,bonus_id=13440/41/13668/12699/12846,gem_id=240892
+    shoulder=,id=271463,bonus_id=13334/13694/6652/13697/12846,enchant_id=8001
+    back=,id=271460,bonus_id=41/12846
+    chest=,id=271468,bonus_id=13690/13440/40/13698/12854,enchant_id=7987
+    shirt=,id=4336
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/13454/8960/8791/13836/13696
+    hands=,id=271466,bonus_id=12846/43/13691/13697/1574
+    waist=,id=268259,bonus_id=41/13696/13662/13334/12854
+    legs=,id=271464,bonus_id=13693/13440/6652/13698/12854,enchant_id=8159
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7963
+    finger1=,id=268249,bonus_id=6652/13668/13334/12846,enchant_id=7967,gem_id=240983
+    finger2=,id=251513,bonus_id=12214/13667/8960/12497/13751/14001/13836,enchant_id=7967,gem_id=240892
+    trinket1=,id=270173,bonus_id=6652/13334/12854
+    trinket2=,id=270175,bonus_id=6652/13334/12854
+    main_hand=,id=268202,bonus_id=6652/13334/13847/12846,enchant_id=7983
+    off_hand=,id=268262,bonus_id=6652/13334/12846
+
+bot Mifex Draenei Female Priest Holy 90
+  talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZ2GzMmZMMDzsMzYGAAAAzYWmBzMzwMmZAMTBwMLYIMmlBYMwiZmZBgZMGjhZGgZmZgB
+  gear
+    head=,id=271874,bonus_id=6652/13696/13662/13334/13846/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/13696/12854,gem_id=240983/240910
+    shoulder=,id=271553,bonus_id=6652/13440/13694/13697/12846,enchant_id=8031
+    back=,id=193763,bonus_id=13440/6652/13662/12699/12846
+    chest=,id=271558,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=268228,bonus_id=6652/13696/13662/13335/12854
+    hands=,id=271556,bonus_id=6652/13335/13848/13691/13697/1597
+    waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    legs=,id=271554,bonus_id=41/13440/13693/13698/12846,enchant_id=7937
+    feet=,id=268218,bonus_id=6652/13662/13335/12854,enchant_id=7993
+    finger1=,id=158366,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240910
+    finger2=,id=251194,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240910
+    trinket1=,id=270164,bonus_id=6652/13335/12854
+    trinket2=,id=270162,bonus_id=6652/13335/12854/13696
+    main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8039
+    off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836
+
+bot Zokrae Human Female Priest Holy 90
+  talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYZwM2mZmxMjhZGzsMDzAAAAYGzyMMDzwMjZMYMTNAmZBDhxsMAjBWMzMAwwMGDzMAzMzAD
+  gear
+    head=,id=271555,bonus_id=6652/13692/13698/12830
+    neck=,id=251234,bonus_id=13438/6652/13668/12698/12822,gem_id=240864
+    shoulder=,id=271553,bonus_id=13332/13694/6652/13697/12830
+    back=,id=268253,bonus_id=6652/13662/13332/12828
+    chest=,id=271558,bonus_id=13332/13690/6652/13698/12830
+    wrist=,id=263849,bonus_id=6652/12667/12822
+    hands=,id=271556,bonus_id=13332/13691/6652/13697/12830
+    waist=,id=257020,bonus_id=12825/6652/13696/13662
+    legs=,id=271554,bonus_id=6652/13438/13693/13698/12830
+    feet=,id=268218,bonus_id=6652/13662/13332/11215/12830
+    finger1=,id=268249,bonus_id=6652/13668/13332/12835,enchant_id=7964,gem_id=240864
+    finger2=,id=251136,bonus_id=13438/42/13668/12698/12822,enchant_id=7964,gem_id=240864
+    trinket1=,id=133216,bonus_id=6652/7756/12822
+    trinket2=,id=248583,bonus_id=13183/6652/12826
+    main_hand=,id=268210,bonus_id=6652/13332/12830,enchant_id=8041
+    off_hand=,id=271681,bonus_id=13438/42/12698/12822
+
+bot Raglum Human Male Priest Holy 90
+  talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZWGzMmZMMDzsMzYGAAAAzYWmBzMzwMMDgZqBwMbYIMmlBYMwiZmZBgZMGjhZGgZmZgB
+  gear
+    head=,id=271555,bonus_id=12833/13332/13692/42/13696/13698
+    neck=,id=171720,bonus_id=8902/12841/7756/13668/12699
+    shoulder=,id=271553,bonus_id=12826/13332/13694/6652/13697
+    back=,id=250046,bonus_id=6652/12798
+    chest=,id=271558,bonus_id=12833/13332/13690/42/13698
+    wrist=,id=268228,bonus_id=6652/13696/13662/13332/12826
+    hands=,id=250052,bonus_id=6652/13337/13574/12798
+    waist=,id=250048,bonus_id=6652/12667/12798
+    legs=,id=271554,bonus_id=12841/13693/13698/1558
+    feet=,id=268255,bonus_id=6652/13662/13332/12828
+    finger1=,id=282425,bonus_id=13668/12793/8902
+    finger2=,id=249621,bonus_id=12793/40/13668,enchant_id=8020,gem_id=240872
+    trinket1=,id=251788,bonus_id=6652/12796
+    trinket2=,id=251792,bonus_id=6652/12790
+    main_hand=,id=268205,bonus_id=6652/13332/12827
+
+bot Vormeikian Draenei Male Priest Holy 90
+  talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAgZmxsMmZMzYYGYZmZmBAAAwYmlZwMzM2mxMDgZKAmZBDhxsNAjBWMzMLAMjZGjBzAMzMgB
+  gear
+    head=,id=271555,bonus_id=6652/13440/13695/13692/13698/12846,enchant_id=7991,gem_id=240892
+    neck=,id=268251,bonus_id=6652/13668/13334/12846,gem_id=240983
+    shoulder=,id=271553,bonus_id=6652/13440/13694/13697/12854,enchant_id=7973
+    back=,id=268253,bonus_id=6652/13662/13334/12854
+    chest=,id=251139,bonus_id=13440/6652/13662/12699/12846,enchant_id=7987
+    wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
+    hands=,id=271556,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=239649,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
+    legs=,id=271554,bonus_id=40/13440/13693/13698/12854,enchant_id=7935
+    feet=,id=268218,bonus_id=6652/13662/13334/12846,enchant_id=8019
+    finger1=,id=268249,bonus_id=6652/13668/13334/12846,enchant_id=7967,gem_id=240900
+    finger2=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240892
+    trinket1=,id=270167,bonus_id=6652/13334/12854
+    trinket2=,id=270162,bonus_id=6652/13334/12846
+    main_hand=,id=268205,bonus_id=6652/13334/12854,enchant_id=7981
+
+bot Neigebeth NightElf Female Druid Restoration 90
+  talents CkGAAAAAAAAAAAAAAAAAAAAAAMjxMLzMjZmxsNMYmNjNmBAAAAAAAAAAbDa2MjpZGDMLzMzMDDzAAAAAAAAAAAAAwsNzSz2Mb2YMzMMzAjmBAYmBgB
+  gear
+    head=,id=271528,bonus_id=12846/6652/13696/13692/13698/1574,enchant_id=7961
+    neck=,id=273781,bonus_id=12849/6652/13668,gem_id=240983
+    shoulder=,id=271526,bonus_id=6652/13694/13697/12846,enchant_id=8031
+    back=,id=271523,bonus_id=12846/6652/13440/1574
+    chest=,id=271531,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
+    hands=,id=271529,bonus_id=12846/13691/13697/1574
+    waist=,id=271525,bonus_id=12846/13334/41/13696/1574
+    legs=,id=271527,bonus_id=13693/13440/41/13698/12852,enchant_id=7935
+    feet=,id=271530,bonus_id=12846/6652/1574,enchant_id=7963
+    finger1=,id=268249,bonus_id=6652/13668/13334/12849,enchant_id=7969,gem_id=240898
+    finger2=,id=272149,bonus_id=6652/13668/12844,enchant_id=7969,gem_id=240900
+    trinket1=,id=270167,bonus_id=6652/13334/12846
+    trinket2=,id=270164,bonus_id=6652/13334/12854
+    main_hand=,id=245770,bonus_id=12214/12497/13751/14004/12693/8960/8793/13836,enchant_id=8039
+
+bot Farzushan Human Male Warlock Destruction 90
+  talents CsQAAAAAAAAAAAAAAAAAAAAAAwMjZGNLmZ2MzYWmtZGzsYGLLjBAAzYMzMbgxMGWgB2GWoxCDAAMmhhNAMzAMmZMzGAAgZmxAAYMM
+  gear
+    head=,id=271546,bonus_id=13692/13440/6652/13696/13698/12846,enchant_id=7991
+    neck=,id=251234,bonus_id=12842/13440/6652/13668/12699,gem_id=240888
+    shoulder=,id=271544,bonus_id=12846/6652/13440/13694/13697/1574,enchant_id=7973
+    back=,id=271541,bonus_id=12846/6652/13440/1574
+    chest=,id=271549,bonus_id=6652/12854/13440/13690/13698/1587,enchant_id=7987
+    wrist=,id=271542,bonus_id=12846/6652/13696/13440/1574
+    hands=,id=271547,bonus_id=13691/13440/6652/13697/12854
+    waist=,id=271543,bonus_id=12846/6652/13696/13440/1574
+    legs=,id=239651,bonus_id=12214/13667/12497/13751/14001/13767/8960/8790/13836,enchant_id=7935
+    feet=,id=271548,bonus_id=12846/42/13440/1574,enchant_id=8019
+    finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/13454/8960/8790/13836,enchant_id=7967,gem_id=240890
+    finger2=,id=273792,bonus_id=12843/13440/6652/13668/12699,enchant_id=8021,gem_id=240967
+    trinket1=,id=270161,bonus_id=6652/13334/12845
+    trinket2=,id=273796,bonus_id=13440/6652/12699/12854
+    main_hand=,id=251156,bonus_id=13440/6652/12701/12854,enchant_id=8039
+
+bot Foleteis Human Female Paladin Retribution 90
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANbbzMzywMDAAAAAAzUGzwMjtxsNMz2MGjxwMWYbAAAMz02Mz2MAgNADAGzwMYGzMbYbGMMmxgB
+  gear
+    head=,id=271465,bonus_id=13332/13692/43/13696/13698/12830
+    neck=,id=251173,bonus_id=12820/13438/6652/13668/12698
+    shoulder=,id=251138,bonus_id=13438/6652/13663/12698/12821
+    back=,id=251190,bonus_id=12820/13438/42/13663/12698
+    chest=,id=271468,bonus_id=12833/13332/13690/6652/13698
+    wrist=,id=251133,bonus_id=13438/6652/13695/13663/12698/12821
+    hands=,id=271466,bonus_id=13333/13691/6652/13697/12838
+    waist=,id=268259,bonus_id=6652/13696/13662/13332/11215/12827
+    legs=,id=271464,bonus_id=12827/13332/13693/6652/13698
+    feet=,id=271467,bonus_id=6652/13332/12827
+    finger1=,id=268252,bonus_id=6652/13668/13332/12834
+    finger2=,id=158366,bonus_id=13438/6652/13668/12698/12822
+    trinket1=,id=193762,bonus_id=12828/13438/6652/12699
+    trinket2=,id=270160,bonus_id=6652/13332/11215/12830
+    main_hand=,id=268214,bonus_id=6652/13332/12830
+
+bot Sicho Worgen Female Druid Balance 90
+  talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbZMmZgHwsMmZmBDDjZWmZxMzYjlZWGjZGLYYAGbbzMYMbDgJAAAALmZmZGsZMjxMAAmZgBA
+  gear
+    head=,id=271875,bonus_id=6652/13696/13662/13335/13848/13847,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240967/240898
+    shoulder=,id=271526,bonus_id=6652/13335/12854/13694/13697/1587,enchant_id=8031
+    back=,id=268253,bonus_id=6652/13662/13335/13848
+    chest=,id=271531,bonus_id=13335/13690/6652/13698/12854,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=244576,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8791/13836/13696,gem_id=240918
+    hands=,id=271529,bonus_id=6652/13335/13691/13697/12854
+    waist=,id=159317,bonus_id=13440/6652/13695/13662/12699/12846,gem_id=240892
+    legs=,id=271527,bonus_id=13335/13693/42/13698/12854,enchant_id=7935
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8791/13836,enchant_id=7993
+    finger1=,id=268249,bonus_id=6652/13668/13335/12854,enchant_id=7967,gem_id=240898
+    finger2=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240908
+    trinket1=,id=273796,bonus_id=13440/6652/12699/12846
+    trinket2=,id=270164,bonus_id=6652/13334/12846
+    main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8041
+    off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836
+
+bot Krudraethir Dwarf Male Paladin Retribution 90
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmx2Y2GmZbGjxYYGLsBgZZ2mZmtGAAAYBwAgxMbAzYmZDYmZYMjBD
+  gear
+    head=,id=271465,bonus_id=6652/13696/13440/13692/13698/12846,enchant_id=8017
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240892
+    shoulder=,id=271463,bonus_id=6652/13440/13694/13697/12846,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13334/12854
+    chest=,id=271468,bonus_id=13334/6652/12854/13690/13698/1587,enchant_id=7987
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8793/13836/13696
+    hands=,id=271466,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=159442,bonus_id=6652/13696/13662/12854
+    legs=,id=271464,bonus_id=6652/13440/13693/13698/12846,enchant_id=8159
+    feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8793/13836,enchant_id=7963
+    finger1=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240892
+    finger2=,id=251513,bonus_id=12214/13667/8960/12497/13751/14001/13836,enchant_id=7967,gem_id=240892
+    trinket1=,id=270175,bonus_id=6652/13334/12853
+    trinket2=,id=270173,bonus_id=6652/13334/12854
+    main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+
+bot Leidrarn Human Female Mage Arcane 90
+  talents C4DAAAAAAAAAAAAAAAAAAAAAAYGGLzMzswMDamZGAAAGAwMz0sssMDAgNAAAzMDbWmxMLzYMzMzMswMmZmBAYAAAGgZGwMAYYmZA
+  gear
+    head=,id=271564,bonus_id=13334/6652/13846/13696/13692/13698/12854,enchant_id=8017
+    neck=,id=251173,bonus_id=13440/6652/13668/12699/12846,gem_id=240916
+    shoulder=,id=271562,bonus_id=13694/13440/6652/13697/12854,enchant_id=8031
+    back=,id=271559,bonus_id=12846/6652/13440/1574
+    chest=,id=271567,bonus_id=13334/13690/6652/13698/12846,enchant_id=7987
+    shirt=,id=4330
+    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8792/13836/13696,gem_id=240916
+    hands=,id=239653,bonus_id=12214/13667/12497/13751/14001/8793/13836
+    waist=,id=271561,bonus_id=12846/6652/13440/13695/1574,gem_id=240916
+    legs=,id=271563,bonus_id=6652/13440/13693/13698/12846,enchant_id=7937
+    feet=,id=271566,bonus_id=12846/6652/13440/1574,enchant_id=7993
+    finger1=,id=251148,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240916
+    finger2=,id=273792,bonus_id=13440/6652/13668/12699/12854,enchant_id=7967,gem_id=240983
+    trinket1=,id=250215,bonus_id=13440/6652/12699/12854
+    trinket2=,id=270164,bonus_id=6652/13334/12854
+    main_hand=,id=273778,bonus_id=13440/6652/12701/12854,enchant_id=8689
+    off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/12693/8960/8792/13836
+
+bot Doukidell Dwarf Female Paladin Retribution 90
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzMAAAAAAzUGzgZsNmlhZ2mxYMGzM2YDAAgZm2mZ2mBAsBYAwYGGYGzYDLzghxMGMA
+  gear
+    head=,id=239050,bonus_id=12842/13440/42/13695/13662/12699
+    neck=,id=273781,bonus_id=12834/13440/6652/13668/12699
+    shoulder=,id=251138,bonus_id=12842/13440/6652/13662/12699
+    back=,id=275522,bonus_id=6652/13662/12834
+    chest=,id=193753,bonus_id=13440/6652/13662/12699/12842
+    wrist=,id=277764,bonus_id=6652/13696/13662/12830
+    hands=,id=277769,bonus_id=42/13662/12834
+    waist=,id=159418,bonus_id=6652/13696/13662/12699/11215/12834
+    legs=,id=271878,bonus_id=6652/13662/13332/12828/13708
+    feet=,id=249381,bonus_id=6652/13577/13334/12797
+    finger1=,id=279010,bonus_id=6652/13668/12835
+    finger2=,id=251136,bonus_id=13440/6652/13668/12699/12842
+    trinket1=,id=250256,bonus_id=13440/6652/12699/12802
+    trinket2=,id=193757,bonus_id=13440/6652/12699/12842
+    main_hand=,id=275546,bonus_id=6652/12845
+
+bot Diavlemar Gnome Female Warlock Demonology 90
+  talents CoQAAAAAAAAAAAAAAAAAAAAAAwMmZGNbMzmZmZWGAAAAAAAwYGDLwAbDL0wixMjlZZmZGzAAzMmZGzMAjZMjNAAwYmZGDDLzYAD
+  gear
+    head=,id=271874,bonus_id=6652/13696/13662/13334/13846/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240906
+    shoulder=,id=271544,bonus_id=6652/13694/13697/12846,enchant_id=7973
+    back=,id=268248,bonus_id=6652/13662/13335/12849
+    chest=,id=271549,bonus_id=6652/13440/13690/13698/12846,enchant_id=7987
+    shirt=,id=268274
+    wrist=,id=239648,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    hands=,id=271547,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=193691,bonus_id=13440/6652/13696/13662/12699/12846
+    legs=,id=271545,bonus_id=6652/13440/13693/13698/12846,enchant_id=7935
+    feet=,id=244771,bonus_id=12214/13667/12497/13751/14001/11136/13836,enchant_id=7963
+    finger1=,id=158366,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
+    finger2=,id=268252,bonus_id=6652/13668/13334/12854,enchant_id=7967,gem_id=240906
+    trinket1=,id=273649,bonus_id=13440/42/12699/12846
+    trinket2=,id=270164,bonus_id=41/13335/12853
+    main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
+    off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8790/13836
+
+bot Bredeithel Gnome Female Warlock Demonology 90
+  talents CoQAAAAAAAAAAAAAAAAAAAAAAwMegZGNbmZWmZmZWGAAAAAAAwYGDbwAbDL0wixMjlZZmZGzAAzMmZGzMAmZMDAAgxMzMGGWmxAGA
+  gear
+    head=,id=271546,bonus_id=6652/13696/13692/13698/12846,enchant_id=8017
+    neck=,id=273781,bonus_id=13440/6652/13668/12699/12846,gem_id=240898
+    shoulder=,id=271544,bonus_id=13694/13697/12846,enchant_id=8001
+    back=,id=239656,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+    chest=,id=271549,bonus_id=6652/13690/13698/12854,enchant_id=7987
+    shirt=,id=4335
+    wrist=,id=239648,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240983
+    hands=,id=271547,bonus_id=6652/13691/13697/12854
+    waist=,id=251185,bonus_id=13439/6652/13696/13662/12699/12838
+    legs=,id=271545,bonus_id=13334/13693/6652/13698/12846,enchant_id=7935
+    feet=,id=271548,bonus_id=12846/13334/6652/1574,enchant_id=7963
+    finger1=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240908
+    finger2=,id=251136,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
+    trinket1=,id=270164,bonus_id=6652/13334/12854
+    trinket2=,id=273796,bonus_id=6652/12854
+    main_hand=,id=273778,bonus_id=13440/6652/12701/12846,enchant_id=8689
+    off_hand=,id=268263,bonus_id=6652/13334/12846
+
+bot Rudroun NightElf Female Hunter BeastMastery 90
+  talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGGzsMzwMmZMDzMGzMMzYGzwMzYGzghmBAAAAMDAAAzMzMAzsBMMLgtBgB
+  gear
+    head=,id=271492,bonus_id=12846/42/13440/13695/13692/13698/1574,enchant_id=8017,gem_id=240983
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240908/240908
+    shoulder=,id=271490,bonus_id=13334/6652/12854/13696/13694/13697/1587,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13334/12850
+    chest=,id=271495,bonus_id=13334/6652/13846/12852/13690/13698/1581,enchant_id=7987
+    wrist=,id=244584,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    hands=,id=271493,bonus_id=13335/13691/40/13697/12852
+    waist=,id=244581,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    legs=,id=271491,bonus_id=13334/6652/13693/13698/12854,enchant_id=8159
+    feet=,id=271440,bonus_id=6652/13662/13335/10844/12854,enchant_id=7963
+    finger1=,id=171691,bonus_id=8902/7756/13668/12699/12846,enchant_id=7967,gem_id=240908
+    finger2=,id=273792,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240908
+    trinket1=,id=270165,bonus_id=6652/13334/12854
+    trinket2=,id=270175,bonus_id=40/13334/12854
+    main_hand=,id=268207,bonus_id=6652/13334/13708/12854,enchant_id=8689
+
+bot Laevohorm NightElf Female DeathKnight Unholy 90
+  talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMjZMzYY2mZmZaYmZGzYAAAAAAAAYmhxAglZMzsNzMmZGwmZxwADMbM0YBAzAwYmZMDwMzMGD
+  gear
+    head=,id=251126,bonus_id=13440/6652/13696/13662/12699/12846,enchant_id=7961
+    neck=,id=251234,bonus_id=13440/6652/13668/12699/12846,gem_id=240908
+    shoulder=,id=271472,bonus_id=6652/13440/13694/13697/12846,enchant_id=8001
+    back=,id=268253,bonus_id=6652/13662/13334/12854
+    chest=,id=271477,bonus_id=13334/13690/43/13698/13696/12854,enchant_id=7987
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836/13696
+    hands=,id=271475,bonus_id=13334/6652/13691/13697/12846
+    waist=,id=159442,bonus_id=13440/6652/13696/13662/12699/12846
+    legs=,id=271473,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8163
+    feet=,id=268245,bonus_id=6652/13662/13334/12854,enchant_id=7993
+    finger1=,id=158366,bonus_id=13440/42/13668/12699/12854,enchant_id=7967,gem_id=240983
+    finger2=,id=251136,bonus_id=13440/41/13668/12699/12846,enchant_id=7967,gem_id=240908
+    trinket1=,id=270175,bonus_id=42/13334/12854
+    trinket2=,id=270168,bonus_id=41/13334/12854
+    main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791/13836,enchant_id=6245
+
+bot Brilor NightElf Female Hunter BeastMastery 90
+  talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYmZmZGmhZmZmxMDzMjZYmxMzM2mZGzYGMmmBAAAAAAAAzDMGDYmNAMLgtBA
+  gear
+    head=,id=271492,bonus_id=13692/6652/13696/13698/12843
+    neck=,id=171682,bonus_id=8902/12841/7756/13668/12699
+    shoulder=,id=271490,bonus_id=6652/13694/13697/12846
+    back=,id=272227,bonus_id=12841/6652/13662
+    chest=,id=271495,bonus_id=13690/6652/13698/12846
+    wrist=,id=272254,bonus_id=6652/13696/13662/12843
+    hands=,id=271493,bonus_id=6652/13691/13697/12843
+    waist=,id=272253,bonus_id=12841/6652/13695/13662
+    legs=,id=272251,bonus_id=12841/6652/13662
+    feet=,id=272248,bonus_id=6652/13662/12837
+    finger1=,id=272150,bonus_id=6652/13668/12843,gem_id=240901
+    finger2=,id=272147,bonus_id=12834/41/13668
+    trinket1=,id=251785,bonus_id=12835/6652
+    trinket2=,id=248583,bonus_id=13183/12841/6652
+    main_hand=,id=277804,bonus_id=6652/12838
+
+bot Vliarelr Gnome Female Rogue Assassination 90
+  talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsZwAAAAAAzygtZAAAAAAttNzMzMzMGLzMzsNzyMz8AzMmZwMmZmxAYgFYGjGzGgtBsZAwMzgB
+  gear
+    head=,id=271510,bonus_id=13334/6652/13696/13847/13692/13698/12850
+    neck=,id=272229,bonus_id=6652/13668/12846,gem_id=240983
+    shoulder=,id=271508,bonus_id=6652/12849/13440/13694/13697/1571,enchant_id=8001
+    back=,id=272225,bonus_id=6652/13662/12846
+    chest=,id=271513,bonus_id=6652/13690/13698/12846,enchant_id=7987
+    shirt=,id=52019
+    wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    hands=,id=271511,bonus_id=12849/13334/13691/6652/13697
+    waist=,id=268256,bonus_id=6652/13696/13662/13334/12849
+    legs=,id=271509,bonus_id=13334/13693/6652/13698/12846,enchant_id=8159
+    feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7993
+    finger1=,id=272147,bonus_id=6652/13668/12846,gem_id=240906
+    finger2=,id=272150,bonus_id=6652/13668/12846,enchant_id=7967,gem_id=240906
+    trinket1=,id=270168,bonus_id=6652/13334/12850
+    trinket2=,id=270175,bonus_id=6652/13334/12850
+    main_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8790/13836,enchant_id=8039
+    off_hand=,id=159136,bonus_id=13440/6652/12701/12846,enchant_id=8041
+
+bot Tizouth Human Female Paladin Retribution 90
+  talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxGbAAAMz02Mz2MAgNADAGzwAzYmZDLzghxMGMA
+  gear
+    head=,id=271465,bonus_id=13334/42/13696/13692/13698/12844,enchant_id=7991
+    neck=,id=268265,bonus_id=40/13668/13334/13987/12846,gem_id=240892/240892
+    shoulder=,id=271463,bonus_id=6652/12842/13694/13697/1561
+    back=,id=271460,bonus_id=6652/12844/13440/1568
+    chest=,id=271468,bonus_id=6652/13333/13690/13698/12844
+    wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/13454/8960/8793/13836/13696,gem_id=240892
+    hands=,id=271466,bonus_id=6652/13440/13691/13697/12846
+    waist=,id=268259,bonus_id=6652/13696/13662/13333/12843
+    legs=,id=271464,bonus_id=6652/13693/13698/12843,enchant_id=8159
+    feet=,id=272256,bonus_id=6652/13662/12846,enchant_id=8019
+    finger1=,id=251513,bonus_id=12214/13667/8960/12497/13751/14001/13836,enchant_id=7969,gem_id=240892
+    finger2=,id=268249,bonus_id=6652/13668/13334/12846,enchant_id=8025,gem_id=240983
+    trinket1=,id=270173,bonus_id=6652/13333/12846
+    trinket2=,id=265657,bonus_id=42/12843
+    main_hand=,id=268213,bonus_id=6652/13333/12846,enchant_id=8689
+
+bot Bichaeker Human Male Warrior Arms 90
+  talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphZGzMWmZmZGMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhx2ALzsNAzMAYGGA
+  gear
+    head=,id=271456,bonus_id=6652/13335/13696/13692/13698/12854,enchant_id=7961
+    neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240906
+    shoulder=,id=271454,bonus_id=13694/43/13697/12846,enchant_id=7973
+    back=,id=268253,bonus_id=6652/13662/13334/12854
+    chest=,id=271459,bonus_id=13334/42/13690/13698/12854,enchant_id=7987
+    shirt=,id=89195
+    wrist=,id=237834,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
+    hands=,id=237836,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
+    waist=,id=271453,bonus_id=13334/6652/12854/13696/1587
+    legs=,id=271455,bonus_id=13334/6652/13708/12854/13693/13698/1587,enchant_id=8159
+    feet=,id=268245,bonus_id=6652/13662/13335/12853,enchant_id=7993
+    finger1=,id=251194,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
+    finger2=,id=252258,bonus_id=13440/6652/13668/12699/12846,enchant_id=7967,gem_id=240906
+    trinket1=,id=270175,bonus_id=6652/13334/12850
+    trinket2=,id=270173,bonus_id=6652/13334/12846
+    main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
+
+bot Glarsoraer NightElf Female DeathKnight Unholy 90
+  talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMGDz2MzMTzyMzYMjBAAAAAAAgZGDDAWmxMzmZGzMjBGYGbassAYbwGGwMAMmZGzgZGMmxA
+  gear
+    head=,id=272258,bonus_id=6652/13696/13662/12836
+    neck=,id=272228,bonus_id=12833/6652/13668
+    shoulder=,id=272260,bonus_id=12834/6652/13662
+    back=,id=272227,bonus_id=12834/6652/13662
+    chest=,id=272255,bonus_id=12841/6652/13662
+    wrist=,id=272262,bonus_id=6652/13696/13662/12830
+    hands=,id=271475,bonus_id=13691/6652/13697/12834
+    waist=,id=272261,bonus_id=6652/13696/11215/13662/12830
+    legs=,id=272259,bonus_id=6652/11215/13662/12830
+    feet=,id=268245,bonus_id=6652/13662/13332/12829
+    finger1=,id=279010,bonus_id=6652/13668/12833
+    finger2=,id=272150,bonus_id=12841/6652/13668
+    trinket1=,id=251792,bonus_id=6652/12830
+    trinket2=,id=265657,bonus_id=12826/6652
+    main_hand=,id=257006,bonus_id=6652/12830
+
+bot Thahors Worgen Female Druid Balance 90
+  talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNjxMD8AmFzMzMYYGjZWmZxMzYjlZWGjZGLYYAGbbzMYMbDgJAAAALmZmZGsZgxMAAmZgBA
+  gear
+    head=,id=272242,bonus_id=6652/13696/13662/12846
+    neck=,id=268250,bonus_id=6652/13668/13333/12834
+    shoulder=,id=272244,bonus_id=40/11215/13662/12830
+    back=,id=193763,bonus_id=13440/6652/13662/12699/12838
+    chest=,id=272239,bonus_id=12834/6652/13662
+    wrist=,id=271524,bonus_id=6652/13696/13440/12846
+    hands=,id=272241,bonus_id=6652/13662/12842
+    waist=,id=272245,bonus_id=6652/13696/13662/12842
+    legs=,id=271527,bonus_id=13693/13440/6652/13698/12852
+    feet=,id=272240,bonus_id=6652/13662/12843
+    finger1=,id=256986,bonus_id=6652/13668/12830
+    finger2=,id=272150,bonus_id=40/13668/12836
+    trinket1=,id=251785,bonus_id=6652/11215/12838
+    trinket2=,id=274497,bonus_id=12841/40
+    main_hand=,id=272273,bonus_id=6652/12846
+
+bot Farkraedru Human Female Mage Frost 90
+  talents CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZm5BmFMzEzMGzMzMWMzMzMGzsMTzMLzCAAAsAAAbAAAgFA2WGzMzMMmxYGbLAAAgZGMDjBMwwA
+  gear
+    head=,id=271564,bonus_id=13332/13692/6652/13695/13698/12830
+    neck=,id=256970,bonus_id=41/13668/12830
+    shoulder=,id=271562,bonus_id=13332/13694/6652/13697/12836,enchant_id=8030
+    back=,id=257021,bonus_id=6652/13662/12830
+    chest=,id=271567,bonus_id=6652/12841/13690/13698/1558
+    wrist=,id=276644,bonus_id=13662/12825/13696
+    hands=,id=271565,bonus_id=12826/13332/13691/6652/13697
+    waist=,id=275496,bonus_id=12833/6652/13696/13662
+    legs=,id=271563,bonus_id=13693/6652/13698/12846
+    feet=,id=275501,bonus_id=12825/6652/13662
+    finger1=,id=272147,bonus_id=6652/13668/12844
+    finger2=,id=275529,bonus_id=12833/6652/13668
+    trinket1=,id=270168,bonus_id=6652/13333/12836
+    trinket2=,id=270167,bonus_id=6652/13332/12833
+    main_hand=,id=275539,bonus_id=12833/6652
+    off_hand=,id=268197,bonus_id=40/13332/12826
+
+bot Vlumakran NightElf Male DemonHunter Devourer 90
+  talents CgcBAAAAAAAAAAAAAAAAAAAAAAAWMzMzMzYMGmBAAAAAAY5BGz2gZAAAAAAAAYGzw8AzMzMzMzMjZ2mZM202CAAMAGzMz2Mz0sMzyMzwMDA
+  gear
+    head=,id=272242,bonus_id=6652/13696/13662/12836
+    neck=,id=256970,bonus_id=6652/13668/12830
+    shoulder=,id=272244,bonus_id=6652/13663/12822
+    back=,id=272230,bonus_id=6652/13662/12836
+    chest=,id=272239,bonus_id=6652/13662/12836
+    shirt=,id=16060
+    wrist=,id=268240,bonus_id=6652/13696/13662/13332/12830
+    hands=,id=277785,bonus_id=6652/13662/12830
+    waist=,id=272245,bonus_id=6652/13696/13662/12836
+    legs=,id=277783,bonus_id=42/13662/12830
+    feet=,id=272240,bonus_id=6652/13662/12835
+    finger1=,id=275528,bonus_id=6652/13668/12834
+    finger2=,id=268266,bonus_id=6652/13668/13333/12833
+    trinket1=,id=159617,bonus_id=13439/6652/12699/12834
+    trinket2=,id=251785,bonus_id=6652/12845
+    main_hand=,id=268211,bonus_id=6652/13332/12834
+    off_hand=,id=272277,bonus_id=6652/12836
+
+raid Manae,Krarlorn,Mifex,Zokrae,Raglum,Vormeikian,Neigebeth,Farzushan,Foleteis,Sicho,Krudraethir,Leidrarn,Doukidell,Diavlemar,Bredeithel,Rudroun,Laevohorm,Brilor,Vliarelr,Tizouth,Bichaeker,Glarsoraer,Thahors,Farkraedru,Vlumakran

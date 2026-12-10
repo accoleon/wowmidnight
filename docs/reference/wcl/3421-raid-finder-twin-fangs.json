@@ -1,0 +1,1779 @@
+{
+ "encounter_id": 3421,
+ "encounter_name": "The Twin Fangs",
+ "difficulty": "raid finder",
+ "wcl_difficulty": 1,
+ "game_difficulty": 17,
+ "size": 25,
+ "report": "9YMvchz32nfwg7qX",
+ "fight": 6,
+ "duration_s": 122.395,
+ "phases": [],
+ "deaths": 0,
+ "damage_taken": {
+  "amount": 90548985,
+  "per_s": 739809.5101924099,
+  "by_spell": {
+   "1294976": {
+    "name": "Toxic Fumes",
+    "amount": 43986797,
+    "absorbed": 17585630,
+    "per_s": 359383.93725233874,
+    "hits": 1518,
+    "misses": 7,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Environment"
+   },
+   "1290480": {
+    "name": "Eternal Venom",
+    "amount": 11762447,
+    "absorbed": 3553503,
+    "per_s": 96102.34895216308,
+    "hits": 2088,
+    "misses": 13,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Vexhul"
+   },
+   "1": {
+    "name": "Melee",
+    "amount": 6611755,
+    "absorbed": 4795897,
+    "per_s": 54019.812900853794,
+    "hits": 39,
+    "misses": 18,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Vexhul, Ithraz"
+   },
+   "1290878": {
+    "name": "Coiling Ichor",
+    "amount": 4961752,
+    "absorbed": 1160256,
+    "per_s": 40538.84554107603,
+    "hits": 198,
+    "misses": 6,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Ithraz"
+   },
+   "1289153": {
+    "name": "Stone Breaker",
+    "amount": 4951271,
+    "absorbed": 1669499,
+    "per_s": 40453.212958045675,
+    "hits": 50,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Ithraz"
+   },
+   "1292806": {
+    "name": "Stir the Depths",
+    "amount": 3582799,
+    "absorbed": 682199,
+    "per_s": 29272.429429306754,
+    "hits": 98,
+    "misses": 2,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Vexhul"
+   },
+   "1289237": {
+    "name": "Caustic Deluge",
+    "amount": 2492697,
+    "absorbed": 1290385,
+    "per_s": 20366.003513215408,
+    "hits": 22,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Vexhul"
+   },
+   "1290662": {
+    "name": "Ravenous Feast",
+    "amount": 2097077,
+    "absorbed": 698873,
+    "per_s": 17133.68193145145,
+    "hits": 46,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Ithraz"
+   },
+   "1289201": {
+    "name": "Caustic Globule",
+    "amount": 2074694,
+    "absorbed": 549505,
+    "per_s": 16950.80681400384,
+    "hits": 26,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Environment"
+   },
+   "1310371": {
+    "name": "Stone Breaker",
+    "amount": 1935961,
+    "absorbed": 375355,
+    "per_s": 15817.320968993832,
+    "hits": 6,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Ithraz"
+   },
+   "1308122": {
+    "name": "Venomous Emergence",
+    "amount": 1838932,
+    "absorbed": 597582,
+    "per_s": 15024.567997058704,
+    "hits": 50,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Vexhul"
+   },
+   "210380": {
+    "name": "Blessing of Dawn",
+    "amount": 795817,
+    "absorbed": 476922,
+    "per_s": 6502.038481964133,
+    "hits": 24,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Paladin-Protection"
+   },
+   "1289994": {
+    "name": "Caustic Deluge",
+    "amount": 627196,
+    "absorbed": 106167,
+    "per_s": 5124.359655214674,
+    "hits": 5,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Vexhul"
+   },
+   "1297338": {
+    "name": "Deadly Venom",
+    "amount": 603259,
+    "absorbed": 215614,
+    "per_s": 4928.787940683852,
+    "hits": 31,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Environment"
+   },
+   "1293295": {
+    "name": "Corrosive Spit",
+    "amount": 458731,
+    "absorbed": 163810,
+    "per_s": 3747.9553903345727,
+    "hits": 3,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Spawn of Vexhul"
+   },
+   "1303196": {
+    "name": "Eternal Venom",
+    "amount": 368022,
+    "absorbed": 0,
+    "per_s": 3006.838514645206,
+    "hits": 1,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Vexhul"
+   },
+   "1310287": {
+    "name": "Flames of Ula'tek",
+    "amount": 358950,
+    "absorbed": 0,
+    "per_s": 2932.717839781037,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Vexhul"
+   },
+   "1292807": {
+    "name": "Stir the Depths",
+    "amount": 333049,
+    "absorbed": 46024,
+    "per_s": 2721.0997181257403,
+    "hits": 10,
+    "misses": 1,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Vexhul"
+   },
+   "1309786": {
+    "name": "Refraction",
+    "amount": 222237,
+    "absorbed": 128885,
+    "per_s": 1815.735936925528,
+    "hits": 120,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "1292552": {
+    "name": "Congealed Gore",
+    "amount": 212405,
+    "absorbed": 52120,
+    "per_s": 1735.405858082438,
+    "hits": 8,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Ithraz"
+   },
+   "32409": {
+    "name": "Shadow Word: Death",
+    "amount": 139784,
+    "absorbed": 12288,
+    "per_s": 1142.0727970913845,
+    "hits": 6,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Environment"
+   },
+   "1292299": {
+    "name": "Seriously Sharp Seashell",
+    "amount": 116980,
+    "absorbed": 57132,
+    "per_s": 955.75799665019,
+    "hits": 70,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Priest-Holy, Hunter-BeastMastery, Mage-Arcane, DeathKnight-Frost"
+   },
+   "1302265": {
+    "name": "Omnium Folio",
+    "amount": 9667,
+    "absorbed": 1815,
+    "per_s": 78.98198455819274,
+    "hits": 10,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Paladin-Retribution"
+   },
+   "6940": {
+    "name": "Blessing of Sacrifice",
+    "amount": 6706,
+    "absorbed": 0,
+    "per_s": 54.78981984558193,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "DeathKnight-Blood"
+   },
+   "1289154": {
+    "name": "Stone Breaker",
+    "amount": 0,
+    "absorbed": 0,
+    "per_s": 0.0,
+    "hits": 0,
+    "misses": 1,
+    "players_hit": 0,
+    "players_hit_capped": false,
+    "source": "Environment"
+   }
+  }
+ },
+ "damage_done": {
+  "amount": 541568282,
+  "per_s": 4424758.217247437,
+  "targets": [
+   {
+    "entry": 257361,
+    "name": "Vexhul",
+    "type": "Boss",
+    "amount": 267146320,
+    "per_s": 2182657.1346868747
+   },
+   {
+    "entry": 257368,
+    "name": "Ithraz",
+    "type": "Boss",
+    "amount": 267117696,
+    "per_s": 2182423.2689243844
+   },
+   {
+    "entry": 264023,
+    "name": "Spawn of Vexhul",
+    "type": "NPC",
+    "amount": 7304266,
+    "per_s": 59677.81363617795
+   }
+  ],
+  "players": [
+   {
+    "spec": "DeathKnight-Frost",
+    "type": "DeathKnight",
+    "amount": 54575150,
+    "per_s": 445893.62310551904
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 37670604,
+    "per_s": 307778.94521835045
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 35113792,
+    "per_s": 286889.10494709754
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 32081084,
+    "per_s": 262111.06662853874
+   },
+   {
+    "spec": "Druid-Balance",
+    "type": "Druid",
+    "amount": 31314623,
+    "per_s": 255848.87454552882
+   },
+   {
+    "spec": "DeathKnight-Frost",
+    "type": "DeathKnight",
+    "amount": 29154740,
+    "per_s": 238202.05073736672
+   },
+   {
+    "spec": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 28310923,
+    "per_s": 231307.8393725234
+   },
+   {
+    "spec": "Mage-Frost",
+    "type": "Mage",
+    "amount": 28169868,
+    "per_s": 230155.38216430412
+   },
+   {
+    "spec": "Warrior-Fury",
+    "type": "Warrior",
+    "amount": 27301429,
+    "per_s": 223060.00245108054
+   },
+   {
+    "spec": "Priest-Shadow",
+    "type": "Priest",
+    "amount": 27228986,
+    "per_s": 222468.12369786348
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 27147048,
+    "per_s": 221798.6682462519
+   },
+   {
+    "spec": "Warrior-Arms",
+    "type": "Warrior",
+    "amount": 26393182,
+    "per_s": 215639.38069365578
+   },
+   {
+    "spec": "Rogue-Assassination",
+    "type": "Rogue",
+    "amount": 25344104,
+    "per_s": 207068.13186813187
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 25266354,
+    "per_s": 206432.8935005515
+   },
+   {
+    "spec": "DeathKnight-Blood",
+    "type": "DeathKnight",
+    "amount": 18818529,
+    "per_s": 153752.43269741413
+   },
+   {
+    "spec": "Paladin-Retribution",
+    "type": "Paladin",
+    "amount": 17523827,
+    "per_s": 143174.36986805018
+   },
+   {
+    "spec": "Warrior-Arms",
+    "type": "Warrior",
+    "amount": 14195196,
+    "per_s": 115978.56121573594
+   },
+   {
+    "spec": "Hunter-Marksmanship",
+    "type": "Hunter",
+    "amount": 13636487,
+    "per_s": 111413.75873197435
+   },
+   {
+    "spec": "Paladin-Protection",
+    "type": "Paladin",
+    "amount": 12478568,
+    "per_s": 101953.24972425344
+   },
+   {
+    "spec": "Hunter-Marksmanship",
+    "type": "Hunter",
+    "amount": 10611467,
+    "per_s": 86698.5334368234
+   },
+   {
+    "spec": "Shaman-Restoration",
+    "type": "Shaman",
+    "amount": 8200230,
+    "per_s": 66998.07998692758
+   },
+   {
+    "spec": "Paladin-Holy",
+    "type": "Paladin",
+    "amount": 3719543,
+    "per_s": 30389.664610482454
+   },
+   {
+    "spec": "Priest-Discipline",
+    "type": "Priest",
+    "amount": 2915605,
+    "per_s": 23821.275378896196
+   },
+   {
+    "spec": "Shaman-Restoration",
+    "type": "Shaman",
+    "amount": 1986650,
+    "per_s": 16231.463703582664
+   },
+   {
+    "spec": "Priest-Holy",
+    "type": "Priest",
+    "amount": 1494562,
+    "per_s": 12210.972670452225
+   },
+   {
+    "spec": "custom-icon-inv_misc_herb_nightmarevine.jpg",
+    "type": "Pet",
+    "amount": 915731,
+    "per_s": 7481.768046080314
+   }
+  ]
+ },
+ "table_duration_s": 122.395,
+ "median_item_level": 327,
+ "players": [
+  {
+   "name": "DeathKnight-Frost 1",
+   "spec": "DeathKnight-Frost",
+   "role": "dps",
+   "item_level": 335,
+   "damage_done": {
+    "amount": 54575150,
+    "per_s": 445893.62310551904
+   },
+   "healing_done": {
+    "amount": 2170539,
+    "per_s": 17733.886188161283
+   },
+   "damage_taken": {
+    "amount": 2616338,
+    "per_s": 21376.183667633482
+   },
+   "cooldown_casts": {
+    "46585": {
+     "name": "Raise Dead",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "279302": {
+     "name": "Frostwyrm's Fury",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1249658": {
+     "name": "Breath of Sindragosa",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1265384": {
+     "name": "Frostwyrm's Fury",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Mage-Arcane 1",
+   "spec": "Mage-Arcane",
+   "role": "dps",
+   "item_level": 329,
+   "damage_done": {
+    "amount": 37670604,
+    "per_s": 307778.94521835045
+   },
+   "healing_done": {
+    "amount": 0,
+    "per_s": 0.0
+   },
+   "damage_taken": {
+    "amount": 2362505,
+    "per_s": 19302.29993055272
+   },
+   "cooldown_casts": {
+    "365350": {
+     "name": "Arcane Surge",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1250533": {
+     "name": "Freightrunner's Flask",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 1",
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 328,
+   "damage_done": {
+    "amount": 35113792,
+    "per_s": 286889.10494709754
+   },
+   "healing_done": {
+    "amount": 100034,
+    "per_s": 817.3046284570448
+   },
+   "damage_taken": {
+    "amount": 2550392,
+    "per_s": 20837.387148167818
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Retribution 1",
+   "spec": "Paladin-Retribution",
+   "role": "dps",
+   "item_level": 325,
+   "damage_done": {
+    "amount": 32081084,
+    "per_s": 262111.06662853874
+   },
+   "healing_done": {
+    "amount": 858702,
+    "per_s": 7015.825809877855
+   },
+   "damage_taken": {
+    "amount": 4522699,
+    "per_s": 36951.66469218514
+   },
+   "cooldown_casts": {
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "383926": {
+     "name": "Bound by Fire and Blaze",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "1236994": {
+     "name": "Potion of Recklessness",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Druid-Balance 1",
+   "spec": "Druid-Balance",
+   "role": "dps",
+   "item_level": 327,
+   "damage_done": {
+    "amount": 31314623,
+    "per_s": 255848.87454552882
+   },
+   "healing_done": {
+    "amount": 0,
+    "per_s": 0.0
+   },
+   "damage_taken": {
+    "amount": 3094630,
+    "per_s": 25283.957678009723
+   },
+   "cooldown_casts": {
+    "202770": {
+     "name": "Fury of Elune",
+     "n": 6,
+     "cooldown_s": 60.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "DeathKnight-Frost 2",
+   "spec": "DeathKnight-Frost",
+   "role": "dps",
+   "item_level": 327,
+   "damage_done": {
+    "amount": 29154740,
+    "per_s": 238202.05073736672
+   },
+   "healing_done": {
+    "amount": 1958020,
+    "per_s": 15997.548919482006
+   },
+   "damage_taken": {
+    "amount": 3075102,
+    "per_s": 25124.408676825034
+   },
+   "cooldown_casts": {
+    "46585": {
+     "name": "Raise Dead",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "48707": {
+     "name": "Anti-Magic Shell",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "279302": {
+     "name": "Frostwyrm's Fury",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "1249658": {
+     "name": "Breath of Sindragosa",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "1265384": {
+     "name": "Frostwyrm's Fury",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Elemental 1",
+   "spec": "Shaman-Elemental",
+   "role": "dps",
+   "item_level": 325,
+   "damage_done": {
+    "amount": 28310923,
+    "per_s": 231307.8393725234
+   },
+   "healing_done": {
+    "amount": 722591,
+    "per_s": 5903.762408595123
+   },
+   "damage_taken": {
+    "amount": 2737582,
+    "per_s": 22366.779688712773
+   },
+   "cooldown_casts": {
+    "79206": {
+     "name": "Spiritwalker's Grace",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "114050": {
+     "name": "Ascendance",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "191634": {
+     "name": "Stormkeeper",
+     "n": 3,
+     "cooldown_s": 60.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Mage-Frost 1",
+   "spec": "Mage-Frost",
+   "role": "dps",
+   "item_level": 317,
+   "damage_done": {
+    "amount": 28169868,
+    "per_s": 230155.38216430412
+   },
+   "healing_done": {
+    "amount": 1241653,
+    "per_s": 10144.638261366887
+   },
+   "damage_taken": {
+    "amount": 2589764,
+    "per_s": 21159.066955349484
+   },
+   "cooldown_casts": {
+    "55342": {
+     "name": "Mirror Image",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "59548": {
+     "name": "Gift of the Naaru",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "84714": {
+     "name": "Frozen Orb",
+     "n": 6,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Warrior-Fury 1",
+   "spec": "Warrior-Fury",
+   "role": "dps",
+   "item_level": 328,
+   "damage_done": {
+    "amount": 27301429,
+    "per_s": 223060.00245108054
+   },
+   "healing_done": {
+    "amount": 646850,
+    "per_s": 5284.938110216921
+   },
+   "damage_taken": {
+    "amount": 2976060,
+    "per_s": 24315.20895461416
+   },
+   "cooldown_casts": {
+    "1719": {
+     "name": "Recklessness",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 3,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Priest-Shadow 1",
+   "spec": "Priest-Shadow",
+   "role": "dps",
+   "item_level": 328,
+   "damage_done": {
+    "amount": 27228986,
+    "per_s": 222468.12369786348
+   },
+   "healing_done": {
+    "amount": 2256554,
+    "per_s": 18436.65182401242
+   },
+   "damage_taken": {
+    "amount": 2866851,
+    "per_s": 23422.942113648434
+   },
+   "cooldown_casts": {
+    "10060": {
+     "name": "Power Infusion",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "120644": {
+     "name": "Halo",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "228260": {
+     "name": "Voidform",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "1250533": {
+     "name": "Freightrunner's Flask",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 2",
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 330,
+   "damage_done": {
+    "amount": 27147048,
+    "per_s": 221798.6682462519
+   },
+   "healing_done": {
+    "amount": 74521,
+    "per_s": 608.8565709383554
+   },
+   "damage_taken": {
+    "amount": 3056479,
+    "per_s": 24972.2537685363
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 3,
+     "cooldown_s": 90.0
+    },
+    "1236998": {
+     "name": "Draught of Rampant Abandon",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Warrior-Arms 1",
+   "spec": "Warrior-Arms",
+   "role": "dps",
+   "item_level": 325,
+   "damage_done": {
+    "amount": 26393182,
+    "per_s": 215639.38069365578
+   },
+   "healing_done": {
+    "amount": 1478295,
+    "per_s": 12078.066914498142
+   },
+   "damage_taken": {
+    "amount": 3842664,
+    "per_s": 31395.596225336005
+   },
+   "cooldown_casts": {
+    "107574": {
+     "name": "Avatar",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "446035": {
+     "name": "Bladestorm",
+     "n": 4,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Rogue-Assassination 1",
+   "spec": "Rogue-Assassination",
+   "role": "dps",
+   "item_level": 326,
+   "damage_done": {
+    "amount": 25344104,
+    "per_s": 207068.13186813187
+   },
+   "healing_done": {
+    "amount": 766916,
+    "per_s": 6265.9095551288865
+   },
+   "damage_taken": {
+    "amount": 3475086,
+    "per_s": 28392.38530985743
+   },
+   "cooldown_casts": {
+    "31224": {
+     "name": "Cloak of Shadows",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "360194": {
+     "name": "Deathmark",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "385627": {
+     "name": "Kingsbane",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-BeastMastery 3",
+   "spec": "Hunter-BeastMastery",
+   "role": "dps",
+   "item_level": 328,
+   "damage_done": {
+    "amount": 25266354,
+    "per_s": 206432.8935005515
+   },
+   "healing_done": {
+    "amount": 391255,
+    "per_s": 3196.6583602271335
+   },
+   "damage_taken": {
+    "amount": 4317125,
+    "per_s": 35272.06993749745
+   },
+   "cooldown_casts": {
+    "19574": {
+     "name": "Bestial Wrath",
+     "n": 4,
+     "cooldown_s": 90.0
+    },
+    "271107": {
+     "name": "Golden Luster",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "DeathKnight-Blood 1",
+   "spec": "DeathKnight-Blood",
+   "role": "tank",
+   "item_level": 330,
+   "damage_done": {
+    "amount": 18818529,
+    "per_s": 153752.43269741413
+   },
+   "healing_done": {
+    "amount": 5674329,
+    "per_s": 46360.79088198047
+   },
+   "damage_taken": {
+    "amount": 9208267,
+    "per_s": 75234.01282732138
+   },
+   "cooldown_casts": {
+    "46585": {
+     "name": "Raise Dead",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "48707": {
+     "name": "Anti-Magic Shell",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "48792": {
+     "name": "Icebound Fortitude",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "49028": {
+     "name": "Dancing Rune Weapon",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "55233": {
+     "name": "Vampiric Blood",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1297761": {
+     "name": "Voracious Heart of Ula'tek",
+     "n": 2,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Retribution 2",
+   "spec": "Paladin-Retribution",
+   "role": "dps",
+   "item_level": 313,
+   "damage_done": {
+    "amount": 17523827,
+    "per_s": 143174.36986805018
+   },
+   "healing_done": {
+    "amount": 484104,
+    "per_s": 3955.2596102781977
+   },
+   "damage_taken": {
+    "amount": 2983540,
+    "per_s": 24376.32256219617
+   },
+   "cooldown_casts": {
+    "642": {
+     "name": "Divine Shield",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "343527": {
+     "name": "Execution Sentence",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "383926": {
+     "name": "Bound by Fire and Blaze",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Warrior-Arms 2",
+   "spec": "Warrior-Arms",
+   "role": "dps",
+   "item_level": 315,
+   "damage_done": {
+    "amount": 14195196,
+    "per_s": 115978.56121573594
+   },
+   "healing_done": {
+    "amount": 682256,
+    "per_s": 5574.214632950692
+   },
+   "damage_taken": {
+    "amount": 3973763,
+    "per_s": 32466.710241431432
+   },
+   "cooldown_casts": {
+    "107574": {
+     "name": "Avatar",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "118038": {
+     "name": "Die by the Sword",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "227847": {
+     "name": "Bladestorm",
+     "n": 2,
+     "cooldown_s": 90.0
+    },
+    "1308559": {
+     "name": "Shadow Shard Sliver",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-Marksmanship 1",
+   "spec": "Hunter-Marksmanship",
+   "role": "dps",
+   "item_level": 286,
+   "damage_done": {
+    "amount": 13636487,
+    "per_s": 111413.75873197435
+   },
+   "healing_done": {
+    "amount": 601716,
+    "per_s": 4916.181216552964
+   },
+   "damage_taken": {
+    "amount": 3066958,
+    "per_s": 25057.870011029863
+   },
+   "cooldown_casts": {
+    "288613": {
+     "name": "Trueshot",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "466904": {
+     "name": "Harrier's Cry",
+     "n": 1,
+     "cooldown_s": 360.0
+    },
+    "1236616": {
+     "name": "Light's Potential",
+     "n": 1,
+     "cooldown_s": 300.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Protection 1",
+   "spec": "Paladin-Protection",
+   "role": "tank",
+   "item_level": 323,
+   "damage_done": {
+    "amount": 12478568,
+    "per_s": 101953.24972425344
+   },
+   "healing_done": {
+    "amount": 3810902,
+    "per_s": 31136.09216062748
+   },
+   "damage_taken": {
+    "amount": 6204226,
+    "per_s": 50690.191592793824
+   },
+   "cooldown_casts": {
+    "31850": {
+     "name": "Ardent Defender",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 2,
+     "cooldown_s": 60.0
+    },
+    "389539": {
+     "name": "Sentinel",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "1293311": {
+     "name": "Coiled Fangstone",
+     "n": 2,
+     "cooldown_s": 60.0
+    }
+   }
+  },
+  {
+   "name": "Hunter-Marksmanship 2",
+   "spec": "Hunter-Marksmanship",
+   "role": "dps",
+   "item_level": 315,
+   "damage_done": {
+    "amount": 10611467,
+    "per_s": 86698.5334368234
+   },
+   "healing_done": {
+    "amount": 403959,
+    "per_s": 3300.453449895829
+   },
+   "damage_taken": {
+    "amount": 2603510,
+    "per_s": 21271.375464684017
+   },
+   "cooldown_casts": {
+    "255647": {
+     "name": "Light's Judgment",
+     "n": 1,
+     "cooldown_s": 150.0
+    },
+    "288613": {
+     "name": "Trueshot",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Restoration 1",
+   "spec": "Shaman-Restoration",
+   "role": "healer",
+   "item_level": 330,
+   "damage_done": {
+    "amount": 8200230,
+    "per_s": 66998.07998692758
+   },
+   "healing_done": {
+    "amount": 7439063,
+    "per_s": 60779.14130479186
+   },
+   "damage_taken": {
+    "amount": 3805356,
+    "per_s": 31090.779852118143
+   },
+   "cooldown_casts": {
+    "192077": {
+     "name": "Wind Rush Totem",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "1291894": {
+     "name": "Soulcoiler Ritual Vessel",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Paladin-Holy 1",
+   "spec": "Paladin-Holy",
+   "role": "healer",
+   "item_level": 324,
+   "damage_done": {
+    "amount": 3719543,
+    "per_s": 30389.664610482454
+   },
+   "healing_done": {
+    "amount": 13004774,
+    "per_s": 106252.49397442707
+   },
+   "damage_taken": {
+    "amount": 4111655,
+    "per_s": 33593.32489072266
+   },
+   "cooldown_casts": {
+    "642": {
+     "name": "Divine Shield",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "6940": {
+     "name": "Blessing of Sacrifice",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "31821": {
+     "name": "Aura Mastery",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "31884": {
+     "name": "Avenging Wrath",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "375576": {
+     "name": "Divine Toll",
+     "n": 4,
+     "cooldown_s": 60.0
+    },
+    "1293316": {
+     "name": "Empowering Venom",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Priest-Discipline 1",
+   "spec": "Priest-Discipline",
+   "role": "healer",
+   "item_level": 329,
+   "damage_done": {
+    "amount": 2915605,
+    "per_s": 23821.275378896196
+   },
+   "healing_done": {
+    "amount": 14725541,
+    "per_s": 120311.6222067895
+   },
+   "damage_taken": {
+    "amount": 3089989,
+    "per_s": 25246.03946239634
+   },
+   "cooldown_casts": {
+    "472433": {
+     "name": "Evangelism",
+     "n": 1,
+     "cooldown_s": 90.0
+    }
+   }
+  },
+  {
+   "name": "Shaman-Restoration 2",
+   "spec": "Shaman-Restoration",
+   "role": "healer",
+   "item_level": 329,
+   "damage_done": {
+    "amount": 1986650,
+    "per_s": 16231.463703582664
+   },
+   "healing_done": {
+    "amount": 15862337,
+    "per_s": 129599.55063523837
+   },
+   "damage_taken": {
+    "amount": 4588289,
+    "per_s": 37487.55259610278
+   },
+   "cooldown_casts": {
+    "32182": {
+     "name": "Heroism",
+     "n": 1,
+     "cooldown_s": 300.0
+    },
+    "79206": {
+     "name": "Spiritwalker's Grace",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "114052": {
+     "name": "Ascendance",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "378081": {
+     "name": "Nature's Swiftness",
+     "n": 1,
+     "cooldown_s": 60.0
+    },
+    "1291894": {
+     "name": "Soulcoiler Ritual Vessel",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  },
+  {
+   "name": "Priest-Holy 1",
+   "spec": "Priest-Holy",
+   "role": "healer",
+   "item_level": 329,
+   "damage_done": {
+    "amount": 1494562,
+    "per_s": 12210.972670452225
+   },
+   "healing_done": {
+    "amount": 16278782,
+    "per_s": 133002.01805629316
+   },
+   "damage_taken": {
+    "amount": 2830155,
+    "per_s": 23123.125944687283
+   },
+   "cooldown_casts": {
+    "10060": {
+     "name": "Power Infusion",
+     "n": 2,
+     "cooldown_s": 120.0
+    },
+    "19236": {
+     "name": "Desperate Prayer",
+     "n": 1,
+     "cooldown_s": 90.0
+    },
+    "64843": {
+     "name": "Divine Hymn",
+     "n": 1,
+     "cooldown_s": 180.0
+    },
+    "64844": {
+     "name": "Divine Hymn",
+     "n": 5,
+     "cooldown_s": 180.0
+    },
+    "88625": {
+     "name": "Holy Word: Chastise",
+     "n": 4,
+     "cooldown_s": 60.0
+    },
+    "200183": {
+     "name": "Apotheosis",
+     "n": 1,
+     "cooldown_s": 120.0
+    },
+    "1291894": {
+     "name": "Soulcoiler Ritual Vessel",
+     "n": 1,
+     "cooldown_s": 120.0
+    }
+   }
+  }
+ ],
+ "casts": {
+  "1288538": {
+   "name": null,
+   "n": 6,
+   "t_s": [
+    29.0,
+    32.5,
+    36.0,
+    105.3,
+    108.8,
+    112.3
+   ]
+  },
+  "1289092": {
+   "name": null,
+   "n": 6,
+   "t_s": [
+    29.0,
+    36.0,
+    36.0,
+    108.8,
+    112.3,
+    112.3
+   ]
+  },
+  "1289192": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    11.0,
+    87.2
+   ]
+  },
+  "1289201": {
+   "name": "Caustic Globule",
+   "n": 26,
+   "t_s": [
+    14.8,
+    15.1,
+    15.8,
+    16.6,
+    16.9,
+    16.9,
+    17.6,
+    18.1,
+    18.5,
+    18.6,
+    19.1,
+    19.3,
+    20.2,
+    90.6,
+    92.3,
+    92.7,
+    93.0,
+    93.0,
+    93.9,
+    94.7,
+    95.4,
+    96.1,
+    96.4,
+    96.5,
+    97.7,
+    100.3
+   ]
+  },
+  "1289994": {
+   "name": "Caustic Deluge",
+   "n": 26,
+   "t_s": [
+    13.0,
+    13.4,
+    13.8,
+    14.2,
+    14.6,
+    14.9,
+    15.3,
+    15.7,
+    16.1,
+    16.5,
+    16.9,
+    17.2,
+    17.6,
+    89.3,
+    89.6,
+    90.0,
+    90.4,
+    90.8,
+    91.2,
+    91.6,
+    92.0,
+    92.3,
+    92.7,
+    93.2,
+    93.6,
+    93.9
+   ]
+  },
+  "1290336": {
+   "name": null,
+   "n": 122,
+   "t_s": [
+    14.8,
+    15.1,
+    15.8,
+    16.6,
+    16.9,
+    16.9,
+    17.6,
+    18.1,
+    18.5,
+    18.6,
+    19.1,
+    19.3,
+    20.2,
+    44.6,
+    44.7,
+    44.7,
+    44.7,
+    44.8,
+    44.8,
+    44.8,
+    44.8,
+    44.8,
+    44.9,
+    44.9,
+    44.9,
+    44.9,
+    45.0,
+    45.1,
+    45.1,
+    45.1,
+    45.1,
+    45.1,
+    45.2,
+    45.2,
+    45.2,
+    45.3,
+    45.3,
+    45.4,
+    50.3,
+    51.3,
+    52.3,
+    74.4,
+    77.5,
+    77.5,
+    78.2,
+    81.1,
+    81.2,
+    81.8,
+    83.1,
+    83.7,
+    84.9,
+    90.4,
+    90.6,
+    91.3,
+    91.4,
+    91.6,
+    91.8,
+    91.8,
+    92.0,
+    92.3,
+    92.5,
+    92.7,
+    92.7,
+    93.0,
+    93.0,
+    93.3,
+    93.9,
+    94.7,
+    95.4,
+    95.8,
+    96.1,
+    96.4,
+    96.5,
+    97.7,
+    99.2,
+    99.2,
+    99.2,
+    99.5,
+    99.6,
+    99.9,
+    100.1,
+    100.3,
+    100.4,
+    101.4,
+    101.9,
+    102.0,
+    103.3,
+    104.4,
+    105.0,
+    105.8,
+    108.2,
+    108.4,
+    110.1,
+    111.3,
+    120.3,
+    120.6,
+    120.8,
+    120.9,
+    120.9,
+    121.0,
+    121.0,
+    121.0,
+    121.0,
+    121.0,
+    121.0,
+    121.0,
+    121.0,
+    121.1,
+    121.1,
+    121.2,
+    121.2,
+    121.2,
+    121.3,
+    121.3,
+    121.3,
+    121.3,
+    121.3,
+    121.3,
+    121.4,
+    121.6,
+    121.7,
+    121.8
+   ]
+  },
+  "1290516": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    75.5
+   ]
+  },
+  "1290809": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    53.0
+   ]
+  },
+  "1290956": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    58.8
+   ]
+  },
+  "1291404": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    44.3,
+    120.5
+   ]
+  },
+  "1291478": {
+   "name": null,
+   "n": 3,
+   "t_s": [
+    50.3,
+    51.3,
+    52.3
+   ]
+  },
+  "1310287": {
+   "name": "Flames of Ula'tek",
+   "n": 1,
+   "t_s": [
+    0.5
+   ]
+  },
+  "1310360": {
+   "name": null,
+   "n": 22,
+   "t_s": [
+    11.0,
+    11.5,
+    12.0,
+    12.5,
+    13.0,
+    13.5,
+    14.0,
+    14.5,
+    15.0,
+    15.5,
+    16.0,
+    87.3,
+    87.8,
+    88.3,
+    88.8,
+    89.3,
+    89.7,
+    90.3,
+    90.8,
+    91.3,
+    91.7,
+    92.2
+   ]
+  }
+ },
+ "ability_names": {
+  "1": "Melee",
+  "6940": "Blessing of Sacrifice",
+  "32409": "Shadow Word: Death",
+  "210380": "Blessing of Dawn",
+  "1289153": "Stone Breaker",
+  "1289154": "Stone Breaker",
+  "1289201": "Caustic Globule",
+  "1289237": "Caustic Deluge",
+  "1289994": "Caustic Deluge",
+  "1290480": "Eternal Venom",
+  "1290662": "Ravenous Feast",
+  "1290878": "Coiling Ichor",
+  "1292299": "Seriously Sharp Seashell",
+  "1292552": "Congealed Gore",
+  "1292806": "Stir the Depths",
+  "1292807": "Stir the Depths",
+  "1293295": "Corrosive Spit",
+  "1294976": "Toxic Fumes",
+  "1297338": "Deadly Venom",
+  "1302265": "Omnium Folio",
+  "1303196": "Eternal Venom",
+  "1308122": "Venomous Emergence",
+  "1309786": "Refraction",
+  "1310287": "Flames of Ula'tek",
+  "1310371": "Stone Breaker"
+ }
+}

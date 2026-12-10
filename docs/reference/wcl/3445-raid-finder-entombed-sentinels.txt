@@ -1,0 +1,79 @@
+reference Zpzt2gDQGhFVwYBm#10: encounter 3445 Entombed Sentinels, raid finder, 25 players, kill 145.4 s, no wipe before it; phases at [0.0, 46.4, 68.5]; raid damage taken 462 k/s; deaths 0
+  raid damage done 2.36 M/s by target:
+    258558 Blood of Ula'tek: 172.3 M
+    258557 Breath of Ula'tek: 159.3 M
+    260766 Venom Coagulation: 11.5 M
+    cast 1284251 : n 2 [12.4, 80.5]
+    cast 1284257 : n 2 [18.2, 86.3]
+    cast 1284434 : n 3 [15.3, 83.4, 116.3]
+    cast 1284458 Empowering Slam: n 5 [8.7, 30.6, 74.4, 96.3, 118.2]
+    cast 1284483 : n 2 [42.1, 111.4]
+    cast 1284487 Bloodvenom Injection: n 6 [8.7, 30.6, 78.1, 101.2, 123.1, 144.9]
+    cast 1284588 : n 1 [46.4]
+    cast 1284606 : n 1 [46.4]
+    cast 1288232 : n 3 [17.9, 86.1, 127.4]
+  damage done per player (23):
+    Druid-Balance                 309.8 k/s
+    Warrior-Arms                  194.8 k/s
+    Warlock-Demonology            180.6 k/s
+    Mage-Arcane                   172.7 k/s
+    Paladin-Retribution           162.4 k/s
+    Warlock-Demonology            147.5 k/s
+    Hunter-BeastMastery           146.5 k/s
+    DeathKnight-Unholy            140.7 k/s
+    Paladin-Retribution           140.4 k/s
+    Rogue-Assassination           118.6 k/s
+    Warlock-Destruction            98.8 k/s
+    Hunter-BeastMastery            90.4 k/s
+    Druid-Balance                  71.7 k/s
+    Paladin-Retribution            64.5 k/s
+    Paladin-Protection             57.6 k/s
+    DeathKnight-Blood              52.1 k/s
+    Paladin-Retribution            48.6 k/s
+    Mage-Frost                     46.7 k/s
+    DeathKnight-Unholy             36.4 k/s
+    DemonHunter-Devourer           35.9 k/s
+    Priest-Holy                    28.3 k/s
+    Priest-Holy                    14.6 k/s
+    Druid-Restoration               0.9 k/s
+
+per role over 25 players, 145.4 s (summed k/s)
+  tank     2 players  damage    109.7  healing     52.9  taken     99.9
+  healer   5 players  damage     43.8  healing    320.9  taken     79.3
+  dps     18 players  damage   2206.8  healing     88.2  taken    282.7
+per spec (median k/s per player), median item level 324.0
+  DeathKnight-Blood         1  damage     52.1  healing     25.5  taken     52.4
+  Paladin-Protection        1  damage     57.6  healing     27.5  taken     47.4
+  Druid-Restoration         1  damage      0.9  healing     52.0  taken     21.7
+  Priest-Holy               4  damage      7.3  healing     76.3  taken     16.6
+  DeathKnight-Unholy        2  damage     88.5  healing      3.9  taken     15.6
+  DemonHunter-Devourer      1  damage     35.9  healing      5.0  taken     13.5
+  Druid-Balance             2  damage    190.7  healing      0.8  taken     10.3
+  Hunter-BeastMastery       2  damage    118.5  healing      1.1  taken     16.3
+  Mage-Arcane               1  damage    172.7  healing      3.5  taken      9.4
+  Mage-Frost                1  damage     46.7  healing      7.1  taken      7.3
+  Paladin-Retribution       4  damage    102.4  healing      6.0  taken     16.3
+  Rogue-Assassination       1  damage    118.6  healing      5.3  taken     21.0
+  Warlock-Demonology        2  damage    164.0  healing      6.7  taken     13.6
+  Warlock-Destruction       1  damage     98.8  healing      9.5  taken     23.4
+  Warrior-Arms              1  damage    194.8  healing      9.2  taken     22.0
+
+damage taken per second by ability (the kill)
+   1284506 Mark of Blood                       118.5 k/s
+   1284500 Mark of Acid                        117.8 k/s
+   1284451 Toxic Droplets                       58.1 k/s
+   1288282 Unstable Miasma                      33.2 k/s
+         1 Melee                                30.9 k/s
+   1284258 Contaminate                          25.5 k/s
+   1303097 Clinging Murk                        22.1 k/s
+   1310126 Bloodvenom Injection                 17.5 k/s
+   1284471 Blighted Blood                       16.1 k/s
+   1284458 Empowering Slam                       7.8 k/s
+   1284487 Bloodvenom Injection                  6.6 k/s
+   1284813 Helical Toxins                        3.2 k/s
+    387846 Fel Armor                             2.0 k/s
+   1292299 Seriously Sharp Seashell              1.0 k/s
+   1309786 Refraction                            0.9 k/s
+    453286 Set Fire to the Pain                  0.5 k/s
+    111400 Burning Rush                          0.3 k/s
+   1302265 Omnium Folio                          0.0 k/s
