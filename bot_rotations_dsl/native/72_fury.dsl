@@ -40,7 +40,8 @@ when knows(107574) and ready(107574) and in_combat and victim and not has_aura(1
 when knows(184367) and ready(184367) and victim and in_combat and affordable(184367) and self_aura_remaining(184362) < 1500 -> cast 184367 victim
 when knows(184367) and ready(184367) and victim and in_combat and self_power >= 95 -> cast 184367 victim
 when knows(227847) and ready(227847) and victim and in_combat and (has_aura(1719) or target_enemies_within(10) >= 2) -> cast 227847 victim
-when knows(5308) and ready(5308) and victim and in_combat and has_aura(280776) -> cast 5308 victim
+# Sudden Death: the talent the Fury trees grant is 29725, whose buff is 52437 (SimulationCraft's sudden_death_buff); nothing applies 280776.
+when knows(5308) and ready(5308) and victim and in_combat and has_aura(52437) -> cast 5308 victim
 when knows(385059) and ready(385059) and victim and in_combat -> cast 385059 victim
 when knows(5308) and ready(5308) and victim and in_combat and target_hp_pct <= 35 -> cast 5308 victim
 when knows(85288) and ready(85288) and victim and in_combat -> cast 85288 victim
