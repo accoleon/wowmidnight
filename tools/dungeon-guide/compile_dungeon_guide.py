@@ -82,7 +82,9 @@ CARRIED_INTS = ("burst", "burst_delay_ms", "dispel_wait_left_ms")
 ENCOUNTER_WORDS = ("boss", "priority", "intercept", "spread", "shield", "soak", "tank_swap", "no_go", "stand", "carried",
                    "arena", "walk_out", "raid_cooldown", "tactic")
 SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried", "arena")
-RAID_ONLY_WORDS = ("raid", "map", "encounter", "end")
+RAID_ONLY_WORDS = ("raid", "map", "encounter", "end", "wing")
+# The lines a raid file's `wing` block holds: a raid finder wing's own guide.
+WING_WORDS = ("floor", "faction", "levels", "tip", "use", "gate", "with", "walk", "kill")
 
 
 # ---------------------------------------------------------------------------
@@ -169,8 +171,10 @@ class Guide:
     path: str
     slug: str
     sha: str
-    kind: str = "dungeon"                           # dungeon | raid (a raid file holds encounter blocks only)
+    kind: str = "dungeon"                           # dungeon | raid | wing (a raid finder wing's guide in a raid file)
     name: str = ""
+    lfg_dungeon: int = 0                            # a wing: its LFGDungeons id (bot_dungeon_guide.lfg_dungeon_id)
+    line: int = 1                                   # a wing: its `wing` line
     map_id: int = 0
     floors: dict = field(default_factory=dict)      # floor number -> UiMap id
     floor_lines: dict = field(default_factory=dict)
@@ -182,6 +186,7 @@ class Guide:
     gates: list = field(default_factory=list)
     kills: list = field(default_factory=list)
     encounters: list = field(default_factory=list)
+    wings: list = field(default_factory=list)       # a raid: its raid finder wing guides (Guide, kind wing)
 
 
 class Problems:
@@ -250,7 +255,8 @@ def parse_text(text, path, problems):
     pending = []            # walks waiting for their kill
     prev = "header"         # header | tip | use | gate | with | walk | kill | end
     block = None            # the open encounter block
-    non_raid = []           # (line, word) of the dungeon lines, refused in a raid file
+    non_raid = []           # (line, word) of the dungeon lines, refused in a raid file outside a `wing` block
+    wing = None             # the open raid finder wing guide of a raid file
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -274,6 +280,19 @@ def parse_text(text, path, problems):
                 continue
             if word == "end":
                 raise _Bad("`end` closes an `encounter` block; none is open")
+            if word == "wing":
+                if guide.kind != "raid":
+                    raise _Bad("`wing` opens a raid finder wing guide in a `raid` file")
+                if wing is not None:
+                    _close_wing(wing, pending, path, problems)
+                wing = _open_wing(guide, rest, lineno)
+                prev = "header"
+                continue
+            if wing is not None and word in WING_WORDS:
+                prev = _parse_line(wing, word, rest, lineno, pending, prev)
+                continue
+            if wing is not None:
+                raise _Bad(f"`{word}` is not a line of a raid finder wing guide ({', '.join(WING_WORDS)})")
             if word not in RAID_ONLY_WORDS:
                 non_raid.append((lineno, word))
             prev = _parse_line(guide, word, rest, lineno, pending, prev)
@@ -281,28 +300,71 @@ def parse_text(text, path, problems):
             problems.add(path, lineno, str(exc))
     if block is not None:
         problems.add(path, block.line, f"encounter {block.id} has no `end` line")
+    if wing is not None:
+        _close_wing(wing, pending, path, problems)
     for walk in pending:
         problems.add(path, walk.line, "walk has no kill after it (a walk compiles to the path of the next kill)")
         break
     if guide.kind == "raid":
         for lineno, word in non_raid[:1]:
-            problems.add(path, lineno, f"a raid file holds encounter blocks only (raid, map, encounter ... end); "
-                                       f"`{word}` is a dungeon guide line")
+            problems.add(path, lineno, f"a raid file holds encounter blocks only (raid, map, encounter ... end) and "
+                                       f"raid finder wing guides (wing ...); `{word}` is a dungeon guide line outside a "
+                                       f"`wing` block")
         if not guide.name:
             problems.add(path, 1, "no `raid NAME` line")
         if not guide.map_id:
             problems.add(path, 1, "no `map ID` line")
-        if not guide.encounters:
-            problems.add(path, 1, "no `encounter` block")
+        if not guide.encounters and not guide.wings:
+            problems.add(path, 1, "no `encounter` block or `wing` guide")
+        seen = {}
+        ids = 0
+        for w in guide.wings:
+            w.map_id = guide.map_id
+            w.name = f"{guide.name}: {w.name}" if w.name else f"{guide.name}: raid finder {w.lfg_dungeon}"
+            if w.lfg_dungeon in seen:
+                problems.add(path, w.line, f"wing {w.lfg_dungeon} is already given on line {seen[w.lfg_dungeon]}")
+            seen.setdefault(w.lfg_dungeon, w.line)
+            ids += _check_body(w, path, problems, w.line)
+        if ids > STEPS_PER_MAP:
+            problems.add(path, 1, f"{ids} step rows exceed the {STEPS_PER_MAP} ids reserved per map")
         return guide if len(problems) == start else None
     if not guide.name:
         problems.add(path, 1, "no `dungeon NAME` line")
     if not guide.map_id:
         problems.add(path, 1, "no `map ID` line")
+    ids = _check_body(guide, path, problems, 1)
+    if ids > STEPS_PER_MAP:
+        problems.add(path, 1, f"{ids} step rows exceed the {STEPS_PER_MAP} ids reserved per map")
+    return guide if len(problems) == start else None
+
+
+def _open_wing(g, rest, lineno):
+    """A `wing LFG_DUNGEON_ID | name` line: a raid finder wing's guide, keyed by its LFGDungeons id."""
+    head, label = _split_label(rest)
+    t = head.split()
+    _want(t, 1, "wing LFG_DUNGEON_ID | name")
+    lfg = _int(t[0], "LFGDungeons id")
+    if lfg <= 0:
+        raise _Bad("the LFGDungeons id must be positive")
+    w = Guide(path=g.path, slug=g.slug, sha=g.sha, kind="wing", name=label, lfg_dungeon=lfg, line=lineno)
+    g.wings.append(w)
+    return w
+
+
+def _close_wing(w, pending, path, problems):
+    if pending:
+        problems.add(path, pending[0].line, "walk has no kill after it in its wing (a walk compiles to the path of the "
+                                            "next kill)")
+        pending.clear()
+
+
+def _check_body(guide, path, problems, line):
+    """The floor, kill, gate and floor-UiMap checks of a dungeon guide or a wing guide; -> its step row count."""
+    what = f"wing {guide.lfg_dungeon}: " if guide.kind == "wing" else ""
     if not guide.floors:
-        problems.add(path, 1, "no `floor N UIMAP` line")
+        problems.add(path, line, f"{what}no `floor N UIMAP` line")
     if not guide.kills:
-        problems.add(path, 1, "no `kill` line")
+        problems.add(path, line, f"{what}no `kill` line")
     kill_entries = {k.entry for k in guide.kills}
     for gate in guide.gates:
         if gate.boss not in kill_entries:
@@ -320,9 +382,7 @@ def parse_text(text, path, problems):
                 problems.add(path, w.line, f"UiMap {w.uimap} is not one of the declared floors "
                                            f"({sorted(guide.floors.values())})")
     ids += len(guide.intro)
-    if ids > STEPS_PER_MAP:
-        problems.add(path, 1, f"{ids} step rows exceed the {STEPS_PER_MAP} ids reserved per map")
-    return guide if len(problems) == start else None
+    return ids
 
 
 def _parse_line(g, word, rest, lineno, pending, prev):
@@ -428,7 +488,7 @@ def _parse_line(g, word, rest, lineno, pending, prev):
         pending.clear()
         return "kill"
     raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, walk, kill, "
-               "encounter)")
+               "wing, encounter)")
 
 
 # ---------------------------------------------------------------------------
@@ -827,16 +887,33 @@ def step_records(guide, names):
 
 def instance_route_rows(guide, names, spawns, entrance):
     """`(ordinal, x, y, z, radius, label, source)`: the entrance, then each kill's boss spawn (build_instance_routes'
-    vocabulary and boss rule: the nearest spawn of the entry to the kill's point)."""
+    vocabulary and boss rule: the nearest spawn of the entry to the kill's point); a raid's wing guides in file order."""
     rows = []
     if entrance:
         rows.append((entrance[0], entrance[1], entrance[2], BOSS_RADIUS, "", "entrance"))
-    for k in guide.kills:
-        s = kill_spawn(k, spawns)
-        if s:
-            rows.append((s[0], s[1], s[2], k.radius or BOSS_RADIUS, (k.label or names.get(k.entry) or "")[:96],
-                         "boss"))
+    for body in _bodies(guide):
+        for k in body.kills:
+            s = kill_spawn(k, spawns)
+            if s:
+                rows.append((s[0], s[1], s[2], k.radius or BOSS_RADIUS, (k.label or names.get(k.entry) or "")[:96],
+                             "boss"))
     return [(i, *row) for i, row in enumerate(rows)]
+
+
+def _bodies(guide):
+    """The guides a file compiles to: a dungeon file itself, a raid file its raid finder wing guides."""
+    return guide.wings if guide.kind == "raid" else [guide]
+
+
+# `bot_dungeon_guide.lfg_dungeon_id`: the raid finder wing (LFGDungeons id) a guide is for, 0 for the map's own guide.
+# Added only when missing, so the migration re-runs.
+WING_COLUMN_SQL = (
+    "SET @c := (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() "
+    "AND TABLE_NAME = 'bot_dungeon_guide' AND COLUMN_NAME = 'lfg_dungeon_id');\n"
+    "SET @s := IF(@c = 0, 'ALTER TABLE `bot_dungeon_guide` ADD COLUMN `lfg_dungeon_id` int unsigned NOT NULL DEFAULT 0 "
+    "COMMENT ''the raid finder wing (LFGDungeons id) of the guide, 0 for the map guide'' AFTER `instance_map`', "
+    "'DO 0');\n"
+    "PREPARE stmt FROM @s;\nEXECUTE stmt;\nDEALLOCATE PREPARE stmt;\n")
 
 
 def guide_sql(guide, names, spawns, entrance, offline):
@@ -848,20 +925,35 @@ def guide_sql(guide, names, spawns, entrance, offline):
                    " this file is a test artifact, never a migration\n")
     out.append(f"DELETE FROM bot_guide_step_path WHERE step_id >= {base} AND step_id < {base + STEPS_PER_MAP};\n")
     out.append(f"DELETE FROM bot_guide_step WHERE source = {q(SOURCE)} AND instance_map = {m};\n")
+    if guide.wings:
+        # A raid with wing guides is walked from its native guides only: another source's steps of the map and their
+        # paths go too.
+        out.append(f"DELETE p FROM bot_guide_step_path p JOIN bot_guide_step s ON s.id = p.step_id "
+                   f"WHERE s.instance_map = {m} AND s.source <> {q(SOURCE)};\n")
+        out.append(f"DELETE FROM bot_guide_step WHERE instance_map = {m} AND source <> {q(SOURCE)};\n")
     out.append(f"DELETE FROM bot_dungeon_guide WHERE instance_map = {m};\n")
     out.append(f"DELETE FROM bot_instance_route WHERE instance_map = {m};\n")
     out.append(f"DELETE FROM bot_nav_link WHERE map_id = {m} AND kind = 'use';\n")
     out.append(f"DELETE FROM bot_dungeon_gate WHERE map_id = {m};\n")
-    for i, r in enumerate(step_records(guide, names)):
-        out.append(cg.step_insert_sql(base + i, r))
-        for idx, p in enumerate(r.get("path_points") or ()):
-            out.append("INSERT INTO bot_guide_step_path (step_id,idx,map_id,x,y,loc_uimap) VALUES (%d,%d,%d,%s,%s,%s);\n"
-                       % (base + i, idx, p["map_id"], q(round(p["x"], 4)), q(round(p["y"], 4)), q(p["loc_uimap"])))
-    ui = sorted(guide.floors.values())
-    out.append("INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,faction,level_min,"
-               "level_max,boss_count) VALUES (%d,%s,%s,%s,%s,%d,%s,%s,%s,%d);\n"
-               % (m, q(SOURCE), q(guide.name), q(guide.name), q(",".join(map(str, ui))), len(ui), q(guide.faction),
-                  q(guide.level_min), q(guide.level_max), len(guide.kills)))
+    i = 0
+    for body in _bodies(guide):
+        for r in step_records(body, names):
+            out.append(cg.step_insert_sql(base + i, r))
+            for idx, p in enumerate(r.get("path_points") or ()):
+                out.append("INSERT INTO bot_guide_step_path (step_id,idx,map_id,x,y,loc_uimap) VALUES (%d,%d,%d,%s,%s,%s);\n"
+                           % (base + i, idx, p["map_id"], q(round(p["x"], 4)), q(round(p["y"], 4)), q(p["loc_uimap"])))
+            i += 1
+        ui = sorted(body.floors.values())
+        if body.kind == "wing":
+            out.append("INSERT INTO bot_dungeon_guide (instance_map,lfg_dungeon_id,source,guide,map_name,ui_maps,floors,"
+                       "faction,level_min,level_max,boss_count) VALUES (%d,%d,%s,%s,%s,%s,%d,%s,%s,%s,%d);\n"
+                       % (m, body.lfg_dungeon, q(SOURCE), q(body.name), q(guide.name), q(",".join(map(str, ui))),
+                          len(ui), q(body.faction), q(body.level_min), q(body.level_max), len(body.kills)))
+        else:
+            out.append("INSERT INTO bot_dungeon_guide (instance_map,source,guide,map_name,ui_maps,floors,faction,level_min,"
+                       "level_max,boss_count) VALUES (%d,%s,%s,%s,%s,%d,%s,%s,%s,%d);\n"
+                       % (m, q(SOURCE), q(body.name), q(body.name), q(",".join(map(str, ui))), len(ui), q(body.faction),
+                          q(body.level_min), q(body.level_max), len(body.kills)))
     if not offline:
         for ordinal, x, y, z, radius, label, source in instance_route_rows(guide, names, spawns, entrance):
             out.append("INSERT INTO bot_instance_route (instance_map,ordinal,world_x,world_y,world_z,arrive_radius,"
@@ -869,24 +961,27 @@ def guide_sql(guide, names, spawns, entrance, offline):
                        % (m, ordinal, fnum(x), fnum(y), "NULL" if z is None else fnum(z), fnum(radius), q(label),
                           q(source)))
     tag = f"{SOURCE}:{guide.slug}"
-    for u in guide.uses:
-        out.append("INSERT INTO bot_nav_link (map_id,from_x,from_y,from_z,to_x,to_y,to_z,radius,bidirectional,kind,"
-                   "use_type,use_entry,gossip_menu_id,gossip_option_id,comment,verified,created_by) VALUES "
-                   "(%d,%s,%s,%s,%s,%s,%s,%s,0,'use',%s,%d,%s,%s,%s,1,%s);\n"
-                   % (m, *(fnum(v) for v in u.frm), *(fnum(v) for v in u.to), fnum(u.radius), q(u.type), u.entry,
-                      q(u.menu), q(u.option), q(u.comment[:255]), q(tag)))
-    for gate in guide.gates:
-        for u in gate.uses:
-            out.append("INSERT INTO bot_dungeon_gate (map_id,boss_entry,use_type,use_entry,gossip_menu_id,"
-                       "gossip_option_id,ws_id,ws_value,comment) VALUES (%d,%d,%s,%d,%s,%s,%d,%d,%s);\n"
-                       % (m, gate.boss, q(u.type), u.entry, q(u.menu), q(u.option), gate.ws_id, gate.ws_value,
-                          q(u.comment[:255])))
+    for body in _bodies(guide):
+        for u in body.uses:
+            out.append("INSERT INTO bot_nav_link (map_id,from_x,from_y,from_z,to_x,to_y,to_z,radius,bidirectional,kind,"
+                       "use_type,use_entry,gossip_menu_id,gossip_option_id,comment,verified,created_by) VALUES "
+                       "(%d,%s,%s,%s,%s,%s,%s,%s,0,'use',%s,%d,%s,%s,%s,1,%s);\n"
+                       % (m, *(fnum(v) for v in u.frm), *(fnum(v) for v in u.to), fnum(u.radius), q(u.type), u.entry,
+                          q(u.menu), q(u.option), q(u.comment[:255]), q(tag)))
+        for gate in body.gates:
+            for u in gate.uses:
+                out.append("INSERT INTO bot_dungeon_gate (map_id,boss_entry,use_type,use_entry,gossip_menu_id,"
+                           "gossip_option_id,ws_id,ws_value,comment) VALUES (%d,%d,%s,%d,%s,%s,%d,%d,%s);\n"
+                           % (m, gate.boss, q(u.type), u.entry, q(u.menu), q(u.option), gate.ws_id, gate.ws_value,
+                              q(u.comment[:255])))
     return "".join(out)
 
 
 def render(compiled, offline):
     head = ("-- generated by tools/dungeon-guide/compile_dungeon_guide.py from dungeon_guides/ (item 1231); do not "
             "edit.\n-- Idempotent: each guide's rows of its map are deleted and inserted again.\n")
+    if any(g.wings for g, *_rest in compiled):
+        head += WING_COLUMN_SQL
     return head + "".join(guide_sql(g, *rest, offline) for g, *rest in compiled)
 
 
@@ -1194,18 +1289,22 @@ def compile_guides_dir(srcdir, args, problems, uimap_loader=cg.load_uimap_index,
     compiled = []
     uimap_index = None
     world = None
-    if not args.offline and any(g.kind == "dungeon" for g in guides):
+    if not args.offline and any(g.kind == "dungeon" or g.wings for g in guides):
         world = World(args.db)
         uimap_index = uimap_loader(args.dbc)
     for guide in guides:
         names, spawns, entrance = {}, {}, None
-        if guide.kind == "raid":
+        if guide.kind == "raid" and not guide.wings:
             continue        # encounter blocks only: `--encounters` compiles them
         if world:
             try:
-                names, spawns = check_world(guide, world, uimap_index, problems)
+                for body in _bodies(guide):
+                    body_names, body_spawns = check_world(body, world, uimap_index, problems)
+                    names.update(body_names)
+                    for entry, points in body_spawns.items():
+                        spawns.setdefault(entry, points)
+                    check_legs(body, body_spawns, args.mmaps, problems, runner)
                 entrance = world.entrance(guide.map_id)
-                check_legs(guide, spawns, args.mmaps, problems, runner)
             except cg.tcworld.DbError as exc:
                 problems.add(guide.path, 1, str(exc))
         compiled.append((guide, names, spawns, entrance))
@@ -1264,16 +1363,19 @@ def main(argv=None):
     if not args.quiet:
         print(f"dir   : {_rel(srcdir)}/" + ("  (OFFLINE: no world DB, DB2 or mmap checks)" if args.offline else ""))
         for guide, names, spawns, entrance in compiled:
-            legs = len(walk_legs(guide, spawns))
-            walks = sum(len(k.walks) for k in guide.kills)
-            tips = len(guide.intro) + sum(len(k.tips) for k in guide.kills)
-            print(f"  {guide.name} (map {guide.map_id}): {len(guide.kills)} kill, {walks} walk, {legs} leg"
-                  f"{'' if args.offline else ' FOLLOWABLE'}, {len(guide.uses)} use, "
-                  f"{sum(len(g.uses) for g in guide.gates)} gate use, {tips} tip  {_rel(guide.path)} sha {guide.sha[:12]}")
+            for body in _bodies(guide):
+                legs = len(walk_legs(body, spawns))
+                walks = sum(len(k.walks) for k in body.kills)
+                tips = len(body.intro) + sum(len(k.tips) for k in body.kills)
+                wing = f", raid finder wing {body.lfg_dungeon}" if body.kind == "wing" else ""
+                print(f"  {body.name} (map {guide.map_id}{wing}): {len(body.kills)} kill, {walks} walk, {legs} leg"
+                      f"{'' if args.offline else ' FOLLOWABLE'}, {len(body.uses)} use, "
+                      f"{sum(len(g.uses) for g in body.gates)} gate use, {tips} tip  {_rel(guide.path)} "
+                      f"sha {guide.sha[:12]}")
             if not args.offline:
                 route = instance_route_rows(guide, names, spawns, entrance)
                 print(f"    bot_instance_route: {len(route)} row(s) "
-                      f"({', '.join(f'{r[6]} {fnum(r[2])},{fnum(r[3])}' for r in route)})")
+                      f"({', '.join(f'{r[6]} {fnum(r[1])},{fnum(r[2])}' for r in route)})")
 
     return _write_or_check(args, sql, out, len(compiled))
 

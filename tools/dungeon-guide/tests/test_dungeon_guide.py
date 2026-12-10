@@ -423,7 +423,7 @@ def test_va_file_parses_to_the_eight_policies():
     assert [u[1] for u in by_id[3455].units["priority"]] == [261679, 260905, 259408]
     nek = guide.encounters[0]
     assert [u[1] for u in nek.units["priority"]] == [263050, 261509]
-    assert nek.tank_swap[1:4] == (1284109, 6, [1284103])
+    assert nek.tank_swap[1:4] == (1284109, 10, [1284103])
     assert nek.stand[1]["bearing"] == pytest.approx(3.141592653589793)
     assert nek.stand[1]["ranged_arc"] == 1.22
     assert [(t[1], t[2], t[3], t[4], t[5]) for t in nek.tactics] == [
@@ -432,9 +432,55 @@ def test_va_file_parses_to_the_eight_policies():
     assert by_id[3492].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
 
 
-def test_raid_file_adds_no_guide_steps():
+def test_va_wing_3316_guide_rows():
+    guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
+    assert not problems
+    assert [(w.lfg_dungeon, w.name) for w in guide.wings] == [(3316, "The Venomous Abyss: The Soulcoilers")]
+    assert [k.entry for k in guide.wings[0].kills] == [259927, 257361]
     sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
-    assert "3004" not in sql
+    assert "ADD COLUMN `lfg_dungeon_id`" in sql
+    assert "DELETE FROM bot_guide_step WHERE instance_map = 3004 AND source <> 'native';" in sql
+    assert ("INSERT INTO bot_dungeon_guide (instance_map,lfg_dungeon_id,source,guide,map_name,ui_maps,floors,faction,"
+            "level_min,level_max,boss_count) VALUES (3004,3316,'native','The Venomous Abyss: The Soulcoilers',"
+            "'The Venomous Abyss','2606,2607',2,'Both',NULL,NULL,2);") in sql
+
+
+WINGS = """\
+raid Test Raid
+map 901
+encounter 50 | Boss
+  boss 10 | the boss
+end
+wing 7001 | First
+floor 1 101
+walk 1 2 3 101 | a
+kill 10 5 6 101 | Boss
+wing 7002 | Second
+floor 1 101
+kill 11 8 9 101 | Boss Two
+"""
+
+
+def test_wing_guides_share_the_map_id_range(tmp_path):
+    (tmp_path / "r.guide").write_text(WINGS)
+    sql = offline_sql(tmp_path)
+    assert sql.count("INSERT INTO bot_dungeon_guide") == 2
+    assert "VALUES (901,7001,'native','Test Raid: First'" in sql and "VALUES (901,7002,'native','Test Raid: Second'" in sql
+    assert "VALUES (1000901000,0,901,1.0,2.0,101);" in sql
+    assert re.search(r"VALUES \(1000901001,'native','Test Raid: Second'", sql)
+    assert offline_sql(tmp_path) == sql
+
+
+@pytest.mark.parametrize("edit, line, message", [
+    (("wing 7002 | Second", "wing 7001 | Second"), 10, "wing 7001 is already given on line 6"),
+    (("kill 11 8 9 101 | Boss Two\n", "kill 11 8 9 101 | Boss Two\nwalk 1 2 3 101\n"), 13, "walk has no kill after it"),
+    (("wing 7002 | Second\n", "wing 7002 | Second\nmap 5\n"), 11, "is not a line of a raid finder wing guide"),
+    (("floor 1 101\nkill 11", "kill 11"), 10, "wing 7002: no `floor N UIMAP` line"),
+    (("wing 7001 | First", "wing x | First"), 6, "LFGDungeons id must be a whole number"),
+])
+def test_wing_refusals_name_their_line(edit, line, message):
+    problems = refusal(WINGS.replace(*edit))
+    assert any(l == line and message in m for _p, l, m in problems), problems
 
 
 def test_encounter_sql_rows(tmp_path):
