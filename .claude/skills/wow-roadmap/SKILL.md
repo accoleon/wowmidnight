@@ -68,7 +68,7 @@ failed-landing lines.
    smart_scripts/creature/creature_template_difficulty and DB2 (`dev-tools/wowdb2/bin/wowdb2`,
    `tools/dungeon-scout`).
 2. **Run**: one `wow_slice` Agent call, `run_in_background: true` (the session is notified when it ends),
-   description `item N: <one line>`, model sonnet (opus when the run has to trace a cause, named in a `## Trace` section of the prompt: the PreToolUse hook asks before an opus run without one). The prompt holds the
+   description `item N: <one line>`, model sonnet (opus when the run has to trace a cause, named in a `## Trace` section of the prompt: the PreToolUse hook refuses an opus run without one; re-issue with the section or on sonnet). The prompt holds the
    cause or code path (file:line), the observable, a `## Staging` fenced block naming the stage file and every other GM line the
    run may stage with, and the time budget. A tooling item is a `wow_tooling` call with `isolation: "worktree"`.
 3. **Review** (this session, with the scope's context). The session is the run's **critical reviewer**: it

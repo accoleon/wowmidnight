@@ -76,10 +76,10 @@ describe("run guard (roadmap 423)", () => {
     expect(agent({ subagent_type: "Explore", description: "find callers", prompt: "search" })).toBeUndefined();
   });
 
-  test("an opus wow_slice run without a Trace section asks", () => {
+  test("an opus wow_slice run without a Trace section is refused", () => {
     const d = agent({ subagent_type: "wow_slice", model: "opus", description: "item 12 run", prompt: "x" });
-    expect(d !== undefined && "ask" in d && d.ask.startsWith("model-guard:")).toBe(true);
-    expect(JSON.parse(render(d)).hookSpecificOutput.permissionDecision).toBe("ask");
+    expect(d !== undefined && "deny" in d && d.deny.startsWith("model-guard:")).toBe(true);
+    expect(JSON.parse(render(d)).hookSpecificOutput.permissionDecision).toBe("deny");
     expect(agent({ subagent_type: "wow_slice", model: "sonnet", description: "item 12 run", prompt: "x" })).toBeUndefined();
     expect(agent({ subagent_type: "wow_slice", description: "item 12 run", prompt: "x" })).toBeUndefined();
     expect(agent({ subagent_type: "wow_tooling", model: "opus", description: "item 12 run", prompt: "x" })).toBeUndefined();
