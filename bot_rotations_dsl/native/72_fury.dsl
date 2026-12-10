@@ -31,6 +31,9 @@ when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self
 when knows(184364) and self_level >= 10 and ready(184364) and in_combat and self_hp_pct <= 35 -> cast 184364 self
 # step 2: 6673 Battle Shout
 when knows(6673) and self_level >= 10 and ready(6673) and not has_aura(6673) -> cast 6673 self
+# Berserker Stance 386196 (lasts until cancelled): +15% auto-attack damage, +3% auto-attack speed with 1280961;
+# retail Fury holds it the whole fight.
+when knows(386196) and not has_aura(386196) and ready(386196) -> cast 386196 self
 # SimulationCraft midnight warrior_fury (slayer list): Rampage keeps Enrage 184362 up - first when Enrage is about
 # to end, then at the rage cap; Bladestorm and Execute inside Recklessness; Raging Blow and Bloodthirst build rage
 # and proc Enrage; Whirlwind first on 2+ targets only when its cleave buff 85739 is down.
