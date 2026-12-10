@@ -37,10 +37,6 @@ when knows(51052) and ready(51052) and deadly_count >= group_cooldown_members an
 # than named here, and `role == tank` is the same test the deleted switch used.
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(47528) and self_level >= 10 and ready(47528) and victim and in_combat and interruptible_caster -> cast 47528 victim
-# An encounter's walking add close to where it must not arrive: Death Grip pulls it back to the Death Knight, never onto
-# the ranged stand (`walking_add_grip_target`); Chains of Ice slows the walking add the Death Knight fights.
-when knows(49576) and ready(49576) and in_combat and walking_add_grip_target -> cast 49576 walking_add_grip_target
-when knows(45524) and ready(45524) and affordable(45524) and in_combat and victim and victim_walking_add and not victim_slowed -> cast 45524 victim
 # Icebound Fortitude 48792.
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(48792) and self_level >= 38 and ready(48792) and in_combat and self_deadly and not has_aura(48792) -> cast 48792 self

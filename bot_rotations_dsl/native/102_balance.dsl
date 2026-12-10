@@ -16,9 +16,6 @@ include _shared/leaving_druid.dsl
 # than named here, and `role == tank` is the same test the deleted switch used.
 when in_combat and role == tank and untaunted_enemy and ready(taunt) -> cast taunt untaunted
 when knows(106839) and self_level >= 26 and ready(106839) and victim and in_combat and interruptible_caster -> cast 106839 victim
-# An encounter's walking add (it walks to where it must not arrive): slowed, rooted or stunned before the damage.
-when knows(102359) and ready(102359) and in_combat and victim and victim_walking_add and victim_stun_dr == 0 and not target_aura(102359) -> cast 102359 victim
-when knows(339) and ready(339) and in_combat and victim and victim_walking_add and not target_aura(339) and not target_aura(102359) and not is_moving -> cast 339 victim
 # step 1: 22812 Barkskin
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(22812) and self_level >= 10 and ready(22812) and in_combat and self_deadly and not has_aura(22812) -> cast 22812 self

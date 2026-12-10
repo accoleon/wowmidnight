@@ -223,6 +223,8 @@ GATES.update({
     "hamstring_target":            ("ptr",  0),
     # The walking add of the bot's encounter a grip pulls away from the boss's home, never onto the ranged stand.
     "walking_add_grip_target":     ("ptr",  0),
+    # The unit the encounter tactic step casts at (BotRotationMgr::RunEncounterTactics); none outside that step.
+    "tactic_target":               ("ptr",  0),
     "dispel_target":               ("ptr",  0),
     "dispel_curse_poison":         ("ptr",  0),
     "dispel_disease_poison":       ("ptr",  0),
