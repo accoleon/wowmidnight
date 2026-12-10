@@ -1295,3 +1295,14 @@ def test_stages_option_dependencies(stage_db, stage_env):
     env, ref = stage_env
     assert "--stages needs --ref" in erun(stage_db, env, "encounter", "1", "--stages", rc=2).stderr
     assert "need --stages" in erun(stage_db, env, "encounter", "1", "--ref", ref, "--roster", "cg", rc=2).stderr
+
+
+def test_stages_reference_stage_starts_field_overrides_phases(stage_db, stage_env, tmp_path):
+    env, _ = stage_env
+    p = tmp_path / "3471-starts.json"
+    p.write_text(json.dumps(dict(STAGE_DOC, stage_starts=[0, 60.0])))
+    st = json.loads(erun(stage_db, env, "encounter", "1", "--json", "--ref", str(p), "--stages").stdout)["ref"]["stages"]
+    assert [(s["ref_s"], s["ref_lo_s"]) for s in st["stages"]] == [(60.0, 0), (40.0, 60.0)]
+    # without the field the reference's phases (0, 50) are the stage starts, and no ability is avoidable
+    base = stages_of(stage_db, stage_env)
+    assert [s["ref_lo_s"] for s in base["stages"]] == [0.0, 50.0] and base["avoidable"] == []

@@ -2098,13 +2098,8 @@ def print_ref(r):
 
 # ---------------------------------------------------------------- --stages: damage taken by ability per encounter stage
 
-# Abilities a player can avoid by position, per DungeonEncounter id; `--avoidable` replaces the list and a reference
-# document's `avoidable` list adds to it.
-AVOIDABLE = {3470: (1295085, 1294846, 1288554)}   # Soul Transfer, Anguished Echoes, Latent Cultist
-# Stage starts (s into the reference kill) of an encounter whose reference phases do not mark the stages: 3470 opens its
-# Intermission with the Ritual of Awakening cast and Stage Two with the reference's phase 3. Without an entry the
-# reference's phases are the stages.
-STAGE_REF_START = {3470: (0.0, 55.5, 131.9)}
+# The reference .json carries two hand-set fields (kept by `wcl-ref rebuild`): `stage_starts`, the seconds into the
+# reference kill where each of our stages starts, and `avoidable`, the spell ids a player can avoid by position.
 AVOIDED_OUTCOMES = ("dodge", "parry", "miss")
 VOLLEY_GAP_S = 1.0       # hits of one ability within this long are one cast
 WCL_REF = HERE.parent / "wcl-ref" / "wcl-ref"
@@ -2178,9 +2173,9 @@ def our_stage_bounds(db, enc):
     return stages
 
 
-def ref_stage_bounds(ref, count, enc_id):
+def ref_stage_bounds(ref, count):
     """[(lo_s, hi_s) or None] of the reference kill, one per stage of ours by position."""
-    starts = list(STAGE_REF_START.get(enc_id) or [p["t_s"] for p in ref.get("phases") or []] or [0.0])
+    starts = list(ref.get("stage_starts") or [p["t_s"] for p in ref.get("phases") or []] or [0.0])
     ends = starts[1:] + [ref["duration_s"]]
     return [(starts[i], ends[i]) if i < len(starts) else None for i in range(count)]
 
@@ -2211,10 +2206,9 @@ def stages_vs_ref(db, rep, ref, names, roster, avoidable_opt, offline, difficult
     """Damage taken by ability per encounter stage, ours against the reference kill (amount + absorbed). A boss's melee and
     each add's melee are separate rows; avoided swings count apart from landed hits."""
     enc = db.one("SELECT * FROM encounter WHERE id = ?", (rep["encounter"]["id"],))
-    enc_id = enc["encounter_id"]
     stages = our_stage_bounds(db, enc)
-    ref_bounds = ref_stage_bounds(ref, len(stages), enc_id)
-    avoidable = set(avoidable_opt) if avoidable_opt else set(AVOIDABLE.get(enc_id, ())) | {int(a) for a in ref.get("avoidable") or []}
+    ref_bounds = ref_stage_bounds(ref, len(stages))
+    avoidable = set(avoidable_opt) if avoidable_opt else {int(a) for a in ref.get("avoidable") or []}
     guids = roster_guids(db, enc["id"], roster)
     marks = ",".join("?" * len(guids))
     ours = {}   # (stage index, ability, melee source) -> ([(t_s, amount)] landed, avoided count)
@@ -2456,7 +2450,7 @@ def run_compare(ctx, arg, top):
 @click.option("--roster", metavar="SUFFIX|NAMES",
               help="--stages: count only the events of the players whose name ends with one of these (comma-separated; a full name works).")
 @click.option("--avoidable", metavar="SPELL,...",
-              help="--stages: the spell ids a player can avoid by position (default: the encounter's list in the tool, and the reference's `avoidable`).")
+              help="--stages: the spell ids a player can avoid by position (default: the reference .json's `avoidable`).")
 @click.option("--difficulty", metavar="D",
               help="--wcl and --ref use this difficulty instead of the pull's own: " + wcllib.DIFFICULTY_WORDS +
                    " (also lfr, raid finder, mythic+, m+).")
@@ -2491,7 +2485,7 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   starts), ours against the reference: k/s, amount per hit, players hit per cast (hits within 1 s), a
                   boss's melee and each add's melee in rows of their own, avoided swings (dodge, parry, miss) counted
                   apart from landed hits, stage lengths at the top; the reference's events come from `wcl-ref events`
-                  (--offline: the response cache only). An avoidable ability (--avoidable, else the encounter's list)
+                  (--offline: the response cache only). An avoidable ability (--avoidable, else the reference's `avoidable`)
                   is judged on the amount per hit and a `review` when fewer players are hit per cast; any other keeps
                   the low / high band on k/s. --roster narrows the events to players whose name ends with the suffix
     --players     with --ref: each bot against its own reference player, found by the `# reference-player:` label

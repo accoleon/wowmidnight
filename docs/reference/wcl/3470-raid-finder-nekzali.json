@@ -4448,5 +4448,15 @@
   "1306593": "[DNT] Increase Drumming",
   "1307939": "Corpse Blight",
   "1309786": "Refraction"
- }
+ },
+ "stage_starts": [
+  0,
+  55.5,
+  131.9
+ ],
+ "avoidable": [
+  1295085,
+  1294846,
+  1288554
+ ]
 }
