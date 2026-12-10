@@ -43,6 +43,58 @@ encounter 3470 | Nek'zali the Soulcoiler
   tactic root walking_add roles damage if not_slowed gap 12000
 end
 
+# Entombed Sentinels: the Breath of Ula'tek and the Blood of Ula'tek. Venom Coagulation forms a Venom Coagulation at a
+# player that pulses Contaminate (raid damage every 3 s) until it dies, so it dies first. Debilitating Miasma (1288260,
+# 8 s) leaves Clinging Murk on every player within 8 yd of its bearer when it expires, measured between the players'
+# edges: the bearer walks 16 yd from the others. Blighted Blood is a magic damage over time the healers dispel (no rule: the healers' dispel answers it).
+encounter 3445 | Entombed Sentinels
+  boss 258557 | Breath of Ula'tek
+  boss 258558 | Blood of Ula'tek
+  priority 260766 | Venom Coagulation
+  walk_out 258558 1288260 yards 16 | Debilitating Miasma
+end
+
+# The Lost Explorers: Scrollsage Iku, First Mate Nama and Trader Gebbo, with Mor'zahi, Hoji and the Creepy Statue
+# watching. Iku's Blink Nova is a 7 s cast every 31 s whose raid damage lands when it completes: the healers' raid
+# cooldowns cover the next one, 24 to 32 s after each completes. Icebound Flames is interruptible (the party's kick
+# assignment answers it). The explorers stand on the round floor of Mor'zahi's Tomb, whose three bridges withdraw for the
+# fight: the floor's edge lies 56 yd from its centre, and a member who steps past it falls to the pit below and is out
+# of the fight, so every member stays within 46 yd of the centre.
+encounter 3497 | The Lost Explorers
+  boss 261843 | Scrollsage Iku
+  boss 261835 | First Mate Nama
+  boss 261848 | Trader Gebbo
+  arena 698.6 470.4 radius 46 | Mor'zahi's Tomb, the bridges withdrawn
+  raid_cooldown 1296021 from 24000 to 32000 | Blink Nova
+end
+
+# Vashnik the Malignant. Imbibe raises two Burning Venoms, a Clotting Venom and a large Clotting Venom from the Fountains
+# of Ula'tek; each living venom fights until destroyed. The large Clotting Venom bursts (Malignant Burst) at half health
+# and dies first, then the Burning Venoms (each releases Caustic Surge as it dies); the Clotting Venom under Sanguineous
+# Fortitude dies last. Plague Froth lands 10 s after Imbibe completes, while the venoms fight: the healers' raid
+# cooldowns cover 6 to 14 s after Imbibe.
+encounter 3455 | Vashnik the Malignant
+  boss 259181 | Vashnik the Malignant
+  priority 261679 | Clotting Venom, the large one
+  priority 260905 | Burning Venom
+  priority 259408 | Clotting Venom
+  raid_cooldown 1284663 from 6000 to 14000 | Imbibe
+end
+
+# Sszorak. Ravage leaves a 25 s stack of 1277105 (+300% Ravage damage taken) on everyone in its cone: the other tank
+# takes Sszorak after each Ravage has landed. Raging Crosswinds (both halves of the pair) blasts every player within
+# 8 yd of a bearer (edge to edge) when the winds expire, and Venomous Surge detonates at its bearer for the raid with less damage the
+# farther a player stands: each bearer walks out from the others. The healers' raid cooldowns cover the Venomous
+# Surge detonations, 8 to 14 s after the channel begins.
+encounter 3420 | Sszorak
+  boss 257347 | Sszorak
+  tank_swap 1277105 stacks 1 hold 1277002 | Ravage vulnerability; never during Ravage
+  walk_out 257347 1285425 yards 16 | Raging Crosswinds
+  walk_out 257347 1285453 yards 16 | Raging Crosswinds, the pair
+  walk_out 257347 1305963 yards 20 | Venomous Surge
+  raid_cooldown 1305959 from 8000 to 14000 | Venomous Surge
+end
+
 # The Twin Fangs: Vexhul and Ithraz. Venomous Emergence calls three Spawn of Vexhul that spit Corrosive Spit lines until
 # they die. Ithraz's Stone Breaker hits its tank three times a set, and each hit leaves a 90 s stack of 1289092 (+33%
 # Stone Breaker damage taken): the other tank takes Ithraz after a set's three hits.

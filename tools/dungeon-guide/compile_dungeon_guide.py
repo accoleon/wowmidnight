@@ -80,8 +80,8 @@ STAND_ANGLES = ("bearing", "ranged_arc", "healer_arc")
 CARRIED_KEYS = ("min", "dispel_min", "dispel_clear", "burst", "burst_delay_ms", "dispel_wait_left_ms")
 CARRIED_INTS = ("burst", "burst_delay_ms", "dispel_wait_left_ms")
 ENCOUNTER_WORDS = ("boss", "priority", "intercept", "spread", "shield", "soak", "tank_swap", "no_go", "stand", "carried",
-                   "walk_out", "raid_cooldown", "tactic")
-SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried")
+                   "arena", "walk_out", "raid_cooldown", "tactic")
+SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried", "arena")
 RAID_ONLY_WORDS = ("raid", "map", "encounter", "end")
 
 
@@ -158,6 +158,7 @@ class Encounter:
     no_go: tuple | None = None                      # (line, radius, comment)
     stand: tuple | None = None                      # (line, {key: value}, comment)
     carried: tuple | None = None                    # (line, aura, {key: value}, comment)
+    arena: tuple | None = None                      # (line, x, y, radius, comment)
     walk_outs: list = field(default_factory=list)   # (line, caster, spell, yards, comment)
     raid_cooldowns: list = field(default_factory=list)  # (line, spell, from_ms, to_ms, comment)
     tactics: list = field(default_factory=list)     # (line, verb, target, roles, conditions, gap_ms, comment)
@@ -534,6 +535,14 @@ def _parse_encounter_line(enc, word, rest):
         if radius <= 0:
             raise _Bad("no_go radius must be positive")
         enc.no_go = (line, radius, comment)
+    elif word == "arena":
+        usage = "arena X Y radius YD | name"
+        if len(t) != 4 or t[2] != "radius":
+            raise _Bad(f"expected `{usage}`")
+        radius = _yards(t[3], "arena radius")
+        if radius <= 0:
+            raise _Bad("arena radius must be positive")
+        enc.arena = (line, _num(t[0], "arena x"), _num(t[1], "arena y"), radius, comment)
     elif word == "stand":
         usage = "stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE"
         f = _pairs(t, STAND_KEYS, usage)
@@ -961,6 +970,15 @@ ENCOUNTER_TABLES = (
      "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
      "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
      ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: raid cooldown windows';\n"),
+    ("bot_encounter_arena",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_arena` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `x` FLOAT NOT NULL,\n"
+     "  `y` FLOAT NOT NULL,\n"
+     "  `radius` FLOAT NOT NULL,\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: the floor the fight stays on';\n"),
     ("bot_encounter_tactic",
      "CREATE TABLE IF NOT EXISTS `bot_encounter_tactic` (\n"
      "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
@@ -1130,6 +1148,10 @@ def encounter_sql(guides):
             for i, (_l, spell, lo, hi, comment) in enumerate(enc.raid_cooldowns):
                 out.append("INSERT INTO `bot_encounter_raid_cooldown` (dungeon_encounter_id,idx,cast_spell,from_ms,to_ms,"
                            "comment) VALUES (%d,%d,%d,%d,%d,%s);\n" % (enc.id, i, spell, lo, hi, q(comment[:255])))
+            if enc.arena:
+                _l, ax, ay, radius, comment = enc.arena
+                out.append("INSERT INTO `bot_encounter_arena` (dungeon_encounter_id,x,y,radius,comment) VALUES "
+                           "(%d,%s,%s,%s,%s);\n" % (enc.id, _fexact(ax), _fexact(ay), _fexact(radius), q(comment[:255])))
             for i, (_l, verb, target, roles, conds, gap, comment) in enumerate(enc.tactics):
                 out.append("INSERT INTO `bot_encounter_tactic` (dungeon_encounter_id,idx,verb,target,roles,conditions,"
                            "bot_gap_ms,comment) VALUES (%d,%d,%s,%s,%s,%s,%d,%s);\n"
@@ -1286,7 +1308,7 @@ def _finish(args, srcdir, guides, sql, problems):
                 units = ", ".join(f"{len(v)} {k}" for k, v in enc.units.items())
                 print(f"  encounter {enc.id} {enc.label} (map {g.map_id}, {_rel(g.path)}): {units}; {len(enc.soaks)} soak, "
                       f"{len(enc.walk_outs)} walk_out, {len(enc.raid_cooldowns)} raid_cooldown, {len(enc.tactics)} tactic"
-                      f"{', no_go' if enc.no_go else ''}{', stand' if enc.stand else ''}{', carried' if enc.carried else ''}"
+                      f"{', arena' if enc.arena else ''}{', no_go' if enc.no_go else ''}{', stand' if enc.stand else ''}{', carried' if enc.carried else ''}"
                       f"{', tank_swap' if enc.tank_swap else ''}{', shield' if enc.shield else ''}")
     return _write_or_check(args, sql, out, sum(len(g.encounters) for g in guides))
 

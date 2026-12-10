@@ -93,6 +93,7 @@ encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
   no_go YD | name                                # a disk round the boss's home nobody stands in
   stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE
   carried AURA min YD dispel_min YD dispel_clear YD [burst SPELL burst_delay_ms MS] [dispel_wait_left_ms MS] | name
+  arena X Y radius YD | name                     # the round floor the fight stays on (an island once its bridges withdraw)
   walk_out CASTER SPELL yards YD | name
   raid_cooldown SPELL from MS to MS | name
   tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS]
@@ -109,6 +110,7 @@ healer melee ranged damage`; condition `not_slowed`.
 | `bot_encounter` | one per block: ids, `ordinal`, shield, no-go, stand, carried aura and tank swap fields |
 | `bot_encounter_unit` | `kind` boss / priority / intercept / spread, in line order |
 | `bot_encounter_soak`, `bot_encounter_hold_cast`, `bot_encounter_walk_out`, `bot_encounter_raid_cooldown`, `bot_encounter_tactic` | one per rule, in line order |
+| `bot_encounter_arena` | one per block with an `arena` line |
 
 The migration creates the tables (`CREATE TABLE IF NOT EXISTS`), deletes every row and inserts the blocks of every file
 again (re-running changes nothing). Compile checks, each refusing the whole run with `file:line: what`: an unknown

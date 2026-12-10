@@ -411,11 +411,16 @@ def encounter_sql(directory, engine=None):
     return sql, problems.items
 
 
-def test_va_file_parses_to_the_four_policies():
+def test_va_file_parses_to_the_eight_policies():
     guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
     assert not problems
     assert guide.kind == "raid" and guide.map_id == 3004 and not guide.kills
-    assert [e.id for e in guide.encounters] == [3470, 3421, 3429, 3492]
+    assert [e.id for e in guide.encounters] == [3470, 3445, 3497, 3455, 3420, 3421, 3429, 3492]
+    by_id = {e.id: e for e in guide.encounters}
+    assert by_id[3497].arena[1:4] == (698.6, 470.4, 46.0)
+    assert [w[1:4] for w in by_id[3420].walk_outs] == [(257347, 1285425, 16.0), (257347, 1285453, 16.0),
+                                                       (257347, 1305963, 20.0)]
+    assert [u[1] for u in by_id[3455].units["priority"]] == [261679, 260905, 259408]
     nek = guide.encounters[0]
     assert [u[1] for u in nek.units["priority"]] == [263050, 261509]
     assert nek.tank_swap[1:4] == (1284109, 6, [1284103])
@@ -424,7 +429,7 @@ def test_va_file_parses_to_the_four_policies():
     assert [(t[1], t[2], t[3], t[4], t[5]) for t in nek.tactics] == [
         ("grip", "walking_add_grip", ["tank", "damage"], [], 0), ("stun", "walking_add", ["damage"], [], 0),
         ("slow", "walking_add", ["damage"], [], 8000), ("root", "walking_add", ["damage"], ["not_slowed"], 12000)]
-    assert guide.encounters[3].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
+    assert by_id[3492].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
 
 
 def test_raid_file_adds_no_guide_steps():
@@ -447,6 +452,17 @@ def test_encounter_sql_rows(tmp_path):
     assert encounter_sql(tmp_path, str(engine)) == (sql, [])
 
 
+def test_encounter_arena_row(tmp_path):
+    (tmp_path / "r.guide").write_text(RAID.replace("  no_go 8\n", "  no_go 8\n  arena 698.6 470.4 radius 46 | the floor\n"))
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert not problems
+    assert "CREATE TABLE IF NOT EXISTS `bot_encounter_arena`" in sql
+    assert "DELETE FROM `bot_encounter_arena`;" in sql
+    assert "VALUES (50,698.6,470.4,46,'the floor');" in sql
+
+
 def test_engine_disagreement_refuses(tmp_path):
     (tmp_path / "r.guide").write_text(RAID)
     engine = tmp_path / "BotEncounter.cpp"
@@ -459,6 +475,8 @@ def test_engine_disagreement_refuses(tmp_path):
 
 @pytest.mark.parametrize("edit, line, message", [
     (("  no_go 8\n", "  no_go 8 9\n"), 7, "expected `no_go RADIUS"),
+    (("  no_go 8\n", "  no_go 8\n  arena 1 2 46\n"), 8, "expected `arena X Y radius YD"),
+    (("  no_go 8\n", "  no_go 8\n  arena 1 2 radius 0\n"), 8, "arena radius must be positive"),
     (("  boss 10 | the boss\n", ""), 3, "encounter 50 has no `boss` line"),
     (("  no_go 8\n", ""), 7, "the encounter needs `no_go`"),
     (("  spread 12 | a walker\n", ""), 8, "it needs a `spread` line"),
