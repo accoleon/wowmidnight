@@ -169,6 +169,8 @@ SH_ALL=(
     "python3 tools/tests/spawn-recon.py"
     # stage-library: the talent export encoder vs the decoder port, the slot map, bot names, a golden from-report (item 1633).
     "python3 tools/stage-library/tests/test_stage_library.py"
+    # stage-library check: a fixture per finding kind, the `# intended:` annotation, --strict, a clean file (item 1681).
+    "python3 tools/tests/stage-check.py"
     "python3 tools/tests/quest-prereqs.py"
     "python3 tools/tests/addon-dump.py"
     # video-recon's matcher/parsers on tiny fixtures (roadmap 530): stdlib only, no video/GPU/DB.
@@ -274,6 +276,8 @@ SH_FAST=(
     "python3 tools/tests/spawn-recon.py"
     # stage-library: the talent export encoder vs the decoder port, the slot map, bot names, a golden from-report (item 1633).
     "python3 tools/stage-library/tests/test_stage_library.py"
+    # stage-library check: a fixture per finding kind, the `# intended:` annotation, --strict, a clean file (item 1681).
+    "python3 tools/tests/stage-check.py"
     "python3 tools/tests/quest-prereqs.py"
     "python3 tools/tests/addon-dump.py"
     "python3 tools/tests/video-recon.py"
