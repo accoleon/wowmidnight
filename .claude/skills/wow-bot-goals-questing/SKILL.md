@@ -78,6 +78,11 @@ defect**, research it (`third-party-cores/`, the questing addons, Questie, Trini
 
 ### Dungeon guides
 
+A dungeon with a native guide (`dungeon_guides/<dungeon>.guide`, grammar in `tools/dungeon-guide/README.md`) uses
+it in place of the Zygor guide for its instance map; its `encounter` blocks hold the policy the bots fight each
+boss by, and a raid's file (`raid NAME`) holds encounter blocks only. The Zygor dungeon bodies below serve a
+dungeon without one.
+
 The Zygor **dungeon** bodies (`Dungeon Guides\...`, parsed from every guide file, not a
 `Dungeons`-only one) compile into the same `bot_guide_step` table behind a
 `bot_dungeon_guide(instance_map, source, guide)` key, plus the dungeon-only columns

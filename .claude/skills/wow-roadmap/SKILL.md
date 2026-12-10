@@ -83,10 +83,13 @@ failed-landing lines.
    real character or bot can be in, or a test started from another run's leftover state, is a staging defect,
    not a code result); the cited lines exist in the slice's raw logs; the result moves the item's Done-when, checked against something the change did not
    compute (a DB2 row, the saved zone, the source addon's answer, the previous run's baseline).
-   A run that fights a boss is checked against the boss's stored reference kill (`docs/reference/<raid>-wcl/`, one
-   top-ranked Warcraft Logs kill with no wipe, queried once and cached): the kill time within the reference's plus
-   25%; each spec's damage; each ability's damage taken over 5 k/s within 0.75-1.33 of the reference, avoidable
-   damage at or below it; a missing or weaker mechanic fails the acceptance.
+   A run that fights a boss is checked against the boss's stored reference kill
+   (`docs/reference/wcl/<encounter>-<difficulty>-<slug>.json`, `tools/wcl-ref/wcl-ref show <encounter>`) on that
+   kill's own raid, staged from its `.stage`. A boss-mechanics change passes on mechanic fidelity: each boss
+   ability's damage taken over 5 k/s, its casts and its timing within 0.75-1.33 of the reference over the phases
+   the pull reaches, avoidable damage at or below it; a missing or weaker mechanic fails. A kill passes between the
+   reference time and the reference + 25%; a faster kill fails (missing or weak mechanics), and a wipe is not a
+   kill.
    (d) **Verdict**: **solved** - the code fixes the cause and the run exercised it - or **not solved**: what is
    wrong or unproven, by `path:line` or by the staging step that missed it. A defect with a clear fix is fixed
    and committed on the slice branch in this session, and the new tip is reviewed.
