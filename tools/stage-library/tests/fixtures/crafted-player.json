@@ -1,0 +1,268 @@
+{
+ "class_id": 1,
+ "stats": {
+  "Speed": {
+   "min": 73,
+   "max": 73
+  },
+  "Dodge": {
+   "min": 0,
+   "max": 0
+  },
+  "Mastery": {
+   "min": 432,
+   "max": 432
+  },
+  "Stamina": {
+   "min": 49585,
+   "max": 49585
+  },
+  "Haste": {
+   "min": 590,
+   "max": 590
+  },
+  "Leech": {
+   "min": 0,
+   "max": 0
+  },
+  "Armor": {
+   "min": 5584,
+   "max": 5584
+  },
+  "Block": {
+   "min": 0,
+   "max": 0
+  },
+  "Crit": {
+   "min": 795,
+   "max": 795
+  },
+  "Item Level": {
+   "min": 293,
+   "max": 293
+  },
+  "Parry": {
+   "min": 795,
+   "max": 795
+  },
+  "Strength": {
+   "min": 2200,
+   "max": 2200
+  },
+  "Avoidance": {
+   "min": 0,
+   "max": 0
+  },
+  "Versatility": {
+   "min": 451,
+   "max": 451
+  }
+ },
+ "gear": [
+  {
+   "id": 271456,
+   "slot": 0,
+   "quality": 4,
+   "itemLevel": 295,
+   "bonusIDs": [
+    6652,
+    13696,
+    12834,
+    13692,
+    13698,
+    1548
+   ],
+   "setID": 2067
+  },
+  {
+   "id": 272229,
+   "slot": 1,
+   "quality": 4,
+   "itemLevel": 295,
+   "bonusIDs": [
+    6652,
+    13668,
+    11215,
+    12830
+   ]
+  },
+  {
+   "id": 237835,
+   "slot": 2,
+   "quality": 4,
+   "itemLevel": 301,
+   "bonusIDs": [
+    12214,
+    13667,
+    12496,
+    13751,
+    14001
+   ]
+  },
+  {
+   "id": 0,
+   "slot": 3,
+   "quality": 1,
+   "itemLevel": 0
+  },
+  {
+   "id": 271459,
+   "slot": 4,
+   "quality": 4,
+   "itemLevel": 295,
+   "bonusIDs": [
+    42,
+    13690,
+    13698,
+    12834
+   ],
+   "setID": 2067
+  },
+  {
+   "id": 237830,
+   "slot": 5,
+   "quality": 4,
+   "itemLevel": 301,
+   "bonusIDs": [
+    12214,
+    13667,
+    12496,
+    13751,
+    14001,
+    13696
+   ]
+  },
+  {
+   "id": 237833,
+   "slot": 6,
+   "quality": 4,
+   "itemLevel": 305,
+   "bonusIDs": [
+    12214,
+    13667,
+    12497,
+    13751,
+    14001
+   ]
+  },
+  {
+   "id": 271458,
+   "slot": 7,
+   "quality": 4,
+   "itemLevel": 305,
+   "bonusIDs": [
+    6652,
+    12841,
+    1558
+   ]
+  },
+  {
+   "id": 271452,
+   "slot": 8,
+   "quality": 4,
+   "itemLevel": 285,
+   "bonusIDs": [
+    6652,
+    13696,
+    12827,
+    1538
+   ]
+  },
+  {
+   "id": 271457,
+   "slot": 9,
+   "quality": 4,
+   "itemLevel": 295,
+   "bonusIDs": [
+    13691,
+    6652,
+    13697,
+    12830
+   ],
+   "setID": 2067
+  },
+  {
+   "id": 256986,
+   "slot": 10,
+   "quality": 2,
+   "itemLevel": 279,
+   "bonusIDs": [
+    12825,
+    6652,
+    13668
+   ]
+  },
+  {
+   "id": 143902,
+   "slot": 11,
+   "quality": 4,
+   "itemLevel": 279,
+   "bonusIDs": [
+    12825,
+    13668
+   ]
+  },
+  {
+   "id": 274499,
+   "slot": 12,
+   "quality": 4,
+   "itemLevel": 279,
+   "bonusIDs": [
+    6652,
+    12825
+   ]
+  },
+  {
+   "id": 250238,
+   "slot": 13,
+   "quality": 3,
+   "itemLevel": 295,
+   "bonusIDs": [
+    13438,
+    6652,
+    12699,
+    12830
+   ]
+  },
+  {
+   "id": 257022,
+   "slot": 14,
+   "quality": 2,
+   "itemLevel": 292,
+   "bonusIDs": [
+    6652,
+    13662,
+    12829
+   ]
+  },
+  {
+   "id": 277808,
+   "slot": 15,
+   "quality": 2,
+   "itemLevel": 292,
+   "bonusIDs": [
+    12833,
+    6652
+   ]
+  },
+  {
+   "id": 237831,
+   "slot": 16,
+   "quality": 4,
+   "itemLevel": 301,
+   "bonusIDs": [
+    12214,
+    13667,
+    12496,
+    13751,
+    14001
+   ]
+  },
+  {
+   "id": 0,
+   "slot": 17,
+   "quality": 1,
+   "itemLevel": 0
+  }
+ ]
+}

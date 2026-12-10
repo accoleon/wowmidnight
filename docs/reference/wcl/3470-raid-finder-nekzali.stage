@@ -55,20 +55,20 @@ bot Hornarbris Troll Male Warrior Protection 90
   gear
     head=,id=271456,bonus_id=6652/13696/12834/13692/13698/1548
     neck=,id=272229,bonus_id=6652/13668/11215/12830
-    shoulder=,id=237835,bonus_id=12214/13667/12496/13751/14001
+    shoulder=,id=237835,bonus_id=12214/13667/12496/13751/14001,crafted_stats=40/32 # crafted-stats-unlogged (residual crit 203 haste 92 mastery 20 versatility 211)
     back=,id=257022,bonus_id=6652/13662/12829
     chest=,id=271459,bonus_id=42/13690/13698/12834
     wrist=,id=271452,bonus_id=6652/13696/12827/1538
     hands=,id=271457,bonus_id=13691/6652/13697/12830
-    waist=,id=237830,bonus_id=12214/13667/12496/13751/14001/13696
-    legs=,id=237833,bonus_id=12214/13667/12497/13751/14001
+    waist=,id=237830,bonus_id=12214/13667/12496/13751/14001/13696,crafted_stats=40/32 # crafted-stats-unlogged (residual crit 203 haste 92 mastery 20 versatility 211)
+    legs=,id=237833,bonus_id=12214/13667/12497/13751/14001,crafted_stats=40/32 # crafted-stats-unlogged (residual crit 203 haste 92 mastery 20 versatility 211)
     feet=,id=271458,bonus_id=6652/12841/1558
     finger1=,id=256986,bonus_id=12825/6652/13668
     finger2=,id=143902,bonus_id=12825/13668
     trinket1=,id=274499,bonus_id=6652/12825
     trinket2=,id=250238,bonus_id=13438/6652/12699/12830
     main_hand=,id=277808,bonus_id=12833/6652
-    off_hand=,id=237831,bonus_id=12214/13667/12496/13751/14001
+    off_hand=,id=237831,bonus_id=12214/13667/12496/13751/14001,crafted_stats=40/32 # crafted-stats-unlogged (residual crit 203 haste 92 mastery 20 versatility 211)
 
 # reference-player: Druid-Restoration 1
 bot Baehelk Tauren Female Druid Restoration 90
@@ -271,7 +271,7 @@ bot Hizeis Tauren Male Paladin Retribution 90
     feet=,id=278893,bonus_id=13844/13845/13615,enchant_id=7962
     finger1=,id=143904,bonus_id=12825/13668,enchant_id=7967,gem_id=240899
     finger2=,id=143902,bonus_id=12825/13668,enchant_id=7967,gem_id=240899
-    trinket1=,id=250462,bonus_id=6652/13333/12787
+    trinket1=,id=250462,bonus_id=6652/13333/12787,crafted_stats=32 # crafted-stats-unlogged (residual crit 112 haste 12 mastery 11 versatility 10); ambiguous: haste 12 and mastery 11 within 10%
     trinket2=,id=110010,bonus_id=6652/12817/7756
     main_hand=,id=268198,bonus_id=6652/13333/12834,enchant_id=8689
 

@@ -61,7 +61,7 @@ bot Brorzelviax Tauren Male Druid Guardian 90
     chest=,id=271531,bonus_id=13334/13690/6652/13698/12846,enchant_id=7987
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836/13696
     hands=,id=271529,bonus_id=6652/13691/13697/12846
-    waist=,id=271436,bonus_id=6652/13696/13662/13335/10844/12854
+    waist=,id=271436,bonus_id=6652/13696/13662/13335/10844/12854,crafted_stats=36/32 # crafted-stats-unlogged (residual crit 106 haste 200 mastery -42 versatility -108)
     legs=,id=271527,bonus_id=13334/13693/6652/13698/12846,enchant_id=8159
     feet=,id=268247,bonus_id=6652/13662/13335/12854,enchant_id=7993
     finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8790/13836,enchant_id=7967,gem_id=240906
@@ -125,7 +125,7 @@ bot Saegluk Tauren Female Priest Holy 90
     hands=,id=271556,bonus_id=6652/13332/13691/13697/12835
     waist=,id=251185,bonus_id=13438/6652/13695/13663/12698/12822,gem_id=240882
     legs=,id=271554,bonus_id=6652/12833/13332/13693/13698/1545
-    feet=,id=271435,bonus_id=6652/13662/13334/12841/10844,enchant_id=8019
+    feet=,id=271435,bonus_id=6652/13662/13334/12841/10844,enchant_id=8019,crafted_stats=49/40 # crafted-stats-unlogged (residual crit -94 haste -25 mastery 235 versatility 92)
     finger1=,id=158366,bonus_id=13438/6652/13668/12698/12822,enchant_id=8021,gem_id=240969
     finger2=,id=256985,bonus_id=6652/13668/12827,enchant_id=7995,gem_id=240860
     trinket1=,id=270171,bonus_id=6652/13332/12830
@@ -496,7 +496,7 @@ bot Douglaechis Troll Female Rogue Assassination 90
     shirt=,id=89194
     wrist=,id=244576,bonus_id=12214/13667/12497/13751/14001/8791/13696
     hands=,id=271511,bonus_id=40/13691/13697/12846
-    waist=,id=271436,bonus_id=6652/13696/13662/13333/10844/12835
+    waist=,id=271436,bonus_id=6652/13696/13662/13333/10844/12835,crafted_stats=36/32 # crafted-stats-unlogged (residual crit 152 haste 364 mastery -130 versatility -38)
     legs=,id=271509,bonus_id=13332/13693/43/13698/12830,enchant_id=8159
     feet=,id=244569,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791,enchant_id=7963
     finger1=,id=252258,bonus_id=12842/13440/6652/13668/12699,enchant_id=7967,gem_id=240908

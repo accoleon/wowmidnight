@@ -250,7 +250,7 @@ bot Gorboglous Troll Female Warrior Arms 90
     shirt=,id=89190
     wrist=,id=237834,bonus_id=12214/13667/13695/12497/13751/14001/8960/12384/8790/13836/13696,gem_id=240906
     hands=,id=271457,bonus_id=12846/6652/13440/13691/13697/1574
-    waist=,id=271445,bonus_id=6652/13695/13662/13335/10844/12852,gem_id=240900
+    waist=,id=271445,bonus_id=6652/13695/13662/13335/10844/12852,gem_id=240900,crafted_stats=32/36 # crafted-stats-unlogged (residual crit 329 haste 262 mastery -155 versatility -84)
     legs=,id=271455,bonus_id=13334/6652/13708/13693/13698/12854,enchant_id=8163
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8791/13836,enchant_id=7963
     finger1=,id=240949,bonus_id=12214/13667/12497/13751/14001/8793/13836,enchant_id=7967,gem_id=240890
@@ -309,16 +309,16 @@ bot Drigofeir Undead Female Priest Shadow 90
     shoulder=,id=268241,bonus_id=6652/13662/13332/12827
     back=,id=257021,bonus_id=12825/6652/13662
     chest=,id=270351,bonus_id=12818/13659/13663
-    wrist=,id=239671,bonus_id=12249/12248/4785/12497/13850/12667
+    wrist=,id=239671,bonus_id=12249/12248/4785/12497/13850/12667,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 25 mastery 96 versatility 64)
     hands=,id=270353,bonus_id=12818/13659/13663
     waist=,id=257020,bonus_id=6652/13696/13662/12828
     legs=,id=271554,bonus_id=13452/13658/13693/13698/12834
-    feet=,id=239673,bonus_id=12249/12248/4785/12497/13849
+    feet=,id=239673,bonus_id=12249/12248/4785/12497/13849,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 25 mastery 96 versatility 64)
     finger1=,id=270537,bonus_id=13650/13657
     finger2=,id=256971,bonus_id=12825/6652/13668
     trinket1=,id=280097,bonus_id=13657
     trinket2=,id=280118,bonus_id=13657
-    main_hand=,id=244179,bonus_id=12214/13667/12497/13751/14001
+    main_hand=,id=244179,bonus_id=12214/13667/12497/13751/14001,crafted_stats=32/49 # crafted-stats-unlogged (residual crit 106 haste 25 mastery 96 versatility 64)
     off_hand=,id=268197,bonus_id=6652/13332/12826
 
 # reference-player: Mage-Arcane 1

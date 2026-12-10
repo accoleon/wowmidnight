@@ -237,10 +237,11 @@ SLOT_ORDER = ["head", "neck", "shoulder", "back", "chest", "shirt", "tabard", "w
               "feet", "finger1", "finger2", "trinket1", "trinket2", "main_hand", "off_hand"]
 
 
-def gear_lines(gear):
+def gear_lines(gear, marks=None):
     """SimulationCraft slot lines `<slot>=,id=N,bonus_id=a/b,enchant_id=N,gem_id=a/b` for every equipped slot
     of a combatantInfo gear[], in the grammar's slot order. An empty slot (id 0) writes no line, and neither does
-    the tabard: it has no stats, and most tabards need the logged player's faction, race or reputation rank."""
+    the tabard: it has no stats, and most tabards need the logged player's faction, race or reputation rank.
+    `marks` ({slot: (crafted stat ids or None, comment)}) adds `crafted_stats=a/b` and a trailing `# comment`."""
     by_slot = {}
     for g in gear:
         slot = WCL_SLOT.get(g.get("slot"))
@@ -257,7 +258,10 @@ def gear_lines(gear):
         gems = [x for x in gems if x]
         if gems:
             parts.append("gem_id=" + "/".join(str(x) for x in gems))
-        by_slot[slot] = ",".join(parts)
+        pair, comment = (marks or {}).get(slot, (None, None))
+        if pair:
+            parts.append("crafted_stats=" + "/".join(str(x) for x in pair))
+        by_slot[slot] = ",".join(parts) + (" # " + comment if comment else "")
     return [by_slot[s] for s in SLOT_ORDER if s in by_slot]
 
 
@@ -654,12 +658,224 @@ def loadout_of(p, specs, talents):
             "talents": text, "talents_why": None if text else why}
 
 
-def block_lines(spec_name, loadout):
+# ---------------------------------------------------------------------------
+# Gear-only secondary stats (crafted items whose stats the log does not record)
+# ---------------------------------------------------------------------------
+
+# ItemSparse StatModifierBonusStat of a crafted stat slot, and the ItemBonus row type that names the slot's real stat
+# (OrderIndex 0 the first slot, 1 the second; Value1 the stat).
+CRAFTED_SLOTS = (24, 25)
+BONUS_CRAFTED_STAT = 25
+# ITEM_MOD_* secondary rating -> name; the names the logged stat sheet uses are in SHEET_KEY.
+SECONDARY = {32: "crit", 36: "haste", 40: "versatility", 49: "mastery"}
+SECONDARY_ID = {v: k for k, v in SECONDARY.items()}
+SHEET_KEY = {"crit": "Crit", "haste": "Haste", "mastery": "Mastery", "versatility": "Versatility"}
+AMBIGUOUS_RATIO = 0.10
+ENCHANT_STAT = 5  # SpellItemEnchantment effect type ITEM_ENCHANTMENT_TYPE_STAT
+ENCHANT_SCALE_AS_GEM = 0x20
+# RandPropPoints column of an inventory type; the multiplier row of CombatRatingsMultByILvl by inventory type.
+RPP_COLUMN = {1: 0, 4: 0, 5: 0, 7: 0, 15: 0, 17: 0, 20: 0, 25: 0, 26: 0, 3: 1, 6: 1, 8: 1, 10: 1, 12: 1,
+              2: 2, 9: 2, 11: 2, 14: 2, 16: 2, 23: 2, 13: 3, 21: 3, 22: 3, 28: 4}
+# SpellScaling.txt column of a class id (SpellItemEnchantment.ScalingClass) and of the negative scaling classes.
+SPELL_SCALING_CLASS = {1: "Warrior", 2: "Paladin", 3: "Hunter", 4: "Rogue", 5: "Priest", 6: "Death Knight",
+                       7: "Shaman", 8: "Mage", 9: "Warlock", 10: "Monk", 11: "Druid", 12: "Demon Hunter",
+                       13: "Evoker", -1: "Item", -7: "Item", -2: "Consumable", -3: "Gem1", -4: "Gem2", -5: "Gem3"}
+
+
+def round_half_up(x):
+    """std::round: halves away from zero (values here are not negative)."""
+    return int(math.floor(x + 0.5))
+
+
+def read_gt(path):
+    """A game table text file: {first column as int: {column: float}}."""
+    lines = Path(path).read_text().splitlines()
+    head = lines[0].split("\t")
+    return {int(float(f[0])): dict(zip(head[1:], map(float, f[1:]))) for f in (l.split("\t") for l in lines[1:]) if f and f[0]}
+
+
+def game_table_dir():
+    """The runtime copy of the server's game tables (data-<build>/gt), the newest build."""
+    found = sorted(RUNTIME_ROOT.glob("data-*/gt"))
+    return found[-1] if found else None
+
+
+def gem_ids(g):
+    return [x["id"] if isinstance(x, dict) else x for x in g.get("gems") or [] if (x["id"] if isinstance(x, dict) else x)]
+
+
+class GearStats:
+    """The secondary stats of logged gear as the worldserver computes them: `Player::_ApplyItemBonuses` with
+    `Item::GetItemStatValue` (ItemSparse StatPercentEditor plus ItemBonus type 2 rows, times RandPropPoints of the item level
+    and quality, less StatPercentageOfSocket times the socket cost, times CombatRatingsMultByILvl, rounded per stat), and
+    the enchant and gem stats (`Player::ApplyEnchantment`). `crafted_pairs` finds the items whose crafted stat slots no
+    bonus row names and writes the pair that fills the logged stat sheet."""
+
+    def __init__(self, dbc=DB2_DIR, gt_dir=None):
+        self.table = open_db2(dbc)
+        self.sparse = self.table("ItemSparse").by_id
+        self.rpp = self.table("RandPropPoints").by_id
+        self.enchants = self.table("SpellItemEnchantment").by_id
+        self.gem_props = self.table("GemProperties").by_id
+        gt = Path(gt_dir) if gt_dir else game_table_dir()
+        self.have_tables = gt is not None and (gt / "CombatRatingsMultByILvl.txt").exists()
+        if self.have_tables:
+            self.rating_mult = read_gt(gt / "CombatRatingsMultByILvl.txt")
+            self.socket_cost = {k: v["Socket Cost"] for k, v in read_gt(gt / "ItemSocketCostPerLevel.txt").items()}
+            self.spell_scaling = read_gt(gt / "SpellScaling.txt")
+        self.bonus = {}
+        for r in self.table("ItemBonus").records:
+            self.bonus.setdefault(r.parent_id, []).append((r["Type"], r["OrderIndex"], [r["Value%d" % k] for k in range(1, 5)]))
+
+    def crafted_slot_count(self, item_id):
+        row = self.sparse.get(item_id)
+        return sum(1 for k in range(1, 11) if row and row["StatModifierBonusStat%d" % k] in CRAFTED_SLOTS)
+
+    def is_unlogged(self, item_id, bonus_ids):
+        """An item with crafted stat slots and no type-25 row in any of its bonus ids."""
+        return bool(self.crafted_slot_count(item_id)) and not any(
+            t == BONUS_CRAFTED_STAT for b in bonus_ids or () for t, _, _ in self.bonus.get(b, ()))
+
+    def multiplier(self, ilvl, inv):
+        row = self.rating_mult.get(ilvl)
+        if row is None:
+            return 1.0
+        if inv in (2, 11):
+            return row["Jewelry Multiplier"]
+        if inv == 12:
+            return row["Trinket Multiplier"]
+        if inv in (13, 14, 15, 17, 21, 22, 23, 26):
+            return row["Weapon Multiplier"]
+        return row["Armor Multiplier"]
+
+    def item_stats(self, item_id, ilvl, quality, bonus_ids):
+        """({stat name: rating}, {crafted slot 24/25: rating of an unresolved slot}) of one item."""
+        row = self.sparse.get(item_id)
+        col = RPP_COLUMN.get(row["InventoryType"]) if row else None
+        pts_row = self.rpp.get(ilvl)
+        if col is None or pts_row is None:
+            return {}, {}
+        pts = pts_row["%sF%d" % ("Epic" if quality >= 4 else "Superior" if quality == 3 else "Good", col + 1)]
+        mods = [[row["StatModifierBonusStat%d" % k], row["StatPercentEditor%d" % k], row["StatPercentageOfSocket%d" % k]]
+                for k in range(1, 11) if row["StatModifierBonusStat%d" % k] != -1]
+        for b in bonus_ids or ():
+            for typ, order, v in self.bonus.get(b, ()):
+                if typ == BONUS_CRAFTED_STAT:
+                    slot = CRAFTED_SLOTS[0 if order == 0 else 1]
+                    for m in mods:
+                        if m[0] == slot:
+                            m[0] = v[0]
+                            break
+                elif typ == BONUS_STAT:
+                    for m in mods:
+                        if m[0] == v[0]:
+                            m[1] += v[1]
+                            break
+                    else:
+                        mods.append([v[0], v[1], 0.0])
+        mult = self.multiplier(ilvl, row["InventoryType"])
+        cost = self.socket_cost.get(ilvl, 0)
+        out, slots = {}, {}
+        for stat, pe, of_socket in mods:
+            val = pe * pts * 0.0001 - of_socket * cost
+            if stat in SECONDARY:
+                out[SECONDARY[stat]] = out.get(SECONDARY[stat], 0) + round_half_up(val * mult)
+            elif stat in CRAFTED_SLOTS:
+                slots[stat] = round_half_up(val * mult)
+        return out, slots
+
+    def enchant_stats(self, enchant_id, class_id, level=MAX_LEVEL, gem=False):
+        """{stat name: rating} of a SpellItemEnchantment's stat effects."""
+        e = self.enchants.get(enchant_id)
+        out = {}
+        if not e:
+            return out
+        for s in range(1, 4):
+            if e["Effect%d" % s] != ENCHANT_STAT or e["EffectArg%d" % s] not in SECONDARY:
+                continue
+            amount = e["EffectPointsMin%d" % s]
+            if e["ScalingClass"]:
+                lo = 1 if e["Flags"] & ENCHANT_SCALE_AS_GEM else 60
+                hi = e["MaxLevel"] or max(self.spell_scaling)
+                col = self.spell_scaling.get(min(max(level, lo), hi), {}).get(
+                    SPELL_SCALING_CLASS.get(e["ScalingClass"] if e["ScalingClass"] < 0 else class_id, ""), 0.0)
+                amount = int(e["EffectScalingPoints%d" % s] * col)
+            name = SECONDARY[e["EffectArg%d" % s]]
+            out[name] = out.get(name, 0) + max(amount, 1)
+        return out
+
+    def gear_only(self, gear, class_id, level=MAX_LEVEL):
+        """(gear, enchants and gems: {stat name: rating}; the unlogged crafted entries of gear[])."""
+        total, unlogged = {}, []
+        for g in gear:
+            if not g.get("id") or WCL_SLOT.get(g.get("slot")) in (None, "tabard"):
+                continue
+            bonus = g.get("bonusIDs") or []
+            if self.is_unlogged(g["id"], bonus):
+                unlogged.append(g)
+            stats, _ = self.item_stats(g["id"], g.get("itemLevel") or 0, g.get("quality") or 0, bonus)
+            parts = [stats]
+            if g.get("permanentEnchant"):
+                parts.append(self.enchant_stats(g["permanentEnchant"], class_id, level))
+            for gem in gem_ids(g):
+                prop = self.gem_props.get(self.sparse[gem]["GemProperties"]) if gem in self.sparse else None
+                if prop:
+                    parts.append(self.enchant_stats(prop["EnchantId"], class_id, level, gem=True))
+            for p in parts:
+                for k, v in p.items():
+                    total[k] = total.get(k, 0) + v
+        return total, unlogged
+
+    def crafted_pairs(self, ci, class_id, level=MAX_LEVEL):
+        """For a combatantInfo: None when no gear entry is unlogged, else {"items": [gear entries], "sheet": {...} or None,
+        "residual": {stat name: rating} or None, "pair": [stat ids] or None, "ambiguous": text or None}. The pair holds
+        the two largest secondaries of (logged sheet - gear-only stats of the logged items - enchants and gems). Without the game
+        tables the items are marked and no pair is written."""
+        gear = ci.get("gear") or []
+        if not self.have_tables:
+            unlogged = [g for g in gear if g.get("id") and WCL_SLOT.get(g.get("slot")) not in (None, "tabard")
+                        and self.is_unlogged(g["id"], g.get("bonusIDs"))]
+            total = {}
+        else:
+            total, unlogged = self.gear_only(gear, class_id, level)
+        if not unlogged:
+            return None
+        res = {"items": unlogged, "slots": {g["id"]: self.crafted_slot_count(g["id"]) for g in unlogged}, "sheet": None, "residual": None, "pair": None, "ambiguous": None}
+        stats = ci.get("stats") or {}
+        if not self.have_tables or not all(SHEET_KEY[k] in stats for k in SHEET_KEY):
+            return res
+        res["sheet"] = {k: stats[SHEET_KEY[k]].get("max", 0) for k in SHEET_KEY}
+        res["residual"] = {k: res["sheet"][k] - total.get(k, 0) for k in SHEET_KEY}
+        ranked = sorted(res["residual"].items(), key=lambda kv: (-kv[1], kv[0]))
+        if ranked[1][1] <= 0:
+            return res
+        res["pair"] = [SECONDARY_ID[ranked[0][0]], SECONDARY_ID[ranked[1][0]]]
+        if ranked[2][1] > 0 and ranked[1][1] - ranked[2][1] <= AMBIGUOUS_RATIO * ranked[1][1]:
+            res["ambiguous"] = "ambiguous: %s %d and %s %d within %d%%" % (
+                ranked[1][0], ranked[1][1], ranked[2][0], ranked[2][1], round(AMBIGUOUS_RATIO * 100))
+        return res
+
+
+def crafted_marks(res):
+    """{slot name: (crafted_stats pair or None, comment)} for the unlogged entries of `GearStats.crafted_pairs`."""
+    marks = {}
+    for g in res["items"] if res else ():
+        slot = WCL_SLOT[g["slot"]]
+        comment = "crafted-stats-unlogged"
+        if res["residual"]:
+            comment += " (residual %s)" % " ".join("%s %d" % kv for kv in res["residual"].items())
+        if res["ambiguous"]:
+            comment += "; " + res["ambiguous"]
+        marks[slot] = (res["pair"][: res["slots"][g["id"]]] if res["pair"] else None, comment)
+    return marks
+
+
+def block_lines(spec_name, loadout, marks=None):
     out = ["  spec %s" % spec_name]
     if loadout["talents"]:
         out.append("  talents %s" % loadout["talents"])
     out.append("  gear")
-    out.extend("    " + line for line in gear_lines(loadout["gear"]))
+    out.extend("    " + line for line in gear_lines(loadout["gear"], marks))
     return out
 
 
@@ -667,7 +883,8 @@ def block_lines(spec_name, loadout):
 # from-report
 # ---------------------------------------------------------------------------
 
-def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None):
+def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=None, reference=None, labels=None,
+                  gear_stats=None):
     """The stage file of one fight. `reference` names the reference .json the file belongs to (a header line) and `labels`
     maps a player's report actor id (as text) to the label of its reference player (a `# reference-player:` comment above
     the bot's line)."""
@@ -694,7 +911,8 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
         bots.append({"name": name, "label": (labels or {}).get(str(p.get("id"))), "race": race, "gender": gender,
                      "faction": faction.capitalize() if both_factions(specs, race) else None,
                      "class": specs.class_word(spec),
-                     "spec": specs.spec_word(spec), "spec_name": specs.spec[spec]["name"], "lo": lo})
+                     "spec": specs.spec_word(spec), "spec_name": specs.spec[spec]["name"], "lo": lo,
+                     "marks": crafted_marks(gear_stats.crafted_pairs(cinfo(p), class_id, level)) if gear_stats else None})
     if not bots:
         raise StageError("fight %d of %s: no player with a specialization and gear" % (fight, code))
     if len(bots) > RAID_BOT_LIMIT:
@@ -718,7 +936,7 @@ def render_report(wcl, specs, talents, code, fight, level=MAX_LEVEL, zone_names=
             lines.append("# reference-player: %s" % b["label"])
         words = [b["name"], b["race"]] + ([b["faction"]] if b["faction"] else []) + [b["gender"].capitalize(), b["class"], b["spec"]]
         lines.append("bot %s %d" % (" ".join(words), level))
-        lines.extend(block_lines(b["spec_name"], b["lo"])[1:])
+        lines.extend(block_lines(b["spec_name"], b["lo"], b["marks"])[1:])
         lines.append("")
     names = ",".join(b["name"] for b in bots)
     lines.append(("party " if len(bots) <= 5 else "raid ") + names)
@@ -1787,7 +2005,8 @@ def main():
         wcl = make_wcl(offline, cache, reserve, wait)
         specs, talents = Specs(Path(dbc)), Talents(Path(dbc))
         text = render_report(wcl, specs, talents, code, fight, level, reference=reference,
-                             labels=json.loads(Path(labels).read_text()) if labels else None)
+                             labels=json.loads(Path(labels).read_text()) if labels else None,
+                             gear_stats=GearStats(Path(dbc)))
         if out:
             Path(out).write_text(text)
         else:

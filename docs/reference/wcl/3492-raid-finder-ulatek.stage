@@ -103,7 +103,7 @@ bot Kagelk Tauren Male Paladin Holy 90
     chest=,id=143962,bonus_id=6652/12817/7756
     wrist=,id=258943,bonus_id=12817/43/13695/13663,gem_id=240858
     hands=,id=144106,bonus_id=6652/12817/7756
-    waist=,id=271445,bonus_id=6652/13695/13662/13334/12841/10844,gem_id=240858
+    waist=,id=271445,bonus_id=6652/13695/13662/13334/12841/10844,gem_id=240858,crafted_stats=40/49 # crafted-stats-unlogged (residual crit -95 haste 43 mastery 49 versatility 131)
     legs=,id=258940,bonus_id=6652/13663/12818
     feet=,id=237828,bonus_id=12214/13667/12497/13751/14001/8960/12384/8792,enchant_id=7993
     finger1=,id=256985,bonus_id=6652/13668/12830,enchant_id=8025,gem_id=240890
@@ -160,7 +160,7 @@ bot Vletezux Tauren Male Priest Holy 90
 bot Fodelth Dracthyr Horde Male Evoker Preservation 90
   talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYGzmhZmZbYAAgZMj5BYGzIzMDAAAwMzIzYmxsNzMAYGzALgFwMMB2MsZYAMzMGA
   gear
-    head=,id=271441,bonus_id=6652/13696/13662/13334/12842/10844
+    head=,id=271441,bonus_id=6652/13696/13662/13334/12842/10844,crafted_stats=40/49 # crafted-stats-unlogged (residual crit -7 haste 40 mastery 118 versatility 154)
     neck=,id=256970,bonus_id=6652/13668/12828
     shoulder=,id=143970,bonus_id=6652/12817/7756
     back=,id=144208,bonus_id=6652/13828/7756
@@ -169,7 +169,7 @@ bot Fodelth Dracthyr Horde Male Evoker Preservation 90
     hands=,id=258930,bonus_id=6652/13663/12820
     waist=,id=258934,bonus_id=12817/6652/13696/13663
     legs=,id=258932,bonus_id=12817/6652/13663
-    feet=,id=271440,bonus_id=6652/13662/13334/12842/10844
+    feet=,id=271440,bonus_id=6652/13662/13334/12842/10844,crafted_stats=40/49 # crafted-stats-unlogged (residual crit -7 haste 40 mastery 118 versatility 154)
     finger1=,id=252258,bonus_id=13438/6652/13668/12698/12821
     finger2=,id=144133,bonus_id=6652/8812/13668/13828/7756
     trinket1=,id=144159,bonus_id=6652/13828/7756
@@ -472,7 +472,7 @@ bot Shardeiglars Tauren Male Druid Balance 90
 bot Krovels Tauren Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
-    head=,id=237832,bonus_id=12214/13667/12493/13751/14001/13696,enchant_id=8017
+    head=,id=237832,bonus_id=12214/13667/12493/13751/14001/13696,enchant_id=8017,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 66 haste 70 mastery 146 versatility -59); ambiguous: haste 70 and crit 66 within 10%
     neck=,id=268265,bonus_id=6652/13668/13333/13987/12838,gem_id=240983/240892
     shoulder=,id=271463,bonus_id=13333/13694/6652/13697/12838,enchant_id=8001
     back=,id=268253,bonus_id=6652/13662/13332/12830
