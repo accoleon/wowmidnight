@@ -6,15 +6,17 @@
 """wcl-ref - the retail reference kill of any dungeon or raid encounter, stored in the repo (tools/wcl-ref/README.md).
 
   wcl-ref fetch ENCOUNTER --difficulty D [--size N]   pick the reference kill, write docs/reference/wcl/<stem>.json, .txt, .stage
-  wcl-ref rebuild [--stage]                           rewrite every stored reference from the response cache alone
+                                                      (refuses to replace a stored reference without --replace)
+  wcl-ref rebuild [--stage] [--online]                rewrite every stored reference from the response cache (--online: query what it lacks)
   wcl-ref show ENCOUNTER [--difficulty D]             print the stored text
 
 The stem is <encounter>-<difficulty>-<slug>. The kill is the first ranked kill of the size on the first page of the
 encounter's character rankings (default order) whose report holds no wipe of the encounter before it. The JSON holds
 every number of the text, unrounded (damage taken by ability and damage done by target keyed by spell id, per player
-the spec, role, item level, damage done, healing done, damage taken and the cooldown casts, the boss casts and the
-phases); `telemetry TARGET encounter ID --ref` reads it. The .stage is `stage-library from-report` of the same report
-and fight. Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs
+the label (spec and rank by damage done), spec, role, item level, stats, active time, damage done, healing done, damage
+taken, the damage and healing per ability with its casts, the cooldown casts and the external buffs received, the boss
+casts and the phases); `telemetry TARGET encounter ID --ref` reads it. The .stage is `stage-library from-report` of the
+same report and fight; it names the .json and gives each bot the label of its reference player. Warcraft Logs goes through tools/lib/wcl.py: responses are cached under $RUNTIME_ROOT/cache/warcraftlogs
 (the cache of an earlier fetcher under $RUNTIME_ROOT/cache/wcl is re-keyed on first use), credentials come from
 ~/.config/wcl.env (never printed), and a fetch stops when fewer than --reserve points remain this hour.
 """
@@ -156,6 +158,30 @@ def q_actors(code):
             ('query($c:String!){reportData{report(code:$c){masterData{actors(type:"Player"){id name subType}}}}}', {"c": code}))
 
 
+# external cooldowns and buffs another player puts on a player: Warcraft Logs ability id -> name (the buff's own id)
+EXTERNALS = {10060: "Power Infusion", 29166: "Innervate", 33206: "Pain Suppression", 47788: "Guardian Spirit",
+             102342: "Ironbark", 116849: "Life Cocoon", 6940: "Blessing of Sacrifice", 1022: "Blessing of Protection",
+             357170: "Time Dilation", 369459: "Source of Magic", 395152: "Ebon Might", 410089: "Prescience",
+             360827: "Blistering Scales", 474750: "Symbiotic Relationship", 388010: "Blessing of Autumn",
+             388007: "Blessing of Summer", 388011: "Blessing of Winter", 388013: "Blessing of Spring"}
+
+
+def q_buff_table(code, fid):
+    """The raid's buff table: one row per aura with its uptime, to see which externals the fight holds at all."""
+    return '{ reportData { report(code: "%s") { table(dataType: Buffs, fightIDs: [%d], hostilityType: Friendlies) } } }' % (code, fid), None
+
+
+def q_buff_events(code, fid, aid, start):
+    after = "" if start is None else ", startTime: %s" % start
+    return ('{ reportData { report(code: "%s") { events(dataType: Buffs, hostilityType: Friendlies, fightIDs: [%d], abilityID: %d%s, '
+            'limit: 10000) { data nextPageTimestamp } } } }' % (code, fid, aid, after), None)
+
+
+def q_details(code, fid):
+    """The same text as stage-library's playerDetails query: both read one cached response."""
+    return ('{ reportData { report(code: "%s") { playerDetails(fightIDs: [%d], includeCombatantInfo: true) } } }' % (code, fid)), None
+
+
 def report_of(w, query):
     return w.ask(*query)["reportData"]["report"]
 
@@ -177,7 +203,8 @@ def pick(w, enc, wdiff, size):
 
 
 def fetch_fight(w, code, fid):
-    """The report data of one fight: the combined query, the four tables, the friendly cast events and the actors."""
+    """The report data of one fight: the combined query, the four tables, the friendly cast events, the actors, the players'
+    details and the buff events of the external cooldowns the fight holds."""
     d = report_of(w, q_combined(code, fid))
     d["tables"] = {t: report_of(w, q_table(code, fid, t))["table"]["data"] for t in TABLES}
     events, start = [], None
@@ -189,6 +216,18 @@ def fetch_fight(w, code, fid):
             break
     d["cast_events"] = events
     d["actors"] = report_of(w, q_actors(code))["masterData"]["actors"]
+    d["details"] = report_of(w, q_details(code, fid))["playerDetails"]["data"]["playerDetails"]
+    held = [a for a in report_of(w, q_buff_table(code, fid))["table"]["data"]["auras"] if a["guid"] in EXTERNALS]
+    d["buffs"] = dict(auras=[dict(guid=a["guid"], name=a["name"]) for a in held], events={})
+    for a in held:
+        events, start = [], None
+        while True:
+            e = report_of(w, q_buff_events(code, fid, a["guid"], start))["events"]
+            events += e["data"]
+            start = e.get("nextPageTimestamp")
+            if not start:
+                break
+        d["buffs"]["events"][str(a["guid"])] = events
     return d
 
 
@@ -228,10 +267,62 @@ class Cooldowns:
 
 # ---------------------------------------------------------------- the document
 
+def stats_of(details):
+    """{actor id: stats}: the primary stat and its value, crit, haste, mastery, versatility and stamina of each player's
+    combatantInfo (the larger of the logged min and max)."""
+    out = {}
+    for role in ("tanks", "healers", "dps"):
+        for p in details.get(role, []):
+            ci = p.get("combatantInfo")
+            st = ci.get("stats") if isinstance(ci, dict) else None
+            if not st:
+                continue
+            v = {k: max(x.get("min", 0), x.get("max", 0)) for k, x in st.items()}
+            primary = max(("Strength", "Agility", "Intellect"), key=lambda k: v.get(k, 0))
+            out[p["id"]] = dict(primary=primary, primary_value=v.get(primary, 0), crit=v.get("Crit", 0), haste=v.get("Haste", 0),
+                                mastery=v.get("Mastery", 0), versatility=v.get("Versatility", 0), stamina=v.get("Stamina", 0))
+    return out
+
+
+def buffs_of(d, labels):
+    """{target actor id: {buff id: {name, n, uptime_s, uptime_pct, sources}}}: the external buffs each player received
+    from another player (n = applications, uptime from the apply and remove events clipped to the fight, sources =
+    applications per source label)."""
+    b = d.get("buffs")
+    if not b:
+        return {}
+    f = (d.get("fights") or [{}])[0]
+    t0, t1 = f.get("startTime", 0), f.get("endTime", 0)
+    names = {str(a["guid"]): a["name"] for a in b["auras"]}
+    out = {}
+    for aid, events in b["events"].items():
+        opened, got = {}, {}
+        for ev in sorted(events, key=lambda e: e["timestamp"]):
+            src, tgt = ev.get("sourceID"), ev.get("targetID")
+            if tgt not in labels or src == tgt:
+                continue
+            row = got.setdefault(tgt, dict(n=0, ms=0, sources={}))
+            if ev["type"] == "applybuff":
+                opened[(src, tgt)] = ev["timestamp"]
+                row["n"] += 1
+                if src in labels:
+                    row["sources"][labels[src]] = row["sources"].get(labels[src], 0) + 1
+            elif ev["type"] == "removebuff":
+                row["ms"] += ev["timestamp"] - opened.pop((src, tgt), t0)
+        for (src, tgt), at in opened.items():
+            got[tgt]["ms"] += max(t1 - at, 0)
+        for tgt, row in got.items():
+            out.setdefault(tgt, {})[aid] = dict(name=names.get(aid, str(aid)), n=row["n"], uptime_s=row["ms"] / 1000,
+                                                uptime_pct=100 * row["ms"] / (t1 - t0) if t1 > t0 else None,
+                                                sources=dict(sorted(row["sources"].items())))
+    return out
+
+
 def players_of(d, cooldowns):
-    """(duration s, players): per player the spec, role, item level, damage done, healing done and damage taken (amount
-    and per second over the tables' totalTime) and the cooldown casts counted from the friendly cast events (the Casts
-    table cuts each player's ability list)."""
+    """(duration s, players): per player the label, spec, role, item level, stats, active time, damage done, healing done
+    and damage taken (amount and per second over the tables' totalTime), the damage and healing per ability with its
+    casts, the external buffs received, and the cooldown casts counted from the friendly cast events (the Casts table
+    cuts each player's ability list)."""
     t = d["tables"]
     dur = t["Healing"]["totalTime"] / 1000
     actors = {a["id"] for a in d["actors"]}   # the report's players: the tables also list pets and other units
@@ -249,11 +340,40 @@ def players_of(d, cooldowns):
             c = casts.setdefault(ev["sourceID"], {})
             c[ev["abilityGameID"]] = c.get(ev["abilityGameID"], 0) + 1
     totals = {dt: {e["id"]: e["total"] for e in t[dt]["entries"]} for dt in TABLES[:3]}
-    rows, seen = [], {}
-    for pid, i in sorted(ident.items(), key=lambda kv: -totals["DamageDone"].get(kv[0], 0)):
+    active = {}
+    for dt in ("DamageDone", "Healing"):
+        for e in t[dt]["entries"]:
+            active[e["id"]] = max(active.get(e["id"], 0), e.get("activeTime", 0))
+    listed = {dt: {e["id"]: e.get("abilities") or [] for e in t[dt]["entries"]} for dt in ("DamageDone", "Healing")}
+    order = sorted(ident.items(), key=lambda kv: -totals["DamageDone"].get(kv[0], 0))
+    labels, seen = {}, {}
+    for pid, i in order:
         # a stored reference names no retail player: the label is the spec and its rank by damage done
         seen[i["spec"]] = seen.get(i["spec"], 0) + 1
-        row = dict(name=f'{i["spec"]} {seen[i["spec"]]}', spec=i["spec"], role=role_of(i["spec"]), item_level=i["ilvl"])
+        labels[pid] = f'{i["spec"]} {seen[i["spec"]]}'
+    stats = stats_of(d.get("details") or {})
+    received = buffs_of(d, labels)
+    rows = []
+    for pid, i in order:
+        row = dict(name=labels[pid], actor_id=pid, spec=i["spec"], role=role_of(i["spec"]), item_level=i["ilvl"],
+                   active_s=active.get(pid, 0) / 1000)
+        if pid in stats:
+            row["stats"] = stats[pid]
+        mine = casts.get(pid, {})
+        by_name = {}
+        for sid, n in mine.items():
+            nm = cooldowns.names.get(sid) or ability.get(sid)
+            by_name[nm] = by_name.get(nm, 0) + n
+        row["cast_counts"] = {str(sid): dict(name=cooldowns.names.get(sid) or ability.get(sid) or str(sid), n=n)
+                              for sid, n in sorted(mine.items())}
+        row["abilities"] = {}
+        for kind, dt in (("damage", "DamageDone"), ("healing", "Healing")):
+            row["abilities"][kind] = {}
+            for a in listed[dt].get(pid, []):
+                n = mine.get(a["guid"]) or by_name.get(a.get("name"), 0)
+                row["abilities"][kind][str(a["guid"])] = dict(name=a.get("name"), amount=a["total"], casts=n,
+                                                              per_cast=a["total"] / n if n else None)
+        row["buffs_received"] = received.get(pid, {})
         for k, dt in (("damage_done", "DamageDone"), ("healing_done", "Healing"), ("damage_taken", "DamageTaken")):
             row[k] = dict(amount=totals[dt].get(pid, 0), per_s=totals[dt].get(pid, 0) / dur)
         row["cooldown_casts"] = {str(sid): dict(name=cooldowns.names.get(sid) or ability.get(sid) or str(sid), n=n,
@@ -366,10 +486,18 @@ def parse_stem(stem):
     raise Fail(f"{stem}: no known difficulty after the encounter id")
 
 
-def stage_file(code, fid, out, offline, cache, reserve):
+def stage_file(code, fid, out, offline, cache, reserve, doc):
+    """The .stage of the fight: its header names the .json and each bot is tagged with the label of its reference player
+    (`players[].name` of the .json, found by the report's actor id)."""
+    labels = Path(out).with_suffix(".labels.tmp")
+    labels.write_text(json.dumps({str(p["actor_id"]): p["name"] for p in doc["players"] if "actor_id" in p}))
     cmd = [str(STAGE_LIBRARY), "from-report", code, "--fight", str(fid), "--out", str(out), "--cache", str(cache),
-           "--reserve", str(reserve)] + (["--offline"] if offline else [])
-    p = subprocess.run(cmd, capture_output=True, text=True)
+           "--reserve", str(reserve), "--reference", Path(out).with_suffix(".json").name, "--labels", str(labels)] + \
+          (["--offline"] if offline else [])
+    try:
+        p = subprocess.run(cmd, capture_output=True, text=True)
+    finally:
+        labels.unlink(missing_ok=True)
     if p.returncode:
         raise (BudgetExhausted if "points are spent" in p.stderr else Fail)(
             f"stage-library from-report {code} --fight {fid} failed: {p.stderr.strip().splitlines()[-1] if p.stderr.strip() else p.returncode}")
@@ -416,22 +544,31 @@ def cli():
 @click.option("--slug", help="the file-name slug (default: the stored file's, else the encounter's name)")
 @click.option("--no-stage", is_flag=True, help="skip the .stage file")
 @click.option("--offline", is_flag=True, help="read only the cache")
+@click.option("--replace", is_flag=True, help="replace the stored reference of this encounter and difficulty (refused without it)")
 @common_options
-def fetch(encounter, difficulty, size, slug, no_stage, offline, cache, legacy_cache, reserve):
-    """Pick the reference kill of ENCOUNTER and write its .json, .txt and .stage."""
+def fetch(encounter, difficulty, size, slug, no_stage, offline, replace, cache, legacy_cache, reserve):
+    """Pick the reference kill of ENCOUNTER and write its .json, .txt and .stage.
+
+    A stored reference of the same encounter and difficulty is never replaced silently: fetch refuses unless --replace
+    is given (`rebuild --online` re-downloads the stored report and fight instead)."""
     wdiff, _, default_size = DIFFICULTIES[difficulty]
     size = size or default_size
+    stored = existing(encounter, difficulty)
+    if stored and not replace:
+        raise Fail(f"{stored[0].name} is stored for encounter {encounter} at {difficulty}; --replace picks a new "
+                   "kill and overwrites it, `wcl-ref rebuild --online` re-downloads the stored one")
     w = make_client(cache, legacy_cache, reserve, offline)
     try:
         code, fid = pick(w, encounter, wdiff, size)
         name = w.ask(*q_name(encounter))["worldData"]["encounter"]["name"]
         old = existing(encounter, difficulty)
         stem = old[0].with_suffix("") if old else REF_DIR / f"{encounter}-{token(difficulty)}-{slug or slugify(name)}"
-        write(stem, *build(encounter, difficulty, size, name, code, fid, fetch_fight(w, code, fid), Cooldowns()))
+        text, doc = build(encounter, difficulty, size, name, code, fid, fetch_fight(w, code, fid), Cooldowns())
+        write(stem, text, doc)
         print(f"{stem.relative_to(ROOT)}.json, .txt  ({code}#{fid}; {w.live} live queries, {w.cached} cached, "
               f"{w.imported} re-keyed from the earlier cache)")
         if not no_stage:
-            stage_file(code, fid, stem.with_suffix(".stage"), offline, w.cache, reserve)
+            stage_file(code, fid, stem.with_suffix(".stage"), offline, w.cache, reserve, doc)
             print(f"{stem.relative_to(ROOT)}.stage")
     except BudgetExhausted as e:
         raise Fail(f"{e}; the files written so far stay")
@@ -439,14 +576,19 @@ def fetch(encounter, difficulty, size, slug, no_stage, offline, cache, legacy_ca
 
 @cli.command()
 @click.option("--stage", is_flag=True, help="also rewrite each .stage from the stage-library cache")
+@click.option("--online", is_flag=True, help="query the responses the cache lacks (the stored report and fight, never a new kill)")
 @common_options
-def rebuild(stage, cache, legacy_cache, reserve):
-    """Rewrite every stored reference from the response cache alone (no query; exit 1 when a response is missing)."""
+def rebuild(stage, online, cache, legacy_cache, reserve):
+    """Rewrite every stored reference from its stored report and fight.
+
+    Without --online the response cache alone answers (no query; exit 2 when a response is missing); --online queries
+    what the cache lacks and prints the points spent."""
     files = sorted(REF_DIR.glob("*.json"))
     if not files:
         raise Fail(f"no reference in {REF_DIR}")
-    w = make_client(cache, legacy_cache, reserve, True)
+    w = make_client(cache, legacy_cache, reserve, not online)
     cooldowns = Cooldowns()
+    before = w.rate()
     missing = []
     for f in files:
         enc, difficulty = parse_stem(f.stem)
@@ -454,13 +596,19 @@ def rebuild(stage, cache, legacy_cache, reserve):
         try:
             d = fetch_fight(w, old["report"], old["fight"])
             name = old.get("encounter_name")
-            write(f.with_suffix(""), *build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns))
+            text, doc = build(enc, difficulty, old["size"], name, old["report"], old["fight"], d, cooldowns)
+            write(f.with_suffix(""), text, doc)
             if stage:
-                stage_file(old["report"], old["fight"], f.with_suffix(".stage"), True, w.cache, reserve)
+                stage_file(old["report"], old["fight"], f.with_suffix(".stage"), not online, w.cache, reserve, doc)
             print(f"{f.stem}.json, .txt" + (", .stage" if stage else ""))
         except Fail as e:
             print(f"wcl-ref: {f.stem}: {e}", file=sys.stderr)
             missing.append(f.stem)
+    if before:
+        after = w.rate()
+        print(f"points spent: {after['pointsSpentThisHour'] - before['pointsSpentThisHour']:.2f} "
+              f"({before['pointsSpentThisHour']} -> {after['pointsSpentThisHour']} of {after['limitPerHour']} this hour; "
+              f"{w.live} live queries, {w.cached} cached)")
     if missing:
         raise Fail("not rebuilt (responses missing from the cache): " + ", ".join(missing))
 

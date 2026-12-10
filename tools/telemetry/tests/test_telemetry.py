@@ -803,7 +803,7 @@ def test_stored_references_keep_the_fields_the_report_reads():
     for f in sorted((Path(__file__).resolve().parents[3] / "docs" / "reference").glob("wcl/*.json")):
         for p in json.loads(f.read_text()).get("players", []):
             assert {"name", "spec", "role", "item_level", "damage_done", "healing_done", "damage_taken",
-                    "cooldown_casts"} <= set(p), f
+                    "cooldown_casts", "abilities", "stats", "buffs_received", "active_s", "actor_id"} <= set(p), f
             assert p["role"] in ("tank", "healer", "dps")
 
 
@@ -872,3 +872,141 @@ def test_cooldown_rule(tel, tmp_path, monkeypatch):
         raise AssertionError("DB2 read")
     monkeypatch.setattr(tel, "open_db2", fail)
     assert tel.SpellCooldowns().ms(10) == 120000      # answered from the cache file
+
+
+# ---------------------------------------------------------------- --ref --players: each bot against its own reference player
+
+def pair_ref(tmp_path, ref_env):
+    env, _ = ref_env
+    ability = lambda name, amount, casts: dict(name=name, amount=amount, casts=casts, per_cast=amount / casts if casts else None)
+    player = dict(
+        name="Shaman-Enhancement 1", actor_id=7, spec="Shaman-Enhancement", role="dps", item_level=320.0, active_s=95.0,
+        stats=dict(primary="Agility", primary_value=2000, crit=700, haste=600, mastery=500, versatility=100, stamina=1),
+        damage_done=dict(amount=1_700_000, per_s=17_000.0), healing_done=dict(amount=0, per_s=0.0),
+        damage_taken=dict(amount=0, per_s=0.0),
+        abilities=dict(damage={"100": ability("Stormstrike", 1_600_000, 20), "17": ability("Lightning Bolt", 100_000, 10)},
+                       healing={}),
+        cooldown_casts={"2825": dict(name="Bloodlust", n=3, cooldown_s=300.0),
+                        "47788": dict(name="Guardian Spirit", n=1, cooldown_s=180.0)},
+        buffs_received={"10060": dict(name="Power Infusion", n=2, uptime_s=30.0, uptime_pct=15.0,
+                                      sources={"Priest-Discipline 1": 2})})
+    ref = tmp_path / "3470-pairs.json"
+    ref.write_text(json.dumps(dict(REF_DOC, table_duration_s=200.0, players=[player])))
+    stage = tmp_path / "x.stage"
+    stage.write_text("# reference: 3470-pairs.json\n# reference-player: Shaman-Enhancement 1\nbot Botty Orc Male Shaman Enhancement 90\n"
+                     "# reference-player: Priest-Holy 1\nbot Hume Human Male Priest Holy 90\n")
+    return env, ref, stage
+
+
+def pair_db(ref_db, tmp_path):
+    """The ref_db file with Stormstrike (spell 100) cast 20 times by Botty, so its amount per cast is 50000."""
+    path = tmp_path / "pair.sqlite"
+    path.write_bytes(Path(ref_db).read_bytes())
+    con = sqlite3.connect(path)
+    con.execute("INSERT INTO encounter_spell VALUES (1, 1, 0, 100, 'cast', 0, 0, 0, 0, 20, 0, 0)")
+    con.commit()
+    con.close()
+    return str(path)
+
+
+def test_players_pair_by_stage_label(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    db = pair_db(ref_db, tmp_path)
+    r = json.loads(erun(db, env, "encounter", "1", "--json", "--ref", str(ref), "--players", "--stage", str(stage)).stdout)["ref"]
+    pp = r["pairs"]
+    # Hume is no bot (is_bot 0): one pair, found by the label in the stage file, not by the name
+    assert [p["bot"] for p in pp["pairs"]] == ["Botty"] and pp["unpaired"] == []
+    p = pp["pairs"][0]
+    assert (p["label"], p["ilvl"], p["ref_ilvl"], p["active_s"], p["ref_active_s"]) == ("Shaman-Enhancement 1", 300.5, 320.0, 80.0, 95.0)
+    assert (p["dps"], p["ref_dps"]) == (10.0, 17.0) and p["ref_stats"]["primary"] == "Agility" and p["stats"] is None
+    ab = {(a["ability"], a["kind"]): a for a in p["abilities"]}
+    ss = ab[("Stormstrike", "damage")]
+    # 1000000 over 20 casts = 50000 per cast against 80000: casts within 20 %, amount per cast off by 37.5 %
+    assert (ss["casts"], ss["ref_casts"], ss["per_cast"], ss["ref_per_cast"], ss["flag"]) == (20, 20, 50000, 80000, "per-cast low")
+    assert ab[("Lightning Bolt", "damage")]["flag"] == ""            # 9 casts against 10, no damage row of its own
+    assert [a["ability"] for a in p["abilities"]][:2] == ["Stormstrike", "Lightning Bolt"]   # the reference's share first
+    cd = {c["ability"]: c for c in p["cooldowns"]}
+    assert (cd["Bloodlust"]["n"], cd["Bloodlust"]["ref_n"], cd["Bloodlust"]["flag"]) == (2, 3, "")
+    assert (cd["Guardian Spirit"]["n"], cd["Guardian Spirit"]["ref_n"], cd["Guardian Spirit"]["flag"]) == (0, 1, "missing")
+    assert [(b["buff"], b["ours_raid_casts"], b["flag"]) for b in p["buffs"]] == [("Power Infusion", 0, "missing")]
+    # the gaps: the missing buff and cooldown first (larger reference count first), then the per-cast gap
+    assert [(g["rank"], g["kind"], g["ability"]) for g in pp["gaps"]] == [
+        (1, "buff", "Power Infusion"), (2, "cooldown", "Guardian Spirit"), (3, "per-cast", "Stormstrike")]
+    assert abs(pp["gaps"][2]["impact_ks"] - 30000 * 20 / 100 / 1000) < 1e-9
+    assert "no `.bots stats` data" in pp["stats_note"]
+    out = erun(db, env, "encounter", "1", "--ref", str(ref), "--players", "--stage", str(stage)).stdout
+    assert "Botty  Shaman-Enhancement  against Shaman-Enhancement 1" in out and "Guardian Spirit 0/1 MISSING" in out
+    assert "Biggest mechanical gaps over the raid: 3" in out
+
+
+def test_players_find_the_stage_file_in_the_slice(ref_db, ref_env, tmp_path):
+    env, ref, stage = pair_ref(tmp_path, ref_env)
+    stack = tmp_path / "stacks" / "active" / "s1"
+    (stack / "logs" / "worldserver").mkdir(parents=True)
+    (stack / "stage").mkdir()
+    db = stack / "logs" / "worldserver" / "bots-events.sqlite"
+    db.write_bytes(Path(pair_db(ref_db, tmp_path)).read_bytes())
+    (stack / "stage" / "mine.stage").write_text(stage.read_text())
+    (stack / "stage" / "other.stage").write_text("# reference: 9999-other.json\n# reference-player: Priest-Holy 1\nbot Hume Orc\n")
+    got = json.loads(erun(str(db), env, "encounter", "1", "--json", "--ref", str(ref), "--players").stdout)["ref"]["pairs"]
+    assert got["stage_files"] == [str(stack / "stage" / "mine.stage")] and len(got["pairs"]) == 1
+    (stack / "stage" / "mine.stage").write_text("bot Botty Orc\n")                    # no header, no labels
+    assert "no stage file with `# reference: 3470-pairs.json`" in erun(str(db), env, "encounter", "1", "--ref", str(ref),
+                                                                      "--players", rc=2).stderr
+
+
+def test_players_need_ref(ref_db, ref_env):
+    env, _ = ref_env
+    assert "--players and --stage need --ref" in erun(ref_db, env, "encounter", "1", "--players", rc=2).stderr
+
+
+def test_ability_flag_rules(tel):
+    f = tel.ability_flag
+    assert f(10, 10, 100, 200, 50) == "per-cast low" and f(10, 11, 300, 200, 50) == "per-cast high"
+    assert f(10, 10, 110, 100, 50) == ""                      # within 25 % per cast
+    assert f(10, 12, 100, 120, 50) == ""                      # 10 against 12 casts is within 20 %, the same amount per cast
+    assert f(2, 10, 100, 500, 50) == "casts low" and f(20, 10, 100, 500, 50) == "casts high"
+    assert f(0, 0, 0, 500, 50) == "missing" and f(0, 0, 0, 500, 0.5) == ""    # under 1 % of the reference's amount: not judged
+
+
+def test_read_stage_labels(tel, tmp_path):
+    f = tmp_path / "a.stage"
+    f.write_text("# header\n# reference: 3470-x.json\n# reference-player: A-B 2\nbot Aa,Bb Human\n  talents X\nbot Cc Orc\n")
+    assert tel.read_stage_labels(f) == ("3470-x.json", {"aa": "A-B 2", "bb": "A-B 2"})
+
+
+# ---------------------------------------------------------------- encounters --ref
+
+def test_encounters_ref_band_and_fail_line(ref_db, ref_env, tmp_path):
+    env, _ = ref_env
+    ref = tmp_path / "r.json"
+    ref.write_text(json.dumps(REF_DOC))            # 200 s: the band is 200 - 250 s
+    out = erun(ref_db, env, "encounters", "--ref", str(ref), "--last", "2").stdout
+    rows = json.loads(erun(ref_db, env, "encounters", "--ref", str(ref), "--last", "2", "--json").stdout)
+    assert [r["band"] for r in rows["pulls"]] == ["too fast", "in band", "too slow", "wipe"]
+    assert rows["pulls"][3]["verdict"].startswith("not a kill (wipe)")
+    assert rows["summary"]["kills_in_band"] == 1 and rows["summary"]["wipes"] == 1 and rows["summary"]["passed"] is False
+    assert "1 kills in band, 1 wipes, fail (pass = the last 2 pulls are kills in band with no wipe)" in out
+    assert out.splitlines()[0].split()[-1] == "band"
+
+
+def test_encounters_ref_pass(ref_db, ref_env, tmp_path):
+    env, _ = ref_env
+    db = tmp_path / "kills.sqlite"
+    db.write_bytes(Path(ref_db).read_bytes())
+    con = sqlite3.connect(db)
+    con.execute("DELETE FROM encounter WHERE id = 4")
+    con.commit()
+    con.close()
+    ref = tmp_path / "r.json"
+    ref.write_text(json.dumps(dict(REF_DOC, duration_s=220.0)))     # band 220 - 275 s: kills of 250 s and 260 s are in it
+    for last, passed in (("2", True), ("3", False)):
+        got = json.loads(erun(str(db), env, "encounters", "--ref", str(ref), "--last", last, "--json").stdout)["summary"]
+        assert got["passed"] is passed and got["wipes"] == 0 and got["kills_in_band"] == 2
+    assert "2 kills in band, 0 wipes, pass" in erun(str(db), env, "encounters", "--ref", str(ref), "--last", "2").stdout
+
+
+def test_encounters_without_ref_is_unchanged(ref_db, ref_env):
+    env, _ = ref_env
+    rows = json.loads(erun(ref_db, env, "encounters", "--json").stdout)
+    assert isinstance(rows, list) and "band" not in rows[0]

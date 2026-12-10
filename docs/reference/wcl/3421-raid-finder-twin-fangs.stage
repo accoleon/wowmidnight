@@ -1,4 +1,5 @@
 # stage-library from-report: report 9YMvchz32nfwg7qX, fight 6
+# reference: 3421-raid-finder-twin-fangs.json
 # encounter: The Twin Fangs (3421), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Vlamae       DeathKnight  Blood          330
@@ -28,6 +29,7 @@
 #   Nelkelth     Warrior      Arms           315
 # bot names are generated; no player name is in this file
 
+# reference-player: DeathKnight-Blood 1
 bot Vlamae Dwarf Female DeathKnight Blood 90
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwYWGzMmxMzMMbzMz0MLmZMmxAAAAAmZmZmZmZYGjBAjZmZGAAADMwMW0YZDw2A2AMjZAAAzMwwA
   gear
@@ -47,6 +49,7 @@ bot Vlamae Dwarf Female DeathKnight Blood 90
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=6241
 
+# reference-player: Paladin-Protection 1
 bot Motreidias Dwarf Male Paladin Protection 90
   talents CIEAAAAAAAAAAAAAAAAAAAAAAsZYWGzYmZmZW2GjZZWmlZMAADAAAAAASzMbzMmZYMbtBgBAmBbDAAAAmZW2WaZmxilFmBAMzCGAMzAgZGwYB
   gear
@@ -67,6 +70,7 @@ bot Motreidias Dwarf Male Paladin Protection 90
     main_hand=,id=251195,bonus_id=13440/6652/12701/12854,enchant_id=7983
     off_hand=,id=159664,bonus_id=13440/6652/12699/12846
 
+# reference-player: Shaman-Restoration 1
 bot Glelbrardoun Dwarf Male Shaman Restoration 90
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssNzMDjZmZmBjFYDmxmGbDgZgNzghZbMGNbLzMbmZmFWMmZegBzyMAAAYmZwMDAMYG
   gear
@@ -88,6 +92,7 @@ bot Glelbrardoun Dwarf Male Shaman Restoration 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268196,bonus_id=42/13335/12854
 
+# reference-player: Paladin-Holy 1
 bot Kiakik Human Female Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAAD2mZGmZWmZsAzMsM2mZWMaihxMzwY2yAwAwGYjtZmZWmtZmZrBAAAYhNMYzMYGDMAAmZYGjhB
   gear
@@ -109,6 +114,7 @@ bot Kiakik Human Female Paladin Holy 90
     main_hand=,id=273780,bonus_id=13440/6652/12701/12846,enchant_id=8039
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
 
+# reference-player: Shaman-Restoration 2
 bot Fumeil Dwarf Female Shaman Restoration 90
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssMjZYMzMzMYsAbwMW0YbAMDsZGmhZbMmpZbZmZzMmF2MPwMjZYWGAAAYmZwMDAMYG
   gear
@@ -130,6 +136,7 @@ bot Fumeil Dwarf Female Shaman Restoration 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8039
     off_hand=,id=268196,bonus_id=6652/13334/12854
 
+# reference-player: Priest-Holy 1
 bot Sugliabak Human Male Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZWGzMmZMMDzsMzYGAAAAzYWmBzMzwMMDgZqBwMLYIMmlBYMwiZmZBgZMGjhZGgZmZgB
   gear
@@ -151,6 +158,7 @@ bot Sugliabak Human Male Priest Holy 90
     main_hand=,id=271092,bonus_id=43/13334/12854,enchant_id=8039
     off_hand=,id=193766,bonus_id=13440/41/12699/12854
 
+# reference-player: Priest-Discipline 1
 bot Vlazouzan NightElf Female Priest Discipline 90
   talents CAQAAAAAAAAAAAAAAAAAAAAAAADsMDWmZMmBmZbmtZmZmxMDAAAAAAAAAgxYZGMzMjNjZGsZamYAmZBDhxsMAjBLAAwYmZGDmBYmZAmB
   gear
@@ -171,6 +179,7 @@ bot Vlazouzan NightElf Female Priest Discipline 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=7981
     off_hand=,id=268197,bonus_id=6652/13335/12854
 
+# reference-player: Hunter-BeastMastery 2
 bot Kobrorr NightElf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsMzwMzMjZGMzYmhZGzMzYbmZYMDLjpZAAAAAAAAgZMGwMbAYWAbDAA
   gear
@@ -190,6 +199,7 @@ bot Kobrorr NightElf Male Hunter BeastMastery 90
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268200,bonus_id=6652/13335/12854,enchant_id=8689
 
+# reference-player: Hunter-BeastMastery 3
 bot Glarlalaek Dwarf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGmZmlZGzMzMjZGMzYmhZGzYmFzMjZMDGTzAAAAAAAAgxMzAMzGsBzCYbAYA
   gear
@@ -209,6 +219,7 @@ bot Glarlalaek Dwarf Male Hunter BeastMastery 90
     trinket2=,id=250214,bonus_id=13440/6652/12699/12854
     main_hand=,id=268477,bonus_id=12214/12497/13751/14004/12715/11137/13836,enchant_id=8689
 
+# reference-player: Shaman-Elemental 1
 bot Vlelvaemorth Draenei Female Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmtZmZMz2ipFmZMWmxMjxsMLzMLDjZmFAgBAmZMMMA
   gear
@@ -229,6 +240,7 @@ bot Vlelvaemorth Draenei Female Shaman Elemental 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=251150,bonus_id=13440/6652/12699/12854
 
+# reference-player: Druid-Balance 1
 bot Shidarlu Worgen Male Druid Balance 90
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNMmZgHwswMzMLMYMLzsMzCzM2YZmlxMjxGGGgx22MDGz2AYCAAAwiZmZmBbGzYMAAMzglBA
   gear
@@ -249,6 +261,7 @@ bot Shidarlu Worgen Male Druid Balance 90
     trinket2=,id=273796,bonus_id=13440/6652/12699/12854
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/13771/8960/8793/13836,enchant_id=8039
 
+# reference-player: Mage-Arcane 1
 bot Lakes Gnome Male Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2gZmhNLzYmlZMmZmZG2YmZmZGAgBAAYAmZAGAMMzM
   gear
@@ -268,6 +281,7 @@ bot Lakes Gnome Male Mage Arcane 90
     trinket2=,id=250215,bonus_id=13440/6652/12699/12846
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/13771/8960/8792/13836,enchant_id=8689
 
+# reference-player: Priest-Shadow 1
 bot Zortrelm Human Female Priest Shadow 90
   talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDDAAAAAAAAAAAAmZxMmZbmxMzyMGDz2MzYmZGbIzYxMNAzAMzmZY2MAkxYBAzMgxMzMmNmZbZAmBDA
   gear
@@ -287,6 +301,7 @@ bot Zortrelm Human Female Priest Shadow 90
     trinket2=,id=270167,bonus_id=6652/13334/12854
     main_hand=,id=251123,bonus_id=13440/6652/12701/12854,enchant_id=8689
 
+# reference-player: Paladin-Retribution 2
 bot Zeshei Draenei Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
@@ -307,6 +322,7 @@ bot Zeshei Draenei Female Paladin Retribution 90
     trinket2=,id=250228,bonus_id=6652/12854
     main_hand=,id=260188,bonus_id=12785/6652/11215
 
+# reference-player: Hunter-Marksmanship 2
 bot Sesal Dwarf Female Hunter Marksmanship 90
   talents C4PAAAAAAAAAAAAAAAAAAAAAAwCMwMGNWGAzgNAAAAAAAAwMmZmxmxMzYGWGTzYwsstNjZmZmZmZhZ2GmBAAwMGzAYGLgBYjZ2mxA
   gear
@@ -327,6 +343,7 @@ bot Sesal Dwarf Female Hunter Marksmanship 90
     trinket2=,id=251792,bonus_id=6652/12842
     main_hand=,id=272278,bonus_id=6652/12846,enchant_id=8689
 
+# reference-player: Mage-Frost 1
 bot Gloutia Human Male Mage Frost 90
   talents CAEAAAAAAAAAAAAAAAAAAAAAAMmFjlZGzyYmZiZGzMzMzMbmZmxMmBAAAmZmZZZmpNAAYDAAAsBw22YmZGMLYMzYBAAgZWAmBGwMYYA
   gear
@@ -347,6 +364,7 @@ bot Gloutia Human Male Mage Frost 90
     trinket2=,id=274493,bonus_id=42/12846
     main_hand=,id=251935,bonus_id=6652/12846,enchant_id=7981
 
+# reference-player: DeathKnight-Frost 2
 bot Thihadrorx Dwarf Male DeathKnight Frost 90
   talents CsPAAAAAAAAAAAAAAAAAAAAAAMAmZMjZGDz2MzMzMLmZkZMzYYmxgZmZmZmZmZAAAAAAAAAYMbDMgFwywEYsgZGzMDMAMMzAMgB
   gear
@@ -368,6 +386,7 @@ bot Thihadrorx Dwarf Male DeathKnight Frost 90
     main_hand=,id=158373,bonus_id=13440/6652/12701/12854,enchant_id=3368
     off_hand=,id=268202,bonus_id=40/13334/13847/12846,enchant_id=3847
 
+# reference-player: Paladin-Retribution 1
 bot Shozuhors Dwarf Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmx2Y2GmZbGjxYYGLsBgZZ2mZmtGAAAYBwAgxMbAzYmZDYmZYMjBD
   gear
@@ -387,6 +406,7 @@ bot Shozuhors Dwarf Female Paladin Retribution 90
     trinket2=,id=250259,bonus_id=13440/41/12699/12846
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Hunter-BeastMastery 1
 bot Krechaer NightElf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGmZmlZGzMzMjZGMzYmhZGzMzYbmZMjZwQzAAAAAAAAgZGDgZ2AGmFw2AwA
   gear
@@ -407,6 +427,7 @@ bot Krechaer NightElf Male Hunter BeastMastery 90
     trinket2=,id=270173,bonus_id=6652/13334/12854/13696
     main_hand=,id=268207,bonus_id=41/13334/13708/12854,enchant_id=8689
 
+# reference-player: Rogue-Assassination 1
 bot Huchen NightElf Male Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsYwAAAAAAzygtZAAAAAAZbmZmZmZMWmZmZbmlZmZmHYMzYMMzYMAGYBmxoxsBYbAbGAMzMGD
   gear
@@ -427,6 +448,7 @@ bot Huchen NightElf Male Rogue Assassination 90
     main_hand=,id=271093,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8790/13836,enchant_id=8689
 
+# reference-player: Warrior-Fury 1
 bot Naso Human Female Warrior Fury 90
   talents CgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgGDjxMz2yMzMzMzMmZmZmZMzyMGzMmNzMzAAAxYZbgFwAmhJwMsBMzwAAAMzwYWGYwYA
   gear
@@ -448,6 +470,7 @@ bot Naso Human Female Warrior Fury 90
     main_hand=,id=268198,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237846,bonus_id=12214/12497/13751/14004/13771/8960/8793/13836,enchant_id=8689
 
+# reference-player: Hunter-Marksmanship 1
 bot Flelfiakrart NightElf Male Hunter Marksmanship 90
   talents C4PAAAAAAAAAAAAAAAAAAAAAAwGMwMGNWGAzgNAAAAAAAAwMmZmx2MmZGzw2YaGDmltlZmZmZmZmZhZWGmBAAwDMGDAzYDMAbMz2MG
   gear
@@ -467,6 +490,7 @@ bot Flelfiakrart NightElf Male Hunter Marksmanship 90
     trinket2=,id=144160,bonus_id=6652/12817/7756
     main_hand=,id=268200,bonus_id=6652/13333/12836
 
+# reference-player: DeathKnight-Frost 1
 bot Flaveim Dwarf Male DeathKnight Frost 90
   talents CsPAAAAAAAAAAAAAAAAAAAAAAMAzMMjZAz2MzMzMLzMjmZMGDzMGMzMzMzMzMDAAAAAAAAAjZbgBsAWGmAjFMzYmZgBghZGAzgB
   gear
@@ -488,6 +512,7 @@ bot Flaveim Dwarf Male DeathKnight Frost 90
     main_hand=,id=268209,bonus_id=6652/13335/13848,enchant_id=3368
     off_hand=,id=268202,bonus_id=6652/13334/13847/12846,enchant_id=3847
 
+# reference-player: Warrior-Arms 1
 bot Gaedrachar Human Female Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2AbgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
@@ -508,6 +533,7 @@ bot Gaedrachar Human Female Warrior Arms 90
     trinket2=,id=265657,bonus_id=6652/12846
     main_hand=,id=237848,bonus_id=12214/12497/13751/14004/12693/8960/8793/13836,enchant_id=8689
 
+# reference-player: Warrior-Arms 2
 bot Nelkelth Dwarf Male Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzMzMDAAAghpBzMzYZZmZmZYGjBAAAAwMLzMgsAsYGDbwAzwGNmhFwMwYMYmlBzMAgZG+AA
   gear

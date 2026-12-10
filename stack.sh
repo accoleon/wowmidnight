@@ -12,7 +12,7 @@
 #   ./stack.sh new  <name> [options]       worktree + branch + stack, up and ready
 #          options: --bots N --max M --branch B --from REV --clone-data --with-bnetserver
 #                   --no-wait --no-start --launch --reuse --fresh --no-sweep --allow-build-mismatch
-#                   --stage FILE
+#                   --stage FILE [--suffix X]
 #                   --bots N          the pool size (default 2): sets Bot.AutoLogin.Min, and
 #                                     Bot.AutoLogin.Max too unless --max overrides it. It sets a
 #                                     COUNT, not a choice: the pool keeps the first min(Max, enabled
@@ -67,16 +67,23 @@
 #                                          tools/observe/observe <name> logs --what <what>
 #   ./stack.sh console <name> [ "<line>" ] attach the worldserver pty console; with a line it goes
 #                                          through tools/observe/observe <name> console instead
-#   ./stack.sh stage <name> <file> [--timeout S]
-#                                          run a stage file (`.bots` lines) on the slice: copy it to
+#   ./stack.sh stage <name> <file> [--timeout S] [--suffix X]
+#                                          run a stage file (`.bots` lines) on the slice: `stage-library
+#                                          check` runs first and a line it cannot parse or resolve (kinds
+#                                          parse, unknown-id) stops the call with exit 2; --suffix X
+#                                          appends X to every bot name (a name is cut to keep the game's
+#                                          12 characters) and stages <stem>-X.stage, so a fresh roster
+#                                          needs no rename script. The file is copied to
 #                                          stacks/active/<name>/stage/ (/stage in the container), send
 #                                          `bots stage <file>` through observe console, wait (default
 #                                          600 s) for the Bots.log "Stage '<file>' done" line, print it
 #                                          and every logs/worldserver/stage/<file>.out line that is
 #                                          not ok/exists. Exit 0 only with 0 failed/refused/timed out;
-#                                          1 otherwise; 2 on a usage error. `new ... --stage <file>`
-#                                          sets Bot.Stage.File so the first boot runs it, waits for the
-#                                          done line and prints the time from `new` to staged.
+#                                          1 otherwise; 2 on a usage error. `new ... --stage <file>
+#                                          [--suffix X]` checks the file the same way, sets
+#                                          Bot.Stage.File so the first boot runs it, waits for the done
+#                                          line, prints the time from `new` to staged and exits 1 when
+#                                          a line failed, was refused or timed out.
 #   ./stack.sh exec  <name> <cmd...>      docker exec inside the worldserver (a tty only when the
 #                                          caller has one; otherwise tools/observe/observe exec)
 #   ./stack.sh db    <name> "<sql>"        mysql query against the stack's DB
@@ -656,7 +663,7 @@ cmd_new() {
     # \"wow-HubFinish\"") at `up`, i.e. after the worktree and the DB clone exist - a slice agent that
     # capitalised its stack name burned a cycle on that (2026-10-03).  Fail here, with the fix.
     case "$name" in *[A-Z]*) printf 'stack name must be lowercase (docker compose project names): use "%s"\n' "${name,,}" >&2; exit 1 ;; esac
-    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--stage FILE]"
+    [ -n "$name" ] || die "usage: stack.sh new <name> [--bots N] [--max M] [--branch B] [--from REV] [--clone-data] [--with-bnetserver] [--with-client] [--no-wait] [--no-start] [--launch] [--reuse|--fresh] [--no-sweep] [--allow-build-mismatch] [--stage FILE [--suffix X]]"
     case "$name" in wowmidnight|wow-*) die "pick a slice name that is not the main stack ('$name')";; esac
     # A flag is not a name. Without this, `stack.sh new --help` (a usage probe) creates a slice
     # literally named '--help' and boots a worldserver and a db for it - one did on 2026-09-30.
@@ -664,7 +671,7 @@ cmd_new() {
     case "$name" in -*) die "a slice name cannot start with '-' ('$name') - for usage run './stack.sh help'";; esac
 
     local bots=2 max="" branch="slice/$name" from="" clone_data=0 with_bnet=0 with_client=0 no_wait=0 launch=0
-    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0 stage_file="" new_t0
+    local fresh=0 do_sweep=1 no_start=0 allow_mismatch=0 stage_file="" stage_suffix="" new_t0
     new_t0="$(date +%s)"
     while [ $# -gt 0 ]; do
         case "$1" in
@@ -683,12 +690,16 @@ cmd_new() {
             --fresh)           fresh=1 ;;
             --no-sweep)        do_sweep=0 ;;
             --stage)           stage_file="${2:?--stage needs a file}"; shift ;;
+            --suffix)          stage_suffix="${2:?--suffix needs letters}"; shift ;;
             *) die "unknown option for new: $1" ;;
         esac; shift
     done
+    [ -z "$stage_suffix" ] || [ -n "$stage_file" ] || die "--suffix needs --stage FILE"
     if [ -n "$stage_file" ]; then
         # Checked before anything is created: a bad file must not leave a half-built slice behind.
         stage_file="$(stage_check_file "$stage_file")" || exit 2
+        stage_gate "$stage_file" || exit 2
+        [ -z "$stage_suffix" ] || stage_suffix_ok "$stage_suffix" || exit 2
     fi
     # `--launch` is the second half of `--with-client`: without a client container there is nothing
     # to launch, and only the slice's own client has the .env/namespace a launch drives. Die here,
@@ -824,7 +835,8 @@ cmd_new() {
     mkdir -p "$dir/stage"
     sync_stage_library "$name"
     if [ -n "$stage_file" ]; then
-        cp -f "$stage_file" "$dir/stage/$(basename "$stage_file")"
+        [ -z "$stage_suffix" ] || stage_file="$(stage_suffixed "$stage_file" "$stage_suffix" "$dir/stage")" || die "--suffix $stage_suffix failed"
+        [ "$stage_file" -ef "$dir/stage/$(basename "$stage_file")" ] || cp -f "$stage_file" "$dir/stage/$(basename "$stage_file")"
         if grep -qE '^Bot\.Stage\.File *=' "$dir/configs/bots.d/bots.conf"; then
             sed -i -E "s|^Bot\.Stage\.File *=.*|Bot.Stage.File = \"$(basename "$stage_file")\"|" "$dir/configs/bots.d/bots.conf"
         else
@@ -1007,7 +1019,7 @@ EOF
             stage_report "$name" "$sb" "$wrc" "$wout" || stage_rc=$?
             info "staged in $(( $(date +%s) - new_t0 )) s from the start of new"
             [ "$stage_rc" = 2 ] && die "stage '$(basename "$stage_file")' did not finish (see above)"
-            [ "$stage_rc" = 0 ] || info "warning: the stage run had failed/refused/timed-out lines (listed above)"
+            [ "$stage_rc" = 0 ] || die "the stage run had failed/refused/timed-out lines (listed above); the slice '$name' stays up"
         fi
     fi
 
@@ -1452,12 +1464,36 @@ stage_report() {
     [ "${f:-0}" = 0 ] && [ "${r:-0}" = 0 ] && [ "${t:-0}" = 0 ]
 }
 
+# stage_gate <file> - `stage-library check` of the file; rc 1 (with its findings) when a line fails to parse or
+# names an id the DB2 files lack. The other kinds are plausibility findings of a logged loadout and do not stop.
+stage_gate() {
+    "$ROOT/tools/stage-library/stage-library" check --fail-on parse,unknown-id "$1" >&2 || {
+        printf 'error: stage-library check refuses %s (the lines above)\n' "$1" >&2; return 1; }
+}
+
+# stage_suffix_ok <suffix> - rc 1 unless the suffix is letters only (a character name has no digits).
+stage_suffix_ok() {
+    case "$1" in ''|*[!A-Za-z]*) printf 'error: --suffix %s: letters only\n' "$1" >&2; return 1 ;; esac
+}
+
+# stage_suffixed <file> <suffix> <dir> - write <dir>/<stem>-<suffix>.stage, the file with the suffix appended to every
+# bot name, and print its path.
+stage_suffixed() {
+    local f="$1" suf="$2" dir="$3" base out
+    base="$(basename "$f")"
+    out="$dir/${base%.stage}-$suf.stage"
+    mkdir -p "$dir"
+    "$ROOT/tools/stage-library/stage-library" suffix "$f" "$suf" --out "$out" >&2 || return 1
+    printf '%s\n' "$out"
+}
+
 cmd_stage() {
-    local name="${1:-}" file="${2:-}" tmo=600
+    local name="${1:-}" file="${2:-}" tmo=600 suffix=""
     shift 2 2>/dev/null || true
-    local usage="usage: stack.sh stage <name> <file> [--timeout S]"
+    local usage="usage: stack.sh stage <name> <file> [--timeout S] [--suffix X]"
     while [ $# -gt 0 ]; do
         case "$1" in
+            --suffix) suffix="${2:-}"; stage_suffix_ok "$suffix" || exit 2; shift 2 2>/dev/null || { echo "error: --suffix needs letters ($usage)" >&2; exit 2; } ;;
             --timeout) tmo="${2:-}"; shift 2 2>/dev/null || { echo "error: --timeout needs seconds ($usage)" >&2; exit 2; } ;;
             *) echo "error: unknown argument '$1' ($usage)" >&2; exit 2 ;;
         esac
@@ -1466,8 +1502,12 @@ cmd_stage() {
     case "$tmo" in ''|*[!0-9]*|0) echo "error: --timeout needs a positive number of seconds ($usage)" >&2; exit 2 ;; esac
     require_stack "$name"
     file="$(stage_check_file "$file")" || exit 2
-    local base; base="$(basename "$file")"
+    stage_gate "$file" || exit 2
     ensure_stage_dir "$name"
+    if [ -n "$suffix" ]; then
+        file="$(stage_suffixed "$file" "$suffix" "$ACTIVE/$name/stage")" || { echo "error: --suffix $suffix failed" >&2; exit 2; }
+    fi
+    local base; base="$(basename "$file")"
     [ "$tmo" -le 3000 ] || tmo=3000
     local lock="$ACTIVE/$name/stage/.lock" cur reply wout wrc=0
     # One stage call at a time per slice, until the worldserver has answered `started` (the file and its

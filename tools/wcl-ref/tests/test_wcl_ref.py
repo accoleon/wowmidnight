@@ -155,3 +155,64 @@ def test_budget_guard(ref, tmp_path):
     with pytest.raises(ref.BudgetExhausted, match="resets in 120 s"):
         w.ask(*ref.q_name(1))
     assert len(calls) == 1 and "rateLimitData" in calls[0]       # no data query was sent
+
+
+def test_players_carry_abilities_stats_and_received_buffs(ref):
+    ab = lambda guid, name, total: dict(guid=guid, name=name, total=total)
+    e = lambda i, name, icon, total, abilities, active: dict(id=i, name=name, icon=icon, total=total, itemLevel=300, activeTime=active,
+                                                              abilities=abilities)
+    tables = dict(
+        Healing=dict(totalTime=100000, entries=[e(1, "Pp", "Priest-Discipline", 5_000_000, [ab(9, "Penance", 900_000)], 90000)]),
+        DamageDone=dict(totalTime=100000, entries=[e(1, "Pp", "Priest-Discipline", 1_000_000, [ab(8, "Smite", 600_000), ab(9, "Penance", 400_000)], 80000),
+                                                   e(2, "Ww", "Warrior-Arms", 9_000_000, [ab(7, "Slam", 300)], 95000)]),
+        DamageTaken=dict(totalTime=100000, entries=[]), Casts=dict(totalTime=100000, entries=[]))
+    cast = lambda src, sid: dict(type="cast", sourceID=src, abilityGameID=sid)
+    events = [cast(1, 8)] * 4 + [cast(1, 9)] * 3 + [cast(1, 10060)]
+    pi = [dict(timestamp=1000, type="applybuff", sourceID=1, targetID=2), dict(timestamp=1000, type="applybuff", sourceID=1, targetID=1),
+          dict(timestamp=11000, type="removebuff", sourceID=1, targetID=2), dict(timestamp=11000, type="removebuff", sourceID=1, targetID=1),
+          dict(timestamp=50000, type="applybuff", sourceID=1, targetID=2)]            # still up at the end: 50 s to 100 s
+    stat = lambda v: dict(min=v, max=v)
+    details = dict(dps=[dict(id=2, combatantInfo=dict(stats=dict(Strength=stat(2000), Intellect=stat(10), Crit=stat(700), Haste=stat(500),
+                                                                    Mastery=stat(300), Versatility=stat(100), Stamina=stat(9))))],
+                   healers=[dict(id=1, combatantInfo=[])])
+    d = dict(tables=tables, cast_events=events, actors=[dict(id=1), dict(id=2)], details=details,
+             fights=[dict(startTime=0, endTime=100000)], buffs=dict(auras=[dict(guid=10060, name="Power Infusion")], events={"10060": pi}))
+    _, rows = ref.players_of(d, FakeCooldowns())
+    ww, pp = rows
+    assert (ww["name"], pp["name"]) == ("Warrior-Arms 1", "Priest-Discipline 1") and ww["actor_id"] == 2
+    assert ww["stats"] == dict(primary="Strength", primary_value=2000, crit=700, haste=500, mastery=300, versatility=100, stamina=9)
+    assert "stats" not in pp and (pp["active_s"], ww["active_s"]) == (90.0, 95.0)
+    smite = pp["abilities"]["damage"]["8"]
+    assert (smite["casts"], smite["amount"], smite["per_cast"]) == (4, 600_000, 150_000.0)
+    assert pp["abilities"]["healing"]["9"]["per_cast"] == 300_000.0
+    assert ww["abilities"]["damage"]["7"]["per_cast"] is None
+    assert pp["cast_counts"]["10060"]["n"] == 1
+    # the buff is received by the warrior only (the priest's own application is no received buff): 10 s + 50 s
+    got = ww["buffs_received"]["10060"]
+    assert (got["n"], got["uptime_s"], got["uptime_pct"], got["sources"]) == (2, 60.0, 60.0, {"Priest-Discipline 1": 2})
+    assert pp["buffs_received"] == {}
+
+
+def test_fetch_refuses_to_replace_a_stored_reference(ref, tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    monkeypatch.setattr(ref, "REF_DIR", tmp_path)
+    (tmp_path / "3470-raid-finder-x.json").write_text("{}")
+    r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "raid finder", "--offline"], standalone_mode=False)
+    assert isinstance(r.exception, ref.Fail) and "--replace" in str(r.exception) and "rebuild --online" in str(r.exception)
+    # another difficulty has none stored: it goes on to query (the empty offline cache refuses)
+    r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "heroic", "--offline", "--cache", str(tmp_path / "c"),
+                                     "--legacy-cache", str(tmp_path / "l")], standalone_mode=False)
+    assert isinstance(r.exception, ref.Fail) and "not cached" in str(r.exception)
+
+
+def test_rebuild_help_names_exit_code_two(ref):
+    from click.testing import CliRunner
+    out = CliRunner().invoke(ref.cli, ["rebuild", "--help"]).output
+    assert "exit 2" in out and "--online" in out and "exit 1" not in out
+
+
+def test_buff_query_texts_are_stable(ref):
+    assert ref.q_buff_events("C", 7, 10060, None)[0] == (
+        '{ reportData { report(code: "C") { events(dataType: Buffs, hostilityType: Friendlies, fightIDs: [7], abilityID: 10060, '
+        'limit: 10000) { data nextPageTimestamp } } } }')
+    assert ref.q_details("C", 7)[0] == '{ reportData { report(code: "C") { playerDetails(fightIDs: [7], includeCombatantInfo: true) } } }'
