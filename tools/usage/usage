@@ -74,6 +74,8 @@ HISTORY_KEEP_S = 7 * 86400   # the status line trims usage-history.jsonl to abou
 HISTORY_MAX_GAP_S = 900      # a history reading older than this before the asked time is no reading
 SNAP_KEYS = ("ts", "h5", "wk", "h5_resets_at", "wk_resets_at", "usd", "session_id", "model")
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
+sys.path.insert(0, os.path.join(ROOT, "tools", "lib"))
+import claude_sessions  # noqa: E402  (whether a run's parent Claude Code session is still running)
 
 
 def history_path():
@@ -793,6 +795,7 @@ PACE_EARLY_S = 3600          # in a cycle's first hour the pace is undefined and
 PLAN_STALE_S = 3600          # an older plan reading leaves the plan pace unknown: no throttling from it
 API_MIN_LEFT_USD = 5.0       # billing_choice is never api with less credit left than this
 LIVE_RUN_S = 6 * 3600        # a subagent transcript unwritten for longer is not a live run (tools/progress STALE_S)
+# A run whose parent Claude Code session is gone is not live (tools/lib/claude_sessions.py).
 SLICE_AGENT = "wow_slice"
 CREDIT_DEFAULTS = {
     "_comment": ("monthly_usd: the API credit that refills at 00:00 `tz` on `refill_day` of each month. "
@@ -939,12 +942,21 @@ def slice_roots():
 
 def live_slices(now, roots=None):
     """wow_slice runs in flight, as tools/progress/progress finds live runs: a subagent transcript written in the
-    last 6 h whose .meta.json is not finished. Only those transcripts' meta files are read."""
+    last 6 h whose .meta.json is not finished and whose parent session is still running (a registered live
+    session, or an unregistered one with a transcript written in the last 20 min). Only those transcripts' meta
+    files are read."""
     n = 0
+    registries = {}
     for root in slice_roots() if roots is None else roots:
         for p in glob.glob(os.path.join(root, "*", "subagents", "agent-*.jsonl")):
             try:
-                if now - os.path.getmtime(p) > LIVE_RUN_S:
+                mtime = os.path.getmtime(p)
+                if now - mtime > LIVE_RUN_S:
+                    continue
+                cfg = claude_sessions.config_dir_of(p)
+                if cfg not in registries:
+                    registries[cfg] = claude_sessions.registered_sessions(cfg)
+                if claude_sessions.parent_gone(p, mtime, now, registries[cfg]):
                     continue
                 with open(p[:-len(".jsonl")] + ".meta.json") as f:
                     meta = json.load(f)

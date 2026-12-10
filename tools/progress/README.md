@@ -23,7 +23,11 @@ One block per run, newest first: `item N · type · model · description`, then 
 PST/PDT), elapsed, budget and elapsed as a percentage of it, idle (seconds since the last record; `quiet`
 when over 10 minutes), tool call count, the last tool calls (Bash command or file path, 100 characters),
 the last assistant text line and the slice with its container status. A run whose meta is not finished
-and whose transcript has not been written for over 6 hours is `stale (no write for Xh)`, not live. A
+and whose transcript has not been written for over 6 hours is `stale (no write for Xh)`, not live. A run whose parent Claude Code session has ended is
+`[ended: parent session gone]`, not live: the parent is dead when `<config>/sessions/<pid>.json` names its
+session id and the pid is gone or has another start time (`procStart` against field 22 of `/proc/<pid>/stat`);
+a parent in no registry (a headless `claude -p` run) counts as live only while the transcript was written in
+the last 20 minutes (`tools/lib/claude_sessions.py`). A
 finished run shows `[done]` and the first line of its final text.
 
 ## Flags

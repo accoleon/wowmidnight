@@ -35,7 +35,9 @@ now: 1.0 is even, under 1.0 is behind (room to spend).
   queue drainer's judge) takes it.
 - **slices:** `slice_cap = base_slices + ` the delta of the first `bands` entry whose pace the plan's pace is
   under (at or above the last: the last delta), never under `min_slices`; `live_slices` counts the `wow_slice`
-  subagent transcripts written in the last 6 h whose `.meta.json` is not finished (as `tools/progress/progress`);
+  subagent transcripts written in the last 6 h whose `.meta.json` is not finished and whose parent Claude Code session is still running (as
+  `tools/progress/progress`; `tools/lib/claude_sessions.py`: a registered session whose pid is gone or has another
+  start time has ended its runs; an unregistered parent keeps a run live for 20 minutes after its last write);
   `slice_room = slice_cap - live_slices`. The PreToolUse hook asks before a `wow_slice` Agent call when the room
   is 0 or less.
 

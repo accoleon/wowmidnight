@@ -61,6 +61,12 @@ def write_run(cfg, aid, prompt, desc, minutes_ago_start, minutes_ago_last, finis
     return path
 
 
+def register(cfg, session, pid, proc_start):
+    d = cfg / "sessions"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": session, "procStart": proc_start}))
+
+
 CALLS = [("Bash", {"command": "ls /a\n&& echo " + "x" * 200}), ("Read", {"file_path": "/f/one.py"}),
          ("Edit", {"file_path": "/f/two.py"}), ("Bash", {"command": "make"})]
 
@@ -69,6 +75,7 @@ CALLS = [("Bash", {"command": "ls /a\n&& echo " + "x" * 200}), ("Read", {"file_p
 def cfg(tmp_path, monkeypatch):
     monkeypatch.setattr(pg, "container_status", lambda s: f"Up 3 minutes ({s})" if s else "-")
     c = tmp_path / "cfg"
+    register(c, "s1", os.getpid(), pg.claude_sessions.proc_start(os.getpid()))
     write_run(c, "live1", "Item 1385. Slice name: i1385t\nTime budget: 3 h", "item 1385: live", 90, 2,
               calls=CALLS, text="working\nnow checking the log")
     write_run(c, "quiet1", "Item 7. ./stack.sh new qq\nbudget: 90 min", "item 7: quiet", 60, 30, calls=CALLS[:1])
@@ -219,6 +226,26 @@ def test_project_prefix_and_discovery(tmp_path):
     write_run(c, "a3", "Item 3", "item 3: x", 5, 1, project="-home-other")
     assert {p.stem for p in pg.discover([c], PREFIX)} == {"agent-a1", "agent-a2"}
     assert pg.discover([tmp_path / "missing"], PREFIX) == []
+
+
+def test_dead_parent_ends_the_run_at_once(cfg):
+    register(cfg, "gone", 2**22 + 12345, "1")
+    register(cfg, "reused", os.getppid(), "1")   # a live pid with another start time
+    write_run(cfg, "dead1", "Item 9. Slice name: i9", "item 9: dead", 20, 1, session="gone")
+    write_run(cfg, "reuse1", "Item 10. Slice name: i10", "item 10: reuse", 20, 1, session="reused")
+    out = run_cli(cfg)
+    assert out.count("[ended: parent session gone]") == 2
+    runs = {r["agent_id"]: r for r in js(cfg)}
+    assert runs["dead1"]["state"] == runs["reuse1"]["state"] == "ended"
+    assert runs["live1"]["state"] == "live"
+
+
+def test_unregistered_parent_is_live_only_while_written(cfg):
+    write_run(cfg, "head1", "Item 11. Slice name: i11", "item 11: headless", 30, 5, session="headless")
+    write_run(cfg, "head2", "Item 12. Slice name: i12", "item 12: old headless", 90, 30, session="headless2")
+    runs = {r["agent_id"]: r for r in js(cfg)}
+    assert runs["head1"]["state"] == "live"
+    assert runs["head2"]["state"] == "ended"
 
 
 if __name__ == "__main__":
