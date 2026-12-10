@@ -1241,7 +1241,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 61
+     "n": 59
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -1289,8 +1289,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 8141562,
-      "casts": 61,
-      "per_cast": 133468.22950819673
+      "casts": 59,
+      "per_cast": 137992.57627118644
      },
      "117014": {
       "name": "Elemental Blast",
@@ -1301,8 +1301,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 3656528,
-      "casts": 61,
-      "per_cast": 59943.08196721312
+      "casts": 59,
+      "per_cast": 61975.05084745763
      },
      "188196": {
       "name": "Lightning Bolt",
@@ -2070,7 +2070,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 12
+     "n": 7
     }
    },
    "abilities": {
@@ -2475,7 +2475,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 32
+     "n": 24
     }
    },
    "abilities": {
@@ -4146,7 +4146,7 @@
     },
     "204255": {
      "name": "Soul Fragment",
-     "n": 284
+     "n": 281
     },
     "204596": {
      "name": "Sigil of Flame",
@@ -4513,7 +4513,7 @@
     },
     "2061": {
      "name": "Flash Heal",
-     "n": 22
+     "n": 21
     },
     "14914": {
      "name": "Holy Fire",
@@ -4934,7 +4934,7 @@
     },
     "1262763": {
      "name": "Benediction",
-     "n": 56
+     "n": 55
     }
    },
    "abilities": {

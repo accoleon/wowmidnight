@@ -1427,7 +1427,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 13
+     "n": 11
     }
    },
    "abilities": {
@@ -2124,7 +2124,7 @@
     },
     "1244918": {
      "name": "Lake of Fire",
-     "n": 2
+     "n": 1
     },
     "1293316": {
      "name": "Empowering Venom",
@@ -2268,7 +2268,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 6
+     "n": 3
     }
    },
    "abilities": {
@@ -3209,7 +3209,7 @@
     },
     "431044": {
      "name": "Frostfire Bolt",
-     "n": 13
+     "n": 12
     }
    },
    "abilities": {
@@ -3472,7 +3472,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 129
+     "n": 111
     },
     "1226019": {
      "name": "Reap",
@@ -3955,7 +3955,7 @@
     },
     "155777": {
      "name": "Rejuvenation (Germination)",
-     "n": 16
+     "n": 15
     },
     "391528": {
      "name": "Convoke the Spirits",
@@ -4076,7 +4076,7 @@
     },
     "1262763": {
      "name": "Benediction",
-     "n": 26
+     "n": 25
     }
    },
    "abilities": {

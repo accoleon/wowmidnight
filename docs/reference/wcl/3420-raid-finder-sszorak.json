@@ -1451,7 +1451,7 @@
     },
     "408385": {
      "name": "Crusading Strikes",
-     "n": 97
+     "n": 96
     },
     "1236994": {
      "name": "Potion of Recklessness",
@@ -1491,8 +1491,8 @@
      "408385": {
       "name": "Crusading Strikes",
       "amount": 2087499,
-      "casts": 97,
-      "per_cast": 21520.60824742268
+      "casts": 96,
+      "per_cast": 21744.78125
      }
     },
     "healing": {
@@ -1913,7 +1913,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 278
+     "n": 214
     },
     "1226019": {
      "name": "Reap",
@@ -2362,7 +2362,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 26
+     "n": 23
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -2412,14 +2412,14 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 4402961,
-      "casts": 26,
-      "per_cast": 169344.65384615384
+      "casts": 23,
+      "per_cast": 191433.08695652173
      },
      "447419": {
       "name": "Lava Burst",
       "amount": 3320910,
-      "casts": 26,
-      "per_cast": 127727.30769230769
+      "casts": 23,
+      "per_cast": 144387.39130434784
      },
      "188196": {
       "name": "Lightning Bolt",
@@ -3434,7 +3434,7 @@
     },
     "8092": {
      "name": "Mind Blast",
-     "n": 7
+     "n": 6
     },
     "10060": {
      "name": "Power Infusion",
@@ -3462,7 +3462,7 @@
     },
     "341263": {
      "name": "Shadowy Apparition",
-     "n": 44
+     "n": 43
     },
     "450983": {
      "name": "Void Blast",
@@ -3478,8 +3478,8 @@
      "8092": {
       "name": "Mind Blast",
       "amount": 1403090,
-      "casts": 7,
-      "per_cast": 200441.42857142858
+      "casts": 6,
+      "per_cast": 233848.33333333334
      },
      "335467": {
       "name": "Shadow Word: Madness",
@@ -3502,8 +3502,8 @@
      "147193": {
       "name": "Shadowy Apparition",
       "amount": 386046,
-      "casts": 44,
-      "per_cast": 8773.772727272728
+      "casts": 43,
+      "per_cast": 8977.813953488372
      }
     },
     "healing": {

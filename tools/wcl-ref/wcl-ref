@@ -270,8 +270,11 @@ def players_of(d, cooldowns):
                 i["ilvl"] = i["ilvl"] or e.get("itemLevel")
     ability = {a["guid"]: a["name"] for dt in TABLES for e in t[dt]["entries"] for a in e.get("abilities", []) if a.get("name")}
     casts = {}
+    seen = set()   # one cast per (source, ability, timestamp): an ability that logs a cast on its target too counts once
     for ev in d["cast_events"]:
-        if ev.get("type") == "cast" and ev.get("sourceID") in ident:
+        key = (ev.get("sourceID"), ev.get("abilityGameID"), ev.get("timestamp"))
+        if ev.get("type") == "cast" and ev.get("sourceID") in ident and key not in seen:
+            seen.add(key)
             c = casts.setdefault(ev["sourceID"], {})
             c[ev["abilityGameID"]] = c.get(ev["abilityGameID"], 0) + 1
     totals = {dt: {e["id"]: e["total"] for e in t[dt]["entries"]} for dt in TABLES[:3]}
@@ -480,7 +483,7 @@ def difficulty_word(ctx, param, value):
 
 def difficulty_option(required=False):
     return click.option("--difficulty", "difficulty", metavar="D", callback=difficulty_word, required=required,
-                        help=wcllib.DIFFICULTY_WORDS + " (also raid finder, lfr, mythic+)")
+                        help=wcllib.DIFFICULTY_WORDS + " (also raid finder, lfr, mythic+, m+)")
 
 
 # ---------------------------------------------------------------- events: abilities in a kill
@@ -600,7 +603,11 @@ def summarize(events, t0):
     types = {}
     for e in ordered:
         types[e["type"]] = types.get(e["type"], 0) + 1
-    casts = [e for e in ordered if e["type"] == "cast"]
+    casts, seen = [], set()   # one cast per (source, timestamp): a cast logged on the target too counts once
+    for e in ordered:
+        if e["type"] == "cast" and (e.get("sourceID"), e["timestamp"]) not in seen:
+            seen.add((e.get("sourceID"), e["timestamp"]))
+            casts.append(e)
     effect = [e for e in ordered if e["type"] not in SETUP_TYPES]
     series = casts or effect
     per_source = {}

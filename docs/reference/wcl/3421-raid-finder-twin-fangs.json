@@ -825,7 +825,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     }
    },
    "abilities": {
@@ -1405,7 +1405,7 @@
    "cast_counts": {
     "51505": {
      "name": "Lava Burst",
-     "n": 23
+     "n": 22
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -1453,8 +1453,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 5587443,
-      "casts": 23,
-      "per_cast": 242932.30434782608
+      "casts": 22,
+      "per_cast": 253974.68181818182
      },
      "188443": {
       "name": "Chain Lightning",
@@ -1477,8 +1477,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 2057922,
-      "casts": 23,
-      "per_cast": 89474.86956521739
+      "casts": 22,
+      "per_cast": 93541.90909090909
      }
     },
     "healing": {
@@ -2086,7 +2086,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     }
    },
    "abilities": {
@@ -2532,7 +2532,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 6
+     "n": 3
     }
    },
    "abilities": {
@@ -2678,7 +2678,7 @@
     },
     "434144": {
      "name": "Infliction of Sorrow",
-     "n": 27
+     "n": 16
     },
     "1297761": {
      "name": "Voracious Heart of Ula'tek",

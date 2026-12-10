@@ -25,12 +25,12 @@ def ref():
 def test_difficulty_tokens_and_stems(ref):
     assert ref.token("raid finder") == "raid-finder" and ref.token("dungeon mythic+") == "dungeon-mythic-plus"
     assert ref.parse_stem("3470-raid-finder-nekzali") == (3470, "raid-finder")
-    assert ref.parse_stem("3470-mythic-nekzali") == (3470, "mythic")
+    assert ref.parse_stem("3470-raid-mythic-nekzali") == (3470, "raid-mythic")
     assert ref.parse_stem("1234-dungeon-mythic-plus-some-boss") == (1234, "dungeon-mythic-plus")
     assert ref.parse_stem("1234-dungeon-mythic-some-boss") == (1234, "dungeon-mythic")
     assert ref.slugify("Nek'zali the Soulcoiler") == "nekzali-the-soulcoiler"
     # the game's DifficultyID and Warcraft Logs' difficulty of each name
-    assert [ref.DIFFICULTIES[n][:2] for n in ("raid-finder", "normal", "heroic", "mythic")] == [(1, 17), (3, 14), (4, 15), (5, 16)]
+    assert [ref.DIFFICULTIES[n][:2] for n in ("raid-finder", "raid-normal", "raid-heroic", "raid-mythic")] == [(1, 17), (3, 14), (4, 15), (5, 16)]
     assert ref.DIFFICULTIES["dungeon-mythic-plus"][:2] == (10, 8)
     assert ref.DIFFICULTIES["dungeon-mythic"][:2] == (10, 23)
 
@@ -70,9 +70,10 @@ def test_players_of(ref):
         DamageDone=dict(totalTime=100000, entries=[entry(2, "Bb", "Warrior-Arms", 20_000_000, 310), entry(1, "Aa", "Priest-Holy", 100_000)]),
         DamageTaken=dict(totalTime=100000, entries=[entry(3, "Cc", "Warrior-Protection", 3_000_000, 305)]),
         Casts=dict(totalTime=100000, entries=[]))
-    events = [dict(type="cast", sourceID=2, abilityGameID=500), dict(type="cast", sourceID=2, abilityGameID=500),
-              dict(type="cast", sourceID=2, abilityGameID=501), dict(type="begincast", sourceID=2, abilityGameID=500),
-              dict(type="cast", sourceID=9, abilityGameID=500), dict(type="cast", sourceID=1, abilityGameID=777)]
+    events = [dict(type="cast", sourceID=2, abilityGameID=500, timestamp=1), dict(type="cast", sourceID=2, abilityGameID=500, timestamp=2),
+              dict(type="cast", sourceID=2, abilityGameID=500, timestamp=2),   # the same cast logged again (on its target): once
+              dict(type="cast", sourceID=2, abilityGameID=501, timestamp=3), dict(type="begincast", sourceID=2, abilityGameID=500, timestamp=4),
+              dict(type="cast", sourceID=9, abilityGameID=500, timestamp=5), dict(type="cast", sourceID=1, abilityGameID=777, timestamp=6)]
     d = dict(tables=tables, cast_events=events, actors=[dict(id=1), dict(id=2), dict(id=3)])
     dur, rows = ref.players_of(d, FakeCooldowns())
     assert dur == 100.0
@@ -160,8 +161,9 @@ def test_players_carry_abilities_stats_and_received_buffs(ref):
         DamageDone=dict(totalTime=100000, entries=[e(1, "Pp", "Priest-Discipline", 1_000_000, [ab(8, "Smite", 600_000), ab(9, "Penance", 400_000)], 80000),
                                                    e(2, "Ww", "Warrior-Arms", 9_000_000, [ab(7, "Slam", 300)], 95000)]),
         DamageTaken=dict(totalTime=100000, entries=[]), Casts=dict(totalTime=100000, entries=[]))
-    cast = lambda src, sid: dict(type="cast", sourceID=src, abilityGameID=sid)
-    events = [cast(1, 8)] * 4 + [cast(1, 9)] * 3 + [cast(1, 10060)]
+    stamp = iter(range(1000))
+    cast = lambda src, sid: dict(type="cast", sourceID=src, abilityGameID=sid, timestamp=next(stamp))
+    events = [cast(1, 8) for _ in range(4)] + [cast(1, 9) for _ in range(3)] + [cast(1, 10060)]
     pi = [dict(timestamp=1000, type="applybuff", sourceID=1, targetID=2), dict(timestamp=1000, type="applybuff", sourceID=1, targetID=1),
           dict(timestamp=11000, type="removebuff", sourceID=1, targetID=2), dict(timestamp=11000, type="removebuff", sourceID=1, targetID=1),
           dict(timestamp=50000, type="applybuff", sourceID=1, targetID=2)]            # still up at the end: 50 s to 100 s
@@ -194,7 +196,7 @@ def test_fetch_refuses_to_replace_a_stored_reference(ref, tmp_path, monkeypatch)
     r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "raid finder", "--offline"], standalone_mode=False)
     assert isinstance(r.exception, ref.Fail) and "--replace" in str(r.exception) and "rebuild --online" in str(r.exception)
     # another difficulty has none stored: it goes on to query (the empty offline cache refuses)
-    r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "heroic", "--offline", "--cache", str(tmp_path / "c")],
+    r = CliRunner().invoke(ref.cli, ["fetch", "3470", "--difficulty", "raid-heroic", "--offline", "--cache", str(tmp_path / "c")],
                            standalone_mode=False)
     assert isinstance(r.exception, ref.Fail) and "not cached" in str(r.exception)
 
@@ -220,17 +222,28 @@ def test_difficulty_vocabulary_and_aliases(ref):
         assert wl.difficulty_name(word) == "raid-finder"
     for word in ("mythic+", "dungeon mythic+", "dungeon-mythic-plus", "mythic-plus"):
         assert wl.difficulty_name(word) == "dungeon-mythic-plus"
-    assert wl.difficulty_name("dungeon mythic") == "dungeon-mythic" and wl.difficulty_name("mythic") == "mythic"
+    assert wl.difficulty_name("dungeon mythic") == "dungeon-mythic" and wl.difficulty_name("raid mythic") == "raid-mythic"
+    assert wl.difficulty_name("dungeon normal") == "dungeon-normal" and wl.difficulty_name("m+") == "dungeon-mythic-plus"
     # stage-library's numeric raid difficulties are accepted only where asked for
-    assert [wl.difficulty_name(x, numeric=True) for x in "1345"] == ["raid-finder", "normal", "heroic", "mythic"]
+    assert [wl.difficulty_name(x, numeric=True) for x in "1345"] == ["raid-finder", "raid-normal", "raid-heroic", "raid-mythic"]
     with pytest.raises(wl.WclError, match="is unknown"):
         wl.difficulty_name("3")
     with pytest.raises(wl.WclError, match="is unknown"):
         wl.difficulty_name("easy")
+    # the reverse lookup of a game DifficultyID gives the canonical name
+    assert [wl.GAME_TO_DIFFICULTY[g] for g in (17, 14, 15, 16, 1, 2, 23, 8)] == [
+        "raid-finder", "raid-normal", "raid-heroic", "raid-mythic", "dungeon-normal", "dungeon-heroic", "dungeon-mythic",
+        "dungeon-mythic-plus"]
+    # a bare normal, heroic or mythic is refused with both choices named
+    for bare in ("normal", "heroic", "mythic", "Mythic"):
+        with pytest.raises(wl.WclError, match=r"ambiguous difficulty '%s': say raid-%s or dungeon-%s" % (bare, bare.lower(), bare.lower())):
+            wl.difficulty_name(bare)
+        with pytest.raises(wl.WclError, match="ambiguous"):
+            wl.wcl_difficulty(True, bare)
     # one map: a dungeon's mythic and mythic+ fights both carry fight.difficulty 10; the game ids 23 and 8 are not Warcraft Logs codes
-    assert wl.wcl_difficulty(False, "mythic") == wl.wcl_difficulty(False, "mythic+") == wl.wcl_difficulty(False, "dungeon-mythic") == (10,)
-    assert wl.game_difficulty(False, "mythic") == 23 and wl.game_difficulty(False, "mythic+") == 8
-    assert [wl.wcl_difficulty(True, d) for d in ("lfr", "normal", "heroic", "mythic")] == [(1,), (3,), (4,), (5,)]
+    assert wl.wcl_difficulty(False, "dungeon-mythic") == wl.wcl_difficulty(False, "mythic+") == wl.wcl_difficulty(False, "dungeon-mythic") == (10,)
+    assert wl.game_difficulty(False, "dungeon-mythic") == 23 and wl.game_difficulty(False, "mythic+") == 8
+    assert [wl.wcl_difficulty(True, d) for d in ("lfr", "raid-normal", "raid-heroic", "raid-mythic")] == [(1,), (3,), (4,), (5,)]
     assert wl.game_to_wcl_difficulty(23) == wl.game_to_wcl_difficulty(8) == 10 and wl.game_to_wcl_difficulty(17) == 1
     with pytest.raises(wl.WclError, match="dungeon-normal does not exist for a raid"):
         wl.wcl_difficulty(True, "dungeon-normal")
@@ -246,8 +259,10 @@ def test_every_difficulty_word_selects_the_stored_reference(ref, tmp_path, monke
     for word in ("raid-finder", "raid finder", "lfr"):
         r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", word])
         assert r.exit_code == 0 and "text" in r.output, word
-    r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", "heroic"], standalone_mode=False)
+    r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", "raid-heroic"], standalone_mode=False)
     assert isinstance(r.exception, ref.Fail) and "no stored reference" in str(r.exception)
+    r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", "mythic"])
+    assert r.exit_code == 2 and "ambiguous difficulty 'mythic': say raid-mythic or dungeon-mythic" in r.output
     r = CliRunner().invoke(ref.cli, ["show", "3470", "--difficulty", "easy"])
     assert r.exit_code == 2 and "is unknown" in r.output
 
@@ -378,7 +393,7 @@ def test_events_type_filter_and_difficulty(ref, tmp_path, monkeypatch):
     doc = json.loads(r.stdout)
     assert [e["type"] for e in doc["kills"][0]["events"]] == ["applydebuff"] and doc["difficulty"] == "raid-finder"
     # a second stored difficulty makes the choice ambiguous without --difficulty
-    (tmp_path / "ref" / "3470-heroic-x.json").write_text("{}")
+    (tmp_path / "ref" / "3470-raid-heroic-x.json").write_text("{}")
     r = run_cli(ref, "events", "3470", "--ability", "555", "--offline", "--cache", str(cache))
     assert isinstance(r.exception, ref.Fail) and "pass --difficulty" in str(r.exception)
     r = run_cli(ref, "events", "3470", "--ability", "x", "--offline", "--cache", str(cache))
@@ -441,3 +456,9 @@ def test_players_without_spec_counts_every_player(ref, tmp_path, monkeypatch):
     assert doc["specs"]["Warrior-Arms"]["talents"]["with_talents"] == 0
     r = run_cli(ref, "players", "3470", "--difficulty", "raid finder", "--spec", "Priest", "--offline")
     assert "Class-Spec" in str(r.exception)
+
+
+def test_summarize_counts_one_cast_per_source_and_timestamp(ref):
+    evs = [dict(type="cast", sourceID=1, targetID=2, timestamp=9700), dict(type="cast", sourceID=1, targetID=1, timestamp=9700),
+           dict(type="cast", sourceID=1, targetID=2, timestamp=160700), dict(type="cast", sourceID=1, targetID=1, timestamp=160700)]
+    assert ref.summarize(evs, 0)["casts"] == 2

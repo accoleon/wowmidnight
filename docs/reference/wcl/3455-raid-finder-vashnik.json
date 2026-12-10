@@ -1348,7 +1348,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 29
+     "n": 25
     }
    },
    "abilities": {
@@ -1522,7 +1522,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 27
+     "n": 26
     },
     "59547": {
      "name": "Gift of the Naaru",
@@ -1594,8 +1594,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 3116060,
-      "casts": 27,
-      "per_cast": 115409.62962962964
+      "casts": 26,
+      "per_cast": 119848.46153846153
      },
      "452201": {
       "name": "Tempest",
@@ -1789,7 +1789,7 @@
     },
     "434144": {
      "name": "Infliction of Sorrow",
-     "n": 28
+     "n": 27
     }
    },
    "abilities": {
@@ -2679,7 +2679,7 @@
     },
     "341263": {
      "name": "Shadowy Apparition",
-     "n": 110
+     "n": 109
     },
     "450983": {
      "name": "Void Blast",
@@ -2735,8 +2735,8 @@
      "147193": {
       "name": "Shadowy Apparition",
       "amount": 1042016,
-      "casts": 110,
-      "per_cast": 9472.872727272726
+      "casts": 109,
+      "per_cast": 9559.779816513761
      }
     },
     "healing": {
@@ -4201,7 +4201,7 @@
     },
     "204255": {
      "name": "Soul Fragment",
-     "n": 117
+     "n": 115
     },
     "204596": {
      "name": "Sigil of Flame",
@@ -4638,7 +4638,7 @@
     },
     "2061": {
      "name": "Flash Heal",
-     "n": 26
+     "n": 25
     },
     "19236": {
      "name": "Desperate Prayer",
@@ -4666,7 +4666,7 @@
     },
     "1262763": {
      "name": "Benediction",
-     "n": 10
+     "n": 9
     }
    },
    "abilities": {
@@ -4718,8 +4718,8 @@
      "2061": {
       "name": "Flash Heal",
       "amount": 895424,
-      "casts": 26,
-      "per_cast": 34439.38461538462
+      "casts": 25,
+      "per_cast": 35816.96
      }
     }
    },

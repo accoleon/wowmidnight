@@ -11,9 +11,9 @@ tools/wcl-ref/wcl-ref events ENCOUNTER --ability ID[,ID] [--difficulty D] [--kil
 tools/wcl-ref/wcl-ref players ENCOUNTER [--difficulty D] [--kills N] [--spec S] [--entries N] [--json]
 ```
 
-`D` is `raid-finder`, `normal`, `heroic`, `mythic` (a raid) or `dungeon-normal`, `dungeon-heroic`, `dungeon-mythic`,
+`D` is `raid-finder`, `raid-normal`, `raid-heroic`, `raid-mythic` (a raid) or `dungeon-normal`, `dungeon-heroic`, `dungeon-mythic`,
 `dungeon-mythic-plus`: the words of `telemetry --wcl --difficulty`, `spawn-recon --difficulty` and `stage-library build
---difficulty` too (`raid finder`, `lfr` and `mythic+` are aliases; the map is `DIFFICULTIES` in `tools/lib/wcl.py`). The size
+--difficulty` too (`raid finder`, `lfr`, `mythic+` and `m+` are aliases; a bare `normal`, `heroic` or `mythic` is refused as ambiguous; the map is `DIFFICULTIES` in `tools/lib/wcl.py`). The size
 defaults to 25 (raid finder, normal, heroic), 20 (mythic) and 5 (a dungeon). The difficulty maps to Warcraft Logs'
 `fight.difficulty` and the game's DifficultyID (raid finder 1/17, normal 3/14, heroic 4/15, mythic 5/16; dungeon normal 1/1,
 heroic 2/2, mythic 10/23, mythic-plus 10/8). A dungeon encounter's fights carry `fight.difficulty` 10 for Mythic and Mythic+

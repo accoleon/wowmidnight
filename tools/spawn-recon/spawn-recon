@@ -56,28 +56,36 @@ WCL_ENV = _wcl.WCL_ENV
 WCL_TOKEN_URL = _wcl.WCL_TOKEN_URL
 WCL_API_URL = _wcl.WCL_API_URL
 
-# The difficulty words are the shared vocabulary (tools/lib/wcl.py: raid-finder|normal|heroic|mythic|dungeon-normal|...);
-# the files this tool writes keep its short names (logs-<name>.json, spec.json "difficulty").
+# The difficulty words typed are the shared vocabulary (tools/lib/wcl.py: raid-finder|raid-normal|...|dungeon-mythic-plus);
+# inside this tool and in the files it writes a difficulty keeps its short name (logs-<name>.json, spec.json "difficulty").
 DIFFICULTY_CHOICES = ("lfr", "normal", "heroic", "mythic", "mythic+")
+DEFAULT_DIFFICULTY = "normal"   # the short name of raid-normal for a raid, dungeon-normal for a dungeon
 DIFFICULTY_NAMES = {1: "Normal", 2: "Heroic", 3: "10 Normal", 4: "25 Normal", 5: "10 Heroic", 6: "25 Heroic",
                     7: "LFR (old)", 8: "Mythic+", 14: "Normal", 15: "Heroic", 16: "Mythic", 17: "LFR", 23: "Mythic"}
 
 
+def full_difficulty(raid, short):
+    """The canonical name of this tool's short difficulty name (lfr, normal, heroic, mythic, mythic+) for an instance type."""
+    if short in ("normal", "heroic", "mythic"):
+        return ("raid-" if raid else "dungeon-") + short
+    return short
+
+
 def wcl_difficulty(raid, difficulty):
-    """Warcraft Logs fight.difficulty codes for a difficulty name, by instance type."""
-    return _wcl.wcl_difficulty(raid, difficulty, ReconError)
+    """Warcraft Logs fight.difficulty codes for a short difficulty name, by instance type."""
+    return _wcl.wcl_difficulty(raid, full_difficulty(raid, difficulty), ReconError)
 
 
 def game_difficulty(raid, difficulty):
-    """smart_scripts.Difficulties value (the game's DifficultyID) for a difficulty name, by instance type."""
-    return str(_wcl.game_difficulty(raid, difficulty, ReconError))
+    """smart_scripts.Difficulties value (the game's DifficultyID) for a short difficulty name, by instance type."""
+    return str(_wcl.game_difficulty(raid, full_difficulty(raid, difficulty), ReconError))
 
 
 def short_difficulty(word):
-    """This tool's short name of a difficulty word: lfr, normal, heroic, mythic, mythic+ (dungeon-mythic and mythic
-    name the same difficulty here; the instance type decides)."""
+    """This tool's short name of a canonical difficulty word: lfr, normal, heroic, mythic, mythic+ (raid-mythic and
+    dungeon-mythic name the same difficulty here; the instance type decides)."""
     name = _wcl.difficulty_name(word, ReconError)
-    return {"raid-finder": "lfr", "dungeon-mythic-plus": "mythic+"}.get(name, name.removeprefix("dungeon-"))
+    return {"raid-finder": "lfr", "dungeon-mythic-plus": "mythic+"}.get(name, name.removeprefix("dungeon-").removeprefix("raid-"))
 
 
 def smart_difficulties(raid, difficulty):
@@ -2187,9 +2195,10 @@ def main():
     @cli.command()
     @click.argument("dungeon")
     @click.option("--map", "map_id", type=int, required=True, help="world map id of the dungeon or raid")
-    @click.option("--difficulty", type=DifficultyType(), default="normal", show_default=True,
-                  help=_wcl.DIFFICULTY_WORDS + " (also lfr, raid finder, mythic+); a raid takes raid-finder, normal, heroic, "
-                       "mythic; a dungeon normal, heroic, mythic (dungeon-mythic), mythic+ (dungeon-mythic-plus)")
+    @click.option("--difficulty", type=DifficultyType(),
+                  help=_wcl.DIFFICULTY_WORDS + " (also lfr, raid finder, mythic+, m+); a raid takes raid-finder, "
+                       "raid-normal, raid-heroic, raid-mythic; a dungeon dungeon-normal, dungeon-heroic, dungeon-mythic, "
+                       "dungeon-mythic-plus; default: raid-normal for a raid, dungeon-normal for a dungeon")
     @click.option("--reports", "k", type=click.IntRange(1, 200), default=20, show_default=True,
                   help="reports (runs) to analyse; a raid: per encounter")
     @click.option("--scan-pages", type=click.IntRange(0, 50), default=2, show_default=True,
@@ -2212,6 +2221,7 @@ def main():
         d, raid = resolve(dungeon, None, map_id, addons, dbc, encounter)
         if trash and not raid:
             raise ReconError("--trash applies to a raid; a dungeon's logs already include its trash")
+        difficulty = difficulty or DEFAULT_DIFFICULTY
         want = wcl_difficulty(bool(raid), difficulty)
         d = d or {"name": raid["name"]}
         wcl = Wcl(cache, offline=offline)
@@ -2345,8 +2355,9 @@ def main():
     @cli.command()
     @click.argument("dungeon")
     @dungeon_opts
-    @click.option("--difficulty", type=DifficultyType(), default="normal", show_default=True,
-                  help="the difficulty whose logs give the timings (the words of `logs --difficulty`)")
+    @click.option("--difficulty", type=DifficultyType(),
+                  help="the difficulty whose logs give the timings (the words of `logs --difficulty`; default: "
+                       "raid-normal for a raid, dungeon-normal for a dungeon)")
     @click.option("--min-n", type=click.IntRange(1), default=5, show_default=True,
                   help="casts below this give confidence low")
     @click.option("--video-speech", multiple=True, type=click.Path(exists=True, dir_okay=False),
@@ -2365,6 +2376,7 @@ def main():
         """Behavior spec (spec.json + spec.md) in --out; re-running keeps the review."""
         d, creatures, world, _, logs = gather(dungeon, None, map_id, target, world_tsv, addons, dbc, wowhead_cache,
                                               wowhead, headed, lambda x: load_logs(out_dir(out, x)), encounter)
+        difficulty = difficulty or DEFAULT_DIFFICULTY
         game_difficulty(bool(d.get("raid")), difficulty)  # the difficulty must exist for this instance type
         o = out_dir(out, d)
         new = build_spec(d, map_id, creatures, world, difficulty, min_n, {k: v["meta"] for k, v in logs.items()})

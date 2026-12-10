@@ -12,15 +12,15 @@ T=tools/spawn-recon/spawn-recon
 $T sources  DenOfNalorakk --map 2825 [--target live | --world-tsv FILE] [--creature 241814]
 $T logs     DenOfNalorakk --map 2825 --difficulty normal [--scan-pages 2]      # logs-normal.json
 $T logs     DenOfNalorakk --map 2825 --difficulty mythic+ --reports 20         # logs-mythic+.json
-$T spec     DenOfNalorakk --map 2825 [--difficulty normal] [--target live] \
+$T spec     DenOfNalorakk --map 2825 [--difficulty raid-normal] [--target live] \
             [--video-speech build/video-recon/<name>/speech.json] [--guide URL]... [--guide-html FILE]... \
             [--guide-refresh] [--guide-comments] [--headed] [--browser]
 $T drafts   --out build/spawn-recon/den-of-nalorakk                            # smart_scripts.sql, skipped.sql
 
 # a raid (a map Mythic Dungeon Tools does not list; the instance comes from the journal by map id)
 $T sources  "The Venomous Abyss" --map 3004 --encounter 3470 [--target live | --world-tsv FILE]
-$T logs     "The Venomous Abyss" --map 3004 --difficulty normal --reports 4 --encounter 3470
-$T spec     "The Venomous Abyss" --map 3004 --difficulty normal [--encounter 3470]
+$T logs     "The Venomous Abyss" --map 3004 --difficulty raid-normal --reports 4 --encounter 3470
+$T spec     "The Venomous Abyss" --map 3004 --difficulty raid-normal [--encounter 3470]
 ```
 
 `<dungeon>` is the Mythic Dungeon Tools file stem or englishName (case and punctuation ignored). `--out` defaults
@@ -68,7 +68,7 @@ the trash from our world DB and the trash logs (see Trash).
   bar seconds } } }` gap tables); DBM `DBM-Raids-*/<Raid>/<Boss>.lua` (timers, a `--Mythic Only` comment). A
   module's spell goes to the creature of the journal section it falls under, else the encounter's first creature.
 - **logs**: Warcraft Logs raid difficulty codes are 1 LFR, 3 Normal, 4 Heroic, 5 Mythic (game ids 17 / 14 / 15 / 16;
-  `--difficulty lfr` exists only for a raid, `mythic+` only for a dungeon). The encounter id is the
+  `--difficulty lfr` exists only for a raid, `mythic+` only for a dungeon; a bare `normal`, `heroic` or `mythic` is refused: say `raid-mythic` or `dungeon-mythic`; the default is `raid-normal` for a raid, `dungeon-normal` for a dungeon). The encounter id is the
   DungeonEncounterID. Kills come from `worldData.encounter(id) { fightRankings(difficulty: D, page: 1) }`: one fight
   per report, spread evenly over the first page (the fastest kills first), `--reports K` of them per encounter. Times
   are seconds from the fight's start; health % at the cast stays. `logs-<difficulty>.json` keeps one block per

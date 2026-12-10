@@ -1220,7 +1220,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 8
+     "n": 5
     }
    },
    "abilities": {
@@ -2251,7 +2251,7 @@
     },
     "1308188": {
      "name": "Dire Beast",
-     "n": 22
+     "n": 17
     }
    },
    "abilities": {
@@ -3959,7 +3959,7 @@
     },
     "51505": {
      "name": "Lava Burst",
-     "n": 19
+     "n": 18
     },
     "61295": {
      "name": "Riptide",
@@ -3999,8 +3999,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 2768515,
-      "casts": 19,
-      "per_cast": 145711.31578947368
+      "casts": 18,
+      "per_cast": 153806.38888888888
      },
      "188389": {
       "name": "Flame Shock",
@@ -4011,8 +4011,8 @@
      "447419": {
       "name": "Lava Burst",
       "amount": 134887,
-      "casts": 19,
-      "per_cast": 7099.315789473684
+      "casts": 18,
+      "per_cast": 7493.722222222223
      },
      "1302265": {
       "name": "Omnium Folio",
@@ -4141,7 +4141,7 @@
     },
     "155777": {
      "name": "Rejuvenation (Germination)",
-     "n": 8
+     "n": 7
     },
     "157982": {
      "name": "Tranquility",

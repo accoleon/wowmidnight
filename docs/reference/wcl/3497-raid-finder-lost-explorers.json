@@ -1367,7 +1367,7 @@
     },
     "219199": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     },
     "264735": {
      "name": "Survival of the Fittest",
@@ -1837,7 +1837,7 @@
     },
     "1223412": {
      "name": "Soul Fragment",
-     "n": 151
+     "n": 117
     },
     "1226019": {
      "name": "Reap",
@@ -2499,7 +2499,7 @@
     },
     "1236942": {
      "name": "Divine Hammer",
-     "n": 6
+     "n": 3
     }
    },
    "abilities": {
@@ -2599,7 +2599,7 @@
    "cast_counts": {
     "51505": {
      "name": "Lava Burst",
-     "n": 14
+     "n": 13
     },
     "79206": {
      "name": "Spiritwalker's Grace",
@@ -2647,8 +2647,8 @@
      "51505": {
       "name": "Lava Burst",
       "amount": 2807859,
-      "casts": 14,
-      "per_cast": 200561.35714285713
+      "casts": 13,
+      "per_cast": 215989.15384615384
      },
      "77478": {
       "name": "Earthquake",
@@ -3103,7 +3103,7 @@
     },
     "219199": {
      "name": "Dire Beast",
-     "n": 4
+     "n": 2
     },
     "264735": {
      "name": "Survival of the Fittest",
