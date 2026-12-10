@@ -1,6 +1,6 @@
 # dungeon-guide: native dungeon guides
 
-`compile_dungeon_guide.py` compiles the committed `dungeon_guides/*.guide` files (one per dungeon) into one
+`compile_dungeon_guide.py` compiles the committed `dungeon_guides/*.guide` files (one per dungeon or raid) into one
 characters-DB migration, the way `tools/rotation-dsl/compile_dsl.py` compiles `bot_rotations_dsl/`. A dungeon with
 a file here is walked from the file; `tools/guide-compiler/compile_guides.py` skips the Zygor guide of its
 instance map (no `bot_guide_step`, `bot_dungeon_guide`, `bot_guide_step_path` or `bot_instance_route` row for it)
@@ -11,6 +11,7 @@ tools/dungeon-guide/compile_dungeon_guide.py                       # report only
 tools/dungeon-guide/compile_dungeon_guide.py --check --out F.sql   # diff against the written file
 tools/dungeon-guide/compile_dungeon_guide.py --write --out <slice tree>/sql/updates/characters/master/<name>.sql
 tools/dungeon-guide/compile_dungeon_guide.py --offline             # grammar only: no world DB, DB2 or mmaps (tests)
+tools/dungeon-guide/compile_dungeon_guide.py --encounters --write --out <slice tree>/sql/updates/characters/master/<name>.sql
 ```
 
 `<name>` comes from `tools/sql-migration/wow-sql-migration next --db characters`. `--db` is the world DB's mysql
@@ -68,6 +69,55 @@ Each refuses the whole run (exit 1, nothing written) with `file:line: what`:
   missing from `gossip_menu_option`;
 - a walk or kill on a UiMap that is not a declared floor, a walk with no kill after it, a gate whose boss has no
   `kill`, two files for one map.
+
+## Encounter blocks
+
+A guide file also holds the encounter policies the bots fight its bosses by: one `encounter` block per boss,
+compiled by `--encounters` into its own characters-DB migration and loaded by the worldserver into
+`BotEncounter::Policy` (`BotEncounter::LoadPolicies`, at startup and on `.bots encounter reload`; `.bots encounter
+dump` prints every loaded field). A raid has no dungeon guide, so a raid's file starts `raid NAME` instead of
+`dungeon NAME` and holds only `map` and encounter blocks: it adds no guide step (the raid finder walks the wing by its own
+route). Block order is the order the worldserver tries the policies in (the first whose boss is engaged near the bot).
+
+```
+raid The Venomous Abyss
+map 3004
+encounter 3470 | Nek'zali the Soulcoiler         # the DungeonEncounter id
+  boss 259927 | name                             # each boss entry of the encounter (at least one)
+  priority 263050 | name                         # adds the marking tank marks, in this order
+  intercept 261763 | name                        # adds a damage dealer steps on
+  spread 261509 | name                           # walking adds the damage dealers split over
+  shield 1289696 | name                          # the boss's shield aura while the priority adds live
+  soak CASTER SPELL radius YD soakers N [at_caster] | name
+  tank_swap AURA stacks N [hold SPELL[,SPELL]] | name
+  no_go YD | name                                # a disk round the boss's home nobody stands in
+  stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE
+  carried AURA min YD dispel_min YD dispel_clear YD [burst SPELL burst_delay_ms MS] [dispel_wait_left_ms MS] | name
+  walk_out CASTER SPELL yards YD | name
+  raid_cooldown SPELL from MS to MS | name
+  tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS]
+end
+```
+
+An ANGLE carries its unit: `180deg` or `1.22rad`. The tactic vocabulary is C++ in `BotEncounter.cpp`, named here:
+verbs `slow root stun knockback grip`; target selectors `walking_add` (the encounter's walking spread add in reach,
+the bot's victim first) and `walking_add_grip` (the walking add a grip pulls away from the boss's home); roles `tank
+healer melee ranged damage`; condition `not_slowed`.
+
+| table | rows |
+|---|---|
+| `bot_encounter` | one per block: ids, `ordinal`, shield, no-go, stand, carried aura and tank swap fields |
+| `bot_encounter_unit` | `kind` boss / priority / intercept / spread, in line order |
+| `bot_encounter_soak`, `bot_encounter_hold_cast`, `bot_encounter_walk_out`, `bot_encounter_raid_cooldown`, `bot_encounter_tactic` | one per rule, in line order |
+
+The migration creates the tables (`CREATE TABLE IF NOT EXISTS`), deletes every row and inserts the blocks of every file
+again (re-running changes nothing). Compile checks, each refusing the whole run with `file:line: what`: an unknown
+line or field, a repeated one-per-block line, a value out of range, a block with no `boss`, a `stand` (or a carried
+aura's distances) without `no_go`, a walking-add tactic without a `spread` line, an encounter id given twice; and,
+unless `--offline`: a creature entry missing from `world.creature_template`, a spell id missing from the client
+`SpellName`, an encounter id that is not a client `DungeonEncounter` of the file's map, and a tactic verb, selector,
+role or condition the engine's `BotEncounter.cpp` (`--engine`, default `trinitycore/src/server/game/Bots/`) does not
+name, or one it names that the compiler does not know.
 
 ## Tests
 

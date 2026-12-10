@@ -359,6 +359,133 @@ def test_check_flags_a_stale_file(tmp_path, capsys):
                    "--quiet"])
     assert rc == 1 and "STALE" in capsys.readouterr().out
 
+# -- encounter blocks ------------------------------------------------------------------------------------------
+
+VA = os.path.join(REPO, "dungeon_guides", "the-venomous-abyss.guide")
+
+RAID = """\
+raid Test Raid
+map 901
+encounter 50 | Boss
+  boss 10 | the boss
+  priority 11 | an add
+  spread 12 | a walker
+  no_go 8
+  stand boss 10 bearing 180deg ranged 28 healer 23 ranged_arc 1.22rad healer_arc 0.87rad
+  tactic slow walking_add roles damage gap 8000
+end
+"""
+
+ENGINE = """\
+char const* TacticName(Tactic verb)
+{
+    switch (verb)
+    {
+        case Tactic::Slow:      return "slow";
+        case Tactic::Root:      return "root";
+        case Tactic::Stun:      return "stun";
+        case Tactic::Knockback: return "knockback";
+        case Tactic::Grip:      return "grip";
+        default:                return "unknown";
+    }
+}
+char const* TacticTargetName(TacticTarget target)
+{
+    switch (target)
+    {
+        case TacticTarget::WalkingAdd:     return "walking_add";
+        case TacticTarget::WalkingAddGrip: return "walking_add_grip";
+        default:                           return "unknown";
+    }
+}
+    { { "tank", TACTIC_ROLE_TANK }, { "healer", TACTIC_ROLE_HEALER }, { "melee", TACTIC_ROLE_MELEE },
+      { "ranged", TACTIC_ROLE_RANGED }, { "damage", TACTIC_ROLE_DAMAGE } }
+    { { "not_slowed", TACTIC_IF_NOT_SLOWED } }
+"""
+
+
+def encounter_sql(directory, engine=None):
+    args = types.SimpleNamespace(offline=True, engine=engine, db=None)
+    problems = cdg.Problems()
+    _guides, sql = cdg.compile_encounters(str(directory), args, problems)
+    return sql, problems.items
+
+
+def test_va_file_parses_to_the_four_policies():
+    guide, problems = parse(open(VA, encoding="utf-8").read(), VA)
+    assert not problems
+    assert guide.kind == "raid" and guide.map_id == 3004 and not guide.kills
+    assert [e.id for e in guide.encounters] == [3470, 3421, 3429, 3492]
+    nek = guide.encounters[0]
+    assert [u[1] for u in nek.units["priority"]] == [263050, 261509]
+    assert nek.tank_swap[1:4] == (1284109, 6, [1284103])
+    assert nek.stand[1]["bearing"] == pytest.approx(3.141592653589793)
+    assert nek.stand[1]["ranged_arc"] == 1.22
+    assert [(t[1], t[2], t[3], t[4], t[5]) for t in nek.tactics] == [
+        ("grip", "walking_add_grip", ["tank", "damage"], [], 0), ("stun", "walking_add", ["damage"], [], 0),
+        ("slow", "walking_add", ["damage"], [], 8000), ("root", "walking_add", ["damage"], ["not_slowed"], 12000)]
+    assert guide.encounters[3].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
+
+
+def test_raid_file_adds_no_guide_steps():
+    sql = offline_sql(os.path.join(REPO, "dungeon_guides"))
+    assert "3004" not in sql
+
+
+def test_encounter_sql_rows(tmp_path):
+    (tmp_path / "r.guide").write_text(RAID)
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert not problems
+    assert "CREATE TABLE IF NOT EXISTS `bot_encounter_tactic`" in sql
+    assert "DELETE FROM `bot_encounter`;" in sql
+    assert ("VALUES (50,901,0,'Boss','dungeon_guides/r.guide',0,8,10,3.141592653589793,28,23,1.22,0.87,0,0,0,0,0,0,0,"
+            "0,0);") in sql
+    assert "VALUES (50,'spread',0,12,'a walker');" in sql
+    assert "VALUES (50,0,'slow','walking_add','damage','',8000,'');" in sql
+    assert encounter_sql(tmp_path, str(engine)) == (sql, [])
+
+
+def test_engine_disagreement_refuses(tmp_path):
+    (tmp_path / "r.guide").write_text(RAID)
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE.replace('return "grip";', 'return "pull";'))
+    _sql, problems = encounter_sql(tmp_path, str(engine))
+    messages = [m for _p, _l, m in problems]
+    assert "the verb 'grip' of the guide vocabulary is not in the engine" in messages
+    assert any("the engine's verb 'pull'" in m for m in messages)
+
+
+@pytest.mark.parametrize("edit, line, message", [
+    (("  no_go 8\n", "  no_go 8 9\n"), 7, "expected `no_go RADIUS"),
+    (("  boss 10 | the boss\n", ""), 3, "encounter 50 has no `boss` line"),
+    (("  no_go 8\n", ""), 7, "the encounter needs `no_go`"),
+    (("  spread 12 | a walker\n", ""), 8, "it needs a `spread` line"),
+    (("tactic slow", "tactic freeze"), 9, "unknown tactic verb 'freeze'"),
+    (("walking_add roles", "nearest_add roles"), 9, "unknown tactic target selector 'nearest_add'"),
+    (("roles damage", "roles dps"), 9, "unknown role 'dps'"),
+    (("gap 8000", "gap 8000 if slowed"), 9, "unknown tactic condition 'slowed'"),
+    (("bearing 180deg", "bearing 180"), 8, "bearing needs its unit"),
+    (("healer 23", "healers 23"), 8, "unknown field 'healers'"),
+    (("  priority 11 | an add\n", "  priority 11 | an add\n  shield 5\n  shield 6\n"), 7, "`shield` is already given"),
+    (("end\n", ""), 3, "encounter 50 has no `end` line"),
+    (("map 901\n", "map 901\nkill 10 1 2 3\n"), 3, "a raid file holds encounter blocks only"),
+    (("  boss 10 | the boss\n", "  boss 10 | the boss\n  wipe 3\n"), 5, "unknown encounter line 'wipe'"),
+])
+def test_encounter_refusals_name_their_line(edit, line, message):
+    problems = refusal(RAID.replace(*edit))
+    assert any(l == line and message in m for _p, l, m in problems), problems
+
+
+def test_encounter_id_given_twice_refuses(tmp_path):
+    (tmp_path / "a.guide").write_text(RAID)
+    (tmp_path / "b.guide").write_text(RAID.replace("map 901", "map 902"))
+    engine = tmp_path / "BotEncounter.cpp"
+    engine.write_text(ENGINE)
+    sql, problems = encounter_sql(tmp_path, str(engine))
+    assert sql is None and any("encounter 50 is already given" in m for _p, _l, m in problems)
+
 
 if __name__ == "__main__":
     sys.exit(pytest.main([__file__, "-q"]))

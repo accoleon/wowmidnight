@@ -61,6 +61,29 @@ USE_TYPES = ("gameobject", "creature")
 BOSS_RADIUS = cg.INSTANCE_ROUTE_DEFAULT_RADIUS
 GUIDE_SUFFIX = ".guide"
 
+# The encounter block's vocabulary. The verbs, target selectors, roles and conditions are C++ in
+# `src/server/game/Bots/BotEncounter.cpp` (`TacticName`, `TacticTargetName`, the loader's role and condition names);
+# `--engine` re-reads that file and refuses a name the two sides disagree about.
+UNIT_KINDS = ("boss", "priority", "intercept", "spread")
+TACTIC_VERBS = ("slow", "root", "stun", "knockback", "grip")
+TACTIC_TARGETS = {
+    "walking_add": "the policy's walking spread add: the bot's victim when it is one, else the one in reach first expected "
+                   "at the boss's home",
+    "walking_add_grip": "the walking add a grip pulls away from the boss's home (BotEncounter::WalkingAddGripTarget)",
+}
+# Selectors that pick among the encounter's `spread` adds.
+SPREAD_TARGETS = ("walking_add", "walking_add_grip")
+TACTIC_ROLES = ("tank", "healer", "melee", "ranged", "damage")
+TACTIC_CONDITIONS = ("not_slowed",)
+STAND_KEYS = ("boss", "bearing", "ranged", "healer", "ranged_arc", "healer_arc")
+STAND_ANGLES = ("bearing", "ranged_arc", "healer_arc")
+CARRIED_KEYS = ("min", "dispel_min", "dispel_clear", "burst", "burst_delay_ms", "dispel_wait_left_ms")
+CARRIED_INTS = ("burst", "burst_delay_ms", "dispel_wait_left_ms")
+ENCOUNTER_WORDS = ("boss", "priority", "intercept", "spread", "shield", "soak", "tank_swap", "no_go", "stand", "carried",
+                   "walk_out", "raid_cooldown", "tactic")
+SINGLE_WORDS = ("shield", "tank_swap", "no_go", "stand", "carried")
+RAID_ONLY_WORDS = ("raid", "map", "encounter", "end")
+
 
 # ---------------------------------------------------------------------------
 # The model
@@ -122,10 +145,30 @@ class Kill:
 
 
 @dataclass
+class Encounter:
+    """An `encounter DUNGEON_ENCOUNTER_ID ... end` block: the policy the worldserver loads into `BotEncounter::Policy`."""
+    line: int
+    id: int
+    label: str
+    ordinal: int = 0
+    units: dict = field(default_factory=dict)       # kind -> [(line, entry, comment)]
+    shield: tuple | None = None                     # (line, spell, comment)
+    soaks: list = field(default_factory=list)       # (line, caster, spell, radius, soakers, at_caster, comment)
+    tank_swap: tuple | None = None                  # (line, aura, stacks, [hold spells], comment)
+    no_go: tuple | None = None                      # (line, radius, comment)
+    stand: tuple | None = None                      # (line, {key: value}, comment)
+    carried: tuple | None = None                    # (line, aura, {key: value}, comment)
+    walk_outs: list = field(default_factory=list)   # (line, caster, spell, yards, comment)
+    raid_cooldowns: list = field(default_factory=list)  # (line, spell, from_ms, to_ms, comment)
+    tactics: list = field(default_factory=list)     # (line, verb, target, roles, conditions, gap_ms, comment)
+
+
+@dataclass
 class Guide:
     path: str
     slug: str
     sha: str
+    kind: str = "dungeon"                           # dungeon | raid (a raid file holds encounter blocks only)
     name: str = ""
     map_id: int = 0
     floors: dict = field(default_factory=dict)      # floor number -> UiMap id
@@ -137,6 +180,7 @@ class Guide:
     uses: list = field(default_factory=list)
     gates: list = field(default_factory=list)
     kills: list = field(default_factory=list)
+    encounters: list = field(default_factory=list)
 
 
 class Problems:
@@ -203,7 +247,9 @@ def parse_text(text, path, problems):
                   else os.path.basename(path), sha=hashlib.sha256(text.encode("utf-8")).hexdigest())
     start = len(problems)
     pending = []            # walks waiting for their kill
-    prev = "header"         # header | tip | use | gate | with | walk | kill
+    prev = "header"         # header | tip | use | gate | with | walk | kill | end
+    block = None            # the open encounter block
+    non_raid = []           # (line, word) of the dungeon lines, refused in a raid file
     for lineno, raw in enumerate(text.splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -211,12 +257,43 @@ def parse_text(text, path, problems):
         word, _, rest = line.partition(" ")
         rest = rest.strip()
         try:
+            if block is not None:
+                if word == "end":
+                    if rest:
+                        raise _Bad("expected `end`")
+                    _close_encounter(block, path, problems)
+                    block = None
+                    prev = "end"
+                else:
+                    _LINE[0] = lineno
+                    _parse_encounter_line(block, word, rest)
+                continue
+            if word == "encounter":
+                block = _open_encounter(guide, rest, lineno)
+                continue
+            if word == "end":
+                raise _Bad("`end` closes an `encounter` block; none is open")
+            if word not in RAID_ONLY_WORDS:
+                non_raid.append((lineno, word))
             prev = _parse_line(guide, word, rest, lineno, pending, prev)
         except _Bad as exc:
             problems.add(path, lineno, str(exc))
+    if block is not None:
+        problems.add(path, block.line, f"encounter {block.id} has no `end` line")
     for walk in pending:
         problems.add(path, walk.line, "walk has no kill after it (a walk compiles to the path of the next kill)")
         break
+    if guide.kind == "raid":
+        for lineno, word in non_raid[:1]:
+            problems.add(path, lineno, f"a raid file holds encounter blocks only (raid, map, encounter ... end); "
+                                       f"`{word}` is a dungeon guide line")
+        if not guide.name:
+            problems.add(path, 1, "no `raid NAME` line")
+        if not guide.map_id:
+            problems.add(path, 1, "no `map ID` line")
+        if not guide.encounters:
+            problems.add(path, 1, "no `encounter` block")
+        return guide if len(problems) == start else None
     if not guide.name:
         problems.add(path, 1, "no `dungeon NAME` line")
     if not guide.map_id:
@@ -248,10 +325,13 @@ def parse_text(text, path, problems):
 
 
 def _parse_line(g, word, rest, lineno, pending, prev):
-    if word == "dungeon":
+    if word in ("dungeon", "raid"):
         if not rest:
-            raise _Bad("expected `dungeon NAME`")
+            raise _Bad(f"expected `{word} NAME`")
+        if g.name:
+            raise _Bad("the guide's name is already given (one `dungeon NAME` or `raid NAME` line)")
         g.name = rest
+        g.kind = word
         return "header"
     if word == "map":
         g.map_id = _int(rest, "map")
@@ -346,7 +426,184 @@ def _parse_line(g, word, rest, lineno, pending, prev):
                             _int(t[3], "UiMap id"), radius, label, list(pending)))
         pending.clear()
         return "kill"
-    raise _Bad(f"unknown line {word!r} (dungeon, map, floor, faction, levels, tip, use, gate, with, walk, kill)")
+    raise _Bad(f"unknown line {word!r} (dungeon, raid, map, floor, faction, levels, tip, use, gate, with, walk, kill, "
+               "encounter)")
+
+
+# ---------------------------------------------------------------------------
+# Encounter blocks
+# ---------------------------------------------------------------------------
+
+def _open_encounter(g, rest, lineno):
+    head, label = _split_label(rest)
+    t = head.split()
+    _want(t, 1, "encounter DUNGEON_ENCOUNTER_ID | name")
+    enc = Encounter(lineno, _int(t[0], "DungeonEncounter id"), label, ordinal=len(g.encounters))
+    if enc.id <= 0:
+        raise _Bad("the DungeonEncounter id must be positive")
+    g.encounters.append(enc)
+    return enc
+
+
+def _uint(token, what, hi=0xFFFFFFFF):
+    v = _int(token, what)
+    if v < 0 or v > hi:
+        raise _Bad(f"{what} must be 0..{hi}, got {v}")
+    return v
+
+
+def _yards(token, what):
+    v = _num(token, what)
+    if v < 0:
+        raise _Bad(f"{what} must not be negative, got {v}")
+    return v
+
+
+def _angle(token, what):
+    """`Ndeg` or `Nrad` -> radians; the unit is required."""
+    if token.endswith("deg"):
+        import math
+        return math.radians(_num(token[:-3], what))
+    if token.endswith("rad"):
+        return _num(token[:-3], what)
+    raise _Bad(f"{what} needs its unit: `{token}deg` or `{token}rad`")
+
+
+def _pairs(tokens, keys, usage):
+    """`key value key value ...` -> {key: value-token}; unknown or repeated keys refuse."""
+    if len(tokens) % 2:
+        raise _Bad(f"expected `{usage}`")
+    out = {}
+    for k, v in zip(tokens[0::2], tokens[1::2]):
+        if k not in keys:
+            raise _Bad(f"unknown field {k!r} (one of {', '.join(keys)})")
+        if k in out:
+            raise _Bad(f"field {k!r} is given twice")
+        out[k] = v
+    return out
+
+
+def _parse_encounter_line(enc, word, rest):
+    head, comment = _split_label(rest)
+    t = head.split()
+    if word not in ENCOUNTER_WORDS:
+        raise _Bad(f"unknown encounter line {word!r} ({', '.join(ENCOUNTER_WORDS)}, end)")
+    if word in SINGLE_WORDS and getattr(enc, word) is not None:
+        raise _Bad(f"`{word}` is already given on line {getattr(enc, word)[0]} (one per encounter)")
+    line = _LINE[0]
+    if word in UNIT_KINDS:
+        _want(t, 1, f"{word} CREATURE_ENTRY | name")
+        entry = _uint(t[0], "creature entry")
+        units = enc.units.setdefault(word, [])
+        if any(u[1] == entry for u in units):
+            raise _Bad(f"{word} {entry} is listed twice")
+        units.append((line, entry, comment))
+    elif word == "shield":
+        _want(t, 1, "shield AURA_SPELL | name")
+        enc.shield = (line, _uint(t[0], "aura spell"), comment)
+    elif word == "soak":
+        usage = "soak CASTER_ENTRY SPELL radius R soakers N [at_caster] | name"
+        at_caster = bool(t) and t[-1] == "at_caster"
+        if at_caster:
+            t = t[:-1]
+        if len(t) < 2:
+            raise _Bad(f"expected `{usage}`")
+        f = _pairs(t[2:], ("radius", "soakers"), usage)
+        if set(f) != {"radius", "soakers"}:
+            raise _Bad(f"expected `{usage}`")
+        soakers = _uint(f["soakers"], "soakers", 40)
+        if not soakers:
+            raise _Bad("soakers must be at least 1")
+        enc.soaks.append((line, _uint(t[0], "caster entry"), _uint(t[1], "cast spell"), _yards(f["radius"], "radius"),
+                          soakers, at_caster, comment))
+    elif word == "tank_swap":
+        usage = "tank_swap AURA stacks N [hold SPELL[,SPELL]] | name"
+        if len(t) < 1:
+            raise _Bad(f"expected `{usage}`")
+        f = _pairs(t[1:], ("stacks", "hold"), usage)
+        if "stacks" not in f:
+            raise _Bad(f"expected `{usage}`")
+        stacks = _uint(f["stacks"], "stacks", 255)
+        if not stacks:
+            raise _Bad("stacks must be at least 1")
+        holds = [_uint(x, "hold spell") for x in f["hold"].split(",")] if "hold" in f else []
+        enc.tank_swap = (line, _uint(t[0], "aura spell"), stacks, holds, comment)
+    elif word == "no_go":
+        _want(t, 1, "no_go RADIUS | name")
+        radius = _yards(t[0], "no_go radius")
+        if radius <= 0:
+            raise _Bad("no_go radius must be positive")
+        enc.no_go = (line, radius, comment)
+    elif word == "stand":
+        usage = "stand boss YD bearing ANGLE ranged YD healer YD ranged_arc ANGLE healer_arc ANGLE"
+        f = _pairs(t, STAND_KEYS, usage)
+        if "boss" not in f or "bearing" not in f:
+            raise _Bad("a stand needs at least `boss YD bearing ANGLE`")
+        enc.stand = (line, {k: (_angle(v, k) if k in STAND_ANGLES else _yards(v, k)) for k, v in f.items()}, comment)
+    elif word == "carried":
+        usage = "carried AURA min YD dispel_min YD dispel_clear YD [burst SPELL burst_delay_ms MS] [dispel_wait_left_ms MS]"
+        if len(t) < 1:
+            raise _Bad(f"expected `{usage}`")
+        f = _pairs(t[1:], CARRIED_KEYS, usage)
+        if ("burst" in f) != ("burst_delay_ms" in f):
+            raise _Bad("`burst` and `burst_delay_ms` go together")
+        enc.carried = (line, _uint(t[0], "aura spell"),
+                       {k: (_uint(v, k) if k in CARRIED_INTS else _yards(v, k)) for k, v in f.items()}, comment)
+    elif word == "walk_out":
+        _want(t, 4, "walk_out CASTER_ENTRY SPELL yards YD | name")
+        if t[2] != "yards":
+            raise _Bad("expected `walk_out CASTER_ENTRY SPELL yards YD | name`")
+        enc.walk_outs.append((line, _uint(t[0], "caster entry"), _uint(t[1], "cast spell"), _yards(t[3], "yards"), comment))
+    elif word == "raid_cooldown":
+        usage = "raid_cooldown SPELL from MS to MS | name"
+        _want(t, 5, usage)
+        f = _pairs(t[1:], ("from", "to"), usage)
+        lo, hi = _uint(f["from"], "from"), _uint(f["to"], "to")
+        if hi < lo:
+            raise _Bad(f"the window ends ({hi} ms) before it starts ({lo} ms)")
+        enc.raid_cooldowns.append((line, _uint(t[0], "cast spell"), lo, hi, comment))
+    elif word == "tactic":
+        usage = "tactic VERB TARGET roles ROLE[,ROLE] [if CONDITION[,CONDITION]] [gap MS] | comment"
+        if len(t) < 2:
+            raise _Bad(f"expected `{usage}`")
+        verb, target = t[0], t[1]
+        if verb not in TACTIC_VERBS:
+            raise _Bad(f"unknown tactic verb {verb!r} (one of {', '.join(TACTIC_VERBS)})")
+        if target not in TACTIC_TARGETS:
+            raise _Bad(f"unknown tactic target selector {target!r} (one of {', '.join(TACTIC_TARGETS)})")
+        f = _pairs(t[2:], ("roles", "if", "gap"), usage)
+        if "roles" not in f:
+            raise _Bad(f"expected `{usage}`: a tactic names the roles that answer it")
+        roles = f["roles"].split(",")
+        for r in roles:
+            if r not in TACTIC_ROLES:
+                raise _Bad(f"unknown role {r!r} (one of {', '.join(TACTIC_ROLES)})")
+        conds = f["if"].split(",") if "if" in f else []
+        for c in conds:
+            if c not in TACTIC_CONDITIONS:
+                raise _Bad(f"unknown tactic condition {c!r} (one of {', '.join(TACTIC_CONDITIONS)})")
+        gap = _uint(f["gap"], "gap") if "gap" in f else 0
+        enc.tactics.append((line, verb, target, roles, conds, gap, comment))
+
+
+# The line number `_parse_encounter_line` records (set by `parse_text` before each call).
+_LINE = [0]
+
+
+def _close_encounter(enc, path, problems):
+    """The checks of a whole block: what one line cannot see."""
+    if not enc.units.get("boss"):
+        problems.add(path, enc.line, f"encounter {enc.id} has no `boss` line")
+    if enc.stand is not None and enc.no_go is None:
+        problems.add(path, enc.stand[0], "a `stand` is measured from the no-go disk's centre: the encounter needs `no_go`")
+    if enc.carried is not None and enc.no_go is None and any(
+            enc.carried[2].get(k) for k in ("min", "dispel_min", "dispel_clear")):
+        problems.add(path, enc.carried[0], "the carried aura's distances are from the no-go disk's centre: the encounter "
+                                           "needs `no_go`")
+    for line, verb, target, *_rest in enc.tactics:
+        if target in SPREAD_TARGETS and not enc.units.get("spread"):
+            problems.add(path, line, f"tactic target {target} picks among the encounter's walking adds: it needs a "
+                                     "`spread` line")
 
 
 def load_guides(srcdir, problems):
@@ -625,6 +882,270 @@ def render(compiled, offline):
 
 
 # ---------------------------------------------------------------------------
+# Encounter blocks: checks and emit
+# ---------------------------------------------------------------------------
+
+ENCOUNTER_TABLES = (
+    ("bot_encounter",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL COMMENT 'DungeonEncounter.ID',\n"
+     "  `map_id` INT UNSIGNED NOT NULL,\n"
+     "  `ordinal` INT UNSIGNED NOT NULL DEFAULT 0 COMMENT 'the block''s place in its guide file: the order the policies are tried in',\n"
+     "  `name` VARCHAR(96) NOT NULL DEFAULT '',\n"
+     "  `source` VARCHAR(128) NOT NULL DEFAULT '' COMMENT 'the guide file',\n"
+     "  `boss_shield_aura` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `no_go_radius` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `stand_boss_yd` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `stand_bearing` FLOAT NOT NULL DEFAULT 0 COMMENT 'radians',\n"
+     "  `stand_ranged_yd` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `stand_healer_yd` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `stand_ranged_arc` FLOAT NOT NULL DEFAULT 0 COMMENT 'half arc, radians',\n"
+     "  `stand_healer_arc` FLOAT NOT NULL DEFAULT 0 COMMENT 'half arc, radians',\n"
+     "  `carried_aura` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `carried_min_yd` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `carried_dispel_min_yd` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `carried_dispel_clear_yd` FLOAT NOT NULL DEFAULT 0,\n"
+     "  `carried_burst_spell` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `carried_burst_delay_ms` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `carried_dispel_wait_left_ms` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `tank_swap_aura` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `tank_swap_stacks` TINYINT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: the encounter blocks of dungeon_guides/*.guide';\n"),
+    ("bot_encounter_unit",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_unit` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `kind` VARCHAR(16) NOT NULL COMMENT 'boss | priority | intercept | spread',\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `entry` INT UNSIGNED NOT NULL COMMENT 'creature_template.entry',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `kind`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: boss entries and add lists';\n"),
+    ("bot_encounter_soak",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_soak` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `caster_entry` INT UNSIGNED NOT NULL,\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL,\n"
+     "  `radius` FLOAT NOT NULL,\n"
+     "  `soakers` TINYINT UNSIGNED NOT NULL,\n"
+     "  `at_caster` TINYINT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: soaks';\n"),
+    ("bot_encounter_hold_cast",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_hold_cast` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL COMMENT 'a boss cast the tank swap waits out',\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: tank swap hold casts';\n"),
+    ("bot_encounter_walk_out",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_walk_out` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `caster_entry` INT UNSIGNED NOT NULL,\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL,\n"
+     "  `yards` FLOAT NOT NULL,\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: walk-outs';\n"),
+    ("bot_encounter_raid_cooldown",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_raid_cooldown` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `cast_spell` INT UNSIGNED NOT NULL,\n"
+     "  `from_ms` INT UNSIGNED NOT NULL,\n"
+     "  `to_ms` INT UNSIGNED NOT NULL,\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: raid cooldown windows';\n"),
+    ("bot_encounter_tactic",
+     "CREATE TABLE IF NOT EXISTS `bot_encounter_tactic` (\n"
+     "  `dungeon_encounter_id` INT UNSIGNED NOT NULL,\n"
+     "  `idx` INT UNSIGNED NOT NULL,\n"
+     "  `verb` VARCHAR(16) NOT NULL,\n"
+     "  `target` VARCHAR(32) NOT NULL COMMENT 'a target selector of BotEncounter.cpp',\n"
+     "  `roles` VARCHAR(64) NOT NULL,\n"
+     "  `conditions` VARCHAR(64) NOT NULL DEFAULT '',\n"
+     "  `bot_gap_ms` INT UNSIGNED NOT NULL DEFAULT 0,\n"
+     "  `comment` VARCHAR(255) NOT NULL DEFAULT '',\n"
+     "  PRIMARY KEY (`dungeon_encounter_id`, `idx`)\n"
+     ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Bot encounter policies: tactic rules';\n"),
+)
+
+
+def encounter_entries(enc):
+    """[(line, entry, what)] of every creature entry the block names."""
+    out = [(u[0], u[1], kind) for kind, units in enc.units.items() for u in units]
+    out += [(r[0], r[1], "soak caster") for r in enc.soaks]
+    out += [(r[0], r[1], "walk_out caster") for r in enc.walk_outs]
+    return out
+
+
+def encounter_spells(enc):
+    """[(line, spell, what)] of every spell id the block names."""
+    out = []
+    if enc.shield:
+        out.append((enc.shield[0], enc.shield[1], "shield"))
+    out += [(r[0], r[2], "soak spell") for r in enc.soaks]
+    if enc.tank_swap:
+        out.append((enc.tank_swap[0], enc.tank_swap[1], "tank_swap aura"))
+        out += [(enc.tank_swap[0], h, "tank_swap hold") for h in enc.tank_swap[3]]
+    if enc.carried:
+        out.append((enc.carried[0], enc.carried[1], "carried aura"))
+        if enc.carried[2].get("burst"):
+            out.append((enc.carried[0], enc.carried[2]["burst"], "carried burst"))
+    out += [(r[0], r[2], "walk_out spell") for r in enc.walk_outs]
+    out += [(r[0], r[1], "raid_cooldown spell") for r in enc.raid_cooldowns]
+    return out
+
+
+def check_encounter_ids(guides, problems):
+    seen = {}
+    for g in guides:
+        for enc in g.encounters:
+            if enc.id in seen:
+                problems.add(g.path, enc.line, f"encounter {enc.id} is already given at {_rel(seen[enc.id][0])}:{seen[enc.id][1]}")
+            else:
+                seen[enc.id] = (g.path, enc.line)
+
+
+def load_db2_tables():
+    """-> (DungeonEncounter by id, SpellName by id) through dev-tools/wowdb2, or None when unreadable."""
+    reader = os.path.join(_REPO, "dev-tools", "wowdb2")
+    if reader not in sys.path:
+        sys.path.insert(0, reader)
+    try:
+        import wowdb2
+        return wowdb2.open_table("DungeonEncounter").by_id, wowdb2.open_table("SpellName").by_id
+    except (ImportError, OSError, KeyError):
+        return None
+
+
+def check_encounters_world(guides, world, db2, problems):
+    """Every creature entry in world.creature_template, every spell id in the client SpellName, every encounter id a
+    DungeonEncounter of the file's map."""
+    entries = {e for g in guides for enc in g.encounters for _l, e, _w in encounter_entries(enc)}
+    names = world.creature_names(entries) if world else {}
+    for g in guides:
+        for enc in g.encounters:
+            for line, entry, what in encounter_entries(enc):
+                if world and entry not in names:
+                    problems.add(g.path, line, f"{what} entry {entry} is not in world.creature_template")
+            if db2 is None:
+                continue
+            encounters, spells = db2
+            row = encounters.get(enc.id)
+            if row is None:
+                problems.add(g.path, enc.line, f"encounter {enc.id} is not a DungeonEncounter of the client data")
+            elif int(row.get("MapID") or 0) != g.map_id:
+                problems.add(g.path, enc.line, f"encounter {enc.id} ({row.get('Name')}) is on map {row.get('MapID')}, "
+                                               f"not this file's map {g.map_id}")
+            for line, spell, what in encounter_spells(enc):
+                if spell not in spells:
+                    problems.add(g.path, line, f"{what} {spell} is not a spell of the client data (SpellName)")
+    if db2 is None:
+        problems.add(guides[0].path if guides else "-", 1, "client DB2 unreadable (dev-tools/wowdb2): no DungeonEncounter "
+                                                           "or spell check")
+    return names
+
+
+ENGINE_DEFAULT = os.path.join(_REPO, "trinitycore", "src", "server", "game", "Bots", "BotEncounter.cpp")
+
+
+def check_engine(path, problems):
+    """The verb, selector, role and condition names of the engine's `BotEncounter.cpp` against this vocabulary."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            src = fh.read()
+    except OSError as exc:
+        problems.add(path, 1, f"engine source unreadable: {exc}")
+        return
+
+    def body(fn):
+        m = re.search(r"char const\* " + fn + r"\([^)]*\)\s*\{(.*?)\n\}", src, re.S)
+        return m.group(1) if m else ""
+
+    engine = {
+        "verb": set(re.findall(r'case Tactic::\w+:\s*return "(\w+)"', body("TacticName"))),
+        "target selector": set(re.findall(r'case TacticTarget::\w+:\s*return "(\w+)"', body("TacticTargetName"))),
+        "role": set(re.findall(r'\{ "(\w+)", TACTIC_ROLE_\w+ \}', src)),
+        "condition": set(re.findall(r'\{ "(\w+)", TACTIC_IF_\w+ \}', src)),
+    }
+    ours = {"verb": set(TACTIC_VERBS), "target selector": set(TACTIC_TARGETS), "role": set(TACTIC_ROLES),
+            "condition": set(TACTIC_CONDITIONS)}
+    for what, names in ours.items():
+        for name in sorted(names - engine[what]):
+            problems.add(path, 1, f"the {what} {name!r} of the guide vocabulary is not in the engine")
+        for name in sorted(engine[what] - names):
+            problems.add(path, 1, f"the engine's {what} {name!r} is not in the guide vocabulary (compile_dungeon_guide.py)")
+
+
+def _uint_list(values):
+    return ",".join(map(str, values))
+
+
+def encounter_sql(guides):
+    out = ["-- generated by tools/dungeon-guide/compile_dungeon_guide.py --encounters from dungeon_guides/; do not edit.\n"
+           "-- Idempotent: the tables hold only guide rows; every row is deleted and inserted again.\n"]
+    for g in guides:
+        if g.encounters:
+            out.append(f"-- {g.name} (map {g.map_id}): dungeon_guides/{os.path.basename(g.path)} sha256 {g.sha}\n")
+    out += [ddl for _t, ddl in ENCOUNTER_TABLES]
+    out += [f"DELETE FROM `{t}`;\n" for t, _ddl in reversed(ENCOUNTER_TABLES)]
+    for g in guides:
+        for enc in g.encounters:
+            stand = enc.stand[1] if enc.stand else {}
+            carried = enc.carried[2] if enc.carried else {}
+            vals = [enc.id, g.map_id, enc.ordinal, q(enc.label[:96]), q(("dungeon_guides/" + os.path.basename(g.path))[:128]),
+                    enc.shield[1] if enc.shield else 0, _fexact(enc.no_go[1]) if enc.no_go else 0]
+            vals += [_fexact(stand.get(k, 0.0)) for k in STAND_KEYS]
+            vals += [enc.carried[1] if enc.carried else 0]
+            vals += [_fexact(carried.get(k, 0.0)) for k in ("min", "dispel_min", "dispel_clear")]
+            vals += [carried.get(k, 0) for k in CARRIED_INTS]
+            vals += [enc.tank_swap[1] if enc.tank_swap else 0, enc.tank_swap[2] if enc.tank_swap else 0]
+            out.append("INSERT INTO `bot_encounter` (dungeon_encounter_id,map_id,ordinal,name,source,boss_shield_aura,"
+                       "no_go_radius,stand_boss_yd,stand_bearing,stand_ranged_yd,stand_healer_yd,stand_ranged_arc,"
+                       "stand_healer_arc,carried_aura,carried_min_yd,carried_dispel_min_yd,carried_dispel_clear_yd,"
+                       "carried_burst_spell,carried_burst_delay_ms,carried_dispel_wait_left_ms,tank_swap_aura,"
+                       "tank_swap_stacks) VALUES (%s);\n" % ",".join(map(str, vals)))
+            for kind in UNIT_KINDS:
+                for i, (_l, entry, comment) in enumerate(enc.units.get(kind, [])):
+                    out.append("INSERT INTO `bot_encounter_unit` (dungeon_encounter_id,kind,idx,entry,comment) VALUES "
+                               "(%d,%s,%d,%d,%s);\n" % (enc.id, q(kind), i, entry, q(comment[:255])))
+            for i, (_l, caster, spell, radius, soakers, at_caster, comment) in enumerate(enc.soaks):
+                out.append("INSERT INTO `bot_encounter_soak` (dungeon_encounter_id,idx,caster_entry,cast_spell,radius,"
+                           "soakers,at_caster,comment) VALUES (%d,%d,%d,%d,%s,%d,%d,%s);\n"
+                           % (enc.id, i, caster, spell, _fexact(radius), soakers, int(at_caster), q(comment[:255])))
+            if enc.tank_swap:
+                for i, spell in enumerate(enc.tank_swap[3]):
+                    out.append("INSERT INTO `bot_encounter_hold_cast` (dungeon_encounter_id,idx,cast_spell,comment) VALUES "
+                               "(%d,%d,%d,%s);\n" % (enc.id, i, spell, q(enc.tank_swap[4][:255])))
+            for i, (_l, caster, spell, yards, comment) in enumerate(enc.walk_outs):
+                out.append("INSERT INTO `bot_encounter_walk_out` (dungeon_encounter_id,idx,caster_entry,cast_spell,yards,"
+                           "comment) VALUES (%d,%d,%d,%d,%s,%s);\n" % (enc.id, i, caster, spell, _fexact(yards),
+                                                                         q(comment[:255])))
+            for i, (_l, spell, lo, hi, comment) in enumerate(enc.raid_cooldowns):
+                out.append("INSERT INTO `bot_encounter_raid_cooldown` (dungeon_encounter_id,idx,cast_spell,from_ms,to_ms,"
+                           "comment) VALUES (%d,%d,%d,%d,%d,%s);\n" % (enc.id, i, spell, lo, hi, q(comment[:255])))
+            for i, (_l, verb, target, roles, conds, gap, comment) in enumerate(enc.tactics):
+                out.append("INSERT INTO `bot_encounter_tactic` (dungeon_encounter_id,idx,verb,target,roles,conditions,"
+                           "bot_gap_ms,comment) VALUES (%d,%d,%s,%s,%s,%s,%d,%s);\n"
+                           % (enc.id, i, q(verb), q(target), q(",".join(roles)), q(",".join(conds)), gap,
+                              q(comment[:255])))
+    return "".join(out)
+
+
+def _fexact(v):
+    """A float column's value: the shortest text that reads back as the same double (a FLOAT column then rounds it
+    to the float a C++ `float` literal of the same text is)."""
+    v = float(v)
+    return str(int(v)) if v == int(v) else repr(v)
+
+
+# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -651,11 +1172,13 @@ def compile_guides_dir(srcdir, args, problems, uimap_loader=cg.load_uimap_index,
     compiled = []
     uimap_index = None
     world = None
-    if not args.offline and guides:
+    if not args.offline and any(g.kind == "dungeon" for g in guides):
         world = World(args.db)
         uimap_index = uimap_loader(args.dbc)
     for guide in guides:
         names, spawns, entrance = {}, {}, None
+        if guide.kind == "raid":
+            continue        # encounter blocks only: `--encounters` compiles them
         if world:
             try:
                 names, spawns = check_world(guide, world, uimap_index, problems)
@@ -683,7 +1206,16 @@ def main(argv=None):
                     "(SELECT-only; the SQL is its last argument)")
     ap.add_argument("--dbc", default=_shared(os.path.join("data", "dbc", "enUS")), help="client DB2 directory")
     ap.add_argument("--mmaps", default=_shared(os.path.join("data", "mmaps")), help="mmap directory")
+    ap.add_argument("--encounters", action="store_true",
+                    help="compile the encounter blocks into the bot_encounter tables instead of the guide steps "
+                         "(--out default: build/dungeon-guides/bot_encounters.sql)")
+    ap.add_argument("--engine", default=None,
+                    help="the engine's BotEncounter.cpp whose verb, selector, role and condition names the encounter "
+                         "vocabulary is checked against (default: trinitycore/src/server/game/Bots/BotEncounter.cpp when "
+                         "present)")
     args = ap.parse_args(argv)
+    if args.encounters and args.out == ap.get_default("out"):
+        args.out = os.path.join(_REPO, "build", "dungeon-guides", "bot_encounters.sql")
 
     if args.check and args.write:
         sys.exit("--check never writes --out; drop --write (or run --write, then --check)")
@@ -697,6 +1229,8 @@ def main(argv=None):
         sys.exit(f"no {GUIDE_SUFFIX} files under {_rel(srcdir)}/ - nothing to compile")
 
     problems = Problems()
+    if args.encounters:
+        return _finish(args, srcdir, *compile_encounters(srcdir, args, problems), problems)
     compiled = compile_guides_dir(srcdir, args, problems)
     if problems:
         problems.print()
@@ -719,6 +1253,45 @@ def main(argv=None):
                 print(f"    bot_instance_route: {len(route)} row(s) "
                       f"({', '.join(f'{r[6]} {fnum(r[2])},{fnum(r[3])}' for r in route)})")
 
+    return _write_or_check(args, sql, out, len(compiled))
+
+
+def compile_encounters(srcdir, args, problems, db2_loader=None):
+    """-> (guides with encounter blocks, sql or None); problems collects every refusal."""
+    guides = [g for g in load_guides(srcdir, problems) if g.encounters]
+    check_encounter_ids(guides, problems)
+    if not args.offline and guides:
+        try:
+            check_encounters_world(guides, World(args.db), (db2_loader or load_db2_tables)(), problems)
+        except cg.tcworld.DbError as exc:
+            problems.add(guides[0].path, 1, str(exc))
+    engine = args.engine or (ENGINE_DEFAULT if os.path.exists(ENGINE_DEFAULT) else None)
+    if engine:
+        check_engine(engine, problems)
+    elif not args.offline:
+        problems.add(srcdir, 1, "no engine BotEncounter.cpp to check the tactic vocabulary against (--engine)")
+    return guides, None if problems else encounter_sql(guides)
+
+
+def _finish(args, srcdir, guides, sql, problems):
+    if problems:
+        problems.print()
+        print(f"{len(problems)} refusal(s) - nothing written")
+        return 1
+    out = os.path.abspath(args.out)
+    if not args.quiet:
+        print(f"dir   : {_rel(srcdir)}/" + ("  (OFFLINE: no world DB or DB2 checks)" if args.offline else ""))
+        for g in guides:
+            for enc in g.encounters:
+                units = ", ".join(f"{len(v)} {k}" for k, v in enc.units.items())
+                print(f"  encounter {enc.id} {enc.label} (map {g.map_id}, {_rel(g.path)}): {units}; {len(enc.soaks)} soak, "
+                      f"{len(enc.walk_outs)} walk_out, {len(enc.raid_cooldowns)} raid_cooldown, {len(enc.tactics)} tactic"
+                      f"{', no_go' if enc.no_go else ''}{', stand' if enc.stand else ''}{', carried' if enc.carried else ''}"
+                      f"{', tank_swap' if enc.tank_swap else ''}{', shield' if enc.shield else ''}")
+    return _write_or_check(args, sql, out, sum(len(g.encounters) for g in guides))
+
+
+def _write_or_check(args, sql, out, count):
     if args.check:
         handle, tmp = tempfile.mkstemp(prefix="dungeon-guide-", suffix=".sql")
         try:
@@ -738,7 +1311,7 @@ def main(argv=None):
                     print(f"check: {_rel(out)} is STALE ({len(current)} bytes on disk, {len(new)} compiled) - "
                           "run with --write")
                     return 1
-                print(f"check: {_rel(out)} is up to date ({len(compiled)} guide(s))")
+                print(f"check: {_rel(out)} is up to date ({count} guide(s) or encounter(s))")
             else:
                 print(f"check: {_rel(out)} does not exist yet - nothing stale; run --write to create it")
             return 0
@@ -747,7 +1320,7 @@ def main(argv=None):
 
     if args.write:
         atomic_write(out, sql, newline="\n")
-        print(f"wrote {_rel(out)} ({len(compiled)} guide(s))")
+        print(f"wrote {_rel(out)} ({count} guide(s) or encounter(s))")
     else:
         print(f"out   : {_rel(out)} not written (report only - pass --write)")
     return 0

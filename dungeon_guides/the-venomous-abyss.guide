@@ -1,0 +1,70 @@
+# The Venomous Abyss (raid map 3004): the encounter policies the bots fight its bosses by.
+# Compiled by tools/dungeon-guide/compile_dungeon_guide.py --encounters into the characters-DB tables bot_encounter,
+# bot_encounter_unit, bot_encounter_soak, bot_encounter_hold_cast, bot_encounter_walk_out, bot_encounter_raid_cooldown
+# and bot_encounter_tactic; the grammar is tools/dungeon-guide/README.md. A `raid` file holds encounter blocks only: the
+# raid finder walks the wing by its own route, so this file adds no guide steps for the map.
+#
+# The blocks keep the order the worldserver tries them in (the first whose boss is engaged near the bot applies).
+
+raid The Venomous Abyss
+map 3004
+
+# Nek'zali the Soulcoiler. Tether of Awakening shields her while the two Echoes of Jawae live, so the Echoes die first,
+# then the Restless Amani that walk to the Soulcoil Well. Each Echo's Hungering Pyre splits over the players within
+# 10 yd: ten members soak it. Hollowing Strikes stacks on her tank; the other tank takes her at six stacks, after any
+# Possession Barrage has resolved. The Soulcoil Well (areatrigger 41698, an 8 yd sphere at her home) hurts whoever stands
+# in it: she is held 10 yd from its centre on the entrance side (west), the ranged stand 28 yd and the healers 23 yd from
+# it on her side. An Essence Rend bearer leaves its Latent Cultist 30 yd or more from the well, and its dispel waits until
+# the bearer is clear of the others or 8 s of the aura are left; the Cultist bursts (1292899) at that spot 5.1 s after
+# the aura ends. The target of Possession Barrage walks 30 yd away from the raid for the cast, and the other tank taunts
+# her when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition, Ritual of Awakening and
+# Invoke from 28 to 40 s after each cast.
+encounter 3470 | Nek'zali the Soulcoiler
+  boss 259927 | Nek'zali the Soulcoiler
+  priority 263050 | Echo of Jawae
+  priority 261509 | Restless Amani
+  spread 261509 | Restless Amani, walking to the well
+  shield 1289696 | Tether of Awakening
+  soak 263050 1289855 radius 10 soakers 10 | Hungering Pyre
+  tank_swap 1284109 stacks 6 hold 1284103 | Hollowing Strikes; never during Possession Barrage
+  no_go 8 | the Soulcoil Well
+  stand boss 10 bearing 180deg ranged 28 healer 23 ranged_arc 1.22rad healer_arc 0.87rad
+  carried 1287434 min 30 dispel_min 30 dispel_clear 8 burst 1292899 burst_delay_ms 5100 dispel_wait_left_ms 8000 | Essence Rend
+  walk_out 259927 1284103 yards 30 | Possession Barrage
+  raid_cooldown 1285681 from 28000 to 40000 | Soulcoil Ignition
+  raid_cooldown 1295124 from 28000 to 40000 | Ritual of Awakening
+  raid_cooldown 1299673 from 28000 to 40000 | Invoke
+  # The walking Restless Amani: one grip pulls an Amani away from the well (never onto the ranged stand); the damage
+  # dealers then stun it (an Amani whose stun has diminished is skipped), slow it, and root one nobody slowed (the
+  # casters' damage breaks a root). A bot slows at most once per 8 s and roots at most once per 12 s.
+  tactic grip walking_add_grip roles tank,damage
+  tactic stun walking_add roles damage
+  tactic slow walking_add roles damage gap 8000
+  tactic root walking_add roles damage if not_slowed gap 12000
+end
+
+# The Twin Fangs: Vexhul and Ithraz. Venomous Emergence calls three Spawn of Vexhul that spit Corrosive Spit lines until
+# they die. Ithraz's Stone Breaker hits its tank three times a set, and each hit leaves a 90 s stack of 1289092 (+33%
+# Stone Breaker damage taken): the other tank takes Ithraz after a set's three hits.
+encounter 3421 | The Twin Fangs
+  boss 257361 | Vexhul
+  boss 257368 | Ithraz
+  priority 264023 | Spawn of Vexhul
+  tank_swap 1289092 stacks 3 | Stone Breaker vulnerability
+end
+
+# The Coiled Altar: Zul'jan and Hex Lord Malacrass. During Soulbinding the fragments of Malacrass crawl back to Zul'jan
+# and heal him when they reach him; a player who steps on a fragment destroys it.
+encounter 3429 | The Coiled Altar
+  boss 257911 | Zul'jan
+  boss 259854 | Hex Lord Malacrass
+  intercept 261763 | Soul Fragment
+end
+
+# Ula'tek: Ula'tek and Gore Rattle. Each Spectral Coil crashes 6 s after it rises, and its damage to the raid shrinks
+# with every player within 10 yd of it: half the raid stands under each coil.
+encounter 3492 | Ula'tek
+  boss 268956 | Ula'tek
+  boss 259555 | Gore Rattle
+  soak 267679 1299010 radius 10 soakers 11 at_caster | Spectral Coil
+end
