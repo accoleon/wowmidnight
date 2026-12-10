@@ -88,7 +88,7 @@ adds each pull's band verdict against the stored retail kill of its encounter an
 wipes, pass|fail`: pass = the last N pulls (`--last`, default 3) are all kills in band. A file written under a
 schema before 5 has no encounter tables: both subcommands then fail with one line naming the file and its schema.
 
-`telemetry <target> encounter ID [--player NAME] [--top N] [--difficulty D] [--wcl [--kills N]] [--ref [FILE] [--players] [--stage FILE]...] [--json]` prints, for the pull with
+`telemetry <target> encounter ID [--player NAME] [--top N] [--difficulty D] [--wcl [--kills N]] [--ref [FILE] [--players] [--stage FILE]... [--stages [--roster SUFFIX|NAMES] [--avoidable SPELL,...] [--offline]]] [--json]` prints, for the pull with
 `encounter.id` = ID, the tables Warcraft Logs shows, each value computed from the rows:
 
 - Damage done: per player the spec ("Class-Spec" in Warcraft Logs' icon spelling, from the ChrSpecialization id), role,
@@ -160,6 +160,18 @@ and the boss mechanics that should hit the player).
 `review`: the raid totals and per-role rows mark `review` where ours is better than the reference beyond 1.33 (damage taken
 under 0.75), beside `high` / `low`; damage taken by ability keeps `low` and adds "(review: missing or weak mechanic, or
 positioning)"; the report ends with one line counting the review items; `--json` carries them as `ref.review`.
+
+`--stages` (with `--ref`) prints damage taken by ability per encounter stage, ours against the stored reference kill. Our
+stages are the `stage` rows of `encounter_note`. The reference's stage starts are the `stage_starts` field of its `.json`
+(seconds into the kill, one per stage in our stage order), else the reference's `phases`. The reference's events come from
+`wcl-ref events`; with `--offline` an ability whose response is not cached is left out and named. Per ability and stage the
+table gives k/s, amount per hit and players hit per cast (hits of one ability within 1 s), ours, the reference and their
+ratio, with the stage lengths on top. Avoided swings (dodge, parry, miss) are counted apart from landed hits, and per-hit
+values use landed hits. A boss's melee and each add's melee are separate rows. An avoidable ability (`--avoidable`, else the
+`avoidable` field of the reference `.json`, a list of spell ids; none without either) is judged on the amount per hit, and
+fewer players hit per cast than 0.75 of the reference is `review` (positioning), not `low`. Other abilities keep the 0.75 to
+1.33 band on k/s. `--roster` counts only the events of players whose name ends with the suffix (or is in the
+comma-separated names). `stage_starts` and `avoidable` are hand-set; `wcl-ref rebuild` and `fetch --replace` keep them.
 
 - Kill time against the band `R` .. `R × 1.25` (`R` = the reference kill time): `in band`, `faster than the reference:
   mechanics missing or broken` below `R`, `too slow` above the band; a wipe gets no band.
