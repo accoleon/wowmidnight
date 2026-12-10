@@ -374,11 +374,11 @@ bot Fleikour BloodElf Male Rogue Assassination 90
     back=,id=272227,bonus_id=12841/42/13662
     chest=,id=271513,bonus_id=6652/12833/13690/13698/1545,enchant_id=7987
     shirt=,id=52019
-    wrist=,id=244576,bonus_id=12214/13667/12495/13751/14001/13696
+    wrist=,id=244576,bonus_id=12214/13667/12495/13751/14001/13696,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 90 mastery 1042 versatility 60)
     hands=,id=271511,bonus_id=6652/12834/13691/13697/1548
     waist=,id=272245,bonus_id=12842/13696/13662
-    legs=,id=244574,bonus_id=12214/13667/12495/13751/14001,enchant_id=8159
-    feet=,id=244569,bonus_id=12214/13667/12496/13751/14001,enchant_id=7993
+    legs=,id=244574,bonus_id=12214/13667/12495/13751/14001,enchant_id=8159,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 90 mastery 1042 versatility 60)
+    feet=,id=244569,bonus_id=12214/13667/12496/13751/14001,enchant_id=7993,crafted_stats=49/36 # crafted-stats-unlogged (residual crit 69 haste 90 mastery 1042 versatility 60)
     finger1=,id=272150,bonus_id=12834/6652/13668,gem_id=240892
     finger2=,id=272147,bonus_id=12834/6652/13668,enchant_id=7967,gem_id=240892
     trinket1=,id=251783,bonus_id=12842

@@ -496,7 +496,7 @@ bot Flaveim Dwarf Male DeathKnight Frost 90
   gear
     head=,id=271474,bonus_id=6652/13335/12854/13696/13692/13698/1587,enchant_id=7991
     neck=,id=268265,bonus_id=6652/13668/13334/13987/12854,gem_id=240983/240890
-    shoulder=,id=271444,bonus_id=6652/13662/13335/10844/12854,enchant_id=7973
+    shoulder=,id=271444,bonus_id=6652/13662/13335/10844/12854,enchant_id=7973,crafted_stats=32/36 # crafted-stats-unlogged (residual crit 303 haste 268 mastery -136 versatility -49)
     back=,id=268253,bonus_id=6652/13662/13335/13848
     chest=,id=271477,bonus_id=6652/13335/13848/13690/13698/1597,enchant_id=7987
     shirt=,id=52019

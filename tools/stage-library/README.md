@@ -18,6 +18,19 @@ tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...
   adds a `# reference: <NAME>` header line, and `--labels` (a JSON map of report actor id to label) puts a
   `# reference-player: <label>` comment above each bot's line: `tools/wcl-ref/wcl-ref` passes both, so a bot is linked to the
   reference player it was staged from.
+- Crafted items the log does not fully record: a gear entry whose ItemSparse has crafted stat slots (`StatModifierBonusStat`
+  24/25) and whose bonus ids hold no ItemBonus type-25 row gets `# crafted-stats-unlogged` at the end of its slot line (an
+  item with a type-25 row stages exactly from its bonus ids). When the logged combatant stat sheet (`combatantInfo.stats`:
+  Crit, Haste, Mastery, Versatility) and the server's game tables (`$RUNTIME_ROOT/data-*/gt`) are present, the line also
+  gets `crafted_stats=<a>/<b>` (ITEM_MOD ids 32 crit, 36 haste, 40 versatility, 49 mastery; one stat for an item with one
+  crafted slot): the two largest secondaries of the residual = logged sheet - the gear-only secondaries of every logged
+  item - enchants - gems. `GearStats` computes the gear-only stats the way `Player::_ApplyItemBonuses` does (StatPercentEditor
+  plus type-2 rows, RandPropPoints of the logged item level and quality, less StatPercentageOfSocket times the socket cost,
+  times CombatRatingsMultByILvl, rounded per stat) and the enchant and gem stats from SpellItemEnchantment scaled by
+  SpellScaling at level 90. The comment carries the residual; it adds `ambiguous: <stat> <n> and <stat> <n> within 10%` when the
+  second and third largest residuals are within 10%. All unlogged items of one player get the same pair, and the residual
+  also holds consumable, raid buff and trinket-proc stats the sheet was read with, so it is exact only for a player
+  without those. `build` templates are not marked.
 - `suffix`: the file with X (letters) appended to every name on `bot`, `party` and `raid` lines, a base name cut so base
   and suffix stay within 12 characters; two names that become one are an error. `./stack.sh stage|new --suffix X` uses it.
 - `build`: `stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage`, a `template` per spec and tier. Tiers
@@ -72,4 +85,4 @@ TraitNodeGroupXTraitCond, TraitNodeGroupXTraitNode, TraitNodeEntryXTraitCond, Sp
 `python3 tools/stage-library/tests/test_stage_library.py` (offline, no model): the encoder against the decoder port
 on logged talent trees and on every spec's compiled `bot_talent_build` rows (when the Zygor addon and lua are
 present), the slot map, the name generator, the percentile pick, the points guard, a golden `from-report` from a
-fixture cache, and the committed library's files. `python3 tools/tests/stage-check.py` covers `check`.
+fixture cache, the crafted-stat pair of a logged player (`tests/fixtures/crafted-player.json`), and the committed library's files. `python3 tools/tests/stage-check.py` covers `check`.

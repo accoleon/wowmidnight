@@ -449,6 +449,62 @@ class Library(unittest.TestCase):
         self.assertIn("# sample: n 12 characters, item level p25 300 / p50 312.5 / p90 325", text)
 
 
+@needs_db2
+class CraftedStats(unittest.TestCase):
+    """A player with unlogged crafted items (ItemSparse crafted stat slots, no type-25 ItemBonus row): the pair is the two
+    largest secondaries of the logged sheet less the gear-only stats of the other items, enchants and gems."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.gs = sl.GearStats()
+        if not cls.gs.have_tables:
+            raise unittest.SkipTest("game tables (data-*/gt) not found")
+        cls.ci = json.loads((FIXTURES / "crafted-player.json").read_text())
+
+    def test_unlogged_items_found(self):
+        res = self.gs.crafted_pairs(self.ci, 1)
+        self.assertEqual(sorted(g["id"] for g in res["items"]), [237830, 237831, 237833, 237835])
+
+    def test_pair_and_residual(self):
+        res = self.gs.crafted_pairs(self.ci, 1)
+        # the gap measured on a server run of the same gear: crit +203, haste +92, mastery +20, versatility +211
+        self.assertEqual(res["residual"], {"crit": 203, "haste": 92, "mastery": 20, "versatility": 211})
+        self.assertEqual(res["pair"], [40, 32])
+        self.assertIsNone(res["ambiguous"])
+
+    def test_marks_and_lines(self):
+        lines = sl.gear_lines(self.ci["gear"], sl.crafted_marks(self.gs.crafted_pairs(self.ci, 1)))
+        shoulder = [l for l in lines if l.startswith("shoulder=")][0]
+        self.assertIn(",crafted_stats=40/32 # crafted-stats-unlogged", shoulder)
+        self.assertEqual(len([l for l in lines if "crafted-stats-unlogged" in l]), 4)
+        self.assertFalse([l for l in lines if l.startswith("head=") and "#" in l])
+
+    def test_ambiguous_residual_is_commented(self):
+        ci = json.loads(json.dumps(self.ci))
+        ci["stats"]["Haste"]["max"] -= 92 - 190  # haste residual 190 against crit 203, versatility 211
+        res = self.gs.crafted_pairs(ci, 1)
+        self.assertEqual(res["pair"], [40, 32])
+        self.assertIn("ambiguous: crit 203 and haste 190", res["ambiguous"])
+        line = sl.gear_lines(ci["gear"], sl.crafted_marks(res))[2]
+        self.assertIn("ambiguous", line)
+
+    def test_no_sheet_marks_without_a_pair(self):
+        ci = dict(self.ci, stats={})
+        res = self.gs.crafted_pairs(ci, 1)
+        self.assertIsNone(res["pair"])
+        lines = sl.gear_lines(ci["gear"], sl.crafted_marks(res))
+        self.assertEqual(len([l for l in lines if "crafted-stats-unlogged # " in l or l.endswith("# crafted-stats-unlogged")]), 4)
+        self.assertFalse([l for l in lines if "crafted_stats=" in l])
+
+    def test_logged_item_is_not_unlogged(self):
+        # a crafted item with a type-25 row among its bonus ids is staged from the bonus ids
+        rows = [(b, r) for b, rs in self.gs.bonus.items() for r in rs if r[0] == sl.BONUS_CRAFTED_STAT]
+        self.assertTrue(rows)
+        self.assertFalse(self.gs.is_unlogged(237835, [rows[0][0]]))
+        self.assertTrue(self.gs.is_unlogged(237835, []))
+        self.assertFalse(self.gs.is_unlogged(271456, []))
+
+
 class DifficultyWords(unittest.TestCase):
     def test_every_word_and_the_numeric_alias(self):
         ids = [sl.raid_difficulty_id(w) for w in ("raid-finder", "raid-normal", "raid-heroic", "raid-mythic")]
