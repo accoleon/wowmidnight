@@ -30,21 +30,21 @@ when knows(498) and self_level >= 26 and ready(498) and in_combat and self_hp_pc
 # the bot at 50% health with 3 Holy Power, ahead of the Templar's Verdict 85256 / Divine Storm 53385 spenders.
 when in_combat and knows(633) and self_hp_pct <= 20 and not has_aura(25771) and ready(633) -> cast 633 self
 when in_combat and knows(85673) and self_hp_pct <= 50 and power(9) >= 3 and ready(85673) -> cast 85673 self
-# step 2: 31884 Avenging Wrath
-when knows(31884) and self_level >= 10 and ready(31884) and in_combat and not own_aura_up(31884) and not weapon_imbued(31884) and not poison_class_up(31884) and not heal_not_needed(31884) and not dot_still_running(31884) -> cast 31884
-# step 3: 343527 Execution Sentence
-when knows(343527) and self_level >= 10 and ready(343527) and in_combat and not own_aura_up(343527) and not weapon_imbued(343527) and not poison_class_up(343527) and not heal_not_needed(343527) and not dot_still_running(343527) -> cast 343527
-# step 4: 255937 Wake of Ashes
-when knows(255937) and self_level >= 10 and ready(255937) and in_combat and not own_aura_up(255937) and not weapon_imbued(255937) and not poison_class_up(255937) and not heal_not_needed(255937) and not dot_still_running(255937) -> cast 255937
-# step 5: 85256 Templar's Verdict
-when knows(85256) and self_level >= 10 and ready(85256) and in_combat and not own_aura_up(85256) and not weapon_imbued(85256) and not poison_class_up(85256) and not heal_not_needed(85256) and not dot_still_running(85256) -> cast 85256
-# step 6: 53385 Divine Storm
-when knows(53385) and self_level >= 10 and ready(53385) and in_combat and not own_aura_up(53385) and not weapon_imbued(53385) and not poison_class_up(53385) and not heal_not_needed(53385) and not dot_still_running(53385) -> cast 53385
-# step 7: 184575 Blade of Justice
-when knows(184575) and self_level >= 19 and ready(184575) and in_combat and not own_aura_up(184575) and not weapon_imbued(184575) and not poison_class_up(184575) and not heal_not_needed(184575) and not dot_still_running(184575) -> cast 184575
-# step 8: 375576 Divine Toll
-when knows(375576) and self_level >= 10 and ready(375576) and in_combat and not own_aura_up(375576) and not weapon_imbued(375576) and not poison_class_up(375576) and not heal_not_needed(375576) and not dot_still_running(375576) -> cast 375576
-# step 9: 20271 Judgment
-when knows(20271) and self_level >= 10 and ready(20271) and in_combat and not own_aura_up(20271) and not weapon_imbued(20271) and not poison_class_up(20271) and not heal_not_needed(20271) and not dot_still_running(20271) -> cast 20271
-# step 10: 35395 Crusader Strike
-when knows(35395) and self_level >= 1 and ready(35395) and in_combat and not own_aura_up(35395) and not weapon_imbued(35395) and not poison_class_up(35395) and not heal_not_needed(35395) and not dot_still_running(35395) -> cast 35395
+# After SimulationCraft's midnight Retribution list (cooldowns, then generators with the finishers called at 5 Holy Power or
+# after the generators that are ready): Avenging Wrath, Execution Sentence, a spender at 5 Holy Power, Wake of Ashes, Divine
+# Toll, Blade of Justice, a spender at 3 Holy Power, Judgment (Hammer of Wrath through its override), Crusader Strike.
+# A spender is Divine Storm while the 12.1 class set's Divine Arbiter waits for it (aura_stacks(1296661) == 2: a Verdict
+# consumed Divine Purpose) or on three or more enemies, else Templar's Verdict (Final Verdict through its override).
+when knows(31884) and ready(31884) and in_combat and victim and not has_aura(31884) -> cast 31884 self
+when knows(343527) and ready(343527) and in_combat and victim -> cast 343527 victim
+when knows(53385) and ready(53385) and in_combat and victim and power(9) >= 5 and (aura_stacks(1296661) == 2 or target_enemies_within(8) >= 3) and affordable(53385) -> cast 53385
+when knows(85256) and ready(85256) and in_combat and victim and power(9) >= 5 and affordable(85256) -> cast 85256 victim
+when knows(255937) and ready(255937) and in_combat and victim and power(9) <= 2 -> cast 255937 victim
+when knows(375576) and ready(375576) and in_combat and victim and power(9) <= 2 -> cast 375576 victim
+when knows(184575) and ready(184575) and in_combat and victim and power(9) <= 3 -> cast 184575 victim
+when knows(53385) and ready(53385) and in_combat and victim and (aura_stacks(1296661) == 2 or target_enemies_within(8) >= 3) and affordable(53385) -> cast 53385
+when knows(85256) and ready(85256) and in_combat and victim and affordable(85256) -> cast 85256 victim
+when knows(184575) and ready(184575) and in_combat and victim -> cast 184575 victim
+when knows(20271) and ready(20271) and in_combat and victim -> cast 20271 victim
+when knows(255937) and ready(255937) and in_combat and victim -> cast 255937 victim
+when knows(35395) and ready(35395) and in_combat and victim -> cast 35395 victim
