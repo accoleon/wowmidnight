@@ -59,7 +59,8 @@ kill 257361 691 0 2607 | Vexhul
 # 5.1 s after the aura ends. Possession Barrage strikes every player, less the farther its echoes fly from her to its
 # target: the target walks 30 yd away from the raid, which stands at her, for the cast, and the other tank taunts her
 # when it lands on the active tank. The healers' raid cooldowns cover Soulcoil Ignition, Ritual of Awakening and Invoke
-# from 28 to 40 s after each cast.
+# from 28 to 40 s after each cast. Soul Transfer ends in a beam from the Echo of Jawae to Nek'zali: nobody stands between
+# them as it completes.
 encounter 3470 | Nek'zali the Soulcoiler
   boss 259927 | Nek'zali the Soulcoiler
   priority 263050 | Echo of Jawae
