@@ -16,6 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "lib"))
+import claude_sessions  # noqa: E402
+
 TOOL = Path(__file__).resolve().parents[1] / "usage"
 _loader = importlib.machinery.SourceFileLoader("usage_tool", str(TOOL))
 _spec = importlib.util.spec_from_loader("usage_tool", _loader)
@@ -179,7 +182,7 @@ class Cli(unittest.TestCase):
         self.t = t
         (t / "state").mkdir()
         self.env = dict(os.environ, RUNTIME_ROOT=str(t / "rt"), WOW_STATE_DIR=str(t / "state"),
-                        WOW_TRANSCRIPT_ROOTS=str(t / "projects"))
+                        WOW_TRANSCRIPT_ROOTS=str(t / "cfg" / "projects" / "proj"))
 
     def tearDown(self):
         self.tmp.cleanup()
@@ -192,8 +195,8 @@ class Cli(unittest.TestCase):
         (self.t / "state" / "statusline-input.json").write_text(json.dumps(
             {"rate_limits": {"seven_day": {"used_percentage": wk, "resets_at": int(time.time() + resets_in)}}}))
 
-    def put_run(self, name, agent, finished=False, age=0):
-        d = self.t / "projects" / "sess" / "subagents"
+    def put_run(self, name, agent, finished=False, age=0, session="sess"):
+        d = self.t / "cfg" / "projects" / "proj" / session / "subagents"
         d.mkdir(parents=True, exist_ok=True)
         (d / f"agent-{name}.jsonl").write_text("{}\n")
         meta = {"agentType": agent, "description": "item 1 run"}
@@ -203,6 +206,36 @@ class Cli(unittest.TestCase):
         if age:
             t = time.time() - age
             os.utime(d / f"agent-{name}.jsonl", (t, t))
+
+    def register(self, session, pid, proc_start):
+        d = self.t / "cfg" / "sessions"
+        d.mkdir(parents=True, exist_ok=True)
+        (d / f"{pid}.json").write_text(json.dumps({"pid": pid, "sessionId": session, "procStart": proc_start}))
+
+    def live(self):
+        return us.live_slices(time.time(), [str(self.t / "cfg" / "projects" / "proj")])
+
+    def test_live_slices_follow_the_parent_session(self):
+        me = os.getpid()
+        start = claude_sessions.proc_start(me)
+        dead = 2 ** 22 + 12345   # above pid_max: no such process
+        self.register("alive", me, start)
+        self.register("reused", os.getppid(), "1")   # a live pid with another start time: a reused pid
+        self.register("dead", dead, start)
+        for name, session in (("a", "alive"), ("r", "reused"), ("d", "dead")):
+            self.put_run(name, "wow_slice", session=session)
+        self.assertEqual(self.live(), 1)
+
+    def test_live_slices_with_no_registry_entry_need_a_fresh_transcript(self):
+        self.put_run("fresh", "wow_slice", session="headless", age=60)
+        self.put_run("old", "wow_slice", session="headless2", age=3600)
+        self.assertEqual(self.live(), 1)
+
+    def test_a_live_parent_keeps_a_quiet_run_until_the_six_hour_limit(self):
+        self.register("alive", os.getpid(), claude_sessions.proc_start(os.getpid()))
+        self.put_run("quiet", "wow_slice", session="alive", age=3 * 3600)
+        self.put_run("stale", "wow_slice", session="alive", age=7 * 3600)
+        self.assertEqual(self.live(), 1)
 
     def test_ledger_add_show_and_cycle(self):
         rc, _, err = self.run_usage("ledger", "add", "--tool", "research", "--cost", "0.25", "--model", "sonnet",

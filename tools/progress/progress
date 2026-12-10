@@ -21,6 +21,9 @@ import click
 from plumbum import local
 from plumbum.commands.processes import CommandNotFound
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "lib"))
+import claude_sessions  # noqa: E402  (whether a run's parent Claude Code session is still running)
+
 LA = ZoneInfo("America/Los_Angeles")
 QUIET_S = 10 * 60
 STALE_S = 6 * 3600
@@ -37,7 +40,7 @@ class Run:
     description: str = ""
     item: int | None = None
     finished: bool = False
-    state: str = "live"  # live | done | stale
+    state: str = "live"  # live | done | stale | ended
     started: str = ""
     last_ts: str = ""
     mtime: float = 0.0
@@ -145,7 +148,16 @@ def container_status(slice_name: str) -> str:
     return out.strip().splitlines()[0] if out.strip() else "-"
 
 
-def load_run(jsonl: Path, now: datetime.datetime) -> Run:
+def registry_of(jsonl: Path, cache: dict | None) -> dict | None:
+    cfg = claude_sessions.config_dir_of(jsonl)
+    if cache is None:
+        return None
+    if cfg not in cache:
+        cache[cfg] = claude_sessions.registered_sessions(cfg)
+    return cache[cfg]
+
+
+def load_run(jsonl: Path, now: datetime.datetime, registries: dict | None = None) -> Run:
     meta_path = jsonl.with_suffix(".meta.json")
     meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
     run = Run(agent_id=jsonl.stem.removeprefix("agent-"), path=str(jsonl), agent_type=meta.get("agentType", ""),
@@ -190,6 +202,8 @@ def load_run(jsonl: Path, now: datetime.datetime) -> Run:
     age = max(0.0, now.timestamp() - run.mtime)
     if run.finished:
         run.state = "done"
+    elif claude_sessions.parent_gone(jsonl, run.mtime, now.timestamp(), registry_of(jsonl, registries)):
+        run.state = "ended"
     elif age > STALE_S:
         run.state, run.stale_h = "stale", round(age / 3600, 1)
     return run
@@ -197,11 +211,12 @@ def load_run(jsonl: Path, now: datetime.datetime) -> Run:
 
 def collect(configs, prefix, now, since_h, show_all, item, tail) -> list[Run]:
     runs = []
+    registries: dict = {}
     horizon = now.timestamp() - max(since_h * 3600, STALE_S)
     for jsonl in discover(configs, prefix):
         if jsonl.stat().st_mtime < horizon:   # neither live, stale nor recent: never shown, so never parsed
             continue
-        run = load_run(jsonl, now)
+        run = load_run(jsonl, now, registries)
         recent = now.timestamp() - run.mtime <= since_h * 3600
         if item is not None:
             if run.item != item or (run.state != "live" and not recent):
@@ -224,7 +239,8 @@ def fmt_dur(s: int) -> str:
 
 def render(run: Run) -> str:
     head = f"item {run.item if run.item is not None else '-'} · {run.agent_type} · {run.model} · {run.description}"
-    tag = {"live": "", "done": "  [done]", "stale": f"  [stale (no write for {run.stale_h:g}h)]"}[run.state]
+    tag = {"live": "", "done": "  [done]", "stale": f"  [stale (no write for {run.stale_h:g}h)]",
+           "ended": "  [ended: parent session gone]"}[run.state]
     started = datetime.datetime.fromisoformat(run.started).astimezone(LA).strftime("%Y-%m-%d %H:%M %Z")
     budget = "-" if run.budget_s is None else f"{fmt_dur(run.budget_s)} ({run.budget_pct}% used)"
     out = [head + tag, f"  started    {started}", f"  elapsed    {fmt_dur(run.elapsed_s)}    budget {budget}"]
