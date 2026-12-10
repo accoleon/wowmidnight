@@ -59,6 +59,21 @@ party TankA,Aria,Bren,Cael
   exactly. A player character is saved only with `--as <NewBotName>`. Keep and edit saved files as the
   starting state of later runs.
 
+### Boss and dungeon encounters: stage and measure against the reference kill
+
+- `tools/wcl-ref/wcl-ref show <encounter>` finds the stored reference kill; when none is stored,
+  `tools/wcl-ref/wcl-ref fetch <encounter> --difficulty "raid finder"` (or normal, heroic, mythic, dungeon normal,
+  dungeon heroic, dungeon mythic, dungeon mythic+) picks the first ranked kill with no earlier wipe and writes
+  `docs/reference/wcl/<encounter>-<difficulty>-<slug>.json`, `.txt` and `.stage`. It stops at the hourly points
+  reserve; a rerun resumes from the cache.
+- A slice that develops an encounter stages that `.stage`: the kill's own raid or party, every player's spec, gear
+  and talents. Before measuring, the run checks the staged bots' item levels and stats (`.bots stats`) against the
+  reference players.
+- Measure each pull with `tools/telemetry/telemetry <slice> encounter <N> --ref`: kill time against the band
+  (reference to reference + 25%), raid totals, per role, per spec, cooldowns per spec, damage taken by ability,
+  damage done by target, boss casts. `--json` carries the same.
+- Commit new `docs/reference/wcl/` files with the item.
+
 ### Rules
 
 - **The stage file is the run's bot setup.** The Agent prompt's `## Staging` block names the file (its
