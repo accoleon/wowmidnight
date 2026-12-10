@@ -27,6 +27,10 @@ when in_combat and knows(187827) and self_deadly and not has_aura(187827) and re
 # 4. Defensives: Metamorphosis 187827 when hurt or on a big pack; Fiery Brand 204021 on a pack or when hurt.
 when in_combat and knows(187827) and (self_hp_pct <= 50 or attackers >= 4) and ready(187827) -> cast 187827
 when victim and knows(204021) and (attackers >= 2 or self_hp_pct <= 70) and ready(204021) -> cast 204021 victim
+# On a boss-sized victim (ten times the bot's health or more) in melee: Metamorphosis on cooldown, and Fiery Brand
+# whenever its debuff 207771 is off the victim, as retail Vengeance tanks a raid boss.
+when in_combat and victim and knows(187827) and victim_max_hp >= max_hp * 10 and enemies_within(8) >= 1 and not has_aura(187827) and ready(187827) -> cast 187827
+when in_combat and victim and knows(204021) and victim_max_hp >= max_hp * 10 and not target_aura(207771) and ready(204021) -> cast 204021 victim
 
 # 5. Active mitigation: Demon Spikes 203720 (buff 203819) up while hit, never at capped charges.
 when in_combat and knows(203720) and attackers >= 1 and (not has_aura(203819) or charges(203720) >= 2) and ready(203720) -> cast 203720

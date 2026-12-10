@@ -219,6 +219,9 @@ GATES.update({
     "lowest_friend_hp_pct":        ("int",  0),
     "cc_target":                   ("ptr",  0),
     "prescience_target":           ("ptr",  0),
+    # The group's top recent damage dealer (pets included; not the bot, a tank or a healer) within 40 yd that carries
+    # no aura `Args[0]` from any caster (Power Infusion's target).
+    "top_damage_ally":             ("ptr",  1),
     "hammer_of_justice_target":    ("ptr",  0),
     "hamstring_target":            ("ptr",  0),
     # The walking add of the bot's encounter a grip pulls away from the boss's home, never onto the ranged stand.

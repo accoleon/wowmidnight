@@ -12,6 +12,9 @@ include _shared/leaving_priest.dsl
 
 # step 0: 15487 Silence
 when knows(15487) and self_level >= 26 and ready(15487) and victim and in_combat and interruptible_caster -> cast 15487 victim
+# Power Infusion 10060 (off the global cooldown) on the group's top recent damage dealer that carries no Power Infusion
+# from any priest: retail Discipline casts it on cooldown in a raid fight.
+when knows(10060) and ready(10060) and in_combat and group_members >= 2 and top_damage_ally(10060) -> cast 10060 top_damage_ally(10060)
 # step 1: 19236 Desperate Prayer
 # Item 1033: the personal defensive on the bot's own deadly projection (any source; skipped when a claimed external lifts it above the floor), ahead of the HP-threshold row below.
 when knows(19236) and self_level >= 10 and ready(19236) and in_combat and self_deadly and not has_aura(19236) -> cast 19236 self
@@ -26,6 +29,9 @@ when knows(62618) and ready(62618) and deadly_count >= group_cooldown_members an
 when knows(62618) and ready(62618) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 62618
 # The healer's dispel (Purify) on a party member carrying a debuff it removes; an encounter's carried aura waits
 # for its drop spot (BotEncounter::DispelHeld).
+# Evangelism 472433: two Power Word: Radiance at 150 percent (spell_pri_evangelism), held for the ramp before planned
+# raid damage: an encounter's raid damage window only.
+when knows(472433) and ready(472433) and in_combat and group_members >= 5 and raid_cooldown_window -> cast 472433 lowest_ally
 when knows(527) and ready(527) and in_combat and dispel_candidate(1) -> cast 527 dispel_candidate(1)
 # step 1b: 33206 Pain Suppression
 # Item 766: the emergency external on a falling projection - the member whose health 2.5 s ahead is at or below 30 percent.

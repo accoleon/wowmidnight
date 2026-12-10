@@ -29,6 +29,12 @@ when knows(98008) and ready(98008) and deadly_count >= group_cooldown_members an
 # (a boss's raid-wide damage over time, as raid healers press theirs once its stacks have built up), one per window (party claim).
 when knows(108280) and ready(108280) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 108280
 when knows(98008) and ready(98008) and in_combat and group_members >= 10 and (raid_cooldown_window or count(party_members, hp_pct <= 70) >= 5) and not group_cooldown_claimed -> cast 98008
+# The throughput cooldowns, unclaimed: Healing Tide Totem and Ascendance 114052 on four or more members at 85 percent
+# or less in a raid of ten or more; Nature's Swiftness 378081 (the next Healing Surge instant) on a member at 70
+# percent or less.
+when knows(108280) and ready(108280) and in_combat and group_members >= 10 and count(party_members, hp_pct <= 85) >= 4 -> cast 108280
+when knows(114052) and ready(114052) and in_combat and group_members >= 10 and not has_aura(114052) and count(party_members, hp_pct <= 85) >= 4 -> cast 114052 self
+when knows(378081) and ready(378081) and in_combat and not has_aura(378081) and count(party_members, hp_pct <= 70) >= 1 -> cast 378081 self
 # The healer's dispel (Purify Spirit) on a party member carrying a debuff it removes; an encounter's carried aura waits
 # for its drop spot (BotEncounter::DispelHeld).
 when knows(77130) and ready(77130) and in_combat and dispel_magic_curse -> cast 77130 dispel_magic_curse
