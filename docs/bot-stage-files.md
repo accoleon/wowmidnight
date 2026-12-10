@@ -86,6 +86,10 @@ Quests, reputations, currencies, skills and spells the file does not name are le
 Slots: `head neck shoulder back chest shirt tabard wrist hands waist legs feet finger1 finger2 trinket1
 trinket2 main_hand off_hand`. Unknown keys on a slot line are warnings.
 
+A crafted item whose log entry holds no type-25 bonus row stages with `crafted_stats=<a>/<b>` (ITEM_MOD ids 32 crit,
+36 haste, 40 versatility, 49 mastery) taken from the logged stat sheet; `stage-library from-report` writes it with a
+`# crafted-stats-unlogged` comment.
+
 ## Validation (before any bot is touched)
 
 Every name and id is resolved and checked: race, class, spec, gender and faction word; the spec belongs to
