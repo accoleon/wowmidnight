@@ -14,6 +14,8 @@ fields ItemEffect # fields/types/storage/source
 get ItemEffect --id 25501
 find SpellEffect --where Effect=150 --where EffectMiscValue1=26353 --json
 item id 1357 # name/quality/class + effect spells
+spell 1292034 1288554 # text, cast, cooldown, duration, range, effects, area triggers
+spell --encounter 2888 # the spells of a journal encounter's sections
 quest 26353 # what starts a quest
 check # validate all layouts against its file
 ```
@@ -99,6 +101,7 @@ python3 -m unittest discover -s dev-tools/wowdb2/tests -v
   real rows.
 * `test_answer_item_lookup.py` — item name/quality/class/subclass/inventory, cross-checked
   against `.lookup item id` and `hotfixes.*`.
+* `test_spell_command.py` — `spell` on spells 1292034 and 1288554 and `--encounter 2888`, text and `--json`.
 * `test_layouts_drift.py` — the drift check for every table, the negative case,
   `gen_tables.py --check`.
 * `test_answer_lfg_random_pool.py` — `find LFGDungeons --where TypeID=6` is 67 rows, every one

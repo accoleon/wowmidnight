@@ -99,6 +99,7 @@ SH_ALL=(
     tools/stack/tests/slice-rev-guard.sh
     tools/stack/tests/stage.sh
     tools/stack/tests/dev-loop-build-fail.sh
+    tools/stack/tests/dev-loop-boss-event.sh
     tools/stack/tests/parse-selftest.sh
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh
@@ -232,6 +233,7 @@ SH_FAST=(
     tools/stack/tests/slice-rev-guard.sh
     tools/stack/tests/stage.sh
     tools/stack/tests/dev-loop-build-fail.sh
+    tools/stack/tests/dev-loop-boss-event.sh
     tools/stack/tests/parse-selftest.sh
     tools/status/tests/selftest.sh
     tools/tdb-port/tests/selftest.sh

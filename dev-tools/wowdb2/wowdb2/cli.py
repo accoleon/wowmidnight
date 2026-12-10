@@ -5,6 +5,8 @@
     wowdb2 get ItemEffect --id 70123               one row
     wowdb2 find SpellEffect --where Effect=150     rows matching a field value
     wowdb2 item 1357                               name/quality/class + effect spells
+    wowdb2 spell 1292034 [--encounter ID]          spell facts; a journal encounter's spells
+    wowdb2 spell 1292034 [--encounter ID]          spell facts; a journal encounter's spells
     wowdb2 check                                   validate layouts against the files
 
 Data path: data/dbc/enUS by default, `--dbc DIR` or $WOWDB2_DATA_DIR otherwise.
@@ -14,6 +16,7 @@ See dev-tools/wowdb2/README.md; this repository owns the tool.
 import argparse
 import json
 import os
+import re
 import sys
 from collections import OrderedDict
 
@@ -269,6 +272,131 @@ def cmd_item(args):
     return 0
 
 
+_DIFFICULTY = {0: "any", 14: "normal", 15: "heroic", 16: "mythic", 17: "raid finder"}
+_EFFECT_FIELDS = ("Effect", "EffectAura", "EffectAuraPeriod", "EffectBasePoints", "EffectTriggerSpell",
+                  "GroupSizeBasePointsCoefficient", "EffectMiscValue1", "ImplicitTarget1", "ImplicitTarget2")
+_CREATE_AREATRIGGER = 179   # SPELL_EFFECT_CREATE_AREATRIGGER: EffectMiscValue1 is the area trigger id
+
+
+def _optional(table, args):
+    path = os.path.join(data_dir(args.dbc), table + ".db2")
+    return _load(table, args) if os.path.isfile(path) else None
+
+
+def _by_id(table, row_id):
+    if table is None or not row_id:
+        return None
+    return table.id(row_id)
+
+
+def _spell_text(spell_table, text, depth=0):
+    """`$@spelldescNNN` is a reference to another spell's description."""
+    match = re.fullmatch(r"\$@spelldesc(\d+)", text or "")
+    if match and depth < 3:
+        other = spell_table.id(int(match.group(1)))
+        if other is not None:
+            return _spell_text(spell_table, other.get("Field3"), depth + 1) or text
+    return text
+
+
+def _spell_facts(spell_id, tables):
+    names, spells = tables["SpellName"], tables["Spell"]
+    name_row, spell = names.id(spell_id), spells.id(spell_id)
+    out = OrderedDict([("id", spell_id), ("name", name_row.get("Name") if name_row is not None else None)])
+    out["description"] = _spell_text(spells, spell.get("Field3")) if spell is not None else None
+    out["aura_description"] = _spell_text(spells, spell.get("Field4")) if spell is not None else None
+    misc = []
+    for row in tables["SpellMisc"].find(SpellID=spell_id):
+        cast = _by_id(tables["SpellCastTimes"], row.get("CastingTimeIndex"))
+        duration = _by_id(tables["SpellDuration"], row.get("DurationIndex"))
+        rng = _by_id(tables["SpellRange"], row.get("RangeIndex"))
+        misc.append(OrderedDict([
+            ("difficulty", _DIFFICULTY.get(row.get("DifficultyID"), row.get("DifficultyID"))),
+            ("cast_ms", cast.get("Base") if cast is not None else 0),
+            ("duration_ms", duration.get("Duration") if duration is not None else 0),
+            ("range", rng.get("RangeMax1") if rng is not None else None),
+            ("range_name", rng.get("DisplayName") if rng is not None else None),
+            ("school_mask", row.get("SchoolMask"))]))
+    out["misc"] = misc
+    out["cooldowns"] = [OrderedDict([
+        ("difficulty", _DIFFICULTY.get(row.get("DifficultyID"), row.get("DifficultyID"))),
+        ("recovery_ms", row.get("RecoveryTime")), ("category_recovery_ms", row.get("CategoryRecoveryTime")),
+        ("start_recovery_ms", row.get("StartRecoveryTime"))]) for row in tables["SpellCooldowns"].find(SpellID=spell_id)]
+    effects, triggers = [], []
+    rows = sorted(tables["SpellEffect"].find(SpellID=spell_id),
+                  key=lambda row: (row.get("DifficultyID") or 0, row.get("EffectIndex") or 0))
+    for row in rows:
+        entry = OrderedDict([("index", row.get("EffectIndex")),
+                             ("difficulty", _DIFFICULTY.get(row.get("DifficultyID"), row.get("DifficultyID")))])
+        for field in _EFFECT_FIELDS:
+            if row.get(field):
+                entry[field] = row.get(field)
+        radii = [_by_id(tables["SpellRadius"], row.get(key)) for key in ("EffectRadiusIndex1", "EffectRadiusIndex2")]
+        radii = [radius.get("Radius") for radius in radii if radius is not None]
+        if radii:
+            entry["radius"] = radii
+        effects.append(entry)
+        if row.get("Effect") == _CREATE_AREATRIGGER and row.get("EffectMiscValue1"):
+            triggers.append(row.get("EffectMiscValue1"))
+    out["effects"] = effects
+    out["area_trigger_ids"] = sorted(set(triggers))
+    return out
+
+
+def _print_spell(facts):
+    print("== %d %s" % (facts["id"], facts["name"] or "?"))
+    for key, label in (("description", "description"), ("aura_description", "aura")):
+        if facts[key]:
+            print("   %s: %s" % (label, _cell(facts[key])))
+    for row in facts["misc"]:
+        print("   cast [%s]: %s ms, duration %s ms, range %s%s, school %s"
+              % (row["difficulty"], row["cast_ms"], row["duration_ms"], row["range"],
+                 " (%s)" % row["range_name"] if row["range_name"] else "", row["school_mask"]))
+    for row in facts["cooldowns"]:
+        print("   cooldown [%s]: %s ms (category %s, global %s)"
+              % (row["difficulty"], row["recovery_ms"], row["category_recovery_ms"], row["start_recovery_ms"]))
+    for row in facts["effects"]:
+        rest = " ".join("%s=%s" % (k, v) for k, v in row.items() if k not in ("index", "difficulty"))
+        print("   effect %s [%s]: %s" % (row["index"], row["difficulty"], rest))
+    if facts["area_trigger_ids"]:
+        print("   area triggers: %s" % ", ".join(str(i) for i in facts["area_trigger_ids"]))
+
+
+def cmd_spell(args):
+    if not args.ids and args.encounter is None:
+        raise SystemExit("error: give spell ids and/or --encounter JOURNAL_ENCOUNTER_ID")
+    tables = {name: _load(name, args) for name in ("Spell", "SpellName", "SpellMisc", "SpellCooldowns",
+                                                   "SpellEffect", "SpellCastTimes", "SpellDuration",
+                                                   "SpellRange", "SpellRadius")}
+    sections, ids = [], list(args.ids)
+    if args.encounter is not None:
+        journal = _load("JournalEncounter", args)
+        if journal.id(args.encounter) is None:
+            raise SystemExit("error: JournalEncounter has no row %d" % args.encounter)
+        for row in _load("JournalEncounterSection", args).find(JournalEncounterID=args.encounter):
+            if row.get("SpellID"):
+                sections.append(OrderedDict([("section", row.id), ("title", row.get("Title")),
+                                             ("spell", row.get("SpellID"))]))
+        sections.sort(key=lambda entry: entry["section"])
+        ids += [entry["spell"] for entry in sections if entry["spell"] not in ids]
+    spells = [_spell_facts(spell_id, tables) for spell_id in ids]
+    titles = {}
+    for entry in sections:
+        label = "%s (section %d)" % (entry["title"], entry["section"])
+        titles.setdefault(entry["spell"], []).append(label)
+    for facts in spells:
+        facts["sections"] = titles.get(facts["id"], [])
+    if args.json:
+        _emit(OrderedDict([("encounter", args.encounter), ("sections", sections), ("spells", spells)]),
+              True, sys.stdout)
+        return 0
+    for facts in spells:
+        _print_spell(facts)
+        if facts["sections"]:
+            print("   journal section: %s" % "; ".join(_cell(t) for t in facts["sections"]))
+    return 0
+
+
 def cmd_quest(args):
     """Which client data starts a quest: item StartQuestID and quest-start spells.
 
@@ -396,6 +524,11 @@ def build_parser():
     item = add_sub("item", help="Item + ItemSparse summary for an item id")
     item.add_argument("id", type=lambda text: int(text, 0))
 
+    spell = add_sub("spell", help="spell facts: text, cast, cooldown, duration, range, effects, area triggers")
+    spell.add_argument("ids", nargs="*", type=lambda text: int(text, 0), metavar="ID")
+    spell.add_argument("--encounter", type=lambda text: int(text, 0), metavar="JOURNAL_ENCOUNTER_ID",
+                       help="also list the spells of this encounter's journal sections")
+
     quest = add_sub("quest", help="which client data starts a quest")
     quest.add_argument("id", type=lambda text: int(text, 0))
 
@@ -411,7 +544,7 @@ def main(argv=None):
         parser.print_help()
         return 2
     handlers = {"tables": cmd_tables, "fields": cmd_fields, "get": cmd_get, "find": cmd_find,
-                "item": cmd_item, "quest": cmd_quest, "check": cmd_check}
+                "item": cmd_item, "spell": cmd_spell, "quest": cmd_quest, "check": cmd_check}
     try:
         return handlers[args.command](args)
     except DB2Error as error:

@@ -499,6 +499,29 @@ configure_if_needed() {
 
 # --- build ------------------------------------------------------------------
 
+# A slice's tree carries the generated bot_boss_event_cast SQL, which records each boss script's file:line,
+# so a boss-script edit makes it stale; the merge queue refuses a stale file. After a slice build this runs the
+# same check (compile_boss_events.py --check, as tools/boss-event-compiler/check_ref.py does) on the tree and
+# prints the regenerate command when it is stale. It never fails the build.
+boss_event_note() {
+    [ -n "${STACK:-}" ] || return 0
+    local compiler="${BOSS_EVENT_COMPILER:-$ROOT/tools/boss-event-compiler/compile_boss_events.py}"
+    local -a files=()
+    local rc=0 sql_dir="sql/updates/characters/master" name
+    [ -x "$compiler" ] || return 0
+    command -v uv >/dev/null 2>&1 || return 0
+    [ -d "$SRC/src/server/scripts" ] || return 0
+    mapfile -t files < <(find "$SRC/$sql_dir" -maxdepth 1 -name '*_characters_bot_boss_event_cast.sql' 2>/dev/null)
+    [ "${#files[@]}" -eq 1 ] || return 0
+    name="$(basename "${files[0]}")"
+    "$compiler" --scripts "$SRC/src/server/scripts" --check "${files[0]}" >/dev/null 2>&1 || rc=$?
+    if [ "$rc" -eq 1 ]; then
+        printf 'warning: %s is stale against this tree'"'"'s boss scripts (the merge queue refuses it). Regenerate and commit it:\n  cd %s && %s --scripts src/server/scripts --sql %s/%s\n' \
+            "$name" "$SRC" "$compiler" "$sql_dir" "$name" >&2
+    fi
+    return 0
+}
+
 build() {
     local started ended jobs
     # The builder is left running between cycles (2026-10-01: parking it cost 1.13 s per cycle -
@@ -529,6 +552,7 @@ build() {
 
     ended=$(date +%s)
     printf 'build: %ss\n' "$((ended - started))"
+    boss_event_note
 }
 
 # --- deploy -----------------------------------------------------------------
