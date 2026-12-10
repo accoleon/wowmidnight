@@ -44,11 +44,15 @@ when knows(357208) and ready(357208) and in_combat and victim and target_enemies
 when knows(357208) and ready(357208) and in_combat and victim -> cast 357208 victim empower 1
 # Deep Breath flies to the target's spot (minimum range 15 yards, maximum 50) and burns the enemies on the way: on 2+ enemies.
 when knows(357210) and ready(357210) and in_combat and victim and target_distance >= 16 and target_distance <= 45 and target_enemies_within(12) >= 2 -> cast_at 357210 at victim
+# Hover (358267) on the move: its aura lets Disintegrate and Living Flame be cast and channelled while moving (aura 330,
+# class mask 4), so the evoker keeps its spenders and filler through a walk instead of Azure Strike.
+when knows(358267) and ready(358267) and in_combat and victim and is_moving and not has_aura(358267) -> cast 358267 self
 # Disintegrate spends the Mass Disintegrate stacks (436336) first; Pyre only on 5+ enemies without them.
-when knows(356995) and ready(356995) and in_combat and affordable(356995) and not is_moving and has_aura(436336) -> cast 356995
+when knows(356995) and ready(356995) and in_combat and affordable(356995) and (not is_moving or has_aura(358267)) and has_aura(436336) -> cast 356995
 when knows(357211) and ready(357211) and in_combat and victim and affordable(357211) and target_enemies_within(10) >= 5 -> cast 357211 victim
-when knows(356995) and ready(356995) and in_combat and affordable(356995) and not is_moving -> cast 356995
-# Azure Strike is the moving filler; standing, Living Flame fills (Azure Strike is only the last resort below).
-when knows(362969) and ready(362969) and in_combat and victim and is_moving -> cast 362969 victim
-when knows(361469) and ready(361469) and in_combat and victim and affordable(361469) and not is_moving -> cast 361469 victim
+when knows(356995) and ready(356995) and in_combat and affordable(356995) and (not is_moving or has_aura(358267)) -> cast 356995
+# Azure Strike is the moving filler without Hover; standing or hovering, Living Flame fills (Azure Strike is only the last
+# resort below).
+when knows(362969) and ready(362969) and in_combat and victim and is_moving and not has_aura(358267) -> cast 362969 victim
+when knows(361469) and ready(361469) and in_combat and victim and affordable(361469) and (not is_moving or has_aura(358267)) -> cast 361469 victim
 when knows(362969) and ready(362969) and in_combat and victim -> cast 362969 victim

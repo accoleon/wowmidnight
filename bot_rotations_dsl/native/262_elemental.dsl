@@ -40,6 +40,8 @@ when knows(318038) and self_level >= 10 and ready(318038) and in_combat and not 
 when knows(462757) and self_level >= 10 and ready(462757) and in_combat and not own_aura_up(462757) and not weapon_imbued(462757) and not poison_class_up(462757) and not heal_not_needed(462757) and not dot_still_running(462757) -> cast 462757
 # Flame Shock refresh, Stormkeeper, Maelstrom spenders, Lava Burst, then Lightning Bolt;
 # Chain Lightning and Earthquake only on 2+ targets.
+# Spiritwalker's Grace (79206) on the move: Lightning Bolt, Lava Burst and the spenders are cast while moving for 15 s.
+when knows(79206) and ready(79206) and in_combat and victim and is_moving and not has_aura(79206) -> cast 79206 self
 when knows(470411) and ready(470411) and victim and in_combat and target_aura_remaining(188389) <= 5400 -> cast 470411 victim
 when knows(191634) and ready(191634) and in_combat and not own_aura_up(191634) and not weapon_imbued(191634) and not poison_class_up(191634) and not heal_not_needed(191634) and not dot_still_running(191634) -> cast 191634
 when knows(114050) and ready(114050) and in_combat and not own_aura_up(114050) and not weapon_imbued(114050) and not poison_class_up(114050) and not heal_not_needed(114050) and not dot_still_running(114050) -> cast 114050
