@@ -1070,14 +1070,42 @@ def median(vals):
 
 @command
 @range_options
+@click.option("--ref", "ref_file", is_flag=False, flag_value="", default=None, metavar="[FILE]",
+              help="Add each pull's kill-time band against the stored retail reference kill (FILE, or the stored one of the "
+                   "pull's encounter and difficulty) and a pass/fail line.")
+@click.option("--last", type=click.IntRange(min=1), default=3, show_default=True,
+              help="--ref: pass needs the last N pulls to be kills in band with no wipe among them.")
 @click.pass_context
-def encounters(ctx, since, until):
+def encounters(ctx, since, until, ref_file, last):
     """One line per encounter: id, start time, map, encounter, difficulty, result, duration, players, raid DPS.
 
     Players is bots/humans at the pull; raid DPS is the damage rows (amount + absorbed, overkill excluded) of
     every player over the duration. One pull's tables: `encounter ID`.
+
+    \b
+    --ref   the band verdict of each pull (a kill from the reference kill time R to R x 1.25; see `encounter ID --ref`)
+            and one line: kills in band, wipes, and pass or fail. Pass = the last N pulls (--last) are all kills in band
+            (so none of them is a wipe).
     """
     db = ctx.obj["db"]
+    with_ref = ref_file is not None
+    refs = {}
+
+    def band_of(e, dur):
+        key = (e["encounter_id"], e["difficulty"])
+        if key not in refs:
+            try:
+                refs[key] = find_reference(e["encounter_id"], e["difficulty"], ref_file)[1]["duration_s"]
+            except Fail as ex:
+                refs[key] = str(ex)
+        r = refs[key]
+        if isinstance(r, str):
+            return dict(band="no reference", verdict=r, ref_s=None)
+        v = kill_band(dur, e["result"], r)
+        short = "in band" if v["verdict"] == "in band" else "too slow" if v["verdict"] == "too slow" else \
+            "too fast" if v["verdict"].startswith("faster") else (e["result"] or "open")
+        return dict(band=short, verdict=v["verdict"], ref_s=r)
+
     lo, hi, files, multi = scope(db, since, until)
     cols = [("id", "id"), ("start", "start"), ("map", "map"), ("encounter", "encounter"), ("difficulty", "difficulty"),
             ("result", "result"), ("duration", "duration"), ("players", "players"), ("raid_dps", "raid_dps")]
@@ -1104,10 +1132,28 @@ def encounters(ctx, since, until):
                             result=e["result"] or "open", duration=mmss(dur),
                             players=f"{e['bots']}/{e['humans']}",
                             raid_dps=round(e["damage"] / dur) if dur else None))
+            if with_ref:
+                got[-1].update(band_of(e, dur), result_raw=e["result"], duration_s=dur, encounter_id=e["encounter_id"],
+                               difficulty_id=e["difficulty"])
         out += with_file(cols, got, key, multi)[1]
     if multi:
         cols = [("file", "file")] + cols
+    summary = None
+    if with_ref:
+        cols = cols + [("band", "band")]
+        tail = out[-last:]
+        kills = sum(1 for r in out if r["band"] == "in band")
+        wipes = sum(1 for r in out if r["result_raw"] == "wipe")
+        ok = len(tail) == last and all(r["band"] == "in band" for r in tail)
+        summary = dict(kills_in_band=kills, wipes=wipes, last=last, pulls=len(out), passed=ok,
+                       line=f"{kills} kills in band, {wipes} wipes, {'pass' if ok else 'fail'} (pass = the last {last} pulls are "
+                       "kills in band with no wipe)")
+        if ctx.obj["json"]:
+            print(json.dumps(dict(pulls=out, summary=summary), separators=(",", ":")))
+            return
     footer = [f"({db.zone_note()}; players = bots/humans; raid_dps = damage rows / duration)"]
+    if summary:
+        footer.insert(0, summary["line"])
     footer += [f"skipped: {s}" for s in skipped]
     footer.append(f"one pull: tools/telemetry/telemetry {db.target} encounter <id>")
     emit(ctx, cols, out, footer=footer)
@@ -1580,7 +1626,261 @@ def per_player_ref(db, rep, ref, names, cds):
         item_level=dict(ours=median([p["ilvl"] for p in ours if p["ilvl"]]), ref=median([p["ilvl"] for p in theirs if p["ilvl"]])))
 
 
-def ref_report(db, rep, ref, ref_path, names, cds):
+# ---------------------------------------------------------------- each bot against its own reference player (--ref --players)
+
+PAIR_CAST_BAND = 0.20    # casts of one ability within 20 % of the reference player's ...
+PAIR_AMOUNT_BAND = 0.25  # ... and the amount per cast off by more than 25 % is a gap
+PAIR_MIN_SHARE = 1.0     # an ability is judged when it is at least this % of the reference player's damage (or healing)
+REF_HEADER_RX = re.compile(r"^#\s*reference:\s*(\S+)\s*$")
+REF_PLAYER_RX = re.compile(r"^#\s*reference-player:\s*(.+?)\s*$")
+BOT_LINE_RX = re.compile(r"^bot\s+([^\s,#]+(?:,\s*[^\s,#]+)*)", re.IGNORECASE)
+
+
+def read_stage_labels(path):
+    """(reference .json name or None, {bot name lower: reference player label}) of a stage file: each `bot` line takes the
+    label of the `# reference-player:` comment above it."""
+    ref_name, labels, pending = None, {}, None
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        m = REF_HEADER_RX.match(line)
+        if m and ref_name is None:
+            ref_name = m[1]
+            continue
+        m = REF_PLAYER_RX.match(line)
+        if m:
+            pending = m[1]
+            continue
+        m = BOT_LINE_RX.match(line)
+        if m:
+            if pending:
+                for n in m[1].split(","):
+                    labels[n.strip().lower()] = pending
+            pending = None
+    return ref_name, labels
+
+
+def find_stage_labels(db, ref_path, explicit):
+    """{bot name lower: label} from the --stage files, else from the stage files of the target's slice (its stage folder,
+    the files whose `# reference:` header names this reference .json)."""
+    if explicit:
+        files = [Path(f) for f in explicit]
+        where = ", ".join(str(f) for f in files)
+    else:
+        parts = EVENT_FILE.parts
+        if db.path.parts[-len(parts):] != parts:
+            raise Fail(f"no stage folder beside {db.path}: --stage FILE names the stage file the bots were staged from")
+        folder = Path(*db.path.parts[:-len(parts)]) / "stage"
+        files = sorted(folder.glob("*.stage")) if folder.is_dir() else []
+        where = str(folder)
+    labels, used = {}, []
+    for f in files:
+        try:
+            name, got = read_stage_labels(f)
+        except OSError as e:
+            raise Fail(f"cannot read stage file {f}: {e.strerror}")
+        if got and (explicit or name == Path(ref_path).name):
+            labels.update(got)
+            used.append(str(f))
+    if not labels:
+        raise Fail(f"no stage file with `# reference: {Path(ref_path).name}` and `# reference-player:` lines in {where}; "
+                   "--stage FILE names one")
+    return labels, used
+
+
+def our_stats(db, guids):
+    """{guid: stats dict} from the latest `.bots stats` event of each bot (an event of type `stats` whose payload is a JSON
+    object of stat values); empty when the events DB holds none."""
+    try:
+        rows = db.q("SELECT guid, payload FROM event WHERE type = 'stats' ORDER BY id")
+    except Fail:
+        return {}
+    out = {}
+    for r in rows:
+        if r["guid"] in guids:
+            try:
+                v = json.loads(r["payload"])
+            except ValueError:
+                continue
+            if isinstance(v, dict):
+                out[r["guid"]] = v
+    return out
+
+
+def ability_flag(o_casts, r_casts, o_amt, r_amt, r_share):
+    """The mark of one ability row: missing (the reference player's ability does nothing here), per-cast low/high (casts
+    within PAIR_CAST_BAND, amount per cast off by more than PAIR_AMOUNT_BAND), casts low/high (casts further apart)."""
+    if r_share < PAIR_MIN_SHARE:
+        return ""
+    if r_amt and not o_amt and not o_casts:
+        return "missing"
+    if r_casts and o_casts:
+        if abs(o_casts - r_casts) <= PAIR_CAST_BAND * r_casts:
+            if o_amt and r_amt:
+                x = (o_amt / o_casts) / (r_amt / r_casts)
+                if abs(x - 1) > PAIR_AMOUNT_BAND:
+                    return "per-cast low" if x < 1 else "per-cast high"
+        elif r_casts >= 3:
+            return "casts low" if o_casts < r_casts else "casts high"
+    return ""
+
+
+def pair_abilities(mine, theirs, kind, dur, top):
+    """Rows of one kind (damage, healing): per ability name casts and amount per cast, ours against the reference
+    player's, most of the reference's share first. `mine` = {name: dict(casts, amount)}, `theirs` the same."""
+    r_total = sum(v["amount"] for v in theirs.values()) or 0
+    rows = []
+    for name in set(mine) | set(theirs):
+        o, r = mine.get(name, dict(casts=0, amount=0)), theirs.get(name, dict(casts=0, amount=0))
+        share = 100 * r["amount"] / r_total if r_total else 0
+        rows.append(dict(kind=kind, ability=name, casts=o["casts"], ref_casts=r["casts"], amount=o["amount"], ref_amount=r["amount"],
+                         per_cast=o["amount"] / o["casts"] if o["casts"] else None,
+                         ref_per_cast=r["amount"] / r["casts"] if r["casts"] else None,
+                         share=share, flag=ability_flag(o["casts"], r["casts"], o["amount"], r["amount"], share)))
+    for r in rows:
+        r["per_cast_vs"] = ratio(r["per_cast"], r["ref_per_cast"])
+    rows.sort(key=lambda r: (-r["share"], -r["amount"], r["ability"]))
+    return rows
+
+
+def pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top):
+    """Each of our bots against the reference player its stage file names: item level, stats, active time, rates, abilities
+    (casts and amount per cast), cooldown casts and the received external buffs; and the ranked gaps over the raid."""
+    eid, dur = rep["encounter"]["id"], rep["encounter"]["duration_s"]
+    labels, used = find_stage_labels(db, ref_path, stage_files)
+    theirs = {p["name"]: p for p in ref.get("players") or []}
+    if not theirs:
+        raise Fail("the reference file has no player data: tools/wcl-ref/wcl-ref rebuild --online writes it")
+    players = [p for p in db.q("SELECT * FROM encounter_player WHERE encounter = ? AND is_bot = 1 ORDER BY guid", (eid,))]
+    rows = db.q("SELECT guid, spell, kind, amount, absorbed, hits FROM encounter_spell WHERE encounter = ? AND source_entry = 0",
+                (eid,))
+    ours, raid_casts = {}, {}
+    spec_of = {p["guid"]: spec_name(p["spec"], p["class"]) for p in players}
+    for r in rows:
+        nm = names.lookup(r["spell"])
+        o = ours.setdefault(r["guid"], dict(damage={}, healing={}, cooldowns={}))
+        if r["kind"] == "cast":
+            c = raid_casts.setdefault(nm, dict(n=0, specs={}))
+            c["n"] += r["hits"]
+            sp = spec_of.get(r["guid"], "?")
+            c["specs"][sp] = c["specs"].get(sp, 0) + r["hits"]
+            for d in (o["damage"], o["healing"]):
+                d.setdefault(nm, dict(casts=0, amount=0))["casts"] += r["hits"]
+            if cds.ms(r["spell"]) >= COOLDOWN_MS:
+                o["cooldowns"][nm] = o["cooldowns"].get(nm, 0) + r["hits"]
+        elif r["kind"] in ("damage", "heal", "absorb"):
+            d = o["damage"] if r["kind"] == "damage" else o["healing"]
+            d.setdefault(nm, dict(casts=0, amount=0))["amount"] += damage_value(r) if r["kind"] == "damage" else r["amount"]
+    stats = our_stats(db, {p["guid"] for p in players})
+    pairs, unpaired, gaps = [], [], []
+    for p in players:
+        label = labels.get(p["name"].lower())
+        rp = theirs.get(label) if label else None
+        if rp is None:
+            unpaired.append(dict(bot=p["name"], spec=spec_of[p["guid"]], label=label))
+            continue
+        o = ours.get(p["guid"], dict(damage={}, healing={}, cooldowns={}))
+        # amounts only of the abilities that did the damage or healing; a cast-only name has no amount and its casts
+        # are kept for the comparison with a reference ability of the same name
+        mine = {k: {n: v for n, v in o[k].items() if v["amount"] or v["casts"]} for k in ("damage", "healing")}
+        ref_ab = {}
+        for kind in ("damage", "healing"):
+            ref_ab[kind] = {}
+            for a in (rp.get("abilities") or {}).get(kind, {}).values():
+                t = ref_ab[kind].setdefault(a["name"] or "?", dict(casts=0, amount=0))
+                t["casts"] += a.get("casts") or 0
+                t["amount"] += a["amount"]
+        ab = pair_abilities(mine["damage"], ref_ab["damage"], "damage", dur, top) + \
+            pair_abilities(mine["healing"], ref_ab["healing"], "healing", dur, top)
+        ab = [r for r in ab if r["amount"] or r["ref_amount"]]
+        ab.sort(key=lambda r: (-r["share"], -r["amount"], r["kind"], r["ability"]))
+        cd_ref = {}
+        for c in (rp.get("cooldown_casts") or {}).values():
+            cd_ref[c["name"]] = cd_ref.get(c["name"], 0) + c["n"]
+        cooldowns = [dict(ability=n, n=o["cooldowns"].get(n, 0), ref_n=cd_ref.get(n, 0),
+                          flag="missing" if cd_ref.get(n, 0) >= 1 and not o["cooldowns"].get(n, 0) else "")
+                     for n in sorted(set(o["cooldowns"]) | set(cd_ref), key=lambda n: (-cd_ref.get(n, 0), n))]
+        buffs = []
+        for b in (rp.get("buffs_received") or {}).values():
+            rc = raid_casts.get(b["name"], dict(n=0, specs={}))
+            buffs.append(dict(buff=b["name"], ref_n=b["n"], ref_uptime_s=b["uptime_s"], ref_sources=sorted(b["sources"]),
+                              ours_raid_casts=rc["n"], ours_sources=sorted(rc["specs"]),
+                              flag="missing" if not rc["n"] else ""))
+        got = {"damage": sum(v["amount"] for v in o["damage"].values()), "healing": sum(v["amount"] for v in o["healing"].values())}
+        pair = dict(bot=p["name"], label=label, spec=spec_of[p["guid"]], role=p["role"],
+                    ilvl=p["item_level"], ref_ilvl=rp.get("item_level"),
+                    stats=stats.get(p["guid"]), ref_stats=rp.get("stats"),
+                    active_s=p["active_ms"] / 1000, ref_active_s=rp.get("active_s"),
+                    dps=got["damage"] / dur / 1000 if dur else None, ref_dps=rp["damage_done"]["per_s"] / 1000,
+                    hps=got["healing"] / dur / 1000 if dur else None, ref_hps=rp["healing_done"]["per_s"] / 1000,
+                    abilities=ab, cooldowns=cooldowns, buffs=buffs)
+        pairs.append(pair)
+        for r in ab:
+            if r["flag"].startswith("per-cast") and dur:
+                gaps.append(dict(kind="per-cast", bot=p["name"], label=label, spec=pair["spec"], ability=r["ability"],
+                                 ours=f"{r['casts']} casts, {r['per_cast']:.0f} per cast",
+                                 ref=f"{r['ref_casts']} casts, {r['ref_per_cast']:.0f} per cast",
+                                 impact_ks=abs(r["per_cast"] - r["ref_per_cast"]) * r["casts"] / dur / 1000,
+                                 note=f"amount per cast x{r['per_cast_vs']:.2f}"))
+        for c in cooldowns:
+            if c["flag"]:
+                gaps.append(dict(kind="cooldown", bot=p["name"], label=label, spec=pair["spec"], ability=c["ability"],
+                                 ours=f"{c['n']} casts", ref=f"{c['ref_n']} casts", impact_ks=None, ref_n=c["ref_n"],
+                                 note="cooldown never cast"))
+        for b in buffs:
+            if b["flag"]:
+                gaps.append(dict(kind="buff", bot=p["name"], label=label, spec=pair["spec"], ability=b["buff"],
+                                 ours=f"no cast by our raid", ref=f"{b['ref_n']} received, {b['ref_uptime_s']:.0f} s from "
+                                 f"{', '.join(b['ref_sources']) or '?'}", impact_ks=None, ref_n=b["ref_n"],
+                                 note="external buff never cast"))
+    # the missing mechanics first (cooldowns and buffs, the larger reference count first), then the per-cast gaps by the
+    # k/s they move
+    gaps.sort(key=lambda g: (0, -g["ref_n"], g["bot"], g["ability"]) if g["impact_ks"] is None
+              else (1, -g["impact_ks"], g["bot"], g["ability"]))
+    for i, g in enumerate(gaps, 1):
+        g["rank"] = i
+    return dict(stage_files=used, pairs=pairs, unpaired=unpaired, gaps=gaps, top=top,
+                stats_note=None if stats else "no `.bots stats` data in the events DB: our stats are not shown")
+
+
+def print_pairs(pp):
+    print(f"\nEach bot against its own reference player (stage files: {', '.join(pp['stage_files'])})")
+    for p in pp["pairs"]:
+        il = f"item level {fnum(p['ilvl'] and float(p['ilvl']))} / {fnum(p['ref_ilvl'] and float(p['ref_ilvl']))}"
+        print(f"\n{p['bot']}  {p['spec']}  against {p['label']}  ({il})")
+        rs = p["ref_stats"]
+        if rs:
+            print(f"  reference stats: {rs['primary']} {rs['primary_value']}, crit {rs['crit']}, haste {rs['haste']}, "
+                  f"mastery {rs['mastery']}, versatility {rs['versatility']}")
+        if p["stats"]:
+            print("  our stats: " + ", ".join(f"{k} {v}" for k, v in p["stats"].items()))
+        print(f"  active {fnum(p['active_s'])} s / {fnum(p['ref_active_s'])} s   damage {fnum(p['dps'])} / {fnum(p['ref_dps'])} k/s"
+              f"   healing {fnum(p['hps'])} / {fnum(p['ref_hps'])} k/s   (ours / reference)")
+        rows = p["abilities"][:pp["top"]] if pp["top"] else p["abilities"]
+        rows = [dict(r, mark="<<" if r["flag"] else "") for r in rows]
+        table([("ability", "ability"), ("kind", "kind"), ("casts", "casts"), ("ref_casts", "ref_casts"), ("per_cast", "per_cast"),
+               ("ref_per_cast", "ref_per_cast"), ("ratio", "per_cast_vs"), ("share%", "share"), ("flag", "flag"), ("", "mark")],
+              [dict(r, per_cast=None if r["per_cast"] is None else round(r["per_cast"]),
+                    ref_per_cast=None if r["ref_per_cast"] is None else round(r["ref_per_cast"])) for r in rows]) if rows else \
+            print("  no abilities")
+        if p["cooldowns"]:
+            print("  cooldown casts (ours / reference): " + ", ".join(
+                f"{c['ability']} {c['n']}/{c['ref_n']}{' MISSING' if c['flag'] else ''}" for c in p["cooldowns"]))
+        for b in p["buffs"]:
+            print(f"  received {b['buff']}: reference {b['ref_n']}x, {b['ref_uptime_s']:.0f} s from {', '.join(b['ref_sources']) or '?'}; "
+                  f"our raid cast it {b['ours_raid_casts']}x{' MISSING' if b['flag'] else ''}")
+    if pp["unpaired"]:
+        print("\nno reference player in the stage files for: " + ", ".join(f"{u['bot']} ({u['spec']})" for u in pp["unpaired"]))
+    if pp["stats_note"]:
+        print(f"\n({pp['stats_note']})")
+    print(f"\nBiggest mechanical gaps over the raid: {len(pp['gaps'])} (missing cooldowns and external buffs first, then the same ability "
+          f"with casts within {PAIR_CAST_BAND:.0%} and amount per cast off by more than {PAIR_AMOUNT_BAND:.0%}, by k/s moved)")
+    if pp["gaps"]:
+        table([("#", "rank"), ("bot", "bot"), ("spec", "spec"), ("ability", "ability"), ("kind", "kind"), ("ours", "ours"),
+               ("reference", "ref"), ("k/s", "impact_ks"), ("note", "note")], pp["gaps"])
+    else:
+        print("no rows")
+
+
+def ref_report(db, rep, ref, ref_path, names, cds, players=False, stage_files=(), top=10):
     """Every --ref comparison of one pull against the stored reference kill (plain arithmetic over both)."""
     e = rep["encounter"]
     eid, dur = e["id"], e["duration_s"]
@@ -1647,6 +1947,7 @@ def ref_report(db, rep, ref, ref_path, names, cds):
         cast_times_note="our tables carry no per-cast times: encounter_spell `cast` rows count the players' own casts "
         "and carry no time, and the boss's casts are not recorded",
         phases=phase_rows, players=per_player_ref(db, rep, ref, names, cds),
+        pairs=pairs_vs_ref(db, rep, ref, ref_path, names, cds, stage_files, top) if players else None,
         script_notes=[dict(t=mmss(n["t_ms"] / 1000), t_s=n["t_ms"] / 1000, key=n["key"], text=n["text"]) for n in notes])
 
 
@@ -1703,6 +2004,8 @@ def print_ref(r):
     if r["ref_only_specs"]:
         print(f"reference specs absent from the pull: {', '.join(r['ref_only_specs'])}")
     print_players(r["players"])
+    if r.get("pairs"):
+        print_pairs(r["pairs"])
     print("\nBoss casts: the reference timeline (s into the fight)")
     if r["casts"]:
         table([("spell", "spell"), ("name", "name"), ("n", "n"), ("times", "times")], r["casts"])
@@ -1734,8 +2037,12 @@ def print_ref(r):
 @click.option("--wcl-seed", type=int, default=WCL_SEED, show_default=True, help="--wcl: seed of the report-code shuffle.")
 @click.option("--ref", "ref_file", is_flag=False, flag_value="", default=None, metavar="[FILE]",
               help="Compare with the stored retail reference kill (FILE, or docs/reference/wcl/<encounter_id>-<difficulty>-*.json).")
+@click.option("--players", is_flag=True,
+              help="--ref: pair each bot with its own reference player (by the label in its stage file) and list the biggest gaps.")
+@click.option("--stage", "stage_files", multiple=True, type=click.Path(dir_okay=False),
+              help="--players: the stage file(s) the bots were staged from (default: the slice's stage folder).")
 @click.pass_context
-def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file):
+def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, wcl_pages, wcl_seed, ref_file, players, stage_files):
     """Warcraft-Logs-style tables of one pull (ID = the `id` of `encounters`).
 
     \b
@@ -1755,8 +2062,16 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
                   band R .. R x 1.25; damage taken by ability in Warcraft Logs' grouping (ability id alone, melee = 1,
                   amount + absorbed), every row, per second beside the reference, flagged missing / low (< 0.75) /
                   high (> 1.33) / ok; raid damage done, by target and per spec; the reference's boss cast timeline
+    --players     with --ref: each bot against its own reference player, found by the `# reference-player:` label
+                  above its `bot` line in the stage file (the `--stage` files, else the slice's stage folder files
+                  whose `# reference:` header names the reference); per pair item level, stats, active time, damage
+                  and healing per second, per ability casts and amount per cast (marked when the casts are within 20 %
+                  and the amount per cast is off by more than 25 %, or the ability is missing), cooldown casts and the
+                  external buffs received; then the ranked gaps over the raid
     """
     db = ctx.obj["db"]
+    if (players or stage_files) and ref_file is None:
+        raise click.UsageError("--players and --stage need --ref")
     names = SpellNames()
     rep = build_report(db, encounter_id, names, player, top)
     names.save()
@@ -1768,7 +2083,7 @@ def encounter(ctx, encounter_id, player, top, wcl, kills, offline, wcl_fights, w
     if ref_file is not None:
         ref_path, ref_doc = find_reference(rep["encounter"]["encounter_id"], rep["encounter"]["difficulty"], ref_file)
         cds = SpellCooldowns()
-        rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds)
+        rep["ref"] = ref_report(db, rep, ref_doc, ref_path, names, cds, players, stage_files, top)
         names.save()
         cds.save()
     rep.pop("_specs")

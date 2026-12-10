@@ -308,7 +308,7 @@ class FromReport(unittest.TestCase):
         self.assertEqual(len(set(names)), 6)
         self.assertNotRegex(text, r"Player\d")
         for b in bots:
-            self.assertRegex(b, r"^bot [A-Z][a-z]{1,11} [A-Za-z]+ (Male|Female) [A-Za-z]+ [A-Za-z]+ 90$")
+            self.assertRegex(b, r"^bot [A-Z][a-z]{1,11} [A-Za-z]+ (?:(?:Alliance|Horde) )?(Male|Female) [A-Za-z]+ [A-Za-z]+ 90$")
         # every gear slot of the log is a line, except the tabard
         fx = fixture_fight()
         gear = [g for ps in fx["player_details"]["reportData"]["report"]["playerDetails"]["data"][
@@ -328,6 +328,86 @@ class FromReport(unittest.TestCase):
             put_cache(d, sl.q_player_details(fx["code"], fx["fight"]), details)
             text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
         self.assertTrue(text.splitlines()[-1].startswith("party "))
+
+
+@needs_db2
+class ReferenceLabels(unittest.TestCase):
+    """from-report --reference/--labels: the header names the reference .json, each bot's line has the label of its player."""
+
+    def test_header_and_labels(self):
+        specs, talents = data()
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            pd = fx["player_details"]["reportData"]["report"]["playerDetails"]["data"]["playerDetails"]
+            players = sl.players_of(fx["player_details"])
+            labels = {str(p["id"]): "Spec-%d" % i for i, p in enumerate(players, 1)}
+            text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"],
+                                    reference="3470-raid-finder-x.json", labels=labels)
+            plain = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
+        lines = text.splitlines()
+        self.assertEqual(lines[1], "# reference: 3470-raid-finder-x.json")
+        bots = [i for i, l in enumerate(lines) if l.startswith("bot ")]
+        self.assertEqual(len(bots), 6)
+        for i in bots:
+            self.assertRegex(lines[i - 1], r"^# reference-player: Spec-\d+$")
+        # no option, no extra line: the file is the golden one
+        self.assertNotIn("# reference", plain)
+        self.assertEqual([l for l in lines if not l.startswith("# reference")], plain.splitlines())
+
+
+@needs_db2
+class Faction(unittest.TestCase):
+    def test_dual_faction_race_names_the_file_faction(self):
+        specs, talents = data()
+        self.assertTrue(sl.both_factions(specs, "Dracthyr"))
+        self.assertFalse(sl.both_factions(specs, "Orc"))
+        with tempfile.TemporaryDirectory() as d:
+            fx = fixture_cache(d)
+            pd = fx["player_details"]["reportData"]["report"]["playerDetails"]["data"]["playerDetails"]
+            for p in pd["dps"][:1]:
+                p["combatantInfo"]["specIDs"] = [1467]            # Devastation: an Evoker, Dracthyr in both factions
+            put_cache(d, sl.q_player_details(fx["code"], fx["fight"]), fx["player_details"])
+            text = sl.render_report(sl.Wcl(d, offline=True), specs, talents, fx["code"], fx["fight"])
+        faction = sl.faction_for(fx["code"], fx["fight"]).capitalize()
+        self.assertRegex(text, r"(?m)^bot \w+ Dracthyr %s (Male|Female) Evoker Devastation 90$" % faction)
+        self.assertNotRegex(text, r"(?m)^bot \w+ (Orc|Human|Troll) (Alliance|Horde) ")
+
+
+class Suffix(unittest.TestCase):
+    TEXT = ("# c\nbot Aaa,Bbb Human Male Warrior Arms 90  # x\n  talents T\nbot Longnamelong Orc Male Mage Fire 90\n"
+            "party Aaa, Longnamelong\nraid Aaa,Bbb,Longnamelong\n")
+
+    def test_names_get_the_suffix_and_stay_twelve_long(self):
+        got = sl.with_suffix(self.TEXT, "kb")
+        self.assertIn("bot Aaakb,Bbbkb Human Male Warrior Arms 90  # x\n", got)
+        self.assertIn("bot Longnamelokb Orc", got)
+        self.assertIn("party Aaakb,Longnamelokb\n", got)
+        self.assertIn("raid Aaakb,Bbbkb,Longnamelokb\n", got)
+        self.assertIn("  talents T\n", got)
+
+    def test_errors(self):
+        with self.assertRaises(sl.StageError):
+            sl.with_suffix(self.TEXT, "k1")
+        with self.assertRaises(sl.StageError):
+            sl.with_suffix("bot Longnamelong1x\nbot Longnamelong2x\n".replace("1", "a").replace("2", "b"), "kb")
+
+
+@needs_db2
+class CheckFailOn(unittest.TestCase):
+    def run_check(self, text, *args):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "x.stage"
+            f.write_text(text)
+            return subprocess.run([str(TOOL), "check", *args, str(f)], capture_output=True, text=True)
+
+    BAD = "bot Aaaa Human Male Warrior Arms 90\n  gear\n    head=,id=99999999\n"
+
+    def test_fail_on_kind(self):
+        self.assertEqual(self.run_check(self.BAD).returncode, 0)
+        p = self.run_check(self.BAD, "--fail-on", "unknown-id")
+        self.assertEqual(p.returncode, 1, p.stdout + p.stderr)
+        self.assertEqual(self.run_check(self.BAD, "--fail-on", "weapon").returncode, 0)
+        self.assertEqual(self.run_check(self.BAD, "--fail-on", "nonsense").returncode, 2)
 
 
 @needs_db2

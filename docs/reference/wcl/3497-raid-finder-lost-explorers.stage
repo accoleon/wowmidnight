@@ -1,4 +1,5 @@
 # stage-library from-report: report McpgXA4FQndCBKh8, fight 1
+# reference: 3497-raid-finder-lost-explorers.json
 # encounter: The Lost Explorers (3497), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Gardrelvar   Paladin      Protection     290
@@ -28,6 +29,7 @@
 #   Krordrugun   Paladin      Retribution    284
 # bot names are generated; no player name is in this file
 
+# reference-player: Paladin-Protection 1
 bot Gardrelvar Tauren Female Paladin Protection 90
   talents CIEAAAAAAAAAAAAAAAAAAAAAAsNDzyYmZmZmx2yYYZMLzYAAGAAAAAAkmZWmZMzwY2aDADMgZw2AAAAgZmltlWmZsYZDDgxYGGDAmZAgBYsA
   gear
@@ -48,6 +50,7 @@ bot Gardrelvar Tauren Female Paladin Protection 90
     main_hand=,id=251884,bonus_id=12841/6652
     off_hand=,id=275548,bonus_id=12833/6652
 
+# reference-player: Druid-Guardian 1
 bot Brorzelviax Tauren Male Druid Guardian 90
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWMzMzsMmxAAAAAAMjNDYZbmBjZZAMBAAAshZGgFjhBsYBgZGAD
   gear
@@ -67,6 +70,7 @@ bot Brorzelviax Tauren Male Druid Guardian 90
     trinket2=,id=270165,bonus_id=6652/13334/12854
     main_hand=,id=268215,bonus_id=6652/13334/13846/12854,enchant_id=8689
 
+# reference-player: Monk-Brewmaster 1
 bot Feldridelx BloodElf Female Monk Brewmaster 90
   talents CwQAAAAAAAAAAAAAAAAAAAAAAAAAAgZZzYGzwyM2MmZMAAAAAAALLwEzMwMMwYMzMzYmthZMzywymttxsYWAAgNAAAwsNLNzMzmZYBgZGmGDAAYA
   gear
@@ -87,6 +91,7 @@ bot Feldridelx BloodElf Female Monk Brewmaster 90
     trinket2=,id=270168,bonus_id=6652/13334/12845
     main_hand=,id=268215,bonus_id=6652/13334/13846/12846,enchant_id=8689
 
+# reference-player: Priest-Discipline 1
 bot Noubath BloodElf Female Priest Discipline 90
   talents CAQAAAAAAAAAAAAAAAAAAAAAAADsMGWmZMzMzwMbzYmZmhBAAAAAAAAAAzMz2MYMGLzMzMssZamYAmZDDhxsMAjBLAAwYGGDGAzMzAG
   gear
@@ -107,6 +112,7 @@ bot Noubath BloodElf Female Priest Discipline 90
     trinket2=,id=250224,bonus_id=13440/6652/12699/12846
     main_hand=,id=159636,bonus_id=13440/6652/12701/12854,enchant_id=8689
 
+# reference-player: Priest-Holy 1
 bot Saegluk Tauren Female Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAAMzsMzMjZmhHYmZGLzwMAAAAmZmlZwgx2MmZMMjZKAmZBDhxsMAjBWMzMAYGzYmZYAYmZGYA
   gear
@@ -126,6 +132,7 @@ bot Saegluk Tauren Female Priest Holy 90
     trinket2=,id=270162,bonus_id=6652/13332/12825
     main_hand=,id=257007,bonus_id=6652/12830,enchant_id=8041
 
+# reference-player: Druid-Restoration 1
 bot Gaeflarr Troll Male Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAMzMzMYGzMGMzYYWYWGzAAAAAAAAAAgtBNMjpZwMjZZMzMDDAAAAAAwAGDAAAAAmtZWaWmZzGjZmBjFzMyAAMzAwHA
   gear
@@ -146,6 +153,7 @@ bot Gaeflarr Troll Male Druid Restoration 90
     trinket2=,id=274493,bonus_id=6652/12846
     main_hand=,id=251935,bonus_id=6652/12846,enchant_id=8036
 
+# reference-player: Shaman-Restoration 1
 bot Braetin Tauren Male Shaman Restoration 90
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssNjZGjZGzMDjFYDmxiGbDgZgNzwMYbMmpZbZmZzMmFWMPwMjZYWGAAAYmZwMDAMYG
   gear
@@ -166,7 +174,8 @@ bot Braetin Tauren Male Shaman Restoration 90
     main_hand=,id=268203,bonus_id=6652/13334/12849
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
 
-bot Bortral Dracthyr Male Evoker Preservation 90
+# reference-player: Evoker-Preservation 1
+bot Bortral Dracthyr Horde Male Evoker Preservation 90
   talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYGzmhZmZbAAAMjZMYGzIzMDAAAwMzMZmZmxsMzMAYGzALgFwMMB2MsZYAMzMGA
   gear
     head=,id=271501,bonus_id=12846/6652/13696/13440/13692/13698/1574
@@ -186,6 +195,7 @@ bot Bortral Dracthyr Male Evoker Preservation 90
     main_hand=,id=268210,bonus_id=6652/13334/12846,enchant_id=8039
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/12693/8960/8791/13836
 
+# reference-player: Paladin-Retribution 1
 bot Tiatekorth Tauren Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYUGzwMjtxsNMz2MmZMGmxCbAYWmtZmZrBAAAWAMAYMDzgZMzsBMzMMGGMA
   gear
@@ -205,6 +215,7 @@ bot Tiatekorth Tauren Female Paladin Retribution 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Mage-Frost 1
 bot Farvlar BloodElf Male Mage Frost 90
   talents CAEAAAAAAAAAAAAAAAAAAAAAAYGGLzMzsMmZmYmZGzYmZWMzMzMMzsMTzMLzCAAAsAAAAAAAAYbZMzMDmtZMzM2WAAAAzMYGYAD8BMA
   gear
@@ -226,6 +237,7 @@ bot Farvlar BloodElf Male Mage Frost 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268197,bonus_id=6652/13334/12854
 
+# reference-player: Warrior-Arms 1
 bot Biaziafiax Undead Female Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2AbgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
@@ -246,6 +258,7 @@ bot Biaziafiax Undead Female Warrior Arms 90
     trinket2=,id=274493,bonus_id=12841/6652
     main_hand=,id=272274,bonus_id=6652/12842,enchant_id=8689
 
+# reference-player: Paladin-Retribution 4
 bot Sarkriam BloodElf Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANLbzMzyMmZAAAAAAYmysNDzM2mx2gZbGjxMDzYhtBAAwMTbzMLzAA2AMAGMzyMwMGzG2mBDjhBD
   gear
@@ -266,6 +279,7 @@ bot Sarkriam BloodElf Male Paladin Retribution 90
     trinket2=,id=280118,bonus_id=13657
     main_hand=,id=270851,bonus_id=12833/13658/13452,enchant_id=8039
 
+# reference-player: Shaman-Elemental 1
 bot Thavumarth Troll Female Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZZZMmhBAAAAsYmNYADY2YCMLAwsMzMjx2ipNmZMWmZmZMsMLGLzMjZmFAgZAwMjhhB
   gear
@@ -285,6 +299,7 @@ bot Thavumarth Troll Female Shaman Elemental 90
     trinket2=,id=250214,bonus_id=12820/13438/6652/12698
     main_hand=,id=268205,bonus_id=6652/13332/12830
 
+# reference-player: DemonHunter-Devourer 1
 bot Seiglukreix BloodElf Female DemonHunter Devourer 90
   talents CgcBAAAAAAAAAAAAAAAAAAAAAAA2MmZmZmZmBmBAAAAAAY5BGz2gZAAAAAAAAYGzwMzMzMzMzMMziZMWkFmZmZ2abmZGADDAAPwYGGzA
   gear
@@ -306,6 +321,7 @@ bot Seiglukreix BloodElf Female DemonHunter Devourer 90
     main_hand=,id=237840,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
     off_hand=,id=268201,bonus_id=6652/13334/12846,enchant_id=8689
 
+# reference-player: Mage-Arcane 2
 bot Thesors Troll Female Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2gZmhNLzYmlZMmZmZGWYmZmZGAgBAAYAmZAGAMMzM
   gear
@@ -326,6 +342,7 @@ bot Thesors Troll Female Mage Arcane 90
     main_hand=,id=272266,bonus_id=6652/12846,enchant_id=8039
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8791/13836
 
+# reference-player: Paladin-Retribution 2
 bot Farbin Tauren Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
@@ -345,6 +362,7 @@ bot Farbin Tauren Female Paladin Retribution 90
     trinket2=,id=270173,bonus_id=41/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Druid-Balance 1
 bot Kounucharn Troll Male Druid Balance 90
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNMmZgxsMzMzMLMgZbmlxyMmZWYZGjxMjFMAYAW2GLYamZZAAAAwmZmHYmBbGzYMDgZGAYA
   gear
@@ -364,6 +382,7 @@ bot Kounucharn Troll Male Druid Balance 90
     trinket2=,id=251783,bonus_id=6652/12836
     main_hand=,id=277807,bonus_id=6652/12836,enchant_id=8041
 
+# reference-player: Priest-Shadow 1
 bot Brouduk Troll Male Priest Shadow 90
   talents CIQAAAAAAAAAAAAAAAAAAAAAAMMjZGAAAAAAAAAAAAMLmxMbzMMzyMzYG2mZGzMzYDZGLmpBYmZGAIAz2stAmNGAYwYmZGz2YGMzgZwA
   gear
@@ -384,6 +403,7 @@ bot Brouduk Troll Male Priest Shadow 90
     trinket2=,id=270167,bonus_id=6652/13334/12854
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/12693/8960/8791/13836,enchant_id=7983
 
+# reference-player: Hunter-BeastMastery 2
 bot Shatreltiam BloodElf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsYGzMzMjZGMzYmhZGzMzYbmZMjZYZMNDAAAAAAAA8AjxAmZDAzCYbAYA
   gear
@@ -403,6 +423,7 @@ bot Shatreltiam BloodElf Male Hunter BeastMastery 90
     trinket2=,id=280047,bonus_id=6652/11311/12830
     main_hand=,id=268207,bonus_id=6652/13332/13708/12830
 
+# reference-player: DeathKnight-Unholy 1
 bot Kuhoun BloodElf Male DeathKnight Unholy 90
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMDY2mZmZa2mZGzMDAAAAAAAAMPwYYAwyMY2MzYmZMwAzYTjlNAbD2wAmBwMzMzYGMzgZmxA
   gear
@@ -422,6 +443,7 @@ bot Kuhoun BloodElf Male DeathKnight Unholy 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=6245
 
+# reference-player: Paladin-Retribution 3
 bot Giadoven BloodElf Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANbbzMzywMDAAAAAAzUGzwMjtxsNMz2MGjxwMWYbAYWmtZmZrBAAAWAMAYMDzgZMzsBMzMMmxgB
   gear
@@ -441,6 +463,7 @@ bot Giadoven BloodElf Male Paladin Retribution 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8041
 
+# reference-player: Hunter-BeastMastery 1
 bot Dreihur Tauren Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsYGzMzMjZGMzYmhZGzMzYbmZYMDLDNDAAAAAAAAmHYMzAmZDAzCYbAYA
   gear
@@ -461,6 +484,7 @@ bot Dreihur Tauren Male Hunter BeastMastery 90
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=265337,bonus_id=12214/12497/13751/14004/12715/8791/13836,enchant_id=8689
 
+# reference-player: Rogue-Assassination 1
 bot Douglaechis Troll Female Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsYwAAAAAAzygtZAAAAAAZbmZmZmZMWmZmZbmlZmZGjZGjxMzYMAGYBmxoxsBYbAbGAMzMGD
   gear
@@ -482,6 +506,7 @@ bot Douglaechis Troll Female Rogue Assassination 90
     main_hand=,id=271093,bonus_id=6652/13333/12838/11215,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8791/13836,enchant_id=8689
 
+# reference-player: Mage-Arcane 1
 bot Vletrark Undead Female Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2gZmhNLzYmlZMmZmZGWYmZmZGAgBAAYAmZAGAMMzM
   gear
@@ -502,6 +527,7 @@ bot Vletrark Undead Female Mage Arcane 90
     trinket2=,id=250224,bonus_id=12842/13440/6652/12699
     main_hand=,id=251156,bonus_id=13440/6652/12701/12838,enchant_id=8689
 
+# reference-player: Paladin-Retribution 5
 bot Krordrugun BloodElf Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear

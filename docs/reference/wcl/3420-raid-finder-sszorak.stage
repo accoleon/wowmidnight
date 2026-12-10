@@ -1,4 +1,5 @@
 # stage-library from-report: report tCNKL8W2hpzHYmRF, fight 1
+# reference: 3420-raid-finder-sszorak.json
 # encounter: Sszorak (3420), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Dorgarth     DeathKnight  Blood          312
@@ -28,6 +29,7 @@
 #   Riafeth      Shaman       Elemental      274
 # bot names are generated; no player name is in this file
 
+# reference-player: DeathKnight-Blood 2
 bot Dorgarth BloodElf Male DeathKnight Blood 90
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwMzyMzwMmZmhZZmZmmZxYmxMGAAAAwMmZmZmZYGjBAjZmZGAAADMwMW0YZBwyA2AMjZAAAzMwwA
   gear
@@ -47,6 +49,7 @@ bot Dorgarth BloodElf Male DeathKnight Blood 90
     trinket2=,id=250244,bonus_id=13440/6652/12699/12838
     main_hand=,id=193755,bonus_id=13440/6652/12701/12846,enchant_id=6241
 
+# reference-player: Druid-Guardian 1
 bot Naflellaen Troll Male Druid Guardian 90
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZZAMBAAAshZGgFjhBsYBgZGAD
   gear
@@ -66,6 +69,7 @@ bot Naflellaen Troll Male Druid Guardian 90
     trinket2=,id=270174,bonus_id=6652/13333/12837
     main_hand=,id=251230,bonus_id=12843/13440/42/12701
 
+# reference-player: DeathKnight-Blood 1
 bot Droumoutrei Orc Male DeathKnight Blood 90
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwYWGzMmxMjhZbmZmmZxMjxMmBAAAAmZmZmZmZYGjBAjZmZGAAgxsNwAWALDTghFAzYGAAmZAMMA
   gear
@@ -86,6 +90,7 @@ bot Droumoutrei Orc Male DeathKnight Blood 90
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854/13696,enchant_id=6241
 
+# reference-player: Druid-Restoration 1
 bot Raraeth Tauren Female Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAYMmZZmZMzMmthZwsZsNmBAAAAAAAAAALDa2mZMNDDMLzMzMDDzMAAAAAGAAAAAAAwsNzSz2Mb2YMzAzA0MAAzMAMA
   gear
@@ -107,6 +112,7 @@ bot Raraeth Tauren Female Druid Restoration 90
     main_hand=,id=271092,bonus_id=6652/13334/12854/13696,enchant_id=7983
     off_hand=,id=245769,bonus_id=12214/12497/13751/14001/12715/8793/13836
 
+# reference-player: Paladin-Holy 2
 bot Brianel Tauren Female Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwAAA2mZmZMjZGLGzMDLDmZxMNxsMjZmhxslBgBgNwmZZGzsMbzMzWDAAAwCAsxYMMzYGAAzMMjxwA
   gear
@@ -126,6 +132,7 @@ bot Brianel Tauren Female Paladin Holy 90
     trinket2=,id=248583,bonus_id=13183/13902
     main_hand=,id=160216,bonus_id=12835/6652/12701/11215
 
+# reference-player: Paladin-Holy 1
 bot Rochotraeth BloodElf Female Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAAw2MzMjZMzYxYmZYZwMLmpJGGzMDjZLDADYYDsxyMmZZ2mZmtGAAAgFAYzwYGzwMAAmZYGjhB
   gear
@@ -147,6 +154,7 @@ bot Rochotraeth BloodElf Female Paladin Holy 90
     main_hand=,id=237844,bonus_id=12214/12497/13751/14001/12693/8960/8793/13836,enchant_id=8689
     off_hand=,id=268262,bonus_id=41/13335/12854
 
+# reference-player: Shaman-Restoration 1
 bot Fiatil Tauren Male Shaman Restoration 90
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzsssNjZGjZGzMYsAbwM20YbAMDsZGmhZbMmpZbZmZzMmFWMPgZegZYWGAAAYmZwMDAMYG
   gear
@@ -167,6 +175,7 @@ bot Fiatil Tauren Male Shaman Restoration 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8039
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8960/12384/8790/13836
 
+# reference-player: Warlock-Destruction 1
 bot Varshoufleln Orc Male Warlock Destruction 90
   talents CsQAAAAAAAAAAAAAAAAAAAAAAwMmZGNLMzmZmZWmFzMzsYMWMDAAmZGzMziNYgZxoxMAmNsxAAAjBGbAAzMYMjZsBAAYmZGAAGDD
   gear
@@ -187,7 +196,8 @@ bot Varshoufleln Orc Male Warlock Destruction 90
     trinket2=,id=270167,bonus_id=6652/13332/11215/12830
     main_hand=,id=159636,bonus_id=13440/6652/12701/12838
 
-bot Thiagiatu Dracthyr Male Evoker Devastation 90
+# reference-player: Evoker-Devastation 1
+bot Thiagiatu Dracthyr Horde Male Evoker Devastation 90
   talents CsbBAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAjZGmZYGmBMYMTjZmJjxyYmZGmZmZGwMmZGzMLzMDmBmxMwCYBMDTgNwywAYmZGD
   gear
     head=,id=271501,bonus_id=6652/13335/13696/13692/13698/13695/12854,enchant_id=8017,gem_id=240898
@@ -207,6 +217,7 @@ bot Thiagiatu Dracthyr Male Evoker Devastation 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=7981
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8791/13836
 
+# reference-player: Shaman-Elemental 1
 bot Chazardroth Tauren Female Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmtZmZM2WMtwMz2YZmHYmxwilZmlhxMzCAYGAYmxwwA
   gear
@@ -227,6 +238,7 @@ bot Chazardroth Tauren Female Shaman Elemental 90
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/12693/8960/8791/13836,enchant_id=8689
 
+# reference-player: Warrior-Arms 1
 bot Gorboglous Troll Female Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphZGmZzMzMzwMmZAAAAAMWmZgJMW2GYBMgZYCMD2AzM2GGMLzsNAzMAYGGA
   gear
@@ -247,6 +259,7 @@ bot Gorboglous Troll Female Warrior Arms 90
     trinket2=,id=270173,bonus_id=6652/13334/12852
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Paladin-Retribution 2
 bot Zodarkei BloodElf Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
@@ -267,6 +280,7 @@ bot Zodarkei BloodElf Male Paladin Retribution 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Paladin-Retribution 3
 bot Vlaeniafou Tauren Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZZbmZWGzMzAAAAAAYmysMDzM2Gz2wMbzYMGDzYhNAMLz2Mzs1AAAALAGAwMbAzYmZDYmZYMjBD
   gear
@@ -286,6 +300,7 @@ bot Vlaeniafou Tauren Male Paladin Retribution 90
     trinket2=,id=270163,bonus_id=6652/13334/12846
     main_hand=,id=237846,bonus_id=12214/12497/13751/14004/13771/8960/8791/13836,enchant_id=8689
 
+# reference-player: Priest-Shadow 1
 bot Drigofeir Undead Female Priest Shadow 90
   talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDDAAAAAAAAAAAgxYxMGLzMmZWmZYGzmZGjHYGboZYxMNzAzMzAABY2mlNwsxAMzMwYmZGzGzgZGMDGA
   gear
@@ -306,6 +321,7 @@ bot Drigofeir Undead Female Priest Shadow 90
     main_hand=,id=244179,bonus_id=12214/13667/12497/13751/14001
     off_hand=,id=268197,bonus_id=6652/13332/12826
 
+# reference-player: Mage-Arcane 1
 bot Krodrougias Undead Male Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzgZZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2YMzMsZZGzsMjxMmZGWYmZmZGAgBAAYAmZAGAMMzM
   gear
@@ -326,6 +342,7 @@ bot Krodrougias Undead Male Mage Arcane 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=159667,bonus_id=13440/6652/12699/12853
 
+# reference-player: Mage-Arcane 4
 bot Draetorth Undead Male Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZm5BmFmZGamxAAAwAAmZmmlltZAAsBAAYmZYzyMmZZGjZmZmhNmZmZmBAYAAAGgZGgBADzMD
   gear
@@ -345,6 +362,7 @@ bot Draetorth Undead Male Mage Arcane 90
     trinket2=,id=144119,bonus_id=6652/13828/7756
     main_hand=,id=272273,bonus_id=6652/11215/12830
 
+# reference-player: Mage-Arcane 2
 bot Riather Troll Male Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzQzMGAAAGAwMz0sssMDAgNAA2gZmhNLzYmlZMmZmZGWYmZmZGAgBAAYAmZAGAMMzM
   gear
@@ -365,6 +383,7 @@ bot Riather Troll Male Mage Arcane 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8793/13836
 
+# reference-player: Rogue-Subtlety 1
 bot Kravibria BloodElf Male Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbbjxMDDzMzMzw8AbzYG2mZmZmZGDGzsNAAAAmBjZxsMwAWALDTgZBzwMDwMGA
   gear
@@ -386,6 +405,7 @@ bot Kravibria BloodElf Male Rogue Subtlety 90
     main_hand=,id=271093,bonus_id=6652/13335/13848,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8794/13836,enchant_id=8689
 
+# reference-player: Paladin-Retribution 1
 bot Guvlok BloodElf Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANbbzMzyYmZGAAAAAAjyYGmZsNmthZ2mxMjxwMWYDAzysNzMbNAAAwCgBAjZYgZMzsBMzMmxMGMA
   gear
@@ -406,6 +426,7 @@ bot Guvlok BloodElf Female Paladin Retribution 90
     trinket2=,id=270164,bonus_id=6652/13334/12850
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8039
 
+# reference-player: DemonHunter-Devourer 1
 bot Bravleikour BloodElf Female DemonHunter Devourer 90
   talents CgcBAAAAAAAAAAAAAAAAAAAAAAA2MmZmZmZmxwMAAAAAAALPwY2GMDAAAAAAAAzYwMzMzMmZmZMziZMW0yCzMzMbtNzMDgZMAA8AjBDD
   gear
@@ -427,6 +448,7 @@ bot Bravleikour BloodElf Female DemonHunter Devourer 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8041
     off_hand=,id=237840,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836,enchant_id=8041
 
+# reference-player: Mage-Arcane 3
 bot Thoutein Undead Male Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAYmNzsMzMzCmBNzMDAAADAYmZaW22mBAwGAAbwMzwmlZMzyMGzMzMDLMjZmZAAGAAgBYmBYAwwMzA
   gear
@@ -448,6 +470,7 @@ bot Thoutein Undead Male Mage Arcane 90
     main_hand=,id=268203,bonus_id=6652/13332/12830
     off_hand=,id=268197,bonus_id=6652/13332/12836
 
+# reference-player: Hunter-Marksmanship 1
 bot Varrus Tauren Female Hunter Marksmanship 90
   talents C4PAAAAAAAAAAAAAAAAAAAAAAwCMwMGNWGAzgNAAAAAAAAwMmZmhZMzMmBjpZMY22MzMzMzMzMwsMMzAAAmZmhBwM2YYA2YmtZMA
   gear
@@ -468,6 +491,7 @@ bot Varrus Tauren Female Hunter Marksmanship 90
     trinket2=,id=270175,bonus_id=6652/13334/12854
     main_hand=,id=268207,bonus_id=6652/13334/13708/12854,enchant_id=8689
 
+# reference-player: Mage-Frost 1
 bot Moraekrarth Undead Female Mage Frost 90
   talents CAEAAAAAAAAAAAAAAAAAAAAAAYGGLzMzsMmZmYmZGzMzMziZmZMjZAAAgZmZWWmZaDAAAAAA2AYbZMzMDmthxMsAAAwMbAzADYGMMA
   gear
@@ -488,6 +512,7 @@ bot Moraekrarth Undead Female Mage Frost 90
     trinket2=,id=270164,bonus_id=6652/13335/12854
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/13771/8960/8792/13836,enchant_id=8039
 
+# reference-player: Warlock-Affliction 1
 bot Giatria Undead Female Warlock Affliction 90
   talents CkQAAAAAAAAAAAAAAAAAAAAAAwMzMzoZhhZmZmlBAAYmZZ2mZmlxAAjllBGwAmhtADbDAAAzAAAYmhZmxgZYmZmZGDmZmZAAzAD
   gear
@@ -509,6 +534,7 @@ bot Giatria Undead Female Warlock Affliction 90
     main_hand=,id=271092,bonus_id=6652/13333/13696/12846,enchant_id=8039
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8790/13836
 
+# reference-player: Shaman-Elemental 2
 bot Riafeth Tauren Male Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZZZMmhBAAAAsYmNYADY2YCMLAwsMzMjx2ipNmZMWmZmZGsMmxyMzYmZBAYAgZGDDD
   gear

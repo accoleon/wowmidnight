@@ -3,17 +3,23 @@
 Writes **stage files** (the structured format `.bots stage` runs to create and gear bots) from Warcraft Logs.
 
 ```
-tools/stage-library/stage-library from-report <code> --fight <id> [--out F]
+tools/stage-library/stage-library from-report <code> --fight <id> [--out F] [--reference NAME.json] [--labels FILE]
+tools/stage-library/stage-library suffix FILE X [--out F]
 tools/stage-library/stage-library build --zone 53 [--difficulty 1,3,4,5] [--fights N] [--pages N] [--wait]
 tools/stage-library/stage-library readme
-tools/stage-library/stage-library check [PATH...] [--strict]
+tools/stage-library/stage-library check [PATH...] [--strict] [--fail-on KIND,...]
 ```
 
 - `from-report`: one logged fight. One `bot` block per player (generated letters-only name, race from the
   class's allowed races, class and spec from the logged specID, level 90, the talent export string, every
   equipped slot as a SimulationCraft line), then one `raid` block (a `party` block for 5 or fewer players).
-  The header comment holds the report, fight, encounter, difficulty and each bot's Warcraft Logs item level; no
-  player name.
+  A race playable by both factions (Dracthyr) carries the file's faction word, so it joins the raid. The header comment
+  holds the report, fight, encounter, difficulty and each bot's Warcraft Logs item level; no player name. `--reference`
+  adds a `# reference: <NAME>` header line, and `--labels` (a JSON map of report actor id to label) puts a
+  `# reference-player: <label>` comment above each bot's line: `tools/wcl-ref/wcl-ref` passes both, so a bot is linked to the
+  reference player it was staged from.
+- `suffix`: the file with X (letters) appended to every name on `bot`, `party` and `raid` lines, a base name cut so base
+  and suffix stay within 12 characters; two names that become one are an error. `./stack.sh stage|new --suffix X` uses it.
 - `build`: `stage-library/<zone>/<difficulty>/<class>-<spec>.<tier>.stage`, a `template` per spec and tier. Tiers
   p25, p50, p90 are the one logged character whose item level is nearest that percentile of the spec's sample
   (one row per character, its latest sampled kill); `top` is the best-ranked character of the spec on the zone's

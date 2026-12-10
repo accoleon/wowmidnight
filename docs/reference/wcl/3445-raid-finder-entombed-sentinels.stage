@@ -1,4 +1,5 @@
 # stage-library from-report: report Zpzt2gDQGhFVwYBm, fight 10
+# reference: 3445-raid-finder-entombed-sentinels.json
 # encounter: Entombed Sentinels (3445), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Manae        DeathKnight  Blood          326
@@ -28,6 +29,7 @@
 #   Vlumakran    DemonHunter  Devourer       297
 # bot names are generated; no player name is in this file
 
+# reference-player: DeathKnight-Blood 1
 bot Manae Human Male DeathKnight Blood 90
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwYWmZGmxMzMMLzMz0MLGzMmxAAAAAzMmZmZmZYGjBAjZmZGAAgxsNwAWALDTghFAzwMAAmZAMMA
   gear
@@ -48,6 +50,7 @@ bot Manae Human Male DeathKnight Blood 90
     trinket2=,id=270175,bonus_id=6652/13334/12846
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=3368
 
+# reference-player: Paladin-Protection 1
 bot Krarlorn Draenei Male Paladin Protection 90
   talents CIEAAAAAAAAAAAAAAAAAAAAAAsZmtZZMjZmZmZZbMGjZZGDAwAAAAAAgmmZWMjZGGzWbAYgBMD2AAAzMtNzsMDAwGLYAwYGGDAwyMAzMgxC
   gear
@@ -69,6 +72,7 @@ bot Krarlorn Draenei Male Paladin Protection 90
     main_hand=,id=268202,bonus_id=6652/13334/13847/12846,enchant_id=7983
     off_hand=,id=268262,bonus_id=6652/13334/12846
 
+# reference-player: Priest-Holy 1
 bot Mifex Draenei Female Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZ2GzMmZMMDzsMzYGAAAAzYWmBzMzwMmZAMTBwMLYIMmlBYMwiZmZBgZMGjhZGgZmZgB
   gear
@@ -90,6 +94,7 @@ bot Mifex Draenei Female Priest Holy 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8039
     off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836
 
+# reference-player: Priest-Holy 4
 bot Zokrae Human Female Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYZwM2mZmxMjhZGzsMDzAAAAYGzyMMDzwMjZMYMTNAmZBDhxsMAjBWMzMAwwMGDzMAzMzAD
   gear
@@ -110,6 +115,7 @@ bot Zokrae Human Female Priest Holy 90
     main_hand=,id=268210,bonus_id=6652/13332/12830,enchant_id=8041
     off_hand=,id=271681,bonus_id=13438/42/12698/12822
 
+# reference-player: Priest-Holy 3
 bot Raglum Human Male Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZWGzMmZMMDzsMzYGAAAAzYWmBzMzwMMDgZqBwMbYIMmlBYMwiZmZBgZMGjhZGgZmZgB
   gear
@@ -129,6 +135,7 @@ bot Raglum Human Male Priest Holy 90
     trinket2=,id=251792,bonus_id=6652/12790
     main_hand=,id=268205,bonus_id=6652/13332/12827
 
+# reference-player: Priest-Holy 2
 bot Vormeikian Draenei Male Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAgZmxsMmZMzYYGYZmZmBAAAwYmlZwMzM2mxMDgZKAmZBDhxsNAjBWMzMLAMjZGjBzAMzMgB
   gear
@@ -148,6 +155,7 @@ bot Vormeikian Draenei Male Priest Holy 90
     trinket2=,id=270162,bonus_id=6652/13334/12846
     main_hand=,id=268205,bonus_id=6652/13334/12854,enchant_id=7981
 
+# reference-player: Druid-Restoration 1
 bot Neigebeth NightElf Female Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAMjxMLzMjZmxsNMYmNjNmBAAAAAAAAAAbDa2MjpZGDMLzMzMDDzAAAAAAAAAAAAAwsNzSz2Mb2YMzMMzAjmBAYmBgB
   gear
@@ -167,6 +175,7 @@ bot Neigebeth NightElf Female Druid Restoration 90
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=245770,bonus_id=12214/12497/13751/14004/12693/8960/8793/13836,enchant_id=8039
 
+# reference-player: Warlock-Destruction 1
 bot Farzushan Human Male Warlock Destruction 90
   talents CsQAAAAAAAAAAAAAAAAAAAAAAwMjZGNLmZ2MzYWmtZGzsYGLLjBAAzYMzMbgxMGWgB2GWoxCDAAMmhhNAMzAMmZMzGAAgZmxAAYMM
   gear
@@ -186,6 +195,7 @@ bot Farzushan Human Male Warlock Destruction 90
     trinket2=,id=273796,bonus_id=13440/6652/12699/12854
     main_hand=,id=251156,bonus_id=13440/6652/12701/12854,enchant_id=8039
 
+# reference-player: Paladin-Retribution 4
 bot Foleteis Human Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAANbbzMzywMDAAAAAAzUGzwMjtxsNMz2MGjxwMWYbAAAMz02Mz2MAgNADAGzwMYGzMbYbGMMmxgB
   gear
@@ -205,6 +215,7 @@ bot Foleteis Human Female Paladin Retribution 90
     trinket2=,id=270160,bonus_id=6652/13332/11215/12830
     main_hand=,id=268214,bonus_id=6652/13332/12830
 
+# reference-player: Druid-Balance 1
 bot Sicho Worgen Female Druid Balance 90
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbZMmZgHwsMmZmBDDjZWmZxMzYjlZWGjZGLYYAGbbzMYMbDgJAAAALmZmZGsZMjxMAAmZgBA
   gear
@@ -226,6 +237,7 @@ bot Sicho Worgen Female Druid Balance 90
     main_hand=,id=271092,bonus_id=6652/13335/13848,enchant_id=8041
     off_hand=,id=245769,bonus_id=12214/12497/13751/14001/13771/8960/8791/13836
 
+# reference-player: Paladin-Retribution 1
 bot Krudraethir Dwarf Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzYGAAAAAAzUmlZYmx2Y2GmZbGjxYYGLsBgZZ2mZmtGAAAYBwAgxMbAzYmZDYmZYMjBD
   gear
@@ -245,6 +257,7 @@ bot Krudraethir Dwarf Male Paladin Retribution 90
     trinket2=,id=270173,bonus_id=6652/13334/12854
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Mage-Arcane 1
 bot Leidrarn Human Female Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAYGGLzMzswMDamZGAAAGAwMz0sssMDAgNAAAzMDbWmxMLzYMzMzMswMmZmBAYAAAGgZGwMAYYmZA
   gear
@@ -266,6 +279,7 @@ bot Leidrarn Human Female Mage Arcane 90
     main_hand=,id=273778,bonus_id=13440/6652/12701/12854,enchant_id=8689
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/12693/8960/8792/13836
 
+# reference-player: Paladin-Retribution 3
 bot Doukidell Dwarf Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzMAAAAAAzUGzgZsNmlhZ2mxYMGzM2YDAAgZm2mZ2mBAsBYAwYGGYGzYDLzghxMGMA
   gear
@@ -285,6 +299,7 @@ bot Doukidell Dwarf Female Paladin Retribution 90
     trinket2=,id=193757,bonus_id=13440/6652/12699/12842
     main_hand=,id=275546,bonus_id=6652/12845
 
+# reference-player: Warlock-Demonology 1
 bot Diavlemar Gnome Female Warlock Demonology 90
   talents CoQAAAAAAAAAAAAAAAAAAAAAAwMmZGNbMzmZmZWGAAAAAAAwYGDLwAbDL0wixMjlZZmZGzAAzMmZGzMAjZMjNAAwYmZGDDLzYAD
   gear
@@ -306,6 +321,7 @@ bot Diavlemar Gnome Female Warlock Demonology 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/13771/8960/8790/13836
 
+# reference-player: Warlock-Demonology 2
 bot Bredeithel Gnome Female Warlock Demonology 90
   talents CoQAAAAAAAAAAAAAAAAAAAAAAwMegZGNbmZWmZmZWGAAAAAAAwYGDbwAbDL0wixMjlZZmZGzAAzMmZGzMAmZMDAAgxMzMGGWmxAGA
   gear
@@ -327,6 +343,7 @@ bot Bredeithel Gnome Female Warlock Demonology 90
     main_hand=,id=273778,bonus_id=13440/6652/12701/12846,enchant_id=8689
     off_hand=,id=268263,bonus_id=6652/13334/12846
 
+# reference-player: Hunter-BeastMastery 1
 bot Rudroun NightElf Female Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGGzsMzwMmZMDzMGzMMzYGzwMzYGzghmBAAAAMDAAAzMzMAzsBMMLgtBgB
   gear
@@ -346,6 +363,7 @@ bot Rudroun NightElf Female Hunter BeastMastery 90
     trinket2=,id=270175,bonus_id=40/13334/12854
     main_hand=,id=268207,bonus_id=6652/13334/13708/12854,enchant_id=8689
 
+# reference-player: DeathKnight-Unholy 1
 bot Laevohorm NightElf Female DeathKnight Unholy 90
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMjZMzYY2mZmZaYmZGzYAAAAAAAAYmhxAglZMzsNzMmZGwmZxwADMbM0YBAzAwYmZMDwMzMGD
   gear
@@ -365,6 +383,7 @@ bot Laevohorm NightElf Female DeathKnight Unholy 90
     trinket2=,id=270168,bonus_id=41/13334/12854
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791/13836,enchant_id=6245
 
+# reference-player: Hunter-BeastMastery 2
 bot Brilor NightElf Female Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYmZmZGmhZmZmxMDzMjZYmxMzM2mZGzYGMmmBAAAAAAAAzDMGDYmNAMLgtBA
   gear
@@ -384,6 +403,7 @@ bot Brilor NightElf Female Hunter BeastMastery 90
     trinket2=,id=248583,bonus_id=13183/12841/6652
     main_hand=,id=277804,bonus_id=6652/12838
 
+# reference-player: Rogue-Assassination 1
 bot Vliarelr Gnome Female Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlxsZwAAAAAAzygtZAAAAAAttNzMzMzMGLzMzsNzyMz8AzMmZwMmZmxAYgFYGjGzGgtBsZAwMzgB
   gear
@@ -405,6 +425,7 @@ bot Vliarelr Gnome Female Rogue Assassination 90
     main_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8790/13836,enchant_id=8039
     off_hand=,id=159136,bonus_id=13440/6652/12701/12846,enchant_id=8041
 
+# reference-player: Paladin-Retribution 2
 bot Tizouth Human Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxGbAAAMz02Mz2MAgNADAGzwAzYmZDLzghxMGMA
   gear
@@ -424,6 +445,7 @@ bot Tizouth Human Female Paladin Retribution 90
     trinket2=,id=265657,bonus_id=42/12843
     main_hand=,id=268213,bonus_id=6652/13333/12846,enchant_id=8689
 
+# reference-player: Warrior-Arms 1
 bot Bichaeker Human Male Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphZGzMWmZmZGMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhx2ALzsNAzMAYGGA
   gear
@@ -444,6 +466,7 @@ bot Bichaeker Human Male Warrior Arms 90
     trinket2=,id=270173,bonus_id=6652/13334/12846
     main_hand=,id=268213,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: DeathKnight-Unholy 2
 bot Glarsoraer NightElf Female DeathKnight Unholy 90
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMGDz2MzMTzyMzYMjBAAAAAAAgZGDDAWmxMzmZGzMjBGYGbassAYbwGGwMAMmZGzgZGMmxA
   gear
@@ -463,6 +486,7 @@ bot Glarsoraer NightElf Female DeathKnight Unholy 90
     trinket2=,id=265657,bonus_id=12826/6652
     main_hand=,id=257006,bonus_id=6652/12830
 
+# reference-player: Druid-Balance 2
 bot Thahors Worgen Female Druid Balance 90
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMbNjxMD8AmFzMzMYYGjZWmZxMzYjlZWGjZGLYYAGbbzMYMbDgJAAAALmZmZGsZgxMAAmZgBA
   gear
@@ -482,6 +506,7 @@ bot Thahors Worgen Female Druid Balance 90
     trinket2=,id=274497,bonus_id=12841/40
     main_hand=,id=272273,bonus_id=6652/12846
 
+# reference-player: Mage-Frost 1
 bot Farkraedru Human Female Mage Frost 90
   talents CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZm5BmFMzEzMGzMzMWMzMzMGzsMTzMLzCAAAsAAAbAAAgFA2WGzMzMMmxYGbLAAAgZGMDjBMwwA
   gear
@@ -502,6 +527,7 @@ bot Farkraedru Human Female Mage Frost 90
     main_hand=,id=275539,bonus_id=12833/6652
     off_hand=,id=268197,bonus_id=40/13332/12826
 
+# reference-player: DemonHunter-Devourer 1
 bot Vlumakran NightElf Male DemonHunter Devourer 90
   talents CgcBAAAAAAAAAAAAAAAAAAAAAAAWMzMzMzYMGmBAAAAAAY5BGz2gZAAAAAAAAYGzw8AzMzMzMzMjZ2mZM202CAAMAGzMz2Mz0sMzyMzwMDA
   gear

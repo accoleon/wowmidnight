@@ -1,4 +1,5 @@
 # stage-library from-report: report jvmKYVnT6rNxa2WD, fight 7
+# reference: 3429-raid-finder-coiled-altar.json
 # encounter: The Coiled Altar (3429), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Nouvaekith   DemonHunter  Vengeance      319
@@ -28,6 +29,7 @@
 #   Theibror     Rogue        Assassination  299
 # bot names are generated; no player name is in this file
 
+# reference-player: DemonHunter-Vengeance 1
 bot Nouvaekith BloodElf Male DemonHunter Vengeance 90
   talents CUkAAAAAAAAAAAAAAAAAAAAAAAAYMzMjZmZkZmZYWMzMjhZMzYGzMzYYGmx2MzYMAAAAAAAAgZmxGAAAAGMmZmZWabmZGAYAAAAMA
   gear
@@ -48,6 +50,7 @@ bot Nouvaekith BloodElf Male DemonHunter Vengeance 90
     main_hand=,id=268201,bonus_id=6652/13334/12846,enchant_id=8039
     off_hand=,id=268201,bonus_id=41/13334/12846,enchant_id=8689
 
+# reference-player: Paladin-Protection 1
 bot Drovlamarl BloodElf Male Paladin Protection 90
   talents CIEAAAAAAAAAAAAAAAAAAAAAAsZYWGzYmZmZWWGjZZWmlZMAADAAAAAAaamZZmxMDDbtBgBGwMYDAAAAmZW2WaZmxilFmBAjZ2wAgZGAMzAGL
   gear
@@ -69,7 +72,8 @@ bot Drovlamarl BloodElf Male Paladin Protection 90
     main_hand=,id=237839,bonus_id=12214/12497/13751/14001/8790/13836,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8790/13836
 
-bot Kraleth Dracthyr Female Evoker Preservation 90
+# reference-player: Evoker-Preservation 1
+bot Kraleth Dracthyr Horde Female Evoker Preservation 90
   talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYmHY2MjxMbDDAAMjZMDGzoxMDAAAwMzIzYmxsMzMAYGzAbgFwMMB2gNDDgZmxA
   gear
     head=,id=244579,bonus_id=12214/13667/12497/13751/14001/8791/13836/13696,enchant_id=8017
@@ -90,6 +94,7 @@ bot Kraleth Dracthyr Female Evoker Preservation 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=268263,bonus_id=6652/13335/12854
 
+# reference-player: Druid-Restoration 2
 bot Bradreldril Tauren Female Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAYMmZZmZMzMmthZwsZsNmBAAAAAAAAAALDa2YMNzY4BMLzMzMDDzAAAAAAAAAAAAAwsNzSz2Mb2YMzMYGY0MAAzMAMA
   gear
@@ -109,6 +114,7 @@ bot Bradreldril Tauren Female Druid Restoration 90
     trinket2=,id=270174,bonus_id=6652/13333/12835/11215
     main_hand=,id=272272,bonus_id=12833/42/11215
 
+# reference-player: Paladin-Holy 1
 bot Kiathormon BloodElf Female Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAYAmxMDAAA0EDMAsEAAAAAAAAAAAAAAAAAAAAA
   gear
@@ -130,6 +136,7 @@ bot Kiathormon BloodElf Female Paladin Holy 90
     main_hand=,id=251195,bonus_id=6652/12854,enchant_id=7983
     off_hand=,id=251196,bonus_id=6652/12854
 
+# reference-player: Shaman-Restoration 1
 bot Vleichia Troll Female Shaman Restoration 90
   talents CgQAAAAAAAAAAAAAAAAAAAAAAAAAAgBAAAAzMzstsNMzMjZGjZMziZWgBMgZhJwYhZmBz2MjRz2yMDzYWYxYmxMWmlBAADwMzAgZGYwA
   gear
@@ -149,6 +156,7 @@ bot Vleichia Troll Female Shaman Restoration 90
     trinket2=,id=274493,bonus_id=6652/12842
     main_hand=,id=171731,bonus_id=8902/7756/12701/43/12842
 
+# reference-player: Druid-Restoration 1
 bot Vaefarl Tauren Female Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAYMmZZmZMzMmthZwsZsNmBAAAAAAAAAAbDa2YMNzY4BMLzMzMDDzAAAAAAAAAAAAAwsNzSz2Mb2YMzMYGY0MAAzMAMA
   gear
@@ -170,6 +178,7 @@ bot Vaefarl Tauren Female Druid Restoration 90
     main_hand=,id=271092,bonus_id=6652/13334/12854,enchant_id=7983
     off_hand=,id=245769,bonus_id=12214/13667/12497/13751/14001/12693/8960/8793/13836
 
+# reference-player: Rogue-Subtlety 1
 bot Brasheik Orc Male Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZgZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
   gear
@@ -190,6 +199,7 @@ bot Brasheik Orc Male Rogue Subtlety 90
     main_hand=,id=271093,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
 
+# reference-player: Druid-Balance 1
 bot Goubiam Tauren Male Druid Balance 90
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWoMLNjxMDMmNmZmB8ADz2MLjtZmZmlxiZZmZGshBADwy2YDTzMLDAAAA2MzMjBbLjhxAwMDAMA
   gear
@@ -210,6 +220,7 @@ bot Goubiam Tauren Male Druid Balance 90
     main_hand=,id=272270,bonus_id=6652/12846
     off_hand=,id=272275,bonus_id=6652/12838
 
+# reference-player: Hunter-BeastMastery 2
 bot Dritrogux BloodElf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGGzsMzwMmZYYmxYmxMzYmZGmZGzYGM0MAAAAgZAAAYmxMAzsBMMLgtBgB
   gear
@@ -229,6 +240,7 @@ bot Dritrogux BloodElf Male Hunter BeastMastery 90
     trinket2=,id=250225,bonus_id=12833/13439/6652/12699
     main_hand=,id=273784,bonus_id=12833/13439/6652/12701
 
+# reference-player: Hunter-BeastMastery 1
 bot Troukors Tauren Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzMzsMzwMzMjZGMzYmhZGzMzYbmZYMDLDNDAAAAAAAAMjxAmZDYYWAbDAA
   gear
@@ -248,6 +260,7 @@ bot Troukors Tauren Male Hunter BeastMastery 90
     trinket2=,id=270164,bonus_id=6652/13334/12854
     main_hand=,id=268200,bonus_id=6652/13334/12854,enchant_id=8689
 
+# reference-player: Hunter-BeastMastery 3
 bot Krigovlour Troll Female Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAYzsNwAGwMsBMWAAwMjZmZxMMDzYmxMzMMjZmxMzM2mZGGzwyQzAAAAAmBAAg5BGzMMzACYWAbDAA
   gear
@@ -267,6 +280,7 @@ bot Krigovlour Troll Female Hunter BeastMastery 90
     trinket2=,id=265027,bonus_id=6652/12820
     main_hand=,id=277899,bonus_id=12833/6652,enchant_id=8689
 
+# reference-player: Mage-Frost 1
 bot Sheigetarm BloodElf Female Mage Frost 90
   talents CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFmZmYGmZmZmZWMzMMjZAAAgZmZWWmZaDAAWAAAALAstNmZmBz2wYmxCAAAzsBMDjBMDGA
   gear
@@ -287,6 +301,7 @@ bot Sheigetarm BloodElf Female Mage Frost 90
     main_hand=,id=275539,bonus_id=12841/6652
     off_hand=,id=272275,bonus_id=12841/6652
 
+# reference-player: Mage-Arcane 1
 bot Sofin Troll Female Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMwMLzMmlxMDamZGAAAGAAAYmZmllZmYBAADmZwmtZmZWMGzYmZGbMzMzMDAwAAAMzsAAzMAYYMD
   gear
@@ -308,6 +323,7 @@ bot Sofin Troll Female Mage Arcane 90
     main_hand=,id=156017,bonus_id=8902/7756/12701/41/12842,enchant_id=8039
     off_hand=,id=272275,bonus_id=6652/12842
 
+# reference-player: Monk-Windwalker 1
 bot Chiadrazeis BloodElf Male Monk Windwalker 90
   talents C0QAAAAAAAAAAAAAAAAAAAAAAMzYMghZZmZ2mxAAAAAAAAAAAALDjwMMMgZMMzYGmthZYWmJAgNzsNGGzMDAgNAYWmlmZmZBYYgZGAGLzMgBM
   gear
@@ -327,6 +343,7 @@ bot Chiadrazeis BloodElf Male Monk Windwalker 90
     trinket2=,id=251785,bonus_id=12841/6652
     main_hand=,id=272272,bonus_id=6652/12838
 
+# reference-player: Rogue-Subtlety 2
 bot Helgabu BloodElf Male Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbbjxMjZgZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
   gear
@@ -347,6 +364,7 @@ bot Helgabu BloodElf Male Rogue Subtlety 90
     main_hand=,id=251180,bonus_id=13440/6652/12701/12854,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8794/13836,enchant_id=8689
 
+# reference-player: Rogue-Assassination 1
 bot Fleikour BloodElf Male Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDAAAAAAzygtZAAAAAAttNzMzMzMGLzMzsNzyMz8AmxMjxMmZMGgNzyADYBsMMBGWMYmBwM+AA
   gear
@@ -368,6 +386,7 @@ bot Fleikour BloodElf Male Rogue Assassination 90
     main_hand=,id=272268,bonus_id=6652/12838,enchant_id=8689
     off_hand=,id=257015,bonus_id=6652/12830,enchant_id=8689
 
+# reference-player: Shaman-Elemental 1
 bot Taereis Tauren Female Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMmZmZZbZMMjBAAAAsYmNYADY2YCMLAwsMzMjx2iJMzsMWmZmZMsMLzYxMDzsMAgBAmZMMMA
   gear
@@ -388,6 +407,7 @@ bot Taereis Tauren Female Shaman Elemental 90
     main_hand=,id=237844,bonus_id=12214/13667/12496/13751/14001/8793,enchant_id=7983
     off_hand=,id=159664,bonus_id=12841/13440/6652/12699
 
+# reference-player: Shaman-Elemental 2
 bot Thorglik Orc Male Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMLLzMGMLLLMmhBAAAAsYmNYADY2YCMLAwsMjZMzyyMxMzwsZmZmxAmxMzYmZZAAzYAMzYYGD
   gear
@@ -407,6 +427,7 @@ bot Thorglik Orc Male Shaman Elemental 90
     trinket2=,id=264507,bonus_id=12830
     main_hand=,id=257007,bonus_id=6652/12830
 
+# reference-player: Warlock-Affliction 1
 bot Chelhous BloodElf Female Warlock Affliction 90
   talents CkQAAAAAAAAAAAAAAAAAAAAAAwMzMzoZhhZmZmlBAAYmZZ2mZmlxAAjllBGwAmhtADbDAAAzAAAYmhZmxgZYmZmZGDmZmZAAzAD
   gear
@@ -427,6 +448,7 @@ bot Chelhous BloodElf Female Warlock Affliction 90
     main_hand=,id=277800,bonus_id=12827/6652
     off_hand=,id=268197,bonus_id=6652/13332/12833
 
+# reference-player: Warrior-Arms 1
 bot Vliamarfik Undead Male Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzYmZGAAAghphxYmxyMzMzwMmZAAAAAMzyMDMhxy2ALgBMDTgZwGYmhx2ALzsNAzMAYGGA
   gear
@@ -447,6 +469,7 @@ bot Vliamarfik Undead Male Warrior Arms 90
     trinket2=,id=270173,bonus_id=6652/13333/12838
     main_hand=,id=268213,bonus_id=6652/13333/12846,enchant_id=8689
 
+# reference-player: Mage-Frost 2
 bot Chiareimok BloodElf Female Mage Frost 90
   talents CAEAAAAAAAAAAAAAAAAAAAAAAMzwYZmZmFMzEzMmZmZmZWMzMzMzMzsMTzMbzCAAAsAAALAAAAAstMmZmBz2MmZGbLAAAgZGMDjBMAGA
   gear
@@ -466,6 +489,7 @@ bot Chiareimok BloodElf Female Mage Frost 90
     trinket2=,id=264968,bonus_id=6652/12817
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791
 
+# reference-player: DeathKnight-Unholy 1
 bot Thelkaedix Troll Male DeathKnight Unholy 90
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAYmhZMjBzyMzMTz2MzYmZMAAAAAAAAMPwYYAwyMY2MzYmZMwAzYTjlNAbD2wAmBwMzMzYGMzghxA
   gear
@@ -486,6 +510,7 @@ bot Thelkaedix Troll Male DeathKnight Unholy 90
     trinket2=,id=273797,bonus_id=12828/13438/6652/12699
     main_hand=,id=257006,bonus_id=12826/6652,enchant_id=3847
 
+# reference-player: Rogue-Outlaw 1
 bot Targlothae Orc Male Rogue Outlaw 90
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MMzMmZmtZmZmZMmF4BmZbaZw2MAAAAAgZbbmZGmZmZWMzMbDAAAAjBAjZxwADMLsQLsxAMzgBG
   gear
@@ -507,6 +532,7 @@ bot Targlothae Orc Male Rogue Outlaw 90
     main_hand=,id=268209,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237839,bonus_id=12214/12497/13751/14001/13640/8960/8790/13836,enchant_id=8689
 
+# reference-player: Rogue-Assassination 2
 bot Theibror Troll Male Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDAAAAAAzygtZAAAAAAttNzMzMzMGLzMzsNzyMz8AmxMjxMmZMzAYgFYGjGzCgtBsZAwMzgPA
   gear

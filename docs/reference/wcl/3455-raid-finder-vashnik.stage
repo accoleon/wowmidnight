@@ -1,4 +1,5 @@
 # stage-library from-report: report cY1WpzC3hx7DLfRN, fight 11
+# reference: 3455-raid-finder-vashnik.json
 # encounter: Vashnik the Malignant (3455), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Velvar       DemonHunter  Vengeance      275
@@ -28,6 +29,7 @@
 #   Vleigoum     Monk         Windwalker     274
 # bot names are generated; no player name is in this file
 
+# reference-player: DemonHunter-Vengeance 1
 bot Velvar NightElf Female DemonHunter Vengeance 90
   talents CUkAAAAAAAAAAAAAAAAAAAAAAAAMjZmZMMzkZmBWMjZwMjZGzMzMzYwMzM2YmtxwAAAAAAAAwMzMbAAAAYgZmZmZrtZmZAgBAAAwA
   gear
@@ -48,6 +50,7 @@ bot Velvar NightElf Female DemonHunter Vengeance 90
     main_hand=,id=257016,bonus_id=6652/12827
     off_hand=,id=257010,bonus_id=6652/12828
 
+# reference-player: DeathKnight-Blood 1
 bot Drovlors Human Male DeathKnight Blood 90
   talents CoPAAAAAAAAAAAAAAAAAAAAAAwYWmZGzMmZmhZzMz0MLzMjZmBAAAAwMzMzMzMDzYMAYMzMzAAAYgBmxmGLLA2GwGgZMDAAYmBwA
   gear
@@ -68,6 +71,7 @@ bot Drovlors Human Male DeathKnight Blood 90
     trinket2=,id=270163,bonus_id=6652/13334/12854
     main_hand=,id=251181,bonus_id=13440/6652/12701/12854,enchant_id=6241
 
+# reference-player: Paladin-Holy 1
 bot Kuthulorx Dwarf Male Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwMAAwyYmZmZMzMLwMDLjNzsYmmYWmxMzwY2yAwAwGYjlZmZWmtZmZrBAAAYhNAbwYsMzYAAYmhZMG+AA
   gear
@@ -89,6 +93,7 @@ bot Kuthulorx Dwarf Male Paladin Holy 90
     main_hand=,id=270407,bonus_id=13659/12830,enchant_id=8039
     off_hand=,id=272276,bonus_id=6652/12836
 
+# reference-player: Priest-Holy 1
 bot Glouri Draenei Male Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAwYAAAAAAAgZmlxYMzMDzMzYZGmBAAAwwsMzYGzMYGzAGzUDAMziZYWMAwYwmZmZBQzwMGDzYZZAmBGA
   gear
@@ -108,6 +113,7 @@ bot Glouri Draenei Male Priest Holy 90
     trinket2=,id=270171,bonus_id=6652/13333/12835
     main_hand=,id=193761,bonus_id=12828/13438/43/12701
 
+# reference-player: Druid-Restoration 2
 bot Krouholia Worgen Female Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAMzMzMLjZmZmZsMYMjFsxMAAAAAAAAAAYzQWGjpZGGzMbjZGDDzAAAAAwAAmZAAAAAwsNzWz2Mb2YMMMmNDaGAgZGAuAA
   gear
@@ -128,6 +134,7 @@ bot Krouholia Worgen Female Druid Restoration 90
     trinket2=,id=171645,bonus_id=8902/12841/7756/12699
     main_hand=,id=268215,bonus_id=40/13332/13846/12830
 
+# reference-player: Monk-Mistweaver 1
 bot Vaegounel Human Male Monk Mistweaver 90
   talents C4QAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgxsYZmlhNLmxMLbzMLYMYmFLzMWYGNjZshBDzwyYMDz2YmHgZZmAAAAAAgFLzyysNzAAADYAmBMGYTYGA
   gear
@@ -148,6 +155,7 @@ bot Vaegounel Human Male Monk Mistweaver 90
     main_hand=,id=275536,bonus_id=12833/6652
     off_hand=,id=276168,bonus_id=12817/6652/11311
 
+# reference-player: Druid-Restoration 1
 bot Vlekrarn Worgen Male Druid Restoration 90
   talents CkGAAAAAAAAAAAAAAAAAAAAAAMMmZZMjZmxsNMMmlZsZbGAAAAAAAAAAsMDNbzw0MMDmFzMjxM8AGAAAAADAwMgttxCmmZWGAAAALMmZgZWANDAmZAADA
   gear
@@ -167,6 +175,7 @@ bot Vlekrarn Worgen Male Druid Restoration 90
     trinket2=,id=270162,bonus_id=6652/13332/12825/11215
     main_hand=,id=275544,bonus_id=12841/6652
 
+# reference-player: DeathKnight-Unholy 2
 bot Fleihel Dwarf Male DeathKnight Unholy 90
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMjZMDDz2MzMTzmZmZMjBAAAAAAAgZGGDAWmxMz2MzYMDYzsZYgBmNGasgBMDAjZmxMAzMzYMA
   gear
@@ -186,6 +195,7 @@ bot Fleihel Dwarf Male DeathKnight Unholy 90
     trinket2=,id=117361,bonus_id=12818
     main_hand=,id=272274,bonus_id=12827/6652
 
+# reference-player: Warlock-Destruction 1
 bot Glukreix Gnome Male Warlock Destruction 90
   talents CsQAAAAAAAAAAAAAAAAAAAAAAwMmZGNLMzmZmZWmlZmZmFjZZxDMAAYGjZmZxGMwsY0YGAzG2YAAgxAjNAgZGMmxM2AAAMzMDAAjhB
   gear
@@ -207,6 +217,7 @@ bot Glukreix Gnome Male Warlock Destruction 90
     main_hand=,id=259356,bonus_id=12826/6652
     off_hand=,id=256988,bonus_id=12825/6652
 
+# reference-player: Rogue-Outlaw 1
 bot Geikiatuk NightElf Female Rogue Outlaw 90
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgBDzMzMmZxMzwMzYjZmZWm2GsNDAAAAAY22mZmZmZGzsYmZWGAAAAGADsAzY0YWAsNwCDAmZGYA
   gear
@@ -227,6 +238,7 @@ bot Geikiatuk NightElf Female Rogue Outlaw 90
     main_hand=,id=268209,bonus_id=6652/13332/12830
     off_hand=,id=268206,bonus_id=6652/13332/12827
 
+# reference-player: Priest-Shadow 1
 bot Breibek Human Male Priest Shadow 90
   talents CIQAAAAAAAAAAAAAAAAAAAAAAMMDDAAAAAAAAAAAAmZxMmZZmxMzyMzYG2mZGzMzYDZGLmpBYmZGAIAz2stAmNGAYwYmZGzGzgZGMDGA
   gear
@@ -248,6 +260,7 @@ bot Breibek Human Male Priest Shadow 90
     main_hand=,id=271092,bonus_id=6652/13332/12833
     off_hand=,id=276168,bonus_id=12825/6652/11311
 
+# reference-player: DemonHunter-Havoc 1
 bot Varchorl NightElf Male DemonHunter Havoc 90
   talents CEkAAAAAAAAAAAAAAAAAAAAAAYmZGzMzmxMzMmZmMmZAAAAAAAzyDMmtZYmBzMWmZMDzMGzyALziZMMbMNmZGDbAAAAAAAAMzgBAAAgB
   gear
@@ -268,6 +281,7 @@ bot Varchorl NightElf Male DemonHunter Havoc 90
     main_hand=,id=268209,bonus_id=6652/13332/12830
     off_hand=,id=268201,bonus_id=42/13332/12830
 
+# reference-player: Warlock-Demonology 1
 bot Bragorl Human Male Warlock Demonology 90
   talents CoQAAAAAAAAAAAAAAAAAAAAAAYMegZGNbzw2MzYWGAAAAAAgxyyADYAzwSgxmxMjlxMzYmBAmZmZMDwMzYmxMbAAgxMzMGD2mZAGA
   gear
@@ -287,6 +301,7 @@ bot Bragorl Human Male Warlock Demonology 90
     trinket2=,id=250258,bonus_id=12801/13440/6652/12699
     main_hand=,id=258514,bonus_id=13440/43/12701/13654
 
+# reference-player: Warrior-Arms 2
 bot Vlifodrem Dwarf Male Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmFzYmZGAAAghphxYmZzMzMzYmxMDAAAAgxyMDMhxy2AbgBMDTgZwGYmhhBzyMbDwMDAmhBA
   gear
@@ -306,6 +321,7 @@ bot Vlifodrem Dwarf Male Warrior Arms 90
     trinket2=,id=273796,bonus_id=13440/6652/12699/12846
     main_hand=,id=193755,bonus_id=13440/6652/12701/12846,enchant_id=7983
 
+# reference-player: Rogue-Subtlety 2
 bot Gaebar NightElf Female Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgBDAAAAAMLjxyE2wMzwMzYMzMzyY2GzMjtZmZmZmxYxMzsMAAAAMwMbmtBGwCYbYCMLwwMDwMzA
   gear
@@ -326,6 +342,7 @@ bot Gaebar NightElf Female Rogue Subtlety 90
     main_hand=,id=272268,bonus_id=6652/12846
     off_hand=,id=272268,bonus_id=6652/12845
 
+# reference-player: Rogue-Subtlety 1
 bot Tobrourias Human Male Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZgZmZGzMbzYmZbZMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
   gear
@@ -347,6 +364,7 @@ bot Tobrourias Human Male Rogue Subtlety 90
     main_hand=,id=271093,bonus_id=42/13334/12854/13696,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8793/13836,enchant_id=8689
 
+# reference-player: DeathKnight-Unholy 1
 bot Dufaehoun Human Female DeathKnight Unholy 90
   talents CwPAAAAAAAAAAAAAAAAAAAAAAAwMMjZGDz2MzMTzmZGzMjZAAAAAAAAMPwwYAwyMMzmZGzMjBGYGbassAYbwGAmBwMzMzYGMzghxA
   gear
@@ -367,6 +385,7 @@ bot Dufaehoun Human Female DeathKnight Unholy 90
     trinket2=,id=270173,bonus_id=6652/13334/12854/13696
     main_hand=,id=268213,bonus_id=43/13334/12854,enchant_id=6245
 
+# reference-player: DeathKnight-Frost 1
 bot Tarsak Dwarf Female DeathKnight Frost 90
   talents CsPAAAAAAAAAAAAAAAAAAAAAA8AAzMMzMGDz2MzMzMMzMNzYMjZGDegZMmZmZmZGAAAAAAAAAGz2ADYBsMMBGLYmZmZGYAYYmBwAD
   gear
@@ -387,6 +406,7 @@ bot Tarsak Dwarf Female DeathKnight Frost 90
     main_hand=,id=158373,bonus_id=13438/40/12700/12822
     off_hand=,id=251218,bonus_id=13438/41/12700/12822,enchant_id=3370
 
+# reference-player: Shaman-Elemental 1
 bot Zaerormak Draenei Male Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAmZZZmZGjZZZZmxMmBAAAAAWMjhNYBmhhGbAwsMzMjZsMTbMzYsMzDMz8AzwswshZmZ2AAmBYmBGGGA
   gear
@@ -408,6 +428,7 @@ bot Zaerormak Draenei Male Shaman Elemental 90
     main_hand=,id=272266,bonus_id=6652/12842,enchant_id=8689
     off_hand=,id=193754,bonus_id=12849/13440/43/12699
 
+# reference-player: Hunter-BeastMastery 1
 bot Noushoudros NightElf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGGzsNzwMmZYYmxYmxMzYGzwMzYGzghmBAAAAMDAAAzMzMAzsBMMLgtBgB
   gear
@@ -428,6 +449,7 @@ bot Noushoudros NightElf Male Hunter BeastMastery 90
     trinket2=,id=251784,bonus_id=12834/6652
     main_hand=,id=251187,bonus_id=6652/12701/11215/12838
 
+# reference-player: Rogue-Outlaw 2
 bot Trizal NightElf Male Rogue Outlaw 90
   talents CQQAAAAAAAAAAAAAAAAAAAAAAAgx2MYmZmZmNzMDz8AjNegZmZZaZwiBAAAAAMLbzMzwMzMziZmZZAAAAYMAYMbGGYgZhNahNGgZGMDG
   gear
@@ -448,6 +470,7 @@ bot Trizal NightElf Male Rogue Outlaw 90
     main_hand=,id=275538,bonus_id=6652/12842
     off_hand=,id=275532,bonus_id=6652/12843
 
+# reference-player: Rogue-Assassination 1
 bot Glehetriath NightElf Female Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAMzYMLGLzAAAAAAz2gNDAAAAAottZmZYmxYZmZmlZWmZmxMzYwMmZmxAsZ2GYALglhJwwiBzMAzwA
   gear
@@ -468,6 +491,7 @@ bot Glehetriath NightElf Female Rogue Assassination 90
     main_hand=,id=256993,bonus_id=6652/12826
     off_hand=,id=272268,bonus_id=12834/6652
 
+# reference-player: Warrior-Arms 1
 bot Glotrux Dwarf Female Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsMzMmZGAAAghphxYmxyMzMzgxMDAAAAgZWmZAhxyyALgBMDTgZwGYmx2YbglZWGgZGAMDDA
   gear
@@ -488,7 +512,8 @@ bot Glotrux Dwarf Female Warrior Arms 90
     trinket2=,id=250228,bonus_id=13440/6652/12699/12846
     main_hand=,id=237846,bonus_id=12214/13667/12497/13751/14004/13771/8960/8790/13836,enchant_id=8689
 
-bot Gaglex Dracthyr Male Evoker Augmentation 90
+# reference-player: Evoker-Augmentation 1
+bot Gaglex Dracthyr Alliance Male Evoker Augmentation 90
   talents CEcBAAAAAAAAAAAAAAAAAAAAAMmZmZbmZmxyAzsMjxwMAAAAAgBAAzMDMYM1YmZGAAAAMjZmxMz2YmBmZzYwCsMGGbDgZQshZGYmBwA
   gear
     head=,id=271501,bonus_id=6652/13696/12827/13692/13698/1538
@@ -509,6 +534,7 @@ bot Gaglex Dracthyr Male Evoker Augmentation 90
     main_hand=,id=277803,bonus_id=6652/12830
     off_hand=,id=273779,bonus_id=12836/13439/6652/12699
 
+# reference-player: Monk-Windwalker 1
 bot Vleigoum Draenei Male Monk Windwalker 90
   talents C0QAAAAAAAAAAAAAAAAAAAAAAMzYAMGbzMz2MAAAAAAAAAAAALDzEmhhBMjhZmZGmthZYWmJAgFzsNzMmZmZAAsBAzys0MzMLAYgZGAYZMgBM
   gear

@@ -1,4 +1,5 @@
 # stage-library from-report: report TA6WaHcbQm1gdvMz, fight 8
+# reference: 3492-raid-finder-ulatek.json
 # encounter: Ula'tek (3492), difficulty: Raid Finder, kill, 25 players
 # bot item level (Warcraft Logs average equipped):
 #   Trarra       Druid        Guardian       328
@@ -28,6 +29,7 @@
 #   Lonous       Paladin      Retribution    275
 # bot names are generated; no player name is in this file
 
+# reference-player: Druid-Guardian 1
 bot Trarra Tauren Female Druid Guardian 90
   talents CgGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgZmxsYmZMziZxMmZZZgZzwoJamZWmZmZmlxMAAAAAAMjNDYZbmBjZZAMBAAAshZGgFjhBsYBgZGAD
   gear
@@ -47,6 +49,7 @@ bot Trarra Tauren Female Druid Guardian 90
     trinket2=,id=273796,bonus_id=13440/6652/12699/12853
     main_hand=,id=268215,bonus_id=6652/13334/13846/12854,enchant_id=7983
 
+# reference-player: DemonHunter-Vengeance 1
 bot Chiachouth BloodElf Female DemonHunter Vengeance 90
   talents CUkAAAAAAAAAAAAAAAAAAAAAAAAYMzMjZmZkZmZY2MzMjhZmZGzYYmZYGmx2MzYMAAAAAAAAgZmxGAAAAGMmZmZWabmZGAYAAAAMA
   gear
@@ -68,6 +71,7 @@ bot Chiachouth BloodElf Female DemonHunter Vengeance 90
     main_hand=,id=268209,bonus_id=6652/13332/12835
     off_hand=,id=270930,bonus_id=6652/13332/12834
 
+# reference-player: Paladin-Holy 2
 bot Dreizaem BloodElf Female Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAgZBAmBAYwyYGmZ2mZmFzMzMmlxiZwkYYMmhxskBgBMsB2MMmZZWmZmlGAAAgFgBmHYmZMmhBAgZGGYYA
   gear
@@ -88,6 +92,7 @@ bot Dreizaem BloodElf Female Paladin Holy 90
     main_hand=,id=249665,bonus_id=12786/6652
     off_hand=,id=249676,bonus_id=12786/6652
 
+# reference-player: Paladin-Holy 1
 bot Kagelk Tauren Male Paladin Holy 90
   talents CEEAAAAAAAAAAAAAAAAAAAAAAAAAALAwAAA2mZmZMjZGLGzMDLDmZxMNxsMjZmhxslBgBgNwmZZGzsMbzMzWDAAAwCAsxYMMzYGAAzMMjxwA
   gear
@@ -108,6 +113,7 @@ bot Kagelk Tauren Male Paladin Holy 90
     main_hand=,id=272283,bonus_id=6652/12830,enchant_id=8039
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8790
 
+# reference-player: Priest-Holy 1
 bot Dedreishei Troll Female Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAwYAAAAAAAgZmlxYMzMDzMzYZGmBAAAwwsMDzDMzMMzYGAzUDAMziZYWMAwYwmZmZBQzwMGDzMbLDwMwA
   gear
@@ -128,6 +134,7 @@ bot Dedreishei Troll Female Priest Holy 90
     main_hand=,id=272271,bonus_id=12825/6652,enchant_id=8040
     off_hand=,id=277798,bonus_id=12833/41
 
+# reference-player: Priest-Holy 2
 bot Vletezux Tauren Male Priest Holy 90
   talents CEQAAAAAAAAAAAAAAAAAAAAAAADAAAAAAYBmZWGzMmZMMDzsMzYGAAAAzYWmBzMzwMMDgZqBwMLYIMmlBYMwiZmZBgZMGjhZGgZmZgB
   gear
@@ -149,7 +156,8 @@ bot Vletezux Tauren Male Priest Holy 90
     main_hand=,id=158369,bonus_id=12843/13440/6652/12701
     off_hand=,id=268197,bonus_id=6652/13332/12826
 
-bot Fodelth Dracthyr Male Evoker Preservation 90
+# reference-player: Evoker-Preservation 1
+bot Fodelth Dracthyr Horde Male Evoker Preservation 90
   talents CwbBAAAAAAAAAAAAAAAAAAAAAAAAAAAMzMDmZMYGzmhZmZbYAAgZMj5BYGzIzMDAAAwMzIzYmxsNzMAYGzALgFwMMB2MsZYAMzMGA
   gear
     head=,id=271441,bonus_id=6652/13696/13662/13334/12842/10844
@@ -169,6 +177,7 @@ bot Fodelth Dracthyr Male Evoker Preservation 90
     main_hand=,id=273778,bonus_id=12820/13438/6652/12700
     off_hand=,id=193766,bonus_id=12828/13438/6652/12699
 
+# reference-player: Monk-Windwalker 1
 bot Driabiaglelt Tauren Female Monk Windwalker 90
   talents C0QAAAAAAAAAAAAAAAAAAAAAAMzYMYMYbmZ2mxAAAAAAAAAAAALDjwMMMgZMMzMzwsNMDzyMBAsYmtxwYmZAAsBAzys0MzMLADDMzAwYZMgBM
   gear
@@ -189,6 +198,7 @@ bot Driabiaglelt Tauren Female Monk Windwalker 90
     trinket2=,id=274493,bonus_id=6652/12844
     main_hand=,id=237847,bonus_id=12214/13667/12497/13751/14004/8790/13836,enchant_id=8689
 
+# reference-player: Shaman-Elemental 2
 bot Vlakarcharn Orc Female Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmtZmZM2WMtxMz2YZmZmxwilZmlhxMzCAwAAzMGGGA
   gear
@@ -209,6 +219,7 @@ bot Vlakarcharn Orc Female Shaman Elemental 90
     main_hand=,id=272266,bonus_id=6652/12845,enchant_id=8689
     off_hand=,id=272276,bonus_id=6652/12843
 
+# reference-player: Rogue-Assassination 1
 bot Drordeix Orc Male Rogue Assassination 90
   talents CMQAAAAAAAAAAAAAAAAAAAAAAYmlZmFDGAAAAAwygtZAAAAAAZbmZmZmZMWmZmZbmlZm5BMjZGjhZGzMAGYBmxoxsBYbAbGAMzMGD
   gear
@@ -229,6 +240,7 @@ bot Drordeix Orc Male Rogue Assassination 90
     main_hand=,id=273778,bonus_id=12843/13440/6652/12701
     off_hand=,id=237837,bonus_id=12214/13667/12497/13751/14001/13771/8960/8790/13836
 
+# reference-player: Druid-Feral 1
 bot Lorshortom Troll Male Druid Feral 90
   talents CcGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAmBzMzMjZmtlx2MbzMzMPwMDAAAALBzixwMjaGziZmZmlxMDAAAAAAGAAAAgmZZ2mZmBAsAmZAWYwAAAYmNMA
   gear
@@ -249,6 +261,7 @@ bot Lorshortom Troll Male Druid Feral 90
     trinket2=,id=193701,bonus_id=13440/40/12699/12798
     main_hand=,id=258484,bonus_id=13440/6652/12701/12804
 
+# reference-player: Warrior-Arms 1
 bot Zoutun BloodElf Male Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAAzMzsNz8AmZAAAAMMNYGzMbbzMPwMDzMzMAAAAAmZZmBkFjltB2ADYGmAzgNwAzsMDWmZZAmZAwMMA
   gear
@@ -268,6 +281,7 @@ bot Zoutun BloodElf Male Warrior Arms 90
     trinket2=,id=270165,bonus_id=6652/13332/12826
     main_hand=,id=268214,bonus_id=6652/13332/12827,enchant_id=8041
 
+# reference-player: Hunter-BeastMastery 1
 bot Saetreth Orc Female Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsBzwQDbAAYGzMzsMzwMzMjZGMzYmhZGzYGmZGzYGM0MAAAAAAAAYmZmBYmNghZBsNAA
   gear
@@ -287,6 +301,7 @@ bot Saetreth Orc Female Hunter BeastMastery 90
     trinket2=,id=270168,bonus_id=6652/13333/12837
     main_hand=,id=272278,bonus_id=12834/6652
 
+# reference-player: Rogue-Subtlety 1
 bot Velvloveir Orc Male Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbLjxMjZgZmZGzMbzYGbbzMzMzMjBjZ2GAAAAGMGwYWMMwAzCL0iNMDYmBzYA
   gear
@@ -308,6 +323,7 @@ bot Velvloveir Orc Male Rogue Subtlety 90
     main_hand=,id=271093,bonus_id=6652/13334/12854,enchant_id=8689
     off_hand=,id=237837,bonus_id=12214/12497/13751/14001/13771/8960/8790/13836,enchant_id=8689
 
+# reference-player: Hunter-Marksmanship 1
 bot Thaedaevael BloodElf Male Hunter Marksmanship 90
   talents C4PAAAAAAAAAAAAAAAAAAAAAAwCMwMGNWGAzgNAAAAAAAAwMMmZZZGzMjZMMaGzMzsZbGjZmZGz2YmlhZAAAmhZGAmx2CmBYhZWMG
   gear
@@ -328,6 +344,7 @@ bot Thaedaevael BloodElf Male Hunter Marksmanship 90
     trinket2=,id=270558,bonus_id=13650/13657
     main_hand=,id=270838,bonus_id=12833/13658/13452,enchant_id=8689
 
+# reference-player: Mage-Arcane 1
 bot Niariafliax Undead Male Mage Arcane 90
   talents C4DAAAAAAAAAAAAAAAAAAAAAAMYxsMzMzCzMDNzYAAAYAAzMTzyyyMAA2AAYBmZG2sMjZWmxYmZmZYhZmZMDAwAAAMAzMYMDAGGzA
   gear
@@ -348,6 +365,7 @@ bot Niariafliax Undead Male Mage Arcane 90
     trinket2=,id=250224,bonus_id=13440/6652/12699/12843
     main_hand=,id=245770,bonus_id=12214/13667/12497/13751/14004/13771/8960/8791/13836,enchant_id=8039
 
+# reference-player: Rogue-Subtlety 2
 bot Kordi Troll Female Rogue Subtlety 90
   talents CUQAAAAAAAAAAAAAAAAAAAAAAAgx2MAAAAAwsMGLTMbbjxMjZMzMzMzAbzYG2mZmZmZGDGzsNAAAAmBjZzsMwAWALDTgZBzwMDwMGA
   gear
@@ -368,6 +386,7 @@ bot Kordi Troll Female Rogue Subtlety 90
     main_hand=,id=251180,bonus_id=12834/13440/6652/12701
     off_hand=,id=271093,bonus_id=6652/13332/12830/11215
 
+# reference-player: Shaman-Elemental 1
 bot Flanous Orc Male Shaman Elemental 90
   talents CYQAAAAAAAAAAAAAAAAAAAAAAAAAAAzMbLzMGjZZbZMmhZAAAAgFzsBDYAzGTgZBAmtZmZM2WMthZMWmZmZmhFLzMLDjZmFAgBAmZMMMA
   gear
@@ -388,6 +407,7 @@ bot Flanous Orc Male Shaman Elemental 90
     main_hand=,id=272266,bonus_id=6652/12846,enchant_id=8689
     off_hand=,id=237831,bonus_id=12214/13667/12497/13751/14001/8790/13836
 
+# reference-player: Hunter-BeastMastery 2
 bot Barbarm BloodElf Male Hunter BeastMastery 90
   talents C0PAAAAAAAAAAAAAAAAAAAAAAAMmxwCsAzwQDbAAYGzYmFzwMmZMDzMGmxMzMmZGLzMDzYwMaGAAAAwMAAAMDzMgZWgFMzCYZAYA
   gear
@@ -407,6 +427,7 @@ bot Barbarm BloodElf Male Hunter BeastMastery 90
     trinket2=,id=270556,bonus_id=13650/13657
     main_hand=,id=270453,bonus_id=13650/13657,enchant_id=8041
 
+# reference-player: Paladin-Retribution 1
 bot Faere BloodElf Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGmZAAAAAAYUGGmZsNGDzsNjZGzMMsx2wAAAzMtNzsNDAYDwA8AMmhBmxY2wyMYMjZMYA
   gear
@@ -427,6 +448,7 @@ bot Faere BloodElf Female Paladin Retribution 90
     trinket2=,id=274493,bonus_id=6652/12844
     main_hand=,id=237846,bonus_id=12214/12497/13751/14004/8790/13836,enchant_id=8689
 
+# reference-player: Druid-Balance 1
 bot Shardeiglars Tauren Male Druid Balance 90
   talents CYGAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA2oMbNjxMDwsMmZmZhxDgxMLjlZmZsMz2MLjZGshhBYssMzgxsMAmAAAAswMzYwmxMGDAAzMYZA
   gear
@@ -446,6 +468,7 @@ bot Shardeiglars Tauren Male Druid Balance 90
     trinket2=,id=251792,bonus_id=6652/12838
     main_hand=,id=272273,bonus_id=6652/12846
 
+# reference-player: Paladin-Retribution 3
 bot Krovels Tauren Male Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmyYGmZsNmthZ2mxYMGmxCbAYWmtZmZrBAAAWAMAYMDDMjZmNgZmhxMGMA
   gear
@@ -465,6 +488,7 @@ bot Krovels Tauren Male Paladin Retribution 90
     trinket2=,id=250259,bonus_id=13438/6652/12698/12822
     main_hand=,id=268214,bonus_id=6652/13332/12830,enchant_id=8041
 
+# reference-player: Paladin-Retribution 2
 bot Feimoborx Tauren Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZbbmZWGzMzAAAAAAYmysMDzM2Gz2wMbzYMGDzYhNAMLz2Mzs1AAAALAGAMmhBmxMzGwMzwYYwA
   gear
@@ -484,6 +508,7 @@ bot Feimoborx Tauren Female Paladin Retribution 90
     trinket2=,id=270163,bonus_id=6652/13332/12827
     main_hand=,id=268214,bonus_id=6652/13332/12827,enchant_id=8689
 
+# reference-player: Warrior-Arms 2
 bot Dotaegei Tauren Female Warrior Arms 90
   talents CcEAAAAAAAAAAAAAAAAAAAAAAgZmZmlZmZGzAAAAMMNMzMzYZZmZmZYm5BMAAAAAGLPw8AwklZssNwGYAzwEYmhNwAmlZmlZzs8AAzMAMGeAA
   gear
@@ -503,6 +528,7 @@ bot Dotaegei Tauren Female Warrior Arms 90
     trinket2=,id=193762,bonus_id=12841/13440/6652/12699
     main_hand=,id=273782,bonus_id=12841/13440/6652/12701
 
+# reference-player: Paladin-Retribution 4
 bot Lonous Tauren Female Paladin Retribution 90
   talents CYEAAAAAAAAAAAAAAAAAAAAAAAAAAAwoZZbmZWGjZGAAAAAAjywwMjtxsNMz2MzMjxwM2YDDAAMz02MzyMAgNADAGzwAzYmZBLzghxMGMA
   gear

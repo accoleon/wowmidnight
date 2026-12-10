@@ -80,11 +80,14 @@ removed, `overkill` = the rest of a killing blow, `absorbed` = the part the vict
 attacker's spell, `source_entry` = the attacker's creature entry, 0 = a player; `amount`, `absorbed`, `hits`,
 `max_hit`); `cast` is the successful casts the player started (`hits` = the cast count, `amount` 0).
 
-`telemetry <target> encounters [--since/--until]` lists one line per pull: id, start (local time, labelled PDT or PST),
-map, encounter name and id, difficulty, result, duration, players (bots/humans) and raid DPS. A file written under a
+`telemetry <target> encounters [--since/--until] [--ref [FILE]] [--last N]` lists one line per pull: id, start (local time,
+labelled PDT or PST), map, encounter name and id, difficulty, result, duration, players (bots/humans) and raid DPS. `--ref`
+adds each pull's band verdict against the stored retail kill of its encounter and difficulty (`in band`, `too fast`,
+`too slow`, or the result of a pull that is no kill; `--json` carries the full verdict) and one line, `N kills in band, W
+wipes, pass|fail`: pass = the last N pulls (`--last`, default 3) are all kills in band. A file written under a
 schema before 5 has no encounter tables: both subcommands then fail with one line naming the file and its schema.
 
-`telemetry <target> encounter ID [--player NAME] [--top N] [--wcl [--kills N]] [--ref [FILE]] [--json]` prints, for the pull with
+`telemetry <target> encounter ID [--player NAME] [--top N] [--wcl [--kills N]] [--ref [FILE] [--players] [--stage FILE]...] [--json]` prints, for the pull with
 `encounter.id` = ID, the tables Warcraft Logs shows, each value computed from the rows:
 
 - Damage done: per player the spec ("Class-Spec" in Warcraft Logs' icon spelling, from the ChrSpecialization id), role,
@@ -122,6 +125,21 @@ game difficulty (17 `raid-finder`, 14 `normal`, 15 `heroic`, 16 `mythic`; dungeo
 text and the `.stage` of the same kill from Warcraft Logs' tables and events (`wcl-ref rebuild` rewrites every reference from
 the cached responses alone and sends no query; `tools/wcl-ref/README.md`). `--ref` prints, and `--json` carries under
 `ref`:
+
+`--ref --players` pairs each bot with its own reference player. The label of the reference player (`<spec> <rank by
+damage done>`, the `name` of the reference's `players` row) is the `# reference-player:` comment above the bot's `bot` line
+in its stage file (`docs/bot-stage-files.md`), so the pairing never uses the bot's name. The stage files are the `--stage`
+files, else the `*.stage` files in the slice's `stage/` folder whose `# reference:` header names the reference `.json`; a
+bot with no label is listed as unpaired. Per pair it prints item level; the reference's stats (primary stat, crit, haste,
+mastery, versatility) and ours when `event` rows of type `stats` hold them (otherwise the footer says there are none); active
+time, damage and healing k/s; per ability (by name, damage and healing apart, our `source_entry` 0 rows only) casts and
+amount per cast beside the reference player's, most of the reference's share first, marked `per-cast low|high` (casts within
+20 % and amount per cast off by more than 25 %), `casts low|high` (further apart, reference casts 3 or more) or `missing`
+(none of ours, the ability 1 % or more of the reference's amount); cooldown casts (DB2 cooldown of 60 s or more) against the
+reference's, `MISSING` for 0 against 1 or more; and the external buffs the reference player received (Power Infusion and the
+like, with the source spec and uptime) against the casts of that spell by our raid (the events DB holds no buff rows).
+The ranked list of gaps over the raid puts missing cooldowns and external buffs first (larger reference count first), then
+per-cast gaps by the k/s they move; `--json` carries the pairs and the gaps under `ref.pairs`.
 
 - Kill time against the band `R` .. `R × 1.25` (`R` = the reference kill time): `in band`, `faster than the reference:
   mechanics missing or broken` below `R`, `too slow` above the band; a wipe gets no band.

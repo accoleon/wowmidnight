@@ -115,15 +115,20 @@ account and character row are written asynchronously, one account allocation at 
 
 | how | command |
 |---|---|
-| a new slice | `./stack.sh new <slice> --stage <path>`: returns once the set is staged, with the summary and the time from `new` |
-| a running slice | `./stack.sh stage <slice> <path> [--timeout S]`: exit 0 only when no line failed, was refused or timed out |
+| a new slice | `./stack.sh new <slice> --stage <path> [--suffix X]`: returns once the set is staged, with the summary and the time from `new`; exit 1 when a line failed, was refused or timed out |
+| a running slice | `./stack.sh stage <slice> <path> [--timeout S] [--suffix X]`: exit 0 only when no line failed, was refused or timed out |
 | validate only | `.bots stage check <file>` |
 | on demand, by hand | `.bots stage <file>` (returns at once); `.bots stage status` for progress |
 | at worldserver start | `Bot.Stage.File = "<file>"` in `bots.conf` |
 
 Files are read from `Bot.Stage.Dir` (`/stage`; a slice mounts `stacks/active/<slice>/stage` there, and
 `stack.sh stage` copies the root repo's `stage-library/` to its `library/`). A file argument is a bare
-name. One run at a time.
+name. One run at a time. `--suffix X` appends X (letters) to every bot name in the file (a name is cut so base and suffix
+stay within 12 characters) and stages `<stem>-X.stage`, so a fresh roster needs no rename script.
+
+A file written by `stage-library from-report` carries comments the stage parser ignores: `# reference: <file>.json` (the stored
+reference kill the file was written from) and, above each `bot` line, `# reference-player: <label>` (the label of that bot's
+player in the reference); `telemetry TARGET encounter N --ref --players` pairs the bots with the reference players by them.
 
 ## Results
 
@@ -150,7 +155,9 @@ lines) and reports, one line per finding as `file:line: bot: kind: detail`, what
   the spec's class set, an item far below the loadout's item level;
 - `unknown-id`: an item, bonus list, enchant, gem or spell the DB2 files lack.
 
-The check is a report: the exit status is 0 with findings (`--strict` exits 1 when one is not acknowledged). A
+The check is a report: the exit status is 0 with findings (`--strict` exits 1 when one is not acknowledged;
+`--fail-on parse,unknown-id` exits 1 when one of those kinds is not acknowledged: `./stack.sh stage` and `new --stage` run
+it before anything is staged). A
 deliberate oddity (a counter-test of dual wield, a two-hander with an off hand, a wrong-stat item) carries
 `# intended: <reason>` at the end of its line, or on the `bot` header line for all of that bot's findings; the stage
 parser ignores everything after `#`, and the check prints the finding as `acknowledged: <reason>`.
