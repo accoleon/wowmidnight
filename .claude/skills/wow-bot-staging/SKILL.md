@@ -62,8 +62,8 @@ party TankA,Aria,Bren,Cael
 ### Boss and dungeon encounters: stage and measure against the reference kill
 
 - `tools/wcl-ref/wcl-ref show <encounter>` finds the stored reference kill; when none is stored,
-  `tools/wcl-ref/wcl-ref fetch <encounter> --difficulty "raid finder"` (or normal, heroic, mythic, dungeon normal,
-  dungeon heroic, dungeon mythic, dungeon mythic+) picks the first ranked kill with no earlier wipe and writes
+  `tools/wcl-ref/wcl-ref fetch <encounter> --difficulty raid-finder` (or raid-normal, raid-heroic, raid-mythic,
+  dungeon-normal, dungeon-heroic, dungeon-mythic, dungeon-mythic-plus; a bare normal, heroic or mythic is refused) picks the first ranked kill with no earlier wipe and writes
   `docs/reference/wcl/<encounter>-<difficulty>-<slug>.json`, `.txt` and `.stage`. It stops at the hourly points
   reserve; a rerun resumes from the cache.
 - A slice that develops an encounter stages that `.stage`: the kill's own raid or party, every player's spec, gear

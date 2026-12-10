@@ -33,7 +33,7 @@ rate-limited and cached; `--guide-html FILE` still reads a page saved from a bro
 ```bash
 T=tools/spawn-recon/spawn-recon
 $T sources <dungeon|--creature id> --map N   # abilities per creature, per source, the gap vs our DB
-$T logs <dungeon> --map N [--difficulty normal] [--reports K]
+$T logs <dungeon> --map N [--difficulty raid-normal|dungeon-normal] [--reports K]
                                             # WCL casts -> timing tables, cached
 $T spec <dungeon> --map N --out build/spawn-recon/<name>
                                             # behavior spec (json + md)
@@ -42,7 +42,7 @@ $T drafts --out build/spawn-recon/<name>    # smart_scripts.sql + skipped.sql
 
 `sources <dungeon-or-raid> --map M [--encounter DungeonEncounterID]` prints the abilities per source with the
 journal difficulty (`Mythic only`) and, for a raid, each encounter's creatures with the mismatches between BigWigs,
-DBM and our world DB (`--target` / `--world-tsv`). `logs ... --difficulty lfr|normal|heroic|mythic [--encounter ID]
+DBM and our world DB (`--target` / `--world-tsv`). `logs ... --difficulty raid-finder|raid-normal|raid-heroic|raid-mythic (a dungeon takes `dungeon-*`) [--encounter ID]
 --reports K` reads K kills per raid encounter from Warcraft Logs (raid codes 1/3/4/5), timed from the fight start;
 `mythic+` is a dungeon difficulty and `lfr` a raid one. `drafts` writes no SmartAI for a raid: a raid boss is a C++
 script and the spec is its reference.

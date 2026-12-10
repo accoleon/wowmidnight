@@ -106,8 +106,10 @@ schema before 5 has no encounter tables: both subcommands then fail with one lin
 - Targets: entry, name, max health, health lost (`health_start - health_end`), `damage_all` and `damage_players`; the
   footer sums them against the players' `damage` rows, so a total that does not match a boss's health lost shows.
 
-`--difficulty D` replaces the pull's own difficulty; D is one of raid-finder, normal, heroic, mythic, dungeon-normal,
-dungeon-heroic, dungeon-mythic, dungeon-mythic-plus (lfr, raid finder and mythic+ are aliases).
+`--difficulty D` replaces the pull's own difficulty; D is one of raid-finder, raid-normal, raid-heroic, raid-mythic,
+dungeon-normal, dungeon-heroic, dungeon-mythic, dungeon-mythic-plus (lfr, raid finder, mythic+ and m+ are aliases; a bare
+normal, heroic or mythic is refused as ambiguous). A cast logged on its target and again on its caster within 500 ms
+(Power Infusion) counts once.
 `telemetry <target> encounter A,B[,C] --compare` takes pulls of one encounter, each `ID` of this target or `SLICE:ID` of
 another, and prints per spec the players and the damage, healing and damage taken per player and second; per spec and
 spell the casts, amount per cast and amount; and damage taken by ability per second.
@@ -126,7 +128,7 @@ cache. The client is `tools/lib/wcl.py`, shared with `tools/spawn-recon`. The co
 
 `--ref` compares the pull with one stored retail kill of the same boss and difficulty: FILE, or else the single
 `docs/reference/wcl/<encounter_id>-<difficulty>-*.json` under the repo root, the difficulty token coming from the pull's
-game difficulty (17 `raid-finder`, 14 `normal`, 15 `heroic`, 16 `mythic`; dungeon 1 `dungeon-normal`, 2 `dungeon-heroic`,
+game difficulty (17 `raid-finder`, 14 `raid-normal`, 15 `raid-heroic`, 16 `raid-mythic`; dungeon 1 `dungeon-normal`, 2 `dungeon-heroic`,
 23 `dungeon-mythic`, 8 `dungeon-mythic-plus`). `tools/wcl-ref/wcl-ref fetch ENCOUNTER --difficulty D` writes the JSON, a
 text and the `.stage` of the same kill from Warcraft Logs' tables and events (`wcl-ref rebuild` rewrites every reference from
 the cached responses alone and sends no query; `tools/wcl-ref/README.md`). `wcl-ref events ENCOUNTER --ability ID[,ID]` prints the events of abilities in the stored kill or the first N
