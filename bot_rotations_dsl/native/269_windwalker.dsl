@@ -28,6 +28,8 @@ when knows(115203) and self_level >= 28 and ready(115203) and in_combat and self
 # repeat of last_cast_spell_id. Tiger Palm costs 50 energy and gives 2 chi.
 # Zenith (charges): on cooldown in combat; the Zenith Stomp talent stomps on activation.
 when knows(1249625) and ready(1249625) and in_combat and victim and not has_aura(1249625) -> cast 1249625
+# Invoke Xuen, the White Tiger: the Conduit of the Celestials keystone, on cooldown in combat
+when knows(123904) and ready(123904) and in_combat and victim -> cast 123904
 # Touch of Death
 when knows(322109) and ready(322109) and in_combat -> cast 322109
 # Whirling Dragon Punch: usable while Rising Sun Kick and Fists of Fury are both on cooldown (the 196742 aura)
