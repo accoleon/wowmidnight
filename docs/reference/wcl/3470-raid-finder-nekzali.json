@@ -448,7 +448,7 @@
  "median_item_level": 294,
  "players": [
   {
-   "name": "Lyzen",
+   "name": "DemonHunter-Devourer 1",
    "spec": "DemonHunter-Devourer",
    "role": "dps",
    "item_level": 334,
@@ -483,7 +483,7 @@
    }
   },
   {
-   "name": "Camîlle",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 322,
@@ -523,7 +523,7 @@
    }
   },
   {
-   "name": "Fireproof",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 312,
@@ -553,7 +553,7 @@
    }
   },
   {
-   "name": "Mïkasa",
+   "name": "Hunter-BeastMastery 2",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 328,
@@ -588,7 +588,7 @@
    }
   },
   {
-   "name": "Abelyn",
+   "name": "Hunter-BeastMastery 3",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 323,
@@ -623,7 +623,7 @@
    }
   },
   {
-   "name": "Handrel",
+   "name": "Warrior-Fury 1",
    "spec": "Warrior-Fury",
    "role": "dps",
    "item_level": 305,
@@ -658,7 +658,7 @@
    }
   },
   {
-   "name": "Gnarlybeast",
+   "name": "Hunter-BeastMastery 4",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 283,
@@ -693,7 +693,7 @@
    }
   },
   {
-   "name": "Trooshot",
+   "name": "Hunter-BeastMastery 5",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 297,
@@ -723,7 +723,7 @@
    }
   },
   {
-   "name": "Wren",
+   "name": "Evoker-Devastation 1",
    "spec": "Evoker-Devastation",
    "role": "dps",
    "item_level": 318,
@@ -753,7 +753,7 @@
    }
   },
   {
-   "name": "Rahail",
+   "name": "Paladin-Retribution 1",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 322,
@@ -788,7 +788,7 @@
    }
   },
   {
-   "name": "Epicsam",
+   "name": "Paladin-Retribution 2",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 288,
@@ -833,7 +833,7 @@
    }
   },
   {
-   "name": "Carlyrae",
+   "name": "Druid-Balance 1",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 267,
@@ -858,7 +858,7 @@
    }
   },
   {
-   "name": "Meteora",
+   "name": "Paladin-Retribution 3",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 277,
@@ -893,7 +893,7 @@
    }
   },
   {
-   "name": "Altic",
+   "name": "Druid-Guardian 1",
    "spec": "Druid-Guardian",
    "role": "tank",
    "item_level": 330,
@@ -943,7 +943,7 @@
    }
   },
   {
-   "name": "Winginnit",
+   "name": "Hunter-BeastMastery 6",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 273,
@@ -978,7 +978,7 @@
    }
   },
   {
-   "name": "Pharm",
+   "name": "Warrior-Fury 2",
    "spec": "Warrior-Fury",
    "role": "dps",
    "item_level": 290,
@@ -1008,7 +1008,7 @@
    }
   },
   {
-   "name": "Razerblade",
+   "name": "DeathKnight-Frost 1",
    "spec": "DeathKnight-Frost",
    "role": "dps",
    "item_level": 275,
@@ -1048,7 +1048,7 @@
    }
   },
   {
-   "name": "Gustof",
+   "name": "Paladin-Retribution 4",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 275,
@@ -1083,7 +1083,7 @@
    }
   },
   {
-   "name": "Bluecifer",
+   "name": "Warrior-Protection 1",
    "spec": "Warrior-Protection",
    "role": "tank",
    "item_level": 293,
@@ -1102,7 +1102,7 @@
    "cooldown_casts": {}
   },
   {
-   "name": "Raggamuffin",
+   "name": "Priest-Discipline 1",
    "spec": "Priest-Discipline",
    "role": "healer",
    "item_level": 317,
@@ -1132,7 +1132,7 @@
    }
   },
   {
-   "name": "Maralei",
+   "name": "Monk-Mistweaver 1",
    "spec": "Monk-Mistweaver",
    "role": "healer",
    "item_level": 294,
@@ -1167,7 +1167,7 @@
    }
   },
   {
-   "name": "Smashyoface",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 261,
@@ -1192,7 +1192,7 @@
    }
   },
   {
-   "name": "Stardúst",
+   "name": "Paladin-Holy 1",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 294,
@@ -1232,7 +1232,7 @@
    }
   },
   {
-   "name": "Gzuckdruid",
+   "name": "Druid-Restoration 1",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 328,
@@ -1267,7 +1267,7 @@
    }
   },
   {
-   "name": "Outerbark",
+   "name": "Druid-Restoration 2",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 263,

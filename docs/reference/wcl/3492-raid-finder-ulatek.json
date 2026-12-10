@@ -581,7 +581,7 @@
  "median_item_level": 290,
  "players": [
   {
-   "name": "Dexterogue",
+   "name": "Rogue-Subtlety 1",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 327,
@@ -631,7 +631,7 @@
    }
   },
   {
-   "name": "Yukip",
+   "name": "Paladin-Retribution 1",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 316,
@@ -676,7 +676,7 @@
    }
   },
   {
-   "name": "Scentrato",
+   "name": "Shaman-Elemental 1",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 323,
@@ -726,7 +726,7 @@
    }
   },
   {
-   "name": "Samaneli",
+   "name": "Shaman-Elemental 2",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 314,
@@ -771,7 +771,7 @@
    }
   },
   {
-   "name": "Inquis",
+   "name": "Rogue-Assassination 1",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 312,
@@ -816,7 +816,7 @@
    }
   },
   {
-   "name": "Tigerlíly",
+   "name": "Monk-Windwalker 1",
    "spec": "Monk-Windwalker",
    "role": "dps",
    "item_level": 315,
@@ -856,7 +856,7 @@
    }
   },
   {
-   "name": "Orphira",
+   "name": "Druid-Balance 1",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 310,
@@ -906,7 +906,7 @@
    }
   },
   {
-   "name": "Madino",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 290,
@@ -956,7 +956,7 @@
    }
   },
   {
-   "name": "Mindmatters",
+   "name": "Druid-Guardian 1",
    "spec": "Druid-Guardian",
    "role": "tank",
    "item_level": 328,
@@ -1016,7 +1016,7 @@
    }
   },
   {
-   "name": "Crãzypaw",
+   "name": "Hunter-BeastMastery 2",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 274,
@@ -1066,7 +1066,7 @@
    }
   },
   {
-   "name": "Ajoz",
+   "name": "Paladin-Retribution 2",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 281,
@@ -1116,7 +1116,7 @@
    }
   },
   {
-   "name": "Ãurãfarm",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 278,
@@ -1161,7 +1161,7 @@
    }
   },
   {
-   "name": "Niimueh",
+   "name": "Druid-Feral 1",
    "spec": "Druid-Feral",
    "role": "dps",
    "item_level": 284,
@@ -1206,7 +1206,7 @@
    }
   },
   {
-   "name": "Marksman",
+   "name": "Hunter-Marksmanship 1",
    "spec": "Hunter-Marksmanship",
    "role": "dps",
    "item_level": 275,
@@ -1256,7 +1256,7 @@
    }
   },
   {
-   "name": "Mcadder",
+   "name": "Paladin-Retribution 3",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 296,
@@ -1296,7 +1296,7 @@
    }
   },
   {
-   "name": "Dormín",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 325,
@@ -1326,7 +1326,7 @@
    }
   },
   {
-   "name": "Agonyll",
+   "name": "Rogue-Subtlety 2",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 282,
@@ -1371,7 +1371,7 @@
    }
   },
   {
-   "name": "Lluu",
+   "name": "Warrior-Arms 2",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 294,
@@ -1411,7 +1411,7 @@
    }
   },
   {
-   "name": "Alexeya",
+   "name": "DemonHunter-Vengeance 1",
    "spec": "DemonHunter-Vengeance",
    "role": "tank",
    "item_level": 296,
@@ -1436,7 +1436,7 @@
    }
   },
   {
-   "name": "Baelir",
+   "name": "Paladin-Retribution 4",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 275,
@@ -1476,7 +1476,7 @@
    }
   },
   {
-   "name": "Larsan",
+   "name": "Priest-Holy 1",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 277,
@@ -1516,7 +1516,7 @@
    }
   },
   {
-   "name": "Jebbes",
+   "name": "Paladin-Holy 1",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 280,
@@ -1556,7 +1556,7 @@
    }
   },
   {
-   "name": "Arymýst",
+   "name": "Priest-Holy 2",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 277,
@@ -1621,7 +1621,7 @@
    }
   },
   {
-   "name": "Kaledar",
+   "name": "Paladin-Holy 2",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 274,
@@ -1661,7 +1661,7 @@
    }
   },
   {
-   "name": "Choghokx",
+   "name": "Evoker-Preservation 1",
    "spec": "Evoker-Preservation",
    "role": "healer",
    "item_level": 273,

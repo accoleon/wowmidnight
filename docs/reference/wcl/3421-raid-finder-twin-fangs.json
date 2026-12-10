@@ -480,7 +480,7 @@
  "median_item_level": 327,
  "players": [
   {
-   "name": "Shinidk",
+   "name": "DeathKnight-Frost 1",
    "spec": "DeathKnight-Frost",
    "role": "dps",
    "item_level": 335,
@@ -530,7 +530,7 @@
    }
   },
   {
-   "name": "Rylaera",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 329,
@@ -560,7 +560,7 @@
    }
   },
   {
-   "name": "Alkathraze",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 328,
@@ -595,7 +595,7 @@
    }
   },
   {
-   "name": "Shadewrath",
+   "name": "Paladin-Retribution 1",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 325,
@@ -640,7 +640,7 @@
    }
   },
   {
-   "name": "Smellme",
+   "name": "Druid-Balance 1",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 327,
@@ -670,7 +670,7 @@
    }
   },
   {
-   "name": "Jackoni",
+   "name": "DeathKnight-Frost 2",
    "spec": "DeathKnight-Frost",
    "role": "dps",
    "item_level": 327,
@@ -720,7 +720,7 @@
    }
   },
   {
-   "name": "Zephý",
+   "name": "Shaman-Elemental 1",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 325,
@@ -765,7 +765,7 @@
    }
   },
   {
-   "name": "Akhian",
+   "name": "Mage-Frost 1",
    "spec": "Mage-Frost",
    "role": "dps",
    "item_level": 317,
@@ -800,7 +800,7 @@
    }
   },
   {
-   "name": "Frensic",
+   "name": "Warrior-Fury 1",
    "spec": "Warrior-Fury",
    "role": "dps",
    "item_level": 328,
@@ -830,7 +830,7 @@
    }
   },
   {
-   "name": "Parges",
+   "name": "Priest-Shadow 1",
    "spec": "Priest-Shadow",
    "role": "dps",
    "item_level": 328,
@@ -870,7 +870,7 @@
    }
   },
   {
-   "name": "Soulhunters",
+   "name": "Hunter-BeastMastery 2",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 330,
@@ -905,7 +905,7 @@
    }
   },
   {
-   "name": "Stonekin",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 325,
@@ -935,7 +935,7 @@
    }
   },
   {
-   "name": "Sliceendicee",
+   "name": "Rogue-Assassination 1",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 326,
@@ -975,7 +975,7 @@
    }
   },
   {
-   "name": "Metamarv",
+   "name": "Hunter-BeastMastery 3",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 328,
@@ -1005,7 +1005,7 @@
    }
   },
   {
-   "name": "Unóx",
+   "name": "DeathKnight-Blood 1",
    "spec": "DeathKnight-Blood",
    "role": "tank",
    "item_level": 330,
@@ -1055,7 +1055,7 @@
    }
   },
   {
-   "name": "Amapolíto",
+   "name": "Paladin-Retribution 2",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 313,
@@ -1100,7 +1100,7 @@
    }
   },
   {
-   "name": "Seraphinia",
+   "name": "Warrior-Arms 2",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 315,
@@ -1140,7 +1140,7 @@
    }
   },
   {
-   "name": "Kociconka",
+   "name": "Hunter-Marksmanship 1",
    "spec": "Hunter-Marksmanship",
    "role": "dps",
    "item_level": 286,
@@ -1175,7 +1175,7 @@
    }
   },
   {
-   "name": "Prota",
+   "name": "Paladin-Protection 1",
    "spec": "Paladin-Protection",
    "role": "tank",
    "item_level": 323,
@@ -1215,7 +1215,7 @@
    }
   },
   {
-   "name": "Mitchuu",
+   "name": "Hunter-Marksmanship 2",
    "spec": "Hunter-Marksmanship",
    "role": "dps",
    "item_level": 315,
@@ -1245,7 +1245,7 @@
    }
   },
   {
-   "name": "Hyvest",
+   "name": "Shaman-Restoration 1",
    "spec": "Shaman-Restoration",
    "role": "healer",
    "item_level": 330,
@@ -1275,7 +1275,7 @@
    }
   },
   {
-   "name": "Xalnera",
+   "name": "Paladin-Holy 1",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 324,
@@ -1325,7 +1325,7 @@
    }
   },
   {
-   "name": "Teje",
+   "name": "Priest-Discipline 1",
    "spec": "Priest-Discipline",
    "role": "healer",
    "item_level": 329,
@@ -1350,7 +1350,7 @@
    }
   },
   {
-   "name": "Nonoonon",
+   "name": "Shaman-Restoration 2",
    "spec": "Shaman-Restoration",
    "role": "healer",
    "item_level": 329,
@@ -1395,7 +1395,7 @@
    }
   },
   {
-   "name": "Shenrí",
+   "name": "Priest-Holy 1",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 329,

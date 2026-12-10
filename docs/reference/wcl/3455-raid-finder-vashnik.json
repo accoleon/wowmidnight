@@ -441,7 +441,7 @@
  "median_item_level": 291,
  "players": [
   {
-   "name": "Prophethood",
+   "name": "Rogue-Subtlety 1",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 331,
@@ -486,7 +486,7 @@
    }
   },
   {
-   "name": "Doveknight",
+   "name": "DeathKnight-Unholy 1",
    "spec": "DeathKnight-Unholy",
    "role": "dps",
    "item_level": 330,
@@ -521,7 +521,7 @@
    }
   },
   {
-   "name": "Skobain",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 325,
@@ -556,7 +556,7 @@
    }
   },
   {
-   "name": "Köjaxx",
+   "name": "Warrior-Arms 2",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 318,
@@ -601,7 +601,7 @@
    }
   },
   {
-   "name": "Sinniper",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 299,
@@ -651,7 +651,7 @@
    }
   },
   {
-   "name": "Noahwallker",
+   "name": "Shaman-Elemental 1",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 316,
@@ -716,7 +716,7 @@
    }
   },
   {
-   "name": "Nzot",
+   "name": "DeathKnight-Blood 1",
    "spec": "DeathKnight-Blood",
    "role": "tank",
    "item_level": 330,
@@ -766,7 +766,7 @@
    }
   },
   {
-   "name": "Vemfu",
+   "name": "Monk-Windwalker 1",
    "spec": "Monk-Windwalker",
    "role": "dps",
    "item_level": 274,
@@ -806,7 +806,7 @@
    }
   },
   {
-   "name": "Newahhclass",
+   "name": "Evoker-Augmentation 1",
    "spec": "Evoker-Augmentation",
    "role": "dps",
    "item_level": 292,
@@ -841,7 +841,7 @@
    }
   },
   {
-   "name": "Inalothal",
+   "name": "Rogue-Subtlety 2",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 305,
@@ -866,7 +866,7 @@
    }
   },
   {
-   "name": "Milleminda",
+   "name": "Rogue-Assassination 1",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 289,
@@ -896,7 +896,7 @@
    }
   },
   {
-   "name": "Preach",
+   "name": "Priest-Shadow 1",
    "spec": "Priest-Shadow",
    "role": "dps",
    "item_level": 276,
@@ -946,7 +946,7 @@
    }
   },
   {
-   "name": "Cekin",
+   "name": "Warlock-Destruction 1",
    "spec": "Warlock-Destruction",
    "role": "dps",
    "item_level": 282,
@@ -981,7 +981,7 @@
    }
   },
   {
-   "name": "Novacaine",
+   "name": "DeathKnight-Unholy 2",
    "spec": "DeathKnight-Unholy",
    "role": "dps",
    "item_level": 273,
@@ -1006,7 +1006,7 @@
    }
   },
   {
-   "name": "Callavaei",
+   "name": "Warlock-Demonology 1",
    "spec": "Warlock-Demonology",
    "role": "dps",
    "item_level": 273,
@@ -1056,7 +1056,7 @@
    }
   },
   {
-   "name": "Israela",
+   "name": "DeathKnight-Frost 1",
    "spec": "DeathKnight-Frost",
    "role": "dps",
    "item_level": 282,
@@ -1111,7 +1111,7 @@
    }
   },
   {
-   "name": "Kierionn",
+   "name": "Rogue-Outlaw 1",
    "spec": "Rogue-Outlaw",
    "role": "dps",
    "item_level": 284,
@@ -1141,7 +1141,7 @@
    }
   },
   {
-   "name": "Mordayna",
+   "name": "DemonHunter-Havoc 1",
    "spec": "DemonHunter-Havoc",
    "role": "dps",
    "item_level": 291,
@@ -1176,7 +1176,7 @@
    }
   },
   {
-   "name": "Heimlichkeit",
+   "name": "Rogue-Outlaw 2",
    "spec": "Rogue-Outlaw",
    "role": "dps",
    "item_level": 304,
@@ -1211,7 +1211,7 @@
    }
   },
   {
-   "name": "Shadowblade",
+   "name": "DemonHunter-Vengeance 1",
    "spec": "DemonHunter-Vengeance",
    "role": "tank",
    "item_level": 275,
@@ -1230,7 +1230,7 @@
    "cooldown_casts": {}
   },
   {
-   "name": "Ashalana",
+   "name": "Druid-Restoration 1",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 286,
@@ -1260,7 +1260,7 @@
    }
   },
   {
-   "name": "Ridea",
+   "name": "Monk-Mistweaver 1",
    "spec": "Monk-Mistweaver",
    "role": "healer",
    "item_level": 277,
@@ -1285,7 +1285,7 @@
    }
   },
   {
-   "name": "Hissyfits",
+   "name": "Priest-Holy 1",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 279,
@@ -1325,7 +1325,7 @@
    }
   },
   {
-   "name": "Khåz",
+   "name": "Paladin-Holy 1",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 292,
@@ -1355,7 +1355,7 @@
    }
   },
   {
-   "name": "Gyareny",
+   "name": "Druid-Restoration 2",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 291,

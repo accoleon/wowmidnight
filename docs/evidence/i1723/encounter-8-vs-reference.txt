@@ -469,7 +469,7 @@ Targets
 
 check: health lost over the targets 332010799, damage_all 335218453, damage_players 333058346; player damage rows (amount only, absorbs and overkill excluded) 333058346
 
-Reference kill: Warcraft Logs Qd8PDF6ZC7MtLWXG#22 (docs/reference/wcl/3470-raid-finder-nekzali.json)
+Reference kill: Warcraft Logs Qd8PDF6ZC7MtLWXG#22 (/home/accoleon/wowmidnight/.claude/worktrees/agent-a510fc563f4a5bd65/docs/reference/wcl/3470-raid-finder-nekzali.json)
 kill time 218.9 s against the reference 192.0 s, band 192.0 - 240.0 s (x1.25): in band
 
 Damage taken by ability against the reference (Warcraft Logs' grouping: one row per ability id, every source merged, melee = 1; amount + absorbed; ratio = ours k/s / reference k/s; low < 0.75, high > 1.33)
@@ -656,4 +656,4 @@ t     key             text
 3:34  essence_rend    dispelled on Gunnarte, 42.0 yd from the well
 3:36  essence_rend    dispelled on Wgmagete, 27.0 yd from the well
 3:37  essence_rend    expired on Morgrente, 41.9 yd from the well
-(times PST (America/Los_Angeles; --utc for UTC); the rows: tools/telemetry/telemetry /home/accoleon/wowmidnight/stacks/active/i1723/logs/worldserver/bots-events.sqlite encounter 8 --json)
+(times PST (America/Los_Angeles; --utc for UTC); the rows: tools/telemetry/telemetry /home/accoleon/wowmidnight-runtime/stacks/active/i1723/logs/worldserver/bots-events.sqlite encounter 8 --json)

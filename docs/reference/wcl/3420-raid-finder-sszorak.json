@@ -424,7 +424,7 @@
  "median_item_level": 327,
  "players": [
   {
-   "name": "Îïïîîïîïîïïî",
+   "name": "Rogue-Subtlety 1",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 333,
@@ -464,7 +464,7 @@
    }
   },
   {
-   "name": "Ritmeta",
+   "name": "Evoker-Devastation 1",
    "spec": "Evoker-Devastation",
    "role": "dps",
    "item_level": 332,
@@ -504,7 +504,7 @@
    }
   },
   {
-   "name": "Gilb",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 329,
@@ -544,7 +544,7 @@
    }
   },
   {
-   "name": "Дитярамаг",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 328,
@@ -579,7 +579,7 @@
    }
   },
   {
-   "name": "Garahaca",
+   "name": "Paladin-Retribution 1",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 328,
@@ -614,7 +614,7 @@
    }
   },
   {
-   "name": "Asxaßtamaev",
+   "name": "Hunter-Marksmanship 1",
    "spec": "Hunter-Marksmanship",
    "role": "dps",
    "item_level": 328,
@@ -659,7 +659,7 @@
    }
   },
   {
-   "name": "Stukpala",
+   "name": "Paladin-Retribution 2",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 328,
@@ -709,7 +709,7 @@
    }
   },
   {
-   "name": "Udek",
+   "name": "Paladin-Retribution 3",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 324,
@@ -754,7 +754,7 @@
    }
   },
   {
-   "name": "Serpotex",
+   "name": "Mage-Arcane 2",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 325,
@@ -789,7 +789,7 @@
    }
   },
   {
-   "name": "Saol",
+   "name": "DemonHunter-Devourer 1",
    "spec": "DemonHunter-Devourer",
    "role": "dps",
    "item_level": 327,
@@ -819,7 +819,7 @@
    }
   },
   {
-   "name": "Urgast",
+   "name": "Mage-Frost 1",
    "spec": "Mage-Frost",
    "role": "dps",
    "item_level": 329,
@@ -864,7 +864,7 @@
    }
   },
   {
-   "name": "Valderana",
+   "name": "Warlock-Affliction 1",
    "spec": "Warlock-Affliction",
    "role": "dps",
    "item_level": 322,
@@ -899,7 +899,7 @@
    }
   },
   {
-   "name": "Plinceza",
+   "name": "Shaman-Elemental 1",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 326,
@@ -939,7 +939,7 @@
    }
   },
   {
-   "name": "Opena",
+   "name": "DeathKnight-Blood 1",
    "spec": "DeathKnight-Blood",
    "role": "tank",
    "item_level": 329,
@@ -979,7 +979,7 @@
    }
   },
   {
-   "name": "Tunamirray",
+   "name": "Warlock-Destruction 1",
    "spec": "Warlock-Destruction",
    "role": "dps",
    "item_level": 307,
@@ -1019,7 +1019,7 @@
    }
   },
   {
-   "name": "Hireiser",
+   "name": "Mage-Arcane 3",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 295,
@@ -1049,7 +1049,7 @@
    }
   },
   {
-   "name": "Oblockkilla",
+   "name": "Shaman-Elemental 2",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 274,
@@ -1094,7 +1094,7 @@
    }
   },
   {
-   "name": "Saefir",
+   "name": "Mage-Arcane 4",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 275,
@@ -1129,7 +1129,7 @@
    }
   },
   {
-   "name": "Nyrakath",
+   "name": "DeathKnight-Blood 2",
    "spec": "DeathKnight-Blood",
    "role": "tank",
    "item_level": 312,
@@ -1169,7 +1169,7 @@
    }
   },
   {
-   "name": "Riettien",
+   "name": "Priest-Shadow 1",
    "spec": "Priest-Shadow",
    "role": "dps",
    "item_level": 277,
@@ -1194,7 +1194,7 @@
    }
   },
   {
-   "name": "Noblekhan",
+   "name": "Druid-Guardian 1",
    "spec": "Druid-Guardian",
    "role": "tank",
    "item_level": 291,
@@ -1244,7 +1244,7 @@
    }
   },
   {
-   "name": "Gazzdabeef",
+   "name": "Shaman-Restoration 1",
    "spec": "Shaman-Restoration",
    "role": "healer",
    "item_level": 327,
@@ -1284,7 +1284,7 @@
    }
   },
   {
-   "name": "Mitzkie",
+   "name": "Druid-Restoration 1",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 330,
@@ -1319,7 +1319,7 @@
    }
   },
   {
-   "name": "Valari",
+   "name": "Paladin-Holy 1",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 331,
@@ -1369,7 +1369,7 @@
    }
   },
   {
-   "name": "Hazzth",
+   "name": "Paladin-Holy 2",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 245,

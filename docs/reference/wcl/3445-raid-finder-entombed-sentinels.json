@@ -398,7 +398,7 @@
  "median_item_level": 324,
  "players": [
   {
-   "name": "Dakd",
+   "name": "Druid-Balance 1",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 332,
@@ -433,7 +433,7 @@
    }
   },
   {
-   "name": "Rexxunos",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 329,
@@ -483,7 +483,7 @@
    }
   },
   {
-   "name": "Ximenna",
+   "name": "Warlock-Demonology 1",
    "spec": "Warlock-Demonology",
    "role": "dps",
    "item_level": 326,
@@ -528,7 +528,7 @@
    }
   },
   {
-   "name": "Zaydar",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 327,
@@ -573,7 +573,7 @@
    }
   },
   {
-   "name": "Chawiwininja",
+   "name": "Paladin-Retribution 1",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 329,
@@ -618,7 +618,7 @@
    }
   },
   {
-   "name": "Nezawreck",
+   "name": "Warlock-Demonology 2",
    "spec": "Warlock-Demonology",
    "role": "dps",
    "item_level": 324,
@@ -658,7 +658,7 @@
    }
   },
   {
-   "name": "Ketrew",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 329,
@@ -688,7 +688,7 @@
    }
   },
   {
-   "name": "Spadeii",
+   "name": "DeathKnight-Unholy 1",
    "spec": "DeathKnight-Unholy",
    "role": "dps",
    "item_level": 328,
@@ -733,7 +733,7 @@
    }
   },
   {
-   "name": "Tonkatruck",
+   "name": "Paladin-Retribution 2",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 318,
@@ -778,7 +778,7 @@
    }
   },
   {
-   "name": "Nonn",
+   "name": "Rogue-Assassination 1",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 322,
@@ -823,7 +823,7 @@
    }
   },
   {
-   "name": "Gicho",
+   "name": "Warlock-Destruction 1",
    "spec": "Warlock-Destruction",
    "role": "dps",
    "item_level": 324,
@@ -863,7 +863,7 @@
    }
   },
   {
-   "name": "Aabsinthe",
+   "name": "Hunter-BeastMastery 2",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 307,
@@ -893,7 +893,7 @@
    }
   },
   {
-   "name": "Multigrop",
+   "name": "Druid-Balance 2",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 308,
@@ -933,7 +933,7 @@
    }
   },
   {
-   "name": "Texidar",
+   "name": "Paladin-Retribution 3",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 299,
@@ -958,7 +958,7 @@
    }
   },
   {
-   "name": "Amandar",
+   "name": "Paladin-Protection 1",
    "spec": "Paladin-Protection",
    "role": "tank",
    "item_level": 326,
@@ -993,7 +993,7 @@
    }
   },
   {
-   "name": "Oonaki",
+   "name": "DeathKnight-Blood 1",
    "spec": "DeathKnight-Blood",
    "role": "tank",
    "item_level": 326,
@@ -1028,7 +1028,7 @@
    }
   },
   {
-   "name": "Freddy",
+   "name": "Paladin-Retribution 4",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 288,
@@ -1063,7 +1063,7 @@
    }
   },
   {
-   "name": "Hännäel",
+   "name": "Mage-Frost 1",
    "spec": "Mage-Frost",
    "role": "dps",
    "item_level": 295,
@@ -1088,7 +1088,7 @@
    }
   },
   {
-   "name": "Ollanis",
+   "name": "DeathKnight-Unholy 2",
    "spec": "DeathKnight-Unholy",
    "role": "dps",
    "item_level": 295,
@@ -1113,7 +1113,7 @@
    }
   },
   {
-   "name": "Zaravi",
+   "name": "DemonHunter-Devourer 1",
    "spec": "DemonHunter-Devourer",
    "role": "dps",
    "item_level": 297,
@@ -1138,7 +1138,7 @@
    }
   },
   {
-   "name": "Shifftqt",
+   "name": "Priest-Holy 1",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 330,
@@ -1173,7 +1173,7 @@
    }
   },
   {
-   "name": "Spike",
+   "name": "Priest-Holy 2",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 327,
@@ -1203,7 +1203,7 @@
    }
   },
   {
-   "name": "Lokaluka",
+   "name": "Druid-Restoration 1",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 323,
@@ -1238,7 +1238,7 @@
    }
   },
   {
-   "name": "Nemain",
+   "name": "Priest-Holy 3",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 280,
@@ -1263,7 +1263,7 @@
    }
   },
   {
-   "name": "Dastronaught",
+   "name": "Priest-Holy 4",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 288,

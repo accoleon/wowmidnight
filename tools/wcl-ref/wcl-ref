@@ -249,9 +249,11 @@ def players_of(d, cooldowns):
             c = casts.setdefault(ev["sourceID"], {})
             c[ev["abilityGameID"]] = c.get(ev["abilityGameID"], 0) + 1
     totals = {dt: {e["id"]: e["total"] for e in t[dt]["entries"]} for dt in TABLES[:3]}
-    rows = []
+    rows, seen = [], {}
     for pid, i in sorted(ident.items(), key=lambda kv: -totals["DamageDone"].get(kv[0], 0)):
-        row = dict(name=i["name"], spec=i["spec"], role=role_of(i["spec"]), item_level=i["ilvl"])
+        # a stored reference names no retail player: the label is the spec and its rank by damage done
+        seen[i["spec"]] = seen.get(i["spec"], 0) + 1
+        row = dict(name=f'{i["spec"]} {seen[i["spec"]]}', spec=i["spec"], role=role_of(i["spec"]), item_level=i["ilvl"])
         for k, dt in (("damage_done", "DamageDone"), ("healing_done", "Healing"), ("damage_taken", "DamageTaken")):
             row[k] = dict(amount=totals[dt].get(pid, 0), per_s=totals[dt].get(pid, 0) / dur)
         row["cooldown_casts"] = {str(sid): dict(name=cooldowns.names.get(sid) or ability.get(sid) or str(sid), n=n,

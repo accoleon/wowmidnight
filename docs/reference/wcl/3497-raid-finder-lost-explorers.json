@@ -373,7 +373,7 @@
  "median_item_level": 313,
  "players": [
   {
-   "name": "Mosha",
+   "name": "Paladin-Retribution 1",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 328,
@@ -428,7 +428,7 @@
    }
   },
   {
-   "name": "Btrmage",
+   "name": "Mage-Frost 1",
    "spec": "Mage-Frost",
    "role": "dps",
    "item_level": 329,
@@ -458,7 +458,7 @@
    }
   },
   {
-   "name": "Dawntemplar",
+   "name": "Paladin-Retribution 2",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 328,
@@ -498,7 +498,7 @@
    }
   },
   {
-   "name": "Zadac",
+   "name": "Paladin-Retribution 3",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 327,
@@ -533,7 +533,7 @@
    }
   },
   {
-   "name": "Brayton",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 313,
@@ -568,7 +568,7 @@
    }
   },
   {
-   "name": "Verendwyn",
+   "name": "DeathKnight-Unholy 1",
    "spec": "DeathKnight-Unholy",
    "role": "dps",
    "item_level": 326,
@@ -613,7 +613,7 @@
    }
   },
   {
-   "name": "Hartemisa",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 329,
@@ -643,7 +643,7 @@
    }
   },
   {
-   "name": "Góldwyn",
+   "name": "Priest-Shadow 1",
    "spec": "Priest-Shadow",
    "role": "dps",
    "item_level": 327,
@@ -673,7 +673,7 @@
    }
   },
   {
-   "name": "Aquiya",
+   "name": "Rogue-Assassination 1",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 308,
@@ -713,7 +713,7 @@
    }
   },
   {
-   "name": "Revnu",
+   "name": "DemonHunter-Devourer 1",
    "spec": "DemonHunter-Devourer",
    "role": "dps",
    "item_level": 326,
@@ -738,7 +738,7 @@
    }
   },
   {
-   "name": "Yenniferop",
+   "name": "Mage-Arcane 2",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 318,
@@ -768,7 +768,7 @@
    }
   },
   {
-   "name": "Bearhugger",
+   "name": "Druid-Guardian 1",
    "spec": "Druid-Guardian",
    "role": "tank",
    "item_level": 329,
@@ -813,7 +813,7 @@
    }
   },
   {
-   "name": "Thrágg",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 307,
@@ -843,7 +843,7 @@
    }
   },
   {
-   "name": "Miiraxa",
+   "name": "Paladin-Retribution 4",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 286,
@@ -883,7 +883,7 @@
    }
   },
   {
-   "name": "Railedor",
+   "name": "Shaman-Elemental 1",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 289,
@@ -923,7 +923,7 @@
    }
   },
   {
-   "name": "Halíon",
+   "name": "Druid-Balance 1",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 300,
@@ -958,7 +958,7 @@
    }
   },
   {
-   "name": "Skillmonger",
+   "name": "Monk-Brewmaster 1",
    "spec": "Monk-Brewmaster",
    "role": "tank",
    "item_level": 324,
@@ -993,7 +993,7 @@
    }
   },
   {
-   "name": "Odír",
+   "name": "Hunter-BeastMastery 2",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 295,
@@ -1018,7 +1018,7 @@
    }
   },
   {
-   "name": "Majken",
+   "name": "Paladin-Retribution 5",
    "spec": "Paladin-Retribution",
    "role": "dps",
    "item_level": 284,
@@ -1058,7 +1058,7 @@
    }
   },
   {
-   "name": "Aruna",
+   "name": "Priest-Discipline 1",
    "spec": "Priest-Discipline",
    "role": "healer",
    "item_level": 326,
@@ -1098,7 +1098,7 @@
    }
   },
   {
-   "name": "Frÿta",
+   "name": "Evoker-Preservation 1",
    "spec": "Evoker-Preservation",
    "role": "healer",
    "item_level": 311,
@@ -1133,7 +1133,7 @@
    }
   },
   {
-   "name": "Morinth",
+   "name": "Shaman-Restoration 1",
    "spec": "Shaman-Restoration",
    "role": "healer",
    "item_level": 313,
@@ -1163,7 +1163,7 @@
    }
   },
   {
-   "name": "Bbjo",
+   "name": "Druid-Restoration 1",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 306,
@@ -1182,7 +1182,7 @@
    "cooldown_casts": {}
   },
   {
-   "name": "Zephvr",
+   "name": "Paladin-Protection 1",
    "spec": "Paladin-Protection",
    "role": "tank",
    "item_level": 290,
@@ -1212,7 +1212,7 @@
    }
   },
   {
-   "name": "Thealie",
+   "name": "Priest-Holy 1",
    "spec": "Priest-Holy",
    "role": "healer",
    "item_level": 290,

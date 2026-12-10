@@ -78,7 +78,7 @@ def test_players_of(ref):
     d = dict(tables=tables, cast_events=events, actors=[dict(id=1), dict(id=2), dict(id=3)])
     dur, rows = ref.players_of(d, FakeCooldowns())
     assert dur == 100.0
-    assert [r["name"] for r in rows] == ["Bb", "Aa", "Cc"]                     # by damage done; the pet is no player
+    assert [r["name"] for r in rows] == ["Warrior-Arms 1", "Priest-Holy 1", "Warrior-Protection 1"]                     # by damage done, labelled by spec; the pet is no player
     bb = rows[0]
     assert (bb["spec"], bb["role"], bb["item_level"]) == ("Warrior-Arms", "dps", 310)
     assert bb["damage_done"] == dict(amount=20_000_000, per_s=200_000.0)

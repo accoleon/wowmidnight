@@ -600,7 +600,7 @@
  "median_item_level": 308,
  "players": [
   {
-   "name": "Chiëko",
+   "name": "Rogue-Subtlety 1",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 328,
@@ -635,7 +635,7 @@
    }
   },
   {
-   "name": "Watari",
+   "name": "Rogue-Outlaw 1",
    "spec": "Rogue-Outlaw",
    "role": "dps",
    "item_level": 328,
@@ -685,7 +685,7 @@
    }
   },
   {
-   "name": "Rakzahn",
+   "name": "Warrior-Arms 1",
    "spec": "Warrior-Arms",
    "role": "dps",
    "item_level": 323,
@@ -725,7 +725,7 @@
    }
   },
   {
-   "name": "Knicklighter",
+   "name": "Hunter-BeastMastery 1",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 328,
@@ -755,7 +755,7 @@
    }
   },
   {
-   "name": "Serdigby",
+   "name": "Rogue-Subtlety 2",
    "spec": "Rogue-Subtlety",
    "role": "dps",
    "item_level": 326,
@@ -790,7 +790,7 @@
    }
   },
   {
-   "name": "Mannenye",
+   "name": "Mage-Arcane 1",
    "spec": "Mage-Arcane",
    "role": "dps",
    "item_level": 316,
@@ -820,7 +820,7 @@
    }
   },
   {
-   "name": "Rizco",
+   "name": "Shaman-Elemental 1",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 301,
@@ -855,7 +855,7 @@
    }
   },
   {
-   "name": "Howeverf",
+   "name": "Monk-Windwalker 1",
    "spec": "Monk-Windwalker",
    "role": "dps",
    "item_level": 300,
@@ -885,7 +885,7 @@
    }
   },
   {
-   "name": "Muldren",
+   "name": "Warlock-Affliction 1",
    "spec": "Warlock-Affliction",
    "role": "dps",
    "item_level": 288,
@@ -915,7 +915,7 @@
    }
   },
   {
-   "name": "Kepopo",
+   "name": "Rogue-Assassination 1",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 298,
@@ -945,7 +945,7 @@
    }
   },
   {
-   "name": "Kruha",
+   "name": "Hunter-BeastMastery 2",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 272,
@@ -985,7 +985,7 @@
    }
   },
   {
-   "name": "Sognus",
+   "name": "Mage-Frost 1",
    "spec": "Mage-Frost",
    "role": "dps",
    "item_level": 293,
@@ -1020,7 +1020,7 @@
    }
   },
   {
-   "name": "Stuvade",
+   "name": "Hunter-BeastMastery 3",
    "spec": "Hunter-BeastMastery",
    "role": "dps",
    "item_level": 286,
@@ -1055,7 +1055,7 @@
    }
   },
   {
-   "name": "Quìker",
+   "name": "Rogue-Assassination 2",
    "spec": "Rogue-Assassination",
    "role": "dps",
    "item_level": 299,
@@ -1090,7 +1090,7 @@
    }
   },
   {
-   "name": "Cocoflek",
+   "name": "Mage-Frost 2",
    "spec": "Mage-Frost",
    "role": "dps",
    "item_level": 293,
@@ -1130,7 +1130,7 @@
    }
   },
   {
-   "name": "Drudo",
+   "name": "Druid-Balance 1",
    "spec": "Druid-Balance",
    "role": "dps",
    "item_level": 308,
@@ -1160,7 +1160,7 @@
    }
   },
   {
-   "name": "Ololoda",
+   "name": "Paladin-Protection 1",
    "spec": "Paladin-Protection",
    "role": "tank",
    "item_level": 326,
@@ -1200,7 +1200,7 @@
    }
   },
   {
-   "name": "Nerosparda",
+   "name": "DemonHunter-Vengeance 1",
    "spec": "DemonHunter-Vengeance",
    "role": "tank",
    "item_level": 319,
@@ -1235,7 +1235,7 @@
    }
   },
   {
-   "name": "Narmai",
+   "name": "DeathKnight-Unholy 1",
    "spec": "DeathKnight-Unholy",
    "role": "dps",
    "item_level": 282,
@@ -1275,7 +1275,7 @@
    }
   },
   {
-   "name": "Stormtusk",
+   "name": "Shaman-Elemental 2",
    "spec": "Shaman-Elemental",
    "role": "dps",
    "item_level": 283,
@@ -1300,7 +1300,7 @@
    }
   },
   {
-   "name": "Rukkarievo",
+   "name": "Evoker-Preservation 1",
    "spec": "Evoker-Preservation",
    "role": "healer",
    "item_level": 332,
@@ -1330,7 +1330,7 @@
    }
   },
   {
-   "name": "Yukido",
+   "name": "Shaman-Restoration 1",
    "spec": "Shaman-Restoration",
    "role": "healer",
    "item_level": 309,
@@ -1355,7 +1355,7 @@
    }
   },
   {
-   "name": "Wissemox",
+   "name": "Druid-Restoration 1",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 329,
@@ -1405,7 +1405,7 @@
    }
   },
   {
-   "name": "Rasqt",
+   "name": "Druid-Restoration 2",
    "spec": "Druid-Restoration",
    "role": "healer",
    "item_level": 251,
@@ -1430,7 +1430,7 @@
    }
   },
   {
-   "name": "Filopes",
+   "name": "Paladin-Holy 1",
    "spec": "Paladin-Holy",
    "role": "healer",
    "item_level": 318,
