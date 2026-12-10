@@ -427,7 +427,8 @@ def test_va_file_parses_to_the_eight_policies():
     assert nek.stand[1]["bearing"] == pytest.approx(3.141592653589793)
     assert nek.stand[1]["ranged_arc"] == 1.22
     assert [(t[1], t[2], t[3], t[4], t[5]) for t in nek.tactics] == [
-        ("grip", "walking_add_grip", ["tank", "damage"], [], 0), ("stun", "walking_add", ["damage"], [], 0),
+        ("grip", "walking_add_grip", ["tank", "damage"], [], 0),
+        ("knockback", "walking_add", ["damage"], [], 8000), ("stun", "walking_add", ["damage"], [], 0),
         ("slow", "walking_add", ["damage"], [], 8000), ("root", "walking_add", ["damage"], ["not_slowed"], 12000)]
     assert by_id[3492].soaks[0][1:6] == (267679, 1299010, 10.0, 11, True)
 

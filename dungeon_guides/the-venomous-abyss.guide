@@ -79,6 +79,7 @@ encounter 3470 | Nek'zali the Soulcoiler
   # dealers then stun it (an Amani whose stun has diminished is skipped), slow it, and root one nobody slowed (the
   # casters' damage breaks a root). A bot slows at most once per 8 s and roots at most once per 12 s.
   tactic grip walking_add_grip roles tank,damage
+  tactic knockback walking_add roles damage gap 8000
   tactic stun walking_add roles damage
   tactic slow walking_add roles damage gap 8000
   tactic root walking_add roles damage if not_slowed gap 12000
