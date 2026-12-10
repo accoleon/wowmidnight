@@ -1,0 +1,865 @@
+{
+ "encounter_id": 3429,
+ "difficulty": "raid finder",
+ "wcl_difficulty": 1,
+ "size": 25,
+ "report": "jvmKYVnT6rNxa2WD",
+ "fight": 7,
+ "duration_s": 185.716,
+ "phases": [
+  {
+   "id": 1,
+   "t_s": 0.0
+  },
+  {
+   "id": 2,
+   "t_s": 51.558
+  },
+  {
+   "id": 3,
+   "t_s": 117.646
+  },
+  {
+   "id": 4,
+   "t_s": 155.815
+  }
+ ],
+ "deaths": 0,
+ "damage_taken": {
+  "amount": 109845560,
+  "per_s": 591470.6325787762,
+  "by_spell": {
+   "1288635": {
+    "name": "Dreadful Presence",
+    "amount": 37253255,
+    "absorbed": 5324023,
+    "per_s": 200592.59837601497,
+    "hits": 698,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Hex Lord Malacrass"
+   },
+   "1287722": {
+    "name": "Spirit Erasure",
+    "amount": 28109330,
+    "absorbed": 3197516,
+    "per_s": 151356.53363199724,
+    "hits": 1150,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Hex Lord Malacrass"
+   },
+   "1282408": {
+    "name": "Coalesced Venom",
+    "amount": 19287331,
+    "absorbed": 4678725,
+    "per_s": 103853.90057937926,
+    "hits": 3838,
+    "misses": 12,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Zul'jan"
+   },
+   "1282512": {
+    "name": "Fangs of the Coiled Altar",
+    "amount": 5168458,
+    "absorbed": 761032,
+    "per_s": 27829.90157013935,
+    "hits": 200,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Zul'jan"
+   },
+   "1299838": {
+    "name": "Venom Rupture",
+    "amount": 3750205,
+    "absorbed": 242779,
+    "per_s": 20193.22513946025,
+    "hits": 175,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Zul'jan"
+   },
+   "1": {
+    "name": "Melee",
+    "amount": 2020640,
+    "absorbed": 469991,
+    "per_s": 10880.268797518791,
+    "hits": 17,
+    "misses": 9,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Zul'jan, Wolf"
+   },
+   "1307184": {
+    "name": "Dread Bolt",
+    "amount": 1500320,
+    "absorbed": 880599,
+    "per_s": 8078.571582416162,
+    "hits": 37,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Hex Lord Malacrass"
+   },
+   "1306906": {
+    "name": "Venomfang",
+    "amount": 1486766,
+    "absorbed": 92513,
+    "per_s": 8005.589179176807,
+    "hits": 33,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Zul'jan"
+   },
+   "1312630": {
+    "name": "Soul Sever",
+    "amount": 1410130,
+    "absorbed": 265129,
+    "per_s": 7592.937603652889,
+    "hits": 45,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Hex Lord Malacrass"
+   },
+   "1298795": {
+    "name": "Corrupted Toxin",
+    "amount": 1399384,
+    "absorbed": 896378,
+    "per_s": 7535.075060845592,
+    "hits": 18,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Zul'jan"
+   },
+   "1307009": {
+    "name": "Despair",
+    "amount": 1361894,
+    "absorbed": 56528,
+    "per_s": 7333.207693467444,
+    "hits": 12,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Manifestation of Dread"
+   },
+   "1299684": {
+    "name": "Sever",
+    "amount": 1336409,
+    "absorbed": 137586,
+    "per_s": 7195.982037088888,
+    "hits": 5,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Zul'jan"
+   },
+   "1300322": {
+    "name": "Twinfang Toxin",
+    "amount": 1062369,
+    "absorbed": 256854,
+    "per_s": 5720.395657886234,
+    "hits": 14,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Zul'jan"
+   },
+   "1282288": {
+    "name": "Volatile Venom",
+    "amount": 1048700,
+    "absorbed": 64441,
+    "per_s": 5646.794029593572,
+    "hits": 40,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Zul'jan"
+   },
+   "1283290": {
+    "name": "Noxious Ground",
+    "amount": 755953,
+    "absorbed": 501,
+    "per_s": 4070.478580197721,
+    "hits": 14,
+    "misses": 0,
+    "players_hit": 3,
+    "players_hit_capped": false,
+    "source": "Zul'jan"
+   },
+   "1310883": {
+    "name": "Gloombomb",
+    "amount": 634156,
+    "absorbed": 145115,
+    "per_s": 3414.6546339572246,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Hex Lord Malacrass"
+   },
+   "1285017": {
+    "name": "Axegrinder",
+    "amount": 605947,
+    "absorbed": 88345,
+    "per_s": 3262.761420663809,
+    "hits": 16,
+    "misses": 0,
+    "players_hit": 4,
+    "players_hit_capped": false,
+    "source": "Axegrinder"
+   },
+   "466930": {
+    "name": "Black Arrow",
+    "amount": 483915,
+    "absorbed": 145289,
+    "per_s": 2605.6721014882937,
+    "hits": 153,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Hunter-BeastMastery"
+   },
+   "1309786": {
+    "name": "Refraction",
+    "amount": 379888,
+    "absorbed": 139774,
+    "per_s": 2045.5318873979625,
+    "hits": 177,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "1286620": {
+    "name": "Soul Sever",
+    "amount": 267005,
+    "absorbed": 1645,
+    "per_s": 1437.7059596372956,
+    "hits": 2,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Hex Lord Malacrass"
+   },
+   "3": {
+    "name": "Falling",
+    "amount": 122140,
+    "absorbed": 0,
+    "per_s": 657.6708522690559,
+    "hits": 1,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Environment"
+   },
+   "387846": {
+    "name": "Fel Armor",
+    "amount": 107306,
+    "absorbed": 79475,
+    "per_s": 577.7962049581081,
+    "hits": 292,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Warlock-Affliction"
+   },
+   "471990": {
+    "name": "Bear Summon (Howl of the Pack Leader)",
+    "amount": 71785,
+    "absorbed": 12747,
+    "per_s": 386.53104740571627,
+    "hits": 24,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Bear"
+   },
+   "1292299": {
+    "name": "Seriously Sharp Seashell",
+    "amount": 66023,
+    "absorbed": 6803,
+    "per_s": 355.505179952185,
+    "hits": 36,
+    "misses": 0,
+    "players_hit": 2,
+    "players_hit_capped": false,
+    "source": "Evoker-Preservation, Hunter-BeastMastery"
+   },
+   "357208": {
+    "name": "Fire Breath",
+    "amount": 52259,
+    "absorbed": 516,
+    "per_s": 281.3920179198346,
+    "hits": 11,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Evoker-Preservation"
+   },
+   "1264618": {
+    "name": "Sylvan Beckoning (Swiftmend)",
+    "amount": 41657,
+    "absorbed": 88,
+    "per_s": 224.30485257059163,
+    "hits": 20,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Druid-Balance"
+   },
+   "443763": {
+    "name": "Arcane Splinter",
+    "amount": 25359,
+    "absorbed": 0,
+    "per_s": 136.54720110275903,
+    "hits": 6,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "118459": {
+    "name": "Beast Cleave",
+    "amount": 10258,
+    "absorbed": 2254,
+    "per_s": 55.23487475500226,
+    "hits": 18,
+    "misses": 0,
+    "players_hit": 5,
+    "players_hit_capped": true,
+    "source": "Wolf"
+   },
+   "1302265": {
+    "name": "Omnium Folio",
+    "amount": 9663,
+    "absorbed": 1932,
+    "per_s": 52.031058174847615,
+    "hits": 10,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Warrior-Arms"
+   },
+   "7268": {
+    "name": "Arcane Missiles",
+    "amount": 9317,
+    "absorbed": 0,
+    "per_s": 50.16799844924508,
+    "hits": 1,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Mage-Arcane"
+   },
+   "450591": {
+    "name": "Shared Fate",
+    "amount": 4945,
+    "absorbed": 2495,
+    "per_s": 26.62667729220961,
+    "hits": 4,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Warlock-Affliction"
+   },
+   "459497": {
+    "name": "Nimble Flurry",
+    "amount": 2179,
+    "absorbed": 0,
+    "per_s": 11.732968618751212,
+    "hits": 1,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Rogue-Subtlety"
+   },
+   "459560": {
+    "name": "Laceration",
+    "amount": 614,
+    "absorbed": 306,
+    "per_s": 3.306123328092356,
+    "hits": 6,
+    "misses": 0,
+    "players_hit": 1,
+    "players_hit_capped": false,
+    "source": "Hunter-BeastMastery"
+   }
+  }
+ },
+ "damage_done": {
+  "amount": 457714547,
+  "per_s": 2464594.0414396175,
+  "targets": [
+   {
+    "entry": 257911,
+    "name": "Zul'jan",
+    "type": "Boss",
+    "amount": 312870785,
+    "per_s": 1684673.2914773093
+   },
+   {
+    "entry": 259854,
+    "name": "Hex Lord Malacrass",
+    "type": "Boss",
+    "amount": 143975544,
+    "per_s": 775245.7731159404
+   },
+   {
+    "entry": 183948182,
+    "name": "Druid-Balance",
+    "type": "Druid",
+    "amount": 256705,
+    "per_s": 1382.2449331236942
+   },
+   {
+    "entry": 214193157,
+    "name": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 222245,
+    "per_s": 1196.6927997587713
+   },
+   {
+    "entry": 175255980,
+    "name": "Rogue-Subtlety",
+    "type": "Rogue",
+    "amount": 196946,
+    "per_s": 1060.4686725968684
+   },
+   {
+    "entry": 178183183,
+    "name": "Rogue-Assassination",
+    "type": "Rogue",
+    "amount": 192322,
+    "per_s": 1035.570440888238
+   }
+  ],
+  "players": [
+   {
+    "spec": "Rogue-Subtlety",
+    "type": "Rogue",
+    "amount": 61968448,
+    "per_s": 333673.17840143014
+   },
+   {
+    "spec": "Rogue-Outlaw",
+    "type": "Rogue",
+    "amount": 37983184,
+    "per_s": 204522.94901893212
+   },
+   {
+    "spec": "Warrior-Arms",
+    "type": "Warrior",
+    "amount": 37391624,
+    "per_s": 201337.65534471988
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 36971422,
+    "per_s": 199075.05007646082
+   },
+   {
+    "spec": "Rogue-Subtlety",
+    "type": "Rogue",
+    "amount": 36194295,
+    "per_s": 194890.55870253505
+   },
+   {
+    "spec": "Mage-Arcane",
+    "type": "Mage",
+    "amount": 25655392,
+    "per_s": 138143.14329406188
+   },
+   {
+    "spec": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 21898143,
+    "per_s": 117911.98927394516
+   },
+   {
+    "spec": "Monk-Windwalker",
+    "type": "Monk",
+    "amount": 20222109,
+    "per_s": 108887.27411746969
+   },
+   {
+    "spec": "Warlock-Affliction",
+    "type": "Warlock",
+    "amount": 18998723,
+    "per_s": 102299.87184733679
+   },
+   {
+    "spec": "Rogue-Assassination",
+    "type": "Rogue",
+    "amount": 17976355,
+    "per_s": 96794.86420125353
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 16369006,
+    "per_s": 88139.98793857287
+   },
+   {
+    "spec": "Mage-Frost",
+    "type": "Mage",
+    "amount": 16214829,
+    "per_s": 87309.8117555838
+   },
+   {
+    "spec": "Hunter-BeastMastery",
+    "type": "Hunter",
+    "amount": 15027648,
+    "per_s": 80917.35768592905
+   },
+   {
+    "spec": "Rogue-Assassination",
+    "type": "Rogue",
+    "amount": 14289232,
+    "per_s": 76941.30823407783
+   },
+   {
+    "spec": "Mage-Frost",
+    "type": "Mage",
+    "amount": 14163759,
+    "per_s": 76265.69062439424
+   },
+   {
+    "spec": "Druid-Balance",
+    "type": "Druid",
+    "amount": 14163119,
+    "per_s": 76262.24450235843
+   },
+   {
+    "spec": "Paladin-Protection",
+    "type": "Paladin",
+    "amount": 13238048,
+    "per_s": 71281.13894333283
+   },
+   {
+    "spec": "DemonHunter-Vengeance",
+    "type": "DemonHunter",
+    "amount": 11721503,
+    "per_s": 63115.20278274354
+   },
+   {
+    "spec": "DeathKnight-Unholy",
+    "type": "DeathKnight",
+    "amount": 9311935,
+    "per_s": 50140.72562407116
+   },
+   {
+    "spec": "Shaman-Elemental",
+    "type": "Shaman",
+    "amount": 6821362,
+    "per_s": 36730.07172241487
+   },
+   {
+    "spec": "Evoker-Preservation",
+    "type": "Evoker",
+    "amount": 6454250,
+    "per_s": 34753.3330461565
+   },
+   {
+    "spec": "Shaman-Restoration",
+    "type": "Shaman",
+    "amount": 3558563,
+    "per_s": 19161.316203235045
+   },
+   {
+    "spec": "Druid-Restoration",
+    "type": "Druid",
+    "amount": 626481,
+    "per_s": 3373.3280923560706
+   },
+   {
+    "spec": "Druid-Restoration",
+    "type": "Druid",
+    "amount": 324881,
+    "per_s": 1749.3430829869262
+   },
+   {
+    "spec": "Paladin-Holy",
+    "type": "Paladin",
+    "amount": 170236,
+    "per_s": 916.6469232591699
+   }
+  ]
+ },
+ "casts": {
+  "145629": {
+   "name": null,
+   "n": 15,
+   "t_s": [
+    135.1,
+    135.2,
+    135.2,
+    135.2,
+    135.2,
+    135.2,
+    135.2,
+    135.2,
+    135.2,
+    135.2,
+    137.4,
+    138.7,
+    140.3,
+    140.4,
+    141.0
+   ]
+  },
+  "1282287": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    34.9
+   ]
+  },
+  "1282487": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    0.0
+   ]
+  },
+  "1283290": {
+   "name": "Noxious Ground",
+   "n": 3,
+   "t_s": [
+    11.4,
+    14.4,
+    19.5
+   ]
+  },
+  "1283485": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    49.4
+   ]
+  },
+  "1283832": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    16.1
+   ]
+  },
+  "1283841": {
+   "name": null,
+   "n": 5,
+   "t_s": [
+    17.1,
+    17.1,
+    17.2,
+    17.3,
+    17.3
+   ]
+  },
+  "1285017": {
+   "name": "Axegrinder",
+   "n": 5,
+   "t_s": [
+    21.9,
+    39.7,
+    40.2,
+    40.8,
+    66.2
+   ]
+  },
+  "1285643": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    68.0,
+    109.2
+   ]
+  },
+  "1285847": {
+   "name": null,
+   "n": 8,
+   "t_s": [
+    70.8,
+    71.3,
+    71.7,
+    72.2,
+    112.6,
+    113.1,
+    113.6,
+    114.1
+   ]
+  },
+  "1285911": {
+   "name": null,
+   "n": 8,
+   "t_s": [
+    72.2,
+    73.5,
+    73.9,
+    74.3,
+    114.8,
+    115.2,
+    115.6,
+    116.0
+   ]
+  },
+  "1286620": {
+   "name": "Soul Sever",
+   "n": 1,
+   "t_s": [
+    101.8
+   ]
+  },
+  "1288624": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    60.1
+   ]
+  },
+  "1298381": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    158.5
+   ]
+  },
+  "1299684": {
+   "name": "Sever",
+   "n": 2,
+   "t_s": [
+    26.5,
+    46.5
+   ]
+  },
+  "1299960": {
+   "name": null,
+   "n": 2,
+   "t_s": [
+    2.3,
+    160.5
+   ]
+  },
+  "1304028": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    117.6
+   ]
+  },
+  "1304032": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    120.8
+   ]
+  },
+  "1304033": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    121.0
+   ]
+  },
+  "1304498": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    121.0
+   ]
+  },
+  "1307184": {
+   "name": "Dread Bolt",
+   "n": 37,
+   "t_s": [
+    61.7,
+    65.4,
+    69.1,
+    71.1,
+    73.1,
+    75.1,
+    77.1,
+    79.1,
+    81.1,
+    83.1,
+    86.0,
+    88.0,
+    90.0,
+    92.0,
+    94.0,
+    96.0,
+    103.0,
+    105.0,
+    107.0,
+    110.3,
+    112.3,
+    114.3,
+    116.3,
+    158.5,
+    160.5,
+    162.5,
+    164.5,
+    166.5,
+    168.5,
+    170.5,
+    172.6,
+    174.6,
+    176.6,
+    178.6,
+    180.6,
+    182.6,
+    184.6
+   ]
+  },
+  "1310882": {
+   "name": null,
+   "n": 1,
+   "t_s": [
+    85.6
+   ]
+  }
+ },
+ "ability_names": {
+  "1": "Melee",
+  "3": "Falling",
+  "7268": "Arcane Missiles",
+  "118459": "Beast Cleave",
+  "357208": "Fire Breath",
+  "387846": "Fel Armor",
+  "443763": "Arcane Splinter",
+  "450591": "Shared Fate",
+  "459497": "Nimble Flurry",
+  "459560": "Laceration",
+  "466930": "Black Arrow",
+  "471990": "Bear Summon (Howl of the Pack Leader)",
+  "1264618": "Sylvan Beckoning (Swiftmend)",
+  "1282288": "Volatile Venom",
+  "1282408": "Coalesced Venom",
+  "1282512": "Fangs of the Coiled Altar",
+  "1283290": "Noxious Ground",
+  "1285017": "Axegrinder",
+  "1286620": "Soul Sever",
+  "1287722": "Spirit Erasure",
+  "1288635": "Dreadful Presence",
+  "1292299": "Seriously Sharp Seashell",
+  "1298795": "Corrupted Toxin",
+  "1299684": "Sever",
+  "1299838": "Venom Rupture",
+  "1300322": "Twinfang Toxin",
+  "1302265": "Omnium Folio",
+  "1306906": "Venomfang",
+  "1307009": "Despair",
+  "1307184": "Dread Bolt",
+  "1309786": "Refraction",
+  "1310883": "Gloombomb",
+  "1312630": "Soul Sever"
+ }
+}

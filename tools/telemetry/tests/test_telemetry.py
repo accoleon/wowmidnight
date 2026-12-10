@@ -536,3 +536,160 @@ def test_encounter_wcl_reference(enc_db, wcl_env):
 def test_encounter_wcl_offline_uncached(enc_db, env):
     p = erun(enc_db, env, "encounter", "2", "--wcl", "--offline", rc=2)
     assert "--offline: a Warcraft Logs query is not cached" in p.stderr
+
+
+# ---------------------------------------------------------------- --ref: the stored retail reference kill
+
+REF_SPELLS = {602: "Fang", 603: "Bite", 701: "Coil", 800: "Tail Lash", 1000: "Coil", 1001: "Summon"}
+
+
+def ref_ability(name, amount, hits, players, capped=False, source="Nek'zali the Soulcoiler"):
+    return dict(name=name, amount=amount, absorbed=0, per_s=amount / 200, hits=hits, misses=0, players_hit=players,
+                players_hit_capped=capped, source=source)
+
+
+# A 200 s reference kill. Damage taken 120000 + 1000000 + 20000 + 400000 + 200000 = 1740000 = 8.7 k/s.
+REF_DOC = dict(
+    encounter_id=3470, difficulty="raid finder", wcl_difficulty=1, size=25, report="REF", fight=7, duration_s=200.0,
+    phases=[dict(id=1, t_s=0.0), dict(id=2, t_s=40.0)], deaths=0,
+    damage_taken=dict(amount=1_740_000, per_s=8700.0, by_spell={
+        "1": ref_ability("Melee", 120_000, 30, 3),
+        "600": ref_ability("Venom Spit", 1_000_000, 50, 5, capped=True),
+        "701": ref_ability("Coil", 20_000, 2, 1),
+        "800": ref_ability("Tail Lash", 400_000, 8, 5, capped=True),
+        "603": ref_ability("Bite", 200_000, 4, 2)}),
+    damage_done=dict(amount=2_200_000, per_s=11_000.0,
+                     targets=[dict(entry=9001, name="Nek'zali the Soulcoiler", type="Boss", amount=1_000_000, per_s=5000.0),
+                              dict(entry=9002, name="Echo of Jawae", type="NPC", amount=180_000, per_s=900.0),
+                              dict(entry=9004, name="Restless Amani", type="NPC", amount=50_000, per_s=250.0)],
+                     players=[dict(spec="Shaman-Enhancement", type="Shaman", amount=1_600_000, per_s=8000.0),
+                              dict(spec="Shaman-Enhancement", type="Shaman", amount=2_400_000, per_s=12000.0),
+                              dict(spec="Mage-Arcane", type="Mage", amount=2_000_000, per_s=10000.0),
+                              dict(spec="abilities/x.jpg", type="Pet", amount=10, per_s=0.05)]),
+    casts={"603": dict(name="Bite", n=1, t_s=[5.0]), "1000": dict(name=None, n=2, t_s=[10.0, 50.0]),
+           "1001": dict(name="Summon", n=1, t_s=[30.0])},
+    ability_names={})
+
+
+@pytest.fixture(scope="module")
+def ref_db(tmp_path_factory):
+    """Encounter 1: a 100 s kill of 3470 (Botty 1000000 damage, Hume 100000) with the damage taken below; encounters 2, 3
+    and 4 are a 250 s kill, a 260 s kill and a wipe of the same boss, for the kill-time band."""
+    path = tmp_path_factory.mktemp("ref") / "bots-events.sqlite"
+    con = sqlite3.connect(path)
+    con.executescript(SCHEMA + ENCOUNTER_SCHEMA +
+                      "CREATE TABLE encounter_note (encounter INTEGER, t_ms INTEGER, key TEXT, value REAL, text TEXT);")
+    con.execute("PRAGMA user_version = 5")
+    con.execute("INSERT INTO run VALUES (1, ?, 'abc123', NULL)", (T0,))
+    for i, length, result in ((1, 100_000, "kill"), (2, 250_000, "kill"), (3, 260_000, "kill"), (4, 90_000, "wipe")):
+        con.execute("INSERT INTO encounter VALUES (?, 1, 3004, 17, 17, 3470, ?, 0, 2, ?, ?, ?)",
+                    (i, "Nek'zali the Soulcoiler", E0 + i * 1_000_000, E0 + i * 1_000_000 + length, result))
+    con.executemany("INSERT INTO encounter_player VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, 100000, ?, ?)", [
+        (1, "Botty", 7, 263, "dps", 1, "enhancement", 300.5, 80_000, 0),
+        (2, "Hume", 5, 257, "healer", 0, "", 310.0, 50_000, 0)])
+    con.executemany("INSERT INTO encounter_spell VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", [
+        sp(1, 1, 0, 100, "damage", 1_000_000, hits=20),
+        sp(1, 2, 0, 300, "damage", 100_000, hits=10),
+        # melee (spell 0) from two attackers merges into Warcraft Logs' ability 1: 50000 + 10000 = 0.6 k/s
+        sp(1, 1, 9001, 0, "taken", 50_000, hits=10), sp(1, 2, 9003, 0, "taken", 10_000, hits=2),
+        # Venom Spit 80000 + 20000 absorbed + 40000 = 140000 = 1.4 k/s against 5.0: low
+        sp(1, 1, 9001, 600, "taken", 80_000, 0, 20_000, hits=4), sp(1, 2, 9001, 600, "taken", 40_000, hits=2),
+        # Coil 601 against the reference's Coil 701: a name match, 0.1 k/s each
+        sp(1, 2, 9001, 601, "taken", 10_000, hits=1),
+        # Fang: ours only; Bite 400000 = 4.0 k/s against 1.0: high
+        sp(1, 1, 9001, 602, "taken", 30_000, hits=3), sp(1, 1, 9002, 603, "taken", 400_000, hits=8)])
+    con.executemany("INSERT INTO encounter_target VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        (77, 9001, "Nek'zali the Soulcoiler", 1_000_000, 1_000_000, 0, 1_000_000, 1_000_000, 1),
+        (78, 9002, "Echo of Jawae", 200_000, 200_000, 110_000, 90_000, 90_000, 0),
+        (79, 9003, "Restless Amani", 50_000, 50_000, 50_000, 0, 0, 0)])
+    con.executemany("INSERT INTO encounter_note VALUES (1, ?, ?, ?, ?)", [
+        (0, "stage", 0, "pull -> Stage One"), (12_000, "cooldown", 1, "Heroism"), (20_000, "rite", 5, "Soulcoil Ignition"),
+        (45_000, "stage", 1, "Stage One -> Stage Two")])
+    con.commit()
+    con.close()
+    return str(path)
+
+
+@pytest.fixture
+def ref_env(env, tmp_path):
+    cache = tmp_path / "cache" / "telemetry" / "spell-names.json"
+    cache.write_text(json.dumps({**json.loads(cache.read_text()), **{str(k): v for k, v in REF_SPELLS.items()}}))
+    ref = tmp_path / "3470-test.json"
+    ref.write_text(json.dumps(REF_DOC))
+    return env, str(ref)
+
+
+def ref_report_of(db, ref_env, eid="1"):
+    env, ref = ref_env
+    return json.loads(erun(db, env, "encounter", eid, "--json", "--ref", ref).stdout)["ref"]
+
+
+def test_ref_taken_matching_flags_totals(ref_db, ref_env):
+    r = ref_report_of(ref_db, ref_env)
+    rows = {(x["spell"], x["ref_spell"]): x for x in r["damage_taken"]}
+    # sorted by the reference k/s: Venom Spit 5.0, Tail Lash 2.0, Bite 1.0, Melee 0.6, Coil 0.1, Fang 0.0
+    assert [x["ability"] for x in r["damage_taken"]] == ["Venom Spit", "Tail Lash", "Bite", "Melee", "Coil", "Fang"]
+    melee = rows[("1", "1")]
+    assert (melee["match"], melee["ks"], melee["ref_ks"], melee["vs_ref"], melee["flag"], melee["hits"], melee["players_hit"]) == (
+        "id", 0.6, 0.6, 1.0, "ok", 12, 2)
+    spit = rows[("600", "600")]
+    assert (spit["ks"], spit["ref_ks"], spit["flag"], spit["hits"], spit["ref_hits"]) == (1.4, 5.0, "low", 6, 50)
+    assert abs(spit["vs_ref"] - 0.28) < 1e-9 and spit["ref_hit_txt"] == "5+" and spit["ref_players_hit_capped"]
+    coil = rows[("601", "701")]
+    assert (coil["match"], coil["flag"], coil["vs_ref"], coil["ref_hit_txt"]) == ("name match", "ok", 1.0, "1")
+    lash = rows[("", "800")]
+    assert (lash["match"], lash["ks"], lash["flag"]) == ("ref only", 0.0, "missing")
+    assert (rows[("603", "603")]["vs_ref"], rows[("603", "603")]["flag"]) == (4.0, "high")
+    fang = rows[("602", "")]
+    assert (fang["match"], fang["ref_ks"], fang["vs_ref"], fang["flag"]) == ("ours only", 0.0, None, "high")
+    t = r["damage_taken_total"]
+    # 640000 over 100 s = 6.4 k/s against 1740000 over 200 s = 8.7 k/s
+    assert (t["amount"], t["ks"], t["ref_ks"], t["flag"]) == (640_000, 6.4, 8.7, "low")
+    assert abs(t["vs_ref"] - 6.4 / 8.7) < 1e-9
+
+
+def test_ref_kill_band(ref_db, ref_env):
+    verdicts = [ref_report_of(ref_db, ref_env, str(i))["kill"] for i in (1, 2, 3, 4)]
+    assert verdicts[0]["verdict"] == "faster than the reference: mechanics missing or broken"
+    assert (verdicts[0]["band_lo_s"], verdicts[0]["band_hi_s"]) == (200.0, 250.0)
+    assert verdicts[1]["verdict"] == "in band"          # 250 s: the upper edge of 200 .. 250
+    assert verdicts[2]["verdict"] == "too slow"         # 260 s
+    assert verdicts[3]["verdict"] == "not a kill (wipe): no band"
+
+
+def test_ref_damage_done_specs_casts_phases(ref_db, ref_env):
+    r = ref_report_of(ref_db, ref_env)
+    d = r["damage_done"]
+    assert (d["ks"], d["ref_ks"], d["vs_ref"]) == (11.0, 11.0, 1.0)
+    tg = {x["entry"]: x for x in r["damage_done_targets"]}
+    assert (tg[9001]["vs_ref"], tg[9001]["flag"]) == (1.0, "ok")
+    assert (tg[9002]["vs_ref"], tg[9002]["flag"]) == (0.5, "low")
+    assert (tg[9004]["amount"], tg[9004]["flag"]) == (0, "missing")
+    enh = next(x for x in r["specs"] if x["spec"] == "Shaman-Enhancement")
+    # Enhancement 8000 and 12000 per second in the reference: median 10000 = Botty's 10000
+    assert (enh["ref_ks"], enh["ref_n"], enh["vs_ref"]) == (10.0, 2, 1.0)
+    holy = next(x for x in r["specs"] if x["spec"] == "Priest-Holy")
+    assert (holy["flag"], holy["ref_ks"]) == ("n/a", None)
+    assert r["ref_only_specs"] == ["Mage-Arcane"]                    # the Pet entry is no spec
+    casts = {c["spell"]: c for c in r["casts"]}
+    assert casts[603]["in_table"] and not casts[1000]["in_table"]
+    assert (casts[1000]["name"], casts[1000]["damage_as"], casts[1001]["damage_as"]) == ("Coil", "701", "")
+    assert r["cast_times"] is None and "no per-cast times" in r["cast_times_note"]
+    assert [(p["ref_t_s"], p["t_s"]) for p in r["phases"]] == [(0.0, 0.0), (40.0, 45.0)]
+    assert [n["key"] for n in r["script_notes"]] == ["stage", "rite", "stage"]       # cooldown notes left out
+
+
+def test_ref_text_and_lookup(ref_db, ref_env, tmp_path):
+    env, ref = ref_env
+    out = erun(ref_db, env, "encounter", "1", "--ref", ref, "--top", "1").stdout
+    assert "kill time 100.0 s against the reference 200.0 s, band 200.0 - 250.0 s (x1.25): faster than the reference" in out
+    assert "total 6.4 k/s against the reference 8.7 k/s: ratio 0.74 low" in out
+    assert "  1000 Coil: n 2; the damage row of the same name: 701" in out
+    tail = out.split("Damage taken by ability against the reference")[1].split("\ntotal ")[0]
+    assert len(tail.strip().splitlines()) == 1 + 1 + 6       # the title, the header and every row: no --top cut
+    # without FILE: docs/reference/*-wcl/3470-*.json in the repo
+    found = json.loads(erun(ref_db, env, "encounter", "1", "--json", "--ref").stdout)["ref"]["file"]
+    assert found.endswith("docs/reference/venomous-abyss-wcl/3470-nekzali.json")
+    bad = tmp_path / "bad.json"
+    bad.write_text("{")
+    assert "is not JSON" in erun(ref_db, env, "encounter", "1", "--ref", str(bad), rc=2).stderr
